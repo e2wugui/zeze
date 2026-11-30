@@ -183,11 +183,26 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		}
 	}
 
+	/**
+	 * 无竞争时直接拿 fairLock（热路径零额外开销）；若发生竞争，对端可能正持 fairLock 等 Acquire(tkey)，
+	 * 先释放当前事务中违规的后缀锁再阻塞，避免跨进程三方死锁。
+	 */
+	private void enterFairLockInOrder(Record r, TableKey tkey) {
+		if (r.tryEnterFairLock())
+			return;
+		if (hasGlobalAgent()) {
+			var txn = Transaction.getCurrent();
+			if (txn != null && txn.isRunning())
+				txn.unlockHoldLocksAfter(tkey, r.getState() == StateInvalid);
+		}
+		r.enterFairLock(); // 对同一个记录，不允许重入。
+	}
+
 	private AtomicTupleRecord<K, V> load(K key) {
 		var tkey = new TableKey(getId(), key);
 		while (true) {
 			var r = requireCache().getOrAdd(key, () -> new Record1<>(this, key, null));
-			r.enterFairLock(); // 对同一个记录，不允许重入。
+			enterFairLockInOrder(r, tkey);
 			V strongRef = null;
 			try {
 				if (r.getState() == StateRemoved)
@@ -210,6 +225,15 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					if (storage != null)
 						ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.CACHE_GET).increment();
 					return new AtomicTupleRecord<>(r, strongRef, beforeTimestamp);
+				}
+
+				if (hasGlobalAgent()) {
+					var txn = Transaction.getCurrent();
+					if (txn != null && txn.isRunning() && txn.unlockHoldLocksAfter(tkey, true)) {
+						// 即将向 GCM 发起 Acquire(tkey)，已释放 >= tkey 的本地锁，退出 fairLock 后重入，
+						// 维持跨进程 TableKey 全局锁序，同时让可能等待本记录的 Reduce(tkey) 立即完成。
+						continue;
+					}
 				}
 
 				var acquire = r.acquire(StateShare, false, false);
@@ -1268,7 +1292,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 		while (true) {
 			var r = requireCache().getOrAdd(key, () -> new Record1<>(this, key, null));
-			r.enterFairLock(); // 对同一个记录，不允许重入。
+			enterFairLockInOrder(r, tkey);
 			try {
 				if (r.getState() == StateRemoved)
 					continue; // 正在被删除，重新 GetOrAdd 一次。以后 _lock_check_ 里面会再次检查这个状态。

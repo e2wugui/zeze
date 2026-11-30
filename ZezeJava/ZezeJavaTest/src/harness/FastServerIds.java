@@ -234,6 +234,7 @@ public final class FastServerIds {
 	public static final int TEST_CHASHMAP_COMMIT_SIZE_SNAPSHOT = seg("TestCHashMapCommitSizeSnapshot", 8100, 3);
 	public static final int TEST_GAME_ONLINE_CROSS_SERVER_LOGIN_LOCAL_REMOVE = seg("TestGameOnlineCrossServerLoginLocalRemove", 8110, 4);
 	public static final int TEST_GAME_ONLINE_SEND_RPC_CLEANUP = seg("TestGameOnlineSendRpcCleanup", 8115, 2);
+	public static final int TEST_GLOBAL_REDO_LOAD_LOCK_ORDER = seg("TestGlobalRedoLoadLockOrder", 8120, 12);
 
 	private FastServerIds() {
 	}

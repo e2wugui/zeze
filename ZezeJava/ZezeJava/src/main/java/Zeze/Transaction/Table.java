@@ -114,6 +114,10 @@ public abstract class Table {
 		return false;
 	}
 
+	final boolean hasGlobalAgent() {
+		return !isMemory() && getZeze().getGlobalAgent() != null;
+	}
+
 	public boolean isAutoKey() {
 		return false;
 	}

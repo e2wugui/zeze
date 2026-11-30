@@ -710,54 +710,79 @@ public final class Transaction {
 		RedoAndReleaseLock
 	}
 
-	private static CheckResult _check_(boolean writeLock,
-									   RecordAccessed e) {
-		e.atomicTupleRecord.record().enterFairLock();
+	private static CheckResult _check_(boolean writeLock, RecordAccessed e) {
+		var rec = e.atomicTupleRecord.record();
+		rec.enterFairLock();
 		try {
-			if (writeLock) {
-				switch (e.atomicTupleRecord.record().getState()) {
-				case GlobalCacheManagerConst.StateRemoved:
-					// 被从cache中清除，不持有该记录的Global锁，简单重做即可。
-					return CheckResult.Redo;
+			return _check_under_fair_lock_(writeLock, e, rec);
+		} finally {
+			rec.exitFairLock();
+		}
+	}
 
-				case GlobalCacheManagerConst.StateInvalid:
-					return CheckResult.RedoAndReleaseLock; // 写锁发现Invalid，可能有Reduce请求。
+	private static CheckResult _check_under_fair_lock_(boolean writeLock, RecordAccessed e, Record rec) {
+		if (writeLock) {
+			switch (rec.getState()) {
+			case GlobalCacheManagerConst.StateRemoved:
+				// 被从cache中清除，不持有该记录的Global锁，简单重做即可。
+				return CheckResult.Redo;
 
-				case GlobalCacheManagerConst.StateModify:
-					return e.atomicTupleRecord.timestamp() != e.atomicTupleRecord.record().getTimestamp()
-						? CheckResult.Redo : CheckResult.Success;
+			case GlobalCacheManagerConst.StateInvalid:
+				return CheckResult.RedoAndReleaseLock; // 写锁发现Invalid，可能有Reduce请求。
 
-				case GlobalCacheManagerConst.StateShare:
-					// 并发提升可能等待本机 Reduce；GCM 检出死锁后需释放本地锁再重试。
-					var acquire = e.atomicTupleRecord.record().acquire(GlobalCacheManagerConst.StateModify,
-						e.atomicTupleRecord.record().isFresh(), false);
-					//noinspection DataFlowIssue
-					if (!acquire.isSuccess() || acquire.resultState() != GlobalCacheManagerConst.StateModify) {
-						e.atomicTupleRecord.record().setNotFresh(); // 抢失败不再新鲜。
-						logger.debug("Acquire Failed. Maybe DeadLock Found: record={}, time={}, resultCode={}",
-							e.atomicTupleRecord.record(), e.atomicTupleRecord.timestamp(), acquire.resultCode());
-						e.atomicTupleRecord.record().setState(GlobalCacheManagerConst.StateInvalid);
-						return CheckResult.RedoAndReleaseLock;
-					}
-					e.atomicTupleRecord.record().setState(GlobalCacheManagerConst.StateModify);
-					return e.atomicTupleRecord.timestamp() != e.atomicTupleRecord.record().getTimestamp()
-						? CheckResult.Redo : CheckResult.Success;
+			case GlobalCacheManagerConst.StateModify:
+				return e.atomicTupleRecord.timestamp() != rec.getTimestamp()
+					? CheckResult.Redo : CheckResult.Success;
+
+			case GlobalCacheManagerConst.StateShare:
+				// 并发提升可能等待本机 Reduce；GCM 检出死锁后需释放本地锁再重试。
+				var acquire = rec.acquire(GlobalCacheManagerConst.StateModify, rec.isFresh(), false);
+				//noinspection DataFlowIssue
+				if (!acquire.isSuccess() || acquire.resultState() != GlobalCacheManagerConst.StateModify) {
+					rec.setNotFresh(); // 抢失败不再新鲜。
+					logger.debug("Acquire Failed. Maybe DeadLock Found: record={}, time={}, resultCode={}",
+						rec, e.atomicTupleRecord.timestamp(), acquire.resultCode());
+					rec.setState(GlobalCacheManagerConst.StateInvalid);
+					return CheckResult.RedoAndReleaseLock;
 				}
-				return e.atomicTupleRecord.timestamp() != e.atomicTupleRecord.record().getTimestamp()
+				rec.setState(GlobalCacheManagerConst.StateModify);
+				return e.atomicTupleRecord.timestamp() != rec.getTimestamp()
 					? CheckResult.Redo : CheckResult.Success;
 			}
-
-			return switch (e.atomicTupleRecord.record().getState()) {
-				case GlobalCacheManagerConst.StateRemoved ->
-					// 被从cache中清除，不持有该记录的Global锁，简单重做即可。
-					CheckResult.Redo;
-				case GlobalCacheManagerConst.StateInvalid -> CheckResult.RedoAndReleaseLock; // Invalid 可能伴随 Reduce 或缓存清理，需释放锁。
-				default -> e.atomicTupleRecord.timestamp() != e.atomicTupleRecord.record().getTimestamp()
-					? CheckResult.Redo : CheckResult.Success;
-			};
-		} finally {
-			e.atomicTupleRecord.record().exitFairLock();
+			return e.atomicTupleRecord.timestamp() != rec.getTimestamp()
+				? CheckResult.Redo : CheckResult.Success;
 		}
+
+		return switch (rec.getState()) {
+			case GlobalCacheManagerConst.StateRemoved ->
+				// 被从cache中清除，不持有该记录的Global锁，简单重做即可。
+				CheckResult.Redo;
+			case GlobalCacheManagerConst.StateInvalid -> CheckResult.RedoAndReleaseLock; // Invalid 可能伴随 Reduce 或缓存清理，需释放锁。
+			default -> e.atomicTupleRecord.timestamp() != rec.getTimestamp()
+				? CheckResult.Redo : CheckResult.Success;
+		};
+	}
+
+	/**
+	 * 检查已持有本地锁（c == 0）的记录：若后面仍有 > 当前键的后缀锁，先无阻塞获取 fairLock，
+	 * 在遇 fairLock 竞争（防三方死锁）或需提升 StateShare -> StateModify 前释放后缀锁以维持跨进程锁序。
+	 */
+	private CheckResult checkHeldRecord(RecordAccessed e, int index) {
+		var rec = e.atomicTupleRecord.record();
+		if (index + 1 < holdLocks.size() && rec.getTable().hasGlobalAgent()) {
+			if (!rec.tryEnterFairLock()) {
+				_unlock_start_(index + 1, holdLocks.size());
+				return _check_(e.dirty, e);
+			}
+			try {
+				if (e.dirty && rec.getState() == GlobalCacheManagerConst.StateShare)
+					_unlock_start_(index + 1, holdLocks.size());
+				return _check_under_fair_lock_(e.dirty, e, rec);
+			} finally {
+				rec.exitFairLock();
+			}
+		}
+		return _check_(e.dirty, e);
 	}
 
 	Lockey getLockey(TableKey key) {
@@ -857,8 +882,9 @@ public final class Transaction {
 					n = _unlock_start_(index, n);
 					continue;
 				}
-				// 本地锁未变时仍需检查 Global 状态。
-				var r = _check_(e.getValue().dirty, e.getValue());
+				// 本地锁未变时仍需检查 Global 状态（含 fairLock 竞争与 StateShare 升级前的后缀锁释放）。
+				var r = checkHeldRecord(e.getValue(), index);
+				n = holdLocks.size();
 				switch (r) {
 				case Success:
 					break;
@@ -897,6 +923,26 @@ public final class Transaction {
 			holdLocks.get(i).exitLock();
 		holdLocks.subList(index, nLast).clear();
 		return holdLocks.size();
+	}
+
+	/**
+	 * 释放 holdLocks 中大于（includeEqual=false）或大于等于（includeEqual=true）key 的后缀锁，
+	 * 以维持跨进程 TableKey 全局锁序。
+	 *
+	 * @return 是否实际释放了至少一把锁
+	 */
+	boolean unlockHoldLocksAfter(TableKey key, boolean includeEqual) {
+		int n = holdLocks.size();
+		if (n == 0)
+			return false;
+		int minCmp = includeEqual ? 0 : 1;
+		if (holdLocks.get(n - 1).getTableKey().compareTo(key) < minCmp)
+			return false;
+		int i = n - 1;
+		while (i > 0 && holdLocks.get(i - 1).getTableKey().compareTo(key) >= minCmp)
+			--i;
+		_unlock_start_(i, n);
+		return true;
 	}
 
 	@Contract("_, _ -> fail")
