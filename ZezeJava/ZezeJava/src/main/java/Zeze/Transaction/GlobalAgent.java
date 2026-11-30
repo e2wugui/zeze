@@ -18,6 +18,7 @@ import Zeze.Services.GlobalCacheManager.NormalClose;
 import Zeze.Services.GlobalCacheManager.ReLogin;
 import Zeze.Services.GlobalCacheManager.Reduce;
 import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Util.Random;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Contract;
@@ -26,6 +27,9 @@ import org.jspecify.annotations.Nullable;
 /** 单点 GlobalCacheManager 的代理实现：管理多个 Agent 连接，分发 acquire/reduce 并汇总停机。 */
 public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	private static final Logger logger = LogManager.getLogger(GlobalAgent.class);
+	// GCM 依赖环活锁限频告警（soak-20261130-1944 R3：群体acquire超时静默6小时不可见）。
+	private static final java.util.concurrent.atomic.LongAdder acquireTimeoutCount = new java.util.concurrent.atomic.LongAdder();
+	private static volatile long lastAcquireTimeoutWarnTime;
 
 	public static final class Agent extends GlobalAgentBase {
 		private final Connector connector;
@@ -201,12 +205,26 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				rpc.Send(socket);
 				return null;
 			}
-			rpc.SendForWait(socket, agent.getConfig().acquireTimeout).get();
+			// 超时加随机抖动错峰：跨进程依赖环中各事务以相同acquireTimeout集体超时→集体abort→
+			// 集体重堵，同步活锁永不解环（soak-20261130-1944 R3实锤：145登录+61提交事务park 6小时，
+			// 日志完全静默）。任一事务先超时abort即释放其在飞占用，对端reduce得以完成，
+			// GCM授予pending的acquire→级联解环。抖动每次取号重新随机，相位随机游走不再同步。
+			var acquireTimeout = agent.getConfig().acquireTimeout;
+			var timeout = acquireTimeout + Random.getInstance().nextInt(Math.max(1, acquireTimeout));
+			rpc.SendForWait(socket, timeout).get();
 		} catch (Throwable e) { // rethrow GoBackZeze
 			agent.setFastFail(); // 一般是超时失败，此时必须进入快速失败模式。
 			var trans = Transaction.getCurrent();
 			if (trans == null || trans.isCompleted())
 				throw new GoBackZeze("Acquire Failed", e);
+			// 限频告警：此路径原本无任何日志，GCM依赖环活锁不可见（同案取证6小时才定位）。
+			acquireTimeoutCount.increment();
+			var nowMs = System.currentTimeMillis();
+			if (nowMs - lastAcquireTimeoutWarnTime >= 1000) {
+				lastAcquireTimeoutWarnTime = nowMs;
+				logger.warn("Acquire timeout, count={} (rate-limited 1/s): {}",
+						acquireTimeoutCount.sumThenReset(), e.toString());
+			}
 			trans.throwAbort("Acquire Failed", e);
 		}
 		if (!rpc.isTimeout())
