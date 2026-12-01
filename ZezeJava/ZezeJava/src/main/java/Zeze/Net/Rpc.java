@@ -5,6 +5,7 @@ import java.lang.invoke.VarHandle;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
+import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
 import Zeze.Util.Reflect;
@@ -123,6 +124,16 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 			timeout += 10 * 60 * 1000; // 调试状态下RPC超时放宽到至少10分钟,方便调试时不容易超时
 
 		// 使用非事务感知的时间轮同步注册，避免事务回滚撤销超时兜底。
+		// 捕获注册期回调快照，确保 Direct 判定与实际执行目标一致，避免后续修改把外部回调带入时间轮线程。
+		// 仅纯内存无外部回调路径（标准 TaskCompletionSource 的 SendForWait，或无 future/responseHandle 的单向清理）
+		// 走 Direct 内联执行杜绝池满饿死；自定义 TaskCompletionSource 子类（如 RedirectFuture）及异步 responseHandle
+		// 走 Critical 独立系统队列：避免被 Normal 业务或 systemOneByOne 队头阻塞，且不在时间轮线程执行外部回调
+		// （内联派发型系统服务如 GlobalClient 由此端到端脱离默认池；默认 Service.dispatchRpcResponse 仍遵循 factoryHandle.Mode）。
+		final var timeoutFuture = future;
+		final var timeoutResponseHandle = responseHandle;
+		var dispatchMode = ((timeoutFuture != null && timeoutFuture.getClass() == TaskCompletionSource.class)
+				|| (timeoutFuture == null && timeoutResponseHandle == null))
+				? DispatchMode.Direct : DispatchMode.Critical;
 		timeoutTask = Task.getTimeoutManager().schedule(timeout, () -> {
 			if (!service.removeRpcContext(sessionId, this))
 				return; // 一般来说，此时结果已经返回。
@@ -130,21 +141,25 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 			isTimeout = true;
 			setResultCode(Procedure.Timeout);
 
-			if (future != null)
-				future.setException(RpcTimeoutException.getInstance());
-			else if (responseHandle != null) {
+			if (timeoutFuture != null)
+				timeoutFuture.setException(RpcTimeoutException.getInstance());
+			else if (timeoutResponseHandle != null) {
 				// 本来Schedule已经在Task中执行了，这里又派发一次。
 				// 主要是为了让应用能拦截修改Response的处理方式。
 				var factoryHandle = service.findProtocolFactoryHandle(getTypeId());
 				if (factoryHandle != null)
-					service.dispatchRpcResponse(this, responseHandle, factoryHandle);
+					service.dispatchRpcResponse(this, timeoutResponseHandle, factoryHandle);
 				else
 					logger.warn("rpc timeout: protocol factory not found, response handle skipped: {}", this);
 			}
-		});
+		}, dispatchMode);
 		// 断连可能在 schedule 返回前已消费上下文，发布后复查补偿取消。
 		if (service.getRpcContext(sessionId) != this)
 			cancelTimeout();
+	}
+
+	@Nullable Timeout getTimeoutTask() {
+		return timeoutTask;
 	}
 
 	/** 取消超时兜底定时器（上下文被消费时由 {@link Service#removeRpcContext} 调用，幂等）。 */

@@ -1,5 +1,6 @@
 package Zeze.Util;
 
+import Zeze.Transaction.DispatchMode;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -101,7 +102,7 @@ public class TimeoutManager {
 		private final long id;
 		private final HashSet<Timeout> timeouts;
 		private final ReentrantLock lock = new ReentrantLock();
-		private boolean polled = false;
+		private volatile boolean polled = false;
 
 		TimeoutSet(long id, int timeoutSetInitialCapacity) {
 			this.id = id;
@@ -123,7 +124,10 @@ public class TimeoutManager {
 		}
 
 		void remove(Timeout t) {
-			// remove 与 poll 可并发，需持桶锁并检查 polled
+			// 桶已被摘除时免锁直接返回，避免超时触发路径里 cancelTimeout 重复争抢桶锁
+			if (polled)
+				return;
+			// remove 与 poll 可并发，需持桶锁并复查 polled
 			lock.lock();
 			try {
 				if (!polled)
@@ -153,7 +157,20 @@ public class TimeoutManager {
 			}
 			// 本桶已在 Concurrent 锁内摘除，仅可能与 remove 并发（polled=true 已拦截修改）
 			for (var timeout : timeouts) {
-				TaskSpec.ofAction(timeout).dispatchMode(timeout.getDispatchMode()).executeSystemOneByOne();
+				var mode = timeout.getDispatchMode();
+				if (mode == DispatchMode.Direct) {
+					try {
+						timeout.run();
+					} catch (Throwable e) {
+						logger.error("TimeoutManager direct timeout exception:", e);
+					}
+				} else {
+					try {
+						TaskSpec.ofAction(timeout).dispatchMode(mode).executeSystemOneByOne();
+					} catch (Throwable e) {
+						logger.error("TimeoutManager dispatch timeout exception:", e);
+					}
+				}
 			}
 			timeouts.clear();
 			return peak;
@@ -174,6 +191,16 @@ public class TimeoutManager {
 
 	public Timeout schedule(long timeoutMs, Action0 action0) {
 		return schedule(timeoutMs, action0, Timeout::new);
+	}
+
+	/** 按指定派发模式调度超时回调（Direct 在时间轮线程内联执行，严禁阻塞或执行不可控回调；Critical 走独立系统队列）。 */
+	public Timeout schedule(long timeoutMs, Action0 action0, DispatchMode dispatchMode) {
+		Func2<TimeoutSet, Action0, Timeout> factory = switch (dispatchMode) {
+			case Normal -> Timeout::new;
+			case Critical -> Timeout::critical;
+			case Direct -> Timeout::direct;
+		};
+		return schedule(timeoutMs, action0, factory);
 	}
 
 	public Timeout schedule(long timeoutMs, Action0 action0, Func2<TimeoutSet, Action0, Timeout> timeoutFactory) {

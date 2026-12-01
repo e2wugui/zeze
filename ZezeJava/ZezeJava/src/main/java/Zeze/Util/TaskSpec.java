@@ -352,12 +352,15 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 提交到全局 {@link Task#getOneByOne()}。
-	 * 轮询的方式从固定的数量的并发key中选择一个。
-	 * 避免一下子产生太多线程，又具有一定并发度。
+	 * 提交到全局系统 one-by-one 队列（{@link DispatchMode#Critical} 走独立 {@code criticalSystemOneByOne}，
+	 * 其余走 {@code systemOneByOne}；one-by-one 队列始终入池派发，不内联 {@link DispatchMode#Direct}）。
+	 * 轮询的方式从固定数量的并发 key 中选择一个，避免一下子产生太多线程，又具有一定并发度。
 	 */
 	public void executeSystemOneByOne() {
-		executeOneByOne(Task.nextSystemOneByOneKey(), Task.getSystemOneByOne());
+		if (dispatchMode == DispatchMode.Critical)
+			executeOneByOne(Task.nextCriticalSystemOneByOneKey(), Task.getCriticalSystemOneByOne());
+		else
+			executeOneByOne(Task.nextSystemOneByOneKey(), Task.getSystemOneByOne());
 	}
 
 	/**

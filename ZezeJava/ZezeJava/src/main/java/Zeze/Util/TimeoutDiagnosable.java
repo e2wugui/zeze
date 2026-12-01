@@ -30,7 +30,7 @@ public class TimeoutDiagnosable extends Timeout {
 	}
 
 	TimeoutDiagnosable(TimeoutManager.TimeoutSet timeoutSet, Action0 action0) {
-		super(timeoutSet, action0);
+		super(timeoutSet, action0, DispatchMode.Critical);
 	}
 
 	@Override
@@ -42,11 +42,6 @@ public class TimeoutDiagnosable extends Timeout {
 		} finally {
 			handshake.unlock();
 		}
-	}
-
-	@Override
-	public DispatchMode getDispatchMode() {
-		return DispatchMode.Critical;
 	}
 
 	@Override

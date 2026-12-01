@@ -45,9 +45,15 @@ public final class Task {
 	private static final FastLock taskLock = new FastLock();
 	private static final TaskOneByOneByKey oneByOne = new TaskOneByOneByKey();
 	private static final TaskOneByOneByKey systemOneByOne = new TaskOneByOneByKey();
+	// 专供 Critical 系统任务（如 Rpc 超时、看门狗），避免与 Normal 系统队列混桶产生队头阻塞。
+	private static final TaskOneByOneByKey criticalSystemOneByOne = new TaskOneByOneByKey();
 
 	static TaskOneByOneByKey getSystemOneByOne() {
 		return systemOneByOne;
+	}
+
+	static TaskOneByOneByKey getCriticalSystemOneByOne() {
+		return criticalSystemOneByOne;
 	}
 
 	@FunctionalInterface
@@ -70,6 +76,8 @@ public final class Task {
 
 	private static volatile int systemOneByOneConcurrency;
 	private static final AtomicLong systemExecuteCount = new AtomicLong();
+	// Critical 系统队列独立轮询计数，避免与 Normal 步进互相干扰导致桶分布失衡。
+	private static final AtomicLong criticalSystemExecuteCount = new AtomicLong();
 
 	static {
 		ShutdownHook.init();
@@ -101,11 +109,21 @@ public final class Task {
 	}
 
 	public static long nextSystemOneByOneKey() {
-		return systemExecuteCount.incrementAndGet() % systemOneByOneConcurrency;
+		return Math.floorMod(systemExecuteCount.incrementAndGet(), systemOneByOneConcurrency);
 	}
 
+	static long nextCriticalSystemOneByOneKey() {
+		return Math.floorMod(criticalSystemExecuteCount.incrementAndGet(), systemOneByOneConcurrency);
+	}
+
+	/** 返回普通系统队列（{@code systemOneByOne}，不含 Critical 系统队列）累计提交次数。 */
 	public static long getSystemExecuteCount() {
 		return systemExecuteCount.get();
+	}
+
+	/** 返回关键系统队列（{@code criticalSystemOneByOne}）累计提交次数。 */
+	public static long getCriticalSystemExecuteCount() {
+		return criticalSystemExecuteCount.get();
 	}
 
 	/**
