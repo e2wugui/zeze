@@ -2,16 +2,19 @@ package Zeze.Services;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import Zeze.Net.Protocol;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 全局缓存管理器的性能统计：按Acquire状态统计计数/耗时/最大值与resultCode分布，
@@ -24,6 +27,7 @@ public class GlobalCacheManagerPerf extends ReentrantLock {
 
 	private final String perfName;
 	private final AtomicLong serialIdGenerator;
+	private final Supplier<@Nullable Executor> executorSupplier;
 	private long lastSerialId;
 	private final Future<?> reportTimer;
 
@@ -42,8 +46,14 @@ public class GlobalCacheManagerPerf extends ReentrantLock {
 	private final ConcurrentSkipListMap<String, LongAdder> others = new ConcurrentSkipListMap<>();
 
 	GlobalCacheManagerPerf(String perfName, AtomicLong serialIdGenerator) {
+		this(perfName, serialIdGenerator, Task::getThreadPoolOrNull);
+	}
+
+	GlobalCacheManagerPerf(String perfName, AtomicLong serialIdGenerator,
+						   Supplier<@Nullable Executor> executorSupplier) {
 		this.perfName = perfName;
 		this.serialIdGenerator = serialIdGenerator;
+		this.executorSupplier = executorSupplier;
 		lastSerialId = serialIdGenerator.get();
 		for (int i = 0; i < ACQUIRE_STATE_COUNT; i++) {
 			totalAcquireCounts[i] = new LongAdder();
@@ -52,6 +62,10 @@ public class GlobalCacheManagerPerf extends ReentrantLock {
 			totalAcquireResults[i] = new ConcurrentSkipListMap<>();
 		}
 		reportTimer = TaskSpec.ofAction(this::report).schedulePeriodNow(1000, 1000);
+	}
+
+	@Nullable Executor getMonitoredExecutor() {
+		return executorSupplier.get();
 	}
 
 	// 取消周期报告任务，由所属 GlobalCacheManager 的 stop/close 调用。
@@ -166,7 +180,7 @@ public class GlobalCacheManagerPerf extends ReentrantLock {
 			for (var e : others.entrySet())
 				sb.append(e.getKey()).append(" = ").append(e.getValue().sum()).append('\n');
 			others.clear();
-			var es = Task.getThreadPoolOrNull();
+			var es = executorSupplier.get();
 			if (es instanceof ThreadPoolExecutor) {
 				var queueSize = ((ThreadPoolExecutor)es).getQueue().size();
 				if (queueSize != 0)

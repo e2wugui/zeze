@@ -75,8 +75,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	private volatile @Nullable ServerService server;
 	private @Nullable AsyncSocket serverSocket;
 	private @Nullable ConcurrentHashMap<Binary, CacheState> global;
-	// 每次 start 捕获共享池；启动方负责在 GCM 在途业务结束后关闭池，重建池时应重启 GCM
-	private @Nullable Executor lockExecutor;
+	// 显式注入的 AsyncLock 执行器；null 时在 start() 中默认绑定 Task.getCriticalThreadPool()
+	private final @Nullable Executor configuredLockExecutor;
+	// 每次 start 捕获实际生效的锁执行器；启动方负责在 GCM 在途业务结束后关闭池，重建池时应重启 GCM
+	private volatile @Nullable Executor lockExecutor;
 	private final AtomicLong serialIdGenerator = new AtomicLong();
 	// 会话表：key 为 ServerId，Login/ReLogin 时按需创建且不删除（ServerId 数量有限）
 	private @Nullable LongConcurrentHashMap<CacheHolder> sessions;
@@ -119,9 +121,28 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		return p;
 	}
 
+	@Nullable GlobalCacheManagerPerf getPerfOrNull() {
+		return perf;
+	}
+
+	@Nullable Executor getLockExecutor() {
+		return lockExecutor;
+	}
 
 	// 每个实例都是独立的服务器（无共享静态状态），可同 JVM 启动多个监听不同端口。
+	// 默认未指定 lockExecutor 时，start() 使用 Task.getCriticalThreadPool() 与业务 ZezeTaskPool 隔离。
 	public GlobalCacheManagerAsyncServer() {
+		this(null);
+	}
+
+	/**
+	 * 构造异步 GCM 服务器并可选指定 AsyncLock 交接执行器。
+	 *
+	 * @param lockExecutor 显式指定的锁交接执行器（如独立进程按 {@code -threads} 创建的池，或嵌入模式的专用小池）；
+	 *                     为 {@code null} 时在 {@link #start} 中默认绑定 {@link Task#getCriticalThreadPool()}
+	 */
+	public GlobalCacheManagerAsyncServer(@Nullable Executor lockExecutor) {
+		this.configuredLockExecutor = lockExecutor;
 	}
 
 	// 外面主动提供装载配置，需要在Load之前把这个实例注册进去。
@@ -147,7 +168,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			// 所有请求依赖的配置须先于监听发布；Cleanup 也以非空配置作为禁用条件。
 			achillesHeelConfig = new AchillesHeelConfig(gcmConfig.maxNetPing,
 					gcmConfig.serverProcessTime, gcmConfig.serverReleaseTimeout);
-			lockExecutor = useSyncLock ? null : Task.getThreadPool();
+			// 显式注入优先（独立 main 传入 -threads 池，或嵌入方传专用小池）；未指定时默认走 CriticalPool 与业务池隔离。
+			lockExecutor = useSyncLock ? null
+					: (configuredLockExecutor != null ? configuredLockExecutor : Task.getCriticalThreadPool());
 
 			sessions = new LongConcurrentHashMap<>(4096);
 			global = new ConcurrentHashMap<>(gcmConfig.initialCapacity);
@@ -174,9 +197,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			// 在开放端口监听前打开闸门，避免启动瞬间到达的 Login 被误拒；后续失败经 stop() 复位
 			open = true;
 			try {
-				// perf 须在 open 之后创建，确保启动失败走 stop() 时能正确关闭其周期任务
+				// perf 须在 open 之后创建，确保启动失败走 stop() 时能正确关闭其周期任务；观测实际生效的 lockExecutor
 				if (ENABLE_PERF)
-					perf = new GlobalCacheManagerPerf("", serialIdGenerator);
+					perf = new GlobalCacheManagerPerf("", serialIdGenerator, () -> lockExecutor);
 				serverSocket = getServer().newServerSocket(ipaddress, port,
 						new Acceptor(port, ipaddress != null ? ipaddress.getHostAddress() : null));
 
@@ -1444,6 +1467,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				port = requireInt(args, ++i, "-port");
 				break;
 			case "-threads":
+				// 用于创建 ZezeTaskPool：独立异步模式显式注入为 lockExecutor，-raft 模式供 GlobalCacheManagerWithRaft 使用。
 				threadCount = requireInt(args, ++i, "-threads");
 				break;
 			case "-raft":
@@ -1463,7 +1487,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		int cpuCount = Runtime.getRuntime().availableProcessors();
 		if (threadCount < 1)
 			threadCount = cpuCount;
-		Task.initThreadPool(Task.newFixedThreadPool(threadCount, "ZezeTaskPool"),
+		var taskPool = Task.newFixedThreadPool(threadCount, "ZezeTaskPool");
+		Task.initThreadPool(taskPool,
 				Executors.newScheduledThreadPool(1,
 						new ThreadFactoryWithName("ZezeScheduledPool", Thread.NORM_PRIORITY + 2)));
 		if (Selectors.getInstance().getCount() < cpuCount)
@@ -1472,7 +1497,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		if (raftName == null || raftName.isEmpty()) {
 			logger.info("Start {}:{}", ip != null ? ip : "any", port);
 			InetAddress address = (ip != null && !ip.isBlank()) ? InetAddress.getByName(ip) : null;
-			new GlobalCacheManagerAsyncServer().start(address, port);
+			new GlobalCacheManagerAsyncServer(taskPool).start(address, port);
 			synchronized (Thread.currentThread()) {
 				Thread.currentThread().wait();
 			}
