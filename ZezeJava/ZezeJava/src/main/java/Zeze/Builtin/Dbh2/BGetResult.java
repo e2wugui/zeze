@@ -248,7 +248,10 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         setNull(_r_.getBoolean(_pn_ + "Null"));
-        setValue(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Value")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Value");
+            setValue(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

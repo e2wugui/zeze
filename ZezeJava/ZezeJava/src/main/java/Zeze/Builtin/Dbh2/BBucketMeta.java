@@ -481,8 +481,14 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         setTableName(_r_.getString(_pn_ + "TableName"));
         if (getTableName() == null)
             setTableName("");
-        setKeyFirst(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "KeyFirst")));
-        setKeyLast(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "KeyLast")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "KeyFirst");
+            setKeyFirst(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "KeyLast");
+            setKeyLast(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setRaftConfig(_r_.getString(_pn_ + "RaftConfig"));
         if (getRaftConfig() == null)
             setRaftConfig("");

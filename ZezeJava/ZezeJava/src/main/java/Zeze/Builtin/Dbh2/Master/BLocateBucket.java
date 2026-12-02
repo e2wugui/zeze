@@ -312,7 +312,10 @@ public final class BLocateBucket extends Zeze.Transaction.Bean implements BLocat
         setTable(_r_.getString(_pn_ + "Table"));
         if (getTable() == null)
             setTable("");
-        setKey(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Key")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Key");
+            setKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

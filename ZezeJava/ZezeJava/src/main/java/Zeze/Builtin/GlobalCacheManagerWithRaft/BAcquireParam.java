@@ -237,7 +237,10 @@ public final class BAcquireParam extends Zeze.Transaction.Bean implements BAcqui
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
-        setGlobalKey(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "GlobalKey")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "GlobalKey");
+            setGlobalKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setState(_r_.getInt(_pn_ + "State"));
     }
 

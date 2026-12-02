@@ -249,7 +249,10 @@ public final class BJob extends Zeze.Transaction.Bean implements BJobReadOnly {
         setJobHandleName(_r_.getString(_pn_ + "JobHandleName"));
         if (getJobHandleName() == null)
             setJobHandleName("");
-        setJobState(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "JobState")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "JobState");
+            setJobState(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

@@ -55,7 +55,10 @@ public final class tAutoKeyRandom extends TableX<Zeze.Net.Binary, demo.Bean1>
     @Override
     public Zeze.Net.Binary decodeKeyResultSet(java.sql.ResultSet _s_) throws java.sql.SQLException {
         Zeze.Net.Binary _v_;
-        _v_ = new Zeze.Net.Binary(_s_.getBytes("__key"));
+        {
+            var _bytes_ = _s_.getBytes("__key");
+            _v_ = _bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty;
+        }
         return _v_;
     }
 

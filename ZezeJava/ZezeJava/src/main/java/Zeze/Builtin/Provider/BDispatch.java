@@ -497,11 +497,17 @@ public final class BDispatch extends Zeze.Transaction.Bean implements BDispatchR
         if (getAccount() == null)
             setAccount("");
         setProtocolType(_r_.getLong(_pn_ + "protocolType"));
-        setProtocolData(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "protocolData")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "protocolData");
+            setProtocolData(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setContext(_r_.getString(_pn_ + "context"));
         if (getContext() == null)
             setContext("");
-        setContextx(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "contextx")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "contextx");
+            setContextx(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setOnlineSetName(_r_.getString(_pn_ + "onlineSetName"));
         if (getOnlineSetName() == null)
             setOnlineSetName("");

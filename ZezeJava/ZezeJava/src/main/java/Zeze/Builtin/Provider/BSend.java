@@ -334,7 +334,10 @@ public class BSend extends Zeze.Transaction.Bean implements BSendReadOnly {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonList(_linkSids, Long.class, _r_.getString(_pn_ + "linkSids"));
         setProtocolType(_r_.getLong(_pn_ + "protocolType"));
-        setProtocolWholeData(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "protocolWholeData")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "protocolWholeData");
+            setProtocolWholeData(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

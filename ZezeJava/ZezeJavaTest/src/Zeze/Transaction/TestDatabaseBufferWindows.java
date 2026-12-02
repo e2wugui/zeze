@@ -1,7 +1,10 @@
 package Zeze.Transaction;
 
 import harness.Fast;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
+import java.sql.ResultSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import com.amazonaws.services.dynamodbv2.AbstractAmazonDynamoDB;
@@ -14,11 +17,31 @@ import com.amazonaws.services.dynamodbv2.model.KeySchemaElement;
 import com.amazonaws.services.dynamodbv2.model.ProvisionedThroughput;
 import com.amazonaws.services.dynamodbv2.model.ResourceInUseException;
 import Zeze.Config;
+import Zeze.Builtin.Dbh2.BGetResult;
+import Zeze.Net.Binary;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestDatabaseBufferWindows {
+	@Test
+	public void generatedSqlDecoderUsesTheBinaryDefaultForMissingValues() throws Exception {
+		var row = new BGetResult();
+		for (var bytes : new byte[][]{new byte[]{0, 1, -1}, new byte[0], null}) {
+			var resultSet = (ResultSet)Proxy.newProxyInstance(getClass().getClassLoader(),
+					new Class<?>[]{ResultSet.class}, (proxy, method, args) -> switch (method.getName()) {
+						case "getBoolean" -> false;
+						case "getBytes" -> bytes;
+						default -> throw new UnsupportedOperationException(method.getName());
+					});
+			row.decodeResultSet(new ArrayList<>(), resultSet);
+			if (bytes == null)
+				Assertions.assertSame(Binary.Empty, row.getValue());
+			else
+				Assertions.assertArrayEquals(bytes, row.getValue().toBytes());
+		}
+	}
+
 	@Test
 	public void prefixSliceDoesNotExposeTrailingBackingBytes() {
 		var source = ByteBuffer.wrap(new byte[]{1, 2, 3, 4, 5});

@@ -306,7 +306,10 @@ public final class BLinkInfo extends Zeze.Transaction.Bean implements BLinkInfoR
         if (getIp() == null)
             setIp("");
         setPort(_r_.getInt(_pn_ + "Port"));
-        setExtra(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Extra")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Extra");
+            setExtra(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

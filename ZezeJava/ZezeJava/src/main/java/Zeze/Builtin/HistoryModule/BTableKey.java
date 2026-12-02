@@ -154,7 +154,10 @@ public final class BTableKey implements Zeze.Transaction.BeanKey, Comparable<BTa
     private BTableKey(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _TableId = _r_.getInt(_pn_ + "TableId");
-        _KeyEncoded = new Zeze.Net.Binary(_r_.getBytes(_pn_ + "KeyEncoded"));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "KeyEncoded");
+            _KeyEncoded = _bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty;
+        }
     }
 
     @Override

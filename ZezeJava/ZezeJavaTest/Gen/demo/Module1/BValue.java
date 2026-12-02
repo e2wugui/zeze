@@ -3460,7 +3460,10 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         setShort5(_r_.getShort(_pn_ + "short5"));
         setFloat6(_r_.getFloat(_pn_ + "float6"));
         setDouble7(_r_.getDouble(_pn_ + "double7"));
-        setBytes8(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "bytes8")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "bytes8");
+            setBytes8(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         Zeze.Serialize.Helper.decodeJsonList(_list9, demo.Bean1.class, _r_.getString(_pn_ + "list9"));
         Zeze.Serialize.Helper.decodeJsonSet(_set10, Integer.class, _r_.getString(_pn_ + "set10"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "map11", _map11, _r_.getString(_pn_ + "map11"));

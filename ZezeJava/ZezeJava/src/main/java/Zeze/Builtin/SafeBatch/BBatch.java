@@ -497,8 +497,14 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         setTableName(_r_.getString(_pn_ + "TableName"));
         if (getTableName() == null)
             setTableName("");
-        setRecordKey(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "RecordKey")));
-        setLastKey(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "LastKey")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "RecordKey");
+            setRecordKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "LastKey");
+            setLastKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setProposeLimit(_r_.getInt(_pn_ + "ProposeLimit"));
         setJobClass(_r_.getString(_pn_ + "JobClass"));
         if (getJobClass() == null)

@@ -204,7 +204,10 @@ public final class BFuncProcedureResult extends Zeze.Transaction.Bean implements
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
-        setFuncResult(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "FuncResult")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "FuncResult");
+            setFuncResult(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

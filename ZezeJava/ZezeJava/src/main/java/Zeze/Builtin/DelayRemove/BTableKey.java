@@ -286,7 +286,10 @@ public final class BTableKey extends Zeze.Transaction.Bean implements BTableKeyR
         setTableName(_r_.getString(_pn_ + "TableName"));
         if (getTableName() == null)
             setTableName("");
-        setEncodedKey(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "EncodedKey")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "EncodedKey");
+            setEncodedKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setEnqueueTime(_r_.getLong(_pn_ + "EnqueueTime"));
     }
 

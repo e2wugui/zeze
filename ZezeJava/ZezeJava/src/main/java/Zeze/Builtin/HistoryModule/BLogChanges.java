@@ -450,7 +450,10 @@ public class BLogChanges extends Zeze.Transaction.Bean implements BLogChangesRea
         setProtocolClassName(_r_.getString(_pn_ + "ProtocolClassName"));
         if (getProtocolClassName() == null)
             setProtocolClassName("");
-        setProtocolArgument(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "ProtocolArgument")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "ProtocolArgument");
+            setProtocolArgument(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         Zeze.Serialize.Helper.decodeJsonMap(this, "Changes", _Changes, _r_.getString(_pn_ + "Changes"));
         setTimestamp(_r_.getLong(_pn_ + "Timestamp"));
     }

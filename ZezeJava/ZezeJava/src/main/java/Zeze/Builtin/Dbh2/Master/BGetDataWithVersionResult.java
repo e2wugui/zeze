@@ -254,7 +254,10 @@ public final class BGetDataWithVersionResult extends Zeze.Transaction.Bean imple
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
-        setData(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Data")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Data");
+            setData(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setVersion(_r_.getLong(_pn_ + "Version"));
     }
 

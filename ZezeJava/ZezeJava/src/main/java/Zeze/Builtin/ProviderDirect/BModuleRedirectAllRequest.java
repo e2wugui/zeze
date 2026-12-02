@@ -616,7 +616,10 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
         setMethodFullName(_r_.getString(_pn_ + "MethodFullName"));
         if (getMethodFullName() == null)
             setMethodFullName("");
-        setParams(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Params")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Params");
+            setParams(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setServiceNamePrefix(_r_.getString(_pn_ + "ServiceNamePrefix"));
         if (getServiceNamePrefix() == null)
             setServiceNamePrefix("");

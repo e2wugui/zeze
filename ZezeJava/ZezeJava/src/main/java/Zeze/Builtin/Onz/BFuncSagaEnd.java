@@ -299,7 +299,10 @@ public final class BFuncSagaEnd extends Zeze.Transaction.Bean implements BFuncSa
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         setOnzTid(_r_.getLong(_pn_ + "OnzTid"));
         setCancel(_r_.getBoolean(_pn_ + "Cancel"));
-        setFuncArgument(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "FuncArgument")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "FuncArgument");
+            setFuncArgument(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

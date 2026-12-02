@@ -303,7 +303,10 @@ public final class BUserState extends Zeze.Transaction.Bean implements BUserStat
         setContext(_r_.getString(_pn_ + "context"));
         if (getContext() == null)
             setContext("");
-        setContextx(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "contextx")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "contextx");
+            setContextx(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setOnlineSetName(_r_.getString(_pn_ + "onlineSetName"));
         if (getOnlineSetName() == null)
             setOnlineSetName("");

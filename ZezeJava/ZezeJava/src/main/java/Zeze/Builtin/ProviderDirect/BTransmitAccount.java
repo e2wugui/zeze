@@ -427,7 +427,10 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
         setActionName(_r_.getString(_pn_ + "ActionName"));
         if (getActionName() == null)
             setActionName("");
-        setParameter(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Parameter")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Parameter");
+            setParameter(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         Zeze.Serialize.Helper.decodeJsonSet(_Targets, Zeze.Builtin.ProviderDirect.BLoginKey.class, _r_.getString(_pn_ + "Targets"));
         setSenderAccount(_r_.getString(_pn_ + "SenderAccount"));
         if (getSenderAccount() == null)

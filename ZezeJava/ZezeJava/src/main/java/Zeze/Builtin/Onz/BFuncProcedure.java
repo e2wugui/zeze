@@ -397,7 +397,10 @@ public final class BFuncProcedure extends Zeze.Transaction.Bean implements BFunc
         setFuncName(_r_.getString(_pn_ + "FuncName"));
         if (getFuncName() == null)
             setFuncName("");
-        setFuncArgument(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "FuncArgument")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "FuncArgument");
+            setFuncArgument(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setFlushMode(_r_.getInt(_pn_ + "FlushMode"));
         setFlushTimeout(_r_.getInt(_pn_ + "FlushTimeout"));
     }

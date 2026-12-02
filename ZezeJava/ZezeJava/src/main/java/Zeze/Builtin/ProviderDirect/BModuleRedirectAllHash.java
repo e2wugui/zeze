@@ -267,7 +267,10 @@ public final class BModuleRedirectAllHash extends Zeze.Transaction.Bean implemen
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         setReturnCode(_r_.getLong(_pn_ + "ReturnCode"));
-        setParams(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Params")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Params");
+            setParams(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

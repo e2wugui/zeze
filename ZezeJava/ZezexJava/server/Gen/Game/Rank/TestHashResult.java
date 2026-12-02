@@ -694,7 +694,10 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         setS_tring(_r_.getString(_pn_ + "s_tring"));
         if (getS_tring() == null)
             setS_tring("");
-        setB_inary(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "b_inary")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "b_inary");
+            setB_inary(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         _p_.add("b_ean");
         _b_ean.decodeResultSet(_p_, _r_);
         _p_.removeLast();

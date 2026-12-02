@@ -337,7 +337,10 @@ public final class BAuth extends Zeze.Transaction.Bean implements BAuthReadOnly 
         setAppVersion(_r_.getString(_pn_ + "AppVersion"));
         if (getAppVersion() == null)
             setAppVersion("");
-        setLoginQueueToken(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "LoginQueueToken")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "LoginQueueToken");
+            setLoginQueueToken(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

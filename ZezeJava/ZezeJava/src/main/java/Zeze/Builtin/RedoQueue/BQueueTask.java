@@ -376,7 +376,10 @@ public final class BQueueTask extends Zeze.Transaction.Bean implements BQueueTas
             setQueueName("");
         setTaskType(_r_.getInt(_pn_ + "TaskType"));
         setTaskId(_r_.getLong(_pn_ + "TaskId"));
-        setTaskParam(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "TaskParam")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "TaskParam");
+            setTaskParam(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setPrevTaskId(_r_.getLong(_pn_ + "PrevTaskId"));
     }
 

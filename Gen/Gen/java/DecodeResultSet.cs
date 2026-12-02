@@ -166,7 +166,10 @@ namespace Zeze.Gen.java
         public void Visit(TypeBinary type)
         {
             ensureParentsName();
-            sw.WriteLine($"{prefix}{AssignText($"new Zeze.Net.Binary({bb}.getBytes({ParaneName}\"{ColumnName}\"))")};");
+            sw.WriteLine($"{prefix}{{");
+            sw.WriteLine($"{prefix}    var _bytes_ = {bb}.getBytes({ParaneName}\"{ColumnName}\");");
+            sw.WriteLine($"{prefix}    {AssignText("_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty")};");
+            sw.WriteLine($"{prefix}}}");
         }
 
         public void Visit(TypeString type)

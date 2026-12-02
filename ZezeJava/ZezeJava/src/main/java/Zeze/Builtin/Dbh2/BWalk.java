@@ -484,13 +484,25 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
-        setExclusiveStartKey(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "ExclusiveStartKey")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "ExclusiveStartKey");
+            setExclusiveStartKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setProposeLimit(_r_.getInt(_pn_ + "ProposeLimit"));
         setDesc(_r_.getBoolean(_pn_ + "Desc"));
-        setPrefix(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Prefix")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Prefix");
+            setPrefix(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setVerifyBucketMeta(_r_.getBoolean(_pn_ + "VerifyBucketMeta"));
-        setExpectedKeyFirst(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "ExpectedKeyFirst")));
-        setExpectedKeyLast(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "ExpectedKeyLast")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "ExpectedKeyFirst");
+            setExpectedKeyFirst(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "ExpectedKeyLast");
+            setExpectedKeyLast(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override

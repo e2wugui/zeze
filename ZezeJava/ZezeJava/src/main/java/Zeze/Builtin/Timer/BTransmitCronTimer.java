@@ -445,7 +445,10 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
         setCustomClass(_r_.getString(_pn_ + "CustomClass"));
         if (getCustomClass() == null)
             setCustomClass("");
-        setCustomBean(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "CustomBean")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "CustomBean");
+            setCustomBean(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setLoginVersion(_r_.getLong(_pn_ + "LoginVersion"));
     }
 

@@ -307,8 +307,14 @@ public final class BSaveDataWithSameVersion extends Zeze.Transaction.Bean implem
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
-        setKey(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Key")));
-        setData(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Data")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Key");
+            setKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Data");
+            setData(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setVersion(_r_.getLong(_pn_ + "Version"));
     }
 

@@ -433,7 +433,10 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
             setActionName("");
         Zeze.Serialize.Helper.decodeJsonSet(_Roles, Long.class, _r_.getString(_pn_ + "Roles"));
         setSender(_r_.getLong(_pn_ + "Sender"));
-        setParameter(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Parameter")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Parameter");
+            setParameter(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
         setOnlineSetName(_r_.getString(_pn_ + "OnlineSetName"));
         if (getOnlineSetName() == null)
             setOnlineSetName("");
