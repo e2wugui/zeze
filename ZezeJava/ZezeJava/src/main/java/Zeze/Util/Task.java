@@ -342,6 +342,7 @@ public final class Task {
 				throw new IllegalStateException("ThreadPool Has Initialized.");
 			if (scheduled instanceof ScheduledThreadPoolExecutor scheduledPool)
 				scheduledPool.setRemoveOnCancelPolicy(true);
+			GlobalTimer.start(scheduled);
 			threadPoolDefault = pool;
 			threadPoolScheduled = scheduled;
 			threadPoolCritical = newCriticalThreadPool("ZezeCriticalPool");
@@ -382,9 +383,8 @@ public final class Task {
 					workerThreads = config.getWorkerThreads();
 				else
 					workerThreads = Runtime.getRuntime().availableProcessors() * 30;
-				threadPoolDefault = newFixedThreadPool(workerThreads, "ZezeTaskPool");
-			} else
-				threadPoolDefault = pool;
+				pool = newFixedThreadPool(workerThreads, "ZezeTaskPool");
+			}
 
 			if (scheduled == null) {
 				int workerThreads;
@@ -398,6 +398,8 @@ public final class Task {
 			// 取消会释放任务载荷；同时移除队列节点，避免节点本身滞留到超时。
 			if (scheduled instanceof ScheduledThreadPoolExecutor scheduledPool)
 				scheduledPool.setRemoveOnCancelPolicy(true);
+			GlobalTimer.start(scheduled);
+			threadPoolDefault = pool;
 			threadPoolScheduled = scheduled;
 			threadPoolCritical = newCriticalThreadPool("ZezeCriticalPool");
 			threadPoolDbIo = newDbIoPool();

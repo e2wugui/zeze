@@ -2,6 +2,8 @@ package Zeze.Util;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /** 全局低精度时钟：后台任务每秒采样 epoch 时间缓存，热路径 opaque 读免系统调用。 */
 public final class GlobalTimer {
@@ -21,7 +23,12 @@ public final class GlobalTimer {
 
 		// 秒值与毫秒值同源（epoch），保证 getCurrentMillis()/1000 与 getCurrentSeconds() 一致。
 		refresh();
-		TaskSpec.ofAction(GlobalTimer::refresh).schedulePeriodNow(1000, 1000);
+	}
+
+	// 每代调度器各自负责时钟采样，定时任务随调度器结束。
+	static void start(ScheduledExecutorService scheduler) {
+		refresh();
+		scheduler.scheduleAtFixedRate(GlobalTimer::refresh, 1, 1, TimeUnit.SECONDS);
 	}
 
 	private static void refresh() {

@@ -1,11 +1,13 @@
 package Zeze.Util;
 
-import Zeze.Transaction.DispatchMode;
-
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import Zeze.Config;
+import Zeze.Transaction.DispatchMode;
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -34,8 +36,36 @@ public class TestTaskShutdown {
 
 	@AfterEach
 	public void after() {
-		// 恢复全局池。重建不会恢复原池上注册的静态周期任务（如 GlobalTimer tick）。
+		// 恢复全局池供后续测试使用。
 		Task.tryInitThreadPool();
+	}
+
+	@Test
+	public void testRebuiltSchedulerResumesGlobalClockSampling() throws Exception {
+		Assertions.assertTrue(GlobalTimer.getCurrentMillis() > 0);
+		shutdownIgnoringTerminationTimeout(true);
+		var sampled = new CountDownLatch(1);
+		var pool = Executors.newSingleThreadExecutor();
+		var scheduler = new ScheduledThreadPoolExecutor(1) {
+			@Override
+			public ScheduledFuture<?> scheduleAtFixedRate(Runnable command, long initialDelay, long period,
+														 TimeUnit unit) {
+				return super.scheduleAtFixedRate(() -> {
+					command.run();
+					sampled.countDown();
+				}, initialDelay, period, unit);
+			}
+		};
+		try {
+			Assertions.assertTrue(Task.tryInitThreadPool((Config)null, pool, scheduler));
+			Assertions.assertTrue(sampled.await(5, TimeUnit.SECONDS));
+			Assertions.assertTrue(Math.abs(System.currentTimeMillis() - GlobalTimer.getCurrentMillis()) < 2_000);
+		} finally {
+			if (Task.getThreadPoolOrNull() == pool)
+				shutdownIgnoringTerminationTimeout(true);
+			scheduler.shutdownNow();
+			pool.shutdownNow();
+		}
 	}
 
 	@Test
