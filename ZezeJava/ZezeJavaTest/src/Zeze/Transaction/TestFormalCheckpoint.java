@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Fast
 @Timeout(180)
 public class TestFormalCheckpoint {
+	private static final long CHILD_START_NANOS = System.nanoTime();
 
 	@TempDir Path temp;
 
@@ -62,6 +63,10 @@ public class TestFormalCheckpoint {
 		@Override public void encodeKeySQLStatement(Zeze.Serialize.SQLStatement st, Long key) { st.appendLong("__key", key); }
 	}
 	static Application start(Path path, Values table, String mode, int offset) throws Exception {
+		return start(path, table, mode, offset, false);
+	}
+	private static Application start(Path path, Values table, String mode, int offset, boolean traceChild)
+			throws Exception {
 		var c = new Config();
 		c.setServerId(FastServerIds.TEST_FORMAL_CHECKPOINT + offset);
 		c.setServiceManager("disable");
@@ -76,9 +81,20 @@ public class TestFormalCheckpoint {
 		// Hard halt leaves InUse; this standalone deployment has no coordination.
 		db.setDisableOperates(true);
 		c.getDatabaseConfMap().put("", db);
+		if (traceChild) {
+			stage("rocks-init-begin");
+			Class.forName(Zeze.Util.RocksDatabase.class.getName());
+			stage("rocks-init-end");
+		}
 		var app = new Application("TestFormalCheckpoint" + offset, c);
+		if (traceChild)
+			stage("application-constructed");
 		app.addTable("", table);
+		if (traceChild)
+			stage("application-start-begin");
 		app.start();
+		if (traceChild)
+			stage("application-start-end");
 		return app;
 	}
 	static Record1<Long, Value> put(Application app, Values table, long key, long value) {
@@ -235,31 +251,49 @@ public class TestFormalCheckpoint {
 		} finally { app.stop(); }
 	}
 
+	private static long elapsedMs(long begin) {
+		return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin);
+	}
+	private static void stage(String name) {
+		System.out.println("FORMAL_CHILD stage=" + name + " epochMs=" + System.currentTimeMillis()
+				+ " elapsedMs=" + elapsedMs(CHILD_START_NANOS));
+	}
 	static void halt(String point) {
+		stage("halt-" + point);
 		System.out.println("CRASH " + point); System.out.flush(); Runtime.getRuntime().halt(73);
 	}
 	public static void main(String[] args) throws Exception {
+		stage("main-enter");
 		String mode = args[0], point = args[1];
-		var table = new Values(); var app = start(Path.of("primary"), table, mode, 4);
+		var table = new Values(); var app = start(Path.of("primary"), table, mode, 4, true);
 		if (point.equals("verify")) {
+			stage("disk-verify-begin");
 			assertEquals(Long.parseLong(args[2]), disk(table, 1));
 			assertEquals(Long.parseLong(args[2]), disk(table, 2));
+			stage("reload-begin");
 			assertEquals(0, app.newProcedure(() -> {
 				var a = table.get(1L); var b = table.get(2L);
 				assertEquals(Long.parseLong(args[2]), a != null ? a.value : -1);
 				assertEquals(Long.parseLong(args[2]), b != null ? b.value : -1); return 0;
 			}, "formal.reload").call());
-			app.stop(); System.out.println("VERIFIED"); return;
+			stage("application-stop-begin");
+			app.stop();
+			stage("application-stop-end");
+			System.out.println("VERIFIED"); return;
 		}
 		if (point.equals("beforeDb") || point.equals("afterDb")) inject(table).crashAt = point;
+		stage("procedure-begin");
 		assertEquals(0, app.newProcedure(() -> {
 			var a = new Value(51); var b = new Value(51);
 			if (point.equals("encoded")) a.afterEncode = () -> halt(point);
 			table.put(1L, a); table.put(2L, b); return 0;
 		}, "formal.child.commit").call());
+		stage("procedure-end");
 		if (point.equals("response")) halt(point);
 		var r = Objects.requireNonNull(Objects.requireNonNull(table.getCache()).get(1L));
+		stage("checkpoint-flush-begin");
 		flush(app, r);
+		stage("checkpoint-flush-end");
 		assertFalse(r.getDirty()); halt(point); // after clean, without stop/shutdown hooks
 	}
 	private String classpath() throws Exception {
@@ -273,19 +307,44 @@ public class TestFormalCheckpoint {
 		return String.join(File.pathSeparator, entries);
 	}
 	private void child(Path dir, String mode, String point, long expected, int exit) throws Exception {
+		long prepareBegin = System.nanoTime();
 		var arguments = List.of("-ea", "-Dzeze.test.env=off", "-cp", classpath(), getClass().getName(), mode, point, Long.toString(expected));
 		var argFile = dir.resolve("java.args");
 		Files.write(argFile, arguments.stream().map(s -> '"' + s.replace("\\", "\\\\").replace("\"", "\\\"") + '"').toList(),
 				Charset.forName(System.getProperty("native.encoding", "UTF-8")));
 		var log = dir.resolve(point + ".log");
+		var label = " scenario=" + dir.getFileName() + " child=" + point;
+		long launch = System.nanoTime();
+		System.out.println("FORMAL_PARENT stage=launch" + label + " epochMs=" + System.currentTimeMillis()
+				+ " prepareMs=" + TimeUnit.NANOSECONDS.toMillis(launch - prepareBegin));
 		var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(), "@" + argFile)
 				.directory(dir.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+		long started = System.nanoTime();
+		System.out.println("FORMAL_PARENT stage=started" + label + " pid=" + process.pid()
+				+ " epochMs=" + System.currentTimeMillis() + " launchMs="
+				+ TimeUnit.NANOSECONDS.toMillis(started - launch));
 		try {
 			assertTrue(process.waitFor(30, TimeUnit.SECONDS), "child timeout: " + log);
 			assertEquals(exit, process.exitValue(), () -> { try { return Files.readString(log); } catch (Exception e) { return e.toString(); } });
 			assertTrue(Files.readString(log).contains(exit == 73 ? "CRASH " + point : "VERIFIED"));
-		} finally { if (process.isAlive()) { process.destroyForcibly(); process.waitFor(5, TimeUnit.SECONDS); } }
+		} finally {
+			boolean alive = process.isAlive();
+			System.out.println("FORMAL_PARENT stage=wait-end" + label + " epochMs=" + System.currentTimeMillis()
+					+ " waitMs=" + elapsedMs(started) + " exit=" + (alive ? "running" : process.exitValue()));
+			try {
+				// Copy timing markers before JUnit cleans up the temporary directory, including on timeout.
+				try (var lines = Files.lines(log)) {
+					lines.filter(line -> line.startsWith("FORMAL_CHILD "))
+							.forEach(line -> System.out.println(line + label));
+				} catch (java.io.IOException | java.io.UncheckedIOException e) {
+					System.out.println("FORMAL_PARENT stage=trace-read-failed" + label + " " + e);
+				}
+			} finally {
+				if (alive) { process.destroyForcibly(); process.waitFor(5, TimeUnit.SECONDS); }
+			}
+		}
 	}
+	@Timeout(300)
 	@Test void hardCrashAndRestartRetainOnlyTheCommittedBackend() throws Exception {
 		for (var mode : List.of("async", "immediate", "whenCommit"))
 			for (var point : List.of("encoded", "beforeDb", "afterDb", "clean", "response")) {
