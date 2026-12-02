@@ -32,6 +32,28 @@ public class TestRpcSendAdmission {
 	}
 
 	@Test
+	void timerRegistrationFailureReleasesTheRequestContext() throws Exception {
+		var service = new Service("TestRpcSendAdmission.timerRegistrationFailure");
+		var socket = new Socket(service);
+		var failure = new IllegalStateException("timeout manager stopped");
+		var rpc = new TestRpcNoReuse.TestRpc() {
+			@Override
+			public void schedule(Service service, long sessionId, int timeout) {
+				assertSame(this, service.getRpcContext(sessionId));
+				throw failure;
+			}
+		};
+		try {
+			assertSame(failure, assertThrows(IllegalStateException.class, () -> rpc.SendForWait(socket)));
+			assertNull(service.getRpcContext(rpc.getSessionId()));
+			assertTrue(java.util.Objects.requireNonNull(rpc.getFuture()).isCompletedExceptionally());
+		} finally {
+			service.OnSocketDisposed(socket);
+			service.stop();
+		}
+	}
+
+	@Test
 	void rejectedWaitKeepsTheOriginalFuture() throws Exception {
 		Task.tryInitThreadPool();
 		var service = new Service("TestRpcSendAdmission.rejectedWait");

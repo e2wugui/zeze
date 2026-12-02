@@ -240,7 +240,13 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 		}
 
 		// 先挂超时再编码/发送，避免编码或传输层抛异常导致上下文失去超时兜底。
-		schedule(service, sessionId, millisecondsTimeout);
+		try {
+			schedule(service, sessionId, millisecondsTimeout);
+		} catch (Throwable e) {
+			if (service.removeRpcContext(sessionId, this) && waitFuture != null)
+				waitFuture.setException(e);
+			throw e;
+		}
 		if (super.Send(so))
 			return true;
 
