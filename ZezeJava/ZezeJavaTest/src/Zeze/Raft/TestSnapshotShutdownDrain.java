@@ -7,9 +7,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ExecutionException;
 import Zeze.Config;
 import Zeze.Util.Task;
+import Zeze.Util.TaskCompletionSource;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +41,47 @@ public class TestSnapshotShutdownDrain {
 	@Test
 	void failedSnapshotAlsoReleasesShutdown(@TempDir Path home) throws Exception {
 		verifyShutdownDrain(home, true);
+	}
+
+	@Test
+	void interruptedShutdownStillDrainsApplyAndClosesLogs(@TempDir Path home) throws Exception {
+		var raft = createRaft(home, new StateMachine() {
+			@Override public SnapshotResult snapshot(String path) { return new SnapshotResult(); }
+			@Override public void loadSnapshot(String path) { }
+		});
+		var entered = new CountDownLatch(1);
+		var resumed = new CountDownLatch(1);
+		var waits = new AtomicInteger();
+		var apply = new TaskCompletionSource<Boolean>() {
+			@Override
+			public Boolean get() {
+				(waits.getAndIncrement() == 0 ? entered : resumed).countDown();
+				return requireNonNull(super.get());
+			}
+		};
+		var logSequence = raft.getLogSequence();
+		logSequence.applyFuture = apply;
+		var shutdownThread = new AtomicReference<Thread>();
+		var worker = Executors.newSingleThreadExecutor();
+		try {
+			var shutdown = worker.submit(() -> {
+				shutdownThread.set(Thread.currentThread());
+				assertThrows(InterruptedException.class, raft::shutdown);
+				assertTrue(Thread.currentThread().isInterrupted());
+			});
+			assertTrue(entered.await(5, TimeUnit.SECONDS));
+			requireNonNull(shutdownThread.get()).interrupt();
+			assertTrue(resumed.await(5, TimeUnit.SECONDS));
+			assertNotNull(logSequence.readLog(0));
+			apply.setResult(true);
+			shutdown.get(5, TimeUnit.SECONDS);
+			assertNull(logSequence.readLog(0));
+		} finally {
+			apply.setResult(true);
+			worker.shutdown();
+			assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
+			raft.shutdown();
+		}
 	}
 
 	private static void verifyShutdownDrain(Path home, boolean fail) throws Exception {

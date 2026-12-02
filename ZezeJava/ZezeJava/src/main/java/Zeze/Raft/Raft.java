@@ -258,30 +258,52 @@ public final class Raft {
 		} finally {
 			unlock();
 		}
-		if (firstCaller) {
-			ShutdownHook.remove(this);
-			server.stop();
-		}
-
-		// 不可中断地排空本地快照（避免提前关闭状态机），随后再等待日志裁剪与后台 apply 完成。
-		lock();
+		boolean interrupted = Thread.interrupted();
 		try {
-			while (logSequence.getSnapshotting())
-				condition.awaitUninterruptibly();
+			if (firstCaller) {
+				ShutdownHook.remove(this);
+				server.stop();
+			}
+
+			// 本地快照、日志裁剪和后台 apply 在关闭状态机与日志库前必须全部退出。
+			lock();
+			try {
+				while (logSequence.getSnapshotting())
+					condition.awaitUninterruptibly();
+			} finally {
+				unlock();
+			}
+
+			interrupted |= Thread.interrupted();
+			interrupted |= awaitShutdownTask(logSequence.removeLogBeforeFuture);
+			interrupted |= awaitShutdownTask(logSequence.applyFuture);
+			interrupted |= Thread.interrupted();
+			if (firstCaller)
+				closeAfterDrain();
 		} finally {
-			unlock();
+			if (interrupted)
+				Thread.currentThread().interrupt();
 		}
+		if (interrupted)
+			throw new InterruptedException("Raft shutdown interrupted");
+	}
 
-		var removeLogBeforeFuture = logSequence.removeLogBeforeFuture;
-		if (removeLogBeforeFuture != null)
-			removeLogBeforeFuture.await();
-		var applyFuture = logSequence.applyFuture;
-		if (applyFuture != null)
-			applyFuture.await();
+	private static boolean awaitShutdownTask(@Nullable Future<?> future) throws Exception {
+		boolean interrupted = false;
+		if (future != null) {
+			for (;;) {
+				try {
+					future.get();
+					break;
+				} catch (InterruptedException e) {
+					interrupted = true;
+				}
+			}
+		}
+		return interrupted;
+	}
 
-		if (!firstCaller)
-			return; // 排空与等待已完成，拆库段由首调用者独占
-
+	private void closeAfterDrain() throws Exception {
 		if (timerTask != null) {
 			timerTask.cancel(false);
 			timerTask = null;
