@@ -8,7 +8,10 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpFileUploadHandle;
 import Zeze.Netty.HttpServer;
@@ -16,7 +19,10 @@ import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
+import Zeze.Util.TaskSpec;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.handler.codec.http.multipart.HttpPostMultipartRequestDecoder;
+import io.netty.handler.codec.http.multipart.InterfaceHttpPostRequestDecoder;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -50,6 +56,66 @@ public class TestShutdownUploadCleanup {
 			Assertions.assertTrue(System.currentTimeMillis() < deadline, "timeout waiting: " + what);
 			//noinspection BusyWait
 			Thread.sleep(5);
+		}
+	}
+
+	@Test
+	public void testShutdownWaitsForUploadDecoderPublicationBeforeCleanup() throws Exception {
+		Task.tryInitThreadPool();
+		var beginEntered = new CountDownLatch(1);
+		var queueCancelled = new CountDownLatch(1);
+		var publishDecoder = new CountDownLatch(1);
+		var decoderDestroyed = new CountDownLatch(1);
+		var netty = new Netty(1);
+		var server = new TestServer();
+		server.addHandler("/upload", TransactionLevel.None, DispatchMode.Normal, new HttpMultipartHandle() {
+			@Override
+			public InterfaceHttpPostRequestDecoder newDecoder(HttpExchange x) {
+				return new HttpPostMultipartRequestDecoder(getHttpDataFactory(x), requireNonNull(x.request)) {
+					@Override
+					public void destroy() {
+						super.destroy();
+						decoderDestroyed.countDown();
+					}
+				};
+			}
+
+			@Override
+			public void onBeginStream(HttpExchange x, long from, long to, long size) throws Exception {
+				beginEntered.countDown();
+				Assertions.assertTrue(publishDecoder.await(15, TimeUnit.SECONDS));
+				HttpMultipartHandle.super.onBeginStream(x, from, to, size);
+			}
+		});
+		try {
+			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
+			try (var socket = new Socket("127.0.0.1", port)) {
+				var out = socket.getOutputStream();
+				out.write(("POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 128\r\n"
+						+ "Content-Type: multipart/form-data; boundary=upload\r\n\r\n")
+						.getBytes(StandardCharsets.ISO_8859_1));
+				out.flush();
+				Assertions.assertTrue(beginEntered.await(10, TimeUnit.SECONDS));
+				var exchange = requireNonNull(server.created.peek());
+				var channel = exchange.channel();
+				channel.eventLoop().submit(exchange::closeConnectionNow).get(10, TimeUnit.SECONDS);
+				TaskSpec.ofAction(() -> { }).onCancel(queueCancelled::countDown)
+						.executeOneByOne(channel.id(), server.task11Executor);
+				var closer = Thread.ofVirtual().start(server::close);
+				try {
+					Assertions.assertTrue(queueCancelled.await(10, TimeUnit.SECONDS));
+					publishDecoder.countDown();
+					Assertions.assertTrue(decoderDestroyed.await(10, TimeUnit.SECONDS));
+					Assertions.assertNull(channel.attr(HttpMultipartHandle.decoderKey).get());
+				} finally {
+					publishDecoder.countDown();
+					Assertions.assertTrue(closer.join(Duration.ofSeconds(10)));
+				}
+			}
+		} finally {
+			publishDecoder.countDown();
+			server.close();
+			netty.close();
 		}
 	}
 

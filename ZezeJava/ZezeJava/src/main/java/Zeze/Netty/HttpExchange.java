@@ -223,6 +223,7 @@ public class HttpExchange {
 	protected volatile boolean endStreamTaskPending;
 	// 在途的流式 begin/content 任务计数（this 守护），归零前禁止终态释放。
 	private int streamTasks;
+	private boolean cancelledUploadCleanup; // 由 this 守护，最后一个流任务退出后接管上传资源。
 	protected boolean willCloseConnection; // true表示close时会关闭连接
 	protected boolean inStreamMode; // 是否在流/WebSocket模式过程中
 	protected volatile boolean streamAborted; // 流模式在收到LastHttpContent前被中止（超限/断连/超时/畸形帧）
@@ -841,6 +842,7 @@ public class HttpExchange {
 			if (--streamTasks != 0)
 				return;
 		}
+		cleanupCancelledUpload();
 		if (detached == 2)
 			releaseTerminalFromAnyThread();
 	}
@@ -1204,13 +1206,24 @@ public class HttpExchange {
 			releaseTerminalFromAnyThread();
 	}
 
-	// shutdown 丢弃未运行终结任务时的资源补偿：关闭/释放 exchange 与 channel attr 上的上传解码器及临时文件（不触发用户回调）。
 	private void onTerminalTaskCancel() {
+		synchronized (this) {
+			cancelledUploadCleanup = true;
+		}
+		cleanupCancelledUpload();
 		endStreamTaskPending = false;
 		if (detached == 0)
 			close(null);
 		else if (detached == 2)
 			releaseTerminalFromAnyThread();
+	}
+
+	private void cleanupCancelledUpload() {
+		synchronized (this) {
+			if (streamTasks != 0 || !cancelledUploadCleanup)
+				return;
+			cancelledUploadCleanup = false;
+		}
 		HttpMultipartHandle.destroyChannelDecoder(this);
 		HttpFileUploadHandle.releaseChannelFileUpload(this);
 	}
