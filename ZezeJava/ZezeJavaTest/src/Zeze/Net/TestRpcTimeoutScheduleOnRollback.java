@@ -3,6 +3,8 @@ package Zeze.Net;
 import static java.util.Objects.requireNonNull;
 
 import java.net.SocketAddress;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
@@ -123,11 +125,13 @@ public class TestRpcTimeoutScheduleOnRollback {
 		var service = new Service("TestRpcTimeoutScheduleOnRollback.Manual");
 		var removed = new AtomicReference<Service.@Nullable ManualContext>();
 		var removedByTimeout = new AtomicBoolean();
+		var removalCompleted = new CountDownLatch(1);
 		var context = new Service.ManualContext() {
 			@Override
 			public void onRemoved() {
 				removed.set(this);
 				removedByTimeout.set(isTimeout());
+				removalCompleted.countDown();
 			}
 		};
 		var sessionId = new long[1];
@@ -139,7 +143,7 @@ public class TestRpcTimeoutScheduleOnRollback {
 		// 注册立即生效，不随回滚撤销
 		Assertions.assertNotNull(service.tryGetManualContext(sessionId[0]));
 		// 修复点：超时清理的注册不得随回滚丢弃——超时后条目被移除、onRemoved(isTimeout=true) 被回调
-		awaitUntil(5000, () -> service.tryGetManualContext(sessionId[0]) != null);
+		Assertions.assertTrue(removalCompleted.await(5, TimeUnit.SECONDS), "manual context removal callback did not complete");
 		Assertions.assertNull(service.tryGetManualContext(sessionId[0]));
 		Assertions.assertSame(context, removed.get());
 		Assertions.assertTrue(removedByTimeout.get());
