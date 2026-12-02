@@ -410,6 +410,11 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	}
 
 	@Override
+	public String getDecimalValueSqlType() {
+		return "LONGTEXT";
+	}
+
+	@Override
 	public String getKeyStringType() {
 		// 显式指定 utf8mb4 字符集与二进制排序规则，避免默认大小写不敏感合并不同大小写 key。
 		return "VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin";

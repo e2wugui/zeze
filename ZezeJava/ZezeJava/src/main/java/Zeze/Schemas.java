@@ -257,6 +257,8 @@ public class Schemas implements Serializable {
 
 		public String toSqlType(boolean isKey, DatabaseRelationalMapping mapping) {
 			var sqlType = mapping.getSqlTypeMap().get(name);
+			if (sqlType == null && !isKey && name.equals("decimal"))
+				sqlType = mapping.getDecimalValueSqlType();
 			if (sqlType == null)
 				throw new UnsupportedOperationException("unknown sql type=" + name);
 			if (name.equals("string") && isKey)

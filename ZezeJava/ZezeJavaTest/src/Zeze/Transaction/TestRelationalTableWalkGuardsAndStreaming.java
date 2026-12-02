@@ -169,18 +169,43 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 	}
 
 	private static Schemas.RelationalTable buildRelationalMeta(DatabaseRelationalMapping mapping, String tableName) {
+		return buildRelationalMeta(mapping, tableName, "long", "long");
+	}
+
+	private static Schemas.RelationalTable buildRelationalMeta(DatabaseRelationalMapping mapping, String tableName,
+			String keyType, String fieldType) {
 		var schemas = new Schemas();
 		var bean = new Schemas.Bean("WalkBean", false);
 		var v = new Schemas.Variable();
 		v.id = 1;
 		v.name = "val";
-		v.typeName = "long";
+		v.typeName = fieldType;
 		bean.getVariables().put(v.id, v);
 		schemas.addBean(bean);
-		var st = new Schemas.Table(tableName, "long", "WalkBean");
+		var st = new Schemas.Table(tableName, keyType, "WalkBean");
 		schemas.addTable(st);
 		schemas.compile();
 		return Schemas.newRelationalTable(mapping, st, null);
+	}
+
+	@Test
+	public void decimalValueUsesTextWithoutEnablingDecimalKeys() {
+		for (var mysql : new boolean[]{true, false}) {
+			var conf = new Config.DatabaseConf();
+			conf.setDisableOperates(true);
+			conf.setDruidConf(new Config.DruidConf());
+			conf.setDatabaseUrl("jdbc:" + (mysql ? "mysql" : "postgresql") + "://rel-walk-test.invalid/decimal");
+			DatabaseJdbc database = mysql ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+			try {
+				var mapping = (DatabaseRelationalMapping)database;
+				var ddl = buildRelationalMeta(mapping, "decimal_value", "long", "decimal").createTableSql();
+				Assertions.assertTrue(ddl.contains(mysql ? "val LONGTEXT" : "val text"), ddl);
+				Assertions.assertThrows(UnsupportedOperationException.class,
+						() -> buildRelationalMeta(mapping, "decimal_key", "decimal", "long"));
+			} finally {
+				database.close();
+			}
+		}
 	}
 
 	private static void setRelationalTable(TableX<?, ?> table, Schemas.RelationalTable meta) throws Exception {

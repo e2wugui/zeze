@@ -69,6 +69,9 @@ CREATE TABLE IF NOT EXISTS t (id BYTEA PRIMARY KEY, value BYTEA NOT NULL);
 | `float` / `double` | `FLOAT` / `DOUBLE` | `real` / `double precision` |
 | `binary` | `BLOB` | `bytea` |
 | `string` / 集合类型 | `TEXT` | `text` |
+| `decimal` 值字段 | `LONGTEXT` | `text` |
+
+`decimal` 仅用于关系映射的值字段。文本形式保留 `BigDecimal` 的精度和 scale。直接用 SQL 排序时，列按文本比较。
 
 ### 自动建表与结构迁移
 

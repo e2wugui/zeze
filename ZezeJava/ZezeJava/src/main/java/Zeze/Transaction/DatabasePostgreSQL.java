@@ -128,6 +128,11 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 	}
 
 	@Override
+	public String getDecimalValueSqlType() {
+		return "text";
+	}
+
+	@Override
 	public Database.Table openTable(String name, int id) {
 		return new TablePostgreSQL(name);
 	}
