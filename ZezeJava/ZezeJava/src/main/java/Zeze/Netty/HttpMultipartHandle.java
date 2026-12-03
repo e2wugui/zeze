@@ -2,7 +2,6 @@ package Zeze.Netty;
 
 import java.util.Objects;
 
-import Zeze.Transaction.Transaction;
 import io.netty.handler.codec.http.HttpContent;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.multipart.Attribute;
@@ -74,10 +73,6 @@ public interface HttpMultipartHandle extends HttpBeginStreamHandle, HttpStreamCo
 		return x.channel().attr(decoderKey).getAndSet(decoder);
 	}
 
-	//default void setDecoder(HttpExchange x, @Nullable InterfaceHttpPostRequestDecoder decoder) {
-	//	x.channel().attr(decoderKey).set(decoder);
-	//}
-
 	/** 安全销毁已从 attr 取走的解码器（null 容忍，异常记日志；Netty destroy 非幂等，不可重复调用）。 */
 	static void destroyDecoder(@Nullable InterfaceHttpPostRequestDecoder decoder) {
 		if (decoder == null)
@@ -143,18 +138,12 @@ public interface HttpMultipartHandle extends HttpBeginStreamHandle, HttpStreamCo
 			onAbortStream(x);
 			return;
 		}
-		var decoder = getDecoder(x);
+		var decoder = getAndSetDecoder(x, null);
 		if (decoder != null) {
-			var current = Transaction.getCurrent();
-			if (null != current) {
-				current.runWhileCommit(() -> destroyDecoder(getAndSetDecoder(x, null)));
-				current.runWhileRollback(() -> destroyDecoder(getAndSetDecoder(x, null)));
-			}
 			try {
 				onEndRequest(x, decoder);
 			} finally {
-				if (current == null)
-					destroyDecoder(getAndSetDecoder(x, null));
+				destroyDecoder(decoder);
 			}
 		}
 	}

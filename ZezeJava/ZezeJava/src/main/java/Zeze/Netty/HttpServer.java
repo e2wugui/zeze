@@ -483,9 +483,9 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	/**
 	 * 注册 multipart/文件上传流式处理器，自动接入 {@link HttpMultipartHandle#onAbortStream(HttpExchange)} 中止回调。
 	 */
-	public void addHandler(String path, @Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	public void addHandler(String path, @Nullable DispatchMode mode,
 						   HttpMultipartHandle multipartHandle) {
-		addHandler(path, new HttpHandler(level, mode, multipartHandle));
+		addHandler(path, new HttpHandler(TransactionLevel.None, mode, multipartHandle));
 	}
 
 	public void addHandler(String path, int maxFrameLength, @Nullable TransactionLevel level,

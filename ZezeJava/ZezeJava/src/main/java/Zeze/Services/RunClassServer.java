@@ -61,7 +61,7 @@ public class RunClassServer implements HttpFileUploadHandle {
 						+ " (pass via '{}' header or '{}' query param). token={}",
 				urlPath, ReloadClassServer.TOKEN_HEADER, ReloadClassServer.TOKEN_QUERY_KEY, this.token);
 		assert app.getHttpServer() != null;
-		app.getHttpServer().addHandler(urlPath, TransactionLevel.None, DispatchMode.Normal, this);
+		app.getHttpServer().addHandler(urlPath, DispatchMode.Normal, this);
 	}
 
 	@Override

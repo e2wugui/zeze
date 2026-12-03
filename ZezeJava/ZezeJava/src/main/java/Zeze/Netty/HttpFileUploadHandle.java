@@ -5,8 +5,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-
-import Zeze.Transaction.Transaction;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.http.HttpContent;
 import io.netty.handler.codec.http.HttpResponseStatus;
@@ -96,16 +94,6 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 		}
 	}
 
-	private void destroyAttr(HttpExchange x) {
-		try {
-			var fileUpload = x.channel().attr(fileUploadKey).getAndSet(null);
-			if (null != fileUpload)
-				fileUpload.release();
-		} catch(Throwable e) {
-			Netty.logger.error("fileUpload release", e);
-		}
-	}
-
 	@Override
 	default void onEndStream(HttpExchange x) throws Exception {
 		if (x.isStreamAborted()) {
@@ -113,15 +101,10 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 			onAbortStream(x);
 			return;
 		}
-		var fileUpload = x.channel().attr(fileUploadKey).get();
+		var fileUpload = x.channel().attr(fileUploadKey).getAndSet(null);
 		if (fileUpload == null)
 			HttpMultipartHandle.super.onEndStream(x);
 		else {
-			var current = Transaction.getCurrent();
-			if (null != current) {
-				current.runWhileCommit(() -> destroyAttr(x));
-				current.runWhileRollback(() -> destroyAttr(x));
-			}
 			try {
 				try {
 					fileUpload.addContent(Unpooled.EMPTY_BUFFER, true);
@@ -210,8 +193,7 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 					decoder.destroy();
 				}
 			} finally {
-				if (null == current)
-					destroyAttr(x);
+				fileUpload.release();
 			}
 		}
 	}
