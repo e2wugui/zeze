@@ -68,7 +68,7 @@ public class TestWebsocketClient {
 		var netty = new Netty(1);
 		var server = new HttpServer();
 		try {
-			server.addHandler("/ws", TransactionLevel.Serializable, DispatchMode.Direct,
+			server.addHandler("/ws", TransactionLevel.None, DispatchMode.Direct,
 					new HttpWebSocketHandle() {
 					});
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
@@ -112,7 +112,7 @@ public class TestWebsocketClient {
 		var netty = new Netty(1);
 		var server = new HttpServer();
 		try {
-			server.addHandler("/ws", TransactionLevel.Serializable, DispatchMode.Direct,
+			server.addHandler("/ws", TransactionLevel.None, DispatchMode.Direct,
 					new HttpWebSocketHandle() {
 					});
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();

@@ -106,7 +106,7 @@ public class TestWebsocketClientSendLimit {
 		var netty = new Netty(1);
 		var server = new HttpServer();
 		try {
-			server.addHandler("/ws", Zeze.Transaction.TransactionLevel.Serializable,
+			server.addHandler("/ws", Zeze.Transaction.TransactionLevel.None,
 					Zeze.Transaction.DispatchMode.Direct, new Zeze.Netty.HttpWebSocketHandle() {
 					});
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();

@@ -5,7 +5,7 @@ import Zeze.Transaction.TransactionLevel;
 import org.jspecify.annotations.Nullable;
 
 /**
- * HTTP 路径处理器配置：事务级别/派发模式与请求、流式、WebSocket 回调的组合。
+ * HTTP 路径处理器配置。流式和 WebSocket 回调要求 {@link TransactionLevel#None}。
  */
 public class HttpHandler {
 	public final int MaxContentLength; // HTTP请求的body长度限制(只限GET请求时可以限制0长度)以及WebSocket的上传帧长度限制, 只用于非流模式
@@ -33,14 +33,14 @@ public class HttpHandler {
 	}
 
 	/** 构造流式上传处理器（无独立中止回调时，中止回退调用 endStream 且 isStreamAborted 为 true）。 */
-	public HttpHandler(@Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	public HttpHandler(TransactionLevel level, @Nullable DispatchMode mode,
 					   HttpBeginStreamHandle beginStream, @Nullable HttpStreamContentHandle streamContent,
 					   HttpEndStreamHandle endStream) {
 		this(level, mode, beginStream, streamContent, endStream, null);
 	}
 
 	/** 构造流式上传处理器：abortStream 非空时，正常完成调 endStream、提前中止调 abortStream，二者互斥。 */
-	public HttpHandler(@Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	public HttpHandler(TransactionLevel level, @Nullable DispatchMode mode,
 					   HttpBeginStreamHandle beginStream, @Nullable HttpStreamContentHandle streamContent,
 					   HttpEndStreamHandle endStream, @Nullable HttpAbortStreamHandle abortStream) {
 		//noinspection ConstantValue
@@ -49,8 +49,10 @@ public class HttpHandler {
 		//noinspection ConstantValue
 		if (endStream == null)
 			throw new IllegalArgumentException("endStream is null");
+		if (level != TransactionLevel.None)
+			throw new IllegalArgumentException("HTTP streaming handlers require TransactionLevel.None");
 		MaxContentLength = Integer.MAX_VALUE;
-		Level = level != null ? level : TransactionLevel.Serializable;
+		Level = level;
 		Mode = mode != null ? mode : DispatchMode.Normal;
 		BeginStreamHandle = beginStream;
 		StreamContentHandle = streamContent;
@@ -72,13 +74,15 @@ public class HttpHandler {
 		return multipartHandle;
 	}
 
-	public HttpHandler(int maxFrameLength, @Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	public HttpHandler(int maxFrameLength, TransactionLevel level, @Nullable DispatchMode mode,
 					   HttpWebSocketHandle webSocketHandle) {
 		//noinspection ConstantValue
 		if (webSocketHandle == null)
 			throw new IllegalArgumentException("webSocketHandle is null");
+		if (level != TransactionLevel.None)
+			throw new IllegalArgumentException("WebSocket handlers require TransactionLevel.None");
 		MaxContentLength = maxFrameLength >= 0 ? maxFrameLength : Integer.MAX_VALUE;
-		Level = level != null ? level : TransactionLevel.Serializable;
+		Level = level;
 		Mode = mode != null ? mode : DispatchMode.Normal;
 		BeginStreamHandle = null;
 		StreamContentHandle = null;
@@ -87,7 +91,7 @@ public class HttpHandler {
 		WebSocketHandle = webSocketHandle;
 	}
 
-	public HttpHandler(@Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	public HttpHandler(TransactionLevel level, @Nullable DispatchMode mode,
 						   HttpWebSocketHandle webSocketHandle) {
 		this(64 * 1024, level, mode, webSocketHandle);
 	}

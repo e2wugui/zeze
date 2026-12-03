@@ -74,7 +74,7 @@ public class TestNettyHttpServer {
 		Http.register(server, TestNettyHttpServer.class);
 
 		var ck = AttributeKey.<@Nullable CompositeByteBuf>valueOf("c");
-		server.addHandler("/testStream", TransactionLevel.Serializable, DispatchMode.Direct,
+		server.addHandler("/testStream", TransactionLevel.None, DispatchMode.Direct,
 				(x, from, to, size) -> x.attributes().attr(ck).set(x.channel().alloc().compositeBuffer()),
 				(x, c) -> requireNonNull(x.attributes().attr(ck).get()).addComponent(true, c.content().retain()),
 				x -> {
@@ -83,7 +83,7 @@ public class TestNettyHttpServer {
 					b.release();
 				});
 
-		server.addHandler("/testWebSocket", TransactionLevel.Serializable, DispatchMode.Direct,
+		server.addHandler("/testWebSocket", TransactionLevel.None, DispatchMode.Direct,
 				new HttpWebSocketHandle() {
 					@Override
 					public void onText(HttpExchange x, String text) {
@@ -368,7 +368,7 @@ public class TestNettyHttpServer {
 					(x) -> {
 						throw new UnsupportedOperationException();
 					});
-			http.addHandler("/stream", TransactionLevel.Serializable, DispatchMode.Direct,
+			http.addHandler("/stream", TransactionLevel.None, DispatchMode.Direct,
 					(x, from, to, size) -> System.out.println("begin: from=" + from + ", to=" + to + ", size=" + size),
 					(x, c) -> System.out.println("content: " + c.content().readableBytes()),
 					x -> {

@@ -49,6 +49,21 @@ public class TestHttpStreamAbortCallback {
 	private static final AttributeKey<@Nullable CompositeByteBuf> bufKey =
 			AttributeKey.valueOf("TestHttpStreamAbortCallbackBuf");
 
+	@Test
+	public void testOnlyFullRequestHandlersAcceptTransactionLevels() {
+		var upload = new HttpMultipartHandle() { };
+		var webSocket = new HttpWebSocketHandle() { };
+		for (var level : new TransactionLevel[] {TransactionLevel.Serializable,
+				TransactionLevel.AllowDirtyWhenAllRead, null}) {
+			Assertions.assertThrows(IllegalArgumentException.class,
+					() -> new HttpHandler(level, DispatchMode.Direct, upload, upload, upload));
+			Assertions.assertThrows(IllegalArgumentException.class,
+					() -> new HttpHandler(level, DispatchMode.Direct, webSocket));
+			var full = new HttpHandler(1024, level, DispatchMode.Direct, x -> { });
+			Assertions.assertEquals(level != null ? level : TransactionLevel.Serializable, full.Level);
+		}
+	}
+
 	private static Socket connectWithRetry(int port) throws IOException {
 		var target = new InetSocketAddress("127.0.0.1", port);
 		for (int attempt = 1; ; ++attempt) {

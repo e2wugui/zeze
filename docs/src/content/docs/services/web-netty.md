@@ -22,10 +22,13 @@ HttpExchange是核心包装类，是Zeze-Web应用主要使用的类。它实现
 合，简化上层的使用。另外提供一些发送Web-Response的便利辅助函数。
 
 ## HttpHandler
+
+普通 HTTP 请求可指定事务级别，传入 `null` 时使用 `TransactionLevel.Serializable`。通用流式和 WebSocket 处理器必须传入 `TransactionLevel.None`。multipart 上传专用入口自动使用 `None`。如果回调需要执行事务，先提取可重放的数据，再启动独立事务。
+
 Web请求处理接口。包含如下的定义。
 ```
 public int MaxContentLength = 8192; // -1 表示不限制，按流处理。
-public TransactionLevel Level = TransactionLevel.Serializable; // 事务级别
+public final TransactionLevel Level; // 普通请求的事务级别，流式和 WebSocket 固定为 None
 public DispatchMode Mode = DispatchMode.Normal; // 线程派发模式
 // 1. Request-Response处理模式
 // 普通请求处理函数，不是流处理方式时，如果需要内部会自动把流合并到一个请求里面。

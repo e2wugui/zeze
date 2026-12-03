@@ -464,7 +464,8 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 		addHandler(path, new HttpHandler(maxContentLength, level, mode, fullHandle));
 	}
 
-	public void addHandler(String path, @Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	/** 注册流式处理器，事务级别须为 {@link TransactionLevel#None}。 */
+	public void addHandler(String path, TransactionLevel level, @Nullable DispatchMode mode,
 						   HttpBeginStreamHandle beginStream, @Nullable HttpStreamContentHandle streamContent,
 						   HttpEndStreamHandle endStream) {
 		addHandler(path, new HttpHandler(level, mode, beginStream, streamContent, endStream));
@@ -473,8 +474,9 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	/**
 	 * 注册流式上传处理器，显式区分正常完成（{@code endStream}）与异常中止（{@code abortStream}）。
 	 * 当 {@code abortStream != null} 时，正常完成仅调用 {@code endStream}，流提前中止仅调用 {@code abortStream}。
+	 * 事务级别须为 {@link TransactionLevel#None}。
 	 */
-	public void addHandler(String path, @Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	public void addHandler(String path, TransactionLevel level, @Nullable DispatchMode mode,
 						   HttpBeginStreamHandle beginStream, @Nullable HttpStreamContentHandle streamContent,
 						   HttpEndStreamHandle endStream, @Nullable HttpAbortStreamHandle abortStream) {
 		addHandler(path, new HttpHandler(level, mode, beginStream, streamContent, endStream, abortStream));
@@ -488,12 +490,14 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 		addHandler(path, new HttpHandler(mode, multipartHandle));
 	}
 
-	public void addHandler(String path, int maxFrameLength, @Nullable TransactionLevel level,
+	/** 注册 WebSocket 处理器，事务级别须为 {@link TransactionLevel#None}。 */
+	public void addHandler(String path, int maxFrameLength, TransactionLevel level,
 						   @Nullable DispatchMode mode, HttpWebSocketHandle webSocketHandle) {
 		addHandler(path, new HttpHandler(maxFrameLength, level, mode, webSocketHandle));
 	}
 
-	public void addHandler(String path, @Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	/** 注册使用默认帧长度限制的 WebSocket 处理器，事务级别须为 {@link TransactionLevel#None}。 */
+	public void addHandler(String path, TransactionLevel level, @Nullable DispatchMode mode,
 						   HttpWebSocketHandle webSocketHandle) {
 		addHandler(path, new HttpHandler(level, mode, webSocketHandle));
 	}
