@@ -485,7 +485,7 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	 */
 	public void addHandler(String path, @Nullable DispatchMode mode,
 						   HttpMultipartHandle multipartHandle) {
-		addHandler(path, new HttpHandler(TransactionLevel.None, mode, multipartHandle));
+		addHandler(path, new HttpHandler(mode, multipartHandle));
 	}
 
 	public void addHandler(String path, int maxFrameLength, @Nullable TransactionLevel level,

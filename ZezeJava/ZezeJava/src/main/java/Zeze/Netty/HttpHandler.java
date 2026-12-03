@@ -60,9 +60,9 @@ public class HttpHandler {
 	}
 
 	/** 构造 multipart/文件上传流式处理器，自动接入中止清理回调。 */
-	public HttpHandler(@Nullable TransactionLevel level, @Nullable DispatchMode mode,
+	public HttpHandler(@Nullable DispatchMode mode,
 					   HttpMultipartHandle multipartHandle) {
-		this(level, mode, checkMultipartHandle(multipartHandle), multipartHandle, multipartHandle, multipartHandle);
+		this(TransactionLevel.None, mode, checkMultipartHandle(multipartHandle), multipartHandle, multipartHandle, multipartHandle);
 	}
 
 	private static HttpMultipartHandle checkMultipartHandle(HttpMultipartHandle multipartHandle) {

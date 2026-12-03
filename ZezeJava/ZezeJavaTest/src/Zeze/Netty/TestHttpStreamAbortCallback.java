@@ -359,7 +359,7 @@ public class TestHttpStreamAbortCallback {
 		};
 
 		try (var server = new HttpServer()) {
-			server.addHandler("/convenience", new HttpHandler(TransactionLevel.None, DispatchMode.Direct, mpConvenience));
+			server.addHandler("/convenience", new HttpHandler(DispatchMode.Direct, mpConvenience));
 			server.addHandler("/legacy3", new HttpHandler(TransactionLevel.None, DispatchMode.Direct,
 					mpLegacy, mpLegacy, mpLegacy));
 
