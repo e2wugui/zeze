@@ -92,7 +92,7 @@ public class TestAbortedStreamCleanup {
 			x.detach();
 			hangEntered.countDown();
 		});
-		server.addHandler("/upload", TransactionLevel.None, DispatchMode.Normal, new HttpFileUploadHandle() {
+		server.addHandler("/upload", DispatchMode.Normal, new HttpFileUploadHandle() {
 			@Override
 			public void onBeginStream(HttpExchange x, long from, long to, long size) throws Exception {
 				HttpFileUploadHandle.super.onBeginStream(x, from, to, size);

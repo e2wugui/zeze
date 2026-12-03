@@ -68,7 +68,7 @@ public class TestShutdownUploadCleanup {
 		var decoderDestroyed = new CountDownLatch(1);
 		var netty = new Netty(1);
 		var server = new TestServer();
-		server.addHandler("/upload", TransactionLevel.None, DispatchMode.Normal, new HttpMultipartHandle() {
+		server.addHandler("/upload", DispatchMode.Normal, new HttpMultipartHandle() {
 			@Override
 			public InterfaceHttpPostRequestDecoder newDecoder(HttpExchange x) {
 				return new HttpPostMultipartRequestDecoder(getHttpDataFactory(x), requireNonNull(x.request)) {
@@ -125,7 +125,7 @@ public class TestShutdownUploadCleanup {
 		Task.tryInitThreadPool();
 		var netty = new Netty(1);
 		var server = new TestServer();
-		server.addHandler("/upload", TransactionLevel.None, DispatchMode.Normal,
+		server.addHandler("/upload", DispatchMode.Normal,
 				new HttpFileUploadHandle() { }); // multipart重载：begin/content/end全接，流模式生效 // Normal模式：收尾任务走队列，可被shutdown(true)清扫
 		try {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
@@ -163,7 +163,7 @@ public class TestShutdownUploadCleanup {
 		Task.tryInitThreadPool();
 		var netty = new Netty(1);
 		var server = new TestServer();
-		server.addHandler("/upload", TransactionLevel.None, DispatchMode.Normal,
+		server.addHandler("/upload", DispatchMode.Normal,
 				new HttpFileUploadHandle() { }); // multipart重载：begin/content/end全接，流模式生效
 		try {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();

@@ -43,7 +43,7 @@ public class TestUploadOverDefinedSize413 {
 		Task.tryInitThreadPool();
 		netty = new Netty(1);
 		server = new HttpServer(); // 无zeze, noProcedure；默认maxUploadSize=256MB不干扰本路径
-		server.addHandler("/raw", TransactionLevel.None, DispatchMode.Normal, new HttpFileUploadHandle() {
+		server.addHandler("/raw", DispatchMode.Normal, new HttpFileUploadHandle() {
 		});
 		var channel = server.start(netty, 0).sync().channel();
 		port = ((InetSocketAddress)channel.localAddress()).getPort();

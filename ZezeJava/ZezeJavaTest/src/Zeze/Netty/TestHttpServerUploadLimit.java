@@ -174,7 +174,7 @@ public class TestHttpServerUploadLimit {
 		var abortSawNullAttr = new AtomicReference<@Nullable Boolean>();
 		var fileCompletedCount = new AtomicInteger();
 		var endRequestCount = new AtomicInteger();
-		localServer.addHandler("/file-limit", TransactionLevel.None, DispatchMode.Normal, new HttpFileUploadHandle() {
+		localServer.addHandler("/file-limit", DispatchMode.Normal, new HttpFileUploadHandle() {
 			@Override
 			public void onBeginStream(HttpExchange x, long from, long to, long size) throws Exception {
 				HttpFileUploadHandle.super.onBeginStream(x, from, to, size);
@@ -242,7 +242,7 @@ public class TestHttpServerUploadLimit {
 		var rawAbortRequest = new AtomicInteger();
 		var rawCompleted = new AtomicInteger();
 		var rawEndRequest = new AtomicInteger();
-		localServer.addHandler("/raw-cut", TransactionLevel.None, DispatchMode.Normal, new HttpFileUploadHandle() {
+		localServer.addHandler("/raw-cut", DispatchMode.Normal, new HttpFileUploadHandle() {
 			@Override
 			public void onBeginStream(HttpExchange x, long from, long to, long size) throws Exception {
 				HttpFileUploadHandle.super.onBeginStream(x, from, to, size);
@@ -280,7 +280,7 @@ public class TestHttpServerUploadLimit {
 		var mpAbortRequest = new AtomicInteger();
 		var mpCompleted = new AtomicInteger();
 		var mpEndRequest = new AtomicInteger();
-		localServer.addHandler("/mp-cut", TransactionLevel.None, DispatchMode.Normal, new HttpMultipartHandle() {
+		localServer.addHandler("/mp-cut", DispatchMode.Normal, new HttpMultipartHandle() {
 			@Override
 			public void onBeginStream(HttpExchange x, long from, long to, long size) throws Exception {
 				HttpMultipartHandle.super.onBeginStream(x, from, to, size);

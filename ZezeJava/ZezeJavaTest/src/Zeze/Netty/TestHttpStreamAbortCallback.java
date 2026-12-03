@@ -271,7 +271,7 @@ public class TestHttpStreamAbortCallback {
 		var abortStreamCount = new AtomicInteger();
 		var abortRequestCount = new AtomicInteger();
 		try (var server = new HttpServer()) {
-			server.addHandler("/mp-direct", TransactionLevel.None, DispatchMode.Direct, new HttpMultipartHandle() {
+			server.addHandler("/mp-direct", DispatchMode.Direct, new HttpMultipartHandle() {
 				@Override
 				public void onAttribute(HttpExchange x, Attribute attr) {
 					throw new RuntimeException("simulated failure in Direct mode");
@@ -413,7 +413,7 @@ public class TestHttpStreamAbortCallback {
 			};
 			server.addHandler("/raw-legacy3", new HttpHandler(TransactionLevel.None, DispatchMode.Direct,
 					rawUpload, rawUpload, rawUpload));
-			server.addHandler("/raw-normal", TransactionLevel.None, DispatchMode.Direct, rawUpload);
+			server.addHandler("/raw-normal", DispatchMode.Direct, rawUpload);
 
 			var ch3 = new EmbeddedChannel(server);
 			try {

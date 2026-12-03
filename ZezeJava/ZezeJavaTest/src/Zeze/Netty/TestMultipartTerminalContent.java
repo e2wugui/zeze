@@ -34,7 +34,7 @@ public class TestMultipartTerminalContent {
 	private static void completeUpload(boolean emptyLast) {
 		var result = new AtomicReference<String>();
 		try (var server = new HttpServer()) {
-			server.addHandler("/upload", TransactionLevel.None, DispatchMode.Direct, new HttpMultipartHandle() {
+			server.addHandler("/upload", DispatchMode.Direct, new HttpMultipartHandle() {
 				@Override
 				public void onEndRequest(HttpExchange x, InterfaceHttpPostRequestDecoder decoder) throws Exception {
 					var fields = decoder.getBodyHttpDatas();

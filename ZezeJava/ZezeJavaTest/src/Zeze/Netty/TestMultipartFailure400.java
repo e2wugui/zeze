@@ -42,7 +42,7 @@ public class TestMultipartFailure400 {
 		Task.tryInitThreadPool();
 		netty = new Netty(1);
 		server = new HttpServer(); // 无zeze, noProcedure
-		server.addHandler("/mp", TransactionLevel.None, DispatchMode.Normal, new HttpMultipartHandle() {
+		server.addHandler("/mp", DispatchMode.Normal, new HttpMultipartHandle() {
 			@Override
 			public void onAttribute(HttpExchange x, Attribute attr) throws Exception {
 				throw new RuntimeException("wt4: simulated multipart callback failure");
