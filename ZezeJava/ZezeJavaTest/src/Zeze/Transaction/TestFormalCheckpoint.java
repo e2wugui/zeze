@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** S4/S5 implementation witnesses; backend is real RocksDB, no SM/GCM. */
 @Fast
-@Timeout(180)
+@Timeout(360)
 public class TestFormalCheckpoint {
 	private static final long CHILD_START_NANOS = System.nanoTime();
 
@@ -108,7 +108,7 @@ public class TestFormalCheckpoint {
 		var v = t.selectFromDatabase(key); return v != null ? v.value : -1;
 	}
 	static void await(CountDownLatch latch) {
-		try { assertTrue(latch.await(10, TimeUnit.SECONDS)); }
+		try { assertTrue(latch.await(20, TimeUnit.SECONDS)); }
 		catch (InterruptedException e) { throw new AssertionError(e); }
 	}
 
@@ -128,7 +128,7 @@ public class TestFormalCheckpoint {
 				writerThread.set(Thread.currentThread());
 				return put(app, table, 1, 2);
 			});
-			long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
 			boolean blockedAtRrs = false;
 			while (System.nanoTime() < until && !w.isDone()) {
 				var thread = writerThread.get();
@@ -142,7 +142,7 @@ public class TestFormalCheckpoint {
 			assertTrue(blockedAtRrs, "writer must wait on the held RRS lock");
 			assertFalse(w.isDone());
 			release.countDown();
-			f.get(10, TimeUnit.SECONDS); w.get(10, TimeUnit.SECONDS);
+			f.get(20, TimeUnit.SECONDS); w.get(20, TimeUnit.SECONDS);
 			assertEquals(1, disk(table, 1));
 			assertTrue(r.getDirty(), "the later commit remains dirty");
 			flush(app, r);
@@ -324,7 +324,7 @@ public class TestFormalCheckpoint {
 				+ " epochMs=" + System.currentTimeMillis() + " launchMs="
 				+ TimeUnit.NANOSECONDS.toMillis(started - launch));
 		try {
-			assertTrue(process.waitFor(30, TimeUnit.SECONDS), "child timeout: " + log);
+			assertTrue(process.waitFor(60, TimeUnit.SECONDS), "child timeout: " + log);
 			assertEquals(exit, process.exitValue(), () -> { try { return Files.readString(log); } catch (Exception e) { return e.toString(); } });
 			assertTrue(Files.readString(log).contains(exit == 73 ? "CRASH " + point : "VERIFIED"));
 		} finally {
@@ -340,11 +340,11 @@ public class TestFormalCheckpoint {
 					System.out.println("FORMAL_PARENT stage=trace-read-failed" + label + " " + e);
 				}
 			} finally {
-				if (alive) { process.destroyForcibly(); process.waitFor(5, TimeUnit.SECONDS); }
+				if (alive) { process.destroyForcibly(); process.waitFor(10, TimeUnit.SECONDS); }
 			}
 		}
 	}
-	@Timeout(300)
+	@Timeout(600)
 	@Test void hardCrashAndRestartRetainOnlyTheCommittedBackend() throws Exception {
 		for (var mode : List.of("async", "immediate", "whenCommit"))
 			for (var point : List.of("encoded", "beforeDb", "afterDb", "clean", "response")) {

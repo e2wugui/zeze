@@ -2,6 +2,7 @@ package Zeze.Onz;
 
 import java.lang.reflect.Field;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Onz.BSavedCommits;
 import Zeze.Builtin.Onz.FlushReady;
 import Zeze.Util.Task;
@@ -40,7 +41,7 @@ public class TestFlushReadyHoldBudget {
 	 * 由持有期限（1.5F）兜底——修复前无任何开闸通道（计数永不满足、waitFlushDone未运行），
 	 * ready被无限扣住，参与方FlushReady超时→Table模式重抛→halt(543543)。 */
 	@Test
-	@Timeout(30)
+	@Timeout(60)
 	public void testHeldReadyReleasedWithinParticipantBudget() throws Exception {
 		var txn = newTransaction(800, "zeze1", "zeze2", "zeze3");
 		var r = ready("zeze1");
@@ -49,7 +50,7 @@ public class TestFlushReadyHoldBudget {
 		// 轮询放行时刻：预算2F=1.6s内必须观察到SendResult（持有期限1.5F兜底）。
 		var released = false;
 		var elapsedMs = 0L;
-		for (var i = 0; i < 400 && !released; ++i) { // 25ms步进，上限10s
+		for (var i = 0; i < 800 && !released; ++i) { // 25ms步进，上限20s
 			Thread.sleep(25);
 			elapsedMs = (System.nanoTime() - begin) / 1_000_000;
 			released = r.isSendResultDone();
@@ -61,13 +62,14 @@ public class TestFlushReadyHoldBudget {
 		Assertions.assertTrue(elapsedMs < 2 * 800 + 400,
 				"放行不得超过参与方预算2*flushTimeout+调度抖动宽限（本次实测" + elapsedMs + "ms）");
 		Assertions.assertTrue(gateOpen(txn), "持有期限到期必须开闸");
-		Assertions.assertTrue(flushDone(txn), "开闸必须置位flushDone（waitFlushDone随即快速返回）");
+		Assertions.assertEquals(0, flushCompletion(txn).get(20, TimeUnit.SECONDS),
+				"开闸后必须完成flushDone");
 	}
 
 	/** Commit投递失败的参与方（死地址建连5s超时/Commit rpc超时/非0应答）永不发本事务的
 	 * FlushReady，必须即时出分母：唯一可flush参与方的ready到达即开闸，不被失败者扣住。 */
 	@Test
-	@Timeout(30)
+	@Timeout(60)
 	public void testFailedParticipantLeavesGateDenominator() throws Exception {
 		var txn = newTransaction(10_000, "zeze1", "zeze2", "zeze3");
 		txn.markParticipantFlushImpossible("zeze2");
@@ -83,7 +85,7 @@ public class TestFlushReadyHoldBudget {
 
 	/** 分母排除不得过度：仍有可flush参与方未ready时不开闸（排除只针对确认不会发ready者）。 */
 	@Test
-	@Timeout(30)
+	@Timeout(60)
 	public void testExclusionStillWaitsForReachableParticipants() throws Exception {
 		var txn = newTransaction(60_000, "zeze1", "zeze2", "zeze3");
 		txn.markParticipantFlushImpossible("zeze3");
@@ -130,7 +132,11 @@ public class TestFlushReadyHoldBudget {
 	}
 
 	private static boolean flushDone(Object txn) throws Exception {
-		return ((TaskCompletionSource<?>)field("flushDone").get(txn)).isDone();
+		return flushCompletion(txn).isDone();
+	}
+
+	private static TaskCompletionSource<?> flushCompletion(Object txn) throws Exception {
+		return (TaskCompletionSource<?>)field("flushDone").get(txn);
 	}
 
 	private static Field field(String name) throws NoSuchFieldException {

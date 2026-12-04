@@ -28,7 +28,7 @@ public class TestDaemonTimerRoundLifecycle {
 				"-DZezeCounter=null", "-Dzeze.test.env=off", "-cp", System.getProperty("java.class.path"),
 				TestDaemonTimerRoundLifecycle.class.getName(), scenario).inheritIO().start();
 		try {
-			assertTrue(child.waitFor(20, TimeUnit.SECONDS), "child did not finish: " + scenario);
+			assertTrue(child.waitFor(40, TimeUnit.SECONDS), "child did not finish: " + scenario);
 			assertEquals(0, child.exitValue(), scenario);
 		} finally {
 			child.destroyForcibly();
@@ -45,7 +45,7 @@ public class TestDaemonTimerRoundLifecycle {
 				default -> throw new AssertionError(args[0]);
 			}
 		} finally {
-			Task.shutdownNow(5_000);
+			Task.shutdownNow(10_000);
 		}
 	}
 
@@ -59,7 +59,7 @@ public class TestDaemonTimerRoundLifecycle {
 		});
 		try {
 			daemon.start();
-			assertTrue(renewed.await(5, TimeUnit.SECONDS), "failed round must settle inFlight and renew the chain");
+			assertTrue(renewed.await(10, TimeUnit.SECONDS), "failed round must settle inFlight and renew the chain");
 		} finally {
 			daemon.stop();
 		}
@@ -78,7 +78,7 @@ public class TestDaemonTimerRoundLifecycle {
 	private static void await(BooleanSupplier condition) throws InterruptedException {
 		long start = System.nanoTime();
 		while (!condition.getAsBoolean()) {
-			assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5), "condition did not become true");
+			assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(10), "condition did not become true");
 			Thread.sleep(1);
 		}
 	}

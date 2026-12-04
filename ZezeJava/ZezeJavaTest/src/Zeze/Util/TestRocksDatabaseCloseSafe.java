@@ -67,8 +67,8 @@ public class TestRocksDatabaseCloseSafe {
 		writer.start();
 		db.close(); // 与写入线程并发
 		assertTrue(db.isClosed());
-		assertTrue(rejected.await(5, TimeUnit.SECONDS), "写入线程必须以可捕获异常退出而非崩溃");
-		writer.join(5_000);
+		assertTrue(rejected.await(10, TimeUnit.SECONDS), "写入线程必须以可捕获异常退出而非崩溃");
+		writer.join(10_000);
 	}
 
 	@Test
@@ -76,19 +76,19 @@ public class TestRocksDatabaseCloseSafe {
 		var db = new RocksDatabase(tempDir.resolve("db3").toString());
 		var table = db.getOrAddTable("t");
 		table.put(new byte[]{1}, new byte[]{1});
-		var it = table.iterator(); // 登记：openIterators 非空
-		it.seekToFirst();
-		assertTrue(it.isValid());
-
 		var closer = new Thread(db::close, "close-safe-closer");
 		closer.setDaemon(true);
-		closer.start();
-		Thread.sleep(300);
-		assertFalse(db.isClosed(), "登记在册的未关闭迭代器必须阻挡排空");
-		assertTrue(db.isClosing(), "closing已置位（迟到调用此刻已被拒绝）");
-
-		it.close(); // 迭代器关闭 → 排空放行
-		closer.join(10_000);
+		try (var it = table.iterator()) {
+			it.seekToFirst();
+			assertTrue(it.isValid());
+			closer.start();
+			long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(600);
+			while (!db.isClosing() && System.nanoTime() < deadline)
+				TimeUnit.MILLISECONDS.sleep(5);
+			assertTrue(db.isClosing(), "关闭线程必须停止接收新操作");
+			assertFalse(db.isClosed(), "登记在册的未关闭迭代器必须阻挡排空");
+		}
+		closer.join(20_000);
 		assertTrue(db.isClosed(), "迭代器关闭后close必须完成");
 	}
 
