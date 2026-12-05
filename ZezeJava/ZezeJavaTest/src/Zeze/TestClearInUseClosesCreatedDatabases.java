@@ -2,6 +2,7 @@ package Zeze;
 
 import harness.FastServerIds;
 import java.nio.file.Path;
+import javax.xml.parsers.DocumentBuilderFactory;
 
 import Zeze.Application;
 import Zeze.Config;
@@ -15,14 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * FND8-24 回归：clearInUseAndIAmSureAppStopped(独立建库形态)自建整批Database（连接池/
- * RocksDB句柄）用完从不close。修复：增量建图+finally逐db异常隔离地close（建一半
- * 炸了也关已建的）；调用方自有实例走clearInUse(map)，所有权在调用方、维持不关。
- * 可观测性用RocksDB目录锁：DatabaseRocksDb.close释放目录锁——修复前自建实例
- * 不关，同目录第二次open必抛RocksDBException（目录LOCK按句柄计，同进程同样冲突）；
- * 修复后随调用粒度释放，第二次open成功。
- */
+/** 独立清理只打开默认数据库，并在完成时释放其目录锁。 */
 @Fast
 public class TestClearInUseClosesCreatedDatabases {
 	// 独立serverId+url：@Fast类并行时避免本地RocksCache目录互撞。
@@ -61,11 +55,18 @@ public class TestClearInUseClosesCreatedDatabases {
 		return dbConf;
 	}
 
+	private static void setDefaultDatabase(Config config, String name) throws Exception {
+		var document = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+		var table = document.createElement("TableConf");
+		table.setAttribute("DatabaseName", name);
+		new Config.TableConf(config, table); // 无 Name 的 TableConf 是默认表配置。
+	}
+
 	/** 独立建库形态自建的RocksDb在调用结束后必须已close（目录锁释放，同目录可再开）。 */
 	@Test
 	public void testStandaloneClosesCreatedRocksDb() throws Exception {
 		var target = new Config();
-		target.setDefaultTableConf(new Config.TableConf());
+		setDefaultDatabase(target, "a2db");
 		target.getDatabaseConfMap().put("a2db", rocksConf("a2db", tempDir.resolve("a2db")));
 
 		// 修复前：自建实例不关，目录锁滞留 → 第二次open抛RocksDBException（红）。
@@ -76,27 +77,35 @@ public class TestClearInUseClosesCreatedDatabases {
 		again.close(); // open成功即证明锁已释放
 	}
 
-	/** 建一半失败（第二个后端目录被外部持有）：已建实例也必须在finally被关。 */
 	@Test
-	public void testPartialBuildFailureClosesCreatedBatch() throws Exception {
-		// 外部持有的锁：占住"fail"目录，使createDatabase在它那里失败。
+	public void testStandaloneIgnoresNonDefaultDatabase() throws Exception {
 		var heldDir = tempDir.resolve("a2_held");
 		var holder = new DatabaseRocksDb(app, rocksConf("fail", heldDir));
 		try {
 			var okDir = tempDir.resolve("a2_ok");
 			var target = new Config();
-			target.setDefaultTableConf(new Config.TableConf());
+			setDefaultDatabase(target, "ok");
 			target.getDatabaseConfMap().put("ok", rocksConf("ok", okDir));
 			target.getDatabaseConfMap().put("fail", rocksConf("fail", heldDir));
 
-			// "fail"的open必抛（目录LOCK按句柄计）——createDatabase中途失败。
-			assertThrows(Exception.class, () -> target.clearInUseAndIAmSureAppStopped(app),
-					"被占目录的open必须失败");
+			assertDoesNotThrow(() -> target.clearInUseAndIAmSureAppStopped(app));
 
-			// 修复前："ok"已建实例随异常路径泄漏（目录锁滞留，无法再开）；
-			// 修复后：增量建图+finally把已建的"ok"关掉，目录可再开。
 			var okAgain = new DatabaseRocksDb(app, rocksConf("ok", okDir));
 			okAgain.close(); // open成功即证明锁已释放
+		} finally {
+			holder.close();
+		}
+	}
+
+	@Test
+	public void testStandalonePropagatesDefaultDatabaseOpenFailure() {
+		var target = new Config();
+		target.setDefaultTableConf(new Config.TableConf());
+		target.getDatabaseConfMap().put("", rocksConf("", tempDir.resolve("held_default")));
+		// 用默认库本身的锁冲突检验构造失败仍向调用方抛出。
+		var holder = new DatabaseRocksDb(app, target.getDatabaseConfMap().get(""));
+		try {
+			assertThrows(Exception.class, () -> target.clearInUseAndIAmSureAppStopped(app));
 		} finally {
 			holder.close();
 		}

@@ -1,14 +1,18 @@
 package Zeze;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import harness.FastServerIds;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Transaction.Procedure;
+import Zeze.Util.FileMutex;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -78,5 +82,30 @@ public class TestCacheDirLock {
 		} finally {
 			app2.stop();
 		}
+	}
+
+	@Test
+	public void testFailedLocalDatabaseLockLeavesDirectoryIntact() throws Exception {
+		var directory = Path.of("zeze_local_" + SERVER_ID);
+		Files.createDirectories(directory);
+		var marker = Files.writeString(directory.resolve("owner"), "active");
+		try (var ignored = FileMutex.acquire(directory + ".lock", "test owner")) {
+			var app = new Application("LocalDatabaseLock", newConf());
+			try {
+				assertThrows(IllegalStateException.class, app::start);
+			} finally {
+				app.stop();
+			}
+			assertTrue(Files.exists(marker));
+		}
+
+		var next = new Application("LocalDatabaseAfterLock", newConf());
+		try {
+			next.start();
+			assertFalse(Files.exists(marker));
+		} finally {
+			next.stop();
+		}
+		assertFalse(Files.exists(directory));
 	}
 }

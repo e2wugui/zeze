@@ -266,10 +266,12 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						} else if (!r.getDirty()) {
 							ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.STORAGE_GET).increment();
 							strongRef = storage.getDatabaseTable().find(this, key);
-							if (strongRef != null)
-								rocksCachePut(key, strongRef);
-							else
-								rocksCacheRemove(key);
+							if (!isMemory()) {
+								if (strongRef != null)
+									rocksCachePut(key, strongRef);
+								else
+									rocksCacheRemove(key);
+							}
 							r.setSoftValue(strongRef); // r.Value still maybe null
 							// 删除记录时须同步删除 oldTable（见 Checkpoint.FlushBatch.writeTo），否则会再次读出。
 							if (strongRef == null && oldTable != null) {
@@ -284,22 +286,13 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 							if (strongRef != null)
 								strongRef.initRootInfo(r.createRootInfoIfNeed(tkey), null);
 						}
-					} else {
-						// 内存表如果限制了内存（capacity）大小，执行了clean，才会执行这里的逻辑。
-						// 从本地硬盘缓存装载数据。
-						var find = getLocalRocksCacheTable().find(this, key);
-						if (find != null) {
-							strongRef = find;
-							strongRef.initRootInfo(r.createRootInfoIfNeed(tkey), null);
-							r.setSoftValue(strongRef);
-						}
 					}
 					if (isTraceEnabled)
 						logger.trace("Load {}", r);
 					return new AtomicTupleRecord<>(r, strongRef, beforeTimestamp);
 				} catch (Throwable e) { // rethrow
 					if (!r.getDirty())
-						requireCache().remove(key, r, storage != null); // 异常情况就从缓存中移除非dirty的记录,避免下次访问得到不正常的记录
+						requireCache().remove(key, r, storage != null && !isMemory());
 					throw e;
 				}
 			} finally {
@@ -737,7 +730,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	}
 
 	@Override
-	public final @Nullable Storage<?, ?> open(Application app, Database database,
+	public final Storage<?, ?> open(Application app, Database database,
 											  DatabaseRocksDb.@Nullable Table localTable) {
 		if (cache != null)
 			throw new IllegalStateException("table has opened: " + getName());
@@ -752,12 +745,13 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		cache = new TableCache<>(app, this);
 		//noinspection DataFlowIssue
 		relationalTable = isRelationalMapping() ? getZeze().getSchemas().newRelationalTable(getZeze(), this) : null;
-		storage = isMemory() ? null : new Storage<>(this, database, getName());
-		oldTable = getTableConf().getDatabaseOldMode() == 1
+		var openedStorage = new Storage<>(this, database, getName());
+		storage = openedStorage;
+		oldTable = !isMemory() && getTableConf().getDatabaseOldMode() == 1
 			? app.getDatabase(getTableConf().getDatabaseOldName()).openTable(getName(), getId()) : null;
 		//noinspection DataFlowIssue
 		localRocksCacheTable = localTable != null ? localTable : app.getLocalRocksCacheDb().openTable(getName(), getId());
-		return storage;
+		return openedStorage;
 	}
 
 	/** 动态表可使用模板配置；数据库选择与表运行配置须来自同一配置名。 */
@@ -859,14 +853,14 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	public long getDatabaseSize() {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().getSize();
 	}
 
 	public long getDatabaseSizeApproximation() {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().getSizeApproximation();
 	}
 
@@ -876,7 +870,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walk(this, exclusiveStartKey, proposeLimit, callback);
 	}
 
@@ -886,7 +880,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDesc(this, exclusiveStartKey, proposeLimit, callback);
 	}
 
@@ -896,7 +890,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkKey(this, exclusiveStartKey, proposeLimit, callback);
 	}
 
@@ -906,7 +900,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkKeyDesc(this, exclusiveStartKey, proposeLimit, callback);
 	}
 
@@ -924,7 +918,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walk(this, callback);
 	}
 
@@ -933,7 +927,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDesc(this, callback);
 	}
 
@@ -942,7 +936,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkKey(this, callback);
 	}
 
@@ -951,7 +945,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkKeyDesc(this, callback);
 	}
 
@@ -969,7 +963,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	public final long walkDatabaseRaw(TableWalkHandleRaw callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
 			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walk(callback);
 		throw new UnsupportedOperationException("Not A KV Table.");
@@ -978,7 +972,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	public final long walkDatabaseRawDesc(TableWalkHandleRaw callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
 			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkDesc(callback);
 		throw new UnsupportedOperationException("Not A KV Table.");
@@ -987,7 +981,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	public final long walkDatabaseRawKey(TableWalkKeyRaw callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
 			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkKey(callback);
 		throw new UnsupportedOperationException("Not A KV Table.");
@@ -996,7 +990,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	public final long walkDatabaseRawKeyDesc(TableWalkKeyRaw callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
 			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkKeyDesc(callback);
 		throw new UnsupportedOperationException("Not A KV Table.");
@@ -1008,7 +1002,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
 			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walk(
 				exclusiveStartKey, proposeLimit, callback);
@@ -1021,7 +1015,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
 			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkDesc(
 				exclusiveStartKey, proposeLimit, callback);
@@ -1034,7 +1028,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
 			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkKey(
 				exclusiveStartKey, proposeLimit, callback);
@@ -1047,7 +1041,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
 			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkKeyDesc(
 				exclusiveStartKey, proposeLimit, callback);
@@ -1064,28 +1058,28 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	public final long walkDatabase(TableWalkHandle<K, V> callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDatabase(this, callback);
 	}
 
 	public final long walkDatabaseDesc(TableWalkHandle<K, V> callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDatabaseDesc(this, callback);
 	}
 
 	public final long walkDatabaseKey(TableWalkKey<K> callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDatabaseKey(this, callback);
 	}
 
 	public final long walkDatabaseKeyDesc(TableWalkKey<K> callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDatabaseKeyDesc(this, callback);
 	}
 
@@ -1093,7 +1087,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 										  TableWalkHandle<K, V> callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDatabase(this, exclusiveStartKey, proposeLimit, callback);
 	}
 
@@ -1101,7 +1095,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 											  TableWalkHandle<K, V> callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDatabaseDesc(this, exclusiveStartKey, proposeLimit, callback);
 	}
 
@@ -1109,7 +1103,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 											 TableWalkKey<K> callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDatabaseKey(this, exclusiveStartKey, proposeLimit, callback);
 	}
 
@@ -1117,7 +1111,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 												 TableWalkKey<K> callback) throws Exception {
 		var storage = this.storage;
 		if (storage == null)
-			throw new IllegalStateException("storage is in-memory or closed");
+			throw new IllegalStateException("storage is not open");
 		return storage.getDatabaseTable().walkDatabaseKeyDesc(this, exclusiveStartKey, proposeLimit, callback);
 	}
 
@@ -1343,8 +1337,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	@Override
 	public final boolean isNew() {
 		var storage = this.storage;
-		return storage == null // memory table always return true
-			|| storage.getDatabaseTable().isNew();
+		return storage == null || storage.getDatabaseTable().isNew();
 	}
 
 	/**

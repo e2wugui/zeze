@@ -17,6 +17,7 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 	private final Function<ByteBuffer, K> keyDecoder;
 	private final Factory<V> valueFactory;
 	private final boolean isAutoKey;
+	private final boolean memory;
 	private final Class<? extends Comparable<?>> keyClass;
 	private final Class<? extends Bean> valueClass;
 	private final String configName;
@@ -27,6 +28,7 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 				template::decodeKey,
 				template::newValue,
 				template.isAutoKey(),
+				template.isMemory(),
 				template.getName(),
 				template.getKeyClass(),
 				template.getValueClass());
@@ -45,12 +47,20 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 						Factory<V> valueFactory, boolean isAutoKey, @Nullable String tplTableName,
 						Class<? extends Comparable<?>> keyClass,
 						Class<? extends Bean> valueClass) {
+		this(zeze, tableName, keyEncoder, keyDecoder, valueFactory, isAutoKey, false, tplTableName, keyClass, valueClass);
+	}
+
+	private TableDynamic(Application zeze, String tableName,
+						 Function<K, ByteBuffer> keyEncoder, Function<ByteBuffer, K> keyDecoder,
+						 Factory<V> valueFactory, boolean isAutoKey, boolean memory, @Nullable String tplTableName,
+						 Class<? extends Comparable<?>> keyClass, Class<? extends Bean> valueClass) {
 		super(Bean.hash32(tableName), tableName);
 
 		this.keyEncoder = keyEncoder;
 		this.keyDecoder = keyDecoder;
 		this.valueFactory = valueFactory;
 		this.isAutoKey = isAutoKey;
+		this.memory = memory;
 		this.keyClass = keyClass;
 		this.valueClass = valueClass;
 
@@ -102,6 +112,11 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 	@Override
 	public boolean isAutoKey() {
 		return isAutoKey;
+	}
+
+	@Override
+	public boolean isMemory() {
+		return memory;
 	}
 
 	public void dropTable() {

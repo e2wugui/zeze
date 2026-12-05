@@ -19,11 +19,21 @@ import Zeze.Util.RocksDatabase.Batch;
 
 /** RocksDB 数据库后端：列族承载 KV 表，WAL 写入与 Operates 条件写；也用作本地镜像缓存库。 */
 public class DatabaseRocksDb extends Database {
-	private final RocksDatabase rocksDb;
+	private final String homePath;
+	private volatile @Nullable RocksDatabase rocksDb;
 	// 写选项由 DatabaseUrl 的 ?sync=true 决定（默认普通写；本地镜像缓存库恒普通写）。
 	private final WriteOptions writeOptions;
 
 	public DatabaseRocksDb(@Nullable Application zeze, Config.DatabaseConf conf) {
+		this(zeze, conf, false);
+	}
+
+	/** 本地表库的目录在 Application.start 清理，随后才能打开。 */
+	public static DatabaseRocksDb createLocal(Application zeze, Config.DatabaseConf conf) {
+		return new DatabaseRocksDb(zeze, conf, true);
+	}
+
+	private DatabaseRocksDb(@Nullable Application zeze, Config.DatabaseConf conf, boolean deferred) {
 		super(zeze, conf);
 
 		// DatabaseUrl 支持 ?sync=true：homePath/.lock 文件名不能带 query，用前剥离。
@@ -41,17 +51,32 @@ public class DatabaseRocksDb extends Database {
 		}
 		writeOptions = syncWrite
 				? RocksDatabase.getSyncWriteOptions() : RocksDatabase.getDefaultWriteOptions();
+		this.homePath = homePath;
+		if (deferred)
+			setDirectOperates(new NullOperates());
+		else
+			openRocksDb();
+	}
+
+	public void openLocal() {
+		if (rocksDb != null)
+			throw new IllegalStateException("database already opened: " + getDatabaseUrl());
+		openRocksDb();
+	}
+
+	private void openRocksDb() {
+		RocksDatabase db;
 		try {
-			// DirectOperates 依赖 Db，所以只能在这里打开。要不然，放在Open里面更加合理。
-			rocksDb = new RocksDatabase(homePath);
+			db = new RocksDatabase(homePath);
 		} catch (RocksDBException e) {
 			throw Task.forceThrow(e);
 		}
+		rocksDb = db;
 		try {
-			setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesRocksDb());
+			setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesRocksDb());
 		} catch (Throwable failure) {
 			try {
-				rocksDb.close();
+				db.close();
 			} catch (Throwable closeFailure) {
 				if (closeFailure != failure)
 					failure.addSuppressed(closeFailure);
@@ -60,18 +85,26 @@ public class DatabaseRocksDb extends Database {
 		}
 	}
 
+	private RocksDatabase requireRocksDb() {
+		var db = rocksDb;
+		if (db == null)
+			throw new IllegalStateException("database not opened: " + getDatabaseUrl());
+		return db;
+	}
+
 	@Override
 	public void close() {
 		logger.info("Close: {}", getDatabaseUrl());
 		try {
 			super.close();
 		} finally {
-			if (!rocksDb.isClosed()) {
+			var db = rocksDb;
+			if (db != null && !db.isClosed()) {
 				try {
-					rocksDb.getRocksDb().syncWal();
+					db.getRocksDb().syncWal();
 				} catch (RocksDBException ignored) {
 				}
-				rocksDb.close();
+				db.close();
 			}
 		}
 	}
@@ -82,6 +115,7 @@ public class DatabaseRocksDb extends Database {
 		if (oldName.equals(newName))
 			return;
 		// RocksDB 不支持列族重命名：全量拷贝到新列族后再删除源列族（中断时可幂等重跑）。
+		var rocksDb = requireRocksDb();
 		var oldTable = rocksDb.getTable(oldName);
 		if (oldTable == null) // 不存在的表保持与 dropTable 相同的 no-op 行为
 			return;
@@ -149,7 +183,7 @@ public class DatabaseRocksDb extends Database {
 		private RocksDatabase.Batch getBatch() {
 			var wb = batch;
 			if (wb == null)
-				batch = wb = rocksDb.borrowBatch();
+				batch = wb = requireRocksDb().borrowBatch();
 			return wb;
 		}
 
@@ -213,7 +247,7 @@ public class DatabaseRocksDb extends Database {
 	private RocksDatabase.Table getOrAddTable(String name, @Nullable OutObject<Boolean> isNew) {
 		lock();
 		try {
-			return rocksDb.getOrAddTable(name, isNew);
+			return requireRocksDb().getOrAddTable(name, isNew);
 		} catch (RocksDBException e) {
 			throw Task.forceThrow(e);
 		} finally {
@@ -235,7 +269,7 @@ public class DatabaseRocksDb extends Database {
 			var n = names.length;
 			var tables = new Table[n];
 			var isNews = new boolean[n];
-			var rocksDbTables = rocksDb.getOrAddTables(names, isNews);
+			var rocksDbTables = requireRocksDb().getOrAddTables(names, isNews);
 			for (int i = 0; i < n; i++)
 				tables[i] = new TableRocksDb(rocksDbTables[i], isNews[i]);
 			return tables;

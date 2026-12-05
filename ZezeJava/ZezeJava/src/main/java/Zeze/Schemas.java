@@ -737,9 +737,10 @@ public class Schemas implements Serializable {
 		// 备份必须等全部兼容检查通过后执行，成功后才能更新模式上下文。
 		// 中断后重启的重跑由各后端 renameTable 的幂等性兜底。
 		for (var rename : renames) {
+			var name = Objects.requireNonNull(rename.getKey().name);
 			//noinspection DataFlowIssue
-			var db = app.getDatabase(app.getConfig().getTableConf(Objects.requireNonNull(rename.getKey().name)).getDatabaseName());
-			db.renameTable(rename.getKey().name, "zeze_backup_" + rename.getKey().name + "_" + rename.getValue().version);
+			var db = app.databaseForTable(app.getConfig().getTableConf(name).getDatabaseName(), app.getTable(name));
+			db.renameTable(name, "zeze_backup_" + name + "_" + rename.getValue().version);
 		}
 		context.update();
 	}

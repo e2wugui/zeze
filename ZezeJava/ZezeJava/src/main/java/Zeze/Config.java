@@ -483,10 +483,29 @@ public final class Config {
 	}
 
 	public void createDatabase(Application zeze, HashMap<String, Database> map) throws Exception {
+		var localName = localDatabaseName(getServerId());
+		var localDirectory = zeze.isNoDatabase() ? null : new File(localName).getCanonicalFile().toPath();
 		// 任一库构造失败时关闭已建库，避免句柄或目录锁泄漏。
 		try {
-			for (var db : getDatabaseConfMap().values())
+			for (var db : getDatabaseConfMap().values()) {
+				if (localDirectory != null) {
+					if (localName.equals(db.name))
+						throw new IllegalStateException("reserved database name=" + localName);
+					if (db.databaseType == DbType.RocksDb
+							&& new File(db.databaseUrl.split("\\?", 2)[0]).getCanonicalFile().toPath()
+							.startsWith(localDirectory))
+						throw new IllegalStateException("reserved database directory=" + localName);
+				}
 				map.put(db.name, createDatabase(zeze, db));
+			}
+			if (localDirectory != null) {
+				var localConf = new DatabaseConf();
+				localConf.setName(localName);
+				localConf.setDatabaseUrl(localName);
+				localConf.setDatabaseType(DbType.RocksDb);
+				localConf.setDisableOperates(true);
+				map.put(localName, DatabaseRocksDb.createLocal(zeze, localConf));
+			}
 		} catch (Throwable e) {
 			for (var db : map.values()) {
 				try {
@@ -499,6 +518,10 @@ public final class Config {
 		}
 	}
 
+	static String localDatabaseName(int serverId) {
+		return "zeze_local_" + serverId;
+	}
+
 	public void clearInUse(HashMap<String, Database> databases) {
 		// 不close：实例所有权在调用方（Application.stop的db.close步骤自会关）。
 		for (var db : databases.values())
@@ -507,25 +530,22 @@ public final class Config {
 	}
 
 	public void clearInUseAndIAmSureAppStopped(Application zeze) throws Exception {
-		// createDatabase 在构造失败时负责关闭已建的库；只有成功后才由此处接管。
-		var created = new HashMap<String, Database>();
-		createDatabase(zeze, created);
+		//noinspection DataFlowIssue
+		var name = getDefaultTableConf().getDatabaseName();
+		var dbConf = getDatabaseConfMap().get(name);
+		if (dbConf == null)
+			throw new IllegalStateException("database not exist name=" + name);
+		var db = createDatabase(zeze, dbConf);
 		try {
-			for (var db : created.values()) {
-				try {
-					//noinspection DataFlowIssue
-					db.getDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
-				} catch (Throwable e) { // logger.error
-					logger.error("clearInUse '{}' exception, continue", db.getDatabaseUrl(), e);
-				}
-			}
+			//noinspection DataFlowIssue
+			db.getDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
+		} catch (Throwable e) { // logger.error
+			logger.error("clearInUse '{}' exception", db.getDatabaseUrl(), e);
 		} finally {
-			for (var db : created.values()) {
-				try {
-					db.close();
-				} catch (Throwable e) { // logger.error
-					logger.error("close database '{}' exception, continue", db.getDatabaseUrl(), e);
-				}
+			try {
+				db.close();
+			} catch (Throwable e) { // logger.error
+				logger.error("close database '{}' exception", db.getDatabaseUrl(), e);
 			}
 		}
 	}

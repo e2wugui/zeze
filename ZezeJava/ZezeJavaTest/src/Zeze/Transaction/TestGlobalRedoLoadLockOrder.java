@@ -14,6 +14,7 @@ import Zeze.Services.GlobalCacheManagerAsyncServer;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
+import demo.Module1.tMemorySize;
 import demo.Module1.tflush;
 import harness.Fast;
 import harness.FastServerIds;
@@ -129,6 +130,31 @@ public class TestGlobalRedoLoadLockOrder {
 					gcm.stop();
 				}
 			}
+		}
+	}
+
+	@Test
+	void memoryTablesAreLocalWithGlobalCacheEnabled() throws Exception {
+		try (var d = new Deployment()) {
+			var tableA = new TableDynamic<>(d.nodeA.app, "MemoryWithGlobalCache", new tMemorySize());
+			var tableB = new TableDynamic<>(d.nodeB.app, "MemoryWithGlobalCache", new tMemorySize());
+			Assertions.assertNotNull(d.nodeA.app.getGlobalAgent());
+			Assertions.assertNotNull(d.nodeB.app.getGlobalAgent());
+			Assertions.assertFalse(tableA.hasGlobalAgent());
+			Assertions.assertFalse(tableB.hasGlobalAgent());
+			Assertions.assertEquals(Procedure.Success, d.nodeA.app.newProcedure(() -> {
+				tableA.getOrAdd(1L).setV1(11);
+				return Procedure.Success;
+			}, "memory.local.nodeA").call());
+			Assertions.assertEquals(Procedure.Success, d.nodeB.app.newProcedure(() -> {
+				tableB.getOrAdd(1L).setV1(22);
+				return Procedure.Success;
+			}, "memory.local.nodeB").call());
+			d.nodeA.app.checkpointRun();
+			d.nodeB.app.checkpointRun();
+
+			Assertions.assertEquals(11, Objects.requireNonNull(tableA.selectFromDatabase(1L)).getV1());
+			Assertions.assertEquals(22, Objects.requireNonNull(tableB.selectFromDatabase(1L)).getV1());
 		}
 	}
 

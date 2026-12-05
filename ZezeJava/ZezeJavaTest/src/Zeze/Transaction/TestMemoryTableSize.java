@@ -3,7 +3,9 @@ package Zeze.Transaction;
 import org.jspecify.annotations.NullMarked;
 
 import harness.FastServerIds;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Objects;
 
 import Zeze.Application;
 import Zeze.Config;
@@ -21,12 +23,13 @@ import org.junit.jupiter.api.Test;
 @NullMarked
 public class TestMemoryTableSize {
 	// 独立serverId隔离本地zeze_cache目录与其他@Fast测试（T1组：100起）。
-	private static final AtomicInteger nextServerId = new AtomicInteger(FastServerIds.TEST_MEMORY_TABLE_SIZE);
+	private static final int SERVER_ID = FastServerIds.TEST_MEMORY_TABLE_SIZE;
 
-	private static Application newApp() throws Exception {
+	private static Application newApp(CheckpointMode mode) throws Exception {
 		var conf = new Config();
 		conf.setServiceManager("disable");
-		conf.setServerId(nextServerId.getAndIncrement());
+		conf.setServerId(SERVER_ID);
+		conf.setCheckpointMode(mode);
 		conf.setDefaultTableConf(new Config.TableConf());
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseUrl("memsize_" + conf.getServerId());
@@ -42,7 +45,7 @@ public class TestMemoryTableSize {
 
 	@Test
 	public void testTransactionalPutOverwriteAndRemoveCountSize() throws Exception {
-		var app = newApp();
+		var app = newApp(CheckpointMode.Table);
 		var table = new tMemorySize();
 		app.addTable("", table);
 		app.start();
@@ -77,8 +80,64 @@ public class TestMemoryTableSize {
 				return 0L;
 			}, "TestMemoryTableSize.insert")).call());
 			Assertions.assertEquals(2, table.getCacheSize());
+			app.checkpointRun();
+			Assertions.assertNull(table.selectFromDatabase(1L));
+			Assertions.assertEquals(222, table.selectFromDatabase(2L).getV1());
+			Assertions.assertEquals(33, table.selectFromDatabase(3L).getV1());
 		} finally {
 			app.stop();
 		}
+	}
+
+	@Test
+	public void testLocalStorageAndDirectoryLifetime() throws Exception {
+		var directory = Path.of("zeze_local_" + SERVER_ID);
+		Files.createDirectories(directory);
+		var marker = Files.writeString(directory.resolve("previous-start"), "old");
+		var app = newApp(CheckpointMode.Immediately);
+		var table = new tMemorySize();
+		var database = app.addTable("", table);
+		Assertions.assertSame(database, app.getDatabase(directory.toString()));
+		Assertions.assertTrue(Files.exists(marker));
+		try {
+			app.start();
+			Assertions.assertFalse(Files.exists(marker));
+			Assertions.assertSame(database, table.getDatabase());
+			Assertions.assertNull(app.getDatabase("").getTable(table.getName()));
+
+			var dynamic = new TableDynamic<>(app, "MemoryTableSizeDynamic", table);
+			Assertions.assertTrue(dynamic.isMemory());
+			Assertions.assertSame(database, dynamic.getDatabase());
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.put(1L, newBean(11));
+				dynamic.put(1L, newBean(22));
+				return Procedure.Success;
+			}, "memory.local.commit").call());
+			Assertions.assertEquals(11, table.selectFromDatabase(1L).getV1());
+			Assertions.assertEquals(22, dynamic.selectFromDatabase(1L).getV1());
+			Assertions.assertEquals(22, dynamic.getLocalRocksCacheTable().find(dynamic, 1L).getV1());
+
+			Assertions.assertEquals(Procedure.LogicError, app.newProcedure(() -> {
+				dynamic.remove(1L);
+				return Procedure.LogicError;
+			}, "memory.local.rollback").call());
+			Assertions.assertEquals(22, dynamic.selectFromDatabase(1L).getV1());
+
+			var cache = Objects.requireNonNull(table.getCache());
+			var record = cache.get(1L);
+			Assertions.assertNotNull(record);
+			cache.remove(1L, record, false);
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				Assertions.assertEquals(11, table.get(1L).getV1());
+				return Procedure.Success;
+			}, "memory.local.reload").call());
+
+			app.removeTable("", dynamic);
+			Assertions.assertNull(database.getTable(dynamic.getName()));
+			Assertions.assertNull(app.getTable(dynamic.getId()));
+		} finally {
+			app.stop();
+		}
+		Assertions.assertFalse(Files.exists(directory));
 	}
 }

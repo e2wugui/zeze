@@ -12,3 +12,10 @@
 1. 运行 mvn install -Dgpg.skip=true，安装到本地mvn
 2. 然后build.gradle中改为 implementation “com.zezeno:zeze-java:x.y.z-SNAPSHOT”
 x.x.x-SNAPSHOT是maven官方库没有的版本。
+
+## Memory 表
+
+`memory="true"` 的表使用当前 Application 的本地 RocksDB，目录名为
+`zeze_local_<serverId>`。启动时重新建库，停机关闭后删除目录。Memory 表按当前
+Checkpoint 模式写入本地库，`selectFromDatabase` 和数据库遍历读取已落盘的数据。
+Memory 表的数据在进程内使用，GCM 同步只适用于共享数据库中的表。

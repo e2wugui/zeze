@@ -22,6 +22,8 @@ TestRocksDb/
 token_db/
 zeze_cache_*/
 zeze_cache_*.lock
+zeze_local_*/
+zeze_local_*.lock
 
 Redirect_*.java
 rocksdbjni.dll

@@ -252,15 +252,16 @@ public class TestRecordFlushScope {
 	}
 
 	@Test
-	void memoryTableFlushWritesAndDeletesTheLocalMirrorWithoutMainStorage() throws Exception {
+	void memoryTableFlushWritesAndDeletesTheLocalStorageAndMirror() throws Exception {
 		var table = new Values(true);
 		var app = newApp(table);
 		try {
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			var record = put(app, table, 1, 91);
-			assertNull(table.getStorage());
+			assertInstanceOf(DatabaseRocksDb.class, table.getDatabase());
 			checkpoint.flush(List.of(record), null, null);
 			assertFalse(record.getDirty());
+			assertEquals(91, Objects.requireNonNull(table.selectFromDatabase(1L)).value);
 			assertEquals(91, Objects.requireNonNull(table.getLocalRocksCacheTable().find(table, 1L)).value);
 			assertEquals(0L, app.newProcedure(() -> {
 				table.remove(1L);
@@ -268,6 +269,7 @@ public class TestRecordFlushScope {
 			}, "TestRecordFlushScope.removeMemory").call());
 			checkpoint.flush(List.of(record), null, null);
 			assertFalse(record.getDirty());
+			assertNull(table.selectFromDatabase(1L));
 			assertNull(table.getLocalRocksCacheTable().find(table, 1L));
 			assertReturnedBuffersAreEmpty(checkpoint);
 		} finally {
@@ -277,16 +279,12 @@ public class TestRecordFlushScope {
 
 	@Test
 	void relationalEncodingKeepsTheLocalMirrorBinaryForUpdatesAndDeletes() throws Exception {
-		var table = new Values(true);
+		var table = new Values();
 		var app = newApp(table);
 		try {
-			// 只切换编码格式；保留真实的本地 Rocks 镜像，不创建外部 SQL 服务。
-			table.relational = true;
-			var conf = new Config.DatabaseConf();
-			conf.setDatabaseUrl("record_flush_scope_relational_" + app.getConfig().getServerId());
-			table.setDatabase(new RelationalDatabase(conf));
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			var record = put(app, table, 1, 93);
+			installRelationalStorage(table);
 			assertEquals("__key=1", table.encodeSqlKey(1L).getSql().toString());
 			var sqlValue = TableX.encodeSqlValue(record.getDirtyValue());
 			assertNotNull(sqlValue);

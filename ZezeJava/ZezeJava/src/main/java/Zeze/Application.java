@@ -2,6 +2,7 @@ package Zeze;
 
 import java.util.Objects;
 
+import java.io.File;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.Charset;
@@ -50,6 +51,7 @@ import Zeze.Transaction.TableKey;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Action0;
 import Zeze.Util.DeadlockBreaker;
+import Zeze.Util.FileMutex;
 import Zeze.Util.FuncLong;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.ShutdownHook;
@@ -76,6 +78,8 @@ public final class Application extends ReentrantLock {
 	private final String projectName;
 	private final Config conf;
 	private final HashMap<String, Database> databases = new LinkedHashMap<>();
+	private final @Nullable DatabaseRocksDb localDatabase;
+	private @Nullable FileMutex localDatabaseMutex;
 	private final ArrayList<Database> databasesInUse = new ArrayList<>(); // 仅记录本实例成功取得的启动登记。
 	private final LongConcurrentHashMap<Table> tables = new LongConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Table> tableNameMap = new ConcurrentHashMap<>();
@@ -179,6 +183,8 @@ public final class Application extends ReentrantLock {
 		try {
 			conf.createDatabase(this, databases);
 			databasesCreated = true; // createDatabase失败时由其自身回收已创建的库。
+			localDatabase = isNoDatabase() ? null
+				: (DatabaseRocksDb)getDatabase(Config.localDatabaseName(conf.getServerId()));
 			ZezeCounter.tryInit();
 
 			if (!isNoDatabase()) {
@@ -304,18 +310,22 @@ public final class Application extends ReentrantLock {
 	}
 
 	public Database addTable(String dbName, Table table) {
-		var db = getDatabase(dbName);
+		var db = databaseForTable(dbName, table);
 		// 先通过 ID/名称唯一性校验再发布索引，避免失败时留下半注册状态。
 		// 调用方持 Application 锁或处于单线程启动期。
 		if (tables.containsKey(table.getId()))
 			throw new IllegalStateException("duplicate table id=" + table.getId());
 		if (tableNameMap.containsKey(table.getName()))
 			throw new IllegalStateException("duplicate table name=" + table.getName());
+		db.addTable(table);
 		TableKey.tables.put(table.getId(), table.getName());
 		tables.put(table.getId(), table);
 		tableNameMap.put(table.getName(), table);
-		db.addTable(table);
 		return db;
+	}
+
+	Database databaseForTable(String dbName, @Nullable Table table) {
+		return table != null && table.isMemory() && localDatabase != null ? localDatabase : getDatabase(dbName);
 	}
 
 	public StartState getStartState() {
@@ -353,9 +363,11 @@ public final class Application extends ReentrantLock {
 	}
 
 	public void removeTable(String dbName, Table table) {
-		tables.remove(table.getId());
-		tableNameMap.remove(table.getName());
-		getDatabase(dbName).removeTable(table);
+		var db = databaseForTable(dbName, table);
+		if (tables.remove(table.getId(), table)) {
+			tableNameMap.remove(table.getName(), table);
+			db.removeTable(table);
+		}
 	}
 
 	public @Nullable Table getTable(int id) {
@@ -665,6 +677,8 @@ public final class Application extends ReentrantLock {
 			addShutdownHook();
 
 			localCache.open(this, serverId);
+			if (localDatabase != null)
+				openLocalDatabase(localDatabase);
 		} else {
 			addShutdownHook();
 		}
@@ -855,13 +869,40 @@ public final class Application extends ReentrantLock {
 		}
 		clearOwnedDatabaseRegistrations();
 
-		for (var e : databases.entrySet())
-			stopStep("db.close '" + e.getKey() + '\'', e.getValue()::close);
+		try {
+			for (var e : databases.entrySet()) {
+				var database = e.getValue();
+				stopStep("db.close '" + e.getKey() + '\'', () -> {
+					database.close();
+					if (database == localDatabase && localDatabaseMutex != null)
+						LocalCacheResources.deleteDirectory(new File(database.getDatabaseUrl()));
+				});
+			}
+		} finally {
+			if (localDatabaseMutex != null) {
+				localDatabaseMutex.close();
+				localDatabaseMutex = null;
+			}
+		}
 
 		if (dbh2AgentManager != null) {
 			stopStep("dbh2AgentManager.stop", dbh2AgentManager::stop);
 			dbh2AgentManager = null;
 		}
+	}
+
+	private void openLocalDatabase(DatabaseRocksDb database) throws IOException, InterruptedException {
+		var directory = database.getDatabaseUrl();
+		var mutex = FileMutex.acquire(directory + ".lock",
+			"zeze_local dir (serverId=" + conf.getServerId() + ")");
+		try {
+			LocalCacheResources.deleteDirectory(new File(directory));
+		} catch (Throwable failure) {
+			mutex.close();
+			throw failure;
+		}
+		localDatabaseMutex = mutex;
+		database.openLocal();
 	}
 
 	private void clearOwnedDatabaseRegistrations() {

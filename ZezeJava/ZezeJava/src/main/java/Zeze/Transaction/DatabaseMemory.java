@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 内存数据库后端：按 DatabaseUrl 在进程内模拟 KV 表与 Operates，主要用于测试 checkpoint 流程。
- * （表自身的内存表由 Table.storage == null 表示，与本后端不同。）
+ * （Table.isMemory() 表示应用本地表，由本地 RocksDB 承载。）
  */
 public final class DatabaseMemory extends Database implements Database.Operates {
 	// 按 DatabaseUrl 分区，避免同进程多 Memory 库实例互相串扰 schemas 版本记录。

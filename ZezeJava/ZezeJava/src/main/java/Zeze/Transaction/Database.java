@@ -92,6 +92,9 @@ public abstract class Database extends ReentrantLock {
 	}
 
 	public final void removeTable(Zeze.Transaction.Table table) {
+		var storage = table.getStorage();
+		if (storage != null)
+			storages.remove(storage);
 		try {
 			table.close();
 		} finally {
