@@ -1,11 +1,11 @@
 ---
 title: "RocksDB 嵌入式引擎"
-description: "Zeze 嵌入式 RocksDB 引擎：高性能本地存储、单机限制与本地缓存一致性"
+description: "Zeze 嵌入式 RocksDB 引擎：高性能本地存储、单机限制与 Memory 表"
 category: reference
 order: 23
 ---
 
-> 本文档说明 Zeze 的 RocksDB 嵌入式存储引擎：配置方式、单机模式限制（不支持 GlobalCacheManager）、本地缓存层用途与「本地 RocksDB 一致性原则」，供单机高性能场景参考。
+> 本文档说明 Zeze 的 RocksDB 嵌入式存储引擎：配置方式、单机模式限制（不支持 GlobalCacheManager）及 Memory 表的本地存储，供单机高性能场景参考。
 
 ## 概述
 
@@ -44,7 +44,7 @@ order: 23
               DatabaseUrl="/data/zeze/rocksdb?sync=true"/>
 ```
 
-适用判断：`CheckpointWhenCommit` 表「提交即物理落库」的承诺、`AutoKey` 已发号水位等掉电不可丢的数据，需要 sync 写覆盖主机掉电场景；普通业务数据默认普通写即可（与 MySQL 缓存批量写同型的性能权衡）。本地缓存库（`zeze_cache_*`）url 自建、无 query，天然保持普通写。
+适用判断：`CheckpointWhenCommit` 表「提交即物理落库」的承诺、`AutoKey` 已发号水位等掉电不可丢的数据，需要 sync 写覆盖主机掉电场景；普通业务数据默认普通写即可（与 MySQL 缓存批量写同型的性能权衡）。Memory 表的本地库由框架配置，使用普通写。
 
 依赖：
 
@@ -68,29 +68,18 @@ RocksDB 是嵌入式存储，无法多实例共享同一份数据。配置 `Glob
 | `GlobalCacheManager` | ❌ 不支持，配置后抛异常 |
 | 适用规模 | 单机 |
 
-## 本地缓存层
+## Memory 表的本地存储
 
-RocksDB 常用于「本地缓存层」场景：每张表维护一个 `localRocksCacheTable`，value 以 `SoftReference`（软引用）持有。当 GC 回收软引用后，数据从本地 RocksDB 恢复。
+Memory 表通过 Storage 使用 `zeze_local_<serverId>`。启动时重新创建本地库，停机时关闭并删除。该库可以与使用 GCM 的普通表共存，Memory 表本身不参加 GCM 同步。
 
-## 本地 RocksDB 一致性原则
 
-本地 RocksDB 与后端数据库必须保持一致。原则是「与后端数据库一致」：
-
-| 操作 | 一致性要求 |
-|------|------------|
-| 写入 | 同时写**远程**和**本地** |
-| 加载 | 远程加载后写**本地** |
-| 删除 | 同步删**本地** |
-| 分布式失效 | 其他实例改记录后，本实例记录降级为 `Invalid`，下次访问从远程重载并覆盖本地 |
-
-上述四条构成「恢复不变式」：无论 GC 回收软引用还是远程失效，本地数据最终都能从远程正确恢复。
 
 ## 适用场景
 
 | 场景 | 选择 |
 |------|------|
 | 单机高性能服务 | ✅ 嵌入式，无网络开销 |
-| 本地缓存层（远程数据库的本地副本） | ✅ SoftReference + 本地 RocksDB 恢复 |
+| Memory 表本地存储 | ✅ 在当前实例的运行期间使用 |
 
 ## 相关文档
 

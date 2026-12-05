@@ -29,7 +29,7 @@ import Zeze.Transaction.IHistory.PendingHistory;
 
 /**
  * 检查点：按模式（Immediately/Table）把脏记录集（RelativeRecordSet）成批落库，
- * 协调多数据库事务与本地 Rocks 镜像的最终持久化，并管理检查点线程的启停与终检点。
+ * 协调多数据库事务的持久化，并管理检查点线程的启停与终检点。
  */
 public final class Checkpoint {
 	static final Logger logger = LogManager.getLogger(Checkpoint.class);
@@ -77,56 +77,46 @@ public final class Checkpoint {
 					var table = (TableX<?, ?>)record.getTable();
 					var key = record.getObjectKey();
 					var value = record.getDirtyValue();
-					if (table.isRelationalMapping() && table.getDatabase() instanceof DatabaseRelationalMapping) {
+					var relational = table.isRelationalMapping() && table.getDatabase() instanceof DatabaseRelationalMapping;
+					if (!relational || value != null || table.getOldTable() != null) {
+						var binaryKey = table.encodeKey(key);
+						// 删除路径放行存量超长键。写入仍执行原镜像提供的长度兜底检查。
+						if (value != null)
+							Database.checkKvKeyLength(table.getName(), binaryKey);
+						if (!relational || value == null)
+							keys[index] = binaryKey;
+					}
+					if (relational) {
 						sqlKeys[index] = table.encodeSqlKey(key);
 						sqlValues[index] = TableX.encodeSqlValue(value);
-					}
-					// KV 主库与本地镜像共用编码；SQL 主库另用关系编码。
-					keys[index] = table.encodeKey(key);
-					values[index] = TableX.encodeValue(value);
+					} else
+						values[index] = TableX.encodeValue(value);
 				}
 			}
 		}
 
-		void writeTo(IdentityHashMap<Database, Database.Transaction> transactions, Database.Transaction local) {
+		void writeTo(IdentityHashMap<Database, Database.Transaction> transactions) {
 			for (int index = 0, size = records.size(); index < size; index++) {
 				var record = records.get(index);
 				if (!record.getDirty())
 					continue;
 				var table = record.getTable();
-				var key = Objects.requireNonNull(keys[index], "flush key not encoded");
-				var value = values[index];
-				var storage = table.getStorage();
-				Database.@Nullable Table oldTable = null;
-				if (storage != null) {
-					var databaseTable = storage.getDatabaseTable();
-					var transaction = Objects.requireNonNull(transactions.get(databaseTable.getDatabase()),
-						"unprepared snapshot transaction");
-					var sqlKey = sqlKeys[index];
-					if (sqlKey != null) {
-						var sqlValue = sqlValues[index];
-						if (sqlValue != null)
-							databaseTable.replace(transaction, sqlKey, sqlValue);
-						else {
-							databaseTable.remove(transaction, sqlKey);
-							oldTable = table.getOldTable();
-						}
-					} else if (value != null)
-						databaseTable.replace(transaction, key, value);
-					else {
-						databaseTable.remove(transaction, key);
-						oldTable = table.getOldTable();
-					}
-				}
-				// 镜像按自己的二进制 value 决定更新/删除；旧表也始终使用二进制 key。
+				var storage = Objects.requireNonNull(table.getStorage(), "flush storage not open");
+				var databaseTable = storage.getDatabaseTable();
+				var transaction = Objects.requireNonNull(transactions.get(databaseTable.getDatabase()),
+					"unprepared snapshot transaction");
+				var sqlKey = sqlKeys[index];
+				Object key = sqlKey != null ? sqlKey : Objects.requireNonNull(keys[index], "flush key not encoded");
+				Object value = sqlKey != null ? sqlValues[index] : values[index];
 				if (value != null)
-					table.getLocalRocksCacheTable().replace(local, key, value);
+					databaseTable.replace(transaction, key, value);
 				else {
-					table.getLocalRocksCacheTable().remove(local, key);
+					databaseTable.remove(transaction, key);
+					var oldTable = table.getOldTable();
 					if (oldTable != null) {
-						var transaction = Objects.requireNonNull(transactions.get(oldTable.getDatabase()),
+						var oldTransaction = Objects.requireNonNull(transactions.get(oldTable.getDatabase()),
 							"unprepared snapshot transaction");
-						oldTable.remove(transaction, key);
+						oldTable.remove(oldTransaction, Objects.requireNonNull(keys[index], "flush old key not encoded"));
 					}
 				}
 			}
@@ -514,12 +504,10 @@ public final class Checkpoint {
 			// writeTo 按键 replace/remove，重放整批幂等。
 			for (int attempt = 1; ; attempt++) {
 				var dts = new IdentityHashMap<Database, Database.Transaction>();
-				//noinspection DataFlowIssue
-				var localCacheTransaction = zeze.getLocalRocksCacheDb().beginTransaction();
 				try {
 					for (var database : databases)
 						dts.put(database, database.beginTransaction());
-					batch.writeTo(dts, localCacheTransaction);
+					batch.writeTo(dts);
 					if (history != null) {
 						var storage = historyTable.getStorage();
 						//noinspection DataFlowIssue
@@ -529,14 +517,13 @@ public final class Checkpoint {
 					// 需要原子提交的数据应放在同一库，或使用外部协调者。
 					for (var t : dts.values())
 						t.commit();
-					localCacheTransaction.commit();
 					if (history != null)
 						history.onPersisted(); // 持久化成功后才清容器，失败时保留供重试。
 					// Immediately 和 Table 模式均在全部保存成功后清脏。
 					batch.markClean();
 					return;
 				} catch (Throwable e) {
-					if (rollbackAllQuietly(dts, localCacheTransaction)
+					if (rollbackAllQuietly(dts)
 							&& attempt < MAX_TRANSIENT_FLUSH_ATTEMPTS
 							&& isTransientWriteConflict(databases, e)) {
 						logger.warn("checkpoint flush attempt {} transient write conflict, retrying", attempt, e);
@@ -551,11 +538,6 @@ public final class Checkpoint {
 						} catch (Throwable e) {
 							logger.error("Flush close Exception transaction={}", t, e);
 						}
-					}
-					try {
-						localCacheTransaction.close();
-					} catch (Throwable e) {
-						logger.error("Flush close Exception transaction={}", localCacheTransaction, e);
 					}
 				}
 			}
@@ -578,8 +560,7 @@ public final class Checkpoint {
 	private static final int MAX_TRANSIENT_FLUSH_ATTEMPTS = 4;
 
 	/** 任一事务回滚失败则返回 false，状态未知时禁止重放。 */
-	private static boolean rollbackAllQuietly(IdentityHashMap<Database, Database.Transaction> dts,
-											   Database.Transaction localCacheTransaction) {
+	private static boolean rollbackAllQuietly(IdentityHashMap<Database, Database.Transaction> dts) {
 		boolean clean = true;
 		for (var t : dts.values()) {
 			try {
@@ -588,12 +569,6 @@ public final class Checkpoint {
 				clean = false;
 				logger.error("Flush Rollback Exception", ex);
 			}
-		}
-		try {
-			localCacheTransaction.rollback();
-		} catch (Throwable ex) {
-			clean = false;
-			logger.error("Flush Rollback Exception", ex);
 		}
 		return clean;
 	}

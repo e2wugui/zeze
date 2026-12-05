@@ -179,7 +179,7 @@ Table 背后有一套 **TableCache**：主存储是一个 `ConcurrentHashMap`，
 
 这里还有一条贯穿始终的**第一原则**：本地 RocksDB 始终与后端数据库保持一致——写入时同时写远程和本地；加载时从远程加载后回写本地；删除时同步删本地。这保证了即便缓存未命中，回源后的数据也是可信的。
 
-`Storage` 是 Table 与数据库之间的桥梁。对于纯内存表（`isMemory()` 为 true），`Storage` 为 `null`，脏记录由 Checkpoint 统一刷写。
+`Storage` 是 Table 与数据库之间的桥梁。Memory 表（`isMemory()` 为 true）使用当前实例的本地 RocksDB。普通表使用配置的数据库。脏记录由 Checkpoint 刷写到各自的 Storage。
 
 ### 遍历
 

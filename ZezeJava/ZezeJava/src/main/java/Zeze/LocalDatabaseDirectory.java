@@ -13,76 +13,14 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributes;
 import java.util.concurrent.TimeUnit;
-import Zeze.Transaction.DatabaseRocksDb;
-import Zeze.Util.FileMutex;
 import org.jspecify.annotations.Nullable;
 
-/**
- * 本地缓存库及其目录锁的唯一持有者。open/closeForStop 由 Application 的原有锁串行化。
- * 缓存库不加入 Application.getDatabases()，仅供表的本地镜像与 Checkpoint 使用。
- * open 失败保留已取得的资源，交由 stop 清理；database 非空不表示 open 已完成。
- */
-final class LocalCacheResources {
+/** 本地数据库目录的安全删除。 */
+final class LocalDatabaseDirectory {
 	private static final boolean WINDOWS = File.separatorChar == '\\';
 	private static final long DELETE_RETRY_NANOS = TimeUnit.SECONDS.toNanos(10);
 
-	// 本地缓存库及目录删除的 I/O 操作边界，保持 FileMutex 互斥语义。
-	static class Operations {
-		DatabaseRocksDb createDatabase(Application application, Config.DatabaseConf conf) {
-			return new DatabaseRocksDb(application, conf);
-		}
-
-		void deleteCacheDirectory(File directory) throws IOException, InterruptedException {
-			LocalCacheResources.deleteDirectory(directory);
-		}
-	}
-
-	private final Operations operations;
-	private @Nullable FileMutex directoryMutex;
-	private @Nullable DatabaseRocksDb database;
-
-	LocalCacheResources() {
-		this(new Operations());
-	}
-
-	LocalCacheResources(Operations operations) {
-		this.operations = operations;
-	}
-
-	@Nullable DatabaseRocksDb database() {
-		return database;
-	}
-
-	void open(Application application, int serverId) throws IOException, InterruptedException {
-		var conf = new Config.DatabaseConf();
-		conf.setName("zeze_cache_" + serverId);
-		conf.setDatabaseUrl(conf.getName());
-		// 锁覆盖两次目录删除及中间的整个使用期；锁失败不得触碰他人的目录。
-		directoryMutex = FileMutex.acquire(conf.getDatabaseUrl() + ".lock",
-				"zeze_cache dir (serverId=" + application.getConfig().getServerId() + ")");
-		operations.deleteCacheDirectory(new File(conf.getDatabaseUrl()));
-		conf.setDatabaseType(Config.DbType.RocksDb);
-		database = operations.createDatabase(application, conf);
-		// Database.open 会通过 Application getter 回访自己，必须先发布引用。
-		database.open(application);
-	}
-
-	void closeForStop() {
-		if (database != null) {
-			var db = database;
-			var directory = db.getDatabaseUrl();
-			Application.stopStep("LocalRocksCacheDb.close", () -> {
-				db.close();
-				// close 失败时跳过删除；getter 在关闭和删除期间仍返回原引用。
-				operations.deleteCacheDirectory(new File(directory));
-			});
-			database = null;
-		}
-		// 仅取得锁、尚未取得数据库的失败路径只释放锁，不再次删除目录。
-		if (directoryMutex != null) {
-			directoryMutex.close();
-			directoryMutex = null;
-		}
+	private LocalDatabaseDirectory() {
 	}
 
 	/** 不跟随符号链接或Windows目录联接；不存在视为已删除，遍历失败保留原始文件系统异常。 */

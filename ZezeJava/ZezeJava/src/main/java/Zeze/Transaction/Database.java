@@ -120,18 +120,8 @@ public abstract class Database extends ReentrantLock {
 
 	public final void open(Application app) {
 		var ts = tables.values().toArray(new Zeze.Transaction.Table[0]);
-		var names = new String[ts.length];
-		var ids = new int[ts.length];
-		for (var i = 0; i < ts.length; ++i) {
-			var table = ts[i];
-			names[i] = table.getName();
-			ids[i] = table.getId();
-		}
-		//noinspection DataFlowIssue
-		var localTables = app.getLocalRocksCacheDb().openTables(names, ids);
-		for (var i = 0; i < ts.length; ++i) {
-			var table = ts[i];
-			var storage = table.open(app, this, localTables[i]);
+		for (var table : ts) {
+			var storage = table.open(app, this);
 			if (storage != null)
 				storages.add(storage);
 		}
@@ -141,7 +131,7 @@ public abstract class Database extends ReentrantLock {
 	}
 
 	public final void openDynamicTable(Application app, Zeze.Transaction.Table table) {
-		var storage = table.open(app, this, null);
+		var storage = table.open(app, this);
 		if (storage != null) {
 			storage.getDatabaseTable().waitReady();
 			storages.add(storage);
@@ -372,9 +362,9 @@ public abstract class Database extends ReentrantLock {
 				try {
 					if (r.getState() == StateShare || r.getState() == StateModify) {
 						// 拥有正确的状态：
-						v = r.copyValue();
-						if (v == null)
+						if (r.isValueMissing())
 							return true; // 已经被删除，但是还没有checkpoint的记录看不到。返回true，继续循环。
+						v = r.tryCopyValue();
 					}
 				} finally {
 					r.exitFairLock();
@@ -396,7 +386,7 @@ public abstract class Database extends ReentrantLock {
 				try {
 					if (r.getState() == StateShare || r.getState() == StateModify) {
 						// 拥有正确的状态：
-						if (!r.containsValue())
+						if (r.isValueMissing())
 							return true; // 已经被删除，但是还没有checkpoint的记录看不到。返回true，继续循环。
 					}
 				} finally {

@@ -577,9 +577,9 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			try {
 				if (r.getState() == StateShare || r.getState() == StateModify) {
 					// 拥有正确的状态：
-					v = r.copyValue();
-					if (v == null)
+					if (r.isValueMissing())
 						return true; // 已经被删除，但是还没有checkpoint的记录看不到。返回true，继续循环。
+					v = r.tryCopyValue();
 				}
 			} finally {
 				r.exitFairLock();
@@ -653,7 +653,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			try {
 				if (r.getState() == StateShare || r.getState() == StateModify) {
 					// 拥有正确的状态：
-					if (!r.containsValue())
+					if (r.isValueMissing())
 						return true; // 已经被删除，但是还没有checkpoint的记录看不到。返回true，继续循环。
 				}
 				// else GlobalCacheManager.StateInvalid

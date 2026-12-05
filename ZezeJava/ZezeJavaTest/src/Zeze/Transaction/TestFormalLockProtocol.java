@@ -309,8 +309,9 @@ public class TestFormalLockProtocol {
 				while (!record.hasQueuedThreads() && System.nanoTime() < deadline)
 					java.util.concurrent.locks.LockSupport.parkNanos(100_000);
 				Assertions.assertTrue(record.hasQueuedThreads(), "写者应已持 Lockey 等待 Record");
-				// fairLock -> Lockey 的真实 copyValue 必须即时失败并回退，才能释放 fairLock。
-				Assertions.assertTimeout(java.time.Duration.ofSeconds(3), record::copyValue);
+				// fairLock -> Lockey 的拷贝尝试必须即时失败，才能释放 fairLock。
+				Assertions.assertTimeout(java.time.Duration.ofSeconds(3),
+						() -> Assertions.assertNull(record.tryCopyValue()));
 			} finally {
 				record.exitFairLock();
 			}

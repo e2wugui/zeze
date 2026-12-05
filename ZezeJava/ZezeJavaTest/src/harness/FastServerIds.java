@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * @Fast 并行车道（同 JVM 类级并发）有库 App 的 serverId 统一分配处。
  * 每个 serverId 号段 [base, base+growth) 属单一持有类；Application.start 对
- * zeze_cache_&lt;serverId&gt; 先锁后删再开，同段并发即 FileMutex fail-fast。
+ * zeze_local_&lt;serverId&gt; 先锁后删再开，同段并发即 FileMutex fail-fast。
  * 新增有库 serverId 只准：本文件加一行 seg(...)、TakeoverTestEnv.newConf 动态
  * 发号（100-199 已预留）、或 setNoDatabase(true)。号段两两不重叠由
  * TestFastAdmissionGuard 机械校验。净层（无 Application：Agent/OnzServer/Daemon/
@@ -78,7 +78,7 @@ public final class FastServerIds {
 
 	public static final int TEST_AUTO_KEY_INVALIDATE_RANGE = seg("TestAutoKeyInvalidateRange", 200, 7);
 	// bench 车道（串行共享 JVM，harness 环境与他类 Application 常驻）也入本表：LMmoGameSim 的
-	// GameWorld 曾裸 Config 默认 serverId=0，撞车道内 zeze_cache_0.lock（FileMutex 同 JVM 双取秒拒，
+	// GameWorld 曾裸 Config 默认 serverId=0，撞车道内 zeze_local_0.lock（FileMutex 同 JVM 双取秒拒，
 	// 2026-10-13b 五轮 5/5 确定性红——bench 首次真跑即暴露）。
 	public static final int GAMESIM_WORLD = seg("GameSim.GameWorld(LMmoGameSim,bench)", 210, 1);
 
@@ -93,7 +93,7 @@ public final class FastServerIds {
 	public static final int TEST_BAG_MOVE_ZERO = seg("TestBagMoveZero", 770, 1);
 
 	// IT车道：TestDatabaseSelection 自建独立 Application（区别于测试间共享的 demo.App 单例），
-	// 独占号段=独占 zeze_cache_<id> 与 dbh2 本地提交目录 CommitRocks<id>（RocksDB目录锁，
+	// 独占号段=独占 zeze_local_<id> 与 dbh2 本地提交目录 CommitRocks<id>（RocksDB目录锁，
 	// 与泄漏存活的 demo.App(serverId=0→CommitRocks0) 同JVM并存必需）。
 	public static final int TEST_DATABASE_SELECTION = seg("TestDatabaseSelection", 790, 1);
 
@@ -112,7 +112,7 @@ public final class FastServerIds {
 	public static final int TEST_TRANSACTION_DECODE_FAIL_CLOSES = seg("TestTransactionDecodeFailCloses", 7300, 2);
 	public static final int TEST_MID_FLUSH_HALT_WINDOW = seg("TestMidFlushHaltWindow", 7310, 1);
 	public static final int TEST_FLUSH_UNIT_ISOLATION = seg("TestFlushUnitIsolation", 7312, 1);
-	public static final int TEST_TABLE_X_MIRROR_MISS_FALLBACK = seg("TestTableXMirrorMissFallback", 7313, 1);
+	public static final int TEST_STORAGE_READ_FALLBACK = seg("TestStorageReadFallback", 7313, 1);
 	public static final int TEST_VERIFY_BATCH_RC_LOGGED = seg("TestVerifyBatchRcLogged", 7320, 2);
 	public static final int TEST_REDIRECT_REMOVE_LOCAL_RC_LOGGED = seg("TestRedirectRemoveLocalRcLogged", 7340, 2);
 	public static final int TEST_RANK_CACHE_EVICT = seg("TestRankCacheEvict", 7350, 4);
@@ -158,7 +158,6 @@ public final class FastServerIds {
 	public static final int TEST_ADD_TABLE_ATOMICITY = seg("TestAddTableAtomicity", 12823, 1);
 	public static final int TEST_CLEAR_IN_USE_CLOSES_CREATED_DATABASES = seg("TestClearInUseClosesCreatedDatabases", 12824, 1);
 	public static final int TEST_RECORD_FLUSH_SCOPE = seg("TestRecordFlushScope", 8010, 1);
-	public static final int TEST_LOCAL_CACHE_RESOURCES = seg("TestLocalCacheResources", 8000, 6);
 
 	public static final int TEST_CACHE_DIR_LOCK = seg("TestCacheDirLock", 12826, 1);
 	public static final int TEST_APPLY_CURSOR_PERSISTENCE = seg("TestApplyCursorPersistence", 12828, 1);
@@ -224,7 +223,7 @@ public final class FastServerIds {
 
 	public static final int TEST_READ_ONLY_COMMIT_STOP_GATE = seg("TestReadOnlyCommitStopGate", 8070, 3);
 	public static final int TEST_STALE_LOCAL_OFFLINE_OWNERSHIP = seg("TestStaleLocalOfflineOwnership", 8090, 1);
-	public static final int TEST_ROCKS_MIRROR_LEGACY_KEYS = seg("TestRocksMirrorLegacyKeys", 8091, 1);
+	public static final int TEST_DBH2_LEGACY_KEY_DELETION = seg("TestDbh2LegacyKeyDeletion", 8091, 1);
 	public static final int TEST_TABLEX_KEY_LENGTH_POLICY = seg("TestTableXKeyLengthPolicy", 8092, 1);
 	public static final int TEST_CHECKPOINT_STOP_WAKEUP = seg("TestCheckpointStopWakeup", 8093, 1);
 	public static final int TEST_RECORD_VERSION_VISIBILITY = seg("TestRecordVersionVisibility", 8094, 1);

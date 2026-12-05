@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -26,7 +28,7 @@ import org.rocksdb.PerfContext;
 import org.rocksdb.PerfLevel;
 import org.rocksdb.RocksDB;
 
-/** 完整刷盘周期：重新置脏、编码、写主库和本地 Rocks 缓存、提交、清脏；A/C 使用同一基准。 */
+/** 完整刷盘周期：重新置脏、编码、写 Storage、提交、清脏。 */
 @NullMarked
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
@@ -55,8 +57,14 @@ public class RecordFlushBench {
 		conf.setCheckpointMode(CheckpointMode.Table);
 		conf.setCheckpointPeriod(Integer.MAX_VALUE);
 		conf.setDefaultTableConf(new Config.TableConf());
+		boolean nativeProfile = Boolean.getBoolean("recordFlush.nativeProfile");
 		var db = new Config.DatabaseConf();
-		db.setDatabaseUrl("jmh_record_flush");
+		if (nativeProfile) {
+			db.setDatabaseType(Config.DbType.RocksDb);
+			var parent = Files.createDirectories(Path.of("build", "jmh"));
+			db.setDatabaseUrl(parent.resolve("record-flush-" + conf.getServerId()).toString());
+		} else
+			db.setDatabaseUrl("jmh_record_flush");
 		conf.getDatabaseConfMap().put("", db);
 		app = new Application("JmhRecordFlush", conf);
 		table = new Values();
@@ -74,11 +82,10 @@ public class RecordFlushBench {
 			records.add(Objects.requireNonNull(Objects.requireNonNull(table.getCache()).get(k)));
 		}
 		checkpoint.flush(records, null, null);
-		if (Boolean.getBoolean("recordFlush.nativeProfile")) {
+		if (nativeProfile) {
 			var field = DatabaseRocksDb.class.getDeclaredField("rocksDb");
 			field.setAccessible(true);
-			var cache = Objects.requireNonNull(app.getLocalRocksCacheDb());
-			diagnosticsDb = ((RocksDatabase)Objects.requireNonNull(field.get(cache))).getRocksDb();
+			diagnosticsDb = ((RocksDatabase)Objects.requireNonNull(field.get(table.getDatabase()))).getRocksDb();
 		}
 	}
 

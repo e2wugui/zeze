@@ -20,7 +20,7 @@ idea {
                 'lib',
                 'log',
                 'target',
-                'zeze_cache_1',
+                'zeze_local_1',
         )
     }
 }

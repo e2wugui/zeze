@@ -24,13 +24,13 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
-public class TestLocalCacheDirectoryDeletion {
+public class TestLocalDatabaseDirectoryDeletion {
 	@TempDir
 	Path temp;
 
 	@Test
 	void missingDirectoryIsAlreadyDeleted() throws Exception {
-		LocalCacheResources.deleteDirectory(temp.resolve("missing").toFile());
+		LocalDatabaseDirectory.deleteDirectory(temp.resolve("missing").toFile());
 	}
 
 	@Test
@@ -38,7 +38,7 @@ public class TestLocalCacheDirectoryDeletion {
 		var root = Files.createDirectories(temp.resolve("cache/sub/child"));
 		Files.writeString(root.resolve("data"), "cache");
 		Files.writeString(root.getParent().resolve("other"), "cache");
-		LocalCacheResources.deleteDirectory(temp.resolve("cache").toFile());
+		LocalDatabaseDirectory.deleteDirectory(temp.resolve("cache").toFile());
 		assertFalse(Files.exists(temp.resolve("cache")));
 	}
 
@@ -51,7 +51,7 @@ public class TestLocalCacheDirectoryDeletion {
 		createDirectoryLink(cache.resolve("link"), outside);
 		createDirectoryLink(cache.resolve("broken"), missing);
 		Files.delete(missing);
-		LocalCacheResources.deleteDirectory(cache.toFile());
+		LocalDatabaseDirectory.deleteDirectory(cache.toFile());
 		assertFalse(Files.exists(cache, LinkOption.NOFOLLOW_LINKS));
 		assertEquals("keep", Files.readString(marker));
 	}
@@ -62,7 +62,7 @@ public class TestLocalCacheDirectoryDeletion {
 		var marker = Files.writeString(outside.resolve("keep"), "keep");
 		var link = temp.resolve("cache");
 		createDirectoryLink(link, outside);
-		LocalCacheResources.deleteDirectory(link.toFile());
+		LocalDatabaseDirectory.deleteDirectory(link.toFile());
 		assertFalse(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
 		assertEquals("keep", Files.readString(marker));
 	}
@@ -74,7 +74,7 @@ public class TestLocalCacheDirectoryDeletion {
 		createDirectoryLink(link, missing);
 		Files.delete(missing);
 		assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
-		LocalCacheResources.deleteDirectory(link.toFile());
+		LocalDatabaseDirectory.deleteDirectory(link.toFile());
 		assertFalse(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
 	}
 
@@ -112,7 +112,7 @@ public class TestLocalCacheDirectoryDeletion {
 	@Test
 	void deletesAFileUsedAsTheRoot() throws Exception {
 		var file = Files.writeString(temp.resolve("file"), "keep");
-		LocalCacheResources.deleteDirectory(file.toFile());
+		LocalDatabaseDirectory.deleteDirectory(file.toFile());
 		assertFalse(Files.exists(file));
 	}
 
@@ -139,7 +139,7 @@ public class TestLocalCacheDirectoryDeletion {
 		var failure = new AtomicReference<@Nullable Throwable>();
 		var worker = Thread.ofPlatform().daemon().unstarted(() -> {
 			try {
-				LocalCacheResources.deleteDirectory(cache.toFile());
+				LocalDatabaseDirectory.deleteDirectory(cache.toFile());
 			} catch (Throwable e) {
 				failure.set(e);
 			}
@@ -165,7 +165,7 @@ public class TestLocalCacheDirectoryDeletion {
 		var failure = new AtomicReference<@Nullable Throwable>();
 		var worker = Thread.ofPlatform().daemon().unstarted(() -> {
 			try {
-				LocalCacheResources.deleteDirectory(file.toFile());
+				LocalDatabaseDirectory.deleteDirectory(file.toFile());
 			} catch (Throwable e) {
 				failure.set(e);
 			}
@@ -191,7 +191,7 @@ public class TestLocalCacheDirectoryDeletion {
 		Files.setAttribute(file, "dos:readonly", true);
 		Thread.currentThread().interrupt();
 		try {
-			assertThrows(AccessDeniedException.class, () -> LocalCacheResources.deleteDirectory(file.toFile()));
+			assertThrows(AccessDeniedException.class, () -> LocalDatabaseDirectory.deleteDirectory(file.toFile()));
 			assertTrue(Thread.currentThread().isInterrupted(), "permanent read-only failure must not enter sleep");
 		} finally {
 			Thread.interrupted();
@@ -206,7 +206,7 @@ public class TestLocalCacheDirectoryDeletion {
 		var file = Files.writeString(temp.resolve("locked"), "keep");
 		try (var handle = preventDeletion(file)) {
 			var error = assertThrows(FileSystemException.class,
-					() -> LocalCacheResources.deleteDirectory(file.toFile()));
+					() -> LocalDatabaseDirectory.deleteDirectory(file.toFile()));
 			assertEquals(file.toString(), error.getFile());
 			assertTrue(Files.exists(file));
 		}

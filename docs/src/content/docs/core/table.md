@@ -115,37 +115,17 @@ boolean contains(@NotNull K key)
 
 LRU 淘汰策略：框架定期创建新的 **热点段**（`ConcurrentHashMap`），新记录总是插入当前热点段。后台定时任务检查总节点数，超过 `MAX_NODE_COUNT` 时，将最老的段合并到当前头部段并丢弃多余段。当缓存记录总数超过 `RealCacheCapacity` 时，从最老的段开始逐条尝试回收非脏、非新鲜的记录。
 
-### 本地 RocksDB 缓存
+### 值缓存与 Storage
 
-每张表在本地维护一个 RocksDB 缓存表（`localRocksCacheTable`），用于在内存紧张时为 LRU 缓存中的 value 提供本地恢复。
+TableCache 的记录值由软引用持有，脏记录在 Checkpoint 成功前保留强引用。干净值被 GC 回收后，普通表从配置的数据库重新加载，Memory 表从本地 `zeze_local_<serverId>` 重新加载。确认不存在的记录可以保留空值缓存。
 
-TableCache 的 ConcurrentHashMap 保存了所有缓存记录的 key（`Record1` 条目），但其中的 value 是 **SoftReference**——当 JVM 内存紧张时，GC 会回收这些软引用。本地 RocksDB 的作用就是保存这些被 GC 回收的 value，下次访问时可直接从本地恢复，避免回源远程数据库。
-
-#### 设计动机
-
-在没有本地 RocksDB 的设计中（如早期的 xdb），缓存容量配置需要考虑 value Bean 的大小：大 value 的记录只能配置很小的容量，否则内存会溢出。不同表的 value 大小差异很大，需要逐表手动调参，运维负担重。
-
-引入本地 RocksDB 后，value 由 SoftReference 管理，内存紧张时 GC 自动回收，需要时从本地 RocksDB 恢复。因此缓存容量（`cache.capacity`）只影响 Record1 条目数量，与 value 大小无关。默认值 `20000 × 5.0`（即 100,000 条）对绝大多数应用都合适，基本不再需要手动配置。
-
-#### 第一原则：与后端数据库一致
-
-本地 RocksDB 的内容始终与后端数据库保持一致——后端数据库有什么，RocksDB 里就有什么。这一原则贯穿所有操作路径：
-
-- **写入路径**：Checkpoint 刷写脏记录时，在同一个 `flush` 调用中同时写入远程数据库和本地 RocksDB。远程写什么，本地就写什么。
-- **加载路径**：记录从远程数据库加载后，立即写入本地 RocksDB。如果远程没有该记录，本地 RocksDB 中对应的条目也被删除。
-- **删除路径**：记录从远程数据库删除时，本地 RocksDB 中同步删除。
-
-由于本地 RocksDB 始终是后端数据库的本地镜像，value 被 GC 回收后可安全地从本地 RocksDB 恢复，无需访问远程数据库。
-
-#### 分布式场景下的失效
-
-在分布式场景下，其他实例修改某条记录后，当前实例的记录状态被 GlobalCacheManager 降级为 Invalid。下次访问时，框架从远程数据库重新加载最新数据，并覆盖本地 RocksDB，恢复"与后端数据库一致"的不变式。
+分布式场景中，GCM 将记录降级为 `Invalid` 后，下次事务访问会在重新取得权限后从 Storage 加载。
 
 ## Storage 与数据库同步
 
 ### Storage
 
-**Storage** 是 Table 与底层数据库之间的桥梁，在 `open()` 时创建。对于内存表（`isMemory() == true`），Storage 为 `null`。
+**Storage** 是 Table 与底层数据库之间的桥梁，在 `open()` 时创建。Memory 表的 Storage 使用本地 RocksDB。
 
 ```java
 public final class Storage<K extends Comparable<K>, V extends Bean> {
@@ -166,7 +146,7 @@ public final class Storage<K extends Comparable<K>, V extends Bean> {
 
 一条记录从访问到持久化，经历以下阶段：
 
-1. **Load** — 通过 `TableCache.getOrAdd()` 创建 `Record1`，首次访问时从 Storage 或本地 RocksDB 加载 value。
+1. **Load** — 通过 `TableCache.getOrAdd()` 创建 `Record1`，首次访问时从 Storage 加载 value。
 2. **Access** — 事务通过 `get`/`getOrAdd` 获取记录，框架通过全局缓存管理器协商权限（`StateInvalid` → `StateShare` → `StateModify`）。
 3. **Modify** — 事务修改 Bean 字段，`Procedure` 提交时调用 `Record.commit()` 设置 `dirty = true` 并更新 `timestamp`。
 4. **Flush** — Checkpoint 调用 `Record.encode0()` 序列化快照，再调用 `Record.flush()` 写入数据库。
@@ -230,7 +210,7 @@ long walkMemory(@NotNull TableWalkHandle<K, V> callback) throws Exception
 long walkCacheKey(@NotNull TableWalkKey<K> callback) throws Exception
 ```
 
-`walkMemory` 只遍历内存缓存中状态为 `StateShare` 或 `StateModify` 的记录。对于内存表，如果配置了容量限制，会从本地 RocksDB 缓存遍历。
+`walkMemory` 只遍历内存缓存中状态为 `StateShare` 或 `StateModify` 的记录。对于内存表，如果配置了容量限制，会遍历本地 Storage。常驻缓存的遍历若需恢复值，使用一次 Storage 游标扫描补齐缓存键。
 
 ## TableReadOnly 与 TableDynamic
 

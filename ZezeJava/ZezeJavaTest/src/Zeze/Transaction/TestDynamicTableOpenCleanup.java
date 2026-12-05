@@ -25,8 +25,7 @@ public class TestDynamicTableOpenCleanup {
 		}
 
 		@Override
-		public @Nullable Storage<?, ?> open(Application app, Database database,
-				DatabaseRocksDb.@Nullable Table localTable) {
+		public @Nullable Storage<?, ?> open(Application app, Database database) {
 			if (failOpen)
 				throw openFailure;
 			return null;

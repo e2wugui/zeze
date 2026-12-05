@@ -5,7 +5,7 @@ category: reference
 order: 4
 ---
 
-本文是 Zeze **Table** 的完整 API 参考——覆盖 CRUD、事务外读取、TableCache、本地 RocksDB 缓存、Storage、Record 生命周期和遍历接口，供写代码时随查随用。数据模型见 [Bean 数据模型](./bean.md)，XML 声明见 [solution.xml 参考](./solution-xml.md)，事务要求见 [事务系统](./transaction.md)。
+本文是 Zeze **Table** 的完整 API 参考——覆盖 CRUD、事务外读取、TableCache、Storage、Record 生命周期和遍历接口，供写代码时随查随用。数据模型见 [Bean 数据模型](./bean.md)，XML 声明见 [solution.xml 参考](./solution-xml.md)，事务要求见 [事务系统](./transaction.md)。
 
 ## 什么是 Table
 
@@ -137,31 +137,9 @@ PlayerData data = table.selectDirty(roleId);
 
 ---
 
-## 本地 RocksDB 缓存
+## 值缓存
 
-每张表在本地维护一个 **localRocksCacheTable**，value 用 `SoftReference` 持有。
-
-### 设计动机
-
-| 要点 | 说明 |
-|----|------|
-| 让 `cache.capacity` 只影响 Record1 条目数 | **与 value 本身大小无关** |
-| 默认容量 | `20000 × 5.0 = 100000`，基本不用调 |
-| GC 回收后 | 从本地 RocksDB 恢复，避免回源数据库 |
-
-### 第一原则：与后端数据库保持一致
-
-| 操作 | 行为 |
-|------|------|
-| 写入 | 同一次 flush 调用中**同时写远程和本地** |
-| 加载 | 远程加载后**回写本地**；远程没有时**本地也删** |
-| 删除 | 同步删本地 |
-
-### 分布式失效
-
-当其他实例修改了某条记录，当前实例的缓存降级为 `Invalid`，下次访问时从远程重新加载，覆盖本地 RocksDB 后恢复。本地与远程的不变式始终成立。
-
----
+记录值使用软引用，脏记录在落盘前保留强引用。干净值被 GC 回收后，从表的 Storage 重新加载。数据库遍历已取得的行和键可以直接用于缓存值缺失时的回退，脏删除会被过滤。
 
 ## Storage
 
@@ -169,8 +147,8 @@ Storage 是 Table 与数据库之间的桥梁：
 
 | 方法 / 属性 | 说明 |
 |-------------|------|
-| `open()` | 打开时创建内存表 |
-| `isMemory()` | 是否纯内存表（返回 `boolean`）；判定内存表的标准是其 `getStorage()` 为 `null` |
+| `open()` | 为表创建 Storage 并打开对应的数据库表 |
+| `isMemory()` | 是否 Memory 表（返回 `boolean`）；Memory 表的 Storage 使用当前实例的本地 RocksDB |
 | 脏标记与刷写 | 提交后标记脏记录 |
 
 ### 刷写模式

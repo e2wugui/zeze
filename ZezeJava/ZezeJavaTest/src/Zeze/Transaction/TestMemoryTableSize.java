@@ -115,7 +115,6 @@ public class TestMemoryTableSize {
 			}, "memory.local.commit").call());
 			Assertions.assertEquals(11, table.selectFromDatabase(1L).getV1());
 			Assertions.assertEquals(22, dynamic.selectFromDatabase(1L).getV1());
-			Assertions.assertEquals(22, dynamic.getLocalRocksCacheTable().find(dynamic, 1L).getV1());
 
 			Assertions.assertEquals(Procedure.LogicError, app.newProcedure(() -> {
 				dynamic.remove(1L);
@@ -126,7 +125,15 @@ public class TestMemoryTableSize {
 			var cache = Objects.requireNonNull(table.getCache());
 			var record = cache.get(1L);
 			Assertions.assertNotNull(record);
-			cache.remove(1L, record, false);
+			cache.remove(1L, record);
+			Assertions.assertEquals(11, table.selectCopy(1L).getV1());
+			Assertions.assertEquals(11, table.selectDirty(1L).getV1());
+			table.getTableConf().setCacheCapacity(1);
+			Assertions.assertEquals(1L, table.walkMemory((key, value) -> {
+				Assertions.assertEquals(1L, key);
+				Assertions.assertEquals(11, value.getV1());
+				return true;
+			}));
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 				Assertions.assertEquals(11, table.get(1L).getV1());
 				return Procedure.Success;

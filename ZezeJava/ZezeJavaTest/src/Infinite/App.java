@@ -111,8 +111,6 @@ public class App {
 		table.__ClearTableCacheUnsafe__();
 		// 本地rocks缓存表（表缓存LRU驱逐的磁盘溢出层）也必须清：跨@Test/批间残留行会令
 		// getOrAdd在内存缓存miss后命中它直接走Edit——History无前置Put，Verify回放NPE。
-		if (table.getLocalRocksCacheTable() != null)
-			table.getLocalRocksCacheTable().clear();
 		//noinspection DataFlowIssue
 		var dbTable = table.internalGetStorageForTestOnly("IKnownWhatIAmDoing").getDatabaseTable();
 		var txnWrap = new Object() {

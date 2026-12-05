@@ -32,8 +32,7 @@ public class TestAddTableAtomicity {
 		}
 
 		@Override
-		public @Nullable Storage<?, ?> open(Application a, Database database,
-											DatabaseRocksDb.@Nullable Table localTable) {
+		public @Nullable Storage<?, ?> open(Application a, Database database) {
 			throw new UnsupportedOperationException();
 		}
 
@@ -85,12 +84,6 @@ public class TestAddTableAtomicity {
 
 		@Override
 		public Zeze.Schemas.@Nullable RelationalTable getRelationalTable() {
-			return null;
-		}
-
-		@Override
-		@SuppressWarnings("DataFlowIssue") // 此 fake 只测表注册原子性，不访问本地 Rocks 缓存表。
-		public DatabaseRocksDb.Table getLocalRocksCacheTable() {
 			return null;
 		}
 

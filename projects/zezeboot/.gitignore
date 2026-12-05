@@ -9,7 +9,7 @@ lib/
 log/
 obj/
 target/
-zeze_cache_*/
+zeze_local_*/
 
 /client_cs/.idea/
 
@@ -24,6 +24,6 @@ zeze_cache_*/
 ~$*
 
 /rocksdbjni.dll
-/zeze_cache_*.lock
+/zeze_local_*.lock
 !/gen/
 !/gradle/wrapper/gradle-wrapper.jar

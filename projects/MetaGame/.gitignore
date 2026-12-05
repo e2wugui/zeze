@@ -5,6 +5,7 @@ Gen/
 lib/
 log/
 target/
-zeze_cache_*/
+zeze_local_*/
+zeze_local_*.lock
 
 ~$*

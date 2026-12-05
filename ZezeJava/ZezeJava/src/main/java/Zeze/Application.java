@@ -115,8 +115,6 @@ public final class Application extends ReentrantLock {
 
 	private @Nullable Onz onz;
 
-	private final LocalCacheResources localCache = new LocalCacheResources();
-
 	private @Nullable Dbh2AgentManager dbh2AgentManager;
 
 	private @Nullable AppBase appBase;
@@ -303,10 +301,6 @@ public final class Application extends ReentrantLock {
 
 	public @Nullable AchillesHeelDaemon getAchillesHeelDaemon() {
 		return achillesHeelDaemon;
-	}
-
-	public @Nullable DatabaseRocksDb getLocalRocksCacheDb() {
-		return localCache.database();
 	}
 
 	public Database addTable(String dbName, Table table) {
@@ -676,7 +670,6 @@ public final class Application extends ReentrantLock {
 			}
 			addShutdownHook();
 
-			localCache.open(this, serverId);
 			if (localDatabase != null)
 				openLocalDatabase(localDatabase);
 		} else {
@@ -848,8 +841,6 @@ public final class Application extends ReentrantLock {
 			history = null;
 		}
 
-		localCache.closeForStop();
-
 		if (serviceManager != null)
 			stopStep("serviceManager.close", serviceManager::close);
 
@@ -875,7 +866,7 @@ public final class Application extends ReentrantLock {
 				stopStep("db.close '" + e.getKey() + '\'', () -> {
 					database.close();
 					if (database == localDatabase && localDatabaseMutex != null)
-						LocalCacheResources.deleteDirectory(new File(database.getDatabaseUrl()));
+						LocalDatabaseDirectory.deleteDirectory(new File(database.getDatabaseUrl()));
 				});
 			}
 		} finally {
@@ -896,7 +887,7 @@ public final class Application extends ReentrantLock {
 		var mutex = FileMutex.acquire(directory + ".lock",
 			"zeze_local dir (serverId=" + conf.getServerId() + ")");
 		try {
-			LocalCacheResources.deleteDirectory(new File(directory));
+			LocalDatabaseDirectory.deleteDirectory(new File(directory));
 		} catch (Throwable failure) {
 			mutex.close();
 			throw failure;

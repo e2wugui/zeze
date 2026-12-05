@@ -27,6 +27,8 @@ public abstract class Record extends ReentrantLock {
 	// 脏标记与脏期间强引用合并为单一 volatile 引用，避免无锁清脏与读路径交错：
 	// null=干净；Bean=脏值强引用（防 softValue 被 GC）；DIRTY_NULL=脏删除哨兵。
 	private static final Object DIRTY_NULL = new Object();
+	// 已确认不存在。普通软引用被 GC 清除后仍须允许从 Storage 恢复。
+	private static final SoftReference<@Nullable Bean> MISSING_VALUE = new SoftReference<>(null);
 	private volatile @Nullable Object dirtyRef;
 
 	private volatile long timestamp; // 正值表示load方式加载/修改的自增值;负值表示上次用dirty方式读取时间戳的负值
@@ -100,7 +102,11 @@ public abstract class Record extends ReentrantLock {
 	}
 
 	final void setSoftValue(@Nullable Bean value) {
-		softValue = new SoftReference<>(value);
+		softValue = value != null ? new SoftReference<>(value) : MISSING_VALUE;
+	}
+
+	final boolean isValueMissing() {
+		return softValue == MISSING_VALUE || dirtyRef == DIRTY_NULL;
 	}
 
 	final RelativeRecordSet getRelativeRecordSet() {

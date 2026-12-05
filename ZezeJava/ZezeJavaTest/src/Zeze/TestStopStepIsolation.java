@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
  * InUse未清、LocalRocksCache目录未删，startState永驻eStopping。
  * 修复：每步骤经stopStep包装——异常只记日志继续，终态必达eStopped。
  * 测试注入stop()必抛异常的Onz（第一个拆卸步骤），验证：
- * (1)stop不再抛出；(2)终态eStopped；(3)其后步骤未被跳过（zeze_cache_目录被删除）。
+ * (1)stop不再抛出；(2)终态eStopped；(3)其后步骤未被跳过（zeze_local_目录被删除）。
  */
 @Fast
 public class TestStopStepIsolation {
@@ -71,7 +71,7 @@ public class TestStopStepIsolation {
 	@Test
 	public void testStopCompletesWhenFirstStepThrows() throws Exception {
 		// start()创建的本地RocksCache目录（stop中段才删除），作为"后续步骤未被跳过"的哨兵。
-		var cacheDir = new File("zeze_cache_" + SERVER_ID);
+		var cacheDir = new File("zeze_local_" + SERVER_ID);
 		assertTrue(cacheDir.exists(), "前置：启动后本地RocksCache目录存在");
 
 		// 注入stop()必抛异常的onz——拆卸链的第一步（反射置字段，Onz构造轻量）。

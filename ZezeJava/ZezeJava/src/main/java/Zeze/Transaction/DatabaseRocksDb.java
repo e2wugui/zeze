@@ -17,11 +17,11 @@ import org.rocksdb.RocksDBException;
 import org.rocksdb.WriteOptions;
 import Zeze.Util.RocksDatabase.Batch;
 
-/** RocksDB 数据库后端：列族承载 KV 表，WAL 写入与 Operates 条件写；也用作本地镜像缓存库。 */
+/** RocksDB 数据库后端：列族承载 KV 表，WAL 写入与 Operates 条件写。 */
 public class DatabaseRocksDb extends Database {
 	private final String homePath;
 	private volatile @Nullable RocksDatabase rocksDb;
-	// 写选项由 DatabaseUrl 的 ?sync=true 决定（默认普通写；本地镜像缓存库恒普通写）。
+	// 写选项由 DatabaseUrl 的 ?sync=true 决定（默认普通写）。
 	private final WriteOptions writeOptions;
 
 	public DatabaseRocksDb(@Nullable Application zeze, Config.DatabaseConf conf) {
@@ -278,14 +278,6 @@ public class DatabaseRocksDb extends Database {
 		} finally {
 			unlock();
 		}
-	}
-
-	// 将主库已读记录回填本地镜像；不检查键长以支持存量超长键完成 load→remove 清理。
-	static void backfillMirror(Table mirror, Transaction txn, ByteBuffer key, ByteBuffer value) {
-		var target = (TableRocksDb)mirror;
-		if (!target.getDatabase().getDatabaseUrl().startsWith("zeze_cache_"))
-			throw new IllegalStateException("backfillMirror requires the local RocksDB cache");
-		target.put(txn, key, value);
 	}
 
 	private final class TableRocksDb extends Database.AbstractKVTable {

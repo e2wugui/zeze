@@ -282,16 +282,7 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 	}
 
 	// 调用方须持有 r.fairLock（驱逐路径还持 lockey 写锁与 rrs 锁）；并发读见 StateRemoved 会重走 getOrAdd。
-	void remove(K k, Record1<K, V> r, boolean removeLocalRocks) {
-		// 镜像清理须先于摘除 dataMap，防止新 load 写入镜像后被旧记录清理误删；过期记录不删镜像。
-		if (removeLocalRocks && dataMap.get(k) == r) {
-			try {
-				table.rocksCacheRemove(k);
-			} catch (Throwable e) { // logger.error
-				// 清理失败仍作废缓存记录，新记录会经 load 刷新镜像。
-				logger.error("TableCache.remove localRocks cleanup failed (harmless, reload enforces):", e);
-			}
-		}
+	void remove(K k, Record1<K, V> r) {
 		if (dataMap.remove(k, r)) {
 			r.setState(StateRemoved);
 			// 按 (k, r) 摘除，防止误删并发新建的同键记录。
@@ -309,10 +300,10 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 
 	private boolean tryRemoveRecordUnderLock(Map.Entry<K, Record1<K, V>> p) {
 		if (table.isMemory()) {
-			// 内存表仅回收非脏驻留（数据在 localRocks），不减逻辑条目计数 sizeCounter。
+			// 内存表仅回收非脏驻留（数据在本地 Storage），不减逻辑条目计数 sizeCounter。
 			if (p.getValue().getDirty())
 				return false;
-			remove(p.getKey(), p.getValue(), false);
+			remove(p.getKey(), p.getValue());
 			return true;
 		}
 
@@ -337,7 +328,7 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 			}
 		}
 
-		remove(p.getKey(), p.getValue(), true);
+		remove(p.getKey(), p.getValue());
 		return true;
 	}
 

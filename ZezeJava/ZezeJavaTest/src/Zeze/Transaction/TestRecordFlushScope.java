@@ -27,6 +27,7 @@ public class TestRecordFlushScope {
 	static final class Value extends Bean {
 		long value;
 		boolean failEncoding;
+		boolean failSqlEncoding;
 		@Nullable Runnable beforeEncode;
 
 		Value(long value) { this.value = value; }
@@ -40,7 +41,11 @@ public class TestRecordFlushScope {
 				throw new IllegalStateException("encoding");
 			bb.WriteLong(value);
 		}
-		@Override public void encodeSQLStatement(ArrayList<String> parents, SQLStatement st) { st.appendLong("value", value); }
+		@Override public void encodeSQLStatement(ArrayList<String> parents, SQLStatement st) {
+			if (failSqlEncoding)
+				throw new IllegalStateException("SQL encoding");
+			st.appendLong("value", value);
+		}
 		@Override public void decode(IByteBuffer bb) { value = bb.ReadLong(); }
 		@Override public Value copy() { return new Value(value); }
 	}
@@ -70,7 +75,7 @@ public class TestRecordFlushScope {
 		@Override public Value newValue() { return new Value(0); }
 	}
 
-	/** 校验关系表参数并按事务提交到内存；镜像和旧表仍使用真实的二进制后端。 */
+	/** 校验关系表参数并按事务提交到内存；旧表使用真实的二进制后端。 */
 	private static final class RelationalDatabase extends Database implements DatabaseRelationalMapping {
 		final Map<String, String> rows = new HashMap<>();
 		private final Database.Table table;
@@ -129,7 +134,7 @@ public class TestRecordFlushScope {
 		var database = new RelationalDatabase(conf);
 		table.relational = true;
 		table.setDatabase(database);
-		// 保留已打开的记录缓存、Rocks 镜像及旧表，只替换主库的关系表适配器。
+		// 保留已打开的记录缓存和旧表，只替换主库的关系表适配器。
 		var field = TableX.class.getDeclaredField("storage");
 		field.setAccessible(true);
 		field.set(table, new Storage<>(table, database, table.getName()));
@@ -252,7 +257,7 @@ public class TestRecordFlushScope {
 	}
 
 	@Test
-	void memoryTableFlushWritesAndDeletesTheLocalStorageAndMirror() throws Exception {
+	void memoryTableFlushWritesAndDeletesLocalStorage() throws Exception {
 		var table = new Values(true);
 		var app = newApp(table);
 		try {
@@ -262,7 +267,6 @@ public class TestRecordFlushScope {
 			checkpoint.flush(List.of(record), null, null);
 			assertFalse(record.getDirty());
 			assertEquals(91, Objects.requireNonNull(table.selectFromDatabase(1L)).value);
-			assertEquals(91, Objects.requireNonNull(table.getLocalRocksCacheTable().find(table, 1L)).value);
 			assertEquals(0L, app.newProcedure(() -> {
 				table.remove(1L);
 				return 0L;
@@ -270,44 +274,15 @@ public class TestRecordFlushScope {
 			checkpoint.flush(List.of(record), null, null);
 			assertFalse(record.getDirty());
 			assertNull(table.selectFromDatabase(1L));
-			assertNull(table.getLocalRocksCacheTable().find(table, 1L));
 			assertReturnedBuffersAreEmpty(checkpoint);
 		} finally {
 			app.stop();
 		}
 	}
 
-	@Test
-	void relationalEncodingKeepsTheLocalMirrorBinaryForUpdatesAndDeletes() throws Exception {
-		var table = new Values();
-		var app = newApp(table);
-		try {
-			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
-			var record = put(app, table, 1, 93);
-			installRelationalStorage(table);
-			assertEquals("__key=1", table.encodeSqlKey(1L).getSql().toString());
-			var sqlValue = TableX.encodeSqlValue(record.getDirtyValue());
-			assertNotNull(sqlValue);
-			assertEquals("value=93", sqlValue.getSql().toString());
-			checkpoint.flush(List.of(record), null, null);
-			assertFalse(record.getDirty());
-			assertEquals(93, Objects.requireNonNull(table.getLocalRocksCacheTable().find(table, 1L)).value);
-			assertEquals(0L, app.newProcedure(() -> {
-				table.remove(1L);
-				return 0L;
-			}, "TestRecordFlushScope.removeRelational").call());
-			assertNull(TableX.encodeSqlValue(record.getDirtyValue()));
-			checkpoint.flush(List.of(record), null, null);
-			assertFalse(record.getDirty());
-			assertNull(table.getLocalRocksCacheTable().find(table, 1L));
-			assertReturnedBuffersAreEmpty(checkpoint);
-		} finally {
-			app.stop();
-		}
-	}
 
 	@Test
-	void relationalMainStorageUsesSqlWhileMirrorAndOldTableUseBinary() throws Exception {
+	void relationalStorageUsesSqlWhileOldTableUsesBinary() throws Exception {
 		var table = new Values();
 		var app = newApp(table, true);
 		try {
@@ -322,7 +297,6 @@ public class TestRecordFlushScope {
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			checkpoint.flush(List.of(record), null, null);
 			assertEquals("value=93", database.rows.get("__key=1"));
-			assertEquals(93, Objects.requireNonNull(table.getLocalRocksCacheTable().find(table, 1L)).value);
 			assertNotNull(((Database.AbstractKVTable)old).find(key));
 			assertFalse(record.getDirty());
 			assertReturnedBuffersAreEmpty(checkpoint);
@@ -330,14 +304,12 @@ public class TestRecordFlushScope {
 			assertSame(record, put(app, table, 1, 94));
 			checkpoint.flush(List.of(record), null, null);
 			assertEquals("value=94", database.rows.get("__key=1"));
-			assertEquals(94, Objects.requireNonNull(table.getLocalRocksCacheTable().find(table, 1L)).value);
 			assertEquals(0L, app.newProcedure(() -> {
 				table.remove(1L);
 				return 0L;
 			}, "TestRecordFlushScope.removeSql").call());
 			checkpoint.flush(List.of(record), null, null);
 			assertTrue(database.rows.isEmpty());
-			assertNull(table.getLocalRocksCacheTable().find(table, 1L));
 			assertNull(((Database.AbstractKVTable)old).find(key));
 			assertFalse(record.getDirty());
 			assertReturnedBuffersAreEmpty(checkpoint);
@@ -356,22 +328,18 @@ public class TestRecordFlushScope {
 			var database = installRelationalStorage(table);
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			var value = (Value)Objects.requireNonNull(second.getDirtyValue());
-			value.failEncoding = true; // SQL 已编码，第二条的二进制镜像编码失败。
+			value.failSqlEncoding = true; // 第一条已编码，第二条失败。
 			assertThrows(RuntimeException.class, () -> checkpoint.flush(List.of(first, second), null, null));
 			assertTrue(first.getDirty());
 			assertTrue(second.getDirty());
 			assertTrue(database.rows.isEmpty());
-			assertNull(table.getLocalRocksCacheTable().find(table, 1L));
-			assertNull(table.getLocalRocksCacheTable().find(table, 2L));
 			assertReturnedBuffersAreEmpty(checkpoint);
 
 			assertSame(first, put(app, table, 1, 111));
-			value.failEncoding = false;
+			value.failSqlEncoding = false;
 			checkpoint.flush(List.of(first, second), null, null);
 			assertEquals("value=111", database.rows.get("__key=1"));
 			assertEquals("value=102", database.rows.get("__key=2"));
-			assertEquals(111, Objects.requireNonNull(table.getLocalRocksCacheTable().find(table, 1L)).value);
-			assertEquals(102, Objects.requireNonNull(table.getLocalRocksCacheTable().find(table, 2L)).value);
 			assertFalse(first.getDirty());
 			assertFalse(second.getDirty());
 			assertReturnedBuffersAreEmpty(checkpoint);
@@ -382,8 +350,6 @@ public class TestRecordFlushScope {
 			}, "TestRecordFlushScope.removeRetriedSql").call());
 			checkpoint.flush(List.of(first), null, null);
 			assertEquals(Map.of("__key=2", "value=102"), database.rows);
-			assertNull(table.getLocalRocksCacheTable().find(table, 1L));
-			assertEquals(102, Objects.requireNonNull(table.getLocalRocksCacheTable().find(table, 2L)).value);
 			assertReturnedBuffersAreEmpty(checkpoint);
 		} finally {
 			app.stop();

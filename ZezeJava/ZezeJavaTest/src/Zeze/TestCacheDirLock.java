@@ -17,10 +17,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FND8-26 回归：LocalRocksCacheDb目录名仅含serverId（zeze_cache_&lt;serverId&gt;），
+ * FND8-26 回归：本地数据库目录名仅含serverId（zeze_local_&lt;serverId&gt;），
  * 同JVM两个同serverId的App（多App测试派生同配置、serverId默认同0时是默认值行为）
  * 后启者的start()/先停者的stop()会无条件deleteDirectory正被活跃使用的目录。
- * 修复：deleteDirectory之前对同级锁文件zeze_cache_&lt;serverId&gt;.lock上排它锁
+ * 修复：deleteDirectory之前对同级锁文件zeze_local_&lt;serverId&gt;.lock上排它锁
  * （持有整个"删-开-跑-关-删"生命周期）——同JVM撞号实例
  * tryLock抛OverlappingFileLockException转IllegalStateException即时fail-fast
  * （修复前Windows上卡约10s后IOException且startState滞留eStarting）；
@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @Fast
 public class TestCacheDirLock {
-	// 独立serverId：本类独占zeze_cache_<serverId>目录与锁文件（CWD为测试worker共享目录）。
+	// 独立serverId：本类独占zeze_local_<serverId>目录与锁文件（CWD为测试worker共享目录）。
 	private static final int SERVER_ID = FastServerIds.TEST_CACHE_DIR_LOCK;
 
 	private static Config newConf() {
@@ -81,6 +81,24 @@ public class TestCacheDirLock {
 			assertEquals(Procedure.Success, app2.newProcedure(() -> 0L, "CacheDirLock.AfterRestart").call());
 		} finally {
 			app2.stop();
+		}
+	}
+
+	@Test
+	public void testStopsAndDeletesLocalDatabaseAfterTableStartupFailure() throws Exception {
+		var directory = Path.of("zeze_local_" + SERVER_ID);
+		var app = new Application("LocalDatabasePartialStart", newConf());
+		// 启动完成本地库初始化后，默认数据库查找失败，终止统一开表流程。
+		app.getDatabases().remove("").close();
+		try {
+			assertThrows(IllegalStateException.class, app::start);
+			assertTrue(Files.isDirectory(directory));
+		} finally {
+			app.stop();
+		}
+		assertFalse(Files.exists(directory));
+		try (var ignored = FileMutex.acquire(directory + ".lock", "test after failed start")) {
+			assertEquals(Application.StartState.eStopped, app.getStartState());
 		}
 	}
 

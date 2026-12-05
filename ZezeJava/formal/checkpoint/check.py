@@ -116,7 +116,7 @@ def main():
         else:
             output = home / 'verification.json'
         sources = ['ZezeJava/ZezeJava/src/main/java/Zeze/' + s for s in
-                   ['Application.java','LocalCacheResources.java','Transaction/Checkpoint.java',
+                   ['Application.java','LocalDatabaseDirectory.java','Transaction/Checkpoint.java',
                     'Transaction/RelativeRecordSet.java','Transaction/Record.java','Transaction/Record1.java',
                     'Transaction/TableX.java','Transaction/TransactionLog.java','Transaction/DatabaseRocksDb.java']]
         output.parent.mkdir(parents=True, exist_ok=True)

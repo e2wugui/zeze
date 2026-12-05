@@ -446,7 +446,7 @@ public class TestGlobalRedoLoadLockOrder {
 			var r1A = Objects.requireNonNull(d.nodeB.cache().get(keyA));
 			r1A.enterFairLock();
 			try {
-				d.nodeB.cache().remove(keyA, r1A, true);
+				d.nodeB.cache().remove(keyA, r1A);
 			} finally {
 				r1A.exitFairLock();
 			}

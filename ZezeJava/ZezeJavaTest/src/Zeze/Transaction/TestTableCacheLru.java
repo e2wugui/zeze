@@ -177,7 +177,7 @@ public class TestTableCacheLru {
 			set(rStale, "lruNode", hot0);
 
 			// dataMap.remove(key, rStale) 失败 -> else 分支
-			invoke(cache, "remove", key, rStale, false);
+			invoke(cache, "remove", key, rStale);
 
 			// 核心：块内过期条目被摘除，且不误删其他记录
 			Assertions.assertNull(hot0.get(key));

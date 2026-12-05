@@ -48,11 +48,8 @@ public final class Record1<K extends Comparable<K>, V extends Bean> extends Reco
 		this.key = key;
 	}
 
-	boolean containsValue() {
-		return getSoftValue() != null || !getDirty() && table.getLocalRocksCacheTable().containsKey(table, key);
-	}
-
-	@Nullable V copyValue() {
+	/** 仅尝试拷贝驻留值，调用方决定使用游标行还是读取 Storage。 */
+	@Nullable V tryCopyValue() {
 		var v = getSoftValue();
 		if (v != null) {
 			var lockey = table.getZeze().getLocks().get(new TableKey(table.getId(), key));
@@ -67,21 +64,23 @@ public final class Record1<K extends Comparable<K>, V extends Bean> extends Reco
 					lockey.exitReadLock();
 				}
 			}
-		} else if (getDirty())
-			return null;
-		return table.getLocalRocksCacheTable().find(table, key);
+		}
+		return null;
 	}
 
 	@Nullable V loadValue() {
 		@SuppressWarnings("unchecked")
 		var v = (V)getSoftValue();
-		if (v == null && !getDirty()) {
-			v = table.getLocalRocksCacheTable().find(table, key);
-			if (v != null) {
+		if (v == null && !isValueMissing()) {
+			// 清脏可能并发发生，脏值快照优先于 Storage。
+			@SuppressWarnings("unchecked")
+			var dirtyValue = (V)getDirtyValue();
+			if (dirtyValue != null || getDirty())
+				return dirtyValue;
+			v = table.findInStorage(key);
+			if (v != null)
 				v.initRootInfo(createRootInfoIfNeed(new TableKey(table.getId(), key)), null);
-				setSoftValue(v);
-			}
-			// 镜像写失败从不被吞，因此 clean 记录镜像未命中即代表记录不存在。
+			setSoftValue(v);
 		}
 		return v;
 	}

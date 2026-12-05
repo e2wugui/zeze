@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.function.Supplier;
 
 import Zeze.Application;
@@ -16,6 +17,7 @@ import Zeze.Serialize.SQLStatement;
 import Zeze.Services.GlobalCacheManager.Reduce;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.KVNotNull;
+import Zeze.Util.OutLong;
 import Zeze.Util.OutObject;
 import Zeze.Util.Random;
 import Zeze.Util.ZezeCounter;
@@ -31,7 +33,7 @@ import static Zeze.Services.GlobalCacheManagerConst.StateShare;
 import Zeze.Schemas.RelationalTable;
 
 /**
- * 强类型泛型表：管理记录缓存（TableCache）、本地 Rocks 镜像与后台 Storage，
+ * 强类型泛型表：管理记录缓存（TableCache）与后台 Storage，
  * 提供事务内 CRUD、GCM 降级处理与各类遍历接口。
  */
 public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Table {
@@ -42,15 +44,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	private volatile @Nullable TableCache<K, V> cache;
 	private volatile @Nullable Storage<K, V> storage;
 	private Database.@Nullable Table oldTable;
-	private DatabaseRocksDb.@Nullable Table localRocksCacheTable;
-
-	@Override
-	public DatabaseRocksDb.Table getLocalRocksCacheTable() {
-		var t = localRocksCacheTable;
-		if (t == null)
-			throw new IllegalStateException("table cache not opened: " + getName());
-		return t;
-	}
 
 	public TableX(int id, String name) {
 		super(id, name);
@@ -104,53 +97,35 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		return c != null ? (int)c.size() : 0;
 	}
 
-	// 镜像写失败必须抛出，维持 clean 记录与本地镜像一致的不变式（由 load 异常出口作废记录或 flush 保脏重试）。
-	final void rocksCachePut(K key, V value) {
-		//noinspection DataFlowIssue
-		try (var t = getZeze().getLocalRocksCacheDb().beginTransaction()) {
-			DatabaseRocksDb.backfillMirror(getLocalRocksCacheTable(), t, encodeKey(key), ByteBuffer.encode(value));
-			t.commit();
-		} catch (Exception e) {
-			throw new RuntimeException("rocksCachePut failed: " + this + " " + key, e);
-		}
+	private Database.Table requireDatabaseTable() {
+		var s = storage;
+		if (s == null)
+			throw new IllegalStateException("storage is not open");
+		return s.getDatabaseTable();
 	}
 
-	final void rocksCacheRemove(K key) {
-		//noinspection DataFlowIssue
-		try (var t = getZeze().getLocalRocksCacheDb().beginTransaction()) {
-			getLocalRocksCacheTable().remove(t, encodeKey(key));
-			t.commit();
-		} catch (Exception e) {
-			throw new RuntimeException("rocksCacheRemove failed: " + this + " " + key, e);
-		}
+	final @Nullable V findInStorage(K key) {
+		ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.STORAGE_GET).increment();
+		return requireDatabaseTable().find(this, key);
 	}
 
 	private void migrateOldRecord(Storage<K, V> destination, K key, V value) {
 		var target = destination.getDatabaseTable();
-		// 旧表仅作来源：先提交主库副本，再提交本地镜像。
-		//noinspection DataFlowIssue
-		try (var transaction = target.getDatabase().beginTransaction();
-			 var local = getZeze().getLocalRocksCacheDb().beginTransaction()) {
+		try (var transaction = target.getDatabase().beginTransaction()) {
 			try {
-				var binaryKey = encodeKey(key);
-				var binaryValue = ByteBuffer.encode(value);
 				if (isRelationalMapping() && target.getDatabase() instanceof DatabaseRelationalMapping) {
 					var sqlValue = encodeSqlValue(value);
 					assert sqlValue != null;
 					target.replace(transaction, encodeSqlKey(key), sqlValue);
 				} else
-					target.replace(transaction, binaryKey, binaryValue);
-				getLocalRocksCacheTable().replace(local, binaryKey, binaryValue);
+					target.replace(transaction, encodeKey(key), ByteBuffer.encode(value));
 				transaction.commit();
-				local.commit();
 			} catch (Throwable failure) {
-				for (var pending : new Database.Transaction[]{transaction, local}) {
-					try {
-						pending.rollback();
-					} catch (Throwable rollbackFailure) {
-						if (failure != rollbackFailure)
-							failure.addSuppressed(rollbackFailure);
-					}
+				try {
+					transaction.rollback();
+				} catch (Throwable rollbackFailure) {
+					if (failure != rollbackFailure)
+						failure.addSuppressed(rollbackFailure);
 				}
 				throw failure;
 			}
@@ -211,17 +186,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				if (r.getState() == StateShare
 					|| r.getState() == StateModify) {
 					var beforeTimestamp = r.getTimestamp(); // read timestamp before read value。see Record1.Commit
-					//noinspection unchecked
-					strongRef = (V)r.getSoftValue();
-					if (strongRef == null && !r.getDirty()) {
-						var find = getLocalRocksCacheTable().find(this, key);
-						if (find != null) {
-							strongRef = find;
-							strongRef.initRootInfo(r.createRootInfoIfNeed(tkey), null);
-							r.setSoftValue(strongRef);
-						}
-						// 镜像写失败从不被吞，clean+Share 记录镜像未命中即代表记录不存在。
-					}
+					strongRef = r.loadValue();
 					if (storage != null)
 						ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.CACHE_GET).increment();
 					return new AtomicTupleRecord<>(r, strongRef, beforeTimestamp);
@@ -264,27 +229,19 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						if (dirtyValue != null) {
 							strongRef = dirtyValue;
 						} else if (!r.getDirty()) {
-							ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.STORAGE_GET).increment();
-							strongRef = storage.getDatabaseTable().find(this, key);
-							if (!isMemory()) {
-								if (strongRef != null)
-									rocksCachePut(key, strongRef);
-								else
-									rocksCacheRemove(key);
-							}
-							r.setSoftValue(strongRef); // r.Value still maybe null
+							strongRef = findInStorage(key);
 							// 删除记录时须同步删除 oldTable（见 Checkpoint.FlushBatch.writeTo），否则会再次读出。
 							if (strongRef == null && oldTable != null) {
 								var old = oldTable.find(this, key);
 								if (old != null) {
-									// 读路径同步迁移至新主库与本地镜像且不标脏，避免孤立脏记录滞留。
+									// 读路径同步迁移至新主库且不标脏，避免孤立脏记录滞留。
 									migrateOldRecord(storage, key, old);
 									strongRef = old;
-									r.setSoftValue(strongRef);
 								}
 							}
 							if (strongRef != null)
 								strongRef.initRootInfo(r.createRootInfoIfNeed(tkey), null);
+							r.setSoftValue(strongRef);
 						}
 					}
 					if (isTraceEnabled)
@@ -292,7 +249,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					return new AtomicTupleRecord<>(r, strongRef, beforeTimestamp);
 				} catch (Throwable e) { // rethrow
 					if (!r.getDirty())
-						requireCache().remove(key, r, storage != null && !isMemory());
+						requireCache().remove(key, r);
 					throw e;
 				}
 			} finally {
@@ -730,8 +687,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	}
 
 	@Override
-	public final Storage<?, ?> open(Application app, Database database,
-											  DatabaseRocksDb.@Nullable Table localTable) {
+	public final Storage<?, ?> open(Application app, Database database) {
 		if (cache != null)
 			throw new IllegalStateException("table has opened: " + getName());
 
@@ -749,8 +705,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		storage = openedStorage;
 		oldTable = !isMemory() && getTableConf().getDatabaseOldMode() == 1
 			? app.getDatabase(getTableConf().getDatabaseOldName()).openTable(getName(), getId()) : null;
-		//noinspection DataFlowIssue
-		localRocksCacheTable = localTable != null ? localTable : app.getLocalRocksCacheDb().openTable(getName(), getId());
 		return openedStorage;
 	}
 
@@ -789,7 +743,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		return sqlValue;
 	}
 
-	/** 主库 KV 编码和本地镜像共用的二进制 value 编码；null 表示删除。 */
+	/** KV 存储使用的二进制 value 编码；null 表示删除。 */
 	static @Nullable ByteBuffer encodeValue(@Nullable Bean value) {
 		return value != null ? ByteBuffer.encode(value) : null;
 	}
@@ -1141,35 +1095,61 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			throw new IllegalStateException("must be called without transaction");
 		// 还是先不限制，可以用于特殊地方。
 
-		// 内存表并且限制了容量，使用本地缓存的walk。
+		// 内存表限制了容量时，已驱逐的键也在本地 Storage 的遍历范围内。
 		if (isMemory() && getTableConf().getRealCacheCapacity() >= 0)
-			return getLocalRocksCacheTable().walk(this, callback);
+			return requireDatabaseTable().walk(this, callback);
 
-		// 内存表不限制容量或者非内存表walk内存里面的缓存，直接访问内存的map。
+		var cache = requireCache();
+		var pending = new HashSet<K>();
 		int count = 0;
-		for (var entry : requireCache().getDataMap().entrySet()) {
+		for (var entry : cache.getDataMap().entrySet()) {
 			var r = entry.getValue();
-			var v = cacheCopy(r);
+			V v;
+			r.enterFairLock();
+			try {
+				if (r.getState() != StateShare && r.getState() != StateModify || r.isValueMissing())
+					continue;
+				v = r.tryCopyValue();
+				if (v == null)
+					pending.add(entry.getKey());
+			} finally {
+				r.exitFairLock();
+			}
 			if (v != null) {
 				count++;
 				if (!callback.handle(r.getObjectKey(), v))
-					break;
+					return callback.endWalk(count);
 			}
 		}
-		return callback.endWalk(count);
-	}
+		if (pending.isEmpty())
+			return callback.endWalk(count);
 
-	private @Nullable V cacheCopy(Record1<K, V> r) {
-		r.enterFairLock();
-		try {
-			// 本地拥有读/写状态的记录才可见（内存表全可见）；通过 copyValue 避免读到事务中间态。
-			if (r.getState() == StateShare || r.getState() == StateModify) {
-				return r.copyValue();
+		// 单次游标扫描补齐软引用已回收或读锁繁忙的缓存键。
+		var restored = new OutLong();
+		requireDatabaseTable().walkDatabase(this, (key, storedValue) -> {
+			if (!pending.remove(key))
+				return true;
+			var r = cache.get(key);
+			if (r != null) {
+				V value = null;
+				r.enterFairLock();
+				try {
+					if ((r.getState() == StateShare || r.getState() == StateModify) && !r.isValueMissing()) {
+						var copy = r.tryCopyValue();
+						value = copy != null ? copy : storedValue;
+					}
+				} finally {
+					r.exitFairLock();
+				}
+				if (value != null) {
+					restored.value++;
+					if (!callback.handle(key, value))
+						return false;
+				}
 			}
-			return null;
-		} finally {
-			r.exitFairLock();
-		}
+			return !pending.isEmpty();
+		});
+		return callback.endWalk(count + restored.value);
 	}
 
 	/**
@@ -1179,7 +1159,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 * a)已经访问过的记录，得到最新值的拷贝。不建议这种用法。
 	 * b)没有访问过的记录，从后台查询并拷贝，但不会加入RecordAccessed。
 	 * 3. 得到的结果一般不用于修改，应用传递时可以使用ReadOnly接口修饰保护一下。
-	 * 4. 无法立即取得记录读锁时，可能返回镜像中的最近一次落库值。
+	 * 4. 无法立即取得记录读锁时，可能返回 Storage 中的已落盘值。
 	 *
 	 * @param key record key
 	 * @return record value
@@ -1208,10 +1188,13 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				if (isMemory()) {
 					var r = requireCache().get(key);
 					if (r == null)
-						return getLocalRocksCacheTable().find(this, key);
+						return findInStorage(key);
 					r.enterFairLock();
 					try {
-						return r.copyValue();
+						if (r.isValueMissing())
+							return null;
+						var copy = r.tryCopyValue();
+						return copy != null ? copy : findInStorage(key);
 					} finally {
 						r.exitFairLock();
 					}
@@ -1228,7 +1211,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						lockey.exitReadLock();
 					}
 				}
-				return getLocalRocksCacheTable().find(this, key);
+				return findInStorage(key);
 			} catch (GoBackZeze e) {
 				if (currentT != null && !currentT.isCompleted() || tryCount >= 256)
 					throw e;
@@ -1275,7 +1258,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		if (isMemory()) {
 			var r = requireCache().get(key);
 			if (r == null)
-				return getLocalRocksCacheTable().find(this, key);
+				return findInStorage(key);
 			r.enterFairLock();
 			try {
 				return r.loadValue();
@@ -1297,15 +1280,11 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						var ts = r.getTimestamp();
 						// Invalid+dirty 记录不得用后台旧值覆盖内存未落库修改。
 						if (!r.getDirty() && (ts >= 0 || now + ts >= cacheTTL)) { // 距上次selectDirty超过cacheTTL则从数据库里加载最新值
-							ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.STORAGE_GET).increment();
-							V strongRef = storage.getDatabaseTable().find(this, key);
-							r.setSoftValue(strongRef); // r.Value still maybe null
+							var strongRef = findInStorage(key);
 							// 【注意】这个变量不管 OldTable 中是否存在的情况。
-							if (strongRef != null) {
-								rocksCachePut(key, strongRef);
+							if (strongRef != null)
 								strongRef.initRootInfo(r.createRootInfoIfNeed(tkey), null);
-							} else
-								rocksCacheRemove(key);
+							r.setSoftValue(strongRef);
 							r.setTimestamp(-now); // 用负值表示dirty方式读取的时间戳
 							if (isTraceEnabled)
 								logger.trace("LoadDirty {}", r);

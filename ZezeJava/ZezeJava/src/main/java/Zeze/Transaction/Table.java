@@ -97,8 +97,7 @@ public abstract class Table {
 		database = db;
 	}
 
-	public abstract @Nullable Storage<?, ?> open(Application app, Database database,
-												 DatabaseRocksDb.@Nullable Table localTable);
+	public abstract @Nullable Storage<?, ?> open(Application app, Database database);
 
 	abstract void close();
 
@@ -137,8 +136,6 @@ public abstract class Table {
 	public abstract void tryAlter();
 
 	public abstract @Nullable RelationalTable getRelationalTable();
-
-	public abstract DatabaseRocksDb.Table getLocalRocksCacheTable();
 
 	public abstract long walkMemoryAny(TableWalkHandle<Object, Bean> handle) throws Exception;
 
