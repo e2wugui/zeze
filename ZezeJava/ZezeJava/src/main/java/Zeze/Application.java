@@ -2,10 +2,10 @@ package Zeze;
 
 import java.util.Objects;
 
-import java.io.File;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.Charset;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -318,8 +318,13 @@ public final class Application extends ReentrantLock {
 		return db;
 	}
 
-	Database databaseForTable(String dbName, @Nullable Table table) {
-		return table != null && table.isMemory() && localDatabase != null ? localDatabase : getDatabase(dbName);
+	private Database databaseForTable(String dbName, Table table) {
+		if (table.isMemory() && localDatabase != null)
+			return localDatabase;
+		var database = getDatabase(dbName);
+		if (database == localDatabase)
+			throw new IllegalStateException("reserved database name=" + dbName);
+		return database;
 	}
 
 	public StartState getStartState() {
@@ -866,7 +871,7 @@ public final class Application extends ReentrantLock {
 				stopStep("db.close '" + e.getKey() + '\'', () -> {
 					database.close();
 					if (database == localDatabase && localDatabaseMutex != null)
-						LocalDatabaseDirectory.deleteDirectory(new File(database.getDatabaseUrl()));
+						LocalDatabaseDirectory.deleteOwned(Path.of(database.getDatabaseUrl()));
 				});
 			}
 		} finally {
@@ -887,7 +892,7 @@ public final class Application extends ReentrantLock {
 		var mutex = FileMutex.acquire(directory + ".lock",
 			"zeze_local dir (serverId=" + conf.getServerId() + ")");
 		try {
-			LocalDatabaseDirectory.deleteDirectory(new File(directory));
+			LocalDatabaseDirectory.prepare(Path.of(directory));
 		} catch (Throwable failure) {
 			mutex.close();
 			throw failure;

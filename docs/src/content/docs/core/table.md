@@ -210,7 +210,7 @@ long walkMemory(@NotNull TableWalkHandle<K, V> callback) throws Exception
 long walkCacheKey(@NotNull TableWalkKey<K> callback) throws Exception
 ```
 
-`walkMemory` 只遍历内存缓存中状态为 `StateShare` 或 `StateModify` 的记录。对于内存表，如果配置了容量限制，会遍历本地 Storage。常驻缓存的遍历若需恢复值，使用一次 Storage 游标扫描补齐缓存键。
+`walkMemory` 只遍历内存缓存中状态为 `StateShare` 或 `StateModify` 的记录。对于内存表，如果配置了容量限制，会遍历本地 Storage。常驻缓存的遍历若需恢复值，使用一次 Storage 游标扫描补齐缓存键。游标关闭后才会对这些落盘记录执行业务回调。
 
 ## TableReadOnly 与 TableDynamic
 

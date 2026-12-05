@@ -30,6 +30,7 @@ import static org.mockito.Mockito.*;
 class TestStorageReadFallback {
 	@TempDir
 	Path directory;
+	private boolean cursorOpen;
 
 	private Application newApp(TableX<Long, BValue> table) throws Exception {
 		var conf = new Config();
@@ -46,7 +47,21 @@ class TestStorageReadFallback {
 		app.getDatabases().put("storage", new DatabaseRocksDb(app, storage) {
 			@Override
 			public Table openTable(String name, int id) {
-				return mock(Table.class, delegatesTo(super.openTable(name, id)));
+				var raw = super.openTable(name, id);
+				var backend = mock(Table.class, delegatesTo(raw));
+				try {
+					doAnswer(call -> {
+						cursorOpen = true;
+						try {
+							return raw.walkDatabase(table, call.getArgument(1));
+						} finally {
+							cursorOpen = false;
+						}
+					}).when(backend).walkDatabase(same(table), any());
+				} catch (Exception e) {
+					throw new IllegalStateException(e);
+				}
+				return backend;
 			}
 		});
 		app.addTable("storage", table);
@@ -132,6 +147,7 @@ class TestStorageReadFallback {
 
 			values.clear();
 			assertEquals(2L, table.walkMemory((key, value) -> {
+				assertFalse(cursorOpen);
 				values.put(key, value.getInt_1());
 				return true;
 			}));

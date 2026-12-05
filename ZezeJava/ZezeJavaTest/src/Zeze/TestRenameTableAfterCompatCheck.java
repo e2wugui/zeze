@@ -7,6 +7,9 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Schemas;
 import Zeze.Transaction.Database;
+import Zeze.Transaction.Procedure;
+import Zeze.Transaction.TableDynamic;
+import demo.Module1.tMemorySize;
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -108,5 +111,19 @@ public class TestRenameTableAfterCompatCheck {
 		assertEquals(1, db.renames.size(), "版本升级表必须恰rename一次");
 		assertTrue(db.renames.get(0).equals(T_UPGRADE + "->zeze_backup_" + T_UPGRADE + "_0"),
 				"rename目标名保持既有格式: " + db.renames.get(0));
+	}
+
+	@Test
+	public void testMemoryTableChecksCompatibilityWithoutRenamingStorage() throws Exception {
+		var table = new TableDynamic<>(app, T_UPGRADE, new tMemorySize());
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			table.getOrAdd(1L).setV1(42);
+			return Procedure.Success;
+		}, "memory-schema.seed").call());
+		app.checkpointRun();
+
+		schemas(1, "int").checkCompatible(schemas(0, "int"), app);
+		assertTrue(db.renames.isEmpty());
+		assertEquals(42, table.selectFromDatabase(1L).getV1());
 	}
 }

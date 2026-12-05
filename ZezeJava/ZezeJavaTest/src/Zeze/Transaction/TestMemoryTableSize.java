@@ -92,16 +92,13 @@ public class TestMemoryTableSize {
 	@Test
 	public void testLocalStorageAndDirectoryLifetime() throws Exception {
 		var directory = Path.of("zeze_local_" + SERVER_ID);
-		Files.createDirectories(directory);
-		var marker = Files.writeString(directory.resolve("previous-start"), "old");
 		var app = newApp(CheckpointMode.Immediately);
 		var table = new tMemorySize();
 		var database = app.addTable("", table);
 		Assertions.assertSame(database, app.getDatabase(directory.toString()));
-		Assertions.assertTrue(Files.exists(marker));
 		try {
 			app.start();
-			Assertions.assertFalse(Files.exists(marker));
+			Assertions.assertTrue(Files.isDirectory(directory));
 			Assertions.assertSame(database, table.getDatabase());
 			Assertions.assertNull(app.getDatabase("").getTable(table.getName()));
 

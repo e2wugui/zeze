@@ -6,10 +6,12 @@ import java.nio.file.FileSystemException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributes;
 import java.util.concurrent.TimeUnit;
@@ -19,15 +21,60 @@ import org.jspecify.annotations.Nullable;
 final class LocalDatabaseDirectory {
 	private static final boolean WINDOWS = File.separatorChar == '\\';
 	private static final long DELETE_RETRY_NANOS = TimeUnit.SECONDS.toNanos(10);
+	private static final String OWNER_FILE = ".zeze-local-owner";
 
 	private LocalDatabaseDirectory() {
 	}
 
+	/** 调用方持有目录的同级 FileMutex。空目录可以初始化，已有数据须验证归属。 */
+	static void prepare(Path directory) throws IOException, InterruptedException {
+		try {
+			Files.createDirectory(directory);
+		} catch (FileAlreadyExistsException ignored) {
+			// 下方检查目录类型和归属。
+		}
+		var owner = ownerFile(directory);
+		if (Files.exists(owner, LinkOption.NOFOLLOW_LINKS)) {
+			requireOwner(directory, owner);
+			deleteContents(directory, owner, true);
+			return;
+		}
+		try (var entries = Files.newDirectoryStream(directory)) {
+			if (entries.iterator().hasNext())
+				throw new IOException("local database directory is not owned by Zeze: " + directory);
+		}
+		Files.writeString(owner, directory.getFileName().toString(), StandardOpenOption.CREATE_NEW);
+	}
+
+	static void deleteOwned(Path directory) throws IOException, InterruptedException {
+		var owner = ownerFile(directory);
+		requireOwner(directory, owner);
+		deleteContents(directory, owner, false);
+	}
+
+	private static Path ownerFile(Path directory) throws IOException {
+		var attrs = Files.readAttributes(directory, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		if (!attrs.isDirectory() || attrs.isSymbolicLink() || isDirectoryLink(attrs))
+			throw new IOException("invalid local database directory: " + directory);
+		return directory.resolve(OWNER_FILE);
+	}
+
+	private static void requireOwner(Path directory, Path owner) throws IOException {
+		if (!Files.isRegularFile(owner, LinkOption.NOFOLLOW_LINKS)
+				|| !Files.readString(owner).equals(directory.getFileName().toString()))
+			throw new IOException("local database directory is not owned by Zeze: " + directory);
+	}
+
 	/** 不跟随符号链接或Windows目录联接；不存在视为已删除，遍历失败保留原始文件系统异常。 */
 	static void deleteDirectory(File directory) throws IOException, InterruptedException {
+		deleteContents(directory.toPath(), null, false);
+	}
+
+	private static void deleteContents(Path directory, @Nullable Path owner, boolean keepDirectory)
+			throws IOException, InterruptedException {
 		long deadline = System.nanoTime() + DELETE_RETRY_NANOS;
 		try {
-			Files.walkFileTree(directory.toPath(), new SimpleFileVisitor<>() {
+			Files.walkFileTree(directory, new SimpleFileVisitor<>() {
 				@Override
 				public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
 					if (isDirectoryLink(attrs)) {
@@ -39,7 +86,8 @@ final class LocalDatabaseDirectory {
 
 				@Override
 				public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-					deletePath(file, deadline);
+					if (!file.equals(owner))
+						deletePath(file, deadline);
 					return FileVisitResult.CONTINUE;
 				}
 
@@ -47,6 +95,13 @@ final class LocalDatabaseDirectory {
 				public FileVisitResult postVisitDirectory(Path dir, @Nullable IOException error) throws IOException {
 					if (error != null)
 						throw error;
+					if (dir.equals(directory)) {
+						if (keepDirectory)
+							return FileVisitResult.CONTINUE;
+						// 先删数据，失败时保留归属标记供下次启动重试。
+						if (owner != null)
+							deletePath(owner, deadline);
+					}
 					deletePath(dir, deadline);
 					return FileVisitResult.CONTINUE;
 				}

@@ -1,5 +1,6 @@
 package Zeze;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import harness.FastServerIds;
@@ -105,25 +106,55 @@ public class TestCacheDirLock {
 	@Test
 	public void testFailedLocalDatabaseLockLeavesDirectoryIntact() throws Exception {
 		var directory = Path.of("zeze_local_" + SERVER_ID);
-		Files.createDirectories(directory);
-		var marker = Files.writeString(directory.resolve("owner"), "active");
 		try (var ignored = FileMutex.acquire(directory + ".lock", "test owner")) {
+			LocalDatabaseDirectory.prepare(directory);
+			var staleRow = Files.writeString(directory.resolve("previous-start"), "old");
 			var app = new Application("LocalDatabaseLock", newConf());
 			try {
 				assertThrows(IllegalStateException.class, app::start);
 			} finally {
 				app.stop();
 			}
-			assertTrue(Files.exists(marker));
+			assertTrue(Files.exists(staleRow));
 		}
 
 		var next = new Application("LocalDatabaseAfterLock", newConf());
 		try {
 			next.start();
-			assertFalse(Files.exists(marker));
+			assertFalse(Files.exists(directory.resolve("previous-start")));
 		} finally {
 			next.stop();
 		}
 		assertFalse(Files.exists(directory));
+	}
+
+	@Test
+	public void testUnownedDirectoryIsPreservedOnStartAndStop() throws Exception {
+		var directory = Path.of("zeze_local_" + SERVER_ID);
+		Files.createDirectory(directory);
+		var foreignData = Files.writeString(directory.resolve("CURRENT"), "unowned RocksDB");
+		var app = new Application("LocalDatabaseForeignDirectory", newConf());
+		try {
+			try {
+				assertThrows(IOException.class, app::start);
+			} finally {
+				app.stop();
+			}
+			assertEquals("unowned RocksDB", Files.readString(foreignData));
+		} finally {
+			Files.deleteIfExists(foreignData);
+			Files.deleteIfExists(directory);
+		}
+	}
+
+	@Test
+	public void testConfiguredRocksDbCannotUseAnotherServerLocalDirectory() {
+		var conf = newConf();
+		var database = conf.getDatabaseConfMap().get("");
+		database.setDatabaseType(Config.DbType.RocksDb);
+		database.setDatabaseUrl("zeze_local_" + (SERVER_ID + 1) + "/ordinary?sync=true");
+		var ex = assertThrows(IllegalStateException.class,
+				() -> new Application("ReservedLocalDatabaseDirectory", conf));
+		assertTrue(ex.getMessage().contains("reserved database directory"), ex.getMessage());
 	}
 }

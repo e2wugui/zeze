@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.function.Supplier;
 
 import Zeze.Application;
@@ -17,7 +18,6 @@ import Zeze.Serialize.SQLStatement;
 import Zeze.Services.GlobalCacheManager.Reduce;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.KVNotNull;
-import Zeze.Util.OutLong;
 import Zeze.Util.OutObject;
 import Zeze.Util.Random;
 import Zeze.Util.ZezeCounter;
@@ -1093,63 +1093,71 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	public final long walkMemory(TableWalkHandle<K, V> callback) throws Exception {
 		if (Transaction.getCurrent() != null)
 			throw new IllegalStateException("must be called without transaction");
-		// 还是先不限制，可以用于特殊地方。
-
-		// 内存表限制了容量时，已驱逐的键也在本地 Storage 的遍历范围内。
-		if (isMemory() && getTableConf().getRealCacheCapacity() >= 0)
-			return requireDatabaseTable().walk(this, callback);
-
 		var cache = requireCache();
+		// 有容量限制的 Memory 表也要遍历 Storage 中已驱逐的键。
+		var includeEvicted = isMemory() && getTableConf().getRealCacheCapacity() >= 0;
 		var pending = new HashSet<K>();
-		int count = 0;
-		for (var entry : cache.getDataMap().entrySet()) {
-			var r = entry.getValue();
-			V v;
-			r.enterFairLock();
-			try {
-				if (r.getState() != StateShare && r.getState() != StateModify || r.isValueMissing())
-					continue;
-				v = r.tryCopyValue();
-				if (v == null)
-					pending.add(entry.getKey());
-			} finally {
-				r.exitFairLock();
-			}
-			if (v != null) {
-				count++;
-				if (!callback.handle(r.getObjectKey(), v))
-					return callback.endWalk(count);
-			}
-		}
-		if (pending.isEmpty())
-			return callback.endWalk(count);
-
-		// 单次游标扫描补齐软引用已回收或读锁繁忙的缓存键。
-		var restored = new OutLong();
-		requireDatabaseTable().walkDatabase(this, (key, storedValue) -> {
-			if (!pending.remove(key))
-				return true;
-			var r = cache.get(key);
-			if (r != null) {
-				V value = null;
+		long count = 0;
+		if (!includeEvicted) {
+			for (var entry : cache.getDataMap().entrySet()) {
+				var r = entry.getValue();
+				V value;
 				r.enterFairLock();
 				try {
-					if ((r.getState() == StateShare || r.getState() == StateModify) && !r.isValueMissing()) {
-						var copy = r.tryCopyValue();
-						value = copy != null ? copy : storedValue;
-					}
+					if (!canReadCachedValue(r) || r.isValueMissing())
+						continue;
+					value = r.tryCopyValue();
+					if (value == null)
+						pending.add(entry.getKey());
 				} finally {
 					r.exitFairLock();
 				}
 				if (value != null) {
-					restored.value++;
-					if (!callback.handle(key, value))
-						return false;
+					++count;
+					if (!callback.handle(entry.getKey(), value))
+						return callback.endWalk(count);
 				}
 			}
-			return !pending.isEmpty();
+			if (pending.isEmpty())
+				return callback.endWalk(count);
+		}
+
+		// 游标内只保存需要的落盘值，释放数据库资源后才拿记录锁或调用业务回调。
+		var stored = new LinkedHashMap<K, V>();
+		requireDatabaseTable().walkDatabase(this, (key, value) -> {
+			if (includeEvicted || pending.remove(key))
+				stored.put(key, value);
+			return includeEvicted || !pending.isEmpty();
 		});
-		return callback.endWalk(count + restored.value);
+		for (var entry : stored.entrySet()) {
+			var key = entry.getKey();
+			var r = cache.get(key);
+			V value = includeEvicted ? entry.getValue() : null;
+			if (r != null) {
+				r.enterFairLock();
+				try {
+					if (canReadCachedValue(r)) {
+						value = null;
+						if (!r.isValueMissing()) {
+							var copy = r.tryCopyValue();
+							value = copy != null ? copy : entry.getValue();
+						}
+					}
+				} finally {
+					r.exitFairLock();
+				}
+			}
+			if (includeEvicted || value != null)
+				++count;
+			if (value != null && !callback.handle(key, value))
+				return callback.endWalk(count);
+		}
+		return callback.endWalk(count);
+	}
+
+	private static boolean canReadCachedValue(Record record) {
+		var state = record.getState();
+		return state == StateShare || state == StateModify;
 	}
 
 	/**

@@ -9,7 +9,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import Zeze.Application;
@@ -19,12 +18,19 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.CheckpointFlushMode;
+import Zeze.Transaction.IGlobalAgent;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Record;
 import Zeze.Transaction.TableX;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import static Zeze.Services.GlobalCacheManagerConst.StateInvalid;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** 容量驱逐与同键重装载交错后，清除软引用仍能通过表接口读到已经提交的值。 */
 @Fast
@@ -47,10 +53,25 @@ public class TestTableCacheReloadDuringEviction {
 		var failure = new AtomicReference<@Nullable Throwable>();
 		var readerEntered = new CountDownLatch(1);
 		var readerLoaded = new CountDownLatch(1);
+		var beforeEviction = new CountDownLatch(1);
+		var resumeEviction = new CountDownLatch(1);
 		Thread cleaner = null;
 		Thread reader = null;
 		try {
 			app.start();
+			var agent = mock(IGlobalAgent.class);
+			when(agent.acquire(any(), anyInt(), anyBoolean(), anyBoolean())).thenAnswer(call -> {
+				int state = call.getArgument(1);
+				if (state == StateInvalid) {
+					beforeEviction.countDown();
+					if (!resumeEviction.await(10, TimeUnit.SECONDS))
+						throw new IllegalStateException("Timed out waiting for concurrent reload");
+				}
+				return IGlobalAgent.AcquireResult.getSuccessResult(state);
+			});
+			var globalAgent = Application.class.getDeclaredField("globalAgent");
+			globalAgent.setAccessible(true);
+			globalAgent.set(app, agent);
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var value = new Value();
 				value.number = 42;
@@ -64,7 +85,7 @@ public class TestTableCacheReloadDuringEviction {
 			cleaner = new Thread(() -> {
 				try {
 					long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-					while (table.beforeMirrorDelete.getCount() != 0 && System.nanoTime() < deadline) {
+					while (beforeEviction.getCount() != 0 && System.nanoTime() < deadline) {
 						requireNonNull(table.getCache()).cleanNow();
 						Thread.sleep(10);
 					}
@@ -72,10 +93,9 @@ public class TestTableCacheReloadDuringEviction {
 					failure.compareAndSet(null, e);
 				}
 			}, "CacheReload.cleaner");
-			table.cleanerThread = cleaner;
 			cleaner.start();
-			Assertions.assertTrue(table.beforeMirrorDelete.await(5, TimeUnit.SECONDS),
-					"Capacity eviction must reach mirror cleanup");
+			Assertions.assertTrue(beforeEviction.await(5, TimeUnit.SECONDS),
+					"Capacity eviction must release the record's GCM permission");
 
 			reader = new Thread(() -> {
 				try {
@@ -102,7 +122,7 @@ public class TestTableCacheReloadDuringEviction {
 			Assertions.assertTrue(readerLoaded.getCount() == 0 || oldRecord.hasQueuedThread(reader),
 					"The concurrent reader must reach the controlled eviction window");
 			tableConf.setCacheCapacity(1_000); // 本轮驱逐后保持重装载记录驻留，以单独模拟软引用回收。
-			table.resumeMirrorDelete.countDown();
+			resumeEviction.countDown();
 			cleaner.join(5_000);
 			reader.join(5_000);
 			Assertions.assertFalse(cleaner.isAlive());
@@ -112,7 +132,8 @@ public class TestTableCacheReloadDuringEviction {
 			var record = requireNonNull(table.getCache()).getOrAdd(KEY, () -> {
 				throw new AssertionError("The concurrent read must leave a resident record");
 			});
-			// 精确模拟 GC 清除 clean 记录的软引用，不删除或直接改写镜像。
+			Assertions.assertNotSame(oldRecord, record);
+			// 精确模拟 GC 清除重装载记录的软引用。
 			var softValue = Record.class.getDeclaredField("softValue");
 			softValue.setAccessible(true);
 			((SoftReference<?>)softValue.get(record)).clear();
@@ -121,10 +142,10 @@ public class TestTableCacheReloadDuringEviction {
 				observed.set(table.get(KEY));
 				return Procedure.Success;
 			}, "CacheReload.afterCollection").call());
-			Assertions.assertNotNull(observed.get(), "Eviction must preserve the reloaded value's mirror");
+			Assertions.assertNotNull(observed.get(), "The persisted value must remain readable after eviction");
 			Assertions.assertEquals(42, requireNonNull(observed.get()).number);
 		} finally {
-			table.resumeMirrorDelete.countDown();
+			resumeEviction.countDown();
 			if (cleaner != null)
 				cleaner.join(5_000);
 			if (reader != null)
@@ -141,11 +162,6 @@ public class TestTableCacheReloadDuringEviction {
 	}
 
 	public static final class ReloadTable extends TableX<Long, Value> {
-		final CountDownLatch beforeMirrorDelete = new CountDownLatch(1);
-		final CountDownLatch resumeMirrorDelete = new CountDownLatch(1);
-		final AtomicBoolean pauseOnce = new AtomicBoolean(true);
-		volatile @Nullable Thread cleanerThread;
-
 		ReloadTable() {
 			super(990_932, "UnitTest_TableCacheReloadDuringEviction");
 		}
@@ -159,16 +175,6 @@ public class TestTableCacheReloadDuringEviction {
 
 		@Override
 		public ByteBuffer encodeKey(Long key) {
-			if (Thread.currentThread() == cleanerThread && pauseOnce.compareAndSet(true, false)) {
-				beforeMirrorDelete.countDown();
-				try {
-					if (!resumeMirrorDelete.await(10, TimeUnit.SECONDS))
-						throw new IllegalStateException("Timed out waiting for concurrent reload");
-				} catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
-					throw new IllegalStateException(e);
-				}
-			}
 			var bb = ByteBuffer.Allocate(8);
 			bb.WriteLong(key);
 			return bb;

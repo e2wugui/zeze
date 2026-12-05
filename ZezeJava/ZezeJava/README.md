@@ -19,3 +19,6 @@ x.x.x-SNAPSHOT是maven官方库没有的版本。
 `zeze_local_<serverId>`。启动时重新建库，停机关闭后删除目录。Memory 表按当前
 Checkpoint 模式写入本地库，`selectFromDatabase` 和数据库遍历读取已落盘的数据。
 Memory 表的数据在进程内使用，GCM 同步只适用于共享数据库中的表。
+
+本地库使用 `.zeze-local-owner` 标记目录归属。启动遇到非空且归属无法验证的目录时会失败，
+目录中的文件会保留。旧版本遗留的无标记目录需要先确认内容，再移走。

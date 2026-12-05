@@ -283,19 +283,12 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 
 	// 调用方须持有 r.fairLock（驱逐路径还持 lockey 写锁与 rrs 锁）；并发读见 StateRemoved 会重走 getOrAdd。
 	void remove(K k, Record1<K, V> r) {
-		if (dataMap.remove(k, r)) {
-			r.setState(StateRemoved);
-			// 按 (k, r) 摘除，防止误删并发新建的同键记录。
-			var oldNode = r.getLruNode();
-			if (oldNode != null)
-				oldNode.remove(k, r);
-		} else {
-			r.setState(StateRemoved);
-			// r 已非当前映射时仍须按 (k, r) 摘除，防止死记录滞留 LRU 块。
-			var oldNode = r.getLruNode();
-			if (oldNode != null)
-				oldNode.remove(k, r);
-		}
+		dataMap.remove(k, r);
+		r.setState(StateRemoved);
+		// 即使 r 已非当前映射，也须按 (k, r) 摘除旧 LRU 条目。
+		var oldNode = r.getLruNode();
+		if (oldNode != null)
+			oldNode.remove(k, r);
 	}
 
 	private boolean tryRemoveRecordUnderLock(Map.Entry<K, Record1<K, V>> p) {
