@@ -39,6 +39,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -324,12 +325,19 @@ public class TestDynamicListHistoryReplay {
 				if (extended)
 					changeNestedValues(app, orders);
 
-				// tHistory行经checkpoint流水线落库（History两段管线：pending--flush-->库事务），
-				// 回放读表前必须同步刷一次，否则读到的是与flush赛跑的中间态（4条丢1条的3-vs-4形态）。
-				app.checkpointRun();
-				var replay = new ApplyHelper(app, history.getHistoryTable(), new ApplyDatabaseMemory(), 0, 0);
+				var historyTable = history.getHistoryTable();
+				var expectedCursor = new Id128(0, extended ? 4 : 2);
+				var last = historyTable.selectFromDatabase(expectedCursor);
+				assertNotNull(last, "Immediately mode must persist the last history row before replay");
+				// ApplyHelper 只回放 timestamp 严格早于本轮截止时间的记录。
+				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (System.currentTimeMillis() <= last.getTimestamp()) {
+					assertTrue(System.nanoTime() < deadline, "Replay clock did not pass the last history timestamp");
+					Thread.sleep(1);
+				}
+				var replay = new ApplyHelper(app, historyTable, new ApplyDatabaseMemory(), 0, 0);
 				var applied = replay.apply(10);
-				assertEquals(new Id128(0, extended ? 4 : 2), replay.getExclusiveStartKey());
+				assertEquals(expectedCursor, replay.getExclusiveStartKey());
 				assertEquals(1, applied.size());
 				@SuppressWarnings("unchecked")
 				var target = (ApplyTable<Long, Order>)applied.keySet().iterator().next();
