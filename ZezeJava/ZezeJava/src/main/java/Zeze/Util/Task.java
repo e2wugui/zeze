@@ -422,7 +422,14 @@ public final class Task {
 	private static final ConcurrentHashMap<String, ZezeCounter.LongObserver> runTimeObservers = new ConcurrentHashMap<>();
 
 	private static ZezeCounter.LongObserver getTaskRunTimeObserver(String name) {
-		return runTimeObservers.computeIfAbsent(name, ZezeCounter.instance::getRunTimeObserver);
+		var observer = runTimeObservers.get(name);
+		if (observer != null)
+			return observer;
+
+		// 创建观察者可能等待统计锁，避免持有映射的监视器时阻塞虚拟线程。
+		var created = ZezeCounter.instance.getRunTimeObserver(name);
+		observer = runTimeObservers.putIfAbsent(name, created);
+		return observer != null ? observer : created;
 	}
 
 	private static void addTaskRunTime(TaskBody<?> body, @Nullable String name, long timeBegin) {
