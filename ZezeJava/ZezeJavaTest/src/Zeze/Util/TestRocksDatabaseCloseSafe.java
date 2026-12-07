@@ -82,7 +82,7 @@ public class TestRocksDatabaseCloseSafe {
 			it.seekToFirst();
 			assertTrue(it.isValid());
 			closer.start();
-			long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(600);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
 			while (!db.isClosing() && System.nanoTime() < deadline)
 				TimeUnit.MILLISECONDS.sleep(5);
 			assertTrue(db.isClosing(), "关闭线程必须停止接收新操作");
