@@ -157,4 +157,23 @@ public class TestCacheDirLock {
 				() -> new Application("ReservedLocalDatabaseDirectory", conf));
 		assertTrue(ex.getMessage().contains("reserved database directory"), ex.getMessage());
 	}
+
+	@Test
+	public void testNoDatabaseSkipsLocalDatabaseReservation() throws Exception {
+		var directory = Path.of("zeze_local_" + SERVER_ID);
+		var conf = newConf();
+		conf.setNoDatabase(true);
+		var database = conf.getDatabaseConfMap().get("");
+		database.setDatabaseType(Config.DbType.RocksDb);
+		database.setDatabaseUrl(directory.resolve("ordinary").toString());
+		var app = new Application("NoDatabaseSkipsLocalReservation", conf);
+		try {
+			assertFalse(app.getDatabases().containsKey("zeze_local_" + SERVER_ID));
+			assertTrue(Files.isDirectory(directory.resolve("ordinary")));
+		} finally {
+			for (var db : app.getDatabases().values())
+				db.close();
+			LocalDatabaseDirectory.deleteDirectory(directory.toFile());
+		}
+	}
 }

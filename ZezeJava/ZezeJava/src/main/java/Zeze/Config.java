@@ -483,22 +483,26 @@ public final class Config {
 	}
 
 	public void createDatabase(Application zeze, HashMap<String, Database> map) throws Exception {
+		var hasDatabase = !zeze.isNoDatabase();
 		var localName = localDatabaseName(getServerId());
-		var localRoot = new File(".").getCanonicalFile().toPath();
+		var localRoot = hasDatabase ? new File(".").getCanonicalFile().toPath() : null;
 		// 任一库构造失败时关闭已建库，避免句柄或目录锁泄漏。
 		try {
 			for (var db : getDatabaseConfMap().values()) {
-				if (!zeze.isNoDatabase() && localName.equals(db.name))
-					throw new IllegalStateException("reserved database name=" + localName);
-				if (db.databaseType == DbType.RocksDb) {
-					var dir = new File(db.databaseUrl.split("\\?", 2)[0]).getCanonicalFile().toPath();
-					if (dir.startsWith(localRoot) && dir.getNameCount() > localRoot.getNameCount()
-							&& dir.getName(localRoot.getNameCount()).toString().matches("(?i)zeze_local_[0-9]+"))
-						throw new IllegalStateException("reserved database directory=" + dir);
+				if (hasDatabase) {
+					if (localName.equals(db.name))
+						throw new IllegalStateException("reserved database name=" + localName);
+					if (db.databaseType == DbType.RocksDb) {
+						var dir = new File(db.databaseUrl.split("\\?", 2)[0]).getCanonicalFile().toPath();
+						//noinspection DataFlowIssue
+						if (dir.startsWith(localRoot) && dir.getNameCount() > localRoot.getNameCount()
+								&& dir.getName(localRoot.getNameCount()).toString().matches("(?i)zeze_local_[0-9]+"))
+							throw new IllegalStateException("reserved database directory=" + dir);
+					}
 				}
 				map.put(db.name, createDatabase(zeze, db));
 			}
-			if (!zeze.isNoDatabase()) {
+			if (hasDatabase) {
 				var localConf = new DatabaseConf();
 				localConf.setName(localName);
 				localConf.setDatabaseUrl(localName);
