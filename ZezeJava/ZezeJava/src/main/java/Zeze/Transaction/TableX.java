@@ -6,8 +6,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.function.Supplier;
 
 import Zeze.Application;
@@ -1084,6 +1082,8 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		});
 	}
 
+	private static final int WALK_MEMORY_BATCH_SIZE = 1024;
+
 	/**
 	 * 事务外调用
 	 * 遍历缓存
@@ -1094,65 +1094,110 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		if (Transaction.getCurrent() != null)
 			throw new IllegalStateException("must be called without transaction");
 		var cache = requireCache();
-		// 有容量限制的 Memory 表也要遍历 Storage 中已驱逐的键。
-		var includeEvicted = isMemory() && getTableConf().getRealCacheCapacity() >= 0;
-		var pending = new HashSet<K>();
+		// 有容量限制的 Memory 表也要遍历 Storage 中已驱逐的键，按页拉取避免整表物化进堆。
+		if (isMemory() && getTableConf().getRealCacheCapacity() >= 0)
+			return walkMemoryWithEvicted(cache, callback);
+
+		var pending = new ArrayList<K>();
 		long count = 0;
-		if (!includeEvicted) {
-			for (var entry : cache.getDataMap().entrySet()) {
-				var r = entry.getValue();
-				V value;
+		for (var entry : cache.getDataMap().entrySet()) {
+			var r = entry.getValue();
+			V value;
+			r.enterFairLock();
+			try {
+				if (!canReadCachedValue(r) || r.isValueMissing())
+					continue;
+				value = r.tryCopyValue();
+				if (value == null)
+					pending.add(entry.getKey());
+			} finally {
+				r.exitFairLock();
+			}
+			if (value != null) {
+				++count;
+				if (!callback.handle(entry.getKey(), value))
+					return callback.endWalk(count);
+			}
+		}
+
+		// 仅对软引用已回收或读锁繁忙的缓存键按 key 点查 Storage，避免触发后端全表扫描。
+		for (var key : pending) {
+			var r = cache.get(key);
+			if (r == null)
+				continue;
+			V value;
+			r.enterFairLock();
+			try {
+				if (!canReadCachedValue(r) || r.isValueMissing())
+					continue;
+				value = r.tryCopyValue();
+			} finally {
+				r.exitFairLock();
+			}
+			if (value == null) {
+				var storedValue = findInStorage(key);
+				if (storedValue == null)
+					continue;
+				r = cache.get(key);
+				if (r == null)
+					continue;
 				r.enterFairLock();
 				try {
 					if (!canReadCachedValue(r) || r.isValueMissing())
 						continue;
-					value = r.tryCopyValue();
-					if (value == null)
-						pending.add(entry.getKey());
-				} finally {
-					r.exitFairLock();
-				}
-				if (value != null) {
-					++count;
-					if (!callback.handle(entry.getKey(), value))
-						return callback.endWalk(count);
-				}
-			}
-			if (pending.isEmpty())
-				return callback.endWalk(count);
-		}
-
-		// 游标内只保存需要的落盘值，释放数据库资源后才拿记录锁或调用业务回调。
-		var stored = new LinkedHashMap<K, V>();
-		requireDatabaseTable().walkDatabase(this, (key, value) -> {
-			if (includeEvicted || pending.remove(key))
-				stored.put(key, value);
-			return includeEvicted || !pending.isEmpty();
-		});
-		for (var entry : stored.entrySet()) {
-			var key = entry.getKey();
-			var r = cache.get(key);
-			V value = includeEvicted ? entry.getValue() : null;
-			if (r != null) {
-				r.enterFairLock();
-				try {
-					if (canReadCachedValue(r)) {
-						value = null;
-						if (!r.isValueMissing()) {
-							var copy = r.tryCopyValue();
-							value = copy != null ? copy : entry.getValue();
-						}
-					}
+					var copy = r.tryCopyValue();
+					value = copy != null ? copy : storedValue;
 				} finally {
 					r.exitFairLock();
 				}
 			}
-			if (includeEvicted || value != null)
-				++count;
-			if (value != null && !callback.handle(key, value))
+			++count;
+			if (!callback.handle(key, value))
 				return callback.endWalk(count);
 		}
 		return callback.endWalk(count);
+	}
+
+	private long walkMemoryWithEvicted(TableCache<K, V> cache, TableWalkHandle<K, V> callback) throws Exception {
+		var databaseTable = requireDatabaseTable();
+		var page = new ArrayList<KVNotNull<K, V>>(WALK_MEMORY_BATCH_SIZE);
+		K exclusiveStartKey = null;
+		long count = 0;
+		while (true) {
+			page.clear();
+			// 每页游标关闭后再拿记录锁或调用业务回调，既避免长持游标，也保证堆占用有界且支持提前终止。
+			exclusiveStartKey = databaseTable.walkDatabase(this, exclusiveStartKey, WALK_MEMORY_BATCH_SIZE,
+				(key, value) -> {
+					page.add(new KVNotNull<>(key, value));
+					return true;
+				});
+			for (var entry : page) {
+				var key = entry.getKey();
+				var r = cache.get(key);
+				V value = entry.getValue();
+				if (r != null) {
+					r.enterFairLock();
+					try {
+						if (canReadCachedValue(r)) {
+							value = null;
+							if (!r.isValueMissing()) {
+								var copy = r.tryCopyValue();
+								value = copy != null ? copy : entry.getValue();
+							}
+						}
+					} finally {
+						r.exitFairLock();
+					}
+				}
+				if (value != null) {
+					++count;
+					if (!callback.handle(key, value))
+						return callback.endWalk(count);
+				}
+			}
+			if (exclusiveStartKey == null)
+				return callback.endWalk(count);
+		}
 	}
 
 	private static boolean canReadCachedValue(Record record) {

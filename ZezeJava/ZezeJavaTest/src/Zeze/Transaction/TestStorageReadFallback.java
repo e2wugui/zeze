@@ -22,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.*;
@@ -152,8 +153,59 @@ class TestStorageReadFallback {
 				return true;
 			}));
 			assertEquals(Map.of(1L, 11, 3L, 333), values);
-			verify(backend, never()).find(any(), any());
-			verify(backend).walkDatabase(same(table), any());
+			// walk/walkKey 复用游标行不点查；walkMemory 仅对软引用已回收的 key=1 点查 Storage，不触发全表扫描。
+			verify(backend, times(1)).find(same(table), eq(1L));
+			verify(backend, never()).find(same(table), eq(2L));
+			verify(backend, never()).find(same(table), eq(3L));
+			verify(backend, never()).walkDatabase(same(table), any());
+			verify(backend, never()).walkDatabase(same(table), any(), anyInt(), any());
+		} finally {
+			app.stop();
+		}
+	}
+
+	@Test
+	void walkMemoryPointLookupsLockedUnflushedKeyWithoutFullScan() throws Exception {
+		TableX<Long, BValue> table = new tflush();
+		var app = newApp(table);
+		try {
+			app.start();
+			put(app, table, 1L, 11);
+			app.checkpointRun();
+			// 新增未落盘记录且并发持有写锁：walkMemory 不应为找不到该键而触发全表扫描。
+			put(app, table, 2L, 22);
+			var backend = Objects.requireNonNull(table.getStorage()).getDatabaseTable();
+			clearInvocations(backend);
+
+			var lock = app.getLocks().get(new TableKey(table.getId(), 2L));
+			var held = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+			var values = new HashMap<Long, Integer>();
+			try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+				var writer = executor.submit(() -> {
+					assertTrue(lock.tryEnterWriteLock(0));
+					try {
+						held.countDown();
+						return release.await(5, TimeUnit.SECONDS);
+					} finally {
+						lock.exitWriteLock();
+					}
+				});
+				try {
+					assertTrue(held.await(5, TimeUnit.SECONDS));
+					assertEquals(1L, table.walkMemory((key, value) -> {
+						values.put(key, value.getInt_1());
+						return true;
+					}));
+				} finally {
+					release.countDown();
+				}
+				assertTrue(writer.get(5, TimeUnit.SECONDS));
+			}
+			assertEquals(Map.of(1L, 11), values);
+			verify(backend, times(1)).find(same(table), eq(2L));
+			verify(backend, never()).walkDatabase(same(table), any());
+			verify(backend, never()).walkDatabase(same(table), any(), anyInt(), any());
 		} finally {
 			app.stop();
 		}

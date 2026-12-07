@@ -5,6 +5,7 @@ import org.jspecify.annotations.NullMarked;
 import harness.FastServerIds;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Objects;
 
 import Zeze.Application;
@@ -143,5 +144,58 @@ public class TestMemoryTableSize {
 			app.stop();
 		}
 		Assertions.assertFalse(Files.exists(directory));
+	}
+
+	@Test
+	public void testBoundedMemoryTableWalkMemoryPaginatesAndCountsLiveEntries() throws Exception {
+		var app = newApp(CheckpointMode.Table);
+		var table = new tMemorySize();
+		app.addTable("", table);
+		app.start();
+		try {
+			final int total = 1_100; // 超过单页批量 1024，覆盖多页续扫与提前中止。
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				for (long k = 1; k <= total; ++k)
+					table.put(k, newBean((int)k));
+				return Procedure.Success;
+			}, "memory.walk.seed").call());
+			app.checkpointRun();
+
+			// 模拟受限容量 Memory 表并把记录驱逐出缓存，再覆盖脏更新与脏删除语义。
+			table.getTableConf().setCacheCapacity(16);
+			var cache = Objects.requireNonNull(table.getCache());
+			for (long k = 1; k <= total; ++k) {
+				var r = cache.get(k);
+				if (r != null)
+					cache.remove(k, r);
+			}
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.remove(2L);
+				table.put(3L, newBean(3_333));
+				return Procedure.Success;
+			}, "memory.walk.dirty").call());
+
+			// 提前中止只回调首条并返回 1。
+			var stopped = new HashMap<Long, Integer>();
+			Assertions.assertEquals(1L, table.walkMemory((key, value) -> {
+				stopped.put(key, value.getV1());
+				return false;
+			}));
+			Assertions.assertEquals(1, stopped.size());
+
+			// 全量遍历跨越分页边界：返回实际存活回调条数（不含未落盘的脏删除），并可见脏更新与已驱逐键。
+			var seen = new HashMap<Long, Integer>();
+			long walked = table.walkMemory((key, value) -> {
+				seen.put(key, value.getV1());
+				return true;
+			});
+			Assertions.assertEquals(total - 1L, walked);
+			Assertions.assertEquals(total - 1, seen.size());
+			Assertions.assertFalse(seen.containsKey(2L));
+			Assertions.assertEquals(3_333, seen.get(3L));
+			Assertions.assertEquals(total, seen.get((long)total));
+		} finally {
+			app.stop();
+		}
 	}
 }
