@@ -8,7 +8,7 @@ namespace Zeze.Gen
     {
         public ModuleSpace Space { get; private set; }
         public string Name { get; }
-        public TransactionLevel TransactionLevel { get; } = TransactionLevel.Serializable;
+        public TransactionLevel TransactionLevel { get; } = TransactionLevel.None;
 
         public ServletStream(ModuleSpace space, XmlElement self)
         {
@@ -18,7 +18,11 @@ namespace Zeze.Gen
 
             var tLevel = self.GetAttribute("TransactionLevel");
             if (tLevel.Length > 0)
+            {
                 TransactionLevel = Enum.Parse<TransactionLevel>(tLevel);
+                if (TransactionLevel != TransactionLevel.None)
+                    throw new Exception($"servletstream '{space.Path()}.{Name}' requires TransactionLevel.None, got {TransactionLevel}");
+            }
 
             space.Add(this);
         }
