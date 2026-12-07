@@ -1,6 +1,7 @@
 package Zeze;
 
 import harness.FastServerIds;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -14,9 +15,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 独立清理只打开默认数据库，并在完成时释放其目录锁。 */
+/** 独立清理遍历所有已配置数据库（不触碰本地库），并在完成或失败时释放全部目录锁。 */
 @Fast
 public class TestClearInUseClosesCreatedDatabases {
 	// 独立serverId+url：@Fast类并行时避免本地RocksCache目录互撞。
@@ -77,8 +80,32 @@ public class TestClearInUseClosesCreatedDatabases {
 		again.close(); // open成功即证明锁已释放
 	}
 
+	/** 独立清理须遍历所有已配置数据库（含非默认库），不触碰本地库，并在结束后释放全部目录锁。 */
 	@Test
-	public void testStandaloneIgnoresNonDefaultDatabase() throws Exception {
+	public void testStandaloneClearsAllConfiguredDatabasesAndSkipsLocal() throws Exception {
+		var defaultDir = tempDir.resolve("a2_default");
+		var secondaryDir = tempDir.resolve("a2_secondary");
+		var target = new Config();
+		target.setServerId(SERVER_ID + 10_000);
+		setDefaultDatabase(target, "default");
+		target.getDatabaseConfMap().put("default", rocksConf("default", defaultDir));
+		target.getDatabaseConfMap().put("secondary", rocksConf("secondary", secondaryDir));
+
+		target.clearInUseAndIAmSureAppStopped(app);
+
+		assertTrue(Files.exists(defaultDir.resolve("CURRENT")), "默认库必须被打开并执行清理");
+		assertTrue(Files.exists(secondaryDir.resolve("CURRENT")), "非默认库必须同样被打开并执行清理");
+		assertFalse(Files.exists(Path.of("zeze_local_" + target.getServerId())), "独立清理不得创建或触碰本地库");
+
+		var defaultAgain = new DatabaseRocksDb(app, rocksConf("default", defaultDir));
+		defaultAgain.close();
+		var secondaryAgain = new DatabaseRocksDb(app, rocksConf("secondary", secondaryDir));
+		secondaryAgain.close();
+	}
+
+	/** 建一半失败（第二个后端目录被外部持有）：已建实例也必须在异常路径被关，不泄漏目录锁。 */
+	@Test
+	public void testPartialBuildFailureClosesCreatedBatch() throws Exception {
 		var heldDir = tempDir.resolve("a2_held");
 		var holder = new DatabaseRocksDb(app, rocksConf("fail", heldDir));
 		try {
@@ -88,24 +115,11 @@ public class TestClearInUseClosesCreatedDatabases {
 			target.getDatabaseConfMap().put("ok", rocksConf("ok", okDir));
 			target.getDatabaseConfMap().put("fail", rocksConf("fail", heldDir));
 
-			assertDoesNotThrow(() -> target.clearInUseAndIAmSureAppStopped(app));
+			assertThrows(Exception.class, () -> target.clearInUseAndIAmSureAppStopped(app),
+					"被占目录的open必须失败");
 
 			var okAgain = new DatabaseRocksDb(app, rocksConf("ok", okDir));
 			okAgain.close(); // open成功即证明锁已释放
-		} finally {
-			holder.close();
-		}
-	}
-
-	@Test
-	public void testStandalonePropagatesDefaultDatabaseOpenFailure() {
-		var target = new Config();
-		target.setDefaultTableConf(new Config.TableConf());
-		target.getDatabaseConfMap().put("", rocksConf("", tempDir.resolve("held_default")));
-		// 用默认库本身的锁冲突检验构造失败仍向调用方抛出。
-		var holder = new DatabaseRocksDb(app, target.getDatabaseConfMap().get(""));
-		try {
-			assertThrows(Exception.class, () -> target.clearInUseAndIAmSureAppStopped(app));
 		} finally {
 			holder.close();
 		}

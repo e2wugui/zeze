@@ -507,14 +507,18 @@ public final class Config {
 				map.put(localName, DatabaseRocksDb.createLocal(zeze, localConf));
 			}
 		} catch (Throwable e) {
-			for (var db : map.values()) {
-				try {
-					db.close();
-				} catch (Throwable ce) { // logger.error
-					logger.error("close database '{}' exception, continue", db.getDatabaseUrl(), ce);
-				}
-			}
+			closeDatabasesQuietly(map.values());
 			throw e;
+		}
+	}
+
+	private static void closeDatabasesQuietly(Iterable<Database> databases) {
+		for (var db : databases) {
+			try {
+				db.close();
+			} catch (Throwable ce) { // logger.error
+				logger.error("close database '{}' exception, continue", db.getDatabaseUrl(), ce);
+			}
 		}
 	}
 
@@ -530,23 +534,26 @@ public final class Config {
 	}
 
 	public void clearInUseAndIAmSureAppStopped(Application zeze) throws Exception {
-		//noinspection DataFlowIssue
-		var name = getDefaultTableConf().getDatabaseName();
-		var dbConf = getDatabaseConfMap().get(name);
-		if (dbConf == null)
-			throw new IllegalStateException("database not exist name=" + name);
-		var db = createDatabase(zeze, dbConf);
+		// 清理所有用户配置的数据库，不构造也不触碰自动生成的本地 RocksDB。
+		var created = new HashMap<String, Database>();
 		try {
-			//noinspection DataFlowIssue
-			db.getDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
-		} catch (Throwable e) { // logger.error
-			logger.error("clearInUse '{}' exception", db.getDatabaseUrl(), e);
-		} finally {
-			try {
-				db.close();
-			} catch (Throwable e) { // logger.error
-				logger.error("close database '{}' exception", db.getDatabaseUrl(), e);
+			for (var dbConf : getDatabaseConfMap().values())
+				created.put(dbConf.name, createDatabase(zeze, dbConf));
+		} catch (Throwable e) {
+			closeDatabasesQuietly(created.values());
+			throw e;
+		}
+		try {
+			for (var db : created.values()) {
+				try {
+					//noinspection DataFlowIssue
+					db.getDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
+				} catch (Throwable e) { // logger.error
+					logger.error("clearInUse '{}' exception, continue", db.getDatabaseUrl(), e);
+				}
 			}
+		} finally {
+			closeDatabasesQuietly(created.values());
 		}
 	}
 
