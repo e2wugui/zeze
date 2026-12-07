@@ -10,9 +10,13 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
 import Zeze.Config;
+import demo.Bean1;
 import demo.Module1.BValue;
+import demo.Module1.tMemorySize;
 import demo.Module1.tflush;
 import harness.Fast;
 import harness.FastServerIds;
@@ -31,7 +35,6 @@ import static org.mockito.Mockito.*;
 class TestStorageReadFallback {
 	@TempDir
 	Path directory;
-	private boolean cursorOpen;
 
 	private Application newApp(TableX<Long, BValue> table) throws Exception {
 		var conf = new Config();
@@ -49,20 +52,7 @@ class TestStorageReadFallback {
 			@Override
 			public Table openTable(String name, int id) {
 				var raw = super.openTable(name, id);
-				var backend = mock(Table.class, delegatesTo(raw));
-				try {
-					doAnswer(call -> {
-						cursorOpen = true;
-						try {
-							return raw.walkDatabase(table, call.getArgument(1));
-						} finally {
-							cursorOpen = false;
-						}
-					}).when(backend).walkDatabase(same(table), any());
-				} catch (Exception e) {
-					throw new IllegalStateException(e);
-				}
-				return backend;
+				return mock(Table.class, delegatesTo(raw));
 			}
 		});
 		app.addTable("storage", table);
@@ -148,18 +138,122 @@ class TestStorageReadFallback {
 
 			values.clear();
 			assertEquals(2L, table.walkMemory((key, value) -> {
-				assertFalse(cursorOpen);
 				values.put(key, value.getInt_1());
+				// 修改回调收到的副本，验证与回填进缓存的软引用隔离。
+				if (key == 1L)
+					value.setInt_1(999);
 				return true;
 			}));
 			assertEquals(Map.of(1L, 11, 3L, 333), values);
-			// walk/walkKey 复用游标行不点查；walkMemory 仅对软引用已回收的 key=1 点查 Storage，不触发全表扫描。
+			// walk/walkKey 复用游标行不点查；walkMemory 仅对软引用已回收的 key=1 点查 Storage 并安全回填，不触发全表扫描。
 			verify(backend, times(1)).find(same(table), eq(1L));
 			verify(backend, never()).find(same(table), eq(2L));
 			verify(backend, never()).find(same(table), eq(3L));
 			verify(backend, never()).walkDatabase(same(table), any());
 			verify(backend, never()).walkDatabase(same(table), any(), anyInt(), any());
+
+			// 再次 walkMemory 命中已回填的软引用，不重复点查 Storage，且值未被上次回调修改污染。
+			values.clear();
+			assertEquals(2L, table.walkMemory((key, value) -> {
+				values.put(key, value.getInt_1());
+				return true;
+			}));
+			assertEquals(Map.of(1L, 11, 3L, 333), values);
+			verify(backend, times(1)).find(same(table), eq(1L));
 		} finally {
+			app.stop();
+		}
+	}
+
+	@Test
+	void boundedMemoryWalkMemoryClosesCursorPerPageAndStopsEarly() throws Exception {
+		var conf = new Config();
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.TEST_STORAGE_READ_FALLBACK);
+		conf.setCheckpointPeriod(Integer.MAX_VALUE);
+		conf.setDefaultTableConf(new Config.TableConf());
+		var defaults = new Config.DatabaseConf();
+		defaults.setDatabaseUrl("storage_read_fallback_mem_" + conf.getServerId());
+		conf.getDatabaseConfMap().put("", defaults);
+		var app = new Application("TestStorageReadFallbackMemory", conf);
+		TableX<Long, Bean1> table = new tMemorySize();
+		app.addTable("", table);
+		var storageField = TableX.class.getDeclaredField("storage");
+		storageField.setAccessible(true);
+		Storage<Long, Bean1> originalStorage = null;
+		try {
+			app.start();
+			originalStorage = Objects.requireNonNull(table.getStorage());
+			final int total = 1_100;
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				for (long k = 1; k <= total; ++k) {
+					var b = new Bean1();
+					b.setV1((int)k);
+					table.put(k, b);
+				}
+				return Procedure.Success;
+			}, "bounded.memory.seed").call());
+			app.checkpointRun();
+
+			var cache = Objects.requireNonNull(table.getCache());
+			for (long k = 1; k <= total; ++k) {
+				var r = cache.get(k);
+				if (r != null)
+					cache.remove(k, r);
+			}
+
+			var cursorOpen = new AtomicBoolean();
+			var pageCalls = new AtomicInteger();
+			var raw = originalStorage.getDatabaseTable();
+			var spyBackend = mock(Database.Table.class, delegatesTo(raw));
+			doAnswer(call -> {
+				pageCalls.incrementAndGet();
+				cursorOpen.set(true);
+				try {
+					return raw.walkDatabase(call.getArgument(0), call.getArgument(1),
+						call.getArgument(2), call.getArgument(3));
+				} finally {
+					cursorOpen.set(false);
+				}
+			}).when(spyBackend).walkDatabase(same(table), any(), anyInt(), any());
+			var proxyDb = mock(Database.class);
+			when(proxyDb.openTable(table.getName(), table.getId())).thenReturn(spyBackend);
+			storageField.set(table, new Storage<>(table, proxyDb, table.getName()));
+
+			// 全部驱逐后提前中止：回调执行时游标已关闭，且只扫描第 1 页。
+			assertEquals(1L, table.walkMemory((key, value) -> {
+				assertFalse(cursorOpen.get());
+				return false;
+			}));
+			assertEquals(1, pageCalls.get());
+
+			// 叠加未落盘脏删除、脏更新与脏新增：分页游标每页关闭后回调，跨页完整且无重复。
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.remove(2L);
+				var updated = new Bean1();
+				updated.setV1(3_333);
+				table.put(3L, updated);
+				var inserted = new Bean1();
+				inserted.setV1(total + 1);
+				table.put(total + 1L, inserted);
+				return Procedure.Success;
+			}, "bounded.memory.dirty").call());
+
+			pageCalls.set(0);
+			var seen = new HashMap<Long, Integer>();
+			assertEquals(total, table.walkMemory((key, value) -> {
+				assertFalse(cursorOpen.get());
+				assertNull(seen.put(key, value.getV1()), "duplicate key=" + key);
+				return true;
+			}));
+			assertEquals(2, pageCalls.get());
+			assertEquals(total, seen.size());
+			assertFalse(seen.containsKey(2L));
+			assertEquals(3_333, seen.get(3L));
+			assertEquals(total + 1, seen.get(total + 1L));
+		} finally {
+			if (originalStorage != null)
+				storageField.set(table, originalStorage);
 			app.stop();
 		}
 	}

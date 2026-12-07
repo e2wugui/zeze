@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.function.Supplier;
 
 import Zeze.Application;
@@ -1126,11 +1127,15 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			if (r == null)
 				continue;
 			V value;
+			long snapshotTimestamp;
+			boolean softCleared;
 			r.enterFairLock();
 			try {
 				if (!canReadCachedValue(r) || r.isValueMissing())
 					continue;
 				value = r.tryCopyValue();
+				snapshotTimestamp = r.getTimestamp();
+				softCleared = value == null && !r.getDirty() && r.getSoftValue() == null;
 			} finally {
 				r.exitFairLock();
 			}
@@ -1138,17 +1143,29 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				var storedValue = findInStorage(key);
 				if (storedValue == null)
 					continue;
-				r = cache.get(key);
-				if (r == null)
+				var current = cache.get(key);
+				if (current == null)
 					continue;
-				r.enterFairLock();
+				current.enterFairLock();
 				try {
-					if (!canReadCachedValue(r) || r.isValueMissing())
+					if (!canReadCachedValue(current) || current.isValueMissing())
 						continue;
-					var copy = r.tryCopyValue();
-					value = copy != null ? copy : storedValue;
+					var copy = current.tryCopyValue();
+					if (copy != null) {
+						value = copy;
+					} else if (softCleared && current == r && !current.getDirty()
+							&& current.getSoftValue() == null && current.getTimestamp() == snapshotTimestamp) {
+						// 同一干净记录在点查期间未发生状态或版本变更：安全回填软引用，避免连续 walkMemory 重复点查。
+						@SuppressWarnings("unchecked")
+						V restoredCopy = (V)storedValue.copy();
+						storedValue.initRootInfo(current.createRootInfoIfNeed(new TableKey(getId(), key)), null);
+						current.setSoftValue(storedValue);
+						value = restoredCopy;
+					} else {
+						value = storedValue;
+					}
 				} finally {
-					r.exitFairLock();
+					current.exitFairLock();
 				}
 			}
 			++count;
@@ -1159,16 +1176,45 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	}
 
 	private long walkMemoryWithEvicted(TableCache<K, V> cache, TableWalkHandle<K, V> callback) throws Exception {
+		// 先遍历内存缓存，保证未落盘的新增/更新记录可见，并记录已回调与脏删除键。
+		// visited 规模受缓存容量上界约束，不随本地 Storage 全量记录增长。
+		var visited = HashSet.<K>newHashSet(cache.getDataMap().size());
+		long count = 0;
+		for (var entry : cache.getDataMap().entrySet()) {
+			var key = entry.getKey();
+			var r = entry.getValue();
+			V value = null;
+			r.enterFairLock();
+			try {
+				if (!canReadCachedValue(r))
+					continue;
+				if (r.isValueMissing()) {
+					visited.add(key);
+					continue;
+				}
+				value = r.tryCopyValue();
+				if (value != null)
+					visited.add(key);
+			} finally {
+				r.exitFairLock();
+			}
+			if (value != null) {
+				++count;
+				if (!callback.handle(key, value))
+					return callback.endWalk(count);
+			}
+		}
+
 		var databaseTable = requireDatabaseTable();
 		var page = new ArrayList<KVNotNull<K, V>>(WALK_MEMORY_BATCH_SIZE);
 		K exclusiveStartKey = null;
-		long count = 0;
 		while (true) {
 			page.clear();
 			// 每页游标关闭后再拿记录锁或调用业务回调，既避免长持游标，也保证堆占用有界且支持提前终止。
 			exclusiveStartKey = databaseTable.walkDatabase(this, exclusiveStartKey, WALK_MEMORY_BATCH_SIZE,
 				(key, value) -> {
-					page.add(new KVNotNull<>(key, value));
+					if (!visited.contains(key))
+						page.add(new KVNotNull<>(key, value));
 					return true;
 				});
 			for (var entry : page) {

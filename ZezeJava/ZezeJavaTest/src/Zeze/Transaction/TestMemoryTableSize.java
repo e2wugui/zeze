@@ -161,7 +161,7 @@ public class TestMemoryTableSize {
 			}, "memory.walk.seed").call());
 			app.checkpointRun();
 
-			// 模拟受限容量 Memory 表并把记录驱逐出缓存，再覆盖脏更新与脏删除语义。
+			// 降低容量并驱逐已落盘记录，再叠加未落盘的脏删除、脏更新与脏新增。
 			table.getTableConf().setCacheCapacity(16);
 			var cache = Objects.requireNonNull(table.getCache());
 			for (long k = 1; k <= total; ++k) {
@@ -169,13 +169,7 @@ public class TestMemoryTableSize {
 				if (r != null)
 					cache.remove(k, r);
 			}
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				table.remove(2L);
-				table.put(3L, newBean(3_333));
-				return Procedure.Success;
-			}, "memory.walk.dirty").call());
-
-			// 提前中止只回调首条并返回 1。
+			// 全部驱逐后提前中止只回调首条并返回 1。
 			var stopped = new HashMap<Long, Integer>();
 			Assertions.assertEquals(1L, table.walkMemory((key, value) -> {
 				stopped.put(key, value.getV1());
@@ -183,17 +177,36 @@ public class TestMemoryTableSize {
 			}));
 			Assertions.assertEquals(1, stopped.size());
 
-			// 全量遍历跨越分页边界：返回实际存活回调条数（不含未落盘的脏删除），并可见脏更新与已驱逐键。
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.remove(2L);
+				table.put(3L, newBean(3_333));
+				table.put(total + 1L, newBean(total + 1));
+				return Procedure.Success;
+			}, "memory.walk.dirty").call());
+
+			// 存在未落盘脏记录时提前中止同样只回调首条并返回 1。
+			stopped.clear();
+			Assertions.assertEquals(1L, table.walkMemory((key, value) -> {
+				stopped.put(key, value.getV1());
+				return false;
+			}));
+			Assertions.assertEquals(1, stopped.size());
+
+			// 全量遍历跨越分页边界：返回实际存活回调条数（不含未落盘脏删除，含未落盘脏新增），无重复且可见脏更新与已驱逐键。
 			var seen = new HashMap<Long, Integer>();
+			var callbacks = new int[1];
 			long walked = table.walkMemory((key, value) -> {
-				seen.put(key, value.getV1());
+				callbacks[0]++;
+				Assertions.assertNull(seen.put(key, value.getV1()), "duplicate key=" + key);
 				return true;
 			});
-			Assertions.assertEquals(total - 1L, walked);
-			Assertions.assertEquals(total - 1, seen.size());
+			Assertions.assertEquals(total, walked);
+			Assertions.assertEquals(total, callbacks[0]);
+			Assertions.assertEquals(total, seen.size());
 			Assertions.assertFalse(seen.containsKey(2L));
 			Assertions.assertEquals(3_333, seen.get(3L));
 			Assertions.assertEquals(total, seen.get((long)total));
+			Assertions.assertEquals(total + 1, seen.get(total + 1L));
 		} finally {
 			app.stop();
 		}
