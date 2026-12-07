@@ -553,9 +553,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		checkKeyLength(key);
 		var r = load(key);
 		var v = r.strongRef();
-		currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey),
-			new RecordAccessed(r),
-			v == null && isMemory());
+		currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), new RecordAccessed(r));
 		return v;
 	}
 
@@ -591,7 +589,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			var r = load(key);
 			cr = new RecordAccessed(r);
 			var v = r.strongRef();
-			currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr, v == null && isMemory());
+			currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr);
 			if (v != null) {
 				if (isAdd != null)
 					isAdd.value = false;
@@ -651,7 +649,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		if (cr == null) {
 			var r = load(key);
 			cr = new RecordAccessed(r);
-			currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr, r.strongRef() == null && isMemory());
+			currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr);
 		}
 		value.initRootInfoWithRedo(cr.atomicTupleRecord.record().createRootInfoIfNeed(tkey), null);
 		cr.put(currentT, value);
@@ -681,7 +679,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 		var r = load(key);
 		cr = new RecordAccessed(r);
-		currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr, r.strongRef() == null && isMemory());
+		currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr);
 		cr.put(currentT, null);
 	}
 

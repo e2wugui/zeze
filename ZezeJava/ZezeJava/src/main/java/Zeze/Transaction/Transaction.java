@@ -671,8 +671,7 @@ public final class Transaction {
 	/**
 	 * 只能添加一次。
 	 */
-	void addRecordAccessed(Record.RootInfo root, RecordAccessed ra,
-						   @SuppressWarnings("unused") boolean removeWhileRollback) {
+	void addRecordAccessed(Record.RootInfo root, RecordAccessed ra) {
 		verifyRunning();
 		ra.initRootInfo(root, null);
 		accessedRecords.put(root.tableKey(), ra);

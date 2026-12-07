@@ -292,17 +292,15 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 	}
 
 	private boolean tryRemoveRecordUnderLock(Map.Entry<K, Record1<K, V>> p) {
-		if (table.isMemory()) {
-			// 内存表仅回收非脏驻留（数据在本地 Storage），不减逻辑条目计数 sizeCounter。
-			if (p.getValue().getDirty())
-				return false;
-			remove(p.getKey(), p.getValue());
-			return true;
-		}
-
 		var record = p.getValue();
 		if (record.getDirty())
 			return false;
+
+		if (table.isMemory()) {
+			// 内存表驱逐只回收缓存驻留，本地 Storage 和逻辑条目计数保持原值。
+			remove(p.getKey(), record);
+			return true;
+		}
 
 		if (record.isFreshAcquire())
 			return false;
@@ -321,7 +319,7 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 			}
 		}
 
-		remove(p.getKey(), p.getValue());
+		remove(p.getKey(), record);
 		return true;
 	}
 
