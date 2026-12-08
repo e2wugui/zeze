@@ -14,6 +14,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import Zeze.Application;
 import Zeze.Config;
@@ -30,15 +32,21 @@ import Zeze.Util.Reflect;
  * 修复后：越界包记 error 丢弃，处理体整体 try-catch 兜底，线程必须持续存活。
  */
 @Fast
+@Isolated("ProcessDaemon 使用 JVM 级属性")
+@Timeout(15)
 public class TestAchillesHeelDaemonReleaseRange {
 	private @Nullable Application app;
 	private @Nullable AchillesHeelDaemon daemon;
 	private @Nullable DatagramSocket peer; // 假装daemon进程，接住Register（不消费，仅保证端口可达）
 	private @Nullable String oldPort;
+	private @Nullable String oldInstanceId;
+	private static final long INSTANCE_ID = 17;
 
 	private void setup() throws Exception {
 		peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
+		peer.setSoTimeout(3000);
 		oldPort = System.setProperty(Daemon.propertyNamePort, String.valueOf(peer.getLocalPort()));
+		oldInstanceId = System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
 		var config = new Config();
 		config.setServiceManager("disable");
 		config.setNoDatabase(true); // 仅需要守护线程骨架，不需要数据库
@@ -59,8 +67,31 @@ public class TestAchillesHeelDaemonReleaseRange {
 				// 本测试只验证daemon侧Release分支的防御，startRelease语义不属于这里。
 			}
 		};
-		daemon = new AchillesHeelDaemon(app, new GlobalAgentBase[]{agent});
+		startProcessDaemon(agent);
+	}
+
+	private void startProcessDaemon(GlobalAgentBase... agents) throws Exception {
+		var socket = java.util.Objects.requireNonNull(peer);
+		daemon = new AchillesHeelDaemon(java.util.Objects.requireNonNull(app), agents);
+		var register = Assertions.assertInstanceOf(Daemon.Register.class, Daemon.receiveCommand(socket));
+		acknowledge(socket, register);
+		for (int i = 0; i < agents.length; i++) {
+			agents[i].globalCacheManagerHashIndex = i;
+			daemon.onInitialize(agents[i]);
+		}
+		var configs = new java.util.HashSet<Integer>();
+		while (configs.size() < agents.length) {
+			if (Daemon.receiveCommand(socket) instanceof Daemon.GlobalOn on) {
+				acknowledge(socket, on);
+				configs.add(on.globalIndex);
+			}
+		}
 		daemon.start();
+	}
+
+	private static void acknowledge(DatagramSocket peer, Daemon.Command cmd) throws Exception {
+		Daemon.sendCommand(peer, java.util.Objects.requireNonNull(cmd.peer),
+				new Daemon.CommonResult(cmd.reliableSerialNo, INSTANCE_ID, 0));
 	}
 
 	@AfterEach
@@ -76,6 +107,10 @@ public class TestAchillesHeelDaemonReleaseRange {
 			System.clearProperty(Daemon.propertyNamePort);
 		}
 		if (peer != null) {
+			if (oldInstanceId != null)
+				System.setProperty(Daemon.propertyNameInstanceId, oldInstanceId);
+			else
+				System.clearProperty(Daemon.propertyNameInstanceId);
 			peer.close();
 			peer = null;
 		}
@@ -98,19 +133,15 @@ public class TestAchillesHeelDaemonReleaseRange {
 		// 越界index：负数、>=agents.length(=1)、极值。未修复时任一个都触发AIOOBE→halt(321321)，
 		// 测试进程直接死亡；修复后记error丢弃。receiveCommand的soTimeout=200ms，多等几轮确保全部处理。
 		int[] poisons = {-1, 1, 100, Integer.MAX_VALUE, Integer.MIN_VALUE};
-		try (var sender = new DatagramSocket()) {
-			for (var index : poisons)
-				Daemon.sendCommand(sender, pdAddress, new Daemon.Release(index));
-		}
+		for (var index : poisons)
+			Daemon.sendCommand(java.util.Objects.requireNonNull(peer), pdAddress, new Daemon.Release(INSTANCE_ID, index));
 		for (int i = 0; i < 10; i++) {
 			Thread.sleep(200);
 			Assertions.assertTrue(pd.isAlive(), "ProcessDaemon 处理越界 Release 包后必须存活");
 		}
 
 		// 合法index（0）不被防御误伤：仍被正常处理（处理体走完后线程存活）。
-		try (var sender = new DatagramSocket()) {
-			Daemon.sendCommand(sender, pdAddress, new Daemon.Release(0));
-		}
+		Daemon.sendCommand(java.util.Objects.requireNonNull(peer), pdAddress, new Daemon.Release(INSTANCE_ID, 0));
 		for (int i = 0; i < 10; i++) {
 			Thread.sleep(200);
 			Assertions.assertTrue(pd.isAlive(), "ProcessDaemon 处理合法 Release 包后必须存活");
@@ -213,7 +244,9 @@ public class TestAchillesHeelDaemonReleaseRange {
 	public void testProcessDaemonKeepAliveFailureDoesNotBlockStartRelease() throws Exception {
 		Assumptions.assumeFalse(Reflect.inDebugMode, "debug mode skips idle startRelease");
 		peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
+		peer.setSoTimeout(3000);
 		oldPort = System.setProperty(Daemon.propertyNamePort, String.valueOf(peer.getLocalPort()));
+		oldInstanceId = System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
 		app = newNoDbApp("TestAchillesHeelDaemon.processKeepAlive");
 		var release0 = new CountDownLatch(1);
 		var release1 = new CountDownLatch(1);
@@ -222,8 +255,7 @@ public class TestAchillesHeelDaemonReleaseRange {
 		var agent0 = newStubAgent(app, true, false, release0, ka0);
 		var agent1 = newStubAgent(app, false, false, release1, ka1);
 
-		daemon = new AchillesHeelDaemon(app, new GlobalAgentBase[]{agent0, agent1});
-		daemon.start();
+		startProcessDaemon(agent0, agent1);
 
 		Assertions.assertTrue(release0.await(5, TimeUnit.SECONDS),
 				"ProcessDaemon 中 agent0.keepAlive 抛异常不得阻断 agent0.startRelease");

@@ -726,8 +726,19 @@ public final class Application extends ReentrantLock {
 			checkpoint.start(conf.getCheckpointPeriod());
 
 			// 守护线程须在 checkpoint 就绪后启动。
-			if (achillesHeelDaemon != null)
-				achillesHeelDaemon.start();
+			if (achillesHeelDaemon != null) {
+				try {
+					achillesHeelDaemon.start();
+				} catch (Exception e) {
+					// 外部监管确认失败时撤回部分启动，包括已打开的 GCM 会话和数据库。
+					try {
+						stop();
+					} catch (Exception stopError) {
+						e.addSuppressed(stopError);
+					}
+					throw e;
+				}
+			}
 
 			// 启动返回前完成租约 claim，依赖已建立的 Checkpoint；后续组件通过 addScope 注册。
 			if (takeover != null) {

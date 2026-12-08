@@ -1,20 +1,16 @@
 package Zeze.Transaction;
 
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
-import java.nio.MappedByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import Zeze.Application;
-import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
-import Zeze.Util.FastLock;
+import Zeze.Services.Daemon.GlobalOn;
 import Zeze.Util.Reflect;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -37,19 +33,25 @@ public class AchillesHeelDaemon {
 		this.agents = agents.clone();
 		var peerPort = System.getProperty(Daemon.propertyNamePort);
 		if (peerPort != null) {
-			pd = new ProcessDaemon(Integer.parseInt(peerPort));
+			var instanceId = Long.getLong(Daemon.propertyNameInstanceId, 0L);
+			if (instanceId == 0)
+				throw new IllegalStateException("Missing Daemon instance ID; deploy the same version of Daemon and GS");
+			pd = new ProcessDaemon(Integer.parseInt(peerPort), instanceId);
 			td = null;
+			pd.transport.start();
 		} else {
 			pd = null;
 			td = new ThreadDaemon();
 		}
 	}
 
-	public void start() {
+	public void start() throws IOException, InterruptedException {
 		if (td != null)
 			td.start();
-		if (pd != null)
+		if (pd != null) {
+			pd.awaitReady();
 			pd.start();
+		}
 	}
 
 	public void stopAndJoin() {
@@ -62,7 +64,7 @@ public class AchillesHeelDaemon {
 	public void deadlockReport() {
 		if (pd != null) {
 			try {
-				Daemon.sendCommand(pd.udpSocket, pd.daemonSocketAddress, new Daemon.DeadlockReport());
+				Daemon.sendCommand(pd.udpSocket, pd.daemonSocketAddress, new Daemon.DeadlockReport(pd.instanceId, pd.serverId));
 			} catch (IOException e) {
 				logger.error("", e);
 			}
@@ -70,89 +72,186 @@ public class AchillesHeelDaemon {
 	}
 
 	public void onInitialize(GlobalAgentBase agent) {
-		if (pd != null) {
-			try {
-				var config = agent.getConfig();
-				Daemon.sendCommand(pd.udpSocket, pd.daemonSocketAddress,
-						new Daemon.GlobalOn(zeze.getConfig().getServerId(), agent.globalCacheManagerHashIndex,
-								config.serverDaemonTimeout, config.serverKillTimeout));
-			} catch (IOException e) {
-				logger.error("", e);
-			}
-		}
-	}
-
-	public void setProcessDaemonActiveTime(GlobalAgentBase agent, long value) {
 		if (pd != null)
-			pd.setActiveTime(agent, value);
+			pd.configure(agent);
 	}
 
 	private final class ProcessDaemon extends Thread {
-		private final DatagramSocket udpSocket = new DatagramSocket(0, InetAddress.getLoopbackAddress());
+		private final DatagramSocket udpSocket;
 		private final SocketAddress daemonSocketAddress;
-		private final String fileName;
-		private final RandomAccessFile raf;
-		private final FileChannel channel;
-		private final FastLock channelLock = new FastLock();
-		private final MappedByteBuffer mmap;
-		private final long[] lastReportTime = new long[agents.length];
+		private final long instanceId;
+		private final int serverId = zeze.getConfig().getServerId();
+		private final Thread transport;
+		private final Daemon.Register registration;
+		private final Object controlLock = new Object();
+		// 配置由 GCM 回调发布，应答由 UDP 线程处理，启动线程等待两者配对。
+		private final @Nullable GlobalOn[] configurations = new GlobalOn[agents.length];
+		private final long[] confirmed = new long[agents.length];
+		private boolean registered;
+		private volatile long configurationVersion;
+		private volatile @Nullable IOException transportFailure;
 		private volatile boolean running = true;
-		// 由channelLock保护；注销后不能再发布心跳。
-		private boolean shutdownUnregistered;
 
-		public ProcessDaemon(int peer) throws Exception {
-			daemonSocketAddress = new InetSocketAddress("127.0.0.1", peer);
-			var file = Files.createTempFile("zeze", ".mmap").toFile();
-			file.deleteOnExit();
-			fileName = file.getAbsolutePath();
-			raf = new RandomAccessFile(fileName, "rw");
-			raf.setLength(8L * agents.length);
-			channel = raf.getChannel();
-			mmap = channel.map(FileChannel.MapMode.READ_WRITE, 0, channel.size());
-			udpSocket.setSoTimeout(200);
-			Daemon.sendCommand(udpSocket, daemonSocketAddress,
-					new Daemon.Register(zeze.getConfig().getServerId(), agents.length, fileName));
+		public ProcessDaemon(int peer, long instanceId) throws IOException {
+			super("AchillesHeelChecks-" + zeze.getConfig().getServerId());
+			var loopback = InetAddress.getLoopbackAddress();
+			daemonSocketAddress = new InetSocketAddress(loopback, peer);
+			this.instanceId = instanceId;
+			registration = new Daemon.Register(instanceId, serverId, agents.length);
+			udpSocket = new DatagramSocket(0, loopback);
+			try {
+				udpSocket.setSoTimeout(200);
+			} catch (IOException e) {
+				udpSocket.close();
+				throw e;
+			}
+			transport = Thread.ofPlatform().name("AchillesHeelUdp-" + serverId).daemon().unstarted(this::runTransport);
 		}
 
-		public void setActiveTime(GlobalAgentBase agent, long value) {
-			channelLock.lock();
-			try {
-				if (shutdownUnregistered)
+		public void configure(GlobalAgentBase agent) {
+			synchronized (controlLock) {
+				if (!running)
 					return;
+				var config = agent.getConfig();
 				var index = agent.globalCacheManagerHashIndex;
-				if (value - lastReportTime[index] < 1000)
-					return;
-				var bb = ByteBuffer.Allocate(8);
-				bb.WriteLong8(value);
-				try (var ignored = channel.lock()) {
-					mmap.position(index * 8);
-					mmap.put(bb.Bytes, 0, 8);
-					lastReportTime[index] = value;
-				} catch (Throwable ex) {
-					logger.error("setActiveTime", ex);
-				}
-			} finally {
-				channelLock.unlock();
+				configurations[index] = new GlobalOn(instanceId, serverId, index, agent.getActiveTime(),
+						config.serverDaemonTimeout, config.serverKillTimeout);
+				configurationVersion++;
 			}
 		}
 
-		// -1使外部Monitor停止监管此槽，避免正常关停保存被idle超时打断。
-		private void markShutdownUnregistered() {
-			var bb = ByteBuffer.Allocate(8);
-			bb.WriteLong8(-1);
-			channelLock.lock();
-			try {
-				shutdownUnregistered = true;
-				try (var ignored = channel.lock()) {
-					for (int i = 0; i < agents.length; i++) {
-						mmap.position(i * 8);
-						mmap.put(bb.Bytes, 0, 8);
-					}
-				} catch (Throwable ex) {
-					logger.error("markShutdownUnregistered", ex);
+		public void awaitReady() throws IOException, InterruptedException {
+			var deadline = System.nanoTime()
+					+ TimeUnit.MILLISECONDS.toNanos(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
+			synchronized (controlLock) {
+				while (running) {
+					if (transportFailure != null)
+						throw transportFailure;
+					if (allConfirmed())
+						return;
+					var remaining = deadline - System.nanoTime();
+					if (remaining <= 0)
+						throw new SocketTimeoutException("External Daemon did not confirm Register and GlobalOn"
+								+ ", serverId=" + serverId);
+					TimeUnit.NANOSECONDS.timedWait(controlLock, remaining);
 				}
-			} finally {
-				channelLock.unlock();
+			}
+			throw new IOException("External Daemon transport stopped, serverId=" + serverId);
+		}
+
+		private boolean allConfirmed() {
+			if (!registered)
+				return false;
+			for (int i = 0; i < configurations.length; i++) {
+				var config = configurations[i];
+				if (config == null || confirmed[i] != config.reliableSerialNo)
+					return false;
+			}
+			return true;
+		}
+
+		private void sendOnce(Daemon.Command cmd) {
+			try {
+				Daemon.sendCommandOnce(udpSocket, daemonSocketAddress, cmd);
+			} catch (IOException e) {
+				logger.warn("ProcessDaemon UDP send failed, command={}", cmd.command(), e);
+			}
+		}
+
+		private void publish(boolean periodic) {
+			for (int i = 0; i < agents.length && running; i++) {
+				GlobalOn config;
+				synchronized (controlLock) {
+					config = configurations[i];
+					if (config != null && confirmed[i] == config.reliableSerialNo)
+						config = null;
+				}
+				if (periodic || config != null)
+					sendOnce(new Daemon.ActiveTime(instanceId, serverId, i, agents[i].getActiveTime()));
+				if (config != null)
+					sendOnce(config);
+			}
+		}
+
+		private void acknowledge(Daemon.CommonResult result) throws IOException {
+			synchronized (controlLock) {
+				if (registration.reliableSerialNo == result.reliableSerialNo) {
+					if (!registered) {
+						checkResult("Register", result);
+						registered = true;
+						controlLock.notifyAll();
+					}
+					return;
+				}
+				for (int i = 0; i < configurations.length; i++) {
+					var config = configurations[i];
+					if (config != null && config.reliableSerialNo == result.reliableSerialNo) {
+						if (confirmed[i] != result.reliableSerialNo) {
+							checkResult("GlobalOn index=" + i, result);
+							confirmed[i] = result.reliableSerialNo;
+							controlLock.notifyAll();
+						}
+						return;
+					}
+				}
+			}
+		}
+
+		private void checkResult(String command, Daemon.CommonResult result) throws IOException {
+			if (result.code != 0)
+				throw new IOException("External Daemon rejected " + command + ", serverId=" + serverId
+						+ ", code=" + result.code);
+		}
+
+		private void runTransport() {
+			try {
+				var nextReport = System.nanoTime();
+				long publishedVersion = -1;
+				while (running) {
+					var now = System.nanoTime();
+					var version = configurationVersion;
+					boolean periodic = now - nextReport >= 0;
+					if (periodic)
+						nextReport = now + TimeUnit.SECONDS.toNanos(1);
+					if (registered) {
+						if (periodic || publishedVersion != version) {
+							publish(periodic);
+							publishedVersion = version;
+						}
+					} else if (periodic) {
+						sendOnce(registration);
+					}
+					Daemon.Command cmd;
+					try {
+						cmd = Daemon.receiveCommand(udpSocket);
+					} catch (SocketTimeoutException ignored) {
+						continue;
+					} catch (RuntimeException e) {
+						logger.warn("ProcessDaemon received an invalid UDP command", e);
+						continue;
+					} catch (IOException e) {
+						if (udpSocket.isClosed())
+							throw e;
+						logger.warn("ProcessDaemon could not receive a UDP command", e);
+						continue;
+					}
+					if (!running || !daemonSocketAddress.equals(cmd.peer))
+						continue;
+					if (cmd instanceof Daemon.CommonResult result && result.instanceId == instanceId)
+						acknowledge(result);
+					else if (cmd instanceof Daemon.Release release && release.instanceId == instanceId
+							&& release.globalIndex >= 0 && release.globalIndex < agents.length)
+						// Release 仅唤醒本地检查，收到时可能已有新的 GCM 活动。
+						LockSupport.unpark(this);
+				}
+			} catch (Exception e) {
+				if (running) {
+					transportFailure = e instanceof IOException io ? io : new IOException("External Daemon UDP failed", e);
+					synchronized (controlLock) {
+						controlLock.notifyAll();
+					}
+					LockSupport.unpark(this);
+				}
 			}
 		}
 
@@ -160,85 +259,32 @@ public class AchillesHeelDaemon {
 		public void run() {
 			try {
 				while (running) {
-					Daemon.Command cmd;
-					try {
-						cmd = Daemon.receiveCommand(udpSocket);
-					} catch (SocketTimeoutException ex) {
-						cmd = null;
-					} catch (Throwable ex) {
-						// 坏报文不能触发外层的致命退出。
-						logger.error("ProcessDaemon.receiveCommand bad packet", ex);
-						cmd = null;
-					}
-					if (cmd != null) {
-						//noinspection SwitchStatementWithTooFewBranches
-						switch (cmd.command()) {
-						case Daemon.Release.Command:
-							var r = (Daemon.Release)cmd;
-							logger.info("receiveCommand {}", r.globalIndex);
-
-							if (r.globalIndex < 0 || r.globalIndex >= agents.length) {
-								logger.error("ProcessDaemon.receiveCommand Release bad globalIndex={}, agents.length={}",
-										r.globalIndex, agents.length);
-								break;
-							}
-
-							if (Reflect.inDebugMode) {
-								logger.warn("ProcessDaemon Release command skipped in debug mode, globalIndex={}",
-										r.globalIndex);
-								break;
-							}
-							try {
-								var agent = agents[r.globalIndex];
-								var config = agent.getConfig();
-								var rr = agent.checkReleaseTimeout(System.currentTimeMillis(), config.serverReleaseTimeout);
-								if (rr == GlobalAgentBase.CheckReleaseResult.Timeout) {
-									haltOnReleaseTimeout(r.globalIndex);
-								}
-								if (rr != GlobalAgentBase.CheckReleaseResult.Releasing) {
-									logger.warn("ProcessDaemon.startRelease ServerDaemonTimeout={}", config.serverDaemonTimeout);
-									agent.startRelease(zeze, null);
-								}
-							} catch (Throwable ex) {
-								logger.error("ProcessDaemon.handle Release globalIndex={}", r.globalIndex, ex);
-							}
-							break;
-						}
-					}
-
-					var now = System.currentTimeMillis();
-					for (int i = 0; i < agents.length; i++) {
+					var failure = transportFailure;
+					if (failure != null)
+						throw failure;
+					for (int i = 0; i < agents.length && running; i++) {
 						try {
 							var agent = agents[i];
 							var config = agent.getConfig();
-
-							// 此调用也收尾已完成的Release，不能仅在收到Release命令时执行。
-							var rr = agent.checkReleaseTimeout(now, config.serverReleaseTimeout);
+							var rr = agent.checkReleaseTimeout(System.currentTimeMillis(), config.serverReleaseTimeout);
 							if (rr == GlobalAgentBase.CheckReleaseResult.Timeout)
 								haltOnReleaseTimeout(i);
-							var idle = now - agent.getActiveTime();
 
-							// 外部Daemon失联时，本地仍须按时启动释放；优先级高于保活，
-							// 避免 keepAlive 异常（如 Raft pending 满）阻断 startRelease。
-							if (idle > config.serverDaemonTimeout && !Reflect.inDebugMode) {
-								if (rr != GlobalAgentBase.CheckReleaseResult.Releasing) {
-									logger.warn("ProcessDaemon.local fallback startRelease, daemon unreachable. "
-											+ "idle={} > serverDaemonTimeout={}", idle, config.serverDaemonTimeout);
-									agent.startRelease(zeze, null);
-								}
+							// 使用锁释放检查后的最新活动，覆盖 Release 迟到和外部 Daemon 失联。
+							var idle = System.currentTimeMillis() - agent.getActiveTime();
+							if (idle > config.serverDaemonTimeout && !Reflect.inDebugMode
+									&& rr != GlobalAgentBase.CheckReleaseResult.Releasing) {
+								logger.warn("ProcessDaemon startRelease globalIndex={}, idle={} > serverDaemonTimeout={}",
+										i, idle, config.serverDaemonTimeout);
+								agent.startRelease(zeze, null);
 							}
-
-							if (idle > config.serverKeepAliveIdleTimeout) {
-								try {
-									agent.keepAlive();
-								} catch (Throwable ex) {
-									logger.error("ProcessDaemon.keepAlive globalIndex={}", i, ex);
-								}
-							}
+							if (idle > config.serverKeepAliveIdleTimeout)
+								agent.keepAlive();
 						} catch (Throwable ex) {
 							logger.error("ProcessDaemon.check globalIndex={}", i, ex);
 						}
 					}
+					LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200));
 				}
 			} catch (Throwable ex) {
 				logger.fatal("ProcessDaemon.AchillesHeelDaemon ", ex);
@@ -255,32 +301,52 @@ public class AchillesHeelDaemon {
 			haltAfterCheckpoint(123123);
 		}
 
-		public void stopAndJoin() {
-			markShutdownUnregistered();
+		private boolean unregister() {
+			var request = new Daemon.Unregister(instanceId, serverId);
+			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+			var nextSend = System.nanoTime();
+			while (System.nanoTime() - deadline < 0) {
+				var now = System.nanoTime();
+				if (now - nextSend >= 0) {
+					nextSend = now + TimeUnit.MILLISECONDS.toNanos(400);
+					sendOnce(request);
+				}
+				try {
+					var cmd = Daemon.receiveCommand(udpSocket);
+					if (cmd instanceof Daemon.CommonResult result && daemonSocketAddress.equals(cmd.peer)
+							&& result.instanceId == instanceId && result.reliableSerialNo == request.reliableSerialNo)
+						return result.code == 0;
+				} catch (SocketTimeoutException ignored) {
+					// 按发送周期重试，直到停机等待期限。
+				} catch (IOException | RuntimeException e) {
+					logger.warn("ProcessDaemon unregister reply failed", e);
+				}
+			}
+			return false;
+		}
+
+		public synchronized void stopAndJoin() {
 			running = false;
-			try {
-				join();
-			} catch (Exception e) {
-				logger.error("ProcessDaemon.join", e);
+			synchronized (controlLock) {
+				controlLock.notifyAll();
 			}
+			LockSupport.unpark(this);
 			try {
-				channel.close();
-			} catch (Exception e) {
-				logger.error("Channel.close", e);
-			}
-			try {
-				raf.close();
-			} catch (Exception e) {
-				logger.error("File.close", e);
-			}
-			try {
-				udpSocket.close();
-			} catch (Exception e) {
-				logger.error("UdpSocket.close", e);
-			}
-			try {
-				Files.delete(Path.of(fileName));
-			} catch (Exception ignored) {
+				if (!udpSocket.isClosed()) {
+					try {
+						// 等 UDP 线程交出接收权。即使本地检查仍卡住，也可以注销。
+						transport.join();
+						if (!unregister())
+							logger.warn("External Daemon did not confirm unregister, serverId={}", serverId);
+					} finally {
+						udpSocket.close();
+					}
+				}
+				if (Thread.currentThread() != this)
+					join();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				logger.warn("ProcessDaemon.join interrupted", e);
 			}
 		}
 	}

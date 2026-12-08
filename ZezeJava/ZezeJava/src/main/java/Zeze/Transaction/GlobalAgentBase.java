@@ -41,10 +41,6 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 
 	public final void setActiveTime(long value) {
 		activeTime = value;
-		// 停机窗口内 daemon 可能已置空，跳过上报。
-		var daemon = zeze.getAchillesHeelDaemon();
-		if (daemon != null)
-			daemon.setProcessDaemonActiveTime(this, value);
 	}
 
 	public boolean isReleasing() {

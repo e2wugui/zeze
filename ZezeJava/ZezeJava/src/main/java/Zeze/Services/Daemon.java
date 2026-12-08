@@ -1,20 +1,16 @@
 package Zeze.Services;
 
-import java.util.Objects;
-import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
-import java.nio.MappedByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Objects;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -31,11 +27,12 @@ import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 看门狗守护进程：监管一个子进程（游戏服务器），经UDP接收子进程注册，按mmap中的
- * 活跃时间戳超时发送Release或销毁子进程并重启；收到死锁报告立即销毁重启。
+ * 看门狗守护进程：监管一个子进程（游戏服务器），经 UDP 接收子进程注册和
+ * 活跃时间戳，超时发送 Release 或销毁子进程并重启；收到死锁报告立即销毁重启。
  */
 public class Daemon {
 	public static final String propertyNamePort = "Zeze.ProcessDaemon.Port";
+	public static final String propertyNameInstanceId = "Zeze.ProcessDaemon.InstanceId";
 	public static final String propertyNameClearInUse = "Zeze.Database.ClearInUse";
 	private static final Logger logger = LogManager.getLogger(Daemon.class);
 
@@ -43,6 +40,7 @@ public class Daemon {
 	private static final LongConcurrentHashMap<Monitor> monitors = new LongConcurrentHashMap<>();
 	private static @Nullable DatagramSocket udpSocket;
 	private static volatile @Nullable Process subprocess;
+	private static long childInstanceId; // 主循环使用，每次启动子进程前更新。
 
 	private static final LongConcurrentHashMap<PendingPacket> pendings = new LongConcurrentHashMap<>();
 	private static final FastLock pendingsLock = new FastLock();
@@ -64,6 +62,7 @@ public class Daemon {
 
 		try {
 			var restart = false;
+			var instanceIds = new SecureRandom();
 			while (true) {
 				var command = new ArrayList<String>();
 				Collections.addAll(command, args);
@@ -71,13 +70,18 @@ public class Daemon {
 					command.add(1, "-D" + propertyNameClearInUse + "=true");
 				command.add(1, "-D" + propertyNamePort + "=" + udpSocket.getLocalPort());
 
+				do
+					childInstanceId = instanceIds.nextLong();
+				while (childInstanceId == 0);
+				command.add(1, "-D" + propertyNameInstanceId + "=" + childInstanceId);
+
 				var pb = new ProcessBuilder(command);
 				pb.inheritIO();
 
 				subprocess = pb.start();
 				var startTime = System.currentTimeMillis();
 				var exitCode = mainRun();
-				// Monitor 是非 daemon 线程，正常退出也须停止并回收 mmap 资源。
+				// Monitor 是非 daemon 线程，正常退出也须停止。
 				joinMonitors();
 				if (exitCode == 0)
 					break;
@@ -113,73 +117,8 @@ public class Daemon {
 					// 坏报文仅丢弃，避免输入错误终止守护进程。
 					logger.error("Daemon.receiveCommand bad packet", ex);
 				}
-				if (cmd != null) {
-					// 非注册命令仅接受已注册对端；Register 无凭据，此校验不能防止抢先注册。
-					if (cmd.command() != Register.Command && !isRegisteredPeer(Objects.requireNonNull(cmd.peer))) {
-						logger.error("Command {} rejected: unregistered peer={}", cmd.command(), cmd.peer);
-					} else
-					switch (cmd.command()) {
-					case Register.Command:
-						var reg = (Register)cmd;
-						var code = 0;
-						if (!isValidRegister(reg)) {
-							logger.error("Register rejected: serverId={} globalCount={} mmap={}",
-									reg.serverId, reg.globalCount, reg.mmapFileName);
-							code = 2;
-						} else if (monitors.containsKey(reg.serverId))
-							code = 1;
-						else {
-							try {
-								var monitor = new Monitor(reg);
-								monitors.put(reg.serverId, monitor);
-								monitor.start();
-							} catch (Throwable ex) {
-								// mmap 可能在校验后失效，拒绝注册并保持守护循环。
-								logger.error("Register monitor failed", ex);
-								code = 2;
-							}
-						}
-						sendCommand(udpSocket, Objects.requireNonNull(cmd.peer), new CommonResult(reg.reliableSerialNo, code));
-						logger.info("Register! Server={} code={}", reg.serverId, code);
-						break;
-
-					case GlobalOn.Command:
-						var on = (GlobalOn)cmd;
-						code = 0;
-						var monitor = monitors.get(on.serverId);
-						if (monitor != null && !monitor.peerSocketAddress.equals(on.peer)) {
-							// 配置须来自对应 serverId 的注册对端，防止跨 Server 改写。
-							logger.error("GlobalOn rejected: serverId={} peer={} registered={}",
-									on.serverId, on.peer, monitor.peerSocketAddress);
-							code = 1;
-						} else if (monitor != null) {
-							if (on.globalIndex < 0 || on.globalIndex >= monitor.globalConfigs.length()) {
-								logger.error("GlobalOn bad globalIndex={}, count={}",
-										on.globalIndex, monitor.globalConfigs.length());
-								code = 2;
-							} else {
-								monitor.setConfig(on.globalIndex, on.globalConfig);
-								logger.info("GlobalOn! Server={} ServerDaemonTimeout={} ServerReleaseTimeout={}",
-										on.serverId, on.globalConfig.serverDaemonTimeout, on.globalConfig.serverReleaseTimeout);
-							}
-						} else {
-							logger.warn("GlobalOn! not found serverId={} ServerDaemonTimeout={} ServerReleaseTimeout={}",
-									on.serverId, on.globalConfig.serverDaemonTimeout, on.globalConfig.serverReleaseTimeout);
-							code = 1;
-						}
-						sendCommand(udpSocket, Objects.requireNonNull(cmd.peer), new CommonResult(on.reliableSerialNo, code));
-						break;
-
-					case DeadlockReport.Command:
-						if (!isRegisteredPeer(Objects.requireNonNull(cmd.peer))) {
-							logger.error("DeadlockReport rejected: peer={}", cmd.peer);
-							break;
-						}
-						logger.warn("deadlock report");
-						destroySubprocess();
-						break;
-					}
-				}
+				if (cmd instanceof ServerCommand serverCommand)
+					handleServerCommand(serverCommand, Objects.requireNonNull(udpSocket));
 				// Monitor 可能已销毁并清空子进程引用，返回非零以触发重启。
 				var subprocess = Daemon.subprocess;
 				if (subprocess == null || subprocess.waitFor(0, TimeUnit.MILLISECONDS))
@@ -192,33 +131,63 @@ public class Daemon {
 		}
 	}
 
-	// 注册文件须为临时目录下 zeze*.mmap，且尺寸为 globalCount * 8；退出时会删除。
-	// 限制 globalCount 防止过量映射，路径/文件校验异常均拒绝注册。
-	private static boolean isValidRegister(Register reg) {
-		try {
-			if (reg.globalCount <= 0 || reg.globalCount > 1024)
-				return false;
-			var fileName = Path.of(Objects.requireNonNull(reg.mmapFileName));
-			if (!Files.isRegularFile(fileName))
-				return false;
-			var parent = fileName.getParent();
-			if (parent == null || !parent.equals(Path.of(System.getProperty("java.io.tmpdir"))))
-				return false;
-			var name = fileName.getFileName().toString();
-			if (!name.startsWith("zeze") || !name.endsWith(".mmap"))
-				return false;
-			return Files.size(fileName) == (long)reg.globalCount * 8;
-		} catch (RuntimeException | IOException e) {
-			return false;
+	private static void handleServerCommand(ServerCommand cmd, DatagramSocket socket) throws InterruptedException {
+		if (cmd.instanceId == 0 || cmd.instanceId != childInstanceId)
+			return;
+		var peer = Objects.requireNonNull(cmd.peer);
+		var monitor = monitors.get(cmd.serverId);
+		if (cmd instanceof Register reg) {
+			if (reg.globalCount <= 0 || reg.globalCount > 1024) {
+				reply(socket, reg, 2);
+				return;
+			}
+			if (monitor == null) {
+				monitor = new Monitor(reg);
+				monitors.put(reg.serverId, monitor);
+				monitor.start();
+			} else if (!monitor.peerSocketAddress.equals(peer) || reg.globalCount != monitor.slots.length()) {
+				reply(socket, reg, 1);
+				return;
+			}
+			// 重发注册只补应答，不能清空现有状态或恢复已注销的监管。
+			reply(socket, reg, 0);
+			return;
+		}
+
+		// GlobalOn 可能先于 Register 到达。此时由原请求重发机制补发 GlobalOn。
+		if (monitor == null || !monitor.peerSocketAddress.equals(peer))
+			return;
+		if (cmd instanceof Unregister) {
+			reply(socket, cmd, monitor.unregister() ? 0 : 1);
+			return;
+		}
+		if (monitor.unregistered)
+			return;
+
+		if (cmd instanceof GlobalOn on) {
+			if (!monitor.validIndex(on.globalIndex) || on.activeTime <= 0) {
+				reply(socket, on, 2);
+				return;
+			}
+			monitor.configure(on);
+			reply(socket, on, 0);
+		} else if (cmd instanceof ActiveTime report) {
+			if (monitor.validIndex(report.globalIndex))
+				monitor.report(report);
+		} else if (cmd instanceof DeadlockReport) {
+			logger.warn("deadlock report");
+			destroySubprocess();
 		}
 	}
 
-	private static boolean isRegisteredPeer(SocketAddress peer) {
-		for (var monitor : monitors) {
-			if (monitor.peerSocketAddress.equals(peer))
-				return true;
+	private static void reply(DatagramSocket socket, ServerCommand request, int code) {
+		try {
+			sendCommand(socket, Objects.requireNonNull(request.peer),
+					new CommonResult(request.reliableSerialNo, request.instanceId, code));
+		} catch (IOException e) {
+			// 请求会重发，单次应答失败不影响守护循环。
+			logger.warn("Daemon command reply failed, command={}", request.command(), e);
 		}
-		return false;
 	}
 
 	private static void fatalExit() {
@@ -318,21 +287,20 @@ public class Daemon {
 	private static final class PendingPacket {
 		public final DatagramSocket socket;
 		public final DatagramPacket packet;
+		public final long instanceId;
 		public long sendTime = System.currentTimeMillis();
 
-		public PendingPacket(DatagramSocket socket, DatagramPacket packet) {
+		public PendingPacket(DatagramSocket socket, DatagramPacket packet, long instanceId) {
 			this.socket = socket;
 			this.packet = packet;
+			this.instanceId = instanceId;
 		}
 	}
 
 	public static void sendCommand(DatagramSocket socket, SocketAddress peer, Command cmd) throws IOException {
-		var bb = ByteBuffer.Allocate(5);
-		bb.WriteInt(cmd.command());
-		cmd.encode(bb);
-		var p = new DatagramPacket(bb.Bytes, 0, bb.WriteIndex, peer);
+		var p = encodeCommand(peer, cmd);
 		if (cmd.isRequest()) {
-			if (pendings.putIfAbsent(cmd.reliableSerialNo, new PendingPacket(socket, p)) != null)
+			if (pendings.putIfAbsent(cmd.reliableSerialNo, new PendingPacket(socket, p, ((ServerCommand)cmd).instanceId)) != null)
 				throw new IllegalStateException("Duplicate ReliableSerialNo=" + cmd.reliableSerialNo);
 
 			if (timer == null) {
@@ -365,6 +333,18 @@ public class Daemon {
 		socket.send(p);
 	}
 
+	/** 由调用者负责重发和校验应答。 */
+	public static void sendCommandOnce(DatagramSocket socket, SocketAddress peer, Command cmd) throws IOException {
+		socket.send(encodeCommand(peer, cmd));
+	}
+
+	private static DatagramPacket encodeCommand(SocketAddress peer, Command cmd) {
+		var bb = ByteBuffer.Allocate(5);
+		bb.WriteInt(cmd.command());
+		cmd.encode(bb);
+		return new DatagramPacket(bb.Bytes, 0, bb.WriteIndex, peer);
+	}
+
 	public static Command receiveCommand(DatagramSocket socket) throws IOException {
 		var buf = new byte[1024];
 		var p = new DatagramPacket(buf, buf.length);
@@ -386,15 +366,24 @@ public class Daemon {
 		case Release.Command:
 			cmd = new Release(bb, p.getSocketAddress());
 			break;
+		case ActiveTime.Command:
+			cmd = new ActiveTime(bb, p.getSocketAddress());
+			break;
+		case Unregister.Command:
+			cmd = new Unregister(bb, p.getSocketAddress());
+			break;
 		case DeadlockReport.Command:
 			cmd = new DeadlockReport(bb, p.getSocketAddress());
 			break;
 		default:
 			throw new UnsupportedOperationException("Unknown Command =" + c);
 		}
-		if (cmd instanceof CommonResult && cmd.reliableSerialNo != 0) {
+		if (!bb.isEmpty())
+			throw new IOException("Trailing bytes in Daemon command " + c);
+		if (cmd instanceof CommonResult result && cmd.reliableSerialNo != 0) {
 			var pending = pendings.get(cmd.reliableSerialNo);
 			if (pending != null && pending.socket == socket
+					&& pending.instanceId == result.instanceId
 					&& pending.packet.getSocketAddress().equals(cmd.peer))
 				pendings.remove(cmd.reliableSerialNo, pending);
 		}
@@ -402,107 +391,90 @@ public class Daemon {
 	}
 
 	private static class Monitor extends Thread {
+		private record Slot(@Nullable AchillesHeelConfig config, long activeTime, long configSerial) {
+		}
+
 		private final SocketAddress peerSocketAddress;
-		private final AtomicReferenceArray<@Nullable AchillesHeelConfig> globalConfigs;
-		private final String fileName;
-		private final RandomAccessFile raf;
-		private final FileChannel channel;
-		private final FastLock channelLock = new FastLock();
-		private final MappedByteBuffer mmap;
+		private final long instanceId;
+		private final AtomicReferenceArray<@Nullable Slot> slots;
+		private volatile boolean unregistered;
 		private volatile boolean running = true;
+		private boolean expiring; // 在 Monitor 锁下与注销决定强杀先后。
 
-		public Monitor(Register reg) throws Exception {
+		public Monitor(Register reg) {
 			peerSocketAddress = Objects.requireNonNull(reg.peer);
-			globalConfigs = new AtomicReferenceArray<>(reg.globalCount);
-			fileName = Objects.requireNonNull(reg.mmapFileName);
-			var tmpRaf = new RandomAccessFile(new File(Objects.requireNonNull(fileName)), "rw");
-			try {
-				var tmpChannel = tmpRaf.getChannel();
-				// 校验与映射间文件可能变化，构造时须再次核对尺寸。
-				var size = tmpChannel.size();
-				if (size != (long)reg.globalCount * 8)
-					throw new IOException("mmap size mismatch: " + size + " != " + ((long)reg.globalCount * 8));
-				mmap = tmpChannel.map(FileChannel.MapMode.READ_WRITE, 0, size);
-				raf = tmpRaf;
-				channel = tmpChannel;
-			} catch (Exception e) {
-				try {
-					tmpRaf.close(); // 连带关闭channel
-				} catch (Exception ignored) {
-				}
-				throw e;
+			instanceId = reg.instanceId;
+			slots = new AtomicReferenceArray<>(reg.globalCount);
+		}
+
+		public boolean validIndex(int index) {
+			return index >= 0 && index < slots.length();
+		}
+
+		// 只有接收循环写入，Monitor 读取配置与时间戳的一致快照。
+		public synchronized void configure(GlobalOn on) {
+			var slot = slots.get(on.globalIndex);
+			if (slot == null || on.reliableSerialNo > slot.configSerial) {
+				var activeTime = slot == null ? on.activeTime : Math.max(slot.activeTime, on.activeTime);
+				slots.set(on.globalIndex, new Slot(on.globalConfig, activeTime, on.reliableSerialNo));
 			}
 		}
 
-		public @Nullable AchillesHeelConfig getConfig(int index) {
-			return globalConfigs.get(index);
+		public synchronized void report(ActiveTime report) {
+			var slot = slots.get(report.globalIndex);
+			if (slot == null) {
+				if (report.activeTime > 0)
+					slots.set(report.globalIndex, new Slot(null, report.activeTime, 0));
+			} else if (report.activeTime > slot.activeTime)
+				slots.set(report.globalIndex, new Slot(slot.config, report.activeTime, slot.configSerial));
 		}
 
-		public void setConfig(int index, AchillesHeelConfig config) {
-			globalConfigs.set(index, config);
+		public synchronized boolean unregister() {
+			if (expiring)
+				return false;
+			unregistered = true;
+			return true;
 		}
 
-		// 映射容量不足时返回 null，跳过本轮并重试。
-		private @Nullable ByteBuffer copyMMap() throws IOException {
-			channelLock.lock();
-			try {
-				// Channel.lock 对同一个进程不能并发。
-				var lock = channel.lock();
-				try {
-					var copy = new byte[globalConfigs.length() * 8];
-					mmap.position(0);
-					if (mmap.remaining() < copy.length) {
-						logger.error("Monitor.copyMMap truncated: remaining={}, expect={}",
-								mmap.remaining(), copy.length);
-						return null;
-					}
-					mmap.get(copy, 0, copy.length);
-					return ByteBuffer.Wrap(copy);
-				} finally {
-					lock.release();
-				}
-			} finally {
-				channelLock.unlock();
-			}
+		private synchronized @Nullable Slot beginExpiration(int index, long now) {
+			var slot = slots.get(index);
+			if (unregistered || slot == null || slot.config == null
+					|| now - slot.activeTime <= slot.config.serverReleaseTimeout)
+				return null;
+			expiring = true;
+			return slot;
 		}
 
 		@Override
 		public void run() {
 			try {
-				while (running) {
-					var bb = copyMMap();
-					if (bb == null) {
-						//noinspection BusyWait
-						Thread.sleep(1000);
-						continue;
-					}
+				while (running && !unregistered) {
 					var now = System.currentTimeMillis();
-					for (int i = 0; i < globalConfigs.length(); ++i) {
-						var activeTime = bb.ReadLong8();
-						var config = getConfig(i);
-						if (config == null)
+					for (int i = 0; i < slots.length() && !unregistered; i++) {
+						var slot = slots.get(i);
+						if (slot == null || slot.config == null)
 							continue;
-						if (activeTime < 0)
-							// 负时间戳表示已注销；终检点和关库可能较慢，不再触发 Release 或强杀。
-							continue;
-
-						var idle = now - activeTime;
-						if (idle > config.serverReleaseTimeout) {
-							logger.info("destroySubprocess {} - {} > {}", now, activeTime, config.serverReleaseTimeout);
+						var idle = now - slot.activeTime;
+						if (idle > slot.config.serverReleaseTimeout) {
+							var expired = beginExpiration(i, now);
+							if (expired == null || expired.config == null)
+								continue;
+							logger.info("destroySubprocess {} - {} > {}", now, expired.activeTime,
+									expired.config.serverReleaseTimeout);
 							destroySubprocess(true);
-						} else if (idle > config.serverDaemonTimeout) {
-							logger.info("sendCommand Release-{} {} - {} > {}", i, now, activeTime, config.serverDaemonTimeout);
-							// UDP 可能丢包，逐轮重发 Release，Server 须幂等处理。
+							return;
+						}
+						if (idle > slot.config.serverDaemonTimeout) {
+							logger.info("sendCommand Release-{} {} - {} > {}", i, now, slot.activeTime,
+									slot.config.serverDaemonTimeout);
 							try {
-								sendCommand(Objects.requireNonNull(udpSocket), peerSocketAddress, new Release(i));
+								sendCommand(Objects.requireNonNull(udpSocket), peerSocketAddress,
+										new Release(instanceId, i));
 							} catch (IOException e) {
-								// Release 会在下一轮重发，单次发送失败不终止监控。
 								logger.warn("sendCommand Release-{} failed, skip this round.", i, e);
 							}
 						}
 					}
-					// 每轮扫描只等待一次，避免周期随 GCM 数量增长。
-					//noinspection BusyWait
 					Thread.sleep(1000);
 				}
 			} catch (Throwable ex) {
@@ -513,22 +485,7 @@ public class Daemon {
 
 		public void stopAndJoin() throws InterruptedException {
 			running = false;
-			if (Thread.currentThread() != this) // 销毁路径可能由当前 Monitor 发起，不能 join 自己。
-				join();
-			try {
-				channel.close();
-			} catch (Exception e) {
-				logger.error("Channel.close", e);
-			}
-			try {
-				raf.close();
-			} catch (Exception e) {
-				logger.error("File.close", e);
-			}
-			try {
-				Files.delete(Path.of(fileName));
-			} catch (Exception ignored) {
-			}
+			join();
 		}
 	}
 
@@ -545,11 +502,17 @@ public class Daemon {
 			return isRequest;
 		}
 
-		public void setReliableSerialNo() {
-			do
-				reliableSerialNo = seed.incrementAndGet();
-			while (reliableSerialNo == 0);
+		protected void setReliableSerialNo() {
+			reliableSerialNo = nextSerialNo();
 			isRequest = true;
+		}
+
+		protected static long nextSerialNo() {
+			long serialNo;
+			do
+				serialNo = seed.incrementAndGet();
+			while (serialNo == 0);
+			return serialNo;
 		}
 
 		@Override
@@ -581,22 +544,51 @@ public class Daemon {
 		}
 	}
 
-	public static class Register extends Command {
-		public static final int Command = 0;
+	private abstract static class InstanceCommand extends Command {
+		public long instanceId;
 
+		@Override
+		public void encode(ByteBuffer bb) {
+			super.encode(bb);
+			bb.WriteLong8(instanceId);
+		}
+
+		@Override
+		public void decode(IByteBuffer bb) {
+			super.decode(bb);
+			instanceId = bb.ReadLong8();
+		}
+	}
+
+	private abstract static class ServerCommand extends InstanceCommand {
 		public int serverId;
-		public int globalCount;
-		public @Nullable String mmapFileName;
 
-		public Register(int serverId, int c, String name) {
+		@Override
+		public void encode(ByteBuffer bb) {
+			super.encode(bb);
+			bb.WriteInt(serverId);
+		}
+
+		@Override
+		public void decode(IByteBuffer bb) {
+			super.decode(bb);
+			serverId = bb.ReadInt();
+		}
+	}
+
+	public static class Register extends ServerCommand {
+		public static final int Command = 0;
+		public int globalCount;
+
+		public Register(long instanceId, int serverId, int globalCount) {
+			this.instanceId = instanceId;
 			this.serverId = serverId;
-			globalCount = c;
-			mmapFileName = name;
+			this.globalCount = globalCount;
 			setReliableSerialNo();
 		}
 
 		public Register(ByteBuffer bb, SocketAddress peer) {
-			this.decode(bb);
+			decode(bb);
 			this.peer = peer;
 		}
 
@@ -608,37 +600,34 @@ public class Daemon {
 		@Override
 		public void encode(ByteBuffer bb) {
 			super.encode(bb);
-			bb.WriteInt(serverId);
 			bb.WriteInt(globalCount);
-			bb.WriteString(mmapFileName);
 		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
 			super.decode(bb);
-			serverId = bb.ReadInt();
 			globalCount = bb.ReadInt();
-			mmapFileName = bb.ReadString();
 		}
 	}
 
-	public static class GlobalOn extends Command {
+	public static class GlobalOn extends ServerCommand {
 		public static final int Command = 1;
-
-		public int serverId;
 		public int globalIndex;
+		public long activeTime;
 		public final AchillesHeelConfig globalConfig = new AchillesHeelConfig();
 
-		public GlobalOn(int serverId, int index, int server, int release) {
+		public GlobalOn(long instanceId, int serverId, int index, long activeTime, int server, int release) {
+			this.instanceId = instanceId;
 			this.serverId = serverId;
 			globalIndex = index;
+			this.activeTime = activeTime;
 			globalConfig.serverDaemonTimeout = server;
 			globalConfig.serverReleaseTimeout = release;
 			setReliableSerialNo();
 		}
 
 		public GlobalOn(ByteBuffer bb, SocketAddress peer) {
-			this.decode(bb);
+			decode(bb);
 			this.peer = peer;
 		}
 
@@ -650,27 +639,28 @@ public class Daemon {
 		@Override
 		public void encode(ByteBuffer bb) {
 			super.encode(bb);
-			bb.WriteInt(serverId);
 			bb.WriteInt(globalIndex);
+			bb.WriteLong8(activeTime);
 			globalConfig.encode(bb);
 		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
 			super.decode(bb);
-			serverId = bb.ReadInt();
 			globalIndex = bb.ReadInt();
+			activeTime = bb.ReadLong8();
 			globalConfig.decode(bb);
 		}
 	}
 
-	public static class CommonResult extends Command {
+	public static class CommonResult extends InstanceCommand {
 		public static final int Command = 2;
 
 		public int code;
 
-		public CommonResult(long serial, int code) {
+		public CommonResult(long serial, long instanceId, int code) {
 			reliableSerialNo = serial;
+			this.instanceId = instanceId;
 			this.code = code;
 		}
 
@@ -697,12 +687,13 @@ public class Daemon {
 		}
 	}
 
-	public static class Release extends Command {
+	public static class Release extends InstanceCommand {
 		public static final int Command = 3;
 
 		public int globalIndex;
 
-		public Release(int index) {
+		public Release(long instanceId, int index) {
+			this.instanceId = instanceId;
 			globalIndex = index;
 		}
 
@@ -729,14 +720,39 @@ public class Daemon {
 		}
 	}
 
-	public static class DeadlockReport extends Command {
+	public static class DeadlockReport extends ServerCommand {
 		public static final int Command = 4;
 
-		public DeadlockReport() {
+		public DeadlockReport(long instanceId, int serverId) {
+			this.instanceId = instanceId;
+			this.serverId = serverId;
 		}
 
 		public DeadlockReport(ByteBuffer bb, SocketAddress peer) {
-			this.decode(bb);
+			decode(bb);
+			this.peer = peer;
+		}
+
+		@Override
+		public int command() {
+			return Command;
+		}
+	}
+
+	public static class ActiveTime extends ServerCommand {
+		public static final int Command = 5;
+		public int globalIndex;
+		public long activeTime;
+
+		public ActiveTime(long instanceId, int serverId, int globalIndex, long activeTime) {
+			this.instanceId = instanceId;
+			this.serverId = serverId;
+			this.globalIndex = globalIndex;
+			this.activeTime = activeTime;
+		}
+
+		public ActiveTime(ByteBuffer bb, SocketAddress peer) {
+			decode(bb);
 			this.peer = peer;
 		}
 
@@ -748,11 +764,37 @@ public class Daemon {
 		@Override
 		public void encode(ByteBuffer bb) {
 			super.encode(bb);
+			bb.WriteInt(globalIndex);
+			bb.WriteLong8(activeTime);
 		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
 			super.decode(bb);
+			globalIndex = bb.ReadInt();
+			activeTime = bb.ReadLong8();
 		}
 	}
+
+	public static class Unregister extends ServerCommand {
+		public static final int Command = 6;
+
+		public Unregister(long instanceId, int serverId) {
+			this.instanceId = instanceId;
+			this.serverId = serverId;
+			// 停机调用方有界重发并等待应答，避免依赖业务调度器。
+			reliableSerialNo = nextSerialNo();
+		}
+
+		public Unregister(ByteBuffer bb, SocketAddress peer) {
+			decode(bb);
+			this.peer = peer;
+		}
+
+		@Override
+		public int command() {
+			return Command;
+		}
+	}
+
 }

@@ -28,7 +28,7 @@ public class TestDaemonReliableReply {
 
 	private static Daemon.GlobalOn sendPending(DatagramSocket source, DatagramSocket peer) throws Exception {
 		Task.tryInitThreadPool();
-		var request = new Daemon.GlobalOn(1, 0, 8_000, 60_000);
+		var request = new Daemon.GlobalOn(55, 1, 0, System.currentTimeMillis(), 8_000, 60_000);
 		Daemon.sendCommand(source, peer.getLocalSocketAddress(), request);
 		peer.receive(new DatagramPacket(new byte[1024], 1024));
 		assertNotNull(pendings().get(request.reliableSerialNo));
@@ -42,10 +42,11 @@ public class TestDaemonReliableReply {
 			try {
 				Daemon.Command reply;
 				if (mode == 0) {
-					reply = new Daemon.Release(0);
+					reply = new Daemon.Release(request.instanceId, 0);
 					reply.reliableSerialNo = request.reliableSerialNo;
 				} else
-					reply = new Daemon.CommonResult(request.reliableSerialNo, 0);
+					reply = new Daemon.CommonResult(request.reliableSerialNo,
+						mode == 3 ? request.instanceId - 1 : request.instanceId, 0);
 				var sender = mode == 1 ? foreign : peer;
 				var receiver = mode == 2 ? otherReceiver : source;
 				Daemon.sendCommand(sender, receiver.getLocalSocketAddress(), reply);
@@ -74,12 +75,17 @@ public class TestDaemonReliableReply {
 	}
 
 	@Test
+	public void replyFromOldInstanceDoesNotAcknowledge() throws Exception {
+		checkUnrelatedPacket(3);
+	}
+
+	@Test
 	public void matchingReplyRemovesOnlyItsOwnPending() throws Exception {
 		try (var source = socket(); var peer = socket()) {
 			var request = sendPending(source, peer);
 			var other = sendPending(source, peer);
 			try {
-				Daemon.sendCommand(peer, source.getLocalSocketAddress(), new Daemon.CommonResult(request.reliableSerialNo, 0));
+				Daemon.sendCommand(peer, source.getLocalSocketAddress(), new Daemon.CommonResult(request.reliableSerialNo, request.instanceId, 0));
 				var reply = (Daemon.CommonResult)Daemon.receiveCommand(source);
 				assertEquals(request.reliableSerialNo, reply.reliableSerialNo);
 				assertNull(pendings().get(request.reliableSerialNo));
