@@ -289,9 +289,7 @@ JDBC 连接池配置（MySQL、SQLServer、PostgreSQL 等使用）。未指定�
     CacheMaxLruInitialCapacity="100000"
     CacheCleanPeriodWhenExceedCapacity="1000"
     CheckpointWhenCommit="false"
-    DatabaseName=""
-    DatabaseOldName=""
-    DatabaseOldMode=""/>
+    DatabaseName=""/>
 ```
 
 ### TableConf 属性详解
@@ -331,10 +329,6 @@ LRU 热点集合创建间隔（毫秒）。默认 10000。
 #### DatabaseName
 
 指定表所属的数据库名称。空字符串表示默认数据库。
-
-#### DatabaseOldName / DatabaseOldMode
-
-旧数据库配置，用于数据迁移场景。启用后，新库中查不到的数据会自动从旧库读取并导入。
 
 ## ServiceConf
 

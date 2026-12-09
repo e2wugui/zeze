@@ -42,7 +42,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	private @Nullable AutoKey autoKey;
 	private volatile @Nullable TableCache<K, V> cache;
 	private volatile @Nullable Storage<K, V> storage;
-	private Database.@Nullable Table oldTable;
 
 	public TableX(int id, String name) {
 		super(id, name);
@@ -81,11 +80,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		return storage;
 	}
 
-	@Override
-	final Database.@Nullable Table getOldTable() {
-		return oldTable;
-	}
-
 	public int keyOffsetInRawKey() {
 		var s = storage;
 		return s != null ? s.getDatabaseTable().keyOffsetInRawKey() : 0;
@@ -106,31 +100,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	final @Nullable V findInStorage(K key) {
 		ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.STORAGE_GET).increment();
 		return requireDatabaseTable().find(this, key);
-	}
-
-	private void migrateOldRecord(Storage<K, V> destination, K key, V value) {
-		var target = destination.getDatabaseTable();
-		try (var transaction = target.getDatabase().beginTransaction()) {
-			try {
-				if (isRelationalMapping() && target.getDatabase() instanceof DatabaseRelationalMapping) {
-					var sqlValue = encodeSqlValue(value);
-					assert sqlValue != null;
-					target.replace(transaction, encodeSqlKey(key), sqlValue);
-				} else
-					target.replace(transaction, encodeKey(key), ByteBuffer.encode(value));
-				transaction.commit();
-			} catch (Throwable failure) {
-				try {
-					transaction.rollback();
-				} catch (Throwable rollbackFailure) {
-					if (failure != rollbackFailure)
-						failure.addSuppressed(rollbackFailure);
-				}
-				throw failure;
-			}
-		} catch (Exception e) {
-			throw new RuntimeException("migrate old record failed: " + this + " " + key, e);
-		}
 	}
 
 	public @Nullable Supplier<ArrayList<TableX<K, V>>> getSimulateTables; // only for temp debug
@@ -229,15 +198,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 							strongRef = dirtyValue;
 						} else if (!r.getDirty()) {
 							strongRef = findInStorage(key);
-							// 删除记录时须同步删除 oldTable（见 Checkpoint.FlushBatch.writeTo），否则会再次读出。
-							if (strongRef == null && oldTable != null) {
-								var old = oldTable.find(this, key);
-								if (old != null) {
-									// 读路径同步迁移至新主库且不标脏，避免孤立脏记录滞留。
-									migrateOldRecord(storage, key, old);
-									strongRef = old;
-								}
-							}
 							if (strongRef != null)
 								strongRef.initRootInfo(r.createRootInfoIfNeed(tkey), null);
 							r.setSoftValue(strongRef);
@@ -700,8 +660,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		relationalTable = isRelationalMapping() ? getZeze().getSchemas().newRelationalTable(getZeze(), this) : null;
 		var openedStorage = new Storage<>(this, database, getName());
 		storage = openedStorage;
-		oldTable = !isMemory() && getTableConf().getDatabaseOldMode() == 1
-			? app.getDatabase(getTableConf().getDatabaseOldName()).openTable(getName(), getId()) : null;
 		return openedStorage;
 	}
 
@@ -1378,7 +1336,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						// Invalid+dirty 记录不得用后台旧值覆盖内存未落库修改。
 						if (!r.getDirty() && (ts >= 0 || now + ts >= cacheTTL)) { // 距上次selectDirty超过cacheTTL则从数据库里加载最新值
 							var strongRef = findInStorage(key);
-							// 【注意】这个变量不管 OldTable 中是否存在的情况。
 							if (strongRef != null)
 								strongRef.initRootInfo(r.createRootInfoIfNeed(tkey), null);
 							r.setSoftValue(strongRef);

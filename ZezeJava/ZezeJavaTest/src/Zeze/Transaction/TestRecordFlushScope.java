@@ -75,7 +75,7 @@ public class TestRecordFlushScope {
 		@Override public Value newValue() { return new Value(0); }
 	}
 
-	/** 校验关系表参数并按事务提交到内存；旧表使用真实的二进制后端。 */
+	/** 校验关系表参数并按事务提交到内存。 */
 	private static final class RelationalDatabase extends Database implements DatabaseRelationalMapping {
 		final Map<String, String> rows = new HashMap<>();
 		private final Database.Table table;
@@ -134,7 +134,7 @@ public class TestRecordFlushScope {
 		var database = new RelationalDatabase(conf);
 		table.relational = true;
 		table.setDatabase(database);
-		// 保留已打开的记录缓存和旧表，只替换主库的关系表适配器。
+		// 保留已打开的记录缓存，只替换主库的关系表适配器。
 		var field = TableX.class.getDeclaredField("storage");
 		field.setAccessible(true);
 		field.set(table, new Storage<>(table, database, table.getName()));
@@ -142,25 +142,12 @@ public class TestRecordFlushScope {
 	}
 
 	private static Application newApp(Values table) throws Exception {
-		return newApp(table, false);
-	}
-
-	private static Application newApp(Values table, boolean oldTable) throws Exception {
 		var conf = new Config();
 		conf.setServerId(FastServerIds.TEST_RECORD_FLUSH_SCOPE);
 		conf.setServiceManager("disable");
 		conf.setCheckpointMode(CheckpointMode.Table);
 		conf.setCheckpointPeriod(3_600_000);
-		var tableConf = new Config.TableConf();
-		if (oldTable) {
-			tableConf.setDatabaseOldName("old");
-			tableConf.setDatabaseOldMode(1);
-			var old = new Config.DatabaseConf();
-			old.setName("old");
-			old.setDatabaseUrl("record_flush_scope_old_" + conf.getServerId());
-			conf.getDatabaseConfMap().put("old", old);
-		}
-		conf.setDefaultTableConf(tableConf);
+		conf.setDefaultTableConf(new Config.TableConf());
 		var db = new Config.DatabaseConf();
 		db.setDatabaseUrl("record_flush_scope_" + conf.getServerId());
 		conf.getDatabaseConfMap().put("", db);
@@ -282,22 +269,15 @@ public class TestRecordFlushScope {
 
 
 	@Test
-	void relationalStorageUsesSqlWhileOldTableUsesBinary() throws Exception {
+	void relationalStorageWritesAndDeletesWithSql() throws Exception {
 		var table = new Values();
-		var app = newApp(table, true);
+		var app = newApp(table);
 		try {
 			var record = put(app, table, 1, 93);
-			var old = Objects.requireNonNull(table.getOldTable());
-			var key = table.encodeKey(1L);
-			try (var tx = old.getDatabase().beginTransaction()) {
-				old.replace(tx, key, ByteBuffer.encode(new Value(53)));
-				tx.commit();
-			}
 			var database = installRelationalStorage(table);
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			checkpoint.flush(List.of(record), null, null);
 			assertEquals("value=93", database.rows.get("__key=1"));
-			assertNotNull(((Database.AbstractKVTable)old).find(key));
 			assertFalse(record.getDirty());
 			assertReturnedBuffersAreEmpty(checkpoint);
 
@@ -310,7 +290,6 @@ public class TestRecordFlushScope {
 			}, "TestRecordFlushScope.removeSql").call());
 			checkpoint.flush(List.of(record), null, null);
 			assertTrue(database.rows.isEmpty());
-			assertNull(((Database.AbstractKVTable)old).find(key));
 			assertFalse(record.getDirty());
 			assertReturnedBuffersAreEmpty(checkpoint);
 		} finally {
@@ -404,30 +383,6 @@ public class TestRecordFlushScope {
 				assertEquals(100 + round, Objects.requireNonNull(table.selectFromDatabase(2L)).value);
 				assertReturnedBuffersAreEmpty(checkpoint);
 			}
-		} finally {
-			app.stop();
-		}
-	}
-
-	@Test
-	void deletionRemovesOldTableWithTheCurrentFlushTransaction() throws Exception {
-		var table = new Values();
-		var app = newApp(table, true);
-		try {
-			var old = Objects.requireNonNull(table.getOldTable());
-			var key = table.encodeKey(3L);
-			try (var tx = old.getDatabase().beginTransaction()) {
-				old.replace(tx, key, ByteBuffer.encode(new Value(53)));
-				tx.commit();
-			}
-			assertEquals(0L, app.newProcedure(() -> {
-				assertEquals(53, Objects.requireNonNull(table.get(3L)).value);
-				table.remove(3L);
-				return 0L;
-			}, "TestRecordFlushScope.remove").call());
-			app.checkpointRun();
-			assertNull(table.selectFromDatabase(3L));
-			assertNull(((Database.AbstractKVTable)old).find(key));
 		} finally {
 			app.stop();
 		}

@@ -144,8 +144,6 @@ order: 8
 | `CacheCleanPeriodWhenExceedCapacity` | — | 超容量时清理周期 |
 | `CheckpointWhenCommit` | `false` | 提交时即刷写，适用关键数据 |
 | `DatabaseName` | — | 指定该表使用的库 |
-| `DatabaseOldName` | — | 旧库名（数据迁移） |
-| `DatabaseOldMode` | — | 旧库模式（数据迁移） |
 
 ```xml
 <!-- 默认配置（应用于所有表） -->

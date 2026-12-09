@@ -78,12 +78,12 @@ public final class Checkpoint {
 					var key = record.getObjectKey();
 					var value = record.getDirtyValue();
 					var relational = table.isRelationalMapping() && table.getDatabase() instanceof DatabaseRelationalMapping;
-					if (!relational || value != null || table.getOldTable() != null) {
+					if (!relational || value != null) {
 						var binaryKey = table.encodeKey(key);
-						// 删除路径放行存量超长键。写入仍执行原镜像提供的长度兜底检查。
+						// 写入时校验二进制键长度。删除时允许清理存量超长键。
 						if (value != null)
 							Database.checkKvKeyLength(table.getName(), binaryKey);
-						if (!relational || value == null)
+						if (!relational)
 							keys[index] = binaryKey;
 					}
 					if (relational) {
@@ -110,15 +110,8 @@ public final class Checkpoint {
 				Object value = sqlKey != null ? sqlValues[index] : values[index];
 				if (value != null)
 					databaseTable.replace(transaction, key, value);
-				else {
+				else
 					databaseTable.remove(transaction, key);
-					var oldTable = table.getOldTable();
-					if (oldTable != null) {
-						var oldTransaction = Objects.requireNonNull(transactions.get(oldTable.getDatabase()),
-							"unprepared snapshot transaction");
-						oldTable.remove(oldTransaction, Objects.requireNonNull(keys[index], "flush old key not encoded"));
-					}
-				}
 			}
 		}
 
@@ -482,12 +475,8 @@ public final class Checkpoint {
 			batch = acquireFlushBatch(rs);
 			for (var r : rs) {
 				var storage = r.getTable().getStorage();
-				if (storage != null) {
+				if (storage != null)
 					databases.add(storage.getDatabaseTable().getDatabase());
-					var oldTable = r.getTable().getOldTable();
-					if (oldTable != null)
-						databases.add(oldTable.getDatabase());
-				}
 				batch.add(r);
 			}
 			var historyTable = history != null ? history.getTable() : null;

@@ -1142,12 +1142,7 @@ public final class Config {
 		private int cacheMaxLruInitialCapacity = 100000;
 		private int cacheCleanPeriodWhenExceedCapacity = 1000;
 		private boolean checkpointWhenCommit;
-		// 自动倒库，当新库(DatabaseName)没有找到记录时，从旧库(DatabaseOldName)中读取，
-		// Open 的时候找到旧库并打开Database.Table用来读取。
-		// 内存表不支持倒库。
 		private String databaseName = "";
-		private String databaseOldName = "";
-		private int databaseOldMode;
 
 		public String getName() {
 			return name;
@@ -1233,22 +1228,6 @@ public final class Config {
 			return databaseName;
 		}
 
-		public String getDatabaseOldName() {
-			return databaseOldName;
-		}
-
-		public void setDatabaseOldName(String value) {
-			databaseOldName = value;
-		}
-
-		public int getDatabaseOldMode() {
-			return databaseOldMode;
-		}
-
-		public void setDatabaseOldMode(int value) {
-			databaseOldMode = value;
-		}
-
 		public TableConf() {
 		}
 
@@ -1266,9 +1245,6 @@ public final class Config {
 				setCacheFactor(Float.parseFloat(attr));
 
 			databaseName = self.getAttribute("DatabaseName").trim();
-			databaseOldName = self.getAttribute("DatabaseOldName").trim();
-			attr = self.getAttribute("DatabaseOldMode");
-			databaseOldMode = attr.isBlank() ? 0 : Integer.parseInt(attr);
 
 			attr = self.getAttribute("CheckpointWhenCommit");
 			if (!attr.isBlank())

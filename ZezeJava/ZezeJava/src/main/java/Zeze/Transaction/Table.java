@@ -103,8 +103,6 @@ public abstract class Table {
 
 	abstract @Nullable Storage<?, ?> getStorage();
 
-	abstract Database.@Nullable Table getOldTable();
-
 	public abstract boolean isNew();
 
 	public abstract Bean newValue();

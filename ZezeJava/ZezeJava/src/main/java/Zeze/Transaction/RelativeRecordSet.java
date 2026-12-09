@@ -239,7 +239,6 @@ public final class RelativeRecordSet extends ReentrantLock {
 				allRead = false;
 			if (ar.dirty)
 				hasDirtyWrite = true;
-			// oldTable 迁移可在读路径产生未编组的脏记录，须走完整路径登记落库。
 			if (record.getDirty() && record.getRelativeRecordSet().getRecordSet() == null)
 				hasUnregisteredDirty = true;
 

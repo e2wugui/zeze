@@ -116,7 +116,6 @@ RocksDB 是嵌入式数据库，数据直接写在进程所在机器的磁盘上
 | **`CacheFactor`** | 放大因子，默认 `5.0`。借助 `SoftReference`，实际可缓存的记录数能远超 `CacheCapacity` |
 | **`CheckpointWhenCommit`** | 事务提交时是否立即把该表持久化。默认 `false`，对充值货币等关键数据建议设为 `true` |
 | **`DatabaseName`** | 指定这张表归属哪个数据库实例 |
-| **`DatabaseOldName` / `DatabaseOldMode`** | 旧库配置，用于数据迁移：新库查不到时自动从旧库读取并导入 |
 
 ### CacheCapacity 怎么配
 
@@ -132,16 +131,12 @@ RocksDB 是嵌入式数据库，数据直接写在进程所在机器的磁盘上
 
 大多数表采用延迟写（提交事务时不立刻刷盘，由检查点机制统一处理），性能更好。但对于**绝对不能丢的数据**——比如玩家的充值货币——可以把 `CheckpointWhenCommit` 设为 `true`，让每次事务提交都立刻持久化这张表。代价是多一点 I/O，换来的是断电也不丢数据的安心。
 
-### 平滑迁移：新旧库并存
-
-当你需要换库或重构表结构时，`DatabaseOldName` / `DatabaseOldMode` 能让迁移变得平滑：框架在读取时，如果新库查不到，会自动回退到旧库读取并导入到新库。这样你就能**边跑边迁**，而不用停服做一次性大搬家。
-
 ## 小结
 
 把这篇收个尾，其实就三句话：
 
 - **数据库透明**：统一 KV 抽象 + XML 配置切换，让你在 Memory、关系型、NoSQL、分布式 KV 之间自由选择，业务代码纹丝不动。
 - **按场景选型**：开发用 Memory、单机上 RocksDB、生产运维上 MySQL/PostgreSQL、超大规模上 TiKV，热点上 Redis，路径清晰。
-- **精调缓存**：用 `CacheCapacity` 配合 `CacheFactor` 把缓存调到刚好的水位，用 `CheckpointWhenCommit` 守护关键数据，用新旧库配置做平滑迁移。
+- **精调缓存**：用 `CacheCapacity` 配合 `CacheFactor` 把缓存调到刚好的水位，用 `CheckpointWhenCommit` 守护关键数据。
 
 选好了数据库，下一步就该理解在它之上、Zeze 是如何让你不用操心多线程也能写出正确的并发程序的——请继续阅读 [不懂多线程也能写并发程序](./07-multithreading-without-fear.md)。需要查阅配置项与数据库抽象的完整细节时，参考 [数据库总览](../reference/db-overview.md) 和 [配置参考](../reference/configuration.md)。

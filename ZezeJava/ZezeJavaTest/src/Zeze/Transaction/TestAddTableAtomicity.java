@@ -46,11 +46,6 @@ public class TestAddTableAtomicity {
 		}
 
 		@Override
-		public Database.@Nullable Table getOldTable() {
-			return null;
-		}
-
-		@Override
 		public boolean isNew() {
 			return false;
 		}
