@@ -86,9 +86,8 @@ public class TestLocalDatabaseDirectoryDeletion {
 			return;
 		}
 		// NTFS junctions exercise real directory redirection without the symlink privilege.
-		var builder = new ProcessBuilder("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-				"$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:ZEZE_TEST_LINK "
-						+ "-Target $env:ZEZE_TEST_TARGET | Out-Null").redirectErrorStream(true);
+		var builder = new ProcessBuilder("cmd.exe", "/d", "/v:off", "/c", "mklink", "/J",
+				"\"%ZEZE_TEST_LINK%\"", "\"%ZEZE_TEST_TARGET%\"").redirectErrorStream(true);
 		builder.environment().put("ZEZE_TEST_LINK", link.toAbsolutePath().toString());
 		builder.environment().put("ZEZE_TEST_TARGET", target.toAbsolutePath().toString());
 		var child = builder.start();
