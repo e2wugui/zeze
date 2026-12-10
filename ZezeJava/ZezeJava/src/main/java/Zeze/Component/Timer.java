@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.Gen.GenModule;
@@ -95,8 +96,10 @@ public class Timer extends AbstractTimer implements TimerScope {
 
 	// 在这台服务器进程内调度的所有Timer。key是timerId，value是ThreadPool.schedule的返回值。
 	final ConcurrentHashMap<String, Future<?>> timerFutures = new ConcurrentHashMap<>();
+	// 安装时可能等待调度队列锁。显式锁允许虚拟线程在等待时释放载体线程。
+	private final ReentrantLock timerFuturesLock = new ReentrantLock();
 	private final ReflectHandleCache<TimerHandle> timerHandles = new ReflectHandleCache<>(TimerHandle.class);
-	// 触发入口跨线程读取；安装与停止摘取句柄在 timerFutures 监视器下互斥。
+	// 触发入口跨线程读取；安装与停止摘取句柄在 timerFuturesLock 下互斥。
 	private volatile boolean started;
 
 	// 供 TimerOnlineBase 读取停机闸门状态
@@ -185,10 +188,13 @@ public class Timer extends AbstractTimer implements TimerScope {
 				return;
 
 			List<Future<?>> futures;
-			synchronized (timerFutures) {
+			timerFuturesLock.lock();
+			try {
 				started = false;
 				futures = List.copyOf(timerFutures.values());
 				timerFutures.clear();
+			} finally {
+				timerFuturesLock.unlock();
 			}
 
 			// 停止当前正在调度的timer。
@@ -1071,10 +1077,13 @@ public class Timer extends AbstractTimer implements TimerScope {
 
 	void installFuture(String timerId, long delay, boolean putIfAbsent, TaskSpec<Long> task) {
 		Future<?> previous;
-		synchronized (timerFutures) {
+		timerFuturesLock.lock();
+		try {
 			if (!started || (putIfAbsent && timerFutures.containsKey(timerId)))
 				return;
 			previous = timerFutures.put(timerId, task.scheduleNow(delay));
+		} finally {
+			timerFuturesLock.unlock();
 		}
 		if (previous != null)
 			previous.cancel(false);
