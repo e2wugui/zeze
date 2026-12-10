@@ -13,7 +13,7 @@ import Zeze.Config;
 
 /**
  * FND3-47：同实例 stop→start 是隐性残废路径——构造期组件（delayRemove/onz/takeover/
- * autoKey/timer/queueModule/historyModule/serviceManager/databases）被stop置null/反注册
+ * autoKey/timer/queueModule/serviceManager/databases）被stop置null/反注册
  * 且start不重建：759行delayRemove.start()必NPE，绕过后也是顶着eStarted的残废应用。
  * 契约化为显式拒绝：非eUninitialized的start()抛IllegalStateException指路新建实例；
  * 全新实例（eUninitialized初始态）首次启动不受影响。

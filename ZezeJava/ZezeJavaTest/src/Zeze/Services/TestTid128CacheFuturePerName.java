@@ -99,7 +99,7 @@ public class TestTid128CacheFuturePerName {
 		private @Nullable Id128UdpClient client;
 
 		private TestAgent() {
-			config = new Config(); // 默认无global：getHistoryAllocCount()=0(自适应)，对齐本测试的档位/毒化路径
+			config = new Config(); // 默认无global：getDefaultTid128AllocCount()=0(自适应)，对齐本测试的档位/毒化路径
 		}
 
 		void setTid128UdpClient(Id128UdpClient client) {

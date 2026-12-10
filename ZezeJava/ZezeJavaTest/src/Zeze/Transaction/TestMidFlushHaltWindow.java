@@ -97,7 +97,7 @@ public class TestMidFlushHaltWindow {
 		var flushThread = Thread.ofPlatform().daemon().start(() -> {
 			try {
 				// 空记录集：worker仍会打开LocalRocksCacheDb事务并到达Onz等待点——真实的在飞flush。
-				requireNonNull(checkpoint).flush(List.<Record>of(), Set.<OnzProcedure>of(onz), null);
+				requireNonNull(checkpoint).flush(List.<Record>of(), Set.<OnzProcedure>of(onz));
 			} catch (Throwable e) {
 				flushError.set(e);
 			} finally {

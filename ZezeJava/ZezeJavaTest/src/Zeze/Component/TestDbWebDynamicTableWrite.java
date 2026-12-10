@@ -11,7 +11,7 @@ import Zeze.Transaction.TableDynamic;
 import Zeze.Transaction.TableX;
 import Zeze.Util.Task;
 import demo.Module1.BValue;
-import demo.Module1.tCoverHistory;
+import demo.Module1.tCollectionWorkload;
 import harness.Fast;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -32,7 +32,7 @@ public class TestDbWebDynamicTableWrite {
 	private static final class Env implements AutoCloseable {
 		final Application app;
 		final DbWeb web = new DbWeb(TOKEN);
-		final tCoverHistory generated = new tCoverHistory();
+		final tCollectionWorkload generated = new tCollectionWorkload();
 		final HttpServer server;
 
 		Env() throws Exception {

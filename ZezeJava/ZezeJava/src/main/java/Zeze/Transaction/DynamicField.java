@@ -11,7 +11,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
-/** 生成字段与 History 解码共用的动态字段描述符。 */
+/** 生成字段与 增量日志解码共用的动态字段描述符。 */
 public final class DynamicField {
 	record Id(long ownerSchemaId, int fieldId) {
 		static Id decode(IByteBuffer bb) {
@@ -55,7 +55,7 @@ public final class DynamicField {
 		return declarations.get(owner).values();
 	}
 
-	/** 集合 Meta 须在 History 注册前绑定解码器。 */
+	/** 集合 Meta 须在 日志工厂注册前绑定解码器。 */
 	public synchronized void bindLog(int typeId, LogRegistry.LogDecoder decoder) {
 		if (sealed || decoders.putIfAbsent(typeId, decoder) != null)
 			throw new IllegalStateException("cannot bind dynamic log " + id + ", typeId=" + typeId);

@@ -173,15 +173,15 @@ public class TestRecordFlushScope {
 			var first = put(app, table, 1, 31);
 			var second = put(app, table, 2, 32);
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
-			checkpoint.flush(List.of(first, second), null, null);
+			checkpoint.flush(List.of(first, second), null);
 			assertReturnedBuffersAreEmpty(checkpoint);
 			put(app, table, 1, 41);
 			var value = (Value)Objects.requireNonNull(put(app, table, 2, 42).getDirtyValue());
 			value.failEncoding = true;
-			assertThrows(RuntimeException.class, () -> checkpoint.flush(List.of(first, second), null, null));
+			assertThrows(RuntimeException.class, () -> checkpoint.flush(List.of(first, second), null));
 			assertReturnedBuffersAreEmpty(checkpoint);
 			value.failEncoding = false;
-			checkpoint.flush(List.of(first, second), null, null);
+			checkpoint.flush(List.of(first, second), null);
 			assertEquals(41, Objects.requireNonNull(table.selectFromDatabase(1L)).value);
 			assertEquals(42, Objects.requireNonNull(table.selectFromDatabase(2L)).value);
 		} finally {
@@ -216,7 +216,7 @@ public class TestRecordFlushScope {
 		try {
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			var first = put(app, table, 1, 61);
-			checkpoint.flush(List.of(first), null, null); // 先归还仅一条记录容量的缓冲区。
+			checkpoint.flush(List.of(first), null); // 先归还仅一条记录容量的缓冲区。
 			var records = new ArrayList<Record>();
 			records.add(first); // 干净记录不编码。
 			for (long key = 2; key <= 17; key++)
@@ -226,7 +226,7 @@ public class TestRecordFlushScope {
 				return 0L;
 			}, "TestRecordFlushScope.remove").call());
 			// 非 Collection 输入，并在复用的小缓冲区上连续扩容。
-			checkpoint.flush((Iterable<Record>)records::iterator, null, null);
+			checkpoint.flush((Iterable<Record>)records::iterator, null);
 			assertEquals(61, Objects.requireNonNull(table.selectFromDatabase(1L)).value);
 			assertNull(table.selectFromDatabase(2L));
 			for (long key = 3; key <= 17; key++)
@@ -235,7 +235,7 @@ public class TestRecordFlushScope {
 				assertFalse(record.getDirty());
 			assertReturnedBuffersAreEmpty(checkpoint);
 			first = put(app, table, 1, 81);
-			checkpoint.flush(List.of(first), null, null); // 大缓冲区再用于小批次。
+			checkpoint.flush(List.of(first), null); // 大缓冲区再用于小批次。
 			assertEquals(81, Objects.requireNonNull(table.selectFromDatabase(1L)).value);
 			assertReturnedBuffersAreEmpty(checkpoint);
 		} finally {
@@ -251,14 +251,14 @@ public class TestRecordFlushScope {
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			var record = put(app, table, 1, 91);
 			assertInstanceOf(DatabaseRocksDb.class, table.getDatabase());
-			checkpoint.flush(List.of(record), null, null);
+			checkpoint.flush(List.of(record), null);
 			assertFalse(record.getDirty());
 			assertEquals(91, Objects.requireNonNull(table.selectFromDatabase(1L)).value);
 			assertEquals(0L, app.newProcedure(() -> {
 				table.remove(1L);
 				return 0L;
 			}, "TestRecordFlushScope.removeMemory").call());
-			checkpoint.flush(List.of(record), null, null);
+			checkpoint.flush(List.of(record), null);
 			assertFalse(record.getDirty());
 			assertNull(table.selectFromDatabase(1L));
 			assertReturnedBuffersAreEmpty(checkpoint);
@@ -276,19 +276,19 @@ public class TestRecordFlushScope {
 			var record = put(app, table, 1, 93);
 			var database = installRelationalStorage(table);
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
-			checkpoint.flush(List.of(record), null, null);
+			checkpoint.flush(List.of(record), null);
 			assertEquals("value=93", database.rows.get("__key=1"));
 			assertFalse(record.getDirty());
 			assertReturnedBuffersAreEmpty(checkpoint);
 
 			assertSame(record, put(app, table, 1, 94));
-			checkpoint.flush(List.of(record), null, null);
+			checkpoint.flush(List.of(record), null);
 			assertEquals("value=94", database.rows.get("__key=1"));
 			assertEquals(0L, app.newProcedure(() -> {
 				table.remove(1L);
 				return 0L;
 			}, "TestRecordFlushScope.removeSql").call());
-			checkpoint.flush(List.of(record), null, null);
+			checkpoint.flush(List.of(record), null);
 			assertTrue(database.rows.isEmpty());
 			assertFalse(record.getDirty());
 			assertReturnedBuffersAreEmpty(checkpoint);
@@ -308,7 +308,7 @@ public class TestRecordFlushScope {
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			var value = (Value)Objects.requireNonNull(second.getDirtyValue());
 			value.failSqlEncoding = true; // 第一条已编码，第二条失败。
-			assertThrows(RuntimeException.class, () -> checkpoint.flush(List.of(first, second), null, null));
+			assertThrows(RuntimeException.class, () -> checkpoint.flush(List.of(first, second), null));
 			assertTrue(first.getDirty());
 			assertTrue(second.getDirty());
 			assertTrue(database.rows.isEmpty());
@@ -316,7 +316,7 @@ public class TestRecordFlushScope {
 
 			assertSame(first, put(app, table, 1, 111));
 			value.failSqlEncoding = false;
-			checkpoint.flush(List.of(first, second), null, null);
+			checkpoint.flush(List.of(first, second), null);
 			assertEquals("value=111", database.rows.get("__key=1"));
 			assertEquals("value=102", database.rows.get("__key=2"));
 			assertFalse(first.getDirty());
@@ -327,7 +327,7 @@ public class TestRecordFlushScope {
 				table.remove(1L);
 				return 0L;
 			}, "TestRecordFlushScope.removeRetriedSql").call());
-			checkpoint.flush(List.of(first), null, null);
+			checkpoint.flush(List.of(first), null);
 			assertEquals(Map.of("__key=2", "value=102"), database.rows);
 			assertReturnedBuffersAreEmpty(checkpoint);
 		} finally {
@@ -344,8 +344,8 @@ public class TestRecordFlushScope {
 			var inner = put(app, table, 2, 52);
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
 			((Value)Objects.requireNonNull(outer.getDirtyValue())).beforeEncode =
-					() -> checkpoint.flush(List.of(inner), null, null);
-			checkpoint.flush(List.of(outer), null, null);
+					() -> checkpoint.flush(List.of(inner), null);
+			checkpoint.flush(List.of(outer), null);
 			assertFalse(outer.getDirty());
 			assertFalse(inner.getDirty());
 			assertEquals(51, Objects.requireNonNull(table.selectFromDatabase(1L)).value);
@@ -375,8 +375,8 @@ public class TestRecordFlushScope {
 				var second = put(app, table, 2, 100 + round);
 				((Value)Objects.requireNonNull(first.getDirtyValue())).beforeEncode = await;
 				((Value)Objects.requireNonNull(second.getDirtyValue())).beforeEncode = await;
-				var one = executor.submit(() -> checkpoint.flush(List.of(first), null, null));
-				var two = executor.submit(() -> checkpoint.flush(List.of(second), null, null));
+				var one = executor.submit(() -> checkpoint.flush(List.of(first), null));
+				var two = executor.submit(() -> checkpoint.flush(List.of(second), null));
 				one.get(20, TimeUnit.SECONDS);
 				two.get(20, TimeUnit.SECONDS);
 				assertEquals(round, Objects.requireNonNull(table.selectFromDatabase(1L)).value);
@@ -398,12 +398,12 @@ public class TestRecordFlushScope {
 			var value = (Value)Objects.requireNonNull(second.getDirtyValue());
 			value.failEncoding = true;
 			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
-			assertThrows(RuntimeException.class, () -> checkpoint.flush(List.of(first, second), null, null));
+			assertThrows(RuntimeException.class, () -> checkpoint.flush(List.of(first, second), null));
 			assertTrue(first.getDirty());
 			assertTrue(second.getDirty());
 			assertSame(first, put(app, table, 1, 41));
 			value.failEncoding = false;
-			checkpoint.flush(List.of(first, second), null, null);
+			checkpoint.flush(List.of(first, second), null);
 			assertFalse(first.getDirty());
 			assertFalse(second.getDirty());
 			assertEquals(41, Objects.requireNonNull(table.selectFromDatabase(1L)).value);

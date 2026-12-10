@@ -60,6 +60,7 @@ public class TestCommitPathSalvage {
 		app = new Application("TestCommitPathSalvage", config);
 		table = new EncodeFailTable();
 		app.addTable("", table);
+		table.getChangeListenerMap().addListener((key, record) -> { });
 		app.start();
 	}
 
@@ -89,8 +90,7 @@ public class TestCommitPathSalvage {
 	 * 直接驱动 RelativeRecordSet.tryUpdateAndCheckpoint 的 Table 提交通道：
 	 * 手工构造与 perform 到达 finalCommit 时等价的事务状态（accessedRecords 携带 PutLog
 	 * 且置 dirty），commit 运行等价 Savepoint.commit + Record1.commit 的应用效果。
-	 * failCollect：让收集/编码（afterApply）抛异常（模拟应用后收集失败——tid128 取号已
-	 * 前移到应用前干净失败，不再是此路径的触发形态；编码失败等仍走此语义）。
+	 * failCollect：让监听器变更收集在业务数据应用后抛异常。
 	 * 这样异常在测试线程可控地重抛出来（经 perform 则直接 halt 进程，无法在测试内断言）。
 	 */
 	private @Nullable Exception runManualCommit(long key, long value, boolean failCollect) throws Exception {
@@ -100,6 +100,11 @@ public class TestCommitPathSalvage {
 			var b = new EncodeFailBean();
 			b.value = value;
 			requireNonNull(table).put(key, b);
+			if (failCollect) {
+				var valueField = java.lang.invoke.MethodHandles.lookup()
+						.findVarHandle(EncodeFailBean.class, "value", long.class);
+				trans.putLog(new Zeze.Transaction.Logs.LogLong(b, 1, valueField, value));
+			}
 			for (var ar : trans.getAccessedRecords().values())
 				ar.dirty = true; // perform的lockAndCheck在这里把有修改日志的记录置脏
 
@@ -115,28 +120,7 @@ public class TestCommitPathSalvage {
 						record.commit(ar); // finalCommit 的应用效果：setSoftValue + 置脏
 				}
 			};
-			IHistory history = !failCollect ? null : new IHistory() {
-				@Override
-				public void registerLogs(Iterable<Table> tables) {
-				}
-
-				@Override
-				public void afterOpen() {
-				}
-
-				@Override
-				public PreparedCommit prepareCommit(Procedure procedure) {
-					return changes -> {
-						throw new RuntimeException("FND8-18 simulated post-apply collect fail");
-					};
-				}
-
-				@Override
-				public void close() {
-				}
-			};
-			RelativeRecordSet.tryUpdateAndCheckpoint(trans, proc, commit, null,
-					Changes.createIfNeeded(trans, failCollect), history);
+			RelativeRecordSet.tryUpdateAndCheckpoint(trans, proc, commit, null, Changes.createIfNeeded(trans));
 			return null;
 		} finally {
 			Transaction.destroy();
@@ -144,12 +128,11 @@ public class TestCommitPathSalvage {
 	}
 
 	@Test
-	public void testImmediatelyCollectFailureIsNotReportedAsSuccess() throws Exception {
+	public void testImmediatelySalvageSavesDataAfterCollectionFailure() throws Exception {
 		try {
 			startApp(CheckpointMode.Immediately, "capture_fail", null);
-			var ex = Assertions.assertThrows(RuntimeException.class, () -> runManualCommit(1L, 20L, true),
-					"业务补刷不能把历史采集失败转换成成功");
-			Assertions.assertTrue(ex.getMessage().contains("post-apply"));
+			Assertions.assertDoesNotThrow(() -> runManualCommit(1L, 20L, true));
+			Assertions.assertEquals(Long.valueOf(20L), dbValue(1L));
 		} finally {
 			if (app != null)
 				stopApp();
@@ -157,13 +140,13 @@ public class TestCommitPathSalvage {
 	}
 
 	@Test
-	public void testCommitWithoutHistoryCollector() throws Exception {
+	public void testCommitAndFlushWithListener() throws Exception {
 		for (var mode : CheckpointMode.values()) {
 			try {
-				startApp(mode, "without_history_collector_" + mode, null);
+				startApp(mode, "commit_and_flush_" + mode, null);
 				Assertions.assertNull(runManualCommit(1L, 20L, false));
 				requireNonNull(requireNonNull(app).getCheckpoint()).runOnce();
-				Assertions.assertEquals(Long.valueOf(20L), dbValue(1L), "无历史收集器时仍正常提交与落库");
+				Assertions.assertEquals(Long.valueOf(20L), dbValue(1L), "监听器采集路径正常提交与落库");
 			} finally {
 				if (app != null)
 					stopApp();
@@ -281,6 +264,11 @@ public class TestCommitPathSalvage {
 		public static final AtomicInteger encodeFailOnce = new AtomicInteger();
 
 		public long value;
+
+		@Override
+		public Zeze.Transaction.Collections.LogBean createLogBean(@Nullable TransactionLog log) {
+			throw new IllegalStateException("simulated post-apply collect failure");
+		}
 
 		@Override
 		public void encode(Zeze.Serialize.ByteBuffer bb) {

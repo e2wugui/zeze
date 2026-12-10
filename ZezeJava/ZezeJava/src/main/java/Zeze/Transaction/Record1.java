@@ -179,7 +179,7 @@ public final class Record1<K extends Comparable<K>, V extends Bean> extends Reco
 	public void setDirty() {
 		// Table: 后台 Checkpoint.flush(RelativeRecordSet) 保存后清除；
 		// Immediately: 提交流程 Checkpoint.flush(Iterable<Record>) 同步保存后清除。
-		// see Checkpoint.flush(Iterable<Record> rs, Set<OnzProcedure>, History)
+		// see Checkpoint.flush(Iterable<Record>, Set<OnzProcedure>)
 		setDirty(true);
 	}
 }

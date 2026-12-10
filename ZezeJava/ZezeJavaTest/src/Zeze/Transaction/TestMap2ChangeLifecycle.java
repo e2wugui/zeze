@@ -203,7 +203,7 @@ public class TestMap2ChangeLifecycle {
 		var field = requireNonNull(transaction.getLog(item.objectId() + 1)); // BSimple.int_1
 		byte[] prior = null;
 		for (boolean structureFirst : new boolean[]{false, true}) {
-			var changes = Map2TestSupport.changes();
+			var changes = Map2TestSupport.changes(root, transaction.lastSavepoint());
 			if (structureFirst)
 				changes.collect(delta);
 			changes.collect(field);

@@ -14,8 +14,6 @@ import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.PropertiesHelper;
 import Zeze.Util.ZezeCounter;
 import org.jspecify.annotations.Nullable;
-import Zeze.Transaction.IHistory.PendingHistory;
-import Zeze.Transaction.IHistory.PreparedCommit;
 
 /**
  * 将事务关联的记录编组，供检查点统一落库。
@@ -29,7 +27,6 @@ public final class RelativeRecordSet extends ReentrantLock {
 	private @Nullable HashSet<Record> recordSet;
 	private volatile @Nullable RelativeRecordSet mergeTo; // null 表示存活，deleted 表示已落库，其余值指向合并目标。
 	private @Nullable Set<OnzProcedure> onzProcedures;
-	private volatile @Nullable PendingHistory history;
 
 	// Profiler 记录慢事务的锁等待，ZezeCounter 分别聚合提交与落库路径的等待分布。
 	private static final ZezeCounter.LongObserver CommitLockWaitObserver =
@@ -47,23 +44,6 @@ public final class RelativeRecordSet extends ReentrantLock {
 		// 非公平锁减少并发提交的排队交接开销；多集合按 id 排序取锁以避免死锁。
 		// flusher 可能长期等待，通过等待统计与 zeze.rrsFlushLockWaitWarnMs 告警观测。
 		super(false);
-	}
-
-	public @Nullable PendingHistory getHistory() {
-		return history;
-	}
-
-	void addHistory(IHistory.PendingHistory pending) {
-		var currentHistory = history;
-		if (currentHistory == null)
-			history = pending;
-		else {
-			try {
-				currentHistory.mergeFrom(pending);
-			} catch (Throwable ex) {
-				throw new IllegalStateException("history buffer merge failed", ex);
-			}
-		}
 	}
 
 	@Nullable HashSet<Record> getRecordSet() {
@@ -99,10 +79,6 @@ public final class RelativeRecordSet extends ReentrantLock {
 	private void merge(RelativeRecordSet rrs) {
 		if (rrs == this)
 			throw new IllegalStateException("Merge Self! " + rrs);
-
-		var pending = rrs.history;
-		if (pending != null)
-			addHistory(pending);
 
 		if (rrs.recordSet == null)
 			return; // 孤立记录，后面单独合并。
@@ -161,33 +137,9 @@ public final class RelativeRecordSet extends ReentrantLock {
 		return waited;
 	}
 
-	private static @Nullable PreparedCommit prepareHistory(Procedure procedure,
-														   @Nullable Changes changes,
-														   @Nullable IHistory history) throws IHistory.CommitRejectedException {
-		if (history == null || changes == null)
-			return null;
-		return history.prepareCommit(procedure);
-	}
-
-	private static @Nullable PendingHistory collectAndCaptureHistory(Transaction trans,
-																	 @Nullable Changes changes,
-																	 @Nullable PreparedCommit prepared) {
-		if (changes == null)
-			return null;
-		try {
-			trans.collectChanges(changes);
-			return prepared != null ? prepared.capture(changes) : null;
-		} catch (Throwable ex) {
-			// 数据已应用。包成普通异常，不能落入只服务于终局回调断言的 AssertionError 旁路。
-			if (prepared != null)
-				throw new IllegalStateException("history post-apply capture failed", ex);
-			throw ex;
-		}
-	}
-
 	static void tryUpdateAndCheckpoint(Transaction trans, Procedure procedure,
 									   Runnable commit, @Nullable OnzProcedure onzProcedure,
-									   @Nullable Changes changes, @Nullable IHistory historyPlugin) throws Exception {
+									   @Nullable Changes changes) throws Exception {
 		var checkpoint = procedure.getZeze().getCheckpoint();
 		// 停机后所有模式（含空事务）统一拒绝提交。
 		if (checkpoint == null)
@@ -199,23 +151,23 @@ public final class RelativeRecordSet extends ReentrantLock {
 			if (!checkpoint.tryBeginCommit())
 				throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
 			try {
-				var prepared = prepareHistory(procedure, changes, historyPlugin);
 				commit.run();
-				IHistory.PendingHistory pending = null;
+				boolean collected = false;
 				try {
-					pending = collectAndCaptureHistory(trans, changes, prepared);
-					checkpoint.flush(trans, onzProcedure, pending);
+					if (changes != null)
+						trans.collectChanges(changes);
+					collected = true;
+					checkpoint.flush(trans, onzProcedure);
 				} catch (Throwable ex) {
 					// Immediately 模式的 runOnce 不补刷，须在记录锁和提交使用权释放前同步补刷。
-					// 历史采集不完整时，即使补刷成功也须重抛并进入 fatal。
 					try {
-						checkpoint.flush(trans, onzProcedure, pending);
+						checkpoint.flush(trans, onzProcedure);
 					} catch (Throwable ex2) {
 						Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush fail again, accept loss", ex2);
 						throw ex;
 					}
-					if (prepared != null && pending == null)
-						throw ex; // 采集失败尚无完整历史，补刷成功也必须进入 fatal。
+					if (!collected && changes != null)
+						changes.getRecords().clear(); // 补刷后正常返回，丢弃未完成采集的变更。
 					Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush success, data saved", ex);
 				}
 			} finally {
@@ -271,13 +223,11 @@ public final class RelativeRecordSet extends ReentrantLock {
 					throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
 				try {
 					var mergedSet = _merge_(locked, trans, allRead);
-					var prepared = prepareHistory(procedure, changes, historyPlugin);
 					commit.run(); // 必须在锁获得并且合并完集合以后才提交修改。
 					mergedSet.addOnzProcedures(onzProcedure);
 					try {
-						var pending = collectAndCaptureHistory(trans, changes, prepared);
-						if (pending != null)
-							mergedSet.addHistory(pending);
+						if (changes != null)
+							trans.collectChanges(changes);
 
 						if (needFlushNow) {
 							if (mergedSet.recordSet != null) {
@@ -527,19 +477,10 @@ public final class RelativeRecordSet extends ReentrantLock {
 						locks.size(), lockWaited / 1_000_000);
 				var rs = new ArrayList<Record>(nr);
 				var onzProcedures = new HashSet<OnzProcedure>();
-				IHistory.PendingHistory history = null;
 				for (var rrs : sortedRrs.values()) {
 					if (rrs.mergeTo != null)
 						continue; // merged or deleted
 					rs.addAll(rrs.recordSet);
-					// 只合并历史快照，保留成员容器；失败后重新分组时，写入和核销范围须与本轮成员一致。
-					var member = rrs.getHistory();
-					if (member != null) {
-						if (history == null)
-							history = member.snapshot();
-						else
-							history.mergeFrom(member);
-					}
 					// 失败后重新登记的集合可能携带未完成的 Onz 握手，重试时须一并收集。
 					// 此处持有成员锁；已合并成员的 Onz 已转移至存活集合，由 HashSet 去重。
 					var onz = rrs.getOnzProcedures();
@@ -547,7 +488,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 						onzProcedures.addAll(onz);
 				}
 
-				checkpoint.flush(rs, onzProcedures, history);
+				checkpoint.flush(rs, onzProcedures);
 
 				for (var rrs : sortedRrs.values()) {
 					if (rrs.mergeTo == null)
@@ -688,7 +629,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 					rrs.delete();
 				} else if (r.getDirty()) {
 					// 防御兜底：孤立记录若意外带脏标记，降级前必须落库清脏，避免 Invalid+dirty 残留。
-					checkpoint.flush(Collections.singletonList(r), Set.of(), null);
+					checkpoint.flush(Collections.singletonList(r), Set.of());
 				}
 				return null;
 			}

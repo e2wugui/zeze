@@ -125,7 +125,7 @@ tasks.register('copyTestLib', Sync) {
 }
 
 // gradle test：只跑自包含测试（@Fast / @Tag("fast")），不依赖任何外部进程。
-// @Extra（不常用功能族：history/dbh2/rocketmq；zoker 与 log4jquery 族已随 ZokerManager
+// @Extra（不常用功能族：dbh2/rocketmq；zoker 与 log4jquery 族已随 ZokerManager
 // 迁至 projects/ZokerManager 自有构建；Zeze.MQ 模块整体删除 2026-10-16）被排除——它们由
 // extraTest 按需执行，不进默认链（test.bat 亦不含）。
 tasks.named('test', Test) {
@@ -179,14 +179,14 @@ tasks.register('jdbcTest', Test) {
     systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
 }
 
-// gradle extraTest：不常用功能族（@Extra：history/dbh2/mq/rocketmq，
+// gradle extraTest：不常用功能族（@Extra：dbh2/mq/rocketmq，
 // 181 类；zoker 与 log4jquery 族已随 ZokerManager 迁至 projects/ZokerManager 自有构建）
 // 按需附加车道——移出 test 快速车道与 integrationTest 全量车道，默认链
 // （test.bat: test→integrationTest→bench）不含本任务。同 IT 不并行（族内共享
 // dbhome/固定端口），zeze.test.env 不设 off（族内有依赖进程内 SM 的用例）。
 tasks.register('extraTest', Test) {
     group = 'verification'
-    description = '不常用功能族附加测试（@Extra：history/dbh2/mq/rocketmq）。'
+    description = '不常用功能族附加测试（@Extra：dbh2/mq/rocketmq）。'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform {
@@ -304,10 +304,6 @@ tasks.register('benchGame', Test) {
         systemProperty 'game.k', findProperty('gameK')
     if (findProperty('gameListener') != null)
         systemProperty 'game.listener', findProperty('gameListener')
-    // History重管线A/B：-PgameHistory=true（Delta全量序列化+tHistory落盘）
-    if (findProperty('gameHistory') != null)
-        systemProperty 'game.history', findProperty('gameHistory')
-    // SM客户端开关：History的Id128发号依赖；A/B对照组同开以抵消SM开销
     if (findProperty('gameSm') != null)
         systemProperty 'game.sm', findProperty('gameSm')
     if (findProperty('gameMinutes') != null)
@@ -337,6 +333,7 @@ tasks.register('benchGame', Test) {
 sourceSets {
     jmh {
         java.srcDir 'src-jmh'
+        java.exclude 'generated/**' // IDE 注解处理器输出，Gradle 会生成自己的基准入口。
         compileClasspath += sourceSets.test.output + sourceSets.test.compileClasspath
         runtimeClasspath += sourceSets.test.output + sourceSets.test.runtimeClasspath
     }

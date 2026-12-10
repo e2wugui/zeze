@@ -23,8 +23,7 @@ import static Zeze.Onz.GcOnzFastSupport.*;
  * 一条，排序在后的未决决策redo永久停滞；启动路径start()首轮同样只处理毒条目之前
  * 的部分。GC-C02(FND19)只闭合了redo内层的点表侧隔离（requireNonNull/decode），索引
  * 侧同型洞仍在——属fix-the-fix。修复：单条处理整体包try/catch(Throwable)，毒条目
- * 记error（带key/tid）后跳过留库人工排查，其后记录照常收敛（对齐ApplyHelper逐记录
- * 隔离形态，与redo内层构成两层防御）。
+ * 记error（带key/tid）后跳过留库人工排查，其后记录照常收敛，与 redo 内层构成两层防御。
  * 形态：@Fast自包含（进程内SM+OnzServer，serverId 850段）；索引侧直注毒条目
  * （FND19 writeIndexOnly示范的合法操作）；有效孤儿的参与方列表为空——redo无网络
  * 即完成收敛（removeCommitRecord），迭代推进与否完全由毒条目隔离决定。

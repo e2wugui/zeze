@@ -238,7 +238,6 @@ public class TestCollectionChangeCapture {
 		var app = Map2TestSupport.newApp("collectionState");
 		try {
 			var table = table(app);
-			assertNull(app.getHistory());
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var root = table.getOrAdd(1L);
 				write(root, 7);

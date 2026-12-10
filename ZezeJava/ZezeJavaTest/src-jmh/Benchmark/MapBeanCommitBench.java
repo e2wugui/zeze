@@ -9,17 +9,14 @@ import java.util.function.BiConsumer;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.History.History;
+import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.CheckpointMode;
 import Zeze.Transaction.Collections.LogMap2;
 import Zeze.Transaction.Collections.LogSortedMap2;
-import Zeze.Transaction.Database;
-import Zeze.Transaction.IHistory;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Table;
-import Zeze.Util.Id128;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -39,15 +36,7 @@ import org.openjdk.jmh.annotations.Threads;
  * MAP2 edits BRole.Bag[1001].Count; SORTED_MAP2 edits BValue.sortedmap2[1001].int_1.
  * Compare each parameter row with the same row in the other revision, not the two schemas with each other.
  *
- * HISTORY_CAPTURE installs a capture-only IHistory consumer: the actual commit path collects Changes and
- * History.buildLogChanges encodes the production payload before listener notification. A local gid replaces
- * ServiceManager allocation; the bounded sink does not persist history or measure replay/ledger/database IO.
- * Its PendingHistory is only an empty completion token, so a long iteration cannot accumulate history bytes.
- * NONE leaves Application.history null. LISTENER consumes upserts through the version's production path.
- * Setup resolves a MethodHandle once: current revisions use LogMap2/LogSortedMap2.forEachUpsert;
- * frozen baselines use Record helpers or mergeChangedToReplaced plus getReplaced. All adapters have the same
- * Record/int/BiConsumer invocation shape, and neither performs per-element reflection.
- * No production phase implementation is copied into the benchmark.
+ * ENCODE serializes listener change records, LISTENER consumes map upserts, and ENCODE_AND_LISTENER runs both callbacks.
  */
 @NullMarked
 @State(Scope.Benchmark)
@@ -65,7 +54,7 @@ public class MapBeanCommitBench {
 	@Param({"16", "1024"})
 	public int entries;
 
-	@Param({"NONE", "HISTORY_CAPTURE", "LISTENER", "BOTH"})
+	@Param({"NONE", "ENCODE", "LISTENER", "ENCODE_AND_LISTENER"})
 	public String consumers;
 
 	// For a larger delta use -p changeCount=64 -p entries=1024; no repeated edits to the same key.
@@ -77,15 +66,16 @@ public class MapBeanCommitBench {
 	private demo.Module1.Table1 sorted;
 	private boolean mapFamily;
 	private boolean replace;
-	private boolean withHistory;
+	private boolean withEncoding;
 	private boolean withListener;
 	private long sequence;
 	private long measuredCommits;
-	private long captures;
+	private long encodings;
 	private long notifications;
-	private long historySink;
+	private long encodedSink;
 	private long listenerSink;
 	private int expectedValue;
+	private boolean consuming;
 	private @Nullable Throwable listenerFailure;
 	private MethodHandle listenerUpserts;
 	private int listenerVariableId;
@@ -111,9 +101,9 @@ public class MapBeanCommitBench {
 			case "REPLACE" -> true;
 			default -> throw new IllegalArgumentException(operation);
 		};
-		withHistory = consumers.equals("HISTORY_CAPTURE") || consumers.equals("BOTH");
-		withListener = consumers.equals("LISTENER") || consumers.equals("BOTH");
-		if (!withHistory && !withListener && !consumers.equals("NONE"))
+		withEncoding = consumers.equals("ENCODE") || consumers.equals("ENCODE_AND_LISTENER");
+		withListener = consumers.equals("LISTENER") || consumers.equals("ENCODE_AND_LISTENER");
+		if (!withEncoding && !withListener && !consumers.equals("NONE"))
 			throw new IllegalArgumentException(consumers);
 		if (withListener) {
 			listenerUpserts = resolveListenerUpserts(mapFamily);
@@ -136,12 +126,10 @@ public class MapBeanCommitBench {
 		sorted = new demo.Module1.Table1();
 		Table table = mapFamily ? roles : sorted;
 		app.addTable("", table);
-		if (withHistory) {
-			// Test-only assembly, also used by the existing commit-path tests; no production hook needed.
-			var field = Application.class.getDeclaredField("history");
-			field.setAccessible(true);
-			field.set(app, new CaptureHistory(table));
-		}
+		if (withEncoding)
+			table.getChangeListenerMap().addListener(this::encodeRecord);
+		if (withListener)
+			table.getChangeListenerMap().addListener(this::consumeListener);
 		try {
 			app.start();
 			checkResult(app.newProcedure(() -> {
@@ -157,13 +145,11 @@ public class MapBeanCommitBench {
 				return 0L;
 			}, "MapBeanCommitBench.prefill").call());
 			app.checkpointRun();
-			if (withListener)
-				table.getChangeListenerMap().addListener(this::consumeListener);
-			captures = 0;
+			consuming = true;
 			// Validate the consumers on a real edit/replace before entering timed iterations.
 			commit();
 			verifyConsumers();
-			measuredCommits = captures = notifications = 0;
+			measuredCommits = encodings = notifications = 0;
 		} catch (Throwable ex) {
 			try {
 				app.stop();
@@ -219,10 +205,27 @@ public class MapBeanCommitBench {
 		++measuredCommits;
 		if (listenerFailure != null)
 			throw new IllegalStateException("listener failed", listenerFailure);
-		return historySink ^ listenerSink ^ sequence;
+		return encodedSink ^ listenerSink ^ sequence;
+	}
+
+	private void encodeRecord(Object key, Changes.Record record) {
+		if (!consuming)
+			return;
+		try {
+			var encoded = ByteBuffer.Allocate();
+			record.encode(encoded);
+			if (encoded.isEmpty())
+				throw new IllegalStateException("empty listener payload");
+			encodedSink = encoded.size() + encoded.Bytes[encoded.WriteIndex - 1];
+			++encodings;
+		} catch (Throwable failure) {
+			listenerFailure = failure;
+		}
 	}
 
 	private void consumeListener(Object key, Changes.Record record) {
+		if (!consuming)
+			return;
 		try {
 			listenerDeltaCount = 0;
 			listenerDeltaSum = 0;
@@ -288,10 +291,10 @@ public class MapBeanCommitBench {
 	}
 
 	private void verifyConsumers() {
-		if (captures != (withHistory ? measuredCommits : 0)
+		if (encodings != (withEncoding ? measuredCommits : 0)
 			|| notifications != (withListener ? measuredCommits : 0))
 			throw new IllegalStateException("consumer count: commits=" + measuredCommits
-				+ ", captures=" + captures + ", notifications=" + notifications);
+				+ ", encodings=" + encodings + ", notifications=" + notifications);
 	}
 
 	@TearDown(Level.Trial)
@@ -311,71 +314,6 @@ public class MapBeanCommitBench {
 			}, "MapBeanCommitBench.verify").call());
 		} finally {
 			app.stop();
-		}
-	}
-
-	private final class CaptureHistory implements IHistory {
-		private final Table table;
-		private final PendingHistory completed = new PendingHistory() {
-			@Override
-			public Table getTable() {
-				return table;
-			}
-
-			@Override
-			public void mergeFrom(PendingHistory from) {
-				if (from != this)
-					throw new IllegalArgumentException("foreign capture-only token");
-			}
-
-			@Override
-			public PendingHistory snapshot() {
-				return this; // immutable, carries no retained payload
-			}
-
-			@Override
-			public void encode0() {
-			}
-
-			@Override
-			public void writeOnly(Database.Table target, Database.Transaction transaction) {
-			}
-
-			@Override
-			public void onPersisted() {
-			}
-		};
-
-		private CaptureHistory(Table table) {
-			this.table = table;
-		}
-
-		@Override
-		public void registerLogs(Iterable<Table> tables) {
-			// Encoding only; no replay factories or external ServiceManager required.
-		}
-
-		@Override
-		public void afterOpen() {
-		}
-
-		@Override
-		public PreparedCommit prepareCommit(Procedure procedure) {
-			return changes -> {
-				var data = History.buildLogChanges(new Id128(0, ++captures), changes, null, null);
-				if (data.getChanges().size() != 1)
-					throw new IllegalStateException("expected one encoded record");
-				for (var bytes : data.getChanges().values()) {
-					if (bytes.size() == 0)
-						throw new IllegalStateException("empty history payload");
-					historySink = bytes.size() + bytes.bytesUnsafe()[bytes.getOffset() + bytes.size() - 1];
-				}
-				return completed;
-			};
-		}
-
-		@Override
-		public void close() {
 		}
 	}
 }

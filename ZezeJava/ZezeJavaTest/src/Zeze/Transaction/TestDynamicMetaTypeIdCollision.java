@@ -8,7 +8,7 @@ import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** 动态集合的日志类型号描述日志家族和键类型，History 另用字段身份区分工厂。 */
+/** 动态集合的日志类型号描述日志家族和键类型，解码端另用字段身份区分工厂。 */
 @Fast
 public class TestDynamicMetaTypeIdCollision {
 	private abstract static class Fields extends Bean {

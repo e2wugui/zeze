@@ -18,7 +18,7 @@ import demo.Module1.tflush;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
-/** History encoding and full-value listener projections consume a canonical payload independently. */
+/** Change record encoding and full-value listener projections consume a canonical payload independently. */
 @Fast
 public class TestMergeChangedAfterEncode {
 	private static BSimple bean(int value) {

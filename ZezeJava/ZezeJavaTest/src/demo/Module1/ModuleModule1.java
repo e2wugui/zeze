@@ -69,8 +69,8 @@ public class ModuleModule1 extends AbstractModule {
 		return _Table1;
 	}
 
-	public tCoverHistory getTableCoverHistory() {
-		return _tCoverHistory;
+	public tCollectionWorkload getTableCollectionWorkload() {
+		return _tCollectionWorkload;
 	}
 
 	public Table2 getTable2() {

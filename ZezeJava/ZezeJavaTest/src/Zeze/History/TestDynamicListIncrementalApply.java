@@ -12,21 +12,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Application;
 import Zeze.Arch.Online;
-import Zeze.Builtin.HistoryModule.BLogChanges;
 import Zeze.Builtin.Online.BAny;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.CheckpointMode;
+import Zeze.Transaction.Changes;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.DynamicBean;
-import Zeze.Transaction.IHistory;
 import Zeze.Transaction.Procedure;
-import Zeze.Transaction.Table;
 import Zeze.Transaction.TableDynamic;
-import Zeze.Util.Id128;
 import dynamicred.Demo.Amount;
 import dynamicred.Demo.Line;
 import dynamicred.Demo.Order;
@@ -45,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Fast
-public class TestDynamicListHistoryReplay {
+public class TestDynamicListIncrementalApply {
 	@Test
 	public void restoresQuantityUsingItsFieldFactory(@TempDir Path dir) throws Exception {
 		runProbe(dir, Probe.class);
@@ -86,7 +82,7 @@ public class TestDynamicListHistoryReplay {
 		var child = new ProcessBuilder(Procs.JAVAW, "@" + argsFile)
 				.directory(dir.toFile()).redirectErrorStream(true).redirectOutput(output.toFile()).start();
 		try {
-			assertTrue(child.waitFor(45, TimeUnit.SECONDS), () -> "History replay timed out: " + output);
+			assertTrue(child.waitFor(45, TimeUnit.SECONDS), () -> "Incremental apply timed out: " + output);
 			assertEquals(0, child.exitValue(), Files.readString(output));
 		} finally {
 			if (child.isAlive())
@@ -101,76 +97,39 @@ public class TestDynamicListHistoryReplay {
 		conf.setTakeoverMode("off");
 		conf.setCheckpointMode(CheckpointMode.Immediately);
 		conf.setDefaultTableConf(new Config.TableConf());
-		conf.setHistory("DynamicListHistoryReplay");
 		var db = new Config.DatabaseConf();
-		db.setDatabaseUrl("dynamic_list_history_replay_" + conf.getServerId());
+		db.setDatabaseUrl("dynamic_list_incremental_replay_" + conf.getServerId());
 		conf.getDatabaseConfMap().put("", db);
-		return new Application("DynamicListHistoryReplay", conf);
-	}
-
-	private static void installLocalHistoryIds(Application app, HistoryModule history) throws Exception {
-		// Substitute only the external ID allocation. Keep capture and flush on the real path.
-		var ids = new AtomicLong();
-		var slot = Application.class.getDeclaredField("history");
-		slot.setAccessible(true);
-		slot.set(app, new IHistory() {
-			@Override
-			public void registerLogs(Iterable<Table> tables) throws Exception {
-				history.registerLogs(tables);
-			}
-
-			@Override
-			public void afterOpen() {
-				history.afterOpen();
-			}
-
-			@Override
-			public void close() {
-				history.close();
-			}
-
-			@Override
-			public PreparedCommit prepareCommit(Procedure procedure) {
-				var gid = new Id128(0, ids.incrementAndGet());
-				var ledger = history.getPendingGidLedger();
-				ledger.register(gid, System.nanoTime());
-				return changes -> new History(history.getHistoryTable(), ledger,
-						History.buildLogChanges(gid, changes, null, null));
-			}
-		});
+		return new Application("DynamicListIncrementalApply", conf);
 	}
 
 	public static final class RuntimeTypeProbe {
-		private static final Path historyFile = Path.of("history.bin");
+		private static final Path changesFile = Path.of("changes.bin");
 
 		public static void main(String[] args) throws Exception {
 			var writing = args[1].equals("write");
 			var app = newApp(args[0]);
-			var history = HistoryModule.get(app);
 			try {
-				if (writing) {
-					installLocalHistoryIds(app, history);
-					Online.register(Order.class);
-				}
+				Online.register(Order.class);
 				app.start();
-				var table = new TableDynamic<Long, BAny>(app, "runtime_dynamic_history", key -> {
+				var table = new TableDynamic<Long, BAny>(app, "runtime_dynamic_incremental", key -> {
 					var bb = ByteBuffer.Allocate();
 					bb.WriteLong(key);
 					return bb;
 				}, ByteBuffer::ReadLong, BAny::new, false, null, Long.class, BAny.class);
-				if (!writing)
-					Online.register(Order.class);
+				Helper.registerTableLogs(table);
+				Helper.registerRuntimeBeanLogs(List.of(Order.class));
 				if (writing)
-					writeHistory(app, history, table);
+					writeChanges(app, table);
 				else
-					replayHistory(app, history, table);
+					applyChanges(table);
 			} finally {
 				app.stop();
 			}
 		}
 
-		private static void writeHistory(Application app, HistoryModule history, TableDynamic<Long, BAny> table)
-				throws Exception {
+		private static void writeChanges(Application app, TableDynamic<Long, BAny> table) throws Exception {
+			var records = capture(table);
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var row = new BAny();
 				row.getAny().setBean(new Order());
@@ -184,43 +143,46 @@ public class TestDynamicListHistoryReplay {
 				return Procedure.Success;
 			}, "ReplaceDirectQuantity").call());
 
-			var records = ByteBuffer.Allocate();
-			var historyTable = history.getHistoryTable();
-			assertEquals(2, historyTable.walkDatabaseRaw((key, row) -> {
-				if (historyTable.decodeKey(ByteBuffer.Wrap(key)).equals(new Id128(0, 2))) {
-					// History 的日志查看入口也须能解码，且此前没有应用过任何记录。
-					var edit = new BLogChanges.Data();
-					edit.decode(ByteBuffer.Wrap(row));
-					Verify.toString(edit);
-				}
-				records.WriteBytes(key);
-				records.WriteBytes(row);
-				return true;
-			}));
-			Files.write(historyFile, records.Copy());
+			Files.write(changesFile, records.Copy());
 		}
 
-		private static void replayHistory(Application app, HistoryModule history, TableDynamic<Long, BAny> table)
-				throws Exception {
-			var records = ByteBuffer.Wrap(Files.readAllBytes(historyFile));
-			var historyTable = history.getHistoryTable();
-			var db = app.getDatabase("");
-			var storage = db.openTable(historyTable.getName(), historyTable.getId());
-			try (var txn = db.beginTransaction()) {
-				while (records.size() > 0)
-					storage.replace(txn, records.ReadByteBuffer(), records.ReadByteBuffer());
-				txn.commit();
-			}
-			var replay = new ApplyHelper(app, historyTable, new ApplyDatabaseMemory(), 0, 0);
-			var applied = replay.apply(10);
-			assertEquals(new Id128(0, 2), replay.getExclusiveStartKey());
-			assertEquals(1, applied.size());
-			@SuppressWarnings("unchecked")
-			var target = (ApplyTable<Long, BAny>)applied.keySet().iterator().next();
-			assertEquals(table, target.getOriginTable());
-			var order = assertInstanceOf(Order.class, Objects.requireNonNull(target.get(1L)).getAny().getBean());
+		private static void applyChanges(TableDynamic<Long, BAny> table) throws Exception {
+			var rows = apply(table, BAny.class, ByteBuffer.Wrap(Files.readAllBytes(changesFile)), 2);
+			var order = assertInstanceOf(Order.class, Objects.requireNonNull(rows.get(1L)).getAny().getBean());
 			assertEquals(52, assertInstanceOf(Quantity.class, order.getDirectQuantity().getBean()).getQuantity());
 		}
+	}
+
+	private static <V extends Bean> ByteBuffer capture(TableDynamic<Long, V> table) {
+		var records = ByteBuffer.Allocate();
+		table.getChangeListenerMap().addListener((key, record) -> {
+			var payload = ByteBuffer.Allocate();
+			record.encode(payload);
+			records.WriteLong((Long)key);
+			records.WriteBytes(payload.Copy());
+		});
+		return records;
+	}
+
+	private static <V extends Bean> Map<Long, V> apply(TableDynamic<Long, V> table, Class<V> valueType,
+			ByteBuffer records, int expected) {
+		var rows = new LinkedHashMap<Long, V>();
+		int count = 0;
+		while (!records.isEmpty()) {
+			long key = records.ReadLong();
+			var payload = records.ReadByteBuffer();
+			var record = new Changes.Record(table);
+			record.decode(payload);
+			assertTrue(payload.isEmpty());
+			var value = record.apply(rows.get(key));
+			if (value != null)
+				rows.put(key, valueType.cast(value));
+			else
+				rows.remove(key);
+			count++;
+		}
+		assertEquals(expected, count);
+		return rows;
 	}
 
 	public static final class Probe {
@@ -298,15 +260,15 @@ public class TestDynamicListHistoryReplay {
 
 		public static void main(String[] args) throws Exception {
 			var app = newApp(args[0]);
-			var history = HistoryModule.get(app);
 			try {
-				installLocalHistoryIds(app, history);
 				app.start();
-				var orders = new TableDynamic<Long, Order>(app, "dynamic_list_history_orders", key -> {
+				var orders = new TableDynamic<Long, Order>(app, "dynamic_list_incremental_orders", key -> {
 					var bb = ByteBuffer.Allocate();
 					bb.WriteLong(key);
 					return bb;
 				}, ByteBuffer::ReadLong, InheritedOrder::new, false, null, Long.class, InheritedOrder.class);
+				Helper.registerTableLogs(orders);
+				var records = capture(orders);
 				assertEquals(Procedure.Success, app.newProcedure(() -> {
 					orders.put(1001L, new InheritedOrder());
 					return Procedure.Success;
@@ -325,23 +287,7 @@ public class TestDynamicListHistoryReplay {
 				if (extended)
 					changeNestedValues(app, orders);
 
-				var historyTable = history.getHistoryTable();
-				var expectedCursor = new Id128(0, extended ? 4 : 2);
-				var last = historyTable.selectFromDatabase(expectedCursor);
-				assertNotNull(last, "Immediately mode must persist the last history row before replay");
-				// ApplyHelper 只回放 timestamp 严格早于本轮截止时间的记录。
-				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-				while (System.currentTimeMillis() <= last.getTimestamp()) {
-					assertTrue(System.nanoTime() < deadline, "Replay clock did not pass the last history timestamp");
-					Thread.sleep(1);
-				}
-				var replay = new ApplyHelper(app, historyTable, new ApplyDatabaseMemory(), 0, 0);
-				var applied = replay.apply(10);
-				assertEquals(expectedCursor, replay.getExclusiveStartKey());
-				assertEquals(1, applied.size());
-				@SuppressWarnings("unchecked")
-				var target = (ApplyTable<Long, Order>)applied.keySet().iterator().next();
-				var order = Objects.requireNonNull(target.get(1001L));
+				var order = Objects.requireNonNull(apply(orders, Order.class, records, extended ? 4 : 2).get(1001L));
 				assertTrue(order.getAmounts().isEmpty());
 				assertEquals(1, order.getQuantities().size());
 				var item = order.getQuantities().get(0);

@@ -43,7 +43,6 @@ Zeze 的配置通过 XML 文件（默认 `zeze.xml`）管理。除非特殊说�
     DeadLockBreakerPeriod="60000"
     ProcedureLockWatcherMin="50"
     AppVersion=""
-    History=""
 >
     <!-- 子节点 -->
 </zeze>
@@ -161,10 +160,6 @@ Arch Provider 负载控制。任务延迟超过 Threshold（默认 2000ms）标�
 #### AppVersion
 
 应用版本号。用于灰度发布和版本控制。
-
-#### History
-
-历史记录配置。非空时启用事务历史记录功能。
 
 ## DatabaseConf
 

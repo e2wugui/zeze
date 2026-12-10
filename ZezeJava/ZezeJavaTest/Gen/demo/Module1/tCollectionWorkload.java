@@ -7,14 +7,14 @@ import Zeze.Transaction.TableReadOnly;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
-public final class tCoverHistory extends TableX<Long, demo.Module1.BValue>
+public final class tCollectionWorkload extends TableX<Long, demo.Module1.BValue>
         implements TableReadOnly<Long, demo.Module1.BValue, demo.Module1.BValueReadOnly> {
-    public tCoverHistory() {
-        super(-920049687, "demo_Module1_tCoverHistory");
+    public tCollectionWorkload() {
+        super(-1479586917, "demo_Module1_tCollectionWorkload");
     }
 
-    public tCoverHistory(String _s_) {
-        super(-920049687, "demo_Module1_tCoverHistory", _s_);
+    public tCollectionWorkload(String _s_) {
+        super(-1479586917, "demo_Module1_tCollectionWorkload", _s_);
     }
 
     @Override

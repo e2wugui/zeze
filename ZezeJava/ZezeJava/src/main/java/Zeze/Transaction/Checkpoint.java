@@ -25,7 +25,6 @@ import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
-import Zeze.Transaction.IHistory.PendingHistory;
 
 /**
  * 检查点：按模式（Immediately/Table）把脏记录集（RelativeRecordSet）成批落库，
@@ -429,26 +428,23 @@ public final class Checkpoint {
 		logger.info("final checkpoint end.");
 	}
 
-	public void flush(Transaction trans, @Nullable OnzProcedure onzProcedure, @Nullable PendingHistory history) {
+	public void flush(Transaction trans, @Nullable OnzProcedure onzProcedure) {
 		var records = new ArrayList<Record>(trans.getAccessedRecords().size());
 		for (var ar : trans.getAccessedRecords().values()) {
 			if (ar.dirty)
 				records.add(ar.atomicTupleRecord.record());
 		}
-		flush(records, onzProcedure != null ? Set.of(onzProcedure) : Set.of(), history);
+		flush(records, onzProcedure != null ? Set.of(onzProcedure) : Set.of());
 	}
 
-	private String extractTableNames(Iterable<Record> rs, IHistory.@Nullable PendingHistory history) {
+	private String extractTableNames(Iterable<Record> rs) {
 		var tables = new HashSet<String>();
 		for (var r : rs)
 			tables.add(r.getTable().getName());
-		if (null != history)
-			tables.add(history.getTable().getName());
 		return tables.toString();
 	}
 
-	public void flush(Iterable<Record> rs, @Nullable Set<OnzProcedure> onzProcedures,
-					  @Nullable PendingHistory history) {
+	public void flush(Iterable<Record> rs, @Nullable Set<OnzProcedure> onzProcedures) {
 		// 必须在创建数据库事务前登记在途 flush，供关库前等待。
 		synchronized (activeFlushMonitor) {
 			if (!acceptingFlushes)
@@ -456,7 +452,7 @@ public final class Checkpoint {
 			++activeFlush;
 		}
 		try {
-			flushInternal(rs, onzProcedures, history);
+			flushInternal(rs, onzProcedures);
 		} finally {
 			synchronized (activeFlushMonitor) {
 				--activeFlush;
@@ -465,10 +461,8 @@ public final class Checkpoint {
 		}
 	}
 
-	private void flushInternal(Iterable<Record> rs, @Nullable Set<OnzProcedure> onzProcedures,
-							   IHistory.@Nullable PendingHistory history) {
+	private void flushInternal(Iterable<Record> rs, @Nullable Set<OnzProcedure> onzProcedures) {
 		FlushBatch batch = null;
-		// History 与记录同批落库。
 		try {
 			// 快照编码和 Onz 通知只执行一次；落库重试使用新事务重放整批。
 			var databases = new LinkedHashSet<Database>();
@@ -479,13 +473,6 @@ public final class Checkpoint {
 					databases.add(storage.getDatabaseTable().getDatabase());
 				batch.add(r);
 			}
-			var historyTable = history != null ? history.getTable() : null;
-			if (historyTable != null)
-				databases.add(historyTable.getDatabase());
-
-			if (history != null)
-				history.encode0();
-
 			batch.encode();
 			OnzProcedure.sendFlushAndWait(onzProcedures);
 
@@ -497,17 +484,10 @@ public final class Checkpoint {
 					for (var database : databases)
 						dts.put(database, database.beginTransaction());
 					batch.writeTo(dts);
-					if (history != null) {
-						var storage = historyTable.getStorage();
-						//noinspection DataFlowIssue
-						history.writeOnly(storage.getDatabaseTable(), dts.get(historyTable.getDatabase()));
-					}
 					// 逐库 commit 不保证跨库原子；内存脏集仅能在进程存活时重刷，重启不保证恢复。
 					// 需要原子提交的数据应放在同一库，或使用外部协调者。
 					for (var t : dts.values())
 						t.commit();
-					if (history != null)
-						history.onPersisted(); // 持久化成功后才清容器，失败时保留供重试。
 					// Immediately 和 Table 模式均在全部保存成功后清脏。
 					batch.markClean();
 					return;
@@ -534,7 +514,7 @@ public final class Checkpoint {
 			// 诊断信息组装失败不能覆盖原始 flush 异常。
 			String tableNames;
 			try {
-				tableNames = extractTableNames(rs, history);
+				tableNames = extractTableNames(rs);
 			} catch (Throwable diagEx) {
 				logger.error("extract table names for flush failure diagnostics failed", diagEx);
 				tableNames = "[table names unavailable]";
@@ -580,6 +560,6 @@ public final class Checkpoint {
 	// 调用方须持有 rs 锁，并在外部确认 rs 未被合并。
 	public void flush(RelativeRecordSet rs) {
 		if (rs.getRecordSet() != null)
-			flush(rs.getRecordSet(), rs.getOnzProcedures(), rs.getHistory());
+			flush(rs.getRecordSet(), rs.getOnzProcedures());
 	}
 }

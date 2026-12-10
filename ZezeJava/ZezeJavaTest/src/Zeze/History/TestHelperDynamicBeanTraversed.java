@@ -7,7 +7,7 @@ import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** 验证 History 能注册仅通过动态字段可达的 Bean。 */
+/** 验证 日志解码助手能发现仅通过动态字段可达的 Bean。 */
 @Fast
 @Extra
 public class TestHelperDynamicBeanTraversed {
@@ -19,7 +19,7 @@ public class TestHelperDynamicBeanTraversed {
 		Helper.dependsBean(BValue.class, result);
 		Assertions.assertTrue(result.beans.contains(BItem.class),
 				"仅经 dynamic14 可达的 BItem 必须注册（缺失则其集合日志 typeId 永不注册，"
-						+ "回放解码抛 unknown log typeId 卡死游标）");
+						+ "增量更新无法解码该日志）");
 		Assertions.assertTrue(result.allBeans.contains(BItem.class), "全量集合同样必须包含");
 	}
 }

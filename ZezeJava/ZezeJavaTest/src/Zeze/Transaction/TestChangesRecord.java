@@ -55,6 +55,12 @@ public class TestChangesRecord {
 			var output = ByteBuffer.Allocate();
 			record.encode(output);
 			assertArrayEquals(expected, output.Copy());
+
+			var target = new BValue();
+			((Bean)target).version(12);
+			assertSame(target, record.apply(target));
+			assertEquals(hasRoot ? 7 : 0, target.getInt_1());
+			assertEquals(12, target.version());
 		}
 	}
 
@@ -86,11 +92,33 @@ public class TestChangesRecord {
 	}
 
 	@Test
-	public void editRejectsMultipleRecordRoots() {
-		var input = ByteBuffer.Allocate();
-		input.WriteUInt(Changes.Record.Edit);
-		input.WriteUInt(2);
-		assertThrows(IllegalArgumentException.class, () -> new Changes.Record(new tflush()).decode(input));
+	public void applyRequiresSuccessfulDecodeEvenWhenReusingARecord() {
+		var record = new Changes.Record(new tflush());
+		var previous = new BValue();
+		assertThrows(IllegalStateException.class, () -> record.apply(previous));
+
+		var remove = ByteBuffer.Allocate();
+		remove.WriteUInt(Changes.Record.Remove);
+		record.decode(ByteBuffer.Wrap(remove.Copy()));
+		assertNull(record.apply(previous));
+
+		var malformedEdit = ByteBuffer.Allocate();
+		malformedEdit.WriteUInt(Changes.Record.Edit);
+		malformedEdit.WriteUInt(2);
+		assertThrows(IllegalArgumentException.class, () -> record.decode(malformedEdit));
+		assertThrows(IllegalStateException.class, () -> record.apply(previous));
+
+		record.decode(ByteBuffer.Wrap(remove.Copy()));
+		assertThrows(RuntimeException.class, () -> record.decode(ByteBuffer.Allocate()));
+		assertThrows(IllegalStateException.class, () -> record.apply(previous));
+
+		var unknownChange = ByteBuffer.Allocate();
+		unknownChange.WriteUInt(Changes.Record.Edit + 1);
+		assertThrows(IllegalArgumentException.class, () -> record.decode(unknownChange));
+		assertThrows(IllegalStateException.class, () -> record.apply(previous));
+
+		record.decode(remove);
+		assertNull(record.apply(previous));
 	}
 
 	@Test

@@ -37,8 +37,7 @@ import harness.Fast;
  * S2-1：allocateTid128CacheFuture 遇到异常完成（毒化）的 lastTid128CacheFuture 时必须自愈替换。
  * <p>
  * 原实现先 future.get() 再替换（唯一写入点）：上一次分配Udp超时后get()抛CompletionException，
- * 替换永不执行，毒化状态永久保留——冷写事务（_check_预热）持续失败；热记录事务不经_check_直达
- * finalCommit，getLastTid128CacheFuture返回毒化future，buildLogChanges内get()抛异常导致halt(543543)。
+ * 替换永不执行，后续申请会反复得到同一个失败的 future。
  * <p>
  * 真实Udp超时需5秒，不可取。这里用真实loopback Id128UdpServer保证udp.send总是成功（future保持pending），
  * 但不启动Id128UdpClient工作线程（应答无人处理），future的完成状态完全由测试手动setResult/setException
@@ -133,7 +132,7 @@ public class TestTid128CacheFutureSelfHeal {
 		private @Nullable Id128UdpClient client;
 
 		private TestAgent() {
-			config = new Config(); // 默认无global：getHistoryAllocCount()=0(自适应)，对齐本测试的档位/毒化路径
+			config = new Config(); // 默认无global：getDefaultTid128AllocCount()=0(自适应)，对齐本测试的档位/毒化路径
 		}
 
 		void setTid128UdpClient(Id128UdpClient client) {

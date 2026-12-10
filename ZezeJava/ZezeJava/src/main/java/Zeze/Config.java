@@ -109,7 +109,6 @@ public final class Config {
 
 	private int procedureLockWatcherMin = 50;
 	private long appVersion;
-	private String history = "";
 	private int checkpointTransactionPeriod = 30_0000;
 	private boolean enableGlobalFastFail = false;
 
@@ -156,18 +155,6 @@ public final class Config {
 
 	public void setCheckpointTransactionPeriod(int checkpointTransactionPeriod) {
 		this.checkpointTransactionPeriod = checkpointTransactionPeriod;
-	}
-
-	public boolean isHistory() {
-		return !history.isEmpty();
-	}
-
-	public String getHistory() {
-		return history;
-	}
-
-	public void setHistory(@Nullable String history) {
-		this.history = history != null ? history : "";
 	}
 
 	public int getProcedureLockWatcherMin() {
@@ -439,13 +426,7 @@ public final class Config {
 		return globalCacheManagerHostNameOrAddress.contains(".xml");
 	}
 
-	/**
-	 * History的gid（GlobalSerialId）每次分配的号段大小。
-	 * 有global（多app分布式部署）时=1：每事务在rrs锁内（依赖建立后）触发一次段分配并立即取号，
-	 * SM按请求到达序发号 ⇒ gid序=提交序，保证History回放顺序；代价是每事务一次同步分配往返。
-	 * 单机时=0（自适应批段）：单app内所有事务从同一缓存段按rrs锁序取号，本就保序，保留批段性能。
-	 */
-	public int getHistoryAllocCount() {
+	public int getDefaultTid128AllocCount() {
 		return hasGlobal() ? 1 : 0;
 	}
 
@@ -799,8 +780,6 @@ public final class Config {
 
 		attr = self.getAttribute("AppVersion");
 		appVersion = Str.parseVersion(attr);
-
-		history = self.getAttribute("History").trim();
 
 		NodeList childNodes = self.getChildNodes();
 		for (int i = 0; i < childNodes.getLength(); i++) {

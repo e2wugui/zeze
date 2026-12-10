@@ -69,7 +69,7 @@ public class TestFlushFailureDiagnosticsKeepCause {
 		try {
 			Checkpoint checkpoint = app.getCheckpoint();
 			var ex = Assertions.assertThrows(RuntimeException.class,
-					() -> requireNonNull(checkpoint).flush(failTwice(), Set.of(), null));
+					() -> requireNonNull(checkpoint).flush(failTwice(), Set.of()));
 			var cause = ex.getCause();
 			Assertions.assertNotNull(cause, "重抛的失败必须保留原始cause");
 			Assertions.assertInstanceOf(IllegalStateException.class, cause,

@@ -25,7 +25,6 @@ import Zeze.Component.SafeBatch;
 import Zeze.Component.Takeover;
 import Zeze.Component.Timer;
 import Zeze.Dbh2.Dbh2AgentManager;
-import Zeze.Net.Binary;
 import Zeze.Onz.Onz;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
@@ -41,11 +40,9 @@ import Zeze.Transaction.DatabaseRocksDb;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.GlobalAgent;
 import Zeze.Transaction.IGlobalAgent;
-import Zeze.Transaction.IHistory;
 import Zeze.Transaction.Locks;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.ProcedureLockWatcher;
-import Zeze.Transaction.ProtocolProcedure;
 import Zeze.Transaction.Table;
 import Zeze.Transaction.TableKey;
 import Zeze.Transaction.TransactionLevel;
@@ -91,7 +88,6 @@ public final class Application extends ReentrantLock {
 	private Zeze.Collections.Queue.@Nullable Module queueModule;
 	private @Nullable DelayRemove delayRemove;
 	private volatile @Nullable Takeover takeover;
-	private @Nullable IHistory history;
 	private @Nullable IGlobalAgent globalAgent;
 	private @Nullable AchillesHeelDaemon achillesHeelDaemon;
 	private @Nullable DeadlockBreaker deadlockBreaker;
@@ -188,8 +184,6 @@ public final class Application extends ReentrantLock {
 			if (!isNoDatabase()) {
 				autoKey = new AutoKey.Module(this);
 				queueModule = new Zeze.Collections.Queue.Module(this);
-				if (conf.isHistory())
-					history = new Zeze.History.HistoryModule(this);
 				delayRemove = new DelayRemove(this);
 				takeover = new Takeover(this);
 				onz = new Onz(this);
@@ -201,8 +195,6 @@ public final class Application extends ReentrantLock {
 	}
 
 	private void closeConstructionResources(Throwable failure, boolean databasesCreated) {
-		if (history != null)
-			cleanupAfterFailure(failure, history::close);
 		if (databasesCreated) {
 			// 保留取得顺序，先拆卸后取得的库，再关闭它们依赖的Dbh2管理器和SM。
 			var acquired = new ArrayList<>(databases.values());
@@ -334,14 +326,6 @@ public final class Application extends ReentrantLock {
 	public void openDynamicTable(String dbName, Table table) {
 		lock();
 		try {
-			// 先注册回放日志工厂再开表，避免注册失败时留下半登记表。
-			if (history != null) {
-				try {
-					history.registerLogs(Collections.singletonList(table));
-				} catch (Exception e) {
-					throw new RuntimeException(e);
-				}
-			}
 			var previousName = TableKey.tables.get(table.getId());
 			var database = addTable(dbName, table);
 			try {
@@ -426,10 +410,6 @@ public final class Application extends ReentrantLock {
 		return takeover;
 	}
 
-	public @Nullable IHistory getHistory() {
-		return history;
-	}
-
 	public Procedure newProcedure(FuncLong action, @Nullable String actionName) {
 		return newProcedure(action, actionName, TransactionLevel.Serializable);
 	}
@@ -441,16 +421,6 @@ public final class Application extends ReentrantLock {
 				+ ", action=" + (actionName != null && !actionName.isEmpty() ? actionName : action.getClass()));
 		}
 		return new Procedure(this, action, actionName, level);
-	}
-
-	public ProtocolProcedure newProcedure(FuncLong action, @Nullable String actionName,
-										  @Nullable TransactionLevel level, String protocolClassName,
-										  Binary protocolRawArgument) {
-		if (!isStart()) {
-			throw new IllegalStateException("App Not Start: " + startState
-				+ ", action=" + (actionName != null && !actionName.isEmpty() ? actionName : action.getClass()));
-		}
-		return new ProtocolProcedure(this, action, actionName, level, protocolClassName, protocolRawArgument);
 	}
 
 	public void endStart() {
@@ -546,8 +516,6 @@ public final class Application extends ReentrantLock {
 			}
 			try {
 				schemasCompatible();
-				if (history != null)
-					history.registerLogs(tableNameMap.values());
 
 				for (var e : databases.entrySet()) {
 					var timeBegin = System.nanoTime();
@@ -556,11 +524,6 @@ public final class Application extends ReentrantLock {
 					logger.info("open {} tables from database '{}' ({} ms)",
 						db.getTables().size(), e.getKey(), (System.nanoTime() - timeBegin) / 1_000_000);
 				}
-
-				// 共享 tHistory 的应用须使用同一 gid 发号名，否则数值重叠会互相覆盖。
-				// 更换发号名需显式迁移，或为 tHistory 分库。
-				if (history != null)
-					history.afterOpen();
 
 				for (var db : getDatabases().values()) {
 					if (!(db instanceof DatabaseRelationalMapping))
@@ -849,12 +812,6 @@ public final class Application extends ReentrantLock {
 			// Releaser 线程由 GCM 触发，关库前也需有界等待其 flush 结束。
 			stopStep("globalAgent.awaitReleaser", () -> ga.awaitReleaser(CHECKPOINT_DRAIN_TIMEOUT_MILLIS));
 			globalAgent = null;
-		}
-
-		if (history != null) {
-			var plugin = history;
-			stopStep("history.close", plugin::close);
-			history = null;
 		}
 
 		if (serviceManager != null)

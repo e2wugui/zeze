@@ -13,7 +13,7 @@ public class Schemas extends Zeze.Schemas {
         addTable(new Zeze.Schemas.Table("demo_Module1_TableImportant", "long", "demo.Module1.BValue", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tAutokey", "demo.Module1.AutoKey", "demo.Module1.BAutoValue", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tAutoKeyRandom", "binary", "demo.Bean1", 0));
-        addTable(new Zeze.Schemas.Table("demo_Module1_tCoverHistory", "long", "demo.Module1.BValue", 0));
+        addTable(new Zeze.Schemas.Table("demo_Module1_tCollectionWorkload", "long", "demo.Module1.BValue", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tflush", "long", "demo.Module1.BValue", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tKuafu", "long", "demo.Module1.BKuafu", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tMemorySize", "long", "demo.Bean1", 0));

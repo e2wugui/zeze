@@ -88,7 +88,7 @@ def require_map_grid(rows: dict[RowKey, dict[str, Any]], side: str) -> None:
     expected = set()
     for family, operation, entries, consumers in itertools.product(
         ("MAP2", "SORTED_MAP2"), ("EDIT", "REPLACE"), ("16", "1024"),
-        ("NONE", "HISTORY_CAPTURE", "LISTENER", "BOTH"),
+        ("NONE", "ENCODE", "LISTENER", "ENCODE_AND_LISTENER"),
     ):
         params = {"changeCount": "1", "family": family, "operation": operation,
                   "entries": entries, "consumers": consumers}

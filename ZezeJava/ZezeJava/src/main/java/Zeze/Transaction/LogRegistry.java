@@ -22,7 +22,7 @@ public final class LogRegistry {
 	private static final int DYNAMIC_FIELD_LOG = Bean.hash32("Zeze.Transaction.DynamicFieldLog");
 	private static final ConcurrentHashMap<DynamicField.Id, DynamicField> dynamicFields = new ConcurrentHashMap<>();
 
-	/** History 在 Bean 类初始化并绑定解码器后调用。 */
+	/** 日志解码端在 Bean 类初始化并绑定解码器后调用。 */
 	public static void registerDynamicFields(Class<? extends Bean> beanClass, IntConsumer declaredField,
 											 Consumer<Class<?>> dependency) {
 		for (Class<?> owner = beanClass; owner != null && owner != Bean.class; owner = owner.getSuperclass()) {

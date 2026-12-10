@@ -46,7 +46,7 @@ public class TestGTableMap2ChangeLifecycle {
 		source.put(1L, "column", sourceValue);
 		var outer = source.getPMap2();
 		Map2TestSupport.attach(outer);
-		var changes = Map2TestSupport.changes();
+		var changes = Map2TestSupport.changes(outer, new Savepoint());
 		changes.collect(sourceValue, Map2TestSupport.intLog(2, 7));
 		var outerLog = (LogMap2<Long, BeanMap2<String, BItem, BItemReadOnly>>)changes.getOrCreateLogBean(outer);
 		var rowLog = requireNonNull(outerLog.getChangedWithKey().get(1L));
@@ -91,7 +91,7 @@ public class TestGTableMap2ChangeLifecycle {
 		innerLog.commit();
 		var finalSavepoint = new Savepoint();
 		finalSavepoint.putLog(innerLog);
-		var changes = new Changes(true, null, finalSavepoint);
+		var changes = Map2TestSupport.changes(outer, finalSavepoint);
 		changes.collect(innerLog);
 		var outerLog = (LogMap2<Long, BeanMap1<String, Integer>>)changes.getOrCreateLogBean(outer);
 		assertEquals(1, outerLog.getChangedWithKey().size());

@@ -4,13 +4,10 @@ import java.util.concurrent.TimeUnit;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.History.History;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.CheckpointMode;
 import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Database;
-import Zeze.Transaction.IHistory;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Table;
 import demo.ModuleGTable.Bean1;
@@ -27,7 +24,6 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Threads;
-import Zeze.Util.Id128;
 
 /**
  * Single-threaded transactions over the existing generated ModuleGTable tables.
@@ -35,12 +31,7 @@ import Zeze.Util.Id128;
  * GTABLE1 replaces its scalar Integer; GTABLE2 edits the existing Bean1.IntVar in place.
  * Compare the same family/size/consumer row across revisions, not the two different value schemas.
  *
- * HISTORY_AND_LISTENER_ENCODE measures two-level source collection, production History.buildLogChanges
- * capture, and a synchronous listener encoding the same Changes.Record again. It does not measure
- * full-value listener projection, network output, replay, external gid allocation or tHistory database IO.
- * The capture sink retains only a number and its PendingHistory is an empty completion token, so long
- * iterations cannot accumulate history payloads. NONE keeps Application.history null and has no listener.
- * Uses only APIs shared by the revisions before and after the Map2 phase split; no version adapter needed.
+ * LISTENER_ENCODE serializes each changed record in the synchronous table listener.
  */
 @NullMarked
 @State(Scope.Benchmark)
@@ -58,7 +49,7 @@ public class GTableCommitBench {
 	@Param({"8"})
 	public int rows;
 
-	@Param({"NONE", "HISTORY_AND_LISTENER_ENCODE"})
+	@Param({"NONE", "LISTENER_ENCODE"})
 	public String consumers;
 
 	private Application app;
@@ -68,12 +59,10 @@ public class GTableCommitBench {
 	private boolean withConsumers;
 	private long sequence;
 	private long measuredCommits;
-	private long prepares;
-	private long captures;
 	private long notifications;
-	private long historySink;
 	private long listenerSink;
 	private int expectedValue;
+	private boolean consuming;
 	private @Nullable Throwable listenerFailure;
 
 	@Setup(Level.Trial)
@@ -87,7 +76,7 @@ public class GTableCommitBench {
 		};
 		withConsumers = switch (consumers) {
 			case "NONE" -> false;
-			case "HISTORY_AND_LISTENER_ENCODE" -> true;
+			case "LISTENER_ENCODE" -> true;
 			default -> throw new IllegalArgumentException(consumers);
 		};
 
@@ -107,11 +96,8 @@ public class GTableCommitBench {
 		beanTable = new demo.ModuleGTable.tGTable2();
 		Table table = scalarFamily ? scalarTable : beanTable;
 		app.addTable("", table);
-		if (withConsumers) {
-			var field = Application.class.getDeclaredField("history");
-			field.setAccessible(true);
-			field.set(app, new CaptureHistory(table)); // Test-only assembly; the actual commit hook invokes it.
-		}
+		if (withConsumers)
+			table.getChangeListenerMap().addListener(this::consumeListener);
 		try {
 			app.start();
 			checkResult(app.newProcedure(() -> {
@@ -131,12 +117,10 @@ public class GTableCommitBench {
 				return 0L;
 			}, "GTableCommitBench.prefill").call());
 			app.checkpointRun();
-			if (withConsumers)
-				table.getChangeListenerMap().addListener(this::consumeListener);
-			prepares = captures = 0;
+			consuming = true;
 			commit(); // Check real consumers before entering timed iterations.
 			verifyConsumers();
-			measuredCommits = prepares = captures = notifications = 0;
+			measuredCommits = notifications = 0;
 		} catch (Throwable ex) {
 			try {
 				app.stop();
@@ -166,10 +150,12 @@ public class GTableCommitBench {
 		++measuredCommits;
 		if (listenerFailure != null)
 			throw new IllegalStateException("listener failed", listenerFailure);
-		return historySink ^ listenerSink ^ sequence;
+		return listenerSink ^ sequence;
 	}
 
 	private void consumeListener(Object key, Changes.Record record) {
+		if (!consuming)
+			return;
 		try {
 			if (!Long.valueOf(1).equals(key) || record.getState() != Changes.Record.Edit
 				|| !(record.getVariableLog(1) instanceof LogMap2<?, ?>))
@@ -194,9 +180,9 @@ public class GTableCommitBench {
 
 	private void verifyConsumers() {
 		long expected = withConsumers ? measuredCommits : 0;
-		if (prepares != expected || captures != expected || notifications != expected)
-			throw new IllegalStateException("consumer count: commits=" + measuredCommits + ", prepares=" + prepares
-				+ ", captures=" + captures + ", notifications=" + notifications);
+		if (notifications != expected)
+			throw new IllegalStateException("consumer count: commits=" + measuredCommits
+				 + ", notifications=" + notifications);
 	}
 
 	@TearDown(Level.Trial)
@@ -229,7 +215,7 @@ public class GTableCommitBench {
 				}
 				return 0L;
 			}, "GTableCommitBench.verify").call());
-			verifyConsumers(); // A final read-only transaction must not invoke either consumer.
+			verifyConsumers(); // A final read-only transaction must not invoke the listener.
 		} finally {
 			app.stop();
 		}
@@ -239,71 +225,5 @@ public class GTableCommitBench {
 		int expected = row == 0 && column == 0 ? expectedValue : 1;
 		if (value != expected)
 			throw new IllegalStateException("final value at " + row + ',' + column + '=' + value + ", expected=" + expected);
-	}
-
-	private final class CaptureHistory implements IHistory {
-		private final Table table;
-		private final PendingHistory completed = new PendingHistory() {
-			@Override
-			public Table getTable() {
-				return table;
-			}
-
-			@Override
-			public void mergeFrom(PendingHistory from) {
-				if (from != this)
-					throw new IllegalArgumentException("foreign capture-only token");
-			}
-
-			@Override
-			public PendingHistory snapshot() {
-				return this;
-			}
-
-			@Override
-			public void encode0() {
-			}
-
-			@Override
-			public void writeOnly(Database.Table target, Database.Transaction transaction) {
-			}
-
-			@Override
-			public void onPersisted() {
-			}
-		};
-
-		private CaptureHistory(Table table) {
-			this.table = table;
-		}
-
-		@Override
-		public void registerLogs(Iterable<Table> tables) {
-		}
-
-		@Override
-		public void afterOpen() {
-		}
-
-		@Override
-		public void close() {
-		}
-
-		@Override
-		public PreparedCommit prepareCommit(Procedure procedure) {
-			var gid = new Id128(0, ++prepares);
-			return changes -> {
-				var data = History.buildLogChanges(gid, changes, null, null);
-				if (data.getChanges().size() != 1)
-					throw new IllegalStateException("expected one encoded record");
-				for (var bytes : data.getChanges().values()) {
-					if (bytes.size() == 0)
-						throw new IllegalStateException("empty history payload");
-					historySink = bytes.size() + bytes.bytesUnsafe()[bytes.getOffset() + bytes.size() - 1];
-				}
-				++captures;
-				return completed;
-			};
-		}
 	}
 }

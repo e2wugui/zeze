@@ -117,7 +117,7 @@ public class TestTransactionKeepsLastKeyOperation {
 	@ParameterizedTest
 	@ValueSource(strings = {"replace-key", "replace-value", "remove-key"})
 	void stagingAliasesPassedBuffers(String operation, @TempDir Path tempDir) throws Exception {
-		// 约定（对齐 IApplyTable，见 Database.Dbh2Transaction.replace 注释）：key/value 传入即放弃所有权，
+		// 约定（见 Database.Dbh2Transaction.replace 注释）：key/value 传入即放弃所有权，
 		// 暂存与缓冲区别名。本测试钉别名语义：暂存后修改缓冲，提交内容随之变化。
 		Task.tryInitThreadPool();
 		var raftConfig = RaftConfig.loadFromString("<raft Name=\"\"><node Host=\"127.0.0.1\" Port=\"1\"/></raft>");

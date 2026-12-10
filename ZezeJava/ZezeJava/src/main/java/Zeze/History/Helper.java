@@ -56,7 +56,7 @@ import org.jspecify.annotations.Nullable;
  * 注册各集合/变量类型 Log 的解码工厂。
  */
 public class Helper {
-	static void registerRuntimeBeanLogs(Iterable<Class<? extends Bean>> batch) {
+	public static void registerRuntimeBeanLogs(Iterable<Class<? extends Bean>> batch) {
 		var result = new DependsResult();
 		for (var beanClass : batch) {
 			try {
@@ -96,7 +96,7 @@ public class Helper {
 		applyRegistrations(result);
 	}
 
-	/** 动态开表时注册该表的日志依赖，重复注册同一描述符是幂等的。 */
+	/** 注册指定表的日志依赖，重复注册同一描述符是幂等的。 */
 	public static void registerTableLogs(Table table) throws Exception {
 		var result = new DependsResult();
 		dependsTable(table, result);
@@ -338,7 +338,7 @@ public class Helper {
 		return getBuiltinBoxingClass(type) != null;
 	}
 
-	// 工厂闭包直接捕获meta：解码是热路径（follower复制/history回放），勿在lambda内重查XxxMeta.get。
+	// 工厂闭包直接捕获meta：解码是热路径（增量应用），勿在lambda内重查XxxMeta.get。
 	public static <T extends Encodable> void registerLogBeanKey(Class<T> beanClass) {
 		var meta = BeanKeyMeta.get(beanClass);
 		LogRegistry.register(meta.logTypeId, meta.name, (varId, bb) -> LogBeanKeyValue.decode(varId, meta, bb));

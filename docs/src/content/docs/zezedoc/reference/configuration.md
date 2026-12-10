@@ -40,7 +40,6 @@ order: 8
 | `DeadLockBreakerPeriod` | `60000` | |
 | `ProcedureLockWatcherMin` | `50` | |
 | `AppVersion` | — | 应用版本（表名后缀 `@AppMainVersion` 用到） |
-| `History` | — | |
 
 ```xml
 <zeze ServerId="1"

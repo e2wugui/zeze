@@ -114,7 +114,7 @@ version 在**事务提交时**（`Transaction.finalCommit`）递增，确切说�
 生成器会在子类里重写基类 `Bean` 的三个方法（基类定义在 `Zeze.Transaction.Bean`）：
 
 - `long version()`：读取当前版本号。
-- `String versionVarName()`：返回充当版本号的变量名（框架内部用来在 diff、History 等场景定位该字段）。
+- `String versionVarName()`：返回充当版本号的变量名（框架内部用来在 diff 中定位该字段）。
 - `protected void version(long v)`：设置版本号，由框架在提交时调用，业务代码一般不直接用。
 
 > ⚠️ 方法名是 `version()`，**不是** `getVersion()`。

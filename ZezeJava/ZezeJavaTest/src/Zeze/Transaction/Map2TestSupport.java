@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import java.util.IdentityHashMap;
+import java.util.Set;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
@@ -38,7 +40,15 @@ public final class Map2TestSupport {
 
 	public static Changes changes() {
 		var current = Transaction.getCurrent();
-		return new Changes(true, null, current != null ? current.lastSavepoint() : new Savepoint());
+		return new Changes(new IdentityHashMap<>(), current != null ? current.lastSavepoint() : new Savepoint());
+	}
+
+	static Changes changes(Bean interested, Savepoint savepoint) {
+		var listeners = new IdentityHashMap<Table, Set<ChangeListener>>();
+		var info = java.util.Objects.requireNonNull(interested.rootInfo);
+		var record = java.util.Objects.requireNonNull(info.record());
+		listeners.put(record.getTable(), Set.of());
+		return new Changes(listeners, savepoint);
 	}
 
 	/** Unbound wire node with the exact metadata used by this map, including GTable factories. */
@@ -116,7 +126,6 @@ public final class Map2TestSupport {
 
 	static LogBean collect(Bean map, LogBean childChange) {
 		attach(map);
-		var changes = changes();
 		var payload = map.createLogBean(null);
 		payload.addChild(map, childChange);
 		return payload;

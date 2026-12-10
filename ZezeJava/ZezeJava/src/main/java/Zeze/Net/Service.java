@@ -633,12 +633,7 @@ public class Service extends ReentrantLock {
 				return p.handle(this, factoryHandle);
 			};
 			var app = Objects.requireNonNull(zeze, "service has no application");
-			Procedure proc;
-			if (app.getConfig().isHistory()) {
-				proc = app.newProcedure(action, protocolClassName, factoryHandle.Level,
-						protocolClassName, new Binary(bytesCopy));
-			} else
-				proc = app.newProcedure(action, protocolClassName, factoryHandle.Level);
+			var proc = app.newProcedure(action, protocolClassName, factoryHandle.Level);
 			// p == null 说明 decodeProtocol 抛异常，直接关闭连接以对齐非事务分支的断连语义。
 			TaskSpec.ofProcedureOut(proc, outProtocol, (p, code) -> {
 				if (p != null)

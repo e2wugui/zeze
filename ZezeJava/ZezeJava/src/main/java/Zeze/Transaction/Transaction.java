@@ -219,8 +219,7 @@ public final class Transaction {
 		assert sourceRecord != null;
 		var table = sourceRecord.getTable();
 		// Onz 按整条记录协调提交与落库，不消费集合级增量。
-		boolean capture = table.getZeze().getHistory() != null
-			|| table.getChangeListenerMap().hasListener();
+		boolean capture = table.getChangeListenerMap().hasListener();
 		var created = source.createLog(capture ? ChangeCaptureMode.DELTA : ChangeCaptureMode.NONE);
 		putLog(created);
 		return created;
@@ -382,13 +381,10 @@ public final class Transaction {
 										if (onzProcedure.getFlushMode() != Onz.eFlushAsync)
 											flushMode = onzProcedure;
 									}
-									var history = procedure.getZeze().getHistory();
-									var changes = Changes.createIfNeeded(this, history != null);
+									var changes = Changes.createIfNeeded(this);
 									try {
-										finalCommit(procedure, flushMode, changes, history);
-									} catch (RejectWhileStopping | IHistory.CommitRejectedException e) {
-										if (e instanceof IHistory.CommitRejectedException)
-											logger.error("history prepare rejected: {}", procedure.getActionName(), e);
+										finalCommit(procedure, flushMode, changes);
+									} catch (RejectWhileStopping e) {
 										// 提交被拒绝时回滚并返回 Closed。若 Onz 参与方已收到 Commit 决策，
 										// 需记录回滚分歧并留哨兵，供迟到的 redo Commit 确认。
 										if (onzProcedure != null && !(onzProcedure instanceof Zeze.Onz.OnzSaga)) {
@@ -576,12 +572,12 @@ public final class Transaction {
 		triggerActions(procedure);
 	}
 
-	/** Onz 绑定独立于 History/监听器的增量采集。 */
+	/** Onz 绑定独立于监听器的增量采集。 */
 	public void setOnzProcedure(@Nullable OnzProcedure onzProcedure) {
 		this.onzProcedure = onzProcedure;
 	}
 
-	/** History 与监听器共用的变更采集，必须在 PutLog.commit 填充 committedPutLog 后执行。 */
+	/** 监听器的变更采集，必须在 PutLog.commit 填充 committedPutLog 后执行。 */
 	void collectChanges(Changes changes) {
 		var lastSp = savepoints.getLast();
 		var it = lastSp.logIterator();
@@ -597,7 +593,7 @@ public final class Transaction {
 	}
 
 	private void finalCommit(Procedure proc, @Nullable OnzProcedure flushMode,
-							 @Nullable Changes changes, @Nullable IHistory history) throws Exception {
+							 @Nullable Changes changes) throws Exception {
 		// 最终提交的数据应用阶段不可回滚，失败须终止进程。
 		proc.getZeze().getProcedureLockWatcher().doWatch(proc, accessedRecords);
 		var lastSp = savepoints.getLast();
@@ -615,7 +611,7 @@ public final class Transaction {
 				LogManager.shutdown();
 				Runtime.getRuntime().halt(54321);
 			}
-		}, flushMode, changes, history);
+		}, flushMode, changes);
 
 		// 监听器仅可读取回调记录，不能访问其他表或再次启动事务。
 		state = TransactionState.Completed;

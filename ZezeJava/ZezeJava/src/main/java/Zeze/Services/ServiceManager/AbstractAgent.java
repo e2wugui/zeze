@@ -277,7 +277,7 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable {
 
 	/**
 	 * 按 globalName 分配一段 Id128 并缓存，号段耗尽后由 {@link Tid128Cache#next()} 递归换段。
-	 * @param globalName 全局 history 名称
+	 * @param globalName 全局序列名称
 	 * @param allocateCount 单次分配个数；&lt;=0 表示自适应，&gt;0 按指定数量分配
 	 * @return 分配结果的 future
 	 */
@@ -318,7 +318,7 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable {
 		var future = getLastTid128CacheFuture(globalName);
 		if (future == null || future.isCompletedExceptionally())
 			//noinspection DataFlowIssue
-			return allocateTid128CacheFuture(globalName, config.getHistoryAllocCount());
+			return allocateTid128CacheFuture(globalName, config.getDefaultTid128AllocCount());
 		return future;
 	}
 

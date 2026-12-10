@@ -4,14 +4,10 @@ import java.util.concurrent.TimeUnit;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.History.History;
+import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.CheckpointMode;
-import Zeze.Transaction.Database;
-import Zeze.Transaction.IHistory;
 import Zeze.Transaction.Procedure;
-import Zeze.Transaction.Table;
-import Zeze.Util.Id128;
 import demo.Module1.BValue;
 import demo.Module1.tflush;
 import org.jspecify.annotations.NullMarked;
@@ -27,7 +23,7 @@ public class CollectionCommitBench {
 	@Param({"LIST1", "LIST2", "SET1"}) public String family = "LIST1";
 	@Param({"REPLACE", "CLEAR"}) public String operation = "REPLACE";
 	@Param({"16", "1024"}) public int entries;
-	@Param({"NONE", "HISTORY_CAPTURE", "LISTENER", "BOTH"}) public String consumers = "NONE";
+	@Param({"NONE", "ENCODE", "LISTENER", "ENCODE_AND_LISTENER"}) public String consumers = "NONE";
 
 	// JMH calls setup before any benchmark or teardown invocation.
 	@SuppressWarnings("NotNullFieldNotInitialized")
@@ -39,12 +35,13 @@ public class CollectionCommitBench {
 	private int expected;
 	private long sequence;
 	private long measuredCommits;
-	private long captures;
+	private long encodings;
 	private long notifications;
-	private long historySink;
+	private long encodedSink;
 	private long listenerSink;
-	private boolean withHistory;
+	private boolean withEncoding;
 	private boolean withListener;
+	private boolean consuming;
 	private @Nullable Throwable listenerFailure;
 
 	private static void check(long result) {
@@ -88,8 +85,8 @@ public class CollectionCommitBench {
 	public void setup() throws Exception {
 		if (entries <= 0 || operation.equals("EDIT") && !family.equals("LIST2"))
 			throw new IllegalArgumentException("EDIT requires LIST2 and entries must be positive");
-		withHistory = consumers.equals("HISTORY_CAPTURE") || consumers.equals("BOTH");
-		withListener = consumers.equals("LISTENER") || consumers.equals("BOTH");
+		withEncoding = consumers.equals("ENCODE") || consumers.equals("ENCODE_AND_LISTENER");
+		withListener = consumers.equals("LISTENER") || consumers.equals("ENCODE_AND_LISTENER");
 		var conf = new Config();
 		conf.setServerId(Integer.getInteger("collectionCommitBench.serverId", 10995));
 		conf.setServiceManager("disable");
@@ -104,11 +101,10 @@ public class CollectionCommitBench {
 		app.setSchemas(new demo.Schemas());
 		table = new tflush();
 		app.addTable("", table);
-		if (withHistory) {
-			var field = Application.class.getDeclaredField("history");
-			field.setAccessible(true);
-			field.set(app, new CaptureHistory(table));
-		}
+		if (withEncoding)
+			table.getChangeListenerMap().addListener(this::encodeRecord);
+		if (withListener)
+			table.getChangeListenerMap().addListener(this::consume);
 		try {
 			app.start();
 			check(app.newProcedure(() -> {
@@ -122,11 +118,10 @@ public class CollectionCommitBench {
 				return Procedure.Success;
 			}, "CollectionCommitBench.prefill").call());
 			app.checkpointRun();
-			if (withListener) table.getChangeListenerMap().addListener(this::consume);
-			captures = 0;
+			consuming = true;
 			commit();
 			verifyConsumers();
-			measuredCommits = captures = notifications = 0;
+			measuredCommits = encodings = notifications = 0;
 		} catch (Throwable failure) {
 			try {
 				app.stop();
@@ -160,10 +155,27 @@ public class CollectionCommitBench {
 		previous = expected;
 		++measuredCommits;
 		if (listenerFailure != null) throw new IllegalStateException("listener failed", listenerFailure);
-		return sequence ^ historySink ^ listenerSink;
+		return sequence ^ encodedSink ^ listenerSink;
+	}
+
+	private void encodeRecord(Object key, Changes.Record record) {
+		if (!consuming)
+			return;
+		try {
+			var encoded = ByteBuffer.Allocate();
+			record.encode(encoded);
+			if (encoded.isEmpty())
+				throw new IllegalStateException("empty listener payload");
+			encodedSink = encoded.size() + encoded.Bytes[encoded.WriteIndex - 1];
+			++encodings;
+		} catch (Throwable failure) {
+			listenerFailure = failure;
+		}
 	}
 
 	private void consume(Object key, Changes.Record record) {
+		if (!consuming)
+			return;
 		try {
 			var root = (BValue)record.getValue();
 			if (root == null || record.getVariableLog(variableId) == null || value(root) != expected)
@@ -176,7 +188,7 @@ public class CollectionCommitBench {
 	}
 
 	private void verifyConsumers() {
-		if (captures != (withHistory ? measuredCommits : 0) || notifications != (withListener ? measuredCommits : 0))
+		if (encodings != (withEncoding ? measuredCommits : 0) || notifications != (withListener ? measuredCommits : 0))
 			throw new IllegalStateException("consumer count mismatch");
 	}
 
@@ -197,71 +209,6 @@ public class CollectionCommitBench {
 			}, "CollectionCommitBench.verify").call());
 		} finally {
 			app.stop();
-		}
-	}
-
-	private final class CaptureHistory implements IHistory {
-		private final Table table;
-		private final PendingHistory completed = new PendingHistory() {
-			@Override
-			public Table getTable() {
-				return table;
-			}
-
-			@Override
-			public void mergeFrom(PendingHistory from) {
-				if (from != this)
-					throw new IllegalArgumentException("foreign capture-only token");
-			}
-
-			@Override
-			public PendingHistory snapshot() {
-				return this; // immutable, carries no retained payload
-			}
-
-			@Override
-			public void encode0() {
-			}
-
-			@Override
-			public void writeOnly(Database.Table target, Database.Transaction transaction) {
-			}
-
-			@Override
-			public void onPersisted() {
-			}
-		};
-
-		private CaptureHistory(Table table) {
-			this.table = table;
-		}
-
-		@Override
-		public void registerLogs(Iterable<Table> tables) {
-			// Encoding only; no replay factories or external ServiceManager required.
-		}
-
-		@Override
-		public void afterOpen() {
-		}
-
-		@Override
-		public PreparedCommit prepareCommit(Procedure procedure) {
-			return changes -> {
-				var data = History.buildLogChanges(new Id128(0, ++captures), changes, null, null);
-				if (data.getChanges().size() != 1)
-					throw new IllegalStateException("expected one encoded record");
-				for (var bytes : data.getChanges().values()) {
-					if (bytes.size() == 0)
-						throw new IllegalStateException("empty history payload");
-					historySink = bytes.size() + bytes.bytesUnsafe()[bytes.getOffset() + bytes.size() - 1];
-				}
-				return completed;
-			};
-		}
-
-		@Override
-		public void close() {
 		}
 	}
 }

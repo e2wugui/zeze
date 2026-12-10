@@ -2,13 +2,8 @@ package Zeze.Collections;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandle;
-import java.util.Collections;
-import java.util.List;
-import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import java.util.function.Consumer;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Serializable;
@@ -33,9 +28,6 @@ public final class BeanFactory {
 	// Bean 与 Data 注册表共用同一读写锁，避免 findClass 与 findDataClass 并发加载时锁序反转死锁。
 	private static final ReentrantReadWriteLock.ReadLock allMapReadLock;
 	private static final ReentrantReadWriteLock.WriteLock allMapWriteLock;
-	private static final Set<Class<? extends Bean>> runtimeBeanTypes =
-			Collections.newSetFromMap(new WeakHashMap<>());
-	private static @Nullable Consumer<Class<? extends Bean>> runtimeBeanTypeWatcher;
 
 	static {
 		var rwLock = new ReentrantReadWriteLock();
@@ -50,42 +42,6 @@ public final class BeanFactory {
 	private final FastLock writingDataFactoryLock = new FastLock();
 	private volatile @Nullable LongHashMap<MethodHandle> readingDataFactory;
 	private final ConcurrentHashMap<Class<?>, MethodHandle> registeredClasses = new ConcurrentHashMap<>();
-
-	/** 安装进程级观察者并返回已有类型快照。后续通知在值构造器发布前同步执行。 */
-	public static List<Class<? extends Bean>> watchRuntimeBeanTypes(Consumer<Class<? extends Bean>> watcher) {
-		synchronized (runtimeBeanTypes) {
-			if (runtimeBeanTypeWatcher != null && runtimeBeanTypeWatcher != watcher)
-				throw new IllegalStateException("another runtime bean type watcher is already active");
-			var snapshot = List.copyOf(runtimeBeanTypes);
-			runtimeBeanTypeWatcher = watcher;
-			return snapshot;
-		}
-	}
-
-	public static void unwatchRuntimeBeanTypes(Consumer<Class<? extends Bean>> watcher) {
-		synchronized (runtimeBeanTypes) {
-			if (runtimeBeanTypeWatcher == watcher)
-				runtimeBeanTypeWatcher = null;
-		}
-	}
-
-	/** 登记运行时 Bean 类型，自定义工厂也可在发布类型前调用。 */
-	public static void registerRuntimeBeanType(Class<? extends Bean> beanClass) {
-		Consumer<Class<? extends Bean>> notified = null;
-		for (;;) {
-			Consumer<Class<? extends Bean>> watcher;
-			synchronized (runtimeBeanTypes) {
-				watcher = runtimeBeanTypeWatcher;
-				if (watcher == null || watcher == notified) {
-					runtimeBeanTypes.add(beanClass);
-					return;
-				}
-			}
-			// 回调在锁外执行。若此时更换观察者，新观察者也要在类型发布前收到通知。
-			watcher.accept(beanClass);
-			notified = watcher;
-		}
-	}
 
 	public static long typeId(Class<? extends Bean> beanClass) {
 		try {
@@ -345,7 +301,6 @@ public final class BeanFactory {
 	}
 
 	private void registerBean(Class<? extends Bean> cls, long typeId, MethodHandle ctor) {
-		registerRuntimeBeanType(cls);
 		writingBeanFactoryLock.lock();
 		try {
 			var oldCtor = writingBeanFactory.put(typeId, ctor);

@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 事务提交的变更收集器：汇总日志树与记录级变更（Put/Remove/Edit），
- * 用于通知 ChangeListener 与序列化传输（History/客户端同步）。
+ * 用于通知 ChangeListener 与序列化传输。
  */
 public final class Changes {
 	private static final Logger logger = LogManager.getLogger(Changes.class);
@@ -22,25 +22,20 @@ public final class Changes {
 	// 按需分配（无字段日志的整条 Put 不分配），getBeans 保证返回非空。
 	private @Nullable LongHashMap<LogBean> beans; // 收集日志时记录所有 Bean 修改，key 为 Bean.objectId
 	private final HashMap<TableKey, Record> records = new HashMap<>(); // 收集记录级修改，用于监听通知与序列化传输
-	private final @Nullable IdentityHashMap<Table, Set<ChangeListener>> listeners;
-	private final boolean collectAll;
+	private final IdentityHashMap<Table, Set<ChangeListener>> listeners;
 	private final Savepoint finalSavepoint;
 
-	Changes(boolean collectAll,
-			@Nullable IdentityHashMap<Table, Set<ChangeListener>> listeners, Savepoint finalSavepoint) {
-		this.collectAll = collectAll;
+	Changes(IdentityHashMap<Table, Set<ChangeListener>> listeners, Savepoint finalSavepoint) {
 		this.listeners = listeners;
 		this.finalSavepoint = finalSavepoint;
 	}
 
-	/** 先确认脏写，再决定是否全量采集。纯读、无监听器的普通提交不分配 Changes。 */
-	static @Nullable Changes createIfNeeded(Transaction t, boolean collectAll) {
+	/** 仅为有脏写且有监听器的表采集变更。 */
+	static @Nullable Changes createIfNeeded(Transaction t) {
 		IdentityHashMap<Table, Set<ChangeListener>> snapshot = null;
-		boolean hasDirty = false;
 		for (var ar : t.getAccessedRecords().values()) {
 			if (!ar.dirty)
 				continue;
-			hasDirty = true;
 			var table = ar.atomicTupleRecord.record().getTable();
 			var listeners = table.getChangeListenerMap().getListeners();
 			if (!listeners.isEmpty()) {
@@ -49,7 +44,7 @@ public final class Changes {
 				snapshot.putIfAbsent(table, listeners);
 			}
 		}
-		return (collectAll && hasDirty) || snapshot != null ? new Changes(collectAll, snapshot, t.lastSavepoint()) : null;
+		return snapshot != null ? new Changes(snapshot, t.lastSavepoint()) : null;
 	}
 
 	public LongHashMap<LogBean> getBeans() {
@@ -87,6 +82,7 @@ public final class Changes {
 		private @Nullable IdentityHashMap<Bean, LogBean> logBeans;
 		private @Nullable Bean value;
 		private int state;
+		private boolean decoded;
 		private boolean incomplete;
 
 		public Record(Table table) {
@@ -126,6 +122,7 @@ public final class Changes {
 		}
 
 		public void collect(RecordAccessed ar) {
+			decoded = false;
 			logBean = null;
 			value = null;
 			if (ar.committedPutLog != null) { // put or remove
@@ -168,6 +165,7 @@ public final class Changes {
 		}
 
 		public void decode(ByteBuffer bb) {
+			decoded = false;
 			state = bb.ReadUInt();
 			value = null;
 			logBean = null;
@@ -187,6 +185,35 @@ public final class Changes {
 				else if (count != 0)
 					throw new IllegalArgumentException("record edit requires zero or one root log: " + count);
 				break;
+			default:
+				throw new IllegalArgumentException("unknown record change state: " + state);
+			}
+			decoded = true;
+		}
+
+		/**
+		 * 将已解码的记录变更应用到接收方的非受管 Bean。返回要保存的值，返回 null 表示删除。
+		 * 调用方负责按记录顺序保存结果。Edit 原地应用字段和集合日志。
+		 */
+		public @Nullable Bean apply(@Nullable Bean previous) {
+			if (!decoded)
+				throw new IllegalStateException("record change must be decoded successfully before apply: " + table.getName());
+			switch (state) {
+			case Remove:
+				return null;
+			case Put:
+				return value;
+			case Edit:
+				if (previous == null)
+					throw new IllegalStateException("cannot apply an edit to a missing record: " + table.getName());
+				if (previous.isManaged())
+					throw new IllegalArgumentException("apply requires a detached bean: " + table.getName());
+				var log = logBean;
+				if (log != null)
+					previous.followerApply(log);
+				return previous;
+			default:
+				throw new IllegalStateException("unknown record change state: " + state);
 			}
 		}
 
@@ -203,10 +230,8 @@ public final class Changes {
 	}
 
 	private boolean isInterested(Bean source) {
-		if (collectAll)
-			return true;
 		var root = source.rootInfo;
-		if (root == null || listeners == null)
+		if (root == null)
 			return false;
 		var record = root.record();
 		assert record != null;
@@ -218,7 +243,7 @@ public final class Changes {
 		if (log instanceof LogCollection<?> collection) {
 			var source = collection.getSourceBean();
 			if (isInterested(source)) {
-				if (collection.hasDelta() || collectAll)
+				if (collection.hasDelta())
 					attach(source, getOrCreateLogBean(source));
 				else
 					getOrCreateRecord(source).incomplete = true;
@@ -261,7 +286,7 @@ public final class Changes {
 
 	void collectRecord(RecordAccessed ar) {
 		var table = ar.atomicTupleRecord.record().getTable();
-		if (!collectAll && (listeners == null || listeners.get(table) == null))
+		if (!listeners.containsKey(table))
 			return;
 
 		var tKey = ar.tableKey();
@@ -279,15 +304,12 @@ public final class Changes {
 	}
 
 	public void notifyListener() {
-		var ls = listeners;
-		if (ls == null)
-			return;
 		for (var e : records.entrySet()) {
 			var v = e.getValue();
-			var listeners = ls.get(v.table);
-			if (listeners != null) {
+			var callbacks = listeners.get(v.table);
+			if (callbacks != null) {
 				var k = e.getKey();
-				for (var l : listeners) {
+				for (var l : callbacks) {
 					try {
 						l.OnChanged(k.getKey(), v);
 					} catch (Throwable ex) { // logger.error
@@ -295,7 +317,7 @@ public final class Changes {
 					}
 				}
 			}
-			// 通知后释放废弃日志引用；History 仍引用其余字段，仅清理 logBeans。
+			// 通知后释放临时日志节点引用。
 			if (v.logBeans != null)
 				v.logBeans.clear();
 		}

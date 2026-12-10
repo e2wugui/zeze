@@ -16,13 +16,9 @@ public class App {
 	private static final Logger logger = LogManager.getLogger(App.class);
 	final demo.App app = new demo.App();
 	private final Config config;
-	final CoverHistory coverHistory;
+	final CollectionWorkload collectionWorkload;
 
 	public App(int serverId) {
-		this(serverId, true);
-	}
-
-	public App(int serverId, boolean history) {
 		config = Config.load("zeze.xml");
 		// Simulate起AppCount个App同进程双活：仅RocksDb目标豁免重定向（每库独立目录=5 App
 		// 各自孤立存储破坏集群语义，且目录锁不支持同进程多App）；MySQL/PG/MongoDb/Dbh2
@@ -33,7 +29,6 @@ public class App {
 		config.setFastRedoWhenConflict(false);
 		config.setCheckpointPeriod(1000);
 		config.getServiceConfMap().remove("Zeze.Onz.Server");
-		config.setHistory(history ? "ZezeTest" : "");
 		// DatabaseMemory的表存储按DatabaseUrl静态分桶：zeze.xml默认空url桶与demo.App等
 		// 其他App共享，Simulate批间清表会误清别的App的行（曾把常驻demo.App的Takeover租约
 		// 清掉，后续CsQueue构造stampScope读到行缺失被误判为被接管，System.exit(-1)杀掉
@@ -67,7 +62,7 @@ public class App {
 		tflush.setCacheFactor(1.0f);
 
 		config.getServiceConfMap().remove("TestServer");
-		coverHistory = new CoverHistory(this.app);
+		collectionWorkload = new CollectionWorkload(this.app);
 
 		for (var dbCfg : config.getDatabaseConfMap().values()) {
 			var dc = dbCfg.getDruidConf();
@@ -109,8 +104,7 @@ public class App {
 	public static <K extends Comparable<K>> void clearDbTable(TableX<K, ?> table) throws Exception {
 		var t = System.nanoTime();
 		table.__ClearTableCacheUnsafe__();
-		// 本地rocks缓存表（表缓存LRU驱逐的磁盘溢出层）也必须清：跨@Test/批间残留行会令
-		// getOrAdd在内存缓存miss后命中它直接走Edit——History无前置Put，Verify回放NPE。
+		// 同时清理 RocksDB 缓存溢出层。
 		//noinspection DataFlowIssue
 		var dbTable = table.internalGetStorageForTestOnly("IKnownWhatIAmDoing").getDatabaseTable();
 		var txnWrap = new Object() {
@@ -158,37 +152,4 @@ public class App {
 		logger.info("clear table {}: {}, {} ms", table.getName(), txnWrap.total, (System.nanoTime() - t) / 1_000_000);
 	}
 
-	public void clearTables() throws Exception {
-		// 【跨@Test残留】静态桶存储+各app表实例缓存都可能留有上一测试的数据。存储层清一次即可，
-		// 但__ClearTableCacheUnsafe__只清传入实例的缓存——必须对每个app的表实例都执行本方法
-		//（Simulate侧循环调用），否则残留缓存行令getOrAdd命中直接Edit，History无前置Put，
-		// Verify回放NPE。Takeover租约行早有同款注释，此处补齐业务表与AutoKey。
-		clearDbTable(Objects.requireNonNull(app.demo_Module1).getTable1());
-		clearDbTable(app.demo_Module1.getTflush());
-		clearDbTable(app.demo_Module1.getTableCoverHistory());
-		clearDbTable(Objects.requireNonNull(app.demo_ModuleGTable).getGTable());
-		clearDbTable(app.demo_ModuleGTable.getGTable2());
-
-		//noinspection DataFlowIssue
-		clearDbTable((TableX<?, ?>)app.getZeze().getTable("Zeze_Builtin_Timer_tNodeRoot"));
-		//noinspection DataFlowIssue
-		clearDbTable((TableX<?, ?>)app.getZeze().getTable("Zeze_Builtin_DelayRemove_tJobs"));
-		// AutoKey种子（如Timer.NodeId）：残留行令种子分配走Edit（History无前置Put）
-		//noinspection DataFlowIssue
-		clearDbTable((TableX<?, ?>)app.getZeze().getTable("Zeze_Builtin_AutoKey_tAutoKeys"));
-		// Timer节点行：NodeId来自AutoKey（种子上面已清重置），新一轮重新分配出相同NodeId会命中
-		// 残留行直接走Edit；且timer命中/取消的节点删除正是GC入队（delayRemove）的触发方之一。
-		// tNodeRoot早已清理，节点表此前漏了。
-		//noinspection DataFlowIssue
-		clearDbTable((TableX<?, ?>)app.getZeze().getTable("Zeze_Builtin_Timer_tNodes"));
-		// GC队列（__GCTableQueue#serverId，DelayRemove用）：根行+节点行。Timer/LinkedMap节点删除
-		// 经TableX.delayRemove入队——testNoHistory（history关闭）阶段的入队Put不进History，残留行令
-		// testWithHistory再次入队时getOrAdd命中直接Edit，Verify回放NPE（第三轮60轮压测round 33根因）。
-		//noinspection DataFlowIssue
-		clearDbTable((TableX<?, ?>)app.getZeze().getTable("Zeze_Builtin_Collections_Queue_tQueues"));
-		//noinspection DataFlowIssue
-		clearDbTable((TableX<?, ?>)app.getZeze().getTable("Zeze_Builtin_Collections_Queue_tQueueNodes"));
-		if (app.getZeze().getHistory() != null)
-			clearDbTable(Zeze.History.HistoryModule.get(app.getZeze()).getHistoryTable()); // 必须在最后清空
-	}
 }

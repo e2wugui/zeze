@@ -17,14 +17,7 @@ import harness.FastServerIds;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/**
- * 后启动态开表的回放日志注册回归：registerAllTableLogs 只在启动期
- * atomicOpenDatabase 执行一次，此后经 Application.openDynamicTable 打开的表
- * （enableHttpSession 后启分支、运行期 TableDynamic）其值 bean 的集合日志
- * typeId 永不注册——写侧 History.buildLogChanges 正常编码含该 typeId 的
- * LogBean 树落库，回放端 LogRegistry.decode 抛 unknown log typeId 成毒记录卡死游标。
- * 修复：openDynamicTable 路径同样执行依赖扫描注册（表登记与日志工厂注册同构）。
- */
+/** 动态开表后，Java 接收端可以注册新表的日志解码工厂。 */
 @Fast
 @Extra
 public class TestDynamicTableLogRegistry {
@@ -48,16 +41,9 @@ public class TestDynamicTableLogRegistry {
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseUrl("dynamic_table_log_registry_" + SERVER_ID);
 		conf.getDatabaseConfMap().put("", dbConf);
-		conf.setHistory("TestDynamicTableLogRegistry");
 		return new Application("TestDynamicTableLogRegistry", conf);
 	}
 
-	/**
-	 * 启动后动态开值bean含集合字段的表，其集合日志 typeId 必须可回放解码。
-	 * 选 BValue 的 map&lt;long,long&gt;（_map15）与 sortedmap&lt;int,int&gt;（_sortedmap1）：
-	 * 两者均不在纯 Application 启动闭包（AutoKey/Queue/History/DelayRemove/Takeover/
-	 * Onz 自动模块）的签名集内，注册缺失必现而非被巧合掩蔽。
-	 */
 	@Test
 	public void testDynamicTableCollectionLogsRegisteredOnOpen() throws Exception {
 		var app = newApp();
@@ -68,7 +54,7 @@ public class TestDynamicTableLogRegistry {
 			var sortedMapLog = new LogSortedMap1<>(0, null, null, SortedMap1Meta.get(Integer.class, Integer.class), null);
 
 			// 运行期动态开表（TableDynamic 构造器内即 openDynamicTable）。
-			new TableDynamic<Long, BValue>(app, "TestDynamicTableLogRegistry_t1",
+			var table = new TableDynamic<Long, BValue>(app, "TestDynamicTableLogRegistry_t1",
 				key -> {
 					var bb = ByteBuffer.Allocate();
 					bb.WriteLong(key);
@@ -77,6 +63,7 @@ public class TestDynamicTableLogRegistry {
 				bb -> bb.ReadLong(),
 				BValue::new, false, null, Long.class, BValue.class);
 
+			Helper.registerTableLogs(table);
 			assertDecodes(mapLog);
 			assertDecodes(sortedMapLog);
 		} finally {

@@ -104,17 +104,17 @@ public class TestLogRegistryFactoryBoundary {
 	@Test
 	public void beanKeyReplayAcceptsValueWithoutTransactionBinding() {
 		Helper.registerLogBeanKey(Id128.class);
-		var bean = new Zeze.Builtin.HistoryModule.BLogChanges();
+		var bean = new Zeze.Builtin.GlobalCacheManagerWithRaft.BReduceParam();
 		var value = new Id128(7, 1001);
 		var input = ByteBuffer.Allocate();
 		value.encode(input);
 		var meta = Zeze.Transaction.Collections.BeanKeyMeta.get(Id128.class);
-		var decoded = LogRegistry.decode(meta.logTypeId, 1, input);
+		var decoded = LogRegistry.decode(meta.logTypeId, 3, input);
 		assertInstanceOf(LogBeanKeyValue.class, decoded);
 		assertFalse(decoded instanceof TransactionLog);
 		var changes = new Zeze.Transaction.Collections.LogBean(0, null);
-		changes.getVariablesOrNew().put(1, decoded);
+		changes.getVariablesOrNew().put(3, decoded);
 		bean.followerApply(changes);
-		assertEquals(value, bean.getGlobalSerialId());
+		assertEquals(value, bean.getReduceTid());
 	}
 }

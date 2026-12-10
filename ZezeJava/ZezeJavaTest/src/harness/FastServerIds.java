@@ -58,7 +58,6 @@ public final class FastServerIds {
 	public static final String URL_TEST_MEMORY_RENAMED_TABLE_HANDLES = memUrl("memory_renamed_table_handles");
 	public static final String URL_TEST_WALK_INTERRUPT_COUNT = memUrl("walk_interrupt_count");
 	public static final String URL_TEST_ADD_TABLE = memUrl("add_table_memory");
-	public static final String URL_TEST_HISTORY_FLUSH_COMMIT_BINDING = memUrl("history_commit_binding_unit");
 	public static final String URL_TEST_KV_KEY_LENGTH_PAGED_WALK = memUrl("kv_keylen_pagedwalk");
 	public static final String URL_TEST_DYNAMIC_BEAN_ELEMENT_LOG_KEY = memUrl("test_dynamic_elk_memory");
 
@@ -106,7 +105,6 @@ public final class FastServerIds {
 	public static final int TEST_LIST_ITERATOR_FAILFAST = seg("TestListIteratorFailFast", 7070, 1);
 	public static final int TEST_SET_BULK_CHANGE_RETURN = seg("TestSetBulkChangeReturn", 7080, 1);
 	public static final int TEST_CHECKPOINT_IMMEDIATELY = seg("TestCheckpointImmediately", 7123, 1);
-	public static final int TEST_HISTORY_GID_FAIL_CLEAN = seg("TestHistoryGidFailClean", 7125, 1);
 	public static final int TEST_TIMER_STOP_START_RESTART = seg("TestTimerStopStartRestart", 7160, 2);
 	public static final int TEST_PROCESS_LINK_BROKEN_NON_ROLE_CONTEXT = seg("TestProcessLinkBrokenNonRoleContext", 7250, 3);
 	public static final int TEST_TRANSACTION_DECODE_FAIL_CLOSES = seg("TestTransactionDecodeFailCloses", 7300, 2);
@@ -118,7 +116,6 @@ public final class FastServerIds {
 	public static final int TEST_RANK_CACHE_EVICT = seg("TestRankCacheEvict", 7350, 4);
 	public static final int TEST_RANK_COUNT_NEED_KEY = seg("TestRankCountNeedKey", 7360, 1);
 	public static final int TEST_RANK_SINGLE_SEGMENT_MERGE = seg("TestRankSingleSegmentMerge", 7370, 1);
-	public static final int TEST_HISTORY_FLUSH_COMMIT_BINDING = seg("TestHistoryFlushCommitBinding", 7371, 1);
 	public static final int TEST_RANK_CACHE_ROLLBACK_POLLUTION = seg("TestRankCacheRollbackPollution", 7390, 1);
 	public static final int TEST_PROVIDER_DIRECT_ALL_REDO_LEAK = seg("TestProviderDirectAllRedoLeak", 7410, 1);
 	public static final int TEST_DYNAMIC_BEAN_COLLECT = seg("TestDynamicBeanCollect", 7420, 2);
@@ -134,7 +131,6 @@ public final class FastServerIds {
 	public static final int TEST_REDUCE_INVALID_ALL_FLUSH = seg("TestReduceInvalidAllFlush", 7540, 1);
 	public static final int TEST_QUEUE_COMPATIBLE = seg("TestQueueCompatible", 7550, 3);
 	public static final int TEST_INVALID_DIRTY_LOAD = seg("TestInvalidDirtyLoad", 7560, 2);
-	public static final int TEST_APPLY_HELPER_CURSOR_HOLE = seg("TestApplyHelperCursorHole", 7570, 4);
 	public static final int TEST_TABLE_CACHE_LRU = seg("TestTableCacheLru", 7580, 8);
 	public static final int TEST_CROSS_FAMILY_CANCEL = seg("TestCrossFamilyCancel", 7590, 3);
 	public static final int TEST_MEMORY_TABLE_SIZE = seg("TestMemoryTableSize", 7600, 1);
@@ -160,8 +156,6 @@ public final class FastServerIds {
 	public static final int TEST_RECORD_FLUSH_SCOPE = seg("TestRecordFlushScope", 8010, 1);
 
 	public static final int TEST_CACHE_DIR_LOCK = seg("TestCacheDirLock", 12826, 1);
-	public static final int TEST_APPLY_CURSOR_PERSISTENCE = seg("TestApplyCursorPersistence", 12828, 1);
-	public static final int TEST_APPLY_CURSOR_PERSISTENCE_MEMORY = seg("TestApplyCursorPersistence#memory", 12829, 1);
 	public static final int TEST_CREATE_DATABASE_CLOSES_ON_FAILURE = seg("TestCreateDatabaseClosesOnFailure", 12850, 1);
 	public static final int TEST_ONZ_ROLLBACK_AFTER_READY = seg("TestOnzRollbackAfterReady", 12876, 1);
 	public static final int TEST_ONZ_READY_WAIT_INTERRUPTED = seg("TestOnzReadyWaitInterrupted", 12880, 1);
@@ -184,11 +178,7 @@ public final class FastServerIds {
 	public static final int TEST_DYNAMIC_TABLE_LOG_REGISTRY = seg("TestDynamicTableLogRegistry", 16301, 1);
 	public static final int TEST_PRODUCER_CTOR_FAIL_REBUILDS = seg("TestProducerCtorFailRebuildsSameApplication", 16311, 1);
 	public static final int TEST_PRODUCER_STOP_DRAINS_CHECK_BEFORE_SHUTDOWN = seg("TestProducerStopDrainsCheckBeforeShutdown", 16321, 1);
-	public static final int TEST_HISTORY_SHARED_TABLE_OWNER_NAME_MISMATCH = seg("TestHistorySharedTableOwnerNameMismatch", 16331, 6);
 	public static final int TEST_PRODUCER_START_REJECTS_MEMORY_TSENT = seg("TestProducerStartRejectsMemoryTSent", 16341, 1);
-	public static final int TEST_HISTORY_SEGMENT_EXHAUST_CLEAN_FAIL = seg("TestHistorySegmentExhaustCleanFail", 16351, 1);
-	public static final int TEST_PENDING_GID_LEDGER_SWEEP_STOPS_WITH_APP = seg("TestPendingGidLedgerSweepStopsWithApplication", 16361, 2);
-	public static final int TEST_HISTORY_HTTP_SERVER_BIND_FAILURE = seg("TestHistoryHttpServerBindFailureFailsFast", 16371, 1);
 	public static final int TEST_PRODUCER_PLAIN_SEND_REJECTS_ENV_TRANSACTION = seg("TestProducerPlainSendRejectsEnvTransaction", 16381, 1);
 	public static final int TEST_RANK_CACHE_CROSS_TRANSACTION = seg("TestRankCacheCrossTransactionPollution", 16382, 1);
 	public static final int TEST_ONLINE_LATE_LINK_BROKEN_GHOST = seg("TestOnlineLateLinkBrokenGhost", 16383, 1);

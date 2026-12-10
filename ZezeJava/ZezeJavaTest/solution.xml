@@ -3,7 +3,7 @@
 <solution name="demo" ModuleIdAllowRanges="1-5,100">
 	<import file="demo2.xml"/>
 	<import file="taskExt.xml"/>
-	<import file="fixtures/dynamic-list-history/solution.xml"/>
+	<import file="fixtures/dynamic-list-apply/solution.xml"/>
 	<import file="fixtures/rocks-dynamic/solution.xml"/>
 
 	<bean name="Bean1"> bean的注释
@@ -190,7 +190,7 @@
 		<rpc name="RpcOnlyUseData" argument="BOnlyData" UseData="true" handle="server"/>
 		<rpc name="RpcOnlyData" result="BOnlyData" handle="server"/>
 
-		<table name="tCoverHistory" key="long" value="BValue" memory="false"/>
+		<table name="tCollectionWorkload" key="long" value="BValue" memory="false"/>
 	</module>
 
 	<!-- module的注释 -->

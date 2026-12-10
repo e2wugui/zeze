@@ -205,7 +205,7 @@ public class TestStopCommitGate {
 		assertFalse(stopThread.isAlive());
 		assertNull(error.get());
 		assertFalse(checkpoint.tryBeginCommit());
-		assertThrows(IllegalStateException.class, () -> checkpoint.flush(List.of(), null, null),
+		assertThrows(IllegalStateException.class, () -> checkpoint.flush(List.of(), null),
 				"旧引用不得在停机排空后重新开始 flush");
 	}
 }

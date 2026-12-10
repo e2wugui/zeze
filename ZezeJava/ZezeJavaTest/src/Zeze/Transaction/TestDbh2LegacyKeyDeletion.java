@@ -88,7 +88,7 @@ public class TestDbh2LegacyKeyDeletion {
 			// flush 删除存量超长键。
 			var record = requireNonNull(requireNonNull(table.getCache()).get(legacy));
 			assertTrue(record.getDirty());
-			checkpoint.flush(List.of(record), null, null);
+			checkpoint.flush(List.of(record), null);
 			verify(manager, atLeastOnce()).commit(any());
 			assertFalse(record.getDirty());
 
@@ -97,14 +97,14 @@ public class TestDbh2LegacyKeyDeletion {
 			var tooLong = new Binary(new byte[Database.eMaxKeyLength + 1]);
 			var rejectedRecord = dirtyRecord(table, tooLong);
 			var failure = assertThrows(RuntimeException.class,
-					() -> checkpoint.flush(List.of(rejectedRecord), null, null));
+					() -> checkpoint.flush(List.of(rejectedRecord), null));
 			assertInstanceOf(IllegalArgumentException.class, failure.getCause());
 			assertTrue(rejectedRecord.getDirty());
 			verify(manager, never()).commit(any());
 
 			var maxKey = new Binary(new byte[Database.eMaxKeyLength]);
 			var acceptedRecord = dirtyRecord(table, maxKey);
-			checkpoint.flush(List.of(acceptedRecord), null, null);
+			checkpoint.flush(List.of(acceptedRecord), null);
 			verify(manager).commit(any());
 			assertFalse(acceptedRecord.getDirty());
 		} finally {

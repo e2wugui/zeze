@@ -186,7 +186,7 @@ try {
             Invoke-LoggedGradle -TaskArguments ($jmhProfile + @(
                 '-PjmhFilter=MapBeanCommitBench'
                 '-PjmhFork=2'
-                '-PjmhExtraArgs=-prof gc -p changeCount=64 -p entries=1024 -p consumers=HISTORY_CAPTURE,BOTH'
+                '-PjmhExtraArgs=-prof gc -p changeCount=64 -p entries=1024 -p consumers=ENCODE,ENCODE_AND_LISTENER'
             ))
         }
         'Collections' {

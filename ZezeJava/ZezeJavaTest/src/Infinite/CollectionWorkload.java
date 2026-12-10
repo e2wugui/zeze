@@ -19,15 +19,15 @@ import demo.Module1.BValue;
 import demo.Module1.Key;
 import org.jspecify.annotations.Nullable;
 
-public class CoverHistory {
-	//private static final Logger logger = LogManager.getLogger(CoverHistory.class);
+public class CollectionWorkload {
+	//private static final Logger logger = LogManager.getLogger(CollectionWorkload.class);
 	private static final int eKeyRange = 4096; // 修改的记录范围
 	//private static final int eTaskCont = 10000; // 总的修改任务
 	private static final int eJobsPerTask = 2; // 每个任务执行多少个修改工作。
 	private final demo.App app;
 	private final ArrayList<Job> jobs = new ArrayList<>();
 
-	public CoverHistory(demo.App app) {
+	public CollectionWorkload(demo.App app) {
 		this.app = app;
 		jobs.add(new Int_1());
 		jobs.add(new Long2());
@@ -105,7 +105,7 @@ public class CoverHistory {
 			if (jobIndexes.add(index)) { // 随机可能重复，确保运行足够的limit次数。当jobs足够多，limit足够小，冲突应该不大。
 				limit--;
 				jobs.get(index).run(r != null ? r
-						: Objects.requireNonNull(app.demo_Module1).getTableCoverHistory().getOrAdd(getRandom().nextLong(eKeyRange)));
+						: Objects.requireNonNull(app.demo_Module1).getTableCollectionWorkload().getOrAdd(getRandom().nextLong(eKeyRange)));
 			}
 		}
 		return 0;
@@ -980,9 +980,9 @@ public class CoverHistory {
 		@Override
 		public void run(BValue value) {
 			var k = getRandom().nextLong(eKeyRange);
-///            var v = app.demo_Module1.getTableCoverHistory().get(k);
+///            var v = app.demo_Module1.getTableCollectionWorkload().get(k);
 ///			logger.info("RemoveRecord: remove {} {}", k, v != null ? v.objectId() : null);
-			Objects.requireNonNull(app.demo_Module1).getTableCoverHistory().remove(k);
+			Objects.requireNonNull(app.demo_Module1).getTableCollectionWorkload().remove(k);
 		}
 	}
 
@@ -990,11 +990,11 @@ public class CoverHistory {
 		@Override
 		public void run(BValue value) {
 			var k = getRandom().nextLong(eKeyRange);
-			var v = Objects.requireNonNull(app.demo_Module1).getTableCoverHistory().getOrAdd(k);
+			var v = Objects.requireNonNull(app.demo_Module1).getTableCollectionWorkload().getOrAdd(k);
 			v.setLong2(12345);
 ///            logger.info("Combo: remove {}", v.objectId());
-			app.demo_Module1.getTableCoverHistory().remove(k);
-			app.demo_Module1.getTableCoverHistory().getOrAdd(k).setLong2(54321);
+			app.demo_Module1.getTableCollectionWorkload().remove(k);
+			app.demo_Module1.getTableCollectionWorkload().getOrAdd(k).setLong2(54321);
 		}
 	}
 }

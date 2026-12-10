@@ -2,7 +2,7 @@
 
 面向使用 zeze-java 的应用工程，覆盖 v1.6.3 → v2.0.6（含 2.1.0-SNAPSHOT 已知事项）。逐版本变更明细见 [CHANGELOG.md](CHANGELOG.md)；本指南只讲"升级时你要做什么"。
 
-按约定，History 增量日志、Raft 领域的兼容性变化不在本指南范围。
+按约定，Raft 领域的兼容性变化不在本指南范围。
 
 ## 1. 总览：断点在哪
 
@@ -178,7 +178,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 - **Task 线程池默认统一**（2.0.5，`4f74b3e11`）：`useUnlimitedVirtualThread` 默认 true（无界虚拟线程）；需要有限池显式传参。
 - **Rpc 重发契约收紧**（2.0.1，`71026dfd6`）：同实例二次 Send 入口即抛。
 - **Connector.Ready 等待超时 5s→30s**（2.0.3，`55f8b283a`）；TimeoutManager 时基改 nanoTime 单调钟且 schedule 有一年上界（2.0.6，`821fb7698`）。
-- **dbh2 事务暂存所有权**（2.0.6，`681190f1e`）：key/value 传入暂存接口后不得再修改缓冲（框架直接引用，不再拷贝）；自定义 `IApplyTable` 实现同契约。
+- **dbh2 事务暂存所有权**（2.0.6，`681190f1e`）：key/value 传入暂存接口后不得再修改缓冲（框架直接引用，不再拷贝）。
 - **`Rank.getRankTotal` 返回共享只读快照**（2.0.6，`c0ad66d98`）：需要可写副本自行拷贝。
 - **`DatabaseMemory.clear()`** 清数据不删表实例（2.0.0，`1570ce649`）。
 - **BoolList.clearAll / DbWeb.clearTable 失败抛异常**（2.0.2，`8c6844e24`），调用方按幂等重跑收敛处理。

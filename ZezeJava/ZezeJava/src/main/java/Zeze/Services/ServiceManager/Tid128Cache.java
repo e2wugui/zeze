@@ -71,8 +71,8 @@ public class Tid128Cache extends FastLock {
 		} finally {
 			unlock();
 		}
-		// 号段耗尽时同步申请新段；单步分配（HistoryAllocCount=1）时按请求到达序保证 gid 序与提交序一致。
+		// 号段耗尽时同步申请新段。
 		//noinspection DataFlowIssue
-		return getAgent().allocateTid128CacheFuture(name, getAgent().config.getHistoryAllocCount()).getNonNull().next();
+		return getAgent().allocateTid128CacheFuture(name, getAgent().config.getDefaultTid128AllocCount()).getNonNull().next();
 	}
 }

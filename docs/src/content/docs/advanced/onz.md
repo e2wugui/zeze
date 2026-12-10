@@ -132,4 +132,4 @@ OnzServer 使用 RocksDB 持久化事务状态（`commitPoint` 和 `commitIndex`
 ## 相关章节
 
 - [消息队列](./mq.md)：Zeze 内置 MQ 系统。
-- [History 数据溯源](./history.md)：数据变更审计。
+- [通过监听器增量更新](./incremental-update.md)。

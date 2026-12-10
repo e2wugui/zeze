@@ -43,7 +43,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Raft版服务管理器客户端Agent：经raft连接ServiceManagerWithRaft，注册/订阅断线重连后
- * 自动重放，不支持Id128 UDP发号（History组合构造即fail-fast）。
+ * 自动重放，不支持Id128 UDP发号。
  */
 public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWithRaft {
 	private static final Logger logger = LogManager.getLogger(ServiceManagerAgentWithRaft.class);
@@ -59,11 +59,6 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 	}
 
 	public ServiceManagerAgentWithRaft(Config config) throws Exception {
-		// Raft 版不支持 Id128 UDP 发号，开启 History 时构造期立即拒绝
-		if (config.isHistory())
-			throw new IllegalStateException("ServiceManager=raft does not support Id128 allocate: " +
-					"History('" + config.getHistory() + "') requires it. " +
-					"Use a non-raft ServiceManager or disable History.");
 		// 禁止空白 sessionName，避免多个未配置节点共享同一会话行互相接管
 		var smConf = config.getServiceManagerConf();
 		if (smConf == null || smConf.getSessionName().isBlank())

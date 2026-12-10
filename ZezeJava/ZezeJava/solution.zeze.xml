@@ -1647,24 +1647,6 @@
 			<table name="tSession" key="string" value="BSessionValue"/> key is http sessionid from cookie
 		</module>
 
-		<module name="HistoryModule" id="11031" UseData="true">
-			<beankey name="BTableKey">
-				<variable id="1" name="TableId" type="int"/>
-				<variable id="2" name="KeyEncoded" type="binary"/>
-			</beankey>
-			<bean name="BLogChanges" extendable="true">
-				<variable id="1" name="GlobalSerialId" type="Zeze.Util.Id128"/>
-				<variable id="2" name="ProtocolClassName" type="string"/>
-				<variable id="3" name="ProtocolArgument" type="binary"/>
-				<variable id="4" name="Changes" type="map[BTableKey, binary]"/>
-				<variable id="5" name="Timestamp" type="long"/>
-			</bean>
-			<table name="tHistory" key="Zeze.Util.Id128" value="BLogChanges"/>
-
-			<!-- 查询分析 servlet -->
-			<servlet name="WalkPage" TransactionLevel="None"/>
-		</module>
-
 		<module name="LinksInfo" id="11032" UseData="true">
 			<bean name="BLinkInfo">
 				<variable id="1" name="Ip" type="string"/>
@@ -1816,15 +1798,6 @@
 		PackagePath="Zeze/Arch" platform="zeze+java">
 		<service name="" handle="server,servlet">
 			<module ref="Zeze.Builtin.LinksInfo"/>
-		</service>
-	</component>
-
-	<component name="HistoryModule"
-		GenDir="src/main/java"
-		SrcDir="src/main/java"
-		PackagePath="Zeze/History" platform="zeze+java">
-		<service name="" handle="server,servlet">
-			<module ref="Zeze.Builtin.HistoryModule"/>
 		</service>
 	</component>
 

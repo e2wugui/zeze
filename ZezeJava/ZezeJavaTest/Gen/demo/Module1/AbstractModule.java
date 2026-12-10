@@ -36,7 +36,7 @@ public abstract class AbstractModule implements Zeze.IModule {
     protected final demo.Module1.TableImportant _TableImportant;
     protected final demo.Module1.tAutokey _tAutokey;
     protected final demo.Module1.tAutoKeyRandom _tAutoKeyRandom;
-    protected final demo.Module1.tCoverHistory _tCoverHistory;
+    protected final demo.Module1.tCollectionWorkload _tCollectionWorkload;
     protected final demo.Module1.tflush _tflush;
     protected final demo.Module1.tKuafu _tKuafu;
     protected final demo.Module1.tMemorySize _tMemorySize;
@@ -73,8 +73,8 @@ public abstract class AbstractModule implements Zeze.IModule {
         return _tAutoKeyRandom;
     }
 
-    public TableReadOnly<Long, demo.Module1.BValue, demo.Module1.BValueReadOnly> getTCoverHistoryReadOnly() {
-        return _tCoverHistory;
+    public TableReadOnly<Long, demo.Module1.BValue, demo.Module1.BValueReadOnly> getTCollectionWorkloadReadOnly() {
+        return _tCollectionWorkload;
     }
 
     public TableReadOnly<Long, demo.Module1.BValue, demo.Module1.BValueReadOnly> getTflushReadOnly() {
@@ -108,7 +108,7 @@ public abstract class AbstractModule implements Zeze.IModule {
         _TableImportant = new demo.Module1.TableImportant();
         _tAutokey = new demo.Module1.tAutokey();
         _tAutoKeyRandom = new demo.Module1.tAutoKeyRandom();
-        _tCoverHistory = new demo.Module1.tCoverHistory();
+        _tCollectionWorkload = new demo.Module1.tCollectionWorkload();
         _tflush = new demo.Module1.tflush();
         _tKuafu = new demo.Module1.tKuafu(appMainVersionSuffix);
         _tMemorySize = new demo.Module1.tMemorySize();
@@ -214,7 +214,7 @@ public abstract class AbstractModule implements Zeze.IModule {
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_TableImportant.getName())).getDatabaseName(), _TableImportant);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutokey.getName())).getDatabaseName(), _tAutokey);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutoKeyRandom.getName())).getDatabaseName(), _tAutoKeyRandom);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tCoverHistory.getName())).getDatabaseName(), _tCoverHistory);
+            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tCollectionWorkload.getName())).getDatabaseName(), _tCollectionWorkload);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tflush.getName())).getDatabaseName(), _tflush);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tKuafu.getName())).getDatabaseName(), _tKuafu);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMemorySize.getName())).getDatabaseName(), _tMemorySize);
@@ -245,7 +245,7 @@ public abstract class AbstractModule implements Zeze.IModule {
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_TableImportant.getName())).getDatabaseName(), _TableImportant);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutokey.getName())).getDatabaseName(), _tAutokey);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutoKeyRandom.getName())).getDatabaseName(), _tAutoKeyRandom);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tCoverHistory.getName())).getDatabaseName(), _tCoverHistory);
+        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tCollectionWorkload.getName())).getDatabaseName(), _tCollectionWorkload);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tflush.getName())).getDatabaseName(), _tflush);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tKuafu.getName())).getDatabaseName(), _tKuafu);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMemorySize.getName())).getDatabaseName(), _tMemorySize);

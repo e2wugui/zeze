@@ -27,7 +27,7 @@ import static Zeze.Onz.GcOnzE2eTestSupport.*;
  * （索引有条目而点表无，或点表值损坏截断）每轮中止整个 commitIndex 遍历——排序在其后的
  * 所有未决决策 redo 永久停滞（redoTimer循环体无按记录容错，异常冲出到DaemonTimer，
  * 下一轮从头再撞同一条毒记录）。修复：解码挪进 redo 已有的 try，毒记录按单条跳过
- * （error记tid留库人工排查），不阻塞其余记录收敛（对齐ApplyHelper的逐记录隔离形态）。
+ * （error记tid留库人工排查），不阻塞其余记录收敛。
  */
 public class TestRedoPoisonIsolation {
 	// 过程名必须全JVM唯一：demo.App单例的Onz注册表跨测试类持久。

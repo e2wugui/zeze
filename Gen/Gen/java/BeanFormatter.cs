@@ -385,7 +385,7 @@ namespace Zeze.Gen.java
             Tostring.Make(bean, sw, "    ", false);
             Encode.Make(bean, sw, "    ", bean.Base == "");
             Decode.Make(bean, sw, "    ", bean.Base == "");
-            Equal.Make(bean, sw, "    ", false); // 对Java项目来说因Zeze.History需要,所以必须生成
+            Equal.Make(bean, sw, "    ", false); // Java 的 Bean 比较需要此方法
             if (bean.GenEquals)
                 HashCode.Make(bean, sw, "    ", false);
             sw.WriteLine();
@@ -442,7 +442,7 @@ namespace Zeze.Gen.java
                     }
                     else if (vType is TypeDynamic dynamic)
                     {
-                        // dynamic 变量的 value 携带允许 bean 集全名（逗号分隔）：History.Helper
+                        // dynamic 变量的 value 携带允许 bean 集全名（逗号分隔），供日志工厂注册使用
                         // 依赖它遍历仅经 dynamic 可达的 bean 注册回放日志工厂——元数据缺失时
                         // 该类 bean 的集合日志 typeId 永不注册，回放解码抛 unknown log typeId。
                         value = string.Join(",", dynamic.RealBeans.Values.Select(b => b.FullName));
