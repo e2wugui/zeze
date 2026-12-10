@@ -6,6 +6,7 @@ import Zeze.Application;
 import Zeze.Net.Binary;
 import Zeze.Services.HandshakeServer;
 import Zeze.Transaction.Procedure;
+import Zeze.Transaction.Transaction;
 import Zeze.Util.LongConcurrentHashMap;
 
 /**
@@ -59,6 +60,7 @@ public class RedoQueueServer extends AbstractRedoQueueServer {
 			return Procedure.LogicError;
 		last.setTaskId(r.Argument.getTaskId());
 		r.Result.setTaskId(last.getTaskId());
+		Transaction.whileCommit(() -> r.trySendResultCode(Procedure.Success));
 		return Procedure.Success;
 	}
 
