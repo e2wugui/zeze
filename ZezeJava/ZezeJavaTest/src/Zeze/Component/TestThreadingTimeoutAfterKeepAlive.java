@@ -1,6 +1,7 @@
 package Zeze.Component;
 
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -8,9 +9,11 @@ import Zeze.Builtin.Threading.BGlobalThreadId;
 import Zeze.Builtin.Threading.BLockName;
 import Zeze.Builtin.Threading.KeepAlive;
 import Zeze.Builtin.Threading.MutexTryLock;
+import Zeze.Net.Binary;
 import Zeze.Net.Service;
 import Zeze.Services.ServiceManagerServer;
 import harness.Fast;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -61,12 +64,21 @@ public class TestThreadingTimeoutAfterKeepAlive {
 	}
 
 	private static long tryLock(ThreadingServer server, long threadId) throws Exception {
-		var request = new MutexTryLock();
+		var reply = new CompletableFuture<Long>();
+		var request = new MutexTryLock() {
+			@Override
+			protected boolean sendResultCode(long code, @Nullable Binary result) {
+				// RPC 在写入结果码前会先占用应答发送权。
+				if (!super.sendResultCode(code, result))
+					return false;
+				reply.complete(getResultCode());
+				return true;
+			}
+		};
 		request.Argument.setLockName(new BLockName(new BGlobalThreadId(SERVER_ID, threadId), MUTEX_NAME));
 		request.Argument.setTimeoutMs(1000);
 		assertEquals(0L, server.ProcessMutexTryLockRequest(request));
-		await(request::isSendResultDone);
-		return request.getResultCode();
+		return reply.get(5, TimeUnit.SECONDS);
 	}
 
 	private static void await(java.util.function.BooleanSupplier condition) throws InterruptedException {

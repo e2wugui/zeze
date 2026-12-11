@@ -163,9 +163,8 @@ public class TestServiceManagerWithRaftSuspect {
 			}
 			Assertions.assertNotNull(leader, "leader must hold active suspect tier for dead serverId=13");
 			var existingTier = requireNonNull(requireNonNull(leaderTiers).get(13));
-			var timerField = existingTier.getClass().getDeclaredField("timer");
-			timerField.setAccessible(true);
-			var existingTimer = (Future<?>)requireNonNull(timerField.get(existingTier));
+			// 首档 Suspect 先广播，升档定时器随后发布。
+			var existingTimer = awaitSuspectTimer(existingTier);
 			Assertions.assertFalse(existingTimer.isCancelled());
 
 			var shutdownSuspects = new ConcurrentLinkedQueue<Integer>();
@@ -202,5 +201,17 @@ public class TestServiceManagerWithRaftSuspect {
 			watcherA.close();
 			watcherB.close();
 		}
+	}
+
+	private static Future<?> awaitSuspectTimer(Object tier) throws Exception {
+		var timerField = tier.getClass().getDeclaredField("timer");
+		timerField.setAccessible(true);
+		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+		do {
+			if (timerField.get(tier) instanceof Future<?> timer)
+				return timer;
+			Thread.sleep(10);
+		} while (System.nanoTime() < deadline);
+		return Assertions.fail("suspect tier timer must be published before testing close");
 	}
 }
