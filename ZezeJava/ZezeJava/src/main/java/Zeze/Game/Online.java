@@ -1825,6 +1825,24 @@ public class Online extends AbstractOnline {
 		}
 	}
 
+	/**
+	 * 在事务外将已认证的 Linkd 会话绑定到本 OnlineSet 中由业务校验过归属的角色。
+	 * 与原生 {@link Login} 请求共用两阶段登录流程：旧会话先独立提交登出并在提交后踢出旧连接，
+	 * 再在第二阶段绑定新会话并触发登录事件。
+	 * <p>
+	 * 调用方协议处理器需使用 {@link TransactionLevel#None}，自行在独立事务中完成角色校验/创建与快照回包。
+	 * 当前请求的 session 保留入站快照，后续请求从 Linkd 获取新状态。
+	 * <p>
+	 * 新会话按全新登录清空 ReliableNotify 队列、订阅及索引。此入口跳过原生 {@link Login} RPC 应答和
+	 * {@link SReliableNotify} 补发，由调用方发送业务响应。
+	 *
+	 * @return {@link Procedure#Success} 或登录失败码
+	 * @throws IllegalStateException 当前存在事务上下文
+	 */
+	public long login(ProviderUserSession session, long roleId) {
+		return processLogin(null, session, roleId, false, 0);
+	}
+
 	@TransactionLevelAnnotation(Level = TransactionLevel.None)
 	@Override
 	protected long ProcessLoginRequest(Login rpc) {
@@ -1844,51 +1862,66 @@ public class Online extends AbstractOnline {
 	}
 
 	private long ProcessLoginRequestOnlineSet(Login rpc) {
-		return processLogin(rpc, rpc.Argument.getRoleId(), false, 0);
+		return processLogin(rpc, ProviderUserSession.get(rpc), rpc.Argument.getRoleId(), false, 0);
 	}
 
-	private long processLogin(Protocol<?> rpc, long roleId, boolean relogin, long confirmIndex) {
+	private long processLogin(@Nullable Protocol<?> rpc, ProviderUserSession session,
+							  long roleId, boolean relogin, long confirmIndex) {
 		if (Transaction.getCurrent() != null)
 			throw new IllegalStateException("Login/ReLogin must run outside a transaction");
 		var attempt = new LoginAttempt();
-		var actionName = relogin ? "ProcessReLoginRequest" : "ProcessLoginRequest";
+		var actionName = rpc == null ? "Online.login" : (relogin ? "ProcessReLoginRequest" : "ProcessLoginRequest");
 		long result = TaskSpec.ofProcedure(providerApp.zeze.newProcedure(
-				() -> processLoginInTransaction(rpc, roleId, relogin, confirmIndex, attempt, null), actionName)).call();
+				() -> processLoginInTransaction(rpc, session, roleId, relogin, confirmIndex, attempt, null),
+				actionName)).call();
 		var logoutVersion = attempt.committedLogoutVersion;
 		if (result != 0 || logoutVersion == null)
 			return result;
 		return TaskSpec.ofProcedure(providerApp.zeze.newProcedure(
-				() -> processLoginInTransaction(rpc, roleId, relogin, confirmIndex, attempt, logoutVersion),
+				() -> processLoginInTransaction(rpc, session, roleId, relogin, confirmIndex, attempt, logoutVersion),
 				actionName + "AfterLogout")).call();
 	}
 
-	private long processLoginInTransaction(Protocol<?> rpc, long roleId, boolean relogin, long confirmIndex,
+	private long processLoginInTransaction(@Nullable Protocol<?> rpc, ProviderUserSession session,
+			long roleId, boolean relogin, long confirmIndex,
 			LoginAttempt attempt, @Nullable Long expectedLogoutVersion) throws Exception {
-		var session = ProviderUserSession.get(rpc);
-		var dispatch = ProviderImplement.localDispatch();
-		if (dispatch != null)
-			dispatch.Argument.setOnlineSetName(multiInstanceName); // 这里需要设置OnlineSetName,因为link此时还无法设置
-		if (expectedLogoutVersion != null
-				&& !isPreparedLogin(roleId, session.getAccount(), expectedLogoutVersion))
+		var socket = rpc != null ? rpc.getSender() : session.getLink();
+		var connector = socket != null ? socket.getConnector() : null;
+		if (socket == null || connector == null || socket.isClosed())
+			return Procedure.Closed;
+		var account = session.getAccount();
+		if (account.isEmpty())
+			return Procedure.AuthFail;
+		if (rpc == null && session.isLogin() && (!multiInstanceName.equals(session.getOnlineSetName())
+				|| !Long.valueOf(roleId).equals(session.getRoleId())))
+			return Procedure.LogicError;
+		if (rpc != null) {
+			var dispatch = ProviderImplement.localDispatch();
+			if (dispatch != null)
+				dispatch.Argument.setOnlineSetName(multiInstanceName); // 这里需要设置OnlineSetName,因为link此时还无法设置
+		}
+		if (expectedLogoutVersion != null && !isPreparedLogin(roleId, account, expectedLogoutVersion))
 			return errorCode(ResultCodeLoginSuperseded);
 		var onlineShared = getOrAddOnlineShared(roleId);
-		var link = onlineShared.getLink();
 
 		var onlineAccount = onlineShared.getAccount();
 		var isBound = !onlineAccount.isEmpty();
 		if (!isBound)
-			onlineShared.setAccount(session.getAccount()); // 这里依赖登录事件做进一步的角色是否属于账号的验证,验证失败会回滚
-		else if (!onlineAccount.equals(session.getAccount()))
+			onlineShared.setAccount(account); // 原生登录依赖登录事件做进一步的角色归属验证,验证失败会回滚
+		else if (!onlineAccount.equals(account))
 			return Procedure.LogicError;
 
 		if (!attempt.observe(onlineShared.getLoginVersion()))
 			return errorCode(ResultCodeLoginSuperseded);
 
+		var linkName = connector.getName();
+		var linkSid = session.getLinkSid();
 		if (expectedLogoutVersion == null && isBound && assignLogoutVersion(onlineShared)) {
 			var logoutVersion = onlineShared.getLoginVersion();
-			if (!link.getLinkName().equals(session.getLinkName()) || link.getLinkSid() != session.getLinkSid()) {
-				var oldLinkName = link.getLinkName();
-				var oldLinkSid = link.getLinkSid();
+			var oldLink = onlineShared.getLink();
+			if (!isCurrentLink(oldLink, linkName, linkSid)) {
+				var oldLinkName = oldLink.getLinkName();
+				var oldLinkSid = oldLink.getLinkSid();
 				var description = "duplicate role login: account=" + onlineAccount
 						+ ", roleId=" + roleId + ", onlineSet=" + multiInstanceName;
 				Transaction.whileCommit(() -> providerApp.providerService.kick(
@@ -1912,17 +1945,16 @@ public class Online extends AbstractOnline {
 		var loginVersion = onlineShared.getLoginVersion() + 1;
 		local.setLoginVersion(loginVersion);
 		onlineShared.setLoginVersion(loginVersion);
-		var bLink = new BLink(session.getLinkName(), session.getLinkSid(), eLogined);
+		var bLink = new BLink(linkName, linkSid, eLogined);
 		onlineShared.setLink(bLink);
 		local.setLink(bLink);
 
 		Transaction.whileCommit(() -> {
 			var setUserState = new SetUserState();
-			setUserState.Argument.setLinkSid(session.getLinkSid());
+			setUserState.Argument.setLinkSid(linkSid);
 			setUserState.Argument.getUserState().setOnlineSetName(multiInstanceName);
 			setUserState.Argument.getUserState().setContext(String.valueOf(roleId));
-			//noinspection DataFlowIssue
-			rpc.getSender().Send(setUserState); // 直接使用link连接。
+			socket.Send(setUserState); // 直接使用link连接。
 		});
 
 		var online = getOrAddOnline(roleId);
@@ -1936,10 +1968,11 @@ public class Online extends AbstractOnline {
 		online.setServerId(providerApp.zeze.getConfig().getServerId());
 
 		// 先登记应答，再触发登录事件及可靠通知同步，保持提交时的发送顺序。
-		session.respond(rpc);
+		if (rpc != null)
+			session.respond(rpc);
 		if (!relogin)
-			return loginTrigger(session.getAccount(), roleId);
-		var ret = reloginTrigger(session.getAccount(), roleId);
+			return loginTrigger(account, roleId);
+		var ret = reloginTrigger(account, roleId);
 		if (ret != 0)
 			return ret;
 
@@ -1969,7 +2002,8 @@ public class Online extends AbstractOnline {
 	}
 
 	protected long ProcessReLoginRequestOnlineSet(ReLogin rpc) {
-		return processLogin(rpc, rpc.Argument.getRoleId(), true, rpc.Argument.getReliableNotifyConfirmIndex());
+		return processLogin(rpc, ProviderUserSession.get(rpc), rpc.Argument.getRoleId(), true,
+				rpc.Argument.getReliableNotifyConfirmIndex());
 	}
 
 	@Override
@@ -2032,6 +2066,10 @@ public class Online extends AbstractOnline {
 	private static boolean isCurrentLink(BOnlineShared onlineShared, AsyncSocket link, long linkSid) {
 		var current = onlineShared.getLink();
 		return current.getLinkSid() == linkSid && current.getLinkName().equals(ProviderService.getLinkName(link));
+	}
+
+	private static boolean isCurrentLink(BLink current, String linkName, long linkSid) {
+		return current.getLinkSid() == linkSid && current.getLinkName().equals(linkName);
 	}
 
 	private int reliableNotifySync(long roleId, ProviderUserSession session,

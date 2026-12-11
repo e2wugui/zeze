@@ -78,7 +78,7 @@ online.getLoginEvents().run((sender, arg) -> {
 
 请求固定首次观察到的会话版本（Arch 为 `(account, clientId)` 的 `LoginVersion`，Game 为角色共享会话版本），事务重试不能改成登出后来出现的新一代。第二阶段要求原版本仍处于 Offline 且登录、登出版本相等；被其他成功登录取代时返回模块错误码 `ResultCodeLoginSuperseded`（8），不会继续踢出竞争者。新登录失败仍保留已经提交的旧会话登出。同步提交动作先于后续阶段，异步事件不保证已执行完毕。
 
-登录处理入口要求事务外调用，包括不能从提交回调直接调用；已有事务上下文会被 `IllegalStateException` 拒绝。协议派发使用 `TransactionLevel.None`。
+登录处理入口（含服务端 `online.login(session, roleId)`）要求事务外调用，包括不能从提交回调直接调用；已有事务上下文会被 `IllegalStateException` 拒绝。协议派发使用 `TransactionLevel.None`。
 
 ## ReliableNotify（可靠消息）
 
@@ -165,6 +165,25 @@ online.getTransmitActions().put("queryBag", (sender, senderClientId, targetAccou
 | `UserData` | `setUserData` / `getUserData` 挂载自定义 Bean |
 | `TimerRole` | 角色定时器 |
 | `sendAllOnlines` | 向所有 OnlineSet 尝试发送 |
+
+### 在业务请求中完成角色登录
+
+自定义登录协议的 Provider 处理器需标注 `@TransactionLevelAnnotation(Level = TransactionLevel.None)`，在独立事务中校验角色归属并拿到 `roleId`，再在事务外调用 `online.login(session, roleId)`，最后在独立事务中发送业务响应。命名集合可用 `getOnline(name)` 查找。当前请求中的 `ProviderUserSession` 是入站快照，后续请求会带上 Linkd 记录的新角色和 OnlineSet。
+
+```java
+@TransactionLevelAnnotation(Level = TransactionLevel.None)
+@Override
+protected long ProcessCustomLogin(CustomLogin rpc) {
+    var session = ProviderUserSession.get(rpc);
+    long roleId = resolveOrCreateRoleInTxn(session); // 独立业务事务校验/创建角色
+    var rc = online.login(session, roleId);          // 复用原生两阶段登录（事务外调用）
+    if (rc != Procedure.Success)
+        return rc;
+    return respondSnapshotInTxn(session, roleId, rpc);
+}
+```
+
+此入口与原生 `Login` 共用两阶段登录流程：旧会话先独立提交登出并在提交后踢出旧连接，再在第二阶段提交新会话绑定、更新 Linkd 用户状态并触发登录事件。新会话按全新登录重置 ReliableNotify，跳过原生 `Login` 应答和可靠通知补发。在已有事务上下文中调用会抛出 `IllegalStateException`。
 
 ## 相关文档
 

@@ -247,3 +247,5 @@ online.bindDynamic(account, clientId, moduleId1, moduleId2);
 - **UserData**：通过 `setUserData` / `getUserData` 在在线数据上挂载自定义 Bean。
 - **TimerRole**：集成角色级别的定时器管理。
 - **sendAllOnlines**：向所有 OnlineSet 尝试发送，用于不确定角色在哪个集合中的场景。
+
+自定义登录协议可以在 `TransactionLevel.None` 的 Provider 处理器中用 `online.login(session, roleId)` 绑定角色。调用方选择 OnlineSet，并在独立事务中完成角色校验与业务响应；登录本身复用与原生 `Login` 相同的两阶段流程（先提交旧会话登出与踢出，再提交新会话绑定）。 [服务端角色登录示例](../zezedoc/reference/arch-online.md#在业务请求中完成角色登录)

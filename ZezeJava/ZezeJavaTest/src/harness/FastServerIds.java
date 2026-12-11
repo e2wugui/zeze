@@ -60,6 +60,7 @@ public final class FastServerIds {
 	public static final String URL_TEST_ADD_TABLE = memUrl("add_table_memory");
 	public static final String URL_TEST_KV_KEY_LENGTH_PAGED_WALK = memUrl("kv_keylen_pagedwalk");
 	public static final String URL_TEST_DYNAMIC_BEAN_ELEMENT_LOG_KEY = memUrl("test_dynamic_elk_memory");
+	public static final String URL_TEST_SERVER_SIDE_ROLE_LOGIN = memUrl("server_side_role_login_memory");
 
 
 	// 按基点升序；growth 取该类 @Test 数×发号调用点（计数器）或 1（固定号）。
@@ -224,6 +225,7 @@ public final class FastServerIds {
 	public static final int TEST_GAME_ONLINE_CROSS_SERVER_LOGIN_LOCAL_REMOVE = seg("TestGameOnlineCrossServerLoginLocalRemove", 8110, 4);
 	public static final int TEST_GAME_ONLINE_SEND_RPC_CLEANUP = seg("TestGameOnlineSendRpcCleanup", 8115, 2);
 	public static final int TEST_GLOBAL_REDO_LOAD_LOCK_ORDER = seg("TestGlobalRedoLoadLockOrder", 8120, 12);
+	public static final int TEST_SERVER_SIDE_ROLE_LOGIN = seg("TestServerSideRoleLogin", 8132, 1);
 
 	private FastServerIds() {
 	}
