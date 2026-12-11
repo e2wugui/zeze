@@ -18,6 +18,7 @@ namespace Zeze.Gen
         public int Id { get; }
         public long TypeId => (long)Space.Id << 32 | (Id & 0xffff_ffff);
         public string Argument { get; }
+        public string Base { get; }
         public string Handle { get; }
         public int HandleFlags { get; }
         public TransactionLevel TransactionLevel { get; } = TransactionLevel.Serializable;
@@ -36,7 +37,11 @@ namespace Zeze.Gen
 
         public int CriticalLevel { get; } = eCriticalPlus;
 
-        public Protocol(ModuleSpace space, XmlElement self)
+        public Protocol(ModuleSpace space, XmlElement self) : this(space, self, space.ProtocolBase)
+        {
+        }
+
+        protected Protocol(ModuleSpace space, XmlElement self, string defaultBase)
         {
             Space = space;
             Name = self.GetAttribute("name").Trim();
@@ -50,6 +55,7 @@ namespace Zeze.Gen
             space.ProtocolIdRanges.CheckAdd(Id);
 
             Argument = self.GetAttribute("argument");
+            Base = self.GetAttributeNode("base")?.Value ?? defaultBase;
             Handle = self.GetAttribute("handle");
             HandleFlags = Program.ToHandleFlags(Handle, FullName);
 

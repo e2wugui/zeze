@@ -26,6 +26,7 @@ namespace Zeze.Gen.java
             if (p.Comment.Length > 0)
                 sw.WriteLine(p.Comment);
             string argument = p.ArgumentType == null ? "Zeze.Transaction.EmptyBean" : TypeName.GetName(p.ArgumentType);
+            string baseclass = string.IsNullOrEmpty(p.Base) ? "Zeze.Net.Protocol" : p.Base;
             if (p.UseData)
             {
                 if ((p.ArgumentType == null || !p.ArgumentType.IsKeyable)
@@ -33,7 +34,7 @@ namespace Zeze.Gen.java
                     argument += ".Data";
             }
 
-            sw.WriteLine("public class " + p.Name + " extends Zeze.Net.Protocol<" + argument + "> {");
+            sw.WriteLine($"public class {p.Name} extends {baseclass}<{argument}> {{");
             sw.WriteLine("    public static final int ModuleId_ = " + p.Space.Id + ";");
             sw.WriteLine("    public static final int ProtocolId_ = " + p.Id + ";" + (p.Id < 0 ? " // " + (uint)p.Id : ""));
             sw.WriteLine("    public static final long TypeId_ = Zeze.Net.Protocol.makeTypeId(ModuleId_, ProtocolId_); // " + Net.Protocol.MakeTypeId(p.Space.Id, p.Id));

@@ -12,6 +12,8 @@ namespace Zeze.Gen
         public ModuleSpace Parent { get; }
         public Util.Ranges ProtocolIdRanges { get; } = new Util.Ranges();
         public string DefaultTransactionLevel { get; private set; }
+        public string ProtocolBase { get; }
+        public string RpcBase { get; }
         public bool GenEquals { get; }
         public int Id { get; }
         public bool UseData { get; }
@@ -148,6 +150,8 @@ namespace Zeze.Gen
             Name = self.GetAttribute("name").Trim();
             Program.CheckReserveName(Name, parent?.Path());
             DefaultTransactionLevel = self.GetAttribute("DefaultTransactionLevel").Trim();
+            ProtocolBase = self.GetAttributeNode("ProtocolBase")?.Value ?? parent?.ProtocolBase ?? "";
+            RpcBase = self.GetAttributeNode("RpcBase")?.Value ?? parent?.RpcBase ?? "";
             GenEquals = parent != null && parent.GenEquals || self.GetAttribute("equals") == "true";
             switch (self.GetAttribute("UseData"))
             {

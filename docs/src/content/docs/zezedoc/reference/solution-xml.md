@@ -40,6 +40,8 @@ order: 1
 |------|------|------|
 | `name` | 是 | 顶层命名空间。生成的 Java 类会落在 `Zeze.<name>.<module>` 下 |
 | `ModuleIdAllowRanges` | 是 | 模块 id 的合法范围。支持区间（`1-1000`）、离散值（`100`）、逗号分隔混合（`1-1000,2000`）。多个 solution 文件合并后范围不可重叠 |
+| `ProtocolBase` | 否 | Java 单向协议的默认基类，供子模块继承 |
+| `RpcBase` | 否 | Rpc 的默认基类，供子模块继承 |
 
 ```xml
 <solution name="Game" ModuleIdAllowRanges="1-1000">
@@ -71,6 +73,8 @@ order: 1
 | `id` | 是 | 全局唯一模块 id，必须在 `ModuleIdAllowRanges` 范围内 |
 | `DefaultTransactionLevel` | 否 | 该模块默认事务级别（覆盖程序默认） |
 | `UseData` | 否 | 控制是否生成 Data 类 |
+| `ProtocolBase` / `RpcBase` | 否 | 分别覆盖从父级继承的单向协议或 Rpc 默认基类 |
+| `base` | 否 | 生成的 `AbstractModule` 的基类，Java 项目需启用 `EnableBase` |
 
 ```xml
 <module name="role" id="1">
@@ -317,7 +321,7 @@ Bean 是结构化数据的基本单元，自动参与事务。详见 [Bean 数�
 | `argument` | 是 | 参数 Bean |
 | `result` | 是 | 结果 Bean。若 result 含 `resultCode`（long）字段会被特殊处理，**0 为正常** |
 | `handle` | 否 | 处理方，见下方 handle 表 |
-| `base` | 否 | 基类 |
+| `base` | 否 | 覆盖当前模块的 `RpcBase`。Java 默认使用 `Zeze.Net.Rpc` |
 | `TransactionLevel` | 否 | 事务级别 |
 | `NoProcedure` | 否 | 不在存储过程中执行 |
 | `CriticalLevel` | 否 | 重要级别 |
@@ -335,6 +339,7 @@ Bean 是结构化数据的基本单元，自动参与事务。详见 [Bean 数�
 | `name` | 是 | 协议名。建议加 `C`（客户端发服务端）/ `S`（服务端发客户端）前缀 |
 | `argument` | 是 | 参数 Bean |
 | `handle` | 否 | 处理方 |
+| `base` | 否 | 覆盖当前模块的 `ProtocolBase`。Java 默认使用 `Zeze.Net.Protocol` |
 | `TransactionLevel` | 否 | 事务级别 |
 | `NoProcedure` | 否 | 不在存储过程中执行 |
 | `CriticalLevel` | 否 | 重要级别 |
@@ -345,6 +350,8 @@ Bean 是结构化数据的基本单元，自动参与事务。详见 [Bean 数�
 <protocol name="CHeartbeat" argument="EmptyBean" handle="server"/>
 <protocol name="SCoinChanged" argument="CoinChanged" handle="client"/>
 ```
+
+`ProtocolBase` 和 `RpcBase` 各自沿 `<solution>` 和嵌套 `<module>` 继承。省略属性时继承上一级，显式写空字符串时恢复为生成器内置基类。协议元素上的 `base` 优先级最高。
 
 ### `handle` 标签
 
