@@ -27,15 +27,22 @@ public class TimeAdaptedFund {
 	}
 
 	public int next() {
+		return next(Integer.MAX_VALUE);
+	}
+
+	/** 同时限制返回值和后续调整的基数，避免饱和后减半仍超过协议上限。 */
+	public int next(int max) {
+		if (max < fundMin)
+			throw new IllegalArgumentException("max < fundMin");
 		var now = System.currentTimeMillis();
 		var diff = now - lastTime;
 		lastTime = now;
-		var newFund = fund;
-		if (diff < doublyMs && newFund <= Integer.MAX_VALUE / 2)
-			fund = newFund <<= 1; // 倍增
+		if (diff < doublyMs && fund <= Integer.MAX_VALUE / 2)
+			fund <<= 1;
 		else if (diff > halveMs)
-			fund = newFund = Math.max(newFund >> 1, fundMin); // 减半
-		return newFund;
+			fund = Math.max(fund >> 1, fundMin);
+		fund = Math.min(fund, max);
+		return fund;
 	}
 
 	public int get() {

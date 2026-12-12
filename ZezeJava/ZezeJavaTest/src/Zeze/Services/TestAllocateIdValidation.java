@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.concurrent.CompletionException;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Timeout;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Services.HandshakeClient;
+import Zeze.Services.ServiceManager.Agent;
 import Zeze.Services.ServiceManager.AllocateId;
 import Zeze.Services.ServiceManager.Id128UdpServer;
 import Zeze.Services.ServiceManager.Tid128Cache;
@@ -23,7 +25,9 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
+import Zeze.Util.TimeAdaptedFund;
 import harness.Fast;
+import harness.FastServerIds;
 
 /**
  * FND15 svc-01 红绿钉板（非raft版）：SM TCP AllocateId 端点对客户端可控 name 的
@@ -93,6 +97,45 @@ public class TestAllocateIdValidation {
 		Assertions.assertTrue(rpc.SendForWait(sock, 30_000).await(30_000), "alloc await: " + name);
 		Assertions.assertFalse(rpc.isTimeout(), "alloc timeout: " + name);
 		return rpc;
+	}
+
+	@Test
+	public void quotaShrinksFromProtocolLimit() throws Exception {
+		var fund = TimeAdaptedFund.getDefaultFund();
+		var max = Tid128Cache.ALLOCATE_COUNT_MAX;
+		for (int i = 0; i < 20; i++)
+			Assertions.assertEquals(Math.min(32 << i, max), fund.next(max));
+		Assertions.assertEquals(max, fund.get());
+		var lastTime = TimeAdaptedFund.class.getDeclaredField("lastTime");
+		lastTime.setAccessible(true);
+		lastTime.setLong(fund, System.currentTimeMillis() - 121_000);
+		Assertions.assertEquals(max / 2, fund.next(max));
+		Assertions.assertEquals(max, fund.next());
+		Assertions.assertEquals(max * 2, fund.next(), "其他调用方沿用无协议上限的倍增规则");
+	}
+
+	@Test
+	@Timeout(60)
+	public void autoKeyRecoversAfterRepeatedFailedRequests() throws Exception {
+		var config = new Zeze.Config();
+		config.setServerId(FastServerIds.takeoverPoolNext());
+		try (var agent = new Agent(config)) {
+			var key = agent.getAutoKey("allocvalid-reconnect");
+			for (int i = 0; i < 16; i++) {
+				var failure = Assertions.assertThrows(CompletionException.class, key::next);
+				Assertions.assertInstanceOf(IllegalStateException.class, failure.getCause());
+			}
+			var connector = new Connector("127.0.0.1", PORT, false);
+			agent.getClient().getConfig().addConnector(connector);
+			agent.start();
+			connector.WaitReady();
+			Assertions.assertSame(key, agent.getAutoKey("allocvalid-reconnect"));
+			var first = key.next();
+			Assertions.assertTrue(first > 0);
+			// 连续耗尽两个最大号段，换段后仍不能越界或重复。
+			for (int i = 1; i <= 2 * Tid128Cache.ALLOCATE_COUNT_MAX; i++)
+				Assertions.assertEquals(first + i, key.next());
+		}
 	}
 
 	@Test

@@ -45,7 +45,7 @@ public final class AutoKey extends FastLock {
 			lock();
 			try {
 				if (idEnd == end) {
-					var allocateCount = fund.next();
+					var allocateCount = fund.next(Tid128Cache.ALLOCATE_COUNT_MAX);
 					agent.allocate(this, allocateCount);
 				}
 			} finally {
