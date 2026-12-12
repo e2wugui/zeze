@@ -1058,7 +1058,6 @@ public class Timer extends AbstractTimer implements TimerScope {
 	// ///////////////////////////////////////////////////////////
 	// 内部实现
 	protected void tryRedirectCancel(int serverId, String timerId) {
-		// redirect 现在仅取消future，总是尝试，不检查其他参数。
 		var providerApp = getZeze().getProviderApp();
 		if (providerApp == null || providerApp.providerDirectService == null)
 			return;
@@ -1071,8 +1070,25 @@ public class Timer extends AbstractTimer implements TimerScope {
 	@TransactionLevelAnnotation(Level = TransactionLevel.None)
 	@RedirectToServer
 	protected void redirectCancel(int serverId, String timerId) {
-		// redirect 现在仅取消future，总是尝试，不检查其他参数。
-		cancelFuture(timerId);
+		// 通知只携带名称。到达前可能已在本服重建，提交前也可能换了调度句柄。
+		var captured = timerFutures.get(timerId);
+		if (captured == null)
+			return;
+		var app = getZeze();
+		var result = TaskSpec.ofProcedure(app.newProcedure(() -> {
+			var index = _tIndexs.get(timerId);
+			if (index != null && index.getServerId() == app.getConfig().getServerId())
+				return Procedure.Success;
+			if (!isOnlineTimerIdOccupied(timerId)) {
+				Transaction.whileCommit(() -> {
+					if (timerFutures.remove(timerId, captured))
+						captured.cancel(false);
+				});
+			}
+			return Procedure.Success;
+		}, "Timer.redirectCancel", TransactionLevel.Serializable)).call();
+		if (result != Procedure.Success)
+			logger.warn("redirectCancel failed: timerId={}, result={}", timerId, result);
 	}
 
 	void installFuture(String timerId, long delay, boolean putIfAbsent, TaskSpec<Long> task) {
