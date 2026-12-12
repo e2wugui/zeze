@@ -33,6 +33,8 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 	private final TableX<K, V> table;
 	private final ConcurrentHashMap<K, Record1<K, V>> dataMap;
 	private final ConcurrentLinkedQueue<ConcurrentHashMap<K, Record1<K, V>>> lruQueue = new ConcurrentLinkedQueue<>();
+	// 只保护 LRU 登记、轮换和退役。持有时不执行工厂、不取记录锁或 cleanNowLock。
+	private final Object lruGate = new Object();
 	private volatile ConcurrentHashMap<K, Record1<K, V>> lruHot;
 	private @Nullable Future<?> timerNewHot;
 	private @Nullable Future<?> timerClean;
@@ -90,8 +92,10 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 
 	private void newLruHot() {
 		var newLru = new ConcurrentHashMap<K, Record1<K, V>>(getLruInitialCapacity());
-		lruHot = newLru;
-		lruQueue.add(newLru);
+		synchronized (lruGate) {
+			lruQueue.add(newLru);
+			lruHot = newLru;
+		}
 	}
 
 	/** timerNewHot 周期体：热点块轮换 + lruQueue 收缩。 */
@@ -109,44 +113,45 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 	}
 
 	public final Record1<K, V> getOrAdd(K key, Factory<Record1<K, V>> valueFactory) {
-		var lruHot = this.lruHot;
 		var result = dataMap.get(key);
-		if (result == null) { // slow-path
-			result = dataMap.computeIfAbsent(key, k -> {
-				var r = Objects.requireNonNull(valueFactory.create());
-				lruHot.put(k, r); // 覆盖可能残留的旧登记，见 remove()
-				r.setLruNode(lruHot);
-				return r;
-			});
-		}
+		if (result == null)
+			result = dataMap.computeIfAbsent(key, k -> Objects.requireNonNull(valueFactory.create()));
 
-		// 并发换块时按捕获到的 lruHot 调整，允许轻微统计偏差。
-		if (result.getLruNode() != lruHot)
-			adjustLru(key, result, lruHot);
+		// 首次登记也在工厂返回、主映射发布之后进行，避免写回已退役的热点块。
+		if (result.getLruNode() != lruHot) {
+			synchronized (lruGate) {
+				if (result.getLruNode() != lruHot)
+					adjustLru(key, result, lruHot);
+			}
+		}
 		return result;
 	}
 
-	// 仅在 dataMap 仍映射到 result 时登记进热点块，防止已删除记录滞留导致节点永不为空。
 	private void adjustLru(K key, Record1<K, V> result,
 						   ConcurrentHashMap<K, Record1<K, V>> curLruHot) {
 		var oldNode = result.getAndSetLruNodeNull();
-		if (oldNode == null)
-			return;
-		// 必须按 (key, result) 摘除，防止误删并发新建的同键记录。
-		oldNode.remove(key, result);
+		if (oldNode != null)
+			oldNode.remove(key, result);
+		registerLru(key, result, curLruHot);
+	}
+
+	// 在 lruGate 内登记。remove 和同键重建可以并发改变主映射，必须按实例校验和摘除。
+	private boolean registerLru(K key, Record1<K, V> result,
+								ConcurrentHashMap<K, Record1<K, V>> node) {
 		while (dataMap.get(key) == result) {
-			var prev = curLruHot.putIfAbsent(key, result);
-			if (prev == null) {
-				result.setLruNode(curLruHot);
-				if (dataMap.get(key) != result)
-					curLruHot.remove(key, result); // 登记期间被并发删除则回滚
-				return;
+			var prev = node.putIfAbsent(key, result);
+			if (prev == null || prev == result) {
+				result.setLruNode(node);
+				if (dataMap.get(key) == result)
+					return true;
+				node.remove(key, result);
+				return false;
 			}
-			// 槽位被占时：若占坑者仍是当前活映射则让位，否则摘除过期占位后重试。
 			if (dataMap.get(key) == prev)
-				return;
-			curLruHot.remove(key, prev);
+				return false;
+			node.remove(key, prev);
 		}
+		return false;
 	}
 
 	/**
@@ -166,10 +171,12 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 		var polls = new ArrayList<ConcurrentHashMap<K, Record1<K, V>>>(lruQueue.size() - SHRINK_NODE_COUNT);
 		while (lruQueue.size() > SHRINK_NODE_COUNT) {
 			// 大概，删除超过一天的节点。
-			var node = lruQueue.poll();
-			if (node == null)
-				break;
-			polls.add(node);
+			synchronized (lruGate) {
+				var node = lruQueue.poll();
+				if (node == null)
+					break;
+				polls.add(node);
+			}
 			nodeCount++;
 		}
 
@@ -178,25 +185,10 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 		assert head != null;
 		for (var poll : polls) {
 			for (var e : poll.entrySet()) {
-				// concurrent see adjustLru
 				var r = e.getValue();
-				if (!r.compareAndSetLruNodeNull(poll))
-					continue; // 并发访问导致这个记录已经被迁移走。
-				var key = e.getKey();
-				// 仅迁移仍在 dataMap 中的活记录，避免死记录滞留 head。
-				while (dataMap.get(key) == r) {
-					var prev = head.putIfAbsent(key, r);
-					if (prev == null) {
-						r.setLruNode(head);
-						if (dataMap.get(key) == r)
-							recordCount++;
-						else
-							head.remove(key, r); // 登记期间被并发删除则回滚
-						break;
-					}
-					if (dataMap.get(key) == prev)
-						break;
-					head.remove(key, prev);
+				synchronized (lruGate) {
+					if (r.compareAndSetLruNodeNull(poll) && registerLru(e.getKey(), r, head))
+						recordCount++;
 				}
 			}
 		}
@@ -237,18 +229,20 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 						if (tryRemoveRecord(e))
 							recordCount++;
 					}
-					if (node.isEmpty()) {
-						lruQueue.poll();
-						nodeCount++;
-					} else {
-						logger.info("remain {} records when clean oldest lruNode", node.size());
-						// 出现回收不了，一般是批量修改数据，此时启动一次Checkpoint。
-						var checkpoint = table.getZeze().getCheckpoint();
-						if (checkpoint != null)
-							checkpoint.runOnce();
-						//noinspection BusyWait
-						Thread.sleep(table.getTableConf().getCacheCleanPeriodWhenExceedCapacity());
+					synchronized (lruGate) {
+						if (node.isEmpty()) {
+							lruQueue.poll();
+							nodeCount++;
+							continue;
+						}
 					}
+					logger.info("remain {} records when clean oldest lruNode", node.size());
+					// 出现回收不了，一般是批量修改数据，此时启动一次Checkpoint。
+					var checkpoint = table.getZeze().getCheckpoint();
+					if (checkpoint != null)
+						checkpoint.runOnce();
+					//noinspection BusyWait
+					Thread.sleep(table.getTableConf().getCacheCleanPeriodWhenExceedCapacity());
 				}
 				if (recordCount > 0 || nodeCount > 0) {
 					logger.info("({}){}: cleaned {} records, {} nodes, {} ms, result: {}/{}",

@@ -8,8 +8,12 @@ import org.jspecify.annotations.NullMarked;
 
 import harness.FastServerIds;
 import java.lang.reflect.Field;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
@@ -116,6 +120,50 @@ public class TestTableCacheLru {
 			Assertions.assertSame(rNew, hot0.get(key));
 			// 过期引用仍迁移进新块（保持原有语义）
 			Assertions.assertSame(rOld, hot1.get(key));
+		} finally {
+			app.stop();
+		}
+	}
+
+	@Test
+	public void firstLoadAcrossHotBlockRetirementRemainsEvictable() throws Exception {
+		var app = newApp();
+		var conf = requireNonNull(app.getConfig().getDefaultTableConf());
+		conf.setCacheCapacity(0);
+		conf.setCacheNewAccessHotThreshold(0);
+		conf.setCacheNewLruHotPeriod(600_000);
+		conf.setCacheCleanPeriod(600_000);
+		var table = new Table3();
+		app.addTable("", table);
+		app.start();
+		try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			var cache = requireNonNull(table.getCache());
+			var old = cache.getOrAdd(108L, () -> new Record1<>(table, 108L, null));
+			var retired = requireNonNull(old.getLruNode());
+			var queue = (ConcurrentLinkedQueue<?>)get(cache, "lruQueue");
+			var entered = new CountDownLatch(1);
+			var resume = new CompletableFuture<Void>();
+			// 两个键在不同的桶，首次创建 109 不阻止清理 108。
+			var loading = executor.submit(() -> cache.getOrAdd(109L, () -> {
+				entered.countDown();
+				resume.orTimeout(10, TimeUnit.SECONDS).join();
+				return new Record1<>(table, 109L, null);
+			}));
+			try {
+				Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS));
+				cache.onTimerNewHot();
+				cache.cleanNow();
+				Assertions.assertNull(cache.get(108L));
+				Assertions.assertTrue(queue.stream().noneMatch(node -> node == retired));
+			} finally {
+				resume.complete(null);
+			}
+			var loaded = loading.get(5, TimeUnit.SECONDS);
+			Assertions.assertSame(loaded, cache.get(109L)); // get 不迁移 LRU
+			cache.onTimerNewHot();
+			cache.cleanNow();
+			Assertions.assertEquals(0, cache.size(), "首次加载的记录不需要再次访问也应能被淘汰");
+			Assertions.assertEquals(GlobalCacheManagerConst.StateRemoved, loaded.getState());
 		} finally {
 			app.stop();
 		}
