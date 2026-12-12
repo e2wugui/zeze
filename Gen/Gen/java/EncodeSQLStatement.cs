@@ -25,7 +25,8 @@ namespace Zeze.Gen.java
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {");
             var hasParentsName = new bool[1];
-            foreach (Variable v in bean.Variables)
+            // 复合键的分页谓词和 Schemas 生成的 ORDER BY 都按字段 ID 路径排列。
+            foreach (Variable v in bean.VariablesIdOrder)
             {
                 if (v.Transient)
                     continue;

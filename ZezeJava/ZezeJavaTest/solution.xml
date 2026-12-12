@@ -6,6 +6,17 @@
 	<import file="fixtures/dynamic-list-apply/solution.xml"/>
 	<import file="fixtures/rocks-dynamic/solution.xml"/>
 
+	<!-- 分页游标测试。故意让两层声明顺序都与字段 ID 顺序不同。 -->
+	<beankey name="PagePosition">
+		<variable id="2" name="b" type="int"/>
+		<variable id="1" name="a" type="int"/>
+	</beankey>
+	<beankey name="PageKey">
+		<variable id="3" name="suffix" type="string"/>
+		<variable id="2" name="position" type="PagePosition"/>
+		<variable id="1" name="tenant" type="string"/>
+	</beankey>
+
 	<bean name="Bean1"> bean的注释
 		<enum name="Enum1" value="4"/> enum的注释
 		<variable id="1" name="V1" type="int" default="1"/> bean1comm
@@ -269,6 +280,7 @@
 		<!-- L 场景 MMO-lite 游戏模拟的纯表模块（无协议），project 级引用 -->
 		<module ref="Game"/>
 		<bean ref="dynamicred.Demo.Order"/>
+		<beankey ref="demo.PageKey"/>
 		<!--
 		这里引用的模块不该定义协议，定义了也不会被生成，一般为纯逻辑或者数据库模块。
 		<module ref="Module2"/>
