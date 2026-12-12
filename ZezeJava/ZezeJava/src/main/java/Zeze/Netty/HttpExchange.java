@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.DispatchMode;
@@ -22,6 +23,7 @@ import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Action0;
+import Zeze.Util.FuncLong;
 import Zeze.Util.Str;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
@@ -221,7 +223,7 @@ public class HttpExchange {
 	protected volatile @SuppressWarnings("unused") int detached; // 0:not detached; 1:detached; 2:detached and closed
 	// end-stream 任务在途期间禁止 close 抢先释放 request/content，由任务 finally 或 onCancel 接管终态释放。
 	protected volatile boolean endStreamTaskPending;
-	// 在途的流式 begin/content 任务计数（this 守护），归零前禁止终态释放。
+	// 在途的流式 begin/content 和 WebSocket 帧任务计数（this 守护），归零前禁止终态释放。
 	private int streamTasks;
 	private boolean cancelledUploadCleanup; // 由 this 守护，最后一个流任务退出后接管上传资源。
 	protected boolean willCloseConnection; // true表示close时会关闭连接
@@ -1328,30 +1330,45 @@ public class HttpExchange {
 			}, "fireWebSocket");
 			if (handler.Mode == DispatchMode.Direct)
 				TaskSpec.ofProcedure(p).call();
-			else {
-				// shutdown 丢弃未运行任务时由 onCancel 补偿释放 retain 的池化 frame。
-				frame.retain();
-				TaskSpec.ofFunc(() -> {
-					try {
-						return p.call();
-					} finally {
-						frame.release();
-					}
-				}).name(p.getActionName()).dispatchMode(handler.Mode).onCancel(frame::release)
-						.executeOneByOne(context.channel().id(), server.task11Executor);
-			}
+			else
+				dispatchWebSocketFrame(frame, handler.Mode, p);
 		} else if (handler.Mode == DispatchMode.Direct) {
 			TaskSpec.ofAction(() -> fireWebSocket0(frame)).name("fireWebSocket").call();
-		} else {
-			frame.retain();
-			TaskSpec.ofAction(() -> {
+		} else
+			dispatchWebSocketFrame(frame, handler.Mode, null);
+	}
+
+	private void dispatchWebSocketFrame(WebSocketFrame frame, DispatchMode mode, @Nullable Procedure procedure) {
+		// 原帧和 exchange 的分片聚合缓冲各自持有引用。派发拒绝可能已同步调用 onCancel。
+		var released = new AtomicBoolean();
+		Runnable release = () -> {
+			if (released.compareAndSet(false, true)) {
 				try {
-					fireWebSocket0(frame);
-				} finally {
 					frame.release();
+				} finally {
+					releaseStreamTask();
 				}
-			}).name("fireWebSocket").dispatchMode(handler.Mode).onCancel(frame::release)
+			}
+		};
+		frame.retain();
+		retainStreamTask();
+		try {
+			FuncLong run = () -> {
+				try {
+					if (procedure != null)
+						return procedure.call();
+					fireWebSocket0(frame);
+					return Procedure.Success;
+				} finally {
+					release.run();
+				}
+			};
+			var task = procedure != null ? TaskSpec.ofFunc(run) : TaskSpec.ofAction(run::call);
+			task.name("fireWebSocket").dispatchMode(mode).onCancel(release::run)
 					.executeOneByOne(context.channel().id(), server.task11Executor);
+		} catch (Throwable e) {
+			release.run();
+			throw e;
 		}
 	}
 
@@ -1435,9 +1452,9 @@ public class HttpExchange {
 	}
 
 	protected void closeInEventLoop() {
-		if (inStreamMode) {
-			inStreamMode = false;
-			try {
+		try {
+			if (inStreamMode) {
+				inStreamMode = false;
 				if (handler != null && handler.isWebSocketMode()) {
 					//noinspection ConstantConditions
 					fireWebSocketNotify("fireWebSocketClose", () -> handler.WebSocketHandle.onClose(
@@ -1446,15 +1463,13 @@ public class HttpExchange {
 					streamAborted = true;
 					fireAbortStreamHandle();
 				}
-			} catch (Exception e) {
-				throw Task.forceThrow(e);
 			}
-		}
-		// end-stream 任务在途时由任务 finally/onCancel 释放，避免排队中的回调读到已释放的 request/content。
-		if (!endStreamTaskPending)
+		} finally {
+			// 关闭通知被拒绝也要收尾。在途任务由其 finally/onCancel 接管释放。
 			releaseTerminal();
-		if (willCloseConnection)
-			context.close();
+			if (willCloseConnection)
+				context.close();
+		}
 	}
 
 	// 先在锁内原子摘取 request/content，再在锁外释放，防与停机收尾或 worker finally 并发双释放。
