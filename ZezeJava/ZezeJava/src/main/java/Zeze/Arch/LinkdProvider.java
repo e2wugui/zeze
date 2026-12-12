@@ -4,6 +4,7 @@ import java.util.Objects;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
@@ -344,30 +345,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	public long ProcessBindRequest(Bind rpc) {
 		var bind = rpc.Argument;
 		if (bind.getLinkSids().isEmpty()) {
-			//noinspection DataFlowIssue
-			var providerSession = (LinkdProviderSession)rpc.getSender().getUserState();
-			//noinspection DataFlowIssue
-			var providerInfo = providerSession.getInfo();
-			for (var e : bind.getModules().entrySet()) {
-				var moduleId = e.getKey();
-				var module = e.getValue();
-				var providerModuleState = new ProviderModuleState(providerSession.getSessionId(),
-						moduleId, module.getChoiceType(), module.isDynamic());
-				//noinspection DataFlowIssue
-				var serviceName = ProviderDistribute.makeServiceName(providerInfo.getServiceNamePrefix(), moduleId);
-				//noinspection DataFlowIssue
-				var subState = distributes.zeze.getServiceManager().subscribeService(
-						new BSubscribeInfo(serviceName, 0, providerModuleState));
-				// 订阅成功以后，仅仅需要设置ready。service-list由Agent维护。
-				// 即使 SubscribeTypeSimple 也需要设置 Ready，因为 providerModuleState 需要设置到ServiceInfo中，以后Choice的时候需要用。
-				// 阻塞订阅留在锁外；锁内检查 isClosed 与 onProviderClose 保持全序。
-				synchronized (providerSession.moduleBindsMonitor) {
-					if (rpc.getSender().isClosed())
-						break;
-					subState.setIdentityLocalState(providerInfo.getServiceIdentity(), providerModuleState);
-					providerSession.getStaticBinds().add(moduleId);
-				}
-			}
+			subscribeModules(Objects.requireNonNull(rpc.getSender()), bind.getModules(), false);
 		} else {
 			// 动态绑定
 			for (var linkSid : bind.getLinkSids()) {
@@ -388,33 +366,37 @@ public class LinkdProvider extends AbstractLinkdProvider {
 
 	@Override
 	protected long ProcessSubscribeRequest(Subscribe rpc) {
-		//noinspection DataFlowIssue
-		var providerSession = (LinkdProviderSession)rpc.getSender().getUserState();
-		//noinspection DataFlowIssue
-		var providerInfo = providerSession.getInfo();
-		for (var e : rpc.Argument.getModules().entrySet()) {
-			var moduleId = e.getKey();
-			var module = e.getValue();
-			var providerModuleState = new ProviderModuleState(providerSession.getSessionId(),
-					moduleId, module.getChoiceType(), module.isDynamic());
-			//noinspection DataFlowIssue
-			var serviceName = ProviderDistribute.makeServiceName(providerInfo.getServiceNamePrefix(), moduleId);
-			//noinspection DataFlowIssue
-			var subState = distributes.zeze.getServiceManager().subscribeService(
-					new BSubscribeInfo(serviceName, 0, providerModuleState));
-			// 订阅成功以后，仅仅需要设置ready。service-list由Agent维护。
-			// 即使 SubscribeTypeSimple 也需要设置 Ready，因为 providerModuleState 需要设置到ServiceInfo中，以后Choice的时候需要用。
-			// 锁内检查 isClosed，与 onProviderClose 保持全序。
-			synchronized (providerSession.moduleBindsMonitor) {
-				if (rpc.getSender().isClosed())
-					break;
-				subState.setIdentityLocalState(providerInfo.getServiceIdentity(), providerModuleState);
-				providerSession.getDynamicSubscribes().add(moduleId);
-			}
-		}
-
+		subscribeModules(Objects.requireNonNull(rpc.getSender()), rpc.Argument.getModules(), true);
 		rpc.SendResult();
 		return Procedure.Success;
+	}
+
+	private void subscribeModules(AsyncSocket sender, Map<Integer, BModule.Data> modules, boolean dynamic) {
+		var session = Objects.requireNonNull((LinkdProviderSession)sender.getUserState());
+		var info = Objects.requireNonNull(session.getInfo(), "provider must announce before subscribing");
+		var bindings = dynamic ? session.getDynamicSubscribes() : session.getStaticBinds();
+		for (var e : modules.entrySet()) {
+			var moduleId = e.getKey();
+			var module = e.getValue();
+			var state = new ProviderModuleState(session.getSessionId(), moduleId, module.getChoiceType(), module.isDynamic());
+			var serviceName = ProviderDistribute.makeServiceName(info.getServiceNamePrefix(), moduleId);
+			// 阻塞订阅留在锁外。不同连接的会话锁互相独立，发布须与同 serverId 的接管互斥。
+			//noinspection DataFlowIssue
+			var subscription = distributes.zeze.getServiceManager().subscribeService(new BSubscribeInfo(serviceName, 0, state));
+			synchronized (session.moduleBindsMonitor) {
+				if (sender.isClosed() || session.getInfo() != info)
+					return;
+				var owner = serverId2ProviderSocket.computeIfPresent(session.serverId, (id, socket) -> {
+					if (socket == sender) {
+						subscription.setIdentityLocalState(info.getServiceIdentity(), state);
+						bindings.add(moduleId);
+					}
+					return socket;
+				});
+				if (owner != sender)
+					return;
+			}
+		}
 	}
 
 	private void unBindModules(AsyncSocket provider, Iterable<Integer> modules) {

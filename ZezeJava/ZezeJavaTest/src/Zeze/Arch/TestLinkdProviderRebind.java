@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import java.net.SocketAddress;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -12,22 +13,104 @@ import Zeze.Application;
 import Zeze.Builtin.LinkdBase.BReportError;
 import Zeze.Builtin.LinkdBase.ReportError;
 import Zeze.Builtin.Provider.AnnounceProviderInfo;
+import Zeze.Builtin.Provider.BModule;
+import Zeze.Builtin.Provider.Bind;
+import Zeze.Builtin.Provider.Subscribe;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Protocol;
 import Zeze.Net.Service;
+import Zeze.Services.ServiceManager.BServiceInfo;
+import Zeze.Services.ServiceManager.BSubscribeInfo;
 import Zeze.Util.IntHashMap;
 import Zeze.Util.LongHashSet;
+import Zeze.Util.OutLong;
 import Zeze.Util.Task;
 import Zeze.Util.TimeThrottle;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 public class TestLinkdProviderRebind {
+	private static void announce(LinkdProvider module, LocalSocket socket) {
+		var rpc = new AnnounceProviderInfo();
+		rpc.setSender(socket);
+		rpc.Argument.setServiceNamePrefix("Server#");
+		rpc.Argument.setServiceIdentity("7");
+		rpc.Argument.setProviderDirectIp("127.0.0.1");
+		rpc.Argument.setProviderDirectPort(20001);
+		module.ProcessAnnounceProviderInfo(rpc);
+	}
+
+	private static void publish(LinkdProvider module, LocalSocket socket, boolean subscribe) {
+		var info = new BModule.Data();
+		info.setDynamic(subscribe);
+		if (subscribe) {
+			var rpc = new Subscribe();
+			rpc.setSender(socket);
+			rpc.Argument.getModules().put(42, info);
+			module.ProcessSubscribeRequest(rpc);
+		} else {
+			var rpc = new Bind();
+			rpc.setSender(socket);
+			rpc.Argument.getModules().put(42, info);
+			module.ProcessBindRequest(rpc);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void latePublicationCannotOverwriteReplacement(boolean subscribe) throws Exception {
+		Task.tryInitThreadPool();
+		try (var fixture = new Fixture(false)) {
+			var module = fixture.providerModule;
+			var old = fixture.oldProvider;
+			announce(module, old);
+			var name = module.makeServiceName(42);
+			requireNonNull(module.getDistributes()).addServer(new BServiceInfo(name, "7", 0, "127.0.0.1", 20001));
+			var checked = new CountDownLatch(1);
+			var resume = new CountDownLatch(1);
+			var task = new FutureTask<>(() -> {
+				old.afterOpenCheck = () -> {
+					checked.countDown();
+					try {
+						assertTrue(resume.await(10, TimeUnit.SECONDS));
+					} catch (InterruptedException e) {
+						throw new AssertionError(e);
+					}
+				};
+				publish(module, old, subscribe);
+			}, null);
+			var worker = Thread.startVirtualThread(task);
+			try {
+				assertTrue(checked.await(5, TimeUnit.SECONDS));
+				announce(module, fixture.newProvider);
+				publish(module, fixture.newProvider, subscribe);
+				var state = requireNonNull(requireNonNull(fixture.app.getServiceManager()).getSubscribeStates().get(name));
+				var current = assertInstanceOf(ProviderModuleState.class, state.getLocalStates().get("7"));
+				assertEquals(fixture.newProvider.getSessionId(), current.sessionId);
+				resume.countDown();
+				task.get(5, TimeUnit.SECONDS);
+				assertTrue(old.closed.await(5, TimeUnit.SECONDS));
+				assertSame(fixture.newProvider, module.getServerId2ProviderSocket().get(7));
+				assertSame(current, state.getLocalStates().get("7"));
+				var selected = new OutLong();
+				assertTrue(module.choiceHashWithoutBind(42, 0, 123, selected));
+				assertEquals(current.sessionId, selected.value);
+				fixture.newProvider.close();
+				assertNull(state.getLocalStates().get("7"));
+			} finally {
+				resume.countDown();
+				worker.join(5_000);
+				assertFalse(worker.isAlive());
+			}
+		}
+	}
 
 	@Test
 	public void replacementRemovesTheLinkFromTheFormerProvidersReverseIndex() throws Exception {
@@ -236,7 +319,13 @@ public class TestLinkdProviderRebind {
 			var config = new Config();
 			config.setServiceManager("disable");
 			config.setNoDatabase(true);
-			app = ProviderDirectTestSupport.newAppWithFakeAgent("LinkdProviderRebind", config);
+			app = ProviderDirectTestSupport.newAppWithFakeAgent("LinkdProviderRebind", config,
+					new ProviderDirectTestSupport.FakeAgent() {
+						@Override
+						public SubscribeState subscribeService(BSubscribeInfo info) {
+							return getSubscribeStates().computeIfAbsent(info.getServiceName(), k -> new SubscribeState(info));
+						}
+					});
 			providers = new ProviderService(app);
 			clients = new ClientService(app);
 			// 真实服务及模块装配；服务均不启动，只在本进程登记socket。
@@ -312,6 +401,19 @@ public class TestLinkdProviderRebind {
 	// 仅替代网络传输，捕获真实发送的协议；绑定和关闭处理均调用生产实现。
 	private static final class LocalSocket extends AsyncSocket {
 		final AtomicInteger providerBrokenReports = new AtomicInteger();
+		final CountDownLatch closed = new CountDownLatch(1);
+		@Nullable Runnable afterOpenCheck;
+
+		@Override
+		public boolean isClosed() {
+			var closed = super.isClosed();
+			var action = afterOpenCheck;
+			if (action != null) {
+				afterOpenCheck = null;
+				action.run();
+			}
+			return closed;
+		}
 
 		LocalSocket(Service service) {
 			super(service);
@@ -338,6 +440,7 @@ public class TestLinkdProviderRebind {
 		protected void doClose(@Nullable Throwable ex, boolean gracefully) {
 			try {
 				requireNonNull(getService()).OnSocketClose(this, ex);
+				closed.countDown();
 			} catch (Exception e) {
 				throw new AssertionError(e);
 			}

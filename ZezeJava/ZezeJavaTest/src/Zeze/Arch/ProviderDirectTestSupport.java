@@ -24,10 +24,14 @@ final class ProviderDirectTestSupport {
 	}
 
 	static Application newAppWithFakeAgent(String name, Config conf) throws Exception {
+		return newAppWithFakeAgent(name, conf, new FakeAgent());
+	}
+
+	static Application newAppWithFakeAgent(String name, Config conf, FakeAgent agent) throws Exception {
 		var app = new Application(name, conf);
 		var f = Application.class.getDeclaredField("serviceManager");
 		f.setAccessible(true);
-		f.set(app, new FakeAgent());
+		f.set(app, agent);
 		return app;
 	}
 
