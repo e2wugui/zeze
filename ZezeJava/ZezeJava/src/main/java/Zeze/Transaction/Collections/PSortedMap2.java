@@ -2,6 +2,7 @@ package Zeze.Transaction.Collections;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -106,6 +107,8 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 			return;
 		if (m instanceof PSortedMap2)
 			m = ((PSortedMap2<? extends K, ? extends V>)m).getMap(); // 捕获不可变快照
+		else
+			m = new LinkedHashMap<>(m); // 按输入顺序固定惰性视图的键值引用，供挂接、写入和增量记录共用。
 
 		// 整批通过校验后再写 mapKey 或挂接 Bean。
 		for (var e : m.entrySet()) {

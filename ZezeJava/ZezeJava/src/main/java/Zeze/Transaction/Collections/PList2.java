@@ -146,6 +146,8 @@ public class PList2<V extends Bean> extends PList<V> {
 			return false;
 		if (items instanceof PList2)
 			items = ((PList2<? extends V>)items).getList(); // 捕获不可变快照
+		else
+			items = new ArrayList<>(items); // 惰性视图每次遍历可能产生新 Bean，校验、挂接和写入须使用同一实例。
 		if (isManaged()) {
 			// 先校验整批输入，避免中途失败时留下已挂接的 Bean。
 			for (V v : items) {

@@ -2,7 +2,11 @@ package Zeze.Transaction;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.AbstractList;
+import java.util.AbstractMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
@@ -112,6 +116,110 @@ public class TestCollectionChangeCapture {
 		var bean = new demo.Bean1();
 		bean.setV1(value);
 		return bean;
+	}
+
+	private static <K> Map<K, BSimple> lazyMap(K key) {
+		return new AbstractMap<>() {
+			@Override
+			public Set<Entry<K, BSimple>> entrySet() {
+				var value = new BSimple();
+				value.setInt_1(7);
+				return Set.of(Map.entry(key, value));
+			}
+		};
+	}
+
+	private static List<Integer> batchValues(BValue root) {
+		var mapItem = root.getMap41().get(1L);
+		var sortedItem = root.getSortedmap2().get(1);
+		assertNotNull(mapItem);
+		assertNotNull(sortedItem);
+		return List.of(root.getList9().get(0).getV1(), mapItem.getInt_1(), sortedItem.getInt_1());
+	}
+
+	@Test
+	public void lazyBatchValuesParticipateInSavepointsAndReplay() throws Exception {
+		registerReplay();
+		for (boolean capture : new boolean[]{false, true}) {
+			var app = Map2TestSupport.newApp("lazyBatch" + capture);
+			try {
+				var table = table(app);
+				var follower = new BValue();
+				var callbacks = new AtomicInteger();
+				if (capture) {
+					table.getChangeListenerMap().addListener((key, record) -> {
+						if (record.getState() != Changes.Record.Edit)
+							return;
+						var bb = ByteBuffer.Allocate();
+						var log = record.getLogBean();
+						assertNotNull(log);
+						log.encode(bb);
+						follower.followerApply(LogBean.decode(0, bb));
+						assertTrue(bb.isEmpty());
+						callbacks.incrementAndGet();
+					});
+				}
+				assertEquals(0, app.newProcedure(() -> {
+					table.getOrAdd(1L);
+					return 0;
+				}, "seed").call());
+				assertEquals(0, app.newProcedure(() -> {
+					var root = existing(table);
+					root.getList9().addAll(new AbstractList<demo.Bean1>() {
+						@Override
+						public demo.Bean1 get(int index) {
+							return item(7);
+						}
+
+						@Override
+						public int size() {
+							return 1;
+						}
+					});
+					root.getMap41().putAll(lazyMap(1L));
+					root.getSortedmap2().putAll(lazyMap(1));
+					var listItem = root.getList9().get(0);
+					var mapItem = root.getMap41().get(1L);
+					var sortedItem = root.getSortedmap2().get(1);
+					assertNotNull(mapItem);
+					assertNotNull(sortedItem);
+					assertEquals(1, app.newProcedure(() -> {
+						listItem.setV1(9);
+						mapItem.setInt_1(9);
+						sortedItem.setInt_1(9);
+						assertEquals(List.of(9, 9, 9), batchValues(root));
+						return 1;
+					}, "rollback").call());
+					assertEquals(List.of(7, 7, 7), batchValues(root));
+					assertTrue(listItem.isManaged() && mapItem.isManaged() && sortedItem.isManaged());
+					assertSame(root.getList9(), listItem.parent());
+					assertSame(root.getMap41(), mapItem.parent());
+					assertSame(root.getSortedmap2(), sortedItem.parent());
+					assertEquals(1L, mapItem.mapKey());
+					assertEquals(1, sortedItem.mapKey());
+					return 0;
+				}, "batch").call());
+				if (capture)
+					assertEquals(List.of(7, 7, 7), batchValues(follower));
+				assertEquals(0, app.newProcedure(() -> {
+					var root = existing(table);
+					assertEquals(List.of(7, 7, 7), batchValues(root));
+					root.getList9().get(0).setV1(9);
+					var mapItem = root.getMap41().get(1L);
+					var sortedItem = root.getSortedmap2().get(1);
+					assertNotNull(mapItem);
+					assertNotNull(sortedItem);
+					mapItem.setInt_1(9);
+					sortedItem.setInt_1(9);
+					return 0;
+				}, "commit").call());
+				assertEquals(capture ? 2 : 0, callbacks.get());
+				if (capture)
+					assertEquals(List.of(9, 9, 9), batchValues(follower));
+			} finally {
+				app.stop();
+			}
+		}
 	}
 
 	@Test
