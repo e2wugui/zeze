@@ -197,6 +197,7 @@ public final class FastServerIds {
 	// growth=2：跨节点快照去重用相邻两个raftName（source=id、target=id+1）。
 	public static final int TEST_RAFT_SNAPSHOT_REQUEST_DEDUP = seg("TestRaftSnapshotRequestDedup", 7780, 2);
 	public static final int TEST_RECOVERED_APPLIED_PREFIX_PROTECTION = seg("TestRecoveredAppliedPrefixProtection", 7790, 1);
+	public static final int TEST_SNAPSHOT_INSTALL_RECOVERY = seg("TestSnapshotInstallRecovery", 7795, 1);
 	public static final int TEST_PERSISTENT_RECORD_LOAD = seg("TestPersistentRecordLoad", 7800, 1);
 	public static final int TEST_APPLICATION_COMPONENT_ACCESS = seg("TestApplicationComponentAccess", 7860, 1);
 	public static final int TEST_ONLINE_LOGIN_HANDOFF = seg("TestOnlineLoginHandoff", 7870, 20);

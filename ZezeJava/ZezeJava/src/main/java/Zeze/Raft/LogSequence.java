@@ -19,7 +19,6 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.zip.ZipFile;
 import Zeze.Net.Binary;
@@ -106,6 +105,7 @@ public class LogSequence {
 	// leader侧InstallSnapshot发送会话登记表（构造仅存引用，运行时经本类延迟读取）。
 	private final SendSnapshotting sendSnapshotting = new SendSnapshotting(this);
 	private long lastSnapshotIndex;
+	private long heldSnapshotIndex = -1; // 仅登记本次运行成功发布的本地延迟快照，重启时孤儿文件会被清扫。
 	private boolean snapshotting = false; // 是否正在创建Snapshot过程中，用来阻止新的创建请求。
 
 	// gen清扫重试名单：Windows句柄锁删除失败的旧代，onLowPrecisionTimer周期重试。
@@ -167,25 +167,18 @@ public class LogSequence {
 			_commitSnapshot(path1, newFirstIndex);
 			return;
 		}
-		// 延时提交（延迟一代）：held候选=已发布的gen文件（index>firstIndex，指针未翻）。
-		// 新候选到达时先翻上一代held（提交），再发布新候选为held；崩溃时未翻的held即孤儿，启动清扫。
+		// 不能从文件名推断上一代候选：接收快照可能已发布文件，但尚未提交边界日志。
 		raft.lock();
 		try {
-			var held = findHeldGenCandidates();
-			if (!held.isEmpty()) {
-				// 提交最大的held（实际上最多只有一个held，这里的写法能处理多个）。
-				var biggestIndex = held.lastKey();
-				_flipCommittedGen(biggestIndex);
-				// 删除多余的held。一般不会发生。
-				for (var file : held.headMap(biggestIndex).values())
-					Files.deleteIfExists(file);
-			}
+			if (heldSnapshotIndex > firstIndex && Files.isRegularFile(genSnapshotPath(heldSnapshotIndex)))
+				_flipCommittedGen(heldSnapshotIndex);
 			// 过期防御（与立即提交同口径）：过期候选直接丢弃。
 			if (newFirstIndex < firstIndex) {
 				discardStaleCandidate(path1, newFirstIndex);
 				return;
 			}
 			publishGenCandidate(path1, newFirstIndex);
+			heldSnapshotIndex = newFirstIndex;
 		} finally {
 			raft.unlock();
 		}
@@ -243,20 +236,6 @@ public class LogSequence {
 
 	private File @Nullable [] listDbHomeFiles() {
 		return new File(Objects.requireNonNull(raft.getRaftConfig().getDbHome())).listFiles();
-	}
-
-	// held 候选：index > firstIndex 的 gen 文件，按 index 排序（调用方持 Raft 锁）。
-	private TreeMap<Long, Path> findHeldGenCandidates() {
-		var held = new TreeMap<Long, Path>();
-		var files = listDbHomeFiles();
-		if (files == null)
-			return held;
-		for (var file : files) {
-			var index = parseGenSnapshotIndex(file);
-			if (index != null && index > firstIndex)
-				held.put(index, file.toPath());
-		}
-		return held;
 	}
 
 	// 解析代际快照文件名 snapshot.dat.<index>，非快照或格式非法返回 null。
@@ -621,6 +600,7 @@ public class LogSequence {
 
 		logs = this.database.getOrAddTable(raft.getName() + ".logs");
 		{
+			boolean inferFirstIndex;
 			try (var itLast = logs.iterator()) {
 				itLast.seekToLast();
 				if (RocksDatabase.isValidOrThrow(itLast))
@@ -643,7 +623,8 @@ public class LogSequence {
 				}
 
 				// 尚无已提交快照时以日志首条索引作为 firstIndex。
-				if (firstIndex == -1) {
+				inferFirstIndex = firstIndex == -1;
+				if (inferFirstIndex) {
 					try (var itFirst = logs.iterator()) {
 						itFirst.seekToFirst();
 						if (RocksDatabase.isValidOrThrow(itFirst)) {
@@ -691,6 +672,14 @@ public class LogSequence {
 				}
 				lastApplied = firstIndex;
 				commitIndex = firstIndex;
+			}
+
+			// 旧版首次安装可能只写了边界日志。没有哨兵、指针和快照时不能拿日志首项冒充已应用前缀。
+			if (inferFirstIndex && firstIndex > 0 && !Files.isRegularFile(genSnapshotPath(firstIndex))) {
+				if (!sharedDatabase)
+					this.database.close();
+				throw new IllegalStateException(raft.getName() + " missing snapshot for inferred firstIndex="
+						+ firstIndex + ", restore from a healthy replica");
 			}
 
 			// 崩溃自愈：firstIndex 边界日志缺失说明上次 InstallSnapshot 在更新 firstIndex 前崩溃留下空洞，重置回无快照状态；
@@ -1450,36 +1439,25 @@ public class LogSequence {
 					trySetNodeReady();
 					return 0;
 				}
-				// 丢弃全部旧日志并写入随最后一块传来的边界日志，确保后续 AppendEntries 可匹配 prevLog。
-				logger.info("endReceiveInstallSnapshot: close logs: {}", raft.getRaftConfig().getDbHome());
-				cancelPendingAppendLogFutures();
-				// drop 日志前收集未应用请求的 unique 键，随后与边界日志同批清理其未应用存根，避免重试被误判 DuplicateRequest。
-				var uncommittedUniqueRequests = collectUncommittedUniqueRequests();
-				//noinspection DataFlowIssue
-				logs.drop();
-				//noinspection DataFlowIssue
-				logs = database.getOrAddTable(raft.getName() + ".logs");
 				var lastIncludedLog = RaftLog.decode(r.Argument.getLastIncludedLog(),
 						raft.getStateMachine()::logFactory);
-				//noinspection DataFlowIssue
-				try (var batch = database.borrowBatch()) {
-					saveLog(lastIncludedLog, batch);
-					for (var stub : uncommittedUniqueRequests)
-						openUniqueRequests(stub.getKey()).removeIfNotApplied(stub.getValue(), batch);
-					batch.commit(writeOptions);
+				long index = lastIncludedLog.getIndex();
+				if (index <= firstIndex || index != r.Argument.getLastIncludedIndex()
+						|| lastIncludedLog.getTerm() != r.Argument.getLastIncludedTerm()) {
+					ReceiveSnapshotting.tryDelete(entry.path, "invalid snapshot boundary");
+					return InstallSnapshot.ResultCodeFinalizingConflict;
 				}
-				commitSnapshotNow(entry.path, lastIncludedLog.getIndex());
-
-				lastIndex = lastIncludedLog.getIndex();
+				cancelPendingAppendLogFutures();
+				replaceLogWithSnapshot(entry.path, lastIncludedLog);
+				firstIndex = index;
+				lastIndex = index;
 				commitIndex = firstIndex;
 				lastApplied = firstIndex;
-
-				// 放弃当前 Term 的投票。
-				setVoteFor(Objects.requireNonNull(raft.getLeaderId()));
 
 				// 从已提交快照重建状态机
 				long t = System.nanoTime();
 				try {
+					setVoteFor(Objects.requireNonNull(raft.getLeaderId()));
 					raft.getStateMachine().loadSnapshot(getCommittedSnapshotFile());
 				} catch (Throwable e) {
 					// 日志已清空且 firstIndex 已推进，装载失败无原地恢复路径，fatalKill 由重启自愈。
@@ -1490,6 +1468,7 @@ public class LogSequence {
 				}
 				logger.info("{} EndReceiveInstallSnapshot Path={} time={}ms",
 						raft.getName(), entry.path, (System.nanoTime() - t) / 1_000_000);
+				startSweepGenFiles();
 				// 快照是多数派提交产物，装载成功即持有已提交状态。
 				trySetNodeReady();
 				return 0;
@@ -1500,6 +1479,24 @@ public class LogSequence {
 			// 在 Raft 锁内按同一性摘除 finalizing 条目，解除对后续同边界安装的占位。
 			raft.receiveSnapshotting.removeIdentity(r.Argument.getLastIncludedIndex(), entry);
 			raft.unlock();
+		}
+	}
+
+	// 持 Raft 锁。文件先就位，批前中断仍可重放旧日志，批后中断则按新指针加载快照。
+	private void replaceLogWithSnapshot(Path path, RaftLog boundary) throws IOException, RocksDBException {
+		long index = boundary.getIndex();
+		//noinspection DataFlowIssue
+		try (var batch = database.borrowBatch()) {
+			// 非负 WriteLong 键的首字节均小于 0x80，deleteRange 不含右端点。
+			batch.getWriteBatch().deleteRange(logs.getCfHandle(), ByteBuffer.Empty, new byte[]{(byte)0x80});
+			saveLog(boundary, batch);
+			for (var stub : collectUncommittedUniqueRequests())
+				openUniqueRequests(stub.getKey()).removeIfNotApplied(stub.getValue(), batch);
+			var value = ByteBuffer.Allocate(9);
+			value.WriteLong(index);
+			rafts.put(batch, raftsFirstIndexKey, 0, raftsFirstIndexKey.length, value.Bytes, 0, value.WriteIndex);
+			publishGenCandidate(path, index);
+			batch.commit(writeOptions);
 		}
 	}
 
