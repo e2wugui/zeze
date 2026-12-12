@@ -15,7 +15,9 @@ import Zeze.Net.Rpc;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Services.HandshakeClient;
+import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
+import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
@@ -54,6 +56,14 @@ public class RedoQueue extends HandshakeClient {
 		try {
 			if (db != null)
 				return;
+			// 回复、断线和超时回调都依赖本服务的协议工厂。完成水位写盘须离开 IO 线程。
+			var factory = findProtocolFactoryHandle(RunTask.TypeId_);
+			if (factory == null)
+				AddFactoryHandle(RunTask.TypeId_, new ProtocolFactoryHandle<>(RunTask::new, null,
+						TransactionLevel.None, DispatchMode.Normal));
+			else if (!RunTask.class.isAssignableFrom(factory.Class) || factory.Factory == null
+					|| factory.TypeId != RunTask.TypeId_)
+				throw new IllegalStateException("Invalid RunTask factory for " + getName());
 			db = new RocksDatabase(getName());
 			tableLastDoneTaskId = db.getOrAddTable("FamilyLastDoneTaskId");
 			tableTaskQueue = db.getOrAddTable("FamilyTaskQueue");
