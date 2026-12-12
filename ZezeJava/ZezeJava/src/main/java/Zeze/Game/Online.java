@@ -1813,8 +1813,15 @@ public class Online extends AbstractOnline {
 
 	// 首次观察的会话代数跨事务重试保持不变；续办版本只在补登出提交后发布。
 	private static final class LoginAttempt {
+		private final boolean matchesBinding;
 		private @Nullable Long observedVersion;
 		private @Nullable Long committedLogoutVersion;
+
+		private LoginAttempt(ProviderUserSession session, String onlineSetName, long roleId) {
+			// 原生登录会改写 Dispatch 中的 OnlineSet，重试时仍须按入站绑定判断。
+			matchesBinding = onlineSetName.equals(session.getOnlineSetName())
+					&& Long.valueOf(roleId).equals(session.getRoleId());
+		}
 
 		private boolean observe(long version) {
 			var observed = observedVersion;
@@ -1827,8 +1834,8 @@ public class Online extends AbstractOnline {
 
 	/**
 	 * 在事务外将已认证的 Linkd 会话绑定到本 OnlineSet 中由业务校验过归属的角色。
-	 * 与原生 {@link Login} 请求共用两阶段登录流程：旧会话先独立提交登出并在提交后踢出旧连接，
-	 * 再在第二阶段绑定新会话并触发登录事件。
+	 * 与原生 {@link Login} 请求共用两阶段登录流程。旧会话先独立提交登出，异连接踢出旧连接，
+	 * 同连接重登则清除原角色绑定。第二阶段绑定新会话并触发登录事件。
 	 * <p>
 	 * 调用方协议处理器需使用 {@link TransactionLevel#None}，自行在独立事务中完成角色校验/创建与快照回包。
 	 * 当前请求的 session 保留入站快照，后续请求从 Linkd 获取新状态。
@@ -1869,7 +1876,7 @@ public class Online extends AbstractOnline {
 							  long roleId, boolean relogin, long confirmIndex) {
 		if (Transaction.getCurrent() != null)
 			throw new IllegalStateException("Login/ReLogin must run outside a transaction");
-		var attempt = new LoginAttempt();
+		var attempt = new LoginAttempt(session, multiInstanceName, roleId);
 		var actionName = rpc == null ? "Online.login" : (relogin ? "ProcessReLoginRequest" : "ProcessLoginRequest");
 		long result = TaskSpec.ofProcedure(providerApp.zeze.newProcedure(
 				() -> processLoginInTransaction(rpc, session, roleId, relogin, confirmIndex, attempt, null),
@@ -1892,8 +1899,7 @@ public class Online extends AbstractOnline {
 		var account = session.getAccount();
 		if (account.isEmpty())
 			return Procedure.AuthFail;
-		if (rpc == null && session.isLogin() && (!multiInstanceName.equals(session.getOnlineSetName())
-				|| !Long.valueOf(roleId).equals(session.getRoleId())))
+		if (rpc == null && session.isLogin() && !attempt.matchesBinding)
 			return Procedure.LogicError;
 		if (rpc != null) {
 			var dispatch = ProviderImplement.localDispatch();
@@ -1926,6 +1932,9 @@ public class Online extends AbstractOnline {
 						+ ", roleId=" + roleId + ", onlineSet=" + multiInstanceName;
 				Transaction.whileCommit(() -> providerApp.providerService.kick(
 						oldLinkName, oldLinkSid, BKick.ErrorDuplicateLogin, description));
+			} else if (attempt.matchesBinding) {
+				// 在补登出提交时清除，续办失败后再清可能覆盖已成功的竞争登录。
+				clearUserStateOnCommit(socket, linkSid);
 			}
 			var ret = logoutTrigger(roleId, relogin ? LogoutReason.RE_LOGIN : LogoutReason.LOGIN);
 			if (ret != 0)
@@ -2055,12 +2064,16 @@ public class Online extends AbstractOnline {
 			}
 		}
 		// 先设置状态，再发送Logout结果。
+		clearUserStateOnCommit(link, linkSid);
+		return 0;
+	}
+
+	private static void clearUserStateOnCommit(AsyncSocket link, long linkSid) {
 		Transaction.whileCommit(() -> {
 			var setUserState = new SetUserState();
 			setUserState.Argument.setLinkSid(linkSid);
 			link.Send(setUserState); // 直接使用link连接。
 		});
-		return 0;
 	}
 
 	private static boolean isCurrentLink(BOnlineShared onlineShared, AsyncSocket link, long linkSid) {

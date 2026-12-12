@@ -248,4 +248,6 @@ online.bindDynamic(account, clientId, moduleId1, moduleId2);
 - **TimerRole**：集成角色级别的定时器管理。
 - **sendAllOnlines**：向所有 OnlineSet 尝试发送，用于不确定角色在哪个集合中的场景。
 
-自定义登录协议可以在 `TransactionLevel.None` 的 Provider 处理器中用 `online.login(session, roleId)` 绑定角色。调用方选择 OnlineSet，并在独立事务中完成角色校验与业务响应；登录本身复用与原生 `Login` 相同的两阶段流程（先提交旧会话登出与踢出，再提交新会话绑定）。 [服务端角色登录示例](../zezedoc/reference/arch-online.md#在业务请求中完成角色登录)
+自定义登录协议可以在 `TransactionLevel.None` 的 Provider 处理器中用 `online.login(session, roleId)` 绑定角色。调用方选择 OnlineSet，并在独立事务中完成角色校验与业务响应。登录复用原生 `Login` 的两阶段流程，先提交旧会话登出，再提交新会话绑定。[服务端角色登录示例](../zezedoc/reference/arch-online.md#在业务请求中完成角色登录)
+
+同一连接在同一 OnlineSet 重登原角色时，补登出提交后 Linkd 清除角色绑定，连接保持打开。新登录提交后才重新绑定。两次提交之间或新登录失败后，Linkd 在收到清除消息后派发的请求可能处于未登录状态。

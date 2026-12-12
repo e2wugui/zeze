@@ -183,7 +183,7 @@ protected long ProcessCustomLogin(CustomLogin rpc) {
 }
 ```
 
-此入口与原生 `Login` 共用两阶段登录流程：旧会话先独立提交登出并在提交后踢出旧连接，再在第二阶段提交新会话绑定、更新 Linkd 用户状态并触发登录事件。新会话按全新登录重置 ReliableNotify，跳过原生 `Login` 应答和可靠通知补发。在已有事务上下文中调用会抛出 `IllegalStateException`。
+此入口与原生 `Login` 共用两阶段登录流程。旧会话先独立提交登出。换连接时踢出旧连接，同连接重登原角色时通知 Linkd 清除原绑定。第二阶段触发登录事件并在提交时绑定新会话。若新登录失败，补登出仍然有效。新会话按全新登录重置 ReliableNotify，跳过原生 `Login` 应答和可靠通知补发。在已有事务上下文中调用会抛出 `IllegalStateException`。
 
 ## 相关文档
 

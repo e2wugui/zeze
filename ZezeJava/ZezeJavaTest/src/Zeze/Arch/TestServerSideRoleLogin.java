@@ -191,8 +191,10 @@ public class TestServerSideRoleLogin {
 			assertEquals(Procedure.LogicError, env.online.login(session, roleId + 1000));
 			assertEquals(Procedure.LogicError, env.namedOnline.login(session, roleId));
 			assertEquals(Procedure.Success, env.online.login(session, roleId));
+			assertEquals(List.of(SetUserState.TypeId_, SetUserState.TypeId_), gateway.providerSide.sentTypes());
 			env.exchange();
 
+			assertEquals(roleId, gateway.session(client).getRoleId());
 			assertEquals(2L, env.online.getLoginVersion(roleId));
 			assertEquals(2, env.online.getLoginTimes());
 			assertEquals(1, env.online.getLocalCount());
@@ -201,6 +203,65 @@ public class TestServerSideRoleLogin {
 				return Procedure.Success;
 			});
 			assertTrue(client.frames.isEmpty()); // 同连接重登不发 Kick
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void failedRepeatLoginClearsTheCommittedRoleOnTheCurrentLink(boolean named) throws Exception {
+		try (var env = new Env()) {
+			long roleId = named ? 110 : 111;
+			var online = named ? env.namedOnline : env.online;
+			var gateway = env.gateway("link");
+			var client = gateway.connectClient();
+			assertEquals(Procedure.Success, online.login(gateway.session(client), roleId));
+			env.exchange();
+			var session = gateway.session(client);
+			assertEquals(roleId, session.getRoleId());
+
+			env.loginEventResult.set(738);
+			assertEquals(738, online.login(session, roleId));
+			env.exchange();
+			env.run(() -> {
+				assertEquals(Online.eOffline, online.getState(roleId));
+				assertEquals(1L, online.getLogoutVersion(roleId));
+				assertNull(online.getLocalLoginVersion(roleId));
+				return Procedure.Success;
+			});
+			assertEquals(0, online.getLocalCount());
+			assertTrue(client.frames.isEmpty());
+			var next = gateway.session(client);
+			assertFalse(next.isLogin());
+			assertNull(next.getRoleId());
+			assertEquals("", next.getOnlineSetName());
+			assertEquals(roleId, session.getRoleId()); // 旧请求保留入站快照
+		}
+	}
+
+	@Test
+	void supersededRepeatLoginDoesNotClearTheWinningBind() throws Exception {
+		try (var env = new Env()) {
+			long roleId = 112;
+			var gateway = env.gateway("link");
+			var client = gateway.connectClient();
+			assertEquals(Procedure.Success, env.online.login(gateway.session(client), roleId));
+			env.exchange();
+			var rival = gateway.session(client);
+			env.onLoginEvent.set(() -> {
+				// 第二阶段进入登录事件时，第一阶段的离线状态应已提交并可以送达。
+				env.exchange();
+				assertFalse(gateway.session(client).isLogin());
+				var winner = TaskSpec.ofFunc0(() -> env.online.login(rival, roleId))
+						.name("competingRepeatLogin").submitNow();
+				assertEquals(Procedure.Success, winner.get(5, TimeUnit.SECONDS));
+				return Procedure.Success;
+			});
+			assertEquals(env.online.errorCode(Online.ResultCodeLoginSuperseded),
+					env.online.login(gateway.session(client), roleId));
+			env.exchange();
+			assertEquals(roleId, gateway.session(client).getRoleId());
+			assertEquals(2L, env.online.getLoginVersion(roleId));
+			assertTrue(client.frames.isEmpty());
 		}
 	}
 
@@ -302,6 +363,7 @@ public class TestServerSideRoleLogin {
 		final Online online;
 		final Online namedOnline;
 		final AtomicInteger loginEventResult = new AtomicInteger();
+		final AtomicReference<@Nullable FuncLong> onLoginEvent = new AtomicReference<>();
 		final AtomicReference<@Nullable Runnable> onLogoutEvent = new AtomicReference<>();
 		final AtomicInteger committedLinkBroken = new AtomicInteger();
 		final CountDownLatch delayedLogout = new CountDownLatch(1);
@@ -335,7 +397,11 @@ public class TestServerSideRoleLogin {
 			assertNotNull(alternate);
 			online = defaultSet;
 			namedOnline = alternate;
-			online.getLoginEvents().add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> loginEventResult.get());
+			online.getLoginEvents().add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> {
+				var hook = onLoginEvent.getAndSet(null);
+				return hook != null ? hook.call() : loginEventResult.get();
+			});
+			namedOnline.getLoginEvents().add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> loginEventResult.get());
 			online.getLogoutEvents().add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> {
 				var hook = onLogoutEvent.getAndSet(null);
 				if (hook != null)
