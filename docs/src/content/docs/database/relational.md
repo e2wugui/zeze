@@ -79,15 +79,37 @@ CREATE TABLE IF NOT EXISTS t (id BYTEA PRIMARY KEY, value BYTEA NOT NULL);
 
 #### string key 列的排序规则（MySQL）
 
-string 类型的 key 列建表为 `VARCHAR(256) COLLATE utf8mb4_bin`（二进制排序规则）：MySQL 默认的 `*_ci` 排序规则大小写不敏感，会把 `Alex` 与 `alex` 视为同一主键，导致写入静默覆盖、查询命中错误行。二进制排序规则保证与 Zeze 缓存的字节比较语义一致。PostgreSQL 的 `text` 等值比较恒为字节精确，不受影响。
+**MySQL 关系映射表的主键只要包含一个 string 字段，就要求 MySQL 8.0.17 或更高版本。** 这包括单列主键和 BeanKey 展开后的字符串分量。KV 表、纯数字主键和普通 string 值列不受这项要求影响。
 
-存量表升级：旧版本建的 string key 列未指定排序规则，新配置不会自动修改，需手工执行（列名以实际表结构为准，复合 key 时逐列处理）：
+新表使用 `VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`。该排序规则为 `NO PAD`，可以区分 `"A"`、`"a"` 和 `"A "`。旧的 `utf8mb4_bin` 为 `PAD SPACE`，虽然区分大小写，但等值比较忽略尾随空格，写入 `"A "` 时可能覆盖 `"A"` 的记录。
+
+启动和动态开表时，框架会检查服务器版本和实际主键列。已有字符串主键列必须为使用 `utf8mb4_0900_bin` 的 `VARCHAR`，否则开表失败。升级服务器或修改库、表的默认排序规则都不会自动修改已有列。框架不会自动迁移这些列。
+
+**存量表升级步骤**
+
+1. 确认服务器版本。在每个目标库执行以下查询，从结果中找出 Zeze 关系映射表需要迁移的字符串主键列。查询也会列出同库其他表的字符主键，请按实际映射核对。
 
 ```sql
-ALTER TABLE my_table MODIFY __key VARCHAR(256) COLLATE utf8mb4_bin NOT NULL;
+SELECT VERSION();
+SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, COLLATION_NAME
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_KEY = 'PRI'
+  AND CHARACTER_SET_NAME IS NOT NULL
+  AND (DATA_TYPE <> 'varchar' OR COLLATION_NAME <> 'utf8mb4_0900_bin')
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
 ```
 
-执行前如已存在仅大小写不同的重复 key，需先按业务合并清理。
+2. 在维护窗口停止所有写入方，备份并用 `SHOW CREATE TABLE` 核对列属性。修改主键列可能重建表和索引。以下示例分别对应单列主键和复合主键中的字符串分量。按实际表名、列名和属性调整，同一表的多个字符串分量可在一条 `ALTER TABLE` 中分别 `MODIFY COLUMN`。
+
+```sql
+ALTER TABLE my_table
+  MODIFY COLUMN __key VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL;
+
+ALTER TABLE demo_Module1_Table2
+  MODIFY COLUMN __key_str VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL;
+```
+
+3. 重新查询并确认目标列均已迁移，再启动新版应用和其他写入方。迁移只能防止后续覆盖。历史上已被覆盖的记录需要从备份、日志或业务记录中找回。
 
 ## 实例管理存储过程
 

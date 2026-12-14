@@ -14,17 +14,21 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
-import java.util.StringJoiner;
+import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import Zeze.Application;
 import Zeze.Config.DatabaseConf;
 import Zeze.Net.Binary;
+import Zeze.Schemas;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Util.Action1;
 import Zeze.Util.KV;
 import Zeze.Util.OutObject;
+import Zeze.Util.Str;
 import Zeze.Util.Task;
 import Zeze.Util.ZezeCounter;
 import com.alibaba.druid.pool.DruidDataSource;
@@ -254,8 +258,13 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	private static final ZezeCounter.LongObserver mysqlReplaceCounter = mysqlObserverCreator.labelValues("replace");
 	private static final Pattern SPLIT_PATTERN = Pattern.compile(", ");
 
-	// 关系映射表 string key 列建表即固定为 VARCHAR(256)（见下方 getKeyStringType 的二进制排序规则覆写）。
 	private static final int eMaxKeyStringLength = 256;
+	// utf8mb4_bin 是 PAD SPACE，会把 "A" 和 "A " 当作同一主键。
+	private static final String KEY_COLLATION = "utf8mb4_0900_bin";
+	private static final String KEY_STRING_TYPE = "VARCHAR(" + eMaxKeyStringLength
+			+ ") CHARACTER SET utf8mb4 COLLATE " + KEY_COLLATION;
+	private static final String MIN_STRING_KEY_VERSION = "8.0.17";
+	private static final Pattern MYSQL_VERSION_PREFIX = Pattern.compile("\\d+\\.\\d+\\.\\d+");
 
 	// 另两个过程体SQL文本常量（_ZezeSetInUse_是PROC_SET_IN_USE_SQL），三者一起参与版本戳计算。
 	private static final String PROC_SAVE_DATA_WITH_SAME_VERSION_SQL = """
@@ -416,8 +425,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 	@Override
 	public String getKeyStringType() {
-		// 显式指定 utf8mb4 字符集与二进制排序规则，避免默认大小写不敏感合并不同大小写 key。
-		return "VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin";
+		return KEY_STRING_TYPE;
 	}
 
 	@Override
@@ -834,18 +842,62 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var table = getDatabase().getTable(name);
 			if (table == null)
 				throw new IllegalStateException("not found table: " + name);
-			//noinspection DataFlowIssue
-			var sql = table.getRelationalTable().createTableSql();
+			var r = Objects.requireNonNull(table.getRelationalTable());
+			var sql = r.createTableSql();
+			// Schemas 仅为主键中的 string 分量选择 getKeyStringType()，普通 string 值列为 TEXT。
+			var stringKeys = r.current.stream().filter(c -> KEY_STRING_TYPE.equals(c.sqlType)).toList();
 			try (var conn = dataSource.getConnection()) {
+				if (!stringKeys.isEmpty())
+					checkStringKeyVersion(conn.getMetaData().getDatabaseProductVersion());
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					ps.executeUpdate();
 					isNew = !tableAlreadyExistsWarning(ps.getWarnings());
+				} catch (SQLException e) {
+					if (!sqlMessageContains(e, "already exist"))
+						throw e;
+					isNew = false;
 				}
+				// IF NOT EXISTS 不会更新旧列，驱动也未必返回已存在警告。动态开表同样要检查。
+				if (!stringKeys.isEmpty())
+					checkStringKeys(conn, r, stringKeys);
 			} catch (SQLException e) {
-				if (!sqlMessageContains(e, "already exist"))
-					throw Task.forceThrow(e);
-				isNew = false;
+				throw Task.forceThrow(e);
+			}
+		}
+
+		private void checkStringKeyVersion(String version) {
+			// 只比较前三段，允许发行版后缀，例如 8.0.36-0ubuntu0.22.04.1。
+			var prefix = MYSQL_VERSION_PREFIX.matcher(version);
+			if (!prefix.lookingAt() || Str.parseVersion(prefix.group()) < Str.parseVersion(MIN_STRING_KEY_VERSION))
+				throw new IllegalStateException("MySQL relational table " + name + " with string keys requires MySQL "
+						+ MIN_STRING_KEY_VERSION + " or later, found " + version);
+		}
+
+		private void checkStringKeys(Connection conn, Schemas.RelationalTable r, List<Schemas.Column> keys)
+				throws SQLException {
+			record Column(String type, @Nullable String collation, boolean primary) {}
+			var columns = new TreeMap<String, Column>(String.CASE_INSENSITIVE_ORDER);
+			try (var st = conn.createStatement(); var rs = st.executeQuery("SHOW FULL COLUMNS FROM " + name)) {
+				while (rs.next())
+					columns.put(rs.getString("Field"), new Column(rs.getString("Type"),
+							rs.getString("Collation"), "PRI".equals(rs.getString("Key"))));
+			}
+			for (var key : keys) {
+				// tryAlter 尚未执行。重命名可能尚未发生，也可能已执行但尚未发布 Schemas。
+				var columnName = key.name;
+				if (!columns.containsKey(columnName) && key.change != null)
+					columnName = key.change.name;
+				var column = columns.get(columnName);
+				if (column == null && !isNew && r.add.contains(key))
+					continue; // 新增的键分量将由 tryAlter 按新类型创建。
+				if (column == null || !column.primary())
+					throw new IllegalStateException("Missing MySQL string primary key " + name + "." + columnName
+							+ ", check the table definition before opening");
+				if (!column.type().startsWith("varchar(") || !KEY_COLLATION.equals(column.collation()))
+					throw new IllegalStateException("Incompatible MySQL string primary key " + name + "." + columnName
+							+ " (" + column.type() + " COLLATE " + column.collation() + "). Migrate manually: ALTER TABLE "
+							+ name + " MODIFY COLUMN " + columnName + " " + KEY_STRING_TYPE + " NOT NULL");
 			}
 		}
 
