@@ -19,7 +19,7 @@ import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
 
 /**
- * 在测试 JVM 内自动启动两对基础服务（本 listener 即启动机制，无需手工运行任何外部进程）。通过 ServiceLoader 自动注册
+ * 在测试 JVM 内按需启动基础服务。通过 ServiceLoader 自动注册
  * （META-INF/services/org.junit.platform.launcher.LauncherSessionListener），
  * IDEA / gradle / ConsoleLauncher 三个入口统一生效。
  *
@@ -27,9 +27,7 @@ import org.junit.platform.launcher.TestPlan;
  * <li>懒启动：会话开启时不启动（此时还不知道要跑哪些测试），注册 TestExecutionListener，
  *     等测试计划就绪（testPlanExecutionStarted，先于任何用例执行）后按标签决定——
  *     计划内存在非 fast 标签的测试才启动环境；纯 @Fast 计划（如 IDEA 单独运行单元测试）零环境开销；</li>
- * <li>第一对：ServiceManager(5001) + GlobalCacheManagerAsyncServer(5002)；</li>
- * <li>第二对：ServiceManager(5011, 独立 autokeys 目录) + GlobalCacheManagerAsyncServer(5012)，
- *     仅 Onz.TestOnz 需要（两个独立 zeze 集群）；GCM 支持多实例，与第一对互不影响；</li>
+ * <li>启动 ServiceManager(5001) 和 GlobalCacheManagerAsyncServer(5002)，Dbh2 远程提交模式另启 CommitServer(7788)。</li>
  * <li>端口已被占用（比如已有外部启动的同端口服务在跑）时不启动、直接复用，会话结束时也不负责关闭；</li>
  * <li>仅关闭自己启动的服务；同一 JVM 内多次执行测试计划只启动一次；</li>
  * <li>@Bench 的 A/B/C 事务场景同样依赖 SM/Global（见 build.gradle bench 任务），故免环境只认 fast 标签；</li>
@@ -41,8 +39,6 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 	public static final String ENV_OFF_PROPERTY = "zeze.test.env";
 	public static final int SERVICE_MANAGER_PORT = 5001;
 	public static final int GLOBAL_CACHE_MANAGER_PORT = 5002;
-	public static final int SERVICE_MANAGER_PORT_2 = 5011;
-	public static final int GLOBAL_CACHE_MANAGER_PORT_2 = 5012;
 	// Dbh2远程提交模式的CommitServer端口：与ZezeJavaTest/zeze.xml的Zeze.Dbh2.Commit
 	// Acceptor一致（TestDatabaseConfigTest漂移守卫校验）。test/Dbh2部署集同款惯例。
 	public static final int DBH2_COMMIT_SERVER_PORT = 7788;
@@ -61,9 +57,6 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 	}
 	private static @Nullable GlobalCacheManagerAsyncServer globalCacheManager;
 	private static boolean globalCacheManagerStarted;
-	private static @Nullable ServiceManagerServer serviceManager2;
-	private static @Nullable GlobalCacheManagerAsyncServer globalCacheManager2;
-	private static boolean globalCacheManager2Started;
 	// Dbh2远程提交模式的进程内CommitServer（仅zeze.test.database=Dbh2时启动）：
 	// 协调端点常驻，被中断的2pc由其自治恢复；本地CommitRocks落cwd跨车道持久，
 	// 后继车道/批次start时redoTimer重放前任未决事务——跨生命周期自愈。
@@ -130,20 +123,9 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 				dbh2CommitServer.start();
 				dbh2CommitServerStarted = true;
 			}
-			// 第二对（独立集群，仅 Onz.TestOnz 需要，同样由本 listener 自动启动）：
-			// autokeys 目录必须与第一对分开（RocksDB 目录锁），故用 "autokeys2"。
-			if (!TestEnv.portReachable("127.0.0.1", SERVICE_MANAGER_PORT_2)) {
-				var config = Config.load();
-				serviceManager2 = new ServiceManagerServer(null, SERVICE_MANAGER_PORT_2, config, "autokeys2");
-			}
-			if (!TestEnv.portReachable("127.0.0.1", GLOBAL_CACHE_MANAGER_PORT_2)) {
-				globalCacheManager2 = new GlobalCacheManagerAsyncServer();
-				globalCacheManager2.start(null, GLOBAL_CACHE_MANAGER_PORT_2, null);
-				globalCacheManager2Started = true;
-			}
 		} catch (Exception e) {
-			throw new IllegalStateException("启动测试环境失败：SM(5001)/GCM(5002) 或第二对 SM(5011)/GCM(5012)"
-					+ "。如端口被无关进程占用，请释放端口后重试（环境由本 listener 自动启动，无需手工运行外部服务）", e);
+			throw new IllegalStateException("启动测试环境失败，请检查 SM(5001)、GCM(5002)"
+					+ " 及启用 Dbh2 时的 CommitServer(7788) 端口", e);
 		}
 	}
 
@@ -176,15 +158,6 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 			}
 			globalCacheManager = null;
 		}
-		if (globalCacheManager2Started) {
-			globalCacheManager2Started = false;
-			try {
-				Objects.requireNonNull(globalCacheManager2).stop();
-			} catch (Exception e) {
-				logger.error("close GlobalCacheManagerAsyncServer(5012) failed", e);
-			}
-			globalCacheManager2 = null;
-		}
 		if (serviceManager != null) {
 			var sm = serviceManager;
 			serviceManager = null;
@@ -192,15 +165,6 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 				sm.close();
 			} catch (Exception e) {
 				logger.error("close ServiceManagerServer failed", e);
-			}
-		}
-		if (serviceManager2 != null) {
-			var sm = serviceManager2;
-			serviceManager2 = null;
-			try {
-				sm.close();
-			} catch (Exception e) {
-				logger.error("close ServiceManagerServer(5011) failed", e);
 			}
 		}
 	}

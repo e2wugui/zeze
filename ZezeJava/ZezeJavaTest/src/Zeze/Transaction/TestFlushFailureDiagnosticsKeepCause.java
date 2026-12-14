@@ -5,7 +5,6 @@ import static java.util.Objects.requireNonNull;
 import org.jspecify.annotations.NullMarked;
 
 import java.util.Iterator;
-import java.util.Set;
 
 import Zeze.Application;
 import Zeze.Config;
@@ -69,7 +68,7 @@ public class TestFlushFailureDiagnosticsKeepCause {
 		try {
 			Checkpoint checkpoint = app.getCheckpoint();
 			var ex = Assertions.assertThrows(RuntimeException.class,
-					() -> requireNonNull(checkpoint).flush(failTwice(), Set.of()));
+					() -> requireNonNull(checkpoint).flush(failTwice()));
 			var cause = ex.getCause();
 			Assertions.assertNotNull(cause, "重抛的失败必须保留原始cause");
 			Assertions.assertInstanceOf(IllegalStateException.class, cause,

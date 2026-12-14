@@ -123,12 +123,6 @@
     <ClCompile Include="..\test\Gen\demo\Module1\BItem.cpp">
       <Filter>test\Gen\demo\Module1</Filter>
     </ClCompile>
-    <ClCompile Include="..\test\Gen\demo\Module1\BKuafu.cpp">
-      <Filter>test\Gen\demo\Module1</Filter>
-    </ClCompile>
-    <ClCompile Include="..\test\Gen\demo\Module1\BKuafuResult.cpp">
-      <Filter>test\Gen\demo\Module1</Filter>
-    </ClCompile>
     <ClCompile Include="..\test\Gen\demo\Module1\BOnlyData.cpp">
       <Filter>test\Gen\demo\Module1</Filter>
     </ClCompile>
@@ -324,12 +318,6 @@
       <Filter>test\Gen\demo\Module1</Filter>
     </ClInclude>
     <ClInclude Include="..\test\Gen\demo\Module1\BItem.hpp">
-      <Filter>test\Gen\demo\Module1</Filter>
-    </ClInclude>
-    <ClInclude Include="..\test\Gen\demo\Module1\BKuafu.hpp">
-      <Filter>test\Gen\demo\Module1</Filter>
-    </ClInclude>
-    <ClInclude Include="..\test\Gen\demo\Module1\BKuafuResult.hpp">
       <Filter>test\Gen\demo\Module1</Filter>
     </ClInclude>
     <ClInclude Include="..\test\Gen\demo\Module1\BOnlyData.hpp">

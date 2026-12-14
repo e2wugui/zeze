@@ -81,7 +81,7 @@ public class RecordFlushBench {
 				throw new IllegalStateException("prefill=" + rc);
 			records.add(Objects.requireNonNull(Objects.requireNonNull(table.getCache()).get(k)));
 		}
-		checkpoint.flush(records, null);
+		checkpoint.flush(records);
 		if (nativeProfile) {
 			var field = DatabaseRocksDb.class.getDeclaredField("rocksDb");
 			field.setAccessible(true);
@@ -125,7 +125,7 @@ public class RecordFlushBench {
 	public void flush() {
 		for (var record : records)
 			record.setDirty(true);
-		checkpoint.flush(records, null);
+		checkpoint.flush(records);
 	}
 
 	@TearDown(Level.Trial)

@@ -21,10 +21,6 @@ public class ModuleModule1 extends AbstractModule {
 		}
 	}
 
-	public tKuafu getKuafu() {
-		return _tKuafu;
-	}
-
 	public static Data createDataFromSpecialTypeId(long typeId) {
 		return beanFactory.createDataFromSpecialTypeId(typeId);
 	}

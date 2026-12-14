@@ -572,74 +572,61 @@ public class TestCollectionChangeCapture {
 	}
 
 	@Test
-	public void onzBindingPreservesConsumerSelectionAndNestedSavepoints() throws Exception {
+	public void nestedCollectionEditsPersistWithAndWithoutListener() throws Exception {
 		registerReplay();
 		for (boolean capture : new boolean[]{false, true}) {
-			for (boolean earlyBinding : new boolean[]{false, true}) {
-				var app = Map2TestSupport.newApp("collectionOnzCapture" + capture + earlyBinding);
-				try {
-					var table = table(app);
-					assertEquals(Procedure.Success, app.newProcedure(() -> {
-						table.getOrAdd(1L);
-						return Procedure.Success;
-					}, "seed").call());
-					var rounds = new AtomicInteger();
-					var ready = new AtomicInteger();
-					var callbacks = new AtomicInteger();
-					if (capture) table.getChangeListenerMap().addListener((key, record) -> {
-						var bb = ByteBuffer.Allocate();
-						var log = record.getLogBean();
-						assertNotNull(log);
-						log.encode(bb);
-						var follower = new BValue();
-						follower.followerApply(LogBean.decode(0, bb));
-						verify(follower, 11);
-						assertTrue(bb.isEmpty());
-						callbacks.incrementAndGet();
-					});
-					var onz = new Zeze.Onz.OnzProcedure(null, null, null, null, null) {
-						@Override
-						public void sendReadyAndWait() {
-							ready.incrementAndGet();
-						}
-
-						@Override
-						public int getFlushMode() {
-							return Zeze.Onz.Onz.eFlushAsync;
-						}
-					};
-					assertEquals(Procedure.Success, app.newProcedure(() -> {
-						rounds.incrementAndGet();
-						if (earlyBinding) transaction().setOnzProcedure(onz);
-						var root = existing(table);
-						write(root, 7);
+			var app = Map2TestSupport.newApp("collectionCapture" + capture);
+			try {
+				var table = table(app);
+				var edits = new AtomicInteger();
+				if (capture) table.getChangeListenerMap().addListener((key, record) -> {
+					if (record.getState() == Changes.Record.Put)
+						return; // 初始化记录，后续 Edit 才需要重放。
+					assertEquals(Changes.Record.Edit, record.getState());
+					var bb = ByteBuffer.Allocate();
+					var log = record.getLogBean();
+					assertNotNull(log);
+					log.encode(bb);
+					var follower = new BValue();
+					follower.followerApply(LogBean.decode(0, bb));
+					verify(follower, 11);
+					assertTrue(bb.isEmpty());
+					edits.incrementAndGet();
+				});
+				assertEquals(Procedure.Success, app.newProcedure(() -> {
+					table.getOrAdd(1L);
+					return Procedure.Success;
+				}, "seed").call());
+				assertEquals(Procedure.Success, app.newProcedure(() -> {
+					var root = existing(table);
+					write(root, 7);
+					verifyCapture(root, capture);
+					assertEquals(1L, app.newProcedure(() -> {
+						write(root, 9);
 						verifyCapture(root, capture);
-						if (!earlyBinding) transaction().setOnzProcedure(onz);
-						assertEquals(1L, app.newProcedure(() -> {
-							write(root, 9);
-							verifyCapture(root, capture);
-							return 1L;
-						}, "rollback").call());
-						verify(root, 7);
-						assertEquals(Procedure.Success, app.newProcedure(() -> {
-							write(root, 11);
-							verifyCapture(root, capture);
-							return Procedure.Success;
-						}, "nestedCommit").call());
-						verifyCapture(root, capture);
-						assertEquals(0, ready.get());
-						return Procedure.Success;
-					}, "onzCapture").call());
-					assertEquals(1, rounds.get());
-					assertEquals(1, ready.get());
-					assertEquals(capture ? 1 : 0, callbacks.get());
+						return 1L;
+					}, "rollback").call());
+					verify(root, 7);
 					assertEquals(Procedure.Success, app.newProcedure(() -> {
-						verify(existing(table), 11);
+						write(root, 11);
+						verifyCapture(root, capture);
 						return Procedure.Success;
-					}, "read").call());
-				} finally {
-					app.stop();
-				}
+					}, "nestedCommit").call());
+					verify(root, 11);
+					verifyCapture(root, capture);
+					return Procedure.Success;
+				}, "edit").call());
+				assertEquals(capture ? 1 : 0, edits.get());
+				assertEquals(Procedure.Success, app.newProcedure(() -> {
+					verify(existing(table), 11);
+					return Procedure.Success;
+				}, "read").call());
+				app.checkpointRun();
+				var stored = table.selectFromDatabase(1L);
+				assertNotNull(stored);
+				verify(stored, 11);
+			} finally {
+				app.stop();
 			}
 		}
 	}

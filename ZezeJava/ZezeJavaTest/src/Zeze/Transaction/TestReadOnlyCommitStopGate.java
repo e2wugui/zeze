@@ -2,6 +2,8 @@ package Zeze.Transaction;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import Zeze.Application;
 import Zeze.Config;
@@ -17,8 +19,21 @@ import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestReadOnlyCommitStopGate {
+	private static void checkTransaction(Application app, String name, Runnable action, long expected) {
+		var commits = new AtomicInteger();
+		var rollbacks = new AtomicInteger();
+		assertEquals(expected, app.newProcedure(() -> {
+			action.run();
+			Transaction.whileCommit(commits::incrementAndGet);
+			Transaction.whileRollback(rollbacks::incrementAndGet);
+			return Procedure.Success;
+		}, name).call(), () -> app.getConfig().getCheckpointMode() + " " + name);
+		assertEquals(expected == Procedure.Success ? 1 : 0, commits.get());
+		assertEquals(expected == Procedure.Closed ? 1 : 0, rollbacks.get());
+	}
+
 	@Test
-	void emptyAndReadOnlyTransactionsRespectAClosedCommitGate() throws Exception {
+	void emptyReadAndWriteTransactionsRespectTheCommitGate() throws Exception {
 		for (var mode : CheckpointMode.values()) {
 			var config = new Config();
 			config.setServiceManager("disable");
@@ -34,23 +49,22 @@ public class TestReadOnlyCommitStopGate {
 			var table = new ValueTable();
 			app.addTable("", table);
 			try {
+				var changes = new AtomicInteger();
+				table.getChangeListenerMap().addListener((key, record) -> changes.incrementAndGet());
 				app.start();
-				// Keep the checkpoint reference published, as for an in-flight commit that has
-				// already captured it when shutdown closes its gate.
+				checkTransaction(app, "empty", () -> {}, Procedure.Success);
+				checkTransaction(app, "read", () -> table.get(1L), Procedure.Success);
+
+				// 保留已发布的检查点引用，单独验证提交许可关闭时的行为。
 				requireNonNull(app.getCheckpoint()).stopAndJoin();
-				for (boolean read : new boolean[]{false, true}) {
-					var commits = new AtomicInteger();
-					var rollbacks = new AtomicInteger();
-					assertEquals(Procedure.Closed, app.newProcedure(() -> {
-						if (read)
-							table.get(1L);
-						Transaction.whileCommit(commits::incrementAndGet);
-						Transaction.whileRollback(rollbacks::incrementAndGet);
-						return Procedure.Success;
-					}, "ReadOnlyCommitStopGate").call(), mode + " read=" + read);
-					assertEquals(0, commits.get());
-					assertEquals(1, rollbacks.get());
-				}
+				checkTransaction(app, "closedEmpty", () -> {}, Procedure.Closed);
+				checkTransaction(app, "closedRead", () -> table.get(1L), Procedure.Closed);
+				checkTransaction(app, "closedWrite", () -> table.getOrAdd(1L), Procedure.Closed);
+				assertEquals(0, changes.get());
+				var record = requireNonNull(table.getCache()).get(1L);
+				assertNotNull(record);
+				assertNull(record.getSoftValue());
+				assertNull(table.selectFromDatabase(1L));
 			} finally {
 				app.stop();
 			}

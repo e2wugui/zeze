@@ -25,7 +25,6 @@ import Zeze.Component.SafeBatch;
 import Zeze.Component.Takeover;
 import Zeze.Component.Timer;
 import Zeze.Dbh2.Dbh2AgentManager;
-import Zeze.Onz.Onz;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCacheManagerWithRaftAgent;
@@ -109,8 +108,6 @@ public final class Application extends ReentrantLock {
 	private volatile StartState startState = StartState.eUninitialized;
 	public @Nullable RedirectBase redirect;
 
-	private @Nullable Onz onz;
-
 	private @Nullable Dbh2AgentManager dbh2AgentManager;
 
 	private @Nullable AppBase appBase;
@@ -127,10 +124,6 @@ public final class Application extends ReentrantLock {
 
 	public ProcedureLockWatcher getProcedureLockWatcher() {
 		return procedureLockWatcher;
-	}
-
-	public @Nullable Onz getOnz() {
-		return onz;
 	}
 
 	public @Nullable Dbh2AgentManager getDbh2AgentManager() {
@@ -186,7 +179,6 @@ public final class Application extends ReentrantLock {
 				queueModule = new Zeze.Collections.Queue.Module(this);
 				delayRemove = new DelayRemove(this);
 				takeover = new Takeover(this);
-				onz = new Onz(this);
 			}
 		} catch (Throwable failure) {
 			closeConstructionResources(failure, databasesCreated);
@@ -719,8 +711,6 @@ public final class Application extends ReentrantLock {
 				timer.loadCustomClassAnd();
 			if (deadlockBreaker != null)
 				deadlockBreaker.start();
-			if (onz != null)
-				onz.start();
 		}
 	}
 
@@ -738,10 +728,6 @@ public final class Application extends ReentrantLock {
 				Thread.currentThread().interrupt();
 			}
 			checkpointFuture = null;
-		}
-		if (onz != null) {
-			stopStep("onz.stop", onz::stop);
-			onz = null;
 		}
 
 		if (deadlockBreaker != null) {

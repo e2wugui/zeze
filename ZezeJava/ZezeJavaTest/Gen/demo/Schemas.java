@@ -15,7 +15,6 @@ public class Schemas extends Zeze.Schemas {
         addTable(new Zeze.Schemas.Table("demo_Module1_tAutoKeyRandom", "binary", "demo.Bean1", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tCollectionWorkload", "long", "demo.Module1.BValue", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tflush", "long", "demo.Module1.BValue", 0));
-        addTable(new Zeze.Schemas.Table("demo_Module1_tKuafu", "long", "demo.Module1.BKuafu", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tMemorySize", "long", "demo.Bean1", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tTestSchemas", "long", "demo.Module1.BTestSchemas", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_tWalkPage", "int", "demo.Bean1", 0));
@@ -37,7 +36,6 @@ public class Schemas extends Zeze.Schemas {
         addBean_demo_Module1_Key();
         addBean_demo_Module1_AutoKey();
         addBean_demo_Module1_BAutoValue();
-        addBean_demo_Module1_BKuafu();
         addBean_demo_Module1_BTestSchemas();
         addBean_demo_ModuleGTable_BValue();
         addBean_demo_ModuleGTable_Bean1();
@@ -823,25 +821,6 @@ public class Schemas extends Zeze.Schemas {
             var var = new Zeze.Schemas.Variable();
             var.id = 3;
             var.name = "LocalId";
-            var.typeName = "long";
-            bean.addVariable(var);
-        }
-        addBean(bean);
-    }
-
-    private void addBean_demo_Module1_BKuafu() {
-        var bean = new Zeze.Schemas.Bean("demo.Module1.BKuafu", false);
-        {
-            var var = new Zeze.Schemas.Variable();
-            var.id = 1;
-            var.name = "Account";
-            var.typeName = "long";
-            bean.addVariable(var);
-        }
-        {
-            var var = new Zeze.Schemas.Variable();
-            var.id = 2;
-            var.name = "Money";
             var.typeName = "long";
             bean.addVariable(var);
         }

@@ -11,8 +11,6 @@ import java.util.function.LongFunction;
 import java.util.function.Supplier;
 
 import Zeze.Application;
-import Zeze.Onz.Onz;
-import Zeze.Onz.OnzProcedure;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Transaction.Collections.Collection;
 import Zeze.Util.Random;
@@ -85,7 +83,6 @@ public final class Transaction {
 	private boolean alwaysReleaseLockWhenRedo;
 	private final ArrayList<Bean> redoBeans = new ArrayList<>();
 	private @Nullable HashMap<ResolveKey, Object> onceResolved;
-	private @Nullable OnzProcedure onzProcedure;
 	final Profiler profiler = new Profiler();
 	private final AtomicLong totalTransaction = new AtomicLong();
 
@@ -149,7 +146,6 @@ public final class Transaction {
 		redoBeans.clear();
 		if (null != onceResolved)
 			onceResolved.clear();
-		onzProcedure = null;
 		profiler.reset();
 	}
 
@@ -218,7 +214,6 @@ public final class Transaction {
 		var sourceRecord = root.record();
 		assert sourceRecord != null;
 		var table = sourceRecord.getTable();
-		// Onz 按整条记录协调提交与落库，不消费集合级增量。
 		boolean capture = table.getChangeListenerMap().hasListener();
 		var created = source.createLog(capture ? ChangeCaptureMode.DELTA : ChangeCaptureMode.NONE);
 		putLog(created);
@@ -375,25 +370,10 @@ public final class Transaction {
 							checkResult = lockResult;
 							if (checkResult == CheckResult.Success) {
 								if (result == Procedure.Success) {
-									OnzProcedure flushMode = null;
-									if (onzProcedure != null) {
-										onzProcedure.sendReadyAndWait();
-										if (onzProcedure.getFlushMode() != Onz.eFlushAsync)
-											flushMode = onzProcedure;
-									}
 									var changes = Changes.createIfNeeded(this);
 									try {
-										finalCommit(procedure, flushMode, changes);
+										finalCommit(procedure, changes);
 									} catch (RejectWhileStopping e) {
-										// 提交被拒绝时回滚并返回 Closed。若 Onz 参与方已收到 Commit 决策，
-										// 需记录回滚分歧并留哨兵，供迟到的 redo Commit 确认。
-										if (onzProcedure != null && !(onzProcedure instanceof Zeze.Onz.OnzSaga)) {
-											logger.error("onz participant({}) tid={}: coordinator commit decision"
-													+ " delivered and persisted, but local transaction rolled back"
-													+ " while stopping -- cross-cluster divergence, manual check required",
-												procedure.getActionName(), onzProcedure.getOnzTid(), e);
-											onzProcedure.markRolledBackAfterReady();
-										}
 										finalRollback(procedure);
 										return Procedure.Closed;
 									} catch (Throwable ex) {
@@ -572,11 +552,6 @@ public final class Transaction {
 		triggerActions(procedure);
 	}
 
-	/** Onz 绑定独立于监听器的增量采集。 */
-	public void setOnzProcedure(@Nullable OnzProcedure onzProcedure) {
-		this.onzProcedure = onzProcedure;
-	}
-
 	/** 监听器的变更采集，必须在 PutLog.commit 填充 committedPutLog 后执行。 */
 	void collectChanges(Changes changes) {
 		var lastSp = savepoints.getLast();
@@ -592,8 +567,7 @@ public final class Transaction {
 		changes.finishCollect();
 	}
 
-	private void finalCommit(Procedure proc, @Nullable OnzProcedure flushMode,
-							 @Nullable Changes changes) throws Exception {
+	private void finalCommit(Procedure proc, @Nullable Changes changes) throws Exception {
 		// 最终提交的数据应用阶段不可回滚，失败须终止进程。
 		proc.getZeze().getProcedureLockWatcher().doWatch(proc, accessedRecords);
 		var lastSp = savepoints.getLast();
@@ -611,7 +585,7 @@ public final class Transaction {
 				LogManager.shutdown();
 				Runtime.getRuntime().halt(54321);
 			}
-		}, flushMode, changes);
+		}, changes);
 
 		// 监听器仅可读取回调记录，不能访问其他表或再次启动事务。
 		state = TransactionState.Completed;

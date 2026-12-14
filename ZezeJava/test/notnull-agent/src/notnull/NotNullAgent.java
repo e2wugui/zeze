@@ -36,7 +36,7 @@ public class NotNullAgent implements Opcodes {
 	// 默认插桩的包前缀（ZezeJava 仓库内的 java 包根），可用 agent 参数覆盖，见 parsePrefixes。
 	private static final String[] DEFAULT_PREFIXES = new String[]{
 			"Zeze/", "Zezex/", "Game/", "ClientGame/", "demo/",
-			"UnitTest/", "Benchmark/", "Dbh2/", "MQ/", "Onz/", "Infinite/",
+			"UnitTest/", "Benchmark/", "Dbh2/", "MQ/", "Infinite/",
 			"TestLog4jQuery/", "RelationalMapping/", "Temp/", "TaskTest/",
 			"GlobalRaft/", "SimpleRaft/"};
 

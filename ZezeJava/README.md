@@ -92,7 +92,7 @@ gradlew.bat :ZezeJavaTest:bench            :: 吞吐基准(打印 M/s 观察,不
 ```
 
 - **不需要准备 MySQL/MongoDB/TiKV/RocketMQ 等任何外部依赖**:相关测试会自动跳过。
-- **不需要手工启动任何服务**:`integrationTest` 会在测试 JVM 内自动启动 ServiceManager(5001)与 GlobalCacheManagerAsyncServer(5002),以及第二对服务(5011/5012,仅 `Onz/TestOnz` 使用的独立集群),结束自动关闭。
+- **无需手工启动服务**。`integrationTest` 在测试 JVM 内按需启动 ServiceManager（5001）和 GlobalCacheManagerAsyncServer（5002）。使用 Dbh2 后端时还会启动 CommitServer（7788）。已有服务会被复用，测试结束时只关闭本次启动的服务。
 - IDEA:打开 `ZezeJava` 目录,右键 `ZezeJavaTest/src` → "Run 'All Tests'"。
 
 ## 代码生成

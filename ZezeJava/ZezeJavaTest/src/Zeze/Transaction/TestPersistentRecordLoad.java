@@ -31,6 +31,7 @@ public class TestPersistentRecordLoad {
 		var config = new Config();
 		config.setServiceManager("disable");
 		config.setCheckpointMode(CheckpointMode.Table);
+		config.setCheckpointPeriod(3_600_000);
 		config.setServerId(FastServerIds.TEST_PERSISTENT_RECORD_LOAD);
 		config.setDefaultTableConf(new Config.TableConf());
 		var dbConf = new Config.DatabaseConf();
@@ -123,26 +124,51 @@ public class TestPersistentRecordLoad {
 		}
 	}
 
+	private Record1<Long, Value> isolatedDirtyRecord(long key) throws Exception {
+		Assertions.assertEquals(Procedure.Success, read(key, new long[1]));
+		var record = requireNonNull(requireNonNull(table).getCache()).get(key);
+		Assertions.assertNotNull(record);
+		var bean = new Value();
+		bean.value = 555;
+		record.setSoftValue(bean);
+		record.setDirty();
+		Assertions.assertTrue(record.getDirty());
+		Assertions.assertNull(record.getRelativeRecordSet().getRecordSet());
+		Assertions.assertNull(table.selectFromDatabase(key));
+		return record;
+	}
+
+	@Test
+	public void readRegistersIsolatedDirtyRecordForCheckpoint() throws Exception {
+		startApp();
+		try {
+			long key = 5L;
+			var record = isolatedDirtyRecord(key);
+			var out = new long[1];
+			Assertions.assertEquals(Procedure.Success, read(key, out));
+			Assertions.assertEquals(555, out[0]);
+			Assertions.assertNotNull(record.getRelativeRecordSet().getRecordSet());
+			requireNonNull(app).checkpointRun();
+			Assertions.assertFalse(record.getDirty());
+			var stored = requireNonNull(table).selectFromDatabase(key);
+			Assertions.assertNotNull(stored);
+			Assertions.assertEquals(555, stored.value);
+		} finally {
+			requireNonNull(app).stop();
+		}
+	}
+
 	@Test
 	public void testFlushWhenReduceDefensivelyFlushesIsolatedDirtyRecord() throws Exception {
 		startApp();
 		try {
 			long key = 5L;
-			var out = new long[1];
-			Assertions.assertEquals(Procedure.Success, read(key, out)); // 缓存中建立孤立记录（rrs.recordSet == null）
-			var record = requireNonNull(requireNonNull(table).getCache()).get(key);
-			Assertions.assertNotNull(record);
-
-			var bean = new Value();
-			bean.value = 555;
-			record.setSoftValue(bean);
-			record.setDirty();
-			Assertions.assertTrue(record.getDirty());
+			var record = isolatedDirtyRecord(key);
 
 			RelativeRecordSet.flushWhenReduce(record, requireNonNull(requireNonNull(app).getCheckpoint()));
 
 			Assertions.assertFalse(record.getDirty(), "flushWhenReduce 必须刷盘并清除孤立脏记录的脏标记");
-			var persisted = table.selectFromDatabase(key);
+			var persisted = requireNonNull(table).selectFromDatabase(key);
 			Assertions.assertNotNull(persisted, "孤立脏记录降级前必须落库");
 			Assertions.assertEquals(555, persisted.value);
 		} finally {

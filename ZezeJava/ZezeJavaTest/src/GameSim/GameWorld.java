@@ -69,8 +69,7 @@ public final class GameWorld {
 
 	public GameWorld(GameConfig cfg) throws Exception {
 		this.cfg = cfg;
-		// 裸 Config 程序化构造（不 Config.load：xml 补默认值会点亮 Onz 服务，disable SM 下启动 NPE；
-		// 先例 TestCacheDirLock.newConf）。单进程模式：无 GCM/无服务发现，本地锁。
+		// 按模拟配置显式启用服务，避免从默认 XML 引入额外监听。
 		var config = new Config();
 		if (cfg.sm) {
 			config.setServiceManager("");

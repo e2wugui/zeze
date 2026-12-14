@@ -38,7 +38,6 @@ public abstract class AbstractModule implements Zeze.IModule {
     protected final demo.Module1.tAutoKeyRandom _tAutoKeyRandom;
     protected final demo.Module1.tCollectionWorkload _tCollectionWorkload;
     protected final demo.Module1.tflush _tflush;
-    protected final demo.Module1.tKuafu _tKuafu;
     protected final demo.Module1.tMemorySize _tMemorySize;
     protected final demo.Module1.tTestSchemas _tTestSchemas;
     protected final demo.Module1.tWalkPage _tWalkPage;
@@ -81,10 +80,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         return _tflush;
     }
 
-    public TableReadOnly<Long, demo.Module1.BKuafu, demo.Module1.BKuafuReadOnly> getTKuafuReadOnly() {
-        return _tKuafu;
-    }
-
     public TableReadOnly<Long, demo.Bean1, demo.Bean1ReadOnly> getTMemorySizeReadOnly() {
         return _tMemorySize;
     }
@@ -98,8 +93,6 @@ public abstract class AbstractModule implements Zeze.IModule {
     }
 
     public AbstractModule(demo.App app) {
-        var appMainVersion = app.Zeze.getConfig().getAppMainVersion();
-        var appMainVersionSuffix = appMainVersion != 0 ? "__" + appMainVersion : null;
         var serverIdSuffix = String.valueOf(app.Zeze.getConfig().getServerId());
         _Table1 = new demo.Module1.Table1();
         _Table2 = new demo.Module1.Table2();
@@ -110,7 +103,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tAutoKeyRandom = new demo.Module1.tAutoKeyRandom();
         _tCollectionWorkload = new demo.Module1.tCollectionWorkload();
         _tflush = new demo.Module1.tflush();
-        _tKuafu = new demo.Module1.tKuafu(appMainVersionSuffix);
         _tMemorySize = new demo.Module1.tMemorySize();
         _tTestSchemas = new demo.Module1.tTestSchemas(serverIdSuffix);
         _tWalkPage = new demo.Module1.tWalkPage();
@@ -216,7 +208,6 @@ public abstract class AbstractModule implements Zeze.IModule {
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutoKeyRandom.getName())).getDatabaseName(), _tAutoKeyRandom);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tCollectionWorkload.getName())).getDatabaseName(), _tCollectionWorkload);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tflush.getName())).getDatabaseName(), _tflush);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tKuafu.getName())).getDatabaseName(), _tKuafu);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMemorySize.getName())).getDatabaseName(), _tMemorySize);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tTestSchemas.getName())).getDatabaseName(), _tTestSchemas);
             App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tWalkPage.getName())).getDatabaseName(), _tWalkPage);
@@ -247,7 +238,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutoKeyRandom.getName())).getDatabaseName(), _tAutoKeyRandom);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tCollectionWorkload.getName())).getDatabaseName(), _tCollectionWorkload);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tflush.getName())).getDatabaseName(), _tflush);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tKuafu.getName())).getDatabaseName(), _tKuafu);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMemorySize.getName())).getDatabaseName(), _tMemorySize);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tTestSchemas.getName())).getDatabaseName(), _tTestSchemas);
         App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tWalkPage.getName())).getDatabaseName(), _tWalkPage);

@@ -38,8 +38,6 @@
     <ClCompile Include="..\test\Gen\demo\Module1\BAutoValue.cpp" />
     <ClCompile Include="..\test\Gen\demo\Module1\BFood.cpp" />
     <ClCompile Include="..\test\Gen\demo\Module1\BItem.cpp" />
-    <ClCompile Include="..\test\Gen\demo\Module1\BKuafu.cpp" />
-    <ClCompile Include="..\test\Gen\demo\Module1\BKuafuResult.cpp" />
     <ClCompile Include="..\test\Gen\demo\Module1\BOnlyData.cpp" />
     <ClCompile Include="..\test\Gen\demo\Module1\BRemoved2.cpp" />
     <ClCompile Include="..\test\Gen\demo\Module1\BSimple.cpp" />
@@ -127,8 +125,6 @@
     <ClInclude Include="..\test\Gen\demo\Module1\BAutoValue.hpp" />
     <ClInclude Include="..\test\Gen\demo\Module1\BFood.hpp" />
     <ClInclude Include="..\test\Gen\demo\Module1\BItem.hpp" />
-    <ClInclude Include="..\test\Gen\demo\Module1\BKuafu.hpp" />
-    <ClInclude Include="..\test\Gen\demo\Module1\BKuafuResult.hpp" />
     <ClInclude Include="..\test\Gen\demo\Module1\BOnlyData.hpp" />
     <ClInclude Include="..\test\Gen\demo\Module1\BRemoved2.hpp" />
     <ClInclude Include="..\test\Gen\demo\Module1\BSimple.hpp" />

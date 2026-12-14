@@ -31,15 +31,15 @@ test.ks
 
 /ZezeJava/out/
 /ZezeJavaTest/out/
+# 保留旧测试集群已有的发号数据，避免误提交。
 /test/autokeys2
+/ZezeJavaTest/autokeys2
 /test/Dbh2/CommitRocks*
 /test/Dbh2/manager*
 /test/Dbh2/master
 /test/InfiniteSimulate/CommitRocks*
 /ZezeJavaTest/test.ks
-/ZezeJavaTest/CommitOnzServer*
 /ZezeJavaTest/CommitRocks*
-/ZezeJavaTest/autokeys2
 # 测试想写 %TEMP%\junit-xxx 但含中文用户名的绝对路径被拼坏成相对路径，落到本目录：
 # 形如 Users<User>AppDataLocalTempjunit-<n>.../ 的 rocksdb 残留。
 /ZezeJavaTest/Users*AppDataLocalTemp*

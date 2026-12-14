@@ -7,10 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-import Zeze.Application;
-import Zeze.Config;
-import Zeze.Onz.Onz;
+import Zeze.Util.DeadlockBreaker;
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,7 +20,7 @@ import org.junit.jupiter.api.Test;
  * 连接的IO异常、join中断forceThrow等）即从stop逃逸，其后所有步骤被跳过：数据库未关、
  * InUse未清、LocalRocksCache目录未删，startState永驻eStopping。
  * 修复：每步骤经stopStep包装——异常只记日志继续，终态必达eStopped。
- * 测试注入stop()必抛异常的Onz（第一个拆卸步骤），验证：
+ * 注入 shutdown() 抛异常的 DeadlockBreaker，验证故障步骤和后续清理都得到执行。
  * (1)stop不再抛出；(2)终态eStopped；(3)其后步骤未被跳过（zeze_local_目录被删除）。
  */
 @Fast
@@ -30,18 +29,6 @@ public class TestStopStepIsolation {
 	private static final int SERVER_ID = FastServerIds.TEST_STOP_STEP_ISOLATION;
 
 	private Application app;
-
-	/** 构造轻量（无ServiceConf时不建Service），仅stop()模拟IO等步骤失败。 */
-	static final class BrokenOnz extends Onz {
-		BrokenOnz(Application zeze) {
-			super(zeze);
-		}
-
-		@Override
-		public void stop() throws Exception {
-			throw new RuntimeException("simulated stop failure");
-		}
-	}
 
 	@BeforeEach
 	public void setUp() throws Exception {
@@ -69,17 +56,29 @@ public class TestStopStepIsolation {
 	}
 
 	@Test
-	public void testStopCompletesWhenFirstStepThrows() throws Exception {
+	public void testStopCompletesWhenShutdownStepThrows() throws Exception {
 		// start()创建的本地RocksCache目录（stop中段才删除），作为"后续步骤未被跳过"的哨兵。
 		var cacheDir = new File("zeze_local_" + SERVER_ID);
 		assertTrue(cacheDir.exists(), "前置：启动后本地RocksCache目录存在");
 
-		// 注入stop()必抛异常的onz——拆卸链的第一步（反射置字段，Onz构造轻量）。
-		var field = Application.class.getDeclaredField("onz");
+		var field = Application.class.getDeclaredField("deadlockBreaker");
 		field.setAccessible(true);
-		field.set(app, new BrokenOnz(app));
-
-		assertDoesNotThrow(app::stop, "任一步骤失败不得从stop逃逸（FND7-56）");
+		var original = (DeadlockBreaker)field.get(app);
+		var invoked = new AtomicBoolean();
+		try {
+			field.set(app, new DeadlockBreaker(app) {
+				@Override
+				public void shutdown() {
+					original.shutdown();
+					invoked.set(true);
+					throw new RuntimeException("simulated shutdown failure");
+				}
+			});
+			assertDoesNotThrow(app::stop);
+			assertTrue(invoked.get(), "故障步骤必须实际执行");
+		} finally {
+			original.shutdown();
+		}
 		assertEquals(Application.StartState.eStopped, app.getStartState(),
 				"终态必达eStopped，不得滞留eStopping");
 		assertFalse(cacheDir.exists(), "失败步骤之后的收尾（LocalRocksCache关闭+目录删除）不得被跳过");

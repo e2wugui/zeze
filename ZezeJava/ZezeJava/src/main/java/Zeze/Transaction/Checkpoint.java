@@ -8,13 +8,11 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
 
 import Zeze.Application;
-import Zeze.Onz.OnzProcedure;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Util.ConcurrentHashSet;
@@ -428,13 +426,13 @@ public final class Checkpoint {
 		logger.info("final checkpoint end.");
 	}
 
-	public void flush(Transaction trans, @Nullable OnzProcedure onzProcedure) {
+	public void flush(Transaction trans) {
 		var records = new ArrayList<Record>(trans.getAccessedRecords().size());
 		for (var ar : trans.getAccessedRecords().values()) {
 			if (ar.dirty)
 				records.add(ar.atomicTupleRecord.record());
 		}
-		flush(records, onzProcedure != null ? Set.of(onzProcedure) : Set.of());
+		flush(records);
 	}
 
 	private String extractTableNames(Iterable<Record> rs) {
@@ -444,7 +442,7 @@ public final class Checkpoint {
 		return tables.toString();
 	}
 
-	public void flush(Iterable<Record> rs, @Nullable Set<OnzProcedure> onzProcedures) {
+	public void flush(Iterable<Record> rs) {
 		// 必须在创建数据库事务前登记在途 flush，供关库前等待。
 		synchronized (activeFlushMonitor) {
 			if (!acceptingFlushes)
@@ -452,7 +450,7 @@ public final class Checkpoint {
 			++activeFlush;
 		}
 		try {
-			flushInternal(rs, onzProcedures);
+			flushInternal(rs);
 		} finally {
 			synchronized (activeFlushMonitor) {
 				--activeFlush;
@@ -461,10 +459,10 @@ public final class Checkpoint {
 		}
 	}
 
-	private void flushInternal(Iterable<Record> rs, @Nullable Set<OnzProcedure> onzProcedures) {
+	private void flushInternal(Iterable<Record> rs) {
 		FlushBatch batch = null;
 		try {
-			// 快照编码和 Onz 通知只执行一次；落库重试使用新事务重放整批。
+			// 快照只编码一次，每次落库重试使用新事务重放整批。
 			var databases = new LinkedHashSet<Database>();
 			batch = acquireFlushBatch(rs);
 			for (var r : rs) {
@@ -474,7 +472,6 @@ public final class Checkpoint {
 				batch.add(r);
 			}
 			batch.encode();
-			OnzProcedure.sendFlushAndWait(onzProcedures);
 
 			// 仅在全部事务回滚成功且后端判定为暂时性写冲突时重试。
 			// writeTo 按键 replace/remove，重放整批幂等。
@@ -560,6 +557,6 @@ public final class Checkpoint {
 	// 调用方须持有 rs 锁，并在外部确认 rs 未被合并。
 	public void flush(RelativeRecordSet rs) {
 		if (rs.getRecordSet() != null)
-			flush(rs.getRecordSet(), rs.getOnzProcedures());
+			flush(rs.getRecordSet());
 	}
 }

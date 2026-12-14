@@ -112,4 +112,4 @@ Consumer 端使用 `Zeze.Services.RocketMQ.Consumer`，封装了 `DefaultMQPushC
 
 - MQ 的 Master 协调依赖 [服务发现](../arch/service-manager.md) 进行节点注册与发现。
 - 消息持久化使用 RocksDB，与 Zeze 的存储体系保持一致。
-- 对于需要跨服事务保证的场景，可结合 [Onz 分布式事务编排](./onz.md) 使用。
+- 消息投递不保证跨集群事务的原子性。跨集群写入需要由业务设计幂等处理、补偿和对账。

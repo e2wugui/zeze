@@ -30,7 +30,6 @@ public class TestConcurrentStartServer {
 				var config1 = Config.load("zeze.xml");
 				config1.setServerId(20);
 				config1.getServiceConfMap().remove("TestServer");
-				config1.getServiceConfMap().remove("Zeze.Onz.Server");
 				// 三App并发同进程：仅RocksDb豁免（独立目录破坏共享集群语义+目录锁，且其重定向强制摘Global）；
 				// MySQL/PG/MongoDb/Dbh2共享库=多App集群生产拓扑，放行重定向。
 				harness.TestDatabaseConfig.keepOriginal(config1, Zeze.Config.DbType.RocksDb);
@@ -46,7 +45,6 @@ public class TestConcurrentStartServer {
 				var config2 = Config.load("zeze.xml");
 				config2.setServerId(21);
 				config2.getServiceConfMap().remove("TestServer");
-				config2.getServiceConfMap().remove("Zeze.Onz.Server");
 				harness.TestDatabaseConfig.keepOriginal(config2, Zeze.Config.DbType.RocksDb);
 				app2.Start(config2);
 				start2.value = 1;
@@ -60,7 +58,6 @@ public class TestConcurrentStartServer {
 				var config3 = Config.load("zeze.xml");
 				config3.setServerId(22);
 				config3.getServiceConfMap().remove("TestServer");
-				config3.getServiceConfMap().remove("Zeze.Onz.Server");
 				harness.TestDatabaseConfig.keepOriginal(config3, Zeze.Config.DbType.RocksDb);
 				app3.Start(config3);
 				start3.value = 1;

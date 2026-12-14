@@ -71,8 +71,6 @@ public class TestGlobal {
 			commitService.forEachAcceptor(a -> a.setPort(a.getPort() + config2.getServerId()));
 		config1.getServiceConfMap().remove("TestServer");
 		config2.getServiceConfMap().remove("TestServer");
-		config1.getServiceConfMap().remove("Zeze.Onz.Server");
-		config2.getServiceConfMap().remove("Zeze.Onz.Server");
 		// 双App：仅RocksDb豁免（独立目录破坏共享集群语义+目录锁，且其重定向强制摘Global——本类测的
 		// 正是Global语义）；MySQL/PG/MongoDb/Dbh2共享库=多App集群生产拓扑，放行重定向。
 		harness.TestDatabaseConfig.keepOriginal(config1, Zeze.Config.DbType.RocksDb);

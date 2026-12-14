@@ -12,9 +12,7 @@ import Zeze.Application;
 import Zeze.Config;
 
 /**
- * FND3-47：同实例 stop→start 是隐性残废路径——构造期组件（delayRemove/onz/takeover/
- * autoKey/timer/queueModule/serviceManager/databases）被stop置null/反注册
- * 且start不重建：759行delayRemove.start()必NPE，绕过后也是顶着eStarted的残废应用。
+ * FND3-47：应用停机后会释放构造期组件，重复 start() 无法恢复这些组件。
  * 契约化为显式拒绝：非eUninitialized的start()抛IllegalStateException指路新建实例；
  * 全新实例（eUninitialized初始态）首次启动不受影响。
  */
@@ -65,11 +63,11 @@ public class TestApplicationRestartContract {
 	@Test
 	public void testStopOnFreshAppKeepsInstanceUsable() throws Exception {
 		app = newApp();
-		app.stop(); // 从未启动的实例：no-op，不得解除武装
+		var takeover = app.getTakeover();
+		app.stop(); // 未启动的实例应保留构造期组件。
 		Assertions.assertDoesNotThrow(app::start, "对未启动实例的stop不得影响后续start");
 		Assertions.assertTrue(app.isStart());
-		// 旧代码：stop在状态检查前置null了构造期的onz，之后start静默缺Onz服务。
-		Assertions.assertNotNull(app.getOnz(), "构造期组件不得被未启动实例的stop清掉（FND3-47同族半状态）");
+		Assertions.assertSame(takeover, app.getTakeover());
 	}
 
 	@Test

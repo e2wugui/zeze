@@ -19,8 +19,6 @@ Gen/demo/Module1/AbstractModule.cpp \
 Gen/demo/Module1/BAutoValue.cpp \
 Gen/demo/Module1/BFood.cpp \
 Gen/demo/Module1/BItem.cpp \
-Gen/demo/Module1/BKuafu.cpp \
-Gen/demo/Module1/BKuafuResult.cpp \
 Gen/demo/Module1/BOnlyData.cpp \
 Gen/demo/Module1/BRemoved2.cpp \
 Gen/demo/Module1/BSimple.cpp \

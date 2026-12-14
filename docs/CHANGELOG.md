@@ -1,8 +1,15 @@
 # 变更日志（Changelog）
 
-覆盖范围：ZezeJava v1.6.3 → v2.0.6，含未发布 2.0.7-SNAPSHOT / 2.1.0-SNAPSHOT。条目末尾括号内为提交短哈希。
+覆盖 ZezeJava v1.6.3 至 v2.0.6 和部分后续变更。条目末尾括号内为提交短哈希。
 
 按约定，History 增量日志、Raft 领域的兼容性适配改动以及已移除组件的收尾改动不在本文件收录范围；这些领域内影响使用者的真实功能/行为变化仅保留简要条目。升级操作请配合 [MIGRATION.md](MIGRATION.md)。
+
+## [未发布] 2.1.3-SNAPSHOT
+
+### 破坏性变更
+
+- 移除跨集群事务组件 `Zeze.Onz`、内建协议 `Zeze.Builtin.Onz` 和 `Zeze.Onz.Server` 服务，模块编号 `11038` 保留。普通本地事务和 Dbh2 自有的两阶段提交继续使用原有机制。
+- 删除 `Application.getOnz()`、`Transaction.setOnzProcedure(...)` 及关联记录集上的参与方接口。`Checkpoint.flush(Transaction)` 和 `Checkpoint.flush(Iterable<Record>)` 不再接收第二个参数。调用方需重新编译。曾使用 Onz 的部署须先用旧版排空和核对旧事务，详见[迁移指南](MIGRATION.md#onz-removal)。
 
 ## [未发布] 2.1.0-SNAPSHOT
 

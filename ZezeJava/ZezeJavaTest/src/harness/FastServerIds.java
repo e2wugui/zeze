@@ -9,8 +9,8 @@ import java.util.List;
  * zeze_local_&lt;serverId&gt; 先锁后删再开，同段并发即 FileMutex fail-fast。
  * 新增有库 serverId 只准：本文件加一行 seg(...)、TakeoverTestEnv.newConf 动态
  * 发号（100-199 已预留）、或 setNoDatabase(true)。号段两两不重叠由
- * TestFastAdmissionGuard 机械校验。净层（无 Application：Agent/OnzServer/Daemon/
- * GCM 等）与仅会话身份的 serverId 不占缓存目录，不入本表。
+ * TestFastAdmissionGuard 机械校验。无 Application 的 Agent、Daemon、GCM 等组件
+ * 和只表示会话身份的 serverId 不占缓存目录，不入本表。
  */
 public final class FastServerIds {
 
@@ -99,7 +99,6 @@ public final class FastServerIds {
 
 	public static final int TEST_GET_OR_ADD_IS_ADD_CONTRACT = seg("TestGetOrAddIsAddContract", 820, 1);
 
-	public static final int TEST_ONZ_REDO_ROTATION_CURSOR = seg("TestOnzRedoRotationCursor", 857, 2);
 
 	public static final int TEST_HTTP_SESSION_FIXATION = seg("TestHttpSessionFixation", 1410, 3);
 
@@ -120,10 +119,7 @@ public final class FastServerIds {
 	public static final int TEST_RANK_CACHE_ROLLBACK_POLLUTION = seg("TestRankCacheRollbackPollution", 7390, 1);
 	public static final int TEST_PROVIDER_DIRECT_ALL_REDO_LEAK = seg("TestProviderDirectAllRedoLeak", 7410, 1);
 	public static final int TEST_DYNAMIC_BEAN_COLLECT = seg("TestDynamicBeanCollect", 7420, 2);
-	public static final int TEST_SAGA_BUSINESS_LOCK_SERIALIZATION = seg("TestSagaBusinessLockSerialization", 7430, 2);
 	public static final int TEST_LOGIN_TIMES_REDO_ONCE = seg("TestLoginTimesRedoOnce", 7440, 2);
-	public static final int TEST_SAGA_END_BEFORE_SAGA_REGISTRATION = seg("TestSagaEndBeforeSagaRegistration", 7450, 3);
-	public static final int TEST_SAGA_CANCEL_DECODE_KEEPS_CONTEXT = seg("TestSagaCancelDecodeKeepsContext", 7460, 2);
 	public static final int TEST_APPLICATION_RESTART_CONTRACT = seg("TestApplicationRestartContract", 7470, 1);
 	public static final int TEST_GAME_LINK_BROKEN_TRIGGER_RC = seg("TestGameLinkBrokenTriggerRc", 7480, 4);
 	public static final int TEST_CLEAR_TABLE_CACHE_TIMERS = seg("TestClearTableCacheTimers", 7490, 2);
@@ -158,9 +154,6 @@ public final class FastServerIds {
 
 	public static final int TEST_CACHE_DIR_LOCK = seg("TestCacheDirLock", 12826, 1);
 	public static final int TEST_CREATE_DATABASE_CLOSES_ON_FAILURE = seg("TestCreateDatabaseClosesOnFailure", 12850, 1);
-	public static final int TEST_ONZ_ROLLBACK_AFTER_READY = seg("TestOnzRollbackAfterReady", 12876, 1);
-	public static final int TEST_ONZ_READY_WAIT_INTERRUPTED = seg("TestOnzReadyWaitInterrupted", 12880, 1);
-	public static final int TEST_ONZ_COMMIT_DIVERGENCE_SIGNAL = seg("TestOnzCommitDivergenceSignal", 12881, 1);
 
 	public static final int TEST_OFFLINE_TIMER_BOOKKEEPING = seg("TestOfflineTimerBookkeeping", 16181, 6);
 	public static final int TEST_RC_PASSTHROUGH = seg("TestRcPassthrough", 16191, 6);
@@ -204,7 +197,6 @@ public final class FastServerIds {
 	public static final int TEST_GAME_ONLINE_LOGIN_HANDOFF = seg("TestGameOnlineLoginHandoff", 7890, 20);
 	public static final int TEST_APPLICATION_CONSTRUCTION_CLEANUP = seg("TestApplicationConstructionCleanup", 7910, 1);
 	public static final int TEST_APPLICATION_IN_USE_OWNERSHIP = seg("TestApplicationInUseOwnership", 7911, 1);
-	public static final int TEST_SAGA_REPLY_AFTER_COMMIT = seg("TestSagaReplyAfterCommit", 7912, 1);
 	public static final int TEST_SERIALIZABLE_COMMIT_HISTORIES = seg("TestSerializableCommitHistories", 7920, 10);
 	public static final int TEST_FORMAL_ROLLBACK = seg("TestFormalRollback", 7930, 20);
 	public static final int TEST_FORMAL_LOCK_PROTOCOL = seg("TestFormalLockProtocol", 7950, 20);

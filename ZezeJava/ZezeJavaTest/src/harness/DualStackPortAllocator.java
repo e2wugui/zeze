@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * TestServiceManagerShutdownSuspectCleanup原用ServerSocket(0)临时口派发+双栈重绑探测，
  * 8路并行测试类的高出站连接churn下源端口同带狙击，64次重试全败（10-09b/10-11/10-13
  * 临时口带家族同机制，对齐TestServiceManagerCtorFailureRollback.probeConflictPort
- * 的带外选口先例；本类再叠加发号制，多类共享带不再互撞——发号制教义见GcOnzFastStubSupport）。
+ * 的带外选口先例）。共享端口段由各测试类统一分配，避免并行测试互撞。
  */
 public final class DualStackPortAllocator {
 	private static final int BAND_START = 32200;

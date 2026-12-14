@@ -1,6 +1,6 @@
-# ZezeJava v1.6.3 → v2.0.x 迁移指南
+# ZezeJava 迁移指南
 
-面向使用 zeze-java 的应用工程，覆盖 v1.6.3 → v2.0.6（含 2.1.0-SNAPSHOT 已知事项）。逐版本变更明细见 [CHANGELOG.md](CHANGELOG.md)；本指南只讲"升级时你要做什么"。
+本指南面向使用 zeze-java 的应用工程，覆盖 v1.6.3 至 v2.0.6 和部分后续变更。逐版本变更明细见 [CHANGELOG.md](CHANGELOG.md)。
 
 按约定，Raft 领域的兼容性变化不在本指南范围。
 
@@ -23,8 +23,9 @@ v2.0.0 是主断点（JDK、依赖、API 家族、线格式），v2.0.x 各版�
 | SM Identify wire 不兼容（SM 与 GS 须同版本） | 2.0.4 | 线格式 | §7 |
 | Onz 协调决策默认 sync WAL | 2.0.6 | 行为 | §6 |
 | 移除模块热更新子系统（Zeze.Hot / HotDistribute） | 2.1.0-SNAPSHOT | API / 配置（编译失败） | §3.2、§4 |
+| 移除跨集群 Onz、Saga 编排和相关协议 | 2.1.3-SNAPSHOT | API、配置、线格式和旧事务处置 | [§10](#onz-removal) |
 
-建议直接升级到 2.0.6，按下面清单一次性核对。
+升级时请按目标版本核对下列事项。
 
 ## 2. 环境与依赖
 
@@ -155,7 +156,7 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 - **Dbh2：`Dbh2LocalCommit="false"` 时必须配 `CommitServerAddress`**（2.0.3），否则构造期 fail-fast。
 - **`HotWorkingDir` / `HotDistributeDir` 属性删除**（2.1.0-SNAPSHOT）：`Config` 已移除相关字段与 getter/setter，zeze.xml 中可清理旧属性；solution.xml 中残留的 `hot` / `HotSrcDir` 属性将被 `Gen.exe` 静默忽略。
 
-新增可选项（按需）：`Config.EnableGlobalFastFail`（2.0.0，默认 false）、`zeze.collections.backend=pcollections|kt|ktt|myktt`（2.0.4 起，默认 2.0.5 起为 myktt；启动时定型）、Onz 协调决策 sync WAL 开关（2.0.6，默认开）。
+新增可选项（按需）：`Config.EnableGlobalFastFail`（2.0.0，默认 false）、`zeze.collections.backend=pcollections|kt|ktt|myktt`（2.0.4 起，默认 2.0.5 起为 myktt；启动时定型）、旧版 Onz 协调决策 sync WAL 开关（2.0.6 默认开，组件移除后不再适用）。
 
 gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `PublishGen.bat` → `Gen/PublishGen.bat`；`component.confcs.client.xml` → `confcs/`；`gen_use_*.bat` 不再生成 zoker。CI 中的旧路径引用需更新。
 
@@ -197,7 +198,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 7. **LinkedMap SerialNo**（2.0.0，`a27191d64`）：旧数据零迁移兼容；但 clear 后跨事务持有的旧 NodeId 一律视为不存在——依赖旧 NodeId 长期有效性的逻辑需复查。
 8. **持久化容器 decode 负长度抛 ISE**（2.0.0，`4227d73a6`）：损坏数据显式报错而非静默清空——升级后若启动报 ISE，说明此前已有静默损坏数据。
 9. **集合持久化后端三代演进**（pcollections→ktt→myktt，2.0.4–2.0.5）：磁盘序列化格式不变，无需数据动作；`zeze.collections.backend` 可回退。
-10. **Onz BFlushReady 新增 Participant 字段**（2.0.3，`3f004c282`）：additive；协调者与参与方同批升级才能获得按身份去重计数。
+10. **Onz BFlushReady 新增 Participant 字段**（2.0.3，`3f004c282`）：该兼容性说明仅适用于仍含 Onz 的旧版。
 11. zeze.xml / solution.xml 格式无破坏性变化；solution 新能力（sortedmap、External.Depends、simplecs）为增量，旧定义兼容。
 
 ## 8. 推荐升级步骤
@@ -218,3 +219,28 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 - 测试三车道：`gradlew test`（仅 @Fast，类级并行）/ `integrationTest`（排除 fast/bench）/ `bench`（仅 @Bench）。
 - 测试 JVM 内由 TestEnvLauncherListener 自动启动 ServiceManager/GlobalCacheManager，不再需要手工 bat；test_all.bat 已删除。
 - 测试后端可用 `-PzezeTestDatabase=MySql|PostgreSQL|RocksDb|MongoDb` 重定向（默认 Memory）。
+
+<a id="onz-removal"></a>
+
+## 10. 升级到移除 Onz 的版本（2.1.3-SNAPSHOT）
+
+移除范围包括跨集群 Procedure 两阶段提交、Saga 编排与补偿、协调者恢复和内建协议。模块编号 `11038` 保留。普通事务和 Dbh2 自有的两阶段提交不受影响。
+
+### 修改调用方
+
+| 旧版使用方式 | 升级操作 |
+|---|---|
+| `Application.getOnz()`、`Transaction.setOnzProcedure(...)`、`OnzServer`、`OnzAgent`、`registerSaga` 或跨集群调用 | 停用相关业务或先验证替代方案的提交、失败恢复、补偿和幂等语义。单个本地事务、RPC 或消息投递无法单独保证跨集群原子性 |
+| `Checkpoint.flush(txn, null)`、`Checkpoint.flush(records, null)` 或第二参数为空集合 | 分别使用 `flush(txn)`、`flush(records)`。已有的 `flush(RelativeRecordSet)` 不变。曾传入实际参与方的调用需先迁移协调语义 |
+| 自定义框架扩展引用 `RelativeRecordSet` 的参与方存取方法或提交入口 | 移除参与方绑定。包内提交入口改为 `tryUpdateAndCheckpoint(trans, procedure, commit, changes)` |
+| `Zeze.Onz.Server`、自定义注册名和协议副本 | 切换时移除专用监听、注册和订阅，更新协议定义并重生成。保留其他组件仍依赖的服务发现和数据库配置 |
+
+即使旧调用只传了空参数，旧字节码仍依赖原方法签名。请清理构建输出并重新编译应用、插件、工具和测试。核对仓外依赖、服务注册、配置、业务流水和存量目录，确认从未启用 Onz 的部署可按常规流程发布。
+
+### 处理已启用或无法排除使用的部署
+
+1. **在旧版本封住新入口。** 停止本地和远程发起、后台任务及外部新请求重试。保留旧协调者、原参与进程、服务发现与决策投递链路。记录发号域、工作目录、serverId、注册名、地址和进程启动批次。不要在同一笔事务中混用新旧节点。
+2. **先保全证据。** 保存各方流水、分歧告警、异步续作以及 Saga 正向步骤和补偿记录。准备状态写入前就可能已有在途请求。Ready、分歧标记和 Saga 上下文依赖进程内存，重启、切换路由或等待清理超时可能丢失依据。
+3. **用旧版完成恢复。** 对每个协调者的 `CommitOnzServer<serverId>` 做一致快照，在离线副本上双向比对 `CommitPoint` 和 `CommitIndex` 的键。由旧版按已有决策处理准备状态的回滚或补偿、提交状态的提交或结束。禁止另开写进程检查原库。旧协调者启动时会立即执行恢复，停止不会自动排空。
+4. **逐笔确认终态。** 按业务单号、发号域和 tid 对照原参与方的实际提交、回滚、补偿及后端持久值。确认已接收的请求和续作均已结束，没有待投递决策或待刷数据。协调表为空或 RPC 应答成功仍可能伴随本地回滚。遇到单边记录、状态不明、`eDivergence`、`eSagaNotFound`、未知 tid 或证据不足时暂停切换，保留旧链路并进行业务核销。
+5. **切换与回退。** 排空后先停旧协调者，确认没有迟到请求再停参与方，同批更新依赖方。保留旧制品、配置、最终一致快照、发号水位及核销记录。不要删除业务表、协调目录或重置 `OnzServerTidAutoKey`。如需回退，保持入口关闭，核对切换后的新写入和最新决策，恢复服务发现及参与方后再启动旧协调者。禁止用过期快照覆盖业务数据或重复执行提交和补偿。

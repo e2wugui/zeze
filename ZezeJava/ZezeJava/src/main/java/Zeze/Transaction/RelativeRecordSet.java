@@ -3,13 +3,11 @@ package Zeze.Transaction;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
-import Zeze.Onz.OnzProcedure;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.PropertiesHelper;
 import Zeze.Util.ZezeCounter;
@@ -26,7 +24,6 @@ public final class RelativeRecordSet extends ReentrantLock {
 	// 合并时须逐条更新 Record 的集合归属，使用 HashSet 并优先向大集合合并。
 	private @Nullable HashSet<Record> recordSet;
 	private volatile @Nullable RelativeRecordSet mergeTo; // null 表示存活，deleted 表示已落库，其余值指向合并目标。
-	private @Nullable Set<OnzProcedure> onzProcedures;
 
 	// Profiler 记录慢事务的锁等待，ZezeCounter 分别聚合提交与落库路径的等待分布。
 	private static final ZezeCounter.LongObserver CommitLockWaitObserver =
@@ -54,18 +51,6 @@ public final class RelativeRecordSet extends ReentrantLock {
 		return mergeTo;
 	}
 
-	public @Nullable Set<OnzProcedure> getOnzProcedures() {
-		return onzProcedures;
-	}
-
-	public void addOnzProcedures(@Nullable OnzProcedure onzProcedure) {
-		if (onzProcedure != null) {
-			if (onzProcedures == null)
-				onzProcedures = new HashSet<>();
-			onzProcedures.add(onzProcedure);
-		}
-	}
-
 	private void merge(Record r) {
 		if (recordSet == null)
 			recordSet = new HashSet<>();
@@ -89,12 +74,6 @@ public final class RelativeRecordSet extends ReentrantLock {
 		for (var r : rrs.recordSet) {
 			recordSet.add(r);
 			r.setRelativeRecordSet(this);
-		}
-
-		if (rrs.onzProcedures != null) {
-			if (onzProcedures == null)
-				onzProcedures = new HashSet<>();
-			onzProcedures.addAll(rrs.onzProcedures);
 		}
 
 		rrs.mergeTo = this;
@@ -138,8 +117,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 	}
 
 	static void tryUpdateAndCheckpoint(Transaction trans, Procedure procedure,
-									   Runnable commit, @Nullable OnzProcedure onzProcedure,
-									   @Nullable Changes changes) throws Exception {
+									   Runnable commit, @Nullable Changes changes) throws Exception {
 		var checkpoint = procedure.getZeze().getCheckpoint();
 		// 停机后所有模式（含空事务）统一拒绝提交。
 		if (checkpoint == null)
@@ -157,11 +135,11 @@ public final class RelativeRecordSet extends ReentrantLock {
 					if (changes != null)
 						trans.collectChanges(changes);
 					collected = true;
-					checkpoint.flush(trans, onzProcedure);
+					checkpoint.flush(trans);
 				} catch (Throwable ex) {
 					// Immediately 模式的 runOnce 不补刷，须在记录锁和提交使用权释放前同步补刷。
 					try {
-						checkpoint.flush(trans, onzProcedure);
+						checkpoint.flush(trans);
 					} catch (Throwable ex2) {
 						Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush fail again, accept loss", ex2);
 						throw ex;
@@ -180,7 +158,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 			break;
 		}
 
-		boolean needFlushNow = onzProcedure != null; // 此参数存在即表示Onz.eFlushImmediately。
+		boolean needFlushNow = false;
 		var transAccessRecords = new HashSet<Record>();
 		boolean allRead = true;
 		boolean hasDirtyWrite = false;
@@ -194,17 +172,14 @@ public final class RelativeRecordSet extends ReentrantLock {
 			if (record.getDirty() && record.getRelativeRecordSet().getRecordSet() == null)
 				hasUnregisteredDirty = true;
 
-			if (record.getTable().getTableConf().getCheckpointWhenCommit()) {
-				if (ar.dirty) {
-					needFlushNow = true;
-				}
-			}
+			if (ar.dirty && record.getTable().getTableConf().getCheckpointWhenCommit())
+				needFlushNow = true;
 			transAccessRecords.add(record);
 		}
 
-		// 纯读稳定性由记录锁保证，脏集由写者编组；无未注册脏记录和 Onz 时可跳过编组。
-		if (ReadFastPath && !hasDirtyWrite && !hasUnregisteredDirty && onzProcedure == null) {
-			commitWithoutRecordSet(checkpoint, procedure, commit, null);
+		// 记录锁保证纯读稳定。未登记的脏记录仍须编组，供后续检查点落库。
+		if (ReadFastPath && !hasDirtyWrite && !hasUnregisteredDirty) {
+			commitWithoutRecordSet(checkpoint, procedure, commit);
 			return;
 		}
 
@@ -224,18 +199,13 @@ public final class RelativeRecordSet extends ReentrantLock {
 				try {
 					var mergedSet = _merge_(locked, trans, allRead);
 					commit.run(); // 必须在锁获得并且合并完集合以后才提交修改。
-					mergedSet.addOnzProcedures(onzProcedure);
 					try {
 						if (changes != null)
 							trans.collectChanges(changes);
 
 						if (needFlushNow) {
-							if (mergedSet.recordSet != null) {
+							if (mergedSet.recordSet != null)
 								checkpoint.flush(mergedSet);
-							} else if (onzProcedure != null) {
-								// 孤立集合不会进入 flush，须单独完成 Onz FlushReady 握手。
-								OnzProcedure.sendFlushAndWait(Set.of(onzProcedure));
-							}
 							mergedSet.delete();
 						} else if (mergedSet.recordSet != null) {
 							// 无需立即落库，登记后交给周期检查点。
@@ -252,7 +222,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 				}
 			} else {
 				// 本次事务没有访问任何数据，也要执行提交，否则 whileCommit 回调会丢失。
-				commitWithoutRecordSet(checkpoint, procedure, commit, onzProcedure);
+				commitWithoutRecordSet(checkpoint, procedure, commit);
 			}
 		} finally {
 			locked.forEach(ReentrantLock::unlock);
@@ -260,15 +230,11 @@ public final class RelativeRecordSet extends ReentrantLock {
 	}
 
 	/** 免关联集合锁的提交仍须取得使用权，不能绕过停机闸门。 */
-	private static void commitWithoutRecordSet(Checkpoint checkpoint, Procedure procedure,
-											 Runnable commit, @Nullable OnzProcedure onzProcedure) {
+	private static void commitWithoutRecordSet(Checkpoint checkpoint, Procedure procedure, Runnable commit) {
 		if (!checkpoint.tryBeginCommit())
 			throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
 		try {
 			commit.run();
-			// 空事务也须完成 Onz FlushReady 握手，否则协调者只能等待超时。
-			if (onzProcedure != null)
-				OnzProcedure.sendFlushAndWait(Set.of(onzProcedure));
 		} finally {
 			checkpoint.endCommit();
 		}
@@ -476,19 +442,13 @@ public final class RelativeRecordSet extends ReentrantLock {
 							+ "查RRS.flushLockWait聚合分布与RrsWaitLock慢事务时间线",
 						locks.size(), lockWaited / 1_000_000);
 				var rs = new ArrayList<Record>(nr);
-				var onzProcedures = new HashSet<OnzProcedure>();
 				for (var rrs : sortedRrs.values()) {
 					if (rrs.mergeTo != null)
 						continue; // merged or deleted
 					rs.addAll(rrs.recordSet);
-					// 失败后重新登记的集合可能携带未完成的 Onz 握手，重试时须一并收集。
-					// 此处持有成员锁；已合并成员的 Onz 已转移至存活集合，由 HashSet 去重。
-					var onz = rrs.getOnzProcedures();
-					if (onz != null)
-						onzProcedures.addAll(onz);
 				}
 
-				checkpoint.flush(rs, onzProcedures);
+				checkpoint.flush(rs);
 
 				for (var rrs : sortedRrs.values()) {
 					if (rrs.mergeTo == null)
@@ -629,7 +589,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 					rrs.delete();
 				} else if (r.getDirty()) {
 					// 防御兜底：孤立记录若意外带脏标记，降级前必须落库清脏，避免 Invalid+dirty 残留。
-					checkpoint.flush(Collections.singletonList(r), Set.of());
+					checkpoint.flush(Collections.singletonList(r));
 				}
 				return null;
 			}

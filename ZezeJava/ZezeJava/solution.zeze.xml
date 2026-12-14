@@ -1570,73 +1570,7 @@
 
 		<!-- reserved: module id="11033" removed HotDistribute -->
 
-		<module name="Onz" id="11038" UseData="true" DefaultTransactionLevel="None">
-			<enum name="eProcedureNotFound" value="1"/>
-			<enum name="eSagaNotFound" value="2"/>
-			<enum name="eSagaTidExist" value="3"/>
-			<enum name="eOnzTidNotFound" value="4"/>
-			<enum name="eRollback" value="5"/>
-			<enum name="eCompensateFail" value="6"/> 用户补偿执行失败（用户结果码记录在参与方日志，上下文保留sagas待重发）
-			<enum name="eDivergence" value="7"/> 参与方决策等待已超时回滚，迟到的Commit/Rollback命中哨兵=协调者与参与方分歧（协调者侧信号，按成功收场不重发）
-
-			<enum name="eFlushAsync" value="1"/>
-			<enum name="eFlushImmediately" value="2"/>
-			<!-- <enum name="eFlushPeriod" value="3"/> --> 有问题，不实现
-
-			<bean name="BFuncProcedure">
-				<variable id="1" name="OnzTid" type="long"/>
-				<variable id="2" name="FuncName" type="string"/>
-				<variable id="3" name="FuncArgument" type="binary"/>
-				<variable id="4" name="FlushMode" type="int"/>
-				<variable id="5" name="FlushTimeout" type="int"/>
-			</bean>
-
-			<bean name="BFuncProcedureResult">
-				<variable id="1" name="FuncResult" type="binary"/>
-			</bean>
-
-			<!-- 两个rpc参数虽然完全一样，但开启的逻辑操作不同。-->
-			<rpc name="FuncProcedure" argument="BFuncProcedure" result="BFuncProcedureResult" handle="server"/>
-			<rpc name="FuncSaga" argument="BFuncProcedure" result="BFuncProcedureResult" handle="server"/>
-
-			<bean name="BFuncSagaEnd">
-				<variable id="1" name="OnzTid" type="long"/>
-				<variable id="2" name="Cancel" type="bool"/>
-				<variable id="3" name="FuncArgument" type="binary"/>
-			</bean>
-
-			<!-- 保留这个结构，以后可能需要返回结果 -->
-			<bean name="BFuncSagaEndResult">
-			</bean>
-
-			<rpc name="FuncSagaEnd" argument="BFuncSagaEnd" result="BFuncSagaEndResult" handle="server"/>
-
-			<!-- 2段提交相关控制协议 -->
-			<bean name="BCommit">
-				<variable id="1" name="OnzTid" type="long"/>
-			</bean>
-			<rpc name="Commit" argument="BCommit" handle="server"/>
-			<rpc name="Rollback" argument="BCommit" handle="server"/>
-
-			<!-- 2段式Commit阶段可靠性提高结构 -->
-			<enum name="eCommitNotExist" value="0"/>
-			<enum name="ePreparing" value="1"/>
-			<enum name="eCommitting" value="2"/>
-
-			<bean name="BSavedCommits">
-				<variable id="1" name="State" type="int"/>
-				<variable id="2" name="Onzs" type="set[string]"/>
-			</bean>
-
-				<!-- Flush阶段控制协议 -->
-				<bean name="BFlushReady">
-					<variable id="1" name="OnzTid" type="long"/>
-					<variable id="2" name="Participant" type="string"/> 参与方集群名（协调者按它去重计数，防重试重发虚增计数提前开闸）
-				</bean>
-				<rpc name="FlushReady" argument="BFlushReady" handle="client"/>
-
-			<rpc name="Checkpoint" handle="server"/>
-		</module>
+		<!-- reserved: module id="11038" removed Onz -->
 
 		<module name="HttpSession" id="11018">
 			<bean name="BSessionValue">
@@ -1809,25 +1743,6 @@
 			<module ref="Zeze.Builtin.HttpSession"/>
 		</service>
 	</component>
-
-	<component name="Onz"
-		GenDir="src/main/java"
-		SrcDir="src/main/java"
-		PackagePath="Zeze/Onz" platform="zeze+java">
-		<service name="" handle="server">
-			<module ref="Zeze.Builtin.Onz"/>
-		</service>
-	</component>
-
-	<component name="OnzAgent"
-		GenDir="src/main/java"
-		SrcDir="src/main/java"
-		PackagePath="Zeze/Onz" platform="zeze+java">
-		<service name="" handle="client">
-			<module ref="Zeze.Builtin.Onz"/>
-		</service>
-	</component>
-
 
 	<component name="Threading"
 		GenDir="src/main/java"

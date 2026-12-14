@@ -10,32 +10,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Onz.OnzProcedure;
-import Zeze.Transaction.Record;
-import Zeze.Util.TaskCompletionSource;
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * R3-X①回归：mid-flush halt窄窗——FND7-54的停机拒绝只拦"新提交"，不等待已过门的在飞flush
- * （Immediately模式业务线程的checkpoint.flush、Reduce降级flush、checkpointRun的runOnce）：
- * 它们在Checkpoint.flush worker内已打开LocalRocksCacheDb事务，Application.stop在终检点后
- * 直接close+deleteDirectory与之并发，是ad5801593同型的"close与数据通路并发native UAF"。
- * 修复：Checkpoint.flush入口/finally维护activeFlush计数（锁内inc/dec），stop在checkpoint
- * join后、LocalRocksCacheDb.close前有界等待activeFlush==0（30s上限，超时告警继续）。
- * 测试用受控OnzProcedure把一个真实flush（空记录集仍会打开LocalRocksCacheDb事务）钉死在
- * worker内的sendFlushAndWait点：stop必须等它归零才关库；放行后flush干净完成、stop必达eStopped。
- * 修复前红：stop在在飞flush未结束时即完成（不等），放行后flush踩已关闭/已删目录的库报错。
+ * 停机应等已经登记的业务和 Reduce 刷盘完成，再关闭本地缓存数据库。
+ * 受控迭代器在登记后、打开数据库事务前阻塞，独立验证在途计数和停机等待。
  */
 @Fast
 public class TestMidFlushHaltWindow {
@@ -64,71 +54,81 @@ public class TestMidFlushHaltWindow {
 			app.stop(); // 已停实例幂等
 	}
 
-	/** 受控在飞flush：真实进入Checkpoint.flush worker（打开LocalRocksCacheDb事务）后停在sendFlushAndWait。 */
-	private static final class StalledFlushOnz extends OnzProcedure {
-		final CountDownLatch entered = new CountDownLatch(1);
-		final CountDownLatch release = new CountDownLatch(1);
-
-		@SuppressWarnings("DataFlowIssue") // 此 fake 的 flush 路径只使用下方覆写的 isEnd/sendFlushReady。
-		StalledFlushOnz() {
-			super(null, null, null, null, null); // flush路径只使用isEnd/sendFlushReady
-		}
-
-		@Override
-		protected TaskCompletionSource<Long> sendFlushReady() {
-			entered.countDown();
-			try {
-				release.await();
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
+	private static boolean waitingForFlush(Thread thread) {
+		if (thread.getState() == Thread.State.TIMED_WAITING) {
+			for (var frame : thread.getStackTrace()) {
+				if (frame.getClassName().equals(Checkpoint.class.getName())
+						&& frame.getMethodName().equals("waitNoActiveFlush"))
+					return true;
 			}
-			var future = new TaskCompletionSource<Long>();
-			future.setResult(0L);
-			return future;
 		}
+		return false;
 	}
 
 	@Test
 	public void testStopWaitsInFlightFlushBeforeCloseDb() throws Exception {
-		var checkpoint = app.getCheckpoint();
-		var onz = new StalledFlushOnz();
-		var flushError = new AtomicReference<@Nullable Throwable>();
-		var flushDone = new CountDownLatch(1);
-		var flushThread = Thread.ofPlatform().daemon().start(() -> {
+		var checkpoint = requireNonNull(app.getCheckpoint());
+		var entered = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		Iterable<Record> records = () -> {
+			entered.countDown();
 			try {
-				// 空记录集：worker仍会打开LocalRocksCacheDb事务并到达Onz等待点——真实的在飞flush。
-				requireNonNull(checkpoint).flush(List.<Record>of(), Set.<OnzProcedure>of(onz));
+				assertTrue(release.await(20, TimeUnit.SECONDS), "等待测试放行超时");
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new AssertionError(e);
+			}
+			return List.<Record>of().iterator();
+		};
+		var flushError = new AtomicReference<@Nullable Throwable>();
+		var stopError = new AtomicReference<@Nullable Throwable>();
+		var flushThread = Thread.ofPlatform().daemon().unstarted(() -> {
+			try {
+				checkpoint.flush(records);
 			} catch (Throwable e) {
 				flushError.set(e);
-			} finally {
-				flushDone.countDown();
 			}
 		});
-		assertTrue(onz.entered.await(10, TimeUnit.SECONDS),
-				"flush必须进入worker内的Onz等待点（此时已打开LocalRocksCacheDb事务）");
-
-		var stopError = new AtomicReference<@Nullable Throwable>();
-		var stopThread = Thread.ofPlatform().daemon().start(() -> {
+		var stopThread = Thread.ofPlatform().daemon().unstarted(() -> {
 			try {
 				app.stop();
 			} catch (Throwable e) {
 				stopError.set(e);
 			}
 		});
-
-		// 在飞flush未结束：stop必须停在有界等待上，不得完成（修复前：直接完成并关库）。
-		Thread.sleep(500);
-		assertTrue(stopThread.isAlive(),
-				"activeFlush!=0时stop必须等待，不得先关LocalRocksCacheDb（R3-X①）");
-
-		// 放行在飞flush：stop等到归零后继续关库，两者不再竞争。
-		onz.release.countDown();
-		stopThread.join(10_000);
-		assertFalse(stopThread.isAlive(), "放行后stop必须完成（有界等待不死锁）");
-		assertTrue(flushDone.await(10, TimeUnit.SECONDS), "flush线程必须结束");
-		assertNull(flushError.get(), "stop等待归零后flush干净完成，不得踩已关闭的库（修复前：close并发→异常/原生崩溃）");
-		assertNull(stopError.get(), "stop不得抛异常");
-		assertEquals(Application.StartState.eStopped, app.getStartState(), "终态必达eStopped（FND7-56不变量保持）");
+		flushThread.start();
+		try {
+			assertTrue(entered.await(10, TimeUnit.SECONDS));
+			stopThread.start();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (true) {
+				assertTrue(System.nanoTime() < deadline, "停机未关闭刷盘入口");
+				try {
+					checkpoint.flush(List.of());
+				} catch (IllegalStateException e) {
+					assertEquals("checkpoint flush rejected after drain started", e.getMessage());
+					break;
+				}
+				Thread.yield();
+			}
+			// waitNoActiveFlush 本身也会关闭入口，只能在确认生产代码已经关闭后探测。
+			assertFalse(checkpoint.waitNoActiveFlush(0), "阻塞中的刷盘必须仍在计数");
+			while (!waitingForFlush(stopThread)) {
+				assertTrue(stopThread.isAlive() && System.nanoTime() < deadline, "停机必须等待在途刷盘");
+				Thread.yield();
+			}
+			assertTrue(new File("zeze_local_" + SERVER_ID).isDirectory());
+		} finally {
+			release.countDown();
+			flushThread.join(10_000);
+			stopThread.join(10_000);
+		}
+		assertFalse(flushThread.isAlive());
+		assertFalse(stopThread.isAlive());
+		assertNull(flushError.get());
+		assertNull(stopError.get());
+		assertTrue(checkpoint.waitNoActiveFlush(0));
+		assertEquals(Application.StartState.eStopped, app.getStartState());
 	}
 
 	/** 无在飞flush时stop照常完成（等待不引入额外阻塞）。 */

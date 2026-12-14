@@ -297,8 +297,8 @@ variable 的 `type` 属性支持以下类型：
 ### suffix 示例
 
 ```xml
-<!-- 表名在运行时展开为 tKuafu__{AppMainVersion} -->
-<table name="tKuafu" suffix="@AppMainVersion" key="long" value="BKuafu"/>
+<!-- Zeze.Builtin.Game.Online 是多实例模块，非零主版本号追加在实例后缀之后 -->
+<table name="tOnline" suffix="@AppMainVersion" key="long" value="BOnline"/>
 <!-- 表名在运行时展开为 tTestSchemas__{ServerId} -->
 <table name="tTestSchemas" suffix="@ServerId" key="long" value="BTestSchemas"/>
 ```

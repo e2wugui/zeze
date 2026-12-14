@@ -120,7 +120,7 @@ public class TestCommitPathSalvage {
 						record.commit(ar); // finalCommit 的应用效果：setSoftValue + 置脏
 				}
 			};
-			RelativeRecordSet.tryUpdateAndCheckpoint(trans, proc, commit, null, Changes.createIfNeeded(trans));
+			RelativeRecordSet.tryUpdateAndCheckpoint(trans, proc, commit, Changes.createIfNeeded(trans));
 			return null;
 		} finally {
 			Transaction.destroy();
