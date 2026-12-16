@@ -20,7 +20,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout.ThreadMode;
 
 /**
  * 独立子 JVM 下端到端验证：当默认业务池（ZezeTaskPool）100% 满载且 systemOneByOne 全部 Normal 桶队头被阻塞时，
@@ -31,9 +30,8 @@ import org.junit.jupiter.api.Timeout.ThreadMode;
  *    （默认 Service.dispatchRpcResponse 仍按 factoryHandle.Mode 决定最终业务回调落池）。
  */
 @Fast
-@ForkedJvm
+@ForkedJvm(timeoutSeconds = 120) // 计入并发测试时子 JVM 的启动耗时，队列和 RPC 的响应时限由用例单独校验。
 @NullMarked
-@org.junit.jupiter.api.Timeout(value = 30, threadMode = ThreadMode.SAME_THREAD)
 public class TestRpcTimeoutPoolSaturationIsolation {
 
 	@AfterEach
