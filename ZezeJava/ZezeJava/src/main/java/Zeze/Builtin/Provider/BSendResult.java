@@ -232,6 +232,12 @@ public final class BSendResult extends Zeze.Transaction.Bean implements BSendRes
         _s_.appendString(_pn_ + "ErrorLinkSids", Zeze.Serialize.Helper.encodeJson(_ErrorLinkSids));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSendResult.class))
+            return;
+        _r_.register(meta1_ErrorLinkSids);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

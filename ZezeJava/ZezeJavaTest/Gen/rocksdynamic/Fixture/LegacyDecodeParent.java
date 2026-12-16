@@ -215,6 +215,12 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(LegacyDecodeParent.class))
+            return;
+        rocksdynamic.Fixture.LegacyDecodeChild.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

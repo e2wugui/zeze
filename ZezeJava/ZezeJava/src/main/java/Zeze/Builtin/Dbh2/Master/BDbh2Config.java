@@ -319,6 +319,11 @@ public final class BDbh2Config extends Zeze.Transaction.Bean implements BDbh2Con
         _s_.appendString(_pn_ + "RaftConfig", getRaftConfig());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BDbh2Config.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

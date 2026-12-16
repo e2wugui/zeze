@@ -285,6 +285,13 @@ public final class BBag extends Zeze.Transaction.Bean implements BBagReadOnly {
         _s_.appendString(_pn_ + "Items", Zeze.Serialize.Helper.encodeJson(_Items));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBag.class))
+            return;
+        _r_.register(meta2_Items);
+        Zeze.Builtin.Game.Bag.BItem.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

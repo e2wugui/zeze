@@ -13,7 +13,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     private int _Number;
     private final Zeze.Transaction.DynamicBean _Extra;
     private static final Zeze.Transaction.DynamicField dynamicField_Extra
-            = Zeze.Transaction.DynamicField.declare(BItem.class, TYPEID, 3, BItem::getSpecialTypeIdFromBean_3, BItem::createBeanFromSpecialTypeId_3, ClientGame.Item.BHorseExtra.class, ClientGame.Item.BFoodExtra.class, ClientGame.Equip.BEquipExtra.class);
+            = Zeze.Transaction.DynamicField.declare(BItem.class, TYPEID, 3, BItem::getSpecialTypeIdFromBean_3, BItem::createBeanFromSpecialTypeId_3);
 
     public static final long DynamicTypeId_Extra_ClientGame_Item_BHorseExtra = -6414823809446200925L;
 
@@ -376,6 +376,15 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _s_.appendInt(_pn_ + "Id", getId());
         _s_.appendInt(_pn_ + "Number", getNumber());
         _s_.appendString(_pn_ + "Extra", Zeze.Serialize.Helper.encodeJson(_Extra));
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BItem.class))
+            return;
+        _r_.register(dynamicField_Extra);
+        ClientGame.Equip.BEquipExtra.registerLogs(_r_);
+        ClientGame.Item.BFoodExtra.registerLogs(_r_);
+        ClientGame.Item.BHorseExtra.registerLogs(_r_);
     }
 
     @Override

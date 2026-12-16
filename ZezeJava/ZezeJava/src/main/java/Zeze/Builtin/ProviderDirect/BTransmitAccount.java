@@ -450,6 +450,12 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
         _s_.appendString(_pn_ + "SenderClientId", getSenderClientId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTransmitAccount.class))
+            return;
+        _r_.register(meta1_Targets);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

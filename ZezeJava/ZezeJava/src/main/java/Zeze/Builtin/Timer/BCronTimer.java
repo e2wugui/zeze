@@ -577,6 +577,11 @@ public final class BCronTimer extends Zeze.Transaction.Bean implements BCronTime
         _s_.appendLong(_pn_ + "HappenTimes", getHappenTimes());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BCronTimer.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

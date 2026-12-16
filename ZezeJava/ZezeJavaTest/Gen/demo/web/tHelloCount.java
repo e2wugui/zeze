@@ -27,6 +27,11 @@ public final class tHelloCount extends TableX<Long, demo.web.BCount>
         return demo.web.BCount.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        demo.web.BCount.registerLogs(_r_);
+    }
+
     public static final int VAR_Count = 1;
 
     @Override

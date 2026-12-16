@@ -13,7 +13,7 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
     private long _RoleId; // 所属的角色ID
     private final Zeze.Transaction.DynamicBean _TimerObj;
     private static final Zeze.Transaction.DynamicField dynamicField_TimerObj
-            = Zeze.Transaction.DynamicField.declare(BGameOnlineTimer.class, TYPEID, 2, BGameOnlineTimer::getSpecialTypeIdFromBean_2, BGameOnlineTimer::createBeanFromSpecialTypeId_2, Zeze.Builtin.Timer.BCronTimer.class, Zeze.Builtin.Timer.BSimpleTimer.class);
+            = Zeze.Transaction.DynamicField.declare(BGameOnlineTimer.class, TYPEID, 2, BGameOnlineTimer::getSpecialTypeIdFromBean_2, BGameOnlineTimer::createBeanFromSpecialTypeId_2);
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BCronTimer = -6995089347718168392L;
 
@@ -393,6 +393,14 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
         _s_.appendString(_pn_ + "TimerObj", Zeze.Serialize.Helper.encodeJson(_TimerObj));
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
         _s_.appendLong(_pn_ + "SerialId", getSerialId());
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BGameOnlineTimer.class))
+            return;
+        _r_.register(dynamicField_TimerObj);
+        Zeze.Builtin.Timer.BCronTimer.registerLogs(_r_);
+        Zeze.Builtin.Timer.BSimpleTimer.registerLogs(_r_);
     }
 
     @Override

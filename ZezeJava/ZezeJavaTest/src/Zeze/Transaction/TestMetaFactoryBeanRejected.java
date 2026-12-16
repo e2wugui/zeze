@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 public class TestMetaFactoryBeanRejected {
 
 	private static final DynamicField DYNAMIC = DynamicField.declare(MyBean.class, Bean.hash64(MyBean.class.getName()),
-			1, b -> 1, id -> id == 1 ? new BValue() : null, BValue.class);
+			1, b -> 1, id -> id == 1 ? new BValue() : null);
 
 	public static class MyBean extends Bean implements Comparable<MyBean> {
 		@Override
@@ -102,12 +102,7 @@ public class TestMetaFactoryBeanRejected {
 
 	@Test
 	public void testGTableBeanKeyDimensionsNotIntercepted() {
-		// 对抗性防回归：schema的gtable行/列键合法形态只有内建类型与BeanKey（生成器
-		// Gen/Types/TypeGTable.cs要求IsKeyable，Types.Bean.IsKeyable=false，Types.BeanKey=true；
-		// History.Helper.dependsGTable注释"must be BeanKey"）。BeanKey实现Zeze.Transaction.BeanKey
-		// 接口（extends Serializable）而不继承Bean（Meta1的valueFactory两分支判据可证），
-		// 工厂层Bean拦截只匹配Bean子类——BeanKey维度必须原样放行，覆盖GTable2.getFactory的
-		// Map2Meta.get(col)与Map2Meta.create(row)两次调用。此用例红=拦截过宽误伤合法schema形态。
+		// GTable 行列均允许 BeanKey。内外两层的键校验都应拒绝普通 Bean，保留 BeanKey。
 		Assertions.assertNotNull(GTable2.getFactory(Key.class, AutoKey.class, BValue.class),
 				"gtable[beanKey,beanKey,bean]（生成器恒产GTable2）的meta工厂必须放行");
 		Assertions.assertNotNull(GTable1.getFactory(Key.class, AutoKey.class, Integer.class),

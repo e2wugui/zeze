@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Collections.Generic;
 using Zeze.Gen.Types;
 
 namespace Zeze.Gen.java
@@ -9,7 +10,7 @@ namespace Zeze.Gen.java
         readonly Variable var;
         readonly string prefix;
 
-        public static void Make(Bean bean, StreamWriter sw, string prefix)
+        public static void Make(Bean bean, StreamWriter sw, string prefix, List<string> logMetas)
         {
             if (bean.MapKeyTypes.Count > 0)
             {
@@ -33,8 +34,10 @@ namespace Zeze.Gen.java
                 if (var.VariableType is BeanKey)
                 {
                     var typeName = TypeName.GetName(var.VariableType);
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.BeanKeyMeta<{typeName}> meta_{var.Name}");
+                    var meta = $"meta_{var.Name}";
+                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.BeanKeyMeta<{typeName}> {meta}");
                     sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.BeanKeyMeta.get({typeName}.class);");
+                    logMetas.Add(meta);
                     hasMeta = true;
                 }
             }

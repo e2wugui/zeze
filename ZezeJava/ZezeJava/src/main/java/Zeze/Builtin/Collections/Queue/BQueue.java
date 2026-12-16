@@ -534,6 +534,13 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BQueue.class))
+            return;
+        _r_.register(meta_HeadNodeKey);
+        _r_.register(meta_TailNodeKey);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

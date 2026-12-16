@@ -45,7 +45,6 @@ public class TestLogList2EncodeChangedIndex {
 
 	@Test
 	public void testRepeatedChildRetainsAllFieldChanges() {
-		Zeze.History.Helper.registerLogs();
 		var value = new BValue();
 		var log = newLog(List.of(value));
 		var source = log.getThis();

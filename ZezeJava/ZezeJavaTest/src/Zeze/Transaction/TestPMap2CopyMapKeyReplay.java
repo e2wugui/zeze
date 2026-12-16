@@ -6,7 +6,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Collections.LogMap2;
 import Zeze.Transaction.Collections.PMap2;
-import Zeze.Transaction.Logs.LogLong;
 import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
@@ -18,10 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestPMap2CopyMapKeyReplay {
-	static {
-		Zeze.Transaction.LogRegistry.register(LogLong.TYPE_ID, "LogLong", LogLong::decode);
-	}
-
 	@Test
 	public void copiedBeanCanEmitInPlaceChangesThatReplayToTheOriginalKey() {
 		var source = new PMap2<String, BValue>(String.class, BValue.class);

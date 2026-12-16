@@ -10,6 +10,7 @@ import Zeze.Transaction.Collections.Map2Meta;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Record;
 import Zeze.Util.Json;
+import Zeze.Util.Reflect;
 import org.jspecify.annotations.Nullable;
 
 import static Zeze.Util.Json.ensureNotNull;
@@ -160,6 +161,10 @@ public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 
 	public static <R, C, V> Factory<R, C, V> getFactory(
 		Class<R> rowClass, Class<C> colClass, Class<V> valClass) {
+		// 整行回放使用先注册的工厂，行校验要求内层 Meta 是同一实例。
+		rowClass = Reflect.boxedClass(rowClass);
+		colClass = Reflect.boxedClass(colClass);
+		valClass = Reflect.boxedClass(valClass);
 		checkNonBeanDimension("row", rowClass);
 		checkNonBeanDimension("column", colClass);
 		if (Bean.class.isAssignableFrom(valClass))
@@ -173,7 +178,7 @@ public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 			var bmapMeta = Map1Meta.get(colClass, valClass);
 			var pmapMeta = Map2Meta.createWithFamily(OUTER_HEAD, OUTER_NAME_PREFIX, rowClass,
 				(Class<BeanMap1<C, V>>)(Class<?>)BeanMap1.class,
-				Zeze.Util.Reflect.getStableName(colClass) + ", " + Zeze.Util.Reflect.getStableName(valClass),
+				Reflect.getStableName(colClass) + ", " + Reflect.getStableName(valClass),
 				() -> new BeanMap1<>(bmapMeta), null, row -> {
 					if (row.getPMap1().getMeta() != bmapMeta)
 						throw new IllegalArgumentException("GTable1 row Meta does not match the target table");

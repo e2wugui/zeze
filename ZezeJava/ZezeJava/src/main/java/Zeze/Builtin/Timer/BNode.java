@@ -332,6 +332,13 @@ public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly 
         _s_.appendString(_pn_ + "Timers", Zeze.Serialize.Helper.encodeJson(_Timers));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BNode.class))
+            return;
+        _r_.register(meta2_Timers);
+        Zeze.Builtin.Timer.BTimer.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -289,6 +289,12 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
         _s_.appendString(_pn_ + "Puts", Zeze.Serialize.Helper.encodeJson(_Puts));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSplitPut.class))
+            return;
+        _r_.register(meta2_Puts);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

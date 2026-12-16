@@ -215,6 +215,11 @@ public final class BSaveDataWithSameVersionResult extends Zeze.Transaction.Bean 
         _s_.appendLong(_pn_ + "Version", getVersion());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSaveDataWithSameVersionResult.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

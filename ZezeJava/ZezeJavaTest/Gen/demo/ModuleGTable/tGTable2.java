@@ -27,6 +27,11 @@ public final class tGTable2 extends TableX<Long, demo.ModuleGTable.BValue2>
         return demo.ModuleGTable.BValue2.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        demo.ModuleGTable.BValue2.registerLogs(_r_);
+    }
+
     public static final int VAR_gTable = 1;
 
     @Override

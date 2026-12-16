@@ -320,6 +320,11 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         _s_.appendInt(_pn_ + "LinkPort", getLinkPort());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLoginToken.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

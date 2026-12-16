@@ -664,6 +664,11 @@ public final class BSimpleTimer extends Zeze.Transaction.Bean implements BSimple
         _s_.appendString(_pn_ + "OneByOneKey", getOneByOneKey());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSimpleTimer.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

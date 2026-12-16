@@ -722,6 +722,12 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(TestHashResult.class))
+            return;
+        Game.Rank.TestToServerResult.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

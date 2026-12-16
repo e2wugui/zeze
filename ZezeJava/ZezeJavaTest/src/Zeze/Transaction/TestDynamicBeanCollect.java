@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.ChangeListener;
@@ -79,7 +78,7 @@ public class TestDynamicBeanCollect {
 		// 生成的Module注册依赖完整demo.App（协议工厂等），这里直接注册本测试用到的表；
 		// 表注册必须在app.start()（打开数据库）之前完成。
 		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_Table1")).getDatabaseName(), new Table1());
-		Helper.registerAllTableLogs(app);
+		LogRegistry.registerTables(app);
 		app.start();
 		table1 = (Table1)app.getTable("demo_Module1_Table1");
 		Assertions.assertNotNull(table1);

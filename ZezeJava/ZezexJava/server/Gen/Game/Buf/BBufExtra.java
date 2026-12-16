@@ -110,4 +110,9 @@ public final class BBufExtra extends Zeze.Transaction.Bean implements BBufExtraR
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
     }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBufExtra.class))
+            return;
+    }
 }

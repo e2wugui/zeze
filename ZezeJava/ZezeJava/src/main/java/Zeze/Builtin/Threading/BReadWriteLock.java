@@ -330,6 +330,12 @@ public final class BReadWriteLock extends Zeze.Transaction.Bean implements BRead
         _s_.appendInt(_pn_ + "TimeoutMs", getTimeoutMs());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BReadWriteLock.class))
+            return;
+        _r_.register(meta_LockName);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

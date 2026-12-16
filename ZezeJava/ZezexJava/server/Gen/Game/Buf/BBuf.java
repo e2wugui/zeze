@@ -15,7 +15,7 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
     private long _ContinueTime; // 持续时间
     private final Zeze.Transaction.DynamicBean _Extra;
     private static final Zeze.Transaction.DynamicField dynamicField_Extra
-            = Zeze.Transaction.DynamicField.declare(BBuf.class, TYPEID, 4, BBuf::getSpecialTypeIdFromBean_4, BBuf::createBeanFromSpecialTypeId_4, Game.Buf.BBufExtra.class);
+            = Zeze.Transaction.DynamicField.declare(BBuf.class, TYPEID, 4, BBuf::getSpecialTypeIdFromBean_4, BBuf::createBeanFromSpecialTypeId_4);
 
     public static final long DynamicTypeId_Extra_Game_Buf_BBufExtra = 7506982410669108623L;
 
@@ -383,6 +383,13 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         _s_.appendLong(_pn_ + "AttachTime", getAttachTime());
         _s_.appendLong(_pn_ + "ContinueTime", getContinueTime());
         _s_.appendString(_pn_ + "Extra", Zeze.Serialize.Helper.encodeJson(_Extra));
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBuf.class))
+            return;
+        _r_.register(dynamicField_Extra);
+        Game.Buf.BBufExtra.registerLogs(_r_);
     }
 
     @Override

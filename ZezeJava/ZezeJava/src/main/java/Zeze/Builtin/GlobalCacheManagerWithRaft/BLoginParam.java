@@ -288,6 +288,11 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         _s_.appendBoolean(_pn_ + "DebugMode", isDebugMode());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLoginParam.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -127,6 +127,11 @@ public final class BAnnounceLinkInfo extends Zeze.Transaction.Bean implements BA
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BAnnounceLinkInfo.class))
+            return;
+    }
+
 @SuppressWarnings("ForLoopReplaceableByForEach")
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = 6291432069805514560L;

@@ -224,6 +224,13 @@ public final class BMap2Bean1 extends Zeze.Transaction.Bean implements BMap2Bean
         _s_.appendString(_pn_ + "map2", Zeze.Serialize.Helper.encodeJson(_map2));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BMap2Bean1.class))
+            return;
+        _r_.register(meta2_map2);
+        demo.Bean1.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

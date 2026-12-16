@@ -29,6 +29,11 @@ public final class Table2 extends TableX<demo.Module1.Key, demo.Module1.BValue>
     }
 
     @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        demo.Module1.BValue.registerLogs(_r_);
+    }
+
+    @Override
     public boolean isRelationalMapping() {
         return true;
     }

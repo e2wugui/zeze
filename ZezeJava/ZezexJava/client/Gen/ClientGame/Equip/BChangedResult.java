@@ -359,6 +359,14 @@ public final class BChangedResult extends Zeze.Transaction.Bean implements BChan
         _s_.appendInt(_pn_ + "ChangeTag", getChangeTag());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BChangedResult.class))
+            return;
+        _r_.register(meta2_ItemsReplace);
+        _r_.register(meta1_ItemsRemove);
+        ClientGame.Equip.BItem.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

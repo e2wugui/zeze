@@ -27,6 +27,11 @@ public final class tMail extends TableX<Long, demo.Game.BMail>
         return demo.Game.BMail.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        demo.Game.BMail.registerLogs(_r_);
+    }
+
     public static final int VAR_From = 1;
     public static final int VAR_Money = 2;
     public static final int VAR_Items = 3;

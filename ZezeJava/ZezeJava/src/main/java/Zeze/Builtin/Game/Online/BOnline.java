@@ -414,6 +414,13 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _s_.appendString(_pn_ + "UserData", Zeze.Serialize.Helper.encodeJson(_UserData));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BOnline.class))
+            return;
+        _r_.register(meta1_ReliableNotifyMark);
+        _r_.register(dynamicField_UserData);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

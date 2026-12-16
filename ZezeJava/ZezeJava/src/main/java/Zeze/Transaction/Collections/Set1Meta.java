@@ -2,6 +2,7 @@ package Zeze.Transaction.Collections;
 
 import java.util.concurrent.ConcurrentHashMap;
 
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
 import Zeze.Transaction.Bean;
 
@@ -14,7 +15,7 @@ public final class Set1Meta<V> extends Meta1<V> {
 	final SerializeHelper.CodecFuncs<V> valueCodec;
 
 	private Set1Meta(Class<V> valueClass) {
-		super(Bean.hashLog(headHash, valueClass), "LogSet1:" + valueClass.getName());
+		super(Bean.hashLog(headHash, valueClass), "LogSet1:" + boxedName(valueClass));
 		valueCodec = SerializeHelper.createCodec(valueClass);
 	}
 
@@ -25,5 +26,10 @@ public final class Set1Meta<V> extends Meta1<V> {
 				"(equals-without-hashCode misbehaves in hash set; Bean set unsupported by design)", vc);
 			return new Set1Meta<>(vc);
 		});
+	}
+
+	@Override
+	public LogSet1<V> decode(int variableId, IByteBuffer input) {
+		return LogSet1.decode(variableId, this, input);
 	}
 }

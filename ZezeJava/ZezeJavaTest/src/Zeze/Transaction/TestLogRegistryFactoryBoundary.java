@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.function.Consumer;
 
-import Zeze.History.Helper;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Quaternion;
@@ -13,6 +12,7 @@ import Zeze.Serialize.Vector2Int;
 import Zeze.Serialize.Vector3;
 import Zeze.Serialize.Vector3Int;
 import Zeze.Serialize.Vector4;
+import Zeze.Transaction.Collections.BeanKeyMeta;
 import Zeze.Transaction.Logs.LogBeanKeyValue;
 import Zeze.Transaction.Logs.LogIntValue;
 import Zeze.Util.Id128;
@@ -44,13 +44,39 @@ public class TestLogRegistryFactoryBoundary {
 
 	@Test
 	public void duplicateRegistrationKeepsOriginalDecoder() {
-		LogRegistry.register(TYPE_ID, "Value", (id, input) -> new Value(id, input.ReadInt()));
-		LogRegistry.register(TYPE_ID, "Value", (id, input) -> new Value(id, -1));
+		LogRegistry.register(batch -> batch.register(TYPE_ID, "Value", (id, input) -> new Value(id, input.ReadInt())));
+		LogRegistry.register(batch -> batch.register(TYPE_ID, "Value", (id, input) -> new Value(id, -1)));
+		assertThrows(IllegalStateException.class,
+				() -> LogRegistry.register(batch -> batch.register(TYPE_ID, "Different", (id, input) -> new Value(id, -2))));
 		var bb = ByteBuffer.Allocate();
 		bb.WriteInt(7);
 		var decoded = (Value)LogRegistry.decode(TYPE_ID, 2, bb);
 		assertEquals(7, decoded.value);
 		assertEquals(2, decoded.getVariableId());
+	}
+
+	@Test
+	public void conflictingCustomDecoderPreventsPublishingTheBatch() {
+		int fresh = Bean.hash32(getClass().getName() + ".fresh");
+		assertThrows(IllegalStateException.class, () -> LogRegistry.register(batch -> {
+			batch.register(fresh, "Fresh", LogIntValue::decode);
+			batch.register(LogIntValue.TYPE_ID, "Conflict", LogIntValue::decode);
+		}));
+		assertThrows(UnsupportedOperationException.class, () -> LogRegistry.decode(fresh, 1, ByteBuffer.Allocate()));
+		assertThrows(IllegalStateException.class, () -> LogRegistry.register(batch -> {
+			batch.register(fresh, "Fresh", LogIntValue::decode);
+			batch.register(fresh, "Conflict", LogIntValue::decode);
+		}));
+		assertThrows(UnsupportedOperationException.class, () -> LogRegistry.decode(fresh, 1, ByteBuffer.Allocate()));
+	}
+
+	@Test
+	public void reservedFieldLogIdCannotBeRegistered() {
+		int reserved = Bean.hash32("Zeze.Transaction.DynamicFieldLog");
+		LogRegistry.register(batch -> {
+			assertThrows(IllegalArgumentException.class, () -> batch.register(reserved, "Custom", LogIntValue::decode));
+			assertFalse(batch.factories.containsKey(reserved));
+		});
 	}
 
 	@Test
@@ -82,7 +108,7 @@ public class TestLogRegistryFactoryBoundary {
 
 	@Test
 	public void scalarRegistryKeepsProtocolAndReturnsOnlyValues() {
-		Helper.registerLogs();
+
 		assertScalar("bool", "LogBool", bb -> bb.WriteBool(true));
 		assertScalar("byte", "LogByte", bb -> bb.WriteLong(-7));
 		assertScalar("short", "LogShort", bb -> bb.WriteInt(-700));
@@ -103,12 +129,12 @@ public class TestLogRegistryFactoryBoundary {
 
 	@Test
 	public void beanKeyReplayAcceptsValueWithoutTransactionBinding() {
-		Helper.registerLogBeanKey(Id128.class);
+		LogRegistry.register(Zeze.Builtin.GlobalCacheManagerWithRaft.BReduceParam::registerLogs);
 		var bean = new Zeze.Builtin.GlobalCacheManagerWithRaft.BReduceParam();
 		var value = new Id128(7, 1001);
 		var input = ByteBuffer.Allocate();
 		value.encode(input);
-		var meta = Zeze.Transaction.Collections.BeanKeyMeta.get(Id128.class);
+		var meta = BeanKeyMeta.get(Id128.class);
 		var decoded = LogRegistry.decode(meta.logTypeId, 3, input);
 		assertInstanceOf(LogBeanKeyValue.class, decoded);
 		assertFalse(decoded instanceof TransactionLog);

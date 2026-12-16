@@ -29,6 +29,11 @@ public final class tWalkPage extends TableX<Integer, demo.Bean1>
     }
 
     @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        demo.Bean1.registerLogs(_r_);
+    }
+
+    @Override
     public boolean isRelationalMapping() {
         return true;
     }

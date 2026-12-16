@@ -11,7 +11,7 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
 
     private final Zeze.Transaction.DynamicBean _Subclass;
     private static final Zeze.Transaction.DynamicField dynamicField_Subclass
-            = Zeze.Transaction.DynamicField.declare(BFood.class, TYPEID, 14, BFood::getSpecialTypeIdFromBean_14, BFood::createBeanFromSpecialTypeId_14, demo.Bean1.class, demo.Module1.BSimple.class);
+            = Zeze.Transaction.DynamicField.declare(BFood.class, TYPEID, 14, BFood::getSpecialTypeIdFromBean_14, BFood::createBeanFromSpecialTypeId_14);
 
     public static final long DynamicTypeId_Subclass_demo_Bean1 = 1L;
 
@@ -264,6 +264,14 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "Subclass", Zeze.Serialize.Helper.encodeJson(_Subclass));
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BFood.class))
+            return;
+        _r_.register(dynamicField_Subclass);
+        demo.Bean1.registerLogs(_r_);
+        demo.Module1.BSimple.registerLogs(_r_);
     }
 
     @Override

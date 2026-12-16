@@ -236,6 +236,11 @@ public final class BTConditionExploreWorld extends Zeze.Transaction.Bean impleme
         _s_.appendBoolean(_pn_ + "finished", isFinished());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTConditionExploreWorld.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

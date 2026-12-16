@@ -361,6 +361,11 @@ public final class BTokenStatus extends Zeze.Transaction.Bean implements BTokenS
         _s_.appendString(_pn_ + "perfLog", getPerfLog());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTokenStatus.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.Collections.List2Meta;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Collections.LogList2;
 import Zeze.Transaction.Collections.LogMap2;
@@ -14,7 +15,6 @@ import Zeze.Transaction.Collections.LogSortedMap2;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PList2;
 import Zeze.Transaction.Collections.PSortedMap2;
-import Zeze.Transaction.Logs.LogLong;
 import Zeze.Transaction.Logs.LogLongValue;
 import demo.Module1.BValue;
 import harness.Fast;
@@ -27,10 +27,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestMapBeanLogRoundTrip {
-	static {
-		Zeze.Transaction.LogRegistry.register(LogLong.TYPE_ID, "LogLong", LogLong::decode);
-	}
-
 	private static final class Fixture {
 		private final Map<String, BValue> map;
 		private LogBean log;
@@ -172,7 +168,7 @@ public class TestMapBeanLogRoundTrip {
 
 	@SuppressWarnings("unchecked")
 	private static LogList2<BValue> listLog(PList2<BValue> list) {
-		Zeze.History.Helper.registerLogList2(BValue.class);
+		LogRegistry.register(batch -> batch.register(List2Meta.get(BValue.class)));
 		return (LogList2<BValue>)list.createLogBean(null);
 	}
 

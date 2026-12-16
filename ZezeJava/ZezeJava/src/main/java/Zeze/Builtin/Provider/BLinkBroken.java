@@ -378,6 +378,12 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLinkBroken.class))
+            return;
+        Zeze.Builtin.Provider.BUserState.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

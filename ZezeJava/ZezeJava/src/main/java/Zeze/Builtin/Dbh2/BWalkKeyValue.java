@@ -269,6 +269,11 @@ public final class BWalkKeyValue extends Zeze.Transaction.Bean implements BWalkK
         _s_.appendBinary(_pn_ + "Value", getValue());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BWalkKeyValue.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

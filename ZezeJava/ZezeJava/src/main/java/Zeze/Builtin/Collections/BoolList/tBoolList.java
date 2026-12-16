@@ -27,6 +27,11 @@ public final class tBoolList extends TableX<Zeze.Builtin.Collections.BoolList.BK
         return Zeze.Builtin.Collections.BoolList.BValue.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Zeze.Builtin.Collections.BoolList.BValue.registerLogs(_r_);
+    }
+
     public static final int VAR_Item0 = 1;
     public static final int VAR_Item1 = 2;
     public static final int VAR_Item2 = 3;

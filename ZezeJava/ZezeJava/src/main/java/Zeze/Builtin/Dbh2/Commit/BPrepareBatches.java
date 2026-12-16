@@ -246,6 +246,13 @@ public final class BPrepareBatches extends Zeze.Transaction.Bean implements BPre
         _s_.appendString(_pn_ + "Datas", Zeze.Serialize.Helper.encodeJson(_Datas));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BPrepareBatches.class))
+            return;
+        _r_.register(meta2_Datas);
+        Zeze.Builtin.Dbh2.BPrepareBatch.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

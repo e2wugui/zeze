@@ -314,6 +314,11 @@ public final class BProviderInfo extends Zeze.Transaction.Bean implements BProvi
         _s_.appendInt(_pn_ + "ServerId", getServerId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BProviderInfo.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

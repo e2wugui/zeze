@@ -322,6 +322,13 @@ public final class BLinkedMapNode extends Zeze.Transaction.Bean implements BLink
         _s_.appendString(_pn_ + "Values", Zeze.Serialize.Helper.encodeJson(_Values));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLinkedMapNode.class))
+            return;
+        _r_.register(meta1_Values);
+        Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeValue.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

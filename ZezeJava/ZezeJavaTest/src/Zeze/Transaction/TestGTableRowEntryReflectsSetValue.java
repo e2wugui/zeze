@@ -4,7 +4,6 @@ import java.util.ConcurrentModificationException;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.History.Helper;
 import Zeze.Transaction.GTable.GTable1;
 import demo.ModuleGTable.tGTable;
 import harness.Fast;
@@ -105,7 +104,7 @@ public class TestGTableRowEntryReflectsSetValue {
 		app.setSchemas(new demo.Schemas());
 		app.addTable("", new tGTable());
 		app.start();
-		Helper.registerAllTableLogs(app);
+		LogRegistry.registerTables(app);
 		try {
 			var table = (tGTable)requireNonNull(app.getTable("demo_ModuleGTable_tGTable"));
 			assertEquals(Procedure.Success, app.newProcedure(() -> {

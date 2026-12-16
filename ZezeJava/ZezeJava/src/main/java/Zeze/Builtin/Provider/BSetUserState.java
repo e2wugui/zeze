@@ -277,6 +277,12 @@ public final class BSetUserState extends Zeze.Transaction.Bean implements BSetUs
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSetUserState.class))
+            return;
+        Zeze.Builtin.Provider.BUserState.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

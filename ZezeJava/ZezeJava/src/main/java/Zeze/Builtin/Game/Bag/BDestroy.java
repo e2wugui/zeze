@@ -249,6 +249,11 @@ public final class BDestroy extends Zeze.Transaction.Bean implements BDestroyRea
         _s_.appendInt(_pn_ + "Position", getPosition());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BDestroy.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

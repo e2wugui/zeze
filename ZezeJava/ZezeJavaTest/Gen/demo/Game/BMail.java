@@ -376,6 +376,13 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         _s_.appendBoolean(_pn_ + "Claimed", isClaimed());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BMail.class))
+            return;
+        _r_.register(meta2_Items);
+        demo.Game.BItem.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

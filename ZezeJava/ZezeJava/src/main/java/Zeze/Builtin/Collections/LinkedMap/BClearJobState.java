@@ -257,6 +257,11 @@ public final class BClearJobState extends Zeze.Transaction.Bean implements BClea
         _s_.appendString(_pn_ + "LinkedMapName", getLinkedMapName());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BClearJobState.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

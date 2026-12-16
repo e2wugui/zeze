@@ -198,6 +198,11 @@ public final class BCreateRole extends Zeze.Transaction.Bean implements BCreateR
         _s_.appendString(_pn_ + "Name", getName());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BCreateRole.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

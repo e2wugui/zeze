@@ -280,6 +280,11 @@ public final class BModuleRedirectAllHash extends Zeze.Transaction.Bean implemen
         _s_.appendBinary(_pn_ + "Params", getParams());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BModuleRedirectAllHash.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

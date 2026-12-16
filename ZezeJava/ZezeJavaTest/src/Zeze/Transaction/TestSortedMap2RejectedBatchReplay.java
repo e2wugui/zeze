@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
 import java.util.concurrent.atomic.AtomicReference;
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import dynamicred.Demo.Amount;
 import dynamicred.Demo.Order;
@@ -25,8 +24,8 @@ public class TestSortedMap2RejectedBatchReplay {
 				bb.WriteLong(key);
 				return bb;
 			}, ByteBuffer::ReadLong, Order::new, false, null, Long.class, Order.class);
-			Helper.registerLogs();
-			Helper.registerTableLogs(orders);
+
+			LogRegistry.registerTable(orders);
 			var capturedEdit = new AtomicReference<byte[]>();
 			orders.getChangeListenerMap().addListener((key, record) -> {
 				if (key.equals(1L) && record.getState() == Changes.Record.Edit) {

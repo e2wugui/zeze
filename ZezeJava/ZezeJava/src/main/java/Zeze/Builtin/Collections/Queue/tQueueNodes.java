@@ -27,6 +27,11 @@ public final class tQueueNodes extends TableX<Zeze.Builtin.Collections.Queue.BQu
         return Zeze.Builtin.Collections.Queue.BQueueNode.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Zeze.Builtin.Collections.Queue.BQueueNode.registerLogs(_r_);
+    }
+
     public static final int VAR_NextNodeId = 1;
     public static final int VAR_Values = 2;
     public static final int VAR_NextNodeKey = 3;

@@ -9,7 +9,6 @@ import Zeze.Transaction.Collections.LogOneMeta;
 import Zeze.Transaction.Collections.LogSortedMap2;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
-import Zeze.Transaction.Logs.LogLong;
 import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
@@ -36,11 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @Fast
 public class TestStaleBeanChangedFilter {
-	static {
-		// decodeLogBean -> LogRegistry.decode(typeId) 需要 log 工厂（生产路径由模块装载注册）。
-		Zeze.Transaction.LogRegistry.register(LogLong.TYPE_ID, "LogLong", LogLong::decode);
-	}
-
 	// varId=2 是 BValue.long2；伪造"更早事务装入的bean的字段日志"。
 	private static LogBean newBeanLog(BValue bean, long long2) {
 		var logBean = new LogBean(0, bean);
@@ -151,7 +145,7 @@ public class TestStaleBeanChangedFilter {
 
 	@Test
 	public void testLogOneStaleLogBeanFiltered() {
-		Zeze.History.Helper.registerLogOne(BValue.class);
+		LogRegistry.register(batch -> batch.register(LogOneMeta.get(BValue.class)));
 		var parent = new BValue();
 		var staleInner = new BValue(); // 更早事务 setValue 替换掉的旧值
 		var currentInner = new BValue(); // 当前受管值

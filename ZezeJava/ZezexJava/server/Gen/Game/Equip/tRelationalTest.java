@@ -28,6 +28,11 @@ public final class tRelationalTest extends TableX<Long, Game.Equip.BRelational>
     }
 
     @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Game.Equip.BRelational.registerLogs(_r_);
+    }
+
+    @Override
     public boolean isRelationalMapping() {
         return true;
     }

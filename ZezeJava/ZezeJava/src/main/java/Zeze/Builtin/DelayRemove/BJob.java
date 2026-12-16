@@ -262,6 +262,11 @@ public final class BJob extends Zeze.Transaction.Bean implements BJobReadOnly {
         _s_.appendBinary(_pn_ + "JobState", getJobState());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BJob.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -224,6 +224,13 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
         _s_.appendString(_pn_ + "Logins", Zeze.Serialize.Helper.encodeJson(_Logins));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLocals.class))
+            return;
+        _r_.register(meta2_Logins);
+        Zeze.Builtin.Online.BLocal.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

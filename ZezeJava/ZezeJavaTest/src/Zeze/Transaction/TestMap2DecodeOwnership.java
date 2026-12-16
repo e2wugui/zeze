@@ -15,17 +15,12 @@ import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Collections.Map2DeltaTestSupport;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
-import Zeze.Transaction.Logs.LogLong;
 import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestMap2DecodeOwnership {
-	static {
-		Zeze.Transaction.LogRegistry.register(LogLong.TYPE_ID, "LogLong", LogLong::decode);
-	}
-
 	private static byte[] encode(Log log) {
 		var buffer = ByteBuffer.Allocate();
 		log.encode(buffer);

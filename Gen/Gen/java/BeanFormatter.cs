@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Zeze.Gen.Types;
@@ -115,45 +116,42 @@ namespace Zeze.Gen.java
                    $"{type.DynamicParams.CreateBeanFromSpecialTypeId}";
         }
 
-        // 非dynamic集合变量的meta常量化：声明静态meta1/meta2/factory，让Construct（无参/全参构造器）
-        // 走(Meta)/(Factory)构造器，消除每bean实例化的工厂缓存探测（bean表加载/对象池复用热路径）。
-        // 初始化仍走公开工厂——Bean拦截与全局共享缓存语义不变，仅把工厂调用从每实例一次变为
-        // 每类加载一次；同类型元组跨变量/跨bean共享同一meta实例（工厂缓存保证）。
-        // dynamic值集合不在此列（createDynamic*带每bean专属的get/create函数，见GenDynamicSpecialMethod）。
-        // 空行发在声明之后（与字段声明贴成一组），而非之前——与GenDynamicSpecialMethod的约定一致。
-        private void GenCollectionMetaDefine(StreamWriter sw, string prefix, Variable var)
+        // 静态 Meta 供构造器复用。声明时收集注册表达式，避免生成 registerLogs 时再次推导字段名。
+        private void GenCollectionMetaDefine(StreamWriter sw, string prefix, Variable var, List<string> logMetas)
         {
             Type vt = var.VariableType;
             string varName = var.NamePrivate;
-            if (vt is TypeCollection collection) // TypeList/TypeSet
+
+            void GenMapMeta(Type keyType, Type valueType, string family)
+            {
+                string key = BoxingName.GetBoxingName(keyType);
+                string value = BoxingName.GetBoxingName(valueType);
+                string metaClass = family + (valueType.IsNormalBean ? "2Meta" : "1Meta");
+                string meta = $"meta2{varName}";
+                sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.{metaClass}<{key}, {value}> {meta}");
+                sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.{metaClass}.get({key}.class, {value}.class);");
+                sw.WriteLine();
+                logMetas.Add(meta);
+            }
+
+            if (vt is TypeCollection collection)
             {
                 string value = BoxingName.GetBoxingName(collection.ValueType);
                 string metaClass = vt is TypeSet ? "Set1Meta"
                         : collection.ValueType.IsNormalBean ? "List2Meta" : "List1Meta";
-                sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.{metaClass}<{value}> meta1{varName}");
+                string meta = $"meta1{varName}";
+                sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.{metaClass}<{value}> {meta}");
                 sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.{metaClass}.get({value}.class);");
                 sw.WriteLine();
+                logMetas.Add(meta);
             }
             else if (vt is TypeMap map)
-            {
-                string key = BoxingName.GetBoxingName(map.KeyType);
-                string value = BoxingName.GetBoxingName(map.ValueType);
-                string metaClass = map.ValueType.IsNormalBean ? "Map2Meta" : "Map1Meta";
-                sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.{metaClass}<{key}, {value}> meta2{varName}");
-                sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.{metaClass}.get({key}.class, {value}.class);");
-                sw.WriteLine();
-            }
+                GenMapMeta(map.KeyType, map.ValueType, "Map");
             else if (vt is TypeSortedMap sortedMap)
-            {
-                string key = BoxingName.GetBoxingName(sortedMap.KeyType);
-                string value = BoxingName.GetBoxingName(sortedMap.ValueType);
-                string metaClass = sortedMap.ValueType.IsNormalBean ? "SortedMap2Meta" : "SortedMap1Meta";
-                sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.{metaClass}<{key}, {value}> meta2{varName}");
-                sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.{metaClass}.get({key}.class, {value}.class);");
-                sw.WriteLine();
-            }
+                GenMapMeta(sortedMap.KeyType, sortedMap.ValueType, "SortedMap");
             else if (vt is TypeGTable gtable)
             {
+                string factory = $"factory{varName}";
                 if (gtable.ValueType is TypeDynamic)
                     throw new Exception("gtable dynamic must go GenDynamicSpecialMethod (dispatch bug?): " + varName);
                 string rowKey = BoxingName.GetBoxingName(gtable.RowKeyType);
@@ -161,17 +159,19 @@ namespace Zeze.Gen.java
                 string value = BoxingName.GetBoxingName(gtable.ValueType);
                 if (gtable.ValueType.IsNormalBean)
                 {
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.GTable.GTable2.Factory<{rowKey}, {colKey}, {value}, {value}ReadOnly> factory{varName}");
+                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.GTable.GTable2.Factory<{rowKey}, {colKey}, {value}, {value}ReadOnly> {factory}");
                     sw.WriteLine($"{prefix}        = Zeze.Transaction.GTable.GTable2.getFactory({rowKey}.class, {colKey}.class, {value}.class);");
                 }
                 else
                 {
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.GTable.GTable1.Factory<{rowKey}, {colKey}, {value}> factory{varName}");
+                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.GTable.GTable1.Factory<{rowKey}, {colKey}, {value}> {factory}");
                     sw.WriteLine($"{prefix}        = Zeze.Transaction.GTable.GTable1.getFactory({rowKey}.class, {colKey}.class, {value}.class);");
                 }
                 sw.WriteLine();
+                logMetas.Add($"{factory}.getPmapMeta()");
+                logMetas.Add($"{factory}.getBmapMeta()");
             }
-            else if (vt is Bean) // collOne字段（普通bean变量），宿主CollOne走meta构造器
+            else if (vt is Bean) // CollOne 构造需要 Meta，子 Bean 在 enter 时注册自己的 LogOne。
             {
                 string value = TypeName.GetName(vt);
                 sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.LogOneMeta<{value}> meta1{varName}");
@@ -180,13 +180,13 @@ namespace Zeze.Gen.java
             }
         }
 
-        private void GenDynamicSpecialMethod(StreamWriter sw, string prefix, Variable var, TypeDynamic type)
+        private void GenDynamicSpecialMethod(StreamWriter sw, string prefix, Variable var, TypeDynamic type, List<string> logMetas)
         {
             var field = $"dynamicField{var.NamePrivate}";
-            var dependencies = string.Concat(type.RealBeans.Values.Select(b => b.FullName).Distinct()
-                .Select(name => $", {name}.class"));
+            // 动态集合（含 GTable 两层）的解码器只随字段注册。
+            logMetas.Add(field);
             sw.WriteLine($"{prefix}private static final Zeze.Transaction.DynamicField {field}");
-            sw.WriteLine($"{prefix}        = Zeze.Transaction.DynamicField.declare({bean.Name}.class, TYPEID, {var.Id}, {GetAndCreateDynamicBean(bean.Name, var.Id, type)}{dependencies});");
+            sw.WriteLine($"{prefix}        = Zeze.Transaction.DynamicField.declare({bean.Name}.class, TYPEID, {var.Id}, {GetAndCreateDynamicBean(bean.Name, var.Id, type)});");
             if (var.VariableType is TypeDynamic)
             {
                 foreach (var real in type.RealBeans)
@@ -299,6 +299,7 @@ namespace Zeze.Gen.java
             }
 
             // declare variables
+            var logMetas = new List<string>();
             bool addBlankLine = false;
             foreach (Variable v in bean.Variables)
             {
@@ -336,25 +337,25 @@ namespace Zeze.Gen.java
                 }
                 */
                 addBlankLine = false;
-                if (vt is TypeDynamic dy0)
-                    GenDynamicSpecialMethod(sw, "    ", v, dy0);
-                else if (vt is TypeMap map && map.ValueType is TypeDynamic dy1)
-                    GenDynamicSpecialMethod(sw, "    ", v, dy1);
-                else if (vt is TypeSortedMap smap && smap.ValueType is TypeDynamic dy3)
-                    GenDynamicSpecialMethod(sw, "    ", v, dy3);
-                else if (vt is TypeCollection coll && coll.ValueType is TypeDynamic dy2)
-                    GenDynamicSpecialMethod(sw, "    ", v, dy2);
-                else if (vt is TypeGTable gt && gt.ValueType is TypeDynamic dyG)
-                    GenDynamicSpecialMethod(sw, "    ", v, dyG);
+                var valueType = vt switch
+                {
+                    TypeMap map => map.ValueType,
+                    TypeSortedMap sorted => sorted.ValueType,
+                    TypeCollection coll => coll.ValueType,
+                    TypeGTable grid => grid.ValueType,
+                    _ => vt
+                };
+                if (valueType is TypeDynamic dynamicType)
+                    GenDynamicSpecialMethod(sw, "    ", v, dynamicType, logMetas);
                 else if (vt is TypeCollection or TypeMap or TypeSortedMap or TypeGTable or Bean)
-                    GenCollectionMetaDefine(sw, "    ", v);
+                    GenCollectionMetaDefine(sw, "    ", v, logMetas);
                 else
                     addBlankLine = true;
             }
             if (addBlankLine)
                 sw.WriteLine();
 
-            Property.Make(bean, sw, "    ");
+            Property.Make(bean, sw, "    ", logMetas);
             Construct.Make(bean, sw, "    ");
             Reset.Make(bean, sw, "    ", false, bean.Base == "");
             Assign.Make(bean, sw, "    ", project, bean.Base == "");
@@ -395,7 +396,35 @@ namespace Zeze.Gen.java
             FollowerApply.Make(bean, sw, "    ");
             DecodeResultSet.Make(bean, sw, "    ");
             EncodeSQLStatement.Make(bean, sw, "    ");
+            GenLogSchema(sw, logMetas);
             GenVariables(bean, sw, "    ");
+        }
+
+        // 只声明直接依赖，注册上下文负责处理递归和跨表共享。
+        private void GenLogSchema(StreamWriter sw, List<string> logMetas)
+        {
+            sw.WriteLine();
+            sw.WriteLine("    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {");
+            sw.WriteLine($"        if (!_r_.enter({bean.Name}.class))");
+            sw.WriteLine("            return;");
+            foreach (var meta in logMetas)
+                sw.WriteLine($"        _r_.register({meta});");
+            var dependencies = new HashSet<Type>();
+            foreach (var v in bean.Variables)
+                v.VariableType.DependsIncludesNoRecursive(dependencies);
+            foreach (var dep in dependencies.OfType<Bean>().Where(t => t != bean)
+                         .OrderBy(t => TypeName.GetName(t), StringComparer.Ordinal))
+                WriteLogDependency(sw, dep);
+            sw.WriteLine("    }");
+        }
+
+        internal static void WriteLogDependency(StreamWriter sw, Bean type)
+        {
+            var name = TypeName.GetName(type);
+            if (type is External)
+                sw.WriteLine($"        _r_.includeBean({name}.class);");
+            else
+                sw.WriteLine($"        {name}.registerLogs(_r_);");
         }
 
         public void GenVariables(Bean bean, StreamWriter sw, string prefix)
@@ -442,9 +471,7 @@ namespace Zeze.Gen.java
                     }
                     else if (vType is TypeDynamic dynamic)
                     {
-                        // dynamic 变量的 value 携带允许 bean 集全名（逗号分隔），供日志工厂注册使用
-                        // 依赖它遍历仅经 dynamic 可达的 bean 注册回放日志工厂——元数据缺失时
-                        // 该类 bean 的集合日志 typeId 永不注册，回放解码抛 unknown log typeId。
+                        // 保留 variables() 的动态类型名称列表，供字段元信息查询使用。
                         value = string.Join(",", dynamic.RealBeans.Values.Select(b => b.FullName));
                     }
                     sw.WriteLine($"{prefix}    _v_.add(new Zeze.Transaction.VariableMeta({v.Id}, \"{v.Name}\", \"{type}\", \"{key}\", \"{value}\"));");

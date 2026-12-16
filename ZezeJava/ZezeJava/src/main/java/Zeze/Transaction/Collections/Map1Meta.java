@@ -2,6 +2,7 @@ package Zeze.Transaction.Collections;
 
 import java.util.concurrent.ConcurrentHashMap;
 
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
 import Zeze.Transaction.Bean;
 
@@ -34,5 +35,10 @@ public final class Map1Meta<K, V> extends Meta2<K, V> {
 		}
 		//noinspection unchecked
 		return (Map1Meta<K, V>)meta;
+	}
+
+	@Override
+	public LogMap1<K, V> decode(int variableId, IByteBuffer input) {
+		return LogMap1.decode(variableId, this, input);
 	}
 }

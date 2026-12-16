@@ -465,6 +465,12 @@ public final class BTransmitSimpleTimer extends Zeze.Transaction.Bean implements
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTransmitSimpleTimer.class))
+            return;
+        Zeze.Builtin.Timer.BSimpleTimer.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

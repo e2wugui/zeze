@@ -382,6 +382,11 @@ public final class BLinkedMap extends Zeze.Transaction.Bean implements BLinkedMa
         _s_.appendLong(_pn_ + "SerialNo", getSerialNo());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLinkedMap.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

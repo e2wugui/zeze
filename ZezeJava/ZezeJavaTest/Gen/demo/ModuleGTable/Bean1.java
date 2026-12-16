@@ -210,6 +210,11 @@ public final class Bean1 extends Zeze.Transaction.Bean implements Bean1ReadOnly 
         _s_.appendInt(_pn_ + "IntVar", getIntVar());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(Bean1.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

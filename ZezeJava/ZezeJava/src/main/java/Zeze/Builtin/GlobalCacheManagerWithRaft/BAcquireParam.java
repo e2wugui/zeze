@@ -251,6 +251,11 @@ public final class BAcquireParam extends Zeze.Transaction.Bean implements BAcqui
         _s_.appendInt(_pn_ + "State", getState());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BAcquireParam.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

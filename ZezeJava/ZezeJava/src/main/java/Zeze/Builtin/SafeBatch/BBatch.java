@@ -524,6 +524,11 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _s_.appendInt(_pn_ + "Worker", getWorker());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBatch.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -373,6 +373,11 @@ public final class BKick extends Zeze.Transaction.Bean implements BKickReadOnly 
         _s_.appendInt(_pn_ + "control", getControl());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BKick.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

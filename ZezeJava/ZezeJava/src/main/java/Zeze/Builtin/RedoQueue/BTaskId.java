@@ -198,6 +198,11 @@ public final class BTaskId extends Zeze.Transaction.Bean implements BTaskIdReadO
         _s_.appendLong(_pn_ + "TaskId", getTaskId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTaskId.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

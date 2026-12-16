@@ -1,6 +1,7 @@
 package Zeze.Transaction.Collections;
 
 import Zeze.Transaction.Bean;
+import Zeze.Util.Reflect;
 
 /**
  * 单值类型日志的公共元数据。各家族定义自己的线上类型号。
@@ -10,13 +11,28 @@ import Zeze.Transaction.Bean;
  *   <li>{@link LogOneMeta} 和 {@link BeanKeyMeta} 分别提供单个 Bean 和 BeanKey 的解码工厂。</li>
  * </ul>
  */
-public sealed abstract class Meta1<V> permits BeanKeyMeta, List1Meta, List2Meta, LogOneMeta, Set1Meta {
+public sealed abstract class Meta1<V> implements LogMeta permits BeanKeyMeta, List1Meta, List2Meta, LogOneMeta, Set1Meta {
 	public final int logTypeId;
 	public final String name;
 
 	Meta1(int logTypeId, String name) {
 		this.logTypeId = logTypeId;
 		this.name = name;
+	}
+
+	@Override
+	public final int logTypeId() {
+		return logTypeId;
+	}
+
+	@Override
+	public final String logTypeName() {
+		return name;
+	}
+
+	// hashLog 将基本类型和装箱类型视为同一类型，注册时比较的名称也必须一致。
+	static String boxedName(Class<?> type) {
+		return Reflect.boxedClass(type).getName();
 	}
 
 	// 写入缓存前拒绝 Bean 值，拒绝原因由各家族提供。

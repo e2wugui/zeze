@@ -231,6 +231,13 @@ public final class BRegisterResult extends Zeze.Transaction.Bean implements BReg
         _s_.appendString(_pn_ + "Dbh2Configs", Zeze.Serialize.Helper.encodeJson(_Dbh2Configs));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BRegisterResult.class))
+            return;
+        _r_.register(meta1_Dbh2Configs);
+        Zeze.Builtin.Dbh2.Master.BDbh2Config.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

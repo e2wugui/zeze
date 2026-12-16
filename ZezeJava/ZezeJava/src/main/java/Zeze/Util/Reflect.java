@@ -222,4 +222,10 @@ public class Reflect {
 	public static @Nullable Class<?> getBoxClass(Class<?> primitiveClass) {
 		return boxClassMap.get(primitiveClass);
 	}
+
+	/** 与日志类型号保持一致，基本类型和对应的装箱类型共用一个缓存键。 */
+	@SuppressWarnings("unchecked")
+	public static <T> Class<T> boxedClass(Class<T> type) {
+		return type.isPrimitive() ? (Class<T>)boxClassMap.getOrDefault(type, type) : type;
+	}
 }

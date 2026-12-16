@@ -393,6 +393,11 @@ public final class BQueueTask extends Zeze.Transaction.Bean implements BQueueTas
         _s_.appendLong(_pn_ + "PrevTaskId", getPrevTaskId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BQueueTask.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

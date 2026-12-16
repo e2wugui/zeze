@@ -3,7 +3,9 @@ package Zeze.Transaction;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
+import Zeze.Builtin.AutoKey.BSeedKey;
 import Zeze.Transaction.Collections.BeanKeyMeta;
 import Zeze.Transaction.Collections.List1Meta;
 import Zeze.Transaction.Collections.List2Meta;
@@ -11,6 +13,7 @@ import Zeze.Transaction.Collections.LogList1;
 import Zeze.Transaction.Collections.LogList2;
 import Zeze.Transaction.Collections.LogMap1;
 import Zeze.Transaction.Collections.LogMap2;
+import Zeze.Transaction.Collections.LogMeta;
 import Zeze.Transaction.Collections.LogOneMeta;
 import Zeze.Transaction.Collections.LogSet1;
 import Zeze.Transaction.Collections.LogSortedMap1;
@@ -68,9 +71,24 @@ public class TestMetaFamilyStructure {
 	@Test
 	public void testMetaFamiliesAreSealed() {
 		var beanValueMapMeta = Map2Meta.class.getSuperclass();
+		assertPermits(LogMeta.class, Meta1.class, Meta2.class);
 		assertPermits(Meta1.class, BeanKeyMeta.class, List1Meta.class, List2Meta.class, LogOneMeta.class, Set1Meta.class);
 		assertPermits(Meta2.class, Map1Meta.class, SortedMap1Meta.class, beanValueMapMeta);
 		assertPermits(beanValueMapMeta, Map2Meta.class, SortedMap2Meta.class);
+	}
+
+	@Test
+	public void eachFamilyRegistersItsMetaAsDecoder() {
+		var batch = new LogRegistration();
+		for (LogMeta meta : List.of(BeanKeyMeta.get(BSeedKey.class), LogOneMeta.get(BValue.class),
+				List1Meta.get(Long.class), List2Meta.get(BValue.class), Set1Meta.get(String.class),
+				Map1Meta.get(Long.class, String.class), Map2Meta.get(Long.class, BValue.class),
+				SortedMap1Meta.get(Long.class, String.class), SortedMap2Meta.get(Long.class, BValue.class))) {
+			batch.register(meta);
+			var factory = batch.factories.get(meta.logTypeId());
+			Assertions.assertEquals(meta.logTypeName(), factory.typeName());
+			Assertions.assertSame(meta, factory.decoder());
+		}
 	}
 
 	@Test

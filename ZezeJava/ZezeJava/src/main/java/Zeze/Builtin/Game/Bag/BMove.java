@@ -341,6 +341,11 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
         _s_.appendInt(_pn_ + "number", getNumber());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BMove.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

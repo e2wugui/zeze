@@ -295,6 +295,11 @@ public final class BTransmitCancelRoleTimer extends Zeze.Transaction.Bean implem
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTransmitCancelRoleTimer.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

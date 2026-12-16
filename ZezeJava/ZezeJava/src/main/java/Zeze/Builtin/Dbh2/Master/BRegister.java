@@ -314,6 +314,11 @@ public final class BRegister extends Zeze.Transaction.Bean implements BRegisterR
         _s_.appendInt(_pn_ + "BucketCount", getBucketCount());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BRegister.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

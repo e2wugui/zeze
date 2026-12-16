@@ -400,6 +400,12 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BPrepareBatch.class))
+            return;
+        Zeze.Builtin.Dbh2.BBatch.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

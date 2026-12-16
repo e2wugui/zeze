@@ -227,6 +227,12 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(ExternalKeyDefaults.class))
+            return;
+        _r_.register(meta_KeyValue);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

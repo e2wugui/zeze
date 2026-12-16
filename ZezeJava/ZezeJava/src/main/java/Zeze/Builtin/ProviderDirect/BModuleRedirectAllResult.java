@@ -501,6 +501,13 @@ public final class BModuleRedirectAllResult extends Zeze.Transaction.Bean implem
         _s_.appendString(_pn_ + "Hashes", Zeze.Serialize.Helper.encodeJson(_Hashes));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BModuleRedirectAllResult.class))
+            return;
+        _r_.register(meta2_Hashes);
+        Zeze.Builtin.ProviderDirect.BModuleRedirectAllHash.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

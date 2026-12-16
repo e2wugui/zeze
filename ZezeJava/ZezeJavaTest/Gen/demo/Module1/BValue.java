@@ -38,7 +38,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private byte _byte13; // com aa
     private final Zeze.Transaction.DynamicBean _dynamic14;
     private static final Zeze.Transaction.DynamicField dynamicField_dynamic14
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 14, BValue::getSpecialTypeIdFromBean_14, BValue::createBeanFromSpecialTypeId_14, demo.Bean1.class, demo.Module1.BSimple.class, demo.Module1.BItem.class);
+            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 14, BValue::getSpecialTypeIdFromBean_14, BValue::createBeanFromSpecialTypeId_14);
 
     public static final long DynamicTypeId_Dynamic14_demo_Bean1 = 1L;
 
@@ -115,7 +115,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.Collections.PMap2<demo.Module1.Key, Zeze.Transaction.DynamicBean> _map26;
     private static final Zeze.Transaction.DynamicField dynamicField_map26
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 26, BValue::getSpecialTypeIdFromBean_26, BValue::createBeanFromSpecialTypeId_26, demo.Module1.BSimple.class);
+            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 26, BValue::getSpecialTypeIdFromBean_26, BValue::createBeanFromSpecialTypeId_26);
     private static final Zeze.Transaction.Collections.Map2Meta<demo.Module1.Key, Zeze.Transaction.DynamicBean> meta2_map26
             = Zeze.Transaction.Collections.Map2Meta.createDynamic(demo.Module1.Key.class, dynamicField_map26);
 
@@ -142,7 +142,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.DynamicBean _dynamic27;
     private static final Zeze.Transaction.DynamicField dynamicField_dynamic27
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 27, BValue::getSpecialTypeIdFromBean_27, BValue::createBeanFromSpecialTypeId_27, demo.Module1.BSimple.class);
+            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 27, BValue::getSpecialTypeIdFromBean_27, BValue::createBeanFromSpecialTypeId_27);
 
     public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
 
@@ -226,7 +226,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> _list43;
     private static final Zeze.Transaction.DynamicField dynamicField_list43
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 43, BValue::getSpecialTypeIdFromBean_43, BValue::createBeanFromSpecialTypeId_43, demo.Module1.BSimple.class);
+            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 43, BValue::getSpecialTypeIdFromBean_43, BValue::createBeanFromSpecialTypeId_43);
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1_list43
             = Zeze.Transaction.Collections.List2Meta.createDynamic(dynamicField_list43);
 
@@ -3600,6 +3600,45 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _s_.appendString(_pn_ + "sortedmap2", Zeze.Serialize.Helper.encodeJson(_sortedmap2));
         _s_.appendLong(_pn_ + "version", getVersion());
         _s_.appendString(_pn_ + "LongList", Zeze.Serialize.Helper.encodeJson(_LongList));
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BValue.class))
+            return;
+        _r_.register(meta1_list9);
+        _r_.register(meta1_set10);
+        _r_.register(meta2_map11);
+        _r_.register(dynamicField_dynamic14);
+        _r_.register(meta2_map15);
+        _r_.register(meta2_map16);
+        _r_.register(dynamicField_dynamic23);
+        _r_.register(meta1_listVector2Int);
+        _r_.register(meta2_map25);
+        _r_.register(dynamicField_map26);
+        _r_.register(dynamicField_dynamic27);
+        _r_.register(meta1_array29);
+        _r_.register(meta1_list30);
+        _r_.register(meta1_list31);
+        _r_.register(meta1_list32);
+        _r_.register(meta1_list33);
+        _r_.register(meta1_list34);
+        _r_.register(meta1_list35);
+        _r_.register(meta1_list36);
+        _r_.register(meta1_list37);
+        _r_.register(meta1_set38);
+        _r_.register(meta1_set39);
+        _r_.register(meta2_map40);
+        _r_.register(meta2_map41);
+        _r_.register(meta2_map42Recursive);
+        _r_.register(dynamicField_list43);
+        _r_.register(meta2_sortedmap1);
+        _r_.register(meta2_sortedmap2);
+        _r_.register(meta1_LongList);
+        _r_.register(meta_key28);
+        demo.Bean1.registerLogs(_r_);
+        demo.Module1.BItem.registerLogs(_r_);
+        demo.Module1.BSimple.registerLogs(_r_);
+        demo.Module2.BValue.registerLogs(_r_);
     }
 
     @Override

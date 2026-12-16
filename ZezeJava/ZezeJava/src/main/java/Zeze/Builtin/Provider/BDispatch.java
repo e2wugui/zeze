@@ -525,6 +525,11 @@ public final class BDispatch extends Zeze.Transaction.Bean implements BDispatchR
         _s_.appendString(_pn_ + "onlineSetName", getOnlineSetName());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BDispatch.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

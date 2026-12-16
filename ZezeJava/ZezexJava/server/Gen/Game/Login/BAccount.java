@@ -276,6 +276,12 @@ public final class BAccount extends Zeze.Transaction.Bean implements BAccountRea
         _s_.appendLong(_pn_ + "LastLoginRoleId", getLastLoginRoleId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BAccount.class))
+            return;
+        _r_.register(meta1_Roles);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

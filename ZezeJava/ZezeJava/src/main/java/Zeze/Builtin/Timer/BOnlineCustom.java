@@ -204,6 +204,12 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
         _s_.appendString(_pn_ + "CustomData", Zeze.Serialize.Helper.encodeJson(_CustomData));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BOnlineCustom.class))
+            return;
+        _r_.register(dynamicField_CustomData);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

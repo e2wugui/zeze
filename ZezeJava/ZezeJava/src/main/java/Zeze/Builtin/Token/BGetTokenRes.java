@@ -367,6 +367,11 @@ public final class BGetTokenRes extends Zeze.Transaction.Bean implements BGetTok
         _s_.appendString(_pn_ + "addr", getAddr());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BGetTokenRes.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

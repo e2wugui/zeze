@@ -17,7 +17,6 @@ import harness.FastServerIds;
 public final class Map2TestSupport {
 	@SuppressWarnings("unchecked")
 	public static <L extends Log> L decode(L template, Zeze.Serialize.IByteBuffer input) {
-		Zeze.History.Helper.registerLogs();
 		if (template instanceof LogSortedMap2<?, ?> || template instanceof Zeze.Transaction.Collections.LogSortedMap1<?, ?>)
 			return (L)Zeze.Transaction.Collections.Map2DeltaTestSupport.decodeSorted((LogBean)template, input);
 		return (L)LogRegistry.decode(template.getTypeId(), template.getVariableId(), input);
@@ -53,13 +52,13 @@ public final class Map2TestSupport {
 
 	/** Unbound wire node with the exact metadata used by this map, including GTable factories. */
 	public static <K, V extends Bean> LogMap2<K, V> wireLog(PMap2<K, V> map) {
-		Zeze.History.Helper.registerLogMap2Meta(map.getMeta());
+		LogRegistry.register(batch -> batch.register(map.getMeta()));
 		return new LogMap2<>(map.variableId(), null, map.getMeta(), null);
 	}
 
 	/** Keep the configured comparator; the wire format does not carry it. */
 	public static <K extends Comparable<K>, V extends Bean> LogSortedMap2<K, V> wireLog(PSortedMap2<K, V> map) {
-		Zeze.History.Helper.registerLogSortedMap2Meta(map.getMeta());
+		LogRegistry.register(batch -> batch.register(map.getMeta()));
 		return new LogSortedMap2<>(map.variableId(), null, map.comparator(), map.getMeta(), null);
 	}
 

@@ -198,6 +198,11 @@ public final class BReportLogin extends Zeze.Transaction.Bean implements BReport
         _s_.appendLong(_pn_ + "RoleId", getRoleId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BReportLogin.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

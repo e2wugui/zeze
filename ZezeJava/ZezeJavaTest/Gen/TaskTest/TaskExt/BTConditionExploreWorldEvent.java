@@ -191,6 +191,11 @@ public final class BTConditionExploreWorldEvent extends Zeze.Transaction.Bean im
         _s_.appendDouble(_pn_ + "exploreRate", getExploreRate());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTConditionExploreWorldEvent.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

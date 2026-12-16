@@ -244,6 +244,11 @@ public final class BIndex extends Zeze.Transaction.Bean implements BIndexReadOnl
         _s_.appendLong(_pn_ + "NodeId", getNodeId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BIndex.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

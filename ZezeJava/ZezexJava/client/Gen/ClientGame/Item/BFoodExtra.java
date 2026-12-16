@@ -198,6 +198,11 @@ public final class BFoodExtra extends Zeze.Transaction.Bean implements BFoodExtr
         _s_.appendInt(_pn_ + "Ammount", getAmmount());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BFoodExtra.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

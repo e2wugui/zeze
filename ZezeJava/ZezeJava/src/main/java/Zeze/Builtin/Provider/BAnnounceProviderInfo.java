@@ -464,6 +464,11 @@ public final class BAnnounceProviderInfo extends Zeze.Transaction.Bean implement
         _s_.appendBoolean(_pn_ + "DisableChoice", isDisableChoice());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BAnnounceProviderInfo.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

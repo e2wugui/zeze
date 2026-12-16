@@ -276,6 +276,11 @@ public final class BSetInUse extends Zeze.Transaction.Bean implements BSetInUseR
         _s_.appendString(_pn_ + "Global", getGlobal());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSetInUse.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

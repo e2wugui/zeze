@@ -28,6 +28,11 @@ public final class tfighters extends TableX<Game.Fight.BFighterId, Game.Fight.BF
         return Game.Fight.BFighter.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Game.Fight.BFighter.registerLogs(_r_);
+    }
+
     public static final int VAR_Attack = 1;
     public static final int VAR_Defence = 2;
 

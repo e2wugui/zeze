@@ -261,6 +261,11 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
         _s_.appendBinary(_pn_ + "Value", getValue());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BGetResult.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

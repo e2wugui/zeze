@@ -215,6 +215,13 @@ public final class BJobs extends Zeze.Transaction.Bean implements BJobsReadOnly 
         _s_.appendString(_pn_ + "Jobs", Zeze.Serialize.Helper.encodeJson(_Jobs));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BJobs.class))
+            return;
+        _r_.register(meta2_Jobs);
+        Zeze.Builtin.DelayRemove.BJob.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

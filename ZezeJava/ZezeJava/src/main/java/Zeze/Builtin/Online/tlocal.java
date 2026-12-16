@@ -28,6 +28,11 @@ public final class tlocal extends TableX<String, Zeze.Builtin.Online.BLocals>
     }
 
     @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Zeze.Builtin.Online.BLocals.registerLogs(_r_);
+    }
+
+    @Override
     public boolean isMemory() {
         return true;
     }

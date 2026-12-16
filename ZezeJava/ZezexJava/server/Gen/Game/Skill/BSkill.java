@@ -12,7 +12,7 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
     private int _Id;
     private final Zeze.Transaction.DynamicBean _Extra;
     private static final Zeze.Transaction.DynamicField dynamicField_Extra
-            = Zeze.Transaction.DynamicField.declare(BSkill.class, TYPEID, 2, BSkill::getSpecialTypeIdFromBean_2, BSkill::createBeanFromSpecialTypeId_2, Game.Skill.BSkillAttackExtra.class);
+            = Zeze.Transaction.DynamicField.declare(BSkill.class, TYPEID, 2, BSkill::getSpecialTypeIdFromBean_2, BSkill::createBeanFromSpecialTypeId_2);
 
     public static final long DynamicTypeId_Extra_Game_Skill_BSkillAttackExtra = 5301582953788202231L;
 
@@ -290,6 +290,13 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendInt(_pn_ + "Id", getId());
         _s_.appendString(_pn_ + "Extra", Zeze.Serialize.Helper.encodeJson(_Extra));
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSkill.class))
+            return;
+        _r_.register(dynamicField_Extra);
+        Game.Skill.BSkillAttackExtra.registerLogs(_r_);
     }
 
     @Override

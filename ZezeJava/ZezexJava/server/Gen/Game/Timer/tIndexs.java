@@ -28,6 +28,11 @@ public final class tIndexs extends TableX<Long, Game.Timer.BIndex>
         return Game.Timer.BIndex.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Game.Timer.BIndex.registerLogs(_r_);
+    }
+
     public static final int VAR_ServerId = 1;
     public static final int VAR_NodeId = 2;
 

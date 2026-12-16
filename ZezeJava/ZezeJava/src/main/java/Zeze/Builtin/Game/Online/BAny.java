@@ -203,6 +203,12 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
         _s_.appendString(_pn_ + "Any", Zeze.Serialize.Helper.encodeJson(_Any));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BAny.class))
+            return;
+        _r_.register(dynamicField_Any);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

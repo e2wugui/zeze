@@ -198,6 +198,11 @@ public final class BRelational extends Zeze.Transaction.Bean implements BRelatio
         _s_.appendLong(_pn_ + "Id", getId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BRelational.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

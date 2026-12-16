@@ -384,6 +384,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _s_.appendString(_pn_ + "psortedmap", Zeze.Serialize.Helper.encodeJson(_psortedmap));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BValue.class))
+            return;
+        _r_.register(meta1_plist);
+        _r_.register(meta2_psortedmap);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

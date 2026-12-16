@@ -28,6 +28,11 @@ public final class trolename extends TableX<String, Game.Login.BRoleId>
         return Game.Login.BRoleId.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Game.Login.BRoleId.registerLogs(_r_);
+    }
+
     public static final int VAR_Id = 1;
 
     @Override

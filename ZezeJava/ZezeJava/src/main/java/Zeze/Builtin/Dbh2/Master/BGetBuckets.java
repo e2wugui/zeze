@@ -267,6 +267,11 @@ public final class BGetBuckets extends Zeze.Transaction.Bean implements BGetBuck
         _s_.appendString(_pn_ + "Table", getTable());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BGetBuckets.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -1,8 +1,8 @@
 package Zeze.Transaction;
 
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongFunction;
 import java.util.function.ToLongFunction;
@@ -11,7 +11,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
-/** 生成字段与 增量日志解码共用的动态字段描述符。 */
+/** 生成字段与增量日志解码共用的动态字段描述符。 */
 public final class DynamicField {
 	record Id(long ownerSchemaId, int fieldId) {
 		static Id decode(IByteBuffer bb) {
@@ -19,43 +19,36 @@ public final class DynamicField {
 		}
 	}
 
-	private static final ClassValue<Map<Integer, DynamicField>> declarations = new ClassValue<>() {
+	private static final ClassValue<Set<Integer>> declaredIds = new ClassValue<>() {
 		@Override
-		protected Map<Integer, DynamicField> computeValue(Class<?> type) {
-			return new ConcurrentHashMap<>();
+		protected Set<Integer> computeValue(Class<?> type) {
+			return ConcurrentHashMap.newKeySet();
 		}
 	};
 
 	final Id id;
 	final ToLongFunction<? super Bean> get;
 	final LongFunction<@Nullable Bean> create;
-	final Class<?>[] dependencies;
 	private final Map<Integer, LogRegistry.LogDecoder> decoders = new HashMap<>();
 	private boolean sealed;
 
 	private DynamicField(long ownerSchemaId, int fieldId, ToLongFunction<? super Bean> get,
-						 LongFunction<@Nullable Bean> create, Class<?>... dependencies) {
+						 LongFunction<@Nullable Bean> create) {
 		id = new Id(ownerSchemaId, fieldId);
 		this.get = get;
 		this.create = create;
-		this.dependencies = dependencies.clone();
 	}
 
-	/** 由生成类的静态字段初始化器调用。 */
+	/** 声明字段的类型映射。所属 Bean 在 registerLogs 中显式注册字段和允许的 Bean 类型。 */
 	public static DynamicField declare(Class<? extends Bean> owner, long ownerSchemaId, int fieldId,
-									   ToLongFunction<? super Bean> get, LongFunction<@Nullable Bean> create,
-									   Class<?>... dependencies) {
-		var field = new DynamicField(ownerSchemaId, fieldId, get, create, dependencies);
-		if (declarations.get(owner).putIfAbsent(fieldId, field) != null)
+									   ToLongFunction<? super Bean> get, LongFunction<@Nullable Bean> create) {
+		var field = new DynamicField(ownerSchemaId, fieldId, get, create);
+		if (!declaredIds.get(owner).add(fieldId))
 			throw new IllegalStateException("duplicate dynamic field " + field.id);
 		return field;
 	}
 
-	static Collection<DynamicField> declaredFields(Class<?> owner) {
-		return declarations.get(owner).values();
-	}
-
-	/** 集合 Meta 须在 日志工厂注册前绑定解码器。 */
+	/** 集合 Meta 须在日志工厂注册前绑定解码器。 */
 	public synchronized void bindLog(int typeId, LogRegistry.LogDecoder decoder) {
 		if (sealed || decoders.putIfAbsent(typeId, decoder) != null)
 			throw new IllegalStateException("cannot bind dynamic log " + id + ", typeId=" + typeId);

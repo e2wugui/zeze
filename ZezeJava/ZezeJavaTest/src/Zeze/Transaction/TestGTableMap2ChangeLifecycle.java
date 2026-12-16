@@ -8,14 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogMap2;
 import Zeze.Transaction.GTable.BeanMap1;
 import Zeze.Transaction.GTable.BeanMap2;
 import Zeze.Transaction.GTable.GTable1;
 import Zeze.Transaction.GTable.GTable2;
-import Zeze.Transaction.Logs.LogInt;
 import demo.Game.BItem;
 import demo.Game.BItemReadOnly;
 import harness.Fast;
@@ -24,10 +22,6 @@ import org.junit.jupiter.api.Test;
 /** Exercise the actual source collection chain through a GTable row and its inner map. */
 @Fast
 public class TestGTableMap2ChangeLifecycle {
-	static {
-		Zeze.Transaction.LogRegistry.register(LogInt.TYPE_ID, "LogInt", LogInt::decode);
-	}
-
 	private static byte[] encode(Log log) {
 		var out = ByteBuffer.Allocate();
 		log.encode(out);
@@ -38,8 +32,10 @@ public class TestGTableMap2ChangeLifecycle {
 	@SuppressWarnings("unchecked")
 	public void beanCellEditBuildsBothCanonicalMapLayersAndReplaysInPlace() {
 		var factory = GTable2.<Long, String, BItem, BItemReadOnly>getFactory(Long.class, String.class, BItem.class);
-		Helper.registerLogMap2Meta(factory.getPmapMeta());
-		Helper.registerLogMap2Meta(factory.getBmapMeta());
+		LogRegistry.register(batch -> {
+			batch.register(factory.getPmapMeta());
+			batch.register(factory.getBmapMeta());
+		});
 		var source = new GTable2<Long, String, BItem, BItemReadOnly>(factory);
 		var sourceValue = new BItem();
 		sourceValue.setCount(7); // committed scalar value; collect receives its corresponding field intent below
@@ -78,8 +74,10 @@ public class TestGTableMap2ChangeLifecycle {
 	@SuppressWarnings("unchecked")
 	public void scalarRowMapStillExportsThroughTheCanonicalOuterMap() {
 		var factory = GTable1.getFactory(Long.class, String.class, Integer.class);
-		Helper.registerLogMap2Meta(factory.getPmapMeta());
-		Helper.registerLogMap1Meta(factory.getBmapMeta());
+		LogRegistry.register(batch -> {
+			batch.register(factory.getPmapMeta());
+			batch.register(factory.getBmapMeta());
+		});
 		var source = new GTable1<Long, String, Integer>(factory);
 		source.put(1L, "column", 5);
 		var outer = source.getPMap2();

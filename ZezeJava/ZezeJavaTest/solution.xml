@@ -16,6 +16,13 @@
 		<variable id="2" name="position" type="PagePosition"/>
 		<variable id="1" name="tenant" type="string"/>
 	</beankey>
+	<!-- 只有 cursor 会产生独立的 BeanKey 日志。 -->
+	<bean name="PageChange">
+		<variable id="1" name="cursor" type="PageKey"/>
+		<variable id="2" name="positions" type="map[PagePosition,PagePosition]"/>
+		<variable id="3" name="history" type="list" value="PagePosition"/>
+		<variable id="4" name="cells" type="gtable[PagePosition,PagePosition,PagePosition]"/>
+	</bean>
 
 	<bean name="Bean1"> bean的注释
 		<enum name="Enum1" value="4"/> enum的注释
@@ -270,6 +277,7 @@
 		<module ref="Game"/>
 		<bean ref="dynamicred.Demo.Order"/>
 		<beankey ref="demo.PageKey"/>
+		<bean ref="demo.PageChange"/>
 		<!--
 		这里引用的模块不该定义协议，定义了也不会被生成，一般为纯逻辑或者数据库模块。
 		<module ref="Module2"/>

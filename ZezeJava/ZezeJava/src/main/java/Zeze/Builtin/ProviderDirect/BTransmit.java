@@ -452,6 +452,12 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
         _s_.appendString(_pn_ + "OnlineSetName", getOnlineSetName());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTransmit.class))
+            return;
+        _r_.register(meta1_Roles);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

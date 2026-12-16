@@ -224,6 +224,13 @@ public final class BEquips extends Zeze.Transaction.Bean implements BEquipsReadO
         _s_.appendString(_pn_ + "Items", Zeze.Serialize.Helper.encodeJson(_Items));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BEquips.class))
+            return;
+        _r_.register(meta2_Items);
+        ClientGame.Equip.BItem.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

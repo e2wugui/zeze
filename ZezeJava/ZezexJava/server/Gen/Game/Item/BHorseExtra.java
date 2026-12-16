@@ -198,6 +198,11 @@ public final class BHorseExtra extends Zeze.Transaction.Bean implements BHorseEx
         _s_.appendInt(_pn_ + "Speed", getSpeed());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BHorseExtra.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -41,7 +41,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 					 String valueIdentity, Supplier<V> valueCtor, @Nullable DynamicField field,
 					 @Nullable Consumer<? super V> valueValidator) {
 		super(Bean.hashLog(familyHeadHash, Reflect.getStableName(keyClass), valueIdentity),
-				namePrefix + keyClass.getName() + ',' + valueIdentity, keyClass, valueClass,
+				namePrefix + Meta1.boxedName(keyClass) + ',' + valueIdentity, keyClass, valueClass,
 				Reflect.supplierMH.bindTo(valueCtor), field);
 		valueEncodeType = IByteBuffer.BEAN;
 		this.valueValidator = valueValidator;
@@ -62,7 +62,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	public static <K> Map2Meta<K, DynamicBean> createDynamic(Class<K> keyClass, DynamicField field) {
 		checkNonBeanKey("LogMap2:", keyClass);
 		var meta = new Map2Meta<K, DynamicBean>(keyClass, field);
-		field.bindLog(meta.logTypeId, (varId, bb) -> LogMap2.decode(varId, meta, bb));
+		field.bindLog(meta.logTypeId, meta);
 		return meta;
 	}
 
@@ -117,7 +117,12 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		var meta = new Map2Meta<>(Bean.hash64(familyHead), namePrefix, keyClass, valueClass,
 			valueIdentity, valueCtor, field, valueValidator);
 		if (field != null)
-			field.bindLog(meta.logTypeId, (varId, bb) -> LogMap2.decode(varId, meta, bb));
+			field.bindLog(meta.logTypeId, meta);
 		return meta;
+	}
+
+	@Override
+	public LogMap2<K, V> decode(int variableId, IByteBuffer input) {
+		return LogMap2.decode(variableId, this, input);
 	}
 }

@@ -256,6 +256,12 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
         _s_.appendString(_pn_ + "Value", Zeze.Serialize.Helper.encodeJson(_Value));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLinkedMapNodeValue.class))
+            return;
+        _r_.register(dynamicField_Value);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

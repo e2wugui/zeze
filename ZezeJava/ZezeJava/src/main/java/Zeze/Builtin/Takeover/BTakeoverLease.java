@@ -244,6 +244,11 @@ public final class BTakeoverLease extends Zeze.Transaction.Bean implements BTake
         _s_.appendLong(_pn_ + "ExpireAt", getExpireAt());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTakeoverLease.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

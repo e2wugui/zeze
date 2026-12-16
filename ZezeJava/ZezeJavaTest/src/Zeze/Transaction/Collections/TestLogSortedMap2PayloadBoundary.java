@@ -1,5 +1,7 @@
 package Zeze.Transaction.Collections;
 
+import Zeze.Transaction.LogRegistry;
+
 import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -15,7 +17,7 @@ public class TestLogSortedMap2PayloadBoundary {
 	@Test
 	public void decodedPayloadCannotCommitOrBeginSavepoint() {
 		var meta = SortedMap2Meta.get(Long.class, BValue.class);
-		Zeze.History.Helper.registerLogSortedMap2Meta(meta);
+		LogRegistry.register(batch -> batch.register(meta));
 		// leader侧编码一段含替换项的日志
 		var leader = Map2TestSupport.emptyWirePayload(new LogSortedMap2<Long, BValue>(0, null, null, meta, null));
 		var v1 = new BValue();
@@ -36,7 +38,7 @@ public class TestLogSortedMap2PayloadBoundary {
 	@Test
 	public void sourcePayloadCannotCommitOrBeginSavepoint() {
 		var meta = SortedMap2Meta.get(Long.class, BValue.class);
-		Zeze.History.Helper.registerLogSortedMap2Meta(meta);
+		LogRegistry.register(batch -> batch.register(meta));
 		var leader = new LogSortedMap2<Long, BValue>(0, null, null, meta, null);
 		Assertions.assertFalse(Zeze.Transaction.TransactionLog.class.isInstance(leader));
 		Assertions.assertTrue(java.util.Arrays.stream(LogSortedMap2.class.getMethods()).noneMatch(method -> method.getName().equals("commit")));

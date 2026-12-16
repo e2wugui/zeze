@@ -903,6 +903,19 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _s_.appendString(_pn_ + "Warehouse", Zeze.Serialize.Helper.encodeJson(_Warehouse));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BRole.class))
+            return;
+        _r_.register(meta2_Bag);
+        _r_.register(meta2_Equip);
+        _r_.register(meta2_Friends);
+        _r_.register(meta1_Tracks);
+        _r_.register(meta1_QuestLog);
+        _r_.register(meta1_GiftLog);
+        _r_.register(meta1_Warehouse);
+        demo.Game.BItem.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

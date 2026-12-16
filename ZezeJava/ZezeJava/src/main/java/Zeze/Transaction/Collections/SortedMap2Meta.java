@@ -3,13 +3,14 @@ package Zeze.Transaction.Collections;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.DynamicBean;
 import Zeze.Transaction.DynamicField;
 import Zeze.Util.Reflect;
 
 /** PSortedMap2 的日志元数据，键有序，支持受管 Bean 的原位修改。 */
-public final class SortedMap2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
+public final class SortedMap2Meta<K extends Comparable<K>, V extends Bean> extends BeanValueMapMeta<K, V> {
 	// 线上日志类型号的哈希前缀，须保持原样。
 	private static final long headHash = Bean.hash64("Zeze.Transaction.Collections.LogSortedMap2<");
 	private static final ConcurrentHashMap<Class<?>, ConcurrentHashMap<Class<?>, SortedMap2Meta<?, ?>>> metas
@@ -30,12 +31,12 @@ public final class SortedMap2Meta<K, V extends Bean> extends BeanValueMapMeta<K,
 	public static <K extends Comparable<K>> SortedMap2Meta<K, DynamicBean> createDynamic(Class<K> keyClass, DynamicField field) {
 		checkNonBeanKey("LogSortedMap2:", keyClass);
 		var meta = new SortedMap2Meta<K, DynamicBean>(keyClass, field);
-		field.bindLog(meta.logTypeId, (varId, bb) -> LogSortedMap2.decode(varId, meta, bb));
+		field.bindLog(meta.logTypeId, meta);
 		return meta;
 	}
 
-	public static <K, V extends Bean> SortedMap2Meta<K, V> get(Class<K> keyClass,
-															   Class<V> valueClass) {
+	public static <K extends Comparable<K>, V extends Bean> SortedMap2Meta<K, V> get(
+			Class<K> keyClass, Class<V> valueClass) {
 		var map = metas.computeIfAbsent(keyClass, kc -> {
 			checkNonBeanKey("PSortedMap2 (LogSortedMap2)", kc);
 			return new ConcurrentHashMap<>();
@@ -47,10 +48,14 @@ public final class SortedMap2Meta<K, V extends Bean> extends BeanValueMapMeta<K,
 		return (SortedMap2Meta<K, V>)meta;
 	}
 
-	public static <K, V extends Bean> SortedMap2Meta<K, V> create(Class<K> keyClass,
-																  Class<V> valueClass,
-																  Supplier<V> valueCtor) {
+	public static <K extends Comparable<K>, V extends Bean> SortedMap2Meta<K, V> create(
+			Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor) {
 		checkNonBeanKey("PSortedMap2 (LogSortedMap2)", keyClass);
 		return new SortedMap2Meta<>(keyClass, valueClass, valueCtor);
+	}
+
+	@Override
+	public LogSortedMap2<K, V> decode(int variableId, IByteBuffer input) {
+		return LogSortedMap2.decode(variableId, this, input);
 	}
 }

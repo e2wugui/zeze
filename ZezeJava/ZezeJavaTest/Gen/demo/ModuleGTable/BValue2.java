@@ -209,6 +209,14 @@ public final class BValue2 extends Zeze.Transaction.Bean implements BValue2ReadO
         _s_.appendString(_pn_ + "gTable", Zeze.Serialize.Helper.encodeJson(_gTable));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BValue2.class))
+            return;
+        _r_.register(factory_gTable.getPmapMeta());
+        _r_.register(factory_gTable.getBmapMeta());
+        demo.ModuleGTable.Bean1.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

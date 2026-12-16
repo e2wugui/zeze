@@ -11,6 +11,7 @@ import Zeze.Transaction.Collections.Map2Meta;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Record;
 import Zeze.Util.Json;
+import Zeze.Util.Reflect;
 import org.jspecify.annotations.Nullable;
 
 import static Zeze.Util.Json.ensureNotNull;
@@ -174,11 +175,13 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 			throw new IllegalArgumentException(
 				"GTable2 does not support DynamicBean value via this overload (no default constructor),"
 					+ " use getFactory(rowClass, colClass, dynamicField): " + valClass.getName());
-		var map = factories.computeIfAbsent(rowClass, __ -> new ConcurrentHashMap<>())
-			.computeIfAbsent(colClass, __ -> new ConcurrentHashMap<>());
+		var rowType = Reflect.boxedClass(rowClass);
+		var colType = Reflect.boxedClass(colClass);
+		var map = factories.computeIfAbsent(rowType, __ -> new ConcurrentHashMap<>())
+			.computeIfAbsent(colType, __ -> new ConcurrentHashMap<>());
 		var factory = map.get(valClass);
 		if (factory == null) {
-			factory = map.computeIfAbsent(valClass, __ -> createFactory(rowClass, Map2Meta.get(colClass, valClass), null));
+			factory = map.computeIfAbsent(valClass, __ -> createFactory(rowType, Map2Meta.get(colType, valClass), null));
 		}
 		return (Factory<R, C, V, VReadOnly>)factory;
 	}
@@ -187,15 +190,14 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 		Class<R> rowClass, Class<C> colClass, DynamicField field) {
 		checkNonBeanDimension("row", rowClass);
 		checkNonBeanDimension("column", colClass);
-		return createFactory(rowClass, Map2Meta.createDynamic(colClass, field), field);
+		return createFactory(Reflect.boxedClass(rowClass), Map2Meta.createDynamic(Reflect.boxedClass(colClass), field), field);
 	}
 
 	private static <R, C, V extends Bean, VReadOnly> Factory<R, C, V, VReadOnly> createFactory(
 		Class<R> rowClass, Map2Meta<C, V> bmapMeta, @Nullable DynamicField field) {
 		var pmapMeta = Map2Meta.createWithFamily(OUTER_HEAD, OUTER_NAME_PREFIX, rowClass,
 			(Class<BeanMap2<C, V, VReadOnly>>)(Class<?>)BeanMap2.class,
-			Zeze.Util.Reflect.getStableName(bmapMeta.keyClass) + ", "
-				+ Zeze.Util.Reflect.getStableName(bmapMeta.valueClass),
+			Reflect.getStableName(bmapMeta.keyClass) + ", " + Reflect.getStableName(bmapMeta.valueClass),
 			() -> new BeanMap2<>(bmapMeta), field, row -> {
 				if (row.getPMap2().getMeta() != bmapMeta)
 					throw new IllegalArgumentException("GTable2 row Meta does not match the target table");

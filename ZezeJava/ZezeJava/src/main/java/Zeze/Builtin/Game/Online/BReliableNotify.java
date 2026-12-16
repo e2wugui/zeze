@@ -272,6 +272,12 @@ public final class BReliableNotify extends Zeze.Transaction.Bean implements BRel
         _s_.appendLong(_pn_ + "ReliableNotifyIndex", getReliableNotifyIndex());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BReliableNotify.class))
+            return;
+        _r_.register(meta1_Notifies);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

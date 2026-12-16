@@ -465,6 +465,12 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTransmitCronTimer.class))
+            return;
+        Zeze.Builtin.Timer.BCronTimer.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

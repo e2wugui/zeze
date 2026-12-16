@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogMap1;
 import Zeze.Transaction.Collections.LogMap2;
@@ -45,7 +44,7 @@ public class TestGTableTransactionReplay {
         app.addTable("", new tGTable());
         app.addTable("", new tGTable2());
         app.start();
-        Helper.registerAllTableLogs(app);
+        LogRegistry.registerTables(app);
         return app;
     }
 

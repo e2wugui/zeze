@@ -1,6 +1,5 @@
 package Zeze.Transaction;
 
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
 import demo.Module1.BSimple;
@@ -17,9 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Fast
 public class TestLogDynamicRoundTrip {
 	static {
-		Helper.registerLogs();
-		// 先初始化生成类，再读取静态字段声明。
-		LogRegistry.registerDynamicFields(new BValue().getClass(), __ -> {}, __ -> {});
+		LogRegistry.register(BValue::registerLogs);
 	}
 
 	@Test

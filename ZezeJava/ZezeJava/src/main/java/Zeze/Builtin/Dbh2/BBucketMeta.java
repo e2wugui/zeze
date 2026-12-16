@@ -506,6 +506,12 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         _s_.appendString(_pn_ + "Host2Raft", Zeze.Serialize.Helper.encodeJson(_Host2Raft));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBucketMeta.class))
+            return;
+        _r_.register(meta2_Host2Raft);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

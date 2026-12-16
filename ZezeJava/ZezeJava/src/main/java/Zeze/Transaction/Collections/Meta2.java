@@ -17,7 +17,7 @@ import Zeze.Transaction.DynamicBean;
  *   <li>GTable 外层的值是行 Bean，因此使用 {@link Map2Meta}。行内按单元格的值类型选 Map1 或 Map2。</li>
  * </ul>
  */
-public sealed abstract class Meta2<K, V> permits Map1Meta, SortedMap1Meta, BeanValueMapMeta {
+public sealed abstract class Meta2<K, V> implements LogMeta permits Map1Meta, SortedMap1Meta, BeanValueMapMeta {
 	public final int logTypeId;
 	public final String name;
 	public final Class<?> keyClass;
@@ -29,7 +29,7 @@ public sealed abstract class Meta2<K, V> permits Map1Meta, SortedMap1Meta, BeanV
 
 	Meta2(String headStr, long headHash, Class<K> keyClass, Class<V> valueClass) {
 		this(Bean.hashLog(headHash, keyClass, valueClass),
-			headStr + keyClass.getName() + ',' + valueClass.getName(), keyClass, valueClass);
+			headStr + Meta1.boxedName(keyClass) + ',' + Meta1.boxedName(valueClass), keyClass, valueClass);
 	}
 
 	Meta2(int logTypeId, String name, Class<K> keyClass, Class<?> valueClass) {
@@ -42,6 +42,16 @@ public sealed abstract class Meta2<K, V> permits Map1Meta, SortedMap1Meta, BeanV
 		keyEncoder = keyCodec.encoder;
 		keyDecoder = keyCodec.decoder;
 		keyDecoderWithType = keyCodec.decoderWithType;
+	}
+
+	@Override
+	public final int logTypeId() {
+		return logTypeId;
+	}
+
+	@Override
+	public final String logTypeName() {
+		return name;
 	}
 
 	// Bean 的 equals 与 hashCode 语义不一致，会破坏日志的键查找。须在写入缓存前拒绝。

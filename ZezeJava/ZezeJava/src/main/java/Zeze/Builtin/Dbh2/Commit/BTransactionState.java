@@ -290,6 +290,12 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         _s_.appendString(_pn_ + "Buckets", Zeze.Serialize.Helper.encodeJson(_Buckets));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTransactionState.class))
+            return;
+        _r_.register(meta1_Buckets);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

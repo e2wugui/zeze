@@ -244,6 +244,11 @@ public final class BEquipExtra extends Zeze.Transaction.Bean implements BEquipEx
         _s_.appendInt(_pn_ + "Defence", getDefence());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BEquipExtra.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

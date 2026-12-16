@@ -215,6 +215,11 @@ public final class BTopic extends Zeze.Transaction.Bean implements BTopicReadOnl
         _s_.appendString(_pn_ + "topic", getTopic());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTopic.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

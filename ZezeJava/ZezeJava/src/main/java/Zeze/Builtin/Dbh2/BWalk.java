@@ -517,6 +517,11 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _s_.appendBinary(_pn_ + "ExpectedKeyLast", getExpectedKeyLast());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BWalk.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

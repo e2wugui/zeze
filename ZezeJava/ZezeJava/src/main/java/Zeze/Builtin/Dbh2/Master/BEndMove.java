@@ -208,6 +208,12 @@ public final class BEndMove extends Zeze.Transaction.Bean implements BEndMoveRea
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BEndMove.class))
+            return;
+        Zeze.Builtin.Dbh2.BBucketMeta.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

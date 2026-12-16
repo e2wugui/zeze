@@ -244,6 +244,11 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         _s_.appendInt(_pn_ + "RoomId", getRoomId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSession.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

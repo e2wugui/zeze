@@ -281,6 +281,11 @@ public final class BModule extends Zeze.Transaction.Bean implements BModuleReadO
         _s_.appendBoolean(_pn_ + "Dynamic", isDynamic());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BModule.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

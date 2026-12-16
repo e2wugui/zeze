@@ -352,6 +352,11 @@ public final class BAuth extends Zeze.Transaction.Bean implements BAuthReadOnly 
         _s_.appendBinary(_pn_ + "LoginQueueToken", getLoginQueueToken());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BAuth.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

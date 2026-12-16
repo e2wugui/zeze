@@ -11,7 +11,7 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
 
     private final Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> _Amounts;
     private static final Zeze.Transaction.DynamicField dynamicField_Amounts
-            = Zeze.Transaction.DynamicField.declare(Line.class, TYPEID, 2, Line::getSpecialTypeIdFromBean_2, Line::createBeanFromSpecialTypeId_2, dynamicred.Demo.Amount.class);
+            = Zeze.Transaction.DynamicField.declare(Line.class, TYPEID, 2, Line::getSpecialTypeIdFromBean_2, Line::createBeanFromSpecialTypeId_2);
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1_Amounts
             = Zeze.Transaction.Collections.List2Meta.createDynamic(dynamicField_Amounts);
 
@@ -250,6 +250,13 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "Amounts", Zeze.Serialize.Helper.encodeJson(_Amounts));
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(Line.class))
+            return;
+        _r_.register(dynamicField_Amounts);
+        dynamicred.Demo.Amount.registerLogs(_r_);
     }
 
     @Override

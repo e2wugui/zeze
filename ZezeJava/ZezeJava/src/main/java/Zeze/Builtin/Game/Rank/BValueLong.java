@@ -198,6 +198,11 @@ public final class BValueLong extends Zeze.Transaction.Bean implements BValueLon
         _s_.appendLong(_pn_ + "Value", getValue());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BValueLong.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

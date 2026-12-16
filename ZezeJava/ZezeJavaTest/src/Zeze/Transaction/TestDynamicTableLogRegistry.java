@@ -1,4 +1,4 @@
-package Zeze.History;
+package Zeze.Transaction;
 
 import harness.Extra;
 import Zeze.Application;
@@ -8,9 +8,6 @@ import Zeze.Transaction.Collections.LogMap1;
 import Zeze.Transaction.Collections.LogSortedMap1;
 import Zeze.Transaction.Collections.Map1Meta;
 import Zeze.Transaction.Collections.SortedMap1Meta;
-import Zeze.Transaction.Log;
-import Zeze.Transaction.LogRegistry;
-import Zeze.Transaction.TableDynamic;
 import demo.Module1.BValue;
 import harness.Fast;
 import harness.FastServerIds;
@@ -45,10 +42,10 @@ public class TestDynamicTableLogRegistry {
 	}
 
 	@Test
-	public void testDynamicTableCollectionLogsRegisteredOnOpen() throws Exception {
+	public void testExplicitRegistrationAfterDynamicOpen() throws Exception {
 		var app = newApp();
 		try {
-			app.start(); // 启动闭包注册完毕；不含 BValue（demo 模块未挂载）
+			app.start();
 
 			var mapLog = new LogMap1<>(0, null, Map1Meta.get(Long.class, Long.class), null);
 			var sortedMapLog = new LogSortedMap1<>(0, null, null, SortedMap1Meta.get(Integer.class, Integer.class), null);
@@ -63,7 +60,7 @@ public class TestDynamicTableLogRegistry {
 				bb -> bb.ReadLong(),
 				BValue::new, false, null, Long.class, BValue.class);
 
-			Helper.registerTableLogs(table);
+			LogRegistry.registerTable(table);
 			assertDecodes(mapLog);
 			assertDecodes(sortedMapLog);
 		} finally {

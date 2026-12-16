@@ -27,6 +27,11 @@ public final class tonline extends TableX<String, Zeze.Builtin.Online.BOnlines>
         return Zeze.Builtin.Online.BOnlines.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Zeze.Builtin.Online.BOnlines.registerLogs(_r_);
+    }
+
     public static final int VAR_Logins = 1;
     public static final int VAR_LastLoginVersion = 2;
     public static final int VAR_Account = 3;

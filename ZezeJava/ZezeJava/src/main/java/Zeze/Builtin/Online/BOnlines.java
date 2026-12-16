@@ -337,6 +337,13 @@ public final class BOnlines extends Zeze.Transaction.Bean implements BOnlinesRea
         _s_.appendString(_pn_ + "Account", getAccount());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BOnlines.class))
+            return;
+        _r_.register(meta2_Logins);
+        Zeze.Builtin.Online.BOnline.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

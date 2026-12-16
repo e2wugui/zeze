@@ -224,6 +224,13 @@ public final class BSkills extends Zeze.Transaction.Bean implements BSkillsReadO
         _s_.appendString(_pn_ + "Skills", Zeze.Serialize.Helper.encodeJson(_Skills));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSkills.class))
+            return;
+        _r_.register(meta2_Skills);
+        Game.Skill.BSkill.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -440,6 +440,11 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _s_.appendInt(_pn_ + "Price", getPrice());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BItem.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

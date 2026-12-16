@@ -295,6 +295,11 @@ public final class BReLogin extends Zeze.Transaction.Bean implements BReLoginRea
         _s_.appendString(_pn_ + "OnlineSetName", getOnlineSetName());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BReLogin.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

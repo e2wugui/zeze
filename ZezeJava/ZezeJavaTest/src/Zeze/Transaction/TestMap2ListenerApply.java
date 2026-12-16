@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Collections.LogList2;
@@ -43,7 +42,7 @@ public class TestMap2ListenerApply {
         var follower = new AtomicReference<BValue>();
         var completedListeners = new AtomicInteger();
         try {
-            Helper.registerTableLogs(table);
+            LogRegistry.registerTable(table);
             table.getChangeListenerMap().addListener((key, record) -> {
                 assertEquals(1L, key);
                 var wire = ByteBuffer.Allocate();

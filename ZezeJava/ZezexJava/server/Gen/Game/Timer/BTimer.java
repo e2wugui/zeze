@@ -399,6 +399,11 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         _s_.appendLong(_pn_ + "RemainTimes", getRemainTimes());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTimer.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

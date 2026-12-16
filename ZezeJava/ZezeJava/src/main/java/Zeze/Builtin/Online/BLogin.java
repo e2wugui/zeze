@@ -199,6 +199,11 @@ public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnl
         _s_.appendString(_pn_ + "ClientId", getClientId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLogin.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

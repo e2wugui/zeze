@@ -535,6 +535,13 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _s_.appendLong(_pn_ + "LogoutVersion", getLogoutVersion());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BOnline.class))
+            return;
+        _r_.register(meta1_ReliableNotifyMark);
+        _r_.register(meta_Link);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

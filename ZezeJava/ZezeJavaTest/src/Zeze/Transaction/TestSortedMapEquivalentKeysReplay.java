@@ -16,7 +16,6 @@ import Zeze.Transaction.Collections.PSortedMap1;
 import Zeze.Transaction.Collections.PSortedMap2;
 import Zeze.Transaction.Collections.SortedMap1Meta;
 import Zeze.Transaction.Collections.SortedMap2Meta;
-import Zeze.Transaction.Logs.LogLong;
 import Zeze.Transaction.Logs.LogLongValue;
 import demo.Module1.BValue;
 import demo.ModuleGTable.Bean1;
@@ -30,10 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestSortedMapEquivalentKeysReplay {
-	static {
-		Zeze.Transaction.LogRegistry.register(LogLong.TYPE_ID, "LogLong", LogLong::decode);
-	}
-
 	private static PSortedMap2<String, BValue> newCaseInsensitiveBeanMap() {
 		var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
 		// Seed the comparator through the write-log base; no wire payload is used as a write intent.
@@ -52,7 +47,7 @@ public class TestSortedMapEquivalentKeysReplay {
 	public void removalWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
 		var meta = SortedMap1Meta.get(BigDecimal.class, Integer.class);
-		Zeze.History.Helper.registerLogSortedMap1Meta(meta);
+		LogRegistry.register(batch -> batch.register(meta));
 		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.0"), 10);
 		assertEquals(10, log.remove(new BigDecimal("1.00")));
@@ -73,7 +68,7 @@ public class TestSortedMapEquivalentKeysReplay {
 	public void latestReplacementWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
 		var meta = SortedMap1Meta.get(BigDecimal.class, Integer.class);
-		Zeze.History.Helper.registerLogSortedMap1Meta(meta);
+		LogRegistry.register(batch -> batch.register(meta));
 		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.00"), 10);
 		assertEquals(10, log.put(new BigDecimal("1.0"), 20));
@@ -97,7 +92,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		leader.put(new BigDecimal("1.0"), 10);
 		var follower = leader.copy();
 		var meta = SortedMap1Meta.get(BigDecimal.class, Integer.class);
-		Zeze.History.Helper.registerLogSortedMap1Meta(meta);
+		LogRegistry.register(batch -> batch.register(meta));
 		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		assertEquals(10, log.remove(new BigDecimal("1.00")));
 		log.put(new BigDecimal("1.000"), 20);
@@ -117,7 +112,7 @@ public class TestSortedMapEquivalentKeysReplay {
 	public void nestedRemovalWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
 		var meta = SortedMap1Meta.get(BigDecimal.class, Integer.class);
-		Zeze.History.Helper.registerLogSortedMap1Meta(meta);
+		LogRegistry.register(batch -> batch.register(meta));
 		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.0"), 10);
 		Map2TestSupport.attach(leader);
@@ -142,7 +137,7 @@ public class TestSortedMapEquivalentKeysReplay {
 	public void beanRemovalWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap2<BigDecimal, Bean1>(BigDecimal.class, Bean1.class);
 		var meta = SortedMap2Meta.get(BigDecimal.class, Bean1.class);
-		Zeze.History.Helper.registerLogSortedMap2Meta(meta);
+		LogRegistry.register(batch -> batch.register(meta));
 		var bean = new Bean1();
 		bean.setIntVar(10);
 		leader.put(new BigDecimal("1.0"), bean);

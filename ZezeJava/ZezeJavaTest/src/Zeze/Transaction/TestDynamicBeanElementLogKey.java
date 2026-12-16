@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.History.Helper;
 import Zeze.Transaction.Procedure;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
@@ -37,7 +36,6 @@ public class TestDynamicBeanElementLogKey {
 	private @Nullable Table1 table1;
 
 	private Application startApp() throws Exception {
-		Helper.registerLogs();
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setServerId(NextId.incrementAndGet());

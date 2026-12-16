@@ -215,6 +215,11 @@ public final class BCreateDatabase extends Zeze.Transaction.Bean implements BCre
         _s_.appendString(_pn_ + "Database", getDatabase());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BCreateDatabase.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

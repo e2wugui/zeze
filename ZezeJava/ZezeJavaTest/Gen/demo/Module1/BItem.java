@@ -11,7 +11,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     private final Zeze.Transaction.DynamicBean _Subclass;
     private static final Zeze.Transaction.DynamicField dynamicField_Subclass
-            = Zeze.Transaction.DynamicField.declare(BItem.class, TYPEID, 14, BItem::getSpecialTypeIdFromBean_14, BItem::createBeanFromSpecialTypeId_14, demo.Bean1.class, demo.Module1.BSimple.class, demo.Module1.BFood.class);
+            = Zeze.Transaction.DynamicField.declare(BItem.class, TYPEID, 14, BItem::getSpecialTypeIdFromBean_14, BItem::createBeanFromSpecialTypeId_14);
 
     public static final long DynamicTypeId_Subclass_demo_Bean1 = 1L;
 
@@ -283,6 +283,15 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "Subclass", Zeze.Serialize.Helper.encodeJson(_Subclass));
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BItem.class))
+            return;
+        _r_.register(dynamicField_Subclass);
+        demo.Bean1.registerLogs(_r_);
+        demo.Module1.BFood.registerLogs(_r_);
+        demo.Module1.BSimple.registerLogs(_r_);
     }
 
     @Override

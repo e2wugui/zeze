@@ -245,6 +245,11 @@ public final class BMyTask01 extends Zeze.Transaction.Bean implements BMyTask01R
         _s_.appendInt(_pn_ + "taskNum", getTaskNum());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BMyTask01.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

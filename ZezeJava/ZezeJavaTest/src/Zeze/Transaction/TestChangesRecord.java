@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
 import demo.Module1.BValue;
@@ -39,7 +38,6 @@ public class TestChangesRecord {
 
 	@Test
 	public void emptyAndSingleRootEditsRoundTrip() {
-		Helper.registerLogs();
 		for (boolean hasRoot : new boolean[]{false, true}) {
 			var input = edit(hasRoot ? rootLog(7) : null);
 			var expected = input.Copy();
@@ -66,7 +64,6 @@ public class TestChangesRecord {
 
 	@Test
 	public void decodingAnotherStateDropsPreviousValueAndRoot() {
-		Helper.registerLogs();
 		var record = new Changes.Record(new tflush());
 		var value = new BValue();
 		value.setInt_1(3);
@@ -123,7 +120,6 @@ public class TestChangesRecord {
 
 	@Test
 	public void staleRootsDoNotReplaceTheCurrentPutOrEdit() throws Exception {
-		Helper.registerLogs();
 		var app = Map2TestSupport.newApp("changesRecordRoots");
 		try {
 			var table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));

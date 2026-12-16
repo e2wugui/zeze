@@ -227,6 +227,11 @@ public final class BRemoved2 extends Zeze.Transaction.Bean implements BRemoved2R
         _s_.appendInt(_pn_ + "int_1", getInt_1());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BRemoved2.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

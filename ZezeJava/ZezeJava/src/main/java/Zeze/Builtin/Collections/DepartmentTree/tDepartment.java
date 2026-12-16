@@ -28,6 +28,11 @@ public final class tDepartment extends TableX<String, Zeze.Builtin.Collections.D
         return Zeze.Builtin.Collections.DepartmentTree.BDepartmentRoot.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Zeze.Builtin.Collections.DepartmentTree.BDepartmentRoot.registerLogs(_r_);
+    }
+
     public static final int VAR_Root = 1;
     public static final int VAR_Managers = 2;
     public static final int VAR_NextDepartmentId = 3;

@@ -348,6 +348,12 @@ public class BSend extends Zeze.Transaction.Bean implements BSendReadOnly {
         _s_.appendBinary(_pn_ + "protocolWholeData", getProtocolWholeData());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSend.class))
+            return;
+        _r_.register(meta1_linkSids);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

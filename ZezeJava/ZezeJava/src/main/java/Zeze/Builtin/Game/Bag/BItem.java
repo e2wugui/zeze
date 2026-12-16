@@ -314,6 +314,12 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _s_.appendString(_pn_ + "Item", Zeze.Serialize.Helper.encodeJson(_Item));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BItem.class))
+            return;
+        _r_.register(dynamicField_Item);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

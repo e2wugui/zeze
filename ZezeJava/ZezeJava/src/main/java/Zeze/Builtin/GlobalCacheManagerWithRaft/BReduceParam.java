@@ -315,6 +315,12 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BReduceParam.class))
+            return;
+        _r_.register(meta_ReduceTid);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

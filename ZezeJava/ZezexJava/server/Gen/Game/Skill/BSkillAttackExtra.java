@@ -110,4 +110,9 @@ public final class BSkillAttackExtra extends Zeze.Transaction.Bean implements BS
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
     }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSkillAttackExtra.class))
+            return;
+    }
 }

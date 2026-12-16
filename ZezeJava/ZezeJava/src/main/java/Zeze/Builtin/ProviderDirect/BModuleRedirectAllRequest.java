@@ -640,6 +640,12 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
         _s_.appendInt(_pn_ + "Version", getVersion());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BModuleRedirectAllRequest.class))
+            return;
+        _r_.register(meta1_HashCodes);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

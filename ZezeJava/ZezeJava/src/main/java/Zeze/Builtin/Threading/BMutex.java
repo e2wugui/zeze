@@ -283,6 +283,12 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
         _s_.appendInt(_pn_ + "TimeoutMs", getTimeoutMs());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BMutex.class))
+            return;
+        _r_.register(meta_LockName);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -293,6 +293,11 @@ public final class BReliableNotifyConfirm extends Zeze.Transaction.Bean implemen
         _s_.appendBoolean(_pn_ + "Sync", isSync());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BReliableNotifyConfirm.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

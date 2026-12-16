@@ -28,6 +28,11 @@ public final class tOnlineShared extends TableX<Long, Zeze.Builtin.Game.Online.B
         return Zeze.Builtin.Game.Online.BOnlineShared.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Zeze.Builtin.Game.Online.BOnlineShared.registerLogs(_r_);
+    }
+
     public static final int VAR_Account = 1;
     public static final int VAR_Link = 2;
     public static final int VAR_LoginVersion = 3;

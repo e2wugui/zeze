@@ -256,6 +256,12 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         _s_.appendString(_pn_ + "Dynamic", Zeze.Serialize.Helper.encodeJson(_Dynamic));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BRankValue.class))
+            return;
+        _r_.register(dynamicField_Dynamic);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

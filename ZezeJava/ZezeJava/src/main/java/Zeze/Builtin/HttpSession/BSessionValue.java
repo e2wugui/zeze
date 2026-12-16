@@ -323,6 +323,12 @@ public final class BSessionValue extends Zeze.Transaction.Bean implements BSessi
         _s_.appendString(_pn_ + "Properties", Zeze.Serialize.Helper.encodeJson(_Properties));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSessionValue.class))
+            return;
+        _r_.register(meta2_Properties);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

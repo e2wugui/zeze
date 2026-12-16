@@ -407,6 +407,11 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
         _s_.appendInt(_pn_ + "MaxOnlineNew", getMaxOnlineNew());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLoad.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

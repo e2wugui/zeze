@@ -14,7 +14,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
     private String _ClientId; // 所属的客户端ID
     private final Zeze.Transaction.DynamicBean _TimerObj;
     private static final Zeze.Transaction.DynamicField dynamicField_TimerObj
-            = Zeze.Transaction.DynamicField.declare(BArchOnlineTimer.class, TYPEID, 3, BArchOnlineTimer::getSpecialTypeIdFromBean_3, BArchOnlineTimer::createBeanFromSpecialTypeId_3, Zeze.Builtin.Timer.BCronTimer.class, Zeze.Builtin.Timer.BSimpleTimer.class);
+            = Zeze.Transaction.DynamicField.declare(BArchOnlineTimer.class, TYPEID, 3, BArchOnlineTimer::getSpecialTypeIdFromBean_3, BArchOnlineTimer::createBeanFromSpecialTypeId_3);
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BCronTimer = -6995089347718168392L;
 
@@ -449,6 +449,14 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         _s_.appendString(_pn_ + "TimerObj", Zeze.Serialize.Helper.encodeJson(_TimerObj));
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
         _s_.appendLong(_pn_ + "SerialId", getSerialId());
+    }
+
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BArchOnlineTimer.class))
+            return;
+        _r_.register(dynamicField_TimerObj);
+        Zeze.Builtin.Timer.BCronTimer.registerLogs(_r_);
+        Zeze.Builtin.Timer.BSimpleTimer.registerLogs(_r_);
     }
 
     @Override

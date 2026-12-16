@@ -268,6 +268,11 @@ public final class BNewTokenArg extends Zeze.Transaction.Bean implements BNewTok
         _s_.appendLong(_pn_ + "ttl", getTtl());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BNewTokenArg.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -224,6 +224,13 @@ public final class BBufs extends Zeze.Transaction.Bean implements BBufsReadOnly 
         _s_.appendString(_pn_ + "Bufs", Zeze.Serialize.Helper.encodeJson(_Bufs));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBufs.class))
+            return;
+        _r_.register(meta2_Bufs);
+        Game.Buf.BBuf.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

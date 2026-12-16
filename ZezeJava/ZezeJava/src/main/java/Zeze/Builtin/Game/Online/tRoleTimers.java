@@ -30,6 +30,11 @@ public final class tRoleTimers extends TableX<String, Zeze.Builtin.Timer.BGameOn
     }
 
     @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Zeze.Builtin.Timer.BGameOnlineTimer.registerLogs(_r_);
+    }
+
+    @Override
     public boolean isMemory() {
         return true;
     }

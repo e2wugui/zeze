@@ -198,6 +198,11 @@ public final class Quantity extends Zeze.Transaction.Bean implements QuantityRea
         _s_.appendInt(_pn_ + "quantity", getQuantity());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(Quantity.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

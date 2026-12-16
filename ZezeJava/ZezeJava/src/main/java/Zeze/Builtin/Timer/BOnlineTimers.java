@@ -216,6 +216,13 @@ public final class BOnlineTimers extends Zeze.Transaction.Bean implements BOnlin
         _s_.appendString(_pn_ + "TimerIds", Zeze.Serialize.Helper.encodeJson(_TimerIds));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BOnlineTimers.class))
+            return;
+        _r_.register(meta2_TimerIds);
+        Zeze.Builtin.Timer.BOnlineCustom.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

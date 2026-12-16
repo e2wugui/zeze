@@ -199,6 +199,11 @@ public final class BEquipement extends Zeze.Transaction.Bean implements BEquipem
         _s_.appendInt(_pn_ + "BagPos", getBagPos());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BEquipement.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

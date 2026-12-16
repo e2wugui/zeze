@@ -359,6 +359,14 @@ public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChan
         _s_.appendInt(_pn_ + "ChangeTag", getChangeTag());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBufChanged.class))
+            return;
+        _r_.register(meta2_Replace);
+        _r_.register(meta1_Remove);
+        Game.Buf.BBuf.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

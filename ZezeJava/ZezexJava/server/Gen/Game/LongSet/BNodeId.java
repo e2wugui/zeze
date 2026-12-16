@@ -198,6 +198,11 @@ public final class BNodeId extends Zeze.Transaction.Bean implements BNodeIdReadO
         _s_.appendLong(_pn_ + "NodeId", getNodeId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BNodeId.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

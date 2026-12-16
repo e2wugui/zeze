@@ -244,6 +244,11 @@ public final class BTestSchemas extends Zeze.Transaction.Bean implements BTestSc
         _s_.appendLong(_pn_ + "Var2", getVar2());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BTestSchemas.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -347,6 +347,11 @@ public final class BDelayLogoutCustom extends Zeze.Transaction.Bean implements B
         _s_.appendString(_pn_ + "ProjectName", getProjectName());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BDelayLogoutCustom.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

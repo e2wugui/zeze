@@ -473,6 +473,14 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
         _s_.appendString(_pn_ + "Data", Zeze.Serialize.Helper.encodeJson(_Data));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BDepartmentRoot.class))
+            return;
+        _r_.register(dynamicField_Managers);
+        _r_.register(meta2_Children);
+        _r_.register(dynamicField_Data);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

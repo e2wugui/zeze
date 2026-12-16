@@ -215,6 +215,11 @@ public final class BBatchTid extends Zeze.Transaction.Bean implements BBatchTidR
         _s_.appendLong(_pn_ + "Tid", getTid());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBatchTid.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

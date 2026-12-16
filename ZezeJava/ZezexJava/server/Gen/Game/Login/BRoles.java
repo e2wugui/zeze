@@ -280,6 +280,13 @@ public final class BRoles extends Zeze.Transaction.Bean implements BRolesReadOnl
         _s_.appendLong(_pn_ + "LastLoginRoleId", getLastLoginRoleId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BRoles.class))
+            return;
+        _r_.register(meta1_RoleList);
+        Game.Login.BRole.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

@@ -404,6 +404,13 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(LegacyDecodeChild.class))
+            return;
+        _r_.register(meta1_Entries);
+        _r_.register(meta_KeyValue);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

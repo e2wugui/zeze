@@ -421,6 +421,13 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         _s_.appendString(_pn_ + "UserData", Zeze.Serialize.Helper.encodeJson(_UserData));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BOnlineShared.class))
+            return;
+        _r_.register(dynamicField_UserData);
+        _r_.register(meta_Link);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

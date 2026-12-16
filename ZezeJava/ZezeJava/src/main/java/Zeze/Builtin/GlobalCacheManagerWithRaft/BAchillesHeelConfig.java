@@ -290,6 +290,11 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _s_.appendInt(_pn_ + "ServerReleaseTimeout", getServerReleaseTimeout());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BAchillesHeelConfig.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

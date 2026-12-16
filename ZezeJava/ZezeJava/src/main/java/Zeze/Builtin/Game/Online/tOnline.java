@@ -28,6 +28,11 @@ public final class tOnline extends TableX<Long, Zeze.Builtin.Game.Online.BOnline
         return Zeze.Builtin.Game.Online.BOnline.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Zeze.Builtin.Game.Online.BOnline.registerLogs(_r_);
+    }
+
     public static final int VAR_ServerId = 1;
     public static final int VAR_ReliableNotifyMark = 2;
     public static final int VAR_ReliableNotifyConfirmIndex = 3;

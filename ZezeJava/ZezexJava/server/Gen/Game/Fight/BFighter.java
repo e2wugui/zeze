@@ -236,6 +236,11 @@ public final class BFighter extends Zeze.Transaction.Bean implements BFighterRea
         _s_.appendFloat(_pn_ + "Defence", getDefence());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BFighter.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

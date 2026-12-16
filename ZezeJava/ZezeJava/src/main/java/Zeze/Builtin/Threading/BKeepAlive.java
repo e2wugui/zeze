@@ -262,6 +262,11 @@ public final class BKeepAlive extends Zeze.Transaction.Bean implements BKeepAliv
         _s_.appendLong(_pn_ + "AppSerialId", getAppSerialId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BKeepAlive.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

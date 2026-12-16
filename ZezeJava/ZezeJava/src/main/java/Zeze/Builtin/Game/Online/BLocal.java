@@ -349,6 +349,14 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BLocal.class))
+            return;
+        _r_.register(meta2_Datas);
+        _r_.register(meta_Link);
+        Zeze.Builtin.Game.Online.BAny.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

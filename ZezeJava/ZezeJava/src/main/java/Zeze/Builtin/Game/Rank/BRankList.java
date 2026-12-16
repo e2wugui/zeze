@@ -218,6 +218,13 @@ public final class BRankList extends Zeze.Transaction.Bean implements BRankListR
         _s_.appendString(_pn_ + "RankList", Zeze.Serialize.Helper.encodeJson(_RankList));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BRankList.class))
+            return;
+        _r_.register(meta1_RankList);
+        Zeze.Builtin.Game.Rank.BRankValue.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

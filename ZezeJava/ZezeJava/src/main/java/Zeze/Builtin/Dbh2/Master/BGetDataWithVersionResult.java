@@ -268,6 +268,11 @@ public final class BGetDataWithVersionResult extends Zeze.Transaction.Bean imple
         _s_.appendLong(_pn_ + "Version", getVersion());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BGetDataWithVersionResult.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

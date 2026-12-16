@@ -28,6 +28,11 @@ public final class tAutoKeyRandom extends TableX<Zeze.Net.Binary, demo.Bean1>
         return demo.Bean1.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        demo.Bean1.registerLogs(_r_);
+    }
+
     public static final int VAR_V1 = 1;
     public static final int VAR_V2 = 2;
 

@@ -1,6 +1,7 @@
 package Zeze.Transaction.Collections;
 
 import java.util.concurrent.ConcurrentHashMap;
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
 import Zeze.Transaction.Bean;
 
@@ -13,7 +14,7 @@ public final class List1Meta<V> extends Meta1<V> {
 	final SerializeHelper.CodecFuncs<V> valueCodec;
 
 	private List1Meta(Class<V> valueClass) {
-		super(Bean.hashLog(headHash, valueClass), "LogList1:" + valueClass.getName());
+		super(Bean.hashLog(headHash, valueClass), "LogList1:" + boxedName(valueClass));
 		valueCodec = SerializeHelper.createCodec(valueClass);
 	}
 
@@ -24,5 +25,10 @@ public final class List1Meta<V> extends Meta1<V> {
 					"(in-place modifications never managed, silently lost), use PList2", vc);
 			return new List1Meta<>(vc);
 		});
+	}
+
+	@Override
+	public LogList1<V> decode(int variableId, IByteBuffer input) {
+		return LogList1.decode(variableId, this, input);
 	}
 }

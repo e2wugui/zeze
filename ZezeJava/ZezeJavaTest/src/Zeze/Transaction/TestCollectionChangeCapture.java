@@ -13,7 +13,6 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.Collection;
 import Zeze.Transaction.Collections.LogBean;
@@ -102,14 +101,7 @@ public class TestCollectionChangeCapture {
 	}
 
 	private static void registerReplay() {
-		Helper.registerLogs();
-		Helper.registerLogMap1(Long.class, Long.class);
-		Helper.registerLogMap2(Long.class, BSimple.class);
-		Helper.registerLogSortedMap1(Integer.class, Integer.class);
-		Helper.registerLogSortedMap2(Integer.class, BSimple.class);
-		Helper.registerLogList1(Integer.class);
-		Helper.registerLogList2(demo.Bean1.class);
-		Helper.registerLogSet1(Integer.class);
+		LogRegistry.register(BValue::registerLogs);
 	}
 
 	private static demo.Bean1 item(int value) {

@@ -337,6 +337,13 @@ public final class BWalkResult extends Zeze.Transaction.Bean implements BWalkRes
         _s_.appendBoolean(_pn_ + "BucketRefuse", isBucketRefuse());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BWalkResult.class))
+            return;
+        _r_.register(meta1_KeyValues);
+        Zeze.Builtin.Dbh2.BWalkKeyValue.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

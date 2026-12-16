@@ -27,6 +27,11 @@ public final class taccount extends TableX<String, Game.Login.BAccount>
         return Game.Login.BAccount.class;
     }
 
+    @Override
+    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        Game.Login.BAccount.registerLogs(_r_);
+    }
+
     public static final int VAR_Roles = 1;
     public static final int VAR_LastLoginRoleId = 2;
 

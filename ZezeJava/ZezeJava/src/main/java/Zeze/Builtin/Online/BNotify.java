@@ -199,6 +199,11 @@ public final class BNotify extends Zeze.Transaction.Bean implements BNotifyReadO
         _s_.appendBinary(_pn_ + "FullEncodedProtocol", getFullEncodedProtocol());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BNotify.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

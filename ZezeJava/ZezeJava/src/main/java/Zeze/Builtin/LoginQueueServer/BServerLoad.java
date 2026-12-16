@@ -378,6 +378,12 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         _p_.removeLast();
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BServerLoad.class))
+            return;
+        Zeze.Builtin.Provider.BLoad.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

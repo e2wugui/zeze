@@ -1,6 +1,5 @@
 package Zeze.Transaction;
 
-import Zeze.History.Helper;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
@@ -13,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * FND7-80：LogOne写端用value.getClass()（运行时类）建meta计算typeId，而读端工厂按
- * 声明类注册（History.Helper.dependsBean→registerLogOne遍历表值bean的声明依赖集）。
+ * 声明类注册（生成代码按字段声明注册 LogOneMeta）。
  * CollOne装入声明类型的子类实例时typeId=hash(LogOne<子类>)，follower LogRegistry.decode抛
  * UnsupportedOperationException，复制/回放中断（fail-fast非静默）。修复：CollOne保存
  * 原被忽略的valueClass参数，LogOne建meta优先用宿主CollOne携带的声明类；精确类型
@@ -114,8 +113,8 @@ public class TestLogOneDeclaredTypeMeta {
 
 	@Test
 	public void testEncodeCreateRoundTrip() {
-		// 模拟读端注册：按声明类注册LogOne工厂（History.Helper.registerLogOne(beanClass)）。
-		Helper.registerLogOne(BeanBase.class);
+		// 模拟读端注册：按声明类注册LogOne工厂。
+		LogRegistry.register(batch -> batch.register(LogOneMeta.get(BeanBase.class)));
 
 		var parent = new BeanBase();
 		var sub = new BeanSub();
@@ -143,8 +142,7 @@ public class TestLogOneDeclaredTypeMeta {
 
 	@Test
 	public void testDeltaLogBeanRoundTripPreservesSubclass() {
-		Helper.registerLogs();
-		Helper.registerLogOne(BeanBase.class);
+		LogRegistry.register(batch -> batch.register(LogOneMeta.get(BeanBase.class)));
 
 		var parent = new BeanBase();
 		var sub = new BeanSub();
@@ -184,8 +182,7 @@ public class TestLogOneDeclaredTypeMeta {
 
 	@Test
 	public void testLogBeanRoundTripUsesPayloadOnly() {
-		Helper.registerLogs();
-		Helper.registerLogOne(BeanBase.class);
+		LogRegistry.register(batch -> batch.register(LogOneMeta.get(BeanBase.class)));
 		var innerLog = new LogBean(0, null);
 		innerLog.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 42));
 		var bb = ByteBuffer.Allocate();

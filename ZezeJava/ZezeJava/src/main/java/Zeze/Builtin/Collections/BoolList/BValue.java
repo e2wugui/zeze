@@ -520,6 +520,11 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _s_.appendLong(_pn_ + "Item7", getItem7());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BValue.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

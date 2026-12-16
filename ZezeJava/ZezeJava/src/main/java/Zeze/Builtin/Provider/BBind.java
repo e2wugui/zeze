@@ -318,6 +318,14 @@ public final class BBind extends Zeze.Transaction.Bean implements BBindReadOnly 
         _s_.appendString(_pn_ + "linkSids", Zeze.Serialize.Helper.encodeJson(_linkSids));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBind.class))
+            return;
+        _r_.register(meta2_modules);
+        _r_.register(meta1_linkSids);
+        Zeze.Builtin.Provider.BModule.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

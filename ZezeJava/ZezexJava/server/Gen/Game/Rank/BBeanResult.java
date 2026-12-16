@@ -199,6 +199,11 @@ public final class BBeanResult extends Zeze.Transaction.Bean implements BBeanRes
         _s_.appendInt(_pn_ + "inti", getInti());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BBeanResult.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

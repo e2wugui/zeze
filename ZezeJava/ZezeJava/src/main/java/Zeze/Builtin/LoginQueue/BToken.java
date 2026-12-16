@@ -356,6 +356,11 @@ public final class BToken extends Zeze.Transaction.Bean implements BTokenReadOnl
         _s_.appendInt(_pn_ + "LinkServerId", getLinkServerId());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BToken.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

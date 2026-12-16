@@ -246,6 +246,13 @@ public final class BSubscribe extends Zeze.Transaction.Bean implements BSubscrib
         _s_.appendString(_pn_ + "modules", Zeze.Serialize.Helper.encodeJson(_modules));
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BSubscribe.class))
+            return;
+        _r_.register(meta2_modules);
+        Zeze.Builtin.Provider.BModule.registerLogs(_r_);
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

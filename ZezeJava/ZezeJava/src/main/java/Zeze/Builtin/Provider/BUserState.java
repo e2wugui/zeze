@@ -320,6 +320,11 @@ public final class BUserState extends Zeze.Transaction.Bean implements BUserStat
         _s_.appendString(_pn_ + "onlineSetName", getOnlineSetName());
     }
 
+    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
+        if (!_r_.enter(BUserState.class))
+            return;
+    }
+
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();

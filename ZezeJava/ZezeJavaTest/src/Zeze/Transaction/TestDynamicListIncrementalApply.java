@@ -1,4 +1,4 @@
-package Zeze.History;
+package Zeze.Transaction;
 
 import java.io.File;
 import java.net.URLClassLoader;
@@ -17,12 +17,7 @@ import Zeze.Arch.Online;
 import Zeze.Builtin.Online.BAny;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.CheckpointMode;
-import Zeze.Transaction.Changes;
-import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicBean;
-import Zeze.Transaction.Procedure;
-import Zeze.Transaction.TableDynamic;
+import Zeze.Transaction.Collections.LogBean;
 import dynamicred.Demo.Amount;
 import dynamicred.Demo.Line;
 import dynamicred.Demo.Order;
@@ -42,6 +37,46 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Fast
 public class TestDynamicListIncrementalApply {
+	@Test
+	public void restoresNestedChangeThroughHandwrittenRegistration(@TempDir Path dir) throws Exception {
+		runProbe(dir, HandwrittenHost.class);
+	}
+
+	public static final class HandwrittenHost extends EmptyBean {
+		private static final DynamicField ORDER = DynamicField.declare(HandwrittenHost.class,
+				Bean.hash64(HandwrittenHost.class.getName()), 1, b -> 1, id -> new Order());
+
+		public static void registerLogs(LogRegistration batch) {
+			if (!batch.enter(HandwrittenHost.class))
+				return;
+			EmptyBean.registerLogs(batch);
+			batch.register(ORDER);
+			Order.registerLogs(batch);
+		}
+
+		public static void main(String[] args) {
+			// 只注册宿主，由宿主显式引入 Order 的日志依赖。
+			LogRegistry.register(r -> r.includeBean(HandwrittenHost.class));
+			var source = new DynamicBean(ORDER);
+			var order = new Order();
+			source.setBean(order);
+			var inner = new LogDynamic(order, 7, order.getDirectQuantity());
+			inner.setValue(Order.DynamicTypeId_DirectQuantity_dynamicred_Demo_Quantity, new Quantity(52));
+			var edit = new LogBean(0, order);
+			edit.addChild(order, inner);
+			var outer = new LogDynamic(new HandwrittenHost(), 1, source);
+			outer.addChild(source, edit);
+			var input = ByteBuffer.Allocate();
+			outer.encode(input);
+			var target = new DynamicBean(ORDER);
+			var copy = new Order();
+			target.setBean(copy);
+			target.followerApply(LogRegistry.decode(outer.getTypeId(), 1, input));
+			assertTrue(input.isEmpty());
+			assertEquals(52, assertInstanceOf(Quantity.class, copy.getDirectQuantity().getBean()).getQuantity());
+		}
+	}
+
 	@Test
 	public void restoresQuantityUsingItsFieldFactory(@TempDir Path dir) throws Exception {
 		runProbe(dir, Probe.class);
@@ -117,8 +152,8 @@ public class TestDynamicListIncrementalApply {
 					bb.WriteLong(key);
 					return bb;
 				}, ByteBuffer::ReadLong, BAny::new, false, null, Long.class, BAny.class);
-				Helper.registerTableLogs(table);
-				Helper.registerRuntimeBeanLogs(List.of(Order.class));
+				LogRegistry.registerTable(table);
+				LogRegistry.register(Order::registerLogs);
 				if (writing)
 					writeChanges(app, table);
 				else
@@ -267,7 +302,7 @@ public class TestDynamicListIncrementalApply {
 					bb.WriteLong(key);
 					return bb;
 				}, ByteBuffer::ReadLong, InheritedOrder::new, false, null, Long.class, InheritedOrder.class);
-				Helper.registerTableLogs(orders);
+				LogRegistry.registerTable(orders);
 				var records = capture(orders);
 				assertEquals(Procedure.Success, app.newProcedure(() -> {
 					orders.put(1001L, new InheritedOrder());
