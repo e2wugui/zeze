@@ -114,7 +114,7 @@ public class App {
 
 		if (table.isRelationalMapping() && table.getDatabase() instanceof DatabaseRelationalMapping) {
 			var sqlKey = new SQLStatement();
-			dbTable.walkDatabaseKey(table, k -> {
+			table.walkDatabaseKey(k -> {
 				sqlKey.clear();
 				table.encodeKeySQLStatement(sqlKey, k);
 				var txn = txnWrap.txn;

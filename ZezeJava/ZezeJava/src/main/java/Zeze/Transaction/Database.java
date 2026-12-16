@@ -1,13 +1,13 @@
 package Zeze.Transaction;
 
-import java.util.Objects;
-
 import java.sql.ResultSet;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 import Zeze.Application;
 import Zeze.Config.DatabaseConf;
@@ -21,9 +21,6 @@ import Zeze.Util.ShutdownHook;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
-
-import static Zeze.Services.GlobalCacheManagerConst.StateModify;
-import static Zeze.Services.GlobalCacheManagerConst.StateShare;
 
 /**
  * 数据库后端抽象基类：管理表集合与事务生命周期，提供 KV 表公共遍历封装与 Operates 契约。
@@ -184,6 +181,25 @@ public abstract class Database extends ReentrantLock {
 		throw new UnsupportedOperationException();
 	}
 
+	public enum WalkMode {
+		ROWS(false, false), ROWS_DESC(false, true), KEYS(true, false), KEYS_DESC(true, true);
+
+		public final boolean keyOnly;
+		public final boolean desc;
+
+		WalkMode(boolean keyOnly, boolean desc) {
+			this.keyOnly = keyOnly;
+			this.desc = desc;
+		}
+	}
+
+	/**
+	 * KV 表原样返回后端续扫键（null 表示结束）。关系表的续扫键由 Storage 从当前行解码，kvNextKey 留空。
+	 * limit 为本次分页请求的上限，关系表已删除或请求上限非正时为 0。
+	 */
+	public record WalkPage(@Nullable ByteBuffer kvNextKey, int limit) {
+	}
+
 	public interface Table {
 		boolean isNew();
 
@@ -209,61 +225,15 @@ public abstract class Database extends ReentrantLock {
 
 		void remove(Transaction t, Object key);
 
-		<K extends Comparable<K>, V extends Bean>
-		long walk(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception;
+		/** 全表扫描。返回读到的记录数，包括回调返回 false 的那一条。 */
+		long walkDatabase(WalkMode mode, TableWalkDatabaseHandle callback) throws Exception;
 
-		<K extends Comparable<K>, V extends Bean>
-		long walkDesc(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		long walkKey(TableX<K, V> table, TableWalkKey<K> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		long walkKeyDesc(TableX<K, V> table, TableWalkKey<K> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		@Nullable K walk(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-						 TableWalkHandle<K, V> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-							 TableWalkHandle<K, V> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		@Nullable K walkKey(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-							TableWalkKey<K> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		@Nullable K walkKeyDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-								TableWalkKey<K> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		long walkDatabase(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		long walkDatabaseDesc(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		long walkDatabaseKey(TableX<K, V> table, TableWalkKey<K> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		long walkDatabaseKeyDesc(TableX<K, V> table, TableWalkKey<K> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabase(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-								 TableWalkHandle<K, V> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-									 TableWalkHandle<K, V> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseKey(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-									TableWalkKey<K> callback) throws Exception;
-
-		<K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseKeyDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-										TableWalkKey<K> callback) throws Exception;
+		/**
+		 * 分页扫描。startKey.get() 由 Storage 编码排他起始键，首页返回 null。
+		 * KV 表取 ByteBuffer 并保留游标长度检查，关系表在排除已删除表和非正上限后再取 SQLStatement。
+		 */
+		WalkPage walkDatabase(WalkMode mode, Supplier<@Nullable Object> startKey, int proposeLimit,
+							  TableWalkDatabaseHandle callback) throws Exception;
 
 		void close();
 
@@ -288,7 +258,7 @@ public abstract class Database extends ReentrantLock {
 		}
 	}
 
-	// KV表辅助类，实现所有的下沉的带类型接口。
+	// KV 表辅助类，按扫描模式调用各后端的原始字节接口。
 	public static abstract class AbstractKVTable implements Table {
 		/// /////////////////////////////////////////////////////////
 		// KV表操作接口。
@@ -351,244 +321,27 @@ public abstract class Database extends ReentrantLock {
 			remove(t, (ByteBuffer)key);
 		}
 
-		private static <K extends Comparable<K>, V extends Bean>
-		boolean invokeCallback(TableX<K, V> table, byte[] key, byte[] value,
-							   TableWalkHandle<K, V> callback) throws Exception {
-			K k = table.decodeKey(key);
-			V v = null;
-			var r = table.requireCache().get(k);
-			if (r != null) {
-				r.enterFairLock();
-				try {
-					if (r.getState() == StateShare || r.getState() == StateModify) {
-						// 拥有正确的状态：
-						if (r.isValueMissing())
-							return true; // 已经被删除，但是还没有checkpoint的记录看不到。返回true，继续循环。
-						v = r.tryCopyValue();
-					}
-				} finally {
-					r.exitFairLock();
-				}
-				// else GlobalCacheManager.StateInvalid
-				// 继续后面的处理：使用数据库中的数据。
-			}
-			// cache中有数据，使用最新的数据; 缓存中不存在或者正在被删除但还没提交，使用数据库中的数据。
-			return callback.handle(k, v != null ? v : table.decodeValue(value));
-		}
-
-		private static <K extends Comparable<K>, V extends Bean>
-		boolean invokeCallback(TableX<K, V> table, byte[] key,
-							   TableWalkKey<K> callback) throws Exception {
-			K k = table.decodeKey(key);
-			var r = table.requireCache().get(k);
-			if (r != null) {
-				r.enterFairLock();
-				try {
-					if (r.getState() == StateShare || r.getState() == StateModify) {
-						// 拥有正确的状态：
-						if (r.isValueMissing())
-							return true; // 已经被删除，但是还没有checkpoint的记录看不到。返回true，继续循环。
-					}
-				} finally {
-					r.exitFairLock();
-				}
-				// else GlobalCacheManager.StateInvalid
-				// 继续后面的处理：使用数据库中的数据。
-			}
-			// 缓存中不存在或者正在被删除，使用数据库中的数据。
-			return callback.handle(k);
-		}
-
-		// 带游标遍历统一在此编码并检查游标长度上限。
-		private static <K extends Comparable<K>, V extends Bean> @Nullable ByteBuffer encodeStartKeyChecked(
-			TableX<K, V> table, @Nullable K exclusiveStartKey) {
-			if (exclusiveStartKey == null)
-				return null;
-			var encoded = table.encodeKey(exclusiveStartKey);
-			checkKvKeyLengthForLegacyAccess(table.getName(), encoded);
-			return encoded;
+		@Override
+		public long walkDatabase(WalkMode mode, TableWalkDatabaseHandle callback) throws Exception {
+			return switch (mode) {
+			case ROWS -> walk(callback::handleKV);
+			case ROWS_DESC -> walkDesc(callback::handleKV);
+			case KEYS -> walkKey(key -> callback.handleKV(key, null));
+			case KEYS_DESC -> walkKeyDesc(key -> callback.handleKV(key, null));
+			};
 		}
 
 		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walk(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception {
-			if (Zeze.Transaction.Transaction.getCurrent() != null)
-				throw new IllegalStateException("must be called without transaction");
-
-			var count = walk((key, value) -> invokeCallback(table, key, value, callback));
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDesc(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception {
-			if (Zeze.Transaction.Transaction.getCurrent() != null)
-				throw new IllegalStateException("must be called without transaction");
-
-			var count = walkDesc((key, value) -> invokeCallback(table, key, value, callback));
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkKey(TableX<K, V> table, TableWalkKey<K> callback) throws Exception {
-			if (Zeze.Transaction.Transaction.getCurrent() != null)
-				throw new IllegalStateException("must be called without transaction");
-
-			var count = walkKey(key -> invokeCallback(table, key, callback));
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkKeyDesc(TableX<K, V> table, TableWalkKey<K> callback) throws Exception {
-			if (Zeze.Transaction.Transaction.getCurrent() != null)
-				throw new IllegalStateException("must be called without transaction");
-
-			var count = walkKeyDesc(key -> invokeCallback(table, key, callback));
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walk(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-						 TableWalkHandle<K, V> callback) throws Exception {
-			if (Zeze.Transaction.Transaction.getCurrent() != null)
-				throw new IllegalStateException("must be called without transaction");
-
-			var encodedExclusiveStartKey = encodeStartKeyChecked(table, exclusiveStartKey);
-			var lastKey = walk(encodedExclusiveStartKey, proposeLimit,
-				(key, value) -> invokeCallback(table, key, value, callback));
-			callback.endWalk(proposeLimit);
-			return lastKey != null ? table.decodeKey(lastKey) : null;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-							 TableWalkHandle<K, V> callback) throws Exception {
-			if (Zeze.Transaction.Transaction.getCurrent() != null)
-				throw new IllegalStateException("must be called without transaction");
-
-			var encodedExclusiveStartKey = encodeStartKeyChecked(table, exclusiveStartKey);
-			var lastKey = walkDesc(encodedExclusiveStartKey, proposeLimit,
-				(key, value) -> invokeCallback(table, key, value, callback));
-			callback.endWalk(proposeLimit);
-			return lastKey != null ? table.decodeKey(lastKey) : null;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkKey(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-							TableWalkKey<K> callback) throws Exception {
-			if (Zeze.Transaction.Transaction.getCurrent() != null)
-				throw new IllegalStateException("must be called without transaction");
-
-			var encodedExclusiveStartKey = encodeStartKeyChecked(table, exclusiveStartKey);
-			var lastKey = walkKey(encodedExclusiveStartKey, proposeLimit,
-				key -> invokeCallback(table, key, callback));
-			callback.endWalk(proposeLimit);
-			return lastKey != null ? table.decodeKey(lastKey) : null;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkKeyDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-								TableWalkKey<K> callback) throws Exception {
-			if (Zeze.Transaction.Transaction.getCurrent() != null)
-				throw new IllegalStateException("must be called without transaction");
-
-			var encodedExclusiveStartKey = encodeStartKeyChecked(table, exclusiveStartKey);
-			var lastKey = walkKeyDesc(encodedExclusiveStartKey, proposeLimit,
-				key -> invokeCallback(table, key, callback));
-			callback.endWalk(proposeLimit);
-			return lastKey != null ? table.decodeKey(lastKey) : null;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDatabase(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception {
-			var count = walk((key, value) -> {
-				K k = table.decodeKey(key);
-				V v = table.decodeValue(value);
-				return callback.handle(k, v);
-			});
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDatabaseDesc(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception {
-			var count = walkDesc((key, value) -> {
-				K k = table.decodeKey(key);
-				V v = table.decodeValue(value);
-				return callback.handle(k, v);
-			});
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDatabaseKey(TableX<K, V> table, TableWalkKey<K> callback) throws Exception {
-			var count = walkKey(key -> callback.handle(table.decodeKey(key)));
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDatabaseKeyDesc(TableX<K, V> table, TableWalkKey<K> callback) throws Exception {
-			var count = walkKeyDesc(key -> callback.handle(table.decodeKey(key)));
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabase(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-								 TableWalkHandle<K, V> callback) throws Exception {
-			var encodedExclusiveStartKey = encodeStartKeyChecked(table, exclusiveStartKey);
-			var lastKey = walk(encodedExclusiveStartKey, proposeLimit, (key, value) -> {
-				K k = table.decodeKey(key);
-				V v = table.decodeValue(value);
-				return callback.handle(k, v);
-			});
-			callback.endWalk(proposeLimit);
-			return lastKey != null ? table.decodeKey(lastKey) : null;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-									 TableWalkHandle<K, V> callback) throws Exception {
-			var encodedExclusiveStartKey = encodeStartKeyChecked(table, exclusiveStartKey);
-			var lastKey = walkDesc(encodedExclusiveStartKey, proposeLimit, (key, value) -> {
-				K k = table.decodeKey(key);
-				V v = table.decodeValue(value);
-				return callback.handle(k, v);
-			});
-			callback.endWalk(proposeLimit);
-			return lastKey != null ? table.decodeKey(lastKey) : null;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseKey(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-									TableWalkKey<K> callback) throws Exception {
-			var encodedExclusiveStartKey = encodeStartKeyChecked(table, exclusiveStartKey);
-			var lastKey = walkKey(encodedExclusiveStartKey, proposeLimit,
-				key -> callback.handle(table.decodeKey(key)));
-			callback.endWalk(proposeLimit);
-			return lastKey != null ? table.decodeKey(lastKey) : null;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseKeyDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-										TableWalkKey<K> callback) throws Exception {
-			var encodedExclusiveStartKey = encodeStartKeyChecked(table, exclusiveStartKey);
-			var lastKey = walkKeyDesc(encodedExclusiveStartKey, proposeLimit,
-				key -> callback.handle(table.decodeKey(key)));
-			callback.endWalk(proposeLimit);
-			return lastKey != null ? table.decodeKey(lastKey) : null;
+		public WalkPage walkDatabase(WalkMode mode, Supplier<@Nullable Object> startKey, int proposeLimit,
+									 TableWalkDatabaseHandle callback) throws Exception {
+			var start = (ByteBuffer)startKey.get();
+			var next = switch (mode) {
+			case ROWS -> walk(start, proposeLimit, callback::handleKV);
+			case ROWS_DESC -> walkDesc(start, proposeLimit, callback::handleKV);
+			case KEYS -> walkKey(start, proposeLimit, key -> callback.handleKV(key, null));
+			case KEYS_DESC -> walkKeyDesc(start, proposeLimit, key -> callback.handleKV(key, null));
+			};
+			return new WalkPage(next, proposeLimit);
 		}
 	}
 

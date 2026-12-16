@@ -19,10 +19,12 @@ import java.util.logging.Logger;
 
 import Zeze.Application;
 import Zeze.Config;
+import Zeze.Net.Binary;
 import Zeze.Schemas;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SQLStatement;
+import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.Task;
 import harness.Fast;
 import harness.FastServerIds;
@@ -30,11 +32,13 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * 1. TableX 的 8 个 walk* 入口统一校验事务外调用，覆盖不继承 AbstractKVTable 的关系映射表。
- * 2. TableMysqlRelational.walkDatabase / walkDatabaseKey 走流式抓取（walkStreamed），
- *    TablePostgreSQLRelational.walkDatabase / walkDatabaseKey 走游标分批（walkCursor），避免全表缓冲 OOM。
+ * 2. TableMysqlRelational.walkDatabase 走流式抓取（walkStreamed），
+ *    TablePostgreSQLRelational.walkDatabase 走游标分批（walkCursor），避免全表缓冲 OOM。
  */
 @Fast
 public class TestRelationalTableWalkGuardsAndStreaming {
@@ -70,6 +74,8 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 	}
 
 	private static final class WalkRelTable extends TableX<Long, WalkBean> {
+		int keyEncodes;
+
 		WalkRelTable(int id, String name) {
 			super(id, name);
 		}
@@ -108,6 +114,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 
 		@Override
 		public void encodeKeySQLStatement(SQLStatement st, Long key) {
+			++keyEncodes;
 			st.appendLong("__key", key);
 		}
 
@@ -142,9 +149,9 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 						case "getDatabase" -> this;
 						case "close" -> null;
 						case "isNew" -> true;
-						case "walk", "walkDesc", "walkKey", "walkKeyDesc" -> {
+						case "walkDatabase" -> {
 							walkCalls.incrementAndGet();
-							yield method.getReturnType() == long.class ? 0L : null;
+							yield method.getReturnType() == long.class ? 0L : new WalkPage(null, (int)args[2]);
 						}
 						default -> throw new UnsupportedOperationException(method.getName());
 					});
@@ -168,12 +175,13 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		}
 	}
 
-	private static Schemas.RelationalTable buildRelationalMeta(DatabaseRelationalMapping mapping, String tableName) {
-		return buildRelationalMeta(mapping, tableName, "long", "long");
-	}
-
 	private static Schemas.RelationalTable buildRelationalMeta(DatabaseRelationalMapping mapping, String tableName,
 			String keyType, String fieldType) {
+		var schemas = buildSchemas(tableName, keyType, fieldType);
+		return Schemas.newRelationalTable(mapping, schemas.tables.get(tableName), null);
+	}
+
+	private static Schemas buildSchemas(String tableName, String keyType, String fieldType) {
 		var schemas = new Schemas();
 		var bean = new Schemas.Bean("WalkBean", false);
 		var v = new Schemas.Variable();
@@ -185,7 +193,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		var st = new Schemas.Table(tableName, keyType, "WalkBean");
 		schemas.addTable(st);
 		schemas.compile();
-		return Schemas.newRelationalTable(mapping, st, null);
+		return schemas;
 	}
 
 	@Test
@@ -208,10 +216,18 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		}
 	}
 
-	private static void setRelationalTable(TableX<?, ?> table, Schemas.RelationalTable meta) throws Exception {
-		var f = TableX.class.getDeclaredField("relationalTable");
-		f.setAccessible(true);
-		f.set(table, meta);
+	private static WalkRelTable openJdbcTable(DatabaseJdbc db, int id, String name) throws Exception {
+		var conf = new Config();
+		conf.setNoDatabase(true);
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.TEST_RELATIONAL_TABLE_WALK_GUARDS);
+		conf.setDefaultTableConf(new Config.TableConf());
+		var app = new Application("RelationalWalk", conf);
+		app.setSchemas(buildSchemas(name, "long", "long"));
+		var table = new WalkRelTable(id, name);
+		db.addTable(table);
+		table.open(app, db);
+		return table;
 	}
 
 	@Test
@@ -234,11 +250,8 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 
 		app.start();
 		try {
-			table.setDatabase(relDb);
-			setRelationalTable(table, buildRelationalMeta(relDb, table.getName()));
-			var storageField = TableX.class.getDeclaredField("storage");
-			storageField.setAccessible(true);
-			storageField.set(table, new Storage<>(table, relDb, table.getName()));
+			app.setSchemas(buildSchemas(table.getName(), "long", "long"));
+			table.open(app, relDb);
 
 			List<Executable> allEight = List.of(
 					() -> table.walk((k, v) -> true),
@@ -266,6 +279,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			table.walkKey(null, 10, k -> true);
 			Assertions.assertEquals(2, relDb.walkCalls.get(), "事务外调用必须正常委托到底层关系表");
 		} finally {
+			table.close();
 			app.stop();
 		}
 	}
@@ -276,8 +290,12 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 
 	private static final ConcurrentHashMap<String, JdbcRecorder> RECORDERS = new ConcurrentHashMap<>();
 
+	private record Binding(String method, int index, Object value) {
+	}
+
 	private static final class JdbcRecorder {
 		final String productName;
+		final List<Binding> bindings = Collections.synchronizedList(new ArrayList<>());
 		final List<String> sqlLog = Collections.synchronizedList(new ArrayList<>());
 		final List<Integer> fetchSizes = Collections.synchronizedList(new ArrayList<>());
 		final List<Boolean> autoCommitLog = Collections.synchronizedList(new ArrayList<>());
@@ -308,10 +326,10 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		return (char)0;
 	}
 
-	private static ResultSet rowsResultSet(String sql) {
+	private static ResultSet rowsResultSet(String sql, int limit) {
 		final boolean isConnId = sql.contains("CONNECTION_ID()");
 		final int[] cursor = {0};
-		final int maxRows = isConnId ? 1 : 3;
+		final int maxRows = isConnId ? 1 : Math.min(3, limit);
 		return (ResultSet)Proxy.newProxyInstance(
 				TestRelationalTableWalkGuardsAndStreaming.class.getClassLoader(),
 				new Class<?>[]{ResultSet.class}, (p, m, a) -> switch (m.getName()) {
@@ -319,9 +337,12 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 					case "getLong" -> {
 						if (isConnId)
 							yield 42L;
-						if (a[0] instanceof String col && "val".equals(col))
-							yield cursor[0] * 10L;
-						yield (long)cursor[0];
+						long key = sql.contains(" DESC") ? 4 - cursor[0] : cursor[0];
+						if ("val".equals(a[0])) {
+							Assertions.assertFalse(sql.startsWith("SELECT __key "), "仅扫键时不能读取值列");
+							yield key * 10;
+						}
+						yield key;
 					}
 					case "wasNull" -> false;
 					default -> defaultValue(m.getReturnType());
@@ -329,16 +350,24 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 	}
 
 	private static PreparedStatement preparedStatement(JdbcRecorder rec, String sql) {
+		int[] limit = {Integer.MAX_VALUE};
 		return (PreparedStatement)Proxy.newProxyInstance(
 				TestRelationalTableWalkGuardsAndStreaming.class.getClassLoader(),
 				new Class<?>[]{PreparedStatement.class}, (p, m, a) -> switch (m.getName()) {
+					case "setString", "setBytes", "setInt" -> {
+						var value = a[1] instanceof byte[] bytes ? new Binary(bytes) : a[1];
+						rec.bindings.add(new Binding(m.getName(), (int)a[0], value));
+						if ("setInt".equals(m.getName()) && sql.endsWith(" LIMIT ?"))
+							limit[0] = (int)value;
+						yield null;
+					}
 					case "setFetchSize" -> {
 						rec.fetchSizes.add((Integer)a[0]);
 						yield null;
 					}
 					case "executeQuery" -> {
 						rec.sqlLog.add(sql);
-						yield rowsResultSet(sql);
+						yield rowsResultSet(sql, limit[0]);
 					}
 					case "executeUpdate" -> {
 						rec.sqlLog.add(sql);
@@ -359,7 +388,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 					case "executeQuery" -> {
 						var sql = (String)a[0];
 						rec.sqlLog.add(sql);
-						yield rowsResultSet(sql);
+						yield rowsResultSet(sql, Integer.MAX_VALUE);
 					}
 					default -> defaultValue(m.getReturnType());
 				});
@@ -435,12 +464,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		}
 	}
 
-	@Test
-	public void testMysqlRelationalWalkDatabaseUsesStreamingAndKillsOnEarlyStop() throws Exception {
-		Task.tryInitThreadPool();
-		var url = "jdbc:mysql://rel-walk-test.invalid/mysql_streaming_walk";
-		var rec = new JdbcRecorder("MySQL");
-		RECORDERS.put(url, rec);
+	private static Config.DatabaseConf jdbcConfig(String url) {
 		var conf = new Config.DatabaseConf();
 		conf.setDisableOperates(true);
 		conf.setDatabaseUrl(url);
@@ -449,17 +473,174 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		conf.getDruidConf().minIdle = 0;
 		conf.getDruidConf().maxActive = 1;
 		conf.getDruidConf().driverClassName = RecordingJdbcDriver.class.getName();
+		return conf;
+	}
 
-		var db = new DatabaseMySql(null, conf);
+	@ParameterizedTest
+	@ValueSource(strings = {"mysql", "postgresql"})
+	void skippedPagesDoNotEncodeCursor(String backend) throws Exception {
+		var url = "jdbc:" + backend + "://rel-walk-test.invalid/skipped_pages";
+		var rec = new JdbcRecorder(backend);
+		RECORDERS.put(url, rec);
+		var conf = jdbcConfig(url);
+		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
 		try {
-			var table = new WalkRelTable(9919102, "rel_mysql_walk");
-			setRelationalTable(table, buildRelationalMeta(db, table.getName()));
-			db.addTable(table);
-			var relDbTable = db.openRelationalTable(table.getName());
+			var table = openJdbcTable(db, 9919104, "rel_skipped_pages");
+			var ends = new ArrayList<Long>();
+			var keys = new TableWalkKey<Long>() {
+				@Override
+				public boolean handle(Long key) {
+					return Assertions.fail("跳过的分页不应返回记录");
+				}
+
+				@Override
+				public long endWalk(long count) {
+					ends.add(count);
+					return count;
+				}
+			};
+
+			// 必须用非空起始键，才能发现后端跳过查询前已经触发了编码。
+			rec.sqlLog.clear();
+			Assertions.assertNull(table.walkKey(1L, 0, keys));
+			Assertions.assertNull(table.walkDatabaseKeyDesc(4L, -1, keys));
+			Assertions.assertTrue(rec.sqlLog.isEmpty());
+			Assertions.assertEquals(0, table.keyEncodes);
+			Assertions.assertEquals(List.of(0L, 0L), ends);
+
+			var storage = table.getStorage();
+			Assertions.assertNotNull(storage);
+			storage.getDatabaseTable().drop();
+			rec.sqlLog.clear();
+			Assertions.assertNull(table.walkDatabaseKey(1L, 2, keys));
+			Assertions.assertNull(table.walkKeyDesc(4L, 2, keys));
+			Assertions.assertTrue(rec.sqlLog.isEmpty());
+			Assertions.assertEquals(0, table.keyEncodes);
+			Assertions.assertEquals(List.of(0L, 0L, 0L, 0L), ends);
+		} finally {
+			db.close();
+			RECORDERS.remove(url);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"mysql", "postgresql"})
+	void compositeCursorBindsStringAndBinaryBeforeLimit(String backend) throws Exception {
+		var url = "jdbc:" + backend + "://rel-walk-test.invalid/composite_pages";
+		var rec = new JdbcRecorder(backend);
+		RECORDERS.put(url, rec);
+		var conf = jdbcConfig(url);
+		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		try {
+			var start = new SQLStatement();
+			start.appendString("tenant", "a, b=?");
+			start.appendLong("seq", 17); // 数字内联，不占 JDBC 参数位置。
+			start.appendBinary("suffix", new Binary(new byte[]{42, 0, -1, 42}, 1, 2));
+			var seen = new ArrayList<Long>();
+			var callback = new TableWalkDatabaseHandle() {
+				@Override
+				public boolean handleKV(byte[] key, byte @Nullable [] value) {
+					return Assertions.fail("关系表必须通过 ResultSet 回调");
+				}
+
+				@Override
+				public boolean handleRelationRS(ResultSet rs) throws Exception {
+					return seen.add(rs.getLong("val"));
+				}
+			};
+			for (var mode : List.of(Database.WalkMode.ROWS, Database.WalkMode.ROWS_DESC)) {
+				rec.sqlLog.clear();
+				rec.bindings.clear();
+				seen.clear();
+				db.walkRelationalPage("pages", "tenant,seq,suffix", mode, start, 2, callback);
+				var predicate = mode.desc ? "<" : ">";
+				var order = mode.desc ? "tenant DESC,seq DESC,suffix DESC" : "tenant,seq,suffix";
+				Assertions.assertEquals(List.of("SELECT * FROM pages WHERE (tenant, seq, suffix) "
+						+ predicate + " (?, 17, ?) ORDER BY " + order + " LIMIT ?"), rec.sqlLog);
+				Assertions.assertEquals(List.of(
+						new Binding("setString", 1, "a, b=?"),
+						new Binding("setBytes", 2, new Binary(new byte[]{0, -1})),
+						new Binding("setInt", 3, 2)), rec.bindings);
+				Assertions.assertEquals(mode.desc ? List.of(30L, 20L) : List.of(10L, 20L), seen);
+			}
+		} finally {
+			db.close();
+			RECORDERS.remove(url);
+		}
+	}
+
+	private static void checkRelationalPages(WalkRelTable table, JdbcRecorder rec) throws Exception {
+		// 模拟三个已删除但尚未落库的键。即使业务回调一次也没收到，续扫键仍是最后扫描的主键。
+		var cache = table.requireCache();
+		for (long k : List.of(1L, 2L, 3L)) {
+			var r = cache.getOrAdd(k, () -> new Record1<>(table, k, null));
+			r.setState(GlobalCacheManagerConst.StateModify);
+			r.setSoftValue(null);
+		}
+		var seen = new ArrayList<Long>();
+		var ends = new ArrayList<Long>();
+		var keys = new TableWalkKey<Long>() {
+			@Override
+			public boolean handle(Long key) {
+				seen.add(key);
+				return false;
+			}
+
+			@Override
+			public long endWalk(long count) {
+				ends.add(count);
+				return count;
+			}
+		};
+		rec.sqlLog.clear();
+		Assertions.assertEquals(1L, table.walkKeyDesc(4L, 5, keys));
+		Assertions.assertEquals(1, table.keyEncodes);
+		Assertions.assertTrue(seen.isEmpty());
+		Assertions.assertEquals(List.of("SELECT __key FROM " + table.getName()
+				+ " WHERE __key<4 ORDER BY __key DESC LIMIT ?"), rec.sqlLog);
+		Assertions.assertEquals(3L, table.walkDatabaseKeyDesc(4L, 5, keys));
+		Assertions.assertEquals(List.of(3L), seen);
+		Assertions.assertNull(table.walkDatabaseKey(null, 0, keys));
+		Assertions.assertEquals(List.of(5L, 5L, 0L), ends);
+
+		// 缓存中的更新只影响 walk，原始数据库行由 walkDatabase 解码。
+		var cached = new WalkBean();
+		cached.val = 99;
+		var record = cache.get(1L);
+		Assertions.assertNotNull(record);
+		record.setSoftValue(cached);
+		rec.sqlLog.clear();
+		seen.clear();
+		Assertions.assertEquals(3L, table.walk(0L, 5, (k, v) -> {
+			Assertions.assertFalse(record.isHeldByCurrentThread());
+			Assertions.assertNotSame(cached, v);
+			seen.add(v.val);
+			return true;
+		}));
+		Assertions.assertEquals(List.of(99L), seen);
+		Assertions.assertEquals(List.of("SELECT * FROM " + table.getName()
+				+ " WHERE __key>0 ORDER BY __key LIMIT ?"), rec.sqlLog);
+		seen.clear();
+		Assertions.assertEquals(2L, table.walkDatabase(null, 5, (k, v) -> {
+			seen.add(v.val);
+			return k < 2;
+		}));
+		Assertions.assertEquals(List.of(10L, 20L), seen);
+	}
+
+	@Test
+	public void testMysqlRelationalWalkDatabaseUsesStreamingAndKillsOnEarlyStop() throws Exception {
+		Task.tryInitThreadPool();
+		var url = "jdbc:mysql://rel-walk-test.invalid/mysql_streaming_walk";
+		var rec = new JdbcRecorder("MySQL");
+		RECORDERS.put(url, rec);
+		var db = new DatabaseMySql(null, jdbcConfig(url));
+		try {
+			var table = openJdbcTable(db, 9919102, "rel_mysql_walk");
 
 			// 1. walkDatabase 提前返回 false：必须启用 Integer.MIN_VALUE 流式并发送 KILL QUERY
 			var seen = new ArrayList<Long>();
-			var count = relDbTable.walkDatabase(table, (k, v) -> {
+			var count = table.walkDatabase((k, v) -> {
 				seen.add(k);
 				Assertions.assertEquals(k * 10L, v.val);
 				return false;
@@ -477,7 +658,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			rec.fetchSizes.clear();
 			rec.sqlLog.clear();
 			var keys = new ArrayList<Long>();
-			var keyCount = relDbTable.walkDatabaseKey(table, k -> {
+			var keyCount = table.walkDatabaseKey(k -> {
 				keys.add(k);
 				return true;
 			});
@@ -485,6 +666,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			Assertions.assertEquals(List.of(1L, 2L, 3L), keys);
 			Assertions.assertTrue(rec.fetchSizes.contains(Integer.MIN_VALUE),
 					"MySQL 关系表 walkDatabaseKey 必须走 walkStreamed(Integer.MIN_VALUE)");
+			checkRelationalPages(table, rec);
 		} finally {
 			db.close();
 			RECORDERS.remove(url);
@@ -497,25 +679,13 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		var url = "jdbc:postgresql://rel-walk-test.invalid/pg_cursor_walk";
 		var rec = new JdbcRecorder("PostgreSQL");
 		RECORDERS.put(url, rec);
-		var conf = new Config.DatabaseConf();
-		conf.setDisableOperates(true);
-		conf.setDatabaseUrl(url);
-		conf.setDruidConf(new Config.DruidConf());
-		conf.getDruidConf().initialSize = 0;
-		conf.getDruidConf().minIdle = 0;
-		conf.getDruidConf().maxActive = 1;
-		conf.getDruidConf().driverClassName = RecordingJdbcDriver.class.getName();
-
-		var db = new DatabasePostgreSQL(null, conf);
+		var db = new DatabasePostgreSQL(null, jdbcConfig(url));
 		try {
-			var table = new WalkRelTable(9919103, "rel_pg_walk");
-			setRelationalTable(table, buildRelationalMeta(db, table.getName()));
-			db.addTable(table);
-			var relDbTable = db.openRelationalTable(table.getName());
+			var table = openJdbcTable(db, 9919103, "rel_pg_walk");
 
 			// 1. walkDatabase 提前返回 false：必须走 walkCursor（autoCommit=false + fetchSize=1000 + commit）
 			var seen = new ArrayList<Long>();
-			var count = relDbTable.walkDatabase(table, (k, v) -> {
+			var count = table.walkDatabase((k, v) -> {
 				seen.add(k);
 				Assertions.assertEquals(k * 10L, v.val);
 				return false;
@@ -532,7 +702,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			rec.fetchSizes.clear();
 			rec.sqlLog.clear();
 			var keys = new ArrayList<Long>();
-			var keyCount = relDbTable.walkDatabaseKey(table, k -> {
+			var keyCount = table.walkDatabaseKey(k -> {
 				keys.add(k);
 				return true;
 			});
@@ -540,6 +710,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			Assertions.assertEquals(List.of(1L, 2L, 3L), keys);
 			Assertions.assertTrue(rec.fetchSizes.contains(1000),
 					"PostgreSQL 关系表 walkDatabaseKey 必须走 walkCursor(fetchSize=1000)");
+			checkRelationalPages(table, rec);
 		} finally {
 			db.close();
 			RECORDERS.remove(url);

@@ -2,8 +2,10 @@ package Zeze.Transaction;
 
 import java.lang.ref.Reference;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -149,8 +151,9 @@ class TestStorageReadFallback {
 			verify(backend, times(1)).find(same(table), eq(1L));
 			verify(backend, never()).find(same(table), eq(2L));
 			verify(backend, never()).find(same(table), eq(3L));
-			verify(backend, never()).walkDatabase(same(table), any());
-			verify(backend, never()).walkDatabase(same(table), any(), anyInt(), any());
+			verify(backend).walkDatabase(eq(Database.WalkMode.ROWS), any());
+			verify(backend).walkDatabase(eq(Database.WalkMode.KEYS), any());
+			verify(backend, never()).walkDatabase(any(), any(), anyInt(), any());
 
 			// 再次 walkMemory 命中已回填的软引用，不重复点查 Storage，且值未被上次回调修改污染。
 			values.clear();
@@ -160,6 +163,52 @@ class TestStorageReadFallback {
 			}));
 			assertEquals(Map.of(1L, 11, 3L, 333), values);
 			verify(backend, times(1)).find(same(table), eq(1L));
+		} finally {
+			app.stop();
+		}
+	}
+
+	@Test
+	void walksKeepBackendCursorAndReportScannedRowsOnEarlyStop() throws Exception {
+		TableX<Long, BValue> table = new tflush();
+		var app = newApp(table);
+		try {
+			app.start();
+			put(app, table, 1L, 11);
+			put(app, table, 2L, 22);
+			put(app, table, 3L, 33);
+			app.checkpointRun();
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.remove(2L);
+				return Procedure.Success;
+			}, "storage.remove").call());
+
+			var seen = new ArrayList<Long>();
+			var ends = new ArrayList<Long>();
+			var callback = new TableWalkHandle<Long, BValue>() {
+				@Override
+				public boolean handle(Long key, BValue value) {
+					seen.add(key);
+					return key != 3;
+				}
+
+				@Override
+				public long endWalk(long count) {
+					ends.add(count);
+					return 42;
+				}
+			};
+			assertEquals(42, table.walk(callback));
+			assertEquals(List.of(1L, 3L), seen);
+			assertEquals(List.of(3L), ends); // 包括缓存过滤的键和提前停止的键。
+
+			// RocksDB 末页有记录但续扫键为 null。反向扫描不经过缓存，仍能读到键 2。
+			seen.clear();
+			assertNull(table.walkDatabaseDesc(null, 10, (k, v) -> seen.add(k)));
+			assertEquals(List.of(3L, 2L, 1L), seen);
+			assertEquals(2L, table.walkKey(1L, 1, k -> fail("已删除的键不应回调")));
+			assertEquals(3L, table.walk(2L, 10, callback));
+			assertEquals(List.of(3L, 10L), ends);
 		} finally {
 			app.stop();
 		}
@@ -215,7 +264,7 @@ class TestStorageReadFallback {
 				} finally {
 					cursorOpen.set(false);
 				}
-			}).when(spyBackend).walkDatabase(same(table), any(), anyInt(), any());
+			}).when(spyBackend).walkDatabase(eq(Database.WalkMode.ROWS), any(), anyInt(), any());
 			var proxyDb = mock(Database.class);
 			when(proxyDb.openTable(table.getName(), table.getId())).thenReturn(spyBackend);
 			storageField.set(table, new Storage<>(table, proxyDb, table.getName()));
@@ -298,8 +347,8 @@ class TestStorageReadFallback {
 			}
 			assertEquals(Map.of(1L, 11), values);
 			verify(backend, times(1)).find(same(table), eq(2L));
-			verify(backend, never()).walkDatabase(same(table), any());
-			verify(backend, never()).walkDatabase(same(table), any(), anyInt(), any());
+			verify(backend, never()).walkDatabase(any(), any());
+			verify(backend, never()).walkDatabase(any(), any(), anyInt(), any());
 		} finally {
 			app.stop();
 		}

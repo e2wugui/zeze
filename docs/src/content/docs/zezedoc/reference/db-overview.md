@@ -40,7 +40,7 @@ Zeze 在「底层存储」和「上层事务」之间放了一层统一的 **KV�
 | **AbstractKVTable** | 均为 `ByteBuffer` | **所有数据库** | KV 模式，最通用 |
 | **关系表映射** | Bean 字段映射为表列，key/value 为 `SQLStatement` | **仅 MySQL / PostgreSQL** | 支持按字段建索引与 SQL 查询 |
 
-分页遍历通过 `walk` / `walkDesc` / `walkKey` 实现，遍历结果会与缓存合并。
+`Database.Table` 通过两个 `walkDatabase` 重载执行全量和分页扫描。`Database.WalkMode` 指定行或键、正序或倒序。KV 表向 `Storage` 回调原始字节，关系表回调定位到当前行的 `ResultSet`。
 
 ## DatabaseType 枚举
 
@@ -73,7 +73,7 @@ open() 时：
       openTable(...)               // KV 模式
 ```
 
-Storage 管理表的生命周期，根据配置选择 KV 或关系映射。
+`Storage` 管理表的生命周期和类型化遍历。它负责键值编解码、分页游标和 `endWalk` 回调。`TableX.walk` 系列合并缓存，`TableX.walkDatabase` 系列直接读取已落库记录。
 
 ## XML 配置
 

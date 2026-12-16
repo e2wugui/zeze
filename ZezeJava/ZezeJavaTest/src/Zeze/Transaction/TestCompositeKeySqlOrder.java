@@ -29,7 +29,7 @@ public class TestCompositeKeySqlOrder {
 		assertEquals(List.of("__key"), parents);
 		var columns = " WHERE (__key_tenant, __key_position_a, __key_position_b, __key_suffix) ";
 		var sql = statement.getSql().toString();
-		assertEquals(columns + "> (?, 1, 2, ?)", DatabasePostgreSQL.pagedKeyWhere(sql, true));
-		assertEquals(columns + "< (?, 1, 2, ?)", DatabasePostgreSQL.pagedKeyWhere(sql, false));
+		assertEquals(columns + "> (?, 1, 2, ?)", DatabaseJdbc.pagedKeyWhere(sql, true));
+		assertEquals(columns + "< (?, 1, 2, ?)", DatabaseJdbc.pagedKeyWhere(sql, false));
 	}
 }

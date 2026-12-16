@@ -25,7 +25,11 @@ Zeze 的数据库抽象层将底层存储引擎统一封装为 Key-Value 接口�
 | **AbstractKVTable** | KV 模式，key 和 value 均为 `ByteBuffer` 二进制数据。适用于所有数据库类型。 |
 | **关系表映射** | 将 Bean 的字段映射为数据库表列，key 和 value 为 `SQLStatement`。目前 MySQL 和 PostgreSQL 支持。 |
 
-`Database.Table` 还提供 `walk`/`walkDesc`/`walkKey` 等遍历接口，支持分页遍历和缓存合并读取。
+遍历时，`Database.Table` 只提供全量和分页两个 `walkDatabase` 重载。`Database.WalkMode` 指定正序或倒序、读取整行或仅键。KV 后端调用 `TableWalkDatabaseHandle.handleKV`，仅扫键时传入的 value 为 `null`。关系表调用 `handleRelationRS`，结果集只在当前行的回调期间有效。
+
+直接实现 `Database.Table` 的自定义后端需改为实现这两个重载，去掉遍历参数中的 `TableX`。分页时，`Storage` 通过 `Supplier` 提供排他起始键。关系表确认表仍存在且分页上限大于零后，再调用 `startKey.get()` 获取编码后的起始键。首页的起始键为 `null`。
+
+继承 `Database.AbstractKVTable` 的后端可以沿用已有的原始字节扫描方法。原来直接调用 `dbTable.walkDatabaseKey(table, callback)` 的代码可改为 `table.walkDatabaseKey(callback)`。
 
 ## DatabaseType 枚举及选择指南
 
@@ -51,11 +55,11 @@ Zeze 通过 `Config.DbType` 枚举支持以下数据库类型：
 ```java
 public Storage(TableX<K, V> table, Database database, String tableName) {
     this.table = table;
-    if (table.isRelationalMapping() && database instanceof DatabaseRelationalMapping) {
-        // 关系映射模式：打开关系表
-        databaseTable = ((DatabaseRelationalMapping)database).openRelationalTable(tableName);
+    if (table.isRelationalMapping() && database instanceof DatabaseRelationalMapping mapping) {
+        relational = true;
+        databaseTable = mapping.openRelationalTable(tableName);
     } else {
-        // KV 模式：打开普通 KV 表
+        relational = false;
         databaseTable = database.openTable(tableName, table.getId());
     }
 }
@@ -63,7 +67,9 @@ public Storage(TableX<K, V> table, Database database, String tableName) {
 
 Storage 层负责：
 - 根据表配置选择 KV 模式或关系映射模式
-- 管理 Database.Table 的生命周期
+- 管理 `Database.Table` 的生命周期
+- 编码起始键，解码记录和续扫键，并在扫描结束后调用 `endWalk`
+- 为 `TableX.walk`、`walkDesc`、`walkKey` 等方法合并缓存，`TableX.walkDatabase` 系列跳过缓存
 
 ## XML 配置语法
 

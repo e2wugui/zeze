@@ -8,7 +8,7 @@ import Zeze.Serialize.SQLStatement;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import static Zeze.Transaction.DatabasePostgreSQL.pagedKeyWhere;
+import static Zeze.Transaction.DatabaseJdbc.pagedKeyWhere;
 
 /**
  * PostgreSQL 支持 boolean 标量和复合行值的大小比较。分页从首批返回的 boolean

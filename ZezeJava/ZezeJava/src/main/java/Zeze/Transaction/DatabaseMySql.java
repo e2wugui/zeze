@@ -1,12 +1,9 @@
 package Zeze.Transaction;
 
-import java.util.Objects;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLWarning;
@@ -16,25 +13,22 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.StringJoiner;
+import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import Zeze.Application;
 import Zeze.Config.DatabaseConf;
-import Zeze.Net.Binary;
 import Zeze.Schemas;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Util.Action1;
 import Zeze.Util.KV;
-import Zeze.Util.OutObject;
 import Zeze.Util.Str;
 import Zeze.Util.Task;
 import Zeze.Util.ZezeCounter;
 import com.alibaba.druid.pool.DruidDataSource;
 import org.jspecify.annotations.Nullable;
-import static Zeze.Services.GlobalCacheManagerConst.StateModify;
-import static Zeze.Services.GlobalCacheManagerConst.StateShare;
 
 /**
  * MySQL 数据库后端：提供 KV 表与关系映射表的 JDBC 实现，
@@ -256,7 +250,6 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	private static final ZezeCounter.LongObserver mysqlSelectCounter = mysqlObserverCreator.labelValues("select");
 	private static final ZezeCounter.LongObserver mysqlDeleteCounter = mysqlObserverCreator.labelValues("delete");
 	private static final ZezeCounter.LongObserver mysqlReplaceCounter = mysqlObserverCreator.labelValues("replace");
-	private static final Pattern SPLIT_PATTERN = Pattern.compile(", ");
 
 	private static final int eMaxKeyStringLength = 256;
 	// utf8mb4_bin 是 PAD SPACE，会把 "A" 和 "A " 当作同一主键。
@@ -713,110 +706,8 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		}
 	}
 
-	private static void setParams(PreparedStatement pre, int start,
-								  ArrayList<Object> params) throws SQLException {
-		for (int i = 0; i < params.size(); ++i) {
-			var p = params.get(i);
-			if (p instanceof String)
-				pre.setString(i + start, (String)p);
-			else
-				pre.setBytes(i + start, ((Binary)p).toBytes());
-		}
-	}
-
-	private static <K extends Comparable<K>, V extends Bean>
-	boolean invokeCallback(TableX<K, V> table, ResultSet rs, TableWalkHandle<K, V> callback,
-						   @Nullable OutObject<K> outKey) throws Exception {
-		K k = table.decodeKeyResultSet(rs);
-		if (outKey != null)
-			outKey.value = k;
-		var r = table.requireCache().get(k);
-		if (r != null) {
-			V v = null;
-			r.enterFairLock();
-			try {
-				if (r.getState() == StateShare || r.getState() == StateModify) {
-					// 拥有正确的状态：
-					if (r.isValueMissing())
-						return true; // 已经被删除，但是还没有checkpoint的记录看不到。返回true，继续循环。
-					v = r.tryCopyValue();
-				}
-			} finally {
-				r.exitFairLock();
-			}
-			// 从cache中copy成功
-			if (v != null)
-				return callback.handle(k, v);
-			// else GlobalCacheManager.StateInvalid
-			// 继续后面的处理：使用数据库中的数据。
-		}
-		// 缓存中不存在或者正在被删除，使用数据库中的数据。
-		var value = table.newValue();
-		value.decodeResultSet(new ArrayList<>(), rs);
-		return callback.handle(k, value);
-	}
-
-	private static <K extends Comparable<K>, V extends Bean>
-	String buildOrder(TableX<K, V> table) {
-		// 目前考虑keyColumns让Schemas来构造，注意生成顺序最好和encodeKeySQLStatement,decodeKeyResultSet【最好一致】。
-		//noinspection DataFlowIssue
-		return " ORDER BY " + table.getRelationalTable().currentKeyColumns;
-	}
-
-	private static <K extends Comparable<K>, V extends Bean>
-	String buildOrderByDesc(TableX<K, V> table) {
-		//noinspection DataFlowIssue
-		return " ORDER BY " + table.getRelationalTable().currentKeyColumns.replace(",", " DESC,") + " DESC";
-	}
-
-	private static <K extends Comparable<K>, V extends Bean>
-	String buildKeyWhere(TableX<K, V> table, SQLStatement st, @Nullable K exclusiveStartKey,
-								  boolean asc) {
-		if (exclusiveStartKey == null)
-			return "";
-
-		table.encodeKeySQLStatement(st, exclusiveStartKey);
-		// 复合 key 使用行值比较 (col1,col2) > (v1,v2)，与 ORDER BY 元组字典序一致。
-		var sql = st.getSql().toString();
-		if (!sql.contains(", "))
-			return " WHERE " + sql.replace('=', asc ? '>' : '<'); // 单列保持原样
-		var columns = new StringJoiner(", ");
-		var values = new StringJoiner(", ");
-		for (var pair : SPLIT_PATTERN.split(sql)) {
-			var eq = pair.indexOf('=');
-			columns.add(pair.substring(0, eq));
-			values.add(pair.substring(eq + 1));
-		}
-		return " WHERE (" + columns + ") " + (asc ? '>' : '<') + " (" + values + ")";
-	}
-
 	private static String buildKeyWhere(SQLStatement st) {
 		return st.getSql().toString().replace(",", " AND ");
-	}
-
-	private static <K extends Comparable<K>, V extends Bean>
-	boolean invokeKeyCallback(TableX<K, V> table, ResultSet rs, TableWalkKey<K> callback,
-							  @Nullable OutObject<K> outKey) throws Exception {
-		K k = table.decodeKeyResultSet(rs);
-		if (outKey != null)
-			outKey.value = k;
-		var r = table.requireCache().get(k);
-		if (r != null) {
-			r.enterFairLock();
-			try {
-				if (r.getState() == StateShare || r.getState() == StateModify) {
-					// 拥有正确的状态：
-					if (r.isValueMissing())
-						return true; // 已经被删除，但是还没有checkpoint的记录看不到。返回true，继续循环。
-				}
-				// else GlobalCacheManager.StateInvalid
-				// 继续后面的处理：使用数据库中的数据。
-			} finally {
-				r.exitFairLock();
-			}
-		}
-		// 缓存中不存在或者正在被删除，使用数据库中的数据。
-		return callback.handle(k);
 	}
 
 	public static boolean tableAlreadyExistsWarning(@Nullable SQLWarning warning) {
@@ -830,6 +721,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 	public final class TableMysqlRelational implements Database.Table {
 		private final String name;
+		private final String keyColumns;
 		private boolean isNew;
 		// volatile：flush线程与drop调用线程可能不同，可见性不得依赖锁外的巧合调度
 		private volatile boolean dropped;
@@ -843,6 +735,8 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			if (table == null)
 				throw new IllegalStateException("not found table: " + name);
 			var r = Objects.requireNonNull(table.getRelationalTable());
+			assert r.currentKeyColumns != null;
+			keyColumns = r.currentKeyColumns;
 			var sql = r.createTableSql();
 			// Schemas 仅为主键中的 string 分量选择 getKeyStringType()，普通 string 值列为 TEXT。
 			var stringKeys = r.current.stream().filter(c -> KEY_STRING_TYPE.equals(c.sqlType)).toList();
@@ -1147,288 +1041,19 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			}
 		}
 
-		private <K extends Comparable<K>, V extends Bean>
-		long walk(TableX<K, V> table, TableWalkHandle<K, V> callback,
-				  String orderBy) throws Exception {
+		@Override
+		public long walkDatabase(WalkMode mode, TableWalkDatabaseHandle callback) throws Exception {
 			if (dropped)
-				return callback.endWalk(0);
-
-			var s = "SELECT * FROM " + name + orderBy;
-			var count = walkStreamed(s, rs -> invokeCallback(table, rs, callback, null));
-			return callback.endWalk(count);
-		}
-
-		private <K extends Comparable<K>, V extends Bean>
-		long walkKey(TableX<K, V> table, TableWalkKey<K> callback,
-					 String orderBy) throws Exception {
-			if (dropped)
-				return callback.endWalk(0);
-
-			//noinspection DataFlowIssue
-			var s = "SELECT " + table.getRelationalTable().currentKeyColumns + " FROM " + name + orderBy;
-			var count = walkStreamed(s, rs -> invokeKeyCallback(table, rs, callback, null));
-			return callback.endWalk(count);
+				return 0;
+			return walkStreamed(relationalWalkSql(name, keyColumns, mode, null), callback::handleRelationRS);
 		}
 
 		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walk(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception {
-			return walk(table, callback, buildOrder(table)); // 正序
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDesc(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception {
-			return walk(table, callback, buildOrderByDesc(table)); // 反序
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkKey(TableX<K, V> table, TableWalkKey<K> callback) throws Exception {
-			return walkKey(table, callback, buildOrder(table)); // 正序
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkKeyDesc(TableX<K, V> table, TableWalkKey<K> callback) throws Exception {
-			return walkKey(table, callback, buildOrderByDesc(table)); // 反序
-		}
-
-		private <K extends Comparable<K>, V extends Bean>
-		@Nullable K walk(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-						 TableWalkHandle<K, V> callback,
-						 String orderBy, boolean asc) throws Exception {
-			if (dropped || proposeLimit <= 0) {
-				callback.endWalk(0);
-				return null;
-			}
-
-			var st = new SQLStatement();
-			var keyWhere = buildKeyWhere(table, st, exclusiveStartKey, asc);
-			var sql = "SELECT * FROM " + getName() + keyWhere + orderBy + " LIMIT ?";
-			var lastKey = new OutObject<K>();
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
-				setParams(ps, 1, st.getParams());
-				ps.setInt(st.getParams().size() + 1, proposeLimit);
-				try (var rs = ps.executeQuery()) {
-					while (rs.next()) {
-						if (!invokeCallback(table, rs, callback, lastKey))
-							break;
-					}
-				}
-			} catch (SQLException e) {
-				throw Task.forceThrow(e);
-			}
-			callback.endWalk(proposeLimit);
-			return lastKey.value;
-		}
-
-		private <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkKey(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-							TableWalkKey<K> callback, String orderBy, boolean asc) throws Exception {
-			if (dropped || proposeLimit <= 0) {
-				callback.endWalk(0);
-				return null;
-			}
-
-			var st = new SQLStatement();
-			var keyWhere = buildKeyWhere(table, st, exclusiveStartKey, asc);
-			//noinspection DataFlowIssue
-			var sql = "SELECT " + table.getRelationalTable().currentKeyColumns + " FROM " + getName()
-					+ keyWhere + orderBy + " LIMIT ?";
-			var lastKey = new OutObject<K>();
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
-				setParams(ps, 1, st.getParams());
-				ps.setInt(st.getParams().size() + 1, proposeLimit);
-				try (var rs = ps.executeQuery()) {
-					while (rs.next()) {
-						if (!invokeKeyCallback(table, rs, callback, lastKey))
-							break;
-					}
-				}
-			} catch (SQLException e) {
-				throw Task.forceThrow(e);
-			}
-			callback.endWalk(proposeLimit);
-			return lastKey.value;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walk(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-		   TableWalkHandle<K, V> callback) throws Exception {
-			return walk(table, exclusiveStartKey, proposeLimit, callback, buildOrder(table), true);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-		   TableWalkHandle<K, V> callback) throws Exception {
-			return walk(table, exclusiveStartKey, proposeLimit, callback, buildOrderByDesc(table), false);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkKey(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-			  TableWalkKey<K> callback) throws Exception {
-			return walkKey(table, exclusiveStartKey, proposeLimit, callback, buildOrder(table), true);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkKeyDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-			  TableWalkKey<K> callback) throws Exception {
-			return walkKey(table, exclusiveStartKey, proposeLimit, callback, buildOrderByDesc(table), false);
-		}
-
-		private <K extends Comparable<K>, V extends Bean>
-		long walkDatabase(TableX<K, V> table, TableWalkHandle<K, V> callback,
-						  String orderBy) throws Exception {
-			if (dropped)
-				return callback.endWalk(0);
-
-			var s = "SELECT * FROM " + name + orderBy;
-			var parents = new ArrayList<String>();
-			var count = walkStreamed(s, rs -> {
-				var key = table.decodeKeyResultSet(rs);
-				var value = table.newValue();
-				value.decodeResultSet(parents, rs);
-				parents.clear();
-				return callback.handle(key, value);
-			});
-			return callback.endWalk(count);
-		}
-
-		private <K extends Comparable<K>, V extends Bean>
-		long walkDatabaseKey(TableX<K, V> table, TableWalkKey<K> callback,
-							 String orderBy) throws Exception {
-			if (dropped)
-				return callback.endWalk(0);
-
-			//noinspection DataFlowIssue
-			var s = "SELECT " + table.getRelationalTable().currentKeyColumns + " FROM " + getName() + orderBy;
-			var count = walkStreamed(s, rs -> callback.handle(table.decodeKeyResultSet(rs)));
-			return callback.endWalk(count);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDatabase(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception {
-			return walkDatabase(table, callback, buildOrder(table));
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDatabaseDesc(TableX<K, V> table, TableWalkHandle<K, V> callback) throws Exception {
-			return walkDatabase(table, callback, buildOrderByDesc(table));
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDatabaseKey(TableX<K, V> table, TableWalkKey<K> callback) throws Exception {
-			return walkDatabaseKey(table, callback, buildOrder(table));
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		long walkDatabaseKeyDesc(TableX<K, V> table, TableWalkKey<K> callback) throws Exception {
-			return walkDatabaseKey(table, callback, buildOrderByDesc(table));
-		}
-
-		private <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabase(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-								 TableWalkHandle<K, V> callback,
-								 String orderBy, boolean asc) throws Exception {
-			if (dropped || proposeLimit <= 0) {
-				callback.endWalk(0);
-				return null;
-			}
-
-			var st = new SQLStatement();
-			var keyWhere = buildKeyWhere(table, st, exclusiveStartKey, asc);
-			var sql = "SELECT * FROM " + getName() + keyWhere + orderBy + " LIMIT ?";
-			var parents = new ArrayList<String>();
-			var lastKey = new OutObject<K>();
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
-				setParams(ps, 1, st.getParams());
-				ps.setInt(st.getParams().size() + 1, proposeLimit);
-				try (var rs = ps.executeQuery()) {
-					while (rs.next()) {
-						var key = table.decodeKeyResultSet(rs);
-						var value = table.newValue();
-						value.decodeResultSet(parents, rs);
-						parents.clear();
-						lastKey.value = key;
-						if (!callback.handle(key, value))
-							break;
-					}
-				}
-			} catch (SQLException e) {
-				throw Task.forceThrow(e);
-			}
-			callback.endWalk(proposeLimit);
-			return lastKey.value;
-		}
-
-		private <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseKey(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-									TableWalkKey<K> callback,
-									String orderBy, boolean asc) throws Exception {
-			if (dropped || proposeLimit <= 0) {
-				callback.endWalk(0);
-				return null;
-			}
-
-			var st = new SQLStatement();
-			var keyWhere = buildKeyWhere(table, st, exclusiveStartKey, asc);
-			//noinspection DataFlowIssue
-			var sql = "SELECT " + table.getRelationalTable().currentKeyColumns + " FROM " + getName()
-					+ keyWhere + orderBy + " LIMIT ?";
-			var lastKey = new OutObject<K>();
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
-				setParams(ps, 1, st.getParams());
-				ps.setInt(st.getParams().size() + 1, proposeLimit);
-				try (var rs = ps.executeQuery()) {
-					while (rs.next()) {
-						var key = table.decodeKeyResultSet(rs);
-						lastKey.value = key;
-						if (!callback.handle(key))
-							break;
-					}
-				}
-			} catch (SQLException e) {
-				throw Task.forceThrow(e);
-			}
-			callback.endWalk(proposeLimit);
-			return lastKey.value;
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabase(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-								 TableWalkHandle<K, V> callback) throws Exception {
-			return walkDatabase(table, exclusiveStartKey, proposeLimit, callback, buildOrder(table), true);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-									 TableWalkHandle<K, V> callback) throws Exception {
-			return walkDatabase(table, exclusiveStartKey, proposeLimit, callback, buildOrderByDesc(table), false);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseKey(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-									TableWalkKey<K> callback) throws Exception {
-			return walkDatabaseKey(table, exclusiveStartKey, proposeLimit, callback, buildOrder(table), true);
-		}
-
-		@Override
-		public <K extends Comparable<K>, V extends Bean>
-		@Nullable K walkDatabaseKeyDesc(TableX<K, V> table, @Nullable K exclusiveStartKey, int proposeLimit,
-										TableWalkKey<K> callback) throws Exception {
-			return walkDatabaseKey(table, exclusiveStartKey, proposeLimit, callback, buildOrderByDesc(table), false);
+		public WalkPage walkDatabase(WalkMode mode, Supplier<@Nullable Object> startKey, int proposeLimit,
+									 TableWalkDatabaseHandle callback) throws Exception {
+			if (dropped || proposeLimit <= 0)
+				return new WalkPage(null, 0);
+			return walkRelationalPage(name, keyColumns, mode, (SQLStatement)startKey.get(), proposeLimit, callback);
 		}
 	}
 

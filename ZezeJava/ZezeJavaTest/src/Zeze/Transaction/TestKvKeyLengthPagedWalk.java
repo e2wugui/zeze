@@ -5,8 +5,7 @@ import org.jspecify.annotations.NullMarked;
 import Zeze.Config;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Database;
-import Zeze.Transaction.DatabaseMemory;
+import demo.Bean1;
 import demo.Module1.tAutoKeyRandom;
 import harness.Fast;
 import harness.FastServerIds;
@@ -16,42 +15,41 @@ import org.junit.jupiter.api.Test;
 /**
  * 带游标（exclusiveStartKey）的遍历在统一入口按存量预算 2712 护栏（挡应用侧垃圾游标，
  * 存量键全放行）；typed 读写执法在 TableX 入口按 900（见 Database.eMaxKeyLength 契约）。
- * 检查收敛在 AbstractKVTable 的 typed 分页门面与 TableX.walkDatabaseRaw，这里用 Memory
- * 后端 + 未开表的 tAutoKeyRandom（binary key）逐一验证入口（检查发生在触及 storage 之前）。
+ * 检查收敛在 Storage 的类型化分页入口与 TableX.walkDatabaseRaw，使用 Memory 后端验证。
  */
 @Fast
 @NullMarked
 public class TestKvKeyLengthPagedWalk {
 
-	private static Database.Table rawTable() {
+	private static Storage<Binary, Bean1> storage(tAutoKeyRandom table) {
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl(FastServerIds.URL_TEST_KV_KEY_LENGTH_PAGED_WALK);
-		return new DatabaseMemory(null, conf).openTable("test_kv_key_length", 1);
+		return new Storage<>(table, new DatabaseMemory(null, conf), "test_kv_key_length");
 	}
 
 	@Test
 	public void testTypedPagedWalks() throws Exception {
-		var rawTable = rawTable();
 		var t = new tAutoKeyRandom();
-		var bigKey = new Binary(new byte[Database.eMaxLegacyKeyLength + 1]); // 读路径按存量预算执法
+		var storage = storage(t);
+		var bigKey = new Binary(new byte[Database.eMaxLegacyKeyLength - 1]); // 编码含 2 字节长度头。
 
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.walk(t, bigKey, 1, (k, v) -> true));
+				() -> storage.walk(bigKey, 1, (k, v) -> true));
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.walkDesc(t, bigKey, 1, (k, v) -> true));
+				() -> storage.walkDesc(bigKey, 1, (k, v) -> true));
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.walkKey(t, bigKey, 1, k -> true));
+				() -> storage.walkKey(bigKey, 1, k -> true));
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.walkKeyDesc(t, bigKey, 1, k -> true));
+				() -> storage.walkKeyDesc(bigKey, 1, k -> true));
 
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.walkDatabase(t, bigKey, 1, (k, v) -> true));
+				() -> storage.walkDatabase(bigKey, 1, (k, v) -> true));
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.walkDatabaseDesc(t, bigKey, 1, (k, v) -> true));
+				() -> storage.walkDatabaseDesc(bigKey, 1, (k, v) -> true));
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.walkDatabaseKey(t, bigKey, 1, k -> true));
+				() -> storage.walkDatabaseKey(bigKey, 1, k -> true));
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.walkDatabaseKeyDesc(t, bigKey, 1, k -> true));
+				() -> storage.walkDatabaseKeyDesc(bigKey, 1, k -> true));
 	}
 
 	@Test
@@ -71,16 +69,17 @@ public class TestKvKeyLengthPagedWalk {
 
 	@Test
 	public void testBoundaryKeyAllowed() throws Exception {
-		var rawTable = rawTable();
 		var t = new tAutoKeyRandom();
+		var storage = storage(t);
 		// 预算按编码后的 key 长度计算；Binary 编码带 2 字节长度头。
-		var maxKey = new Binary(new byte[Database.eMaxKeyLength - 2]);
+		var maxKey = new Binary(new byte[Database.eMaxLegacyKeyLength - 2]);
+		Assertions.assertEquals(Database.eMaxLegacyKeyLength, t.encodeKey(maxKey).size());
 
-		Assertions.assertNull(rawTable.walk(t, maxKey, 1, (k, v) -> true));
-		Assertions.assertNull(rawTable.walkKey(t, maxKey, 1, k -> true));
-		Assertions.assertNull(rawTable.walkDatabase(t, maxKey, 1, (k, v) -> true));
-		Assertions.assertNull(rawTable.walkDatabaseKey(t, maxKey, 1, k -> true));
-		Assertions.assertNull(rawTable.find(t, maxKey));
+		Assertions.assertNull(storage.walk(maxKey, 1, (k, v) -> true));
+		Assertions.assertNull(storage.walkKey(maxKey, 1, k -> true));
+		Assertions.assertNull(storage.walkDatabase(maxKey, 1, (k, v) -> true));
+		Assertions.assertNull(storage.walkDatabaseKey(maxKey, 1, k -> true));
+		Assertions.assertNull(storage.getDatabaseTable().find(t, maxKey));
 	}
 
 	@Test

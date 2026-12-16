@@ -1,12 +1,18 @@
 package Zeze.Transaction;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Objects;
+import java.util.StringJoiner;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import Zeze.Application;
 import Zeze.Config.DatabaseConf;
+import Zeze.Net.Binary;
+import Zeze.Serialize.SQLStatement;
 import Zeze.Util.Task;
 import com.alibaba.druid.pool.DruidDataSource;
 import org.jspecify.annotations.Nullable;
@@ -70,6 +76,61 @@ public abstract class DatabaseJdbc extends Database {
 
 		// 通常无需配置, 默认:-1
 		ds.setPhyTimeoutMillis(Objects.requireNonNullElse(dc.phyTimeoutMillis, -1L));
+	}
+
+	private static final Pattern PATTERN_COMMA = Pattern.compile(", ");
+
+	protected static void setParams(PreparedStatement ps, int start, ArrayList<Object> params) throws SQLException {
+		for (int i = 0; i < params.size(); ++i) {
+			var p = params.get(i);
+			if (p instanceof String str)
+				ps.setString(i + start, str);
+			else
+				ps.setBytes(i + start, ((Binary)p).toBytes());
+		}
+	}
+
+	static String pagedKeyWhere(String sql, boolean asc) {
+		// 复合 key 使用行值比较 (col1,col2) > (v1,v2)，与 ORDER BY 元组字典序一致。
+		if (!sql.contains(", "))
+			return " WHERE " + sql.replace('=', asc ? '>' : '<'); // 单列保持原样
+		var columns = new StringJoiner(", ");
+		var values = new StringJoiner(", ");
+		for (var pair : PATTERN_COMMA.split(sql)) {
+			var eq = pair.indexOf('=');
+			columns.add(pair.substring(0, eq));
+			values.add(pair.substring(eq + 1));
+		}
+		return " WHERE (" + columns + ") " + (asc ? '>' : '<') + " (" + values + ")";
+	}
+
+	protected static String relationalWalkSql(String name, String keyColumns, WalkMode mode,
+											  @Nullable SQLStatement start) {
+		var columns = mode.keyOnly ? keyColumns : "*";
+		var where = start != null ? pagedKeyWhere(start.getSql().toString(), !mode.desc) : "";
+		var order = mode.desc ? keyColumns.replace(",", " DESC,") + " DESC" : keyColumns;
+		return "SELECT " + columns + " FROM " + name + where + " ORDER BY " + order;
+	}
+
+	protected final WalkPage walkRelationalPage(String name, String keyColumns, WalkMode mode,
+												@Nullable SQLStatement start, int proposeLimit,
+												TableWalkDatabaseHandle callback) throws Exception {
+		var sql = relationalWalkSql(name, keyColumns, mode, start) + " LIMIT ?";
+		try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			int limitIndex = 1;
+			if (start != null) {
+				setParams(ps, 1, start.getParams());
+				limitIndex += start.getParams().size();
+			}
+			ps.setInt(limitIndex, proposeLimit);
+			try (var rs = ps.executeQuery()) {
+				while (rs.next()) {
+					if (!callback.handleRelationRS(rs))
+						break;
+				}
+			}
+		}
+		return new WalkPage(null, proposeLimit);
 	}
 
 	/** 构造期元数据初始化成功后才交付连接池，失败则释放尚无外部属主的池。 */

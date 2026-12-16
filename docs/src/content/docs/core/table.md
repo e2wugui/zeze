@@ -171,7 +171,9 @@ long walkKey(@NotNull TableWalkKey<K> callback) throws Exception
                  @NotNull TableWalkHandle<K, V> callback) throws Exception
 ```
 
-`walk` 从后台数据库遍历，同时与内存缓存合并，能看到最新的已提交数据。注意：新增但未 Checkpoint 的记录可能看不到。每个记录回调时加读锁，回调完成立即释放。
+`walk` 按数据库中已有的键遍历。`Storage` 会跳过缓存里已删除的记录，优先使用缓存值的副本。若缓存值已被回收或无法立即取得读锁，则使用当前数据库行的值。记录锁在业务回调前释放。尚未落库的新增记录不在遍历范围内。
+
+分页时，将返回的续扫键原样传给下一次调用，直到返回 `null`。即使某一页的记录全部被缓存过滤，也应根据返回的续扫键判断是否继续。
 
 回调接口定义：
 

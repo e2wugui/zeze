@@ -90,16 +90,22 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		return c != null ? (int)c.size() : 0;
 	}
 
-	private Database.Table requireDatabaseTable() {
+	private Storage<K, V> requireStorage() {
 		var s = storage;
 		if (s == null)
 			throw new IllegalStateException("storage is not open");
-		return s.getDatabaseTable();
+		return s;
+	}
+
+	private Storage<K, V> requireWalkStorage() {
+		if (Transaction.getCurrent() != null)
+			throw new IllegalStateException("must be called without transaction");
+		return requireStorage();
 	}
 
 	final @Nullable V findInStorage(K key) {
 		ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.STORAGE_GET).increment();
-		return requireDatabaseTable().find(this, key);
+		return requireStorage().getDatabaseTable().find(this, key);
 	}
 
 	public @Nullable Supplier<ArrayList<TableX<K, V>>> getSimulateTables; // only for temp debug
@@ -760,57 +766,31 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	}
 
 	public long getDatabaseSize() {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().getSize();
+		return requireStorage().getDatabaseTable().getSize();
 	}
 
 	public long getDatabaseSizeApproximation() {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().getSizeApproximation();
+		return requireStorage().getDatabaseTable().getSizeApproximation();
 	}
 
 	public final @Nullable K walk(@Nullable K exclusiveStartKey, int proposeLimit,
 								  TableWalkHandle<K, V> callback) throws Exception {
-		if (Transaction.getCurrent() != null)
-			throw new IllegalStateException("must be called without transaction");
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walk(this, exclusiveStartKey, proposeLimit, callback);
+		return requireWalkStorage().walk(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable K walkDesc(@Nullable K exclusiveStartKey, int proposeLimit,
 									  TableWalkHandle<K, V> callback) throws Exception {
-		if (Transaction.getCurrent() != null)
-			throw new IllegalStateException("must be called without transaction");
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDesc(this, exclusiveStartKey, proposeLimit, callback);
+		return requireWalkStorage().walkDesc(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable K walkKey(@Nullable K exclusiveStartKey, int proposeLimit,
 									 TableWalkKey<K> callback) throws Exception {
-		if (Transaction.getCurrent() != null)
-			throw new IllegalStateException("must be called without transaction");
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkKey(this, exclusiveStartKey, proposeLimit, callback);
+		return requireWalkStorage().walkKey(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable K walkKeyDesc(@Nullable K exclusiveStartKey, int proposeLimit,
 										 TableWalkKey<K> callback) throws Exception {
-		if (Transaction.getCurrent() != null)
-			throw new IllegalStateException("must be called without transaction");
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkKeyDesc(this, exclusiveStartKey, proposeLimit, callback);
+		return requireWalkStorage().walkKeyDesc(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	/**
@@ -823,43 +803,31 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 * @return count
 	 */
 	public final long walk(TableWalkHandle<K, V> callback) throws Exception {
-		if (Transaction.getCurrent() != null)
-			throw new IllegalStateException("must be called without transaction");
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walk(this, callback);
+		return requireWalkStorage().walk(callback);
 	}
 
 	public final long walkDesc(TableWalkHandle<K, V> callback) throws Exception {
-		if (Transaction.getCurrent() != null)
-			throw new IllegalStateException("must be called without transaction");
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDesc(this, callback);
+		return requireWalkStorage().walkDesc(callback);
 	}
 
 	public final long walkKey(TableWalkKey<K> callback) throws Exception {
-		if (Transaction.getCurrent() != null)
-			throw new IllegalStateException("must be called without transaction");
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkKey(this, callback);
+		return requireWalkStorage().walkKey(callback);
 	}
 
 	public final long walkKeyDesc(TableWalkKey<K> callback) throws Exception {
-		if (Transaction.getCurrent() != null)
-			throw new IllegalStateException("must be called without transaction");
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkKeyDesc(this, callback);
+		return requireWalkStorage().walkKeyDesc(callback);
 	}
 
 	public final long walkCacheKey(TableWalkKey<K> callback) throws Exception {
 		return requireCache().walkKey(callback);
+	}
+
+	private Database.AbstractKVTable requireRawTable(@Nullable ByteBuffer exclusiveStartKey) {
+		if (exclusiveStartKey != null)
+			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
+		if (requireStorage().getDatabaseTable() instanceof Database.AbstractKVTable kv)
+			return kv;
+		throw new UnsupportedOperationException("Not A KV Table.");
 	}
 
 	/**
@@ -870,91 +838,39 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 * @return count
 	 */
 	public final long walkDatabaseRaw(TableWalkHandleRaw callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
-			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walk(callback);
-		throw new UnsupportedOperationException("Not A KV Table.");
+		return requireRawTable(null).walk(callback);
 	}
 
 	public final long walkDatabaseRawDesc(TableWalkHandleRaw callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
-			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkDesc(callback);
-		throw new UnsupportedOperationException("Not A KV Table.");
+		return requireRawTable(null).walkDesc(callback);
 	}
 
 	public final long walkDatabaseRawKey(TableWalkKeyRaw callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
-			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkKey(callback);
-		throw new UnsupportedOperationException("Not A KV Table.");
+		return requireRawTable(null).walkKey(callback);
 	}
 
 	public final long walkDatabaseRawKeyDesc(TableWalkKeyRaw callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
-			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkKeyDesc(callback);
-		throw new UnsupportedOperationException("Not A KV Table.");
+		return requireRawTable(null).walkKeyDesc(callback);
 	}
 
 	public final @Nullable ByteBuffer walkDatabaseRaw(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 													  TableWalkHandleRaw callback) throws Exception {
-		if (exclusiveStartKey != null)
-			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
-			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walk(
-				exclusiveStartKey, proposeLimit, callback);
-		throw new UnsupportedOperationException("Not A KV Table.");
+		return requireRawTable(exclusiveStartKey).walk(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable ByteBuffer walkDatabaseRawDesc(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 														  TableWalkHandleRaw callback) throws Exception {
-		if (exclusiveStartKey != null)
-			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
-			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkDesc(
-				exclusiveStartKey, proposeLimit, callback);
-		throw new UnsupportedOperationException("Not A KV Table.");
+		return requireRawTable(exclusiveStartKey).walkDesc(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable ByteBuffer walkDatabaseRawKey(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 														 TableWalkKeyRaw callback) throws Exception {
-		if (exclusiveStartKey != null)
-			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
-			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkKey(
-				exclusiveStartKey, proposeLimit, callback);
-		throw new UnsupportedOperationException("Not A KV Table.");
+		return requireRawTable(exclusiveStartKey).walkKey(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable ByteBuffer walkDatabaseRawKeyDesc(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 															 TableWalkKeyRaw callback) throws Exception {
-		if (exclusiveStartKey != null)
-			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		if (storage.getDatabaseTable() instanceof Database.AbstractKVTable)
-			return ((Database.AbstractKVTable)storage.getDatabaseTable()).walkKeyDesc(
-				exclusiveStartKey, proposeLimit, callback);
-		throw new UnsupportedOperationException("Not A KV Table.");
+		return requireRawTable(exclusiveStartKey).walkKeyDesc(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	/**
@@ -965,63 +881,39 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 * @return count
 	 */
 	public final long walkDatabase(TableWalkHandle<K, V> callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDatabase(this, callback);
+		return requireStorage().walkDatabase(callback);
 	}
 
 	public final long walkDatabaseDesc(TableWalkHandle<K, V> callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDatabaseDesc(this, callback);
+		return requireStorage().walkDatabaseDesc(callback);
 	}
 
 	public final long walkDatabaseKey(TableWalkKey<K> callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDatabaseKey(this, callback);
+		return requireStorage().walkDatabaseKey(callback);
 	}
 
 	public final long walkDatabaseKeyDesc(TableWalkKey<K> callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDatabaseKeyDesc(this, callback);
+		return requireStorage().walkDatabaseKeyDesc(callback);
 	}
 
 	public final @Nullable K walkDatabase(@Nullable K exclusiveStartKey, int proposeLimit,
 										  TableWalkHandle<K, V> callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDatabase(this, exclusiveStartKey, proposeLimit, callback);
+		return requireStorage().walkDatabase(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable K walkDatabaseDesc(@Nullable K exclusiveStartKey, int proposeLimit,
 											  TableWalkHandle<K, V> callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDatabaseDesc(this, exclusiveStartKey, proposeLimit, callback);
+		return requireStorage().walkDatabaseDesc(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable K walkDatabaseKey(@Nullable K exclusiveStartKey, int proposeLimit,
 											 TableWalkKey<K> callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDatabaseKey(this, exclusiveStartKey, proposeLimit, callback);
+		return requireStorage().walkDatabaseKey(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	public final @Nullable K walkDatabaseKeyDesc(@Nullable K exclusiveStartKey, int proposeLimit,
 												 TableWalkKey<K> callback) throws Exception {
-		var storage = this.storage;
-		if (storage == null)
-			throw new IllegalStateException("storage is not open");
-		return storage.getDatabaseTable().walkDatabaseKeyDesc(this, exclusiveStartKey, proposeLimit, callback);
+		return requireStorage().walkDatabaseKeyDesc(exclusiveStartKey, proposeLimit, callback);
 	}
 
 	@Override
@@ -1161,13 +1053,13 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			}
 		}
 
-		var databaseTable = requireDatabaseTable();
+		var storage = requireStorage();
 		var page = new ArrayList<KVNotNull<K, V>>(WALK_MEMORY_BATCH_SIZE);
 		K exclusiveStartKey = null;
 		while (true) {
 			page.clear();
 			// 每页游标关闭后再拿记录锁或调用业务回调，既避免长持游标，也保证堆占用有界且支持提前终止。
-			exclusiveStartKey = databaseTable.walkDatabase(this, exclusiveStartKey, WALK_MEMORY_BATCH_SIZE,
+			exclusiveStartKey = storage.walkDatabase(exclusiveStartKey, WALK_MEMORY_BATCH_SIZE,
 				(key, value) -> {
 					if (!visited.contains(key))
 						page.add(new KVNotNull<>(key, value));
@@ -1202,7 +1094,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		}
 	}
 
-	private static boolean canReadCachedValue(Record record) {
+	static boolean canReadCachedValue(Record record) {
 		var state = record.getState();
 		return state == StateShare || state == StateModify;
 	}
