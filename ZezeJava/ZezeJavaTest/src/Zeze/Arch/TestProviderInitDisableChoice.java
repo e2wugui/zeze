@@ -5,7 +5,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.net.SocketAddress;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Builtin.Provider.AnnounceProviderInfo;
@@ -15,6 +20,8 @@ import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Net.Protocol;
 import Zeze.Net.Service;
+import Zeze.Services.ServiceManager.BEditService;
+import Zeze.Services.ServiceManager.BSubscribeArgument;
 import Zeze.Util.Task;
 import Zeze.Util.TimeThrottle;
 import harness.Fast;
@@ -80,7 +87,78 @@ public class TestProviderInitDisableChoice {
 		}
 	}
 
-	private static final class Fixture extends AppBase implements AutoCloseable {
+	@Test
+	void pendingSubscriptionRejectsConcurrentStartAndAllowsRetryAfterFailure() throws Exception {
+		var sm = new ProviderDirectTestSupport.FakeAgent() {
+			final CompletableFuture<Boolean> editLocked = new CompletableFuture<>();
+			final CompletableFuture<Boolean> subscribeLocked = new CompletableFuture<>();
+			final CompletableFuture<List<SubscribeState>> reply = new CompletableFuture<>();
+			BooleanSupplier holdsLock = () -> false;
+
+			@Override
+			public void editService(BEditService edit) {
+				editLocked.complete(holdsLock.getAsBoolean());
+			}
+
+			@Override
+			public CompletableFuture<List<SubscribeState>> subscribeServicesAsync(BSubscribeArgument arg) {
+				if (subscribeLocked.complete(holdsLock.getAsBoolean()))
+					return reply; // 仅挂起第一次订阅。
+				return super.subscribeServicesAsync(arg);
+			}
+		};
+		try (var env = new Fixture(sm); var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+			var provider = env.providerApp;
+			var binds = ProviderModuleBinds.load("");
+			var failure = new IllegalStateException("subscription failed");
+			sm.holdsLock = provider::isHeldByCurrentThread;
+			var first = threads.submit(() -> assertThrows(ExecutionException.class,
+					() -> provider.startLast(binds, new HashMap<>())));
+			try {
+				assertFalse(sm.editLocked.get(5, TimeUnit.SECONDS), "不能持 ProviderApp 锁等待注册");
+				assertFalse(sm.subscribeLocked.get(5, TimeUnit.SECONDS), "不能持 ProviderApp 锁等待订阅");
+				assertFalse(provider.isStartLast());
+				assertFalse(provider.isOnlineReady());
+				var second = threads.submit(() -> assertThrows(IllegalStateException.class,
+						() -> provider.startLast(binds, new HashMap<>())));
+				assertTrue(second.get(5, TimeUnit.SECONDS).getMessage().contains("already called"));
+			} finally {
+				sm.reply.completeExceptionally(failure);
+			}
+			assertSame(failure, first.get(5, TimeUnit.SECONDS).getCause());
+			assertFalse(provider.isStartLast());
+			assertFalse(provider.isOnlineReady());
+			assertTrue(env.linkSocket.setDisableChoices.isEmpty());
+			provider.startLast(binds, new HashMap<>());
+			assertTrue(provider.isStartLast());
+			assertTrue(provider.isOnlineReady());
+			assertEquals(List.of(false), env.linkSocket.setDisableChoices);
+		}
+	}
+
+	@Test
+	void moduleFailureKeepsLinksDisabledAndPreventsRestart() throws Exception {
+		var failure = new Exception("module startup failed");
+		try (var env = new Fixture() {
+			@Override
+			public void startLastModules() throws Exception {
+				assertFalse(providerApp.isHeldByCurrentThread());
+				assertTrue(providerApp.isStartLast());
+				assertFalse(providerApp.isOnlineReady());
+				throw failure;
+			}
+		}) {
+			var binds = ProviderModuleBinds.load("");
+			assertSame(failure, assertThrows(Exception.class, () -> env.providerApp.startLast(binds, new HashMap<>())));
+			assertTrue(env.providerApp.isStartLast());
+			assertFalse(env.providerApp.isOnlineReady());
+			assertTrue(env.providerApp.isUserDisableChoice());
+			assertTrue(env.linkSocket.setDisableChoices.isEmpty());
+			assertThrows(IllegalStateException.class, () -> env.providerApp.startLast(binds, new HashMap<>()));
+		}
+	}
+
+	private static class Fixture extends AppBase implements AutoCloseable {
 		final Application app;
 		final ProviderService providerService;
 		final ProviderDirectService directService;
@@ -89,6 +167,10 @@ public class TestProviderInitDisableChoice {
 		RecordingSocket linkSocket;
 
 		Fixture() throws Exception {
+			this(new ProviderDirectTestSupport.FakeAgent());
+		}
+
+		Fixture(ProviderDirectTestSupport.FakeAgent agent) throws Exception {
 			Task.tryInitThreadPool();
 			int serverId = FastServerIds.takeoverPoolNext();
 			var conf = new Config();
@@ -101,7 +183,7 @@ public class TestProviderInitDisableChoice {
 			dbConf.setDatabaseUrl("provider_init_disable_choice_" + serverId);
 			conf.getDatabaseConfMap().put("", dbConf);
 
-			app = ProviderDirectTestSupport.newAppWithFakeAgent("ProviderInitDisableChoice" + serverId, conf);
+			app = ProviderDirectTestSupport.newAppWithFakeAgent("ProviderInitDisableChoice" + serverId, conf, agent);
 			providerService = new ProviderService("ProviderInitDisableChoice.links." + serverId, app);
 			directService = new ProviderDirectService("ProviderInitDisableChoice.direct." + serverId, app);
 			providerApp = new ProviderApp(app, new ProviderOnly(), providerService,

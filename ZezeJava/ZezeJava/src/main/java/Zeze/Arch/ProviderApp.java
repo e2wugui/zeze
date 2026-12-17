@@ -3,6 +3,7 @@ package Zeze.Arch;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Application;
 import Zeze.Builtin.Provider.BLoad;
@@ -41,7 +42,10 @@ public class ProviderApp extends ReentrantLock {
 	public final IntHashMap<BModule.Data> dynamicModules = new IntHashMap<>();
 	public final IntHashMap<BModule.Data> modules = new IntHashMap<>();
 	public final HashMap<String, IModule> builtinModules = new HashMap<>();
-	private volatile boolean startLast;
+
+	private enum RegistrationState { eNew, eRegistering, eRegistered }
+
+	private final AtomicReference<RegistrationState> registration = new AtomicReference<>(RegistrationState.eNew);
 	private volatile boolean isOnlineReady = false;
 	private volatile boolean isUserDisableChoice = true;
 
@@ -54,7 +58,7 @@ public class ProviderApp extends ReentrantLock {
 	}
 
 	public boolean isStartLast() {
-		return startLast;
+		return registration.get() == RegistrationState.eRegistered;
 	}
 
 	public ProviderApp(Application zeze,
@@ -179,36 +183,49 @@ public class ProviderApp extends ReentrantLock {
 		isUserDisableChoice = userDisableChoice;
 	}
 
+	/**
+	 * 不要持有 ProviderApp 锁调用。注册和订阅完成后 isStartLast() 为 true，
+	 * 即使后续模块启动失败也不能重入。模块与 Online 均启动成功后才发布就绪状态。
+	 */
 	public void startLast(ProviderModuleBinds binds, Map<String, IModule> modules) throws Exception {
-		lock();
+		// SM 注册、订阅需要等网络应答。先独占启动权，成功后才允许 Redirect 等待直连就绪。
+		if (!registration.compareAndSet(RegistrationState.eNew, RegistrationState.eRegistering))
+			throw new IllegalStateException("ProviderApp.startLast() already called.");
 		try {
-			if (startLast)
-				throw new IllegalStateException("ProviderApp.startLast() already called.");
-			buildProviderModuleBinds(binds, modules);
+			lock();
+			try {
+				buildProviderModuleBinds(binds, modules);
+			} finally {
+				unlock();
+			}
 			//noinspection DataFlowIssue
 			providerImplement.registerModulesAndSubscribeLinkd();
-			startLast = true;
-			zeze.getTimer().start();
-			zeze.getSafeBatch().start();
+		} catch (Throwable e) {
+			registration.set(RegistrationState.eNew);
+			throw e;
+		}
+		registration.set(RegistrationState.eRegistered);
+
+		// SM 回投持 ProviderDirectService 锁读取模块，selector 关闭连接也要取该锁。
+		// 这些启动步骤可能在事务中等待 selector 收发 GCM 请求，不能持有 ProviderApp 锁。
+		zeze.getTimer().start();
+		zeze.getSafeBatch().start();
+		//noinspection DataFlowIssue
+		zeze.getAppBase().startLastModules();
+		if (providerImplement instanceof ProviderWithOnline provider)
 			//noinspection DataFlowIssue
-			zeze.getAppBase().startLastModules();
+			provider.getOnline().startAfter();
 
-			if (providerImplement instanceof ProviderWithOnline)
-				//noinspection DataFlowIssue
-				(((ProviderWithOnline)providerImplement).getOnline()).startAfter();
-			// 按启动前配置决定是否允许linkd选中（默认false即开启分配；调用过initDisableChoiceFromLinks(true)时保持禁用）。
+		// 就绪发布和首次通知与 setDisableChoiceFromLinks 串行，避免覆盖运行期的选择开关。
+		lock();
+		try {
 			setUserDisableChoice(providerService.isInitDisableChoice());
-			// 这个应该在Online.Start里面设置更合理。
-			// 但是Online有多个版本，而且跨包设置需要方法，就这里直接设置了。
-			// 是启动流程的一部分。
 			isOnlineReady = true;
-
 			providerService.trySetLinkChoice();
-
-			startLoginQueueAgent();
 		} finally {
 			unlock();
 		}
+		startLoginQueueAgent();
 	}
 
 	private void startLoginQueueAgent() throws Exception {

@@ -62,33 +62,34 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 	}
 
 	/**
-	 * 注册本 Provider 的静/动态模块服务（携带直连地址），并订阅 Linkd 与直连发现服务（须在 providerApp 锁内调用）。
+	 * 注册本 Provider 的静/动态模块服务，并订阅 Linkd 与直连发现服务。
+	 * 调用方不能持有 ProviderApp 锁。仅在组装请求时加锁，等待 SM 应答时允许回投读取模块。
 	 */
 	public void registerModulesAndSubscribeLinkd() {
-		var sm = requireProviderApp().zeze.getServiceManager();
-		var identity = String.valueOf(requireProviderApp().zeze.getConfig().getServerId());
+		var app = requireProviderApp();
+		var sm = app.zeze.getServiceManager();
+		var identity = String.valueOf(app.zeze.getConfig().getServerId());
+		var appMainVersion = app.zeze.getConfig().getAppMainVersion();
 		var edit = new BEditService();
-		var appMainVersion = requireProviderApp().zeze.getConfig().getAppMainVersion();
-		// 注册本provider的静态服务
-		for (var it = requireProviderApp().staticBinds.iterator(); it.moveToNext(); ) {
-			edit.getAdd().add(new BServiceInfo(requireProviderApp().serverServiceNamePrefix + it.key(), identity, appMainVersion,
-				requireProviderApp().directIp, requireProviderApp().directPort));
+		var sub = new BSubscribeArgument();
+		app.lock();
+		try {
+			for (var it = app.staticBinds.iterator(); it.moveToNext(); ) {
+				edit.getAdd().add(new BServiceInfo(app.serverServiceNamePrefix + it.key(), identity, appMainVersion,
+						app.directIp, app.directPort));
+			}
+			for (var it = app.dynamicModules.iterator(); it.moveToNext(); ) {
+				edit.getAdd().add(new BServiceInfo(app.serverServiceNamePrefix + it.key(), identity, appMainVersion,
+						app.directIp, app.directPort));
+			}
+			for (var it = app.modules.iterator(); it.moveToNext(); )
+				sub.subs.add(new BSubscribeInfo(app.serverServiceNamePrefix + it.key(), appMainVersion));
+		} finally {
+			app.unlock();
 		}
-		// 注册本provider的动态服务
-		for (var it = requireProviderApp().dynamicModules.iterator(); it.moveToNext(); ) {
-			edit.getAdd().add(new BServiceInfo(requireProviderApp().serverServiceNamePrefix + it.key(), identity, appMainVersion,
-				requireProviderApp().directIp, requireProviderApp().directPort));
-		}
+		sub.subs.add(new BSubscribeInfo(Objects.requireNonNull(app.linkdServiceName), 0)); // link 服务没有使用版本号。
 		//noinspection DataFlowIssue
 		sm.editService(edit);
-
-		// 订阅服务
-		var sub = new BSubscribeArgument();
-		// 订阅provider直连发现服务
-		for (var it = requireProviderApp().modules.iterator(); it.moveToNext(); )
-			sub.subs.add(new BSubscribeInfo(requireProviderApp().serverServiceNamePrefix + it.key(), appMainVersion));
-		// 订阅linkd发现服务。
-		sub.subs.add(new BSubscribeInfo(Objects.requireNonNull(requireProviderApp().linkdServiceName), 0)); // link 服务没有使用版本号。
 		sm.subscribeServices(sub);
 	}
 

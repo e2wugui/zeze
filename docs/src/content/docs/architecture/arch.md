@@ -112,11 +112,9 @@ linkdApp.registerService(null); // extra 可传入 BLinkInfo 附加信息
 1. **注册**：为每个 Module 注册一条服务记录，名称格式为 `serviceNamePrefix + moduleId`（如 `"Zege.Server.Module#1"`）
 2. **订阅**：订阅 Linkd 服务发现其地址并主动连接；同时订阅其他 Module 服务用于 ProviderDirect
 
-```java
-// ProviderImplement.registerModulesAndSubscribeLinkd()
-// 注册：每个模块一条 BServiceInfo
-// 订阅：linkdServiceName + 所有模块服务名
-```
+调用 `ProviderApp.startLast()` 时不要持有 `ProviderApp` 锁。ServiceManager 会把本机注册的服务回投给本机订阅，直连服务处理回投时需要这把锁。重写 `ProviderImplement.registerModulesAndSubscribeLinkd()` 时，只在读取模块表、组装请求时加锁，发起注册和订阅前释放锁。
+
+注册和订阅成功后，`isStartLast()` 返回 `true`。此时模块的 `StartLast()` 仍可能在执行，直连服务可以并发处理回投和连接关闭。模块和 Online 启动完成后，`isOnlineReady()` 才返回 `true`。
 
 ### Provider 连接 Linkd
 
@@ -246,7 +244,7 @@ providerService.setDisableChoiceFromLinks(true);
 // 等待现有用户处理完毕后安全关闭
 ```
 
-`ProviderApp.startLast()` 内部会在 Online 就绪后自动调用 `setUserDisableChoice(false)` 开启分配。
+Online 就绪后，`ProviderApp.startLast()` 默认开启分配。如果启动前调用过 `initDisableChoiceFromLinks(true)`，Linkd 会继续暂停分配，直到应用显式开启。
 
 ### maxAppVersion（版本过滤）
 
@@ -266,7 +264,7 @@ Provider 在 `startLast()` 之前不会被其他服务发现。如果需要更�
 ```java
 public void Start(String conf) throws Throwable {
     // ...
-    providerService.initDisableChoice(true); // startService 之前设置
+    providerService.initDisableChoiceFromLinks(true); // startService 之前设置
     StartService();
     providerApp.startLast(ProviderModuleBinds.load(), Modules);
     // ... startLast 之后的初始化

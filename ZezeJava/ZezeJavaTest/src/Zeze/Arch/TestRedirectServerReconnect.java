@@ -64,11 +64,15 @@ public class TestRedirectServerReconnect {
 		config.setServiceManager("disable");
 		config.setNoDatabase(true);
 		var app = ProviderDirectTestSupport.newAppWithFakeAgent("RedirectServerReconnect", config);
-		var providerApp = new ProviderApp(app);
+		var providerApp = new ProviderApp(app) {
+			@Override
+			public boolean isStartLast() {
+				return true; // 模拟已完成 SM 注册，允许 Redirect 等待直连重建。
+			}
+		};
 		var service = new DirectService(app);
 		service.providerApp = providerApp;
 		setField(providerApp, "providerDirectService", service);
-		setField(providerApp, "startLast", true);
 		var oldSession = service.newSession(REMOTE_SERVER_ID);
 		service.providerByServerId.put(REMOTE_SERVER_ID, oldSession);
 		var liveSocket = new LocalSocket(service);
