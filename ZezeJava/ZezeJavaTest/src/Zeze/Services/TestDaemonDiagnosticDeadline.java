@@ -61,8 +61,7 @@ public class TestDaemonDiagnosticDeadline {
 			assertTrue(Files.exists(pidFile), "diagnostic must have started");
 			assertEquals("diagnostic ready", Files.readString(output).trim());
 			var child = ProcessHandle.of(Long.parseLong(Files.readString(pidFile)));
-			if (child.isPresent())
-				child.get().onExit().get(3, TimeUnit.SECONDS);
+			assertFalse(child.isPresent() && child.get().isAlive(), "采集返回前应确认挂起的诊断进程已经退出");
 		} finally {
 			// 旧实现的流复制会阻塞；先收掉本测试子进程，让失败回归自身也能安全退出。
 			if (Files.exists(pidFile)) {

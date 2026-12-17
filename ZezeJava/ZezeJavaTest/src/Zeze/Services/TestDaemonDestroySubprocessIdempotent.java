@@ -1,32 +1,38 @@
 package Zeze.Services;
-import harness.Fast;
-import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
-
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
+import java.nio.channels.FileChannel;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import Zeze.Util.Action1;
+import harness.Fast;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 
-import Zeze.Services.Daemon;
+import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 public class TestDaemonDestroySubprocessIdempotent {
 	private static final long FAKE_PID = 424242;
 
-	/** 只需要pid与destroy被用到；destroySubprocess不触碰流与waitFor。 */
 	private static class FakeProcess extends Process {
 		int destroyCount;
 		int destroyForciblyCount;
 		boolean waitForTimedOut;
+		int waits;
+		long forcedWaitNanos;
 
 		FakeProcess() {
 		}
@@ -62,7 +68,14 @@ public class TestDaemonDestroySubprocessIdempotent {
 		}
 
 		@Override
-		public boolean waitFor(long timeout, TimeUnit unit) {
+		public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
+			waits++;
+			if (Thread.interrupted())
+				throw new InterruptedException();
+			if (destroyForciblyCount != 0) {
+				forcedWaitNanos = unit.toNanos(timeout);
+				return true;
+			}
 			return !waitForTimedOut;
 		}
 
@@ -105,69 +118,109 @@ public class TestDaemonDestroySubprocessIdempotent {
 
 	@Test
 	public void testDestroySubprocessIdempotent() throws Exception {
-		// 场景：Monitor.run对同一快照多个global同轮超时连续两次destroySubprocess
-		//（多GCM部署下服务器hang时同步冻结是常态），第二次必须幂等返回而非NPE→fatalExit(halt)。
+		// 同一轮多个 global 触发销毁，诊断和销毁都只能执行一次。
 		var fake = new FakeProcess();
-		Field field = Daemon.class.getDeclaredField("subprocess");
+		var field = Daemon.class.getDeclaredField("subprocess");
 		field.setAccessible(true);
-		Method method = Daemon.class.getDeclaredMethod("destroySubprocess");
-		method.setAccessible(true);
-		var jstackFile = Path.of("jstack." + FAKE_PID);
+		var captures = new AtomicInteger();
+		Action1<Long> capture = pid -> {
+			assertEquals(FAKE_PID, pid);
+			captures.incrementAndGet();
+		};
 		try {
 			field.set(null, fake);
-			method.invoke(null); // 第一次：销毁并置空
-			method.invoke(null); // 第二次：幂等返回（修复前此处InvocationTargetException(NPE)→Monitor.run catch→halt）
+			Daemon.destroySubprocess(false, capture);
+			Daemon.destroySubprocess(false, capture);
+			assertNull(field.get(null));
 		} finally {
 			field.set(null, null);
-			Files.deleteIfExists(jstackFile); // jstack存在的环境下第一次调用可能写出诊断文件
 		}
-		assertEquals(1, fake.destroyCount); // 恰好销毁一次
+		assertEquals(1, captures.get());
+		assertEquals(1, fake.destroyCount);
 	}
 
 	@Test
-	public void testReapDiagnosticForciblyOnTimeout() throws Exception {
-		// FND6-31补：诊断子进程收尾finally化——waitFor超时/中断必须强杀，防jstack孤儿。
-		Method reap = Daemon.class.getDeclaredMethod("reapDiagnosticProcess", Process.class);
-		reap.setAccessible(true);
-
-		var timedOut = new FakeProcess(true); // waitFor(30s)返回false=超时
-		reap.invoke(null, timedOut);
-		assertEquals(1, timedOut.destroyForciblyCount, "超时必须destroyForcibly收尸");
-
-		var normal = new FakeProcess(); // waitFor返回true=正常退出
-		reap.invoke(null, normal);
-		assertEquals(0, normal.destroyForciblyCount, "正常退出不强杀");
+	public void testReapDiagnosticForciblyOnTimeout() {
+		var timedOut = new FakeProcess(true);
+		Daemon.reapDiagnosticProcess(timedOut, 30_000);
+		assertEquals(1, timedOut.destroyForciblyCount);
+		assertEquals(2, timedOut.waits);
+		assertTrue(timedOut.forcedWaitNanos > 0 && timedOut.forcedWaitNanos <= TimeUnit.SECONDS.toNanos(2));
+		var normal = new FakeProcess();
+		Daemon.reapDiagnosticProcess(normal, 30_000);
+		assertEquals(0, normal.destroyForciblyCount);
+		assertEquals(1, normal.waits);
 	}
 
 	@Test
-	public void testJstackOverwritesPreexistingFileOnPidReuse() throws Exception {
-		// FND6-31原始场景行为级钉桩：pid复用时目标jstack文件已存在，copy必须覆盖写入
-		// 保留最新现场（无REPLACE_EXISTING时FileAlreadyExistsException跳到外层catch，
-		// 文件保留旧内容、收尾不执行）。
-		Assumptions.assumeTrue(jstackAvailable(), "环境无jstack，跳过");
-
+	public void interruptedDiagnosticStillWaitsForTermination() {
 		var fake = new FakeProcess();
-		Field field = Daemon.class.getDeclaredField("subprocess");
-		field.setAccessible(true);
-		Method method = Daemon.class.getDeclaredMethod("destroySubprocess");
-		method.setAccessible(true);
-		var jstackFile = Path.of("jstack." + FAKE_PID);
+		try {
+			Thread.currentThread().interrupt();
+			Daemon.reapDiagnosticProcess(fake, 30_000);
+			assertTrue(Thread.currentThread().isInterrupted());
+			assertEquals(1, fake.destroyForciblyCount);
+			assertEquals(2, fake.waits);
+			assertTrue(fake.forcedWaitNanos > 0);
+		} finally {
+			Thread.interrupted();
+		}
+	}
+
+	@Test
+	public void testJstackOverwritesPreexistingFileOnPidReuse(@TempDir Path dir) throws Exception {
+		Assumptions.assumeTrue(jstackAvailable(), "环境无jstack，跳过");
+		var jstackFile = dir.resolve("jstack." + FAKE_PID);
 		try {
 			Files.writeString(jstackFile, "OLD");
-			field.set(null, fake);
-			method.invoke(null);
+			Daemon.captureJstack(FAKE_PID, dir);
 			var content = Files.readString(jstackFile);
-			Assertions.assertNotEquals("OLD", content, "pid复用时必须覆盖旧现场文件");
+			assertNotEquals("OLD", content, "pid复用时必须覆盖旧现场文件");
+			assertFalse(content.isBlank());
 		} finally {
-			field.set(null, null);
-			Files.deleteIfExists(jstackFile);
+			deleteDiagnostic(jstackFile, Thread::sleep);
 		}
-		assertEquals(1, fake.destroyCount);
+	}
+
+	// Windows 外部读取者可能短暂持有诊断文件。仅重试此测试文件，耗尽后传播删除异常。
+	private static void deleteDiagnostic(Path path, Action1<Integer> sleep) throws Exception {
+		int[] delays = {20, 50, 100, 200};
+		for (int i = 0; ; i++) {
+			try {
+				Files.deleteIfExists(path);
+				return;
+			} catch (FileSystemException e) {
+				if (File.separatorChar != '\\' || i == delays.length)
+					throw e;
+				sleep.run(delays[i]);
+			}
+		}
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	public void cleanupRetriesOnlyWhileDiagnosticIsLocked(@TempDir Path dir) throws Exception {
+		var file = Files.writeString(dir.resolve("jstack." + FAKE_PID), "trace");
+		var waits = new ArrayList<Integer>();
+		try (var held = FileChannel.open(file, StandardOpenOption.READ,
+				com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE)) {
+			assertThrows(FileSystemException.class, () -> deleteDiagnostic(file, waits::add));
+			assertEquals(List.of(20, 50, 100, 200), waits);
+			waits.clear();
+			deleteDiagnostic(file, delay -> {
+				waits.add(delay);
+				held.close();
+			});
+			assertEquals(List.of(20), waits);
+			assertFalse(Files.exists(file));
+		}
 	}
 
 	private static boolean jstackAvailable() {
 		try {
-			new ProcessBuilder("jstack").start().destroyForcibly();
+			var probe = new ProcessBuilder("jstack", "-h").redirectErrorStream(true)
+					.redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+			Daemon.reapDiagnosticProcess(probe, 5_000);
 			return true;
 		} catch (IOException e) {
 			return false;

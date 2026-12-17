@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
+import Zeze.Util.Action1;
 import Zeze.Util.FastLock;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.ShutdownHook;
@@ -213,6 +214,10 @@ public class Daemon {
 	}
 
 	private static void destroySubprocess(boolean authorityExpired) throws InterruptedException {
+		destroySubprocess(authorityExpired, pid -> captureJstack(pid, Path.of("")));
+	}
+
+	static void destroySubprocess(boolean authorityExpired, Action1<Long> diagnostic) throws InterruptedException {
 		Process p;
 		boolean alreadyDestroying;
 		synchronized (Daemon.class) {
@@ -231,9 +236,7 @@ public class Daemon {
 		}
 		// 权限过期后直接强杀，诊断和优雅退出不得延长保存窗口。
 		if (!authorityExpired) try {
-			var pid = String.valueOf(p.pid());
-			var cmd = new String[]{"jstack", "-e", "-l", pid};
-			captureDiagnostic(cmd, Path.of("jstack." + pid), 30_000);
+			diagnostic.run(p.pid());
 		} catch (Exception ex) {
 			logger.error("", ex);
 		}
@@ -262,6 +265,11 @@ public class Daemon {
 
 	private static boolean destroyingSubprocess; // Daemon.class守护
 
+	static void captureJstack(long pid, Path directory) throws IOException {
+		var cmd = new String[]{"jstack", "-e", "-l", Long.toString(pid)};
+		captureDiagnostic(cmd, directory.resolve("jstack." + pid), 30_000);
+	}
+
 	static void captureDiagnostic(String[] command, Path output, long timeoutMillis) throws IOException {
 		// 诊断输出直接写文件，避免等待管道 EOF 阻塞超时收尾。
 		var process = new ProcessBuilder(command).redirectErrorStream(true)
@@ -274,13 +282,33 @@ public class Daemon {
 		reapDiagnosticProcess(process, 30_000);
 	}
 
-	private static void reapDiagnosticProcess(Process process, long timeoutMillis) {
+	static void reapDiagnosticProcess(Process process, long timeoutMillis) {
+		boolean interrupted = false;
 		try {
-			if (!process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS))
-				process.destroyForcibly();
-		} catch (InterruptedException e) {
+			try {
+				if (process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS))
+					return;
+			} catch (InterruptedException e) {
+				interrupted = true;
+			}
+			// destroyForcibly 返回时子进程可能仍持有重定向句柄。重复中断不能续期。
 			process.destroyForcibly();
-			Thread.currentThread().interrupt();
+			long remaining = TimeUnit.SECONDS.toNanos(2);
+			long deadline = System.nanoTime() + remaining;
+			while (remaining > 0) {
+				try {
+					if (process.waitFor(remaining, TimeUnit.NANOSECONDS))
+						return;
+					break;
+				} catch (InterruptedException e) {
+					interrupted = true;
+					remaining = deadline - System.nanoTime();
+				}
+			}
+			logger.warn("process exit not confirmed after forced termination: {}", process);
+		} finally {
+			if (interrupted)
+				Thread.currentThread().interrupt();
 		}
 	}
 
