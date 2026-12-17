@@ -42,6 +42,7 @@ import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.CloseWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import io.netty.util.ReferenceCountUtil;
 import org.junit.jupiter.api.Assertions;
@@ -337,11 +338,28 @@ public class TestHttpTransactionBoundary {
 			Assertions.assertNull(channel.readOutbound());
 			Assertions.assertEquals(Procedure.Unknown, env.app.newProcedure(() -> {
 				x.sendWebSocket(new TextWebSocketFrame("discard"));
+				x.sendWebSocket(new CloseWebSocketFrame(1000, "discard"));
 				return Procedure.Unknown;
 			}, "HttpTransactionBoundary.websocketRollback").call());
 			channel.runPendingTasks();
 			Assertions.assertNull(channel.readOutbound());
 			transferred.forEach(body -> Assertions.assertEquals(0, body.refCnt()));
+			// 回滚的 Close 不得占用关闭回执，提交的 Close 只能发出一次。
+			Assertions.assertEquals(Procedure.Success, env.app.newProcedure(() -> {
+				x.sendWebSocket(new CloseWebSocketFrame(1000, "committed"));
+				Assertions.assertNull(channel.readOutbound());
+				return Procedure.Success;
+			}, "HttpTransactionBoundary.websocketClose").call());
+			channel.runPendingTasks();
+			CloseWebSocketFrame close = channel.readOutbound();
+			Assertions.assertNotNull(close);
+			try {
+				Assertions.assertEquals("committed", close.reasonText());
+			} finally {
+				close.release();
+			}
+			x.sendWebSocket(new CloseWebSocketFrame(1000, "duplicate"));
+			Assertions.assertNull(channel.readOutbound());
 			x.closeConnectionNow();
 		}
 	}

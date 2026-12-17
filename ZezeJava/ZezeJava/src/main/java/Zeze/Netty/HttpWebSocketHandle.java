@@ -13,7 +13,10 @@ public interface HttpWebSocketHandle {
 	default void onOpen(HttpExchange x) throws Exception {
 	}
 
-	// status==WebSocketCloseStatus.ABNORMAL_CLOSURE.code()时表示连接被强制关闭
+	/**
+	 * 收到对端 Close 时由框架自动应答，业务只需清理资源。
+	 * status 为 -1 表示对端未附带关闭码，为 1006 表示未收到 Close 就断开。
+	 */
 	default void onClose(HttpExchange x, int status, String reason) throws Exception {
 	}
 

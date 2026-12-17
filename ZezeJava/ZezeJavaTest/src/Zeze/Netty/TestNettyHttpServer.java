@@ -15,9 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeUnit;
 import Zeze.Netty.Http;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
@@ -83,18 +82,6 @@ public class TestNettyHttpServer {
 					b.release();
 				});
 
-		server.addHandler("/testWebSocket", TransactionLevel.None, DispatchMode.Direct,
-				new HttpWebSocketHandle() {
-					@Override
-					public void onText(HttpExchange x, String text) {
-						x.sendWebSocket(text);
-					}
-
-					@Override
-					public void onClose(HttpExchange x, int status, String reason) {
-						System.out.println("server onClose: " + status + ", " + reason);
-					}
-				});
 		var channel = server.start(netty, 0).sync().channel();
 		port = ((InetSocketAddress)channel.localAddress()).getPort();
 		System.out.println("netty bind port " + port);
@@ -280,43 +267,76 @@ public class TestNettyHttpServer {
 	}
 
 	@Test
-	public void testWebSocket() throws ExecutionException, InterruptedException {
-		var checked = new AtomicBoolean();
-		var ws = HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(
-				URI.create("ws://127.0.0.1:" + port + "/testWebSocket"), new WebSocket.Listener() {
-					private final StringBuilder sb = new StringBuilder();
+	public void testWebSocket() throws Exception {
+		checkWebSocketClose(false);
+	}
 
-					@Override
-					public @Nullable CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
-						sb.append(data);
-						if (last) {
-							Assertions.assertEquals("webSocketText", sb.toString());
-							checked.set(true);
-							sb.setLength(0);
-							ws.sendClose(WebSocket.NORMAL_CLOSURE, "");
-						}
-						ws.request(1);
+	@Test
+	public void testWebSocketDelayedDemand() throws Exception {
+		checkWebSocketClose(true);
+	}
+
+	private static void checkWebSocketClose(boolean delayedDemand) throws Exception {
+		var http = requireNonNull(server);
+		var path = delayedDemand ? "/testWebSocketDelayed" : "/testWebSocket";
+		var serverClosed = new CompletableFuture<Void>();
+		http.addHandler(path, TransactionLevel.None, DispatchMode.Direct, new HttpWebSocketHandle() {
+			@Override
+			public void onText(HttpExchange x, String text) {
+				x.sendWebSocket(text);
+			}
+
+			@Override
+			public void onClose(HttpExchange x, int status, String reason) {
+				x.channel().closeFuture().addListener(ignored -> serverClosed.complete(null));
+			}
+		});
+		var text = new StringBuilder();
+		var closed = new CompletableFuture<Integer>();
+		var listener = new WebSocket.Listener() {
+			@Override
+			public @Nullable CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
+				text.append(data);
+				if (last) {
+					ws.sendClose(WebSocket.NORMAL_CLOSURE, "").whenComplete((ignored, error) -> {
+						if (error != null)
+							closed.completeExceptionally(error);
+					});
+					// 等服务端 TCP 连接关闭后才补充接收请求，客户端仍应读到 Close 帧。
+					if (delayedDemand) {
+						serverClosed.thenRun(() -> ws.request(1));
 						return null;
 					}
+				}
+				ws.request(1);
+				return null;
+			}
 
-					@Override
-					public @Nullable CompletionStage<?> onClose(WebSocket webSocket, int status, String reason) {
-						System.out.println("client onClose: " + status + ", " + reason);
-						return null;
-					}
+			@Override
+			public @Nullable CompletionStage<?> onClose(WebSocket ws, int status, String reason) {
+				closed.complete(status);
+				return null;
+			}
 
-					@Override
-					public void onError(WebSocket ws, Throwable ex) {
-						//noinspection CallToPrintStackTrace
-						ex.printStackTrace();
-					}
-				}).get();
-		ws.sendText("webSocketText", true).get();
-		while (!ws.isInputClosed()) {
-			//noinspection BusyWait
-			Thread.sleep(100);
+			@Override
+			public void onError(WebSocket ws, Throwable ex) {
+				closed.completeExceptionally(ex);
+			}
+		};
+		try (var client = HttpClient.newHttpClient()) {
+			var ws = client.newWebSocketBuilder().buildAsync(
+					URI.create("ws://127.0.0.1:" + port + path), listener).get(10, TimeUnit.SECONDS);
+			try {
+				ws.sendText("webSocketText", true).get(10, TimeUnit.SECONDS);
+				Assertions.assertEquals(WebSocket.NORMAL_CLOSURE, closed.get(10, TimeUnit.SECONDS));
+				Assertions.assertEquals("webSocketText", text.toString());
+				serverClosed.get(10, TimeUnit.SECONDS);
+			} finally {
+				ws.abort();
+			}
+		} finally {
+			http.removeHandler(path);
 		}
-		Assertions.assertTrue(checked.get());
 	}
 
 	public static void main(String[] args) throws Exception {

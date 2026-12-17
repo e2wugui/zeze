@@ -197,11 +197,13 @@ httpServer.addHandler("/my-ws-path", TransactionLevel.None, DispatchMode.Direct,
 
 `HttpWebSocketHandle` 接口方法：
 - `onOpen`：连接建立
-- `onClose`：连接关闭（status 为 `WebSocketCloseStatus` 编码，`ABNORMAL_CLOSURE` 表示强制关闭）
+- `onClose` 收到对端的关闭码和原因。空 Close 帧对应 `status = -1`，未收到 Close 就断开时为 `1006`（`ABNORMAL_CLOSURE`）。
 - `onContent`：收到帧片段（自动拼接）
 - `onBinary`：收到完整二进制帧
 - `onText`：收到完整文本帧
 - `onPing / onPong`：心跳（默认 ping 自动回复 pong）
+
+对端发起关闭时，框架自动回送相同的 Close 帧，等写入完成后关闭连接。如果服务端已经通过 `sendWebSocket` 发过 Close，框架不会重复发送。业务只需在 `onClose` 中清理资源。
 
 发送数据（通过 `HttpExchange`）：
 ```java

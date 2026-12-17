@@ -37,6 +37,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
+import io.netty.channel.ChannelPromiseNotifier;
 import io.netty.handler.codec.http.DefaultFullHttpResponse;
 import io.netty.handler.codec.http.FullHttpResponse;
 import io.netty.handler.codec.http.DefaultHttpContent;
@@ -233,6 +234,8 @@ public class HttpExchange {
 	protected long streamContentTotal; // 流模式累计收到的请求body字节数,server.maxUploadSize总量上限检查用
 	// WebSocket 分片消息累计字节数（按 channel.id 串行访问，首帧重置、续帧累加、终帧清零）。
 	protected long webSocketContentTotal;
+	// 主动关闭和收到对端 Close 共用首次写入的回执。事务内发送只在提交时登记。
+	private volatile @Nullable ChannelFuture webSocketClose;
 
 	public HttpExchange(HttpServer server, ChannelHandlerContext context) {
 		this.server = server;
@@ -1067,7 +1070,7 @@ public class HttpExchange {
 		submit(msg, promise, flush);
 	}
 
-	// 仅 EventLoop 调用：写出消息，同步异常时失败 promise 并释放消息。
+	// 写出消息，同步异常时失败 promise 并释放消息。
 	private ChannelFuture submit(Object msg, ChannelPromise promise, boolean flush) {
 		try {
 			return flush ? context.writeAndFlush(msg, promise) : context.write(msg, promise);
@@ -1320,8 +1323,11 @@ public class HttpExchange {
 	}
 
 	protected void fireWebSocket(WebSocketFrame frame) {
-		if (handler == null)
+		if (handler == null || !inStreamMode)
 			return;
+		// 在 EventLoop 上认领对端 Close，避免异步派发期间再排入重复帧或断连时补发 1006。
+		if (frame instanceof CloseWebSocketFrame)
+			inStreamMode = false;
 		if (!server.noProcedure && handler.Level != TransactionLevel.None) {
 			//noinspection DataFlowIssue
 			var p = server.zeze.newProcedure(() -> {
@@ -1410,7 +1416,7 @@ public class HttpExchange {
 			Netty.logger.error("websocket message size = {} > {} from {}",
 					webSocketContentTotal, handler.MaxContentLength, context.channel().remoteAddress());
 			webSocketContentTotal = 0;
-			closeConnectionOnFlush(context.writeAndFlush(
+			closeConnectionOnFlush(sendWebSocket(
 					new CloseWebSocketFrame(WebSocketCloseStatus.MESSAGE_TOO_BIG, "message too big")));
 			return false;
 		}
@@ -1437,9 +1443,17 @@ public class HttpExchange {
 				handler.WebSocketHandle.onContent(this, frame.content(), isWebSocketTextContent, frame.isFinalFragment());
 		}
 		case CloseWebSocketFrame closeFrame -> {
-			inStreamMode = false;
-			handler.WebSocketHandle.onClose(this, closeFrame.statusCode(), closeFrame.reasonText());
-			closeConnectionOnFlush(null);
+			int status = closeFrame.statusCode();
+			var reason = closeFrame.reasonText();
+			// 回写原始负载，包括无状态码的空帧。先登记关闭，防止 onClose 中的 closeConnectionNow 抢先断开。
+			// 写入可能同步完成，回调返回前仍须保留 exchange 的资源。
+			retainStreamTask();
+			try {
+				closeConnectionOnFlush(sendWebSocket(closeFrame.retainedDuplicate()));
+				handler.WebSocketHandle.onClose(this, status, reason);
+			} finally {
+				releaseStreamTask();
+			}
 		}
 		case PingWebSocketFrame ignored -> handler.WebSocketHandle.onPing(this, frame.content());
 		case PongWebSocketFrame ignored -> handler.WebSocketHandle.onPong(this, frame.content());
@@ -1692,10 +1706,31 @@ public class HttpExchange {
 		return sendPlainText(HttpResponseStatus.INTERNAL_SERVER_ERROR, text);
 	}
 
+	private ChannelFuture writeWebSocketFrame(WebSocketFrame frame, ChannelPromise promise) {
+		if (frame instanceof CloseWebSocketFrame) {
+			ChannelFuture previous;
+			synchronized (this) {
+				previous = webSocketClose;
+				if (previous == null)
+					webSocketClose = promise;
+			}
+			if (previous != null) {
+				frame.release();
+				previous.addListener(new ChannelPromiseNotifier(promise));
+				return promise;
+			}
+		} else if (webSocketClose != null) {
+			frame.release();
+			promise.tryFailure(new ClosedChannelException());
+			return promise;
+		}
+		return submit(frame, promise, true);
+	}
+
 	public ChannelFuture sendWebSocket(WebSocketFrame frame) { // frame所有权会被转移
 		var t = Transaction.getCurrent();
 		if (t == null || !t.isRunning())
-			return context.writeAndFlush(frame);
+			return writeWebSocketFrame(frame, context.newPromise());
 		// 只持有堆快照：redo不执行回调，池化frame不能留在提交闭包里等待release。
 		byte[] body;
 		int kind;
@@ -1726,12 +1761,7 @@ public class HttpExchange {
 			case 4 -> new PingWebSocketFrame(finalFragment, rsv, data);
 			default -> new PongWebSocketFrame(finalFragment, rsv, data);
 			};
-			try {
-				context.writeAndFlush(committed, promise);
-			} catch (Throwable e) {
-				committed.release();
-				promise.tryFailure(e);
-			}
+			writeWebSocketFrame(committed, promise);
 		});
 		t.runWhileRollback(() -> promise.tryFailure(new IllegalStateException("WebSocket handler transaction rolled back")));
 		return promise;
