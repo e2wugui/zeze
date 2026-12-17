@@ -907,11 +907,8 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         if (!_r_.enter(BRole.class))
             return;
         _r_.register(meta2_Bag);
-        _r_.register(meta2_Equip);
         _r_.register(meta2_Friends);
         _r_.register(meta1_Tracks);
-        _r_.register(meta1_QuestLog);
-        _r_.register(meta1_GiftLog);
         _r_.register(meta1_Warehouse);
         demo.Game.BItem.registerLogs(_r_);
     }

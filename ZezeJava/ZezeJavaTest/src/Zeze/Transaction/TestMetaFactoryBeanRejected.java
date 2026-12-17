@@ -1,11 +1,13 @@
 package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.Encodable;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Collections.BeanKeyMeta;
 import Zeze.Transaction.Collections.List1Meta;
 import Zeze.Transaction.Collections.List2Meta;
+import Zeze.Transaction.Collections.LogOneMeta;
 import Zeze.Transaction.Collections.Map1Meta;
 import Zeze.Transaction.Collections.Map2Meta;
 import Zeze.Transaction.Collections.Set1Meta;
@@ -43,6 +45,25 @@ public class TestMetaFactoryBeanRejected {
 
 		@Override
 		public void decode(IByteBuffer bb) {
+		}
+	}
+
+	public abstract static class AbstractBean extends Bean {
+		protected AbstractBean() {
+		}
+
+		@Override
+		public void encode(ByteBuffer bb) {
+		}
+
+		@Override
+		public void decode(IByteBuffer bb) {
+		}
+	}
+
+	public abstract static class AbstractEncodable implements Encodable {
+		@Override
+		public void encode(ByteBuffer bb) {
 		}
 	}
 
@@ -119,5 +140,39 @@ public class TestMetaFactoryBeanRejected {
 		var t1 = new GTable1<>(Key.class, AutoKey.class, Integer.class);
 		Assertions.assertNull(t1.put(row, col, 42));
 		Assertions.assertEquals(Integer.valueOf(42), t1.get(row, col), "BeanKey行/列+标量值必须命中");
+	}
+
+	@Test
+	public void testDynamicBeanAndAbstractTypesRejectedByDefaultAndCustomMetaFactories() {
+		Assertions.assertThrows(IllegalArgumentException.class, () -> LogOneMeta.get(DynamicBean.class));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> List2Meta.get(DynamicBean.class));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> Map2Meta.get(Long.class, DynamicBean.class));
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> Map2Meta.create(Long.class, DynamicBean.class, () -> new DynamicBean(DYNAMIC)));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> SortedMap2Meta.get(Long.class, DynamicBean.class));
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> SortedMap2Meta.create(Long.class, DynamicBean.class, () -> new DynamicBean(DYNAMIC)));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> BeanKeyMeta.get(DynamicBean.class));
+
+		Assertions.assertThrows(IllegalArgumentException.class, () -> LogOneMeta.get(AbstractBean.class));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> List2Meta.get(AbstractBean.class));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> Map2Meta.get(Long.class, AbstractBean.class));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> SortedMap2Meta.get(Long.class, AbstractBean.class));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> BeanKeyMeta.get(AbstractEncodable.class));
+		// 自定义工厂允许抽象声明基类配合具体子类构造器。
+		Assertions.assertNotNull(Map2Meta.create(Long.class, AbstractBean.class, () -> new AbstractBean() {}));
+	}
+
+	@Test
+	@SuppressWarnings({"rawtypes", "unchecked"})
+	public void testPrimitiveAndBoxedMetaCacheShareSingleInstance() {
+		Assertions.assertSame(List1Meta.get(Integer.class), List1Meta.get(int.class));
+		Assertions.assertSame(Set1Meta.get(Long.class), Set1Meta.get(long.class));
+		Assertions.assertSame(Map1Meta.get(Integer.class, Long.class), Map1Meta.get(int.class, long.class));
+		Assertions.assertSame(Map2Meta.get(Integer.class, BValue.class), Map2Meta.get(int.class, BValue.class));
+		Assertions.assertSame(SortedMap1Meta.get(Integer.class, Long.class),
+				SortedMap1Meta.get((Class)int.class, long.class));
+		Assertions.assertSame(SortedMap2Meta.get(Integer.class, BValue.class),
+				SortedMap2Meta.get((Class)int.class, BValue.class));
 	}
 }

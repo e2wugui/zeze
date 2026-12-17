@@ -10,7 +10,8 @@ namespace Zeze.Gen.java
         readonly Variable var;
         readonly string prefix;
 
-        public static void Make(Bean bean, StreamWriter sw, string prefix, List<string> logMetas)
+        public static void Make(Bean bean, StreamWriter sw, string prefix,
+                                List<string> logMetas, HashSet<string> seenLogMetas)
         {
             if (bean.MapKeyTypes.Count > 0)
             {
@@ -37,7 +38,7 @@ namespace Zeze.Gen.java
                     var meta = $"meta_{var.Name}";
                     sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.BeanKeyMeta<{typeName}> {meta}");
                     sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.BeanKeyMeta.get({typeName}.class);");
-                    logMetas.Add(meta);
+                    BeanFormatter.AddLogMeta(logMetas, seenLogMetas, $"BeanKeyMeta:{typeName}", meta);
                     hasMeta = true;
                 }
             }

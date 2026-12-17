@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
 import Zeze.Transaction.Bean;
+import Zeze.Util.Reflect;
 
 /** PList1 的日志元数据，按值记录非 Bean 元素的变更。 */
 public final class List1Meta<V> extends Meta1<V> {
@@ -19,8 +20,9 @@ public final class List1Meta<V> extends Meta1<V> {
 	}
 
 	public static <V> List1Meta<V> get(Class<V> valueClass) {
+		var valueType = Reflect.boxedClass(valueClass);
 		//noinspection unchecked
-		return (List1Meta<V>)metas.computeIfAbsent(valueClass, vc -> {
+		return (List1Meta<V>)metas.computeIfAbsent(valueType, vc -> {
 			checkNonBeanValue("PList1 (LogList1)",
 					"(in-place modifications never managed, silently lost), use PList2", vc);
 			return new List1Meta<>(vc);

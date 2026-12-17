@@ -1,5 +1,6 @@
 package Zeze.Transaction.Collections;
 
+import java.lang.reflect.Modifier;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -28,7 +29,12 @@ public final class BeanKeyMeta<V extends Encodable> extends Meta1<V> {
 
 	public static <V extends Encodable> BeanKeyMeta<V> get(Class<V> beanClass) {
 		//noinspection unchecked
-		return (BeanKeyMeta<V>)metas.computeIfAbsent(beanClass, BeanKeyMeta::new);
+		return (BeanKeyMeta<V>)metas.computeIfAbsent(beanClass, bc -> {
+			checkNotDynamicBean("LogBeanKey", "use a DynamicBean field directly", bc);
+			if (Modifier.isAbstract(bc.getModifiers()))
+				throw new IllegalArgumentException("LogBeanKey requires a concrete Encodable class: " + bc.getName());
+			return new BeanKeyMeta<>(bc);
+		});
 	}
 
 	@Override

@@ -449,7 +449,6 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
         _r_.register(meta2_positions);
         _r_.register(meta1_history);
         _r_.register(factory_cells.getPmapMeta());
-        _r_.register(factory_cells.getBmapMeta());
         _r_.register(meta_cursor);
     }
 

@@ -3613,19 +3613,15 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _r_.register(meta2_map16);
         _r_.register(dynamicField_dynamic23);
         _r_.register(meta1_listVector2Int);
-        _r_.register(meta2_map25);
         _r_.register(dynamicField_map26);
         _r_.register(dynamicField_dynamic27);
         _r_.register(meta1_array29);
         _r_.register(meta1_list30);
         _r_.register(meta1_list31);
-        _r_.register(meta1_list32);
         _r_.register(meta1_list33);
         _r_.register(meta1_list34);
         _r_.register(meta1_list35);
-        _r_.register(meta1_list36);
         _r_.register(meta1_list37);
-        _r_.register(meta1_set38);
         _r_.register(meta1_set39);
         _r_.register(meta2_map40);
         _r_.register(meta2_map41);
@@ -3633,7 +3629,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _r_.register(dynamicField_list43);
         _r_.register(meta2_sortedmap1);
         _r_.register(meta2_sortedmap2);
-        _r_.register(meta1_LongList);
         _r_.register(meta_key28);
         demo.Bean1.registerLogs(_r_);
         demo.Module1.BItem.registerLogs(_r_);

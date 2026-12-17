@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
 import Zeze.Transaction.Bean;
+import Zeze.Util.Reflect;
 
 /** PSortedMap1 的日志元数据，键有序，按值记录变更。 */
 public final class SortedMap1Meta<K extends Comparable<K>, V> extends Meta2<K, V> {
@@ -22,15 +23,17 @@ public final class SortedMap1Meta<K extends Comparable<K>, V> extends Meta2<K, V
 
 	public static <K extends Comparable<K>, V> SortedMap1Meta<K, V> get(
 			Class<K> keyClass, Class<V> valueClass) {
-		var map = metas.computeIfAbsent(keyClass, kc -> {
+		var keyType = Reflect.boxedClass(keyClass);
+		var valueType = Reflect.boxedClass(valueClass);
+		var map = metas.computeIfAbsent(keyType, kc -> {
 			checkNonBeanKey("PSortedMap1 (LogSortedMap1)", kc);
 			return new ConcurrentHashMap<>();
 		});
-		var meta = map.get(valueClass);
+		var meta = map.get(valueType);
 		if (meta == null) {
-			meta = map.computeIfAbsent(valueClass, ignored -> {
-				checkNonBeanValue1("PSortedMap1 (LogSortedMap1)", "use PSortedMap2", valueClass);
-				return new SortedMap1Meta<>(keyClass, valueClass);
+			meta = map.computeIfAbsent(valueType, ignored -> {
+				checkNonBeanValue1("PSortedMap1 (LogSortedMap1)", "use PSortedMap2", valueType);
+				return new SortedMap1Meta<>(keyType, valueType);
 			});
 		}
 		//noinspection unchecked

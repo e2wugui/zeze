@@ -212,4 +212,76 @@ public class TestGeneratedLogRegistration {
 		assertThrows(IllegalArgumentException.class, () -> LogRegistry.register(r -> r.register(grid.getBmapMeta())));
 		assertThrows(IllegalArgumentException.class, () -> LogRegistry.register(r -> r.register(grid.getPmapMeta())));
 	}
+
+	public abstract static class AbstractSchemaBase extends Bean {
+		private static final Map1Meta<String, Long> META = Map1Meta.get(String.class, Long.class);
+
+		public static void registerLogs(LogRegistration batch) {
+			if (!batch.enter(AbstractSchemaBase.class))
+				return;
+			batch.register(META);
+		}
+
+		@Override
+		public void encode(ByteBuffer bb) {
+			bb.WriteByte(0);
+		}
+
+		@Override
+		public void decode(Zeze.Serialize.IByteBuffer bb) {
+			bb.SkipUnknownField(ByteBuffer.BEAN);
+		}
+	}
+
+	public static final class ConcreteSchemaSub extends AbstractSchemaBase {
+	}
+
+	@Test
+	public void abstractBaseEntersWithoutLogOneWhileConcreteSubclassRegistersLogOne() {
+		var batch = new LogRegistration();
+		batch.includeBean(ConcreteSchemaSub.class);
+		assertTrue(batch.factories.containsKey(Map1Meta.get(String.class, Long.class).logTypeId));
+		assertTrue(batch.factories.containsKey(LogOneMeta.get(ConcreteSchemaSub.class).logTypeId));
+		assertFalse(batch.factories.containsKey(Bean.hash32(
+				"Zeze.Transaction.Collections.LogOne<" + AbstractSchemaBase.class.getName() + '>')));
+		assertEquals(2, batch.factories.size());
+
+		var direct = new LogRegistration();
+		assertThrows(IllegalArgumentException.class, () -> direct.enter(DynamicBean.class));
+		assertThrows(IllegalArgumentException.class, () -> direct.enter(DynamicBean.class));
+	}
+
+	@Test
+	@SuppressWarnings("DataFlowIssue")
+	public void dynamicFieldAndRegistrationValidateArgumentsEagerly() {
+		var ownerId = Bean.hash64(Fields.class.getName() + ".validation");
+		assertThrows(IllegalArgumentException.class,
+				() -> DynamicField.declare(Fields.class, ownerId, 0, b -> 1, id -> null));
+		assertThrows(IllegalArgumentException.class,
+				() -> DynamicField.declare(Fields.class, ownerId, -1, b -> 1, id -> null));
+		assertThrows(IllegalArgumentException.class,
+				() -> DynamicField.declare(Fields.class, ownerId, Bean.MAX_VARIABLE_ID + 1, b -> 1, id -> null));
+		assertThrows(NullPointerException.class,
+				() -> DynamicField.declare(null, ownerId, 10, b -> 1, id -> null));
+		assertThrows(NullPointerException.class,
+				() -> DynamicField.declare(Fields.class, ownerId, 10, null, id -> null));
+		assertThrows(NullPointerException.class,
+				() -> DynamicField.declare(Fields.class, ownerId, 10, b -> 1, null));
+
+		var field = DynamicField.declare(Fields.class, ownerId, 10, b -> 1, id -> null);
+		assertThrows(NullPointerException.class, () -> field.bindLog(12345, null));
+		assertThrows(IllegalArgumentException.class,
+				() -> field.bindLog(LogRegistry.DYNAMIC_FIELD_LOG, (varId, in) -> {
+					throw new AssertionError();
+				}));
+		assertDoesNotThrow(() -> List2Meta.createDynamic(field));
+
+		var batch = new LogRegistration();
+		assertThrows(NullPointerException.class, () -> batch.register(12345, null, (varId, in) -> {
+			throw new AssertionError();
+		}));
+		assertThrows(NullPointerException.class, () -> batch.register(12345, "NullDecoder", null));
+		assertThrows(NullPointerException.class, () -> batch.register((DynamicField)null));
+		assertThrows(NullPointerException.class, () -> batch.register((Zeze.Transaction.Collections.LogMeta)null));
+	}
 }

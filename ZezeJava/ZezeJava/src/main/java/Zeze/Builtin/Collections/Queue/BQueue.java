@@ -538,7 +538,6 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
         if (!_r_.enter(BQueue.class))
             return;
         _r_.register(meta_HeadNodeKey);
-        _r_.register(meta_TailNodeKey);
     }
 
     @Override

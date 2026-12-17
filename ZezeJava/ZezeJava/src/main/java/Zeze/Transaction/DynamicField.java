@@ -2,6 +2,7 @@ package Zeze.Transaction;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongFunction;
@@ -42,6 +43,11 @@ public final class DynamicField {
 	/** 声明字段的类型映射。所属 Bean 在 registerLogs 中显式注册字段和允许的 Bean 类型。 */
 	public static DynamicField declare(Class<? extends Bean> owner, long ownerSchemaId, int fieldId,
 									   ToLongFunction<? super Bean> get, LongFunction<@Nullable Bean> create) {
+		Objects.requireNonNull(owner, "owner");
+		Objects.requireNonNull(get, "get");
+		Objects.requireNonNull(create, "create");
+		if (fieldId <= 0 || fieldId > Bean.MAX_VARIABLE_ID)
+			throw new IllegalArgumentException("invalid dynamic fieldId=" + fieldId);
 		var field = new DynamicField(ownerSchemaId, fieldId, get, create);
 		if (!declaredIds.get(owner).add(fieldId))
 			throw new IllegalStateException("duplicate dynamic field " + field.id);
@@ -50,6 +56,9 @@ public final class DynamicField {
 
 	/** 集合 Meta 须在日志工厂注册前绑定解码器。 */
 	public synchronized void bindLog(int typeId, LogRegistry.LogDecoder decoder) {
+		Objects.requireNonNull(decoder, "decoder");
+		if (typeId == LogRegistry.DYNAMIC_FIELD_LOG)
+			throw new IllegalArgumentException("reserved dynamic log typeId=" + typeId);
 		if (sealed || decoders.putIfAbsent(typeId, decoder) != null)
 			throw new IllegalStateException("cannot bind dynamic log " + id + ", typeId=" + typeId);
 	}

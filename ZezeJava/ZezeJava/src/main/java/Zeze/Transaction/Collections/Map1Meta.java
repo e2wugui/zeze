@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
 import Zeze.Transaction.Bean;
+import Zeze.Util.Reflect;
 
 /** PMap1 和 GTable1 行内 Map 的日志元数据，按值记录变更。 */
 public final class Map1Meta<K, V> extends Meta2<K, V> {
@@ -22,15 +23,17 @@ public final class Map1Meta<K, V> extends Meta2<K, V> {
 	}
 
 	public static <K, V> Map1Meta<K, V> get(Class<K> keyClass, Class<V> valueClass) {
-		var map = metas.computeIfAbsent(keyClass, kc -> {
+		var keyType = Reflect.boxedClass(keyClass);
+		var valueType = Reflect.boxedClass(valueClass);
+		var map = metas.computeIfAbsent(keyType, kc -> {
 			checkNonBeanKey("PMap1/GTable1 (LogMap1)", kc);
 			return new ConcurrentHashMap<>();
 		});
-		var meta = map.get(valueClass);
+		var meta = map.get(valueType);
 		if (meta == null) {
-			meta = map.computeIfAbsent(valueClass, ignored -> {
-				checkNonBeanValue1("PMap1/GTable1 (LogMap1)", "use PMap2/GTable2", valueClass);
-				return new Map1Meta<>(keyClass, valueClass);
+			meta = map.computeIfAbsent(valueType, ignored -> {
+				checkNonBeanValue1("PMap1/GTable1 (LogMap1)", "use PMap2/GTable2", valueType);
+				return new Map1Meta<>(keyType, valueType);
 			});
 		}
 		//noinspection unchecked

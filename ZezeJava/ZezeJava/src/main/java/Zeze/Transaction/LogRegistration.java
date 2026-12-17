@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Objects;
 
 import Zeze.Transaction.Collections.LogMeta;
 import Zeze.Transaction.Collections.LogOneMeta;
@@ -18,16 +19,21 @@ public final class LogRegistration {
 	LogRegistration() {
 	}
 
-	/** 先标记再递归。CollOne 始终按声明类构造。 */
+	/** 先标记再递归。CollOne 始终按声明类构造，抽象基类只记录访问并参与递归。 */
 	public boolean enter(Class<? extends Bean> type) {
-		if (!visited.add(type))
+		Objects.requireNonNull(type, "type");
+		if (visited.contains(type))
 			return false;
-		register(LogOneMeta.get(type));
+		var meta = Modifier.isAbstract(type.getModifiers()) ? null : LogOneMeta.get(type);
+		visited.add(type);
+		if (meta != null)
+			register(meta);
 		return true;
 	}
 
 	/** 仅持有 Class 时使用。生成代码之间直接调用 registerLogs。 */
 	public void includeBean(Class<? extends Bean> type) {
+		Objects.requireNonNull(type, "type");
 		if (visited.contains(type))
 			return;
 		try {
@@ -59,12 +65,15 @@ public final class LogRegistration {
 	}
 
 	public void register(DynamicField field) {
+		Objects.requireNonNull(field, "field");
 		var old = dynamicFields.putIfAbsent(field.id, field);
 		checkDynamicField(old, field);
 	}
 
 	/** 让自定义日志和所属 Bean 的其他依赖在同一批次发布。 */
 	public void register(int typeId, String typeName, LogRegistry.LogDecoder decoder) {
+		Objects.requireNonNull(typeName, "typeName");
+		Objects.requireNonNull(decoder, "decoder");
 		if (typeId == LogRegistry.DYNAMIC_FIELD_LOG)
 			throw new IllegalArgumentException("reserved dynamic log typeId=" + typeId);
 		if (decoder instanceof LogMeta meta && meta.isDynamicFieldBound())
@@ -75,6 +84,7 @@ public final class LogRegistration {
 	}
 
 	public void register(LogMeta meta) {
+		Objects.requireNonNull(meta, "meta");
 		register(meta.logTypeId(), meta.logTypeName(), meta);
 	}
 

@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
 import Zeze.Transaction.Bean;
+import Zeze.Util.Reflect;
 
 /** PSet1 的日志元数据，元素须为非 Bean 类型。 */
 public final class Set1Meta<V> extends Meta1<V> {
@@ -20,8 +21,9 @@ public final class Set1Meta<V> extends Meta1<V> {
 	}
 
 	public static <V> Set1Meta<V> get(Class<V> valueClass) {
+		var valueType = Reflect.boxedClass(valueClass);
 		//noinspection unchecked
-		return (Set1Meta<V>)metas.computeIfAbsent(valueClass, vc -> {
+		return (Set1Meta<V>)metas.computeIfAbsent(valueType, vc -> {
 			checkNonBeanValue("PSet1 (LogSet1)",
 				"(equals-without-hashCode misbehaves in hash set; Bean set unsupported by design)", vc);
 			return new Set1Meta<>(vc);

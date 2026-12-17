@@ -3,6 +3,7 @@ package Zeze.Transaction.Collections;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.MethodHandle;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import Zeze.Serialize.IByteBuffer;
@@ -22,7 +23,7 @@ public final class List2Meta<V extends Bean> extends Meta1<V> {
 	final @Nullable DynamicField dynamicField;
 
 	@Override
-	public final boolean isDynamicFieldBound() {
+	public boolean isDynamicFieldBound() {
 		return dynamicField != null;
 	}
 
@@ -40,6 +41,7 @@ public final class List2Meta<V extends Bean> extends Meta1<V> {
 	}
 
 	public static List2Meta<DynamicBean> createDynamic(DynamicField field) {
+		Objects.requireNonNull(field, "field");
 		var meta = new List2Meta<DynamicBean>(field);
 		field.bindLog(meta.logTypeId, meta);
 		return meta;
@@ -47,7 +49,10 @@ public final class List2Meta<V extends Bean> extends Meta1<V> {
 
 	public static <V extends Bean> List2Meta<V> get(Class<V> valueClass) {
 		//noinspection unchecked
-		return (List2Meta<V>)metas.computeIfAbsent(valueClass, List2Meta::new);
+		return (List2Meta<V>)metas.computeIfAbsent(valueClass, vc -> {
+			checkConcreteBeanValue("PList2 (LogList2)", "use createDynamic(dynamicField)", vc);
+			return new List2Meta<>(vc);
+		});
 	}
 
 	@Override

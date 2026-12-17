@@ -3,6 +3,7 @@ package Zeze.Transaction.Collections;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.MethodHandle;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -60,8 +61,10 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	}
 
 	public static <K> Map2Meta<K, DynamicBean> createDynamic(Class<K> keyClass, DynamicField field) {
-		checkNonBeanKey("LogMap2:", keyClass);
-		var meta = new Map2Meta<K, DynamicBean>(keyClass, field);
+		Objects.requireNonNull(field, "field");
+		var keyType = Reflect.boxedClass(keyClass);
+		checkNonBeanKey("LogMap2:", keyType);
+		var meta = new Map2Meta<K, DynamicBean>(keyType, field);
 		field.bindLog(meta.logTypeId, meta);
 		return meta;
 	}
@@ -69,13 +72,19 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	/** 按键和值的类型获取共享元数据，值用默认构造器创建。 */
 	public static <K, V extends Bean> Map2Meta<K, V> get(Class<K> keyClass,
 														 Class<V> valueClass) {
-		var map = metas.computeIfAbsent(keyClass, kc -> {
+		var keyType = Reflect.boxedClass(keyClass);
+		var map = metas.computeIfAbsent(keyType, kc -> {
 			checkNonBeanKey("PMap2/GTable2 (LogMap2)", kc);
 			return new ConcurrentHashMap<>();
 		});
 		var meta = map.get(valueClass);
-		if (meta == null)
-			meta = map.computeIfAbsent(valueClass, ignored -> new Map2Meta<>(keyClass, valueClass));
+		if (meta == null) {
+			meta = map.computeIfAbsent(valueClass, ignored -> {
+				Meta1.checkConcreteBeanValue("PMap2/GTable2 (LogMap2)",
+					"use createDynamic(keyClass, dynamicField)", valueClass);
+				return new Map2Meta<>(keyType, valueClass);
+			});
+		}
 		//noinspection unchecked
 		return (Map2Meta<K, V>)meta;
 	}
@@ -87,8 +96,11 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	public static <K, V extends Bean> Map2Meta<K, V> create(Class<K> keyClass,
 															Class<V> valueClass,
 															Supplier<V> valueCtor) {
-		checkNonBeanKey("PMap2/GTable2 (LogMap2)", keyClass);
-		return new Map2Meta<>(keyClass, valueClass, valueCtor);
+		Objects.requireNonNull(valueCtor, "valueCtor");
+		var keyType = Reflect.boxedClass(keyClass);
+		checkNonBeanKey("PMap2/GTable2 (LogMap2)", keyType);
+		Meta1.checkNotDynamicBean("PMap2/GTable2 (LogMap2)", "use createDynamic(keyClass, dynamicField)", valueClass);
+		return new Map2Meta<>(keyType, valueClass, valueCtor);
 	}
 
 	/**
@@ -113,8 +125,11 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		String familyHead, String namePrefix, Class<K> keyClass, Class<V> valueClass,
 		String valueIdentity, Supplier<V> valueCtor, @Nullable DynamicField field,
 		@Nullable Consumer<? super V> valueValidator) {
-		checkNonBeanKey("GTable outer (" + namePrefix + ")", keyClass);
-		var meta = new Map2Meta<>(Bean.hash64(familyHead), namePrefix, keyClass, valueClass,
+		Objects.requireNonNull(valueCtor, "valueCtor");
+		var keyType = Reflect.boxedClass(keyClass);
+		checkNonBeanKey("GTable outer (" + namePrefix + ")", keyType);
+		Meta1.checkNotDynamicBean("GTable outer (" + namePrefix + ")", "use row BeanMap2 with dynamicField", valueClass);
+		var meta = new Map2Meta<>(Bean.hash64(familyHead), namePrefix, keyType, valueClass,
 			valueIdentity, valueCtor, field, valueValidator);
 		if (field != null)
 			field.bindLog(meta.logTypeId, meta);

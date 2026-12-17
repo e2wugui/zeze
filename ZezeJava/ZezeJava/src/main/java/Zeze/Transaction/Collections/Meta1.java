@@ -1,6 +1,9 @@
 package Zeze.Transaction.Collections;
 
+import java.lang.reflect.Modifier;
+
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.DynamicBean;
 import Zeze.Util.Reflect;
 
 /**
@@ -40,5 +43,20 @@ public sealed abstract class Meta1<V> implements LogMeta permits BeanKeyMeta, Li
 		if (Bean.class.isAssignableFrom(valueClass))
 			throw new IllegalArgumentException(
 				family + " does not support Bean value type " + reason + ": " + valueClass.getName());
+	}
+
+	// 动态集合必须绑定所属 DynamicField，禁止走无字段的常规构造或全局工厂。
+	static void checkNotDynamicBean(String family, String advice, Class<?> valueClass) {
+		if (valueClass == DynamicBean.class)
+			throw new IllegalArgumentException(
+				family + " does not support DynamicBean value, " + advice + ": " + valueClass.getName());
+	}
+
+	// 默认构造器工厂须接收具体非 DynamicBean 类，避免落入反射偷抛受检异常或缓存不可实例化的解码器。
+	static void checkConcreteBeanValue(String family, String dynamicAdvice, Class<?> valueClass) {
+		checkNotDynamicBean(family, dynamicAdvice, valueClass);
+		if (Modifier.isAbstract(valueClass.getModifiers()))
+			throw new IllegalArgumentException(
+				family + " requires a concrete Bean class: " + valueClass.getName());
 	}
 }

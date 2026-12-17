@@ -21,7 +21,10 @@ public final class LogOneMeta<V extends Bean> extends Meta1<V> {
 
 	public static <V extends Bean> LogOneMeta<V> get(Class<V> beanClass) {
 		//noinspection unchecked
-		return (LogOneMeta<V>)metas.computeIfAbsent(beanClass, LogOneMeta::new);
+		return (LogOneMeta<V>)metas.computeIfAbsent(beanClass, bc -> {
+			checkConcreteBeanValue("CollOne (LogOne)", "use a DynamicBean field directly", bc);
+			return new LogOneMeta<>(bc);
+		});
 	}
 
 	@Override
