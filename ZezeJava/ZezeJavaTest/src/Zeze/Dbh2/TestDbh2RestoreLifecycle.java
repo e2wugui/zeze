@@ -4,6 +4,8 @@ import static java.util.Objects.requireNonNull;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Dbh2.BBatch;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.CommitBatch;
@@ -85,6 +87,42 @@ public class TestDbh2RestoreLifecycle {
 		var request = new CommitBatch();
 		request.Argument.setTid(tid);
 		return new LogCommitBatch(request);
+	}
+
+	@Test
+	public void directCommitPreservesUncommittedApplyBatch(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		var raftKey = new Binary(new byte[]{1});
+		var directKey = new Binary(new byte[]{2});
+		var value = new Binary(new byte[]{42});
+		try (var dbh2 = start(home);
+			 var applying = new Dbh2Transaction(dbh2, batch(100, raftKey));
+			 var direct = new Dbh2Transaction(dbh2, batch(101, directKey));
+			 var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+			var bucket = requireNonNull(dbh2.getStateMachine().getBucket());
+			applying.prepareBatch(bucket);
+			direct.prepareBatch(bucket);
+			direct.markTombstoned(bucket);
+			bucket.beginApply();
+			try {
+				// apply 已组好批次，尚未提交。另一线程直提时不能清空或提前提交此批次。
+				applying.commitBatch(bucket);
+				workers.submit(() -> {
+					direct.commitBatch(bucket);
+					return null;
+				}).get(5, TimeUnit.SECONDS);
+				assertEquals(value, bucket.get(directKey));
+				assertNull(bucket.getTrans().get(Dbh2Transaction.transBlobKey(101)));
+				assertNull(bucket.getTrans().get(Dbh2Transaction.transTombstoneMarkerKey(101)));
+				assertNull(bucket.get(raftKey));
+				assertNotNull(bucket.getTrans().get(Dbh2Transaction.transBlobKey(100)));
+				bucket.getBatch().commit(bucket.getWriteOptions());
+				assertEquals(value, bucket.get(raftKey));
+				assertNull(bucket.getTrans().get(Dbh2Transaction.transBlobKey(100)));
+			} finally {
+				bucket.endApply();
+			}
+		}
 	}
 
 	@Test

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import Zeze.Builtin.Dbh2.BBatch;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.RocksDatabase;
 import org.rocksdb.RocksDBException;
 
 /**
@@ -142,9 +143,18 @@ public class Dbh2Transaction implements Closeable {
 	}
 
 	public void commitBatch(Bucket bucket) throws RocksDBException {
-		var b = bucket.getBatch();
-		if (!bucket.isApplying())
-			b.clear(); // apply的批次可能已含同步队列，不得清空
+		if (bucket.isApplying()) {
+			writeCommit(bucket, bucket.getBatch());
+			return;
+		}
+		// 桶内复用的批次由 Raft apply 独占。直接提交必须单独组批，避免破坏在途 apply。
+		try (var b = bucket.getDb().newBatch()) {
+			writeCommit(bucket, b);
+			b.commit(bucket.getWriteOptions());
+		}
+	}
+
+	private void writeCommit(Bucket bucket, RocksDatabase.Batch b) throws RocksDBException {
 		for (var put : batch.getPuts().entrySet()) {
 			var key = put.getKey();
 			var value = put.getValue();
@@ -159,9 +169,6 @@ public class Dbh2Transaction implements Closeable {
 		bucket.getTrans().delete(b, tidBytes, 0, tidBytes.length);
 		var markerBytes = transTombstoneMarkerKey(batch.getTid());
 		bucket.getTrans().delete(b, markerBytes, 0, markerBytes.length);
-
-		if (!bucket.isApplying())
-			b.commit(bucket.getWriteOptions());
 	}
 
 	/**
