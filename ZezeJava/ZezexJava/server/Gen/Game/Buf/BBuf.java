@@ -15,7 +15,7 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
     private long _ContinueTime; // 持续时间
     private final Zeze.Transaction.DynamicBean _Extra;
     private static final Zeze.Transaction.DynamicField dynamicField_Extra
-            = Zeze.Transaction.DynamicField.declare(BBuf.class, TYPEID, 4, BBuf::getSpecialTypeIdFromBean_4, BBuf::createBeanFromSpecialTypeId_4);
+            = Zeze.Transaction.DynamicField.declare(4, BBuf::getSpecialTypeIdFromBean_4, BBuf::createBeanFromSpecialTypeId_4);
 
     public static final long DynamicTypeId_Extra_Game_Buf_BBufExtra = 7506982410669108623L;
 
@@ -350,20 +350,14 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Id = _v_.intValue(); break;
-                case 2: _AttachTime = _v_.longValue(); break;
-                case 3: _ContinueTime = _v_.longValue(); break;
-                case 4: _Extra.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Id = _o_.ReadInt(_t_); return true;
+        case 2: _AttachTime = _o_.ReadLong(_t_); return true;
+        case 3: _ContinueTime = _o_.ReadLong(_t_); return true;
+        case 4: _Extra.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -383,13 +377,6 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         _s_.appendLong(_pn_ + "AttachTime", getAttachTime());
         _s_.appendLong(_pn_ + "ContinueTime", getContinueTime());
         _s_.appendString(_pn_ + "Extra", Zeze.Serialize.Helper.encodeJson(_Extra));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BBuf.class))
-            return;
-        _r_.register(dynamicField_Extra);
-        Game.Buf.BBufExtra.registerLogs(_r_);
     }
 
     @Override

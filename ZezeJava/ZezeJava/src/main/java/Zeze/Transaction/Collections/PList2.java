@@ -251,32 +251,34 @@ public class PList2<V extends Bean> extends PList<V> {
 	}
 
 	@Override
-	public void followerApply(Log _log) {
-		//noinspection unchecked
-		var log = (LogList2<V>)_log;
-		DynamicField.checkTarget(log.dynamicField(), meta.dynamicField);
+	public void applyDelta(IByteBuffer bb) {
 		var tmp = list;
-		for (var opLog : log.operationsForRead()) {
-			tmp = switch (opLog.op) {
+		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
+			int op = bb.ReadUInt();
+			tmp = switch (op) {
 				case LogList1.OpLog.OP_MODIFY -> {
-					var value = opLog.requireValue();
+					int index = bb.ReadUIntPositive();
+					V value = createValue();
+					value.decode(bb);
 					value.initRootInfo(rootInfo, this);
-					yield tmp.with(opLog.index, value);
+					yield tmp.with(index, value);
 				}
 				case LogList1.OpLog.OP_ADD -> {
-					var value = opLog.requireValue();
+					int index = bb.ReadUIntPositive();
+					V value = createValue();
+					value.decode(bb);
 					value.initRootInfo(rootInfo, this);
-					yield tmp.plus(opLog.index, value);
+					yield tmp.plus(index, value);
 				}
-				case LogList1.OpLog.OP_REMOVE -> tmp.minus(opLog.index);
+				case LogList1.OpLog.OP_REMOVE -> tmp.minus(bb.ReadUIntPositive());
 				case LogList1.OpLog.OP_CLEAR -> Persistents.vector();
-				default -> tmp;
+				default -> throw new IllegalStateException("invalid list operation: " + Integer.toUnsignedString(op));
 			};
 		}
-
-		for (var e : log.changesForRead().entrySet()) {
+		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
+			int index = bb.ReadUIntPositive();
 			// 原位修改使用最终列表的索引。越界说明回放状态已分歧，应中断应用。
-			tmp.get(e.getValue().value).followerApply(e.getKey());
+			tmp.get(index).applyDelta(bb);
 		}
 		list = tmp;
 	}

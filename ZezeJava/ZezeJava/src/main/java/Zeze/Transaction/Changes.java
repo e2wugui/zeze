@@ -2,9 +2,11 @@ package Zeze.Transaction;
 
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.Objects;
 import java.util.Set;
 
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Collections.LogCollection;
 import Zeze.Util.LongHashMap;
@@ -82,7 +84,6 @@ public final class Changes {
 		private @Nullable IdentityHashMap<Bean, LogBean> logBeans;
 		private @Nullable Bean value;
 		private int state;
-		private boolean decoded;
 		private boolean incomplete;
 
 		public Record(Table table) {
@@ -122,7 +123,6 @@ public final class Changes {
 		}
 
 		public void collect(RecordAccessed ar) {
-			decoded = false;
 			logBean = null;
 			value = null;
 			if (ar.committedPutLog != null) { // put or remove
@@ -164,56 +164,35 @@ public final class Changes {
 			}
 		}
 
-		public void decode(ByteBuffer bb) {
-			decoded = false;
-			state = bb.ReadUInt();
-			value = null;
-			logBean = null;
-			if (logBeans != null)
-				logBeans.clear();
-			switch (state) {
-			case Remove:
-				break;
-			case Put:
-				value = table.newValue();
-				value.decode(bb);
-				break;
-			case Edit:
-				int count = bb.ReadUInt();
-				if (count == 1)
-					logBean = LogBean.decode(0, bb);
-				else if (count != 0)
-					throw new IllegalArgumentException("record edit requires zero or one root log: " + count);
-				break;
-			default:
-				throw new IllegalArgumentException("unknown record change state: " + state);
-			}
-			decoded = true;
-		}
-
 		/**
-		 * 将已解码的记录变更应用到接收方的非受管 Bean。返回要保存的值，返回 null 表示删除。
-		 * 调用方负责按记录顺序保存结果。Edit 原地应用字段和集合日志。
+		 * 将 {@link #encode(ByteBuffer)} 编码出的记录变更流式应用到接收方的非受管 Bean。
+		 * Put 返回新解码的值，Remove 返回 null，Edit 原地流式复现字段和集合增量。
+		 * 失败时目标 Bean 可能处于部分修改状态，调用方不应继续复用该对象。
 		 */
-		public @Nullable Bean apply(@Nullable Bean previous) {
-			if (!decoded)
-				throw new IllegalStateException("record change must be decoded successfully before apply: " + table.getName());
+		public static @Nullable Bean apply(Table table, @Nullable Bean previous, IByteBuffer bb) {
+			Objects.requireNonNull(table, "table");
+			Objects.requireNonNull(bb, "bb");
+			int state = bb.ReadUInt();
 			switch (state) {
 			case Remove:
 				return null;
 			case Put:
+				var value = table.newValue();
+				value.decode(bb);
 				return value;
 			case Edit:
 				if (previous == null)
 					throw new IllegalStateException("cannot apply an edit to a missing record: " + table.getName());
 				if (previous.isManaged())
 					throw new IllegalArgumentException("apply requires a detached bean: " + table.getName());
-				var log = logBean;
-				if (log != null)
-					previous.followerApply(log);
+				int count = bb.ReadUInt();
+				if (count == 1)
+					previous.applyDelta(bb);
+				else if (count != 0)
+					throw new IllegalArgumentException("record edit requires zero or one root log: " + count);
 				return previous;
 			default:
-				throw new IllegalStateException("unknown record change state: " + state);
+				throw new IllegalArgumentException("unknown record change state: " + state);
 			}
 		}
 

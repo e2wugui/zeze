@@ -3,18 +3,14 @@ package Zeze.Transaction;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Set;
-import Zeze.Builtin.AutoKey.BSeedKey;
-import Zeze.Transaction.Collections.BeanKeyMeta;
+
 import Zeze.Transaction.Collections.List1Meta;
 import Zeze.Transaction.Collections.List2Meta;
 import Zeze.Transaction.Collections.LogList1;
 import Zeze.Transaction.Collections.LogList2;
 import Zeze.Transaction.Collections.LogMap1;
 import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogMeta;
-import Zeze.Transaction.Collections.LogOneMeta;
 import Zeze.Transaction.Collections.LogSet1;
 import Zeze.Transaction.Collections.LogSortedMap1;
 import Zeze.Transaction.Collections.LogSortedMap2;
@@ -40,7 +36,7 @@ import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** 校验容器和日志的元数据参数，以及元数据基类的构造器可见性。 */
+/** 校验容器和日志的元数据参数，以及元数据基类的封闭层级和构造器可见性。 */
 @Fast
 public class TestMetaFamilyStructure {
 
@@ -48,9 +44,9 @@ public class TestMetaFamilyStructure {
 		for (Constructor<?> ctor : container.getConstructors()) {
 			for (Class<?> param : ctor.getParameterTypes()) {
 				Assertions.assertNotEquals(Meta1.class, param,
-						container.getSimpleName() + " 公共构造器不得收基类 Meta1（跨家族洞重开）: " + ctor);
+						container.getSimpleName() + " 公共构造器不得收基类 Meta1: " + ctor);
 				Assertions.assertNotEquals(Meta2.class, param,
-						container.getSimpleName() + " 公共构造器不得收基类 Meta2（跨家族洞重开）: " + ctor);
+						container.getSimpleName() + " 公共构造器不得收基类 Meta2: " + ctor);
 			}
 		}
 	}
@@ -58,9 +54,6 @@ public class TestMetaFamilyStructure {
 	private static void assertLogMeta(Class<?> logType, Class<?> metaType) {
 		for (var ctor : logType.getConstructors())
 			Assertions.assertTrue(Arrays.asList(ctor.getParameterTypes()).contains(metaType), ctor::toString);
-		for (var method : logType.getDeclaredMethods())
-			if (method.getName().equals("decode"))
-				Assertions.assertTrue(Arrays.asList(method.getParameterTypes()).contains(metaType), method::toString);
 	}
 
 	private static void assertPermits(Class<?> base, Class<?>... subclasses) {
@@ -71,28 +64,13 @@ public class TestMetaFamilyStructure {
 	@Test
 	public void testMetaFamiliesAreSealed() {
 		var beanValueMapMeta = Map2Meta.class.getSuperclass();
-		assertPermits(LogMeta.class, Meta1.class, Meta2.class);
-		assertPermits(Meta1.class, BeanKeyMeta.class, List1Meta.class, List2Meta.class, LogOneMeta.class, Set1Meta.class);
+		assertPermits(Meta1.class, List1Meta.class, List2Meta.class, Set1Meta.class);
 		assertPermits(Meta2.class, Map1Meta.class, SortedMap1Meta.class, beanValueMapMeta);
 		assertPermits(beanValueMapMeta, Map2Meta.class, SortedMap2Meta.class);
 	}
 
 	@Test
-	public void eachFamilyRegistersItsMetaAsDecoder() {
-		var batch = new LogRegistration();
-		for (LogMeta meta : List.of(BeanKeyMeta.get(BSeedKey.class), LogOneMeta.get(BValue.class),
-				List1Meta.get(Long.class), List2Meta.get(BValue.class), Set1Meta.get(String.class),
-				Map1Meta.get(Long.class, String.class), Map2Meta.get(Long.class, BValue.class),
-				SortedMap1Meta.get(Long.class, String.class), SortedMap2Meta.get(Long.class, BValue.class))) {
-			batch.register(meta);
-			var factory = batch.factories.get(meta.logTypeId());
-			Assertions.assertEquals(meta.logTypeName(), factory.typeName());
-			Assertions.assertSame(meta, factory.decoder());
-		}
-	}
-
-	@Test
-	public void testLogFactoriesTakeTheirOwnMeta() {
+	public void testLogCtorsTakeTheirOwnMeta() {
 		assertLogMeta(LogList1.class, List1Meta.class);
 		assertLogMeta(LogList2.class, List2Meta.class);
 		assertLogMeta(LogSet1.class, Set1Meta.class);
@@ -119,14 +97,13 @@ public class TestMetaFamilyStructure {
 				Assertions.assertEquals(0, ctor.getModifiers() & accessMask, ctor::toString);
 
 		for (var concrete : new Class<?>[] {
-				BeanKeyMeta.class, List1Meta.class, List2Meta.class, LogOneMeta.class, Set1Meta.class,
+				List1Meta.class, List2Meta.class, Set1Meta.class,
 				Map1Meta.class, Map2Meta.class, SortedMap1Meta.class, SortedMap2Meta.class,
 				GTable1.Factory.class, GTable2.Factory.class})
 			for (var ctor : concrete.getDeclaredConstructors())
 				Assertions.assertTrue(Modifier.isPrivate(ctor.getModifiers()), ctor::toString);
 	}
 
-	// 同家族正控：Meta构造器（copy()/GTable 等生产路径形态）不受影响。
 	@Test
 	public void testSameFamilyStillWork() {
 		var order = new Order();

@@ -1,41 +1,74 @@
 package Zeze.Transaction;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Logs.LogDecimalValue;
+import Zeze.Serialize.IByteBuffer;
+import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Logs.LogDecimal;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * FND3-06 回归：LogDecimal 的 encode 写全精度字符串（value.toString()），decode 必须原样还原，
- * 保持 encode/decode 双射。修复前 decode 统一 DECIMAL128（34 位有效数字），超精度值被静默
- * 截断——follower/History 回放、重启冷加载的值与 leader 内存分叉，且 Verify 对账两侧都走
- * decode，对账也发现不了。
+ * LogDecimal 增量编码写全精度字符串，applyDelta 必须原样还原而不受 DECIMAL128（34位）截断。
  */
 @Fast
 public class TestLogDecimalPrecision {
+	private static final class DecimalBean extends Bean {
+		BigDecimal value = BigDecimal.ZERO;
+		private static final VarHandle VH;
+
+		static {
+			try {
+				VH = MethodHandles.lookup().findVarHandle(DecimalBean.class, "value", BigDecimal.class);
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError(e);
+			}
+		}
+
+		@Override
+		public void encode(ByteBuffer bb) {
+			bb.WriteByte(0);
+		}
+
+		@Override
+		public void decode(IByteBuffer bb) {
+			bb.SkipUnknownField(IByteBuffer.BEAN);
+		}
+
+		@Override
+		protected boolean applyDeltaField(int varId, int tag, IByteBuffer bb) {
+			if (varId == 1) {
+				value = new BigDecimal(bb.ReadString(tag));
+				return true;
+			}
+			return false;
+		}
+	}
 
 	private static BigDecimal roundTrip(BigDecimal origin) {
-		var input = ByteBuffer.Allocate();
-		input.WriteString(origin.toString());
-		var log = LogDecimalValue.decode(0, input);
+		var source = new DecimalBean();
+		var root = new LogBean(0, source);
+		root.getVariablesOrNew().put(1, new LogDecimal(source, 1, DecimalBean.VH, origin));
 		var encoded = ByteBuffer.Allocate();
-		log.encode(encoded);
-		return LogDecimalValue.decode(0, encoded).value;
+		root.encode(encoded);
+		var target = new DecimalBean();
+		target.applyDelta(encoded);
+		Assertions.assertTrue(encoded.isEmpty());
+		return target.value;
 	}
 
 	@Test
 	public void testBeyondDecimal128Precision() {
-		// 45 位有效数字，超过 DECIMAL128 的 34 位
 		var origin = new BigDecimal("123456789012345678901234567890123456789012345");
-		Assertions.assertEquals(origin, roundTrip(origin)); // equals 含 scale，往返必须完全一致
+		Assertions.assertEquals(origin, roundTrip(origin));
 	}
 
 	@Test
 	public void testScalePreservedWithinPrecision() {
-		// ≤34 位值逐位不变（含尾零 scale），修复前后行为一致
 		Assertions.assertEquals(new BigDecimal("1.100"), roundTrip(new BigDecimal("1.100")));
 		Assertions.assertEquals(new BigDecimal("100"), roundTrip(new BigDecimal("100")));
 	}

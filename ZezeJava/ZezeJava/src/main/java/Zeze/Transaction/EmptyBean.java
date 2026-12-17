@@ -6,10 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 /** 空 Bean：无字段占位实现，typeId 固定为 0，用作 DynamicBean 的空值语义。 */
 public class EmptyBean extends Bean {
-	public static void registerLogs(LogRegistration batch) {
-		batch.enter(EmptyBean.class);
-	}
-
 	// 只用于协议/RPC的不可修改的共享单例,不能放入数据库中
 	public static final EmptyBean instance = new EmptyBean() {
 		@Override
@@ -33,11 +29,6 @@ public class EmptyBean extends Bean {
 	@Override
 	public void encode(ByteBuffer bb) {
 		bb.WriteByte(0);
-	}
-
-	@Override
-	public void followerApply(Log log) {
-		// ignore all
 	}
 
 	@Override

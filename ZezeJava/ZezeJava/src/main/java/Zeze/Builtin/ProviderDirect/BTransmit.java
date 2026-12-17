@@ -407,21 +407,15 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ActionName = _v_.stringValue(); break;
-                case 2: _Roles.followerApply(_v_); break;
-                case 3: _Sender = _v_.longValue(); break;
-                case 4: _Parameter = _v_.binaryValue(); break;
-                case 5: _OnlineSetName = _v_.stringValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ActionName = _o_.ReadString(_t_); return true;
+        case 2: _Roles.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Sender = _o_.ReadLong(_t_); return true;
+        case 4: _Parameter = _o_.ReadBinary(_t_); return true;
+        case 5: _OnlineSetName = _o_.ReadString(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -450,12 +444,6 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
         _s_.appendLong(_pn_ + "Sender", getSender());
         _s_.appendBinary(_pn_ + "Parameter", getParameter());
         _s_.appendString(_pn_ + "OnlineSetName", getOnlineSetName());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BTransmit.class))
-            return;
-        _r_.register(meta1_Roles);
     }
 
     @Override

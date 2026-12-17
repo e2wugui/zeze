@@ -4,7 +4,6 @@ import java.util.Comparator;
 import java.util.Map;
 import java.util.TreeMap;
 
-import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
@@ -31,17 +30,5 @@ public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogM
 	boolean isCurrentValue(Bean source, K key, Bean value) {
 		// 读取最终提交后的 map，保留源容器比较器的键等价关系。
 		return ((PSortedMap2<?, ?>)source).map.get(key) == value;
-	}
-
-	public static <K extends Comparable<K>, V extends Bean> LogSortedMap2<K, V> decode(
-			int varId, SortedMap2Meta<K, V> meta, IByteBuffer bb) {
-		return decode(varId, meta, null, bb);
-	}
-
-	public static <K extends Comparable<K>, V extends Bean> LogSortedMap2<K, V> decode(
-			int varId, SortedMap2Meta<K, V> meta, @Nullable Comparator<? super K> comparator, IByteBuffer bb) {
-		var log = new LogSortedMap2<>(varId, null, comparator, meta, null);
-		log.read(bb);
-		return log;
 	}
 }

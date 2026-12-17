@@ -27,11 +27,6 @@ public final class tflush extends TableX<Long, demo.Module1.BValue>
         return demo.Module1.BValue.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        demo.Module1.BValue.registerLogs(_r_);
-    }
-
     public static final int VAR_int_1 = 1;
     public static final int VAR_long2 = 2;
     public static final int VAR_string3 = 3;

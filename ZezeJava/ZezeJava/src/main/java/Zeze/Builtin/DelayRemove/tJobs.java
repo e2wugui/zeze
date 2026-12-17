@@ -27,11 +27,6 @@ public final class tJobs extends TableX<Integer, Zeze.Builtin.DelayRemove.BJobs>
         return Zeze.Builtin.DelayRemove.BJobs.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.DelayRemove.BJobs.registerLogs(_r_);
-    }
-
     public static final int VAR_Jobs = 1;
 
     @Override

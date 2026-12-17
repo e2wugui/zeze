@@ -198,26 +198,22 @@ public class TestMap2UpsertProjection {
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
-	public void decodedMixedMapPayloadRejectsProjectionBeforeAnyAction() {
-		var source = Map2TestSupport.wireLog(new PMap2<Integer, BValue>(Integer.class, BValue.class));
-		source.getModified().put(1, bean(10));
-		source.getChangedWithKey().put(2, fieldChange(bean(7)));
-		var decoded = Zeze.Transaction.Map2TestSupport.decode(Map2TestSupport.wireLog(new PMap2<Integer, BValue>(Integer.class, BValue.class)), ByteBuffer.Wrap(encode(source)));
+	public void unboundMixedMapPayloadRejectsProjectionBeforeAnyAction() {
+		var unbound = Map2TestSupport.wireLog(new PMap2<Integer, BValue>(Integer.class, BValue.class));
+		unbound.getModified().put(1, bean(10));
+		unbound.getChangedWithKey().put(2, fieldChange(bean(7)));
 		var actions = new AtomicInteger();
-		assertThrows(IllegalStateException.class, () -> decoded.forEachUpsert((key, value) -> actions.incrementAndGet()));
-		assertEquals(0, actions.get(), "a complete replacement must not leak out before rejection of the decoded edit");
+		assertThrows(IllegalStateException.class, () -> unbound.forEachUpsert((key, value) -> actions.incrementAndGet()));
+		assertEquals(0, actions.get(), "a complete replacement must not leak out before rejection of an unbound payload");
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
-	public void decodedMixedSortedPayloadRejectsProjectionBeforeAnyAction() {
-		var source = Map2TestSupport.wireLog(new PSortedMap2<Integer, BValue>(Integer.class, BValue.class));
-		source.getModified().put(1, bean(10));
-		source.getChangedWithKey().put(2, fieldChange(bean(7)));
-		var decoded = Zeze.Transaction.Map2TestSupport.decode(Map2TestSupport.wireLog(new PSortedMap2<Integer, BValue>(Integer.class, BValue.class)), ByteBuffer.Wrap(encode(source)));
+	public void unboundMixedSortedPayloadRejectsProjectionBeforeAnyAction() {
+		var unbound = Map2TestSupport.wireLog(new PSortedMap2<Integer, BValue>(Integer.class, BValue.class));
+		unbound.getModified().put(1, bean(10));
+		unbound.getChangedWithKey().put(2, fieldChange(bean(7)));
 		var actions = new AtomicInteger();
-		assertThrows(IllegalStateException.class, () -> decoded.forEachUpsert((key, value) -> actions.incrementAndGet()));
+		assertThrows(IllegalStateException.class, () -> unbound.forEachUpsert((key, value) -> actions.incrementAndGet()));
 		assertEquals(0, actions.get());
 	}
 }

@@ -469,23 +469,17 @@ public final class BDispatch extends Zeze.Transaction.Bean implements BDispatchR
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _linkSid = _v_.longValue(); break;
-                case 2: _account = _v_.stringValue(); break;
-                case 3: _protocolType = _v_.longValue(); break;
-                case 4: _protocolData = _v_.binaryValue(); break;
-                case 5: _context = _v_.stringValue(); break;
-                case 6: _contextx = _v_.binaryValue(); break;
-                case 7: _onlineSetName = _v_.stringValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _linkSid = _o_.ReadLong(_t_); return true;
+        case 2: _account = _o_.ReadString(_t_); return true;
+        case 3: _protocolType = _o_.ReadLong(_t_); return true;
+        case 4: _protocolData = _o_.ReadBinary(_t_); return true;
+        case 5: _context = _o_.ReadString(_t_); return true;
+        case 6: _contextx = _o_.ReadBinary(_t_); return true;
+        case 7: _onlineSetName = _o_.ReadString(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -523,11 +517,6 @@ public final class BDispatch extends Zeze.Transaction.Bean implements BDispatchR
         _s_.appendString(_pn_ + "context", getContext());
         _s_.appendBinary(_pn_ + "contextx", getContextx());
         _s_.appendString(_pn_ + "onlineSetName", getOnlineSetName());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BDispatch.class))
-            return;
     }
 
     @Override

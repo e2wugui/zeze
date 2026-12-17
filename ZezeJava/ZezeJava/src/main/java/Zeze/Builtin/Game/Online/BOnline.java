@@ -18,7 +18,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
     private long _ReliableNotifyIndex; // 登录时赋值为0,然后每次sendReliableNotify时自增
     private final Zeze.Transaction.DynamicBean _UserData;
     private static final Zeze.Transaction.DynamicField dynamicField_UserData
-            = Zeze.Transaction.DynamicField.declare(BOnline.class, TYPEID, 5, Zeze.Game.Online::getSpecialTypeIdFromBean, Zeze.Game.Online::createBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(5, Zeze.Game.Online::getSpecialTypeIdFromBean, Zeze.Game.Online::createBeanFromSpecialTypeId);
 
     public static Zeze.Transaction.DynamicBean newDynamicBean_UserData() {
         return new Zeze.Transaction.DynamicBean(dynamicField_UserData);
@@ -376,21 +376,15 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ServerId = _v_.intValue(); break;
-                case 2: _ReliableNotifyMark.followerApply(_v_); break;
-                case 3: _ReliableNotifyConfirmIndex = _v_.longValue(); break;
-                case 4: _ReliableNotifyIndex = _v_.longValue(); break;
-                case 5: _UserData.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ServerId = _o_.ReadInt(_t_); return true;
+        case 2: _ReliableNotifyMark.applyFramedDelta(_t_, _o_); return true;
+        case 3: _ReliableNotifyConfirmIndex = _o_.ReadLong(_t_); return true;
+        case 4: _ReliableNotifyIndex = _o_.ReadLong(_t_); return true;
+        case 5: _UserData.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -412,13 +406,6 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _s_.appendLong(_pn_ + "ReliableNotifyConfirmIndex", getReliableNotifyConfirmIndex());
         _s_.appendLong(_pn_ + "ReliableNotifyIndex", getReliableNotifyIndex());
         _s_.appendString(_pn_ + "UserData", Zeze.Serialize.Helper.encodeJson(_UserData));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BOnline.class))
-            return;
-        _r_.register(meta1_ReliableNotifyMark);
-        _r_.register(dynamicField_UserData);
     }
 
     @Override

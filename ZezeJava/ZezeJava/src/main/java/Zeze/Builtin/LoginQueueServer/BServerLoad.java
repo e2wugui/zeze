@@ -13,8 +13,6 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
     private String _ServiceIp; // LinkdService公开给客户端的Ip或者ProviderIp(Redirect)。
     private int _ServicePort;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Provider.BLoad> _Load;
-    private static final Zeze.Transaction.Collections.LogOneMeta<Zeze.Builtin.Provider.BLoad> meta1_Load
-            = Zeze.Transaction.Collections.LogOneMeta.get(Zeze.Builtin.Provider.BLoad.class);
 
     private static final java.lang.invoke.VarHandle vh_ServerId;
     private static final java.lang.invoke.VarHandle vh_ServiceIp;
@@ -109,7 +107,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
     @SuppressWarnings("deprecation")
     public BServerLoad() {
         _ServiceIp = "";
-        _Load = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BLoad(), meta1_Load);
+        _Load = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BLoad(), Zeze.Builtin.Provider.BLoad::new);
         _Load.variableId(4);
     }
 
@@ -120,7 +118,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
             _ServiceIp_ = "";
         _ServiceIp = _ServiceIp_;
         _ServicePort = _ServicePort_;
-        _Load = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BLoad(), meta1_Load);
+        _Load = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BLoad(), Zeze.Builtin.Provider.BLoad::new);
         _Load.variableId(4);
     }
 
@@ -337,20 +335,14 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ServerId = _v_.intValue(); break;
-                case 2: _ServiceIp = _v_.stringValue(); break;
-                case 3: _ServicePort = _v_.intValue(); break;
-                case 4: _Load.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ServerId = _o_.ReadInt(_t_); return true;
+        case 2: _ServiceIp = _o_.ReadString(_t_); return true;
+        case 3: _ServicePort = _o_.ReadInt(_t_); return true;
+        case 4: _Load.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -376,12 +368,6 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         _p_.add("Load");
         _Load.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BServerLoad.class))
-            return;
-        Zeze.Builtin.Provider.BLoad.registerLogs(_r_);
     }
 
     @Override

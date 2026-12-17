@@ -168,37 +168,26 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 	}
 
 	@Override
-	public void followerApply(Log _log) {
-		//noinspection unchecked
-		var log = (LogMap2<K, V>)_log;
-		DynamicField.checkTarget(log.dynamicField(), meta.dynamicField);
+	public void applyDelta(IByteBuffer bb) {
+		var keyDecoder = meta.keyDecoder;
 		var tmp = map;
-		var modified = log.modifiedForRead();
-		HashMap<K, V> puts = null;
-		ArrayList<K> removes = null;
-		for (var e : modified.entrySet()) {
-			var v = e.getValue();
-			if (v != null) {
-				// 写入容器的 Bean 须绑定 mapKey，供后续本地修改收集定位。
-				v.initRootInfo(rootInfo, this);
-				v.mapKey(e.getKey());
-				if (puts == null)
-					puts = new HashMap<>(modified.size() * 2);
-				puts.put(e.getKey(), v);
-			} else {
-				if (removes == null)
-					removes = new ArrayList<>(modified.size());
-				removes.add(e.getKey());
-			}
+		for (int n = bb.ReadUIntPositive(); n > 0; n--)
+			tmp = tmp.minus(keyDecoder.apply(bb));
+		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
+			K key = keyDecoder.apply(bb);
+			V value = createValue();
+			value.decode(bb);
+			// 写入容器的 Bean 须绑定 mapKey，供后续本地修改收集定位。
+			value.initRootInfo(rootInfo, this);
+			value.mapKey(key);
+			tmp = tmp.plus(key, value);
 		}
-		if (removes != null)
-			tmp = tmp.minusAll(removes);
-		if (puts != null)
-			tmp = tmp.plusAll(puts);
-
-		for (var e : log.changedForRead().entrySet()) {
-			// 原位修改只针对最终仍存在的键。键缺失说明回放状态已分歧，应中断应用。
-			tmp.get(e.getKey()).followerApply(e.getValue());
+		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
+			K key = keyDecoder.apply(bb);
+			V existing = tmp.get(key);
+			if (existing == null)
+				throw new IllegalStateException("missing key for in-place map delta: " + key);
+			existing.applyDelta(bb);
 		}
 		map = tmp;
 	}

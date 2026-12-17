@@ -56,11 +56,6 @@ namespace Zeze.Gen.java
             sw.WriteLine($"    public Class<{TypeName.GetName(table.ValueType)}> getValueClass() {{");
             sw.WriteLine($"        return {TypeName.GetName(table.ValueType)}.class;");
             sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    @Override");
-            sw.WriteLine("    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {");
-            BeanFormatter.WriteLogDependency(sw, (Bean)table.ValueType);
-            sw.WriteLine("    }");
             if (table.IsMemory) // 需要保证基类返回false
             {
                 sw.WriteLine();

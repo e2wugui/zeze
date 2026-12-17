@@ -24,6 +24,7 @@ v2.0.0 是主断点（JDK、依赖、API 家族、线格式），v2.0.x 各版�
 | Onz 协调决策默认 sync WAL | 2.0.6 | 行为 | §6 |
 | 移除模块热更新子系统（Zeze.Hot / HotDistribute） | 2.1.0-SNAPSHOT | API / 配置（编译失败） | §3.2、§4 |
 | 移除跨集群 Onz、Saga 编排和相关协议 | 2.1.3-SNAPSHOT | API、配置、线格式和旧事务处置 | [§10](#onz-removal) |
+| 增量回放改为目标 Bean 驱动流式 `applyDelta`（移除 `LogRegistry`） | 2.1.4-SNAPSHOT | API、线格式（需重生成） | §3.3、§7 |
 
 升级时请按目标版本核对下列事项。
 
@@ -148,43 +149,25 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 
 ### 3.3 Java 增量更新接收端（2.1.4-SNAPSHOT）
 
-使用配套的 Gen 重新生成相关表、Bean 和 BeanKey，并一起升级 Java 运行库。
-增量记录格式不变。`Zeze.History.Helper` 已移除。事务包的 `DynamicField.declare` 已删除
-末尾的可变参数。`LogRegistration.register(meta)` 的各类型重载合并为 `register(LogMeta)`。
-即使源码调用形式没变，也要重新编译调用方，否则会出现 `NoSuchMethodError`。
+增量跨进程回放由“全局 `LogRegistry` 脱离目标解码 + `followerApply`”重构为**目标 Bean 驱动的流式 `applyDelta(IByteBuffer)`**：
+
+- 使用配套的新版 `Gen.exe` 重新生成相关表、Bean 和 BeanKey，并与 Java 运行库一起升级。
+- **线格式变更**：`LogBean` 改用原生 `WriteTag(varId, wireType)` + `0` 结束标记编码（容器/`CollOne`/`DynamicBean` 增量加 `BYTES` 长度前缀帧），且不再写入日志 `typeId`。增量发送端与接收端必须同版本升级。
+- 已移除 `Zeze.History.Helper`、`LogRegistry`、`LogRegistration`、`LogMeta`、`BeanKeyMeta`、`LogOneMeta`、`LogOneValue`、`LogDynamicValue` 以及全部 `Log*Value` 基类（合并回对应 `Log*` 类），同时移除生成的 `registerLogs` 和 `followerApply` 方法。
 
 | 旧调用 | 新调用 |
 |---|---|
-| `Helper.registerLogs()` | 删除此调用，固定日志随注册表初始化 |
-| `Helper.registerAllTableLogs(app)` | `LogRegistry.registerTables(app)` |
-| `Helper.registerTableLogs(tables)` | `LogRegistry.registerTables(tables)` |
-| `Helper.registerTableLogs(table)` | `LogRegistry.registerTable(table)` |
-| `Helper.registerRuntimeBeanLogs(List.of(Order.class))` | `LogRegistry.register(Order::registerLogs)` |
-| `Helper.registerRuntimeBeanLogs(classes)` | `LogRegistry.register(r -> classes.forEach(r::includeBean))` |
-| `Helper.registerLogBeanKey(Key.class)` | `LogRegistry.register(r -> r.register(BeanKeyMeta.get(Key.class)))` |
-| `Helper.registerLogMap2Meta(meta)` 等手写声明 | `LogRegistry.register(r -> r.register(meta))` |
-| `LogRegistry.register(typeId, typeName, decoder)` | 独立注册用 `LogRegistry.register(r -> r.register(typeId, typeName, decoder))`。在 `registerLogs(r)` 中直接用 `r.register(typeId, typeName, decoder)` |
-| `LogRegistry.registerDynamicFields(Order.class, declaredField, dependency)` | 注册日志用 `LogRegistry.register(Order::registerLogs)`。原有的字段 ID 和依赖枚举回调已移除 |
-| `DynamicField.declare(Host.class, TYPEID, 1, get, create, Order.class)` | 改用 `DynamicField.declare(Host.class, TYPEID, 1, get, create)`，在 `Host.registerLogs(r)` 中调用 `r.register(field)` 和 `Order.registerLogs(r)` |
+| `Helper.register*` / `LogRegistry.register*` / `Bean.registerLogs` | 全部删除；流式 `applyDelta` 无需任何注册 |
+| `var r = new Changes.Record(table); r.decode(bb); var v = r.apply(prev);` | `var v = table.applyChange(prev, bb);`（或 `Changes.Record.apply(table, prev, bb)`） |
+| `bean.followerApply(LogBean.decode(0, bb))` | `bean.applyDelta(bb)` |
+| `coll.followerApply(decodedLog)` | `coll.applyDelta(bb)`（若在 `Bean.applyDeltaField` 内嵌套于帧中，调用 `coll.applyFramedDelta(tag, bb)`） |
+| `new CollOne<>(value, LogOneMeta.get(V.class))` | `new CollOne<>(value, V::new)` |
+| `DynamicField.declare(Host.class, TYPEID, 1, get, create, ...)` | `DynamicField.declare(1, get, create)` |
+| `LogIntValue` / `LogDynamicValue` / `LogOneValue` 等 | 直接使用合并后的 `LogInt` / `LogDynamic` / `LogOne` 等 |
 
-注册运行时 Bean 仍需应用提供动态类型映射。动态集合和动态 GTable 的两层 Meta 只能随所属字段注册。
-继承生成类注册方法的子类如果用作 `CollOne` 的声明类型，使用
-`LogRegistry.register(r -> r.includeBean(SubOrder.class))` 同时注册子类工厂和父类依赖。
-子类新增日志依赖时，需在自己的 `registerLogs` 中显式调用父类的 `registerLogs` 并注册新增依赖。
-`includeBean` 会检查注册方法的返回类型和 `enter` 调用。方法须为 `public static void`，
-并用声明该方法的类调用 `enter`。新入口不声明受检异常。
-
-已移除 `LogRegistry.register` 的三参数重载。注册时会检查批次内及与全局注册表的冲突。
-同号同名保留第一个解码器。同号异名或同一动态字段身份绑定不同描述符时，
-注册会抛出 `IllegalStateException`，整个批次都不会发布。
-
-Meta 现在直接提供日志解码器。手写泛型封装需与对应的日志类型使用一致的类型约束。
-`BeanKeyMeta<V>` 要求 `V extends Encodable`，`LogOneMeta<V>` 和 `List2Meta<V>` 要求
-`V extends Bean`，`SortedMap1Meta` 和 `SortedMap2Meta` 的键要求 `K extends Comparable<K>`。
-
-生成的 Bean 直接注册自身 BeanKey 字段的日志工厂。表键、集合中的键和值以及复合键的内部字段
-由各自的值解码器读取。手写代码如果依赖旧版扫描这些类型时顺带注册的工厂，
-请显式注册实际写入的 `LogBeanKey` 对应的 `BeanKeyMeta`。
+手写 `Bean` 子类若参与增量回放，需覆写 `applyDeltaField(int varId, int tag, IByteBuffer bb)`（未知字段交由 `super.applyDeltaField` 返回 `false`，由 `Bean.applyDelta` 自动跳过）。
+`DynamicBean` 的 `OP_EDIT` 增量携带目标 `expectedSpecialTypeId`，状态分歧时抛出 `IllegalStateException`。
+进程内 `ChangeListener` 读取 `Changes.Record.getVariableLog(varId)` 与 `LogMap2.forEachUpsert`/`forEachRemoved` 的内存视图保持兼容。
 
 ## 4. 配置迁移（zeze.xml）
 
@@ -239,7 +222,8 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 8. **持久化容器 decode 负长度抛 ISE**（2.0.0，`4227d73a6`）：损坏数据显式报错而非静默清空——升级后若启动报 ISE，说明此前已有静默损坏数据。
 9. **集合持久化后端三代演进**（pcollections→ktt→myktt，2.0.4–2.0.5）：磁盘序列化格式不变，无需数据动作；`zeze.collections.backend` 可回退。
 10. **Onz BFlushReady 新增 Participant 字段**（2.0.3，`3f004c282`）：该兼容性说明仅适用于仍含 Onz 的旧版。
-11. zeze.xml / solution.xml 格式无破坏性变化；solution 新能力（sortedmap、External.Depends、simplecs）为增量，旧定义兼容。
+11. **增量记录（`Changes.Record` / `LogBean`）线格式不兼容**（2.1.4-SNAPSHOT）：改用目标 Bean 驱动的 `WriteTag` + `BYTES` 帧编码（不再携带 `Log.typeId`）。通过 `ChangeListener` 跨进程传输增量的发送端与接收端须同步升级并重生成代码。
+12. zeze.xml / solution.xml 格式无破坏性变化；solution 新能力（sortedmap、External.Depends、simplecs）为增量，旧定义兼容。
 
 ## 8. 推荐升级步骤
 

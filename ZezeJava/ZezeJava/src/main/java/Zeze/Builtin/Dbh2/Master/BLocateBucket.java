@@ -287,19 +287,13 @@ public final class BLocateBucket extends Zeze.Transaction.Bean implements BLocat
         return true;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Database = _v_.stringValue(); break;
-                case 2: _Table = _v_.stringValue(); break;
-                case 3: _Key = _v_.binaryValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Database = _o_.ReadString(_t_); return true;
+        case 2: _Table = _o_.ReadString(_t_); return true;
+        case 3: _Key = _o_.ReadBinary(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -324,11 +318,6 @@ public final class BLocateBucket extends Zeze.Transaction.Bean implements BLocat
         _s_.appendString(_pn_ + "Database", getDatabase());
         _s_.appendString(_pn_ + "Table", getTable());
         _s_.appendBinary(_pn_ + "Key", getKey());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BLocateBucket.class))
-            return;
     }
 
     @Override

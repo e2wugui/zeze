@@ -305,19 +305,13 @@ public final class BWalkResult extends Zeze.Transaction.Bean implements BWalkRes
         _KeyValues.initRootInfoWithRedo(_r_, this);
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _KeyValues.followerApply(_v_); break;
-                case 2: _BucketEnd = _v_.booleanValue(); break;
-                case 3: _BucketRefuse = _v_.booleanValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _KeyValues.applyFramedDelta(_t_, _o_); return true;
+        case 2: _BucketEnd = _o_.ReadBool(_t_); return true;
+        case 3: _BucketRefuse = _o_.ReadBool(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -335,13 +329,6 @@ public final class BWalkResult extends Zeze.Transaction.Bean implements BWalkRes
         _s_.appendString(_pn_ + "KeyValues", Zeze.Serialize.Helper.encodeJson(_KeyValues));
         _s_.appendBoolean(_pn_ + "BucketEnd", isBucketEnd());
         _s_.appendBoolean(_pn_ + "BucketRefuse", isBucketRefuse());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BWalkResult.class))
-            return;
-        _r_.register(meta1_KeyValues);
-        Zeze.Builtin.Dbh2.BWalkKeyValue.registerLogs(_r_);
     }
 
     @Override

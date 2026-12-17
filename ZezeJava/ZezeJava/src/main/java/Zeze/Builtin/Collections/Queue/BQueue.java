@@ -36,11 +36,6 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
     private Zeze.Builtin.Collections.Queue.BQueueNodeKey _HeadNodeKey;
     private Zeze.Builtin.Collections.Queue.BQueueNodeKey _TailNodeKey;
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Builtin.Collections.Queue.BQueueNodeKey> meta_HeadNodeKey
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Builtin.Collections.Queue.BQueueNodeKey.class);
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Builtin.Collections.Queue.BQueueNodeKey> meta_TailNodeKey
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Builtin.Collections.Queue.BQueueNodeKey.class);
-
     private static final java.lang.invoke.VarHandle vh_HeadNodeId;
     private static final java.lang.invoke.VarHandle vh_TailNodeId;
     private static final java.lang.invoke.VarHandle vh_Count;
@@ -184,7 +179,7 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 6, vh_HeadNodeKey, meta_HeadNodeKey, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 6, vh_HeadNodeKey, _v_));
     }
 
     @Override
@@ -207,7 +202,7 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 7, vh_TailNodeKey, meta_TailNodeKey, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 7, vh_TailNodeKey, _v_));
     }
 
     @SuppressWarnings("deprecation")
@@ -476,23 +471,17 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _HeadNodeId = _v_.longValue(); break;
-                case 2: _TailNodeId = _v_.longValue(); break;
-                case 3: _Count = _v_.longValue(); break;
-                case 4: _LastNodeId = _v_.longValue(); break;
-                case 5: _LoadSerialNo = _v_.longValue(); break;
-                case 6: _HeadNodeKey = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Builtin.Collections.Queue.BQueueNodeKey>)_v_).value; break;
-                case 7: _TailNodeKey = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Builtin.Collections.Queue.BQueueNodeKey>)_v_).value; break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _HeadNodeId = _o_.ReadLong(_t_); return true;
+        case 2: _TailNodeId = _o_.ReadLong(_t_); return true;
+        case 3: _Count = _o_.ReadLong(_t_); return true;
+        case 4: _LastNodeId = _o_.ReadLong(_t_); return true;
+        case 5: _LoadSerialNo = _o_.ReadLong(_t_); return true;
+        case 6: _HeadNodeKey = _o_.ReadBeanKey(_t_, Zeze.Builtin.Collections.Queue.BQueueNodeKey.class, Zeze.Builtin.Collections.Queue.BQueueNodeKey::readFrom, Zeze.Builtin.Collections.Queue.BQueueNodeKey::new); return true;
+        case 7: _TailNodeKey = _o_.ReadBeanKey(_t_, Zeze.Builtin.Collections.Queue.BQueueNodeKey.class, Zeze.Builtin.Collections.Queue.BQueueNodeKey::readFrom, Zeze.Builtin.Collections.Queue.BQueueNodeKey::new); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -532,12 +521,6 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
         _p_.add("TailNodeKey");
         getTailNodeKey().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BQueue.class))
-            return;
-        _r_.register(meta_HeadNodeKey);
     }
 
     @Override

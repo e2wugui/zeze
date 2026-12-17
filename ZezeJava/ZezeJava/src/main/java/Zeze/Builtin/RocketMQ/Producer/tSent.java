@@ -27,11 +27,6 @@ public final class tSent extends TableX<String, Zeze.Builtin.RocketMQ.Producer.B
         return Zeze.Builtin.RocketMQ.Producer.BTransactionMessageResult.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.RocketMQ.Producer.BTransactionMessageResult.registerLogs(_r_);
-    }
-
     public static final int VAR_Result = 1;
     public static final int VAR_Timestamp = 2;
 

@@ -313,19 +313,13 @@ public class BSend extends Zeze.Transaction.Bean implements BSendReadOnly {
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _linkSids.followerApply(_v_); break;
-                case 2: _protocolType = _v_.longValue(); break;
-                case 3: _protocolWholeData = _v_.binaryValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _linkSids.applyFramedDelta(_t_, _o_); return true;
+        case 2: _protocolType = _o_.ReadLong(_t_); return true;
+        case 3: _protocolWholeData = _o_.ReadBinary(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -346,12 +340,6 @@ public class BSend extends Zeze.Transaction.Bean implements BSendReadOnly {
         _s_.appendString(_pn_ + "linkSids", Zeze.Serialize.Helper.encodeJson(_linkSids));
         _s_.appendLong(_pn_ + "protocolType", getProtocolType());
         _s_.appendBinary(_pn_ + "protocolWholeData", getProtocolWholeData());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BSend.class))
-            return;
-        _r_.register(meta1_linkSids);
     }
 
     @Override

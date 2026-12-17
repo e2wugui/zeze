@@ -21,8 +21,6 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
     private String _s_tring;
     private Zeze.Net.Binary _b_inary;
     private final Zeze.Transaction.Collections.CollOne<Game.Rank.TestToServerResult> _b_ean;
-    private static final Zeze.Transaction.Collections.LogOneMeta<Game.Rank.TestToServerResult> meta1_b_ean
-            = Zeze.Transaction.Collections.LogOneMeta.get(Game.Rank.TestToServerResult.class);
 
     private static final java.lang.invoke.VarHandle vh_hash;
     private static final java.lang.invoke.VarHandle vh_out;
@@ -296,7 +294,7 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
     public TestHashResult() {
         _s_tring = "";
         _b_inary = Zeze.Net.Binary.Empty;
-        _b_ean = new Zeze.Transaction.Collections.CollOne<>(new Game.Rank.TestToServerResult(), meta1_b_ean);
+        _b_ean = new Zeze.Transaction.Collections.CollOne<>(new Game.Rank.TestToServerResult(), Game.Rank.TestToServerResult::new);
         _b_ean.variableId(12);
     }
 
@@ -317,7 +315,7 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         if (_b_inary_ == null)
             _b_inary_ = Zeze.Net.Binary.Empty;
         _b_inary = _b_inary_;
-        _b_ean = new Zeze.Transaction.Collections.CollOne<>(new Game.Rank.TestToServerResult(), meta1_b_ean);
+        _b_ean = new Zeze.Transaction.Collections.CollOne<>(new Game.Rank.TestToServerResult(), Game.Rank.TestToServerResult::new);
         _b_ean.variableId(12);
     }
 
@@ -654,28 +652,22 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _hash = _v_.intValue(); break;
-                case 2: _out = _v_.intValue(); break;
-                case 3: _serverId = _v_.intValue(); break;
-                case 4: _b_oolean = _v_.booleanValue(); break;
-                case 5: _b_yte = _v_.byteValue(); break;
-                case 6: _s_hort = _v_.shortValue(); break;
-                case 7: _f_loat = _v_.floatValue(); break;
-                case 8: _l_ong = _v_.longValue(); break;
-                case 9: _d_ouble = _v_.doubleValue(); break;
-                case 10: _s_tring = _v_.stringValue(); break;
-                case 11: _b_inary = _v_.binaryValue(); break;
-                case 12: _b_ean.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _hash = _o_.ReadInt(_t_); return true;
+        case 2: _out = _o_.ReadInt(_t_); return true;
+        case 3: _serverId = _o_.ReadInt(_t_); return true;
+        case 4: _b_oolean = _o_.ReadBool(_t_); return true;
+        case 5: _b_yte = _o_.ReadByte(_t_); return true;
+        case 6: _s_hort = _o_.ReadShort(_t_); return true;
+        case 7: _f_loat = _o_.ReadFloat(_t_); return true;
+        case 8: _l_ong = _o_.ReadLong(_t_); return true;
+        case 9: _d_ouble = _o_.ReadDouble(_t_); return true;
+        case 10: _s_tring = _o_.ReadString(_t_); return true;
+        case 11: _b_inary = _o_.ReadBinary(_t_); return true;
+        case 12: _b_ean.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -720,12 +712,6 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         _p_.add("b_ean");
         _b_ean.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(TestHashResult.class))
-            return;
-        Game.Rank.TestToServerResult.registerLogs(_r_);
     }
 
     @Override

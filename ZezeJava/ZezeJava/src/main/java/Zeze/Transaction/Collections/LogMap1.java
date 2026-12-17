@@ -9,7 +9,7 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
-/** 可编解码的 PMap1 变更日志载荷，独立于事务状态。 */
+/** PMap1 变更日志载荷：用于同进程监听与增量编码。 */
 public class LogMap1<K, V> extends LogBean {
 	protected final Map1Meta<K, V> meta;
 	/** 结构增量：value 非 null 为替换项，null 为删除标记。 */
@@ -22,13 +22,13 @@ public class LogMap1<K, V> extends LogBean {
 	}
 
 	@Override
-	public int getTypeId() {
-		return meta.logTypeId;
+	public int wireType() {
+		return IByteBuffer.BYTES;
 	}
 
 	@Override
-	public String getTypeName() {
-		return meta.name;
+	public boolean isFramedDelta() {
+		return true;
 	}
 
 	public final HashMap<K, @Nullable V> getModified() {
@@ -40,7 +40,6 @@ public class LogMap1<K, V> extends LogBean {
 		Map<K, @Nullable V> m = modified != null ? modified : Collections.emptyMap();
 		var keyEncoder = meta.keyEncoder;
 		var valueEncoder = meta.valueCodec.encoder;
-		// 分替换段（键+值）与删除段（仅键）两遍编码，保持线格式兼容。
 		int replacedCount = 0;
 		for (var e : m.entrySet())
 			if (e.getValue() != null)
@@ -58,22 +57,5 @@ public class LogMap1<K, V> extends LogBean {
 		for (var e : m.entrySet())
 			if (e.getValue() == null)
 				keyEncoder.accept(bb, e.getKey());
-	}
-
-	private void read(IByteBuffer bb) {
-		var keyDecoder = meta.keyDecoder;
-		var valueDecoder = meta.valueCodec.decoder;
-		var m = getModified();
-		for (int i = bb.ReadUIntPositive(); i > 0; --i)
-			m.put(keyDecoder.apply(bb), valueDecoder.apply(bb));
-
-		for (int i = bb.ReadUIntPositive(); i > 0; --i)
-			m.put(keyDecoder.apply(bb), null);
-	}
-
-	public static <K, V> LogMap1<K, V> decode(int varId, Map1Meta<K, V> meta, IByteBuffer bb) {
-		var log = new LogMap1<>(varId, null, meta, null);
-		log.read(bb);
-		return log;
 	}
 }

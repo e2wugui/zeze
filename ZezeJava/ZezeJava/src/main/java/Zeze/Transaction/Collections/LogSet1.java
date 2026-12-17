@@ -1,7 +1,5 @@
 package Zeze.Transaction.Collections;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -9,8 +7,9 @@ import java.util.Map;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
+import org.jspecify.annotations.Nullable;
 
-/** PSet1 的变更日志载荷：借用最终增量集合用于同步编码与回放。 */
+/** PSet1 的变更日志载荷：借用最终增量集合用于监听与同步编码。 */
 public class LogSet1<V> extends LogBean {
 	/** 加入项的哑值：非 null（PRESENT）表示加入，null 表示删除。 */
 	public static final Object PRESENT = new Object();
@@ -25,13 +24,13 @@ public class LogSet1<V> extends LogBean {
 	}
 
 	@Override
-	public int getTypeId() {
-		return meta.logTypeId;
+	public int wireType() {
+		return IByteBuffer.BYTES;
 	}
 
 	@Override
-	public String getTypeName() {
-		return meta.name;
+	public boolean isFramedDelta() {
+		return true;
 	}
 
 	public final HashMap<V, @Nullable Object> getModified() {
@@ -42,7 +41,6 @@ public class LogSet1<V> extends LogBean {
 	public void encode(ByteBuffer bb) {
 		var encoder = meta.valueCodec.encoder;
 		Map<V, @Nullable Object> m = modified != null ? modified : Collections.emptyMap();
-		// 分新增段与删除段两遍编码，保持线格式兼容。
 		int addedCount = 0;
 		for (var e : m.entrySet())
 			if (e.getValue() != null)
@@ -58,27 +56,11 @@ public class LogSet1<V> extends LogBean {
 				encoder.accept(bb, e.getKey());
 	}
 
-	private void read(IByteBuffer bb) {
-		var decoder = meta.valueCodec.decoder;
-		var m = getModified();
-		for (int i = bb.ReadUIntPositive(); i > 0; i--)
-			m.put(decoder.apply(bb), PRESENT);
-
-		for (int i = bb.ReadUIntPositive(); i > 0; i--)
-			m.put(decoder.apply(bb), null);
-	}
-
 	@Override
 	public String toString() {
 		var sb = new StringBuilder();
 		sb.append(" modified:");
 		ByteBuffer.BuildSortedString(sb, modified);
 		return sb.toString();
-	}
-
-	public static <V> LogSet1<V> decode(int varId, Set1Meta<V> meta, IByteBuffer bb) {
-		var log = new LogSet1<>(varId, null, meta, null);
-		log.read(bb);
-		return log;
 	}
 }

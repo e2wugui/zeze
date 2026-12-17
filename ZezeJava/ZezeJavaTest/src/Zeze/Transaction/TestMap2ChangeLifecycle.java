@@ -77,12 +77,8 @@ public class TestMap2ChangeLifecycle {
 					assertTrue(map.getChangedWithKey().isEmpty(), "modified覆盖的键和陈旧值不得再产生字段增量");
 					assertTrue(sorted.getChangedWithKey().isEmpty());
 				}
-				var mapReplay = Map2TestSupport.wireLog(mapFollower);
-				mapReplay = Zeze.Transaction.Map2TestSupport.decode(mapReplay, encode(map));
-				mapFollower.followerApply(mapReplay);
-				var sortedReplay = Map2TestSupport.wireLog(sortedFollower);
-				sortedReplay = Zeze.Transaction.Map2TestSupport.decode(sortedReplay, encode(sorted));
-				sortedFollower.followerApply(sortedReplay);
+				Map2TestSupport.apply(mapFollower, map);
+				Map2TestSupport.apply(sortedFollower, sorted);
 				var root = (BValue)requireNonNull(record.getValue());
 				assertEquals(root.getMap41().keySet(), mapFollower.keySet());
 				assertEquals(root.getSortedmap2().keySet(), sortedFollower.keySet());
@@ -263,12 +259,8 @@ public class TestMap2ChangeLifecycle {
 				var sortedCurrent = bean(9);
 				follower.put(1L, current);
 				sortedFollower.put(1, sortedCurrent);
-				var replay = Map2TestSupport.wireLog(follower);
-				var sortedReplay = Map2TestSupport.wireLog(sortedFollower);
-				replay = Zeze.Transaction.Map2TestSupport.decode(replay, encode(map));
-				sortedReplay = Zeze.Transaction.Map2TestSupport.decode(sortedReplay, encode(sorted));
-				follower.followerApply(replay);
-				sortedFollower.followerApply(sortedReplay);
+				Map2TestSupport.apply(follower, map);
+				Map2TestSupport.apply(sortedFollower, sorted);
 				assertSame(current, follower.get(1L));
 				assertSame(sortedCurrent, sortedFollower.get(1));
 				assertEquals(9, current.getInt_1());

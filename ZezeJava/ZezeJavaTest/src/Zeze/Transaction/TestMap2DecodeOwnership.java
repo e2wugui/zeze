@@ -11,7 +11,6 @@ import java.util.Arrays;
 import java.util.Set;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Collections.Map2DeltaTestSupport;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
@@ -34,7 +33,7 @@ public class TestMap2DecodeOwnership {
 	}
 
 	@Test
-	public void mapDecodeFactoryLeavesBorrowedTransactionContainersUntouched() {
+	public void mapApplyDeltaLeavesSourceBorrowedContainersUntouchedAndRejectsTruncatedStream() {
 		var map = new PMap2<String, BValue>(String.class, BValue.class);
 		map.put("deleted", bean(3));
 		var replacement = bean(7);
@@ -43,20 +42,31 @@ public class TestMap2DecodeOwnership {
 			delta.put("replacement", replacement);
 		});
 		var borrowedModified = payload.getModified();
-		var nextMap = Map2TestSupport.wireLog(map);
-		nextMap.getModified().put("decoded", bean(11));
-		var originalBytes = encode(payload);
-		assertSeparateDecodePreservesSource(payload, encode(nextMap), originalBytes);
+		var bytes = encode(payload);
+
+		var follower = new PMap2<String, BValue>(String.class, BValue.class);
+		follower.put("deleted", bean(3));
+		follower.applyDelta(ByteBuffer.Wrap(bytes));
+		assertEquals(Set.of("replacement"), follower.keySet());
+		assertEquals(7L, follower.get("replacement").getLong2());
+
+		for (byte[] bad : new byte[][]{Arrays.copyOf(bytes, bytes.length - 1), new byte[0]}) {
+			var target = new PMap2<String, BValue>(String.class, BValue.class);
+			target.put("keep", bean(99));
+			assertThrows(RuntimeException.class, () -> target.applyDelta(ByteBuffer.Wrap(bad)));
+			assertEquals(Set.of("keep"), target.keySet());
+		}
+
 		assertSame(map, payload.getThis());
 		assertSame(borrowedModified, payload.getModified());
 		assertEquals(Set.of("replacement", "deleted"), borrowedModified.keySet());
 		assertSame(replacement, borrowedModified.get("replacement"));
-		assertNull(borrowedModified.get("deleted"), "removed 键以 null tombstone 表示");
-		assertSame(replacement, map.get("replacement"));
+		assertNull(borrowedModified.get("deleted"));
+		assertArrayEquals(bytes, encode(payload));
 	}
 
 	@Test
-	public void sortedMapDecodeFactoryLeavesBorrowedTransactionContainersUntouched() {
+	public void sortedMapApplyDeltaLeavesSourceBorrowedContainersUntouchedAndRejectsTruncatedStream() {
 		var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
 		map.put("deleted", bean(3));
 		var replacement = bean(7);
@@ -65,98 +75,28 @@ public class TestMap2DecodeOwnership {
 			delta.put("replacement", replacement);
 		});
 		var borrowedModified = payload.getModified();
-		var next = Map2TestSupport.wireLog(map);
-		next.getModified().put("decoded", bean(11));
-		var originalBytes = encode(payload);
-		assertSeparateDecodePreservesSource(payload, encode(next), originalBytes);
+		var bytes = encode(payload);
+
+		var follower = new PSortedMap2<String, BValue>(String.class, BValue.class);
+		follower.put("deleted", bean(3));
+		var bb = ByteBuffer.Wrap(bytes);
+		follower.applyDelta(bb);
+		assertTrue(bb.isEmpty());
+		assertEquals(Set.of("replacement"), follower.keySet());
+		assertEquals(7L, follower.get("replacement").getLong2());
+
+		for (byte[] bad : new byte[][]{Arrays.copyOf(bytes, bytes.length - 1), new byte[0]}) {
+			var target = new PSortedMap2<String, BValue>(String.class, BValue.class);
+			target.put("keep", bean(99));
+			assertThrows(RuntimeException.class, () -> target.applyDelta(ByteBuffer.Wrap(bad)));
+			assertEquals(Set.of("keep"), target.keySet());
+		}
+
 		assertSame(map, payload.getThis());
 		assertSame(borrowedModified, payload.getModified());
 		assertEquals(Set.of("replacement", "deleted"), borrowedModified.keySet());
 		assertSame(replacement, borrowedModified.get("replacement"));
-		assertNull(borrowedModified.get("deleted"), "removed 键以 null tombstone 表示");
-		assertSame(replacement, map.get("replacement"));
-	}
-
-	private static void assertSeparateDecodePreservesSource(LogBean source, byte[] incoming, byte[] originalBytes) {
-		var decoded = Map2TestSupport.decode(source, ByteBuffer.Wrap(incoming));
-		assertNull(decoded.getThis());
-		org.junit.jupiter.api.Assertions.assertNotSame(source, decoded);
-		for (byte[] bytes : new byte[][]{Arrays.copyOf(incoming, incoming.length - 1), new byte[0]}) {
-			assertThrows(RuntimeException.class, () -> Map2TestSupport.decode(source, ByteBuffer.Wrap(bytes)));
-			assertArrayEquals(originalBytes, encode(source));
-		}
-		assertArrayEquals(originalBytes, encode(source));
-	}
-
-	private static LogBean fieldChange(long value) {
-		var beanLog = new LogBean(0, null);
-		var fieldLog = Map2TestSupport.longLog(2, value);
-		beanLog.getVariablesOrNew().put(2, fieldLog);
-		return beanLog;
-	}
-
-	@Test
-	public void successiveMapDecodesRemainIndependentOnFailure() {
-		var map = new PMap2<String, BValue>(String.class, BValue.class);
-		var first = Map2TestSupport.wireLog(map);
-		first.getChangedWithKey().put("edit-first", fieldChange(7));
-		first.getModified().put("first", bean(11));
-		first.getModified().put("removed-first", null);
-		var next = Map2TestSupport.wireLog(map);
-		next.getChangedWithKey().put("edit-next", fieldChange(9));
-		next.getModified().put("next", bean(13));
-		next.getModified().put("removed-next", null);
-		var target = Map2TestSupport.wireLog(map);
-		target = Zeze.Transaction.Map2TestSupport.decode(target, ByteBuffer.Wrap(encode(first)));
-		var previousModified = target.getModified();
-		var previousChanged = target.getChangedWithKey();
-		assertOwnedDecode(target, first, next);
-		assertEquals(Set.of("first", "removed-first"), previousModified.keySet(), "repeated decode must rebind, not clear prior owned containers");
-		assertNull(previousModified.get("removed-first"));
-		assertEquals(Set.of("edit-first"), previousChanged.keySet());
-	}
-
-	@Test
-	public void successiveSortedMapDecodesRemainIndependentOnFailure() {
-		var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
-		var first = Map2TestSupport.wireLog(map);
-		first.getChangedWithKey().put("edit-first", fieldChange(7));
-		first.getModified().put("first", bean(11));
-		first.getModified().put("removed-first", null);
-		var next = Map2TestSupport.wireLog(map);
-		next.getChangedWithKey().put("edit-next", fieldChange(9));
-		next.getModified().put("next", bean(13));
-		next.getModified().put("removed-next", null);
-		var target = Map2TestSupport.wireLog(map);
-		target = Zeze.Transaction.Map2TestSupport.decode(target, ByteBuffer.Wrap(encode(first)));
-		var previousModified = target.getModified();
-		var previousChanged = target.getChangedWithKey();
-		assertOwnedDecode(target, first, next);
-		assertEquals(Set.of("first", "removed-first"), previousModified.keySet());
-		assertNull(previousModified.get("removed-first"));
-		assertEquals(Set.of("edit-first"), previousChanged.keySet());
-	}
-
-	private static void assertOwnedDecode(LogBean target, LogBean first, LogBean next) {
-		assertNull(target.getThis());
-		byte[] firstBytes = encode(first);
-		byte[] nextBytes = encode(next);
-		target = Zeze.Transaction.Map2TestSupport.decode(target, ByteBuffer.Wrap(firstBytes));
-		assertArrayEquals(firstBytes, encode(target));
-		var partial = ByteBuffer.Wrap(Arrays.copyOf(nextBytes, nextBytes.length - 1));
-		var previous = target;
-		assertThrows(RuntimeException.class, () -> Map2TestSupport.decode(previous, partial));
-		assertTrue(partial.getReadIndex() > 0, "the wire decoder must have parsed data before the truncation");
-		assertArrayEquals(firstBytes, encode(target), "a late decoding failure must not publish any section");
-		assertNull(target.getThis());
-		target = Zeze.Transaction.Map2TestSupport.decode(target, ByteBuffer.Wrap(nextBytes));
-		assertArrayEquals(nextBytes, encode(target));
-		target = Zeze.Transaction.Map2TestSupport.decode(target, ByteBuffer.Wrap(nextBytes));
-		assertArrayEquals(nextBytes, encode(target), "repeated factory decoding preserves the wire value");
-		byte[] empty = {0, 0, 0};
-		target = Zeze.Transaction.Map2TestSupport.decode(target, ByteBuffer.Wrap(empty));
-		assertArrayEquals(empty, encode(target), "empty decode must replace all previous sections");
-		assertArrayEquals(firstBytes, encode(first));
-		assertArrayEquals(nextBytes, encode(next));
+		assertNull(borrowedModified.get("deleted"));
+		assertArrayEquals(bytes, encode(payload));
 	}
 }

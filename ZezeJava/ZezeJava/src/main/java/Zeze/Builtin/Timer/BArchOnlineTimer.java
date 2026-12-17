@@ -14,7 +14,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
     private String _ClientId; // 所属的客户端ID
     private final Zeze.Transaction.DynamicBean _TimerObj;
     private static final Zeze.Transaction.DynamicField dynamicField_TimerObj
-            = Zeze.Transaction.DynamicField.declare(BArchOnlineTimer.class, TYPEID, 3, BArchOnlineTimer::getSpecialTypeIdFromBean_3, BArchOnlineTimer::createBeanFromSpecialTypeId_3);
+            = Zeze.Transaction.DynamicField.declare(3, BArchOnlineTimer::getSpecialTypeIdFromBean_3, BArchOnlineTimer::createBeanFromSpecialTypeId_3);
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BCronTimer = -6995089347718168392L;
 
@@ -409,21 +409,15 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Account = _v_.stringValue(); break;
-                case 2: _ClientId = _v_.stringValue(); break;
-                case 3: _TimerObj.followerApply(_v_); break;
-                case 4: _LoginVersion = _v_.longValue(); break;
-                case 5: _SerialId = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Account = _o_.ReadString(_t_); return true;
+        case 2: _ClientId = _o_.ReadString(_t_); return true;
+        case 3: _TimerObj.applyFramedDelta(_t_, _o_); return true;
+        case 4: _LoginVersion = _o_.ReadLong(_t_); return true;
+        case 5: _SerialId = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -449,14 +443,6 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         _s_.appendString(_pn_ + "TimerObj", Zeze.Serialize.Helper.encodeJson(_TimerObj));
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
         _s_.appendLong(_pn_ + "SerialId", getSerialId());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BArchOnlineTimer.class))
-            return;
-        _r_.register(dynamicField_TimerObj);
-        Zeze.Builtin.Timer.BCronTimer.registerLogs(_r_);
-        Zeze.Builtin.Timer.BSimpleTimer.registerLogs(_r_);
     }
 
     @Override

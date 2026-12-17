@@ -283,19 +283,13 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Token = _v_.binaryValue(); break;
-                case 2: _LinkIp = _v_.stringValue(); break;
-                case 3: _LinkPort = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Token = _o_.ReadBinary(_t_); return true;
+        case 2: _LinkIp = _o_.ReadString(_t_); return true;
+        case 3: _LinkPort = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -318,11 +312,6 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         _s_.appendBinary(_pn_ + "Token", getToken());
         _s_.appendString(_pn_ + "LinkIp", getLinkIp());
         _s_.appendInt(_pn_ + "LinkPort", getLinkPort());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BLoginToken.class))
-            return;
     }
 
     @Override

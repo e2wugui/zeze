@@ -1,10 +1,13 @@
 package Zeze.Transaction;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
+
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Logs.LogDoubleValue;
-import Zeze.Transaction.Logs.LogFloatValue;
-import Zeze.Transaction.Logs.LogLongValue;
+import Zeze.Transaction.Logs.LogDouble;
+import Zeze.Transaction.Logs.LogFloat;
+import Zeze.Transaction.Logs.LogLong;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -14,15 +17,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @Fast
 public class TestFloatingLogConversions {
+	@SuppressWarnings("unused")
+	private static final class Holder {
+		float f;
+		double d;
+		long l;
+	}
+
+	private static VarHandle vh(String name, Class<?> type) {
+		try {
+			return MethodHandles.lookup().findVarHandle(Holder.class, name, type);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
+	}
 
 	@Test
 	public void floatReplayConversionsMatchRecordDecoding() {
+		var bean = new EmptyBean();
+		var fvh = vh("f", float.class);
 		var checks = new ArrayList<Executable>();
 		for (float value : new float[]{0.5f, -0.5f, 0x1p40f, -0x1p40f, Float.NaN,
 				Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0, -0.0f, 127, -128}) {
-			var input = ByteBuffer.Allocate();
-			input.WriteFloat(value);
-			var log = LogFloatValue.decode(1, input);
+			var log = new LogFloat(bean, 1, fvh, value);
 			checks.add(() -> verifyConversions(log, ByteBuffer.FLOAT));
 		}
 		assertAll(checks);
@@ -30,12 +47,12 @@ public class TestFloatingLogConversions {
 
 	@Test
 	public void doubleReplayConversionsMatchRecordDecoding() {
+		var bean = new EmptyBean();
+		var dvh = vh("d", double.class);
 		var checks = new ArrayList<Executable>();
 		for (double value : new double[]{0.5, -0.5, 0x1p40, -0x1p40, Double.NaN,
 				Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0, -0.0, 32767, -32768}) {
-			var input = ByteBuffer.Allocate();
-			input.WriteDouble(value);
-			var log = LogDoubleValue.decode(1, input);
+			var log = new LogDouble(bean, 1, dvh, value);
 			checks.add(() -> verifyConversions(log, ByteBuffer.DOUBLE));
 		}
 		assertAll(checks);
@@ -43,10 +60,10 @@ public class TestFloatingLogConversions {
 
 	@Test
 	public void integralReplayConversionsKeepTheirLowBits() {
+		var bean = new EmptyBean();
+		var lvh = vh("l", long.class);
 		for (long value : new long[]{0, 1, -1, 0x1_0000_0000L, Long.MIN_VALUE, Long.MAX_VALUE}) {
-			var input = ByteBuffer.Allocate();
-			input.WriteLong(value);
-			verifyConversions(LogLongValue.decode(1, input), ByteBuffer.INTEGER);
+			verifyConversions(new LogLong(bean, 1, lvh, value), ByteBuffer.INTEGER);
 		}
 	}
 

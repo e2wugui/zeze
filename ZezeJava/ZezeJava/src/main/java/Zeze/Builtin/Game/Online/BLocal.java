@@ -16,9 +16,6 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
 
     private Zeze.Builtin.Game.Online.BLink _Link; // 角色登录(包括重登录)时复制为tonline.Link
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Builtin.Game.Online.BLink> meta_Link
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Builtin.Game.Online.BLink.class);
-
     private static final java.lang.invoke.VarHandle vh_LoginVersion;
     private static final java.lang.invoke.VarHandle vh_Link;
 
@@ -81,7 +78,7 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_Link, meta_Link, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_Link, _v_));
     }
 
     @SuppressWarnings("deprecation")
@@ -310,19 +307,13 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _LoginVersion = _v_.longValue(); break;
-                case 2: _Datas.followerApply(_v_); break;
-                case 3: _Link = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Builtin.Game.Online.BLink>)_v_).value; break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _LoginVersion = _o_.ReadLong(_t_); return true;
+        case 2: _Datas.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Link = _o_.ReadBeanKey(_t_, Zeze.Builtin.Game.Online.BLink.class, Zeze.Builtin.Game.Online.BLink::readFrom, Zeze.Builtin.Game.Online.BLink::new); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -347,14 +338,6 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
         _p_.add("Link");
         getLink().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BLocal.class))
-            return;
-        _r_.register(meta2_Datas);
-        _r_.register(meta_Link);
-        Zeze.Builtin.Game.Online.BAny.registerLogs(_r_);
     }
 
     @Override

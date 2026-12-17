@@ -308,20 +308,14 @@ public final class BAuth extends Zeze.Transaction.Bean implements BAuthReadOnly 
         return true;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Account = _v_.stringValue(); break;
-                case 2: _Token = _v_.stringValue(); break;
-                case 3: _AppVersion = _v_.stringValue(); break;
-                case 4: _LoginQueueToken = _v_.binaryValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Account = _o_.ReadString(_t_); return true;
+        case 2: _Token = _o_.ReadString(_t_); return true;
+        case 3: _AppVersion = _o_.ReadString(_t_); return true;
+        case 4: _LoginQueueToken = _o_.ReadBinary(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -350,11 +344,6 @@ public final class BAuth extends Zeze.Transaction.Bean implements BAuthReadOnly 
         _s_.appendString(_pn_ + "Token", getToken());
         _s_.appendString(_pn_ + "AppVersion", getAppVersion());
         _s_.appendBinary(_pn_ + "LoginQueueToken", getLoginQueueToken());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BAuth.class))
-            return;
     }
 
     @Override

@@ -28,11 +28,6 @@ public final class Table5 extends TableX<Long, demo.Module2.BValue>
         return demo.Module2.BValue.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        demo.Module2.BValue.registerLogs(_r_);
-    }
-
     public static final int VAR_s = 1;
     public static final int VAR_plist = 2;
     public static final int VAR_psortedmap = 3;

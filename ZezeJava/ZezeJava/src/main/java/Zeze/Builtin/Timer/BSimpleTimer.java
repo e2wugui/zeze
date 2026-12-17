@@ -606,27 +606,21 @@ public final class BSimpleTimer extends Zeze.Transaction.Bean implements BSimple
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Delay = _v_.longValue(); break;
-                case 2: _Period = _v_.longValue(); break;
-                case 3: _RemainTimes = _v_.longValue(); break;
-                case 4: _HappenTimes = _v_.longValue(); break;
-                case 5: _StartTime = _v_.longValue(); break;
-                case 6: _EndTime = _v_.longValue(); break;
-                case 7: _NextExpectedTime = _v_.longValue(); break;
-                case 8: _ExpectedTime = _v_.longValue(); break;
-                case 9: _HappenTime = _v_.longValue(); break;
-                case 10: _MissfirePolicy = _v_.intValue(); break;
-                case 11: _OneByOneKey = _v_.stringValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Delay = _o_.ReadLong(_t_); return true;
+        case 2: _Period = _o_.ReadLong(_t_); return true;
+        case 3: _RemainTimes = _o_.ReadLong(_t_); return true;
+        case 4: _HappenTimes = _o_.ReadLong(_t_); return true;
+        case 5: _StartTime = _o_.ReadLong(_t_); return true;
+        case 6: _EndTime = _o_.ReadLong(_t_); return true;
+        case 7: _NextExpectedTime = _o_.ReadLong(_t_); return true;
+        case 8: _ExpectedTime = _o_.ReadLong(_t_); return true;
+        case 9: _HappenTime = _o_.ReadLong(_t_); return true;
+        case 10: _MissfirePolicy = _o_.ReadInt(_t_); return true;
+        case 11: _OneByOneKey = _o_.ReadString(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -662,11 +656,6 @@ public final class BSimpleTimer extends Zeze.Transaction.Bean implements BSimple
         _s_.appendLong(_pn_ + "HappenTime", getHappenTime());
         _s_.appendInt(_pn_ + "MissfirePolicy", getMissfirePolicy());
         _s_.appendString(_pn_ + "OneByOneKey", getOneByOneKey());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BSimpleTimer.class))
-            return;
     }
 
     @Override

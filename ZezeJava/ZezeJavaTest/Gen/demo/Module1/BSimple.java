@@ -13,8 +13,6 @@ public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadO
     private long _long2; // com aa
     private String _string3; // com aa
     private final Zeze.Transaction.Collections.CollOne<demo.Module1.BRemoved2> _removed; // com aa
-    private static final Zeze.Transaction.Collections.LogOneMeta<demo.Module1.BRemoved2> meta1_removed
-            = Zeze.Transaction.Collections.LogOneMeta.get(demo.Module1.BRemoved2.class);
 
     private transient @Nullable Object __zeze_map_key__;
 
@@ -121,7 +119,7 @@ public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadO
     @SuppressWarnings("deprecation")
     public BSimple() {
         _string3 = "";
-        _removed = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BRemoved2(), meta1_removed);
+        _removed = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BRemoved2(), demo.Module1.BRemoved2::new);
         _removed.variableId(4);
     }
 
@@ -132,7 +130,7 @@ public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadO
         if (_string3_ == null)
             _string3_ = "";
         _string3 = _string3_;
-        _removed = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BRemoved2(), meta1_removed);
+        _removed = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BRemoved2(), demo.Module1.BRemoved2::new);
         _removed.variableId(4);
     }
 
@@ -360,20 +358,14 @@ public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadO
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _int_1 = _v_.intValue(); break;
-                case 2: _long2 = _v_.longValue(); break;
-                case 3: _string3 = _v_.stringValue(); break;
-                case 4: _removed.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _int_1 = _o_.ReadInt(_t_); return true;
+        case 2: _long2 = _o_.ReadLong(_t_); return true;
+        case 3: _string3 = _o_.ReadString(_t_); return true;
+        case 4: _removed.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -399,12 +391,6 @@ public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadO
         _p_.add("removed");
         _removed.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BSimple.class))
-            return;
-        demo.Module1.BRemoved2.registerLogs(_r_);
     }
 
     @Override

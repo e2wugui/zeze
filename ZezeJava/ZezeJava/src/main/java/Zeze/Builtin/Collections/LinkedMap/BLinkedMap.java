@@ -344,21 +344,15 @@ public final class BLinkedMap extends Zeze.Transaction.Bean implements BLinkedMa
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _HeadNodeId = _v_.longValue(); break;
-                case 2: _TailNodeId = _v_.longValue(); break;
-                case 3: _Count = _v_.longValue(); break;
-                case 4: _LastNodeId = _v_.longValue(); break;
-                case 5: _SerialNo = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _HeadNodeId = _o_.ReadLong(_t_); return true;
+        case 2: _TailNodeId = _o_.ReadLong(_t_); return true;
+        case 3: _Count = _o_.ReadLong(_t_); return true;
+        case 4: _LastNodeId = _o_.ReadLong(_t_); return true;
+        case 5: _SerialNo = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -380,11 +374,6 @@ public final class BLinkedMap extends Zeze.Transaction.Bean implements BLinkedMa
         _s_.appendLong(_pn_ + "Count", getCount());
         _s_.appendLong(_pn_ + "LastNodeId", getLastNodeId());
         _s_.appendLong(_pn_ + "SerialNo", getSerialNo());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BLinkedMap.class))
-            return;
     }
 
     @Override

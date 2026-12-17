@@ -13,9 +13,6 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
     private int _State;
     private Zeze.Util.Id128 _ReduceTid;
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Util.Id128> meta_ReduceTid
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Util.Id128.class);
-
     private static final java.lang.invoke.VarHandle vh_GlobalKey;
     private static final java.lang.invoke.VarHandle vh_State;
     private static final java.lang.invoke.VarHandle vh_ReduceTid;
@@ -93,7 +90,7 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_ReduceTid, meta_ReduceTid, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_ReduceTid, _v_));
     }
 
     @SuppressWarnings("deprecation")
@@ -273,19 +270,13 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _GlobalKey = _v_.binaryValue(); break;
-                case 2: _State = _v_.intValue(); break;
-                case 3: _ReduceTid = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Util.Id128>)_v_).value; break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _GlobalKey = _o_.ReadBinary(_t_); return true;
+        case 2: _State = _o_.ReadInt(_t_); return true;
+        case 3: _ReduceTid = _o_.ReadBeanKey(_t_, Zeze.Util.Id128.class, Zeze.Util.Id128::readFrom, Zeze.Util.Id128::new); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -313,12 +304,6 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
         _p_.add("ReduceTid");
         getReduceTid().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BReduceParam.class))
-            return;
-        _r_.register(meta_ReduceTid);
     }
 
     @Override

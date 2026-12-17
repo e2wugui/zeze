@@ -91,11 +91,6 @@ public class RawBean extends Bean {
 	}
 
 	@Override
-	public void followerApply(Log log) {
-		// 代理Bean没有可应用的字段日志，空实现。
-	}
-
-	@Override
 	public ArrayList<VariableMeta> variables() {
 		var vs = super.variables();
 		vs.add(new VariableMeta(1, "rawData", "binary", "", ""));

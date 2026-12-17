@@ -4,25 +4,21 @@ import java.util.ArrayList;
 import java.util.Objects;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanKeyMeta;
 import demo.PageChange;
 import demo.PageKey;
 import demo.PagePosition;
 import harness.Fast;
-import harness.ForkedJvm;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 在空注册表上验证缺失工厂和完整回放，避免其他测试先注册同一类型。 */
+/** 验证 BeanKey 主键、直接字段以及集合/GTable 中的 BeanKey 无需任何注册即可完整增量复现。 */
 @Fast
-@ForkedJvm
 public class TestBeanKeyFieldReplay {
 	@Test
-	public void onlyDirectKeyFieldNeedsItsOwnLogFactory() throws Exception {
+	public void beanKeyFieldsAndCollectionsReplayWithoutRegistration() throws Exception {
 		var app = Map2TestSupport.newApp("BeanKeyFieldReplay");
 		try {
 			var table = new TableDynamic<PagePosition, PageChange>(app, "page_change_replay",
@@ -56,22 +52,13 @@ public class TestBeanKeyFieldReplay {
 				return Procedure.Success;
 			}, "ChangeCollections").call());
 			assertEquals(3, records.size());
-			var missing = assertThrows(UnsupportedOperationException.class,
-					() -> new Changes.Record(table).decode(ByteBuffer.Wrap(records.get(1))));
-			assertEquals("unknown log typeId=" + BeanKeyMeta.get(PageKey.class).logTypeId, missing.getMessage());
-
-			LogRegistry.registerTable(table);
-			var nested = BeanKeyMeta.get(PagePosition.class);
-			assertThrows(UnsupportedOperationException.class,
-					() -> LogRegistry.decode(nested.logTypeId, 1, ByteBuffer.encode(key)));
 			assertEquals(key, table.decodeKey(table.encodeKey(key)));
+
 			PageChange copy = null;
 			for (var bytes : records) {
 				var input = ByteBuffer.Wrap(bytes);
-				var change = new Changes.Record(table);
-				change.decode(input);
+				copy = table.applyChange(copy, input);
 				assertTrue(input.isEmpty());
-				copy = (PageChange)change.apply(copy);
 			}
 			assertEquals(cursor, Objects.requireNonNull(copy).getCursor());
 			assertEquals(key, copy.getHistory().get(0));

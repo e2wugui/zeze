@@ -19,10 +19,6 @@ import static Zeze.Util.Json.ensureNotNull;
 /** 保存受管 Bean 值的事务二维表，外层 PMap2 保存 BeanMap2 行。行键和列键按引用保存，须不可变。 */
 @SuppressWarnings("unchecked")
 public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C, V> {
-	// 外层日志类型号包含表家族及行、列、值类型。共享类型号的动态表按字段选择解码器。
-	static final String OUTER_HEAD = "Zeze.Transaction.GTable.GTable2<";
-	static final String OUTER_NAME_PREFIX = "GTable2:";
-
 	public static final class Factory<R, C, V extends Bean, VReadOnly> implements Supplier<Map<C, V>> {
 		private final Map2Meta<R, BeanMap2<C, V, VReadOnly>> pmapMeta;
 		private final Map2Meta<C, V> bmapMeta;
@@ -195,9 +191,8 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 
 	private static <R, C, V extends Bean, VReadOnly> Factory<R, C, V, VReadOnly> createFactory(
 		Class<R> rowClass, Map2Meta<C, V> bmapMeta, @Nullable DynamicField field) {
-		var pmapMeta = Map2Meta.createWithFamily(OUTER_HEAD, OUTER_NAME_PREFIX, rowClass,
+		var pmapMeta = Map2Meta.createRowMeta(rowClass,
 			(Class<BeanMap2<C, V, VReadOnly>>)(Class<?>)BeanMap2.class,
-			Reflect.getStableName(bmapMeta.keyClass) + ", " + Reflect.getStableName(bmapMeta.valueClass),
 			() -> new BeanMap2<>(bmapMeta), field, row -> {
 				if (row.getPMap2().getMeta() != bmapMeta)
 					throw new IllegalArgumentException("GTable2 row Meta does not match the target table");

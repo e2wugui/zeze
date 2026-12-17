@@ -287,18 +287,12 @@ public final class Bean1 extends Zeze.Transaction.Bean implements Bean1ReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _V1 = _v_.intValue(); break;
-                case 2: _V2.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _V1 = _o_.ReadInt(_t_); return true;
+        case 2: _V2.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -314,12 +308,6 @@ public final class Bean1 extends Zeze.Transaction.Bean implements Bean1ReadOnly 
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendInt(_pn_ + "V1", getV1());
         _s_.appendString(_pn_ + "V2", Zeze.Serialize.Helper.encodeJson(_V2));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(Bean1.class))
-            return;
-        _r_.register(meta2_V2);
     }
 
     @Override

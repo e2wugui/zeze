@@ -11,9 +11,6 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
 
     private Zeze.Util.Id128 _KeyValue;
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Util.Id128> meta_KeyValue
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Util.Id128.class);
-
     private static final java.lang.invoke.VarHandle vh_KeyValue;
 
     static {
@@ -45,7 +42,7 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_KeyValue, meta_KeyValue, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_KeyValue, _v_));
     }
 
     @SuppressWarnings("deprecation")
@@ -196,17 +193,11 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
         return true;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _KeyValue = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Util.Id128>)_v_).value; break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _KeyValue = _o_.ReadBeanKey(_t_, Zeze.Util.Id128.class, Zeze.Util.Id128::readFrom, Zeze.Util.Id128::new); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -225,12 +216,6 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
         _p_.add("KeyValue");
         getKeyValue().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(ExternalKeyDefaults.class))
-            return;
-        _r_.register(meta_KeyValue);
     }
 
     @Override

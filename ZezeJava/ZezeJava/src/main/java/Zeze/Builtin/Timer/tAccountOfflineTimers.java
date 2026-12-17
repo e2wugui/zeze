@@ -28,11 +28,6 @@ public final class tAccountOfflineTimers extends TableX<Zeze.Builtin.Timer.BAcco
         return Zeze.Builtin.Timer.BOfflineTimers.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.Timer.BOfflineTimers.registerLogs(_r_);
-    }
-
     public static final int VAR_OfflineTimers = 1;
 
     @Override

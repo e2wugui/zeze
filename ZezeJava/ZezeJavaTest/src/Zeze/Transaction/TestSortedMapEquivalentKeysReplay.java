@@ -1,37 +1,30 @@
 package Zeze.Transaction;
 
-import Zeze.Transaction.Collections.LogSortedMapDelta;
-
 import static java.util.Objects.requireNonNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogSortedMap1;
 import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.LogSortedMapDelta;
 import Zeze.Transaction.Collections.Map2DeltaTestSupport;
 import Zeze.Transaction.Collections.PSortedMap1;
 import Zeze.Transaction.Collections.PSortedMap2;
-import Zeze.Transaction.Collections.SortedMap1Meta;
-import Zeze.Transaction.Collections.SortedMap2Meta;
-import Zeze.Transaction.Logs.LogLongValue;
 import demo.Module1.BValue;
 import demo.ModuleGTable.Bean1;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 @Fast
 public class TestSortedMapEquivalentKeysReplay {
 	private static PSortedMap2<String, BValue> newCaseInsensitiveBeanMap() {
 		var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
-		// Seed the comparator through the write-log base; no wire payload is used as a write intent.
 		Map2DeltaTestSupport.initSortedMap(map, org.pcollections.TreePMap.empty(String.CASE_INSENSITIVE_ORDER));
 		return map;
 	}
@@ -46,18 +39,14 @@ public class TestSortedMapEquivalentKeysReplay {
 	@SuppressWarnings("unchecked")
 	public void removalWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		var meta = SortedMap1Meta.get(BigDecimal.class, Integer.class);
-		LogRegistry.register(batch -> batch.register(meta));
 		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.0"), 10);
 		assertEquals(10, log.remove(new BigDecimal("1.00")));
 		log.commit();
 
 		var input = encode(log);
-		var decoded = new LogSortedMap1<BigDecimal, Integer>(1, null, leader.getMap().comparator(), meta, null);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, input);
 		var follower = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		follower.followerApply(decoded);
+		follower.applyDelta(input);
 		assertTrue(input.isEmpty());
 		assertTrue(leader.isEmpty());
 		assertTrue(follower.isEmpty(), "Replay must preserve deletion of the equivalent key");
@@ -67,18 +56,14 @@ public class TestSortedMapEquivalentKeysReplay {
 	@SuppressWarnings("unchecked")
 	public void latestReplacementWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		var meta = SortedMap1Meta.get(BigDecimal.class, Integer.class);
-		LogRegistry.register(batch -> batch.register(meta));
 		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.00"), 10);
 		assertEquals(10, log.put(new BigDecimal("1.0"), 20));
 		log.commit();
 
 		var input = encode(log);
-		var decoded = new LogSortedMap1<BigDecimal, Integer>(1, null, leader.getMap().comparator(), meta, null);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, input);
 		var follower = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		follower.followerApply(decoded);
+		follower.applyDelta(input);
 		assertTrue(input.isEmpty());
 		assertEquals(1, follower.size());
 		assertEquals(20, leader.get(new BigDecimal("1")));
@@ -91,17 +76,13 @@ public class TestSortedMapEquivalentKeysReplay {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
 		leader.put(new BigDecimal("1.0"), 10);
 		var follower = leader.copy();
-		var meta = SortedMap1Meta.get(BigDecimal.class, Integer.class);
-		LogRegistry.register(batch -> batch.register(meta));
 		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		assertEquals(10, log.remove(new BigDecimal("1.00")));
 		log.put(new BigDecimal("1.000"), 20);
 		log.commit();
 
 		var input = encode(log);
-		var decoded = new LogSortedMap1<BigDecimal, Integer>(1, null, leader.getMap().comparator(), meta, null);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, input);
-		follower.followerApply(decoded);
+		follower.applyDelta(input);
 		assertTrue(input.isEmpty());
 		assertEquals(1, follower.size());
 		assertEquals(20, follower.get(new BigDecimal("1")));
@@ -111,8 +92,6 @@ public class TestSortedMapEquivalentKeysReplay {
 	@SuppressWarnings("unchecked")
 	public void nestedRemovalWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		var meta = SortedMap1Meta.get(BigDecimal.class, Integer.class);
-		LogRegistry.register(batch -> batch.register(meta));
 		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.0"), 10);
 		Map2TestSupport.attach(leader);
@@ -124,10 +103,8 @@ public class TestSortedMapEquivalentKeysReplay {
 		log.commit();
 
 		var input = encode(log);
-		var decoded = new LogSortedMap1<BigDecimal, Integer>(1, null, leader.getMap().comparator(), meta, null);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, input);
 		var follower = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		follower.followerApply(decoded);
+		follower.applyDelta(input);
 		assertTrue(input.isEmpty());
 		assertTrue(leader.isEmpty());
 		assertTrue(follower.isEmpty(), "Merged savepoint must preserve deletion of the equivalent key");
@@ -136,8 +113,6 @@ public class TestSortedMapEquivalentKeysReplay {
 	@Test
 	public void beanRemovalWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap2<BigDecimal, Bean1>(BigDecimal.class, Bean1.class);
-		var meta = SortedMap2Meta.get(BigDecimal.class, Bean1.class);
-		LogRegistry.register(batch -> batch.register(meta));
 		var bean = new Bean1();
 		bean.setIntVar(10);
 		leader.put(new BigDecimal("1.0"), bean);
@@ -146,11 +121,9 @@ public class TestSortedMapEquivalentKeysReplay {
 		assertTrue(log.getModified().containsKey(new BigDecimal("1.000")), "tombstone 键等价（比较器折叠）必须命中");
 
 		var input = encode(log);
-		var decoded = new LogSortedMap2<BigDecimal, Bean1>(1, null, leader.getMap().comparator(), meta, null);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, input);
 		var follower = new PSortedMap2<BigDecimal, Bean1>(BigDecimal.class, Bean1.class);
 		follower.put(new BigDecimal("1.0"), new Bean1());
-		follower.followerApply(decoded);
+		follower.applyDelta(input);
 		assertTrue(input.isEmpty());
 		assertTrue(leader.isEmpty());
 		assertTrue(follower.isEmpty(), "Bean map replay must preserve deletion of the equivalent key");
@@ -188,21 +161,13 @@ public class TestSortedMapEquivalentKeysReplay {
 		assertSame(change, log.getChangedWithKey().get(equivalentKey),
 			"原位修改索引须使用底层映射的键等价关系");
 
-		var input = encode(log);
-		@SuppressWarnings("unchecked")
-		var decoded = Map2TestSupport.wireLog(follower);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, input);
-		assertTrue(input.isEmpty());
-		assertEquals(1, decoded.getChangedWithKey().size());
-		var changed = requireNonNull(decoded.getChangedWithKey().get(equivalentKey));
-		var valueLog = (LogLongValue)requireNonNull(requireNonNull(changed.getVariables()).get(2));
-		assertEquals(7, valueLog.value);
 		var followerValue = follower.get(equivalentKey);
-		follower.followerApply(decoded);
+		var input = encode(log);
+		follower.applyDelta(input);
+		assertTrue(input.isEmpty());
 		assertSame(followerValue, follower.get(equivalentKey), "回放须原位编辑已有 Bean");
 		assertEquals(value.getLong2(), requireNonNull(followerValue).getLong2());
 		assertEquals(1, follower.size());
-
 		assertTrue(log.getModified().isEmpty(), "原位编辑的编码不得改变为完整替换");
 	}
 
@@ -227,10 +192,9 @@ public class TestSortedMapEquivalentKeysReplay {
 			else
 				assertTrue(modified == null || modified.isEmpty(), "恢复旧值不得留下中间输入的替换日志");
 			log.commit();
-			@SuppressWarnings("unchecked")
-			var decoded = (LogSortedMap1<BigDecimal, Integer>)follower.createLogBean(null);
-			decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, encode(log));
-			follower.followerApply(decoded);
+			var wire = encode(log);
+			follower.applyDelta(wire);
+			assertTrue(wire.isEmpty());
 			assertEquals(leader.get(new BigDecimal("1")), follower.get(new BigDecimal("1")));
 		}
 	}
@@ -250,10 +214,9 @@ public class TestSortedMapEquivalentKeysReplay {
 		log.put("BETA", 3);
 		assertEquals(1, log.getValue().size());
 		log.commit();
-		@SuppressWarnings("unchecked")
-		var decoded = (LogSortedMap1<String, Integer>)valueCopy.createLogBean(null);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, encode(log));
-		valueCopy.followerApply(decoded);
+		var wire = encode(log);
+		valueCopy.applyDelta(wire);
+		assertTrue(wire.isEmpty());
 		assertEquals(values.get("beta"), valueCopy.get("beta"));
 		values.clear();
 		assertSame(String.CASE_INSENSITIVE_ORDER, values.comparator());

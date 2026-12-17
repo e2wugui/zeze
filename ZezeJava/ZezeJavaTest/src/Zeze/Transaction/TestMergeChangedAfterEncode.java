@@ -87,15 +87,11 @@ public class TestMergeChangedAfterEncode {
 
 				var mapFollower = new PMap2<Long, BSimple>(Long.class, BSimple.class);
 				mapFollower.put(1L, bean(5));
-				var replay = Map2TestSupport.wireLog(mapFollower);
-				replay = Zeze.Transaction.Map2TestSupport.decode(replay, encode(mapLog));
-				mapFollower.followerApply(replay);
+				Map2TestSupport.apply(mapFollower, mapLog);
 				assertEquals(42, requireNonNull(mapFollower.get(1L)).getInt_1());
 				var sortedFollower = new PSortedMap2<Integer, BSimple>(Integer.class, BSimple.class);
 				sortedFollower.put(1, bean(5));
-				var sortedReplay = Map2TestSupport.wireLog(sortedFollower);
-				sortedReplay = Zeze.Transaction.Map2TestSupport.decode(sortedReplay, encode(sortedLog));
-				sortedFollower.followerApply(sortedReplay);
+				Map2TestSupport.apply(sortedFollower, sortedLog);
 				assertEquals(42, requireNonNull(sortedFollower.get(1)).getInt_1());
 				notified.incrementAndGet();
 			});

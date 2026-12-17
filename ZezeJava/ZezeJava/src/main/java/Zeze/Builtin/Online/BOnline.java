@@ -32,9 +32,6 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         __zeze_map_key__ = _v_;
     }
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Builtin.Online.BLink> meta_Link
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Builtin.Online.BLink.class);
-
     private static final java.lang.invoke.VarHandle vh_Link;
     private static final java.lang.invoke.VarHandle vh_LoginVersion;
     private static final java.lang.invoke.VarHandle vh_ReliableNotifyIndex;
@@ -76,7 +73,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_Link, meta_Link, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_Link, _v_));
     }
 
     @Override
@@ -484,23 +481,17 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Link = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Builtin.Online.BLink>)_v_).value; break;
-                case 2: _LoginVersion = _v_.longValue(); break;
-                case 3: _ReliableNotifyMark.followerApply(_v_); break;
-                case 4: _ReliableNotifyIndex = _v_.longValue(); break;
-                case 5: _ReliableNotifyConfirmIndex = _v_.longValue(); break;
-                case 6: _ServerId = _v_.intValue(); break;
-                case 7: _LogoutVersion = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Link = _o_.ReadBeanKey(_t_, Zeze.Builtin.Online.BLink.class, Zeze.Builtin.Online.BLink::readFrom, Zeze.Builtin.Online.BLink::new); return true;
+        case 2: _LoginVersion = _o_.ReadLong(_t_); return true;
+        case 3: _ReliableNotifyMark.applyFramedDelta(_t_, _o_); return true;
+        case 4: _ReliableNotifyIndex = _o_.ReadLong(_t_); return true;
+        case 5: _ReliableNotifyConfirmIndex = _o_.ReadLong(_t_); return true;
+        case 6: _ServerId = _o_.ReadInt(_t_); return true;
+        case 7: _LogoutVersion = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -533,13 +524,6 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _s_.appendLong(_pn_ + "ReliableNotifyConfirmIndex", getReliableNotifyConfirmIndex());
         _s_.appendInt(_pn_ + "ServerId", getServerId());
         _s_.appendLong(_pn_ + "LogoutVersion", getLogoutVersion());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BOnline.class))
-            return;
-        _r_.register(meta1_ReliableNotifyMark);
-        _r_.register(meta_Link);
     }
 
     @Override

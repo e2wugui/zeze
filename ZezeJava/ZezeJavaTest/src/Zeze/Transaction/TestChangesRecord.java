@@ -1,7 +1,6 @@
 package Zeze.Transaction;
 
 import static java.util.Objects.requireNonNull;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -37,85 +36,68 @@ public class TestChangesRecord {
 	}
 
 	@Test
-	public void emptyAndSingleRootEditsRoundTrip() {
+	public void emptyAndSingleRootEditsApplyInPlace() {
+		var table = new tflush();
 		for (boolean hasRoot : new boolean[]{false, true}) {
 			var input = edit(hasRoot ? rootLog(7) : null);
-			var expected = input.Copy();
-			var record = new Changes.Record(new tflush());
-			record.decode(input);
-			assertEquals(Changes.Record.Edit, record.getState());
-			assertTrue(input.isEmpty());
-			assertNull(record.getValue());
-			if (hasRoot)
-				assertEquals(7, requireNonNull(record.getVariableLog(1)).intValue());
-			else
-				assertNull(record.getLogBean());
-			var output = ByteBuffer.Allocate();
-			record.encode(output);
-			assertArrayEquals(expected, output.Copy());
-
 			var target = new BValue();
 			((Bean)target).version(12);
-			assertSame(target, record.apply(target));
+			assertSame(target, table.applyChange(target, input));
+			assertTrue(input.isEmpty());
 			assertEquals(hasRoot ? 7 : 0, target.getInt_1());
 			assertEquals(12, target.version());
 		}
 	}
 
 	@Test
-	public void decodingAnotherStateDropsPreviousValueAndRoot() {
-		var record = new Changes.Record(new tflush());
+	public void putEditRemoveStatesApplyCorrectly() {
+		var table = new tflush();
 		var value = new BValue();
 		value.setInt_1(3);
 		var put = ByteBuffer.Allocate();
 		put.WriteUInt(Changes.Record.Put);
 		value.encode(put);
-		record.decode(put);
-		assertEquals(3, ((BValue)requireNonNull(record.getValue())).getInt_1());
+		var current = table.applyChange(null, put);
+		assertTrue(put.isEmpty());
+		assertEquals(3, requireNonNull(current).getInt_1());
 
-		record.decode(edit(rootLog(7)));
-		assertNull(record.getValue());
-		assertEquals(7, requireNonNull(record.getVariableLog(1)).intValue());
-		record.decode(edit(null));
-		assertNull(record.getLogBean());
+		var editInput = edit(rootLog(7));
+		assertSame(current, table.applyChange(current, editInput));
+		assertTrue(editInput.isEmpty());
+		assertEquals(7, current.getInt_1());
 
-		record.decode(edit(rootLog(9)));
+		var emptyEdit = edit(null);
+		assertSame(current, table.applyChange(current, emptyEdit));
+		assertTrue(emptyEdit.isEmpty());
+		assertEquals(7, current.getInt_1());
+
 		var remove = ByteBuffer.Allocate();
 		remove.WriteUInt(Changes.Record.Remove);
-		record.decode(remove);
-		assertEquals(Changes.Record.Remove, record.getState());
-		assertNull(record.getLogBean());
-		assertNull(record.getValue());
+		assertNull(table.applyChange(current, remove));
+		assertTrue(remove.isEmpty());
 	}
 
 	@Test
-	public void applyRequiresSuccessfulDecodeEvenWhenReusingARecord() {
-		var record = new Changes.Record(new tflush());
+	public void applyRejectsMalformedInputsAndInvalidTargets() {
+		var table = new tflush();
 		var previous = new BValue();
-		assertThrows(IllegalStateException.class, () -> record.apply(previous));
-
-		var remove = ByteBuffer.Allocate();
-		remove.WriteUInt(Changes.Record.Remove);
-		record.decode(ByteBuffer.Wrap(remove.Copy()));
-		assertNull(record.apply(previous));
 
 		var malformedEdit = ByteBuffer.Allocate();
 		malformedEdit.WriteUInt(Changes.Record.Edit);
 		malformedEdit.WriteUInt(2);
-		assertThrows(IllegalArgumentException.class, () -> record.decode(malformedEdit));
-		assertThrows(IllegalStateException.class, () -> record.apply(previous));
+		assertThrows(IllegalArgumentException.class, () -> table.applyChange(previous, malformedEdit));
 
-		record.decode(ByteBuffer.Wrap(remove.Copy()));
-		assertThrows(RuntimeException.class, () -> record.decode(ByteBuffer.Allocate()));
-		assertThrows(IllegalStateException.class, () -> record.apply(previous));
+		assertThrows(RuntimeException.class, () -> table.applyChange(previous, ByteBuffer.Allocate()));
 
 		var unknownChange = ByteBuffer.Allocate();
 		unknownChange.WriteUInt(Changes.Record.Edit + 1);
-		assertThrows(IllegalArgumentException.class, () -> record.decode(unknownChange));
-		assertThrows(IllegalStateException.class, () -> record.apply(previous));
+		assertThrows(IllegalArgumentException.class, () -> table.applyChange(previous, unknownChange));
 
-		record.decode(remove);
-		assertNull(record.apply(previous));
+		assertThrows(IllegalStateException.class, () -> table.applyChange(null, edit(rootLog(1))));
+
+		var managed = new BValue();
+		Map2TestSupport.attach(managed);
+		assertThrows(IllegalArgumentException.class, () -> table.applyChange(managed, edit(rootLog(1))));
 	}
 
 	@Test
@@ -132,20 +114,20 @@ public class TestChangesRecord {
 					return;
 				var encoded = ByteBuffer.Allocate();
 				record.encode(encoded);
-				var decoded = new Changes.Record(table);
-				decoded.decode(encoded);
-				assertTrue(encoded.isEmpty());
 				assertSame(fresh, record.getValue());
 				if (phase.get() == 1) {
 					assertEquals(Changes.Record.Put, record.getState());
 					assertNull(record.getLogBean());
-					assertEquals(30, ((BValue)requireNonNull(decoded.getValue())).getInt_1());
+					var applied = table.applyChange(null, encoded);
+					assertTrue(encoded.isEmpty());
+					assertEquals(30, requireNonNull(applied).getInt_1());
 				} else {
 					assertEquals(Changes.Record.Edit, record.getState());
 					assertSame(fresh, requireNonNull(record.getLogBean()).getThis());
 					var follower = new BValue();
 					follower.setInt_1(30);
-					follower.followerApply(requireNonNull(decoded.getLogBean()));
+					assertSame(follower, table.applyChange(follower, encoded));
+					assertTrue(encoded.isEmpty());
 					assertEquals(40, follower.getInt_1());
 				}
 				callbacks.incrementAndGet();

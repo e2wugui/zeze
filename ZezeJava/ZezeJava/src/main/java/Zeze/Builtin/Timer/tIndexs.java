@@ -28,11 +28,6 @@ public final class tIndexs extends TableX<String, Zeze.Builtin.Timer.BIndex>
         return Zeze.Builtin.Timer.BIndex.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.Timer.BIndex.registerLogs(_r_);
-    }
-
     public static final int VAR_ServerId = 1;
     public static final int VAR_NodeId = 2;
     public static final int VAR_SerialId = 3;

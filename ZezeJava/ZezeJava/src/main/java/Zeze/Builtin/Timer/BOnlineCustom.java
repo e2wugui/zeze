@@ -12,7 +12,7 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
 
     private final Zeze.Transaction.DynamicBean _CustomData;
     private static final Zeze.Transaction.DynamicField dynamicField_CustomData
-            = Zeze.Transaction.DynamicField.declare(BOnlineCustom.class, TYPEID, 1, Zeze.Component.Timer::getOnlineSpecialTypeIdFromBean, Zeze.Component.Timer::createOnlineBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(1, Zeze.Component.Timer::getOnlineSpecialTypeIdFromBean, Zeze.Component.Timer::createOnlineBeanFromSpecialTypeId);
 
     public static Zeze.Transaction.DynamicBean newDynamicBean_CustomData() {
         return new Zeze.Transaction.DynamicBean(dynamicField_CustomData);
@@ -178,17 +178,11 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
         _CustomData.initRootInfoWithRedo(_r_, this);
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _CustomData.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _CustomData.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -202,12 +196,6 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "CustomData", Zeze.Serialize.Helper.encodeJson(_CustomData));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BOnlineCustom.class))
-            return;
-        _r_.register(dynamicField_CustomData);
     }
 
     @Override

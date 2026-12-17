@@ -144,9 +144,4 @@ public abstract class Table {
 	public abstract Class<? extends Comparable<?>> getKeyClass();
 
 	public abstract Class<? extends Bean> getValueClass();
-
-	/** 表键由 decodeKey 读取。动态表只需根据值类型收集增量日志。 */
-	public void registerLogs(LogRegistration registration) {
-		registration.includeBean(getValueClass());
-	}
 }

@@ -27,11 +27,6 @@ public final class tValueIdToNodeId extends TableX<Zeze.Builtin.Collections.Link
         return Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeId.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeId.registerLogs(_r_);
-    }
-
     public static final int VAR_NodeId = 1;
     public static final int VAR_SerialNo = 2;
 

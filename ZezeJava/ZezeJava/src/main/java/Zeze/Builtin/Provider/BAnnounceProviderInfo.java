@@ -417,22 +417,16 @@ public final class BAnnounceProviderInfo extends Zeze.Transaction.Bean implement
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ServiceNamePrefix = _v_.stringValue(); break;
-                case 2: _ServiceIdentity = _v_.stringValue(); break;
-                case 3: _ProviderDirectIp = _v_.stringValue(); break;
-                case 4: _ProviderDirectPort = _v_.intValue(); break;
-                case 5: _AppVersion = _v_.longValue(); break;
-                case 6: _DisableChoice = _v_.booleanValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ServiceNamePrefix = _o_.ReadString(_t_); return true;
+        case 2: _ServiceIdentity = _o_.ReadString(_t_); return true;
+        case 3: _ProviderDirectIp = _o_.ReadString(_t_); return true;
+        case 4: _ProviderDirectPort = _o_.ReadInt(_t_); return true;
+        case 5: _AppVersion = _o_.ReadLong(_t_); return true;
+        case 6: _DisableChoice = _o_.ReadBool(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -462,11 +456,6 @@ public final class BAnnounceProviderInfo extends Zeze.Transaction.Bean implement
         _s_.appendInt(_pn_ + "ProviderDirectPort", getProviderDirectPort());
         _s_.appendLong(_pn_ + "AppVersion", getAppVersion());
         _s_.appendBoolean(_pn_ + "DisableChoice", isDisableChoice());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BAnnounceProviderInfo.class))
-            return;
     }
 
     @Override

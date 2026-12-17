@@ -11,7 +11,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> _Amounts;
     private static final Zeze.Transaction.DynamicField dynamicField_Amounts
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 1, Order::getSpecialTypeIdFromBean_1, Order::createBeanFromSpecialTypeId_1);
+            = Zeze.Transaction.DynamicField.declare(1, Order::getSpecialTypeIdFromBean_1, Order::createBeanFromSpecialTypeId_1);
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1_Amounts
             = Zeze.Transaction.Collections.List2Meta.createDynamic(dynamicField_Amounts);
 
@@ -38,7 +38,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> _Quantities;
     private static final Zeze.Transaction.DynamicField dynamicField_Quantities
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 2, Order::getSpecialTypeIdFromBean_2, Order::createBeanFromSpecialTypeId_2);
+            = Zeze.Transaction.DynamicField.declare(2, Order::getSpecialTypeIdFromBean_2, Order::createBeanFromSpecialTypeId_2);
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1_Quantities
             = Zeze.Transaction.Collections.List2Meta.createDynamic(dynamicField_Quantities);
 
@@ -65,7 +65,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> _Lines;
     private static final Zeze.Transaction.DynamicField dynamicField_Lines
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 3, Order::getSpecialTypeIdFromBean_3, Order::createBeanFromSpecialTypeId_3);
+            = Zeze.Transaction.DynamicField.declare(3, Order::getSpecialTypeIdFromBean_3, Order::createBeanFromSpecialTypeId_3);
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1_Lines
             = Zeze.Transaction.Collections.List2Meta.createDynamic(dynamicField_Lines);
 
@@ -92,7 +92,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> _AmountGrid;
     private static final Zeze.Transaction.DynamicField dynamicField_AmountGrid
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 4, Order::getSpecialTypeIdFromBean_4, Order::createBeanFromSpecialTypeId_4);
+            = Zeze.Transaction.DynamicField.declare(4, Order::getSpecialTypeIdFromBean_4, Order::createBeanFromSpecialTypeId_4);
     private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> factory_AmountGrid
             = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicField_AmountGrid);
 
@@ -119,7 +119,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> _QuantityGrid;
     private static final Zeze.Transaction.DynamicField dynamicField_QuantityGrid
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 5, Order::getSpecialTypeIdFromBean_5, Order::createBeanFromSpecialTypeId_5);
+            = Zeze.Transaction.DynamicField.declare(5, Order::getSpecialTypeIdFromBean_5, Order::createBeanFromSpecialTypeId_5);
     private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> factory_QuantityGrid
             = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicField_QuantityGrid);
 
@@ -146,7 +146,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.DynamicBean _DirectAmount;
     private static final Zeze.Transaction.DynamicField dynamicField_DirectAmount
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 6, Order::getSpecialTypeIdFromBean_6, Order::createBeanFromSpecialTypeId_6);
+            = Zeze.Transaction.DynamicField.declare(6, Order::getSpecialTypeIdFromBean_6, Order::createBeanFromSpecialTypeId_6);
 
     public static final long DynamicTypeId_DirectAmount_dynamicred_Demo_Amount = 7L;
 
@@ -173,7 +173,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.DynamicBean _DirectQuantity;
     private static final Zeze.Transaction.DynamicField dynamicField_DirectQuantity
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 7, Order::getSpecialTypeIdFromBean_7, Order::createBeanFromSpecialTypeId_7);
+            = Zeze.Transaction.DynamicField.declare(7, Order::getSpecialTypeIdFromBean_7, Order::createBeanFromSpecialTypeId_7);
 
     public static final long DynamicTypeId_DirectQuantity_dynamicred_Demo_Quantity = 7L;
 
@@ -200,7 +200,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PMap2<Integer, Zeze.Transaction.DynamicBean> _QuantityMap;
     private static final Zeze.Transaction.DynamicField dynamicField_QuantityMap
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 8, Order::getSpecialTypeIdFromBean_8, Order::createBeanFromSpecialTypeId_8);
+            = Zeze.Transaction.DynamicField.declare(8, Order::getSpecialTypeIdFromBean_8, Order::createBeanFromSpecialTypeId_8);
     private static final Zeze.Transaction.Collections.Map2Meta<Integer, Zeze.Transaction.DynamicBean> meta2_QuantityMap
             = Zeze.Transaction.Collections.Map2Meta.createDynamic(Integer.class, dynamicField_QuantityMap);
 
@@ -227,7 +227,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PSortedMap2<Integer, Zeze.Transaction.DynamicBean> _AmountSorted;
     private static final Zeze.Transaction.DynamicField dynamicField_AmountSorted
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 9, Order::getSpecialTypeIdFromBean_9, Order::createBeanFromSpecialTypeId_9);
+            = Zeze.Transaction.DynamicField.declare(9, Order::getSpecialTypeIdFromBean_9, Order::createBeanFromSpecialTypeId_9);
     private static final Zeze.Transaction.Collections.SortedMap2Meta<Integer, Zeze.Transaction.DynamicBean> meta2_AmountSorted
             = Zeze.Transaction.Collections.SortedMap2Meta.createDynamic(Integer.class, dynamicField_AmountSorted);
 
@@ -254,7 +254,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> _QuantityGridSource;
     private static final Zeze.Transaction.DynamicField dynamicField_QuantityGridSource
-            = Zeze.Transaction.DynamicField.declare(Order.class, TYPEID, 10, Order::getSpecialTypeIdFromBean_10, Order::createBeanFromSpecialTypeId_10);
+            = Zeze.Transaction.DynamicField.declare(10, Order::getSpecialTypeIdFromBean_10, Order::createBeanFromSpecialTypeId_10);
     private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> factory_QuantityGridSource
             = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicField_QuantityGridSource);
 
@@ -997,26 +997,20 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Amounts.followerApply(_v_); break;
-                case 2: _Quantities.followerApply(_v_); break;
-                case 3: _Lines.followerApply(_v_); break;
-                case 4: _AmountGrid.getPMap2().followerApply(_v_); break;
-                case 5: _QuantityGrid.getPMap2().followerApply(_v_); break;
-                case 6: _DirectAmount.followerApply(_v_); break;
-                case 7: _DirectQuantity.followerApply(_v_); break;
-                case 8: _QuantityMap.followerApply(_v_); break;
-                case 9: _AmountSorted.followerApply(_v_); break;
-                case 10: _QuantityGridSource.getPMap2().followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Amounts.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Quantities.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Lines.applyFramedDelta(_t_, _o_); return true;
+        case 4: _AmountGrid.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        case 5: _QuantityGrid.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        case 6: _DirectAmount.applyFramedDelta(_t_, _o_); return true;
+        case 7: _DirectQuantity.applyFramedDelta(_t_, _o_); return true;
+        case 8: _QuantityMap.applyFramedDelta(_t_, _o_); return true;
+        case 9: _AmountSorted.applyFramedDelta(_t_, _o_); return true;
+        case 10: _QuantityGridSource.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -1048,24 +1042,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         _s_.appendString(_pn_ + "QuantityMap", Zeze.Serialize.Helper.encodeJson(_QuantityMap));
         _s_.appendString(_pn_ + "AmountSorted", Zeze.Serialize.Helper.encodeJson(_AmountSorted));
         _s_.appendString(_pn_ + "QuantityGridSource", Zeze.Serialize.Helper.encodeJson(_QuantityGridSource));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(Order.class))
-            return;
-        _r_.register(dynamicField_Amounts);
-        _r_.register(dynamicField_Quantities);
-        _r_.register(dynamicField_Lines);
-        _r_.register(dynamicField_AmountGrid);
-        _r_.register(dynamicField_QuantityGrid);
-        _r_.register(dynamicField_DirectAmount);
-        _r_.register(dynamicField_DirectQuantity);
-        _r_.register(dynamicField_QuantityMap);
-        _r_.register(dynamicField_AmountSorted);
-        _r_.register(dynamicField_QuantityGridSource);
-        dynamicred.Demo.Amount.registerLogs(_r_);
-        dynamicred.Demo.Line.registerLogs(_r_);
-        dynamicred.Demo.Quantity.registerLogs(_r_);
     }
 
     @Override

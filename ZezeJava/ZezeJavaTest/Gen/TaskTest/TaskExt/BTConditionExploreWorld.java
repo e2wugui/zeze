@@ -207,18 +207,12 @@ public final class BTConditionExploreWorld extends Zeze.Transaction.Bean impleme
         return true;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _exploreRate = _v_.doubleValue(); break;
-                case 2: _finished = _v_.booleanValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _exploreRate = _o_.ReadDouble(_t_); return true;
+        case 2: _finished = _o_.ReadBool(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -234,11 +228,6 @@ public final class BTConditionExploreWorld extends Zeze.Transaction.Bean impleme
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendDouble(_pn_ + "exploreRate", getExploreRate());
         _s_.appendBoolean(_pn_ + "finished", isFinished());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BTConditionExploreWorld.class))
-            return;
     }
 
     @Override

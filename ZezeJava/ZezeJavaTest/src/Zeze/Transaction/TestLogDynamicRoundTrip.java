@@ -7,20 +7,17 @@ import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestLogDynamicRoundTrip {
-	static {
-		LogRegistry.register(BValue::registerLogs);
-	}
-
 	@Test
-	public void testValueRoundTrip() {
+	public void testValueReplaceApplyDelta() {
 		var parent = new BValue();
 		var dynamic = BValue.newDynamicBean_Dynamic14();
 		dynamic.initRootInfo(newRootInfo(), parent);
@@ -29,55 +26,58 @@ public class TestLogDynamicRoundTrip {
 		var log = new LogDynamic(parent, 14, dynamic);
 		log.setValue(BValue.DynamicTypeId_Dynamic14_demo_Bean1, value);
 
-		assertRoundTrip(log);
+		var target = BValue.newDynamicBean_Dynamic14();
+		var bb = ByteBuffer.Wrap(encode(log));
+		target.applyDelta(bb);
+		assertTrue(bb.isEmpty());
+		assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Bean1, target.getTypeId());
+		assertEquals(42, assertInstanceOf(demo.Bean1.class, target.getBean()).getV1());
 	}
 
 	@Test
-	public void usesTypeIdForFieldAndTagForNestedLog() {
+	public void testEditApplyDeltaAndTypeMismatchGuard() {
 		var parent = new BValue();
 		var dynamic = BValue.newDynamicBean_Dynamic14();
-		var log = new LogDynamic(parent, 14, dynamic);
-		log.setValue(BValue.DynamicTypeId_Dynamic14_demo_Bean1, new demo.Bean1());
-
-		var parentLog = new LogBean(0, parent);
-		parentLog.getVariablesOrNew().put(14, log);
-		var fieldBytes = ByteBuffer.Wrap(encode(parentLog));
-		assertEquals(1, fieldBytes.ReadUInt());
-		assertEquals(Bean.hash32("Zeze.Transaction.LogDynamic"), fieldBytes.ReadInt4());
-		assertRoundTrip(parentLog);
-
-		var nestedBytes = ByteBuffer.Allocate();
-		LogBean.encodeLogBean(nestedBytes, log);
-		assertEquals(1, nestedBytes.Bytes[nestedBytes.ReadIndex]);
-		assertArrayEquals(encode(log), encode(LogBean.decodeLogBean(nestedBytes)));
-	}
-
-	@Test
-	public void testLogBeanRoundTrip() {
-		var parent = new BValue();
-		var dynamic = BValue.newDynamicBean_Dynamic14();
-		var inner = new BValue();
-		dynamic.bean = inner;
+		var inner = new demo.Bean1();
+		dynamic.setBean(inner);
 		dynamic.initRootInfo(newRootInfo(), parent);
 		var log = new LogDynamic(parent, 14, dynamic);
 		var innerLog = new LogBean(0, inner);
-		innerLog.getVariablesOrNew().put(2, Map2TestSupport.longLog(2, 7));
+		innerLog.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 77));
 		log.addChild(dynamic, innerLog);
+		var bytes = encode(log);
 
-		assertRoundTrip(log);
+		var target = BValue.newDynamicBean_Dynamic14();
+		target.setBean(new demo.Bean1());
+		var bb = ByteBuffer.Wrap(bytes);
+		target.applyDelta(bb);
+		assertTrue(bb.isEmpty());
+		assertEquals(77, assertInstanceOf(demo.Bean1.class, target.getBean()).getV1());
+
+		// 目标 DynamicBean 当前类型与增量中记录的 expectedTypeId 不一致时必须立即报错，不得静默套用字段。
+		var mismatched = BValue.newDynamicBean_Dynamic14();
+		assertThrows(IllegalStateException.class, () -> mismatched.applyDelta(ByteBuffer.Wrap(bytes)));
 	}
 
 	@Test
-	public void testEmptyRoundTrip() {
+	public void testEmptyApplyDeltaIsNoOp() {
 		var parent = new BValue();
 		var dynamic = BValue.newDynamicBean_Dynamic14();
 		dynamic.initRootInfo(newRootInfo(), parent);
 
-		assertRoundTrip(new LogDynamic(parent, 14, dynamic));
+		var target = BValue.newDynamicBean_Dynamic14();
+		var bean = new demo.Bean1();
+		bean.setV1(9);
+		target.setBean(bean);
+		var bb = ByteBuffer.Wrap(encode(new LogDynamic(parent, 14, dynamic)));
+		target.applyDelta(bb);
+		assertTrue(bb.isEmpty());
+		assertSame(bean, target.getBean());
+		assertEquals(9, bean.getV1());
 	}
 
 	@Test
-	public void testDecodedCollectionElementRoundTrip() {
+	public void testCollectionElementReplaceApplyDelta() {
 		var parent = new BValue();
 		var dynamic = parent.getList43().createValue();
 		parent.getList43().add(dynamic);
@@ -87,18 +87,11 @@ public class TestLogDynamicRoundTrip {
 		var log = new LogDynamic(parent.getList43(), dynamic.variableId(), dynamic);
 		log.setValue(BValue.getSpecialTypeIdFromBean_43(value), value);
 
-		assertRoundTrip(log);
-	}
-
-	@Test
-	public void testDecodedLogIsPayloadOnly() {
-		var parent = new BValue();
-		var dynamic = BValue.newDynamicBean_Dynamic14();
-		dynamic.initRootInfo(newRootInfo(), parent);
-		var source = new LogDynamic(parent, 14, dynamic);
-		var decoded = LogRegistry.decode(source.getTypeId(), 14, ByteBuffer.Wrap(encode(source)));
-
-		assertFalse(decoded instanceof TransactionLog);
+		var target = parent.getList43().createValue();
+		var bb = ByteBuffer.Wrap(encode(log));
+		target.applyDelta(bb);
+		assertTrue(bb.isEmpty());
+		assertEquals(43, assertInstanceOf(BSimple.class, target.getBean()).getInt_1());
 	}
 
 	@Test
@@ -107,7 +100,6 @@ public class TestLogDynamicRoundTrip {
 		var dynamic = BValue.newDynamicBean_Dynamic14();
 		dynamic.initRootInfo(newRootInfo(), parent);
 
-		// 直接传 null，验证构造器能拒绝绕过静态检查的调用。
 		assertThrows(NullPointerException.class, () -> new LogDynamic(null, 14, dynamic));
 		assertThrows(NullPointerException.class, () -> new LogDynamic(parent, 14, null));
 	}
@@ -140,13 +132,6 @@ public class TestLogDynamicRoundTrip {
 		} finally {
 			Transaction.destroy();
 		}
-	}
-
-	private static void assertRoundTrip(Log source) {
-		var first = encode(source);
-		var decoded = LogRegistry.decode(source.getTypeId(), source.getVariableId(), ByteBuffer.Wrap(first));
-		var second = encode(decoded);
-		assertArrayEquals(first, second);
 	}
 
 	private static byte[] encode(Log log) {

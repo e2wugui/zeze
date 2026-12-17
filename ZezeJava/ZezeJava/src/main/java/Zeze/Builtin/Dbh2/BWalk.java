@@ -461,23 +461,17 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ExclusiveStartKey = _v_.binaryValue(); break;
-                case 2: _ProposeLimit = _v_.intValue(); break;
-                case 3: _Desc = _v_.booleanValue(); break;
-                case 4: _Prefix = _v_.binaryValue(); break;
-                case 5: _VerifyBucketMeta = _v_.booleanValue(); break;
-                case 6: _ExpectedKeyFirst = _v_.binaryValue(); break;
-                case 7: _ExpectedKeyLast = _v_.binaryValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ExclusiveStartKey = _o_.ReadBinary(_t_); return true;
+        case 2: _ProposeLimit = _o_.ReadInt(_t_); return true;
+        case 3: _Desc = _o_.ReadBool(_t_); return true;
+        case 4: _Prefix = _o_.ReadBinary(_t_); return true;
+        case 5: _VerifyBucketMeta = _o_.ReadBool(_t_); return true;
+        case 6: _ExpectedKeyFirst = _o_.ReadBinary(_t_); return true;
+        case 7: _ExpectedKeyLast = _o_.ReadBinary(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -515,11 +509,6 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _s_.appendBoolean(_pn_ + "VerifyBucketMeta", isVerifyBucketMeta());
         _s_.appendBinary(_pn_ + "ExpectedKeyFirst", getExpectedKeyFirst());
         _s_.appendBinary(_pn_ + "ExpectedKeyLast", getExpectedKeyLast());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BWalk.class))
-            return;
     }
 
     @Override

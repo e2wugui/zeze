@@ -2,7 +2,6 @@ package Zeze.Transaction.Collections;
 
 import java.util.HashMap;
 
-import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
@@ -30,11 +29,5 @@ public class LogMap2<K, V extends Bean> extends LogMap2Base<K, V, Map2Meta<K, V>
 	@Override
 	public final HashMap<K, LogBean> getChangedWithKey() {
 		return (HashMap<K, LogBean>)super.getChangedWithKey();
-	}
-
-	public static <K, V extends Bean> LogMap2<K, V> decode(int varId, Map2Meta<K, V> meta, IByteBuffer bb) {
-		var log = new LogMap2<>(varId, null, meta, null);
-		log.read(bb);
-		return log;
 	}
 }

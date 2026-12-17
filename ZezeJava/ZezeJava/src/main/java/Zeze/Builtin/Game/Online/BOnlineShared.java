@@ -16,7 +16,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
     private long _LogoutVersion; // 登录和下线前会赋值为LoginVersion
     private final Zeze.Transaction.DynamicBean _UserData;
     private static final Zeze.Transaction.DynamicField dynamicField_UserData
-            = Zeze.Transaction.DynamicField.declare(BOnlineShared.class, TYPEID, 5, Zeze.Game.Online::getSpecialTypeIdFromBean, Zeze.Game.Online::createBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(5, Zeze.Game.Online::getSpecialTypeIdFromBean, Zeze.Game.Online::createBeanFromSpecialTypeId);
 
     public static Zeze.Transaction.DynamicBean newDynamicBean_UserData() {
         return new Zeze.Transaction.DynamicBean(dynamicField_UserData);
@@ -29,9 +29,6 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
     public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_5(long _t_) {
         return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
     }
-
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Builtin.Game.Online.BLink> meta_Link
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Builtin.Game.Online.BLink.class);
 
     private static final java.lang.invoke.VarHandle vh_Account;
     private static final java.lang.invoke.VarHandle vh_Link;
@@ -92,7 +89,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 2, vh_Link, meta_Link, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 2, vh_Link, _v_));
     }
 
     @Override
@@ -374,21 +371,15 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Account = _v_.stringValue(); break;
-                case 2: _Link = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Builtin.Game.Online.BLink>)_v_).value; break;
-                case 3: _LoginVersion = _v_.longValue(); break;
-                case 4: _LogoutVersion = _v_.longValue(); break;
-                case 5: _UserData.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Account = _o_.ReadString(_t_); return true;
+        case 2: _Link = _o_.ReadBeanKey(_t_, Zeze.Builtin.Game.Online.BLink.class, Zeze.Builtin.Game.Online.BLink::readFrom, Zeze.Builtin.Game.Online.BLink::new); return true;
+        case 3: _LoginVersion = _o_.ReadLong(_t_); return true;
+        case 4: _LogoutVersion = _o_.ReadLong(_t_); return true;
+        case 5: _UserData.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -419,13 +410,6 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
         _s_.appendLong(_pn_ + "LogoutVersion", getLogoutVersion());
         _s_.appendString(_pn_ + "UserData", Zeze.Serialize.Helper.encodeJson(_UserData));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BOnlineShared.class))
-            return;
-        _r_.register(dynamicField_UserData);
-        _r_.register(meta_Link);
     }
 
     @Override

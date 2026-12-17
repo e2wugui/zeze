@@ -28,11 +28,6 @@ public final class tSession extends TableX<Long, demo.Game.BSession>
     }
 
     @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        demo.Game.BSession.registerLogs(_r_);
-    }
-
-    @Override
     public boolean isMemory() {
         return true;
     }

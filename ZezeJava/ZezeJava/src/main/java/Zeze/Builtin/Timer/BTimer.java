@@ -13,7 +13,7 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
     private String _HandleName; // 用户实现Zeze.Component.TimerHandle接口的完整类名
     private final Zeze.Transaction.DynamicBean _TimerObj;
     private static final Zeze.Transaction.DynamicField dynamicField_TimerObj
-            = Zeze.Transaction.DynamicField.declare(BTimer.class, TYPEID, 3, BTimer::getSpecialTypeIdFromBean_3, BTimer::createBeanFromSpecialTypeId_3);
+            = Zeze.Transaction.DynamicField.declare(3, BTimer::getSpecialTypeIdFromBean_3, BTimer::createBeanFromSpecialTypeId_3);
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BCronTimer = -6995089347718168392L;
 
@@ -46,7 +46,7 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
 
     private final Zeze.Transaction.DynamicBean _CustomData;
     private static final Zeze.Transaction.DynamicField dynamicField_CustomData
-            = Zeze.Transaction.DynamicField.declare(BTimer.class, TYPEID, 4, Zeze.Component.Timer::getSpecialTypeIdFromBean, Zeze.Component.Timer::createBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(4, Zeze.Component.Timer::getSpecialTypeIdFromBean, Zeze.Component.Timer::createBeanFromSpecialTypeId);
 
     public static Zeze.Transaction.DynamicBean newDynamicBean_CustomData() {
         return new Zeze.Transaction.DynamicBean(dynamicField_CustomData);
@@ -425,21 +425,15 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _TimerName = _v_.stringValue(); break;
-                case 2: _HandleName = _v_.stringValue(); break;
-                case 3: _TimerObj.followerApply(_v_); break;
-                case 4: _CustomData.followerApply(_v_); break;
-                case 5: _ConcurrentFireSerialNo = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _TimerName = _o_.ReadString(_t_); return true;
+        case 2: _HandleName = _o_.ReadString(_t_); return true;
+        case 3: _TimerObj.applyFramedDelta(_t_, _o_); return true;
+        case 4: _CustomData.applyFramedDelta(_t_, _o_); return true;
+        case 5: _ConcurrentFireSerialNo = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -465,15 +459,6 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         _s_.appendString(_pn_ + "TimerObj", Zeze.Serialize.Helper.encodeJson(_TimerObj));
         _s_.appendString(_pn_ + "CustomData", Zeze.Serialize.Helper.encodeJson(_CustomData));
         _s_.appendLong(_pn_ + "ConcurrentFireSerialNo", getConcurrentFireSerialNo());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BTimer.class))
-            return;
-        _r_.register(dynamicField_TimerObj);
-        _r_.register(dynamicField_CustomData);
-        Zeze.Builtin.Timer.BCronTimer.registerLogs(_r_);
-        Zeze.Builtin.Timer.BSimpleTimer.registerLogs(_r_);
     }
 
     @Override

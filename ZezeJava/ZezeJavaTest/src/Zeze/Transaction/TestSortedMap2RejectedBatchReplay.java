@@ -25,7 +25,6 @@ public class TestSortedMap2RejectedBatchReplay {
 				return bb;
 			}, ByteBuffer::ReadLong, Order::new, false, null, Long.class, Order.class);
 
-			LogRegistry.registerTable(orders);
 			var capturedEdit = new AtomicReference<byte[]>();
 			orders.getChangeListenerMap().addListener((key, record) -> {
 				if (key.equals(1L) && record.getState() == Changes.Record.Edit) {
@@ -62,12 +61,9 @@ public class TestSortedMap2RejectedBatchReplay {
 
 			assertTrue(destination.isEmpty());
 			assertEquals(51, amount(requireNonNull(orders.selectCopy(1L))).getAmount());
-			var decoded = new Changes.Record(orders);
 			var bytes = ByteBuffer.Wrap(requireNonNull(capturedEdit.get(), "missing source Edit"));
-			decoded.decode(bytes);
+			orders.applyChange(follower, bytes);
 			assertTrue(bytes.isEmpty());
-			assertEquals(Changes.Record.Edit, decoded.getState());
-			follower.followerApply(requireNonNull(decoded.getLogBean()));
 			assertEquals(51, amount(follower).getAmount(), "the source entry edit must survive replay");
 			assertEquals(1, requireNonNull(sourceItem.get()).mapKey());
 		} finally {

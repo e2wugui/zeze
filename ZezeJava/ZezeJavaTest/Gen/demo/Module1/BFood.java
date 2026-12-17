@@ -11,7 +11,7 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
 
     private final Zeze.Transaction.DynamicBean _Subclass;
     private static final Zeze.Transaction.DynamicField dynamicField_Subclass
-            = Zeze.Transaction.DynamicField.declare(BFood.class, TYPEID, 14, BFood::getSpecialTypeIdFromBean_14, BFood::createBeanFromSpecialTypeId_14);
+            = Zeze.Transaction.DynamicField.declare(14, BFood::getSpecialTypeIdFromBean_14, BFood::createBeanFromSpecialTypeId_14);
 
     public static final long DynamicTypeId_Subclass_demo_Bean1 = 1L;
 
@@ -240,17 +240,11 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 14: _Subclass.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 14: _Subclass.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -264,14 +258,6 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "Subclass", Zeze.Serialize.Helper.encodeJson(_Subclass));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BFood.class))
-            return;
-        _r_.register(dynamicField_Subclass);
-        demo.Bean1.registerLogs(_r_);
-        demo.Module1.BSimple.registerLogs(_r_);
     }
 
     @Override

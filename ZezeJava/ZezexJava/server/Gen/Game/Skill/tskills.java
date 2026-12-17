@@ -27,11 +27,6 @@ public final class tskills extends TableX<Long, Game.Skill.BSkills>
         return Game.Skill.BSkills.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Game.Skill.BSkills.registerLogs(_r_);
-    }
-
     public static final int VAR_Skills = 1;
 
     @Override

@@ -10,7 +10,7 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
-/** 可编解码的 PSortedMap1 变更日志载荷，独立于事务状态。 */
+/** PSortedMap1 变更日志载荷：用于同进程监听与增量编码。 */
 public class LogSortedMap1<K extends Comparable<K>, V> extends LogBean {
 	protected final SortedMap1Meta<K, V> meta;
 	private final @Nullable Comparator<? super K> comparator;
@@ -26,13 +26,13 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogBean {
 	}
 
 	@Override
-	public int getTypeId() {
-		return meta.logTypeId;
+	public int wireType() {
+		return IByteBuffer.BYTES;
 	}
 
 	@Override
-	public String getTypeName() {
-		return meta.name;
+	public boolean isFramedDelta() {
+		return true;
 	}
 
 	public final Map<K, @Nullable V> getModified() {
@@ -44,7 +44,6 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogBean {
 		Map<K, @Nullable V> m = modified != null ? modified : Collections.emptyMap();
 		var keyEncoder = meta.keyEncoder;
 		var valueEncoder = meta.valueCodec.encoder;
-		// 分替换段与删除段两遍编码，保持线格式兼容。
 		int replacedCount = 0;
 		for (var e : m.entrySet())
 			if (e.getValue() != null)
@@ -62,27 +61,5 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogBean {
 		for (var e : m.entrySet())
 			if (e.getValue() == null)
 				keyEncoder.accept(bb, e.getKey());
-	}
-
-	private void read(IByteBuffer bb) {
-		var keyDecoder = meta.keyDecoder;
-		var valueDecoder = meta.valueCodec.decoder;
-		var m = getModified();
-		for (int i = bb.ReadUIntPositive(); i > 0; --i)
-			m.put(keyDecoder.apply(bb), valueDecoder.apply(bb));
-
-		for (int i = bb.ReadUIntPositive(); i > 0; --i)
-			m.put(keyDecoder.apply(bb), null);
-	}
-
-	public static <K extends Comparable<K>, V> LogSortedMap1<K, V> decode(int varId, SortedMap1Meta<K, V> meta, IByteBuffer bb) {
-		return decode(varId, meta, null, bb);
-	}
-
-	public static <K extends Comparable<K>, V> LogSortedMap1<K, V> decode(
-			int varId, SortedMap1Meta<K, V> meta, @Nullable Comparator<? super K> comparator, IByteBuffer bb) {
-		var log = new LogSortedMap1<>(varId, null, comparator, meta, null);
-		log.read(bb);
-		return log;
 	}
 }

@@ -32,13 +32,10 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             = Zeze.Transaction.Collections.Map2Meta.get(Long.class, demo.Module2.BValue.class);
 
     private final Zeze.Transaction.Collections.CollOne<demo.Module1.BSimple> _bean12; // simple
-    private static final Zeze.Transaction.Collections.LogOneMeta<demo.Module1.BSimple> meta1_bean12
-            = Zeze.Transaction.Collections.LogOneMeta.get(demo.Module1.BSimple.class);
-
     private byte _byte13; // com aa
     private final Zeze.Transaction.DynamicBean _dynamic14;
     private static final Zeze.Transaction.DynamicField dynamicField_dynamic14
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 14, BValue::getSpecialTypeIdFromBean_14, BValue::createBeanFromSpecialTypeId_14);
+            = Zeze.Transaction.DynamicField.declare(14, BValue::getSpecialTypeIdFromBean_14, BValue::createBeanFromSpecialTypeId_14);
 
     public static final long DynamicTypeId_Dynamic14_demo_Bean1 = 1L;
 
@@ -91,7 +88,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private Zeze.Serialize.Quaternion _quaternion;
     private final Zeze.Transaction.DynamicBean _dynamic23;
     private static final Zeze.Transaction.DynamicField dynamicField_dynamic23
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 23, demo.Module1.ModuleModule1::getSpecialTypeIdFromBean, demo.Module1.ModuleModule1::createBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(23, demo.Module1.ModuleModule1::getSpecialTypeIdFromBean, demo.Module1.ModuleModule1::createBeanFromSpecialTypeId);
 
     public static Zeze.Transaction.DynamicBean newDynamicBean_Dynamic23() {
         return new Zeze.Transaction.DynamicBean(dynamicField_dynamic23);
@@ -115,7 +112,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.Collections.PMap2<demo.Module1.Key, Zeze.Transaction.DynamicBean> _map26;
     private static final Zeze.Transaction.DynamicField dynamicField_map26
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 26, BValue::getSpecialTypeIdFromBean_26, BValue::createBeanFromSpecialTypeId_26);
+            = Zeze.Transaction.DynamicField.declare(26, BValue::getSpecialTypeIdFromBean_26, BValue::createBeanFromSpecialTypeId_26);
     private static final Zeze.Transaction.Collections.Map2Meta<demo.Module1.Key, Zeze.Transaction.DynamicBean> meta2_map26
             = Zeze.Transaction.Collections.Map2Meta.createDynamic(demo.Module1.Key.class, dynamicField_map26);
 
@@ -142,7 +139,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.DynamicBean _dynamic27;
     private static final Zeze.Transaction.DynamicField dynamicField_dynamic27
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 27, BValue::getSpecialTypeIdFromBean_27, BValue::createBeanFromSpecialTypeId_27);
+            = Zeze.Transaction.DynamicField.declare(27, BValue::getSpecialTypeIdFromBean_27, BValue::createBeanFromSpecialTypeId_27);
 
     public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
 
@@ -226,7 +223,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> _list43;
     private static final Zeze.Transaction.DynamicField dynamicField_list43
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 43, BValue::getSpecialTypeIdFromBean_43, BValue::createBeanFromSpecialTypeId_43);
+            = Zeze.Transaction.DynamicField.declare(43, BValue::getSpecialTypeIdFromBean_43, BValue::createBeanFromSpecialTypeId_43);
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1_list43
             = Zeze.Transaction.Collections.List2Meta.createDynamic(dynamicField_list43);
 
@@ -278,9 +275,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     public void mapKey(Object _v_) {
         __zeze_map_key__ = _v_;
     }
-
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<demo.Module1.Key> meta_key28
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(demo.Module1.Key.class);
 
     private static final java.lang.invoke.VarHandle vh_int_1;
     private static final java.lang.invoke.VarHandle vh_long2;
@@ -829,7 +823,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 28, vh_key28, meta_key28, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 28, vh_key28, _v_));
     }
 
     public Zeze.Transaction.Collections.PList1<Float> getArray29() {
@@ -1115,7 +1109,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _set10.variableId(10);
         _map11 = new Zeze.Transaction.Collections.PMap2<>(meta2_map11);
         _map11.variableId(11);
-        _bean12 = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BSimple(), meta1_bean12);
+        _bean12 = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BSimple(), demo.Module1.BSimple::new);
         _bean12.variableId(12);
         _dynamic14 = newDynamicBean_Dynamic14();
         _map15 = new Zeze.Transaction.Collections.PMap1<>(meta2_map15);
@@ -1197,7 +1191,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _set10.variableId(10);
         _map11 = new Zeze.Transaction.Collections.PMap2<>(meta2_map11);
         _map11.variableId(11);
-        _bean12 = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BSimple(), meta1_bean12);
+        _bean12 = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BSimple(), demo.Module1.BSimple::new);
         _bean12.variableId(12);
         _byte13 = _byte13_;
         _dynamic14 = newDynamicBean_Dynamic14();
@@ -3386,65 +3380,59 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _int_1 = _v_.intValue(); break;
-                case 2: _long2 = _v_.longValue(); break;
-                case 3: _string3 = _v_.stringValue(); break;
-                case 4: _bool4 = _v_.booleanValue(); break;
-                case 5: _short5 = _v_.shortValue(); break;
-                case 6: _float6 = _v_.floatValue(); break;
-                case 7: _double7 = _v_.doubleValue(); break;
-                case 8: _bytes8 = _v_.binaryValue(); break;
-                case 9: _list9.followerApply(_v_); break;
-                case 10: _set10.followerApply(_v_); break;
-                case 11: _map11.followerApply(_v_); break;
-                case 12: _bean12.followerApply(_v_); break;
-                case 13: _byte13 = _v_.byteValue(); break;
-                case 14: _dynamic14.followerApply(_v_); break;
-                case 15: _map15.followerApply(_v_); break;
-                case 16: _map16.followerApply(_v_); break;
-                case 17: _vector2 = _v_.vector2Value(); break;
-                case 18: _vector2Int = _v_.vector2IntValue(); break;
-                case 19: _vector3 = _v_.vector3Value(); break;
-                case 20: _vector3Int = _v_.vector3IntValue(); break;
-                case 21: _vector4 = _v_.vector4Value(); break;
-                case 22: _quaternion = _v_.quaternionValue(); break;
-                case 23: _dynamic23.followerApply(_v_); break;
-                case 24: _listVector2Int.followerApply(_v_); break;
-                case 25: _map25.followerApply(_v_); break;
-                case 26: _map26.followerApply(_v_); break;
-                case 27: _dynamic27.followerApply(_v_); break;
-                case 28: _key28 = ((Zeze.Transaction.Logs.LogBeanKeyValue<demo.Module1.Key>)_v_).value; break;
-                case 29: _array29.followerApply(_v_); break;
-                case 30: _list30.followerApply(_v_); break;
-                case 31: _list31.followerApply(_v_); break;
-                case 32: _list32.followerApply(_v_); break;
-                case 33: _list33.followerApply(_v_); break;
-                case 34: _list34.followerApply(_v_); break;
-                case 35: _list35.followerApply(_v_); break;
-                case 36: _list36.followerApply(_v_); break;
-                case 37: _list37.followerApply(_v_); break;
-                case 38: _set38.followerApply(_v_); break;
-                case 39: _set39.followerApply(_v_); break;
-                case 40: _map40.followerApply(_v_); break;
-                case 41: _map41.followerApply(_v_); break;
-                case 42: _map42Recursive.followerApply(_v_); break;
-                case 43: _list43.followerApply(_v_); break;
-                case 44: _jsonObject = _v_.stringValue(); break;
-                case 45: _jsonArray = _v_.stringValue(); break;
-                case 46: _relationalMappingAlter = _v_.longValue(); break;
-                case 47: _sortedmap1.followerApply(_v_); break;
-                case 48: _sortedmap2.followerApply(_v_); break;
-                case 99: _LongList.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _int_1 = _o_.ReadInt(_t_); return true;
+        case 2: _long2 = _o_.ReadLong(_t_); return true;
+        case 3: _string3 = _o_.ReadString(_t_); return true;
+        case 4: _bool4 = _o_.ReadBool(_t_); return true;
+        case 5: _short5 = _o_.ReadShort(_t_); return true;
+        case 6: _float6 = _o_.ReadFloat(_t_); return true;
+        case 7: _double7 = _o_.ReadDouble(_t_); return true;
+        case 8: _bytes8 = _o_.ReadBinary(_t_); return true;
+        case 9: _list9.applyFramedDelta(_t_, _o_); return true;
+        case 10: _set10.applyFramedDelta(_t_, _o_); return true;
+        case 11: _map11.applyFramedDelta(_t_, _o_); return true;
+        case 12: _bean12.applyFramedDelta(_t_, _o_); return true;
+        case 13: _byte13 = _o_.ReadByte(_t_); return true;
+        case 14: _dynamic14.applyFramedDelta(_t_, _o_); return true;
+        case 15: _map15.applyFramedDelta(_t_, _o_); return true;
+        case 16: _map16.applyFramedDelta(_t_, _o_); return true;
+        case 17: _vector2 = _o_.ReadVector2(_t_); return true;
+        case 18: _vector2Int = _o_.ReadVector2Int(_t_); return true;
+        case 19: _vector3 = _o_.ReadVector3(_t_); return true;
+        case 20: _vector3Int = _o_.ReadVector3Int(_t_); return true;
+        case 21: _vector4 = _o_.ReadVector4(_t_); return true;
+        case 22: _quaternion = _o_.ReadQuaternion(_t_); return true;
+        case 23: _dynamic23.applyFramedDelta(_t_, _o_); return true;
+        case 24: _listVector2Int.applyFramedDelta(_t_, _o_); return true;
+        case 25: _map25.applyFramedDelta(_t_, _o_); return true;
+        case 26: _map26.applyFramedDelta(_t_, _o_); return true;
+        case 27: _dynamic27.applyFramedDelta(_t_, _o_); return true;
+        case 28: _key28 = _o_.ReadBeanKey(_t_, demo.Module1.Key.class, demo.Module1.Key::readFrom, demo.Module1.Key::new); return true;
+        case 29: _array29.applyFramedDelta(_t_, _o_); return true;
+        case 30: _list30.applyFramedDelta(_t_, _o_); return true;
+        case 31: _list31.applyFramedDelta(_t_, _o_); return true;
+        case 32: _list32.applyFramedDelta(_t_, _o_); return true;
+        case 33: _list33.applyFramedDelta(_t_, _o_); return true;
+        case 34: _list34.applyFramedDelta(_t_, _o_); return true;
+        case 35: _list35.applyFramedDelta(_t_, _o_); return true;
+        case 36: _list36.applyFramedDelta(_t_, _o_); return true;
+        case 37: _list37.applyFramedDelta(_t_, _o_); return true;
+        case 38: _set38.applyFramedDelta(_t_, _o_); return true;
+        case 39: _set39.applyFramedDelta(_t_, _o_); return true;
+        case 40: _map40.applyFramedDelta(_t_, _o_); return true;
+        case 41: _map41.applyFramedDelta(_t_, _o_); return true;
+        case 42: _map42Recursive.applyFramedDelta(_t_, _o_); return true;
+        case 43: _list43.applyFramedDelta(_t_, _o_); return true;
+        case 44: _jsonObject = _o_.ReadString(_t_); return true;
+        case 45: _jsonArray = _o_.ReadString(_t_); return true;
+        case 46: _relationalMappingAlter = _o_.ReadLong(_t_); return true;
+        case 47: _sortedmap1.applyFramedDelta(_t_, _o_); return true;
+        case 48: _sortedmap2.applyFramedDelta(_t_, _o_); return true;
+        case 99: _LongList.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -3600,40 +3588,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _s_.appendString(_pn_ + "sortedmap2", Zeze.Serialize.Helper.encodeJson(_sortedmap2));
         _s_.appendLong(_pn_ + "version", getVersion());
         _s_.appendString(_pn_ + "LongList", Zeze.Serialize.Helper.encodeJson(_LongList));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BValue.class))
-            return;
-        _r_.register(meta1_list9);
-        _r_.register(meta1_set10);
-        _r_.register(meta2_map11);
-        _r_.register(dynamicField_dynamic14);
-        _r_.register(meta2_map15);
-        _r_.register(meta2_map16);
-        _r_.register(dynamicField_dynamic23);
-        _r_.register(meta1_listVector2Int);
-        _r_.register(dynamicField_map26);
-        _r_.register(dynamicField_dynamic27);
-        _r_.register(meta1_array29);
-        _r_.register(meta1_list30);
-        _r_.register(meta1_list31);
-        _r_.register(meta1_list33);
-        _r_.register(meta1_list34);
-        _r_.register(meta1_list35);
-        _r_.register(meta1_list37);
-        _r_.register(meta1_set39);
-        _r_.register(meta2_map40);
-        _r_.register(meta2_map41);
-        _r_.register(meta2_map42Recursive);
-        _r_.register(dynamicField_list43);
-        _r_.register(meta2_sortedmap1);
-        _r_.register(meta2_sortedmap2);
-        _r_.register(meta_key28);
-        demo.Bean1.registerLogs(_r_);
-        demo.Module1.BItem.registerLogs(_r_);
-        demo.Module1.BSimple.registerLogs(_r_);
-        demo.Module2.BValue.registerLogs(_r_);
     }
 
     @Override

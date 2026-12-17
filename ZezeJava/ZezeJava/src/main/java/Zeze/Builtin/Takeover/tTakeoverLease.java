@@ -28,11 +28,6 @@ public final class tTakeoverLease extends TableX<Integer, Zeze.Builtin.Takeover.
         return Zeze.Builtin.Takeover.BTakeoverLease.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.Takeover.BTakeoverLease.registerLogs(_r_);
-    }
-
     public static final int VAR_Epoch = 1;
     public static final int VAR_ExpireAt = 2;
 

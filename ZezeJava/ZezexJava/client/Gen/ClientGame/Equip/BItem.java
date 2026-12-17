@@ -13,7 +13,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     private int _Number;
     private final Zeze.Transaction.DynamicBean _Extra;
     private static final Zeze.Transaction.DynamicField dynamicField_Extra
-            = Zeze.Transaction.DynamicField.declare(BItem.class, TYPEID, 3, BItem::getSpecialTypeIdFromBean_3, BItem::createBeanFromSpecialTypeId_3);
+            = Zeze.Transaction.DynamicField.declare(3, BItem::getSpecialTypeIdFromBean_3, BItem::createBeanFromSpecialTypeId_3);
 
     public static final long DynamicTypeId_Extra_ClientGame_Item_BHorseExtra = -6414823809446200925L;
 
@@ -346,19 +346,13 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Id = _v_.intValue(); break;
-                case 2: _Number = _v_.intValue(); break;
-                case 3: _Extra.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Id = _o_.ReadInt(_t_); return true;
+        case 2: _Number = _o_.ReadInt(_t_); return true;
+        case 3: _Extra.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -376,15 +370,6 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _s_.appendInt(_pn_ + "Id", getId());
         _s_.appendInt(_pn_ + "Number", getNumber());
         _s_.appendString(_pn_ + "Extra", Zeze.Serialize.Helper.encodeJson(_Extra));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BItem.class))
-            return;
-        _r_.register(dynamicField_Extra);
-        ClientGame.Equip.BEquipExtra.registerLogs(_r_);
-        ClientGame.Item.BFoodExtra.registerLogs(_r_);
-        ClientGame.Item.BHorseExtra.registerLogs(_r_);
     }
 
     @Override

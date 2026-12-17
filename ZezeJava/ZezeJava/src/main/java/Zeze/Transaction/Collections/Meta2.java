@@ -10,16 +10,14 @@ import Zeze.Transaction.Bean;
 import Zeze.Transaction.DynamicBean;
 
 /**
- * 键值日志的公共元数据，保存日志身份、键值类型和键编解码器。
+ * 键值集合的公共元数据，保存键值类型和键编解码器。
  * <ul>
  *   <li>{@link Map1Meta} 和 {@link SortedMap1Meta} 提供非 Bean 值的编解码。</li>
- *   <li>{@link Map2Meta} 和 {@link SortedMap2Meta} 通过 {@link BeanValueMapMeta} 共用 Bean 工厂和动态字段绑定。</li>
+ *   <li>{@link Map2Meta} 和 {@link SortedMap2Meta} 通过 {@link BeanValueMapMeta} 共用 Bean 构造工厂和动态字段。</li>
  *   <li>GTable 外层的值是行 Bean，因此使用 {@link Map2Meta}。行内按单元格的值类型选 Map1 或 Map2。</li>
  * </ul>
  */
-public sealed abstract class Meta2<K, V> implements LogMeta permits Map1Meta, SortedMap1Meta, BeanValueMapMeta {
-	public final int logTypeId;
-	public final String name;
+public sealed abstract class Meta2<K, V> permits Map1Meta, SortedMap1Meta, BeanValueMapMeta {
 	public final Class<?> keyClass;
 	public final Class<?> valueClass;
 	public final int keyEncodeType;
@@ -27,14 +25,7 @@ public sealed abstract class Meta2<K, V> implements LogMeta permits Map1Meta, So
 	public final Function<IByteBuffer, K> keyDecoder;
 	public final SerializeHelper.ObjectIntFunction<IByteBuffer, K> keyDecoderWithType;
 
-	Meta2(String headStr, long headHash, Class<K> keyClass, Class<V> valueClass) {
-		this(Bean.hashLog(headHash, keyClass, valueClass),
-			headStr + Meta1.boxedName(keyClass) + ',' + Meta1.boxedName(valueClass), keyClass, valueClass);
-	}
-
-	Meta2(int logTypeId, String name, Class<K> keyClass, Class<?> valueClass) {
-		this.logTypeId = logTypeId;
-		this.name = name;
+	Meta2(Class<K> keyClass, Class<?> valueClass) {
 		this.keyClass = keyClass;
 		this.valueClass = valueClass;
 		var keyCodec = SerializeHelper.createCodec(keyClass);
@@ -44,17 +35,7 @@ public sealed abstract class Meta2<K, V> implements LogMeta permits Map1Meta, So
 		keyDecoderWithType = keyCodec.decoderWithType;
 	}
 
-	@Override
-	public final int logTypeId() {
-		return logTypeId;
-	}
-
-	@Override
-	public final String logTypeName() {
-		return name;
-	}
-
-	// Bean 的 equals 与 hashCode 语义不一致，会破坏日志的键查找。须在写入缓存前拒绝。
+	// Bean 的 equals 与 hashCode 语义不一致，会破坏键查找。须在写入缓存前拒绝。
 	static void checkNonBeanKey(String family, Class<?> keyClass) {
 		if (Bean.class.isAssignableFrom(keyClass))
 			throw new IllegalArgumentException(

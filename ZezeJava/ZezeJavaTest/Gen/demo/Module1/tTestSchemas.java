@@ -27,11 +27,6 @@ public final class tTestSchemas extends TableX<Long, demo.Module1.BTestSchemas>
         return demo.Module1.BTestSchemas.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        demo.Module1.BTestSchemas.registerLogs(_r_);
-    }
-
     public static final int VAR_Var1 = 1;
     public static final int VAR_Var2 = 2;
 

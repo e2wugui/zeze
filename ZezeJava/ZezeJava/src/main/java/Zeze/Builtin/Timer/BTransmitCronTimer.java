@@ -11,9 +11,6 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
 
     private String _TimerId;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Timer.BCronTimer> _CronTimer;
-    private static final Zeze.Transaction.Collections.LogOneMeta<Zeze.Builtin.Timer.BCronTimer> meta1_CronTimer
-            = Zeze.Transaction.Collections.LogOneMeta.get(Zeze.Builtin.Timer.BCronTimer.class);
-
     private String _HandleClass;
     private String _CustomClass;
     private Zeze.Net.Binary _CustomBean;
@@ -162,7 +159,7 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
     @SuppressWarnings("deprecation")
     public BTransmitCronTimer() {
         _TimerId = "";
-        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Timer.BCronTimer(), meta1_CronTimer);
+        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Timer.BCronTimer(), Zeze.Builtin.Timer.BCronTimer::new);
         _CronTimer.variableId(2);
         _HandleClass = "";
         _CustomClass = "";
@@ -174,7 +171,7 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
         if (_TimerId_ == null)
             _TimerId_ = "";
         _TimerId = _TimerId_;
-        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Timer.BCronTimer(), meta1_CronTimer);
+        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Timer.BCronTimer(), Zeze.Builtin.Timer.BCronTimer::new);
         _CronTimer.variableId(2);
         if (_HandleClass_ == null)
             _HandleClass_ = "";
@@ -411,22 +408,16 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _TimerId = _v_.stringValue(); break;
-                case 2: _CronTimer.followerApply(_v_); break;
-                case 3: _HandleClass = _v_.stringValue(); break;
-                case 4: _CustomClass = _v_.stringValue(); break;
-                case 5: _CustomBean = _v_.binaryValue(); break;
-                case 6: _LoginVersion = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _TimerId = _o_.ReadString(_t_); return true;
+        case 2: _CronTimer.applyFramedDelta(_t_, _o_); return true;
+        case 3: _HandleClass = _o_.ReadString(_t_); return true;
+        case 4: _CustomClass = _o_.ReadString(_t_); return true;
+        case 5: _CustomBean = _o_.ReadBinary(_t_); return true;
+        case 6: _LoginVersion = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -463,12 +454,6 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
         _s_.appendString(_pn_ + "CustomClass", getCustomClass());
         _s_.appendBinary(_pn_ + "CustomBean", getCustomBean());
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BTransmitCronTimer.class))
-            return;
-        Zeze.Builtin.Timer.BCronTimer.registerLogs(_r_);
     }
 
     @Override

@@ -3,12 +3,13 @@ package Zeze.Transaction.Collections;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.Record;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
@@ -18,12 +19,11 @@ import org.jspecify.annotations.Nullable;
 /** 单值 Bean 容器：普通 bean 字段的宿主，受管后修改经 LogOne 记账。 */
 public final class CollOne<V extends Bean> extends Collection {
 	V value;
-	// 按声明类预建的 meta，与读端日志工厂注册对称。
-	final LogOneMeta<V> meta;
+	final Supplier<V> valueFactory;
 
-	public CollOne(V value, LogOneMeta<V> meta) {
-		this.value = value;
-		this.meta = meta;
+	public CollOne(V value, Supplier<V> valueFactory) {
+		this.value = Objects.requireNonNull(value, "value");
+		this.valueFactory = Objects.requireNonNull(valueFactory, "valueFactory");
 	}
 
 	public V getValue() {
@@ -108,20 +108,30 @@ public final class CollOne<V extends Bean> extends Collection {
 	}
 
 	@Override
-	public void followerApply(Log _log) {
-		//noinspection unchecked
-		var log = (LogOneValue<V>)_log;
-		if (log.value != null) {
-			log.value.initRootInfo(rootInfo, this);
-			value = log.value;
-		} else if (log.logBean != null)
-			value.followerApply(log.logBean);
+	public void applyDelta(IByteBuffer bb) {
+		int op = bb.ReadByte();
+		switch (op) {
+		case LogOne.OP_EMPTY:
+			return;
+		case LogOne.OP_REPLACE: {
+			V next = Objects.requireNonNull(valueFactory.get(), "CollOne valueFactory returned null");
+			next.decode(bb);
+			next.initRootInfo(rootInfo, this);
+			value = next;
+			return;
+		}
+		case LogOne.OP_EDIT:
+			value.applyDelta(bb);
+			return;
+		default:
+			throw new IllegalStateException("unknown CollOne delta op=" + op);
+		}
 	}
 
 	@Override
 	public CollOne<V> copy() {
 		//noinspection unchecked
-		return new CollOne<>((V)getValue().copy(), meta);
+		return new CollOne<>((V)getValue().copy(), valueFactory);
 	}
 
 	@Override

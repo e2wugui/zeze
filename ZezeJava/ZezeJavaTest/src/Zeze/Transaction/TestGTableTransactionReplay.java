@@ -44,17 +44,14 @@ public class TestGTableTransactionReplay {
         app.addTable("", new tGTable());
         app.addTable("", new tGTable2());
         app.start();
-        LogRegistry.registerTables(app);
         return app;
     }
 
-    private static Changes.Record decode(Table table, Changes.Record source) {
+    private static <V extends Bean> void applyRecord(TableX<?, V> table, V target, Changes.Record source) {
         var encoded = ByteBuffer.Allocate();
         source.encode(encoded);
-        var decoded = new Changes.Record(table);
-        decoded.decode(encoded);
+        assertSame(target, table.applyChange(target, encoded));
         assertTrue(encoded.isEmpty());
-        return decoded;
     }
 
     @Test
@@ -92,7 +89,7 @@ public class TestGTableTransactionReplay {
                 assertNull(inner.getModified().get(12));
                 var target = requireNonNull(scalarFollower.get());
                 var oldRow = target.getGTable().getPMap2().get(1);
-                target.followerApply(requireNonNull(decode(scalarTable, record).getLogBean()));
+                applyRecord(scalarTable, target, record);
                 assertSame(oldRow, target.getGTable().getPMap2().get(1));
                 assertEquals(Set.of(1, 3), target.getGTable().rowKeySet());
                 assertEquals(Set.of(11, 13), target.getGTable().row(1).keySet());
@@ -114,7 +111,7 @@ public class TestGTableTransactionReplay {
                 var target = requireNonNull(beanFollower.get());
                 var oldRow = target.getGTable().getPMap2().get(1);
                 var oldCell = requireNonNull(target.getGTable().get(1, 11));
-                target.followerApply(requireNonNull(decode(beanTable, record).getLogBean()));
+                applyRecord(beanTable, target, record);
                 assertSame(oldRow, target.getGTable().getPMap2().get(1));
                 assertSame(oldCell, target.getGTable().get(1, 11));
                 assertEquals(Set.of(1, 3), target.getGTable().rowKeySet());

@@ -1,11 +1,14 @@
 package Zeze.Serialize;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.HashMap;
 
-import Zeze.Transaction.Logs.LogQuaternionValue;
-import Zeze.Transaction.Logs.LogVector3IntValue;
-import Zeze.Transaction.Logs.LogVector3Value;
-import Zeze.Transaction.Logs.LogVector4Value;
+import Zeze.Transaction.EmptyBean;
+import Zeze.Transaction.Logs.LogQuaternion;
+import Zeze.Transaction.Logs.LogVector3;
+import Zeze.Transaction.Logs.LogVector3Int;
+import Zeze.Transaction.Logs.LogVector4;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
@@ -156,36 +159,43 @@ public class TestVectorNarrowing {
 		}
 	}
 
+	@SuppressWarnings("unused")
+	private static final class Holder {
+		Vector3 v3;
+		Vector3Int v3i;
+		Vector4 v4;
+		Quaternion q;
+	}
+
+	private static VarHandle vh(String name, Class<?> type) {
+		try {
+			return MethodHandles.lookup().findVarHandle(Holder.class, name, type);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
+	}
+
 	@Test
 	public void testLogVectorNarrowingReturnsExactType() {
-		var bb3 = ByteBuffer.Allocate();
-		bb3.WriteVector3(new Vector3(1.5f, 2.5f, 3.5f));
-		var logV3 = LogVector3Value.decode(1, bb3);
+		var bean = new EmptyBean();
+		var logV3 = new LogVector3(bean, 1, vh("v3", Vector3.class), new Vector3(1.5f, 2.5f, 3.5f));
 		assertExactVector2(logV3.vector2Value(), 1.5f, 2.5f);
 		assertExactVector2Int(logV3.vector2IntValue(), 1, 2);
 
-		var bb3Zero = ByteBuffer.Allocate();
-		bb3Zero.WriteVector3(new Vector3(0, 0, 9.0f));
-		var logV3Zero = LogVector3Value.decode(1, bb3Zero);
+		var logV3Zero = new LogVector3(bean, 1, vh("v3", Vector3.class), new Vector3(0, 0, 9.0f));
 		assertTrue(logV3Zero.vector2Value().isZero());
 		assertTrue(logV3Zero.vector2IntValue().isZero());
 
-		var bb3i = ByteBuffer.Allocate();
-		bb3i.WriteVector3Int(new Vector3Int(4, 5, 6));
-		var logV3i = LogVector3IntValue.decode(2, bb3i);
+		var logV3i = new LogVector3Int(bean, 2, vh("v3i", Vector3Int.class), new Vector3Int(4, 5, 6));
 		assertExactVector2(logV3i.vector2Value(), 4.0f, 5.0f);
 		assertExactVector2Int(logV3i.vector2IntValue(), 4, 5);
 
-		var bb4 = ByteBuffer.Allocate();
-		bb4.WriteVector4(new Vector4(1.0f, 2.0f, 3.0f, 4.0f));
-		var logV4 = LogVector4Value.decode(3, bb4);
+		var logV4 = new LogVector4(bean, 3, vh("v4", Vector4.class), new Vector4(1.0f, 2.0f, 3.0f, 4.0f));
 		assertExactVector2(logV4.vector2Value(), 1.0f, 2.0f);
 		assertExactVector2Int(logV4.vector2IntValue(), 1, 2);
 		assertExactVector3(logV4.vector3Value(), 1.0f, 2.0f, 3.0f);
 
-		var bbq = ByteBuffer.Allocate();
-		bbq.WriteQuaternion(new Quaternion(1.0f, 2.0f, 3.0f, 4.0f));
-		var logQ = LogQuaternionValue.decode(4, bbq);
+		var logQ = new LogQuaternion(bean, 4, vh("q", Quaternion.class), new Quaternion(1.0f, 2.0f, 3.0f, 4.0f));
 		assertExactVector2(logQ.vector2Value(), 1.0f, 2.0f);
 		assertExactVector2Int(logQ.vector2IntValue(), 1, 2);
 		assertExactVector3(logQ.vector3Value(), 1.0f, 2.0f, 3.0f);

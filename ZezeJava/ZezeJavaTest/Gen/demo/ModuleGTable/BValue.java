@@ -19,7 +19,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> _gTable3;
     private static final Zeze.Transaction.DynamicField dynamicField_gTable3
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 3, BValue::getSpecialTypeIdFromBean_3, BValue::createBeanFromSpecialTypeId_3);
+            = Zeze.Transaction.DynamicField.declare(3, BValue::getSpecialTypeIdFromBean_3, BValue::createBeanFromSpecialTypeId_3);
     private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> factory_gTable3
             = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicField_gTable3);
 
@@ -46,7 +46,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.GTable.GTable2<Integer, String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> _gTable4;
     private static final Zeze.Transaction.DynamicField dynamicField_gTable4
-            = Zeze.Transaction.DynamicField.declare(BValue.class, TYPEID, 4, BValue::getSpecialTypeIdFromBean_4, BValue::createBeanFromSpecialTypeId_4);
+            = Zeze.Transaction.DynamicField.declare(4, BValue::getSpecialTypeIdFromBean_4, BValue::createBeanFromSpecialTypeId_4);
     private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> factory_gTable4
             = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, String.class, dynamicField_gTable4);
 
@@ -409,20 +409,14 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _gTable.getPMap2().followerApply(_v_); break;
-                case 2: _gTable2.getPMap2().followerApply(_v_); break;
-                case 3: _gTable3.getPMap2().followerApply(_v_); break;
-                case 4: _gTable4.getPMap2().followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _gTable.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        case 2: _gTable2.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        case 3: _gTable3.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        case 4: _gTable4.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -442,18 +436,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _s_.appendString(_pn_ + "gTable2", Zeze.Serialize.Helper.encodeJson(_gTable2));
         _s_.appendString(_pn_ + "gTable3", Zeze.Serialize.Helper.encodeJson(_gTable3));
         _s_.appendString(_pn_ + "gTable4", Zeze.Serialize.Helper.encodeJson(_gTable4));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BValue.class))
-            return;
-        _r_.register(factory_gTable.getPmapMeta());
-        _r_.register(factory_gTable.getBmapMeta());
-        _r_.register(factory_gTable2.getPmapMeta());
-        _r_.register(factory_gTable2.getBmapMeta());
-        _r_.register(dynamicField_gTable3);
-        _r_.register(dynamicField_gTable4);
-        demo.ModuleGTable.Bean1.registerLogs(_r_);
     }
 
     @Override

@@ -17,9 +17,6 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
 
     private Zeze.Builtin.Collections.Queue.BQueueNodeKey _NextNodeKey; // NodeId为0表示已到达结尾。
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Builtin.Collections.Queue.BQueueNodeKey> meta_NextNodeKey
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Builtin.Collections.Queue.BQueueNodeKey.class);
-
     private static final java.lang.invoke.VarHandle vh_NextNodeId;
     private static final java.lang.invoke.VarHandle vh_NextNodeKey;
 
@@ -82,7 +79,7 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_NextNodeKey, meta_NextNodeKey, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_NextNodeKey, _v_));
     }
 
     @SuppressWarnings("deprecation")
@@ -309,19 +306,13 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _NextNodeId = _v_.longValue(); break;
-                case 2: _Values.followerApply(_v_); break;
-                case 3: _NextNodeKey = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Builtin.Collections.Queue.BQueueNodeKey>)_v_).value; break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _NextNodeId = _o_.ReadLong(_t_); return true;
+        case 2: _Values.applyFramedDelta(_t_, _o_); return true;
+        case 3: _NextNodeKey = _o_.ReadBeanKey(_t_, Zeze.Builtin.Collections.Queue.BQueueNodeKey.class, Zeze.Builtin.Collections.Queue.BQueueNodeKey::readFrom, Zeze.Builtin.Collections.Queue.BQueueNodeKey::new); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -346,14 +337,6 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
         _p_.add("NextNodeKey");
         getNextNodeKey().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BQueueNode.class))
-            return;
-        _r_.register(meta1_Values);
-        _r_.register(meta_NextNodeKey);
-        Zeze.Builtin.Collections.Queue.BQueueNodeValue.registerLogs(_r_);
     }
 
     @Override

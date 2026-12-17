@@ -29,11 +29,6 @@ public final class Table1 extends TableX<Long, demo.Module1.BValue>
     }
 
     @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        demo.Module1.BValue.registerLogs(_r_);
-    }
-
-    @Override
     public boolean isAutoKey() {
         return true;
     }

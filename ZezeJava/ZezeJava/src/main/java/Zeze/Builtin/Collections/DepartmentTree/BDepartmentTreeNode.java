@@ -17,7 +17,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
     private String _Name;
     private final Zeze.Transaction.Collections.PMap2<String, Zeze.Transaction.DynamicBean> _Managers;
     private static final Zeze.Transaction.DynamicField dynamicField_Managers
-            = Zeze.Transaction.DynamicField.declare(BDepartmentTreeNode.class, TYPEID, 4, Zeze.Collections.DepartmentTree::getSpecialTypeIdFromBean, Zeze.Collections.DepartmentTree::createBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(4, Zeze.Collections.DepartmentTree::getSpecialTypeIdFromBean, Zeze.Collections.DepartmentTree::createBeanFromSpecialTypeId);
     private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Transaction.DynamicBean> meta2_Managers
             = Zeze.Transaction.Collections.Map2Meta.createDynamic(String.class, dynamicField_Managers);
 
@@ -35,7 +35,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
 
     private final Zeze.Transaction.DynamicBean _Data;
     private static final Zeze.Transaction.DynamicField dynamicField_Data
-            = Zeze.Transaction.DynamicField.declare(BDepartmentTreeNode.class, TYPEID, 5, Zeze.Collections.DepartmentTree::getSpecialTypeIdFromBean, Zeze.Collections.DepartmentTree::createBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(5, Zeze.Collections.DepartmentTree::getSpecialTypeIdFromBean, Zeze.Collections.DepartmentTree::createBeanFromSpecialTypeId);
 
     public static Zeze.Transaction.DynamicBean newDynamicBean_Data() {
         return new Zeze.Transaction.DynamicBean(dynamicField_Data);
@@ -433,21 +433,15 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ParentDepartment = _v_.longValue(); break;
-                case 2: _Children.followerApply(_v_); break;
-                case 3: _Name = _v_.stringValue(); break;
-                case 4: _Managers.followerApply(_v_); break;
-                case 5: _Data.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ParentDepartment = _o_.ReadLong(_t_); return true;
+        case 2: _Children.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Name = _o_.ReadString(_t_); return true;
+        case 4: _Managers.applyFramedDelta(_t_, _o_); return true;
+        case 5: _Data.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -471,14 +465,6 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         _s_.appendString(_pn_ + "Name", getName());
         _s_.appendString(_pn_ + "Managers", Zeze.Serialize.Helper.encodeJson(_Managers));
         _s_.appendString(_pn_ + "Data", Zeze.Serialize.Helper.encodeJson(_Data));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BDepartmentTreeNode.class))
-            return;
-        _r_.register(meta2_Children);
-        _r_.register(dynamicField_Managers);
-        _r_.register(dynamicField_Data);
     }
 
     @Override

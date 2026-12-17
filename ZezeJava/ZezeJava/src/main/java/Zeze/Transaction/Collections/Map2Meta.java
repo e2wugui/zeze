@@ -1,7 +1,5 @@
 package Zeze.Transaction.Collections;
 
-import org.jspecify.annotations.Nullable;
-
 import java.lang.invoke.MethodHandle;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -13,11 +11,10 @@ import Zeze.Transaction.Bean;
 import Zeze.Transaction.DynamicBean;
 import Zeze.Transaction.DynamicField;
 import Zeze.Util.Reflect;
+import org.jspecify.annotations.Nullable;
 
-/** PMap2 及 GTable 中以受管 Bean 为值的 Map 日志元数据。 */
+/** PMap2 及 GTable 中以受管 Bean 为值的 Map 元数据。 */
 public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
-	// 线上日志类型号的哈希前缀，须保持原样。
-	private static final long headHash = Bean.hash64("Zeze.Transaction.Collections.LogMap2<");
 	private static final ConcurrentHashMap<Class<?>, ConcurrentHashMap<Class<?>, Map2Meta<?, ?>>> metas
 		= new ConcurrentHashMap<>();
 
@@ -33,23 +30,20 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	}
 
 	private Map2Meta(Class<K> keyClass, Class<V> valueClass, MethodHandle valueFactory) {
-		super("LogMap2:", headHash, keyClass, valueClass, valueFactory);
+		super(keyClass, valueClass, valueFactory);
 		valueEncodeType = IByteBuffer.BEAN;
 		valueValidator = null;
 	}
 
-	private Map2Meta(long familyHeadHash, String namePrefix, Class<K> keyClass, Class<V> valueClass,
-					 String valueIdentity, Supplier<V> valueCtor, @Nullable DynamicField field,
-					 @Nullable Consumer<? super V> valueValidator) {
-		super(Bean.hashLog(familyHeadHash, Reflect.getStableName(keyClass), valueIdentity),
-				namePrefix + Meta1.boxedName(keyClass) + ',' + valueIdentity, keyClass, valueClass,
-				Reflect.supplierMH.bindTo(valueCtor), field);
+	private Map2Meta(Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor,
+					 @Nullable DynamicField field, @Nullable Consumer<? super V> valueValidator) {
+		super(keyClass, valueClass, Reflect.supplierMH.bindTo(valueCtor), field);
 		valueEncodeType = IByteBuffer.BEAN;
 		this.valueValidator = valueValidator;
 	}
 
 	private Map2Meta(Class<K> keyClass, DynamicField field) {
-		super("LogMap2:", headHash, keyClass, field);
+		super(keyClass, field);
 		valueEncodeType = IByteBuffer.DYNAMIC;
 		valueValidator = null;
 	}
@@ -64,9 +58,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		Objects.requireNonNull(field, "field");
 		var keyType = Reflect.boxedClass(keyClass);
 		checkNonBeanKey("LogMap2:", keyType);
-		var meta = new Map2Meta<K, DynamicBean>(keyType, field);
-		field.bindLog(meta.logTypeId, meta);
-		return meta;
+		return new Map2Meta<>(keyType, field);
 	}
 
 	/** 按键和值的类型获取共享元数据，值用默认构造器创建。 */
@@ -89,10 +81,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		return (Map2Meta<K, V>)meta;
 	}
 
-	/**
-	 * 用自定义工厂创建独立元数据，由调用方注册。
-	 * 工厂产物须与默认构造等价。同一键值类型共用日志类型号，解码使用先注册的工厂。
-	 */
+	/** 用自定义工厂创建独立元数据。 */
 	public static <K, V extends Bean> Map2Meta<K, V> create(Class<K> keyClass,
 															Class<V> valueClass,
 															Supplier<V> valueCtor) {
@@ -103,41 +92,14 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		return new Map2Meta<>(keyType, valueClass, valueCtor);
 	}
 
-	/**
-	 * 创建 GTable 外层元数据，由调用方缓存。
-	 * 日志类型号由 GTable 家族、行键类型和 {@code valueIdentity} 中的完整列值类型决定。
-	 */
-	public static <K, V extends Bean> Map2Meta<K, V> createWithFamily(
-		String familyHead, String namePrefix,
-		Class<K> keyClass, Class<V> valueClass,
-		String valueIdentity, Supplier<V> valueCtor) {
-		return createWithFamily(familyHead, namePrefix, keyClass, valueClass, valueIdentity, valueCtor, null);
-	}
-
-	public static <K, V extends Bean> Map2Meta<K, V> createWithFamily(
-		String familyHead, String namePrefix, Class<K> keyClass, Class<V> valueClass,
-		String valueIdentity, Supplier<V> valueCtor, @Nullable DynamicField field) {
-		return createWithFamily(familyHead, namePrefix, keyClass, valueClass, valueIdentity, valueCtor, field, null);
-	}
-
-	/** GTable 的外层 Map 在挂接前通过校验器核对行的内层 Meta。 */
-	public static <K, V extends Bean> Map2Meta<K, V> createWithFamily(
-		String familyHead, String namePrefix, Class<K> keyClass, Class<V> valueClass,
-		String valueIdentity, Supplier<V> valueCtor, @Nullable DynamicField field,
-		@Nullable Consumer<? super V> valueValidator) {
+	/** GTable 外层行 Map 元数据，挂接前通过校验器核对行的内层 Meta。 */
+	public static <K, V extends Bean> Map2Meta<K, V> createRowMeta(
+			Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor,
+			@Nullable DynamicField field, @Nullable Consumer<? super V> valueValidator) {
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
-		checkNonBeanKey("GTable outer (" + namePrefix + ")", keyType);
-		Meta1.checkNotDynamicBean("GTable outer (" + namePrefix + ")", "use row BeanMap2 with dynamicField", valueClass);
-		var meta = new Map2Meta<>(Bean.hash64(familyHead), namePrefix, keyType, valueClass,
-			valueIdentity, valueCtor, field, valueValidator);
-		if (field != null)
-			field.bindLog(meta.logTypeId, meta);
-		return meta;
-	}
-
-	@Override
-	public LogMap2<K, V> decode(int variableId, IByteBuffer input) {
-		return LogMap2.decode(variableId, this, input);
+		checkNonBeanKey("GTable outer", keyType);
+		Meta1.checkNotDynamicBean("GTable outer", "use row BeanMap2 with dynamicField", valueClass);
+		return new Map2Meta<>(keyType, valueClass, valueCtor, field, valueValidator);
 	}
 }

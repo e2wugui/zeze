@@ -28,11 +28,6 @@ public final class tIndexs extends TableX<String, Game.LongSet.BNodeId>
         return Game.LongSet.BNodeId.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Game.LongSet.BNodeId.registerLogs(_r_);
-    }
-
     public static final int VAR_NodeId = 1;
 
     @Override

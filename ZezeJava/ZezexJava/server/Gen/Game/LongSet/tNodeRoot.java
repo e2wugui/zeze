@@ -27,11 +27,6 @@ public final class tNodeRoot extends TableX<String, Game.LongSet.BNodeRoot>
         return Game.LongSet.BNodeRoot.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Game.LongSet.BNodeRoot.registerLogs(_r_);
-    }
-
     public static final int VAR_HeadNodeId = 1;
     public static final int VAR_TailNodeId = 2;
 

@@ -129,31 +129,15 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	}
 
 	@Override
-	public void followerApply(Log _log) {
-		//noinspection unchecked
-		var log = (LogSortedMap1<K, V>)_log;
-		var modified = log.getModified();
-		if (modified.isEmpty())
-			return;
-		// 单遍按值是否为 null 分区为删除与替换两批，键互不相交。
-		HashMap<K, V> puts = null;
-		ArrayList<K> removes = null;
-		for (var e : modified.entrySet()) {
-			var value = e.getValue();
-			if (value != null) {
-				if (puts == null)
-					puts = new HashMap<>(modified.size() * 2);
-				puts.put(e.getKey(), value);
-			} else {
-				if (removes == null)
-					removes = new ArrayList<>(modified.size());
-				removes.add(e.getKey());
-			}
-		}
-		if (removes != null)
-			map = map.minusAll(removes);
-		if (puts != null)
-			map = map.plusAll(puts);
+	public void applyDelta(IByteBuffer bb) {
+		var keyDecoder = meta.keyDecoder;
+		var valueDecoder = meta.valueCodec.decoder;
+		var tmp = map;
+		for (int n = bb.ReadUIntPositive(); n > 0; n--)
+			tmp = tmp.plus(keyDecoder.apply(bb), valueDecoder.apply(bb));
+		for (int n = bb.ReadUIntPositive(); n > 0; n--)
+			tmp = tmp.minus(keyDecoder.apply(bb));
+		map = tmp;
 	}
 
 	public void assign(PSortedMap1<K, V> pmap) {

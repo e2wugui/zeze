@@ -18,10 +18,6 @@ import static Zeze.Util.Json.ensureNotNull;
 /** 按值记录变更的事务二维表，外层 PMap2 保存 BeanMap1 行。行键和列键按引用保存，须不可变。 */
 @SuppressWarnings("unchecked")
 public class GTable1<R, C, V> extends StandardTable<R, C, V> {
-	// 外层日志类型号包含表家族及行键、列键和值的类型。
-	static final String OUTER_HEAD = "Zeze.Transaction.GTable.GTable1<";
-	static final String OUTER_NAME_PREFIX = "GTable1:";
-
 	public static final class Factory<R, C, V> implements Supplier<Map<C, V>> {
 		private final Map2Meta<R, BeanMap1<C, V>> pmapMeta;
 		private final Map1Meta<C, V> bmapMeta;
@@ -176,9 +172,8 @@ public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 		var factory = map.get(valClass);
 		if (factory == null) {
 			var bmapMeta = Map1Meta.get(colClass, valClass);
-			var pmapMeta = Map2Meta.createWithFamily(OUTER_HEAD, OUTER_NAME_PREFIX, rowClass,
+			var pmapMeta = Map2Meta.createRowMeta(rowClass,
 				(Class<BeanMap1<C, V>>)(Class<?>)BeanMap1.class,
-				Reflect.getStableName(colClass) + ", " + Reflect.getStableName(valClass),
 				() -> new BeanMap1<>(bmapMeta), null, row -> {
 					if (row.getPMap1().getMeta() != bmapMeta)
 						throw new IllegalArgumentException("GTable1 row Meta does not match the target table");

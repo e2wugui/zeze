@@ -1,32 +1,32 @@
 package Zeze.Transaction.Collections;
 
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Log;
 import Zeze.Transaction.Savepoint;
 import Zeze.Transaction.TransactionLog;
+import org.jspecify.annotations.Nullable;
 
-/** CollOne 的写侧事务日志；完整消费载荷由父类保存。 */
-public class LogOne<V extends Bean> extends LogOneValue<V> implements TransactionLog {
+/** CollOne 的事务日志与增量编码载荷。 */
+public class LogOne<V extends Bean> extends LogBean implements TransactionLog {
+	static final int OP_EMPTY = 0;
+	static final int OP_REPLACE = 1;
+	static final int OP_EDIT = 2;
+
 	private final Bean belong;
+	@Nullable V value;
+	@Nullable LogBean logBean;
 
-	public LogOne(Bean belong, int varId, Bean self, V value) {
-		super(varId, resolveMeta(self, value), self);
+	public LogOne(Bean belong, int varId, Bean self, @Nullable V value) {
+		super(varId, self);
 		this.belong = belong;
 		this.value = value;
 	}
 
 	LogOne(Bean belong, int varId, CollOne<V> self) {
-		super(varId, self.meta, self);
+		super(varId, self);
 		this.belong = belong;
-	}
-
-	private static <V extends Bean> LogOneMeta<V> resolveMeta(Bean self, V value) {
-		// 声明类优先：装子类实例须按声明类建 typeId，与读端注册对称。
-		if (self instanceof CollOne<?> collOne)
-			//noinspection unchecked
-			return (LogOneMeta<V>)collOne.meta;
-		//noinspection unchecked
-		return LogOneMeta.get((Class<V>)value.getClass());
 	}
 
 	@Override
@@ -34,8 +34,26 @@ public class LogOne<V extends Bean> extends LogOneValue<V> implements Transactio
 		return belong;
 	}
 
+	public @Nullable V getValue() {
+		return value;
+	}
+
+	public @Nullable LogBean getLogBean() {
+		return logBean;
+	}
+
 	public void setValue(V value) {
 		this.value = value;
+	}
+
+	@Override
+	public int wireType() {
+		return IByteBuffer.BYTES;
+	}
+
+	@Override
+	public boolean isFramedDelta() {
+		return true;
 	}
 
 	@Override
@@ -68,5 +86,23 @@ public class LogOne<V extends Bean> extends LogOneValue<V> implements Transactio
 		if (value != null)
 			//noinspection DataFlowIssue,unchecked
 			((CollOne<V>)getThis()).value = value;
+	}
+
+	@Override
+	public void encode(ByteBuffer bb) {
+		if (value != null) {
+			bb.WriteByte(OP_REPLACE);
+			value.encode(bb);
+		} else if (logBean != null) {
+			bb.WriteByte(OP_EDIT);
+			logBean.encode(bb);
+		} else {
+			bb.WriteByte(OP_EMPTY);
+		}
+	}
+
+	@Override
+	public String toString() {
+		return value != null ? value.toString() : "LogOne(logBean=" + logBean + ")";
 	}
 }

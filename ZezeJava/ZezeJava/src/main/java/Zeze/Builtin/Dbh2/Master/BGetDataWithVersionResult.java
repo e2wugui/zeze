@@ -236,18 +236,12 @@ public final class BGetDataWithVersionResult extends Zeze.Transaction.Bean imple
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Data = _v_.binaryValue(); break;
-                case 2: _Version = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Data = _o_.ReadBinary(_t_); return true;
+        case 2: _Version = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -266,11 +260,6 @@ public final class BGetDataWithVersionResult extends Zeze.Transaction.Bean imple
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendBinary(_pn_ + "Data", getData());
         _s_.appendLong(_pn_ + "Version", getVersion());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BGetDataWithVersionResult.class))
-            return;
     }
 
     @Override

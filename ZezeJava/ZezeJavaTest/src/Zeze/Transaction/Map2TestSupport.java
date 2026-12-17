@@ -1,7 +1,10 @@
 package Zeze.Transaction;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.IdentityHashMap;
 import java.util.Set;
+
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
@@ -10,28 +13,51 @@ import Zeze.Transaction.Collections.LogMap2;
 import Zeze.Transaction.Collections.LogSortedMap2;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
+import Zeze.Transaction.Logs.LogInt;
+import Zeze.Transaction.Logs.LogLong;
 import demo.Module1.tflush;
 import harness.FastServerIds;
 
-/** Small source-collection fixture; wire-only tests may populate the canonical keyed payload directly. */
+/** Small source-collection fixture for delta encode/apply tests. */
 public final class Map2TestSupport {
-	@SuppressWarnings("unchecked")
-	public static <L extends Log> L decode(L template, Zeze.Serialize.IByteBuffer input) {
-		if (template instanceof LogSortedMap2<?, ?> || template instanceof Zeze.Transaction.Collections.LogSortedMap1<?, ?>)
-			return (L)Zeze.Transaction.Collections.Map2DeltaTestSupport.decodeSorted((LogBean)template, input);
-		return (L)LogRegistry.decode(template.getTypeId(), template.getVariableId(), input);
+	@SuppressWarnings("unused")
+	private static final class DummyHolder {
+		int i;
+		long l;
 	}
 
-	public static Zeze.Transaction.Logs.LogIntValue intLog(int id, int value) {
-		var bb = ByteBuffer.Allocate();
-		bb.WriteInt(value);
-		return Zeze.Transaction.Logs.LogIntValue.decode(id, bb);
+	private static final VarHandle INT_VH;
+	private static final VarHandle LONG_VH;
+
+	static {
+		try {
+			var l = MethodHandles.lookup();
+			INT_VH = l.findVarHandle(DummyHolder.class, "i", int.class);
+			LONG_VH = l.findVarHandle(DummyHolder.class, "l", long.class);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
 	}
 
-	public static Zeze.Transaction.Logs.LogLongValue longLog(int id, long value) {
+	public static LogInt intLog(int id, int value) {
+		return new LogInt(new EmptyBean(), id, INT_VH, value);
+	}
+
+	public static LogLong longLog(int id, long value) {
+		return new LogLong(new EmptyBean(), id, LONG_VH, value);
+	}
+
+	public static ByteBuffer encode(Log log) {
 		var bb = ByteBuffer.Allocate();
-		bb.WriteLong(value);
-		return Zeze.Transaction.Logs.LogLongValue.decode(id, bb);
+		log.encode(bb);
+		return bb;
+	}
+
+	public static void apply(Bean target, Log log) {
+		var bb = encode(log);
+		target.applyDelta(bb);
+		if (!bb.isEmpty())
+			throw new AssertionError("unconsumed delta bytes: " + bb.size());
 	}
 
 	private Map2TestSupport() {
@@ -50,25 +76,12 @@ public final class Map2TestSupport {
 		return new Changes(listeners, savepoint);
 	}
 
-	/** Unbound wire node with the exact metadata used by this map, including GTable factories. */
 	public static <K, V extends Bean> LogMap2<K, V> wireLog(PMap2<K, V> map) {
-		LogRegistry.register(batch -> batch.register(map.getMeta()));
 		return new LogMap2<>(map.variableId(), null, map.getMeta(), null);
 	}
 
-	/** Keep the configured comparator; the wire format does not carry it. */
 	public static <K extends Comparable<K>, V extends Bean> LogSortedMap2<K, V> wireLog(PSortedMap2<K, V> map) {
-		LogRegistry.register(batch -> batch.register(map.getMeta()));
 		return new LogSortedMap2<>(map.variableId(), null, map.comparator(), map.getMeta(), null);
-	}
-
-	/** Exercise an empty decode on an already unbound wire fixture. */
-	public static <L extends LogBean> L emptyWirePayload(L log) {
-		var empty = ByteBuffer.Allocate();
-		empty.WriteUInt(0);
-		empty.WriteUInt(0);
-		empty.WriteUInt(0);
-		return decode(log, empty);
 	}
 
 	static Application newApp(String name) throws Exception {

@@ -27,11 +27,6 @@ public final class tAutoKeys extends TableX<Zeze.Builtin.AutoKey.BSeedKey, Zeze.
         return Zeze.Builtin.AutoKey.BAutoKey.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.AutoKey.BAutoKey.registerLogs(_r_);
-    }
-
     public static final int VAR_NextId = 1;
 
     @Override

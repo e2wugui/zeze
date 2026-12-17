@@ -119,30 +119,14 @@ public class PSet1<V> extends PSet<V> {
 	}
 
 	@Override
-	public void followerApply(Log _log) {
-		//noinspection unchecked
-		var log = (LogSet1<V>)_log;
-		var modified = log.getModified();
-		if (modified.isEmpty())
-			return;
-		// 单遍按值是否为 null 分区为新增与删除两批，键互不相交。
-		ArrayList<V> adds = null;
-		ArrayList<V> removes = null;
-		for (var e : modified.entrySet()) {
-			if (e.getValue() != null) {
-				if (adds == null)
-					adds = new ArrayList<>(modified.size());
-				adds.add(e.getKey());
-			} else {
-				if (removes == null)
-					removes = new ArrayList<>(modified.size());
-				removes.add(e.getKey());
-			}
-		}
-		if (removes != null)
-			set = set.minusAll(removes);
-		if (adds != null)
-			set = set.plusAll(adds);
+	public void applyDelta(IByteBuffer bb) {
+		var decoder = meta.valueCodec.decoder;
+		var tmp = set;
+		for (int n = bb.ReadUIntPositive(); n > 0; n--)
+			tmp = tmp.plus(decoder.apply(bb));
+		for (int n = bb.ReadUIntPositive(); n > 0; n--)
+			tmp = tmp.minus(decoder.apply(bb));
+		set = tmp;
 	}
 
 	public void assign(PSet1<V> pset) {

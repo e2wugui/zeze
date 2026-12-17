@@ -291,19 +291,13 @@ public final class BSessionValue extends Zeze.Transaction.Bean implements BSessi
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _CreateTime = _v_.longValue(); break;
-                case 2: _ExpireTime = _v_.longValue(); break;
-                case 3: _Properties.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _CreateTime = _o_.ReadLong(_t_); return true;
+        case 2: _ExpireTime = _o_.ReadLong(_t_); return true;
+        case 3: _Properties.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -321,12 +315,6 @@ public final class BSessionValue extends Zeze.Transaction.Bean implements BSessi
         _s_.appendLong(_pn_ + "CreateTime", getCreateTime());
         _s_.appendLong(_pn_ + "ExpireTime", getExpireTime());
         _s_.appendString(_pn_ + "Properties", Zeze.Serialize.Helper.encodeJson(_Properties));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BSessionValue.class))
-            return;
-        _r_.register(meta2_Properties);
     }
 
     @Override

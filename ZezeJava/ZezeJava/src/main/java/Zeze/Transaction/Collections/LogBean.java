@@ -1,36 +1,23 @@
 package Zeze.Transaction.Collections;
 
+import java.util.Arrays;
+import java.util.Comparator;
+
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Log;
-import Zeze.Transaction.DynamicField;
-import Zeze.Transaction.LogRegistry;
-import Zeze.Transaction.LogDynamicValue;
 import Zeze.Util.IntHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** Bean 自身的日志：聚合各成员变量的子日志，按 variableId 索引，随事务收集向上传递。 */
 public class LogBean extends Log {
-	public static final int TYPE_ID = Bean.hash32("Zeze.Transaction.Collections.LogBean");
-	private static final int NESTED_BEAN = 0;
-	private static final int NESTED_DYNAMIC = 1;
-
-	@Nullable DynamicField dynamicField() {
-		return null;
-	}
-
 	private final @Nullable Bean self;
 	private @Nullable IntHashMap<Log> variables;
 
 	public LogBean(int varId, @Nullable Bean self) {
 		super(varId);
 		this.self = self;
-	}
-
-	@Override
-	public int getTypeId() {
-		return TYPE_ID;
 	}
 
 	public final @Nullable IntHashMap<Log> getVariables() {
@@ -49,32 +36,45 @@ public class LogBean extends Log {
 	}
 
 	@Override
-	public void encode(ByteBuffer bb) {
-		var vars = variables;
-		if (vars != null) {
-			bb.WriteUInt(vars.size());
-			vars.foreach((key, log) -> {
-				var field = log instanceof LogBean beanLog ? beanLog.dynamicField() : null;
-				LogRegistry.encodeChildHeader(bb, log, field);
-				log.encode(bb);
-			});
-		} else
-			bb.WriteUInt(0);
+	public int wireType() {
+		return IByteBuffer.BEAN;
 	}
 
-	private void read(IByteBuffer bb) {
-		int n = bb.ReadUIntPositive();
-		if (n > 0) {
-			var variables = getVariablesOrNew();
-			variables.clear();
-			for (; n > 0; --n) {
-				int typeId = bb.ReadInt4();
-				int varId = bb.ReadUInt();
-				Log log = LogRegistry.decode(typeId, varId, bb);
-				variables.put(varId, log);
+	@Override
+	public void encode(ByteBuffer bb) {
+		var vars = variables;
+		if (vars != null && !vars.isEmpty()) {
+			int size = vars.size();
+			if (size == 1) {
+				var it = vars.iterator();
+				it.moveToNext();
+				encodeChild(bb, 0, it.value());
+			} else {
+				var logs = new Log[size];
+				int idx = 0;
+				for (var it = vars.iterator(); it.moveToNext(); )
+					logs[idx++] = it.value();
+				Arrays.sort(logs, Comparator.comparingInt(Log::getVariableId));
+				int lastVarId = 0;
+				for (var log : logs)
+					lastVarId = encodeChild(bb, lastVarId, log);
 			}
-		} else if (variables != null)
-			variables.clear();
+		}
+		bb.WriteByte(0);
+	}
+
+	private static int encodeChild(ByteBuffer bb, int lastVarId, Log log) {
+		int varId = log.getVariableId();
+		if (log.isFramedDelta()) {
+			var frame = ByteBuffer.Allocate();
+			log.encode(frame);
+			lastVarId = bb.WriteTag(lastVarId, varId, IByteBuffer.BYTES);
+			bb.WriteBytes(frame.Bytes, frame.ReadIndex, frame.size());
+		} else {
+			lastVarId = bb.WriteTag(lastVarId, varId, log.wireType());
+			log.encode(bb);
+		}
+		return lastVarId;
 	}
 
 	@Override
@@ -84,29 +84,9 @@ public class LogBean extends Log {
 		return sb.toString();
 	}
 
-	public static void encodeLogBean(ByteBuffer bb, LogBean logBean) {
-		bb.WriteByte(logBean instanceof LogDynamicValue ? NESTED_DYNAMIC : NESTED_BEAN);
-		logBean.encode(bb);
-	}
-
-	public static LogBean decodeLogBean(IByteBuffer bb) {
-		int tag = bb.ReadByte();
-		return switch (tag) {
-			case NESTED_BEAN -> decode(0, bb);
-			case NESTED_DYNAMIC -> LogDynamicValue.decode(0, bb);
-			default -> throw new IllegalArgumentException("unknown nested log tag=" + tag);
-		};
-	}
-
 	/** 返回是否需将当前节点挂接到父节点，不向上遍历。 */
 	public boolean addChild(Bean source, Log child) {
 		return getVariablesOrNew().putIfAbsent(child.getVariableId(), child) == null;
-	}
-
-	public static LogBean decode(int varId, IByteBuffer bb) {
-		var log = new LogBean(varId, null);
-		log.read(bb);
-		return log;
 	}
 
 	/** 整棵日志树收集完成后释放临时构建索引。 */

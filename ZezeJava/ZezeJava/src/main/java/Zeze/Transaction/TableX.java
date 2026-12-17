@@ -1283,6 +1283,15 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		return bb;
 	}
 
+	/**
+	 * 将 {@link Changes.Record#encode(ByteBuffer)} 编码出的记录变更流式应用到非受管副本 Bean。
+	 * Put 返回新解码的值，Remove 返回 null，Edit 原地应用增量并返回 {@code previous}。
+	 */
+	@SuppressWarnings("unchecked")
+	public @Nullable V applyChange(@Nullable V previous, Zeze.Serialize.IByteBuffer bb) {
+		return (V)Changes.Record.apply(this, previous, bb);
+	}
+
 	@Override
 	public void tryAlter() {
 		var storage = this.storage;

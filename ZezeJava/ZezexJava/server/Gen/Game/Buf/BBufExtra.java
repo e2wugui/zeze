@@ -98,21 +98,11 @@ public final class BBufExtra extends Zeze.Transaction.Bean implements BBufExtraR
         return _o_ instanceof BBufExtra;
     }
 
-    @SuppressWarnings("unchecked")
-    @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-    }
-
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BBufExtra.class))
-            return;
     }
 }

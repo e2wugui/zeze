@@ -338,21 +338,15 @@ public final class BEnterWorldNow extends Zeze.Transaction.Bean implements BEnte
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _MapInstanceId = _v_.intValue(); break;
-                case 2: _x = _v_.floatValue(); break;
-                case 3: _y = _v_.floatValue(); break;
-                case 4: _z = _v_.floatValue(); break;
-                case 5: _ResouceId = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _MapInstanceId = _o_.ReadInt(_t_); return true;
+        case 2: _x = _o_.ReadFloat(_t_); return true;
+        case 3: _y = _o_.ReadFloat(_t_); return true;
+        case 4: _z = _o_.ReadFloat(_t_); return true;
+        case 5: _ResouceId = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -374,11 +368,6 @@ public final class BEnterWorldNow extends Zeze.Transaction.Bean implements BEnte
         _s_.appendFloat(_pn_ + "y", getY());
         _s_.appendFloat(_pn_ + "z", getZ());
         _s_.appendInt(_pn_ + "ResouceId", getResouceId());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BEnterWorldNow.class))
-            return;
     }
 
     @Override

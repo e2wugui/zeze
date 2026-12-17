@@ -289,18 +289,12 @@ public final class BBind extends Zeze.Transaction.Bean implements BBindReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _modules.followerApply(_v_); break;
-                case 2: _linkSids.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _modules.applyFramedDelta(_t_, _o_); return true;
+        case 2: _linkSids.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -316,14 +310,6 @@ public final class BBind extends Zeze.Transaction.Bean implements BBindReadOnly 
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "modules", Zeze.Serialize.Helper.encodeJson(_modules));
         _s_.appendString(_pn_ + "linkSids", Zeze.Serialize.Helper.encodeJson(_linkSids));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BBind.class))
-            return;
-        _r_.register(meta2_modules);
-        _r_.register(meta1_linkSids);
-        Zeze.Builtin.Provider.BModule.registerLogs(_r_);
     }
 
     @Override

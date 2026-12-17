@@ -56,12 +56,10 @@ public class TestLogList2EncodeChangedIndex {
 		Assertions.assertFalse(log.addChild(source, child));
 		var encoded = ByteBuffer.Allocate();
 		log.encode(encoded);
-		var decoded = LogList2.decode(log.getVariableId(), log.meta, encoded);
 		var follower = new PList2<BValue>(BValue.class);
 		follower.add(new BValue());
-		follower.followerApply(decoded);
+		follower.applyDelta(encoded);
 		Assertions.assertTrue(encoded.isEmpty());
-		Assertions.assertEquals(1, decoded.getChanged().size());
 		Assertions.assertEquals(7, follower.get(0).getInt_1());
 		Assertions.assertEquals(11, follower.get(0).getLong2());
 	}
@@ -118,8 +116,13 @@ public class TestLogList2EncodeChangedIndex {
 		log.encode(bb);
 
 		Assertions.assertTrue(log.getChanged().isEmpty());
-		Assertions.assertEquals(0, bb.ReadUInt());
+		// 新格式先编 opLogs(1)，后编 changed(0)
 		Assertions.assertEquals(1, bb.ReadUInt());
+		Assertions.assertEquals(LogList1.OpLog.OP_ADD, bb.ReadUInt());
+		Assertions.assertEquals(0, bb.ReadUInt());
+		new BValue().decode(bb);
+		Assertions.assertEquals(0, bb.ReadUInt());
+		Assertions.assertTrue(bb.isEmpty());
 	}
 
 	@Test

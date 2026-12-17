@@ -844,28 +844,22 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Level = _v_.intValue(); break;
-                case 2: _Exp = _v_.longValue(); break;
-                case 3: _Money = _v_.longValue(); break;
-                case 4: _Hp = _v_.intValue(); break;
-                case 5: _DamageTotal = _v_.longValue(); break;
-                case 6: _Bag.followerApply(_v_); break;
-                case 7: _Equip.followerApply(_v_); break;
-                case 8: _Friends.followerApply(_v_); break;
-                case 9: _Tracks.followerApply(_v_); break;
-                case 10: _QuestLog.followerApply(_v_); break;
-                case 11: _GiftLog.followerApply(_v_); break;
-                case 12: _Warehouse.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Level = _o_.ReadInt(_t_); return true;
+        case 2: _Exp = _o_.ReadLong(_t_); return true;
+        case 3: _Money = _o_.ReadLong(_t_); return true;
+        case 4: _Hp = _o_.ReadInt(_t_); return true;
+        case 5: _DamageTotal = _o_.ReadLong(_t_); return true;
+        case 6: _Bag.applyFramedDelta(_t_, _o_); return true;
+        case 7: _Equip.applyFramedDelta(_t_, _o_); return true;
+        case 8: _Friends.applyFramedDelta(_t_, _o_); return true;
+        case 9: _Tracks.applyFramedDelta(_t_, _o_); return true;
+        case 10: _QuestLog.applyFramedDelta(_t_, _o_); return true;
+        case 11: _GiftLog.applyFramedDelta(_t_, _o_); return true;
+        case 12: _Warehouse.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -901,16 +895,6 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _s_.appendString(_pn_ + "QuestLog", Zeze.Serialize.Helper.encodeJson(_QuestLog));
         _s_.appendString(_pn_ + "GiftLog", Zeze.Serialize.Helper.encodeJson(_GiftLog));
         _s_.appendString(_pn_ + "Warehouse", Zeze.Serialize.Helper.encodeJson(_Warehouse));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BRole.class))
-            return;
-        _r_.register(meta2_Bag);
-        _r_.register(meta2_Friends);
-        _r_.register(meta1_Tracks);
-        _r_.register(meta1_Warehouse);
-        demo.Game.BItem.registerLogs(_r_);
     }
 
     @Override

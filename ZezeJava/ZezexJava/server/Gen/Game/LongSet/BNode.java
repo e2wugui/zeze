@@ -299,19 +299,13 @@ public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _PrevNodeId = _v_.longValue(); break;
-                case 2: _NextNodeId = _v_.longValue(); break;
-                case 3: _Set.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _PrevNodeId = _o_.ReadLong(_t_); return true;
+        case 2: _NextNodeId = _o_.ReadLong(_t_); return true;
+        case 3: _Set.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -329,12 +323,6 @@ public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly 
         _s_.appendLong(_pn_ + "PrevNodeId", getPrevNodeId());
         _s_.appendLong(_pn_ + "NextNodeId", getNextNodeId());
         _s_.appendString(_pn_ + "Set", Zeze.Serialize.Helper.encodeJson(_Set));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BNode.class))
-            return;
-        _r_.register(meta2_Set);
     }
 
     @Override

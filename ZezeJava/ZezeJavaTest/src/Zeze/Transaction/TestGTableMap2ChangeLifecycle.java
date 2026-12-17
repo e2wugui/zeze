@@ -32,10 +32,6 @@ public class TestGTableMap2ChangeLifecycle {
 	@SuppressWarnings("unchecked")
 	public void beanCellEditBuildsBothCanonicalMapLayersAndReplaysInPlace() {
 		var factory = GTable2.<Long, String, BItem, BItemReadOnly>getFactory(Long.class, String.class, BItem.class);
-		LogRegistry.register(batch -> {
-			batch.register(factory.getPmapMeta());
-			batch.register(factory.getBmapMeta());
-		});
 		var source = new GTable2<Long, String, BItem, BItemReadOnly>(factory);
 		var sourceValue = new BItem();
 		sourceValue.setCount(7); // committed scalar value; collect receives its corresponding field intent below
@@ -56,15 +52,13 @@ public class TestGTableMap2ChangeLifecycle {
 		assertArrayEquals(encoded, encode(outerLog));
 
 		var input = ByteBuffer.Wrap(encoded);
-
-		var decoded = (LogMap2<Long, BeanMap2<String, BItem, BItemReadOnly>>)Zeze.Transaction.LogRegistry.decode(factory.getPmapMeta().logTypeId, 1, input);
-		assertTrue(input.isEmpty());
 		var follower = new GTable2<Long, String, BItem, BItemReadOnly>(factory);
 		var oldValue = new BItem();
 		oldValue.setCount(5);
 		follower.put(1L, "column", oldValue);
 		var oldRow = follower.getPMap2().get(1L);
-		follower.getPMap2().followerApply(decoded);
+		follower.getPMap2().applyDelta(input);
+		assertTrue(input.isEmpty());
 		assertSame(oldRow, follower.getPMap2().get(1L));
 		assertSame(oldValue, follower.get(1L, "column"));
 		assertEquals(7, oldValue.getCount());
@@ -74,10 +68,6 @@ public class TestGTableMap2ChangeLifecycle {
 	@SuppressWarnings("unchecked")
 	public void scalarRowMapStillExportsThroughTheCanonicalOuterMap() {
 		var factory = GTable1.getFactory(Long.class, String.class, Integer.class);
-		LogRegistry.register(batch -> {
-			batch.register(factory.getPmapMeta());
-			batch.register(factory.getBmapMeta());
-		});
 		var source = new GTable1<Long, String, Integer>(factory);
 		source.put(1L, "column", 5);
 		var outer = source.getPMap2();
@@ -94,11 +84,12 @@ public class TestGTableMap2ChangeLifecycle {
 		var outerLog = (LogMap2<Long, BeanMap1<String, Integer>>)changes.getOrCreateLogBean(outer);
 		assertEquals(1, outerLog.getChangedWithKey().size());
 		assertTrue(outerLog.getModified().isEmpty());
-		var decoded = (LogMap2<Long, BeanMap1<String, Integer>>)Zeze.Transaction.LogRegistry.decode(factory.getPmapMeta().logTypeId, 1, ByteBuffer.Wrap(encode(outerLog)));
+		var input = ByteBuffer.Wrap(encode(outerLog));
 		var follower = new GTable1<Long, String, Integer>(factory);
 		follower.put(1L, "column", 5);
 		var oldRow = follower.getPMap2().get(1L);
-		follower.getPMap2().followerApply(decoded);
+		follower.getPMap2().applyDelta(input);
+		assertTrue(input.isEmpty());
 		assertSame(oldRow, follower.getPMap2().get(1L));
 		assertEquals(42, follower.get(1L, "column"));
 	}

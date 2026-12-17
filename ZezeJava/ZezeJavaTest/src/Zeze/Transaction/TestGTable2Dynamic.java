@@ -28,10 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class TestGTable2Dynamic {
 
 	private static final long TYPE_MYBEAN = 101L;
-	private abstract static class Fields extends Bean {
-	}
-
-	private static final DynamicField FIELD = DynamicField.declare(Fields.class, Bean.hash64(Fields.class.getName()),
+	private static final DynamicField FIELD = DynamicField.declare(
 			1, b -> TYPE_MYBEAN, id -> id == TYPE_MYBEAN ? new MDynBean() : null);
 	private static final GTable2.Factory<String, Long, DynamicBean, DynamicBean> FACTORY =
 			GTable2.getFactory(String.class, Long.class, FIELD);

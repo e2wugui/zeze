@@ -17,7 +17,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
     private String _HandleName; // 用户实现Zeze.Component.TimerHandle接口的完整类名
     private final Zeze.Transaction.DynamicBean _CustomData;
     private static final Zeze.Transaction.DynamicField dynamicField_CustomData
-            = Zeze.Transaction.DynamicField.declare(BOfflineAccountCustom.class, TYPEID, 6, Zeze.Component.Timer::getSpecialTypeIdFromBean, Zeze.Component.Timer::createBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(6, Zeze.Component.Timer::getSpecialTypeIdFromBean, Zeze.Component.Timer::createBeanFromSpecialTypeId);
 
     public static Zeze.Transaction.DynamicBean newDynamicBean_CustomData() {
         return new Zeze.Transaction.DynamicBean(dynamicField_CustomData);
@@ -413,22 +413,16 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _TimerName = _v_.stringValue(); break;
-                case 2: _Account = _v_.stringValue(); break;
-                case 3: _ClientId = _v_.stringValue(); break;
-                case 4: _LoginVersion = _v_.longValue(); break;
-                case 5: _HandleName = _v_.stringValue(); break;
-                case 6: _CustomData.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _TimerName = _o_.ReadString(_t_); return true;
+        case 2: _Account = _o_.ReadString(_t_); return true;
+        case 3: _ClientId = _o_.ReadString(_t_); return true;
+        case 4: _LoginVersion = _o_.ReadLong(_t_); return true;
+        case 5: _HandleName = _o_.ReadString(_t_); return true;
+        case 6: _CustomData.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -460,12 +454,6 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
         _s_.appendString(_pn_ + "HandleName", getHandleName());
         _s_.appendString(_pn_ + "CustomData", Zeze.Serialize.Helper.encodeJson(_CustomData));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BOfflineAccountCustom.class))
-            return;
-        _r_.register(dynamicField_CustomData);
     }
 
     @Override

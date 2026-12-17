@@ -13,8 +13,6 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
     private String _Database; // 用来纠错
     private String _Table; // 用来纠错
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Dbh2.BBatch> _Batch;
-    private static final Zeze.Transaction.Collections.LogOneMeta<Zeze.Builtin.Dbh2.BBatch> meta1_Batch
-            = Zeze.Transaction.Collections.LogOneMeta.get(Zeze.Builtin.Dbh2.BBatch.class);
 
     private transient @Nullable Object __zeze_map_key__;
 
@@ -127,7 +125,7 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
         _Master = "";
         _Database = "";
         _Table = "";
-        _Batch = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBatch(), meta1_Batch);
+        _Batch = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBatch(), Zeze.Builtin.Dbh2.BBatch::new);
         _Batch.variableId(4);
     }
 
@@ -142,7 +140,7 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
         if (_Table_ == null)
             _Table_ = "";
         _Table = _Table_;
-        _Batch = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBatch(), meta1_Batch);
+        _Batch = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBatch(), Zeze.Builtin.Dbh2.BBatch::new);
         _Batch.variableId(4);
     }
 
@@ -355,20 +353,14 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Master = _v_.stringValue(); break;
-                case 2: _Database = _v_.stringValue(); break;
-                case 3: _Table = _v_.stringValue(); break;
-                case 4: _Batch.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Master = _o_.ReadString(_t_); return true;
+        case 2: _Database = _o_.ReadString(_t_); return true;
+        case 3: _Table = _o_.ReadString(_t_); return true;
+        case 4: _Batch.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -398,12 +390,6 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
         _p_.add("Batch");
         _Batch.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BPrepareBatch.class))
-            return;
-        Zeze.Builtin.Dbh2.BBatch.registerLogs(_r_);
     }
 
     @Override

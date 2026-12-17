@@ -399,22 +399,16 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ItemId = _v_.intValue(); break;
-                case 2: _Count = _v_.intValue(); break;
-                case 3: _Atk = _v_.intValue(); break;
-                case 4: _Def = _v_.intValue(); break;
-                case 5: _AddHp = _v_.intValue(); break;
-                case 6: _Price = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ItemId = _o_.ReadInt(_t_); return true;
+        case 2: _Count = _o_.ReadInt(_t_); return true;
+        case 3: _Atk = _o_.ReadInt(_t_); return true;
+        case 4: _Def = _o_.ReadInt(_t_); return true;
+        case 5: _AddHp = _o_.ReadInt(_t_); return true;
+        case 6: _Price = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -438,11 +432,6 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _s_.appendInt(_pn_ + "Def", getDef());
         _s_.appendInt(_pn_ + "AddHp", getAddHp());
         _s_.appendInt(_pn_ + "Price", getPrice());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BItem.class))
-            return;
     }
 
     @Override

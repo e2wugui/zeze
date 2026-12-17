@@ -321,20 +321,14 @@ public final class BToken extends Zeze.Transaction.Bean implements BTokenReadOnl
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _SerialId = _v_.longValue(); break;
-                case 2: _ServerId = _v_.intValue(); break;
-                case 3: _ExpireTime = _v_.longValue(); break;
-                case 4: _LinkServerId = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _SerialId = _o_.ReadLong(_t_); return true;
+        case 2: _ServerId = _o_.ReadInt(_t_); return true;
+        case 3: _ExpireTime = _o_.ReadLong(_t_); return true;
+        case 4: _LinkServerId = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -354,11 +348,6 @@ public final class BToken extends Zeze.Transaction.Bean implements BTokenReadOnl
         _s_.appendInt(_pn_ + "ServerId", getServerId());
         _s_.appendLong(_pn_ + "ExpireTime", getExpireTime());
         _s_.appendInt(_pn_ + "LinkServerId", getLinkServerId());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BToken.class))
-            return;
     }
 
     @Override

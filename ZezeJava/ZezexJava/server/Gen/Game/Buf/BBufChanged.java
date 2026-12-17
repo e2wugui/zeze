@@ -327,19 +327,13 @@ public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChan
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Replace.followerApply(_v_); break;
-                case 2: _Remove.followerApply(_v_); break;
-                case 3: _ChangeTag = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Replace.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Remove.applyFramedDelta(_t_, _o_); return true;
+        case 3: _ChangeTag = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -357,14 +351,6 @@ public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChan
         _s_.appendString(_pn_ + "Replace", Zeze.Serialize.Helper.encodeJson(_Replace));
         _s_.appendString(_pn_ + "Remove", Zeze.Serialize.Helper.encodeJson(_Remove));
         _s_.appendInt(_pn_ + "ChangeTag", getChangeTag());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BBufChanged.class))
-            return;
-        _r_.register(meta2_Replace);
-        _r_.register(meta1_Remove);
-        Game.Buf.BBuf.registerLogs(_r_);
     }
 
     @Override

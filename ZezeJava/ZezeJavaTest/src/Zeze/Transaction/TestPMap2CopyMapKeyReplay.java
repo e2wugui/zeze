@@ -42,12 +42,9 @@ public class TestPMap2CopyMapKeyReplay {
 
 		var follower = source.copy();
 		var followerValue = follower.get("original-key");
-		@SuppressWarnings("unchecked")
-		var decoded = Map2TestSupport.wireLog(follower);
 		var input = ByteBuffer.Wrap(encoded.Bytes, encoded.ReadIndex, encoded.size());
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, input);
+		follower.applyDelta(input);
 		assertTrue(input.isEmpty());
-		follower.followerApply(decoded);
 		assertSame(followerValue, follower.get("original-key"), "回放须修改原有值Bean而非换记录");
 		assertEquals(7, requireNonNull(followerValue).getLong2());
 		assertEquals(1, follower.size());

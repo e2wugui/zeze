@@ -28,11 +28,6 @@ public final class tAutokey extends TableX<demo.Module1.AutoKey, demo.Module1.BA
         return demo.Module1.BAutoValue.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        demo.Module1.BAutoValue.registerLogs(_r_);
-    }
-
     public static final int VAR_Current = 1;
     public static final int VAR_Name = 2;
     public static final int VAR_LocalId = 3;

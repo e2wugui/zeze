@@ -28,11 +28,6 @@ public final class tNodes extends TableX<Long, Zeze.Builtin.Timer.BNode>
         return Zeze.Builtin.Timer.BNode.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.Timer.BNode.registerLogs(_r_);
-    }
-
     public static final int VAR_PrevNodeId = 1;
     public static final int VAR_NextNodeId = 2;
     public static final int VAR_Timers = 3;

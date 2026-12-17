@@ -23,11 +23,8 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Serialize.SerializeHelper;
-import Zeze.Transaction.Collections.BeanKeyMeta;
-import Zeze.Transaction.Collections.LogMap1;
 import Zeze.Transaction.Collections.Map1Meta;
 import Zeze.Transaction.Collections.PMap1;
-import Zeze.Transaction.Logs.LogBeanKeyValue;
 import Zeze.Util.Id128;
 import demo.Module1.BValue;
 import demo.Module1.Key;
@@ -144,15 +141,9 @@ public class TestBeanKeyFieldDecode {
 		assertArrayEquals(legacyCollection, ByteBuffer.encode(collection).Copy());
 
 		var legacyMapLog = hex("0123036b6579002a00");
-		var mapLog = LogMap1.decode(7, meta, ByteBuffer.Wrap(legacyMapLog));
-		assertEquals(-1396916332, mapLog.getTypeId());
-		assertEquals(Map.of(key, 42), mapLog.getModified());
-		assertArrayEquals(legacyMapLog, encodeLog(mapLog));
-
-		var keyLog = LogBeanKeyValue.decode(8, BeanKeyMeta.get(Key.class), ByteBuffer.Wrap(legacyKey));
-		assertEquals(-1875400904, keyLog.getTypeId());
-		assertEquals(key, keyLog.value);
-		assertArrayEquals(legacyKey, encodeLog(keyLog));
+		var mapTarget = new PMap1<>(meta);
+		mapTarget.applyDelta(ByteBuffer.Wrap(legacyMapLog));
+		assertEquals(Map.of(key, 42), new HashMap<>(mapTarget));
 
 		var legacyRocksKey = hex("102a13036b657900");
 		var rocksKeyType = Zeze.Builtin.TestRocks.BeanKey.class;
@@ -181,7 +172,6 @@ public class TestBeanKeyFieldDecode {
 		var encoded = ByteBuffer.Allocate();
 		id.encodeRaw(encoded);
 		assertArrayEquals(raw, encoded.Copy());
-		assertEquals(-1351030866, BeanKeyMeta.get(Id128.class).logTypeId);
 	}
 
 	@Test

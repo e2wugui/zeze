@@ -1,14 +1,13 @@
 package Zeze.Transaction.Collections;
 
 import java.util.ArrayList;
-import java.util.function.Function;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
-/** PList1 的变更日志载荷：借用最终有序操作序列用于同步编码与回放。 */
+/** PList1 的变更日志载荷：借用最终有序操作序列用于监听与同步编码。 */
 public class LogList1<V> extends LogBean {
 	public static final class OpLog<V> {
 		public static final int OP_MODIFY = 0; // op+index+value
@@ -33,16 +32,6 @@ public class LogList1<V> extends LogBean {
 			return item;
 		}
 
-		static <V> OpLog<V> decode(IByteBuffer bb, Function<IByteBuffer, V> valueDecoder) {
-			int op = bb.ReadUInt();
-			if (op < OP_MODIFY || op > OP_CLEAR)
-				throw new IllegalStateException("invalid list operation: " + Integer.toUnsignedString(op));
-			int index = op < OP_CLEAR ? bb.ReadUIntPositive() : 0;
-			// 操作本身无值并不意味着列表元素类型可为 null。
-			//noinspection Convert2Diamond
-			return new OpLog<V>(op, index, op < OP_REMOVE ? valueDecoder.apply(bb) : null);
-		}
-
 		@Override
 		public String toString() {
 			return "{" + op + ',' + index + ',' + value + '}';
@@ -59,13 +48,13 @@ public class LogList1<V> extends LogBean {
 	}
 
 	@Override
-	public int getTypeId() {
-		return meta.logTypeId;
+	public int wireType() {
+		return IByteBuffer.BYTES;
 	}
 
 	@Override
-	public String getTypeName() {
-		return meta.name;
+	public boolean isFramedDelta() {
+		return true;
 	}
 
 	public final ArrayList<OpLog<V>> getOpLogs() {
@@ -86,24 +75,11 @@ public class LogList1<V> extends LogBean {
 		}
 	}
 
-	private void read(IByteBuffer bb) {
-		var decoder = meta.valueCodec.decoder;
-		opLogs.clear();
-		for (var logSize = bb.ReadUIntPositive(); --logSize >= 0; )
-			opLogs.add(OpLog.decode(bb, decoder));
-	}
-
 	@Override
 	public String toString() {
 		var sb = new StringBuilder();
 		sb.append(" opLogs:");
 		ByteBuffer.BuildSortedString(sb, opLogs);
 		return sb.toString();
-	}
-
-	public static <V> LogList1<V> decode(int varId, List1Meta<V> meta, IByteBuffer bb) {
-		var log = new LogList1<>(varId, null, meta, null);
-		log.read(bb);
-		return log;
 	}
 }

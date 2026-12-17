@@ -17,9 +17,6 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
 
     private rocksdynamic.Fixture.LegacyDecodeKey _KeyValue;
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<rocksdynamic.Fixture.LegacyDecodeKey> meta_KeyValue
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(rocksdynamic.Fixture.LegacyDecodeKey.class);
-
     private static final java.lang.invoke.VarHandle vh_Number;
     private static final java.lang.invoke.VarHandle vh_Scratch;
     private static final java.lang.invoke.VarHandle vh_KeyValue;
@@ -104,7 +101,7 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 4, vh_KeyValue, meta_KeyValue, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 4, vh_KeyValue, _v_));
     }
 
     @SuppressWarnings("deprecation")
@@ -365,19 +362,13 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Number = _v_.intValue(); break;
-                case 3: _Entries.followerApply(_v_); break;
-                case 4: _KeyValue = ((Zeze.Transaction.Logs.LogBeanKeyValue<rocksdynamic.Fixture.LegacyDecodeKey>)_v_).value; break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Number = _o_.ReadInt(_t_); return true;
+        case 3: _Entries.applyFramedDelta(_t_, _o_); return true;
+        case 4: _KeyValue = _o_.ReadBeanKey(_t_, rocksdynamic.Fixture.LegacyDecodeKey.class, rocksdynamic.Fixture.LegacyDecodeKey::readFrom, rocksdynamic.Fixture.LegacyDecodeKey::new); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -402,13 +393,6 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
         _p_.add("KeyValue");
         getKeyValue().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(LegacyDecodeChild.class))
-            return;
-        _r_.register(meta1_Entries);
-        _r_.register(meta_KeyValue);
     }
 
     @Override

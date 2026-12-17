@@ -104,7 +104,6 @@ public class TestGTableRowEntryReflectsSetValue {
 		app.setSchemas(new demo.Schemas());
 		app.addTable("", new tGTable());
 		app.start();
-		LogRegistry.registerTables(app);
 		try {
 			var table = (tGTable)requireNonNull(app.getTable("demo_ModuleGTable_tGTable"));
 			assertEquals(Procedure.Success, app.newProcedure(() -> {

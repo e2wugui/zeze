@@ -100,10 +100,6 @@ public class TestCollectionChangeCapture {
 		return root;
 	}
 
-	private static void registerReplay() {
-		LogRegistry.register(BValue::registerLogs);
-	}
-
 	private static demo.Bean1 item(int value) {
 		var bean = new demo.Bean1();
 		bean.setV1(value);
@@ -131,7 +127,6 @@ public class TestCollectionChangeCapture {
 
 	@Test
 	public void lazyBatchValuesParticipateInSavepointsAndReplay() throws Exception {
-		registerReplay();
 		for (boolean capture : new boolean[]{false, true}) {
 			var app = Map2TestSupport.newApp("lazyBatch" + capture);
 			try {
@@ -146,7 +141,7 @@ public class TestCollectionChangeCapture {
 						var log = record.getLogBean();
 						assertNotNull(log);
 						log.encode(bb);
-						follower.followerApply(LogBean.decode(0, bb));
+						follower.applyDelta(bb);
 						assertTrue(bb.isEmpty());
 						callbacks.incrementAndGet();
 					});
@@ -216,7 +211,6 @@ public class TestCollectionChangeCapture {
 
 	@Test
 	public void listAndSetBulkOperationsSavepointsAndReplayAgreeInBothCaptureModes() throws Exception {
-		registerReplay();
 		for (boolean capture : new boolean[]{false, true}) {
 			var app = Map2TestSupport.newApp("collectionBulk" + capture);
 			try {
@@ -232,7 +226,7 @@ public class TestCollectionChangeCapture {
 					var log = record.getLogBean();
 				assertNotNull(log);
 				log.encode(bb);
-					follower.followerApply(LogBean.decode(0, bb));
+					follower.applyDelta(bb);
 					var root = (BValue)record.getValue();
 				assertNotNull(root);
 					assertEquals(root.getList30(), follower.getList30());
@@ -368,7 +362,6 @@ public class TestCollectionChangeCapture {
 
 	@Test
 	public void listenerRegisteredWhileCommitStartsWithNextTransaction() throws Exception {
-		registerReplay();
 		var app = Map2TestSupport.newApp("collectionWhileCommitListener");
 		try {
 			var table = table(app);
@@ -384,7 +377,7 @@ public class TestCollectionChangeCapture {
 				assertNotNull(log);
 				log.encode(bb);
 				var follower = new BValue();
-				follower.followerApply(LogBean.decode(0, bb));
+				follower.applyDelta(bb);
 				verify(follower, 7);
 				assertTrue(bb.isEmpty());
 				callbacks.incrementAndGet();
@@ -565,7 +558,6 @@ public class TestCollectionChangeCapture {
 
 	@Test
 	public void nestedCollectionEditsPersistWithAndWithoutListener() throws Exception {
-		registerReplay();
 		for (boolean capture : new boolean[]{false, true}) {
 			var app = Map2TestSupport.newApp("collectionCapture" + capture);
 			try {
@@ -580,7 +572,7 @@ public class TestCollectionChangeCapture {
 					assertNotNull(log);
 					log.encode(bb);
 					var follower = new BValue();
-					follower.followerApply(LogBean.decode(0, bb));
+					follower.applyDelta(bb);
 					verify(follower, 11);
 					assertTrue(bb.isEmpty());
 					edits.incrementAndGet();

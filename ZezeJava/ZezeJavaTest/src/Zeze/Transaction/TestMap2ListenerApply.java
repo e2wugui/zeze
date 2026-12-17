@@ -42,19 +42,15 @@ public class TestMap2ListenerApply {
         var follower = new AtomicReference<BValue>();
         var completedListeners = new AtomicInteger();
         try {
-            LogRegistry.registerTable(table);
             table.getChangeListenerMap().addListener((key, record) -> {
                 assertEquals(1L, key);
                 var wire = ByteBuffer.Allocate();
                 record.encode(wire);
                 byte[] capturedBytes = wire.Copy();
-                var decoded = new Changes.Record(table);
-                var input = ByteBuffer.Wrap(capturedBytes);
-                decoded.decode(input);
-                assertTrue(input.isEmpty());
-                if (decoded.getState() != Changes.Record.Edit) {
-                    assertThrows(IllegalStateException.class, () -> record.apply(follower.get()));
-                    follower.set((BValue)decoded.apply(follower.get()));
+                if (record.getState() != Changes.Record.Edit) {
+                    var input = ByteBuffer.Wrap(capturedBytes);
+                    follower.set(table.applyChange(follower.get(), input));
+                    assertTrue(input.isEmpty());
                     completedListeners.incrementAndGet();
                     return;
                 }
@@ -87,7 +83,9 @@ public class TestMap2ListenerApply {
                 var oldNested = requireNonNull(target.getMap42Recursive().get(42L));
                 var oldListItem = oldNested.getList9().get(0);
                 var targetVersion = target.version();
-                assertSame(target, decoded.apply(target));
+                var input = ByteBuffer.Wrap(capturedBytes);
+                assertSame(target, table.applyChange(target, input));
+                assertTrue(input.isEmpty());
                 assertEquals(targetVersion, target.version());
                 assertSame(oldMapItem, target.getMap41().get(1L));
                 assertSame(oldSortedItem, target.getSortedmap2().get(1));

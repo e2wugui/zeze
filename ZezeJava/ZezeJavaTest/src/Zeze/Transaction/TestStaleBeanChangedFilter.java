@@ -5,7 +5,6 @@ import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Collections.LogMap2;
 import Zeze.Transaction.Collections.LogOne;
-import Zeze.Transaction.Collections.LogOneMeta;
 import Zeze.Transaction.Collections.LogSortedMap2;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
@@ -60,24 +59,18 @@ public class TestStaleBeanChangedFilter {
 		@SuppressWarnings("unchecked")
 		var log = (LogMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(stale, 9));
 
+		assertTrue(log.getChangedWithKey().isEmpty(), "陈旧引用的changed必须被身份校验过滤");
 		var followerValue = new BValue();
 		var follower = new PMap2<String, BValue>(String.class, BValue.class);
 		follower.put("k", followerValue);
-		@SuppressWarnings("unchecked")
-		var decoded = Map2TestSupport.wireLog(follower);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, encodeThenWrap(log));
-		assertTrue(decoded.getChangedWithKey().isEmpty(), "陈旧引用的changed必须被身份校验过滤");
-		follower.followerApply(decoded);
+		follower.applyDelta(encodeThenWrap(log));
 		assertEquals(0, followerValue.getLong2(), "follower当前值不得被陈旧字段日志污染");
 
 		// 正控：当前值自身的changed保留并正常应用。
 		@SuppressWarnings("unchecked")
 		var live = (LogMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(current, 7));
-		@SuppressWarnings("unchecked")
-		var decodedLive = Map2TestSupport.wireLog(follower);
-		decodedLive = Zeze.Transaction.Map2TestSupport.decode(decodedLive, encodeThenWrap(live));
-		assertTrue(decodedLive.getChangedWithKey().containsKey("k"), "当前值的changed不得误杀");
-		follower.followerApply(decodedLive);
+		assertTrue(live.getChangedWithKey().containsKey("k"), "当前值的changed不得误杀");
+		follower.applyDelta(encodeThenWrap(live));
 		assertEquals(7, followerValue.getLong2());
 	}
 
@@ -91,23 +84,17 @@ public class TestStaleBeanChangedFilter {
 		@SuppressWarnings("unchecked")
 		var log = (LogSortedMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(stale, 9));
 
+		assertTrue(log.getChangedWithKey().isEmpty(), "陈旧引用的changed必须被身份校验过滤");
 		var followerValue = new BValue();
 		var follower = new PSortedMap2<String, BValue>(String.class, BValue.class);
 		follower.put("k", followerValue);
-		@SuppressWarnings("unchecked")
-		var decoded = Map2TestSupport.wireLog(follower);
-		decoded = Zeze.Transaction.Map2TestSupport.decode(decoded, encodeThenWrap(log));
-		assertTrue(decoded.getChangedWithKey().isEmpty(), "陈旧引用的changed必须被身份校验过滤");
-		follower.followerApply(decoded);
+		follower.applyDelta(encodeThenWrap(log));
 		assertEquals(0, followerValue.getLong2(), "follower当前值不得被陈旧字段日志污染");
 
 		@SuppressWarnings("unchecked")
 		var live = (LogSortedMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(current, 7));
-		@SuppressWarnings("unchecked")
-		var decodedLive = Map2TestSupport.wireLog(follower);
-		decodedLive = Zeze.Transaction.Map2TestSupport.decode(decodedLive, encodeThenWrap(live));
-		assertTrue(decodedLive.getChangedWithKey().containsKey("k"), "当前值的changed不得误杀");
-		follower.followerApply(decodedLive);
+		assertTrue(live.getChangedWithKey().containsKey("k"), "当前值的changed不得误杀");
+		follower.applyDelta(encodeThenWrap(live));
 		assertEquals(7, followerValue.getLong2());
 	}
 
@@ -125,51 +112,44 @@ public class TestStaleBeanChangedFilter {
 		log.addChild(dyn, newBeanLog(staleInner, 9)); // txn3：陈旧引用的修改被collect
 		assertNull(log.logBean, "陈旧内部bean的字段日志必须在收集阶段过滤");
 
-		var decoded = LogDynamicValue.decode(0, encodeThenWrap(log));
-		assertNull(decoded.logBean, "陈旧内部bean的字段日志必须被身份校验过滤");
-
 		var followerInner = new BValue();
 		var followerDyn = new DynamicBean(14, b -> 1, id -> new BValue());
 		followerDyn.bean = followerInner;
-		followerDyn.followerApply(decoded);
+		followerDyn.applyDelta(encodeThenWrap(log));
 		assertEquals(0, followerInner.getLong2(), "follower当前内部bean不得被陈旧字段日志污染");
 
 		// 正控：当前内部bean自身的logBean保留并正常应用。
 		var live = new LogDynamic(dyn, 14, dyn);
 		live.addChild(dyn, newBeanLog(currentInner, 7));
-		var decodedLive = LogDynamicValue.decode(0, encodeThenWrap(live));
-		assertNotNull(decodedLive.logBean, "当前内部bean的logBean不得误杀");
-		followerDyn.followerApply(decodedLive);
+		assertNotNull(live.logBean, "当前内部bean的logBean不得误杀");
+		followerDyn.applyDelta(encodeThenWrap(live));
 		assertEquals(7, followerInner.getLong2());
 	}
 
 	@Test
 	public void testLogOneStaleLogBeanFiltered() {
-		LogRegistry.register(batch -> batch.register(LogOneMeta.get(BValue.class)));
 		var parent = new BValue();
 		var staleInner = new BValue(); // 更早事务 setValue 替换掉的旧值
 		var currentInner = new BValue(); // 当前受管值
-		var collOne = new CollOne<>(currentInner, LogOneMeta.get(BValue.class));
+		var collOne = new CollOne<>(currentInner, BValue::new);
 		collOne.initRootInfo(new Record.RootInfo(newStubRecord(), new TableKey(1, "StaleBeanCollOne")), parent);
 
 		// 仅修改陈旧引用：createLogBean(null) 产生增量节点，addChild 必须过滤非当前实例。
 		@SuppressWarnings("unchecked")
 		var log = (LogOne<BValue>)collOne.createLogBean(null);
 		assertTrue(log.addChild(collOne, newBeanLog(staleInner, 9)));
-		var decoded = LogRegistry.decode(log.getTypeId(), 0, encodeThenWrap(log));
 
 		var followerParent = new BValue();
 		var followerInner = new BValue();
-		var followerCollOne = new CollOne<>(followerInner, LogOneMeta.get(BValue.class));
+		var followerCollOne = new CollOne<>(followerInner, BValue::new);
 		followerCollOne.initRootInfo(new Record.RootInfo(newStubRecord(), new TableKey(1, "StaleBeanCollOneFollower")), followerParent);
-		followerCollOne.followerApply(decoded);
+		followerCollOne.applyDelta(encodeThenWrap(log));
 		assertSame(followerInner, followerCollOne.getValue(), "陈旧增量不得替换follower当前bean");
 		assertEquals(0, followerInner.getLong2(), "follower当前内部bean不得被陈旧字段日志污染");
 
 		// 正控（且同节点先遇陈旧引用后遇当前引用）：陈旧引用不得占坑，当前内部bean的logBean必须保留并原位应用。
 		assertTrue(log.addChild(collOne, newBeanLog(currentInner, 7)));
-		var decodedLive = LogRegistry.decode(log.getTypeId(), 0, encodeThenWrap(log));
-		followerCollOne.followerApply(decodedLive);
+		followerCollOne.applyDelta(encodeThenWrap(log));
 		assertSame(followerInner, followerCollOne.getValue(), "原位增量应保持follower当前bean身份");
 		assertEquals(7, followerInner.getLong2());
 	}

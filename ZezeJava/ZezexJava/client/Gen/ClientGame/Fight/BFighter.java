@@ -207,18 +207,12 @@ public final class BFighter extends Zeze.Transaction.Bean implements BFighterRea
         return true;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Attack = _v_.floatValue(); break;
-                case 2: _Defence = _v_.floatValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Attack = _o_.ReadFloat(_t_); return true;
+        case 2: _Defence = _o_.ReadFloat(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -234,11 +228,6 @@ public final class BFighter extends Zeze.Transaction.Bean implements BFighterRea
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendFloat(_pn_ + "Attack", getAttack());
         _s_.appendFloat(_pn_ + "Defence", getDefence());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BFighter.class))
-            return;
     }
 
     @Override

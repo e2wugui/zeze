@@ -27,11 +27,6 @@ public final class tbufs extends TableX<Long, Game.Buf.BBufs>
         return Game.Buf.BBufs.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Game.Buf.BBufs.registerLogs(_r_);
-    }
-
     public static final int VAR_Bufs = 1;
 
     @Override

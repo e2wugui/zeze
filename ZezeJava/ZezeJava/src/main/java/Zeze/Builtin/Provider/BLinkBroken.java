@@ -15,8 +15,6 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
     private long _linkSid;
     private int _reason;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Provider.BUserState> _userState;
-    private static final Zeze.Transaction.Collections.LogOneMeta<Zeze.Builtin.Provider.BUserState> meta1_userState
-            = Zeze.Transaction.Collections.LogOneMeta.get(Zeze.Builtin.Provider.BUserState.class);
 
     private static final java.lang.invoke.VarHandle vh_account;
     private static final java.lang.invoke.VarHandle vh_linkSid;
@@ -111,7 +109,7 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
     @SuppressWarnings("deprecation")
     public BLinkBroken() {
         _account = "";
-        _userState = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BUserState(), meta1_userState);
+        _userState = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
         _userState.variableId(4);
     }
 
@@ -122,7 +120,7 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
         _account = _account_;
         _linkSid = _linkSid_;
         _reason = _reason_;
-        _userState = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BUserState(), meta1_userState);
+        _userState = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
         _userState.variableId(4);
     }
 
@@ -337,20 +335,14 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _account = _v_.stringValue(); break;
-                case 2: _linkSid = _v_.longValue(); break;
-                case 3: _reason = _v_.intValue(); break;
-                case 4: _userState.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _account = _o_.ReadString(_t_); return true;
+        case 2: _linkSid = _o_.ReadLong(_t_); return true;
+        case 3: _reason = _o_.ReadInt(_t_); return true;
+        case 4: _userState.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -376,12 +368,6 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
         _p_.add("userState");
         _userState.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BLinkBroken.class))
-            return;
-        Zeze.Builtin.Provider.BUserState.registerLogs(_r_);
     }
 
     @Override

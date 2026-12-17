@@ -161,15 +161,14 @@ public class TestCollection2AssignDeepCopy {
 	}
 
 	private abstract static class AssignmentFields extends Bean {
-		private static final long TYPE_ID = Bean.hash64(AssignmentFields.class.getName());
-		private static final DynamicField SOURCE = DynamicField.declare(AssignmentFields.class, TYPE_ID, 1,
+		private static final DynamicField SOURCE = DynamicField.declare(1,
 				bean -> bean instanceof BValue ? 8 : 9,
 				id -> {
 					if (id == 8 || id == 10)
 						return new BValue();
 					return id == 9 ? new BSimple() : null;
 				});
-		private static final DynamicField TARGET = DynamicField.declare(AssignmentFields.class, TYPE_ID, 2,
+		private static final DynamicField TARGET = DynamicField.declare(2,
 				bean -> {
 					if (bean instanceof BValue)
 						return 7;

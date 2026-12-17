@@ -27,11 +27,6 @@ public final class tMap2Bean1 extends TableX<Long, demo.web.BMap2Bean1>
         return demo.web.BMap2Bean1.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        demo.web.BMap2Bean1.registerLogs(_r_);
-    }
-
     public static final int VAR_map2 = 1;
 
     @Override

@@ -219,18 +219,12 @@ public final class BAcquireParam extends Zeze.Transaction.Bean implements BAcqui
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _GlobalKey = _v_.binaryValue(); break;
-                case 2: _State = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _GlobalKey = _o_.ReadBinary(_t_); return true;
+        case 2: _State = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -249,11 +243,6 @@ public final class BAcquireParam extends Zeze.Transaction.Bean implements BAcqui
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendBinary(_pn_ + "GlobalKey", getGlobalKey());
         _s_.appendInt(_pn_ + "State", getState());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BAcquireParam.class))
-            return;
     }
 
     @Override

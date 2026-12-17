@@ -10,8 +10,7 @@ namespace Zeze.Gen.java
         readonly Variable var;
         readonly string prefix;
 
-        public static void Make(Bean bean, StreamWriter sw, string prefix,
-                                List<string> logMetas, HashSet<string> seenLogMetas)
+        public static void Make(Bean bean, StreamWriter sw, string prefix)
         {
             if (bean.MapKeyTypes.Count > 0)
             {
@@ -28,22 +27,6 @@ namespace Zeze.Gen.java
                 sw.WriteLine($"{prefix}}}");
                 sw.WriteLine();
             }
-
-            bool hasMeta = false;
-            foreach (Variable var in bean.Variables)
-            {
-                if (var.VariableType is BeanKey)
-                {
-                    var typeName = TypeName.GetName(var.VariableType);
-                    var meta = $"meta_{var.Name}";
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.BeanKeyMeta<{typeName}> {meta}");
-                    sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.BeanKeyMeta.get({typeName}.class);");
-                    BeanFormatter.AddLogMeta(logMetas, seenLogMetas, $"BeanKeyMeta:{typeName}", meta);
-                    hasMeta = true;
-                }
-            }
-            if (hasMeta)
-                sw.WriteLine();
 
             bool hasVH = false;
             foreach (Variable var in bean.Variables)
@@ -344,7 +327,7 @@ namespace Zeze.Gen.java
             sw.WriteLine(prefix + "        return;");
             sw.WriteLine(prefix + "    }");
             sw.WriteLine(prefix + "    var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);");
-            sw.WriteLine(prefix + $"    _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, {var.Id}, vh_{var.Name}, meta_{var.Name}, _v_));");
+            sw.WriteLine(prefix + $"    _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, {var.Id}, vh_{var.Name}, _v_));");
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
         }

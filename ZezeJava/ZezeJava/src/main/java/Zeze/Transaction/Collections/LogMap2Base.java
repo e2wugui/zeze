@@ -8,9 +8,7 @@ import java.util.function.Consumer;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicField;
 import Zeze.Transaction.Log;
-import Zeze.Util.Task;
 import org.jspecify.annotations.Nullable;
 
 /** Map2 消费日志的共用载荷；具体家族只决定容器、键顺序和最终源值的定位。 */
@@ -26,7 +24,6 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 	LogMap2Base(int varId, @Nullable Bean self, M meta, @Nullable Map<K, @Nullable V> modified) {
 		super(varId, self);
 		this.meta = meta;
-		// 源端只借用最终事务增量；解码创建独立容器，不修改借用数据。
 		this.modified = modified;
 	}
 
@@ -35,18 +32,13 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 	abstract boolean isCurrentValue(Bean source, K key, Bean value);
 
 	@Override
-	@Nullable DynamicField dynamicField() {
-		return meta.dynamicField;
+	public int wireType() {
+		return IByteBuffer.BYTES;
 	}
 
 	@Override
-	public int getTypeId() {
-		return meta.logTypeId;
-	}
-
-	@Override
-	public String getTypeName() {
-		return meta.name;
+	public boolean isFramedDelta() {
+		return true;
 	}
 
 	public Map<K, @Nullable V> getModified() {
@@ -70,7 +62,7 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 
 	/**
 	 * 提交监听回调中遍历新增、替换和原位修改后的值。每项一次，顺序未定义。
-	 * 源 Bean 只可在回调内读取。遍历前校验全部原位修改，解码日志不支持此操作。
+	 * 源 Bean 只可在回调内读取。遍历前校验全部原位修改。
 	 */
 	public final void forEachUpsert(BiConsumer<? super K, ? super V> action) {
 		if (getThis() == null)
@@ -101,19 +93,18 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		var edits = changedForRead();
+		// 先编结构变更（removed、replaced），后编原位修改（changedWithKey），供接收端单遍流式应用。
 		var m = modifiedForRead();
 		var keyEncoder = meta.keyEncoder;
-		bb.WriteUInt(edits.size());
-		for (var e : edits.entrySet()) {
-			keyEncoder.accept(bb, e.getKey());
-			encodeLogBean(bb, e.getValue());
-		}
-		// 分替换段与删除段两遍编码，保持线格式兼容。
 		int replacedCount = 0;
 		for (var e : m.entrySet())
 			if (e.getValue() != null)
 				replacedCount++;
+		bb.WriteUInt(m.size() - replacedCount);
+		for (var e : m.entrySet())
+			if (e.getValue() == null)
+				keyEncoder.accept(bb, e.getKey());
+
 		bb.WriteUInt(replacedCount);
 		for (var e : m.entrySet()) {
 			var v = e.getValue();
@@ -122,48 +113,13 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 				v.encode(bb);
 			}
 		}
-		bb.WriteUInt(m.size() - replacedCount);
-		for (var e : m.entrySet())
-			if (e.getValue() == null)
-				keyEncoder.accept(bb, e.getKey());
-	}
 
-	final void read(IByteBuffer bb) {
-		var keyDecoder = meta.keyDecoder;
-		int count = bb.ReadUIntPositive();
-		Map<K, LogBean> edits = null;
-		if (count > 0) {
-			edits = newMap();
-			do {
-				edits.put(keyDecoder.apply(bb), decodeLogBean(bb));
-			} while (--count > 0);
+		var edits = changedForRead();
+		bb.WriteUInt(edits.size());
+		for (var e : edits.entrySet()) {
+			keyEncoder.accept(bb, e.getKey());
+			e.getValue().encode(bb);
 		}
-		count = bb.ReadUIntPositive();
-		Map<K, @Nullable V> m = null;
-		if (count > 0) {
-			m = newMap();
-			try {
-				do {
-					K key = keyDecoder.apply(bb);
-					//noinspection unchecked
-					V value = (V)meta.valueFactory.invoke();
-					value.decode(bb);
-					m.put(key, value);
-				} while (--count > 0);
-			} catch (Throwable e) { // MethodHandle.invoke
-				throw Task.forceThrow(e);
-			}
-		}
-		count = bb.ReadUIntPositive();
-		if (count > 0)
-			do {
-				if (m == null)
-					m = newMap();
-				m.put(keyDecoder.apply(bb), null);
-			} while (--count > 0);
-		// 读取完整载荷后再发布，既不清借用容器，也不发布半份解码结果。
-		changedWithKey = edits;
-		modified = m;
 	}
 
 	private static Bean requireSourceValue(LogBean child) {

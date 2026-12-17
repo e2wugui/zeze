@@ -27,11 +27,6 @@ public final class tLinkedMapNodes extends TableX<Zeze.Builtin.Collections.Linke
         return Zeze.Builtin.Collections.LinkedMap.BLinkedMapNode.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.Collections.LinkedMap.BLinkedMapNode.registerLogs(_r_);
-    }
-
     public static final int VAR_PrevNodeId = 1;
     public static final int VAR_NextNodeId = 2;
     public static final int VAR_Values = 3;

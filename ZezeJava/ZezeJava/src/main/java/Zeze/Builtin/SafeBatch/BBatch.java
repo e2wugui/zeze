@@ -468,23 +468,17 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _AppInstanceId = _v_.stringValue(); break;
-                case 2: _TableName = _v_.stringValue(); break;
-                case 3: _RecordKey = _v_.binaryValue(); break;
-                case 4: _LastKey = _v_.binaryValue(); break;
-                case 5: _ProposeLimit = _v_.intValue(); break;
-                case 6: _JobClass = _v_.stringValue(); break;
-                case 7: _Worker = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _AppInstanceId = _o_.ReadString(_t_); return true;
+        case 2: _TableName = _o_.ReadString(_t_); return true;
+        case 3: _RecordKey = _o_.ReadBinary(_t_); return true;
+        case 4: _LastKey = _o_.ReadBinary(_t_); return true;
+        case 5: _ProposeLimit = _o_.ReadInt(_t_); return true;
+        case 6: _JobClass = _o_.ReadString(_t_); return true;
+        case 7: _Worker = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -522,11 +516,6 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _s_.appendInt(_pn_ + "ProposeLimit", getProposeLimit());
         _s_.appendString(_pn_ + "JobClass", getJobClass());
         _s_.appendInt(_pn_ + "Worker", getWorker());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BBatch.class))
-            return;
     }
 
     @Override

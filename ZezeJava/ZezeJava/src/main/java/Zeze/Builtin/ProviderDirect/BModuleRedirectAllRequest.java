@@ -583,25 +583,19 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ModuleId = _v_.intValue(); break;
-                case 2: _HashCodeConcurrentLevel = _v_.intValue(); break;
-                case 3: _HashCodes.followerApply(_v_); break;
-                case 4: _SourceProvider = _v_.longValue(); break;
-                case 5: _SessionId = _v_.longValue(); break;
-                case 6: _MethodFullName = _v_.stringValue(); break;
-                case 7: _Params = _v_.binaryValue(); break;
-                case 8: _ServiceNamePrefix = _v_.stringValue(); break;
-                case 9: _Version = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ModuleId = _o_.ReadInt(_t_); return true;
+        case 2: _HashCodeConcurrentLevel = _o_.ReadInt(_t_); return true;
+        case 3: _HashCodes.applyFramedDelta(_t_, _o_); return true;
+        case 4: _SourceProvider = _o_.ReadLong(_t_); return true;
+        case 5: _SessionId = _o_.ReadLong(_t_); return true;
+        case 6: _MethodFullName = _o_.ReadString(_t_); return true;
+        case 7: _Params = _o_.ReadBinary(_t_); return true;
+        case 8: _ServiceNamePrefix = _o_.ReadString(_t_); return true;
+        case 9: _Version = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -638,12 +632,6 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
         _s_.appendBinary(_pn_ + "Params", getParams());
         _s_.appendString(_pn_ + "ServiceNamePrefix", getServiceNamePrefix());
         _s_.appendInt(_pn_ + "Version", getVersion());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BModuleRedirectAllRequest.class))
-            return;
-        _r_.register(meta1_HashCodes);
     }
 
     @Override

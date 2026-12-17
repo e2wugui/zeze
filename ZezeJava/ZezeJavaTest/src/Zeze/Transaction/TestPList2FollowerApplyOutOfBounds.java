@@ -31,7 +31,7 @@ public class TestPList2FollowerApplyOutOfBounds {
 		@SuppressWarnings("unchecked")
 		var oobLog = (LogList2<BLoad>)plist.createLogBean(null);
 		oobLog.getChanged().put(new LogBean(0, null), new OutInt(plist.size())); // ==size，越上界
-		assertThrows(IndexOutOfBoundsException.class, () -> plist.followerApply(oobLog));
+		assertThrows(IndexOutOfBoundsException.class, () -> plist.applyDelta(Map2TestSupport.encode(oobLog)));
 		assertEquals(2, plist.size());
 
 		// 同一条日志内opLogs先于changed应用，changed抛出时整个应用中止：tmp不提交回list
@@ -40,7 +40,7 @@ public class TestPList2FollowerApplyOutOfBounds {
 		var mixedLog = (LogList2<BLoad>)plist.createLogBean(null);
 		mixedLog.getOpLogs().addAll(Zeze.Transaction.Collections.List2TestSupport.clearOperation());
 		mixedLog.getChanged().put(new LogBean(0, null), new OutInt(99));
-		assertThrows(IndexOutOfBoundsException.class, () -> plist.followerApply(mixedLog));
+		assertThrows(IndexOutOfBoundsException.class, () -> plist.applyDelta(Map2TestSupport.encode(mixedLog)));
 		assertEquals(2, plist.size());
 	}
 
@@ -51,10 +51,9 @@ public class TestPList2FollowerApplyOutOfBounds {
 		// 正常收集侧 LogMap2 只保留最终 map 中仍为同一 Bean 的 key，
 		// follower侧取不到key只可能来自先行分歧：直接递归抛NPE。
 		// （replaced正常安装路径需要map-capable bean，由TestMap2FollowerApplyMapKey等覆盖。）
-		@SuppressWarnings("unchecked")
 		var missLog = Map2TestSupport.wireLog(pmap);
 		missLog.getChangedWithKey().put(12345L, new LogBean(0, null));
-		assertThrows(NullPointerException.class, () -> pmap.followerApply(missLog));
+		assertThrows(IllegalStateException.class, () -> pmap.applyDelta(Map2TestSupport.encode(missLog)));
 		assertEquals(0, pmap.size());
 	}
 }

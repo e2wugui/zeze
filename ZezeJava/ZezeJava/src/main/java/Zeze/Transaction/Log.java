@@ -11,7 +11,7 @@ import Zeze.Serialize.Vector3;
 import Zeze.Serialize.Vector3Int;
 import Zeze.Serialize.Vector4;
 
-/** 字段变更值或容器变更载荷基类：仅承载可序列化的变更数据，编码本身不应用事务。 */
+/** 字段变更值或容器变更载荷基类：承载可序列化的变更数据，供同进程监听与跨端增量编码。 */
 public abstract class Log {
 	private final int varId;
 
@@ -23,10 +23,16 @@ public abstract class Log {
 		return varId;
 	}
 
-	public abstract int getTypeId();
-
 	public String getTypeName() {
 		return getClass().getSimpleName();
+	}
+
+	/** 返回本日志在增量流中对应的 Zeze wire tag（{@link Zeze.Serialize.IByteBuffer} 常量）。 */
+	public abstract int wireType();
+
+	/** 是否需要由父 LogBean 包裹成 BYTES 长度前缀帧（容器、CollOne、DynamicBean 增量）。 */
+	public boolean isFramedDelta() {
+		return false;
 	}
 
 	public abstract void encode(ByteBuffer bb);

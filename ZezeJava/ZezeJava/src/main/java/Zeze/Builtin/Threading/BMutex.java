@@ -12,9 +12,6 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
     private Zeze.Builtin.Threading.BLockName _LockName;
     private int _TimeoutMs;
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<Zeze.Builtin.Threading.BLockName> meta_LockName
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(Zeze.Builtin.Threading.BLockName.class);
-
     private static final java.lang.invoke.VarHandle vh_LockName;
     private static final java.lang.invoke.VarHandle vh_TimeoutMs;
 
@@ -48,7 +45,7 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_LockName, meta_LockName, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_LockName, _v_));
     }
 
     @Override
@@ -247,18 +244,12 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _LockName = ((Zeze.Transaction.Logs.LogBeanKeyValue<Zeze.Builtin.Threading.BLockName>)_v_).value; break;
-                case 2: _TimeoutMs = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _LockName = _o_.ReadBeanKey(_t_, Zeze.Builtin.Threading.BLockName.class, Zeze.Builtin.Threading.BLockName::readFrom, Zeze.Builtin.Threading.BLockName::new); return true;
+        case 2: _TimeoutMs = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -281,12 +272,6 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
         _p_.removeLast();
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendInt(_pn_ + "TimeoutMs", getTimeoutMs());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BMutex.class))
-            return;
-        _r_.register(meta_LockName);
     }
 
     @Override

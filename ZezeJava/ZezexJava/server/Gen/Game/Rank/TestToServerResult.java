@@ -258,19 +258,13 @@ public final class TestToServerResult extends Zeze.Transaction.Bean implements T
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _resultCode = _v_.longValue(); break;
-                case 2: _out = _v_.intValue(); break;
-                case 3: _serverId = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _resultCode = _o_.ReadLong(_t_); return true;
+        case 2: _out = _o_.ReadInt(_t_); return true;
+        case 3: _serverId = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -288,11 +282,6 @@ public final class TestToServerResult extends Zeze.Transaction.Bean implements T
         _s_.appendLong(_pn_ + "resultCode", getResultCode());
         _s_.appendInt(_pn_ + "out", getOut());
         _s_.appendInt(_pn_ + "serverId", getServerId());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(TestToServerResult.class))
-            return;
     }
 
     @Override

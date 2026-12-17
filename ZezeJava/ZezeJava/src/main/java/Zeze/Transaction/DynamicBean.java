@@ -22,7 +22,7 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 	private transient final @Nullable DynamicField field;
 
 	public DynamicBean(DynamicField field) {
-		this(field.id.fieldId(), field.get, field.create, field);
+		this(field.fieldId, field.get, field.create, field);
 	}
 
 	public DynamicBean(int variableId, ToLongFunction<? super Bean> get, LongFunction<@Nullable Bean> create) {
@@ -227,18 +227,39 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 	}
 
 	@Override
-	public void followerApply(Log log) {
-		var dLog = (LogDynamicValue)log;
-		if (dLog.value != null) {
-			dLog.checkField(field);
-			typeId = dLog.specialTypeId;
+	public void applyDelta(IByteBuffer bb) {
+		int op = bb.ReadByte();
+		switch (op) {
+		case LogDynamic.OP_EMPTY:
+			return;
+		case LogDynamic.OP_REPLACE: {
+			long newTypeId = bb.ReadLong();
+			var newBean = createBean.apply(newTypeId);
+			if (newBean == null && newTypeId == EmptyBean.TYPEID)
+				newBean = new EmptyBean();
+			if (newBean == null)
+				throw new IllegalStateException("unknown dynamic value typeId=" + newTypeId);
+			newBean = unwrap(newBean);
+			newBean.decode(bb);
+			typeId = newTypeId;
 			// 回放与写入使用相同的父 Bean 和内部字段号。
-			dLog.value.initRootInfo(rootInfo, this);
+			newBean.initRootInfo(rootInfo, this);
 			//noinspection deprecation
-			dLog.value.variableId(VALUE_VARIABLE_ID);
-			bean = dLog.value;
-		} else if (dLog.logBean != null)
-			bean.followerApply(dLog.logBean);
+			newBean.variableId(VALUE_VARIABLE_ID);
+			bean = newBean;
+			return;
+		}
+		case LogDynamic.OP_EDIT: {
+			long expectedTypeId = bb.ReadLong();
+			if (typeId != expectedTypeId)
+				throw new IllegalStateException("dynamic edit typeId mismatch: target=" + typeId
+						+ ", delta=" + expectedTypeId);
+			bean.applyDelta(bb);
+			return;
+		}
+		default:
+			throw new IllegalStateException("unknown DynamicBean delta op=" + op);
+		}
 	}
 
 	@Override

@@ -17,7 +17,6 @@ import Zeze.Transaction.Changes;
 import Zeze.Transaction.ChangeListener;
 import Zeze.Transaction.Log;
 import Zeze.Transaction.LogDynamic;
-import Zeze.Transaction.LogDynamicValue;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.LongHashMap;
 import demo.Module1.BSimple;
@@ -78,7 +77,6 @@ public class TestDynamicBeanCollect {
 		// 生成的Module注册依赖完整demo.App（协议工厂等），这里直接注册本测试用到的表；
 		// 表注册必须在app.start()（打开数据库）之前完成。
 		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_Table1")).getDatabaseName(), new Table1());
-		LogRegistry.registerTables(app);
 		app.start();
 		table1 = (Table1)app.getTable("demo_Module1_Table1");
 		Assertions.assertNotNull(table1);
@@ -135,10 +133,9 @@ public class TestDynamicBeanCollect {
 			var bb = ByteBuffer.Allocate();
 			Assertions.assertNotNull(collector.dynamicLog);
 			collector.dynamicLog.encode(bb);
-			var dLog = LogDynamicValue.decode(0, ByteBuffer.Wrap(bb.getBytes(0, bb.size())));
 			var follower = BValue.newDynamicBean_Dynamic14();
 			follower.setBean(new demo.Bean1());
-			follower.followerApply(dLog);
+			follower.applyDelta(ByteBuffer.Wrap(bb.getBytes(0, bb.size())));
 			Assertions.assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Bean1, follower.getTypeId());
 			Assertions.assertEquals(222, ((demo.Bean1)follower.getBean()).getV1());
 			// CollOne(Collection)分支：变量日志仍被正常收集
@@ -173,17 +170,16 @@ public class TestDynamicBeanCollect {
 		}, "TestDynamicBeanCollect.Modify").call());
 	}
 
-	/** 编码->解码->followerApply，模拟follower/增量消费者视角。 */
+	/** 编码->流式applyDelta，模拟follower/增量消费者视角。 */
 	private static void assertFollowerHasSetBean(Log dynamicLog) {
 		Assertions.assertNotNull(dynamicLog, "listener未收到dynamic14的修改日志");
 		Assertions.assertInstanceOf(LogDynamic.class, dynamicLog);
 		var bb = ByteBuffer.Allocate();
 		dynamicLog.encode(bb);
-		var dLog = LogDynamicValue.decode(0, ByteBuffer.Wrap(bb.getBytes(0, bb.size())));
 		// follower端当前是旧状态（Bean1），应用日志后必须得到setBean的新状态
 		var follower = BValue.newDynamicBean_Dynamic14();
 		follower.setBean(new demo.Bean1());
-		follower.followerApply(dLog);
+		follower.applyDelta(ByteBuffer.Wrap(bb.getBytes(0, bb.size())));
 		Assertions.assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Module1_BSimple, follower.getTypeId(),
 			"必须携带setBean的typeId变更（value分支），不能只编码内部bean字段日志");
 		var bs = Assertions.assertInstanceOf(BSimple.class, follower.getBean());

@@ -9,7 +9,6 @@ import javax.sql.rowset.RowSetProvider;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Collections.LogOne;
-import Zeze.Transaction.Collections.LogOneMeta;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +37,7 @@ public class TestCollOneSqlTransactionView {
 		committed.number = 11;
 		var replacement = new SqlBean();
 		replacement.number = 22;
-		var field = new CollOne<>(committed, LogOneMeta.get(SqlBean.class));
+		var field = new CollOne<>(committed, SqlBean::new);
 		field.initRootInfo(new Record.RootInfo(null, new TableKey(1, 1)), parent);
 		var transaction = Transaction.create(new Locks());
 		try {

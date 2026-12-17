@@ -192,17 +192,23 @@ public class PList1<V> extends PList<V> {
 	}
 
 	@Override
-	public void followerApply(Log _log) {
-		//noinspection unchecked
-		var log = (LogList1<V>)_log;
+	public void applyDelta(IByteBuffer bb) {
+		var decoder = meta.valueCodec.decoder;
 		var tmp = list;
-		for (var opLog : log.getOpLogs()) {
-			tmp = switch (opLog.op) {
-				case LogList1.OpLog.OP_MODIFY -> tmp.with(opLog.index, opLog.requireValue());
-				case LogList1.OpLog.OP_ADD -> tmp.plus(opLog.index, opLog.requireValue());
-				case LogList1.OpLog.OP_REMOVE -> tmp.minus(opLog.index);
+		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
+			int op = bb.ReadUInt();
+			tmp = switch (op) {
+				case LogList1.OpLog.OP_MODIFY -> {
+					int index = bb.ReadUIntPositive();
+					yield tmp.with(index, decoder.apply(bb));
+				}
+				case LogList1.OpLog.OP_ADD -> {
+					int index = bb.ReadUIntPositive();
+					yield tmp.plus(index, decoder.apply(bb));
+				}
+				case LogList1.OpLog.OP_REMOVE -> tmp.minus(bb.ReadUIntPositive());
 				case LogList1.OpLog.OP_CLEAR -> Persistents.vector();
-				default -> tmp;
+				default -> throw new IllegalStateException("invalid list operation: " + Integer.toUnsignedString(op));
 			};
 		}
 		list = tmp;

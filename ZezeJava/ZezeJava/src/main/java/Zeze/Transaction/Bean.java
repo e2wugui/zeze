@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Util.KV;
@@ -230,8 +231,42 @@ public abstract class Bean implements Serializable {
 		throw new UnsupportedOperationException(getClass().getName());
 	}
 
-	public void followerApply(Log log) {
-		throw new UnsupportedOperationException(getClass().getName());
+	/**
+	 * 从增量字节流原地复现字段变更；遇到未知字段按 wire tag 跳过。
+	 * 失败时目标对象可能处于部分修改状态，调用方不应继续复用该对象。
+	 */
+	public void applyDelta(IByteBuffer bb) {
+		int tag = bb.ReadByte();
+		int varId = bb.ReadTagSize(tag);
+		while ((tag & 0xff) > 1) {
+			if (!applyDeltaField(varId, tag, bb))
+				bb.SkipUnknownField(tag);
+			tag = bb.ReadByte();
+			varId += bb.ReadTagSize(tag);
+		}
+		if (tag != 0)
+			throw new IllegalStateException("unexpected delta control tag=" + (tag & 0xff)
+					+ " at " + bb.getReadIndex() + '/' + bb.getWriteIndex());
+	}
+
+	/** 供子类按字段号分发增量应用；返回 false 表示当前类未声明该字段，由外层跳过。 */
+	protected boolean applyDeltaField(int varId, int tag, IByteBuffer bb) {
+		return false;
+	}
+
+	/** 读取 BYTES 长度前缀包装的复合增量帧，校验完整消费边界后委托 {@link #applyDelta(IByteBuffer)}。 */
+	public final void applyFramedDelta(int tag, IByteBuffer bb) {
+		int type = tag & IByteBuffer.TAG_MASK;
+		if (type != IByteBuffer.BYTES)
+			throw new IllegalStateException("expected BYTES delta frame for " + getClass().getName()
+					+ ", got type=" + type + " at " + bb.getReadIndex() + '/' + bb.getWriteIndex());
+		int len = bb.ReadUIntPositive();
+		bb.ensureRead(len);
+		int end = bb.getReadIndex() + len;
+		applyDelta(bb);
+		if (bb.getReadIndex() != end)
+			throw new IllegalStateException("delta frame boundary mismatch for " + getClass().getName()
+					+ ": readIndex=" + bb.getReadIndex() + ", expected=" + end);
 	}
 
 	/**

@@ -1,15 +1,16 @@
 package Zeze.Transaction.Collections;
 
-import harness.Fast;
 import java.util.ArrayList;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.function.Executable;
+
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
-import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Collections.LogList1.OpLog;
+import Zeze.Transaction.EmptyBean;
+import harness.Fast;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 @Fast
 public class TestListLogStructure {
@@ -17,11 +18,11 @@ public class TestListLogStructure {
 		return nio ? NioByteBuffer.Wrap(java.nio.ByteBuffer.wrap(bytes.Copy())) : ByteBuffer.Wrap(bytes.Copy());
 	}
 
-	private static void decode(boolean bean, IByteBuffer input) {
+	private static void apply(boolean bean, IByteBuffer input) {
 		if (bean)
-			LogList2.decode(0, List2Meta.get(EmptyBean.class), input);
+			new PList2<>(EmptyBean.class).applyDelta(input);
 		else
-			LogList1.decode(0, List1Meta.get(Integer.class), input);
+			new PList1<>(Integer.class).applyDelta(input);
 	}
 
 	@Test
@@ -32,15 +33,13 @@ public class TestListLogStructure {
 				for (int operation : new int[]{4, 127, -1, Integer.MIN_VALUE})
 					checks.add(() -> {
 						var bytes = ByteBuffer.Allocate();
-						if (bean)
-							bytes.WriteUInt(0);
 						bytes.WriteUInt(1);
 						bytes.WriteUInt(operation);
 						int boundary = bytes.getWriteIndex();
 						bytes.WriteInt(0);
 						bytes.WriteInt(0);
 						var input = input(bytes, nio);
-						Assertions.assertThrows(IllegalStateException.class, () -> decode(bean, input),
+						Assertions.assertThrows(IllegalStateException.class, () -> apply(bean, input),
 								"bean=" + bean + ", nio=" + nio + ", operation=" + operation);
 						Assertions.assertEquals(boundary, input.getReadIndex());
 					});
@@ -56,15 +55,13 @@ public class TestListLogStructure {
 					for (int index : new int[]{-1, Integer.MIN_VALUE})
 						checks.add(() -> {
 							var bytes = ByteBuffer.Allocate();
-							if (bean)
-								bytes.WriteUInt(0);
 							bytes.WriteUInt(1);
 							bytes.WriteUInt(operation);
 							bytes.WriteUInt(index);
 							int boundary = bytes.getWriteIndex();
 							bytes.WriteInt(0);
 							var input = input(bytes, nio);
-							Assertions.assertThrows(IllegalStateException.class, () -> decode(bean, input));
+							Assertions.assertThrows(IllegalStateException.class, () -> apply(bean, input));
 							Assertions.assertEquals(boundary, input.getReadIndex());
 						});
 		Assertions.assertAll(checks);
@@ -75,13 +72,13 @@ public class TestListLogStructure {
 		for (boolean nio : new boolean[]{false, true}) {
 			for (int index : new int[]{-1, Integer.MIN_VALUE}) {
 				var bytes = ByteBuffer.Allocate();
-				bytes.WriteUInt(1);
-				LogMap2.encodeLogBean(bytes, new LogBean(0, null));
+				bytes.WriteUInt(0); // opLogs=0
+				bytes.WriteUInt(1); // changed=1
 				bytes.WriteUInt(index);
 				int boundary = bytes.getWriteIndex();
-				bytes.WriteUInt(0);
+				new LogBean(0, null).encode(bytes);
 				var input = input(bytes, nio);
-				Assertions.assertThrows(IllegalStateException.class, () -> decode(true, input));
+				Assertions.assertThrows(IllegalStateException.class, () -> apply(true, input));
 				Assertions.assertEquals(boundary, input.getReadIndex());
 			}
 		}
@@ -89,24 +86,14 @@ public class TestListLogStructure {
 
 	@Test
 	public void valueOperationsRejectMissingValues() {
-		var scalar = new PList1<>(Integer.class);
-		scalar.add(11);
-		var beans = new PList2<>(EmptyBean.class);
-		var bean = new EmptyBean();
-		beans.add(bean);
 		for (int op : new int[]{OpLog.OP_ADD, OpLog.OP_MODIFY}) {
 			var scalarLog = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
 			scalarLog.getOpLogs().add(new OpLog<>(op, 0, null));
 			Assertions.assertThrows(IllegalStateException.class, () -> scalarLog.encode(ByteBuffer.Allocate()));
-			Assertions.assertThrows(IllegalStateException.class, () -> scalar.followerApply(scalarLog));
-			Assertions.assertEquals(java.util.List.of(11), new ArrayList<>(scalar));
 
 			var beanLog = new LogList2<>(0, null, List2Meta.get(EmptyBean.class), null, null);
 			beanLog.getOpLogs().add(new OpLog<>(op, 0, null));
 			Assertions.assertThrows(IllegalStateException.class, () -> beanLog.encode(ByteBuffer.Allocate()));
-			Assertions.assertThrows(IllegalStateException.class, () -> beans.followerApply(beanLog));
-			Assertions.assertEquals(1, beans.size());
-			Assertions.assertSame(bean, beans.getFirst());
 		}
 	}
 
@@ -127,25 +114,17 @@ public class TestListLogStructure {
 			var bytes = ByteBuffer.Allocate();
 			scalar.encode(bytes);
 			var input = input(bytes, nio);
-			var decoded = LogList1.decode(0, List1Meta.get(Integer.class), input);
-			Assertions.assertTrue(input.isEmpty());
-			var encoded = ByteBuffer.Allocate();
-			decoded.encode(encoded);
-			Assertions.assertArrayEquals(bytes.Copy(), encoded.Copy());
 			var list = new PList1<>(Integer.class);
-			list.followerApply(decoded);
+			list.applyDelta(input);
+			Assertions.assertTrue(input.isEmpty());
 			Assertions.assertEquals(java.util.List.of(44), new ArrayList<>(list));
 
 			bytes = ByteBuffer.Allocate();
 			beans.encode(bytes);
 			input = input(bytes, nio);
-			var beanLog = LogList2.decode(0, List2Meta.get(EmptyBean.class), input);
-			Assertions.assertTrue(input.isEmpty());
-			encoded = ByteBuffer.Allocate();
-			beanLog.encode(encoded);
-			Assertions.assertArrayEquals(bytes.Copy(), encoded.Copy());
 			var beanList = new PList2<>(EmptyBean.class);
-			beanList.followerApply(beanLog);
+			beanList.applyDelta(input);
+			Assertions.assertTrue(input.isEmpty());
 			Assertions.assertEquals(1, beanList.size());
 		}
 	}

@@ -41,7 +41,7 @@ public class TestSetRemoveAllLiveView {
 
 		var bb = ByteBuffer.Allocate();
 		source.createLogBean(delta).encode(bb);
-		follower.followerApply(LogSet1.decode(0, meta, bb));
+		follower.applyDelta(bb);
 		assertTrue(source.isEmpty());
 		assertEquals(source, follower);
 		assertTrue(bb.isEmpty());

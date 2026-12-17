@@ -2,18 +2,23 @@ package Zeze.Transaction.Logs;
 
 import java.lang.invoke.VarHandle;
 
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.Log;
 import Zeze.Transaction.TransactionLog;
 
-/** byte 字段本地写入事务日志，提交时将继承的新值写回所属 Bean。 */
-public class LogByte extends LogByteValue implements TransactionLog {
+/** byte 字段事务日志与增量编码载荷。 */
+public class LogByte extends Log implements TransactionLog {
 	private final Bean belong;
 	private final VarHandle vh;
+	public byte value;
 
 	public LogByte(Bean belong, int varId, VarHandle vh, byte value) {
-		super(varId, value);
+		super(varId);
 		this.belong = belong;
 		this.vh = vh;
+		this.value = value;
 	}
 
 	@Override
@@ -24,5 +29,35 @@ public class LogByte extends LogByteValue implements TransactionLog {
 	@Override
 	public void commit() {
 		vh.set(belong, value);
+	}
+
+	@Override
+	public int wireType() {
+		return IByteBuffer.INTEGER;
+	}
+
+	@Override
+	public void encode(ByteBuffer bb) {
+		bb.WriteLong(value);
+	}
+
+	@Override
+	public String toString() {
+		return String.valueOf(value);
+	}
+
+	@Override
+	public byte byteValue() {
+		return value;
+	}
+
+	@Override
+	public long longValue() {
+		return value;
+	}
+
+	@Override
+	public double doubleValue() {
+		return value;
 	}
 }

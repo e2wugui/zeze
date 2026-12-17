@@ -27,11 +27,6 @@ public final class trank extends TableX<Zeze.Builtin.Game.Rank.BConcurrentKey, Z
         return Zeze.Builtin.Game.Rank.BRankList.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.Game.Rank.BRankList.registerLogs(_r_);
-    }
-
     public static final int VAR_RankList = 1;
 
     @Override

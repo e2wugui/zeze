@@ -10,8 +10,6 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
     public static final long TYPEID = 5559241961456004390L;
 
     private final Zeze.Transaction.Collections.CollOne<rocksdynamic.Fixture.LegacyDecodeChild> _Child;
-    private static final Zeze.Transaction.Collections.LogOneMeta<rocksdynamic.Fixture.LegacyDecodeChild> meta1_Child
-            = Zeze.Transaction.Collections.LogOneMeta.get(rocksdynamic.Fixture.LegacyDecodeChild.class);
 
     public rocksdynamic.Fixture.LegacyDecodeChild getChild() {
         return _Child.getValue();
@@ -28,7 +26,7 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
 
     @SuppressWarnings("deprecation")
     public LegacyDecodeParent() {
-        _Child = new Zeze.Transaction.Collections.CollOne<>(new rocksdynamic.Fixture.LegacyDecodeChild(), meta1_Child);
+        _Child = new Zeze.Transaction.Collections.CollOne<>(new rocksdynamic.Fixture.LegacyDecodeChild(), rocksdynamic.Fixture.LegacyDecodeChild::new);
         _Child.variableId(1);
     }
 
@@ -187,17 +185,11 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Child.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Child.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -213,12 +205,6 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
         _p_.add("Child");
         _Child.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(LegacyDecodeParent.class))
-            return;
-        rocksdynamic.Fixture.LegacyDecodeChild.registerLogs(_r_);
     }
 
     @Override

@@ -43,20 +43,9 @@ public class TestDynamicListIncrementalApply {
 	}
 
 	public static final class HandwrittenHost extends EmptyBean {
-		private static final DynamicField ORDER = DynamicField.declare(HandwrittenHost.class,
-				Bean.hash64(HandwrittenHost.class.getName()), 1, b -> 1, id -> new Order());
-
-		public static void registerLogs(LogRegistration batch) {
-			if (!batch.enter(HandwrittenHost.class))
-				return;
-			EmptyBean.registerLogs(batch);
-			batch.register(ORDER);
-			Order.registerLogs(batch);
-		}
+		private static final DynamicField ORDER = DynamicField.declare(1, b -> 1, id -> new Order());
 
 		public static void main(String[] args) {
-			// 只注册宿主，由宿主显式引入 Order 的日志依赖。
-			LogRegistry.register(r -> r.includeBean(HandwrittenHost.class));
 			var source = new DynamicBean(ORDER);
 			var order = new Order();
 			source.setBean(order);
@@ -71,7 +60,7 @@ public class TestDynamicListIncrementalApply {
 			var target = new DynamicBean(ORDER);
 			var copy = new Order();
 			target.setBean(copy);
-			target.followerApply(LogRegistry.decode(outer.getTypeId(), 1, input));
+			target.applyDelta(input);
 			assertTrue(input.isEmpty());
 			assertEquals(52, assertInstanceOf(Quantity.class, copy.getDirectQuantity().getBean()).getQuantity());
 		}
@@ -152,8 +141,6 @@ public class TestDynamicListIncrementalApply {
 					bb.WriteLong(key);
 					return bb;
 				}, ByteBuffer::ReadLong, BAny::new, false, null, Long.class, BAny.class);
-				LogRegistry.registerTable(table);
-				LogRegistry.register(Order::registerLogs);
 				if (writing)
 					writeChanges(app, table);
 				else
@@ -206,10 +193,8 @@ public class TestDynamicListIncrementalApply {
 		while (!records.isEmpty()) {
 			long key = records.ReadLong();
 			var payload = records.ReadByteBuffer();
-			var record = new Changes.Record(table);
-			record.decode(payload);
+			var value = table.applyChange(rows.get(key), payload);
 			assertTrue(payload.isEmpty());
-			var value = record.apply(rows.get(key));
 			if (value != null)
 				rows.put(key, valueType.cast(value));
 			else
@@ -302,7 +287,6 @@ public class TestDynamicListIncrementalApply {
 					bb.WriteLong(key);
 					return bb;
 				}, ByteBuffer::ReadLong, InheritedOrder::new, false, null, Long.class, InheritedOrder.class);
-				LogRegistry.registerTable(orders);
 				var records = capture(orders);
 				assertEquals(Procedure.Success, app.newProcedure(() -> {
 					orders.put(1001L, new InheritedOrder());

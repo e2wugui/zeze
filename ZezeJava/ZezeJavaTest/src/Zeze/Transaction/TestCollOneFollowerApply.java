@@ -1,22 +1,19 @@
 package Zeze.Transaction;
 
-import org.jspecify.annotations.Nullable;
+import Zeze.Builtin.Provider.BLoad;
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.Collections.CollOne;
+import Zeze.Transaction.Collections.LogOne;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import Zeze.Builtin.Provider.BLoad;
-import Zeze.Transaction.Collections.CollOne;
-import Zeze.Transaction.Collections.LogOne;
-import Zeze.Transaction.Collections.LogOneMeta;
 
 @Fast
 public class TestCollOneFollowerApply {
 	@Test
-	public void testFollowerApplyInitRootInfo() {
-		// 纯单元：手工构造managed状态（正常由表记录初始化），不需要应用环境。
-		// Record是抽象类，这里只需要它作为RootInfo的载体，桩掉抽象方法即可。
+	public void testApplyDeltaInitRootInfo() {
 		var record = new Record(null) {
 			@Override
 			public Table getTable() {
@@ -43,17 +40,20 @@ public class TestCollOneFollowerApply {
 		};
 
 		var parent = new BLoad();
-		var collOne = new CollOne<>(new BLoad(), LogOneMeta.get(BLoad.class));
+		var collOne = new CollOne<>(new BLoad(), BLoad::new);
 		var rootInfo = new Record.RootInfo(record, new TableKey(1, "TestCollOneFollowerApply"));
 		collOne.initRootInfo(rootInfo, parent);
 		assertTrue(collOne.isManaged());
 
-		// follower应用"整体替换value"的日志：新bean必须完成rootInfo初始化，
-		// 与PList2/PMap2/RocksRaft的CollList2/CollMap2全部同类实现一致。
 		var newValue = new BLoad();
+		newValue.setOnline(77);
 		var log = new LogOne<>(parent, 0, collOne, newValue);
-		collOne.followerApply(log);
+		var bb = ByteBuffer.Allocate();
+		log.encode(bb);
+		collOne.applyDelta(bb);
 
-		assertTrue(newValue.isManaged());
+		assertTrue(bb.isEmpty());
+		assertTrue(collOne.getValue().isManaged());
+		assertEquals(77, collOne.getValue().getOnline());
 	}
 }

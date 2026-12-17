@@ -14,154 +14,147 @@ namespace Zeze.Gen.java
             bool needApplyVars = false;
             foreach (var v in bean.Variables)
             {
-                if (!v.Transient)
+                if (!v.Transient && !bean.Version.Equals(v.Name))
                     needApplyVars = true;
             }
-            sw.WriteLine(prefix + "@SuppressWarnings(\"unchecked\")");
-            sw.WriteLine(prefix + "@Override");
-            sw.WriteLine(prefix + "public void followerApply(Zeze.Transaction.Log _l_) {");
-            if (needApplyVars)
-            {
-                sw.WriteLine(prefix + "    var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();");
-                sw.WriteLine(prefix + "    if (_vs_ == null)");
-                sw.WriteLine(prefix + "        return;");
-                sw.WriteLine(prefix + "    for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {");
-                sw.WriteLine(prefix + "        var _v_ = _i_.value();");
-                sw.WriteLine(prefix + "        switch (_v_.getVariableId()) {");
-                foreach (var v in bean.Variables)
-                {
-                    if (v.Transient)
-                        continue;
-                    if (bean.Version.Equals(v.Name))
-                        continue; // 版本变量不需要生成FollowerApply实现。
-                    v.VariableType.Accept(new FollowerApply(v, sw, prefix + "        "));
-                }
+            if (!needApplyVars)
+                return;
 
-                sw.WriteLine(prefix + "        }");
-                sw.WriteLine(prefix + "    }");
+            sw.WriteLine(prefix + "@Override");
+            sw.WriteLine(prefix + "protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {");
+            sw.WriteLine(prefix + "    switch (_i_) {");
+            foreach (var v in bean.Variables)
+            {
+                if (v.Transient)
+                    continue;
+                if (bean.Version.Equals(v.Name))
+                    continue; // 版本变量不参与增量复现。
+                v.VariableType.Accept(new FollowerApply(v, sw, prefix + "    "));
             }
+            sw.WriteLine(prefix + "    default: return super.applyDeltaField(_i_, _t_, _o_);");
+            sw.WriteLine(prefix + "    }");
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
         }
 
         public void Visit(TypeBool type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.booleanValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadBool(_t_); return true;");
         }
 
         public void Visit(TypeByte type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.byteValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadByte(_t_); return true;");
         }
 
         public void Visit(TypeShort type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.shortValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadShort(_t_); return true;");
         }
 
         public void Visit(TypeInt type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.intValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadInt(_t_); return true;");
         }
 
         public void Visit(TypeLong type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.longValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadLong(_t_); return true;");
         }
 
         public void Visit(TypeFloat type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.floatValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadFloat(_t_); return true;");
         }
 
         public void Visit(TypeDouble type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.doubleValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadDouble(_t_); return true;");
         }
 
         public void Visit(TypeBinary type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.binaryValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadBinary(_t_); return true;");
         }
 
         public void Visit(TypeString type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.stringValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadString(_t_); return true;");
         }
 
         public void Visit(TypeList type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate}.followerApply(_v_); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
         }
 
         public void Visit(TypeSet type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate}.followerApply(_v_); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
         }
 
         public void Visit(TypeMap type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate}.followerApply(_v_); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
         }
 
         public void Visit(TypeSortedMap type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate}.followerApply(_v_); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
         }
 
         public void Visit(Bean type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate}.followerApply(_v_); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
         }
 
         public void Visit(BeanKey type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = ((Zeze.Transaction.Logs.LogBeanKeyValue<{TypeName.GetName(type)}>)_v_).value; break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = {Decode.ReadBeanKey(TypeName.GetName(type), "_o_", "_t_")}; return true;");
         }
 
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate}.followerApply(_v_); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
         }
 
         public void Visit(TypeQuaternion type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.quaternionValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadQuaternion(_t_); return true;");
         }
 
         public void Visit(TypeVector2 type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.vector2Value(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadVector2(_t_); return true;");
         }
 
         public void Visit(TypeVector2Int type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.vector2IntValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadVector2Int(_t_); return true;");
         }
 
         public void Visit(TypeVector3 type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.vector3Value(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadVector3(_t_); return true;");
         }
 
         public void Visit(TypeVector3Int type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.vector3IntValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadVector3Int(_t_); return true;");
         }
 
         public void Visit(TypeVector4 type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.vector4Value(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadVector4(_t_); return true;");
         }
 
         public void Visit(TypeDecimal type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate} = _v_.decimalValue(); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = new java.math.BigDecimal(_o_.ReadString(_t_)); return true;");
         }
 
         public void Visit(TypeGTable type)
         {
-            sw.WriteLine(prefix + $"    case {var.Id}: {var.NamePrivate}.getPMap2().followerApply(_v_); break;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.getPMap2().applyFramedDelta(_t_, _o_); return true;");
         }
 
         public FollowerApply(Variable var, StreamWriter sw, string prefix)

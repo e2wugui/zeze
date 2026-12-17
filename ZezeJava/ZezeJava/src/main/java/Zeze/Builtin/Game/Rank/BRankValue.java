@@ -12,7 +12,7 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
     private long _RoleId;
     private final Zeze.Transaction.DynamicBean _Dynamic;
     private static final Zeze.Transaction.DynamicField dynamicField_Dynamic
-            = Zeze.Transaction.DynamicField.declare(BRankValue.class, TYPEID, 2, Zeze.Game.Rank::getSpecialTypeIdFromBean, Zeze.Game.Rank::createBeanFromSpecialTypeId);
+            = Zeze.Transaction.DynamicField.declare(2, Zeze.Game.Rank::getSpecialTypeIdFromBean, Zeze.Game.Rank::createBeanFromSpecialTypeId);
 
     public static Zeze.Transaction.DynamicBean newDynamicBean_Dynamic() {
         return new Zeze.Transaction.DynamicBean(dynamicField_Dynamic);
@@ -227,18 +227,12 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _RoleId = _v_.longValue(); break;
-                case 2: _Dynamic.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _RoleId = _o_.ReadLong(_t_); return true;
+        case 2: _Dynamic.applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -254,12 +248,6 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendLong(_pn_ + "RoleId", getRoleId());
         _s_.appendString(_pn_ + "Dynamic", Zeze.Serialize.Helper.encodeJson(_Dynamic));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BRankValue.class))
-            return;
-        _r_.register(dynamicField_Dynamic);
     }
 
     @Override

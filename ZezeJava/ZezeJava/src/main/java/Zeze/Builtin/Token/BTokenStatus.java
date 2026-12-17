@@ -324,20 +324,14 @@ public final class BTokenStatus extends Zeze.Transaction.Bean implements BTokenS
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _newCount = _v_.longValue(); break;
-                case 2: _curCount = _v_.longValue(); break;
-                case 3: _connectCount = _v_.intValue(); break;
-                case 4: _perfLog = _v_.stringValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _newCount = _o_.ReadLong(_t_); return true;
+        case 2: _curCount = _o_.ReadLong(_t_); return true;
+        case 3: _connectCount = _o_.ReadInt(_t_); return true;
+        case 4: _perfLog = _o_.ReadString(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -359,11 +353,6 @@ public final class BTokenStatus extends Zeze.Transaction.Bean implements BTokenS
         _s_.appendLong(_pn_ + "curCount", getCurCount());
         _s_.appendInt(_pn_ + "connectCount", getConnectCount());
         _s_.appendString(_pn_ + "perfLog", getPerfLog());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BTokenStatus.class))
-            return;
     }
 
     @Override

@@ -39,7 +39,7 @@ public class TestPMapBeanKeyRejected {
 		Assertions.assertThrows(IllegalArgumentException.class,
 				() -> new PMap2<>(MyBean.class, BValue.class, BValue::new),
 				"PMap2(Supplier)构造器同样必须拒绝（Supplier形态要求V extends Bean）");
-		var field = DynamicField.declare(MyBean.class, Bean.hash64(MyBean.class.getName()), 1,
+		var field = DynamicField.declare(1,
 				b -> 1, id -> id == 1 ? new BValue() : null);
 		Assertions.assertThrows(IllegalArgumentException.class,
 				() -> new PMap2<>(Map2Meta.createDynamic(MyBean.class, field)),

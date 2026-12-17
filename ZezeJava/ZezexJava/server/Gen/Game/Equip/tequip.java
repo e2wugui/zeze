@@ -27,11 +27,6 @@ public final class tequip extends TableX<Long, Game.Equip.BEquips>
         return Game.Equip.BEquips.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Game.Equip.BEquips.registerLogs(_r_);
-    }
-
     public static final int VAR_Items = 1;
 
     @Override

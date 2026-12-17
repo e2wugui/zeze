@@ -262,20 +262,13 @@ public class BeanMap1<C, V> extends Bean implements Map<C, V>, BeanMap1ReadOnly<
 		pMap1.initRootInfoWithRedo(_r_, this);
 	}
 
-	@SuppressWarnings("unchecked")
 	@Override
-	public void followerApply(Zeze.Transaction.Log _l_) {
-		var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-		if (_vs_ == null)
-			return;
-		for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-			var _v_ = _i_.value();
-			switch (_v_.getVariableId()) {
-			case 1:
-				pMap1.followerApply(_v_);
-				break;
-			}
+	protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+		if (_i_ == 1) {
+			pMap1.applyFramedDelta(_t_, _o_);
+			return true;
 		}
+		return false;
 	}
 
 	@Override

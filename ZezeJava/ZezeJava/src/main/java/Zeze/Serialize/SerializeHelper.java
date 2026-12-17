@@ -6,6 +6,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.function.BiConsumer;
@@ -159,6 +160,8 @@ public final class SerializeHelper {
 			return codec.decoder;
 		if (!Serializable.class.isAssignableFrom(cls))
 			throw new UnsupportedOperationException("unsupported decoder type: " + cls.getName());
+		if (Modifier.isAbstract(cls.getModifiers()))
+			throw new IllegalArgumentException("decoder requires a concrete Serializable class: " + cls.getName());
 		Constructor<T> ctor;
 		try {
 			ctor = cls.getConstructor((Class<?>[])null);
@@ -181,6 +184,8 @@ public final class SerializeHelper {
 			return codec;
 		if (!Serializable.class.isAssignableFrom(cls))
 			throw new UnsupportedOperationException("unsupported codec type: " + cls.getName());
+		if (Modifier.isAbstract(cls.getModifiers()))
+			throw new IllegalArgumentException("codec requires a concrete Serializable class: " + cls.getName());
 		Constructor<T> ctor;
 		try {
 			ctor = cls.getConstructor((Class<?>[])null);

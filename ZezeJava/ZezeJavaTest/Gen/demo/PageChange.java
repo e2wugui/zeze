@@ -23,9 +23,6 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
     private static final Zeze.Transaction.GTable.GTable1.Factory<demo.PagePosition, demo.PagePosition, demo.PagePosition> factory_cells
             = Zeze.Transaction.GTable.GTable1.getFactory(demo.PagePosition.class, demo.PagePosition.class, demo.PagePosition.class);
 
-    private static final Zeze.Transaction.Collections.BeanKeyMeta<demo.PageKey> meta_cursor
-            = Zeze.Transaction.Collections.BeanKeyMeta.get(demo.PageKey.class);
-
     private static final java.lang.invoke.VarHandle vh_cursor;
 
     static {
@@ -57,7 +54,7 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_cursor, meta_cursor, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_cursor, _v_));
     }
 
     public Zeze.Transaction.Collections.PMap1<demo.PagePosition, demo.PagePosition> getPositions() {
@@ -401,20 +398,14 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _cursor = ((Zeze.Transaction.Logs.LogBeanKeyValue<demo.PageKey>)_v_).value; break;
-                case 2: _positions.followerApply(_v_); break;
-                case 3: _history.followerApply(_v_); break;
-                case 4: _cells.getPMap2().followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _cursor = _o_.ReadBeanKey(_t_, demo.PageKey.class, demo.PageKey::readFrom, demo.PageKey::new); return true;
+        case 2: _positions.applyFramedDelta(_t_, _o_); return true;
+        case 3: _history.applyFramedDelta(_t_, _o_); return true;
+        case 4: _cells.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -441,15 +432,6 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
         _s_.appendString(_pn_ + "positions", Zeze.Serialize.Helper.encodeJson(_positions));
         _s_.appendString(_pn_ + "history", Zeze.Serialize.Helper.encodeJson(_history));
         _s_.appendString(_pn_ + "cells", Zeze.Serialize.Helper.encodeJson(_cells));
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(PageChange.class))
-            return;
-        _r_.register(meta2_positions);
-        _r_.register(meta1_history);
-        _r_.register(factory_cells.getPmapMeta());
-        _r_.register(meta_cursor);
     }
 
     @Override

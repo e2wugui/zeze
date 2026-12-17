@@ -27,11 +27,6 @@ public final class tbag extends TableX<Zeze.Builtin.Game.Bag.BBagKey, Zeze.Built
         return Zeze.Builtin.Game.Bag.BBag.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.Game.Bag.BBag.registerLogs(_r_);
-    }
-
     public static final int VAR_Capacity = 1;
     public static final int VAR_Items = 2;
 

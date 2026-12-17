@@ -403,21 +403,15 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
         _Targets.initRootInfoWithRedo(_r_, this);
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _ActionName = _v_.stringValue(); break;
-                case 2: _Parameter = _v_.binaryValue(); break;
-                case 3: _Targets.followerApply(_v_); break;
-                case 4: _SenderAccount = _v_.stringValue(); break;
-                case 5: _SenderClientId = _v_.stringValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _ActionName = _o_.ReadString(_t_); return true;
+        case 2: _Parameter = _o_.ReadBinary(_t_); return true;
+        case 3: _Targets.applyFramedDelta(_t_, _o_); return true;
+        case 4: _SenderAccount = _o_.ReadString(_t_); return true;
+        case 5: _SenderClientId = _o_.ReadString(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -448,12 +442,6 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
         _s_.appendString(_pn_ + "Targets", Zeze.Serialize.Helper.encodeJson(_Targets));
         _s_.appendString(_pn_ + "SenderAccount", getSenderAccount());
         _s_.appendString(_pn_ + "SenderClientId", getSenderClientId());
-    }
-
-    public static void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        if (!_r_.enter(BTransmitAccount.class))
-            return;
-        _r_.register(meta1_Targets);
     }
 
     @Override

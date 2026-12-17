@@ -14,24 +14,17 @@ sealed abstract class BeanValueMapMeta<K, V extends Bean> extends Meta2<K, V> pe
 	final MethodHandle valueFactory;
 	final @Nullable DynamicField dynamicField;
 
-	@Override
-	public final boolean isDynamicFieldBound() {
-		return dynamicField != null;
+	BeanValueMapMeta(Class<K> keyClass, Class<V> valueClass, MethodHandle valueFactory) {
+		this(keyClass, valueClass, valueFactory, null);
 	}
 
-	BeanValueMapMeta(String headStr, long headHash, Class<K> keyClass, Class<V> valueClass, MethodHandle valueFactory) {
-		this(Bean.hashLog(headHash, keyClass, valueClass), headStr + Meta1.boxedName(keyClass) + ',' + valueClass.getName(),
-			keyClass, valueClass, valueFactory, null);
+	BeanValueMapMeta(Class<K> keyClass, DynamicField field) {
+		this(keyClass, DynamicBean.class, dynamicFactory(field), field);
 	}
 
-	BeanValueMapMeta(String headStr, long headHash, Class<K> keyClass, DynamicField field) {
-		this(Bean.hashLog(headHash, keyClass, DynamicBean.class), headStr + Meta1.boxedName(keyClass) + ",DynamicBean",
-			keyClass, DynamicBean.class, dynamicFactory(field), field);
-	}
-
-	BeanValueMapMeta(int logTypeId, String name, Class<K> keyClass, Class<?> valueClass, MethodHandle valueFactory,
+	BeanValueMapMeta(Class<K> keyClass, Class<?> valueClass, MethodHandle valueFactory,
 					 @Nullable DynamicField field) {
-		super(logTypeId, name, keyClass, valueClass);
+		super(keyClass, valueClass);
 		this.valueFactory = valueFactory;
 		dynamicField = field;
 	}

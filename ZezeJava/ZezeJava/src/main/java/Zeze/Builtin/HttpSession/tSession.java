@@ -28,11 +28,6 @@ public final class tSession extends TableX<String, Zeze.Builtin.HttpSession.BSes
         return Zeze.Builtin.HttpSession.BSessionValue.class;
     }
 
-    @Override
-    public void registerLogs(Zeze.Transaction.LogRegistration _r_) {
-        Zeze.Builtin.HttpSession.BSessionValue.registerLogs(_r_);
-    }
-
     public static final int VAR_CreateTime = 1;
     public static final int VAR_ExpireTime = 2;
     public static final int VAR_Properties = 3;
