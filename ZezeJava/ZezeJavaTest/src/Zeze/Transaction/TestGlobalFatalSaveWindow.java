@@ -1,6 +1,7 @@
 package Zeze.Transaction;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.InetAddress;
@@ -8,6 +9,7 @@ import java.net.URLClassLoader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -25,12 +27,15 @@ import harness.FastServerIds;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.jspecify.annotations.Nullable;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Real GCM, shared backend, terminal commit barrier and actual child-JVM halt. */
 @Fast
 @Timeout(120)
 public class TestGlobalFatalSaveWindow {
+	private static final long SAVE_WINDOW_MS = 10_000;
+	private static final long BLOCKED_WINDOW_MS = 3_000;
 
 	@TempDir Path temp;
 	static final AtomicInteger nextId = new AtomicInteger(FastServerIds.TEST_GLOBAL_FATAL_HALT + 1);
@@ -74,6 +79,7 @@ public class TestGlobalFatalSaveWindow {
 				final Database.Transaction inner = delegate.beginTransaction();
 				@Override public void commit() {
 					inner.commit();
+					System.out.println("commitCompleted=" + System.currentTimeMillis());
 					try { Files.writeString(Path.of("saved"), Long.toString(TestFormalCheckpoint.disk(table, 1))); }
 					catch (Exception e) { throw new AssertionError(e); }
 				}
@@ -107,7 +113,9 @@ public class TestGlobalFatalSaveWindow {
 		Objects.requireNonNull(n.app.getAchillesHeelDaemon()).stopAndJoin();
 		var r = Objects.requireNonNull(Objects.requireNonNull(n.table.getCache()).get(1L));
 		var v = (TestFormalCheckpoint.Value)Objects.requireNonNull(r.getDirtyValue());
-		if (args[0].equals("blocked"))
+		boolean blocked = args[0].equals("blocked");
+		boolean release = args[0].equals("release");
+		if (blocked)
 			v.afterEncode = () -> TestFormalCheckpoint.await(new CountDownLatch(1));
 		else {
 			var attempts = new AtomicInteger();
@@ -116,14 +124,18 @@ public class TestGlobalFatalSaveWindow {
 				assertEquals(Procedure.Closed, n.app.newProcedure(() -> {
 					n.table.put(1L, new TestFormalCheckpoint.Value(99)); return 0;
 				}, "fatal.rejected").call());
-				try { Thread.sleep(1000); } catch (InterruptedException e) { throw new AssertionError(e); }
+				// release 用例覆盖一次超过旧窗口（实际仅 3 秒）的慢保存。
+				try { Thread.sleep(release ? 3300 : 1000); } catch (InterruptedException e) { throw new AssertionError(e); }
 				assertEquals(1, attempts.incrementAndGet());
 			};
 		}
 		var agent = n.agent();
 		var cfg = agent.getConfig();
-		agent.setActiveTime(System.currentTimeMillis() - cfg.serverDaemonTimeout - cfg.serverReleaseTimeout + 5000);
-		if (args[0].equals("release")) {
+		// 用真实截止时间反推 activeTime，避免安全余量变化再次压缩测试预算。
+		long window = blocked ? BLOCKED_WINDOW_MS : SAVE_WINDOW_MS;
+		long offset = agent.getFatalSaveDeadline() - agent.getActiveTime();
+		agent.setActiveTime(System.currentTimeMillis() + window - offset);
+		if (release) {
 			// Keep the real Releaser waiting on Lockey while the final checkpoint saves the committed value.
 			var key = n.app.getLocks().get(new TableKey(n.table.getId(), 1L));
 			key.enterWriteLock();
@@ -135,6 +147,7 @@ public class TestGlobalFatalSaveWindow {
 			assertEquals(deadline, agent.getFatalSaveDeadline(), "late heartbeat must not renew stuck release");
 		}
 		Files.writeString(Path.of("ready"), Long.toString(agent.getFatalSaveDeadline()));
+		System.out.println("saveStarted=" + System.currentTimeMillis());
 		Application.haltAfterCheckpoint(n.app, 73);
 	}
 
@@ -149,6 +162,24 @@ public class TestGlobalFatalSaveWindow {
 		return String.join(File.pathSeparator, entries);
 	}
 
+	private static void archiveChild(Path dir, Path archive, long observedExit, String exitCode) throws IOException {
+		Files.createDirectories(archive);
+		for (var file : List.of("child.log", "ready", "saved")) {
+			var source = dir.resolve(file);
+			if (Files.exists(source))
+				Files.copy(source, archive.resolve(file), StandardCopyOption.REPLACE_EXISTING);
+			else
+				Files.deleteIfExists(archive.resolve(file));
+		}
+		var ready = dir.resolve("ready");
+		var saved = dir.resolve("saved");
+		Files.writeString(archive.resolve("timing.txt"),
+				"deadline=" + (Files.exists(ready) ? Files.readString(ready) : "missing")
+				+ "\nreadyAt=" + (Files.exists(ready) ? Files.getLastModifiedTime(ready).toMillis() : "missing")
+				+ "\nsavedAt=" + (Files.exists(saved) ? Files.getLastModifiedTime(saved).toMillis() : "missing")
+				+ "\nobservedExit=" + observedExit + "\nexitCode=" + exitCode + "\n");
+	}
+
 	void child(String mode, boolean saved) throws Exception {
 		var dir = Files.createDirectory(temp.resolve(mode));
 		var args = dir.resolve("java.args");
@@ -158,25 +189,56 @@ public class TestGlobalFatalSaveWindow {
 		var log = dir.resolve("child.log");
 		var p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(), "@" + args)
 				.directory(dir.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+		var archive = Path.of("../formal/integration/build/fatal-redo/children", mode);
+		long observedExit = 0;
+		@Nullable Throwable failure = null;
 		try {
 			assertTrue(p.waitFor(50, TimeUnit.SECONDS), "child JVM did not exit within 50 seconds");
+			observedExit = System.currentTimeMillis();
 			assertEquals(73, p.exitValue(), () -> {
 				try { return Files.readString(log); } catch (Exception e) { return e.toString(); }
 			});
 			assertTrue(Files.exists(dir.resolve("ready")));
 			long deadline = Long.parseLong(Files.readString(dir.resolve("ready")));
-			long observedExit = System.currentTimeMillis();
 			// 观察容差覆盖父进程在子进程退出后的调度延迟。
 			assertTrue(observedExit <= deadline + 20_000, "child exceeded protected deadline plus observation tolerance");
 			assertEquals(saved, Files.exists(dir.resolve("saved")));
 			if (saved) assertEquals("17", Files.readString(dir.resolve("saved")));
-			// Retain full child evidence independently of JUnit's temporary directory cleanup.
-			var archive = Path.of("../formal/integration/build/fatal-redo/children", mode);
-			Files.createDirectories(archive);
-			Files.copy(log, archive.resolve("child.log"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-			Files.writeString(archive.resolve("timing.txt"), "deadline=" + deadline + "\nobservedExit=" + observedExit);
-			if (saved) Files.copy(dir.resolve("saved"), archive.resolve("saved"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-		} finally { if (p.isAlive()) { p.destroyForcibly(); p.waitFor(10, TimeUnit.SECONDS); } }
+		} catch (Throwable e) {
+			failure = e;
+			throw e;
+		} finally {
+			try {
+				if (p.isAlive()) {
+					p.destroyForcibly();
+					if (p.waitFor(10, TimeUnit.SECONDS))
+						observedExit = System.currentTimeMillis();
+				}
+				// 失败现场单独保留，后续 soak 成功不能覆盖。归档异常也不能掩盖首个断言。
+				if (failure != null)
+					archive = archive.resolve("failed-" + temp.getFileName());
+				archiveChild(dir, archive, observedExit, p.isAlive() ? "still running" : Integer.toString(p.exitValue()));
+			} catch (Exception e) {
+				if (failure == null)
+					throw e;
+				failure.addSuppressed(e);
+			}
+		}
+	}
+
+	@Test void failedChildEvidenceSurvivesMissingSaveMarker() throws Exception {
+		var dir = Files.createDirectory(temp.resolve("incomplete"));
+		var archive = Files.createDirectory(temp.resolve("archive"));
+		Files.writeString(archive.resolve("saved"), "old");
+		Files.writeString(dir.resolve("child.log"), "before save");
+		Files.writeString(dir.resolve("ready"), "1234");
+		archiveChild(dir, archive, 1240, "73");
+		assertEquals("before save", Files.readString(archive.resolve("child.log")));
+		assertFalse(Files.exists(archive.resolve("saved")));
+		var timing = Files.readString(archive.resolve("timing.txt"));
+		assertTrue(timing.contains("deadline=1234"));
+		assertTrue(timing.contains("savedAt=missing"));
+		assertTrue(timing.contains("observedExit=1240"));
 	}
 
 	@Test void nonReleaseFatalActuallySavesBeforeHalt() throws Exception { child("fatal", true); }
