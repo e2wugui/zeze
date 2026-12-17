@@ -18,6 +18,10 @@ import Zeze.Transaction.Record.RootInfo;
 /**
  * 受管数据 Bean 基类：承载 objectId、rootInfo/parent 受管关系与修改日志（Log），
  * 是表格记录与事务化集合元素的数据基元。
+ * <p>按 BEAN 写出的完整值（含手写实现）须按字段号递增写标准 Tag，继承层以 1 分隔，末尾写 0。
+ * decode 与 {@link IByteBuffer#SkipUnknownField(int) SkipUnknownField(BEAN)} 须消费相同范围。
+ * 嵌套值按声明类型编码，例如 {@link DynamicBean} 的完整值使用 DYNAMIC。
+ * 集合自身的裸 encode/decode 不能用作 BEAN 字段载荷。
  */
 public abstract class Bean implements Serializable {
 	public static final int OBJECT_ID_STEP = 4096; // 自增长步长。低位保留给Variable.Id。也就是，Variable.Id 最大只能是4095.
@@ -236,17 +240,15 @@ public abstract class Bean implements Serializable {
 	 * 失败时目标对象可能处于部分修改状态，调用方不应继续复用该对象。
 	 */
 	public void applyDelta(IByteBuffer bb) {
-		int tag = bb.ReadByte();
-		int varId = bb.ReadTagSize(tag);
-		while ((tag & 0xff) > 1) {
+		int varId = 0;
+		for (int tag; (tag = bb.ReadByte()) != 0; ) {
+			int delta = bb.ReadTagSize(tag);
+			if (delta == 0 || delta > Integer.MAX_VALUE - varId)
+				throw new IllegalStateException("invalid delta field id after " + varId + ": +" + delta);
+			varId += delta;
 			if (!applyDeltaField(varId, tag, bb))
 				bb.SkipUnknownField(tag);
-			tag = bb.ReadByte();
-			varId += bb.ReadTagSize(tag);
 		}
-		if (tag != 0)
-			throw new IllegalStateException("unexpected delta control tag=" + (tag & 0xff)
-					+ " at " + bb.getReadIndex() + '/' + bb.getWriteIndex());
 	}
 
 	/** 供子类按字段号分发增量应用；返回 false 表示当前类未声明该字段，由外层跳过。 */
@@ -254,19 +256,11 @@ public abstract class Bean implements Serializable {
 		return false;
 	}
 
-	/** 读取 BYTES 长度前缀包装的复合增量帧，校验完整消费边界后委托 {@link #applyDelta(IByteBuffer)}。 */
-	public final void applyFramedDelta(int tag, IByteBuffer bb) {
-		int type = tag & IByteBuffer.TAG_MASK;
-		if (type != IByteBuffer.BYTES)
-			throw new IllegalStateException("expected BYTES delta frame for " + getClass().getName()
-					+ ", got type=" + type + " at " + bb.getReadIndex() + '/' + bb.getWriteIndex());
-		int len = bb.ReadUIntPositive();
-		bb.ensureRead(len);
-		int end = bb.getReadIndex() + len;
+	/** 已知复合字段的增量始终是 BEAN，包括完整值类型为 DYNAMIC 的字段。 */
+	public final void applyDelta(int tag, IByteBuffer bb) {
+		if ((tag & IByteBuffer.TAG_MASK) != IByteBuffer.BEAN)
+			throw new IllegalStateException("expected BEAN delta for " + getClass().getName() + ", tag=" + tag);
 		applyDelta(bb);
-		if (bb.getReadIndex() != end)
-			throw new IllegalStateException("delta frame boundary mismatch for " + getClass().getName()
-					+ ": readIndex=" + bb.getReadIndex() + ", expected=" + end);
 	}
 
 	/**

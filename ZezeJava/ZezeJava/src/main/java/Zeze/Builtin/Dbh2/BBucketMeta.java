@@ -461,7 +461,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         case 3: _KeyFirst = _o_.ReadBinary(_t_); return true;
         case 4: _KeyLast = _o_.ReadBinary(_t_); return true;
         case 5: _RaftConfig = _o_.ReadString(_t_); return true;
-        case 6: _Host2Raft.applyFramedDelta(_t_, _o_); return true;
+        case 6: _Host2Raft.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

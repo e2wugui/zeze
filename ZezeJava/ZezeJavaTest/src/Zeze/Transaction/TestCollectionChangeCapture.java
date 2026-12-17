@@ -6,14 +6,18 @@ import java.util.AbstractList;
 import java.util.AbstractMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.IByteBuffer;
+import Zeze.Serialize.NioByteBuffer;
 import Zeze.Transaction.Collections.Collection;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Collections.LogCollection;
@@ -104,6 +108,97 @@ public class TestCollectionChangeCapture {
 		var bean = new demo.Bean1();
 		bean.setV1(value);
 		return bean;
+	}
+
+	@Test
+	public void randomRecordReplayMatchesCommittedSnapshots() throws Exception {
+		var app = Map2TestSupport.newApp("randomRecordReplay");
+		try {
+			var table = table(app);
+			var before = new AtomicReference<BValue>();
+			var payload = new AtomicReference<byte[]>();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				var out = ByteBuffer.Allocate();
+				record.encode(out);
+				if (record.getState() == Changes.Record.Edit) {
+					var log = java.util.Objects.requireNonNull(record.getLogBean());
+					TestNativeDeltaBoundaries.checkDelta(log, input -> before.get().copy().applyDelta(input));
+				}
+				payload.set(out.Copy());
+			});
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				var root = table.getOrAdd(1L);
+				write(root, 1);
+				root.getDynamic14().setBean(item(1));
+				return Procedure.Success;
+			}, "seed").call());
+			var random = new Random(598);
+			var after = new AtomicReference<BValue>();
+			for (int round = 0; round < 64; round++) {
+				int step = round + 2;
+				payload.set(null);
+				assertEquals(Procedure.Success, app.newProcedure(() -> {
+					var root = existing(table);
+					before.set(root.copy());
+					root.setInt_1(step);
+					root.getMap15().put(1L, (long)step);
+					root.getSortedmap1().put(1, step);
+					var list = root.getList30();
+					var beans = root.getList9();
+					// 旧元素先编辑，再移到新下标。
+					beans.get(0).setV1(step);
+					beans.add(0, item(-step));
+					if (step % 3 == 0)
+						root.getDynamic14().setBean(item(step));
+					else
+						((demo.Bean1)root.getDynamic14().getBean()).setV1(step);
+					for (int i = 0; i < 32; i++) {
+						int k = random.nextInt(6);
+						int v = random.nextInt();
+						switch (random.nextInt(14)) {
+						case 0 -> list.add(random.nextInt(list.size() + 1), v);
+						case 1 -> list.addAll(List.of(v, 0, -v));
+						case 2 -> {
+							if (!list.isEmpty()) list.set(random.nextInt(list.size()), v);
+						}
+						case 3 -> {
+							if (!list.isEmpty()) list.remove(random.nextInt(list.size()));
+						}
+						case 4 -> list.clear();
+						case 5 -> beans.add(random.nextInt(beans.size() + 1), item(v));
+						case 6 -> beans.set(random.nextInt(beans.size()), item(v));
+						case 7 -> {
+							if (beans.size() > 1) beans.remove(random.nextInt(beans.size()));
+						}
+						case 8 -> beans.get(random.nextInt(beans.size())).setV1(v);
+						case 9 -> root.getMap41().getOrAdd((long)k).setInt_1(v);
+						case 10 -> root.getSortedmap2().getOrAdd(k).setInt_1(v);
+						case 11 -> {
+							root.getMap41().remove((long)k);
+							root.getSortedmap2().remove(k);
+						}
+						case 12 -> root.getSet10().add(k);
+						case 13 -> root.getSet10().remove(k);
+						}
+					}
+					return Procedure.Success;
+				}, "edit").call());
+				assertEquals(Procedure.Success, app.newProcedure(() -> {
+					after.set(existing(table).copy());
+					return Procedure.Success;
+				}, "snapshot").call());
+				var bytes = payload.get();
+				assertNotNull(bytes);
+				for (var input : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)}) {
+					var target = before.get().copy();
+					assertSame(target, table.applyChange(target, input));
+					assertTrue(input.isEmpty());
+					assertEquals(after.get(), target, "round " + round);
+				}
+			}
+		} finally {
+			app.stop();
+		}
 	}
 
 	private static <K> Map<K, BSimple> lazyMap(K key) {

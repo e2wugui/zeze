@@ -418,7 +418,7 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         case 2: _RoleId = _o_.ReadLong(_t_); return true;
         case 3: _LoginVersion = _o_.ReadLong(_t_); return true;
         case 4: _HandleName = _o_.ReadString(_t_); return true;
-        case 5: _CustomData.applyFramedDelta(_t_, _o_); return true;
+        case 5: _CustomData.applyDelta(_t_, _o_); return true;
         case 6: _OnlineSetName = _o_.ReadString(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }

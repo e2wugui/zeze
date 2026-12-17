@@ -18,6 +18,7 @@ import Zeze.Transaction.ChangeCaptureMode;
 import Zeze.Util.Task;
 
 import org.jspecify.annotations.Nullable;
+import org.pcollections.PVector;
 import Zeze.Collections.Persistents;
 
 /** 事务 List（2系）：Bean 值受管，原位修改同样记账。 */
@@ -252,35 +253,22 @@ public class PList2<V extends Bean> extends PList<V> {
 
 	@Override
 	public void applyDelta(IByteBuffer bb) {
-		var tmp = list;
-		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
-			int op = bb.ReadUInt();
-			tmp = switch (op) {
-				case LogList1.OpLog.OP_MODIFY -> {
-					int index = bb.ReadUIntPositive();
-					V value = createValue();
-					value.decode(bb);
-					value.initRootInfo(rootInfo, this);
-					yield tmp.with(index, value);
-				}
-				case LogList1.OpLog.OP_ADD -> {
-					int index = bb.ReadUIntPositive();
-					V value = createValue();
-					value.decode(bb);
-					value.initRootInfo(rootInfo, this);
-					yield tmp.plus(index, value);
-				}
-				case LogList1.OpLog.OP_REMOVE -> tmp.minus(bb.ReadUIntPositive());
-				case LogList1.OpLog.OP_CLEAR -> Persistents.vector();
-				default -> throw new IllegalStateException("invalid list operation: " + Integer.toUnsignedString(op));
-			};
-		}
-		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
-			int index = bb.ReadUIntPositive();
-			// 原位修改使用最终列表的索引。越界说明回放状态已分歧，应中断应用。
-			tmp.get(index).applyDelta(bb);
-		}
-		list = tmp;
+		applyListDelta(bb, meta.valueEncodeType());
+	}
+
+	@Override
+	protected V readDeltaValue(IByteBuffer bb) {
+		V value = createValue();
+		value.decode(bb);
+		value.initRootInfo(rootInfo, this);
+		return value;
+	}
+
+	@Override
+	protected void applyChanged(PVector<V> items, int tag, IByteBuffer bb) {
+		// 原位修改使用结构操作结束后的最终下标。
+		for (int n = Delta.mapSize(bb, tag, IByteBuffer.INTEGER, IByteBuffer.BEAN); n > 0; n--)
+			items.get(readIndex(bb)).applyDelta(bb);
 	}
 
 	@Override

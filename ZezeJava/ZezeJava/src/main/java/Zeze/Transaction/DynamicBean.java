@@ -228,11 +228,11 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 
 	@Override
 	public void applyDelta(IByteBuffer bb) {
-		int op = bb.ReadByte();
-		switch (op) {
-		case LogDynamic.OP_EMPTY:
+		int tag = bb.ReadByte();
+		switch (tag) {
+		case 0:
 			return;
-		case LogDynamic.OP_REPLACE: {
+		case LogDynamic.REPLACE_TAG: {
 			long newTypeId = bb.ReadLong();
 			var newBean = createBean.apply(newTypeId);
 			if (newBean == null && newTypeId == EmptyBean.TYPEID)
@@ -247,19 +247,21 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 			//noinspection deprecation
 			newBean.variableId(VALUE_VARIABLE_ID);
 			bean = newBean;
-			return;
+			break;
 		}
-		case LogDynamic.OP_EDIT: {
+		case LogDynamic.EDIT_TAG: {
 			long expectedTypeId = bb.ReadLong();
 			if (typeId != expectedTypeId)
 				throw new IllegalStateException("dynamic edit typeId mismatch: target=" + typeId
 						+ ", delta=" + expectedTypeId);
 			bean.applyDelta(bb);
-			return;
+			break;
 		}
 		default:
-			throw new IllegalStateException("unknown DynamicBean delta op=" + op);
+			throw new IllegalStateException("unknown DynamicBean delta tag=" + tag);
 		}
+		if (bb.ReadByte() != 0)
+			throw new IllegalStateException("expected end of DynamicBean delta");
 	}
 
 	@Override

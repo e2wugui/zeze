@@ -380,7 +380,7 @@ namespace Zeze.Gen.java
             InitChildrenTableKey.Make(bean, sw, "    ");
             // InitChildrenTableKey.MakeReset(bean, sw, "    ");
             NegativeCheck.Make(bean, sw, "    ");
-            FollowerApply.Make(bean, sw, "    ");
+            ApplyDelta.Make(bean, sw, "    ");
             DecodeResultSet.Make(bean, sw, "    ");
             EncodeSQLStatement.Make(bean, sw, "    ");
             GenVariables(bean, sw, "    ");

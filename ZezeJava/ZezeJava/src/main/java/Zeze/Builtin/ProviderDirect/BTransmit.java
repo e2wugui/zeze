@@ -411,7 +411,7 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _ActionName = _o_.ReadString(_t_); return true;
-        case 2: _Roles.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Roles.applyDelta(_t_, _o_); return true;
         case 3: _Sender = _o_.ReadLong(_t_); return true;
         case 4: _Parameter = _o_.ReadBinary(_t_); return true;
         case 5: _OnlineSetName = _o_.ReadString(_t_); return true;

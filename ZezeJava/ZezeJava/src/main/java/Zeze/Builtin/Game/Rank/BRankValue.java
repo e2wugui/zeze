@@ -231,7 +231,7 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _RoleId = _o_.ReadLong(_t_); return true;
-        case 2: _Dynamic.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Dynamic.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

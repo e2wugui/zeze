@@ -48,11 +48,19 @@ public class TestBean extends Bean {
 
 	@Override
 	public void encode(ByteBuffer bb) {
+		bb.WriteTag(0, 1, IByteBuffer.INTEGER);
 		bb.WriteInt(testValue);
+		bb.WriteByte(0);
 	}
 
 	@Override
 	public void decode(IByteBuffer bb) {
-		testValue = bb.ReadInt();
+		int tag = bb.ReadByte();
+		if (bb.ReadTagSize(tag) == 1) {
+			testValue = bb.ReadInt(tag);
+			bb.ReadTagSize(tag = bb.ReadByte());
+		} else
+			testValue = 0;
+		bb.skipAllUnknownFields(tag);
 	}
 }

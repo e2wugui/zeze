@@ -310,7 +310,7 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _NextNodeId = _o_.ReadLong(_t_); return true;
-        case 2: _Values.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Values.applyDelta(_t_, _o_); return true;
         case 3: _NextNodeKey = _o_.ReadBeanKey(_t_, Zeze.Builtin.Collections.Queue.BQueueNodeKey.class, Zeze.Builtin.Collections.Queue.BQueueNodeKey::readFrom, Zeze.Builtin.Collections.Queue.BQueueNodeKey::new); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }

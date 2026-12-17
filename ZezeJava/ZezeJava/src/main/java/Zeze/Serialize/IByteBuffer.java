@@ -268,25 +268,24 @@ public interface IByteBuffer {
 		}
 	}
 
-	/** 读取必为非负的无符号整数（如集合长度），高位溢出为负时直接抛出异常。 */
+	/** 读取非负 int 范围内的无符号整数（如集合长度）。先检查再窄化，避免超长编码截断。 */
 	default int ReadUIntPositive() {
-		int n = ReadUInt();
-		if (n < 0)
-			throw new IllegalStateException("invalid collection size for decode: " + n
+		long n = ReadULong();
+		if (n < 0 || n > Integer.MAX_VALUE)
+			throw new IllegalStateException("invalid collection size for decode: " + Long.toUnsignedString(n)
 					+ " at " + getReadIndex() + '/' + getWriteIndex());
-		return n;
+		return (int)n;
 	}
 
 	default int ReadTagSize(int tagByte) {
 		int deltaId = (tagByte & ID_MASK) >> TAG_SHIFT;
 		if (deltaId < 0xf)
 			return deltaId;
-		long id = 0xfL + (ReadUInt() & 0xffff_ffffL); // 按无符号整数累加，防 int 溢出回绕为负
-		if (id > Integer.MAX_VALUE) {
-			throw new IllegalStateException("ReadTagSize overflow: 0xf + " + (id - 0xf)
+		long extra = ReadULong();
+		if (extra < 0 || extra > Integer.MAX_VALUE - 0xf)
+			throw new IllegalStateException("ReadTagSize overflow: 0xf + " + Long.toUnsignedString(extra)
 					+ " at " + getReadIndex() + '/' + getWriteIndex());
-		}
-		return (int)id;
+		return 0xf + (int)extra;
 	}
 
 	default boolean ReadBool(int tag) {

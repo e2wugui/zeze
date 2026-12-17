@@ -356,8 +356,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _s = _o_.ReadInt(_t_); return true;
-        case 2: _plist.applyFramedDelta(_t_, _o_); return true;
-        case 3: _psortedmap.applyFramedDelta(_t_, _o_); return true;
+        case 2: _plist.applyDelta(_t_, _o_); return true;
+        case 3: _psortedmap.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

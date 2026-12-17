@@ -120,12 +120,18 @@ public class PSet1<V> extends PSet<V> {
 
 	@Override
 	public void applyDelta(IByteBuffer bb) {
-		var decoder = meta.valueCodec.decoder;
+		var codec = meta.valueCodec;
 		var tmp = set;
-		for (int n = bb.ReadUIntPositive(); n > 0; n--)
-			tmp = tmp.plus(decoder.apply(bb));
-		for (int n = bb.ReadUIntPositive(); n > 0; n--)
-			tmp = tmp.minus(decoder.apply(bb));
+		int field = 0;
+		for (int tag; (tag = bb.ReadByte()) != 0; ) {
+			field = Delta.field(field, tag);
+			if (field > 2)
+				throw new IllegalStateException("unknown set delta field " + field);
+			for (int n = Delta.listSize(bb, tag, codec.encodeType); n > 0; n--) {
+				V value = codec.decoder.apply(bb);
+				tmp = field == 1 ? tmp.plus(value) : tmp.minus(value);
+			}
+		}
 		set = tmp;
 	}
 

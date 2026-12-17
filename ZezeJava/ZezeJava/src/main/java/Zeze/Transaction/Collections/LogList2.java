@@ -32,16 +32,6 @@ public class LogList2<V extends Bean> extends LogBean {
 		addSet = added;
 	}
 
-	@Override
-	public int wireType() {
-		return IByteBuffer.BYTES;
-	}
-
-	@Override
-	public boolean isFramedDelta() {
-		return true;
-	}
-
 	public final ArrayList<OpLog<V>> getOpLogs() {
 		var operations = opLogs;
 		return operations != null ? operations : (opLogs = new ArrayList<>());
@@ -62,24 +52,19 @@ public class LogList2<V extends Bean> extends LogBean {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		// 先编结构操作（opLogs），后编按最终下标的原位修改（changed），以便接收端单遍流式应用。
-		var operations = operationsForRead();
-		bb.WriteUInt(operations.size());
-		for (var opLog : operations) {
-			bb.WriteUInt(opLog.op);
-			if (opLog.op < OpLog.OP_CLEAR) {
-				bb.WriteUInt(opLog.index);
-				if (opLog.op < OpLog.OP_REMOVE)
-					opLog.requireValue().encode(bb);
+		var operations = opLogs;
+		int last = operations == null ? 0
+				: LogList1.encodeOperations(bb, operations, meta.valueEncodeType(), (out, v) -> v.encode(out));
+		var edits = changesForRead();
+		if (!edits.isEmpty()) {
+			bb.WriteTag(last, 3, IByteBuffer.MAP);
+			bb.WriteMapType(edits.size(), IByteBuffer.INTEGER, IByteBuffer.BEAN);
+			for (var e : edits.entrySet()) {
+				bb.WriteInt(e.getValue().value);
+				e.getKey().encode(bb);
 			}
 		}
-
-		var edits = changesForRead();
-		bb.WriteUInt(edits.size());
-		for (var e : edits.entrySet()) {
-			bb.WriteUInt(e.getValue().value);
-			e.getKey().encode(bb);
-		}
+		bb.WriteByte(0);
 	}
 
 	@Override

@@ -330,8 +330,8 @@ public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChan
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _Replace.applyFramedDelta(_t_, _o_); return true;
-        case 2: _Remove.applyFramedDelta(_t_, _o_); return true;
+        case 1: _Replace.applyDelta(_t_, _o_); return true;
+        case 2: _Remove.applyDelta(_t_, _o_); return true;
         case 3: _ChangeTag = _o_.ReadInt(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }

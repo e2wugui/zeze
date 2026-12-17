@@ -437,10 +437,10 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _ParentDepartment = _o_.ReadLong(_t_); return true;
-        case 2: _Children.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Children.applyDelta(_t_, _o_); return true;
         case 3: _Name = _o_.ReadString(_t_); return true;
-        case 4: _Managers.applyFramedDelta(_t_, _o_); return true;
-        case 5: _Data.applyFramedDelta(_t_, _o_); return true;
+        case 4: _Managers.applyDelta(_t_, _o_); return true;
+        case 5: _Data.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

@@ -193,25 +193,12 @@ public class PList1<V> extends PList<V> {
 
 	@Override
 	public void applyDelta(IByteBuffer bb) {
-		var decoder = meta.valueCodec.decoder;
-		var tmp = list;
-		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
-			int op = bb.ReadUInt();
-			tmp = switch (op) {
-				case LogList1.OpLog.OP_MODIFY -> {
-					int index = bb.ReadUIntPositive();
-					yield tmp.with(index, decoder.apply(bb));
-				}
-				case LogList1.OpLog.OP_ADD -> {
-					int index = bb.ReadUIntPositive();
-					yield tmp.plus(index, decoder.apply(bb));
-				}
-				case LogList1.OpLog.OP_REMOVE -> tmp.minus(bb.ReadUIntPositive());
-				case LogList1.OpLog.OP_CLEAR -> Persistents.vector();
-				default -> throw new IllegalStateException("invalid list operation: " + Integer.toUnsignedString(op));
-			};
-		}
-		list = tmp;
+		applyListDelta(bb, meta.valueCodec.encodeType);
+	}
+
+	@Override
+	protected V readDeltaValue(IByteBuffer bb) {
+		return meta.valueCodec.decoder.apply(bb);
 	}
 
 	public void assign(PList1<V> plist) {

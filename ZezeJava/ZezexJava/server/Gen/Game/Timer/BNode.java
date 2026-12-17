@@ -304,7 +304,7 @@ public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly 
         switch (_i_) {
         case 1: _PrevNodeId = _o_.ReadLong(_t_); return true;
         case 2: _NextNodeId = _o_.ReadLong(_t_); return true;
-        case 3: _Timers.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Timers.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

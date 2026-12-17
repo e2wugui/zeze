@@ -438,8 +438,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _Puts.applyFramedDelta(_t_, _o_); return true;
-        case 2: _Deletes.applyFramedDelta(_t_, _o_); return true;
+        case 1: _Puts.applyDelta(_t_, _o_); return true;
+        case 2: _Deletes.applyDelta(_t_, _o_); return true;
         case 3: _QueryIp = _o_.ReadString(_t_); return true;
         case 4: _QueryPort = _o_.ReadInt(_t_); return true;
         case 5: _Tid = _o_.ReadLong(_t_); return true;

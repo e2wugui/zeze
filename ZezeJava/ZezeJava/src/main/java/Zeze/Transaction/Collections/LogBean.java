@@ -64,16 +64,8 @@ public class LogBean extends Log {
 	}
 
 	private static int encodeChild(ByteBuffer bb, int lastVarId, Log log) {
-		int varId = log.getVariableId();
-		if (log.isFramedDelta()) {
-			var frame = ByteBuffer.Allocate();
-			log.encode(frame);
-			lastVarId = bb.WriteTag(lastVarId, varId, IByteBuffer.BYTES);
-			bb.WriteBytes(frame.Bytes, frame.ReadIndex, frame.size());
-		} else {
-			lastVarId = bb.WriteTag(lastVarId, varId, log.wireType());
-			log.encode(bb);
-		}
+		lastVarId = bb.WriteTag(lastVarId, log.getVariableId(), log.wireType());
+		log.encode(bb);
 		return lastVarId;
 	}
 

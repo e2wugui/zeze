@@ -39,12 +39,20 @@ public class TestGTable2Dynamic {
 
 		@Override
 		public void encode(ByteBuffer bb) {
+			bb.WriteTag(0, 1, IByteBuffer.INTEGER);
 			bb.WriteLong(v);
+			bb.WriteByte(0);
 		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
-			v = bb.ReadLong();
+			int tag = bb.ReadByte();
+			if (bb.ReadTagSize(tag) == 1) {
+				v = bb.ReadLong(tag);
+				bb.ReadTagSize(tag = bb.ReadByte());
+			} else
+				v = 0;
+			bb.skipAllUnknownFields(tag);
 		}
 	}
 

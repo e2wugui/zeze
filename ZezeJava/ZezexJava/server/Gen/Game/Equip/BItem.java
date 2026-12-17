@@ -351,7 +351,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         switch (_i_) {
         case 1: _Id = _o_.ReadInt(_t_); return true;
         case 2: _Number = _o_.ReadInt(_t_); return true;
-        case 3: _Extra.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Extra.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

@@ -378,7 +378,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         case 2: _Link = _o_.ReadBeanKey(_t_, Zeze.Builtin.Game.Online.BLink.class, Zeze.Builtin.Game.Online.BLink::readFrom, Zeze.Builtin.Game.Online.BLink::new); return true;
         case 3: _LoginVersion = _o_.ReadLong(_t_); return true;
         case 4: _LogoutVersion = _o_.ReadLong(_t_); return true;
-        case 5: _UserData.applyFramedDelta(_t_, _o_); return true;
+        case 5: _UserData.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

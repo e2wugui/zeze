@@ -31,16 +31,6 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 
 	abstract boolean isCurrentValue(Bean source, K key, Bean value);
 
-	@Override
-	public int wireType() {
-		return IByteBuffer.BYTES;
-	}
-
-	@Override
-	public boolean isFramedDelta() {
-		return true;
-	}
-
 	public Map<K, @Nullable V> getModified() {
 		var values = modified;
 		return values != null ? values : (modified = newMap());
@@ -100,26 +90,35 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 		for (var e : m.entrySet())
 			if (e.getValue() != null)
 				replacedCount++;
-		bb.WriteUInt(m.size() - replacedCount);
-		for (var e : m.entrySet())
-			if (e.getValue() == null)
-				keyEncoder.accept(bb, e.getKey());
-
-		bb.WriteUInt(replacedCount);
-		for (var e : m.entrySet()) {
-			var v = e.getValue();
-			if (v != null) {
-				keyEncoder.accept(bb, e.getKey());
-				v.encode(bb);
+		int last = 0;
+		if (replacedCount != m.size()) {
+			last = bb.WriteTag(0, 1, IByteBuffer.LIST);
+			bb.WriteListType(m.size() - replacedCount, meta.keyEncodeType);
+			for (var e : m.entrySet())
+				if (e.getValue() == null)
+					keyEncoder.accept(bb, e.getKey());
+		}
+		if (replacedCount != 0) {
+			last = bb.WriteTag(last, 2, IByteBuffer.MAP);
+			bb.WriteMapType(replacedCount, meta.keyEncodeType, meta.valueEncodeType);
+			for (var e : m.entrySet()) {
+				var v = e.getValue();
+				if (v != null) {
+					keyEncoder.accept(bb, e.getKey());
+					v.encode(bb);
+				}
 			}
 		}
-
 		var edits = changedForRead();
-		bb.WriteUInt(edits.size());
-		for (var e : edits.entrySet()) {
-			keyEncoder.accept(bb, e.getKey());
-			e.getValue().encode(bb);
+		if (!edits.isEmpty()) {
+			bb.WriteTag(last, 3, IByteBuffer.MAP);
+			bb.WriteMapType(edits.size(), meta.keyEncodeType, IByteBuffer.BEAN);
+			for (var e : edits.entrySet()) {
+				keyEncoder.accept(bb, e.getKey());
+				e.getValue().encode(bb);
+			}
 		}
+		bb.WriteByte(0);
 	}
 
 	private static Bean requireSourceValue(LogBean child) {

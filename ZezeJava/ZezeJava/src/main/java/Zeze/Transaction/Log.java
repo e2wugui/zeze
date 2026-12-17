@@ -30,11 +30,6 @@ public abstract class Log {
 	/** 返回本日志在增量流中对应的 Zeze wire tag（{@link Zeze.Serialize.IByteBuffer} 常量）。 */
 	public abstract int wireType();
 
-	/** 是否需要由父 LogBean 包裹成 BYTES 长度前缀帧（容器、CollOne、DynamicBean 增量）。 */
-	public boolean isFramedDelta() {
-		return false;
-	}
-
 	public abstract void encode(ByteBuffer bb);
 
 	public boolean booleanValue() {

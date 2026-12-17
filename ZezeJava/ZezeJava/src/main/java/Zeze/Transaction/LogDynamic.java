@@ -9,9 +9,8 @@ import org.jspecify.annotations.Nullable;
 
 /** DynamicBean 的事务日志与增量编码载荷。 */
 public class LogDynamic extends LogBean implements TransactionLog {
-	static final int OP_EMPTY = 0;
-	static final int OP_REPLACE = 1;
-	static final int OP_EDIT = 2;
+	static final int REPLACE_TAG = (1 << IByteBuffer.TAG_SHIFT) | IByteBuffer.DYNAMIC;
+	static final int EDIT_TAG = (2 << IByteBuffer.TAG_SHIFT) | IByteBuffer.DYNAMIC;
 
 	private final Bean belong;
 	long specialTypeId;
@@ -38,16 +37,6 @@ public class LogDynamic extends LogBean implements TransactionLog {
 
 	public @Nullable LogBean getLogBean() {
 		return logBean;
-	}
-
-	@Override
-	public int wireType() {
-		return IByteBuffer.BYTES;
-	}
-
-	@Override
-	public boolean isFramedDelta() {
-		return true;
 	}
 
 	/** Savepoint 存储键，与 DynamicBean 读写查找键一致（集合元素形态走 dynamicLogKey 避免碰撞）。 */
@@ -104,16 +93,15 @@ public class LogDynamic extends LogBean implements TransactionLog {
 	@Override
 	public void encode(ByteBuffer bb) {
 		if (value != null) {
-			bb.WriteByte(OP_REPLACE);
+			bb.WriteByte(REPLACE_TAG);
 			bb.WriteLong(specialTypeId);
 			value.encode(bb);
 		} else if (logBean != null) {
 			var self = (DynamicBean)Objects.requireNonNull(getThis());
-			bb.WriteByte(OP_EDIT);
+			bb.WriteByte(EDIT_TAG);
 			bb.WriteLong(self.typeId);
 			logBean.encode(bb);
-		} else {
-			bb.WriteByte(OP_EMPTY);
 		}
+		bb.WriteByte(0);
 	}
 }

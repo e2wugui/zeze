@@ -208,7 +208,7 @@ public final class BRegisterResult extends Zeze.Transaction.Bean implements BReg
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _Dbh2Configs.applyFramedDelta(_t_, _o_); return true;
+        case 1: _Dbh2Configs.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

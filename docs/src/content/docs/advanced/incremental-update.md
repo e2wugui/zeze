@@ -37,15 +37,28 @@ else
 `Put` 返回解码后的完整值，`Remove` 返回 `null`，`Edit` 在传入的非托管 Bean（`previous`）上原地流式应用字段与集合增量并返回该实例。
 `Edit` 要求传入变更前的非托管副本；如果流式回放中途抛错，目标对象可能处于部分修改状态，调用方应丢弃该副本而不要继续复用。
 
-### 前向兼容与帧边界
+### 线格式和升级
 
-增量线格式复用 Zeze 原生 `WriteTag(varId, wireType)` + `0` 结束标记：
+**收发两端须同步升级 Java 运行库并重新生成代码。** 复合增量与旧的 BYTES 外帧格式不兼容。
+切换前用旧端消费完存量记录，或从同一位置的完整快照重建副本，再接入新流。完整 Bean 序列化及
+Changes.Record 的 Remove、Put、Edit 语义保持不变。
 
-- 标量与 `BeanKey` 直接使用原生 wire type；
-- 容器、嵌套 `CollOne`、`DynamicBean` 增量使用 `BYTES` 长度前缀帧编码；
-- 接收端遇到未知字段号时按 wire type（或 `BYTES` 帧长度）自动跳过，旧版接收端可安全忽略新版发送端新增的字段。
+发送端按字段号递增直接向目标缓冲区写原生 Tag 和载荷，以 0 结束。标量和 BeanKey 采用各自的原生类型，
+String、Binary、Decimal 仍使用 BYTES。集合、CollOne、DynamicBean 的增量统一为 BEAN。
+完整动态值使用 DYNAMIC。动态编辑携带预期类型号，目标类型不一致时抛出异常。
+
+- 遇到未知**业务字段**，接收端用 SkipUnknownField 递归跳过整个值，仍受 100 层深度上限约束。
+- 遇到已知字段中的未知**操作**、非法类型或缺失的编辑目标，接收端停止回放。应丢弃本次副本并重新同步。
+- List 先执行 clear 和有序结构操作，再按最终下标编辑元素。相邻的连续插入、连续替换和同下标删除只在线上合并，
+  监听器仍能看到原始操作。Map2 先删除，再替换，最后按键编辑。
+- 每条消息的边界由传输层管理。若一个缓冲区只承载一条记录，可在保存副本前检查是否已读完。
 
 ### 手写 Bean
+
+生成和手写的 Bean、BeanKey 承担相同的完整值编码责任。用 BEAN 表示的值必须按字段号递增写
+Tag 和对应载荷，派生类以字节 1 分隔父类内容，最终写 0。自定义字节应放进 Binary 字段。
+测试时在值后写一个已知哨兵字段，分别用 decode（键用 readFrom）和 SkipUnknownField(BEAN)
+读取，验证两条路径都能紧接着读到哨兵。覆盖非零值、整数边界和嵌套值。
 
 手写 `Bean` 子类若需支持增量回放，只需覆写 `applyDeltaField(int varId, int tag, IByteBuffer bb)`，
 对自身字段按 `varId` 读取并在默认分支委托给 `super.applyDeltaField(varId, tag, bb)`：
@@ -55,7 +68,7 @@ else
 protected boolean applyDeltaField(int varId, int tag, IByteBuffer bb) {
     switch (varId) {
     case 1 -> count = bb.ReadInt(tag);
-    case 2 -> order.applyFramedDelta(tag, bb); // DynamicBean / CollOne / 容器字段
+    case 2 -> order.applyDelta(tag, bb); // DynamicBean / CollOne / 容器字段
     default -> {
         return super.applyDeltaField(varId, tag, bb);
     }

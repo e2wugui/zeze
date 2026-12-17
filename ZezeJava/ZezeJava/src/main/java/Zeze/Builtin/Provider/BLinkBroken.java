@@ -341,7 +341,7 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
         case 1: _account = _o_.ReadString(_t_); return true;
         case 2: _linkSid = _o_.ReadLong(_t_); return true;
         case 3: _reason = _o_.ReadInt(_t_); return true;
-        case 4: _userState.applyFramedDelta(_t_, _o_); return true;
+        case 4: _userState.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

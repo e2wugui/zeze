@@ -291,7 +291,7 @@ public final class Bean1 extends Zeze.Transaction.Bean implements Bean1ReadOnly 
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _V1 = _o_.ReadInt(_t_); return true;
-        case 2: _V2.applyFramedDelta(_t_, _o_); return true;
+        case 2: _V2.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

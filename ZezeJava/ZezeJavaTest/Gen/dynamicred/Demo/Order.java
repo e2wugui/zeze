@@ -1000,16 +1000,16 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _Amounts.applyFramedDelta(_t_, _o_); return true;
-        case 2: _Quantities.applyFramedDelta(_t_, _o_); return true;
-        case 3: _Lines.applyFramedDelta(_t_, _o_); return true;
-        case 4: _AmountGrid.getPMap2().applyFramedDelta(_t_, _o_); return true;
-        case 5: _QuantityGrid.getPMap2().applyFramedDelta(_t_, _o_); return true;
-        case 6: _DirectAmount.applyFramedDelta(_t_, _o_); return true;
-        case 7: _DirectQuantity.applyFramedDelta(_t_, _o_); return true;
-        case 8: _QuantityMap.applyFramedDelta(_t_, _o_); return true;
-        case 9: _AmountSorted.applyFramedDelta(_t_, _o_); return true;
-        case 10: _QuantityGridSource.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        case 1: _Amounts.applyDelta(_t_, _o_); return true;
+        case 2: _Quantities.applyDelta(_t_, _o_); return true;
+        case 3: _Lines.applyDelta(_t_, _o_); return true;
+        case 4: _AmountGrid.getPMap2().applyDelta(_t_, _o_); return true;
+        case 5: _QuantityGrid.getPMap2().applyDelta(_t_, _o_); return true;
+        case 6: _DirectAmount.applyDelta(_t_, _o_); return true;
+        case 7: _DirectQuantity.applyDelta(_t_, _o_); return true;
+        case 8: _QuantityMap.applyDelta(_t_, _o_); return true;
+        case 9: _AmountSorted.applyDelta(_t_, _o_); return true;
+        case 10: _QuantityGridSource.getPMap2().applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

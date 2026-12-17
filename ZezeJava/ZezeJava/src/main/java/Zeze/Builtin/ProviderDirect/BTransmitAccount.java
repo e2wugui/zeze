@@ -408,7 +408,7 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
         switch (_i_) {
         case 1: _ActionName = _o_.ReadString(_t_); return true;
         case 2: _Parameter = _o_.ReadBinary(_t_); return true;
-        case 3: _Targets.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Targets.applyDelta(_t_, _o_); return true;
         case 4: _SenderAccount = _o_.ReadString(_t_); return true;
         case 5: _SenderClientId = _o_.ReadString(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);

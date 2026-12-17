@@ -414,7 +414,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         switch (_i_) {
         case 1: _Account = _o_.ReadString(_t_); return true;
         case 2: _ClientId = _o_.ReadString(_t_); return true;
-        case 3: _TimerObj.applyFramedDelta(_t_, _o_); return true;
+        case 3: _TimerObj.applyDelta(_t_, _o_); return true;
         case 4: _LoginVersion = _o_.ReadLong(_t_); return true;
         case 5: _SerialId = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);

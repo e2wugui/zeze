@@ -181,7 +181,7 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _CustomData.applyFramedDelta(_t_, _o_); return true;
+        case 1: _CustomData.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

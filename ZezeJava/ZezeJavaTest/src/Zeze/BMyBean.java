@@ -14,12 +14,20 @@ import org.junit.jupiter.api.Assertions;
 public class BMyBean extends Bean {
 	@Override
 	public void decode(IByteBuffer bb) {
-		_i = bb.ReadInt();
+		int tag = bb.ReadByte();
+		if (bb.ReadTagSize(tag) == 1) {
+			_i = bb.ReadInt(tag);
+			bb.ReadTagSize(tag = bb.ReadByte());
+		} else
+			_i = 0;
+		bb.skipAllUnknownFields(tag);
 	}
 
 	@Override
 	public void encode(ByteBuffer bb) {
+		bb.WriteTag(0, 1, IByteBuffer.INTEGER);
 		bb.WriteInt(_i);
+		bb.WriteByte(0);
 	}
 
 	@Override
@@ -27,6 +35,14 @@ public class BMyBean extends Bean {
 		var copy = new BMyBean();
 		copy._i = getI();
 		return copy;
+	}
+
+	@Override
+	protected boolean applyDeltaField(int id, int tag, IByteBuffer bb) {
+		if (id != 1)
+			return false;
+		_i = bb.ReadInt(tag);
+		return true;
 	}
 
 	public int _i;
@@ -45,13 +61,13 @@ public class BMyBean extends Bean {
 		var txn = Transaction.getCurrent();
 		if (null == txn)
 			return _i;
-		LogInt log = (LogInt)txn.getLog(this.objectId());
+		LogInt log = (LogInt)txn.getLog(this.objectId() + 1);
 		return (null != log) ? log.value : _i;
 	}
 
 	public final void setI(int value) {
 		var txn = Transaction.getCurrent();
 		Assertions.assertNotNull(txn);
-		txn.putLog(new LogInt(this, 0, VH_I, value));
+		txn.putLog(new LogInt(this, 1, VH_I, value));
 	}
 }

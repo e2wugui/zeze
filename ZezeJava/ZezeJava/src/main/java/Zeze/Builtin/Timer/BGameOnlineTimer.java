@@ -364,7 +364,7 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _RoleId = _o_.ReadLong(_t_); return true;
-        case 2: _TimerObj.applyFramedDelta(_t_, _o_); return true;
+        case 2: _TimerObj.applyDelta(_t_, _o_); return true;
         case 3: _LoginVersion = _o_.ReadLong(_t_); return true;
         case 4: _SerialId = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);

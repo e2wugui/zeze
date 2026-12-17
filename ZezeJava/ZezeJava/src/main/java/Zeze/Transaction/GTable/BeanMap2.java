@@ -286,7 +286,7 @@ public final class BeanMap2<C, V extends Bean, VReadOnly> extends Bean implement
 	@Override
 	protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
 		if (_i_ == 1) {
-			pMap2.applyFramedDelta(_t_, _o_);
+			pMap2.applyDelta(_t_, _o_);
 			return true;
 		}
 		return false;

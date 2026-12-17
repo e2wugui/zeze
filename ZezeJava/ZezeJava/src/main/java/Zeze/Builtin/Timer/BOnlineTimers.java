@@ -193,7 +193,7 @@ public final class BOnlineTimers extends Zeze.Transaction.Bean implements BOnlin
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _TimerIds.applyFramedDelta(_t_, _o_); return true;
+        case 1: _TimerIds.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

@@ -341,7 +341,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         case 1: _ServerId = _o_.ReadInt(_t_); return true;
         case 2: _ServiceIp = _o_.ReadString(_t_); return true;
         case 3: _ServicePort = _o_.ReadInt(_t_); return true;
-        case 4: _Load.applyFramedDelta(_t_, _o_); return true;
+        case 4: _Load.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

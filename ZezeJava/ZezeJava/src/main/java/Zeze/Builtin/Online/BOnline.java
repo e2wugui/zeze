@@ -486,7 +486,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         switch (_i_) {
         case 1: _Link = _o_.ReadBeanKey(_t_, Zeze.Builtin.Online.BLink.class, Zeze.Builtin.Online.BLink::readFrom, Zeze.Builtin.Online.BLink::new); return true;
         case 2: _LoginVersion = _o_.ReadLong(_t_); return true;
-        case 3: _ReliableNotifyMark.applyFramedDelta(_t_, _o_); return true;
+        case 3: _ReliableNotifyMark.applyDelta(_t_, _o_); return true;
         case 4: _ReliableNotifyIndex = _o_.ReadLong(_t_); return true;
         case 5: _ReliableNotifyConfirmIndex = _o_.ReadLong(_t_); return true;
         case 6: _ServerId = _o_.ReadInt(_t_); return true;

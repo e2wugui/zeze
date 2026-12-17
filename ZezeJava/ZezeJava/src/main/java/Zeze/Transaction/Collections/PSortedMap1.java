@@ -130,14 +130,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 
 	@Override
 	public void applyDelta(IByteBuffer bb) {
-		var keyDecoder = meta.keyDecoder;
-		var valueDecoder = meta.valueCodec.decoder;
-		var tmp = map;
-		for (int n = bb.ReadUIntPositive(); n > 0; n--)
-			tmp = tmp.plus(keyDecoder.apply(bb), valueDecoder.apply(bb));
-		for (int n = bb.ReadUIntPositive(); n > 0; n--)
-			tmp = tmp.minus(keyDecoder.apply(bb));
-		map = tmp;
+		map = (org.pcollections.PSortedMap<K, V>)MapDelta.applyValues(bb, map, meta, meta.valueCodec);
 	}
 
 	public void assign(PSortedMap1<K, V> pmap) {

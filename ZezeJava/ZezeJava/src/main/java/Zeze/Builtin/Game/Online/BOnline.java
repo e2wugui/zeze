@@ -380,10 +380,10 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _ServerId = _o_.ReadInt(_t_); return true;
-        case 2: _ReliableNotifyMark.applyFramedDelta(_t_, _o_); return true;
+        case 2: _ReliableNotifyMark.applyDelta(_t_, _o_); return true;
         case 3: _ReliableNotifyConfirmIndex = _o_.ReadLong(_t_); return true;
         case 4: _ReliableNotifyIndex = _o_.ReadLong(_t_); return true;
-        case 5: _UserData.applyFramedDelta(_t_, _o_); return true;
+        case 5: _UserData.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

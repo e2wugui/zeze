@@ -250,7 +250,7 @@ public final class BAccount extends Zeze.Transaction.Bean implements BAccountRea
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _Roles.applyFramedDelta(_t_, _o_); return true;
+        case 1: _Roles.applyDelta(_t_, _o_); return true;
         case 2: _LastLoginRoleId = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }

@@ -243,7 +243,7 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 14: _Subclass.applyFramedDelta(_t_, _o_); return true;
+        case 14: _Subclass.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

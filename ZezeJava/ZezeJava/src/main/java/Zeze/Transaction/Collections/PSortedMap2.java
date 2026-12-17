@@ -57,12 +57,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 	}
 
 	public V createValue() {
-		try {
-			//noinspection unchecked
-			return (V)meta.valueFactory.invoke();
-		} catch (Throwable e) { // MethodHandle.invoke
-			throw Task.forceThrow(e);
-		}
+		return meta.createValue();
 	}
 
 	public V getOrAdd(K key) {
@@ -191,27 +186,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 
 	@Override
 	public void applyDelta(IByteBuffer bb) {
-		var keyDecoder = meta.keyDecoder;
-		var tmp = map;
-		for (int n = bb.ReadUIntPositive(); n > 0; n--)
-			tmp = tmp.minus(keyDecoder.apply(bb));
-		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
-			K key = keyDecoder.apply(bb);
-			V value = createValue();
-			value.decode(bb);
-			// 写入容器的 Bean 须绑定 mapKey，供后续本地修改收集定位。
-			value.initRootInfo(rootInfo, this);
-			value.mapKey(key);
-			tmp = tmp.plus(key, value);
-		}
-		for (int n = bb.ReadUIntPositive(); n > 0; n--) {
-			K key = keyDecoder.apply(bb);
-			V existing = tmp.get(key);
-			if (existing == null)
-				throw new IllegalStateException("missing key for in-place sorted map delta: " + key);
-			existing.applyDelta(bb);
-		}
-		map = tmp;
+		map = (org.pcollections.PSortedMap<K, V>)MapDelta.applyBeans(bb, map, meta, this, rootInfo);
 	}
 
 	@Override

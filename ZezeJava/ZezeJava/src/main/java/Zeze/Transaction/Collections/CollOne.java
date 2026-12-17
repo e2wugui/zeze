@@ -109,23 +109,25 @@ public final class CollOne<V extends Bean> extends Collection {
 
 	@Override
 	public void applyDelta(IByteBuffer bb) {
-		int op = bb.ReadByte();
-		switch (op) {
-		case LogOne.OP_EMPTY:
+		int tag = bb.ReadByte();
+		switch (tag) {
+		case 0:
 			return;
-		case LogOne.OP_REPLACE: {
+		case LogOne.REPLACE_TAG: {
 			V next = Objects.requireNonNull(valueFactory.get(), "CollOne valueFactory returned null");
 			next.decode(bb);
 			next.initRootInfo(rootInfo, this);
 			value = next;
-			return;
+			break;
 		}
-		case LogOne.OP_EDIT:
+		case LogOne.EDIT_TAG:
 			value.applyDelta(bb);
-			return;
+			break;
 		default:
-			throw new IllegalStateException("unknown CollOne delta op=" + op);
+			throw new IllegalStateException("unknown CollOne delta tag=" + tag);
 		}
+		if (bb.ReadByte() != 0)
+			throw new IllegalStateException("expected end of CollOne delta");
 	}
 
 	@Override

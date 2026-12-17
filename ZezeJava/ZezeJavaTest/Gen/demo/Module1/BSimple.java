@@ -364,7 +364,7 @@ public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadO
         case 1: _int_1 = _o_.ReadInt(_t_); return true;
         case 2: _long2 = _o_.ReadLong(_t_); return true;
         case 3: _string3 = _o_.ReadString(_t_); return true;
-        case 4: _removed.applyFramedDelta(_t_, _o_); return true;
+        case 4: _removed.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

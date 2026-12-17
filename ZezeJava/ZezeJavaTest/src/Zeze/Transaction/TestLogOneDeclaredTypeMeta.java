@@ -18,12 +18,20 @@ public class TestLogOneDeclaredTypeMeta {
 
 		@Override
 		public void encode(ByteBuffer bb) {
+			bb.WriteTag(0, 1, IByteBuffer.INTEGER);
 			bb.WriteInt(x);
+			bb.WriteByte(0);
 		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
-			x = bb.ReadInt();
+			int tag = bb.ReadByte();
+			if (bb.ReadTagSize(tag) == 1) {
+				x = bb.ReadInt(tag);
+				bb.ReadTagSize(tag = bb.ReadByte());
+			} else
+				x = 0;
+			bb.skipAllUnknownFields(tag);
 		}
 
 		@Override

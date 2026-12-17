@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.DynamicBean;
 import Zeze.Transaction.DynamicField;
@@ -27,6 +28,10 @@ public final class List2Meta<V extends Bean> extends Meta1<V> {
 		Supplier<DynamicBean> factory = () -> new DynamicBean(field);
 		valueFactory = Reflect.supplierMH.bindTo(factory);
 		dynamicField = field;
+	}
+
+	int valueEncodeType() {
+		return dynamicField != null ? IByteBuffer.DYNAMIC : IByteBuffer.BEAN;
 	}
 
 	public static List2Meta<DynamicBean> createDynamic(DynamicField field) {

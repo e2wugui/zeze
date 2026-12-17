@@ -201,7 +201,7 @@ public final class BEquips extends Zeze.Transaction.Bean implements BEquipsReadO
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _Items.applyFramedDelta(_t_, _o_); return true;
+        case 1: _Items.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

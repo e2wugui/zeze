@@ -116,22 +116,23 @@ public class TestLogList2EncodeChangedIndex {
 		log.encode(bb);
 
 		Assertions.assertTrue(log.getChanged().isEmpty());
-		// 新格式先编 opLogs(1)，后编 changed(0)
-		Assertions.assertEquals(1, bb.ReadUInt());
-		Assertions.assertEquals(LogList1.OpLog.OP_ADD, bb.ReadUInt());
-		Assertions.assertEquals(0, bb.ReadUInt());
+		Assertions.assertEquals(0x24, bb.ReadByte()); // operations
+		Assertions.assertEquals(0x16, bb.ReadByte()); // LIST<BEAN>(1)
+		Assertions.assertEquals(0x10, bb.ReadByte()); // addIndex
+		Assertions.assertEquals(0, bb.ReadInt());
+		Assertions.assertEquals(0x36, bb.ReadByte()); // value
 		new BValue().decode(bb);
-		Assertions.assertEquals(0, bb.ReadUInt());
+		Assertions.assertEquals(0, bb.ReadByte());
+		Assertions.assertEquals(0, bb.ReadByte());
 		Assertions.assertTrue(bb.isEmpty());
 	}
 
 	@Test
-	public void testEmptyChangedEncodesZeroCount() {
+	public void testEmptyListDeltaOmitsBothSections() {
 		var log = newLog(List.of(new BValue()));
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);
-		Assertions.assertEquals(0, bb.ReadUInt(), "空changed编码为计数0");
-		Assertions.assertEquals(0, bb.ReadUInt(), "空opLogs编码为计数0");
+		Assertions.assertArrayEquals(new byte[]{0}, bb.Copy());
 	}
 
 	@Test

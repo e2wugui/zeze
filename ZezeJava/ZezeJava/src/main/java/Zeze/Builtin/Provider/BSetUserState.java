@@ -246,7 +246,7 @@ public final class BSetUserState extends Zeze.Transaction.Bean implements BSetUs
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _linkSid = _o_.ReadLong(_t_); return true;
-        case 2: _userState.applyFramedDelta(_t_, _o_); return true;
+        case 2: _userState.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

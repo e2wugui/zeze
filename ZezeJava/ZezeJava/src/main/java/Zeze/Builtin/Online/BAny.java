@@ -180,7 +180,7 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _Any.applyFramedDelta(_t_, _o_); return true;
+        case 1: _Any.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

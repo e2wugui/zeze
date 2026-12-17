@@ -346,7 +346,7 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         switch (_i_) {
         case 1: _From = _o_.ReadLong(_t_); return true;
         case 2: _Money = _o_.ReadLong(_t_); return true;
-        case 3: _Items.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Items.applyDelta(_t_, _o_); return true;
         case 4: _Claimed = _o_.ReadBool(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }

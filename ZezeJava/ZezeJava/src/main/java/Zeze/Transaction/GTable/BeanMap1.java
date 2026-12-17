@@ -265,7 +265,7 @@ public class BeanMap1<C, V> extends Bean implements Map<C, V>, BeanMap1ReadOnly<
 	@Override
 	protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
 		if (_i_ == 1) {
-			pMap1.applyFramedDelta(_t_, _o_);
+			pMap1.applyDelta(_t_, _o_);
 			return true;
 		}
 		return false;

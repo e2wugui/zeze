@@ -412,7 +412,7 @@ public final class BTransmitSimpleTimer extends Zeze.Transaction.Bean implements
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _TimerId = _o_.ReadString(_t_); return true;
-        case 2: _SimpleTimer.applyFramedDelta(_t_, _o_); return true;
+        case 2: _SimpleTimer.applyDelta(_t_, _o_); return true;
         case 3: _HandleClass = _o_.ReadString(_t_); return true;
         case 4: _CustomClass = _o_.ReadString(_t_); return true;
         case 5: _CustomBean = _o_.ReadBinary(_t_); return true;

@@ -852,13 +852,13 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         case 3: _Money = _o_.ReadLong(_t_); return true;
         case 4: _Hp = _o_.ReadInt(_t_); return true;
         case 5: _DamageTotal = _o_.ReadLong(_t_); return true;
-        case 6: _Bag.applyFramedDelta(_t_, _o_); return true;
-        case 7: _Equip.applyFramedDelta(_t_, _o_); return true;
-        case 8: _Friends.applyFramedDelta(_t_, _o_); return true;
-        case 9: _Tracks.applyFramedDelta(_t_, _o_); return true;
-        case 10: _QuestLog.applyFramedDelta(_t_, _o_); return true;
-        case 11: _GiftLog.applyFramedDelta(_t_, _o_); return true;
-        case 12: _Warehouse.applyFramedDelta(_t_, _o_); return true;
+        case 6: _Bag.applyDelta(_t_, _o_); return true;
+        case 7: _Equip.applyDelta(_t_, _o_); return true;
+        case 8: _Friends.applyDelta(_t_, _o_); return true;
+        case 9: _Tracks.applyDelta(_t_, _o_); return true;
+        case 10: _QuestLog.applyDelta(_t_, _o_); return true;
+        case 11: _GiftLog.applyDelta(_t_, _o_); return true;
+        case 12: _Warehouse.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

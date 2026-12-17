@@ -152,7 +152,8 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 增量跨进程回放由“全局 `LogRegistry` 脱离目标解码 + `followerApply`”重构为**目标 Bean 驱动的流式 `applyDelta(IByteBuffer)`**：
 
 - 使用配套的新版 `Gen.exe` 重新生成相关表、Bean 和 BeanKey，并与 Java 运行库一起升级。
-- **线格式变更**：`LogBean` 改用原生 `WriteTag(varId, wireType)` + `0` 结束标记编码（容器/`CollOne`/`DynamicBean` 增量加 `BYTES` 长度前缀帧），且不再写入日志 `typeId`。增量发送端与接收端必须同版本升级。
+- **线格式变更**。字段按编号递增写原生 Tag，以 0 结束。集合、CollOne、DynamicBean 的增量统一使用 BEAN，删除了复合增量的 BYTES 长度外帧和日志 typeId。String、Binary、Decimal 仍使用原生 BYTES。
+- **同步切换**。先停止产生旧格式记录，使用旧端排空待回放记录，或以一致的完整快照和对应偏移重建副本。再同时切换收发端和生成代码。没有新旧格式双读。详见[增量协议和实测](DELTA_NATIVE_TAGS.md)。
 - 已移除 `Zeze.History.Helper`、`LogRegistry`、`LogRegistration`、`LogMeta`、`BeanKeyMeta`、`LogOneMeta`、`LogOneValue`、`LogDynamicValue` 以及全部 `Log*Value` 基类（合并回对应 `Log*` 类），同时移除生成的 `registerLogs` 和 `followerApply` 方法。
 
 | 旧调用 | 新调用 |
@@ -160,13 +161,15 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 | `Helper.register*` / `LogRegistry.register*` / `Bean.registerLogs` | 全部删除；流式 `applyDelta` 无需任何注册 |
 | `var r = new Changes.Record(table); r.decode(bb); var v = r.apply(prev);` | `var v = table.applyChange(prev, bb);`（或 `Changes.Record.apply(table, prev, bb)`） |
 | `bean.followerApply(LogBean.decode(0, bb))` | `bean.applyDelta(bb)` |
-| `coll.followerApply(decodedLog)` | `coll.applyDelta(bb)`（若在 `Bean.applyDeltaField` 内嵌套于帧中，调用 `coll.applyFramedDelta(tag, bb)`） |
+| `coll.followerApply(decodedLog)` | `coll.applyDelta(bb)`，已知复合字段从 `applyDeltaField` 调用 `coll.applyDelta(tag, bb)` 校验 BEAN 类型 |
 | `new CollOne<>(value, LogOneMeta.get(V.class))` | `new CollOne<>(value, V::new)` |
 | `DynamicField.declare(Host.class, TYPEID, 1, get, create, ...)` | `DynamicField.declare(1, get, create)` |
 | `LogIntValue` / `LogDynamicValue` / `LogOneValue` 等 | 直接使用合并后的 `LogInt` / `LogDynamic` / `LogOne` 等 |
 
 手写 `Bean` 子类若参与增量回放，需覆写 `applyDeltaField(int varId, int tag, IByteBuffer bb)`（未知字段交由 `super.applyDeltaField` 返回 `false`，由 `Bean.applyDelta` 自动跳过）。
-`DynamicBean` 的 `OP_EDIT` 增量携带目标 `expectedSpecialTypeId`，状态分歧时抛出 `IllegalStateException`。
+已删除 `Log.isFramedDelta()` 和 `Bean.applyFramedDelta()`。手写 Bean 和 BeanKey 按 BEAN 写出的完整值必须遵守标准 Tag、继承分隔符和结束符规则，确保已知解码和通用跳过消费相同范围。动态完整值使用 DYNAMIC。
+未知业务字段可跳过，未知操作、非法结构和缺失目标会中断回放。失败时副本可能已部分修改，应丢弃并重新同步。
+`DynamicBean` 的编辑增量携带目标 `expectedSpecialTypeId`，状态分歧时抛出 `IllegalStateException`。
 进程内 `ChangeListener` 读取 `Changes.Record.getVariableLog(varId)` 与 `LogMap2.forEachUpsert`/`forEachRemoved` 的内存视图保持兼容。
 
 ## 4. 配置迁移（zeze.xml）
@@ -222,7 +225,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 8. **持久化容器 decode 负长度抛 ISE**（2.0.0，`4227d73a6`）：损坏数据显式报错而非静默清空——升级后若启动报 ISE，说明此前已有静默损坏数据。
 9. **集合持久化后端三代演进**（pcollections→ktt→myktt，2.0.4–2.0.5）：磁盘序列化格式不变，无需数据动作；`zeze.collections.backend` 可回退。
 10. **Onz BFlushReady 新增 Participant 字段**（2.0.3，`3f004c282`）：该兼容性说明仅适用于仍含 Onz 的旧版。
-11. **增量记录（`Changes.Record` / `LogBean`）线格式不兼容**（2.1.4-SNAPSHOT）：改用目标 Bean 驱动的 `WriteTag` + `BYTES` 帧编码（不再携带 `Log.typeId`）。通过 `ChangeListener` 跨进程传输增量的发送端与接收端须同步升级并重生成代码。
+11. **增量记录（`Changes.Record` / `LogBean`）线格式不兼容**（2.1.4-SNAPSHOT）：复合增量改为原生 BEAN，旧的长度外帧和日志类型号均已删除。标准完整 Bean 格式及 Remove、Put、Edit 外层语义不变。通过 `ChangeListener` 跨进程传输增量的发送端与接收端须同步升级并重生成代码。
 12. zeze.xml / solution.xml 格式无破坏性变化；solution 新能力（sortedmap、External.Depends、simplecs）为增量，旧定义兼容。
 
 ## 8. 推荐升级步骤
@@ -234,7 +237,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 5. **配置检查**：按 §4 逐份检查各环境 zeze.xml（重点 CheckpointPeriod、FastRedoWhenConflict、ServerVersion、Dbh2 CommitServerAddress）。
 6. **运维工具适配**：RunClass/ReloadClass/DbWeb 的 token（§5）。
 7. **数据核对**：§7 第 3、4 项（超长 key、tbag 迁移）；如启用 gtable 按 §7 第 5 项整体切换。
-8. **发布方式**：涉及 Redirect 双端与 SM Identify 的，同版本整体发布，不做跨版本滚动混跑（§7 第 1、2 项）。
+8. **发布方式**：涉及 Redirect 双端、SM Identify 或跨进程增量回放的，同版本整体发布，不做跨版本滚动混跑（§7 第 1、2、11 项）。
 9. **回归**：跑通业务全量测试；关注 §6 行为变化点（尤其 HasManagedException→Abort、Online 登录结果码、linkd 登出时序）。
 
 ## 9. 测试工程（参考 ZezeJavaTest 的项目）

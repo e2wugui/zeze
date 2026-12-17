@@ -359,7 +359,7 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
         case 1: _Master = _o_.ReadString(_t_); return true;
         case 2: _Database = _o_.ReadString(_t_); return true;
         case 3: _Table = _o_.ReadString(_t_); return true;
-        case 4: _Batch.applyFramedDelta(_t_, _o_); return true;
+        case 4: _Batch.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

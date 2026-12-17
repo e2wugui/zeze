@@ -588,7 +588,7 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
         switch (_i_) {
         case 1: _ModuleId = _o_.ReadInt(_t_); return true;
         case 2: _HashCodeConcurrentLevel = _o_.ReadInt(_t_); return true;
-        case 3: _HashCodes.applyFramedDelta(_t_, _o_); return true;
+        case 3: _HashCodes.applyDelta(_t_, _o_); return true;
         case 4: _SourceProvider = _o_.ReadLong(_t_); return true;
         case 5: _SessionId = _o_.ReadLong(_t_); return true;
         case 6: _MethodFullName = _o_.ReadString(_t_); return true;

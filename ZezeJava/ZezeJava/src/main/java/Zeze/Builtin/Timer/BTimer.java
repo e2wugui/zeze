@@ -430,8 +430,8 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         switch (_i_) {
         case 1: _TimerName = _o_.ReadString(_t_); return true;
         case 2: _HandleName = _o_.ReadString(_t_); return true;
-        case 3: _TimerObj.applyFramedDelta(_t_, _o_); return true;
-        case 4: _CustomData.applyFramedDelta(_t_, _o_); return true;
+        case 3: _TimerObj.applyDelta(_t_, _o_); return true;
+        case 4: _CustomData.applyDelta(_t_, _o_); return true;
         case 5: _ConcurrentFireSerialNo = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }

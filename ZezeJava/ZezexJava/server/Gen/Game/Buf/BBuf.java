@@ -356,7 +356,7 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         case 1: _Id = _o_.ReadInt(_t_); return true;
         case 2: _AttachTime = _o_.ReadLong(_t_); return true;
         case 3: _ContinueTime = _o_.ReadLong(_t_); return true;
-        case 4: _Extra.applyFramedDelta(_t_, _o_); return true;
+        case 4: _Extra.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

@@ -17,12 +17,20 @@ public class TestGTableJsonEmptyRows {
 
 		@Override
 		public void encode(ByteBuffer bb) {
+			bb.WriteTag(0, 1, IByteBuffer.INTEGER);
 			bb.WriteInt(value);
+			bb.WriteByte(0);
 		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
-			value = bb.ReadInt();
+			int tag = bb.ReadByte();
+			if (bb.ReadTagSize(tag) == 1) {
+				value = bb.ReadInt(tag);
+				bb.ReadTagSize(tag = bb.ReadByte());
+			} else
+				value = 0;
+			bb.skipAllUnknownFields(tag);
 		}
 
 		@Override

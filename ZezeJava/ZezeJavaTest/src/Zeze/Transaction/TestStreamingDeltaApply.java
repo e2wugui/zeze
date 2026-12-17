@@ -2,6 +2,7 @@ package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
+import Zeze.Serialize.NioByteBuffer;
 import Zeze.Serialize.Vector2;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Logs.LogInt;
@@ -21,23 +22,16 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * 验证目标 Bean 驱动的流式增量协议核心不变量：
- * 1) 未知标量、嵌套 Bean、以及 BYTES 长度帧容器字段的前向兼容跳过；
- * 2) 容器帧 tag 校验、截断校验与尾字节残留校验；
- * 3) DynamicBean OP_EDIT 的 expectedSpecialTypeId 类型分歧保护；
- * 4) Bean 继承链上 applyDeltaField 的父类转发；
- * 5) TableX.applyChange 类型安全入口的 Put / Edit / Remove 语义。
- */
+/** 验证业务字段的前向兼容、已知操作的严格校验和记录入口。 */
 @Fast
 @NullMarked
 public class TestStreamingDeltaApply {
 	@Test
-	public void unknownScalarNestedBeanAndFramedContainerFieldsAreSkipped() {
+	public void unknownScalarNestedBeanAndListDeltaAreSkipped() {
 		var bb = ByteBuffer.Allocate(256);
 		int lastVarId = 0;
 
-		// 已知字段 1: int_1
+		// 已知字段 1: a
 		lastVarId = bb.WriteTag(lastVarId, 1, ByteBuffer.INTEGER);
 		bb.WriteInt(42);
 
@@ -53,7 +47,7 @@ public class TestStreamingDeltaApply {
 		lastVarId = bb.WriteTag(lastVarId, 7, ByteBuffer.VECTOR2);
 		bb.WriteVector2(new Vector2(1.0f, 2.0f));
 
-		// 未知字段 8: 嵌套 BEAN（模拟旧版客户端不认识的新 BeanKey 或非帧子结构）
+		// 未知字段 8: 嵌套 BEAN（模拟旧版客户端不认识的新 BeanKey 或嵌套值）
 		lastVarId = bb.WriteTag(lastVarId, 8, ByteBuffer.BEAN);
 		int nestedVarId = bb.WriteTag(0, 1, ByteBuffer.INTEGER);
 		bb.WriteInt(999);
@@ -61,65 +55,69 @@ public class TestStreamingDeltaApply {
 		bb.WriteString("nested");
 		bb.WriteByte(0);
 
-		// 未知字段 9: 帧编码容器增量（BYTES 长度前缀）
-		lastVarId = bb.WriteTag(lastVarId, 9, ByteBuffer.BYTES);
-		bb.WriteBytes(new byte[]{1, 2, 3, 4, 5, 6, 7});
-
-		// 未知字段 20: 超出 15 间隔的 varId
-		bb.WriteTag(lastVarId, 20, ByteBuffer.INTEGER);
-		bb.WriteLong(123456789L);
-
-		// 结束标记
+		// 未知的 ListDelta，含 ADD_RANGE 和显式下标 0。
+		lastVarId = bb.WriteTag(lastVarId, 9, ByteBuffer.BEAN);
+		bb.WriteTag(0, 2, ByteBuffer.LIST);
+		bb.WriteListType(1, ByteBuffer.BEAN);
+		bb.WriteTag(0, 1, ByteBuffer.INTEGER);
+		bb.WriteInt(0);
+		bb.WriteTag(1, 5, ByteBuffer.LIST);
+		bb.WriteListType(2, ByteBuffer.FLOAT);
+		bb.WriteFloat(0);
+		bb.WriteFloat(42);
+		bb.WriteByte(0);
 		bb.WriteByte(0);
 
-		var target = new BSimple();
-		target.setLong2(77L);
-		target.setString3("keep");
-		var in = ByteBuffer.Wrap(bb.Copy());
-		target.applyDelta(in);
+		bb.WriteTag(lastVarId, 30, ByteBuffer.INTEGER);
+		bb.WriteLong(123456789L);
+		bb.WriteByte(0);
+		for (var in : new IByteBuffer[]{ByteBuffer.Wrap(bb.Copy()), NioByteBuffer.Wrap(bb.Copy())}) {
+			var target = new ParentBean() {
+				long sentinel;
 
-		assertTrue(in.isEmpty(), "未知字段跳过后流应完整消费");
-		assertEquals(42, target.getInt_1());
-		assertEquals(77L, target.getLong2());
-		assertEquals("keep", target.getString3());
+				@Override
+				protected boolean applyDeltaField(int id, int tag, IByteBuffer input) {
+					if (id != 30)
+						return super.applyDeltaField(id, tag, input);
+					sentinel = input.ReadLong(tag);
+					return true;
+				}
+			};
+			target.b = 77L;
+			target.applyDelta(in);
+			assertTrue(in.isEmpty());
+			assertEquals(42, target.a);
+			assertEquals(77L, target.b);
+			assertEquals(123456789L, target.sentinel);
+		}
 	}
 
 	@Test
-	public void framedContainerDeltaRejectsWrongTagTruncatedAndTrailingBytes() {
-		// BSimple varId=4 是 CollOne<BRemoved2>，增量必须使用 BYTES 帧编码
-		// 1) 错误的 wire tag (INTEGER 而不是 BYTES)
-		var wrongTag = ByteBuffer.Allocate(32);
-		wrongTag.WriteTag(0, 4, ByteBuffer.INTEGER);
-		wrongTag.WriteInt(1);
-		wrongTag.WriteByte(0);
-		assertThrows(IllegalStateException.class, () -> new BSimple().applyDelta(ByteBuffer.Wrap(wrongTag.Copy())));
-
-		// 2) 截断的 BYTES 帧（声明长度 10，实际只有 2 字节）
-		var truncated = ByteBuffer.Allocate(32);
-		truncated.WriteTag(0, 4, ByteBuffer.BYTES);
-		truncated.WriteUInt(10);
-		truncated.WriteByte(0);
-		truncated.WriteByte(0);
-		assertThrows(IllegalStateException.class, () -> new BSimple().applyDelta(ByteBuffer.Wrap(truncated.Copy())));
-
-		// 3) 帧内尾部多余字节（CollOne OP_EMPTY=0 仅消费 1 字节，帧声明 3 字节）
-		var trailing = ByteBuffer.Allocate(32);
-		trailing.WriteTag(0, 4, ByteBuffer.BYTES);
-		trailing.WriteBytes(new byte[]{0, 0x5a, 0x5b});
-		trailing.WriteByte(0);
-		assertThrows(IllegalStateException.class, () -> new BSimple().applyDelta(ByteBuffer.Wrap(trailing.Copy())));
+	public void collOneRejectsWrongTypesTruncationAndExtraOperations() {
+		for (byte[] bytes : new byte[][]{
+				{0x40, 1, 0}, {0x43, 1, 0, 0}, // 错误外层类型，包括旧 BYTES 帧
+				{0x46}, {0x46, 0}, {0x46, 0x16, 0, 0}, // 缺少结束符
+				{0x46, 0x13, 0, 0, 0}, {0x46, 0x36, 0, 0, 0},
+				{0x46, 0x16, 0, 0x16, 0, 0, 0}, // 替换后又编辑
+				{0x46, 0x26, 0, 0x5a, 0, 0}, // 编辑后出现未知操作
+				{0x10, 1, 0x03, 0, 0}, // 业务字段号重复
+		}) {
+			for (var in : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)})
+				assertThrows(RuntimeException.class, () -> new BSimple().applyDelta(in));
+		}
 	}
 
 	@Test
 	public void dynamicEditRejectsMismatchedTargetTypeWithoutCorruptingTarget() {
-		// 构造一个携带 demo.Bean1 expectedTypeId 的 OP_EDIT 增量
+		// 构造一个携带 demo.Bean1 expectedTypeId 的编辑增量
 		var sourceBean = new demo.Bean1();
 		var deltaPayload = ByteBuffer.Allocate(64);
-		deltaPayload.WriteByte(LogDynamic.OP_EDIT);
+		deltaPayload.WriteTag(0, 2, IByteBuffer.DYNAMIC);
 		deltaPayload.WriteLong(BValue.DynamicTypeId_Dynamic14_demo_Bean1);
 		var editLog = new LogBean(0, sourceBean);
 		editLog.getVariablesOrNew().put(1, new LogInt(sourceBean, 1, null, 888));
 		editLog.encode(deltaPayload);
+		deltaPayload.WriteByte(0);
 		byte[] bytes = deltaPayload.Copy();
 
 		// 目标当前持有 BSimple（类型分歧），应抛 IllegalStateException 且不污染 BSimple
@@ -154,12 +152,18 @@ public class TestStreamingDeltaApply {
 
 		@Override
 		public void encode(ByteBuffer bb) {
-			throw new UnsupportedOperationException();
+			bb.WriteTag(0, 1, IByteBuffer.INTEGER);
+			bb.WriteInt(a);
+			bb.WriteTag(1, 2, IByteBuffer.INTEGER);
+			bb.WriteLong(b);
+			bb.WriteByte(0);
 		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
-			throw new UnsupportedOperationException();
+			a = 0;
+			b = 0;
+			applyDelta(bb);
 		}
 
 		@Override

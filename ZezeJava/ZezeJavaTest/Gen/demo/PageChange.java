@@ -402,9 +402,9 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _cursor = _o_.ReadBeanKey(_t_, demo.PageKey.class, demo.PageKey::readFrom, demo.PageKey::new); return true;
-        case 2: _positions.applyFramedDelta(_t_, _o_); return true;
-        case 3: _history.applyFramedDelta(_t_, _o_); return true;
-        case 4: _cells.getPMap2().applyFramedDelta(_t_, _o_); return true;
+        case 2: _positions.applyDelta(_t_, _o_); return true;
+        case 3: _history.applyDelta(_t_, _o_); return true;
+        case 4: _cells.getPMap2().applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

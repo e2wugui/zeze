@@ -466,7 +466,7 @@ public final class BModuleRedirectAllResult extends Zeze.Transaction.Bean implem
         case 3: _SourceProvider = _o_.ReadLong(_t_); return true;
         case 4: _MethodFullName = _o_.ReadString(_t_); return true;
         case 5: _SessionId = _o_.ReadLong(_t_); return true;
-        case 6: _Hashes.applyFramedDelta(_t_, _o_); return true;
+        case 6: _Hashes.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

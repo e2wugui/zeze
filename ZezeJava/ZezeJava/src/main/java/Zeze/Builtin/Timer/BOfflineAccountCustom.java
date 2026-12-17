@@ -421,7 +421,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         case 3: _ClientId = _o_.ReadString(_t_); return true;
         case 4: _LoginVersion = _o_.ReadLong(_t_); return true;
         case 5: _HandleName = _o_.ReadString(_t_); return true;
-        case 6: _CustomData.applyFramedDelta(_t_, _o_); return true;
+        case 6: _CustomData.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

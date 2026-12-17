@@ -7,6 +7,7 @@ import java.util.ListIterator;
 import java.util.NoSuchElementException;
 
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.Transaction;
 
@@ -17,6 +18,98 @@ import org.pcollections.PVector;
 /** 事务 List 基类：基于 pcollections 持久化向量的 List 视图，托管下的修改经 LogList 记账。 */
 public abstract class PList<V> extends Collection implements List<V> {
 	PVector<V> list = Persistents.vector();
+
+	protected abstract V readDeltaValue(IByteBuffer bb);
+
+	protected void applyChanged(PVector<V> items, int tag, IByteBuffer bb) {
+		throw new IllegalStateException("unexpected list changed field");
+	}
+
+	final void applyListDelta(IByteBuffer bb, int type) {
+		// 保留原持久化向量，完整读完后再发布结构变更。元素的原位修改仍可能部分生效。
+		var items = list;
+		int field = 0;
+		for (int tag; (tag = bb.ReadByte()) != 0; ) {
+			field = Delta.field(field, tag);
+			switch (field) {
+			case 1:
+				Delta.checkType(tag, IByteBuffer.INTEGER);
+				long clear = bb.ReadLong();
+				if (clear == 1)
+					items = Persistents.vector();
+				else if (clear != 0)
+					throw new IllegalStateException("invalid list clear flag " + clear);
+				break;
+			case 2:
+				for (int n = Delta.listSize(bb, tag, IByteBuffer.BEAN); n > 0; n--)
+					items = applyOperation(items, bb, type);
+				break;
+			case 3:
+				applyChanged(items, tag, bb);
+				break;
+			default:
+				throw new IllegalStateException("unknown list delta field " + field);
+			}
+		}
+		list = items;
+	}
+
+	// INTEGER 是有符号 long。先校验范围再窄化，避免高位截断为合法下标。
+	static int readIndex(IByteBuffer bb) {
+		long value = bb.ReadLong();
+		if (value < 0 || value > Integer.MAX_VALUE)
+			throw new IllegalStateException("invalid list index or count " + value);
+		return (int)value;
+	}
+
+	private PVector<V> applyOperation(PVector<V> items, IByteBuffer bb, int type) {
+		int tag = bb.ReadByte();
+		int op = Delta.field(0, tag);
+		if (op > 3)
+			throw new IllegalStateException("expected list index field, got " + op);
+		Delta.checkType(tag, IByteBuffer.INTEGER);
+		int index = readIndex(bb);
+		tag = bb.ReadByte();
+		int count = 1;
+		if (op == 3) {
+			if (tag != 0) {
+				if (Delta.field(op, tag) != 6)
+					throw new IllegalStateException("unexpected list remove argument");
+				Delta.checkType(tag, IByteBuffer.INTEGER);
+				count = readIndex(bb);
+				tag = bb.ReadByte();
+			}
+			if (tag != 0 || count == 0)
+				throw new IllegalStateException("invalid list remove operation");
+			if (index > items.size() - count)
+				throw new IndexOutOfBoundsException(index);
+			for (int i = 0; i < count; i++)
+				items = items.minus(index);
+			return items;
+		}
+		switch (Delta.field(op, tag)) {
+		case 4:
+			Delta.checkType(tag, type);
+			break;
+		case 5:
+			count = Delta.listSize(bb, tag, type);
+			if (count == 0)
+				throw new IllegalStateException("empty list operation");
+			break;
+		default:
+			throw new IllegalStateException("expected list value or values");
+		}
+		boolean add = op == 1;
+		if (add ? index > items.size() || count > Integer.MAX_VALUE - items.size() : index > items.size() - count)
+			throw new IndexOutOfBoundsException(index);
+		for (int i = 0; i < count; i++) {
+			V value = readDeltaValue(bb);
+			items = add ? items.plus(index + i, value) : items.with(index + i, value);
+		}
+		if (bb.ReadByte() != 0)
+			throw new IllegalStateException("expected end of list operation");
+		return items;
+	}
 
 	@Override
 	public abstract boolean add(V item);

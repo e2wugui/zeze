@@ -229,7 +229,7 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 2: _Amounts.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Amounts.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

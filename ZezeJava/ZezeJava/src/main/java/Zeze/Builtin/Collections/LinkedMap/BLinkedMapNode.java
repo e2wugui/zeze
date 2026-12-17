@@ -295,7 +295,7 @@ public final class BLinkedMapNode extends Zeze.Transaction.Bean implements BLink
         switch (_i_) {
         case 1: _PrevNodeId = _o_.ReadLong(_t_); return true;
         case 2: _NextNodeId = _o_.ReadLong(_t_); return true;
-        case 3: _Values.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Values.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

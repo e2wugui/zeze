@@ -265,7 +265,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _State = _o_.ReadInt(_t_); return true;
-        case 2: _Buckets.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Buckets.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

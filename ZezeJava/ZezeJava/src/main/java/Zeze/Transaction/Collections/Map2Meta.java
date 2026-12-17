@@ -6,7 +6,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.DynamicBean;
 import Zeze.Transaction.DynamicField;
@@ -18,7 +17,6 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	private static final ConcurrentHashMap<Class<?>, ConcurrentHashMap<Class<?>, Map2Meta<?, ?>>> metas
 		= new ConcurrentHashMap<>();
 
-	public final int valueEncodeType;
 	private final @Nullable Consumer<? super V> valueValidator;
 
 	private Map2Meta(Class<K> keyClass, Class<V> valueClass) {
@@ -31,20 +29,17 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 
 	private Map2Meta(Class<K> keyClass, Class<V> valueClass, MethodHandle valueFactory) {
 		super(keyClass, valueClass, valueFactory);
-		valueEncodeType = IByteBuffer.BEAN;
 		valueValidator = null;
 	}
 
 	private Map2Meta(Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor,
 					 @Nullable DynamicField field, @Nullable Consumer<? super V> valueValidator) {
 		super(keyClass, valueClass, Reflect.supplierMH.bindTo(valueCtor), field);
-		valueEncodeType = IByteBuffer.BEAN;
 		this.valueValidator = valueValidator;
 	}
 
 	private Map2Meta(Class<K> keyClass, DynamicField field) {
 		super(keyClass, field);
-		valueEncodeType = IByteBuffer.DYNAMIC;
 		valueValidator = null;
 	}
 

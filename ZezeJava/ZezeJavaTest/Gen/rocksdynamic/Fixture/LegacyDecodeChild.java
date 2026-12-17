@@ -366,7 +366,7 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _Number = _o_.ReadInt(_t_); return true;
-        case 3: _Entries.applyFramedDelta(_t_, _o_); return true;
+        case 3: _Entries.applyDelta(_t_, _o_); return true;
         case 4: _KeyValue = _o_.ReadBeanKey(_t_, rocksdynamic.Fixture.LegacyDecodeKey.class, rocksdynamic.Fixture.LegacyDecodeKey::readFrom, rocksdynamic.Fixture.LegacyDecodeKey::new); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }

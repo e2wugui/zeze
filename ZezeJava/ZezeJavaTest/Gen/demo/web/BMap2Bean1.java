@@ -201,7 +201,7 @@ public final class BMap2Bean1 extends Zeze.Transaction.Bean implements BMap2Bean
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _map2.applyFramedDelta(_t_, _o_); return true;
+        case 1: _map2.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

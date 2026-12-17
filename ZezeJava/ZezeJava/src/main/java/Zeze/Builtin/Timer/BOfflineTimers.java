@@ -198,7 +198,7 @@ public final class BOfflineTimers extends Zeze.Transaction.Bean implements BOffl
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _OfflineTimers.applyFramedDelta(_t_, _o_); return true;
+        case 1: _OfflineTimers.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

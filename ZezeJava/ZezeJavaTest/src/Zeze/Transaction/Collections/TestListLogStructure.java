@@ -30,11 +30,12 @@ public class TestListLogStructure {
 		var checks = new ArrayList<Executable>();
 		for (boolean bean : new boolean[]{false, true})
 			for (boolean nio : new boolean[]{false, true})
-				for (int operation : new int[]{4, 127, -1, Integer.MIN_VALUE})
+				for (int operation : new int[]{0, 1, 0x40, 0x70, 0xff})
 					checks.add(() -> {
 						var bytes = ByteBuffer.Allocate();
-						bytes.WriteUInt(1);
-						bytes.WriteUInt(operation);
+						bytes.WriteTag(0, 2, IByteBuffer.LIST);
+						bytes.WriteListType(1, IByteBuffer.BEAN);
+						bytes.WriteByte(operation);
 						int boundary = bytes.getWriteIndex();
 						bytes.WriteInt(0);
 						bytes.WriteInt(0);
@@ -47,17 +48,18 @@ public class TestListLogStructure {
 	}
 
 	@Test
-	public void unsignedIndexesOutsideIntRangeFailBeforeTheValue() {
+	public void signedIndexesOutsideIntRangeFailBeforeTheValue() {
 		var checks = new ArrayList<Executable>();
 		for (boolean bean : new boolean[]{false, true})
 			for (boolean nio : new boolean[]{false, true})
-				for (int operation : new int[]{OpLog.OP_ADD, OpLog.OP_MODIFY, OpLog.OP_REMOVE})
-					for (int index : new int[]{-1, Integer.MIN_VALUE})
+				for (int field : new int[]{1, 2, 3})
+					for (long index : new long[]{-1, Integer.MIN_VALUE, 1L << 32, Long.MAX_VALUE})
 						checks.add(() -> {
 							var bytes = ByteBuffer.Allocate();
-							bytes.WriteUInt(1);
-							bytes.WriteUInt(operation);
-							bytes.WriteUInt(index);
+							bytes.WriteTag(0, 2, IByteBuffer.LIST);
+							bytes.WriteListType(1, IByteBuffer.BEAN);
+							bytes.WriteTag(0, field, IByteBuffer.INTEGER);
+							bytes.WriteLong(index);
 							int boundary = bytes.getWriteIndex();
 							bytes.WriteInt(0);
 							var input = input(bytes, nio);
@@ -70,17 +72,75 @@ public class TestListLogStructure {
 	@Test
 	public void beanChangeIndexesMustAlsoBeNonnegative() {
 		for (boolean nio : new boolean[]{false, true}) {
-			for (int index : new int[]{-1, Integer.MIN_VALUE}) {
+			for (long index : new long[]{-1, Integer.MIN_VALUE, 1L << 32, Long.MAX_VALUE}) {
 				var bytes = ByteBuffer.Allocate();
-				bytes.WriteUInt(0); // opLogs=0
-				bytes.WriteUInt(1); // changed=1
-				bytes.WriteUInt(index);
+				bytes.WriteTag(0, 3, IByteBuffer.MAP);
+				bytes.WriteMapType(1, IByteBuffer.INTEGER, IByteBuffer.BEAN);
+				bytes.WriteLong(index);
 				int boundary = bytes.getWriteIndex();
 				new LogBean(0, null).encode(bytes);
 				var input = input(bytes, nio);
 				Assertions.assertThrows(IllegalStateException.class, () -> apply(true, input));
 				Assertions.assertEquals(boundary, input.getReadIndex());
 			}
+		}
+	}
+
+	@Test
+	public void malformedOperationCombinationsAreRejected() {
+		for (byte[] bytes : new byte[][]{
+				{0x10, 2, 0}, {0x14, 0, 0}, {0x24, 0x10, 0, 0}, // clear 或 operations 类型
+				{0x24, 0x16, 0x10, 0, 0, 0}, // 缺值
+				{0x24, 0x16, 0x10, 0, 0x10, 0, 0, 0}, // 两个下标
+				{0x24, 0x16, 0x10, 0, 0x30, 0, 0x14, 0x10, 1, 0, 0}, // value 与 values 同时出现
+				{0x24, 0x16, 0x10, 0, 0x44, 0, 0, 0}, // 空批量
+				{0x24, 0x16, 0x10, 0, 0x44, 0x13, 0, 0, 0}, // 错误元素类型
+				{0x24, 0x16, 0x30, 0, 0x10, 0, 0, 0}, // 删除带值
+				{0x24, 0x16, 0x30, 0, 0x30, 0, 0, 0}, // 删除 0 项
+				{0x24, 0x16, 0x30, 0, 0x30, -1, 0, 0}, // 负数量
+				{0x24, 0x16, 0x10, 0, 0x30, 0, 0}, // 缺结束符
+				{0x35, 6, 0, 0}, // List1 没有 changed
+				{0x10, 1, 0x04, 0, 0}, {0x40, 0, 0}, // 重复字段、未知操作
+		}) {
+			for (var in : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)}) {
+				var target = new PList1<>(Integer.class);
+				target.add(7);
+				Assertions.assertThrows(RuntimeException.class, () -> target.applyDelta(in));
+			}
+		}
+	}
+
+	@Test
+	public void adjacentRunsPreserveOrderAndListenerOperations() {
+		var log = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
+		var ops = log.getOpLogs();
+		ops.add(new OpLog<>(OpLog.OP_ADD, 0, 0));
+		ops.add(new OpLog<>(OpLog.OP_ADD, 0, 1));
+		ops.add(new OpLog<>(OpLog.OP_ADD, 1, 2));
+		ops.add(new OpLog<>(OpLog.OP_MODIFY, 0, 3));
+		ops.add(new OpLog<>(OpLog.OP_MODIFY, 1, 4));
+		ops.add(new OpLog<>(OpLog.OP_MODIFY, 0, 5));
+		ops.add(new OpLog<>(OpLog.OP_MODIFY, 2, 6));
+		ops.add(new OpLog<>(OpLog.OP_REMOVE, 1, null));
+		ops.add(new OpLog<>(OpLog.OP_REMOVE, 1, null));
+		var original = java.util.List.copyOf(ops);
+		var bytes = ByteBuffer.Allocate();
+		log.encode(bytes);
+		Assertions.assertEquals(original, ops);
+		Assertions.assertArrayEquals(new byte[]{
+				0x24, 0x66, // 6 个操作
+				0x10, 0, 0x30, 0, 0,
+				0x10, 0, 0x44, 0x20, 1, 2, 0,
+				0x20, 0, 0x34, 0x20, 3, 4, 0,
+				0x20, 0, 0x20, 5, 0,
+				0x20, 2, 0x20, 6, 0,
+				0x30, 1, 0x30, 2, 0, 0}, bytes.Copy());
+		for (boolean nio : new boolean[]{false, true}) {
+			var list = new PList1<>(Integer.class);
+			var input = input(bytes, nio);
+			list.applyDelta(input);
+			Assertions.assertEquals(java.util.List.of(5), list);
+			Assertions.assertTrue(input.isEmpty());
 		}
 	}
 
@@ -98,13 +158,13 @@ public class TestListLogStructure {
 	}
 
 	@Test
-	public void validOperationSequenceKeepsItsWireEncodingAndReplay() {
+	public void clearThenMixedOperationsReplay() {
 		var scalar = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
+		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_CLEAR, 0, null));
 		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_ADD, 0, 11));
 		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_MODIFY, 0, 22));
 		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_ADD, 1, 33));
 		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_REMOVE, 0, null));
-		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_CLEAR, 0, null));
 		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_ADD, 0, 44));
 		var beans = new LogList2<>(0, null, List2Meta.get(EmptyBean.class), null, null);
 		for (var operation : scalar.getOpLogs())
@@ -115,17 +175,19 @@ public class TestListLogStructure {
 			scalar.encode(bytes);
 			var input = input(bytes, nio);
 			var list = new PList1<>(Integer.class);
+			list.add(999);
 			list.applyDelta(input);
 			Assertions.assertTrue(input.isEmpty());
-			Assertions.assertEquals(java.util.List.of(44), new ArrayList<>(list));
+			Assertions.assertEquals(java.util.List.of(44, 33), new ArrayList<>(list));
 
 			bytes = ByteBuffer.Allocate();
 			beans.encode(bytes);
 			input = input(bytes, nio);
 			var beanList = new PList2<>(EmptyBean.class);
+			beanList.add(new EmptyBean());
 			beanList.applyDelta(input);
 			Assertions.assertTrue(input.isEmpty());
-			Assertions.assertEquals(1, beanList.size());
+			Assertions.assertEquals(2, beanList.size());
 		}
 	}
 }

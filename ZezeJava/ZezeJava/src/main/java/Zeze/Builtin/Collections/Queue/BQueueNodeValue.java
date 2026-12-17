@@ -231,7 +231,7 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _Timestamp = _o_.ReadLong(_t_); return true;
-        case 2: _Value.applyFramedDelta(_t_, _o_); return true;
+        case 2: _Value.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

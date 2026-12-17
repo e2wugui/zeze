@@ -10,9 +10,8 @@ import org.jspecify.annotations.Nullable;
 
 /** CollOne 的事务日志与增量编码载荷。 */
 public class LogOne<V extends Bean> extends LogBean implements TransactionLog {
-	static final int OP_EMPTY = 0;
-	static final int OP_REPLACE = 1;
-	static final int OP_EDIT = 2;
+	static final int REPLACE_TAG = (1 << IByteBuffer.TAG_SHIFT) | IByteBuffer.BEAN;
+	static final int EDIT_TAG = (2 << IByteBuffer.TAG_SHIFT) | IByteBuffer.BEAN;
 
 	private final Bean belong;
 	@Nullable V value;
@@ -44,16 +43,6 @@ public class LogOne<V extends Bean> extends LogBean implements TransactionLog {
 
 	public void setValue(V value) {
 		this.value = value;
-	}
-
-	@Override
-	public int wireType() {
-		return IByteBuffer.BYTES;
-	}
-
-	@Override
-	public boolean isFramedDelta() {
-		return true;
 	}
 
 	@Override
@@ -91,14 +80,13 @@ public class LogOne<V extends Bean> extends LogBean implements TransactionLog {
 	@Override
 	public void encode(ByteBuffer bb) {
 		if (value != null) {
-			bb.WriteByte(OP_REPLACE);
+			bb.WriteByte(REPLACE_TAG);
 			value.encode(bb);
 		} else if (logBean != null) {
-			bb.WriteByte(OP_EDIT);
+			bb.WriteByte(EDIT_TAG);
 			logBean.encode(bb);
-		} else {
-			bb.WriteByte(OP_EMPTY);
 		}
+		bb.WriteByte(0);
 	}
 
 	@Override

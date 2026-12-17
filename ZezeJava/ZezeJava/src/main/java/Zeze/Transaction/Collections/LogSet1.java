@@ -23,16 +23,6 @@ public class LogSet1<V> extends LogBean {
 		this.modified = modified;
 	}
 
-	@Override
-	public int wireType() {
-		return IByteBuffer.BYTES;
-	}
-
-	@Override
-	public boolean isFramedDelta() {
-		return true;
-	}
-
 	public final HashMap<V, @Nullable Object> getModified() {
 		return modified != null ? modified : (modified = new HashMap<>());
 	}
@@ -45,15 +35,22 @@ public class LogSet1<V> extends LogBean {
 		for (var e : m.entrySet())
 			if (e.getValue() != null)
 				addedCount++;
-		bb.WriteUInt(addedCount);
-		for (var e : m.entrySet())
-			if (e.getValue() != null)
-				encoder.accept(bb, e.getKey());
-
-		bb.WriteUInt(m.size() - addedCount);
-		for (var e : m.entrySet())
-			if (e.getValue() == null)
-				encoder.accept(bb, e.getKey());
+		int last = 0;
+		if (addedCount != 0) {
+			last = bb.WriteTag(0, 1, IByteBuffer.LIST);
+			bb.WriteListType(addedCount, meta.valueCodec.encodeType);
+			for (var e : m.entrySet())
+				if (e.getValue() != null)
+					encoder.accept(bb, e.getKey());
+		}
+		if (addedCount != m.size()) {
+			bb.WriteTag(last, 2, IByteBuffer.LIST);
+			bb.WriteListType(m.size() - addedCount, meta.valueCodec.encodeType);
+			for (var e : m.entrySet())
+				if (e.getValue() == null)
+					encoder.accept(bb, e.getKey());
+		}
+		bb.WriteByte(0);
 	}
 
 	@Override

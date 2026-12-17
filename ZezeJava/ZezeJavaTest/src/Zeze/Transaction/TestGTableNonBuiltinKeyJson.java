@@ -69,12 +69,30 @@ public class TestGTableNonBuiltinKeyJson {
 
 		@Override
 		public void encode(ByteBuffer bb) {
-			bb.WriteString(owner);
+			int last = 0;
+			if (owner != null) {
+				last = bb.WriteTag(0, 1, IByteBuffer.BYTES);
+				bb.WriteString(owner);
+			}
+			bb.WriteTag(last, 2, IByteBuffer.INTEGER);
 			bb.WriteLong(deptId);
+			bb.WriteByte(0);
 		}
 
 		public static BDeptKey readFrom(IByteBuffer bb) {
-			return new BDeptKey(bb.ReadString(), bb.ReadLong());
+			var key = new BDeptKey();
+			int tag = bb.ReadByte();
+			int id = bb.ReadTagSize(tag);
+			if (id == 1) {
+				key.owner = bb.ReadString(tag);
+				id += bb.ReadTagSize(tag = bb.ReadByte());
+			}
+			if (id == 2) {
+				key.deptId = bb.ReadLong(tag);
+				bb.ReadTagSize(tag = bb.ReadByte());
+			}
+			bb.skipAllUnknownFields(tag);
+			return key;
 		}
 	}
 
@@ -101,12 +119,20 @@ public class TestGTableNonBuiltinKeyJson {
 
 		@Override
 		public void encode(ByteBuffer bb) {
+			bb.WriteTag(0, 1, IByteBuffer.INTEGER);
 			bb.WriteLong(v);
+			bb.WriteByte(0);
 		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
-			v = bb.ReadLong();
+			int tag = bb.ReadByte();
+			if (bb.ReadTagSize(tag) == 1) {
+				v = bb.ReadLong(tag);
+				bb.ReadTagSize(tag = bb.ReadByte());
+			} else
+				v = 0;
+			bb.skipAllUnknownFields(tag);
 		}
 	}
 

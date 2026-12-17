@@ -666,7 +666,7 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         case 9: _d_ouble = _o_.ReadDouble(_t_); return true;
         case 10: _s_tring = _o_.ReadString(_t_); return true;
         case 11: _b_inary = _o_.ReadBinary(_t_); return true;
-        case 12: _b_ean.applyFramedDelta(_t_, _o_); return true;
+        case 12: _b_ean.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }

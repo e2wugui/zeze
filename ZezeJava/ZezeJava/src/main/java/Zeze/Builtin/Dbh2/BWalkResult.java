@@ -308,7 +308,7 @@ public final class BWalkResult extends Zeze.Transaction.Bean implements BWalkRes
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _KeyValues.applyFramedDelta(_t_, _o_); return true;
+        case 1: _KeyValues.applyDelta(_t_, _o_); return true;
         case 2: _BucketEnd = _o_.ReadBool(_t_); return true;
         case 3: _BucketRefuse = _o_.ReadBool(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);

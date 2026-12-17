@@ -3,7 +3,7 @@ using Zeze.Gen.Types;
 
 namespace Zeze.Gen.java
 {
-    public class FollowerApply : Visitor
+    public class ApplyDelta : Visitor
     {
         readonly StreamWriter sw;
         readonly Variable var;
@@ -29,7 +29,7 @@ namespace Zeze.Gen.java
                     continue;
                 if (bean.Version.Equals(v.Name))
                     continue; // 版本变量不参与增量复现。
-                v.VariableType.Accept(new FollowerApply(v, sw, prefix + "    "));
+                v.VariableType.Accept(new ApplyDelta(v, sw, prefix + "    "));
             }
             sw.WriteLine(prefix + "    default: return super.applyDeltaField(_i_, _t_, _o_);");
             sw.WriteLine(prefix + "    }");
@@ -82,40 +82,27 @@ namespace Zeze.Gen.java
             sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = _o_.ReadString(_t_); return true;");
         }
 
-        public void Visit(TypeList type)
+        void ApplyChild()
         {
-            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyDelta(_t_, _o_); return true;");
         }
 
-        public void Visit(TypeSet type)
-        {
-            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
-        }
+        public void Visit(TypeList type) => ApplyChild();
 
-        public void Visit(TypeMap type)
-        {
-            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
-        }
+        public void Visit(TypeSet type) => ApplyChild();
 
-        public void Visit(TypeSortedMap type)
-        {
-            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
-        }
+        public void Visit(TypeMap type) => ApplyChild();
 
-        public void Visit(Bean type)
-        {
-            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
-        }
+        public void Visit(TypeSortedMap type) => ApplyChild();
+
+        public void Visit(Bean type) => ApplyChild();
 
         public void Visit(BeanKey type)
         {
             sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate} = {Decode.ReadBeanKey(TypeName.GetName(type), "_o_", "_t_")}; return true;");
         }
 
-        public void Visit(TypeDynamic type)
-        {
-            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.applyFramedDelta(_t_, _o_); return true;");
-        }
+        public void Visit(TypeDynamic type) => ApplyChild();
 
         public void Visit(TypeQuaternion type)
         {
@@ -154,10 +141,10 @@ namespace Zeze.Gen.java
 
         public void Visit(TypeGTable type)
         {
-            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.getPMap2().applyFramedDelta(_t_, _o_); return true;");
+            sw.WriteLine(prefix + $"case {var.Id}: {var.NamePrivate}.getPMap2().applyDelta(_t_, _o_); return true;");
         }
 
-        public FollowerApply(Variable var, StreamWriter sw, string prefix)
+        public ApplyDelta(Variable var, StreamWriter sw, string prefix)
         {
             this.var = var;
             this.sw = sw;
