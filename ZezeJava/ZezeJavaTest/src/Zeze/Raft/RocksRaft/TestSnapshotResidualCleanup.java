@@ -27,9 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * checkpoint_<ts> 是状态机RocksDB的完整物理拷贝，快照失败/删除失败会残留，反复重试
  * 渐进占满DbHome。FND-R2-5只覆盖"会去清理"，清理本身用的是忽略失败的deleteDirectory
  *（不看重试也不校验），文件被占用（Windows杀毒/备份软件锁定）时静默残留且无日志。
- * 修复：三处清理升级为deletedDirectoryAndCheck（重试+校验），失败记error不抛出
- * （不掩盖快照本身的成败）；每次snapshot开始前清扫DbHome下所有历史checkpoint_*
- * 残留（当前快照目录尚未创建，不会误删）——删除失败只是延迟到下一轮快照，不再累积。
+ * 快照开始前清扫历史 checkpoint_<ts> 和 checkpoint_<ts>.tmp。删除失败记录告警，
+ * 由后续快照继续清理，避免占用中的目录阻塞当前快照。
  * 直接构造Rocks（不start server）执行真实snapshot流程：修复前预置的残留目录在快照
  * 后仍然存在，断言失败，有区分度；另验证清理失败不阻断快照（锁文件占用，Windows
  * 下确定性触发删除失败，Linux下删除直接成功同样通过）。
@@ -80,6 +79,7 @@ public class TestSnapshotResidualCleanup {
 	public void testSnapshotSweepsResidualCheckpoints() throws Exception {
 		createResidual("checkpoint_1111111111111");
 		createResidual("checkpoint_2222222222222");
+		createResidual("checkpoint_3333333333333.tmp");
 
 		try (var rocks = new Rocks(raftName, RocksMode.Pessimism, newRaftConfig(), new Config())) {
 			var tmpZip = Paths.get(dbHome, "snapshot.dat.tmp.zip");
@@ -94,7 +94,7 @@ public class TestSnapshotResidualCleanup {
 		}
 	}
 
-	// 残留删除失败（文件占用）不阻断快照本身：清理记error告警，快照继续成功；
+	// 残留删除失败（文件占用）不阻断快照本身：清理记告警，快照继续成功；
 	// 占用解除后的下一次快照把残留清掉——删除失败只延迟一轮，不累积。
 	@Test
 	public void testCleanupFailureDoesNotAbortSnapshot() throws Exception {

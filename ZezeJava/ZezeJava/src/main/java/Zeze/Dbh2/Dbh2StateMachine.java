@@ -20,6 +20,7 @@ import Zeze.Raft.Log;
 import Zeze.Raft.IRaftRpc;
 import Zeze.Raft.Raft;
 import Zeze.Raft.RaftLog;
+import Zeze.Raft.RocksCheckpoint;
 import Zeze.Raft.UniqueRequestState;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.Random;
@@ -793,6 +794,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 
 	@Override
 	public SnapshotResult snapshot(String path) throws Exception {
+		RocksCheckpoint.sweep(Objects.requireNonNull(getDbHome()));
 		long t0 = System.nanoTime();
 		SnapshotResult result = new SnapshotResult();
 		var cpHome = checkpoint(result);
@@ -962,29 +964,9 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public String checkpoint(SnapshotResult result) throws RocksDBException {
-		var checkpointDir = Paths.get(Objects.requireNonNull(getDbHome()), "checkpoint_" + System.currentTimeMillis()).toString();
-
-		// 快速 checkpoint，持 raft 锁暂停 apply
-		Raft raft = Objects.requireNonNull(getRaft());
-		raft.lock();
-		try {
-			var watermark = readAppliedWatermark();
-			if (watermark != null) {
-				result.lastIncludedIndex = watermark.index();
-				result.lastIncludedTerm = watermark.term();
-			} else {
-				var lastAppliedLog = raft.getLogSequence().lastAppliedLogTermIndex();
-				result.lastIncludedIndex = lastAppliedLog.getIndex();
-				result.lastIncludedTerm = lastAppliedLog.getTerm();
-			}
-
-			try (var cp = requireBucket().getDb().newCheckpoint()) {
-				cp.createCheckpoint(checkpointDir);
-			}
-		} finally {
-			raft.unlock();
-		}
-		return checkpointDir;
+		// Dbh2 没有 pendingFlush 推迟分支。
+		return Objects.requireNonNull(RocksCheckpoint.create(Objects.requireNonNull(getRaft()), result,
+				() -> false, () -> requireBucket().getDb().newCheckpoint()));
 	}
 
 	public void restore(String backupDir) throws Exception {

@@ -2,6 +2,7 @@ package Zeze.Dbh2;
 
 import static java.util.Objects.requireNonNull;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import Zeze.Builtin.Dbh2.BBatch;
 import Zeze.Builtin.Dbh2.BBucketMeta;
@@ -156,7 +157,15 @@ public class TestDbh2RestoreLifecycle {
 			assertNotNull(oldBatch);
 			assertEquals(new Binary(new byte[]{42}), oldBatch.data.getPuts().get(key));
 			dbh2.getRaft().getRaftConfig().setSnapshotCommitDelayed(false);
-			assertTrue(sm.snapshot(home.resolve("queue.zip").toString()).success);
+			var stale = Files.createDirectory(home.resolve("checkpoint_123.tmp"));
+			Files.writeString(stale.resolve("000001.sst"), "stale");
+			var other = Files.createDirectory(home.resolve("checkpoint_notes"));
+			var result = sm.snapshot(home.resolve("queue.zip").toString());
+			assertTrue(result.success);
+			assertEquals(3, result.lastIncludedIndex);
+			assertEquals(1, result.lastIncludedTerm);
+			assertFalse(Files.exists(stale));
+			assertTrue(Files.isDirectory(other));
 			sm.loadSnapshot(dbh2.getRaft().getLogSequence().getCommittedSnapshotFile());
 			sm.advanceSplitSyncWatermark(oldBatch);
 			assertTrue(sm.hasPendingSplitSync(), "ACK from the replaced database must not drain restored obligations");

@@ -26,6 +26,7 @@ import Zeze.Raft.LogSequence;
 import Zeze.Raft.Raft;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RaftLog;
+import Zeze.Raft.RocksCheckpoint;
 import Zeze.Raft.UniqueRequestState;
 import Zeze.Raft.RocksRaft.Log1.LogBinary;
 import Zeze.Raft.RocksRaft.Log1.LogBool;
@@ -525,40 +526,8 @@ public final class Rocks extends StateMachine implements Closeable {
 	 * 若水位行不存在则回退到 lastApplied（存在未完成的 pendingFlush 时返回 {@code null} 推迟快照）。
 	 */
 	public @Nullable String checkpoint(SnapshotResult result) throws RocksDBException {
-		var checkpointDir = Paths.get(Objects.requireNonNull(getDbHome()), "checkpoint_" + System.currentTimeMillis()).toString();
-
-		// 快速创建 checkpoint，期间阻塞 apply。
-		Raft raft = Objects.requireNonNull(getRaft());
-		raft.lock();
-		try {
-			var watermark = readAppliedWatermark();
-			if (watermark != null) {
-				result.lastIncludedIndex = watermark.index();
-				result.lastIncludedTerm = watermark.term();
-			} else {
-				// 无水位行回退：与 tryApply 同持 raft 锁，检查 pending 窗口互斥。
-				if (!pendingFlushApplies.isEmpty()) {
-					logger.info("snapshot deferred: {} pending apply(s) unfinished, storage may ahead of lastApplied={}",
-							pendingFlushApplies.size(), raft.getLogSequence().getLastApplied());
-					return null;
-				}
-				var lastAppliedLog = raft.getLogSequence().lastAppliedLogTermIndex();
-				result.lastIncludedIndex = lastAppliedLog.getIndex();
-				result.lastIncludedTerm = lastAppliedLog.getTerm();
-			}
-
-			//noinspection DataFlowIssue
-			try (var cp = storage.newCheckpoint()) {
-				cp.createCheckpoint(checkpointDir);
-			} catch (Throwable e) {
-				// 失败时清理可能已部分创建的 checkpoint 目录。
-				deleteCheckpointDir(checkpointDir);
-				throw e;
-			}
-		} finally {
-			raft.unlock();
-		}
-		return checkpointDir;
+		return RocksCheckpoint.create(Objects.requireNonNull(getRaft()), result, () -> !pendingFlushApplies.isEmpty(),
+				() -> Objects.requireNonNull(storage).newCheckpoint());
 	}
 
 	public void restore(String backupDir) throws RocksDBException {
@@ -635,20 +604,9 @@ public final class Rocks extends StateMachine implements Closeable {
 		}
 	}
 
-	// 清扫上次失败残留的 checkpoint_* 目录（受 snapshotting 守卫保护，无并发快照）。
-	private void deleteResidualCheckpoints() {
-		var files = new File(Objects.requireNonNull(getDbHome())).listFiles();
-		if (files == null)
-			return;
-		for (var file : files) {
-			if (file.isDirectory() && file.getName().startsWith("checkpoint_"))
-				deleteCheckpointDir(file.getPath());
-		}
-	}
-
 	@Override
 	public SnapshotResult snapshot(String path) throws RocksDBException, IOException {
-		deleteResidualCheckpoints();
+		RocksCheckpoint.sweep(Objects.requireNonNull(getDbHome()));
 		long t0 = System.nanoTime();
 		SnapshotResult result = new SnapshotResult();
 		var cpHome = checkpoint(result);

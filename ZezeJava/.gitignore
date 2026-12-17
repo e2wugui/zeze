@@ -40,6 +40,8 @@ test.ks
 /test/InfiniteSimulate/CommitRocks*
 /ZezeJavaTest/test.ks
 /ZezeJavaTest/CommitRocks*
+# Raft 测试在运行期创建 SST 和 checkpoint，避免 Git 工具读取正在发布的临时目录。
+/ZezeJavaTest/Test*.raft/
 # 测试想写 %TEMP%\junit-xxx 但含中文用户名的绝对路径被拼坏成相对路径，落到本目录：
 # 形如 Users<User>AppDataLocalTempjunit-<n>.../ 的 rocksdb 残留。
 /ZezeJavaTest/Users*AppDataLocalTemp*
