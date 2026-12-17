@@ -23,7 +23,15 @@ Zeze 的数据库抽象层将底层存储引擎统一封装为 Key-Value 接口�
 | 实现方式 | 说明 |
 |---|---|
 | **AbstractKVTable** | KV 模式，key 和 value 均为 `ByteBuffer` 二进制数据。适用于所有数据库类型。 |
-| **关系表映射** | 将 Bean 的字段映射为数据库表列，key 和 value 为 `SQLStatement`。目前 MySQL 和 PostgreSQL 支持。 |
+| **关系表映射** | 将 Bean 的字段映射为数据库表列。写入时 key 和 value 为 `SQLStatement`，点查时通过回调读取 `ResultSet`。目前 MySQL 和 PostgreSQL 支持。 |
+
+点查接口为 `boolean find(Object key, TableFindHandle callback)` 和 `boolean containsKey(Object key)`。自定义后端需要去掉这两个方法的 `TableX` 参数。KV 表使用 `ByteBuffer` 键，关系表使用 `SQLStatement` 键。`containsKey` 只判断记录是否存在，关系表使用 `SELECT 1 … LIMIT 1`。
+
+`find` 命中时同步调用一次 `callback.handle(value)` 并返回 `true`，未命中时跳过回调并返回 `false`。KV 表传入 `ByteBuffer`，零字节的值也算命中。关系表传入已定位到首行的 `ResultSet`，仅在回调中有效，不能移动或关闭游标。后端负责释放查询资源，查询和回调异常原样抛出。
+
+继承 `Database.AbstractKVTable` 的后端可沿用 `ByteBuffer find(ByteBuffer key)`。业务代码可用 `table.selectFromDatabase(key)` 直接读取已落库的 Bean，`Storage` 在回调内完成解码，未命中时返回 `null`。
+
+支持删表的关系后端应实现 `isDropped()`。表已删除时，`Storage` 在编码键前直接返回 `null` 或 `false`。后端执行查询前仍需检查删除状态。
 
 遍历时，`Database.Table` 只提供全量和分页两个 `walkDatabase` 重载。`Database.WalkMode` 指定正序或倒序、读取整行或仅键。KV 后端调用 `TableWalkDatabaseHandle.handleKV`，仅扫键时传入的 value 为 `null`。关系表调用 `handleRelationRS`，结果集只在当前行的回调期间有效。
 
@@ -68,6 +76,7 @@ public Storage(TableX<K, V> table, Database database, String tableName) {
 Storage 层负责：
 - 根据表配置选择 KV 模式或关系映射模式
 - 管理 `Database.Table` 的生命周期
+- 为 `find` 和 `containsKey` 编码查询键，把 `find` 命中的原始值解码为 Bean
 - 编码起始键，解码记录和续扫键，并在扫描结束后调用 `endWalk`
 - 为 `TableX.walk`、`walkDesc`、`walkKey` 等方法合并缓存，`TableX.walkDatabase` 系列跳过缓存
 

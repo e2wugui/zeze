@@ -14,6 +14,7 @@ import Zeze.Config.DatabaseConf;
 import Zeze.Net.Binary;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Util.Task;
+import Zeze.Util.ZezeCounter;
 import com.alibaba.druid.pool.DruidDataSource;
 import org.jspecify.annotations.Nullable;
 
@@ -87,6 +88,46 @@ public abstract class DatabaseJdbc extends Database {
 				ps.setString(i + start, str);
 			else
 				ps.setBytes(i + start, ((Binary)p).toBytes());
+		}
+	}
+
+	protected static String buildKeyWhere(SQLStatement key) {
+		return key.getSql().toString().replace(",", " AND ");
+	}
+
+	private static @Nullable AutoCloseable selectTimer(ZezeCounter.LongObserver counter) {
+		if (!ZezeCounter.ENABLE)
+			return null;
+		var start = System.nanoTime();
+		return () -> counter.observe(System.nanoTime() - start);
+	}
+
+	protected final boolean findRelational(String name, SQLStatement key, TableFindHandle callback,
+										   ZezeCounter.LongObserver counter) {
+		var sql = "SELECT * FROM " + name + " WHERE " + buildKeyWhere(key);
+		return queryRelationalKey(sql, key, callback, counter);
+	}
+
+	protected final boolean containsRelationalKey(String name, SQLStatement key, ZezeCounter.LongObserver counter) {
+		var sql = "SELECT 1 FROM " + name + " WHERE " + buildKeyWhere(key) + " LIMIT 1";
+		return queryRelationalKey(sql, key, null, counter);
+	}
+
+	private boolean queryRelationalKey(String sql, SQLStatement key, @Nullable TableFindHandle callback,
+									   ZezeCounter.LongObserver counter) {
+		// 统计最后执行，保证连接先归还，查询或回调异常优先于统计异常。
+		try (var ignored = selectTimer(counter);
+			 var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			setParams(ps, 1, key.getParams());
+			try (var rs = ps.executeQuery()) {
+				if (!rs.next())
+					return false;
+				if (callback != null)
+					callback.handle(rs);
+				return true;
+			}
+		} catch (Exception e) {
+			throw Task.forceThrow(e);
 		}
 	}
 

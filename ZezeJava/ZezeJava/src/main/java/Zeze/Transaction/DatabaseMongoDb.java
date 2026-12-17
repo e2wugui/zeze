@@ -480,6 +480,11 @@ public class DatabaseMongoDb extends Database {
 		}
 
 		@Override
+		public boolean isDropped() {
+			return dropped;
+		}
+
+		@Override
 		public void drop() {
 			if (dropped)
 				return;

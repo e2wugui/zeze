@@ -132,8 +132,12 @@ public final class Storage<K extends Comparable<K>, V extends Bean> {
     Storage(TableX<K, V> table, Database database, String tableName)
     Table getTable()
     Database.Table getDatabaseTable()
+    @Nullable V find(K key)
+    boolean containsKey(K key)
 }
 ```
+
+`Storage.find` 和 `Storage.containsKey` 按打开表时选定的存储模式编码键，直接查询后端。`find` 解码为 Bean，找不到时返回 `null`。`containsKey` 只判断是否存在。业务代码可通过 `table.selectFromDatabase(key)` 读取已落库的值。
 
 ### 脏数据标记与刷写流程
 

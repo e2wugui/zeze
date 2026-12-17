@@ -79,7 +79,7 @@ public class TestKvKeyLengthPagedWalk {
 		Assertions.assertNull(storage.walkKey(maxKey, 1, k -> true));
 		Assertions.assertNull(storage.walkDatabase(maxKey, 1, (k, v) -> true));
 		Assertions.assertNull(storage.walkDatabaseKey(maxKey, 1, k -> true));
-		Assertions.assertNull(storage.getDatabaseTable().find(t, maxKey));
+		Assertions.assertNull(storage.find(maxKey));
 	}
 
 	@Test
@@ -90,19 +90,20 @@ public class TestKvKeyLengthPagedWalk {
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseUrl(FastServerIds.URL_TEST_KV_KEY_LENGTH_PAGED_WALK);
 		var db = new DatabaseMemory(null, dbConf);
-		var rawTable = (DatabaseMemory.TableMemory)db.openTable("test_kv_key_length", 1);
+		var rawTable = db.openTable("test_kv_key_length", 1);
 		var t = new tAutoKeyRandom();
 		var legacyKey = new Binary(new byte[Database.eMaxKeyLength + 1]); // 901：存量预算内
 		var tooBigKey = new Binary(new byte[Database.eMaxLegacyKeyLength + 1]);
 		var txn = db.beginTransaction();
 
 		// 存量预算内（901）raw 层读/删不设限（拒绝发生在 typed 入口，事务成功之前）
-		Assertions.assertNull(rawTable.find(t, legacyKey), "raw 层读不检查");
+		TableFindHandle unexpected = value -> Assertions.fail("未命中不应回调");
+		Assertions.assertFalse(rawTable.find(t.encodeKey(legacyKey), unexpected), "raw 层读不检查");
 		rawTable.remove(txn, t.encodeKey(legacyKey)); // no-op，不得抛
 		Assertions.assertThrows(IllegalArgumentException.class,
 				() -> rawTable.replace(txn, t.encodeKey(legacyKey), t.encodeKey(legacyKey)));
 		// 超存量预算（2713）raw 读/删同样不抛：垃圾键防护在 typed 入口与游标护栏
-		Assertions.assertNull(rawTable.find(t, tooBigKey));
+		Assertions.assertFalse(rawTable.find(t.encodeKey(tooBigKey), unexpected));
 		rawTable.remove(txn, t.encodeKey(tooBigKey)); // no-op，不得抛
 	}
 }

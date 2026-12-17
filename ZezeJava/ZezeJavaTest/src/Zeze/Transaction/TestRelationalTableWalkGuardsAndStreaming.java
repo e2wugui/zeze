@@ -7,6 +7,7 @@ import java.sql.Driver;
 import java.sql.DriverPropertyInfo;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,6 +27,7 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.Task;
+import Zeze.Util.ZezeCounter;
 import harness.Fast;
 import harness.FastServerIds;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 
 /**
  * 1. TableX 的 8 个 walk* 入口统一校验事务外调用，覆盖不继承 AbstractKVTable 的关系映射表。
@@ -127,6 +130,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 	/** 直接实现 Database.Table（不继承 AbstractKVTable），验证门面守卫在 TableX 生效。 */
 	private static final class StubRelationalDatabase extends Database implements DatabaseRelationalMapping {
 		final AtomicInteger walkCalls = new AtomicInteger();
+		@Nullable ResultSet pointResult;
 
 		StubRelationalDatabase(Config.DatabaseConf conf) {
 			super(null, conf);
@@ -149,6 +153,15 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 						case "getDatabase" -> this;
 						case "close" -> null;
 						case "isNew" -> true;
+						case "isDropped" -> false;
+						case "find" -> {
+							try (var rs = pointResult) {
+								if (rs == null)
+									yield false;
+								((TableFindHandle)args[1]).handle(rs);
+								yield true;
+							}
+						}
 						case "walkDatabase" -> {
 							walkCalls.incrementAndGet();
 							yield method.getReturnType() == long.class ? 0L : new WalkPage(null, (int)args[2]);
@@ -300,6 +313,9 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		final List<Integer> fetchSizes = Collections.synchronizedList(new ArrayList<>());
 		final List<Boolean> autoCommitLog = Collections.synchronizedList(new ArrayList<>());
 		final AtomicInteger commitCount = new AtomicInteger();
+		final AtomicInteger closedRows = new AtomicInteger();
+		int rowCount = 3;
+		@Nullable String failOn;
 
 		JdbcRecorder(String productName) {
 			this.productName = productName;
@@ -326,15 +342,21 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		return (char)0;
 	}
 
-	private static ResultSet rowsResultSet(String sql, int limit) {
+	private static ResultSet rowsResultSet(JdbcRecorder rec, String sql, int limit) {
 		final boolean isConnId = sql.contains("CONNECTION_ID()");
 		final int[] cursor = {0};
-		final int maxRows = isConnId ? 1 : Math.min(3, limit);
+		final int maxRows = isConnId ? 1 : Math.min(rec.rowCount, limit);
 		return (ResultSet)Proxy.newProxyInstance(
 				TestRelationalTableWalkGuardsAndStreaming.class.getClassLoader(),
 				new Class<?>[]{ResultSet.class}, (p, m, a) -> switch (m.getName()) {
-					case "next" -> ++cursor[0] <= maxRows;
+					case "next" -> {
+						if ("next".equals(rec.failOn))
+							throw new SQLException("next");
+						yield ++cursor[0] <= maxRows;
+					}
 					case "getLong" -> {
+						if ("getLong".equals(rec.failOn))
+							throw new SQLException("getLong");
 						if (isConnId)
 							yield 42L;
 						long key = sql.contains(" DESC") ? 4 - cursor[0] : cursor[0];
@@ -343,6 +365,12 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 							yield key * 10;
 						}
 						yield key;
+					}
+					case "close" -> {
+						rec.closedRows.incrementAndGet();
+						if ("close".equals(rec.failOn))
+							throw new SQLException("close");
+						yield null;
 					}
 					case "wasNull" -> false;
 					default -> defaultValue(m.getReturnType());
@@ -367,7 +395,9 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 					}
 					case "executeQuery" -> {
 						rec.sqlLog.add(sql);
-						yield rowsResultSet(sql, limit[0]);
+						if ("executeQuery".equals(rec.failOn))
+							throw new SQLException("executeQuery");
+						yield rowsResultSet(rec, sql, limit[0]);
 					}
 					case "executeUpdate" -> {
 						rec.sqlLog.add(sql);
@@ -388,7 +418,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 					case "executeQuery" -> {
 						var sql = (String)a[0];
 						rec.sqlLog.add(sql);
-						yield rowsResultSet(sql, Integer.MAX_VALUE);
+						yield rowsResultSet(rec, sql, Integer.MAX_VALUE);
 					}
 					default -> defaultValue(m.getReturnType());
 				});
@@ -472,8 +502,284 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		conf.getDruidConf().initialSize = 0;
 		conf.getDruidConf().minIdle = 0;
 		conf.getDruidConf().maxActive = 1;
+		conf.getDruidConf().maxWait = 2000L;
 		conf.getDruidConf().driverClassName = RecordingJdbcDriver.class.getName();
 		return conf;
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"mysql", "postgresql"})
+	void observerFailureDoesNotLeakPointRead(String backend) throws Exception {
+		var url = "jdbc:" + backend + "://rel-walk-test.invalid/point_observer";
+		var rec = new JdbcRecorder(backend);
+		RECORDERS.put(url, rec);
+		var conf = jdbcConfig(url);
+		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		try {
+			var table = openJdbcTable(db, 9919108, "rel_point_observer");
+			var key = table.encodeSqlKey(1L);
+			var failure = new IllegalStateException("observer");
+			ZezeCounter.LongObserver observer = elapsed -> {
+				Assertions.assertEquals(0, db.dataSource.getActiveCount(), "统计前应已归还连接");
+				throw failure;
+			};
+			var calls = new AtomicInteger();
+			TableFindHandle callback = value -> calls.incrementAndGet();
+			rec.closedRows.set(0);
+			if (ZezeCounter.ENABLE) {
+				var thrown = Assertions.assertThrows(IllegalStateException.class,
+						() -> db.findRelational(table.getName(), key, callback, observer));
+				Assertions.assertSame(failure, thrown);
+			} else
+				Assertions.assertTrue(db.findRelational(table.getName(), key, callback, observer));
+			Assertions.assertEquals(1, calls.get());
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+			Assertions.assertEquals(1, rec.closedRows.get());
+
+			rec.failOn = "next";
+			var sqlError = Assertions.assertThrows(SQLException.class,
+					() -> db.findRelational(table.getName(), key, callback, observer));
+			Assertions.assertEquals(1, calls.get());
+			Assertions.assertEquals("next", sqlError.getMessage());
+			if (ZezeCounter.ENABLE)
+				Assertions.assertArrayEquals(new Throwable[]{failure}, sqlError.getSuppressed());
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+			Assertions.assertEquals(2, rec.closedRows.get());
+			rec.failOn = null;
+			var callbackError = new SQLException("callback");
+			Assertions.assertSame(callbackError, Assertions.assertThrows(SQLException.class,
+					() -> db.findRelational(table.getName(), key, row -> {
+						throw callbackError;
+					}, observer)));
+			if (ZezeCounter.ENABLE)
+				Assertions.assertArrayEquals(new Throwable[]{failure}, callbackError.getSuppressed());
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+			Assertions.assertEquals(3, rec.closedRows.get());
+			Assertions.assertNotNull(table.selectFromDatabase(1L));
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+		} finally {
+			db.close();
+			RECORDERS.remove(url);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"getStatement", "getConnection"})
+	void storageReadsWithoutLookingUpJdbcOwners(String failure) throws Exception {
+		var db = new StubRelationalDatabase(new Config.DatabaseConf());
+		var table = new WalkRelTable(9919109, "rel_owned_row");
+		var storage = new Storage<>(table, db, table.getName());
+		try {
+			var rs = Mockito.mock(ResultSet.class);
+			db.pointResult = rs;
+			Mockito.when(rs.getLong("val")).thenReturn(37L);
+			if (failure.equals("getStatement"))
+				Mockito.when(rs.getStatement()).thenThrow(new SQLException(failure));
+			else {
+				var statement = Mockito.mock(Statement.class);
+				Mockito.when(rs.getStatement()).thenReturn(statement);
+				Mockito.when(statement.getConnection()).thenThrow(new SQLException(failure));
+			}
+			var value = storage.find(1L);
+			Assertions.assertNotNull(value);
+			Assertions.assertEquals(37L, value.val);
+			Mockito.verify(rs, Mockito.never()).getStatement();
+			Mockito.verify(rs).close();
+		} finally {
+			storage.close();
+			db.close();
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"mysql", "postgresql"})
+	void callbackFailureSurvivesResultSetCloseFailure(String backend) throws Exception {
+		var url = "jdbc:" + backend + "://rel-walk-test.invalid/point_callback";
+		var rec = new JdbcRecorder(backend);
+		RECORDERS.put(url, rec);
+		var conf = jdbcConfig(url);
+		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		try {
+			var table = openJdbcTable(db, 9919110, "rel_point_callback");
+			var storage = table.getStorage();
+			Assertions.assertNotNull(storage);
+			var raw = storage.getDatabaseTable();
+			var failure = new IllegalStateException("callback");
+			rec.closedRows.set(0);
+			rec.failOn = "close";
+			var thrown = Assertions.assertThrows(IllegalStateException.class,
+					() -> raw.find(table.encodeSqlKey(1L), row -> {
+						throw failure;
+					}));
+			Assertions.assertSame(failure, thrown);
+			Assertions.assertEquals(1, thrown.getSuppressed().length);
+			Assertions.assertEquals("close", thrown.getSuppressed()[0].getMessage());
+			Assertions.assertEquals(1, rec.closedRows.get());
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+			rec.failOn = null;
+			Assertions.assertNotNull(storage.find(1L));
+		} finally {
+			db.close();
+			RECORDERS.remove(url);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"mysql", "postgresql"})
+	void pointReadsReturnRowsAndReleaseJdbcResources(String backend) throws Exception {
+		var url = "jdbc:" + backend + "://rel-walk-test.invalid/point_reads";
+		var rec = new JdbcRecorder(backend);
+		RECORDERS.put(url, rec);
+		var conf = jdbcConfig(url);
+		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		try {
+			var table = openJdbcTable(db, 9919105, "rel_point_reads");
+			var storage = table.getStorage();
+			Assertions.assertNotNull(storage);
+			rec.sqlLog.clear();
+			rec.closedRows.set(0);
+			rec.rowCount = 1;
+			var value = table.selectFromDatabase(1L);
+			Assertions.assertNotNull(value);
+			Assertions.assertEquals(10L, value.val);
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+			rec.failOn = "getLong"; // 存在性查询不得读取值列。
+			Assertions.assertTrue(storage.containsKey(1L));
+			Assertions.assertEquals(List.of("SELECT * FROM rel_point_reads WHERE __key=1",
+					"SELECT 1 FROM rel_point_reads WHERE __key=1 LIMIT 1"), rec.sqlLog);
+			Assertions.assertEquals(2, table.keyEncodes);
+			Assertions.assertEquals(2, rec.closedRows.get());
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+
+			rec.rowCount = 0;
+			Assertions.assertNull(storage.find(2L));
+			Assertions.assertFalse(storage.containsKey(2L));
+			Assertions.assertEquals(4, rec.closedRows.get());
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+
+			// 在执行、首行定位、Bean 解码或结果集关闭时失败，都要归还连接。
+			rec.rowCount = 1;
+			for (var step : List.of("executeQuery", "next", "getLong", "close")) {
+				rec.failOn = step;
+				var e = Assertions.assertThrows(SQLException.class, () -> storage.find(1L));
+				Assertions.assertEquals(step, e.getMessage());
+				Assertions.assertEquals(0, db.dataSource.getActiveCount(), step);
+			}
+			Assertions.assertEquals(7, rec.closedRows.get());
+			rec.failOn = null;
+			Assertions.assertNotNull(storage.find(1L));
+
+			var raw = storage.getDatabaseTable();
+			var encoded = table.encodeSqlKey(1L);
+			raw.drop();
+			rec.sqlLog.clear();
+			int encodes = table.keyEncodes;
+			Assertions.assertFalse(raw.find(encoded, row -> Assertions.fail("删表后不应回调")));
+			Assertions.assertNull(storage.find(1L));
+			Assertions.assertFalse(storage.containsKey(1L));
+			Assertions.assertEquals(encodes, table.keyEncodes, "删表后点查不得再编码键");
+			Assertions.assertTrue(rec.sqlLog.isEmpty());
+		} finally {
+			db.close();
+			RECORDERS.remove(url);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"mysql", "postgresql"})
+	void rawPointReadsBindCompositeKeyInColumnOrder(String backend) throws Exception {
+		var url = "jdbc:" + backend + "://rel-walk-test.invalid/composite_point_reads";
+		var rec = new JdbcRecorder(backend);
+		RECORDERS.put(url, rec);
+		var conf = jdbcConfig(url);
+		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		try {
+			var table = openJdbcTable(db, 9919107, "rel_composite_point_reads");
+			var storage = table.getStorage();
+			Assertions.assertNotNull(storage);
+			var raw = storage.getDatabaseTable();
+			var key = new SQLStatement();
+			key.appendString("tenant", "a, b=?");
+			key.appendLong("seq", 17);
+			key.appendBinary("suffix", new Binary(new byte[]{42, 0, -1, 42}, 1, 2));
+			var expected = List.of(new Binding("setString", 1, "a, b=?"),
+					new Binding("setBytes", 2, new Binary(new byte[]{0, -1})));
+			rec.bindings.clear();
+			rec.sqlLog.clear();
+			rec.closedRows.set(0);
+			var seen = new ArrayList<Long>();
+			var caller = Thread.currentThread();
+			Assertions.assertTrue(raw.find(key, row -> {
+				Assertions.assertSame(caller, Thread.currentThread());
+				var rs = Assertions.assertInstanceOf(ResultSet.class, row);
+				Assertions.assertFalse(Proxy.isProxyClass(rs.getClass()), "直接传递连接池提供的结果集");
+				Assertions.assertEquals(1, db.dataSource.getActiveCount());
+				Assertions.assertEquals(0, rec.closedRows.get());
+				seen.add(rs.getLong("val"));
+			}));
+			Assertions.assertEquals(List.of(10L), seen, "只回调已定位到的第一行");
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+			Assertions.assertEquals(1, rec.closedRows.get());
+			Assertions.assertEquals(expected, rec.bindings);
+			rec.bindings.clear();
+			Assertions.assertTrue(raw.containsKey(key));
+			Assertions.assertEquals(expected, rec.bindings);
+			for (var sql : rec.sqlLog)
+				Assertions.assertTrue(sql.replaceAll(" +", " ").contains("WHERE tenant=? AND seq=17 AND suffix=?"));
+
+			rec.rowCount = 0;
+			Assertions.assertFalse(raw.find(key, row -> Assertions.fail("未命中不应回调")));
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
+			Assertions.assertEquals(3, rec.closedRows.get());
+		} finally {
+			db.close();
+			RECORDERS.remove(url);
+		}
+	}
+
+	@Test
+	void relationalTableOnKvBackendUsesBinaryPointReads() throws Exception {
+		var table = new WalkRelTable(9919106, "kv_point_reads");
+		var conf = new Config.DatabaseConf();
+		conf.setDatabaseUrl("rel_walk_guards_" + FastServerIds.TEST_RELATIONAL_TABLE_WALK_GUARDS);
+		var db = new DatabaseMemory(null, conf);
+		var storage = new Storage<>(table, db, table.getName());
+		try {
+			var raw = storage.getDatabaseTable();
+			var value = new WalkBean();
+			value.val = 37;
+			try (var txn = db.beginTransaction()) {
+				raw.replace(txn, table.encodeKey(1L), ByteBuffer.encode(value));
+				raw.replace(txn, table.encodeKey(2L), ByteBuffer.Wrap(ByteBuffer.Empty)); // 不可解码，仍然存在。
+				txn.commit();
+			}
+			var seen = new ArrayList<Long>();
+			var caller = Thread.currentThread();
+			Assertions.assertTrue(raw.find(table.encodeKey(1L), bytes -> {
+				Assertions.assertSame(caller, Thread.currentThread());
+				seen.add(Assertions.assertInstanceOf(ByteBuffer.class, bytes).ReadLong());
+			}));
+			Assertions.assertEquals(List.of(37L), seen);
+			Assertions.assertTrue(raw.find(table.encodeKey(2L), bytes ->
+					seen.add((long)Assertions.assertInstanceOf(ByteBuffer.class, bytes).size())));
+			Assertions.assertEquals(List.of(37L, 0L), seen);
+			Assertions.assertFalse(raw.find(table.encodeKey(3L), bytes -> Assertions.fail("未命中不应回调")));
+			var failure = new SQLException("callback");
+			Assertions.assertSame(failure, Assertions.assertThrows(SQLException.class,
+					() -> raw.find(table.encodeKey(1L), bytes -> {
+						throw failure;
+					})));
+			var stored = storage.find(1L);
+			Assertions.assertNotNull(stored);
+			Assertions.assertEquals(37, stored.val);
+			Assertions.assertTrue(storage.containsKey(2L));
+			Assertions.assertFalse(storage.containsKey(3L));
+			Assertions.assertNull(storage.find(3L));
+			Assertions.assertEquals(0, table.keyEncodes);
+		} finally {
+			storage.close();
+			db.close();
+		}
 	}
 
 	@ParameterizedTest

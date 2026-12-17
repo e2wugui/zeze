@@ -1,6 +1,7 @@
 package Zeze.Transaction;
 
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Objects;
@@ -18,6 +19,7 @@ import Zeze.Util.Action1;
 import Zeze.Util.KV;
 import Zeze.Util.OutInt;
 import Zeze.Util.ShutdownHook;
+import Zeze.Util.Task;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -203,6 +205,11 @@ public abstract class Database extends ReentrantLock {
 	public interface Table {
 		boolean isNew();
 
+		/** 允许调用方提前跳过已删除表的键编码，后端执行操作时仍须自行检查。 */
+		default boolean isDropped() {
+			return false;
+		}
+
 		default void waitReady() {
 		}
 
@@ -212,11 +219,15 @@ public abstract class Database extends ReentrantLock {
 			return 0;
 		}
 
-		/// ////////////////////////////////////////////////////////
-		// TableX类型下沉到这里，准备添加关系表映射。
-		<K extends Comparable<K>, V extends Bean> @Nullable V find(TableX<K, V> table, Object key);
+		/**
+		 * KV 表的键为 ByteBuffer，关系表的键为 SQLStatement。
+		 * 命中时同步调用一次 callback 并返回 true，未命中时不回调并返回 false。
+		 * 后端负责释放查询资源，查询或回调异常原样抛出。
+		 */
+		boolean find(Object key, TableFindHandle callback);
 
-		<K extends Comparable<K>, V extends Bean> boolean containsKey(TableX<K, V> table, Object key);
+		/** key 的编码与 find 相同，不解码值。 */
+		boolean containsKey(Object key);
 
 		// 这里的key，value具体含义由Table实现解释。
 		// 对于KV表，key,value都是ByteBuffer类型。
@@ -295,20 +306,21 @@ public abstract class Database extends ReentrantLock {
 														 TableWalkKeyRaw callback) throws Exception;
 
 		@Override
-		public <K extends Comparable<K>, V extends Bean> @Nullable V find(TableX<K, V> table,
-																		  Object key) {
-			var bbValue = find(table.encodeKey(key));
-			if (bbValue == null)
-				return null;
-			var value = table.newValue();
-			value.decode(bbValue);
-			return value;
+		public boolean find(Object key, TableFindHandle callback) {
+			var value = find((ByteBuffer)key);
+			if (value == null)
+				return false;
+			try {
+				callback.handle(value);
+			} catch (SQLException e) {
+				throw Task.forceThrow(e);
+			}
+			return true;
 		}
 
 		@Override
-		public <K extends Comparable<K>, V extends Bean> boolean containsKey(TableX<K, V> table,
-																			 Object key) {
-			return find(table.encodeKey(key)) != null;
+		public boolean containsKey(Object key) {
+			return find((ByteBuffer)key) != null;
 		}
 
 		@Override

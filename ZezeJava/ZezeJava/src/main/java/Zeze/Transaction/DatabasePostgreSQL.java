@@ -545,10 +545,6 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		}
 	}
 
-	private static String buildKeyWhere(SQLStatement st) {
-		return st.getSql().toString().replace(",", " AND ");
-	}
-
 	public static boolean tableAlreadyExistsWarning(@Nullable SQLWarning warning) {
 		for (; warning != null; warning = warning.getNextWarning()) {
 			var msg = warning.getMessage();
@@ -646,6 +642,11 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		@Override
 		public void close() {
+		}
+
+		@Override
+		public boolean isDropped() {
+			return dropped;
 		}
 
 		@Override
@@ -805,54 +806,13 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		}
 
 		@Override
-		public <K extends Comparable<K>, V extends Bean> @Nullable V find(TableX<K, V> table,
-																		  Object key) {
-			if (dropped)
-				return null;
-
-			var timeBegin = ZezeCounter.ENABLE ? System.nanoTime() : 0;
-			var st = new SQLStatement();
-			table.encodeKeySQLStatement(st, key);
-			var sql = "SELECT * FROM " + name + " WHERE " + buildKeyWhere(st);
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
-				setParams(ps, 1, st.getParams());
-				try (var rs = ps.executeQuery()) {
-					if (!rs.next())
-						return null;
-					var value = table.newValue();
-					value.decodeResultSet(new ArrayList<>(), rs);
-					return value;
-				}
-			} catch (SQLException e) {
-				throw Task.forceThrow(e);
-			} finally {
-				if (timeBegin != 0) // 统计禁用时零开销
-					postgreSelectCounter.observe(System.nanoTime() - timeBegin);
-			}
+		public boolean find(Object key, TableFindHandle callback) {
+			return !dropped && findRelational(name, (SQLStatement)key, callback, postgreSelectCounter);
 		}
 
 		@Override
-		public <K extends Comparable<K>, V extends Bean> boolean containsKey(TableX<K, V> table,
-																			 Object key) {
-			if (dropped)
-				return false;
-
-			var timeBegin = ZezeCounter.ENABLE ? System.nanoTime() : 0;
-			var st = new SQLStatement();
-			table.encodeKeySQLStatement(st, key);
-			var sql = "SELECT 1 FROM " + name + " WHERE " + buildKeyWhere(st) + " LIMIT 1";
-			// 存在性判定不取整行：SELECT 1+LIMIT 1避免大value列的无效传输
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
-				setParams(ps, 1, st.getParams());
-				try (var rs = ps.executeQuery()) {
-					return rs.next();
-				}
-			} catch (SQLException e) {
-				throw Task.forceThrow(e);
-			} finally {
-				if (timeBegin != 0) // 统计禁用时零开销
-					postgreSelectCounter.observe(System.nanoTime() - timeBegin);
-			}
+		public boolean containsKey(Object key) {
+			return !dropped && containsRelationalKey(name, (SQLStatement)key, postgreSelectCounter);
 		}
 
 		@Override
@@ -1000,6 +960,11 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		@Override
 		public void close() {
+		}
+
+		@Override
+		public boolean isDropped() {
+			return dropped;
 		}
 
 		@Override

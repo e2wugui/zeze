@@ -2,12 +2,14 @@ package Zeze.Transaction;
 
 import java.sql.ResultSet;
 import java.util.ArrayList;
+import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Database.WalkMode;
+import Zeze.Util.OutObject;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
-/** 表的存储封装：把 TableX 绑定到后台 Database.Table（关系表或 KV 表），负责类型化遍历。 */
+/** 表的存储封装：把 TableX 绑定到后台 Database.Table（关系表或 KV 表），负责类型化点查和遍历。 */
 public final class Storage<K extends Comparable<K>, V extends Bean> {
 	private static final Logger logger = LogManager.getLogger(Storage.class);
 	private final TableX<K, V> table;
@@ -39,6 +41,33 @@ public final class Storage<K extends Comparable<K>, V extends Bean> {
 		} catch (Throwable e) { // logger.error
 			logger.error("Database.Table.close exception:", e);
 		}
+	}
+
+	private Object encodeKey(K key) {
+		return relational ? table.encodeSqlKey(key) : table.encodeKey(key);
+	}
+
+	/** 直接查询已落库的记录，不访问缓存。 */
+	public @Nullable V find(K key) {
+		if (relational && databaseTable.isDropped())
+			return null;
+		var result = new OutObject<V>();
+		databaseTable.find(encodeKey(key), raw -> {
+			if (relational) {
+				var value = table.newValue();
+				value.decodeResultSet(new ArrayList<>(), (ResultSet)raw);
+				result.value = value;
+			} else
+				result.value = table.decodeValue((ByteBuffer)raw);
+		});
+		return result.value;
+	}
+
+	/** 只判断后端是否存在该键，不创建 Bean。 */
+	public boolean containsKey(K key) {
+		if (relational && databaseTable.isDropped())
+			return false;
+		return databaseTable.containsKey(encodeKey(key));
 	}
 
 	private @Nullable Object encodeStartKey(@Nullable K key) {

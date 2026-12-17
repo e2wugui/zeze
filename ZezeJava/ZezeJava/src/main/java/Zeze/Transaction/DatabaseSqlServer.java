@@ -770,6 +770,11 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		}
 
 		@Override
+		public boolean isDropped() {
+			return dropped;
+		}
+
+		@Override
 		public void drop() {
 			if (dropped)
 				return;

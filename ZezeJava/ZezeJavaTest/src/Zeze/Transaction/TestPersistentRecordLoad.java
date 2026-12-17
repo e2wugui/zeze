@@ -66,9 +66,10 @@ public class TestPersistentRecordLoad {
 		try {
 			var values = requireNonNull(table);
 			long key = 1L;
-			var other = application.getDatabase("secondary").openTable(values.getName(), values.getId());
-			write(other, key, 100);
-			Assertions.assertNotNull(other.find(values, key));
+			var other = new Storage<>(values, application.getDatabase("secondary"), values.getName());
+			write(other.getDatabaseTable(), key, 100);
+			Assertions.assertTrue(other.containsKey(key));
+			Assertions.assertNotNull(other.find(key));
 
 			Assertions.assertEquals(Procedure.Success, application.newProcedure(() -> {
 				Assertions.assertNull(values.get(key));
@@ -78,7 +79,7 @@ public class TestPersistentRecordLoad {
 			Assertions.assertNull(values.selectFromDatabase(key));
 
 			write(requireNonNull(values.getStorage()).getDatabaseTable(), key + 1, 200);
-			write(other, key + 1, 300);
+			write(other.getDatabaseTable(), key + 1, 300);
 			Assertions.assertEquals(Procedure.Success, application.newProcedure(() -> {
 				Assertions.assertEquals(200, requireNonNull(values.get(key + 1)).value);
 				values.remove(key + 1);
@@ -86,7 +87,7 @@ public class TestPersistentRecordLoad {
 			}, "TestPersistentRecordLoad.remove").call());
 			application.checkpointRun();
 			Assertions.assertNull(values.selectFromDatabase(key + 1));
-			Assertions.assertEquals(300, requireNonNull(other.find(values, key + 1)).value);
+			Assertions.assertEquals(300, requireNonNull(other.find(key + 1)).value);
 		} finally {
 			application.stop();
 		}

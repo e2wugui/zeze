@@ -71,8 +71,7 @@ public class TestSharedCacheCommitHandoff {
 		}
 
 		@Nullable BValue stored(long key) {
-			TableX<Long, BValue> base = table;
-			return Objects.requireNonNull(base.getStorage()).getDatabaseTable().find(table, key);
+			return table.selectFromDatabase(key);
 		}
 
 		@Override

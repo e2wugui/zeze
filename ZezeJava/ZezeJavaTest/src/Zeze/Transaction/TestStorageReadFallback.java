@@ -30,7 +30,6 @@ import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.*;
 
 @Fast
@@ -95,10 +94,11 @@ class TestStorageReadFallback {
 			clearInvocations(backend);
 			assertNull(table.selectDirty(2L, Integer.MAX_VALUE));
 			assertNull(table.selectDirty(2L, Integer.MAX_VALUE));
-			verify(backend).find(same(table), eq(2L));
+			verify(backend).find(eq(table.encodeKey(2L)), any(TableFindHandle.class));
 
 			clearSoftValue(table, 1L);
-			doThrow(new IllegalStateException("backend read")).when(backend).find(same(table), eq(1L));
+			doThrow(new IllegalStateException("backend read")).when(backend)
+					.find(eq(table.encodeKey(1L)), any(TableFindHandle.class));
 			assertThrows(IllegalStateException.class, () -> table.selectDirty(1L));
 		} finally {
 			app.stop();
@@ -148,9 +148,9 @@ class TestStorageReadFallback {
 			}));
 			assertEquals(Map.of(1L, 11, 3L, 333), values);
 			// walk/walkKey 复用游标行不点查；walkMemory 仅对软引用已回收的 key=1 点查 Storage 并安全回填，不触发全表扫描。
-			verify(backend, times(1)).find(same(table), eq(1L));
-			verify(backend, never()).find(same(table), eq(2L));
-			verify(backend, never()).find(same(table), eq(3L));
+			verify(backend, times(1)).find(eq(table.encodeKey(1L)), any(TableFindHandle.class));
+			verify(backend, never()).find(eq(table.encodeKey(2L)), any(TableFindHandle.class));
+			verify(backend, never()).find(eq(table.encodeKey(3L)), any(TableFindHandle.class));
 			verify(backend).walkDatabase(eq(Database.WalkMode.ROWS), any());
 			verify(backend).walkDatabase(eq(Database.WalkMode.KEYS), any());
 			verify(backend, never()).walkDatabase(any(), any(), anyInt(), any());
@@ -162,7 +162,7 @@ class TestStorageReadFallback {
 				return true;
 			}));
 			assertEquals(Map.of(1L, 11, 3L, 333), values);
-			verify(backend, times(1)).find(same(table), eq(1L));
+			verify(backend, times(1)).find(eq(table.encodeKey(1L)), any(TableFindHandle.class));
 		} finally {
 			app.stop();
 		}
@@ -346,7 +346,7 @@ class TestStorageReadFallback {
 				assertTrue(writer.get(5, TimeUnit.SECONDS));
 			}
 			assertEquals(Map.of(1L, 11), values);
-			verify(backend, times(1)).find(same(table), eq(2L));
+			verify(backend, times(1)).find(eq(table.encodeKey(2L)), any(TableFindHandle.class));
 			verify(backend, never()).walkDatabase(any(), any());
 			verify(backend, never()).walkDatabase(any(), any(), anyInt(), any());
 		} finally {

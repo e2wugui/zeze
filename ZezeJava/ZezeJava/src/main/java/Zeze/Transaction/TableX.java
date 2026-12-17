@@ -105,7 +105,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 	final @Nullable V findInStorage(K key) {
 		ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.STORAGE_GET).increment();
-		return requireStorage().getDatabaseTable().find(this, key);
+		return requireStorage().find(key);
 	}
 
 	public @Nullable Supplier<ArrayList<TableX<K, V>>> getSimulateTables; // only for temp debug
@@ -1256,7 +1256,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		if (st == null)
 			throw new IllegalStateException("no database");
 		checkKeyLength(key);
-		return st.getDatabaseTable().find(this, key);
+		return st.find(key);
 	}
 
 	@Override

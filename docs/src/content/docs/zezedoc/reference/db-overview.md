@@ -38,7 +38,9 @@ Zeze 在「底层存储」和「上层事务」之间放了一层统一的 **KV�
 | 实现类型 | key / value | 适用范围 | 说明 |
 |----------|-------------|----------|------|
 | **AbstractKVTable** | 均为 `ByteBuffer` | **所有数据库** | KV 模式，最通用 |
-| **关系表映射** | Bean 字段映射为表列，key/value 为 `SQLStatement` | **仅 MySQL / PostgreSQL** | 支持按字段建索引与 SQL 查询 |
+| **关系表映射** | 键和写入值为 `SQLStatement`，点查回调接收 `ResultSet` | **仅 MySQL / PostgreSQL** | 支持按字段建索引与 SQL 查询 |
+
+`Database.Table.find(Object key, TableFindHandle callback)` 命中时同步回调一次并返回 `true`，未命中时跳过回调并返回 `false`。`Storage` 在回调内将 `ByteBuffer` 或 `ResultSet` 当前行解码为 Bean。JDBC 后端在回调结束后释放结果集、语句和连接。`containsKey(Object key)` 使用相同的键编码，只判断记录是否存在。
 
 `Database.Table` 通过两个 `walkDatabase` 重载执行全量和分页扫描。`Database.WalkMode` 指定行或键、正序或倒序。KV 表向 `Storage` 回调原始字节，关系表回调定位到当前行的 `ResultSet`。
 
@@ -73,7 +75,7 @@ open() 时：
       openTable(...)               // KV 模式
 ```
 
-`Storage` 管理表的生命周期和类型化遍历。它负责键值编解码、分页游标和 `endWalk` 回调。`TableX.walk` 系列合并缓存，`TableX.walkDatabase` 系列直接读取已落库记录。
+`Storage` 管理表的生命周期、类型化点查和遍历。它负责键值编解码、分页游标和 `endWalk` 回调。`TableX.walk` 系列合并缓存，`TableX.walkDatabase` 系列直接读取已落库记录。
 
 ## XML 配置
 

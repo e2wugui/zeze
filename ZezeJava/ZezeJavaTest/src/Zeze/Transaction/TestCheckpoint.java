@@ -68,10 +68,9 @@ public class TestCheckpoint {
 		//System.out.println(Zeze.Transaction.RelativeRecordSet.RelativeRecordSetMapToString());
 
 		var table = demo.App.getInstance().demo_Module1.getTable1();
-		var dbtable = table.internalGetStorageForTestOnly("IKnownWhatIAmDoing").getDatabaseTable();
-		Assertions.assertNotNull(dbtable.find(table, 2L));
-		Assertions.assertNotNull(dbtable.find(table, 4L));
-		Assertions.assertNotNull(dbtable.find(table, 3L));
+		Assertions.assertNotNull(table.selectFromDatabase(2L));
+		Assertions.assertNotNull(table.selectFromDatabase(4L));
+		Assertions.assertNotNull(table.selectFromDatabase(3L));
 	}
 
 	// 严格断言（不轮询）：这是"checkpointRun()返回即storage可读"产品契约的回归守卫——
@@ -83,7 +82,7 @@ public class TestCheckpoint {
 		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(this::ProcChange, "ProcChange").call());
 		demo.App.getInstance().Zeze.checkpointRun();
 		demo.Module1.Table1 table = demo.App.getInstance().demo_Module1.getTable1();
-		var value = table.internalGetStorageForTestOnly("IKnownWhatIAmDoing").getDatabaseTable().find(table, 56L);
+		var value = table.selectFromDatabase(56L);
 		Assertions.assertNotNull(value);
 		var bValueTrans = new BValue();
 		bValueTrans.decode(ByteBuffer.Wrap(bytesInTrans));
