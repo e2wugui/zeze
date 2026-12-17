@@ -27,12 +27,12 @@ import Zeze.Util.StringFuzzySearch;
  * 刻意排除“修复前会死循环/挂死”的用例（U1-13 容量倍增、U2-10 构造器），
  * 避免主会在未应用 patch 时跑测试卡死。
  */
-@Fast
 public final class TestEdgeCases {
 
 	// ---------- FND-U1-19：无类型上下文 null 不再被解析成 NaN ----------
 
 	@SuppressWarnings("unchecked")
+	@Fast
 	@Test
 	public void testUntypedNull() throws Exception {
 		var m = (Map<String, Object>)JsonReader.local().buf("{\"a\":null}").parse();
@@ -44,6 +44,7 @@ public final class TestEdgeCases {
 		assertEquals(1, list.get(1));
 	}
 
+	@Fast
 	@Test
 	public void testUntypedNaNStillWorks() throws Exception { // 回归：大写 NaN 词法不受影响；小写 nan 一律 null token（FND3-08，写侧 NaN 恒大写）
 		var list = (List<?>)JsonReader.local().buf("[NaN,nan,null]").parse();
@@ -58,6 +59,7 @@ public final class TestEdgeCases {
 		public @Nullable Object o;
 	}
 
+	@Fast
 	@Test
 	public void testObjectFieldReparseNoAppend() {
 		var b = Json.parse("{\"o\":[1,2]}", BeanObjectField.class);
@@ -77,6 +79,7 @@ public final class TestEdgeCases {
 		public int abc;
 	}
 
+	@Fast
 	@Test
 	public void testUnquotEscapedKey() {
 		var b = Json.parse("{\\u0061bc:1}", BeanUnquotKey.class);
@@ -85,6 +88,7 @@ public final class TestEdgeCases {
 
 	// ---------- CARRY-4：parseNumber 的 Infinity/NaN 分支 return 前设置 pos ----------
 
+	@Fast
 	@Test
 	public void testParseNumberPosAfterWord() {
 		var jr = new JsonReader("[Infinity,2]".getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -96,6 +100,7 @@ public final class TestEdgeCases {
 
 	// ---------- FND-U1-7：IntHashMap/CharHashMap compute/foreachUpdate 的 null 删除语义 ----------
 
+	@Fast
 	@Test
 	public void testIntHashMapComputeNullRemoves() {
 		var map = new IntHashMap<@Nullable String>();
@@ -112,6 +117,7 @@ public final class TestEdgeCases {
 		assertEquals(0, map.size(), "foreachUpdate 对 null 值既有条目返回 null 应删除");
 	}
 
+	@Fast
 	@Test
 	public void testCharHashMapComputeNullRemoves() {
 		var map = new CharHashMap<@Nullable String>();
@@ -125,6 +131,7 @@ public final class TestEdgeCases {
 		assertEquals(0, map.size());
 	}
 
+	@Fast
 	@Test
 	public void testIntHashMapComputeRetainSemantics() { // 回归：非 null 路径语义不变
 		var map = new IntHashMap<@Nullable String>();
@@ -137,6 +144,7 @@ public final class TestEdgeCases {
 
 	// ---------- FND-U1-15：IntList.compareTo 不得用减法 ----------
 
+	@Fast
 	@Test
 	public void testIntListCompareToOverflow() {
 		var a = new IntList(new int[] {2_000_000_000});
@@ -151,6 +159,7 @@ public final class TestEdgeCases {
 
 	// ---------- FND-U2-7：PropertiesHelper.parse 容忍连续空白 ----------
 
+	@Fast
 	@Test
 	public void testPropertiesHelperSpaces() {
 		var p1 = PropertiesHelper.parse("-a  1 -b 2"); // 连续空格
@@ -163,6 +172,7 @@ public final class TestEdgeCases {
 
 	// ---------- FND-U2-8：Str.format 的 Date 分支不再生成裸 %t ----------
 
+	@Fast
 	@Test
 	public void testStrFormatDate() {
 		var d = new Date(0);
@@ -172,6 +182,7 @@ public final class TestEdgeCases {
 
 	// ---------- FND-U2-9：StringFuzzySearch.search 空串不除零 ----------
 
+	@Fast
 	@Test
 	public void testStringFuzzySearchEmpty() {
 		var s = new StringFuzzySearch();
@@ -182,6 +193,7 @@ public final class TestEdgeCases {
 
 	// ---------- FND-U1-18：BloomFilter.getTotalBits 用 long 遍历 long 容量 ----------
 
+	// 遍历超过 2^32 位，归入 integrationTest。
 	@Test
 	public void testBloomFilterGetTotalBitsLongCapacity() {
 		// 稀疏 BitArray：容量 > 2^31 位，仅记录置位下标；负下标像真实数组实现一样抛 AIOOBE
@@ -215,6 +227,7 @@ public final class TestEdgeCases {
 
 	// ---------- FND-U1-12：FewModifySortedMap.poll* 从真实数据取出并失效快照 ----------
 
+	@Fast
 	@Test
 	public void testFewModifySortedMapPoll() {
 		var map = new FewModifySortedMap<Integer, String>();
@@ -238,6 +251,7 @@ public final class TestEdgeCases {
 
 	// ---------- FND-U1-14：IntList/FloatList.decode 拒绝负长度 ----------
 
+	@Fast
 	@Test
 	public void testIntListDecodeNegativeCount() {
 		var list = new IntList();

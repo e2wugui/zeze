@@ -22,7 +22,6 @@ import Zeze.Services.ServiceManager.BSubscribeInfo;
 import Zeze.Services.ServiceManagerAgentWithRaft;
 import Zeze.Services.ServiceManagerWithRaft;
 import Zeze.Util.Task;
-import harness.Fast;
 import harness.ForkedJvm;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
@@ -39,7 +38,6 @@ import org.junit.jupiter.api.Timeout;
  * 时序确定）→ 突然杀掉A的连接触发closeSession → 阻塞窗口内B不得收到remove
  * （修复前在事务体内即时发出）；解锁恢复后提交成功，B恰好收到一次remove。
  */
-@Fast
 @ForkedJvm
 public class TestSmRaftCleanupNotifyAfterCommit {
 	private static final String RAFT_NAME = "cleanup_notify_sm";

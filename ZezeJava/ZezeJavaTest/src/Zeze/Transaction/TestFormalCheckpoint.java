@@ -27,7 +27,6 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** S4/S5 implementation witnesses; backend is real RocksDB, no SM/GCM. */
-@Fast
 @Timeout(360)
 public class TestFormalCheckpoint {
 	private static final long CHILD_START_NANOS = System.nanoTime();
@@ -112,6 +111,7 @@ public class TestFormalCheckpoint {
 		catch (InterruptedException e) { throw new AssertionError(e); }
 	}
 
+	@Fast
 	@Test void oldFlushFinishesBeforeTheNextSameGroupCommit() throws Exception {
 		var table = new Values();
 		var app = start(temp.resolve("ordered"), table, "async", 0);
@@ -151,6 +151,7 @@ public class TestFormalCheckpoint {
 		} finally { release.countDown(); pool.close(); app.stop(); }
 	}
 
+	@Fast
 	@Test void failedEncodingRetainsTheWholeGroupAndRetriesLatestValues() throws Exception {
 		var table = new Values(); var app = start(temp.resolve("retry"), table, "async", 1);
 		try {
@@ -173,6 +174,7 @@ public class TestFormalCheckpoint {
 		} finally { app.stop(); }
 	}
 
+	@Fast
 	@Test void rollbackNeverEntersTheCheckpointSnapshot() throws Exception {
 		var table = new Values(); var app = start(temp.resolve("rollback"), table, "async", 2);
 		try {
@@ -181,6 +183,7 @@ public class TestFormalCheckpoint {
 			flush(app, r); assertEquals(31, disk(table, 1));
 		} finally { app.stop(); }
 	}
+	@Fast
 	@Test void independentWritesCanPersistOutsideGlobalCommitOrderButDependenciesMerge() throws Exception {
 		var table = new Values(); var app = start(temp.resolve("groups"), table, "async", 5);
 		try {
@@ -242,6 +245,7 @@ public class TestFormalCheckpoint {
 		var field = TableX.class.getDeclaredField("storage"); field.setAccessible(true);
 		field.set(table, new Storage<>(table, db, table.getName())); return db;
 	}
+	@Fast
 	@Test void transientDatabaseFailureReplaysTheSnapshotInANewTransaction() throws Exception {
 		var table = new Values(); var app = start(temp.resolve("db-retry"), table, "async", 3);
 		try {
@@ -344,6 +348,8 @@ public class TestFormalCheckpoint {
 			}
 		}
 	}
+
+	// 启动 30 个子进程，归入 integrationTest。
 	@Timeout(600)
 	@Test void hardCrashAndRestartRetainOnlyTheCommittedBackend() throws Exception {
 		for (var mode : List.of("async", "immediate", "whenCommit"))
