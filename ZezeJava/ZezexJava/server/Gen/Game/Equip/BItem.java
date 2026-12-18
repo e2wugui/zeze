@@ -11,9 +11,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     private int _Id;
     private int _Number;
-    private final Zeze.Transaction.DynamicBean _Extra;
-    private static final Zeze.Transaction.DynamicField dynamicField_Extra
-            = Zeze.Transaction.DynamicField.declare(3, BItem::getSpecialTypeIdFromBean_3, BItem::createBeanFromSpecialTypeId_3);
+    private final Game.Equip.BItem.DynamicBean_Extra _Extra;
 
     public static final long DynamicTypeId_Extra_Game_Item_BHorseExtra = -6414823809446200925L;
 
@@ -21,33 +19,47 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     public static final long DynamicTypeId_Extra_Game_Equip_BEquipExtra = 1076067654005167423L;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Extra() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Extra);
-    }
+    public static final class DynamicBean_Extra extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_Extra() {
+            super(3);
+        }
 
-    public static long getSpecialTypeIdFromBean_3(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == -6414823809446200925L)
-            return -6414823809446200925L; // Game.Item.BHorseExtra
-        if (_t_ == -5635260117858385112L)
-            return -5635260117858385112L; // Game.Item.BFoodExtra
-        if (_t_ == 1076067654005167423L)
-            return 1076067654005167423L; // Game.Equip.BEquipExtra
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@Game.Equip.BItem:Extra:" + _t_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == -6414823809446200925L)
+                return -6414823809446200925L; // Game.Item.BHorseExtra
+            if (_t_ == -5635260117858385112L)
+                return -5635260117858385112L; // Game.Item.BFoodExtra
+            if (_t_ == 1076067654005167423L)
+                return 1076067654005167423L; // Game.Equip.BEquipExtra
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@Game.Equip.BItem:Extra:" + _t_);
+        }
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_3(long _t_) {
-        if (_t_ == -6414823809446200925L)
-            return new Game.Item.BHorseExtra();
-        if (_t_ == -5635260117858385112L)
-            return new Game.Item.BFoodExtra();
-        if (_t_ == 1076067654005167423L)
-            return new Game.Equip.BEquipExtra();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == -6414823809446200925L)
+                return new Game.Item.BHorseExtra();
+            if (_t_ == -5635260117858385112L)
+                return new Game.Item.BFoodExtra();
+            if (_t_ == 1076067654005167423L)
+                return new Game.Equip.BEquipExtra();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_Extra createEmpty() {
+            return new DynamicBean_Extra();
+        }
+
+        @Override
+        public DynamicBean_Extra copy() {
+            return (DynamicBean_Extra)super.copy();
+        }
     }
 
     private transient @Nullable Object __zeze_map_key__;
@@ -115,7 +127,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_Number, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getExtra() {
+    public Game.Equip.BItem.DynamicBean_Extra getExtra() {
         return _Extra;
     }
 
@@ -165,14 +177,14 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     @SuppressWarnings("deprecation")
     public BItem() {
-        _Extra = newDynamicBean_Extra();
+        _Extra = new DynamicBean_Extra();
     }
 
     @SuppressWarnings("deprecation")
     public BItem(int _Id_, int _Number_) {
         _Id = _Id_;
         _Number = _Number_;
-        _Extra = newDynamicBean_Extra();
+        _Extra = new DynamicBean_Extra();
     }
 
     @Override

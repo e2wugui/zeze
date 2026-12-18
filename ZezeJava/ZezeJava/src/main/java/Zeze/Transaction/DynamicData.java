@@ -72,7 +72,6 @@ public abstract class DynamicData extends Data {
 		assign((DynamicBean)bean);
 	}
 
-	@Deprecated // unsupported
 	@Override
 	public DynamicBean toBean() {
 		throw new UnsupportedOperationException();

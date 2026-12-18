@@ -11,14 +11,10 @@ import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
-import java.util.function.LongFunction;
 import java.util.function.Supplier;
-import java.util.function.ToLongFunction;
 
 import Zeze.Net.Binary;
-import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanKey;
-import Zeze.Transaction.DynamicBean;
 import Zeze.Util.Reflect;
 import Zeze.Util.Task;
 
@@ -226,11 +222,6 @@ public final class SerializeHelper {
 	@SuppressWarnings("unchecked")
 	private static <T> CodecFuncs<T> keyCodec(Class<T> cls) {
 		return (CodecFuncs<T>)beanKeyCodecs.get(cls);
-	}
-
-	public static MethodHandle createDynamicFactory(ToLongFunction<? super Bean> get,
-													LongFunction<@Nullable Bean> create) {
-		return Reflect.supplierMH.bindTo((Supplier<?>)() -> new DynamicBean(0, get, create));
 	}
 
 	private SerializeHelper() {

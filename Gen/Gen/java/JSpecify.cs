@@ -79,6 +79,7 @@ namespace Zeze.Gen.java
                 {
                     var dy = v.VariableType as TypeDynamic
                              ?? (v.VariableType as TypeMap)?.ValueType as TypeDynamic
+                             ?? (v.VariableType as TypeSortedMap)?.ValueType as TypeDynamic
                              ?? (v.VariableType as TypeCollection)?.ValueType as TypeDynamic;
                     if (dy != null && string.IsNullOrEmpty(dy.DynamicParams.CreateDataFromSpecialTypeId))
                         return true;

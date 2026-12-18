@@ -25,7 +25,7 @@ public class TestGTableDynamicGen {
 	public void testGeneratedGTablePutGetDynamic() {
 		// 对齐TestFnd833手写宿主的put/get形态：经生成factory构建的GTable2可正常读写DynamicBean
 		var v = new BValue();
-		var dyn = BValue.newDynamicBean_GTable3();
+		var dyn = new BValue.DynamicBean_gTable3();
 		dyn.setBean(new demo.ModuleGTable.Bean1());
 		v.getGTable3().put(1, 2, dyn);
 

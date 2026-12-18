@@ -12,7 +12,6 @@ import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Vector3;
 import Zeze.Serialize.Vector3Int;
-import Zeze.Transaction.DynamicBean;
 import Zeze.Util.FloatList;
 import Zeze.Util.IntHashMap;
 import Zeze.Util.IntHashSet;
@@ -29,6 +28,8 @@ import Zeze.Util.Vector3List;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Key;
+import dynamicred.Demo.Amount;
+import dynamicred.Demo.Order;
 
 @Fast
 public class TestJsonZeze {
@@ -36,7 +37,7 @@ public class TestJsonZeze {
 	public void testDynamicBean() throws ReflectiveOperationException {
 		{
 			BValue v = new BValue();
-			DynamicBean db = BValue.newDynamicBean_Map26();
+			BValue.DynamicBean_map26 db = new BValue.DynamicBean_map26();
 			BSimple s = new BSimple();
 			s.setInt_1(456);
 			db.setBean(s);
@@ -45,12 +46,30 @@ public class TestJsonZeze {
 			BValue v2 = JsonReader.local().buf(j).parse(new BValue());
 			assertNotNull(v2);
 			assertEquals(1, v2.getMap26().size());
-			Map.Entry<Key, DynamicBean> e = v2.getMap26().iterator().next();
+			Map.Entry<Key, BValue.DynamicBean_map26> e = v2.getMap26().iterator().next();
 			assertEquals(Key.class, e.getKey().getClass());
 			assertEquals(123, e.getKey().getS());
 			assertEquals(BSimple.TYPEID, e.getValue().typeId());
 			assertEquals(BSimple.class, e.getValue().getBean().getClass());
 			assertEquals(456, ((BSimple)e.getValue().getBean()).getInt_1());
+
+			String standaloneJson = Json.toCompactString(db);
+			BValue.DynamicBean_map26 standaloneParsed = Json.parse(standaloneJson, BValue.DynamicBean_map26.class);
+			assertNotNull(standaloneParsed);
+			assertEquals(BSimple.TYPEID, standaloneParsed.getTypeId());
+			assertEquals(456, assertInstanceOf(BSimple.class, standaloneParsed.getBean()).getInt_1());
+
+			Order order = new Order();
+			Order.DynamicBean_AmountSorted sortedElem = new Order.DynamicBean_AmountSorted();
+			sortedElem.setBean(new Amount(88));
+			order.getAmountSorted().put(3, sortedElem);
+			String orderJson = Json.toCompactString(order);
+			Order parsedOrder = Json.parse(orderJson, new Order());
+			assertNotNull(parsedOrder);
+			assertEquals(1, parsedOrder.getAmountSorted().size());
+			Order.DynamicBean_AmountSorted parsedSorted = parsedOrder.getAmountSorted().get(3);
+			assertNotNull(parsedSorted);
+			assertEquals(88, assertInstanceOf(Amount.class, parsedSorted.getBean()).getAmount());
 		}
 
 		{

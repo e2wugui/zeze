@@ -41,8 +41,8 @@ public class TestGTable {
 			Assertions.assertNull(gTable1.getGTable().get(1, 1));
 			gTable1.getGTable().put(1, 1, 1);
 			gTable1.getGTable2().put(1, "1", 1);
-			gTable1.getGTable3().put(1, 1, BValue.newDynamicBean_GTable3());
-			gTable1.getGTable4().put(1, "1", BValue.newDynamicBean_GTable4());
+			gTable1.getGTable3().put(1, 1, new BValue.DynamicBean_gTable3());
+			gTable1.getGTable4().put(1, "1", new BValue.DynamicBean_gTable4());
 			Assertions.assertEquals(Integer.valueOf(1), gTable1.getGTable().get(1, 1));
 			return 0;
 		}, "putGTable").call();

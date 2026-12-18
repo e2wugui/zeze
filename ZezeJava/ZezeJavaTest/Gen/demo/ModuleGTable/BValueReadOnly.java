@@ -20,6 +20,6 @@ public interface BValueReadOnly {
 
     Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap1<Integer, Integer>, Zeze.Transaction.GTable.BeanMap1ReadOnly<Integer, Integer>> getGTableReadOnly();
     Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap1<String, Integer>, Zeze.Transaction.GTable.BeanMap1ReadOnly<String, Integer>> getGTable2ReadOnly();
-    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>> getGTable3ReadOnly();
-    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>> getGTable4ReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly>> getGTable3ReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<String, demo.ModuleGTable.BValue.DynamicBean_gTable4, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<String, demo.ModuleGTable.BValue.DynamicBean_gTable4, Zeze.Transaction.DynamicBeanReadOnly>> getGTable4ReadOnly();
 }

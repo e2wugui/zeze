@@ -14,20 +14,32 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
     private Zeze.Builtin.Game.Online.BLink _Link; // link相关状态, 登录和下线时会更新
     private long _LoginVersion; // 角色登录(包括重登录)时自增
     private long _LogoutVersion; // 登录和下线前会赋值为LoginVersion
-    private final Zeze.Transaction.DynamicBean _UserData;
-    private static final Zeze.Transaction.DynamicField dynamicField_UserData
-            = Zeze.Transaction.DynamicField.declare(5, Zeze.Game.Online::getSpecialTypeIdFromBean, Zeze.Game.Online::createBeanFromSpecialTypeId);
+    private final Zeze.Builtin.Game.Online.BOnlineShared.DynamicBean_UserData _UserData;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_UserData() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_UserData);
-    }
+    public static final class DynamicBean_UserData extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_UserData() {
+            super(5);
+        }
 
-    public static long getSpecialTypeIdFromBean_5(Zeze.Transaction.Bean _b_) {
-        return Zeze.Game.Online.getSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return Zeze.Game.Online.getSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_5(long _t_) {
-        return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
+        }
+
+        @Override
+        protected DynamicBean_UserData createEmpty() {
+            return new DynamicBean_UserData();
+        }
+
+        @Override
+        public DynamicBean_UserData copy() {
+            return (DynamicBean_UserData)super.copy();
+        }
     }
 
     private static final java.lang.invoke.VarHandle vh_Account;
@@ -132,7 +144,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_LogoutVersion, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getUserData() {
+    public Zeze.Builtin.Game.Online.BOnlineShared.DynamicBean_UserData getUserData() {
         return _UserData;
     }
 
@@ -145,7 +157,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
     public BOnlineShared() {
         _Account = "";
         _Link = new Zeze.Builtin.Game.Online.BLink();
-        _UserData = newDynamicBean_UserData();
+        _UserData = new DynamicBean_UserData();
     }
 
     @SuppressWarnings("deprecation")
@@ -158,7 +170,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         _Link = _Link_;
         _LoginVersion = _LoginVersion_;
         _LogoutVersion = _LogoutVersion_;
-        _UserData = newDynamicBean_UserData();
+        _UserData = new DynamicBean_UserData();
     }
 
     @Override

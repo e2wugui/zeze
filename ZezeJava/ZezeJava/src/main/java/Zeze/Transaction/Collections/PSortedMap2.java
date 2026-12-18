@@ -9,7 +9,6 @@ import java.util.function.Supplier;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicField;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.Log;
 import Zeze.Transaction.Record;
@@ -77,7 +76,6 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		//noinspection ConstantValue
 		if (value == null)
 			throw new IllegalArgumentException("null value");
-		DynamicField.checkValueOwner(meta.dynamicField, value);
 
 		if (isManaged()) {
 			// 先取写权限再挂接，避免拒绝路径污染输入 Bean 归属。
@@ -112,7 +110,6 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 			var value = e.getValue();
 			if (value == null)
 				throw new IllegalArgumentException("null value");
-			DynamicField.checkValueOwner(meta.dynamicField, value);
 		}
 
 		if (isManaged()) {
@@ -210,18 +207,15 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 
 	@Override
 	public PSortedMap2<K, V> copy() {
-		return copy(meta);
-	}
-
-	private PSortedMap2<K, V> copy(SortedMap2Meta<K, V> targetMeta) {
 		// 深拷贝值，避免副本继续引用原记录的受管 Bean。
-		var copy = new PSortedMap2<>(targetMeta);
+		var copy = new PSortedMap2<>(meta);
 		var source = getMap();
 		var comparator = source.comparator();
 		org.pcollections.PSortedMap<K, V> newMap = comparator != null
 			? TreePMap.empty(comparator) : Empty.sortedMap();
 		for (var e : source.entrySet()) {
-			var value = DynamicField.copyValue(targetMeta.dynamicField, e.getValue());
+			//noinspection unchecked
+			var value = (V)e.getValue().copy();
 			value.mapKey(e.getKey());
 			newMap = newMap.plus(e.getKey(), value);
 		}
@@ -233,8 +227,8 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 	public void assign(PSortedMap2<K, V> pmap) {
 		if (this == pmap)
 			return; // 避免自赋值先 clear 导致原内容丢失
-		// 使用目标映射校验和复制，成功后才清空。
-		var copy = meta.dynamicField != null ? pmap.copy(meta) : pmap.copy();
+		// 先拷贝全部元素，成功后才清空。
+		var copy = pmap.copy();
 		clear();
 		putAll(copy);
 	}

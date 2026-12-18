@@ -10,20 +10,32 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlineCustomReadOnly {
     public static final long TYPEID = 4804037996721232525L;
 
-    private final Zeze.Transaction.DynamicBean _CustomData;
-    private static final Zeze.Transaction.DynamicField dynamicField_CustomData
-            = Zeze.Transaction.DynamicField.declare(1, Zeze.Component.Timer::getOnlineSpecialTypeIdFromBean, Zeze.Component.Timer::createOnlineBeanFromSpecialTypeId);
+    private final Zeze.Builtin.Timer.BOnlineCustom.DynamicBean_CustomData _CustomData;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_CustomData() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_CustomData);
-    }
+    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_CustomData() {
+            super(1);
+        }
 
-    public static long getSpecialTypeIdFromBean_1(Zeze.Transaction.Bean _b_) {
-        return Zeze.Component.Timer.getOnlineSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return Zeze.Component.Timer.getOnlineSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_1(long _t_) {
-        return Zeze.Component.Timer.createOnlineBeanFromSpecialTypeId(_t_);
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return Zeze.Component.Timer.createOnlineBeanFromSpecialTypeId(_t_);
+        }
+
+        @Override
+        protected DynamicBean_CustomData createEmpty() {
+            return new DynamicBean_CustomData();
+        }
+
+        @Override
+        public DynamicBean_CustomData copy() {
+            return (DynamicBean_CustomData)super.copy();
+        }
     }
 
     private transient @Nullable Object __zeze_map_key__;
@@ -38,7 +50,7 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
         __zeze_map_key__ = _v_;
     }
 
-    public Zeze.Transaction.DynamicBean getCustomData() {
+    public Zeze.Builtin.Timer.BOnlineCustom.DynamicBean_CustomData getCustomData() {
         return _CustomData;
     }
 
@@ -49,7 +61,7 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
 
     @SuppressWarnings("deprecation")
     public BOnlineCustom() {
-        _CustomData = newDynamicBean_CustomData();
+        _CustomData = new DynamicBean_CustomData();
     }
 
     @Override

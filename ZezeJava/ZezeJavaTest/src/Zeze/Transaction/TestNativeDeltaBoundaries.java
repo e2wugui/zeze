@@ -71,16 +71,15 @@ public class TestNativeDeltaBoundaries {
 				copy.decode(in);
 				assertEquals(n, copy.v);
 			});
-			var field = DynamicField.declare(1, b -> 101, t -> new MDynBean());
-			var dynamic = new DynamicBean(field);
+			var dynamic = new MDynWrapper();
 			dynamic.setBean(value);
 			boundary(IByteBuffer.DYNAMIC, dynamic::encode, in -> {
-				var copy = new DynamicBean(field);
+				var copy = new MDynWrapper();
 				copy.decode(in);
 				assertEquals(n, ((MDynBean)copy.getBean()).v);
 			});
-			var grid = new Zeze.Transaction.GTable.GTable2<Integer, BDeptKey, DynamicBean, DynamicBean>(
-					Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, BDeptKey.class, field));
+			var grid = new Zeze.Transaction.GTable.GTable2<Integer, BDeptKey, MDynWrapper, DynamicBeanReadOnly>(
+					Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, BDeptKey.class, MDynWrapper.class));
 			grid.put(2, key, dynamic);
 			var outer = grid.getPMap2();
 			var row = requireNonNull(outer.get(2));
@@ -119,7 +118,7 @@ public class TestNativeDeltaBoundaries {
 				{0x16, 0, 0}, {0x17, 1, 0, 0x17, 1, 0, 0}, {0x37, 1, 0, 0}, {0x17, 1, 0},
 		}) {
 			for (var in : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)})
-				assertThrows(RuntimeException.class, () -> BValue.newDynamicBean_Dynamic14().applyDelta(in));
+				assertThrows(RuntimeException.class, () -> new BValue.DynamicBean_dynamic14().applyDelta(in));
 		}
 	}
 
@@ -147,16 +146,38 @@ public class TestNativeDeltaBoundaries {
 			assertSame(original, target.getValue());
 			assertEquals(12, original.x);
 		});
-		var dynamic = BValue.newDynamicBean_Dynamic14();
+		var dynamic = new BValue.DynamicBean_dynamic14();
 		var log = new LogDynamic(owner, 14, dynamic);
-		checkDelta(log, in -> BValue.newDynamicBean_Dynamic14().applyDelta(in));
+		checkDelta(log, in -> new BValue.DynamicBean_dynamic14().applyDelta(in));
 		log.setValue(BValue.DynamicTypeId_Dynamic14_demo_Bean1, new demo.Bean1(7));
 		checkDelta(log, in -> {
-			var target = BValue.newDynamicBean_Dynamic14();
+			var target = new BValue.DynamicBean_dynamic14();
 			target.applyDelta(in);
 			assertEquals(7, ((demo.Bean1)target.getBean()).getV1());
 			assertSame(target, target.getBean().parent());
 		});
+	}
+
+	// 手写动态包装子类：供 GTable2/DynamicBean 边界测试使用。
+	public static final class MDynWrapper extends DynamicBean {
+		public MDynWrapper() {
+			super(1);
+		}
+
+		@Override
+		public long toTypeId(Bean bean) {
+			return 101;
+		}
+
+		@Override
+		public @Nullable Bean toBean(long typeId) {
+			return new MDynBean();
+		}
+
+		@Override
+		protected MDynWrapper createEmpty() {
+			return new MDynWrapper();
+		}
 	}
 
 	// 手写派生 Bean。完整值有父类分隔符，增量按唯一字段号分派。

@@ -98,10 +98,31 @@ public class TestStaleBeanChangedFilter {
 		assertEquals(7, followerValue.getLong2());
 	}
 
+	private static final class TestDynamic14 extends DynamicBean {
+		TestDynamic14() {
+			super(14);
+		}
+
+		@Override
+		public long toTypeId(Bean bean) {
+			return 1;
+		}
+
+		@Override
+		public Bean toBean(long typeId) {
+			return new BValue();
+		}
+
+		@Override
+		protected TestDynamic14 createEmpty() {
+			return new TestDynamic14();
+		}
+	}
+
 	@Test
 	public void testLogDynamicStaleLogBeanFiltered() {
 		var parent = new BValue();
-		var dyn = new DynamicBean(14, b -> 1, id -> new BValue());
+		var dyn = new TestDynamic14();
 		// encode 需要parent链：手工搭managed状态（TestCollOneFollowerApply 的桩Record范式）。
 		dyn.initRootInfo(new Record.RootInfo(newStubRecord(), new TableKey(1, "StaleBeanDynamic")), parent);
 
@@ -113,7 +134,7 @@ public class TestStaleBeanChangedFilter {
 		assertNull(log.logBean, "陈旧内部bean的字段日志必须在收集阶段过滤");
 
 		var followerInner = new BValue();
-		var followerDyn = new DynamicBean(14, b -> 1, id -> new BValue());
+		var followerDyn = new TestDynamic14();
 		followerDyn.bean = followerInner;
 		followerDyn.applyDelta(encodeThenWrap(log));
 		assertEquals(0, followerInner.getLong2(), "follower当前内部bean不得被陈旧字段日志污染");

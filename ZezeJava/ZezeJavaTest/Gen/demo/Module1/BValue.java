@@ -33,9 +33,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.Collections.CollOne<demo.Module1.BSimple> _bean12; // simple
     private byte _byte13; // com aa
-    private final Zeze.Transaction.DynamicBean _dynamic14;
-    private static final Zeze.Transaction.DynamicField dynamicField_dynamic14
-            = Zeze.Transaction.DynamicField.declare(14, BValue::getSpecialTypeIdFromBean_14, BValue::createBeanFromSpecialTypeId_14);
+    private final demo.Module1.BValue.DynamicBean_dynamic14 _dynamic14;
 
     public static final long DynamicTypeId_Dynamic14_demo_Bean1 = 1L;
 
@@ -43,33 +41,54 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     public static final long DynamicTypeId_Dynamic14_demo_Module1_BItem = 3L;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Dynamic14() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_dynamic14);
-    }
+    public static final class DynamicBean_dynamic14 extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_dynamic14() {
+            super(14);
+        }
 
-    public static long getSpecialTypeIdFromBean_14(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == -410057899348847631L)
-            return 1L; // demo.Bean1
-        if (_t_ == 4513771153805810055L)
-            return 2L; // demo.Module1.BSimple
-        if (_t_ == -1770669781233931946L)
-            return 3L; // demo.Module1.BItem
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic14:" + _t_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == -410057899348847631L)
+                return 1L; // demo.Bean1
+            if (_t_ == 4513771153805810055L)
+                return 2L; // demo.Module1.BSimple
+            if (_t_ == -1770669781233931946L)
+                return 3L; // demo.Module1.BItem
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic14:" + _t_);
+        }
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_14(long _t_) {
-        if (_t_ == 1L)
-            return new demo.Bean1();
-        if (_t_ == 2L)
-            return new demo.Module1.BSimple();
-        if (_t_ == 3L)
-            return new demo.Module1.BItem();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == 1L)
+                return new demo.Bean1();
+            if (_t_ == 2L)
+                return new demo.Module1.BSimple();
+            if (_t_ == 3L)
+                return new demo.Module1.BItem();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_dynamic14 createEmpty() {
+            return new DynamicBean_dynamic14();
+        }
+
+        @Override
+        public DynamicBean_dynamic14 copy() {
+            return (DynamicBean_dynamic14)super.copy();
+        }
+
+        @Override
+        public Data.DynamicData_dynamic14 toData() {
+            var _d_ = new Data.DynamicData_dynamic14();
+            _d_.assign(this);
+            return _d_;
+        }
     }
 
     private final Zeze.Transaction.Collections.PMap1<Long, Long> _map15; // com aa
@@ -86,20 +105,39 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private Zeze.Serialize.Vector3Int _vector3Int;
     private Zeze.Serialize.Vector4 _vector4;
     private Zeze.Serialize.Quaternion _quaternion;
-    private final Zeze.Transaction.DynamicBean _dynamic23;
-    private static final Zeze.Transaction.DynamicField dynamicField_dynamic23
-            = Zeze.Transaction.DynamicField.declare(23, demo.Module1.ModuleModule1::getSpecialTypeIdFromBean, demo.Module1.ModuleModule1::createBeanFromSpecialTypeId);
+    private final demo.Module1.BValue.DynamicBean_dynamic23 _dynamic23;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Dynamic23() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_dynamic23);
-    }
+    public static final class DynamicBean_dynamic23 extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_dynamic23() {
+            super(23);
+        }
 
-    public static long getSpecialTypeIdFromBean_23(Zeze.Transaction.Bean _b_) {
-        return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_23(long _t_) {
-        return demo.Module1.ModuleModule1.createBeanFromSpecialTypeId(_t_);
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return demo.Module1.ModuleModule1.createBeanFromSpecialTypeId(_t_);
+        }
+
+        @Override
+        protected DynamicBean_dynamic23 createEmpty() {
+            return new DynamicBean_dynamic23();
+        }
+
+        @Override
+        public DynamicBean_dynamic23 copy() {
+            return (DynamicBean_dynamic23)super.copy();
+        }
+
+        @Override
+        public Data.DynamicData_dynamic23 toData() {
+            var _d_ = new Data.DynamicData_dynamic23();
+            _d_.assign(this);
+            return _d_;
+        }
     }
 
     private final Zeze.Transaction.Collections.PList1<Zeze.Serialize.Vector2Int> _listVector2Int;
@@ -110,58 +148,97 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private static final Zeze.Transaction.Collections.Map2Meta<demo.Module1.Key, demo.Module1.BSimple> meta2_map25
             = Zeze.Transaction.Collections.Map2Meta.get(demo.Module1.Key.class, demo.Module1.BSimple.class);
 
-    private final Zeze.Transaction.Collections.PMap2<demo.Module1.Key, Zeze.Transaction.DynamicBean> _map26;
-    private static final Zeze.Transaction.DynamicField dynamicField_map26
-            = Zeze.Transaction.DynamicField.declare(26, BValue::getSpecialTypeIdFromBean_26, BValue::createBeanFromSpecialTypeId_26);
-    private static final Zeze.Transaction.Collections.Map2Meta<demo.Module1.Key, Zeze.Transaction.DynamicBean> meta2_map26
-            = Zeze.Transaction.Collections.Map2Meta.createDynamic(demo.Module1.Key.class, dynamicField_map26);
+    private final Zeze.Transaction.Collections.PMap2<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26> _map26;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Map26() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_map26);
+    public static final class DynamicBean_map26 extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_map26() {
+            super(26);
+        }
+
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == 4513771153805810055L)
+                return 4513771153805810055L; // demo.Module1.BSimple
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:map26:" + _t_);
+        }
+
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == 4513771153805810055L)
+                return new demo.Module1.BSimple();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_map26 createEmpty() {
+            return new DynamicBean_map26();
+        }
+
+        @Override
+        public DynamicBean_map26 copy() {
+            return (DynamicBean_map26)super.copy();
+        }
+
+        @Override
+        public Data.DynamicData_map26 toData() {
+            var _d_ = new Data.DynamicData_map26();
+            _d_.assign(this);
+            return _d_;
+        }
     }
 
-    public static long getSpecialTypeIdFromBean_26(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == 4513771153805810055L)
-            return 4513771153805810055L; // demo.Module1.BSimple
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:map26:" + _t_);
-    }
+    private static final Zeze.Transaction.Collections.Map2Meta<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26> meta2_map26
+            = Zeze.Transaction.Collections.Map2Meta.get(demo.Module1.Key.class, demo.Module1.BValue.DynamicBean_map26.class);
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_26(long _t_) {
-        if (_t_ == 4513771153805810055L)
-            return new demo.Module1.BSimple();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
-    }
-
-    private final Zeze.Transaction.DynamicBean _dynamic27;
-    private static final Zeze.Transaction.DynamicField dynamicField_dynamic27
-            = Zeze.Transaction.DynamicField.declare(27, BValue::getSpecialTypeIdFromBean_27, BValue::createBeanFromSpecialTypeId_27);
+    private final demo.Module1.BValue.DynamicBean_dynamic27 _dynamic27;
 
     public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Dynamic27() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_dynamic27);
-    }
+    public static final class DynamicBean_dynamic27 extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_dynamic27() {
+            super(27);
+        }
 
-    public static long getSpecialTypeIdFromBean_27(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == 4513771153805810055L)
-            return 4513771153805810055L; // demo.Module1.BSimple
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic27:" + _t_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == 4513771153805810055L)
+                return 4513771153805810055L; // demo.Module1.BSimple
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic27:" + _t_);
+        }
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_27(long _t_) {
-        if (_t_ == 4513771153805810055L)
-            return new demo.Module1.BSimple();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == 4513771153805810055L)
+                return new demo.Module1.BSimple();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_dynamic27 createEmpty() {
+            return new DynamicBean_dynamic27();
+        }
+
+        @Override
+        public DynamicBean_dynamic27 copy() {
+            return (DynamicBean_dynamic27)super.copy();
+        }
+
+        @Override
+        public Data.DynamicData_dynamic27 toData() {
+            var _d_ = new Data.DynamicData_dynamic27();
+            _d_.assign(this);
+            return _d_;
+        }
     }
 
     private demo.Module1.Key _key28;
@@ -221,32 +298,52 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private static final Zeze.Transaction.Collections.Map2Meta<Long, demo.Module1.BValue> meta2_map42Recursive
             = Zeze.Transaction.Collections.Map2Meta.get(Long.class, demo.Module1.BValue.class);
 
-    private final Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> _list43;
-    private static final Zeze.Transaction.DynamicField dynamicField_list43
-            = Zeze.Transaction.DynamicField.declare(43, BValue::getSpecialTypeIdFromBean_43, BValue::createBeanFromSpecialTypeId_43);
-    private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1_list43
-            = Zeze.Transaction.Collections.List2Meta.createDynamic(dynamicField_list43);
+    private final Zeze.Transaction.Collections.PList2<demo.Module1.BValue.DynamicBean_list43> _list43;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_List43() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_list43);
+    public static final class DynamicBean_list43 extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_list43() {
+            super(43);
+        }
+
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == 4513771153805810055L)
+                return 4513771153805810055L; // demo.Module1.BSimple
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:list43:" + _t_);
+        }
+
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == 4513771153805810055L)
+                return new demo.Module1.BSimple();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_list43 createEmpty() {
+            return new DynamicBean_list43();
+        }
+
+        @Override
+        public DynamicBean_list43 copy() {
+            return (DynamicBean_list43)super.copy();
+        }
+
+        @Override
+        public Data.DynamicData_list43 toData() {
+            var _d_ = new Data.DynamicData_list43();
+            _d_.assign(this);
+            return _d_;
+        }
     }
 
-    public static long getSpecialTypeIdFromBean_43(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == 4513771153805810055L)
-            return 4513771153805810055L; // demo.Module1.BSimple
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:list43:" + _t_);
-    }
-
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_43(long _t_) {
-        if (_t_ == 4513771153805810055L)
-            return new demo.Module1.BSimple();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
-    }
+    private static final Zeze.Transaction.Collections.List2Meta<demo.Module1.BValue.DynamicBean_list43> meta1_list43
+            = Zeze.Transaction.Collections.List2Meta.get(demo.Module1.BValue.DynamicBean_list43.class);
 
     private String _jsonObject;
     private String _jsonArray;
@@ -547,7 +644,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogByte(this, 13, vh_byte13, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getDynamic14() {
+    public demo.Module1.BValue.DynamicBean_dynamic14 getDynamic14() {
         return _dynamic14;
     }
 
@@ -745,7 +842,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogQuaternion(this, 22, vh_quaternion, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getDynamic23() {
+    public demo.Module1.BValue.DynamicBean_dynamic23 getDynamic23() {
         return _dynamic23;
     }
 
@@ -772,16 +869,16 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_map25);
     }
 
-    public Zeze.Transaction.Collections.PMap2<demo.Module1.Key, Zeze.Transaction.DynamicBean> getMap26() {
+    public Zeze.Transaction.Collections.PMap2<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26> getMap26() {
         return _map26;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<demo.Module1.Key, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getMap26ReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26, Zeze.Transaction.DynamicBeanReadOnly> getMap26ReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_map26);
     }
 
-    public Zeze.Transaction.DynamicBean getDynamic27() {
+    public demo.Module1.BValue.DynamicBean_dynamic27 getDynamic27() {
         return _dynamic27;
     }
 
@@ -952,12 +1049,12 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_map42Recursive);
     }
 
-    public Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> getList43() {
+    public Zeze.Transaction.Collections.PList2<demo.Module1.BValue.DynamicBean_list43> getList43() {
         return _list43;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getList43ReadOnly() {
+    public Zeze.Transaction.Collections.PList2ReadOnly<demo.Module1.BValue.DynamicBean_list43, Zeze.Transaction.DynamicBeanReadOnly> getList43ReadOnly() {
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_list43);
     }
 
@@ -1111,7 +1208,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _map11.variableId(11);
         _bean12 = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BSimple(), demo.Module1.BSimple::new);
         _bean12.variableId(12);
-        _dynamic14 = newDynamicBean_Dynamic14();
+        _dynamic14 = new DynamicBean_dynamic14();
         _map15 = new Zeze.Transaction.Collections.PMap1<>(meta2_map15);
         _map15.variableId(15);
         _map16 = new Zeze.Transaction.Collections.PMap2<>(meta2_map16);
@@ -1122,14 +1219,14 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _vector3Int = Zeze.Serialize.Vector3Int.ZERO;
         _vector4 = Zeze.Serialize.Vector4.ZERO;
         _quaternion = Zeze.Serialize.Quaternion.ZERO;
-        _dynamic23 = newDynamicBean_Dynamic23();
+        _dynamic23 = new DynamicBean_dynamic23();
         _listVector2Int = new Zeze.Transaction.Collections.PList1<>(meta1_listVector2Int);
         _listVector2Int.variableId(24);
         _map25 = new Zeze.Transaction.Collections.PMap2<>(meta2_map25);
         _map25.variableId(25);
         _map26 = new Zeze.Transaction.Collections.PMap2<>(meta2_map26);
         _map26.variableId(26);
-        _dynamic27 = newDynamicBean_Dynamic27();
+        _dynamic27 = new DynamicBean_dynamic27();
         _key28 = new demo.Module1.Key();
         _array29 = new Zeze.Transaction.Collections.PList1<>(meta1_array29);
         _array29.variableId(29);
@@ -1194,7 +1291,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _bean12 = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BSimple(), demo.Module1.BSimple::new);
         _bean12.variableId(12);
         _byte13 = _byte13_;
-        _dynamic14 = newDynamicBean_Dynamic14();
+        _dynamic14 = new DynamicBean_dynamic14();
         _map15 = new Zeze.Transaction.Collections.PMap1<>(meta2_map15);
         _map15.variableId(15);
         _map16 = new Zeze.Transaction.Collections.PMap2<>(meta2_map16);
@@ -1217,14 +1314,14 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         if (_quaternion_ == null)
             _quaternion_ = Zeze.Serialize.Quaternion.ZERO;
         _quaternion = _quaternion_;
-        _dynamic23 = newDynamicBean_Dynamic23();
+        _dynamic23 = new DynamicBean_dynamic23();
         _listVector2Int = new Zeze.Transaction.Collections.PList1<>(meta1_listVector2Int);
         _listVector2Int.variableId(24);
         _map25 = new Zeze.Transaction.Collections.PMap2<>(meta2_map25);
         _map25.variableId(25);
         _map26 = new Zeze.Transaction.Collections.PMap2<>(meta2_map26);
         _map26.variableId(26);
-        _dynamic27 = newDynamicBean_Dynamic27();
+        _dynamic27 = new DynamicBean_dynamic27();
         if (_key28_ == null)
             _key28_ = new demo.Module1.Key();
         _key28 = _key28_;
@@ -1393,7 +1490,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
         _map26.clear();
         for (var _e_ : _o_._map26.entrySet()) {
-            var _v_ = BValue.newDynamicBean_Map26();
+            var _v_ = new demo.Module1.BValue.DynamicBean_map26();
             _v_.assign(_e_.getValue());
             _map26.put(_e_.getKey(), _v_);
         }
@@ -1437,7 +1534,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
         _list43.clear();
         for (var _e_ : _o_._list43) {
-            var _v_ = BValue.newDynamicBean_List43();
+            var _v_ = new demo.Module1.BValue.DynamicBean_list43();
             _v_.assign(_e_);
             _list43.add(_v_);
         }
@@ -2782,7 +2879,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
                 int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
                 for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
                     var _k_ = _o_.ReadBeanKey(_s_, demo.Module1.Key.class, demo.Module1.Key::readFrom, demo.Module1.Key::new);
-                    var _v_ = BValue.newDynamicBean_Map26();
+                    var _v_ = new demo.Module1.BValue.DynamicBean_map26();
                     _o_.ReadDynamic(_v_, _t_);
                     _x_.put(_k_, _v_);
                 }
@@ -2972,7 +3069,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
                 for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--) {
-                    var _e_ = BValue.newDynamicBean_List43();
+                    var _e_ = new demo.Module1.BValue.DynamicBean_list43();
                     _o_.ReadDynamic(_e_, _t_);
                     _x_.add(_e_);
                 }
@@ -3505,7 +3602,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         Zeze.Serialize.Helper.decodeJsonMap(this, "map40", _map40, _r_.getString(_pn_ + "map40"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "map41", _map41, _r_.getString(_pn_ + "map41"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "map42Recursive", _map42Recursive, _r_.getString(_pn_ + "map42Recursive"));
-        Zeze.Serialize.Helper.decodeJsonList(_list43, Zeze.Transaction.DynamicBean.class, _r_.getString(_pn_ + "list43"));
+        Zeze.Serialize.Helper.decodeJsonList(_list43, demo.Module1.BValue.DynamicBean_list43.class, _r_.getString(_pn_ + "list43"));
         setJsonObject(_r_.getString(_pn_ + "jsonObject"));
         if (getJsonObject() == null)
             setJsonObject("");
@@ -3707,6 +3804,13 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         public DynamicData_dynamic14 copy() {
             return (DynamicData_dynamic14)super.copy();
         }
+
+        @Override
+        public demo.Module1.BValue.DynamicBean_dynamic14 toBean() {
+            var _b_ = new demo.Module1.BValue.DynamicBean_dynamic14();
+            _b_.assign(this);
+            return _b_;
+        }
     }
 
     private java.util.HashMap<Long, Long> _map15; // com aa
@@ -3737,6 +3841,13 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         @Override
         public DynamicData_dynamic23 copy() {
             return (DynamicData_dynamic23)super.copy();
+        }
+
+        @Override
+        public demo.Module1.BValue.DynamicBean_dynamic23 toBean() {
+            var _b_ = new demo.Module1.BValue.DynamicBean_dynamic23();
+            _b_.assign(this);
+            return _b_;
         }
     }
 
@@ -3772,6 +3883,13 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         public DynamicData_map26 copy() {
             return (DynamicData_map26)super.copy();
         }
+
+        @Override
+        public demo.Module1.BValue.DynamicBean_map26 toBean() {
+            var _b_ = new demo.Module1.BValue.DynamicBean_map26();
+            _b_.assign(this);
+            return _b_;
+        }
     }
 
     private final DynamicData_dynamic27 _dynamic27;
@@ -3805,6 +3923,13 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         @Override
         public DynamicData_dynamic27 copy() {
             return (DynamicData_dynamic27)super.copy();
+        }
+
+        @Override
+        public demo.Module1.BValue.DynamicBean_dynamic27 toBean() {
+            var _b_ = new demo.Module1.BValue.DynamicBean_dynamic27();
+            _b_.assign(this);
+            return _b_;
         }
     }
 
@@ -3852,6 +3977,13 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         @Override
         public DynamicData_list43 copy() {
             return (DynamicData_list43)super.copy();
+        }
+
+        @Override
+        public demo.Module1.BValue.DynamicBean_list43 toBean() {
+            var _b_ = new demo.Module1.BValue.DynamicBean_list43();
+            _b_.assign(this);
+            return _b_;
         }
     }
 

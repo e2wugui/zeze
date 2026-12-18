@@ -538,7 +538,7 @@ public class CollectionWorkload {
 			} else {
 				switch (getRandom().nextInt(3)) {
 				case 0: // put, maybe replace.
-					map.put(Map16.randKey(), BValue.newDynamicBean_Map26());
+					map.put(Map16.randKey(), new BValue.DynamicBean_map26());
 					break;
 
 				case 1: // remove, maybe remove nothing
@@ -547,7 +547,7 @@ public class CollectionWorkload {
 
 				case 2: // modify.
 					if (map.isEmpty())
-						map.put(Map16.randKey(), BValue.newDynamicBean_Map26()); // ensure modify
+						map.put(Map16.randKey(), new BValue.DynamicBean_map26()); // ensure modify
 					var randItem = getRandItem(map);
 					assert randItem != null;
 					var bean = randItem.getBean();
@@ -560,7 +560,7 @@ public class CollectionWorkload {
 			}
 		}
 
-		private static @Nullable DynamicBean getRandItem(PMap2<Key, DynamicBean> map2) {
+		private static <V extends DynamicBean> @Nullable V getRandItem(PMap2<Key, V> map2) {
 			if (map2.isEmpty())
 				return null;
 			var index = getRandom().nextInt(map2.size());

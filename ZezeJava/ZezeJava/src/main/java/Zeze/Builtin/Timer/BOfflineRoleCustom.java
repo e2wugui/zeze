@@ -14,20 +14,32 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
     private long _RoleId; // 关联的角色ID
     private long _LoginVersion; // 创建时从tlocal.LogoutVersion赋值, 用于触发时再与tonline.LogoutVersion验证是否一致
     private String _HandleName; // 用户实现Zeze.Component.TimerHandle接口的完整类名
-    private final Zeze.Transaction.DynamicBean _CustomData;
-    private static final Zeze.Transaction.DynamicField dynamicField_CustomData
-            = Zeze.Transaction.DynamicField.declare(5, Zeze.Component.Timer::getSpecialTypeIdFromBean, Zeze.Component.Timer::createBeanFromSpecialTypeId);
+    private final Zeze.Builtin.Timer.BOfflineRoleCustom.DynamicBean_CustomData _CustomData;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_CustomData() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_CustomData);
-    }
+    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_CustomData() {
+            super(5);
+        }
 
-    public static long getSpecialTypeIdFromBean_5(Zeze.Transaction.Bean _b_) {
-        return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_5(long _t_) {
-        return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
+        }
+
+        @Override
+        protected DynamicBean_CustomData createEmpty() {
+            return new DynamicBean_CustomData();
+        }
+
+        @Override
+        public DynamicBean_CustomData copy() {
+            return (DynamicBean_CustomData)super.copy();
+        }
     }
 
     private String _OnlineSetName; // 客户端名
@@ -135,7 +147,7 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 4, vh_HandleName, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getCustomData() {
+    public Zeze.Builtin.Timer.BOfflineRoleCustom.DynamicBean_CustomData getCustomData() {
         return _CustomData;
     }
 
@@ -171,7 +183,7 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         _TimerName = "";
         _LoginVersion = -1;
         _HandleName = "";
-        _CustomData = newDynamicBean_CustomData();
+        _CustomData = new DynamicBean_CustomData();
         _OnlineSetName = "";
     }
 
@@ -185,7 +197,7 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         if (_HandleName_ == null)
             _HandleName_ = "";
         _HandleName = _HandleName_;
-        _CustomData = newDynamicBean_CustomData();
+        _CustomData = new DynamicBean_CustomData();
         if (_OnlineSetName_ == null)
             _OnlineSetName_ = "";
         _OnlineSetName = _OnlineSetName_;

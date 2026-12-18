@@ -10,20 +10,32 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
     public static final long TYPEID = 2276228832088785165L;
 
     private long _RoleId;
-    private final Zeze.Transaction.DynamicBean _Dynamic;
-    private static final Zeze.Transaction.DynamicField dynamicField_Dynamic
-            = Zeze.Transaction.DynamicField.declare(2, Zeze.Game.Rank::getSpecialTypeIdFromBean, Zeze.Game.Rank::createBeanFromSpecialTypeId);
+    private final Zeze.Builtin.Game.Rank.BRankValue.DynamicBean_Dynamic _Dynamic;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Dynamic() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Dynamic);
-    }
+    public static final class DynamicBean_Dynamic extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_Dynamic() {
+            super(2);
+        }
 
-    public static long getSpecialTypeIdFromBean_2(Zeze.Transaction.Bean _b_) {
-        return Zeze.Game.Rank.getSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return Zeze.Game.Rank.getSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_2(long _t_) {
-        return Zeze.Game.Rank.createBeanFromSpecialTypeId(_t_);
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return Zeze.Game.Rank.createBeanFromSpecialTypeId(_t_);
+        }
+
+        @Override
+        protected DynamicBean_Dynamic createEmpty() {
+            return new DynamicBean_Dynamic();
+        }
+
+        @Override
+        public DynamicBean_Dynamic copy() {
+            return (DynamicBean_Dynamic)super.copy();
+        }
     }
 
     private static final java.lang.invoke.VarHandle vh_RoleId;
@@ -57,7 +69,7 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_RoleId, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getDynamic() {
+    public Zeze.Builtin.Game.Rank.BRankValue.DynamicBean_Dynamic getDynamic() {
         return _Dynamic;
     }
 
@@ -68,13 +80,13 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
 
     @SuppressWarnings("deprecation")
     public BRankValue() {
-        _Dynamic = newDynamicBean_Dynamic();
+        _Dynamic = new DynamicBean_Dynamic();
     }
 
     @SuppressWarnings("deprecation")
     public BRankValue(long _RoleId_) {
         _RoleId = _RoleId_;
-        _Dynamic = newDynamicBean_Dynamic();
+        _Dynamic = new DynamicBean_Dynamic();
     }
 
     @Override

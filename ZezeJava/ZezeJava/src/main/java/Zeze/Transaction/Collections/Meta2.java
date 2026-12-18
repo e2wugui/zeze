@@ -73,7 +73,7 @@ public sealed abstract class Meta2<K, V> permits Map1Meta, SortedMap1Meta, BeanV
 			return "binary";
 		if (cls == java.math.BigDecimal.class)
 			return "decimal";
-		if (cls == DynamicBean.class)
+		if (DynamicBean.class.isAssignableFrom(cls))
 			return "dynamic";
 		if (cls == Zeze.Serialize.Vector2.class)
 			return "vector2";

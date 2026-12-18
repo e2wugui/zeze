@@ -19,14 +19,14 @@ public class TestLogDynamicRoundTrip {
 	@Test
 	public void testValueReplaceApplyDelta() {
 		var parent = new BValue();
-		var dynamic = BValue.newDynamicBean_Dynamic14();
+		var dynamic = new BValue.DynamicBean_dynamic14();
 		dynamic.initRootInfo(newRootInfo(), parent);
 		var value = new demo.Bean1();
 		value.setV1(42);
 		var log = new LogDynamic(parent, 14, dynamic);
 		log.setValue(BValue.DynamicTypeId_Dynamic14_demo_Bean1, value);
 
-		var target = BValue.newDynamicBean_Dynamic14();
+		var target = new BValue.DynamicBean_dynamic14();
 		var bb = ByteBuffer.Wrap(encode(log));
 		target.applyDelta(bb);
 		assertTrue(bb.isEmpty());
@@ -37,7 +37,7 @@ public class TestLogDynamicRoundTrip {
 	@Test
 	public void testEditApplyDeltaAndTypeMismatchGuard() {
 		var parent = new BValue();
-		var dynamic = BValue.newDynamicBean_Dynamic14();
+		var dynamic = new BValue.DynamicBean_dynamic14();
 		var inner = new demo.Bean1();
 		dynamic.setBean(inner);
 		dynamic.initRootInfo(newRootInfo(), parent);
@@ -47,7 +47,7 @@ public class TestLogDynamicRoundTrip {
 		log.addChild(dynamic, innerLog);
 		var bytes = encode(log);
 
-		var target = BValue.newDynamicBean_Dynamic14();
+		var target = new BValue.DynamicBean_dynamic14();
 		target.setBean(new demo.Bean1());
 		var bb = ByteBuffer.Wrap(bytes);
 		target.applyDelta(bb);
@@ -55,17 +55,17 @@ public class TestLogDynamicRoundTrip {
 		assertEquals(77, assertInstanceOf(demo.Bean1.class, target.getBean()).getV1());
 
 		// 目标 DynamicBean 当前类型与增量中记录的 expectedTypeId 不一致时必须立即报错，不得静默套用字段。
-		var mismatched = BValue.newDynamicBean_Dynamic14();
+		var mismatched = new BValue.DynamicBean_dynamic14();
 		assertThrows(IllegalStateException.class, () -> mismatched.applyDelta(ByteBuffer.Wrap(bytes)));
 	}
 
 	@Test
 	public void testEmptyApplyDeltaIsNoOp() {
 		var parent = new BValue();
-		var dynamic = BValue.newDynamicBean_Dynamic14();
+		var dynamic = new BValue.DynamicBean_dynamic14();
 		dynamic.initRootInfo(newRootInfo(), parent);
 
-		var target = BValue.newDynamicBean_Dynamic14();
+		var target = new BValue.DynamicBean_dynamic14();
 		var bean = new demo.Bean1();
 		bean.setV1(9);
 		target.setBean(bean);
@@ -85,7 +85,7 @@ public class TestLogDynamicRoundTrip {
 		var value = new BSimple();
 		value.setInt_1(43);
 		var log = new LogDynamic(parent.getList43(), dynamic.variableId(), dynamic);
-		log.setValue(BValue.getSpecialTypeIdFromBean_43(value), value);
+		log.setValue(dynamic.toTypeId(value), value);
 
 		var target = parent.getList43().createValue();
 		var bb = ByteBuffer.Wrap(encode(log));
@@ -97,7 +97,7 @@ public class TestLogDynamicRoundTrip {
 	@Test
 	public void testWriterRequiresTransactionTarget() {
 		var parent = new BValue();
-		var dynamic = BValue.newDynamicBean_Dynamic14();
+		var dynamic = new BValue.DynamicBean_dynamic14();
 		dynamic.initRootInfo(newRootInfo(), parent);
 
 		assertThrows(NullPointerException.class, () -> new LogDynamic(null, 14, dynamic));
@@ -106,7 +106,7 @@ public class TestLogDynamicRoundTrip {
 
 	@Test
 	public void testParentlessDynamicRejectsLogCreationAndReplacement() {
-		var dynamic = BValue.newDynamicBean_Dynamic14();
+		var dynamic = new BValue.DynamicBean_dynamic14();
 		dynamic.initRootInfo(newRootInfo(), null);
 		var value = new demo.Bean1();
 
@@ -119,7 +119,7 @@ public class TestLogDynamicRoundTrip {
 	@Test
 	public void testLogWithoutReplacementKeepsBeanAndType() {
 		var parent = new BValue();
-		var dynamic = BValue.newDynamicBean_Dynamic14();
+		var dynamic = new BValue.DynamicBean_dynamic14();
 		var value = new demo.Bean1();
 		dynamic.setBean(value);
 		dynamic.initRootInfo(newRootInfo(), parent);

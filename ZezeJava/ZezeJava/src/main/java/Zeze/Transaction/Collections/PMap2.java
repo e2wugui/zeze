@@ -9,7 +9,6 @@ import java.util.function.Supplier;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicField;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.Log;
 import Zeze.Transaction.Record;
@@ -196,7 +195,8 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		var copy = new PMap2<>(targetMeta);
 		var newMap = Persistents.<K, V>map();
 		for (var e : getMap().entrySet()) {
-			var value = DynamicField.copyValue(targetMeta.dynamicField, e.getValue());
+			//noinspection unchecked
+			var value = (V)e.getValue().copy();
 			targetMeta.checkValue(value);
 			// mapKey 属瞬态容器定位信息，不由 Bean.copy 复制，须重新绑定。
 			value.mapKey(e.getKey());

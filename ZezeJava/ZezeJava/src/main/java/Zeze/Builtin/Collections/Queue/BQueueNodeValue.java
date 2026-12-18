@@ -10,20 +10,32 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
     public static final long TYPEID = 486912310764000976L;
 
     private long _Timestamp;
-    private final Zeze.Transaction.DynamicBean _Value;
-    private static final Zeze.Transaction.DynamicField dynamicField_Value
-            = Zeze.Transaction.DynamicField.declare(2, Zeze.Collections.Queue::getSpecialTypeIdFromBean, Zeze.Collections.Queue::createBeanFromSpecialTypeId);
+    private final Zeze.Builtin.Collections.Queue.BQueueNodeValue.DynamicBean_Value _Value;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Value() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Value);
-    }
+    public static final class DynamicBean_Value extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_Value() {
+            super(2);
+        }
 
-    public static long getSpecialTypeIdFromBean_2(Zeze.Transaction.Bean _b_) {
-        return Zeze.Collections.Queue.getSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return Zeze.Collections.Queue.getSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_2(long _t_) {
-        return Zeze.Collections.Queue.createBeanFromSpecialTypeId(_t_);
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return Zeze.Collections.Queue.createBeanFromSpecialTypeId(_t_);
+        }
+
+        @Override
+        protected DynamicBean_Value createEmpty() {
+            return new DynamicBean_Value();
+        }
+
+        @Override
+        public DynamicBean_Value copy() {
+            return (DynamicBean_Value)super.copy();
+        }
     }
 
     private static final java.lang.invoke.VarHandle vh_Timestamp;
@@ -57,7 +69,7 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Timestamp, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getValue() {
+    public Zeze.Builtin.Collections.Queue.BQueueNodeValue.DynamicBean_Value getValue() {
         return _Value;
     }
 
@@ -68,13 +80,13 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
 
     @SuppressWarnings("deprecation")
     public BQueueNodeValue() {
-        _Value = newDynamicBean_Value();
+        _Value = new DynamicBean_Value();
     }
 
     @SuppressWarnings("deprecation")
     public BQueueNodeValue(long _Timestamp_) {
         _Timestamp = _Timestamp_;
-        _Value = newDynamicBean_Value();
+        _Value = new DynamicBean_Value();
     }
 
     @Override

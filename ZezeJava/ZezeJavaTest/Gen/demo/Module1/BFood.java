@@ -9,40 +9,59 @@ import org.jspecify.annotations.Nullable;
 public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly {
     public static final long TYPEID = -3820308016141122965L;
 
-    private final Zeze.Transaction.DynamicBean _Subclass;
-    private static final Zeze.Transaction.DynamicField dynamicField_Subclass
-            = Zeze.Transaction.DynamicField.declare(14, BFood::getSpecialTypeIdFromBean_14, BFood::createBeanFromSpecialTypeId_14);
+    private final demo.Module1.BFood.DynamicBean_Subclass _Subclass;
 
     public static final long DynamicTypeId_Subclass_demo_Bean1 = 1L;
 
     public static final long DynamicTypeId_Subclass_demo_Module1_BSimple = 2L;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Subclass() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Subclass);
+    public static final class DynamicBean_Subclass extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_Subclass() {
+            super(14);
+        }
+
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == -410057899348847631L)
+                return 1L; // demo.Bean1
+            if (_t_ == 4513771153805810055L)
+                return 2L; // demo.Module1.BSimple
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BFood:Subclass:" + _t_);
+        }
+
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == 1L)
+                return new demo.Bean1();
+            if (_t_ == 2L)
+                return new demo.Module1.BSimple();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_Subclass createEmpty() {
+            return new DynamicBean_Subclass();
+        }
+
+        @Override
+        public DynamicBean_Subclass copy() {
+            return (DynamicBean_Subclass)super.copy();
+        }
+
+        @Override
+        public Data.DynamicData_Subclass toData() {
+            var _d_ = new Data.DynamicData_Subclass();
+            _d_.assign(this);
+            return _d_;
+        }
     }
 
-    public static long getSpecialTypeIdFromBean_14(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == -410057899348847631L)
-            return 1L; // demo.Bean1
-        if (_t_ == 4513771153805810055L)
-            return 2L; // demo.Module1.BSimple
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BFood:Subclass:" + _t_);
-    }
-
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_14(long _t_) {
-        if (_t_ == 1L)
-            return new demo.Bean1();
-        if (_t_ == 2L)
-            return new demo.Module1.BSimple();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
-    }
-
-    public Zeze.Transaction.DynamicBean getSubclass() {
+    public demo.Module1.BFood.DynamicBean_Subclass getSubclass() {
         return _Subclass;
     }
 
@@ -79,7 +98,7 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
 
     @SuppressWarnings("deprecation")
     public BFood() {
-        _Subclass = newDynamicBean_Subclass();
+        _Subclass = new DynamicBean_Subclass();
     }
 
     @Override
@@ -307,6 +326,13 @@ public static final class Data extends Zeze.Transaction.Data {
         @Override
         public DynamicData_Subclass copy() {
             return (DynamicData_Subclass)super.copy();
+        }
+
+        @Override
+        public demo.Module1.BFood.DynamicBean_Subclass toBean() {
+            var _b_ = new demo.Module1.BFood.DynamicBean_Subclass();
+            _b_.assign(this);
+            return _b_;
         }
     }
 

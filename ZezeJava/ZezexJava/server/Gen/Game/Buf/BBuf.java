@@ -13,31 +13,43 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
     private int _Id;
     private long _AttachTime; // 加入时间
     private long _ContinueTime; // 持续时间
-    private final Zeze.Transaction.DynamicBean _Extra;
-    private static final Zeze.Transaction.DynamicField dynamicField_Extra
-            = Zeze.Transaction.DynamicField.declare(4, BBuf::getSpecialTypeIdFromBean_4, BBuf::createBeanFromSpecialTypeId_4);
+    private final Game.Buf.BBuf.DynamicBean_Extra _Extra;
 
     public static final long DynamicTypeId_Extra_Game_Buf_BBufExtra = 7506982410669108623L;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Extra() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Extra);
-    }
+    public static final class DynamicBean_Extra extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_Extra() {
+            super(4);
+        }
 
-    public static long getSpecialTypeIdFromBean_4(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == 7506982410669108623L)
-            return 7506982410669108623L; // Game.Buf.BBufExtra
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@Game.Buf.BBuf:Extra:" + _t_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == 7506982410669108623L)
+                return 7506982410669108623L; // Game.Buf.BBufExtra
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@Game.Buf.BBuf:Extra:" + _t_);
+        }
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_4(long _t_) {
-        if (_t_ == 7506982410669108623L)
-            return new Game.Buf.BBufExtra();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == 7506982410669108623L)
+                return new Game.Buf.BBufExtra();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_Extra createEmpty() {
+            return new DynamicBean_Extra();
+        }
+
+        @Override
+        public DynamicBean_Extra copy() {
+            return (DynamicBean_Extra)super.copy();
+        }
     }
 
     private transient @Nullable Object __zeze_map_key__;
@@ -127,7 +139,7 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 3, vh_ContinueTime, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getExtra() {
+    public Game.Buf.BBuf.DynamicBean_Extra getExtra() {
         return _Extra;
     }
 
@@ -151,7 +163,7 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
 
     @SuppressWarnings("deprecation")
     public BBuf() {
-        _Extra = newDynamicBean_Extra();
+        _Extra = new DynamicBean_Extra();
     }
 
     @SuppressWarnings("deprecation")
@@ -159,7 +171,7 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         _Id = _Id_;
         _AttachTime = _AttachTime_;
         _ContinueTime = _ContinueTime_;
-        _Extra = newDynamicBean_Extra();
+        _Extra = new DynamicBean_Extra();
     }
 
     @Override

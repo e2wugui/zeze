@@ -97,7 +97,7 @@ namespace Zeze.Gen.java
         public void Visit(TypeList type)
         {
             var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? $"PList2ReadOnly<{v}, {v}ReadOnly>" : $"PList1ReadOnly<{v}>";
+            var t = type.ValueType.IsNormalBean ? $"PList2ReadOnly<{v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"PList1ReadOnly<{v}>";
             sw.WriteLine($"{prefix}Zeze.Transaction.Collections.{t} get{var.NameUpper1}ReadOnly();");
         }
 
@@ -112,7 +112,7 @@ namespace Zeze.Gen.java
         {
             var k = BoxingName.GetBoxingName(type.KeyType);
             var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? $"PMap2ReadOnly<{k}, {v}, {v}ReadOnly>" : $"PMap1ReadOnly<{k}, {v}>";
+            var t = type.ValueType.IsNormalBean ? $"PMap2ReadOnly<{k}, {v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"PMap1ReadOnly<{k}, {v}>";
             sw.WriteLine($"{prefix}Zeze.Transaction.Collections.{t} get{var.NameUpper1}ReadOnly();");
         }
 
@@ -120,7 +120,7 @@ namespace Zeze.Gen.java
         {
             var k = BoxingName.GetBoxingName(type.KeyType);
             var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? $"PSortedMap2ReadOnly<{k}, {v}, {v}ReadOnly>" : $"PSortedMap1ReadOnly<{k}, {v}>";
+            var t = type.ValueType.IsNormalBean ? $"PSortedMap2ReadOnly<{k}, {v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"PSortedMap1ReadOnly<{k}, {v}>";
             sw.WriteLine($"{prefix}Zeze.Transaction.Collections.{t} get{var.NameUpper1}ReadOnly();");
         }
 
@@ -136,7 +136,7 @@ namespace Zeze.Gen.java
 
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine($"{prefix}{TypeName.GetName(type)}ReadOnly get{var.NameUpper1}ReadOnly();");
+            sw.WriteLine($"{prefix}Zeze.Transaction.DynamicBeanReadOnly get{var.NameUpper1}ReadOnly();");
             foreach (Bean real in type.RealBeans.Values)
             {
                 string rname = TypeName.GetName(real);
@@ -185,11 +185,12 @@ namespace Zeze.Gen.java
             string colKey = BoxingName.GetBoxingName(type.ColKeyType);
             string value = BoxingName.GetBoxingName(type.ValueType);
 
+            var valueReadOnly = type.ValueType.IsNormalBean ? TypeName.GetReadOnlyName(type.ValueType) : "";
             var beanMap = type.ValueType.IsNormalBean
-                ? $"Zeze.Transaction.GTable.BeanMap2<{colKey}, {value}, {value}ReadOnly>"
+                ? $"Zeze.Transaction.GTable.BeanMap2<{colKey}, {value}, {valueReadOnly}>"
                 : $"Zeze.Transaction.GTable.BeanMap1<{colKey}, {value}>";
             var beanMapReadOnly = type.ValueType.IsNormalBean
-                ? $"Zeze.Transaction.GTable.BeanMap2ReadOnly<{colKey}, {value}, {value}ReadOnly>"
+                ? $"Zeze.Transaction.GTable.BeanMap2ReadOnly<{colKey}, {value}, {valueReadOnly}>"
                 : $"Zeze.Transaction.GTable.BeanMap1ReadOnly<{colKey}, {value}>";
             var t = $"Zeze.Transaction.Collections.PMap2ReadOnly<{rowKey}, {beanMap}, {beanMapReadOnly}>";
             sw.WriteLine($"{prefix}{t} get{var.NameUpper1}ReadOnly();");

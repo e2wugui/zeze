@@ -10,6 +10,7 @@ import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
+import Zeze.Transaction.DynamicBean;
 import Zeze.Transaction.DynamicData;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.TypedSerializable;
@@ -116,6 +117,7 @@ public final class BeanFactory {
 			var cls = Class.forName(className);
 			if (cls.isInterface() || Modifier.isAbstract(cls.getModifiers()) || cls.isAnonymousClass()
 					|| !TypedSerializable.class.isAssignableFrom(cls)
+					|| DynamicBean.class.isAssignableFrom(cls)
 					|| DynamicData.class.isAssignableFrom(cls))
 				return false;
 			TypedSerializable instance = cls == EmptyBean.Data.class

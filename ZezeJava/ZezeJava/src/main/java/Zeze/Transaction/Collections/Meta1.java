@@ -23,16 +23,16 @@ public sealed abstract class Meta1<V> permits List1Meta, List2Meta, Set1Meta {
 				family + " does not support Bean value type " + reason + ": " + valueClass.getName());
 	}
 
-	// 动态集合必须绑定所属 DynamicField，禁止走无字段的常规构造。
-	static void checkNotDynamicBean(String family, String advice, Class<?> valueClass) {
+	// 动态集合必须使用具体的 DynamicBean 子类，禁止传抽象基类 DynamicBean.class。
+	static void checkNotDynamicBean(String family, Class<?> valueClass) {
 		if (valueClass == DynamicBean.class)
 			throw new IllegalArgumentException(
-				family + " does not support DynamicBean value, " + advice + ": " + valueClass.getName());
+				family + " requires a concrete DynamicBean subclass: " + valueClass.getName());
 	}
 
-	// 默认构造器工厂须接收具体非 DynamicBean 类，避免落入反射偷抛受检异常或缓存不可实例化的构造器。
-	static void checkConcreteBeanValue(String family, String dynamicAdvice, Class<?> valueClass) {
-		checkNotDynamicBean(family, dynamicAdvice, valueClass);
+	// 默认构造器工厂须接收具体类，避免落入反射偷抛受检异常或缓存不可实例化的构造器。
+	static void checkConcreteBeanValue(String family, Class<?> valueClass) {
+		checkNotDynamicBean(family, valueClass);
 		if (Modifier.isAbstract(valueClass.getModifiers()))
 			throw new IllegalArgumentException(
 				family + " requires a concrete Bean class: " + valueClass.getName());

@@ -1,8 +1,5 @@
 package Zeze.Transaction;
 
-import java.util.function.LongFunction;
-import java.util.function.ToLongFunction;
-
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
@@ -10,36 +7,24 @@ import Zeze.Transaction.Collections.Collection;
 import Zeze.Transaction.Collections.LogBean;
 import org.jspecify.annotations.Nullable;
 
-/** 动态类型 Bean：运行时按 typeId 持有可替换的内部 bean，替换以 LogDynamic 日志参与事务与序列化。 */
-public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
+/** 动态类型 Bean 基类：运行时按 typeId 持有可替换的内部 bean，替换以 LogDynamic 日志参与事务与序列化。 */
+public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 	private static final int VALUE_VARIABLE_ID = 1;
 
 	Bean bean = new EmptyBean();
 	long typeId = EmptyBean.TYPEID;
-	private transient final ToLongFunction<? super Bean> getBean;
-	private transient final LongFunction<@Nullable Bean> createBean;
 	private transient @Nullable Object mapKey;
-	private transient final @Nullable DynamicField field;
 
-	public DynamicBean(DynamicField field) {
-		this(field.fieldId, field.get, field.create, field);
-	}
-
-	public DynamicBean(int variableId, ToLongFunction<? super Bean> get, LongFunction<@Nullable Bean> create) {
-		this(variableId, get, create, null);
-	}
-
-	private DynamicBean(int variableId, ToLongFunction<? super Bean> get, LongFunction<@Nullable Bean> create,
-						@Nullable DynamicField field) {
+	protected DynamicBean(int variableId) {
 		super(variableId);
-		this.field = field;
-		getBean = get;
-		createBean = create;
 	}
 
-	@Nullable DynamicField dynamicField() {
-		return field;
-	}
+	public abstract long toTypeId(Bean bean);
+
+	// 未知 typeId 时返回 null（生成侧工厂兜底），调用方须判空或走 newBean 的兜底路径。
+	public abstract @Nullable Bean toBean(long typeId);
+
+	protected abstract DynamicBean createEmpty();
 
 	@Override
 	public Bean getBean() {
@@ -57,7 +42,7 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 		if (bean == null)
 			bean = new EmptyBean();
 		bean = unwrap(bean);
-		setBeanWithSpecialTypeId(getBean.applyAsLong(bean), bean);
+		setBeanWithSpecialTypeId(toTypeId(bean), bean);
 	}
 
 	static Bean unwrap(Bean bean) {
@@ -120,19 +105,15 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 		return getTypeId();
 	}
 
-	public LongFunction<@Nullable Bean> getCreateBean() {
-		return createBean;
-	}
-
 	public Bean newBean(long typeId) {
-		var bean = getCreateBean().apply(typeId);
+		var bean = toBean(typeId);
 		if (bean == null) {
 			if (typeId == EmptyBean.TYPEID)
 				bean = new EmptyBean();
 			else
 				throw new IllegalStateException("incompatible DynamicBean typeId=" + typeId);
 		} else if (typeId == EmptyBean.TYPEID && !(bean instanceof EmptyBean))
-			typeId = getBean.applyAsLong(bean); // 再确认一下真正的typeId
+			typeId = toTypeId(bean); // 再确认一下真正的typeId
 		setBeanWithSpecialTypeId(typeId, unwrap(bean));
 		return bean;
 	}
@@ -166,8 +147,7 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 
 	@Override
 	public DynamicBean copy() {
-		var copy = field != null ? new DynamicBean(field)
-			: new DynamicBean(variableId(), getBean, createBean);
+		var copy = createEmpty();
 		copy.bean = getBean().copy();
 		copy.typeId = getTypeId();
 		return copy;
@@ -183,7 +163,7 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 	public void decode(IByteBuffer bb) {
 		// 受管值的替换由 setBeanWithSpecialTypeId 写入事务日志。
 		var newTypeId = bb.ReadLong();
-		var newBean = getCreateBean().apply(newTypeId);
+		var newBean = toBean(newTypeId);
 		if (newBean == null) {
 			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD || newTypeId == EmptyBean.TYPEID) {
 				newTypeId = EmptyBean.TYPEID;
@@ -191,7 +171,7 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 			} else
 				throw new IllegalStateException("incompatible DynamicBean typeId=" + newTypeId);
 		} else if (newTypeId == EmptyBean.TYPEID && !(newBean instanceof EmptyBean))
-			newTypeId = getBean.applyAsLong(newBean); // 再确认一下真正的typeId
+			newTypeId = toTypeId(newBean); // 再确认一下真正的typeId
 		newBean.decode(bb);
 		setBeanWithSpecialTypeId(newTypeId, unwrap(newBean));
 	}
@@ -234,7 +214,7 @@ public final class DynamicBean extends Bean implements DynamicBeanReadOnly {
 			return;
 		case LogDynamic.REPLACE_TAG: {
 			long newTypeId = bb.ReadLong();
-			var newBean = createBean.apply(newTypeId);
+			var newBean = toBean(newTypeId);
 			if (newBean == null && newTypeId == EmptyBean.TYPEID)
 				newBean = new EmptyBean();
 			if (newBean == null)

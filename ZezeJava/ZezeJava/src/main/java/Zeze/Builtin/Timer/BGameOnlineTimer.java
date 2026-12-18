@@ -11,37 +11,49 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
     public static final long TYPEID = -3455653027701280193L;
 
     private long _RoleId; // 所属的角色ID
-    private final Zeze.Transaction.DynamicBean _TimerObj;
-    private static final Zeze.Transaction.DynamicField dynamicField_TimerObj
-            = Zeze.Transaction.DynamicField.declare(2, BGameOnlineTimer::getSpecialTypeIdFromBean_2, BGameOnlineTimer::createBeanFromSpecialTypeId_2);
+    private final Zeze.Builtin.Timer.BGameOnlineTimer.DynamicBean_TimerObj _TimerObj;
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BCronTimer = -6995089347718168392L;
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BSimpleTimer = 1832177636612857692L;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_TimerObj() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_TimerObj);
-    }
+    public static final class DynamicBean_TimerObj extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_TimerObj() {
+            super(2);
+        }
 
-    public static long getSpecialTypeIdFromBean_2(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == -6995089347718168392L)
-            return -6995089347718168392L; // Zeze.Builtin.Timer.BCronTimer
-        if (_t_ == 1832177636612857692L)
-            return 1832177636612857692L; // Zeze.Builtin.Timer.BSimpleTimer
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@Zeze.Builtin.Timer.BGameOnlineTimer:TimerObj:" + _t_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == -6995089347718168392L)
+                return -6995089347718168392L; // Zeze.Builtin.Timer.BCronTimer
+            if (_t_ == 1832177636612857692L)
+                return 1832177636612857692L; // Zeze.Builtin.Timer.BSimpleTimer
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@Zeze.Builtin.Timer.BGameOnlineTimer:TimerObj:" + _t_);
+        }
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_2(long _t_) {
-        if (_t_ == -6995089347718168392L)
-            return new Zeze.Builtin.Timer.BCronTimer();
-        if (_t_ == 1832177636612857692L)
-            return new Zeze.Builtin.Timer.BSimpleTimer();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == -6995089347718168392L)
+                return new Zeze.Builtin.Timer.BCronTimer();
+            if (_t_ == 1832177636612857692L)
+                return new Zeze.Builtin.Timer.BSimpleTimer();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_TimerObj createEmpty() {
+            return new DynamicBean_TimerObj();
+        }
+
+        @Override
+        public DynamicBean_TimerObj copy() {
+            return (DynamicBean_TimerObj)super.copy();
+        }
     }
 
     private long _LoginVersion; // 创建时从tlocal.LoginVersion赋值, 用于触发时再与tonline.LoginVersion验证是否一致
@@ -82,7 +94,7 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_RoleId, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getTimerObj() {
+    public Zeze.Builtin.Timer.BGameOnlineTimer.DynamicBean_TimerObj getTimerObj() {
         return _TimerObj;
     }
 
@@ -159,13 +171,13 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
 
     @SuppressWarnings("deprecation")
     public BGameOnlineTimer() {
-        _TimerObj = newDynamicBean_TimerObj();
+        _TimerObj = new DynamicBean_TimerObj();
     }
 
     @SuppressWarnings("deprecation")
     public BGameOnlineTimer(long _RoleId_, long _LoginVersion_, long _SerialId_) {
         _RoleId = _RoleId_;
-        _TimerObj = newDynamicBean_TimerObj();
+        _TimerObj = new DynamicBean_TimerObj();
         _LoginVersion = _LoginVersion_;
         _SerialId = _SerialId_;
     }

@@ -36,7 +36,7 @@ public class TestSortedMap2RejectedBatchReplay {
 
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var order = new Order();
-				var item = Order.newDynamicBean_AmountSorted();
+				var item = new Order.DynamicBean_AmountSorted();
 				item.setBean(new Amount(10));
 				order.getAmountSorted().put(1, item);
 				orders.put(1L, order);
@@ -50,9 +50,9 @@ public class TestSortedMap2RejectedBatchReplay {
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var source = requireNonNull(orders.get(1L));
 				var item = requireNonNull(source.getAmountSorted().get(1));
-				var batch = new LinkedHashMap<Integer, DynamicBean>();
+				var batch = new LinkedHashMap<Integer, Order.DynamicBean_AmountSorted>();
 				batch.put(2, item);
-				batch.put(3, Order.newDynamicBean_DirectAmount());
+				batch.put(3, null);
 				assertThrows(IllegalArgumentException.class, () -> destination.putAll(batch));
 				amount(source).setAmount(51);
 				sourceItem.set(item);

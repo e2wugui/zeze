@@ -197,20 +197,9 @@ namespace Zeze.Gen.java
             sw.WriteLine(prefix + varName + $" = new {TypeName.GetName(type)}({variable.Initial});");
         }
 
-        string GetAndCreateDynamicBean(TypeDynamic type)
-        {
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-            {
-                return $"{beanName}::getSpecialTypeIdFromBean_{variable.Id}, " +
-                       $"{beanName}::createBeanFromSpecialTypeId_{variable.Id}";
-            }
-            return $"{type.DynamicParams.GetSpecialTypeIdFromBean}, " +
-                   $"{type.DynamicParams.CreateBeanFromSpecialTypeId}";
-        }
-
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine(prefix + varName + " = newDynamicBean_" + variable.NameUpper1 + "();");
+            sw.WriteLine(prefix + varName + " = new DynamicBean_" + variable.Name + "();");
         }
 
         void InitialVector(Type type)

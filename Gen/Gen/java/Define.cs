@@ -105,7 +105,7 @@ namespace Zeze.Gen.java
 
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine($"{prefix}var {varname} = {type.Variable.Bean.Name}.newDynamicBean_{type.Variable.NameUpper1}();");
+            DefineNew(type);
         }
 
         public void Visit(TypeQuaternion type)

@@ -105,17 +105,6 @@ namespace Zeze.Gen.java
             }
         }
 
-        string GetAndCreateDynamicBean(string beanName, int varId, TypeDynamic type)
-        {
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-            {
-                return $"{beanName}::getSpecialTypeIdFromBean_{varId}, " +
-                       $"{beanName}::createBeanFromSpecialTypeId_{varId}";
-            }
-            return $"{type.DynamicParams.GetSpecialTypeIdFromBean}, " +
-                   $"{type.DynamicParams.CreateBeanFromSpecialTypeId}";
-        }
-
         // 静态 Meta 供构造器复用。
         private void GenCollectionMetaDefine(StreamWriter sw, string prefix, Variable var)
         {
@@ -150,14 +139,13 @@ namespace Zeze.Gen.java
             else if (vt is TypeGTable gtable)
             {
                 string factory = $"factory{varName}";
-                if (gtable.ValueType is TypeDynamic)
-                    throw new Exception("gtable dynamic must go GenDynamicSpecialMethod (dispatch bug?): " + varName);
                 string rowKey = BoxingName.GetBoxingName(gtable.RowKeyType);
                 string colKey = BoxingName.GetBoxingName(gtable.ColKeyType);
                 string value = BoxingName.GetBoxingName(gtable.ValueType);
                 if (gtable.ValueType.IsNormalBean)
                 {
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.GTable.GTable2.Factory<{rowKey}, {colKey}, {value}, {value}ReadOnly> {factory}");
+                    string valueReadOnly = TypeName.GetReadOnlyName(gtable.ValueType);
+                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.GTable.GTable2.Factory<{rowKey}, {colKey}, {value}, {valueReadOnly}> {factory}");
                     sw.WriteLine($"{prefix}        = Zeze.Transaction.GTable.GTable2.getFactory({rowKey}.class, {colKey}.class, {value}.class);");
                     sw.WriteLine();
                 }
@@ -172,9 +160,6 @@ namespace Zeze.Gen.java
 
         private void GenDynamicSpecialMethod(StreamWriter sw, string prefix, Variable var, TypeDynamic type)
         {
-            var field = $"dynamicField{var.NamePrivate}";
-            sw.WriteLine($"{prefix}private static final Zeze.Transaction.DynamicField {field}");
-            sw.WriteLine($"{prefix}        = Zeze.Transaction.DynamicField.declare({var.Id}, {GetAndCreateDynamicBean(bean.Name, var.Id, type)});");
             if (var.VariableType is TypeDynamic)
             {
                 foreach (var real in type.RealBeans)
@@ -183,88 +168,78 @@ namespace Zeze.Gen.java
                     sw.WriteLine($"{prefix}public static final long DynamicTypeId_{var.NameUpper1}_{real.Value.Space.Path("_", real.Value.Name)} = {real.Key}L;");
                 }
             }
-            else
-            {
-                var vt = var.VariableType;
-                // meta声明与字段声明贴成一组（空行在其后，由下方统一发），与GenCollectionMetaDefine约定一致。
-                if (vt is TypeCollection)
-                {
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1{var.NamePrivate}");
-                    sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.List2Meta.createDynamic({field});");
-                }
-                else if (vt is TypeMap map)
-                {
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.Map2Meta<{BoxingName.GetBoxingName(map.KeyType)}, Zeze.Transaction.DynamicBean> meta2{var.NamePrivate}");
-                    sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.Map2Meta.createDynamic({BoxingName.GetBoxingName(map.KeyType)}.class, {field});");
-                }
-                else if (vt is TypeSortedMap smap)
-                {
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.Collections.SortedMap2Meta<{BoxingName.GetBoxingName(smap.KeyType)}, Zeze.Transaction.DynamicBean> meta2{var.NamePrivate}");
-                    // sortedmap 必须用 SortedMap2Meta.createDynamic（sortedMap2 家族哈希），
-                    // 与 PSortedMap2 动态构造器及读端注册对称；用 map2 家族会 typeId 永不匹配（FND3-04）。
-                    sw.WriteLine($"{prefix}        = Zeze.Transaction.Collections.SortedMap2Meta.createDynamic({BoxingName.GetBoxingName(smap.KeyType)}.class, {field});");
-                }
-                else if (vt is TypeGTable gtable)
-                {
-                    // gtable dynamic：外层必须走GTable2四参getFactory（FND8-33 A1——三参版对
-                    // DynamicBean指名拒绝）。工厂按变量成对不进按类缓存（FND8-33等价契约），
-                    // 静态常量化只是每类加载一次的持有点。内层bmapMeta由getFactory内部
-                    // createDynamic按get/create构建，值DYNAMIC编码自描述（mapKey机制走
-                    // DynamicBean自带覆写，RealBeans无需MapKeyTypes）。
-                    string rowKey = BoxingName.GetBoxingName(gtable.RowKeyType);
-                    string colKey = BoxingName.GetBoxingName(gtable.ColKeyType);
-                    sw.WriteLine($"{prefix}private static final Zeze.Transaction.GTable.GTable2.Factory<{rowKey}, {colKey}, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> factory{var.NamePrivate}");
-                    sw.WriteLine($"{prefix}        = Zeze.Transaction.GTable.GTable2.getFactory({rowKey}.class, {colKey}.class, {field});");
-                }
-            }
             sw.WriteLine();
-            sw.WriteLine($"{prefix}public static Zeze.Transaction.DynamicBean newDynamicBean_{var.NameUpper1}() {{");
-            sw.WriteLine($"{prefix}    return new Zeze.Transaction.DynamicBean({field});");
-            sw.WriteLine($"{prefix}}}");
+            sw.WriteLine($"{prefix}public static final class DynamicBean_{var.Name} extends Zeze.Transaction.DynamicBean {{");
+            var inner = prefix + "    ";
+            sw.WriteLine($"{inner}public DynamicBean_{var.Name}() {{");
+            sw.WriteLine($"{inner}    super({var.Id});");
+            sw.WriteLine($"{inner}}}");
             sw.WriteLine();
-            sw.WriteLine($"{prefix}public static long getSpecialTypeIdFromBean_{var.Id}(Zeze.Transaction.Bean _b_) {{");
+            sw.WriteLine($"{inner}@Override");
+            sw.WriteLine($"{inner}public long toTypeId(Zeze.Transaction.Bean _b_) {{");
             if (string.IsNullOrEmpty(type.DynamicParams.GetSpecialTypeIdFromBean))
             {
                 // 根据配置的实际类型生成switch。
-                sw.WriteLine($"{prefix}    var _t_ = _b_.typeId();");
-                sw.WriteLine($"{prefix}    if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)");
-                sw.WriteLine($"{prefix}        return Zeze.Transaction.EmptyBean.TYPEID;");
+                sw.WriteLine($"{inner}    var _t_ = _b_.typeId();");
+                sw.WriteLine($"{inner}    if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)");
+                sw.WriteLine($"{inner}        return Zeze.Transaction.EmptyBean.TYPEID;");
                 foreach (var real in type.RealBeans)
                 {
-                    sw.WriteLine($"{prefix}    if (_t_ == {real.Value.TypeId}L)");
-                    sw.WriteLine($"{prefix}        return {real.Key}L; // {real.Value.FullName}");
+                    sw.WriteLine($"{inner}    if (_t_ == {real.Value.TypeId}L)");
+                    sw.WriteLine($"{inner}        return {real.Key}L; // {real.Value.FullName}");
                 }
-                sw.WriteLine($"{prefix}    throw new UnsupportedOperationException(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullName}:{var.Name}:\" + _t_);");
+                sw.WriteLine($"{inner}    throw new UnsupportedOperationException(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullName}:{var.Name}:\" + _t_);");
             }
             else
             {
                 // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.GetSpecialTypeIdFromBean.Replace("::", ".")}(_b_);");
+                sw.WriteLine($"{inner}    return {type.DynamicParams.GetSpecialTypeIdFromBean.Replace("::", ".")}(_b_);");
             }
-            sw.WriteLine($"{prefix}}}");
+            sw.WriteLine($"{inner}}}");
             sw.WriteLine();
+            sw.WriteLine($"{inner}@Override");
             // 兜底 return null 只存在于按配置生成 switch 的变体；转发变体的可空性跟随目标方法自身契约。
             var factoryReturn = string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)
                 ? "Zeze.Transaction.@Nullable Bean"
                 : "Zeze.Transaction.Bean";
-            sw.WriteLine($"{prefix}public static {factoryReturn} createBeanFromSpecialTypeId_{var.Id}(long _t_) {{");
-            //sw.WriteLine($"{prefix}    case Zeze.Transaction.EmptyBean.TYPEID: return new Zeze.Transaction.EmptyBean();");
+            sw.WriteLine($"{inner}public {factoryReturn} toBean(long _t_) {{");
             if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId))
             {
                 // 根据配置的实际类型生成switch。
                 foreach (var real in type.RealBeans)
                 {
-                    sw.WriteLine($"{prefix}    if (_t_ == {real.Key}L)");
-                    sw.WriteLine($"{prefix}        return new {real.Value.FullName}();");
+                    sw.WriteLine($"{inner}    if (_t_ == {real.Key}L)");
+                    sw.WriteLine($"{inner}        return new {real.Value.FullName}();");
                 }
-                sw.WriteLine($"{prefix}    if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)");
-                sw.WriteLine($"{prefix}        return new Zeze.Transaction.EmptyBean();");
-                sw.WriteLine($"{prefix}    return null;");
+                sw.WriteLine($"{inner}    if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)");
+                sw.WriteLine($"{inner}        return new Zeze.Transaction.EmptyBean();");
+                sw.WriteLine($"{inner}    return null;");
             }
             else
             {
                 // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.CreateBeanFromSpecialTypeId.Replace("::", ".")}(_t_);");
+                sw.WriteLine($"{inner}    return {type.DynamicParams.CreateBeanFromSpecialTypeId.Replace("::", ".")}(_t_);");
+            }
+            sw.WriteLine($"{inner}}}");
+            sw.WriteLine();
+            sw.WriteLine($"{inner}@Override");
+            sw.WriteLine($"{inner}protected DynamicBean_{var.Name} createEmpty() {{");
+            sw.WriteLine($"{inner}    return new DynamicBean_{var.Name}();");
+            sw.WriteLine($"{inner}}}");
+            sw.WriteLine();
+            sw.WriteLine($"{inner}@Override");
+            sw.WriteLine($"{inner}public DynamicBean_{var.Name} copy() {{");
+            sw.WriteLine($"{inner}    return (DynamicBean_{var.Name})super.copy();");
+            sw.WriteLine($"{inner}}}");
+            if (Program.isData(bean) && !bean.OnlyData && var.VariableType is not TypeGTable)
+            {
+                sw.WriteLine();
+                sw.WriteLine($"{inner}@Override");
+                sw.WriteLine($"{inner}public Data.DynamicData_{var.Name} toData() {{");
+                sw.WriteLine($"{inner}    var _d_ = new Data.DynamicData_{var.Name}();");
+                sw.WriteLine($"{inner}    _d_.assign(this);");
+                sw.WriteLine($"{inner}    return _d_;");
+                sw.WriteLine($"{inner}}}");
             }
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
@@ -333,7 +308,11 @@ namespace Zeze.Gen.java
                     _ => vt
                 };
                 if (valueType is TypeDynamic dynamicType)
+                {
                     GenDynamicSpecialMethod(sw, "    ", v, dynamicType);
+                    if (vt is TypeCollection or TypeMap or TypeSortedMap or TypeGTable)
+                        GenCollectionMetaDefine(sw, "    ", v);
+                }
                 else if (vt is TypeCollection or TypeMap or TypeSortedMap or TypeGTable)
                     GenCollectionMetaDefine(sw, "    ", v);
                 else

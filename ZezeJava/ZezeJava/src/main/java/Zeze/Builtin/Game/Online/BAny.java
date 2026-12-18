@@ -9,20 +9,32 @@ import org.jspecify.annotations.Nullable;
 public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
     public static final long TYPEID = 5085416693215220301L;
 
-    private final Zeze.Transaction.DynamicBean _Any;
-    private static final Zeze.Transaction.DynamicField dynamicField_Any
-            = Zeze.Transaction.DynamicField.declare(1, Zeze.Game.Online::getSpecialTypeIdFromBean, Zeze.Game.Online::createBeanFromSpecialTypeId);
+    private final Zeze.Builtin.Game.Online.BAny.DynamicBean_Any _Any;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Any() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Any);
-    }
+    public static final class DynamicBean_Any extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_Any() {
+            super(1);
+        }
 
-    public static long getSpecialTypeIdFromBean_1(Zeze.Transaction.Bean _b_) {
-        return Zeze.Game.Online.getSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return Zeze.Game.Online.getSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_1(long _t_) {
-        return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
+        }
+
+        @Override
+        protected DynamicBean_Any createEmpty() {
+            return new DynamicBean_Any();
+        }
+
+        @Override
+        public DynamicBean_Any copy() {
+            return (DynamicBean_Any)super.copy();
+        }
     }
 
     private transient @Nullable Object __zeze_map_key__;
@@ -37,7 +49,7 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
         __zeze_map_key__ = _v_;
     }
 
-    public Zeze.Transaction.DynamicBean getAny() {
+    public Zeze.Builtin.Game.Online.BAny.DynamicBean_Any getAny() {
         return _Any;
     }
 
@@ -48,7 +60,7 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
 
     @SuppressWarnings("deprecation")
     public BAny() {
-        _Any = newDynamicBean_Any();
+        _Any = new DynamicBean_Any();
     }
 
     @Override

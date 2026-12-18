@@ -47,7 +47,7 @@ public interface BValueReadOnly {
     Zeze.Transaction.DynamicBeanReadOnly getDynamic23ReadOnly();
     Zeze.Transaction.Collections.PList1ReadOnly<Zeze.Serialize.Vector2Int> getListVector2IntReadOnly();
     Zeze.Transaction.Collections.PMap2ReadOnly<demo.Module1.Key, demo.Module1.BSimple, demo.Module1.BSimpleReadOnly> getMap25ReadOnly();
-    Zeze.Transaction.Collections.PMap2ReadOnly<demo.Module1.Key, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getMap26ReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26, Zeze.Transaction.DynamicBeanReadOnly> getMap26ReadOnly();
     Zeze.Transaction.DynamicBeanReadOnly getDynamic27ReadOnly();
     demo.Module1.BSimpleReadOnly getDynamic27_demo_Module1_BSimpleReadOnly();
     demo.Module1.Key getKey28();
@@ -65,7 +65,7 @@ public interface BValueReadOnly {
     Zeze.Transaction.Collections.PMap1ReadOnly<Integer, Integer> getMap40ReadOnly();
     Zeze.Transaction.Collections.PMap2ReadOnly<Long, demo.Module1.BSimple, demo.Module1.BSimpleReadOnly> getMap41ReadOnly();
     Zeze.Transaction.Collections.PMap2ReadOnly<Long, demo.Module1.BValue, demo.Module1.BValueReadOnly> getMap42RecursiveReadOnly();
-    Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getList43ReadOnly();
+    Zeze.Transaction.Collections.PList2ReadOnly<demo.Module1.BValue.DynamicBean_list43, Zeze.Transaction.DynamicBeanReadOnly> getList43ReadOnly();
     String getJsonObject();
     String getJsonArray();
     long getRelationalMappingAlter();

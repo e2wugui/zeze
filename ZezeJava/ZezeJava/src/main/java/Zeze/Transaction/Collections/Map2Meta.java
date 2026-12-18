@@ -7,8 +7,6 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicBean;
-import Zeze.Transaction.DynamicField;
 import Zeze.Util.Reflect;
 import org.jspecify.annotations.Nullable;
 
@@ -20,40 +18,23 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	private final @Nullable Consumer<? super V> valueValidator;
 
 	private Map2Meta(Class<K> keyClass, Class<V> valueClass) {
-		this(keyClass, valueClass, Reflect.getDefaultConstructor(valueClass));
-	}
-
-	private Map2Meta(Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor) {
-		this(keyClass, valueClass, Reflect.supplierMH.bindTo(valueCtor));
-	}
-
-	private Map2Meta(Class<K> keyClass, Class<V> valueClass, MethodHandle valueFactory) {
-		super(keyClass, valueClass, valueFactory);
-		valueValidator = null;
+		this(keyClass, valueClass, Reflect.getDefaultConstructor(valueClass), null);
 	}
 
 	private Map2Meta(Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor,
-					 @Nullable DynamicField field, @Nullable Consumer<? super V> valueValidator) {
-		super(keyClass, valueClass, Reflect.supplierMH.bindTo(valueCtor), field);
+					 @Nullable Consumer<? super V> valueValidator) {
+		this(keyClass, valueClass, Reflect.supplierMH.bindTo(valueCtor), valueValidator);
+	}
+
+	private Map2Meta(Class<K> keyClass, Class<V> valueClass, MethodHandle valueFactory,
+					 @Nullable Consumer<? super V> valueValidator) {
+		super(keyClass, valueClass, valueFactory);
 		this.valueValidator = valueValidator;
 	}
 
-	private Map2Meta(Class<K> keyClass, DynamicField field) {
-		super(keyClass, field);
-		valueValidator = null;
-	}
-
 	void checkValue(V value) {
-		DynamicField.checkValueOwner(dynamicField, value);
 		if (valueValidator != null)
 			valueValidator.accept(value);
-	}
-
-	public static <K> Map2Meta<K, DynamicBean> createDynamic(Class<K> keyClass, DynamicField field) {
-		Objects.requireNonNull(field, "field");
-		var keyType = Reflect.boxedClass(keyClass);
-		checkNonBeanKey("LogMap2:", keyType);
-		return new Map2Meta<>(keyType, field);
 	}
 
 	/** 按键和值的类型获取共享元数据，值用默认构造器创建。 */
@@ -67,8 +48,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		var meta = map.get(valueClass);
 		if (meta == null) {
 			meta = map.computeIfAbsent(valueClass, ignored -> {
-				Meta1.checkConcreteBeanValue("PMap2/GTable2 (LogMap2)",
-					"use createDynamic(keyClass, dynamicField)", valueClass);
+				Meta1.checkConcreteBeanValue("PMap2/GTable2 (LogMap2)", valueClass);
 				return new Map2Meta<>(keyType, valueClass);
 			});
 		}
@@ -83,18 +63,18 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
 		checkNonBeanKey("PMap2/GTable2 (LogMap2)", keyType);
-		Meta1.checkNotDynamicBean("PMap2/GTable2 (LogMap2)", "use createDynamic(keyClass, dynamicField)", valueClass);
-		return new Map2Meta<>(keyType, valueClass, valueCtor);
+		Meta1.checkNotDynamicBean("PMap2/GTable2 (LogMap2)", valueClass);
+		return new Map2Meta<>(keyType, valueClass, valueCtor, null);
 	}
 
 	/** GTable 外层行 Map 元数据，挂接前通过校验器核对行的内层 Meta。 */
 	public static <K, V extends Bean> Map2Meta<K, V> createRowMeta(
 			Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor,
-			@Nullable DynamicField field, @Nullable Consumer<? super V> valueValidator) {
+			@Nullable Consumer<? super V> valueValidator) {
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
 		checkNonBeanKey("GTable outer", keyType);
-		Meta1.checkNotDynamicBean("GTable outer", "use row BeanMap2 with dynamicField", valueClass);
-		return new Map2Meta<>(keyType, valueClass, valueCtor, field, valueValidator);
+		Meta1.checkNotDynamicBean("GTable outer", valueClass);
+		return new Map2Meta<>(keyType, valueClass, valueCtor, valueValidator);
 	}
 }

@@ -121,7 +121,7 @@ public class TestStreamingDeltaApply {
 		byte[] bytes = deltaPayload.Copy();
 
 		// 目标当前持有 BSimple（类型分歧），应抛 IllegalStateException 且不污染 BSimple
-		var followerWithOtherType = BValue.newDynamicBean_Dynamic14();
+		var followerWithOtherType = new BValue.DynamicBean_dynamic14();
 		var existing = new BSimple();
 		existing.setInt_1(123);
 		followerWithOtherType.setBean(existing);
@@ -130,12 +130,12 @@ public class TestStreamingDeltaApply {
 		assertEquals(123, existing.getInt_1());
 
 		// 目标当前为 EmptyBean（类型分歧），同样必须拒绝
-		var followerEmpty = BValue.newDynamicBean_Dynamic14();
+		var followerEmpty = new BValue.DynamicBean_dynamic14();
 		assertThrows(IllegalStateException.class, () -> followerEmpty.applyDelta(ByteBuffer.Wrap(bytes)));
 		assertTrue(followerEmpty.isEmpty());
 
 		// 正控：目标持有匹配的 demo.Bean1 时，原地应用成功
-		var followerMatched = BValue.newDynamicBean_Dynamic14();
+		var followerMatched = new BValue.DynamicBean_dynamic14();
 		var matched = new demo.Bean1();
 		matched.setV1(1);
 		followerMatched.setBean(matched);

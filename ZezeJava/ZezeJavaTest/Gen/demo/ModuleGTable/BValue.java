@@ -17,59 +17,85 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private static final Zeze.Transaction.GTable.GTable1.Factory<Integer, String, Integer> factory_gTable2
             = Zeze.Transaction.GTable.GTable1.getFactory(Integer.class, String.class, Integer.class);
 
-    private final Zeze.Transaction.GTable.GTable2<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> _gTable3;
-    private static final Zeze.Transaction.DynamicField dynamicField_gTable3
-            = Zeze.Transaction.DynamicField.declare(3, BValue::getSpecialTypeIdFromBean_3, BValue::createBeanFromSpecialTypeId_3);
-    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> factory_gTable3
-            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicField_gTable3);
+    private final Zeze.Transaction.GTable.GTable2<Integer, Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly> _gTable3;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_GTable3() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_gTable3);
+    public static final class DynamicBean_gTable3 extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_gTable3() {
+            super(3);
+        }
+
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == -7194090735740848088L)
+                return -7194090735740848088L; // demo.ModuleGTable.Bean1
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.ModuleGTable.BValue:gTable3:" + _t_);
+        }
+
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == -7194090735740848088L)
+                return new demo.ModuleGTable.Bean1();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_gTable3 createEmpty() {
+            return new DynamicBean_gTable3();
+        }
+
+        @Override
+        public DynamicBean_gTable3 copy() {
+            return (DynamicBean_gTable3)super.copy();
+        }
     }
 
-    public static long getSpecialTypeIdFromBean_3(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == -7194090735740848088L)
-            return -7194090735740848088L; // demo.ModuleGTable.Bean1
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.ModuleGTable.BValue:gTable3:" + _t_);
+    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly> factory_gTable3
+            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, demo.ModuleGTable.BValue.DynamicBean_gTable3.class);
+
+    private final Zeze.Transaction.GTable.GTable2<Integer, String, demo.ModuleGTable.BValue.DynamicBean_gTable4, Zeze.Transaction.DynamicBeanReadOnly> _gTable4;
+
+    public static final class DynamicBean_gTable4 extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_gTable4() {
+            super(4);
+        }
+
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == -7194090735740848088L)
+                return -7194090735740848088L; // demo.ModuleGTable.Bean1
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.ModuleGTable.BValue:gTable4:" + _t_);
+        }
+
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == -7194090735740848088L)
+                return new demo.ModuleGTable.Bean1();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_gTable4 createEmpty() {
+            return new DynamicBean_gTable4();
+        }
+
+        @Override
+        public DynamicBean_gTable4 copy() {
+            return (DynamicBean_gTable4)super.copy();
+        }
     }
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_3(long _t_) {
-        if (_t_ == -7194090735740848088L)
-            return new demo.ModuleGTable.Bean1();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
-    }
-
-    private final Zeze.Transaction.GTable.GTable2<Integer, String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> _gTable4;
-    private static final Zeze.Transaction.DynamicField dynamicField_gTable4
-            = Zeze.Transaction.DynamicField.declare(4, BValue::getSpecialTypeIdFromBean_4, BValue::createBeanFromSpecialTypeId_4);
-    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> factory_gTable4
-            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, String.class, dynamicField_gTable4);
-
-    public static Zeze.Transaction.DynamicBean newDynamicBean_GTable4() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_gTable4);
-    }
-
-    public static long getSpecialTypeIdFromBean_4(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == -7194090735740848088L)
-            return -7194090735740848088L; // demo.ModuleGTable.Bean1
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.ModuleGTable.BValue:gTable4:" + _t_);
-    }
-
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_4(long _t_) {
-        if (_t_ == -7194090735740848088L)
-            return new demo.ModuleGTable.Bean1();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
-    }
+    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, String, demo.ModuleGTable.BValue.DynamicBean_gTable4, Zeze.Transaction.DynamicBeanReadOnly> factory_gTable4
+            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, String.class, demo.ModuleGTable.BValue.DynamicBean_gTable4.class);
 
     public Zeze.Transaction.GTable.GTable1<Integer, Integer, Integer> getGTable() {
         return _gTable;
@@ -89,21 +115,21 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_gTable2.getPMap2());
     }
 
-    public Zeze.Transaction.GTable.GTable2<Integer, Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getGTable3() {
+    public Zeze.Transaction.GTable.GTable2<Integer, Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly> getGTable3() {
         return _gTable3;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>> getGTable3ReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly>> getGTable3ReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_gTable3.getPMap2());
     }
 
-    public Zeze.Transaction.GTable.GTable2<Integer, String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getGTable4() {
+    public Zeze.Transaction.GTable.GTable2<Integer, String, demo.ModuleGTable.BValue.DynamicBean_gTable4, Zeze.Transaction.DynamicBeanReadOnly> getGTable4() {
         return _gTable4;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>> getGTable4ReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<String, demo.ModuleGTable.BValue.DynamicBean_gTable4, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<String, demo.ModuleGTable.BValue.DynamicBean_gTable4, Zeze.Transaction.DynamicBeanReadOnly>> getGTable4ReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_gTable4.getPMap2());
     }
 

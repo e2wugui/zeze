@@ -195,8 +195,8 @@ public final class Tasks {
 			value.getGTable3().put(
 				Random.getInstance().nextInt(5),
 				Random.getInstance().nextInt(5),
-				demo.ModuleGTable.BValue.newDynamicBean_GTable3());
-			var table3dynamic = demo.ModuleGTable.BValue.newDynamicBean_GTable3();
+				new demo.ModuleGTable.BValue.DynamicBean_gTable3());
+			var table3dynamic = new demo.ModuleGTable.BValue.DynamicBean_gTable3();
 			table3dynamic.setBean(new demo.ModuleGTable.Bean1());
 			value.getGTable3().put(
 				Random.getInstance().nextInt(5),
@@ -205,7 +205,7 @@ public final class Tasks {
 			value.getGTable4().put(
 				Random.getInstance().nextInt(5),
 				String.valueOf(Random.getInstance().nextInt(5)),
-				demo.ModuleGTable.BValue.newDynamicBean_GTable4());
+				new demo.ModuleGTable.BValue.DynamicBean_gTable4());
 			var value2 = getApp().demo_ModuleGTable.getGTable2().getOrAdd(key);
 			value2.getGTable().put(
 				Random.getInstance().nextInt(5),

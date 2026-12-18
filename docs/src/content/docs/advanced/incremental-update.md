@@ -77,11 +77,15 @@ protected boolean applyDeltaField(int varId, int tag, IByteBuffer bb) {
 }
 ```
 
-对于手写 `DynamicField`，直接声明字段号与类型映射函数即可：
+对于手写动态字段，直接继承 `DynamicBean` 定义具体子类，声明字段号与类型映射即可：
 
 ```java
-private static final DynamicField ORDER = DynamicField.declare(
-        1, Host::getSpecialTypeId, Host::createBean);
+public static final class DynamicBean_order extends DynamicBean {
+    public DynamicBean_order() { super(1); }
+    @Override public long toTypeId(Bean b) { return Host.getSpecialTypeId(b); }
+    @Override public @Nullable Bean toBean(long id) { return Host.createBean(id); }
+    @Override protected DynamicBean_order createEmpty() { return new DynamicBean_order(); }
+}
 ```
 
 初始数据、消息顺序、重试去重以及副本落库的事务边界由接收端管理。

@@ -17,12 +17,12 @@ public class TestGTableDynamicBinaryCompatibility {
 	@Test
 	public void unknownDynamicTablesCanBeSkippedByOlderSchema() {
 		var value = new BValue();
-		var integerColumnValue = BValue.newDynamicBean_GTable3();
+		var integerColumnValue = new BValue.DynamicBean_gTable3();
 		var firstBean = new Bean1();
 		firstBean.setIntVar(17);
 		integerColumnValue.setBean(firstBean);
 		value.getGTable3().put(1, 2, integerColumnValue);
-		var stringColumnValue = BValue.newDynamicBean_GTable4();
+		var stringColumnValue = new BValue.DynamicBean_gTable4();
 		var secondBean = new Bean1();
 		secondBean.setIntVar(29);
 		stringColumnValue.setBean(secondBean);
@@ -38,7 +38,7 @@ public class TestGTableDynamicBinaryCompatibility {
 	@Test
 	public void dynamicTablesRoundTripWithTheirConcreteBeans() {
 		var value = new BValue();
-		var dynamic = BValue.newDynamicBean_GTable3();
+		var dynamic = new BValue.DynamicBean_gTable3();
 		var bean = new Bean1();
 		bean.setIntVar(17);
 		dynamic.setBean(bean);
@@ -55,7 +55,7 @@ public class TestGTableDynamicBinaryCompatibility {
 
 	@Test
 	public void legacyBeanTaggedDynamicRowRemainsReadable() {
-		var dynamic = BValue.newDynamicBean_GTable3();
+		var dynamic = new BValue.DynamicBean_gTable3();
 		var bean = new Bean1();
 		bean.setIntVar(47);
 		dynamic.setBean(bean);

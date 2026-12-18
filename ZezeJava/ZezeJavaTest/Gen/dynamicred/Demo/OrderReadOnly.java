@@ -18,16 +18,16 @@ public interface OrderReadOnly {
     boolean isManaged();
     java.util.ArrayList<Zeze.Transaction.VariableMeta> variables();
 
-    Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getAmountsReadOnly();
-    Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getQuantitiesReadOnly();
-    Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getLinesReadOnly();
-    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>> getAmountGridReadOnly();
-    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>> getQuantityGridReadOnly();
+    Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.Order.DynamicBean_Amounts, Zeze.Transaction.DynamicBeanReadOnly> getAmountsReadOnly();
+    Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.Order.DynamicBean_Quantities, Zeze.Transaction.DynamicBeanReadOnly> getQuantitiesReadOnly();
+    Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.Order.DynamicBean_Lines, Zeze.Transaction.DynamicBeanReadOnly> getLinesReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly>> getAmountGridReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.Order.DynamicBean_QuantityGrid, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_QuantityGrid, Zeze.Transaction.DynamicBeanReadOnly>> getQuantityGridReadOnly();
     Zeze.Transaction.DynamicBeanReadOnly getDirectAmountReadOnly();
     dynamicred.Demo.AmountReadOnly getDirectAmount_dynamicred_Demo_AmountReadOnly();
     Zeze.Transaction.DynamicBeanReadOnly getDirectQuantityReadOnly();
     dynamicred.Demo.QuantityReadOnly getDirectQuantity_dynamicred_Demo_QuantityReadOnly();
-    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getQuantityMapReadOnly();
-    Zeze.Transaction.Collections.PSortedMap2ReadOnly<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getAmountSortedReadOnly();
-    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly>> getQuantityGridSourceReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_QuantityMap, Zeze.Transaction.DynamicBeanReadOnly> getQuantityMapReadOnly();
+    Zeze.Transaction.Collections.PSortedMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_AmountSorted, Zeze.Transaction.DynamicBeanReadOnly> getAmountSortedReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.Order.DynamicBean_QuantityGridSource, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_QuantityGridSource, Zeze.Transaction.DynamicBeanReadOnly>> getQuantityGridSourceReadOnly();
 }

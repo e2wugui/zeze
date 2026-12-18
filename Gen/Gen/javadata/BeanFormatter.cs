@@ -107,6 +107,16 @@ namespace Zeze.Gen.javadata
             sw.WriteLine($"{prefix}public DynamicData_{var.Name} copy() {{");
             sw.WriteLine($"{prefix}    return (DynamicData_{var.Name})super.copy();");
             sw.WriteLine($"{prefix}}}");
+            if (!bean.OnlyData)
+            {
+                sw.WriteLine();
+                sw.WriteLine($"{prefix}@Override");
+                sw.WriteLine($"{prefix}public {bean.FullName}.DynamicBean_{var.Name} toBean() {{");
+                sw.WriteLine($"{prefix}    var _b_ = new {bean.FullName}.DynamicBean_{var.Name}();");
+                sw.WriteLine($"{prefix}    _b_.assign(this);");
+                sw.WriteLine($"{prefix}    return _b_;");
+                sw.WriteLine($"{prefix}}}");
+            }
             sw.WriteLine($"{prefix[..^4]}}}");
             sw.WriteLine();
         }
@@ -140,8 +150,10 @@ namespace Zeze.Gen.javadata
                     GenDynamicSpecialMethod(sw, "    ", v, dy0, false);
                 else if (vt is TypeMap map && map.ValueType is TypeDynamic dy1)
                     GenDynamicSpecialMethod(sw, "    ", v, dy1, true);
-                else if (vt is TypeCollection coll && coll.ValueType is TypeDynamic dy2)
+                else if (vt is TypeSortedMap smap && smap.ValueType is TypeDynamic dy2)
                     GenDynamicSpecialMethod(sw, "    ", v, dy2, true);
+                else if (vt is TypeCollection coll && coll.ValueType is TypeDynamic dy3)
+                    GenDynamicSpecialMethod(sw, "    ", v, dy3, true);
                 else
                     addBlankLine = true;
             }

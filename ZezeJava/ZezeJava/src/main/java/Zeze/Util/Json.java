@@ -13,12 +13,9 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanKey;
 import Zeze.Transaction.Collections.CollOne;
-import Zeze.Transaction.Collections.PList2;
-import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.DynamicBean;
 import Zeze.Transaction.EmptyBean;
-import Zeze.Transaction.GTable.BeanMap2;
 import org.jspecify.annotations.Nullable;
 import sun.misc.Unsafe;
 
@@ -129,6 +126,24 @@ public final class Json implements Cloneable {
 		final FieldMeta[] fieldMetas;
 		transient @Nullable Parser<T> parser; // user custom parser
 		transient @Nullable Writer<T> writer; // user custom writer
+
+		private static final Parser<DynamicBean> DYNAMIC_BEAN_PARSER = (reader, classMeta, fieldMeta, obj, parent) -> {
+			if (obj == null) {
+				if (isAbstract(classMeta.klass))
+					return null;
+				obj = classMeta.getCtor().create();
+				//noinspection ConstantConditions
+				if (obj == null)
+					return null;
+			}
+			obj.reset();
+			int p = reader.pos();
+			reader.parse0(obj, classMeta);
+			Bean bean = obj.toBean(obj.getTypeId());
+			obj.setBean(bean != null ? bean : new EmptyBean());
+			reader.pos(p).parse0(obj, classMeta);
+			return obj;
+		};
 
 		static {
 			typeMap.put(boolean.class, TYPE_BOOLEAN);
@@ -366,6 +381,10 @@ public final class Json implements Cloneable {
 					}
 					put(j++, new FieldMeta(type, (int)offset, fn, fieldClass, fieldCtor, keyReader, field));
 				}
+			}
+			if (DynamicBean.class.isAssignableFrom(klass)) {
+				//noinspection unchecked
+				parser = (Parser<T>)DYNAMIC_BEAN_PARSER;
 			}
 		}
 
@@ -734,27 +753,6 @@ public final class Json implements Cloneable {
 				writer.ensure(s.length() * 6 + 3);
 				writer.write(s, false);
 			}
-		});
-
-		json.getClassMeta(DynamicBean.class).setParser((reader, classMeta, fieldMeta, obj, parent) -> {
-			if (obj == null) {
-				if (parent instanceof PList2)
-					obj = (DynamicBean)((PList2<?>)parent).createValue();
-				else if (parent instanceof PMap2)
-					obj = (DynamicBean)((PMap2<?, ?>)parent).createValue();
-				else if (parent instanceof BeanMap2)
-					// GTable2 的 dynamic 值容器为 BeanMap2（内嵌 PMap2）
-					obj = (DynamicBean)((BeanMap2<?, ?, ?>)parent).getPMap2().createValue();
-				if (obj == null)
-					return null;
-			}
-			obj.reset();
-			int p = reader.pos();
-			reader.parse0(obj, classMeta);
-			Bean bean = obj.getCreateBean().apply(obj.getTypeId());
-			obj.setBean(bean != null ? bean : new EmptyBean());
-			reader.pos(p).parse0(obj, classMeta);
-			return obj;
 		});
 
 		json.getClassMeta(CollOne.class).setParser((reader, classMeta, fieldMeta, obj, parent) -> {

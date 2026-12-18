@@ -45,11 +45,9 @@ public class TestSortedMapBeanKeyRejected {
 		Assertions.assertThrows(IllegalArgumentException.class,
 				() -> new PSortedMap2<>(MyBean.class, BValue.class, BValue::new),
 				"PSortedMap2(Supplier)构造器同样必须拒绝");
-		var field = DynamicField.declare(1,
-				b -> 1, id -> id == 1 ? new BValue() : null);
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> new PSortedMap2<>(SortedMap2Meta.createDynamic(MyBean.class, field)),
-				"PSortedMap2(DynamicBean值专用)构造器同样必须拒绝Bean key");
+				() -> new PSortedMap2<>(SortedMap2Meta.get(MyBean.class, BValue.DynamicBean_map26.class)),
+				"动态 PSortedMap2 的 Meta 工厂同样必须拒绝Bean key");
 	}
 
 	@Test

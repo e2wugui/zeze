@@ -11,53 +11,77 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
 
     private String _TimerName; // 用户指定的timerId(用户指定的,或"@"+Base64编码的自动分配ID)
     private String _HandleName; // 用户实现Zeze.Component.TimerHandle接口的完整类名
-    private final Zeze.Transaction.DynamicBean _TimerObj;
-    private static final Zeze.Transaction.DynamicField dynamicField_TimerObj
-            = Zeze.Transaction.DynamicField.declare(3, BTimer::getSpecialTypeIdFromBean_3, BTimer::createBeanFromSpecialTypeId_3);
+    private final Zeze.Builtin.Timer.BTimer.DynamicBean_TimerObj _TimerObj;
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BCronTimer = -6995089347718168392L;
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BSimpleTimer = 1832177636612857692L;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_TimerObj() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_TimerObj);
+    public static final class DynamicBean_TimerObj extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_TimerObj() {
+            super(3);
+        }
+
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == -6995089347718168392L)
+                return -6995089347718168392L; // Zeze.Builtin.Timer.BCronTimer
+            if (_t_ == 1832177636612857692L)
+                return 1832177636612857692L; // Zeze.Builtin.Timer.BSimpleTimer
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@Zeze.Builtin.Timer.BTimer:TimerObj:" + _t_);
+        }
+
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == -6995089347718168392L)
+                return new Zeze.Builtin.Timer.BCronTimer();
+            if (_t_ == 1832177636612857692L)
+                return new Zeze.Builtin.Timer.BSimpleTimer();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_TimerObj createEmpty() {
+            return new DynamicBean_TimerObj();
+        }
+
+        @Override
+        public DynamicBean_TimerObj copy() {
+            return (DynamicBean_TimerObj)super.copy();
+        }
     }
 
-    public static long getSpecialTypeIdFromBean_3(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == -6995089347718168392L)
-            return -6995089347718168392L; // Zeze.Builtin.Timer.BCronTimer
-        if (_t_ == 1832177636612857692L)
-            return 1832177636612857692L; // Zeze.Builtin.Timer.BSimpleTimer
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@Zeze.Builtin.Timer.BTimer:TimerObj:" + _t_);
-    }
+    private final Zeze.Builtin.Timer.BTimer.DynamicBean_CustomData _CustomData;
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_3(long _t_) {
-        if (_t_ == -6995089347718168392L)
-            return new Zeze.Builtin.Timer.BCronTimer();
-        if (_t_ == 1832177636612857692L)
-            return new Zeze.Builtin.Timer.BSimpleTimer();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
-    }
+    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_CustomData() {
+            super(4);
+        }
 
-    private final Zeze.Transaction.DynamicBean _CustomData;
-    private static final Zeze.Transaction.DynamicField dynamicField_CustomData
-            = Zeze.Transaction.DynamicField.declare(4, Zeze.Component.Timer::getSpecialTypeIdFromBean, Zeze.Component.Timer::createBeanFromSpecialTypeId);
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_CustomData() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_CustomData);
-    }
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
+        }
 
-    public static long getSpecialTypeIdFromBean_4(Zeze.Transaction.Bean _b_) {
-        return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        protected DynamicBean_CustomData createEmpty() {
+            return new DynamicBean_CustomData();
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_4(long _t_) {
-        return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
+        @Override
+        public DynamicBean_CustomData copy() {
+            return (DynamicBean_CustomData)super.copy();
+        }
     }
 
     private long _ConcurrentFireSerialNo; // 触发定时器后自增的序列号, 用来避免并发timer触发
@@ -133,7 +157,7 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_HandleName, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getTimerObj() {
+    public Zeze.Builtin.Timer.BTimer.DynamicBean_TimerObj getTimerObj() {
         return _TimerObj;
     }
 
@@ -168,7 +192,7 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         return (Zeze.Builtin.Timer.BSimpleTimer)_TimerObj.getBean();
     }
 
-    public Zeze.Transaction.DynamicBean getCustomData() {
+    public Zeze.Builtin.Timer.BTimer.DynamicBean_CustomData getCustomData() {
         return _CustomData;
     }
 
@@ -201,8 +225,8 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
     public BTimer() {
         _TimerName = "";
         _HandleName = "";
-        _TimerObj = newDynamicBean_TimerObj();
-        _CustomData = newDynamicBean_CustomData();
+        _TimerObj = new DynamicBean_TimerObj();
+        _CustomData = new DynamicBean_CustomData();
     }
 
     @SuppressWarnings("deprecation")
@@ -213,8 +237,8 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         if (_HandleName_ == null)
             _HandleName_ = "";
         _HandleName = _HandleName_;
-        _TimerObj = newDynamicBean_TimerObj();
-        _CustomData = newDynamicBean_CustomData();
+        _TimerObj = new DynamicBean_TimerObj();
+        _CustomData = new DynamicBean_CustomData();
         _ConcurrentFireSerialNo = _ConcurrentFireSerialNo_;
     }
 

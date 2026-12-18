@@ -64,10 +64,10 @@ public class TestDynamicBeanElementLogKey {
 		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
 			var bv = new BValue();
 			var list = bv.getList43();
-			var e1 = BValue.newDynamicBean_List43();
+			var e1 = new BValue.DynamicBean_list43();
 			e1.setBean(simple(1));
 			list.add(e1);
-			var e2 = BValue.newDynamicBean_List43();
+			var e2 = new BValue.DynamicBean_list43();
 			e2.setBean(simple(2));
 			list.add(e2);
 			requireNonNull(table1).put(key, bv);

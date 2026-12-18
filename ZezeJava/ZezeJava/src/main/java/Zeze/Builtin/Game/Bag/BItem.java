@@ -11,20 +11,32 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     private int _Id;
     private int _Number;
-    private final Zeze.Transaction.DynamicBean _Item;
-    private static final Zeze.Transaction.DynamicField dynamicField_Item
-            = Zeze.Transaction.DynamicField.declare(3, Zeze.Game.Bag::getSpecialTypeIdFromBean, Zeze.Game.Bag::createBeanFromSpecialTypeId);
+    private final Zeze.Builtin.Game.Bag.BItem.DynamicBean_Item _Item;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Item() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Item);
-    }
+    public static final class DynamicBean_Item extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_Item() {
+            super(3);
+        }
 
-    public static long getSpecialTypeIdFromBean_3(Zeze.Transaction.Bean _b_) {
-        return Zeze.Game.Bag.getSpecialTypeIdFromBean(_b_);
-    }
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            return Zeze.Game.Bag.getSpecialTypeIdFromBean(_b_);
+        }
 
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_3(long _t_) {
-        return Zeze.Game.Bag.createBeanFromSpecialTypeId(_t_);
+        @Override
+        public Zeze.Transaction.Bean toBean(long _t_) {
+            return Zeze.Game.Bag.createBeanFromSpecialTypeId(_t_);
+        }
+
+        @Override
+        protected DynamicBean_Item createEmpty() {
+            return new DynamicBean_Item();
+        }
+
+        @Override
+        public DynamicBean_Item copy() {
+            return (DynamicBean_Item)super.copy();
+        }
     }
 
     private transient @Nullable Object __zeze_map_key__;
@@ -92,7 +104,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_Number, _v_));
     }
 
-    public Zeze.Transaction.DynamicBean getItem() {
+    public Zeze.Builtin.Game.Bag.BItem.DynamicBean_Item getItem() {
         return _Item;
     }
 
@@ -103,14 +115,14 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     @SuppressWarnings("deprecation")
     public BItem() {
-        _Item = newDynamicBean_Item();
+        _Item = new DynamicBean_Item();
     }
 
     @SuppressWarnings("deprecation")
     public BItem(int _Id_, int _Number_) {
         _Id = _Id_;
         _Number = _Number_;
-        _Item = newDynamicBean_Item();
+        _Item = new DynamicBean_Item();
     }
 
     @Override

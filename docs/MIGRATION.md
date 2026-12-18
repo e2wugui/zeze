@@ -163,7 +163,7 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 | `bean.followerApply(LogBean.decode(0, bb))` | `bean.applyDelta(bb)` |
 | `coll.followerApply(decodedLog)` | `coll.applyDelta(bb)`，已知复合字段从 `applyDeltaField` 调用 `coll.applyDelta(tag, bb)` 校验 BEAN 类型 |
 | `new CollOne<>(value, LogOneMeta.get(V.class))` | `new CollOne<>(value, V::new)` |
-| `DynamicField.declare(Host.class, TYPEID, 1, get, create, ...)` | `DynamicField.declare(1, get, create)` |
+| `DynamicField.declare(...)` / `BValue.newDynamicBean_Xxx()` / `List2Meta.createDynamic` 等 | 已移除；每个动态字段生成具体子类 `BValue.DynamicBean_<var>`（继承抽象基类 `DynamicBean`），直接 `new BValue.DynamicBean_<var>()`，容器统一走 `List2Meta.get` / `Map2Meta.get` / `SortedMap2Meta.get` / `GTable2.getFactory` |
 | `LogIntValue` / `LogDynamicValue` / `LogOneValue` 等 | 直接使用合并后的 `LogInt` / `LogDynamic` / `LogOne` 等 |
 
 手写 `Bean` 子类若参与增量回放，需覆写 `applyDeltaField(int varId, int tag, IByteBuffer bb)`（未知字段交由 `super.applyDeltaField` 返回 `false`，由 `Bean.applyDelta` 自动跳过）。

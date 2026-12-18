@@ -9,39 +9,52 @@ import org.jspecify.annotations.Nullable;
 public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
     public static final long TYPEID = 5260758296393585156L;
 
-    private final Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> _Amounts;
-    private static final Zeze.Transaction.DynamicField dynamicField_Amounts
-            = Zeze.Transaction.DynamicField.declare(2, Line::getSpecialTypeIdFromBean_2, Line::createBeanFromSpecialTypeId_2);
-    private static final Zeze.Transaction.Collections.List2Meta<Zeze.Transaction.DynamicBean> meta1_Amounts
-            = Zeze.Transaction.Collections.List2Meta.createDynamic(dynamicField_Amounts);
+    private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.Line.DynamicBean_Amounts> _Amounts;
 
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Amounts() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Amounts);
+    public static final class DynamicBean_Amounts extends Zeze.Transaction.DynamicBean {
+        public DynamicBean_Amounts() {
+            super(2);
+        }
+
+        @Override
+        public long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return Zeze.Transaction.EmptyBean.TYPEID;
+            if (_t_ == 5587247785002748608L)
+                return 7L; // dynamicred.Demo.Amount
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Line:Amounts:" + _t_);
+        }
+
+        @Override
+        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == 7L)
+                return new dynamicred.Demo.Amount();
+            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
+                return new Zeze.Transaction.EmptyBean();
+            return null;
+        }
+
+        @Override
+        protected DynamicBean_Amounts createEmpty() {
+            return new DynamicBean_Amounts();
+        }
+
+        @Override
+        public DynamicBean_Amounts copy() {
+            return (DynamicBean_Amounts)super.copy();
+        }
     }
 
-    public static long getSpecialTypeIdFromBean_2(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return Zeze.Transaction.EmptyBean.TYPEID;
-        if (_t_ == 5587247785002748608L)
-            return 7L; // dynamicred.Demo.Amount
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Line:Amounts:" + _t_);
-    }
+    private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.Line.DynamicBean_Amounts> meta1_Amounts
+            = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.Line.DynamicBean_Amounts.class);
 
-    public static Zeze.Transaction.@Nullable Bean createBeanFromSpecialTypeId_2(long _t_) {
-        if (_t_ == 7L)
-            return new dynamicred.Demo.Amount();
-        if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-            return new Zeze.Transaction.EmptyBean();
-        return null;
-    }
-
-    public Zeze.Transaction.Collections.PList2<Zeze.Transaction.DynamicBean> getAmounts() {
+    public Zeze.Transaction.Collections.PList2<dynamicred.Demo.Line.DynamicBean_Amounts> getAmounts() {
         return _Amounts;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getAmountsReadOnly() {
+    public Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.Line.DynamicBean_Amounts, Zeze.Transaction.DynamicBeanReadOnly> getAmountsReadOnly() {
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Amounts);
     }
 
@@ -181,7 +194,7 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
                 for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--) {
-                    var _e_ = Line.newDynamicBean_Amounts();
+                    var _e_ = new dynamicred.Demo.Line.DynamicBean_Amounts();
                     _o_.ReadDynamic(_e_, _t_);
                     _x_.add(_e_);
                 }
@@ -237,7 +250,7 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
-        Zeze.Serialize.Helper.decodeJsonList(_Amounts, Zeze.Transaction.DynamicBean.class, _r_.getString(_pn_ + "Amounts"));
+        Zeze.Serialize.Helper.decodeJsonList(_Amounts, dynamicred.Demo.Line.DynamicBean_Amounts.class, _r_.getString(_pn_ + "Amounts"));
     }
 
     @Override

@@ -23,6 +23,13 @@ namespace Zeze.Gen.java
             return visitor.nameOmitted;
         }
 
+        public static string GetReadOnlyName(Type type)
+        {
+            return type is TypeDynamic
+                ? "Zeze.Transaction.DynamicBeanReadOnly"
+                : BoxingName.GetBoxingName(type) + "ReadOnly";
+        }
+
         public virtual void Visit(TypeBool type)
         {
             name = "boolean";
@@ -118,7 +125,7 @@ namespace Zeze.Gen.java
 
         public virtual void Visit(TypeDynamic type)
         {
-            name = "Zeze.Transaction.DynamicBean";
+            name = ((Bean)type.Variable.Bean).FullName + ".DynamicBean_" + type.Variable.Name;
         }
 
         public void Visit(TypeQuaternion type)
@@ -164,7 +171,7 @@ namespace Zeze.Gen.java
 
             nameRaw = "Zeze.Transaction.GTable.GTable";
             var name12 = type.ValueType.IsNormalBean ? '2' : '1';
-            var valueReadOnly = type.ValueType.IsNormalBean ? $", {value}ReadOnly" : "";
+            var valueReadOnly = type.ValueType.IsNormalBean ? $", {GetReadOnlyName(type.ValueType)}" : "";
             nameOmitted = nameRaw + name12;
             name = nameOmitted + '<' + rowKey + ", " + colKey + ", " + value + valueReadOnly + ">";
         }

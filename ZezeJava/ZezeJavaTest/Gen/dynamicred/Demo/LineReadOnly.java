@@ -18,5 +18,5 @@ public interface LineReadOnly {
     boolean isManaged();
     java.util.ArrayList<Zeze.Transaction.VariableMeta> variables();
 
-    Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getAmountsReadOnly();
+    Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.Line.DynamicBean_Amounts, Zeze.Transaction.DynamicBeanReadOnly> getAmountsReadOnly();
 }

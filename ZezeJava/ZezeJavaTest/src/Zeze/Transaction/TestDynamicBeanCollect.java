@@ -133,7 +133,7 @@ public class TestDynamicBeanCollect {
 			var bb = ByteBuffer.Allocate();
 			Assertions.assertNotNull(collector.dynamicLog);
 			collector.dynamicLog.encode(bb);
-			var follower = BValue.newDynamicBean_Dynamic14();
+			var follower = new BValue.DynamicBean_dynamic14();
 			follower.setBean(new demo.Bean1());
 			follower.applyDelta(ByteBuffer.Wrap(bb.getBytes(0, bb.size())));
 			Assertions.assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Bean1, follower.getTypeId());
@@ -177,7 +177,7 @@ public class TestDynamicBeanCollect {
 		var bb = ByteBuffer.Allocate();
 		dynamicLog.encode(bb);
 		// follower端当前是旧状态（Bean1），应用日志后必须得到setBean的新状态
-		var follower = BValue.newDynamicBean_Dynamic14();
+		var follower = new BValue.DynamicBean_dynamic14();
 		follower.setBean(new demo.Bean1());
 		follower.applyDelta(ByteBuffer.Wrap(bb.getBytes(0, bb.size())));
 		Assertions.assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Module1_BSimple, follower.getTypeId(),

@@ -174,7 +174,7 @@ public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 			var bmapMeta = Map1Meta.get(colClass, valClass);
 			var pmapMeta = Map2Meta.createRowMeta(rowClass,
 				(Class<BeanMap1<C, V>>)(Class<?>)BeanMap1.class,
-				() -> new BeanMap1<>(bmapMeta), null, row -> {
+				() -> new BeanMap1<>(bmapMeta), row -> {
 					if (row.getPMap1().getMeta() != bmapMeta)
 						throw new IllegalArgumentException("GTable1 row Meta does not match the target table");
 				});

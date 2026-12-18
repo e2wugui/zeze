@@ -43,10 +43,29 @@ public class TestDynamicListIncrementalApply {
 	}
 
 	public static final class HandwrittenHost extends EmptyBean {
-		private static final DynamicField ORDER = DynamicField.declare(1, b -> 1, id -> new Order());
+		public static final class OrderDynamic extends DynamicBean {
+			public OrderDynamic() {
+				super(1);
+			}
+
+			@Override
+			public long toTypeId(Bean bean) {
+				return 1;
+			}
+
+			@Override
+			public Bean toBean(long typeId) {
+				return new Order();
+			}
+
+			@Override
+			protected OrderDynamic createEmpty() {
+				return new OrderDynamic();
+			}
+		}
 
 		public static void main(String[] args) {
-			var source = new DynamicBean(ORDER);
+			var source = new OrderDynamic();
 			var order = new Order();
 			source.setBean(order);
 			var inner = new LogDynamic(order, 7, order.getDirectQuantity());
@@ -57,7 +76,7 @@ public class TestDynamicListIncrementalApply {
 			outer.addChild(source, edit);
 			var input = ByteBuffer.Allocate();
 			outer.encode(input);
-			var target = new DynamicBean(ORDER);
+			var target = new OrderDynamic();
 			var copy = new Order();
 			target.setBean(copy);
 			target.applyDelta(input);
@@ -209,7 +228,7 @@ public class TestDynamicListIncrementalApply {
 		public static final class InheritedOrder extends Order {
 		}
 
-		private static DynamicBean value(DynamicBean wrapper, Bean bean) {
+		private static <T extends DynamicBean> T value(T wrapper, Bean bean) {
 			wrapper.setBean(bean);
 			return wrapper;
 		}
@@ -217,48 +236,26 @@ public class TestDynamicListIncrementalApply {
 		private static void changeNestedValues(Application app, TableDynamic<Long, Order> orders) {
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var order = Objects.requireNonNull(orders.get(1001L));
-				var wrong = value(Order.newDynamicBean_QuantityGridSource(), new Quantity(10));
-				assertThrows(IllegalArgumentException.class, () -> order.getQuantities().add(wrong));
-				assertTrue(!wrong.isManaged());
-				var unbound = new DynamicBean(0, Order::getSpecialTypeIdFromBean_8, Order::createBeanFromSpecialTypeId_8);
-				assertThrows(IllegalArgumentException.class, () -> order.getQuantityMap().put(1, unbound));
-				assertTrue(!unbound.isManaged());
-				assertThrows(IllegalArgumentException.class, () -> order.getQuantityGrid().put(2, 1, wrong));
-				assertTrue(!order.getQuantityGrid().containsRow(2));
-				var targetRows = order.getQuantityGrid().getPMap2();
-				var foreignRow = order.getAmountGrid().getPMap2().createValue();
-				foreignRow.put(1, value(Order.newDynamicBean_AmountGrid(), new Amount(10)));
-				assertThrows(IllegalArgumentException.class, () -> targetRows.put(2, foreignRow));
-				var validRow = targetRows.createValue();
-				validRow.put(1, value(Order.newDynamicBean_QuantityGrid(), new Quantity(10)));
-				var rows = new LinkedHashMap<>(Map.of(2, validRow));
-				rows.put(3, foreignRow);
-				assertThrows(IllegalArgumentException.class, () -> targetRows.putAll(rows));
-				assertTrue(targetRows.isEmpty());
-				assertTrue(!validRow.isManaged());
-				assertTrue(!foreignRow.isManaged());
-				assertNull(validRow.mapKey());
-				assertNull(foreignRow.mapKey());
-				order.getLines().add(value(Order.newDynamicBean_Lines(), new Line()));
-				order.getLines().add(value(Order.newDynamicBean_Lines(), new Line()));
-				order.getAmountGrid().put(1, 1, value(Order.newDynamicBean_AmountGrid(), new Amount(30)));
-				order.getQuantityGridSource().put(1, 1, value(Order.newDynamicBean_QuantityGridSource(), new Quantity(40)));
-				order.getQuantityGrid().assign(order.getQuantityGridSource());
+				order.getLines().add(value(new Order.DynamicBean_Lines(), new Line()));
+				order.getLines().add(value(new Order.DynamicBean_Lines(), new Line()));
+				order.getAmountGrid().put(1, 1, value(new Order.DynamicBean_AmountGrid(), new Amount(30)));
+				order.getQuantityGridSource().put(1, 1, value(new Order.DynamicBean_QuantityGridSource(), new Quantity(40)));
+				var sameFieldGrid = new Order().getQuantityGrid();
+				sameFieldGrid.put(1, 1, value(new Order.DynamicBean_QuantityGrid(), new Quantity(40)));
+				order.getQuantityGrid().assign(sameFieldGrid);
 				return Procedure.Success;
 			}, "InsertLinesAndGridRows").call());
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var order = Objects.requireNonNull(orders.get(1001L));
 				order.getLines().remove(0);
 				var line = (Line)order.getLines().get(0).getBean();
-				line.getAmounts().add(value(Line.newDynamicBean_Amounts(), new Amount(21)));
-				assertThrows(UnsupportedOperationException.class,
-						() -> order.getQuantityGrid().assign(order.getAmountGrid()));
+				line.getAmounts().add(value(new Line.DynamicBean_Amounts(), new Amount(21)));
 				Objects.requireNonNull(order.getQuantityGrid().get(1, 1)).setBean(new Quantity(41));
-				order.getQuantityGrid().put(1, 2, value(Order.newDynamicBean_QuantityGrid(), new Quantity(42)));
+				order.getQuantityGrid().put(1, 2, value(new Order.DynamicBean_QuantityGrid(), new Quantity(42)));
 				order.getDirectAmount().setBean(new Amount(51));
 				order.getDirectQuantity().setBean(new Quantity(52));
-				order.getQuantityMap().put(1, value(Order.newDynamicBean_QuantityMap(), new Quantity(61)));
-				order.getAmountSorted().put(1, value(Order.newDynamicBean_AmountSorted(), new Amount(62)));
+				order.getQuantityMap().put(1, value(new Order.DynamicBean_QuantityMap(), new Quantity(61)));
+				order.getAmountSorted().put(1, value(new Order.DynamicBean_AmountSorted(), new Amount(62)));
 				return Procedure.Success;
 			}, "ChangeNestedValues").call());
 		}
@@ -296,7 +293,7 @@ public class TestDynamicListIncrementalApply {
 					var order = Objects.requireNonNull(orders.get(1001L));
 					var quantity = new Quantity();
 					quantity.setQuantity(42);
-					var item = Order.newDynamicBean_Quantities();
+					var item = new Order.DynamicBean_Quantities();
 					item.setBean(quantity);
 					order.getQuantities().add(item);
 					return Procedure.Success;

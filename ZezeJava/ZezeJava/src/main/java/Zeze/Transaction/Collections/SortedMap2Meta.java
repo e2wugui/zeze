@@ -5,8 +5,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicBean;
-import Zeze.Transaction.DynamicField;
 import Zeze.Util.Reflect;
 
 /** PSortedMap2 的元数据，键有序，支持受管 Bean 的原位修改。 */
@@ -22,17 +20,6 @@ public final class SortedMap2Meta<K extends Comparable<K>, V extends Bean> exten
 		super(keyClass, valueClass, Reflect.supplierMH.bindTo(valueCtor));
 	}
 
-	private SortedMap2Meta(Class<K> keyClass, DynamicField field) {
-		super(keyClass, field);
-	}
-
-	public static <K extends Comparable<K>> SortedMap2Meta<K, DynamicBean> createDynamic(Class<K> keyClass, DynamicField field) {
-		Objects.requireNonNull(field, "field");
-		var keyType = Reflect.boxedClass(keyClass);
-		checkNonBeanKey("LogSortedMap2:", keyType);
-		return new SortedMap2Meta<>(keyType, field);
-	}
-
 	public static <K extends Comparable<K>, V extends Bean> SortedMap2Meta<K, V> get(
 			Class<K> keyClass, Class<V> valueClass) {
 		var keyType = Reflect.boxedClass(keyClass);
@@ -43,8 +30,7 @@ public final class SortedMap2Meta<K extends Comparable<K>, V extends Bean> exten
 		var meta = map.get(valueClass);
 		if (meta == null) {
 			meta = map.computeIfAbsent(valueClass, ignored -> {
-				Meta1.checkConcreteBeanValue("PSortedMap2 (LogSortedMap2)",
-					"use createDynamic(keyClass, dynamicField)", valueClass);
+				Meta1.checkConcreteBeanValue("PSortedMap2 (LogSortedMap2)", valueClass);
 				return new SortedMap2Meta<>(keyType, valueClass);
 			});
 		}
@@ -57,7 +43,7 @@ public final class SortedMap2Meta<K extends Comparable<K>, V extends Bean> exten
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
 		checkNonBeanKey("PSortedMap2 (LogSortedMap2)", keyType);
-		Meta1.checkNotDynamicBean("PSortedMap2 (LogSortedMap2)", "use createDynamic(keyClass, dynamicField)", valueClass);
+		Meta1.checkNotDynamicBean("PSortedMap2 (LogSortedMap2)", valueClass);
 		return new SortedMap2Meta<>(keyType, valueClass, valueCtor);
 	}
 }

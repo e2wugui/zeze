@@ -19,7 +19,7 @@ public interface BDepartmentRootReadOnly {
     java.util.ArrayList<Zeze.Transaction.VariableMeta> variables();
 
     String getRoot();
-    Zeze.Transaction.Collections.PMap2ReadOnly<String, Zeze.Transaction.DynamicBean, Zeze.Transaction.DynamicBeanReadOnly> getManagersReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentRoot.DynamicBean_Managers, Zeze.Transaction.DynamicBeanReadOnly> getManagersReadOnly();
     long getNextDepartmentId();
     Zeze.Transaction.Collections.PMap1ReadOnly<String, Long> getChildrenReadOnly();
     Zeze.Transaction.DynamicBeanReadOnly getDataReadOnly();

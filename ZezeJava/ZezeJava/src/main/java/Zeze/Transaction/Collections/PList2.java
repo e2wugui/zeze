@@ -8,7 +8,6 @@ import java.util.function.UnaryOperator;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicField;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.Log;
 import Zeze.Transaction.Record;
@@ -47,7 +46,6 @@ public class PList2<V extends Bean> extends PList<V> {
 		//noinspection ConstantValue
 		if (item == null)
 			throw new IllegalArgumentException("null item");
-		DynamicField.checkValueOwner(meta.dynamicField, item);
 
 		if (isManaged()) {
 			// 先校验写权限，避免失败时把输入留在受管状态。
@@ -92,7 +90,6 @@ public class PList2<V extends Bean> extends PList<V> {
 		//noinspection ConstantValue
 		if (item == null)
 			throw new IllegalArgumentException("null item");
-		DynamicField.checkValueOwner(meta.dynamicField, item);
 
 		if (isManaged()) {
 			// 挂接不会随事务回滚，须先校验索引。
@@ -114,7 +111,6 @@ public class PList2<V extends Bean> extends PList<V> {
 		//noinspection ConstantValue
 		if (item == null)
 			throw new IllegalArgumentException("null item");
-		DynamicField.checkValueOwner(meta.dynamicField, item);
 
 		if (isManaged()) {
 			// 先校验插入索引，避免越界时改动 Bean 的归属。
@@ -155,7 +151,6 @@ public class PList2<V extends Bean> extends PList<V> {
 				//noinspection ConstantValue
 				if (v == null)
 					throw new IllegalArgumentException("null item");
-				DynamicField.checkValueOwner(meta.dynamicField, v);
 				// 已受管项在挂接阶段由 initRootInfoWithRedo 拒绝并中止事务。
 			}
 			//noinspection unchecked
@@ -168,7 +163,6 @@ public class PList2<V extends Bean> extends PList<V> {
 			//noinspection ConstantValue
 			if (v == null)
 				throw new IllegalArgumentException("null item");
-			DynamicField.checkValueOwner(meta.dynamicField, v);
 		}
 		list = list.plusAll(items);
 		return true;
@@ -210,7 +204,6 @@ public class PList2<V extends Bean> extends PList<V> {
 				if (newV == null)
 					throw new IllegalStateException("null item");
 				// 已受管项在挂接阶段由 initRootInfoWithRedo 拒绝并中止事务。
-				DynamicField.checkValueOwner(meta.dynamicField, newV);
 				tmpList.add(newV);
 			}
 			//noinspection unchecked
@@ -229,7 +222,6 @@ public class PList2<V extends Bean> extends PList<V> {
 				//noinspection ConstantValue
 				if (v == null)
 					throw new IllegalStateException("null item");
-				DynamicField.checkValueOwner(meta.dynamicField, v);
 				tmpList.add(v);
 			}
 			list = Persistents.<V>vector().plusAll(tmpList);
@@ -285,15 +277,13 @@ public class PList2<V extends Bean> extends PList<V> {
 
 	@Override
 	public PList2<V> copy() {
-		return copy(meta);
-	}
-
-	private PList2<V> copy(List2Meta<V> targetMeta) {
 		// 深拷贝值，避免副本继续引用原记录的受管 Bean。
-		var copy = new PList2<>(targetMeta);
+		var copy = new PList2<>(meta);
 		var newList = Persistents.<V>vector();
-		for (var v : getList())
-			newList = newList.plus(DynamicField.copyValue(targetMeta.dynamicField, v));
+		for (var v : getList()) {
+			//noinspection unchecked
+			newList = newList.plus((V)v.copy());
+		}
 		copy.list = newList;
 		return copy;
 	}
@@ -302,8 +292,8 @@ public class PList2<V extends Bean> extends PList<V> {
 	public void assign(PList2<V> plist) {
 		if (this == plist)
 			return; // 避免自赋值先 clear 导致原内容丢失
-		// 使用目标映射校验和复制，成功后才清空。
-		var copy = meta.dynamicField != null ? plist.copy(meta) : plist.copy();
+		// 先拷贝全部元素，成功后才清空。
+		var copy = plist.copy();
 		clear();
 		addAll(copy);
 	}

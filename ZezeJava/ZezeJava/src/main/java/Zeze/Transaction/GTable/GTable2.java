@@ -6,7 +6,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicField;
 import Zeze.Transaction.Collections.Map2Meta;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Record;
@@ -34,10 +33,8 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 				fm1 = new Json.FieldMeta(0x3c, 0, "PMap2", BeanMap2.class, this::get,
 					Json.ClassMeta.getKeyReaderOrFallback(Json.instance, pmapMeta.keyClass, "GTable2 row key"),
 					dummyField);
-				// 动态值由内层 Map 的字段工厂创建。
 				fm2 = new Json.FieldMeta(0x3c, 0, "BeanMap2", bmapMeta.valueClass,
-					bmapMeta.valueClass == Zeze.Transaction.DynamicBean.class
-						? null : Json.ClassMeta.getDefCtor(bmapMeta.valueClass),
+					Json.ClassMeta.getDefCtor(bmapMeta.valueClass),
 					Json.ClassMeta.getKeyReaderOrFallback(Json.instance, bmapMeta.keyClass, "GTable2 column key"),
 					dummyField);
 			} catch (ReflectiveOperationException e) {
@@ -167,33 +164,22 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 		Class<R> rowClass, Class<C> colClass, Class<V> valClass) {
 		checkNonBeanDimension("row", rowClass);
 		checkNonBeanDimension("column", colClass);
-		if (valClass == Zeze.Transaction.DynamicBean.class)
-			throw new IllegalArgumentException(
-				"GTable2 does not support DynamicBean value via this overload (no default constructor),"
-					+ " use getFactory(rowClass, colClass, dynamicField): " + valClass.getName());
 		var rowType = Reflect.boxedClass(rowClass);
 		var colType = Reflect.boxedClass(colClass);
 		var map = factories.computeIfAbsent(rowType, __ -> new ConcurrentHashMap<>())
 			.computeIfAbsent(colType, __ -> new ConcurrentHashMap<>());
 		var factory = map.get(valClass);
 		if (factory == null) {
-			factory = map.computeIfAbsent(valClass, __ -> createFactory(rowType, Map2Meta.get(colType, valClass), null));
+			factory = map.computeIfAbsent(valClass, __ -> createFactory(rowType, Map2Meta.get(colType, valClass)));
 		}
 		return (Factory<R, C, V, VReadOnly>)factory;
 	}
 
-	public static <R, C, VReadOnly> Factory<R, C, Zeze.Transaction.DynamicBean, VReadOnly> getFactory(
-		Class<R> rowClass, Class<C> colClass, DynamicField field) {
-		checkNonBeanDimension("row", rowClass);
-		checkNonBeanDimension("column", colClass);
-		return createFactory(Reflect.boxedClass(rowClass), Map2Meta.createDynamic(Reflect.boxedClass(colClass), field), field);
-	}
-
 	private static <R, C, V extends Bean, VReadOnly> Factory<R, C, V, VReadOnly> createFactory(
-		Class<R> rowClass, Map2Meta<C, V> bmapMeta, @Nullable DynamicField field) {
+		Class<R> rowClass, Map2Meta<C, V> bmapMeta) {
 		var pmapMeta = Map2Meta.createRowMeta(rowClass,
 			(Class<BeanMap2<C, V, VReadOnly>>)(Class<?>)BeanMap2.class,
-			() -> new BeanMap2<>(bmapMeta), field, row -> {
+			() -> new BeanMap2<>(bmapMeta), row -> {
 				if (row.getPMap2().getMeta() != bmapMeta)
 					throw new IllegalArgumentException("GTable2 row Meta does not match the target table");
 			});
