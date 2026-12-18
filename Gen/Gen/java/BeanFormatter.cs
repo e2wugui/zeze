@@ -158,7 +158,7 @@ namespace Zeze.Gen.java
             }
         }
 
-        private void GenDynamicSpecialMethod(StreamWriter sw, string prefix, Variable var, TypeDynamic type)
+        private void GenDynamicBeanClass(StreamWriter sw, string prefix, Variable var, TypeDynamic type)
         {
             if (var.VariableType is TypeDynamic)
             {
@@ -175,52 +175,7 @@ namespace Zeze.Gen.java
             sw.WriteLine($"{inner}    super({var.Id});");
             sw.WriteLine($"{inner}}}");
             sw.WriteLine();
-            sw.WriteLine($"{inner}@Override");
-            sw.WriteLine($"{inner}public long toTypeId(Zeze.Transaction.Bean _b_) {{");
-            if (string.IsNullOrEmpty(type.DynamicParams.GetSpecialTypeIdFromBean))
-            {
-                // 根据配置的实际类型生成switch。
-                sw.WriteLine($"{inner}    var _t_ = _b_.typeId();");
-                sw.WriteLine($"{inner}    if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)");
-                sw.WriteLine($"{inner}        return Zeze.Transaction.EmptyBean.TYPEID;");
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{inner}    if (_t_ == {real.Value.TypeId}L)");
-                    sw.WriteLine($"{inner}        return {real.Key}L; // {real.Value.FullName}");
-                }
-                sw.WriteLine($"{inner}    throw new UnsupportedOperationException(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullName}:{var.Name}:\" + _t_);");
-            }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{inner}    return {type.DynamicParams.GetSpecialTypeIdFromBean.Replace("::", ".")}(_b_);");
-            }
-            sw.WriteLine($"{inner}}}");
-            sw.WriteLine();
-            sw.WriteLine($"{inner}@Override");
-            // 兜底 return null 只存在于按配置生成 switch 的变体；转发变体的可空性跟随目标方法自身契约。
-            var factoryReturn = string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)
-                ? "Zeze.Transaction.@Nullable Bean"
-                : "Zeze.Transaction.Bean";
-            sw.WriteLine($"{inner}public {factoryReturn} toBean(long _t_) {{");
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId))
-            {
-                // 根据配置的实际类型生成switch。
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{inner}    if (_t_ == {real.Key}L)");
-                    sw.WriteLine($"{inner}        return new {real.Value.FullName}();");
-                }
-                sw.WriteLine($"{inner}    if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)");
-                sw.WriteLine($"{inner}        return new Zeze.Transaction.EmptyBean();");
-                sw.WriteLine($"{inner}    return null;");
-            }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{inner}    return {type.DynamicParams.CreateBeanFromSpecialTypeId.Replace("::", ".")}(_t_);");
-            }
-            sw.WriteLine($"{inner}}}");
+            DynamicMapping.Write(sw, inner, type, isData: false);
             sw.WriteLine();
             sw.WriteLine($"{inner}@Override");
             sw.WriteLine($"{inner}protected DynamicBean_{var.Name} createEmpty() {{");
@@ -286,37 +241,13 @@ namespace Zeze.Gen.java
                 else
                     sw.WriteLine($"    private {final}{TypeName.GetName(vt)} {v.NamePrivate};{v.Comment}");
 
-                // ReadOnlyMap
-                /*
-                if (vt is TypeMap pmap)
-                {
-                    var key = TypeName.GetName(pmap.KeyType);
-                    var value = pmap.ValueType.IsNormalBean
-                        ? TypeName.GetName(pmap.ValueType) + "ReadOnly"
-                        : TypeName.GetName(pmap.ValueType);
-                    var readonlyTypeName = $"Zeze.Transaction.Collections.CollMapReadOnly<{key},{value},{TypeName.GetName(pmap.ValueType)}>";
-                    sw.WriteLine($"        private {readonlyTypeName} {v.NamePrivate}ReadOnly;");
-                }
-                */
-                addBlankLine = false;
-                var valueType = vt switch
-                {
-                    TypeMap map => map.ValueType,
-                    TypeSortedMap sorted => sorted.ValueType,
-                    TypeCollection coll => coll.ValueType,
-                    TypeGTable grid => grid.ValueType,
-                    _ => vt
-                };
-                if (valueType is TypeDynamic dynamicType)
-                {
-                    GenDynamicSpecialMethod(sw, "    ", v, dynamicType);
-                    if (vt is TypeCollection or TypeMap or TypeSortedMap or TypeGTable)
-                        GenCollectionMetaDefine(sw, "    ", v);
-                }
-                else if (vt is TypeCollection or TypeMap or TypeSortedMap or TypeGTable)
+                var dynamicType = DynamicMapping.GetType(vt);
+                if (dynamicType != null)
+                    GenDynamicBeanClass(sw, "    ", v, dynamicType);
+                bool collection = vt.IsCollection || vt is TypeGTable;
+                if (collection)
                     GenCollectionMetaDefine(sw, "    ", v);
-                else
-                    addBlankLine = true;
+                addBlankLine = dynamicType == null && !collection;
             }
             if (addBlankLine)
                 sw.WriteLine();

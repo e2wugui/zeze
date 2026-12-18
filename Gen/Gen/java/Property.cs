@@ -217,71 +217,24 @@ namespace Zeze.Gen.java
             }
         }
 
-        public void Visit(TypeList type)
-        {
-            sw.WriteLine(prefix + "public " + TypeName.GetName(type) + " " + var.Getter + " {");
-            sw.WriteLine(prefix + "    return " + var.NamePrivate + ";");
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
+        public void Visit(TypeList type) => WriteCollection(type);
+        public void Visit(TypeSet type) => WriteCollection(type);
+        public void Visit(TypeMap type) => WriteCollection(type);
+        public void Visit(TypeSortedMap type) => WriteCollection(type);
+        public void Visit(TypeGTable type) => WriteCollection(type);
 
-            var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? "PList2ReadOnly" : "PList1ReadOnly";
-            var tx = type.ValueType.IsNormalBean ? $"{t}<{v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"{t}<{v}>";
-            sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public Zeze.Transaction.Collections.{tx} {var.ReadOnlyGetter} {{");
-            sw.WriteLine($"{prefix}    return new Zeze.Transaction.Collections.{t}<>({var.NamePrivate});");
+        private void WriteCollection(Type type)
+        {
+            sw.WriteLine($"{prefix}public {TypeName.GetName(type)} {var.Getter} {{");
+            sw.WriteLine($"{prefix}    return {var.NamePrivate};");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
-        }
 
-        public void Visit(TypeSet type)
-        {
-            sw.WriteLine(prefix + "public " + TypeName.GetName(type) + " " + var.Getter + " {");
-            sw.WriteLine(prefix + "    return " + var.NamePrivate + ";");
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
-
-            var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = $"Zeze.Transaction.Collections.PSet1ReadOnly<{v}>";
+            var (name, raw) = TypeName.GetReadOnlyCollection(type);
+            var source = type is TypeGTable ? var.NamePrivate + ".getPMap2()" : var.NamePrivate;
             sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public {t} {var.ReadOnlyGetter} {{");
-            sw.WriteLine($"{prefix}    return new Zeze.Transaction.Collections.PSet1ReadOnly<>({var.NamePrivate});");
-            sw.WriteLine($"{prefix}}}");
-            sw.WriteLine();
-        }
-
-        public void Visit(TypeMap type)
-        {
-            sw.WriteLine(prefix + "public " + TypeName.GetName(type) + " " + var.Getter + " {");
-            sw.WriteLine(prefix + "    return " + var.NamePrivate + ";");
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
-
-            var k = BoxingName.GetBoxingName(type.KeyType);
-            var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? "PMap2ReadOnly" : "PMap1ReadOnly";
-            var tx = type.ValueType.IsNormalBean ? $"{t}<{k}, {v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"{t}<{k}, {v}>";
-            sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public Zeze.Transaction.Collections.{tx} {var.ReadOnlyGetter} {{");
-            sw.WriteLine($"{prefix}    return new Zeze.Transaction.Collections.{t}<>({var.NamePrivate});");
-            sw.WriteLine($"{prefix}}}");
-            sw.WriteLine();
-        }
-
-        public void Visit(TypeSortedMap type)
-        {
-            sw.WriteLine(prefix + "public " + TypeName.GetName(type) + " " + var.Getter + " {");
-            sw.WriteLine(prefix + "    return " + var.NamePrivate + ";");
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
-
-            var k = BoxingName.GetBoxingName(type.KeyType);
-            var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? "PSortedMap2ReadOnly" : "PSortedMap1ReadOnly";
-            var tx = type.ValueType.IsNormalBean ? $"{t}<{k}, {v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"{t}<{k}, {v}>";
-            sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public Zeze.Transaction.Collections.{tx} {var.ReadOnlyGetter} {{");
-            sw.WriteLine($"{prefix}    return new Zeze.Transaction.Collections.{t}<>({var.NamePrivate});");
+            sw.WriteLine($"{prefix}public {name} {var.ReadOnlyGetter} {{");
+            sw.WriteLine($"{prefix}    return new {raw}<>({source});");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
         }
@@ -298,7 +251,7 @@ namespace Zeze.Gen.java
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public {TypeName.GetName(type)}ReadOnly get{var.NameUpper1}ReadOnly() {{");
+            sw.WriteLine($"{prefix}public {TypeName.GetReadOnlyName(type)} get{var.NameUpper1}ReadOnly() {{");
             sw.WriteLine($"{prefix}    return {var.NamePrivate}.getValue();");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
@@ -356,7 +309,7 @@ namespace Zeze.Gen.java
             }
 
             sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public Zeze.Transaction.DynamicBeanReadOnly get{var.NameUpper1}ReadOnly() {{");
+            sw.WriteLine($"{prefix}public {TypeName.GetReadOnlyName(type)} get{var.NameUpper1}ReadOnly() {{");
             sw.WriteLine($"{prefix}    return {var.NamePrivate};");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
@@ -416,33 +369,6 @@ namespace Zeze.Gen.java
         public void Visit(TypeDecimal type)
         {
             WriteProperty(type, true);
-        }
-
-        public void Visit(TypeGTable type)
-        {
-            sw.WriteLine(prefix + "public " + TypeName.GetName(type) + " " + var.Getter + " {");
-            sw.WriteLine(prefix + "    return " + var.NamePrivate + ";");
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
-
-            string rowKey = BoxingName.GetBoxingName(type.RowKeyType);
-            string colKey = BoxingName.GetBoxingName(type.ColKeyType);
-            string value = BoxingName.GetBoxingName(type.ValueType);
-
-            var valueReadOnly = type.ValueType.IsNormalBean ? TypeName.GetReadOnlyName(type.ValueType) : "";
-            var beanMap = type.ValueType.IsNormalBean
-                ? $"Zeze.Transaction.GTable.BeanMap2<{colKey}, {value}, {valueReadOnly}>"
-                : $"Zeze.Transaction.GTable.BeanMap1<{colKey}, {value}>";
-            var beanMapReadOnly = type.ValueType.IsNormalBean
-                ? $"Zeze.Transaction.GTable.BeanMap2ReadOnly<{colKey}, {value}, {valueReadOnly}>"
-                : $"Zeze.Transaction.GTable.BeanMap1ReadOnly<{colKey}, {value}>";
-            var t = $"Zeze.Transaction.Collections.PMap2ReadOnly<{rowKey}, {beanMap}, {beanMapReadOnly}>";
-
-            sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public {t} {var.ReadOnlyGetter} {{");
-            sw.WriteLine($"{prefix}    return new Zeze.Transaction.Collections.PMap2ReadOnly<>({var.NamePrivate}.getPMap2());");
-            sw.WriteLine($"{prefix}}}");
-            sw.WriteLine();
         }
     }
 }

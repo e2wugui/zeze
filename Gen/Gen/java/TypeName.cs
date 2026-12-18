@@ -30,6 +30,33 @@ namespace Zeze.Gen.java
                 : BoxingName.GetBoxingName(type) + "ReadOnly";
         }
 
+        internal static (string Name, string Raw) GetReadOnlyCollection(Type type)
+        {
+            if (type is TypeGTable grid)
+            {
+                var row = BoxingName.GetBoxingName(grid.RowKeyType);
+                var col = BoxingName.GetBoxingName(grid.ColKeyType);
+                var value = BoxingName.GetBoxingName(grid.ValueType);
+                var bean = grid.ValueType.IsNormalBean;
+                var map = "Zeze.Transaction.GTable.BeanMap" + (bean ? "2" : "1");
+                var args = bean ? $"<{col}, {value}, {GetReadOnlyName(grid.ValueType)}>" : $"<{col}, {value}>";
+                const string outer = "Zeze.Transaction.Collections.PMap2ReadOnly";
+                return ($"{outer}<{row}, {map}{args}, {map}ReadOnly{args}>", outer);
+            }
+
+            var (keyType, valueType) = type switch
+            {
+                TypeMap map => (map.KeyType, map.ValueType),
+                TypeSortedMap sorted => (sorted.KeyType, sorted.ValueType),
+                TypeCollection coll => ((Type)null, coll.ValueType),
+                _ => throw new System.ArgumentException("Expected a collection", nameof(type))
+            };
+            var raw = GetNameOmitted(type) + "ReadOnly";
+            var key = keyType == null ? "" : BoxingName.GetBoxingName(keyType) + ", ";
+            var readOnly = valueType.IsNormalBean && type is not TypeSet ? ", " + GetReadOnlyName(valueType) : "";
+            return ($"{raw}<{key}{BoxingName.GetBoxingName(valueType)}{readOnly}>", raw);
+        }
+
         public virtual void Visit(TypeBool type)
         {
             name = "boolean";

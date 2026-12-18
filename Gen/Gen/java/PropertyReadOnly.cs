@@ -94,39 +94,20 @@ namespace Zeze.Gen.java
             WriteProperty(type);
         }
 
-        public void Visit(TypeList type)
-        {
-            var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? $"PList2ReadOnly<{v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"PList1ReadOnly<{v}>";
-            sw.WriteLine($"{prefix}Zeze.Transaction.Collections.{t} get{var.NameUpper1}ReadOnly();");
-        }
+        public void Visit(TypeList type) => WriteCollection(type);
+        public void Visit(TypeSet type) => WriteCollection(type);
+        public void Visit(TypeMap type) => WriteCollection(type);
+        public void Visit(TypeSortedMap type) => WriteCollection(type);
+        public void Visit(TypeGTable type) => WriteCollection(type);
 
-        public void Visit(TypeSet type)
+        private void WriteCollection(Type type)
         {
-            var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = $"Zeze.Transaction.Collections.PSet1ReadOnly<{v}>";
-            sw.WriteLine($"{prefix}{t} get{var.NameUpper1}ReadOnly();");
-        }
-
-        public void Visit(TypeMap type)
-        {
-            var k = BoxingName.GetBoxingName(type.KeyType);
-            var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? $"PMap2ReadOnly<{k}, {v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"PMap1ReadOnly<{k}, {v}>";
-            sw.WriteLine($"{prefix}Zeze.Transaction.Collections.{t} get{var.NameUpper1}ReadOnly();");
-        }
-
-        public void Visit(TypeSortedMap type)
-        {
-            var k = BoxingName.GetBoxingName(type.KeyType);
-            var v = BoxingName.GetBoxingName(type.ValueType);
-            var t = type.ValueType.IsNormalBean ? $"PSortedMap2ReadOnly<{k}, {v}, {TypeName.GetReadOnlyName(type.ValueType)}>" : $"PSortedMap1ReadOnly<{k}, {v}>";
-            sw.WriteLine($"{prefix}Zeze.Transaction.Collections.{t} get{var.NameUpper1}ReadOnly();");
+            sw.WriteLine($"{prefix}{TypeName.GetReadOnlyCollection(type).Name} get{var.NameUpper1}ReadOnly();");
         }
 
         public void Visit(Bean type)
         {
-            sw.WriteLine($"{prefix}{TypeName.GetName(type)}ReadOnly get{var.NameUpper1}ReadOnly();");
+            sw.WriteLine($"{prefix}{TypeName.GetReadOnlyName(type)} get{var.NameUpper1}ReadOnly();");
         }
 
         public void Visit(BeanKey type)
@@ -136,7 +117,7 @@ namespace Zeze.Gen.java
 
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine($"{prefix}Zeze.Transaction.DynamicBeanReadOnly get{var.NameUpper1}ReadOnly();");
+            sw.WriteLine($"{prefix}{TypeName.GetReadOnlyName(type)} get{var.NameUpper1}ReadOnly();");
             foreach (Bean real in type.RealBeans.Values)
             {
                 string rname = TypeName.GetName(real);
@@ -177,23 +158,6 @@ namespace Zeze.Gen.java
         public void Visit(TypeDecimal type)
         {
             WriteProperty(type);
-        }
-
-        public void Visit(TypeGTable type)
-        {
-            string rowKey = BoxingName.GetBoxingName(type.RowKeyType);
-            string colKey = BoxingName.GetBoxingName(type.ColKeyType);
-            string value = BoxingName.GetBoxingName(type.ValueType);
-
-            var valueReadOnly = type.ValueType.IsNormalBean ? TypeName.GetReadOnlyName(type.ValueType) : "";
-            var beanMap = type.ValueType.IsNormalBean
-                ? $"Zeze.Transaction.GTable.BeanMap2<{colKey}, {value}, {valueReadOnly}>"
-                : $"Zeze.Transaction.GTable.BeanMap1<{colKey}, {value}>";
-            var beanMapReadOnly = type.ValueType.IsNormalBean
-                ? $"Zeze.Transaction.GTable.BeanMap2ReadOnly<{colKey}, {value}, {valueReadOnly}>"
-                : $"Zeze.Transaction.GTable.BeanMap1ReadOnly<{colKey}, {value}>";
-            var t = $"Zeze.Transaction.Collections.PMap2ReadOnly<{rowKey}, {beanMap}, {beanMapReadOnly}>";
-            sw.WriteLine($"{prefix}{t} get{var.NameUpper1}ReadOnly();");
         }
     }
 }

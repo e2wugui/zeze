@@ -77,10 +77,7 @@ namespace Zeze.Gen.java
             {
                 foreach (var v in bean.Variables)
                 {
-                    var dy = v.VariableType as TypeDynamic
-                             ?? (v.VariableType as TypeMap)?.ValueType as TypeDynamic
-                             ?? (v.VariableType as TypeSortedMap)?.ValueType as TypeDynamic
-                             ?? (v.VariableType as TypeCollection)?.ValueType as TypeDynamic;
+                    var dy = DynamicMapping.GetType(v.VariableType, isData: true);
                     if (dy != null && string.IsNullOrEmpty(dy.DynamicParams.CreateDataFromSpecialTypeId))
                         return true;
                 }
@@ -92,11 +89,7 @@ namespace Zeze.Gen.java
 
             foreach (var v in bean.Variables)
             {
-                var dy = v.VariableType as TypeDynamic
-                         ?? (v.VariableType as TypeMap)?.ValueType as TypeDynamic
-                         ?? (v.VariableType as TypeSortedMap)?.ValueType as TypeDynamic
-                         ?? (v.VariableType as TypeCollection)?.ValueType as TypeDynamic
-                         ?? (v.VariableType as TypeGTable)?.ValueType as TypeDynamic;
+                var dy = DynamicMapping.GetType(v.VariableType);
                 if (dy != null && string.IsNullOrEmpty(dy.DynamicParams.CreateBeanFromSpecialTypeId))
                     return true;
             }

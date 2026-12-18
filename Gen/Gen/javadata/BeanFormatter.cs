@@ -32,13 +32,13 @@ namespace Zeze.Gen.javadata
             sw.WriteLine("}");
         }
 
-        private void GenDynamicSpecialMethod(StreamWriter sw, string prefix, Variable var, TypeDynamic type, bool isCollection)
+        private void GenDynamicDataClass(StreamWriter sw, string prefix, Variable var, TypeDynamic type)
         {
             sw.WriteLine();
             sw.WriteLine($"{prefix}public static final class DynamicData_{var.Name} extends Zeze.Transaction.DynamicData {{");
             prefix += "    ";
             var hasConst = false;
-            if (false == isCollection)
+            if (var.VariableType is TypeDynamic)
             {
                 foreach (var real in type.RealBeans)
                 {
@@ -52,56 +52,7 @@ namespace Zeze.Gen.javadata
             sw.WriteLine($"{prefix}    registerJsonParser(DynamicData_{var.Name}.class);");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
-            sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public long toTypeId(Zeze.Transaction.Data _d_) {{");
-            if (string.IsNullOrEmpty(type.DynamicParams.GetSpecialTypeIdFromBean))
-            {
-                // 根据配置的实际类型生成switch。
-                sw.WriteLine($"{prefix}    var _typeId_ = _d_.typeId();");
-                sw.WriteLine($"{prefix}    if (_typeId_ == Zeze.Transaction.EmptyBean.Data.TYPEID)");
-                sw.WriteLine($"{prefix}        return Zeze.Transaction.EmptyBean.Data.TYPEID;");
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{prefix}    if (_typeId_ == {real.Value.TypeId}L)");
-                    sw.WriteLine($"{prefix}        return {real.Key}L; // {real.Value.FullName}");
-                }
-                sw.WriteLine($"{prefix}    throw new UnsupportedOperationException(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullName}:{var.Name}:\" + _typeId_);");
-            }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.GetSpecialTypeIdFromBean.Replace("::", ".")}(_d_);");
-            }
-            sw.WriteLine($"{prefix}}}");
-            sw.WriteLine();
-            sw.WriteLine($"{prefix}@Override");
-            // 兜底 return null 只存在于按配置生成 switch 的变体；转发变体的可空性跟随目标方法自身契约。
-            var toDataReturn = string.IsNullOrEmpty(type.DynamicParams.CreateDataFromSpecialTypeId)
-                ? "Zeze.Transaction.@Nullable Data"
-                : "Zeze.Transaction.Data";
-            sw.WriteLine($"{prefix}public {toDataReturn} toData(long _t_) {{");
-            //sw.WriteLine($"{prefix}    case Zeze.Transaction.EmptyBean.TYPEID: return new Zeze.Transaction.EmptyBean();");
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateDataFromSpecialTypeId))
-            {
-                // 根据配置的实际类型生成switch。
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{prefix}    if (_t_ == {real.Key}L)");
-                    if (real.Value.OnlyData)
-                        sw.WriteLine($"{prefix}        return new {real.Value.FullName}();");
-                    else
-                        sw.WriteLine($"{prefix}        return new {real.Value.FullName}.Data();");
-                }
-                sw.WriteLine($"{prefix}    if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)");
-                sw.WriteLine($"{prefix}        return Zeze.Transaction.EmptyBean.Data.instance;");
-                sw.WriteLine($"{prefix}    return null;");
-            }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.CreateDataFromSpecialTypeId.Replace("::", ".")}(_t_);");
-            }
-            sw.WriteLine($"{prefix}}}");
+            java.DynamicMapping.Write(sw, prefix, type, isData: true);
             sw.WriteLine();
             sw.WriteLine($"{prefix}@Override");
             sw.WriteLine($"{prefix}public DynamicData_{var.Name} copy() {{");
@@ -145,17 +96,10 @@ namespace Zeze.Gen.javadata
 
                 sw.WriteLine($"    private {final}{TypeName.GetName(vt)} {v.NamePrivate};{v.Comment}");
 
-                addBlankLine = false;
-                if (vt is TypeDynamic dy0)
-                    GenDynamicSpecialMethod(sw, "    ", v, dy0, false);
-                else if (vt is TypeMap map && map.ValueType is TypeDynamic dy1)
-                    GenDynamicSpecialMethod(sw, "    ", v, dy1, true);
-                else if (vt is TypeSortedMap smap && smap.ValueType is TypeDynamic dy2)
-                    GenDynamicSpecialMethod(sw, "    ", v, dy2, true);
-                else if (vt is TypeCollection coll && coll.ValueType is TypeDynamic dy3)
-                    GenDynamicSpecialMethod(sw, "    ", v, dy3, true);
-                else
-                    addBlankLine = true;
+                var dynamicType = java.DynamicMapping.GetType(vt, isData: true);
+                if (dynamicType != null)
+                    GenDynamicDataClass(sw, "    ", v, dynamicType);
+                addBlankLine = dynamicType == null;
             }
             if (addBlankLine)
                 sw.WriteLine();
