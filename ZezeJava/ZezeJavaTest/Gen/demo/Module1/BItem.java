@@ -59,11 +59,6 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Subclass();
-        }
-
-        @Override
         public Data.DynamicData_Subclass toData() {
             var _d_ = new Data.DynamicData_Subclass();
             _d_.assign(this);

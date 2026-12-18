@@ -48,6 +48,10 @@ public class TestDynamicListIncrementalApply {
 				super(1);
 			}
 
+			private OrderDynamic(Bean value) {
+				super(1, value);
+			}
+
 			@Override
 			public long toTypeId(Bean bean) {
 				return 1;
@@ -59,8 +63,8 @@ public class TestDynamicListIncrementalApply {
 			}
 
 			@Override
-			protected OrderDynamic createEmpty() {
-				return new OrderDynamic();
+			protected OrderDynamic createCopy(Bean value) {
+				return new OrderDynamic(value);
 			}
 		}
 

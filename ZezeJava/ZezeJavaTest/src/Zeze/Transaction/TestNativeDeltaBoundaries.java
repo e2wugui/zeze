@@ -164,6 +164,10 @@ public class TestNativeDeltaBoundaries {
 			super(1);
 		}
 
+		private MDynWrapper(Bean value) {
+			super(1, value);
+		}
+
 		@Override
 		public long toTypeId(Bean bean) {
 			return 101;
@@ -175,8 +179,8 @@ public class TestNativeDeltaBoundaries {
 		}
 
 		@Override
-		protected MDynWrapper createEmpty() {
-			return new MDynWrapper();
+		protected MDynWrapper createCopy(Bean value) {
+			return new MDynWrapper(value);
 		}
 	}
 

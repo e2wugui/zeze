@@ -77,6 +77,10 @@ public class TestDynamicBeanEncoding {
 			super(17);
 		}
 
+		private Alias(Bean value) {
+			super(17, value);
+		}
+
 		@Override
 		public long toTypeId(Bean value) {
 			return value instanceof BSimple ? 2 : value.typeId();
@@ -88,8 +92,8 @@ public class TestDynamicBeanEncoding {
 		}
 
 		@Override
-		protected DynamicBean createEmpty() {
-			return new Alias();
+		protected DynamicBean createCopy(Bean value) {
+			return new Alias(value);
 		}
 	}
 

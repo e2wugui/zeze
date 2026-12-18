@@ -103,6 +103,10 @@ public class TestStaleBeanChangedFilter {
 			super(14);
 		}
 
+		private TestDynamic14(Bean value) {
+			super(14, value);
+		}
+
 		@Override
 		public long toTypeId(Bean bean) {
 			return 1;
@@ -114,8 +118,8 @@ public class TestStaleBeanChangedFilter {
 		}
 
 		@Override
-		protected TestDynamic14 createEmpty() {
-			return new TestDynamic14();
+		protected TestDynamic14 createCopy(Bean value) {
+			return new TestDynamic14(value);
 		}
 	}
 

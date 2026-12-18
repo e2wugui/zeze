@@ -35,11 +35,6 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Collections.LinkedMap.createBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Value();
-        }
     }
 
     private static final java.lang.invoke.VarHandle vh_Id;

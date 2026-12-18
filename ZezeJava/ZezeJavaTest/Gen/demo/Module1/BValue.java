@@ -83,11 +83,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_dynamic14();
-        }
-
-        @Override
         public Data.DynamicData_dynamic14 toData() {
             var _d_ = new Data.DynamicData_dynamic14();
             _d_.assign(this);
@@ -133,11 +128,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         @Override
         public Zeze.Transaction.Bean toBean(long _t_) {
             return demo.Module1.ModuleModule1.createBeanFromSpecialTypeId(_t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_dynamic23();
         }
 
         @Override
@@ -192,11 +182,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_map26();
-        }
-
-        @Override
         public Data.DynamicData_map26 toData() {
             var _d_ = new Data.DynamicData_map26();
             _d_.assign(this);
@@ -242,11 +227,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
                 return new Zeze.Transaction.EmptyBean();
             return null;
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_dynamic27();
         }
 
         @Override
@@ -347,11 +327,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
                 return new Zeze.Transaction.EmptyBean();
             return null;
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_list43();
         }
 
         @Override

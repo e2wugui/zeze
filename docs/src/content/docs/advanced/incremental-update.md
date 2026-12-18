@@ -82,9 +82,10 @@ protected boolean applyDeltaField(int varId, int tag, IByteBuffer bb) {
 ```java
 public static final class DynamicBean_order extends DynamicBean {
     public DynamicBean_order() { super(1); }
+    private DynamicBean_order(Bean value) { super(1, value); }
     @Override public long toTypeId(Bean b) { return Host.getSpecialTypeId(b); }
     @Override public @Nullable Bean toBean(long id) { return Host.createBean(id); }
-    @Override protected DynamicBean_order createEmpty() { return new DynamicBean_order(); }
+    @Override protected DynamicBean_order createCopy(Bean value) { return new DynamicBean_order(value); }
 }
 ```
 

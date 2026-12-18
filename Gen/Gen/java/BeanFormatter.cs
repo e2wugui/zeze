@@ -185,11 +185,6 @@ namespace Zeze.Gen.java
             sw.WriteLine($"{inner}}}");
             sw.WriteLine();
             DynamicMapping.Write(sw, inner, type, isData: false);
-            sw.WriteLine();
-            sw.WriteLine($"{inner}@Override");
-            sw.WriteLine($"{inner}protected Zeze.Transaction.DynamicBean createEmpty() {{");
-            sw.WriteLine($"{inner}    return new DynamicBean_{var.Name}();");
-            sw.WriteLine($"{inner}}}");
             if (Program.isData(bean) && !bean.OnlyData && var.VariableType is not TypeGTable)
             {
                 sw.WriteLine();

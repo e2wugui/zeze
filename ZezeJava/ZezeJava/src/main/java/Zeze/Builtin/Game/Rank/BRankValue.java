@@ -35,11 +35,6 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Game.Rank.createBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Dynamic();
-        }
     }
 
     private static final java.lang.invoke.VarHandle vh_RoleId;

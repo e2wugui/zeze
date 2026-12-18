@@ -39,11 +39,6 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_CustomData();
-        }
     }
 
     private String _OnlineSetName; // 客户端名

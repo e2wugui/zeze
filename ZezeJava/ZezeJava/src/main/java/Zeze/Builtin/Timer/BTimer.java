@@ -53,11 +53,6 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_TimerObj();
-        }
     }
 
     private final Zeze.Builtin.Timer.BTimer.DynamicBean_CustomData _CustomData;
@@ -84,11 +79,6 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         @Override
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_CustomData();
         }
     }
 

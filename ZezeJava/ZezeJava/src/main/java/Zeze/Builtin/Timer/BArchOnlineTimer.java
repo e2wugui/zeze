@@ -54,11 +54,6 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_TimerObj();
-        }
     }
 
     private long _LoginVersion; // 创建时从tlocal.LoginVersion赋值, 用于触发时再与tonline.LoginVersion验证是否一致

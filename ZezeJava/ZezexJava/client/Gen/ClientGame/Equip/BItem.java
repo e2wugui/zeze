@@ -59,11 +59,6 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Extra();
-        }
     }
 
     private transient @Nullable Object __zeze_map_key__;

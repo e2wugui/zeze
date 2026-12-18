@@ -43,11 +43,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Amounts();
-        }
     }
 
     private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.Order.DynamicBean_Amounts> meta1_Amounts
@@ -86,11 +81,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
                 return new Zeze.Transaction.EmptyBean();
             return null;
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Quantities();
         }
     }
 
@@ -131,11 +121,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Lines();
-        }
     }
 
     private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.Order.DynamicBean_Lines> meta1_Lines
@@ -175,11 +160,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_AmountGrid();
-        }
     }
 
     private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly> factory_AmountGrid
@@ -218,11 +198,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
                 return new Zeze.Transaction.EmptyBean();
             return null;
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_QuantityGrid();
         }
     }
 
@@ -265,11 +240,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_DirectAmount();
-        }
     }
 
     private final dynamicred.Demo.Order.DynamicBean_DirectQuantity _DirectQuantity;
@@ -308,11 +278,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_DirectQuantity();
-        }
     }
 
     private final Zeze.Transaction.Collections.PMap2<Integer, dynamicred.Demo.Order.DynamicBean_QuantityMap> _QuantityMap;
@@ -348,11 +313,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
                 return new Zeze.Transaction.EmptyBean();
             return null;
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_QuantityMap();
         }
     }
 
@@ -393,11 +353,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_AmountSorted();
-        }
     }
 
     private static final Zeze.Transaction.Collections.SortedMap2Meta<Integer, dynamicred.Demo.Order.DynamicBean_AmountSorted> meta2_AmountSorted
@@ -436,11 +391,6 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
                 return new Zeze.Transaction.EmptyBean();
             return null;
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_QuantityGridSource();
         }
     }
 

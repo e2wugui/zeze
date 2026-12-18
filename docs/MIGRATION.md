@@ -178,7 +178,7 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 
 ### 3.4 Java 动态字段的类型编号
 
-升级事务运行库时，用配套 Gen 重新生成并编译 Java 包装类。手写子类仍可实现 `createEmpty()`。如使用了带初值的 `Typed` 构造器或重写 `createCopy`，移除末尾的 `long typeId` 参数。将 `copyForField()` 改为 `copy()`。旧包装类与新库不能混用。
+升级事务运行库时，用配套 Gen 重新生成并编译 Java 包装类。手写子类须将 `createEmpty()` 改为 `createCopy(Bean value)`，在新包装器的构造器中调用 `super(字段编号, value)`。传入的值已经深拷贝，无需再次复制。如使用了带初值的 `Typed` 构造器或重写了旧版 `createCopy`，移除末尾的 `long typeId` 参数。将 `copyForField()` 改为 `copy()`。旧包装类与新库不能混用。
 
 二进制仍写字段编号和载荷，SQL JSON 仍写 `typeId` 和 `bean`。编号现在由事务可见的值推导。自定义 `toTypeId` 须稳定、无副作用，不能依赖可变业务字段或当前事务。检查每个合法编号在工厂创建、解包后能否映回原编号。若多个旧编号指向同一类型，重新编码会写入正向映射的规范编号。升级前应核实旧读端接受该编号，以及业务是否要求保留别名。需要透明转发未知载荷的开放映射可使用 `RawBean` 保存原编号和字节。
 

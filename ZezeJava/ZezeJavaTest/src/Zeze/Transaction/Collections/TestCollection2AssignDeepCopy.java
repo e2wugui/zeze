@@ -160,6 +160,10 @@ public class TestCollection2AssignDeepCopy {
 			super(1);
 		}
 
+		private SourceDynamic(Bean value) {
+			super(1, value);
+		}
+
 		@Override
 		public long toTypeId(Bean bean) {
 			return bean instanceof BValue ? 8 : 9;
@@ -173,8 +177,8 @@ public class TestCollection2AssignDeepCopy {
 		}
 
 		@Override
-		protected SourceDynamic createEmpty() {
-			return new SourceDynamic();
+		protected SourceDynamic createCopy(Bean value) {
+			return new SourceDynamic(value);
 		}
 
 		@Override
@@ -186,6 +190,10 @@ public class TestCollection2AssignDeepCopy {
 	public static final class TargetDynamic extends DynamicBean {
 		public TargetDynamic() {
 			super(2);
+		}
+
+		private TargetDynamic(Bean value) {
+			super(2, value);
 		}
 
 		@Override
@@ -201,8 +209,8 @@ public class TestCollection2AssignDeepCopy {
 		}
 
 		@Override
-		protected TargetDynamic createEmpty() {
-			return new TargetDynamic();
+		protected TargetDynamic createCopy(Bean value) {
+			return new TargetDynamic(value);
 		}
 	}
 

@@ -59,6 +59,10 @@ public class TestGTable2Dynamic {
 			super(1);
 		}
 
+		private MDynWrapper(Bean value) {
+			super(1, value);
+		}
+
 		@Override
 		public long toTypeId(Bean bean) {
 			return TYPE_MYBEAN;
@@ -70,8 +74,8 @@ public class TestGTable2Dynamic {
 		}
 
 		@Override
-		protected MDynWrapper createEmpty() {
-			return new MDynWrapper();
+		protected MDynWrapper createCopy(Bean value) {
+			return new MDynWrapper(value);
 		}
 	}
 

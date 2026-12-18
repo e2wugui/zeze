@@ -41,11 +41,6 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_UserData();
-        }
     }
 
     private static final java.lang.invoke.VarHandle vh_ServerId;

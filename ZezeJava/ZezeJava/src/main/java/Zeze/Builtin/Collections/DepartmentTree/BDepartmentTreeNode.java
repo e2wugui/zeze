@@ -40,11 +40,6 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Collections.DepartmentTree.createBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Managers();
-        }
     }
 
     private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers> meta2_Managers
@@ -74,11 +69,6 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         @Override
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Collections.DepartmentTree.createBeanFromSpecialTypeId(_t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Data();
         }
     }
 

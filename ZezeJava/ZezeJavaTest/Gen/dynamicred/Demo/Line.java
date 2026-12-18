@@ -43,11 +43,6 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Amounts();
-        }
     }
 
     private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.Line.DynamicBean_Amounts> meta1_Amounts

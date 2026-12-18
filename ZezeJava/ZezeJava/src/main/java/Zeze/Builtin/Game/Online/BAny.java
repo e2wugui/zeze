@@ -34,11 +34,6 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Any();
-        }
     }
 
     private transient @Nullable Object __zeze_map_key__;

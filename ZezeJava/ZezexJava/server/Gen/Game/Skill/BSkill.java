@@ -46,11 +46,6 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Extra();
-        }
     }
 
     private transient @Nullable Object __zeze_map_key__;

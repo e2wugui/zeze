@@ -40,11 +40,6 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_CustomData();
-        }
     }
 
     private static final java.lang.invoke.VarHandle vh_TimerName;

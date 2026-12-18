@@ -53,11 +53,6 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Subclass();
-        }
-
-        @Override
         public Data.DynamicData_Subclass toData() {
             var _d_ = new Data.DynamicData_Subclass();
             _d_.assign(this);

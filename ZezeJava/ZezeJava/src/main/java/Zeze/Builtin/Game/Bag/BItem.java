@@ -36,11 +36,6 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Game.Bag.createBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Item();
-        }
     }
 
     private transient @Nullable Object __zeze_map_key__;

@@ -51,11 +51,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_gTable3();
-        }
     }
 
     private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly> factory_gTable3
@@ -94,11 +89,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
                 return new Zeze.Transaction.EmptyBean();
             return null;
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_gTable4();
         }
     }
 

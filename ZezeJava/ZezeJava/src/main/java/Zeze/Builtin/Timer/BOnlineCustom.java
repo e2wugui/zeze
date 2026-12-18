@@ -35,11 +35,6 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
         public Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Component.Timer.createOnlineBeanFromSpecialTypeId(_t_);
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_CustomData();
-        }
     }
 
     private transient @Nullable Object __zeze_map_key__;

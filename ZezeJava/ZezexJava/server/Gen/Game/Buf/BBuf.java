@@ -49,11 +49,6 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
                 return new Zeze.Transaction.EmptyBean();
             return null;
         }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createEmpty() {
-            return new DynamicBean_Extra();
-        }
     }
 
     private transient @Nullable Object __zeze_map_key__;

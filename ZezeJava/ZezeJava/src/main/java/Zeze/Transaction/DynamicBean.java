@@ -35,7 +35,8 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 		this(variableId, new EmptyBean());
 	}
 
-	private DynamicBean(int variableId, Bean value) {
+	/** 仅供 createCopy 使用，value 已由 copy 深拷贝。 */
+	protected DynamicBean(int variableId, Bean value) {
 		super(variableId);
 		bean = value;
 	}
@@ -45,8 +46,6 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 
 	// 未知 typeId 时返回 null（生成侧工厂兜底），调用方须判空或走 newBean 的兜底路径。
 	public abstract @Nullable Bean toBean(long typeId);
-
-	protected abstract DynamicBean createEmpty();
 
 	@Override
 	public Bean getBean() {
@@ -177,12 +176,8 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 		return createCopy(getBean().copy());
 	}
 
-	/** 手写子类继续使用原有空包装器工厂，生成类可直接初始化副本。 */
-	protected DynamicBean createCopy(Bean value) {
-		var copy = createEmpty();
-		copy.bean = value;
-		return copy;
-	}
+	/** 用已深拷贝的 value 创建同一字段类型的新包装器。 */
+	protected abstract DynamicBean createCopy(Bean value);
 
 	@Override
 	public void encode(ByteBuffer bb) {
