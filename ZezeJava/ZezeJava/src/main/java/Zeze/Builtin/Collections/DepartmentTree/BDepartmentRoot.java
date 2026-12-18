@@ -17,13 +17,13 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
             super(2);
         }
 
-        private DynamicBean_Managers(Zeze.Transaction.Bean value, long typeId) {
-            super(2, value, typeId);
+        private DynamicBean_Managers(Zeze.Transaction.Bean value) {
+            super(2, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Managers(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Managers(value);
         }
 
         @Override
@@ -57,13 +57,13 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
             super(5);
         }
 
-        private DynamicBean_Data(Zeze.Transaction.Bean value, long typeId) {
-            super(5, value, typeId);
+        private DynamicBean_Data(Zeze.Transaction.Bean value) {
+            super(5, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Data(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Data(value);
         }
 
         @Override
@@ -220,7 +220,7 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
         _Children = new Zeze.Transaction.Collections.PMap1<>(meta2_Children);
         _Children.variableId(4);
         _Children.assign(_o_._Children);
-        _Data = _o_._Data.copyForField();
+        _Data = _o_._Data.copy();
         _unknown_ = _o_._unknown_;
     }
 

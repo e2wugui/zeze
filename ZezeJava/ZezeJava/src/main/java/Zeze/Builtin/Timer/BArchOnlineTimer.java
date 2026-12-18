@@ -23,13 +23,13 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
             super(3);
         }
 
-        private DynamicBean_TimerObj(Zeze.Transaction.Bean value, long typeId) {
-            super(3, value, typeId);
+        private DynamicBean_TimerObj(Zeze.Transaction.Bean value) {
+            super(3, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_TimerObj(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_TimerObj(value);
         }
 
         @Override
@@ -243,7 +243,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
     private BArchOnlineTimer(BArchOnlineTimer _o_) {
         setAccount(_o_.getAccount());
         setClientId(_o_.getClientId());
-        _TimerObj = _o_._TimerObj.copyForField();
+        _TimerObj = _o_._TimerObj.copy();
         setLoginVersion(_o_.getLoginVersion());
         setSerialId(_o_.getSerialId());
         _unknown_ = _o_._unknown_;

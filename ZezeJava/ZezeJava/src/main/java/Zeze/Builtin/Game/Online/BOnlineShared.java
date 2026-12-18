@@ -21,13 +21,13 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
             super(5);
         }
 
-        private DynamicBean_UserData(Zeze.Transaction.Bean value, long typeId) {
-            super(5, value, typeId);
+        private DynamicBean_UserData(Zeze.Transaction.Bean value) {
+            super(5, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_UserData(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_UserData(value);
         }
 
         @Override
@@ -202,7 +202,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         setLink(_o_.getLink());
         setLoginVersion(_o_.getLoginVersion());
         setLogoutVersion(_o_.getLogoutVersion());
-        _UserData = _o_._UserData.copyForField();
+        _UserData = _o_._UserData.copy();
         _unknown_ = _o_._unknown_;
     }
 

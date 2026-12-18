@@ -93,7 +93,7 @@ namespace Zeze.Gen.java
                     sw.WriteLine($"{inner}{name}.variableId({v.Id});");
                 }
                 else if (type is TypeDynamic)
-                    sw.WriteLine($"{inner}{name} = _o_.{name}.copyForField();");
+                    sw.WriteLine($"{inner}{name} = _o_.{name}.copy();");
                 else
                 {
                     // 集合及只读视图仍按原方式初始化，赋值沿用事务可见的 getter 和原深拷贝规则。

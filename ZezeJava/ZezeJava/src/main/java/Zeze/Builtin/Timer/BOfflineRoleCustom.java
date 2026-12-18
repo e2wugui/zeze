@@ -21,13 +21,13 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
             super(5);
         }
 
-        private DynamicBean_CustomData(Zeze.Transaction.Bean value, long typeId) {
-            super(5, value, typeId);
+        private DynamicBean_CustomData(Zeze.Transaction.Bean value) {
+            super(5, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_CustomData(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_CustomData(value);
         }
 
         @Override
@@ -234,7 +234,7 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         setRoleId(_o_.getRoleId());
         setLoginVersion(_o_.getLoginVersion());
         setHandleName(_o_.getHandleName());
-        _CustomData = _o_._CustomData.copyForField();
+        _CustomData = _o_._CustomData.copy();
         setOnlineSetName(_o_.getOnlineSetName());
         _unknown_ = _o_._unknown_;
     }

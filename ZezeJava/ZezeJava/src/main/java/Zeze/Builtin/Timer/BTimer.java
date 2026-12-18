@@ -22,13 +22,13 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
             super(3);
         }
 
-        private DynamicBean_TimerObj(Zeze.Transaction.Bean value, long typeId) {
-            super(3, value, typeId);
+        private DynamicBean_TimerObj(Zeze.Transaction.Bean value) {
+            super(3, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_TimerObj(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_TimerObj(value);
         }
 
         @Override
@@ -67,13 +67,13 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
             super(4);
         }
 
-        private DynamicBean_CustomData(Zeze.Transaction.Bean value, long typeId) {
-            super(4, value, typeId);
+        private DynamicBean_CustomData(Zeze.Transaction.Bean value) {
+            super(4, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_CustomData(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_CustomData(value);
         }
 
         @Override
@@ -273,8 +273,8 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
     private BTimer(BTimer _o_) {
         setTimerName(_o_.getTimerName());
         setHandleName(_o_.getHandleName());
-        _TimerObj = _o_._TimerObj.copyForField();
-        _CustomData = _o_._CustomData.copyForField();
+        _TimerObj = _o_._TimerObj.copy();
+        _CustomData = _o_._CustomData.copy();
         setConcurrentFireSerialNo(_o_.getConcurrentFireSerialNo());
         _unknown_ = _o_._unknown_;
     }

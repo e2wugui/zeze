@@ -22,13 +22,13 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
             super(2);
         }
 
-        private DynamicBean_TimerObj(Zeze.Transaction.Bean value, long typeId) {
-            super(2, value, typeId);
+        private DynamicBean_TimerObj(Zeze.Transaction.Bean value) {
+            super(2, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_TimerObj(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_TimerObj(value);
         }
 
         @Override
@@ -206,7 +206,7 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
     @SuppressWarnings("deprecation")
     private BGameOnlineTimer(BGameOnlineTimer _o_) {
         setRoleId(_o_.getRoleId());
-        _TimerObj = _o_._TimerObj.copyForField();
+        _TimerObj = _o_._TimerObj.copy();
         setLoginVersion(_o_.getLoginVersion());
         setSerialId(_o_.getSerialId());
         _unknown_ = _o_._unknown_;

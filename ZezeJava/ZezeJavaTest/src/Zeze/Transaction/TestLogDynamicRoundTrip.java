@@ -24,7 +24,7 @@ public class TestLogDynamicRoundTrip {
 		var value = new demo.Bean1();
 		value.setV1(42);
 		var log = new LogDynamic(parent, 14, dynamic);
-		log.setValue(BValue.DynamicTypeId_Dynamic14_demo_Bean1, value);
+		log.setValue(value);
 
 		var target = new BValue.DynamicBean_dynamic14();
 		var bb = ByteBuffer.Wrap(encode(log));
@@ -45,6 +45,12 @@ public class TestLogDynamicRoundTrip {
 		var innerLog = new LogBean(0, inner);
 		innerLog.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 77));
 		log.addChild(dynamic, innerLog);
+		// 即使宿主在延迟编码前已换成其他类型，编辑仍应标记原对象的编号。
+		var replacement = new LogDynamic(parent, 14, dynamic);
+		replacement.setValue(new BSimple());
+		assertEquals(2, replacement.getSpecialTypeId());
+		replacement.commit();
+		assertEquals(2, dynamic.getTypeId());
 		var bytes = encode(log);
 
 		var target = new BValue.DynamicBean_dynamic14();
@@ -85,7 +91,7 @@ public class TestLogDynamicRoundTrip {
 		var value = new BSimple();
 		value.setInt_1(43);
 		var log = new LogDynamic(parent.getList43(), dynamic.variableId(), dynamic);
-		log.setValue(dynamic.toTypeId(value), value);
+		log.setValue(value);
 
 		var target = parent.getList43().createValue();
 		var bb = ByteBuffer.Wrap(encode(log));

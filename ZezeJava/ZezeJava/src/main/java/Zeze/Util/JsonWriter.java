@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Map.Entry;
+import Zeze.Transaction.DynamicBean;
 import org.jspecify.annotations.Nullable;
 import static Zeze.Util.Json.*;
 
@@ -585,12 +586,18 @@ public final class JsonWriter {
 			tabs++;
 			boolean prettyFormat = (flags & FLAG_PRETTY_FORMAT) != 0;
 			boolean writeNull = (flags & FLAG_WRITE_NULL) != 0;
+			var dynamic = obj instanceof DynamicBean d ? d : null;
+			var payload = dynamic != null ? dynamic.getBean() : null;
 			for (FieldMeta fieldMeta : classMeta.fieldMetas) {
 				Object subObj = null;
 				int type = fieldMeta.type;
 				long offset = fieldMeta.offset;
-				if (type > TYPE_DOUBLE && (subObj = unsafe.getObject(obj, offset)) == null && !writeNull)
-					continue;
+				if (type > TYPE_DOUBLE) {
+					subObj = payload != null && fieldMeta == classMeta.dynamicFields.payload()
+							? payload : unsafe.getObject(obj, offset);
+					if (subObj == null && !writeNull)
+						continue;
+				}
 				// Pos 字段不输出，须在写逗号/字段名前跳过（写字段名可能触发换块，无法安全回退 pos）
 				if (type == TYPE_POS)
 					continue;
@@ -640,6 +647,11 @@ public final class JsonWriter {
 				case TYPE_INT:
 					ensure(12);
 					write(unsafe.getInt(obj, offset));
+					break;
+				case TYPE_DYNAMIC_ID:
+					assert dynamic != null && payload != null;
+					ensure(21);
+					write(dynamic.specialTypeId(payload));
 					break;
 				case TYPE_LONG:
 					ensure(21);

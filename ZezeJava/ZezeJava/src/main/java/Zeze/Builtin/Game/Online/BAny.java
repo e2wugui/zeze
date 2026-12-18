@@ -16,13 +16,13 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
             super(1);
         }
 
-        private DynamicBean_Any(Zeze.Transaction.Bean value, long typeId) {
-            super(1, value, typeId);
+        private DynamicBean_Any(Zeze.Transaction.Bean value) {
+            super(1, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Any(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Any(value);
         }
 
         @Override
@@ -80,7 +80,7 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
 
     @SuppressWarnings("deprecation")
     private BAny(BAny _o_) {
-        _Any = _o_._Any.copyForField();
+        _Any = _o_._Any.copy();
         _unknown_ = _o_._unknown_;
     }
 

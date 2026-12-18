@@ -22,13 +22,13 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
             super(4);
         }
 
-        private DynamicBean_Managers(Zeze.Transaction.Bean value, long typeId) {
-            super(4, value, typeId);
+        private DynamicBean_Managers(Zeze.Transaction.Bean value) {
+            super(4, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Managers(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Managers(value);
         }
 
         @Override
@@ -57,13 +57,13 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
             super(5);
         }
 
-        private DynamicBean_Data(Zeze.Transaction.Bean value, long typeId) {
-            super(5, value, typeId);
+        private DynamicBean_Data(Zeze.Transaction.Bean value) {
+            super(5, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Data(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Data(value);
         }
 
         @Override
@@ -220,7 +220,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         _Managers.clear();
         for (var _e_ : _o_._Managers.entrySet())
             _Managers.put(_e_.getKey(), _e_.getValue().copy());
-        _Data = _o_._Data.copyForField();
+        _Data = _o_._Data.copy();
         _unknown_ = _o_._unknown_;
     }
 

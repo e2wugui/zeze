@@ -16,13 +16,13 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
             super(2);
         }
 
-        private DynamicBean_Amounts(Zeze.Transaction.Bean value, long typeId) {
-            super(2, value, typeId);
+        private DynamicBean_Amounts(Zeze.Transaction.Bean value) {
+            super(2, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Amounts(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Amounts(value);
         }
 
         @Override

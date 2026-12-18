@@ -20,13 +20,13 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
             super(14);
         }
 
-        private DynamicBean_Subclass(Zeze.Transaction.Bean value, long typeId) {
-            super(14, value, typeId);
+        private DynamicBean_Subclass(Zeze.Transaction.Bean value) {
+            super(14, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Subclass(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Subclass(value);
         }
 
         @Override
@@ -135,7 +135,7 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
 
     @SuppressWarnings("deprecation")
     private BFood(BFood _o_) {
-        _Subclass = _o_._Subclass.copyForField();
+        _Subclass = _o_._Subclass.copy();
         _unknown_ = _o_._unknown_;
     }
 

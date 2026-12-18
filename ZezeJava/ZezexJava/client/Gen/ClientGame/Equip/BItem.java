@@ -24,13 +24,13 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
             super(3);
         }
 
-        private DynamicBean_Extra(Zeze.Transaction.Bean value, long typeId) {
-            super(3, value, typeId);
+        private DynamicBean_Extra(Zeze.Transaction.Bean value) {
+            super(3, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Extra(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Extra(value);
         }
 
         @Override
@@ -210,7 +210,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     private BItem(BItem _o_) {
         setId(_o_.getId());
         setNumber(_o_.getNumber());
-        _Extra = _o_._Extra.copyForField();
+        _Extra = _o_._Extra.copy();
         _unknown_ = _o_._unknown_;
     }
 

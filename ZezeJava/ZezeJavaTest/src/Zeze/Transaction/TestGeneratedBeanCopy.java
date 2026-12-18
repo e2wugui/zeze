@@ -7,6 +7,7 @@ import Zeze.Application;
 import Zeze.Builtin.Collections.Queue.BQueue;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.Helper;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Key;
@@ -58,12 +59,10 @@ public class TestGeneratedBeanCopy {
 		source.setBean12(simple(11));
 		source.setDynamic14(simple(22));
 		source.setKey28(new Key((short)3, "key"));
-		// 模拟已解码的别名。直接复制包装器保留 ID，字段赋值重新映射。
 		DynamicBean field = source.getDynamic14();
-		field.typeId = 123456;
 		field.mapKey(42);
 		var direct = source.getDynamic14().copy();
-		assertEquals(123456, direct.getTypeId());
+		assertEquals(2L, direct.getTypeId());
 		assertNull(direct.mapKey());
 		assertNotSame(field.getBean(), direct.getBean());
 		assertEquals(field.variableId(), direct.variableId());
@@ -133,8 +132,52 @@ public class TestGeneratedBeanCopy {
 				assertEquals(6, ((BSimple)attached.getDynamic14().getBean()).getInt_1());
 				return Procedure.Success;
 			}, "copy.verify").call());
+			verifyDynamicSavepointsAndCheckpoint(app, table);
 		} finally {
 			app.stop();
+		}
+	}
+
+	private static void verifyDynamicSavepointsAndCheckpoint(Application app, Table1 table) throws Exception {
+		var attempts = new java.util.concurrent.atomic.AtomicInteger();
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			var row = table.getOrAdd(1L);
+			var field = row.getDynamic14();
+			assertTrue(field.isEmpty());
+			row.setDynamic14(new demo.Bean1(17));
+			assertEquals(1, field.getTypeId());
+			if (attempts.incrementAndGet() == 1)
+				requireNonNull(Transaction.getCurrent()).throwRedo(table.getId(), "retry dynamic replacement");
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				row.setDynamic14(simple(100));
+				assertEquals(2, field.typeId());
+				assertEquals(Procedure.LogicError, app.newProcedure(() -> {
+					field.reset();
+					assertTrue(field.isEmpty());
+					return Procedure.LogicError;
+				}, "dynamic.rollback").call());
+				assertEquals(2, field.getTypeId());
+				assertEquals(Helper.encodeJson(field.copy()), Helper.encodeJson(field));
+				return Procedure.Success;
+			}, "dynamic.merge").call());
+			assertEquals(2, field.getTypeId());
+			assertEquals(100, ((BSimple)field.getBean()).getInt_1());
+			return Procedure.Success;
+		}, "dynamic.retry").call());
+		assertTrue(attempts.get() >= 2);
+		app.checkpointRun();
+		var before = requireNonNull(table.selectFromDatabase(1L));
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			table.getOrAdd(1L).setInt_1(11);
+			return Procedure.Success;
+		}, "dynamic.unrelated").call());
+		app.checkpointRun();
+		var after = requireNonNull(table.selectFromDatabase(1L));
+		assertEquals(11, after.getInt_1());
+		for (var row : new BValue[]{before, after}) {
+			var bytes = ByteBuffer.Allocate();
+			row.getDynamic14().encode(bytes);
+			assertArrayEquals(new byte[]{2, 16, 64, 100, 0}, bytes.Copy());
 		}
 	}
 }

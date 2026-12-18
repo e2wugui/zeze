@@ -175,13 +175,13 @@ namespace Zeze.Gen.java
             sw.WriteLine($"{inner}    super({var.Id});");
             sw.WriteLine($"{inner}}}");
             sw.WriteLine();
-            sw.WriteLine($"{inner}private DynamicBean_{var.Name}(Zeze.Transaction.Bean value, long typeId) {{");
-            sw.WriteLine($"{inner}    super({var.Id}, value, typeId);");
+            sw.WriteLine($"{inner}private DynamicBean_{var.Name}(Zeze.Transaction.Bean value) {{");
+            sw.WriteLine($"{inner}    super({var.Id}, value);");
             sw.WriteLine($"{inner}}}");
             sw.WriteLine();
             sw.WriteLine($"{inner}@Override");
-            sw.WriteLine($"{inner}protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {{");
-            sw.WriteLine($"{inner}    return new DynamicBean_{var.Name}(value, typeId);");
+            sw.WriteLine($"{inner}protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {{");
+            sw.WriteLine($"{inner}    return new DynamicBean_{var.Name}(value);");
             sw.WriteLine($"{inner}}}");
             sw.WriteLine();
             DynamicMapping.Write(sw, inner, type, isData: false);

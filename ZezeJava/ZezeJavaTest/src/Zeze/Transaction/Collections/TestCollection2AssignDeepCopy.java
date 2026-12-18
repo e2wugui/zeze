@@ -121,19 +121,27 @@ public class TestCollection2AssignDeepCopy {
 	}
 
 	@Test
-	public void sameFieldAssignPreservesDecodedSpecialIdAndWrapperAssignRemaps() {
+	public void sameFieldCopyCanonicalizesReadAliasAndWrapperAssignRemaps() {
 		var source = new PList2<>(SourceDynamic.class);
 		var alias = source.createValue();
 		var bytes = ByteBuffer.Allocate();
 		bytes.WriteLong(10);
 		new BValue().encode(bytes);
 		alias.decode(bytes);
+		// 旧编号 10 与 8 都解码为 BValue，编码只使用字段的规范编号 8。
+		Assertions.assertEquals(8, alias.getTypeId());
 		source.add(alias);
 		source.add(source.createValue());
 
 		var sameField = new PList2<>(SourceDynamic.class);
 		sameField.assign(source);
-		Assertions.assertEquals(10, sameField.get(0).getTypeId());
+		var copied = sameField.get(0);
+		Assertions.assertNotSame(alias.getBean(), copied.getBean());
+		Assertions.assertEquals(8, copied.getTypeId());
+		var encoded = ByteBuffer.Allocate();
+		copied.encode(encoded);
+		Assertions.assertEquals(8, encoded.ReadLong());
+		Assertions.assertInstanceOf(BValue.class, alias.toBean(8));
 		Assertions.assertTrue(sameField.get(1).isEmpty());
 
 		// 跨字段单元素赋值通过基类 DynamicBean.assign(DynamicBean) 重映射 typeId，并校验目标字段映射。

@@ -76,6 +76,8 @@ namespace Zeze.Gen.Types
                 }
                 if (var.Bean.IsRocks && specialTypeId == 0)
                     throw new Exception("RocksRaft reserves dynamic type 0 for an empty value.");
+                if (RealBeans.ContainsValue(bean))
+                    throw new Exception($"Duplicate dynamic bean {bean.FullName} in {var.GetBeanFullName()}.{var.Name}");
                 RealBeans.Add(specialTypeId, bean);
             }
 

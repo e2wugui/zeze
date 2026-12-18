@@ -13,7 +13,6 @@ public class LogDynamic extends LogBean implements TransactionLog {
 	static final int EDIT_TAG = (2 << IByteBuffer.TAG_SHIFT) | IByteBuffer.DYNAMIC;
 
 	private final Bean belong;
-	long specialTypeId;
 	@Nullable Bean value;
 	@Nullable LogBean logBean;
 
@@ -28,7 +27,7 @@ public class LogDynamic extends LogBean implements TransactionLog {
 	}
 
 	public long getSpecialTypeId() {
-		return specialTypeId;
+		return value != null ? ((DynamicBean)Objects.requireNonNull(getThis())).specialTypeId(value) : 0;
 	}
 
 	public @Nullable Bean getValue() {
@@ -53,7 +52,6 @@ public class LogDynamic extends LogBean implements TransactionLog {
 		var self = getThis();
 		assert self != null;
 		var dup = new LogDynamic(getBelong(), getVariableId(), self);
-		dup.specialTypeId = specialTypeId;
 		dup.value = value;
 		return dup;
 	}
@@ -81,12 +79,10 @@ public class LogDynamic extends LogBean implements TransactionLog {
 		if (value != null) {
 			var self = (DynamicBean)Objects.requireNonNull(getThis());
 			self.bean = value;
-			self.typeId = specialTypeId;
 		}
 	}
 
-	void setValue(long typeId, Bean bean) {
-		specialTypeId = typeId;
+	void setValue(Bean bean) {
 		value = bean;
 	}
 
@@ -94,12 +90,13 @@ public class LogDynamic extends LogBean implements TransactionLog {
 	public void encode(ByteBuffer bb) {
 		if (value != null) {
 			bb.WriteByte(REPLACE_TAG);
-			bb.WriteLong(specialTypeId);
+			bb.WriteLong(getSpecialTypeId());
 			value.encode(bb);
 		} else if (logBean != null) {
 			var self = (DynamicBean)Objects.requireNonNull(getThis());
 			bb.WriteByte(EDIT_TAG);
-			bb.WriteLong(self.typeId);
+			// 编辑针对收集时的子对象，宿主此时可能已经被替换。
+			bb.WriteLong(self.specialTypeId(Objects.requireNonNull(logBean.getThis())));
 			logBean.encode(bb);
 		}
 		bb.WriteByte(0);

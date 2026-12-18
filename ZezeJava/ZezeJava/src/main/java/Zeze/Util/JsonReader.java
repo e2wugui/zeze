@@ -642,7 +642,7 @@ public final class JsonReader {
 	}
 
 	public <T> T parse0(T obj, ClassMeta<?> classMeta) throws ReflectiveOperationException {
-		return parseObject(obj, classMeta, null);
+		return parseObject(obj, classMeta, classMeta.dynamicFields);
 	}
 
 	private <T> T parseObject(T obj, ClassMeta<?> classMeta, @Nullable DynamicFields dynamic)
@@ -682,8 +682,9 @@ public final class JsonReader {
 				case TYPE_INT:
 					unsafe.putInt(obj, offset, parseInt());
 					break;
+				case TYPE_DYNAMIC_ID:
 				case TYPE_LONG:
-					if (dynamic != null && fm == dynamic.typeId()) {
+					if (type == TYPE_DYNAMIC_ID || dynamic != null && fm == dynamic.typeId()) {
 						if (payload != null)
 							throw new IllegalArgumentException("duplicate dynamic typeId");
 						payload = createDynamicValue(obj, parseLong());

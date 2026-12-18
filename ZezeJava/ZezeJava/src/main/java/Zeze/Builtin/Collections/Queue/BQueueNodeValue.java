@@ -17,13 +17,13 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
             super(2);
         }
 
-        private DynamicBean_Value(Zeze.Transaction.Bean value, long typeId) {
-            super(2, value, typeId);
+        private DynamicBean_Value(Zeze.Transaction.Bean value) {
+            super(2, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Value(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Value(value);
         }
 
         @Override
@@ -109,7 +109,7 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
     @SuppressWarnings("deprecation")
     private BQueueNodeValue(BQueueNodeValue _o_) {
         setTimestamp(_o_.getTimestamp());
-        _Value = _o_._Value.copyForField();
+        _Value = _o_._Value.copy();
         _unknown_ = _o_._unknown_;
     }
 

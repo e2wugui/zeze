@@ -19,13 +19,13 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
             super(2);
         }
 
-        private DynamicBean_Extra(Zeze.Transaction.Bean value, long typeId) {
-            super(2, value, typeId);
+        private DynamicBean_Extra(Zeze.Transaction.Bean value) {
+            super(2, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Extra(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Extra(value);
         }
 
         @Override
@@ -145,7 +145,7 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
     @SuppressWarnings("deprecation")
     private BSkill(BSkill _o_) {
         setId(_o_.getId());
-        _Extra = _o_._Extra.copyForField();
+        _Extra = _o_._Extra.copy();
         _unknown_ = _o_._unknown_;
     }
 

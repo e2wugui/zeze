@@ -24,13 +24,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(3);
         }
 
-        private DynamicBean_gTable3(Zeze.Transaction.Bean value, long typeId) {
-            super(3, value, typeId);
+        private DynamicBean_gTable3(Zeze.Transaction.Bean value) {
+            super(3, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_gTable3(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_gTable3(value);
         }
 
         @Override
@@ -68,13 +68,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(4);
         }
 
-        private DynamicBean_gTable4(Zeze.Transaction.Bean value, long typeId) {
-            super(4, value, typeId);
+        private DynamicBean_gTable4(Zeze.Transaction.Bean value) {
+            super(4, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_gTable4(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_gTable4(value);
         }
 
         @Override

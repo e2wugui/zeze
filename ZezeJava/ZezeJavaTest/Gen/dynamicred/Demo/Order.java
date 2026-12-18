@@ -16,13 +16,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(1);
         }
 
-        private DynamicBean_Amounts(Zeze.Transaction.Bean value, long typeId) {
-            super(1, value, typeId);
+        private DynamicBean_Amounts(Zeze.Transaction.Bean value) {
+            super(1, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Amounts(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Amounts(value);
         }
 
         @Override
@@ -60,13 +60,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(2);
         }
 
-        private DynamicBean_Quantities(Zeze.Transaction.Bean value, long typeId) {
-            super(2, value, typeId);
+        private DynamicBean_Quantities(Zeze.Transaction.Bean value) {
+            super(2, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Quantities(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Quantities(value);
         }
 
         @Override
@@ -104,13 +104,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(3);
         }
 
-        private DynamicBean_Lines(Zeze.Transaction.Bean value, long typeId) {
-            super(3, value, typeId);
+        private DynamicBean_Lines(Zeze.Transaction.Bean value) {
+            super(3, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Lines(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Lines(value);
         }
 
         @Override
@@ -148,13 +148,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(4);
         }
 
-        private DynamicBean_AmountGrid(Zeze.Transaction.Bean value, long typeId) {
-            super(4, value, typeId);
+        private DynamicBean_AmountGrid(Zeze.Transaction.Bean value) {
+            super(4, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_AmountGrid(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_AmountGrid(value);
         }
 
         @Override
@@ -192,13 +192,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(5);
         }
 
-        private DynamicBean_QuantityGrid(Zeze.Transaction.Bean value, long typeId) {
-            super(5, value, typeId);
+        private DynamicBean_QuantityGrid(Zeze.Transaction.Bean value) {
+            super(5, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_QuantityGrid(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_QuantityGrid(value);
         }
 
         @Override
@@ -238,13 +238,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(6);
         }
 
-        private DynamicBean_DirectAmount(Zeze.Transaction.Bean value, long typeId) {
-            super(6, value, typeId);
+        private DynamicBean_DirectAmount(Zeze.Transaction.Bean value) {
+            super(6, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_DirectAmount(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_DirectAmount(value);
         }
 
         @Override
@@ -281,13 +281,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(7);
         }
 
-        private DynamicBean_DirectQuantity(Zeze.Transaction.Bean value, long typeId) {
-            super(7, value, typeId);
+        private DynamicBean_DirectQuantity(Zeze.Transaction.Bean value) {
+            super(7, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_DirectQuantity(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_DirectQuantity(value);
         }
 
         @Override
@@ -322,13 +322,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(8);
         }
 
-        private DynamicBean_QuantityMap(Zeze.Transaction.Bean value, long typeId) {
-            super(8, value, typeId);
+        private DynamicBean_QuantityMap(Zeze.Transaction.Bean value) {
+            super(8, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_QuantityMap(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_QuantityMap(value);
         }
 
         @Override
@@ -366,13 +366,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(9);
         }
 
-        private DynamicBean_AmountSorted(Zeze.Transaction.Bean value, long typeId) {
-            super(9, value, typeId);
+        private DynamicBean_AmountSorted(Zeze.Transaction.Bean value) {
+            super(9, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_AmountSorted(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_AmountSorted(value);
         }
 
         @Override
@@ -410,13 +410,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(10);
         }
 
-        private DynamicBean_QuantityGridSource(Zeze.Transaction.Bean value, long typeId) {
-            super(10, value, typeId);
+        private DynamicBean_QuantityGridSource(Zeze.Transaction.Bean value) {
+            super(10, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_QuantityGridSource(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_QuantityGridSource(value);
         }
 
         @Override
@@ -647,8 +647,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         _QuantityGrid = new Zeze.Transaction.GTable.GTable2<>(factory_QuantityGrid);
         _QuantityGrid.variableId(5);
         _QuantityGrid.assign(_o_._QuantityGrid);
-        _DirectAmount = _o_._DirectAmount.copyForField();
-        _DirectQuantity = _o_._DirectQuantity.copyForField();
+        _DirectAmount = _o_._DirectAmount.copy();
+        _DirectQuantity = _o_._DirectQuantity.copy();
         _QuantityMap = new Zeze.Transaction.Collections.PMap2<>(meta2_QuantityMap);
         _QuantityMap.variableId(8);
         _QuantityMap.clear();

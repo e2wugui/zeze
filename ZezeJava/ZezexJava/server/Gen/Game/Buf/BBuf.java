@@ -22,13 +22,13 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
             super(4);
         }
 
-        private DynamicBean_Extra(Zeze.Transaction.Bean value, long typeId) {
-            super(4, value, typeId);
+        private DynamicBean_Extra(Zeze.Transaction.Bean value) {
+            super(4, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_Extra(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Extra(value);
         }
 
         @Override
@@ -200,7 +200,7 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         setId(_o_.getId());
         setAttachTime(_o_.getAttachTime());
         setContinueTime(_o_.getContinueTime());
-        _Extra = _o_._Extra.copyForField();
+        _Extra = _o_._Extra.copy();
         _unknown_ = _o_._unknown_;
     }
 

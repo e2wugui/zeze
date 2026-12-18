@@ -1,0 +1,140 @@
+package Zeze.Transaction;
+
+import java.util.HexFormat;
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.Helper;
+import Zeze.Serialize.RawBean;
+import demo.Module1.BSimple;
+import demo.Module1.BValue;
+import harness.Fast;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+@Fast
+public class TestDynamicBeanEncoding {
+	// 删除缓存字段之前由 DynamicBean.encode 和 Helper.encodeJson 输出。
+	private static final String SIMPLE = "{\"int_1\":100,\"long2\":0,\"string3\":\"\",\"removed\":{\"int_1\":0}}";
+	private static final String GLOBAL = "7fbea422f30c00198710406400";
+
+	private static void check(DynamicBean field, String hex, long id, String payload) {
+		var bytes = HexFormat.of().parseHex(hex);
+		var json = "{\"typeId\":" + id + ",\"bean\":" + payload + "}";
+		var input = ByteBuffer.Wrap(bytes);
+		field.decode(input);
+		assertTrue(input.isEmpty());
+		assertEquals(id, field.getTypeId());
+		assertEquals(json, Helper.encodeJson(field));
+		field.reset();
+		Helper.decodeJsonDynamic(field, json);
+		var output = ByteBuffer.Allocate();
+		field.encode(output);
+		assertArrayEquals(bytes, output.Copy());
+		assertEquals(json, Helper.encodeJson(field.copy()));
+	}
+
+	@Test
+	public void readsStoredFieldsAndReproducesTheirBytes() {
+		var row = new BValue();
+		check(row.getDynamic14(), "0000", 0, "{}");
+		check(row.getDynamic14(), "0210406400", 2, SIMPLE);
+		check(row.getDynamic27(), GLOBAL, BSimple.TYPEID, SIMPLE);
+		var element = row.getList43().createValue();
+		row.getList43().add(element);
+		check(element, GLOBAL, BSimple.TYPEID, SIMPLE);
+		assertEquals("[" + Helper.encodeJson(element) + "]", Helper.encodeJson(row.getList43()));
+		var data = row.toData();
+		assertEquals(2, data.getDynamic14().getTypeId());
+		assertEquals(BSimple.TYPEID, data.toBean().getList43().get(0).getTypeId());
+		check(row.getDynamic14(), "03e701102a0000", 3, "{\"Subclass\":{\"typeId\":1,\"bean\":{\"V1\":42,\"V2\":{}}}}");
+	}
+
+	@Test
+	public void validatesBeforeReplacingAndKeepsPlaceholdersPrivate() {
+		var field = new BValue.DynamicBean_dynamic14();
+		assertTrue(field.isEmpty());
+		assertNotSame(EmptyBean.instance, field.getBean());
+		var value = field.newBean(2);
+		assertInstanceOf(BSimple.class, value);
+		assertThrows(UnsupportedOperationException.class, () -> field.setBean(new BValue()));
+		assertThrows(IllegalStateException.class, () -> field.newBean(99));
+		assertThrows(IllegalStateException.class, () -> field.decode(ByteBuffer.Wrap(new byte[]{9, 0})));
+		assertSame(value, field.getBean());
+		var global = new BValue.DynamicBean_dynamic27();
+		global.assign(field);
+		assertNotSame(value, global.getBean());
+		assertEquals(BSimple.TYPEID, global.typeId());
+		field.setBean(null);
+		assertTrue(field.isEmpty());
+		var empty = field.getBean();
+		field.reset();
+		assertNotSame(empty, field.getBean());
+		assertTrue(field.isEmpty());
+	}
+
+	private static class Alias extends DynamicBean {
+		Alias() {
+			super(17);
+		}
+
+		@Override
+		public long toTypeId(Bean value) {
+			return value instanceof BSimple ? 2 : value.typeId();
+		}
+
+		@Override
+		public @Nullable Bean toBean(long id) {
+			return id == 0 || id == 2 || id == 123456 ? new BSimple() : null;
+		}
+
+		@Override
+		protected DynamicBean createEmpty() {
+			return new Alias();
+		}
+	}
+
+	@Test
+	public void defaultFactoryAndReadAliasesUseCanonicalId() {
+		var field = new Alias();
+		assertInstanceOf(BSimple.class, field.newBean(0));
+		assertFalse(field.isEmpty());
+		assertEquals(2, field.getTypeId());
+		var input = ByteBuffer.Allocate();
+		input.WriteLong(123456);
+		input.WriteByte(0);
+		field.decode(input);
+		assertEquals(2, field.copy().typeId());
+		Helper.decodeJsonDynamic(field, "{\"bean\":{\"int_1\":100},\"typeId\":123456}");
+		assertEquals(2, field.getTypeId());
+		assertEquals(100, ((BSimple)field.getBean()).getInt_1());
+	}
+
+	@Test
+	public void rejectsInvalidDefaultFactoryBeforeReplacement() {
+		var field = new Alias() {
+			@Override
+			public long toTypeId(Bean value) {
+				throw new IllegalArgumentException("unsupported default");
+			}
+		};
+		assertThrows(IllegalArgumentException.class, () -> field.newBean(0));
+		assertThrows(IllegalArgumentException.class, () -> field.decode(ByteBuffer.Wrap(new byte[]{0, 0})));
+		assertTrue(field.isEmpty());
+	}
+
+	@Test
+	public void opaquePayloadRetainsItsOwnWireId() {
+		var field = new BValue.DynamicBean_dynamic23();
+		var input = ByteBuffer.Allocate();
+		input.WriteLong(123456);
+		input.WriteTag(0, 99, ByteBuffer.INTEGER);
+		input.WriteLong(100);
+		input.WriteByte(0);
+		var bytes = input.Copy();
+		field.decode(input);
+		assertInstanceOf(RawBean.class, field.getBean());
+		var output = ByteBuffer.Allocate();
+		field.copy().encode(output);
+		assertArrayEquals(bytes, output.Copy());
+	}
+}

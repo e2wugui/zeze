@@ -23,13 +23,13 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
             super(5);
         }
 
-        private DynamicBean_UserData(Zeze.Transaction.Bean value, long typeId) {
-            super(5, value, typeId);
+        private DynamicBean_UserData(Zeze.Transaction.Bean value) {
+            super(5, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_UserData(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_UserData(value);
         }
 
         @Override
@@ -185,7 +185,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _ReliableNotifyMark.assign(_o_._ReliableNotifyMark);
         setReliableNotifyConfirmIndex(_o_.getReliableNotifyConfirmIndex());
         setReliableNotifyIndex(_o_.getReliableNotifyIndex());
-        _UserData = _o_._UserData.copyForField();
+        _UserData = _o_._UserData.copy();
         _unknown_ = _o_._unknown_;
     }
 

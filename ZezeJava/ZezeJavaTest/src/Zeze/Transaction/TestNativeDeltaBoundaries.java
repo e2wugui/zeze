@@ -149,7 +149,7 @@ public class TestNativeDeltaBoundaries {
 		var dynamic = new BValue.DynamicBean_dynamic14();
 		var log = new LogDynamic(owner, 14, dynamic);
 		checkDelta(log, in -> new BValue.DynamicBean_dynamic14().applyDelta(in));
-		log.setValue(BValue.DynamicTypeId_Dynamic14_demo_Bean1, new demo.Bean1(7));
+		log.setValue(new demo.Bean1(7));
 		checkDelta(log, in -> {
 			var target = new BValue.DynamicBean_dynamic14();
 			target.applyDelta(in);

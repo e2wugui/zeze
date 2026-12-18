@@ -24,6 +24,7 @@ import sun.misc.Unsafe;
  * 需 JDK11+ 编译、JDK8+ 运行（不支持 Android）。
  */
 public final class Json implements Cloneable {
+	static final int TYPE_DYNAMIC_ID = -1; // 虚拟字段，无 Unsafe 偏移量
 	static final int TYPE_BOOLEAN = 1; // boolean, Boolean
 	static final int TYPE_BYTE = 2; // byte, Byte
 	static final int TYPE_SHORT = 3; // short, Short
@@ -113,6 +114,11 @@ public final class Json implements Cloneable {
 		public Pos(int p) {
 			pos = p;
 		}
+	}
+
+	// 仅提供 fieldNameFilter 所需的反射描述，不创建实例。
+	private static final class DynamicBeanJson {
+		long typeId;
 	}
 
 	record DynamicFields(@Nullable FieldMeta typeId, @Nullable FieldMeta payload) {
@@ -285,7 +291,14 @@ public final class Json implements Cloneable {
 			this.klass = klass;
 			ctor = getDefCtor(klass);
 			BiFunction<Class<?>, Field, @Nullable String> fieldNameFilter = json.fieldNameFilter;
-			int size = 0;
+			FieldMeta virtualId = null;
+			if (DynamicBean.class.isAssignableFrom(klass)) {
+				var field = Objects.requireNonNull(getDeclaredField(DynamicBeanJson.class, "typeId"));
+				var name = fieldNameFilter != null ? fieldNameFilter.apply(DynamicBean.class, field) : field.getName();
+				if (name != null)
+					virtualId = new FieldMeta(TYPE_DYNAMIC_ID, -1, name, long.class, null, null, field);
+			}
+			int size = virtualId != null ? 1 : 0;
 			for (Class<?> c = klass; c != null; c = c.getSuperclass())
 				for (Field field : getDeclaredFields(c))
 					if ((field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0
@@ -297,7 +310,10 @@ public final class Json implements Cloneable {
 			ArrayList<Class<? super T>> classes = new ArrayList<>(2);
 			for (Class<? super T> c = klass; c != null; c = c.getSuperclass())
 				classes.add(c);
-			for (int i = classes.size() - 1, j = 0; i >= 0; i--) {
+			int j = 0;
+			if (virtualId != null)
+				put(j++, virtualId);
+			for (int i = classes.size() - 1; i >= 0; i--) {
 				Class<? super T> c = classes.get(i);
 				for (Field field : getDeclaredFields(c)) {
 					if ((field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) != 0)
@@ -383,7 +399,7 @@ public final class Json implements Cloneable {
 			FieldMeta payload = null;
 			for (int i = 0; i < fieldMetas.length; i++) {
 				FieldMeta fm = fieldMetas[i];
-				if (fm.field.getDeclaringClass() != base)
+				if (fm.type != TYPE_DYNAMIC_ID && fm.field.getDeclaringClass() != base)
 					continue;
 				// fieldNameFilter 可重命名或过滤字段，按原始 Java 字段名识别。
 				String name = fm.field.getName();

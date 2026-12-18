@@ -22,13 +22,13 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
             super(6);
         }
 
-        private DynamicBean_CustomData(Zeze.Transaction.Bean value, long typeId) {
-            super(6, value, typeId);
+        private DynamicBean_CustomData(Zeze.Transaction.Bean value) {
+            super(6, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_CustomData(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_CustomData(value);
         }
 
         @Override
@@ -239,7 +239,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         setClientId(_o_.getClientId());
         setLoginVersion(_o_.getLoginVersion());
         setHandleName(_o_.getHandleName());
-        _CustomData = _o_._CustomData.copyForField();
+        _CustomData = _o_._CustomData.copy();
         _unknown_ = _o_._unknown_;
     }
 

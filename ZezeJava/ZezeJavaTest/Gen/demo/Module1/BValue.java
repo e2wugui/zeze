@@ -46,13 +46,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(14);
         }
 
-        private DynamicBean_dynamic14(Zeze.Transaction.Bean value, long typeId) {
-            super(14, value, typeId);
+        private DynamicBean_dynamic14(Zeze.Transaction.Bean value) {
+            super(14, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_dynamic14(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_dynamic14(value);
         }
 
         @Override
@@ -116,13 +116,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(23);
         }
 
-        private DynamicBean_dynamic23(Zeze.Transaction.Bean value, long typeId) {
-            super(23, value, typeId);
+        private DynamicBean_dynamic23(Zeze.Transaction.Bean value) {
+            super(23, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_dynamic23(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_dynamic23(value);
         }
 
         @Override
@@ -163,13 +163,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(26);
         }
 
-        private DynamicBean_map26(Zeze.Transaction.Bean value, long typeId) {
-            super(26, value, typeId);
+        private DynamicBean_map26(Zeze.Transaction.Bean value) {
+            super(26, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_map26(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_map26(value);
         }
 
         @Override
@@ -216,13 +216,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(27);
         }
 
-        private DynamicBean_dynamic27(Zeze.Transaction.Bean value, long typeId) {
-            super(27, value, typeId);
+        private DynamicBean_dynamic27(Zeze.Transaction.Bean value) {
+            super(27, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_dynamic27(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_dynamic27(value);
         }
 
         @Override
@@ -321,13 +321,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(43);
         }
 
-        private DynamicBean_list43(Zeze.Transaction.Bean value, long typeId) {
-            super(43, value, typeId);
+        private DynamicBean_list43(Zeze.Transaction.Bean value) {
+            super(43, value);
         }
 
         @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
-            return new DynamicBean_list43(value, typeId);
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_list43(value);
         }
 
         @Override
@@ -1673,7 +1673,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _bean12 = new Zeze.Transaction.Collections.CollOne<>(_o_._bean12.getValue().copy(), demo.Module1.BSimple::new);
         _bean12.variableId(12);
         setByte13(_o_.getByte13());
-        _dynamic14 = _o_._dynamic14.copyForField();
+        _dynamic14 = _o_._dynamic14.copy();
         _map15 = new Zeze.Transaction.Collections.PMap1<>(meta2_map15);
         _map15.variableId(15);
         _map15.assign(_o_._map15);
@@ -1688,7 +1688,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         setVector3Int(_o_.getVector3Int());
         setVector4(_o_.getVector4());
         setQuaternion(_o_.getQuaternion());
-        _dynamic23 = _o_._dynamic23.copyForField();
+        _dynamic23 = _o_._dynamic23.copy();
         _listVector2Int = new Zeze.Transaction.Collections.PList1<>(meta1_listVector2Int);
         _listVector2Int.variableId(24);
         _listVector2Int.assign(_o_._listVector2Int);
@@ -1702,7 +1702,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _map26.clear();
         for (var _e_ : _o_._map26.entrySet())
             _map26.put(_e_.getKey(), _e_.getValue().copy());
-        _dynamic27 = _o_._dynamic27.copyForField();
+        _dynamic27 = _o_._dynamic27.copy();
         setKey28(_o_.getKey28());
         _array29 = new Zeze.Transaction.Collections.PList1<>(meta1_array29);
         _array29.variableId(29);

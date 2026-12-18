@@ -88,4 +88,6 @@ public static final class DynamicBean_order extends DynamicBean {
 }
 ```
 
+`Host.getSpecialTypeId` 在读取和编码时也会执行，必须是稳定、无副作用的类型映射。对非空类型，工厂按编号创建的实际 Bean 应能映回同一编号。替换日志按新值计算编号，编辑日志按被编辑的原对象计算编号。接收端在应用编辑前校验目标类型。
+
 初始数据、消息顺序、重试去重以及副本落库的事务边界由接收端管理。
