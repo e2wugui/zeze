@@ -17,6 +17,15 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
             super(2);
         }
 
+        private DynamicBean_Dynamic(Zeze.Transaction.Bean value, long typeId) {
+            super(2, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Dynamic(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Game.Rank.getSpecialTypeIdFromBean(_b_);
@@ -97,15 +106,20 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BRankValue(BRankValue _o_) {
+        setRoleId(_o_.getRoleId());
+        _Dynamic = _o_._Dynamic.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BRankValue copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BRankValue copy() {
-        var _c_ = new BRankValue();
-        _c_.assign(this);
-        return _c_;
+        return new BRankValue(this);
     }
 
     public static void swap(BRankValue _a_, BRankValue _b_) {

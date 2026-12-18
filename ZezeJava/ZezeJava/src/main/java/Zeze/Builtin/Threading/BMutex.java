@@ -112,15 +112,20 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BMutex(BMutex _o_) {
+        setLockName(_o_.getLockName());
+        setTimeoutMs(_o_.getTimeoutMs());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BMutex copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BMutex copy() {
-        var _c_ = new BMutex();
-        _c_.assign(this);
-        return _c_;
+        return new BMutex(this);
     }
 
     public static void swap(BMutex _a_, BMutex _b_) {

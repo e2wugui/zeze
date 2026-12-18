@@ -173,15 +173,23 @@ public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadO
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BSimple(BSimple _o_) {
+        setInt_1(_o_.getInt_1());
+        setLong2(_o_.getLong2());
+        setString3(_o_.getString3());
+        _removed = new Zeze.Transaction.Collections.CollOne<>(_o_._removed.getValue().copy(), demo.Module1.BRemoved2::new);
+        _removed.variableId(4);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BSimple copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BSimple copy() {
-        var _c_ = new BSimple();
-        _c_.assign(this);
-        return _c_;
+        return new BSimple(this);
     }
 
     public static void swap(BSimple _a_, BSimple _b_) {

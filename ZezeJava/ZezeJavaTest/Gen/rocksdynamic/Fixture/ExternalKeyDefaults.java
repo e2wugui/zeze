@@ -85,15 +85,19 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private ExternalKeyDefaults(ExternalKeyDefaults _o_) {
+        setKeyValue(_o_.getKeyValue());
+        _unknown_ = _o_._unknown_;
+    }
+
     public ExternalKeyDefaults copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public ExternalKeyDefaults copy() {
-        var _c_ = new ExternalKeyDefaults();
-        _c_.assign(this);
-        return _c_;
+        return new ExternalKeyDefaults(this);
     }
 
     public static void swap(ExternalKeyDefaults _a_, ExternalKeyDefaults _b_) {

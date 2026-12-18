@@ -249,15 +249,25 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BQueue(BQueue _o_) {
+        setHeadNodeId(_o_.getHeadNodeId());
+        setTailNodeId(_o_.getTailNodeId());
+        setCount(_o_.getCount());
+        setLastNodeId(_o_.getLastNodeId());
+        setLoadSerialNo(_o_.getLoadSerialNo());
+        setHeadNodeKey(_o_.getHeadNodeKey());
+        setTailNodeKey(_o_.getTailNodeKey());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BQueue copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BQueue copy() {
-        var _c_ = new BQueue();
-        _c_.assign(this);
-        return _c_;
+        return new BQueue(this);
     }
 
     public static void swap(BQueue _a_, BQueue _b_) {

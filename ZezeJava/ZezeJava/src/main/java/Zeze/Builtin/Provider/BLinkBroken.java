@@ -163,15 +163,23 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BLinkBroken(BLinkBroken _o_) {
+        setAccount(_o_.getAccount());
+        setLinkSid(_o_.getLinkSid());
+        setReason(_o_.getReason());
+        _userState = new Zeze.Transaction.Collections.CollOne<>(_o_._userState.getValue().copy(), Zeze.Builtin.Provider.BUserState::new);
+        _userState.variableId(4);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BLinkBroken copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BLinkBroken copy() {
-        var _c_ = new BLinkBroken();
-        _c_.assign(this);
-        return _c_;
+        return new BLinkBroken(this);
     }
 
     public static void swap(BLinkBroken _a_, BLinkBroken _b_) {

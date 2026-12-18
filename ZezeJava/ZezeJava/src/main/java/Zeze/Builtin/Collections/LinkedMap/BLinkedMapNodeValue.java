@@ -17,6 +17,15 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
             super(2);
         }
 
+        private DynamicBean_Value(Zeze.Transaction.Bean value, long typeId) {
+            super(2, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Value(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Collections.LinkedMap.getSpecialTypeIdFromBean(_b_);
@@ -102,15 +111,20 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BLinkedMapNodeValue(BLinkedMapNodeValue _o_) {
+        setId(_o_.getId());
+        _Value = _o_._Value.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BLinkedMapNodeValue copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BLinkedMapNodeValue copy() {
-        var _c_ = new BLinkedMapNodeValue();
-        _c_.assign(this);
-        return _c_;
+        return new BLinkedMapNodeValue(this);
     }
 
     public static void swap(BLinkedMapNodeValue _a_, BLinkedMapNodeValue _b_) {

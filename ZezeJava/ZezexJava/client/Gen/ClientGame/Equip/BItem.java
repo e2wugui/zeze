@@ -24,6 +24,15 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
             super(3);
         }
 
+        private DynamicBean_Extra(Zeze.Transaction.Bean value, long typeId) {
+            super(3, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Extra(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -197,15 +206,21 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BItem(BItem _o_) {
+        setId(_o_.getId());
+        setNumber(_o_.getNumber());
+        _Extra = _o_._Extra.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BItem copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BItem copy() {
-        var _c_ = new BItem();
-        _c_.assign(this);
-        return _c_;
+        return new BItem(this);
     }
 
     public static void swap(BItem _a_, BItem _b_) {

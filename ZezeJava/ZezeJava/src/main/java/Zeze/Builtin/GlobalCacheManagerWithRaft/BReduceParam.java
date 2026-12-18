@@ -125,15 +125,21 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BReduceParam(BReduceParam _o_) {
+        setGlobalKey(_o_.getGlobalKey());
+        setState(_o_.getState());
+        setReduceTid(_o_.getReduceTid());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BReduceParam copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BReduceParam copy() {
-        var _c_ = new BReduceParam();
-        _c_.assign(this);
-        return _c_;
+        return new BReduceParam(this);
     }
 
     public static void swap(BReduceParam _a_, BReduceParam _b_) {

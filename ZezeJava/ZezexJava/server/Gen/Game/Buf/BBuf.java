@@ -22,6 +22,15 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
             super(4);
         }
 
+        private DynamicBean_Extra(Zeze.Transaction.Bean value, long typeId) {
+            super(4, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Extra(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -186,15 +195,22 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BBuf(BBuf _o_) {
+        setId(_o_.getId());
+        setAttachTime(_o_.getAttachTime());
+        setContinueTime(_o_.getContinueTime());
+        _Extra = _o_._Extra.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BBuf copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BBuf copy() {
-        var _c_ = new BBuf();
-        _c_.assign(this);
-        return _c_;
+        return new BBuf(this);
     }
 
     public static void swap(BBuf _a_, BBuf _b_) {

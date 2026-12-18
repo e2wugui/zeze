@@ -23,6 +23,15 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
             super(5);
         }
 
+        private DynamicBean_UserData(Zeze.Transaction.Bean value, long typeId) {
+            super(5, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_UserData(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Game.Online.getSpecialTypeIdFromBean(_b_);
@@ -168,15 +177,25 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BOnline(BOnline _o_) {
+        setServerId(_o_.getServerId());
+        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(meta1_ReliableNotifyMark);
+        _ReliableNotifyMark.variableId(2);
+        _ReliableNotifyMark.assign(_o_._ReliableNotifyMark);
+        setReliableNotifyConfirmIndex(_o_.getReliableNotifyConfirmIndex());
+        setReliableNotifyIndex(_o_.getReliableNotifyIndex());
+        _UserData = _o_._UserData.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BOnline copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BOnline copy() {
-        var _c_ = new BOnline();
-        _c_.assign(this);
-        return _c_;
+        return new BOnline(this);
     }
 
     public static void swap(BOnline _a_, BOnline _b_) {

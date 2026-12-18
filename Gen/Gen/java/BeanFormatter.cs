@@ -175,6 +175,15 @@ namespace Zeze.Gen.java
             sw.WriteLine($"{inner}    super({var.Id});");
             sw.WriteLine($"{inner}}}");
             sw.WriteLine();
+            sw.WriteLine($"{inner}private DynamicBean_{var.Name}(Zeze.Transaction.Bean value, long typeId) {{");
+            sw.WriteLine($"{inner}    super({var.Id}, value, typeId);");
+            sw.WriteLine($"{inner}}}");
+            sw.WriteLine();
+            sw.WriteLine($"{inner}@Override");
+            sw.WriteLine($"{inner}protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {{");
+            sw.WriteLine($"{inner}    return new DynamicBean_{var.Name}(value, typeId);");
+            sw.WriteLine($"{inner}}}");
+            sw.WriteLine();
             DynamicMapping.Write(sw, inner, type, isData: false);
             sw.WriteLine();
             sw.WriteLine($"{inner}@Override");
@@ -252,15 +261,21 @@ namespace Zeze.Gen.java
             Reset.Make(bean, sw, "    ", false, bean.Base == "");
             Assign.Make(bean, sw, "    ", project, bean.Base == "");
             // Copy
+            var copyConstructor = Construct.MakeCopy(bean, sw, "    ", bean.Base == "");
             sw.WriteLine("    public " + bean.Name + " copyIfManaged() {");
             sw.WriteLine("        return isManaged() ? copy() : this;");
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    @Override");
             sw.WriteLine("    public " + bean.Name + " copy() {");
-            sw.WriteLine("        var _c_ = new " + bean.Name + "();");
-            sw.WriteLine("        _c_.assign(this);");
-            sw.WriteLine("        return _c_;");
+            if (copyConstructor)
+                sw.WriteLine($"        return new {bean.Name}(this);");
+            else
+            {
+                sw.WriteLine("        var _c_ = new " + bean.Name + "();");
+                sw.WriteLine("        _c_.assign(this);");
+                sw.WriteLine("        return _c_;");
+            }
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine($"    public static void swap({bean.Name} _a_, {bean.Name} _b_) {{");

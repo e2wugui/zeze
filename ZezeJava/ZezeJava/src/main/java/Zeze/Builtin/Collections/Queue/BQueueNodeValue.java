@@ -17,6 +17,15 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
             super(2);
         }
 
+        private DynamicBean_Value(Zeze.Transaction.Bean value, long typeId) {
+            super(2, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Value(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Collections.Queue.getSpecialTypeIdFromBean(_b_);
@@ -97,15 +106,20 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BQueueNodeValue(BQueueNodeValue _o_) {
+        setTimestamp(_o_.getTimestamp());
+        _Value = _o_._Value.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BQueueNodeValue copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BQueueNodeValue copy() {
-        var _c_ = new BQueueNodeValue();
-        _c_.assign(this);
-        return _c_;
+        return new BQueueNodeValue(this);
     }
 
     public static void swap(BQueueNodeValue _a_, BQueueNodeValue _b_) {

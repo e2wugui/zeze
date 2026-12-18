@@ -229,15 +229,27 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BOnline(BOnline _o_) {
+        setLink(_o_.getLink());
+        setLoginVersion(_o_.getLoginVersion());
+        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(meta1_ReliableNotifyMark);
+        _ReliableNotifyMark.variableId(3);
+        _ReliableNotifyMark.assign(_o_._ReliableNotifyMark);
+        setReliableNotifyIndex(_o_.getReliableNotifyIndex());
+        setReliableNotifyConfirmIndex(_o_.getReliableNotifyConfirmIndex());
+        setServerId(_o_.getServerId());
+        setLogoutVersion(_o_.getLogoutVersion());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BOnline copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BOnline copy() {
-        var _c_ = new BOnline();
-        _c_.assign(this);
-        return _c_;
+        return new BOnline(this);
     }
 
     public static void swap(BOnline _a_, BOnline _b_) {

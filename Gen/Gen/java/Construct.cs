@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Linq;
 using Zeze.Gen.Types;
 
 namespace Zeze.Gen.java
@@ -66,6 +67,46 @@ namespace Zeze.Gen.java
                 sw.WriteLine(prefix + "}");
                 sw.WriteLine();
             }
+        }
+
+        private static bool AllocatesDefault(Variable v) =>
+            v.VariableType is Bean or BeanKey or TypeDynamic ||
+            v.Initial.Length > 0 && v.VariableType is TypeVector2 or TypeVector2Int or TypeVector3
+                or TypeVector3Int or TypeVector4 or TypeQuaternion or TypeDecimal;
+
+        // 仅为会丢弃默认值的 Bean 生成。公开字段构造器只接受不可变类型，不会与本签名冲突。
+        public static bool MakeCopy(Bean bean, StreamWriter sw, string prefix, bool withUnknown)
+        {
+            if (!bean.Variables.Any(AllocatesDefault))
+                return false;
+
+            sw.WriteLine(prefix + "@SuppressWarnings(\"deprecation\")");
+            sw.WriteLine($"{prefix}private {bean.Name}({bean.Name} _o_) {{");
+            var inner = prefix + "    ";
+            foreach (var v in bean.Variables)
+            {
+                var name = v.NamePrivate;
+                var type = v.VariableType;
+                if (type is Bean)
+                {
+                    sw.WriteLine($"{inner}{name} = new Zeze.Transaction.Collections.CollOne<>(_o_.{name}.getValue().copy(), {TypeName.GetName(type)}::new);");
+                    sw.WriteLine($"{inner}{name}.variableId({v.Id});");
+                }
+                else if (type is TypeDynamic)
+                    sw.WriteLine($"{inner}{name} = _o_.{name}.copyForField();");
+                else
+                {
+                    // 集合及只读视图仍按原方式初始化，赋值沿用事务可见的 getter 和原深拷贝规则。
+                    if (!type.IsImmutable)
+                        type.Accept(new Construct(sw, v, inner, bean.Name, name));
+                    type.Accept(new Assign(v, sw, inner, false));
+                }
+            }
+            if (withUnknown)
+                sw.WriteLine(inner + "_unknown_ = _o_._unknown_;");
+            sw.WriteLine(prefix + "}");
+            sw.WriteLine();
+            return true;
         }
 
         public static void Make(BeanKey bean, StreamWriter sw, string prefix)

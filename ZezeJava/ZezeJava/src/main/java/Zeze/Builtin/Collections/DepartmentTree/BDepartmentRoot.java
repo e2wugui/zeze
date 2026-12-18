@@ -17,6 +17,15 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
             super(2);
         }
 
+        private DynamicBean_Managers(Zeze.Transaction.Bean value, long typeId) {
+            super(2, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Managers(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Collections.DepartmentTree.getSpecialTypeIdFromBean(_b_);
@@ -46,6 +55,15 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
     public static final class DynamicBean_Data extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Data> {
         public DynamicBean_Data() {
             super(5);
+        }
+
+        private DynamicBean_Data(Zeze.Transaction.Bean value, long typeId) {
+            super(5, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Data(value, typeId);
         }
 
         @Override
@@ -190,15 +208,29 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BDepartmentRoot(BDepartmentRoot _o_) {
+        setRoot(_o_.getRoot());
+        _Managers = new Zeze.Transaction.Collections.PMap2<>(meta2_Managers);
+        _Managers.variableId(2);
+        _Managers.clear();
+        for (var _e_ : _o_._Managers.entrySet())
+            _Managers.put(_e_.getKey(), _e_.getValue().copy());
+        setNextDepartmentId(_o_.getNextDepartmentId());
+        _Children = new Zeze.Transaction.Collections.PMap1<>(meta2_Children);
+        _Children.variableId(4);
+        _Children.assign(_o_._Children);
+        _Data = _o_._Data.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BDepartmentRoot copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BDepartmentRoot copy() {
-        var _c_ = new BDepartmentRoot();
-        _c_.assign(this);
-        return _c_;
+        return new BDepartmentRoot(this);
     }
 
     public static void swap(BDepartmentRoot _a_, BDepartmentRoot _b_) {

@@ -22,6 +22,15 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
             super(2);
         }
 
+        private DynamicBean_TimerObj(Zeze.Transaction.Bean value, long typeId) {
+            super(2, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_TimerObj(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -194,15 +203,22 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BGameOnlineTimer(BGameOnlineTimer _o_) {
+        setRoleId(_o_.getRoleId());
+        _TimerObj = _o_._TimerObj.copyForField();
+        setLoginVersion(_o_.getLoginVersion());
+        setSerialId(_o_.getSerialId());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BGameOnlineTimer copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BGameOnlineTimer copy() {
-        var _c_ = new BGameOnlineTimer();
-        _c_.assign(this);
-        return _c_;
+        return new BGameOnlineTimer(this);
     }
 
     public static void swap(BGameOnlineTimer _a_, BGameOnlineTimer _b_) {

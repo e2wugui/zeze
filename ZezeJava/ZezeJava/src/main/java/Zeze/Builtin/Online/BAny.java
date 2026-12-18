@@ -16,6 +16,15 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
             super(1);
         }
 
+        private DynamicBean_Any(Zeze.Transaction.Bean value, long typeId) {
+            super(1, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Any(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Arch.Online.getSpecialTypeIdFromBean(_b_);
@@ -69,15 +78,19 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BAny(BAny _o_) {
+        _Any = _o_._Any.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BAny copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BAny copy() {
-        var _c_ = new BAny();
-        _c_.assign(this);
-        return _c_;
+        return new BAny(this);
     }
 
     public static void swap(BAny _a_, BAny _b_) {

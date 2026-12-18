@@ -115,15 +115,25 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BLocal(BLocal _o_) {
+        setLoginVersion(_o_.getLoginVersion());
+        _Datas = new Zeze.Transaction.Collections.PMap2<>(meta2_Datas);
+        _Datas.variableId(2);
+        _Datas.clear();
+        for (var _e_ : _o_._Datas.entrySet())
+            _Datas.put(_e_.getKey(), _e_.getValue().copy());
+        setLink(_o_.getLink());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BLocal copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BLocal copy() {
-        var _c_ = new BLocal();
-        _c_.assign(this);
-        return _c_;
+        return new BLocal(this);
     }
 
     public static void swap(BLocal _a_, BLocal _b_) {

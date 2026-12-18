@@ -19,6 +19,15 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
             super(2);
         }
 
+        private DynamicBean_Extra(Zeze.Transaction.Bean value, long typeId) {
+            super(2, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Extra(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -133,15 +142,20 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BSkill(BSkill _o_) {
+        setId(_o_.getId());
+        _Extra = _o_._Extra.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BSkill copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BSkill copy() {
-        var _c_ = new BSkill();
-        _c_.assign(this);
-        return _c_;
+        return new BSkill(this);
     }
 
     public static void swap(BSkill _a_, BSkill _b_) {

@@ -161,15 +161,23 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BServerLoad(BServerLoad _o_) {
+        setServerId(_o_.getServerId());
+        setServiceIp(_o_.getServiceIp());
+        setServicePort(_o_.getServicePort());
+        _Load = new Zeze.Transaction.Collections.CollOne<>(_o_._Load.getValue().copy(), Zeze.Builtin.Provider.BLoad::new);
+        _Load.variableId(4);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BServerLoad copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BServerLoad copy() {
-        var _c_ = new BServerLoad();
-        _c_.assign(this);
-        return _c_;
+        return new BServerLoad(this);
     }
 
     public static void swap(BServerLoad _a_, BServerLoad _b_) {

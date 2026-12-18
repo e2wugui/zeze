@@ -21,6 +21,15 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
             super(5);
         }
 
+        private DynamicBean_CustomData(Zeze.Transaction.Bean value, long typeId) {
+            super(5, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_CustomData(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
@@ -219,15 +228,24 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BOfflineRoleCustom(BOfflineRoleCustom _o_) {
+        setTimerName(_o_.getTimerName());
+        setRoleId(_o_.getRoleId());
+        setLoginVersion(_o_.getLoginVersion());
+        setHandleName(_o_.getHandleName());
+        _CustomData = _o_._CustomData.copyForField();
+        setOnlineSetName(_o_.getOnlineSetName());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BOfflineRoleCustom copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BOfflineRoleCustom copy() {
-        var _c_ = new BOfflineRoleCustom();
-        _c_.assign(this);
-        return _c_;
+        return new BOfflineRoleCustom(this);
     }
 
     public static void swap(BOfflineRoleCustom _a_, BOfflineRoleCustom _b_) {

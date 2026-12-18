@@ -23,6 +23,15 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
             super(3);
         }
 
+        private DynamicBean_TimerObj(Zeze.Transaction.Bean value, long typeId) {
+            super(3, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_TimerObj(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -230,15 +239,23 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BArchOnlineTimer(BArchOnlineTimer _o_) {
+        setAccount(_o_.getAccount());
+        setClientId(_o_.getClientId());
+        _TimerObj = _o_._TimerObj.copyForField();
+        setLoginVersion(_o_.getLoginVersion());
+        setSerialId(_o_.getSerialId());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BArchOnlineTimer copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BArchOnlineTimer copy() {
-        var _c_ = new BArchOnlineTimer();
-        _c_.assign(this);
-        return _c_;
+        return new BArchOnlineTimer(this);
     }
 
     public static void swap(BArchOnlineTimer _a_, BArchOnlineTimer _b_) {

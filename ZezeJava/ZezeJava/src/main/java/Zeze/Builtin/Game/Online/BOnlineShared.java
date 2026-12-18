@@ -21,6 +21,15 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
             super(5);
         }
 
+        private DynamicBean_UserData(Zeze.Transaction.Bean value, long typeId) {
+            super(5, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_UserData(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Game.Online.getSpecialTypeIdFromBean(_b_);
@@ -187,15 +196,23 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BOnlineShared(BOnlineShared _o_) {
+        setAccount(_o_.getAccount());
+        setLink(_o_.getLink());
+        setLoginVersion(_o_.getLoginVersion());
+        setLogoutVersion(_o_.getLogoutVersion());
+        _UserData = _o_._UserData.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BOnlineShared copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BOnlineShared copy() {
-        var _c_ = new BOnlineShared();
-        _c_.assign(this);
-        return _c_;
+        return new BOnlineShared(this);
     }
 
     public static void swap(BOnlineShared _a_, BOnlineShared _b_) {

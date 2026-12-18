@@ -60,15 +60,20 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private LegacyDecodeParent(LegacyDecodeParent _o_) {
+        _Child = new Zeze.Transaction.Collections.CollOne<>(_o_._Child.getValue().copy(), rocksdynamic.Fixture.LegacyDecodeChild::new);
+        _Child.variableId(1);
+        _unknown_ = _o_._unknown_;
+    }
+
     public LegacyDecodeParent copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public LegacyDecodeParent copy() {
-        var _c_ = new LegacyDecodeParent();
-        _c_.assign(this);
-        return _c_;
+        return new LegacyDecodeParent(this);
     }
 
     public static void swap(LegacyDecodeParent _a_, LegacyDecodeParent _b_) {

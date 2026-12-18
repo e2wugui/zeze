@@ -22,6 +22,15 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
             super(3);
         }
 
+        private DynamicBean_TimerObj(Zeze.Transaction.Bean value, long typeId) {
+            super(3, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_TimerObj(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -56,6 +65,15 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
     public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_CustomData> {
         public DynamicBean_CustomData() {
             super(4);
+        }
+
+        private DynamicBean_CustomData(Zeze.Transaction.Bean value, long typeId) {
+            super(4, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_CustomData(value, typeId);
         }
 
         @Override
@@ -251,15 +269,23 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BTimer(BTimer _o_) {
+        setTimerName(_o_.getTimerName());
+        setHandleName(_o_.getHandleName());
+        _TimerObj = _o_._TimerObj.copyForField();
+        _CustomData = _o_._CustomData.copyForField();
+        setConcurrentFireSerialNo(_o_.getConcurrentFireSerialNo());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BTimer copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BTimer copy() {
-        var _c_ = new BTimer();
-        _c_.assign(this);
-        return _c_;
+        return new BTimer(this);
     }
 
     public static void swap(BTimer _a_, BTimer _b_) {

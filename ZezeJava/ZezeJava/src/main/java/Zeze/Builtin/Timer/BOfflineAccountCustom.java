@@ -22,6 +22,15 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
             super(6);
         }
 
+        private DynamicBean_CustomData(Zeze.Transaction.Bean value, long typeId) {
+            super(6, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_CustomData(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
@@ -223,15 +232,24 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BOfflineAccountCustom(BOfflineAccountCustom _o_) {
+        setTimerName(_o_.getTimerName());
+        setAccount(_o_.getAccount());
+        setClientId(_o_.getClientId());
+        setLoginVersion(_o_.getLoginVersion());
+        setHandleName(_o_.getHandleName());
+        _CustomData = _o_._CustomData.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BOfflineAccountCustom copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BOfflineAccountCustom copy() {
-        var _c_ = new BOfflineAccountCustom();
-        _c_.assign(this);
-        return _c_;
+        return new BOfflineAccountCustom(this);
     }
 
     public static void swap(BOfflineAccountCustom _a_, BOfflineAccountCustom _b_) {

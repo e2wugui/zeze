@@ -206,15 +206,25 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BTransmitCronTimer(BTransmitCronTimer _o_) {
+        setTimerId(_o_.getTimerId());
+        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(_o_._CronTimer.getValue().copy(), Zeze.Builtin.Timer.BCronTimer::new);
+        _CronTimer.variableId(2);
+        setHandleClass(_o_.getHandleClass());
+        setCustomClass(_o_.getCustomClass());
+        setCustomBean(_o_.getCustomBean());
+        setLoginVersion(_o_.getLoginVersion());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BTransmitCronTimer copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BTransmitCronTimer copy() {
-        var _c_ = new BTransmitCronTimer();
-        _c_.assign(this);
-        return _c_;
+        return new BTransmitCronTimer(this);
     }
 
     public static void swap(BTransmitCronTimer _a_, BTransmitCronTimer _b_) {

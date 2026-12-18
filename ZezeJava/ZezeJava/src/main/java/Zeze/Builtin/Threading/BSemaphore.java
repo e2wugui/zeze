@@ -139,15 +139,21 @@ public final class BSemaphore extends Zeze.Transaction.Bean implements BSemaphor
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BSemaphore(BSemaphore _o_) {
+        setLockName(_o_.getLockName());
+        setPermits(_o_.getPermits());
+        setTimeoutMs(_o_.getTimeoutMs());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BSemaphore copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BSemaphore copy() {
-        var _c_ = new BSemaphore();
-        _c_.assign(this);
-        return _c_;
+        return new BSemaphore(this);
     }
 
     public static void swap(BSemaphore _a_, BSemaphore _b_) {

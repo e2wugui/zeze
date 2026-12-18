@@ -220,6 +220,7 @@ public final class FastServerIds {
 	public static final int TEST_GAME_ONLINE_SEND_RPC_CLEANUP = seg("TestGameOnlineSendRpcCleanup", 8115, 2);
 	public static final int TEST_GLOBAL_REDO_LOAD_LOCK_ORDER = seg("TestGlobalRedoLoadLockOrder", 8120, 12);
 	public static final int TEST_SERVER_SIDE_ROLE_LOGIN = seg("TestServerSideRoleLogin", 8132, 1);
+	public static final int TEST_GENERATED_BEAN_COPY = seg("TestGeneratedBeanCopy", 8133, 1);
 
 	private FastServerIds() {
 	}

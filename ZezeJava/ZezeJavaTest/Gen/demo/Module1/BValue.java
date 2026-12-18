@@ -46,6 +46,15 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(14);
         }
 
+        private DynamicBean_dynamic14(Zeze.Transaction.Bean value, long typeId) {
+            super(14, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_dynamic14(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -107,6 +116,15 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             super(23);
         }
 
+        private DynamicBean_dynamic23(Zeze.Transaction.Bean value, long typeId) {
+            super(23, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_dynamic23(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_b_);
@@ -143,6 +161,15 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     public static final class DynamicBean_map26 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_map26> {
         public DynamicBean_map26() {
             super(26);
+        }
+
+        private DynamicBean_map26(Zeze.Transaction.Bean value, long typeId) {
+            super(26, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_map26(value, typeId);
         }
 
         @Override
@@ -187,6 +214,15 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     public static final class DynamicBean_dynamic27 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_dynamic27> {
         public DynamicBean_dynamic27() {
             super(27);
+        }
+
+        private DynamicBean_dynamic27(Zeze.Transaction.Bean value, long typeId) {
+            super(27, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_dynamic27(value, typeId);
         }
 
         @Override
@@ -283,6 +319,15 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     public static final class DynamicBean_list43 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_list43> {
         public DynamicBean_list43() {
             super(43);
+        }
+
+        private DynamicBean_list43(Zeze.Transaction.Bean value, long typeId) {
+            super(43, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_list43(value, typeId);
         }
 
         @Override
@@ -1602,15 +1647,139 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BValue(BValue _o_) {
+        setInt_1(_o_.getInt_1());
+        setLong2(_o_.getLong2());
+        setString3(_o_.getString3());
+        setBool4(_o_.isBool4());
+        setShort5(_o_.getShort5());
+        setFloat6(_o_.getFloat6());
+        setDouble7(_o_.getDouble7());
+        setBytes8(_o_.getBytes8());
+        _list9 = new Zeze.Transaction.Collections.PList2<>(meta1_list9);
+        _list9.variableId(9);
+        _list9.clear();
+        for (var _e_ : _o_._list9)
+            _list9.add(_e_.copy());
+        _set10 = new Zeze.Transaction.Collections.PSet1<>(meta1_set10);
+        _set10.variableId(10);
+        _set10.assign(_o_._set10);
+        _map11 = new Zeze.Transaction.Collections.PMap2<>(meta2_map11);
+        _map11.variableId(11);
+        _map11.clear();
+        for (var _e_ : _o_._map11.entrySet())
+            _map11.put(_e_.getKey(), _e_.getValue().copy());
+        _bean12 = new Zeze.Transaction.Collections.CollOne<>(_o_._bean12.getValue().copy(), demo.Module1.BSimple::new);
+        _bean12.variableId(12);
+        setByte13(_o_.getByte13());
+        _dynamic14 = _o_._dynamic14.copyForField();
+        _map15 = new Zeze.Transaction.Collections.PMap1<>(meta2_map15);
+        _map15.variableId(15);
+        _map15.assign(_o_._map15);
+        _map16 = new Zeze.Transaction.Collections.PMap2<>(meta2_map16);
+        _map16.variableId(16);
+        _map16.clear();
+        for (var _e_ : _o_._map16.entrySet())
+            _map16.put(_e_.getKey(), _e_.getValue().copy());
+        setVector2(_o_.getVector2());
+        setVector2Int(_o_.getVector2Int());
+        setVector3(_o_.getVector3());
+        setVector3Int(_o_.getVector3Int());
+        setVector4(_o_.getVector4());
+        setQuaternion(_o_.getQuaternion());
+        _dynamic23 = _o_._dynamic23.copyForField();
+        _listVector2Int = new Zeze.Transaction.Collections.PList1<>(meta1_listVector2Int);
+        _listVector2Int.variableId(24);
+        _listVector2Int.assign(_o_._listVector2Int);
+        _map25 = new Zeze.Transaction.Collections.PMap2<>(meta2_map25);
+        _map25.variableId(25);
+        _map25.clear();
+        for (var _e_ : _o_._map25.entrySet())
+            _map25.put(_e_.getKey(), _e_.getValue().copy());
+        _map26 = new Zeze.Transaction.Collections.PMap2<>(meta2_map26);
+        _map26.variableId(26);
+        _map26.clear();
+        for (var _e_ : _o_._map26.entrySet())
+            _map26.put(_e_.getKey(), _e_.getValue().copy());
+        _dynamic27 = _o_._dynamic27.copyForField();
+        setKey28(_o_.getKey28());
+        _array29 = new Zeze.Transaction.Collections.PList1<>(meta1_array29);
+        _array29.variableId(29);
+        _array29.assign(_o_._array29);
+        _list30 = new Zeze.Transaction.Collections.PList1<>(meta1_list30);
+        _list30.variableId(30);
+        _list30.assign(_o_._list30);
+        _list31 = new Zeze.Transaction.Collections.PList1<>(meta1_list31);
+        _list31.variableId(31);
+        _list31.assign(_o_._list31);
+        _list32 = new Zeze.Transaction.Collections.PList1<>(meta1_list32);
+        _list32.variableId(32);
+        _list32.assign(_o_._list32);
+        _list33 = new Zeze.Transaction.Collections.PList1<>(meta1_list33);
+        _list33.variableId(33);
+        _list33.assign(_o_._list33);
+        _list34 = new Zeze.Transaction.Collections.PList1<>(meta1_list34);
+        _list34.variableId(34);
+        _list34.assign(_o_._list34);
+        _list35 = new Zeze.Transaction.Collections.PList1<>(meta1_list35);
+        _list35.variableId(35);
+        _list35.assign(_o_._list35);
+        _list36 = new Zeze.Transaction.Collections.PList1<>(meta1_list36);
+        _list36.variableId(36);
+        _list36.assign(_o_._list36);
+        _list37 = new Zeze.Transaction.Collections.PList1<>(meta1_list37);
+        _list37.variableId(37);
+        _list37.assign(_o_._list37);
+        _set38 = new Zeze.Transaction.Collections.PSet1<>(meta1_set38);
+        _set38.variableId(38);
+        _set38.assign(_o_._set38);
+        _set39 = new Zeze.Transaction.Collections.PSet1<>(meta1_set39);
+        _set39.variableId(39);
+        _set39.assign(_o_._set39);
+        _map40 = new Zeze.Transaction.Collections.PMap1<>(meta2_map40);
+        _map40.variableId(40);
+        _map40.assign(_o_._map40);
+        _map41 = new Zeze.Transaction.Collections.PMap2<>(meta2_map41);
+        _map41.variableId(41);
+        _map41.clear();
+        for (var _e_ : _o_._map41.entrySet())
+            _map41.put(_e_.getKey(), _e_.getValue().copy());
+        _map42Recursive = new Zeze.Transaction.Collections.PMap2<>(meta2_map42Recursive);
+        _map42Recursive.variableId(42);
+        _map42Recursive.clear();
+        for (var _e_ : _o_._map42Recursive.entrySet())
+            _map42Recursive.put(_e_.getKey(), _e_.getValue().copy());
+        _list43 = new Zeze.Transaction.Collections.PList2<>(meta1_list43);
+        _list43.variableId(43);
+        _list43.clear();
+        for (var _e_ : _o_._list43)
+            _list43.add(_e_.copy());
+        setJsonObject(_o_.getJsonObject());
+        setJsonArray(_o_.getJsonArray());
+        setRelationalMappingAlter(_o_.getRelationalMappingAlter());
+        _sortedmap1 = new Zeze.Transaction.Collections.PSortedMap1<>(meta2_sortedmap1);
+        _sortedmap1.variableId(47);
+        _sortedmap1.assign(_o_._sortedmap1);
+        _sortedmap2 = new Zeze.Transaction.Collections.PSortedMap2<>(meta2_sortedmap2);
+        _sortedmap2.variableId(48);
+        _sortedmap2.clear();
+        for (var _e_ : _o_._sortedmap2.entrySet())
+            _sortedmap2.put(_e_.getKey(), _e_.getValue().copy());
+        setVersion(_o_.getVersion());
+        _LongList = new Zeze.Transaction.Collections.PList1<>(meta1_LongList);
+        _LongList.variableId(99);
+        _LongList.assign(_o_._LongList);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BValue copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BValue copy() {
-        var _c_ = new BValue();
-        _c_.assign(this);
-        return _c_;
+        return new BValue(this);
     }
 
     public static void swap(BValue _a_, BValue _b_) {

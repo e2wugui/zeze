@@ -60,15 +60,20 @@ public final class BEndMove extends Zeze.Transaction.Bean implements BEndMoveRea
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BEndMove(BEndMove _o_) {
+        _To = new Zeze.Transaction.Collections.CollOne<>(_o_._To.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
+        _To.variableId(1);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BEndMove copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BEndMove copy() {
-        var _c_ = new BEndMove();
-        _c_.assign(this);
-        return _c_;
+        return new BEndMove(this);
     }
 
     public static void swap(BEndMove _a_, BEndMove _b_) {

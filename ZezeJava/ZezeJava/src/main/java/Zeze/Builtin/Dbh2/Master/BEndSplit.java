@@ -81,15 +81,22 @@ public final class BEndSplit extends Zeze.Transaction.Bean implements BEndSplitR
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BEndSplit(BEndSplit _o_) {
+        _From = new Zeze.Transaction.Collections.CollOne<>(_o_._From.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
+        _From.variableId(1);
+        _To = new Zeze.Transaction.Collections.CollOne<>(_o_._To.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
+        _To.variableId(2);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BEndSplit copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BEndSplit copy() {
-        var _c_ = new BEndSplit();
-        _c_.assign(this);
-        return _c_;
+        return new BEndSplit(this);
     }
 
     public static void swap(BEndSplit _a_, BEndSplit _b_) {

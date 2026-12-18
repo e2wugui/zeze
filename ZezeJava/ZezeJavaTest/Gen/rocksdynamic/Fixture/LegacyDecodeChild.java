@@ -161,15 +161,24 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private LegacyDecodeChild(LegacyDecodeChild _o_) {
+        setNumber(_o_.getNumber());
+        setScratch(_o_.getScratch());
+        _Entries = new Zeze.Transaction.Collections.PList1<>(meta1_Entries);
+        _Entries.variableId(3);
+        _Entries.assign(_o_._Entries);
+        setKeyValue(_o_.getKeyValue());
+        _unknown_ = _o_._unknown_;
+    }
+
     public LegacyDecodeChild copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public LegacyDecodeChild copy() {
-        var _c_ = new LegacyDecodeChild();
-        _c_.assign(this);
-        return _c_;
+        return new LegacyDecodeChild(this);
     }
 
     public static void swap(LegacyDecodeChild _a_, LegacyDecodeChild _b_) {

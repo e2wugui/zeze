@@ -125,15 +125,28 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private PageChange(PageChange _o_) {
+        setCursor(_o_.getCursor());
+        _positions = new Zeze.Transaction.Collections.PMap1<>(meta2_positions);
+        _positions.variableId(2);
+        _positions.assign(_o_._positions);
+        _history = new Zeze.Transaction.Collections.PList1<>(meta1_history);
+        _history.variableId(3);
+        _history.assign(_o_._history);
+        _cells = new Zeze.Transaction.GTable.GTable1<>(factory_cells);
+        _cells.variableId(4);
+        _cells.assign(_o_._cells);
+        _unknown_ = _o_._unknown_;
+    }
+
     public PageChange copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public PageChange copy() {
-        var _c_ = new PageChange();
-        _c_.assign(this);
-        return _c_;
+        return new PageChange(this);
     }
 
     public static void swap(PageChange _a_, PageChange _b_) {

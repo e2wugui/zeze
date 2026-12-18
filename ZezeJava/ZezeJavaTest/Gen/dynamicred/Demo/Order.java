@@ -16,6 +16,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(1);
         }
 
+        private DynamicBean_Amounts(Zeze.Transaction.Bean value, long typeId) {
+            super(1, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Amounts(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -49,6 +58,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     public static final class DynamicBean_Quantities extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Quantities> {
         public DynamicBean_Quantities() {
             super(2);
+        }
+
+        private DynamicBean_Quantities(Zeze.Transaction.Bean value, long typeId) {
+            super(2, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Quantities(value, typeId);
         }
 
         @Override
@@ -86,6 +104,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(3);
         }
 
+        private DynamicBean_Lines(Zeze.Transaction.Bean value, long typeId) {
+            super(3, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Lines(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -121,6 +148,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(4);
         }
 
+        private DynamicBean_AmountGrid(Zeze.Transaction.Bean value, long typeId) {
+            super(4, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_AmountGrid(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -154,6 +190,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     public static final class DynamicBean_QuantityGrid extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityGrid> {
         public DynamicBean_QuantityGrid() {
             super(5);
+        }
+
+        private DynamicBean_QuantityGrid(Zeze.Transaction.Bean value, long typeId) {
+            super(5, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_QuantityGrid(value, typeId);
         }
 
         @Override
@@ -193,6 +238,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(6);
         }
 
+        private DynamicBean_DirectAmount(Zeze.Transaction.Bean value, long typeId) {
+            super(6, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_DirectAmount(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -227,6 +281,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(7);
         }
 
+        private DynamicBean_DirectQuantity(Zeze.Transaction.Bean value, long typeId) {
+            super(7, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_DirectQuantity(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -257,6 +320,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     public static final class DynamicBean_QuantityMap extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityMap> {
         public DynamicBean_QuantityMap() {
             super(8);
+        }
+
+        private DynamicBean_QuantityMap(Zeze.Transaction.Bean value, long typeId) {
+            super(8, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_QuantityMap(value, typeId);
         }
 
         @Override
@@ -294,6 +366,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             super(9);
         }
 
+        private DynamicBean_AmountSorted(Zeze.Transaction.Bean value, long typeId) {
+            super(9, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_AmountSorted(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -327,6 +408,15 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     public static final class DynamicBean_QuantityGridSource extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityGridSource> {
         public DynamicBean_QuantityGridSource() {
             super(10);
+        }
+
+        private DynamicBean_QuantityGridSource(Zeze.Transaction.Bean value, long typeId) {
+            super(10, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_QuantityGridSource(value, typeId);
         }
 
         @Override
@@ -534,15 +624,54 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private Order(Order _o_) {
+        _Amounts = new Zeze.Transaction.Collections.PList2<>(meta1_Amounts);
+        _Amounts.variableId(1);
+        _Amounts.clear();
+        for (var _e_ : _o_._Amounts)
+            _Amounts.add(_e_.copy());
+        _Quantities = new Zeze.Transaction.Collections.PList2<>(meta1_Quantities);
+        _Quantities.variableId(2);
+        _Quantities.clear();
+        for (var _e_ : _o_._Quantities)
+            _Quantities.add(_e_.copy());
+        _Lines = new Zeze.Transaction.Collections.PList2<>(meta1_Lines);
+        _Lines.variableId(3);
+        _Lines.clear();
+        for (var _e_ : _o_._Lines)
+            _Lines.add(_e_.copy());
+        _AmountGrid = new Zeze.Transaction.GTable.GTable2<>(factory_AmountGrid);
+        _AmountGrid.variableId(4);
+        _AmountGrid.assign(_o_._AmountGrid);
+        _QuantityGrid = new Zeze.Transaction.GTable.GTable2<>(factory_QuantityGrid);
+        _QuantityGrid.variableId(5);
+        _QuantityGrid.assign(_o_._QuantityGrid);
+        _DirectAmount = _o_._DirectAmount.copyForField();
+        _DirectQuantity = _o_._DirectQuantity.copyForField();
+        _QuantityMap = new Zeze.Transaction.Collections.PMap2<>(meta2_QuantityMap);
+        _QuantityMap.variableId(8);
+        _QuantityMap.clear();
+        for (var _e_ : _o_._QuantityMap.entrySet())
+            _QuantityMap.put(_e_.getKey(), _e_.getValue().copy());
+        _AmountSorted = new Zeze.Transaction.Collections.PSortedMap2<>(meta2_AmountSorted);
+        _AmountSorted.variableId(9);
+        _AmountSorted.clear();
+        for (var _e_ : _o_._AmountSorted.entrySet())
+            _AmountSorted.put(_e_.getKey(), _e_.getValue().copy());
+        _QuantityGridSource = new Zeze.Transaction.GTable.GTable2<>(factory_QuantityGridSource);
+        _QuantityGridSource.variableId(10);
+        _QuantityGridSource.assign(_o_._QuantityGridSource);
+        _unknown_ = _o_._unknown_;
+    }
+
     public Order copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public Order copy() {
-        var _c_ = new Order();
-        _c_.assign(this);
-        return _c_;
+        return new Order(this);
     }
 
     public static void swap(Order _a_, Order _b_) {

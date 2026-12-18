@@ -352,15 +352,31 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private TestHashResult(TestHashResult _o_) {
+        setHash(_o_.getHash());
+        setOut(_o_.getOut());
+        setServerId(_o_.getServerId());
+        setB_oolean(_o_.isB_oolean());
+        setB_yte(_o_.getB_yte());
+        setS_hort(_o_.getS_hort());
+        setF_loat(_o_.getF_loat());
+        setL_ong(_o_.getL_ong());
+        setD_ouble(_o_.getD_ouble());
+        setS_tring(_o_.getS_tring());
+        setB_inary(_o_.getB_inary());
+        _b_ean = new Zeze.Transaction.Collections.CollOne<>(_o_._b_ean.getValue().copy(), Game.Rank.TestToServerResult::new);
+        _b_ean.variableId(12);
+        _unknown_ = _o_._unknown_;
+    }
+
     public TestHashResult copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public TestHashResult copy() {
-        var _c_ = new TestHashResult();
-        _c_.assign(this);
-        return _c_;
+        return new TestHashResult(this);
     }
 
     public static void swap(TestHashResult _a_, TestHashResult _b_) {

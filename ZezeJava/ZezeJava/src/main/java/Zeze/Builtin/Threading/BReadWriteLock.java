@@ -139,15 +139,21 @@ public final class BReadWriteLock extends Zeze.Transaction.Bean implements BRead
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BReadWriteLock(BReadWriteLock _o_) {
+        setLockName(_o_.getLockName());
+        setOperateType(_o_.getOperateType());
+        setTimeoutMs(_o_.getTimeoutMs());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BReadWriteLock copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BReadWriteLock copy() {
-        var _c_ = new BReadWriteLock();
-        _c_.assign(this);
-        return _c_;
+        return new BReadWriteLock(this);
     }
 
     public static void swap(BReadWriteLock _a_, BReadWriteLock _b_) {

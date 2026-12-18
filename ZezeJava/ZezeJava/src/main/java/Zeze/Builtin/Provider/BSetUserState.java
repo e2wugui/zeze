@@ -102,15 +102,21 @@ public final class BSetUserState extends Zeze.Transaction.Bean implements BSetUs
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BSetUserState(BSetUserState _o_) {
+        setLinkSid(_o_.getLinkSid());
+        _userState = new Zeze.Transaction.Collections.CollOne<>(_o_._userState.getValue().copy(), Zeze.Builtin.Provider.BUserState::new);
+        _userState.variableId(2);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BSetUserState copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BSetUserState copy() {
-        var _c_ = new BSetUserState();
-        _c_.assign(this);
-        return _c_;
+        return new BSetUserState(this);
     }
 
     public static void swap(BSetUserState _a_, BSetUserState _b_) {

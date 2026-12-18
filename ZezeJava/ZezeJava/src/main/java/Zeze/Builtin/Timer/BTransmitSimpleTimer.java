@@ -206,15 +206,25 @@ public final class BTransmitSimpleTimer extends Zeze.Transaction.Bean implements
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BTransmitSimpleTimer(BTransmitSimpleTimer _o_) {
+        setTimerId(_o_.getTimerId());
+        _SimpleTimer = new Zeze.Transaction.Collections.CollOne<>(_o_._SimpleTimer.getValue().copy(), Zeze.Builtin.Timer.BSimpleTimer::new);
+        _SimpleTimer.variableId(2);
+        setHandleClass(_o_.getHandleClass());
+        setCustomClass(_o_.getCustomClass());
+        setCustomBean(_o_.getCustomBean());
+        setLoginVersion(_o_.getLoginVersion());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BTransmitSimpleTimer copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BTransmitSimpleTimer copy() {
-        var _c_ = new BTransmitSimpleTimer();
-        _c_.assign(this);
-        return _c_;
+        return new BTransmitSimpleTimer(this);
     }
 
     public static void swap(BTransmitSimpleTimer _a_, BTransmitSimpleTimer _b_) {

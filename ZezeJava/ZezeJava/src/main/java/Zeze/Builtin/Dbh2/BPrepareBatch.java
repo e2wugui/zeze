@@ -183,15 +183,23 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BPrepareBatch(BPrepareBatch _o_) {
+        setMaster(_o_.getMaster());
+        setDatabase(_o_.getDatabase());
+        setTable(_o_.getTable());
+        _Batch = new Zeze.Transaction.Collections.CollOne<>(_o_._Batch.getValue().copy(), Zeze.Builtin.Dbh2.BBatch::new);
+        _Batch.variableId(4);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BPrepareBatch copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BPrepareBatch copy() {
-        var _c_ = new BPrepareBatch();
-        _c_.assign(this);
-        return _c_;
+        return new BPrepareBatch(this);
     }
 
     public static void swap(BPrepareBatch _a_, BPrepareBatch _b_) {

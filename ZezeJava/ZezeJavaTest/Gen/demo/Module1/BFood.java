@@ -20,6 +20,15 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
             super(14);
         }
 
+        private DynamicBean_Subclass(Zeze.Transaction.Bean value, long typeId) {
+            super(14, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_Subclass(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
@@ -124,15 +133,19 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BFood(BFood _o_) {
+        _Subclass = _o_._Subclass.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BFood copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BFood copy() {
-        var _c_ = new BFood();
-        _c_.assign(this);
-        return _c_;
+        return new BFood(this);
     }
 
     public static void swap(BFood _a_, BFood _b_) {

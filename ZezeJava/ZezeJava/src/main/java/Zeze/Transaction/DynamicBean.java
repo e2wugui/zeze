@@ -11,8 +11,8 @@ import org.jspecify.annotations.Nullable;
 public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 	private static final int VALUE_VARIABLE_ID = 1;
 
-	Bean bean = new EmptyBean();
-	long typeId = EmptyBean.TYPEID;
+	Bean bean;
+	long typeId;
 	private transient @Nullable Object mapKey;
 
 	/** 生成的字段包装类以自身作为 T，共享 copy 的协变返回实现。 */
@@ -21,15 +21,32 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 			super(variableId);
 		}
 
+		protected Typed(int variableId, Bean value, long typeId) {
+			super(variableId, value, typeId);
+		}
+
 		@Override
 		@SuppressWarnings("unchecked")
 		public final T copy() {
 			return (T)super.copy();
 		}
+
+		/** 生成 Bean 复制同一字段时沿用 assign 的解包和类型映射，直接复制包装器则保留原 ID。 */
+		@SuppressWarnings("unchecked")
+		public final T copyForField() {
+			var value = unwrap(getBean().copy());
+			return (T)createCopy(value, toTypeId(value));
+		}
 	}
 
 	protected DynamicBean(int variableId) {
+		this(variableId, new EmptyBean(), EmptyBean.TYPEID);
+	}
+
+	private DynamicBean(int variableId, Bean value, long typeId) {
 		super(variableId);
+		bean = value;
+		this.typeId = typeId;
 	}
 
 	public abstract long toTypeId(Bean bean);
@@ -160,9 +177,14 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 
 	@Override
 	public DynamicBean copy() {
+		return createCopy(getBean().copy(), getTypeId());
+	}
+
+	/** 手写子类继续使用原有空包装器工厂，生成类可直接初始化副本。 */
+	protected DynamicBean createCopy(Bean value, long typeId) {
 		var copy = createEmpty();
-		copy.bean = getBean().copy();
-		copy.typeId = getTypeId();
+		copy.bean = value;
+		copy.typeId = typeId;
 		return copy;
 	}
 

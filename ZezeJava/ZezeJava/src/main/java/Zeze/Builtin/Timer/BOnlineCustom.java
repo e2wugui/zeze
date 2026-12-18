@@ -17,6 +17,15 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
             super(1);
         }
 
+        private DynamicBean_CustomData(Zeze.Transaction.Bean value, long typeId) {
+            super(1, value, typeId);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value, long typeId) {
+            return new DynamicBean_CustomData(value, typeId);
+        }
+
         @Override
         public long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Component.Timer.getOnlineSpecialTypeIdFromBean(_b_);
@@ -70,15 +79,19 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BOnlineCustom(BOnlineCustom _o_) {
+        _CustomData = _o_._CustomData.copyForField();
+        _unknown_ = _o_._unknown_;
+    }
+
     public BOnlineCustom copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BOnlineCustom copy() {
-        var _c_ = new BOnlineCustom();
-        _c_.assign(this);
-        return _c_;
+        return new BOnlineCustom(this);
     }
 
     public static void swap(BOnlineCustom _a_, BOnlineCustom _b_) {

@@ -116,15 +116,25 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BQueueNode(BQueueNode _o_) {
+        setNextNodeId(_o_.getNextNodeId());
+        _Values = new Zeze.Transaction.Collections.PList2<>(meta1_Values);
+        _Values.variableId(2);
+        _Values.clear();
+        for (var _e_ : _o_._Values)
+            _Values.add(_e_.copy());
+        setNextNodeKey(_o_.getNextNodeKey());
+        _unknown_ = _o_._unknown_;
+    }
+
     public BQueueNode copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BQueueNode copy() {
-        var _c_ = new BQueueNode();
-        _c_.assign(this);
-        return _c_;
+        return new BQueueNode(this);
     }
 
     public static void swap(BQueueNode _a_, BQueueNode _b_) {
