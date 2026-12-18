@@ -7,10 +7,10 @@ import Zeze.Builtin.Collections.Queue.BQueue;
 import Zeze.Builtin.Collections.Queue.BQueueNode;
 import Zeze.Builtin.Collections.Queue.BQueueNodeKey;
 import Zeze.Builtin.Collections.Queue.BQueueNodeValue;
-import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.TableWalkHandle;
 import Zeze.Transaction.Transaction;
+import Zeze.Transaction.TypedSerializable;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -22,8 +22,8 @@ public class Queue<V extends Bean> {
 	private static final BeanFactory beanFactory = new BeanFactory();
 	private static final Logger logger = LogManager.getLogger(Queue.class);
 
-	public static long getSpecialTypeIdFromBean(Serializable bean) {
-		return BeanFactory.getSpecialTypeIdFromBean(bean);
+	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
+		return bean.typeId();
 	}
 
 	public static Bean createBeanFromSpecialTypeId(long typeId) {

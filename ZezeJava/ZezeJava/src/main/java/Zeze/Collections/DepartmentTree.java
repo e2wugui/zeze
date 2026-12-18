@@ -3,8 +3,8 @@ package Zeze.Collections;
 
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.Collections.DepartmentTree.*;
-import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.OutLong;
 import org.jspecify.annotations.Nullable;
 
@@ -19,8 +19,8 @@ public class DepartmentTree<
 		TDepartmentData extends Bean> {
 	private static final BeanFactory beanFactory = new BeanFactory();
 
-	public static long getSpecialTypeIdFromBean(Serializable bean) {
-		return BeanFactory.getSpecialTypeIdFromBean(bean);
+	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
+		return bean.typeId();
 	}
 
 	public static Bean createBeanFromSpecialTypeId(long typeId) {

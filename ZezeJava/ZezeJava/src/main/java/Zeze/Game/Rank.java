@@ -23,10 +23,10 @@ import Zeze.Builtin.Game.Rank.BRankListReadOnly;
 import Zeze.Builtin.Game.Rank.BRankValue;
 import Zeze.Builtin.Game.Rank.BValueLong;
 import Zeze.Collections.BeanFactory;
-import Zeze.Serialize.Serializable;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Transaction;
+import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.OutObject;
 
 /**
@@ -121,11 +121,11 @@ public class Rank extends AbstractRank {
 		RegisterProtocols(app.getZeze().redirect.providerApp.providerService);
 	}
 
-	public static void register(Class<? extends Serializable> cls) {
+	public static void register(Class<? extends TypedSerializable> cls) {
 		beanFactory.register(cls);
 	}
 
-	public static long getSpecialTypeIdFromBean(Serializable bean) {
+	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
 		return bean.typeId();
 	}
 

@@ -2,14 +2,17 @@ package Zeze.Collections;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Modifier;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
+import Zeze.Transaction.DynamicData;
 import Zeze.Transaction.EmptyBean;
+import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.FastLock;
 import Zeze.Util.LongHashMap;
 import Zeze.Util.Reflect;
@@ -23,6 +26,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class BeanFactory {
 	private static final Logger logger = LogManager.getLogger(BeanFactory.class);
+	private static final MethodHandle EMPTY_DATA_FACTORY
+			= MethodHandles.constant(EmptyBean.Data.class, EmptyBean.Data.instance);
 	private static final LongHashMap<Object> allClassNameMap = new LongHashMap<>();
 	private static final LongHashMap<Object> allDataClassNameMap = new LongHashMap<>();
 	// Bean 与 Data 注册表共用同一读写锁，避免 findClass 与 findDataClass 并发加载时锁序反转死锁。
@@ -43,12 +48,10 @@ public final class BeanFactory {
 	private volatile @Nullable LongHashMap<MethodHandle> readingDataFactory;
 	private final ConcurrentHashMap<Class<?>, MethodHandle> registeredClasses = new ConcurrentHashMap<>();
 
-	public static long typeId(Class<? extends Bean> beanClass) {
-		try {
-			return beanClass.getConstructor((Class<?>[])null).newInstance((Object[])null).typeId();
-		} catch (Exception ex) {
-			throw Task.forceThrow(ex);
-		}
+	public static long typeId(Class<? extends TypedSerializable> cls) {
+		if (cls == EmptyBean.Data.class)
+			return EmptyBean.Data.TYPEID;
+		return invoke(Reflect.getDefaultConstructor(cls)).typeId();
 	}
 
 	/**
@@ -108,20 +111,21 @@ public final class BeanFactory {
 		return n;
 	}
 
-	@SuppressWarnings("deprecation")
 	private static boolean loadClass(String className) {
 		try {
-			long typeId;
-			Object oldObj;
 			var cls = Class.forName(className);
-			if (Bean.class.isAssignableFrom(cls)) {
-				typeId = ((Bean)cls.newInstance()).typeId();
-				oldObj = allClassNameMap.put(typeId, cls);
-			} else if (Data.class.isAssignableFrom(cls)) {
-				typeId = ((Data)cls.newInstance()).typeId();
-				oldObj = allDataClassNameMap.put(typeId, cls);
-			} else
+			if (cls.isInterface() || Modifier.isAbstract(cls.getModifiers()) || cls.isAnonymousClass()
+					|| !TypedSerializable.class.isAssignableFrom(cls)
+					|| DynamicData.class.isAssignableFrom(cls))
 				return false;
+			TypedSerializable instance = cls == EmptyBean.Data.class
+					? EmptyBean.Data.instance
+					: (TypedSerializable)cls.getConstructor().newInstance();
+			long typeId = instance.typeId();
+			Object oldObj = switch (instance) {
+			case Bean ignored -> allClassNameMap.put(typeId, cls);
+			case Data ignored -> allDataClassNameMap.put(typeId, cls);
+			};
 			if (oldObj != null && (oldObj instanceof String ? !oldObj.equals(className) : oldObj != cls)) {
 				throw new AssertionError("duplicate typeId=" + typeId
 						+ " for '" + oldObj + "' and '" + className + '\'');
@@ -245,7 +249,7 @@ public final class BeanFactory {
 	}
 
 	@SuppressWarnings("unchecked")
-	public static <T extends Serializable> T invoke(MethodHandle methodHandle) {
+	public static <T extends TypedSerializable> T invoke(MethodHandle methodHandle) {
 		try {
 			return (T)methodHandle.invoke();
 		} catch (Throwable e) { // MethodHandle.invoke
@@ -253,50 +257,32 @@ public final class BeanFactory {
 		}
 	}
 
-	public MethodHandle register(Class<? extends Serializable> cls) {
+	public MethodHandle register(Class<? extends TypedSerializable> cls) {
+		if (cls == EmptyBean.Data.class)
+			return EMPTY_DATA_FACTORY;
 		var ctor = registeredClasses.get(cls);
 		if (ctor != null)
 			return ctor;
 		ctor = Reflect.getDefaultConstructor(cls);
-		Serializable s;
-		try {
-			s = (Serializable)ctor.invoke();
-		} catch (Throwable e) { // MethodHandle.invoke
-			throw Task.forceThrow(e);
-		}
-		return register(cls, s, ctor);
+		return register(invoke(ctor), ctor);
 	}
 
-	public MethodHandle register(Serializable s) {
+	public MethodHandle register(TypedSerializable s) {
 		var cls = s.getClass();
+		if (cls == EmptyBean.Data.class)
+			return EMPTY_DATA_FACTORY;
 		var ctor = registeredClasses.get(cls);
 		if (ctor != null)
 			return ctor;
 		ctor = Reflect.getDefaultConstructor(cls);
-		return register(cls, s, ctor);
+		return register(s, ctor);
 	}
 
-	private MethodHandle register(Class<? extends Serializable> cls, Serializable s,
-										   MethodHandle ctor) {
-		if (s instanceof Bean bean) {
-			registerBean(bean.getClass(), bean.typeId(), ctor);
-		} else if (s instanceof Data) {
-			writingDataFactoryLock.lock();
-			try {
-				var oldCtor = writingDataFactory.put(s.typeId(), ctor);
-				if (oldCtor != ctor) {
-					if (oldCtor != null && oldCtor.type().returnType() != cls) {
-						logger.warn("overwrite data factory for typeId={},class={}=>{}",
-								s.typeId(), oldCtor.type().returnType().getName(), cls.getName());
-					}
-					readingDataFactory = null;
-					registeredClasses.put(cls, ctor);
-				}
-			} finally {
-				writingDataFactoryLock.unlock();
-			}
-		} else
-			throw new IllegalArgumentException("not Bean or Data: " + cls.getName());
+	private MethodHandle register(TypedSerializable s, MethodHandle ctor) {
+		switch (s) {
+		case Bean bean -> registerBean(bean.getClass(), bean.typeId(), ctor);
+		case Data data -> registerData(data.getClass(), data.typeId(), ctor);
+		}
 		return ctor;
 	}
 
@@ -334,11 +320,13 @@ public final class BeanFactory {
 		}
 	}
 
-	public static long getSpecialTypeIdFromBean(Serializable s) {
+	public static long getSpecialTypeIdFromBean(TypedSerializable s) {
 		return s.typeId();
 	}
 
 	public Bean createBeanFromSpecialTypeId(long typeId) {
+		if (typeId == EmptyBean.TYPEID)
+			return new EmptyBean();
 		try {
 			var factory = readingBeanFactory;
 			if (factory == null) {
@@ -366,11 +354,8 @@ public final class BeanFactory {
 			if (ctor != null)
 				return (Bean)ctor.invoke();
 			var cls = findClass(typeId);
-			if (cls == null) {
-				if (typeId != EmptyBean.TYPEID)
-					throw new UnsupportedOperationException("unknown bean typeId=" + typeId);
-				cls = EmptyBean.class;
-			}
+			if (cls == null)
+				throw new UnsupportedOperationException("unknown bean typeId=" + typeId);
 			ctor = Reflect.getDefaultConstructor(cls);
 			var bean = (Bean)ctor.invoke();
 			var beanTypeId = bean.typeId();
@@ -384,6 +369,8 @@ public final class BeanFactory {
 	}
 
 	public Data createDataFromSpecialTypeId(long typeId) {
+		if (typeId == EmptyBean.Data.TYPEID)
+			return EmptyBean.Data.instance;
 		try {
 			var factory = readingDataFactory;
 			if (factory == null) {
@@ -411,13 +398,9 @@ public final class BeanFactory {
 			if (ctor != null)
 				return (Data)ctor.invoke();
 			var cls = findDataClass(typeId);
-			if (cls == null) {
-				if (typeId != EmptyBean.Data.TYPEID)
-					throw new UnsupportedOperationException("unknown data typeId=" + typeId);
-				cls = EmptyBean.Data.class;
-			}
-			ctor = cls == EmptyBean.Data.class ? Reflect.lookup.findStaticGetter(cls, "instance", cls)
-					: Reflect.getDefaultConstructor(cls);
+			if (cls == null)
+				throw new UnsupportedOperationException("unknown data typeId=" + typeId);
+			ctor = Reflect.getDefaultConstructor(cls);
 			var data = (Data)ctor.invoke();
 			var dataTypeId = data.typeId();
 			if (dataTypeId != typeId)
@@ -429,7 +412,7 @@ public final class BeanFactory {
 		}
 	}
 
-	public static ByteBuffer toByteBuffer(Serializable s, @Nullable ByteBuffer bb) {
+	public static ByteBuffer toByteBuffer(TypedSerializable s, @Nullable ByteBuffer bb) {
 		int preAllocSize = s.preAllocSize();
 		if (bb == null)
 			bb = ByteBuffer.Allocate(Math.min(8 + preAllocSize, 65536));
@@ -444,7 +427,7 @@ public final class BeanFactory {
 		return bb;
 	}
 
-	public static Binary toBinary(Serializable s) {
+	public static Binary toBinary(TypedSerializable s) {
 		int preAllocSize = s.preAllocSize();
 		var bb = ByteBuffer.Allocate(Math.min(8 + preAllocSize, 65536));
 		bb.WriteLong8(s.typeId());

@@ -6,10 +6,6 @@ import java.util.ArrayList;
 public interface Encodable {
 	void encode(ByteBuffer bb);
 
-	default long typeId() {
-		return 0;
-	}
-
 	default int preAllocSize() {
 		return 16;
 	}

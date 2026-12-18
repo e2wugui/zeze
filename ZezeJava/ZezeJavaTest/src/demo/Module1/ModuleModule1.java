@@ -2,14 +2,14 @@ package demo.Module1;
 
 import Zeze.Collections.BeanFactory;
 import Zeze.Serialize.RawBean;
-import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
+import Zeze.Transaction.TypedSerializable;
 
 public class ModuleModule1 extends AbstractModule {
 	public static final BeanFactory beanFactory = new BeanFactory();
 
-	public static long getSpecialTypeIdFromBean(Serializable s) {
+	public static long getSpecialTypeIdFromBean(TypedSerializable s) {
 		return s.typeId();
 	}
 

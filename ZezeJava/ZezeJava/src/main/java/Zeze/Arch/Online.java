@@ -54,6 +54,7 @@ import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableWalkHandle;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
+import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.EventDispatcher;
 import Zeze.Util.IntHashMap;
 import Zeze.Util.LongList;
@@ -98,7 +99,7 @@ public class Online extends AbstractOnline {
 		return GenModule.createRedirectModule(Online.class, app);
 	}
 
-	public static long getSpecialTypeIdFromBean(Serializable bean) {
+	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
 		return bean.typeId();
 	}
 
@@ -108,7 +109,7 @@ public class Online extends AbstractOnline {
 		return beanFactory.createBeanFromSpecialTypeId(typeId);
 	}
 
-	public static void register(Class<? extends Serializable> cls) {
+	public static void register(Class<? extends TypedSerializable> cls) {
 		beanFactory.register(cls);
 	}
 

@@ -11,8 +11,6 @@ import Zeze.Util.Str;
  * linkd 发送协议的参数 bean：目标 linkSids、协议类型与完整打包数据。
  */
 public class BSend implements Serializable {
-	public static final long TYPEID = 545774009128015305L;
-
 	private final LongList _linkSids = new LongList();
 	private long _protocolType;
 	private Binary _protocolWholeData; // 完整的协议打包，包括了 type, size
@@ -50,11 +48,6 @@ public class BSend implements Serializable {
 		if (_protocolWholeData_ == null)
 			throw new IllegalArgumentException();
 		_protocolWholeData = _protocolWholeData_;
-	}
-
-	@Override
-	public long typeId() {
-		return TYPEID;
 	}
 
 	@Override

@@ -7,7 +7,6 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Util.KV;
 import Zeze.Util.Reflect;
@@ -23,7 +22,7 @@ import Zeze.Transaction.Record.RootInfo;
  * 嵌套值按声明类型编码，例如 {@link DynamicBean} 的完整值使用 DYNAMIC。
  * 集合自身的裸 encode/decode 不能用作 BEAN 字段载荷。
  */
-public abstract class Bean implements Serializable {
+public abstract non-sealed class Bean implements TypedSerializable {
 	public static final int OBJECT_ID_STEP = 4096; // 自增长步长。低位保留给Variable.Id。也就是，Variable.Id 最大只能是4095.
 	public static final int MAX_VARIABLE_ID = OBJECT_ID_STEP - 1;
 	private static final AtomicLong objectIdGen = new AtomicLong();

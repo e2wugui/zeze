@@ -29,12 +29,12 @@ import Zeze.Builtin.Timer.tNodes;
 import Zeze.Collections.BeanFactory;
 import Zeze.Game.Online;
 import Zeze.Serialize.RawBean;
-import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
+import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.LongHashSet;
 import Zeze.Util.OutLong;
@@ -59,8 +59,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 		CountPerNode = Math.max(countPerNode, 1);
 	}
 
-	public static long getSpecialTypeIdFromBean(Serializable bean) {
-		return BeanFactory.getSpecialTypeIdFromBean(bean);
+	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
+		return bean.typeId();
 	}
 
 	public static Bean createBeanFromSpecialTypeId(long typeId) {
@@ -74,7 +74,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 		}
 	}
 
-	public static long getOnlineSpecialTypeIdFromBean(Serializable bean) {
+	public static long getOnlineSpecialTypeIdFromBean(TypedSerializable bean) {
 		return bean.typeId();
 	}
 
@@ -127,7 +127,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 		}
 	}
 
-	static void register(Serializable s) {
+	static void register(TypedSerializable s) {
 		beanFactory.register(s);
 	}
 

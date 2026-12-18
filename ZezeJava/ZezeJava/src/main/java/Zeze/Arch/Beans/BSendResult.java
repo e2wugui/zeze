@@ -10,8 +10,6 @@ import Zeze.Util.Str;
  * linkd 发送协议的结果 bean：发送失败的 linkSids 列表。
  */
 public final class BSendResult implements Serializable {
-	public static final long TYPEID = -7186434891670297524L;
-
 	private final LongList _ErrorLinkSids = new LongList();
 
 	public LongList getErrorLinkSids() {
@@ -19,11 +17,6 @@ public final class BSendResult implements Serializable {
 	}
 
 	public BSendResult() {
-	}
-
-	@Override
-	public long typeId() {
-		return TYPEID;
 	}
 
 	@Override

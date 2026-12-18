@@ -12,12 +12,12 @@ import Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeValue;
 import Zeze.Component.DelayRemove;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.ChangeListener;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.TableWalkHandle;
 import Zeze.Transaction.Transaction;
+import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.OutLong;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -30,8 +30,8 @@ public class LinkedMap<V extends Bean> {
 	private static final Logger logger = LogManager.getLogger(LinkedMap.class);
 	public static final BeanFactory beanFactory = new BeanFactory();
 
-	public static long getSpecialTypeIdFromBean(Serializable bean) {
-		return BeanFactory.getSpecialTypeIdFromBean(bean);
+	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
+		return bean.typeId();
 	}
 
 	public static Bean createBeanFromSpecialTypeId(long typeId) {
