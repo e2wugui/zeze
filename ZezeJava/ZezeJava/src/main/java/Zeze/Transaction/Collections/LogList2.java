@@ -54,7 +54,7 @@ public class LogList2<V extends Bean> extends LogBean {
 	public void encode(ByteBuffer bb) {
 		var operations = opLogs;
 		int last = operations == null ? 0
-				: LogList1.encodeOperations(bb, operations, meta.valueEncodeType(), (out, v) -> v.encode(out));
+				: LogList1.encodeOperations(bb, operations, meta.valueEncodeType, (out, v) -> v.encode(out));
 		var edits = changesForRead();
 		if (!edits.isEmpty()) {
 			bb.WriteTag(last, 3, IByteBuffer.MAP);

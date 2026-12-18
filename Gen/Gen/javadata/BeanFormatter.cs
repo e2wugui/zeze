@@ -48,10 +48,6 @@ namespace Zeze.Gen.javadata
             }
             if (hasConst)
                 sw.WriteLine();
-            sw.WriteLine($"{prefix}static {{");
-            sw.WriteLine($"{prefix}    registerJsonParser(DynamicData_{var.Name}.class);");
-            sw.WriteLine($"{prefix}}}");
-            sw.WriteLine();
             java.DynamicMapping.Write(sw, prefix, type, isData: true);
             sw.WriteLine();
             sw.WriteLine($"{prefix}@Override");

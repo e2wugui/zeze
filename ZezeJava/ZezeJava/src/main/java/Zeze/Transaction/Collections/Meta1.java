@@ -2,6 +2,7 @@ package Zeze.Transaction.Collections;
 
 import java.lang.reflect.Modifier;
 
+import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.DynamicBean;
 
@@ -23,8 +24,12 @@ public sealed abstract class Meta1<V> permits List1Meta, List2Meta, Set1Meta {
 				family + " does not support Bean value type " + reason + ": " + valueClass.getName());
 	}
 
+	static int beanEncodeType(Class<? extends Bean> valueClass) {
+		return DynamicBean.class.isAssignableFrom(valueClass) ? IByteBuffer.DYNAMIC : IByteBuffer.BEAN;
+	}
+
 	// 动态集合必须使用具体的 DynamicBean 子类，禁止传抽象基类 DynamicBean.class。
-	static void checkNotDynamicBean(String family, Class<?> valueClass) {
+	static void rejectDynamicBeanBase(String family, Class<?> valueClass) {
 		if (valueClass == DynamicBean.class)
 			throw new IllegalArgumentException(
 				family + " requires a concrete DynamicBean subclass: " + valueClass.getName());
@@ -32,7 +37,7 @@ public sealed abstract class Meta1<V> permits List1Meta, List2Meta, Set1Meta {
 
 	// 默认构造器工厂须接收具体类，避免落入反射偷抛受检异常或缓存不可实例化的构造器。
 	static void checkConcreteBeanValue(String family, Class<?> valueClass) {
-		checkNotDynamicBean(family, valueClass);
+		rejectDynamicBeanBase(family, valueClass);
 		if (Modifier.isAbstract(valueClass.getModifiers()))
 			throw new IllegalArgumentException(
 				family + " requires a concrete Bean class: " + valueClass.getName());

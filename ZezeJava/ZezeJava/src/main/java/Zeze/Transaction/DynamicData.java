@@ -2,7 +2,6 @@ package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Util.Json;
 import org.jspecify.annotations.Nullable;
 
 /** DynamicBean 的纯数据形态：按 typeId 持有可替换的内部 Data，用于快照与序列化。 */
@@ -139,23 +138,5 @@ public abstract class DynamicData extends Data {
 			return false;
 		var that = (DynamicData)o;
 		return typeId == that.typeId && data.equals(that.data);
-	}
-
-	@SuppressWarnings("ConstantConditions") // 反射构造器成功时非空，保留扩展用的兜底分支。
-	public static void registerJsonParser(Class<? extends DynamicData> cls) {
-		Json.instance.getClassMeta(cls).setParser((reader, classMeta, fieldMeta, obj, parent) -> {
-			if (obj == null) {
-				obj = classMeta.getCtor().create();
-				if (obj == null)
-					return null;
-			}
-			obj.reset();
-			int p = reader.pos();
-			reader.parse0(obj, classMeta);
-			Data data = obj.toData(obj.typeId);
-			obj.setData(data != null ? data : EmptyBean.Data.instance);
-			reader.pos(p).parse0(obj, classMeta);
-			return obj;
-		});
 	}
 }

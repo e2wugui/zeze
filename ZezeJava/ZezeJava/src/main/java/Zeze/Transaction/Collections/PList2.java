@@ -245,7 +245,7 @@ public class PList2<V extends Bean> extends PList<V> {
 
 	@Override
 	public void applyDelta(IByteBuffer bb) {
-		applyListDelta(bb, meta.valueEncodeType());
+		applyListDelta(bb, meta.valueEncodeType);
 	}
 
 	@Override

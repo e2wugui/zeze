@@ -34,6 +34,39 @@ import dynamicred.Demo.Order;
 @Fast
 public class TestJsonZeze {
 	@Test
+	public void dynamicParsersFollowJsonInstance() throws ReflectiveOperationException {
+		var json = new Json();
+		// 下方用默认实例写入，两个实例需采用相同的字段命名规则。
+		json.fieldNameFilter = Json.instance.fieldNameFilter;
+		var dataClass = BValue.Data.DynamicData_map26.class;
+		var beanClass = BValue.DynamicBean_map26.class;
+		var dataMeta = json.getClassMeta(dataClass);
+		assertNotNull(dataMeta.getParser());
+		assertNotNull(json.getClassMeta(beanClass).getParser());
+
+		var value = new BSimple.Data();
+		value.setInt_1(456);
+		var data = new BValue.Data.DynamicData_map26();
+		data.setData(value);
+		var text = Json.toCompactString(data);
+		var parsed = new JsonReader().buf(text).parse(json, dataClass);
+		assertNotNull(parsed);
+		assertEquals(456, assertInstanceOf(BSimple.Data.class, parsed.getData()).getInt_1());
+
+		var bean = new JsonReader().buf(Json.toCompactString(data.toBean())).parse(json, beanClass);
+		assertNotNull(bean);
+		assertEquals(456, assertInstanceOf(BSimple.class, bean.getBean()).getInt_1());
+
+		dataMeta.setParser((reader, meta, field, obj, parent) -> data);
+		assertSame(data, new JsonReader().buf("{}").parse(json, dataClass));
+		json.clearClassMetas();
+		var restored = new JsonReader().buf(text).parse(json, dataClass);
+		assertNotNull(restored);
+		assertNotSame(data, restored);
+		assertEquals(456, assertInstanceOf(BSimple.Data.class, restored.getData()).getInt_1());
+	}
+
+	@Test
 	public void testDynamicBean() throws ReflectiveOperationException {
 		{
 			BValue v = new BValue();

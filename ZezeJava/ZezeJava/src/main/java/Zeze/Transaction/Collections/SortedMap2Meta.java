@@ -43,7 +43,7 @@ public final class SortedMap2Meta<K extends Comparable<K>, V extends Bean> exten
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
 		checkNonBeanKey("PSortedMap2 (LogSortedMap2)", keyType);
-		Meta1.checkNotDynamicBean("PSortedMap2 (LogSortedMap2)", valueClass);
+		Meta1.rejectDynamicBeanBase("PSortedMap2 (LogSortedMap2)", valueClass);
 		return new SortedMap2Meta<>(keyType, valueClass, valueCtor);
 	}
 }

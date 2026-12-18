@@ -316,10 +316,6 @@ public static final class Data extends Zeze.Transaction.Data {
         public static final long DynamicTypeId_Subclass_demo_Module1_BSimple = 2L;
         public static final long DynamicTypeId_Subclass_demo_Module1_BFood = 3L;
 
-        static {
-            registerJsonParser(DynamicData_Subclass.class);
-        }
-
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();

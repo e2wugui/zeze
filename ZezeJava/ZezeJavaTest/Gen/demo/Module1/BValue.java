@@ -3769,10 +3769,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         public static final long DynamicTypeId_Dynamic14_demo_Module1_BSimple = 2L;
         public static final long DynamicTypeId_Dynamic14_demo_Module1_BItem = 3L;
 
-        static {
-            registerJsonParser(DynamicData_dynamic14.class);
-        }
-
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
@@ -3824,10 +3820,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private final DynamicData_dynamic23 _dynamic23;
 
     public static final class DynamicData_dynamic23 extends Zeze.Transaction.DynamicData {
-        static {
-            registerJsonParser(DynamicData_dynamic23.class);
-        }
-
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
             return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_d_);
@@ -3856,10 +3848,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private java.util.HashMap<demo.Module1.Key, DynamicData_map26> _map26;
 
     public static final class DynamicData_map26 extends Zeze.Transaction.DynamicData {
-        static {
-            registerJsonParser(DynamicData_map26.class);
-        }
-
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
@@ -3896,10 +3884,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
 
     public static final class DynamicData_dynamic27 extends Zeze.Transaction.DynamicData {
         public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
-
-        static {
-            registerJsonParser(DynamicData_dynamic27.class);
-        }
 
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
@@ -3951,10 +3935,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private java.util.ArrayList<DynamicData_list43> _list43;
 
     public static final class DynamicData_list43 extends Zeze.Transaction.DynamicData {
-        static {
-            registerJsonParser(DynamicData_list43.class);
-        }
-
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();

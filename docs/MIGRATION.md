@@ -166,6 +166,8 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 | `DynamicField.declare(...)` / `BValue.newDynamicBean_Xxx()` / `List2Meta.createDynamic` 等 | 已移除；每个动态字段生成具体子类 `BValue.DynamicBean_<var>`（继承抽象基类 `DynamicBean`），直接 `new BValue.DynamicBean_<var>()`，容器统一走 `List2Meta.get` / `Map2Meta.get` / `SortedMap2Meta.get` / `GTable2.getFactory` |
 | `LogIntValue` / `LogDynamicValue` / `LogOneValue` 等 | 直接使用合并后的 `LogInt` / `LogDynamic` / `LogOne` 等 |
 
+`DynamicData.registerJsonParser(...)` 已移除。升级运行库时请删除手写调用，并用配套生成器重新生成、编译旧代码。每个 `Json` 实例在首次创建类型元数据时自动为 `DynamicBean` 和 `DynamicData` 子类选择默认解析器。需要自定义解析时，在对应实例上调用 `json.getClassMeta(MyDynamic.class).setParser(...)`。清空元数据缓存后会恢复默认解析器。
+
 手写 `Bean` 子类若参与增量回放，需覆写 `applyDeltaField(int varId, int tag, IByteBuffer bb)`（未知字段交由 `super.applyDeltaField` 返回 `false`，由 `Bean.applyDelta` 自动跳过）。
 已删除 `Log.isFramedDelta()` 和 `Bean.applyFramedDelta()`。手写 Bean 和 BeanKey 按 BEAN 写出的完整值必须遵守标准 Tag、继承分隔符和结束符规则，确保已知解码和通用跳过消费相同范围。动态完整值使用 DYNAMIC。
 未知业务字段可跳过，未知操作、非法结构和缺失目标会中断回放。失败时副本可能已部分修改，应丢弃并重新同步。

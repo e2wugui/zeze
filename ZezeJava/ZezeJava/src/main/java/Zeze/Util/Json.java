@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
@@ -15,6 +16,7 @@ import Zeze.Transaction.BeanKey;
 import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.DynamicBean;
+import Zeze.Transaction.DynamicData;
 import Zeze.Transaction.EmptyBean;
 import org.jspecify.annotations.Nullable;
 import sun.misc.Unsafe;
@@ -127,23 +129,33 @@ public final class Json implements Cloneable {
 		transient @Nullable Parser<T> parser; // user custom parser
 		transient @Nullable Writer<T> writer; // user custom writer
 
-		private static final Parser<DynamicBean> DYNAMIC_BEAN_PARSER = (reader, classMeta, fieldMeta, obj, parent) -> {
-			if (obj == null) {
-				if (isAbstract(classMeta.klass))
-					return null;
-				obj = classMeta.getCtor().create();
-				//noinspection ConstantConditions
-				if (obj == null)
-					return null;
-			}
-			obj.reset();
-			int p = reader.pos();
-			reader.parse0(obj, classMeta);
+		private static final Parser<DynamicBean> DYNAMIC_BEAN_PARSER = dynamicParser(DynamicBean::reset, obj -> {
 			Bean bean = obj.toBean(obj.getTypeId());
 			obj.setBean(bean != null ? bean : new EmptyBean());
-			reader.pos(p).parse0(obj, classMeta);
-			return obj;
-		};
+		});
+		private static final Parser<DynamicData> DYNAMIC_DATA_PARSER = dynamicParser(DynamicData::reset, obj -> {
+			Data data = obj.toData(obj.getTypeId());
+			obj.setData(data != null ? data : EmptyBean.Data.instance);
+		});
+
+		private static <V> Parser<V> dynamicParser(Consumer<V> reset, Consumer<V> createValue) {
+			return (reader, classMeta, fieldMeta, obj, parent) -> {
+				if (obj == null) {
+					if (isAbstract(classMeta.klass))
+						return null;
+					obj = classMeta.getCtor().create();
+					//noinspection ConstantConditions
+					if (obj == null)
+						return null;
+				}
+				reset.accept(obj);
+				// typeId 和内容字段的顺序不固定，先读编号，再按具体类型解析内容。
+				int p = reader.pos();
+				reader.parse0(obj, classMeta);
+				createValue.accept(obj);
+				return reader.pos(p).parse0(obj, classMeta);
+			};
+		}
 
 		static {
 			typeMap.put(boolean.class, TYPE_BOOLEAN);
@@ -385,6 +397,9 @@ public final class Json implements Cloneable {
 			if (DynamicBean.class.isAssignableFrom(klass)) {
 				//noinspection unchecked
 				parser = (Parser<T>)DYNAMIC_BEAN_PARSER;
+			} else if (DynamicData.class.isAssignableFrom(klass)) {
+				//noinspection unchecked
+				parser = (Parser<T>)DYNAMIC_DATA_PARSER;
 			}
 		}
 

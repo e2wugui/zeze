@@ -13,7 +13,7 @@ import Zeze.Transaction.DynamicBean;
  * 键值集合的公共元数据，保存键值类型和键编解码器。
  * <ul>
  *   <li>{@link Map1Meta} 和 {@link SortedMap1Meta} 提供非 Bean 值的编解码。</li>
- *   <li>{@link Map2Meta} 和 {@link SortedMap2Meta} 通过 {@link BeanValueMapMeta} 共用 Bean 构造工厂和动态字段。</li>
+ *   <li>{@link Map2Meta} 和 {@link SortedMap2Meta} 通过 {@link BeanValueMapMeta} 共用 Bean 构造工厂和编码类型。</li>
  *   <li>GTable 外层的值是行 Bean，因此使用 {@link Map2Meta}。行内按单元格的值类型选 Map1 或 Map2。</li>
  * </ul>
  */

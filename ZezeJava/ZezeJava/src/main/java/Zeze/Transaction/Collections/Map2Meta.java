@@ -63,7 +63,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
 		checkNonBeanKey("PMap2/GTable2 (LogMap2)", keyType);
-		Meta1.checkNotDynamicBean("PMap2/GTable2 (LogMap2)", valueClass);
+		Meta1.rejectDynamicBeanBase("PMap2/GTable2 (LogMap2)", valueClass);
 		return new Map2Meta<>(keyType, valueClass, valueCtor, null);
 	}
 
@@ -74,7 +74,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
 		checkNonBeanKey("GTable outer", keyType);
-		Meta1.checkNotDynamicBean("GTable outer", valueClass);
+		Meta1.rejectDynamicBeanBase("GTable outer", valueClass);
 		return new Map2Meta<>(keyType, valueClass, valueCtor, valueValidator);
 	}
 }
