@@ -19,7 +19,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     public static final long DynamicTypeId_Extra_ClientGame_Equip_BEquipExtra = 1076067654005167423L;
 
-    public static final class DynamicBean_Extra extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Extra extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Extra> {
         public DynamicBean_Extra() {
             super(3);
         }
@@ -52,13 +52,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         }
 
         @Override
-        protected DynamicBean_Extra createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Extra();
-        }
-
-        @Override
-        public DynamicBean_Extra copy() {
-            return (DynamicBean_Extra)super.copy();
         }
     }
 

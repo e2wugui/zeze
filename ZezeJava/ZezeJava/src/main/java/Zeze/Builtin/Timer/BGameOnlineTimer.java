@@ -17,7 +17,7 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BSimpleTimer = 1832177636612857692L;
 
-    public static final class DynamicBean_TimerObj extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_TimerObj extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_TimerObj> {
         public DynamicBean_TimerObj() {
             super(2);
         }
@@ -46,13 +46,8 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
         }
 
         @Override
-        protected DynamicBean_TimerObj createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_TimerObj();
-        }
-
-        @Override
-        public DynamicBean_TimerObj copy() {
-            return (DynamicBean_TimerObj)super.copy();
         }
     }
 

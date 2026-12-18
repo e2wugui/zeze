@@ -17,7 +17,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
     private String _Name;
     private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers> _Managers;
 
-    public static final class DynamicBean_Managers extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Managers extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Managers> {
         public DynamicBean_Managers() {
             super(4);
         }
@@ -33,13 +33,8 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         }
 
         @Override
-        protected DynamicBean_Managers createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Managers();
-        }
-
-        @Override
-        public DynamicBean_Managers copy() {
-            return (DynamicBean_Managers)super.copy();
         }
     }
 
@@ -48,7 +43,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
 
     private final Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Data _Data;
 
-    public static final class DynamicBean_Data extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Data extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Data> {
         public DynamicBean_Data() {
             super(5);
         }
@@ -64,13 +59,8 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         }
 
         @Override
-        protected DynamicBean_Data createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Data();
-        }
-
-        @Override
-        public DynamicBean_Data copy() {
-            return (DynamicBean_Data)super.copy();
         }
     }
 

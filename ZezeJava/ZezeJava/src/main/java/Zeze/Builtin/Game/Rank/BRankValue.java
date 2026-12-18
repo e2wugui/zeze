@@ -12,7 +12,7 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
     private long _RoleId;
     private final Zeze.Builtin.Game.Rank.BRankValue.DynamicBean_Dynamic _Dynamic;
 
-    public static final class DynamicBean_Dynamic extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Dynamic extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Dynamic> {
         public DynamicBean_Dynamic() {
             super(2);
         }
@@ -28,13 +28,8 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         }
 
         @Override
-        protected DynamicBean_Dynamic createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Dynamic();
-        }
-
-        @Override
-        public DynamicBean_Dynamic copy() {
-            return (DynamicBean_Dynamic)super.copy();
         }
     }
 

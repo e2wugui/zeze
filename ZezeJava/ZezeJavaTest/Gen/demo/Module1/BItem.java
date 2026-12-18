@@ -17,7 +17,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     public static final long DynamicTypeId_Subclass_demo_Module1_BFood = 3L;
 
-    public static final class DynamicBean_Subclass extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Subclass extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Subclass> {
         public DynamicBean_Subclass() {
             super(14);
         }
@@ -50,13 +50,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         }
 
         @Override
-        protected DynamicBean_Subclass createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Subclass();
-        }
-
-        @Override
-        public DynamicBean_Subclass copy() {
-            return (DynamicBean_Subclass)super.copy();
         }
 
         @Override
@@ -311,7 +306,7 @@ public static final class Data extends Zeze.Transaction.Data {
 
     private final DynamicData_Subclass _Subclass;
 
-    public static final class DynamicData_Subclass extends Zeze.Transaction.DynamicData {
+    public static final class DynamicData_Subclass extends Zeze.Transaction.DynamicData.Typed<DynamicData_Subclass> {
         public static final long DynamicTypeId_Subclass_demo_Bean1 = 1L;
         public static final long DynamicTypeId_Subclass_demo_Module1_BSimple = 2L;
         public static final long DynamicTypeId_Subclass_demo_Module1_BFood = 3L;
@@ -341,11 +336,6 @@ public static final class Data extends Zeze.Transaction.Data {
             if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
                 return Zeze.Transaction.EmptyBean.Data.instance;
             return null;
-        }
-
-        @Override
-        public DynamicData_Subclass copy() {
-            return (DynamicData_Subclass)super.copy();
         }
 
         @Override

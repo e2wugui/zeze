@@ -13,7 +13,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     private int _Number;
     private final Zeze.Builtin.Game.Bag.BItem.DynamicBean_Item _Item;
 
-    public static final class DynamicBean_Item extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Item extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Item> {
         public DynamicBean_Item() {
             super(3);
         }
@@ -29,13 +29,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         }
 
         @Override
-        protected DynamicBean_Item createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Item();
-        }
-
-        @Override
-        public DynamicBean_Item copy() {
-            return (DynamicBean_Item)super.copy();
         }
     }
 

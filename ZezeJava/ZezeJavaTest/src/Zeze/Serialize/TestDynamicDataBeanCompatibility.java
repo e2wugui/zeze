@@ -14,11 +14,33 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestDynamicDataBeanCompatibility {
+	@Test
+	public void generatedCopiesPreserveFieldTypesAndOwnTheirPayloads() {
+		var bean = new BValue.DynamicBean_dynamic14();
+		var simple = new BSimple();
+		simple.setInt_1(77);
+		bean.setBean(simple);
+		var data = bean.toData();
+
+		BValue.DynamicBean_dynamic14 beanCopy = bean.copy();
+		BValue.Data.DynamicData_dynamic14 dataCopy = data.copy();
+		assertNotEquals(bean.objectId(), beanCopy.objectId());
+		assertEquals(bean.variableId(), beanCopy.variableId());
+		assertEquals(bean.getTypeId(), beanCopy.getTypeId());
+		assertEquals(data.getTypeId(), dataCopy.getTypeId());
+		assertNotSame(bean.getBean(), beanCopy.getBean());
+		assertNotSame(data.getData(), dataCopy.getData());
+		assertEquals(77, assertInstanceOf(BSimple.class, beanCopy.getBean()).getInt_1());
+		assertEquals(77, assertInstanceOf(BSimple.Data.class, dataCopy.getData()).getInt_1());
+	}
+
 	@Test
 	public void assigningAnotherWrapperUsesTheDestinationPayloadType() {
 		var source = new TestDynamicData(false);

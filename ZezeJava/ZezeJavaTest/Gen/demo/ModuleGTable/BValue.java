@@ -19,7 +19,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, demo.ModuleGTable.BValue.DynamicBean_gTable3, Zeze.Transaction.DynamicBeanReadOnly> _gTable3;
 
-    public static final class DynamicBean_gTable3 extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_gTable3 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_gTable3> {
         public DynamicBean_gTable3() {
             super(3);
         }
@@ -44,13 +44,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected DynamicBean_gTable3 createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_gTable3();
-        }
-
-        @Override
-        public DynamicBean_gTable3 copy() {
-            return (DynamicBean_gTable3)super.copy();
         }
     }
 
@@ -59,7 +54,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.GTable.GTable2<Integer, String, demo.ModuleGTable.BValue.DynamicBean_gTable4, Zeze.Transaction.DynamicBeanReadOnly> _gTable4;
 
-    public static final class DynamicBean_gTable4 extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_gTable4 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_gTable4> {
         public DynamicBean_gTable4() {
             super(4);
         }
@@ -84,13 +79,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected DynamicBean_gTable4 createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_gTable4();
-        }
-
-        @Override
-        public DynamicBean_gTable4 copy() {
-            return (DynamicBean_gTable4)super.copy();
         }
     }
 

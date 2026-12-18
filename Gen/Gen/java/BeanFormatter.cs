@@ -169,7 +169,7 @@ namespace Zeze.Gen.java
                 }
             }
             sw.WriteLine();
-            sw.WriteLine($"{prefix}public static final class DynamicBean_{var.Name} extends Zeze.Transaction.DynamicBean {{");
+            sw.WriteLine($"{prefix}public static final class DynamicBean_{var.Name} extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_{var.Name}> {{");
             var inner = prefix + "    ";
             sw.WriteLine($"{inner}public DynamicBean_{var.Name}() {{");
             sw.WriteLine($"{inner}    super({var.Id});");
@@ -178,13 +178,8 @@ namespace Zeze.Gen.java
             DynamicMapping.Write(sw, inner, type, isData: false);
             sw.WriteLine();
             sw.WriteLine($"{inner}@Override");
-            sw.WriteLine($"{inner}protected DynamicBean_{var.Name} createEmpty() {{");
+            sw.WriteLine($"{inner}protected Zeze.Transaction.DynamicBean createEmpty() {{");
             sw.WriteLine($"{inner}    return new DynamicBean_{var.Name}();");
-            sw.WriteLine($"{inner}}}");
-            sw.WriteLine();
-            sw.WriteLine($"{inner}@Override");
-            sw.WriteLine($"{inner}public DynamicBean_{var.Name} copy() {{");
-            sw.WriteLine($"{inner}    return (DynamicBean_{var.Name})super.copy();");
             sw.WriteLine($"{inner}}}");
             if (Program.isData(bean) && !bean.OnlyData && var.VariableType is not TypeGTable)
             {

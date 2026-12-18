@@ -41,7 +41,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     public static final long DynamicTypeId_Dynamic14_demo_Module1_BItem = 3L;
 
-    public static final class DynamicBean_dynamic14 extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_dynamic14 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_dynamic14> {
         public DynamicBean_dynamic14() {
             super(14);
         }
@@ -74,13 +74,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected DynamicBean_dynamic14 createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_dynamic14();
-        }
-
-        @Override
-        public DynamicBean_dynamic14 copy() {
-            return (DynamicBean_dynamic14)super.copy();
         }
 
         @Override
@@ -107,7 +102,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private Zeze.Serialize.Quaternion _quaternion;
     private final demo.Module1.BValue.DynamicBean_dynamic23 _dynamic23;
 
-    public static final class DynamicBean_dynamic23 extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_dynamic23 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_dynamic23> {
         public DynamicBean_dynamic23() {
             super(23);
         }
@@ -123,13 +118,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected DynamicBean_dynamic23 createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_dynamic23();
-        }
-
-        @Override
-        public DynamicBean_dynamic23 copy() {
-            return (DynamicBean_dynamic23)super.copy();
         }
 
         @Override
@@ -150,7 +140,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.Collections.PMap2<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26> _map26;
 
-    public static final class DynamicBean_map26 extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_map26 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_map26> {
         public DynamicBean_map26() {
             super(26);
         }
@@ -175,13 +165,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected DynamicBean_map26 createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_map26();
-        }
-
-        @Override
-        public DynamicBean_map26 copy() {
-            return (DynamicBean_map26)super.copy();
         }
 
         @Override
@@ -199,7 +184,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
 
-    public static final class DynamicBean_dynamic27 extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_dynamic27 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_dynamic27> {
         public DynamicBean_dynamic27() {
             super(27);
         }
@@ -224,13 +209,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected DynamicBean_dynamic27 createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_dynamic27();
-        }
-
-        @Override
-        public DynamicBean_dynamic27 copy() {
-            return (DynamicBean_dynamic27)super.copy();
         }
 
         @Override
@@ -300,7 +280,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     private final Zeze.Transaction.Collections.PList2<demo.Module1.BValue.DynamicBean_list43> _list43;
 
-    public static final class DynamicBean_list43 extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_list43 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_list43> {
         public DynamicBean_list43() {
             super(43);
         }
@@ -325,13 +305,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        protected DynamicBean_list43 createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_list43();
-        }
-
-        @Override
-        public DynamicBean_list43 copy() {
-            return (DynamicBean_list43)super.copy();
         }
 
         @Override
@@ -3764,7 +3739,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private byte _byte13; // com aa
     private final DynamicData_dynamic14 _dynamic14;
 
-    public static final class DynamicData_dynamic14 extends Zeze.Transaction.DynamicData {
+    public static final class DynamicData_dynamic14 extends Zeze.Transaction.DynamicData.Typed<DynamicData_dynamic14> {
         public static final long DynamicTypeId_Dynamic14_demo_Bean1 = 1L;
         public static final long DynamicTypeId_Dynamic14_demo_Module1_BSimple = 2L;
         public static final long DynamicTypeId_Dynamic14_demo_Module1_BItem = 3L;
@@ -3797,11 +3772,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         }
 
         @Override
-        public DynamicData_dynamic14 copy() {
-            return (DynamicData_dynamic14)super.copy();
-        }
-
-        @Override
         public demo.Module1.BValue.DynamicBean_dynamic14 toBean() {
             var _b_ = new demo.Module1.BValue.DynamicBean_dynamic14();
             _b_.assign(this);
@@ -3819,7 +3789,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private Zeze.Serialize.Quaternion _quaternion;
     private final DynamicData_dynamic23 _dynamic23;
 
-    public static final class DynamicData_dynamic23 extends Zeze.Transaction.DynamicData {
+    public static final class DynamicData_dynamic23 extends Zeze.Transaction.DynamicData.Typed<DynamicData_dynamic23> {
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
             return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_d_);
@@ -3828,11 +3798,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         @Override
         public Zeze.Transaction.Data toData(long _t_) {
             return demo.Module1.ModuleModule1.createDataFromSpecialTypeId(_t_);
-        }
-
-        @Override
-        public DynamicData_dynamic23 copy() {
-            return (DynamicData_dynamic23)super.copy();
         }
 
         @Override
@@ -3847,7 +3812,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private java.util.HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map25;
     private java.util.HashMap<demo.Module1.Key, DynamicData_map26> _map26;
 
-    public static final class DynamicData_map26 extends Zeze.Transaction.DynamicData {
+    public static final class DynamicData_map26 extends Zeze.Transaction.DynamicData.Typed<DynamicData_map26> {
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
@@ -3868,11 +3833,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         }
 
         @Override
-        public DynamicData_map26 copy() {
-            return (DynamicData_map26)super.copy();
-        }
-
-        @Override
         public demo.Module1.BValue.DynamicBean_map26 toBean() {
             var _b_ = new demo.Module1.BValue.DynamicBean_map26();
             _b_.assign(this);
@@ -3882,7 +3842,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
 
     private final DynamicData_dynamic27 _dynamic27;
 
-    public static final class DynamicData_dynamic27 extends Zeze.Transaction.DynamicData {
+    public static final class DynamicData_dynamic27 extends Zeze.Transaction.DynamicData.Typed<DynamicData_dynamic27> {
         public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
 
         @Override
@@ -3902,11 +3862,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
             if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
                 return Zeze.Transaction.EmptyBean.Data.instance;
             return null;
-        }
-
-        @Override
-        public DynamicData_dynamic27 copy() {
-            return (DynamicData_dynamic27)super.copy();
         }
 
         @Override
@@ -3934,7 +3889,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private java.util.HashMap<Long, demo.Module1.BValue.Data> _map42Recursive;
     private java.util.ArrayList<DynamicData_list43> _list43;
 
-    public static final class DynamicData_list43 extends Zeze.Transaction.DynamicData {
+    public static final class DynamicData_list43 extends Zeze.Transaction.DynamicData.Typed<DynamicData_list43> {
         @Override
         public long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
@@ -3952,11 +3907,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
             if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
                 return Zeze.Transaction.EmptyBean.Data.instance;
             return null;
-        }
-
-        @Override
-        public DynamicData_list43 copy() {
-            return (DynamicData_list43)super.copy();
         }
 
         @Override

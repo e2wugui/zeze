@@ -18,7 +18,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
     private long _ReliableNotifyIndex; // 登录时赋值为0,然后每次sendReliableNotify时自增
     private final Zeze.Builtin.Game.Online.BOnline.DynamicBean_UserData _UserData;
 
-    public static final class DynamicBean_UserData extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_UserData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_UserData> {
         public DynamicBean_UserData() {
             super(5);
         }
@@ -34,13 +34,8 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         }
 
         @Override
-        protected DynamicBean_UserData createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_UserData();
-        }
-
-        @Override
-        public DynamicBean_UserData copy() {
-            return (DynamicBean_UserData)super.copy();
         }
     }
 

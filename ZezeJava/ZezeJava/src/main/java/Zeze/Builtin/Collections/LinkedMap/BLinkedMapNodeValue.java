@@ -12,7 +12,7 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
     private String _Id; // LinkedMap的Key转成字符串类型
     private final Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeValue.DynamicBean_Value _Value;
 
-    public static final class DynamicBean_Value extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Value extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Value> {
         public DynamicBean_Value() {
             super(2);
         }
@@ -28,13 +28,8 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
         }
 
         @Override
-        protected DynamicBean_Value createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Value();
-        }
-
-        @Override
-        public DynamicBean_Value copy() {
-            return (DynamicBean_Value)super.copy();
         }
     }
 

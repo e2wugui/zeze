@@ -12,7 +12,7 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
 
     private final Zeze.Builtin.Timer.BOnlineCustom.DynamicBean_CustomData _CustomData;
 
-    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_CustomData> {
         public DynamicBean_CustomData() {
             super(1);
         }
@@ -28,13 +28,8 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
         }
 
         @Override
-        protected DynamicBean_CustomData createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_CustomData();
-        }
-
-        @Override
-        public DynamicBean_CustomData copy() {
-            return (DynamicBean_CustomData)super.copy();
         }
     }
 

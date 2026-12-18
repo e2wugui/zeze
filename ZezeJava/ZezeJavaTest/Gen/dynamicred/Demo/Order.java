@@ -11,7 +11,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Amounts> _Amounts;
 
-    public static final class DynamicBean_Amounts extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Amounts extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Amounts> {
         public DynamicBean_Amounts() {
             super(1);
         }
@@ -36,13 +36,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_Amounts createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Amounts();
-        }
-
-        @Override
-        public DynamicBean_Amounts copy() {
-            return (DynamicBean_Amounts)super.copy();
         }
     }
 
@@ -51,7 +46,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Quantities> _Quantities;
 
-    public static final class DynamicBean_Quantities extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Quantities extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Quantities> {
         public DynamicBean_Quantities() {
             super(2);
         }
@@ -76,13 +71,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_Quantities createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Quantities();
-        }
-
-        @Override
-        public DynamicBean_Quantities copy() {
-            return (DynamicBean_Quantities)super.copy();
         }
     }
 
@@ -91,7 +81,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Lines> _Lines;
 
-    public static final class DynamicBean_Lines extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Lines extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Lines> {
         public DynamicBean_Lines() {
             super(3);
         }
@@ -116,13 +106,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_Lines createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Lines();
-        }
-
-        @Override
-        public DynamicBean_Lines copy() {
-            return (DynamicBean_Lines)super.copy();
         }
     }
 
@@ -131,7 +116,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly> _AmountGrid;
 
-    public static final class DynamicBean_AmountGrid extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_AmountGrid extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_AmountGrid> {
         public DynamicBean_AmountGrid() {
             super(4);
         }
@@ -156,13 +141,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_AmountGrid createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_AmountGrid();
-        }
-
-        @Override
-        public DynamicBean_AmountGrid copy() {
-            return (DynamicBean_AmountGrid)super.copy();
         }
     }
 
@@ -171,7 +151,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_QuantityGrid, Zeze.Transaction.DynamicBeanReadOnly> _QuantityGrid;
 
-    public static final class DynamicBean_QuantityGrid extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_QuantityGrid extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityGrid> {
         public DynamicBean_QuantityGrid() {
             super(5);
         }
@@ -196,13 +176,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_QuantityGrid createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_QuantityGrid();
-        }
-
-        @Override
-        public DynamicBean_QuantityGrid copy() {
-            return (DynamicBean_QuantityGrid)super.copy();
         }
     }
 
@@ -213,7 +188,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     public static final long DynamicTypeId_DirectAmount_dynamicred_Demo_Amount = 7L;
 
-    public static final class DynamicBean_DirectAmount extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_DirectAmount extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_DirectAmount> {
         public DynamicBean_DirectAmount() {
             super(6);
         }
@@ -238,13 +213,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_DirectAmount createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_DirectAmount();
-        }
-
-        @Override
-        public DynamicBean_DirectAmount copy() {
-            return (DynamicBean_DirectAmount)super.copy();
         }
     }
 
@@ -252,7 +222,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     public static final long DynamicTypeId_DirectQuantity_dynamicred_Demo_Quantity = 7L;
 
-    public static final class DynamicBean_DirectQuantity extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_DirectQuantity extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_DirectQuantity> {
         public DynamicBean_DirectQuantity() {
             super(7);
         }
@@ -277,19 +247,14 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_DirectQuantity createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_DirectQuantity();
-        }
-
-        @Override
-        public DynamicBean_DirectQuantity copy() {
-            return (DynamicBean_DirectQuantity)super.copy();
         }
     }
 
     private final Zeze.Transaction.Collections.PMap2<Integer, dynamicred.Demo.Order.DynamicBean_QuantityMap> _QuantityMap;
 
-    public static final class DynamicBean_QuantityMap extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_QuantityMap extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityMap> {
         public DynamicBean_QuantityMap() {
             super(8);
         }
@@ -314,13 +279,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_QuantityMap createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_QuantityMap();
-        }
-
-        @Override
-        public DynamicBean_QuantityMap copy() {
-            return (DynamicBean_QuantityMap)super.copy();
         }
     }
 
@@ -329,7 +289,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.Collections.PSortedMap2<Integer, dynamicred.Demo.Order.DynamicBean_AmountSorted> _AmountSorted;
 
-    public static final class DynamicBean_AmountSorted extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_AmountSorted extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_AmountSorted> {
         public DynamicBean_AmountSorted() {
             super(9);
         }
@@ -354,13 +314,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_AmountSorted createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_AmountSorted();
-        }
-
-        @Override
-        public DynamicBean_AmountSorted copy() {
-            return (DynamicBean_AmountSorted)super.copy();
         }
     }
 
@@ -369,7 +324,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
 
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_QuantityGridSource, Zeze.Transaction.DynamicBeanReadOnly> _QuantityGridSource;
 
-    public static final class DynamicBean_QuantityGridSource extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_QuantityGridSource extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityGridSource> {
         public DynamicBean_QuantityGridSource() {
             super(10);
         }
@@ -394,13 +349,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        protected DynamicBean_QuantityGridSource createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_QuantityGridSource();
-        }
-
-        @Override
-        public DynamicBean_QuantityGridSource copy() {
-            return (DynamicBean_QuantityGridSource)super.copy();
         }
     }
 

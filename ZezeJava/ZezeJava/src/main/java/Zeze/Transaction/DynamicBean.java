@@ -15,6 +15,19 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 	long typeId = EmptyBean.TYPEID;
 	private transient @Nullable Object mapKey;
 
+	/** 生成的字段包装类以自身作为 T，共享 copy 的协变返回实现。 */
+	public abstract static class Typed<T extends DynamicBean> extends DynamicBean {
+		protected Typed(int variableId) {
+			super(variableId);
+		}
+
+		@Override
+		@SuppressWarnings("unchecked")
+		public final T copy() {
+			return (T)super.copy();
+		}
+	}
+
 	protected DynamicBean(int variableId) {
 		super(variableId);
 	}

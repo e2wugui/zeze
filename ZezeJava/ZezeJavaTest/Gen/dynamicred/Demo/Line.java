@@ -11,7 +11,7 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
 
     private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.Line.DynamicBean_Amounts> _Amounts;
 
-    public static final class DynamicBean_Amounts extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Amounts extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Amounts> {
         public DynamicBean_Amounts() {
             super(2);
         }
@@ -36,13 +36,8 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
         }
 
         @Override
-        protected DynamicBean_Amounts createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Amounts();
-        }
-
-        @Override
-        public DynamicBean_Amounts copy() {
-            return (DynamicBean_Amounts)super.copy();
         }
     }
 

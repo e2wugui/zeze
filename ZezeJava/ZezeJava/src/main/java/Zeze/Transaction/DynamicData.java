@@ -9,6 +9,15 @@ public abstract class DynamicData extends Data {
 	protected Data data = EmptyBean.Data.instance;
 	protected long typeId = EmptyBean.Data.TYPEID;
 
+	/** 生成的字段包装类以自身作为 T，共享 copy 的协变返回实现。 */
+	public abstract static class Typed<T extends DynamicData> extends DynamicData {
+		@Override
+		@SuppressWarnings("unchecked")
+		public final T copy() {
+			return (T)super.copy();
+		}
+	}
+
 	protected DynamicData() {
 	}
 

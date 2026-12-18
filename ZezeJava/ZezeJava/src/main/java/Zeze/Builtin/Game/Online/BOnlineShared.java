@@ -16,7 +16,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
     private long _LogoutVersion; // 登录和下线前会赋值为LoginVersion
     private final Zeze.Builtin.Game.Online.BOnlineShared.DynamicBean_UserData _UserData;
 
-    public static final class DynamicBean_UserData extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_UserData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_UserData> {
         public DynamicBean_UserData() {
             super(5);
         }
@@ -32,13 +32,8 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         }
 
         @Override
-        protected DynamicBean_UserData createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_UserData();
-        }
-
-        @Override
-        public DynamicBean_UserData copy() {
-            return (DynamicBean_UserData)super.copy();
         }
     }
 

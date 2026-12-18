@@ -17,7 +17,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
     private String _HandleName; // 用户实现Zeze.Component.TimerHandle接口的完整类名
     private final Zeze.Builtin.Timer.BOfflineAccountCustom.DynamicBean_CustomData _CustomData;
 
-    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_CustomData> {
         public DynamicBean_CustomData() {
             super(6);
         }
@@ -33,13 +33,8 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         }
 
         @Override
-        protected DynamicBean_CustomData createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_CustomData();
-        }
-
-        @Override
-        public DynamicBean_CustomData copy() {
-            return (DynamicBean_CustomData)super.copy();
         }
     }
 

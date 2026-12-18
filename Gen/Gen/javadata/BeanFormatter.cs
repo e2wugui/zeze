@@ -35,7 +35,7 @@ namespace Zeze.Gen.javadata
         private void GenDynamicDataClass(StreamWriter sw, string prefix, Variable var, TypeDynamic type)
         {
             sw.WriteLine();
-            sw.WriteLine($"{prefix}public static final class DynamicData_{var.Name} extends Zeze.Transaction.DynamicData {{");
+            sw.WriteLine($"{prefix}public static final class DynamicData_{var.Name} extends Zeze.Transaction.DynamicData.Typed<DynamicData_{var.Name}> {{");
             prefix += "    ";
             var hasConst = false;
             if (var.VariableType is TypeDynamic)
@@ -49,11 +49,6 @@ namespace Zeze.Gen.javadata
             if (hasConst)
                 sw.WriteLine();
             java.DynamicMapping.Write(sw, prefix, type, isData: true);
-            sw.WriteLine();
-            sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}public DynamicData_{var.Name} copy() {{");
-            sw.WriteLine($"{prefix}    return (DynamicData_{var.Name})super.copy();");
-            sw.WriteLine($"{prefix}}}");
             if (!bean.OnlyData)
             {
                 sw.WriteLine();

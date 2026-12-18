@@ -11,7 +11,7 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
 
     private final Zeze.Builtin.Online.BAny.DynamicBean_Any _Any;
 
-    public static final class DynamicBean_Any extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_Any extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Any> {
         public DynamicBean_Any() {
             super(1);
         }
@@ -27,13 +27,8 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
         }
 
         @Override
-        protected DynamicBean_Any createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_Any();
-        }
-
-        @Override
-        public DynamicBean_Any copy() {
-            return (DynamicBean_Any)super.copy();
         }
     }
 

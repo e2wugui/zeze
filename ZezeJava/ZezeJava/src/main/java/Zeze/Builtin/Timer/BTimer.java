@@ -17,7 +17,7 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
 
     public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BSimpleTimer = 1832177636612857692L;
 
-    public static final class DynamicBean_TimerObj extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_TimerObj extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_TimerObj> {
         public DynamicBean_TimerObj() {
             super(3);
         }
@@ -46,19 +46,14 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         }
 
         @Override
-        protected DynamicBean_TimerObj createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_TimerObj();
-        }
-
-        @Override
-        public DynamicBean_TimerObj copy() {
-            return (DynamicBean_TimerObj)super.copy();
         }
     }
 
     private final Zeze.Builtin.Timer.BTimer.DynamicBean_CustomData _CustomData;
 
-    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean {
+    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_CustomData> {
         public DynamicBean_CustomData() {
             super(4);
         }
@@ -74,13 +69,8 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
         }
 
         @Override
-        protected DynamicBean_CustomData createEmpty() {
+        protected Zeze.Transaction.DynamicBean createEmpty() {
             return new DynamicBean_CustomData();
-        }
-
-        @Override
-        public DynamicBean_CustomData copy() {
-            return (DynamicBean_CustomData)super.copy();
         }
     }
 
