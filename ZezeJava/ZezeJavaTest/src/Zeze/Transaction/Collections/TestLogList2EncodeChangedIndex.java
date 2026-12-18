@@ -28,6 +28,16 @@ public class TestLogList2EncodeChangedIndex {
 		return (LogList2<BValue>)list.createLogBean(null);
 	}
 
+	private static void assertReplay(LogList2<BValue> log, int... expected) {
+		var follower = new PList2<BValue>(BValue.class);
+		for (int ignored : expected)
+			follower.add(new BValue());
+		Map2TestSupport.apply(follower, log);
+		Assertions.assertEquals(expected.length, follower.size());
+		for (int i = 0; i < expected.length; i++)
+			Assertions.assertEquals(expected[i], follower.get(i).getInt_1(), "index " + i);
+	}
+
 	@Test
 	public void testChangedIndexByIdentity() {
 		var a = new BValue();
@@ -35,9 +45,9 @@ public class TestLogList2EncodeChangedIndex {
 		var c = new BValue();
 		var log = newLog(List.of(a, b, c));
 		var vlogB = new LogBean(0, b);
+		vlogB.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getThis(), vlogB);
-
-		log.encode(ByteBuffer.Allocate());
+		assertReplay(log, 0, 17, 0);
 
 		Assertions.assertEquals(1, log.getChanged().size());
 		Assertions.assertEquals(1, log.getChanged().get(vlogB).value, "按身份定位到下标1");
@@ -70,9 +80,9 @@ public class TestLogList2EncodeChangedIndex {
 		var other = new BValue();
 		var log = newLog(List.of(a, other, a)); // 同一引用出现两次
 		var vlogA = new LogBean(0, a);
+		vlogA.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getThis(), vlogA);
-
-		log.encode(ByteBuffer.Allocate());
+		assertReplay(log, 17, 0, 0);
 
 		Assertions.assertEquals(0, log.getChanged().get(vlogA).value,
 			"重复元素取首个出现位置（对齐原线性扫break语义）");
@@ -84,9 +94,9 @@ public class TestLogList2EncodeChangedIndex {
 		var dead = new BValue(); // 不在最终列表
 		var log = newLog(List.of(a));
 		var vlogDead = new LogBean(0, dead);
+		vlogDead.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getThis(), vlogDead);
-
-		log.encode(ByteBuffer.Allocate());
+		assertReplay(log, 0);
 
 		Assertions.assertEquals(0, log.getChanged().size(), "身份不在最终列表的changed条目必须剔除");
 	}
@@ -97,7 +107,7 @@ public class TestLogList2EncodeChangedIndex {
 		log.addChild(log.getThis(), new LogBean(0, null));
 		log.addChild(log.getThis(), new LogBean(0, new EmptyBean()));
 
-		log.encode(ByteBuffer.Allocate());
+		assertReplay(log, 0);
 
 		Assertions.assertTrue(log.getChanged().isEmpty());
 	}
@@ -135,18 +145,24 @@ public class TestLogList2EncodeChangedIndex {
 		Assertions.assertArrayEquals(new byte[]{0}, bb.Copy());
 	}
 
-	@Test
-	public void testNestedClearDropsParentAddedIdentities() {
+	private static LogList2Delta<BValue> nestedClear(BValue stale, BValue... subsequent) {
 		var list = new PList2<BValue>(BValue.class);
 		Map2TestSupport.attach(list);
 		var delta = new LogList2Delta<BValue>(list, list.getList());
-		delta.add(new BValue());
+		delta.add(stale);
 		var savepoint = new Savepoint();
 		savepoint.putLog(delta);
 		var nested = delta.beginSavepoint();
 		nested.clear();
+		for (var bean : subsequent)
+			nested.add(bean);
 		nested.endSavepoint(savepoint);
+		return delta;
+	}
 
+	@Test
+	public void testNestedClearDropsParentAddedIdentities() {
+		var delta = nestedClear(new BValue());
 		var added = delta.addedIdentities();
 		Assertions.assertTrue(added == null || added.isEmpty(),
 			"子保存点CLEAR后不得保留父保存点的新增身份");
@@ -156,19 +172,9 @@ public class TestLogList2EncodeChangedIndex {
 
 	@Test
 	public void testNestedClearKeepsOnlySubsequentAddedIdentities() {
-		var list = new PList2<BValue>(BValue.class);
-		Map2TestSupport.attach(list);
-		var delta = new LogList2Delta<BValue>(list, list.getList());
 		var stale = new BValue();
-		delta.add(stale);
-		var savepoint = new Savepoint();
-		savepoint.putLog(delta);
-		var nested = delta.beginSavepoint();
-		nested.clear();
 		var surviving = new BValue();
-		nested.add(surviving);
-		nested.endSavepoint(savepoint);
-
+		var delta = nestedClear(stale, surviving);
 		var added = delta.addedIdentities();
 		Assertions.assertNotNull(added);
 		Assertions.assertFalse(added.contains(stale), "CLEAR前新增身份不得残留");

@@ -15,7 +15,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @Fast
@@ -29,7 +28,13 @@ public class TestTokenHandshakeKeepsSubscriptions {
 		random.set(token, new Random() {
 			@Override
 			public void nextBytes(byte[] bytes) {
-				assertDoesNotThrow(() -> Thread.sleep(50));
+				// 必须跨过至少一个可见毫秒刻度，避免创建时间与随机生成前的时刻碰巧相同。
+				var entered = System.currentTimeMillis();
+				var deadline = System.nanoTime() + 1_000_000_000L;
+				while (System.currentTimeMillis() <= entered) {
+					assertTrue(System.nanoTime() < deadline, "系统时钟未推进");
+					java.util.concurrent.locks.LockSupport.parkNanos(100_000);
+				}
 				super.nextBytes(bytes);
 				randomFinished.set(System.currentTimeMillis());
 			}
@@ -49,6 +54,7 @@ public class TestTokenHandshakeKeepsSubscriptions {
 		var expires = state.getClass().getDeclaredField("endTime");
 		created.setAccessible(true);
 		expires.setAccessible(true);
+		assertTrue(randomFinished.get() > 0);
 		assertTrue(created.getLong(state) >= randomFinished.get());
 		assertEquals(1, expires.getLong(state) - created.getLong(state));
 

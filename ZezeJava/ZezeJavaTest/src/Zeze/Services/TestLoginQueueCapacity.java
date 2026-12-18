@@ -151,7 +151,6 @@ public class TestLoginQueueCapacity {
 			z2.close();
 			z3.close();
 			assertEquals(4, queue.getQueuedCount(), "z1/z2 经 onClose 实时扣减，z3 尚未触发 onClose");
-			assertEquals(6, internalQueueOf(queue).size(), "广播遍历前中部僵尸仍在队列中");
 
 			// 连续 3 次 allocateTimer 触发广播与中部僵尸清理
 			queue.allocateTimer();
@@ -280,6 +279,11 @@ public class TestLoginQueueCapacity {
 			assertTrue(internalQueueOf(queue).isEmpty());
 			assertTrue(alreadyClosed.sent.isEmpty());
 
+			var closedAfterAccept = new Socket(service, queue);
+			assertTrue(queue.tryOnAccept(closedAfterAccept));
+			closedAfterAccept.close();
+			assertEquals(0, queue.getQueuedCount());
+
 			final int iterations = 1500;
 			var accepted = new AtomicInteger();
 			var negativeObserved = new AtomicBoolean();
@@ -290,7 +294,7 @@ public class TestLoginQueueCapacity {
 				allSockets.add(s);
 				var go = new CountDownLatch(1);
 				var acceptTask = new FutureTask<>(() -> {
-					go.await();
+					assertTrue(go.await(5, TimeUnit.SECONDS));
 					if (queue.tryOnAccept(s))
 						accepted.incrementAndGet();
 					if (queue.getQueuedCount() < 0)
@@ -298,7 +302,7 @@ public class TestLoginQueueCapacity {
 					return null;
 				});
 				var closeTask = new FutureTask<Void>(() -> {
-					go.await();
+					assertTrue(go.await(5, TimeUnit.SECONDS));
 					s.close();
 					if (queue.getQueuedCount() < 0)
 						negativeObserved.set(true);

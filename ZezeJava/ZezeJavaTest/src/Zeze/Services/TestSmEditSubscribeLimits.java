@@ -6,7 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -48,17 +47,19 @@ public class TestSmEditSubscribeLimits {
 	private static final int PORT = 26114;
 	private static @Nullable ServiceManagerServer sm;
 
+	@org.junit.jupiter.api.io.TempDir
+	static Path dir;
+
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		Files.createDirectories(Path.of("autokeys"));
-		sm = new ServiceManagerServer(null, PORT, new Zeze.Config(), "autokeys/smedit");
+		sm = new ServiceManagerServer(null, PORT, SmTestConfig.withDbHome(dir));
 	}
 
 	@AfterAll
 	public static void tearDown() throws Exception {
 		if (sm != null)
-			sm.stop();
+			sm.close();
 	}
 
 	private static final class Client extends HandshakeClient {

@@ -5,7 +5,6 @@ import org.jspecify.annotations.Nullable;
 import java.lang.reflect.Field;
 import java.util.List;
 
-import Zeze.Arch.Online;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
@@ -94,7 +93,7 @@ public class TestGenDataParamTypeidSymmetry {
 
 		// 按修复后生成的decode序列：createDataFromSpecialTypeId(ReadLong()) + decode(bb)
 		var reader = ByteBuffer.Wrap(bb.Bytes, 0, bb.WriteIndex);
-		var decoded = Online.beanFactory.createDataFromSpecialTypeId(reader.ReadLong());
+		var decoded = GeneratedCodecSupport.factory().createDataFromSpecialTypeId(reader.ReadLong());
 		decoded.decode(reader);
 		Assertions.assertEquals(reader.WriteIndex, reader.ReadIndex, "解码后读指针应恰好在编码体末尾");
 

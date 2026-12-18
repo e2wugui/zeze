@@ -1,4 +1,6 @@
-# 主会话衔接
+# 历史工作交接（阶段快照）
+
+以下为执行期间的分工与历史状态。最终归属及范围以 tracker.csv、report.md 为准。
 
 用户后续指令要求每阶段提交，进一步明确已经混合的修改不必刻意拆出第一阶段。主会话统一管理暂存和提交。六阶段为有效性、确定性隔离、性能、删除合并、简化、分层规范。禁测试、禁 Gradle、禁重采基线，所有结果待验证。禁止修改生产、配置、生成物、AGENTS。起点 270b61182，既有改动 publish/Gen.exe、storage_review.md、test_review 原始目录不得暂存。仅手写测试与 test_review/remediation 本次材料。已读 ZezeJava 规则、十份总报告和索引。原 action_items、investigate、consolidation 逐行加载并比对。原始报告未跟踪，不能用原目录重建脚本。
 

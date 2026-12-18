@@ -1,16 +1,17 @@
 package Zezex;
 
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import Zeze.Application;
 import Zeze.Component.TestBean;
 import Zeze.Component.TimerContext;
 import Zeze.Component.TimerHandle;
 import Zeze.Component.TimerSpec;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Task;
-import Zeze.Util.TaskCompletionSource;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import Zeze.Transaction.Transaction;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.MethodOrderer;
@@ -20,10 +21,6 @@ import org.junit.jupiter.api.Test;
 @org.junit.jupiter.api.parallel.Isolated // ZezexTestEnv固定端口(5020-5022族)串行，套件内并行互撞bind
 @TestMethodOrder(MethodOrderer.MethodName.class)
 public class TestRoleTimer {
-	private static final Logger logger = LogManager.getLogger(TestRoleTimer.class);
-
-	// 类级共享环境：4方法共用 links/servers/LoginQueue（统一(0,2,2)拓扑），每方法只重建客户端；
-	// 方法间用独立账号隔离 Memory 库角色（getRole().getFirst() 不会拿到别的方法的旧角色+历史timer）。
 	static final ZezexTestEnv env = new ZezexTestEnv();
 
 	// 类级共享环境：4方法共用 links/servers/LoginQueue，每方法只重建客户端；方法间用独立账号隔离
@@ -46,329 +43,218 @@ public class TestRoleTimer {
 		env.stopAll();
 	}
 
-	private static void testContent(TimerContext context) {
-		TestBean bean = (TestBean)context.customData;
-		Assertions.assertNotNull(bean);
-		if (bean.checkLiving())
-			bean.addValue();
-		System.out.println(">> Name: " + context.timerName
-				+ " ID: " + context.timerId
-				+ " Now: " + System.currentTimeMillis()
-				+ " Expected: " + context.expectedTimeMills
-				+ " Next: " + context.nextExpectedTimeMills);
-	}
-
 	public static class TestOnlineTimerHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			testContent(context);
-		}
-	}
-
-	static final TaskCompletionSource<Boolean> timerFuture = new TaskCompletionSource<>();
-
-	public static class NullCustomDataHandle implements TimerHandle {
-		@Override
-		public void onTimer(TimerContext context) {
-			timerFuture.setResult(true);
-		}
-	}
-
-	@Test
-	public void testRoleTimer1() throws Exception {
-		Task.tryInitThreadPool();
-
-		try {
-			log("Role Online Timer 初始化测试环境");
-			prepareMethod();
-
-			var client0 = env.clients.get(0);
-			var client1 = env.clients.get(1);
-			var server0 = env.servers.getFirst();
-			var timer0 = server0.getZeze().getTimer();
-
-			log("测试 Role Online Timer ");
-			log("在客户端0登录role0");
-			ZezexTestEnv.auth(Objects.requireNonNull(client0.onLinkConnectedFuture).get(), client0, "account0");
-			var role = ZezexTestEnv.getRole(client0);
-			var roleId = null != role ? role.getId() : ZezexTestEnv.createRole(client0, "role0");
-			ZezexTestEnv.login(client0, roleId);
-
-			var timerRole0 = timer0.getRoleTimer();
-			Assertions.assertEquals(Procedure.Success, server0.getZeze().newProcedure(() -> {
-				//timerRole0.scheduleOnline(roleId, 1, -1, -1, -1, NullCustomDataHandle.class, null);
-				timerRole0.scheduleOnline(roleId, TimerSpec.ofDelay(1), NullCustomDataHandle.class, null);
-				return Procedure.Success;
-			}, "testOnlineWithBean").call());
-			timerFuture.get(30, TimeUnit.SECONDS);
-			System.out.println("NullCustomDataHandle Done!");
-			TestBean bean = new TestBean();
-			bean.resetFuture(5);
-			Assertions.assertEquals(Procedure.Success, server0.getZeze().newProcedure(() -> {
-				//timerRole0.scheduleOnline(roleId, 1, 1, 5, -1, TestOnlineTimerHandle.class, bean);
-				timerRole0.scheduleOnline(roleId, TimerSpec.ofDelay(1).period(1).times(5), TestOnlineTimerHandle.class, bean);
-				return Procedure.Success;
-			}, "testOnlineWithBean").call());
-			bean.getFuture().get(30, TimeUnit.SECONDS);
-			log("测试一通过");
-
-			log("在客户端1登录role0，踢掉客户端0的登录");
-			ZezexTestEnv.auth(Objects.requireNonNull(client1.onLinkConnectedFuture).get(), client1, "account0");
-			ZezexTestEnv.login(client1, roleId);
-			Assertions.assertTrue(bean.getTestValue() > 0); // 确保客户端0的timer被踢掉了
-			log("测试二通过");
-
-			TestBean namedBean = new TestBean();
-			namedBean.resetFuture(5);
-			Assertions.assertEquals(Procedure.Success, server0.getZeze().newProcedure(() -> {
-				//var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer", 5, 5, 5, -1, TestOnlineTimerHandle.class, namedBean);
-				var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer",
-					TimerSpec.ofDelay(5).period(5).times(5), TestOnlineTimerHandle.class, namedBean);
-				return res ? Procedure.Success : Procedure.Exception;
-			}, "testOnlineWithBean").call());
-			// 在过程中完后注册同名NamedTimer，应该失败
-			TestBean newNamedBean1 = new TestBean();
-			newNamedBean1.resetFuture(5);
-			Assertions.assertEquals(Procedure.Exception, server0.getZeze().newProcedure(() -> {
-				//var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer", 1, 1, 5, -1, TestOnlineTimerHandle.class, newNamedBean1);
-				var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer",
-					TimerSpec.ofDelay(1).period(1).times(5), TestOnlineTimerHandle.class, newNamedBean1);
-				return res ? Procedure.Success : Procedure.Exception;
-			}, "testOnlineWithBean").call());
-			namedBean.getFuture().get(30, TimeUnit.SECONDS);
-			Assertions.assertEquals(0, newNamedBean1.getTestValue());
-
-			// 在执行完后注册同名NamedTimer，应该成功——future在最后一次触发的handle内完成，
-			// 而该次触发事务（含命名注册的清理）可能尚未提交：负载下窗口放大（R9孤例留观，
-			// 2026-11-16 soak-20261116-1508 R2二次实锤，res=false返回-1）。失败的事务已回滚
-			// 无副作用，有界重试直到名字释放（testRoleTimerCron1第六轮同款修法）。
-			TestBean newNamedBean2 = new TestBean();
-			newNamedBean2.resetFuture(5);
-			boolean registered = false;
-			long deadline = System.currentTimeMillis() + 10_000;
-			while (System.currentTimeMillis() < deadline) {
-				if (server0.getZeze().newProcedure(() -> {
-					//var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer", 1, 1, 5, -1, TestOnlineTimerHandle.class, newNamedBean2);
-					var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer",
-						TimerSpec.ofDelay(1).period(1).times(5), TestOnlineTimerHandle.class, newNamedBean2);
-					return res ? Procedure.Success : Procedure.Exception;
-				}, "testOnlineWithBean").call() == Procedure.Success) {
-					registered = true;
-					break;
-				}
-				//noinspection BusyWait
-				Thread.sleep(50);
-			}
-			Assertions.assertTrue(registered, "执行完后注册同名NamedTimer应该成功");
-			newNamedBean2.getFuture().get(30, TimeUnit.SECONDS);
-			log("测试三通过");
-
-			ZezexTestEnv.logout(client1, roleId);
-		} catch (Throwable t) {
-			env.markDirty();
-			throw t;
-		}
-	}
-
-	@Test
-	public void testRoleTimerCron1() throws Exception {
-		Task.tryInitThreadPool();
-
-		try {
-			log("Role Online Timer 初始化测试环境");
-			prepareMethod();
-
-			var client0 = env.clients.get(0);
-			var client1 = env.clients.get(1);
-			var server0 = env.servers.getFirst();
-			var timer0 = server0.getZeze().getTimer();
-
-			log("测试 Role Online Timer ");
-			log("在客户端0登录role0");
-			ZezexTestEnv.auth(Objects.requireNonNull(client0.onLinkConnectedFuture).get(), client0, "account1");
-			var role = ZezexTestEnv.getRole(client0);
-			var roleId = role != null ? role.getId() : ZezexTestEnv.createRole(client0, "new_role0");
-			ZezexTestEnv.login(client0, roleId);
-
-			var timerRole0 = timer0.getRoleTimer();
-
-			TestBean bean = new TestBean();
-			bean.resetFuture(2);
-			Assertions.assertEquals(Procedure.Success, server0.getZeze().newProcedure(() -> {
-				//timerRole0.scheduleOnline(roleId, "*/1 * * * * ?", 2, -1, TestOnlineTimerHandle.class, bean);
-				timerRole0.scheduleOnline(roleId,
-					TimerSpec.ofCron("*/1 * * * * ?").times(2),
-					TestOnlineTimerHandle.class, bean);
-				return Procedure.Success;
-			}, "testOnlineWithBean").call());
-			bean.getFuture().get(30, TimeUnit.SECONDS);
-			log("测试一通过");
-
-			log("在客户端1登录role0，踢掉客户端0的登录");
-			ZezexTestEnv.auth(Objects.requireNonNull(client1.onLinkConnectedFuture).get(), client1, "account1");
-			ZezexTestEnv.login(client1, roleId);
-			Assertions.assertTrue(bean.getTestValue() > 0); // 确保客户端0的timer被踢掉了
-			log("测试二通过");
-
-			TestBean namedBean = new TestBean();
-			namedBean.resetFuture(2);
-			Assertions.assertEquals(Procedure.Success, server0.getZeze().newProcedure(() -> {
-				//var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer", "*/1 * * * * ?", 2, -1, TestOnlineTimerHandle.class, namedBean);
-				var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer",
-					TimerSpec.ofCron("*/1 * * * * ?").times(2),
-					TestOnlineTimerHandle.class, namedBean);
-				return res ? Procedure.Success : Procedure.Exception;
-			}, "testOnlineWithBean").call());
-			// 在过程中完后注册同名NamedTimer，应该失败
-			TestBean newNamedBean1 = new TestBean();
-			newNamedBean1.resetFuture(2);
-			Assertions.assertEquals(Procedure.Exception, server0.getZeze().newProcedure(() -> {
-				//var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer", "*/1 * * * * ?", 2, -1, TestOnlineTimerHandle.class, newNamedBean1);
-				var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer",
-					TimerSpec.ofCron("*/1 * * * * ?").times(2),
-					TestOnlineTimerHandle.class, newNamedBean1);
-				return res ? Procedure.Success : Procedure.Exception;
-			}, "testOnlineWithBean").call());
-			namedBean.getFuture().get(30, TimeUnit.SECONDS);
-
-			// 在执行完后注册同名NamedTimer，应该成功——future在最后一次触发的handle内完成，
-			// 而该次触发事务（含命名注册的清理）可能尚未提交：负载下窗口放大（第六轮round 32误红，
-			// res=false返回Exception）。失败的事务已回滚无副作用，有界重试直到名字释放。
-			TestBean newNamedBean2 = new TestBean();
-			newNamedBean2.resetFuture(2);
-			boolean registered = false;
-			long deadline = System.currentTimeMillis() + 10_000;
-			while (System.currentTimeMillis() < deadline) {
-				if (server0.getZeze().newProcedure(() -> {
-					//var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer", 1, 1, 5, -1, TestOnlineTimerHandle.class, newNamedBean2);
-					var res = timerRole0.scheduleOnlineNamed(roleId, "MyNamedTimer",
-						TimerSpec.ofDelay(1).period(1).times(5),
-						TestOnlineTimerHandle.class, newNamedBean2);
-					return res ? Procedure.Success : Procedure.Exception;
-				}, "testOnlineWithBean").call() == Procedure.Success) {
-					registered = true;
-					break;
-				}
-				//noinspection BusyWait
-				Thread.sleep(50);
-			}
-			Assertions.assertTrue(registered, "执行完后注册同名NamedTimer应该成功");
-			newNamedBean2.getFuture().get(30, TimeUnit.SECONDS);
-			log("测试三通过");
-
-			ZezexTestEnv.logout(client1, roleId);
-		} catch (Throwable t) {
-			env.markDirty();
-			throw t;
+			RoleTimerChecks.record(context);
 		}
 	}
 
 	public static class TestOfflineTimerHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			testContent(context);
+			RoleTimerChecks.record(context);
 		}
+	}
+
+	private static volatile CompletableFuture<TimerContext> nullData;
+
+	public static class NullCustomDataHandle implements TimerHandle {
+		@Override
+		public void onTimer(TimerContext context) {
+			var event = nullData;
+			Transaction.whileCommit(() -> event.complete(context));
+		}
+	}
+
+	@Test
+	public void testRoleTimer1() throws Exception {
+		checkRole("account0", "role0", true, false);
+	}
+
+	@Test
+	public void testRoleTimerCron1() throws Exception {
+		checkRole("account1", "new_role0", true, true);
 	}
 
 	@Test
 	public void testRoleTimer2() throws Exception {
-		Task.tryInitThreadPool();
-
-		try {
-			log("Role Offline Timer 测试启动");
-
-			// 初始化环境
-			prepareMethod();
-
-			var client0 = env.clients.get(0);
-			var client1 = env.clients.get(1);
-			var server0 = env.servers.get(0);
-			var timer0 = server0.getZeze().getTimer();
-
-			var timerRole0 = timer0.getRoleTimer();
-
-			// 注册登录客户端0
-			log("注册登录客户端0");
-			ZezexTestEnv.auth(Objects.requireNonNull(client0.onLinkConnectedFuture).get(), client0, "account3");
-			var role = ZezexTestEnv.getRole(client0);
-			var roleId = null != role ? role.getId() : ZezexTestEnv.createRole(client0, "role1");
-			ZezexTestEnv.login(client0, roleId);
-
-			// 角色下线时注册定时器
-			ZezexTestEnv.logout(client0, roleId);
-
-			TestBean bean = new TestBean();
-			bean.resetFuture(5);
-			Assertions.assertEquals(Procedure.Success, server0.getZeze().newProcedure(() -> {
-				//timerRole0.scheduleOffline(roleId, 1, 1, 5, -1, TestOfflineTimerHandle.class, bean);
-				timerRole0.scheduleOffline(roleId, TimerSpec.ofDelay(1).period(1).times(5),
-					TestOfflineTimerHandle.class, bean);
-				return Procedure.Success;
-			}, "test1").call());
-			bean.getFuture().get(30, TimeUnit.SECONDS);
-
-			// 注册登录客户端1，踢掉客户端0的登录
-			log("注册登录客户端1");
-			ZezexTestEnv.auth(Objects.requireNonNull(client1.onLinkConnectedFuture).get(), client1, "account3");
-			ZezexTestEnv.login(client1, roleId);
-
-			ZezexTestEnv.logout(client1, roleId);
-		} catch (Throwable t) {
-			env.markDirty();
-			throw t;
-		}
+		checkRole("account3", "role1", false, false);
 	}
 
 	@Test
 	public void testRoleTimerCron2() throws Exception {
+		checkRole("account2", "new_role1", false, true);
+	}
+
+	private static void checkRole(String account, String roleName, boolean online, boolean cron) throws Exception {
 		Task.tryInitThreadPool();
-
 		try {
-			log("Role Offline Timer 测试启动");
-
-			// 初始化环境
 			prepareMethod();
-
-			var client0 = env.clients.get(0);
-			var client1 = env.clients.get(1);
-			var server0 = env.servers.get(0);
-			var timer0 = server0.getZeze().getTimer();
-
-			var timerRole0 = timer0.getRoleTimer();
-
-			// 注册登录客户端0
-			log("注册登录客户端0");
-			ZezexTestEnv.auth(Objects.requireNonNull(client0.onLinkConnectedFuture).get(), client0, "account2");
-			var role = ZezexTestEnv.getRole(client0);
-			var roleId = role != null ? role.getId() : ZezexTestEnv.createRole(client0, "new_role1");
-			ZezexTestEnv.login(client0, roleId);
-
-			// 角色下线时注册定时器
-			ZezexTestEnv.logout(client0, roleId);
-
-			TestBean bean = new TestBean();
-			bean.resetFuture(2);
-			Assertions.assertEquals(Procedure.Success, server0.getZeze().newProcedure(() -> {
-				//timerRole0.scheduleOffline(roleId, "*/1 * * * * ?", 2, -1, TestOfflineTimerHandle.class, bean);
-				timerRole0.scheduleOffline(roleId, TimerSpec.ofCron("*/1 * * * * ?").times(2),
-					TestOfflineTimerHandle.class, bean);
-				return Procedure.Success;
-			}, "test1").call());
-
-			bean.getFuture().get(30, TimeUnit.SECONDS);
-			// 注册登录客户端1，踢掉客户端0的登录
-			log("注册登录客户端1");
-			ZezexTestEnv.auth(Objects.requireNonNull(client1.onLinkConnectedFuture).get(), client1, "account2");
-			ZezexTestEnv.login(client1, roleId);
-
-			ZezexTestEnv.logout(client1, roleId);
+			var checks = new RoleTimerChecks(env, account, roleName, 30);
+			if (online && !cron) {
+				nullData = new CompletableFuture<>();
+				var id = new String[1];
+				Assertions.assertEquals(Procedure.Success, checks.app.newProcedure(() -> {
+					id[0] = checks.app.getTimer().getRoleTimer().scheduleOnline(checks.roleId,
+							TimerSpec.ofDelay(1), NullCustomDataHandle.class, null);
+					return Procedure.Success;
+				}, "roleTimer.nullData").call());
+				var event = nullData.get(30, TimeUnit.SECONDS);
+				Assertions.assertEquals(id[0], event.timerId);
+				Assertions.assertEquals(checks.roleId, event.roleId);
+				Assertions.assertNull(event.customData);
+			}
+			int times = cron ? 2 : 5;
+			var spec = cron ? TimerSpec.ofCron("*/1 * * * * ?").times(times)
+					: TimerSpec.ofDelay(1).period(1).times(times);
+			if (online) {
+				checks.onlineThenRelogin(spec, times, TestOnlineTimerHandle.class);
+				checks.named(cron ? TimerSpec.ofCron("*/1 * * * * ?").times(2)
+								: TimerSpec.ofDelay(5).period(5).times(5), times,
+						cron ? TimerSpec.ofCron("*/1 * * * * ?").times(2) : TimerSpec.ofDelay(1).period(1).times(5),
+						() -> TimerSpec.ofDelay(1).period(1).times(5), 5, TestOnlineTimerHandle.class);
+			} else
+				checks.offlineThenRelogin(() -> spec, times, times, TestOfflineTimerHandle.class);
+			ZezexTestEnv.logout(env.clients.get(1), checks.roleId);
 		} catch (Throwable t) {
 			env.markDirty();
 			throw t;
 		}
 	}
+}
 
-	private static void log(String msg) {
-		logger.info("======================================== {} ========================================", msg);
+// 两套真实登录路径共享定时器断言，客户端及服务端的启停由各自测试类管理。
+final class RoleTimerChecks {
+	private static final String NAME = "MyNamedTimer";
+	private final ZezexTestEnv env;
+	private final String account;
+	private final int timeout;
+	final Application app;
+	final long roleId;
+
+	RoleTimerChecks(ZezexTestEnv env, String account, String roleName, int timeout) {
+		this.env = env;
+		this.account = account;
+		this.timeout = timeout;
+		app = env.servers.getFirst().getZeze();
+		var first = env.clients.getFirst();
+		auth(first);
+		var role = ZezexTestEnv.getRole(first);
+		roleId = role != null ? role.getId() : ZezexTestEnv.createRole(first, roleName);
+		ZezexTestEnv.login(first, roleId);
+	}
+
+	private void auth(ClientGame.App client) {
+		ZezexTestEnv.auth(Objects.requireNonNull(client.onLinkConnectedFuture).get(30, TimeUnit.SECONDS), client, account);
+	}
+
+	static void record(TimerContext context) {
+		var bean = (TestBean)Objects.requireNonNull(context.customData);
+		if (bean.checkLiving())
+			Transaction.whileCommit(bean::addValue);
+	}
+
+	private void await(TestBean bean, int expected) {
+		Assertions.assertTrue(bean.getFuture().get(timeout, TimeUnit.SECONDS));
+		Assertions.assertEquals(expected, bean.getTestValue());
+	}
+
+	private void relogin() {
+		var second = env.clients.get(1);
+		auth(second);
+		ZezexTestEnv.login(second, roleId);
+	}
+
+	void onlineThenRelogin(TimerSpec spec, int times, Class<? extends TimerHandle> handler) {
+		var timer = app.getTimer();
+		var roles = timer.getRoleTimer();
+		var bean = new TestBean();
+		bean.resetFuture(times);
+		var pending = new TestBean();
+		var id = new String[1];
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			id[0] = roles.scheduleOnline(roleId, spec, handler, bean);
+			// 计满的定时器不能证明踢旧逻辑，再留一个不会自然到期的旧会话注册。
+			Assertions.assertTrue(roles.scheduleOnlineNamed(roleId, NAME, TimerSpec.ofDelay(60_000), handler, pending));
+			return Procedure.Success;
+		}, "roleTimer.online").call());
+		await(bean, times);
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			Assertions.assertFalse(timer.isOnlineTimerIdOccupied(id[0]));
+			Assertions.assertTrue(timer.isOnlineTimerIdOccupied(NAME));
+			Assertions.assertFalse(roles.scheduleOnlineNamed(roleId, NAME, spec, handler, pending));
+			return Procedure.Success;
+		}, "roleTimer.beforeKick").call());
+		relogin();
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			Assertions.assertFalse(timer.isOnlineTimerIdOccupied(NAME), "旧会话注册必须移除");
+			return Procedure.Success;
+		}, "roleTimer.afterKick").call());
+		Assertions.assertEquals(times, bean.getTestValue());
+		Assertions.assertEquals(0, pending.getTestValue());
+	}
+
+	void named(TimerSpec first, int times, TimerSpec duplicate, Supplier<TimerSpec> replacement, int replacementTimes,
+			   Class<? extends TimerHandle> handler) {
+		var timer = app.getTimer();
+		var roles = timer.getRoleTimer();
+		var original = new TestBean();
+		original.resetFuture(times);
+		var rejected = new TestBean();
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			Assertions.assertTrue(roles.scheduleOnlineNamed(roleId, NAME, first, handler, original));
+			// 同事务拒绝重复注册，不让快速到期与第二次注册竞速。跨事务占名另在踢旧前验证。
+			Assertions.assertFalse(roles.scheduleOnlineNamed(roleId, NAME, duplicate, handler, rejected));
+			return Procedure.Success;
+		}, "roleTimer.duplicate").call());
+		await(original, times);
+		var fresh = new TestBean();
+		fresh.resetFuture(replacementTimes);
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			Assertions.assertFalse(timer.isOnlineTimerIdOccupied(NAME));
+			Assertions.assertTrue(roles.scheduleOnlineNamed(roleId, NAME, replacement.get(), handler, fresh));
+			return Procedure.Success;
+		}, "roleTimer.reuse").call());
+		await(fresh, replacementTimes);
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			Assertions.assertFalse(timer.isOnlineTimerIdOccupied(NAME));
+			return Procedure.Success;
+		}, "roleTimer.finished").call());
+		Assertions.assertEquals(times, original.getTestValue());
+		Assertions.assertEquals(0, rejected.getTestValue());
+		Assertions.assertEquals(replacementTimes, fresh.getTestValue());
+	}
+
+	void offlineThenRelogin(Supplier<TimerSpec> spec, int waitFor, int times, Class<? extends TimerHandle> handler) {
+		ZezexTestEnv.logout(env.clients.getFirst(), roleId);
+		var timer = app.getTimer();
+		var roles = timer.getRoleTimer();
+		var bean = new TestBean();
+		bean.resetFuture(waitFor);
+		var pending = new TestBean();
+		var ids = new String[2];
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			ids[0] = roles.scheduleOffline(roleId, spec.get(), handler, bean);
+			ids[1] = roles.scheduleOffline(roleId, TimerSpec.ofDelay(60_000), handler, pending);
+			Assertions.assertNotNull(timer.getTimerIndex(ids[1]));
+			return Procedure.Success;
+		}, "roleTimer.offline").call());
+		Assertions.assertTrue(bean.getFuture().get(timeout, TimeUnit.SECONDS));
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			if (waitFor == times)
+				Assertions.assertNull(timer.getTimerIndex(ids[0]));
+			Assertions.assertNotNull(timer.getTimerIndex(ids[1]));
+			return Procedure.Success;
+		}, "roleTimer.offlineComplete").call());
+		relogin();
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			Assertions.assertNull(timer.getTimerIndex(ids[0]));
+			Assertions.assertNull(timer.getTimerIndex(ids[1]), "重新登录必须取消剩余离线定时器");
+			return Procedure.Success;
+		}, "roleTimer.relogin").call());
+		int fired = bean.getTestValue();
+		Assertions.assertTrue(fired >= waitFor && fired <= times, "离线提交次数 " + fired);
+		Assertions.assertEquals(0, pending.getTestValue());
 	}
 }

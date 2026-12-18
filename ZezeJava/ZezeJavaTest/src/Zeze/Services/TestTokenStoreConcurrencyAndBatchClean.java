@@ -19,7 +19,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
@@ -38,6 +37,61 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 @Fast
 @ResourceLock("token.rocksdb")
 public class TestTokenStoreConcurrencyAndBatchClean {
+	private final String previousDb = System.getProperty("token.rocksdb");
+
+	@org.junit.jupiter.api.AfterEach
+	void restoreDb() {
+		if (previousDb == null)
+			System.clearProperty("token.rocksdb");
+		else
+			System.setProperty("token.rocksdb", previousDb);
+	}
+
+	// 保留真实读写锁语义，在清理线程第一批即将释放读锁时建立同步点。
+	private static final class BatchGate extends ReentrantReadWriteLock {
+		final CountDownLatch firstBatch = new CountDownLatch(1);
+		final CountDownLatch release = new CountDownLatch(1);
+		private volatile Thread cleaner;
+		int completedBatches;
+		private final ReadLock observed = new ReadLock(this) {
+			@Override
+			public void unlock() {
+				try {
+					if (Thread.currentThread() == cleaner && ++completedBatches == 1) {
+						firstBatch.countDown();
+						Assertions.assertTrue(release.await(10, TimeUnit.SECONDS), "未放行清理线程");
+					}
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					throw new AssertionError(e);
+				} finally {
+					super.unlock();
+				}
+			}
+		};
+
+		@Override
+		public ReadLock readLock() {
+			return observed;
+		}
+
+		BatchGate(Token token) throws Exception {
+			var field = Token.class.getDeclaredField("tokenStoreLock");
+			field.setAccessible(true);
+			field.set(token, this);
+		}
+
+		Future<?> start(Token token, int batchSize) {
+			var task = new java.util.concurrent.FutureTask<Void>(() -> {
+				token.cleanTokenMapTableOnce(batchSize);
+				return null;
+			});
+			cleaner = Thread.ofVirtual().unstarted(task);
+			cleaner.start();
+			return task;
+		}
+	}
+
 	private static int freePort() throws Exception {
 		try (var s = new ServerSocket()) {
 			s.bind(new InetSocketAddress("127.0.0.1", 0));
@@ -106,8 +160,8 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 			token.cleanTokenMapTableOnce(1);
 			Assertions.assertEquals(expectedLive, readAllDbKeys(table), "batchSize=1 清理结果必须精确");
 
-			// 写入恰好 9 条（整除 batchSize=3）再验证整批边界不漏不重
-			for (int i = 0; i < 9; i++) {
+			// 前轮剩余 8 行，再写入 10 行，确保批大小 3 恰好整除
+			for (int i = 0; i < 10; i++) {
 				String key = String.format("exact-%04d", i);
 				boolean expired = (i % 2 == 0);
 				long endTime = expired ? now - 60_000 : now + 600_000;
@@ -115,6 +169,7 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 				if (!expired)
 					expectedLive.add(key);
 			}
+			Assertions.assertEquals(18, readAllDbKeys(table).size());
 			token.cleanTokenMapTableOnce(3);
 			Assertions.assertEquals(expectedLive, readAllDbKeys(table), "batchSize=3 整批清理结果必须精确");
 
@@ -130,12 +185,7 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 			token.cleanTokenMapTableOnce(Token.CLEAN_TABLE_BATCH_SIZE);
 			Assertions.assertEquals(expectedLive, readAllDbKeys(table), "默认1000批大小多批清理必须精确");
 		} finally {
-			try {
-				token.stop();
-			} catch (Exception ignored) {
-			}
-			token.closeDb();
-			System.clearProperty("token.rocksdb");
+			Assertions.assertAll(token::stop, token::closeDb);
 		}
 	}
 
@@ -146,6 +196,7 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
 		int port = freePort();
 		var token = new Token();
+		var gate = new BatchGate(token);
 		try {
 			token.start(null, "127.0.0.1", port);
 			var client = new Token.TokenClient(null).start("127.0.0.1", port);
@@ -184,15 +235,15 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 					coldLiveTokens.add(key);
 				}
 
-				var cleanFailed = new AtomicBoolean();
-				var cleaner = new Thread(() -> {
-					try {
-						token.cleanTokenMapTableOnce(16);
-					} catch (Throwable t) {
-						cleanFailed.set(true);
-					}
-				}, "test-token-concurrent-cleaner");
-				cleaner.start();
+				var cleaner = gate.start(token, 16);
+				try {
+					Assertions.assertTrue(gate.firstBatch.await(5, TimeUnit.SECONDS));
+					var issued = client.newToken(new Binary("during-batch"), 60_000).get(5, TimeUnit.SECONDS);
+					var used = client.getToken(issued.getToken(), 1).get(5, TimeUnit.SECONDS);
+					Assertions.assertEquals("during-batch", used.getContext().toString(StandardCharsets.UTF_8));
+				} finally {
+					gate.release.countDown();
+				}
 
 				for (int i = 0; i < 100; i++) {
 					String issued = client.newToken(new Binary("hot-" + i), 60_000)
@@ -207,21 +258,14 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 					Assertions.assertEquals("ctx-" + coldKey, res.getContext().toString(StandardCharsets.UTF_8));
 				}
 
-				cleaner.join(15_000);
-				Assertions.assertFalse(cleaner.isAlive(), "后台分批清理必须按时完成");
-				Assertions.assertFalse(cleanFailed.get(), "后台分批清理不得抛异常");
+				cleaner.get(15, TimeUnit.SECONDS);
 				Assertions.assertTrue(readAllDbKeys(table).isEmpty(),
 						"全部过期行应已清理且已核销冷行应已删除");
 			} finally {
 				client.stop();
 			}
 		} finally {
-			try {
-				token.stop();
-			} catch (Exception ignored) {
-			}
-			token.closeDb();
-			System.clearProperty("token.rocksdb");
+			Assertions.assertAll(token::stop, token::closeDb);
 		}
 	}
 
@@ -263,8 +307,8 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 		try {
 			for (int i = 0; i < concurrency; i++) {
 				var c = new Token.TokenClient(null).start("127.0.0.1", port);
-				c.waitReady();
 				clients.add(c);
+				c.waitReady();
 			}
 
 			for (String t : singleTokens) {
@@ -311,18 +355,12 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 			}
 		} finally {
 			pool.shutdownNow();
-			for (var c : clients) {
-				try {
-					c.stop();
-				} catch (Exception ignored) {
-				}
-			}
 			try {
-				tokenServer.stop();
-			} catch (Exception ignored) {
+				Assertions.assertAll(clients.stream().map(client ->
+						(org.junit.jupiter.api.function.Executable)client::stop));
+			} finally {
+				Assertions.assertAll(tokenServer::stop, tokenServer::closeDb);
 			}
-			tokenServer.closeDb();
-			System.clearProperty("token.rocksdb");
 		}
 	}
 
@@ -332,6 +370,7 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 		Task.tryInitThreadPool();
 		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
 		var token = new Token();
+		var gate = new BatchGate(token);
 		try {
 			token.start(null, "127.0.0.1", freePort());
 			var table = getTokenMapTable(token);
@@ -353,29 +392,29 @@ public class TestTokenStoreConcurrencyAndBatchClean {
 			Assertions.assertEquals(4000, readAllDbKeys(table).size(), "已中断时应跳过清理");
 
 			// 2. 清理运行中并发 stop() 应能快速收敛不阻塞
-			var started = new CountDownLatch(1);
-			var cleanFailed = new AtomicBoolean();
-			var cleaner = new Thread(() -> {
-				started.countDown();
-				try {
-					token.cleanTokenMapTableOnce(10);
-				} catch (Throwable t) {
-					cleanFailed.set(true);
-				}
-			}, "test-token-batch-cleaner");
-			cleaner.start();
-			Assertions.assertTrue(started.await(5, TimeUnit.SECONDS));
-			token.stop();
-			cleaner.join(10_000);
-			Assertions.assertFalse(cleaner.isAlive(), "stop() 后分批清理线程必须在当前批边界快速退出");
-			Assertions.assertFalse(cleanFailed.get(), "停机期间分批清理不得抛未捕获异常");
-		} finally {
-			try {
+			var cleaner = gate.start(token, 10);
+			var stop = new java.util.concurrent.FutureTask<Void>(() -> {
 				token.stop();
-			} catch (Exception ignored) {
+				return null;
+			});
+			var worker = Thread.ofVirtual().unstarted(stop);
+			try {
+				Assertions.assertTrue(gate.firstBatch.await(5, TimeUnit.SECONDS));
+				Assertions.assertEquals(3990, readAllDbKeys(table).size(), "应仅完成第一批删除");
+				worker.start();
+				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (!gate.hasQueuedThread(worker)) {
+					Assertions.assertTrue(System.nanoTime() < deadline, "stop未在写锁排队");
+					Thread.sleep(5);
+				}
+			} finally {
+				gate.release.countDown();
 			}
-			token.closeDb();
-			System.clearProperty("token.rocksdb");
+			stop.get(10, TimeUnit.SECONDS);
+			cleaner.get(10, TimeUnit.SECONDS);
+			Assertions.assertEquals(1, gate.completedBatches, "停机后不应继续下一批");
+		} finally {
+			Assertions.assertAll(token::stop, token::closeDb);
 		}
 	}
 }

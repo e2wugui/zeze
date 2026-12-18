@@ -889,7 +889,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, jdbcConfig(url))
 					: new DatabasePostgreSQL(null, jdbcConfig(url));
 			try {
-				checkRelationalPages(openJdbcTable(db, 9919108, "rel_pages"), rec);
+				checkRelationalPages(openJdbcTable(db, 9919199, "rel_pages"), rec);
 			} finally {
 				db.close();
 			}

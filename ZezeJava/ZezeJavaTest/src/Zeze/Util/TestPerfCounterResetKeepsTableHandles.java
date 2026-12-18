@@ -6,17 +6,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * resetCounter必须保留TableInfo与计数句柄身份：tableCounter交出的
+ * resetCounter后旧计数句柄必须继续生效：tableCounter交出的
  * LongAdderCounter被调用方长期缓存复用（如Lockey的计数路径），
  * 清空tableInfoMap会让旧句柄的增量落在脱离收集的孤儿对象上——
  * reset后旧句柄加的样本静默丢失，直到按ID重新取得新句柄才恢复统计。
- * 修复：reset就地清零计数，保留条目身份；reset后新旧句柄指向同一计数器。
+ * reset后新旧句柄增量均计入同一指标。
  */
 @Fast
 public class TestPerfCounterResetKeepsTableHandles {
 
 	@Test
-	public void resetKeepsTableCounterHandleIdentity() {
+	public void oldAndNewTableHandlesContributeAfterReset() {
 		var perf = new PerfCounter();
 		long tableId = 0x7e5e7e5eL; // 无实际表映射，名称退化为id字符串
 		var metric = ZezeCounter.TableMetric.CACHE_GET;

@@ -32,6 +32,27 @@ public class TestMap2DecodeOwnership {
 		return bean;
 	}
 
+	private static <M extends Bean & java.util.Map<String, BValue>> void assertReplay(
+			byte[] bytes, java.util.function.Supplier<M> factory) {
+		var follower = factory.get();
+		follower.put("deleted", bean(3));
+		var input = ByteBuffer.Wrap(bytes);
+		follower.applyDelta(input);
+		assertTrue(input.isEmpty());
+		assertEquals(Set.of("replacement"), follower.keySet());
+		assertEquals(7L, follower.get("replacement").getLong2());
+
+		for (byte[] bad : new byte[][]{Arrays.copyOf(bytes, bytes.length - 1), new byte[0]}) {
+			var target = factory.get();
+			var keep = bean(99);
+			target.put("keep", keep);
+			assertThrows(IllegalStateException.class, () -> target.applyDelta(ByteBuffer.Wrap(bad)));
+			assertEquals(Set.of("keep"), target.keySet());
+			assertSame(keep, target.get("keep"));
+			assertEquals(99L, keep.getLong2());
+		}
+	}
+
 	@Test
 	public void mapApplyDeltaLeavesSourceBorrowedContainersUntouchedAndRejectsTruncatedStream() {
 		var map = new PMap2<String, BValue>(String.class, BValue.class);
@@ -44,18 +65,7 @@ public class TestMap2DecodeOwnership {
 		var borrowedModified = payload.getModified();
 		var bytes = encode(payload);
 
-		var follower = new PMap2<String, BValue>(String.class, BValue.class);
-		follower.put("deleted", bean(3));
-		follower.applyDelta(ByteBuffer.Wrap(bytes));
-		assertEquals(Set.of("replacement"), follower.keySet());
-		assertEquals(7L, follower.get("replacement").getLong2());
-
-		for (byte[] bad : new byte[][]{Arrays.copyOf(bytes, bytes.length - 1), new byte[0]}) {
-			var target = new PMap2<String, BValue>(String.class, BValue.class);
-			target.put("keep", bean(99));
-			assertThrows(RuntimeException.class, () -> target.applyDelta(ByteBuffer.Wrap(bad)));
-			assertEquals(Set.of("keep"), target.keySet());
-		}
+		assertReplay(bytes, () -> new PMap2<>(String.class, BValue.class));
 
 		assertSame(map, payload.getThis());
 		assertSame(borrowedModified, payload.getModified());
@@ -77,20 +87,7 @@ public class TestMap2DecodeOwnership {
 		var borrowedModified = payload.getModified();
 		var bytes = encode(payload);
 
-		var follower = new PSortedMap2<String, BValue>(String.class, BValue.class);
-		follower.put("deleted", bean(3));
-		var bb = ByteBuffer.Wrap(bytes);
-		follower.applyDelta(bb);
-		assertTrue(bb.isEmpty());
-		assertEquals(Set.of("replacement"), follower.keySet());
-		assertEquals(7L, follower.get("replacement").getLong2());
-
-		for (byte[] bad : new byte[][]{Arrays.copyOf(bytes, bytes.length - 1), new byte[0]}) {
-			var target = new PSortedMap2<String, BValue>(String.class, BValue.class);
-			target.put("keep", bean(99));
-			assertThrows(RuntimeException.class, () -> target.applyDelta(ByteBuffer.Wrap(bad)));
-			assertEquals(Set.of("keep"), target.keySet());
-		}
+		assertReplay(bytes, () -> new PSortedMap2<>(String.class, BValue.class));
 
 		assertSame(map, payload.getThis());
 		assertSame(borrowedModified, payload.getModified());

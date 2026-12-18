@@ -13,6 +13,10 @@ for i, x in enumerate(rows, 1):
     owner = x['session']
     if owner == '3' and module not in ('Util', 'Component') or module in ('harness','Arch'):
         owner = '0'
+    if i in {1449,1450,1454,1455,1456,1457}:
+        owner = '3'
+    if i in {1448,1452,792,978,996,997,998,999,1000,1031,1032,1033,1057}:
+        owner = '0'
     if x['ref'] in {'D9', 'T128', 'T129', 'T145', 'T158', 'T173', 'T162', 'T168', 'T170', 'T186', 'T187', 'T188'} and x['class'].startswith('Zeze.Transaction.'):
         owner = '0'
     assert owners.setdefault(x['path'], owner) == owner
@@ -43,15 +47,22 @@ sources = collections.defaultdict(list)
 for path in test_src.rglob('*.java'):
     sources[path.stem].append(path)
 
+def test_methods(s):
+    s = re.sub(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""",'',s,flags=re.S)
+    return set(re.findall(r'@(?:org\.junit\.jupiter\.(?:api|params)\.)?(?:Test|ParameterizedTest|RepeatedTest)\b[^;]{0,680}?\bvoid\s+(\w+)\s*\(',s))
+
 methods = {}
+entries = {}
 def declared(path):
     if path not in methods:
         text = path.read_text(encoding='utf-8-sig') if path.exists() else ''
+        entries[path] = test_methods(text)
         methods[path] = set(re.findall(r'\bvoid\s+(\w+)\s*\(', text))
     return methods[path]
 
 overrides = {
     '608': 'TestAllocateIdQuota.quotaShrinksFromProtocolLimit',
+    '993': 'TestCollectionDecodeCapacity.testDecodeNegativeSize',
     '892': 'initializeWithoutDaemonUpdatesTimeouts',
     '1012': 'returnedBuffersDoNotRetainRecordsOrEncodingResults',
     '815': 'concurrentUpdatesReachBothTables',
@@ -69,9 +80,9 @@ for x in rows:
     if x['method'] in declared(path):
         targets.append(x['class'] + '.' + x['method'])
     desc = x['behavior'] + ' ' + overrides.get(str(x['id']), '')
-    for cls, method in re.findall(r'(?:(\b(?:Test|Bench)\w+)\.)?\b([a-zA-Z_]\w{2,})', desc):
+    for cls, method in re.findall(r'(?:(\b(?:Test|Bench)\w+)\.)?\b([a-zA-Z_]\w{2,})', desc, flags=re.ASCII):
         for file in sources.get(cls, ()) if cls else (path,):
-            if method in declared(file):
+            if method in declared(file) and method in entries[file]:
                 targets.append('.'.join(file.relative_to(test_src).with_suffix('').parts) + '.' + method)
     if str(x['id']) in ('22','380','384','861','862','942'):
         targets.clear()  # 无 Zeze 契约，说明里提到的相邻测试不承担这些 JDK/SDK 示例。
@@ -96,7 +107,7 @@ report('deleted.md','删除与候选去向',lambda x: x['status']=='DELETED' or 
 report('merged.md','合并与承接',lambda x: x['status']=='MERGED' or x['action']=='MERGE' and x['status']!='PENDING')
 report('deferred.md','具体阻碍与后续条件',lambda x: x['status']=='DEFERRED')
 report('changes.md','逐项改动、漏检机制和风险',lambda x: x['status'] in ('MODIFIED','MERGED','DELETED','REJECTED'))
-lines = ['# 静态整改进度', '', '原始快照 270b61182。分类按原方法统计，同一类可能跨阶段。分组提交的结论尚需主会话复核。', '',
+lines = ['# 静态整改进度', '', '原始快照 270b61182。分类按原方法统计，同一类可能跨阶段。主会话静态核对范围见 review.md，运行验证未执行。', '',
          '|模块|总数|未处理|处理中|修改|保留|合并|删除|暂缓|纠正|','|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
 for module in sorted({row['module'] for row in rows}) + ['原始建议','新增发现','合计']:
     subset = rows[:1457] if module == '原始建议' else rows[1457:] if module == '新增发现' else rows

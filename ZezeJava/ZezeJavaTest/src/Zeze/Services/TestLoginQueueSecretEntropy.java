@@ -40,10 +40,14 @@ public class TestLoginQueueSecretEntropy {
 	}
 
 	@Test
-	public void testSecretKeyIvShapeAndIndependence() throws Exception {
+	public void twoGeneratedSecretsHaveExpectedSizeAndDistinctValues() throws Exception {
 		var secret1 = newSecret();
 		var secret2 = newSecret();
 
+		Assertions.assertEquals(16, secret2.getSecretKey().size());
+		Assertions.assertEquals(16, secret2.getSecretIv().size());
+		Assertions.assertNotEquals(new Binary(new byte[16]), secret2.getSecretKey());
+		Assertions.assertNotEquals(new Binary(new byte[16]), secret2.getSecretIv());
 		Assertions.assertEquals(16, secret1.getSecretKey().size(), "AES-128密钥必须16字节");
 		Assertions.assertEquals(16, secret1.getSecretIv().size(), "IV必须16字节");
 		Assertions.assertNotEquals(secret1.getSecretKey(), secret2.getSecretKey(),

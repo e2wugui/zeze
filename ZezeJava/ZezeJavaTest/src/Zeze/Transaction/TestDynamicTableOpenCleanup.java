@@ -15,6 +15,7 @@ public class TestDynamicTableOpenCleanup {
 	Path directory;
 	private static final class OpeningTable extends TestAddTableAtomicity.StubTable {
 		final RuntimeException openFailure = new IllegalStateException("open failed");
+		final RuntimeException closeFailure = new IllegalStateException("close failed");
 		boolean failOpen;
 		boolean failClose;
 		int closes;
@@ -35,7 +36,7 @@ public class TestDynamicTableOpenCleanup {
 		void close() {
 			closes++;
 			if (failClose)
-				throw new IllegalStateException("close failed");
+				throw closeFailure;
 		}
 	}
 
@@ -76,12 +77,16 @@ public class TestDynamicTableOpenCleanup {
 		var app = application();
 		var table = new OpeningTable("DynamicOpenCleanupCloseFailure", true);
 		table.failClose = true;
-		assertSame(table.openFailure, assertThrows(IllegalStateException.class,
-				() -> app.openDynamicTable("", table)));
-		assertEquals(1, table.openFailure.getSuppressed().length);
-		assertNull(app.getTable(table.getId()));
-		assertNull(app.getDatabase("").getTable(table.getName()));
-		app.getDatabase("").close();
+		try {
+			assertSame(table.openFailure, assertThrows(IllegalStateException.class,
+					() -> app.openDynamicTable("", table)));
+			assertEquals(1, table.openFailure.getSuppressed().length);
+			assertNull(app.getTable(table.getId()));
+			assertNull(app.getDatabase("").getTable(table.getName()));
+			assertSame(table.closeFailure, table.openFailure.getSuppressed()[0]);
+		} finally {
+			app.getDatabase("").close();
+		}
 	}
 
 	@Test

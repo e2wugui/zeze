@@ -160,7 +160,13 @@ public class TestGcmSyncReleaseGeneration {
 			return GlobalCacheManagerConst.StateInvalid;
 		var field = cs.getClass().getDeclaredField("acquireStatePending");
 		field.setAccessible(true);
-		return field.getInt(cs);
+		var lock = (java.util.concurrent.locks.ReentrantLock)cs;
+		Assertions.assertTrue(lock.tryLock(5, TimeUnit.SECONDS), "等待申请位锁超时");
+		try {
+			return field.getInt(cs);
+		} finally {
+			lock.unlock();
+		}
 	}
 
 	private static Object sessionOf(int serverId) throws Exception {

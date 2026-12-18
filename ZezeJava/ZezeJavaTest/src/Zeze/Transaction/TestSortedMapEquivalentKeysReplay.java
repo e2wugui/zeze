@@ -201,6 +201,11 @@ public class TestSortedMapEquivalentKeysReplay {
 
 	@Test
 	public void clearAndCopyPreserveCustomComparator() {
+		checkValueComparator();
+		checkBeanComparator();
+	}
+
+	private static void checkValueComparator() {
 		var values = newCaseInsensitiveValueMap();
 		values.put("Alpha", 1);
 		var valueCopy = values.copy();
@@ -217,13 +222,18 @@ public class TestSortedMapEquivalentKeysReplay {
 		var wire = encode(log);
 		valueCopy.applyDelta(wire);
 		assertTrue(wire.isEmpty());
-		assertEquals(values.get("beta"), valueCopy.get("beta"));
+		assertEquals(3, values.get("beta"));
+		assertEquals(3, valueCopy.get("beta"));
+		assertEquals(1, valueCopy.size());
 		values.clear();
 		assertSame(String.CASE_INSENSITIVE_ORDER, values.comparator());
 		values.put("Gamma", 4);
 		values.put("GAMMA", 5);
 		assertEquals(1, values.size());
 
+	}
+
+	private static void checkBeanComparator() {
 		var beans = newCaseInsensitiveBeanMap();
 		var value = new BValue();
 		requireNonNull(value).setLong2(7);

@@ -1,6 +1,5 @@
 package Zeze.Transaction;
 
-import harness.FastServerIds;
 import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.ListIterator;
@@ -107,21 +106,11 @@ public class TestListIteratorFailFast {
 	}
 
 	@Test
-	public void testManagedPathFailFast(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws Exception {
+	public void testManagedPathFailFast() throws Exception {
 		// 托管路径（事务内）：getList()经事务日志读取当前值，身份校验同样生效。
-		var config = new Zeze.Config();
-		config.setServerId(FastServerIds.TEST_LIST_ITERATOR_FAILFAST); // 缓存目录zeze_cache_<serverId>按serverId命名：默认0会与同JVM其他默认App互撞（start先删后开，LOCK被持即删失败）
-		config.setServiceManager("disable");
-		config.setDefaultTableConf(new Zeze.Config.TableConf());
-		var dbConf = new Zeze.Config.DatabaseConf();
-		dbConf.setDatabaseType(Zeze.Config.DbType.RocksDb);
-		dbConf.setDatabaseUrl(tempDir.resolve("dbhome").toString());
-		config.getDatabaseConfMap().put("", dbConf);
-		var app = new Zeze.Application("TestListIteratorFailFast", config);
-		var table = new demo.Module1.tflush();
-		app.addTable("", table);
-		app.start();
+		var app = Map2TestSupport.newApp("TestListIteratorFailFast");
 		try {
+			var table = (demo.Module1.tflush)java.util.Objects.requireNonNull(app.getTable("demo_Module1_tflush"));
 			var result = app.newProcedure(() -> {
 				var v = table.getOrAdd(7071L);
 				var list = v.getList30();

@@ -13,3 +13,10 @@
 
 - 后续第一阶段。U135、U143、U145、U146、U149、U155、U158、U162、U168、U173、U176、U185、U190、U192–194、U199、U203、U205、U217。U143 zeroAdditionReturnsAMutableValueAndSelfRemovalClears 分拆 zeroAdditionReturnsAMutableValue 及 selfRemovalClearsIdentitySet，保留两组断言。
 - 第二阶段。U147、U159、U170、U201。第三阶段 U210 注入时钟替换固定 1.2 秒等待。第五阶段 U174 按索引逐项删除，U092、U098、U099 降低共享状态、顺序及样例维护成本。
+
+- 后续第一及第二阶段。B106、B111、B120、B121、B126、B129、B131、B140、B142、B145、B147、B159、B166、B170–173。新增 TokenTestServer，真实 RPC 探针通过 PalTestFiles 清理持久编号。B120 原夹具未调用 Timer.initializeOnlineTimer，角色和账号 OfflineHandle 在查找计时器组件时会先异常，用户回调未进入也会触发清理。B129 原对象重启保留内存计数，现换全新实例。两项均属测试缺陷。
+- 第三及第五阶段。B113、B116、M8、B123–125、B127、B137、B139、B143、B144、B146、B155、B160–161、B163、B174。B155 三类计时器并行等待真实提交，取消后用真实第四周期事件作边界。B146 真实应答后传回结果，消除每次约100ms等候。预期未测量。
+- 第五阶段。U110、U117、U120、U123、U126、U131、U134、U142、U148、U150、U156、U216、U222。新增 LruTestActions，U043、U142 共用轮转。U123 拆出 booleanMapKeysKeepTheirValues、untypedObjectsPreserveMixedValues，U134 拆出 sortedDynamicAmountsRoundTrip、dynamicDataMapRoundTrips，U150 改称 oldAndNewTableHandlesContributeAfterReset，U216 每方法分五形状。U108 复检保留原单字节步长并增加等宽唯一值。全部结论仅静态，待验证。
+
+- 主会话追加分配 Zezex B307/B310，1449、1450、1454–1457。两个 Isolated 类保留单服双客户端共享环境及失败重建，提交后信号取代轮询和固定等待，验证未到期旧会话及离线注册清理、终值和跨事务重复注册，关联 TestRoleTimer.java 中的 RoleTimerChecks。保留 TCP 与 WebSocket、真实 cron 及 endTime。预期省去 B307 两段各 200ms 的固定等待和轮询误差，额外事务/退出成本未测。待运行独立方法和同类整组，关注提交后立即同名重建及异步登录清理。
+- 第三轮复核 B155。Timer.fireSimple 用户回调位于事务内，TestBean 普通字段不会随 redo 回滚。改用 context.happenTimes 决定第六次断线，并将 addValue、loseConnection 和对应事件发布置于 whileCommit；下一次回调仍实读连接状态并在事务内取消，主线程检查断线和最终次数。

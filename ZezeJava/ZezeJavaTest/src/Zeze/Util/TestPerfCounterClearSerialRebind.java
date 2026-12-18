@@ -43,7 +43,7 @@ public class TestPerfCounterClearSerialRebind {
 			return pc.getLogAndReset();
 		});
 		Thread.ofPlatform().daemon().start(completed);
-		Assertions.assertTrue(completed.get(5, TimeUnit.SECONDS).contains("PerfClearSerial.locked: 0ms = 1 * 300ns"));
+		assertObserved(completed.get(5, TimeUnit.SECONDS), "PerfClearSerial.locked", 1, 300);
 	}
 
 	@Test
@@ -55,10 +55,14 @@ public class TestPerfCounterClearSerialRebind {
 		pc.resetCounter(); // clearSerial代际推进并清空runInfoMap
 		obs.observe(300); // 必须重绑新代际RunInfo，统计不丢
 		obs.observe(400);
-		var log = pc.getLogAndReset();
-		// 新代际条目：2次、700ns（旧代际计数已被reset清零，若闭包仍绑旧对象则条目缺失）
-		Assertions.assertTrue(log.contains("PerfClearSerial.run: 0ms = 2 * 350ns"),
-				"observer must rebind after resetCounter, log:\n" + log);
+		assertObserved(pc.getLogAndReset(), "PerfClearSerial.run", 2, 350);
+	}
+
+	// Snapshot未提供运行时间字段，只核名称、样本数和平均耗时，不绑定总时长排版。
+	private static void assertObserved(String log, String name, int samples, int average) {
+		var row = log.lines().filter(line -> line.contains(name + ":")).findFirst().orElseThrow(
+				() -> new AssertionError("missing " + name + " in " + log));
+		Assertions.assertTrue(row.matches(".*=\\s*" + samples + "\\s*\\*\\s*" + average + "\\s*ns\\b.*"), row);
 	}
 
 	@Test
@@ -69,9 +73,7 @@ public class TestPerfCounterClearSerialRebind {
 		pc.resetCounter(); // 清空procedureInfoMap，代际推进
 		counter.end(0, 2); // PerfProcedureCounter.info按serial重绑
 		counter.end(0, 3);
-		var log = pc.getLogAndReset();
-		// 新代际条目：结果码0计2次、成功率100%
-		Assertions.assertTrue(log.contains("PerfClearSerial.proc:100%, 0:2"),
-				"procedure counter must rebind after resetCounter, log:\n" + log);
+		Assertions.assertEquals(java.util.Map.of(0L, 2L),
+				pc.snapshotAndReset().procedureResults().get("PerfClearSerial.proc"));
 	}
 }

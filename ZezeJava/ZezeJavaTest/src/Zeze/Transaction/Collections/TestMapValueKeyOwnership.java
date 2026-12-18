@@ -63,63 +63,47 @@ public class TestMapValueKeyOwnership {
         assertSame(child, log.getChangedWithKey().get(1));
     }
 
-    @Test
-    public void transientMapsPreserveManagedValueKey() {
-        var map = new PMap2<>(Integer.class, Value.class);
+    private static <M extends Bean & Map<Integer, Value>> void checkAlias(M map, M alias) {
         var value = new Value();
         map.put(1, value);
         attach(map, false);
-
-        var alias = new PMap2<>(Integer.class, Value.class);
         alias.put(2, value);
         assertEquals(1, value.mapKey());
         alias.putAll(Map.of(3, value));
         assertEquals(1, value.mapKey());
         assertSame(map, value.parent());
         verifyChangeKey(map, value);
+    }
+
+    private static <M extends Bean & Map<Integer, Value>> void checkAttachment(M map, M alias, boolean redo) {
+        var value = new Value();
+        map.put(1, value);
+        alias.putAll(Map.of(2, value));
+        attach(map, redo);
+        assertEquals(1, value.mapKey());
+        assertSame(map, value.parent());
+        verifyChangeKey(map, value);
+    }
+
+    @Test
+    public void transientMapsPreserveManagedValueKey() {
+        checkAlias(new PMap2<>(Integer.class, Value.class), new PMap2<>(Integer.class, Value.class));
     }
 
     @Test
     public void transientSortedMapsPreserveManagedValueKey() {
-        var map = new PSortedMap2<>(Integer.class, Value.class);
-        var value = new Value();
-        map.put(1, value);
-        attach(map, false);
-
-        var alias = new PSortedMap2<>(Integer.class, Value.class);
-        alias.put(2, value);
-        assertEquals(1, value.mapKey());
-        alias.putAll(Map.of(3, value));
-        assertEquals(1, value.mapKey());
-        assertSame(map, value.parent());
-        verifyChangeKey(map, value);
+        checkAlias(new PSortedMap2<>(Integer.class, Value.class), new PSortedMap2<>(Integer.class, Value.class));
     }
 
     @Test
     public void mapAttachmentBindsTheActualOwnerKey() {
-        for (boolean redo : new boolean[]{false, true}) {
-            var map = new PMap2<>(Integer.class, Value.class);
-            var alias = new PMap2<>(Integer.class, Value.class);
-            var value = new Value();
-            map.put(1, value);
-            alias.putAll(Map.of(2, value));
-            attach(map, redo);
-            assertEquals(1, value.mapKey());
-            verifyChangeKey(map, value);
-        }
+        for (boolean redo : new boolean[]{false, true})
+            checkAttachment(new PMap2<>(Integer.class, Value.class), new PMap2<>(Integer.class, Value.class), redo);
     }
 
     @Test
     public void sortedMapAttachmentBindsTheActualOwnerKey() {
-        for (boolean redo : new boolean[]{false, true}) {
-            var map = new PSortedMap2<>(Integer.class, Value.class);
-            var alias = new PSortedMap2<>(Integer.class, Value.class);
-            var value = new Value();
-            map.put(1, value);
-            alias.putAll(Map.of(2, value));
-            attach(map, redo);
-            assertEquals(1, value.mapKey());
-            verifyChangeKey(map, value);
-        }
+        for (boolean redo : new boolean[]{false, true})
+            checkAttachment(new PSortedMap2<>(Integer.class, Value.class), new PSortedMap2<>(Integer.class, Value.class), redo);
     }
 }

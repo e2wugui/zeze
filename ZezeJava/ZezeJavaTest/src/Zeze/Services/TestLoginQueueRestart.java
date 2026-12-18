@@ -42,7 +42,16 @@ public class TestLoginQueueRestart {
 	public void testRestartRebuildsAllocateTickAndResetsThrottle() throws Exception {
 		// maxOnlineNew=2：TimeThrottleCounter(1,2,2)的窗口额度 counter<=2 且 bandwidth<2，
 		// checkNow(1)首次true、第二次false（两连调之间不会赶上1秒窗口重置）
-		var lq = new LoginQueue(new Config(), 2, false);
+		var broadcast = new java.util.concurrent.CountDownLatch(1);
+		var restarted = new java.util.concurrent.atomic.AtomicBoolean();
+		var lq = new LoginQueue(new Config(), 2, false) {
+			@Override
+			void broadcastQueuePositions() {
+				super.broadcastQueuePositions();
+				if (restarted.get())
+					broadcast.countDown();
+			}
+		};
 		try {
 			lq.start();
 			var daemon = allocateDaemonOf(lq);
@@ -55,17 +64,17 @@ public class TestLoginQueueRestart {
 			lq.stop();
 			Assertions.assertTrue(daemon.isShutdown(), "stop必须关停分配tick");
 
+			restarted.set(true);
+			daemon.setPeriodMs(100);
 			lq.start();
 			Assertions.assertFalse(allocateDaemonOf(lq).isShutdown(),
 					"restart后分配tick必须恢复运行（修复前：final字段已被cancel，永久失去分配tick与位置广播）");
 
 			Assertions.assertTrue(timeThrottleOf(lq).checkNow(1),
 					"restart后限流器必须重置（修复前：旧实例已关闭且额度耗尽，checkNow恒false）");
+			Assertions.assertTrue(broadcast.await(5, java.util.concurrent.TimeUnit.SECONDS), "重启后未执行周期广播");
 		} finally {
-			try {
-				lq.stop();
-			} catch (Exception ignored) {
-			}
+			lq.stop();
 		}
 	}
 }

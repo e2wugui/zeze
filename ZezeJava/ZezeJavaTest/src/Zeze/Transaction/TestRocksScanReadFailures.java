@@ -7,6 +7,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Config;
 import Zeze.Util.RocksDatabase;
 import harness.Fast;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,16 +27,31 @@ public class TestRocksScanReadFailures {
 	private static final String TABLE = "scan_failures";
 
 	@TempDir
+	static Path template;
+
+	@TempDir
 	Path directory;
+
+	@BeforeEach
+	void copyClosedDatabase() throws Exception {
+		// 包括 clear 在内的每次调用都独占副本，不能硬链接会被写入的元数据。
+		try (var files = Files.walk(template)) {
+			for (var file : files.toList()) {
+				if (!file.equals(template))
+					Files.copy(file, directory.resolve(template.relativize(file)));
+			}
+		}
+	}
 
 	enum Scan {
 		SIZE, VALUES, KEYS, VALUES_DESC, KEYS_DESC,
 		PAGED_VALUES, PAGED_KEYS, PAGED_VALUES_DESC, PAGED_KEYS_DESC, CLEAR
 	}
 
-	private void createCorruptTable() throws Exception {
+	@BeforeAll
+	static void createCorruptTable() throws Exception {
 		byte[] lastValue = null;
-		try (var db = new RocksDatabase(directory.toString());
+		try (var db = new RocksDatabase(template.toString());
 			 var flush = new FlushOptions().setWaitForFlush(true)) {
 			var table = db.getOrAddTable(TABLE);
 			var random = new Random(731089);
@@ -47,7 +64,7 @@ public class TestRocksScanReadFailures {
 			db.getRocksDb().flush(flush, table.getCfHandle());
 		}
 		Path sst;
-		try (var files = Files.list(directory)) {
+		try (var files = Files.list(template)) {
 			var tables = files.filter(p -> p.toString().endsWith(".sst")).toList();
 			assertEquals(1, tables.size());
 			sst = tables.getFirst();
@@ -77,7 +94,6 @@ public class TestRocksScanReadFailures {
 	@ParameterizedTest
 	@EnumSource(Scan.class)
 	public void readFailureCannotBeReportedAsSuccessfulCompletion(Scan scan) throws Exception {
-		createCorruptTable();
 		var db = openDatabase();
 		try {
 			var table = (Database.AbstractKVTable)db.openTable(TABLE, 1);
@@ -107,11 +123,15 @@ public class TestRocksScanReadFailures {
 
 	@Test
 	public void callbackCancellationDoesNotReadTheDamagedRemainder() throws Exception {
-		createCorruptTable();
 		var db = openDatabase();
 		try {
 			var table = (Database.AbstractKVTable)db.openTable(TABLE, 1);
-			assertEquals(1, table.walk((key, value) -> false));
+			var calls = new AtomicInteger();
+			assertEquals(1, table.walk((key, value) -> {
+				calls.incrementAndGet();
+				return false;
+			}));
+			assertEquals(1, calls.get());
 		} finally {
 			db.close();
 		}
@@ -119,7 +139,6 @@ public class TestRocksScanReadFailures {
 
 	@Test
 	public void nonpositivePageLimitsDoNotReadTheTable() throws Exception {
-		createCorruptTable();
 		var db = openDatabase();
 		try {
 			var table = (Database.AbstractKVTable)db.openTable(TABLE, 1);

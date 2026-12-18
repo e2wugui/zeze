@@ -97,51 +97,55 @@ public class TestGeneratedBeanCopy {
 		app.addTable(requireNonNull(config.getTableConf("demo_Module1_Table1")).getDatabaseName(), table);
 		app.start();
 		try {
-			assertEquals(Procedure.Success, app.newProcedure(() -> {
-				table.getOrAdd(1L).setInt_1(1);
-				return Procedure.Success;
-			}, "copy.prepare").call());
-			var snapshot = new java.util.concurrent.atomic.AtomicReference<BValue>();
-			assertEquals(Procedure.LogicError, app.newProcedure(() -> {
-				var source = table.getOrAdd(1L);
-				source.setInt_1(2);
-				source.setBean12(simple(3));
-				source.setDynamic14(simple(4));
-				snapshot.set(source.copy());
-				return Procedure.LogicError;
-			}, "copy.rollback").call());
-			var copy = requireNonNull(snapshot.get());
-			assertFalse(copy.isManaged());
-			assertFalse(copy.getBean12().isManaged());
-			assertNull(copy.getDynamic14().getBean().parent());
-			assertEquals(2, copy.getInt_1());
-			assertEquals(3, copy.getBean12().getInt_1());
-			assertEquals(4, ((BSimple)copy.getDynamic14().getBean()).getInt_1());
-			assertEquals(Procedure.Success, app.newProcedure(() -> {
-				table.insert(2L, copy);
-				copy.setBean12(simple(5));
-				copy.setDynamic14(simple(6));
-				return Procedure.Success;
-			}, "copy.attach").call());
-			assertEquals(Procedure.Success, app.newProcedure(() -> {
-				var original = table.getOrAdd(1L);
-				assertEquals(1, original.getInt_1());
-				assertTrue(original.getDynamic14().isEmpty());
-				var attached = table.getOrAdd(2L);
-				assertEquals(5, attached.getBean12().getInt_1());
-				assertEquals(6, ((BSimple)attached.getDynamic14().getBean()).getInt_1());
-				return Procedure.Success;
-			}, "copy.verify").call());
+			verifyRollbackCopyAndReattach(app, table);
 			verifyDynamicSavepointsAndCheckpoint(app, table);
 		} finally {
 			app.stop();
 		}
 	}
 
+	private static void verifyRollbackCopyAndReattach(Application app, Table1 table) throws Exception {
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			table.getOrAdd(1L).setInt_1(1);
+			return Procedure.Success;
+		}, "copy.prepare").call());
+		var snapshot = new java.util.concurrent.atomic.AtomicReference<BValue>();
+		assertEquals(Procedure.LogicError, app.newProcedure(() -> {
+			var source = table.getOrAdd(1L);
+			source.setInt_1(2);
+			source.setBean12(simple(3));
+			source.setDynamic14(simple(4));
+			snapshot.set(source.copy());
+			return Procedure.LogicError;
+		}, "copy.rollback").call());
+		var copy = requireNonNull(snapshot.get());
+		assertFalse(copy.isManaged());
+		assertFalse(copy.getBean12().isManaged());
+		assertNull(copy.getDynamic14().getBean().parent());
+		assertEquals(2, copy.getInt_1());
+		assertEquals(3, copy.getBean12().getInt_1());
+		assertEquals(4, ((BSimple)copy.getDynamic14().getBean()).getInt_1());
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			table.insert(2L, copy);
+			copy.setBean12(simple(5));
+			copy.setDynamic14(simple(6));
+			return Procedure.Success;
+		}, "copy.attach").call());
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			var original = table.getOrAdd(1L);
+			assertEquals(1, original.getInt_1());
+			assertTrue(original.getDynamic14().isEmpty());
+			var attached = table.getOrAdd(2L);
+			assertEquals(5, attached.getBean12().getInt_1());
+			assertEquals(6, ((BSimple)attached.getDynamic14().getBean()).getInt_1());
+			return Procedure.Success;
+		}, "copy.verify").call());
+	}
+
 	private static void verifyDynamicSavepointsAndCheckpoint(Application app, Table1 table) throws Exception {
 		var attempts = new java.util.concurrent.atomic.AtomicInteger();
 		assertEquals(Procedure.Success, app.newProcedure(() -> {
-			var row = table.getOrAdd(1L);
+			var row = table.getOrAdd(3L);
 			var field = row.getDynamic14();
 			assertTrue(field.isEmpty());
 			row.setDynamic14(new demo.Bean1(17));
@@ -166,13 +170,13 @@ public class TestGeneratedBeanCopy {
 		}, "dynamic.retry").call());
 		assertTrue(attempts.get() >= 2);
 		app.checkpointRun();
-		var before = requireNonNull(table.selectFromDatabase(1L));
+		var before = requireNonNull(table.selectFromDatabase(3L));
 		assertEquals(Procedure.Success, app.newProcedure(() -> {
-			table.getOrAdd(1L).setInt_1(11);
+			table.getOrAdd(3L).setInt_1(11);
 			return Procedure.Success;
 		}, "dynamic.unrelated").call());
 		app.checkpointRun();
-		var after = requireNonNull(table.selectFromDatabase(1L));
+		var after = requireNonNull(table.selectFromDatabase(3L));
 		assertEquals(11, after.getInt_1());
 		for (var row : new BValue[]{before, after}) {
 			var bytes = ByteBuffer.Allocate();

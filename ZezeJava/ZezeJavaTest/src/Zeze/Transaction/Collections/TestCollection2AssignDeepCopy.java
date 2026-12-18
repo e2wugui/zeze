@@ -22,6 +22,15 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestCollection2AssignDeepCopy {
 
+	private static void assertIsolated(BValue source, BValue copy) {
+		Assertions.assertNotSame(source, copy);
+		Assertions.assertEquals(11, copy.getInt_1());
+		source.setInt_1(99);
+		Assertions.assertEquals(11, copy.getInt_1());
+		copy.setInt_1(22);
+		Assertions.assertEquals(99, source.getInt_1());
+	}
+
 	@Test
 	public void testPMap2AssignDeepCopy() {
 		var src = new PMap2<>(Long.class, BValue.class);
@@ -32,13 +41,7 @@ public class TestCollection2AssignDeepCopy {
 		var dst = new PMap2<>(Long.class, BValue.class);
 		dst.assign(src);
 
-		Assertions.assertEquals(11, requireNonNull(dst.get(1L)).getInt_1());
-		Assertions.assertNotSame(srcBean, dst.get(1L), "深拷贝：不得共享元素实例");
-
-		srcBean.setInt_1(99); // 修改源不影响目标
-		Assertions.assertEquals(11, requireNonNull(dst.get(1L)).getInt_1());
-		requireNonNull(dst.get(1L)).setInt_1(22); // 修改目标不影响源
-		Assertions.assertEquals(99, requireNonNull(src.get(1L)).getInt_1());
+		assertIsolated(srcBean, requireNonNull(dst.get(1L)));
 	}
 
 	@Test
@@ -66,12 +69,7 @@ public class TestCollection2AssignDeepCopy {
 		var dst = new PList2<>(BValue.class);
 		dst.assign(src);
 
-		Assertions.assertEquals(11, dst.get(0).getInt_1());
-		Assertions.assertNotSame(srcBean, dst.get(0));
-		srcBean.setInt_1(99);
-		Assertions.assertEquals(11, dst.get(0).getInt_1());
-		dst.get(0).setInt_1(22);
-		Assertions.assertEquals(99, src.get(0).getInt_1());
+		assertIsolated(srcBean, dst.get(0));
 	}
 
 	@Test
@@ -84,12 +82,7 @@ public class TestCollection2AssignDeepCopy {
 		var dst = new PSortedMap2<>(Long.class, BValue.class);
 		dst.assign(src);
 
-		Assertions.assertEquals(11, requireNonNull(dst.get(1L)).getInt_1());
-		Assertions.assertNotSame(srcBean, dst.get(1L));
-		srcBean.setInt_1(99);
-		Assertions.assertEquals(11, requireNonNull(dst.get(1L)).getInt_1());
-		requireNonNull(dst.get(1L)).setInt_1(22);
-		Assertions.assertEquals(99, requireNonNull(src.get(1L)).getInt_1());
+		assertIsolated(srcBean, requireNonNull(dst.get(1L)));
 	}
 
 	@Test
@@ -103,19 +96,19 @@ public class TestCollection2AssignDeepCopy {
 
 		var sourceMap = new PMap2<>(Long.class, SourceDynamic.class);
 		var targetMap = new PMap2<>(Long.class, SourceDynamic.class);
-		sourceMap.put(1L, sourceValue.copy());
+		sourceMap.put(1L, dynamicValue());
 		targetMap.assign(sourceMap);
 		assertCopied(requireNonNull(sourceMap.get(1L)), requireNonNull(targetMap.get(1L)));
 
 		var sourceSorted = new PSortedMap2<>(Long.class, SourceDynamic.class);
 		var targetSorted = new PSortedMap2<>(Long.class, SourceDynamic.class);
-		sourceSorted.put(1L, sourceValue.copy());
+		sourceSorted.put(1L, dynamicValue());
 		targetSorted.assign(sourceSorted);
 		assertCopied(requireNonNull(sourceSorted.get(1L)), requireNonNull(targetSorted.get(1L)));
 
 		var sourceGrid = new GTable2<>(Integer.class, Integer.class, SourceDynamic.class);
 		var targetGrid = new GTable2<>(Integer.class, Integer.class, SourceDynamic.class);
-		sourceGrid.put(1, 1, sourceValue.copy());
+		sourceGrid.put(1, 1, dynamicValue());
 		targetGrid.assign(sourceGrid);
 		assertCopied(requireNonNull(sourceGrid.get(1, 1)), requireNonNull(targetGrid.get(1, 1)));
 	}
@@ -226,8 +219,7 @@ public class TestCollection2AssignDeepCopy {
 		Assertions.assertEquals(8, source.getTypeId());
 		Assertions.assertEquals(8, target.getTypeId());
 		Assertions.assertNotSame(source, target);
-		Assertions.assertNotSame(source.getBean(), target.getBean());
-		Assertions.assertEquals(11, ((BValue)target.getBean()).getInt_1());
+		assertIsolated((BValue)source.getBean(), (BValue)target.getBean());
 	}
 
 	/**

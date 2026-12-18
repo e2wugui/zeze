@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.security.SecureRandom;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -63,7 +62,7 @@ public class TestLoginQueueTokenIv {
 	}
 
 	@Test
-	public void testPerTokenRandomIvAndDualFormatDecode() throws Exception {
+	public void currentFormatRoundTripsWithDistinctPrefixes() throws Exception {
 		var secret = newSecret();
 		var token = newToken();
 
@@ -84,16 +83,24 @@ public class TestLoginQueueTokenIv {
 		Assertions.assertEquals(token.getLinkServerId(), decoded.getLinkServerId());
 		Assertions.assertEquals(token.getSerialId(), decoded.getSerialId());
 		Assertions.assertEquals(token.getExpireTime(), decoded.getExpireTime());
+	}
 
-		// 旧格式（固定secretIv，迁移期在飞令牌）仍可解：双试探的旧分支
+	@Test
+	public void legacyFormatPreservesEveryField() throws Exception {
+		var secret = newSecret();
+		var token = newToken();
 		var legacy = legacyEncrypt(secret, token);
 		var decodedLegacy = LoginQueueServer.decodeToken(secret, legacy);
+		Assertions.assertEquals(token.getLinkServerId(), decodedLegacy.getLinkServerId());
+		Assertions.assertEquals(token.getExpireTime(), decodedLegacy.getExpireTime());
 		Assertions.assertEquals(token.getServerId(), decodedLegacy.getServerId(), "旧格式兼容：serverId");
 		Assertions.assertEquals(token.getSerialId(), decodedLegacy.getSerialId(), "旧格式兼容：serialId");
+	}
 
-		// 垃圾输入（既非新格式也非旧格式）被拒
+	@Test
+	public void invalidLengthIsRejected() throws Exception {
+		var secret = newSecret();
 		var garbage = new byte[24];
-		new SecureRandom().nextBytes(garbage);
 		Assertions.assertThrows(Exception.class,
 				() -> LoginQueueServer.decodeToken(secret, new Binary(garbage)), "双格式均败必须拒绝");
 	}

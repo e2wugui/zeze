@@ -27,7 +27,7 @@ public class TestPersistentRecordLoad {
 	private @Nullable Application app;
 	private @Nullable Values table;
 
-	private void startApp() throws Exception {
+	private void startApp(boolean includeSecondary) throws Exception {
 		var config = new Config();
 		config.setServiceManager("disable");
 		config.setCheckpointMode(CheckpointMode.Table);
@@ -38,11 +38,13 @@ public class TestPersistentRecordLoad {
 		dbConf.setDatabaseType(Config.DbType.RocksDb);
 		dbConf.setDatabaseUrl(tempDir.resolve("dbhome").toString());
 		config.getDatabaseConfMap().put("", dbConf);
-		var secondary = new Config.DatabaseConf();
-		secondary.setName("secondary");
-		secondary.setDatabaseType(Config.DbType.RocksDb);
-		secondary.setDatabaseUrl(tempDir.resolve("secondary").toString());
-		config.getDatabaseConfMap().put("secondary", secondary);
+		if (includeSecondary) {
+			var secondary = new Config.DatabaseConf();
+			secondary.setName("secondary");
+			secondary.setDatabaseType(Config.DbType.RocksDb);
+			secondary.setDatabaseUrl(tempDir.resolve("secondary").toString());
+			config.getDatabaseConfMap().put("secondary", secondary);
+		}
 
 		app = new Application("TestPersistentRecordLoad", config);
 		table = new Values();
@@ -61,7 +63,7 @@ public class TestPersistentRecordLoad {
 
 	@Test
 	public void readsAndDeletesOnlyUseTheConfiguredDatabase() throws Exception {
-		startApp();
+		startApp(true);
 		var application = requireNonNull(app);
 		try {
 			var values = requireNonNull(table);
@@ -104,7 +106,7 @@ public class TestPersistentRecordLoad {
 
 	@Test
 	public void testInvalidatedRecordReloadsLatestValue() throws Exception {
-		startApp();
+		startApp(false);
 		try {
 			long key = 4L;
 			var primary = requireNonNull(requireNonNull(table).getStorage()).getDatabaseTable();
@@ -141,7 +143,7 @@ public class TestPersistentRecordLoad {
 
 	@Test
 	public void readRegistersIsolatedDirtyRecordForCheckpoint() throws Exception {
-		startApp();
+		startApp(false);
 		try {
 			long key = 5L;
 			var record = isolatedDirtyRecord(key);
@@ -161,7 +163,7 @@ public class TestPersistentRecordLoad {
 
 	@Test
 	public void testFlushWhenReduceDefensivelyFlushesIsolatedDirtyRecord() throws Exception {
-		startApp();
+		startApp(false);
 		try {
 			long key = 5L;
 			var record = isolatedDirtyRecord(key);

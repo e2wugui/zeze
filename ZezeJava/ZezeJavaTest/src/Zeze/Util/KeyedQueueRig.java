@@ -1,6 +1,13 @@
 package Zeze.Util;
 
-final class KeyedQueueRig extends TaskOneByOneBase {
+public final class KeyedQueueRig extends TaskOneByOneBase {
+	// 只有目标桶的入队进度能证明旧动作已排队，不能扫描全局桶并假定没有并行提交。
+	public static TaskOneByOneQueue queueFor(Object key) {
+		var queue = Zeze.Util.Task.getOneByOne().getAndLockQueue(key);
+		queue.unlock();
+		return queue;
+	}
+
 	private final TaskOneByOneQueue[] queues;
 
 	KeyedQueueRig(TaskOneByOneQueue... queues) {

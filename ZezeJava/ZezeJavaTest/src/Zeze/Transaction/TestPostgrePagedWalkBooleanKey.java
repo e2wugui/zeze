@@ -6,7 +6,8 @@ import java.util.List;
 
 import Zeze.Serialize.SQLStatement;
 import harness.Fast;
-import org.junit.jupiter.api.Assertions;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import static Zeze.Transaction.DatabaseJdbc.pagedKeyWhere;
 
@@ -20,14 +21,26 @@ import static Zeze.Transaction.DatabaseJdbc.pagedKeyWhere;
 @NullMarked
 public class TestPostgrePagedWalkBooleanKey {
 
+	private static void checkPredicate(String sql, boolean asc, String expected) {
+		var where = pagedKeyWhere(sql, asc);
+		// 前置空白用于拼接表名，WHERE 后的列名也必须与关键字分开。
+		assertTrue(where.matches("(?is)\\s+WHERE(?=\\s|\\().+"), where);
+		assertEquals(expected, where.strip().substring(5).replaceAll("\\s*([(),<>])\\s*", "$1").strip());
+	}
+
+	private static void checkBoth(String sql, String columns, String values) {
+		checkPredicate(sql, true, columns + ">" + values);
+		checkPredicate(sql, false, columns + "<" + values);
+	}
+
 	@Test
 	public void testBooleanSingleColumnForwardAndBackward() {
 		var st = new SQLStatement();
 		st.appendBoolean("flag", false);
-		Assertions.assertEquals(" WHERE flag>false", pagedKeyWhere(st.getSql().toString(), true));
+		checkPredicate(st.getSql().toString(), true, "flag>false");
 		st.clear();
 		st.appendBoolean("flag", true);
-		Assertions.assertEquals(" WHERE flag<true", pagedKeyWhere(st.getSql().toString(), false));
+		checkPredicate(st.getSql().toString(), false, "flag<true");
 	}
 
 	@Test
@@ -35,10 +48,7 @@ public class TestPostgrePagedWalkBooleanKey {
 		var st = new SQLStatement();
 		st.appendBoolean("flag", false);
 		st.appendInt("seq", 2);
-		Assertions.assertEquals(" WHERE (flag, seq) > (false, 2)",
-				pagedKeyWhere(st.getSql().toString(), true));
-		Assertions.assertEquals(" WHERE (flag, seq) < (false, 2)",
-				pagedKeyWhere(st.getSql().toString(), false));
+		checkBoth(st.getSql().toString(), "(flag,seq)", "(false,2)");
 	}
 
 	@Test
@@ -46,10 +56,7 @@ public class TestPostgrePagedWalkBooleanKey {
 		var st = new SQLStatement();
 		st.appendInt("seq", 1);
 		st.appendBoolean("flag", true);
-		Assertions.assertEquals(" WHERE (seq, flag) > (1, true)",
-				pagedKeyWhere(st.getSql().toString(), true));
-		Assertions.assertEquals(" WHERE (seq, flag) < (1, true)",
-				pagedKeyWhere(st.getSql().toString(), false));
+		checkBoth(st.getSql().toString(), "(seq,flag)", "(1,true)");
 	}
 
 	@Test
@@ -57,21 +64,14 @@ public class TestPostgrePagedWalkBooleanKey {
 		var st = new SQLStatement();
 		st.appendString("tenant", "tenant_1");
 		st.appendBoolean("flag", false);
-		Assertions.assertEquals(" WHERE (tenant, flag) > (?, false)",
-				pagedKeyWhere(st.getSql().toString(), true));
-		Assertions.assertEquals(" WHERE (tenant, flag) < (?, false)",
-				pagedKeyWhere(st.getSql().toString(), false));
-		Assertions.assertEquals(List.of("tenant_1"), st.getParams());
+		checkBoth(st.getSql().toString(), "(tenant,flag)", "(?,false)");
+		assertEquals(List.of("tenant_1"), st.getParams());
 	}
 
 	@Test
 	public void testNonBooleanPredicatesUnchanged() {
-		// 单列：保持col>literal形态
-		Assertions.assertEquals(" WHERE id>1", pagedKeyWhere("id=1", true));
-		Assertions.assertEquals(" WHERE id<1", pagedKeyWhere("id=1", false));
-		// 复合列：元组行值比较（游标语义），参数占位符相对顺序不变
-		Assertions.assertEquals(" WHERE (id, seq) > (1, 5)", pagedKeyWhere("id=1, seq=5", true));
-		Assertions.assertEquals(" WHERE (id, seq) < (1, 5)", pagedKeyWhere("id=1, seq=5", false));
-		Assertions.assertEquals(" WHERE (name, seq) > (?, 5)", pagedKeyWhere("name=?, seq=5", true));
+		checkBoth("id=1", "id", "1");
+		checkBoth("id=1, seq=5", "(id,seq)", "(1,5)");
+		checkBoth("name=?, seq=5", "(name,seq)", "(?,5)");
 	}
 }

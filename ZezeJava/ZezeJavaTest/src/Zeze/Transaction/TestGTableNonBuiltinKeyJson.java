@@ -20,7 +20,6 @@ import Zeze.Util.Json;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -204,7 +203,7 @@ public class TestGTableNonBuiltinKeyJson {
 		var parsed = (H5)Json.parse(json, new H5());
 		var v = requireNonNull(parsed).g.get(1, 2L);
 		assertNotNull(v, "binary值必须恢复（修复前为裸空Object）");
-		assertArrayEquals(new byte[]{4, 5, 6}, v.bytesUnsafe());
+		assertEquals(new Binary(new byte[]{4, 5, 6}), v);
 	}
 
 	// 孪生：vector2值按真实类型解析（修复前同为裸空Object）。
@@ -258,6 +257,8 @@ public class TestGTableNonBuiltinKeyJson {
 		}
 	}
 
+	private static final java.util.List<String> NON_OBJECT_INPUTS = java.util.List.of("", "   ", "123", "null");
+
 	@Test
 	public void testGTableJsonLeadingWhitespaceNullRowAndEmptyOrNull() {
 		// GTable1: 前导空白、null 行值跳过及空/空白/非对象输入不写入幻影条目
@@ -270,7 +271,7 @@ public class TestGTableNonBuiltinKeyJson {
 		assertEquals(1, h1.g.size());
 		assertEquals(9, h1.g.get("r2", "c2"));
 
-		for (var nonObject : new String[]{"", "   ", "123", "null"}) {
+		for (var nonObject : NON_OBJECT_INPUTS) {
 			var holder = new GTable1BeanHolder();
 			var table = holder.g;
 			table.put("stale", "col", 7);
@@ -288,7 +289,7 @@ public class TestGTableNonBuiltinKeyJson {
 		assertEquals(1, h2.g.size());
 		assertEquals(22L, requireNonNull(h2.g.get("r2", "c2")).v);
 
-		for (var nonObject : new String[]{"", "   ", "123", "null"}) {
+		for (var nonObject : NON_OBJECT_INPUTS) {
 			var holder = new GTable2BeanHolder();
 			var table = holder.g;
 			table.put("stale", "col", new MBean().set(5));

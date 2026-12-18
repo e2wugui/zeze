@@ -80,6 +80,7 @@ public class TestReloadClassBadPatchCleanup {
 
 	private static HttpResponse<String> post(String path, byte[] body) throws Exception {
 		return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+				.timeout(java.time.Duration.ofSeconds(10))
 				.header("X-Zeze-Token", TOKEN)
 				.header("Content-Type", "application/octet-stream")
 				.POST(HttpRequest.BodyPublishers.ofByteArray(body))
@@ -88,15 +89,16 @@ public class TestReloadClassBadPatchCleanup {
 
 	/** 坏补丁1：非zip文件——ZipFile构造即抛（裁决明确要求的覆盖形态）。 */
 	@Test
+	@org.junit.jupiter.api.Timeout(20)
 	public void testNonZipPatchReplies500AndDeleted() throws Exception {
 		var res = post("/wt5/reload?patch=bad1.zip", "this is not a zip file".getBytes(StandardCharsets.ISO_8859_1));
 		Assertions.assertEquals(500, res.statusCode(), "坏补丁必须应答500（原异常穿透无应答）");
-		Assertions.assertFalse(Files.exists(requireNonNull(reloadDir).resolve("bad1.zip")),
-				"失败补丁必须删除，维持uploadDir只留可用补丁（否则linkd下次启动必失败）");
+		assertRemoved("bad1.zip");
 	}
 
 	/** 坏补丁2：zip可打开但class条目损坏——reloadClasses解析失败。 */
 	@Test
+	@org.junit.jupiter.api.Timeout(20)
 	public void testCorruptClassZipReplies500AndDeleted() throws Exception {
 		var out = new ByteArrayOutputStream();
 		try (var zip = new ZipOutputStream(out)) {
@@ -106,6 +108,11 @@ public class TestReloadClassBadPatchCleanup {
 		}
 		var res = post("/wt5/reload?patch=bad2.zip", out.toByteArray());
 		Assertions.assertEquals(500, res.statusCode(), "损坏class的zip必须应答500");
-		Assertions.assertFalse(Files.exists(requireNonNull(reloadDir).resolve("bad2.zip")), "失败补丁必须删除");
+		assertRemoved("bad2.zip");
+	}
+
+	private static void assertRemoved(String name) {
+		var path = requireNonNull(reloadDir).resolve(name);
+		Assertions.assertTrue(Files.notExists(path), "失败补丁未删除 " + path);
 	}
 }

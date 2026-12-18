@@ -224,7 +224,7 @@
 - 261 B146 `Zeze.Component.TestThreadingRWLockDowngrade.test2_DowngradeExitReadFirst` · MODIFIED。改为应答完成信号。sendResultDone先置位，100ms轮询可能读陈旧0。真实RPC应答后回传结果，保留两退出顺序与第二写者获得。风险为依赖protected应答缝，避免同步假设。
 - 262 B146 `Zeze.Component.TestThreadingRWLockDowngrade.test3_SemaphoreReleaseInvalidPermits` · MODIFIED。扩充非法许可边界。仅零不能发现负数绕过。0、-1、最小值同步拒绝。风险为共享真实服务端装配，保留原入口。
 - 263 M1 `Zeze.Component.TestThreadingTryLockTimeoutCompensate.testTryLockTimeoutSendsCompensatingUnlock` · MODIFIED。直接检查超时返回。补偿后再抛异常也会被转成 false。调用须正常返回 false，并保留原补偿协议与参数检查。风险为仍需真实 RPC 超时。
-- 264 B155 `Zeze.Component.TestTimer.test1BasicTimer` · MODIFIED。用真实提交事件替代三组定长等待。无Bean分支仅打印，取消只比数值且普通字段跨线程不可见。并行注册三类定时器，逐次验证提交序号，六次后模拟断线，第七次取消，跨四周期真实触发后核索引全清。风险为保留demo.App集成和真实周期，失败时清理本轮timer。
+- 264 B155 `Zeze.Component.TestTimer.test1BasicTimer` · MODIFIED。用真实提交事件替代三组定长等待。无Bean分支仅打印，取消只比数值且普通字段跨线程不可见。并行注册三类定时器，按事务happenTimes推进，普通字段及事件均在提交后更新，第六次断线，第七次取消，跨四周期真实触发后核索引全清。风险为保留demo.App集成和真实周期，失败时清理本轮timer。
 - 265 C2 `Zeze.Component.TestTimerFailedFireNamedReplacement.replacementSurvivesCleanupOfFailedSimpleFire` · MODIFIED。按故障事件暂停补偿。依赖事务动作名称且回调等待超时可能被事务吞掉。构造已失败后只拦截目标id首次cancel，主线程复查释放结果、索引、处理器及实际提交。风险为需维持补偿与重新注册交错。
 - 266 C2 `Zeze.Component.TestTimerFailedFireNamedReplacement.replacementSurvivesCleanupOfFailedCronFire` · MODIFIED。按故障事件暂停补偿。依赖事务动作名称且回调等待超时可能被事务吞掉。构造已失败后只拦截目标id首次cancel，主线程复查释放结果、索引、处理器及实际提交。风险为需维持补偿与重新注册交错。
 - 267 B159 `Zeze.Component.TestTimerLoadMissfireAsync.testRunOnceMissfireFiresOnPoolAfterReload` · MODIFIED。观察已提交的异步补触发。静态一次性latch和记录回调入口可能误认旧事件及回滚。重置计数，确认线程和ID，再检查重排后提交次数。风险为重排仅有同包Future可观察。
@@ -527,6 +527,7 @@
 - 618 N21 `Zeze.Services.TestDaemonReliableReply.replyToOtherSocketDoesNotAcknowledge` · MODIFIED。枚举替换魔数并保护每次登记。第二次发送或首次收包失败会遗留pending。保留五个具名入口及第二项不误删，异常时独立回收。风险为进程级重发表仍需隔离。
 - 619 N21 `Zeze.Services.TestDaemonReliableReply.replyFromOldInstanceDoesNotAcknowledge` · MODIFIED。枚举替换魔数并保护每次登记。第二次发送或首次收包失败会遗留pending。保留五个具名入口及第二项不误删，异常时独立回收。风险为进程级重发表仍需隔离。
 - 620 N21 `Zeze.Services.TestDaemonReliableReply.matchingReplyRemovesOnlyItsOwnPending` · MODIFIED。枚举替换魔数并保护每次登记。第二次发送或首次收包失败会遗留pending。保留五个具名入口及第二项不误删，异常时独立回收。风险为进程级重发表仍需隔离。
+- 621 X049 `Zeze.Services.TestDhPublicValues.supportedGroupsHaveTheDocumentedSafePrimeShape` · MODIFIED。修正声明范围。既有代数关系不能证明素性。supportedGroupsMatchDocumentedBitLengthsAndGeneratorRelation 仅描述现有检查。风险为不对安全性质作扩展结论。
 - 622 X088 `Zeze.Services.TestExporterNginxAppendMissing.testNoIdentitiesSkipsWriteAndReload` · MODIFIED。受控子进程记录拆分参数并移除无关 Nap 探针。只验文件无法识别 reload 遗漏或多调。无地址或空白时不生成记录，正常更新后返回前已写 -s reload；临时资源回收。风险为依赖 PATH 中 java 和 @argfile，实测待做。
 - 623 X088 `Zeze.Services.TestExporterNginxAppendMissing.testReloadCommandWithArgsCompletes` · MODIFIED。受控子进程记录拆分参数并移除无关 Nap 探针。只验文件无法识别 reload 遗漏或多调。无地址或空白时不生成记录，正常更新后返回前已写 -s reload；临时资源回收。风险为依赖 PATH 中 java 和 @argfile，实测待做。
 - 624 X163 `Zeze.Services.TestExporterNginxAtomicWrite.testRewriteAtomicAndNoTmpResidue` · MODIFIED。检查失败前后完整字节及临时文件。旧地址残留不能排除配置其他部分损坏。Windows 拒绝替换只读目标，POSIX 拒绝目录写，恢复权限并核对原文不变。风险为POSIX 特权用户若绕过只读则故障段无法执行，需单列验证。
@@ -546,9 +547,9 @@
 - 638 X159 `Zeze.Services.TestGcmStartFailureResetsOpen.testAsyncStartFailureThenRetryListens` · MODIFIED。动态端口重试后真实连接，占位套接字稳定触发绑定错误。非空监听字段不能证明可连，保留地址可能被配置。两版重开可连接，绑定失败必须来自 BindException，计时器字段清除且 finally stop。风险为真实平台绑定行为待验。
 - 639 X159 `Zeze.Services.TestGcmStartFailureResetsOpen.testStartFailureStopsKeepCheckTimer` · MODIFIED。动态端口重试后真实连接，占位套接字稳定触发绑定错误。非空监听字段不能证明可连，保留地址可能被配置。两版重开可连接，绑定失败必须来自 BindException，计时器字段清除且 finally stop。风险为真实平台绑定行为待验。
 - 640 X03 `Zeze.Services.TestGcmStopWaitsDaemon.testStopWaitsInFlightDaemonAndKicksAllStaleSessions` · MODIFIED。等待定时器关门并在stop返回处采样。先等A可能空耗12s，停止后再等解绑会掩盖提前返回。持双锁后置过期、任一排队即继续；周期250ms驱动真实tick，关门时未返回且返回处两会话均解绑，恢复周期。风险为仍用白盒会话锁，待验证1.5秒关门时限。
-- 641 X01 `Zeze.Services.TestGcmSyncReleaseGeneration.testNormalCloseDelayedReleaseMustNotRevokeRebindPreserved` · MODIFIED。两键竞争并确认关闭循环已等待，重绑后旧连接明确拒绝降级。旧版依赖遍历顺序和 200ms 猜测，配置还污染同步单例。两键均核对 Modify、申请位、原状态对象，两次竞争失败且 NormalClose 成功；不再修改配置。风险为白盒条件队列必需；需实测双请求并发和原连接应答。
+- 641 X01 `Zeze.Services.TestGcmSyncReleaseGeneration.testNormalCloseDelayedReleaseMustNotRevokeRebindPreserved` · MODIFIED。两键竞争并确认关闭循环已等待，重绑后旧连接明确拒绝降级。旧版依赖遍历顺序和 200ms 猜测，配置还污染同步单例。两键均核对 Modify、锁内申请位、原状态对象，两次竞争失败且 NormalClose 成功；不再修改配置。风险为白盒条件队列必需；需实测双请求并发和原连接应答。
 - 642 X126 `Zeze.Services.TestGlobalCacheManagerAsyncAcquireKick.testKickDuringAcquireMustNotFreezeKey` · MODIFIED。取消收到 Reduce 后的额外等待并核对第三方结果与持有权。任意回包甚至内部错误也接受。C 只可获 Modify 或竞争失败，实际 acquired 映射须一致且申请位已复位。风险为踢出 B 后遗留 Share 的竞争分支需实测。
-- 643 X02 `Zeze.Services.TestGlobalCacheManagerAsyncKickReleaseGeneration.testDelayedKickReleaseMustNotRevokeReacquired` · MODIFIED。确认旧释放已挂起并以同键队列屏障等其完成。固定等待不能证明进入释放门，S 已拒绝且重绑后未重新申请。testDelayedKickReleasePreservesShareAfterReLogin 在踢出后跨 holder 锁并核实唯一等待者，A 放行后 T 被拒且原 Share 保留。风险为必要白盒依赖键锁队列；真实守护周期保留。
+- 643 X02 `Zeze.Services.TestGlobalCacheManagerAsyncKickReleaseGeneration.testDelayedKickReleaseMustNotRevokeReacquired` · MODIFIED。确认旧释放已挂起并以同键队列屏障等其完成。固定等待不能证明进入释放门，S 已拒绝且重绑后未重新申请。testDelayedKickReleasePreservesShareAfterReLogin 在 Reduce 收齐后按键锁取申请位，踢出后跨 holder 锁并核实唯一等待者，A 放行后 T 被拒且原 Share 保留。风险为必要白盒依赖键锁队列；真实守护周期保留。
 - 644 X03 `Zeze.Services.TestGlobalCacheManagerAsyncStopWaitsDaemon.testStopWaitsInFlightDaemonAndKicksAllStaleSessions` · MODIFIED。等待定时器关门并在stop返回处采样。先等A可能空耗12s，停止后再等解绑会掩盖提前返回。持双锁后置过期、任一排队即继续；周期250ms驱动真实tick，关门时未返回且返回处两会话均解绑，恢复周期。风险为仍用白盒会话锁，待验证1.5秒关门时限。
 - 645 N16 `Zeze.Services.TestGlobalCacheManagerRaftAcquirePendingReset.testErrorReplyCannotTransferOwnership` · MODIFIED。补请求方与挂起位断言。仅保留原持有者不能排除重复授予。异常 Reduce 拒绝三个转换，排除 9204 持有，新建独立目录并限时探针。风险为选举漂移可能使探针超时。
 - 646 N16 `Zeze.Services.TestGlobalCacheManagerRaftAcquirePendingReset.testAcquireExceptionMustResetPending` · MODIFIED。核实回滚与事务结果。pending 默认值和不存在记录均能掩盖失败，后台异常被忽略。主线程核对 Exception、持有记录和最终删除读码，独立目录与有界探针。风险为选举漂移需满载验证。
@@ -565,6 +566,7 @@
 - 661 X099 `Zeze.Services.TestHandshakeMaxConnections.testHandshakeBothEnforcesMaxConnections` · MODIFIED。统一三种接入上限场景。单验拒绝可能把原连接一并踢掉或无法补位。核验原socket未关闭、放出一席后新端口确实在服务端；恢复token目录属性，不扩全局Selectors。风险为移除Isolated后需复核并行accept延迟，Token仍需短暂预留端口。
 - 662 X099 `Zeze.Services.TestHandshakeMaxConnections.testTokenServerEnforcesMaxConnections` · MODIFIED。统一三种接入上限场景。单验拒绝可能把原连接一并踢掉或无法补位。核验原socket未关闭、放出一席后新端口确实在服务端；恢复token目录属性，不扩全局Selectors。风险为移除Isolated后需复核并行accept延迟，Token仍需短暂预留端口。
 - 663 X201 `Zeze.Services.TestHandshakeNegotiationIntegrity.testServerRejectsEncryptTypeDowngrade` · MODIFIED。补服务端拒绝原因。对端断线无法归因。服务端关闭后检查未握手、类型不匹配及连接移除。风险为依赖最小诊断标识。
+- 665 X186 `Zeze.Services.TestHaProxyOnHandshakeAccept.testHandshakeBothConsumesHaProxyHeader` · MODIFIED。共用地址断言。双角色服务只比端口。两种服务都核对头解析的主机和端口。风险为保留两种独立角色。
 - 666 X254 `Zeze.Services.TestId128UdpClientStopCompletesFutures.testStopCompletesInFlightFutures` · MODIFIED。自持静默端点，覆盖多名称。端口1有环境假设，单个节点不足以排除漏清理。停止后逐个核对异常类型原因且finally停止客户端。风险为未启动worker以排除超时器干扰。
 - 667 X219 `Zeze.Services.TestId128UdpServerGarbagePacket.testGarbagePacketsNeitherKillWorkerNorBreakService` · MODIFIED。同包有效前缀及后续独立请求。100次盲发可能全部丢包，非空不验分配。首包带坏尾帧，前缀和下一个包各自session、数量、起点精确核对。风险为未验证限频日志；原盲发无压力指标。
 - 668 X002 `Zeze.Services.TestId128UdpServerValidation.testBatchRepliesSplitAtRpcBoundaries` · MODIFIED。校验完整session集合，同包按序处理。数量相同可替换session；固定等待不能确认收包。1..350范围、去重与总数联合验证；两坏一好同包必须按最后合法值完成。风险为依赖协议支持多RPC报文。
@@ -572,10 +574,19 @@
 - 670 X002 `Zeze.Services.TestId128UdpServerValidation.testClientIgnoresRequestPacketAndZeroCountResponse` · MODIFIED。校验完整session集合，同包按序处理。数量相同可替换session；固定等待不能确认收包。1..350范围、去重与总数联合验证；两坏一好同包必须按最后合法值完成。风险为依赖协议支持多RPC报文。
 - 671 X114 `Zeze.Services.TestId128UniqueNamesLimit.testPersistentTableEvictsIdleAndRecovers` · MODIFIED。据实际被逐出键核对恢复。name-0未必被逐出。逐键保存单个号段，核对唯一缺失键重取起点、容量；两种模式均关闭UDP。风险为仍需白盒读取缓存以证明真实逐出。
 - 676 X116 `Zeze.Services.TestLoadObserverCleanupLockDomain.testObserverRowSurvivesWhileEditLockHeld` · MODIFIED。等清理线程入队。固定300ms无法证明清理已开始。确认同步关闭线程在editLock排队，再验行存在与解锁回收。风险为依赖同步OnSocketClose与锁域。
+- 677 X122 `Zeze.Services.TestLoginQueueCapacity.allocateTimerSweepsMiddleZombiesAndBroadcastsAccuratePositions` · MODIFIED。区分容量与延迟清理，固定两种顺序。广播前链表长度过度约束，竞争不能保证两种次序都出现。保留清理后无残留、位置及容量；显式先关/先入再关，门闩限时且保留1500次真实竞争。风险为没有强制中间交错的公开钩子，不减少压力轮次。
+- 678 X122 `Zeze.Services.TestLoginQueueCapacity.acceptAndCloseRaceDoesNotLeakQueuedCount` · MODIFIED。区分容量与延迟清理，固定两种顺序。广播前链表长度过度约束，竞争不能保证两种次序都出现。保留清理后无残留、位置及容量；显式先关/先入再关，门闩限时且保留1500次真实竞争。风险为没有强制中间交错的公开钩子，不减少压力轮次。
+- 679 X279 `Zeze.Services.TestLoginQueueRestart.testRestartRebuildsAllocateTickAndResetsThrottle` · MODIFIED。重启后等真实广播。未shutdown不证明周期任务执行。重启前标记并设置实例测试周期，限时观察广播完成且保留限流恢复，stop异常上传。风险为观察空队列广播入口，具体排位另有覆盖。
+- 680 X266 `Zeze.Services.TestLoginQueueSecretEntropy.testSecretKeyIvShapeAndIndependence` · MODIFIED。限定两份样本的形状和差异。旧名称超出两样本证据，第二份未校验形状。twoGeneratedSecretsHaveExpectedSizeAndDistinctValues 检查两份非零、长度并保留往返。风险为不能据此证明熵。
+- 681 X255 `Zeze.Services.TestLoginQueueTokenIv.testPerTokenRandomIvAndDualFormatDecode` · MODIFIED。独立标识新旧格式和无效长度。旧格式漏两字段，错误样本不固定。currentFormatRoundTripsWithDistinctPrefixes、legacyFormatPreservesEveryField、invalidLengthIsRejected，旧格式四字段一致，固定长度样本。风险为只检查两次编码差异。
 - 682 X181 `Zeze.Services.TestRaftRegistrationConfirmation.failedRepeatedAddsDoNotCreateRegistration` · MODIFIED。限定停机拒绝链。入参或登录失败也可满足旧异常。双添加批次须走到sendForWait登记后以AgentStopped异常结束，再查空表或既有值。风险为未上网，仅覆盖发送前冻结与本地回滚。
 - 683 X181 `Zeze.Services.TestRaftRegistrationConfirmation.failedRepeatedAddsPreserveConfirmedRegistration` · MODIFIED。限定停机拒绝链。入参或登录失败也可满足旧异常。双添加批次须走到sendForWait登记后以AgentStopped异常结束，再查空表或既有值。风险为未上网，仅覆盖发送前冻结与本地回滚。
 - 684 N26 `Zeze.Services.TestRaftUniqueNamesLimit.testRaftUniqueNamesExceededReject` · MODIFIED。校验拒绝后持久状态及续发。只看返回码不识别越界插入、重发。1024真实填满；计数校验事务码及溢出键缺失，旧名起点增长，仅漂移重试。风险为保留自然填表成本，观察长时换主。
 - 685 X137 `Zeze.Services.TestReduceReplyAdmission.errorReplyKeepsExistingOwner` · MODIFIED。拒绝后双向排他。保留旧权仍可能误授新权。同步异步三种转换均检查请求者既无独占也无共享权。风险为白盒需与锁表结构同步。
+- 686 X156 `Zeze.Services.TestReloadClassBadPatchCleanup.testNonZipPatchReplies500AndDeleted` · MODIFIED。复用残留路径检查并加请求期限。存在性未知也可能满足否定，原无应答会阻塞。两种失败阶段各自核对500及确实不存在的临时路径。风险为仅检查本地测试服务器的失败清理。
+- 687 X156 `Zeze.Services.TestReloadClassBadPatchCleanup.testCorruptClassZipReplies500AndDeleted` · MODIFIED。复用残留路径检查并加请求期限。存在性未知也可能满足否定，原无应答会阻塞。两种失败阶段各自核对500及确实不存在的临时路径。风险为仅检查本地测试服务器的失败清理。
+- 688 X170 `Zeze.Services.TestRunClassBadBytecodeReplies500.testGarbageBytecodeReplies500WithSummary` · MODIFIED。保留两种独立失败摘要并关闭读取流。资源流未回收，同步HTTP无等待上限。共享限时请求，保留解码失败和缺入口两种500及最小摘要。风险为未扩展动态加载功能。
+- 689 X170 `Zeze.Services.TestRunClassBadBytecodeReplies500.testNoEntryPointClassReplies500` · MODIFIED。保留两种独立失败摘要并关闭读取流。资源流未回收，同步HTTP无等待上限。共享限时请求，保留解码失败和缺入口两种500及最小摘要。风险为未扩展动态加载功能。
 - 692 X134 `Zeze.Services.TestServiceManagerCtorFailureRollback.udpConflictConstructorFailureReleasesTcpAndDb` · MODIFIED。抽取两次占用失败断言。固定目录手工清理失败静默，意外成功未关闭。临时DbHome同库两次冲突均要求UDP BindException，中间TCP重绑，异常成功自动回收。风险为依赖双栈带外选口。
 - 693 X147 `Zeze.Services.TestServiceManagerEarlyCallback.testFieldsPublishedBeforeListener` · MODIFIED。用构造过程内的Service.start同步钩子。原竞争线程可能只在构造后成功且吞异常。真实TCP bind后构造返回前完成首个请求，返回后同一连接同名续号；去掉竞争线程。风险为覆盖bind至构造完成中的start阶段，无法观察bind和start两个调用之间的更小窗口。
 - 694 N02 `Zeze.Services.TestServiceManagerRaftSessionOwnership.oldConnectionCannotUnsubscribeReplacement` · MODIFIED。核对被拒退订后的实际通知。先删订阅再报错也能通过。另一发布者提交唯一新增，由替代连接不重新订阅地收到该身份。风险为集群故障可能令通知超时。
@@ -600,10 +611,21 @@
 - 713 N24 `Zeze.Services.TestServiceManagerWithRaftSuspect.testSuspectBroadcastOnDisconnect` · MODIFIED。明确版本分档，按断开事件判定。即时二次poll不能证明无重复，200ms不能证明关闭完成。有界取首档，两个observer同步派发且等待连接数清零，保留timer取消及迟到启动闸门。风险为提示可重复；测试仅要求送达和停机无新目标，未断言全局恰一次。
 - 714 N24 `Zeze.Services.TestServiceManagerWithRaftSuspect.testCloseCancelsSuspectTiersAndSuppressesLateStart` · MODIFIED。明确版本分档，按断开事件判定。即时二次poll不能证明无重复，200ms不能证明关闭完成。有界取首档，两个observer同步派发且等待连接数清零，保留timer取消及迟到启动闸门。风险为提示可重复；测试仅要求送达和停机无新目标，未断言全局恰一次。
 - 715 X247 `Zeze.Services.TestServiceSnapshotReplacement.subscribeResponseReplacesOldServices` · MODIFIED。核对应答值和版本。仅查键名不识别沿用旧内容。新桶身份版本、旧桶缺席及空响应清除。风险为仍为编码往返。
+- 716 X168 `Zeze.Services.TestSmEditSubscribeLimits.testEvictIdleServiceStateUnit` · MODIFIED。保留同类实例并隔离库目录。淘汰是非静态方法，创建SM必启库和监听，独立再建更贵。临时库且完整关闭；在既有实例保留空壳、存活与目标保护检查。风险为构造边界外无法做到无网络实例。
 - 717 X301 `Zeze.Services.TestSmRaftCleanupNotifyAfterCommit.testCleanupNotifySentOnlyAfterCommit` · MODIFIED。加入正常送达对照与新连接订阅。容许迟交缺报使永不通知也能通过，原扫描吞掉读失败。确认隔离窗口未提交日志与无早报，恢复后新订阅核对原身份消失、新身份可见，正常断开须收到删除。风险为日志水位不能识别具体请求，正常对照依赖多数派恢复稳定。
 - 718 X267 `Zeze.Services.TestSubscribeSnapshotChanges.changedAddressWithdrawsPreviousEndpoint` · MODIFIED。分别单变主机和端口。同改两字段掩盖只比一项。新增changedHostAloneWithdrawsPreviousEndpoint、changedPortAloneWithdrawsPreviousEndpoint并保留组合输入。风险为限定首次快照路径。
+- 719 X271 `Zeze.Services.TestTid128CacheFuturePerName.testPerNameIsolation` · MODIFIED。提取Tid128TestAgent。两个文件重复同一批抽象方法桩。共享最小类型，每类保留独立实例、名称与未启动worker，异常恢复不串名。风险为网络生命周期仍归各自测试类。
 - 720 X220 `Zeze.Services.TestTid128CacheFutureSelfHeal.testNormalCompletedLastFutureStillAdaptive` · MODIFIED。观察实际下发数量。仅future换新无法识别固定最小值。按方法隔离名字，首次MIN，未消耗MAX时下次为MAX/2。风险为真实客户端worker不启动，保留手工完成。
 - 721 X257 `Zeze.Services.TestTidCacheFutureTcpSelfHeal.testTcpPoisonSelfHeal` · DELETED。撤销单轮重复。同一初始 NoSendAgent 首次分配失败并重建 future。TestTidCacheFutureTcpSelfHeal.testTcpPoisonSelfHealRepeatable 首轮及后两轮均核异常、替换与缓存身份。风险为旧方法过滤名失效。
+- 722 X066 `Zeze.Services.TestTimerCancelUnderLockDeadlock.testStopMustNotCancelPeriodTimerUnderBusinessLock` · MODIFIED。对齐DaemonTimer关闭实现。旧注释基于TimerFuture，固定等待及另起未回收线程漏检。定时器关门后直接验证分配锁可取，放行后限时取stop结果且检查drain确已完成。风险为白盒锁与定时器；虚拟线程防故障阻塞进程。
+- 723 X142 `Zeze.Services.TestTokenHandshakeInitiation.testConfiguredEncryptionActuallyHandshakes` · MODIFIED。握手后核对业务往返。只要求结果非空会漏掉无效业务应答。核对返回长度、首次业务消费计数及时间，恢复属性并传递关闭异常。风险为依赖当前长度契约。
+- 724 X144 `Zeze.Services.TestTokenHandshakeKeepsSubscriptions.ttlStartsAfterRandomGenerationAndOverflowDoesNotInsertAToken` · MODIFIED。明确观察随机完成前后的时钟刻度。固定50ms不能证明随机源被调用。等待墙钟实际跨刻度且有单调上限，核对生成完成标记、TTL差及溢出无插入。风险为生产直接读取墙钟，仍依赖系统时钟正常推进。
+- 725 X093 `Zeze.Services.TestTokenStoreConcurrencyAndBatchClean.testBatchCleanCursorHandlesAllBoundaries` · MODIFIED。每例恢复原目录属性并上报清理失败。无条件清属性影响后续实例，部分异常跳过释放。保留批边界及两种冷加载并发计数，AfterEach恢复，统一执行清理。风险为全局属性仍需ResourceLock。
+- 726 X093 `Zeze.Services.TestTokenStoreConcurrencyAndBatchClean.testReadLockAllowsConcurrentNewAndGetDuringClean` · MODIFIED。清理首批完成时同步前台或停机。线程启动并不保证发生交错，异常仅布尔值。读锁解锁前等待业务往返或stop写锁排队，确认首批10条删除后不续扫，Future传回后台异常。风险为仅实例启动前替换成带通知的真实读写锁，需确认JDK反射和停机持久化。
+- 727 X093 `Zeze.Services.TestTokenStoreConcurrencyAndBatchClean.testConcurrentColdLoadConsumeDoesNotReplay` · MODIFIED。每例恢复原目录属性并上报清理失败。无条件清属性影响后续实例，部分异常跳过释放。保留批边界及两种冷加载并发计数，AfterEach恢复，统一执行清理。风险为全局属性仍需ResourceLock。
+- 728 X093 `Zeze.Services.TestTokenStoreConcurrencyAndBatchClean.testBatchCleanYieldsToStopAndPreservesInterrupt` · MODIFIED。清理首批完成时同步前台或停机。线程启动并不保证发生交错，异常仅布尔值。读锁解锁前等待业务往返或stop写锁排队，确认首批10条删除后不续扫，Future传回后台异常。风险为仅实例启动前替换成带通知的真实读写锁，需确认JDK反射和停机持久化。
+- 729 N27 `Zeze.Services.TestUnobservedRaftLoadAcknowledgement.loadBeforeAnySubscriptionReceivesSuccess` · MODIFIED。复用类型化三节点夹具。反射另一个测试并替换端口易串扰且未查无副作用。新集群独立登录，确认上报前后观察表空，保留真实应答限时与成功码。风险为白盒表检查；保留子进程隔离。
+- 730 X208 `Zeze.Services.TestUploadFieldGuard.testMalformedMultipartRejectedWith400` · MODIFIED。分开两种表单错误并设期限。同步HTTP无上限，首行失败遮蔽第二行。missingFileFieldReturns400、textInsteadOfFileReturns400 各自检查状态和字段。风险为保留真实HTTP。
 - 731 B283 `Zeze.TestApplicationConstructionCleanup.laterComponentFailureReleasesDatabaseDirectory` · MODIFIED。核后期失败前提。未建库也能重开。TakeoverMode 失败且各目录存在 CURRENT，再重开。风险为依赖 RocksDB 格式标志。
 - 732 B283 `Zeze.TestApplicationConstructionCleanup.laterComponentFailureClosesEveryDatabaseAndPreservesCause` · MODIFIED。核后期失败前提。未建库也能重开。TakeoverMode 失败且各目录存在 CURRENT，再重开。风险为依赖 RocksDB 格式标志。
 - 733 A2 `Zeze.TestAtomicWriteSourceGuard.noRawWriteOutsideAllowlist` · MODIFIED。按 Java 调用语法及参数匹配。剥注释分号切句会吞掉字符串后的写入，整文件放行漏检新增调用。使用 javac parse 扫描候选源、按具体调用豁免；新增字符串注释、无空格追加反例。风险为仅语法，无别名和选项数据流分析；依赖 JDK 输出格式和耗时待验证。
@@ -635,15 +657,30 @@
 - 763 B297 `Zeze.TestRelationalDuplicateColumn.testDuplicateColumnNameFailFast` · MODIFIED。忽略列表间距。空格不影响字段定位。仍需列名和两条完整 ID 路径。风险为路径分隔符保留。
 - 764 B303 `Zeze.TestSchemasPublishPreservesReopenedTable.publishingKeepsTheReopenedTableAndItsBackup` · MERGED。同一发布助手按 CAS 冲突参数化。原入口仅转发布尔值。TestSchemasPublishPreservesReopenedTable.publishingKeepsTheReopenedTableAndItsBackup 核一次物理迁移及一或两次发布。风险为需验证两行发现。
 - 765 B303 `Zeze.TestSchemasPublishPreservesReopenedTable.publicationCasRetryKeepsTheReopenedTableAndItsBackup` · MERGED。同一发布助手按 CAS 冲突参数化。原入口仅转发布尔值。TestSchemasPublishPreservesReopenedTable.publishingKeepsTheReopenedTableAndItsBackup 核一次物理迁移及一或两次发布。风险为需验证两行发现。
+- 766 T000 `Zeze.Transaction.Collections.TestCollection2AssignDeepCopy.testPMap2AssignDeepCopy` · MODIFIED。共享双向隔离断言。动态容器只看身份和初值难发现后续共享。针对不同容器分别修改源和副本，保持类型号。风险为每种动态源独立构造。
+- 767 T000 `Zeze.Transaction.Collections.TestCollection2AssignDeepCopy.testPList2AssignDeepCopy` · MODIFIED。共享双向隔离断言。动态容器只看身份和初值难发现后续共享。针对不同容器分别修改源和副本，保持类型号。风险为每种动态源独立构造。
+- 768 T000 `Zeze.Transaction.Collections.TestCollection2AssignDeepCopy.testPSortedMap2AssignDeepCopy` · MODIFIED。共享双向隔离断言。动态容器只看身份和初值难发现后续共享。针对不同容器分别修改源和副本，保持类型号。风险为每种动态源独立构造。
+- 769 T000 `Zeze.Transaction.Collections.TestCollection2AssignDeepCopy.dynamicCollectionsAssignDeepCopyAndPreserveSpecialId` · MODIFIED。共享双向隔离断言。动态容器只看身份和初值难发现后续共享。针对不同容器分别修改源和副本，保持类型号。风险为每种动态源独立构造。
 - 771 T001 `Zeze.Transaction.Collections.TestListAppendLiveView.replaysOnlyTheAppendedBeanValues` · MODIFIED。核主从完整序列。仅末项正确不能排除首项损坏。两端均严格为7、7且增量耗尽。风险为保留活视图。
 - 772 T002 `Zeze.Transaction.Collections.TestListLogStructure.malformedOperationCombinationsAreRejected` · MODIFIED。约束格式错误及状态。RuntimeException 可接受空指针。两缓冲器逐字节样本均 ISE，目标仍为7，附十六进制诊断。风险为需核所有畸形样本异常分类。
+- 773 T003 `Zeze.Transaction.Collections.TestLogList2EncodeChangedIndex.testChangedIndexByIdentity` · MODIFIED。补从端逐槽回放。内部下标正确不能排除编码丢值或改错槽。非零17只到目标槽、别名仅首槽，失效引用不得影响从端。风险为保留身份过滤白盒。
+- 774 T003 `Zeze.Transaction.Collections.TestLogList2EncodeChangedIndex.testDuplicateElementKeepsFirstIndex` · MODIFIED。补从端逐槽回放。内部下标正确不能排除编码丢值或改错槽。非零17只到目标槽、别名仅首槽，失效引用不得影响从端。风险为保留身份过滤白盒。
+- 775 T003 `Zeze.Transaction.Collections.TestLogList2EncodeChangedIndex.testDeadBeanEntryRemoved` · MODIFIED。补从端逐槽回放。内部下标正确不能排除编码丢值或改错槽。非零17只到目标槽、别名仅首槽，失效引用不得影响从端。风险为保留身份过滤白盒。
+- 776 T003 `Zeze.Transaction.Collections.TestLogList2EncodeChangedIndex.testNullAndDifferentBeanTypeAreRemoved` · MODIFIED。补从端逐槽回放。内部下标正确不能排除编码丢值或改错槽。非零17只到目标槽、别名仅首槽，失效引用不得影响从端。风险为保留身份过滤白盒。
+- 777 T003 `Zeze.Transaction.Collections.TestLogList2EncodeChangedIndex.testNestedClearDropsParentAddedIdentities` · MODIFIED。提取nestedClear。重复保存点准备有偏移风险。分别验证纯清空、清后新增身份及操作顺序。风险为白盒身份用于防滞留。
+- 778 T003 `Zeze.Transaction.Collections.TestLogList2EncodeChangedIndex.testNestedClearKeepsOnlySubsequentAddedIdentities` · MODIFIED。提取nestedClear。重复保存点准备有偏移风险。分别验证纯清空、清后新增身份及操作顺序。风险为白盒身份用于防滞留。
 - 779 T004 `Zeze.Transaction.Collections.TestLogMap2PayloadBoundary.sourcePayloadCannotCommitOrBeginSavepoint` · MODIFIED。核两个公开负向 API 和内容。仅查 commit 和条数漏掉 beginSavepoint 及错误值。有序/无序各核无零参入口、非事务日志且恢复键1值73。风险为反射仅查公开签名。
 - 782 T007 `Zeze.Transaction.Collections.TestLogSortedMap2PayloadBoundary.sourcePayloadCannotCommitOrBeginSavepoint` · MODIFIED。核两个公开负向 API 和内容。仅查 commit 和条数漏掉 beginSavepoint 及错误值。有序/无序各核无零参入口、非事务日志且恢复键1值73。风险为反射仅查公开签名。
 - 783 T009 `Zeze.Transaction.Collections.TestMapSetIteratorRemoveFailFast.testPMapStaleEntryRemoveThrows` · MODIFIED。按迭代实际返回值验证。无序容器首项依后端变化。正常删除实际键、陈旧移除失败且不改剩余大小。风险为有序用例另保留。
 - 784 T009 `Zeze.Transaction.Collections.TestMapSetIteratorRemoveFailFast.testPMapLiveEntryRemoveStillWorks` · MODIFIED。按迭代实际返回值验证。无序容器首项依后端变化。正常删除实际键、陈旧移除失败且不改剩余大小。风险为有序用例另保留。
+- 785 T010 `Zeze.Transaction.Collections.TestMapValueKeyOwnership.transientMapsPreserveManagedValueKey` · MODIFIED。按绑定时点共用夹具。两映射重复准备且挂接前别名场景未查父身份。保留两种容器、普通和redo挂接，核owner父身份及日志键1。风险为内部路由依据必要白盒。
+- 786 T010 `Zeze.Transaction.Collections.TestMapValueKeyOwnership.transientSortedMapsPreserveManagedValueKey` · MODIFIED。按绑定时点共用夹具。两映射重复准备且挂接前别名场景未查父身份。保留两种容器、普通和redo挂接，核owner父身份及日志键1。风险为内部路由依据必要白盒。
+- 787 T010 `Zeze.Transaction.Collections.TestMapValueKeyOwnership.mapAttachmentBindsTheActualOwnerKey` · MODIFIED。按绑定时点共用夹具。两映射重复准备且挂接前别名场景未查父身份。保留两种容器、普通和redo挂接，核owner父身份及日志键1。风险为内部路由依据必要白盒。
+- 788 T010 `Zeze.Transaction.Collections.TestMapValueKeyOwnership.sortedMapAttachmentBindsTheActualOwnerKey` · MODIFIED。按绑定时点共用夹具。两映射重复准备且挂接前别名场景未查父身份。保留两种容器、普通和redo挂接，核owner父身份及日志键1。风险为内部路由依据必要白盒。
 - 789 T011 `Zeze.Transaction.Collections.TestRejectedWriteKeepsInputBeanUnmanaged.rejectedListAddKeepsBeanReusable` · MODIFIED。限定拒写原因与原容器。异常大类及未检查 map 后续复用。事务外 ISE、容器为空、输入仍可挂接。风险为模拟 root 仅用于事务外。
 - 790 T011 `Zeze.Transaction.Collections.TestRejectedWriteKeepsInputBeanUnmanaged.rejectedMapPutKeepsValueUnmanaged` · MODIFIED。限定拒写原因与原容器。异常大类及未检查 map 后续复用。事务外 ISE、容器为空、输入仍可挂接。风险为模拟 root 仅用于事务外。
 - 791 T011 `Zeze.Transaction.Collections.TestRejectedWriteKeepsInputBeanUnmanaged.rejectedAddAllLeavesNoPartiallyAttachedItems` · MODIFIED。区分事务外拒绝与事务内终止。Transaction.whileRedo 明示最终回滚保留所有权，已托管后项经 throwAbort，不能要求前项未托管。事务外仍要求前项不受污染，TestPList2AttachOrder.testOutOfBoundsCheckedBeforeAttach 另验已托管尾项中止且表中列表未增长。风险为历史 277e6e501 变更契约，最终回滚对象不复用。
+- 792 B305 `Zeze.Transaction.JdbcDatabaseContract.oversizedWriteKeyIsRejectedBeforePersistence` · MODIFIED。去消息依赖并提交检查。回滚会抹掉错误的先写后抛。三后端超限键须抛参数异常，随后提交仍为空表。风险为需独立 JDBC 库。
 - 793 S01 `Zeze.Transaction.TestAchillesHeelDaemonReleaseRange.testReleaseOutOfRangePoisonPacket` · MODIFIED。以新上报和巡检替代固定等待。线程存活不代表能继续处理。保留五越界和合法包，按注册地址发包，要求新上报、完整巡检、无错误释放。风险为无法证明逐包处理，UDP 调度待验证。
 - 794 S02 `Zeze.Transaction.TestAchillesHeelDaemonReleaseRange.testProcessDaemonKeepAliveFailureDoesNotBlockStartRelease` · MODIFIED。异步确认注销。同步等待无人 ACK 消耗整个超时。正常注销回复匹配 ACK 并收取停止结果，finally 恢复属性。风险为无 ACK 重发由独立 S05 保留。
 - 795 T017 `Zeze.Transaction.TestAddTableAtomicity.testDuplicateNameLeavesNoPhantomEntry` · MODIFIED。检查双索引代替英文短语。冲突输入已区分名称与ID。拒绝后两个索引及TableKey原映射不受污染。风险为保留全局表映射证据。
@@ -654,6 +691,13 @@
 - 800 T020 `Zeze.Transaction.TestApplicationRestartContract.testFreshStartStillWorks` · MERGED。合并同实例两阶段。首启前提、配置与启动结果相同。TestApplicationRestartContract.testRestartRejectedAfterStop 首启 isStart 后确认 eStopped，再拒绝重启。风险为首次启动失败会中断后续阶段。
 - 801 T020 `Zeze.Transaction.TestApplicationRestartContract.testRestartRejectedAfterStop` · MERGED。合并同实例两阶段。首启前提、配置与启动结果相同。TestApplicationRestartContract.testRestartRejectedAfterStop 首启 isStart 后确认 eStopped，再拒绝重启。风险为首次启动失败会中断后续阶段。
 - 802 T020 `Zeze.Transaction.TestApplicationRestartContract.testInterruptedLifecycleRejected` · MODIFIED。保留状态注入并检查拒绝无副作用。start 整段持锁，异线程重入会等到启动结束。拒绝后仍为 eStarting，不允许先内部停止。风险为白盒模拟生命周期中断。
+- 803 T021 `Zeze.Transaction.TestBeanKeyFieldDecode.readsLegacyValuesAndNativeMapDeltaWithStableKeyEncoding` · MODIFIED。按表、集合增量、Rocks日志拆验证。互不相同的金样和日志身份混在单段。具名助手共用Key，保留逐字节、替换身份和类型号。风险为保留协议白盒。
+- 804 T021 `Zeze.Transaction.TestBeanKeyFieldDecode.beanKeyFactoryReadsNestedKeyIntoNewObject` · MODIFIED。连续两次使用真实键工厂。无关对象未参与工厂调用，不会检出复用污染。先解旧键，再解显式或缺省键，原值不变。风险为工厂对象隔离待验证。
+- 805 T021 `Zeze.Transaction.TestBeanKeyFieldDecode.omittedNestedKeyIsCreatedWithWireDefaults` · MODIFIED。连续两次使用真实键工厂。无关对象未参与工厂调用，不会检出复用污染。先解旧键，再解显式或缺省键，原值不变。风险为工厂对象隔离待验证。
+- 806 T025 `Zeze.Transaction.TestBegin.testRollback` · MODIFIED。合用事务初始化和子层写入。各自重复准备，未覆盖子提交后父回滚。保持0→1→2和各层读值，补parentRollbackDiscardsCommittedChild核0。风险为外层commit仅保留日志；最终发布由perform另测。
+- 807 T025 `Zeze.Transaction.TestBegin.testCommit` · MODIFIED。合用事务初始化和子层写入。各自重复准备，未覆盖子提交后父回滚。保持0→1→2和各层读值，补parentRollbackDiscardsCommittedChild核0。风险为外层commit仅保留日志；最终发布由perform另测。
+- 808 T025 `Zeze.Transaction.TestBegin.testNestRollback` · MODIFIED。合用事务初始化和子层写入。各自重复准备，未覆盖子提交后父回滚。保持0→1→2和各层读值，补parentRollbackDiscardsCommittedChild核0。风险为外层commit仅保留日志；最终发布由perform另测。
+- 809 T025 `Zeze.Transaction.TestBegin.testNestCommit` · MODIFIED。合用事务初始化和子层写入。各自重复准备，未覆盖子提交后父回滚。保持0→1→2和各层读值，补parentRollbackDiscardsCommittedChild核0。风险为外层commit仅保留日志；最终发布由perform另测。
 - 810 T028 `Zeze.Transaction.TestChangeListener.testAllType` · MODIFIED。独立 Memory 应用并先注册再写入。共享监听污染且标量从结果取值漏报错误日志。保留逐字段通知检查，新增布尔翻转、完整增量回放、回调错误传回、Put/Edit/Remove 次数与类型。风险为待核编码中集合迭代顺序及空变更通知。
 - 811 T030 `Zeze.Transaction.TestChangesRecord.applyRejectsMalformedInputsAndInvalidTargets` · MODIFIED。错误后核目标内容。只抛异常仍可能先改目标。非法根数、空输入和未知类型各自保留值73。风险为空输入按 ensureRead ISE。
 - 812 T031 `Zeze.Transaction.TestCheckpoint.testModeTable` · MODIFIED。覆盖旧值并核落库值。旧库有残留时非空不能证明更新。先写不同旧值并刷盘，交错三事务后读取三键 222、444、333 和未改键 -1。风险为仍沿用 demo 当前配置。
@@ -670,11 +714,17 @@
 - 824 T039 `Zeze.Transaction.TestCollectionChangeCapture.untrackedCollectionsPreserveNestedRollbackAndCommit` · MODIFIED。去除无效下转型调用。0a2fe27af 改变无跟踪日志类型，强行传给增量转换并非正常路径。继续检查 hasDelta=false、子回滚、提交及新事务读回。风险为不保证非法调用的 CCE。
 - 825 T039 `Zeze.Transaction.TestCollectionChangeCapture.rolledBackUntrackedLogsDoNotNotifyWhileCommitListener` · MODIFIED。补后续正事件。零通知可能因为根本没注册。下一事务有效改动恰一次回调。风险为晚注册仅框架边界。
 - 826 T039 `Zeze.Transaction.TestCollectionChangeCapture.existingBeanFieldEditDoesNotCreateCollectionTransactionState` · MODIFIED。核提交后字段。未生成集合日志也可能源于未写入。独立事务核原位值9。风险为保留无集合状态判据。
+- 827 T040 `Zeze.Transaction.TestCollectionDecodeCapacity.listValueRejectsTruncatedHugeCount` · MODIFIED。缓冲器参数化。首种解码失败会遮蔽第二种。保留五种容器独立入口、原巨大数量和OOM保护；双缓冲单独报告。风险为运行需参数化发现，合法65537条不变。
+- 828 T040 `Zeze.Transaction.TestCollectionDecodeCapacity.listBeanRejectsTruncatedHugeCount` · MODIFIED。缓冲器参数化。首种解码失败会遮蔽第二种。保留五种容器独立入口、原巨大数量和OOM保护；双缓冲单独报告。风险为运行需参数化发现，合法65537条不变。
+- 829 T040 `Zeze.Transaction.TestCollectionDecodeCapacity.setRejectsTruncatedHugeCount` · MODIFIED。缓冲器参数化。首种解码失败会遮蔽第二种。保留五种容器独立入口、原巨大数量和OOM保护；双缓冲单独报告。风险为运行需参数化发现，合法65537条不变。
+- 830 T040 `Zeze.Transaction.TestCollectionDecodeCapacity.mapValueRejectsTruncatedHugeCount` · MODIFIED。缓冲器参数化。首种解码失败会遮蔽第二种。保留五种容器独立入口、原巨大数量和OOM保护；双缓冲单独报告。风险为运行需参数化发现，合法65537条不变。
+- 831 T040 `Zeze.Transaction.TestCollectionDecodeCapacity.mapBeanRejectsTruncatedHugeCount` · MODIFIED。缓冲器参数化。首种解码失败会遮蔽第二种。保留五种容器独立入口、原巨大数量和OOM保护；双缓冲单独报告。风险为运行需参数化发现，合法65537条不变。
 - 832 T042 `Zeze.Transaction.TestCommitPathSalvage.testImmediatelySalvageSavesDataAfterCollectionFailure` · MODIFIED。证实采集故障。没有触发监听器也可写入 20。记录一次实际采集异常后核独立后台值。风险为人工提交模拟故障，真实致命路由另验。
 - 833 T042 `Zeze.Transaction.TestCommitPathSalvage.testCommitAndFlushWithListener` · MODIFIED。移除恒 null 判据。runManualCommit 正常返回固定 null。改为 void，保留逐模式提交和读库。风险为仍需各模式实测。
 - 834 T042 `Zeze.Transaction.TestCommitPathSalvage.test03ChainedFailSalvagesExistingDirtySet` · MODIFIED。保留首笔独有修改。同键覆盖会掩盖第一笔脏集丢失。初次另写键 2 为 21，二次只替换键 1，确认两次故障和两键最终落库。风险为人工提交模拟故障。
 - 835 T042 `Zeze.Transaction.TestCommitPathSalvage.test04ImmediatelySalvageFlushSavesData` · MODIFIED。确认编码故障发生。直接写入成功也可通过。检查一次性毒化已消耗且后台读到 20。风险为真实故障回归会进入 halt。
 - 836 T044 `Zeze.Transaction.TestConcurrentStartServer.testConcurrentStartServer` · MODIFIED。三节点同屏障启动。打印异常且无界 join，清理可短路。三轮三ID共享库，直接并行启动Application和同模式表，避开demo.App固定HTTP端口，限时核eStarted及ID，逐个关闭。风险为真实后端超时及关闭需复验。
+- 837 T045 `Zeze.Transaction.TestConflict.testConflictAdd` · MODIFIED。加入强制交错并逐笔核码。仅末值无法定位失败批次且异步get无界。首读间隔插入提交后核2，保留10×200笔再核2002，finally清键。风险为共享demo应用及真实后端待验证。
 - 838 S04 `Zeze.Transaction.TestDaemonShutdownKeepsUnregistered.reportsActualActivityAndKeepsTheWholeProtectedBudget` · MODIFIED。按活动值等上报。跳过一次无法容忍排队旧包。总期限内等待目标活动并保留两周期判据。风险为UDP 调度待验证。
 - 839 S05 `Zeze.Transaction.TestDaemonShutdownKeepsUnregistered.shutdownRetriesUnregisterWhileLocalChecksAreBlocked` · MODIFIED。传回保活阻塞结果。守护线程 catch 可能吞断言。重发前仍阻塞且放行后正常完成。风险为保留丢首个 ACK 和真实重发。
 - 840 S04 `Zeze.Transaction.TestDaemonShutdownKeepsUnregistered.reportsBothShardsWhileLocalCheckWaitsForAgentLock` · MODIFIED。校验分片范围。位移会把越界分片映射为合法位。0 和 1 以外分片直接失败，保留持锁巡检。风险为锁用于真实阻塞。
@@ -703,6 +753,7 @@
 - 865 T055 `Zeze.Transaction.TestDynamicBeanCollect.testCollectDynamicFieldLogOnly` · MODIFIED。回放 CollOne。非空日志可能无可用载荷。独立跟随者应用至流末且值为123。风险为需核增量格式。
 - 866 S13 `Zeze.Transaction.TestDynamicListIncrementalApply.restoresQuantityUsingItsFieldFactory` · MERGED。同进程分段回放。598d1e6c4 已移除 LogRegistry，独立冷注册前提不再适用，仍保持基础回放先于嵌套操作。TestDynamicListIncrementalApply.restoresNestedAndGTableChanges 独立副本回放 2 条后从头回放 4 条，均验类型 7、数量 42，保留跨进程运行时类型。风险为后段复用进程，需验证无初始化顺序差异。
 - 867 S13 `Zeze.Transaction.TestDynamicListIncrementalApply.restoresNestedAndGTableChanges` · MERGED。同进程分段回放。598d1e6c4 已移除 LogRegistry，独立冷注册前提不再适用，仍保持基础回放先于嵌套操作。TestDynamicListIncrementalApply.restoresNestedAndGTableChanges 独立副本回放 2 条后从头回放 4 条，均验类型 7、数量 42，保留跨进程运行时类型。风险为后段复用进程，需验证无初始化顺序差异。
+- 868 T058 `Zeze.Transaction.TestDynamicTableOpenCleanup.cleanupFailurePreservesOpenFailureAndRemovesRegistration` · MODIFIED。核清理异常身份并finally关库。只验数量会漏错误次因且失败漏关。原始open原因与close次因均按身份匹配。风险为保留Rocks实际关闭。
 - 871 T060 `Zeze.Transaction.TestDynamoDbSchemaTableReadiness.schemaTableBeingCreatedByAnotherInstanceCanBeReadImmediately` · MODIFIED。模拟连续创建中。第一次即 ACTIVE 漏掉仅轮询一次。他人建表先返回两次 CREATING 再 ACTIVE，提前访问抛错。风险为生产等待两次500ms，未调整超时。
 - 872 T061 `Zeze.Transaction.TestFinalActionsIsolation.testThrowingLogActionNotSwallowCommitCallbacks` · MODIFIED。分别记录抛错、后继、终局动作。合计2掩盖单项重复与遗漏。成功与回滚各自三种动作恰一次并核返回码。风险为保留故意抛错。
 - 873 T061 `Zeze.Transaction.TestFinalActionsIsolation.testThrowingLogActionNotSwallowRollbackCallbacks` · MODIFIED。分别记录抛错、后继、终局动作。合计2掩盖单项重复与遗漏。成功与回滚各自三种动作恰一次并核返回码。风险为保留故意抛错。
@@ -718,6 +769,11 @@
 - 883 D10 `Zeze.Transaction.TestFormalCheckpoint.hardCrashAndRestartRetainOnlyTheCommittedBackend` · MODIFIED。跨平台分15个参数化场景。Windows硬编码及单循环首错遮蔽。复用ForkedJvmExtension.classpath；仍独立崩溃73与同目录重开双键核对。风险为30进程未减，私有启动器不支持该协议，integration待验证。
 - 884 T068 `Zeze.Transaction.TestFormalLockProtocol.testEqualTableKeysShareOneLiveLock` · MODIFIED。去掉锁公平策略约束。Lockey 未声明非公平为外部契约。相同活键共享锁与键全序保留。风险为公平性另作性能评估。
 - 885 T068 `Zeze.Transaction.TestFormalLockProtocol.testCopyUnderRecordLockFallsBackWhileTransactionWaits` · MODIFIED。由写者限时等待 Record。非抢占断言无法解除真实锁环。仍核写者持 Lockey 排队及复制立即返回 null，写者超时主动释放写锁并经 Future 报错。风险为依赖 Record 自身为 fairLock。
+- 886 T070 `Zeze.Transaction.TestFullValueDecode.beanDecodeClearsOmittedFieldsAndNestedValues` · MODIFIED。统一旧载荷解码及耗尽检查。内容相同也可能漏消费末尾。Bean和Data都验完整消费；保留各自集合、子对象、scratch和共享键判据。风险为两载体可变接口不同故不强行合并构造。
+- 887 T070 `Zeze.Transaction.TestFullValueDecode.dataDecodeClearsOmittedFieldsAndNestedValues` · MODIFIED。统一旧载荷解码及耗尽检查。内容相同也可能漏消费末尾。Bean和Data都验完整消费；保留各自集合、子对象、scratch和共享键判据。风险为两载体可变接口不同故不强行合并构造。
+- 888 T070 `Zeze.Transaction.TestFullValueDecode.omittedBeanDecodesWireDefaultsInPlace` · MODIFIED。统一旧载荷解码及耗尽检查。内容相同也可能漏消费末尾。Bean和Data都验完整消费；保留各自集合、子对象、scratch和共享键判据。风险为两载体可变接口不同故不强行合并构造。
+- 889 T070 `Zeze.Transaction.TestFullValueDecode.omittedDataBeanDecodesWireDefaultsInPlace` · MODIFIED。统一旧载荷解码及耗尽检查。内容相同也可能漏消费末尾。Bean和Data都验完整消费；保留各自集合、子对象、scratch和共享键判据。风险为两载体可变接口不同故不强行合并构造。
+- 890 T091 `Zeze.Transaction.TestGeneratedBeanCopy.copiesTransactionViewAndCanAttachAfterRollback` · MODIFIED。隔离回退副本和动态保存点。共用源键令后段依赖回退结果。副本使用1与2，动态重做独立键3，保留两次刷库金样。风险为同一应用内键隔离。
 - 891 T093 `Zeze.Transaction.TestGlobal.test2App` · MODIFIED。双端屏障起步并限时汇集。异常打印后仍可能以部分计数误绿，启动失败泄漏应用。保留每端2000次窗口100，逐笔仅允许成功或中止，双方有进展且双读一致，分别回收。风险为若 Global 禁止期持续到校验，需验证真实可读时点。
 - 892 T095 `Zeze.Transaction.TestGlobalAgentLateInitialization.loginResponseAfterDaemonDetachedStillUpdatesConfig` · MODIFIED。更名initializeWithoutDaemonUpdatesTimeouts。无daemon的initialize并未经过拆离。保留300/100配置传播。风险为不主张覆盖真实迟到响应。
 - 893 T096 `Zeze.Transaction.TestGlobalAgentSetActiveTimeNoDaemon.testSetActiveTimeWithoutDaemonDoesNotThrow` · MODIFIED。去掉自身比较。原来 setActiveTime 空实现仍绿。无守护线程时写入区别于初始值的固定时间并读回。风险为仅覆盖 daemon 缺席路径。
@@ -736,6 +792,8 @@
 - 906 T071 `Zeze.Transaction.TestGTable.testGTableRowCol` · MODIFIED。坐标非对称读回。仅比较相同键集合会漏行列互换。检查每笔事务码及 (3,1)=31、(1,3)=13。风险为共享应用，先清理目标键。
 - 907 T073 `Zeze.Transaction.TestGTableBeanDimensionRejected.testBeanKeyDimensionsStillLegal` · DELETED。删除重复合法构造。相同 Key、AutoKey、BValue 和 Integer 两组合法构造。TestMetaFactoryBeanRejected.testGTableBeanKeyDimensionsNotIntercepted 构造两表并读写，两维拒绝负例保留。风险为接收方先查工厂，非冷启动承诺。
 - 908 T075 `Zeze.Transaction.TestGTableColumnKeyIteratorNoKeyRewrite.columnKeyIterationLeavesValueMapKeyUntouched` · MODIFIED。按无序列键收集。首项10无保证。每次访问核 mapKey=20，排序后核完整两键。风险为保留共享对象副作用探针。
+- 910 T077 `Zeze.Transaction.TestGTableDecimal.testFactoryAcceptsDecimal` · MODIFIED。具名分组检验工厂返回。只看无异常漏null且首错遮蔽。九种元数据工厂各自必须非空。风险为保留不同容器泛型入口。
+- 911 T077 `Zeze.Transaction.TestGTableDecimal.testCodecRoundTrip` · MODIFIED。用BigDecimal.equals核值和scale。compareTo和scale与equals重复。保留负尺度、带尾零及大数输入与逐值诊断。风险为无减少向量。
 - 912 T079 `Zeze.Transaction.TestGTableDynamicBinaryCompatibility.unknownDynamicTablesCanBeSkippedByOlderSchema` · MODIFIED。核对两种列值。旧读者跳过空编码也会通过。同一载荷按新模式解出17和29并耗尽。风险为双模式解码待验证。
 - 913 T079 `Zeze.Transaction.TestGTableDynamicBinaryCompatibility.legacyBeanTaggedDynamicRowRemainsReadable` · MODIFIED。固定旧 BEAN 字节向量。现编码器与解码器同步漂移会漏检。从历史类型号和标签解出47并耗尽。风险为手算向量待验证。
 - 914 T080 `Zeze.Transaction.TestGTableDynamicGen.testGeneratedFactoryInstantiates` · MERGED。合并生成工厂初始化。读写使用相同空 BValue，原初始化独有 gTable4。TestGTableDynamicGen.testGeneratedGTablePutGetDynamic 同时核两字段和动态 Bean1 读回。风险为初始化失败会阻断读写。
@@ -743,6 +801,12 @@
 - 916 T082 `Zeze.Transaction.TestGTableJsonFactoryInit.testConcurrentFirstParseGTable2` · MODIFIED。以同步屏障启动全部解析。原门闩未等线程就绪，惰性模式无限自旋。五线程就绪再放行，限时获取全部值和异常，限时收池。风险为调度仍由 JVM 决定，保留发布机制守卫。
 - 917 T082 `Zeze.Transaction.TestGTableJsonFactoryInit.testConcurrentFirstParseGTable1` · MODIFIED。以同步屏障启动全部解析。原门闩未等线程就绪，惰性模式无限自旋。五线程就绪再放行，限时获取全部值和异常，限时收池。风险为调度仍由 JVM 决定，保留发布机制守卫。
 - 919 T082 `Zeze.Transaction.TestGTableJsonFactoryInit.testPartialInitStateMustNotBreakParse` · DELETED。删除无效半初始化反射。当前 final 字段使方法直接返回，反射还会污染共享工厂。TestGTableJsonFactoryInit.testFieldsAreFinalLockingInSafePublication 及 testConcurrentFirstParseGTable1、testConcurrentFirstParseGTable2。风险为改回惰性初始化须重设确定性交错。
+- 920 T084 `Zeze.Transaction.TestGTableNonBuiltinKeyJson.testGTable1BinaryValueRoundTrip` · MODIFIED。比较Binary逻辑窗口。直接数组可能含额外容量或偏移。按Binary值比对4/5/6。风险为依赖Binary.equals契约。
+- 921 T084 `Zeze.Transaction.TestGTableNonBuiltinKeyJson.testGTableJsonLeadingWhitespaceNullRowAndEmptyOrNull` · MODIFIED。抽取两载体非对象输入集。两份独立向量易漂移。保留不同解码器、预置旧格、空白及混合有效格。风险为类型与值不同故分开调用。
+- 922 T085 `Zeze.Transaction.TestGTableRecreatedRowView.cachedRowReadsTheRecreatedRow` · MODIFIED。共享初次建行并缓存旧视图。重复初始化分散关键旧视图前提。仍分别原行重建读写删除及整表清空后清行。风险为重建方式和值按场景保留。
+- 923 T085 `Zeze.Transaction.TestGTableRecreatedRowView.cachedRowWritesIntoTheRecreatedRow` · MODIFIED。共享初次建行并缓存旧视图。重复初始化分散关键旧视图前提。仍分别原行重建读写删除及整表清空后清行。风险为重建方式和值按场景保留。
+- 924 T085 `Zeze.Transaction.TestGTableRecreatedRowView.cachedRowRemovesFromTheRecreatedRow` · MODIFIED。共享初次建行并缓存旧视图。重复初始化分散关键旧视图前提。仍分别原行重建读写删除及整表清空后清行。风险为重建方式和值按场景保留。
+- 925 T085 `Zeze.Transaction.TestGTableRecreatedRowView.cachedRowClearsTheRecreatedRow` · MODIFIED。共享初次建行并缓存旧视图。重复初始化分散关键旧视图前提。仍分别原行重建读写删除及整表清空后清行。风险为重建方式和值按场景保留。
 - 927 T087 `Zeze.Transaction.TestGTableSelfAssignKeepsData.testGTable2SelfAssignKeepsData` · MODIFIED。验证每项引用与内容。仅行数或非空行漏掉换位。GTable2 和 BeanMap2 分别核两键原引用与11、22。风险为自赋值不更换引用。
 - 928 T087 `Zeze.Transaction.TestGTableSelfAssignKeepsData.testBeanMap2SelfAssignKeepsData` · MODIFIED。验证每项引用与内容。仅行数或非空行漏掉换位。GTable2 和 BeanMap2 分别核两键原引用与11、22。风险为自赋值不更换引用。
 - 929 T089 `Zeze.Transaction.TestGTableTransactionReplay.newRowsRemovedRowsAndExistingRowCellsReplayForBothGTableFamilies` · MODIFIED。先注册分表验收。seed 后注册不符合契约，合计两次会掩盖单表重复。两表跳过初始化 Put，各自完成一次完整根回放及引用检查。风险为需核两类嵌套 delta。
@@ -755,6 +819,7 @@
 - 936 T101 `Zeze.Transaction.TestKvKeyLengthPagedWalk.testFindReplaceRemove` · MODIFIED。预置历史键并关闭事务。删除不存在记录不验证数据改变。先读到42，拒绝替换且提交删除后查无。风险为依赖Memory底层事务夹具。
 - 937 T102 `Zeze.Transaction.TestLegacyLongKeyReadableRemovable.legacyLongKeyRemainsAccessibleForReadAndDelete` · MODIFIED。核对历史键编码长度。901载荷有两字节前缀。明确903字节读删成功及新写拒绝。风险为精确+1由TableX覆盖。
 - 938 X05 `Zeze.Transaction.TestListenerCollectionFailureAfterApply.assertionAfterApplyUsesFatalSave` · MODIFIED。见证致命保存。直接同码 halt 也能通过原判据。应用修改后须在 fatalStopping 下编码同一脏行，强杀有界。风险为仅证明尝试编码，不能证明持久化。
+- 939 T103 `Zeze.Transaction.TestListIteratorFailFast.testManagedPathFailFast` · MODIFIED。复用独立Memory应用夹具。托管操作与提交码不依赖主库落盘。保留真实受管集合、失败或返回码及最终内容，免建主库Rocks。风险为本地缓存仍真实启动。
 - 940 T104 `Zeze.Transaction.TestLock.test` · MODIFIED。跟踪真正入集合的弱键。旧弱引用为未入集合的等值对象，睡眠吞中断。ReferenceQueue 观察实际弱键，按等值查询清理并验 size。风险为仍依赖 JVM 允许回收。
 - 941 T104 `Zeze.Transaction.TestLock.test1` · MODIFIED。按身份比较 Lockey。值相等的不同锁会破坏互斥。同 TableKey 两次 get 必须同实例，异键独立。风险为旧名选择器需更新。
 - 942 T104 `Zeze.Transaction.TestLock.testRwlock` · DELETED。移除 JDK 读锁示例。读锁一次加解锁无 Zeze 调用且无断言。无项目契约无需承接，TestLock.testEqualTableKeysShareLock 另守锁池。风险为仅失去 JDK 示例。
@@ -765,6 +830,8 @@
 - 947 T109 `Zeze.Transaction.TestMap2ChangeLifecycle.nestedWritesFieldOnlyAndMixedChangesReplay` · MODIFIED。先注册再按阶段启用。seed 后注册，回调错误仅见计数，等价字节可同错。显式回传原异常；两序分别回放普通及有序表字段7与新增20，陈旧路径跳过准备替换。风险为依赖真实收集日志和保存点。
 - 948 T109 `Zeze.Transaction.TestMap2ChangeLifecycle.collectionOrderKeepsOneCanonicalPayload` · MODIFIED。先注册再按阶段启用。seed 后注册，回调错误仅见计数，等价字节可同错。显式回传原异常；两序分别回放普通及有序表字段7与新增20，陈旧路径跳过准备替换。风险为依赖真实收集日志和保存点。
 - 949 T109 `Zeze.Transaction.TestMap2ChangeLifecycle.staleOnlyTransactionKeepsTheSourceRecordAndEmitsNoValueEdits` · MODIFIED。先注册再按阶段启用。seed 后注册，回调错误仅见计数，等价字节可同错。显式回传原异常；两序分别回放普通及有序表字段7与新增20，陈旧路径跳过准备替换。风险为依赖真实收集日志和保存点。
+- 950 T110 `Zeze.Transaction.TestMap2DecodeOwnership.mapApplyDeltaLeavesSourceBorrowedContainersUntouchedAndRejectsTruncatedStream` · MODIFIED。共用从端完整及截断回放。只看键集合漏值被覆盖且普通映射未查耗尽。回放耗尽，截断拒绝且keep身份和值99不变，原载荷重编码一致。风险为增强后的截断原子性待验证。
+- 951 T110 `Zeze.Transaction.TestMap2DecodeOwnership.sortedMapApplyDeltaLeavesSourceBorrowedContainersUntouchedAndRejectsTruncatedStream` · MODIFIED。共用从端完整及截断回放。只看键集合漏值被覆盖且普通映射未查耗尽。回放耗尽，截断拒绝且keep身份和值99不变，原载荷重编码一致。风险为增强后的截断原子性待验证。
 - 952 T112 `Zeze.Transaction.TestMap2UpsertProjection.mapProjectionDeliversUpdatesOnceAndExcludesStaleAndRemovedValues` · MODIFIED。确认 tombstone 键存在。get 返回 null 也可能为缺项。普通和有序路径先核包含再判 null。风险为依赖 tombstone 语义。
 - 957 T114 `Zeze.Transaction.TestMemoryDbStaticLock.testOperatesGuardedByStaticLock` · MODIFIED。检查真实排队。固定负向等待不能证明已竞争且失败可能漏解锁。读写均确认指定线程进入静态锁队列，finally 释放后收取结果。风险为白盒仅用于跨实例共享锁与 clear 互斥。
 - 958 T114 `Zeze.Transaction.TestMemoryDbStaticLock.testConcurrentVersionCasExactlyOneWinner` · MODIFIED。逐键验证 CAS。只验总数会让双赢与零赢互抵。复用两工作线程，200 轮逐 32 键验证一胜及版本递增，独立键前缀。风险为保留并发轮次，静态分区只做键隔离。
@@ -773,12 +840,19 @@
 - 961 T117 `Zeze.Transaction.TestMemorySize.testMemorySize` · MODIFIED。逐次核事务。原四笔忽略返回值且删除误名 Insert。检查每次提交成功后缓存 0→1→2→1→0。风险为仍依赖专用内存表初始为空。
 - 962 T117 `Zeze.Transaction.TestMemorySize.testMemoryRollback` · MERGED。保留无预读缺键行。原矩阵 8L 已预读，不能直接替代 9L。TestMemorySize.testMemoryCache 先删除 9L 后直接 getOrAdd，核回滚码 1 和大小不变。风险为冷行失败会阻断后续矩阵。
 - 963 T117 `Zeze.Transaction.TestMemorySize.testMemoryCache` · MODIFIED。命名操作标志。位运算难定位组合失败。保留 64 组的回滚、二读、修改和删除，报出 case。风险为保持原操作顺序。
+- 964 T118 `Zeze.Transaction.TestMemoryTableSize.testLocalStorageAndDirectoryLifetime` · MODIFIED。独立逐出重载验证。本地库绑定、事务回退和逐出状态混合定位困难。保留真实启停、同键异值、动态表移除及目录回收。风险为逐出需接触内部缓存。
 - 965 T121 `Zeze.Transaction.TestMergeChangedAfterEncode.encodingBeforeListenerViewKeepsBothConsumersComplete` · MODIFIED。先注册并清空每轮容器。重复投影若无输出可沿用首轮旧值。逐轮核普通及有序表42，保留两种顺序及编码稳定与回放。风险为保留监听完成计数。
 - 966 T121 `Zeze.Transaction.TestMergeChangedAfterEncode.listenerViewBeforeEncodingKeepsBothConsumersComplete` · MODIFIED。先注册并清空每轮容器。重复投影若无输出可沿用首轮旧值。逐轮核普通及有序表42，保留两种顺序及编码稳定与回放。风险为保留监听完成计数。
+- 967 T122 `Zeze.Transaction.TestMetaFactoryBeanRejected.testList1Set1RejectBeanValue` · MODIFIED。按具名类型组执行工厂矩阵。同方法首错会遮蔽后续类型；泛型组合不宜改反射。每个非法工厂均单独要求IAE，合法工厂逐项非空，保留抽象类型自定义正控。风险为非法工厂通过源行定位。
+- 968 T122 `Zeze.Transaction.TestMetaFactoryBeanRejected.testMap1SortedMap1RejectBeanKeyAndValue` · MODIFIED。按具名类型组执行工厂矩阵。同方法首错会遮蔽后续类型；泛型组合不宜改反射。每个非法工厂均单独要求IAE，合法工厂逐项非空，保留抽象类型自定义正控。风险为非法工厂通过源行定位。
+- 969 T122 `Zeze.Transaction.TestMetaFactoryBeanRejected.testMap2SortedMap2RejectBeanKey` · MODIFIED。按具名类型组执行工厂矩阵。同方法首错会遮蔽后续类型；泛型组合不宜改反射。每个非法工厂均单独要求IAE，合法工厂逐项非空，保留抽象类型自定义正控。风险为非法工厂通过源行定位。
+- 970 T122 `Zeze.Transaction.TestMetaFactoryBeanRejected.testLegalCombinationsStillWork` · MODIFIED。按具名类型组执行工厂矩阵。同方法首错会遮蔽后续类型；泛型组合不宜改反射。每个非法工厂均单独要求IAE，合法工厂逐项非空，保留抽象类型自定义正控。风险为非法工厂通过源行定位。
+- 971 T122 `Zeze.Transaction.TestMetaFactoryBeanRejected.testDynamicBeanAndAbstractTypesRejectedByDefaultAndCustomMetaFactories` · MODIFIED。按具名类型组执行工厂矩阵。同方法首错会遮蔽后续类型；泛型组合不宜改反射。每个非法工厂均单独要求IAE，合法工厂逐项非空，保留抽象类型自定义正控。风险为非法工厂通过源行定位。
 - 973 T123 `Zeze.Transaction.TestMetaFamilyStructure.testLogCtorsTakeTheirOwnMeta` · MODIFIED。要求构造器非空。公开构造器被移除后循环可零次执行。先要求至少一个公开构造，再核参数家族。风险为API 改工厂独占时需重审。
 - 974 T123 `Zeze.Transaction.TestMetaFamilyStructure.testContainerCtorsTakeNoBaseMeta` · MODIFIED。要求构造器非空。公开构造器被移除后循环可零次执行。先要求至少一个公开构造，再核参数家族。风险为API 改工厂独占时需重审。
 - 976 T123 `Zeze.Transaction.TestMetaFamilyStructure.testSameFamilyStillWork` · MODIFIED。增加实际内容与副本写入。空容器 copy 非 null 无法检测丢失内容。标量集合、Bean、动态包装非空读回，普通与有序 Bean 映射写副本不改原表。风险为不能替代协议级编码测试。
 - 977 T124 `Zeze.Transaction.TestMidFlushHaltWindow.testStopWaitsInFlightFlushBeforeCloseDb` · MODIFIED。以拒绝新刷及在途计数代替栈名。私有方法和整句异常随重构误红。放行前停机未结束且本地库存在，收线程后已清理。风险为目录证据只观测删除，非底层close时刻。
+- 978 T127 `Zeze.Transaction.TestMysqlKeyStringTypeCollate.testKeyStringTypeHasBinaryCollation` · MODIFIED。规范化类型声明。关键字大小写和多余空白不决定排序。仍检查长度、字符集、NO PAD 二进制规则。风险为尾空格比较待 MySQL 真库验证。
 - 979 T128 `Zeze.Transaction.TestMysqlOperatesProceduresStamp.testStampGatesProcedureDdl` · MODIFIED。共用驱动并补旧戳升级。只验无戳和相同戳会放行任何非空旧戳。清理重建后注入旧值，须再次执行三条建过程语句并恢复正确戳。风险为驱动替身不覆盖服务端 DDL。
 - 980 T128 `Zeze.Transaction.TestMysqlOperatesProceduresStamp.testInUseProceduresUseLockingReadsAndMatchStamp` · MODIFIED。独立计算下发 SQL 摘要。调用被测 calc 方法作为期望会同步出错。对实际下发三个过程计算 SHA-256，保留锁定读与删除计数顺序。风险为DDL 文本本身是版本协议。
 - 981 T128 `Zeze.Transaction.TestMysqlOperatesProceduresStamp.testClearInUseRetriesDeadlockAndRethrowsOtherErrors` · MODIFIED。验证非死锁异常身份。仅比较消息漏检重建异常丢失 SQL 信息。两次重试后成功、预算耗尽和原始异常只抛一次。风险为64 为当前生产固定预算。
@@ -787,10 +861,20 @@
 - 984 T130 `Zeze.Transaction.TestNativeDeltaBoundaries.oneAndDynamicReplacementEditAndEmpty` · MODIFIED。增加Dynamic原位编辑。替换测试无法识别编辑被误作整值覆盖。双端回放改为12并保持身份、尾字段。风险为嵌套标签待验证。
 - 985 T131 `Zeze.Transaction.TestNestProcedureModifyMapSet.testNestModifyMap` · MODIFIED。精确回滚和新事务复读。非成功包含意外执行失败。独立 Memory tflush 核 LogicError、外提交、跨事务 map/set 保留，进 fast。风险为由同 BValue 表替代 demo 表，待核分层。
 - 986 T131 `Zeze.Transaction.TestNestProcedureModifyMapSet.TestNestModifySet` · MODIFIED。精确回滚和新事务复读。非成功包含意外执行失败。独立 Memory tflush 核 LogicError、外提交、跨事务 map/set 保留，进 fast。风险为由同 BValue 表替代 demo 表，待核分层。
+- 987 T143 `Zeze.Transaction.TestPersistentRecordLoad.testInvalidatedRecordReloadsLatestValue` · MODIFIED。按需启动secondary。三例仅主库脏值重载与落盘。省三次次库创建，真实主库和双库同键删除隔离保留。风险为待核启停与目录。
+- 988 T143 `Zeze.Transaction.TestPersistentRecordLoad.readRegistersIsolatedDirtyRecordForCheckpoint` · MODIFIED。按需启动secondary。三例仅主库脏值重载与落盘。省三次次库创建，真实主库和双库同键删除隔离保留。风险为待核启停与目录。
+- 989 T143 `Zeze.Transaction.TestPersistentRecordLoad.testFlushWhenReduceDefensivelyFlushesIsolatedDirtyRecord` · MODIFIED。按需启动secondary。三例仅主库脏值重载与落盘。省三次次库创建，真实主库和双库同键删除隔离保留。风险为待核启停与目录。
 - 990 T132 `Zeze.Transaction.TestPList2AttachOrder.testOutOfBoundsCheckedBeforeAttach` · MODIFIED。四边界逐项捕获。数组计数增加维护开销。具名越界、候选未托管、再挂接、合法修改及已托管后项 abort。风险为依赖真实托管事务。
 - 991 T133 `Zeze.Transaction.TestPList2FollowerApplyOutOfBounds.testListOutOfBoundsChangedThrows` · MODIFIED。将编码移出拒绝断言。编码自身失败或元素变形原可误绿。两种越界分别核引用、顺序及11/22，缺键仍验空。风险为手造非法载荷。
 - 992 T134 `Zeze.Transaction.TestPList2ReadOnlyCopyTo.testCopyToFillsReadOnlyArray` · MODIFIED。加偏移与哨兵。仅 offset0 漏掉忽略参数。保留原调用并核偏移1及两侧对象。风险为编译期待核只读签名。
+- 993 T135 `Zeze.Transaction.TestPListIteratorRemove.testDecodeNegativeSize` · MODIFIED。原样迁移至TestCollectionDecodeCapacity.testDecodeNegativeSize。无符号计数溢出属于解码边界，与迭代器不同。仍验0x80000000拒绝及同列表合法10/20解码并耗尽。风险为按旧类过滤需更新；方法总量不变。
+- 994 T136 `Zeze.Transaction.TestPListRemoveAll.testRemoveAllKeepsOrder` · MODIFIED。补非升序保序向量。原5/6/7无法识别错误排序。保留原输入，新增7/5/6及两次返回码。风险为小向量直接书写。
 - 995 T139 `Zeze.Transaction.TestPMap2PutAllAfterInPlaceModify.inPlaceModifyThenEqualInstanceWritesKeepDelta` · MODIFIED。分事务回放put和putAll。同一键后写能掩盖前一次丢增量。各自从5应用监听日志到42，普通及排序映射都检查身份。风险为监听回放待验证。
+- 996 T144 `Zeze.Transaction.TestPostgrePagedWalkBooleanKey.testBooleanSingleColumnForwardAndBackward` · MODIFIED。共用正反方向谓词检查。重复字符串混入无关排版，原非布尔占位符只检查正向。保留单列、复合首尾、绑定值与列序、排他方向、拼接分隔符及非布尔基线。风险为装配级未运行服务器。
+- 997 T144 `Zeze.Transaction.TestPostgrePagedWalkBooleanKey.testBooleanFirstInCompositeKey` · MODIFIED。共用正反方向谓词检查。重复字符串混入无关排版，原非布尔占位符只检查正向。保留单列、复合首尾、绑定值与列序、排他方向、拼接分隔符及非布尔基线。风险为装配级未运行服务器。
+- 998 T144 `Zeze.Transaction.TestPostgrePagedWalkBooleanKey.testBooleanLastInCompositeKey` · MODIFIED。共用正反方向谓词检查。重复字符串混入无关排版，原非布尔占位符只检查正向。保留单列、复合首尾、绑定值与列序、排他方向、拼接分隔符及非布尔基线。风险为装配级未运行服务器。
+- 999 T144 `Zeze.Transaction.TestPostgrePagedWalkBooleanKey.testBooleanAlongsideBoundString` · MODIFIED。共用正反方向谓词检查。重复字符串混入无关排版，原非布尔占位符只检查正向。保留单列、复合首尾、绑定值与列序、排他方向、拼接分隔符及非布尔基线。风险为装配级未运行服务器。
+- 1000 T144 `Zeze.Transaction.TestPostgrePagedWalkBooleanKey.testNonBooleanPredicatesUnchanged` · MODIFIED。共用正反方向谓词检查。重复字符串混入无关排版，原非布尔占位符只检查正向。保留单列、复合首尾、绑定值与列序、排他方向、拼接分隔符及非布尔基线。风险为装配级未运行服务器。
 - 1001 T145 `Zeze.Transaction.TestPostgreSqlProceduresReraiseErrors.saveDataWithSameVersionReraisesRealErrors` · MODIFIED。快速检查完整异常分支并新增真实 JDBC 反例。仅查重抛片段可能落在无效分支，写入 NULL 违反非空约束时仍会吞错。TestDatabasePostgreSQL.realSqlErrorsReachJdbcAndControlRollbacksRemainLocal 验 SQLSTATE 23502、回滚数据及正常路径。风险为需显式选择 PG 和临时函数权限。
 - 1002 T145 `Zeze.Transaction.TestPostgreSqlProceduresReraiseErrors.setInUseReraisesRealErrors` · MODIFIED。快速检查完整异常分支并新增真实 JDBC 反例。仅查重抛片段可能落在无效分支，负实例号违反 CHECK时仍会吞错。TestDatabasePostgreSQL.realSqlErrorsReachJdbcAndControlRollbacksRemainLocal 验 SQLSTATE 23514、回滚数据及正常路径。风险为需显式选择 PG 和临时函数权限。
 - 1003 T145 `Zeze.Transaction.TestPostgreSqlProceduresReraiseErrors.clearInUseReraisesRealErrors` · MODIFIED。快速检查完整异常分支并新增真实 JDBC 反例。仅查重抛片段可能落在无效分支，引用中的实例违反外键时仍会吞错。TestDatabasePostgreSQL.realSqlErrorsReachJdbcAndControlRollbacksRemainLocal 验 SQLSTATE 23503、回滚数据及正常路径。风险为需显式选择 PG 和临时函数权限。
@@ -807,6 +891,8 @@
 - 1017 T158 `Zeze.Transaction.TestRedisSchemaVersionCas.existingVariableLengthVersionsKeepTheirEncoding` · MODIFIED。用固定历史格式建立输入和期望。重用 DataWithVersion.encode 无法检出同步改错。八组固定十六进制覆盖宽度切换、长值及上界，另验业务读回。风险为须显式选择隔离 Redis。
 - 1018 T158 `Zeze.Transaction.TestRedisSchemaVersionCas.concurrentUpdatesOfOneExistingVersionHaveOnlyOneWinner` · MODIFIED。保留相同快照屏障并核双方返回版本。只验一方成功不能发现失败者也返回新版本。已有行与首次插入均核胜负版本、实际数据归属和原始字节。风险为依赖真实 HGET 和 EVAL。
 - 1019 T158 `Zeze.Transaction.TestRedisSchemaVersionCas.concurrentFirstInsertsHaveOnlyOneWinner` · MODIFIED。保留相同快照屏障并核双方返回版本。只验一方成功不能发现失败者也返回新版本。已有行与首次插入均核胜负版本、实际数据归属和原始字节。风险为依赖真实 HGET 和 EVAL。
+- 1020 T160 `Zeze.Transaction.TestRedoShrinkHoldLocksRelease.testTrailingHoldLocksReleasedWhenRedoShrinksAccessSet` · MODIFIED。共用限时冲突驱动。首轮等待或冲突失败未释放事务。finally放闩并取消未完任务，分别保留提交期间尾锁及全部锁的异线程探测。风险为任务取消后退出待验证。
+- 1021 T160 `Zeze.Transaction.TestRedoShrinkHoldLocksRelease.testHoldLocksReleasedWhenAllowDirtyWhenAllReadDegradesToReadOnly` · MODIFIED。共用限时冲突驱动。首轮等待或冲突失败未释放事务。finally放闩并取消未完任务，分别保留提交期间尾锁及全部锁的异线程探测。风险为任务取消后退出待验证。
 - 1022 T161 `Zeze.Transaction.TestReduceInvalidAllFlush.testFlushDirtyBeforeInvalidate` · MODIFIED。同包入口直接降级并核前后状态。后台先刷或未实际失效会掩盖回归。脏且库缺失转为干净失效且库值200，重载可读。风险为检查点初轮时序待验证。
 - 1023 T162 `Zeze.Transaction.TestRelationalTableWalkGuardsAndStreaming.testAllEightRelationalWalkEntryPointsRejectActiveTransaction` · MODIFIED。按入口标注事务拒绝。八条路径报错无区分且依赖完整英文文本。逐入口验无事务要求，保留真实底层调用零次和事务外放行。风险为仍保留原因关键词。
 - 1025 T162 `Zeze.Transaction.TestRelationalTableWalkGuardsAndStreaming.pointReadsReturnRowsAndReleaseJdbcResources` · MODIFIED。闭合每步资源计数并去代理类型断言。累计七次关闭无法定位泄漏，代理实现与业务无关，空日志遍历可误绿。执行、定位、解码、关闭逐项验证归还，复合键 SQL 非空且绑定顺序正确。风险为驱动记录器与真实数据库互补。
@@ -815,6 +901,9 @@
 - 1028 T162 `Zeze.Transaction.TestRelationalTableWalkGuardsAndStreaming.testPostgresqlRelationalWalkDatabaseUsesCursorBatching` · MODIFIED。分离双后端分页与流式读取。流式前置失败遮蔽分页，批量大小非固定契约。relationalPagesRespectCachedDeletesAndEarlyStop 独立双后端运行，原方法保留提前中止、清理、正批量和事务检查。风险为新增两个自包含驱动实例。
 - 1029 T163 `Zeze.Transaction.TestResolveOnce.testResolvedOnceAcrossTooManyTry` · MODIFIED。聚焦解析跨重做。256由 TestFormalLockProtocol 专测。多次尝试至 TooManyTry 仍仅解析一次。风险为重试上限另测。
 - 1030 T163 `Zeze.Transaction.TestResolveOnce.testCacheNotCarriedOverToNextPerform` · MODIFIED。核两次返回码。解析后失败仍能计数。两事务均成功且各解析一次。风险为依赖真实 Procedure。
+- 1031 T165 `Zeze.Transaction.TestRocksScanReadFailures.readFailureCannotBeReportedAsSuccessfulCompletion` · MODIFIED。共享关库后的损坏模板，逐例复制。重复写入和刷盘不改变损坏点，直接共享则 clear 会污染余例。保留十入口异常、有效前缀、无效页长零回调、取消恰一次回调。风险为跨平台 SST 布局和复制收益待测。
+- 1032 T165 `Zeze.Transaction.TestRocksScanReadFailures.callbackCancellationDoesNotReadTheDamagedRemainder` · MODIFIED。共享关库后的损坏模板，逐例复制。重复写入和刷盘不改变损坏点，直接共享则 clear 会污染余例。保留十入口异常、有效前缀、无效页长零回调、取消恰一次回调。风险为跨平台 SST 布局和复制收益待测。
+- 1033 T165 `Zeze.Transaction.TestRocksScanReadFailures.nonpositivePageLimitsDoNotReadTheTable` · MODIFIED。共享关库后的损坏模板，逐例复制。重复写入和刷盘不改变损坏点，直接共享则 clear 会污染余例。保留十入口异常、有效前缀、无效页长零回调、取消恰一次回调。风险为跨平台 SST 布局和复制收益待测。
 - 1034 T166 `Zeze.Transaction.TestRocksTableBackup.failedScanPreservesSource` · MODIFIED。限定唯一SST并回读破坏字节。选取首文件可能误损无关列族。单源单次flush后确认唯一SST、字节翻转、备份报错且保源。风险为RocksDB分文件策略变化须复核。
 - 1035 T166 `Zeze.Transaction.TestRocksTableBackup.copiesMultipleBatchesBeforeDroppingSource` · MODIFIED。解码并核对完整键域。键值同步损坏且计数不变也能通过。10005键均属于原范围、唯一、耗尽且值匹配。风险为真实跨批规模保留。
 - 1036 T168 `Zeze.Transaction.TestRollbackActionOnFinalFail.testRollbackActionOnAbort` · MODIFIED。共用公开过程入口并回收应用。重复构造过程且只数一次无法确定耗尽时执行了哪轮回滚。保留 Abort、保存点、重做成功的精确计数，耗尽只允许末次回调。风险为NoDatabase 注入未启动 checkpoint 用于进入真实 perform。
@@ -826,14 +915,19 @@
 - 1042 T170 `Zeze.Transaction.TestSelectCopyGoBackPropagation.testSelectCopyPropagatesRedoAndReleaseLockInActiveTransaction` · MODIFIED。统一双键准备和目标失效。两处分散设置可能偏离而测试未进入加载分支。共享落盘和失效，保留重做两轮和 Abort 一轮及 acquire 次数。风险为注入代理仍需反射。
 - 1043 T170 `Zeze.Transaction.TestSelectCopyGoBackPropagation.testSelectCopyPropagatesAbortInActiveTransaction` · MODIFIED。统一双键准备和目标失效。两处分散设置可能偏离而测试未进入加载分支。共享落盘和失效，保留重做两轮和 Abort 一轮及 acquire 次数。风险为注入代理仍需反射。
 - 1044 T170 `Zeze.Transaction.TestSelectCopyGoBackPropagation.testGlobalAgentInCompletedTransactionDoesNotThrowStateNotRunning` · MODIFIED。核错误类别并传回恢复失败。精确整句绑定文案且恢复失败曾直接忽略。Completed 下 releasing 仍为 GoBack，fastFail 必须指向 FastErrorPeriod，恢复异常传主线程。风险为代理状态为框架内部契约。
+- 1045 T172 `Zeze.Transaction.TestSetBulkChangeReturn.testManagedAddAllNoChangeReturnsFalse` · MODIFIED。复用独立Memory应用夹具。托管操作与提交码不依赖主库落盘。保留真实受管集合、失败或返回码及最终内容，免建主库Rocks。风险为本地缓存仍真实启动。
 - 1046 T173 `Zeze.Transaction.TestSetInUseConcurrentGlobalCheck.pgReReadsGlobalWhenInsertNoOps` · MODIFIED。限定冲突后重读位置并新增双连接 JDBC 竞争。两个 SELECT 或任意 FOR UPDATE 不证明冲突后重读并比较。TestJdbcSetInUseRace.conflictingFirstRegistrationMustRecheckGlobal 观察未提交唯一键等待后提交，异值拒绝无残留，同值成功。风险为需独立 PG 或 MySQL 8、创建过程权限及锁等待视图权限。
 - 1047 T173 `Zeze.Transaction.TestSetInUseConcurrentGlobalCheck.mySqlReReadsGlobalWithLockingRead` · MODIFIED。限定冲突后重读位置并新增双连接 JDBC 竞争。两个 SELECT 或任意 FOR UPDATE 不证明冲突后重读并比较。TestJdbcSetInUseRace.conflictingFirstRegistrationMustRecheckGlobal 观察未提交唯一键等待后提交，异值拒绝无残留，同值成功。风险为需独立 PG 或 MySQL 8、创建过程权限及锁等待视图权限。
 - 1048 T174 `Zeze.Transaction.TestSetMapPartialChangePhantomDelta.testSetBulkPartialChangeDelta` · MODIFIED。Memory事务核对真实监听载荷。日志投影正确仍可能通知幻影项，整数缓存影响等值样本。保留阶段日志，提交后确认唯一通知只含真实增删改。风险为新Memory隔离及监听待验证。
 - 1049 T174 `Zeze.Transaction.TestSetMapPartialChangePhantomDelta.testMapPutAndPutAllPartialChangeDelta` · MODIFIED。Memory事务核对真实监听载荷。日志投影正确仍可能通知幻影项，整数缓存影响等值样本。保留阶段日志，提交后确认唯一通知只含真实增删改。风险为新Memory隔离及监听待验证。
 - 1050 T176 `Zeze.Transaction.TestSortedMap.testSortedMap` · MODIFIED。逐阶段核事务和非创建式读。同名事务忽略错误码且 getOrAdd 会补出空记录。五阶段均验成功，读回两映射后删除，再查空且原记录仍在。风险为依赖 demo 专用键。
+- 1051 T179 `Zeze.Transaction.TestSortedMapEquivalentKeysReplay.clearAndCopyPreserveCustomComparator` · MODIFIED。拆值与Bean比较器路径。相同错误的主从值比较会通过。固定大小写折叠后值3和唯一项，保留深拷贝及原位回放。风险为保留比较器身份保障自定义语义。
+- 1052 T181 `Zeze.Transaction.TestStaleBeanChangedFilter.testLogMap2StaleChangedFiltered` · MODIFIED。共享旧日志及有效日志回放。查看旧引用字段无法发现槽位已换对象。两种映射每步均核槽位身份、拒绝9而接受7且输入耗尽。风险为保留收集侧日志归键断言。
+- 1053 T181 `Zeze.Transaction.TestStaleBeanChangedFilter.testLogSortedMap2StaleChangedFiltered` · MODIFIED。共享旧日志及有效日志回放。查看旧引用字段无法发现槽位已换对象。两种映射每步均核槽位身份、拒绝9而接受7且输入耗尽。风险为保留收集侧日志归键断言。
 - 1054 T182 `Zeze.Transaction.TestStopCommitGate.testInFlightCommitRejectedAfterStop` · MODIFIED。有界双向门闩。目标轮次未进入或停机异常时双方原会永久等待。进入确认后停机，finally 放行并等待事务，保留 Closed 与回滚次数。风险为停机耗时需负载验证。
 - 1055 T182 `Zeze.Transaction.TestStopCommitGate.testRedoLoopRejectedBetweenRoundsAfterStop` · MODIFIED。有界双向门闩。目标轮次未进入或停机异常时双方原会永久等待。进入确认后停机，finally 放行并等待事务，保留 Closed 与回滚次数。风险为停机耗时需负载验证。
 - 1056 T183 `Zeze.Transaction.TestStopGateBeforeGlobalAgentStop.testCommitGateClosedBeforeGlobalAgentStop` · MODIFIED。确认撤权内完成。只在 stop 返回后看线程终止不能定位停机窗口，失败可能永久阻塞。记录 fake.stop 内线程已返回并验 Closed、回滚一次，finally 放行回收。风险为仍用白盒替换 agent 构造时序。
+- 1057 T184 `Zeze.Transaction.TestStorageReadFallback.boundedMemoryWalkMemoryClosesCursorPerPageAndStopsEarly` · MODIFIED。按页长构造跨页数据。固定 1100 行与硬编码两页会把页长变化误报为错误。核实有界请求、早停一页、回调前关游标、跨页无重复和每键新旧值。风险为白盒仅用于构造跨页样本，需复核读放大。
 - 1058 T185 `Zeze.Transaction.TestStreamingDeltaApply.collOneRejectsWrongTypesTruncationAndExtraOperations` · MODIFIED。畸形增量限定状态异常并附位置。任意运行时错误也能通过。两种缓冲均按Bean/CollOne及ensureRead契约拒绝，失败显示字节与读位。风险为异常分类待运行确认。
 - 1059 T186 `Zeze.Transaction.TestTable.TestUpdate` · MODIFIED。按用例建立独立内存表。共享应用固定键，清理失败可能被忽略且更新检查未删除。updatePreservesEarlierCollectionEntries 检查旧新映射并清键，testGetOrAdd 独立事务确认删除，所有过程核码。风险为真实 demo 服务生命周期由应用集成另测。
 - 1060 T186 `Zeze.Transaction.TestTable.testGetOrAdd` · MODIFIED。按用例建立独立内存表。共享应用固定键，清理失败可能被忽略且更新检查未删除。updatePreservesEarlierCollectionEntries 检查旧新映射并清键，testGetOrAdd 独立事务确认删除，所有过程核码。风险为真实 demo 服务生命周期由应用集成另测。
@@ -1040,10 +1134,10 @@
 - 1271 U102 `Zeze.Util.TestJsonExpOverflow.testDoubleNextFieldKept` · MODIFIED。非零哨兵。下溢默认零无法区分跳过。三种目标强制覆盖7为0并检查后继字段。风险为保留同对象解析。
 - 1272 U106 `Zeze.Util.TestJsonHexInteger.testIntNonFiniteClamp` · MODIFIED。复用负饱和值。NaN跳过会保留默认零。先写负无穷再原位写NaN，int和long必须清零。风险为前一步断言保留。
 - 1273 U106 `Zeze.Util.TestJsonHexInteger.testLongNonFiniteClamp` · MODIFIED。复用负饱和值。NaN跳过会保留默认零。先写负无穷再原位写NaN，int和long必须清零。风险为前一步断言保留。
-- 1274 U108 `Zeze.Util.TestJsonLongKey.testLongHashMapCompact` · MODIFIED。逐一核长键和值。统一x只抽首尾漏掉中间串值。2100个等宽五位独立值，普通/并发及各格式均完整回读，writer局部。风险为步长变化需复验4096字节边界。
-- 1275 U108 `Zeze.Util.TestJsonLongKey.testLongHashMapNoQuote` · MODIFIED。逐一核长键和值。统一x只抽首尾漏掉中间串值。2100个等宽五位独立值，普通/并发及各格式均完整回读，writer局部。风险为步长变化需复验4096字节边界。
-- 1276 U108 `Zeze.Util.TestJsonLongKey.testLongHashMapPretty` · MODIFIED。逐一核长键和值。统一x只抽首尾漏掉中间串值。2100个等宽五位独立值，普通/并发及各格式均完整回读，writer局部。风险为步长变化需复验4096字节边界。
-- 1277 U108 `Zeze.Util.TestJsonLongKey.testLongConcurrentHashMap` · MODIFIED。逐一核长键和值。统一x只抽首尾漏掉中间串值。2100个等宽五位独立值，普通/并发及各格式均完整回读，writer局部。风险为步长变化需复验4096字节边界。
+- 1274 U108 `Zeze.Util.TestJsonLongKey.testLongHashMapCompact` · MODIFIED。逐一核长键和值。统一x只抽首尾漏掉中间串值。保留2100个原单字节值并增等宽五位独立值，普通/并发及各格式均完整回读，writer局部。风险为两组均需复验4096字节边界。
+- 1275 U108 `Zeze.Util.TestJsonLongKey.testLongHashMapNoQuote` · MODIFIED。逐一核长键和值。统一x只抽首尾漏掉中间串值。保留2100个原单字节值并增等宽五位独立值，普通/并发及各格式均完整回读，writer局部。风险为两组均需复验4096字节边界。
+- 1276 U108 `Zeze.Util.TestJsonLongKey.testLongHashMapPretty` · MODIFIED。逐一核长键和值。统一x只抽首尾漏掉中间串值。保留2100个原单字节值并增等宽五位独立值，普通/并发及各格式均完整回读，writer局部。风险为两组均需复验4096字节边界。
+- 1277 U108 `Zeze.Util.TestJsonLongKey.testLongConcurrentHashMap` · MODIFIED。逐一核长键和值。统一x只抽首尾漏掉中间串值。保留2100个原单字节值并增等宽五位独立值，普通/并发及各格式均完整回读，writer局部。风险为两组均需复验4096字节边界。
 - 1278 U109 `Zeze.Util.TestJsonNestingLimit.testWithinLimitOk` · MODIFIED。深度边界与错误原因。深数组非空及宽泛运行时异常会接受截断或越界。逐层1000到底，静态入口必须深度拒绝，局部8可9拒与异常后复用。风险为真实递归受JVM栈约束。
 - 1279 U109 `Zeze.Util.TestJsonNestingLimit.testStaticParseOverLimit` · MODIFIED。深度边界与错误原因。深数组非空及宽泛运行时异常会接受截断或越界。逐层1000到底，静态入口必须深度拒绝，局部8可9拒与异常后复用。风险为真实递归受JVM栈约束。
 - 1280 U109 `Zeze.Util.TestJsonNestingLimit.testCustomMaxDepth` · MODIFIED。深度边界与错误原因。深数组非空及宽泛运行时异常会接受截断或越界。逐层1000到底，静态入口必须深度拒绝，局部8可9拒与异常后复用。风险为真实递归受JVM栈约束。
@@ -1086,6 +1180,7 @@
 - 1322 U135 `Zeze.Util.TestKeyedQueueExecutorErrorRecovery.errorAfterInlineExecutionDoesNotRunTaskTwice` · MODIFIED。按新旧任务顺序记账。总数不能区分重复和缺失。开始前Error与屏障恢复逐桶先旧后新；内联后报错按编号只执行一次。风险为受控单线程。
 - 1323 U137 `Zeze.Util.TestKvNullKey.testImmutablePair` · MODIFIED。补等值查找。API 无 setter 不能证明等值命中。保留不可变 API 防线并用等值副本查找。风险为仅覆盖公开 setter。
 - 1324 U137 `Zeze.Util.TestKvNullKey.testNullValueContract` · MERGED。空值对判断集中。相同空值 getter 与等值副本，保留双向不等。TestKvNullValue.testNullValueHashEquals 验显式可空类型、getter、相等、哈希与容器行为。风险为键字面量无特殊语义。
+- 1325 U142 `Zeze.Util.TestLruAndDaemonGeneration.insertionSurvivesHotNodeRetirementAndRemainsEvictable` · MODIFIED。共用显式轮转入口。仅查最终空可能包含插入后立即丢失，重复反射轮转。U043与本项共用LruTestActions，轮转后查插入可见，再驱逐。风险为热点轮转无公开入口，保留白盒。
 - 1326 U143 `Zeze.Util.TestMutableContainerContracts.aliasedInsertionReadsTheOriginalSlice` · MODIFIED。核全部原始尾部。只看插入项无法检测搬移错误。KVList新增项及原始三键值逐一匹配。风险为原始列仍独立验证。
 - 1327 U143 `Zeze.Util.TestMutableContainerContracts.zeroAdditionReturnsAMutableValueAndSelfRemovalClears` · MODIFIED。拆分两个无关契约。数值对象与集合自删互相遮蔽。zeroAdditionReturnsAMutableValue 与 selfRemovalClearsIdentitySet 保留原断言。风险为方法选择器变更。
 - 1328 U144 `Zeze.Util.TestNonNullResultAccess.pairNullableAccessRemainsNullable` · MERGED。空值对判断集中。相同空值 getter 与等值副本，保留双向不等。TestKvNullValue.testNullValueHashEquals 验显式可空类型、getter、相等、哈希与容器行为。风险为键字面量无特殊语义。
@@ -1097,8 +1192,12 @@
 - 1334 U6 `Zeze.Util.TestOneByOnePoolInit.testLockedEngineFailsFastBeforeEnqueue` · MODIFIED。关池子进程化，同键恢复。入队后抛错也绿，损坏共享静态池。同一引擎重建后同键可达且拒绝的回调0次，锁版限时关闭。风险为每方法单进程有启动成本，关停200ms上限待验证。
 - 1335 U6 `Zeze.Util.TestOneByOnePoolInit.testLockFreeEngineFailsFastBeforeEnqueue` · MODIFIED。关池子进程化，同键恢复。入队后抛错也绿，损坏共享静态池。同一引擎重建后同键可达且拒绝的回调0次，锁版限时关闭。风险为每方法单进程有启动成本，关停200ms上限待验证。
 - 1336 U147 `Zeze.Util.TestPerfCounterCancelScheduledLog.testStopRestartSemantics` · MODIFIED。finally兜底取消。失败分支残留周期任务。保留停机重启两代future断言且总会清理。风险为共享Task池。
+- 1337 U148 `Zeze.Util.TestPerfCounterClearSerialRebind.observerCanRegisterAndRebindWhileCallingThreadHoldsLock` · MODIFIED。统一运行时指标检查。运行时无结构化快照，精确总时长文案非契约。保留持锁与重绑时序，查名称、次数和平均纳秒值。风险为仍依赖日志单位。
+- 1338 U148 `Zeze.Util.TestPerfCounterClearSerialRebind.testRunTimeObserverRebindsAfterReset` · MODIFIED。统一运行时指标检查。运行时无结构化快照，精确总时长文案非契约。保留持锁与重绑时序，查名称、次数和平均纳秒值。风险为仍依赖日志单位。
+- 1339 U148 `Zeze.Util.TestPerfCounterClearSerialRebind.testProcedureCounterRebindsAfterReset` · MODIFIED。改读过程快照。百分比和空格无关重绑定。reset后旧句柄两次结果0按Map核对。风险为依赖公开快照。
 - 1340 U149 `Zeze.Util.TestPerfCounterIdleEvictionRebind.testRunTimeObserverRebindsAfterIdleEviction` · MODIFIED。确认实际淘汰。不触发淘汰也可继续用老句柄通过。两种统计先有记录，十轮后消失，再核旧句柄恢复数据。风险为日志无法区分空闲与淘汰，反射取注册表。
 - 1341 U149 `Zeze.Util.TestPerfCounterIdleEvictionRebind.testProcedureCounterRebindsAfterIdleEviction` · MODIFIED。确认实际淘汰。不触发淘汰也可继续用老句柄通过。两种统计先有记录，十轮后消失，再核旧句柄恢复数据。风险为日志无法区分空闲与淘汰，反射取注册表。
+- 1342 U150 `Zeze.Util.TestPerfCounterResetKeepsTableHandles.resetKeepsTableCounterHandleIdentity` · MODIFIED。按实际断言更名。不要求对象身份，只保护重置后继续采集。oldAndNewTableHandlesContributeAfterReset 核旧新增量2+3。风险为需更新外部按方法筛选。
 - 1343 U151 `Zeze.Util.TestPersistentAtomicLong.testConcurrent` · MODIFIED。临时相对目录与逐项回收。同名静态缓存污染后续发号，Windows 盘符会被 PAL 改写。保持批量水位、旧格式、过渡空格格式，两个并发任务须产生2000个不同编号。风险为PAL 无公共关闭入口，反射清理本用例缓存。
 - 1344 U151 `Zeze.Util.TestPersistentAtomicLong.testNextCountNotExceedAllocatedEnd` · MODIFIED。临时相对目录与逐项回收。同名静态缓存污染后续发号，Windows 盘符会被 PAL 改写。保持批量水位、旧格式、过渡空格格式，两个并发任务须产生2000个不同编号。风险为PAL 无公共关闭入口，反射清理本用例缓存。
 - 1345 U151 `Zeze.Util.TestPersistentAtomicLong.testOldFormatMigrateToFixedWidth` · MODIFIED。临时相对目录与逐项回收。同名静态缓存污染后续发号，Windows 盘符会被 PAL 改写。保持批量水位、旧格式、过渡空格格式，两个并发任务须产生2000个不同编号。风险为PAL 无公共关闭入口，反射清理本用例缓存。
@@ -1108,6 +1207,8 @@
 - 1349 U153 `Zeze.Util.TestPersistentAtomicLongSharedFile.concurrentBatchRangesNeverOverlap` · MODIFIED。复用 PAL 文件关闭助手。各自反射相同静态缓存，回绕例使用固定文件。保留最大批次、跨进程、并发批次与纪元回绕，独立目录，子进程仅认发号标记。风险为需检查 Windows 文件锁回收。
 - 1350 U154 `Zeze.Util.TestPersistentAtomicLongWrap.testWrapPointNeverNegative` · MODIFIED。复用 PAL 文件关闭助手。各自反射相同静态缓存，回绕例使用固定文件。保留最大批次、跨进程、并发批次与纪元回绕，独立目录，子进程仅认发号标记。风险为需检查 Windows 文件锁回收。
 - 1351 U155 `Zeze.Util.TestPrimitiveMapCallbackStructure.structuralMutationsCannotHideBehindUnchangedSizeOrTable` · MODIFIED。核十种内层操作效果。只排除outer漏掉内层提交丢失。三种原始map在各变动后核键、值及大小，保留CME。风险为保留适配器。
+- 1352 U156 `Zeze.Util.TestPrimitiveMapNullContract.testIntHashMapTwins` · MODIFIED。补齐int及char空值契约。仅long覆盖不重算和null工厂差异。两种原生键补工厂一次、零键覆盖、缺键与存null键区别和容量。风险为直接调用各原生类型避免装箱适配。
+- 1353 U156 `Zeze.Util.TestPrimitiveMapNullContract.testCharHashMapTwins` · MODIFIED。补齐int及char空值契约。仅long覆盖不重算和null工厂差异。两种原生键补工厂一次、零键覆盖、缺键与存null键区别和容量。风险为直接调用各原生类型避免装箱适配。
 - 1354 U158 `Zeze.Util.TestPropertiesHelperGetBool.testGetBool` · MODIFIED。保存并恢复属性。原环境可覆盖缺省且被清掉。先清理再核两组默认值，finally还原原值。风险为仅测试专有键。
 - 1355 U159 `Zeze.Util.TestQueueDrainWakesWaiter.normalDrainWakesWaiterWithoutShutdown` · MODIFIED。等待探针退避。等待真实阻塞时持续让步占CPU。保留无shutdown排空唤醒并核退出。风险为依赖等待状态。
 - 1356 U162 `Zeze.Util.TestReflectHandleCache.concurrentFirstLookupInstantiatesOnce` · MODIFIED。首次查询就绪门。工作线程可能顺序运行且get无界。八线程就绪同时查找，限时取同一非空对象且构造一次，确认终止。风险为调度仍可串行。
@@ -1140,10 +1241,10 @@
 - 1384 U193 `Zeze.Util.TestTaskOneByOneByKey2RejectRecover.testSubmitRejectThenRecover` · MODIFIED。核拒绝类型和恢复顺序。空任务与宽泛运行时异常可能掩盖丢任务。首拒积压按1、2顺序恢复，模式与屏障必须抛拒绝；每项回收线程检查额外异常。风险为线程池模拟独立任务线程。
 - 1385 U193 `Zeze.Util.TestTaskOneByOneByKey2RejectRecover.testRunModeChangeRejectThenRecover` · MODIFIED。核拒绝类型和恢复顺序。空任务与宽泛运行时异常可能掩盖丢任务。首拒积压按1、2顺序恢复，模式与屏障必须抛拒绝；每项回收线程检查额外异常。风险为线程池模拟独立任务线程。
 - 1386 U193 `Zeze.Util.TestTaskOneByOneByKey2RejectRecover.testBarrierDispatchRejectThenRecover` · MODIFIED。核拒绝类型和恢复顺序。空任务与宽泛运行时异常可能掩盖丢任务。首拒积压按1、2顺序恢复，模式与屏障必须抛拒绝；每项回收线程检查额外异常。风险为线程池模拟独立任务线程。
-- 1387 U194 `Zeze.Util.TestTaskOneByOneQueueShutdown.testShutdownCancelMidBatch` · MODIFIED。逐项记录与等待证据。集合隐藏重复，启动信号早于waitComplete，补偿异常可能被吞。名单保留每次执行取消，限时排空；补偿未结束确认已等待，取停止与排空结果并回传门故障。风险为同桶按FIFO，补偿顺序需核。
-- 1388 U194 `Zeze.Util.TestTaskOneByOneQueueShutdown.testShutdownCancelIdle` · MODIFIED。逐项记录与等待证据。集合隐藏重复，启动信号早于waitComplete，补偿异常可能被吞。名单保留每次执行取消，限时排空；补偿未结束确认已等待，取停止与排空结果并回传门故障。风险为同桶按FIFO，补偿顺序需核。
-- 1389 U194 `Zeze.Util.TestTaskOneByOneQueueShutdown.testShutdownNoCancelContinues` · MODIFIED。逐项记录与等待证据。集合隐藏重复，启动信号早于waitComplete，补偿异常可能被吞。名单保留每次执行取消，限时排空；补偿未结束确认已等待，取停止与排空结果并回传门故障。风险为同桶按FIFO，补偿顺序需核。
-- 1390 U194 `Zeze.Util.TestTaskOneByOneQueueShutdown.testWaitCompleteIncludesShutdownCancellation` · MODIFIED。逐项记录与等待证据。集合隐藏重复，启动信号早于waitComplete，补偿异常可能被吞。名单保留每次执行取消，限时排空；补偿未结束确认已等待，取停止与排空结果并回传门故障。风险为同桶按FIFO，补偿顺序需核。
+- 1387 U194 `Zeze.Util.TestTaskOneByOneQueueShutdown.testShutdownCancelMidBatch` · MODIFIED。逐项记录与等待证据。集合隐藏重复，启动信号早于waitComplete，补偿异常可能被吞。名单保留每次执行取消，限时排空；补偿未结束确认已等待，取停止与排空结果并回传门故障。风险为执行按FIFO，补偿保留重数且不约束顺序。
+- 1388 U194 `Zeze.Util.TestTaskOneByOneQueueShutdown.testShutdownCancelIdle` · MODIFIED。逐项记录与等待证据。集合隐藏重复，启动信号早于waitComplete，补偿异常可能被吞。名单保留每次执行取消，限时排空；补偿未结束确认已等待，取停止与排空结果并回传门故障。风险为执行按FIFO，补偿保留重数且不约束顺序。
+- 1389 U194 `Zeze.Util.TestTaskOneByOneQueueShutdown.testShutdownNoCancelContinues` · MODIFIED。逐项记录与等待证据。集合隐藏重复，启动信号早于waitComplete，补偿异常可能被吞。名单保留每次执行取消，限时排空；补偿未结束确认已等待，取停止与排空结果并回传门故障。风险为执行按FIFO，补偿保留重数且不约束顺序。
+- 1390 U194 `Zeze.Util.TestTaskOneByOneQueueShutdown.testWaitCompleteIncludesShutdownCancellation` · MODIFIED。逐项记录与等待证据。集合隐藏重复，启动信号早于waitComplete，补偿异常可能被吞。名单保留每次执行取消，限时排空；补偿未结束确认已等待，取停止与排空结果并回传门故障。风险为执行按FIFO，补偿保留重数且不约束顺序。
 - 1391 U195 `Zeze.Util.TestTaskOneByOneRejectRecover.testRejectThenRecover` · MODIFIED。共用拒绝恢复流程。匹配消息不能保证原错误对象透传。分别注入拒绝和非法状态，要求同对象抛回、恢复派发与有界排空。风险为保留两个独立入口。
 - 1392 U195 `Zeze.Util.TestTaskOneByOneRejectRecover.testIllegalStateDispatchThenRecover` · MODIFIED。共用拒绝恢复流程。匹配消息不能保证原错误对象透传。分别注入拒绝和非法状态，要求同对象抛回、恢复派发与有界排空。风险为保留两个独立入口。
 - 1393 U195 `Zeze.Util.TestTaskOneByOneRejectRecover.testSlowCancelBlocksWaitComplete` · MODIFIED。确认排空线程实际等待。仅睡眠后看未完成会误绿且失败遗留门。任务内 shutdown 后等待补偿，放行后核执行与恢复。风险为依赖条件等待状态。
@@ -1187,21 +1288,39 @@
 - 1433 U207 `Zeze.Util.TestTimerFutureCancelHangWarn.testCancelFastPathNoWarn` · MODIFIED。子进程隔离并驱动迟到调度。周期60秒观察300ms不能检测取消失效，日志和阈值污染全局。保存原配置、回收任务、直接驱动周期入口检查不再执行，阻塞取消传回异常，空闲路径先排空。风险为新增两个 JVM，需验证启动耗时与日志格式。
 - 1434 U209 `Zeze.Util.TestTimerFutureSelfCancel.testSelfCancelReturnsAndStopsRounds` · MODIFIED。显式发布句柄并回传结果。排期后才写 ref，后台异常被吞。限时等待句柄与自取消结果，冻结轮数必须为1。风险为保留跨四个周期的观察窗。
 - 1435 U210 `Zeze.Util.TestTimeThrottle.testTimeThrottle` · MODIFIED。注入单调时钟。真实等待1.2秒不必要且抖动。两个窗口均三次放行后拒绝，跨窗推进1秒加1纳秒。风险为默认时钟接线需独立冒烟。
+- 1436 U216 `Zeze.Util.TestVectorListUnitOverflow.enormousRemovalIndicesCannotDeleteOrExchangeARealVector` · MODIFIED。每种向量形状独立参数化。单循环首次失败终止后续形状，原数组差异难定位。5形状逐一报告，失败附操作和边界值，保留算术异常和禁止迭代哨兵。风险为公开方法矩阵仍使用反射，JUnit实例数量增加。
+- 1437 U216 `Zeze.Util.TestVectorListUnitOverflow.overflowingVectorCountsFailBeforeChangingTheExistingData` · MODIFIED。每种向量形状独立参数化。单循环首次失败终止后续形状，原数组差异难定位。5形状逐一报告，失败附操作和边界值，保留算术异常和禁止迭代哨兵。风险为公开方法矩阵仍使用反射，JUnit实例数量增加。
+- 1438 U216 `Zeze.Util.TestVectorListUnitOverflow.bulkGrowthChecksBothMultiplicationAndAdditionBeforeIteration` · MODIFIED。每种向量形状独立参数化。单循环首次失败终止后续形状，原数组差异难定位。5形状逐一报告，失败附操作和边界值，保留算术异常和禁止迭代哨兵。风险为公开方法矩阵仍使用反射，JUnit实例数量增加。
+- 1439 U216 `Zeze.Util.TestVectorListUnitOverflow.directComponentIndicesCannotWrapBackToTheFirstVector` · MODIFIED。每种向量形状独立参数化。单循环首次失败终止后续形状，原数组差异难定位。5形状逐一报告，失败附操作和边界值，保留算术异常和禁止迭代哨兵。风险为公开方法矩阵仍使用反射，JUnit实例数量增加。
 - 1440 U217 `Zeze.Util.TestZezeCounterContract.testPrometheusCounterContract` · MODIFIED。核定制指标及限定过程。任意other和只查指标名会误绿。限定ContractCapProc，20个单独码各1、other为10，唯一计数器42。风险为沿用已有默认20配置，专用过程名隔离。
 - 1441 U217 `Zeze.Util.TestZezeCounterContract.testGetRunTimeObserverLabeledForm` · MODIFIED。核原始标签各自增量。句柄身份无法证明实际写入。同键重复聚合+2，历史冲突键独立+1。风险为进程注册表读基线差值。
 - 1442 U218 `Zeze.Util.TestZstdCompressStreamCtorFree.testCtorFailureThrows` · MERGED。相同失败输入并入循环首轮。独立负例与循环的构造实参和异常类型一致。TestZstdCompressStreamCtorFree.testRepeatedFailedCtorKeepsNativeHealthy 逐次验原异常并验证合法流往返。风险为无法观测 native 内存计数。
 - 1443 U218 `Zeze.Util.TestZstdCompressStreamCtorFree.testRepeatedFailedCtorKeepsNativeHealthy` · MODIFIED。断言失败类型并确保流回收。失败时原顺序关闭可被跳过。构造失败100次后仍能合法压缩解压，异常路径自动关闭。风险为无公开 native 计数，不能证明零泄漏。
 - 1444 U221 `Zeze.Util.TestZstdDecompressStreamCtorFree.testCtorFailureThrows` · MERGED。相同失败输入并入循环首轮。独立负例与循环的构造实参和异常类型一致。TestZstdDecompressStreamCtorFree.testRepeatedFailedCtorKeepsNativeHealthy 逐次验原异常并验证合法流往返。风险为无法观测 native 内存计数。
 - 1445 U221 `Zeze.Util.TestZstdDecompressStreamCtorFree.testRepeatedFailedCtorKeepsNativeHealthy` · MODIFIED。断言失败类型并确保流回收。失败时原顺序关闭可被跳过。构造失败100次后仍能合法压缩解压，异常路径自动关闭。风险为无公开 native 计数，不能证明零泄漏。
+- 1446 U222 `Zeze.Util.TestZstdFactory.testCompressStreamClose` · MODIFIED。共享真实Codec往返并保证异常关闭。中途失败会跳过原生资源释放。两组长度与种子保留，分别检查关闭后压缩和解压拒绝、重复关闭及空流。风险为依赖原生Zstd。
+- 1447 U222 `Zeze.Util.TestZstdFactory.testDecompressStreamClose` · MODIFIED。共享真实Codec往返并保证异常关闭。中途失败会跳过原生资源释放。两组长度与种子保留，分别检查关闭后压缩和解压拒绝、重复关闭及空流。风险为依赖原生Zstd。
+- 1448 B306 `Zezex.ModuleRedirectRank.testRedirect` · MODIFIED。分离定向、散列、广播与可空结果。回调断言异常可被事务层捕获，finally 仍发成功，零分区未完成时跳过。主线程有界取得回调值或异常，核所有六个分区去重、异常码和空集合完成，保留双节点往返。风险为真实路由与时序待集成验证。
+- 1449 B307 `Zezex.TestGameTimer.testRoleTimer1` · MODIFIED。TCP在线计时改提交信号。已计满后不再增长不能证明踢旧，重复注册抛任意异常也会绿。5次完成另留活跃旧注册，跨事务拒重复，踢旧后重用；原100ms周期和2/5s截止、5次后再注册10次，核占名消失及终值。风险为真实网络和截止仍需集成验证，RoleTimerChecks与TestRoleTimer同文件。
+- 1450 B307 `Zezex.TestGameTimer.testRoleTimer2` · MODIFIED。WebSocket离线首发后重登。睡眠轮询无提交保证，重登后未检查剩余计时器。100ms十次上限，保留至少首次提交即重登，额外未到期任务前后索引与零回调证明登录清理。风险为允许登录在途合法触发，原3秒上限。
 - 1451 N37 `Zezex.TestGenModeStartReturnsAfterGenerate.testStartGeneratesAndReturns` · MODIFIED。使用独立 Game.App 实例。原单例 started 未还原，非空返回无法确认目录。两轮使用不同目录，验证真实返回值、非空文件并 Stop。风险为仍保留 GenModule 独占。
+- 1452 B308 `Zezex.TestOnline.test3` · MODIFIED。逐次核当前登录路由和版本。只查 RPC 成功且无界等待任一服回调，旧路由残留也通过。reconnectAndReplacementChangeCurrentRouteUntilLogout 在实际属主等回调，重连和替换均更换当前链路并递增版本，最终无登录路由。风险为检查服务端路由，不主动以失效身份发请求。
+- 1453 B309 `Zezex.TestOnlineSpec.testOnlineSpec` · MODIFIED。按连接接收序列和缺席目标日志核验。累计次数及200ms窗口不能区分误投、迟到和冻结参数失效。两客户端按序记录独立消息，sendNow标记明确提交前后、回滚与广播，转发核对双方，缺席角色只有未静默协议记录。风险为依赖同连接顺序和同步INFO日志，测试只覆盖单OnlineSet。
+- 1454 B310 `Zezex.TestRoleTimer.testRoleTimer1` · MODIFIED。共享在线生命周期并移除重试。回调内提前完成造成同名重试，原Procedure.Exception混淆真实拒绝和异常，计满后无踢旧判据。simple五次及null数据、cron两次，待执行旧名跨事务拒绝后踢旧，原主完成后单次重建simple五次并查终值和占名。风险为真实集成保留原30秒预算，依赖提交后名称可重用。
+- 1455 B310 `Zezex.TestRoleTimer.testRoleTimerCron1` · MODIFIED。共享在线生命周期并移除重试。回调内提前完成造成同名重试，原Procedure.Exception混淆真实拒绝和异常，计满后无踢旧判据。simple五次及null数据、cron两次，待执行旧名跨事务拒绝后踢旧，原主完成后单次重建simple五次并查终值和占名。风险为真实集成保留原30秒预算，依赖提交后名称可重用。
+- 1456 B310 `Zezex.TestRoleTimer.testRoleTimer2` · MODIFIED。共享离线生命周期。等次数未证实提交或重登清理。保留simple五次、cron两次，提交后查索引清空，再登录撤销另一未到期任务，终值精确。风险为真实客户端重登和回调持久化需集成验证。
+- 1457 B310 `Zezex.TestRoleTimer.testRoleTimerCron2` · MODIFIED。共享离线生命周期。等次数未证实提交或重登清理。保留simple五次、cron两次，提交后查索引清空，再登录撤销另一未到期任务，终值精确。风险为真实客户端重登和回调持久化需集成验证。
 - NEW-001 B031+ `Infinite.Tasks.verify` · MODIFIED。聚合验证异常。单个verify抛错仅记日志。assertAll执行全部核对并回传失败。风险为异步错误另查。
 - NEW-002 B010+ `Benchmark.BenchSocket.testEncryptDecrypt2` · MODIFIED。逐块验证。原仅比较长度或哈希可能掩盖错误内容。固定种子恢复输入并核对明文及末端。风险为校验开销。
 - NEW-003 B009+ `Benchmark.BenchRoleTimer.testBenchmark` · MODIFIED。调度前登记全部任务。首个回调可能将部分登记的表清空。所有角色和定时编号均须交付。风险为真实时序待测。
 - NEW-004 B027+ `Benchmark.KCheckpointUnderCommitFlood.benchFlood` · MODIFIED。事务之外回收在途额度。重做可能重复释放许可。按Future完成回收。风险为完成队列开销待测。
 - NEW-005 B010+ `Benchmark.BenchSocket.testCompressDecompress` · MODIFIED。解压真实输出。旧解压读新建空缓冲区。解压后内容与源逐块一致。风险为内存峰值待测。
-- NEW-006 A2+ `Zeze.TestAtomicWriteSourceGuard.distinguishArgumentsFromCommentsAndStringContents` · MODIFIED。为扫描器加入正反对照。字符串内注释符和分号破坏语句解析。有且只有两次违规调用命中。风险为依赖javac解析。
+- NEW-006 A2+ `Zeze.TestAtomicWriteSourceGuard.distinguishArgumentsFromCommentsAndStringContents` · MODIFIED。为扫描器加入正反对照。字符串内注释符和分号破坏语句解析。两个直接调用与两个集合选项调用恰好命中，排除只读和追加。风险为依赖javac解析。
 - NEW-007 B030+ `GameSim.LMmoGameSim.assertRank` · MODIFIED。检查读过程码。榜单读取失败时空榜可能匹配。对账前过程必须成功。风险为并发重做仍需复查。
 - NEW-008 B102+ `Zeze.Collections.TestKtMapNullValues.aNullValueStillCreatesAPresentMapping` · MODIFIED。缩小全局独占范围。BULK写者可能互相覆盖。与TestPersistentsBackendsContract使用相同资源写锁并还原开关。风险为并行读者仍会看到开关变化。
 - NEW-009 B102+ `Zeze.Collections.TestKtMapNullValues.bulkInsertionDistinguishesNullFromAnAbsentKey` · MODIFIED。缩小全局独占范围。BULK写者可能互相覆盖。与TestPersistentsBackendsContract使用相同资源写锁并还原开关。风险为并行读者仍会看到开关变化。
 - NEW-010 B102+ `Zeze.Collections.TestKtMapNullValues.bulkRemovalDetectsAChangedMappingWhoseOldValueIsNull` · MODIFIED。缩小全局独占范围。BULK写者可能互相覆盖。与TestPersistentsBackendsContract使用相同资源写锁并还原开关。风险为并行读者仍会看到开关变化。
 - NEW-011 T009+ `Zeze.Transaction.Collections.TestMapSetIteratorRemoveFailFast.testPSetStaleElementRemoveThrows` · MODIFIED。按实际迭代首项建立陈旧状态。集合不保证 v1 排首位。先确认移除 next 返回项成功，再核迭代器 remove 失败和剩余大小。风险为无序集合应在多种后端复核。
+- NEW-012 B030+ `GameSim.LMmoGameSim.testBenchmark` · MODIFIED。冷装载事务单独取字节数。把异常返回码当作字节数打印会误绿。要求过程成功且实际处理非空数据。风险为持续并发读的重做成本待测。
+- NEW-013 B030+ `GameSim.GameWorld.joinMatchmaking` · MODIFIED。统一后台失败及退出检查。房间异常时仍通知玩家结束，后台故障丢失。关窗取消后等系统线程，停机阻止新房间并等现有房间退出，失败在对账前抛出。风险为线程收尾上限待压力验证。
+- NEW-014 B030+ `GameSim.LMmoGameSim.testBenchmark` · MODIFIED。分操作速率使用实测窗口。分操作按游戏分钟而总量按墙钟导致倍率不一致。按每轮实测秒数计算操作速率后取中位数。风险为与旧吞吐口径不可直比。

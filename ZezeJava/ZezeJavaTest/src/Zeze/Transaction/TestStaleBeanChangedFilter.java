@@ -48,6 +48,18 @@ public class TestStaleBeanChangedFilter {
 		return ByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
 	}
 
+	private static <M extends Bean & java.util.Map<String, BValue>> void assertFollower(
+			M follower, Log stale, Log live) {
+		var value = new BValue();
+		follower.put("k", value);
+		Map2TestSupport.apply(follower, stale);
+		assertSame(value, follower.get("k"));
+		assertEquals(0, value.getLong2(), "陈旧引用不得污染当前值");
+		Map2TestSupport.apply(follower, live);
+		assertSame(value, follower.get("k"));
+		assertEquals(7, value.getLong2());
+	}
+
 	@Test
 	public void testLogMap2StaleChangedFiltered() {
 		// master侧：put覆盖后 map.get("k")==current，stale是被顶替的旧bean。
@@ -60,18 +72,10 @@ public class TestStaleBeanChangedFilter {
 		var log = (LogMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(stale, 9));
 
 		assertTrue(log.getChangedWithKey().isEmpty(), "陈旧引用的changed必须被身份校验过滤");
-		var followerValue = new BValue();
-		var follower = new PMap2<String, BValue>(String.class, BValue.class);
-		follower.put("k", followerValue);
-		follower.applyDelta(encodeThenWrap(log));
-		assertEquals(0, followerValue.getLong2(), "follower当前值不得被陈旧字段日志污染");
-
-		// 正控：当前值自身的changed保留并正常应用。
 		@SuppressWarnings("unchecked")
 		var live = (LogMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(current, 7));
 		assertTrue(live.getChangedWithKey().containsKey("k"), "当前值的changed不得误杀");
-		follower.applyDelta(encodeThenWrap(live));
-		assertEquals(7, followerValue.getLong2());
+		assertFollower(new PMap2<>(String.class, BValue.class), log, live);
 	}
 
 	@Test
@@ -85,17 +89,10 @@ public class TestStaleBeanChangedFilter {
 		var log = (LogSortedMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(stale, 9));
 
 		assertTrue(log.getChangedWithKey().isEmpty(), "陈旧引用的changed必须被身份校验过滤");
-		var followerValue = new BValue();
-		var follower = new PSortedMap2<String, BValue>(String.class, BValue.class);
-		follower.put("k", followerValue);
-		follower.applyDelta(encodeThenWrap(log));
-		assertEquals(0, followerValue.getLong2(), "follower当前值不得被陈旧字段日志污染");
-
 		@SuppressWarnings("unchecked")
 		var live = (LogSortedMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(current, 7));
 		assertTrue(live.getChangedWithKey().containsKey("k"), "当前值的changed不得误杀");
-		follower.applyDelta(encodeThenWrap(live));
-		assertEquals(7, followerValue.getLong2());
+		assertFollower(new PSortedMap2<>(String.class, BValue.class), log, live);
 	}
 
 	private static final class TestDynamic14 extends DynamicBean {

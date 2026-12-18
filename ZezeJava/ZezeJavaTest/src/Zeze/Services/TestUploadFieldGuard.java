@@ -82,22 +82,29 @@ public class TestUploadFieldGuard {
 		return client.send(HttpRequest.newBuilder(
 						URI.create("http://127.0.0.1:" + port + "/a5/upload"))
 				.header("Content-Type", "multipart/form-data; boundary=" + boundary)
+				.timeout(java.time.Duration.ofSeconds(10))
 				.header("X-Zeze-Token", TOKEN)
 				.POST(HttpRequest.BodyPublishers.ofByteArray(body))
 				.build(), HttpResponse.BodyHandlers.ofString());
 	}
 
 	@Test
-	public void testMalformedMultipartRejectedWith400() throws Exception {
+	@org.junit.jupiter.api.Timeout(20)
+	public void missingFileFieldReturns400() throws Exception {
 		// 形态一：表单完全没有目标字段（原NPE路径）
 		var boundary = "uploadBoundaryA";
 		var res = postMultipart(multipartTextOnly(boundary, "other", "x"), boundary);
 		Assertions.assertEquals(400, res.statusCode(), "缺字段必须400（原为无应答挂起+NPE）");
 		Assertions.assertTrue(res.body().contains("patch"), "应答携带字段名便于诊断: " + res.body());
 
+	}
+
+	@Test
+	@org.junit.jupiter.api.Timeout(20)
+	public void textInsteadOfFileReturns400() throws Exception {
 		// 形态二：目标字段是文本而非文件（原ClassCastException路径）
 		var boundary2 = "uploadBoundaryB";
-		res = postMultipart(multipartTextOnly(boundary2, "patch", "not-a-file"), boundary2);
+		var res = postMultipart(multipartTextOnly(boundary2, "patch", "not-a-file"), boundary2);
 		Assertions.assertEquals(400, res.statusCode(), "同名文本字段必须400（原为无应答挂起+CCE）");
 		Assertions.assertTrue(res.body().contains("patch"), "应答携带字段名便于诊断: " + res.body());
 	}

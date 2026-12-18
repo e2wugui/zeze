@@ -4,8 +4,6 @@ import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -15,18 +13,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import Zeze.Component.Threading;
-import Zeze.Config;
-import Zeze.Net.ProtocolHandle;
-import Zeze.Net.Rpc;
-import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.AutoKey;
-import Zeze.Services.ServiceManager.BAllocateIdArgument;
-import Zeze.Services.ServiceManager.BAllocateIdResult;
-import Zeze.Services.ServiceManager.BEditService;
-import Zeze.Services.ServiceManager.BServerLoad;
-import Zeze.Services.ServiceManager.BSubscribeArgument;
-import Zeze.Services.ServiceManager.BUnSubscribeArgument;
 import Zeze.Services.ServiceManager.Id128UdpClient;
 import Zeze.Services.ServiceManager.Id128UdpServer;
 import Zeze.Services.ServiceManager.Tid128Cache;
@@ -52,14 +38,14 @@ public class TestTid128CacheFutureSelfHeal {
 		globalName = "UnitTest.S2." + info.getTestMethod().orElseThrow().getName();
 	}
 	private static @Nullable Id128UdpServer server;
-	private static @Nullable TestAgent agent;
+	private static @Nullable Tid128TestAgent agent;
 	private static int requestedCount;
 
 	@BeforeAll
 	public static void setUp() throws Exception {
 		server = new Id128UdpServer();
 		server.start();
-		agent = new TestAgent();
+		agent = new Tid128TestAgent();
 		agent.setTid128UdpClient(new Id128UdpClient(agent, "127.0.0.1", server.getLocalPort(),
 				new AtomicLong()::incrementAndGet) {
 			@Override
@@ -139,70 +125,5 @@ public class TestTid128CacheFutureSelfHeal {
 		Assertions.assertSame(usable, agent.getUsableTid128CacheFuture(globalName));
 		Assertions.assertTrue(usable.setResult(new Tid128Cache(globalName, agent, new Id128(0, 0), Tid128Cache.ALLOCATE_COUNT_MIN)));
 		Assertions.assertSame(usable, agent.getUsableTid128CacheFuture(globalName));
-	}
-
-	/** 只实现被测路径需要的行为，其余入口不可用。 */
-	private static final class TestAgent extends AbstractAgent {
-		private @Nullable Id128UdpClient client;
-
-		private TestAgent() {
-			config = new Config(); // 默认无global：getDefaultTid128AllocCount()=0(自适应)，对齐本测试的档位/毒化路径
-		}
-
-		void setTid128UdpClient(Id128UdpClient client) {
-			this.client = client;
-			this.tid128UdpClient = client; // protected字段，子类内可访问。
-		}
-
-		@Override
-		protected void allocate(AutoKey autoKey, int pool) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		protected boolean allocateAsync(String globalName, int allocCount,
-										ProtocolHandle<Rpc<BAllocateIdArgument, BAllocateIdResult>> callback) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void start() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void waitReady() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void editService(BEditService arg) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public CompletableFuture<List<SubscribeState>> subscribeServicesAsync(BSubscribeArgument info) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void unSubscribeService(BUnSubscribeArgument arg) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean setServerLoad(BServerLoad load) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public Threading getThreading() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void close() {
-			throw new UnsupportedOperationException();
-		}
 	}
 }

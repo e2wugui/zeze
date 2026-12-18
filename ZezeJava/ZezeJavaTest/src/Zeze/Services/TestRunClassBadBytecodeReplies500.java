@@ -71,6 +71,7 @@ public class TestRunClassBadBytecodeReplies500 {
 
 	private static HttpResponse<String> post(String path, byte[] body) throws Exception {
 		return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+				.timeout(java.time.Duration.ofSeconds(10))
 				.header("X-Zeze-Token", TOKEN)
 				.header("Content-Type", "application/octet-stream")
 				.POST(HttpRequest.BodyPublishers.ofByteArray(body))
@@ -79,6 +80,7 @@ public class TestRunClassBadBytecodeReplies500 {
 
 	/** 垃圾字节码：defineClass抛ClassFormatError（Error子类）——catch Throwable的裁决要点。 */
 	@Test
+	@org.junit.jupiter.api.Timeout(20)
 	public void testGarbageBytecodeReplies500WithSummary() throws Exception {
 		var res = post("/wt5/run?patch=bad.class", new byte[64]);
 		Assertions.assertEquals(500, res.statusCode(), "垃圾字节码必须应答500（原无应答即断连）");
@@ -87,9 +89,13 @@ public class TestRunClassBadBytecodeReplies500 {
 
 	/** 合法class但无main/Runnable/Callable：getMethod("main")抛NoSuchMethodException（Exception路径）。 */
 	@Test
+	@org.junit.jupiter.api.Timeout(20)
 	public void testNoEntryPointClassReplies500() throws Exception {
-		var classBytes = requireNonNull(getClass().getResourceAsStream(
-				"TestRunClassBadBytecodeReplies500$NoEntryPoint.class")).readAllBytes();
+		byte[] classBytes;
+		try (var stream = requireNonNull(getClass().getResourceAsStream(
+				"TestRunClassBadBytecodeReplies500$NoEntryPoint.class"))) {
+			classBytes = stream.readAllBytes();
+		}
 		var res = post("/wt5/run?patch=NoEntryPoint.class", classBytes);
 		Assertions.assertEquals(500, res.statusCode(), "无入口点的class必须应答500");
 		Assertions.assertTrue(res.body().contains("run failed"), "应答须带异常摘要: " + res.body());

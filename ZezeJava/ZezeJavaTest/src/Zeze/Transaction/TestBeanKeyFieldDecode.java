@@ -128,11 +128,19 @@ public class TestBeanKeyFieldDecode {
 	@Test
 	public void readsLegacyValuesAndNativeMapDeltaWithStableKeyEncoding() {
 		var key = new Key((short)0, "key");
+		checkLegacyTableKey(key);
+		checkLegacyCollectionAndDelta(key);
+		checkLegacyRocksLog();
+	}
+
+	private static void checkLegacyTableKey(Key key) {
 		var legacyKey = hex("23036b657900");
 		var table = new Table2();
 		assertEquals(key, table.decodeKey(ByteBuffer.Wrap(legacyKey)));
 		assertArrayEquals(legacyKey, table.encodeKey(key).Copy());
+	}
 
+	private static void checkLegacyCollectionAndDelta(Key key) {
 		var meta = Map1Meta.get(Key.class, Integer.class);
 		var collection = new PMap1<>(meta);
 		var legacyCollection = hex("0123036b6579002a");
@@ -144,7 +152,9 @@ public class TestBeanKeyFieldDecode {
 		var mapTarget = new PMap1<>(meta);
 		mapTarget.applyDelta(ByteBuffer.Wrap(mapDelta));
 		assertEquals(Map.of(key, 42), new HashMap<>(mapTarget));
+	}
 
+	private static void checkLegacyRocksLog() {
 		var legacyRocksKey = hex("102a13036b657900");
 		var rocksKeyType = Zeze.Builtin.TestRocks.BeanKey.class;
 		var rocksKey = new Zeze.Builtin.TestRocks.BeanKey(42, "key");
@@ -264,17 +274,13 @@ public class TestBeanKeyFieldDecode {
 	public void beanKeyFactoryReadsNestedKeyIntoNewObject() {
 		var source = new BLockName(new BGlobalThreadId(42, 0), "lock");
 		var bytes = ByteBuffer.encode(source).Copy();
-		var oldKey = new BGlobalThreadId(1, 99);
-		var previous = new BLockName(oldKey, "lock");
-		var sibling = new BLockName(oldKey, "other");
-
+		var old = new BLockName(new BGlobalThreadId(1, 99), "old");
+		var previous = BLockName.readFrom(ByteBuffer.encode(old));
+		assertEquals(old, previous);
 		var decoded = BLockName.readFrom(ByteBuffer.Wrap(bytes));
-
 		assertEquals(source, decoded);
 		assertNotSame(previous, decoded);
-		assertSame(oldKey, previous.getGlobalThreadId());
-		assertSame(oldKey, sibling.getGlobalThreadId());
-		assertEquals(new BGlobalThreadId(1, 99), sibling.getGlobalThreadId());
+		assertEquals(old, previous);
 	}
 
 	@Test
@@ -322,16 +328,13 @@ public class TestBeanKeyFieldDecode {
 		var legacyBytes = HexFormat.of().parseHex("23046c6f636b00");
 		var source = new BLockName(new BGlobalThreadId(0, 0), "lock");
 		assertArrayEquals(legacyBytes, ByteBuffer.encode(source).Copy());
-		var oldKey = new BGlobalThreadId(1, 99);
-		var previous = new BLockName(oldKey, "old");
-		var sibling = new BLockName(oldKey, "other");
-
+		var old = new BLockName(new BGlobalThreadId(1, 99), "old");
+		var previous = BLockName.readFrom(ByteBuffer.encode(old));
+		assertEquals(old, previous);
 		var decoded = BLockName.readFrom(ByteBuffer.Wrap(legacyBytes));
-
 		assertEquals(source, decoded);
-		assertSame(oldKey, previous.getGlobalThreadId());
-		assertSame(oldKey, sibling.getGlobalThreadId());
-		assertEquals(new BGlobalThreadId(1, 99), oldKey);
+		assertNotSame(previous, decoded);
+		assertEquals(old, previous);
 	}
 
 	@Test

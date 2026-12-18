@@ -16,6 +16,8 @@ import javax.tools.JavaFileObject;
 import javax.tools.ToolProvider;
 
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.util.JavacTask;
@@ -94,7 +96,7 @@ public class TestAtomicWriteSourceGuard {
 			var task = (JavacTask)compiler.getTask(null, manager, diagnostics, List.of("-proc:none"), null,
 					manager.getJavaFileObjectsFromPaths(files));
 			for (var unit : task.parse()) {
-				var relative = root.toAbsolutePath().normalize().relativize(Path.of(unit.getSourceFile().toUri()));
+				var relative = root.toAbsolutePath().normalize().relativize(Path.of(unit.getSourceFile().toUri()).normalize());
 				var prefix = relative.toString().replace('\\', '/') + ": ";
 				new TreeScanner<Void, Void>() {
 					@Override
@@ -118,7 +120,7 @@ public class TestAtomicWriteSourceGuard {
 							if (args.stream().skip(firstOption).noneMatch(a -> option(a, "APPEND") || option(a, "CREATE_NEW")))
 								writes.add(prefix + node);
 						} else if (method.matches("(java\\.nio\\.channels\\.)?FileChannel\\.open")
-								&& args.stream().skip(1).anyMatch(a -> option(a, "WRITE") || option(a, "TRUNCATE_EXISTING")))
+								&& args.stream().skip(1).anyMatch(TestAtomicWriteSourceGuard::containsWriteOption))
 							writes.add(prefix + node);
 						return super.visitMethodInvocation(node, unused);
 					}
@@ -129,6 +131,28 @@ public class TestAtomicWriteSourceGuard {
 				() -> diagnostics.getDiagnostics().toString());
 		writes.removeIf(ALLOWLIST::contains);
 		return writes;
+	}
+
+	// FileChannel.open 同时接受可变参数和 Set，嵌套的选项也要检查。
+	private static boolean containsWriteOption(ExpressionTree arg) {
+		class Options extends TreeScanner<Void, Void> {
+			boolean write;
+
+			@Override
+			public Void visitIdentifier(IdentifierTree node, Void unused) {
+				write |= option(node, "WRITE") || option(node, "TRUNCATE_EXISTING");
+				return null;
+			}
+
+			@Override
+			public Void visitMemberSelect(MemberSelectTree node, Void unused) {
+				write |= option(node, "WRITE") || option(node, "TRUNCATE_EXISTING");
+				return super.visitMemberSelect(node, unused);
+			}
+		}
+		var options = new Options();
+		options.scan(arg, null);
+		return options.write;
 	}
 
 	private static boolean option(ExpressionTree arg, String name) {
@@ -143,6 +167,9 @@ public class TestAtomicWriteSourceGuard {
 				class Example {
 					void run() {
 						// new FileOutputStream(path);
+						FileChannel.open(path, Set.of(READ));
+						FileChannel.open(path, Set.of(WRITE, TRUNCATE_EXISTING));
+						FileChannel.open(path, EnumSet.of(StandardOpenOption.WRITE));
 						new FileOutputStream(path,true);
 						Files.writeString(path, "ok", StandardOpenOption.CREATE_NEW);
 						Files.writeString(path, "//; APPEND");
@@ -150,7 +177,9 @@ public class TestAtomicWriteSourceGuard {
 					}
 				}
 				""");
-		assertEquals(List.of("Example.java: Files.writeString(path, \"//; APPEND\")",
+		assertEquals(List.of("Example.java: FileChannel.open(path, Set.of(WRITE, TRUNCATE_EXISTING))",
+				"Example.java: FileChannel.open(path, EnumSet.of(StandardOpenOption.WRITE))",
+				"Example.java: Files.writeString(path, \"//; APPEND\")",
 				"Example.java: new java.io.FileOutputStream(path)"), findWrites(dir, List.of(file)));
 	}
 }

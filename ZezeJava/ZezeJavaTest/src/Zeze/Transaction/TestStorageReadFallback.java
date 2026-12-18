@@ -233,7 +233,12 @@ class TestStorageReadFallback {
 		try {
 			app.start();
 			originalStorage = Objects.requireNonNull(table.getStorage());
-			final int total = 1_100;
+			// 只用内部批量选取跨页输入，另从后端核实请求有界及回调时游标状态。
+			var batch = TableX.class.getDeclaredField("WALK_MEMORY_BATCH_SIZE");
+			batch.setAccessible(true);
+			int limit = batch.getInt(null);
+			assertTrue(limit > 0 && limit <= 10_000, "内存分页上限异常: " + limit);
+			int total = limit + 4;
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				for (long k = 1; k <= total; ++k) {
 					var b = new Bean1();
@@ -257,6 +262,8 @@ class TestStorageReadFallback {
 			var spyBackend = mock(Database.Table.class, delegatesTo(raw));
 			doAnswer(call -> {
 				pageCalls.incrementAndGet();
+				int requested = call.getArgument(2);
+				assertTrue(requested > 0 && requested <= limit, "无界读取: " + requested);
 				cursorOpen.set(true);
 				try {
 					return raw.walkDatabase(call.getArgument(0), call.getArgument(1),
@@ -295,10 +302,14 @@ class TestStorageReadFallback {
 				assertNull(seen.put(key, value.getV1()), "duplicate key=" + key);
 				return true;
 			}));
-			assertEquals(2, pageCalls.get());
+			assertTrue(pageCalls.get() >= 2, "必须跨页");
 			assertEquals(total, seen.size());
 			assertFalse(seen.containsKey(2L));
 			assertEquals(3_333, seen.get(3L));
+			for (long key = 1; key <= total; key++) {
+				if (key != 2 && key != 3)
+					assertEquals((int)key, seen.get(key), "key=" + key);
+			}
 			assertEquals(total + 1, seen.get(total + 1L));
 		} finally {
 			if (originalStorage != null)

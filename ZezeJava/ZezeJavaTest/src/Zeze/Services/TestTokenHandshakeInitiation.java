@@ -47,7 +47,7 @@ public class TestTokenHandshakeInitiation {
 	@Timeout(90)
 	public void testConfiguredEncryptionActuallyHandshakes(@TempDir java.nio.file.Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
+		var previous = System.getProperty("token.rocksdb");
 
 		var conf = new Config();
 		var sconf = new ServiceConf();
@@ -58,6 +58,7 @@ public class TestTokenHandshakeInitiation {
 		var client = new TokenClient(new Config());
 		// 两侧对称配置（部署契约）：客户端同样按自身配置推迟OnHandshakeDone到握手完成
 		client.getConfig().getHandshakeOptions().setEncryptType(Constant.eEncryptTypeAesNoSecureIp);
+		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
 		try {
 			int port;
 			try (var s = new java.net.ServerSocket()) {
@@ -76,15 +77,18 @@ public class TestTokenHandshakeInitiation {
 			var future = client.newToken(null, 60_000);
 			var result = future.get(10, TimeUnit.SECONDS); // 加密NewToken往返
 			Assertions.assertNotNull(result);
+			Assertions.assertEquals(24, result.getToken().length());
+			var consumed = client.getToken(result.getToken(), 1).get(10, TimeUnit.SECONDS);
+			Assertions.assertEquals(1, consumed.getCount());
+			Assertions.assertTrue(consumed.getTime() >= 0);
 		} finally {
 			try {
-				client.stop();
-			} catch (Exception ignored) {
-			}
-			try {
-				token.stop();
-				token.closeDb(); // Windows下释放rocksdb文件锁，TempDir才能清理
-			} catch (Exception ignored) {
+				Assertions.assertAll(client::stop, token::stop, token::closeDb);
+			} finally {
+				if (previous == null)
+					System.clearProperty("token.rocksdb");
+				else
+					System.setProperty("token.rocksdb", previous);
 			}
 		}
 	}

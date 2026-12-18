@@ -17,12 +17,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 public class TestLruAndDaemonGeneration {
-	private static void invoke(Object object, String name) throws Exception {
-		var method = object.getClass().getDeclaredMethod(name);
-		method.setAccessible(true);
-		method.invoke(object);
-	}
-
 	@Test
 	@Timeout(20)
 	public void insertionSurvivesHotNodeRetirementAndRemainsEvictable() throws Exception {
@@ -46,13 +40,14 @@ public class TestLruAndDaemonGeneration {
 				return 42;
 			}));
 			assertTrue(factoryEntered.await(5, TimeUnit.SECONDS));
-			invoke(lru, "newLruHot");
-			invoke(lru, "cleanNow");
+			LruTestActions.invokeNewLruHot(lru);
+			LruTestActions.invokeCleanNow(lru);
 			resume.countDown();
 			assertEquals(42, insert.get(5, TimeUnit.SECONDS));
+			assertEquals(42, lru.get(42, false), "插入成功后必须仍可查到");
 			lru.getOrAdd(43, () -> 43);
-			invoke(lru, "newLruHot");
-			invoke(lru, "cleanNow");
+			LruTestActions.invokeNewLruHot(lru);
+			LruTestActions.invokeCleanNow(lru);
 			assertNull(lru.get(42, false), "登记完成的新条目必须仍受容量清理管理");
 		} finally {
 			resume.countDown();

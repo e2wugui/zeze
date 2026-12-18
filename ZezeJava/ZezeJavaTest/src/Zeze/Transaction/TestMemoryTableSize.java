@@ -120,22 +120,7 @@ public class TestMemoryTableSize {
 			}, "memory.local.rollback").call());
 			Assertions.assertEquals(22, dynamic.selectFromDatabase(1L).getV1());
 
-			var cache = Objects.requireNonNull(table.getCache());
-			var record = cache.get(1L);
-			Assertions.assertNotNull(record);
-			cache.remove(1L, record);
-			Assertions.assertEquals(11, table.selectCopy(1L).getV1());
-			Assertions.assertEquals(11, table.selectDirty(1L).getV1());
-			table.getTableConf().setCacheCapacity(1);
-			Assertions.assertEquals(1L, table.walkMemory((key, value) -> {
-				Assertions.assertEquals(1L, key);
-				Assertions.assertEquals(11, value.getV1());
-				return true;
-			}));
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				Assertions.assertEquals(11, table.get(1L).getV1());
-				return Procedure.Success;
-			}, "memory.local.reload").call());
+			verifyReloadAfterEviction(app, table);
 
 			app.removeTable("", dynamic);
 			Assertions.assertNull(database.getTable(dynamic.getName()));
@@ -144,6 +129,25 @@ public class TestMemoryTableSize {
 			app.stop();
 		}
 		Assertions.assertFalse(Files.exists(directory));
+	}
+
+	private static void verifyReloadAfterEviction(Application app, tMemorySize table) throws Exception {
+		var cache = Objects.requireNonNull(table.getCache());
+		var record = cache.get(1L);
+		Assertions.assertNotNull(record);
+		cache.remove(1L, record);
+		Assertions.assertEquals(11, table.selectCopy(1L).getV1());
+		Assertions.assertEquals(11, table.selectDirty(1L).getV1());
+		table.getTableConf().setCacheCapacity(1);
+		Assertions.assertEquals(1L, table.walkMemory((key, value) -> {
+			Assertions.assertEquals(1L, key);
+			Assertions.assertEquals(11, value.getV1());
+			return true;
+		}));
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			Assertions.assertEquals(11, table.get(1L).getV1());
+			return Procedure.Success;
+		}, "memory.local.reload").call());
 	}
 
 	@Test

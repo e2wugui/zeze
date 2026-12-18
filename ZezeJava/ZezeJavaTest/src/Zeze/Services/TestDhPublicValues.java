@@ -40,7 +40,7 @@ public class TestDhPublicValues {
 	}
 
 	@Test
-	void supportedGroupsHaveTheDocumentedSafePrimeShape() throws Exception {
+	void supportedGroupsMatchDocumentedBitLengthsAndGeneratorRelation() throws Exception {
 		int[] bits = {768, 1024, 1536, 2048, 3072, 4096, 6144, 8192};
 		for (int i = 0; i < GROUPS.length; i++) {
 			var p = modulus(GROUPS[i]);

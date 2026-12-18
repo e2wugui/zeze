@@ -53,8 +53,11 @@ public class TestPListRemoveAll {
 	@Test
 	public void testRemoveAllKeepsOrder() {
 		var list = newList(5, 1, 6, 1, 7, 1);
-		list.removeAll(Set.of(1));
+		Assertions.assertTrue(list.removeAll(Set.of(1)));
 		Assertions.assertEquals(List.of(5, 6, 7), list.getList(), "非命中元素相对顺序保持");
+		var unsorted = newList(7, 1, 5, 1, 6, 1);
+		Assertions.assertTrue(unsorted.removeAll(Set.of(1)));
+		Assertions.assertEquals(List.of(7, 5, 6), unsorted.getList());
 	}
 
 	@Test

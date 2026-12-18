@@ -80,6 +80,16 @@ public class TestJdbcSetInUseRace {
 						assertEquals(same ? 0 : 4, registration.get(10, TimeUnit.SECONDS));
 						assertEquals(same ? 1 : 0, scalar(sql, "SELECT count(*) FROM " + instances + " WHERE localid=2"));
 						assertEquals(1, scalar(sql, "SELECT count(*) FROM " + instances + " WHERE localid=1"));
+						try (var query = owner.prepareStatement("SELECT data, version FROM " + data + " WHERE id=?")) {
+							query.setBytes(1, new byte[0]);
+							try (var rows = query.executeQuery()) {
+								assertTrue(rows.next(), "global 行丢失");
+								assertArrayEquals(new byte[]{1}, rows.getBytes(1));
+								assertEquals(0L, rows.getLong(2));
+								assertFalse(rows.wasNull());
+								assertFalse(rows.next());
+							}
+						}
 					} finally {
 						owner.rollback();
 						owner.setAutoCommit(true);

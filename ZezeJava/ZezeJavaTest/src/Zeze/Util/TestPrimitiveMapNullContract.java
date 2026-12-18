@@ -93,6 +93,21 @@ public class TestPrimitiveMapNullContract {
 		m.put(0, null);
 		Assertions.assertNull(m.putIfAbsent(0, "z"));
 		Assertions.assertEquals("z", m.get(0));
+		Assertions.assertEquals("new6", m.computeIfAbsent(6, k -> {
+			calls.incrementAndGet();
+			return "recomputed";
+		}));
+		Assertions.assertEquals(1, calls.get());
+		Assertions.assertEquals("z", m.putIfAbsent(0, "changed"));
+		m.put(0, null);
+		Assertions.assertEquals("zero", m.computeIfAbsent(0, k -> "zero"));
+		Assertions.assertEquals("zero", m.get(0));
+		Assertions.assertNull(m.computeIfAbsent(7, k -> null));
+		Assertions.assertFalse(m.containsKey(7));
+		m.put(7, null);
+		Assertions.assertNull(m.computeIfAbsent(7, k -> null));
+		Assertions.assertTrue(m.containsKey(7));
+		Assertions.assertEquals(4, m.size());
 	}
 
 	@Test
@@ -112,5 +127,20 @@ public class TestPrimitiveMapNullContract {
 		m.put((char)0, null);
 		Assertions.assertNull(m.putIfAbsent((char)0, "z"));
 		Assertions.assertEquals("z", m.get((char)0));
+		Assertions.assertEquals("new", m.computeIfAbsent('b', k -> {
+			calls.incrementAndGet();
+			return "recomputed";
+		}));
+		Assertions.assertEquals(1, calls.get());
+		Assertions.assertEquals("z", m.putIfAbsent((char)0, "changed"));
+		m.put((char)0, null);
+		Assertions.assertEquals("zero", m.computeIfAbsent((char)0, k -> "zero"));
+		Assertions.assertEquals("zero", m.get((char)0));
+		Assertions.assertNull(m.computeIfAbsent('c', k -> null));
+		Assertions.assertFalse(m.containsKey('c'));
+		m.put('c', null);
+		Assertions.assertNull(m.computeIfAbsent('c', k -> null));
+		Assertions.assertTrue(m.containsKey('c'));
+		Assertions.assertEquals(4, m.size());
 	}
 }

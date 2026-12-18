@@ -49,6 +49,23 @@ public class TestRedoShrinkHoldLocksRelease {
 		}).get(5, TimeUnit.SECONDS);
 	}
 
+	private static void forceConflict(Application app, Table3 table, long key, int value, CountDownLatch loaded,
+									  CountDownLatch committed, Future<Long> worker) throws Exception {
+		try {
+			Assertions.assertTrue(loaded.await(15, TimeUnit.SECONDS), "first read did not complete");
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.getOrAdd(key).setInt_1(value);
+				return Procedure.Success;
+			}, "conflict-" + key).call());
+			committed.countDown();
+			Assertions.assertEquals(Procedure.Success, (long)worker.get(15, TimeUnit.SECONDS));
+		} finally {
+			committed.countDown();
+			if (!worker.isDone())
+				worker.cancel(true);
+		}
+	}
+
 	@Test
 	public void testTrailingHoldLocksReleasedWhenRedoShrinksAccessSet() throws Exception {
 		var table = new Table3();
@@ -99,14 +116,7 @@ public class TestRedoShrinkHoldLocksRelease {
 				return Procedure.Success;
 			}, "shrinkAccessSet", TransactionLevel.Serializable)).submitNow();
 
-			Assertions.assertTrue(round1Loaded.await(15, TimeUnit.SECONDS));
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				table.getOrAdd(k1).setInt_1(99);
-				return Procedure.Success;
-			}, "conflictK1").call());
-			conflictCommitted.countDown();
-
-			Assertions.assertEquals(Procedure.Success, (long)procP.get(15, TimeUnit.SECONDS));
+			forceConflict(app, table, k1, 99, round1Loaded, conflictCommitted, procP);
 			Assertions.assertEquals(2, round.get(), "应经历一次冲突重做并在第 2 轮提交");
 			Assertions.assertTrue(k1StillHeldInWhileCommit.get(), "仍在访问集内的 K1 写锁应继续保留至事务结束");
 			Assertions.assertFalse(k5HeldInWhileCommit.get(), "第 2 轮未访问的尾部键 K5 写锁必须在 lockAndCheck 阶段释放");
@@ -168,14 +178,7 @@ public class TestRedoShrinkHoldLocksRelease {
 				return Procedure.Success;
 			}, "degradeReadOnly", TransactionLevel.AllowDirtyWhenAllRead)).submitNow();
 
-			Assertions.assertTrue(round1Loaded.await(15, TimeUnit.SECONDS));
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				table.getOrAdd(k1).setInt_1(999);
-				return Procedure.Success;
-			}, "conflictAllowDirty").call());
-			conflictCommitted.countDown();
-
-			Assertions.assertEquals(Procedure.Success, (long)procP.get(15, TimeUnit.SECONDS));
+			forceConflict(app, table, k1, 999, round1Loaded, conflictCommitted, procP);
 			Assertions.assertEquals(2, round.get(), "应经历一次冲突重做并在第 2 轮以纯读提交");
 			Assertions.assertFalse(k1HeldInWhileCommit.get(), "AllowDirtyWhenAllRead 退化为纯读前必须释放残留 K1 写锁");
 			Assertions.assertFalse(k5HeldInWhileCommit.get(), "AllowDirtyWhenAllRead 退化为纯读前必须释放残留 K5 写锁");

@@ -36,7 +36,10 @@ final class BattleRoom implements Runnable {
 				tick();
 				Thread.sleep(cfg.wall(GameConfig.RoomTickMs));
 			}
-		} catch (InterruptedException ignored) {
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			if (!world.stopped)
+				throw new IllegalStateException("战斗线程提前中断", interrupted);
 		} finally {
 			for (var p : party)
 				p.roomDone();

@@ -38,6 +38,16 @@ public class TestHaProxyOnHandshakeAccept {
 		return local.getPort();
 	}
 
+	private static void assertProxyAddress(AsyncSocket so) {
+		Assertions.assertTrue(so instanceof TcpSocket, "accept的连接必须是TcpSocket");
+		var ha = ((TcpSocket)so).getHaProxyHeader();
+		Assertions.assertNotNull(ha, "配置了HaProxyKey的HandshakeServer必须在accept时安装HaProxyHeader");
+		var remote = ha.getRemoteAddress();
+		Assertions.assertNotNull(remote, "PROXY v1头必须被解析");
+		Assertions.assertEquals("1.2.3.4", remote.getAddress().getHostAddress());
+		Assertions.assertEquals(1234, remote.getPort());
+	}
+
 	@Test
 	public void testHandshakeServerConsumesHaProxyHeader() throws Exception {
 		Task.tryInitThreadPool();
@@ -82,13 +92,7 @@ public class TestHaProxyOnHandshakeAccept {
 				// 修复前：HaProxyHeader未安装，PROXY行被当协议帧解码→未知协议异常→连接被拒，
 				// OnHandshakeDone永不触发，此处5秒超时使测试失败。
 				var so = handshakeDone.get(5, TimeUnit.SECONDS);
-				Assertions.assertTrue(so instanceof TcpSocket, "accept的连接必须是TcpSocket");
-				var ha = ((TcpSocket)so).getHaProxyHeader();
-				Assertions.assertNotNull(ha, "配置了HaProxyKey的HandshakeServer必须在accept时安装HaProxyHeader");
-				var remote = ha.getRemoteAddress();
-				Assertions.assertNotNull(remote, "PROXY v1头必须被解析");
-				Assertions.assertEquals("1.2.3.4", remote.getAddress().getHostAddress());
-				Assertions.assertEquals(1234, remote.getPort());
+				assertProxyAddress(so);
 			} finally {
 				client.stop();
 			}
@@ -135,11 +139,7 @@ public class TestHaProxyOnHandshakeAccept {
 			try {
 				client.newClientSocket("127.0.0.1", port, null, null);
 				var so = handshakeDone.get(5, TimeUnit.SECONDS);
-				var ha = ((TcpSocket)so).getHaProxyHeader();
-				Assertions.assertNotNull(ha, "HandshakeBoth覆写同样必须补装HaProxyHeader（FND7-24）");
-				var remote = ha.getRemoteAddress();
-				Assertions.assertNotNull(remote);
-				Assertions.assertEquals(1234, remote.getPort());
+				assertProxyAddress(so);
 			} finally {
 				client.stop();
 			}

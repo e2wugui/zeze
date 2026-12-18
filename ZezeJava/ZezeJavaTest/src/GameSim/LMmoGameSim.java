@@ -16,7 +16,6 @@ import java.util.HashMap;
 import java.util.TreeSet;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * L 场景：MMO-lite 游戏模拟（真实游戏逻辑 + 虚拟线程玩家 + K=10 节奏；
@@ -42,7 +41,7 @@ public class LMmoGameSim {
 		var world = new GameWorld(cfg);
 		world.start();
 		var threads = new Thread[cfg.players];
-		var failure = new AtomicReference<Throwable>();
+		var failure = world.failure;
 		try {
 			try {
 				for (int i = 0; i < cfg.players; i++)
@@ -55,6 +54,7 @@ public class LMmoGameSim {
 				long residentAfterWarmup = usedHeapAfterGc();
 				var gcBefore = gcStats();
 				var tps = new double[cfg.rounds];
+				var seconds = new double[cfg.rounds];
 				var opCountPerRound = new long[cfg.rounds][];
 				// 每轮各 op 分位（轮中位数聚合进 JSON）
 				var statsPerRound = new OpRecorder.OpStats[cfg.rounds][];
@@ -64,7 +64,8 @@ public class LMmoGameSim {
 					statsPerRound[w - 1] = OpRecorder.harvest(w);
 					opCountPerRound[w - 1] = Arrays.stream(statsPerRound[w - 1]).mapToLong(s -> s.count).toArray();
 					long count = Arrays.stream(opCountPerRound[w - 1]).sum();
-					tps[w - 1] = count / (elapsed / 1e9);
+					seconds[w - 1] = elapsed / 1e9;
+					tps[w - 1] = count / seconds[w - 1];
 					reportRound(w, count, tps[w - 1], statsPerRound[w - 1]);
 				}
 				var gcAfter = gcStats();
@@ -74,12 +75,13 @@ public class LMmoGameSim {
 				long listenerNotifications = world.listenerNotifications();
 				if (cfg.listener)
 					Assertions.assertTrue(listenerNotifications > 0, "game.listener=true but no change notification received");
-				writeJson(cfg, tps, opCountPerRound, statsPerRound,
+				writeJson(cfg, tps, seconds, opCountPerRound, statsPerRound,
 						residentAfterWarmup, residentSteady, gcAfter[0] - gcBefore[0], gcAfter[1] - gcBefore[1],
 						coldLoadLastMs, listenerNotifications);
 			} finally {
 				world.shutdown();
 				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				world.awaitRooms(deadline);
 				for (var thread : threads) {
 					if (thread == null)
 						continue;
@@ -91,7 +93,7 @@ public class LMmoGameSim {
 				}
 			}
 			if (failure.get() != null)
-				throw new AssertionError("玩家线程失败", failure.get());
+				throw new AssertionError("游戏后台线程失败", failure.get());
 			var errors = OpRecorder.errorTotals();
 			Assertions.assertEquals(0, Arrays.stream(errors).sum(), "游戏事务非零返回/异常: " + Arrays.toString(errors));
 			verifyConservation(world, cfg);
@@ -104,7 +106,7 @@ public class LMmoGameSim {
 	/** 玩家持续运行，窗口间排空和收割期间不计入任一窗口。 */
 	private static long runWindow(GameWorld world, GameConfig cfg, int windowId) throws Exception {
 		long duration = cfg.wall(cfg.windowMinutes * 60_000L);
-		var tasks = new ArrayList<FutureTask<Void>>();
+		var tasks = new ArrayList<ScheduledAction>();
 		long start = System.nanoTime();
 		world.windowId = windowId;
 		try {
@@ -118,23 +120,29 @@ public class LMmoGameSim {
 			world.windowId = 0;
 			long elapsed = System.nanoTime() - start;
 			for (var task : tasks)
-				task.get(30, TimeUnit.SECONDS);
+				task.result.get(30, TimeUnit.SECONDS);
 			return elapsed;
 		} finally {
 			world.windowId = 0;
 			for (var task : tasks)
-				task.cancel(true);
+				task.result.cancel(true);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			for (var task : tasks) {
+				TimeUnit.NANOSECONDS.timedJoin(task.thread, deadline - System.nanoTime());
+				Assertions.assertFalse(task.thread.isAlive(), "系统任务取消后未退出");
+			}
 		}
 	}
 
-	private static void schedule(ArrayList<FutureTask<Void>> tasks, long offset, Runnable action) {
+	private record ScheduledAction(FutureTask<Void> result, Thread thread) {}
+
+	private static void schedule(ArrayList<ScheduledAction> tasks, long offset, Runnable action) {
 		var task = new FutureTask<Void>(() -> {
 			Thread.sleep(offset);
 			action.run();
 			return null;
 		});
-		tasks.add(task);
-		Thread.ofVirtual().start(task);
+		tasks.add(new ScheduledAction(task, Thread.ofVirtual().start(task)));
 	}
 
 	// ===== 后端对照的内存/GC 采集与冷装载 =====
@@ -164,11 +172,11 @@ public class LMmoGameSim {
 	private static double coldLoad(GameWorld world, GameConfig cfg) throws Exception {
 		if (cfg.coldLoadRounds <= 0)
 			return 0;
-		long bytes = 0;
+		var bytes = new long[1];
 		double lastMs = 0;
 		for (int r = 0; r < cfg.coldLoadRounds; r++) {
 			long t0 = System.nanoTime();
-			bytes = world.zeze.newProcedure(() -> {
+			long rc = world.zeze.newProcedure(() -> {
 				long sum = 0;
 				for (long roleId = 0; roleId < cfg.players; roleId++) {
 					var role = world.tRole.get(roleId);
@@ -180,11 +188,14 @@ public class LMmoGameSim {
 					var fresh = new demo.Game.BRole(); // 解码对象仅作汇聚，防死码消除
 					fresh.decode(bb);
 				}
-				return sum;
+				bytes[0] = sum;
+				return Zeze.Transaction.Procedure.Success;
 			}, "GameSim.ColdLoad").call();
+			Assertions.assertEquals(Zeze.Transaction.Procedure.Success, rc, "冷装载事务失败");
+			Assertions.assertTrue(bytes[0] > 0, "冷装载没有读到角色");
 			lastMs = (System.nanoTime() - t0) / 1e6;
 			System.out.printf("L_MmoGameSim coldLoad round=%d ms=%.0f bytes=%,d (%.0f B/role)%n",
-					r + 1, lastMs, bytes, (double)bytes / cfg.players);
+					r + 1, lastMs, bytes[0], (double)bytes[0] / cfg.players);
 		}
 		return lastMs;
 	}
@@ -199,7 +210,7 @@ public class LMmoGameSim {
 
 	// ===== JSON 留档（flat key：BenchCompare 按文件名配对、jsonDouble 直读）=====
 
-	private void writeJson(GameConfig cfg, double[] tps, long[][] opCountPerRound,
+	private void writeJson(GameConfig cfg, double[] tps, double[] seconds, long[][] opCountPerRound,
 						   OpRecorder.OpStats[][] statsPerRound,
 						   long residentAfterWarmup, long residentSteady,
 						   long gcCount, long gcTimeMs, double coldLoadLastMs, long listenerNotifications) throws Exception {
@@ -246,8 +257,11 @@ public class LMmoGameSim {
 		for (var op : OpRecorder.OpType.values()) {
 			int i = op.ordinal();
 			double cntMedian = medianOfCounts(opCountPerRound, i);
+			var rates = new double[seconds.length];
+			for (int round = 0; round < seconds.length; round++)
+				rates[round] = opCountPerRound[round][i] / seconds[round];
 			sb.append(String.format("  \"op.%s.count\": %.0f,\n", op, cntMedian));
-			sb.append(String.format("  \"op.%s.tps\": %.1f,\n", op, cntMedian / (cfg.windowMinutes * 60.0)));
+			sb.append(String.format("  \"op.%s.tps\": %.1f,\n", op, MacroBench.median(rates)));
 			sb.append(String.format("  \"op.%s.mean_us\": %.1f,\n", op, medianOf(statsPerRound, i, s -> s.mean)));
 			sb.append(String.format("  \"op.%s.p50_us\": %.1f,\n", op, medianOf(statsPerRound, i, s -> s.p50)));
 			sb.append(String.format("  \"op.%s.p95_us\": %.1f,\n", op, medianOf(statsPerRound, i, s -> s.p95)));

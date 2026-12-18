@@ -16,7 +16,7 @@ import Zeze.Util.Json;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -55,17 +55,17 @@ public class TestGTableDecimal {
 	// 工厂层不再崩：gtable的decimal行键/列键/值（修复前getFactory即UnsupportedOperationException）。
 	@Test
 	public void testFactoryAcceptsDecimal() {
-		assertDoesNotThrow(() -> GTable1.getFactory(BigDecimal.class, Long.class, Long.class), "decimal行键");
-		assertDoesNotThrow(() -> GTable1.getFactory(Long.class, BigDecimal.class, Long.class), "decimal列键");
-		assertDoesNotThrow(() -> GTable1.getFactory(Long.class, Long.class, BigDecimal.class), "decimal值");
-		assertDoesNotThrow(() -> GTable2.getFactory(BigDecimal.class, Long.class,
-				TestGTableNonBuiltinKeyJson.MBean.class), "GTable2 decimal行键");
-		// 标量集合家族同型（孪生2）：map/list/set/sortedmap的decimal键/值。
-		assertDoesNotThrow(() -> Map1Meta.get(BigDecimal.class, Long.class), "map decimal键");
-		assertDoesNotThrow(() -> Map1Meta.get(Long.class, BigDecimal.class), "map decimal值");
-		assertDoesNotThrow(() -> List1Meta.get(BigDecimal.class), "list decimal值");
-		assertDoesNotThrow(() -> Set1Meta.get(BigDecimal.class), "set decimal值");
-		assertDoesNotThrow(() -> SortedMap1Meta.get(BigDecimal.class, Long.class), "sortedmap decimal键");
+		assertAll("decimal factories",
+				() -> assertNotNull(GTable1.getFactory(BigDecimal.class, Long.class, Long.class), "decimal行键"),
+				() -> assertNotNull(GTable1.getFactory(Long.class, BigDecimal.class, Long.class), "decimal列键"),
+				() -> assertNotNull(GTable1.getFactory(Long.class, Long.class, BigDecimal.class), "decimal值"),
+				() -> assertNotNull(GTable2.getFactory(BigDecimal.class, Long.class,
+						TestGTableNonBuiltinKeyJson.MBean.class), "GTable2 decimal行键"),
+				() -> assertNotNull(Map1Meta.get(BigDecimal.class, Long.class), "map decimal键"),
+				() -> assertNotNull(Map1Meta.get(Long.class, BigDecimal.class), "map decimal值"),
+				() -> assertNotNull(List1Meta.get(BigDecimal.class), "list decimal值"),
+				() -> assertNotNull(Set1Meta.get(BigDecimal.class), "set decimal值"),
+				() -> assertNotNull(SortedMap1Meta.get(BigDecimal.class, Long.class), "sortedmap decimal键"));
 	}
 
 	// 编解码双射：全精度字符串（FND3-06），含负scale（1E+2）与等值不同scale（0.100）。
@@ -79,8 +79,6 @@ public class TestGTableDecimal {
 			var bb = ByteBuffer.Allocate();
 			codec.encoder.accept(bb, v);
 			var decoded = codec.decoder.apply(ByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size()));
-			assertEquals(0, v.compareTo(decoded), "数值往返: " + v);
-			assertEquals(v.scale(), decoded.scale(), "scale保持: " + v);
 			assertEquals(v, decoded, "equals（含scale语义）: " + v);
 		}
 	}

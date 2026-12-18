@@ -56,7 +56,7 @@ final class TimerTestEnv implements AutoCloseable {
 	static final class QueueBlock implements AutoCloseable {
 		final String key;
 		private final CompletableFuture<Boolean> released = new CompletableFuture<>();
-		private final int bucket;
+		private final Zeze.Util.TaskOneByOneQueue queue;
 		private final int blockedSize;
 		private final CountDownLatch release = new CountDownLatch(1);
 
@@ -74,22 +74,8 @@ final class TimerTestEnv implements AutoCloseable {
 			}).executeOneByOne(key);
 			try {
 				Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS), "queue blocker must enter");
-				// Locate the blocked bucket with a marker, without duplicating the scheduler's hash function.
-				var queues = Task.getOneByOne();
-				var sizes = new int[queues.getConcurrencyLevel()];
-				for (int i = 0; i < sizes.length; i++)
-					sizes[i] = queues.getQueueSize(i);
-				TaskSpec.ofAction(() -> {}).executeOneByOne(key);
-				int changed = -1;
-				for (int i = 0; i < sizes.length; i++) {
-					if (queues.getQueueSize(i) > sizes[i]) {
-						Assertions.assertEquals(-1, changed, "ambiguous queue marker");
-						changed = i;
-					}
-				}
-				Assertions.assertTrue(changed >= 0, "same-key marker must queue behind blocker");
-				bucket = changed;
-				blockedSize = sizes[bucket] + 1;
+				queue = Zeze.Util.KeyedQueueRig.queueFor(key);
+				blockedSize = queue.size();
 			} catch (Throwable e) {
 				release.countDown();
 				throw e;
@@ -99,8 +85,7 @@ final class TimerTestEnv implements AutoCloseable {
 		void awaitDispatch(Future<?> scheduled) throws Exception {
 			Assertions.assertNotNull(scheduled, "timer must have been scheduled");
 			scheduled.get(5, TimeUnit.SECONDS);
-			Assertions.assertEquals(blockedSize + 1, Task.getOneByOne().getQueueSize(bucket),
-					"old fire must be queued behind the marker");
+			Assertions.assertTrue(queue.size() > blockedSize, "old fire must be queued behind the blocker");
 		}
 
 		void drain() throws Exception {

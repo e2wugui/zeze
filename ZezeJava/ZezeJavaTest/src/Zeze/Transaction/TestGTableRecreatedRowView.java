@@ -16,12 +16,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestGTableRecreatedRowView {
 
-	@Test
-	public void cachedRowReadsTheRecreatedRow() {
-		var table = new GTable1<Integer, Integer, Integer>(Integer.class, Integer.class, Integer.class);
+	private static java.util.Map<Integer, Integer> cachedRow(GTable1<Integer, Integer, Integer> table) {
 		table.put(1, 1, 10);
 		var row = table.row(1);
 		assertEquals(10, row.get(1));
+		return row;
+	}
+
+	@Test
+	public void cachedRowReadsTheRecreatedRow() {
+		var table = new GTable1<Integer, Integer, Integer>(Integer.class, Integer.class, Integer.class);
+		var row = cachedRow(table);
 		table.rowMap().remove(1);
 		table.put(1, 2, 20);
 		table.put(1, 3, 30);
@@ -37,9 +42,7 @@ public class TestGTableRecreatedRowView {
 	@Test
 	public void cachedRowWritesIntoTheRecreatedRow() {
 		var table = new GTable1<Integer, Integer, Integer>(Integer.class, Integer.class, Integer.class);
-		table.put(1, 1, 10);
-		var row = table.row(1);
-		assertEquals(10, row.get(1));
+		var row = cachedRow(table);
 		table.rowMap().remove(1);
 		table.put(1, 2, 20);
 
@@ -52,9 +55,7 @@ public class TestGTableRecreatedRowView {
 	@Test
 	public void cachedRowRemovesFromTheRecreatedRow() {
 		var table = new GTable1<Integer, Integer, Integer>(Integer.class, Integer.class, Integer.class);
-		table.put(1, 1, 10);
-		var row = table.row(1);
-		assertEquals(10, row.get(1));
+		var row = cachedRow(table);
 		table.rowMap().remove(1);
 		table.put(1, 1, 20);
 
@@ -66,9 +67,7 @@ public class TestGTableRecreatedRowView {
 	@Test
 	public void cachedRowClearsTheRecreatedRow() {
 		var table = new GTable1<Integer, Integer, Integer>(Integer.class, Integer.class, Integer.class);
-		table.put(1, 1, 10);
-		var row = table.row(1);
-		assertEquals(10, row.get(1));
+		var row = cachedRow(table);
 		table.clear();
 		table.put(1, 2, 20);
 

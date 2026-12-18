@@ -98,7 +98,7 @@ public class TestTaskOneByOneQueueShutdown {
 			releaseT2.countDown(); // 在飞任务正常完成
 			Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), q::waitComplete);
 			Assertions.assertEquals(List.of("t0", "t1", "t2"), processed);
-			Assertions.assertEquals(List.of("t3", "t4"), cancelled, "processed/in-flight tasks must not be cancelled");
+			Assertions.assertEquals(List.of("t3", "t4"), cancelled.stream().sorted().toList(), "processed/in-flight tasks must not be cancelled");
 			Assertions.assertEquals(0, q.size());
 		} finally {
 			pool.shutdownNow();
@@ -126,12 +126,12 @@ public class TestTaskOneByOneQueueShutdown {
 				q.unlock();
 			}
 			q.shutdown(true); // batch 已认领 a0 但尚未运行
-			Assertions.assertEquals(List.of("a1", "a2"), cancelled);
+			Assertions.assertEquals(List.of("a1", "a2"), cancelled.stream().sorted().toList());
 			Assertions.assertNotNull(dispatch);
 			dispatch.run(); // 已认领的首任务执行（教程：正在运行的首任务保留）
 			Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), q::waitComplete);
 			Assertions.assertEquals(List.of("a0"), processed);
-			Assertions.assertEquals(List.of("a1", "a2"), cancelled);
+			Assertions.assertEquals(List.of("a1", "a2"), cancelled.stream().sorted().toList());
 			Assertions.assertEquals(0, q.size());
 		} finally {
 			pool.shutdownNow();

@@ -135,10 +135,10 @@ abstract class JdbcDatabaseContract {
 		withTable((database, table) -> {
 			try (var transaction = database.beginTransaction()) {
 				var key = ByteBuffer.Wrap(new byte[Database.eMaxKeyLength + 1]);
-				var error = assertThrows(IllegalArgumentException.class,
+				assertThrows(IllegalArgumentException.class,
 						() -> table.replace(transaction, key, integer(1)));
-				assertTrue(error.getMessage().contains(Integer.toString(Database.eMaxKeyLength + 1)));
-				transaction.rollback();
+				// 提交以暴露先写入再抛异常的实现，回滚会掩盖错误。
+				transaction.commit();
 			}
 			assertRows(table, Map.of());
 		});

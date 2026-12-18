@@ -10,6 +10,10 @@ import org.junit.jupiter.api.Test;
 public class TestTimeThrottle {
 	@Test
 	public void testTimeThrottle() {
+		try (var defaults = new TimeThrottleQueue(1, 3, 1000)) {
+			Assertions.assertTrue(defaults.checkNow(1));
+			Assertions.assertFalse(defaults.checkNow(1000));
+		}
 		var clock = new AtomicLong(1_000_000_000L);
 		try (var throttle = new TimeThrottleQueue(1, 3, 1000, clock::get)) {
 			Assertions.assertTrue(throttle.checkNow(1));

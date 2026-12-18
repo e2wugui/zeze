@@ -79,19 +79,22 @@ public class TestThreadingKeepAliveTakeover {
 		Assertions.assertEquals(0L, server.ProcessKeepAlive(ka));
 	}
 
-	/** 构造并入队SimulateThread，等动作执行完应答（resultCode在sendResultDone=true之前赋值）。 */
-	private long tryLock(BGlobalThreadId id, String name, int timeoutMs) throws InterruptedException {
-		var r = new MutexTryLock();
+	// Rpc 的 sendResultDone CAS 先于结果码写入，等待实际应答结束。
+	private long tryLock(BGlobalThreadId id, String name, int timeoutMs) throws Exception {
+		var reply = new java.util.concurrent.CompletableFuture<Long>();
+		var r = new MutexTryLock() {
+			@Override
+			protected boolean sendResultCode(long code, Zeze.Net.Binary result) {
+				var sent = super.sendResultCode(code, result);
+				if (sent)
+					reply.complete(getResultCode());
+				return sent;
+			}
+		};
 		r.Argument.setLockName(new BLockName(id, name));
 		r.Argument.setTimeoutMs(timeoutMs);
 		Assertions.assertEquals(0L, server.ProcessMutexTryLockRequest(r));
-		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-		while (!r.isSendResultDone()) {
-			if (System.nanoTime() > deadline)
-				throw new AssertionError("timeout waiting mutex tryLock result: " + name);
-			Thread.sleep(10);
-		}
-		return r.getResultCode();
+		return reply.get(5, TimeUnit.SECONDS);
 	}
 
 	/** 接管语义锁：新 appSerialId 触发全量释放（预期接管清理）；同 serial 不得释放。 */

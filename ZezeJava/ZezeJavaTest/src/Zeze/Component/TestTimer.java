@@ -34,8 +34,10 @@ public class TestTimer {
 		@Override
 		public void onTimer(TimerContext context) {
 			var bean = (TestBean)requireNonNull(context.customData);
-			bean.addValue();
-			Transaction.whileCommit(() -> counted.add(context));
+			Transaction.whileCommit(() -> {
+				bean.addValue();
+				counted.add(context);
+			});
 		}
 	}
 
@@ -43,12 +45,14 @@ public class TestTimer {
 		@Override
 		public void onTimer(TimerContext context) {
 			var bean = (TestBean)requireNonNull(context.customData);
-			if (bean.checkLiving()) {
-				bean.addValue();
-				// 在回调线程内模拟断线，避免跨线程修改普通布尔字段。
-				if (bean.getTestValue() == 6)
-					bean.loseConnection();
-			} else {
+			// happenTimes 随事务回滚，普通字段只在最终提交后改变。
+			if (context.happenTimes <= 6) {
+				Transaction.whileCommit(() -> {
+					bean.addValue();
+					if (context.happenTimes == 6)
+						bean.loseConnection();
+				});
+			} else if (!bean.checkLiving()) {
 				context.timer.cancel(context.timerId);
 				Transaction.whileCommit(() -> canceled.add(context));
 			}
@@ -92,6 +96,7 @@ public class TestTimer {
 			Assertions.assertNotNull(event, "断线后应由下一次回调取消");
 			Assertions.assertEquals(ids[2], event.timerId);
 			Assertions.assertEquals(7, event.happenTimes);
+			Assertions.assertFalse(disconnect.checkLiving());
 			Assertions.assertEquals(6, disconnect.getTestValue());
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 				Assertions.assertNull(timer.getTimerIndex(ids[2]));

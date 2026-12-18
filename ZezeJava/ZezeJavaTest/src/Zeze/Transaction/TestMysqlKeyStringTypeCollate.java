@@ -1,12 +1,10 @@
 package Zeze.Transaction;
 
-import org.jspecify.annotations.Nullable;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import Zeze.Config;
-import Zeze.Transaction.DatabaseMySql;
-import Zeze.Transaction.DatabaseRelationalMapping;
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +32,8 @@ public class TestMysqlKeyStringTypeCollate {
 
 	@Test
 	public void testKeyStringTypeHasBinaryCollation() {
-		assertEquals("VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin", db.getKeyStringType(),
+		assertEquals("VARCHAR(256) CHARACTER SET UTF8MB4 COLLATE UTF8MB4_0900_BIN",
+				db.getKeyStringType().strip().replaceAll("\\s+", " ").toUpperCase(Locale.ROOT),
 				"MySQL string key 列必须显式使用 NO PAD 二进制排序规则");
 	}
 

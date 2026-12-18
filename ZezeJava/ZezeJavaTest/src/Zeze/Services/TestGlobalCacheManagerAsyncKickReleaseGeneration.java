@@ -151,7 +151,18 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 			return GlobalCacheManagerConst.StateInvalid;
 		var field = cs.getClass().getDeclaredField("acquireStatePending");
 		field.setAccessible(true);
-		return field.getInt(cs);
+		var lockField = cs.getClass().getDeclaredField("lock");
+		lockField.setAccessible(true);
+		var lock = (Zeze.Util.AbstractAsyncLock)lockField.get(cs);
+		var observed = new java.util.concurrent.CompletableFuture<Integer>();
+		lock.enter(() -> {
+			try {
+				observed.complete(field.getInt(cs));
+			} catch (Exception e) {
+				observed.completeExceptionally(e);
+			}
+		});
+		return observed.get(5, TimeUnit.SECONDS);
 	}
 
 	private static Object sessionOf(int serverId) throws Exception {
@@ -161,17 +172,6 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		var holder = sessions.get(serverId);
 		Assertions.assertNotNull(holder, "session must exist, serverId=" + serverId);
 		return holder;
-	}
-
-	private static void waitPending(int expected, long timeoutMs, String message) throws Exception {
-		long deadline = System.currentTimeMillis() + timeoutMs;
-		while (System.currentTimeMillis() < deadline) {
-			if (pendingOf(KEY) == expected)
-				return;
-			//noinspection BusyWait
-			Thread.sleep(20);
-		}
-		Assertions.assertEquals(expected, pendingOf(KEY), message);
 	}
 
 	@Test
@@ -205,7 +205,6 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		login(socketT, SERVER_ID_T);
 		var acquireT = new Acquire(KEY, GlobalCacheManagerConst.StateModify);
 		var attempted = acquireT.SendForWait(socketT, 60_000);
-		waitPending(GlobalCacheManagerConst.StateModify, 10_000, "T必须占住申请位");
 		var reduceA2 = clientA.reduces.poll(10, TimeUnit.SECONDS);
 		Assertions.assertNotNull(reduceA2, "A必须收到第二个Reduce");
 		// S的reduce立即应答"拒绝降级"（对齐立案"对S的reduce失败"——S挂起/复活中的客户端
@@ -213,6 +212,7 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		// 测试的移除源唯一化（死连接rpc的Result.state默认0会被误判降级成功，走的是另一缺陷路径）。
 		var reduceS1 = clientS.reduces.poll(10, TimeUnit.SECONDS);
 		Assertions.assertNotNull(reduceS1, "S必须收到Reduce");
+		Assertions.assertEquals(GlobalCacheManagerConst.StateModify, pendingOf(KEY), "T必须占住申请位");
 		reduceS1.Result.globalKey = reduceS1.Argument.globalKey;
 		reduceS1.Result.state = GlobalCacheManagerConst.StateShare; // 拒绝：保持share不降级
 		reduceS1.SendResult();
@@ -266,7 +266,6 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		reduceA2.Result.globalKey = reduceA2.Argument.globalKey;
 		reduceA2.Result.state = GlobalCacheManagerConst.StateInvalid;
 		reduceA2.SendResult();
-		waitPending(GlobalCacheManagerConst.StateInvalid, 30_000, "pending必须复位");
 		Assertions.assertTrue(attempted.await(10_000));
 		Assertions.assertEquals(GlobalCacheManagerConst.AcquireModifyFailed, acquireT.getResultCode());
 		// notifyAllWait 将旧 release 移入 readyQueue，然后才发送竞争方应答；同键屏障排在它之后。

@@ -30,6 +30,12 @@ public class TestFullValueDecode {
 	private static final byte[] LEGACY_EMPTY_VALUE = {0};
 	private static final byte[] LEGACY_NESTED_NONZERO = HexFormat.of().parseHex("1610070000");
 
+	private static void decodeLegacy(Zeze.Serialize.Serializable target, byte[] bytes) {
+		var input = ByteBuffer.Wrap(bytes);
+		target.decode(input);
+		assertTrue(input.isEmpty(), target.getClass().getName());
+	}
+
 	@Test
 	public void beanResetReachesNestedBeanThroughCollOne() {
 		var value = new BValue();
@@ -75,8 +81,8 @@ public class TestFullValueDecode {
 		removed.setInt_1(9);
 
 		var fresh = new BValue();
-		fresh.decode(ByteBuffer.Wrap(LEGACY_PARTIAL_VALUE));
-		reused.decode(ByteBuffer.Wrap(LEGACY_PARTIAL_VALUE));
+		decodeLegacy(fresh, LEGACY_PARTIAL_VALUE);
+		decodeLegacy(reused, LEGACY_PARTIAL_VALUE);
 		assertEquals(42, fresh.getInt_1());
 		assertEquals(5, fresh.getBean12().getLong2());
 		assertEquals("", fresh.getBean12().getString3());
@@ -86,10 +92,10 @@ public class TestFullValueDecode {
 		assertEquals(fresh, reused);
 
 		var empty = new BValue();
-		empty.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(empty, LEGACY_EMPTY_VALUE);
 		var simple = reused.getBean12();
 		removed.setInt_1(11);
-		reused.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(reused, LEGACY_EMPTY_VALUE);
 		assertSame(simple, reused.getBean12());
 		assertSame(removed, simple.getRemoved());
 		assertEquals(0, removed.getInt_1());
@@ -124,8 +130,8 @@ public class TestFullValueDecode {
 		removed.setInt_1(9);
 
 		var fresh = new BValue.Data();
-		fresh.decode(ByteBuffer.Wrap(LEGACY_PARTIAL_VALUE));
-		reused.decode(ByteBuffer.Wrap(LEGACY_PARTIAL_VALUE));
+		decodeLegacy(fresh, LEGACY_PARTIAL_VALUE);
+		decodeLegacy(reused, LEGACY_PARTIAL_VALUE);
 		assertEquals(42, fresh.getInt_1());
 		assertEquals(5, fresh.getBean12().getLong2());
 		assertEquals("", fresh.getBean12().getString3());
@@ -135,10 +141,10 @@ public class TestFullValueDecode {
 		assertEquals(fresh, reused);
 
 		var empty = new BValue.Data();
-		empty.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(empty, LEGACY_EMPTY_VALUE);
 		var simple = reused.getBean12();
 		removed.setInt_1(11);
-		reused.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(reused, LEGACY_EMPTY_VALUE);
 		assertSame(simple, reused.getBean12());
 		assertSame(removed, simple.getRemoved());
 		assertEquals(0, removed.getInt_1());
@@ -195,11 +201,11 @@ public class TestFullValueDecode {
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(new Bean1(0)).Copy());
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(new Bean1.Data(0, null)).Copy());
 
-		fresh.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(fresh, LEGACY_EMPTY_VALUE);
 		freshData.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
 		var reused = new Bean1(7);
 		var reusedData = new Bean1.Data(7, null);
-		reused.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(reused, LEGACY_EMPTY_VALUE);
 		reusedData.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
 		assertEquals(0, fresh.getV1());
 		assertEquals(0, freshData.getV1());
@@ -211,11 +217,11 @@ public class TestFullValueDecode {
 	public void omittedGTableClearsOldRows() {
 		var fresh = new demo.ModuleGTable.BValue();
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(fresh).Copy());
-		fresh.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(fresh, LEGACY_EMPTY_VALUE);
 
 		var reused = new demo.ModuleGTable.BValue();
 		reused.getGTable().put(1, 2, 3);
-		reused.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(reused, LEGACY_EMPTY_VALUE);
 		assertTrue(reused.getGTable().getPMap2().isEmpty());
 		assertArrayEquals(ByteBuffer.encode(fresh).Copy(), ByteBuffer.encode(reused).Copy());
 	}
@@ -231,7 +237,7 @@ public class TestFullValueDecode {
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(source).Copy());
 
 		var fresh = new LegacyDecodeParent();
-		fresh.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(fresh, LEGACY_EMPTY_VALUE);
 		var reused = new LegacyDecodeParent();
 		var child = reused.getChild();
 		var shared = new LegacyDecodeKey(99);
@@ -241,7 +247,7 @@ public class TestFullValueDecode {
 		child.setScratch(77);
 		child.setKeyValue(shared);
 		child.getEntries().add(1);
-		reused.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(reused, LEGACY_EMPTY_VALUE);
 
 		assertSame(child, reused.getChild());
 		assertEquals(0, fresh.getChild().getNumber());
@@ -255,8 +261,8 @@ public class TestFullValueDecode {
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(fresh).Copy());
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(reused).Copy());
 
-		fresh.decode(ByteBuffer.Wrap(LEGACY_NESTED_NONZERO));
-		reused.decode(ByteBuffer.Wrap(LEGACY_NESTED_NONZERO));
+		decodeLegacy(fresh, LEGACY_NESTED_NONZERO);
+		decodeLegacy(reused, LEGACY_NESTED_NONZERO);
 		assertSame(child, reused.getChild());
 		assertEquals(7, fresh.getChild().getNumber());
 		assertEquals(7, child.getNumber());
@@ -275,7 +281,7 @@ public class TestFullValueDecode {
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(source).Copy());
 
 		var fresh = new LegacyDecodeParent.Data();
-		fresh.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(fresh, LEGACY_EMPTY_VALUE);
 		var reused = new LegacyDecodeParent.Data();
 		var child = reused.getChild();
 		var shared = new LegacyDecodeKey(99);
@@ -285,7 +291,7 @@ public class TestFullValueDecode {
 		child.setScratch(77);
 		child.setKeyValue(shared);
 		child.getEntries().add(1);
-		reused.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(reused, LEGACY_EMPTY_VALUE);
 
 		assertSame(child, reused.getChild());
 		assertEquals(0, fresh.getChild().getNumber());
@@ -299,8 +305,8 @@ public class TestFullValueDecode {
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(fresh).Copy());
 		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(reused).Copy());
 
-		fresh.decode(ByteBuffer.Wrap(LEGACY_NESTED_NONZERO));
-		reused.decode(ByteBuffer.Wrap(LEGACY_NESTED_NONZERO));
+		decodeLegacy(fresh, LEGACY_NESTED_NONZERO);
+		decodeLegacy(reused, LEGACY_NESTED_NONZERO);
 		assertSame(child, reused.getChild());
 		assertEquals(7, fresh.getChild().getNumber());
 		assertEquals(7, child.getNumber());
@@ -330,7 +336,7 @@ public class TestFullValueDecode {
 		assertEquals(Map.of(9, 90), oldMap);
 
 		reused.setSortedmap1(oldMap);
-		reused.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
+		decodeLegacy(reused, LEGACY_EMPTY_VALUE);
 		assertTrue(reused.getSortedmap1().isEmpty());
 		assertNull(reused.getSortedmap1().comparator());
 		assertEquals(Map.of(9, 90), oldMap);

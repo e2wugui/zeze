@@ -1,8 +1,11 @@
 package GameSim;
 
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 
 import Zeze.Application;
@@ -59,6 +62,8 @@ public final class GameWorld {
 	private final LongAdder listenerNotifications = new LongAdder();
 	private final Zeze.Transaction.ChangeListener changeListener = (key, record) -> listenerNotifications.increment();
 	private int roomSeq;
+	private final Set<Thread> rooms = ConcurrentHashMap.newKeySet();
+	final AtomicReference<Throwable> failure = new AtomicReference<>();
 
 	/** 玩家循环异常首例打印门闩 */
 	private final java.util.concurrent.atomic.AtomicBoolean loopErrorPrinted = new java.util.concurrent.atomic.AtomicBoolean();
@@ -135,10 +140,22 @@ public final class GameWorld {
 
 	/** 停世界（玩家线程退出、定时器停），数据库保持可用——对账事务在其后、stop() 之前跑 */
 	public void shutdown() {
-		stopped = true;
+		synchronized (matchmaking) {
+			stopped = true;
+		}
 		if (TimelineLog.enabled)
 			TimelineLog.event("world shutdown");
 		hbScanner.stop();
+	}
+
+	void awaitRooms(long deadline) throws InterruptedException {
+		for (var thread : rooms) {
+			TimeUnit.NANOSECONDS.timedJoin(thread, deadline - System.nanoTime());
+			if (thread.isAlive()) {
+				thread.interrupt();
+				failure.compareAndSet(null, new AssertionError(thread.getName() + " 未结束"));
+			}
+		}
 	}
 
 	public void stop() throws Exception {
@@ -216,13 +233,24 @@ public final class GameWorld {
 		matchmaking.add(p);
 		var room = new PlayerSim[GameConfig.PartySize];
 		synchronized (matchmaking) {
-			if (matchmaking.size() < GameConfig.PartySize)
+			if (stopped || matchmaking.size() < GameConfig.PartySize)
 				return;
 			for (int i = 0; i < room.length; i++)
 				room[i] = matchmaking.poll();
+			int seq = ++roomSeq;
+			var battle = new BattleRoom(this, room, seq);
+			var thread = Thread.ofVirtual().name("gs-room-" + seq).unstarted(() -> {
+				try {
+					battle.run();
+				} catch (Throwable error) {
+					failure.compareAndSet(null, error);
+				} finally {
+					rooms.remove(Thread.currentThread());
+				}
+			});
+			rooms.add(thread);
+			thread.start();
 		}
-		int seq = ++roomSeq;
-		Thread.ofVirtual().name("gs-room-" + seq).start(new BattleRoom(this, room, seq));
 	}
 
 	// ===== 系统邮件 fan-out：每测量窗口内一次活动奖励（单个大事务发全员）=====

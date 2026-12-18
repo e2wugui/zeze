@@ -7,8 +7,7 @@ import Zeze.Application;
 import Zeze.Builtin.Timer.BCronTimer;
 import Zeze.Builtin.Timer.BSimpleTimer;
 import Zeze.Util.Task;
-import Zeze.Util.TaskOneByOneByKey;
-import Zeze.Util.TaskOneByOneQueue;
+import Zeze.Util.KeyedQueueRig;
 import Zeze.Util.TaskSpec;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
@@ -72,10 +71,7 @@ public class TestTimerMissfireIdentity {
 			assertTrue(entered.await(10, TimeUnit.SECONDS));
 			timer.start();
 			// 等补触发已经排到被阻塞的同key队列，避免用sleep猜测线程执行时点。
-			var getQueue = TaskOneByOneByKey.class.getDeclaredMethod("getAndLockQueue", Object.class);
-			getQueue.setAccessible(true);
-			var queue = (TaskOneByOneQueue)getQueue.invoke(Task.getOneByOne(), key);
-			queue.unlock();
+			var queue = KeyedQueueRig.queueFor(key);
 			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
 			while (queue.size() < 2) { // 队列包含正在执行的阻塞动作。
 				assertTrue(System.nanoTime() < deadline, "补触发未入队");

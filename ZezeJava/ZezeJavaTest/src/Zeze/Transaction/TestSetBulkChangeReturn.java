@@ -1,6 +1,5 @@
 package Zeze.Transaction;
 
-import harness.FastServerIds;
 import java.util.List;
 import java.util.Set;
 
@@ -44,20 +43,9 @@ public class TestSetBulkChangeReturn {
 	@Test
 	public void testManagedAddAllNoChangeReturnsFalse() throws Exception {
 		// 托管路径（LogSet1）：无变化时返回false且added/removed日志不膨胀。
-		var config = new Zeze.Config();
-		config.setServerId(FastServerIds.TEST_SET_BULK_CHANGE_RETURN); // 缓存目录zeze_cache_<serverId>按serverId命名：默认0会与同JVM其他默认App互撞（start先删后开，LOCK被持即删失败）
-		config.setServiceManager("disable");
-		config.setDefaultTableConf(new Zeze.Config.TableConf());
-		var dbConf = new Zeze.Config.DatabaseConf();
-		dbConf.setDatabaseType(Zeze.Config.DbType.RocksDb);
-		var dbDir = java.nio.file.Files.createTempDirectory("setbulk");
-		dbConf.setDatabaseUrl(dbDir.toString());
-		config.getDatabaseConfMap().put("", dbConf);
-		var app = new Zeze.Application("TestSetBulkChange", config);
-		var table = new demo.Module1.tflush();
-		app.addTable("", table);
-		app.start();
+		var app = Map2TestSupport.newApp("TestSetBulkChangeReturn");
 		try {
+			var table = (demo.Module1.tflush)java.util.Objects.requireNonNull(app.getTable("demo_Module1_tflush"));
 			var result = app.newProcedure(() -> {
 				var v = table.getOrAdd(7081L);
 				var set = v.getSet10();
@@ -75,7 +63,6 @@ public class TestSetBulkChangeReturn {
 			Assertions.assertEquals(Zeze.Transaction.Procedure.Success, result, "事务必须成功");
 		} finally {
 			app.stop();
-			Zeze.Raft.LogSequence.deleteDirectory(dbDir.toFile()); // 2026-09-20审核：临时rocksdb目录不删
 		}
 	}
 }

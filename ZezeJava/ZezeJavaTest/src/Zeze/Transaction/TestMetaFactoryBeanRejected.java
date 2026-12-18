@@ -71,46 +71,52 @@ public class TestMetaFactoryBeanRejected {
 		}
 	}
 
+	private static void assertRejected(org.junit.jupiter.api.function.Executable... factories) {
+		Assertions.assertAll(java.util.Arrays.stream(factories)
+				.map(factory -> (org.junit.jupiter.api.function.Executable)() ->
+						Assertions.assertThrows(IllegalArgumentException.class, factory)));
+	}
+
 	@Test
 	public void testList1Set1RejectBeanValue() {
-		Assertions.assertThrows(IllegalArgumentException.class, () -> List1Meta.get(MyBean.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> Set1Meta.get(MyBean.class));
+		assertRejected(
+				() -> List1Meta.get(MyBean.class),
+				() -> Set1Meta.get(MyBean.class));
 	}
 
 	@Test
 	public void testMap1SortedMap1RejectBeanKeyAndValue() {
-		Assertions.assertThrows(IllegalArgumentException.class, () -> Map1Meta.get(MyBean.class, Long.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> Map1Meta.get(Long.class, MyBean.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> SortedMap1Meta.get(MyBean.class, Long.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> SortedMap1Meta.get(Long.class, MyBean.class));
+		assertRejected(
+				() -> Map1Meta.get(MyBean.class, Long.class),
+				() -> Map1Meta.get(Long.class, MyBean.class),
+				() -> SortedMap1Meta.get(MyBean.class, Long.class),
+				() -> SortedMap1Meta.get(Long.class, MyBean.class));
 	}
 
 	@Test
 	public void testMap2SortedMap2RejectBeanKey() {
-		Assertions.assertThrows(IllegalArgumentException.class, () -> Map2Meta.get(MyBean.class, BValue.class));
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> Map2Meta.create(MyBean.class, BValue.class, BValue::new));
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> Map2Meta.get(MyBean.class, BValue.DynamicBean_map26.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> SortedMap2Meta.get(MyBean.class, BValue.class));
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> SortedMap2Meta.create(MyBean.class, BValue.class, BValue::new));
-		Assertions.assertThrows(IllegalArgumentException.class,
+		assertRejected(
+				() -> Map2Meta.get(MyBean.class, BValue.class),
+				() -> Map2Meta.create(MyBean.class, BValue.class, BValue::new),
+				() -> Map2Meta.get(MyBean.class, BValue.DynamicBean_map26.class),
+				() -> SortedMap2Meta.get(MyBean.class, BValue.class),
+				() -> SortedMap2Meta.create(MyBean.class, BValue.class, BValue::new),
 				() -> SortedMap2Meta.get(MyBean.class, BValue.DynamicBean_map26.class));
 	}
 
 	@Test
 	public void testLegalCombinationsStillWork() {
-		Assertions.assertNotNull(Map2Meta.get(Long.class, BValue.class));
-		Assertions.assertNotNull(Map2Meta.create(Long.class, BValue.class, BValue::new));
-		Assertions.assertNotNull(Map2Meta.get(Long.class, BValue.DynamicBean_map26.class));
-		Assertions.assertNotNull(SortedMap2Meta.get(Long.class, BValue.DynamicBean_map26.class));
-		Assertions.assertNotNull(List2Meta.get(BValue.DynamicBean_list43.class));
-		Assertions.assertNotNull(Map1Meta.get(Long.class, Long.class));
-		Assertions.assertNotNull(SortedMap1Meta.get(Long.class, Long.class));
-		Assertions.assertNotNull(List2Meta.get(BValue.class));
-		Assertions.assertNotNull(List1Meta.get(Long.class));
-		Assertions.assertNotNull(Set1Meta.get(Long.class));
+		Assertions.assertAll("legal meta factories",
+				() -> Assertions.assertNotNull(Map2Meta.get(Long.class, BValue.class)),
+				() -> Assertions.assertNotNull(Map2Meta.create(Long.class, BValue.class, BValue::new)),
+				() -> Assertions.assertNotNull(Map2Meta.get(Long.class, BValue.DynamicBean_map26.class)),
+				() -> Assertions.assertNotNull(SortedMap2Meta.get(Long.class, BValue.DynamicBean_map26.class)),
+				() -> Assertions.assertNotNull(List2Meta.get(BValue.DynamicBean_list43.class)),
+				() -> Assertions.assertNotNull(Map1Meta.get(Long.class, Long.class)),
+				() -> Assertions.assertNotNull(SortedMap1Meta.get(Long.class, Long.class)),
+				() -> Assertions.assertNotNull(List2Meta.get(BValue.class)),
+				() -> Assertions.assertNotNull(List1Meta.get(Long.class)),
+				() -> Assertions.assertNotNull(Set1Meta.get(Long.class)));
 	}
 
 	@Test
@@ -132,26 +138,20 @@ public class TestMetaFactoryBeanRejected {
 
 	@Test
 	public void testDynamicBeanAndAbstractTypesRejectedByDefaultAndCustomMetaFactories() {
-		Assertions.assertThrows(IllegalArgumentException.class, () -> List2Meta.get(DynamicBean.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> Map2Meta.get(Long.class, DynamicBean.class));
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> Map2Meta.create(Long.class, DynamicBean.class, BValue.DynamicBean_map26::new));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> SortedMap2Meta.get(Long.class, DynamicBean.class));
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> SortedMap2Meta.create(Long.class, DynamicBean.class, BValue.DynamicBean_map26::new));
-
-		Assertions.assertThrows(IllegalArgumentException.class, () -> List2Meta.get(AbstractBean.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> Map2Meta.get(Long.class, AbstractBean.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> SortedMap2Meta.get(Long.class, AbstractBean.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> List1Meta.get(AbstractSerializable.class));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> Set1Meta.get(AbstractSerializable.class));
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> Map1Meta.get(AbstractSerializable.class, Long.class));
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> Map2Meta.get(AbstractSerializable.class, BValue.class));
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> SortedMap1Meta.get(AbstractSerializable.class, Long.class));
-		Assertions.assertThrows(IllegalArgumentException.class,
+		assertRejected(
+				() -> List2Meta.get(DynamicBean.class),
+				() -> Map2Meta.get(Long.class, DynamicBean.class),
+				() -> Map2Meta.create(Long.class, DynamicBean.class, BValue.DynamicBean_map26::new),
+				() -> SortedMap2Meta.get(Long.class, DynamicBean.class),
+				() -> SortedMap2Meta.create(Long.class, DynamicBean.class, BValue.DynamicBean_map26::new),
+				() -> List2Meta.get(AbstractBean.class),
+				() -> Map2Meta.get(Long.class, AbstractBean.class),
+				() -> SortedMap2Meta.get(Long.class, AbstractBean.class),
+				() -> List1Meta.get(AbstractSerializable.class),
+				() -> Set1Meta.get(AbstractSerializable.class),
+				() -> Map1Meta.get(AbstractSerializable.class, Long.class),
+				() -> Map2Meta.get(AbstractSerializable.class, BValue.class),
+				() -> SortedMap1Meta.get(AbstractSerializable.class, Long.class),
 				() -> SortedMap2Meta.get(AbstractSerializable.class, BValue.class));
 		// 自定义工厂允许抽象声明基类配合具体子类构造器。
 		Assertions.assertNotNull(Map2Meta.create(Long.class, AbstractBean.class, () -> new AbstractBean() {}));

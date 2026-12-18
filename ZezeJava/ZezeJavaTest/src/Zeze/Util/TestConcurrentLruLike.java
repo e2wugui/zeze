@@ -98,15 +98,15 @@ public class TestConcurrentLruLike {
 		// 老node：全部删不掉
 		lru.getOrAdd("busy1", Object::new);
 		lru.getOrAdd("busy2", Object::new);
-		invokeNewLruHot(lru);
+		LruTestActions.invokeNewLruHot(lru);
 		// 新node：可删条目，总量5 > capacity 2
 		lru.getOrAdd("e1", Object::new);
 		lru.getOrAdd("e2", Object::new);
 		lru.getOrAdd("e3", Object::new);
-		invokeNewLruHot(lru); // 再换一代hot，保证最老的busy node不是hot
+		LruTestActions.invokeNewLruHot(lru); // 再换一代hot，保证最老的busy node不是hot
 
 		var cleaner = new FutureTask<Void>(() -> {
-			invokeCleanNow(lru);
+			LruTestActions.invokeCleanNow(lru);
 			return null;
 		});
 		Thread.ofPlatform().daemon().name("testCleanNowNotStuck-cleaner").start(cleaner);
@@ -118,18 +118,6 @@ public class TestConcurrentLruLike {
 		Assertions.assertNull(lru.get("e1"));
 		Assertions.assertNull(lru.get("e2"));
 		Assertions.assertNull(lru.get("e3"));
-	}
-
-	private static void invokeNewLruHot(ConcurrentLruLike<?, ?> lru) throws Exception {
-		var m = ConcurrentLruLike.class.getDeclaredMethod("newLruHot");
-		m.setAccessible(true);
-		m.invoke(lru);
-	}
-
-	private static void invokeCleanNow(ConcurrentLruLike<?, ?> lru) throws Exception {
-		var m = ConcurrentLruLike.class.getDeclaredMethod("cleanNow");
-		m.setAccessible(true);
-		m.invoke(lru);
 	}
 
 	/**
@@ -146,7 +134,7 @@ public class TestConcurrentLruLike {
 		var v = new Object();
 		Assertions.assertSame(v, lru.getOrAdd("k", () -> v));
 		var hot0 = lruHotOf(lru);
-		invokeNewLruHot(lru);
+		LruTestActions.invokeNewLruHot(lru);
 		var hot1 = lruHotOf(lru);
 
 		// 模拟并发remove完整完成后的状态：dataMap删除+节点摘除，仅剩item.lruNode陈旧字段。
@@ -171,7 +159,7 @@ public class TestConcurrentLruLike {
 		var v = new Object();
 		Assertions.assertSame(v, lru.getOrAdd("k", () -> v));
 		var hot0 = lruHotOf(lru);
-		invokeNewLruHot(lru);
+		LruTestActions.invokeNewLruHot(lru);
 		var hot1 = lruHotOf(lru);
 
 		// 占坑的过期条目（dataMap无此映射）
@@ -192,12 +180,12 @@ public class TestConcurrentLruLike {
 		var hot0 = lruHotOf(lru);
 		// 过期登记滞留在最老节点（dataMap无此映射）
 		hot0.put("ghost", newLruItem(new Object(), hot0));
-		invokeNewLruHot(lru); // hot1
+		LruTestActions.invokeNewLruHot(lru); // hot1
 		// 活条目超容量（2>capacity），驱动cleanNow处理老节点
 		lru.getOrAdd("a", Object::new);
 		lru.getOrAdd("b", Object::new);
 		lru.getOrAdd("c", Object::new);
-		invokeCleanNow(lru);
+		LruTestActions.invokeCleanNow(lru);
 
 		Assertions.assertFalse(hot0.containsKey("ghost"), "过期登记必须被摘除");
 		// 活条目都在当前热点，不应被驱逐
@@ -219,13 +207,13 @@ public class TestConcurrentLruLike {
 		ref.set(lru);
 		var hot0 = lruHotOf(lru);
 		hot0.put("ghost", newLruItem(new Object(), hot0));
-		invokeNewLruHot(lru); // hot1
+		LruTestActions.invokeNewLruHot(lru); // hot1
 		lru.getOrAdd("a", Object::new);
 		lru.getOrAdd("b", Object::new);
 		lru.getOrAdd("c", Object::new);
-		invokeNewLruHot(lru); // hot2：hot1成为可清理的普通节点
+		LruTestActions.invokeNewLruHot(lru); // hot2：hot1成为可清理的普通节点
 
-		invokeCleanNow(lru);
+		LruTestActions.invokeCleanNow(lru);
 
 		Assertions.assertFalse(calledKeys.contains("ghost"), "不得对死值执行回调");
 		Assertions.assertFalse(hot0.containsKey("ghost"), "过期登记必须被摘除");
@@ -246,7 +234,7 @@ public class TestConcurrentLruLike {
 		// 节点数超过MAX_NODE_COUNT(8640)触发shrink
 		int count = MAX_NODES + 1 - lruQueueOf(lru).size();
 		for (int i = 0; i < count; i++)
-			invokeNewLruHot(lru);
+			LruTestActions.invokeNewLruHot(lru);
 		Assertions.assertEquals(MAX_NODES + 1, lruQueueOf(lru).size());
 		invokeTryPollLruQueue(lru);
 
@@ -324,7 +312,7 @@ public class TestConcurrentLruLike {
 			Assertions.assertSame(v1, lru.getOrAdd("k", () -> v1));
 			var hot0 = lruHotOf(lru);
 			var itemA = dataMapOf(lru).get("k"); // get在并发remove前取得的引用，延迟到重建后才adjust。
-			invokeNewLruHot(lru);
+			LruTestActions.invokeNewLruHot(lru);
 			var hot1 = lruHotOf(lru);
 			Assertions.assertSame(v1, lru.remove("k"));
 			var v2 = new Object();
@@ -338,11 +326,11 @@ public class TestConcurrentLruLike {
 			Assertions.assertNotSame(itemA, hot1.get("k"), "死条目不得完成登记");
 
 			// 新值从热点轮转为普通节点后，必须仍可驱逐；extra留在新热点，维持容量压力。
-			invokeNewLruHot(lru);
+			LruTestActions.invokeNewLruHot(lru);
 			var extra = new Object();
 			lru.getOrAdd("extra", () -> extra);
 			lru.setCapacity(1);
-			invokeCleanNow(lru);
+			LruTestActions.invokeCleanNow(lru);
 			Assertions.assertNull(lru.get("k", false), "保留下来的新值仍须受容量驱逐管理");
 			Assertions.assertSame(extra, lru.get("extra", false));
 		} finally {
