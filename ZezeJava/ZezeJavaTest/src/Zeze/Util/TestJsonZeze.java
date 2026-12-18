@@ -12,6 +12,8 @@ import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Vector3;
 import Zeze.Serialize.Vector3Int;
+import Zeze.Transaction.Data;
+import Zeze.Transaction.DynamicData;
 import Zeze.Util.FloatList;
 import Zeze.Util.IntHashMap;
 import Zeze.Util.IntHashSet;
@@ -33,6 +35,216 @@ import dynamicred.Demo.Order;
 
 @Fast
 public class TestJsonZeze {
+	private static final String PAYLOAD = "{int_1:456,extra:[{s:'},]'},2]}";
+
+	private static String[] dynamicOrders(String field, long typeId, String payload) {
+		String id = "typeId:" + typeId;
+		String value = field + ":" + payload;
+		return new String[]{"{" + id + "," + value + "}", "{" + value + ",/* type */" + id + "}"};
+	}
+
+	@Test
+	public void dynamicFieldsInEitherOrder() {
+		for (String text : dynamicOrders("bean", BSimple.TYPEID, PAYLOAD)) {
+			var bean = Json.parse(text, BValue.DynamicBean_map26.class);
+			assertNotNull(bean);
+			assertEquals(BSimple.TYPEID, bean.getTypeId());
+			assertEquals(456, assertInstanceOf(BSimple.class, bean.getBean()).getInt_1());
+		}
+		for (String text : dynamicOrders("data", BSimple.TYPEID, PAYLOAD)) {
+			var data = Json.parse(text, BValue.Data.DynamicData_map26.class);
+			assertNotNull(data);
+			assertEquals(BSimple.TYPEID, data.getTypeId());
+			assertEquals(456, assertInstanceOf(BSimple.Data.class, data.getData()).getInt_1());
+		}
+	}
+
+	@Test
+	public void dynamicWritesTypeIdFirst() {
+		var bean = new BValue.DynamicBean_map26();
+		bean.setBean(new BSimple());
+		String prefix = "{\"typeId\":" + BSimple.TYPEID + ",";
+		assertTrue(Json.toCompactString(bean).startsWith(prefix + "\"bean\":"));
+		assertTrue(Json.toCompactString(bean.toData()).startsWith(prefix + "\"data\":"));
+	}
+
+	@Test
+	public void dynamicRespectsNestingLimit() {
+		for (String text : dynamicOrders("bean", BSimple.TYPEID, PAYLOAD)) {
+			assertThrows(IllegalStateException.class,
+					() -> new JsonReader().setMaxDepth(1).buf(text).parse(BValue.DynamicBean_map26.class));
+		}
+	}
+
+	@Test
+	public void dynamicDeferredPayloadRestoresReaderPosition() throws ReflectiveOperationException {
+		var list = new JsonReader().buf("[{bean:" + PAYLOAD + ",typeId:" + BSimple.TYPEID + "},{typeId:0,bean:{}}]")
+				.parseArray(null, BValue.DynamicBean_map26.class);
+		assertNotNull(list);
+		assertEquals(2, list.size());
+		var iter = list.iterator();
+		assertEquals(456, assertInstanceOf(BSimple.class, Objects.requireNonNull(iter.next()).getBean()).getInt_1());
+		assertTrue(Objects.requireNonNull(iter.next()).isEmpty());
+	}
+
+	@Test
+	public void dynamicUnknownIdPreservesExistingValue() {
+		var bean = new BValue.DynamicBean_map26();
+		bean.setBean(new BSimple());
+		var data = bean.toData();
+		var oldBean = bean.getBean();
+		var oldData = data.getData();
+		for (String text : dynamicOrders("bean", 999, "{}")) {
+			assertThrows(IllegalStateException.class, () -> Json.parse(text, bean));
+			assertSame(oldBean, bean.getBean());
+			assertEquals(BSimple.TYPEID, bean.getTypeId());
+		}
+		for (String text : dynamicOrders("data", 999, "{}")) {
+			assertThrows(IllegalStateException.class, () -> Json.parse(text, data));
+			assertSame(oldData, data.getData());
+			assertEquals(BSimple.TYPEID, data.getTypeId());
+		}
+	}
+
+	@Test
+	public void dynamicMissingOrZeroIdResetsValue() {
+		var bean = new BValue.DynamicBean_map26();
+		bean.setBean(new BSimple());
+		var data = bean.toData();
+		Json.parse("{}", bean);
+		assertTrue(bean.isEmpty());
+		bean.setBean(new BSimple());
+		Json.parse("{bean:" + PAYLOAD + "}", bean);
+		assertTrue(bean.isEmpty());
+		Json.parse("{typeId:0}", data);
+		assertTrue(data.isEmpty());
+	}
+
+	@Test
+	public void dynamicMissingOrNullPayloadKeepsFactoryDefault() {
+		var bean = new BValue.DynamicBean_map26();
+		Json.parse("{typeId:" + BSimple.TYPEID + "}", bean);
+		assertInstanceOf(BSimple.class, bean.getBean());
+		for (String text : dynamicOrders("bean", BSimple.TYPEID, "null")) {
+			var old = bean.getBean();
+			Json.parse(text, bean);
+			assertNotSame(old, bean.getBean());
+			assertEquals(0, assertInstanceOf(BSimple.class, bean.getBean()).getInt_1());
+		}
+	}
+
+	@Test
+	public void dynamicNonObjectPreservesExistingValue() {
+		var bean = new BValue.DynamicBean_map26();
+		var old = new BSimple();
+		bean.setBean(old);
+		for (String text : new String[]{"[]", "42", "'text'"}) {
+			assertSame(bean, Json.parse(text, bean));
+			assertSame(old, bean.getBean());
+		}
+	}
+
+	@Test
+	public void dynamicDuplicatesDoNotRollBackEarlierFields() {
+		var bean = new BValue.DynamicBean_map26();
+		bean.setBean(new BSimple());
+		var data = bean.toData();
+		var old = data.getData();
+		assertThrows(IllegalArgumentException.class, () -> Json.parse("{typeId:0,typeId:0}", bean));
+		assertTrue(bean.isEmpty());
+		assertThrows(IllegalArgumentException.class, () -> Json.parse("{data:{},data:{},typeId:0}", data));
+		assertSame(old, data.getData());
+		assertThrows(IllegalArgumentException.class,
+				() -> Json.parse("{typeId:" + BSimple.TYPEID + ",data:" + PAYLOAD + ",data:{}}", data));
+		assertEquals(456, assertInstanceOf(BSimple.Data.class, data.getData()).getInt_1());
+	}
+
+	private static final class ExtendedData extends DynamicData {
+		long revision;
+		final BValue.Data.DynamicData_map26 nested = new BValue.Data.DynamicData_map26();
+
+		@Override
+		public long toTypeId(Data value) {
+			return value.typeId();
+		}
+
+		@Override
+		public @Nullable Data toData(long id) {
+			return id == BSimple.TYPEID ? new BSimple.Data() : null;
+		}
+	}
+
+	@Test
+	public void dynamicSubclassFieldsAndNestedPayloadsAreIndependent() {
+		String id = "typeId:" + BSimple.TYPEID;
+		var value = Json.parse("{data:" + PAYLOAD + ",nested:{data:{int_1:7}," + id + "},revision:9," + id + "}",
+				ExtendedData.class);
+		assertNotNull(value);
+		assertEquals(9, value.revision);
+		assertEquals(7, assertInstanceOf(BSimple.Data.class, value.nested.getData()).getInt_1());
+		assertEquals(456, assertInstanceOf(BSimple.Data.class, value.getData()).getInt_1());
+	}
+
+	@Test
+	public void dynamicFilteredFieldsStayAbsent() throws ReflectiveOperationException {
+		var json = new Json();
+		var bean = new BValue.DynamicBean_map26();
+		bean.setBean(new BSimple());
+		String text = "{bean:" + PAYLOAD + ",typeId:" + BSimple.TYPEID + "}";
+		json.fieldNameFilter = (type, field) -> field.getName().equals("typeId") ? null : field.getName();
+		new JsonReader().buf(text).parse(json, bean);
+		assertTrue(bean.isEmpty());
+		json.clearClassMetas();
+		json.fieldNameFilter = (type, field) -> field.getName().equals("bean") ? null : field.getName();
+		new JsonReader().buf("{bean:{_int_1:7},typeId:" + BSimple.TYPEID + "}").parse(json, bean);
+		assertEquals(0, assertInstanceOf(BSimple.class, bean.getBean()).getInt_1());
+	}
+
+	@Test
+	public void dynamicDataParserCanKeepOrClearPayload() throws ReflectiveOperationException {
+		var json = new Json();
+		var meta = json.getClassMeta(BSimple.Data.class);
+		var data = new BValue.Data.DynamicData_map26();
+		for (String text : dynamicOrders("data", BSimple.TYPEID, "{}")) {
+			meta.setParser((reader, cm, field, obj, parent) -> {
+				assertSame(data, parent);
+				assertNotNull(field);
+				assertEquals("data", field.getName());
+				assertSame(data.getData(), obj);
+				assertNotNull(obj);
+				obj.setInt_1(7);
+				return reader.parse0(obj, cm);
+			});
+			new JsonReader().buf(text).parse(json, data);
+			assertEquals(7, assertInstanceOf(BSimple.Data.class, data.getData()).getInt_1());
+			meta.setParser((reader, cm, field, obj, parent) -> null);
+			new JsonReader().buf(text).parse(json, data);
+			assertTrue(data.isEmpty());
+		}
+	}
+
+	@Test
+	public void dynamicFieldFilterAndPayloadParser() throws ReflectiveOperationException {
+		var json = new Json();
+		json.fieldNameFilter = (type, field) -> switch (field.getName()) {
+			case "typeId" -> "kind";
+			case "bean" -> "body";
+			default -> field.getName();
+		};
+		int[] calls = {0};
+		json.getClassMeta(BSimple.class).setParser((reader, meta, field, obj, parent) -> {
+			calls[0]++;
+			return reader.parse0(new BSimple(), meta);
+		});
+		String id = "kind:" + BSimple.TYPEID;
+		for (String text : new String[]{"{" + id + ",body:{_int_1:1}}", "{body:{_int_1:1}," + id + "}"}) {
+			var bean = new JsonReader().buf(text).parse(json, BValue.DynamicBean_map26.class);
+			assertNotNull(bean);
+			assertEquals(1, assertInstanceOf(BSimple.class, bean.getBean()).getInt_1());
+		}
+		assertEquals(2, calls[0]);
+	}
+
 	@Test
 	public void dynamicParsersFollowJsonInstance() throws ReflectiveOperationException {
 		var json = new Json();

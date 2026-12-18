@@ -9,6 +9,10 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
+import Zeze.Transaction.Bean;
+import Zeze.Transaction.Data;
+import Zeze.Transaction.DynamicBean;
+import Zeze.Transaction.DynamicData;
 import org.jspecify.annotations.Nullable;
 
 import static Zeze.Util.Json.*;
@@ -594,13 +598,64 @@ public final class JsonReader {
 		return parse0(obj, classMeta);
 	}
 
+	<T> @Nullable T parseDynamic(ClassMeta<T> meta, @Nullable FieldMeta field, @Nullable T obj,
+								@Nullable Object parent) throws ReflectiveOperationException {
+		if (obj == null) {
+			if (ClassMeta.isAbstract(meta.klass))
+				return null;
+			obj = meta.ctor.create();
+		}
+		return parseObject(obj, meta, meta.dynamicFields);
+	}
+
+	private static Object createDynamicValue(Object obj, long typeId) {
+		if (obj instanceof DynamicBean bean)
+			return bean.newBean(typeId);
+		return ((DynamicData)obj).newData(typeId);
+	}
+
+	private static void replaceDynamicValue(Object obj, @Nullable Object value) {
+		if (obj instanceof DynamicBean bean)
+			bean.setBean((Bean)value);
+		else
+			((DynamicData)obj).setData((Data)value);
+	}
+
+	private static void resetDynamic(Object obj) {
+		if (obj instanceof DynamicBean bean)
+			bean.reset();
+		else
+			((DynamicData)obj).reset();
+	}
+
+	private void parseDynamicValue(Object obj, Object payload, ClassMeta<?> meta, FieldMeta field)
+			throws ReflectiveOperationException {
+		ClassMeta<?> valueMeta = meta.json.getClassMeta(payload.getClass());
+		Parser<?> parser = valueMeta.parser;
+		if (parser == null) {
+			parse0(payload, valueMeta);
+			return;
+		}
+		Object parsed = parser.parse0(this, valueMeta, field, payload, obj);
+		if (parsed != payload)
+			replaceDynamicValue(obj, parsed);
+	}
+
 	public <T> T parse0(T obj, ClassMeta<?> classMeta) throws ReflectiveOperationException {
+		return parseObject(obj, classMeta, null);
+	}
+
+	private <T> T parseObject(T obj, ClassMeta<?> classMeta, @Nullable DynamicFields dynamic)
+			throws ReflectiveOperationException {
 		if (next() != '{')
 			return obj;
 		if (depth >= maxDepth)
 			throw new IllegalStateException("json nesting depth exceeds " + maxDepth);
 		depth++;
 		try {
+			Object payload = null;
+			boolean payloadSeen = false;
+			int deferredPayloadPos = -1;
 			for (int b = skipNext(); b != '}'; b = skipVar('}')) {
 				boolean quot = b == '"' || b == '\'';
 				int keyBegin = pos + (quot ? 1 : 0);
@@ -628,7 +683,12 @@ public final class JsonReader {
 					unsafe.putInt(obj, offset, parseInt());
 					break;
 				case TYPE_LONG:
-					unsafe.putLong(obj, offset, parseLong());
+					if (dynamic != null && fm == dynamic.typeId()) {
+						if (payload != null)
+							throw new IllegalArgumentException("duplicate dynamic typeId");
+						payload = createDynamicValue(obj, parseLong());
+					} else
+						unsafe.putLong(obj, offset, parseLong());
 					break;
 				case TYPE_FLOAT:
 					unsafe.putFloat(obj, offset, (float)parseDouble());
@@ -675,6 +735,16 @@ public final class JsonReader {
 						unsafe.putObject(obj, offset, parseArrayField(fm.klass, b));
 					break;
 				case TYPE_CUSTOM:
+					if (dynamic != null && fm == dynamic.payload()) {
+						if (payloadSeen)
+							throw new IllegalArgumentException("duplicate dynamic value");
+						payloadSeen = true;
+						if (payload != null)
+							parseDynamicValue(obj, payload, classMeta, fm);
+						else
+							deferredPayloadPos = pos; // 内容在编号之前，skipVar 跳过内容，稍后只回读这一段。
+						break;
+					}
 					if (b == 'n') {
 						unsafe.putObject(obj, offset, null);
 						break;
@@ -811,6 +881,16 @@ public final class JsonReader {
 				}
 			}
 			pos++;
+			if (dynamic != null) {
+				if (payload == null)
+					resetDynamic(obj);
+				else if (deferredPayloadPos >= 0 && dynamic.payload() != null) {
+					int end = pos;
+					pos = deferredPayloadPos;
+					parseDynamicValue(obj, payload, classMeta, dynamic.payload());
+					pos = end;
+				}
+			}
 			return obj;
 		} finally {
 			depth--;

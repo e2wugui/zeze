@@ -168,6 +168,8 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 
 `DynamicData.registerJsonParser(...)` 已移除。升级运行库时请删除手写调用，并用配套生成器重新生成、编译旧代码。每个 `Json` 实例在首次创建类型元数据时自动为 `DynamicBean` 和 `DynamicData` 子类选择默认解析器。需要自定义解析时，在对应实例上调用 `json.getClassMeta(MyDynamic.class).setParser(...)`。清空元数据缓存后会恢复默认解析器。
 
+动态 JSON 默认先写 `typeId`，再写 `bean` 或 `data`，仍可读取内容在前的旧 JSON。按原始文本比较或签名的调用方需注意输出顺序变化。工厂无法识别的非零编号会抛出 `IllegalStateException`，请先更新对应的类型映射。重复的编号或内容字段会抛出 `IllegalArgumentException`。
+
 手写 `Bean` 子类若参与增量回放，需覆写 `applyDeltaField(int varId, int tag, IByteBuffer bb)`（未知字段交由 `super.applyDeltaField` 返回 `false`，由 `Bean.applyDelta` 自动跳过）。
 已删除 `Log.isFramedDelta()` 和 `Bean.applyFramedDelta()`。手写 Bean 和 BeanKey 按 BEAN 写出的完整值必须遵守标准 Tag、继承分隔符和结束符规则，确保已知解码和通用跳过消费相同范围。动态完整值使用 DYNAMIC。
 未知业务字段可跳过，未知操作、非法结构和缺失目标会中断回放。失败时副本可能已部分修改，应丢弃并重新同步。

@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
-import java.util.function.Consumer;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
@@ -17,7 +16,6 @@ import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.DynamicBean;
 import Zeze.Transaction.DynamicData;
-import Zeze.Transaction.EmptyBean;
 import org.jspecify.annotations.Nullable;
 import sun.misc.Unsafe;
 
@@ -117,6 +115,9 @@ public final class Json implements Cloneable {
 		}
 	}
 
+	record DynamicFields(@Nullable FieldMeta typeId, @Nullable FieldMeta payload) {
+	}
+
 	public static final class ClassMeta<T> {
 		private static final HashMap<Class<?>, Integer> typeMap = new HashMap<>(32);
 		private static final HashMap<Type, KeyReader> keyReaderMap = new HashMap<>(16);
@@ -126,36 +127,9 @@ public final class Json implements Cloneable {
 		final Creator<T> ctor;
 		private final @Nullable FieldMeta[] valueTable;
 		final FieldMeta[] fieldMetas;
+		final @Nullable DynamicFields dynamicFields;
 		transient @Nullable Parser<T> parser; // user custom parser
 		transient @Nullable Writer<T> writer; // user custom writer
-
-		private static final Parser<DynamicBean> DYNAMIC_BEAN_PARSER = dynamicParser(DynamicBean::reset, obj -> {
-			Bean bean = obj.toBean(obj.getTypeId());
-			obj.setBean(bean != null ? bean : new EmptyBean());
-		});
-		private static final Parser<DynamicData> DYNAMIC_DATA_PARSER = dynamicParser(DynamicData::reset, obj -> {
-			Data data = obj.toData(obj.getTypeId());
-			obj.setData(data != null ? data : EmptyBean.Data.instance);
-		});
-
-		private static <V> Parser<V> dynamicParser(Consumer<V> reset, Consumer<V> createValue) {
-			return (reader, classMeta, fieldMeta, obj, parent) -> {
-				if (obj == null) {
-					if (isAbstract(classMeta.klass))
-						return null;
-					obj = classMeta.getCtor().create();
-					//noinspection ConstantConditions
-					if (obj == null)
-						return null;
-				}
-				reset.accept(obj);
-				// typeId 和内容字段的顺序不固定，先读编号，再按具体类型解析内容。
-				int p = reader.pos();
-				reader.parse0(obj, classMeta);
-				createValue.accept(obj);
-				return reader.pos(p).parse0(obj, classMeta);
-			};
-		}
 
 		static {
 			typeMap.put(boolean.class, TYPE_BOOLEAN);
@@ -394,13 +368,34 @@ public final class Json implements Cloneable {
 					put(j++, new FieldMeta(type, (int)offset, fn, fieldClass, fieldCtor, keyReader, field));
 				}
 			}
-			if (DynamicBean.class.isAssignableFrom(klass)) {
-				//noinspection unchecked
-				parser = (Parser<T>)DYNAMIC_BEAN_PARSER;
-			} else if (DynamicData.class.isAssignableFrom(klass)) {
-				//noinspection unchecked
-				parser = (Parser<T>)DYNAMIC_DATA_PARSER;
+			if (DynamicBean.class.isAssignableFrom(klass))
+				dynamicFields = initDynamicFields(DynamicBean.class, "bean");
+			else if (DynamicData.class.isAssignableFrom(klass))
+				dynamicFields = initDynamicFields(DynamicData.class, "data");
+			else
+				dynamicFields = null;
+			if (dynamicFields != null)
+				parser = JsonReader::parseDynamic;
+		}
+
+		private DynamicFields initDynamicFields(Class<?> base, String payloadName) {
+			FieldMeta typeId = null;
+			FieldMeta payload = null;
+			for (int i = 0; i < fieldMetas.length; i++) {
+				FieldMeta fm = fieldMetas[i];
+				if (fm.field.getDeclaringClass() != base)
+					continue;
+				// fieldNameFilter 可重命名或过滤字段，按原始 Java 字段名识别。
+				String name = fm.field.getName();
+				if (name.equals("typeId")) {
+					typeId = fm;
+					// 编号优先写出，读取时可直接创建内容对象。
+					fieldMetas[i] = fieldMetas[0];
+					fieldMetas[0] = fm;
+				} else if (name.equals(payloadName))
+					payload = fm;
 			}
+			return new DynamicFields(typeId, payload);
 		}
 
 		public static int getType(Class<?> klass) {
