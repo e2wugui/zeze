@@ -39,9 +39,11 @@ public class GCacheThrashing {
 			MacroBench.run("G_CacheThrashing", Warmups, Rounds, TxnCount, () -> {
 				for (int i = 0; i < TxnCount; ++i) {
 					final long key = i % Keys;
-					App.Instance.getZeze().newProcedure(() -> Add(key), "Add").call();
+					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Add(key), "Add").call());
 				}
 			});
+			var resident = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getCacheSize();
+			Assertions.assertTrue(resident < Keys, () -> "working set still resident: " + resident);
 			check();
 			clearAll();
 		} finally {
@@ -61,23 +63,23 @@ public class GCacheThrashing {
 		// 全量校验在测量轮外：每 key 应得 (Warmups+Rounds)*TxnCount/Keys 次自增
 		//（校验本身再触发一轮全量 miss 装载）。过程返回 0，结果经字段带出——
 		// 非零返回码会触发 defaultLogAction 逐次记日志。
-		App.Instance.getZeze().newProcedure(() -> {
+		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 			long sum = 0;
 			for (long key = 0; key < Keys; ++key)
 				sum += Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key).getLong2();
 			checkSum = sum;
 			return 0L;
-		}, "check").call();
+		}, "check").call());
 		long perKey = (long)(Warmups + Rounds) * (TxnCount / Keys);
 		Assertions.assertEquals(perKey * Keys, checkSum);
 	}
 
 	private static void clearAll() throws Exception {
-		App.Instance.getZeze().newProcedure(() -> {
+		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 			for (long key = 0; key < Keys; ++key)
 				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().remove(key);
 			return 0L;
-		}, "clear").call();
+		}, "clear").call());
 		App.Instance.getZeze().checkpointRun();
 	}
 }

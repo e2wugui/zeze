@@ -58,11 +58,17 @@ public final class TestJsonNestingLimit {
 	@Test
 	public void testWithinLimitOk() throws ReflectiveOperationException {
 		// 默认上限 1024 内（1000 层）正常解析
-		ArrayList<?> a = (ArrayList<?>)JsonReader.local().buf(nestArray(1000)).parse();
-		assertNotNull(a);
+		var reader = new JsonReader();
+		Object current = reader.buf(nestArray(1000)).parse();
+		for (int i = 0; i < 1000; i++) {
+			var layer = assertInstanceOf(List.class, current);
+			assertEquals(1, layer.size());
+			current = layer.get(0);
+		}
+		assertEquals(1, current);
 
 		// 同一 reader 复用（buf 清零计数）再解析浅层
-		a = (ArrayList<?>)JsonReader.local().buf("[1,2]").parse();
+		var a = (ArrayList<?>)reader.buf("[1,2]").parse();
 		assertNotNull(a);
 		assertEquals(2, a.size());
 	}
@@ -90,23 +96,22 @@ public final class TestJsonNestingLimit {
 
 	@Test
 	public void testStaticParseOverLimit() {
-		// Json.parse 静态入口（DbWeb/网络入口形态）：深度守卫目前只覆盖 JsonReader 直接容器路径，
-		// 静态入口经 Json.java 注册 parser 的嵌套递归不经检查（已记新发现候选，见 FND-U1-5.md），
-		// 现状深嵌套抛 RuntimeException（此处表现为 tmp 缓冲越界的 AIOOBE）而非 StackOverflowError。
-		assertThrows(RuntimeException.class, () -> Json.parse(nestArray(2000), Object.class));
+		var error = assertThrows(IllegalStateException.class, () -> Json.parse(nestArray(2000), Object.class));
+		assertTrue(error.getMessage().contains("depth"), error::getMessage);
 	}
 
 	@Test
 	public void testCustomMaxDepth() throws ReflectiveOperationException {
-		JsonReader jr = JsonReader.local();
+		JsonReader jr = new JsonReader();
 		jr.setMaxDepth(8);
+		assertNotNull(jr.buf(nestArray(8)).parse());
+		assertThrows(IllegalStateException.class, () -> jr.buf(nestArray(9)).parse());
 		// 5 层在上限内
 		assertNotNull(jr.buf(nestBean(5)).parse(Node.class));
 		// 10 层超限
 		assertThrows(IllegalStateException.class, () -> jr.buf(nestBean(10)).parse(Node.class));
-		// 触发超限异常后，buf() 已清零计数，reader 可正常复用；结束前还原默认配置
+		// 触发超限异常后，buf() 已清零计数，reader 可正常复用
 		assertNotNull(jr.buf(nestBean(2)).parse(Node.class));
-		jr.setMaxDepth(JsonReader.DEFAULT_MAX_DEPTH);
 	}
 
 	@Test

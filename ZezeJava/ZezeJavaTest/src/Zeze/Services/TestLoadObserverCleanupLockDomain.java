@@ -1,7 +1,6 @@
 package Zeze.Services;
 
 import java.lang.reflect.Field;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -31,15 +30,14 @@ import org.junit.jupiter.api.Test;
 public class TestLoadObserverCleanupLockDomain {
 
 	@Test
-	public void testObserverRowSurvivesWhileEditLockHeld() throws Exception {
+	public void testObserverRowSurvivesWhileEditLockHeld(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		Task.tryInitThreadPool();
 		// 固定端口契约与选段说明见TestTakeoverIdentifySuspect；26112避开26110/26111。
 		final int port = 26112;
 		final int passivePort = 26222;
 		final String rowKey = "127.0.0.1_" + passivePort;
-		Files.createDirectories(Path.of("autokeys"));
 
-		var sm = new ServiceManagerServer(null, port, new Config(), "autokeys/load-observer");
+		var sm = new ServiceManagerServer(null, port, SmTestConfig.withDbHome(dir));
 		Agent subscriber = null;
 		Agent provider = null;
 		try {
@@ -68,18 +66,19 @@ public class TestLoadObserverCleanupLockDomain {
 			// close必须在独立线程：AsyncSocket.close可能在调用线程同步执行OnSocketClose，
 			// 而editLock是可重入锁——测试线程调用会重入执行清理，测不出阻塞。
 			var editLock = (ReentrantLock)field(sm, "editLock");
+			var closer = new Thread(subscriberSide::close, "test-close-subscriber");
 			editLock.lock();
 			try {
-				var closer = new Thread(subscriberSide::close, "test-close-subscriber");
 				closer.start();
 				Assertions.assertTrue(waitUntil(() -> server.GetSocket(subscriberSid) == null),
 						"socketMap应已摘除该会话（摘除前置于清理）");
-				// 给“锁外清理”的回归形态留足时间：持锁期间地址行必须仍在。
-				Thread.sleep(300);
+				Assertions.assertTrue(waitUntil(() -> editLock.hasQueuedThread(closer)), "会话清理未排队");
 				Assertions.assertTrue(loads.containsKey(rowKey),
 						"editLock持有期间观察者行必须不被清理（清理与登记同锁域，FND5-30）");
 			} finally {
 				editLock.unlock();
+				closer.join(5000);
+				Assertions.assertFalse(closer.isAlive());
 			}
 
 			// 解锁后清理完成：观察者行随之回收（行内唯一观察者已死）。

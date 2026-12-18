@@ -2,7 +2,8 @@ package Zeze.Component;
 
 import static java.util.Objects.requireNonNull;
 
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 import Zeze.Application;
 import Zeze.Builtin.Timer.BIndex;
@@ -39,7 +40,35 @@ public class TestTakeoverTimerDemoApp {
 	private static final int deadServerId = 777;
 	private static final long nodeId = 777_777L;
 	private static final String timerId = "@Zeze.Component.TestTakeoverTimerDemoApp.deadSimple";
-	private static final AtomicInteger FIRED = new AtomicInteger();
+	private record Fire(TimerContext context, int owner, long head) {}
+
+	private static final LinkedBlockingQueue<Fire> FIRED = new LinkedBlockingQueue<>();
+
+	// 单次定时器在回调后即摘除节点和索引。在回调事务内快照归属，提交后交给测试线程断言。
+	private static void capture(TimerContext context, LinkedBlockingQueue<Fire> events) {
+		var app = context.timer.getZeze();
+		var index = requireNonNull(context.timer.getTimerIndex(context.timerId));
+		var root = requireNonNull(tNodeRoot(app).get(app.getConfig().getServerId()));
+		var event = new Fire(context, index.getServerId(), root.getHeadNodeId());
+		Zeze.Transaction.Transaction.whileCommit(() -> events.add(event));
+	}
+
+	private static void assertFired(Application app, LinkedBlockingQueue<Fire> events, String id,
+									long expectedNode, long expectedTime) throws Exception {
+		var event = events.poll(10, TimeUnit.SECONDS);
+		Assertions.assertNotNull(event, id);
+		Assertions.assertSame(app.getTimer(), event.context().timer);
+		Assertions.assertEquals(id, event.context().timerId);
+		Assertions.assertEquals(1, event.context().happenTimes);
+		Assertions.assertEquals(expectedTime, event.context().expectedTimeMills);
+		Assertions.assertEquals(app.getConfig().getServerId(), event.owner());
+		Assertions.assertEquals(expectedNode, event.head());
+		Assertions.assertEquals(0L, app.newProcedure(() -> {
+			Assertions.assertNull(tIndexs(app).get(id), "单次定时器已完成");
+			return 0L;
+		}, "assertTakeoverTimerRemoved").call());
+		Assertions.assertTrue(events.isEmpty(), "不应重复触发");
+	}
 
 	// Suspect广播端到端用例的死者（独立id/链/计数，避免与直调用例相互干扰）。
 	private static final int suspectDeadId = 778;
@@ -72,7 +101,7 @@ public class TestTakeoverTimerDemoApp {
 		}
 	}
 	private static final String suspectTimerId = "@Zeze.Component.TestTakeoverTimerDemoApp.suspectDeadSimple";
-	private static final AtomicInteger SUSPECT_FIRED = new AtomicInteger();
+	private static final LinkedBlockingQueue<Fire> SUSPECT_FIRED = new LinkedBlockingQueue<>();
 
 	public static class DeadTimerHandle implements TimerHandle {
 		public DeadTimerHandle() {
@@ -80,7 +109,7 @@ public class TestTakeoverTimerDemoApp {
 
 		@Override
 		public void onTimer(TimerContext context) {
-			FIRED.incrementAndGet();
+			capture(context, FIRED);
 		}
 	}
 
@@ -90,7 +119,7 @@ public class TestTakeoverTimerDemoApp {
 
 		@Override
 		public void onTimer(TimerContext context) {
-			SUSPECT_FIRED.incrementAndGet();
+			capture(context, SUSPECT_FIRED);
 		}
 	}
 
@@ -107,6 +136,8 @@ public class TestTakeoverTimerDemoApp {
 		Assertions.assertNotEquals("off", app.getTakeover().getMode(), "demo.App的Takeover必须启用（默认on）");
 
 		// 伪造死者777的单节点循环链：1个simple timer，1.5秒后触发（接管后应在本进程fire）。
+		FIRED.clear();
+		var expectedTime = System.currentTimeMillis() + 1_500;
 		var rc = TaskSpec.ofProcedure(app.newProcedure(() -> {
 			var root = tNodeRoot(app).getOrAdd(deadServerId);
 			root.setHeadNodeId(nodeId);
@@ -117,7 +148,9 @@ public class TestTakeoverTimerDemoApp {
 			node.setPrevNodeId(nodeId); // 循环链
 			node.setNextNodeId(nodeId);
 			var simple = new BSimpleTimer();
-			simple.setNextExpectedTime(System.currentTimeMillis() + 1_500);
+			simple.setRemainTimes(1);
+			simple.setMissfirePolicy(AbstractTimer.eMissfirePolicyRunOnce);
+			simple.setNextExpectedTime(expectedTime);
 			var bTimer = new BTimer(timerId, DeadTimerHandle.class.getName(), 0);
 			bTimer.setTimerObj(simple);
 			node.getTimers().put(timerId, bTimer);
@@ -141,21 +174,12 @@ public class TestTakeoverTimerDemoApp {
 			Assertions.assertNotNull(dead);
 			Assertions.assertEquals(0L, dead.getHeadNodeId(), "死者链头应清零");
 			Assertions.assertEquals(0L, dead.getLoadSerialNo(), "死者root应立墓碑stamp=0");
-			var mine = tNodeRoot(app).getOrAdd(app.getConfig().getServerId());
-			Assertions.assertEquals(nodeId, mine.getHeadNodeId(), "接管链应拼到server 0的root");
-			var index = tIndexs(app).get(timerId);
-			Assertions.assertNotNull(index);
-			Assertions.assertEquals(app.getConfig().getServerId(), index.getServerId(),
-					"afterTransfer重载应把index重指向接管者");
 			return 0L;
 		}, "TestTakeoverTimerDemoApp.assertMoved")).call();
 		Assertions.assertEquals(0L, rcAssert);
 
 		// 3) 终极验证：afterTransfer已把搬来的链重调度本地，定时器在本进程真正触发。
-		long deadline = System.currentTimeMillis() + 10_000;
-		while (FIRED.get() == 0 && System.currentTimeMillis() < deadline)
-			Thread.sleep(50);
-		Assertions.assertTrue(FIRED.get() >= 1, "被接管的定时器必须在本进程触发（nextExpectedTime=伪造时刻+1.5s）");
+		assertFired(app, FIRED, timerId, nodeId, expectedTime);
 	}
 
 	/**
@@ -181,8 +205,10 @@ public class TestTakeoverTimerDemoApp {
 		deadAgent.getClient().getConfig().addConnector(
 				new Connector("127.0.0.1", harness.TestEnvLauncherListener.SERVICE_MANAGER_PORT));
 		deadAgent.start();
-		deadAgent.waitReady();
+		SUSPECT_FIRED.clear();
+		var expectedTime = System.currentTimeMillis() + 1_500;
 		try {
+			deadAgent.waitReady();
 			// 2. 伪造死者778的单节点链：1个simple timer，1.5秒后触发 + 过期租约。
 			var rc = TaskSpec.ofProcedure(app.newProcedure(() -> {
 				var root = tNodeRoot(app).getOrAdd(suspectDeadId);
@@ -194,7 +220,9 @@ public class TestTakeoverTimerDemoApp {
 				node.setPrevNodeId(suspectNodeId);
 				node.setNextNodeId(suspectNodeId);
 				var simple = new BSimpleTimer();
-				simple.setNextExpectedTime(System.currentTimeMillis() + 1_500);
+				simple.setRemainTimes(1);
+				simple.setMissfirePolicy(AbstractTimer.eMissfirePolicyRunOnce);
+				simple.setNextExpectedTime(expectedTime);
 				var bTimer = new BTimer(suspectTimerId, SuspectDeadTimerHandle.class.getName(), 0);
 				bTimer.setTimerObj(simple);
 				node.getTimers().put(suspectTimerId, bTimer);
@@ -223,46 +251,16 @@ public class TestTakeoverTimerDemoApp {
 				"SM广播Suspect后应完成接管并立碑（链路唯一触发源，失败=广播/接收/接线断裂）");
 
 		// 5. 结构校验 + 定时器在本进程真正触发。
-		// 【竞态窗口】tryTransfer的事务只原子完成【搬链+立碑租约】；afterTransfer（index重指向+
-		// 重调度）在事务提交之后才执行——只等租约立碑就断言index会抓到窗口（实测 AssertionFailedError:
-		// expected:<0> but was:<778>）。轮询等index重指向完成后再断言。
-		long indexDeadline = System.currentTimeMillis() + 10_000;
-		while (!indexRepointed(app, suspectTimerId) && System.currentTimeMillis() < indexDeadline)
-			Thread.sleep(50);
-		Assertions.assertTrue(indexRepointed(app, suspectTimerId),
-				"afterTransfer应把index重指向接管者（10s内未完成=链路断裂）");
-
 		var rcAssert = TaskSpec.ofProcedure(app.newProcedure(() -> {
 			var dead = tNodeRoot(app).get(suspectDeadId);
 			Assertions.assertNotNull(dead);
 			Assertions.assertEquals(0L, dead.getHeadNodeId(), "死者链头应清零");
 			Assertions.assertEquals(0L, dead.getLoadSerialNo(), "死者root应立墓碑stamp=0");
-			var mine = tNodeRoot(app).getOrAdd(app.getConfig().getServerId());
-			Assertions.assertEquals(suspectNodeId, mine.getHeadNodeId(), "接管链应拼到server 0的root");
-			var index = tIndexs(app).get(suspectTimerId);
-			Assertions.assertNotNull(index);
-			Assertions.assertEquals(app.getConfig().getServerId(), index.getServerId(),
-					"afterTransfer重载应把index重指向接管者");
 			return 0L;
 		}, "TestTakeoverTimerDemoApp.assertSuspectMoved")).call();
 		Assertions.assertEquals(0L, rcAssert);
 
-		deadline = System.currentTimeMillis() + 10_000;
-		while (SUSPECT_FIRED.get() == 0 && System.currentTimeMillis() < deadline)
-			Thread.sleep(50);
-		Assertions.assertTrue(SUSPECT_FIRED.get() >= 1, "Suspect通道接管的定时器必须在本进程触发");
-	}
-
-	/** afterTransfer完成后tIndexs会重指向接管者；轮询判定（读表需事务）。 */
-	private boolean indexRepointed(Application app, String timerId) {
-		var repointed = new boolean[1];
-		var rc = TaskSpec.ofProcedure(app.newProcedure(() -> {
-			var index = tIndexs(app).get(timerId);
-			repointed[0] = index != null && index.getServerId() == app.getConfig().getServerId();
-			return 0L;
-		}, "TestTakeoverTimerDemoApp.indexRepointed@" + timerId)).call();
-		Assertions.assertEquals(0L, rc);
-		return repointed[0];
+		assertFired(app, SUSPECT_FIRED, suspectTimerId, suspectNodeId, expectedTime);
 	}
 
 	@SuppressWarnings("unchecked")

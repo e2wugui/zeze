@@ -3,7 +3,8 @@ package Zeze.Util;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import org.junit.jupiter.api.io.TempDir;
 import java.util.concurrent.TimeUnit;
 import Zeze.Util.BufferedRandomFile;
 import harness.Fast;
@@ -22,31 +23,29 @@ import org.junit.jupiter.api.Test;
 public class TestBufferedRandomFileCloseLock {
 
 	@Test
-	public void testCloseWaitsForLock() throws Exception {
-		var file = Path.of("TestBufferedRandomFileCloseLock.tmp");
+	public void testCloseWaitsForLock(@TempDir Path dir) throws Exception {
+		var file = dir.resolve("input.txt");
 		Files.writeString(file, "line1\nline2\n", StandardCharsets.UTF_8);
 		try (var f = new BufferedRandomFile(file.toFile(), StandardCharsets.UTF_8)) {
 			Assertions.assertEquals("line1", f.readLine()); // 正常路径
 
-			f.lock(); // 模拟并发读持锁（readLine等公开方法内部即持此锁）
-			var closed = new CountDownLatch(1);
-			var closer = Thread.ofPlatform().start(() -> {
-				try {
-					f.close();
-				} catch (Exception e) {
-					// 关闭异常吞掉：本用例只观察关闭时序
-				} finally {
-					closed.countDown();
-				}
+			var closed = new FutureTask<Void>(() -> {
+				f.close();
+				return null;
 			});
-			// 修复前红：close不获取锁立即完成；修复后：必须等锁释放
-			Assertions.assertFalse(closed.await(500, TimeUnit.MILLISECONDS),
-					"close() must block while the object lock is held");
-			f.unlock();
-			Assertions.assertTrue(closed.await(5, TimeUnit.SECONDS), "close() must finish after unlock");
-			closer.join(5_000);
-		} finally {
-			Files.deleteIfExists(file);
+			f.lock();
+			try {
+				var closer = Thread.ofPlatform().daemon().start(closed);
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (!closed.isDone() && !f.hasQueuedThread(closer) && System.nanoTime() < deadline)
+					Thread.sleep(1);
+				if (closed.isDone())
+					closed.get();
+				Assertions.assertTrue(f.hasQueuedThread(closer), "close must queue behind current reader");
+			} finally {
+				f.unlock();
+			}
+			closed.get(5, TimeUnit.SECONDS);
 		}
 	}
 }

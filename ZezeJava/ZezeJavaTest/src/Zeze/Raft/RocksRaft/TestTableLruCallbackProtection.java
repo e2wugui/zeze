@@ -78,10 +78,10 @@ public class TestTableLruCallbackProtection {
 			});
 
 			// 在事务外加载一条缓存记录以便精确驱动 tryRemoveRecord 并发交错。
-			rocks.newProcedure(() -> {
+			assertEquals(0L, rocks.newProcedure(() -> {
 				table.get(1);
 				return 0L;
-			}).call();
+			}).call());
 
 			var lru = table.getLruCache();
 			assertNotNull(lru);
@@ -105,17 +105,12 @@ public class TestTableLruCallbackProtection {
 			// 2. 持 r.mutex 时（模拟并发 getOrLoad 进入临界区），tryRemoveRecord 必须让步。
 			r1.mutex.lock();
 			try {
-				var otherThreadResult = new AtomicBoolean(true);
-				var t = new Thread(() -> {
-					try {
-						otherThreadResult.set(Boolean.TRUE.equals(tryRemove.invoke(table, 1, r1)));
-					} catch (Exception e) {
-						throw new RuntimeException(e);
-					}
-				});
-				t.start();
-				t.join();
-				assertFalse(otherThreadResult.get(), "持有 r.mutex 期间驱逐必须返回 false");
+				var eviction = new java.util.concurrent.FutureTask<>(() -> tryRemove.invoke(table, 1, r1));
+				var worker = new Thread(eviction, "contended-eviction");
+				worker.setDaemon(true);
+				worker.start();
+				assertEquals(Boolean.FALSE, eviction.get(5, java.util.concurrent.TimeUnit.SECONDS),
+						"持有 r.mutex 期间驱逐必须返回 false");
 				assertEquals(0, callbackCalls.get());
 				assertFalse(r1.getRemoved());
 			} finally {
@@ -140,10 +135,10 @@ public class TestTableLruCallbackProtection {
 			assertNull(lru.get(1));
 
 			// 5. 同 key 重新加载新记录 r2 后，对已移除旧记录 r1 再次调用 tryRemoveRecord 不得误删 r2。
-			rocks.newProcedure(() -> {
+			assertEquals(0L, rocks.newProcedure(() -> {
 				table.get(1);
 				return 0L;
-			}).call();
+			}).call());
 			var r2 = lru.get(1);
 			assertNotNull(r2);
 			assertNotSame(r1, r2);
@@ -162,10 +157,10 @@ public class TestTableLruCallbackProtection {
 			assertNotNull(template);
 			Table<Integer, BStub> table = template.openTable(0, (k, r) -> true);
 
-			rocks.newProcedure(() -> {
+			assertEquals(0L, rocks.newProcedure(() -> {
 				table.get(2);
 				return 0L;
-			}).call();
+			}).call());
 			var lru = table.getLruCache();
 			assertNotNull(lru);
 			var r = lru.get(2);

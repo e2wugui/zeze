@@ -21,7 +21,6 @@ public class TestRpc {
 		Zeze.Util.Task.tryInitThreadPool();
 		FirstRpc first = new FirstRpc();
 		Factory<Protocol<?>> f = FirstRpc::new;
-		System.out.println(first.getTypeId());
 		server.AddFactoryHandle(first.getTypeId(), new Service.ProtocolFactoryHandle<>(f, TestRpc::ProcessFirstRpcRequest));
 
 		// R2-U2：端口0让OS分配临时端口（同仓TestSocketAcceptCloseOnce等模式）——固定5000在
@@ -42,10 +41,9 @@ public class TestRpc {
 
 			first = new FirstRpc();
 			first.Argument.setInt_1(1234);
-			//Console.WriteLine("SendFirstRpcRequest");
-			first.SendForWait(clientSocket, 10_000).await();
-			//Console.WriteLine("FirstRpc Wait End");
-			Assertions.assertEquals(first.Argument.getInt_1(), first.Result.getInt_1());
+			first.SendForWait(clientSocket, 10_000).get(10, java.util.concurrent.TimeUnit.SECONDS);
+			Assertions.assertEquals(0, first.getResultCode());
+			Assertions.assertEquals(1234, first.Result.getInt_1());
 		} finally {
 			// 原先成功路径也不清理（2026-09-20审核）：selector/监听端口泄漏至JVM退出
 			if (client != null)
@@ -58,7 +56,6 @@ public class TestRpc {
 		FirstRpc rpc = (FirstRpc)p;
 		rpc.Result.assign(rpc.Argument);
 		rpc.SendResult();
-		System.out.println("ProcessFirstRpcRequest result.Int1=" + rpc.Result.getInt_1());
 		return Procedure.Success;
 	}
 

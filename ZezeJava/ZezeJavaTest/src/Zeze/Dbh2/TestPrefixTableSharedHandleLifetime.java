@@ -1,19 +1,36 @@
 package Zeze.Dbh2;
 
 import Zeze.Config;
+import Zeze.Net.Binary;
+import Zeze.Serialize.ByteBuffer;
+import org.junit.jupiter.api.Assertions;
 import Zeze.Dbh2.Master.MasterAgent;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @Fast
 public class TestPrefixTableSharedHandleLifetime {
 	@Test
-	void repeatedCloseKeepsSharedTableWhileAnotherPrefixIsOpen() {
+	@Timeout(10)
+	void repeatedCloseKeepsSharedTableWhileAnotherPrefixIsOpen() throws Exception {
 		var manager = mock(Dbh2AgentManager.class);
 		var master = mock(MasterAgent.class);
 		when(manager.openDatabase(anyString(), anyString())).thenReturn(master);
+		doAnswer(invocation -> {
+			Zeze.Util.Action2<Integer, Boolean> callback = invocation.getArgument(4);
+			callback.run(0, true);
+			return null;
+		}).when(manager).createTableAsync(eq(master), anyString(), anyString(), eq("shared"), any());
+		var agent = mock(Dbh2Agent.class);
+		var physical = new Binary(new byte[]{2, 0, 0, 0, 7});
+		when(manager.locateBucket(eq(master), anyString(), eq("prefixLifetime"), eq("shared"), eq(physical)))
+				.thenReturn("route");
+		when(manager.openBucket("route")).thenReturn(agent);
+		when(agent.get("prefixLifetime", "shared", physical))
+				.thenReturn(Zeze.Util.KV.create(true, ByteBuffer.Wrap(new byte[]{73})));
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl("dbh2://127.0.0.1:1/prefixLifetime");
 		var database = new Database(null, manager, conf);
@@ -23,6 +40,9 @@ public class TestPrefixTableSharedHandleLifetime {
 			try {
 				first.close();
 				first.close();
+				second.waitReady();
+				var value = ((Database.Dbh2PrefixTable)second).find(ByteBuffer.Wrap(new byte[]{7}));
+				Assertions.assertArrayEquals(new byte[]{73}, java.util.Objects.requireNonNull(value).Copy());
 				var third = database.openTable("third___shared", 3);
 				try {
 					verify(manager).createTableAsync(eq(master), anyString(), anyString(), eq("shared"), any());

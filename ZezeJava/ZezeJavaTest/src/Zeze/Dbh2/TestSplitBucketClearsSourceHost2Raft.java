@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
@@ -30,7 +31,6 @@ import Zeze.Net.AsyncSocket;
 import Zeze.Net.Binary;
 import Zeze.Net.Connector;
 import Zeze.Net.ServiceConf;
-import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftConfig;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
@@ -120,12 +120,10 @@ public class TestSplitBucketClearsSourceHost2Raft {
 	}
 
 	private static final class Dbh2ManagerStub extends Dbh2Manager {
-		final Path home;
 		private final MasterAgent stubAgent;
 
 		Dbh2ManagerStub(Path home, String configXml, MasterAgent stubAgent) throws Exception {
 			super(home.toString(), configXml);
-			this.home = home;
 			this.stubAgent = stubAgent;
 		}
 
@@ -238,7 +236,7 @@ public class TestSplitBucketClearsSourceHost2Raft {
 			requireNonNull(main.getBuckets().get(Binary.Empty)).setKeyLast(key(3));
 			Assertions.assertEquals(1, db.scanSplittingAge(), "超龄死条目触发回收尝试");
 			Assertions.assertFalse(master.destroyLookups.contains("127.0.0.1_21001"),
-					"孤儿回收不得向活源桶独有的 manager M1 发 DestroyBucket");
+					"孤儿回收不得查找活源桶独有的 manager M1");
 			Assertions.assertEquals(Set.of("127.0.0.1_21002", "127.0.0.1_21003", "127.0.0.1_21004"),
 					Set.copyOf(master.destroyLookups));
 
@@ -264,6 +262,7 @@ public class TestSplitBucketClearsSourceHost2Raft {
 					"M1 重注册只应收到它所属的源桶配置，不得收到迁往 {M2,M3,M4} 的目标桶配置");
 			var returnedRaft = RaftConfig.loadFromString(regRpc.Result.getDbh2Configs().get(0).getRaftConfig());
 			var returnedName = requireNonNull(returnedRaft.getName());
+			Assertions.assertEquals(source.getHost2Raft().get("127.0.0.1_21001"), returnedName);
 			Assertions.assertNotNull(returnedRaft.getNodes().get(returnedName),
 					"返回给 M1 的 raftConfig 必须包含其自身节点名");
 		} finally {
@@ -286,75 +285,61 @@ public class TestSplitBucketClearsSourceHost2Raft {
 				""".formatted(ports[1], ports[2], ports[3]);
 
 		var server = new StubMasterService(masterPort);
-		server.start();
 		var masterAgent = new MasterAgent(stubClientConfig(masterPort));
-		masterAgent.startAndWaitConnectionReady();
-		var logDb = new RocksDatabase(tempDir.resolve("split-clear-host2raft-log").toString());
-		var managerHome = Files.createTempDirectory("split-clear-host2raft-mgr");
+		var managerHome = Files.createDirectory(tempDir.resolve("manager"));
 		var managerXml = managerHome.resolve("manager.xml");
 		Files.writeString(managerXml, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<zeze ServerId=\"0\"/>\n");
-		var manager = new Dbh2ManagerStub(managerHome, managerXml.toString(), masterAgent);
 		var taskOneByOne = new TaskOneByOneByKey();
 		var nodes = new ArrayList<Dbh2>();
-		Dbh2Agent agent = null;
-		try {
-			for (var nodeConf : RaftConfig.loadFromString(raftConfig).getNodes().values()) {
-				var nodeXml = raftConfig.replaceFirst("<raft ",
-						"<raft DbHome=\"" + java.util.regex.Matcher.quoteReplacement(
-								tempDir.resolve("node_" + nodeConf.getName().replace(':', '_')).toString()) + "\" ");
-				nodes.add(new Dbh2(manager, nodeConf.getName(), logDb,
-						RaftConfig.loadFromString(nodeXml), null, taskOneByOne));
-			}
-			agent = new Dbh2Agent(raftConfig);
-			var leader = RaftBucketTopologySupport.waitLeader(nodes);
+		try (AutoCloseable closeServer = server::stop;
+			 AutoCloseable closeMaster = masterAgent::stop;
+			 var logDb = new RocksDatabase(tempDir.resolve("split-clear-host2raft-log").toString())) {
+			server.start();
+			masterAgent.startAndWaitConnectionReady();
+			var manager = new Dbh2ManagerStub(managerHome, managerXml.toString(), masterAgent);
+			try (AutoCloseable closeManager = manager::stop;
+				 AutoCloseable closeNodes = () -> Assertions.assertAll(nodes.stream()
+						 .map(node -> (org.junit.jupiter.api.function.Executable)node::close))) {
+				for (var nodeConf : RaftConfig.loadFromString(raftConfig).getNodes().values()) {
+					var nodeXml = raftConfig.replaceFirst("<raft ",
+							"<raft DbHome=\"" + java.util.regex.Matcher.quoteReplacement(
+									tempDir.resolve("node_" + nodeConf.getName().replace(':', '_')).toString()) + "\" ");
+					nodes.add(new Dbh2(manager, nodeConf.getName(), logDb,
+							RaftConfig.loadFromString(nodeXml), null, taskOneByOne));
+				}
+				var agent = new Dbh2Agent(raftConfig);
+				try (AutoCloseable closeAgent = agent::close) {
+					var leader = RaftBucketTopologySupport.waitLeader(nodes);
 
-			var meta = new BBucketMeta.Data();
-			meta.setDatabaseName("db1");
-			meta.setTableName("t1");
-			meta.setRaftConfig(raftConfig);
-			meta.setKeyFirst(Binary.Empty);
-			meta.setKeyLast(Binary.Empty);
-			meta.getHost2Raft().put("127.0.0.1_21001", "127.0.0.1_10001");
-			meta.getHost2Raft().put("127.0.0.1_21002", "127.0.0.1_10002");
-			meta.getHost2Raft().put("127.0.0.1_21003", "127.0.0.1_10003");
-			agent.setBucketMeta(meta);
+					var meta = new BBucketMeta.Data();
+					meta.setDatabaseName("db1");
+					meta.setTableName("t1");
+					meta.setRaftConfig(raftConfig);
+					meta.setKeyFirst(Binary.Empty);
+					meta.setKeyLast(Binary.Empty);
+					meta.getHost2Raft().put("127.0.0.1_21001", "127.0.0.1_10001");
+					meta.getHost2Raft().put("127.0.0.1_21002", "127.0.0.1_10002");
+					meta.getHost2Raft().put("127.0.0.1_21003", "127.0.0.1_10003");
+					agent.setBucketMeta(meta);
 
-			for (int i = 1; i <= 4; ++i) {
-				var batch = new BPrepareBatch.Data("", "db1", "t1", null);
-				batch.getBatch().setTid(i);
-				batch.getBatch().getPuts().put(key(i), key(i + 10));
-				var f = agent.prepareBatch(batch);
-				f.await();
-				Assertions.assertEquals(0, f.get().getResultCode());
-				Assertions.assertEquals(0, agent.commitBatch(i).await().get().getResultCode());
-			}
+					for (int i = 1; i <= 4; ++i) {
+						var batch = new BPrepareBatch.Data("", "db1", "t1", null);
+						batch.getBatch().setTid(i);
+						batch.getBatch().getPuts().put(key(i), key(i + 10));
+						var f = agent.prepareBatch(batch);
+						Assertions.assertEquals(0, f.get(10, TimeUnit.SECONDS).getResultCode());
+						Assertions.assertEquals(0, agent.commitBatch(i).get(10, TimeUnit.SECONDS).getResultCode());
+					}
 
-			try {
-				leader.tryStartSplit(false);
-			} catch (RuntimeException ignored) {
-				// StubMasterService 返回 eTooFewManager 终止本轮，仅校验发出的请求参数。
-			}
+					var error = Assertions.assertThrows(RuntimeException.class, () -> leader.tryStartSplit(false));
+					Assertions.assertTrue(error.getMessage().contains("error=" + Master.eTooFewManager), error::toString);
 
-			var captured = server.capturedSplitRequest.get();
-			Assertions.assertNotNull(captured, "startSplit 必须发出 CreateSplitBucket 请求");
-			Assertions.assertTrue(requireNonNull(captured).getHost2Raft().isEmpty(),
-					"startSplit 发出 CreateSplitBucket 前必须清空 newMeta.host2Raft，不得携带源桶拓扑");
-		} finally {
-			if (agent != null)
-				agent.close();
-			for (var n : nodes)
-				n.close();
-			logDb.close();
-			masterAgent.stop();
-			server.stop();
-			try {
-				var field = Dbh2Manager.class.getDeclaredField("database");
-				field.setAccessible(true);
-				((RocksDatabase)field.get(manager)).close();
-			} catch (Exception ignored) {
-				// best effort
+					var captured = server.capturedSplitRequest.get();
+					Assertions.assertNotNull(captured, "startSplit 必须发出 CreateSplitBucket 请求");
+					Assertions.assertTrue(requireNonNull(captured).getHost2Raft().isEmpty(),
+							"startSplit 发出 CreateSplitBucket 前必须清空 newMeta.host2Raft，不得携带源桶拓扑");
+				}
 			}
-			LogSequence.deleteDirectory(manager.home.toFile());
 		}
 	}
 }

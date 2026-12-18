@@ -6,7 +6,6 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Builtin.DelayRemove.BJob;
-import Zeze.Builtin.DelayRemove.tJobs;
 import Zeze.Builtin.Game.Rank.BValueLong;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
@@ -31,6 +30,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 public class TestDelayRemoveZombieJobOnContinue {
 	@Test
 	void resumedJobSeesCommittedProgressAndIsNotDispatchedOnRollback() throws Exception {
+		Task.tryInitThreadPool();
 		var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);
 		var app = new Application("TestDelayRemoveCommittedProgress", conf);
 		try {
@@ -42,7 +42,7 @@ public class TestDelayRemoveZombieJobOnContinue {
 				progress.decode(ByteBuffer.Wrap(jobState));
 				received.add(progress.getValue());
 			});
-			var jobs = getJobsTable(dr);
+			var jobs = dr._tJobs;
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var job = new BJob();
 				job.setJobHandleName("resume");
@@ -68,14 +68,6 @@ public class TestDelayRemoveZombieJobOnContinue {
 		}
 	}
 
-	// _tJobs是AbstractDelayRemove的protected字段，测试经反射注入存量行（同TestLateProtocolAfterClose口径）。
-	@SuppressWarnings("unchecked")
-	private static tJobs getJobsTable(Zeze.Component.DelayRemove dr) throws Exception {
-		var field = Zeze.Component.AbstractDelayRemove.class.getDeclaredField("_tJobs");
-		field.setAccessible(true);
-		return (tJobs)field.get(dr);
-	}
-
 	@Test
 	public void testZombieJobDiscardedOnContinue() throws Exception {
 		Task.tryInitThreadPool();
@@ -85,7 +77,7 @@ public class TestDelayRemoveZombieJobOnContinue {
 			app.start();
 			var dr = app.getDelayRemove();
 			var serverId = app.getConfig().getServerId();
-			var tJobs = getJobsTable(dr);
+			var tJobs = dr._tJobs;
 			dr.register("UnitTest.DelayRemoveZombie.legit", (delayRemove, jobId, jobState) -> {
 			});
 
@@ -94,7 +86,10 @@ public class TestDelayRemoveZombieJobOnContinue {
 				dr.addJob("UnitTest.DelayRemoveZombie.legit", EmptyBean.instance);
 				return Procedure.Success;
 			}, "addLegitJob").call());
-			Assertions.assertEquals(1, app.newProcedure(dr::jobCount, "countAfterAdd").call());
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				Assertions.assertEquals(1, dr.jobCount(), "countAfterAdd");
+				return Procedure.Success;
+			}, "countAfterAdd").call());
 
 			// 注入僵尸行：绕过addJob直接写_tJobs（模拟修复前已持久化的未注册handleName条目）。
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
@@ -106,7 +101,10 @@ public class TestDelayRemoveZombieJobOnContinue {
 				tJobs.getOrAdd(serverId).getJobs().put("injectedZombieJob", bJob);
 				return Procedure.Success;
 			}, "injectZombie").call());
-			Assertions.assertEquals(2, app.newProcedure(dr::jobCount, "countAfterInject").call());
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				Assertions.assertEquals(2, dr.jobCount(), "countAfterInject");
+				return Procedure.Success;
+			}, "countAfterInject").call());
 
 			// 装载期治理：僵尸行被删除，合法Job不受影响。
 			dr.continueJobs();
@@ -115,14 +113,12 @@ public class TestDelayRemoveZombieJobOnContinue {
 						"僵尸Job行必须被continueJobs删除（FND5-21存量治理）");
 				return Procedure.Success;
 			}, "verifyAfterContinue").call());
-			Assertions.assertEquals(1, app.newProcedure(dr::jobCount, "countAfterContinue").call(),
-					"合法Job行不受治理影响");
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				Assertions.assertEquals(1, dr.jobCount(), "countAfterContinue");
+				return Procedure.Success;
+			}, "countAfterContinue").call());
 		} finally {
-			try {
-				app.stop();
-			} catch (Throwable ignored) {
-				// ignored
-			}
+			app.stop();
 		}
 	}
 }

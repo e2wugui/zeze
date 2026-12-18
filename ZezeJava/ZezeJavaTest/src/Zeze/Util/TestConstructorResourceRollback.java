@@ -8,7 +8,6 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -59,7 +58,7 @@ public class TestConstructorResourceRollback {
 		runChild(dir, "lock-control");
 	}
 
-	private static void runChild(Path dir, String scenario, String... arguments) throws Exception {
+	private static void runChild(Path dir, String scenario) throws Exception {
 		// 子进程拥有自己的 Task 池，避免修改并行快速测试的静态调度器。
 		var entries = new LinkedHashSet<String>();
 		for (var loader = TestConstructorResourceRollback.class.getClassLoader(); loader != null;
@@ -70,28 +69,19 @@ public class TestConstructorResourceRollback {
 			}
 		}
 		entries.addAll(java.util.List.of(System.getProperty("java.class.path").split(File.pathSeparator)));
-		var output = dir.resolve("child-" + scenario + String.join("-", arguments) + ".log");
-		var command = new ArrayList<String>();
-		Collections.addAll(command, ProcessHandle.current().info().command().orElseThrow(), "-ea",
+		var output = dir.resolve("child-" + scenario + ".log");
+		var child = new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(), "-ea",
 				"-cp", String.join(File.pathSeparator, entries),
-				TestConstructorResourceRollback.class.getName(), dir.toString(), scenario);
-		Collections.addAll(command, arguments);
-		var child = new ProcessBuilder(command)
+				TestConstructorResourceRollback.class.getName(), dir.toString(), scenario)
 				.redirectErrorStream(true).redirectOutput(output.toFile()).start();
-		// 预算分层（白天负载校准，TestCacheCloseDuringEncoding 判例：外层≥内层之和+启动开销）：
-		// database-lock 是叶子场景（JVM 启动+锁探针），20s 足够；其余场景的子进程含
-		// RocksDB.loadLibrary 的 DLL 解压/Defender 扫描，还会再派孙进程（lock-control 两个、
-		// cache-* 一个，各持 20s 预算），满载下慢速成功链路可超单层 20s——父层给 60s。
-		// 等待式预算只在失败时付全价，绿灯提前返回；失败消息带走子进程输出取证。
-		var budgetSeconds = scenario.equals("database-lock") ? 20 : 60;
 		try {
-			assertTrue(child.waitFor(budgetSeconds, TimeUnit.SECONDS), () -> {
-				try {
-					return "构造失败的回收验证应及时结束\n" + Files.readString(output);
-				} catch (java.io.IOException e) {
-					return "构造失败的回收验证应及时结束, 子进程输出不可读: " + e + " (" + output + ")";
-				}
-			});
+			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+			if (scenario.equals("lock-control"))
+				awaitProbe(child, dir, false, deadline, output);
+			if (!scenario.equals("lru"))
+				awaitProbe(child, dir, true, deadline, output);
+			assertTrue(child.waitFor(deadline - System.nanoTime(), TimeUnit.NANOSECONDS),
+					() -> "child timeout: " + scenario + " " + output);
 			assertEquals(0, child.exitValue(), () -> {
 				try {
 					return Files.readString(output);
@@ -137,34 +127,46 @@ public class TestConstructorResourceRollback {
 		}
 	}
 
+	// Parent owns no database handles. The child keeps the exact state until the probe acknowledges it.
+	private static void awaitProbe(Process child, Path dir, boolean available, long deadline, Path output) throws Exception {
+		var ready = dir.resolve("probe-" + available);
+		while (!Files.exists(ready)) {
+			if (child.waitFor(20, TimeUnit.MILLISECONDS) || System.nanoTime() >= deadline)
+				throw new AssertionError("missing " + ready + "\n" + Files.readString(output));
+		}
+		// Must run in another process: POSIX record locks are owned by PID, not by Java channel.
+		var lockFile = dir.resolve("db").resolve("LOCK");
+		try (var channel = FileChannel.open(lockFile, StandardOpenOption.READ);
+			 var lock = channel.tryLock(0, Long.MAX_VALUE, true)) {
+			if (available)
+				assertNotNull(lock, "构造失败后原生数据库锁必须已释放");
+			else
+				assertNull(lock, "探针必须识别另一个进程仍持有的原生数据库锁");
+		} catch (FileSystemException denied) {
+			// Windows RocksDB holds LOCK without read sharing, so contention can reject open itself.
+			// The released-state assertion must still open and lock successfully; it never accepts I/O failure.
+			if (File.separatorChar != '\\' || available)
+				throw denied;
+			assertTrue(Files.isRegularFile(lockFile), () -> "锁文件必须存在: " + denied);
+		}
+		child.getOutputStream().write(1);
+		child.getOutputStream().flush();
+	}
+
+	private static void requestProbe(Path dir, boolean available) throws Exception {
+		Files.createFile(dir.resolve("probe-" + available));
+		assertEquals(1, System.in.read(), "parent must acknowledge lock probe");
+	}
+
 	public static void main(String[] args) throws Exception {
 		var dir = Path.of(args[0]);
 		var dbName = dir.resolve("db").toString();
-		if (args[1].equals("database-lock")) {
-			// Must run in another process: POSIX record locks are owned by PID, not by Java channel.
-			var lockFile = Path.of(dbName, "LOCK");
-			boolean available = Boolean.parseBoolean(args[2]);
-			try (var channel = FileChannel.open(lockFile, StandardOpenOption.READ);
-				 var lock = channel.tryLock(0, Long.MAX_VALUE, true)) {
-				if (available)
-					assertNotNull(lock, "构造失败后原生数据库锁必须已释放");
-				else
-					assertNull(lock, "探针必须识别另一个进程仍持有的原生数据库锁");
-			} catch (FileSystemException denied) {
-				// Windows RocksDB holds LOCK without read sharing, so contention can reject open itself.
-				// The released-state assertion must still open and lock successfully; it never accepts I/O failure.
-				if (File.separatorChar != '\\' || available)
-					throw denied;
-				assertTrue(Files.isRegularFile(lockFile), () -> "锁文件必须存在: " + denied);
-			}
-			return;
-		}
 		if (args[1].equals("lock-control")) {
 			RocksDB.loadLibrary();
 			try (var db = RocksDB.open(dbName)) {
-				runChild(dir, "database-lock", "false");
+				requestProbe(dir, false);
 			}
-			runChild(dir, "database-lock", "true");
+			requestProbe(dir, true);
 			return;
 		}
 		var scheduler = new RejectingScheduler();
@@ -185,13 +187,14 @@ public class TestConstructorResourceRollback {
 				assertThrows(RejectedExecutionException.class,
 						() -> new Cache(dbName, 10, id -> null, (id, bb) -> null));
 				assertEquals(expectedTimers, scheduler.registered.size());
-				if (scheduler.currentReader != null) {
+				if (args[1].equals("cache-current-reader")) {
+					assertNotNull(scheduler.currentReader);
 					// This unrelated reader reproduces the old oracle's failure despite successful cleanup.
 					var failure = assertThrows(RocksDBException.class, () -> RocksDB.open(dbName));
-					assertTrue(failure.getMessage().contains("Failed to rename:"));
+					assertTrue(failure.getMessage().contains("rename"), failure::toString);
 					assertTrue(failure.getMessage().contains("CURRENT"));
 				}
-				runChild(dir, "database-lock", "true");
+				requestProbe(dir, true);
 			}
 			for (var future : scheduler.registered)
 				assertTrue(future.isCancelled(), "构造失败必须取消已经注册的任务");

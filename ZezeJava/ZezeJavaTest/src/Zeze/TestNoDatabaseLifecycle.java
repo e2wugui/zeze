@@ -21,9 +21,11 @@ public class TestNoDatabaseLifecycle {
 		config.setServiceManager("disable");
 		config.setNoDatabase(true);
 		var app = new Application("TestNoDatabaseLifecycle", config);
+		var state = app.getStartState();
 		Assertions.assertTrue(app.isNoDatabase());
 		Assertions.assertDoesNotThrow(app::endStart, "noDatabase模式endStart必须no-op而非NPE（FND4-81）");
 		Assertions.assertDoesNotThrow(app::checkpointRun, "noDatabase模式checkpointRun必须no-op而非NPE（FND4-81）");
+		Assertions.assertEquals(state, app.getStartState());
 	}
 
 	@Test
@@ -39,8 +41,12 @@ public class TestNoDatabaseLifecycle {
 		try {
 			Assertions.assertDoesNotThrow(app::checkpointRunThread,
 					"noDatabase模式checkpointRunThread必须no-op而非NPE（FND5-01）");
+			var field = Application.class.getDeclaredField("checkpointFuture");
+			field.setAccessible(true);
+			Assertions.assertNull(field.get(app), "no-database mode must not schedule checkpoint");
 		} finally {
 			app.stop();
 		}
+		Assertions.assertEquals(Application.StartState.eStopped, app.getStartState());
 	}
 }

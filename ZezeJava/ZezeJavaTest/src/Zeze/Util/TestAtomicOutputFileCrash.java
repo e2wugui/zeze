@@ -9,6 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -21,9 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 public class TestAtomicOutputFileCrash {
 
 	@Test
-	public void testRealProcessDeathLeavesOldOrNew() throws Exception {
+	public void testRealProcessDeathLeavesOldOrNew(@TempDir Path root) throws Exception {
 		for (var scenario : new String[]{"halt-before-commit", "halt-after-commit"}) {
-			var dir = Files.createTempDirectory("atomic-kill-");
+			var dir = Files.createDirectory(root.resolve(scenario));
+			var log = dir.resolve("child.log");
 			var target = dir.resolve("state.bin");
 			var oldBytes = "old-complete-version".getBytes();
 			var newBytes = "new-complete-version".getBytes();
@@ -33,10 +37,16 @@ public class TestAtomicOutputFileCrash {
 			var child = new ProcessBuilder(java, "-cp", childClasspath(),
 					AtomicCrashLauncher.class.getName(),
 					target.toString(), scenario)
-					.redirectErrorStream(true).start();
-			var childOutput = new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-			assertEquals(137, child.waitFor(),
-					"子进程必须按剧情halt: " + scenario + "\n子进程输出:\n" + childOutput);
+					.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+			try {
+				assertTrue(child.waitFor(30, TimeUnit.SECONDS), "child timeout: " + scenario);
+				assertEquals(137, child.exitValue(), scenario + "\n" + Files.readString(log, StandardCharsets.ISO_8859_1));
+			} finally {
+				if (child.isAlive()) {
+					child.destroyForcibly();
+					assertTrue(child.waitFor(5, TimeUnit.SECONDS), "child still alive: " + scenario);
+				}
+			}
 
 			// 提交前死亡保留旧版，提交完成后死亡保留新版。
 			var expected = scenario.equals("halt-before-commit") ? oldBytes : newBytes;

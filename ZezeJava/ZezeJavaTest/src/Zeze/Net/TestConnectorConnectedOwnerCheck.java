@@ -7,7 +7,7 @@ import java.net.InetAddress;
 import java.net.SocketAddress;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CompletableFuture;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Net.Service;
@@ -66,7 +66,8 @@ public class TestConnectorConnectedOwnerCheck {
 	private static final class GatedResolveService extends Service {
 		final CountDownLatch entered = new CountDownLatch(1);
 		final CountDownLatch release = new CountDownLatch(1);
-		final AtomicInteger attempts = new AtomicInteger();
+		final CompletableFuture<InetAddress> resolved = new CompletableFuture<>();
+		final CompletableFuture<AsyncSocket> disposed = new CompletableFuture<>();
 
 		GatedResolveService(String name) {
 			super(name);
@@ -74,14 +75,27 @@ public class TestConnectorConnectedOwnerCheck {
 
 		@Override
 		protected InetAddress resolveAddress(@Nullable String hostNameOrAddress) throws IOException {
-			attempts.incrementAndGet();
 			entered.countDown();
 			try {
-				release.await();
+				if (!release.await(15, TimeUnit.SECONDS))
+					throw new IOException("resolver gate timeout");
+				var address = super.resolveAddress(hostNameOrAddress);
+				resolved.complete(address);
+				return address;
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
+				resolved.completeExceptionally(e);
+				throw new IOException(e);
+			} catch (IOException e) {
+				resolved.completeExceptionally(e);
+				throw e;
 			}
-			return super.resolveAddress(hostNameOrAddress);
+		}
+
+		@Override
+		public void OnSocketDisposed(AsyncSocket socket) throws Exception {
+			super.OnSocketDisposed(socket);
+			disposed.complete(socket);
 		}
 	}
 
@@ -123,7 +137,10 @@ public class TestConnectorConnectedOwnerCheck {
 			Assertions.assertFalse(connector.isConnected(), "非owner的stale回调不得置isConnected=true");
 
 			client.release.countDown(); // resolver醒来见isClosed放弃
-			await("stale resolve abandoned", 15_000, () -> client.attempts.get() >= 1);
+			client.resolved.get(15, TimeUnit.SECONDS);
+			Assertions.assertSame(pending, client.disposed.get(15, TimeUnit.SECONDS));
+			Assertions.assertTrue(pending.isClosed());
+			Assertions.assertNull(connector.getSocket());
 			Assertions.assertFalse(connector.isConnected(), "回收后isConnected仍须为false");
 		} finally {
 			if (client.release.getCount() > 0)

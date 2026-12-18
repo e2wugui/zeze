@@ -26,16 +26,19 @@ public class TestDelayRemoveAddJobBeforeStart {
 		try {
 			// Application构造即装配DelayRemove（Application.java:227），但delayRemove.start()
 			// 在app.start()内才调用——这正是FND4-47的窗口：app未start时addJob。
+			String name = "UnitTest.DelayRemoveBeforeStart";
+			app.getDelayRemove().register(name, (owner, id, state) -> {});
 			Assertions.assertThrows(IllegalStateException.class,
-					() -> app.getDelayRemove().addJob("UnitTest.DelayRemoveBeforeStart", EmptyBean.instance),
+					() -> app.getDelayRemove().addJob(name, EmptyBean.instance),
 					"start前addJob必须显式拒绝（原NPE）");
+			app.start();
+			Assertions.assertEquals(0L, app.newProcedure(() -> {
+				app.getDelayRemove().addJob(name, EmptyBean.instance);
+				return 0L;
+			}, "addAfterStart").call());
+			assertJobCount(app, 1);
 		} finally {
-			// 未start的Application：仅做力所能及的清理，异常忽略。
-			try {
-				app.stop();
-			} catch (Throwable ignored) {
-				// ignored
-			}
+			app.stop();
 		}
 	}
 
@@ -48,17 +51,21 @@ public class TestDelayRemoveAddJobBeforeStart {
 		var app = new Application("TestDelayRemoveUnknownHandle", conf);
 		try {
 			app.start();
-			var ise = Assertions.assertThrows(IllegalStateException.class,
-					() -> app.getDelayRemove().addJob("UnitTest.DelayRemoveZombie.unknown", EmptyBean.instance),
-					"未注册handleName必须写持久化前拒绝（原静默僵尸化）");
-			Assertions.assertTrue(ise.getMessage().contains("JobHandle not registered"),
-					"错误信息须指向handleName未注册");
+			Assertions.assertEquals(0L, app.newProcedure(() -> {
+				Assertions.assertThrows(IllegalStateException.class,
+						() -> app.getDelayRemove().addJob("UnitTest.DelayRemoveZombie.unknown", EmptyBean.instance));
+				return 0L;
+			}, "rejectUnknown").call());
+			assertJobCount(app, 0);
 		} finally {
-			try {
-				app.stop();
-			} catch (Throwable ignored) {
-				// ignored
-			}
+			app.stop();
 		}
+	}
+
+	private static void assertJobCount(Application app, int expected) {
+		Assertions.assertEquals(0L, app.newProcedure(() -> {
+			Assertions.assertEquals(expected, app.getDelayRemove().jobCount());
+			return 0L;
+		}, "checkJobCount").call());
 	}
 }

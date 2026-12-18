@@ -176,10 +176,11 @@ public class TestSnapshotInstallRecovery {
 	void missingPointerAndSnapshotCannotTurnBoundaryIntoAppliedPrefix() throws Exception {
 		try (var db = new RocksDatabase(home.resolve("db").toString())) {
 			var logs = db.getOrAddTable(name + ".logs");
-			logs.put(new byte[]{2}, new RaftLog(1, 2, new HeartbeatLog()).encode().CopyIf());
+			var original = new RaftLog(1, 2, new HeartbeatLog()).encode().CopyIf();
+			logs.put(new byte[]{2}, original);
 			var failure = assertThrows(IllegalStateException.class, () -> open(db, new Cursor()).shutdown());
 			assertTrue(failure.getMessage().contains("snapshot"));
-			assertNotNull(logs.get(new byte[]{2}));
+			assertArrayEquals(original, logs.get(new byte[]{2}));
 		}
 	}
 }

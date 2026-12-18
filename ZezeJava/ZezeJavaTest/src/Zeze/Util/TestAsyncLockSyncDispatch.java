@@ -35,18 +35,25 @@ public class TestAsyncLockSyncDispatch {
 				// ignore
 			}
 		}), "TestAsyncLockSyncDispatch-holder", 256 * 1024);
+		var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+		holder.setUncaughtExceptionHandler((thread, error) -> failure.set(error));
 		holder.setDaemon(true);
 		holder.start();
-		started.await();
-		for (int i = 0; i < n; i++) {
-			int idx = i;
-			lock.enter(() -> { // state==1，全部只入队
-				seq[executed.getAndIncrement()] = idx;
-			});
+		try {
+			Assertions.assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+			for (int i = 0; i < n; i++) {
+				int idx = i;
+				lock.enter(() -> { // state==1，全部只入队
+					seq[executed.getAndIncrement()] = idx;
+				});
+			}
+			Assertions.assertTrue(lock.isLocked());
+		} finally {
+			release.countDown();
+			holder.join(10_000);
 		}
-		Assertions.assertTrue(lock.isLocked());
-		release.countDown();
-		holder.join(10_000);
+		if (failure.get() != null)
+			throw new AssertionError("dispatch thread failed", failure.get());
 		Assertions.assertFalse(holder.isAlive(), "dispatch thread should finish without StackOverflowError");
 		Assertions.assertEquals(n, executed.get());
 		for (int i = 0; i < n; i++) {
@@ -71,14 +78,21 @@ public class TestAsyncLockSyncDispatch {
 				// ignore
 			}
 		}), "TestAsyncLockSyncDispatch-holder2", 256 * 1024);
+		var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+		holder.setUncaughtExceptionHandler((thread, error) -> failure.set(error));
 		holder.setDaemon(true);
 		holder.start();
-		started.await();
-		lock.enter(lock::leave); // 派发循环执行的排队回调：内部显式释放
-		lock.enter(count::incrementAndGet);
-		lock.enter(count::incrementAndGet);
-		release.countDown();
-		holder.join(10_000);
+		try {
+			Assertions.assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+			lock.enter(lock::leave); // 派发循环执行的排队回调：内部显式释放
+			lock.enter(count::incrementAndGet);
+			lock.enter(count::incrementAndGet);
+		} finally {
+			release.countDown();
+			holder.join(10_000);
+		}
+		if (failure.get() != null)
+			throw new AssertionError("dispatch thread failed", failure.get());
 		Assertions.assertFalse(holder.isAlive());
 		Assertions.assertEquals(2, count.get()); // 各恰好一次
 		Assertions.assertFalse(lock.isLocked());

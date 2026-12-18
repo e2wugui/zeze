@@ -2,8 +2,6 @@ package Zeze.Util;
 
 import java.nio.file.Path;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,27 +29,7 @@ public class TestRocksIteratorRegistrationLifecycle {
 		}
 	}
 
-	@Test
-	public void databaseCloseWaitsForOpenIterator() throws Exception {
-		try (var db = new RocksDatabase(directory.resolve("drain").toString())) {
-			var iterator = db.getOrAddTable("drain").iterator();
-			var executor = Executors.newSingleThreadExecutor();
-			try {
-				assertEquals(1, registrations(db));
-				var closed = executor.submit(db::close);
-				assertThrows(java.util.concurrent.TimeoutException.class, () -> closed.get(100, TimeUnit.MILLISECONDS));
-				iterator.close();
-				iterator.close(); // 重复关闭不得重复释放 native 句柄。
-				closed.get(5, TimeUnit.SECONDS);
-				assertEquals(0, registrations(db));
-			} finally {
-				iterator.close();
-				executor.shutdownNow();
-			}
-		}
-	}
-
-	private static int registrations(RocksDatabase db) throws ReflectiveOperationException {
+	static int registrations(RocksDatabase db) throws ReflectiveOperationException {
 		var field = RocksDatabase.class.getDeclaredField("openIterators");
 		field.setAccessible(true);
 		return ((Set<?>)field.get(db)).size();

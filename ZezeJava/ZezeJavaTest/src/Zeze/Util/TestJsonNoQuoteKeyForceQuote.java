@@ -103,9 +103,9 @@ public final class TestJsonNoQuoteKeyForceQuote {
 		w2.write(json2, new Bean());
 		assertEquals("{\"a/b\":7}", new String(w2.toBytes(), StandardCharsets.UTF_8));
 		// 往返：带引号的特殊键仍能命中字段
-		Bean back = new JsonReader().buf("{\"a b\":7}").parse(json, Bean.class);
-		assertEquals(7, requireNonNull(back).n);
-		Bean back2 = new JsonReader().buf("{\"a/b\":7}").parse(json2, Bean.class);
-		assertEquals(7, requireNonNull(back2).n);
+		Bean back = new JsonReader().buf("{\"a b\":8}").parse(json, Bean.class);
+		assertEquals(8, requireNonNull(back).n);
+		Bean back2 = new JsonReader().buf("{\"a/b\":9}").parse(json2, Bean.class);
+		assertEquals(9, requireNonNull(back2).n);
 	}
 }

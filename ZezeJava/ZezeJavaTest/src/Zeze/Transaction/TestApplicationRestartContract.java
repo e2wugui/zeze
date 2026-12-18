@@ -44,17 +44,12 @@ public class TestApplicationRestartContract {
 	}
 
 	@Test
-	public void testFreshStartStillWorks() throws Exception {
-		app = newApp();
-		Assertions.assertDoesNotThrow(app::start, "全新实例首次启动必须正常");
-		Assertions.assertTrue(app.isStart());
-	}
-
-	@Test
 	public void testRestartRejectedAfterStop() throws Exception {
 		app = newApp();
 		app.start();
+		Assertions.assertTrue(app.isStart(), "全新实例首次启动必须正常");
 		app.stop();
+		Assertions.assertEquals(Application.StartState.eStopped, app.getStartState());
 		// 未修复：NPE（delayRemove.start()）或其他随机异常，应用半启动顶着eStarted。
 		Assertions.assertThrows(IllegalStateException.class, app::start,
 				"stop后同实例重启必须显式拒绝（FND3-47），不能NPE或静默残废");
@@ -81,5 +76,6 @@ public class TestApplicationRestartContract {
 		// 重走start同样落进delayRemove NPE半启动。
 		Assertions.assertThrows(IllegalStateException.class, app::start,
 				"生命周期未完成的实例必须显式拒绝，不能内部收尾重走start（假自愈）");
+		Assertions.assertEquals(Application.StartState.eStarting, app.getStartState());
 	}
 }

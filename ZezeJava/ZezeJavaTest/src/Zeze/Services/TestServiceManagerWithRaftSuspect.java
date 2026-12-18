@@ -35,7 +35,7 @@ import harness.ForkedJvm;
 /**
  * S-4：raft 版 ServiceManager 的 Identify/Suspect（Takeover租约换轨，对齐非raft版）。
  * <p>
- * 断线的会话若曾 Identify 上报 serverId，SM 立即（不延迟、不挑选目标）向其余会话广播
+ * 断线的会话若曾 Identify 上报 serverId，SM 依版本分档向符合条件的会话广播
  * Suspect(serverId)；接收方转化为 onSuspect 回调（应用接 takeover.tryTransfer）。
  * 替代旧 OfflineRegister/OfflineNotify/600s延迟通知/NormalClose 全家。
  * <p>
@@ -86,12 +86,21 @@ public class TestServiceManagerWithRaftSuspect {
 		}
 	}
 
+	private static Zeze.Raft.Agent.NetClient netClient(ServiceManagerAgentWithRaft agent) throws Exception {
+		var field = ServiceManagerAgentWithRaft.class.getDeclaredField("raftClient");
+		field.setAccessible(true);
+		return requireNonNull(((Zeze.Raft.Agent)requireNonNull(field.get(agent))).getClient());
+	}
+
 	private static ServiceManagerAgentWithRaft newAgent(String sessionName, int serverId) throws Exception {
 		var config = Config.load();
 		config.setServerId(serverId);
 		requireNonNull(config.getServiceManagerConf()).setRaftXml(requireNonNull(raftXmlFile).toString());
 		config.getServiceManagerConf().setSessionName(sessionName);
 		var agent = new ServiceManagerAgentWithRaft(config);
+		// 仅对本夹具的提示同步派发，关闭后不残留线程池中的回调。
+		requireNonNull(netClient(agent).findProtocolFactoryHandle(Zeze.Builtin.ServiceManagerWithRaft.Suspect.TypeId_))
+				.Mode = Zeze.Transaction.DispatchMode.Direct;
 		agent.start();
 		agent.waitReady();
 		return agent;
@@ -101,7 +110,7 @@ public class TestServiceManagerWithRaftSuspect {
 	@Order(1)
 	@Timeout(120)
 	public void testSuspectBroadcastOnDisconnect() throws Exception {
-		var suspects = new ConcurrentLinkedQueue<Integer>();
+		var suspects = new LinkedBlockingQueue<Integer>();
 		var watcher = newAgent("UnitTest.S4.Watcher", 2);
 		try {
 			watcher.setOnSuspect(suspects::add);
@@ -118,11 +127,8 @@ public class TestServiceManagerWithRaftSuspect {
 				dead.close();
 			}
 
-			long deadline = System.currentTimeMillis() + 10_000;
-			while (suspects.isEmpty() && System.currentTimeMillis() < deadline)
-				Thread.sleep(50);
-			Assertions.assertEquals(1, suspects.poll(), "watcher must receive Suspect for dead serverId=1");
-			Assertions.assertNull(suspects.poll(), "no extra Suspect expected");
+			Assertions.assertEquals(1, suspects.poll(10, TimeUnit.SECONDS), "watcher must receive Suspect for dead serverId=1");
+			// 提示可重复，后续版本升档也可再次通知；这里仅验证首档送达。
 		} finally {
 			watcher.close();
 		}
@@ -169,7 +175,7 @@ public class TestServiceManagerWithRaftSuspect {
 
 			var shutdownSuspects = new ConcurrentLinkedQueue<Integer>();
 			watcherA.setOnSuspect(shutdownSuspects::add);
-			watcherB.setOnSuspect(shutdownSuspects::add);
+			watcherB.setOnSuspect(id -> { if (id != 13) shutdownSuspects.add(id); });
 
 			// 先关 leader 再关其余节点，避免切主后对 watcherA/watcherB 误报
 			var toClose = new ArrayList<ServiceManagerWithRaft>();
@@ -180,7 +186,13 @@ public class TestServiceManagerWithRaftSuspect {
 			servers.clear();
 			for (var sm : toClose)
 				sm.close();
-			Thread.sleep(200);
+			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			var clientA = netClient(watcherA);
+			var clientB = netClient(watcherB);
+			while (clientA.getSocketCount() != 0 || clientB.getSocketCount() != 0) {
+				Assertions.assertTrue(System.nanoTime() < deadline, "停机连接未排空");
+				Thread.sleep(10);
+			}
 
 			Assertions.assertTrue(existingTimer.isCancelled(),
 					"existing suspect tier timer must be cancelled on close");

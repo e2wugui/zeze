@@ -68,22 +68,4 @@ public class TestStringCheckerOverlap {
 		Assertions.assertEquals("**", c.replace("aa", '*'));
 		Assertions.assertEquals("**", c.replace("ab", '*'));
 	}
-
-	/**
-	 * 回归：仓库既有词表（A,AB,CD,C,EF,FG）的关键断言 + EF/FG 重叠（此前无覆盖）。
-	 */
-	@Test
-	public void testExistingDictionaryRegression() throws IOException {
-		var c = of("A", "AB", "CD", "C", "EF", "FG");
-		Assertions.assertEquals("**", c.replace("AC", '*'));
-		Assertions.assertEquals("***", c.replace("ABC", '*'));
-		Assertions.assertEquals("****", c.replace("ABCD", '*'));
-		Assertions.assertEquals("*D", c.replace("AD", '*'));
-		Assertions.assertEquals("B*", c.replace("BC", '*'));
-		Assertions.assertEquals("D*B*", c.replace("DCBA", '*'));
-		Assertions.assertEquals("***", c.replace("CDA", '*'));
-		// EF 与 FG 重叠：修复前 "EFG" → "**G"（FG 漏），修复后 "***"
-		Assertions.assertEquals("***", c.replace("EFG", '*'));
-		Assertions.assertEquals("****", c.replace("AEFG", '*'));
-	}
 }

@@ -58,18 +58,21 @@ public class TestThreadHelperShutdown {
 			}
 		};
 		worker.start();
-		assertTrue(started.await(3, TimeUnit.SECONDS));
 		var stopper = new Thread(() -> {
 			worker.shutdown();
 			shutdownReturned.countDown();
 		}, "external-stopper");
 		stopper.setDaemon(true);
-		stopper.start();
 		try {
+			assertTrue(started.await(3, TimeUnit.SECONDS));
+			awaitState(worker, Thread.State.TIMED_WAITING);
+			stopper.start();
 			assertTrue(cleanupStarted.await(3, TimeUnit.SECONDS), "shutdown did not wake idle worker");
-			assertFalse(shutdownReturned.await(100, TimeUnit.MILLISECONDS), "shutdown skipped worker cleanup");
+			awaitState(stopper, Thread.State.WAITING);
+			assertEquals(1, shutdownReturned.getCount(), "shutdown skipped worker cleanup");
 		} finally {
 			finishCleanup.countDown();
+			worker.requestShutdown();
 		}
 		stopper.join(3000);
 		assertFalse(stopper.isAlive());
@@ -133,7 +136,6 @@ public class TestThreadHelperShutdown {
 	public void externalInterruptDoesNotSpinSleepIdleLoop() throws Exception {
 		var firstIterationStarted = new CountDownLatch(1);
 		var secondIterationReached = new CountDownLatch(1);
-		var thirdIterationReached = new CountDownLatch(1);
 		var iterations = new AtomicInteger();
 		var worker = new ThreadHelper("interrupt-sleep-idle") {
 			@Override
@@ -144,8 +146,6 @@ public class TestThreadHelperShutdown {
 						firstIterationStarted.countDown();
 					else if (n == 2)
 						secondIterationReached.countDown();
-					else if (n >= 3)
-						thirdIterationReached.countDown();
 					sleepIdle(TimeUnit.MINUTES.toMillis(1));
 				}
 			}
@@ -153,19 +153,21 @@ public class TestThreadHelperShutdown {
 		worker.start();
 		try {
 			assertTrue(firstIterationStarted.await(3, TimeUnit.SECONDS));
-			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-			while (worker.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline)
-				Thread.onSpinWait();
-			assertEquals(Thread.State.TIMED_WAITING, worker.getState());
-
+			awaitState(worker, Thread.State.TIMED_WAITING);
 			worker.interrupt();
 			assertTrue(secondIterationReached.await(3, TimeUnit.SECONDS), "interrupt should wake current sleepIdle");
-			assertFalse(thirdIterationReached.await(200, TimeUnit.MILLISECONDS),
-					"sleepIdle must consume interrupt flag and sleep again instead of spinning");
+			awaitState(worker, Thread.State.TIMED_WAITING);
 			assertEquals(2, iterations.get());
 		} finally {
 			worker.shutdown();
 		}
 		assertFalse(worker.isAlive());
+	}
+
+	private static void awaitState(Thread thread, Thread.State expected) {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+		while (thread.isAlive() && thread.getState() != expected && System.nanoTime() < deadline)
+			java.util.concurrent.locks.LockSupport.parkNanos(100_000);
+		assertEquals(expected, thread.getState(), thread::getName);
 	}
 }

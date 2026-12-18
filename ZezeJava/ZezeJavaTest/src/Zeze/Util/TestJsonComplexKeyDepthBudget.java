@@ -7,7 +7,7 @@ import harness.Fast;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * 复杂Map键的序列化必须消耗调用方的深度预算：旧实现对每个复杂键
@@ -34,7 +34,6 @@ public class TestJsonComplexKeyDepthBudget {
 		Map<Json.Pos, Integer> m = new IdentityHashMap<>();
 		m.put(key, 1);
 		var s = new JsonWriter().write(m).toString();
-		assertTrue(s.contains("42"), "复杂键仍编码: " + s);
-		assertTrue(s.contains("1"));
+		assertEquals(Map.of("42", 1), Json.parse(s, Object.class), s);
 	}
 }

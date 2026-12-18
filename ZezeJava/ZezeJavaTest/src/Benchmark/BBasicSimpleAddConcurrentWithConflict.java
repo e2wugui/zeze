@@ -26,21 +26,20 @@ public class BBasicSimpleAddConcurrentWithConflict {
 		App.Instance.Start();
 		try {
 			MacroBench.run("B_ConcurrentWithConflict", Warmups, Rounds, AddCount, () -> {
-				App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Remove, "remove").call();
+				Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Remove, "remove").call());
 				// 全量提交、末尾收拢：批次 drain（每N个get同步）会制造屏障波，把吞吐压到
 				// 饱和冲突吞吐的 ~1/4（实测 batch100=17万 vs 饱和=63万/s）
 				var tasks = new ArrayList<Future<Long>>(AddCount);
 				for (int i = 0; i < AddCount; ++i)
 					tasks.add(TaskSpec.ofProcedure(
-							App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Add, "Add")).submitNow());
+							Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Add, "Add")).submitNow());
 				for (var task : tasks)
-					task.get();
+					Assertions.assertEquals(0L, task.get().longValue());
 			});
 			System.out.println(Zeze.Util.ZezeCounter.instance.snapshotAndReset().formattedLog());
-			App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Check, "check").call();
-			App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Remove, "remove").call();
+			App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Check, "check").call());
 		} finally {
-			//App.Instance.Stop();
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Remove, "remove").call());
 		}
 	}
 

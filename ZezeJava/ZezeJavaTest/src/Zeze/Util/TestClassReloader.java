@@ -12,16 +12,12 @@ import Zeze.Util.ClassReloader;
 import Zeze.Util.InMemoryJavaCompiler;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestMethodOrder;
 
 @Fast
-@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@harness.ForkedJvm
 public class TestClassReloader {
 	@Test
-	@Order(1)
 	public void concurrentGetInstReturnsSameInstrumentation() throws Exception {
 		int threads = 8;
 		var ready = new CountDownLatch(threads);
@@ -44,13 +40,17 @@ public class TestClassReloader {
 			workers[i].setDaemon(true);
 			workers[i].start();
 		}
-		Assertions.assertTrue(ready.await(10, TimeUnit.SECONDS));
-		start.countDown();
+		try {
+			Assertions.assertTrue(ready.await(10, TimeUnit.SECONDS));
+		} finally {
+			start.countDown();
+		}
 		for (var worker : workers) {
 			worker.join(30_000);
 			Assertions.assertFalse(worker.isAlive(), "worker thread timed out");
 		}
-		Assertions.assertNull(failure.get(), () -> "unexpected failure: " + failure.get());
+		if (failure.get() != null)
+			throw new AssertionError("concurrent attach failed", failure.get());
 		Instrumentation first = results.get(0);
 		Assertions.assertNotNull(first);
 		for (int i = 1; i < threads; i++)
@@ -60,8 +60,7 @@ public class TestClassReloader {
 	}
 
 	@Test
-	@Order(2)
-	public void test() throws Exception {
+	public void previouslyObtainedMethodInvokesReloadedBody() throws Exception {
 		// InMemoryJavaCompiler 单实例非线程安全（共享 sourceCodes），两个编译各用独立实例并发进行；
 		// 热替换语义保持串行：v1 加载 → 旧 Method 断言 → 用 v2 字节码重定义 → 同一 Method 再断言
 		var compiler2 = new InMemoryJavaCompiler();

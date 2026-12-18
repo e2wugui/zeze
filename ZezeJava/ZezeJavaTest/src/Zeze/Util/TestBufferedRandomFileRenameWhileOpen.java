@@ -27,11 +27,9 @@ public class TestBufferedRandomFileRenameWhileOpen {
 	private static final String Content = "2026-09-29 00:00:00.000 line-for-share-check\n";
 
 	@Test
-	public void testRenameWhileOpenSucceeds() throws Exception {
-		var file = Path.of("TestBufferedRandomFileRenameWhileOpen.tmp");
-		var moved = Path.of("TestBufferedRandomFileRenameWhileOpen.moved");
-		Files.deleteIfExists(file);
-		Files.deleteIfExists(moved);
+	public void testRenameWhileOpenSucceeds(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var file = dir.resolve("TestBufferedRandomFileRenameWhileOpen.tmp");
+		var moved = dir.resolve("TestBufferedRandomFileRenameWhileOpen.moved");
 		try {
 			Files.writeString(file, Content, StandardCharsets.UTF_8);
 			try (var f = new BufferedRandomFile(file.toFile(), StandardCharsets.UTF_8)) {
@@ -50,13 +48,11 @@ public class TestBufferedRandomFileRenameWhileOpen {
 	}
 
 	@Test
-	public void testReadAfterRenameSeesContent() throws Exception {
+	public void testReadAfterRenameSeesContent(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		// rename 后已打开句柄仍指向原内容（FILE_SHARE_DELETE 语义：句柄跟踪文件对象而非路径），
 		// 读侧不因写方轮转而损坏——这是查询正确性在轮转窗口内的基础前提。
-		var file = Path.of("TestBufferedRandomFileRenameWhileOpen2.tmp");
-		var moved = Path.of("TestBufferedRandomFileRenameWhileOpen2.moved");
-		Files.deleteIfExists(file);
-		Files.deleteIfExists(moved);
+		var file = dir.resolve("TestBufferedRandomFileRenameWhileOpen2.tmp");
+		var moved = dir.resolve("TestBufferedRandomFileRenameWhileOpen2.moved");
 		try {
 			Files.writeString(file, Content, StandardCharsets.UTF_8);
 			try (var f = new BufferedRandomFile(file.toFile(), StandardCharsets.UTF_8)) {
@@ -71,18 +67,12 @@ public class TestBufferedRandomFileRenameWhileOpen {
 	}
 
 	@Test
-	public void testMissingFileKeepsFileNotFoundExceptionContract() throws Exception {
+	public void testMissingFileKeepsFileNotFoundExceptionContract(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		// FileNotFoundException 契约：调用方（Log4jFileSession 构造失败回收链、manager 装载）
 		// 按该类型捕获轮转竞态的条目消失；FileChannel.open 原生抛 NoSuchFileException
 		//（非 FileNotFoundException 子类），构造器必须适配回契约类型。
-		var absent = Path.of("TestBufferedRandomFileRenameWhileOpen.absent").toAbsolutePath();
-		Files.deleteIfExists(absent);
-		var caught = new FileNotFoundException[1];
-		try {
-			new BufferedRandomFile(absent.toFile(), StandardCharsets.UTF_8);
-		} catch (FileNotFoundException e) {
-			caught[0] = e;
-		}
-		assertTrue(null != caught[0], "缺失文件必须抛 FileNotFoundException（契约类型，非 NoSuchFileException）");
+		var absent = dir.resolve("TestBufferedRandomFileRenameWhileOpen.absent").toAbsolutePath();
+		org.junit.jupiter.api.Assertions.assertThrows(FileNotFoundException.class,
+				() -> new BufferedRandomFile(absent.toFile(), StandardCharsets.UTF_8));
 	}
 }

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 @Extra
+@org.junit.jupiter.api.parallel.ResourceLock("rocketmq.producer.processSlot")
 public class TestProducerTSentKeepTimeFloor {
 
 	// 下限取 broker 回查总窗口的上界估计：默认窗口约15分钟，1小时（默认窗口的4倍）
@@ -24,6 +25,7 @@ public class TestProducerTSentKeepTimeFloor {
 
 	@Test
 	public void keepTimeBelowFloorClampedToFloor() {
+		var previous = System.getProperty(KEY);
 		try {
 			// 0/负值：deadline>=now，除当毫秒新行外全表命中删除
 			for (var bad : new String[]{"0", "-1"}) {
@@ -37,12 +39,16 @@ public class TestProducerTSentKeepTimeFloor {
 			System.setProperty(KEY, Long.toString(FLOOR_MILLIS));
 			Assertions.assertEquals(FLOOR_MILLIS, Producer.tSentKeepTimeMillis(), "at floor");
 		} finally {
-			System.clearProperty(KEY);
+			if (previous == null)
+				System.clearProperty(KEY);
+			else
+				System.setProperty(KEY, previous);
 		}
 	}
 
 	@Test
 	public void keepTimeAboveFloorAndUnsetRespected() {
+		var previous = System.getProperty(KEY);
 		try {
 			var twoHours = 2 * FLOOR_MILLIS;
 			System.setProperty(KEY, Long.toString(twoHours));
@@ -50,7 +56,10 @@ public class TestProducerTSentKeepTimeFloor {
 			System.clearProperty(KEY);
 			Assertions.assertEquals(DEFAULT_MILLIS, Producer.tSentKeepTimeMillis(), "unset -> default 7 days");
 		} finally {
-			System.clearProperty(KEY);
+			if (previous == null)
+				System.clearProperty(KEY);
+			else
+				System.setProperty(KEY, previous);
 		}
 	}
 }

@@ -54,20 +54,11 @@ public class TestMidFlushHaltWindow {
 			app.stop(); // 已停实例幂等
 	}
 
-	private static boolean waitingForFlush(Thread thread) {
-		if (thread.getState() == Thread.State.TIMED_WAITING) {
-			for (var frame : thread.getStackTrace()) {
-				if (frame.getClassName().equals(Checkpoint.class.getName())
-						&& frame.getMethodName().equals("waitNoActiveFlush"))
-					return true;
-			}
-		}
-		return false;
-	}
-
 	@Test
 	public void testStopWaitsInFlightFlushBeforeCloseDb() throws Exception {
 		var checkpoint = requireNonNull(app.getCheckpoint());
+		var local = new File("zeze_local_" + SERVER_ID);
+		assertTrue(local.isDirectory());
 		var entered = new CountDownLatch(1);
 		var release = new CountDownLatch(1);
 		Iterable<Record> records = () -> {
@@ -106,18 +97,14 @@ public class TestMidFlushHaltWindow {
 				try {
 					checkpoint.flush(List.of());
 				} catch (IllegalStateException e) {
-					assertEquals("checkpoint flush rejected after drain started", e.getMessage());
+					assertTrue(stopThread.isAlive(), "stop completed while the flush was blocked");
 					break;
 				}
 				Thread.yield();
 			}
 			// waitNoActiveFlush 本身也会关闭入口，只能在确认生产代码已经关闭后探测。
 			assertFalse(checkpoint.waitNoActiveFlush(0), "阻塞中的刷盘必须仍在计数");
-			while (!waitingForFlush(stopThread)) {
-				assertTrue(stopThread.isAlive() && System.nanoTime() < deadline, "停机必须等待在途刷盘");
-				Thread.yield();
-			}
-			assertTrue(new File("zeze_local_" + SERVER_ID).isDirectory());
+			assertTrue(local.isDirectory(), "local database deleted before the flush was released");
 		} finally {
 			release.countDown();
 			flushThread.join(10_000);
@@ -128,6 +115,7 @@ public class TestMidFlushHaltWindow {
 		assertNull(flushError.get());
 		assertNull(stopError.get());
 		assertTrue(checkpoint.waitNoActiveFlush(0));
+		assertFalse(local.exists(), "stop did not clean the local database");
 		assertEquals(Application.StartState.eStopped, app.getStartState());
 	}
 

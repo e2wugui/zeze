@@ -7,7 +7,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import Zeze.Config;
@@ -26,11 +28,11 @@ import org.junit.jupiter.api.Test;
 @Fast
 @NullMarked
 public class TestMemoryDbStaticLock {
-	private static final String url = "memdb_static_lock";
+	private final String prefix = java.util.UUID.randomUUID().toString();
 
 	private static DatabaseMemory newDb() {
 		var conf = new Config.DatabaseConf();
-		conf.setDatabaseUrl(url);
+		conf.setDatabaseUrl(harness.FastServerIds.URL_TEST_MEMORY_DB_STATIC_LOCK);
 		return new DatabaseMemory(null, conf); // 默认 DisableOperates=false，Operates 即库自身
 	}
 
@@ -46,7 +48,7 @@ public class TestMemoryDbStaticLock {
 		var dbB = newDb(); // 同URL第二实例
 		try {
 			// sanity：同URL共享分区，A保存B可见。
-			var key = newBb("zeze.Schemas.V4.0");
+			var key = newBb(prefix + "-schema");
 			Assertions.assertTrue(dbA.saveDataWithSameVersion(key, newBb("a"), 0).getValue());
 			Assertions.assertNotNull(dbB.getDataWithVersion(key));
 
@@ -54,42 +56,30 @@ public class TestMemoryDbStaticLock {
 			lockField.setAccessible(true);
 			var staticLock = (ReentrantReadWriteLock)lockField.get(null);
 
-			// 1) 持静态写锁期间，另一实例的save必须阻塞（修复前用实例锁，立即完成不阻塞）。
-			var wl = staticLock.writeLock();
-			wl.lock();
-			final var saved = new CountDownLatch(1);
-			var ts = new Thread(() -> {
-				dbB.saveDataWithSameVersion(newBb("memdb-s"), newBb("x"), 0);
-				saved.countDown();
-			});
-			ts.start();
-			Assertions.assertFalse(saved.await(300, TimeUnit.MILLISECONDS),
-					"saveDataWithSameVersion必须受静态写锁守卫（跨实例互斥、与clear()互斥）");
-			wl.unlock();
-			Assertions.assertTrue(saved.await(5, TimeUnit.SECONDS), "释放静态锁后save必须完成");
-			ts.join();
-
-			// 2) 持静态写锁期间，getDataWithVersion（读方法）同样必须阻塞。
-			wl.lock();
-			final var loaded = new CountDownLatch(1);
-			var tg = new Thread(() -> {
-				dbA.getDataWithVersion(key);
-				loaded.countDown();
-			});
-			tg.start();
-			Assertions.assertFalse(loaded.await(300, TimeUnit.MILLISECONDS),
-					"getDataWithVersion必须受静态读写锁守卫");
-			wl.unlock();
-			Assertions.assertTrue(loaded.await(5, TimeUnit.SECONDS), "释放静态锁后get必须完成");
-			tg.join();
+			assertQueued(staticLock, () ->
+					Assertions.assertTrue(dbB.saveDataWithSameVersion(newBb(prefix + "-s"), newBb("x"), 0).getValue()));
+			assertQueued(staticLock, () -> Assertions.assertNotNull(dbA.getDataWithVersion(key)));
 		} finally {
 			dbA.close();
 			dbB.close();
-			// 不调用DatabaseMemory.clear()（R2-T复审）：clear是JVM级全局静态清空，@Fast套件8路
-			// 类级并行下会波及同JVM其他正在使用Memory库的测试（先例fd334d7f8/a7450912c）。
-			// 本测试独占URL分区"memdb_static_lock"，两方法的键空间互不相交
-			// （zeze.Schemas.V4.0/fnd703-s vs fnd703-k0..31），残留互不可见，无需全局清空。
 		}
+	}
+
+	private static void assertQueued(ReentrantReadWriteLock lock, Runnable action) throws Exception {
+		var result = new FutureTask<>(action, null);
+		var worker = Thread.ofPlatform().daemon().unstarted(result);
+		lock.writeLock().lock();
+		try {
+			worker.start();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (!lock.hasQueuedThread(worker) && !result.isDone() && System.nanoTime() - deadline < 0)
+				Thread.sleep(1);
+			Assertions.assertTrue(lock.hasQueuedThread(worker), "操作未进入共享锁队列");
+		} finally {
+			lock.writeLock().unlock();
+			worker.join(5000);
+		}
+		result.get(5, TimeUnit.SECONDS);
 	}
 
 	@Test
@@ -97,42 +87,47 @@ public class TestMemoryDbStaticLock {
 		var dbA = newDb();
 		var dbB = newDb();
 		final int keys = 32, rounds = 200;
-		try {
+		try (var executor = Executors.newFixedThreadPool(2)) {
 			// 预建条目（version=0），此后每轮两实例并发以当前版本CAS，恰好一个赢家。
 			var keyList = new ArrayList<ByteBuffer>();
 			for (var k = 0; k < keys; k++)
-				keyList.add(newBb("memdb-k" + k));
+				keyList.add(newBb(prefix + "-k" + k));
 			for (var key : keyList)
-				dbA.saveDataWithSameVersion(key, newBb("init"), 0);
+				Assertions.assertTrue(dbA.saveDataWithSameVersion(key, newBb("init"), 0).getValue());
 
 			for (var roundIdx = 0; roundIdx < rounds; roundIdx++) {
 				final var round = roundIdx;
 				final long version = round; // 每轮恰好一次成功保存，版本恰好+1。
-				final var winners = new AtomicInteger();
-				final var start = new CountDownLatch(1);
-				var threads = new ArrayList<Thread>();
-				for (var t = 0; t < 2; t++) {
-					final var db = t == 0 ? dbA : dbB;
-					var th = new Thread(() -> {
-						try {
-							start.await();
-						} catch (InterruptedException e) {
-							return;
+				var winners = new AtomicIntegerArray(keys);
+				var ready = new CountDownLatch(2);
+				var start = new CountDownLatch(1);
+				var tasks = new ArrayList<java.util.concurrent.Future<?>>();
+				for (var db : List.of(dbA, dbB)) {
+					tasks.add(executor.submit(() -> {
+						ready.countDown();
+						Assertions.assertTrue(start.await(5, TimeUnit.SECONDS));
+						for (int k = 0; k < keys; k++) {
+							var result = db.saveDataWithSameVersion(keyList.get(k), newBb("r" + round), version);
+							if (result.getValue())
+								winners.incrementAndGet(k);
 						}
-						for (var key : keyList) {
-							var r = db.saveDataWithSameVersion(key, newBb("r" + round), version);
-							if (r.getValue())
-								winners.incrementAndGet();
-						}
-					});
-					th.start();
-					threads.add(th);
+						return null;
+					}));
 				}
-				start.countDown();
-				for (var th : threads)
-					th.join();
-				Assertions.assertEquals(keys, winners.get(),
-						"第" + round + "轮每key必须恰好一个CAS赢家（实例间必须互斥）");
+				try {
+					Assertions.assertTrue(ready.await(5, TimeUnit.SECONDS));
+				} finally {
+					start.countDown();
+				}
+				for (var task : tasks)
+					task.get(5, TimeUnit.SECONDS);
+				for (int k = 0; k < keys; k++) {
+					var message = "round=" + round + ", key=" + k;
+					Assertions.assertEquals(1, winners.get(k), message);
+					var stored = dbB.getDataWithVersion(keyList.get(k));
+					Assertions.assertNotNull(stored, message);
+					Assertions.assertEquals(version + 1, stored.version, message);
+				}
 			}
 		} finally {
 			dbA.close();

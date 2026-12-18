@@ -31,8 +31,17 @@ public class TestCacheManifestEncoding {
 			original.close();
 		}
 		long oldDay = System.currentTimeMillis() / 86_400_000 - 31;
-		String encoded = Base64.getEncoder().encodeToString("a\nb".getBytes(StandardCharsets.UTF_8));
-		Files.writeString(Path.of(name, "days_" + oldDay + ".b64"), encoded + "\n");
+		var encoded = new java.util.ArrayList<String>();
+		try (var files = Files.list(Path.of(name))) {
+			for (var manifest : files.filter(p -> p.toString().endsWith(".b64")).toList()) {
+				for (var line : Files.readAllLines(manifest)) {
+					if ("a\nb".equals(new String(Base64.getDecoder().decode(line), StandardCharsets.UTF_8)))
+						encoded.add(line);
+				}
+			}
+		}
+		assertEquals(1, encoded.size(), "newline ID must be recorded as one intact entry");
+		Files.write(Path.of(name, "days_" + oldDay + ".b64"), encoded);
 		Files.writeString(Path.of(name, "days_" + (oldDay - 1)), "legacy\n");
 		var cache = new Cache(name, 16, id -> {
 			loads.incrementAndGet();

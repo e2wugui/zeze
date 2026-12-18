@@ -4,7 +4,7 @@ import harness.Fast;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.ArrayList;
 import Zeze.Transaction.DispatchMode;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -30,13 +30,14 @@ public class TestKeyedQueueExecutorErrorRecovery {
 	public void errorBeforeStartReturnsClaimAndPreservesTask() {
 		var executor = new ControlledExecutor();
 		var queue = new TaskOneByOneByKey2(1, executor);
-		var runs = new AtomicInteger();
+		var runs = new ArrayList<String>();
 		executor.fail = true;
-		assertThrows(AssertionError.class, () -> TaskSpec.ofAction(runs::incrementAndGet).executeOneByOne(0, queue));
+		assertThrows(AssertionError.class, () -> TaskSpec.ofAction(() -> runs.add("old")).executeOneByOne(0, queue));
+		assertTrue(runs.isEmpty());
 		executor.fail = false;
-		TaskSpec.ofAction(runs::incrementAndGet).executeOneByOne(0, queue);
+		TaskSpec.ofAction(() -> runs.add("new")).executeOneByOne(0, queue);
 		executor.drain();
-		assertEquals(2, runs.get());
+		assertEquals(List.of("old", "new"), runs);
 	}
 
 	@Test
@@ -44,16 +45,21 @@ public class TestKeyedQueueExecutorErrorRecovery {
 		var executor = new ControlledExecutor();
 		var queue = new TaskOneByOneByKey2(2, executor);
 		queue.executeCyclicBarrier(List.of(0, 1), "fail-followup", () -> executor.fail = true, DispatchMode.Normal);
-		var runs = new AtomicInteger();
-		for (int key = 0; key < 2; key++)
-			TaskSpec.ofAction(runs::incrementAndGet).dispatchMode(DispatchMode.Critical).executeOneByOne(key, queue);
+		var runs = List.of(new ArrayList<String>(), new ArrayList<String>());
+		for (int key = 0; key < 2; key++) {
+			var bucket = runs.get(key);
+			TaskSpec.ofAction(() -> bucket.add("old")).dispatchMode(DispatchMode.Critical).executeOneByOne(key, queue);
+		}
 		executor.accepted.removeFirst().run();
 		assertThrows(AssertionError.class, executor.accepted.removeFirst()::run);
 		executor.fail = false;
-		for (int key = 0; key < 2; key++)
-			TaskSpec.ofAction(runs::incrementAndGet).executeOneByOne(key, queue);
+		for (int key = 0; key < 2; key++) {
+			var bucket = runs.get(key);
+			assertTrue(bucket.isEmpty());
+			TaskSpec.ofAction(() -> bucket.add("new")).executeOneByOne(key, queue);
+		}
 		executor.drain();
-		assertEquals(4, runs.get());
+		assertEquals(List.of(List.of("old", "new"), List.of("old", "new")), runs);
 	}
 
 	@Test
@@ -62,9 +68,11 @@ public class TestKeyedQueueExecutorErrorRecovery {
 			command.run();
 			throw new AssertionError("after execution");
 		});
-		var runs = new AtomicInteger();
-		for (int i = 0; i < 2; i++)
-			assertThrows(AssertionError.class, () -> TaskSpec.ofAction(runs::incrementAndGet).executeOneByOne(0, queue));
-		assertEquals(2, runs.get());
+		var runs = new ArrayList<Integer>();
+		for (int i = 0; i < 2; i++) {
+			int id = i;
+			assertThrows(AssertionError.class, () -> TaskSpec.ofAction(() -> runs.add(id)).executeOneByOne(0, queue));
+		}
+		assertEquals(List.of(0, 1), runs);
 	}
 }

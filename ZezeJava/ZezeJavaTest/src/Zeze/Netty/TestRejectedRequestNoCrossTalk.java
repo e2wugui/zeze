@@ -77,24 +77,13 @@ public class TestRejectedRequestNoCrossTalk {
 						"A的body必须只含自身内容（修复前被B的body串包）");
 
 				// B被拒：客户端必须收到503（框架代回）；随后连接关闭
-				InputStream is = sock.getInputStream();
-				var buf = new ByteArrayOutputStream();
-				var bytes = new byte[4096];
-				var deadline = System.currentTimeMillis() + 15_000;
-				while (System.currentTimeMillis() < deadline) {
-					int n = is.read(bytes);
-					if (n < 0)
-						break;
-					buf.write(bytes, 0, n);
-					if (buf.toString(StandardCharsets.ISO_8859_1).contains("503"))
-						break;
-				}
-				Assertions.assertTrue(buf.toString(StandardCharsets.ISO_8859_1).contains("503 Service Unavailable"),
-						"被拒请求必须得到503（框架代回），实际: " + buf);
-
-				// 观察窗：A的onEndStream不得被B的LastHttpContent二次派发（修复前B帧到达即二次触发）
-				//noinspection BusyWait
-				Thread.sleep(500);
+				var response = new String(sock.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+				Assertions.assertTrue(response.startsWith("HTTP/1.1 503 Service Unavailable"), response);
+				var channel = aArrived.getNow(null).channel();
+				channel.closeFuture().get(10, TimeUnit.SECONDS);
+				var drained = new java.util.concurrent.CountDownLatch(1);
+				Zeze.Util.TaskSpec.ofAction(drained::countDown).executeOneByOne(channel.id(), server.task11Executor);
+				Assertions.assertTrue(drained.await(10, TimeUnit.SECONDS), "handler queue did not drain");
 				Assertions.assertEquals(1, dispatched.get(),
 						"被拒请求的后续帧不得再次派发前一个exchange（修复前二次触发onEndStream），dispatched="
 								+ dispatched.get());

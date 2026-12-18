@@ -42,6 +42,10 @@ final class TakeoverTestProcess {
 	}
 
 	static void run(Path dir, Class<?> main, String scenario, @Nullable String fatalReason) throws Exception {
+		run(dir, main, scenario, fatalReason, 120);
+	}
+
+	static void run(Path dir, Class<?> main, String scenario, @Nullable String fatalReason, int seconds) throws Exception {
 		assertEquals(21, Runtime.version().feature(), "Takeover进程测试需要JDK 21");
 		var arguments = List.of("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
 				"-cp", childClasspath(main), main.getName(), scenario);
@@ -55,7 +59,7 @@ final class TakeoverTestProcess {
 		var child = new ProcessBuilder(java.toString(), "@" + argumentFile.toAbsolutePath())
 				.directory(dir.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
 		try {
-			boolean completed = child.waitFor(120, TimeUnit.SECONDS); // 满载soak下子JVM场景准备会饿死30s预算（soak-20261118-1009 R3实锤），4x裕度
+			boolean completed = child.waitFor(seconds, TimeUnit.SECONDS);
 			if (!completed)
 				stopOwnChild(child);
 			var transcript = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);

@@ -105,7 +105,9 @@ public class TestListLogStructure {
 			for (var in : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)}) {
 				var target = new PList1<>(Integer.class);
 				target.add(7);
-				Assertions.assertThrows(RuntimeException.class, () -> target.applyDelta(in));
+				Assertions.assertThrows(IllegalStateException.class, () -> target.applyDelta(in),
+						() -> in.getClass().getSimpleName() + " malformed=" + java.util.HexFormat.of().formatHex(bytes));
+				Assertions.assertEquals(java.util.List.of(7), target);
 			}
 		}
 	}

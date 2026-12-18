@@ -4,7 +4,8 @@ import org.jspecify.annotations.NullMarked;
 
 import harness.FastServerIds;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
+import static java.util.Objects.requireNonNull;
+import static Zeze.Services.GlobalCacheManagerConst.StateInvalid;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
@@ -14,7 +15,6 @@ import Zeze.Transaction.IGlobalAgent;
 import Zeze.Util.TaskSpec;
 import demo.Module1.Table3;
 import harness.Fast;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -34,6 +34,7 @@ public class TestReduceInvalidAllFlush {
 
 	private static Application newApp() throws Exception {
 		var conf = new Config();
+		conf.setCheckpointPeriod(3_600_000);
 		conf.setServiceManager("disable");
 		conf.setServerId(nextServerId.getAndIncrement());
 		conf.setDefaultTableConf(new Config.TableConf());
@@ -76,20 +77,6 @@ public class TestReduceInvalidAllFlush {
 		f.set(app, agent);
 	}
 
-	private static void reduceInvalidAllLocalOnly(Table3 table) throws ReflectiveOperationException {
-		// 方法由TableX的final实现提供（生成类不覆写），需沿类层次查找。
-		for (Class<?> c = table.getClass(); c != null; c = c.getSuperclass()) {
-			for (Method m : c.getDeclaredMethods()) {
-				if (m.getName().equals("reduceInvalidAllLocalOnly") && m.getParameterCount() == 1) {
-					m.setAccessible(true);
-					m.invoke(table, 0);
-					return;
-				}
-			}
-		}
-		throw new NoSuchMethodException("reduceInvalidAllLocalOnly");
-	}
-
 	@Test
 	public void testFlushDirtyBeforeInvalidate() throws Exception {
 		var app = newApp();
@@ -104,10 +91,15 @@ public class TestReduceInvalidAllFlush {
 				return 0L;
 			}, "TestReduceInvalidAllFlush.put")).call();
 			Assertions.assertEquals(0L, rc);
-			// 此刻：记录dirty=true（未checkpoint），后台库中无该记录。
+			var record = requireNonNull(requireNonNull(table.getCache()).get(key));
+			Assertions.assertTrue(record.getDirty());
+			Assertions.assertNotEquals(StateInvalid, record.getState());
+			Assertions.assertNull(table.selectFromDatabase(key));
 
 			// Releaser第一步：本地降级（不通知GCM）。
-			reduceInvalidAllLocalOnly(table);
+			((TableX<?, ?>)table).reduceInvalidAllLocalOnly(0);
+			Assertions.assertEquals(StateInvalid, record.getState());
+			Assertions.assertFalse(record.getDirty());
 
 			// 核心：降级完成时脏数据必须已经落库
 			//（此后Releaser才会执行全服checkpoint；期间GCM可能已授权其他进程）。

@@ -82,12 +82,13 @@ public class TestDynamoDbSchemaTableReadiness {
 	}
 
 	/**
-	 * CreateTable returns before the table becomes ACTIVE. The first status observation here
-	 * sees creation complete; any earlier data access fails as required by the DynamoDB API.
+	 * CreateTable returns before the table becomes ACTIVE. When another instance creates it,
+	 * two CREATING observations precede ACTIVE. Earlier data access must fail.
 	 * https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_CreateTable.html
 	 */
 	private static final class CreatingSchemaClient extends AbstractAmazonDynamoDB {
 		private final boolean alreadyCreating;
+		private int observations;
 		private TableStatus status = TableStatus.CREATING;
 		private byte @Nullable [] value;
 
@@ -105,7 +106,8 @@ public class TestDynamoDbSchemaTableReadiness {
 
 		@Override
 		public DescribeTableResult describeTable(String tableName) {
-			status = TableStatus.ACTIVE;
+			if (!alreadyCreating || ++observations >= 3)
+				status = TableStatus.ACTIVE;
 			return new DescribeTableResult().withTable(description(tableName));
 		}
 

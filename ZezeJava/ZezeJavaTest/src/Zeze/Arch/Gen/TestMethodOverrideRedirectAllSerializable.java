@@ -56,7 +56,7 @@ public class TestMethodOverrideRedirectAllSerializable {
 		Method bad = TestModule.class.getMethod("bad", int.class);
 		var ex = assertThrows(IllegalStateException.class,
 				() -> new MethodOverride(bad, bad.getAnnotation(RedirectAll.class)));
-		assertTrue(ex.getMessage().contains("Serializable"), ex.getMessage());
+		assertTrue(ex.getMessage().split(":", 2)[0].contains("Serializable") && ex.getMessage().contains(bad.getName()), ex.getMessage());
 	}
 
 	@Test

@@ -1,12 +1,14 @@
 package Zeze.Component;
 
-import static java.util.Objects.requireNonNull;
-
 import java.net.InetSocketAddress;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.FutureTask;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import Zeze.Builtin.Threading.BLockName;
 import Zeze.Builtin.Threading.KeepAlive;
 import Zeze.Builtin.Threading.SemaphoreRelease;
 import Zeze.Builtin.Threading.SemaphoreTryAcquire;
@@ -38,28 +40,26 @@ public class TestSemaphoreCompensateGuard {
 
 	/**
 	 * 场景服务端：第N次acquire的应答模式可编程（立即/迟到），release记录并幂等应答0。
-	 * 迟到应答用8秒（客户端rpc超时=max(timeoutMs+1000,5000)≥5秒，必超时先走）。
+	 * 测试线程在第二次调用返回后才应答，确保走真实超时分支。
 	 */
 	private static final class ScriptedSemaphoreServer extends Service {
-		final ConcurrentLinkedQueue<Object[]> releasedNames = new ConcurrentLinkedQueue<>(); // [name, permits]
-		final CountDownLatch lateAnswerSent = new CountDownLatch(1);
+		record Release(BLockName lock, int permits) {}
+		final ConcurrentLinkedQueue<Release> releases = new ConcurrentLinkedQueue<>();
+		final CompletableFuture<SemaphoreTryAcquire> delayed = new CompletableFuture<>();
 
-		ScriptedSemaphoreServer(String name, int lateAcquireAnswer) {
+		ScriptedSemaphoreServer(String name) {
 			super(name);
 			var acquireCount = new AtomicInteger();
 			AddFactoryHandle(SemaphoreTryAcquire.TypeId_, new ProtocolFactoryHandle<>(SemaphoreTryAcquire::new, r -> {
-				switch (acquireCount.incrementAndGet()) {
-				case 1 -> r.SendResultCode(0); // 首次获取立即成功
-				default -> Zeze.Util.TaskSpec.ofAction(() -> { // 后续获取迟到应答（成功0或失败2）
-					r.SendResultCode(lateAcquireAnswer);
-					lateAnswerSent.countDown();
-				}).scheduleNow(8000);
-				}
+				if (acquireCount.incrementAndGet() == 1)
+					r.SendResultCode(0);
+				else
+					delayed.complete(r);
 				return 0L;
 			}, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(SemaphoreRelease.TypeId_, new ProtocolFactoryHandle<>(SemaphoreRelease::new, r -> {
-				releasedNames.add(new Object[]{r.Argument.getLockName().getName(), r.Argument.getPermits()});
-				r.SendResultCode(0); // 对齐ThreadingServer：无条目幂等应答0
+				releases.add(new Release(r.Argument.getLockName(), r.Argument.getPermits()));
+				r.SendResultCode(0);
 				return 0L;
 			}, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(KeepAlive.TypeId_, new ProtocolFactoryHandle<>(KeepAlive::new, r -> 0L,
@@ -92,7 +92,7 @@ public class TestSemaphoreCompensateGuard {
 	@Test
 	public void testHeldPermitsNotReleasedByCompensation() throws Exception {
 		Task.tryInitThreadPool();
-		var server = new ScriptedSemaphoreServer("SemGuardSrvA", 2); // 迟到应答=未发放
+		var server = new ScriptedSemaphoreServer("SemGuardSrvA"); // 迟到应答=未发放
 		int port = listenPort(server);
 		var client = new Service("SemGuardCliA");
 		try {
@@ -105,15 +105,13 @@ public class TestSemaphoreCompensateGuard {
 			try {
 				Assertions.assertTrue(semaphore.tryAcquire(1, 0), "首次获取（立即成功应答）必须成功");
 				Assertions.assertFalse(semaphore.tryAcquire(1, 0), "迟到未发放应答下客户端按未获取处理");
-				// 等到迟到应答发出（8s）即证明5s超时路径已执行完毕——期间不得出现任何补偿release。
-				Assertions.assertTrue(server.lateAnswerSent.await(10_000, java.util.concurrent.TimeUnit.MILLISECONDS),
-						"迟到应答必须发出（超时路径已走完的确定性界标）");
-				Assertions.assertTrue(server.releasedNames.isEmpty(),
-						"持有中的超时补偿必须被本地计数门控拦下，不得误释放先前许可");
-
-				semaphore.release(1); // 显式释放才是合法路径
-				await("explicit release", 5_000, () -> !server.releasedNames.isEmpty());
-				Assertions.assertEquals(1, requireNonNull(server.releasedNames.peek())[1], "显式release必须携带permits");
+				var request = server.delayed.get(5, TimeUnit.SECONDS);
+				var name = request.Argument.getLockName();
+				Assertions.assertEquals("semaphore.hold", name.getName());
+				Assertions.assertTrue(request.trySendResultCode(2));
+				// 显式 release 同连接同步等待回复，服务端 Direct 处理此前的所有释放。
+				semaphore.release(1);
+				Assertions.assertEquals(List.of(new ScriptedSemaphoreServer.Release(name, 1)), List.copyOf(server.releases));
 			} finally {
 				threading.close();
 			}
@@ -130,7 +128,7 @@ public class TestSemaphoreCompensateGuard {
 	@Test
 	public void testZeroHoldStillCompensatesAfterRelease() throws Exception {
 		Task.tryInitThreadPool();
-		var server = new ScriptedSemaphoreServer("SemGuardSrvB", 0); // 迟到应答=已发放
+		var server = new ScriptedSemaphoreServer("SemGuardSrvB"); // 迟到应答=已发放
 		int port = listenPort(server);
 		var client = new Service("SemGuardCliB");
 		try {
@@ -143,14 +141,14 @@ public class TestSemaphoreCompensateGuard {
 			try {
 				Assertions.assertTrue(semaphore.tryAcquire(1, 0), "首次获取（立即成功应答）必须成功");
 				semaphore.release(1); // 本地计数归零
-				await("explicit release", 5_000, () -> !server.releasedNames.isEmpty());
-				server.releasedNames.clear();
-
 				Assertions.assertFalse(semaphore.tryAcquire(2, 0), "迟到应答下客户端按未获取处理");
-				await("compensating release", 6_500, () -> !server.releasedNames.isEmpty());
-				var release = server.releasedNames.peek();
-				Assertions.assertEquals("semaphore.zero", requireNonNull(release)[0], "计数==0时超时必须补发release（FND7-64）");
-				Assertions.assertEquals(2, release[1], "补发必须携带本次获取的permits");
+				var request = server.delayed.get(5, TimeUnit.SECONDS);
+				var name = request.Argument.getLockName();
+				Assertions.assertEquals("semaphore.zero", name.getName());
+				Assertions.assertTrue(request.trySendResultCode(0));
+				await("compensating release", 6_500, () -> server.releases.size() >= 2);
+				Assertions.assertEquals(List.of(new ScriptedSemaphoreServer.Release(name, 1),
+						new ScriptedSemaphoreServer.Release(name, 2)), List.copyOf(server.releases));
 			} finally {
 				threading.close();
 			}
@@ -182,22 +180,18 @@ public class TestSemaphoreCompensateGuard {
 				var semaphore = threading.createSemaphore("semaphore.real", 1);
 				Assertions.assertTrue(semaphore.tryAcquire(1, 0), "空闲信号量tryAcquire必须成功");
 
-				var acquired = new boolean[1];
-				var other = new Thread(() -> acquired[0] = semaphore.tryAcquire(1, 100)); // 他人正常失败路径
-				other.start();
-				other.join(10_000);
-				Assertions.assertFalse(acquired[0], "容量耗尽时他人tryAcquire必须失败（互斥语义）");
-
+				var attempt = new FutureTask<Boolean>(() -> semaphore.tryAcquire(1, 100));
+				Thread.ofPlatform().daemon().start(attempt);
+				Assertions.assertFalse(attempt.get(10, TimeUnit.SECONDS), "容量耗尽时他人tryAcquire必须失败");
 				semaphore.release(1);
-				var reacquired = new boolean[1];
-				var other2 = new Thread(() -> {
-					reacquired[0] = semaphore.tryAcquire(1, 0);
-					if (reacquired[0])
-						semaphore.release(1);
+				var retry = new FutureTask<Boolean>(() -> {
+					if (!semaphore.tryAcquire(1, 0))
+						return false;
+					semaphore.release(1);
+					return true;
 				});
-				other2.start();
-				other2.join(10_000);
-				Assertions.assertTrue(reacquired[0], "显式释放后他人必须可再获取（无残留占用）");
+				Thread.ofPlatform().daemon().start(retry);
+				Assertions.assertTrue(retry.get(10, TimeUnit.SECONDS), "显式释放后他人必须可再获取");
 			} finally {
 				threading.close();
 			}

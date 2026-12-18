@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestTimeoutDeadlineSaturation {
 	@Test
-	public void maximumDelayIsBoundedAndFuture() {
+	public void maximumDelayIsBoundedAndFuture() throws InterruptedException {
 		var manager = new TimeoutManager();
 		manager.start();
 		try {
@@ -19,9 +19,12 @@ public class TestTimeoutDeadlineSaturation {
 					() -> manager.schedule(Long.MAX_VALUE, () -> { }));
 			// 满值（365天）入未来桶：桶序大于刚建的近桶（若乘法溢出回绕成负桶，此处即红）。
 			var year = manager.schedule(365L * 24 * 3600 * 1000, () -> { });
-			var near = manager.schedule(1, () -> { });
+			assertThrows(IllegalArgumentException.class, () -> manager.schedule(365L * 86_400_000 + 1, () -> {}));
+			var fired = new java.util.concurrent.CountDownLatch(1);
+			var near = manager.schedule(1, fired::countDown, Zeze.Transaction.DispatchMode.Direct);
 			assertTrue(year.getTimeoutSet().compareTo(near.getTimeoutSet()) > 0,
 					"满值必须落在未来桶（未溢出回绕）");
+			assertTrue(fired.await(3, java.util.concurrent.TimeUnit.SECONDS), "near deadline must still fire");
 			year.close();
 			near.close();
 		} finally {

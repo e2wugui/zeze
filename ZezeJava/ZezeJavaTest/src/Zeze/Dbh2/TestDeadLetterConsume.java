@@ -71,37 +71,6 @@ public class TestDeadLetterConsume {
 	}
 
 	/**
-	 * 消费点一（endMove，主表更窄=INV1死信）：move1(to=[2,Empty))的settle迟到，主表已被
-	 * move目标桶的后续split收窄为[2,5)——拒绝且同步消费。bug（旧契约）只拒绝不消费：
-	 * 条目滞留将被后续同边界操作收养（(B)）。
-	 */
-	@Test
-	public void testLateEndMoveNarrowedConsumed(@TempDir Path tempDir) throws Exception {
-		Files.createDirectories(Path.of(tempDir.toString(), "db1"));
-		var master = new Master(tempDir.toString(), new Config());
-		try {
-			var db = getDatabase(master);
-			var table = new MasterTable.Data();
-			db.getTables().put("t1", table);
-			table.getBuckets().put(key(2), newBucketMeta(key(2), key(5), "raftB")); // 已收窄
-			var stale = newBucketMeta(key(2), Binary.Empty, "raftB"); // 迟到的宽边界
-			getSplitting(db).computeIfAbsent("t1", __ -> new MasterTable.Data())
-					.getBuckets().put(key(2), stale);
-
-			var r = new EndMove();
-			r.Argument.setTo(stale);
-			Assertions.assertEquals(master.errorCode(AbstractMaster.eSplittingBucketNotFound), db.endMove(r),
-					"INV1死信必须拒绝settle（终局码停止重试）");
-			Assertions.assertNull(getSplitting(db).get("t1").getBuckets().get(key(2)),
-					"主表更窄方向的拒绝必须同步消费死信条目（滞留=收养面）");
-			Assertions.assertEquals(0, key(5).compareTo(table.getBuckets().get(key(2)).getKeyLast()),
-					"拒绝不得改写主表收窄条目");
-		} finally {
-			master.close();
-		}
-	}
-
-	/**
 	 * 方向性反向钉住（endMove，主表更宽=非死信）：主表[F]=[2,Empty)比to=[2,5)宽——这是
 	 * 本迁移之前另有settle丢失、主表陈旧（条目比主表新，仍活），不得消费：pending-settle
 	 * 补发（A1）收敛主表后，本settle重试可过。

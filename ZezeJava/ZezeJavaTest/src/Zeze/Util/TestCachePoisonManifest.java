@@ -29,36 +29,42 @@ public class TestCachePoisonManifest {
 		Task.tryInitThreadPool();
 		var dir = tempDir.resolve("poison-cache").toString();
 		var cache = newCache(dir, "v1");
-		Assertions.assertNotNull(cache.get("key1")); // 登记当天清单并落 RocksDb（v1）
+		try {
+			Assertions.assertNotNull(cache.get("key1")); // 登记当天清单并落 RocksDb（v1）
 
-		var nowDays = System.currentTimeMillis() / (24 * 60 * 60 * 1000);
-		// 毒文件：days_ 前缀 + 非数字后缀（触发 parseLong 抛 NFE）。
-		// 命名让它字典序排在数字清单之前（'!' < '0'），最大化暴露修复前的循环中断。
-		Files.writeString(tempDir.resolve("poison-cache").resolve("days_!.tmp"), "garbage\n");
-		// 合法过期清单（40天前）：列出 key1，必须被退役（文件删除、db 记录删除）。
-		var oldDays = nowDays - 40;
-		Files.writeString(tempDir.resolve("poison-cache").resolve("days_" + oldDays), "key1\n");
-		// 清理筛选跳过"当前使用中"（Lru 命中）的条目，先摘除让 key1 可退役。
-		lruOf(cache).remove("key1");
+			var nowDays = System.currentTimeMillis() / (24 * 60 * 60 * 1000);
+			// 毒文件：days_ 前缀 + 非数字后缀（触发 parseLong 抛 NFE）。
+			// 命名让它字典序排在数字清单之前（'!' < '0'），最大化暴露修复前的循环中断。
+			Files.writeString(tempDir.resolve("poison-cache").resolve("days_!.tmp"), "garbage\n");
+			// 合法过期清单（40天前）：列出 key1，必须被退役（文件删除、db 记录删除）。
+			var oldDays = nowDays - 40;
+			Files.writeString(tempDir.resolve("poison-cache").resolve("days_" + oldDays), "key1\n");
+			// 清理筛选跳过"当前使用中"（Lru 命中）的条目，先摘除让 key1 可退役。
+			lruOf(cache).remove("key1");
 
-		// 修复前：对 days_!.tmp 的 parseLong 抛 NFE，以 InvocationTargetException 逃出，
-		// 其后的合法清单永远不被处理。
-		Assertions.assertDoesNotThrow(() -> invokeTryRemove(cache),
-				"畸形清单文件必须被跳过，不得中断整个日清任务（FND7-37）");
+			// 修复前：对 days_!.tmp 的 parseLong 抛 NFE，以 InvocationTargetException 逃出，
+			// 其后的合法清单永远不被处理。
+			Assertions.assertDoesNotThrow(() -> invokeTryRemove(cache),
+					"畸形清单文件必须被跳过，不得中断整个日清任务（FND7-37）");
 
-		// 合法过期清单被正常退役：文件删除。
-		Assertions.assertFalse(Files.exists(tempDir.resolve("poison-cache").resolve("days_" + oldDays)),
-				"毒文件存在时，过期的合法清单仍必须被退役");
-		// 毒文件保留（跳过处理但不删除），当天清单完好。
-		Assertions.assertTrue(Files.exists(tempDir.resolve("poison-cache").resolve("days_!.tmp")),
-				"畸形文件跳过处理但不删除（留给运维）");
-		cache.close();
+			// 合法过期清单被正常退役：文件删除。
+			Assertions.assertFalse(Files.exists(tempDir.resolve("poison-cache").resolve("days_" + oldDays)),
+					"毒文件存在时，过期的合法清单仍必须被退役");
+			// 毒文件保留（跳过处理但不删除），当天清单完好。
+			Assertions.assertTrue(Files.exists(tempDir.resolve("poison-cache").resolve("days_!.tmp")),
+					"畸形文件跳过处理但不删除（留给运维）");
+		} finally {
+			cache.close();
+		}
 
 		// 退役后 key 从 RocksDb 消失：新实例（loader v2）get 未命中 db、重走 loader 装载 v2。
 		var cache2 = newCache(dir, "v2");
-		var obj = (Zeze.Util.TestCacheAppendTodayResume.Obj)cache2.get("key1");
-		Assertions.assertEquals("v2", requireNonNull(obj).value, "退役清单中的 key 必须已从 RocksDb 删除，重行走 loader");
-		cache2.close();
+		try {
+			var obj = (Zeze.Util.TestCacheAppendTodayResume.Obj)cache2.get("key1");
+			Assertions.assertEquals("v2", requireNonNull(obj).value, "退役清单中的 key 必须已从 RocksDb 删除，重行走 loader");
+		} finally {
+			cache2.close();
+		}
 	}
 
 	@Test

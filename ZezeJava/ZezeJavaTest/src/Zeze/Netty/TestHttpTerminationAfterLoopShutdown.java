@@ -127,6 +127,9 @@ public class TestHttpTerminationAfterLoopShutdown {
 			assertTrue(promise.await(5, TimeUnit.SECONDS));
 			assertTrue(filePromise.await(5, TimeUnit.SECONDS));
 			assertFalse(promise.isSuccess());
+			assertFalse(filePromise.isSuccess());
+			assertTrue(filePromise.cause() instanceof java.nio.channels.ClosedChannelException,
+					() -> "queued file write failed with " + filePromise.cause());
 			assertFalse(input.isOpen());
 			assertEquals(0, callbackCalls.get(), "停机资源清理不得在任意线程调用用户回调");
 			assertEquals(0, buffer.refCnt());

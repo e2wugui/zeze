@@ -40,7 +40,7 @@ public class TestJsonNullCustomField {
 	public void testRoundtripWithWriteNull() {
 		var holder = new Holder();
 		holder.inner = null; // 显式null
-		var jsonStr = JsonWriter.local().clear().setFlags(JsonWriter.FLAG_WRITE_NULL).write(holder).toString();
+		var jsonStr = new JsonWriter().setFlags(JsonWriter.FLAG_WRITE_NULL).write(holder).toString();
 		Assertions.assertTrue(jsonStr.contains("\"inner\":null"), "写侧必须输出显式null: " + jsonStr);
 		var back = Json.parse(jsonStr, Holder.class);
 		Assertions.assertNull(requireNonNull(back).inner, "roundtrip后null不得变为空对象（FND5-09）");
@@ -51,7 +51,7 @@ public class TestJsonNullCustomField {
 		var holder = new Holder();
 		holder.inner = new Inner();
 		holder.inner.x = 42;
-		var back = Json.parse(JsonWriter.local().clear().write(holder).toString(), Holder.class);
+		var back = Json.parse(new JsonWriter().write(holder).toString(), Holder.class);
 		Assertions.assertNotNull(requireNonNull(back).inner);
 		Assertions.assertEquals(42, back.inner.x, "非null自定义字段解析不变");
 	}

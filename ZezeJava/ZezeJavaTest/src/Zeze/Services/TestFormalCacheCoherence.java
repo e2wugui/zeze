@@ -315,6 +315,7 @@ public class TestFormalCacheCoherence {
 	}
 
 	@Test
+	@org.junit.jupiter.api.DisplayName("限制见证：模拟卡住的 checkpoint 可能超过 GCM 回收余量")
 	public void testCheckpointBeforeHaltExceedsGlobalReclaimMargin() throws Exception {
 		var config = new AchillesHeelConfig(100, 300, 60_000);
 		long margin = config.globalDaemonTimeout - config.serverDaemonTimeout - config.serverReleaseTimeout;
@@ -353,6 +354,7 @@ public class TestFormalCacheCoherence {
 	}
 
 	@Test
+	@org.junit.jupiter.api.DisplayName("限制见证：停用 watchdog 后重登不能隔离过期 Modify")
 	public void testExpiredWatchdogRecoveryHasNoAutomaticPermissionFence() throws Exception {
 		// Fault-injection witness, NOT a normal-operation safety assertion: stop A's
 		// watchdog to represent a process suspension beyond the global reclaim deadline.

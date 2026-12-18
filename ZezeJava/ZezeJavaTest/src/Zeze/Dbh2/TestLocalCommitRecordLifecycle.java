@@ -37,7 +37,7 @@ public class TestLocalCommitRecordLifecycle {
 		var table = (Zeze.Util.RocksDatabase.Table)field.get(rocks);
 		try (var it = table.iterator()) {
 			int count = 0;
-			for (it.seekToFirst(); it.isValid(); it.next())
+			for (it.seekToFirst(); Zeze.Util.RocksDatabase.isValidOrThrow(it); it.next())
 				++count;
 			return count;
 		}
@@ -62,44 +62,51 @@ public class TestLocalCommitRecordLifecycle {
 		var env = new Dbh2TestEnv();
 		env.prepareNewEnvironment();
 		try {
-			// === GA-C03：客户端事务完结后，协调者的commitPoint/commitIndex必须都已清空 ===
-			var table1 = env.tables.getFirst();
-			var key = ByteBuffer.Wrap(new byte[]{1});
-			try (var trans = requireNonNull(env.database).beginTransaction()) {
-				table1.replace(trans, key, env.value);
-				trans.commit();
-			}
-			var rocks = getCommit(requireNonNull(env.dbh2AgentManager)).getRocks();
-			Assertions.assertEquals(0, countEntries(requireNonNull(rocks), "commitIndex"),
-					"commitIndex must be cleaned after commit");
-			Assertions.assertEquals(0, countEntries(rocks, "commitPoint"),
-					"commitPoint must be cleaned together with commitIndex (bug: grows unbounded)");
-
-			// === GA-C07：save/get往返与"不存在→null" ===
-			var operates = env.database.getDirectOperates();
-			var gkey = ByteBuffer.Wrap("localCommitKey".getBytes());
-			KV<Long, Boolean> saved = requireNonNull(operates).saveDataWithSameVersion(gkey, ByteBuffer.Wrap(new byte[]{1, 2}), 0);
-			Assertions.assertTrue(requireNonNull(saved).getValue());
-			var loaded = operates.getDataWithVersion(gkey);
-			Assertions.assertNotNull(loaded);
-			Assertions.assertEquals(0, loaded.version); // 首次插入以参数version落盘
-			Assertions.assertEquals(2, requireNonNull(loaded.data).size());
-			Assertions.assertNull(operates.getDataWithVersion(ByteBuffer.Wrap("localCommitMissing".getBytes())),
-					"only eDataNotExists maps to null");
-
-			// === GA-C08：非prefix实例close()不删共享map条目 ===
-			var tablesMap = getTablesMap(env.database);
-			var prefix = env.database.openTable("x___table0", 123); // 注册共享实例，ref=1
-			Assertions.assertTrue(tablesMap.containsKey("table0"));
-			var shared = tablesMap.get("table0");
-			var plain = (Database.Dbh2Table)env.database.openTable("table0", 456); // 不入map
-			plain.close(); // bug时把shared从map摘除
-			Assertions.assertSame(shared, tablesMap.get("table0"),
-					"plain (non-prefix) instance close must not remove the shared map entry");
-			prefix.close(); // ref 1→0，注册实例正常摘除
-			Assertions.assertFalse(tablesMap.containsKey("table0"));
+			checkCommitRecordCleanup(env);
+			checkVersionedData(env);
+			checkSharedHandleLifetime(env);
 		} finally {
 			env.stopAll();
 		}
+	}
+
+	private static void checkCommitRecordCleanup(Dbh2TestEnv env) throws Exception {
+		var table1 = env.tables.getFirst();
+		var key = ByteBuffer.Wrap(new byte[]{1});
+		try (var trans = requireNonNull(env.database).beginTransaction()) {
+			table1.replace(trans, key, env.value);
+			trans.commit();
+		}
+		var rocks = getCommit(requireNonNull(env.dbh2AgentManager)).getRocks();
+		Assertions.assertEquals(0, countEntries(requireNonNull(rocks), "commitIndex"),
+				"commitIndex must be cleaned after commit");
+		Assertions.assertEquals(0, countEntries(rocks, "commitPoint"),
+				"commitPoint must be cleaned together with commitIndex (bug: grows unbounded)");
+	}
+
+	private static void checkVersionedData(Dbh2TestEnv env) throws Exception {
+		var operates = env.database.getDirectOperates();
+		var gkey = ByteBuffer.Wrap("localCommitKey".getBytes());
+		KV<Long, Boolean> saved = requireNonNull(operates).saveDataWithSameVersion(gkey, ByteBuffer.Wrap(new byte[]{1, 2}), 0);
+		Assertions.assertTrue(requireNonNull(saved).getValue());
+		var loaded = operates.getDataWithVersion(gkey);
+		Assertions.assertNotNull(loaded);
+		Assertions.assertEquals(0, loaded.version); // 首次插入以参数version落盘
+		Assertions.assertArrayEquals(new byte[]{1, 2}, requireNonNull(loaded.data).Copy());
+		Assertions.assertNull(operates.getDataWithVersion(ByteBuffer.Wrap("localCommitMissing".getBytes())),
+				"only eDataNotExists maps to null");
+	}
+
+	private static void checkSharedHandleLifetime(Dbh2TestEnv env) throws Exception {
+		var tablesMap = getTablesMap(env.database);
+		var prefix = env.database.openTable("x___table0", 123); // 注册共享实例，ref=1
+		Assertions.assertTrue(tablesMap.containsKey("table0"));
+		var shared = tablesMap.get("table0");
+		var plain = (Database.Dbh2Table)env.database.openTable("table0", 456); // 不入map
+		plain.close(); // bug时把shared从map摘除
+		Assertions.assertSame(shared, tablesMap.get("table0"),
+				"plain (non-prefix) instance close must not remove the shared map entry");
+		prefix.close(); // ref 1→0，注册实例正常摘除
+		Assertions.assertFalse(tablesMap.containsKey("table0"));
 	}
 }

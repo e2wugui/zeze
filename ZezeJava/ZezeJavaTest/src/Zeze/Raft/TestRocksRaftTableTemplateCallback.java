@@ -7,7 +7,6 @@ import Zeze.Raft.RocksRaft.Record.RootInfo;
 import static java.util.Objects.requireNonNull;
 
 import java.io.File;
-import java.util.function.BiPredicate;
 
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
@@ -66,23 +65,31 @@ public class TestRocksRaftTableTemplateCallback {
 	}
 
 	@Test
-	public void testCallbackNotDroppedOnExistingTable() {
+	public void testCallbackNotDroppedOnExistingTable() throws Exception {
 		rocks.registerTableTemplate("TestRocksRaftTableTemplateCallback.t", Integer.class, TestBean.class);
 		TableTemplate<Integer, Bean> template =
 				rocks.<Integer, Bean>getTableTemplate("TestRocksRaftTableTemplateCallback.t");
 
-		BiPredicate<Integer, Record<Integer>> first = (k, r) -> false;
-		BiPredicate<Integer, Record<Integer>> second = (k, r) -> true;
-
-		// 首次打开：新表携带callback
-		Table<Integer, ?> t1 = requireNonNull(template).openTable(0, first);
-		Assertions.assertSame(first, t1.getLruTryRemoveCallback());
-
-		// 再次打开（表已存在）：callback不得被静默丢弃，最后一次调用生效
-		Table<Integer, ?> t2 = template.openTable(0, second);
+		var calls = new java.util.ArrayList<String>();
+		var t1 = requireNonNull(template).openTable(0, (k, r) -> {
+			calls.add("first");
+			return false;
+		});
+		Assertions.assertEquals(0L, rocks.newProcedure(() -> {
+			t1.get(1);
+			return 0L;
+		}).call());
+		var cache = requireNonNull(t1.getLruCache());
+		var record = requireNonNull(cache.get(1));
+		var evict = Table.class.getDeclaredMethod("tryRemoveRecord", Object.class, Record.class);
+		evict.setAccessible(true);
+		Assertions.assertEquals(Boolean.FALSE, evict.invoke(t1, 1, record));
+		Assertions.assertSame(record, cache.get(1));
+		var t2 = template.openTable(0, (k, r) -> calls.add("second"));
 		Assertions.assertSame(t1, t2, "同模板同id必须返回同一表实例");
-		Assertions.assertSame(second, t2.getLruTryRemoveCallback(),
-				"命中已存在表时必须补设callback（修复前静默丢弃）");
+		Assertions.assertEquals(Boolean.TRUE, evict.invoke(t2, 1, record));
+		Assertions.assertNull(cache.get(1));
+		Assertions.assertEquals(java.util.List.of("first", "second"), calls);
 	}
 
 	/** 最小测试bean。 */

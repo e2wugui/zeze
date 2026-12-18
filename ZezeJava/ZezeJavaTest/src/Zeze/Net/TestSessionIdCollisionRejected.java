@@ -2,9 +2,10 @@ package Zeze.Net;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.concurrent.TimeUnit;
 
@@ -15,7 +16,6 @@ import Zeze.Net.TcpSocket;
 import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.Isolated;
 
 /**
  * R3-C②回归（SM撞号产品缺陷，TestGameTimer根因链）：同JVM多App各自调用全局静态
@@ -28,22 +28,16 @@ import org.junit.jupiter.api.parallel.Isolated;
  * 测试用固定发号器（() -> 42L）让同一Service的两条真实accepted连接同号：
  * 第一条正常登记；第二条必须被服务端关闭（客户端读到EOF），先注册者保留。
  * 修复前红：撞号连接静默吞掉后仍保持打开，客户端read等不到EOF直到超时。
- * 修改全局静态发号器，@Isolated独占JVM运行（对齐af52ff103判例）。
  */
 @Fast
-@Isolated
 public class TestSessionIdCollisionRejected {
 	@Test
 	public void testDuplicateSessionIdSecondSocketRejectedAndClosed() throws Exception {
 		Task.tryInitThreadPool();
 		var server = new Service("TestR3SidCollide", new Config());
 		try {
-			int port;
-			try (var ss = new ServerSocket()) {
-				ss.bind(new InetSocketAddress("127.0.0.1", 0));
-				port = ss.getLocalPort();
-			}
-			var listener = (TcpSocket)server.newServerSocket(new InetSocketAddress("127.0.0.1", port), null);
+			var listener = (TcpSocket)server.newServerSocket(new InetSocketAddress("127.0.0.1", 0), null);
+			int port = java.util.Objects.requireNonNull(listener.getLocalInet()).getPort();
 			try {
 				// 固定发号（实例级，FND7-19/R3发号下沉后的正确用法）：该Service此后构造的
 				// AsyncSocket的sessionId恒为42——构造两条accepted连接必互撞。
@@ -52,6 +46,7 @@ public class TestSessionIdCollisionRejected {
 					assertTrue(waitSocketCount(server, 1, 10),
 							"第一条连接必须正常登记（先注册者）");
 					assertEquals(1, server.getSocketCount());
+					var original = java.util.Objects.requireNonNull(server.GetSocket(42));
 
 					try (var second = new Socket("127.0.0.1", port)) {
 						second.setSoTimeout(10_000);
@@ -62,6 +57,8 @@ public class TestSessionIdCollisionRejected {
 						// 先注册者保留：登记数不因撞号回落为0，也不因吞掉第二条而变成2。
 						assertTrue(waitSocketCount(server, 1, 10),
 								"先注册的连接必须保留（GetSocket语义不被污染）");
+						assertSame(original, server.GetSocket(42));
+						assertFalse(original.isClosed());
 					}
 				}
 			} finally {

@@ -26,7 +26,8 @@ public class TestServiceReplay {
 		final List<String> calls = Collections.synchronizedList(new ArrayList<>());
 		CompletableFuture<List<SubscribeState>> response = new CompletableFuture<>();
 		boolean failRegister;
-		boolean failSubscribe;
+		volatile boolean failSubscribe;
+		final List<String> subscribedNames = Collections.synchronizedList(new ArrayList<>());
 
 		TestAgent() {
 			Task.tryInitThreadPool();
@@ -47,13 +48,16 @@ public class TestServiceReplay {
 		@Nullable Future<?> retryTask() throws Exception {
 			var field = ServiceReplay.class.getDeclaredField("retryTask");
 			field.setAccessible(true);
-			return (Future<?>)field.get(replay);
+			synchronized (replay) {
+				return (Future<?>)field.get(replay);
+			}
 		}
 
 		@Override
 		public CompletableFuture<List<SubscribeState>> subscribeServicesAsync(BSubscribeArgument arg) {
 			calls.add("subscribe");
-			assertEquals("service", arg.subs.get(0).getServiceName());
+			for (var info : arg.subs)
+				subscribedNames.add(info.getServiceName());
 			if (failSubscribe)
 				throw new IllegalStateException("subscribe");
 			return response;
@@ -89,7 +93,15 @@ public class TestServiceReplay {
 			agent.failSubscribe = true;
 			agent.reconnect();
 			assertEquals(List.of("register", "subscribe"), agent.calls);
-			assertNotNull(agent.retryTask());
+			var retry = agent.retryTask();
+			assertNotNull(retry);
+			agent.response.complete(List.of());
+			agent.failSubscribe = false;
+			// 无重连入口参与，由真实定时器重放；在测试线程核对入参，避免断言被重试链捕获。
+			retry.get(10, TimeUnit.SECONDS);
+			assertEquals(List.of("register", "subscribe", "register", "subscribe"), agent.calls);
+			assertEquals(List.of("service", "service"), agent.subscribedNames);
+			assertNull(agent.retryTask());
 		}
 		try (var agent = new TestAgent()) {
 			agent.reconnect();
@@ -172,12 +184,18 @@ public class TestServiceReplay {
 	}
 
 	@Test
-	void emptySubscriptionSetDoesNotSendAndSuspectCannotDowngradeVersion() throws Exception {
+	void emptySubscriptionSetDoesNotSend() throws Exception {
 		try (var agent = new TestAgent()) {
 			agent.subscribeStates.clear();
 			agent.reconnect();
 			assertEquals(List.of("register"), agent.calls);
 			assertNull(agent.retryTask());
+		}
+	}
+
+	@Test
+	void suspectRespectsVersionAndContainsCallbackFailure() {
+		try (var agent = new TestAgent()) {
 			var dead = new ArrayList<Integer>();
 			agent.setOnSuspect(dead::add);
 			var version = java.util.Objects.requireNonNull(agent.getConfig()).getAppMainVersion();
@@ -185,8 +203,9 @@ public class TestServiceReplay {
 			assertTrue(dead.isEmpty());
 			agent.notifySuspect(8, version);
 			assertEquals(List.of(8), dead);
-			agent.setOnSuspect(__ -> { throw new IllegalStateException("callback"); });
+			agent.setOnSuspect(id -> { dead.add(id); throw new IllegalStateException("callback"); });
 			assertDoesNotThrow(() -> agent.notifySuspect(9, version));
+			assertEquals(List.of(8, 9), dead);
 		}
 	}
 

@@ -92,6 +92,7 @@ public class TestLateEndMoveSettleGuard {
 			// bug时：to的put覆盖收窄条目，主表宣称[2,Empty)全归B（[5,Empty)键域元数据失真）。
 			Assertions.assertSame(narrowed, table.getBuckets().get(key(2)),
 					"拒绝settle不得改写主表收窄条目（bug：被过期宽边界覆盖）");
+			Assertions.assertEquals(key(5), narrowed.getKeyLast(), "拒绝后主表末端不得原地改宽");
 			// 【GA-D01 A2契约更新】主表更窄方向（INV1死信）拒绝时同步消费splitting条目：
 			// 该条目永远不可能再合法settle，滞留只会被后续同边界操作收养或永久拒绝。
 			Assertions.assertNull(getSplitting(db).get("t1").getBuckets().get(key(2)),

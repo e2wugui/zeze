@@ -15,18 +15,12 @@ public class TestDruidPasswordPreservation {
 		return DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument().createElement("DatabaseConf");
 	}
 
-	@Test
-	public void passwordKeepsLeadingAndTrailingWhitespace() throws Exception {
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"  example secret\t ", " \t "})
+	public void explicitPasswordPreservesWhitespace(String value) throws Exception {
 		var element = databaseElement();
-		element.setAttribute("Password", "  example secret\t ");
-		assertEquals("  example secret\t ", new Config.DruidConf(element).password);
-	}
-
-	@Test
-	public void whitespaceOnlyPasswordRemainsAnExplicitPassword() throws Exception {
-		var element = databaseElement();
-		element.setAttribute("Password", " \t ");
-		assertEquals(" \t ", new Config.DruidConf(element).password);
+		element.setAttribute("Password", value);
+		assertEquals(value, new Config.DruidConf(element).password);
 	}
 
 	@Test

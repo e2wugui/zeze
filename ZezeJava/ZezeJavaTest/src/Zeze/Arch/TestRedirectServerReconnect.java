@@ -91,9 +91,15 @@ public class TestRedirectServerReconnect {
 		chooser.start();
 		try {
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-			while (chooser.isAlive() && chooser.getState() != Thread.State.WAITING
-					&& chooser.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline)
+			Thread.State state;
+			do {
+				state = chooser.getState();
+				if (state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING)
+					break;
 				Thread.sleep(1);
+			} while (chooser.isAlive() && System.nanoTime() < deadline);
+			assertTrue(state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING,
+					"替换前必须观测到路由线程等待，实际 " + state);
 			assertTrue(chooser.isAlive(), "旧socket消失后应等待重连，不应立即报SERVER_NOT_FOUND");
 			assertTrue(service.register(liveSocket));
 			service.setRelativeServiceReady(newSession, "127.0.0.1", 1);

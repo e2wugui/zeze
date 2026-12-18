@@ -256,76 +256,99 @@ public class TestServiceManagerWithRaftSessionCloseRetry {
 		}
 	}
 
-	private static boolean sessionRowExists() throws Exception {
-		// walk走存储层快照（raft已提交状态），不需要事务上下文；查leader（可能换届，重试）。
-		long deadline = System.currentTimeMillis() + 10_000;
-		while (System.currentTimeMillis() < deadline) {
-			var rocks = leaderRocks();
-			if (rocks != null) {
-				var found = new boolean[1];
-				sessionTable(rocks).walk((name, v) -> {
-					if (SESSION_NAME.equals(name))
-						found[0] = true;
-					return true;
-				});
-				return found[0];
+	private static @Nullable Long sessionId(Rocks rocks) throws Exception {
+		var found = new Long[1];
+		sessionTable(rocks).walk((name, value) -> {
+			if (SESSION_NAME.equals(name))
+				found[0] = value.getSessionId();
+			return true;
+		});
+		return found[0];
+	}
+
+	private static boolean converged() throws Exception {
+		long last = -1;
+		for (var rocks : rocksList) {
+			var raft = requireNonNull(rocks.getRaft());
+			raft.lock();
+			try {
+				var log = raft.getLogSequence();
+				if (raft.isShutdown || log.getLastApplied() != log.getLastIndex()
+						|| last >= 0 && last != log.getLastIndex())
+					return false;
+				last = log.getLastIndex();
+			} finally {
+				raft.unlock();
 			}
-			//noinspection BusyWait
-			Thread.sleep(100);
+			if (sessionId(rocks) != null)
+				return false;
 		}
-		throw new IllegalStateException("10s内无leader可查");
+		return leaderRocks() != null;
+	}
+
+	private static void restart(int index) throws Exception {
+		for (int attempt = 1; ; attempt++) {
+			try {
+				requireNonNull(rocksList.get(index).getRaft()).getServer().start();
+				return;
+			} catch (IllegalStateException e) {
+				if (!(e.getCause() instanceof java.net.BindException) || attempt >= 20)
+					throw e;
+				Thread.sleep(500);
+			}
+		}
 	}
 
 	@Test
 	@Timeout(200)
 	public void testSessionCloseRetryOrReconcile() throws Exception {
 		client = new Peer("UnitTest.SessionCloseRetry.Client");
-		var leaderPort = leaderPort();
-		var leaderIdx = -1;
-		for (int i = 0; i < ports.length; i++)
-			if (ports[i] == leaderPort)
-				leaderIdx = i;
 		var socket = loginWithRetry(SESSION_NAME);
-		Assertions.assertTrue(sessionRowExists(), "前置：Login后tSession有行");
+		var leader = requireNonNull(leaderRocks());
+		var leaderIdx = rocksList.indexOf(leader);
+		Assertions.assertEquals(ports[leaderIdx], requireNonNull(socket.getRemoteInet()).getPort());
+		var id = requireNonNull(sessionId(leader));
+		var server = requireNonNull(leader.getRaft()).getServer();
+		Assertions.assertNotNull(server.GetSocket(id));
 
-		// 停掉两个follower：leader失去多数派，后续appendLog必然RaftRetry。
-		var stopped = new ArrayList<Integer>();
-		for (int i = 0; i < servers.size(); i++) {
-			if (i != leaderIdx) {
-				requireNonNull(rocksList.get(i).getRaft()).getServer().stop();
-				stopped.add(i);
+		// 首次失败返回码只在 closeSession 的日志中可观测。仅收本会话的失败，不把异常当作重试。
+		var failed = new java.util.concurrent.CompletableFuture<String>();
+		var logger = (org.apache.logging.log4j.core.Logger)org.apache.logging.log4j.LogManager
+				.getLogger(ServiceManagerWithRaft.class);
+		var capture = new org.apache.logging.log4j.core.appender.AbstractAppender(
+				"session-retry", null, null, true, org.apache.logging.log4j.core.config.Property.EMPTY_ARRAY) {
+			@Override
+			public void append(org.apache.logging.log4j.core.LogEvent event) {
+				var message = event.getMessage().getFormattedMessage();
+				if (message.startsWith("OnSocketClose session close rc=") && message.endsWith("session=" + SESSION_NAME))
+					failed.complete(message);
 			}
-		}
-
-		// 断开客户端socket：leader上触发OnSocketClose，清理事务RaftRetry回滚。
-		socket.close(new java.io.IOException("test disconnect"));
-
-		// 留出首次失败+若干退避重试的窗口（都失败：多数派未恢复）。
-		//noinspection BusyWait
-		Thread.sleep(2_000);
-
-		// 恢复多数派：重启followers，退避重试（closeSession）或60s对账开始收敛。
-		// 类并行下2s停机窗口内原端口可能被其他测试的freePort探测/临时绑定占用（第七轮压测×5、
-		// 本地复现的BindException）；Acceptor.Start在bind失败时socket保持null可安全重试，
-		// 有界重试等瞬时占用释放，永久被占则重抛。
-		for (var i : stopped) {
-			for (int attempt = 1; ; ++attempt) {
-				try {
-					requireNonNull(rocksList.get(i).getRaft()).getServer().start();
-					break;
-				} catch (IllegalStateException e) { // TcpSocket构造包装BindException
-					if (attempt >= 20)
-						throw e;
-					//noinspection BusyWait
-					Thread.sleep(500);
+		};
+		var stopped = new ArrayList<Integer>();
+		capture.start();
+		logger.addAppender(capture);
+		try {
+			for (int i = 0; i < servers.size(); i++) {
+				if (i != leaderIdx) {
+					requireNonNull(rocksList.get(i).getRaft()).getServer().stop();
+					stopped.add(i);
 				}
 			}
+			socket.close(new java.io.IOException("test disconnect"));
+			var message = failed.get(30, java.util.concurrent.TimeUnit.SECONDS);
+			Assertions.assertTrue(message.contains("rc=" + Procedure.RaftRetry + ","), message);
+			Assertions.assertNull(server.GetSocket(id));
+			Assertions.assertEquals(id, sessionId(leader), "失败后原会话仍应存在");
+		} finally {
+			logger.removeAppender(capture);
+			capture.stop();
+			Assertions.assertAll(stopped.stream().map(index -> (org.junit.jupiter.api.function.Executable)() -> restart(index)));
 		}
 
 		// 等待收敛：退避重试最长约13s，对账周期60s——上限给120s。
 		long deadline = System.currentTimeMillis() + 120_000;
 		while (System.currentTimeMillis() < deadline) {
-			if (!sessionRowExists())
+			if (converged())
 				return; // 清理落地（重试或对账）
 			//noinspection BusyWait
 			Thread.sleep(500);

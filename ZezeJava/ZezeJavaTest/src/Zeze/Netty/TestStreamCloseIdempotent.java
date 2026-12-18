@@ -41,19 +41,7 @@ public class TestStreamCloseIdempotent {
 			out.close(); // 外层包装再补一次close
 			out.close(); // 更外层再补一次close
 
-			var res = (HttpResponse)channel.readOutbound();
-			Assertions.assertNotNull(res, "beginStream必须写出响应头");
-			Assertions.assertEquals(200, res.status().code());
-			Assertions.assertEquals(HttpHeaderValues.CHUNKED.toString(),
-					res.headers().get(HttpHeaderNames.TRANSFER_ENCODING));
-
-			var content = (HttpContent)channel.readOutbound();
-			Assertions.assertNotNull(content, "write必须写出数据块");
-			Assertions.assertEquals("hello", content.content().toString(StandardCharsets.UTF_8));
-
-			var last = (LastHttpContent)channel.readOutbound();
-			Assertions.assertNotNull(last, "close必须写chunked终结符");
-			Assertions.assertNull(channel.readOutbound(), "重复close必须是no-op，不得写第二个终结符");
+			assertSingleResponse(channel);
 		} finally {
 			channel.finishAndReleaseAll();
 		}
@@ -73,12 +61,31 @@ public class TestStreamCloseIdempotent {
 			x.endStream();
 			x.endStream(); // 重复调用不得再写终结符
 
-			Assertions.assertNotNull(channel.readOutbound(), "响应头");
-			Assertions.assertNotNull(channel.readOutbound(), "数据块");
-			Assertions.assertNotNull((LastHttpContent)channel.readOutbound(), "终结符");
-			Assertions.assertNull(channel.readOutbound(), "二次endStream必须是no-op");
+			assertSingleResponse(channel);
 		} finally {
 			channel.finishAndReleaseAll();
 		}
+	}
+
+	private static void assertSingleResponse(EmbeddedChannel channel) {
+		var res = (HttpResponse)channel.readOutbound();
+		Assertions.assertNotNull(res, "missing response headers");
+		try {
+			Assertions.assertEquals(200, res.status().code());
+			Assertions.assertEquals(HttpHeaderValues.CHUNKED.toString(), res.headers().get(HttpHeaderNames.TRANSFER_ENCODING));
+		} finally {
+			io.netty.util.ReferenceCountUtil.release(res);
+		}
+		var content = (HttpContent)channel.readOutbound();
+		Assertions.assertNotNull(content, "missing body");
+		try {
+			Assertions.assertEquals("hello", content.content().toString(StandardCharsets.UTF_8));
+		} finally {
+			content.release();
+		}
+		var last = (LastHttpContent)channel.readOutbound();
+		Assertions.assertNotNull(last, "missing terminator");
+		last.release();
+		Assertions.assertTrue(channel.outboundMessages().isEmpty(), "unexpected extra terminator");
 	}
 }

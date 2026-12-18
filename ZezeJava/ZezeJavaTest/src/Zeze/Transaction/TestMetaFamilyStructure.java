@@ -41,7 +41,9 @@ import org.junit.jupiter.api.Test;
 public class TestMetaFamilyStructure {
 
 	private static void assertNoBaseMetaParam(Class<?> container) {
-		for (Constructor<?> ctor : container.getConstructors()) {
+		var constructors = container.getConstructors();
+		Assertions.assertTrue(constructors.length > 0, container::getName);
+		for (Constructor<?> ctor : constructors) {
 			for (Class<?> param : ctor.getParameterTypes()) {
 				Assertions.assertNotEquals(Meta1.class, param,
 						container.getSimpleName() + " 公共构造器不得收基类 Meta1: " + ctor);
@@ -52,7 +54,9 @@ public class TestMetaFamilyStructure {
 	}
 
 	private static void assertLogMeta(Class<?> logType, Class<?> metaType) {
-		for (var ctor : logType.getConstructors())
+		var constructors = logType.getConstructors();
+		Assertions.assertTrue(constructors.length > 0, logType::getName);
+		for (var ctor : constructors)
 			Assertions.assertTrue(Arrays.asList(ctor.getParameterTypes()).contains(metaType), ctor::toString);
 	}
 
@@ -107,16 +111,44 @@ public class TestMetaFamilyStructure {
 	@Test
 	public void testSameFamilyStillWork() {
 		var order = new Order();
-		Assertions.assertNotNull(new PMap2<>(Map2Meta.get(Long.class, BValue.class)).copy());
-		Assertions.assertNotNull(new PMap2<>(Map2Meta.create(Long.class, BValue.class, BValue::new)).copy());
-		Assertions.assertNotNull(order.getQuantityMap().copy());
-		Assertions.assertNotNull(new PSortedMap2<>(SortedMap2Meta.get(Long.class, BValue.class)).copy());
-		Assertions.assertNotNull(new PSortedMap2<>(SortedMap2Meta.create(Long.class, BValue.class, BValue::new)).copy());
-		Assertions.assertNotNull(order.getAmountSorted().copy());
-		Assertions.assertNotNull(new PMap1<>(Map1Meta.get(Long.class, String.class)).copy());
-		Assertions.assertNotNull(new PSortedMap1<>(SortedMap1Meta.get(Long.class, String.class)).copy());
-		Assertions.assertNotNull(new PList1<>(List1Meta.get(Long.class)).copy());
-		Assertions.assertNotNull(new PList2<>(List2Meta.get(BValue.class)).copy());
-		Assertions.assertNotNull(new PSet1<>(Set1Meta.get(Long.class)).copy());
+		var source = new BValue();
+		source.setInt_1(17);
+		for (var map : java.util.List.of(new PMap2<>(Map2Meta.get(Long.class, BValue.class)),
+				new PMap2<>(Map2Meta.create(Long.class, BValue.class, BValue::new)))) {
+			map.put(1L, source);
+			var copy = map.copy();
+			Assertions.assertEquals(source, copy.get(1L));
+			copy.put(2L, new BValue());
+			Assertions.assertEquals(2, copy.size());
+			Assertions.assertEquals(1, map.size());
+		}
+		for (var map : java.util.List.of(new PSortedMap2<>(SortedMap2Meta.get(Long.class, BValue.class)),
+				new PSortedMap2<>(SortedMap2Meta.create(Long.class, BValue.class, BValue::new)))) {
+			map.put(1L, source);
+			var copy = map.copy();
+			Assertions.assertEquals(source, copy.get(1L));
+			copy.put(2L, new BValue());
+			Assertions.assertEquals(2, copy.size());
+			Assertions.assertEquals(1, map.size());
+		}
+		order.getQuantityMap().put(1, new Order.DynamicBean_QuantityMap());
+		order.getAmountSorted().put(1, new Order.DynamicBean_AmountSorted());
+		Assertions.assertNotNull(order.getQuantityMap().copy().get(1));
+		Assertions.assertNotNull(order.getAmountSorted().copy().get(1));
+		var map = new PMap1<>(Map1Meta.get(Long.class, String.class));
+		var sorted = new PSortedMap1<>(SortedMap1Meta.get(Long.class, String.class));
+		map.put(1L, "value");
+		sorted.put(1L, "value");
+		Assertions.assertEquals("value", map.copy().get(1L));
+		Assertions.assertEquals("value", sorted.copy().get(1L));
+		var scalars = new PList1<>(List1Meta.get(Long.class));
+		var beans = new PList2<>(List2Meta.get(BValue.class));
+		var set = new PSet1<>(Set1Meta.get(Long.class));
+		scalars.add(1L);
+		beans.add(source);
+		set.add(1L);
+		Assertions.assertEquals(1L, scalars.copy().get(0).longValue());
+		Assertions.assertEquals(source, beans.copy().get(0));
+		Assertions.assertTrue(set.copy().contains(1L));
 	}
 }

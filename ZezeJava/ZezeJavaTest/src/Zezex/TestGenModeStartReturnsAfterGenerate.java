@@ -19,16 +19,25 @@ import org.junit.jupiter.api.parallel.Isolated;
  * 进程自然退出）。Start能执行到断言即"不再exit"的核心证明。
  */
 @Fast
-@Isolated // Game.App单例started置位后不复位，独占运行
+@Isolated // 仍使用进程级 GenModule 和生成选项
 public class TestGenModeStartReturnsAfterGenerate {
 	@TempDir
 	Path tempDir;
 
 	@Test
 	public void testStartGeneratesAndReturns() throws Exception {
-		Assertions.assertNotNull(App.getInstance().Start(new String[]{"-GenFileSrcRoot", tempDir.toString()}),
-				"生成模式Start必须返回源码根");
-		var file = tempDir.resolve(GenModule.REDIRECT_PREFIX + ModuleRank.class.getName().replace('.', '_') + ".java");
-		Assertions.assertTrue(Files.exists(file), "生成文件必须存在: " + file);
+		var app = new App();
+		for (var name : new String[]{"initial", "restart"}) {
+			var directory = Files.createDirectory(tempDir.resolve(name));
+			try {
+				Assertions.assertEquals(directory.toString(),
+						app.Start(new String[]{"-GenFileSrcRoot", directory.toString()}));
+				var file = directory.resolve(GenModule.REDIRECT_PREFIX
+						+ ModuleRank.class.getName().replace('.', '_') + ".java");
+				Assertions.assertTrue(Files.size(file) > 0, "生成文件不能为空: " + file);
+			} finally {
+				app.Stop();
+			}
+		}
 	}
 }

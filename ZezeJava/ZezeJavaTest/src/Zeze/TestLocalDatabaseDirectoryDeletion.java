@@ -149,8 +149,10 @@ public class TestLocalDatabaseDirectoryDeletion {
 			awaitRetry(worker);
 		} finally {
 			worker.join(5_000);
-			if (worker.isAlive())
+			if (worker.isAlive()) {
 				worker.interrupt();
+				worker.join(5_000);
+			}
 		}
 		assertFalse(worker.isAlive());
 		assertNull(failure.get());
@@ -179,7 +181,7 @@ public class TestLocalDatabaseDirectoryDeletion {
 			}
 			assertFalse(worker.isAlive());
 			assertInstanceOf(InterruptedException.class, failure.get());
-			assertTrue(Files.exists(file));
+			assertEquals("keep", Files.readString(file));
 		}
 	}
 

@@ -22,6 +22,19 @@ import org.junit.jupiter.api.Timeout;
 /** Closing a socket after its dedicated selector group has stopped must still release its resources. */
 @Fast
 public class TestTcpSocketDisposeAfterSelectorsClose {
+	private static void awaitShutdown(Selectors selectors) throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (true) {
+			try {
+				selectors.choice();
+			} catch (IllegalStateException closed) {
+				return;
+			}
+			Assertions.assertTrue(System.nanoTime() < deadline, "selector group still accepts work");
+			Thread.sleep(1);
+		}
+	}
+
 	@Test
 	@Timeout(15)
 	public void stoppedSelectorsSupportCrossSubmittedTasks() throws Exception {
@@ -160,14 +173,12 @@ public class TestTcpSocketDisposeAfterSelectorsClose {
 			selector.wakeupDirect();
 			Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS));
 			firstCloser.start();
-			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-			while (firstCloser.getState() != Thread.State.WAITING && System.nanoTime() < deadline)
-				Thread.sleep(1);
-			Assertions.assertEquals(Thread.State.WAITING, firstCloser.getState());
+			awaitShutdown(selectors);
 			Assertions.assertEquals(1, firstClosed.getCount());
 
 			secondCloser.start();
-			deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			// No public signal that the second caller has entered close() and joined the shutdown.
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 			while (secondClosed.getCount() != 0 && secondCloser.getState() != Thread.State.WAITING
 					&& System.nanoTime() < deadline)
 				Thread.sleep(1);
@@ -227,13 +238,8 @@ public class TestTcpSocketDisposeAfterSelectorsClose {
 			Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS));
 			closer.start();
 
-			// The selector is still inside our gated task. WAITING here is close()'s join,
-			// so shutdown has started without allowing the event loop to finish its queue.
-			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-			while (closer.getState() != Thread.State.WAITING && System.nanoTime() < deadline)
-				Thread.sleep(1);
-			Assertions.assertEquals(Thread.State.WAITING, closer.getState(),
-					"close must be waiting for the still-gated selector thread");
+			awaitShutdown(selectors);
+			Assertions.assertEquals(1, closed.getCount());
 			selector.addTask(duringClose::incrementAndGet);
 			release.countDown();
 			Assertions.assertTrue(closed.await(5, TimeUnit.SECONDS));

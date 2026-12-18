@@ -15,7 +15,6 @@ import harness.TestDatabaseConfig;
 import org.apache.rocketmq.client.ClientConfig;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
 import org.apache.rocketmq.client.consumer.listener.MessageListenerConcurrently;
-import org.apache.rocketmq.client.exception.MQClientException;
 import org.apache.rocketmq.client.producer.LocalTransactionState;
 import org.apache.rocketmq.client.producer.SendResult;
 import org.apache.rocketmq.client.producer.TransactionListener;
@@ -29,10 +28,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import org.apache.rocketmq.client.producer.SendStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.Test;
 
-@Disabled("Requires a RocketMQ broker and a persistent test database; see TESTING.md")
+@harness.Extra
+@EnabledIfEnvironmentVariable(named = "ZEZE_TEST_ROCKETMQ", matches = "true")
 public class TestRocketMQ {
 	@BeforeEach
 	public void before() throws Exception {
@@ -44,62 +44,59 @@ public class TestRocketMQ {
 
 	@AfterEach
 	public void after() throws Exception {
-		// App.Instance.Stop();
+		App.Instance.Stop();
 	}
 
 	@Test
 	public void testProducer() throws Exception {
-		requireNonNull(App.Instance.RocketMQProducer).start();
-		var consumer = createConsumer();
-
+		var producer = requireNonNull(App.Instance.RocketMQProducer);
+		var id = java.util.UUID.randomUUID().toString();
+		var expected = ConcurrentHashMap.<String>newKeySet();
+		expected.add(id + "-plain");
+		expected.add(id + "-commit");
+		var received = new java.util.concurrent.CountDownLatch(expected.size());
+		var consumer = new Consumer(requireNonNull(App.Instance.Zeze), "testRocketMQ_" + id, new ClientConfig());
+		consumer.setMessageListener((MessageListenerConcurrently)(msgs, context) -> {
+			for (MessageExt msg : msgs) {
+				if (expected.remove(new String(msg.getBody(), StandardCharsets.UTF_8)))
+					received.countDown();
+			}
+			return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
+		});
 		try {
-			// 发送普通消息
-			{
-				var msg = new Message();
-				msg.setBody("body".getBytes(StandardCharsets.UTF_8));
-				msg.setTransactionId("1");
-				msg.setTopic("topic2");
-				App.Instance.RocketMQProducer.sendMessage(msg);
-			}
-			// 发送事务消息
-			{
-				var msg = new Message();
-				msg.setBody("body2".getBytes(StandardCharsets.UTF_8));
-				msg.setTransactionId("2");
-				msg.setTopic("topic2");
-				var r = App.Instance.RocketMQProducer.sendMessageWithTransaction(msg, () -> {
-					/* local transaction bind to this message */
-					return 0;
-				});
-				// FND19 GE-C01回归断言（本测试@Disabled需外部broker，标注保留、无法本地跑）：
-				// 修复前txnId查表键被rocketmq-client的UNIQ_KEY覆写，_tSent恒查不到，
-				// 本地事务从不执行且恒返回ROLLBACK_MESSAGE——消息永不投递且无报错。
-				assertNotNull(r);
-				assertEquals(SendStatus.SEND_OK, r.getSendStatus());
-				assertEquals(LocalTransactionState.COMMIT_MESSAGE, r.getLocalTransactionState());
-			}
+			consumer.subscribe("topic2", "*");
+			consumer.start();
+			producer.start();
+			assertEquals(SendStatus.SEND_OK, producer.sendMessage(message(id + "-plain")).getSendStatus());
+			var committed = new java.util.concurrent.atomic.AtomicBoolean();
+			var result = producer.sendMessageWithTransaction(message(id + "-commit"), () -> {
+				Zeze.Transaction.Transaction.whileCommit(() -> committed.set(true));
+				return 0;
+			});
+			assertNotNull(result);
+			assertEquals(SendStatus.SEND_OK, result.getSendStatus());
+			assertEquals(LocalTransactionState.COMMIT_MESSAGE, result.getLocalTransactionState());
+			org.junit.jupiter.api.Assertions.assertTrue(committed.get(), "local transaction did not commit");
+			var rolledBack = new java.util.concurrent.atomic.AtomicBoolean();
+			var rollback = producer.sendMessageWithTransaction(message(id + "-rollback"), () -> {
+				rolledBack.set(true);
+				return -1;
+			});
+			assertNotNull(rollback);
+			org.junit.jupiter.api.Assertions.assertTrue(rolledBack.get(), "rollback action was not called");
+			assertEquals(LocalTransactionState.ROLLBACK_MESSAGE, rollback.getLocalTransactionState());
+			org.junit.jupiter.api.Assertions.assertTrue(received.await(30, TimeUnit.SECONDS), () -> "missing " + expected);
 		} finally {
 			consumer.stop();
 		}
 	}
 
-	private static Consumer createConsumer() throws MQClientException {
-		var consumer = new Consumer(requireNonNull(App.Instance.Zeze), "testRocketMQ", new ClientConfig());
-
-		consumer.setMessageListener((MessageListenerConcurrently)(msgs, context) -> {
-			for (MessageExt msg : msgs) {
-				System.out.println("Receive: ");
-				System.out.println("\tBody: " + new String(msg.getBody()));
-				System.out.println("\tTags: " + msg.getTags());
-				System.out.println("\tKeys: " + msg.getKeys());
-				System.out.println("\tTopic: " + msg.getTopic());
-				System.out.println("\tMsgId: " + msg.getMsgId());
-			}
-			return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
-		});
-		consumer.subscribe("topic2", "*");
-		consumer.start();
-		return consumer;
+	private static Message message(String body) {
+		var msg = new Message();
+		msg.setBody(body.getBytes(StandardCharsets.UTF_8));
+		msg.setTransactionId(body);
+		msg.setTopic("topic2");
+		return msg;
 	}
 
 	static class TransactionListenerImpl implements TransactionListener {

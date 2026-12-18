@@ -41,6 +41,34 @@ public class TestProducerPlainSendRejectsEnvTransaction {
 
 	private Application app;
 	private Producer producer;
+	private final RecordingProducer client = new RecordingProducer();
+
+	static final class RecordingProducer extends org.apache.rocketmq.client.producer.TransactionMQProducer {
+		final org.apache.rocketmq.client.producer.TransactionSendResult result =
+				new org.apache.rocketmq.client.producer.TransactionSendResult();
+		int calls;
+		@Nullable Message sent;
+		@Nullable Object action;
+
+		void install(Producer bridge) throws Exception {
+			var field = Producer.class.getDeclaredField("producer");
+			field.setAccessible(true);
+			field.set(bridge, this);
+		}
+
+		@Override
+		public org.apache.rocketmq.client.producer.SendResult send(Message msg) {
+			++calls;
+			sent = msg;
+			return result;
+		}
+
+		@Override
+		public org.apache.rocketmq.client.producer.TransactionSendResult sendMessageInTransaction(Message msg, Object arg) {
+			action = arg;
+			return (org.apache.rocketmq.client.producer.TransactionSendResult)send(msg);
+		}
+	}
 
 	@BeforeEach
 	public void setUp() throws Exception {
@@ -53,8 +81,9 @@ public class TestProducerPlainSendRejectsEnvTransaction {
 		dbConf.setDatabaseUrl("rocketmq_plain_envtxn_" + SERVER_ID);
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		app = new Application("TestProducerPlainSendRejectsEnvTransaction", conf);
-		// 不 start producer：防线必须在触网之前拦下调用；负对照止步于 client 未启动的报错。
+		// 不 start producer：防线必须在触网之前拦下调用；事务外通过记录客户端验证。
 		producer = new Producer(app, "testPlainEnvTxnReject", new ClientConfig());
+		client.install(producer);
 		app.start();
 	}
 
@@ -82,19 +111,20 @@ public class TestProducerPlainSendRejectsEnvTransaction {
 			return 0L; // 捕获后让外层过程正常提交：防线不得污染外层事务
 		}, "TestProducerPlainSendRejectsEnvTransaction").call();
 		assertEquals(0L, rc, "外层过程应正常提交（修复前：调用越界进 client 抛错污染外层过程）");
+		assertEquals(0, client.calls);
 		var ex = caught.get();
 		assertNotNull(ex, "环境事务内调用 sendMessage 必须抛 UnsupportedOperationException");
 		// 报错须自带去处：在事务外发送
 		assertTrue(ex.getMessage().contains("事务外"), "报错须指明出路（事务外发送），实际: " + ex.getMessage());
 	}
 
-	/** 负对照：事务外线程不被环境事务防线拦截——调用越过桥入口，在 client 侧因 producer 未 start 而报错。 */
+	/** 负对照：事务外线程不被环境事务防线拦截——调用越过桥入口，由记录客户端返回指定结果。 */
 	@Test
-	public void sendOutsideTransactionNotRejectedByEnvGuard() {
+	public void sendOutsideTransactionNotRejectedByEnvGuard() throws Exception {
 		var msg = new Message("topicPlainEnvTxn", "body".getBytes(StandardCharsets.UTF_8));
-		var ex = assertThrows(Exception.class, () -> producer.sendMessage(msg),
-				"事务外调用应越过环境事务防线（producer 未 start，止步于 client 侧报错）");
-		assertNotEquals(UnsupportedOperationException.class, ex.getClass(),
-				"环境事务防线只拦事务内调用，事务外不应被拦，实际: " + ex);
+		org.junit.jupiter.api.Assertions.assertSame(client.result, producer.sendMessage(msg));
+		assertEquals(1, client.calls);
+		org.junit.jupiter.api.Assertions.assertSame(msg, client.sent);
+		org.junit.jupiter.api.Assertions.assertNull(client.action);
 	}
 }

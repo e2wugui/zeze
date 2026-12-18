@@ -96,6 +96,16 @@ public class TestTimerOfflineNamedCollision {
 		}
 	}
 
+	private static CronTimerSpec farCron() {
+		return TimerSpec.ofCron("0 0 0 1 " + java.time.LocalDate.now().plusMonths(2).getMonthValue() + " ?");
+	}
+
+	private static void assertScheduled(Env env, String id) {
+		var future = env.timer.timerFutures.get(id);
+		Assertions.assertNotNull(future, id);
+		Assertions.assertFalse(future.isDone(), id);
+	}
+
 	/** 用例a：全局"Z"占名后，账号与角色的offline scheduleNamed都必须被拒（offline→global方向FND6-20回归）。 */
 	@Test
 	public void testGlobalFirstRejectsBothOfflineFamilies() throws Exception {
@@ -111,6 +121,7 @@ public class TestTimerOfflineNamedCollision {
 						TimerSpec.ofDelay(60_000), TestHandle.class, null);
 				return Procedure.Success;
 			}, "collision.globalFirst")).call());
+			assertScheduled(env, timerId);
 			Assertions.assertTrue(r[0], "全局首次调度必须成功");
 			Assertions.assertFalse(r[1], "撞全局同名timer，账号offline scheduleNamed必须返回false");
 			Assertions.assertFalse(r[2], "撞全局同名timer，角色offline scheduleNamed必须返回false");
@@ -155,13 +166,15 @@ public class TestTimerOfflineNamedCollision {
 				r[0] = env.accountTimer.scheduleOfflineNamed(simpleId, "accA", "cidA",
 						TimerSpec.ofDelay(60_000), TestHandle.class, null);
 				r[1] = env.timer.scheduleNamed(simpleId, TimerSpec.ofDelay(60_000), TestHandle.class, null);
-				r[2] = env.timer.scheduleNamed(simpleId, TimerSpec.ofCron("*/1 * * * * ?"),
+				r[2] = env.timer.scheduleNamed(simpleId, farCron(),
 						TestHandle.class, null);
 				r[3] = env.accountTimer.scheduleOfflineNamed(cronId, "accA", "cidA",
-						TimerSpec.ofCron("*/1 * * * * ?"), TestHandle.class, null);
+						farCron(), TestHandle.class, null);
 				r[4] = env.timer.scheduleNamed(cronId, TimerSpec.ofDelay(60_000), TestHandle.class, null);
 				return Procedure.Success;
 			}, "collision.offlineFirstAccount")).call());
+			assertScheduled(env, simpleId);
+			assertScheduled(env, cronId);
 			Assertions.assertTrue(r[0], "账号offline首次调度必须成功");
 			Assertions.assertFalse(r[1], "撞账号offline timer，全局scheduleNamed(simple)必须返回false");
 			Assertions.assertFalse(r[2], "撞账号offline timer，全局scheduleNamed(cron)必须返回false");
@@ -174,7 +187,7 @@ public class TestTimerOfflineNamedCollision {
 				alive[0] = env.accountTimer.scheduleOfflineNamed(simpleId, "accA", "cidA",
 						TimerSpec.ofDelay(90_000), TestHandle.class, null);
 				alive[1] = env.accountTimer.scheduleOfflineNamed(cronId, "accA", "cidA",
-						TimerSpec.ofCron("*/2 * * * * ?"), TestHandle.class, null);
+						farCron(), TestHandle.class, null);
 				return Procedure.Success;
 			}, "collision.offlineAliveAccount")).call());
 			Assertions.assertTrue(alive[0], "被全局撞名后的simple offline timer必须仍属原主（存活）");
@@ -195,11 +208,13 @@ public class TestTimerOfflineNamedCollision {
 						TimerSpec.ofDelay(60_000), TestHandle.class, null);
 				r[1] = env.timer.scheduleNamed(simpleId, TimerSpec.ofDelay(60_000), TestHandle.class, null);
 				r[2] = env.roleTimer.scheduleOfflineNamed(cronId, 2001L,
-						TimerSpec.ofCron("*/1 * * * * ?"), TestHandle.class, null);
-				r[3] = env.timer.scheduleNamed(cronId, TimerSpec.ofCron("*/1 * * * * ?"),
+						farCron(), TestHandle.class, null);
+				r[3] = env.timer.scheduleNamed(cronId, farCron(),
 						TestHandle.class, null);
 				return Procedure.Success;
 			}, "collision.offlineFirstRole")).call());
+			assertScheduled(env, simpleId);
+			assertScheduled(env, cronId);
 			Assertions.assertTrue(r[0], "角色offline首次调度必须成功");
 			Assertions.assertFalse(r[1], "撞角色offline timer，全局scheduleNamed(simple)必须返回false");
 			Assertions.assertTrue(r[2], "角色offline以cron占名必须成功");
@@ -210,7 +225,7 @@ public class TestTimerOfflineNamedCollision {
 				alive[0] = env.roleTimer.scheduleOfflineNamed(simpleId, 2001L,
 						TimerSpec.ofDelay(90_000), TestHandle.class, null);
 				alive[1] = env.roleTimer.scheduleOfflineNamed(cronId, 2001L,
-						TimerSpec.ofCron("*/2 * * * * ?"), TestHandle.class, null);
+						farCron(), TestHandle.class, null);
 				return Procedure.Success;
 			}, "collision.offlineAliveRole")).call());
 			Assertions.assertTrue(alive[0], "被全局撞名后的simple offline timer必须仍属原主（存活）");

@@ -5,7 +5,6 @@ import static java.util.Objects.requireNonNull;
 import harness.Fast;
 import Zeze.Util.FastPriorityQueue;
 import Zeze.Util.FastPriorityQueueNode;
-import Zeze.Util.Random;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -42,7 +41,7 @@ public class TestFastPriorityQueue {
 		var nodes = new Node[testCount];
 		for (int i = 0; i < testCount; i++)
 			nodes[i] = new Node(i);
-		Random.shuffle(nodes);
+		java.util.Collections.shuffle(java.util.Arrays.asList(nodes), new java.util.Random(0x51ed));
 
 		Assertions.assertEquals(0, fq.maxSize());
 		for (int i = 0; i < testCount; i++)
@@ -81,6 +80,15 @@ public class TestFastPriorityQueue {
 			Assertions.assertEquals(i, fq.dequeue().value);
 		Assertions.assertEquals(0, fq.count());
 
+		var duplicate = new Node(2);
+		fq.enqueue(duplicate);
+		fq.enqueue(new Node(2));
+		fq.enqueue(new Node(1));
+		Assertions.assertEquals(1, fq.dequeue().value);
+		Assertions.assertEquals(2, fq.count());
+		Assertions.assertTrue(fq.contains(duplicate));
 		fq.clear();
+		Assertions.assertEquals(0, fq.count());
+		Assertions.assertFalse(fq.contains(duplicate));
 	}
 }

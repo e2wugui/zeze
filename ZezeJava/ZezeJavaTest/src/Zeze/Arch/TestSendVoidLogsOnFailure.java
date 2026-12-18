@@ -14,6 +14,7 @@ import Zeze.Arch.RedirectToServer;
 import Zeze.Builtin.ProviderDirect.ModuleRedirect;
 import Zeze.Config;
 import harness.Fast;
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
@@ -64,7 +65,8 @@ public class TestSendVoidLogsOnFailure {
 
 		@Override
 		public void append(LogEvent event) {
-			messages.add(event.getMessage().getFormattedMessage());
+			if (event.getLevel() == Level.ERROR)
+				messages.add(event.getMessage().getFormattedMessage());
 		}
 	}
 
@@ -87,8 +89,9 @@ public class TestSendVoidLogsOnFailure {
 		} finally {
 			logger.removeAppender(appender);
 			appender.stop();
+			app.stop();
 		}
-		Assertions.assertTrue(appender.messages.stream().anyMatch(m -> m.contains("sendvoidlogs:cancel")),
+		Assertions.assertTrue(appender.messages.stream().anyMatch(m -> m.contains("method=sendvoidlogs:cancel")),
 				"失败必须记带方法归因的日志，实际: " + appender.messages);
 	}
 
@@ -99,10 +102,9 @@ public class TestSendVoidLogsOnFailure {
 		var file = tempDir.resolve(GenModule.REDIRECT_PREFIX + VoidModule.class.getName().replace('.', '_') + ".java");
 		Assertions.assertTrue(Files.exists(file), "生成文件必须存在");
 		var content = Files.readString(file);
-		Assertions.assertTrue(content.contains("_redirect_.sendVoid(_t_, _p_, \"" + VoidModule.ModuleFullName
-						+ ":cancel\");"),
-				"void redirect必须经sendVoid发送（FND8-86：原先直接丢弃Send返回值）");
-		Assertions.assertFalse(content.contains("_p_.Send(_t_, null);"),
-				"不得再生成裸Send调用");
+		var call = java.util.regex.Pattern.compile("\\.sendVoid\\s*\\([^;]*"
+				+ java.util.regex.Pattern.quote("\"" + VoidModule.ModuleFullName + ":cancel\"") + "\\s*\\)");
+		Assertions.assertTrue(call.matcher(content).find(), "void redirect 必须带上方法名调用 sendVoid");
+		Assertions.assertFalse(content.matches("(?s).*\\.Send\\s*\\(.*"), "不得再生成裸 Send 调用");
 	}
 }

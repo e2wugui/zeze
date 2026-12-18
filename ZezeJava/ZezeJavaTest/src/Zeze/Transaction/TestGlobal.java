@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Objects;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CyclicBarrier;
 
 import Zeze.Config;
 import Zeze.Transaction.Transaction;
@@ -20,7 +22,6 @@ import Zeze.Transaction.LogSpecial;
 import Zeze.Transaction.Procedure;
 import org.junit.jupiter.api.Assertions;
 
-@SuppressWarnings("CallToPrintStackTrace")
 @NullMarked
 public class TestGlobal {
 	public static class PrintLog extends LogSpecial<BValue, BValue> {
@@ -76,9 +77,9 @@ public class TestGlobal {
 		harness.TestDatabaseConfig.keepOriginal(config1, Zeze.Config.DbType.RocksDb);
 		harness.TestDatabaseConfig.keepOriginal(config2, Zeze.Config.DbType.RocksDb);
 
-		app1.Start(config1);
-		app2.Start(config2);
 		try {
+			app1.Start(config1);
+			app2.Start(config2);
 			Assertions.assertEquals(Procedure.Success, requireNonNull(app1.Zeze).newProcedure(() -> {
 				requireNonNull(app1.demo_Module1).getTable1().getOrAdd(6785L);
 				return Procedure.Success;
@@ -94,42 +95,46 @@ public class TestGlobal {
 				return Procedure.Success;
 			}, "RemoveClean").call());
 
-			@SuppressWarnings("unchecked")
-			Future<Long>[] task2 = new Future[2];
+			var start = new CyclicBarrier(2);
 			int count = 2000;
-			task2[0] = Zeze.Util.TaskSpec.ofFunc(() -> (long)ConcurrentAdd(app1, count, 1)).submitNow();
-			task2[1] = Zeze.Util.TaskSpec.ofFunc(() -> (long)ConcurrentAdd(app2, count, 2)).submitNow();
-			long success0 = 0;
-			long success1 = 0;
+			var first = Zeze.Util.TaskSpec.ofFunc0(() -> concurrentAdd(app1, count, 1, start)).submitNow();
+			long countAll;
 			try {
-				success0 = task2[0].get();
-				success1 = task2[1].get();
-			} catch (Exception e) {
-				e.printStackTrace();
+				var second = Zeze.Util.TaskSpec.ofFunc0(() -> concurrentAdd(app2, count, 2, start)).submitNow();
+				try {
+					int success0 = first.get(21, TimeUnit.MINUTES);
+					int success1 = second.get(21, TimeUnit.MINUTES);
+					Assertions.assertTrue(success0 > 0, "app1 made no progress");
+					Assertions.assertTrue(success1 > 0, "app2 made no progress");
+					countAll = success0 + success1;
+				} finally {
+					second.cancel(true);
+				}
+			} finally {
+				first.cancel(true);
 			}
-			long countAll = success0 + success1;
-			if (countAll != count * 2)
-				Thread.sleep(5000); // wait for globalForbidPeriod
 
 			Assertions.assertEquals(Procedure.Success, requireNonNull(app1.Zeze).newProcedure(() -> {
 				int last1 = Objects.requireNonNull(requireNonNull(app1.demo_Module1).getTable1().get(6785L)).getInt_1();
-				System.out.println("app1 " + last1);
 				Assertions.assertEquals(countAll, last1);
 				return Procedure.Success;
 			}, "CheckResult1").call());
 			Assertions.assertEquals(Procedure.Success, requireNonNull(app2.Zeze).newProcedure(() -> {
 				int last2 = Objects.requireNonNull(requireNonNull(app2.demo_Module1).getTable1().get(6785L)).getInt_1();
-				System.out.println("app2 " + last2);
 				Assertions.assertEquals(countAll, last2);
 				return Procedure.Success;
 			}, "CheckResult2").call());
 		} finally {
-			app1.Stop();
-			app2.Stop();
+			try {
+				app2.Stop();
+			} finally {
+				app1.Stop();
+			}
 		}
 	}
 
-	private static int ConcurrentAdd(demo.App app, int count, int appId) {
+	private static int concurrentAdd(demo.App app, int count, int appId, CyclicBarrier start) throws Exception {
+		start.await(60, TimeUnit.SECONDS);
 		// 分批提交+等待：一次性压入 count 个任务时，两 app 对同一行(6785)的公平记录锁队列
 		// 深度巨大，240个默认池worker全部阻塞在公平锁/Lockey/acquire等待上，而GCM服务端
 		// AsyncLock状态机的延续任务排在同一条FIFO队列里（2026-09-03取证：ThreadPoolQueueSize=3632、
@@ -142,30 +147,29 @@ public class TestGlobal {
 			int n = Math.min(batchSize, count - base);
 			@SuppressWarnings("unchecked")
 			Future<Long>[] tasks = new Future[n];
-			for (int i = 0; i < n; ++i) {
-				tasks[i] = Zeze.Util.TaskSpec.ofProcedure(requireNonNull(app.Zeze).newProcedure(() -> {
-					BValue b = requireNonNull(app.demo_Module1).getTable1().getOrAdd(6785L);
-					b.setInt_1(b.getInt_1() + 1);
-					PrintLog log = new PrintLog(b, b, appId);
-					//noinspection DataFlowIssue
-					Transaction.getCurrent().putLog(log);
-					return Procedure.Success;
-				}, "ConcurrentAdd" + appId)).submitNow();
-			}
-			long batchDeadline = System.currentTimeMillis() + 60_000; // 每批60s上限
-			for (Future<Long> task : tasks) {
-				try {
-					var r = task.get(Math.max(1, batchDeadline - System.currentTimeMillis()),
-						java.util.concurrent.TimeUnit.MILLISECONDS);
-					if (r == Procedure.Success)
+			try {
+				for (int i = 0; i < n; ++i) {
+					tasks[i] = Zeze.Util.TaskSpec.ofProcedure(requireNonNull(app.Zeze).newProcedure(() -> {
+						BValue b = requireNonNull(app.demo_Module1).getTable1().getOrAdd(6785L);
+						b.setInt_1(b.getInt_1() + 1);
+						PrintLog log = new PrintLog(b, b, appId);
+						//noinspection DataFlowIssue
+						Transaction.getCurrent().putLog(log);
+						return Procedure.Success;
+					}, "ConcurrentAdd" + appId)).submitNow();
+				}
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+				for (var task : tasks) {
+					long result = task.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+					if (result == Procedure.Success)
 						success++;
 					else
-						Assertions.assertEquals(Procedure.AbortException, r.longValue());
-				} catch (java.util.concurrent.TimeoutException e) {
-					Assertions.fail("ConcurrentAdd 批次停滞（60s）：剩余任务无法完成——"
-						+ "疑似默认池worker被公平锁/acquire占满且GCM延续排队饥饿（池自死锁），需产品侧取证");
-				} catch (Exception e) {
-					e.printStackTrace();
+						Assertions.assertEquals(Procedure.AbortException, result, "app " + appId + ", batch " + base);
+				}
+			} finally {
+				for (var task : tasks) {
+					if (task != null)
+						task.cancel(true);
 				}
 			}
 		}

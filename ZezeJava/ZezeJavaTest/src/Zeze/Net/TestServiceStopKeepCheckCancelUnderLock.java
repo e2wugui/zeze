@@ -2,8 +2,9 @@ package Zeze.Net;
 
 import java.net.InetSocketAddress;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Assertions;
@@ -24,8 +25,7 @@ import org.jspecify.annotations.Nullable;
  * tick）、tick 持 TimerFuture 锁在 OnSocketClose 里等 Service 锁，互喂永久挂起。
  * 修复后：stop 锁内只捕获句柄并置 null，cancel 在锁外调用（对齐 LoginQueue.stop 等三处
  * d2d7cf2bb 形态）。
- * 时序全由测试控制：把 tick 停在"已赢得close的CAS、已进入OnSocketClose、未取Service锁"，
- * 令 stop 先到达cancel，再放行tick——缺陷形态放行后仍互喂（红），修复形态tick取锁即过（绿）。
+ * 停住 tick 回调，在 cancel 调用入口直接记录持锁状态，避免靠固定等待猜测死锁。
  * 自包含（本机随机端口），标 @Fast。
  */
 @Fast
@@ -34,6 +34,23 @@ public class TestServiceStopKeepCheckCancelUnderLock {
 	private static final class ServiceEx extends Service {
 		final CountDownLatch inCloseCallback = new CountDownLatch(1);
 		final CountDownLatch proceedToLock = new CountDownLatch(1);
+		final CompletableFuture<Boolean> cancelUnderLock = new CompletableFuture<>();
+		@Nullable Future<?> originalTimer;
+
+		void observeCancellation() {
+			var timer = java.util.Objects.requireNonNull(keepCheckTimer);
+			originalTimer = timer;
+			// 保留真实定时器，只在取消入口采样 Service 锁归属。
+			keepCheckTimer = new FutureTask<Void>(() -> null) {
+				@Override
+				public boolean cancel(boolean interrupt) {
+					boolean held = ServiceEx.this.isHeldByCurrentThread();
+					cancelUnderLock.complete(held);
+					// 若恢复旧实现，不能在持锁时再等回调取此锁。
+					return !held && timer.cancel(interrupt);
+				}
+			};
+		}
 
 		ServiceEx() {
 			super("StopCancelServer", new Config());
@@ -52,8 +69,8 @@ public class TestServiceStopKeepCheckCancelUnderLock {
 		@Override
 		public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
 			inCloseCallback.countDown();
-			//noinspection ResultOfMethodCallIgnored
-			proceedToLock.await(); // 停在"已进入回调（tick线程已赢得close的CAS）、未取Service锁"
+			if (!proceedToLock.await(15, TimeUnit.SECONDS))
+				throw new IllegalStateException("close gate timeout"); // 停在"已进入回调（tick线程已赢得close的CAS）、未取Service锁"
 			lock(); // 子类覆写取本Service锁（RedoQueue.OnSocketClose形态）
 			try {
 				super.OnSocketClose(so, e);
@@ -69,14 +86,10 @@ public class TestServiceStopKeepCheckCancelUnderLock {
 		Task.tryInitThreadPool();
 		var server = new ServiceEx();
 		var client = new Service("StopCancelClient", new Config());
-		ExecutorService stopExecutor = null;
+		var stop = new FutureTask<Void>(() -> { server.stop(); return null; });
 		try {
-			int port;
-			try (var s = new java.net.ServerSocket()) {
-				s.bind(new InetSocketAddress("127.0.0.1", 0));
-				port = s.getLocalPort();
-			}
-			server.newServerSocket(new InetSocketAddress("127.0.0.1", port), null);
+			var listener = (TcpSocket)server.newServerSocket(new InetSocketAddress("127.0.0.1", 0), null);
+			int port = java.util.Objects.requireNonNull(listener.getLocalInet()).getPort();
 			server.start(); // 启动keepCheck定时器（KeepCheckPeriod=1s）
 			client.newClientSocket("127.0.0.1", port, null, null);
 
@@ -85,35 +98,21 @@ public class TestServiceStopKeepCheckCancelUnderLock {
 			Assertions.assertTrue(server.inCloseCallback.await(15, TimeUnit.SECONDS),
 					"keepCheck tick必须在15s内进入OnSocketClose停点");
 
-			// 后台启动stop：缺陷形态——持Service锁到达cancel等TimerFuture锁（永久）；
-			// 修复形态——锁内段完成即解锁，cancel在锁外等TimerFuture锁。
-			stopExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "UnitTest.StopKeepCancel.stop"));
-			var stopFuture = stopExecutor.submit(() -> {
-				server.stop();
-				return null;
-			});
-			Thread.sleep(1_000); // 给stop到达cancel留足时间（两形态都在等TimerFuture锁）
-
-			// 放行tick：修复形态——OnSocketClose取Service锁（已释放）即过，tick完成释放
-			// TimerFuture锁，cancel返回，stop完成；缺陷形态——tick在lock()上等stop持有的
-			// Service锁、stop在cancel上等tick持有的TimerFuture锁，放行不解除。
-			server.proceedToLock.countDown();
-			stopFuture.get(10, TimeUnit.SECONDS); // 缺陷形态TimeoutException → 红
+			server.observeCancellation();
+			new Thread(stop, "UnitTest.StopKeepCancel.stop").start();
+			try {
+				Assertions.assertFalse(server.cancelUnderLock.get(10, TimeUnit.SECONDS),
+						"stop 必须在 Service 锁外取消定时器");
+			} finally {
+				server.proceedToLock.countDown();
+			}
+			stop.get(10, TimeUnit.SECONDS);
 		} finally {
 			server.proceedToLock.countDown();
-			if (stopExecutor != null)
-				stopExecutor.shutdownNow();
-			// 停机兜底放守护线程且不join：缺陷形态下stop线程已死锁持Service锁，本线程再调stop
-			// 会在同一把锁上永久挂起——测试线程必须无条件返回（红由stopFuture.get超时断言给出）。
-			var cleanup = new Thread(() -> {
-				try {
-					server.stop();
-					client.stop();
-				} catch (Exception ignored) {
-				}
-			}, "UnitTest.StopKeepCancel.cleanup");
-			cleanup.setDaemon(true);
-			cleanup.start();
+			Assertions.assertAll(server::stop, client::stop, () -> {
+				if (server.originalTimer != null)
+					server.originalTimer.cancel(true);
+			});
 		}
 	}
 }

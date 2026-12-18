@@ -45,20 +45,25 @@ public class TestFinalActionsIsolation {
 		app.addTable("", table);
 		app.start();
 		try {
-			var ran = new AtomicInteger();
+			var failed = new AtomicInteger();
+			var following = new AtomicInteger();
+			var callback = new AtomicInteger();
 			var rc = TaskSpec.ofProcedure(app.newProcedure(() -> {
 				var t = Transaction.getCurrent();
 				// 第一个logAction抛错，第二个必须仍执行。
 				requireNonNull(t).addLogAction(() -> {
+					failed.incrementAndGet();
 					throw new RuntimeException("logAction boom-commit");
 				});
-				t.addLogAction(ran::incrementAndGet);
-				Transaction.whileCommit(ran::incrementAndGet);
+				t.addLogAction(following::incrementAndGet);
+				Transaction.whileCommit(callback::incrementAndGet);
 				table.put(1L, new demo.Bean1());
 				return 0L;
 			}, "FinalActions.commit")).call();
 			Assertions.assertEquals(0L, rc);
-			Assertions.assertEquals(2, ran.get(), "抛错的logAction不得吞掉后续logAction与whileCommit回调");
+			Assertions.assertEquals(1, failed.get(), "throwing logAction");
+			Assertions.assertEquals(1, following.get(), "following logAction");
+			Assertions.assertEquals(1, callback.get(), "final callback");
 		} finally {
 			app.stop();
 		}
@@ -71,19 +76,24 @@ public class TestFinalActionsIsolation {
 		app.addTable("", table);
 		app.start();
 		try {
-			var ran = new AtomicInteger();
+			var failed = new AtomicInteger();
+			var following = new AtomicInteger();
+			var callback = new AtomicInteger();
 			var rc = TaskSpec.ofProcedure(app.newProcedure(() -> {
 				var t = Transaction.getCurrent();
 				requireNonNull(t).addLogAction(() -> {
+					failed.incrementAndGet();
 					throw new RuntimeException("logAction boom-rollback");
 				});
-				t.addLogAction(ran::incrementAndGet);
-				Transaction.whileRollback(ran::incrementAndGet);
+				t.addLogAction(following::incrementAndGet);
+				Transaction.whileRollback(callback::incrementAndGet);
 				table.put(2L, new demo.Bean1());
 				return 1L; // 非0：rollback → finalRollback
 			}, "FinalActions.rollback")).call();
 			Assertions.assertEquals(1L, rc);
-			Assertions.assertEquals(2, ran.get(), "抛错的logAction不得吞掉后续logAction与whileRollback回调");
+			Assertions.assertEquals(1, failed.get(), "throwing logAction");
+			Assertions.assertEquals(1, following.get(), "following logAction");
+			Assertions.assertEquals(1, callback.get(), "final callback");
 		} finally {
 			app.stop();
 		}

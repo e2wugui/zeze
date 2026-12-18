@@ -111,20 +111,24 @@ public class TestReflectHandleCache {
 		CountingHandle.ctorCalls.set(0);
 		var cache = new ReflectHandleCache<>(SampleHandle.class);
 		int threads = 8;
+		var ready = new CountDownLatch(threads);
 		var start = new CountDownLatch(1);
 		var pool = Executors.newFixedThreadPool(threads);
 		try {
 			var futures = new ArrayList<Future<SampleHandle>>(threads);
 			for (int i = 0; i < threads; i++) {
 				futures.add(pool.submit(() -> {
+					ready.countDown();
 					start.await();
 					return cache.findHandle(CountingHandle.class.getName());
 				}));
 			}
+			Assertions.assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
 			start.countDown();
 			SampleHandle first = null;
 			for (var f : futures) {
-				var h = f.get();
+				var h = f.get(5, java.util.concurrent.TimeUnit.SECONDS);
+				Assertions.assertNotNull(h);
 				if (first == null)
 					first = h;
 				else
@@ -133,7 +137,9 @@ public class TestReflectHandleCache {
 			Assertions.assertEquals(1, CountingHandle.ctorCalls.get(),
 					"并发首次查找同一句柄类应只实例化一次");
 		} finally {
+			start.countDown();
 			pool.shutdownNow();
+			Assertions.assertTrue(pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS));
 		}
 	}
 }

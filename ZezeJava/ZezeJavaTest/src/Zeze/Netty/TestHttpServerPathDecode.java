@@ -18,7 +18,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * pathDecode（FND6-18）回归：path段'+'是普通字面量（不做form解码），仅百分号编码按UTF-8
@@ -104,27 +105,14 @@ public class TestHttpServerPathDecode {
 		}
 	}
 
-	// 核心契约:'+'在path段是字面量,原样匹配已注册的"/a+b"(不被解码成空格)
-	@Test
-	public void testPlusLiteral() throws Exception {
-		assertStatus("/a+b", 200, "/a+b");
-	}
-
-	// %2B解码为'+'后命中同一handler:转义形式与字面形式等价
-	@Test
-	public void testPercent2BDecodesToPlus() throws Exception {
-		assertStatus("/a%2Bb", 200, "/a+b");
-	}
-
-	// %20解码为空格,未注册"/a b",不得命中"/a+b":空格与'+'在path段不同权
-	@Test
-	public void testPercent20SpaceNotMatch() throws Exception {
-		assertStatus("/a%20b", 404, null);
-	}
-
-	// 多字节路径:注册的是解码后形式"/\u4E2D",请求以UTF-8转义/%E4%B8%AD到达,解码后命中
-	@Test
-	public void testMultibyteEscapedPathDecodedMatch() throws Exception {
-		assertStatus("/%E4%B8%AD", 200, "/\u4E2D");
+	@ParameterizedTest(name = "{0} -> {1}")
+	@CsvSource({
+			"/a+b, 200, /a+b",
+			"/a%2Bb, 200, /a+b",
+			"/a%20b, 404,",
+			"/%E4%B8%AD, 200, /中"
+	})
+	public void testDecodedPath(String rawPath, int status, @Nullable String body) throws IOException {
+		assertStatus(rawPath, status, body);
 	}
 }

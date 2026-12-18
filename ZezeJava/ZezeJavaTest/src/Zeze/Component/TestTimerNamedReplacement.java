@@ -20,6 +20,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Fast
 @Isolated
 public class TestTimerNamedReplacement {
+	private static final AtomicInteger replacementCalls = new AtomicInteger();
 	private static final AtomicInteger OldCalls = new AtomicInteger();
 	private static volatile @Nullable CountDownLatch replacementFired;
 
@@ -33,7 +34,10 @@ public class TestTimerNamedReplacement {
 	public static class ReplacementHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			Transaction.whileCommit(requireNonNull(replacementFired)::countDown);
+			Transaction.whileCommit(() -> {
+				replacementCalls.incrementAndGet();
+				requireNonNull(replacementFired).countDown();
+			});
 		}
 	}
 
@@ -53,7 +57,7 @@ public class TestTimerNamedReplacement {
 			var id = "replacement";
 			env.transaction(() -> {
 				Assertions.assertTrue(env.timer.scheduleNamed(id, TimerSpec.ofDelay(2_000).times(1), ReplacementHandle.class));
-				Assertions.assertTrue(env.timer.scheduleNamed("cron", TimerSpec.ofCron("0 0 0 1 1 ?"), OldHandle.class));
+				Assertions.assertTrue(env.timer.scheduleNamed("cron", TimerSpec.ofCron("0 0 0 1 " + java.time.LocalDate.now().plusMonths(2).getMonthValue() + " ?"), OldHandle.class));
 				return 0;
 			});
 			var simple = requireNonNull(env.timer.timerFutures.get(id));
@@ -109,6 +113,7 @@ public class TestTimerNamedReplacement {
 				deliverCancel(env, "orphan");
 				return 1;
 			}, "rollbackCancel").call());
+			Assertions.assertSame(orphan, futures.get("orphan"));
 			Assertions.assertFalse(orphan.isCancelled());
 			env.transaction(() -> {
 				Transaction.whileCommit(() -> futures.put("orphan", replacement));
@@ -135,6 +140,7 @@ public class TestTimerNamedReplacement {
 
 	private static void assertReplacementFires(boolean cron) throws Exception {
 		OldCalls.set(0);
+		replacementCalls.set(0);
 		replacementFired = new CountDownLatch(1);
 		try (var env = new TimerTestEnv("TestTimerNamedReplacement");
 			 var queue = new TimerTestEnv.QueueBlock("named-replacement-" + env.app.getConfig().getServerId())) {
@@ -146,18 +152,22 @@ public class TestTimerNamedReplacement {
 				Assertions.assertTrue(env.timer.scheduleNamed(timerId, original, OldHandle.class));
 				return 0L;
 			});
-			TimerTestEnv.awaitDispatch(env.timer.timerFutures.get(timerId));
+			queue.awaitDispatch(env.timer.timerFutures.get(timerId));
 
 			env.transaction(() -> {
 				Assertions.assertTrue(env.timer.scheduleNamed(timerId,
 						TimerSpec.ofDelay(2_000).times(1).oneByOneKey(queue.key), ReplacementHandle.class));
 				return 0L;
 			});
+			var replacementFuture = requireNonNull(env.timer.timerFutures.get(timerId));
 			queue.drain();
+			Assertions.assertFalse(replacementFuture.isDone(), "replacement must still be pending after old fire");
 
 			Assertions.assertTrue(requireNonNull(replacementFired).await(5, TimeUnit.SECONDS),
 					"replacement must fire even after the old queued fire is discarded");
-			Assertions.assertEquals(0, OldCalls.get(), "replaced timer must not call its old handle");
+			queue.drain();
+			Assertions.assertEquals(1, replacementCalls.get());
+			Assertions.assertEquals(0, OldCalls.get());
 		}
 	}
 }

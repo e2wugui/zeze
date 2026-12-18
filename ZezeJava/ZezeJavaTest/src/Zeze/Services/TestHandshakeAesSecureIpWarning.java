@@ -26,15 +26,19 @@ import org.junit.jupiter.api.Test;
 public class TestHandshakeAesSecureIpWarning {
 
 	private static final class CaptureAppender extends AbstractAppender {
+		private final String serviceName;
 		private final List<String> messages = new CopyOnWriteArrayList<>();
 
-		CaptureAppender() {
+		CaptureAppender(String serviceName) {
 			super("TestAesSecureIpWarnCapture", null, null, true, Property.EMPTY_ARRAY);
+			this.serviceName = serviceName;
 		}
 
 		@Override
 		public void append(LogEvent event) {
-			messages.add(event.getMessage().getFormattedMessage());
+			var text = event.getMessage().getFormattedMessage();
+			if (event.getLevel() == org.apache.logging.log4j.Level.WARN && text.startsWith(serviceName + " "))
+				messages.add(text);
 		}
 	}
 
@@ -51,13 +55,16 @@ public class TestHandshakeAesSecureIpWarning {
 		HandshakeBase service = serverRole ? new HandshakeServer(serviceName, conf) : new HandshakeClient(serviceName, conf);
 
 		var logger = (Logger)LogManager.getLogger(HandshakeBase.class);
-		var capture = new CaptureAppender();
+		var capture = new CaptureAppender(serviceName);
 		capture.start();
 		logger.addAppender(capture);
 		try {
-			service.start();
+			try {
+				service.start();
+			} finally {
+				service.stop();
+			}
 		} finally {
-			service.stop();
 			logger.removeAppender(capture);
 			capture.stop();
 		}

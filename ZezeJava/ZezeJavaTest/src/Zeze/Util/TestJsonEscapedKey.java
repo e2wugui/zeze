@@ -27,11 +27,16 @@ public final class TestJsonEscapedKey {
 
 	@Test
 	public void testUnicodeEscapeHexCase() throws ReflectiveOperationException {
-		// unicode 转义的 'A'（大写 hex 解析）
+		// ASCII 字段名区分大小写，中文转义中的十六进制字母不区分大小写。
 		Bean b = Json.parse("{\"\\u0041bc\":7,\"\\u0061bc\":8}", Bean.class);
 		assertNotNull(b);
 		assertEquals(7, b.Abc);
 		assertEquals(8, b.abc);
+		for (var key : new String[]{"\\u59D3\\u540D", "\\u59d3\\u540d"}) {
+			Bean parsed = Json.parse("{\"" + key + "\":42}", Bean.class);
+			assertNotNull(parsed);
+			assertEquals(42, parsed.姓名, key);
+		}
 	}
 
 	@Test

@@ -52,6 +52,65 @@ public class TestFollowerAppendEntriesAtomicity {
 		logs.delete(seq.getWriteOptions(), key.Bytes, 0, key.WriteIndex);
 	}
 
+	private static AppendEntries replacement() {
+		var ae = new AppendEntries();
+		ae.Argument.setTerm(2);
+		ae.Argument.setLeaderId("127.0.0.1:19741");
+		ae.Argument.setPrevLogIndex(1);
+		ae.Argument.setPrevLogTerm(1);
+		ae.Argument.setLeaderCommit(0);
+		ae.Argument.getEntries().add(new Binary(new RaftLog(2, 2, new HeartbeatLog()).encode()));
+		ae.Argument.getEntries().add(new Binary(new RaftLog(2, 3, new HeartbeatLog()).encode()));
+		ae.Argument.setLastEntryIndex(3);
+		return ae;
+	}
+
+	@Test
+	void failedRepairPreservesOriginalSuffixAfterReopen(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		var raft = newRaft(19740, home);
+		try {
+			raft.lock();
+			try {
+				var seq = raft.getLogSequence();
+				seq.trySetTerm(2); // avoid a term-change write before the target batch
+				for (long idx = 1; idx <= 4; ++idx)
+					seq.saveLog(new RaftLog(1, idx, new HeartbeatLog()));
+				setLastIndex(seq, 4);
+				deleteRawLog(seq, 2);
+				var request = replacement();
+				var writeOptions = LogSequence.class.getDeclaredField("writeOptions");
+				writeOptions.setAccessible(true);
+				var normal = seq.getWriteOptions();
+				// RocksDB rejects sync without WAL. Never mutate the shared production options.
+				try (var invalid = new org.rocksdb.WriteOptions().setSync(true).setDisableWAL(true)) {
+					writeOptions.set(seq, invalid);
+					try {
+						assertThrows(org.rocksdb.RocksDBException.class, () -> seq.followerOnAppendEntries(request));
+					} finally {
+						writeOptions.set(seq, normal);
+					}
+				}
+				assertFalse(request.Result.getSuccess());
+				assertEquals(4, seq.getLastIndex());
+			} finally {
+				raft.unlock();
+			}
+		} finally {
+			raft.shutdown();
+		}
+		var reopened = newRaft(19740, home);
+		try {
+			var seq = reopened.getLogSequence();
+			assertEquals(4, seq.getLastIndex());
+			assertNull(seq.readLog(2));
+			assertEquals(1, java.util.Objects.requireNonNull(seq.readLog(3)).getTerm());
+			assertEquals(1, java.util.Objects.requireNonNull(seq.readLog(4)).getTerm());
+		} finally {
+			reopened.shutdown();
+		}
+	}
+
 	@Test
 	void followerRepairsHoleAndTruncatesStaleSuffixAtomically(@TempDir Path home) throws Exception {
 		Task.tryInitThreadPool();
@@ -69,16 +128,7 @@ public class TestFollowerAppendEntriesAtomicity {
 				deleteRawLog(seq, 2);
 				assertNull(seq.readLog(2));
 
-				var ae = new AppendEntries();
-				ae.Argument.setTerm(2);
-				ae.Argument.setLeaderId("127.0.0.1:19741");
-				ae.Argument.setPrevLogIndex(1);
-				ae.Argument.setPrevLogTerm(1);
-				ae.Argument.setLeaderCommit(0);
-				ae.Argument.getEntries().add(new Binary(new RaftLog(2, 2, new HeartbeatLog()).encode()));
-				ae.Argument.getEntries().add(new Binary(new RaftLog(2, 3, new HeartbeatLog()).encode()));
-				ae.Argument.setLastEntryIndex(3);
-
+				var ae = replacement();
 				seq.followerOnAppendEntries(ae);
 				assertTrue(ae.Result.getSuccess());
 				assertEquals(3, seq.getLastIndex());

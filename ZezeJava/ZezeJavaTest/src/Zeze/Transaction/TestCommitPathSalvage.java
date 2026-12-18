@@ -45,6 +45,7 @@ public class TestCommitPathSalvage {
 
 	private void startApp(CheckpointMode mode, String dbSubName, @Nullable Consumer<Config> tweak) throws Exception {
 		EncodeFailBean.encodeFailOnce.set(0);
+		EncodeFailBean.collectFailures.set(0);
 		var config = new Config();
 		config.setServiceManager("disable");
 		config.setCheckpointMode(mode);
@@ -93,13 +94,22 @@ public class TestCommitPathSalvage {
 	 * failCollect：让监听器变更收集在业务数据应用后抛异常。
 	 * 这样异常在测试线程可控地重抛出来（经 perform 则直接 halt 进程，无法在测试内断言）。
 	 */
-	private @Nullable Exception runManualCommit(long key, long value, boolean failCollect) throws Exception {
+	private void runManualCommit(long key, long value, boolean failCollect) throws Exception {
+		runManualCommit(key, value, failCollect, false);
+	}
+
+	private void runManualCommit(long key, long value, boolean failCollect, boolean addCompanion) throws Exception {
 		var trans = Transaction.create(requireNonNull(app).getLocks());
 		try {
 			trans.begin();
 			var b = new EncodeFailBean();
 			b.value = value;
 			requireNonNull(table).put(key, b);
+			if (addCompanion) {
+				var companion = new EncodeFailBean();
+				companion.value = 21;
+				requireNonNull(table).put(2L, companion);
+			}
 			if (failCollect) {
 				var valueField = java.lang.invoke.MethodHandles.lookup()
 						.findVarHandle(EncodeFailBean.class, "value", long.class);
@@ -121,7 +131,6 @@ public class TestCommitPathSalvage {
 				}
 			};
 			RelativeRecordSet.tryUpdateAndCheckpoint(trans, proc, commit, Changes.createIfNeeded(trans));
-			return null;
 		} finally {
 			Transaction.destroy();
 		}
@@ -131,7 +140,8 @@ public class TestCommitPathSalvage {
 	public void testImmediatelySalvageSavesDataAfterCollectionFailure() throws Exception {
 		try {
 			startApp(CheckpointMode.Immediately, "capture_fail", null);
-			Assertions.assertDoesNotThrow(() -> runManualCommit(1L, 20L, true));
+			runManualCommit(1L, 20L, true);
+			Assertions.assertEquals(1, EncodeFailBean.collectFailures.get());
 			Assertions.assertEquals(Long.valueOf(20L), dbValue(1L));
 		} finally {
 			if (app != null)
@@ -144,7 +154,7 @@ public class TestCommitPathSalvage {
 		for (var mode : CheckpointMode.values()) {
 			try {
 				startApp(mode, "commit_and_flush_" + mode, null);
-				Assertions.assertNull(runManualCommit(1L, 20L, false));
+				runManualCommit(1L, 20L, false);
 				requireNonNull(requireNonNull(app).getCheckpoint()).runOnce();
 				Assertions.assertEquals(Long.valueOf(20L), dbValue(1L), "监听器采集路径正常提交与落库");
 			} finally {
@@ -221,12 +231,15 @@ public class TestCommitPathSalvage {
 			requireNonNull(requireNonNull(app).getCheckpoint()).runOnce();
 			Assertions.assertEquals(Long.valueOf(10L), dbValue(1L));
 
-			Assertions.assertThrows(Exception.class, () -> runManualCommit(1L, 20L, true)); // 第一笔失败
-			Assertions.assertThrows(Exception.class, () -> runManualCommit(1L, 30L, true)); // 第二笔失败
+			Assertions.assertThrows(IllegalStateException.class, () -> runManualCommit(1L, 20L, true, true));
+			Assertions.assertNull(dbValue(2L));
+			Assertions.assertThrows(IllegalStateException.class, () -> runManualCommit(1L, 30L, true));
+			Assertions.assertEquals(2, EncodeFailBean.collectFailures.get());
 			Assertions.assertFalse(requireNonNull(requireNonNull(app).getCheckpoint()).relativeRecordSetMap.isEmpty(),
 					"每笔失败的mergedSet都必须已注册（含第一笔留下的存量脏集）");
 
 			requireNonNull(requireNonNull(app).getCheckpoint()).runOnce();
+			Assertions.assertEquals(Long.valueOf(21L), dbValue(2L), "首笔独有修改必须一并获救");
 			Assertions.assertEquals(Long.valueOf(30L), dbValue(1L),
 					"修复前：两笔孤儿脏集全丢，库中仍是10；修复后：存量随mergedSet得救，最终值30");
 		} finally {
@@ -246,6 +259,7 @@ public class TestCommitPathSalvage {
 			startApp(CheckpointMode.Immediately, "t04", null);
 			EncodeFailBean.encodeFailOnce.set(1); // 首刷encode抛，补刷放行
 			putValue(1L, 20L); // 内部断言Success：补刷成功后异常被吞，perform正常返回
+			Assertions.assertEquals(2, EncodeFailBean.encodeFailOnce.get(), "首次编码失败未触发");
 			Assertions.assertEquals(Long.valueOf(20L), dbValue(1L),
 					"受控补刷必须把已应用数据落库（修复前：halt丢数据且进程死亡）");
 		} finally {
@@ -261,12 +275,14 @@ public class TestCommitPathSalvage {
 
 	/** 值类型：encodeFailOnce==1时下一次encode抛异常（自限一次），模拟flush过程中的瞬时数据库IO错误。 */
 	public static final class EncodeFailBean extends Bean {
+		private static final AtomicInteger collectFailures = new AtomicInteger();
 		public static final AtomicInteger encodeFailOnce = new AtomicInteger();
 
 		public long value;
 
 		@Override
 		public Zeze.Transaction.Collections.LogBean createLogBean(@Nullable TransactionLog log) {
+			collectFailures.incrementAndGet();
 			throw new IllegalStateException("simulated post-apply collect failure");
 		}
 

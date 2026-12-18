@@ -47,14 +47,7 @@ public class TestChoiceProviderNullGuards {
 	/** 已配置但secret未就绪（agent已建、AnnounceSecret未达）：返回错误码5，不得NPE。 */
 	@Test
 	public void testSecretNotReadyReturns5() throws Exception {
-		var unsafe = unsafe();
-		var provider = new LinkdProvider();
-		var app = (LinkdApp)unsafe.allocateInstance(LinkdApp.class);
-		var load = (LinkdLoad)unsafe.allocateInstance(LinkdLoad.class);
-		var agent = (LoginQueueAgent)unsafe.allocateInstance(LoginQueueAgent.class); // secret字段默认null
-		setField(LoadBase.class, load, "loginQueueAgent", agent);
-		setField(LinkdApp.class, app, "linkdLoad", load);
-		provider.linkdApp = app;
+		var provider = configuredProvider(null);
 		var rc = provider.choiceProvider(null, Binary.Empty);
 		Assertions.assertEquals(5, rc, "secret未就绪必须返回5（孪生：decodeToken(null,...)在decrypt内NPE）");
 	}
@@ -62,6 +55,18 @@ public class TestChoiceProviderNullGuards {
 	/** 护栏：secret就绪时越过两道守卫进入令牌解码（空令牌解不开，抛异常即已通过守卫）。 */
 	@Test
 	public void testReadyPassesGuards() throws Exception {
+		var expired = new Zeze.Builtin.LoginQueue.BToken.Data();
+		expired.setExpireTime(1);
+		var secretData = new BSecret.Data();
+		secretData.setSecretKey(new Binary(new byte[16]));
+		secretData.setSecretIv(new Binary(new byte[16]));
+		var provider = configuredProvider(secretData);
+		var token = Zeze.Services.LoginQueueServer.encodeToken(secretData, expired);
+		Assertions.assertEquals(1, provider.choiceProvider(null, token), "expired token must reach expiry check");
+		Assertions.assertThrows(IllegalArgumentException.class, () -> provider.choiceProvider(null, Binary.Empty));
+	}
+
+	private static LinkdProvider configuredProvider(BSecret.@org.jspecify.annotations.Nullable Data secret) throws Exception {
 		var unsafe = unsafe();
 		var provider = new LinkdProvider();
 		var app = (LinkdApp)unsafe.allocateInstance(LinkdApp.class);
@@ -69,13 +74,9 @@ public class TestChoiceProviderNullGuards {
 		var agent = (LoginQueueAgent)unsafe.allocateInstance(LoginQueueAgent.class);
 		setField(LoadBase.class, load, "loginQueueAgent", agent);
 		setField(LinkdApp.class, app, "linkdLoad", load);
-		var secretData = new BSecret.Data();
-		secretData.setSecretKey(new Binary(new byte[16]));
-		secretData.setSecretIv(new Binary(new byte[16]));
-		setField(LoginQueueAgent.class, agent, "secret", secretData);
+		if (secret != null)
+			setField(LoginQueueAgent.class, agent, "secret", secret);
 		provider.linkdApp = app;
-		// 空令牌对合法密钥必然解密失败（密码学异常），关键是越过4/5守卫且非NPE
-		var ex = Assertions.assertThrows(Exception.class, () -> provider.choiceProvider(null, Binary.Empty));
-		Assertions.assertFalse(ex instanceof NullPointerException, "守卫通过后不得再出现空指针: " + ex);
+		return provider;
 	}
 }

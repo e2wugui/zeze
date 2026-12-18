@@ -8,6 +8,8 @@ import org.jspecify.annotations.NullMarked;
 
 import harness.FastServerIds;
 import java.lang.reflect.Field;
+import java.util.List;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
@@ -59,9 +61,13 @@ public class TestClearTableCacheTimers {
 		throw new NoSuchFieldException(name);
 	}
 
-	/** close() 会把两个定时器句柄置null；非null表示定时器仍在调度。 */
-	private static boolean timersClosed(TableCache<?, ?> cache) throws ReflectiveOperationException {
-		return getField(cache, "timerClean") == null && getField(cache, "timerNewHot") == null;
+	// 先保存真实句柄，单看旧 cache 的字段清空不能证明周期任务被取消。
+	private static List<Future<?>> activeTimers(TableCache<?, ?> cache) throws ReflectiveOperationException {
+		List<Future<?>> timers = List.of((Future<?>)requireNonNull(getField(cache, "timerClean")),
+				(Future<?>)requireNonNull(getField(cache, "timerNewHot")));
+		for (var timer : timers)
+			Assertions.assertFalse(timer.isDone());
+		return timers;
 	}
 
 	@Test
@@ -73,17 +79,18 @@ public class TestClearTableCacheTimers {
 		try {
 			var oldCache = table.getCache();
 			Assertions.assertNotNull(oldCache);
-			Assertions.assertFalse(timersClosed(oldCache)); // 打开状态：定时器在调度
+			var timers = activeTimers(oldCache);
 
 			// 真实语义入口：Queue/LinkedMap/Timer/DepartmentTree/Online 的
 			// clearTableCache 最终都是调它（测试无事务、非checkpoint后，满足安全前提）。
 			table.__ClearTableCacheUnsafe__();
 
-			Assertions.assertTrue(timersClosed(oldCache), "__ClearTableCacheUnsafe__必须取消旧cache的周期定时器");
+			for (var timer : timers)
+				Assertions.assertTrue(timer.isCancelled(), "必须取消旧 cache 的周期定时器");
 			var newCache = table.getCache();
 			Assertions.assertNotNull(newCache);
 			Assertions.assertNotSame(oldCache, newCache);
-			Assertions.assertFalse(timersClosed(newCache)); // 新cache的定时器在调度
+			activeTimers(newCache);
 
 			// 重建cache后表仍可正常读写。
 			var key = 31L;
@@ -107,11 +114,11 @@ public class TestClearTableCacheTimers {
 		app.start();
 		try {
 			// 连续重建：每一代旧cache的定时器都必须被关闭，不随调用次数累积。
-			TableCache<?, ?> prev = table.getCache();
 			for (int i = 0; i < 5; i++) {
+				var timers = activeTimers(requireNonNull(table.getCache()));
 				table.__ClearTableCacheUnsafe__();
-				Assertions.assertTrue(timersClosed(requireNonNull(prev)), "第" + i + "次重建后旧cache定时器必须全部取消");
-				prev = table.getCache();
+				for (var timer : timers)
+					Assertions.assertTrue(timer.isCancelled(), "第" + i + "次重建后旧 cache 定时器必须全部取消");
 			}
 		} finally {
 			app.stop();

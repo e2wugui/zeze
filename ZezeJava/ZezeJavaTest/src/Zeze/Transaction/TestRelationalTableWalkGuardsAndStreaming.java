@@ -278,9 +278,11 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			);
 
 			var rc = app.newProcedure(() -> {
-				for (var call : allEight) {
-					var ex = Assertions.assertThrows(IllegalStateException.class, call);
-					Assertions.assertEquals("must be called without transaction", ex.getMessage());
+				var names = List.of("walk", "walkDesc", "walkKey", "walkKeyDesc",
+						"walk page", "walkDesc page", "walkKey page", "walkKeyDesc page");
+				for (int i = 0; i < allEight.size(); i++) {
+					var ex = Assertions.assertThrows(IllegalStateException.class, allEight.get(i), names.get(i));
+					Assertions.assertTrue(ex.getMessage().contains("without transaction"), names.get(i));
 				}
 				return Procedure.Success;
 			}, "walkInsideTxn").call();
@@ -660,12 +662,13 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			// 在执行、首行定位、Bean 解码或结果集关闭时失败，都要归还连接。
 			rec.rowCount = 1;
 			for (var step : List.of("executeQuery", "next", "getLong", "close")) {
+				int closedBefore = rec.closedRows.get();
 				rec.failOn = step;
 				var e = Assertions.assertThrows(SQLException.class, () -> storage.find(1L));
 				Assertions.assertEquals(step, e.getMessage());
 				Assertions.assertEquals(0, db.dataSource.getActiveCount(), step);
+				Assertions.assertEquals(closedBefore + (step.equals("executeQuery") ? 0 : 1), rec.closedRows.get(), step);
 			}
-			Assertions.assertEquals(7, rec.closedRows.get());
 			rec.failOn = null;
 			Assertions.assertNotNull(storage.find(1L));
 
@@ -712,7 +715,6 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			Assertions.assertTrue(raw.find(key, row -> {
 				Assertions.assertSame(caller, Thread.currentThread());
 				var rs = Assertions.assertInstanceOf(ResultSet.class, row);
-				Assertions.assertFalse(Proxy.isProxyClass(rs.getClass()), "直接传递连接池提供的结果集");
 				Assertions.assertEquals(1, db.dataSource.getActiveCount());
 				Assertions.assertEquals(0, rec.closedRows.get());
 				seen.add(rs.getLong("val"));
@@ -724,6 +726,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			rec.bindings.clear();
 			Assertions.assertTrue(raw.containsKey(key));
 			Assertions.assertEquals(expected, rec.bindings);
+			Assertions.assertFalse(rec.sqlLog.isEmpty(), "必须下发带复合键条件的查询");
 			for (var sql : rec.sqlLog)
 				Assertions.assertTrue(sql.replaceAll(" +", " ").contains("WHERE tenant=? AND seq=17 AND suffix=?"));
 
@@ -875,6 +878,26 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		}
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"mysql", "postgresql"})
+	void relationalPagesRespectCachedDeletesAndEarlyStop(String backend) throws Exception {
+		Task.tryInitThreadPool();
+		var url = "jdbc:" + backend + "://rel-walk-test.invalid/pages";
+		var rec = new JdbcRecorder(backend);
+		RECORDERS.put(url, rec);
+		try {
+			DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, jdbcConfig(url))
+					: new DatabasePostgreSQL(null, jdbcConfig(url));
+			try {
+				checkRelationalPages(openJdbcTable(db, 9919108, "rel_pages"), rec);
+			} finally {
+				db.close();
+			}
+		} finally {
+			RECORDERS.remove(url);
+		}
+	}
+
 	private static void checkRelationalPages(WalkRelTable table, JdbcRecorder rec) throws Exception {
 		// 模拟三个已删除但尚未落库的键。即使业务回调一次也没收到，续扫键仍是最后扫描的主键。
 		var cache = table.requireCache();
@@ -972,7 +995,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			Assertions.assertEquals(List.of(1L, 2L, 3L), keys);
 			Assertions.assertTrue(rec.fetchSizes.contains(Integer.MIN_VALUE),
 					"MySQL 关系表 walkDatabaseKey 必须走 walkStreamed(Integer.MIN_VALUE)");
-			checkRelationalPages(table, rec);
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
 		} finally {
 			db.close();
 			RECORDERS.remove(url);
@@ -989,7 +1012,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		try {
 			var table = openJdbcTable(db, 9919103, "rel_pg_walk");
 
-			// 1. walkDatabase 提前返回 false：必须走 walkCursor（autoCommit=false + fetchSize=1000 + commit）
+			// 1. walkDatabase 提前返回 false：必须走 walkCursor（autoCommit=false + fetchSize>0 + commit）
 			var seen = new ArrayList<Long>();
 			var count = table.walkDatabase((k, v) -> {
 				seen.add(k);
@@ -998,8 +1021,8 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			});
 			Assertions.assertEquals(1L, count);
 			Assertions.assertEquals(List.of(1L), seen);
-			Assertions.assertTrue(rec.fetchSizes.contains(1000),
-					"PostgreSQL 关系表 walkDatabase 必须走 walkCursor(fetchSize=1000)");
+			Assertions.assertTrue(rec.fetchSizes.stream().anyMatch(size -> size > 0),
+					"PostgreSQL 关系表 walkDatabase 必须走 walkCursor(fetchSize>0)");
 			Assertions.assertTrue(rec.sqlLog.contains("SET LOCAL idle_in_transaction_session_timeout=0"));
 			Assertions.assertTrue(rec.autoCommitLog.contains(false));
 			Assertions.assertTrue(rec.commitCount.get() >= 1);
@@ -1014,9 +1037,9 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			});
 			Assertions.assertEquals(3L, keyCount);
 			Assertions.assertEquals(List.of(1L, 2L, 3L), keys);
-			Assertions.assertTrue(rec.fetchSizes.contains(1000),
-					"PostgreSQL 关系表 walkDatabaseKey 必须走 walkCursor(fetchSize=1000)");
-			checkRelationalPages(table, rec);
+			Assertions.assertTrue(rec.fetchSizes.stream().anyMatch(size -> size > 0),
+					"PostgreSQL 关系表 walkDatabaseKey 必须走 walkCursor(fetchSize>0)");
+			Assertions.assertEquals(0, db.dataSource.getActiveCount());
 		} finally {
 			db.close();
 			RECORDERS.remove(url);

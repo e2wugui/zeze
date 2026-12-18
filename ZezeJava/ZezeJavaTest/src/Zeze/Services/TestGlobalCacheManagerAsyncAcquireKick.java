@@ -176,7 +176,6 @@ public class TestGlobalCacheManagerAsyncAcquireKick {
 		waitPending(GlobalCacheManagerConst.StateShare, 10_000, "B必须占住申请位");
 		var reduce = clientA.reduces.poll(10, TimeUnit.SECONDS);
 		Assertions.assertNotNull(reduce, "A必须收到Reduce");
-		Thread.sleep(200); // 等B完全park（leaveAndWaitNotify）
 
 		// 3. 模拟守护kick B：此后B的acquire延续阶段重读getUserState()得到null
 		kickSession(SERVER_ID_B);
@@ -201,5 +200,20 @@ public class TestGlobalCacheManagerAsyncAcquireKick {
 		Assertions.assertTrue(acquireC.SendForWait(socketC, 10_000).await(10_000),
 				"C的Acquire必须收到应答（key不能冻结）");
 		Assertions.assertFalse(acquireC.isTimeout(), "修复前申请位泄漏会冻结key，C只能超时");
+		var rc = acquireC.getResultCode();
+		Assertions.assertTrue(rc == 0 || rc == GlobalCacheManagerConst.AcquireModifyFailed,
+				"unexpected acquire response: " + rc);
+		var sessions = GlobalCacheManagerAsyncServer.class.getDeclaredField("sessions");
+		sessions.setAccessible(true);
+		var holderC = ((LongConcurrentHashMap<?>)sessions.get(gcm)).get(SERVER_ID_C);
+		Assertions.assertNotNull(holderC);
+		var acquired = holderC.getClass().getDeclaredField("acquired");
+		acquired.setAccessible(true);
+		var ownership = ((java.util.Map<?, ?>)acquired.get(holderC)).get(KEY);
+		if (rc == 0)
+			Assertions.assertEquals(GlobalCacheManagerConst.StateModify, ownership);
+		else
+			Assertions.assertNull(ownership);
+		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY));
 	}
 }

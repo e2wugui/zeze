@@ -3,7 +3,8 @@ package Zeze.Netty;
 import Zeze.Netty.Mimes;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * NY2-F4回归：MIME扩展名匹配大小写敏感——键全小写，大写扩展名（Windows常见，如LOGO.PNG）
@@ -12,20 +13,15 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestMimes {
 
-	@Test
-	public void testFromFileExtensionCaseInsensitive() {
-		Assertions.assertEquals("image/png", Mimes.fromFileExtension("PNG"));
-		Assertions.assertEquals("image/png", Mimes.fromFileExtension("Png"));
-		Assertions.assertEquals("image/png", Mimes.fromFileExtension("png"), "小写键路径不得回归");
-		Assertions.assertEquals("text/html", Mimes.fromFileExtension("HTML"));
-		Assertions.assertEquals("application/zip", Mimes.fromFileExtension("ZIP"));
+	@ParameterizedTest(name = "{0} -> {1}")
+	@CsvSource({"PNG,image/png", "Png,image/png", "png,image/png", "HTML,text/html", "ZIP,application/zip"})
+	public void testFromFileExtensionCaseInsensitive(String extension, String expected) {
+		Assertions.assertEquals(expected, Mimes.fromFileExtension(extension));
 	}
 
-	@Test
-	public void testFromFileNameCaseInsensitive() {
-		Assertions.assertEquals("image/png", Mimes.fromFileName("LOGO.PNG"));
-		Assertions.assertEquals("image/jpeg", Mimes.fromFileName("dir/Pic.JPEG"));
-		Assertions.assertEquals("text/plain", Mimes.fromFileName("noext"), "无扩展名保持默认");
-		Assertions.assertEquals("text/plain", Mimes.fromFileName("unknown.xyz"), "未知扩展名保持默认");
+	@ParameterizedTest(name = "{0} -> {1}")
+	@CsvSource({"LOGO.PNG,image/png", "dir/Pic.JPEG,image/jpeg", "noext,text/plain", "unknown.xyz,text/plain"})
+	public void testFromFileNameCaseInsensitive(String path, String expected) {
+		Assertions.assertEquals(expected, Mimes.fromFileName(path));
 	}
 }

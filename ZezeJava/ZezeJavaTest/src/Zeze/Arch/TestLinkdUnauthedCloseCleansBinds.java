@@ -34,6 +34,15 @@ public class TestLinkdUnauthedCloseCleansBinds {
 	}
 
 	private static final class StubSocket extends AsyncSocket {
+		final java.util.List<Long> broken = new java.util.ArrayList<>();
+
+		@Override
+		public boolean Send(Zeze.Net.Protocol<?> protocol) {
+			if (protocol instanceof Zeze.Builtin.Provider.LinkBroken event)
+				broken.add(event.Argument.getLinkSid());
+			return true;
+		}
+
 		@Nullable ProviderSession userState;
 
 		StubSocket(@Nullable ProviderSession userState) {
@@ -94,6 +103,7 @@ public class TestLinkdUnauthedCloseCleansBinds {
 
 		s.onClose(providerService); // link在auth完成前关闭
 
+		Assertions.assertTrue(providerSocket.broken.isEmpty());
 		Assertions.assertTrue(s.closed, "早退分支必须置closed（FND7-66）");
 		Assertions.assertNull(s.tryGetProvider(1), "早退分支必须换出binds，不得滞留已登记条目");
 		Assertions.assertFalse(containsModuleLinkSid(providerSession, 1, linkSocket.getSessionId()),
@@ -116,6 +126,7 @@ public class TestLinkdUnauthedCloseCleansBinds {
 
 		s.onClose(providerService);
 
+		Assertions.assertEquals(List.of(linkSocket.getSessionId()), providerSocket.broken);
 		Assertions.assertTrue(s.closed);
 		Assertions.assertNull(s.tryGetProvider(2));
 		Assertions.assertFalse(containsModuleLinkSid(providerSession, 2, linkSocket.getSessionId()),

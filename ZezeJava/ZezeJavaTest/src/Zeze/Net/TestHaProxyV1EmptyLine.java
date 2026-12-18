@@ -19,30 +19,31 @@ public class TestHaProxyV1EmptyLine {
 		return ByteBuffer.Wrap(s.getBytes(StandardCharsets.ISO_8859_1));
 	}
 
-	private static void decodeExpectReject(String line) {
+	private static void decodeExpectReject(String line, String category) {
 		var header = new HaProxyHeader("");
 		var bb = wrap("PROXY " + line + "\r\n");
-		Assertions.assertThrows(RuntimeException.class, () -> header.decodeHeader(bb),
+		var error = Assertions.assertThrowsExactly(RuntimeException.class, () -> header.decodeHeader(bb),
 				"畸形v1行必须解析处断连: " + line);
+		Assertions.assertTrue(error.getMessage().contains(category), error::getMessage);
 	}
 
 	// 空行（8字节攻击串）：修复前红——findV1Line返回""走"等待更多数据"，decodeHeader恒false。
 	@Test
 	public void testEmptyLineRejected() {
-		decodeExpectReject("");
+		decodeExpectReject("", "empty");
 	}
 
 	// 家族行字段缺失（修复前红：静默接受done=true、地址null按直连放行）
 	@Test
 	public void testIncompleteFamilyLineRejected() {
-		decodeExpectReject("TCP4");
-		decodeExpectReject("TCP4 1.2.3.4 5.6.7.8 80");
+		decodeExpectReject("TCP4", "incomplete");
+		decodeExpectReject("TCP4 1.2.3.4 5.6.7.8 80", "incomplete");
 	}
 
 	// 不支持家族的5-token行（对齐v2分支default拒绝）
 	@Test
 	public void testUnsupportedFamilyRejected() {
-		decodeExpectReject("SCTP 1.2.3.4 5.6.7.8 12345 80");
+		decodeExpectReject("SCTP 1.2.3.4 5.6.7.8 12345 80", "unsupported");
 	}
 
 	// 守护：未出现CRLF的部分行继续等待（真实LB连接建立瞬间都经过此状态，不得误杀）。

@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Calendar;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -12,11 +13,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -46,14 +45,9 @@ public class TestDaemonTimer {
 		Task.tryInitThreadPool();
 	}
 
-	@AfterAll
-	public static void tearDown() {
-		// 池由fast套件共享，不在此关闭
-	}
-
 	private static boolean waitUntil(Check cond, long timeoutMs) throws Exception {
-		var deadline = System.currentTimeMillis() + timeoutMs;
-		while (System.currentTimeMillis() < deadline) {
+		long start = System.nanoTime();
+		while (System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(timeoutMs)) {
 			if (cond.check())
 				return true;
 			//noinspection BusyWait
@@ -71,11 +65,14 @@ public class TestDaemonTimer {
 	public void testBodyRunsOffSchedulerAndNeverOverlaps() throws Exception {
 		var runs = new AtomicInteger();
 		var concurrent = new AtomicInteger();
-		var threadName = new AtomicReference<String>("");
+		var scheduled = new ConcurrentLinkedQueue<String>();
+		var peak = new AtomicInteger();
 		var daemon = new DaemonTimer("UnitTest.DaemonTimer.offScheduler", 80, () -> {
-			Assertions.assertEquals(1, concurrent.incrementAndGet(), "守护体不得重叠执行");
+			peak.accumulateAndGet(concurrent.incrementAndGet(), Math::max);
 			try {
-				threadName.set(Thread.currentThread().getName());
+				var name = Thread.currentThread().getName();
+				if (name.contains("Scheduled"))
+					scheduled.add(name);
 				runs.incrementAndGet();
 			} finally {
 				concurrent.decrementAndGet();
@@ -88,8 +85,8 @@ public class TestDaemonTimer {
 			daemon.stop();
 		}
 		// FND7-17钉板：内联形态（守护体直接跑在调度线程）下线程名含ScheduledPool即红
-		Assertions.assertFalse(threadName.get().contains("Scheduled"),
-				"守护体不得在调度线程上执行，实际线程=" + threadName.get());
+		Assertions.assertTrue(scheduled.isEmpty(), () -> "unexpected scheduler threads: " + scheduled);
+		Assertions.assertEquals(1, peak.get(), "守护体不得重叠执行");
 		// 关门钉板：stop返回后计数冻结
 		var frozen = runs.get();
 		Thread.sleep(300); // 80ms周期下若未关门将多跑约3轮
@@ -102,10 +99,12 @@ public class TestDaemonTimer {
 		var bodyEntered = new CountDownLatch(1);
 		var bodyGate = new CountDownLatch(1);
 		var bodyDone = new CountDownLatch(1);
+		var runs = new AtomicInteger();
 		var daemon = new DaemonTimer("UnitTest.DaemonTimer.stopWaits", 80, () -> {
+			runs.incrementAndGet();
 			bodyEntered.countDown();
-			Assertions.assertTrue(bodyGate.await(30, TimeUnit.SECONDS), "测试必须及时放行守护体");
-			bodyDone.countDown();
+			if (bodyGate.await(30, TimeUnit.SECONDS))
+				bodyDone.countDown();
 		});
 		var stopper = Executors.newSingleThreadExecutor(r -> new Thread(r, "UnitTest.DaemonTimer.stop"));
 		try {
@@ -115,8 +114,10 @@ public class TestDaemonTimer {
 
 			Future<?> stopFuture = stopper.submit(() -> {
 				daemon.stop();
+				Assertions.assertEquals(0, bodyDone.getCount(), "stop returned before body completion");
 				return null;
 			});
+			Assertions.assertTrue(waitUntil(daemon::isShutdown, 5_000), "stop 未开始");
 			// FND7-18钉板：守护体被阻塞期间stop必须等待（缺等待形态立即返回，红）
 			try {
 				stopFuture.get(500, TimeUnit.MILLISECONDS);
@@ -129,17 +130,14 @@ public class TestDaemonTimer {
 			Assertions.assertEquals(0, bodyDone.getCount(), "stop返回前守护体必须已跑完本轮");
 			Assertions.assertFalse(daemon.isBusy(), "stop返回后不得在飞");
 
-			// restart钉板：stop后start恢复周期执行
-			var runs = new AtomicInteger();
-			var daemon2 = new DaemonTimer("UnitTest.DaemonTimer.restart", 80, runs::incrementAndGet);
-			daemon2.start();
-			daemon2.stop();
-			daemon2.start();
-			Assertions.assertTrue(waitUntil(() -> runs.get() >= 1, 5_000), "restart后必须恢复周期执行");
-			daemon2.stop();
+			int beforeRestart = runs.get();
+			daemon.start();
+			Assertions.assertTrue(waitUntil(() -> runs.get() > beforeRestart, 5_000), "restart后必须恢复周期执行");
 		} finally {
 			bodyGate.countDown();
+			daemon.stop();
 			stopper.shutdownNow();
+			Assertions.assertTrue(stopper.awaitTermination(5, TimeUnit.SECONDS));
 		}
 	}
 
@@ -148,51 +146,30 @@ public class TestDaemonTimer {
 	public void testStopFromBodySkipsWaiting() throws Exception {
 		// body内自调stop：等自己必等满~125s预算（@Timeout兜底即红），组件须识别并跳过等待
 		var ref = new AtomicReference<@Nullable DaemonTimer>();
-		var stopElapsedMs = new AtomicLong(-1); // -1=未触发；跳过等待后耗时<1ms可能舍入为0，不能用>0判触发
+		var done = new CompletableFuture<Void>();
 		var daemon = new DaemonTimer("UnitTest.DaemonTimer.selfStop", 80, () -> {
-			var begin = System.nanoTime();
-			requireNonNull(ref.get()).stop();
-			stopElapsedMs.set((System.nanoTime() - begin) / 1_000_000);
+			try {
+				requireNonNull(ref.get()).stop();
+				done.complete(null);
+			} catch (Throwable error) {
+				done.completeExceptionally(error);
+			}
 		});
 		ref.set(daemon);
-		daemon.start();
-		Assertions.assertTrue(waitUntil(() -> stopElapsedMs.get() >= 0, 5_000), "首轮必须在5s内触发自stop");
-		Assertions.assertTrue(stopElapsedMs.get() < 10_000,
-				"body内自调stop不得等满预算，实际ms=" + stopElapsedMs.get());
-		Assertions.assertTrue(daemon.isShutdown(), "自stop后必须处于关门状态");
-		Assertions.assertFalse(daemon.isBusy(), "自stop返回后不得显示在飞");
+		try {
+			daemon.start();
+			done.get(5, TimeUnit.SECONDS);
+			Assertions.assertTrue(daemon.isShutdown(), "自stop后必须处于关门状态");
+			Assertions.assertFalse(daemon.isBusy(), "自stop返回后不得显示在飞");
+		} finally {
+			daemon.stop();
+		}
 	}
 
 	@Test
 	@Timeout(40)
 	public void testSetPeriodMsEffectiveOnNextRound() throws Exception {
-		// 周期调整钉板：setPeriodMs后下一次续约生效（已排期pending不重排）。
-		// 假红钉因（test30-3 round12/22=810/890实证）：档距1500/50下，body进入时刻间隔=
-		// 周期+(本轮worker滞后-上轮滞后)，满载滞后差±800ms使正确形态g2∈[50,850]与缺陷
-		// "晚一轮生效"形态g2∈[700,2300]重叠——紧上界断言原理上无法同时零假红+抓缺陷。
-		// 修法=把档距拉到滞后成为小量级（旧4000/新100，40x）：正确g2≈100+Δ≤~900，
-		// 晚一轮g2≈4000+Δ≥~3200，断言取3000居中分离。g1是下界断言，滞后只会推大间隔，天然假红安全：
-		//   g1=第2→3轮：旧pending保留——若setPeriodMs错误地立即重排pending，g1塌缩到~100ms档
-		//   g2=第3→4轮、g3=第4→5轮：新周期必须已在第3轮收尾续约时生效——永不生效/晚一轮则留4000ms档
-		var times = new ConcurrentLinkedQueue<Long>();
-		var daemon = new DaemonTimer("UnitTest.DaemonTimer.setPeriod", 4000,
-				() -> times.add(System.currentTimeMillis()));
-		try {
-			daemon.start();
-			Assertions.assertTrue(waitUntil(() -> times.size() >= 2, 11_000), "4000ms周期必须在11s内到达2轮");
-			daemon.setPeriodMs(100);
-			// 永不生效形态4×4000=16s才到5轮，预算须覆盖让断言（而非等待）裁决
-			Assertions.assertTrue(waitUntil(() -> times.size() >= 5, 21_000), "调小周期后必须到达5轮");
-			var t = times.toArray(new Long[0]);
-			var g1 = t[2] - t[1];
-			var g2 = t[3] - t[2];
-			var g3 = t[4] - t[3];
-			Assertions.assertTrue(g1 >= 2_500, "已排期pending不得被立即重排，第2→3轮间隔ms=" + g1);
-			Assertions.assertTrue(g2 <= 3_000, "新周期必须于下一次续约生效，第3→4轮间隔ms=" + g2);
-			Assertions.assertTrue(g3 <= 3_000, "新周期必须持续生效，第4→5轮间隔ms=" + g3);
-		} finally {
-			daemon.stop();
-		}
+		TestDaemonTimerRoundLifecycle.runIsolated("period");
 	}
 
 	@Test
@@ -224,10 +201,14 @@ public class TestDaemonTimer {
 		// 违约关门钉板：供应商返回<=0即关门终止（scheduleNow的<=0会即时触发成busy环）
 		var badRuns = new AtomicInteger();
 		var bad = new DaemonTimer("UnitTest.DaemonTimer.nextDelayBad", () -> 0, 0, badRuns::incrementAndGet);
-		bad.start();
-		Assertions.assertTrue(waitUntil(bad::isShutdown, 1_000), "违约供应商必须关门");
-		Thread.sleep(200);
-		Assertions.assertEquals(0, badRuns.get(), "关门后不得有轮次执行");
+		try {
+			bad.start();
+			Assertions.assertTrue(waitUntil(bad::isShutdown, 1_000), "违约供应商必须关门");
+			Thread.sleep(200);
+			Assertions.assertEquals(0, badRuns.get(), "关门后不得有轮次执行");
+		} finally {
+			bad.stop();
+		}
 	}
 
 	@Test
@@ -243,13 +224,17 @@ public class TestDaemonTimer {
 						return 50;
 					throw new IllegalStateException("UnitTest nextDelayMs supplier boom");
 				}, 0, runs::incrementAndGet);
-		daemon.start();
-		Assertions.assertTrue(waitUntil(() -> runs.get() >= 1, 5_000), "首轮50ms后必须执行");
-		Assertions.assertTrue(waitUntil(daemon::isShutdown, 5_000),
-				"供应商抛异常必须关门（修复前僵尸：isShutdown恒false且链已断）");
-		Assertions.assertEquals(1, runs.get(), "违约后计数冻结在首轮");
-		Thread.sleep(300);
-		Assertions.assertEquals(1, runs.get(), "关门后不得再有轮次执行");
+		try {
+			daemon.start();
+			Assertions.assertTrue(waitUntil(() -> runs.get() >= 1, 5_000), "首轮50ms后必须执行");
+			Assertions.assertTrue(waitUntil(daemon::isShutdown, 5_000),
+					"供应商抛异常必须关门（修复前僵尸：isShutdown恒false且链已断）");
+			Assertions.assertEquals(1, runs.get(), "违约后计数冻结在首轮");
+			Thread.sleep(300);
+			Assertions.assertEquals(1, runs.get(), "关门后不得再有轮次执行");
+		} finally {
+			daemon.stop();
+		}
 	}
 
 	@Test
@@ -258,7 +243,7 @@ public class TestDaemonTimer {
 		// delayUntilNextDaily钳制钉板（Token.cleanTokenMapTableDaemon的延迟来源）：
 		// 求值落在锚点毫秒（或内部before()与结尾两次取时刻跨过锚点）时旧实现算出0/负数，
 		// 会被DaemonTimer供应商模式定性为违约关门。锚点毫秒无法廉价确定性命中，密集采样
-		// 可达锚点断言恒>=1；上限=次日同刻+1分钟（当前分钟锚点已过即排明天）。
+		// 可达锚点断言恒>=1；日历日长度会随夏令时变化。
 		var cal = Calendar.getInstance();
 		int curH = cal.get(Calendar.HOUR_OF_DAY);
 		int curM = cal.get(Calendar.MINUTE);
@@ -266,13 +251,15 @@ public class TestDaemonTimer {
 		int nextH = cal.get(Calendar.HOUR_OF_DAY);
 		int nextM = cal.get(Calendar.MINUTE);
 		var anchors = new int[][] {{curH, curM}, {nextH, nextM}, {3, 14}, {23, 59}};
-		var deadline = System.currentTimeMillis() + 200;
-		while (System.currentTimeMillis() < deadline) {
+		var tomorrow = (Calendar)cal.clone();
+		tomorrow.add(Calendar.DAY_OF_MONTH, 1);
+		long upper = Math.max(TimeUnit.DAYS.toMillis(1), tomorrow.getTimeInMillis() - cal.getTimeInMillis()) + 60_000;
+		for (int round = 0; round < 100; round++) {
 			for (var anchor : anchors) {
 				var delay = Task.delayUntilNextDaily(anchor[0], anchor[1]);
 				Assertions.assertTrue(delay >= 1, "delay必须>=1ms，anchor=" + anchor[0] + ":" + anchor[1]
 						+ "，实际=" + delay);
-				Assertions.assertTrue(delay <= 24 * 3600_000L + 60_000,
+				Assertions.assertTrue(delay <= upper,
 						"delay不得超过次日同刻+1分钟，实际=" + delay);
 			}
 		}
@@ -292,30 +279,36 @@ public class TestDaemonTimer {
 				laterRounds.incrementAndGet();
 				return;
 			}
-			while (!release.get())
+			while (!release.get()) {
+				Thread.interrupted(); // 看门狗中断后继续停驻，避免空转
 				LockSupport.parkNanos(50_000_000);
+			}
 			escapeDone.set(true);
 		});
-		daemon.start();
-		// round27假红钉因：isBusy()含"已派发未进入body"（fire在调度线程置inFlight后才派发worker池），
-		// 该形态下stop的awaitIdle被runBody入口的迟到轮作废逻辑立即唤醒（设计行为），stopElapsed>=5000必假红。
-		// 等待点绑定body自己的进入信号（escaped CAS）：逃逸轮已park在body内，stop的限时预算才有对象可等。
-		Assertions.assertTrue(waitUntil(escaped::get, 5_000), "逃逸轮必须已进入body（park中）");
+		try {
+			daemon.start();
+			// round27假红钉因：isBusy()含"已派发未进入body"（fire在调度线程置inFlight后才派发worker池），
+			// 该形态下stop的awaitIdle被runBody入口的迟到轮作废逻辑立即唤醒（设计行为），stopElapsed>=5000必假红。
+			// 等待点绑定body自己的进入信号（escaped CAS）：逃逸轮已park在body内，stop的限时预算才有对象可等。
+			Assertions.assertTrue(waitUntil(escaped::get, 5_000), "逃逸轮必须已进入body（park中）");
 
-		var begin = System.currentTimeMillis();
-		daemon.stop(); // 预算5300ms < 逃逸轮等待时长：超时告警返回
-		var stopElapsed = System.currentTimeMillis() - begin;
-		Assertions.assertTrue(stopElapsed >= 5_000, "stop必须等满预算才返回，实际ms=" + stopElapsed);
-		Assertions.assertFalse(escapeDone.get(), "预算耗尽时逃逸轮必须仍在跑（stop先行返回）");
-		Assertions.assertTrue(daemon.isShutdown(), "stop后关门");
-		Assertions.assertFalse(daemon.isBusy(), "stop已摘走在飞标志（逃逸轮不占链）");
+			var begin = System.nanoTime();
+			daemon.stop(); // 预算5300ms < 逃逸轮等待时长：超时告警返回
+			var stopElapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin);
+			Assertions.assertTrue(stopElapsed >= 5_000, "stop必须等满预算才返回，实际ms=" + stopElapsed);
+			Assertions.assertFalse(escapeDone.get(), "预算耗尽时逃逸轮必须仍在跑（stop先行返回）");
+			Assertions.assertTrue(daemon.isShutdown(), "stop后关门");
+			Assertions.assertFalse(daemon.isBusy(), "stop已摘走在飞标志（逃逸轮不占链）");
 
-		release.set(true); // 放行逃逸轮
-		Assertions.assertTrue(waitUntil(escapeDone::get, 5_000), "放行后逃逸轮必须跑完");
-		Assertions.assertEquals(0, laterRounds.get(), "逃逸轮收尾不得续约新轮（已关门）");
+			release.set(true); // 放行逃逸轮
+			Assertions.assertTrue(waitUntil(escapeDone::get, 5_000), "放行后逃逸轮必须跑完");
+			Assertions.assertEquals(0, laterRounds.get(), "逃逸轮收尾不得续约新轮（已关门）");
 
-		daemon.start(); // restart钉板：逃逸轮曾占用worker线程，新链不得被它拖累
-		Assertions.assertTrue(waitUntil(() -> laterRounds.get() >= 1, 5_000), "restart后新轮必须正常触发");
-		daemon.stop();
+			daemon.start(); // restart钉板：逃逸轮曾占用worker线程，新链不得被它拖累
+			Assertions.assertTrue(waitUntil(() -> laterRounds.get() >= 1, 5_000), "restart后新轮必须正常触发");
+		} finally {
+			release.set(true);
+			daemon.stop();
+		}
 	}
 }

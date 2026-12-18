@@ -2,38 +2,54 @@ package Zeze.Util;
 
 import harness.Fast;
 import java.util.concurrent.locks.ReentrantLock;
-import Zeze.Util.FastLock;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestFastLock {
 	@Test
-	public void testFastLock() throws InterruptedException {
-		final int THREAD_COUNT = 20;
-		final int LOOP_COUNT = 10_000;
-
+	public void testFastLock() throws Exception {
+		final int threadCount = 20;
+		final int loops = 10_000;
 		var lock = new FastLock();
 		var value = new int[1];
-		var ts = new Thread[THREAD_COUNT];
-		for (int i = 0; i < THREAD_COUNT; i++) {
-			(ts[i] = new Thread(() -> {
-				for (int j = 0; j < LOOP_COUNT; j++) {
-					lock.lock();
-					try {
-						var v = value[0];
-						Thread.yield();
-						value[0] = v + 1;
-					} finally {
-						lock.unlock();
+		var active = new java.util.concurrent.atomic.AtomicInteger();
+		var ready = new java.util.concurrent.CountDownLatch(threadCount);
+		var start = new java.util.concurrent.CountDownLatch(1);
+		var pool = java.util.concurrent.Executors.newFixedThreadPool(threadCount, Thread.ofPlatform().daemon().factory());
+		var jobs = new java.util.concurrent.Future<?>[threadCount];
+		try {
+			for (int i = 0; i < threadCount; i++) {
+				jobs[i] = pool.submit(() -> {
+					ready.countDown();
+					start.await();
+					for (int j = 0; j < loops; j++) {
+						lock.lock();
+						try {
+							Assertions.assertEquals(1, active.incrementAndGet(), "overlapping owners");
+							int v = value[0];
+							Thread.yield();
+							value[0] = v + 1;
+						} finally {
+							active.decrementAndGet();
+							lock.unlock();
+						}
 					}
-				}
-			}, "testFastLockThread-" + i)).start();
+					return null;
+				});
+			}
+			Assertions.assertTrue(ready.await(5, TimeUnit.SECONDS));
+			start.countDown();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+			for (var job : jobs)
+				job.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+			Assertions.assertEquals(threadCount * loops, value[0]);
+		} finally {
+			start.countDown();
+			pool.shutdownNow();
+			Assertions.assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
 		}
-		for (var t : ts)
-			t.join();
-		Assertions.assertEquals(THREAD_COUNT * LOOP_COUNT, value[0]);
-		System.out.println("testFastLock OK");
 	}
 
 	public static void main(String[] args) throws InterruptedException {

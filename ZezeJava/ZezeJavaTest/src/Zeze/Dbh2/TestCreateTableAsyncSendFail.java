@@ -27,14 +27,17 @@ public class TestCreateTableAsyncSendFail {
 		Task.tryInitThreadPool();
 		// 不start：无任何连接，GetSocket()==null，Send必返回false。
 		var agent = new MasterAgent(new Config());
+		var calls = new AtomicInteger();
 		var called = new CountDownLatch(1);
 		var rcBox = new AtomicInteger(Integer.MIN_VALUE);
 		agent.createTableAsync("db1", "t1", (rc, isNew, table) -> {
+			calls.incrementAndGet();
 			rcBox.set(rc);
 			called.countDown();
 		});
 		Assertions.assertTrue(called.await(2, TimeUnit.SECONDS),
 				"Send失败（无master连接）必须显式回调失败码——bug时回调永不触发，waitReady永久挂起");
+		Assertions.assertEquals(1, calls.get(), "send failure callback count");
 		Assertions.assertEquals(MasterAgent.eTooFewManager, rcBox.get(),
 				"失败码必须是白名单内的暂时性码（走createTableWithRetry重试+预算）");
 	}

@@ -16,16 +16,12 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestStrParseLongSizeUnitTail {
 
-	@Test
-	public void testTrailingGarbageRejected() {
-		Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize("1e3"),
-				"科学计数法意图不得按1E静默接受");
-		Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize("10Mx"));
-		Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize("1k2"));
-		Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize("10MM"));
-		Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize("1G2K"));
-		Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize("64KB"),
-				"KB双字母单位不支持（本方法单位为单字符），不得按64K静默接受");
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"1e3,1e", "10Mx,10M", "1k2,1k", "10MM,10M", "1G2K,1G", "64KB,64K"})
+	public void testTrailingGarbageRejected(String input, String prefix) {
+		var error = Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize(input));
+		if (input.equals("64KB") || input.equals("10Mx"))
+			Assertions.assertTrue(error.getMessage().contains("'" + prefix + "'"), error::getMessage);
 	}
 
 	@Test
@@ -39,17 +35,5 @@ public class TestStrParseLongSizeUnitTail {
 		Assertions.assertEquals(16L << 10, Str.parseLongSize(" 16K "), "首尾空白已trim");
 		Assertions.assertEquals(Long.MAX_VALUE, Str.parseLongSize("max"));
 		Assertions.assertEquals(-1, Str.parseLongSize(null));
-	}
-
-	@Test
-	public void testErrorMessageHintsSingleLetterUnit() {
-		// R3-U2（B）：用户既有部署配置里的双字母单位习惯（redis的100mb、SI的64KB）从静默
-		// 按单字符接受变为启动fail-fast——异常消息必须自带等效合法写法，迁移零思考成本。
-		var ex = Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize("64KB"));
-		Assertions.assertTrue(ex.getMessage().contains("'64K'"),
-				() -> "异常消息应提示等效单字符单位写法'64K'，实际: " + ex.getMessage());
-		var ex2 = Assertions.assertThrows(NumberFormatException.class, () -> Str.parseLongSize("10Mx"));
-		Assertions.assertTrue(ex2.getMessage().contains("'10M'"),
-				() -> "异常消息应提示等效单字符单位写法'10M'，实际: " + ex2.getMessage());
 	}
 }

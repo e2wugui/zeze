@@ -26,12 +26,30 @@ public class TestProxyAgentRemoveAgent {
 				""";
 		var proxyAgent = new ProxyAgent(1000);
 		try {
+			// ProxyAgent 没有路由查询接口，直接检查分派时使用的映射及身份。
+			var field = ProxyAgent.class.getDeclaredField("agents");
+			field.setAccessible(true);
+			var routes = (java.util.Map<?, ?>)field.get(proxyAgent);
+			var names = RaftConfig.loadFromString(raftConfigString).getNodes().keySet();
+			org.junit.jupiter.api.Assertions.assertEquals(2, names.size());
 			var agent1 = new Agent("testProxyAgentRemove.1",
 					RaftConfig.loadFromString(raftConfigString), null, proxyAgent);
-			agent1.stop(); // 注销后，才能用同一raft配置重建agent
+			try {
+				for (var name : names)
+					org.junit.jupiter.api.Assertions.assertSame(agent1, routes.get(name));
+			} finally {
+				agent1.stop();
+			}
+			org.junit.jupiter.api.Assertions.assertTrue(routes.isEmpty());
 			var agent2 = new Agent("testProxyAgentRemove.2",
 					RaftConfig.loadFromString(raftConfigString), null, proxyAgent);
-			agent2.stop();
+			try {
+				for (var name : names)
+					org.junit.jupiter.api.Assertions.assertSame(agent2, routes.get(name));
+			} finally {
+				agent2.stop();
+			}
+			org.junit.jupiter.api.Assertions.assertTrue(routes.isEmpty());
 		} finally {
 			proxyAgent.stop();
 		}

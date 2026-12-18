@@ -37,8 +37,16 @@ public class TestJsonTypedValuesAndPersistence {
 		assertEquals(List.of(true), new JsonReader().buf("[true]").parseArray(null, Boolean.class));
 		assertEquals(List.of(true, false),
 				new JsonReader().buf("[true/**/,false// end\n]").parseArray(null, Boolean.class));
+	}
+
+	@Test
+	public void booleanMapKeysKeepTheirValues() throws Exception {
 		assertEquals(Map.of(true, 1, false, 2), requireNonNull(new JsonReader().buf("{values:{true:1,false:2}}")
 				.parse(BooleanKeys.class)).values);
+	}
+
+	@Test
+	public void untypedObjectsPreserveMixedValues() throws Exception {
 		assertEquals(Arrays.asList(true, null, false, 3, "x", Map.of("k", 1), List.of(2, 3)),
 				new JsonReader().buf("[true,null,false,3,\"x\",{k:1},[2,3]]")
 						.parseArray(null, Object.class));

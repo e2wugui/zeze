@@ -41,10 +41,14 @@ public class TestByteBufferNioHashCode {
 
 	@Test
 	public void testDifferentContentStillDiffers() {
-		Assertions.assertNotEquals(
-				ByteBuffer.Wrap(new byte[]{1, 2, 3}).hashCode(),
-				NioByteBuffer.Wrap(new byte[]{1, 2, 4}).hashCode(),
-				"不同内容哈希应不同（抽查）");
+		var heap = ByteBuffer.Wrap(new byte[]{1, 2, 3});
+		var nio = NioByteBuffer.Wrap(new byte[]{1, 2, 4});
+		Assertions.assertNotEquals(heap, nio);
+		Assertions.assertNotEquals(nio, heap);
+		var set = new HashSet<Object>();
+		set.add(heap);
+		set.add(nio);
+		Assertions.assertEquals(2, set.size());
 	}
 
 	@Test

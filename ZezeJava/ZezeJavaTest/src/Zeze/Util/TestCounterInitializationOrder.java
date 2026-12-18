@@ -72,6 +72,7 @@ public class TestCounterInitializationOrder {
 
 	public static void main(String[] args) throws Exception {
 		if (args[0].equals("concurrent")) {
+			var ready = new CountDownLatch(2);
 			var start = new CountDownLatch(1);
 			var failure = new AtomicReference<@Nullable Throwable>();
 			var threads = new Thread[2];
@@ -80,6 +81,7 @@ public class TestCounterInitializationOrder {
 				var name = names[i];
 				threads[i] = Thread.ofPlatform().daemon().start(() -> {
 					try {
+						ready.countDown();
 						start.await();
 						Class.forName(name);
 					} catch (Throwable e) {
@@ -87,6 +89,7 @@ public class TestCounterInitializationOrder {
 					}
 				});
 			}
+			assertTrue(ready.await(5, TimeUnit.SECONDS), "both initializers must be ready");
 			start.countDown();
 			for (var thread : threads) {
 				thread.join(5000);

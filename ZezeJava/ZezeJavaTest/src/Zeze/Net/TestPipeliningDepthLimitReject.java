@@ -4,7 +4,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
@@ -31,6 +31,15 @@ public class TestPipeliningDepthLimitReject {
 	public static final class TestServer extends HttpServer {
 		public final ConcurrentLinkedQueue<HttpExchange> created = new ConcurrentLinkedQueue<>();
 
+		void drainHandlers() throws Exception {
+			// 在同一 ChannelId 队列尾部提交屏障，确认此前所有已派发的处理器都已返回。
+			var drained = new java.util.concurrent.CountDownLatch(1);
+			var first = java.util.Objects.requireNonNull(created.peek());
+			Zeze.Util.TaskSpec.ofAction(drained::countDown)
+					.executeOneByOne(first.context().channel().id(), task11Executor);
+			Assertions.assertTrue(drained.await(10, TimeUnit.SECONDS));
+		}
+
 		@Override
 		public HttpExchange createHttpExchange(ChannelHandlerContext context) {
 			var x = new HttpExchange(this, context);
@@ -54,9 +63,9 @@ public class TestPipeliningDepthLimitReject {
 		Task.tryInitThreadPool();
 		var netty = new Netty(1);
 		var server = new TestServer();
-		var handled = new AtomicInteger();
+		var handled = new ConcurrentLinkedQueue<HttpExchange>();
 		server.addHandler("/hang", 0, TransactionLevel.None, DispatchMode.Normal, x -> {
-			handled.incrementAndGet();
+			handled.add(x);
 			x.detach(); // 挂住不响应：前128个保持登记在途
 		});
 		try {
@@ -78,10 +87,9 @@ public class TestPipeliningDepthLimitReject {
 				});
 			}
 			// 前128个handler照常执行（在途请求不被误伤）；被拒的第129个不得派发handler
-			await("first 128 handlers ran", 10_000, () -> handled.get() >= 128);
-			//noinspection BusyWait
-			Thread.sleep(300);
-			Assertions.assertEquals(128, handled.get(), "rejected request must not dispatch handler");
+			server.drainHandlers();
+			Assertions.assertEquals(server.created.stream().limit(128).toList(), java.util.List.copyOf(handled),
+					"仅前128个请求应依次执行，超限请求不得派发");
 			// 善后：129个exchange（128在途+被拒的1个）全部终结，且无任何exchange残留retain的request
 			Assertions.assertEquals(129, server.created.size());
 			await("all exchanges closed", 10_000,

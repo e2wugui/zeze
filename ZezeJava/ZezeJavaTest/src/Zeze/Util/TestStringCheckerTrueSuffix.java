@@ -59,6 +59,8 @@ public class TestStringCheckerTrueSuffix {
 	@Test
 	public void testInfixWord() throws IOException {
 		var c = of("abc", "b");
+		Assertions.assertTrue(c.contains("ab"));
+		Assertions.assertEquals("a*", c.replace("ab", '*'));
 		Assertions.assertTrue(c.contains("abc"));
 		Assertions.assertEquals("***", c.replace("abc", '*'));
 	}

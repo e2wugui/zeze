@@ -103,7 +103,8 @@ public class TestStreamingDeltaApply {
 				{0x10, 1, 0x03, 0, 0}, // 业务字段号重复
 		}) {
 			for (var in : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)})
-				assertThrows(RuntimeException.class, () -> new BSimple().applyDelta(in));
+				assertThrows(IllegalStateException.class, () -> new BSimple().applyDelta(in),
+						() -> java.util.HexFormat.of().formatHex(bytes) + " at " + in.getReadIndex());
 		}
 	}
 

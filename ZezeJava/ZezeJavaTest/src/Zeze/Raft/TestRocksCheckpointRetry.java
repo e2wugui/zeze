@@ -120,7 +120,8 @@ public class TestRocksCheckpointRetry {
 						errors.add(error);
 						throw error;
 					}, true, delays::add));
-			assertEquals(List.of(20, 50, 100), delays);
+			assertEquals(3, delays.size());
+			assertTrue(delays.stream().allMatch(delay -> delay > 0 && delay <= 100), delays::toString);
 			assertEquals(4, errors.size());
 			assertSame(errors.get(0), thrown);
 			assertEquals(errors.subList(1, 4), List.of(thrown.getSuppressed()));

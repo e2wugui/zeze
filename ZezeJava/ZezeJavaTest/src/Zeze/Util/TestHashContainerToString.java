@@ -35,17 +35,7 @@ public class TestHashContainerToString {
 		map.clear();
 		for (int i = 0; i < 20; i++)
 			map.put((char)('A' + i), i);
-		String exact20 = map.toString();
-		assertFalse(exact20.contains(",..."), exact20);
-		assertFalse(exact20.startsWith("{,"), exact20);
-		assertEquals(20, exact20.substring(1, exact20.length() - 1).split(",").length);
-
-		// 超过 20 个条目：输出前 20 条并以 ",...}" 结尾
-		map.put('Z', 20);
-		String over20 = map.toString();
-		assertTrue(over20.endsWith(",...}"), over20);
-		assertFalse(over20.startsWith("{,"), over20);
-		assertEquals(21, over20.substring(1, over20.length() - 1).split(",").length);
+		assertTruncation(map, () -> map.put('Z', 20));
 	}
 
 	@Test
@@ -59,6 +49,7 @@ public class TestHashContainerToString {
 			String candidate = new String("item-" + attempt);
 			set.clear();
 			set.add(candidate);
+			assertEquals("{" + candidate + "}", set.toString());
 			@Nullable Object[] kt = ((IdentityHashSet<?>)set).getKeyTable();
 			for (int i = 20; i < kt.length; i++) {
 				if (kt[i] == candidate) {
@@ -74,14 +65,18 @@ public class TestHashContainerToString {
 		set.clear();
 		for (int i = 0; i < 20; i++)
 			set.add(new String("e" + i));
-		String exact20 = set.toString();
+		assertTruncation(set, () -> set.add(new String("e20")));
+	}
+
+	private static void assertTruncation(Object container, Runnable addOne) {
+		String exact20 = container.toString();
 		assertFalse(exact20.contains(",..."), exact20);
 		assertFalse(exact20.startsWith("{,"), exact20);
 		assertEquals(20, exact20.substring(1, exact20.length() - 1).split(",").length);
 
 		// 超过 20 个元素：输出前 20 个并以 ",...}" 结尾
-		set.add(new String("e20"));
-		String over20 = set.toString();
+		addOne.run();
+		String over20 = container.toString();
 		assertTrue(over20.endsWith(",...}"), over20);
 		assertFalse(over20.startsWith("{,"), over20);
 		assertEquals(21, over20.substring(1, over20.length() - 1).split(",").length);

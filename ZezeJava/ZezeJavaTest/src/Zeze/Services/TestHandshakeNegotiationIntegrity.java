@@ -61,7 +61,17 @@ public class TestHandshakeNegotiationIntegrity {
 		sconf.getHandshakeOptions().setEncryptType(Constant.eEncryptTypeRsaAes);
 		conf.getServiceConfMap().put("TestHsDowngradeServer", sconf);
 
-		var server = new HandshakeServer("TestHsDowngradeServer", conf);
+		var rejected = new java.util.concurrent.CompletableFuture<Throwable>();
+		var server = new HandshakeServer("TestHsDowngradeServer", conf) {
+			@Override
+			public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
+				super.OnSocketClose(so, e);
+				if (so.isHandshakeDone())
+					rejected.completeExceptionally(new AssertionError("握手不应成功"));
+				else
+					rejected.complete(e);
+			}
+		};
 		try {
 			var port = listenPort(server);
 
@@ -94,18 +104,9 @@ public class TestHandshakeNegotiationIntegrity {
 				attacker.newClientSocket("127.0.0.1", port, null, null);
 				var cause = closed.get(5, TimeUnit.SECONDS); // 修复前连接静置不会被关，5秒超时使测试失败
 				Assertions.assertNotNull(cause);
-				// 服务端的 encryptType mismatch ISE 只留在服务端日志/OnSocketClose，不会随线路
-				// 传播——客户端可观测的拒绝行为就是连接被关闭（cause=inputClosed/EOF 等）。
-				// 客户端已观察到关闭后，服务端socketMap条目清除（realClose/dispose）在IO线程异步
-				// 追赶——排空等待（单调递减方向，无瞬态错过），预算30s对齐全量套件满载判例
-				// （R2-N：TestHandshakeDoneErrorClose同型加固，原50×100ms=5s在全量负载下不够）。
-				var deadline = System.currentTimeMillis() + 30_000;
-				while (server.getSocketCount() > 0) {
-					Assertions.assertTrue(System.currentTimeMillis() < deadline,
-							"timeout waiting server socketMap drain");
-					//noinspection BusyWait
-					Thread.sleep(100);
-				}
+				var rejection = rejected.get(5, TimeUnit.SECONDS);
+				Assertions.assertInstanceOf(IllegalStateException.class, rejection);
+				Assertions.assertTrue(chainMessage(rejection).contains("encryptType mismatch"), rejection::toString);
 				Assertions.assertEquals(0, server.getSocketCount());
 			} finally {
 				attacker.stop();

@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.SplittableRandom;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.GenericBean;
 import Zeze.Util.Benchmark;
@@ -45,7 +45,7 @@ public class TestBigInt {
 	@Test
 
 	public void testOrder() {
-		var rand = ThreadLocalRandom.current();
+		var rand = new SplittableRandom(0x128);
 		var id1 = new Id128();
 		var id2 = new Id128();
 		var bb1 = ByteBuffer.Allocate(24);
@@ -62,7 +62,7 @@ public class TestBigInt {
 						String.format("%016X_%016X, %016X_%016X",
 								id1.getHigh(), id1.getLow(), id2.getHigh(), id2.getLow()),
 						bb1, bb2, id1.compareTo(id2), bb1.compareTo(bb2));
-				fail();
+				fail("seed=0x128 iteration=" + i);
 			}
 			assertEquals(id1, Id128.readFrom(bb1));
 		}

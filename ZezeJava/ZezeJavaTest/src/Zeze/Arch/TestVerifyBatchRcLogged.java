@@ -71,10 +71,11 @@ public class TestVerifyBatchRcLogged extends AppBase {
 			}
 		}
 
-		boolean hasErrorContaining(String fragment) {
+		boolean hasErrorContaining(String... fragments) {
 			synchronized (events) {
 				return events.stream().anyMatch(e ->
-						e.getLevel() == Level.ERROR && e.getMessage().getFormattedMessage().contains(fragment));
+						e.getLevel() == Level.ERROR && java.util.Arrays.stream(fragments)
+								.allMatch(e.getMessage().getFormattedMessage()::contains));
 			}
 		}
 	}
@@ -133,9 +134,7 @@ public class TestVerifyBatchRcLogged extends AppBase {
 
 		assertTrue(requireNonNull(appender).hasErrorContaining("tryRemoveLocal fail. account=" + ACCOUNT),
 				"批内单账号error必须存在（正控：日志捕获通路）");
-		assertTrue(appender.hasErrorContaining("verifyLocal batch failed"),
-				"批级失败必须记error（FND7-32：返回码被丢弃，失败批次静默清空不可观测）");
-		assertTrue(appender.hasErrorContaining("rc=7"),
+		assertTrue(appender.hasErrorContaining("verifyLocal batch failed", "rc=7"),
 				"批级error必须携带返回码（含批大小与rc）");
 	}
 

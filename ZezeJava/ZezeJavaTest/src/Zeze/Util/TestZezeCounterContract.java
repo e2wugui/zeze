@@ -8,6 +8,8 @@ import Zeze.Util.PerfCounter;
 import Zeze.Util.PrometheusCounter;
 import Zeze.Util.ZezeCounter;
 import io.prometheus.metrics.model.registry.PrometheusRegistry;
+import io.prometheus.metrics.model.snapshots.CounterSnapshot;
+import io.prometheus.metrics.model.snapshots.HistogramSnapshot;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -108,16 +110,24 @@ public class TestZezeCounterContract {
 		Assertions.assertTrue(scrape.contains("protocol_dispatch_seconds"), "dispatch metric");
 
 		// result_code基数封顶：procedure_completed的标签值应包含other且不超过20+1个
-		var otherSeen = false;
+		var codes = new java.util.HashMap<String, Double>();
+		double total = 0;
 		for (var snapshot : PrometheusRegistry.defaultRegistry.scrape()) {
-			if (!snapshot.getMetadata().getName().equals("procedure_completed"))
+			if (!(snapshot instanceof CounterSnapshot counter))
 				continue;
-			for (var dp : snapshot.getDataPoints()) {
-				if ("other".equals(dp.getLabels().get("result_code")))
-					otherSeen = true;
+			var name = counter.getMetadata().getName();
+			for (var point : counter.getDataPoints()) {
+				if (name.equals(counterName))
+					total += point.getValue();
+				if (name.equals("procedure_completed") && "ContractCapProc".equals(point.getLabels().get("procedure")))
+					codes.put(point.getLabels().get("result_code"), point.getValue());
 			}
 		}
-		Assertions.assertTrue(otherSeen, "result code capped to other");
+		Assertions.assertEquals(42.0, total);
+		Assertions.assertEquals(21, codes.size());
+		Assertions.assertEquals(10.0, codes.get("other"));
+		for (int i = 0; i < 20; i++)
+			Assertions.assertEquals(1.0, codes.get(Integer.toString(1000 + i)));
 	}
 
 	@Test
@@ -136,14 +146,29 @@ public class TestZezeCounterContract {
 	 */
 	@Test
 	public void testGetRunTimeObserverLabeledForm() {
+		var first = observations("Contract.Sanitize.Key");
+		var second = observations("Contract-Sanitize-Key");
 		var o1 = prometheus.getRunTimeObserver("Contract.Sanitize.Key");
 		var o2 = prometheus.getRunTimeObserver("Contract-Sanitize-Key"); // 历史碰撞对
 		var o3 = prometheus.getRunTimeObserver(TestZezeCounterContract.class.getName()); // 类名由调用方解析
-		Assertions.assertSame(o1, prometheus.getRunTimeObserver("Contract.Sanitize.Key"), "同 key 幂等");
-		Assertions.assertNotSame(o1, o2, "不同 key 各自独立 label 值");
 		o1.observe(1_000_000);
 		o2.observe(2_000_000);
-		o3.observe(3_000_000); // 三键都不抛即通过
+		o3.observe(3_000_000);
+		prometheus.getRunTimeObserver("Contract.Sanitize.Key").observe(4_000_000);
+		Assertions.assertEquals(first + 2, observations("Contract.Sanitize.Key"));
+		Assertions.assertEquals(second + 1, observations("Contract-Sanitize-Key"));
+	}
+
+	private static long observations(String task) {
+		for (var snapshot : PrometheusRegistry.defaultRegistry.scrape()) {
+			if (snapshot instanceof HistogramSnapshot histogram && histogram.getMetadata().getName().equals("task_duration_seconds")) {
+				for (var point : histogram.getDataPoints()) {
+					if (task.equals(point.getLabels().get("task")))
+						return point.getCount();
+				}
+			}
+		}
+		return 0;
 	}
 
 	@Test

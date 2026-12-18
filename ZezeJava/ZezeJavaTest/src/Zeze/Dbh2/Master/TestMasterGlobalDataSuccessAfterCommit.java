@@ -1,7 +1,10 @@
 package Zeze.Dbh2.Master;
 
 import harness.Extra;
-import java.io.File;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
+import Zeze.Util.RocksDatabase;
+import static org.mockito.Mockito.*;
 import Zeze.Builtin.Dbh2.Master.BClearInUse;
 import Zeze.Builtin.Dbh2.Master.BGetDataWithVersion;
 import Zeze.Builtin.Dbh2.Master.BSaveDataWithSameVersion;
@@ -12,7 +15,6 @@ import Zeze.Builtin.Dbh2.Master.SaveDataWithSameVersion;
 import Zeze.Builtin.Dbh2.Master.SetInUse;
 import Zeze.IModule;
 import Zeze.Net.Binary;
-import Zeze.Raft.LogSequence;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -21,19 +23,46 @@ import org.junit.jupiter.api.Test;
  * FND19 GA-C06回归：SetInUse/ClearInUse/SaveDataWithSameVersion的eSuccess必须在
  * trans.commit()之后置位（预置在前时commit抛出会让finally向客户端发送假成功，
  * 破坏CAS与单实例护栏契约）。
- * commit失败分支（写冲突/IO错误）无法在不损坏rocks的前提下注入，这里钉住
- * 重排后的成功语义不变：成功路径返回eSuccess、CAS版本推进、实例表进出正确。
+ * 保留真实 Rocks 成功路径；另在事务 commit 入口注入失败，观察 SendResult 的实际结果码。
  * （放本包以直接调用protected的Process*Request。）
  */
 @Fast
 @Extra
 public class TestMasterGlobalDataSuccessAfterCommit {
 
+	// 仅替换产生事务的数据库引用，现有表和校验读取仍走真实 Rocks。同步提交入口即观测点。
+	private static void rejectCommit(Master master, Zeze.Net.Rpc<?, ?> request, int success,
+			org.junit.jupiter.api.function.Executable invoke) throws Exception {
+		var field = Master.class.getDeclaredField("masterDb");
+		field.setAccessible(true);
+		var original = field.get(master);
+		var db = mock(RocksDatabase.class);
+		var txn = mock(org.rocksdb.Transaction.class);
+		when(db.beginOptimisticTransaction()).thenReturn(txn);
+		var replies = new java.util.ArrayList<Long>();
+		doAnswer(call -> {
+			replies.add(request.getResultCode());
+			return null;
+		}).when(request).SendResult(nullable(Binary.class));
+		var failed = new org.rocksdb.RocksDBException("commit injection");
+		doAnswer(call -> {
+			Assertions.assertTrue(replies.isEmpty(), "premature reply");
+			Assertions.assertNotEquals(success, IModule.getErrorCode(request.getResultCode()));
+			throw failed;
+		}).when(txn).commit();
+		field.set(master, db);
+		try {
+			Assertions.assertSame(failed, Assertions.assertThrows(org.rocksdb.RocksDBException.class, invoke));
+			Assertions.assertEquals(1, replies.size());
+			Assertions.assertNotEquals(success, IModule.getErrorCode(replies.get(0)));
+		} finally {
+			field.set(master, original);
+		}
+	}
+
 	@Test
-	public void testSaveDataWithSameVersion() throws Exception {
-		var home = "testMasterSaveData";
-		LogSequence.deleteDirectory(new File(home));
-		var master = new Master(home, new Zeze.Config());
+	public void testSaveDataWithSameVersion(@TempDir Path home) throws Exception {
+		var master = new Master(home.toString(), new Zeze.Config());
 		try {
 			var key = new Binary(new byte[]{1});
 
@@ -65,29 +94,42 @@ public class TestMasterGlobalDataSuccessAfterCommit {
 			var staleRc = master.ProcessSaveDataWithSameVersionRequest(stale);
 			Assertions.assertEquals(BSaveDataWithSameVersion.eVersionMismatch, IModule.getErrorCode(staleRc));
 
-			// 数据未被stale覆盖。
+			var rejected = spy(new SaveDataWithSameVersion());
+			rejected.Argument.setKey(key);
+			rejected.Argument.setData(new Binary(new byte[]{4}));
+			rejected.Argument.setVersion(1);
+			rejectCommit(master, rejected, BSaveDataWithSameVersion.eSuccess,
+					() -> master.ProcessSaveDataWithSameVersionRequest(rejected));
+
+			// 数据未被 stale 或失败提交覆盖。
 			var get = new GetDataWithVersion();
 			get.Argument.setKey(key);
 			Assertions.assertEquals(0, master.ProcessGetDataWithVersionRequest(get));
 			Assertions.assertEquals(1, get.Result.getVersion());
-			Assertions.assertEquals(1, get.Result.getData().size());
+			Assertions.assertEquals(new Binary(new byte[]{2}), get.Result.getData());
 		} finally {
 			master.close();
-			LogSequence.deleteDirectory(new File(home));
 		}
 	}
 
 	@Test
-	public void testSetAndClearInUse() throws Exception {
-		var home = "testMasterSetInUse";
-		LogSequence.deleteDirectory(new File(home));
-		var master = new Master(home, new Zeze.Config());
+	public void testSetAndClearInUse(@TempDir Path home) throws Exception {
+		var master = new Master(home.toString(), new Zeze.Config());
 		try {
+			var failedSet = spy(new SetInUse());
+			failedSet.Argument.setLocalId(7);
+			failedSet.Argument.setGlobal("g");
+			rejectCommit(master, failedSet, BSetInUse.eSuccess, () -> master.ProcessSetInUseRequest(failedSet));
 			var set = new SetInUse();
 			set.Argument.setLocalId(7);
 			set.Argument.setGlobal("g");
 			Assertions.assertEquals(0, master.ProcessSetInUseRequest(set));
 			Assertions.assertEquals(BSetInUse.eSuccess, IModule.getErrorCode(set.getResultCode()));
+
+			var failedClear = spy(new ClearInUse());
+			failedClear.Argument.setLocalId(7);
+			failedClear.Argument.setGlobal("g");
+			rejectCommit(master, failedClear, BClearInUse.eSuccess, () -> master.ProcessClearInUseRequest(failedClear));
 
 			// 重复localId被拒（单实例护栏）。返回值断言（同上，不经派发层）。
 			var dup = new SetInUse();
@@ -110,7 +152,6 @@ public class TestMasterGlobalDataSuccessAfterCommit {
 			Assertions.assertEquals(BSetInUse.eSuccess, IModule.getErrorCode(again.getResultCode()));
 		} finally {
 			master.close();
-			LogSequence.deleteDirectory(new File(home));
 		}
 	}
 }

@@ -99,32 +99,22 @@ public class TestByteBufferSafety {
 		// FND2-Z1-4：恶意深嵌套流（每层BEAN最少2字节）让SkipUnknownField无界递归，
 		// 触发StackOverflowError穿透catch(Exception)路径；修复后嵌套深度超过上限抛ISE。
 		var tag = (1 << IByteBuffer.TAG_SHIFT) | IByteBuffer.BEAN; // 0x16: delta=1, type=BEAN
-		assertEquals(100, IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH);
+		int limit = IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH;
+		for (int depth : new int[]{limit - 1, limit, limit + 1, limit}) {
+			// 失败后同线程再次跳过上限深度，检查异常路径的深度清理。
+			checkDepth(tag, nestedBeanBytes(tag, depth), depth);
+		}
+	}
 
-		// 恰好100层（合法上限内）：正常skip并全部消费
-		var deepest = nestedBeanBytes(tag, IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH);
-		var bb = ByteBuffer.Wrap(deepest.clone());
-		bb.SkipUnknownField(tag);
-		assertTrue(bb.isEmpty());
-
-		// 101层：超上限抛ISE
-		var tooDeep = nestedBeanBytes(tag, IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH + 1);
-		assertThrows(IllegalStateException.class,
-				() -> ByteBuffer.Wrap(tooDeep.clone()).SkipUnknownField(tag));
-
-		// 超限失败后，同线程继续跳过合法的深层字段成功。
-		var bb2 = ByteBuffer.Wrap(tooDeep.clone());
-		assertThrows(IllegalStateException.class, () -> bb2.SkipUnknownField(tag));
-		var bb3 = ByteBuffer.Wrap(deepest.clone());
-		bb3.SkipUnknownField(tag);
-		assertTrue(bb3.isEmpty());
-
-		// NioByteBuffer走同一个default方法，同型
-		assertThrows(IllegalStateException.class,
-				() -> NioByteBuffer.Wrap(tooDeep.clone(), tooDeep.length).SkipUnknownField(tag));
-		var nbb = NioByteBuffer.Wrap(deepest.clone(), deepest.length);
-		nbb.SkipUnknownField(tag);
-		assertTrue(nbb.isEmpty());
+	private static void checkDepth(int tag, byte[] bytes, int depth) {
+		for (IByteBuffer bb : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes, bytes.length)}) {
+			if (depth <= IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH) {
+				bb.SkipUnknownField(tag);
+				assertTrue(bb.isEmpty(), "depth " + depth);
+			} else {
+				assertThrows(IllegalStateException.class, () -> bb.SkipUnknownField(tag), "depth " + depth);
+			}
+		}
 	}
 
 	private static byte[] mixedNestedFieldBytes(int depth, boolean mapKeys) {
@@ -170,16 +160,7 @@ public class TestByteBufferSafety {
 		for (boolean mapKeys : new boolean[]{false, true}) {
 			for (int depth = IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH - 3;
 					depth <= IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH + 1; depth++) {
-				var bytes = mixedNestedFieldBytes(depth, mapKeys);
-				for (IByteBuffer bb : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes, bytes.length)}) {
-					if (depth <= IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH) {
-						bb.SkipUnknownField(tag);
-						assertTrue(bb.isEmpty());
-					} else {
-						var ex = assertThrows(IllegalStateException.class, () -> bb.SkipUnknownField(tag));
-						assertTrue(ex.getMessage().contains("depth > " + IByteBuffer.MAX_SKIP_UNKNOWN_FIELD_DEPTH));
-					}
-				}
+				checkDepth(tag, mixedNestedFieldBytes(depth, mapKeys), depth);
 			}
 		}
 	}

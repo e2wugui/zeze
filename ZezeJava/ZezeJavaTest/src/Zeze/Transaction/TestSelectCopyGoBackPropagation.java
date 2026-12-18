@@ -80,6 +80,19 @@ public class TestSelectCopyGoBackPropagation {
 		f.set(app, agent);
 	}
 
+	private static Binary seedAndInvalidate(Application app, Table3 table, long target, long other) throws Exception {
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			table.getOrAdd(target).setInt_1((int)target);
+			table.getOrAdd(other).setInt_1((int)other);
+			return Procedure.Success;
+		}, "seed").call());
+		app.checkpointRun();
+		// 只失效目标键，保证 selectCopy 的 load 会调用全局代理。
+		var record = Objects.requireNonNull(Objects.requireNonNull(table.getCache()).get(target));
+		record.setState(GlobalCacheManagerConst.StateInvalid);
+		return table.encodeGlobalKey(target);
+	}
+
 	@Test
 	public void testSelectCopyPropagatesRedoAndReleaseLockInActiveTransaction() throws Exception {
 		var table = new Table3();
@@ -87,18 +100,7 @@ public class TestSelectCopyGoBackPropagation {
 		try {
 			long targetKey = 10L;
 			long otherKey = 20L;
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				table.getOrAdd(targetKey).setInt_1(10);
-				table.getOrAdd(otherKey).setInt_1(20);
-				return Procedure.Success;
-			}, "seed").call());
-			app.checkpointRun();
-
-			// 失效 targetKey 缓存权限，确保 selectCopy -> load 走 globalAgent.acquire
-			var targetRecord = Objects.requireNonNull(Objects.requireNonNull(table.getCache()).get(targetKey));
-			targetRecord.setState(GlobalCacheManagerConst.StateInvalid);
-
-			var targetGkey = table.encodeGlobalKey(targetKey);
+			var targetGkey = seedAndInvalidate(app, table, targetKey, otherKey);
 			var targetAcquireAttempts = new AtomicInteger();
 			setGlobalAgent(app, new StubGlobalAgent((gkey, state, fresh, noWait) -> {
 				if (gkey.equals(targetGkey) && targetAcquireAttempts.incrementAndGet() == 1) {
@@ -139,17 +141,7 @@ public class TestSelectCopyGoBackPropagation {
 		try {
 			long targetKey = 30L;
 			long otherKey = 40L;
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				table.getOrAdd(targetKey).setInt_1(30);
-				table.getOrAdd(otherKey).setInt_1(40);
-				return Procedure.Success;
-			}, "seedAbort").call());
-			app.checkpointRun();
-
-			var targetRecord = Objects.requireNonNull(Objects.requireNonNull(table.getCache()).get(targetKey));
-			targetRecord.setState(GlobalCacheManagerConst.StateInvalid);
-
-			var targetGkey = table.encodeGlobalKey(targetKey);
+			var targetGkey = seedAndInvalidate(app, table, targetKey, otherKey);
 			var targetAcquireAttempts = new AtomicInteger();
 			setGlobalAgent(app, new StubGlobalAgent((gkey, state, fresh, noWait) -> {
 				if (gkey.equals(targetGkey) && targetAcquireAttempts.incrementAndGet() == 1) {
@@ -206,7 +198,8 @@ public class TestSelectCopyGoBackPropagation {
 					} finally {
 						try {
 							releaserField.set(agent, null);
-						} catch (IllegalAccessException ignored) {
+						} catch (IllegalAccessException e) {
+							releasingErr.set(e);
 						}
 					}
 
@@ -226,7 +219,7 @@ public class TestSelectCopyGoBackPropagation {
 					"Completed 事务遇到 releasing 应抛 GoBackZeze，实际=" + releasingErr.get());
 			var ff = fastFailErr.get();
 			Assertions.assertInstanceOf(IllegalStateException.class, ff);
-			Assertions.assertEquals("GlobalAgent In FastErrorPeriod", Objects.requireNonNull(ff).getMessage());
+			Assertions.assertTrue(Objects.requireNonNull(ff).getMessage().contains("FastErrorPeriod"), ff::getMessage);
 		} finally {
 			app.stop();
 		}

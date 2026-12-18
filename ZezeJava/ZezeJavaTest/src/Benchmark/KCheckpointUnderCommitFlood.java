@@ -5,12 +5,10 @@ import harness.Bench;
 import harness.MacroBench;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import java.util.ArrayList;
-import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.LongAdder;
 import Zeze.Config;
 import Zeze.Transaction.CheckpointFlushMode;
 import Zeze.Util.Task;
@@ -45,12 +43,12 @@ public class KCheckpointUnderCommitFlood {
 		App.Instance.Start(cfg);
 		try {
 			prepare();
-			var completed = new LongAdder();
 			var flushIterations = new AtomicLong();
 			var flushMaxNanos = new AtomicLong();
 			MacroBench.run("K_CheckpointUnderCommitFlood", Warmups, Rounds, TxnCount, () -> {
 				var stop = new AtomicBoolean();
-				var flusher = new Thread(() -> {
+				long before = flushIterations.get();
+				var flushTask = new java.util.concurrent.FutureTask<Void>(() -> {
 					while (!stop.get()) {
 						var t0 = System.nanoTime();
 						try {
@@ -62,31 +60,32 @@ public class KCheckpointUnderCommitFlood {
 						flushIterations.incrementAndGet();
 						flushMaxNanos.accumulateAndGet(d, Math::max);
 					}
-				}, "K-flood-flusher");
+				}, null);
+				var flusher = new Thread(flushTask, "K-flood-flusher");
 				flusher.setDaemon(true);
 				flusher.start();
 				try {
-					var permits = new Semaphore(InFlight);
-					var tasks = new ArrayList<Future<?>>(TxnCount);
-					for (int i = 0; i < TxnCount; ++i) {
-						final long key = i % Keys;
-						permits.acquire();
-						tasks.add(TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-							try {
+					// 按完成顺序补位。重做不会重复归还名额，慢请求也不会挡住后续提交。
+					var completed = new ExecutorCompletionService<Long>(Task.getThreadPool());
+					int submitted = 0;
+					for (int done = 0; done < TxnCount; done++) {
+						while (submitted < TxnCount && submitted - done < InFlight) {
+							final long key = submitted++ % Keys;
+							var task = TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
 								var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key);
 								r.setLong2(r.getLong2() + 1);
-							} finally {
-								completed.increment();
-								permits.release();
-							}
-							return 0L;
-						}, "floodWrite")).submitNow());
+								return 0L;
+							}, "floodWrite"));
+							completed.submit(task::call);
+						}
+						var result = completed.poll(240, TimeUnit.SECONDS);
+						Assertions.assertNotNull(result, "no completed flood write, done=" + done);
+						Assertions.assertEquals(0L, result.get());
 					}
-					for (var task : tasks)
-						task.get();
 				} finally {
 					stop.set(true);
-					flusher.join();
+					flushTask.get(240, TimeUnit.SECONDS);
+					Assertions.assertTrue(flushIterations.get() > before, "flusher did not advance this round");
 				}
 			});
 			System.out.printf("K flusher: iterations=%d maxFlushMs=%.3f%n",
@@ -95,7 +94,7 @@ public class KCheckpointUnderCommitFlood {
 			// 活性断言：任何一轮里 flusher 都必须持续推进（迭代数随轮次单调增长是软信号；
 			// 硬故障形态是饥饿导致的停顿，由上面的 maxFlushMs 与 flushLockWait 分布呈报）。
 			Assertions.assertTrue(flushIterations.get() >= Rounds, "flusher 整轮未推进，疑似饿死");
-			App.Instance.getZeze().newProcedure(KCheckpointUnderCommitFlood::Check, "check").call();
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(KCheckpointUnderCommitFlood::Check, "check").call());
 		} finally {
 			//App.Instance.Stop();
 		}
@@ -118,10 +117,10 @@ public class KCheckpointUnderCommitFlood {
 		// 随后冲散，让测量轮从干净编组状态开始。
 		for (long key = 0; key < Keys; ++key) {
 			final long k = key;
-			App.Instance.getZeze().newProcedure(() -> {
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(k).setLong2(0L);
 				return 0L;
-			}, "prepare").call();
+			}, "prepare").call());
 		}
 		App.Instance.getZeze().checkpointRun();
 	}

@@ -106,19 +106,13 @@ public final class TestJsonDoubleCorrectRounding {
 		assertEquals(Long.valueOf(Long.MIN_VALUE), Json.parse(encoded, Object.class));
 
 		// 超出 Long.MIN_VALUE 或带小数/指数后缀仍返回正确符号的 Double
-		Double over = assertInstanceOf(Double.class, Json.parse("-92233720368547758080", Object.class));
-		assertEquals(Double.parseDouble("-92233720368547758080"), over);
-
-		Double frac = assertInstanceOf(Double.class, Json.parse("-9223372036854775808.5", Object.class));
-		assertEquals(Double.parseDouble("-9223372036854775808.5"), frac);
-
-		Double exp = assertInstanceOf(Double.class, Json.parse("-9223372036854775808e0", Object.class));
-		assertEquals(-9223372036854775808.0, exp);
+		for (var literal : new String[]{"-92233720368547758080", "-9223372036854775808.5",
+				"-9223372036854775808e0", "+9223372036854775808"}) {
+			Double value = assertInstanceOf(Double.class, Json.parse(literal, Object.class), literal);
+			assertEquals(Double.parseDouble(literal), value.doubleValue(), literal);
+		}
 
 		Double danglingExp = assertInstanceOf(Double.class, new JsonReader().buf("-9223372036854775808e").parseNumber());
 		assertEquals(-9223372036854775808.0, danglingExp);
-
-		Double posOver = assertInstanceOf(Double.class, Json.parse("+9223372036854775808", Object.class));
-		assertEquals(9223372036854775808.0, posOver);
 	}
 }

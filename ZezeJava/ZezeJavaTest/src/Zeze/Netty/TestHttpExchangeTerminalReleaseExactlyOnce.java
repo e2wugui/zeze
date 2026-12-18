@@ -40,6 +40,7 @@ public class TestHttpExchangeTerminalReleaseExactlyOnce {
 	static final class GatedRequest extends DefaultFullHttpRequest {
 		final AtomicInteger releaseArrivals = new AtomicInteger();
 		private final CyclicBarrier bothInRelease;
+		volatile @Nullable Throwable failure;
 
 		GatedRequest(CyclicBarrier bothInRelease) {
 			super(HttpVersion.HTTP_1_1, HttpMethod.POST, "/", Unpooled.buffer(1).writeByte(42));
@@ -51,7 +52,12 @@ public class TestHttpExchangeTerminalReleaseExactlyOnce {
 			releaseArrivals.incrementAndGet();
 			try {
 				bothInRelease.await(500, TimeUnit.MILLISECONDS);
-			} catch (Exception ignored) {
+			} catch (java.util.concurrent.TimeoutException expected) {
+				// A single legitimate owner cannot meet another releaser.
+			} catch (Exception e) {
+				failure = e;
+				if (e instanceof InterruptedException)
+					Thread.currentThread().interrupt();
 			}
 			return super.release();
 		}
@@ -102,11 +108,13 @@ public class TestHttpExchangeTerminalReleaseExactlyOnce {
 			}, "end-stream-finally");
 			worker.start();
 			worker.join(10_000);
+			Assertions.assertFalse(worker.isAlive(), "end-stream worker did not finish");
 			// 等EventLoop侧（closeInEventLoop或投递的释放任务）跑完
 			group.next().submit(() -> {
-			}).await(10, TimeUnit.SECONDS);
+			}).get(10, TimeUnit.SECONDS);
 			ch.close().sync();
 
+			Assertions.assertNull(request.failure, "unexpected release barrier failure");
 			Assertions.assertEquals(1, request.releaseArrivals.get(),
 					"request的终态release必须恰好一次（终态释放单一执行者）");
 			Assertions.assertNull(workerFailure.get(), "worker侧不得出现release竞态异常");

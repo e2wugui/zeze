@@ -165,24 +165,28 @@ public class TestArchTransmitWhileCommit {
 			method.setAccessible(true);
 			var targets = List.of(new BLoginKey("rt1", "rc1"));
 			var duringBody = new int[1];
+			var rolledBack = zeze.newProcedure(() -> {
+				method.invoke(archOnline, "senderAcc", "senderCid", "transmit.archTest", targets, null);
+				return Procedure.LogicError;
+			}, "rollbackTransmit").call();
+			Assertions.assertEquals(Procedure.LogicError, rolledBack);
+			Assertions.assertEquals(0, fake.sends.get(), "rollback must not transmit");
+
+			var attempts = new AtomicInteger();
 			var runRc = zeze.newProcedure(() -> {
-				try {
-					method.invoke(archOnline, "senderAcc", "senderCid", "transmit.archTest", targets, null);
-				} catch (Exception e) {
-					throw new RuntimeException(e);
-				}
-				duringBody[0] = fake.sends.get(); // 过程体内：Send必须尚未发生（被whileCommit推迟）
+				method.invoke(archOnline, "senderAcc", "senderCid", "transmit.archTest", targets, null);
+				duringBody[0] = fake.sends.get();
+				if (attempts.incrementAndGet() == 1)
+					java.util.Objects.requireNonNull(Zeze.Transaction.Transaction.getCurrent()).throwRedo(0, "redo transmit");
 				return Procedure.Success;
 			}, "runTransmit").call();
+			Assertions.assertTrue(attempts.get() >= 2);
 			Assertions.assertEquals(Procedure.Success, runRc);
 			Assertions.assertEquals(0, duringBody[0],
 					"过程体内不得真实Send：redo会整轮重执行，事务内Send将向远端重复投递");
 			Assertions.assertEquals(1, fake.sends.get(), "提交后恰好发送一次");
 		} finally {
-			try {
-				zeze.stop();
-			} catch (Exception ignored) {
-			}
+			zeze.stop();
 		}
 	}
 }

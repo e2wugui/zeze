@@ -46,7 +46,11 @@ public class TestTableCacheLru {
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setServerId(nextServerId.getAndIncrement());
-		conf.setDefaultTableConf(new Config.TableConf());
+		// 由测试显式推进冷热块，不让后台定时清理参与受控交错。
+		var tableConf = new Config.TableConf();
+		tableConf.setCacheNewLruHotPeriod(600_000);
+		tableConf.setCacheCleanPeriod(600_000);
+		conf.setDefaultTableConf(tableConf);
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseUrl("t2_lru_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
@@ -108,7 +112,7 @@ public class TestTableCacheLru {
 			var rNew = new Record1<>(table, key, null); // 并发新建、已占据旧块同key槽位的记录
 			dataMap.put(key, rOld);
 			hot0.put(key, rNew);
-			set(rOld, "lruNode", hot0); // 模拟并发删除后残留的 lruNode 字段引用
+			rOld.setLruNode(hot0); // 模拟并发删除后残留的 lruNode 字段引用
 
 			invoke(cache, "newLruHot"); // 热块轮换：this.lruHot = hot1
 			var hot1 = (ConcurrentHashMap<Long, Record1<Long, BValue>>)get(cache, "lruHot");
@@ -131,8 +135,6 @@ public class TestTableCacheLru {
 		var conf = requireNonNull(app.getConfig().getDefaultTableConf());
 		conf.setCacheCapacity(0);
 		conf.setCacheNewAccessHotThreshold(0);
-		conf.setCacheNewLruHotPeriod(600_000);
-		conf.setCacheCleanPeriod(600_000);
 		var table = new Table3();
 		app.addTable("", table);
 		app.start();
@@ -186,7 +188,7 @@ public class TestTableCacheLru {
 			var r = new Record1<>(table, key, null);
 			dataMap.put(key, r);
 			hot0.put(key, r);
-			set(r, "lruNode", hot0);
+			r.setLruNode(hot0);
 
 			invoke(cache, "newLruHot");
 			var hot1 = (ConcurrentHashMap<Long, Record1<Long, BValue>>)get(cache, "lruHot");
@@ -195,7 +197,7 @@ public class TestTableCacheLru {
 			Assertions.assertSame(r, got);
 			Assertions.assertNull(hot0.get(key)); // 从旧块移除
 			Assertions.assertSame(r, hot1.get(key)); // 进入新块
-			Assertions.assertSame(hot1, get(r, "lruNode"));
+			Assertions.assertSame(hot1, r.getLruNode());
 		} finally {
 			app.stop();
 		}
@@ -222,7 +224,7 @@ public class TestTableCacheLru {
 			var rStale = new Record1<>(table, key, null); // 滞留在块内的过期条目
 			dataMap.put(key, rOther);
 			hot0.put(key, rStale);
-			set(rStale, "lruNode", hot0);
+			rStale.setLruNode(hot0);
 
 			// dataMap.remove(key, rStale) 失败 -> else 分支
 			invoke(cache, "remove", key, rStale);
@@ -259,7 +261,7 @@ public class TestTableCacheLru {
 			var r = new Record1<>(table, key, null);
 			dataMap.put(key, r);
 			hot0.put(key, r);
-			set(r, "lruNode", hot0);
+			r.setLruNode(hot0);
 
 			invoke(cache, "newLruHot");
 			var hot1 = (ConcurrentHashMap<Long, Record1<Long, BValue>>)get(cache, "lruHot");
@@ -298,7 +300,7 @@ public class TestTableCacheLru {
 			var rLive = new Record1<>(table, key, null);
 			dataMap.put(key, rLive);
 			hot0.put(key, rLive);
-			set(rLive, "lruNode", hot0);
+			rLive.setLruNode(hot0);
 
 			invoke(cache, "newLruHot");
 			var hot1 = (ConcurrentHashMap<Long, Record1<Long, BValue>>)get(cache, "lruHot");
@@ -310,7 +312,7 @@ public class TestTableCacheLru {
 			invoke(cache, "adjustLru", key, rLive, hot1);
 
 			Assertions.assertSame(rLive, hot1.get(key), "活记录必须完成登记（否则永久脱离LRU）");
-			Assertions.assertSame(hot1, get(rLive, "lruNode"));
+			Assertions.assertSame(hot1, rLive.getLruNode());
 		} finally {
 			app.stop();
 		}
@@ -338,7 +340,7 @@ public class TestTableCacheLru {
 			var rOld = new Record1<>(table, key, null); // 迁移方：验活时仍活的旧记录
 			dataMap.put(key, rOld);
 			hot0.put(key, rOld);
-			set(rOld, "lruNode", hot0);
+			rOld.setLruNode(hot0);
 
 			invoke(cache, "newLruHot");
 
@@ -359,6 +361,8 @@ public class TestTableCacheLru {
 			invoke(cache, "adjustLru", key, rOld, rigged);
 
 			Assertions.assertNull(hot0.get(key), "旧块条目已被迁移方摘除");
+			Assertions.assertFalse(rigged.armed, "必须进入 putIfAbsent 交错点");
+			Assertions.assertNotNull(rigged.get(key));
 			Assertions.assertSame(dataMap.get(key), rigged.get(key), "占坑的活记录登记不得被误摘（否则活记录脱管）");
 			Assertions.assertNotSame(rOld, rigged.get(key), "死记录不得完成登记");
 		} finally {
@@ -389,7 +393,7 @@ public class TestTableCacheLru {
 			// 迁移方 r：活映射，登记在被 poll 的块里
 			var pollNode = new ConcurrentHashMap<Long, Record1<Long, BValue>>();
 			var r = new Record1<>(table, key, null);
-			set(r, "lruNode", pollNode);
+			r.setLruNode(pollNode);
 			pollNode.put(key, r);
 			dataMap.put(key, r);
 
@@ -406,18 +410,22 @@ public class TestTableCacheLru {
 				}
 			};
 
-			// 队列构型（MAX_NODE_COUNT=8640, SHRINK_NODE_COUNT=8000）：
-			// pollNode + 640 空块将被 poll；rigged 位于 poll 边界（poll 后成为 peek），再补足 7999 个占位
+			// 只超过上限一块，收缩后让 rigged 恰好成为队首。
+			int max = (int)get(cache, "MAX_NODE_COUNT");
+			int retained = (int)get(cache, "SHRINK_NODE_COUNT");
+			Assertions.assertTrue(max >= retained && retained > 0);
 			queue.add(pollNode);
-			for (var i = 0; i < 640; i++)
+			for (var i = 0; i < max - retained; i++)
 				queue.add(new ConcurrentHashMap<Long, Record1<Long, BValue>>());
 			queue.add((ConcurrentHashMap<Long, Record1<Long, BValue>>)(ConcurrentHashMap<?, ?>)rigged);
-			for (var i = 0; i < 7999; i++)
+			for (var i = 0; i < retained - 1; i++)
 				queue.add(new ConcurrentHashMap<Long, Record1<Long, BValue>>());
 
 			invoke(cache, "tryPollLruQueue");
 
 			Assertions.assertSame(rigged, (ConcurrentHashMap<?, ?>)queue.peek());
+			Assertions.assertFalse(rigged.armed, "必须进入 putIfAbsent 交错点");
+			Assertions.assertNotNull(rigged.get(key));
 			Assertions.assertSame(dataMap.get(key), rigged.get(key), "占坑的活记录登记不得被误摘");
 			Assertions.assertNotSame(r, rigged.get(key), "被取代的记录不得迁移进队头");
 		} finally {

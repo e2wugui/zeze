@@ -2,9 +2,7 @@ package Zeze.Component;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import Zeze.Builtin.RedoQueue.BTaskId;
 import Zeze.Component.RedoQueue;
 import Zeze.Config;
@@ -26,8 +24,8 @@ import org.junit.jupiter.api.Test;
 public class TestRedoQueueRestartWatermark {
 
 	@Test
-	public void testDrainedQueueRestartClampsLastTaskIdToWatermark() throws Exception {
-		var queueName = "redo_restart_wm_" + System.nanoTime(); // 唯一rocksdb目录
+	public void testDrainedQueueRestartClampsLastTaskIdToWatermark(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var queueName = dir.resolve("queue").toString(); // 唯一rocksdb目录
 		var config = new Config();
 		config.setServiceManager("disable");
 		var queue = new RedoQueue(queueName, config);
@@ -39,21 +37,19 @@ public class TestRedoQueueRestartWatermark {
 			writeWatermark(queue, 1L);
 			deleteTaskKey(queue, 1L);
 
+			assertEquals(0L, maxTaskKey(queue), "任务队列必须已排空");
 			queue.stop();
-			queue.start(); // 重启恢复（排空队列场景）
-
-			// 核心（红断言）：lastTaskId必须钳制到水位——修复前从空表恢复为0，水位"回绕"
-			assertEquals(1L, fieldOf(queue, "lastTaskId"), "重启后lastTaskId不得回绕到水位之下");
+			// 同一个对象的 lastTaskId 会残留为 1，即使删除水位钳制也可能通过。
+			queue = new RedoQueue(queueName, new Config());
+			queue.start();
 			assertEquals(1L, fieldOf(queue, "lastDoneTaskId"));
 
 			// 新增任务必须从id=2继续：修复前id=1落回水位之下的已删区间（会被下一次
 			// deleteDoneTasks连带误删），且泵条件(1<0)永假、任务永不发送
 			queue.add(1, new BTaskId());
 			assertEquals(2L, maxTaskKey(queue), "排空重启后新增任务必须分配到水位之上的新id");
-			assertEquals(2L, fieldOf(queue, "lastTaskId"));
 		} finally {
 			queue.stop();
-			deleteRecursively(Path.of(queueName));
 		}
 	}
 
@@ -94,19 +90,6 @@ public class TestRedoQueueRestartWatermark {
 			if (!it.isValid())
 				return 0;
 			return ByteBuffer.Wrap(it.key()).ReadLong();
-		}
-	}
-
-	private static void deleteRecursively(Path root) throws Exception {
-		if (!Files.exists(root))
-			return;
-		try (var walk = Files.walk(root)) {
-			walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-				try {
-					Files.delete(p);
-				} catch (Exception ignored) {
-				}
-			});
 		}
 	}
 }

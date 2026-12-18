@@ -2,7 +2,6 @@ package Zeze.Util;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import Zeze.Raft.LogSequence;
 import Zeze.Util.RocksDatabase;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -17,9 +16,7 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestRocksDatabaseTableClear {
 	@Test
-	public void testClearDeletesAllKeys() throws Exception {
-		var path = Path.of("TestRocksDatabaseTableClear");
-		LogSequence.deleteDirectory(path.toFile());
+	public void testClearDeletesAllKeys(@org.junit.jupiter.api.io.TempDir Path path) throws Exception {
 		try (var db = new RocksDatabase(path.toString())) {
 			var table = db.getOrAddTable("t_clear");
 			// 不同长度的key：覆盖 deleteToEnd 首尾定位与 last 扩 1 字节边界的技巧。
@@ -43,11 +40,11 @@ public class TestRocksDatabaseTableClear {
 			Assertions.assertArrayEquals(b("v5"), table.get(b("new")));
 			Assertions.assertEquals(1, count(table));
 
-			// 空表再次 clear 幂等，不抛异常。
+			// 单键和空表再次 clear。
 			table.clear();
 			Assertions.assertEquals(0, count(table));
-		} finally {
-			LogSequence.deleteDirectory(path.toFile());
+			table.clear();
+			Assertions.assertEquals(0, count(table));
 		}
 	}
 

@@ -1,13 +1,11 @@
 package Zeze.Util;
 
-import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import Zeze.Transaction.DispatchMode;
 import Zeze.Util.TaskOneByOneByKey2;
@@ -27,11 +25,23 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestTaskOneByOneByKey2RejectRecover {
+	private final ThreadPerTaskExecutor executor = new ThreadPerTaskExecutor();
+
+	@org.junit.jupiter.api.AfterEach
+	void checkWorkers() throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		for (Thread worker; (worker = executor.workers.poll()) != null; ) {
+			TimeUnit.NANOSECONDS.timedJoin(worker, deadline - System.nanoTime());
+			Assertions.assertFalse(worker.isAlive(), worker::getName);
+		}
+		Assertions.assertNull(executor.caught.poll());
+	}
 
 	/** 每次派发新起线程并捕获 run() 逃逸的异常（生产中由线程池吞掉），主线程得以等待与断言。 */
 	private static final class ThreadPerTaskExecutor implements java.util.concurrent.Executor {
 		final AtomicBoolean rejecting = new AtomicBoolean();
-		final AtomicReference<@Nullable RuntimeException> caught = new AtomicReference<>();
+		final java.util.concurrent.LinkedBlockingQueue<Throwable> caught = new java.util.concurrent.LinkedBlockingQueue<>();
+		final java.util.concurrent.ConcurrentLinkedQueue<Thread> workers = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
 		@Override
 		public void execute(Runnable r) {
@@ -40,19 +50,17 @@ public class TestTaskOneByOneByKey2RejectRecover {
 			var t = new Thread(() -> {
 				try {
 					r.run();
-				} catch (RuntimeException e) {
-					caught.compareAndSet(null, e);
+				} catch (Throwable e) {
+					caught.add(e);
 				}
 			}, "rejectRecover-worker");
+			workers.add(t);
 			t.setDaemon(true);
 			t.start();
 		}
 
-		boolean awaitCaught(long ms) throws InterruptedException {
-			var deadline = System.currentTimeMillis() + ms;
-			while (caught.get() == null && System.currentTimeMillis() < deadline)
-				Thread.sleep(10);
-			return caught.get() != null;
+		void assertRejected() throws InterruptedException {
+			Assertions.assertInstanceOf(RejectedExecutionException.class, caught.poll(5, TimeUnit.SECONDS));
 		}
 	}
 
@@ -60,19 +68,24 @@ public class TestTaskOneByOneByKey2RejectRecover {
 	 * 且认领回滚后同 key 后续 submit 必须能重新认领派发（修复前 submitted 楔死恒 false CAS）。 */
 	@Test
 	public void testSubmitRejectThenRecover() throws Exception {
-		var executor = new ThreadPerTaskExecutor();
 		var queue = new TaskOneByOneByKey2(executor);
 
+		var runs = new java.util.concurrent.CopyOnWriteArrayList<Integer>();
 		executor.rejecting.set(true);
 		Assertions.assertThrows(RejectedExecutionException.class,
-				() -> TaskSpec.ofAction(() -> { }).name("t1").executeOneByOne("k1", queue),
+				() -> TaskSpec.ofAction(() -> runs.add(1)).name("t1").executeOneByOne("k1", queue),
 				"注入拒绝必须按原类型抛回调用方");
 
 		executor.rejecting.set(false);
 		var t2Ran = new CountDownLatch(1);
-		TaskSpec.ofAction(t2Ran::countDown).name("t2").executeOneByOne("k1", queue);
+		Assertions.assertTrue(runs.isEmpty());
+		TaskSpec.ofAction(() -> {
+			runs.add(2);
+			t2Ran.countDown();
+		}).name("t2").executeOneByOne("k1", queue);
 		Assertions.assertTrue(t2Ran.await(5, TimeUnit.SECONDS),
 				"拒绝后桶不得永久卡死，同key后续submit必须能重新认领派发（FND7-42）");
+		Assertions.assertEquals(List.of(1, 2), runs);
 	}
 
 	/** 派发点2（run() 内 mode 切换派发）：t1 执行中入队不同 mode 的 t2 并开启拒绝，
@@ -80,7 +93,6 @@ public class TestTaskOneByOneByKey2RejectRecover {
 	 * 积压的 t2 与 t3 照常执行（修复前 submitted 楔死，t2/t3 永不运行）。 */
 	@Test
 	public void testRunModeChangeRejectThenRecover() throws Exception {
-		var executor = new ThreadPerTaskExecutor();
 		var queue = new TaskOneByOneByKey2(executor);
 		var t2Ran = new CountDownLatch(1);
 		var t3Ran = new CountDownLatch(1);
@@ -93,7 +105,7 @@ public class TestTaskOneByOneByKey2RejectRecover {
 					.dispatchMode(DispatchMode.Critical).executeOneByOne("k2", queue);
 		}).name("t1").executeOneByOne("k2", queue);
 
-		Assertions.assertTrue(executor.awaitCaught(5000), "mode切换派发失败必须逃出run()可见");
+		executor.assertRejected();
 		Assertions.assertFalse(t2Ran.getCount() == 0, "派发被拒时t2不得已执行");
 
 		executor.rejecting.set(false);
@@ -107,7 +119,6 @@ public class TestTaskOneByOneByKey2RejectRecover {
 	 * （生产中被 executor 吞掉、无诊断）。回滚后 t3 提交恢复驱动，积压 t2/t3 执行。 */
 	@Test
 	public void testBarrierDispatchRejectThenRecover() throws Exception {
-		var executor = new ThreadPerTaskExecutor();
 		var queue = new TaskOneByOneByKey2(executor);
 		var t2Ran = new CountDownLatch(1);
 		var t3Ran = new CountDownLatch(1);
@@ -119,7 +130,7 @@ public class TestTaskOneByOneByKey2RejectRecover {
 			TaskSpec.ofAction(t2Ran::countDown).name("t2").executeOneByOne("kb", queue);
 		}, null);
 
-		Assertions.assertTrue(executor.awaitCaught(5000), "barrier收尾派发失败必须可见（不得静默楔死）");
+		executor.assertRejected();
 		Assertions.assertFalse(t2Ran.getCount() == 0, "派发被拒时t2不得已执行");
 
 		executor.rejecting.set(false);

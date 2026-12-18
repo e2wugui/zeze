@@ -57,99 +57,11 @@ public class TestRocksDynamicReplication {
 
 			int offline = (leader + 1) % nodes.length;
 			close(nodes, offline);
-			write(originalLeader, value -> {
-				var stale = payload(Amount.class, value.getAmount());
-				var newAmount = new Amount(10);
-				value.getAmount().setBean(newAmount);
-				newAmount.getEntries().add(1);
-				stale.getEntries().add(99);
-				value.getQuantity().setBean(new Quantity(20));
-				value.getNested().getPayload().setBean(new Quantity(21));
-				value.getCustom().setBean(new CustomPayload());
-				value.getNested().getSortedNumbers().put(2, 22L);
-
-				var listItem = Value.newDynamicBean_Amounts();
-				listItem.setBean(new Amount(30));
-				value.getAmounts().add(listItem);
-				var mapItem = Value.newDynamicBean_Quantities();
-				mapItem.setBean(new Quantity(40));
-				value.getQuantities().put(1, mapItem);
-				var sortedItem = Value.newDynamicBean_SortedAmounts();
-				sortedItem.setBean(new Amount(50));
-				value.getSortedAmounts().put(1, sortedItem);
-			});
-
-			long edited = write(originalLeader, value -> {
-				var amount = payload(Amount.class, value.getAmount());
-				amount.getEntries().add(2);
-				payload(CustomPayload.class, value.getCustom()).getEntries().add(100L);
-				value.getNested().getSortedNumbers().remove(1);
-				var txn = requireNonNull(Transaction.getCurrent());
-				txn.begin();
-				value.getAmount().setBean(new Quantity(99));
-				txn.rollback();
-				assertEquals(amount, value.getAmount().getBean());
-
-				var listItem = value.getAmounts().get(0);
-				listItem.setBean(new Amount(31));
-				payload(Amount.class, listItem).getEntries().add(3);
-				var temporary = Value.newDynamicBean_Amounts();
-				temporary.setBean(new CustomPayload());
-				value.getAmounts().add(temporary);
-				value.getAmounts().remove(1);
-				payload(Quantity.class, value.getQuantities().get(1)).setNumber(41);
-				payload(Amount.class, value.getSortedAmounts().get(1)).setNumber(51);
-			});
-
+			long edited = editWhileFollowerOffline(originalLeader);
 			start(ports, nodes, offline);
-			for (var node : nodes) {
-				var online = requireNonNull(node);
-				awaitApplied(online, edited);
-				var value = read(online);
-				assertEquals(20, payload(Quantity.class, value.getQuantity()).getNumber());
-				assertEquals(21, payload(Quantity.class, value.getNested().getPayload()).getNumber());
-				assertEquals(71, value.getCustom().getSpecialTypeId());
-				assertEquals(List.of(2), List.copyOf(value.getNested().getSortedNumbers().keys()));
-				assertEquals(22L, requireNonNull(value.getNested().getSortedNumbers().get(2)).longValue());
-				assertIterableEquals(List.of(100L), payload(CustomPayload.class, value.getCustom()).getEntries());
-				var amount = payload(Amount.class, value.getAmount());
-				assertEquals(10, amount.getNumber());
-				assertIterableEquals(List.of(1, 2), amount.getEntries());
-				var listItem = payload(Amount.class, value.getAmounts().get(0));
-				assertEquals(1, value.getAmounts().size());
-				assertEquals(31, listItem.getNumber());
-				assertIterableEquals(List.of(3), listItem.getEntries());
-				assertEquals(41, payload(Quantity.class, value.getQuantities().get(1)).getNumber());
-				assertEquals(51, payload(Amount.class, value.getSortedAmounts().get(1)).getNumber());
-			}
-
+			assertReplicatedEdits(nodes, edited);
 			close(nodes, leader);
-			var newLeader = requireNonNull(nodes[awaitLeader(nodes)]);
-			long cleared = write(newLeader, value -> {
-				value.getAmount().clear();
-				var removed = value.getAmounts().remove(0);
-				payload(Amount.class, removed).getEntries().add(99);
-				payload(Quantity.class, value.getQuantities().get(1)).setNumber(42);
-				payload(Amount.class, value.getSortedAmounts().get(1)).setNumber(52);
-			});
-			var newSequence = requireNonNull(newLeader.getRaft()).getLogSequence();
-			newSequence.snapshot();
-			assertEquals(cleared, newSequence.getFirstIndex());
-			long suffix = write(newLeader, value ->
-					payload(Quantity.class, value.getQuantities().get(1)).setNumber(43));
-			start(ports, nodes, leader);
-			for (var node : nodes) {
-				var online = requireNonNull(node);
-				awaitApplied(online, suffix);
-				var value = read(online);
-				assertTrue(value.getAmount().isEmpty());
-				assertTrue(value.getAmounts().isEmpty());
-				assertEquals(43, payload(Quantity.class, value.getQuantities().get(1)).getNumber());
-				assertEquals(52, payload(Amount.class, value.getSortedAmounts().get(1)).getNumber());
-				assertEquals(List.of(2), List.copyOf(value.getNested().getSortedNumbers().keys()));
-				assertIterableEquals(List.of(100L), payload(CustomPayload.class, value.getCustom()).getEntries());
-			}
-			assertEquals(cleared, requireNonNull(requireNonNull(nodes[leader]).getRaft()).getLogSequence().getFirstIndex());
+			snapshotAndRecoverOldLeader(ports, nodes, leader);
 		} finally {
 			for (var node : nodes)
 				if (node != null)
@@ -157,6 +69,104 @@ public class TestRocksDynamicReplication {
 			for (int i = 0; i < nodes.length; i++)
 				close(nodes, i);
 		}
+	}
+
+	private static long editWhileFollowerOffline(Rocks originalLeader) throws Exception {
+		write(originalLeader, value -> {
+			var stale = payload(Amount.class, value.getAmount());
+			var newAmount = new Amount(10);
+			value.getAmount().setBean(newAmount);
+			newAmount.getEntries().add(1);
+			stale.getEntries().add(99);
+			value.getQuantity().setBean(new Quantity(20));
+			value.getNested().getPayload().setBean(new Quantity(21));
+			value.getCustom().setBean(new CustomPayload());
+			value.getNested().getSortedNumbers().put(2, 22L);
+
+			var listItem = Value.newDynamicBean_Amounts();
+			listItem.setBean(new Amount(30));
+			value.getAmounts().add(listItem);
+			var mapItem = Value.newDynamicBean_Quantities();
+			mapItem.setBean(new Quantity(40));
+			value.getQuantities().put(1, mapItem);
+			var sortedItem = Value.newDynamicBean_SortedAmounts();
+			sortedItem.setBean(new Amount(50));
+			value.getSortedAmounts().put(1, sortedItem);
+		});
+
+		return write(originalLeader, value -> {
+			var amount = payload(Amount.class, value.getAmount());
+			amount.getEntries().add(2);
+			payload(CustomPayload.class, value.getCustom()).getEntries().add(100L);
+			value.getNested().getSortedNumbers().remove(1);
+			var txn = requireNonNull(Transaction.getCurrent());
+			txn.begin();
+			value.getAmount().setBean(new Quantity(99));
+			txn.rollback();
+			assertEquals(amount, value.getAmount().getBean());
+
+			var listItem = value.getAmounts().get(0);
+			listItem.setBean(new Amount(31));
+			payload(Amount.class, listItem).getEntries().add(3);
+			var temporary = Value.newDynamicBean_Amounts();
+			temporary.setBean(new CustomPayload());
+			value.getAmounts().add(temporary);
+			value.getAmounts().remove(1);
+			payload(Quantity.class, value.getQuantities().get(1)).setNumber(41);
+			payload(Amount.class, value.getSortedAmounts().get(1)).setNumber(51);
+		});
+	}
+
+	private static void assertReplicatedEdits(@Nullable Rocks[] nodes, long edited) throws Exception {
+		for (var node : nodes) {
+			var online = requireNonNull(node);
+			awaitApplied(online, edited);
+			var value = read(online);
+			assertEquals(20, payload(Quantity.class, value.getQuantity()).getNumber());
+			assertEquals(21, payload(Quantity.class, value.getNested().getPayload()).getNumber());
+			assertEquals(71, value.getCustom().getSpecialTypeId());
+			assertEquals(List.of(2), List.copyOf(value.getNested().getSortedNumbers().keys()));
+			assertEquals(22L, requireNonNull(value.getNested().getSortedNumbers().get(2)).longValue());
+			assertIterableEquals(List.of(100L), payload(CustomPayload.class, value.getCustom()).getEntries());
+			var amount = payload(Amount.class, value.getAmount());
+			assertEquals(10, amount.getNumber());
+			assertIterableEquals(List.of(1, 2), amount.getEntries());
+			var listItem = payload(Amount.class, value.getAmounts().get(0));
+			assertEquals(1, value.getAmounts().size());
+			assertEquals(31, listItem.getNumber());
+			assertIterableEquals(List.of(3), listItem.getEntries());
+			assertEquals(41, payload(Quantity.class, value.getQuantities().get(1)).getNumber());
+			assertEquals(51, payload(Amount.class, value.getSortedAmounts().get(1)).getNumber());
+		}
+	}
+
+	private void snapshotAndRecoverOldLeader(int[] ports, @Nullable Rocks[] nodes, int leader) throws Exception {
+		var newLeader = requireNonNull(nodes[awaitLeader(nodes)]);
+		long cleared = write(newLeader, value -> {
+			value.getAmount().clear();
+			var removed = value.getAmounts().remove(0);
+			payload(Amount.class, removed).getEntries().add(99);
+			payload(Quantity.class, value.getQuantities().get(1)).setNumber(42);
+			payload(Amount.class, value.getSortedAmounts().get(1)).setNumber(52);
+		});
+		var newSequence = requireNonNull(newLeader.getRaft()).getLogSequence();
+		newSequence.snapshot();
+		assertEquals(cleared, newSequence.getFirstIndex());
+		long suffix = write(newLeader, value ->
+				payload(Quantity.class, value.getQuantities().get(1)).setNumber(43));
+		start(ports, nodes, leader);
+		for (var node : nodes) {
+			var online = requireNonNull(node);
+			awaitApplied(online, suffix);
+			var value = read(online);
+			assertTrue(value.getAmount().isEmpty());
+			assertTrue(value.getAmounts().isEmpty());
+			assertEquals(43, payload(Quantity.class, value.getQuantities().get(1)).getNumber());
+			assertEquals(52, payload(Amount.class, value.getSortedAmounts().get(1)).getNumber());
+			assertEquals(List.of(2), List.copyOf(value.getNested().getSortedNumbers().keys()));
+			assertIterableEquals(List.of(100L), payload(CustomPayload.class, value.getCustom()).getEntries());
+		}
+		assertEquals(cleared, requireNonNull(requireNonNull(nodes[leader]).getRaft()).getLogSequence().getFirstIndex());
 	}
 
 	private void start(int[] ports, @Nullable Rocks[] nodes, int index) throws Exception {
@@ -242,7 +252,7 @@ public class TestRocksDynamicReplication {
 			//noinspection BusyWait
 			Thread.sleep(25);
 		} while (System.nanoTime() < deadline);
-		fail("Raft did not apply entry " + index);
+		fail("Raft " + raft.getName() + " did not apply entry " + index);
 	}
 
 	private static int[] freePorts() throws Exception {

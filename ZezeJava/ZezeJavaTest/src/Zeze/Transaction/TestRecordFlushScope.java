@@ -166,7 +166,7 @@ public class TestRecordFlushScope {
 	}
 
 	@Test
-	void returnedBuffersDoNotRetainRecordsTransactionsOrEncodingResults() throws Exception {
+	void returnedBuffersDoNotRetainRecordsOrEncodingResults() throws Exception {
 		var table = new Values();
 		var app = newApp(table);
 		try {

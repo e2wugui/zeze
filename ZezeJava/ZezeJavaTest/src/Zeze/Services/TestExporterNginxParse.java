@@ -49,8 +49,7 @@ public class TestExporterNginxParse {
 
 	@Test
 	public void testUpstreamNoSpaceBeforeBraceRewritten() throws Exception {
-		var dir = Files.createTempDirectory("nginx_export_parse_a");
-		var cfgFile = dir.resolve("nginx.conf");
+		var cfgFile = tempDir.resolve("nginx.conf");
 		Files.writeString(cfgFile, """
 				upstream demo {
 				    server 9.9.9.9:9;
@@ -69,6 +68,8 @@ public class TestExporterNginxParse {
 		Assertions.assertDoesNotThrow(() -> exporter.exportAll("svc1", all), "解析不得抛异常");
 
 		var out = Files.readString(cfgFile);
+		exporter.exportAll("svc1", all);
+		Assertions.assertEquals(out, Files.readString(cfgFile), "再次解析输出应幂等");
 		Assertions.assertTrue(out.contains("2.2.2.2:2"), "新地址必须写入: " + out);
 		Assertions.assertFalse(out.contains("1.1.1.1:1"),
 				"“upstream svc1{”块必须被识别重写，下线地址不得残留（FND5-36）");
@@ -77,8 +78,7 @@ public class TestExporterNginxParse {
 
 	@Test
 	public void testTabSeparatedAndSelfProducedFormat() throws Exception {
-		var dir = Files.createTempDirectory("nginx_export_parse_b");
-		var cfgFile = dir.resolve("nginx.conf");
+		var cfgFile = tempDir.resolve("nginx.conf");
 		Files.writeString(cfgFile, "upstream\t\tsvc2 {\n    server 1.1.1.1:1;\n}\n");
 		var share = new Properties();
 		share.setProperty("-file", cfgFile.toString());
@@ -90,6 +90,8 @@ public class TestExporterNginxParse {
 		Assertions.assertDoesNotThrow(() -> exporter.exportAll("svc2", all), "tab分隔写法不得抛异常");
 
 		var out = Files.readString(cfgFile);
+		exporter.exportAll("svc2", all);
+		Assertions.assertEquals(out, Files.readString(cfgFile), "再次解析输出应幂等");
 		Assertions.assertTrue(out.contains("3.3.3.3:3"), "tab写法块必须重写: " + out);
 		Assertions.assertFalse(out.contains("1.1.1.1:1"), "下线地址不得残留");
 	}

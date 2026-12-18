@@ -43,6 +43,7 @@ public class TestNettyHttpServer {
 	private static @Nullable Netty netty;
 	private static @Nullable HttpServer server;
 	private static int port;
+	private static final HttpClient http = HttpClient.newHttpClient();
 	private static @Nullable File sendFileTmp;
 	private static byte @Nullable [] sendFileData;
 
@@ -89,6 +90,7 @@ public class TestNettyHttpServer {
 
 	@AfterAll
 	public static void tearDown() {
+		http.close();
 		requireNonNull(server).close();
 		requireNonNull(netty).close();
 		//noinspection ResultOfMethodCallIgnored
@@ -172,7 +174,7 @@ public class TestNettyHttpServer {
 
 	@Test
 	public void testFullHttp() throws IOException, InterruptedException {
-		var res = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+		var res = http.send(HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10))
 				.uri(URI.create("http://127.0.0.1:" + port + "/testFull")).GET().build(), h -> {
 			Assertions.assertEquals(200, h.statusCode());
 			return new HttpResponseStringBody();
@@ -182,7 +184,7 @@ public class TestNettyHttpServer {
 
 	@Test
 	public void testStreamHttp() throws IOException, InterruptedException {
-		var res = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+		var res = http.send(HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10))
 				.uri(URI.create("http://127.0.0.1:" + port + "/testStream"))
 				.POST(new HttpRequestStringBody("streamBody")).build(), h -> {
 			Assertions.assertEquals(200, h.statusCode());
@@ -191,17 +193,23 @@ public class TestNettyHttpServer {
 		Assertions.assertEquals("streamBody", res.body());
 	}
 
-	private static byte [] rangeGet(@Nullable String range, int expectStatus, long from, long toExcl)
+	private static void rangeGet(@Nullable String range, int expectStatus, long from, long toExcl)
 			throws Exception {
-		var b = HttpRequest.newBuilder().uri(URI.create("http://127.0.0.1:" + port + "/testSendFile")).GET();
+		var b = HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10)).uri(URI.create("http://127.0.0.1:" + port + "/testSendFile")).GET();
 		if (range != null)
 			b.header("Range", range);
-		var res = HttpClient.newHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+		var res = http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
 		Assertions.assertEquals(expectStatus, res.statusCode(), "status, range=" + range);
 		Assertions.assertEquals(toExcl - from, res.body().length, "body length, range=" + range);
 		Assertions.assertArrayEquals(java.util.Arrays.copyOfRange(requireNonNull(sendFileData), (int)from, (int)toExcl), res.body(),
 				"body content, range=" + range);
-		return res.body();
+		var actualRange = res.headers().firstValue("content-range");
+		if (expectStatus == 206)
+			Assertions.assertEquals("bytes " + from + "-" + (toExcl - 1) + "/1000", actualRange.orElse(""), range);
+		else if (expectStatus == 416)
+			Assertions.assertEquals("bytes */1000", actualRange.orElse(""), range);
+		else
+			Assertions.assertTrue(actualRange.isEmpty(), "no content-range expected: " + range);
 	}
 
 	// N-4缺陷: sendFile把Range的to按exclusive处理（RFC 7233为inclusive闭区间右端点），
@@ -211,58 +219,14 @@ public class TestNettyHttpServer {
 	// 多段Range需multipart/byteranges（暂不支持），降级200全量；无Range不发Content-Range。
 	@Test
 	public void testSendFileRange() throws Exception {
-		// bytes=0-499: 闭区间前500字节，206
-		var res = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
-				.uri(URI.create("http://127.0.0.1:" + port + "/testSendFile"))
-				.header("Range", "bytes=0-499").GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-		Assertions.assertEquals(206, res.statusCode());
-		Assertions.assertEquals(500, res.body().length);
-		Assertions.assertArrayEquals(java.util.Arrays.copyOfRange(requireNonNull(sendFileData), 0, 500), res.body());
-		Assertions.assertEquals("bytes 0-499/1000", res.headers().firstValue("content-range").orElse(""));
-
-		// bytes=100-199: 100字节
+		rangeGet("bytes=0-499", 206, 0, 500);
 		rangeGet("bytes=100-199", 206, 100, 200);
-
-		// bytes=100-: 到文件尾
 		rangeGet("bytes=100-", 206, 100, 1000);
-
-		// 无Range: 200整个文件，且不发Content-Range（该头只属于206/416）
-		var resFull = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
-				.uri(URI.create("http://127.0.0.1:" + port + "/testSendFile")).GET().build(),
-				HttpResponse.BodyHandlers.ofByteArray());
-		Assertions.assertEquals(200, resFull.statusCode());
-		Assertions.assertEquals(1000, resFull.body().length);
-		Assertions.assertTrue(resFull.headers().firstValue("content-range").isEmpty(),
-				"200 must not carry content-range");
-
-		// bytes=0-999999: to按RFC截断到fsize-1，仍为整个文件
+		rangeGet(null, 200, 0, 1000);
 		rangeGet("bytes=0-999999", 206, 0, 1000);
-
-		// bytes=-300: 后缀形式，最后300字节
-		var res2 = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
-				.uri(URI.create("http://127.0.0.1:" + port + "/testSendFile"))
-				.header("Range", "bytes=-300").GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-		Assertions.assertEquals(206, res2.statusCode());
-		Assertions.assertEquals(300, res2.body().length);
-		Assertions.assertArrayEquals(java.util.Arrays.copyOfRange(sendFileData, 700, 1000), res2.body());
-		Assertions.assertEquals("bytes 700-999/1000", res2.headers().firstValue("content-range").orElse(""));
-
-		// bytes=1500-: 起始超出文件尾，416 + Content-Range: bytes */1000 + 空body
-		var res416 = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
-				.uri(URI.create("http://127.0.0.1:" + port + "/testSendFile"))
-				.header("Range", "bytes=1500-").GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-		Assertions.assertEquals(416, res416.statusCode());
-		Assertions.assertEquals(0, res416.body().length);
-		Assertions.assertEquals("bytes */1000", res416.headers().firstValue("content-range").orElse(""));
-
-		// bytes=500-200: to<from无交集，RFC规定不可满足，416
-		var res416b = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
-				.uri(URI.create("http://127.0.0.1:" + port + "/testSendFile"))
-				.header("Range", "bytes=500-200").GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-		Assertions.assertEquals(416, res416b.statusCode());
-		Assertions.assertEquals("bytes */1000", res416b.headers().firstValue("content-range").orElse(""));
-
-		// bytes=0-99,200-299: 多段暂不支持multipart，降级200全量（服务器可忽略Range）
+		rangeGet("bytes=-300", 206, 700, 1000);
+		rangeGet("bytes=1500-", 416, 0, 0);
+		rangeGet("bytes=500-200", 416, 0, 0);
 		rangeGet("bytes=0-99,200-299", 200, 0, 1000);
 	}
 

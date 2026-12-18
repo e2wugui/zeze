@@ -4,7 +4,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.net.DatagramSocket;
 import java.net.InetAddress;
-import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.concurrent.Executors;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -37,16 +38,17 @@ import Zeze.Util.Reflect;
 public class TestAchillesHeelDaemonReleaseRange {
 	private @Nullable Application app;
 	private @Nullable AchillesHeelDaemon daemon;
-	private @Nullable DatagramSocket peer; // 假装daemon进程，接住Register（不消费，仅保证端口可达）
-	private @Nullable String oldPort;
-	private @Nullable String oldInstanceId;
+	private @Nullable DatagramSocket peer;
+	private @Nullable SocketAddress daemonAddress;
+	private final @Nullable String oldPort = System.getProperty(Daemon.propertyNamePort);
+	private final @Nullable String oldInstanceId = System.getProperty(Daemon.propertyNameInstanceId);
 	private static final long INSTANCE_ID = 17;
 
-	private void setup() throws Exception {
+	private GlobalAgentBase setup(AtomicInteger checks, AtomicInteger releases) throws Exception {
 		peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 		peer.setSoTimeout(3000);
-		oldPort = System.setProperty(Daemon.propertyNamePort, String.valueOf(peer.getLocalPort()));
-		oldInstanceId = System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
+		System.setProperty(Daemon.propertyNamePort, String.valueOf(peer.getLocalPort()));
+		System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
 		var config = new Config();
 		config.setServiceManager("disable");
 		config.setNoDatabase(true); // 仅需要守护线程骨架，不需要数据库
@@ -58,34 +60,44 @@ public class TestAchillesHeelDaemonReleaseRange {
 			}
 
 			@Override
+			public CheckReleaseResult checkReleaseTimeout(long now, int timeout) {
+				checks.incrementAndGet();
+				return CheckReleaseResult.NoRelease;
+			}
+
+			@Override
 			public void keepAlive() {
 			}
 
 			@Override
 			public void startRelease(Zeze.Application zeze, @Nullable Runnable endAction) {
-				// 测试App未start（checkpoint为null），真Releaser会在checkpointRun上NPE；
-				// 本测试只验证daemon侧Release分支的防御，startRelease语义不属于这里。
+				releases.incrementAndGet();
 			}
 		};
 		startProcessDaemon(agent);
+		return agent;
 	}
 
 	private void startProcessDaemon(GlobalAgentBase... agents) throws Exception {
 		var socket = java.util.Objects.requireNonNull(peer);
 		daemon = new AchillesHeelDaemon(java.util.Objects.requireNonNull(app), agents);
 		var register = Assertions.assertInstanceOf(Daemon.Register.class, Daemon.receiveCommand(socket));
+		daemonAddress = register.peer;
 		acknowledge(socket, register);
 		for (int i = 0; i < agents.length; i++) {
 			agents[i].globalCacheManagerHashIndex = i;
 			daemon.onInitialize(agents[i]);
 		}
 		var configs = new java.util.HashSet<Integer>();
-		while (configs.size() < agents.length) {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+		while (configs.size() < agents.length && System.nanoTime() - deadline < 0) {
 			if (Daemon.receiveCommand(socket) instanceof Daemon.GlobalOn on) {
+				Assertions.assertTrue(on.globalIndex >= 0 && on.globalIndex < agents.length);
 				acknowledge(socket, on);
 				configs.add(on.globalIndex);
 			}
 		}
+		Assertions.assertEquals(agents.length, configs.size());
 		daemon.start();
 	}
 
@@ -96,56 +108,72 @@ public class TestAchillesHeelDaemonReleaseRange {
 
 	@AfterEach
 	void tearDown() throws Exception {
-		if (daemon != null) {
-			daemon.stopAndJoin();
-			daemon = null;
-		}
-		if (oldPort != null) {
-			System.setProperty(Daemon.propertyNamePort, oldPort);
-			oldPort = null;
-		} else {
-			System.clearProperty(Daemon.propertyNamePort);
-		}
-		if (peer != null) {
+		try {
+			var socket = peer;
+			var running = daemon;
+			if (running == null)
+				return;
+			if (socket == null || daemonAddress == null) {
+				running.stopAndJoin();
+				return;
+			}
+			try (var executor = Executors.newSingleThreadExecutor()) {
+				var stopped = executor.submit(running::stopAndJoin);
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+				while (System.nanoTime() - deadline < 0) {
+					if (Daemon.receiveCommand(socket) instanceof Daemon.Unregister request) {
+						acknowledge(socket, request);
+						stopped.get(5, TimeUnit.SECONDS);
+						return;
+					}
+				}
+				Assertions.fail("未收到注销请求");
+			}
+		} finally {
+			if (peer != null)
+				peer.close();
+			if (oldPort != null)
+				System.setProperty(Daemon.propertyNamePort, oldPort);
+			else
+				System.clearProperty(Daemon.propertyNamePort);
 			if (oldInstanceId != null)
 				System.setProperty(Daemon.propertyNameInstanceId, oldInstanceId);
 			else
 				System.clearProperty(Daemon.propertyNameInstanceId);
-			peer.close();
-			peer = null;
 		}
 	}
 
 	@Test
 	public void testReleaseOutOfRangePoisonPacket() throws Exception {
-		setup();
+		var checks = new AtomicInteger();
+		var releases = new AtomicInteger();
+		var agent = setup(checks, releases);
+		var socket = java.util.Objects.requireNonNull(peer);
+		var address = java.util.Objects.requireNonNull(daemonAddress);
+		for (var index : new int[]{-1, 1, 100, Integer.MAX_VALUE, Integer.MIN_VALUE})
+			Daemon.sendCommand(socket, address, new Daemon.Release(INSTANCE_ID, index));
+		assertProgress(socket, agent, checks, releases);
 
-		var pdField = AchillesHeelDaemon.class.getDeclaredField("pd");
-		pdField.setAccessible(true);
-		var pd = (Thread)pdField.get(daemon);
-		Assertions.assertTrue(pd.isAlive());
+		Daemon.sendCommand(socket, address, new Daemon.Release(INSTANCE_ID, 0));
+		assertProgress(socket, agent, checks, releases);
+	}
 
-		var sockField = pd.getClass().getDeclaredField("udpSocket");
-		sockField.setAccessible(true);
-		var pdPort = ((DatagramSocket)sockField.get(pd)).getLocalPort();
-		var pdAddress = new InetSocketAddress(InetAddress.getLoopbackAddress(), pdPort);
-
-		// 越界index：负数、>=agents.length(=1)、极值。未修复时任一个都触发AIOOBE→halt(321321)，
-		// 测试进程直接死亡；修复后记error丢弃。receiveCommand的soTimeout=200ms，多等几轮确保全部处理。
-		int[] poisons = {-1, 1, 100, Integer.MAX_VALUE, Integer.MIN_VALUE};
-		for (var index : poisons)
-			Daemon.sendCommand(java.util.Objects.requireNonNull(peer), pdAddress, new Daemon.Release(INSTANCE_ID, index));
-		for (int i = 0; i < 10; i++) {
-			Thread.sleep(200);
-			Assertions.assertTrue(pd.isAlive(), "ProcessDaemon 处理越界 Release 包后必须存活");
+	// 周期巡检也会唤醒。只验证发包后传输、巡检均继续且健康分片不被释放。
+	private static void assertProgress(DatagramSocket socket, GlobalAgentBase agent,
+	                                   AtomicInteger checks, AtomicInteger releases) throws Exception {
+		long activity = Math.max(System.currentTimeMillis(), agent.getActiveTime() + 1);
+		agent.setActiveTime(activity);
+		int target = checks.get() + 2;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+		while (System.nanoTime() - deadline < 0) {
+			if (Daemon.receiveCommand(socket) instanceof Daemon.ActiveTime report
+					&& report.activeTime == activity && checks.get() >= target) {
+				Assertions.assertEquals(0, report.globalIndex);
+				Assertions.assertEquals(0, releases.get(), "健康分片不应释放");
+				return;
+			}
 		}
-
-		// 合法index（0）不被防御误伤：仍被正常处理（处理体走完后线程存活）。
-		Daemon.sendCommand(java.util.Objects.requireNonNull(peer), pdAddress, new Daemon.Release(INSTANCE_ID, 0));
-		for (int i = 0; i < 10; i++) {
-			Thread.sleep(200);
-			Assertions.assertTrue(pd.isAlive(), "ProcessDaemon 处理合法 Release 包后必须存活");
-		}
+		Assertions.fail("未收到活动时间 " + activity + " 或巡检未继续，checks=" + checks.get());
 	}
 
 	private static Application newNoDbApp(String name) throws Exception {
@@ -202,7 +230,7 @@ public class TestAchillesHeelDaemonReleaseRange {
 	@Test
 	public void testThreadDaemonKeepAliveFailureDoesNotBlockStartReleaseOrOtherAgents() throws Exception {
 		Assumptions.assumeFalse(Reflect.inDebugMode, "debug mode skips idle startRelease");
-		oldPort = System.clearProperty(Daemon.propertyNamePort);
+		System.clearProperty(Daemon.propertyNamePort);
 		app = newNoDbApp("TestAchillesHeelDaemon.threadKeepAlive");
 		var release0 = new CountDownLatch(1);
 		var release1 = new CountDownLatch(1);
@@ -224,7 +252,7 @@ public class TestAchillesHeelDaemonReleaseRange {
 	@Test
 	public void testThreadDaemonIsolatesPerAgentException() throws Exception {
 		Assumptions.assumeFalse(Reflect.inDebugMode, "debug mode skips idle startRelease");
-		oldPort = System.clearProperty(Daemon.propertyNamePort);
+		System.clearProperty(Daemon.propertyNamePort);
 		app = newNoDbApp("TestAchillesHeelDaemon.threadPerAgent");
 		var release0 = new CountDownLatch(1);
 		var release1 = new CountDownLatch(1);
@@ -245,8 +273,8 @@ public class TestAchillesHeelDaemonReleaseRange {
 		Assumptions.assumeFalse(Reflect.inDebugMode, "debug mode skips idle startRelease");
 		peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 		peer.setSoTimeout(3000);
-		oldPort = System.setProperty(Daemon.propertyNamePort, String.valueOf(peer.getLocalPort()));
-		oldInstanceId = System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
+		System.setProperty(Daemon.propertyNamePort, String.valueOf(peer.getLocalPort()));
+		System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
 		app = newNoDbApp("TestAchillesHeelDaemon.processKeepAlive");
 		var release0 = new CountDownLatch(1);
 		var release1 = new CountDownLatch(1);

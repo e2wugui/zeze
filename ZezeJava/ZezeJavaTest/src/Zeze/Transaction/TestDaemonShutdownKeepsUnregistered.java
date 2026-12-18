@@ -136,8 +136,9 @@ public class TestDaemonShutdownKeepsUnregistered {
 						"周期发送本身不能刷新 GCM 活跃时间");
 				var newActivity = System.currentTimeMillis();
 				agent.setActiveTime(newActivity);
+				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
 				var report = receive(peer, Daemon.ActiveTime.class);
-				if (report.activeTime != newActivity)
+				while (report.activeTime != newActivity && System.nanoTime() - deadline < 0)
 					report = receive(peer, Daemon.ActiveTime.class);
 				assertEquals(newActivity, report.activeTime);
 
@@ -153,6 +154,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 	public void shutdownRetriesUnregisterWhileLocalChecksAreBlocked() throws Exception {
 		var inKeepAlive = new CountDownLatch(1);
 		var finishKeepAlive = new CountDownLatch(1);
+		var check = new java.util.concurrent.CompletableFuture<Boolean>();
 		var app = app("ProcessDaemonUnregister");
 		var agent = new GlobalAgentBase(app) {
 			@Override protected void cancelPending() { }
@@ -161,9 +163,10 @@ public class TestDaemonShutdownKeepsUnregistered {
 			public void keepAlive() {
 				inKeepAlive.countDown();
 				try {
-					assertTrue(finishKeepAlive.await(6, TimeUnit.SECONDS));
+					check.complete(finishKeepAlive.await(6, TimeUnit.SECONDS));
 				} catch (InterruptedException e) {
-					throw new AssertionError(e);
+					check.completeExceptionally(e);
+					Thread.currentThread().interrupt();
 				}
 			}
 		};
@@ -181,9 +184,11 @@ public class TestDaemonShutdownKeepsUnregistered {
 				// 丢弃第一次 ACK，重发须使用相同请求号。
 				var retry = assertInstanceOf(Daemon.Unregister.class, Daemon.receiveCommand(peer));
 				assertEquals(first.reliableSerialNo, retry.reliableSerialNo);
+				assertFalse(check.isDone(), "重发前本地检查已退出");
 				acknowledge(peer, retry);
 				finishKeepAlive.countDown();
 				stopped.get(5, TimeUnit.SECONDS);
+				assertTrue(check.get(1, TimeUnit.SECONDS), "本地检查等待放行超时");
 			} finally {
 				finishKeepAlive.countDown();
 				daemon.stopAndJoin();
@@ -220,6 +225,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 					long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
 					while (shards != 3 && System.nanoTime() - deadline < 0) {
 						var report = receive(peer, Daemon.ActiveTime.class);
+						assertTrue(report.globalIndex == 0 || report.globalIndex == 1, "shard=" + report.globalIndex);
 						if (report.activeTime == fresh)
 							shards |= 1 << report.globalIndex;
 					}
@@ -301,10 +307,12 @@ public class TestDaemonShutdownKeepsUnregistered {
 				var old = receive(peer, Daemon.GlobalOn.class);
 				agent.initialize(100, 100, 60_001);
 				daemon.onInitialize(agent);
+				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
 				var latest = receive(peer, Daemon.GlobalOn.class);
-				if (latest.reliableSerialNo == old.reliableSerialNo)
+				while (latest.reliableSerialNo == old.reliableSerialNo && System.nanoTime() - deadline < 0)
 					latest = receive(peer, Daemon.GlobalOn.class);
 				assertNotEquals(old.reliableSerialNo, latest.reliableSerialNo);
+				assertEquals(agent.getConfig().serverReleaseTimeout, latest.globalConfig.serverReleaseTimeout);
 				acknowledge(peer, old);
 				Daemon.sendCommand(peer, java.util.Objects.requireNonNull(latest.peer),
 						new Daemon.CommonResult(latest.reliableSerialNo, INSTANCE_ID - 1, 0));
@@ -324,7 +332,14 @@ public class TestDaemonShutdownKeepsUnregistered {
 		org.junit.jupiter.api.Assumptions.assumeFalse(Reflect.inDebugMode);
 		var app = app("ProcessDaemonDelayedRelease");
 		var released = new CountDownLatch(1);
+		var checks = new java.util.concurrent.atomic.AtomicInteger();
 		var agent = new Agent(app) {
+			@Override
+			public CheckReleaseResult checkReleaseTimeout(long now, int timeout) {
+				checks.incrementAndGet();
+				return super.checkReleaseTimeout(now, timeout);
+			}
+
 			@Override
 			public void startRelease(Application app, @Nullable Runnable endAction) {
 				released.countDown();
@@ -339,7 +354,13 @@ public class TestDaemonShutdownKeepsUnregistered {
 				var report = receive(peer, Daemon.ActiveTime.class);
 				agent.setActiveTime(System.currentTimeMillis());
 				Daemon.sendCommand(peer, java.util.Objects.requireNonNull(report.peer), new Daemon.Release(INSTANCE_ID, 0));
-				assertFalse(released.await(600, TimeUnit.MILLISECONDS), "迟到的 Release 不得释放已恢复的分片");
+				// 下一轮进入证明发包后至少有一次完整的本地巡检。
+				int target = checks.get() + 2;
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+				while (checks.get() < target && System.nanoTime() - deadline < 0)
+					Thread.sleep(10);
+				assertTrue(checks.get() >= target, "活动更新后未完成巡检");
+				assertEquals(1L, released.getCount(), "迟到的 Release 不得释放已恢复的分片");
 				agent.setActiveTime(System.currentTimeMillis() - agent.getConfig().serverDaemonTimeout - 1);
 				assertTrue(released.await(2, TimeUnit.SECONDS), "真实的本地超时仍须触发释放");
 				stop(peer, daemon, executor);

@@ -24,33 +24,38 @@ public final class TestJsonLongKey {
 		final LongConcurrentHashMap<String> m = new LongConcurrentHashMap<>();
 	}
 
-	// 19 位十进制的 key（1000000000000000000..1000000000000002099），值均为单字符，保证每条记录等长
+	// 19 位十进制的 key（1000000000000000000..1000000000000002099），值均为五字符，保证每条记录等长
 	private static final int COUNT = 2100;
 	private static final long KEY_BASE = 1_000_000_000_000_000_000L;
 
+	private static String value(int i) {
+		// Fixed width preserves block-boundary probing while distinguishing every association.
+		return Integer.toString(10_000 + i);
+	}
+
 	private static void fill(LongHashMap<String> m) {
 		for (int i = 0; i < COUNT; i++)
-			m.put(KEY_BASE + i, "x");
+			m.put(KEY_BASE + i, value(i));
 	}
 
 	private static void fill(LongConcurrentHashMap<String> m) {
 		for (int i = 0; i < COUNT; i++)
-			m.put(KEY_BASE + i, "x");
+			m.put(KEY_BASE + i, value(i));
 	}
 
 	private static void check(String json, int expectSize) throws ReflectiveOperationException {
 		BeanL l = Json.parse(json, BeanL.class);
 		assertNotNull(l);
 		assertEquals(expectSize, l.m.size());
-		assertEquals("x", l.m.get(KEY_BASE));
-		assertEquals("x", l.m.get(KEY_BASE + COUNT - 1));
+		for (int i = 0; i < COUNT; i++)
+			assertEquals(value(i), l.m.get(KEY_BASE + i), "key " + (KEY_BASE + i));
 	}
 
 	@Test
 	public void testLongHashMapCompact() throws ReflectiveOperationException {
 		var b = new BeanL();
 		fill(b.m);
-		// 修复前：约 26 字节/条扫过 4096 字节块时，某条 key 的 pos 落入 [14,23) 窗口 → AIOOBE
+		// 修复前：约 30 字节/条扫过 4096 字节块时，某条 key 的 pos 落入 [14,23) 窗口 → AIOOBE
 		check(Json.toCompactString(b), COUNT);
 	}
 
@@ -58,7 +63,7 @@ public final class TestJsonLongKey {
 	public void testLongHashMapNoQuote() throws ReflectiveOperationException {
 		var b = new BeanL();
 		fill(b.m);
-		String json = JsonWriter.local().clear().setFlags(JsonWriter.FLAG_NO_QUOTE_KEY).write(b).toString();
+		String json = new JsonWriter().setFlags(JsonWriter.FLAG_NO_QUOTE_KEY).write(b).toString();
 		check(json, COUNT);
 	}
 
@@ -66,10 +71,10 @@ public final class TestJsonLongKey {
 	public void testLongHashMapPretty() throws ReflectiveOperationException {
 		var b = new BeanL();
 		fill(b.m);
-		String json = JsonWriter.local().clear().setFlags(JsonWriter.FLAG_PRETTY_FORMAT).write(b).toString();
+		String json = new JsonWriter().setFlags(JsonWriter.FLAG_PRETTY_FORMAT).write(b).toString();
 		check(json, COUNT);
 		// pretty+noQuote：危险窗口为 [13,22)
-		json = JsonWriter.local().clear()
+		json = new JsonWriter()
 				.setFlags(JsonWriter.FLAG_PRETTY_FORMAT | JsonWriter.FLAG_NO_QUOTE_KEY).write(b).toString();
 		check(json, COUNT);
 	}
@@ -81,13 +86,17 @@ public final class TestJsonLongKey {
 		BeanC c = Json.parse(Json.toCompactString(b), BeanC.class);
 		assertNotNull(c);
 		assertEquals(COUNT, c.m.size());
-		assertEquals("x", c.m.get(KEY_BASE));
+		for (int i = 0; i < COUNT; i++)
+			assertEquals(value(i), c.m.get(KEY_BASE + i), "key " + (KEY_BASE + i));
 
-		String json = JsonWriter.local().clear()
+
+		String json = new JsonWriter()
 				.setFlags(JsonWriter.FLAG_PRETTY_FORMAT | JsonWriter.FLAG_NO_QUOTE_KEY).write(b).toString();
 		c = Json.parse(json, BeanC.class);
 		assertNotNull(c);
 		assertEquals(COUNT, c.m.size());
+		for (int i = 0; i < COUNT; i++)
+			assertEquals(value(i), c.m.get(KEY_BASE + i), "key " + (KEY_BASE + i));
 	}
 
 	public static void main(String[] args) throws ReflectiveOperationException {

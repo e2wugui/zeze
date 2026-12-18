@@ -113,14 +113,19 @@ public class TestSortedMapEquivalentKeysReplay {
 		nested.endSavepoint(savepoint);
 		assertEquals(1, log.getModified().size(), "合并不能留下两个等价替换键");
 		assertNotNull(log.getModified().get(decimal("1.000")));
+		log.put(decimal("2"), 40);
 		log.clear();
-		assertTrue(log.getModified().isEmpty() || log.getModified().containsValue(null),
-				"clear须将所有等价键槽位置为tombstone");
+		var follower = new CollSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
+		follower.put(decimal("1.00"), 20);
+		follower.put(decimal("2.0"), 40);
+		var cleared = new LogSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
+		cleared.decode(encode(log));
+		follower.followerApply(cleared);
+		assertEquals(0, follower.size(), "clear must remove every pre-existing equivalent key");
 		log.put(decimal("1.0000"), 30);
 		log.put(decimal("1.0000"), 30);
 		var decoded = new LogSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
 		decoded.decode(encode(log));
-		var follower = new CollSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
 		follower.followerApply(decoded);
 		assertEquals(1, follower.size());
 		assertEquals(30, follower.get(decimal("1")));

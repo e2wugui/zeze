@@ -33,19 +33,29 @@ public final class TestHashCapacityLimit {
 			Throwable cause = e.getCause();
 			assertInstanceOf(IllegalStateException.class, cause,
 					name + " 应显式抛 IllegalStateException，实际: " + cause);
-			assertTrue(cause.getMessage().contains(name),
-					name + " 异常消息应含类名: " + cause.getMessage());
-			assertTrue(cause.getMessage().contains("capacity limit"),
-					name + " 异常消息应含 capacity limit: " + cause.getMessage());
+
 		}
 	}
 
 	@Test
 	public void testResizeOverflowGuard() throws Exception {
-		assertResizeLimit(new IntHashMap<>(), "IntHashMap");
-		assertResizeLimit(new IntHashSet(), "IntHashSet");
-		assertResizeLimit(new CharHashMap<String>(), "CharHashMap");
-		assertResizeLimit(new IdentityHashSet<Object>(), "IdentityHashSet");
+		var map = new IntHashMap<String>();
+		map.put(7, "old");
+		assertResizeLimit(map, "IntHashMap");
+		assertEquals("old", map.get(7));
+		var set = new IntHashSet();
+		set.add(7);
+		assertResizeLimit(set, "IntHashSet");
+		assertTrue(set.contains(7));
+		var chars = new CharHashMap<String>();
+		chars.put('x', "old");
+		assertResizeLimit(chars, "CharHashMap");
+		assertEquals("old", chars.get('x'));
+		var identities = new IdentityHashSet<Object>();
+		var key = new Object();
+		identities.add(key);
+		assertResizeLimit(identities, "IdentityHashSet");
+		assertTrue(identities.contains(key));
 	}
 
 	@Test

@@ -4,9 +4,9 @@ import static java.util.Objects.requireNonNull;
 
 import harness.Fast;
 import java.net.InetSocketAddress;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Threading.KeepAlive;
 import Zeze.Builtin.Threading.ReadWriteLockOperate;
 import Zeze.Builtin.Threading.SemaphoreRelease;
@@ -100,12 +100,7 @@ public class TestThreadingAcquireTimeoutCompensate {
 			threading.RegisterProtocols(client);
 			var semaphore = threading.openSemaphore("vb1.timeout.semaphore");
 			try {
-				boolean acquired;
-				try {
-					acquired = semaphore.tryAcquire(2, 0); // 客户端5秒rpc超时；服务端8秒后才应答"已发放"
-				} catch (CompletionException e) {
-					acquired = false; // 修复前：超时以异常呈现且无任何补偿
-				}
+				boolean acquired = semaphore.tryAcquire(2, 0); // 客户端5秒rpc超时；服务端8秒后才应答"已发放"
 				Assertions.assertFalse(acquired, "客户端rpc超时必须按未获取处理");
 
 				await("compensating release", 5_000, () -> !server.releasedNames.isEmpty());
@@ -138,12 +133,7 @@ public class TestThreadingAcquireTimeoutCompensate {
 			threading.RegisterProtocols(client);
 			var rwlock = threading.openReadWriteLock("vb1.timeout.rwlock");
 			try {
-				boolean entered;
-				try {
-					entered = rwlock.tryEnterWrite(0); // 客户端5秒rpc超时；服务端8秒后才应答"已进入"
-				} catch (CompletionException e) {
-					entered = false; // 修复前：超时以异常呈现且无任何补偿
-				}
+				boolean entered = rwlock.tryEnterWrite(0); // 客户端5秒rpc超时；服务端8秒后才应答"已进入"
 				Assertions.assertFalse(entered, "客户端rpc超时必须按未进入处理");
 
 				await("compensating exit", 5_000, () -> !server.exitedNames.isEmpty());
@@ -186,15 +176,10 @@ public class TestThreadingAcquireTimeoutCompensate {
 				semaphore.release(1);
 				semaphore.release(1); // 补发落在未持有上：必须幂等（应答0），不得报错/挂起
 
-				var acquired = new AtomicBoolean(false);
-				var other1 = new Thread(() -> {
-					acquired.set(semaphore.tryAcquire(1, 0));
-					if (acquired.get())
-						semaphore.release(1);
+				onOtherThread(() -> {
+					Assertions.assertTrue(semaphore.tryAcquire(1, 0), "多余释放后应允许其他线程取得");
+					semaphore.release(1);
 				});
-				other1.start();
-				other1.join(10_000);
-				Assertions.assertTrue(acquired.get(), "多余release后信号量必须可被其他线程立即获取（无残留占用）");
 
 				// 读写锁：enterWrite→exitWrite→多余exitWrite（幂等）→他人可再进入
 				var rwlock = threading.openReadWriteLock("vb1.idempotent.rwlock");
@@ -202,15 +187,10 @@ public class TestThreadingAcquireTimeoutCompensate {
 				rwlock.exitWrite();
 				rwlock.exitWrite(); // 补发落在未持有上：必须幂等（应答0），不得报错/挂起
 
-				var entered = new AtomicBoolean(false);
-				var other2 = new Thread(() -> {
-					entered.set(rwlock.tryEnterWrite(0));
-					if (entered.get())
-						rwlock.exitWrite();
+				onOtherThread(() -> {
+					Assertions.assertTrue(rwlock.tryEnterWrite(0), "多余释放后应允许其他线程取得");
+					rwlock.exitWrite();
 				});
-				other2.start();
-				other2.join(10_000);
-				Assertions.assertTrue(entered.get(), "多余exitWrite后写锁必须可被其他线程立即获取（无残留持有）");
 			} finally {
 				threading.close();
 			}
@@ -218,6 +198,19 @@ public class TestThreadingAcquireTimeoutCompensate {
 			client.stop();
 			serverService.stop();
 			threadingServer.close();
+		}
+	}
+
+	private static void onOtherThread(Runnable action) throws Exception {
+		var task = new FutureTask<Void>(action, null);
+		var worker = new Thread(task);
+		worker.start();
+		try {
+			task.get(10, TimeUnit.SECONDS);
+		} finally {
+			task.cancel(true);
+			worker.join(1000);
+			Assertions.assertFalse(worker.isAlive());
 		}
 	}
 }

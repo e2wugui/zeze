@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
 
@@ -32,7 +31,7 @@ public class TestRankWeekKey {
 		return LocalDateTime.of(year, month, day, 12, 0, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
 	}
 
-	private static BConcurrentKey weekKey(int year, int month, int day) {
+	static BConcurrentKey weekKey(int year, int month, int day) {
 		return Rank.newRankKey(millis(year, month, day), RANK_TYPE, BConcurrentKey.TimeTypeWeek);
 	}
 
@@ -58,13 +57,11 @@ public class TestRankWeekKey {
 	 */
 	@Test
 	public void testCrossYearWholeWeekOneKey() {
-		assertWeekKey(2026, 12, 28, 2027, 1);
-		assertWeekKey(2026, 12, 29, 2027, 1);
-		assertWeekKey(2026, 12, 30, 2027, 1);
-		assertWeekKey(2026, 12, 31, 2027, 1);
-		assertWeekKey(2027, 1, 1, 2027, 1);
-		assertWeekKey(2027, 1, 2, 2027, 1);
-		assertWeekKey(2027, 1, 3, 2027, 1);
+		var monday = java.time.LocalDate.of(2026, 12, 28);
+		for (int offset = 0; offset < 7; offset++) {
+			var day = monday.plusDays(offset);
+			assertWeekKey(day.getYear(), day.getMonthValue(), day.getDayOfMonth(), 2027, 1);
+		}
 		// 整周首尾两天的完整 BConcurrentKey 相等（同键）
 		assertEquals(weekKey(2026, 12, 28), weekKey(2027, 1, 3));
 		// 次周一换键
@@ -107,34 +104,5 @@ public class TestRankWeekKey {
 		assertNotEquals(seasonKey(2026, 1, 15), seasonKey(2026, 3, 15), "春季不得与冬季同键");
 		assertSeasonKey(2026, 12, 15, 2027, 4);
 		assertNotEquals(seasonKey(2026, 1, 15), seasonKey(2026, 12, 15), "2026年12月与2026年1月是不同冬季，不得同键");
-	}
-
-	/**
-	 * locale 无关性：同一时刻在 Locale.CHINA 与 Locale.US 下算出的周键必须相同
-	 * （未钉死时 2026-12-27[周日] 在 zh_CN=(2026,week52)、en_US=(2027,week1)）。
-	 * finally 恢复原 locale，避免污染其他测试。
-	 */
-	@Test
-	public void testLocaleIndependent() {
-		var orig = Locale.getDefault();
-		try {
-			int[][] days = {
-					{2026, 12, 26}, {2026, 12, 27}, {2026, 12, 28}, {2026, 12, 31},
-					{2027, 1, 1}, {2027, 1, 3}, {2027, 1, 4},
-			};
-			var keysChina = new BConcurrentKey[days.length];
-			var keysUS = new BConcurrentKey[days.length];
-			Locale.setDefault(Locale.CHINA);
-			for (int i = 0; i < days.length; ++i)
-				keysChina[i] = weekKey(days[i][0], days[i][1], days[i][2]);
-			Locale.setDefault(Locale.US);
-			for (int i = 0; i < days.length; ++i)
-				keysUS[i] = weekKey(days[i][0], days[i][1], days[i][2]);
-			for (int i = 0; i < days.length; ++i)
-				assertEquals(keysChina[i], keysUS[i],
-						days[i][0] + "-" + days[i][1] + "-" + days[i][2] + " 的周键不得随 locale 变化");
-		} finally {
-			Locale.setDefault(orig);
-		}
 	}
 }

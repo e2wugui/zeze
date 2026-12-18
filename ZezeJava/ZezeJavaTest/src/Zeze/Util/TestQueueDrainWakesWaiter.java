@@ -31,7 +31,7 @@ public class TestQueueDrainWakesWaiter {
 		try {
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 			while (waiter.getState() != Thread.State.WAITING && System.nanoTime() < deadline)
-				Thread.yield();
+				java.util.concurrent.locks.LockSupport.parkNanos(100_000);
 			assertEquals(Thread.State.WAITING, waiter.getState());
 			assertNotNull(dispatch);
 			dispatch.run();
@@ -40,6 +40,7 @@ public class TestQueueDrainWakesWaiter {
 		} finally {
 			waiter.interrupt();
 			waiter.join(5_000);
+			assertTrue(!waiter.isAlive());
 		}
 	}
 }

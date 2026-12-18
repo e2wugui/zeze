@@ -11,6 +11,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import Zeze.Application;
+import Zeze.Config;
+import Zeze.Serialize.ByteBuffer;
+import harness.FastServerIds;
 
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.Collections.LogMap1;
@@ -31,24 +35,43 @@ import Zeze.Transaction.Procedure;
 
 @NullMarked
 public class TestChangeListener {
+	private final demo.Module1.Table1 table = new demo.Module1.Table1();
+	private @Nullable Application app;
+	private @Nullable Throwable callbackError;
+	private demo.Module1.@Nullable BValue follower;
+	private int events;
+	private int state;
+
 	@BeforeEach
-	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+	public void testInit() throws Exception {
+		var conf = new Config();
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.TEST_CHANGE_LISTENER);
+		conf.setDefaultTableConf(new Config.TableConf());
+		var db = new Config.DatabaseConf();
+		db.setDatabaseUrl("test_change_listener_" + conf.getServerId());
+		conf.getDatabaseConfMap().put("", db);
+		app = new Application("TestChangeListener", conf);
+		app.setSchemas(new demo.Schemas());
+		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_Table1")).getDatabaseName(), table);
+		app.start();
+		addListener();
 	}
 
 	@AfterEach
-	public final void testCleanup() throws Exception {
-		//demo.App.getInstance().Stop();
+	public void testCleanup() throws Exception {
+		if (app != null)
+			app.stop();
 	}
 
-	private static void prepare() {
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			requireNonNull(demo.App.getInstance().demo_Module1).getTable1().remove(1L);
+	private void prepare() {
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			table.remove(1L);
 			return Procedure.Success;
 		}, "TestChangeListener.Remove").call());
 
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.getOrAdd(1L);
 			value.setInt_1(123);
 			value.setLong2(123);
 			value.setString3("123");
@@ -82,15 +105,14 @@ public class TestChangeListener {
 	@Test
 	public final void testAllType() {
 		prepare();
-		AddListener();
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.getOrAdd(1L);
 			value.setInt_1(124);
 			value.setLong2(124);
 			value.setString3("124");
-			value.setBool4(true);
+			value.setBool4(false);
 			value.setShort5((short)124);
 			value.setFloat6(124);
 			value.setDouble7(124);
@@ -115,19 +137,19 @@ public class TestChangeListener {
 
 			return Procedure.Success;
 		}, "TestChangeListener.Modify").call());
-		verify();
+		verify(Changes.Record.Edit);
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			var value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			var value = table.getOrAdd(1L);
 			requireNonNull(value.getMap11().get(1L)).setS(987);
 			return Procedure.Success;
 		}, "TestChangeListener.EditExistingMapValue").call());
-		verify();
+		verify(Changes.Record.Edit);
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.getOrAdd(1L);
 			value.getSet10().add(127);
 			value.getSet10().remove(124);
 			value.getMap11().put(5L, new BValue());
@@ -140,21 +162,21 @@ public class TestChangeListener {
 			value.getMap15().remove(2L);
 			return Procedure.Success;
 		}, "TestChangeListener.ModifyCollections").call());
-		verify();
+		verify(Changes.Record.Edit);
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.getOrAdd(1L);
 			ArrayList<Integer> except = new ArrayList<>(Arrays.asList(1, 2));
 			//noinspection SlowAbstractSetRemoveAll
 			value.getSet10().removeAll(except);
 			return Procedure.Success;
 		}, "TestChangeListener.ModifySetExcept").call());
-		verify();
+		verify(-1); // 删除不存在的元素，允许没有通知
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.getOrAdd(1L);
 			ArrayList<Integer> intersect = new ArrayList<>(Arrays.asList(123, 126));
 			//value.getSet10().IntersectWith(intersect);
 			var set10 = value.getSet10();
@@ -168,52 +190,55 @@ public class TestChangeListener {
 			set10.addAll(temp);
 			return Procedure.Success;
 		}, "TestChangeListener.ModifySetIntersect").call());
-		verify();
+		verify(Changes.Record.Edit);
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getOrAdd(1L);
-			ArrayList<Integer> SymmetricExcept = new ArrayList<>(Arrays.asList(123, 140));
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.getOrAdd(1L);
+			ArrayList<Integer> removed = new ArrayList<>(Arrays.asList(123, 140));
 			//noinspection SlowAbstractSetRemoveAll
-			value.getSet10().removeAll(SymmetricExcept);
+			value.getSet10().removeAll(removed);
 			return Procedure.Success;
-		}, "TestChangeListener.ModifySetSymmetricExcept").call());
-		verify();
+		}, "TestChangeListener.RemoveSetMembers").call());
+		verify(Changes.Record.Edit);
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.getOrAdd(1L);
 			ArrayList<Integer> Union = new ArrayList<>(Arrays.asList(123, 140));
 			//value.getSet10().UnionWith(Union);
 			value.getSet10().addAll(Union);
 			return Procedure.Success;
 		}, "TestChangeListener.ModifySetUnion").call());
-		verify();
+		verify(Changes.Record.Edit);
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			requireNonNull(demo.App.getInstance().demo_Module1).getTable1().put(1L, new demo.Module1.BValue());
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			table.put(1L, new demo.Module1.BValue());
 			return Procedure.Success;
 		}, "TestChangeListener.PutRecord").call());
-		verify();
+		verify(Changes.Record.Put);
 
 		init();
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			requireNonNull(demo.App.getInstance().demo_Module1).getTable1().remove(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			table.remove(1L);
 			return Procedure.Success;
 		}, "TestChangeListener.RemoveRecord").call());
-		verify();
+		verify(Changes.Record.Remove);
 	}
 
 	private demo.Module1.@Nullable BValue localValue;
 
 	private void init() {
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().get(1L);
+		Assertions.assertNull(callbackError);
+		events = 0;
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.get(1L);
 			localValue = value == null ? null : value.copy();
 			return Procedure.Success;
 		}, "TestChangeListener.CopyLocal").call());
 
+		follower = localValue != null ? localValue.copy() : null;
 		_CLInt1.Init(localValue);
 		_ClLong2.Init(localValue);
 		_CLString3.Init(localValue);
@@ -231,13 +256,30 @@ public class TestChangeListener {
 		_CLMap15.Init(localValue);
 	}
 
-	private void verify() {
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			demo.Module1.BValue value = requireNonNull(demo.App.getInstance().demo_Module1).getTable1().get(1L);
+	private static ByteBuffer encode(Bean snapshot) {
+		snapshot.version(0);
+		var bytes = ByteBuffer.Allocate();
+		snapshot.encode(bytes);
+		return bytes;
+	}
+
+	private void verify(int expectedState) {
+		if (callbackError != null)
+			throw new AssertionError("listener failed", callbackError);
+		if (expectedState >= 0 || events != 0) {
+			Assertions.assertEquals(1, events);
+			Assertions.assertEquals(expectedState >= 0 ? expectedState : Changes.Record.Edit, state);
+		}
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			demo.Module1.BValue value = table.get(1L);
 			localValue = value == null ? null : value.copy();
 			return Procedure.Success;
 		}, "TestChangeListener.CopyLocal").call());
 
+		if (localValue == null)
+			Assertions.assertNull(follower);
+		else
+			Assertions.assertEquals(encode(localValue), encode(requireNonNull(follower)), "listener delta replay");
 		_CLInt1.Verify(localValue);
 		_ClLong2.Verify(localValue);
 		_CLString3.Verify(localValue);
@@ -255,7 +297,7 @@ public class TestChangeListener {
 		_CLMap15.Verify(localValue);
 	}
 
-	private void AddListener() {
+	private void addListener() {
 		var ls = new Listener();
 
 		ls.Vars.put(demo.Module1.Table1.VAR_int_1, _CLInt1);
@@ -274,7 +316,32 @@ public class TestChangeListener {
 		ls.Vars.put(demo.Module1.Table1.VAR_dynamic14, _ClDynamic14);
 		ls.Vars.put(demo.Module1.Table1.VAR_map15, _CLMap15);
 
-		requireNonNull(demo.App.getInstance().demo_Module1).getTable1().getChangeListenerMap().addListener(ls);
+		table.getChangeListenerMap().addListener((key, record) -> {
+			try {
+				Assertions.assertEquals(1L, key);
+				events++;
+				state = record.getState();
+				switch (state) {
+				case Changes.Record.Put:
+					follower = ((demo.Module1.BValue)requireNonNull(record.getValue())).copy();
+					break;
+				case Changes.Record.Edit:
+					var delta = ByteBuffer.Allocate();
+					requireNonNull(record.getLogBean()).encode(delta);
+					requireNonNull(follower).applyDelta(delta);
+					Assertions.assertTrue(delta.isEmpty());
+					break;
+				case Changes.Record.Remove:
+					follower = null;
+					break;
+				default:
+					Assertions.fail("unexpected state " + state);
+				}
+				ls.OnChanged(key, record);
+			} catch (Throwable e) {
+				callbackError = e;
+			}
+		});
 	}
 
 	private final CLInt1 _CLInt1 = new CLInt1();

@@ -21,15 +21,24 @@ public class TestId128UdpClientStopCompletesFutures {
 	@Test
 	public void testStopCompletesInFlightFutures() throws Exception {
 		var nextSessionId = new AtomicLong();
-		// 指向无服务监听的端口且不启动worker（无超时检查器）：发出的rpc永无响应，
-		// 修复前future只能永久park。
-		var client = new Id128UdpClient(null, "127.0.0.1", 1, nextSessionId::incrementAndGet);
-		var future = client.allocateFuture("global1", 128);
-		Assertions.assertFalse(future.isDone());
-		Assertions.assertFalse(future.isCompletedExceptionally());
+		try (var sink = new java.net.DatagramSocket(new java.net.InetSocketAddress("127.0.0.1", 0))) {
+			var client = new Id128UdpClient(null, "127.0.0.1", sink.getLocalPort(), nextSessionId::incrementAndGet);
+			var requests = new java.util.ArrayList<Id128UdpClient.FutureNode>();
+			try {
+				for (int i = 0; i < 4; i++) {
+					var request = client.allocateFuture("global" + i, 128);
+					Assertions.assertFalse(request.isDone());
+					requests.add(request);
+				}
+			} finally {
+				client.stop();
+			}
+			for (var request : requests)
+				assertStopped(request);
+		}
+	}
 
-		client.stop();
-
+	private static void assertStopped(Id128UdpClient.FutureNode future) {
 		Assertions.assertTrue(future.isDone(), "stop必须在worker死后完成全部在途FutureNode");
 		var ex = Assertions.assertThrows(CompletionException.class, () -> future.get(1, TimeUnit.SECONDS));
 		Assertions.assertTrue(ex.getCause() instanceof IllegalStateException);

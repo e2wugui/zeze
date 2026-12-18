@@ -58,6 +58,8 @@ public class TestDirectoryListingLinks {
 			assertEquals(200, listing.statusCode());
 			var hrefs = links(listing.body());
 			assertEquals(names.size() + 1, hrefs.size());
+			var missing = new java.util.HashSet<>(names);
+			missing.add(directory + "/");
 			for (var href : hrefs) {
 				var target = base.resolve(href);
 				assertNull(target.getFragment(), href);
@@ -66,14 +68,15 @@ public class TestDirectoryListingLinks {
 				var response = get(client, target);
 				assertEquals(200, response.statusCode(), href);
 				var name = target.getPath().substring("/files/".length());
+				assertTrue(missing.remove(name), "unexpected or duplicate entry: " + name);
 				if (name.endsWith("/")) {
 					assertEquals(directory + "/", name);
 					assertTrue(response.body().contains("child.txt"));
 				} else {
-					assertTrue(names.contains(name), name);
 					assertEquals(name, response.body());
 				}
 			}
+			assertTrue(missing.isEmpty(), "missing entries: " + missing);
 		}
 	}
 

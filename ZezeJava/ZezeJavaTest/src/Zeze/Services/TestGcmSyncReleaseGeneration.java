@@ -46,14 +46,9 @@ import harness.Fast;
  * <p>
  * 构造性场景（进程内同步服务器+裸协议客户端，Reduce到达后park，时序全部由测试控制）：
  * 1. S持K1/K2的Modify；
- * 2. T acquireModify(K1)占住申请位，对S的Reduce被park；
- * 3. S发NormalClose：快照{K1,K2}→解绑→release(K1)阻塞在T的pending（K2的release尚未
- *    进入——阻塞串行循环，即循环级捕获的构造点）；
- * 4. S2（新连接）ReLogin重绑（世代+1，此后本循环的release全部过期）——不重新Acquire：
- *    ReLogin保留的所有权即被测对象，且消除与release唤醒次序的竞态；
- * 5. S死连接的reduce超时→pending复位→release(K1)按世代跳过→循环推进release(K2)：
- *    K2无pending直达移除门，仍须按循环级世代跳过（仅修svc-01本体时K2在此被撤销=红），
- *    NormalClose应答即循环完成的确证（替代固定宽限sleep）。
+ * 2. T 同时竞争两键，卡住 S 的两条 Reduce；无论遍历顺序，第一个 release 均须等待；
+ * 3. 确认某键上已有竞争请求和关闭释放两个等待者，S2 以相同 serverId 重绑；
+ * 4. 原连接仍能回包，明确拒绝两次降级，等两个竞争请求和 NormalClose 完成。
  * 断言：K1/K2的所有权均保留、CacheState身份不变。
  */
 @Fast
@@ -109,17 +104,20 @@ public class TestGcmSyncReleaseGeneration {
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
 		gcm = GlobalCacheManagerServer.getInstance();
-		// reduceTimeout（=maxNetPing+serverProcessTime）设~10s：S死连接上的reduce超时决定
-		// pending解除与延迟release唤醒时刻，必须显著大于测试步进间隔。
-		setInt(gcm.getGcmConfig(), "maxNetPing", 1000);
-		setInt(gcm.getGcmConfig(), "serverProcessTime", 9000);
 		gcm.start(null, PORT, null);
 	}
 
-	private static void setInt(Object obj, String fieldName, int value) throws Exception {
-		var field = obj.getClass().getDeclaredField(fieldName);
+	// release 与竞争方在同一 Condition 等待，检查时必须持有所属的 CacheState 锁。
+	private static int waiters(Object state) throws Exception {
+		var lock = (java.util.concurrent.locks.ReentrantLock)state;
+		var field = state.getClass().getDeclaredField("thisCond");
 		field.setAccessible(true);
-		field.setInt(obj, value);
+		Assertions.assertTrue(lock.tryLock(5, TimeUnit.SECONDS));
+		try {
+			return lock.getWaitQueueLength((java.util.concurrent.locks.Condition)field.get(state));
+		} finally {
+			lock.unlock();
+		}
 	}
 
 	@AfterAll
@@ -174,17 +172,6 @@ public class TestGcmSyncReleaseGeneration {
 		return holder;
 	}
 
-	private static void waitPending(Binary key, int expected, long timeoutMs, String message) throws Exception {
-		long deadline = System.currentTimeMillis() + timeoutMs;
-		while (System.currentTimeMillis() < deadline) {
-			if (pendingOf(key) == expected)
-				return;
-			//noinspection BusyWait
-			Thread.sleep(20);
-		}
-		Assertions.assertEquals(expected, pendingOf(key), message);
-	}
-
 	@Test
 	@Timeout(90)
 	public void testNormalCloseDelayedReleaseMustNotRevokeRebindPreserved() throws Exception {
@@ -197,29 +184,47 @@ public class TestGcmSyncReleaseGeneration {
 		var csK1AtSetup = cacheStateOf(KEY1); // 身份基准：修复前终局将被移除/篡改
 		var csK2AtSetup = cacheStateOf(KEY2);
 
-		// 2. T acquireModify(K1)占住申请位；对S的Reduce被park（不自动应答）
 		clientT = new RawClient("UnitTest.GcmSyncRelease.T");
 		var socketT = clientT.connect();
 		login(socketT, SERVER_ID_T);
-		var acquireT = new Acquire(KEY1, GlobalCacheManagerConst.StateModify);
-		acquireT.SendForWait(socketT, 60_000); // 结果不重要（预期失败），不await
-		waitPending(KEY1, GlobalCacheManagerConst.StateModify, 10_000, "T必须占住K1申请位");
-		var reduceS1 = clientS.reduces.poll(10, TimeUnit.SECONDS);
-		Assertions.assertNotNull(reduceS1, "S必须收到K1的Reduce");
+		var first = new Acquire(KEY1, GlobalCacheManagerConst.StateModify);
+		var second = new Acquire(KEY2, GlobalCacheManagerConst.StateModify);
+		var firstDone = first.SendForWait(socketT, 60_000);
+		var secondDone = second.SendForWait(socketT, 60_000);
+		var reduce1 = clientS.reduces.poll(10, TimeUnit.SECONDS);
+		var reduce2 = clientS.reduces.poll(10, TimeUnit.SECONDS);
+		Assertions.assertNotNull(reduce1);
+		Assertions.assertNotNull(reduce2);
+		Assertions.assertEquals(java.util.Set.of(KEY1, KEY2),
+				java.util.Set.of(reduce1.Argument.globalKey, reduce2.Argument.globalKey));
+		Assertions.assertEquals(GlobalCacheManagerConst.StateModify, pendingOf(KEY1));
+		Assertions.assertEquals(GlobalCacheManagerConst.StateModify, pendingOf(KEY2));
 
-		// 3. S发NormalClose：快照{K1,K2}→解绑（此后S2可重绑）→release(K1)阻塞在T的pending，
-		//    K2的release尚未进入（阻塞串行循环——循环级世代捕获的构造点）
 		var normalClose = new NormalClose();
 		var futureNc = normalClose.SendForWait(socketS, 60_000); // 循环结束才有应答，稍后await作完成确证
 		var holderS = sessionOf(SERVER_ID_S);
 		var sessionIdField = holderS.getClass().getDeclaredField("sessionId");
 		sessionIdField.setAccessible(true);
-		long deadline = System.currentTimeMillis() + 10_000;
-		while ((long)sessionIdField.get(holderS) != 0 && System.currentTimeMillis() < deadline)
-			//noinspection BusyWait
+		// sessionId 为普通字段，必须在生产 CacheHolder 的同一把锁下观察解绑。
+		var sessionLock = (java.util.concurrent.locks.ReentrantLock)holderS;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+		for (;;) {
+			long remaining = deadline - System.nanoTime();
+			Assertions.assertTrue(remaining > 0 && sessionLock.tryLock(remaining, TimeUnit.NANOSECONDS),
+					"未在截止前观察到原会话解绑");
+			try {
+				if (sessionIdField.getLong(holderS) == 0)
+					break;
+			} finally {
+				sessionLock.unlock();
+			}
 			Thread.sleep(20);
-		Assertions.assertEquals(0L, sessionIdField.get(holderS), "NormalClose必须先解绑（此后S2可重绑）");
-		Thread.sleep(200); // 宽限：解绑到release(K1)进入pending等待是同一handler线程的相邻两步，确保世代捕获先于S2重绑
+		}
+		while (waiters(csK1AtSetup) < 2 && waiters(csK2AtSetup) < 2) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "close did not wait for a pending key");
+			Thread.sleep(5);
+		}
+		Assertions.assertFalse(futureNc.isDone());
 
 		// 4. S复活：新连接ReLogin重绑（世代+1，此后本循环的release全部过期）——不重新Acquire：
 		// ReLogin保留的所有权即被测对象（重新Acquire会先撞DeadLock检查21，不可达）
@@ -231,21 +236,28 @@ public class TestGcmSyncReleaseGeneration {
 		Assertions.assertTrue(relogin.SendForWait(socketS2, 10_000).await(10_000), "relogin await");
 		Assertions.assertEquals(0, relogin.getResultCode(), "relogin resultCode（无释放屏障）");
 
-		// 5. S死连接的reduce由超时兜底→T失败释放申请位→release(K1)按世代跳过→循环推进
-		//    release(K2)：K2无pending直达移除门，仍须按循环级世代跳过（仅修svc-01本体时
-		//    K2的per-call捕获以重绑后世代自证通过并在此撤销=R1-I01红）
-		waitPending(KEY1, GlobalCacheManagerConst.StateInvalid, 30_000, "K1 pending必须复位");
+		for (var reduce : java.util.List.of(reduce1, reduce2)) {
+			reduce.Result.globalKey = reduce.Argument.globalKey;
+			reduce.Result.state = GlobalCacheManagerConst.StateModify;
+			reduce.SendResult();
+		}
+		Assertions.assertTrue(firstDone.await(10_000));
+		Assertions.assertTrue(secondDone.await(10_000));
+		Assertions.assertEquals(GlobalCacheManagerConst.AcquireModifyFailed, first.getResultCode());
+		Assertions.assertEquals(GlobalCacheManagerConst.AcquireModifyFailed, second.getResultCode());
 		Assertions.assertTrue(futureNc.await(30_000), "NormalClose释放循环必须完成");
+		Assertions.assertEquals(0, normalClose.getResultCode());
 
 		// 6. 核心断言：重绑会话保留的K1/K2所有权均不得被延迟release撤销
 		var acquiredField = holderS.getClass().getDeclaredField("acquired");
 		acquiredField.setAccessible(true);
 		@SuppressWarnings("unchecked")
 		var acquired = (ConcurrentHashMap<Binary, Integer>)acquiredField.get(holderS);
-		Assertions.assertTrue(acquired.containsKey(KEY1), "重绑后保留的K1所有权不得被延迟release撤销");
-		Assertions.assertTrue(acquired.containsKey(KEY2), "重绑后保留的K2所有权不得被延迟release撤销（循环级世代，R1-I01）");
+		Assertions.assertEquals(GlobalCacheManagerConst.StateModify, acquired.get(KEY1), "重绑后保留的K1所有权不得被延迟release撤销");
+		Assertions.assertEquals(GlobalCacheManagerConst.StateModify, acquired.get(KEY2), "重绑后保留的K2所有权不得被延迟release撤销（循环级世代，R1-I01）");
 		Assertions.assertSame(csK1AtSetup, cacheStateOf(KEY1), "K1仍有持有者，CacheState不得被移除重建");
 		Assertions.assertSame(csK2AtSetup, cacheStateOf(KEY2), "K2仍有持有者，CacheState不得被移除重建");
 		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY1), "K1 pending复位");
+		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY2), "K2 pending复位");
 	}
 }

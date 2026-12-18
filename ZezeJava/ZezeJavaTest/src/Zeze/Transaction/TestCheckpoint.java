@@ -8,7 +8,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Procedure;
 import demo.App;
 import demo.Module1.BValue;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,56 +20,36 @@ public class TestCheckpoint {
 		demo.App.getInstance().Start();
 	}
 
-	@AfterEach
-	public final void testCleanup() throws Exception {
-		//demo.App.getInstance().Stop();
-	}
-
 	@Test
 	public final void testModeTable() throws Exception {
-		/*
-		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.NewProcedure(() -> {
-			App.Instance.demo_Module1.getTable1().remove(1L);
-			App.Instance.demo_Module1.getTable1().remove(2L);
-			App.Instance.demo_Module1.getTable1().remove(3L);
-			App.Instance.demo_Module1.getTable1().remove(4L);
-			return 0L;
-		}, "remove").call());
-		System.out.println("1");
-		System.out.println(Zeze.Transaction.RelativeRecordSet.RelativeRecordSetMapToString());
-		App.Instance.Zeze.CheckpointRun();
-		System.out.println("2");
-		System.out.println(Zeze.Transaction.RelativeRecordSet.RelativeRecordSetMapToString());
-		*/
+		var table = App.Instance.demo_Module1.getTable1();
 		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.demo_Module1.getTable1().get(1L);
-			App.Instance.demo_Module1.getTable1().getOrAdd(2L).setInt_1(222);
+			for (long key = 731101; key <= 731104; key++)
+				table.getOrAdd(key).setInt_1(-1);
+			return Procedure.Success;
+		}, "checkpoint.seed").call());
+		App.Instance.Zeze.checkpointRun();
+		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+			table.get(731101L);
+			table.getOrAdd(731102L).setInt_1(222);
 			return 0L;
 		}, "12").call());
-		//System.out.println("3");
-		//System.out.println(Zeze.Transaction.RelativeRecordSet.RelativeRecordSetMapToString());
 		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.demo_Module1.getTable1().get(3L);
-			App.Instance.demo_Module1.getTable1().getOrAdd(4L).setInt_1(444);
+			table.get(731103L);
+			table.getOrAdd(731104L).setInt_1(444);
 			return 0L;
 		}, "34").call());
-		//System.out.println("4");
-		//System.out.println(Zeze.Transaction.RelativeRecordSet.RelativeRecordSetMapToString());
 		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.demo_Module1.getTable1().get(2L);
-			App.Instance.demo_Module1.getTable1().getOrAdd(3L).setInt_1(333);
+			table.get(731102L);
+			table.getOrAdd(731103L).setInt_1(333);
 			return 0L;
 		}, "23").call());
-		//System.out.println("5");
-		//System.out.println(Zeze.Transaction.RelativeRecordSet.RelativeRecordSetMapToString());
 		App.Instance.Zeze.checkpointRun();
-		//System.out.println("6");
-		//System.out.println(Zeze.Transaction.RelativeRecordSet.RelativeRecordSetMapToString());
 
-		var table = demo.App.getInstance().demo_Module1.getTable1();
-		Assertions.assertNotNull(table.selectFromDatabase(2L));
-		Assertions.assertNotNull(table.selectFromDatabase(4L));
-		Assertions.assertNotNull(table.selectFromDatabase(3L));
+		Assertions.assertEquals(-1, table.selectFromDatabase(731101L).getInt_1());
+		Assertions.assertEquals(222, table.selectFromDatabase(731102L).getInt_1());
+		Assertions.assertEquals(444, table.selectFromDatabase(731104L).getInt_1());
+		Assertions.assertEquals(333, table.selectFromDatabase(731103L).getInt_1());
 	}
 
 	// 严格断言（不轮询）：这是"checkpointRun()返回即storage可读"产品契约的回归守卫——
@@ -82,31 +61,29 @@ public class TestCheckpoint {
 		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(this::ProcChange, "ProcChange").call());
 		demo.App.getInstance().Zeze.checkpointRun();
 		demo.Module1.Table1 table = demo.App.getInstance().demo_Module1.getTable1();
-		var value = table.selectFromDatabase(56L);
+		var value = table.selectFromDatabase(731156L);
 		Assertions.assertNotNull(value);
 		var bValueTrans = new BValue();
 		bValueTrans.decode(ByteBuffer.Wrap(bytesInTrans));
 		Assertions.assertEquals(resetVersion(value), resetVersion(bValueTrans));
 	}
 
-	private static ByteBuffer resetVersion(BValue value) throws ReflectiveOperationException {
-		var method = value.getClass().getDeclaredMethod("version", long.class);
-		method.setAccessible(true);
-		method.invoke(value, 0);
+	private static ByteBuffer resetVersion(Bean value) {
+		value.version(0);
 		var result = ByteBuffer.Allocate();
 		value.encode(result);
 		return result;
 	}
 
 	private static long ProcClear() {
-		demo.App.getInstance().demo_Module1.getTable1().remove(56L);
+		demo.App.getInstance().demo_Module1.getTable1().remove(731156L);
 		return Procedure.Success;
 	}
 
 	private @Nullable ByteBuffer bytesInTrans;
 
 	private long ProcChange() {
-		BValue v = demo.App.getInstance().demo_Module1.getTable1().getOrAdd(56L);
+		BValue v = demo.App.getInstance().demo_Module1.getTable1().getOrAdd(731156L);
 		v.setInt_1(1);
 		bytesInTrans = ByteBuffer.Allocate();
 		v.encode(bytesInTrans);

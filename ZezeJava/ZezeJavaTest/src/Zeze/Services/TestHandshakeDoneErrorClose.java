@@ -1,7 +1,8 @@
 package Zeze.Services;
 
 import java.net.InetSocketAddress;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Service;
@@ -32,9 +33,10 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestHandshakeDoneErrorClose {
 
-	/** 计数OnSocketClose的HandshakeServer。 */
+	/** 记录OnSocketClose的HandshakeServer。 */
 	private static final class CloseCountHandshakeServer extends HandshakeServer {
-		final AtomicInteger closeCount = new AtomicInteger();
+		final CompletableFuture<Throwable> closed = new CompletableFuture<>();
+		volatile boolean completed;
 
 		CloseCountHandshakeServer(String name, Config config) {
 			super(name, config);
@@ -42,7 +44,8 @@ public class TestHandshakeDoneErrorClose {
 
 		@Override
 		public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
-			closeCount.incrementAndGet();
+			completed = so.isHandshakeDone();
+			closed.complete(e);
 			super.OnSocketClose(so, e);
 		}
 	}
@@ -54,17 +57,6 @@ public class TestHandshakeDoneErrorClose {
 		return local.getPort();
 	}
 
-	private static void await(String what, int timeoutMillis, java.util.function.BooleanSupplier cond)
-			throws InterruptedException {
-		long deadline = System.currentTimeMillis() + timeoutMillis;
-		while (!cond.getAsBoolean()) {
-			if (System.currentTimeMillis() > deadline)
-				Assertions.fail("timeout waiting: " + what);
-			//noinspection BusyWait
-			Thread.sleep(1);
-		}
-	}
-
 	@Test
 	public void testUnhandshapedCHandshakeDoneClosesServerSide() throws Exception {
 		Task.tryInitThreadPool();
@@ -74,7 +66,7 @@ public class TestHandshakeDoneErrorClose {
 		conf.getServiceConfMap().put("TestHsDoneErrServer", sconf);
 
 		var server = new CloseCountHandshakeServer("TestHsDoneErrServer", conf);
-		int port = listenPort(server);
+		var sent = new CompletableFuture<Boolean>();
 
 		// 攻击者必须能解码SHandshake0/SHandshake（accept即发），否则自身Unknown Protocol
 		// 断连污染服务端断言。
@@ -89,22 +81,16 @@ public class TestHandshakeDoneErrorClose {
 			@Override
 			public void OnSocketConnected(AsyncSocket so) throws Exception {
 				super.OnSocketConnected(so);
-				CHandshakeDone.instance.Send(so); // 未握手直接宣告Done
+				sent.complete(CHandshakeDone.instance.Send(so)); // 未握手直接宣告Done
 			}
 		};
 		try {
-			attacker.newClientSocket("127.0.0.1", port, null, null);
-			// 满载flake加固（R2-N，四树历史+单跑绿双重确认的假红）：
-			// 1) 10s→30s（对齐7bba54a45的3x放宽惯例，秒级裕度不适合满负载套件——accept只依赖
-			//    EL调度，满载下被饿超10s曾真实发生）；
-			// 2) 条件并入closeCount：accept→错误断连全周期小于1ms轮询间隔时，getSocketCount()
-			//    会错过瞬态的>=1（清零后恒0），closeCount单调递增无瞬态，条件恒可观测——
-			//    真实不变量由下方closeCount断言兜底，此处仅为中间活度检查。
-			await("server accepted", 30_000,
-					() -> server.getSocketCount() >= 1 || server.closeCount.get() >= 1);
-
-			await("server OnSocketClose after unhandshaped CHandshakeDone", 30_000,
-					() -> server.closeCount.get() >= 1);
+			attacker.newClientSocket("127.0.0.1", listenPort(server), null, null);
+			Assertions.assertTrue(sent.get(30, TimeUnit.SECONDS));
+			var cause = server.closed.get(30, TimeUnit.SECONDS);
+			Assertions.assertInstanceOf(IllegalStateException.class, cause);
+			Assertions.assertTrue(cause.getMessage().contains("!isSecurity"), cause::toString);
+			Assertions.assertFalse(server.completed);
 		} finally {
 			attacker.stop();
 			server.stop();

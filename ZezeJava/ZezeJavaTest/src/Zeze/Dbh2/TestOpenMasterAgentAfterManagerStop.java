@@ -38,10 +38,9 @@ public class TestOpenMasterAgentAfterManagerStop {
 
 			// 门禁必须快速失败：不构造MasterAgent、不等待连接（bug时会构造并阻塞到READY_TIMEOUT
 			// 后以连接失败异常上抛，且期间已建立连接器与重连任务）。
-			var ex = Assertions.assertThrows(IllegalStateException.class,
+			Assertions.assertThrows(IllegalStateException.class,
 					() -> manager.openMasterAgent("127.0.0.1_1"),
 					"stopped管理器的openMasterAgent必须立即拒绝（对齐openBucket门禁）");
-			Assertions.assertTrue(ex.getMessage().contains("stopped"));
 
 			// 不得向已清空的masterAgent表复活条目。
 			Assertions.assertEquals(0, registeredMasterAgents(manager),

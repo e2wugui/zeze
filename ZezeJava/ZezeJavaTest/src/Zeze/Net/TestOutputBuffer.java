@@ -132,7 +132,7 @@ public class TestOutputBuffer {
 
 	@Test
 	public void test() throws IOException {
-		long seed = System.currentTimeMillis();
+		long seed = Long.getLong("zeze.test.outputBuffer.seed", 0x5eedL);
 		System.out.println(getClass().getSimpleName() + ": seed = " + seed);
 		var r = new java.util.Random(seed);
 		for (int cap = 1; cap <= 4; cap++) {
@@ -170,9 +170,9 @@ public class TestOutputBuffer {
 				case 3:
 					var n = ob.getBufferCount();
 					if (ob.size() > 0)
-						assertTrue(n > 0);
+						assertTrue(n > 0, "cap=" + cap + " step=" + i + " seed=" + seed);
 					else
-						assertEquals(0, n);
+						assertEquals(0, n, "cap=" + cap + " step=" + i + " seed=" + seed);
 					break;
 				}
 			}
@@ -187,7 +187,7 @@ public class TestOutputBuffer {
 			Assertions.assertEquals(0, ob.size());
 			Assertions.assertEquals(0, ob.getBufferCount());
 			Assertions.assertEquals(bb.size(), c.getSink().size());
-			Assertions.assertEquals(bb, c.getSink());
+			Assertions.assertEquals(bb, c.getSink(), "cap=" + cap + " seed=" + seed);
 
 			ob.put(new byte[20]);
 			c.setRemaining(7);

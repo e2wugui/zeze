@@ -6,7 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
 import Zeze.Builtin.ServiceManagerWithRaft.KeepAlive;
@@ -21,6 +22,7 @@ import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RaftRpc;
 import Zeze.Raft.RocksRaft.Rocks;
+import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Services.ServiceManager.BSubscribeInfo;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
@@ -166,7 +168,10 @@ final class SmRaftTestCluster implements AutoCloseable {
 		@Nullable AsyncSocket socket;
 		volatile boolean answerKeepAlive = true;
 		volatile long keepAliveResultCode;
-		final AtomicInteger keepAliveRequests = new AtomicInteger();
+		final CountDownLatch answered = new CountDownLatch(1);
+		final CountDownLatch failed = new CountDownLatch(1);
+		final CountDownLatch ignored = new CountDownLatch(1);
+		final LinkedBlockingQueue<BServiceInfo> additions = new LinkedBlockingQueue<>();
 
 		Peer(String name) {
 			super(name, new Config());
@@ -178,13 +183,18 @@ final class SmRaftTestCluster implements AutoCloseable {
 					KeepAlive::new, p -> {
 						var answer = answerKeepAlive;
 						var code = keepAliveResultCode;
-						keepAliveRequests.incrementAndGet();
-						if (answer)
-							p.SendResultCode(code);
+						if (!answer)
+							ignored.countDown();
+						else if (p.trySendResultCode(code))
+							(code == 0 ? answered : failed).countDown();
 						return 0;
 					}, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(Edit.TypeId_, new ProtocolFactoryHandle<>(
-					Edit::new, p -> { p.SendResult(); return 0; }, TransactionLevel.None, DispatchMode.Direct));
+					Edit::new, p -> {
+						additions.addAll(p.Argument.getAdd());
+						p.SendResult();
+						return 0;
+					}, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(Subscribe.TypeId_, new ProtocolFactoryHandle<>(
 					Subscribe::new, null, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(UnSubscribe.TypeId_, new ProtocolFactoryHandle<>(

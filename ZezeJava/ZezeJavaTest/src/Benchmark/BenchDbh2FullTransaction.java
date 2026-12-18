@@ -17,16 +17,19 @@ import org.junit.jupiter.api.Test;
 @SuppressWarnings("NewClassNamingConvention")
 @Bench
 public class BenchDbh2FullTransaction {
-	private static Future<?> startBench(int keyStart, int keyEnd, Database database, AbstractKVTable table, ByteBuffer value) {
-		return TaskSpec.ofAction(() -> {
+	private static Future<Integer> startBench(int keyStart, int keyEnd, Database database, AbstractKVTable table, ByteBuffer value) {
+		return TaskSpec.ofFunc0(() -> {
+			int committed = 0;
 			for (int i = keyStart; i < keyEnd; ++i) {
 				try (var trans = database.beginTransaction()) {
 					var key = ByteBuffer.Allocate();
 					key.WriteInt(i);
 					table.replace(trans, key, value);
 					trans.commit();
+					committed++;
 				}
 			}
+			return committed;
 		}).name("").submitNow();
 	}
 
@@ -37,18 +40,17 @@ public class BenchDbh2FullTransaction {
 		try {
 			var count = 3000;
 			var threads = 2;
-			var futures = new ArrayList<Future<?>>();
+			var futures = new ArrayList<Future<Integer>>();
 			var b = new Zeze.Util.Benchmark();
 			for (var t = 0; t < threads; ++t) {
 				var keyStart = t * count;
 				var keyEnd = keyStart + count;
 				futures.add(startBench(keyStart, keyEnd, Objects.requireNonNull(env.database), env.tables.get(t % env.tables.size()), env.value));
 			}
-			Thread.sleep(1000); // 等待agent都连上，然后dump出来。此时任务在并发执行。
-			Objects.requireNonNull(env.dbh2AgentManager).dumpAgents();
 			for (var future : futures)
-				future.get();
+				org.junit.jupiter.api.Assertions.assertEquals(count, future.get(240, java.util.concurrent.TimeUnit.SECONDS));
 			b.report("Bench Dbh2 Full Transaction", count * threads);
+			Objects.requireNonNull(env.dbh2AgentManager).dumpAgents();
 		} finally {
 			env.stopAll();
 		}

@@ -197,9 +197,7 @@ public class TestRpcEncodeExceptionCleanup {
 				return 0;
 			}, 200), "false路径返回值不变");
 			Assertions.assertTrue(service.getRpcContextsToSender(stub).isEmpty(), "false路径上下文即时清理");
-			// 超时定时器到期后双参remove失败跳过——回调不得派发（恰好一次语义）
-			//noinspection BusyWait
-			Thread.sleep(600);
+			Assertions.assertNull(rpc.getTimeoutTask(), "发送失败应同步撤销超时任务");
 			Assertions.assertEquals(1, callbacks.getCount(), "超时定时器不得在上下文已清理后派发回调");
 		} finally {
 			service.stop();

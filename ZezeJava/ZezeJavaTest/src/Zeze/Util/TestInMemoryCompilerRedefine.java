@@ -1,7 +1,6 @@
 package Zeze.Util;
 
 import java.util.Map;
-import Zeze.Util.InMemoryJavaCompiler;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -42,8 +41,9 @@ public class TestInMemoryCompilerRedefine {
 
 		// 指引可行：轮换实例重编译成功
 		var compiler2 = new InMemoryJavaCompiler();
-		compiler2.compileAllToByteCode(Map.of(CLASS_A, SRC_A));
-		Assertions.assertEquals(42, invokeF(compiler2.defineCompiled(CLASS_A)));
+		compiler2.compileAllToByteCode(Map.of(CLASS_A, SRC_A.replace("42", "43")));
+		Assertions.assertEquals(43, invokeF(compiler2.defineCompiled(CLASS_A)));
+		Assertions.assertEquals(42, invokeF(cls));
 	}
 
 	@Test
@@ -54,10 +54,11 @@ public class TestInMemoryCompilerRedefine {
 
 		// 轮换加载器：新加载器可重编译同名类，得到新的Class身份
 		compiler.useParentClassLoader(compiler.getClassloader().getParent());
-		compiler.compileAllToByteCode(Map.of(CLASS_A, SRC_A));
+		compiler.compileAllToByteCode(Map.of(CLASS_A, SRC_A.replace("42", "43")));
 		var cls2 = compiler.defineCompiled(CLASS_A);
 		Assertions.assertNotSame(cls1, cls2);
-		Assertions.assertEquals(42, invokeF(cls2));
+		Assertions.assertEquals(43, invokeF(cls2));
+		Assertions.assertEquals(42, invokeF(cls1));
 	}
 
 	@Test
@@ -68,9 +69,13 @@ public class TestInMemoryCompilerRedefine {
 		compiler.defineCompiled("memcompile.CompB");
 
 		// 批次含已define名字：入口fail-fast（修复前：LinkageError或静默错配）
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> compiler.compileAllToByteCode(Map.of("memcompile.CompC", SRC_A.replace("CompA", "CompC"),
-						"memcompile.CompB", srcB)));
+		var batch = new java.util.LinkedHashMap<String, String>();
+		batch.put("memcompile.CompC", SRC_A.replace("CompA", "CompC"));
+		batch.put("memcompile.CompB", srcB);
+		for (var order : java.util.List.of(batch, batch.reversed())) {
+			Assertions.assertThrows(IllegalStateException.class, () -> compiler.compileAllToByteCode(order));
+			Assertions.assertThrows(ClassNotFoundException.class, () -> compiler.defineCompiled("memcompile.CompC"));
+		}
 
 		// 纯新名字批次照常成功
 		var result = compiler.compileAllToByteCode(Map.of("memcompile.CompD", SRC_A.replace("CompA", "CompD")));

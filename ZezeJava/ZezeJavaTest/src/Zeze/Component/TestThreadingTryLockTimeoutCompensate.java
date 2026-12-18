@@ -2,7 +2,6 @@ package Zeze.Component;
 
 import harness.Fast;
 import java.net.InetSocketAddress;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import Zeze.Builtin.Threading.KeepAlive;
@@ -85,12 +84,7 @@ public class TestThreadingTryLockTimeoutCompensate {
 			threading.RegisterProtocols(client); // 对齐Agent：客户端也要注册工厂（应答按同TypeId解码派发）
 			var mutex = threading.openMutex("trylock.timeout.mutex");
 			try {
-				boolean locked;
-				try {
-					locked = mutex.tryLock(0); // 客户端5秒rpc超时；服务端8秒后才应答"已授予"
-				} catch (CompletionException e) {
-					locked = false; // 修复前：超时以异常呈现且无任何补偿
-				}
+				boolean locked = mutex.tryLock(0); // 客户端5秒rpc超时；服务端8秒后才应答"已授予"
 				Assertions.assertFalse(locked, "客户端rpc超时必须按未获锁处理");
 
 				await("compensating unlock", 5_000, () -> !server.unlockedNames.isEmpty());

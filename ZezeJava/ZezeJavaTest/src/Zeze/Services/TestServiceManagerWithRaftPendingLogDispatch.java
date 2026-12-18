@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import java.util.ArrayList;
 import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.BServerState;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
@@ -83,16 +84,14 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 				// 在删除已经超时后才启动真实Session探活，排除appendLog持SM锁期间
 				// 积累的旧探活超时，确保关闭确实来自本测试注入的失败/超时。
 				startKeepAlive(server, pending.leader, sessionName);
-				await(() -> peer.keepAliveRequests.get() > 0, 5_000, "必须先完成成功探活阶段");
+				Assertions.assertTrue(peer.answered.await(5, TimeUnit.SECONDS), "必须先成功回复探活");
 				Assertions.assertFalse(socket.isClosed(), "成功探活应保持连接");
-				int received = peer.keepAliveRequests.get();
 				if (timeout)
 					peer.answerKeepAlive = false;
 				else
 					peer.keepAliveResultCode = Procedure.LogicError;
-				await(() -> socket.isClosed(), 12_000,
+				await(() -> (timeout ? peer.ignored : peer.failed).getCount() == 0 && socket.isClosed(), 12_000,
 						timeout ? "未决日志期间KeepAlive超时仍应关闭连接" : "未决日志期间KeepAlive失败仍应关闭连接");
-				Assertions.assertTrue(peer.keepAliveRequests.get() > received, "必须收到故障阶段的真实探活请求");
 				pending.assertPending();
 			}
 			awaitReplicas(cluster, null);

@@ -1,5 +1,7 @@
 package Zeze.Util;
 
+import Zeze.Util.KeyedQueueRig.SubmitThrowQueue;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
@@ -23,43 +25,15 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestCyclicBarrierSubmitFailUnlock {
 
-	/** 桶队列按key下标路由的极简桩：getAndLockQueue返回已加锁队列（对齐ByKey实现）。 */
-	private static final class Rig extends TaskOneByOneBase {
-		private final TaskOneByOneQueue[] queues;
-
-		Rig(TaskOneByOneQueue... queues) {
-			this.queues = queues;
-		}
-
-		@Override
-		protected TaskOneByOneQueue getAndLockQueue(Object key) {
-			var q = queues[(int)(long)(Long)key % queues.length];
-			q.lock();
-			return q;
-		}
-	}
-
-	/** 模拟submit入口抛ISE（池未初始化/停机窗口poolOrThrow形态）：任务未入队，
-	 * 无回滚自补偿，barrier补偿全靠executeCyclicBarrier的失败处理。 */
-	private static final class SubmitThrowQueue extends TaskOneByOneQueue {
-		SubmitThrowQueue() {
-			super(Runnable::run);
-		}
-
-		@Override
-		public Runnable submit(Task task) {
-			throw new IllegalStateException("barrierSubmitFail submit throw");
-		}
-	}
-
 	/** submit抛出（路径一，任务未入队）：剩余桶补解锁、屏障取消、首异常重抛。
 	 * 两个桶都会抛，无论HashMap先处理哪个，另一个都是"未轮到的泄漏桶"。 */
 	@Test
 	@SuppressWarnings("DataFlowIssue") // submit 必须失败，procedure 不执行，因此无 Application 夹具。
 	public void testSubmitThrowProcedureOverload() {
-		var q0 = new SubmitThrowQueue();
-		var q1 = new SubmitThrowQueue();
-		var rig = new Rig(q0, q1);
+		var failure = new IllegalStateException("submit");
+		var q0 = new SubmitThrowQueue(failure);
+		var q1 = new SubmitThrowQueue(failure);
+		var rig = new KeyedQueueRig(q0, q1);
 		var procedure = new Procedure((Application)null, (Zeze.Util.FuncLong)() -> {
 			throw new AssertionError("barrier被取消，procedure不得执行");
 		}, "barrierSubmitFail", null);
@@ -68,7 +42,7 @@ public class TestCyclicBarrierSubmitFailUnlock {
 
 		var ex = Assertions.assertThrows(IllegalStateException.class,
 				() -> rig.executeCyclicBarrier(keys, procedure, cancelRuns::incrementAndGet, null));
-		Assertions.assertEquals("barrierSubmitFail submit throw", ex.getMessage());
+		Assertions.assertSame(failure, ex);
 
 		// 修复前红：未轮到的桶队列锁泄漏；同线程重入探不出来，用isLocked
 		Assertions.assertFalse(q0.isLocked(), "bucket queue lock must not leak");
@@ -93,7 +67,7 @@ public class TestCyclicBarrierSubmitFailUnlock {
 		var q0 = new TaskOneByOneQueue(executor);
 		var q1 = new TaskOneByOneQueue(executor);
 		var q2 = new TaskOneByOneQueue(executor);
-		var rig = new Rig(q0, q1, q2);
+		var rig = new KeyedQueueRig(q0, q1, q2);
 		var actionRuns = new AtomicInteger();
 		var cancelRuns = new AtomicInteger();
 		var keys = new ArrayList<>(List.of(0L, 1L, 2L));

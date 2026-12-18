@@ -5,7 +5,6 @@ import static java.util.Objects.requireNonNull;
 import org.jspecify.annotations.Nullable;
 
 import harness.Fast;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -17,9 +16,8 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import io.netty.handler.codec.http.HttpResponseStatus;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,17 +28,14 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestHttpServerPrefixHandler {
-	private static @Nullable Netty netty;
-	private static @Nullable HttpServer server;
-	private static int port;
-	private static @Nullable HttpHandler hExact;
-	private static @Nullable HttpHandler hPrefixA;
-	private static @Nullable HttpHandler hPrefixABC;
+	private @Nullable HttpServer server;
+	private @Nullable HttpHandler hExact;
+	private @Nullable HttpHandler hPrefixA;
+	private @Nullable HttpHandler hPrefixABC;
 
-	@BeforeAll
-	public static void setUp() throws Exception {
+	@BeforeEach
+	public void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
 		server = new HttpServer(); // 无zeze, noProcedure, Direct派发即inline执行
 		server.addHandler("/exact", hExact = new HttpHandler(0, TransactionLevel.None, DispatchMode.Direct,
 				x -> x.sendPlainText(HttpResponseStatus.OK, "exact")));
@@ -48,14 +43,6 @@ public class TestHttpServerPrefixHandler {
 				x -> x.sendPlainText(HttpResponseStatus.OK, "prefixA")));
 		server.addPrefixHandler("/abc", hPrefixABC = new HttpHandler(0, TransactionLevel.None, DispatchMode.Direct,
 				x -> x.sendPlainText(HttpResponseStatus.OK, "prefixABC")));
-		var channel = server.start(netty, 0).sync().channel();
-		port = ((InetSocketAddress)channel.localAddress()).getPort();
-	}
-
-	@AfterAll
-	public static void tearDown() {
-		requireNonNull(server).close();
-		requireNonNull(netty).close();
 	}
 
 	// 纯逻辑断言:不依赖网络,直接覆盖getHandler的各种匹配分支
@@ -107,25 +94,28 @@ public class TestHttpServerPrefixHandler {
 	// 端到端:真socket请求验证404变命中
 	@Test
 	public void testGetHandlerHttp() throws Exception {
-		var client = HttpClient.newHttpClient();
-		// 嵌套前缀场景:修复前404,修复后由"/a"前缀处理器返回prefixA
-		var res = client.send(HttpRequest.newBuilder()
-				.uri(URI.create("http://127.0.0.1:" + port + "/abd")).GET().build(),
-				HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res.statusCode());
-		Assertions.assertEquals("prefixA", res.body());
+		try (var netty = new Netty(1); var http = requireNonNull(server); var client = HttpClient.newHttpClient()) {
+			http.start(netty, 0).sync();
+			int port = http.getPort();
+			// 嵌套前缀场景:修复前404,修复后由"/a"前缀处理器返回prefixA
+			var res = client.send(HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10))
+					.uri(URI.create("http://127.0.0.1:" + port + "/abd")).GET().build(),
+					HttpResponse.BodyHandlers.ofString());
+			Assertions.assertEquals(200, res.statusCode());
+			Assertions.assertEquals("prefixA", res.body());
 
-		// 最长前缀优先
-		var res2 = client.send(HttpRequest.newBuilder()
-				.uri(URI.create("http://127.0.0.1:" + port + "/abcdef")).GET().build(),
-				HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res2.statusCode());
-		Assertions.assertEquals("prefixABC", res2.body());
+			// 最长前缀优先
+			var res2 = client.send(HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10))
+					.uri(URI.create("http://127.0.0.1:" + port + "/abcdef")).GET().build(),
+					HttpResponse.BodyHandlers.ofString());
+			Assertions.assertEquals(200, res2.statusCode());
+			Assertions.assertEquals("prefixABC", res2.body());
 
-		// 无任何匹配仍404
-		var res3 = client.send(HttpRequest.newBuilder()
-				.uri(URI.create("http://127.0.0.1:" + port + "/zzz")).GET().build(),
-				HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(404, res3.statusCode());
+			// 无任何匹配仍404
+			var res3 = client.send(HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10))
+					.uri(URI.create("http://127.0.0.1:" + port + "/zzz")).GET().build(),
+					HttpResponse.BodyHandlers.ofString());
+			Assertions.assertEquals(404, res3.statusCode());
+		}
 	}
 }

@@ -86,7 +86,7 @@ public class TestGetDuringFinalizeNoFalseMiss {
 		private final String table;
 		private final Binary key;
 		private final AtomicBoolean stop = new AtomicBoolean();
-		final AtomicLong authoritativeNull = new AtomicLong();
+		volatile Throwable failure;
 		final AtomicLong total = new AtomicLong();
 
 		GetStorm(Dbh2Agent agent, String db, String table, Binary key) {
@@ -98,11 +98,31 @@ public class TestGetDuringFinalizeNoFalseMiss {
 
 		@Override
 		public void run() {
-			while (!stop.get()) {
-				total.incrementAndGet();
-				var kv = agent.get(db, table, key);
-				if (kv.getKey() && null == kv.getValue())
-					authoritativeNull.incrementAndGet();
+			try {
+				while (!stop.get()) {
+					var kv = agent.get(db, table, key);
+					if (kv.getKey())
+						Assertions.assertArrayEquals(new byte[]{9}, requireNonNull(kv.getValue()).Copy());
+					total.incrementAndGet();
+				}
+			} catch (Throwable t) {
+				failure = t;
+			}
+		}
+
+		// 确定性暂停 Get 于 meta 检查之后的两种交错由 TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss 覆盖。
+		void across(Runnable finalizeBucket) throws InterruptedException {
+			start();
+			try {
+				awaitStormCount(this, 10, 10_000);
+				finalizeBucket.run();
+				awaitStormCount(this, total.get() + 50, 10_000);
+			} finally {
+				stop.set(true);
+				join(10_000);
+				Assertions.assertFalse(isAlive(), "Get storm did not stop");
+				if (failure != null)
+					throw new AssertionError("expected value 9 or redirect", failure);
 			}
 		}
 	}
@@ -113,9 +133,9 @@ public class TestGetDuringFinalizeNoFalseMiss {
 	 * 2026-10-08批r4实证）。就位/观察都等计数达标（有界），finalize持锁期间风暴阻塞也
 	 * 在预算内被吸收；超时=风暴无进展（真故障，不掩盖）。 */
 	private static void awaitStormCount(GetStorm storm, long target, long timeoutMs) throws InterruptedException {
-		var deadline = System.currentTimeMillis() + timeoutMs;
+		var deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs);
 		while (storm.total.get() < target) {
-			if (System.currentTimeMillis() >= deadline)
+			if (!storm.isAlive() || System.nanoTime() >= deadline)
 				throw new IllegalStateException("storm made no progress: total=" + storm.total.get() + " target=" + target);
 			Thread.sleep(10);
 		}
@@ -154,21 +174,12 @@ public class TestGetDuringFinalizeNoFalseMiss {
 				Assertions.assertEquals(9, requireNonNull(before).Bytes[before.ReadIndex], "迁出键收尾前可读");
 
 				var storm = new GetStorm(agent, db, table, key);
-				storm.start();
-				awaitStormCount(storm, 10, 10_000); // 风暴就位（计数驱动替代sleep(300)）
 				var from = requireNonNull(requireNonNull(leader.getBucket()).getBucketMeta()).copy();
 				from.setKeyLast(boundary);
 				var to = leader.getBucket().getBucketMeta().copy();
 				to.setKeyFirst(boundary);
 				to.setRaftConfig(RAFT);
-				var base = storm.total.get();
-				leader.endSplit(from, to); // 收尾（原缺陷：µs级"数据已删、meta未切"窗口）
-				awaitStormCount(storm, base + 50, 10_000); // 观察窗=收尾后50轮（计数驱动替代sleep(100)）
-				storm.stop.set(true);
-				storm.join();
-
-				Assertions.assertEquals(0, storm.authoritativeNull.get(),
-						"endSplit窗口内Get只应命中值或KV(false)重路由，不得权威null（静默假缺失）");
+				storm.across(() -> leader.endSplit(from, to));
 				// 功能等价：meta已收窄、迁出键已物理删除、未迁出键保留。
 				Assertions.assertEquals(0, boundary.compareTo(leader.getBucket().getBucketMeta().getKeyLast()),
 						"endSplit后meta必须收窄到分界");
@@ -211,18 +222,9 @@ public class TestGetDuringFinalizeNoFalseMiss {
 				Assertions.assertEquals(9, requireNonNull(before).Bytes[before.ReadIndex], "迁出键收尾前可读");
 
 			var storm = new GetStorm(agent, db, table, key);
-			storm.start();
-			awaitStormCount(storm, 10, 10_000); // 风暴就位（计数驱动替代sleep(300)）
 			var to = requireNonNull(requireNonNull(leader.getBucket()).getBucketMeta()).copy();
 			to.setRaftConfig(RAFT);
-			var base = storm.total.get();
-			leader.endMove(to); // 收尾置死全桶（原缺陷：全桶键域的假缺失窗口）
-			awaitStormCount(storm, base + 50, 10_000); // 观察窗=收尾后50轮（计数驱动替代sleep(100)）
-			storm.stop.set(true);
-			storm.join();
-
-			Assertions.assertEquals(0, storm.authoritativeNull.get(),
-					"endMove窗口内Get只应命中值或KV(false)重路由，不得权威null（静默假缺失）");
+			storm.across(() -> leader.endMove(to));
 			// 功能等价：meta已置死、数据已物理删除、后续get恒重路由。
 			var deadMeta = leader.getBucket().getBucketMeta();
 			Assertions.assertNotEquals(0, deadMeta.getKeyFirst().compareTo(Binary.Empty), "endMove后meta必须置死");

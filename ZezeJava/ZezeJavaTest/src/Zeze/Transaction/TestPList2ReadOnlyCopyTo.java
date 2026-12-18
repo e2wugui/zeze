@@ -37,5 +37,14 @@ public class TestPList2ReadOnlyCopyTo {
 		assertEquals(2, bv.getList9ReadOnly().size());
 		assertSame(bv.getList9ReadOnly().get(0), arr[0], "copyTo填充的必须是与get()一致的只读视图元素");
 		assertSame(bv.getList9ReadOnly().get(1), arr[1]);
+
+		var left = new Bean1();
+		var right = new Bean1();
+		demo.Bean1ReadOnly[] offset = {left, null, null, right};
+		bv.getList9ReadOnly().copyTo(offset, 1);
+		assertSame(left, offset[0]);
+		assertSame(arr[0], offset[1]);
+		assertSame(arr[1], offset[2]);
+		assertSame(right, offset[3]);
 	}
 }

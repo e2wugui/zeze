@@ -57,59 +57,56 @@ public class TestClearFailFast {
 	}
 
 	@AfterEach
-	public void tearDown() {
+	public void tearDown() throws Exception {
+		if (app != null)
+			app.stop();
+	}
+
+	private BoolList seed(String name) throws Exception {
+		var list = boolListModule.open(name);
+		assertEquals(Procedure.Success, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			for (int i = 0; i < 100; i++)
+				list.set(i);
+			return Procedure.Success;
+		}, "TestClearFailFast.seed")).call());
+		app.checkpointRun(); // clearTable 扫描落库键，不能以空批次代替删除失败。
+		return list;
+	}
+
+	private void expectClosed(BoolList list, String operation, org.junit.jupiter.api.function.Executable clear)
+			throws Exception {
+		var saved = nullCheckpoint();
 		try {
-			app.stop(); // 测试内已stop则幂等再停一次
-		} catch (Exception ignored) {
+			var ex = assertThrows(RuntimeException.class, clear);
+			assertTrue(ex.getMessage().contains(operation), ex::getMessage);
+			assertTrue(ex.getMessage().contains("rc=" + Procedure.Closed), ex::getMessage);
+		} finally {
+			restoreCheckpoint(saved);
 		}
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			for (int i = 0; i < 100; i++)
+				assertTrue(list.get(i), "missing bit " + i);
+			return Procedure.Success;
+		}, "TestClearFailFast.verify").call());
 	}
 
 	// CO1-F1：删除事务失败必须抛出（携带语义），不得静默跳过失败批。
 	@Test
 	public void testBoolListClearAllThrowsOnFailedProcedure() throws Exception {
-		var list = boolListModule.open("clearfail_" + System.nanoTime());
-		assertEquals(Procedure.Success, TaskSpec.ofProcedure(app.newProcedure(() -> {
-			for (int i = 0; i < 100; i++)
-				list.set(i);
-			return Procedure.Success;
-		}, "TestClearFailFast.set")).call());
-
-		var savedCheckpoint = nullCheckpoint(); // 注入：procedure确定性返回Procedure.Closed（非0）
-		try {
-			var ex = assertThrows(RuntimeException.class, list::clearAll,
-					"删除事务失败时clearAll必须抛出（修复前静默吞掉返回码，数据残留且调用方无感知）");
-			assertTrue(ex.getMessage().contains("clearAll"),
-					"异常消息必须带语义定位，实际: " + ex.getMessage());
-		} finally {
-			restoreCheckpoint(savedCheckpoint);
-		}
+		var list = seed("clearfail");
+		expectClosed(list, "clearAll", list::clearAll);
 	}
 
 	// CP1-F3：clearTable删除批失败必须中止报错，不得流式输出done后静默残留。
 	@Test
 	@SuppressWarnings("DataFlowIssue") // 删除批失败必须在流式响应前报错，此路径不使用 exchange。
 	public void testDbWebClearTableThrowsOnFailedProcedure() throws Exception {
-		var list = boolListModule.open("clearfail2_" + System.nanoTime());
-		assertEquals(Procedure.Success, TaskSpec.ofProcedure(app.newProcedure(() -> {
-			for (int i = 0; i < 100; i++)
-				list.set(i);
-			return Procedure.Success;
-		}, "TestClearFailFast.setup2")).call());
-
+		var list = seed("clearfail2");
 		// _tBoolList是模块protected表，按表名从app取（类型即生成表）
 		var table = (Zeze.Transaction.TableX<?, ?>)app.getTable("Zeze_Builtin_Collections_BoolList_tBoolList");
 		assertTrue(table != null, "前置：tBoolList表已注册");
 
-		var savedCheckpoint = nullCheckpoint(); // 注入：删除批procedure确定性返回Procedure.Closed（非0）
-		try {
-			var ex = assertThrows(RuntimeException.class,
-					() -> dbWeb.clearTable(table, null),
-					"删除批失败时clearTable必须抛出（修复前被跳过，流式响应仍输出ClearTable done!）");
-			assertTrue(ex.getMessage().contains("clearTable"),
-					"异常消息必须带语义定位，实际: " + ex.getMessage());
-		} finally {
-			restoreCheckpoint(savedCheckpoint);
-		}
+		expectClosed(list, "clearTable", () -> dbWeb.clearTable(table, null));
 	}
 
 	/**

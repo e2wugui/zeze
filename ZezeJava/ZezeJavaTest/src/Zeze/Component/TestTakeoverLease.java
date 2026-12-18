@@ -97,12 +97,12 @@ public class TestTakeoverLease {
 		// Config.load的文件路径按cwd解析，这里直接构造DOM元素解析（parse公开）。
 		var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
 				.parse(new org.xml.sax.InputSource(new java.io.StringReader(
-						"<zeze TakeoverTtl=\"123456\" TakeoverScanPeriod=\"65432\" TakeoverMode=\"on\"/>")));
+						"<zeze TakeoverTtl=\"123456\" TakeoverScanPeriod=\"65432\" TakeoverMode=\"off\"/>")));
 		var conf = new Config();
 		conf.parse(doc.getDocumentElement());
 		Assertions.assertEquals(123456L, conf.getTakeoverTtl());
 		Assertions.assertEquals(65432L, conf.getTakeoverScanPeriod());
-		Assertions.assertEquals("on", conf.getTakeoverMode());
+		Assertions.assertEquals("off", conf.getTakeoverMode());
 
 		// 默认值（步骤②起默认on全量接管）。
 		var confDefault = new Config();

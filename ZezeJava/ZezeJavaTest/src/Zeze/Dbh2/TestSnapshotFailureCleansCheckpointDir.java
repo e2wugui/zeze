@@ -53,7 +53,7 @@ public class TestSnapshotFailureCleansCheckpointDir {
 
 	private static int countCheckpointDirs(Path dbHome) {
 		var dirs = dbHome.toFile().listFiles((d, name) -> name.startsWith("checkpoint_"));
-		return null == dirs ? 0 : dirs.length;
+		return requireNonNull(dirs, "cannot list checkpoint home").length;
 	}
 
 	@Test
@@ -70,9 +70,15 @@ public class TestSnapshotFailureCleansCheckpointDir {
 			Files.writeString(backupPath, "occupied");
 			Assertions.assertTrue(Files.isRegularFile(backupPath));
 
-			Assertions.assertThrows(Exception.class,
+			var failure = Assertions.assertThrows(org.rocksdb.RocksDBException.class,
 					() -> node.getStateMachine().snapshot(tempDir.resolve("snapshot.zip").toString()),
 					"backup目录被文件占据时snapshot必须失败");
+
+			// snapshot 先完成 checkpoint，再将其传入 backup。拒绝 checkpoint 自身失败造成的空绿。
+			Assertions.assertTrue(java.util.Arrays.stream(failure.getStackTrace()).anyMatch(frame ->
+					frame.getClassName().equals(RocksDatabase.class.getName()) && frame.getMethodName().equals("backup")),
+					failure::toString);
+			Assertions.assertEquals("occupied", Files.readString(backupPath));
 
 			// 失败离开路径也必须清理本次checkpoint目录（bug时遗留checkpoint_<ts>，无界累积）。
 			Assertions.assertEquals(0, countCheckpointDirs(dbHome),

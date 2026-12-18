@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
@@ -30,11 +33,13 @@ public class TestRocksDatabaseCloseSafe {
 
 	@Test
 	public void testLateOpsAfterCloseRejected(@TempDir Path tempDir) throws Exception {
-		var db = new RocksDatabase(tempDir.resolve("db1").toString());
-		var table = db.getOrAddTable("t");
-		table.put(new byte[]{1}, new byte[]{1});
-		db.close();
-		assertTrue(db.isClosed());
+		RocksDatabase.Table table;
+		try (var db = new RocksDatabase(tempDir.resolve("db1").toString())) {
+			table = db.getOrAddTable("t");
+			table.put(new byte[]{1}, new byte[]{1});
+			db.close();
+			assertTrue(db.isClosed());
+		}
 		assertThrows(IllegalStateException.class, () -> table.put(new byte[]{2}, new byte[]{2}),
 				"迟到put必须以IllegalStateException拒绝");
 		assertThrows(IllegalStateException.class, () -> table.get(new byte[]{1}),
@@ -45,66 +50,91 @@ public class TestRocksDatabaseCloseSafe {
 
 	@Test
 	public void testConcurrentPutVsCloseNoCrash(@TempDir Path tempDir) throws Exception {
-		var db = new RocksDatabase(tempDir.resolve("db2").toString());
-		var table = db.getOrAddTable("t");
-		table.put(new byte[]{1}, new byte[]{1});
-		var rejected = new CountDownLatch(1);
-		var writer = new Thread(() -> {
-			var i = 0;
+		try (var db = new RocksDatabase(tempDir.resolve("db2").toString())) {
+			var table = db.getOrAddTable("t");
+			var written = new CountDownLatch(1);
+			var writer = new FutureTask<Void>(() -> {
+				for (int i = 0; !Thread.currentThread().isInterrupted(); i++) {
+					try {
+						table.put(new byte[]{(byte)i}, new byte[]{1});
+						written.countDown();
+					} catch (IllegalStateException closing) {
+						assertTrue(db.isClosing(), closing::toString);
+						return null;
+					}
+				}
+				throw new InterruptedException();
+			});
+			var thread = Thread.ofPlatform().daemon().name("close-safe-writer").start(writer);
 			try {
-				//noinspection InfiniteLoopStatement
-				while (true)
-					table.put(new byte[]{(byte)(i++ & 0xff)}, new byte[]{1});
-			} catch (RuntimeException expected) {
-				// close-safe 门拒绝（旧契约下此处是JNI崩溃杀死进程）
-				rejected.countDown();
-			} catch (Exception rocksOrInterrupted) {
-				// RocksDBException等checked异常同样以Java异常退出，符合契约
-				rejected.countDown();
+				if (!written.await(10, TimeUnit.SECONDS)) {
+					if (writer.isDone())
+						writer.get();
+					throw new AssertionError("writer never completed a put");
+				}
+				db.close();
+				assertTrue(db.isClosed());
+				writer.get(10, TimeUnit.SECONDS);
+			} finally {
+				writer.cancel(true);
+				thread.join(10_000);
+				assertFalse(thread.isAlive());
 			}
-		}, "close-safe-writer");
-		writer.setDaemon(true);
-		writer.start();
-		db.close(); // 与写入线程并发
-		assertTrue(db.isClosed());
-		assertTrue(rejected.await(10, TimeUnit.SECONDS), "写入线程必须以可捕获异常退出而非崩溃");
-		writer.join(10_000);
+		}
 	}
 
-	@Test
-	public void testOpenIteratorBlocksDrainUntilClosed(@TempDir Path tempDir) throws Exception {
-		var db = new RocksDatabase(tempDir.resolve("db3").toString());
-		var table = db.getOrAddTable("t");
-		table.put(new byte[]{1}, new byte[]{1});
-		var closer = new Thread(db::close, "close-safe-closer");
-		closer.setDaemon(true);
-		try (var it = table.iterator()) {
-			it.seekToFirst();
-			assertTrue(it.isValid());
-			closer.start();
-			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-			while (!db.isClosing() && System.nanoTime() < deadline)
-				TimeUnit.MILLISECONDS.sleep(5);
-			assertTrue(db.isClosing(), "关闭线程必须停止接收新操作");
-			assertFalse(db.isClosed(), "登记在册的未关闭迭代器必须阻挡排空");
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	public void testOpenIteratorBlocksDrainUntilClosed(boolean populated, @TempDir Path tempDir) throws Exception {
+		try (var db = new RocksDatabase(tempDir.resolve("db3").toString())) {
+			var table = db.getOrAddTable("t");
+			if (populated)
+				table.put(new byte[]{1}, new byte[]{1});
+			var close = new FutureTask<Void>(db::close, null);
+			try (var it = table.iterator()) {
+				if (populated) {
+					it.seekToFirst();
+					assertTrue(it.isValid());
+				}
+				assertEquals(1, TestRocksIteratorRegistrationLifecycle.registrations(db));
+				var closer = Thread.ofPlatform().daemon().name("close-safe-closer").start(close);
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				// No other operation is in flight. TIMED_WAITING here is close's iterator drain,
+				// distinguishable from the earlier closing flag and untimed lock acquisition.
+				while ((!db.isClosing() || closer.getState() != Thread.State.TIMED_WAITING)
+						&& !close.isDone() && System.nanoTime() < deadline)
+					TimeUnit.MILLISECONDS.sleep(5);
+				if (close.isDone()) {
+					close.get();
+					throw new AssertionError("close returned before the iterator was released");
+				}
+				assertTrue(System.nanoTime() < deadline, "closer never entered iterator drain");
+				assertTrue(db.isClosing(), "关闭线程必须停止接收新操作");
+				assertFalse(db.isClosed(), "活迭代器必须阻挡排空");
+				assertFalse(close.isDone());
+				it.close(); // try-with-resources 再关闭，验证重复释放幂等。
+			}
+			close.get(populated ? 20 : 5, TimeUnit.SECONDS);
+			assertTrue(db.isClosed());
+			assertEquals(0, TestRocksIteratorRegistrationLifecycle.registrations(db));
 		}
-		closer.join(20_000);
-		assertTrue(db.isClosed(), "迭代器关闭后close必须完成");
 	}
 
 	@Test
 	public void testNormalLifecycleUnchanged(@TempDir Path tempDir) throws Exception {
 		// 正常序列（无并发）：行为零变化——写读删关全链路照旧。
 		var db = new RocksDatabase(tempDir.resolve("db4").toString());
-		var table = db.getOrAddTable("t");
-		table.put(new byte[]{1}, new byte[]{9});
-		assertEquals(9, requireNonNull(table.get(new byte[]{1}))[0]);
-		try (var it2 = table.iterator()) {
-			it2.seekToFirst();
-			assertTrue(it2.isValid());
+		try (db) {
+			var table = db.getOrAddTable("t");
+			table.put(new byte[]{1}, new byte[]{9});
+			assertEquals(9, requireNonNull(table.get(new byte[]{1}))[0]);
+			try (var it = table.iterator()) {
+				it.seekToFirst();
+				assertTrue(it.isValid());
+			}
+			table.delete(new byte[]{1});
+			org.junit.jupiter.api.Assertions.assertNull(table.get(new byte[]{1}));
 		}
-		table.delete(new byte[]{1});
-		db.close();
 		assertTrue(db.isClosed());
 	}
 }

@@ -4,7 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.NullMarked;
 
-import java.util.Iterator;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
 import Zeze.Config;
@@ -40,40 +40,25 @@ public class TestFlushFailureDiagnosticsKeepCause {
 		return new Application("TestFlushFailureDiagnosticsKeepCause", conf);
 	}
 
-	/** 第一轮迭代（flush主循环）抛flush-source；第二轮（诊断重迭代）抛二次异常。 */
-	private static Iterable<Record> failTwice() {
-		return () -> new Iterator<>() {
-			private int round = 0;
-			private boolean thrown;
-
-			@Override
-			public boolean hasNext() {
-				return !thrown;
-			}
-
-			@Override
-			public Record next() {
-				thrown = true;
-				if (++round == 1)
-					throw new IllegalStateException("flush-source");
-				throw new NullPointerException("diagnostic-rethrow");
-			}
-		};
-	}
-
 	@Test
 	public void testDiagnosticsFailureDoesNotMaskFlushCause() throws Exception {
 		var app = newApp();
 		app.start();
 		try {
 			Checkpoint checkpoint = app.getCheckpoint();
+			var source = new IllegalStateException("flush-source");
+			var diagnostic = new NullPointerException("diagnostic-rethrow");
+			var iterations = new AtomicInteger();
+			// flush 和失败诊断会分别获取迭代器，轮次必须跨越两次调用。
+			Iterable<Record> records = () -> {
+				if (iterations.incrementAndGet() == 1)
+					throw source;
+				throw diagnostic;
+			};
 			var ex = Assertions.assertThrows(RuntimeException.class,
-					() -> requireNonNull(checkpoint).flush(failTwice()));
-			var cause = ex.getCause();
-			Assertions.assertNotNull(cause, "重抛的失败必须保留原始cause");
-			Assertions.assertInstanceOf(IllegalStateException.class, cause,
-					"cause必须是flush主循环的原始异常，而非诊断组装的二次异常");
-			Assertions.assertEquals("flush-source", cause.getMessage());
+					() -> requireNonNull(checkpoint).flush(records));
+			Assertions.assertTrue(iterations.get() >= 2, "未触发诊断阶段的二次故障");
+			Assertions.assertSame(source, ex.getCause());
 		} finally {
 			app.stop();
 		}

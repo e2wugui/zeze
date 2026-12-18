@@ -12,7 +12,6 @@ import java.net.http.WebSocket;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.HttpWebSocketHandle;
@@ -36,6 +35,7 @@ public class TestHttpWebSocketContentLimit {
 	private static @Nullable Netty netty;
 	private static @Nullable HttpServer server;
 	private static int port;
+	private static final java.util.concurrent.atomic.AtomicLong rawBytes = new java.util.concurrent.atomic.AtomicLong();
 
 	@BeforeAll
 	public static void setUp() throws Exception {
@@ -53,7 +53,6 @@ public class TestHttpWebSocketContentLimit {
 		// 修复前checkWebSocketContentSize读content恒空（帧经fireWebSocket提前return，
 		// addContent不可达），对自定义处理的分片是死检查，单连接可无上限累积。
 		server.addHandler("/ws-raw", MaxFrame, TransactionLevel.None, DispatchMode.Direct, new HttpWebSocketHandle() {
-			final java.util.concurrent.atomic.AtomicLong rawBytes = new java.util.concurrent.atomic.AtomicLong();
 
 			@Override
 			public void onContent(HttpExchange x, io.netty.buffer.ByteBuf content,
@@ -78,7 +77,7 @@ public class TestHttpWebSocketContentLimit {
 	private static final class Listener implements WebSocket.Listener {
 		final StringBuilder text = new StringBuilder();
 		final CountDownLatch done = new CountDownLatch(1);
-		final AtomicReference<@Nullable Integer> closeStatus = new AtomicReference<>();
+		final java.util.concurrent.CompletableFuture<Integer> closed = new java.util.concurrent.CompletableFuture<>();
 
 		@Override
 		public @Nullable CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
@@ -91,14 +90,13 @@ public class TestHttpWebSocketContentLimit {
 
 		@Override
 		public @Nullable CompletionStage<?> onClose(WebSocket ws, int statusCode, String reason) {
-			closeStatus.set(statusCode);
-			done.countDown();
+			closed.complete(statusCode);
 			return null;
 		}
 
 		@Override
 		public void onError(WebSocket ws, Throwable ex) {
-			done.countDown();
+			closed.completeExceptionally(ex);
 		}
 	}
 
@@ -107,7 +105,7 @@ public class TestHttpWebSocketContentLimit {
 	public void testFragmentedWithinLimit() throws Exception {
 		var listener = new Listener();
 		var ws = HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(
-				URI.create("ws://127.0.0.1:" + port + "/ws"), listener).join();
+				URI.create("ws://127.0.0.1:" + port + "/ws"), listener).get(10, TimeUnit.SECONDS);
 		try {
 			var part = repeat('a', 1000);
 			ws.sendText(part, false).get(10, TimeUnit.SECONDS);
@@ -126,23 +124,14 @@ public class TestHttpWebSocketContentLimit {
 	public void testFragmentedOverLimit() throws Exception {
 		var listener = new Listener();
 		var ws = HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(
-				URI.create("ws://127.0.0.1:" + port + "/ws"), listener).join();
+				URI.create("ws://127.0.0.1:" + port + "/ws"), listener).get(10, TimeUnit.SECONDS);
 		try {
 			var part = repeat('b', 1000);
 			ws.sendText(part, false).get(10, TimeUnit.SECONDS);
 			ws.sendText(part, false).get(10, TimeUnit.SECONDS); // 2000
-			// 第3片使累积达3000 > 2048:修复前继续累积(单帧均不超限),修复后服务器回1009并关闭
-			// 注:若close帧先于本调用被客户端处理,sendText会同步抛IllegalStateException,属预期,吞掉
-			try {
-				ws.sendText(part, false).handle((v, e) -> null);
-			} catch (IllegalStateException ignored) {
-			}
-			Assertions.assertTrue(listener.done.await(10, TimeUnit.SECONDS), "connection must be closed by server");
-			// 客户端应观察到关闭:close帧(1009)或因服务器关闭导致的错误,二者必居其一
-			Assertions.assertTrue(listener.closeStatus.get() != null || ws.isInputClosed(),
-					"closeStatus=" + listener.closeStatus.get() + ", inputClosed=" + ws.isInputClosed());
-			if (listener.closeStatus.get() != null)
-				Assertions.assertEquals(1009, listener.closeStatus.get(), "expect MESSAGE_TOO_BIG");
+			ws.sendText(part, true).get(10, TimeUnit.SECONDS);
+			Assertions.assertEquals(1009, listener.closed.get(10, TimeUnit.SECONDS));
+			Assertions.assertTrue(listener.text.isEmpty(), "oversized message was echoed");
 		} finally {
 			abort(ws);
 		}
@@ -155,20 +144,15 @@ public class TestHttpWebSocketContentLimit {
 	public void testFragmentedOverLimitWithCustomOnContent() throws Exception {
 		var listener = new Listener();
 		var ws = HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(
-				URI.create("ws://127.0.0.1:" + port + "/ws-raw"), listener).join();
+				URI.create("ws://127.0.0.1:" + port + "/ws-raw"), listener).get(10, TimeUnit.SECONDS);
 		try {
+			long before = rawBytes.get();
 			var part = repeat('c', 1000);
 			ws.sendText(part, false).get(10, TimeUnit.SECONDS);
 			ws.sendText(part, false).get(10, TimeUnit.SECONDS);
-			try {
-				// 第3片使累计达3000>2048：修复前死检查不触发，连接保持打开，done.await超时
-				ws.sendText(part, false).handle((v, e) -> null);
-			} catch (IllegalStateException ignored) {
-			}
-			Assertions.assertTrue(listener.done.await(10, TimeUnit.SECONDS),
-					"自定义onContent的分片累积超限同样必须关闭连接");
-			if (listener.closeStatus.get() != null)
-				Assertions.assertEquals(1009, listener.closeStatus.get(), "expect MESSAGE_TOO_BIG");
+			ws.sendText(part, false).get(10, TimeUnit.SECONDS);
+			Assertions.assertEquals(1009, listener.closed.get(10, TimeUnit.SECONDS));
+			Assertions.assertEquals(2000, rawBytes.get() - before, "over-limit fragment reached the handler");
 		} finally {
 			abort(ws);
 		}

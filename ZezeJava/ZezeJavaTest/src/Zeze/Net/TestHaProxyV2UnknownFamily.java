@@ -18,14 +18,19 @@ public class TestHaProxyV2UnknownFamily {
 	@Test
 	public final void testUdp4FamilyRejected() {
 		var header = new HaProxyHeader(null);
-		Assertions.assertThrows(RuntimeException.class, () -> header.decodeHeader(buildV2((byte)0x12)));
+		assertUnsupportedFamily(header, (byte)0x12);
 	}
 
 	// fam=0x31（AF_UNIX+SOCK_STREAM）：同上拒绝。
 	@Test
 	public final void testUnixStreamFamilyRejected() {
 		var header = new HaProxyHeader(null);
-		Assertions.assertThrows(RuntimeException.class, () -> header.decodeHeader(buildV2((byte)0x31)));
+		assertUnsupportedFamily(header, (byte)0x31);
+	}
+
+	private static void assertUnsupportedFamily(HaProxyHeader header, byte family) {
+		var error = Assertions.assertThrowsExactly(RuntimeException.class, () -> header.decodeHeader(buildV2(family)));
+		Assertions.assertTrue(error.getMessage().contains("family"), error::getMessage);
 	}
 
 	// 已支持的 0x11（TCPv4）不受影响（回归）。
@@ -42,8 +47,9 @@ public class TestHaProxyV2UnknownFamily {
 		bb.WriteByte(0x21); // version 2, command PROXY
 		bb.WriteByte(fam);
 		bb.WriteByte(0);
-		bb.WriteByte(12); // length=12（按TCPv4口径声明，fam判定先于地址读取，长度仅用于帧边界）
-		while (bb.size() < 28)
+		int length = fam == 0x31 ? 216 : 12; // AF_UNIX 使用两个 108 字节的地址
+		bb.WriteByte(length);
+		while (bb.size() < 16 + length)
 			bb.WriteByte(0);
 		return bb;
 	}

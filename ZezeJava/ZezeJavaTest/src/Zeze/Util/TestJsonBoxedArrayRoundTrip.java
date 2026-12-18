@@ -73,6 +73,8 @@ public class TestJsonBoxedArrayRoundTrip {
 
 		var explicitNull = new JsonReader().buf("{ints:null}").parse(BoxedBean.class);
 		Assertions.assertNull(requireNonNull(explicitNull).ints, "显式null保持null");
+		new JsonReader().buf("{ints:null}").parse(parsed);
+		Assertions.assertNull(parsed.ints, "显式null必须清除旧数组");
 	}
 
 	/** 手写json直接解析（数字/字符串/布尔/null元素混合形态）。 */

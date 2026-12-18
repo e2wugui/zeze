@@ -17,17 +17,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * （Rocks.java 快照 zip 等周期调用点反复失败即按次累积）。
  * <p>
  * 修复：构造器内 open 包 try/catch，失败时 best-effort 删除 temp 后重抛。
- * 说明：open 失败（createTempFile 成功之后）无确定性触发手段——需要 mockito 静态
- * mock 或自定义 FileSystemProvider 注入，本测试模块均不依赖；本用例覆盖可达的
- * 构造失败模式（父目录不存在）固化"构造抛 IOException 则零 tmp 残留"契约，
- * open 失败路径的清理由代码审阅保障（与 close()/abort() 同用 deleteTempBestEffort）。
  */
 @Fast
 public class TestAtomicOutputFileCtorFailure {
 
 	@Test
-	public void testCtorFailureLeavesNoTmp() throws IOException {
-		var dir = Files.createTempDirectory("atomic-ctor-fail-");
+	public void testCtorFailureLeavesNoTmp(@org.junit.jupiter.api.io.TempDir Path dir) throws IOException {
 		// 可达的构造失败：父目录不存在（createTempFile 即抛 NoSuchFileException）
 		var missingParent = dir.resolve("no-such-dir").resolve("target.bin");
 		assertThrows(IOException.class, () -> new AtomicOutputFile(missingParent));
@@ -35,6 +30,12 @@ public class TestAtomicOutputFileCtorFailure {
 
 		// 正常路径不回归：构造成功 → abort → 目标未动且无 tmp 残留
 		var target = dir.resolve("ok.bin");
+		var provider = new AtomicFileFaults.NonAtomicProvider();
+		provider.rejectWriteOpen = true;
+		assertThrows(IOException.class, () -> new AtomicOutputFile(provider.wrap(target)));
+		org.junit.jupiter.api.Assertions.assertTrue(provider.tempExisted);
+		assertEquals(0, countTmp(dir), "写通道打开失败后必须清理已创建的临时文件");
+
 		try (var out = new AtomicOutputFile(target)) {
 			out.outputStream().write("x".getBytes());
 			out.abort();

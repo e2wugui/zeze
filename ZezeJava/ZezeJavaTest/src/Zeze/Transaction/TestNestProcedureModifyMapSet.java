@@ -4,36 +4,38 @@ import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.NullMarked;
 
-import Zeze.Transaction.Procedure;
+import demo.Module1.tflush;
+import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+@Fast
 @NullMarked
 public class TestNestProcedureModifyMapSet {
+	private Zeze.@org.jspecify.annotations.Nullable Application app;
+	private @org.jspecify.annotations.Nullable tflush table;
+
 	@BeforeEach
-	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+	public void testInit() throws Exception {
+		app = Map2TestSupport.newApp("NestedMapSet");
+		table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
 	}
 
 	@AfterEach
-	public final void testCleanup() throws Exception {
-		//demo.App.getInstance().Stop();
+	public void testCleanup() throws Exception {
+		if (app != null)
+			app.stop();
 	}
 
 	@Test
 	public void testNestModifyMap() throws Exception {
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.Instance.Zeze).newProcedure(() -> {
-			requireNonNull(demo.App.Instance.demo_Module1).getTable1().remove(1L);
-			return 0L;
-		}, "ModifyMapRemove").call());
-
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.Instance.Zeze).newProcedure(() -> {
-			var value = requireNonNull(demo.App.Instance.demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			var value = requireNonNull(table).getOrAdd(1L);
 			value.getMap15().put(1L, 1L);
 
-			Assertions.assertNotEquals(Procedure.Success, requireNonNull(demo.App.Instance.Zeze).newProcedure(() -> {
+			Assertions.assertEquals(Procedure.LogicError, requireNonNull(app).newProcedure(() -> {
 				Assertions.assertNotNull(value.getMap15().get(1L));
 				Assertions.assertEquals(1, (long)requireNonNull(value.getMap15().get(1L)));
 				value.getMap15().put(1L, 2L);
@@ -44,20 +46,20 @@ public class TestNestProcedureModifyMapSet {
 			Assertions.assertEquals(1, (long)requireNonNull(value.getMap15().get(1L)));
 			return 0L;
 		}, "ModifyMapPut1").call());
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			var row = requireNonNull(requireNonNull(table).get(1L));
+			Assertions.assertEquals(java.util.Map.of(1L, 1L), row.getMap15());
+			return Procedure.Success;
+		}, "readAfterCommit").call());
 	}
 
 	@Test
 	public void TestNestModifySet() throws Exception {
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.Instance.Zeze).newProcedure(() -> {
-			requireNonNull(demo.App.Instance.demo_Module1).getTable1().remove(1L);
-			return 0L;
-		}, "ModifyMapRemove").call());
-
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.Instance.Zeze).newProcedure(() -> {
-			var value = requireNonNull(demo.App.Instance.demo_Module1).getTable1().getOrAdd(1L);
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			var value = requireNonNull(table).getOrAdd(1L);
 			value.getSet10().add(1);
 
-			Assertions.assertNotEquals(Procedure.Success, requireNonNull(demo.App.Instance.Zeze).newProcedure(() -> {
+			Assertions.assertEquals(Procedure.LogicError, requireNonNull(app).newProcedure(() -> {
 				Assertions.assertTrue(value.getSet10().contains(1));
 				value.getSet10().remove(1);
 				Assertions.assertFalse(value.getSet10().contains(1));
@@ -67,5 +69,10 @@ public class TestNestProcedureModifyMapSet {
 			Assertions.assertTrue(value.getSet10().contains(1));
 			return 0L;
 		}, "ModifySetAdd1").call());
+		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
+			var row = requireNonNull(requireNonNull(table).get(1L));
+			Assertions.assertEquals(java.util.Set.of(1), row.getSet10());
+			return Procedure.Success;
+		}, "readAfterCommit").call());
 	}
 }

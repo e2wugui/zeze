@@ -1,42 +1,36 @@
 package Zeze.Collections;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.BMyBean;
 import Zeze.Transaction.Procedure;
 import demo.App;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.Test;
 
 @SuppressWarnings("DataFlowIssue")
-@TestMethodOrder(MethodOrderer.MethodName.class)
 public class TestLinkedMap {
 	// 2026-09-20审核：原先6处裸sleep(1500~3000)等异步delayClearJob完成（满载下不够即假红），
 	// 改等待式轮询：jobCount到达期望值（或超时报错）后才做后续断言。
 	private static void awaitJobCount(int expected, String what) throws Exception {
-		long deadline = System.currentTimeMillis() + 30_000;
-		long rc = -1;
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
 		long cur = -1;
-		while (System.currentTimeMillis() < deadline) {
+		while (System.nanoTime() - deadline < 0) {
 			final int[] box = {0};
-			rc = App.Instance.Zeze.newProcedure(() -> {
+			long rc = App.Instance.Zeze.newProcedure(() -> {
 				box[0] = App.Instance.Zeze.getDelayRemove().jobCount();
 				return 0;
 			}, what + ".poll").call();
 			cur = box[0];
-			if (rc == 0 && cur == expected)
+			Assertions.assertEquals(0L, rc, what + ": 轮询事务必须成功");
+			if (cur == expected)
 				return;
 			//noinspection BusyWait
 			Thread.sleep(20);
 		}
-		Assertions.assertEquals(0L, rc, what + ": 轮询事务必须成功");
 		Assertions.fail(what + ": 30s内jobCount未达" + expected + "，当前=" + cur);
 	}
 
@@ -45,70 +39,48 @@ public class TestLinkedMap {
 		demo.App.getInstance().Start();
 	}
 
-	@AfterEach
-	public final void testCleanup() throws Exception {
-		//demo.App.getInstance().Stop();
-	}
-
 	@Test
-	public final void test1_LinkedMapPut() {
-		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
-			var map = demo.App.getInstance().LinkedMapModule.open("test1", BMyBean.class);
+	public void committedPutsAreReadableWalkedNewestFirstAndRemovable() throws Exception {
+		var map = App.Instance.LinkedMapModule.open("linkedMapLifecycle", BMyBean.class);
+		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+			map.clear();
 			for (int i = 100; i < 110; i++) {
 				var bean = new BMyBean();
 				bean.setI(i);
-				map.put(i, bean);
+				Assertions.assertNull(map.put(i, bean));
 			}
 			return Procedure.Success;
-		}, "test1_LinkedMapPut").call();
-		Assertions.assertEquals(Procedure.Success, ret);
-	}
+		}, "linkedMap.put").call());
 
-	@Test
-	public final void test2_LinkedMapGet() {
-		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
-			var map = demo.App.getInstance().LinkedMapModule.open("test1", BMyBean.class);
-			for (int i = 100; i < 110; i++) {
-				var bean = map.get(i);
-				Assertions.assertEquals(bean.getI(), i);
-			}
+		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+			Assertions.assertEquals(10, map.size());
+			for (int i = 100; i < 110; i++)
+				Assertions.assertEquals(i, map.get(i).getI());
 			return Procedure.Success;
-		}, "test2_LinkedMapGet").call();
-		Assertions.assertEquals(Procedure.Success, ret);
-	}
+		}, "linkedMap.get").call());
 
-	@Test
-	public final void test3_LinkedMapWalk() throws Exception {
-		var map = demo.App.getInstance().LinkedMapModule.open("test1", BMyBean.class);
-		var i = new AtomicInteger(0);
-		var arr = Arrays.asList(100, 101, 102, 103, 104, 105, 106, 107, 108, 109);
-		Collections.reverse(arr);
-		map.walk(((key, value) -> {
-			Assertions.assertTrue(i.get() < 10);
-			Assertions.assertEquals(value.getI(), (int)arr.get(i.getAndAdd(1)));
+		var next = new AtomicInteger(109);
+		map.walk((key, value) -> {
+			int expected = next.getAndDecrement();
+			Assertions.assertTrue(expected >= 100);
+			Assertions.assertEquals(Integer.toString(expected), key);
+			Assertions.assertEquals(expected, value.getI());
 			return true;
-		}));
-		Assertions.assertEquals(10, i.get());
-	}
+		});
+		Assertions.assertEquals(99, next.get());
 
-	@Test
-	public final void test4_LinkedMapRemove() {
-		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
-			var map = demo.App.getInstance().LinkedMapModule.open("test1", BMyBean.class);
-			for (int i = 100; i < 110; i++) {
-				var bean = map.remove(i);
-				Assertions.assertEquals(bean.getI(), i);
-			}
+		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+			for (int i = 100; i < 110; i++)
+				Assertions.assertEquals(i, map.remove(i).getI());
 			Assertions.assertTrue(map.isEmpty());
 			return Procedure.Success;
-		}, "test2_LinkedMapRemove").call();
-		Assertions.assertEquals(Procedure.Success, ret);
+		}, "linkedMap.remove").call());
 	}
 
 	@Test
 	public void test5_PutAndClear() throws Exception {
 		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
-			var map = demo.App.getInstance().LinkedMapModule.open("test1", BMyBean.class);
+			var map = demo.App.getInstance().LinkedMapModule.open("linkedMapClear", BMyBean.class);
 			for (int i = 100; i < 110; i++) {
 				var bean = new BMyBean();
 				bean.setI(i);
@@ -119,7 +91,7 @@ public class TestLinkedMap {
 		Assertions.assertEquals(Procedure.Success, ret);
 
 		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.LinkedMapModule.open("test1", BMyBean.class).clear();
+			App.Instance.LinkedMapModule.open("linkedMapClear", BMyBean.class).clear();
 			return 0;
 		}, "clear").call());
 
@@ -367,7 +339,7 @@ public class TestLinkedMap {
 	@Test
 	public void test6_ClearThenPut() throws Exception {
 		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("test1", BMyBean.class);
+			var map = App.Instance.LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
 			for (int i = 100; i < 110; i++) {
 				var bean = new BMyBean();
 				bean.setI(i);
@@ -378,7 +350,7 @@ public class TestLinkedMap {
 
 		// clear和put放在同一个事务内：delayClearJob只能在commit之后启动，稳定覆盖清理窗口。
 		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("test1", BMyBean.class);
+			var map = App.Instance.LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
 			map.clear();
 			var bean = new BMyBean();
 			bean.setI(999);
@@ -386,7 +358,7 @@ public class TestLinkedMap {
 			return 0;
 		}, "test6.clearPut").call());
 
-		var map = App.Instance.LinkedMapModule.open("test1", BMyBean.class);
+		var map = App.Instance.LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
 		var values = new ArrayList<Integer>();
 		map.walk((key, value) -> values.add(value.getI()));
 		Assertions.assertEquals(List.of(999), values);

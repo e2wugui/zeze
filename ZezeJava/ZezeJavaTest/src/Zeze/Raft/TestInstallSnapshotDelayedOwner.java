@@ -325,10 +325,13 @@ public class TestInstallSnapshotDelayedOwner {
 			accepted &= fixture.replicate(false);
 			accepted &= fixture.replicate(false);
 			var observed = fixture.observe(install.installFailure(), accepted);
-			System.out.println("after append and repeated heartbeats: " + observed);
+			assertNull(observed.installFailure(), "initial install must succeed");
 			// 提交已到X+1时重发X只会按stale成功忽略，不能修复留下的日志缺口。
 			fixture.reinstall(SNAPSHOT_INDEX, 42);
-			System.out.println("same-boundary retry after commit: " + fixture.observe(null, accepted));
+			var afterRetry = fixture.observe(null, accepted);
+			assertEquals(49, afterRetry.value(), "same-boundary retry must not overwrite committed state");
+			assertEquals(SNAPSHOT_INDEX + 1, afterRetry.applied());
+			assertEquals(SNAPSHOT_INDEX + 1, afterRetry.committed());
 			// 更高边界的显式新快照仍可恢复，证明不是磁盘故障或测试资源泄漏。
 			fixture.reinstall(SNAPSHOT_INDEX + 1, 49);
 			assertEquals(49, fixture.sm.value);

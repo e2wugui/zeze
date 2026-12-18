@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import harness.proc.Procs;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,7 +11,6 @@ import Zeze.Services.ServiceManager.ExporterConfig;
 import Zeze.Services.ServiceManager.ExporterNginxConfig;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -22,10 +20,37 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestExporterNginxAppendMissing {
+	@org.junit.jupiter.api.io.TempDir
+	Path dir;
+
+	// JDK-only subprocess. @argfile keeps paths containing spaces intact.
+	public static final class ReloadProbe {
+		public static void main(String[] args) throws IOException {
+			Files.writeString(Path.of(args[0]), String.join(" ", args[1], args[2]));
+		}
+	}
+
+	private String reloadCommand() throws Exception {
+		var cp = Path.of(ReloadProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+		var args = Files.createTempFile(Path.of("."), "nginx-reload-", ".args");
+		probeArgs = args;
+		Files.writeString(args, "-cp \"" + cp.toString().replace("\\", "\\\\") + "\" " + ReloadProbe.class.getName()
+				+ " \"" + dir.resolve("reload.log").toString().replace("\\", "\\\\") + "\"",
+				java.nio.charset.Charset.forName(System.getProperty("native.encoding", "UTF-8")));
+		return "java @" + args.getFileName() + " -s reload";
+	}
+
+	private @org.jspecify.annotations.Nullable Path probeArgs;
+
+	@org.junit.jupiter.api.AfterEach
+	public void cleanupArgs() throws IOException {
+		if (probeArgs != null)
+			Files.deleteIfExists(probeArgs);
+	}
+
 
 	@Test
 	public void testMissingBlockAppendedAndRewrittenNextRound() throws Exception {
-		var dir = Files.createTempDirectory("nginx_export_retry_a");
 		var cfgFile = dir.resolve("nginx.conf");
 		Files.writeString(cfgFile, """
 				upstream other {
@@ -60,7 +85,6 @@ public class TestExporterNginxAppendMissing {
 
 	@Test
 	public void testEmptyFileAppends() throws Exception {
-		var dir = Files.createTempDirectory("nginx_export_retry_b");
 		var cfgFile = dir.resolve("nginx.conf");
 		Files.writeString(cfgFile, "");
 		var share = new Properties();
@@ -76,12 +100,12 @@ public class TestExporterNginxAppendMissing {
 
 	@Test
 	public void testNoIdentitiesSkipsWriteAndReload() throws Exception {
-		var dir = Files.createTempDirectory("nginx_export_retry_c");
 		var cfgFile = dir.resolve("nginx.conf");
 		Files.writeString(cfgFile, "");
 		var share = new Properties();
 		share.setProperty("-file", cfgFile.toString());
 		share.setProperty("-version", "0");
+		share.setProperty("-reload", reloadCommand());
 		var exporter = new ExporterNginxConfig(new ExporterConfig(share, null));
 
 		// 无任何identity：不得产出空upstream块（nginx reload报[emerg] no servers are
@@ -94,11 +118,11 @@ public class TestExporterNginxAppendMissing {
 		blankIp.getOrAddInfos(0).insert(new BServiceInfo("svc", "1", 0, " ", 1));
 		exporter.exportAll("svc", blankIp);
 		Assertions.assertEquals(0, Files.size(cfgFile), "passiveIp全空必须跳过写盘");
+		Assertions.assertFalse(Files.exists(dir.resolve("reload.log")));
 	}
 
 	@Test
 	public void testExistingBlockAllOfflineKeepsOriginalBlock() throws Exception {
-		var dir = Files.createTempDirectory("nginx_export_retry_d");
 		var cfgFile = dir.resolve("nginx.conf");
 		Files.writeString(cfgFile, """
 				upstream svc {
@@ -129,7 +153,6 @@ public class TestExporterNginxAppendMissing {
 
 	@Test
 	public void testBomFirstLineRecognizedNotDuplicated() throws Exception {
-		var dir = Files.createTempDirectory("nginx_export_retry_e");
 		var cfgFile = dir.resolve("nginx.conf");
 		Files.writeString(cfgFile, """
 				\uFEFFupstream svc {
@@ -155,28 +178,19 @@ public class TestExporterNginxAppendMissing {
 	@Test
 	public void testReloadCommandWithArgsCompletes() throws Exception {
 		// FND6-30补钉桩：reload命令带参数（如"nginx -s reload"形态）。ProcessBuilder不像
-		// Runtime.exec(String)按空白切分——漏split会把整串当可执行名，命令必然start失败。
-		// 用"java -version"（带参、往stderr写输出）钉住：切分正确则正常完成不挂起，
-		// 输出经DISCARD丢弃不填管道。java不在PATH的环境跳过。
-		try {
-			new ProcessBuilder(Procs.command("Nap", "60000")).start().destroyForcibly();
-		} catch (IOException e) {
-			Assumptions.assumeTrue(false, "环境无java命令，跳过");
-		}
-
-		var dir = Files.createTempDirectory("nginx_export_retry_f");
 		var cfgFile = dir.resolve("nginx.conf");
 		Files.writeString(cfgFile, "");
 		var share = new Properties();
 		share.setProperty("-file", cfgFile.toString());
 		share.setProperty("-version", "0");
-		share.setProperty("-reload", "java -version");
+		share.setProperty("-reload", reloadCommand());
 		var exporter = new ExporterNginxConfig(new ExporterConfig(share, null));
 
 		var all = new BServiceInfosVersion();
 		all.getOrAddInfos(0).insert(new BServiceInfo("svc", "1", 0, "1.1.1.1", 1));
 		exporter.exportAll("svc", all); // 内含reload：必须正常返回（不抛、不挂起）
-		Assertions.assertTrue(Files.readString(cfgFile).contains("1.1.1.1:1"), "reload异常不得阻断导出");
+		Assertions.assertTrue(Files.readString(cfgFile).contains("1.1.1.1:1"));
+		Assertions.assertEquals("-s reload", Files.readString(dir.resolve("reload.log")));
 	}
 
 	private static int countOccurrences(String s, String sub) {

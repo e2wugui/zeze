@@ -45,9 +45,8 @@ public class TestListAppendLiveView {
 		var bb = ByteBuffer.Allocate();
 		payload.encode(bb);
 		follower.applyDelta(bb);
-		assertEquals(2, source.size());
-		assertEquals(2, follower.size());
-		assertEquals(7, follower.get(1).getInt_1());
+		assertEquals(List.of(7, 7), source.stream().map(BValue::getInt_1).toList());
+		assertEquals(List.of(7, 7), follower.stream().map(BValue::getInt_1).toList());
 		assertTrue(bb.isEmpty());
 	}
 

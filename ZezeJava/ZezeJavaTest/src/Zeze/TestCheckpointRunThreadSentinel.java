@@ -77,12 +77,14 @@ public class TestCheckpointRunThreadSentinel {
 	public void testConcurrentHammerNoOverrun() throws Exception {
 		var field = Application.class.getDeclaredField("checkpointFuture");
 		field.setAccessible(true);
+		var completed = new java.util.concurrent.atomic.AtomicInteger();
 		var violation = new AtomicReference<@Nullable String>();
 		Runnable hammer = () -> {
 			try {
 				for (var i = 0; i < 2000; i++) {
 					var before = (Future<?>)field.get(app); // 无锁采样：竞态采样正是要的
 					app.checkpointRunThread();
+					completed.incrementAndGet();
 					var after = (Future<?>)field.get(app);
 					if (before != null && before != after && !before.isDone())
 						violation.set("replaced running future: " + before);
@@ -94,8 +96,14 @@ public class TestCheckpointRunThreadSentinel {
 		var threads = new ArrayList<Thread>();
 		for (var t = 0; t < 4; t++)
 			threads.add(Thread.ofPlatform().daemon().start(hammer));
-		for (var th : threads)
+		for (var th : threads) {
 			th.join(30_000);
+			org.junit.jupiter.api.Assertions.assertFalse(th.isAlive(), th.getName());
+		}
+		org.junit.jupiter.api.Assertions.assertEquals(8000, completed.get());
+		var last = (Future<?>)field.get(app);
+		assertNotNull(last);
+		last.get(5, TimeUnit.SECONDS);
 		assertNull(violation.get());
 	}
 }

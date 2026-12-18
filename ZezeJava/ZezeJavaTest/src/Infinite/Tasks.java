@@ -154,8 +154,8 @@ public final class Tasks {
 			TotalWeight += task.Weight;
 	}
 
-	static Task randCreateTask() {
-		var rand = Random.getInstance().nextInt(TotalWeight);
+	static Task randCreateTask(java.util.Random random) {
+		var rand = random.nextInt(TotalWeight);
 		for (var task : taskFactorys) {
 			if (rand < task.Weight)
 				return task.Factory.get();
@@ -170,13 +170,8 @@ public final class Tasks {
 	}
 
 	static void verify() {
-		for (var tf : taskFactorys) {
-			try {
-				tf.Factory.get().verify();
-			} catch (Exception e) {
-				Simulate.logger.error("verify exception:", e);
-			}
-		}
+		org.junit.jupiter.api.Assertions.assertAll(taskFactorys.stream()
+				.map(tf -> (org.junit.jupiter.api.function.Executable)() -> tf.Factory.get().verify()));
 	}
 
 	static class tGTableLog extends Task {

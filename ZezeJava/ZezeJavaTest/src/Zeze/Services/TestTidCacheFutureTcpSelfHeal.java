@@ -31,18 +31,6 @@ public class TestTidCacheFutureTcpSelfHeal {
 	private static final String GLOBAL_NAME = "UnitTest.TidTcpSelfHeal";
 
 	@Test
-	public void testTcpPoisonSelfHeal() {
-		var agent = new NoSendAgent();
-		var f1 = agent.allocateTidCacheFuture(GLOBAL_NAME);
-		Assertions.assertTrue(f1.isCompletedExceptionally()); // allocateAsync发送失败→毒化。
-
-		// 修复前：这里抛CompletionException，且lastTidCacheFuture永不被替换（毒化永久保留）。
-		var f2 = Assertions.assertDoesNotThrow(() -> agent.allocateTidCacheFuture(GLOBAL_NAME));
-		Assertions.assertNotSame(f1, f2);
-		Assertions.assertSame(f2, agent.getLastTidCacheFuture());
-	}
-
-	@Test
 	public void testTcpPoisonSelfHealRepeatable() {
 		var agent = new NoSendAgent();
 		for (var i = 0; i < 3; i++) {

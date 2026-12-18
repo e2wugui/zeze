@@ -4,6 +4,7 @@ import Zeze.Arch.LinkdUserSession;
 import Zeze.Arch.ProviderUserSession;
 import Zeze.Builtin.Provider.Dispatch;
 import harness.Fast;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -17,37 +18,19 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestUserSessionGetRoleId {
 	@Test
-	public void testProviderSessionContextVariants() {
-		// 账号在线模式：context=clientId非数字字符串，不得抛异常，返回null
-		var accountMode = new Dispatch();
-		accountMode.Argument.setContext("device-abc-123");
-		Assertions.assertNull(new ProviderUserSession(accountMode).getRoleId());
-
-		// 未登录：空context返回null（既有行为不变）
-		var loggedOut = new Dispatch();
-		loggedOut.Argument.setContext("");
-		Assertions.assertNull(new ProviderUserSession(loggedOut).getRoleId());
-
-		// Game角色模式：数字roleId照常解析（既有行为不变）
-		var roleMode = new Dispatch();
-		roleMode.Argument.setContext("123456");
-		Assertions.assertEquals(Long.valueOf(123456), new ProviderUserSession(roleMode).getRoleId());
+	public void sessionRoleIdTracksContextChanges() {
+		var session = new LinkdUserSession(1);
+		checkRoleId(session, "device-abc-123", null);
+		checkRoleId(session, "", null);
+		checkRoleId(session, "123456", 123456L);
 	}
 
-	@Test
-	public void testLinkdSessionContextVariants() {
-		var session = new LinkdUserSession(1);
-
-		// 账号在线模式：clientId非数字字符串，不得抛异常，返回null
-		session.getUserState().setContext("device-abc-123");
-		Assertions.assertNull(session.getRoleId());
-
-		// 未登录
-		session.getUserState().setContext("");
-		Assertions.assertNull(session.getRoleId());
-
-		// Game角色模式
-		session.getUserState().setContext("123456");
-		Assertions.assertEquals(Long.valueOf(123456), session.getRoleId());
+	private static void checkRoleId(LinkdUserSession session, String context, @Nullable Long expected) {
+		var dispatch = new Dispatch();
+		dispatch.Argument.setContext(context);
+		session.getUserState().setContext(context);
+		Assertions.assertAll("context=" + context,
+				() -> Assertions.assertEquals(expected, new ProviderUserSession(dispatch).getRoleId(), "Provider"),
+				() -> Assertions.assertEquals(expected, session.getRoleId(), "Linkd"));
 	}
 }

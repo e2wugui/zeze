@@ -22,8 +22,6 @@ import Zeze.Util.Task;
  */
 @Fast
 public class TestGcmStartFailureResetsOpen {
-	private static final int PORT_SYNC = 19731; // @Fast固定端口独占
-	private static final int PORT_ASYNC = 19732;
 
 	@Test
 	public final void testSyncStartFailureThenRetryListens() throws Exception {
@@ -34,8 +32,8 @@ public class TestGcmStartFailureResetsOpen {
 		Assertions.assertThrows(RuntimeException.class, () -> gcm.start(null, 70000, null));
 		Assertions.assertFalse(openOf(gcm), "启动失败后open必须复位false（残留true使重试start幂等早退假成功）");
 		try {
-			gcm.start(null, PORT_SYNC, null);
-			Assertions.assertNotNull(serverSocketOf(gcm), "重试start必须真正建立监听（修复前静默空转）");
+			gcm.start(null, 0, null);
+			assertListening(gcm);
 		} finally {
 			gcm.stop();
 		}
@@ -48,8 +46,8 @@ public class TestGcmStartFailureResetsOpen {
 		Assertions.assertThrows(RuntimeException.class, () -> gcm.start(null, 70000, null));
 		Assertions.assertFalse(openOf(gcm), "启动失败后open必须复位false（残留true使重试start幂等早退假成功）");
 		try {
-			gcm.start(null, PORT_ASYNC, null);
-			Assertions.assertNotNull(serverSocketOf(gcm), "重试start必须真正建立监听（修复前静默空转）");
+			gcm.start(null, 0, null);
+			assertListening(gcm);
 		} finally {
 			gcm.stop();
 		}
@@ -69,13 +67,28 @@ public class TestGcmStartFailureResetsOpen {
 		// period=1启用TcpSocket构造内的懒启动。
 		config.getDefaultServiceConf().getHandshakeOptions().setKeepCheckPeriod(1);
 		var gcm = new GlobalCacheManagerAsyncServer();
-		// 失败点必须在TcpSocket构造的bind段（懒启动之后）：非法端口在InetSocketAddress构造即抛、
-		// 到不了TcpSocket；绑定TEST-NET保留地址192.0.2.1必抛"Cannot assign requested address"。
-		var unassignable = java.net.InetAddress.getByName("192.0.2.1");
-		Assertions.assertThrows(RuntimeException.class, () -> gcm.start(unassignable, 19733, config));
-		Assertions.assertNull(keepCheckTimerOf(serverOf(gcm)),
-				"失败server的keepCheckTimer必须被拆除取消（否则重试替换server后周期任务永久泄漏）");
-		gcm.stop(); // 幂等收尾（open已false为no-op，仅保险）
+		var loopback = java.net.InetAddress.getByName("127.0.0.1");
+		try (var occupied = new java.net.ServerSocket(0, 1, loopback)) {
+			var error = Assertions.assertThrows(Exception.class, () -> gcm.start(loopback, occupied.getLocalPort(), config));
+			Throwable cause = error;
+			while (cause.getCause() != null)
+				cause = cause.getCause();
+			Assertions.assertInstanceOf(java.net.BindException.class, cause);
+			Assertions.assertNotNull(serverOf(gcm));
+			Assertions.assertNull(keepCheckTimerOf(serverOf(gcm)), "失败server的keepCheckTimer必须被拆除取消");
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	private static void assertListening(Object gcm) throws Exception {
+		var socket = (Zeze.Net.TcpSocket)serverSocketOf(gcm);
+		Assertions.assertNotNull(socket);
+		var local = java.util.Objects.requireNonNull(socket.getLocalInet());
+		try (var client = new java.net.Socket()) {
+			client.connect(new java.net.InetSocketAddress("127.0.0.1", local.getPort()), 5000);
+			Assertions.assertTrue(client.isConnected());
+		}
 	}
 
 	private static Object serverOf(GlobalCacheManagerAsyncServer gcm) throws Exception {

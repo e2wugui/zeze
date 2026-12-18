@@ -151,7 +151,7 @@ public class TestDeadBucketPrepareRedirectsSingleByteKeyFirst {
 					.await().get().getResultCode(), "重定向后提交必须成功");
 			var kv = targetAgent.get("database", "table1", key(3));
 			Assertions.assertTrue(kv.getKey(), "迁移目标必须可读回重定向写入的数据");
-			Assertions.assertNotNull(kv.getValue(), "重定向写入的数据必须在迁移目标可读（写入自愈成立）");
+			Assertions.assertEquals(value(3), new Binary(java.util.Objects.requireNonNull(kv.getValue())));
 		} finally {
 			sourceAgent.close();
 			targetAgent.close();

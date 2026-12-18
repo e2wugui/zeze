@@ -4,19 +4,17 @@ import static java.util.Objects.requireNonNull;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.Application;
-import Zeze.Config;
 import Zeze.Transaction.Collections.LogMap1;
 import Zeze.Transaction.Collections.LogSet1;
 import Zeze.Transaction.Collections.LogSortedMap1;
 import harness.Fast;
-import harness.FastServerIds;
+import demo.Module1.tflush;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -35,28 +33,26 @@ public class TestSetMapPartialChangePhantomDelta {
 	/** 托管PSet1路径：{1}上addAll([1,2])/removeAll([1,9])的增量只含真实变化。 */
 	@Test
 	public void testSetBulkPartialChangeDelta() throws Exception {
-		var config = new Config();
-		config.setServerId(FastServerIds.TEST_SET_MAP_PARTIAL_CHANGE_PHANTOM_DELTA);
-		config.setServiceManager("disable");
-		config.setDefaultTableConf(new Config.TableConf());
-		var dbConf = new Config.DatabaseConf();
-		dbConf.setDatabaseType(Config.DbType.RocksDb);
-		var dbDir = Files.createTempDirectory("partial_change_set");
-		dbConf.setDatabaseUrl(dbDir.toString());
-		config.getDatabaseConfMap().put("", dbConf);
-		var app = new Application("TestT25SetPhantom", config);
-		var table = new demo.Module1.tflush();
-		app.addTable("", table);
-		app.start();
+		var app = Map2TestSupport.newApp("TestT25SetPhantom");
 		try {
-			// 第一事务：落盘{1}（其日志随事务结束，第二事务的日志从零开始）
+			var table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
+			var completed = new AtomicInteger();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				if (record.getState() != Changes.Record.Edit)
+					return;
+				var log = (LogSet1<Integer>)requireNonNull(record.getVariableLog(tflush.VAR_set10));
+				assertEquals(Set.of(1, 2), log.getModified().keySet());
+				Assertions.assertNull(log.getModified().get(1));
+				Assertions.assertSame(LogSet1.PRESENT, log.getModified().get(2));
+				completed.incrementAndGet();
+			});
+			// 第一事务：提交{1}（其日志随事务结束，第二事务的日志从零开始）
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var set = table.getOrAdd(7082L).getSet10();
 				set.clear();
 				set.addAll(List.of(1));
 				return Procedure.Success;
 			}, "T25.Prepare").call());
-			table.getChangeListenerMap().addListener((key, record) -> { });
 
 			var result = app.newProcedure(() -> {
 				var set = table.getOrAdd(7082L).getSet10();
@@ -82,29 +78,29 @@ public class TestSetMapPartialChangePhantomDelta {
 				return Procedure.Success;
 			}, "T25.SetDelta").call();
 			Assertions.assertEquals(Procedure.Success, result, "事务必须成功");
+			assertEquals(1, completed.get(), "validated edit notification");
 		} finally {
 			app.stop();
-			Zeze.Raft.LogSequence.deleteDirectory(dbDir.toFile());
 		}
 	}
 
 	/** 托管PMap1/PSortedMap1路径：put/putAll只记录值真实变化的键。 */
 	@Test
+	@SuppressWarnings("removal") // 要求与原值身份不同，不依赖 Integer 缓存上限。
 	public void testMapPutAndPutAllPartialChangeDelta() throws Exception {
-		var config = new Config();
-		config.setServerId(FastServerIds.TEST_SET_MAP_PARTIAL_CHANGE_PHANTOM_DELTA + 1);
-		config.setServiceManager("disable");
-		config.setDefaultTableConf(new Config.TableConf());
-		var dbConf = new Config.DatabaseConf();
-		dbConf.setDatabaseType(Config.DbType.RocksDb);
-		var dbDir = Files.createTempDirectory("partial_change_map");
-		dbConf.setDatabaseUrl(dbDir.toString());
-		config.getDatabaseConfMap().put("", dbConf);
-		var app = new Application("TestT25MapPhantom", config);
-		var table = new demo.Module1.tflush();
-		app.addTable("", table);
-		app.start();
+		var app = Map2TestSupport.newApp("TestT25MapPhantom");
 		try {
+			var table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
+			var completed = new AtomicInteger();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				if (record.getState() != Changes.Record.Edit)
+					return;
+				var log = (LogMap1<Integer, Integer>)requireNonNull(record.getVariableLog(tflush.VAR_map40));
+				var sorted = (LogSortedMap1<Integer, Integer>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap1));
+				assertEquals(Map.of(2, 200), log.getModified());
+				assertEquals(Map.of(3, 300), sorted.getModified());
+				completed.incrementAndGet();
+			});
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var v = table.getOrAdd(7083L);
 				v.getMap40().clear();
@@ -115,14 +111,13 @@ public class TestSetMapPartialChangePhantomDelta {
 				v.getSortedmap1().put(10, 1000);
 				return Procedure.Success;
 			}, "T25.PrepareMap").call());
-			table.getChangeListenerMap().addListener((key, record) -> { });
 
 			var result = app.newProcedure(() -> {
 				var map = table.getOrAdd(7083L).getMap40();
 				var mapLogKey = requireNonNull(map.parent()).objectId() + map.variableId();
 				Assertions.assertNull(requireNonNull(Transaction.getCurrent()).getLog(mapLogKey), "第二事务在put前不得有日志");
 
-				var equal = Integer.valueOf(1000);
+				var equal = new Integer(1000);
 				Assertions.assertNotSame(map.get(10), equal);
 				map.put(10, equal);
 				var log = (LogMap1<Integer, Integer>)map.createLogBean(Transaction.getCurrent().getLog(mapLogKey));
@@ -138,7 +133,7 @@ public class TestSetMapPartialChangePhantomDelta {
 
 				var smap = table.getOrAdd(7083L).getSortedmap1();
 				var smapLogKey = requireNonNull(smap.parent()).objectId() + smap.variableId();
-				var sortedEqual = Integer.valueOf(1000);
+				var sortedEqual = new Integer(1000);
 				Assertions.assertNotSame(smap.get(10), sortedEqual);
 				smap.put(10, sortedEqual);
 				var slog = (LogSortedMap1<Integer, Integer>)smap.createLogBean(Transaction.getCurrent().getLog(smapLogKey));
@@ -151,9 +146,9 @@ public class TestSetMapPartialChangePhantomDelta {
 				return Procedure.Success;
 			}, "T25.MapDelta").call();
 			Assertions.assertEquals(Procedure.Success, result, "事务必须成功");
+			assertEquals(1, completed.get(), "validated edit notification");
 		} finally {
 			app.stop();
-			Zeze.Raft.LogSequence.deleteDirectory(dbDir.toFile());
 		}
 	}
 }

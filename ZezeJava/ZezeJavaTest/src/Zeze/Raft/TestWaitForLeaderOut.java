@@ -70,13 +70,14 @@ public class TestWaitForLeaderOut {
 	@Test
 	public void testOutFilledEvenOnTimeout() throws Exception {
 		var out = new OutObject<Agent>();
-		var leader = Agent.waitForLeader(newRaftConfig(), 1000, out); // 无server，1s超时返回null
-		if (leader != null) // 端口被测试环境其他进程占用时才可能，此时跳过本断言场景
-			return;
-		assertNotNull(out.value, "waitForLeader(raftConfig, timeoutMs, out) must fill out.value");
-		// out非null时生命周期归调用方：waitForLeader不得在内部stop（client被回收后
-		// getActiveSuggestMajorityConnectors将NPE）。这里由测试扮演调用方负责stop。
-		out.value.stop();
+		try {
+			assertNull(Agent.waitForLeader(newRaftConfig(), 1000, out), "unexpected live leader on test addresses");
+			assertNotNull(out.value, "waitForLeader must fill out.value");
+			assertNotNull(out.value.getClient(), "ownership belongs to the caller");
+		} finally {
+			if (out.value != null)
+				out.value.stop();
+		}
 	}
 
 	@Test
@@ -138,6 +139,7 @@ public class TestWaitForLeaderOut {
 			assertTrue(done.await(3, TimeUnit.SECONDS), "新 Leader 选出后应立即完成等待");
 			assertEquals(newLeaderConn.getName(), result.get() != null ? result.get().getName() : null);
 			waiter.join(1000);
+			assertFalse(waiter.isAlive());
 		} finally {
 			agent.stop();
 		}

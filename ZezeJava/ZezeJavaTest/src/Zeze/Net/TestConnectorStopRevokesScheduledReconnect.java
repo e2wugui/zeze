@@ -3,6 +3,8 @@ package Zeze.Net;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import Zeze.Net.Connector;
@@ -50,87 +52,89 @@ public class TestConnectorStopRevokesScheduledReconnect {
 		Assertions.assertTrue(condition.getAsBoolean(), what);
 	}
 
-	@Test
-	public void testDispatchedReconnectTaskRevokedByStop() throws Exception {
-		Task.tryInitThreadPool();
-		var client = new FailingResolveService("test.stoprevoke.client");
-		Connector connector = null;
-		try {
-			connector = new Connector("127.0.0.1", 1, true);
-			connector.SetService(client);
+	// 两次拨号失败已处理完后，下一次非测试线程取锁来自排程重连。
+	// 在其退出临界区前检查发布结果，避免 DNS 立即失败又清空 socket 掩盖旧任务复活。
+	private static final class ObservedConnector extends Connector {
+		final CountDownLatch closed = new CountDownLatch(2);
+		final CountDownLatch dispatched = new CountDownLatch(1);
+		final CountDownLatch finished = new CountDownLatch(1);
+		final Thread caller = Thread.currentThread();
+		volatile boolean observe;
+		boolean published;
 
-			// 退避链运行：初次构造+至少一次排程重试（间隔1s）
-			connector.start();
-			await("retry chain running", 15_000, () -> client.attempts.get() >= 2);
+		ObservedConnector() {
+			super("127.0.0.1", 1, true);
+			setMaxReconnectDelay(1000);
+		}
 
-			// 持锁覆盖下一次fire：任务取出后阻塞在本锁上，stop()以重入方式完整执行后放行——
-			// 任务无论何时拿到锁携带的都是旧代数。
-			connector.lock();
-			try {
-				//noinspection BusyWait
-				Thread.sleep(3_000);
-				connector.stop();
-			} finally {
-				connector.unlock();
+		@Override
+		public void OnSocketClose(AsyncSocket socket, @Nullable Throwable error) throws Exception {
+			super.OnSocketClose(socket, error);
+			closed.countDown();
+		}
+
+		@Override
+		public void lock() {
+			if (observe && Thread.currentThread() != caller)
+				dispatched.countDown();
+			super.lock();
+		}
+
+		@Override
+		public void unlock() {
+			if (observe && Thread.currentThread() != caller && getHoldCount() == 1) {
+				published = getSocket() != null;
+				observe = false;
+				finished.countDown();
 			}
-
-			int attemptsAtStop = client.attempts.get();
-			Assertions.assertNull(connector.getSocket(), "stop后不得有存活的发布连接");
-			//noinspection BusyWait
-			Thread.sleep(3_000);
-			Assertions.assertEquals(attemptsAtStop, client.attempts.get(),
-					"stop后已派发的重连任务必须作废（attempts不得增长），attempts=" + client.attempts.get());
-
-			// stop→start重启是同步新意图：新纪元，退避链恢复
-			connector.start();
-			await("restart reconnects", 15_000, () -> client.attempts.get() > attemptsAtStop);
-		} finally {
-			if (connector != null)
-				connector.stop();
-			client.stop();
+			super.unlock();
 		}
 	}
 
 	@Test
+	public void testDispatchedReconnectTaskRevokedByStop() throws Exception {
+		verifyRevocation(true);
+	}
+
+	@Test
 	public void testDispatchedReconnectTaskRevokedByDisableAutoReconnect() throws Exception {
+		verifyRevocation(false);
+	}
+
+	private static void verifyRevocation(boolean stop) throws Exception {
 		Task.tryInitThreadPool();
-		var client = new FailingResolveService("test.stoprevoke.client.disable");
-		Connector connector = null;
+		var client = new FailingResolveService("test.stoprevoke.client." + stop);
+		var connector = new ObservedConnector();
+		connector.SetService(client);
 		try {
-			connector = new Connector("127.0.0.1", 1, true);
-			connector.SetService(client);
-
-			// 退避链运行：初次构造+至少一次排程重试（间隔1s）
 			connector.start();
-			await("retry chain running", 15_000, () -> client.attempts.get() >= 2);
-
-			// 持锁覆盖下一次fire：任务取出后阻塞在本锁上，setAutoReconnect(false)以重入方式
-			// 完整执行后放行——任务无论何时拿到锁携带的都是旧代数，一律作废。
+			Assertions.assertTrue(connector.closed.await(15, TimeUnit.SECONDS), "重连链应至少完成一次重试");
+			int attempts;
 			connector.lock();
 			try {
-				//noinspection BusyWait
-				Thread.sleep(3_000);
-				connector.setAutoReconnect(false);
+				Assertions.assertNull(connector.getSocket());
+				attempts = client.attempts.get();
+				connector.observe = true;
+				Assertions.assertTrue(connector.dispatched.await(3, TimeUnit.SECONDS), "旧重连任务必须已派发");
+				if (stop)
+					connector.stop();
+				else
+					connector.setAutoReconnect(false);
 			} finally {
 				connector.unlock();
 			}
+			Assertions.assertTrue(connector.finished.await(3, TimeUnit.SECONDS), "旧任务必须完成");
+			Assertions.assertFalse(connector.published, "已撤销的旧任务不能发布连接");
+			Assertions.assertNull(connector.getSocket());
+			Assertions.assertEquals(attempts, client.attempts.get(), "不得发起额外解析");
 
-			// 撤销时若仍有在途socket，其死亡链（阻塞过的OnSocketClose→stop）随后清空socket。
-			// attempts的基线须在socket清空后取：撤销前最后一发在途resolve可能在此期间落地计数。
-			final var conn = connector;
-			await("socket released", 5_000, () -> conn.getSocket() == null);
-			int attemptsAtDisable = client.attempts.get();
-			//noinspection BusyWait
-			Thread.sleep(3_000);
-			Assertions.assertEquals(attemptsAtDisable, client.attempts.get(),
-					"disable后已派发的重连任务必须作废（attempts不得增长），attempts=" + client.attempts.get());
-
-			// disable→enable重新启用是新意图：退避链恢复
-			connector.setAutoReconnect(true);
-			await("re-enable reconnects", 15_000, () -> client.attempts.get() > attemptsAtDisable);
+			if (stop)
+				connector.start();
+			else
+				connector.setAutoReconnect(true);
+			await("新意图须恢复拨号", 15_000, () -> client.attempts.get() > attempts);
 		} finally {
-			if (connector != null)
-				connector.stop();
+			connector.stop();
 			client.stop();
 		}
 	}

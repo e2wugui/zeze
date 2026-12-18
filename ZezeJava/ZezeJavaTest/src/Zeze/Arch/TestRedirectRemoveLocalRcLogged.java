@@ -73,10 +73,11 @@ public class TestRedirectRemoveLocalRcLogged extends AppBase {
 			}
 		}
 
-		boolean hasErrorContaining(String fragment) {
+		boolean hasErrorContaining(String... fragments) {
 			synchronized (events) {
 				return events.stream().anyMatch(e ->
-						e.getLevel() == Level.ERROR && e.getMessage().getFormattedMessage().contains(fragment));
+						e.getLevel() == Level.ERROR && java.util.Arrays.stream(fragments)
+								.allMatch(e.getMessage().getFormattedMessage()::contains));
 			}
 		}
 	}
@@ -134,9 +135,7 @@ public class TestRedirectRemoveLocalRcLogged extends AppBase {
 		assertEquals(Procedure.Success, zeze.newProcedure(() ->
 				requireNonNull(onlineModule)._tlocal.get(ACCOUNT) != null ? Procedure.Success : 1L,
 				"checkLocalRemains").call());
-		assertTrue(requireNonNull(appender).hasErrorContaining("redirectRemoveLocal failed"),
-				"redirectRemoveLocal失败必须记error（返回码原先被丢弃，失败完全静默，仅能等verifyLocal周期自愈）");
-		assertTrue(appender.hasErrorContaining("rc=7"),
+		assertTrue(requireNonNull(appender).hasErrorContaining("redirectRemoveLocal failed", "rc=7"),
 				"失败error必须携带返回码");
 	}
 

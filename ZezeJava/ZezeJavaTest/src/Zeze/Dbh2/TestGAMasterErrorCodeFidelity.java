@@ -38,7 +38,7 @@ public class TestGAMasterErrorCodeFidelity {
 			// 数据未被stale覆盖。
 			var loaded = operates.getDataWithVersion(key);
 			Assertions.assertEquals(1, requireNonNull(loaded).version);
-			Assertions.assertEquals(1, requireNonNull(loaded.data).size());
+			Assertions.assertArrayEquals(new byte[]{2}, requireNonNull(loaded.data).Copy());
 		} finally {
 			env.stopAll();
 		}

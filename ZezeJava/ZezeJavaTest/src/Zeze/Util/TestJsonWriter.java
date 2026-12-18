@@ -1,17 +1,16 @@
 package Zeze.Util;
 
 import harness.Fast;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.SplittableRandom;
 import Zeze.Util.JsonReader;
 import Zeze.Util.JsonWriter;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
 @SuppressWarnings("JavaPrintToLogpoint")
 @Fast
-// 方法级并发：两个 1M 循环的 static 测试（自包含）与实例字段的 testAll 互不接触，无竞态
+// 方法级并发：两个使用局部随机源或固定输入的测试（自包含）与实例字段的 testAll 互不接触，无竞态
 @Execution(ExecutionMode.CONCURRENT)
 public class TestJsonWriter {
 	final JsonWriter jw = new JsonWriter();
@@ -135,135 +134,107 @@ public class TestJsonWriter {
 			}
 		}
 		for (long e = 0; e < 2048; e++) {
-			final double f = Double.doubleToRawLongBits(e << 52);
-			jw.clear().write(f);
-			final String s = jw.toString();
-			final double f2 = Double.parseDouble(s);
-			if (f != f2)
-				throw new AssertionError("testDoubleRange[e" + e + "]: " + f + " != " + f2 + ", " + s);
+			long bits = e << 52;
+			checkBits(jw, bits);
+			checkBits(jw, bits | 1);
+			checkBits(jw, bits | Long.MIN_VALUE);
+			checkBits(jw, bits | 0x000f_ffff_ffff_ffffL);
 		}
-		for (long e = 0; e < 2048; e++) {
-			final double f = Double.doubleToRawLongBits((e << 52) + 1);
-			jw.clear().write(f);
-			final String s = jw.toString();
-			final double f2 = Double.parseDouble(s);
-			//noinspection ConstantValue
-			if (f != f2 && !(Double.isNaN(f) && Double.isNaN(f2)))
-				throw new AssertionError("testDoubleRange[e" + e + ":1]: " + f + " != " + f2 + ", " + s);
-		}
-		for (int i = 0; i < 100_000; i++) {
-			final double f = Double.doubleToRawLongBits((long)i * 10);
-			jw.clear().write(f);
-			final String s = jw.toString();
-			final double f2 = Double.parseDouble(s);
-			if (f != f2)
-				throw new AssertionError("testDoubleRange[" + i + "]: " + f + " != " + f2 + ", " + s);
-		}
-		System.out.println("testDoubleRange OK!");
+		for (int i = 0; i < 100_000; i++)
+			checkBits(jw, (long)i * 10);
+	}
+
+	private static void checkBits(JsonWriter writer, long bits) {
+		double value = Double.longBitsToDouble(bits);
+		if (!Double.isNaN(value) && Double.doubleToRawLongBits(value) != bits)
+			throw new AssertionError("invalid input bits=" + Long.toHexString(bits));
+		writer.clear().write(value);
+		String text = writer.toString();
+		if (Double.compare(value, Double.parseDouble(text)) != 0)
+			throw new AssertionError("bits=" + Long.toHexString(bits) + ", value=" + value + ", text=" + text);
 	}
 
 	@Test
 	public void testDoubleRandom() {
 		final JsonWriter jw = JsonWriter.local();
-		final ThreadLocalRandom r = ThreadLocalRandom.current();
-		for (int i = 0; i < 100_000; i++) {
-			long v = r.nextLong();
-			if ((v & 0x7ff0_0000_0000_0000L) == 0x7ff0_0000_0000_0000L) {
-				v &= 0xfff8_0000_0000_0000L; // Infinity/-Infinity/NaN
-				if (v == 0xfff8_0000_0000_0000L)
-					v = 0x7ff8_0000_0000_0000L;
-			}
-			final double f = Double.longBitsToDouble(v);
-			jw.clear().write(f);
-			final String s = jw.toString();
-			final double f2 = Double.parseDouble(s);
-			if (f != f2 && !(Double.isNaN(f) && Double.isNaN(f2)))
-				throw new AssertionError("testDoubleRandom[" + i + "]: " + f + " != " + f2 + ", " + s);
-		}
-		System.out.println("testDoubleRandom OK!");
+		var random = new SplittableRandom(0x5eed);
+		for (int i = 0; i < 100_000; i++)
+			checkBits(jw, random.nextLong());
 	}
 
 	@Test
 	public void testAll() {
-		try {
-			testLong(0);
-			testLong(1);
-			testLong(-1);
-			testLong(9);
-			testLong(-9);
-			testLong(10);
-			testLong(-10);
-			testLong(11);
-			testLong(-11);
-			testLong(Integer.MAX_VALUE);
-			testLong(-Integer.MAX_VALUE);
-			testLong(Integer.MIN_VALUE);
-			testLong(0x8000_0000L);
-			testLong(Long.MAX_VALUE);
-			testLong(-Long.MAX_VALUE);
-			testLong(Long.MIN_VALUE);
-			for (int i = 0; i < 32; i++) {
-				testLong(0x5a5a_5a5a_5a5a_5a5aL >> i);
-				testLong(0xa5a5_a5a5_a5a5_a5a5L >> i);
-			}
-
-			testDouble(0.0, "0.0");
-			testDouble(-0.0, "-0.0");
-			testDouble(1.0, "1.0");
-			testDouble(-1.0, "-1.0");
-			testDouble(1.2345, "1.2345");
-			testDouble(1.2345678, "1.2345678");
-			testDouble(0.123456789012, "0.123456789012");
-			testDouble(1234567.8, "1234567.8");
-			testDouble(-79.39773355813419, "-79.39773355813419");
-			testDouble(-36.973846435546875, "-36.973846435546875");
-			testDouble(0.000001, "0.000001");
-			testDouble(0.0000001, "1e-7");
-			testDouble(1e30, "1e30");
-			testDouble(1.234567890123456e30, "1.234567890123456e30");
-			testDouble(5e-324, "5e-324"); // Min subnormal positive double
-			testDouble(2.225073858507201e-308, "2.225073858507201e-308"); // Max subnormal positive double
-			testDouble(2.2250738585072014e-308, "2.2250738585072014e-308"); // Min normal positive double
-			testDouble(1.7976931348623157e308, "1.7976931348623157e308"); // Max double
-
-			testDouble(3, 0.0, "0.0");
-			testDouble(1, 0.0, "0.0");
-			testDouble(3, -0.0, "-0.0");
-			testDouble(3, 1.0, "1.0");
-			testDouble(3, -1.0, "-1.0");
-			testDouble(3, 1.2345, "1.234");
-			testDouble(2, 1.2345, "1.23");
-			testDouble(1, 1.2345, "1.2");
-			testDouble(3, 1.2345678, "1.234");
-			testDouble(3, 1.0001, "1.0");
-			testDouble(2, 1.0001, "1.0");
-			testDouble(1, 1.0001, "1.0");
-			testDouble(3, 0.123456789012, "0.123");
-			testDouble(2, 0.123456789012, "0.12");
-			testDouble(1, 0.123456789012, "0.1");
-			testDouble(4, 0.0001, "0.0001");
-			testDouble(3, 0.0001, "0.0");
-			testDouble(2, 0.0001, "0.0");
-			testDouble(1, 0.0001, "0.0");
-			testDouble(3, 1234567.8, "1234567.8");
-			testDouble(3, 1e30, "1e30");
-			testDouble(3, 5e-324, "0.0"); // Min subnormal positive double
-			testDouble(3, 2.225073858507201e-308, "0.0"); // Max subnormal positive double
-			testDouble(3, 2.2250738585072014e-308, "0.0"); // Min normal positive double
-			testDouble(3, 1.7976931348623157e308, "1.7976931348623157e308"); // Max double
-			testDouble(5, -0.14000000000000001, "-0.14");
-			testDouble(4, -0.14000000000000001, "-0.14");
-			testDouble(3, -0.14000000000000001, "-0.14");
-			testDouble(3, -0.10000000000000001, "-0.1");
-			testDouble(2, -0.10000000000000001, "-0.1");
-			testDouble(1, -0.10000000000000001, "-0.1");
-
-			// testDoubleRange/testDoubleRandom 已拆成独立 @Test 并发执行
-		} catch (Exception e) {
-			//noinspection CallToPrintStackTrace
-			e.printStackTrace();
-			Assertions.fail(e.getMessage());
+		testLong(0);
+		testLong(1);
+		testLong(-1);
+		testLong(9);
+		testLong(-9);
+		testLong(10);
+		testLong(-10);
+		testLong(11);
+		testLong(-11);
+		testLong(Integer.MAX_VALUE);
+		testLong(-Integer.MAX_VALUE);
+		testLong(Integer.MIN_VALUE);
+		testLong(0x8000_0000L);
+		testLong(Long.MAX_VALUE);
+		testLong(-Long.MAX_VALUE);
+		testLong(Long.MIN_VALUE);
+		for (int i = 0; i < 32; i++) {
+			testLong(0x5a5a_5a5a_5a5a_5a5aL >> i);
+			testLong(0xa5a5_a5a5_a5a5_a5a5L >> i);
 		}
+
+		testDouble(0.0, "0.0");
+		testDouble(-0.0, "-0.0");
+		testDouble(1.0, "1.0");
+		testDouble(-1.0, "-1.0");
+		testDouble(1.2345, "1.2345");
+		testDouble(1.2345678, "1.2345678");
+		testDouble(0.123456789012, "0.123456789012");
+		testDouble(1234567.8, "1234567.8");
+		testDouble(-79.39773355813419, "-79.39773355813419");
+		testDouble(-36.973846435546875, "-36.973846435546875");
+		testDouble(0.000001, "0.000001");
+		testDouble(0.0000001, "1e-7");
+		testDouble(1e30, "1e30");
+		testDouble(1.234567890123456e30, "1.234567890123456e30");
+		testDouble(5e-324, "5e-324"); // Min subnormal positive double
+		testDouble(2.225073858507201e-308, "2.225073858507201e-308"); // Max subnormal positive double
+		testDouble(2.2250738585072014e-308, "2.2250738585072014e-308"); // Min normal positive double
+		testDouble(1.7976931348623157e308, "1.7976931348623157e308"); // Max double
+
+		testDouble(3, 0.0, "0.0");
+		testDouble(1, 0.0, "0.0");
+		testDouble(3, -0.0, "-0.0");
+		testDouble(3, 1.0, "1.0");
+		testDouble(3, -1.0, "-1.0");
+		testDouble(3, 1.2345, "1.234");
+		testDouble(2, 1.2345, "1.23");
+		testDouble(1, 1.2345, "1.2");
+		testDouble(3, 1.2345678, "1.234");
+		testDouble(3, 1.0001, "1.0");
+		testDouble(2, 1.0001, "1.0");
+		testDouble(1, 1.0001, "1.0");
+		testDouble(3, 0.123456789012, "0.123");
+		testDouble(2, 0.123456789012, "0.12");
+		testDouble(1, 0.123456789012, "0.1");
+		testDouble(4, 0.0001, "0.0001");
+		testDouble(3, 0.0001, "0.0");
+		testDouble(2, 0.0001, "0.0");
+		testDouble(1, 0.0001, "0.0");
+		testDouble(3, 1234567.8, "1234567.8");
+		testDouble(3, 1e30, "1e30");
+		testDouble(3, 5e-324, "0.0"); // Min subnormal positive double
+		testDouble(3, 2.225073858507201e-308, "0.0"); // Max subnormal positive double
+		testDouble(3, 2.2250738585072014e-308, "0.0"); // Min normal positive double
+		testDouble(3, 1.7976931348623157e308, "1.7976931348623157e308"); // Max double
+		testDouble(5, -0.14000000000000001, "-0.14");
+		testDouble(4, -0.14000000000000001, "-0.14");
+		testDouble(3, -0.14000000000000001, "-0.14");
+		testDouble(3, -0.10000000000000001, "-0.1");
+		testDouble(2, -0.10000000000000001, "-0.1");
+		testDouble(1, -0.10000000000000001, "-0.1");
 	}
 
 	public static void main(String[] args) {

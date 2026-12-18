@@ -40,9 +40,11 @@ public class TestFastAdmissionGuard {
 	public void memoryUrlsPairwiseDistinct() {
 		var seen = new HashSet<String>();
 		var dups = new ArrayList<String>();
-		for (var url : FastServerIds.memoryUrls())
+		for (var url : FastServerIds.memoryUrls()) {
+			assertTrue(!url.isBlank(), "独立部署不得使用空 Memory URL");
 			if (!seen.add(url))
 				dups.add(url);
+		}
 		assertTrue(dups.isEmpty(),
 				"FastServerIds DatabaseMemory url 重复（同名 url 同 JVM 静默共享存储串数据）：\n"
 						+ String.join("\n", dups));

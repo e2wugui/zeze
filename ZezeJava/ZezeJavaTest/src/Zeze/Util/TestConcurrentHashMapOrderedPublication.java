@@ -60,13 +60,17 @@ public class TestConcurrentHashMapOrderedPublication {
 	private static void publicationWindowSurvivesConcurrentSweep(PutOp op) throws Exception {
 		var map = new ConcurrentHashMapOrdered<String, String>();
 		var gate = installGate(map);
-		var worker = new Thread(() -> op.put(map, "key", "value"), "ordered-put");
-		worker.start();
-		Assertions.assertTrue(gate.added.await(10, TimeUnit.SECONDS), "put必须已入队（窗口已打开）");
-		map.foreach((k, v) -> {
-		}); // 窗口内并发清理
-		gate.resume.countDown();
-		worker.join(10_000);
+		var published = new java.util.concurrent.FutureTask<Void>(() -> op.put(map, "key", "value"), null);
+		var worker = Thread.ofPlatform().daemon().name("ordered-put").start(published);
+		try {
+			Assertions.assertTrue(gate.added.await(10, TimeUnit.SECONDS), "put必须已入队（窗口已打开）");
+			map.foreach((k, v) -> {}); // 窗口内并发清理
+		} finally {
+			gate.resume.countDown();
+			worker.join(10_000);
+			Assertions.assertFalse(worker.isAlive());
+		}
+		published.get();
 
 		var count = new int[1];
 		map.foreach((k, v) -> count[0]++);

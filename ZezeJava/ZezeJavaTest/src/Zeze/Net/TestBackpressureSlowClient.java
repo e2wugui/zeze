@@ -1,12 +1,15 @@
 package Zeze.Net;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import Zeze.Netty.HttpResponseWithBodyStream;
 import Zeze.Netty.HttpServer;
@@ -15,6 +18,8 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import harness.Fast;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.socket.SocketChannel;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -29,27 +34,24 @@ import org.junit.jupiter.api.Test;
 public class TestBackpressureSlowClient {
 
 	public static final class TestServer extends HttpServer {
-		{
-			writePendingLimit = 32 * 1024; // 低水位加速触发（initChannel读取，须在start前设置）
-		}
-	}
+		final CountDownLatch blocked = new CountDownLatch(1);
+		final CountDownLatch resumed = new CountDownLatch(1);
 
-	// 慢读客户端：每次最多读16KB然后sleep，直到完成条件满足或流结束
-	private static byte[] readSlowly(InputStream is, java.util.function.Predicate<byte[]> done, int chunkSleepMillis)
-			throws Exception {
-		var buf = new ByteArrayOutputStream();
-		var bytes = new byte[16 * 1024];
-		var deadline = System.currentTimeMillis() + 30_000;
-		while (!done.test(buf.toByteArray())) {
-			Assertions.assertTrue(System.currentTimeMillis() < deadline, "timeout, got " + buf.size());
-			int n = is.read(bytes);
-			if (n < 0)
-				break;
-			buf.write(bytes, 0, n);
-			//noinspection BusyWait
-			Thread.sleep(chunkSleepMillis);
+		@Override
+		protected void initChannel(SocketChannel ch) throws Exception {
+			writePendingLimit = 32 * 1024;
+			ch.config().setSendBufferSize(16 * 1024);
+			super.initChannel(ch);
 		}
-		return buf.toByteArray();
+
+		@Override
+		public void channelWritabilityChanged(ChannelHandlerContext ctx) throws Exception {
+			super.channelWritabilityChanged(ctx);
+			if (!ctx.channel().isWritable())
+				blocked.countDown();
+			else if (blocked.getCount() == 0)
+				resumed.countDown();
+		}
 	}
 
 	// 固定长度模式：单次1MB响应写向慢读客户端——越过水位后连接必须存活并完整送达。
@@ -68,7 +70,7 @@ public class TestBackpressureSlowClient {
 						HttpResponseStatus.OK, Map.of("Content-Type", "application/octet-stream"), total);
 				var block = new byte[4096];
 				for (int i = 0; i < total / block.length; i++) {
-					java.util.Arrays.fill(block, (byte)i);
+					Arrays.fill(block, (byte)i);
 					out.write(block, 0, block.length);
 				}
 				out.close();
@@ -79,20 +81,14 @@ public class TestBackpressureSlowClient {
 		});
 		try {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
-			try (var sock = new Socket("127.0.0.1", port)) {
+			try (var sock = new Socket()) {
+				sock.setReceiveBufferSize(16 * 1024);
+				sock.connect(new InetSocketAddress("127.0.0.1", port), 5000);
 				sock.setSoTimeout(30_000);
 				sock.getOutputStream().write("GET /big HTTP/1.1\r\nHost: a\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
 				sock.getOutputStream().flush();
 
-				var raw = readSlowly(sock.getInputStream(),
-						r -> headerEnd(r) >= 0 && r.length - headerEnd(r) - 4 >= total, 20);
-				Assertions.assertTrue(done.get(10, TimeUnit.SECONDS), "server side stream must complete");
-				var body = stripHeader(raw, total);
-				Assertions.assertEquals(total, body.length, "full body must arrive, got " + body.length);
-				// 校验内容：第i个4KB块的字节值恒为(byte)i
-				for (int i = 0; i < total / 4096; i++)
-					for (int j = 0; j < 4096; j += 997) // 抽样校验
-						Assertions.assertEquals((byte)i, body[i * 4096 + j], "block " + i + " byte " + j);
+				assertStream(server, sock, done, total, false);
 			}
 		} finally {
 			server.close();
@@ -100,8 +96,7 @@ public class TestBackpressureSlowClient {
 		}
 	}
 
-	// 分块模式：客户端先2秒不读（服务端写满水位后awaitWritable阻塞、连接存活——修复前这里就被杀），
-	// 然后慢读全部数据，解chunked帧后校验总量与内容。
+	// 客户端在第一次越过水位后才开始读，读取到最后一个终止块。
 	@Test
 	public void testChunkedSurvivesSlowClient() throws Exception {
 		Task.tryInitThreadPool();
@@ -118,7 +113,7 @@ public class TestBackpressureSlowClient {
 						HttpResponseStatus.OK, Map.of("Content-Type", "application/octet-stream"), 0);
 				for (int i = 0; i < chunks; i++) {
 					var block = new byte[chunkSize]; // 每块新数组：sendStream包装不拷贝，回调前不得修改
-					java.util.Arrays.fill(block, (byte)i);
+					Arrays.fill(block, (byte)i);
 					out.write(block, 0, chunkSize); // 越水位时awaitWritable阻塞等待
 				}
 				out.close();
@@ -129,20 +124,14 @@ public class TestBackpressureSlowClient {
 		});
 		try {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
-			try (var sock = new Socket("127.0.0.1", port)) {
+			try (var sock = new Socket()) {
+				sock.setReceiveBufferSize(16 * 1024);
+				sock.connect(new InetSocketAddress("127.0.0.1", port), 5000);
 				sock.setSoTimeout(30_000);
 				sock.getOutputStream().write("GET /chunked HTTP/1.1\r\nHost: a\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
 				sock.getOutputStream().flush();
 
-				Thread.sleep(2000); // 客户端完全不读：服务端写满32KB水位后必须阻塞存活而非断连
-				var term = "\r\n0\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1);
-				var raw = readSlowly(sock.getInputStream(),
-						r -> contains(r, term), 10);
-				Assertions.assertTrue(done.get(10, TimeUnit.SECONDS), "server side stream must complete");
-				var body = dechunk(stripHeader(raw, raw.length));
-				Assertions.assertEquals(total, body.length, "full body must arrive, got " + body.length);
-				for (int i = 0; i < chunks; i++)
-					Assertions.assertEquals((byte)i, body[i * chunkSize], "chunk " + i + " first byte");
+				assertStream(server, sock, done, total, true);
 			}
 		} finally {
 			server.close();
@@ -150,54 +139,49 @@ public class TestBackpressureSlowClient {
 		}
 	}
 
-	// 字节序列包含判断
-	private static boolean contains(byte[] haystack, byte[] needle) {
-		outer:
-		for (int i = 0; i + needle.length <= haystack.length; i++) {
-			for (int j = 0; j < needle.length; j++)
-				if (haystack[i + j] != needle[j])
-					continue outer;
-			return true;
+	private static void assertStream(TestServer server, Socket socket, CompletableFuture<Boolean> done,
+			int total, boolean chunked) throws Exception {
+		Assertions.assertTrue(server.blocked.await(10, TimeUnit.SECONDS), "未触发写背压");
+		var in = new BufferedInputStream(socket.getInputStream());
+		Assertions.assertTrue(readLine(in).startsWith("HTTP/1.1 200 "));
+		while (!readLine(in).isEmpty()) {
+			// skip response headers
 		}
-		return false;
+		byte[] actual;
+		if (chunked) {
+			var body = new ByteArrayOutputStream(total);
+			for (;;) {
+				int size = Integer.parseInt(readLine(in), 16);
+				Assertions.assertTrue(size >= 0 && size <= total - body.size(), "非法分块长度 " + size);
+				var bytes = in.readNBytes(size);
+				Assertions.assertEquals(size, bytes.length, "分块截断");
+				Assertions.assertEquals("", readLine(in), "分块尾部必须为 CRLF");
+				if (size == 0)
+					break;
+				body.write(bytes);
+			}
+			actual = body.toByteArray();
+		} else
+			actual = in.readNBytes(total);
+		Assertions.assertTrue(done.get(10, TimeUnit.SECONDS), "server side stream must complete");
+		Assertions.assertTrue(server.resumed.await(10, TimeUnit.SECONDS), "写背压未解除");
+		var expected = new byte[total];
+		for (int i = 0; i < total; i++)
+			expected[i] = (byte)(i / 4096);
+		Assertions.assertArrayEquals(expected, actual);
 	}
 
-	// 响应头终结符(\r\n\r\n)位置，未收全返回-1
-	private static int headerEnd(byte[] raw) {
-		for (int i = 0; i + 3 < raw.length; i++)
-			if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n')
-				return i;
-		return -1;
-	}
-
-	// 跳过HTTP响应头（到第一个空行）
-	private static byte[] stripHeader(byte[] raw, int atLeast) {
-		int i = headerEnd(raw);
-		Assertions.assertTrue(i + 4 <= raw.length, "response header terminator not found");
-		var body = new byte[raw.length - i - 4];
-		System.arraycopy(raw, i + 4, body, 0, body.length);
-		return body;
-	}
-
-	// 极简chunked解码：hex长度行 + 数据 + CRLF，0长度终结
-	private static byte[] dechunk(byte[] framed) throws Exception {
-		var out = new ByteArrayOutputStream();
-		int p = 0;
-		for (;;) {
-			int lineEnd = p;
-			while (lineEnd + 1 < framed.length && !(framed[lineEnd] == '\r' && framed[lineEnd + 1] == '\n'))
-				lineEnd++;
-			Assertions.assertTrue(lineEnd + 2 <= framed.length, "chunk size line truncated");
-			int size = Integer.parseInt(new String(framed, p, lineEnd - p, StandardCharsets.ISO_8859_1).trim(), 16);
-			p = lineEnd + 2;
-			if (size == 0)
-				return out.toByteArray();
-			Assertions.assertTrue(p + size + 2 <= framed.length,
-					"chunk body truncated p=" + p + " size=" + size + " len=" + framed.length
-							+ " head=" + java.util.HexFormat.of().formatHex(framed, 0, Math.min(64, framed.length))
-							+ " tail=" + java.util.HexFormat.of().formatHex(framed, Math.max(0, framed.length - 64), framed.length));
-			out.write(framed, p, size);
-			p += size + 2; // 数据 + CRLF
+	private static String readLine(InputStream in) throws Exception {
+		var line = new StringBuilder();
+		while (line.length() < 8192) {
+			int c = in.read();
+			if (c == '\r') {
+				Assertions.assertEquals((int)'\n', in.read(), "缺少 LF");
+				return line.toString();
+			}
+			Assertions.assertNotEquals(-1, c, "响应行未完成");
+			line.append((char)c);
 		}
+		return Assertions.fail("响应行过长");
 	}
 }

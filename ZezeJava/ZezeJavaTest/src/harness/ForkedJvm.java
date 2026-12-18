@@ -13,6 +13,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 public @interface ForkedJvm {
 	int timeoutSeconds() default 300;
 
+	/** 仅对显式施加堆压力的测试指定，0 表示沿用 JVM 默认值。 */
+	int maxHeapMb() default 0;
+
 	/** 必须命中指定致命日志、完成fatal回调断言并实际halt；可在退出后重开持久库验证。 */
 	@Target(ElementType.METHOD)
 	@Retention(RetentionPolicy.RUNTIME)

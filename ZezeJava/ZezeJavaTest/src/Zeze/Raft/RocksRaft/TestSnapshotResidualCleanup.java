@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 由后续快照继续清理，避免占用中的目录阻塞当前快照。
  * 直接构造Rocks（不start server）执行真实snapshot流程：修复前预置的残留目录在快照
  * 后仍然存在，断言失败，有区分度；另验证清理失败不阻断快照（锁文件占用，Windows
- * 下确定性触发删除失败，Linux下删除直接成功同样通过）。
+ * 下文件占用，POSIX 下收回目录写权限）。
  */
 @Fast
 public class TestSnapshotResidualCleanup {
@@ -102,13 +102,25 @@ public class TestSnapshotResidualCleanup {
 		var locked = Paths.get(dbHome, "checkpoint_3333333333333", "locked.file").toFile();
 
 		try (var rocks = new Rocks(raftName, RocksMode.Pessimism, newRaftConfig(), new Config())) {
-			// Windows：打开的文件句柄令File.delete()失败；Linux：删除直接成功，断言同样成立。
+			// POSIX 允许 unlink 打开的文件，先验证测试目录不能删除文件。
+			var parent = locked.toPath().getParent();
+			var posix = Files.getFileAttributeView(parent, java.nio.file.attribute.PosixFileAttributeView.class);
+			var permissions = posix != null ? posix.readAttributes().permissions() : null;
 			try (var out = new FileOutputStream(locked)) {
 				out.write(1);
 				out.flush();
+				if (posix != null) {
+					posix.setPermissions(java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+					org.junit.jupiter.api.Assumptions.assumeFalse(Files.isWritable(parent),
+							"privileged filesystem user bypasses directory permissions");
+				}
 				var tmpZip = Paths.get(dbHome, "snapshot.dat.tmp.zip");
 				var result = rocks.snapshot(tmpZip.toString()); // 不得因清理失败抛出
 				assertTrue(result.success, "snapshot must survive residual cleanup failure");
+				assertTrue(locked.isFile(), "cleanup failure was not exercised");
+			} finally {
+				if (posix != null)
+					posix.setPermissions(requireNonNull(permissions));
 			}
 
 			// 句柄已关：下一次快照清扫掉残留。

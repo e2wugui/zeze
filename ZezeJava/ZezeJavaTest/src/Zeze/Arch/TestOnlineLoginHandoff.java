@@ -18,7 +18,8 @@ import Zeze.Util.TaskSpec;
 import harness.Fast;
 import harness.FastServerIds;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,104 +30,64 @@ public class TestOnlineLoginHandoff {
 			new AtomicInteger(FastServerIds.TEST_ONLINE_LOGIN_HANDOFF);
 	private static final long LOGIN_REJECTED = 123_456;
 
-	@Test
-	public void loginWithoutOldSessionCompletesDirectly() throws Exception {
-		verifyDirectLogin(false);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void loginWithoutOldSessionCompletesDirectly(boolean relogin) throws Exception {
+		verifyDirectLogin(relogin);
 	}
 
-	@Test
-	public void reloginWithoutOldSessionCompletesDirectly() throws Exception {
-		verifyDirectLogin(true);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void loginCommitsOldLogoutBeforeStartingNewLogin(boolean relogin) throws Exception {
+		verifyOrdinaryHandoff(relogin);
 	}
 
-	@Test
-	public void loginCommitsOldLogoutBeforeStartingNewLogin() throws Exception {
-		verifyOrdinaryHandoff(false);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void loginPreservesRivalSessionWhenCompletionTransactionRedoes(boolean relogin) throws Exception {
+		verifyRivalLogin(relogin, false);
 	}
 
-	@Test
-	public void reloginCommitsOldLogoutBeforeStartingNewLogin() throws Exception {
-		verifyOrdinaryHandoff(true);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void loginContinuesWhenAnotherClientChangesAccountVersion(boolean relogin) throws Exception {
+		verifyRivalLogin(relogin, true);
 	}
 
-	@Test
-	public void loginPreservesRivalSessionWhenCompletionTransactionRedoes() throws Exception {
-		verifyRivalLogin(false, false);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void failedLoginKeepsCommittedOldLogout(boolean relogin) throws Exception {
+		verifyLoginFailure(relogin);
 	}
 
-	@Test
-	public void reloginPreservesRivalSessionWhenCompletionTransactionRedoes() throws Exception {
-		verifyRivalLogin(true, false);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void loginPreparationRedoDoesNotPublishAbortedLogout(boolean relogin) throws Exception {
+		verifyPreparationRedo(relogin);
 	}
 
-	@Test
-	public void loginContinuesWhenAnotherClientChangesAccountVersion() throws Exception {
-		verifyRivalLogin(false, true);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void loginPreparationRedoDoesNotLogOutNewerGeneration(boolean relogin) throws Exception {
+		verifyPreparationSuperseded(relogin);
 	}
 
-	@Test
-	public void reloginContinuesWhenAnotherClientChangesAccountVersion() throws Exception {
-		verifyRivalLogin(true, true);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void loginRejectsNestedTransactionBeforeChangingSession(boolean relogin) throws Exception {
+		verifyNestedRejection(relogin, false);
 	}
 
-	@Test
-	public void failedLoginKeepsCommittedOldLogout() throws Exception {
-		verifyLoginFailure(false);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void loginRejectsCommitCallbackBeforeChangingSession(boolean relogin) throws Exception {
+		verifyNestedRejection(relogin, true);
 	}
 
-	@Test
-	public void failedReloginKeepsCommittedOldLogout() throws Exception {
-		verifyLoginFailure(true);
-	}
-
-	@Test
-	public void loginPreparationRedoDoesNotPublishAbortedLogout() throws Exception {
-		verifyPreparationRedo(false);
-	}
-
-	@Test
-	public void reloginPreparationRedoDoesNotPublishAbortedLogout() throws Exception {
-		verifyPreparationRedo(true);
-	}
-
-	@Test
-	public void loginPreparationRedoDoesNotLogOutNewerGeneration() throws Exception {
-		verifyPreparationSuperseded(false);
-	}
-
-	@Test
-	public void reloginPreparationRedoDoesNotLogOutNewerGeneration() throws Exception {
-		verifyPreparationSuperseded(true);
-	}
-
-	@Test
-	public void loginRejectsNestedTransactionBeforeChangingSession() throws Exception {
-		verifyNestedRejection(false, false);
-	}
-
-	@Test
-	public void reloginRejectsNestedTransactionBeforeChangingSession() throws Exception {
-		verifyNestedRejection(true, false);
-	}
-
-	@Test
-	public void loginRejectsCommitCallbackBeforeChangingSession() throws Exception {
-		verifyNestedRejection(false, true);
-	}
-
-	@Test
-	public void reloginRejectsCommitCallbackBeforeChangingSession() throws Exception {
-		verifyNestedRejection(true, true);
-	}
-
-	@Test
-	public void crossServerLoginDoesNotTriggerSpuriousLocalRemove() throws Exception {
-		verifyCrossServerHandoffNoSpuriousLocalRemove(false);
-	}
-
-	@Test
-	public void crossServerReloginDoesNotTriggerSpuriousLocalRemove() throws Exception {
-		verifyCrossServerHandoffNoSpuriousLocalRemove(true);
+	@ParameterizedTest(name = "{displayName} relogin={0}")
+	@ValueSource(booleans = {false, true})
+	public void crossServerLoginDoesNotTriggerSpuriousLocalRemove(boolean relogin) throws Exception {
+		verifyCrossServerHandoffNoSpuriousLocalRemove(relogin);
 	}
 
 	private static void verifyDirectLogin(boolean relogin) throws Exception {
@@ -154,14 +115,28 @@ public class TestOnlineLoginHandoff {
 				Transaction.whileCommit(committedLogouts::incrementAndGet);
 				return Procedure.Success;
 			});
+			var committedLogins = new AtomicInteger();
+			var wrongBranch = new AtomicInteger();
+			var observedLogouts = new AtomicInteger();
+			loginEvents(env, !relogin).add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> {
+				Transaction.whileCommit(wrongBranch::incrementAndGet);
+				return Procedure.Success;
+			});
 			loginEvents(env, relogin).add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> {
-				assertEquals(1, committedLogouts.get(), "Old logout must commit before the new login event");
+				int seen = committedLogouts.get();
+				Transaction.whileCommit(() -> {
+					observedLogouts.set(seen);
+					committedLogins.incrementAndGet();
+				});
 				return Procedure.Success;
 			});
 			var session = env.session(2, "");
 			var rpc = request(env, session, relogin, ArchOnlineTestEnv.CLIENT_ID);
 			assertEquals(Procedure.Success, invoke(env, rpc));
 			assertEquals(1, committedLogouts.get());
+			assertEquals(1, committedLogins.get());
+			assertEquals(0, wrongBranch.get());
+			assertEquals(1, observedLogouts.get(), "Old logout must commit before the new login event");
 			assertEquals(1, env.online.getLoginTimes());
 			assertEquals(1, session.replies.stream().filter(reply -> reply == rpc).count());
 			assertActive(env, ArchOnlineTestEnv.CLIENT_ID, 2, 2);
@@ -323,13 +298,16 @@ public class TestOnlineLoginHandoff {
 			env.seedLogin(1, 0, 0);
 			var session = env.session(2, "");
 			var rpc = request(env, session, relogin, ArchOnlineTestEnv.CLIENT_ID);
+			var rejected = new AtomicReference<IllegalStateException>();
 			env.run("rejectNestedOnlineHandoff", () -> {
 				if (commitCallback)
-					Transaction.whileCommit(() -> assertThrows(IllegalStateException.class, () -> invoke(env, rpc)));
+					Transaction.whileCommit(() -> rejected.set(assertThrows(IllegalStateException.class, () -> invoke(env, rpc))));
 				else
 					assertThrows(IllegalStateException.class, () -> invoke(env, rpc));
 				return Procedure.Success;
 			});
+			if (commitCallback)
+				assertNotNull(rejected.get(), "commit callback must run and reject nested login");
 			assertTrue(session.replies.isEmpty());
 			assertEquals(0, env.online.getLoginTimes());
 			assertActive(env, ArchOnlineTestEnv.CLIENT_ID, 1, 1);

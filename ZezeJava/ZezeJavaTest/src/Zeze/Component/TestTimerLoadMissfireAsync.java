@@ -6,8 +6,6 @@ import harness.FastServerIds;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Field;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,7 +45,9 @@ public class TestTimerLoadMissfireAsync {
 	private static final int ServerId = FastServerIds.TEST_TIMER_LOAD_MISSFIRE_ASYNC;
 
 	private static final long Period = 60_000;
-	private static final CountDownLatch FiredLatch = new CountDownLatch(1);
+	private static volatile CountDownLatch FiredLatch;
+	private static volatile String firedId;
+	private static volatile Thread firedThread;
 	private static final AtomicInteger FireCount = new AtomicInteger();
 
 	private Application app;
@@ -85,13 +85,20 @@ public class TestTimerLoadMissfireAsync {
 	public static class CountingHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) throws Exception {
-			FireCount.incrementAndGet();
-			FiredLatch.countDown();
+			var thread = Thread.currentThread();
+			Zeze.Transaction.Transaction.whileCommit(() -> {
+				firedThread = thread;
+				firedId = context.timerId;
+				FireCount.incrementAndGet();
+				FiredLatch.countDown();
+			});
 		}
 	}
 
 	@Test
 	public void testRunOnceMissfireFiresOnPoolAfterReload() throws Exception {
+		FiredLatch = new CountDownLatch(1);
+		FireCount.set(0);
 		timer.start();
 		// 调度RunOnce策略定时器：首次触发推迟到远未来，oneByOneKey保持默认空串
 		// （暴露"空key在commit回调内同步直跑"的失效形态）
@@ -105,7 +112,7 @@ public class TestTimerLoadMissfireAsync {
 		}, "TestTimerLoadMissfireAsync.schedule").call();
 		assertEquals(Procedure.Success, rc);
 		var timerId = timerIdHolder[0];
-		assertTrue(hasFuture(timerId), "常规调度必须已安装future");
+		assertTrue(timer.timerFutures.containsKey(timerId), "常规调度必须已安装future");
 
 		// 模拟停机迟到：backdate到60秒前
 		rc = app.newProcedure(() -> {
@@ -127,25 +134,18 @@ public class TestTimerLoadMissfireAsync {
 		// 修复前：whileCommit回调内同步fireSimple，首个bean写抛ISE被吞，回调永不执行。
 		assertTrue(FiredLatch.await(30, TimeUnit.SECONDS),
 				"missfire补触发必须执行用户回调（修复前在commit回调内同步执行，首个bean写抛ISE，永久停摆）");
-		assertEquals(1, FireCount.get(), "本轮只补触发一次");
+		assertEquals(timerId, firedId);
+		org.junit.jupiter.api.Assertions.assertNotSame(Thread.currentThread(), firedThread);
 
 		// 补触发后定时器必须恢复常规调度（不再永久停摆）。回调在fireSimple过程内先于其
 		// 提交（whileCommit安装future）执行，latch醒来的瞬间future可能尚未安装，轮询等待。
 		long deadline = System.currentTimeMillis() + 10_000;
-		while (!hasFuture(timerId)) {
+		while (!timer.timerFutures.containsKey(timerId)) {
 			assertTrue(System.currentTimeMillis() < deadline, "missfire后常规调度必须重建");
 			//noinspection BusyWait
 			Thread.sleep(20);
 		}
-	}
-
-	// timerFutures是Timer的包私有实例字段，测试包不同，反射读取。
-	@SuppressWarnings("unchecked")
-	private boolean hasFuture(String timerId) throws Exception {
-		Field field = Timer.class.getDeclaredField("timerFutures");
-		field.setAccessible(true);
-		var futures = (ConcurrentHashMap<String, ?>)field.get(timer);
-		return futures.containsKey(timerId);
+		assertEquals(1, FireCount.get(), "本轮只补触发一次");
 	}
 
 	@SuppressWarnings("unchecked")

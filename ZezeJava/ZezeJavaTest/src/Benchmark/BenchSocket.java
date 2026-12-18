@@ -60,8 +60,24 @@ public class BenchSocket {
 			}
 			var seconds = b.report("compress " + block, count);
 			var bbSize = bc.getBuffer().size();
+			Assertions.assertEquals((long)count * block, sum);
+			Assertions.assertTrue(bbSize > 0);
 			System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s " + (double)bbSize / sum);
 		}
+	}
+
+	private static void verifyStream(List<ByteBuffer> source, int count, ByteBuffer decoded) {
+		var random = new Random(1);
+		int offset = decoded.ReadIndex;
+		for (int i = 0; i < count; i++) {
+			var expected = source.get(random.nextInt(source.size()));
+			int end = offset + expected.size();
+			if (end > decoded.WriteIndex || !java.util.Arrays.equals(expected.Bytes, expected.ReadIndex,
+					expected.WriteIndex, decoded.Bytes, offset, end))
+				Assertions.fail("decoded block " + i + " at byte " + offset);
+			offset = end;
+		}
+		Assertions.assertEquals(offset, decoded.WriteIndex, "trailing bytes");
 	}
 
 	private static ArrayList<ByteBuffer> prepareDatas(int steps, OutInt max) {
@@ -111,9 +127,9 @@ public class BenchSocket {
 		var max = new OutInt(0);
 		var src = prepareDatas(count / 3_0000, max);
 
-		System.out.println("benchmark ...");
+		var compressed = new BufferCodec(count * max.value);
 		{
-			BufferCodec bc = new BufferCodec(count * max.value);
+			BufferCodec bc = compressed;
 			var b = new Zeze.Util.Benchmark();
 			Compress cp = new Compress(bc);
 			var rand = new java.util.Random(1); // 固定的随机种子。
@@ -133,9 +149,11 @@ public class BenchSocket {
 			var b = new Zeze.Util.Benchmark();
 			BufferCodec bc = new BufferCodec(count * max.value);
 			Decompress dp = new Decompress(bc);
-			dp.update(bc.getBuffer().Bytes, bc.getBuffer().ReadIndex, bc.getBuffer().size());
+			Assertions.assertTrue(compressed.size() > 0);
+			dp.update(compressed.Bytes, compressed.ReadIndex, compressed.size());
 			dp.flush();
 			var seconds = b.report("decompress", count);
+			verifyStream(src, count, bc);
 			var sum = bc.getBuffer().size();
 			System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s");
 		}
@@ -171,6 +189,7 @@ public class BenchSocket {
 			de.update(encrypt.getBuffer().Bytes, encrypt.getBuffer().ReadIndex, encrypt.getBuffer().size());
 			de.flush();
 			var seconds = b.report("decrypt", count);
+			verifyStream(src, count, decrypt);
 			var sum = decrypt.getBuffer().size();
 			System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s");
 		}
@@ -208,6 +227,7 @@ public class BenchSocket {
 			de.update(encrypt.getBuffer().Bytes, encrypt.getBuffer().ReadIndex, encrypt.getBuffer().size());
 			de.flush();
 			var seconds = b.report("decrypt", count);
+			verifyStream(src, count, decrypt);
 			var sum = decrypt.getBuffer().size();
 			deHashCode = decrypt.getBuffer().hashCode();
 			System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s; hash=" + deHashCode);
@@ -239,6 +259,7 @@ public class BenchSocket {
 			de.update(encrypt.getBuffer().Bytes, encrypt.getBuffer().ReadIndex, encrypt.getBuffer().size());
 			de.flush();
 			var seconds = b.report("decrypt2", count);
+			verifyStream(src, count, decrypt);
 			var sum = decrypt.getBuffer().size();
 			de2HashCode = decrypt.getBuffer().hashCode();
 			System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s; hash=" + de2HashCode);
@@ -327,56 +348,55 @@ public class BenchSocket {
 	@Test
 	public void testOutputBufferCodec() {
 		var selectors = new Zeze.Net.Selectors("dummySelector");
-		var selector = selectors.choice();
-		var count = 20_0000;
-		var key = new byte[16];
-		Zeze.Util.Random.getInstance().nextBytes(key);
+		try {
+			var selector = selectors.choice();
+			var count = 20_0000;
+			var key = new byte[16];
+			Zeze.Util.Random.getInstance().nextBytes(key);
 
-		var dataPieceLength = 100;
-		// 预先分配足够的内存池，避免后面性能测试时，两次由于这个产生波动。
-		var bufCount = (dataPieceLength * count) / selectors.getBbPoolBlockSize() + 1;
-		for (int i = 0; i < bufCount; ++i)
-			selector.free(java.nio.ByteBuffer.allocateDirect(selectors.getBbPoolBlockSize()));
-		var datas = new byte[count][];
-		for (var i = 0; i < count; ++i) {
-			datas[i] = new byte[dataPieceLength];
-			Zeze.Util.Random.getInstance().nextBytes(datas[i]);
-		}
-		// test
-		{
-			var out = new Zeze.Net.OutputBuffer(selector);
-			var outCopy = new BufferCodec();
-			Codec chain = outCopy;
-			chain = new Encrypt(chain, key);
-			chain = new Compress(chain);
-			var b = new Zeze.Util.Benchmark();
-			for (int i = 0; i < count; ++i) {
-				chain.update(datas[i], 0, datas[i].length);
-				chain.flush();
-				var codecBuf = outCopy.getBuffer();
-				out.put(codecBuf.Bytes, codecBuf.ReadIndex, codecBuf.size());
-				codecBuf.FreeInternalBuffer();
+			var dataPieceLength = 100;
+			// 预先分配足够的内存池，避免后面性能测试时，两次由于这个产生波动。
+			var bufCount = (dataPieceLength * count) / selectors.getBbPoolBlockSize() + 1;
+			for (int i = 0; i < bufCount; ++i)
+				selector.free(java.nio.ByteBuffer.allocateDirect(selectors.getBbPoolBlockSize()));
+			var datas = new byte[count][];
+			for (var i = 0; i < count; ++i) {
+				datas[i] = new byte[dataPieceLength];
+				Zeze.Util.Random.getInstance().nextBytes(datas[i]);
 			}
-			var seconds = b.report("encrypt copy to OutputBuffer", count);
-			System.out.println("speed=" + dataPieceLength * count / seconds / 1024 / 1024);
-			out.close();
-		}
-		// test
-		{
-			var out = new Zeze.Net.OutputBuffer(selector);
-			Codec chain = out;
-			chain = new Encrypt(chain, key);
-			chain = new Compress(chain);
-			var b = new Zeze.Util.Benchmark();
-			for (int i = 0; i < count; ++i) {
-				chain.update(datas[i], 0, datas[i].length);
-				chain.flush();
+			// test
+			try (var out = new Zeze.Net.OutputBuffer(selector)) {
+				var outCopy = new BufferCodec();
+				Codec chain = outCopy;
+				chain = new Encrypt(chain, key);
+				chain = new Compress(chain);
+				var b = new Zeze.Util.Benchmark();
+				for (int i = 0; i < count; ++i) {
+					chain.update(datas[i], 0, datas[i].length);
+					chain.flush();
+					var codecBuf = outCopy.getBuffer();
+					out.put(codecBuf.Bytes, codecBuf.ReadIndex, codecBuf.size());
+					codecBuf.FreeInternalBuffer();
+				}
+				var seconds = b.report("encrypt copy to OutputBuffer", count);
+				System.out.println("speed=" + dataPieceLength * count / seconds / 1024 / 1024);
 			}
-			var seconds = b.report("encrypt direct to OutputBuffer", count);
-			System.out.println("speed=" + dataPieceLength * count / seconds / 1024 / 1024);
-			out.close();
+			// test
+			try (var out = new Zeze.Net.OutputBuffer(selector)) {
+				Codec chain = out;
+				chain = new Encrypt(chain, key);
+				chain = new Compress(chain);
+				var b = new Zeze.Util.Benchmark();
+				for (int i = 0; i < count; ++i) {
+					chain.update(datas[i], 0, datas[i].length);
+					chain.flush();
+				}
+				var seconds = b.report("encrypt direct to OutputBuffer", count);
+				System.out.println("speed=" + dataPieceLength * count / seconds / 1024 / 1024);
+			}
+		} finally {
+			selectors.close();
 		}
-		selector.close();
 	}
 
 	@Test
@@ -431,8 +451,14 @@ public class BenchSocket {
 			dummy += value.getArray29().size() + value.getMap15().size() + value.getSet10().size();
 		}
 		seconds = b2.report("decodeBean", serializeCount);
+		var restored = new BValue();
+		restored.decode(encoded);
+		Assertions.assertEquals(0, encoded.size());
+		Assertions.assertEquals(bValue.getMap15(), restored.getMap15());
+		Assertions.assertEquals(bValue.getArray29(), restored.getArray29());
+		Assertions.assertEquals(bValue.getSet10(), restored.getSet10());
 		System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s");
-		System.out.println("dummy=" + dummy);
+		Assertions.assertEquals(serializeCount * 100, dummy);
 
 		// copy
 		dummy = 0;
@@ -442,7 +468,7 @@ public class BenchSocket {
 			dummy += value.getArray29().size() + value.getMap15().size() + value.getSet10().size();
 		}
 		b3.report("  copyBean", serializeCount);
-		System.out.println("dummy=" + dummy);
+		Assertions.assertEquals(serializeCount * 100, dummy);
 	}
 
 	@Test
@@ -497,8 +523,14 @@ public class BenchSocket {
 			dummy += value.getArray29().size() + value.getMap15().size() + value.getSet10().size();
 		}
 		seconds = b2.report("decodeData", serializeCount);
+		var restored = new BValue.Data();
+		restored.decode(encoded);
+		Assertions.assertEquals(0, encoded.size());
+		Assertions.assertEquals(bValue.getMap15(), restored.getMap15());
+		Assertions.assertEquals(bValue.getArray29(), restored.getArray29());
+		Assertions.assertEquals(bValue.getSet10(), restored.getSet10());
 		System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s");
-		System.out.println("dummy=" + dummy);
+		Assertions.assertEquals(serializeCount * 100, dummy);
 
 		// copy
 		dummy = 0;
@@ -508,7 +540,7 @@ public class BenchSocket {
 			dummy += value.getArray29().size() + value.getMap15().size() + value.getSet10().size();
 		}
 		b3.report("  copyData", serializeCount);
-		System.out.println("dummy=" + dummy);
+		Assertions.assertEquals(serializeCount * 100, dummy);
 	}
 
 	public static class SlowSend extends Rpc<Zeze.Builtin.Provider.BSend, Zeze.Builtin.Provider.BSendResult> {
@@ -539,7 +571,7 @@ public class BenchSocket {
 	@Test
 	public void testSerializeSend() {
 		for (int i = 0; i < 2; i++) {
-			var seed = System.nanoTime();
+			long seed = 0x5eedL + i;
 			var rand = new StableRandom(seed);
 			var bb0 = benchSendEncode(rand);
 			rand.setSeed(seed);
@@ -547,6 +579,24 @@ public class BenchSocket {
 			var sum0 = benchSendDecode(bb1);
 			var sum1 = benchFastSendDecode(bb0);
 			Assertions.assertEquals(sum0, sum1);
+			for (int row = 0; row < bb0.size(); row++) {
+				var slow = new SlowSend();
+				var fast = new Send();
+				var left = bb1.get(row);
+				var right = bb0.get(row);
+				left.ReadIndex = right.ReadIndex = 0;
+				slow.decode(left);
+				fast.decode(right);
+				Assertions.assertEquals(0, left.size());
+				Assertions.assertEquals(0, right.size());
+				Assertions.assertEquals(slow.Argument.getProtocolType(), fast.Argument.getProtocolType());
+				Assertions.assertEquals(slow.Argument.getProtocolWholeData(), fast.Argument.getProtocolWholeData());
+				var ids = slow.Argument.getLinkSids();
+				var actual = fast.Argument.getLinkSids();
+				Assertions.assertEquals(ids.size(), actual.size());
+				for (int j = 0; j < ids.size(); j++)
+					Assertions.assertEquals(ids.get(j).longValue(), actual.get(j));
+			}
 		}
 	}
 
@@ -645,7 +695,7 @@ public class BenchSocket {
 		var bValues = new ArrayList<BValue>();
 		for (var i = 0; i < 10; ++i) {
 			bValues.add(new BValue());
-			var bValue = bValues.get(0);
+			var bValue = bValues.get(i);
 			var bytes = new byte[Zeze.Util.Random.getInstance().nextInt(200) + 50];
 			Zeze.Util.Random.getInstance().nextBytes(bytes);
 			bValue.setBytes8(new Binary(bytes));
@@ -668,12 +718,13 @@ public class BenchSocket {
 				var benchProtocol = new BenchProtocol(randBValue).encode();
 				sum += benchProtocol.size();
 				++count;
-				Objects.requireNonNull(socket).Send(benchProtocol);
+				Assertions.assertTrue(Objects.requireNonNull(socket).Send(benchProtocol));
 			}
 			var benchEnd = new BenchEnd();
-			benchEnd.SendForWait(socket, Integer.MAX_VALUE).await();
+			benchEnd.SendForWait(socket, 60_000).await();
+			Assertions.assertEquals(0, benchEnd.getResultCode());
 
-			var seconds = b.report("BenchSocket", count);
+			var seconds = b.report(encrypt ? "BenchSocket encrypted" : "BenchSocket plain", count);
 			System.out.println("sum=" + sum + " bytes, speed=" + sum / seconds / 1024 / 1024 + "M");
 		} finally {
 			client.stop();

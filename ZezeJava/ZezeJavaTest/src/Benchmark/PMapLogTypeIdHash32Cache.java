@@ -17,8 +17,8 @@ public class PMapLogTypeIdHash32Cache {
 		for (int i = 0; i < count; ++i) {
 			maps.add(new PMap1<>(String.class, String.class));
 		}
-		b.report("create PMap2", count);
-		System.out.println("<-- create PMap2 tasks/s=5129358.05 time=1.95s cpu=1.27s concurrent=0.65");
+		b.report("create PMap1", count);
+		org.junit.jupiter.api.Assertions.assertEquals(count, maps.size());
 		size = maps.size();
 	}
 }

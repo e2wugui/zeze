@@ -29,6 +29,18 @@ public class TestHttp2SendFileBackpressure {
 	static final class CollectingServer extends HttpServer {
 		final ConcurrentLinkedQueue<HttpExchange> created = new ConcurrentLinkedQueue<>();
 
+		volatile boolean saturated;
+		volatile boolean resumed;
+
+		@Override
+		public void channelWritabilityChanged(ChannelHandlerContext ctx) throws Exception {
+			if (!ctx.channel().isWritable())
+				saturated = true;
+			else if (saturated)
+				resumed = true;
+			super.channelWritabilityChanged(ctx);
+		}
+
 		@Override
 		public HttpExchange createHttpExchange(ChannelHandlerContext context) {
 			var x = new HttpExchange(this, context);
@@ -59,6 +71,8 @@ public class TestHttp2SendFileBackpressure {
 				Assertions.assertEquals(HttpResponseStatus.OK, result.status());
 				Assertions.assertArrayEquals(expected, result.body(), "跨背压窗口的下载必须字节级完整");
 				awaitAllReleased(server);
+				Assertions.assertTrue(server.saturated, "stream never stopped accepting writes");
+				Assertions.assertTrue(server.resumed, "stream never became writable again");
 			}
 		} finally {
 			Files.deleteIfExists(file);
@@ -68,6 +82,7 @@ public class TestHttp2SendFileBackpressure {
 	}
 
 	private static void awaitAllReleased(CollectingServer server) throws Exception {
+		Assertions.assertEquals(1, server.created.size());
 		var deadline = System.currentTimeMillis() + 10_000;
 		while (System.currentTimeMillis() < deadline) {
 			var allClosed = server.created.stream().allMatch(HttpExchange::isClosed);

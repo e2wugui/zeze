@@ -40,25 +40,37 @@ public class TestGTableSelfAssignKeepsData {
 	public void testGTable2SelfAssignKeepsData() {
 		var t = new GTable2<Integer, Integer, Bean1, Bean1ReadOnly>(
 				Integer.class, Integer.class, Bean1.class);
-		t.put(1, 1, new Bean1());
-		t.put(2, 1, new Bean1());
+		var first = new Bean1(11);
+		var second = new Bean1(22);
+		t.put(1, 1, first);
+		t.put(2, 1, second);
 		Assertions.assertEquals(2, t.size());
 
 		t.assign(t); // 自赋值（红：静默清空）
 
 		Assertions.assertEquals(2, t.size(), "自赋值不得清空整表");
+		Assertions.assertSame(first, t.get(1, 1));
+		Assertions.assertSame(second, t.get(2, 1));
+		Assertions.assertEquals(11, first.getIntVar());
+		Assertions.assertEquals(22, second.getIntVar());
 		Assertions.assertTrue(t.containsRow(1) && t.containsRow(2));
 	}
 
 	@Test
 	public void testBeanMap2SelfAssignKeepsData() {
 		var m = new BeanMap2<Integer, Bean1, Bean1ReadOnly>(Integer.class, Bean1.class);
-		m.put(1, new Bean1());
-		m.put(2, new Bean1());
+		var first = new Bean1(11);
+		var second = new Bean1(22);
+		m.put(1, first);
+		m.put(2, second);
 		Assertions.assertEquals(2, m.size());
 
 		m.assign(m); // 自赋值（红：静默清空）
 
 		Assertions.assertEquals(2, m.size(), "自赋值不得清空整表");
+		Assertions.assertSame(first, m.get(1));
+		Assertions.assertSame(second, m.get(2));
+		Assertions.assertEquals(11, first.getIntVar());
+		Assertions.assertEquals(22, second.getIntVar());
 	}
 }

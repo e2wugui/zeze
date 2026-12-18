@@ -38,11 +38,16 @@ public class TestShortHttpRequestPassesPrefaceDetector {
 				// 20字节 < 24字节魔数：修复前探测器永远攒不够、请求到不了解码器
 				sock.getOutputStream().write("GET /ok HTTP/1.0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
 				sock.getOutputStream().flush();
-				var buf = new byte[512];
-				var n = sock.getInputStream().read(buf);
-				Assertions.assertTrue(n > 0, "short http/1.0 request must get a response");
-				var head = new String(buf, 0, Math.min(n, 64), StandardCharsets.US_ASCII);
-				Assertions.assertTrue(head.startsWith("HTTP/"), "unexpected response head: " + head);
+				var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+						sock.getInputStream(), StandardCharsets.US_ASCII));
+				var status = reader.readLine();
+				Assertions.assertNotNull(status);
+				Assertions.assertTrue(status.matches("HTTP/1\\.[01] 200 .*"), status);
+				while (!java.util.Objects.requireNonNull(reader.readLine()).isEmpty()) {
+					// Consume headers without assuming they arrived in one read.
+				}
+				Assertions.assertEquals('o', reader.read());
+				Assertions.assertEquals('k', reader.read());
 			}
 		} finally {
 			server.close();

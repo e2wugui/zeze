@@ -24,6 +24,7 @@ import Zeze.Builtin.ServiceManagerWithRaft.AllocateId;
 import Zeze.Builtin.ServiceManagerWithRaft.BServerState;
 import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
+import Zeze.Builtin.ServiceManagerWithRaft.KeepAlive;
 import Zeze.Builtin.ServiceManagerWithRaft.Login;
 import Zeze.Builtin.ServiceManagerWithRaft.SetServerLoad;
 import Zeze.Builtin.ServiceManagerWithRaft.Subscribe;
@@ -92,6 +93,8 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 					LeaderIs::new, p -> 0, TransactionLevel.None, DispatchMode.Critical));
 			// 应答工厂必须注册（对齐 TestServiceManagerWithRaftCrossVersionRegister 的经验）：
 			// 不注册会被 UnknownProtocol 关闭连接，SendForWait 永远等不到应答。
+			AddFactoryHandle(KeepAlive.TypeId_, new ProtocolFactoryHandle<>(
+					KeepAlive::new, p -> { p.SendResult(); return 0; }, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(Login.TypeId_, new ProtocolFactoryHandle<>(
 					Login::new, null, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(Subscribe.TypeId_, new ProtocolFactoryHandle<>(
@@ -322,6 +325,8 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 				Assertions.assertEquals(100, rpc.Result.getCount(), "alloc count");
 				return rpc;
 			}
+			Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, lastCode,
+					"AllocateId 非瞬态失败，attempt=" + attempt);
 			//noinspection BusyWait
 			Thread.sleep(500);
 		}
@@ -346,10 +351,10 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 		@SuppressWarnings("unchecked")
 		var table = (Table<String, BSession>)field("tableSession").get(servers.get(rocksList.indexOf(rocks)));
 		final @Nullable BSession[] out = new @Nullable BSession[1];
-		rocks.newProcedure(() -> {
+		Assertions.assertEquals(0, rocks.newProcedure(() -> {
 			out[0] = table.get(sessionName);
 			return 0L;
-		}).call();
+		}).call(), "读事务失败: " + sessionName);
 		return out[0];
 	}
 
@@ -375,10 +380,10 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 		@SuppressWarnings("unchecked")
 		var table = (Table<String, BServerState>)field("tableServerState").get(servers.get(rocksList.indexOf(rocks)));
 		final @Nullable BServerState[] out = new @Nullable BServerState[1];
-		rocks.newProcedure(() -> {
+		Assertions.assertEquals(0, rocks.newProcedure(() -> {
 			out[0] = table.get(serviceName);
 			return 0L;
-		}).call();
+		}).call(), "读事务失败: " + serviceName);
 		return out[0];
 	}
 
@@ -430,6 +435,9 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 	@Test
 	@Timeout(90)
 	public void testLoginRollbackKeepsTransportSession() throws Exception {
+		// 仅该场景启用心跳，默认配置不创建定时器。每个方法均在独立子进程建群。
+		for (var node : servers)
+			((ServiceManagerServer.Conf)field("conf").get(node)).keepAlivePeriod = 10_000;
 		var peer = new Peer("LoginRollbackPeer");
 		try {
 			var client = sendLogin(peer, peer.connect(leaderPort()), "UnitTest.CTR.Rollback", 30_000);
@@ -440,7 +448,8 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 			var oldSession = socket.getUserState();
 			var timer = ServiceManagerWithRaft.Session.class.getDeclaredField("keepAliveTimerTask");
 			timer.setAccessible(true);
-			var oldTimer = (java.util.concurrent.Future<?>)timer.get(oldSession);
+			var oldTimer = requireNonNull((java.util.concurrent.Future<?>)timer.get(oldSession));
+			Assertions.assertFalse(oldTimer.isDone(), "登录后应有活动心跳");
 			manager.lock();
 			try {
 				var login = new Login();
@@ -452,16 +461,14 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 					return 123;
 				}).call());
 				Assertions.assertSame(oldSession, socket.getUserState(), "回滚必须保留旧会话");
-				if (oldTimer != null)
-					Assertions.assertFalse(oldTimer.isCancelled(), "回滚不能取消旧会话心跳");
+				Assertions.assertFalse(oldTimer.isDone(), "回滚不能取消旧会话心跳");
 			} finally {
 				manager.unlock();
 			}
 			// 正常网络Login仍应成功，且只在提交后交接。
 			sendLogin(peer, client, "UnitTest.CTR.Rollback", 30_000);
 			Assertions.assertNotSame(oldSession, socket.getUserState());
-			if (oldTimer != null)
-				Assertions.assertTrue(oldTimer.isCancelled());
+			Assertions.assertTrue(oldTimer.isCancelled(), "提交后必须取消旧心跳");
 		} finally {
 			peer.stop();
 		}

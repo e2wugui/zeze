@@ -32,6 +32,7 @@ public class TestTcpSocketInputLimit {
 	}
 
 	public static class Server extends Service {
+		final CountDownLatch codecReady = new CountDownLatch(1);
 		public final int compressType;
 		public final CountDownLatch closed = new CountDownLatch(1);
 		public volatile @Nullable Throwable closeEx;
@@ -48,8 +49,10 @@ public class TestTcpSocketInputLimit {
 		@Override
 		public void OnHandshakeDone(AsyncSocket so) throws Exception {
 			super.OnHandshakeDone(so);
-			if (so instanceof TcpSocket tcp)
+			if (so instanceof TcpSocket tcp) {
 				tcp.setInputSecurityCodec(Constant.eEncryptTypeDisable, null, compressType);
+				tcp.submitAction(codecReady::countDown);
+			}
 		}
 
 		@Override
@@ -70,7 +73,7 @@ public class TestTcpSocketInputLimit {
 
 	// 2026-09-20审核：5个用例原先无任何stop——监听channel与socketMap登记跨用例泄漏至JVM退出。
 	// startServer登记，@AfterEach统一收口。
-	private static final java.util.ArrayList<Server> started = new java.util.ArrayList<>();
+	private final java.util.ArrayList<Server> started = new java.util.ArrayList<>();
 
 	@org.junit.jupiter.api.AfterEach
 	public void stopServers() throws Exception {
@@ -83,7 +86,7 @@ public class TestTcpSocketInputLimit {
 		started.clear();
 	}
 
-	private static int startServer(Server server) throws Exception {
+	private int startServer(Server server) throws Exception {
 		started.add(server);
 		var listen = (TcpSocket)server.newServerSocket("127.0.0.1", 0, null);
 		var local = listen.getLocalInet();
@@ -123,19 +126,7 @@ public class TestTcpSocketInputLimit {
 
 	private static void sendAfterCodec(Server server, int port, byte [] wireBytes) throws Exception {
 		try (Socket client = new Socket("127.0.0.1", port)) {
-			// 原先裸sleep(300)等codec装配（2026-09-20审核：假同步点，满载下codec未装即发送
-			// →压缩帧被当裸帧解码→假红）。确定性轮询服务端socket的inputCodecChain非空。
-			var field = TcpSocket.class.getDeclaredField("inputCodecChain");
-			field.setAccessible(true);
-			long deadline = System.currentTimeMillis() + 10_000;
-			while (true) {
-				var so = server.GetSocket();
-				if (so instanceof TcpSocket tcp && field.get(tcp) != null)
-					break;
-				Assertions.assertTrue(System.currentTimeMillis() < deadline, "10s内解压codec未装配（握手未完成？）");
-				//noinspection BusyWait
-				Thread.sleep(10);
-			}
+			Assertions.assertTrue(server.codecReady.await(10, TimeUnit.SECONDS), "input codec not ready");
 			OutputStream os = client.getOutputStream();
 			os.write(wireBytes);
 			os.flush();
@@ -229,34 +220,38 @@ public class TestTcpSocketInputLimit {
 		assertClosedAtLimit(server);
 	}
 
-	// 负控：解压总量低于上限的合法数据不应触发关闭（协议头声明的size比实际数据大，
-	// decode 会等待更多数据而不派发，客户端保持连接期间服务端不应关闭）。
-	// 注：本用例曾误用变长WriteInt写帧头导致解码乱序关闭，被误记为"流配对噪音"
-	// （FND-N1-2新发现候选）——实为测试自身bug，改用WriteInt4后噪音消失。
 	@Test
 	public final void testUnderLimitKeepsConnection() throws Exception {
-		var server = new Server("TestTcpSocketInputLimit.Under", Constant.eCompressTypeMppc, 128 * 1024);
-		int port = startServer(server);
-		var body = new byte[60 * 1024];
-		Arrays.fill(body, (byte)0x42);
-		var payload = ByteBuffer.Allocate(12 + body.length);
-		payload.WriteInt4(0x1234); // moduleId
-		payload.WriteInt4(0x5678); // protocolId
-		payload.WriteInt4(64 * 1024); // size：比实际数据大，永远等不完整 → 不派发
-		payload.Append(body, 0, body.length);
-		try (Socket client = new Socket("127.0.0.1", port)) {
-			Thread.sleep(300); // 等 selector 线程应用解压 codec
-			OutputStream os = client.getOutputStream();
-			os.write(compressMppc(Arrays.copyOfRange(payload.Bytes, payload.ReadIndex, payload.WriteIndex)));
-			os.flush();
-			// 负控只断言"上限未触发"：帧头声明的size大于实际数据，decode永远等待不派发；
-			// 若连接因任何原因关闭，不得是增长上限（上限的红绿由上面两个炸弹用例覆盖）。
-			if (server.closed.await(1, TimeUnit.SECONDS)) {
-				var ex = server.closeEx;
-				boolean limitFired = ex instanceof IllegalStateException && ex.getMessage() != null
-						&& ex.getMessage().contains("InputBufferMaxProtocolSize");
-				Assertions.assertFalse(limitFired, "低于上限的合法解压不应触发增长上限，实际: " + ex);
+		var sizes = new java.util.concurrent.LinkedBlockingQueue<Integer>();
+		var server = new Server("TestTcpSocketInputLimit.Under", Constant.eCompressTypeMppc, 128 * 1024) {
+			@Override
+			public void dispatchUnknownProtocol(AsyncSocket so, int moduleId, int protocolId, ByteBuffer data) {
+				sizes.add(data.size());
 			}
+		};
+		int port = startServer(server);
+		try (Socket client = new Socket("127.0.0.1", port)) {
+			Assertions.assertTrue(server.codecReady.await(10, TimeUnit.SECONDS), "input codec not ready");
+			var sink = new BufferCodec();
+			var codec = new Compress(sink);
+			var frame = makeFrame(64 * 1024);
+			int split = Protocol.HEADER_SIZE + 60 * 1024;
+			codec.update(frame, 0, split);
+			codec.flush();
+			var out = client.getOutputStream();
+			int sent = sink.WriteIndex;
+			out.write(sink.Bytes, 0, sent);
+			codec.update(frame, split, frame.length - split);
+			codec.flush();
+			out.write(sink.Bytes, sent, sink.WriteIndex - sent);
+			Assertions.assertEquals(64 * 1024, sizes.poll(5, TimeUnit.SECONDS));
+			sent = sink.WriteIndex;
+			var next = makeFrame(32);
+			codec.update(next, 0, next.length);
+			codec.flush();
+			out.write(sink.Bytes, sent, sink.WriteIndex - sent);
+			Assertions.assertEquals(32, sizes.poll(5, TimeUnit.SECONDS));
+			Assertions.assertEquals(1, server.closed.getCount());
 		}
 	}
 }

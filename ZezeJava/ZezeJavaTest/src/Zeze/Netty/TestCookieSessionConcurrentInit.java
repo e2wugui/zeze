@@ -2,7 +2,6 @@ package Zeze.Netty;
 
 import org.jspecify.annotations.Nullable;
 
-import static java.util.Objects.requireNonNull;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,7 +18,8 @@ import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,24 +33,15 @@ import org.junit.jupiter.api.Test;
 public class TestCookieSessionConcurrentInit {
 	private static final String Path = "/concurrentCookieSession";
 
-	@BeforeAll
-	public static void setUp() throws Exception {
-		Task.tryInitThreadPool();
-		var app = App.getInstance();
-		app.Start();
-		requireNonNull(app.HttpServer).addHandler(Path, 8192, TransactionLevel.Serializable, DispatchMode.Normal,
-				TestCookieSessionConcurrentInit::onRequest);
-	}
-
 	private static void onRequest(HttpExchange x) throws Exception {
-		x.detach(); // 移交任意线程：制造并发首调窗口
+		var workers = new Thread[2];
 		var barrier = new CyclicBarrier(2);
 		var done = new CountDownLatch(2);
 		var results = new AtomicReferenceArray<HttpSession.@Nullable CookieSession>(2);
 		var failure = new AtomicReferenceArray<@Nullable Throwable>(2);
 		for (int i = 0; i < 2; i++) {
 			var idx = i;
-			var t = new Thread(() -> {
+			workers[i] = new Thread(() -> {
 				try {
 					//noinspection ResultOfMethodCallIgnored
 					barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
@@ -61,27 +52,56 @@ public class TestCookieSessionConcurrentInit {
 					done.countDown();
 				}
 			}, "cookie-session-" + idx);
-			t.start();
+			workers[i].setDaemon(true);
+			workers[i].start();
 		}
-		Assertions.assertTrue(done.await(15, java.util.concurrent.TimeUnit.SECONDS), "并发首调必须完成");
+		try {
+			Assertions.assertTrue(done.await(15, TimeUnit.SECONDS), "并发首调必须完成");
+		} finally {
+			if (done.getCount() != 0)
+				for (var worker : workers)
+					worker.interrupt();
+			for (var worker : workers) {
+				worker.join(1000);
+				Assertions.assertFalse(worker.isAlive(), worker.getName());
+			}
+		}
 		for (int i = 0; i < 2; i++)
 			if (failure.get(i) != null)
 				throw new AssertionError("并发首调线程" + i + "异常", failure.get(i));
 		Assertions.assertSame(results.get(0), results.get(1), "并发首调必须拿到同一CookieSession实例");
 		Assertions.assertNotNull(results.get(0));
-		x.sendPlainText(HttpResponseStatus.OK, "done");
+		x.close(x.sendPlainText(HttpResponseStatus.OK, "done"));
 	}
 
 	@Test
 	public void testConcurrentFirstInitSingleSession() throws Exception {
-		var uri = URI.create("http://127.0.0.1:10000" + Path);
-		var res = HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri).GET().build(),
-				HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res.statusCode(), "body=" + res.body());
-		Assertions.assertEquals("done", res.body());
-		// 双跑会各addHeader一条Set-Cookie：并发首调后必须恰好一条
-		var setCookies = res.headers().map().get("set-cookie");
-		Assertions.assertNotNull(setCookies, "首次请求必须Set-Cookie");
-		Assertions.assertEquals(1, setCookies.size(), "并发首调只能建一个会话发一条Set-Cookie: " + setCookies);
+		Task.tryInitThreadPool();
+		var app = App.getInstance();
+		app.Start();
+		var server = app.getHttpServer();
+		var handled = new CompletableFuture<Void>();
+		server.addHandler(Path, 8192, TransactionLevel.Serializable, DispatchMode.Normal, x -> {
+			x.detach();
+			try {
+				onRequest(x);
+				handled.complete(null);
+			} catch (Throwable error) {
+				handled.completeExceptionally(error);
+				x.closeConnectionNow();
+			}
+		});
+		try (var client = HttpClient.newHttpClient()) {
+			var uri = URI.create("http://127.0.0.1:" + server.getPort() + Path);
+			var request = HttpRequest.newBuilder(uri).timeout(java.time.Duration.ofSeconds(20)).build();
+			var response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+			handled.get(20, TimeUnit.SECONDS);
+			var res = response.get(20, TimeUnit.SECONDS);
+			Assertions.assertEquals(200, res.statusCode(), "body=" + res.body());
+			Assertions.assertEquals("done", res.body());
+			Assertions.assertEquals(1, res.headers().allValues("set-cookie").size());
+		} finally {
+			server.removeHandler(Path);
+		}
 	}
 }

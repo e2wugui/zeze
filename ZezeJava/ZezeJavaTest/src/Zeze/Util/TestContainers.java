@@ -16,7 +16,7 @@ import Zeze.Util.LongHashMap;
 import Zeze.Util.LongHashSet;
 import Zeze.Util.LongList;
 import Zeze.Util.OutInt;
-import Zeze.Util.Random;
+import java.util.SplittableRandom;
 
 @Fast
 @Execution(ExecutionMode.CONCURRENT)
@@ -25,7 +25,7 @@ public class TestContainers {
 	private static final int TEST_COUNT = 10_0000;
 
 	private static void checkList(IntList v1, ArrayList<Integer> v2) {
-		int n = v1.size();
+		int n = v2.size();
 		assertEquals(n, v1.size());
 		for (int i = 0; i < n; i++)
 			assertEquals((int)v2.get(i), v1.get(i));
@@ -84,7 +84,7 @@ public class TestContainers {
 		assertEquals(n, m1.size());
 		var c = new OutInt();
 		m1.foreach((k, v) -> {
-			assertEquals(Integer.valueOf(k), v);
+			assertTrue(m2.containsKey(k));
 			assertEquals(m2.get(k), v);
 			c.value++;
 		});
@@ -93,7 +93,7 @@ public class TestContainers {
 		for (var it = m1.iterator(); it.moveToNext(); ) {
 			var k = it.key();
 			var v = it.value();
-			assertEquals(Integer.valueOf(k), v);
+			assertTrue(m2.containsKey(k));
 			assertEquals(m2.get(k), v);
 			c.value++;
 		}
@@ -109,7 +109,7 @@ public class TestContainers {
 		assertEquals(n, m1.size());
 		var c = new OutInt();
 		m1.foreach((k, v) -> {
-			assertEquals(Long.valueOf(k), v);
+			assertTrue(m2.containsKey(k));
 			assertEquals(m2.get(k), v);
 			c.value++;
 		});
@@ -118,7 +118,7 @@ public class TestContainers {
 		for (var it = m1.iterator(); it.moveToNext(); ) {
 			var k = it.key();
 			var v = it.value();
-			assertEquals(Long.valueOf(k), v);
+			assertTrue(m2.containsKey(k));
 			assertEquals(m2.get(k), v);
 			c.value++;
 		}
@@ -132,7 +132,7 @@ public class TestContainers {
 	@Test
 
 	public void testIntList() {
-		var r = Random.getInstance();
+		var r = new SplittableRandom(0x5eed);
 		var v1 = new IntList();
 		var v2 = new ArrayList<Integer>();
 		for (int i = 0; i < TEST_COUNT; i++) {
@@ -156,7 +156,7 @@ public class TestContainers {
 	@Test
 
 	public void testLongList() {
-		var r = Random.getInstance();
+		var r = new SplittableRandom(0x5eed);
 		var v1 = new LongList();
 		var v2 = new ArrayList<Long>();
 		for (int i = 0; i < TEST_COUNT; i++) {
@@ -180,7 +180,7 @@ public class TestContainers {
 	@Test
 
 	public void testFloatList() {
-		var r = Random.getInstance();
+		var r = new SplittableRandom(0x5eed);
 		var v1 = new FloatList();
 		var v2 = new ArrayList<Float>();
 		for (int i = 0; i < TEST_COUNT; i++) {
@@ -204,7 +204,7 @@ public class TestContainers {
 	@Test
 
 	public void testIntHashSet() {
-		var r = Random.getInstance();
+		var r = new SplittableRandom(0x5eed);
 		var s1 = new IntHashSet();
 		var s2 = new HashSet<Integer>();
 		for (int i = 0; i < TEST_COUNT; i++) {
@@ -228,7 +228,7 @@ public class TestContainers {
 	@Test
 
 	public void testLongHashSet() {
-		var r = Random.getInstance();
+		var r = new SplittableRandom(0x5eed);
 		var s1 = new LongHashSet();
 		var s2 = new HashSet<Long>();
 		for (int i = 0; i < TEST_COUNT; i++) {
@@ -252,15 +252,14 @@ public class TestContainers {
 	@Test
 
 	public void testIntHashMap() {
-		var r = Random.getInstance();
+		var r = new SplittableRandom(0x5eed);
 		var m1 = new IntHashMap<Integer>();
 		var m2 = new HashMap<Integer, Integer>();
 		for (int i = 0; i < TEST_COUNT; i++) {
 			int s = r.nextInt(100);
 			if (s < 50) {
 				int k = r.nextInt(KEY_RANGE);
-				m1.put(k, k);
-				m2.put(k, k);
+				assertEquals(m2.put(k, i), m1.put(k, i));
 			} else if (s < 99) {
 				int k = r.nextInt(KEY_RANGE);
 				m1.remove(k);
@@ -276,15 +275,14 @@ public class TestContainers {
 	@Test
 
 	public void testLongHashMap() {
-		var r = Random.getInstance();
+		var r = new SplittableRandom(0x5eed);
 		var m1 = new LongHashMap<Long>();
 		var m2 = new HashMap<Long, Long>();
 		for (int i = 0; i < TEST_COUNT; i++) {
 			int s = r.nextInt(100);
 			if (s < 50) {
 				long k = r.nextInt(KEY_RANGE);
-				m1.put(k, k);
-				m2.put(k, k);
+				assertEquals(m2.put(k, (long)i), m1.put(k, (long)i));
 			} else if (s < 99) {
 				long k = r.nextInt(KEY_RANGE);
 				m1.remove(k);

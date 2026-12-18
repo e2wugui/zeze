@@ -2,9 +2,7 @@ package Zeze.Component;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import Zeze.Builtin.RedoQueue.BTaskId;
@@ -33,11 +31,19 @@ import org.junit.jupiter.api.Test;
 public class TestRedoQueueHole {
 
 	@Test
-	public void testHoleTriggersFatalLog() throws Exception {
-		var queueName = "redo_queue_hole_" + System.nanoTime(); // 唯一rocksdb目录
+	public void testHoleTriggersFatalLog(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var queueName = dir.resolve("queue").toString(); // 唯一rocksdb目录
 		var config = new Config();
 		config.setServiceManager("disable");
-		var queue = new RedoQueue(queueName, config);
+		var queue = new RedoQueue(queueName, config) {
+			int attempts;
+
+			@Override
+			public Zeze.Net.AsyncSocket GetSocket() {
+				attempts++;
+				return null;
+			}
+		};
 		try {
 			queue.start();
 			queue.add(1, new BTaskId()); // taskId=1
@@ -52,6 +58,8 @@ public class TestRedoQueueHole {
 			table.delete(key.Bytes, 0, key.WriteIndex);
 
 			// 触发泵：add第三个任务，泵读lastDoneTaskId+1=1命中空洞
+			var attempts = queue.attempts;
+			assertTrue(attempts > 0);
 			var coreLogger = (Logger)LogManager.getLogger(RedoQueue.class);
 			var appender = new RecordingAppender();
 			appender.start();
@@ -64,24 +72,17 @@ public class TestRedoQueueHole {
 			}
 			var fatalLogged = appender.events.stream()
 					.anyMatch(e -> e.getLevel() == Level.FATAL
-							&& e.getMessage().getFormattedMessage().contains("task queue hole"));
+							&& e.getMessage().getFormattedMessage().contains("task queue hole")
+							&& e.getMessage().getFormattedMessage().contains(queueName));
 			assertTrue(fatalLogged, "命中空洞必须FATAL告警（修复前静默停摆无日志）");
+			org.junit.jupiter.api.Assertions.assertEquals(attempts, queue.attempts, "不能越过空洞发下一个任务");
+			for (long id : new long[]{2, 3}) {
+				key.Reset();
+				key.WriteLong(id);
+				org.junit.jupiter.api.Assertions.assertNotNull(table.get(key.Bytes, 0, key.WriteIndex), "task " + id);
+			}
 		} finally {
 			queue.stop();
-			deleteRecursively(Path.of(queueName));
-		}
-	}
-
-	private static void deleteRecursively(Path root) throws Exception {
-		if (!Files.exists(root))
-			return;
-		try (var walk = Files.walk(root)) {
-			walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-				try {
-					Files.delete(p);
-				} catch (Exception ignored) {
-				}
-			});
 		}
 	}
 

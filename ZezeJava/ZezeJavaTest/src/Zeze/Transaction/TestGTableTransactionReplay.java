@@ -62,23 +62,12 @@ public class TestGTableTransactionReplay {
         var beanTable = (tGTable2)requireNonNull(app.getTable("demo_ModuleGTable_tGTable2"));
         var scalarFollower = new AtomicReference<demo.ModuleGTable.BValue>();
         var beanFollower = new AtomicReference<BValue2>();
-        var completed = new AtomicInteger();
+        var scalarCompleted = new AtomicInteger();
+        var beanCompleted = new AtomicInteger();
         try {
-            assertEquals(Procedure.Success, app.newProcedure(() -> {
-                var scalar = scalarTable.getOrAdd(1L);
-                scalar.getGTable().put(1, 11, 5);
-                scalar.getGTable().put(1, 12, 6);
-                scalar.getGTable().put(2, 21, 20);
-                var beans = beanTable.getOrAdd(1L);
-                beans.getGTable().put(1, 11, new Bean1(5));
-                beans.getGTable().put(1, 12, new Bean1(6));
-                beans.getGTable().put(2, 21, new Bean1(20));
-                scalarFollower.set(scalar.copy());
-                beanFollower.set(beans.copy());
-                return Procedure.Success;
-            }, "seed-both-gtables").call());
-
             scalarTable.getChangeListenerMap().addListener((key, record) -> {
+                if (record.getState() == Changes.Record.Put)
+                    return;
                 var outer = (LogMap2<Integer, BeanMap1<Integer, Integer>>)requireNonNull(record.getVariableLog(tGTable.VAR_gTable));
                 assertEquals(Set.of(3, 2), outer.getModified().keySet());
                 assertNull(outer.getModified().get(2), "removed 行以 null tombstone 表示");
@@ -96,9 +85,11 @@ public class TestGTableTransactionReplay {
                 assertEquals(7, target.getGTable().get(1, 11));
                 assertEquals(8, target.getGTable().get(1, 13));
                 assertEquals(30, target.getGTable().get(3, 31));
-                completed.incrementAndGet();
+                scalarCompleted.incrementAndGet();
             });
             beanTable.getChangeListenerMap().addListener((key, record) -> {
+                if (record.getState() == Changes.Record.Put)
+                    return;
                 var outer = (LogMap2<Integer, BeanMap2<Integer, Bean1, Bean1ReadOnly>>)requireNonNull(record.getVariableLog(tGTable2.VAR_gTable));
                 assertEquals(Set.of(3, 2), outer.getModified().keySet());
                 assertNull(outer.getModified().get(2), "removed 行以 null tombstone 表示");
@@ -119,8 +110,21 @@ public class TestGTableTransactionReplay {
                 assertEquals(7, oldCell.getIntVar());
                 assertEquals(8, requireNonNull(target.getGTable().get(1, 13)).getIntVar());
                 assertEquals(30, requireNonNull(target.getGTable().get(3, 31)).getIntVar());
-                completed.incrementAndGet();
+                beanCompleted.incrementAndGet();
             });
+            assertEquals(Procedure.Success, app.newProcedure(() -> {
+                var scalar = scalarTable.getOrAdd(1L);
+                scalar.getGTable().put(1, 11, 5);
+                scalar.getGTable().put(1, 12, 6);
+                scalar.getGTable().put(2, 21, 20);
+                var beans = beanTable.getOrAdd(1L);
+                beans.getGTable().put(1, 11, new Bean1(5));
+                beans.getGTable().put(1, 12, new Bean1(6));
+                beans.getGTable().put(2, 21, new Bean1(20));
+                scalarFollower.set(scalar.copy());
+                beanFollower.set(beans.copy());
+                return Procedure.Success;
+            }, "seed-both-gtables").call());
 
             assertEquals(Procedure.Success, app.newProcedure(() -> {
                 var scalar = scalarTable.getOrAdd(1L).getGTable();
@@ -148,7 +152,8 @@ public class TestGTableTransactionReplay {
                 assertFalse(beans.containsRow(4));
                 return Procedure.Success;
             }, "mixed-row-and-cell-structure").call());
-            assertEquals(2, completed.get(), "both listener assertions and generated root replays must finish");
+            assertEquals(1, scalarCompleted.get());
+            assertEquals(1, beanCompleted.get());
         } finally {
             app.stop();
         }

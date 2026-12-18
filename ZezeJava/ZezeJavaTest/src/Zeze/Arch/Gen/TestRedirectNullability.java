@@ -79,7 +79,8 @@ public class TestRedirectNullability {
 		var className = "Zeze.Arch.Gen.NullableFuture";
 		var source = "package Zeze.Arch.Gen; import org.jspecify.annotations.Nullable; "
 				+ "public class NullableFuture { public " + Gen.instance.getTypeName(method.getAnnotatedReturnType())
-				+ " fetch(int serverId) { return new Zeze.Arch.RedirectFuture<" + override.resultTypeName + ">(); }}";
+				+ " fetch(int serverId) { return new Zeze.Arch.RedirectFuture<" + override.resultTypeName + ">(); }"
+				+ "public " + override.resultTypeName + " result() {return null;} }";
 		var classpath = new File(Nullable.class.getProtectionDomain().getCodeSource().getLocation().toURI())
 				+ File.pathSeparator + new File(RedirectFuture.class.getProtectionDomain().getCodeSource().getLocation().toURI())
 				+ File.pathSeparator + System.getProperty("java.class.path");
@@ -89,7 +90,9 @@ public class TestRedirectNullability {
 		var generated = compiler.defineCompiled(className).getMethod("fetch", int.class);
 		var returnType = (AnnotatedParameterizedType)generated.getAnnotatedReturnType();
 		assertTrue(returnType.getAnnotatedActualTypeArguments()[0].isAnnotationPresent(Nullable.class));
-		assertEquals("@Nullable Long", override.resultTypeName);
+		var result = generated.getDeclaringClass().getMethod("result").getAnnotatedReturnType();
+		assertEquals(Long.class, result.getType());
+		assertTrue(result.isAnnotationPresent(Nullable.class));
 	}
 
 	@Test
@@ -146,8 +149,14 @@ public class TestRedirectNullability {
 		GenModule.instance.generateRedirectSources(tempDir.toString(), app,
 				new Class<?>[]{Zeze.Game.Online.class}, false);
 		var source = Files.readString(tempDir.resolve("Redirect_Zeze_Game_Online.java"));
-		assertTrue(source.contains("@NullMarked"));
-		assertTrue(source.contains("redirectRemoveLocal(int serverId, long roleId, @Nullable String instanceName)"));
+		var compiler = new InMemoryJavaCompiler(getClass().getClassLoader()).ignoreWarnings()
+				.useOptions("-classpath", harness.ForkedJvmExtension.classpath(getClass()));
+		var name = "Redirect_Zeze_Game_Online";
+		compiler.compileAllToByteCode(Map.of(name, source));
+		var type = compiler.defineCompiled(name);
+		assertTrue(type.isAnnotationPresent(org.jspecify.annotations.NullMarked.class));
+		var method = type.getDeclaredMethod("redirectRemoveLocal", int.class, long.class, String.class);
+		assertTrue(method.getAnnotatedParameterTypes()[2].isAnnotationPresent(Nullable.class));
 		assertTrue(source.contains("setServiceNamePrefix(java.util.Objects.requireNonNull("));
 	}
 }

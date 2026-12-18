@@ -61,7 +61,10 @@ public class TestRpcSendAdmission {
 		try {
 			var rpc = new TestRpcNoReuse.TestRpc();
 			var original = rpc.SendForWait(socket, 60_000);
+			assertNotEquals(0, rpc.getSessionId());
+			assertFalse(original.isDone());
 			assertThrows(IllegalStateException.class, () -> rpc.SendForWait(socket, 60_000));
+			assertFalse(original.isDone());
 			assertSame(original, rpc.getFuture(), "被拒绝的调用不得改写在飞请求的结果归属");
 			respond(service, socket, rpc);
 			assertTrue(original.isDone(), "真实应答必须唤醒第一次调用者");

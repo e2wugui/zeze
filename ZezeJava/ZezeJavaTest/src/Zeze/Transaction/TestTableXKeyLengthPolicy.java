@@ -9,6 +9,7 @@ import Zeze.Config;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.FuncLong;
+import Zeze.Util.RocksDatabase;
 import harness.Fast;
 import harness.FastServerIds;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 超长键契约（Database.eMaxKeyLength 注释）在裸 RocksDb 后端的钉子：
- * 写入口（put/tryAdd/getOrAdd）与读冷路径在事务成功之前拒绝 ≥900；
+ * 写入口（put/tryAdd/getOrAdd）与读冷路径在事务成功之前拒绝 >900；
  * remove 管线（含 Immediately 同步 flush 的 tombstone）零检查；
  * remove 后同事务写回仍被写入口顶部拦截；walk 放行；等长 900 全流程正常。
  * 入口在修改发生前抛出——捕获后事务仍可正常提交收尾（无残留副作用）。
@@ -41,6 +42,12 @@ public class TestTableXKeyLengthPolicy {
 		defaultDb.setDatabaseType(Config.DbType.RocksDb);
 		defaultDb.setDatabaseUrl(tempDir.resolve("dbhome").toString());
 		config.getDatabaseConfMap().put("", defaultDb);
+		// 通过旧库列族预置超长记录，绕过新写入口的 900 字节限制。
+		try (var db = new RocksDatabase(defaultDb.getDatabaseUrl())) {
+			var legacy = new BTaskId();
+			legacy.setTaskId(19);
+			db.getOrAddTable(TABLE).put(new byte[Database.eMaxKeyLength + 1], ByteBuffer.encode(legacy).Copy());
+		}
 		var app = new Application("TestTableXKeyLengthPolicy", config);
 		try {
 			app.start();
@@ -76,7 +83,7 @@ public class TestTableXKeyLengthPolicy {
 				assertTrue(rejected[i].getMessage().contains(TABLE), rejected[i].getMessage());
 			}
 
-			// 读冷路径快速失败：检查先于装载，键不存在同样拒绝。
+			// 读冷路径快速失败：检查先于装载，即使键存在仍拒绝。
 			var readRejected = new IllegalArgumentException[1];
 			assertEquals(0L, app.newProcedure((FuncLong)() -> {
 				try {
@@ -99,19 +106,26 @@ public class TestTableXKeyLengthPolicy {
 			assertEquals(7L, requireNonNull(table.selectFromDatabase(maxKey)).getTaskId());
 			assertEquals(7L, requireNonNull(table.selectDirty(maxKey)).getTaskId());
 
-			// walk 放行：库里只有等长 900 键（超长键从未写入成功）。
+			// walk 放行：等长 900 键与存量 901 键均应可读。
 			var walked = new ArrayList<Binary>();
 			table.walk((k, v) -> {
 				walked.add(k);
+				assertEquals(k.equals(maxKey) ? 7L : 19L, v.getTaskId());
 				return true;
 			});
-			assertEquals(List.of(maxKey), walked);
+			assertEquals(List.of(maxKey, tooLong), walked);
 
-			// 删除豁免：remove 超长键（记录不存在）不抛，Immediately 同步 flush tombstone 无检查。
+			// 删除豁免：remove 存量超长键，Immediately 同步 flush tombstone 无检查。
 			assertEquals(0L, app.newProcedure((FuncLong)() -> {
 				table.remove(tooLong);
 				return 0L;
 			}, "TestTableXKeyLengthPolicy.remove").call());
+			walked.clear();
+			table.walkDatabase((k, v) -> {
+				walked.add(k);
+				return true;
+			});
+			assertEquals(List.of(maxKey), walked);
 
 			// remove 后同事务写回仍被拦：写入口顶部执法不信任热路径。
 			var reWrite = new IllegalArgumentException[1];

@@ -105,7 +105,7 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 		}
 	}
 
-	private static String classpath(Class<?> testClass) throws Exception {
+	public static String classpath(Class<?> testClass) throws Exception {
 		var entries = new LinkedHashSet<Path>();
 		// Gradle 9的java.class.path可能只有worker引导jar，依赖还在URLClassLoader中。
 		for (var loader = testClass.getClassLoader(); loader != null; loader = loader.getParent()) {
@@ -135,6 +135,9 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 		var arguments = new ArrayList<>(List.of("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
 				"-Djava.io.tmpdir=" + dir.resolve("tmp"), "-cp", classpath(testClass),
 				ForkedJvmExtension.class.getName(), testClass.getName(), method));
+		int maxHeapMb = testClass.getAnnotation(ForkedJvm.class).maxHeapMb();
+		if (maxHeapMb > 0)
+			arguments.add(0, "-Xmx" + maxHeapMb + "m");
 		if (!verifier.isEmpty())
 			arguments.add(verifier);
 		var argumentFile = dir.resolve("java.args");

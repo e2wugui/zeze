@@ -90,13 +90,8 @@ public class TestDynamicListIncrementalApply {
 	}
 
 	@Test
-	public void restoresQuantityUsingItsFieldFactory(@TempDir Path dir) throws Exception {
-		runProbe(dir, Probe.class);
-	}
-
-	@Test
 	public void restoresNestedAndGTableChanges(@TempDir Path dir) throws Exception {
-		runProbe(dir, Probe.class, "extended");
+		runProbe(dir, Probe.class);
 	}
 
 	@Test
@@ -106,7 +101,7 @@ public class TestDynamicListIncrementalApply {
 	}
 
 	private void runProbe(Path dir, Class<?> probe, String... probeArgs) throws Exception {
-		// LogRegistry is process-global. Isolate both the fixture registration and the replay.
+		// 运行时类型注册仍是进程全局状态，写入和重放分别启动。
 		var classpath = new LinkedHashSet<String>();
 		for (var loader = getClass().getClassLoader(); loader != null; loader = loader.getParent()) {
 			if (loader instanceof URLClassLoader urls) {
@@ -133,7 +128,7 @@ public class TestDynamicListIncrementalApply {
 			assertEquals(0, child.exitValue(), Files.readString(output));
 		} finally {
 			if (child.isAlive())
-				child.destroyForcibly().waitFor();
+				assertTrue(child.destroyForcibly().waitFor(5, TimeUnit.SECONDS), () -> "Still running: " + output);
 		}
 	}
 
@@ -264,6 +259,15 @@ public class TestDynamicListIncrementalApply {
 			}, "ChangeNestedValues").call());
 		}
 
+		private static void assertQuantity(Order order) {
+			assertTrue(order.getAmounts().isEmpty());
+			assertEquals(1, order.getQuantities().size());
+			var item = order.getQuantities().get(0);
+			assertEquals(7, item.getTypeId());
+			var quantity = assertInstanceOf(Quantity.class, item.getBean(), "Order.Quantities[0]");
+			assertEquals(42, quantity.getQuantity());
+		}
+
 		private static void assertNestedValues(Order order) {
 			assertEquals(1, order.getLines().size());
 			var line = assertInstanceOf(Line.class, order.getLines().get(0).getBean());
@@ -303,19 +307,13 @@ public class TestDynamicListIncrementalApply {
 					return Procedure.Success;
 				}, "AppendQuantity").call());
 
-				boolean extended = args.length > 1;
-				if (extended)
-					changeNestedValues(app, orders);
-
-				var order = Objects.requireNonNull(apply(orders, Order.class, records, extended ? 4 : 2).get(1001L));
-				assertTrue(order.getAmounts().isEmpty());
-				assertEquals(1, order.getQuantities().size());
-				var item = order.getQuantities().get(0);
-				assertEquals(7, item.getTypeId());
-				var quantity = assertInstanceOf(Quantity.class, item.getBean(), "Order.Quantities[0]");
-				assertEquals(42, quantity.getQuantity());
-				if (extended)
-					assertNestedValues(order);
+				// 先在构造嵌套值之前回放两条变更，再从头回放完整四条，避免提前初始化掩盖缺陷。
+				assertQuantity(Objects.requireNonNull(apply(orders, Order.class,
+						ByteBuffer.Wrap(records.Copy()), 2).get(1001L)));
+				changeNestedValues(app, orders);
+				var order = Objects.requireNonNull(apply(orders, Order.class, records, 4).get(1001L));
+				assertQuantity(order);
+				assertNestedValues(order);
 			} finally {
 				app.stop();
 			}

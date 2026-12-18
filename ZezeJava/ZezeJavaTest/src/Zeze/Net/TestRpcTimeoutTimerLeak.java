@@ -48,7 +48,8 @@ public class TestRpcTimeoutTimerLeak {
 			for (int i = 0; i < count; ++i) {
 				var rpc = new TimerRpc();
 				rpc.Argument.setInt_1(i);
-				rpc.SendForWait(socket, 60_000).await();
+				rpc.SendForWait(socket, 60_000).get(60, TimeUnit.SECONDS);
+				Assertions.assertNull(rpc.getTimeoutTask(), "retained timer at echo " + i);
 				// await 返回即应答已消费：removeRpcContext 已收口 cancelTimeout，
 				// cancel 链必须把条目真正移出秒桶——轮上条目数应回落基线
 				Assertions.assertEquals(i, rpc.Result.getInt_1(), "echo integrity");
@@ -92,6 +93,8 @@ public class TestRpcTimeoutTimerLeak {
 			Assertions.assertTrue(ex.getCause() instanceof Zeze.Net.RpcTimeoutException,
 					"cause must be RpcTimeoutException but was " + ex.getCause());
 			Assertions.assertTrue(rpc.isTimeout(), "isTimeout flag");
+			Assertions.assertNull(rpc.getTimeoutTask(), "expired timer not cleared");
+			Assertions.assertNull(client.getRpcContext(rpc.getSessionId()));
 
 			// 超时任务已触发并排水：桶内条目数回到基线
 			awaitWheelDrained(manager, baseline, "fired timeout task must leave the wheel buckets");

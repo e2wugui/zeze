@@ -1,85 +1,37 @@
 package Zeze.Transaction;
 
-import org.jspecify.annotations.NullMarked;
-
+import demo.Module1.Key;
 import harness.Fast;
-import org.junit.jupiter.api.Test;
-import Zeze.Transaction.*;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.util.stream.Stream;
 
 @Fast
 @NullMarked
 public class TestTableKey {
-	@Test
-	public final void test1() {
-		{
-			TableKey tkey1 = new TableKey(1, 1);
-			TableKey tkey2 = new TableKey(1, 1);
+	static Stream<Arguments> comparisons() {
+		return Stream.of(
+				Arguments.of(1, 1, 1, 0),
+				Arguments.of(1, 2, 1, -1),
+				Arguments.of(9, 3, 1, -1),
+				Arguments.of(1L, 1, 1L, 0),
+				Arguments.of(1L, 1, 2L, -1),
+				Arguments.of(false, 1, true, -1),
+				Arguments.of(1, 1, 2, -1),
+				Arguments.of(new Key((short)1, ""), 1, new Key((short)1, ""), 0),
+				Arguments.of(new Key((short)1, ""), 1, new Key((short)2, ""), -1));
+	}
 
-			int c = tkey1.compareTo(tkey2);
-			Assertions.assertEquals(0, c);
-		}
-
-		{
-			TableKey tkey1 = new TableKey(1, 1);
-			TableKey tkey2 = new TableKey(2, 1);
-
-			int c = tkey1.compareTo(tkey2);
-			Assertions.assertEquals(-1, c);
-		}
-
-		{
-			TableKey tkey1 = new TableKey(1, 1L);
-			TableKey tkey2 = new TableKey(1, 1L);
-
-			int c = tkey1.compareTo(tkey2);
-			Assertions.assertEquals(0, c);
-		}
-
-		{
-			TableKey tkey1 = new TableKey(1, 1L);
-			TableKey tkey2 = new TableKey(1, 2L);
-
-			int c = tkey1.compareTo(tkey2);
-			Assertions.assertEquals(-1, c);
-		}
-
-		{
-			TableKey tkey1 = new TableKey(1, false);
-			TableKey tkey2 = new TableKey(1, true);
-
-			int c = tkey1.compareTo(tkey2);
-			Assertions.assertEquals(-1, c);
-		}
-
-		{
-			TableKey tkey1 = new TableKey(1, 1);
-			TableKey tkey2 = new TableKey(1, 2);
-
-			int c = tkey1.compareTo(tkey2);
-			Assertions.assertEquals(-1, c);
-		}
-
-		{
-			demo.Module1.Key k1 = new demo.Module1.Key((short)1, "");
-			demo.Module1.Key k2 = new demo.Module1.Key((short)1, "");
-
-			TableKey tkey1 = new TableKey(1, k1);
-			TableKey tkey2 = new TableKey(1, k2);
-
-			int c = tkey1.compareTo(tkey2);
-			Assertions.assertEquals(0, c);
-		}
-
-		{
-			demo.Module1.Key k1 = new demo.Module1.Key((short)1, "");
-			demo.Module1.Key k2 = new demo.Module1.Key((short)2, "");
-
-			TableKey tkey1 = new TableKey(1, k1);
-			TableKey tkey2 = new TableKey(1, k2);
-
-			int c = tkey1.compareTo(tkey2);
-			Assertions.assertEquals(-1, c);
-		}
+	@ParameterizedTest(name = "table 1 key {0} vs table {1} key {2}")
+	@MethodSource("comparisons")
+	void tableIdTakesPrecedenceOverKey(Object left, int rightTable, Object right, int expected) {
+		var a = new TableKey(1, left);
+		var b = new TableKey(rightTable, right);
+		Assertions.assertEquals(expected, Integer.signum(a.compareTo(b)));
+		Assertions.assertEquals(-expected, Integer.signum(b.compareTo(a)));
 	}
 }

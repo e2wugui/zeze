@@ -196,6 +196,8 @@ public class TestProviderDirectReconnectOwnership {
 			env.client.delayResolve = true;
 			env.startConnector();
 			assertTrue(env.client.resolveEntered.await(5, TimeUnit.SECONDS));
+			assertEquals(1, env.client.sessions.size(), "DNS 完成前只能创建连接模板");
+			assertTrue(counterCancelled(env.client.sessions.get(0)), "模板从建立起就不应保留周期任务");
 			var pending = requireNonNull(env.connector().getSocket());
 			env.connector().setAutoReconnect(false);
 			env.connector().stop();

@@ -31,11 +31,15 @@ public class TestIdentityHashSetToArray {
 		Assertions.assertEquals("stale", a[3], "仅size位置null，其后不动");
 
 		// 容量正好：无尾部槽位，不需要null
-		@Nullable String[] exact = set.toArray(new String[2]);
+		var target = new String[2];
+		@Nullable String[] exact = set.toArray(target);
+		Assertions.assertSame(target, exact);
 		Assertions.assertEquals(2, exact.length);
 
 		// 容量不足：按契约扩容到size
 		@Nullable String[] grown = set.toArray(new String[0]);
 		Assertions.assertEquals(2, grown.length);
+		for (var array : new String[][]{a, exact, grown})
+			Assertions.assertTrue((array[0] == "a" && array[1] == "b") || (array[0] == "b" && array[1] == "a"));
 	}
 }

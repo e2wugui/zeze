@@ -44,7 +44,7 @@ public final class TestTaskOneByOneByKey2BarrierCancel {
 		var executor = new RejectOnceExecutor();
 		var key2 = new TaskOneByOneByKey2(4, executor);
 		var barrierRan = new AtomicBoolean();
-		var ranCount = new AtomicInteger();
+		var ranCount = new int[64];
 
 		// 多 key 跨桶：首个提交桶的派发被拒，屏障失败并重抛首个异常。
 		List<Integer> keys = new ArrayList<>();
@@ -59,10 +59,12 @@ public final class TestTaskOneByOneByKey2BarrierCancel {
 		for (int k = 0; k < 64; k++) {
 			final var kk = k;
 			TaskSpec.ofFunc0(() -> {
-				ranCount.incrementAndGet();
+				ranCount[kk]++;
 				return null;
 			}).executeOneByOne(kk, key2);
 		}
-		assertEquals(64, ranCount.get(), "屏障失败后全部桶必须继续可用（FND12 util-03）");
+		for (int k = 0; k < ranCount.length; k++)
+			assertEquals(1, ranCount[k], "key " + k);
+		assertFalse(barrierRan.get(), "取消屏障不得在恢复后执行");
 	}
 }

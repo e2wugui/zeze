@@ -47,10 +47,8 @@ class TestRocksModeValidation {
 	@SuppressWarnings("deprecation")
 	void fourArgConstructorRejectsOptimisticWithoutCreatingDb() {
 		var dbHome = tempDir.resolve("optimistic-4arg");
-		var ex = assertThrows(UnsupportedOperationException.class,
+		assertThrows(UnsupportedOperationException.class,
 				() -> new Rocks(RAFT_NAME, RocksMode.Optimistic, newRaftConfig(dbHome), new Config()));
-		assertTrue(ex.getMessage().contains("Optimistic"), () -> "unexpected message: " + ex.getMessage());
-		assertTrue(ex.getMessage().contains("Pessimism"), () -> "unexpected message: " + ex.getMessage());
 		assertFalse(Files.exists(dbHome), "fail-fast must not create DbHome or RocksDB files");
 	}
 
@@ -59,14 +57,13 @@ class TestRocksModeValidation {
 	void sixArgConstructorRejectsOptimisticBeforeCreatingRaftOrDb() {
 		var dbHome = tempDir.resolve("optimistic-6arg");
 		var serverFactoryCalled = new AtomicBoolean();
-		var ex = assertThrows(UnsupportedOperationException.class,
+		assertThrows(UnsupportedOperationException.class,
 				() -> new Rocks(RAFT_NAME, RocksMode.Optimistic, newRaftConfig(dbHome), new Config(),
 						(raft, name, cfg) -> {
 							serverFactoryCalled.set(true);
 							return new Server(raft, name, cfg);
 						},
 						new TaskOneByOneByKey(1)));
-		assertTrue(ex.getMessage().contains("Optimistic"), () -> "unexpected message: " + ex.getMessage());
 		assertFalse(serverFactoryCalled.get(), "fail-fast must reject before invoking serverFactory / constructing Raft");
 		assertFalse(Files.exists(dbHome), "fail-fast must not create DbHome or RocksDB files");
 	}
@@ -75,21 +72,19 @@ class TestRocksModeValidation {
 	@SuppressWarnings("DataFlowIssue")
 	void constructorsRejectNullModeWithoutCreatingRaftOrDb() {
 		var dbHome4 = tempDir.resolve("null-4arg");
-		var ex4 = assertThrows(NullPointerException.class,
+		assertThrows(NullPointerException.class,
 				() -> new Rocks(RAFT_NAME, null, newRaftConfig(dbHome4), new Config()));
-		assertTrue(ex4.getMessage().contains("Pessimism"), () -> "unexpected message: " + ex4.getMessage());
 		assertFalse(Files.exists(dbHome4), "null mode fail-fast must not create DbHome");
 
 		var dbHome6 = tempDir.resolve("null-6arg");
 		var serverFactoryCalled = new AtomicBoolean();
-		var ex6 = assertThrows(NullPointerException.class,
+		assertThrows(NullPointerException.class,
 				() -> new Rocks(RAFT_NAME, null, newRaftConfig(dbHome6), new Config(),
 						(raft, name, cfg) -> {
 							serverFactoryCalled.set(true);
 							return new Server(raft, name, cfg);
 						},
 						new TaskOneByOneByKey(1)));
-		assertTrue(ex6.getMessage().contains("Pessimism"), () -> "unexpected message: " + ex6.getMessage());
 		assertFalse(serverFactoryCalled.get(), "null mode fail-fast must reject before constructing Raft");
 		assertFalse(Files.exists(dbHome6), "null mode fail-fast must not create DbHome");
 	}

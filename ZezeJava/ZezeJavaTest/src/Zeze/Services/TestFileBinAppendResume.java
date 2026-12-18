@@ -116,6 +116,10 @@ public class TestFileBinAppendResume {
 		var fileBin = new FileBin("svc.jar", tempDir.toFile(), "svc.jar");
 		try {
 			assertThrows(IOException.class, () -> append(fileBin, 101, filled(10, (byte)'B')));
+			var original = filled(100, (byte)'A');
+			assertEquals(original.length, fileBin.getLength());
+			assertArrayEquals(original, Files.readAllBytes(fileBin.getCanonicalFile().toPath()));
+			assertArrayEquals(MessageDigest.getInstance("MD5").digest(original), fileBin.md5Digest());
 		} finally {
 			fileBin.close();
 		}

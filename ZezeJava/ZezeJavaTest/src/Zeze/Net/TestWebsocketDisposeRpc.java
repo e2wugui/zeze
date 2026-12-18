@@ -37,7 +37,8 @@ public class TestWebsocketDisposeRpc {
 
 	public static final class DisposeCountService extends Service {
 		public final AtomicInteger disposedCount = new AtomicInteger();
-		public volatile @Nullable AsyncSocket lastHandshaked;
+		final java.util.concurrent.CompletableFuture<AsyncSocket> handshake = new java.util.concurrent.CompletableFuture<>();
+		volatile @Nullable AsyncSocket disposed;
 
 		public DisposeCountService(String name) {
 			super(name);
@@ -45,12 +46,13 @@ public class TestWebsocketDisposeRpc {
 
 		@Override
 		public void OnHandshakeDone(AsyncSocket so) throws Exception {
-			lastHandshaked = so;
 			super.OnHandshakeDone(so);
+			handshake.complete(so);
 		}
 
 		@Override
 		public void OnSocketDisposed(AsyncSocket so) throws Exception {
+			disposed = so;
 			disposedCount.incrementAndGet();
 			super.OnSocketDisposed(so);
 		}
@@ -94,7 +96,7 @@ public class TestWebsocketDisposeRpc {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
 
 			var clientService = new DisposeCountService("ws-dispose.client");
-			var connector = new Connector(true, "ws://127.0.0.1:" + port + "/ws");
+			var connector = new Connector(false, "ws://127.0.0.1:" + port + "/ws");
 			connector.SetService(clientService);
 			try {
 				connector.start();
@@ -103,24 +105,13 @@ public class TestWebsocketDisposeRpc {
 
 				// 60s超时确保失败只能来自dispose而非定时器到点
 				var future = new NoReplyRpc().SendForWait(so, 60_000);
+				Assertions.assertFalse(future.isDone());
 				so.close(new IOException("test dispose"));
-				var deadline = System.currentTimeMillis() + TIMEOUT_MS;
-				while (!future.isDone() && System.currentTimeMillis() < deadline) {
-					//noinspection BusyWait
-					Thread.sleep(10);
-				}
-				Assertions.assertTrue(future.isDone(), "close后Rpc必须立即失败，不得等超时");
-				Assertions.assertTrue(future.isCompletedExceptionally(), "close后Rpc必须异常完成");
-				Throwable cause = null;
-				try {
-					future.join();
-				} catch (Throwable e) {
-					cause = e.getCause() != null ? e.getCause() : e;
-				}
-				Assertions.assertTrue(cause instanceof RpcSocketDisposedException,
-						"期望RpcSocketDisposedException，实际=" + cause);
-				Assertions.assertTrue(clientService.disposedCount.get() >= 1,
-						"WebsocketClient.close必须回调OnSocketDisposed");
+				var error = Assertions.assertThrows(java.util.concurrent.CompletionException.class,
+						() -> future.get(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+				Assertions.assertInstanceOf(RpcSocketDisposedException.class, error.getCause());
+				Assertions.assertSame(so, clientService.disposed);
+				Assertions.assertEquals(1, clientService.disposedCount.get());
 			} finally {
 				connector.stop();
 				clientService.stop();
@@ -154,22 +145,12 @@ public class TestWebsocketDisposeRpc {
 						}
 					}).get(10, TimeUnit.SECONDS);
 			try {
-				var deadline = System.currentTimeMillis() + TIMEOUT_MS;
-				while (wsService.lastHandshaked == null && System.currentTimeMillis() < deadline) {
-					//noinspection BusyWait
-					Thread.sleep(10);
-				}
-				var serverSo = wsService.lastHandshaked;
+				var serverSo = wsService.handshake.get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
 				Assertions.assertNotNull(serverSo, "服务端Websocket未完成握手注册");
 				Assertions.assertTrue(serverSo instanceof Websocket, "必须是服务端Websocket");
 				serverSo.close(null); // 服务端主动关闭（Service.stop清扫同一路径）
-				deadline = System.currentTimeMillis() + TIMEOUT_MS;
-				while (wsService.disposedCount.get() == 0 && System.currentTimeMillis() < deadline) {
-					//noinspection BusyWait
-					Thread.sleep(10);
-				}
-				Assertions.assertTrue(wsService.disposedCount.get() >= 1,
-						"Websocket.close必须回调OnSocketDisposed（修复前从不触发）");
+				Assertions.assertSame(serverSo, wsService.disposed);
+				Assertions.assertEquals(1, wsService.disposedCount.get());
 			} finally {
 				try {
 					ws.abort();

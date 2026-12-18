@@ -16,35 +16,39 @@ public class TestVector4AddSubKeepsW {
 	@Test
 	public void vector4OverloadsKeepAllFourComponents() {
 		var a = new Vector4(1, 2, 3, 4);
-		var b = new Vector4(5, 6, 7, 8);
+		var b = new Vector4(5, 8, 11, 14);
 
 		var sum = a.add(b);
 		assertEquals(Vector4.class, sum.getClass(), "四维加法必须返回Vector4");
 		assertEquals(6, sum.x);
-		assertEquals(8, sum.y);
-		assertEquals(10, sum.z);
-		assertEquals(12, sum.w, "加法不得丢失w分量");
+		assertEquals(10, sum.y);
+		assertEquals(14, sum.z);
+		assertEquals(18, sum.w, "加法不得丢失w分量");
 
-		var diff = a.sub(b);
-		assertEquals(Vector4.class, diff.getClass());
-		assertEquals(-4, diff.x);
-		assertEquals(-4, diff.y);
-		assertEquals(-4, diff.z);
-		assertEquals(-4, diff.w, "减法不得丢失w分量");
-
-		var alias = a.subtract(b);
-		assertEquals(-4, alias.w, "subtract与sub同语义");
+		for (var diff : new Vector4[]{a.sub(b), a.subtract(b)}) {
+			assertEquals(Vector4.class, diff.getClass());
+			assertEquals(-4, diff.x);
+			assertEquals(-6, diff.y);
+			assertEquals(-8, diff.z);
+			assertEquals(-10, diff.w);
+		}
 	}
 
 	/** 旧三维路径语义保持：Vector4实参经Vector3静态类型调用仍返回三维结果。 */
 	@Test
 	public void vector3StaticTypePathKeepsLegacySemantics() {
 		Vector3 a = new Vector4(1, 2, 3, 4);
-		Vector3 b = new Vector4(5, 6, 7, 8);
+		Vector3 b = new Vector4(5, 8, 11, 14);
 		var sum = a.add(b);
 		assertEquals(Vector3.class, sum.getClass(), "Vector3静态类型路径保持旧三维返回");
 		assertEquals(6, sum.x);
-		assertEquals(8, sum.y);
-		assertEquals(10, sum.z);
+		assertEquals(10, sum.y);
+		assertEquals(14, sum.z);
+		for (var diff : new Vector3[]{a.sub(b), a.subtract(b)}) {
+			assertEquals(Vector3.class, diff.getClass());
+			assertEquals(-4, diff.x);
+			assertEquals(-6, diff.y);
+			assertEquals(-8, diff.z);
+		}
 	}
 }

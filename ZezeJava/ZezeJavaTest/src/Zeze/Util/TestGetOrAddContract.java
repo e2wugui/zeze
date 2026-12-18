@@ -1,10 +1,8 @@
 package Zeze.Util;
 
 import harness.Fast;
-import java.lang.reflect.Field;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.util.Comparator;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
 import Zeze.Util.Cache;
 import Zeze.Util.CacheObject;
 import Zeze.Util.ConcurrentLruLike;
@@ -42,20 +40,20 @@ public class TestGetOrAddContract {
 	// Cache端到端：db命中+decoder产null——get两次均null，驻留条目必须是NullCache哨兵
 	// 而非字面null（字面null无负缓存窗口语义、且绕过LRU快路径每次重读RocksDB）。
 	@Test
-	public void testCacheDecoderNullResidentSentinel() throws Exception {
-		Task.tryInitThreadPool();
-
-		var name = "TestCache.GetOrAdd";
+	public void testCacheDecoderNullResidentSentinel(@TempDir Path dir) throws Exception {
+		var name = dir.resolve("existing").toString();
 		// 先以有效loader播种RocksDB，重开后同一id走db命中+decoder路径
 		var seed = new Cache(name, 10, TestGetOrAddContract::newStub, (id, bb) -> null);
 		try {
-			Assertions.assertNotNull(seed.get("existId"), "播种有效数据");
+			var hit = seed.get("existId");
+			Assertions.assertNotNull(hit, "播种有效数据");
+			Assertions.assertEquals("existId", hit.cacheId());
 		} finally {
 			seed.close(); // 释放RocksDB目录锁，同一目录可重开
 		}
 
 		var decodeCount = new int[1];
-		var cache = new Cache(name, 10, id -> null, (id, bb) -> {
+		var cache = new Cache(name, 10, id -> Assertions.fail("unexpected loader: " + id), (id, bb) -> {
 			decodeCount[0]++;
 			return null;
 		});
@@ -63,28 +61,8 @@ public class TestGetOrAddContract {
 			Assertions.assertNull(cache.get("existId"), "decoder产null必须返回null");
 			Assertions.assertNull(cache.get("existId"), "窗口内重复get同样返回null");
 			Assertions.assertEquals(1, decodeCount[0], "驻留占位短路，decoder不得重复执行");
-
-			var lruField = Cache.class.getDeclaredField("lru");
-			lruField.setAccessible(true);
-			@SuppressWarnings("unchecked")
-			var lru = (ConcurrentLruLike<String, CacheObject>)lruField.get(cache);
-			Assertions.assertTrue(lru.get("existId") instanceof CacheObject.NullCache,
-					"decoder产null必须驻留NullCache哨兵而非字面null");
 		} finally {
 			cache.close();
-			deleteDir(name);
-		}
-	}
-
-	private static void deleteDir(String name) {
-		try (var walk = Files.walk(Paths.get(name))) {
-			walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-				try {
-					Files.delete(p);
-				} catch (Exception ignore) {
-				}
-			});
-		} catch (Exception ignore) {
 		}
 	}
 

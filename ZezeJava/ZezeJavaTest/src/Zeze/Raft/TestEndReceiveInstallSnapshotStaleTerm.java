@@ -83,22 +83,31 @@ public class TestEndReceiveInstallSnapshotStaleTerm {
 			r.Argument.setLastIncludedLog(new Binary(new RaftLog(0, 5, new HeartbeatLog()).encode()));
 
 			// 卡住锁外等待点：endReceiveInstallSnapshot 将 await 这个未完成的 future。
-			var gate = new TaskCompletionSource<Boolean>();
+			var entered = new java.util.concurrent.CountDownLatch(1);
+			var gate = new TaskCompletionSource<Boolean>() {
+				@Override
+				public TaskCompletionSource<Boolean> await() {
+					entered.countDown();
+					return super.await(10, java.util.concurrent.TimeUnit.SECONDS);
+				}
+			};
 			logSequence.removeLogBeforeFuture = gate;
 
-			var racer = new Thread(() -> {
-				raft.lock(); // term 的全部写点都在 Raft 锁内，持锁修改即等价于真实消息处理路径
+			var race = new java.util.concurrent.FutureTask<Boolean>(() -> {
 				try {
-					logSequence.trySetTerm(logSequence.getTerm() + 1); // 新 leader 当选，term 推进（leaderId 被重置为 ""）
-					logSequence.setVoteFor("self"); // 本节点随即发起选举投自己（PreVote=false 路径）
-				} catch (Exception e) {
-					throw new RuntimeException(e);
+					assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS));
+					raft.lock();
+					try {
+						logSequence.trySetTerm(logSequence.getTerm() + 1);
+						logSequence.setVoteFor("self");
+					} finally {
+						raft.unlock();
+					}
+					return true;
 				} finally {
-					raft.unlock();
+					gate.setResult(true);
 				}
-				gate.setResult(true); // 放行 endReceiveInstallSnapshot
 			});
-			racer.start();
 
 			// 条目仅作所有权token传入：term复核在任何文件操作之前放弃，entry.path
 			// 不需要真实存在（raf句柄仅为构造，随即关闭）。
@@ -106,8 +115,11 @@ public class TestEndReceiveInstallSnapshotStaleTerm {
 			dummyRaf.close();
 			var entry = new ReceiveSnapshotting.Entry(Paths.get("nonexistent.raft", "snapshot.dat"),
 					dummyRaf, r.Argument.getTerm(), r.Argument.getLeaderId(), System.currentTimeMillis());
+			var racer = new Thread(race, "snapshot-term-race");
+			racer.setDaemon(true);
+			racer.start();
 			logSequence.endReceiveInstallSnapshot(entry, r);
-			racer.join(10_000);
+			assertTrue(race.get(10, java.util.concurrent.TimeUnit.SECONDS));
 
 			// 等待窗口内 term 已推进：为旧 term 准备的破坏性重置必须被放弃。
 			assertEquals(1L, logSequence.getTerm());

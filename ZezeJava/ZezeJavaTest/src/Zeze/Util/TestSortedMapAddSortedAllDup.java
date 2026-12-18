@@ -30,12 +30,12 @@ public class TestSortedMapAddSortedAllDup {
 		m.addAll(new String[]{"k", "k", "k"}, "v");
 		Assertions.assertEquals(3, m.size());
 		Assertions.assertEquals(1, m.keySize());
-		// 链上 3 个条目全部可达（修复前中段条目丢失，toString 只有 2 个）
-		Assertions.assertEquals(3, countChain(m.getAt(0).toString()));
 		// 三个不同 hash 的条目都能按 (value,hash) 移除（修复前旧头链上的条目 remove 返回 null）
 		for (int i = 0; i < 3; i++) {
 			int idx = i;
+			int before = m.size();
 			Assertions.assertNotNull(m.remove("k", "v", idx), () -> "index=" + idx);
+			Assertions.assertEquals(before - 1, m.size());
 		}
 		Assertions.assertEquals(0, m.size());
 		Assertions.assertEquals(0, m.keySize());
@@ -51,18 +51,14 @@ public class TestSortedMapAddSortedAllDup {
 		Assertions.assertEquals(2, m.keySize());
 		Assertions.assertEquals("k", m.getAt(0).getKey());
 		Assertions.assertEquals("z", m.getAt(1).getKey());
-		Assertions.assertEquals(3, countChain(m.getAt(0).toString()));
 		for (int i = 0; i < 3; i++) {
 			int idx = i;
+			int before = m.size();
 			Assertions.assertNotNull(m.remove("k", "v", idx), () -> "index=" + idx);
+			Assertions.assertEquals(before - 1, m.size());
 		}
 		Assertions.assertNotNull(m.remove("z", "v", 0));
 		Assertions.assertEquals(0, m.size());
 		Assertions.assertEquals(0, m.keySize());
-	}
-
-	/** Entry.toString 打印整条链 "(k:v:hash)-(k:v:hash)-..."，数链节点个数。 */
-	private static int countChain(String chain) {
-		return chain.split("\\)-\\(").length;
 	}
 }

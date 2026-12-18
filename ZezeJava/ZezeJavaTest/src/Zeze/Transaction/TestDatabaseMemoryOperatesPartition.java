@@ -6,7 +6,7 @@ import static java.util.Objects.requireNonNull;
 
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.DatabaseMemory;
+import harness.FastServerIds;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -43,8 +43,9 @@ public class TestDatabaseMemoryOperatesPartition {
 	@Test
 	public void testPartitionByDatabaseUrl() {
 		var key = newBb("zeze.Schemas.V4.0");
-		var dbA = newMemoryDb("mem_operates_partition_a");
-		var dbB = newMemoryDb("mem_operates_partition_b");
+		var dbA = newMemoryDb(FastServerIds.URL_MEM_OPERATES_PARTITION_A);
+		var dbB = newMemoryDb(FastServerIds.URL_MEM_OPERATES_PARTITION_B);
+		var sameUrl = newMemoryDb(FastServerIds.URL_MEM_OPERATES_PARTITION_A);
 		try {
 			// A 库首次保存（version=0 新记录，Memory 实现存原值并返回 0）。
 			var rcA = dbA.saveDataWithSameVersion(key, newBb("a1"), 0);
@@ -64,7 +65,7 @@ public class TestDatabaseMemoryOperatesPartition {
 			// 版本失配仍要被本分区检出（conflict 检测不被分区破坏）。
 			Assertions.assertFalse(dbA.saveDataWithSameVersion(key, newBb("a3"), 99).getValue());
 
-			var dvA = dbA.getDataWithVersion(key);
+			var dvA = sameUrl.getDataWithVersion(key);
 			var dvB = dbB.getDataWithVersion(key);
 			Assertions.assertNotNull(dvA);
 			Assertions.assertNotNull(dvB);
@@ -75,6 +76,7 @@ public class TestDatabaseMemoryOperatesPartition {
 		} finally {
 			dbA.close();
 			dbB.close();
+			sameUrl.close();
 			DatabaseMemory.clear();
 		}
 	}
@@ -82,7 +84,7 @@ public class TestDatabaseMemoryOperatesPartition {
 	@Test
 	public void testClearAlsoCleansOperatesData() {
 		var key = newBb("zeze.Schemas.V4.0");
-		var db = newMemoryDb("mem_operates_partition_clear");
+		var db = newMemoryDb(FastServerIds.URL_MEM_OPERATES_PARTITION_CLEAR);
 		try {
 			Assertions.assertTrue(db.saveDataWithSameVersion(key, newBb("x"), 0).getValue());
 			Assertions.assertNotNull(db.getDataWithVersion(key));

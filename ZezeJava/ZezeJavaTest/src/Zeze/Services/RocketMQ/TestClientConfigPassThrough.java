@@ -63,13 +63,7 @@ public class TestClientConfigPassThrough {
 	public void producerPassesThroughClientConfig() {
 		var p = new Producer(app, "testCcPassThrough", customizedConfig());
 		try {
-			var inner = p.getProducer();
-			assertEquals("NS1", inner.getNamespace(),
-					"namespace 丢弃=多租户形态下无报错的静默消息不可达（修复前不透传→null）");
-			assertEquals("t1", inner.getInstanceName(),
-					"instanceName 丢弃=同 JVM 同组多实例部署 clientId 冲突远离根因（修复前保持默认 DEFAULT）");
-			assertEquals("unitA", inner.getUnitName(), "unitName 同属路由/身份字段，须一并透传");
-			assertEquals("127.0.0.1:9876", inner.getNamesrvAddr(), "namesrvAddr 既有透传行为不回归");
+			assertConfig(p.getProducer());
 		} finally {
 			p.stop(); // stop 自带 tSent 反注册（成对收口）
 		}
@@ -79,7 +73,10 @@ public class TestClientConfigPassThrough {
 	@Test
 	public void consumerPassesThroughClientConfig() {
 		var c = new Consumer(app, "testCcPassThrough", customizedConfig());
-		var inner = c.getConsumer();
+		assertConfig(c.getConsumer());
+	}
+
+	private static void assertConfig(ClientConfig inner) {
 		assertEquals("NS1", inner.getNamespace(),
 				"namespace 丢弃=多租户形态下无报错的静默消息不可达（修复前不透传→null）");
 		assertEquals("t1", inner.getInstanceName(),

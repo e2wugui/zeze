@@ -27,18 +27,19 @@ public class TestLegacyLongKeyReadableRemovable {
 		try {
 			var table = (DatabaseMemory.TableMemory)db.openTable("LegacyKeyTable", 1);
 
-			// 通过底层批次种入 901 字节存量 key。表句柄的新写入口按 900 字节拒绝。
+			// 通过底层批次种入 903 字节存量 key。表句柄的新写入口按 900 字节拒绝。
 			var legacyKey = ByteBuffer.Allocate(901);
 			legacyKey.WriteBytes(new byte[901]);
+			org.junit.jupiter.api.Assertions.assertEquals(903, legacyKey.size()); // 含2字节长度头
 			var legacyValue = new byte[]{7, 7, 7};
 			try (var txn = (DatabaseMemory.MemTrans)db.beginTransaction()) {
 				txn.replace(table.getName(), legacyKey, ByteBuffer.Wrap(legacyValue));
 				txn.commit();
 			}
 
-			// 存量读：必须可读（修复前：901 > 900 抛异常）
+			// 存量读：必须可读（修复前：903 > 900 抛异常）
 			var found = table.find(legacyKey);
-			assertNotNull(found, "存量901字节key必须可读");
+			assertNotNull(found, "存量903字节key必须可读");
 			assertArrayEquals(legacyValue, found.Copy());
 
 			// 存量删：必须可删（业务清理/迁移的必要路径）

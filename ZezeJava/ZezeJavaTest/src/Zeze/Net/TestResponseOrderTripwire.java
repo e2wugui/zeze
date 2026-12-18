@@ -59,13 +59,14 @@ public class TestResponseOrderTripwire {
 		Task.tryInitThreadPool();
 		var netty = new Netty(1);
 		var server = new TestServer();
+		var attempt = new java.util.concurrent.CompletableFuture<io.netty.channel.ChannelFuture>();
 		server.addHandler("/slow", 8192, TransactionLevel.None, DispatchMode.Normal, HttpExchange::detach);
 		server.addHandler("/rogue", 8192, TransactionLevel.None, DispatchMode.Normal, x -> {
 			// 模拟未来代码绕过"响应写唯一入口"直写ctx（FND8-46的304/416与/metrics同型）
 			var res = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK,
 					Unpooled.copiedBuffer("rogue-body", StandardCharsets.UTF_8));
 			res.headers().set(HttpHeaderNames.CONTENT_LENGTH, 10);
-			x.context().writeAndFlush(res);
+			attempt.complete(x.context().writeAndFlush(res));
 		});
 		try {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
@@ -77,6 +78,10 @@ public class TestResponseOrderTripwire {
 				os.flush();
 
 				await("both exchanges created", 10_000, () -> server.created.size() >= 2);
+
+				var write = attempt.get(10, java.util.concurrent.TimeUnit.SECONDS);
+				Assertions.assertTrue(write.await(10, java.util.concurrent.TimeUnit.SECONDS));
+				Assertions.assertInstanceOf(IllegalStateException.class, write.cause());
 
 				// tripwire拒绝→exceptionCaught→关连接：客户端读到EOF，且任何字节里不得有rogue-body
 				InputStream is = sock.getInputStream();

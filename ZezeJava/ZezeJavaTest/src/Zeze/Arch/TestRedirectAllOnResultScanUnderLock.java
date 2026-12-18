@@ -48,7 +48,7 @@ public class TestRedirectAllOnResultScanUnderLock {
 		Assertions.assertEquals(1, ctx.getAllResults().size(), "测试前提：已有一个结果");
 
 		var lockHeldInCallback = new AtomicBoolean(true);
-		var writerFinishedDuringCallback = new AtomicBoolean(false);
+		var writerBlocked = new AtomicBoolean(false);
 		var writerRan = new AtomicBoolean(false);
 		var lateWriter = new Thread(() -> {
 			processHashes(ctx, 1);
@@ -64,15 +64,22 @@ public class TestRedirectAllOnResultScanUnderLock {
 			lockHeldInCallback.set(ctx.isLockHeldByCurrentThread());
 			// 并发生产者：回调持ctx锁期间必须被挡在锁外
 			lateWriter.start();
-			var deadline = System.currentTimeMillis() + 300;
-			while (!writerRan.get() && System.currentTimeMillis() < deadline)
-				Thread.sleep(10);
-			writerFinishedDuringCallback.set(writerRan.get());
+			// 见证写线程确实在等待当前回调持有的锁，避免尚未调度就判定互斥。
+			var threads = java.lang.management.ManagementFactory.getThreadMXBean();
+			long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+			while (lateWriter.isAlive() && System.nanoTime() < deadline) {
+				var info = threads.getThreadInfo(lateWriter.threadId());
+				if (info != null && info.getLockOwnerId() == Thread.currentThread().threadId()) {
+					writerBlocked.set(true);
+					break;
+				}
+				Thread.sleep(1);
+			}
 		});
 
 		Assertions.assertTrue(lockHeldInCallback.get(),
 				"迟注册扫描路径的回调必须在ctx锁内执行（A3-F2：锁外执行与生产者路径并发同一回调）");
-		Assertions.assertFalse(writerFinishedDuringCallback.get(),
+		Assertions.assertTrue(writerBlocked.get(),
 				"回调持锁期间并发的processResult必须被互斥阻塞（未加锁修复前它可立即完成写入）");
 		lateWriter.join(10_000);
 		Assertions.assertTrue(writerRan.get(), "回调返回释放锁后生产者必须能继续");

@@ -27,9 +27,6 @@ import org.junit.jupiter.api.Test;
 public class TestHttpSessionLazyInit {
 	private static final String Path = "/testLazyCookieSession";
 
-	private static volatile boolean inEventLoopWhenCalled;
-	private static volatile boolean inTransactionWhenCalled;
-
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
@@ -38,15 +35,29 @@ public class TestHttpSessionLazyInit {
 		// Normal派发(默认):handler在oneByOne队列的池线程事务里执行
 		requireNonNull(app.HttpServer).addHandler(Path, 8192, TransactionLevel.Serializable, DispatchMode.Normal,
 				TestHttpSessionLazyInit::onRequest);
+		app.getHttpServer().addHandler(Path + "/unused", 8192, TransactionLevel.Serializable, DispatchMode.Normal,
+				TestHttpSessionLazyInit::onRequest);
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void removeRoutes() {
+		var server = App.getInstance().getHttpServer();
+		server.removeHandler(Path);
+		server.removeHandler(Path + "/unused");
 	}
 
 	private static void onRequest(HttpExchange x) throws Exception {
-		inEventLoopWhenCalled = x.channel().eventLoop().inEventLoop();
-		inTransactionWhenCalled = Transaction.getCurrent() != null;
+		if (x.path().equals(Path + "/unused")) {
+			x.sendPlainText(HttpResponseStatus.OK, "unused");
+			return;
+		}
+		Assertions.assertFalse(x.channel().eventLoop().inEventLoop());
+		var transaction = Transaction.getCurrent();
+		Assertions.assertNotNull(transaction);
 		var cs = x.getCookieSession(); // lazy初始化:应发生在当前(池)线程的当前事务内
 		Assertions.assertFalse(x.channel().eventLoop().inEventLoop(),
 				"session init must not run on the channel EventLoop");
-		Assertions.assertNotNull(Transaction.getCurrent(), "session init should join the caller transaction");
+		Assertions.assertSame(transaction, Transaction.getCurrent(), "session init should join the caller transaction");
 		var old = requireNonNull(cs).getProperty("count");
 		var count = old == null ? 0 : Integer.parseInt(old);
 		cs.setProperty("count", String.valueOf(count + 1));
@@ -55,29 +66,15 @@ public class TestHttpSessionLazyInit {
 
 	@Test
 	public void testLazyCookieSession() throws Exception {
-		var uri = URI.create("http://127.0.0.1:10000" + Path);
-
-		// 第一次请求:无Cookie,创建会话并Set-Cookie,计数返回0
-		var res1 = HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri).GET().build(),
-				HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res1.statusCode());
-		Assertions.assertEquals("0", res1.body());
-		var setCookie = res1.headers().firstValue("set-cookie").orElse(null);
-		Assertions.assertNotNull(setCookie, "首次请求必须Set-Cookie");
-		Assertions.assertTrue(setCookie.startsWith("ZEZESESSIONID="), "set-cookie=" + setCookie);
-		var sessionId = setCookie.substring("ZEZESESSIONID=".length()).split(";", 2)[0];
-
-		// 第二次请求:带回Cookie,同会话计数累积(属性跨请求持久),未过期不再Set-Cookie
-		var res2 = HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri)
-				.header("Cookie", "ZEZESESSIONID=" + sessionId).GET().build(),
-				HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res2.statusCode());
-		Assertions.assertEquals("1", res2.body());
-		Assertions.assertTrue(res2.headers().firstValue("set-cookie").isEmpty(), "未过期不应重复Set-Cookie");
-
-		// 两次请求的handler均派发到池线程的事务内执行、session初始化未在EventLoop上
-		// （onRequest 内已逐项断言，这里在请求完成后汇总兜底——静态标志需请求后才有值）
-		Assertions.assertFalse(inEventLoopWhenCalled, "handler must be dispatched off the EventLoop (Normal mode)");
-		Assertions.assertTrue(inTransactionWhenCalled, "handler must run inside a transaction (Serializable)");
+		var server = App.getInstance().getHttpServer();
+		var uri = URI.create("http://127.0.0.1:" + server.getPort() + Path + "/unused");
+		try (var client = HttpClient.newHttpClient()) {
+			var request = HttpRequest.newBuilder(uri).timeout(java.time.Duration.ofSeconds(10)).build();
+			var unused = client.send(request, HttpResponse.BodyHandlers.ofString());
+			Assertions.assertEquals(200, unused.statusCode());
+			Assertions.assertEquals("unused", unused.body());
+			Assertions.assertTrue(unused.headers().allValues("set-cookie").isEmpty());
+		}
+		TestHttpSessionCookie.assertSessionRoundTrip(Path);
 	}
 }

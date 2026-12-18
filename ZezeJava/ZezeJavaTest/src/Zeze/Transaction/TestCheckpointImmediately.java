@@ -55,8 +55,10 @@ public class TestCheckpointImmediately {
 		app.start();
 	}
 
-	private void stopApp() throws Exception {
-		requireNonNull(app).stop();
+	@org.junit.jupiter.api.AfterEach
+	void stopApp() throws Exception {
+		if (app != null)
+			app.stop();
 		app = null;
 		table = null;
 	}
@@ -89,6 +91,7 @@ public class TestCheckpointImmediately {
 			return 0L;
 		}));
 		Assertions.assertEquals(100, readValue());
+		Assertions.assertEquals(100, requireNonNull(requireNonNull(table).selectFromDatabase(KEY)).getLong2());
 		stopApp();
 
 		// phase 2: 重启后数据仍在（只能来自后台库），in-place 修改后重启
@@ -98,6 +101,7 @@ public class TestCheckpointImmediately {
 			requireNonNull(table).getOrAdd(KEY).setLong2(200);
 			return 0L;
 		}));
+		Assertions.assertEquals(200, requireNonNull(requireNonNull(table).selectFromDatabase(KEY)).getLong2());
 		stopApp();
 
 		// phase 3: 重启后读到修改值，删除后重启
@@ -107,6 +111,7 @@ public class TestCheckpointImmediately {
 			requireNonNull(table).remove(KEY);
 			return 0L;
 		}));
+		Assertions.assertNull(requireNonNull(table).selectFromDatabase(KEY));
 		stopApp();
 
 		// phase 4: 重启后记录不存在

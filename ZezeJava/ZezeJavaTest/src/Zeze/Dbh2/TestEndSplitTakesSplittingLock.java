@@ -1,10 +1,13 @@
 package Zeze.Dbh2;
 
 import harness.Extra;
-import java.io.File;
+import java.nio.file.Path;
+import java.nio.file.Files;
+import org.junit.jupiter.api.io.TempDir;
 import java.lang.reflect.Field;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.Master.EndMove;
 import Zeze.Builtin.Dbh2.Master.EndSplit;
@@ -13,7 +16,6 @@ import Zeze.Dbh2.Master.Master;
 import Zeze.Dbh2.Master.MasterDatabase;
 import Zeze.Dbh2.Master.MasterTable;
 import Zeze.Net.Binary;
-import Zeze.Raft.LogSequence;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -54,38 +56,27 @@ public class TestEndSplitTakesSplittingLock {
 		return (ConcurrentHashMap<String, MasterTable.Data>)field.get(db);
 	}
 
-	// 调用方（当前线程）已持有splitting锁：call在另一线程执行，若不取splitting锁
-	// 则立即完成（done=true，红灯）。
 	private static void assertBlocksOnSplittingLock(MasterTable.Data splitting, Runnable call) throws Exception {
-		var done = new AtomicBoolean(false);
-		var error = new AtomicBoolean(false);
-		var thread = Thread.ofPlatform().start(() -> {
-			try {
-				call.run();
-			} catch (Throwable e) {
-				error.set(true);
-			}
-			done.set(true);
-		});
+		var task = new FutureTask<Void>(call, null);
+		var thread = Thread.ofPlatform().unstarted(task);
+		boolean queued;
+		splitting.lock();
 		try {
-			//noinspection BusyWait
-			for (int i = 0; i < 30 && !done.get(); ++i)
-				Thread.sleep(10); // 等待线程进入endSplit/endMove
-			Assertions.assertFalse(done.get(), "end call must block while splitting lock is held");
+			thread.start();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (!(queued = splitting.hasQueuedThread(thread)) && !task.isDone() && System.nanoTime() < deadline)
+				java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
 		} finally {
-			splitting.unlock(); // 锁由调用方线程获取，必须由本线程释放
+			splitting.unlock();
 		}
-		thread.join(10_000);
-		Assertions.assertTrue(done.get());
-		Assertions.assertFalse(error.get(), "end call must complete without error after lock released");
+		task.get(10, TimeUnit.SECONDS);
+		Assertions.assertTrue(queued, "end call must wait on the splitting lock");
 	}
 
 	@Test
-	public void testEndSplitWaitsSplittingLock() throws Exception {
-		var home = "testEndSplit";
-		LogSequence.deleteDirectory(new File(home));
-		new File(home, "db1").mkdirs();
-		var master = new Master(home, new Config());
+	public void testEndSplitWaitsSplittingLock(@TempDir Path home) throws Exception {
+		Files.createDirectory(home.resolve("db1"));
+		var master = new Master(home.toString(), new Config());
 		try {
 			var db = getDatabase(master);
 			db.getTables().put("t1", new MasterTable.Data());
@@ -95,7 +86,6 @@ public class TestEndSplitTakesSplittingLock {
 			r.Argument.setFrom(newBucketMeta());
 			r.Argument.setTo(newBucketMeta());
 
-			splitting.lock();
 			assertBlocksOnSplittingLock(splitting, () -> {
 				try {
 					Assertions.assertEquals(master.errorCode(Master.eSplittingBucketNotFound), db.endSplit(r));
@@ -105,16 +95,13 @@ public class TestEndSplitTakesSplittingLock {
 			});
 		} finally {
 			master.close();
-			LogSequence.deleteDirectory(new File(home));
 		}
 	}
 
 	@Test
-	public void testEndMoveWaitsSplittingLock() throws Exception {
-		var home = "testEndSplitEndMove";
-		LogSequence.deleteDirectory(new File(home));
-		new File(home, "db1").mkdirs();
-		var master = new Master(home, new Config());
+	public void testEndMoveWaitsSplittingLock(@TempDir Path home) throws Exception {
+		Files.createDirectory(home.resolve("db1"));
+		var master = new Master(home.toString(), new Config());
 		try {
 			var db = getDatabase(master);
 			db.getTables().put("t1", new MasterTable.Data());
@@ -123,7 +110,6 @@ public class TestEndSplitTakesSplittingLock {
 			var r = new EndMove();
 			r.Argument.setTo(newBucketMeta());
 
-			splitting.lock();
 			assertBlocksOnSplittingLock(splitting, () -> {
 				try {
 					Assertions.assertEquals(master.errorCode(Master.eSplittingBucketNotFound), db.endMove(r));
@@ -133,7 +119,6 @@ public class TestEndSplitTakesSplittingLock {
 			});
 		} finally {
 			master.close();
-			LogSequence.deleteDirectory(new File(home));
 		}
 	}
 }

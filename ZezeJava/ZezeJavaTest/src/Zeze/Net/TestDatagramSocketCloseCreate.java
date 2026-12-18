@@ -5,7 +5,8 @@ import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.DatagramSession;
 import Zeze.Net.Service;
@@ -74,34 +75,27 @@ public class TestDatagramSocketCloseCreate {
 				final var tokenId = 1000 + round;
 				var socket = service.bindUdp(new InetSocketAddress(0));
 				var barrier = new CountDownLatch(1);
-				var created = new AtomicReference<@Nullable DatagramSession>();
-				var failure = new AtomicReference<@Nullable IllegalStateException>();
-				var creator = new Thread(() -> {
-					try {
-						barrier.await();
-						created.set(socket.createSession(
-								new InetSocketAddress("127.0.0.1", 1), tokenId, null,
-								ReplayAttackPolicy.AllowDisorder));
-					} catch (IllegalStateException e) {
-						failure.set(e); // close先置终态：合法拒绝
-					} catch (InterruptedException ignored) {
-					}
-				}, "dgram-close-creator");
+				var create = new FutureTask<>(() -> {
+					Assertions.assertTrue(barrier.await(10, TimeUnit.SECONDS));
+					return socket.createSession(new InetSocketAddress("127.0.0.1", 1), tokenId, null,
+							ReplayAttackPolicy.AllowDisorder);
+				});
+				var creator = new Thread(create, "dgram-close-creator");
 				creator.start();
 				barrier.countDown();
 				socket.close(); // 与createSession真并发
 				creator.join(10_000);
 				Assertions.assertFalse(creator.isAlive());
 
-				var session = created.get();
-				if (session != null) {
-					// 建立成功（快照可见）：必须被close级联关闭，OnSocketClose恰好触发一次
-					Assertions.assertTrue(session.isClosed(), "round=" + round + "：建立的会话必须被级联关闭");
-					Assertions.assertTrue(service.closedSessions.contains(session),
-							"round=" + round + "：会话的OnSocketClose必须触发");
-					Assertions.assertFalse(socket.containsSession(session), "round=" + round + "：tokens须自清");
-				} else {
-					Assertions.assertNotNull(failure.get(), "round=" + round + "：未建立必须因终态被拒（ISE）");
+				try {
+					var session = create.get();
+					Assertions.assertNotNull(session, "round=" + round);
+					Assertions.assertTrue(session.isClosed(), "round=" + round);
+					Assertions.assertEquals(List.of(session), service.closedSessions, "round=" + round);
+					Assertions.assertFalse(socket.containsSession(session), "round=" + round);
+				} catch (java.util.concurrent.ExecutionException e) {
+					Assertions.assertInstanceOf(IllegalStateException.class, e.getCause(), "round=" + round);
+					Assertions.assertTrue(service.closedSessions.isEmpty());
 				}
 				service.closedSessions.clear();
 			}

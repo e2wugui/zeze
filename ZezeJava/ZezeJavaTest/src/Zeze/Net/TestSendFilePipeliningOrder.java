@@ -25,6 +25,8 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 
 /**
  * FND8-46回归：sendFile的304/416早退分支曾context.writeAndFlush直写，绕过per-channel
@@ -35,6 +37,19 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestSendFilePipeliningOrder {
+	private static Netty netty;
+
+	@BeforeAll
+	static void startEventLoop() {
+		Task.tryInitThreadPool();
+		netty = new Netty(1);
+	}
+
+	@AfterAll
+	static void stopEventLoop() {
+		if (netty != null)
+			netty.close();
+	}
 
 	public static final class TestServer extends HttpServer {
 		public final ConcurrentLinkedQueue<HttpExchange> created = new ConcurrentLinkedQueue<>();
@@ -81,15 +96,10 @@ public class TestSendFilePipeliningOrder {
 		return i;
 	}
 
-	private static void deleteRecursively(Path dir) {
+	private static void deleteRecursively(Path dir) throws java.io.IOException {
 		try (var walk = Files.walk(dir)) {
-			walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-				try {
-					Files.delete(p);
-				} catch (Exception ignored) {
-				}
-			});
-		} catch (Exception ignored) {
+			for (var path : walk.sorted(Comparator.reverseOrder()).toList())
+				Files.delete(path);
 		}
 	}
 
@@ -97,8 +107,6 @@ public class TestSendFilePipeliningOrder {
 	// 文件分支的exchange已close（写已提交）后，前序请求才补发响应——304/416必须按请求序在其后。
 	private static void assertFileEarlyExitOrdered(Function<Path, String> fileRequestHeaders,
 												   String earlyExitMarker) throws Exception {
-		Task.tryInitThreadPool();
-		var netty = new Netty(1);
 		var server = new TestServer();
 		var slowArrived = new CompletableFuture<HttpExchange>();
 		var dir = Files.createTempDirectory("sendfile-pipelining");
@@ -137,7 +145,6 @@ public class TestSendFilePipeliningOrder {
 			}
 		} finally {
 			server.close();
-			netty.close();
 			deleteRecursively(dir);
 		}
 	}
@@ -170,8 +177,6 @@ public class TestSendFilePipeliningOrder {
 	// （prometheus exporter-common为主工程compileOnly、测试运行时不可用，故不经addHttpHandler注册。）
 	@Test
 	public void testMetricsOrderedInPipeline() throws Exception {
-		Task.tryInitThreadPool();
-		var netty = new Netty(1);
 		var server = new TestServer();
 		var slowArrived = new CompletableFuture<HttpExchange>();
 		server.addHandler("/slow", 8192, TransactionLevel.None, DispatchMode.Normal, x -> {
@@ -214,7 +219,6 @@ public class TestSendFilePipeliningOrder {
 			}
 		} finally {
 			server.close();
-			netty.close();
 		}
 	}
 }

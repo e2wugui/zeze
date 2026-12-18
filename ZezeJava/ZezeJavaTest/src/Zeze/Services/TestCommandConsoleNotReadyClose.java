@@ -3,7 +3,8 @@ package Zeze.Services;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.TcpSocket;
@@ -28,7 +29,7 @@ public class TestCommandConsoleNotReadyClose {
 
 	/** 捕获OnSocketClose原因的CommandConsoleService。 */
 	private static final class CloseReasonService extends CommandConsoleService {
-		final AtomicReference<@Nullable Throwable> closeReason = new AtomicReference<>();
+		final CompletableFuture<@Nullable Throwable> closeReason = new CompletableFuture<>();
 
 		CloseReasonService(String name, Config config) {
 			super(name, config);
@@ -36,7 +37,7 @@ public class TestCommandConsoleNotReadyClose {
 
 		@Override
 		public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
-			closeReason.compareAndSet(null, e);
+			closeReason.complete(e);
 			super.OnSocketClose(so, e);
 		}
 	}
@@ -60,15 +61,7 @@ public class TestCommandConsoleNotReadyClose {
 						"未就绪控制台必须拒收并断开，而不是静默吞输入");
 			}
 			// 关闭原因必须是明确的服务端异常（IllegalStateException），不是静默/协议错误
-			var deadline = System.currentTimeMillis() + 10_000;
-			while (server.closeReason.get() == null) {
-				if (System.currentTimeMillis() > deadline)
-					Assertions.fail("timeout waiting for server OnSocketClose");
-				//noinspection BusyWait
-				Thread.sleep(1);
-			}
-			Assertions.assertInstanceOf(IllegalStateException.class, server.closeReason.get(),
-					() -> "关闭原因应为IllegalStateException，实际: " + server.closeReason.get());
+			Assertions.assertInstanceOf(IllegalStateException.class, server.closeReason.get(10, TimeUnit.SECONDS));
 		} finally {
 			server.stop();
 		}

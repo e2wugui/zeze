@@ -29,8 +29,7 @@ import org.junit.jupiter.api.Test;
  * rpc不绑定连接，SendResultCode对null sender只记warn日志；结果码经resultCode字段观察。
  * 可见性契约：Rpc.sendResultCode的CAS置位（sendResultDone）先于resultCode写入——这是
  * 产品侧有意序（只有CAS赢家写字段，输家不得污染赢家在途encode），故见位后首读resultCode
- * 可能是陈旧0（2026-10-09批r5实证：-1应答被读成裸0假红）；awaitResult对非0读值做
- * 有界重读收敛，期望0的断言与陈旧0同值不受影响。
+ * 可能是陈旧0。应答返回后用Future把结果传给测试线程。
  */
 @Fast
 public class TestThreadingRWLockDowngrade {
@@ -51,35 +50,24 @@ public class TestThreadingRWLockDowngrade {
 		server.close();
 	}
 
-	private static ReadWriteLockOperate rwOp(BGlobalThreadId id, String name, int opType, int timeoutMs) {
-		var r = new ReadWriteLockOperate();
+	private static ObservedOperation rwOp(BGlobalThreadId id, String name, int opType, int timeoutMs) {
+		var r = new ObservedOperation();
 		r.Argument.setLockName(new BLockName(id, name));
 		r.Argument.setOperateType(opType);
 		r.Argument.setTimeoutMs(timeoutMs);
 		return r;
 	}
 
-	/**
-	 * 等SimulateThread异步执行完动作并应答。sendResultDone的CAS仲裁先于resultCode写入
-	 * （Rpc.sendResultCode有意序，见类注释），见位后首读可能是陈旧0——非0读值重读收敛
-	 * （写侧两store相邻，一旦调度恢复即落值；100ms窗远大于满载调度抖动）；读稳定0即接受
-	 * （期望0的断言与陈旧0同值，无假绿放大：真非0应答被读成0的窗口=写侧相邻语句间的
-	 * 调度间隙，与修复前的假红窗口同宽，且本测试的0期望全部有后续行为断言兜底）。
-	 */
-	private static long awaitResult(ReadWriteLockOperate r) throws InterruptedException {
-		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-		while (!r.isSendResultDone()) {
-			if (System.nanoTime() > deadline)
-				throw new AssertionError("timeout waiting rwlock operate result: " + r.Argument.getOperateType());
-			Thread.sleep(10);
+	private static final class ObservedOperation extends ReadWriteLockOperate {
+		final java.util.concurrent.CompletableFuture<Long> response = new java.util.concurrent.CompletableFuture<>();
+
+		@Override
+		protected boolean sendResultCode(long code, Zeze.Net.Binary result) {
+			var sent = super.sendResultCode(code, result);
+			if (sent)
+				response.complete(getResultCode());
+			return sent;
 		}
-		var code = r.getResultCode();
-		var settle = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(100);
-		while (code == 0 && System.nanoTime() < settle) {
-			Thread.sleep(5);
-			code = r.getResultCode();
-		}
-		return code;
 	}
 
 	// 写→读降级后先exitWrite：writeHold清零时readHold仍=1，refs条目必须保留，
@@ -117,21 +105,23 @@ public class TestThreadingRWLockDowngrade {
 		Assertions.assertEquals(0L, awaitSend(rwOp(T2, name, Threading.eExitWrite, 0)));
 	}
 
-	private long awaitSend(ReadWriteLockOperate r) throws Exception {
+	private long awaitSend(ObservedOperation r) throws Exception {
 		server.ProcessReadWriteLockOperateRequest(r);
-		return awaitResult(r);
+		return r.response.get(5, TimeUnit.SECONDS);
 	}
 
 	// FND2-C1-3：permits<=0必须入队前校验直接应答-1（动作内release(负数)抛IllegalArgumentException
 	// 会被SimulateThread.run()吞掉且不补发结果码）。
 	@Test
 	public void test3_SemaphoreReleaseInvalidPermits() throws Exception {
-		var r = new SemaphoreRelease();
-		r.Argument.setLockName(new BLockName(T1, "UnitTest.Threading.SemRelease"));
-		r.Argument.setPermits(0);
-		server.ProcessSemaphoreReleaseRequest(r);
-		Assertions.assertTrue(r.isSendResultDone(), "permits<=0必须同步应答，不入队");
-		Assertions.assertEquals(ThreadingServer.ResultCodeInvalidArgument, r.getResultCode());
+		for (int permits : new int[]{0, -1, Integer.MIN_VALUE}) {
+			var r = new SemaphoreRelease();
+			r.Argument.setLockName(new BLockName(T1, "UnitTest.Threading.SemRelease"));
+			r.Argument.setPermits(permits);
+			server.ProcessSemaphoreReleaseRequest(r);
+			Assertions.assertTrue(r.isSendResultDone(), "permits<=0必须同步应答，不入队");
+			Assertions.assertEquals(ThreadingServer.ResultCodeInvalidArgument, r.getResultCode());
+		}
 	}
 
 	// FND6-21：enterWrite成功后exitRead（enter/exit模式不对称）——readLock().unlock()抛

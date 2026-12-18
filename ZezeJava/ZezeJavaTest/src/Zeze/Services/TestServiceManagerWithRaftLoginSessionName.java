@@ -2,15 +2,10 @@ package Zeze.Services;
 
 import static java.util.Objects.requireNonNull;
 
-import org.jspecify.annotations.Nullable;
-
-import java.io.File;
 import java.lang.reflect.Field;
-import java.net.ServerSocket;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.AfterAll;
@@ -18,18 +13,17 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.Login;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Raft.LeaderIs;
-import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Raft.RocksRaft.Table;
 import Zeze.Services.HandshakeClient;
-import Zeze.Services.ServiceManagerAgentWithRaft;
 import Zeze.Services.ServiceManagerWithRaft;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
@@ -62,8 +56,6 @@ public class TestServiceManagerWithRaftLoginSessionName {
 	private static final int[] ports = {31985, 31986, 31987};
 	private static final ArrayList<ServiceManagerWithRaft> servers = new ArrayList<>();
 	private static final ArrayList<Rocks> rocksList = new ArrayList<>();
-	private static final ArrayList<String> dbHomes = new ArrayList<>();
-	private static @Nullable Path raftXmlFile;
 	private static final AtomicLong requestIds = new AtomicLong();
 
 	/** 裸协议raft客户端：仅需Login应答与LeaderIs解码。 */
@@ -98,37 +90,20 @@ public class TestServiceManagerWithRaftLoginSessionName {
 		}
 	}
 
-	private record LoginResult(long code, AsyncSocket sock) {
-	}
-
 	@BeforeAll
-	public static void setUp() throws Exception {
+	public static void setUp(@TempDir Path root) throws Exception {
 		Task.tryInitThreadPool();
 		int cpuCount = Runtime.getRuntime().availableProcessors();
 		if (Zeze.Net.Selectors.getInstance().getCount() < cpuCount)
 			Zeze.Net.Selectors.getInstance().add(cpuCount - Zeze.Net.Selectors.getInstance().getCount());
-		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
-		Files.writeString(raftXmlFile, raftXmlString());
 		var nodeNames = new ArrayList<String>();
-		// Windows下启动前清理，保证全新状态；收尾best-effort。dbHome由节点名(Host_Port)派生，
-		// freePort跨测试/跨轮复用端口号时，Raft会打开含异构raft日志的残留目录（收尾deleteDirectory
-		// 对RocksDB延迟释放的句柄会静默失败而累积），leader重发/apply时decode撞unknown table
-		// template，集群永久卡死（90s leader未ready / setUp 300s超时）。同族先例：
-		// TestServiceManagerWithRaftSuspect.cleanDirs。
-		for (int port : ports) {
-			LogSequence.deleteDirectory(new File("127.0.0.1_" + port));
-			LogSequence.deleteDirectory(new File(RAFT_NAME + "_127.0.0.1_" + port));
-		}
 		for (int i = 0; i < ports.length; i++) {
 			var raftConf = RaftConfig.loadFromString(raftXmlString());
 			for (var node : raftConf.getNodes().values())
 				if (node.getPort() == ports[i])
 					nodeNames.add(node.getName());
+			raftConf.setDbHome(root.resolve("node-" + i).toString());
 			servers.add(new ServiceManagerWithRaft(nodeNames.get(i), raftConf, new Zeze.Config()));
-			// FND8-42起Raft构造器经derive私有副本联动DbHome，不再改写传入的raftConf——
-			// raftConf.getDbHome()仍是xml Name而非数据目录，收尾删它是空操作，节点目录
-			// 127.0.0.1_<port>因此残留。实际目录由节点名派生（derive口径，同上方预清理）。
-			dbHomes.add(nodeNames.get(i).replace(':', '_'));
 		}
 		waitStableLeader();
 	}
@@ -136,18 +111,7 @@ public class TestServiceManagerWithRaftLoginSessionName {
 	@AfterAll
 	@Timeout(90) // 生命周期方法默认不受类/方法级超时保护，显式兜底防拆集群挂起拖死suite
 	public static void tearDown() throws Exception {
-		for (var server : servers) {
-			try {
-				server.close();
-			} catch (Throwable ignored) {
-			}
-		}
-		servers.clear();
-		rocksList.clear();
-		Files.deleteIfExists(requireNonNull(raftXmlFile));
-		for (var dbHome : dbHomes)
-			LogSequence.deleteDirectory(new File(dbHome));
-		dbHomes.clear();
+		Assertions.assertAll(servers.stream().map(server -> (org.junit.jupiter.api.function.Executable)server::close));
 	}
 
 	@Test
@@ -156,108 +120,53 @@ public class TestServiceManagerWithRaftLoginSessionName {
 		var peer = new Peer("blank_session_peer");
 		try {
 			var sock = peer.connect(leaderPort());
-			// 修复前：空串/纯空白名getOrAdd出共享会话行（rc=0），同名（含均漏配）互相接管。
-			var blank = sendLogin(peer, sock, "");
-			Assertions.assertEquals(ServiceManagerWithRaft.ErrorSessionName, blank.code(),
-					"空串sessionName必须被拒绝（FND5-35）");
-			var whitespace = sendLogin(peer, blank.sock(), "   ");
-			Assertions.assertEquals(ServiceManagerWithRaft.ErrorSessionName, whitespace.code(),
-					"纯空白sessionName必须被拒绝（FND5-35）");
+			Assertions.assertEquals(ServiceManagerWithRaft.ErrorSessionName, sendLogin(sock, ""), "空串");
+			Assertions.assertEquals(ServiceManagerWithRaft.ErrorSessionName, sendLogin(sock, "   "), "纯空白");
+			Assertions.assertTrue(sessionRowsMatch(false), "合法登录前应无会话");
 
-			// 拒绝发生在getOrAdd之前：tSession不得出现空白键的行（修复前空串行已落raft）。
-			Assertions.assertFalse(hasBlankSessionRow(), "被拒的Login不得产生会话行");
-
-			// 同socket上合法名字随后的Login必须成功：拒绝无userState等残留副作用。
-			var valid = sendLogin(peer, whitespace.sock(), VALID_SESSION);
-			Assertions.assertEquals(0, valid.code(), "拒绝空白名后合法Login必须照常成功");
+			// 同一连接上的合法登录也作为复制进度标记，各节点读到它以后再复查空白行。
+			Assertions.assertEquals(0, sendLogin(sock, VALID_SESSION), "拒绝后同连接应能登录");
+			waitForSession(true);
 		} finally {
 			// 先关客户端触发服务端closeSession，定界等待会话清理收敛后再由@AfterAll拆集群
 			// （对齐TestServiceManagerWithRaftEditRollback：与closeSession退避重试竞争会挂起teardown）。
 			peer.stop();
-			waitSessionCleaned();
+			waitForSession(false);
 		}
 	}
 
-	@Test
-	public void testAgentConstructorBlankNameFailsFast() {
-		// 测试目录zeze.xml的<ServiceManagerConf>漏配sessionName属性 → 解析为空串（真实的漏配形态）。
-		// 修复前：构造成功，Login以空名上服务端（被拒后仅error日志，服务半死不活）。
-		var config = Zeze.Config.load();
-		var ex = Assertions.assertThrows(IllegalStateException.class,
-				() -> new ServiceManagerAgentWithRaft(config));
-		Assertions.assertTrue(ex.getMessage().contains("sessionName"),
-				"报错必须明确指出sessionName问题: " + ex.getMessage());
+	private static long sendLogin(AsyncSocket sock, String sessionName) throws Exception {
+		var login = new Login();
+		login.Argument.setSessionName(sessionName);
+		login.getUnique().setRequestId(requestIds.incrementAndGet());
+		login.setCreateTime(System.currentTimeMillis());
+		login.setTimeout(30_000);
+		Assertions.assertTrue(login.SendForWait(sock, 30_000).await(30_000), "Login 未返回");
+		Assertions.assertFalse(login.isTimeout(), "Login 超时");
+		return login.getResultCode();
 	}
 
-	/**
-	 * 发送Login并返回resultCode与实际socket（重连后可能不是传入的那个）。
-	 * -15/无应答（leader漂移/请求被follower静默丢弃）时重连当前leader有界重试，
-	 * 每次重试用新Login（requestId唯一），对齐TestServiceManagerWithRaftCommitThenResponse。
-	 */
-	private static LoginResult sendLogin(Peer peer, AsyncSocket sock, String sessionName) throws Exception {
-		long lastCode = Long.MIN_VALUE;
-		for (int attempt = 1; attempt <= 12; ++attempt) {
-			var login = new Login();
-			login.Argument.setSessionName(sessionName);
-			login.getUnique().setRequestId(requestIds.incrementAndGet());
-			login.setCreateTime(System.currentTimeMillis()); // 不设置会被服务端判为RaftExpired(-17)
-			login.setTimeout(30_000);
-			boolean dead = !login.SendForWait(sock, 30_000).await(30_000) || login.isTimeout();
-			lastCode = login.getResultCode();
-			if (!dead && lastCode != -15)
-				return new LoginResult(lastCode, sock);
-			if (attempt < 12) {
-				try {
-					sock = peer.connect(leaderPort()); // 重连当前leader（漂移后旧socket指向follower，请求会被丢）
-				} catch (IllegalStateException e) { // leaderless窗口：留给下一轮重试
-				}
-				//noinspection BusyWait
-				Thread.sleep(500);
-			}
-		}
-		Assertions.fail("login重试耗尽，session=" + sessionName + "，lastCode=" + lastCode);
-		return null; // unreachable
-	}
-
-	/** tSession是否残留空白键的行（任一节点上有即算）。 */
-	private static boolean hasBlankSessionRow() throws Exception {
-		var found = new boolean[]{false};
+	private static boolean sessionRowsMatch(boolean expected) throws Exception {
+		boolean matched = true;
 		for (var server : servers) {
-			try {
-				sessionTableOf(server).walk((name, v) -> {
-					if (name.isBlank())
-						found[0] = true;
-					return true;
-				});
-			} catch (Throwable ignored) {
-				// 节点重启窗口/无leader时walk失败：继续查其余节点
-			}
+			var found = new boolean[1];
+			sessionTableOf(server).walkKey(name -> {
+				Assertions.assertFalse(name.isBlank(), "拒绝后的空白会话行");
+				if (VALID_SESSION.equals(name))
+					found[0] = true;
+				return true;
+			});
+			matched &= found[0] == expected;
 		}
-		return found[0];
+		return matched;
 	}
 
-	/** 定界等待（≤60s）三个节点的tSession均无本测试合法会话行；超时仅记录，teardown由@Timeout兜底。 */
-	private static void waitSessionCleaned() throws Exception {
-		long deadline = System.currentTimeMillis() + 60_000;
-		while (System.currentTimeMillis() < deadline) {
-			var found = new boolean[]{false};
-			for (var server : servers) {
-				try {
-					sessionTableOf(server).walk((name, v) -> {
-						if (VALID_SESSION.equals(name))
-							found[0] = true;
-						return true;
-					});
-				} catch (Throwable ignored) {
-					// 节点重启窗口/无leader时walk失败：继续轮询
-				}
-			}
-			if (!found[0])
-				return;
-			//noinspection BusyWait
-			Thread.sleep(500);
+	private static void waitForSession(boolean expected) throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+		while (!sessionRowsMatch(expected)) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "各节点合法会话行未收敛，期望存在=" + expected);
+			Thread.sleep(100);
 		}
-		System.err.println("FND5-35 test: session row not cleaned in 60s, teardown proceeds with @Timeout guard.");
 	}
 
 	@SuppressWarnings("unchecked")

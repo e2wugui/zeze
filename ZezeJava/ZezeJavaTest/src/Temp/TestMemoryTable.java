@@ -6,22 +6,42 @@ import java.util.ArrayList;
 import Zeze.Transaction.TableX;
 import Zeze.Util.OutInt;
 import Zeze.Util.TaskSpec;
-import demo.App;
+import Zeze.Application;
+import Zeze.Config;
+import demo.Module1.tMemorySize;
+import harness.ForkedJvm;
 import demo.Bean1;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+@ForkedJvm(maxHeapMb = 256)
 public class TestMemoryTable {
 	@Test
 	public void test() throws Exception {
-		App.Instance.Start();
-		Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().getTableConf().setCacheCapacity(1);
-		App.Instance.demo_Module1.tMemorySize().getTableConf().setCacheFactor(1);
-
-		test(false, false);
-		test(false, true);
-		test(true, false);
-		test(true, true);
+		var config = new Config();
+		config.setServiceManager("disable");
+		config.setTakeoverMode("off");
+		config.setServerId(1); // 子 JVM 使用单独工作目录
+		var conf = new Config.TableConf();
+		conf.setCacheCapacity(1);
+		conf.setCacheFactor(1);
+		config.setDefaultTableConf(conf);
+		var db = new Config.DatabaseConf();
+		db.setDatabaseType(Config.DbType.Memory);
+		db.setDatabaseUrl("memory_table_pressure");
+		config.getDatabaseConfMap().put("", db);
+		var app = new Application("MemoryTable", config);
+		try {
+			var table = new tMemorySize();
+			app.setSchemas(new demo.Schemas());
+			app.addTable("", table);
+			app.start();
+			for (boolean before : new boolean[]{false, true})
+				for (boolean after : new boolean[]{false, true})
+					checkTable(app, table, before, after);
+		} finally {
+			app.stop();
+		}
 	}
 
 	private static void callNewLruHot(TableX<?, ?> table) throws ReflectiveOperationException {
@@ -31,108 +51,98 @@ public class TestMemoryTable {
 		method.invoke(tableCache);
 	}
 
-	public static void test(boolean checkpoint1, boolean checkpoint2) throws Exception {
+	private static void checkTable(Application app, tMemorySize table, boolean checkpoint1, boolean checkpoint2) throws Exception {
 		var ref = new SoftReference<>(new OutInt(1234));
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Assertions.assertNull(Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().get(123L));
-			Assertions.assertNull(App.Instance.demo_Module1.tMemorySize().get(456L));
-//			System.out.println(App.Instance.demo_Module1.getTable5().get(123L));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			Assertions.assertNull(table.get(123L));
+			Assertions.assertNull(table.get(456L));
 			return 0L;
-		}, "get0")).call();
+		}, "get0")).call());
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().put(123L, new Bean1(1));
-			App.Instance.demo_Module1.tMemorySize().put(456L, new Bean1(2));
-//			App.Instance.demo_Module1.getTable5().put(123L, new BValue(1));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			table.put(123L, new Bean1(1));
+			table.put(456L, new Bean1(2));
 			return 0L;
-		}, "put")).call();
+		}, "put")).call());
 
-		Assertions.assertEquals(2, Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().getCacheSize());
+		Assertions.assertEquals(2, table.getCacheSize());
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Assertions.assertNotNull(Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().get(123L));
-			Assertions.assertNotNull(App.Instance.demo_Module1.tMemorySize().get(456L));
-//			System.out.println(App.Instance.demo_Module1.getTable5().get(123L));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			Assertions.assertEquals(1, Objects.requireNonNull(table.get(123L)).getV1());
+			Assertions.assertEquals(2, Objects.requireNonNull(table.get(456L)).getV1());
 			return 0L;
-		}, "get1")).call();
+		}, "get1")).call());
 
 		if (checkpoint1)
-			App.Instance.getZeze().checkpointRun();
+			app.checkpointRun();
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Assertions.assertNotNull(Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().get(123L));
-			Assertions.assertNotNull(App.Instance.demo_Module1.tMemorySize().get(456L));
-//			System.out.println(App.Instance.demo_Module1.getTable5().get(123L));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			Assertions.assertEquals(1, Objects.requireNonNull(table.get(123L)).getV1());
+			Assertions.assertEquals(2, Objects.requireNonNull(table.get(456L)).getV1());
 			return 0L;
-		}, "get2")).call();
+		}, "get2")).call());
 
-		callNewLruHot(App.Instance.demo_Module1.tMemorySize());
-		Objects.requireNonNull(App.Instance.demo_Module1.tMemorySize().getCache()).cleanNow();
-		//Thread.sleep(12000); // wait cache clean
+		callNewLruHot(table);
+		Objects.requireNonNull(table.getCache()).cleanNow();
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Assertions.assertNotNull(Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().get(123L));
-			Assertions.assertNotNull(App.Instance.demo_Module1.tMemorySize().get(456L));
-//			System.out.println(App.Instance.demo_Module1.getTable5().get(123L));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			Assertions.assertEquals(1, Objects.requireNonNull(table.get(123L)).getV1());
+			Assertions.assertEquals(2, Objects.requireNonNull(table.get(456L)).getV1());
 			return 0L;
-		}, "get3")).call();
+		}, "get3")).call());
 
+		// 在限堆子进程内逐步施压，软引用清空即停止，不以抛出 OOM 为成功条件。
+		var pressure = new ArrayList<byte[]>();
 		try {
-			//noinspection MismatchedQueryAndUpdateOfCollection
-			var objs = new ArrayList<long[]>();
-			for (; ; )
-				objs.add(new long[2_000_000_000]);
-		} catch (OutOfMemoryError err) {
-			System.out.println("OutOfMemoryError");
+			while (!ref.refersTo(null))
+				pressure.add(new byte[256 * 1024]);
+		} catch (OutOfMemoryError exhausted) {
+			if (!ref.refersTo(null))
+				throw exhausted;
+		} finally {
+			pressure.clear();
 		}
-
 		Assertions.assertNull(ref.get());
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Assertions.assertNotNull(Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().get(123L));
-			Assertions.assertNotNull(App.Instance.demo_Module1.tMemorySize().get(456L));
-//			System.out.println(App.Instance.demo_Module1.getTable5().get(123L));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			Assertions.assertEquals(1, Objects.requireNonNull(table.get(123L)).getV1());
+			Assertions.assertEquals(2, Objects.requireNonNull(table.get(456L)).getV1());
 			return 0L;
-		}, "get4")).call();
+		}, "get4")).call());
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().remove(123L);
-			App.Instance.demo_Module1.tMemorySize().remove(456L);
-//			App.Instance.demo_Module1.getTable5().remove(123L);
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			table.remove(123L);
+			table.remove(456L);
 			return 0L;
-		}, "remove")).call();
+		}, "remove")).call());
 
-		Assertions.assertEquals(0, App.Instance.demo_Module1.tMemorySize().getCacheSize());
+		Assertions.assertEquals(0, table.getCacheSize());
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Assertions.assertNull(Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().get(123L));
-			Assertions.assertNull(App.Instance.demo_Module1.tMemorySize().get(456L));
-//			System.out.println(App.Instance.demo_Module1.getTable5().get(123L));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			Assertions.assertNull(table.get(123L));
+			Assertions.assertNull(table.get(456L));
 			return 0L;
-		}, "get5")).call();
+		}, "get5")).call());
 
 		if (checkpoint2)
-			App.Instance.getZeze().checkpointRun();
+			app.checkpointRun();
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Assertions.assertNull(Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().get(123L));
-			Assertions.assertNull(App.Instance.demo_Module1.tMemorySize().get(456L));
-//			System.out.println(App.Instance.demo_Module1.getTable5().get(123L));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			Assertions.assertNull(table.get(123L));
+			Assertions.assertNull(table.get(456L));
 			return 0L;
-		}, "get6")).call();
+		}, "get6")).call());
 
-		callNewLruHot(App.Instance.demo_Module1.tMemorySize());
-		Objects.requireNonNull(App.Instance.demo_Module1.tMemorySize().getCache()).cleanNow();
-		//Thread.sleep(12000); // wait cache clean
+		callNewLruHot(table);
+		Objects.requireNonNull(table.getCache()).cleanNow();
 
-		Assertions.assertEquals(0, App.Instance.demo_Module1.tMemorySize().getCacheSize());
+		Assertions.assertEquals(0, table.getCacheSize());
 
-		TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-			Assertions.assertNull(Objects.requireNonNull(App.Instance.demo_Module1).tMemorySize().get(123L));
-			Assertions.assertNull(App.Instance.demo_Module1.tMemorySize().get(456L));
-//			System.out.println(App.Instance.demo_Module1.getTable5().get(123L));
+		Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
+			Assertions.assertNull(table.get(123L));
+			Assertions.assertNull(table.get(456L));
 			return 0L;
-		}, "get7")).call();
+		}, "get7")).call());
 	}
 }

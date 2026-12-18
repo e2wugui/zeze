@@ -45,12 +45,13 @@ public class TestListenerCollectionFailureAfterApply {
 			assertTrue(child.waitFor(45, TimeUnit.SECONDS), "fatal save did not terminate the process");
 			var log = Files.readString(output);
 			assertTrue(log.contains("APPLIED_BEFORE_COLLECTION"), log);
+			assertTrue(log.indexOf("FATAL_SAVE_ENCODE") > log.indexOf("APPLIED_BEFORE_COLLECTION"), log);
 			assertFalse(log.contains("COMMIT_RETURNED"), log);
 			var expected = System.getProperty("os.name").startsWith("Windows") ? 543543 : 543543 & 255;
 			assertEquals(expected, child.exitValue(), log);
 		} finally {
 			if (child.isAlive())
-				child.destroyForcibly().waitFor();
+				assertTrue(child.destroyForcibly().waitFor(5, TimeUnit.SECONDS), "child still alive: " + output);
 		}
 	}
 
@@ -72,7 +73,7 @@ public class TestListenerCollectionFailureAfterApply {
 				var bb = ByteBuffer.Allocate(9);
 				bb.WriteLong(key);
 				return bb;
-			}, ByteBuffer::ReadLong, FailingBean::new, false, null, Long.class, FailingBean.class);
+			}, ByteBuffer::ReadLong, () -> new FailingBean(app), false, null, Long.class, FailingBean.class);
 			table.getChangeListenerMap().addListener((key, change) -> { });
 			var handle = MethodHandles.lookup().findVarHandle(FailingBean.class, "value", long.class);
 			app.newProcedure(() -> {
@@ -86,7 +87,22 @@ public class TestListenerCollectionFailureAfterApply {
 	}
 
 	private static final class FailingBean extends EmptyBean {
+		private final Application app;
 		private long value;
+
+		FailingBean(Application app) {
+			this.app = app;
+		}
+
+		@Override
+		public void encode(ByteBuffer bb) {
+			super.encode(bb);
+			// 只见证失败事务的脏记录进入致命保存，不声称 EmptyBean 持久化了 value。
+			if (app.isFatalStopping() && value == 10) {
+				System.out.println("FATAL_SAVE_ENCODE");
+				System.out.flush();
+			}
+		}
 
 		@Override
 		public LogBean createLogBean(@Nullable TransactionLog finalLog) {

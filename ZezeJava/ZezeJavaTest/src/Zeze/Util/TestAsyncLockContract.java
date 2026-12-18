@@ -79,9 +79,10 @@ public class TestAsyncLockContract {
 			var overlap = new AtomicBoolean();
 			var start = new CountDownLatch(1);
 			var finished = new CountDownLatch(seen.length());
+			var submitted = new java.util.concurrent.Future<?>[4];
 			for (int p = 0; p < 4; p++) {
 				int base = p * perProducer;
-				producers.submit(() -> {
+				submitted[p] = producers.submit(() -> {
 					start.await();
 					for (int i = 0; i < perProducer; i++) {
 						int id = base + i;
@@ -97,10 +98,16 @@ public class TestAsyncLockContract {
 					return null;
 				});
 			}
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
 			start.countDown();
-			// 断言的是"全部恰好执行一次"的活性而非时延：白天满负载下8000回调10s预算3/6轮 bust
-			// （soak-20261022-0813 round1/3/4，均为本行超预算、互斥/恰好一次从未触发），按负载裕度放宽。
-			assertTrue(finished.await(60, TimeUnit.SECONDS));
+			for (int p = 0; p < submitted.length; p++) {
+				try {
+					submitted[p].get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+				} catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+					throw new AssertionError("producer " + p, e);
+				}
+			}
+			assertTrue(finished.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS));
 			awaitUnlocked(lock);
 			assertFalse(overlap.get());
 			for (int i = 0; i < seen.length(); i++)

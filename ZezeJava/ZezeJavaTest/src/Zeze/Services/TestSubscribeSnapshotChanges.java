@@ -33,6 +33,18 @@ public class TestSubscribeSnapshotChanges {
 	}
 
 	@Test
+	public void changedHostAloneWithdrawsPreviousEndpoint() {
+		checkReplacement(new BServiceInfo("service", "1", 2, "old", 1234),
+				new BServiceInfo("service", "1", 2, "new", 1234));
+	}
+
+	@Test
+	public void changedPortAloneWithdrawsPreviousEndpoint() {
+		checkReplacement(new BServiceInfo("service", "1", 2, "host", 1234),
+				new BServiceInfo("service", "1", 2, "host", 5678));
+	}
+
+	@Test
 	public void changedMetadataWithdrawsPreviousRegistration() {
 		checkReplacement(new BServiceInfo("service", "1", 2, "host", 1234, new Binary("old")),
 				new BServiceInfo("service", "1", 2, "host", 1234, new Binary("new")));

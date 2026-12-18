@@ -69,6 +69,21 @@ public class TestGameOnlineSendRpcCleanup {
 		}
 	}
 
+	// 上下文消失后即使定时器仍在排队，也不会触发回调。直接检查调度句柄释放。
+	private static void assertTimerDetached(Login rpc) throws Exception {
+		var timer = Zeze.Net.Rpc.class.getDeclaredMethod("getTimeoutTask");
+		timer.setAccessible(true);
+		assertNull(timer.invoke(rpc), "failed send retained timeout task");
+		// TimeoutManager 向上取整到秒桶，等待跨过原 120ms 所在桶的后续事件。
+		var elapsed = new java.util.concurrent.CountDownLatch(1);
+		var probe = Zeze.Util.Task.getTimeoutManager().schedule(1120, elapsed::countDown);
+		try {
+			assertTrue(elapsed.await(5, java.util.concurrent.TimeUnit.SECONDS), "timeout worker did not advance");
+		} finally {
+			probe.cancel();
+		}
+	}
+
 	@Test
 	public void sendOnlineRpcFailureRemovesContextAndSuppressesTimeoutCallback() throws Exception {
 		try (var env = new Env()) {
@@ -86,7 +101,7 @@ public class TestGameOnlineSendRpcCleanup {
 			assertNull(env.providerApp.providerService.getRpcContext(rpc.getSessionId()),
 					"发送失败必须立即移除 RpcContext，不得滞留到超时");
 
-			Thread.sleep(280);
+			assertTimerDetached(rpc);
 			assertEquals(0, callbackCount.get(), "发送返回 false 后超时定时器必须已取消，不得误触 responseHandle");
 			assertFalse(rpc.isTimeout(), "已取消的 RPC 不得被标记为超时");
 		}
@@ -110,7 +125,7 @@ public class TestGameOnlineSendRpcCleanup {
 			assertNull(env.providerApp.providerService.getRpcContext(rpc.getSessionId()),
 					"sendRpcForWait 发送失败必须立即移除 RpcContext");
 
-			Thread.sleep(280);
+			assertTimerDetached(rpc);
 			assertFalse(rpc.isTimeout(), "sendRpcForWait 失败后超时定时器必须已取消");
 		}
 	}

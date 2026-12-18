@@ -28,37 +28,28 @@ public class TestRaftConfigBackgroundApplyVerify {
 				""".formatted(extra);
 	}
 
+	private static void assertPositiveOnly(String property) {
+		for (int invalid : new int[]{0, -1}) {
+			var attr = " " + property + "=\"" + invalid + "\"";
+			Assertions.assertThrows(IllegalStateException.class, () -> RaftConfig.loadFromString(xml(attr)).verify(), attr);
+		}
+		Assertions.assertDoesNotThrow(() -> RaftConfig.loadFromString(xml(" " + property + "=\"1\"")).verify(), property);
+	}
+
 	@Test
 	public void testZeroAndNegativeRejected() {
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> RaftConfig.loadFromString(xml(" BackgroundApplyCount=\"0\"")).verify(),
-				"BackgroundApplyCount=0 必须 fail-fast（FND5-14）");
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> RaftConfig.loadFromString(xml(" BackgroundApplyCount=\"-1\"")).verify(),
-				"BackgroundApplyCount=-1 必须 fail-fast（FND5-14）");
+		assertPositiveOnly("BackgroundApplyCount");
 	}
 
 	@Test
 	public void testElectionRandomMaxZeroAndNegativeRejected() {
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> RaftConfig.loadFromString(xml(" ElectionRandomMax=\"0\"")).verify(),
-				"ElectionRandomMax=0 必须 fail-fast（FND6-09）");
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> RaftConfig.loadFromString(xml(" ElectionRandomMax=\"-1\"")).verify(),
-				"ElectionRandomMax=-1 必须 fail-fast（FND6-09）");
+		assertPositiveOnly("ElectionRandomMax");
 	}
 
 	@Test
 	public void testUniqueRequestExpiredDaysZeroAndNegativeRejected() {
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> RaftConfig.loadFromString(xml(" UniqueRequestExpiredDays=\"0\"")).verify(),
-				"UniqueRequestExpiredDays=0 必须 fail-fast（0使全部请求判RaftExpired）");
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> RaftConfig.loadFromString(xml(" UniqueRequestExpiredDays=\"-1\"")).verify(),
-				"UniqueRequestExpiredDays=-1 必须 fail-fast（负数连未来时间也拒绝）");
-		Assertions.assertDoesNotThrow(
-				() -> RaftConfig.loadFromString(xml(" UniqueRequestExpiredDays=\"30\"")).verify(),
-				"合法值必须通过");
+		assertPositiveOnly("UniqueRequestExpiredDays");
+		Assertions.assertDoesNotThrow(() -> RaftConfig.loadFromString(xml(" UniqueRequestExpiredDays=\"30\"")).verify());
 	}
 
 	@Test

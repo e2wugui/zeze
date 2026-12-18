@@ -7,7 +7,6 @@ import org.jspecify.annotations.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Base64;
 
 import org.junit.jupiter.api.Assertions;
@@ -61,18 +60,18 @@ public class TestCacheAppendTodayResume {
 		Zeze.Util.Task.tryInitThreadPool();
 		var dir = tempDir.resolve("cache-test").toString();
 
-		Obj o1;
-		Obj o2;
+		long firstDay = System.currentTimeMillis() / 86_400_000;
 		var cache = new Cache(dir, 16, id -> new Obj(id, "v1"), (id, bb) -> {
 			var o = new Obj();
 			o.decode(bb);
 			return o;
 		});
-		o1 = (Obj)cache.get("key1");
-		o2 = (Obj)cache.get("key2");
-		Assertions.assertNotNull(o1);
-		Assertions.assertNotNull(o2);
-		cache.close(); // 进程停止（同日重启前的状态）
+		try {
+			Assertions.assertNotNull(cache.get("key1"));
+			Assertions.assertNotNull(cache.get("key2"));
+		} finally {
+			cache.close();
+		}
 
 		// 同日"重启"：新实例get新key，appendToday打开已存在的days_N文件。
 		var cache2 = new Cache(dir, 16, id -> new Obj(id, "v2"), (id, bb) -> {
@@ -80,17 +79,23 @@ public class TestCacheAppendTodayResume {
 			o.decode(bb);
 			return o;
 		});
-		Assertions.assertNotNull(cache2.get("key3"));
-		cache2.close();
-
-		// 台账必须累积：重启前的key1/key2与重启后的key3都在当天清单里。
-		var daysFiles = Files.list(tempDir.resolve("cache-test"))
-				.filter(p -> p.getFileName().toString().startsWith("days_"))
-				.toList();
-		Assertions.assertEquals(1, daysFiles.size(), "同日重启共用一个days文件");
-		List<String> lines = Files.readAllLines(daysFiles.get(0), StandardCharsets.UTF_8);
-		if (daysFiles.get(0).getFileName().toString().endsWith(".b64"))
-			lines = lines.stream().map(line -> new String(Base64.getDecoder().decode(line), StandardCharsets.UTF_8)).toList();
+		try {
+			Assertions.assertNotNull(cache2.get("key3"));
+		} finally {
+			cache2.close();
+		}
+		long lastDay = System.currentTimeMillis() / 86_400_000;
+		var lines = new java.util.ArrayList<String>();
+		try (var files = Files.list(tempDir.resolve("cache-test"))) {
+			var manifests = files.filter(p -> p.getFileName().toString().startsWith("days_")).toList();
+			if (firstDay == lastDay)
+				Assertions.assertEquals(1, manifests.size(), "同日重启共用一个days文件");
+			for (var manifest : manifests) {
+				for (var line : Files.readAllLines(manifest, StandardCharsets.UTF_8))
+					lines.add(manifest.toString().endsWith(".b64")
+							? new String(Base64.getDecoder().decode(line), StandardCharsets.UTF_8) : line);
+			}
+		}
 		Assertions.assertTrue(lines.contains("key1"), "重启前登记的key1必须保留，实际: " + lines);
 		Assertions.assertTrue(lines.contains("key2"), "重启前登记的key2必须保留，实际: " + lines);
 		Assertions.assertTrue(lines.contains("key3"), "重启后登记的key3必须在，实际: " + lines);

@@ -36,6 +36,9 @@ public class TestFloatingLogConversions {
 	public void floatReplayConversionsMatchRecordDecoding() {
 		var bean = new EmptyBean();
 		var fvh = vh("f", float.class);
+		assertEquals(0, new LogFloat(bean, 1, fvh, -0.5f).intValue());
+		assertEquals(Integer.MAX_VALUE, new LogFloat(bean, 1, fvh, 0x1p40f).intValue());
+		assertEquals(true, new LogFloat(bean, 1, fvh, Float.NaN).booleanValue());
 		var checks = new ArrayList<Executable>();
 		for (float value : new float[]{0.5f, -0.5f, 0x1p40f, -0x1p40f, Float.NaN,
 				Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0, -0.0f, 127, -128}) {
@@ -49,6 +52,9 @@ public class TestFloatingLogConversions {
 	public void doubleReplayConversionsMatchRecordDecoding() {
 		var bean = new EmptyBean();
 		var dvh = vh("d", double.class);
+		assertEquals(0L, new LogDouble(bean, 1, dvh, Double.NaN).longValue());
+		assertEquals(Integer.MIN_VALUE, new LogDouble(bean, 1, dvh, Double.NEGATIVE_INFINITY).intValue());
+		assertEquals(false, new LogDouble(bean, 1, dvh, -0.0).booleanValue());
 		var checks = new ArrayList<Executable>();
 		for (double value : new double[]{0.5, -0.5, 0x1p40, -0x1p40, Double.NaN,
 				Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0, -0.0, 32767, -32768}) {
@@ -62,6 +68,8 @@ public class TestFloatingLogConversions {
 	public void integralReplayConversionsKeepTheirLowBits() {
 		var bean = new EmptyBean();
 		var lvh = vh("l", long.class);
+		assertEquals(-1, new LogLong(bean, 1, lvh, Long.MAX_VALUE).intValue());
+		assertEquals(0, new LogLong(bean, 1, lvh, 0x1_0000_0000L).intValue());
 		for (long value : new long[]{0, 1, -1, 0x1_0000_0000L, Long.MIN_VALUE, Long.MAX_VALUE}) {
 			verifyConversions(new LogLong(bean, 1, lvh, value), ByteBuffer.INTEGER);
 		}

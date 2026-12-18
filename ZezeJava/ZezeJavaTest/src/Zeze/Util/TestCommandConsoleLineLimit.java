@@ -1,6 +1,7 @@
 package Zeze.Util;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,17 +22,6 @@ import org.junit.jupiter.api.Test;
 public class TestCommandConsoleLineLimit {
 
 	@Test
-	public void testUnterminatedLineOverLimitThrows() {
-		var cc = new CommandConsole();
-		var limit = CommandConsole.MAX_LINE_BUFFER_SIZE;
-		// 无换行输入累积超过上限必须抛错，而不是无界累积
-		Assertions.assertThrows(IllegalStateException.class, () -> {
-			for (int i = 0, n = limit / 1024 + 2; i < n; i++)
-				cc.input(null, "x".repeat(1024));
-		});
-	}
-
-	@Test
 	public void testCompleteLinesDoNotAccumulate() {
 		var received = new ArrayList<String>();
 		var cc = new CommandConsole();
@@ -48,12 +38,11 @@ public class TestCommandConsoleLineLimit {
 	public void testConsoleUsableAfterOverflow() {
 		var received = new ArrayList<String>();
 		var cc = new CommandConsole();
+		int limit = CommandConsole.MAX_LINE_BUFFER_SIZE;
+		for (int offset = 0; offset < limit; offset += 1024)
+			cc.input(null, "x".repeat(Math.min(1024, limit - offset)));
+		Assertions.assertThrows(IllegalStateException.class, () -> cc.input(null, "y"));
 		cc.register("ok", (sender, args) -> received.add(String.join(" ", args)));
-		var limit = CommandConsole.MAX_LINE_BUFFER_SIZE;
-		Assertions.assertThrows(IllegalStateException.class, () -> {
-			for (int i = 0, n = limit / 1024 + 2; i < n; i++)
-				cc.input(null, "y".repeat(1024));
-		});
 		// 溢出抛错后行缓冲被清空：捕获异常继续使用的调用方不至于永久饱和
 		Assertions.assertDoesNotThrow(() -> cc.input(null, "ok 1\n"));
 		Assertions.assertEquals(List.of("1"), received);
@@ -82,22 +71,29 @@ public class TestCommandConsoleLineLimit {
 		Assertions.assertEquals(String.valueOf(Integer.MAX_VALUE), runProbe("-DcommandConsoleMaxLineSize=max"));
 	}
 
-	/**
-	 * 子进程带属性触发CommandConsole类初始化，打印MAX_LINE_BUFFER_SIZE。输出很小无
-	 * 管道死锁风险；warn日志走stderr已并入，取最后一行（probe的println）为结果。
-	 */
 	private static String runProbe(String prop) throws Exception {
 		var javaBin = Path.of(System.getProperty("java.home"), "bin",
-				System.getProperty("os.name", "").toLowerCase().contains("win") ? "java.exe" : "java").toString();
-		var pb = new ProcessBuilder(javaBin, prop, "-cp",
-				System.getProperty("java.class.path"), MaxLineSizeProbe.class.getName());
-		pb.redirectErrorStream(true);
-		var p = pb.start();
-		var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-		Assertions.assertTrue(p.waitFor(60, TimeUnit.SECONDS), () -> "probe timeout: " + out);
-		Assertions.assertEquals(0, p.exitValue(), () -> "probe failed (类初始化抛错?): " + out);
-		var lines = out.strip().split("\r?\n");
-		return lines[lines.length - 1].strip();
+				System.getProperty("os.name", "").startsWith("Windows") ? "java.exe" : "java").toString();
+		var log = Files.createTempFile("line-limit-", ".log");
+		try {
+			var child = new ProcessBuilder(javaBin, prop, "-cp", System.getProperty("java.class.path"),
+					MaxLineSizeProbe.class.getName()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+			try {
+				Assertions.assertTrue(child.waitFor(60, TimeUnit.SECONDS), "probe timeout: " + prop);
+				var out = Files.readString(log, StandardCharsets.ISO_8859_1);
+				Assertions.assertEquals(0, child.exitValue(), () -> prop + ": " + out);
+				var results = out.lines().filter(line -> line.startsWith("limit=")).toList();
+				Assertions.assertEquals(1, results.size(), () -> prop + ": " + out);
+				return results.get(0).substring("limit=".length());
+			} finally {
+				if (child.isAlive()) {
+					child.destroyForcibly();
+					Assertions.assertTrue(child.waitFor(5, TimeUnit.SECONDS), "probe still alive: " + prop);
+				}
+			}
+		} finally {
+			Files.deleteIfExists(log);
+		}
 	}
 
 	/** 独立main：仅触碰CommandConsole.MAX_LINE_BUFFER_SIZE触发{@code <clinit>}。 */
@@ -106,7 +102,7 @@ public class TestCommandConsoleLineLimit {
 		}
 
 		public static void main(String[] args) {
-			System.out.println(CommandConsole.MAX_LINE_BUFFER_SIZE);
+			System.out.println("limit=" + CommandConsole.MAX_LINE_BUFFER_SIZE);
 		}
 	}
 }

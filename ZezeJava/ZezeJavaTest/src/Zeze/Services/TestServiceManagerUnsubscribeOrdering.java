@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import Zeze.Config;
 import Zeze.Net.Connector;
 import Zeze.Net.Service;
@@ -34,7 +35,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 
 @Fast
 @ForkedJvm
-@ResourceLock("sm-session-cluster")
 public class TestServiceManagerUnsubscribeOrdering {
 
 	@Test
@@ -69,6 +69,7 @@ public class TestServiceManagerUnsubscribeOrdering {
 
 	@Test
 	@Timeout(150)
+	@ResourceLock("sm-session-cluster")
 	void raftRejectedUnsubscribeKeepsLocalSubscription() throws Exception {
 		try (var cluster = new SmRaftTestCluster()) {
 			var config = Config.load();
@@ -107,7 +108,8 @@ public class TestServiceManagerUnsubscribeOrdering {
 		var arg = new BUnSubscribeArgument();
 		arg.serviceNames.add(state.getServiceName());
 		var error = Assertions.assertThrows(IllegalStateException.class, () -> agent.unSubscribeService(arg));
-		Assertions.assertTrue(error.getMessage().contains(Long.toString(code)));
+		Assertions.assertTrue(Pattern.compile("ResultCode=" + code + "(?!\\d)").matcher(error.getMessage()).find(),
+				error::getMessage);
 		Assertions.assertSame(state, agent.getSubscribeStates().get(state.getServiceName()));
 	}
 
@@ -132,6 +134,7 @@ public class TestServiceManagerUnsubscribeOrdering {
 
 	@Test
 	@Timeout(150)
+	@ResourceLock("sm-session-cluster")
 	void raftResubscribeSurvivesEarlierUnsubscribeCaller() throws Exception {
 		try (var cluster = new SmRaftTestCluster()) {
 			var config = Config.load();

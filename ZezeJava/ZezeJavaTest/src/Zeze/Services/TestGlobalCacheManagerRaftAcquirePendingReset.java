@@ -4,11 +4,9 @@ import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.Nullable;
 
-import java.io.File;
 import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.concurrent.BlockingQueue;
@@ -24,6 +22,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 import Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire;
 import Zeze.Builtin.GlobalCacheManagerWithRaft.BCacheState;
@@ -35,7 +34,6 @@ import Zeze.Net.Connector;
 import Zeze.Net.Selectors;
 import Zeze.Raft.LeaderIs;
 import Zeze.Raft.RaftRetryException;
-import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RocksRaft.Table;
 import Zeze.Services.GlobalCacheManagerConst;
@@ -75,10 +73,8 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 	// 3节点raft（Raft构造强制>=3），随机端口避免并行测试冲突；DbHome由Raft按节点名派生，收尾按实际值清理。
 	private static final int[] ports = new int[3];
 	private static final ArrayList<GlobalCacheManagerWithRaft> nodes = new ArrayList<>();
-	private static final ArrayList<String> dbHomes = new ArrayList<>();
 	private static @Nullable GlobalCacheManagerWithRaft gcm; // leader
 	private static int leaderPort;
-	private static @Nullable Path raftXmlFile;
 	private static @Nullable Peer clientA;
 	private static @Nullable Peer clientB;
 	private static @Nullable Table<Binary, BCacheState> globalStates; // 反射取得，只读
@@ -129,7 +125,7 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 	}
 
 	@BeforeAll
-	public static void setUp() throws Exception {
+	public static void setUp(@TempDir Path root) throws Exception {
 		Task.tryInitThreadPool();
 		// 进程内3节点raft+客户端共享Selectors，默认1个selector线程不够用（参见
 		// GlobalCacheManagerAsyncServer.main的相同处理）
@@ -139,23 +135,12 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		// freePort存在TOCTOU：并行负载下可能返回重复端口，RaftConfig.addNode的重复节点校验
 		// 会直接initializationError。取值去重，重复即重取（同族修复见ReleaseRemovedReset）。
 		var usedPorts = new java.util.HashSet<Integer>();
-		// Windows下启动前清理，保证全新状态；收尾best-effort。dbHome由节点名(Host_Port)派生，
-		// freePort跨测试/跨轮复用端口号时，Raft会打开含异构raft日志的残留目录（收尾deleteDirectory
-		// 对RocksDB延迟释放的句柄会静默失败而累积），leader重发/apply时decode撞unknown table
-		// template，集群永久卡死（90s leader未ready / setUp 300s超时）。同族先例：
-		// TestServiceManagerWithRaftSuspect.cleanDirs。
-		for (int port : ports) {
-			LogSequence.deleteDirectory(new File("127.0.0.1_" + port));
-			LogSequence.deleteDirectory(new File(RAFT_NAME + "_127.0.0.1_" + port));
-		}
 		for (int i = 0; i < ports.length; i++) {
 			int p = freePort();
 			while (!usedPorts.add(p))
 				p = freePort();
 			ports[i] = p;
 		}
-		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
-		Files.writeString(raftXmlFile, raftXmlString());
 		var nodeNames = new ArrayList<String>();
 		for (int i = 0; i < ports.length; i++) {
 			// 每个节点独立的RaftConfig（FND8-42起构造器经derive副本联动，不再改写传入
@@ -164,11 +149,8 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 			for (var node : raftConf.getNodes().values())
 				if (node.getPort() == ports[i])
 					nodeNames.add(node.getName());
+			raftConf.setDbHome(root.resolve("node-" + i).toString());
 			nodes.add(new GlobalCacheManagerWithRaft(nodeNames.get(i), raftConf, new Zeze.Config()));
-			// FND8-42起Raft构造器经derive私有副本联动DbHome，不再改写传入的raftConf——
-			// raftConf.getDbHome()仍是xml Name而非数据目录，收尾删它是空操作，节点目录
-			// 127.0.0.1_<port>因此残留。实际目录由节点名派生（derive口径，同上方预清理）。
-			dbHomes.add(nodeNames.get(i).replace(':', '_'));
 		}
 		waitLeader();
 		Assertions.assertNotNull(gcm, "3节点集群必须选出leader");
@@ -190,10 +172,6 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		for (var node : nodes)
 			node.close();
 		nodes.clear();
-		Files.deleteIfExists(requireNonNull(raftXmlFile));
-		for (var dbHome : dbHomes)
-			LogSequence.deleteDirectory(new File(dbHome));
-		dbHomes.clear();
 	}
 
 	private static String raftXmlString() {
@@ -214,21 +192,21 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 
 	/** 同一节点连续isLeader()满5秒视为稳定：本机默认定时器下选举初期会抖动十余秒再收敛。 */
 	private static void waitLeader() throws InterruptedException {
-		long deadline = System.currentTimeMillis() + 90_000;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
 		long stableSince = 0;
 		int stableIdx = -1;
-		while (System.currentTimeMillis() < deadline) {
+		while (System.nanoTime() < deadline) {
 			int leader = -1;
 			for (int i = 0; i < nodes.size(); i++)
 				if (nodes.get(i).getRocks().isLeader())
 					leader = i;
-			long now = System.currentTimeMillis();
+			long now = System.nanoTime();
 			if (leader < 0) {
 				stableIdx = -1;
 			} else if (leader != stableIdx) {
 				stableIdx = leader;
 				stableSince = now;
-			} else if (now - stableSince >= 5_000) {
+			} else if (now - stableSince >= TimeUnit.SECONDS.toNanos(5)) {
 				gcm = nodes.get(leader);
 				leaderPort = ports[leader];
 				return;
@@ -244,20 +222,21 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 	 * 而搁置：leader保持当选但never-ready，waitLeaderReady()永久阻塞所有wire请求（Login/Acquire）。
 	 * 用一个raft写强制触发trySendAppendEntries全量重发，解开搁置并等待ready。
 	 */
-	private static void ensureLeaderReady() throws InterruptedException {
-		var raft = requireNonNull(gcm).getRocks().getRaft();
-		long deadline = System.currentTimeMillis() + 30_000;
-		while (!requireNonNull(raft).isReadyLeader()) {
-			try {
-				gcm.getRocks().newProcedure(() -> {
-					requireNonNull(globalStates).put(WARMUP_KEY, new BCacheState());
-					return 0L;
-				}).call();
-			} catch (Throwable ex) {
-				// 抖动期的RaftRetry/异常，重试
-			}
-			//noinspection BusyWait
-			Thread.sleep(200);
+	private static void ensureLeaderReady() throws Exception {
+		var leader = requireNonNull(gcm);
+		var raft = requireNonNull(leader.getRocks().getRaft());
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		long rc = 0;
+		while (!raft.isReadyLeader()) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "leader 未就绪，最后探针返回码=" + rc);
+			rc = leader.getRocks().newProcedure(() -> {
+				requireNonNull(globalStates).put(WARMUP_KEY, new BCacheState());
+				return 0L;
+			}).call();
+			if (rc != Zeze.Transaction.Procedure.RaftRetry)
+				Assertions.assertEquals(0, rc, "leader 写探针失败");
+			if (!raft.isReadyLeader())
+				Thread.sleep(200);
 		}
 	}
 
@@ -318,11 +297,11 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 	/** 表读取必须在事务内进行（Table.get需要Transaction.getCurrent()），用只读procedure包一层。 */
 	private static int pendingOf(Binary key) throws Exception {
 		var pending = new int[1];
-		requireNonNull(gcm).getRocks().newProcedure(() -> {
+		Assertions.assertEquals(0, requireNonNull(gcm).getRocks().newProcedure(() -> {
 			var cs = requireNonNull(globalStates).get(key);
-			pending[0] = cs != null ? cs.getAcquireStatePending() : GlobalCacheManagerConst.StateInvalid;
+			pending[0] = requireNonNull(cs, "持有中的记录不可消失").getAcquireStatePending();
 			return 0L;
-		}).call();
+		}).call(), "读取 pending 事务失败");
 		return pending[0];
 	}
 
@@ -347,8 +326,8 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 	}
 
 	private static void waitPending(int expected, long timeoutMs, String message) throws Exception {
-		long deadline = System.currentTimeMillis() + timeoutMs;
-		while (System.currentTimeMillis() < deadline) {
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+		while (System.nanoTime() < deadline) {
 			if (pendingOf(KEY) == expected)
 				return;
 			//noinspection BusyWait
@@ -414,6 +393,9 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 			Assertions.assertEquals(0, gcm.getRocks().newProcedure(() -> {
 				var state = requireNonNull(globalStates).get(key);
 				Assertions.assertNotNull(state);
+				Assertions.assertFalse(state.getShare().Contains(9204));
+				Assertions.assertNotEquals(9204, state.getModify());
+				Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, state.getAcquireStatePending());
 				if (ownerState == GlobalCacheManagerConst.StateModify)
 					Assertions.assertEquals(9203, state.getModify());
 				else
@@ -482,33 +464,33 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		});
 
 		// 3. 过程线程：占住申请位后向A发Reduce，然后park在lockey.await()
-		var finished = new CountDownLatch(1);
-		var worker = new Thread(() -> {
-			try {
-				proc.call(); // 期望被中断后走异常回滚，返回Procedure.Exception
-			} catch (Throwable ex) {
-				// procedure.call的异常已在内部处理；这里兜底记录
-			} finally {
-				finished.countDown();
-			}
-		}, "UnitTest.FND_S1_3.AcquireWorker");
+		var finished = new FutureTask<Long>(proc::call);
+		var worker = new Thread(finished, "UnitTest.FND_S1_3.AcquireWorker");
 		worker.setDaemon(true);
 		worker.start();
 
-		waitPending(GlobalCacheManagerConst.StateShare, 10_000, "B必须占住申请位");
-		// 预算30s（第五轮round 25：Reduce已发出（perf在途）、选择器/JVM全程健康，但10s内未达
-		// ——满负载在途延迟，对齐首轮压测AcquireKick的预算教训：等待预算必须大于负载下最坏延迟）。
-		// 失败时带判别诊断：pending仍为Share+worker存活=Reduce在途丢失/迟到；pending复位+worker
-		// 已结束=走了modify==-1的跳过分支（cs状态与驱动时序不一致），下次复发即可定案。
-		var reduce = clientA.reduces.poll(30, TimeUnit.SECONDS);
-		if (reduce == null)
-			Assertions.fail("A必须收到Reduce（诊断: pending=" + pendingOf(KEY)
-					+ ", workerAlive=" + worker.isAlive() + "）");
+		Reduce reduce;
+		try {
+			waitPending(GlobalCacheManagerConst.StateShare, 10_000, "B必须占住申请位");
+			// 预算30s（第五轮round 25：Reduce已发出（perf在途）、选择器/JVM全程健康，但10s内未达
+			// ——满负载在途延迟，对齐首轮压测AcquireKick的预算教训：等待预算必须大于负载下最坏延迟）。
+			// 失败时带判别诊断：pending仍为Share+worker存活=Reduce在途丢失/迟到；pending复位+worker
+			// 已结束=走了modify==-1的跳过分支（cs状态与驱动时序不一致），下次复发即可定案。
+			reduce = clientA.reduces.poll(30, TimeUnit.SECONDS);
+			if (reduce == null)
+				Assertions.fail("A必须收到Reduce（诊断: pending=" + pendingOf(KEY)
+						+ ", workerAlive=" + worker.isAlive() + "）");
 
-		// 4. 中断过程线程（模拟任务超时看门狗/调度中断）——InterruptedException走Procedure回滚路径
-		worker.interrupt();
-		Assertions.assertTrue(finished.await(10, TimeUnit.SECONDS), "被中断的acquire过程必须返回");
-		worker.join(10_000);
+			// 4. 中断过程线程（模拟任务超时看门狗/调度中断）——InterruptedException走Procedure回滚路径
+			worker.interrupt();
+			Assertions.assertEquals(Zeze.Transaction.Procedure.Exception, finished.get(10, TimeUnit.SECONDS),
+					"被中断的 acquire 应通过异常路径回滚");
+		} finally {
+			if (worker.isAlive())
+				worker.interrupt();
+			worker.join(10_000);
+			Assertions.assertFalse(worker.isAlive(), "acquire worker must stop");
+		}
 
 		// 5. 核心断言：transient申请位必须复位（修复前：回滚不撤销transient，永久停留StateShare）
 		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY),
@@ -588,10 +570,10 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		var exists = new boolean[1];
 		long deadline = System.currentTimeMillis() + 10_000;
 		while (true) {
-			gcm.getRocks().newProcedure(() -> {
+			Assertions.assertEquals(0, gcm.getRocks().newProcedure(() -> {
 				exists[0] = requireNonNull(globalStates).get(KEY) != null;
 				return 0L;
-			}).call();
+			}).call(), "确认记录已删除的事务失败");
 			if (!exists[0] || System.currentTimeMillis() >= deadline)
 				break;
 			//noinspection BusyWait

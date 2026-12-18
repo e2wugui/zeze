@@ -74,24 +74,18 @@ public class TestRefreshMasterTableResetsOnFailure {
 		}
 	}
 
-	// BooleanSupplier不容checked异常：反射读取包一层。
-	private static boolean isRefreshTaskNull(Dbh2AgentManager manager) {
+	// 调度和任务体共用 manager 的可重入锁。先取到该轮 Future，再允许任务体进入。
+	private static void refresh(Dbh2AgentManager manager) throws Exception {
+		Future<?> task;
+		manager.lock();
 		try {
-			return getRefreshTask(manager) == null;
-		} catch (Exception e) {
-			throw new RuntimeException(e);
+			manager.startRefreshMasterTable("127.0.0.1_1", "db1", "t1");
+			task = java.util.Objects.requireNonNull(getRefreshTask(manager));
+		} finally {
+			manager.unlock();
 		}
-	}
-
-	private static void waitUntil(java.util.function.BooleanSupplier condition, String message, long timeoutMs)
-			throws InterruptedException {
-		var deadline = System.currentTimeMillis() + timeoutMs;
-		while (!condition.getAsBoolean()) {
-			if (System.currentTimeMillis() > deadline)
-				Assertions.fail(message);
-			//noinspection BusyWait
-			Thread.sleep(20);
-		}
+		task.get(10, java.util.concurrent.TimeUnit.SECONDS);
+		Assertions.assertNull(getRefreshTask(manager), "reload 后刷新槽位必须复位");
 	}
 
 	@Test
@@ -104,19 +98,10 @@ public class TestRefreshMasterTableResetsOnFailure {
 			var stub = new ScriptedMasterAgent(1); // 首次reload失败，第二次成功
 			getMasterAgentMap(manager).put("127.0.0.1_1", stub);
 
-			// 第一次触发：任务已调度（槽位非null），200ms后任务体执行，reload抛异常。
-			manager.startRefreshMasterTable("127.0.0.1_1", "db1", "t1");
-			Assertions.assertNotNull(getRefreshTask(manager), "调度后槽位必须非null");
-			waitUntil(() -> stub.getBucketsCalls.get() >= 1, "刷新任务必须实际执行reload", 10_000);
-
-			// bug时：任务体异常完结，置null被跳过，槽位对已完结Future永久非null。
-			waitUntil(() -> isRefreshTaskNull(manager),
-					"reload失败后槽位必须复位null（bug：异常完结的Future永久占据门槛，刷新从此no-op）", 10_000);
-
-			// 失败自愈：master恢复后再次触发，必须真的重新调度并执行reload（脚本第二次返回数据）。
-			manager.startRefreshMasterTable("127.0.0.1_1", "db1", "t1");
-			waitUntil(() -> stub.getBucketsCalls.get() >= 2, "复位后再次触发必须重新执行reload（bug：第二次触发被no-op）", 10_000);
-			waitUntil(() -> isRefreshTaskNull(manager), "成功的reload同样必须复位槽位", 10_000);
+			refresh(manager);
+			Assertions.assertEquals(1, stub.getBucketsCalls.get());
+			refresh(manager);
+			Assertions.assertEquals(2, stub.getBucketsCalls.get());
 		} finally {
 			manager.stop();
 		}

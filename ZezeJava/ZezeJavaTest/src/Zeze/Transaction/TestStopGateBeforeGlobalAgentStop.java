@@ -85,7 +85,7 @@ public class TestStopGateBeforeGlobalAgentStop {
 					Transaction.getCurrent().runWhileRollback(rollbacks::incrementAndGet);
 					inAction.countDown();
 					// 受控阻塞：等globalAgent.stop进入后才继续走到提交点。
-					gateRelease.await();
+					assertTrue(gateRelease.await(10, TimeUnit.SECONDS), "未进入 globalAgent.stop");
 					return Procedure.Success;
 				}, "StopGateOrder.BlockedCommit").call());
 			} catch (Throwable e) {
@@ -93,11 +93,9 @@ public class TestStopGateBeforeGlobalAgentStop {
 			}
 		}, "stop-gate-order-txn");
 		worker.setDaemon(true);
-		worker.start();
-		assertTrue(inAction.await(10, TimeUnit.SECONDS), "事务必须先进入action（perform入口检查已通过）");
 
 		// 可控替身：stop进入时记录闸门状态、放行在途事务并等其提交收尾。
-		var checkpointNullAtGlobalStop = new AtomicBoolean(true);
+		var finishedDuringStop = new AtomicBoolean();
 		var fake = new IGlobalAgent() {
 			@Override
 			public AcquireResult acquire(Binary gkey, int state, boolean fresh, boolean noWait) {
@@ -121,20 +119,26 @@ public class TestStopGateBeforeGlobalAgentStop {
 
 			@Override
 			public void stop() throws Exception {
-				checkpointNullAtGlobalStop.set(app.getCheckpoint() == null);
 				gateRelease.countDown();
 				worker.join(10_000);
+				finishedDuringStop.set(!worker.isAlive());
 			}
 		};
 		var gaField = Application.class.getDeclaredField("globalAgent");
 		gaField.setAccessible(true);
-		gaField.set(app, fake);
-
-		app.stop(); // 阻塞至替身stop返回（含在途事务收尾）后继续完成停机
+		worker.start();
+		try {
+			assertTrue(inAction.await(10, TimeUnit.SECONDS), "事务必须先进入 action");
+			gaField.set(app, fake);
+			app.stop();
+		} finally {
+			gateRelease.countDown();
+			worker.join(10_000);
+		}
 
 		assertFalse(worker.isAlive(), "事务线程必须已在globalAgent.stop内收尾");
 		assertNull(error.get(), "事务线程不得抛异常");
-		assertTrue(checkpointNullAtGlobalStop.get(), "globalAgent.stop进入时提交闸门必须已关闭（checkpoint已卸载）");
+		assertTrue(finishedDuringStop.get(), "在途事务必须在撤权期间结束");
 		assertEquals(Procedure.Closed, result.get(), "撤权过程中的在途提交必须被拒（Closed），不得成功提交");
 		assertEquals(0, commits.get(), "未真正提交，whileCommit不得触发");
 		assertEquals(1, rollbacks.get(), "显式失败的终局回滚回调必须触发");

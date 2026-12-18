@@ -302,6 +302,8 @@ public class TestServiceManagerWithRaftAllocateId {
 				Assertions.assertEquals(count, rpc.Result.getCount(), "AllocateId count");
 				return rpc.Result.getStartId();
 			}
+			Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, lastCode,
+					"AllocateId 非瞬态失败，attempt=" + attempt);
 			//noinspection BusyWait
 			Thread.sleep(500);
 		}

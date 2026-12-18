@@ -20,10 +20,10 @@ public class TestPersistentAtomicLongWrap {
 	@Test
 	public void testWrapPointNeverNegative() throws Exception {
 		// 预置水位 MAX-1=9223372036854775806：currentId=allocatedEnd=MAX-1
-		var name = "UnitTest.AtomicLongWrap";
+		var dir = Files.createTempDirectory(Path.of("."), "pal-wrap-");
+		var name = dir.resolve("counter").toString();
 		var fileName = name + ".zeze.pal";
 		var file = Path.of(fileName);
-		Files.deleteIfExists(file);
 		try {
 			Files.writeString(file, "9223372036854775806", StandardCharsets.UTF_8);
 			var pal = PersistentAtomicLong.getOrAdd(name);
@@ -38,22 +38,9 @@ public class TestPersistentAtomicLongWrap {
 			Assertions.assertTrue(id2 >= 0, "换纪元后发号必须非负，got " + id2);
 			Assertions.assertTrue(id2 > 0 && id2 < 10_000, "新纪元应从小值重新开始，got " + id2);
 		} finally {
-			closePalHandle(name, fileName); // 静态缓存持有打开句柄，Windows下不关无法删除
+			PalTestFiles.closePal(name); // 静态缓存持有打开句柄，Windows下不关无法删除
 			Files.deleteIfExists(file);
+			Files.deleteIfExists(dir);
 		}
-	}
-
-	@SuppressWarnings("unchecked")
-	private static void closePalHandle(String name, String fileName) throws Exception {
-		var allocFilesField = PersistentAtomicLong.class.getDeclaredField("allocFiles");
-		allocFilesField.setAccessible(true);
-		var allocFiles = (java.util.concurrent.ConcurrentHashMap<String, PersistentAtomicLong.FileWithLock>)
-				allocFilesField.get(null);
-		var fs = allocFiles.remove(fileName);
-		if (fs != null)
-			fs.close();
-		var palsField = PersistentAtomicLong.class.getDeclaredField("pals");
-		palsField.setAccessible(true);
-		((java.util.concurrent.ConcurrentHashMap<String, PersistentAtomicLong>)palsField.get(null)).remove(name);
 	}
 }

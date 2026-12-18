@@ -84,7 +84,7 @@ public class TestRedirectGenValidation {
 	public void testRawFutureRejected() throws Exception {
 		var ex = assertThrows(IllegalStateException.class,
 				() -> override(RawModule.class, "rawFuture", int.class));
-		assertTrue(ex.getMessage().contains("raw"), "raw泛型必须被拒绝: " + ex.getMessage());
+		assertTrue(ex.getMessage().contains("raw type") && ex.getMessage().contains("rawFuture"), "raw泛型必须被拒绝: " + ex.getMessage());
 	}
 
 	// ---- AG1-F2：TypeVariable/通配符实参 ----

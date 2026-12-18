@@ -26,7 +26,6 @@ import org.junit.jupiter.api.io.TempDir;
  */
 @Fast
 @ResourceLock("token.rocksdb") // Token经全局System property定位DB目录，与同族测试并行互相覆盖路径
-@org.junit.jupiter.api.parallel.Isolated // 全量套件并行负载下连接计数时序敏感（曾两轮负载偶发），串行执行（TestTaskShutdown 同款先例）
 public class TestHandshakeMaxConnections {
 	// ServiceConf 的 maxConnections 无公开 setter，测试用反射设置。
 	private static void setMaxConnections(ServiceConf conf, int value) throws Exception {
@@ -54,21 +53,39 @@ public class TestHandshakeMaxConnections {
 		}
 	}
 
-	// 全局 Selectors 单例默认只有 1 个 selector 线程；JUnit classes 并行下其余测试的网络事件
-	// 与本测试的 accept 排同一个队列，负载下 accept 延迟可超过等待窗（对齐
-	// TestServiceManagerWithRaftCommitThenResponse.setUp 的做法补足到 CPU 数）。
-	private static void ensureCpuSelectors() {
-		int cpuCount = Runtime.getRuntime().availableProcessors();
-		var selectors = Zeze.Net.Selectors.getInstance();
-		if (selectors.getCount() < cpuCount)
-			selectors.add(cpuCount - selectors.getCount());
-	}
-
-	// 等待窗 30s（原 50×100ms=5s 在并行负载下出现过 accept 未及处理，见 assertClosedByServer 注释）。
 	private static void waitSocketCount(HandshakeBase server, int expected) throws InterruptedException {
-		for (int i = 0; i < 150 && server.getSocketCount() < expected; ++i)
+		for (int i = 0; i < 150 && server.getSocketCount() != expected; ++i)
 			Thread.sleep(200);
 		Assertions.assertEquals(expected, server.getSocketCount());
+	}
+
+	private static void assertCapacity(HandshakeBase server, int port, int limit) throws Exception {
+		var clients = new java.util.ArrayList<Socket>();
+		try {
+			for (int i = 1; i <= limit; i++) {
+				clients.add(new Socket("127.0.0.1", port));
+				waitSocketCount(server, i);
+			}
+			var existing = new java.util.ArrayList<Zeze.Net.AsyncSocket>();
+			server.foreach(existing::add);
+			Assertions.assertEquals(limit, existing.size());
+			try (var rejected = new Socket("127.0.0.1", port)) {
+				assertClosedByServer(rejected);
+			}
+			for (var accepted : existing)
+				Assertions.assertFalse(accepted.isClosed(), "超额连接不得挤掉已有连接");
+			clients.get(0).close();
+			waitSocketCount(server, limit - 1);
+			try (var replacement = new Socket("127.0.0.1", port)) {
+				waitSocketCount(server, limit);
+				var ports = new java.util.HashSet<Integer>();
+				server.foreach(so -> ports.add(so.getRemoteInet().getPort()));
+				Assertions.assertTrue(ports.contains(replacement.getLocalPort()));
+			}
+		} finally {
+			for (var client : clients)
+				client.close();
+		}
 	}
 
 	private static int listenPort(HandshakeBase server) throws Exception {
@@ -81,7 +98,6 @@ public class TestHandshakeMaxConnections {
 	@Test
 	public void testHandshakeServerEnforcesMaxConnections() throws Exception {
 		Task.tryInitThreadPool();
-		ensureCpuSelectors();
 		var conf = new Config();
 		var sconf = new ServiceConf();
 		sconf.getHandshakeOptions().setEncryptType(Constant.eEncryptTypeDisable);
@@ -90,20 +106,7 @@ public class TestHandshakeMaxConnections {
 
 		var server = new HandshakeServer("TestHsMaxConnServer", conf);
 		try {
-			var port = listenPort(server);
-			try (var s1 = new Socket("127.0.0.1", port)) {
-				waitSocketCount(server, 1);
-				try (var s2 = new Socket("127.0.0.1", port)) {
-					waitSocketCount(server, 2);
-					try (var s3 = new Socket("127.0.0.1", port)) {
-						assertClosedByServer(s3); // 第 3 个连接必须被拒（修复前会被接受）
-					}
-				}
-			}
-			// 上限语义已由 waitSocketCount(2) + assertClosedByServer(s3) 完整证明。
-			// 客户端关闭后服务端计数与服务端异步close处理竞态（N1-2修复realClose的wakeup直达后，
-			// dispose即时执行，计数可能已清零）——只断言不超上限，不断言精确值。
-			Assertions.assertTrue(server.getSocketCount() <= 2, "socketCount=" + server.getSocketCount());
+			assertCapacity(server, listenPort(server), 2);
 		} finally {
 			server.stop();
 		}
@@ -112,7 +115,6 @@ public class TestHandshakeMaxConnections {
 	@Test
 	public void testHandshakeBothEnforcesMaxConnections() throws Exception {
 		Task.tryInitThreadPool();
-		ensureCpuSelectors();
 		var conf = new Config();
 		var sconf = new ServiceConf();
 		sconf.getHandshakeOptions().setEncryptType(Constant.eEncryptTypeDisable);
@@ -121,16 +123,7 @@ public class TestHandshakeMaxConnections {
 
 		var server = new HandshakeBoth("TestHsMaxConnBoth", conf);
 		try {
-			var port = listenPort(server);
-			try (var s1 = new Socket("127.0.0.1", port)) {
-				waitSocketCount(server, 1);
-				try (var s2 = new Socket("127.0.0.1", port)) {
-					assertClosedByServer(s2); // 第 2 个连接必须被拒（修复前会被接受）
-				}
-			}
-			// 同testHandshakeServerEnforcesMaxConnections：客户端关闭后计数与异步close处理竞态，
-			// 只断言不超上限。
-			Assertions.assertTrue(server.getSocketCount() <= 1, "socketCount=" + server.getSocketCount());
+			assertCapacity(server, listenPort(server), 1);
 		} finally {
 			server.stop();
 		}
@@ -139,28 +132,28 @@ public class TestHandshakeMaxConnections {
 	@Test
 	public void testTokenServerEnforcesMaxConnections(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		ensureCpuSelectors();
 		// Token 的 RocksDB 目录重定向到临时目录（参考 TestTokenKeepAlive）。
-		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
+		var previous = System.getProperty("token.rocksdb");
 		var conf = new Config();
 		var sconf = new ServiceConf();
 		setMaxConnections(sconf, 1);
 		conf.getServiceConfMap().put("TokenServer", sconf);
 
 		var port = allocPort();
-		var tokenServer = new Token().start(conf, null, port);
+		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
 		try {
-			try (var s1 = new Socket("127.0.0.1", port)) {
-				waitSocketCount(requireNonNull(tokenServer.getService()), 1);
-				try (var s2 = new Socket("127.0.0.1", port)) {
-					assertClosedByServer(s2); // 第 2 个连接必须被拒（修复前会被接受）
-				}
+			var tokenServer = new Token().start(conf, null, port);
+			try {
+				assertCapacity(requireNonNull(tokenServer.getService()), port, 1);
+			} finally {
+				tokenServer.stop();
+				tokenServer.closeDb();
 			}
-			Assertions.assertTrue(tokenServer.getService().getSocketCount() <= 1,
-					"socketCount=" + tokenServer.getService().getSocketCount());
 		} finally {
-			tokenServer.stop();
-			tokenServer.closeDb();
+			if (previous == null)
+				System.clearProperty("token.rocksdb");
+			else
+				System.setProperty("token.rocksdb", previous);
 		}
 	}
 }

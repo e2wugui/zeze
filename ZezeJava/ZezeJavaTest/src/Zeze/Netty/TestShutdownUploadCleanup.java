@@ -163,8 +163,20 @@ public class TestShutdownUploadCleanup {
 		Task.tryInitThreadPool();
 		var netty = new Netty(1);
 		var server = new TestServer();
-		server.addHandler("/upload", DispatchMode.Normal,
-				new HttpFileUploadHandle() { }); // multipart重载：begin/content/end全接，流模式生效
+		var completed = new java.util.concurrent.CompletableFuture<io.netty.handler.codec.http.multipart.FileUpload>();
+		var aborts = new java.util.concurrent.atomic.AtomicInteger();
+		server.addHandler("/upload", DispatchMode.Normal, new HttpFileUploadHandle() {
+			@Override
+			public void onFileCompleted(HttpExchange x, io.netty.handler.codec.http.multipart.FileUpload upload) {
+				// Hold one reference so a second cleanup is visible even if the framework swallows release errors.
+				completed.complete(upload.retain());
+			}
+
+			@Override
+			public void onAbortRequest(HttpExchange x) {
+				aborts.incrementAndGet();
+			}
+		});
 		try {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
 			try (var sock = new Socket("127.0.0.1", port)) {
@@ -176,49 +188,21 @@ public class TestShutdownUploadCleanup {
 				os.write("abcd".getBytes(StandardCharsets.ISO_8859_1)); // 完整body，正常完结路径
 				os.flush();
 
-				await("upload exchange created", 10_000, () -> !server.created.isEmpty());
-				var x = server.created.peek();
-				// onEndStream的getAndSet(null)先取走销毁（200 OK后attr必空）
-				await("upload completed and attr cleaned by normal path", 10_000,
-						() -> requireNonNull(x).channel().attr(HttpFileUploadHandle.fileUploadKey).get() == null);
-				// 收尾响应到达（200），连接未因停机误杀而异常
-				InputStream is = sock.getInputStream();
-				var buf = new byte[4096];
-				var got = new StringBuilder();
-				while (got.indexOf("200") < 0) {
-					int n = is.read(buf);
-					Assertions.assertTrue(n >= 0, "connection closed before response");
-					got.append(new String(buf, 0, n, StandardCharsets.ISO_8859_1));
-				}
-
-				server.close(); // 正常路径已清空attr：cancel为no-op，不双destroy
-				// 观察窗必须可观测（2026-09-20审核：原先sleep后零断言，双destroy回归静默绿）：
-				// 捕获窗口期ERROR日志，断言无destroy相关的二次销毁异常。
-				var errors = new ConcurrentLinkedQueue<String>();
-				var ctx = (org.apache.logging.log4j.core.Logger)
-						org.apache.logging.log4j.LogManager.getLogger(Zeze.Netty.Netty.class);
-				var appender = new org.apache.logging.log4j.core.appender.AbstractAppender(
-						"shutdown-upload-watch", null, null, true, org.apache.logging.log4j.core.config.Property.EMPTY_ARRAY) {
-					@Override
-					public void append(org.apache.logging.log4j.core.LogEvent event) {
-						if (event.getLevel().isMoreSpecificThan(org.apache.logging.log4j.Level.ERROR)) {
-							// 只盯双destroy形态（checkDestroyed异常），无关ERROR（如关连接噪讯）不误伤
-							var m = event.getMessage().getFormattedMessage();
-							if (m != null && m.contains("destroy"))
-								errors.add(m);
-						}
-					}
-				};
-				appender.start();
-				ctx.addAppender(appender);
+				var upload = completed.get(10, TimeUnit.SECONDS);
 				try {
-					//noinspection BusyWait
-					Thread.sleep(300); // 停机清扫完成窗（destroy二次调用会抛checkDestroyed进ERROR）
+					var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+							sock.getInputStream(), StandardCharsets.ISO_8859_1));
+					Assertions.assertEquals("HTTP/1.1 200 OK", reader.readLine());
+					var channel = requireNonNull(server.created.peek()).channel();
+					Assertions.assertNull(channel.attr(HttpFileUploadHandle.fileUploadKey).get());
+					server.close();
+					channel.closeFuture().get(10, TimeUnit.SECONDS);
+					Assertions.assertEquals(0, aborts.get());
+					Assertions.assertEquals(1, upload.refCnt(), "only the test reference should remain");
 				} finally {
-					ctx.removeAppender(appender);
-					appender.stop();
+					if (upload.refCnt() > 0)
+						upload.release();
 				}
-				Assertions.assertTrue(errors.isEmpty(), "停机清扫不得产生ERROR（双destroy形态）: " + errors);
 			}
 		} finally {
 			server.close();

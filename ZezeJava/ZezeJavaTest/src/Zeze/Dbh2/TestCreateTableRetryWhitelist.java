@@ -2,8 +2,6 @@ package Zeze.Dbh2;
 
 import org.jspecify.annotations.Nullable;
 
-import static java.util.Objects.requireNonNull;
-
 import harness.Extra;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -52,9 +50,9 @@ public class TestCreateTableRetryWhitelist {
 		public void createTableAsync(String database, String table,
 									 Action3<Integer, Boolean, MasterTable.@Nullable Data> callback) {
 			attempts.incrementAndGet();
-			var rc = script.poll();
+			var rc = script.remove();
 			try {
-				if (requireNonNull(rc) == 0)
+				if (rc == 0)
 					callback.run(0, true, new MasterTable.Data());
 				else
 					callback.run(rc, false, null);
@@ -73,64 +71,48 @@ public class TestCreateTableRetryWhitelist {
 		return (Database.Dbh2Table)database.openTable("t1", 1);
 	}
 
-	@Timeout(60) // 重试链1s+2s约3s收敛；挂死（如重试不再发起/成功不置位）转成超时失败
-	@Test
-	public void testWhitelistRetriedUntilSuccess(@TempDir Path tempDir) throws Exception {
+	private static Dbh2AgentManager manager(Path dir, int serverId, MasterAgent master) throws Exception {
 		Task.tryInitThreadPool();
-		var master = new ScriptedMasterAgent(MasterAgent.eTableNotFound, MasterAgent.eTooFewManager, 0);
-		var manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString())) {
+		return new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
+				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(dir).toString()), serverId) {
 			@Override
 			public MasterAgent openDatabase(String masterName, String databaseName) {
 				return master;
 			}
 		};
-			try {
-				var table = openTable(manager);
-				table.waitReady(); // bug时第一次失败即抛
-				Assertions.assertEquals(3, master.attempts.get(),
-						"白名单码必须重试：前两次失败（1s+2s退避）第三次成功");
-				Assertions.assertTrue(table.isNew(), "成功回调的isNew必须传播");
-			} finally {
-				manager.stop();
-			}
-		}
+	}
 
-	@Timeout(60)
-	@Test
-	public void testTimeoutRetriedUntilSuccess(@TempDir Path tempDir) throws Exception {
-		// Procedure.Timeout(-10)=客户端60s rpc超时：master建表慢（冷启动桶raft选主风暴可拖过60s，
-		// soak-20261111-1320实锤），服务端幂等，必须按白名单重试而非立即判死。
-		Task.tryInitThreadPool();
-		var master = new ScriptedMasterAgent((int)Zeze.Transaction.Procedure.Timeout, 0);
-		var manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString())) {
-			@Override
-			public MasterAgent openDatabase(String masterName, String databaseName) {
-				return master;
-			}
-		};
+	static void assertRetried(Path dir, int serverId, Integer... script) throws Exception {
+		var master = new ScriptedMasterAgent(script);
+		var manager = manager(dir, serverId, master);
 		try {
 			var table = openTable(manager);
 			table.waitReady();
-			Assertions.assertEquals(2, master.attempts.get(), "Timeout必须重试：首次超时第二次成功");
-			Assertions.assertTrue(table.isNew());
+			Assertions.assertEquals(script.length, master.attempts.get(), List.of(script).toString());
+			Assertions.assertTrue(table.isNew(), "成功回调的 isNew 必须传播");
 		} finally {
 			manager.stop();
 		}
 	}
 
+	@Timeout(60)
 	@Test
-	public void testOtherCodeFailsImmediately(@TempDir Path tempDir) throws Exception {
-		Task.tryInitThreadPool();
-		var master = new ScriptedMasterAgent(MasterAgent.eDatabaseNotFound);
-		var manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString())) {
-			@Override
-			public MasterAgent openDatabase(String masterName, String databaseName) {
-				return master;
-			}
-		};
+	public void testWhitelistRetriedUntilSuccess(@TempDir Path tempDir) throws Exception {
+		assertRetried(tempDir, -1, MasterAgent.eTableNotFound, MasterAgent.eTooFewManager, 0);
+	}
+
+	@Timeout(60)
+	@Test
+	public void testTimeoutRetriedUntilSuccess(@TempDir Path tempDir) throws Exception {
+		assertRetried(tempDir, -1, (int)Zeze.Transaction.Procedure.Timeout, 0);
+	}
+
+	@Timeout(10)
+	@org.junit.jupiter.params.ParameterizedTest(name = "eDatabaseNotFound serverId={0}")
+	@org.junit.jupiter.params.provider.ValueSource(ints = {-1, 832})
+	public void testOtherCodeFailsImmediately(int serverId, @TempDir Path tempDir) throws Exception {
+		var master = new ScriptedMasterAgent(MasterAgent.eDatabaseNotFound, 0); // 误重试将立即成功，使拒绝断言失败
+		var manager = manager(tempDir, serverId, master);
 		try {
 			var table = openTable(manager);
 			var ex = Assertions.assertThrows(RuntimeException.class, table::waitReady);

@@ -115,9 +115,10 @@ public class TestAsyncLockHandoff {
 			for (int round = 0; round < rounds; round++) {
 				var start = new CountDownLatch(1);
 				var finished = new CountDownLatch(4);
+				var submitted = new java.util.concurrent.Future<?>[2];
 				for (int p = 0; p < 2; p++) {
 					int id = round * 4 + p * 2;
-					producers.submit(() -> {
+					submitted[p] = producers.submit(() -> {
 						start.await();
 						lock.enter(() -> {
 							if (active.incrementAndGet() != 1)
@@ -138,8 +139,16 @@ public class TestAsyncLockHandoff {
 						return null;
 					});
 				}
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 				start.countDown();
-				assertTrue(finished.await(5, TimeUnit.SECONDS), "round " + round);
+				for (int p = 0; p < submitted.length; p++) {
+					try {
+						submitted[p].get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+					} catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+						throw new AssertionError("producer " + p + ", round " + round, e);
+					}
+				}
+				assertTrue(finished.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS), "round " + round);
 				awaitUnlocked(lock); // 反复经过空队列交接，覆盖旧内联驱动收尾与新驱动接管。
 			}
 			assertTrue(submissions.get() >= 3, "必须覆盖线程池、直接执行、拒绝兜底三条路径");

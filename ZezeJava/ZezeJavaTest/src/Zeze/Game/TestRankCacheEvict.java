@@ -78,6 +78,13 @@ public class TestRankCacheEvict {
 		}, "TestRankCacheEvict.getRankTotal").call();
 	}
 
+	// 逐出以毫秒 BuildTime 比较。显式拉开年龄，避免同一时钟刻度下平局。
+	private static void setAge(Rank rank, long id, long seconds) throws Exception {
+		var total = rankCachedOf(rank).get(cacheKeyOf(rank, customizeKey(id)));
+		Assertions.assertNotNull(total, "cache id=" + id);
+		total.setBuildTime(System.currentTimeMillis() - seconds * 1000);
+	}
+
 	@Test
 	public void testEvictOverCapacityKeepNewest() throws Exception {
 		var app = newApp("TestRankCacheEvict1");
@@ -90,7 +97,7 @@ public class TestRankCacheEvict {
 
 			for (long id = 1; id <= 5; ++id) {
 				Assertions.assertEquals(0L, getRankTotalInProcedure(app, rank, customizeKey(id)));
-				Thread.sleep(2); // BuildTime 毫秒级：区分新旧，避免同毫秒平局使淘汰顺序不定
+				setAge(rank, id, 10 - id);
 			}
 
 			var cached = rankCachedOf(rank);
@@ -100,10 +107,7 @@ public class TestRankCacheEvict {
 			Assertions.assertTrue(cached.containsKey(cacheKeyOf(rank, customizeKey(4))));
 			Assertions.assertTrue(cached.containsKey(cacheKeyOf(rank, customizeKey(5))), "最新条目应保留");
 		} finally {
-			try {
-				app.stop();
-			} catch (Exception ignored) {
-			}
+			app.stop();
 		}
 	}
 
@@ -123,10 +127,7 @@ public class TestRankCacheEvict {
 			var cached = rankCachedOf(rank);
 			Assertions.assertTrue(cached.size() <= 2, "rankCached must be bounded, size=" + cached.size());
 		} finally {
-			try {
-				app.stop();
-			} catch (Exception ignored) {
-			}
+			app.stop();
 		}
 	}
 
@@ -141,9 +142,9 @@ public class TestRankCacheEvict {
 			// 默认 timeout：条目在测试期间保持新鲜
 
 			Assertions.assertEquals(0L, getRankTotalInProcedure(app, rank, customizeKey(1)));
-			Thread.sleep(2);
+			setAge(rank, 1, 10);
 			Assertions.assertEquals(0L, getRankTotalInProcedure(app, rank, customizeKey(2)));
-			Thread.sleep(2);
+			setAge(rank, 2, 5);
 			// 第三次访问：新建的 keep(key3) 受保护，淘汰最旧的 key1
 			Assertions.assertEquals(0L, getRankTotalInProcedure(app, rank, customizeKey(3)));
 			var cached = rankCachedOf(rank);
@@ -161,10 +162,7 @@ public class TestRankCacheEvict {
 			Assertions.assertTrue(cached.containsKey(cacheKeyOf(rank, customizeKey(3))));
 			Assertions.assertTrue(cached.get(cacheKeyOf(rank, customizeKey(1))).getBuildTime() > 0, "重建后 BuildTime 应已设置");
 		} finally {
-			try {
-				app.stop();
-			} catch (Exception ignored) {
-			}
+			app.stop();
 		}
 	}
 
@@ -182,7 +180,7 @@ public class TestRankCacheEvict {
 			for (long roleId = 1; roleId <= 5; ++roleId) {
 				long h = roleId;
 				Assertions.assertEquals(0L, app.newProcedure(() -> {
-					rank.updateRank((int)h, keyA, h, new BValueLong(h * 10)); // 本地直调，返回已完成 future
+					Assertions.assertEquals(0L, rank.updateRank((int)h, keyA, h, new BValueLong(h * 10)).get()); // 本地直调，返回已完成 future
 					return 0L;
 				}, "updateRank").call());
 			}
@@ -202,10 +200,7 @@ public class TestRankCacheEvict {
 			cached = rankCachedOf(rank);
 			Assertions.assertTrue(cached.containsKey(cacheKeyOf(rank, keyA)), "重建后 keyA 应回到缓存");
 		} finally {
-			try {
-				app.stop();
-			} catch (Exception ignored) {
-			}
+			app.stop();
 		}
 	}
 }

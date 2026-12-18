@@ -5,6 +5,8 @@ import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Net.AsyncSocket;
@@ -74,13 +76,15 @@ public class TestTcpSocketEofNoBusyLoop {
 					sock.shutdownOutput(); // 紧邻EOF
 
 					InputStream is = sock.getInputStream();
-					var buf = new byte[64];
-					int n = is.read(buf); // 修复前selector线程忙循环，告别消息永不到达（超时红）
-					Assertions.assertEquals(3, n, "EOF后服务端必须仍能发送（round=" + round + "）: n=" + n);
-					Assertions.assertEquals("bye", new String(buf, 0, n, StandardCharsets.ISO_8859_1));
+					Assertions.assertEquals("bye", new String(is.readNBytes(3), StandardCharsets.ISO_8859_1));
+					var processed = new CountDownLatch(1);
+					var selector = selectors.choice();
+					selector.addTask(processed::countDown);
+					selector.wakeupDirect();
+					Assertions.assertTrue(processed.await(5, TimeUnit.SECONDS), "selector stalled after EOF");
+					Assertions.assertEquals(round + 1, service.eofCount.get(), "unexpected EOF count");
 				}
 			}
-			Assertions.assertTrue(service.eofCount.get() >= 5, "每条连接必须观察到EOF");
 		} finally {
 			service.stop();
 			selectors.close();

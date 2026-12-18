@@ -25,7 +25,7 @@ public class TestProcedureStatisticsRateWatch {
 		assertTrue(ZezeCounter.instance instanceof Zeze.Util.PerfCounter,
 				"本测试需要默认PerfCounter实现");
 
-		var name = "TestProcedureStatisticsRateWatch";
+		var name = getClass().getName() + "." + java.util.UUID.randomUUID();
 		var handleRan = new AtomicInteger();
 		var counter = ZezeCounter.instance.allocProcedureCounter(name);
 		var watcher = new ProcedureStatistics.Watcher(name, 1, handleRan::incrementAndGet);

@@ -49,14 +49,9 @@ public class TestMergeChangedAfterEncode {
 		var table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
 		var notified = new AtomicInteger();
 		try {
-			assertEquals(Procedure.Success, app.newProcedure(() -> {
-				var root = table.getOrAdd(1L);
-				root.getMap41().put(1L, bean(5));
-				root.getSortedmap2().put(1, bean(5));
-				return Procedure.Success;
-			}, "seed").call());
-
 			table.getChangeListenerMap().addListener((key, record) -> {
+				if (record.getState() == Changes.Record.Put)
+					return;
 				var mapLog = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
 				var sortedLog = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
 				var mapValues = new HashMap<Long, BSimple>();
@@ -74,6 +69,10 @@ public class TestMergeChangedAfterEncode {
 					mapLog.forEachUpsert(mapValues::put);
 					sortedLog.forEachUpsert(sortedValues::put);
 				}
+				assertEquals(42, requireNonNull(mapValues.get(1L)).getInt_1());
+				assertEquals(42, requireNonNull(sortedValues.get(1)).getInt_1());
+				mapValues.clear();
+				sortedValues.clear();
 				mapLog.forEachUpsert(mapValues::put);
 				sortedLog.forEachUpsert(sortedValues::put);
 				assertEquals(42, requireNonNull(mapValues.get(1L)).getInt_1());
@@ -95,6 +94,12 @@ public class TestMergeChangedAfterEncode {
 				assertEquals(42, requireNonNull(sortedFollower.get(1)).getInt_1());
 				notified.incrementAndGet();
 			});
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				var root = table.getOrAdd(1L);
+				root.getMap41().put(1L, bean(5));
+				root.getSortedmap2().put(1, bean(5));
+				return Procedure.Success;
+			}, "seed").call());
 
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var root = table.getOrAdd(1L);

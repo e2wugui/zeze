@@ -8,7 +8,11 @@ import harness.Fast;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.ArrayList;
+import java.util.SplittableRandom;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Util.ConcurrentLruLike;
 import Zeze.Util.Task;
@@ -17,6 +21,16 @@ import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestConcurrentLruLike {
+	private static final int MAX_NODES = 8640;
+	private static final int SHRINK_TO = 8000;
+	private @Nullable ConcurrentLruLike<?, ?> active;
+
+	@org.junit.jupiter.api.AfterEach
+	public void stopMaintenance() {
+		if (active != null)
+			active.close();
+	}
+
 	@org.junit.jupiter.api.BeforeEach
 	public void before() {
 		Task.tryInitThreadPool();
@@ -26,6 +40,7 @@ public class TestConcurrentLruLike {
 	public void testRemoveIfValueMatches() throws Exception {
 		// period 调大，避免测试期间 lruHot 轮换/clean 干扰反射检查
 		var lru = new ConcurrentLruLike<String, Object>("testRemoveIfValueMatches", 100, null, 600_000, 600_000, 16);
+		active = lru;
 		var v1 = new Object();
 		Assertions.assertSame(v1, lru.getOrAdd("k", () -> v1));
 
@@ -77,6 +92,7 @@ public class TestConcurrentLruLike {
 		var lru = new ConcurrentLruLike<String, Object>("testCleanNowNotStuck", 2,
 				(k, v) -> !k.startsWith("busy") && requireNonNull(ref.get()).remove(k) != null,
 				600_000, 600_000, 16);
+		active = lru;
 		ref.set(lru);
 
 		// 老node：全部删不掉
@@ -89,17 +105,12 @@ public class TestConcurrentLruLike {
 		lru.getOrAdd("e3", Object::new);
 		invokeNewLruHot(lru); // 再换一代hot，保证最老的busy node不是hot
 
-		var cleaner = new Thread(null, () -> {
-			try {
-				invokeCleanNow(lru);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
-		}, "testCleanNowNotStuck-cleaner", 100_000);
-		cleaner.setDaemon(true);
-		cleaner.start();
-		cleaner.join(3000);
-		Assertions.assertFalse(cleaner.isAlive(), "cleanNow必须在有限时间内返回：不得对删不掉的最老node忙等");
+		var cleaner = new FutureTask<Void>(() -> {
+			invokeCleanNow(lru);
+			return null;
+		});
+		Thread.ofPlatform().daemon().name("testCleanNowNotStuck-cleaner").start(cleaner);
+		cleaner.get(3, TimeUnit.SECONDS);
 
 		// busy条目保留（回调失败），可删条目被驱逐，总量降回capacity以内
 		Assertions.assertNotNull(lru.get("busy1"));
@@ -131,6 +142,7 @@ public class TestConcurrentLruLike {
 	public void testAdjustLruNotRegisterDeadItem() throws Exception {
 		// period 调大，避免测试期间 lruHot 轮换/clean 干扰
 		var lru = new ConcurrentLruLike<String, Object>("testAdjustLruDead", 100, null, 600_000, 600_000, 16);
+		active = lru;
 		var v = new Object();
 		Assertions.assertSame(v, lru.getOrAdd("k", () -> v));
 		var hot0 = lruHotOf(lru);
@@ -155,6 +167,7 @@ public class TestConcurrentLruLike {
 	@Test
 	public void testAdjustLruEvictStaleOccupant() throws Exception {
 		var lru = new ConcurrentLruLike<String, Object>("testAdjustLruStaleOccupant", 100, null, 600_000, 600_000, 16);
+		active = lru;
 		var v = new Object();
 		Assertions.assertSame(v, lru.getOrAdd("k", () -> v));
 		var hot0 = lruHotOf(lru);
@@ -175,6 +188,7 @@ public class TestConcurrentLruLike {
 	@Test
 	public void testCleanNowRemovesStaleEntry() throws Exception {
 		var lru = new ConcurrentLruLike<String, Object>("testCleanStale", 2, null, 600_000, 600_000, 16);
+		active = lru;
 		var hot0 = lruHotOf(lru);
 		// 过期登记滞留在最老节点（dataMap无此映射）
 		hot0.put("ghost", newLruItem(new Object(), hot0));
@@ -201,6 +215,7 @@ public class TestConcurrentLruLike {
 			calledKeys.add(k);
 			return requireNonNull(ref.get()).remove(k) != null;
 		}, 600_000, 600_000, 16);
+		active = lru;
 		ref.set(lru);
 		var hot0 = lruHotOf(lru);
 		hot0.put("ghost", newLruItem(new Object(), hot0));
@@ -221,6 +236,7 @@ public class TestConcurrentLruLike {
 	@Test
 	public void testTryPollLruQueueNotMigrateDeadEntry() throws Exception {
 		var lru = new ConcurrentLruLike<String, Object>("testShrinkNotMigrateDead", 100, null, 600_000, 600_000, 16);
+		active = lru;
 		var liveV = new Object();
 		Assertions.assertSame(liveV, lru.getOrAdd("live", () -> liveV));
 		var hot0 = lruHotOf(lru);
@@ -228,8 +244,10 @@ public class TestConcurrentLruLike {
 		hot0.put("dead", newLruItem(new Object(), hot0));
 
 		// 节点数超过MAX_NODE_COUNT(8640)触发shrink
-		while (lruQueueOf(lru).size() <= 8640)
+		int count = MAX_NODES + 1 - lruQueueOf(lru).size();
+		for (int i = 0; i < count; i++)
 			invokeNewLruHot(lru);
+		Assertions.assertEquals(MAX_NODES + 1, lruQueueOf(lru).size());
 		invokeTryPollLruQueue(lru);
 
 		var head = lruQueueOf(lru).peek();
@@ -245,15 +263,18 @@ public class TestConcurrentLruLike {
 	@Test
 	public void testConcurrentGetRemoveNoResidue() throws Exception {
 		var lru = new ConcurrentLruLike<String, Object>("testStressNoResidue", 8, null, 50, 100, 16);
+		active = lru;
 		var keys = new String[64];
 		for (var i = 0; i < keys.length; i++)
 			keys[i] = "k" + i;
-		var threads = new Thread[8];
-		var stopAt = System.currentTimeMillis() + 1500;
-		for (var t = 0; t < threads.length; t++) {
-			threads[t] = new Thread(null, () -> {
-				var rnd = ThreadLocalRandom.current();
-				while (System.currentTimeMillis() < stopAt) {
+		var start = new CyclicBarrier(8);
+		var workers = new ArrayList<FutureTask<Void>>();
+		for (int t = 0; t < 8; t++) {
+			var rnd = new SplittableRandom(1234 + t);
+			var worker = new FutureTask<Void>(() -> {
+				start.await(5, TimeUnit.SECONDS);
+				long begin = System.nanoTime();
+				while (System.nanoTime() - begin < TimeUnit.MILLISECONDS.toNanos(1500)) {
 					var k = keys[rnd.nextInt(keys.length)];
 					switch (rnd.nextInt(4)) {
 					case 0 -> lru.get(k);
@@ -266,12 +287,13 @@ public class TestConcurrentLruLike {
 					}
 					}
 				}
-			}, "testStressNoResidue-" + t, 100_000);
-			threads[t].setDaemon(true);
-			threads[t].start();
+				return null;
+			});
+			workers.add(worker);
+			Thread.ofPlatform().daemon().name("testStressNoResidue-" + t).start(worker);
 		}
-		for (var thread : threads)
-			thread.join();
+		for (var worker : workers)
+			worker.get(10, TimeUnit.SECONDS);
 
 		// 清空所有活条目后，节点内不得有任何残留登记（允许短暂等待消化瞬态）
 		for (var k : keys)
@@ -279,10 +301,11 @@ public class TestConcurrentLruLike {
 		var deadline = System.currentTimeMillis() + 5000;
 		int residue;
 		do {
-			Thread.sleep(100);
 			residue = 0;
 			for (var node : lruQueueOf(lru))
 				residue += node.size();
+			if (residue > 0)
+				Thread.sleep(100);
 		} while (residue > 0 && System.currentTimeMillis() < deadline);
 		Assertions.assertEquals(0, residue, "并发get/remove后节点不得有残留登记（幽灵条目）");
 	}
@@ -336,6 +359,7 @@ public class TestConcurrentLruLike {
 	@SuppressWarnings("unchecked")
 	public void testTryPollLruQueueNotEvictLiveOccupant() throws Exception {
 		var lru = new ConcurrentLruLike<String, Object>("testShrinkNotEvictLive", 100, null, 600_000, 600_000, 16);
+		active = lru;
 		var dataMap = dataMapOf(lru);
 		var queue = lruQueueOf(lru);
 		queue.clear();
@@ -361,10 +385,10 @@ public class TestConcurrentLruLike {
 		// 队列构型（MAX_NODE_COUNT=8640, SHRINK_NODE_COUNT=8000）：
 		// pollNode + 640 空节点将被 poll；rigged 位于 poll 边界（poll 后成为 peek），再补足 7999 个占位
 		queue.add(pollNode);
-		for (var i = 0; i < 640; i++)
+		for (var i = 0; i < MAX_NODES - SHRINK_TO; i++)
 			queue.add(new ConcurrentHashMap<String, Object>());
 		queue.add((ConcurrentHashMap<String, Object>)(ConcurrentHashMap<?, ?>)rigged);
-		for (var i = 0; i < 7999; i++)
+		for (var i = 0; i < SHRINK_TO - 1; i++)
 			queue.add(new ConcurrentHashMap<String, Object>());
 
 		invokeTryPollLruQueue(lru);
@@ -383,12 +407,10 @@ public class TestConcurrentLruLike {
 			lru.getOrAdd("k1", Object::new);
 			lru.getOrAdd("k2", Object::new);
 			lru.getOrAdd("k3", Object::new);
-			var dataMap = dataMapOf(lru);
-			var deadline = System.currentTimeMillis() + 3000;
-			while (dataMap.size() > 2 && System.currentTimeMillis() < deadline)
+			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+			while (lru.walkKey(key -> true) > 2 && System.nanoTime() < deadline)
 				Thread.sleep(20);
-			Assertions.assertTrue(dataMap.size() <= 2,
-				"超容后热点应自动轮转并驱逐至容量以内，实际 size=" + dataMap.size());
+			Assertions.assertTrue(lru.walkKey(key -> true) <= 2, "超容后热点应自动轮转并驱逐至容量以内");
 		} finally {
 			lru.close();
 		}

@@ -18,7 +18,8 @@ public class TestKvNullValue {
 
 	@Test
 	public void testNullValueHashEquals() {
-		var kv = KV.create("k", (String)null);
+		KV<String, @org.jspecify.annotations.Nullable String> kv = KV.create("k", null);
+		Assertions.assertNull(kv.getValue());
 
 		// 原实现：key.hashCode() ^ value.hashCode() → NPE
 		Assertions.assertDoesNotThrow(kv::hashCode);
@@ -27,6 +28,7 @@ public class TestKvNullValue {
 		var kvNonNull = KV.create("k", "v");
 		Assertions.assertEquals(kv, kvSame);
 		Assertions.assertNotEquals(kv, kvNonNull);
+		Assertions.assertNotEquals(kvNonNull, kv);
 		Assertions.assertEquals(kv.hashCode(), kvSame.hashCode());
 
 		// null value 作 HashMap/HashSet 键不再 NPE，查找语义正确

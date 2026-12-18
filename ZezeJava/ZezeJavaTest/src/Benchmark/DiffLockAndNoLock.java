@@ -33,21 +33,30 @@ public class DiffLockAndNoLock {
 	}
 
 	@Test
-	public void testDiff() throws RocksDBException, InterruptedException {
-		var threads = new ArrayList<Thread>();
+	public void testDiff() throws Exception {
+		var tasks = new ArrayList<java.util.concurrent.FutureTask<Void>>();
 		var threadCount = 8;
 		for (int i = 0; i < threadCount; ++i)
-			threads.add(new Thread(this::lockPut));
+			tasks.add(new java.util.concurrent.FutureTask<>(this::lockPut, null));
 		var bMulti = new Zeze.Util.Benchmark();
-		for (var thread : threads)
-			thread.start();
-		for (var thread : threads)
-			thread.join();
+		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(threadCount)) {
+			tasks.forEach(pool::execute);
+			for (var task : tasks)
+				task.get(240, java.util.concurrent.TimeUnit.SECONDS);
+		}
 		bMulti.report("MultiThreadWithLock", taskPerThreadCount * threadCount);
 		var bSingle = new Zeze.Util.Benchmark();
 		for (int i = 0; i < taskPerThreadCount * threadCount; ++i)
 			put();
 		bSingle.report("SingleThreadWithoutLock", taskPerThreadCount * threadCount);
+		int total = taskPerThreadCount * threadCount * 2;
+		org.junit.jupiter.api.Assertions.assertEquals(total, atomicKey.get());
+		for (int i = 1; i <= total; i++) {
+			var key = ByteBuffer.Allocate();
+			key.WriteLong(i);
+			var stored = table.get(key.Bytes, key.ReadIndex, key.size());
+			org.junit.jupiter.api.Assertions.assertEquals(100, java.util.Objects.requireNonNull(stored).length);
+		}
 	}
 
 	public final static int taskPerThreadCount = 10_000;

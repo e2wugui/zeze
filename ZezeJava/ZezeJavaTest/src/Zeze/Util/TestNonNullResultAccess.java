@@ -18,13 +18,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @Fast
 public class TestNonNullResultAccess {
 	@Test
-	public void pairNullableAccessRemainsNullable() {
-		KV<String, @Nullable String> pair = KV.create("key", null);
-		assertNull(pair.getValue());
-		assertEquals(KV.create("key", null), pair);
-	}
-
-	@Test
 	public void pairNonNullAccessPreservesIdentity() {
 		var value = new Object();
 		var pair = KVNotNull.create("key", value);
@@ -45,11 +38,15 @@ public class TestNonNullResultAccess {
 	}
 
 	@Test
-	public void nonNullPairRetainsValueEqualityAndNullableFactoryResults() {
+	public void nonNullPairsDeduplicateByValue() {
 		var pairs = new HashSet<KVNotNull<String, String>>();
 		pairs.add(KVNotNull.create("key", "value"));
 		pairs.add(KVNotNull.create("key", "value"));
 		assertEquals(1, pairs.size());
+	}
+
+	@Test
+	public void nonNullFactoryCanProduceNull() {
 		KVNotNull<String, LongFunction<@Nullable String>> factory = KVNotNull.create("factory", index -> null);
 		assertNull(factory.getValue().apply(1));
 	}

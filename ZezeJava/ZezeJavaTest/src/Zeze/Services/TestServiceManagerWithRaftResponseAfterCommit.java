@@ -10,6 +10,10 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.concurrent.CompletionException;
+import Zeze.Net.RpcSocketDisposedException;
+import Zeze.Net.RpcTimeoutException;
+import Zeze.Raft.RaftLog;
 import java.util.HashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
@@ -282,8 +286,10 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 			boolean responded;
 			try {
 				responded = login.SendForWait(peer.sock, timeoutMs).await(timeoutMs);
-			} catch (RuntimeException ex) {
-				responded = true; // 异常终态（如RpcTimeout异常完成）也交由结果码裁决
+			} catch (CompletionException ex) {
+				if (!(ex.getCause() instanceof RpcTimeoutException || ex.getCause() instanceof RpcSocketDisposedException))
+					throw ex;
+				responded = false;
 			}
 			if (responded && !login.isTimeout()) {
 				lastCode = login.getResultCode();
@@ -345,7 +351,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 			var leaderIdx = leaderIndex();
 			// 阻塞期间老leader心跳应答全部失败，解锁前/后可能退位重选：Session与后续断言必须钉在
 			// 处理Login的这台服务器上，不能再用leaderRocks()（那会拿到新leader）。
-			var loginServer = requireNonNull(((Rocks)field("rocks").get(servers.get(leaderIdx))).getRaft()).getServer();
+			var leader = requireNonNull(rocksList.get(leaderIdx).getRaft());
 			var followerRafts = new ArrayList<Raft>();
 			for (int i = 0; i < servers.size(); i++) {
 				if (i != leaderIdx)
@@ -359,26 +365,46 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 			for (var raft : followerRafts)
 				raft.lock();
 			try {
+				var seq = leader.getLogSequence();
+				long initial;
+				leader.lock();
+				try {
+					initial = seq.getLastIndex();
+				} finally {
+					leader.unlock();
+				}
 				var login = new Login();
 				login.Argument.setSessionName(blockedName);
 				login.getUnique().setRequestId(requestIds.incrementAndGet());
 				login.setCreateTime(System.currentTimeMillis());
 				login.setTimeout(15_000);
-				// quorum不可达：future可能以超时异常完成（RpcTimeoutException）或拿到服务端错误码，
-				// 两种形态都合法——只要不是成功码。
-				// 第三种形态【60轮压测3/60命中】：阻塞~10s时服务端KeepAlive探测超时关闭连接，
-				// -15应答与close同毫秒竞速丢失；客户端15s rpc定时器在满负载调度延迟下未赶上await的20s
-				// ——TaskCompletionSource.await超时静默返回false（不抛），resultCode停留在未设置的默认值0，
-				// 旧断言把"无应答"误读成"假成功"。裁决必须只在应答/异常终态真正到达时进行。
-				var responded = false;
+				var response = login.SendForWait(sock, 15_000);
 				try {
-					responded = login.SendForWait(sock, 15_000).await(20_000);
-				} catch (RuntimeException ex) {
-					responded = true; // 异常完成也是终态（如RpcTimeout，码-10），交由结果码裁决
+					if (response.await(20_000))
+						Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, login.getResultCode(),
+								"失去多数派时阻塞的 Login 不得成功");
+				} catch (CompletionException ex) {
+					if (!(ex.getCause() instanceof RpcTimeoutException || ex.getCause() instanceof RpcSocketDisposedException))
+						throw ex;
 				}
-				Assertions.assertFalse(responded && login.getResultCode() == 0,
-						"quorum不可达时Login不可能完成raft提交，客户端不能拿到成功码"
-								+ "（提交前应答=假成功，FND2-S1-1）");
+
+				// 仅凭超时不能证明请求到达。按请求号在未提交区间寻找该 Login 的日志。
+				var read = seq.getClass().getDeclaredMethod("readLog", long.class);
+				read.setAccessible(true);
+				leader.lock();
+				try {
+					boolean pending = false;
+					for (long i = Math.max(initial, seq.getCommitIndex()) + 1; i <= seq.getLastIndex(); i++) {
+						var entry = (RaftLog)read.invoke(seq, i);
+						if (entry != null && requireNonNull(entry.getLog()).getUnique().equals(login.getUnique())) {
+							pending = true;
+							break;
+						}
+					}
+					Assertions.assertTrue(pending, "未找到目标 Login 的未提交日志: " + login.getUnique());
+				} finally {
+					leader.unlock();
+				}
 			} finally {
 				for (var raft : followerRafts)
 					raft.unlock();
@@ -402,8 +428,10 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 			var afterServer = requireNonNull(((Rocks)field("rocks").get(servers.get(leaderIndex()))).getRaft()).getServer();
 			var afterTask = serverSessionKeepAliveTask(afterServer, afterName);
 			Assertions.assertNotNull(afterTask, "成功login的Session必须持有keepAlive定时器");
+			var original = peer.sock;
 			Assertions.assertEquals(0, sendLogin(peer, "UnitTest.RAC.Cover2." + System.nanoTime(), 30_000)
 					.getResultCode(), "覆盖login resultCode");
+			Assertions.assertSame(original, peer.sock, "替换登录必须在同一连接完成");
 			Assertions.assertTrue(afterTask.isCancelled(),
 					"重复Login覆盖userState前必须取消旧Session的keepAliveTimerTask（FND2-S1-3）");
 		} finally {

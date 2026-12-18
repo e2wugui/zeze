@@ -101,7 +101,10 @@ public class TestEndStreamCloseDuringHandlerKeepsBody {
 			Assertions.assertTrue(handlerEntered.await(10, TimeUnit.SECONDS), "handler must start");
 
 			// 并发close（任意线程）：closeInEventLoop在EL上执行，与运行中的回调并发
-			requireNonNull(((ExchangeCollectingServer)server).created.peek()).closeConnectionNow();
+			var exchange = requireNonNull(((ExchangeCollectingServer)server).created.peek());
+			var content = exchange.content();
+			exchange.closeConnectionNow();
+			exchange.channel().closeFuture().get(10, TimeUnit.SECONDS);
 
 			// 放行回调：此刻修复前content已被releaseTerminal清空（读到0/null）
 			releaseHandler.countDown();
@@ -110,6 +113,13 @@ public class TestEndStreamCloseDuringHandlerKeepsBody {
 			Assertions.assertEquals(BodySize, bodySeen.get(),
 					"close不得提前release：运行中的onEndStream回调必须读到完整body");
 			Assertions.assertTrue(requireNonNull(requestSeen.get()), "close不得提前release：运行中的回调必须读到request");
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (exchange.request() != null || content.refCnt() != 0) {
+				Assertions.assertTrue(System.nanoTime() < deadline, "request or content leaked after callback");
+				Thread.sleep(5);
+			}
+		} finally {
+			releaseHandler.countDown();
 		}
 	}
 }

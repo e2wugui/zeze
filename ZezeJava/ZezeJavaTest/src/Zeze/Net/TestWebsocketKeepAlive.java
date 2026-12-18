@@ -48,6 +48,7 @@ public class TestWebsocketKeepAlive {
 	// 未知协议不杀连接：服务端回显一个size=0的空协议头（驱动客户端onBinary路径），
 	// 客户端吞掉回显（避免回声循环）。
 	public static final class EchoWsService extends Service {
+		final java.util.concurrent.CompletableFuture<AsyncSocket> timedOut = new java.util.concurrent.CompletableFuture<>();
 		public final AtomicInteger closeCount = new AtomicInteger();
 
 		public EchoWsService(String name) {
@@ -58,6 +59,8 @@ public class TestWebsocketKeepAlive {
 		public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
 			closeCount.incrementAndGet();
 			super.OnSocketClose(so, e);
+			if (e == keepAliveException)
+				timedOut.complete(so);
 		}
 
 		@Override
@@ -143,13 +146,11 @@ public class TestWebsocketKeepAlive {
 						}
 					}).get(10, TimeUnit.SECONDS);
 			try {
-				var deadline = System.currentTimeMillis() + 8_000;
-				while (wsService.closeCount.get() == 0 && System.currentTimeMillis() < deadline) {
-					//noinspection BusyWait
-					Thread.sleep(20);
-				}
-				Assertions.assertTrue(wsService.closeCount.get() >= 1,
-						"静默Websocket必须在KeepRecvTimeout后被checkKeepAlive回收（连接泄漏+死链永不回收）");
+				var expired = wsService.timedOut.get(8, TimeUnit.SECONDS);
+				Assertions.assertInstanceOf(Websocket.class, expired);
+				Assertions.assertTrue(expired.isClosed());
+				Assertions.assertEquals(1, wsService.closeCount.get());
+				Assertions.assertEquals(0, wsService.getSocketCount());
 			} finally {
 				try {
 					ws.abort();
@@ -235,20 +236,15 @@ public class TestWebsocketKeepAlive {
 		var unmanaged = new StubSocket(service, false);
 		service.register(managed);
 		service.register(unmanaged);
-		service.start();
 		try {
-			var deadline = System.currentTimeMillis() + 5_000;
-			while (managed.closedCount.get() == 0 && System.currentTimeMillis() < deadline) {
-				//noinspection BusyWait
-				Thread.sleep(20);
+			// 保留上面的真实调度用例。这里单步执行相同检查，避免负断言依赖计时器周期。
+			var check = Service.class.getDeclaredMethod("checkKeepAlive");
+			check.setAccessible(true);
+			for (int i = 0; i < 3; ++i) {
+				check.invoke(service);
+				Assertions.assertTrue(managed.isClosed(), "expired managed connection must close");
+				Assertions.assertFalse(unmanaged.isClosed(), "unmanaged connection must remain open");
 			}
-			Assertions.assertTrue(managed.closedCount.get() >= 1,
-					"活跃时间被管理且已过期的连接必须被回收（非TcpSocket类型不得被排除在回收之外）");
-
-			//noinspection BusyWait
-			Thread.sleep(2_500); // 未管理连接的观察窗口：跨越多个检查周期
-			Assertions.assertEquals(0, unmanaged.closedCount.get(),
-					"从不更新活跃时间的连接类型必须豁免，不得被立即误杀");
 		} finally {
 			service.stop();
 		}

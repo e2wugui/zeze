@@ -5,39 +5,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import harness.Fast;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Fast
 @Isolated
 public class TestGameListenerSwitch {
-	@Test
-	public void listenerIsDisabledByDefault() throws Exception {
+	@ParameterizedTest(name = "game.listener enabled={0}")
+	@ValueSource(booleans = {false, true})
+	public void listenerRegistrationMatchesConfiguration(boolean enabled) throws Exception {
 		var previous = System.getProperty("game.listener");
 		try {
-			System.clearProperty("game.listener");
+			if (enabled)
+				System.setProperty("game.listener", "true");
+			else
+				System.clearProperty("game.listener");
 			OpRecorder.init(0);
 			var world = new GameWorld(new GameConfig());
 			world.start();
 			try {
-				assertListeners(world, 0);
-			} finally {
-				world.stop();
-			}
-		} finally {
-			restore(previous);
-		}
-	}
-
-	@Test
-	public void listenerCanBeEnabledForEveryTable() throws Exception {
-		var previous = System.getProperty("game.listener");
-		try {
-			System.setProperty("game.listener", "true");
-			OpRecorder.init(0);
-			var world = new GameWorld(new GameConfig());
-			world.start();
-			try {
-				assertListeners(world, 1);
+				assertListeners(world, enabled ? 1 : 0);
 			} finally {
 				world.stop();
 			}

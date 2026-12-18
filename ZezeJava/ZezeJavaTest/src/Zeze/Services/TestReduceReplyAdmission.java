@@ -119,6 +119,12 @@ public class TestReduceReplyAdmission {
 				var global = (ConcurrentHashMap<Binary, Object>)field(gcm, "global");
 				var state = global.get(key);
 				assertNotNull(state);
+				var candidate = sessions.get(2);
+				assertNotNull(candidate);
+				var modify = state.getClass().getDeclaredField("modify");
+				modify.setAccessible(true);
+				assertFalse(candidate == modify.get(state));
+				assertFalse(((IdentityHashSet<Object>)field(state, "share")).contains(candidate));
 				if (ownerState == GlobalCacheManagerConst.StateModify)
 					assertSame(ownerHolder, field(state, "modify"));
 				else

@@ -46,21 +46,29 @@ public class TestStableRandomRangeOverflow {
 	public void testWideIntRangesStayInRange() {
 		var rng = new StableRandom(1);
 		var rng2 = new StableRandom2(1, 2, 3, 4, 5);
+		var full1 = new HashSet<Integer>();
+		var full2 = new HashSet<Integer>();
 		for (var i = 0; i < SAMPLES; i++) {
 			var v = rng.nextInt(0, Integer.MAX_VALUE); // 跨度2^31（修复前：溢出产生负数）
-			Assertions.assertTrue(v >= 0 && v <= Integer.MAX_VALUE, "v1 [0,MAX]越界: " + v);
+			Assertions.assertTrue(v >= 0, "v1 [0,MAX]越界: " + v);
 			var w = rng.nextInt(Integer.MIN_VALUE, Integer.MAX_VALUE); // 全宽（修复前恒MIN）
-			Assertions.assertTrue(w >= Integer.MIN_VALUE && w <= Integer.MAX_VALUE, "v1 全宽越界: " + w);
+			full1.add(w);
 			Assertions.assertEquals(7, rng.nextInt(7, 7), "等值端点");
 			var x = rng.nextInt(Integer.MAX_VALUE, 0); // 反向端点：内部swap
-			Assertions.assertTrue(x >= 0 && x <= Integer.MAX_VALUE, "v1 反向越界: " + x);
+			Assertions.assertTrue(x >= 0, "v1 反向越界: " + x);
 			var v2 = rng2.nextInt(0, Integer.MAX_VALUE);
-			Assertions.assertTrue(v2 >= 0 && v2 <= Integer.MAX_VALUE, "v2 [0,MAX]越界: " + v2);
+			Assertions.assertTrue(v2 >= 0, "v2 [0,MAX]越界: " + v2);
 			var w2 = rng2.nextInt(Integer.MIN_VALUE, Integer.MAX_VALUE);
-			Assertions.assertTrue(w2 >= Integer.MIN_VALUE && w2 <= Integer.MAX_VALUE, "v2 全宽越界: " + w2);
+			full2.add(w2);
 			var q = rng.nextInt(-5, 5); // 跨0
 			Assertions.assertTrue(q >= -5 && q <= 5, "v1 跨0越界: " + q);
 		}
+		Assertions.assertTrue(full1.size() > 10, "v1 full range collapsed");
+		Assertions.assertTrue(full1.stream().anyMatch(v -> v < 0), "v1 lacks negative samples");
+		Assertions.assertTrue(full1.stream().anyMatch(v -> v > 0), "v1 lacks positive samples");
+		Assertions.assertTrue(full2.size() > 10, "v2 full range collapsed");
+		Assertions.assertTrue(full2.stream().anyMatch(v -> v < 0), "v2 lacks negative samples");
+		Assertions.assertTrue(full2.stream().anyMatch(v -> v > 0), "v2 lacks positive samples");
 		var seen = new HashSet<Integer>();
 		var r = new StableRandom(7);
 		for (var i = 0; i < 100; i++)
@@ -73,20 +81,28 @@ public class TestStableRandomRangeOverflow {
 	public void testWideLongRangesStayInRange() {
 		var rng = new StableRandom(1);
 		var rng2 = new StableRandom2(1, 2, 3, 4, 5);
+		var full1 = new HashSet<Long>();
+		var full2 = new HashSet<Long>();
 		for (var i = 0; i < SAMPLES; i++) {
 			var v = rng.nextLong(0, Long.MAX_VALUE); // 无符号跨度2^63（修复前：负数走进32位乘法）
-			Assertions.assertTrue(v >= 0 && v <= Long.MAX_VALUE, "v1 [0,LMAX]越界: " + v);
+			Assertions.assertTrue(v >= 0, "v1 [0,LMAX]越界: " + v);
 			var w = rng.nextLong(Long.MIN_VALUE, -1L); // 负半轴跨度2^63
-			Assertions.assertTrue(w >= Long.MIN_VALUE && w <= -1L, "v1 负半轴越界: " + w);
+			Assertions.assertTrue(w < 0, "v1 负半轴越界: " + w);
 			var u = rng.nextLong(Long.MIN_VALUE, Long.MAX_VALUE); // 全宽（修复前恒MIN）
-			Assertions.assertTrue(u >= Long.MIN_VALUE && u <= Long.MAX_VALUE, "v1 全宽越界: " + u);
+			full1.add(u);
 			var q = rng.nextLong(-5, 5);
 			Assertions.assertTrue(q >= -5 && q <= 5, "v1 跨0越界: " + q);
 			var v2 = rng2.nextLong(0, Long.MAX_VALUE);
-			Assertions.assertTrue(v2 >= 0 && v2 <= Long.MAX_VALUE, "v2 [0,LMAX]越界: " + v2);
+			Assertions.assertTrue(v2 >= 0, "v2 [0,LMAX]越界: " + v2);
 			var u2 = rng2.nextLong(Long.MIN_VALUE, Long.MAX_VALUE);
-			Assertions.assertTrue(u2 >= Long.MIN_VALUE && u2 <= Long.MAX_VALUE, "v2 全宽越界: " + u2);
+			full2.add(u2);
 		}
+		Assertions.assertTrue(full1.size() > 10, "v1 full range collapsed");
+		Assertions.assertTrue(full1.stream().anyMatch(v -> v < 0), "v1 lacks negative samples");
+		Assertions.assertTrue(full1.stream().anyMatch(v -> v > 0), "v1 lacks positive samples");
+		Assertions.assertTrue(full2.size() > 10, "v2 full range collapsed");
+		Assertions.assertTrue(full2.stream().anyMatch(v -> v < 0), "v2 lacks negative samples");
+		Assertions.assertTrue(full2.stream().anyMatch(v -> v > 0), "v2 lacks positive samples");
 		var seen = new HashSet<Long>();
 		var r = new StableRandom(7);
 		for (var i = 0; i < 100; i++)

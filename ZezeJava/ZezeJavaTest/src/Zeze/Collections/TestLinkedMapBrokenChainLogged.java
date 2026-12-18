@@ -70,10 +70,11 @@ public class TestLinkedMapBrokenChainLogged {
 			}
 		}
 
-		boolean hasErrorContaining(String fragment) {
+		boolean hasErrorContaining(String... fragments) {
 			synchronized (events) {
 				return events.stream().anyMatch(e ->
-						e.getLevel() == Level.ERROR && e.getMessage().getFormattedMessage().contains(fragment));
+						e.getLevel() == Level.ERROR && java.util.Arrays.stream(fragments)
+								.allMatch(e.getMessage().getFormattedMessage()::contains));
 			}
 		}
 	}
@@ -157,7 +158,7 @@ public class TestLinkedMapBrokenChainLogged {
 		});
 		assertTrue(nodeRef[0] != null && out.value != 0, "完好链getFirstNode返回头节点");
 		put("ok1", "b", 2, false); // addTailUnsafe正常路径
-		assertFalse(requireNonNull(appender).hasErrorContaining("broken data"), "完好链不得告警");
+		assertFalse(requireNonNull(appender).hasErrorContaining("name=ok1"), "完好链不得告警");
 	}
 
 	// getFirstNode：头行缺失静默返null谎报空链——必须记error（Queue.peekNode孪生）。
@@ -177,7 +178,8 @@ public class TestLinkedMapBrokenChainLogged {
 			return 0L;
 		});
 		assertNull(nodeRef[0], "行为不变：仍返回null（不自行修复）");
-		assertTrue(requireNonNull(appender).hasErrorContaining("LinkedMap.getFirstNode: head node row missing"),
+		assertTrue(requireNonNull(appender).hasErrorContaining("getFirstNode", "name=g1",
+				"headNodeId=" + headNodeId, "count=2"),
 				"头行缺失必须记error留诊断线索");
 	}
 
@@ -192,7 +194,8 @@ public class TestLinkedMapBrokenChainLogged {
 			return 0L;
 		});
 		put("t1", "c", 3, false); // addTailUnsafe走"另立新尾"分支
-		assertTrue(requireNonNull(appender).hasErrorContaining("LinkedMap.addTailUnsafe: tail node row missing"),
+		assertTrue(requireNonNull(appender).hasErrorContaining("addTailUnsafe", "name=t1",
+				"tailNodeId=" + tailNodeId, "count=2"),
 				"活链存在时尾行缺失必须记error");
 	}
 
@@ -207,7 +210,8 @@ public class TestLinkedMapBrokenChainLogged {
 			return 0L;
 		});
 		put("h1", "c", 3, true); // addHeadUnsafe走"绕过断头重建"分支
-		assertTrue(requireNonNull(appender).hasErrorContaining("LinkedMap.addHeadUnsafe: head node row missing"),
+		assertTrue(requireNonNull(appender).hasErrorContaining("addHeadUnsafe", "name=h1",
+				"headNodeId=" + headNodeId, "count=2"),
 				"活链存在时头行缺失必须记error");
 	}
 }

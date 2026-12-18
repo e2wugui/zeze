@@ -40,11 +40,13 @@ public class TestIdentityHashSetContainsAllNull {
 
 	@Test
 	public void testIdentityHashSetOverloadUnchanged() {
-		var a = new Object();
+		var a = new String("same");
 		var other = new IdentityHashSet<Object>();
 		other.add(a);
 		var set = new IdentityHashSet<Object>();
 		set.add(a);
 		assertTrue(set.containsAll(other));
+		other.add(new String("same"));
+		assertFalse(set.containsAll(other));
 	}
 }

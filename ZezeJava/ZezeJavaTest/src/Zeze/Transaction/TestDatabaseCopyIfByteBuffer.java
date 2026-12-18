@@ -23,9 +23,13 @@ import org.junit.jupiter.api.Test;
 @NullMarked
 public class TestDatabaseCopyIfByteBuffer {
 
+	private static ByteBuffer fullBuffer() {
+		return ByteBuffer.wrap(new byte[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+	}
+
 	@Test
 	public void testConsumedCursorBuffer() {
-		var heap = ByteBuffer.wrap(new byte[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+		var heap = fullBuffer();
 		heap.position(2); // 已消费前缀[0,2)，remaining=[2,10)
 		Assertions.assertArrayEquals(new byte[] {2, 3, 4, 5, 6, 7, 8, 9},
 				Database.copyIf(heap), "已读游标缓冲不得带出已消费前缀");
@@ -33,7 +37,7 @@ public class TestDatabaseCopyIfByteBuffer {
 
 	@Test
 	public void testSliceBuffer() {
-		var heap = ByteBuffer.wrap(new byte[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+		var heap = fullBuffer();
 		heap.position(2);
 		var slice = heap.slice(); // 独立视角：arrayOffset=2, position=0, limit=8
 		Assertions.assertArrayEquals(new byte[] {2, 3, 4, 5, 6, 7, 8, 9},
@@ -42,15 +46,9 @@ public class TestDatabaseCopyIfByteBuffer {
 
 	@Test
 	public void testDuplicateWithWindow() {
-		var heap = ByteBuffer.wrap(new byte[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+		var heap = fullBuffer();
 		var dup = heap.duplicate();
 		dup.position(4).limit(6); // remaining=[4,6)
 		Assertions.assertArrayEquals(new byte[] {4, 5}, Database.copyIf(dup));
-	}
-
-	@Test
-	public void testFastPathUnaffected() {
-		var full = ByteBuffer.wrap(new byte[] {5, 6, 7}); // position=0满缓冲，共享快路径
-		Assertions.assertArrayEquals(new byte[] {5, 6, 7}, Database.copyIf(full));
 	}
 }

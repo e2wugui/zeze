@@ -50,10 +50,10 @@ public class IMmoLiteWorkload {
 				for (int i = 0; i < TxnCount; ++i) {
 					final int seq = i;
 					final int mix = i % 10; // 0-2背包 3-4房间 5-6排行 7-8邮件 9会话
-					App.Instance.getZeze().newProcedure(() -> op(mix, seq), "mmo").call();
+					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> op(mix, seq), "mmo").call());
 				}
 			});
-			App.Instance.getZeze().newProcedure(IMmoLiteWorkload::Check, "check").call();
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(IMmoLiteWorkload::Check, "check").call());
 			clearAll();
 		} finally {
 			//App.Instance.Stop();
@@ -141,7 +141,7 @@ public class IMmoLiteWorkload {
 	}
 
 	private static void clearAll() throws Exception {
-		App.Instance.getZeze().newProcedure(() -> {
+		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 			for (long r = 0; r < Rooms; ++r)
 				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().remove(r);
 			App.Instance.demo_Module1.getTable5().remove(1L);
@@ -152,7 +152,7 @@ public class IMmoLiteWorkload {
 			for (long r = 0; r < Roles; ++r)
 				Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().remove(r);
 			return 0L;
-		}, "clear").call();
+		}, "clear").call());
 		App.Instance.getZeze().checkpointRun();
 	}
 }

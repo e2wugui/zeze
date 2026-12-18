@@ -42,7 +42,10 @@ import Zeze.Config;
 public class TestMysqlWalkKillControlPool {
 
 	// 借出的物理连接计数：业务连接+控制连接各至少一条，证明KILL走的是独立连接。
-	static final AtomicInteger physicalConnections = new AtomicInteger();
+	private static final AtomicInteger physicalConnections = new AtomicInteger();
+	private static final AtomicInteger reader = new AtomicInteger();
+	private static final AtomicInteger killer = new AtomicInteger();
+	private static final AtomicReference<String> killSql = new AtomicReference<>();
 
 	private static @Nullable Object defaultValue(Class<?> type) {
 		if (!type.isPrimitive() || type == void.class)
@@ -77,26 +80,36 @@ public class TestMysqlWalkKillControlPool {
 				});
 	}
 
-	private static Object statement(Class<?> type) {
+	private static Object statement(Class<?> type, int id) {
 		return Proxy.newProxyInstance(TestMysqlWalkKillControlPool.class.getClassLoader(),
 				new Class<?>[]{type}, (p, m, a) -> {
 					return switch (m.getName()) {
-						case "executeQuery", "getResultSet" -> resultSet();
-						case "execute" -> false;
+						case "executeQuery", "getResultSet" -> {
+							if (a != null && "SELECT CONNECTION_ID()".equals(a[0]))
+								reader.set(id);
+							yield resultSet();
+						}
+						case "execute" -> {
+							if (a != null && a[0] instanceof String sql && sql.startsWith("KILL ")) {
+								killSql.set(sql);
+								killer.set(id);
+							}
+							yield false;
+						}
 						default -> defaultValue(m.getReturnType());
 					};
 				});
 	}
 
-	private static Connection connection() {
+	private static Connection connection(int id) {
 		return (Connection)Proxy.newProxyInstance(TestMysqlWalkKillControlPool.class.getClassLoader(),
 				new Class<?>[]{Connection.class}, (p, m, a) -> {
 					return switch (m.getName()) {
 						case "getAutoCommit", "isValid" -> true;
 						case "getTransactionIsolation" -> Connection.TRANSACTION_READ_COMMITTED;
 						case "getHoldability" -> ResultSet.CLOSE_CURSORS_AT_COMMIT;
-						case "prepareStatement" -> statement(PreparedStatement.class);
-						case "createStatement" -> statement(Statement.class);
+						case "prepareStatement" -> statement(PreparedStatement.class, id);
+						case "createStatement" -> statement(Statement.class, id);
 						case "getMetaData" -> Proxy.newProxyInstance(
 								TestMysqlWalkKillControlPool.class.getClassLoader(),
 								new Class<?>[]{DatabaseMetaData.class}, (p2, m2, a2) ->
@@ -109,8 +122,7 @@ public class TestMysqlWalkKillControlPool {
 	public static final class StubDriver implements Driver {
 		@Override
 		public Connection connect(String url, Properties info) {
-			physicalConnections.incrementAndGet();
-			return connection();
+			return connection(physicalConnections.incrementAndGet());
 		}
 
 		@Override
@@ -156,6 +168,9 @@ public class TestMysqlWalkKillControlPool {
 		conf.getDruidConf().maxWait = -1L; // 默认：无限等待——饱和即互等死锁的配置前提
 		conf.getDruidConf().driverClassName = StubDriver.class.getName();
 
+		reader.set(0);
+		killer.set(0);
+		killSql.set(null);
 		var db = new DatabaseMySql(null, conf);
 		try {
 			var method = DatabaseMySql.class.getDeclaredMethod("walkStreamed", String.class, DatabaseJdbc.JdbcWalkRow.class);
@@ -187,6 +202,9 @@ public class TestMysqlWalkKillControlPool {
 			Assertions.assertFalse(worker.isAlive());
 			Assertions.assertNull(failure.get(), "walk不得因清理失败而异常");
 
+			Assertions.assertTrue(reader.get() > 0, "必须读取业务连接号");
+			Assertions.assertEquals("KILL QUERY 42", killSql.get());
+			Assertions.assertNotEquals(reader.get(), killer.get(), "不能通过占用中的业务连接取消自己");
 			Assertions.assertTrue(physicalConnections.get() >= 2,
 					"KILL必须走独立的控制连接（物理连接数>=2：业务1条+控制>=1条），实际=" + physicalConnections.get());
 			Assertions.assertEquals(0, db.dataSource.getActiveCount(), "业务连接必须已归还");

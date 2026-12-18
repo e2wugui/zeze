@@ -21,7 +21,7 @@ import harness.Fast;
 @Fast
 public class TestBAllocateId128Decode {
 	@Test
-	public void testDecodeNoIntern() {
+	public void decodesEqualNamesIntoDistinctBinaryObjects() {
 		var name = "UnitTest.Id128Decode.NoIntern.Name";
 		var src = new BAllocateId128Argument(name, 100);
 		var bb = ByteBuffer.Allocate();

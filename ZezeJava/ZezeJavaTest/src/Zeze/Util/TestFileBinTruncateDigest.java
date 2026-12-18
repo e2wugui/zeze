@@ -55,46 +55,24 @@ public class TestFileBinTruncateDigest {
 
 	@Test
 	public void appendZeroByteWriteFailureDoesNotCorruptMd5OnRetry() throws Exception {
-		var failNextWrite = new AtomicBoolean(false);
-		var bin = new FileBin("retry-zero", directory.toFile(), "retry-zero",
-				raw -> new BufferedOutputStream(new FilterOutputStream(raw) {
-					@Override
-					public void write(byte[] b, int off, int len) throws IOException {
-						if (failNextWrite.compareAndSet(true, false))
-							throw new IOException("simulated disk full (0 bytes written)");
-						out.write(b, off, len);
-					}
-				}));
-		byte[] prefix = "prefix-data".getBytes(StandardCharsets.UTF_8);
-		byte[] chunk = new byte[16 * 1024];
-		Arrays.fill(chunk, (byte)'Z');
-		try {
-			bin.append(0, new Binary(prefix));
-			failNextWrite.set(true);
-			assertThrows(IOException.class, () -> bin.append(prefix.length, new Binary(chunk)));
-			assertEquals(prefix.length, bin.getLength());
-			// 写盘失败后同 offset 重试：增量 MD5 不得重复 hash 失败那次的数据
-			bin.append(prefix.length, new Binary(chunk));
-		} finally {
-			bin.close();
-		}
-		byte[] disk = Files.readAllBytes(directory.resolve("retry-zero"));
-		byte[] expected = new byte[prefix.length + chunk.length];
-		System.arraycopy(prefix, 0, expected, 0, prefix.length);
-		System.arraycopy(chunk, 0, expected, prefix.length, chunk.length);
-		assertArrayEquals(expected, disk);
-		assertArrayEquals(MessageDigest.getInstance("MD5").digest(disk), bin.md5Digest());
+		assertRetryAfterWriteFailure(false);
 	}
 
 	@Test
 	public void appendPartialWriteFailureRecoversMd5OnRetry() throws Exception {
+		assertRetryAfterWriteFailure(true);
+	}
+
+	private void assertRetryAfterWriteFailure(boolean partial) throws Exception {
+		var name = partial ? "retry-partial" : "retry-zero";
 		var failNextWrite = new AtomicBoolean(false);
-		var bin = new FileBin("retry-partial", directory.toFile(), "retry-partial",
+		var bin = new FileBin(name, directory.toFile(), name,
 				raw -> new BufferedOutputStream(new FilterOutputStream(raw) {
 					@Override
 					public void write(byte[] b, int off, int len) throws IOException {
 						if (failNextWrite.compareAndSet(true, false)) {
-							out.write(b, off, len / 2);
+							if (partial)
+								out.write(b, off, len / 2);
 							throw new IOException("simulated partial write failure");
 						}
 						out.write(b, off, len);
@@ -102,18 +80,18 @@ public class TestFileBinTruncateDigest {
 				}));
 		byte[] prefix = "prefix-data".getBytes(StandardCharsets.UTF_8);
 		byte[] chunk = new byte[16 * 1024];
-		Arrays.fill(chunk, (byte)'P');
+		Arrays.fill(chunk, (byte)(partial ? 'P' : 'Z'));
 		try {
 			bin.append(0, new Binary(prefix));
 			failNextWrite.set(true);
 			assertThrows(IOException.class, () -> bin.append(prefix.length, new Binary(chunk)));
-			assertEquals(prefix.length + chunk.length / 2, bin.getLength());
+			assertEquals(prefix.length + (partial ? chunk.length / 2 : 0), bin.getLength());
 			// 部分写入后同 offset 重试走 truncate + md5 重算，最终内容与摘要仍须一致
 			bin.append(prefix.length, new Binary(chunk));
 		} finally {
 			bin.close();
 		}
-		byte[] disk = Files.readAllBytes(directory.resolve("retry-partial"));
+		byte[] disk = Files.readAllBytes(directory.resolve(name));
 		byte[] expected = new byte[prefix.length + chunk.length];
 		System.arraycopy(prefix, 0, expected, 0, prefix.length);
 		System.arraycopy(chunk, 0, expected, prefix.length, chunk.length);
@@ -125,13 +103,36 @@ public class TestFileBinTruncateDigest {
 	public void getLengthDoesNotObserveTransientTruncatedSizeDuringAppend() throws Exception {
 		byte[] payload = new byte[4096];
 		Arrays.fill(payload, (byte)'L');
-		var bin = new FileBin("sync-length", directory.toFile(), "sync-length");
+		var truncated = new CountDownLatch(1);
+		var resume = new CountDownLatch(1);
+		var pause = new AtomicBoolean();
+		var bin = new FileBin("sync-length", directory.toFile(), "sync-length",
+				raw -> new BufferedOutputStream(new FilterOutputStream(raw) {
+					@Override
+					public void write(byte[] b, int off, int len) throws IOException {
+						if (pause.compareAndSet(true, false)) {
+							truncated.countDown();
+							try {
+								assertTrue(resume.await(5, TimeUnit.SECONDS));
+							} catch (InterruptedException e) {
+								throw new IOException(e);
+							}
+						}
+						out.write(b, off, len);
+					}
+				}));
 		var readerStarted = new CountDownLatch(1);
 		var stop = new AtomicBoolean(false);
 		var unexpectedLength = new AtomicLong(-1);
 		var readerFailure = new AtomicReference<@Nullable Throwable>();
 		try {
 			bin.append(0, new Binary(payload));
+			pause.set(true);
+			var writer = new java.util.concurrent.FutureTask<Void>(() -> {
+				bin.append(0, new Binary(payload));
+				return null;
+			});
+			Thread.ofPlatform().daemon().start(writer);
 			var reader = new Thread(() -> {
 				readerStarted.countDown();
 				try {
@@ -147,12 +148,21 @@ public class TestFileBinTruncateDigest {
 				}
 			}, "filebin-length-reader");
 			reader.setDaemon(true);
-			reader.start();
 			try {
+				assertTrue(truncated.await(3, TimeUnit.SECONDS));
+				assertEquals(0, Files.size(directory.resolve("sync-length")));
+				reader.start();
 				assertTrue(readerStarted.await(3, TimeUnit.SECONDS));
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+				while (reader.isAlive() && reader.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline)
+					Thread.yield();
+				assertEquals(Thread.State.BLOCKED, reader.getState());
+				resume.countDown();
+				writer.get(5, TimeUnit.SECONDS);
 				for (int i = 0; i < 200 && unexpectedLength.get() == -1; i++)
 					bin.append(0, new Binary(payload));
 			} finally {
+				resume.countDown();
 				stop.set(true);
 				reader.join(5000);
 				assertFalse(reader.isAlive());

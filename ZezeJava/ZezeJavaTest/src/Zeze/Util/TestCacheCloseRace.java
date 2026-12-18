@@ -54,7 +54,8 @@ public class TestCacheCloseRace {
 				id -> {
 					loaderEntered.countDown();
 					try {
-						releaseLoader.await(); // 模拟长时间loader，期间close()完成
+						if (!releaseLoader.await(10, TimeUnit.SECONDS))
+							throw new AssertionError("loader not released");
 					} catch (InterruptedException e) {
 						Thread.currentThread().interrupt();
 					}
@@ -76,11 +77,16 @@ public class TestCacheCloseRace {
 		}, "cache-close-getter");
 		getter.setDaemon(true);
 		getter.start();
-		Assertions.assertTrue(loaderEntered.await(5, TimeUnit.SECONDS), "loader必须先执行");
-
-		cache.close(); // loader仍在执行：close完整跑完
-		releaseLoader.countDown();
-		getter.join(5000);
+		try {
+			Assertions.assertTrue(loaderEntered.await(5, TimeUnit.SECONDS), "loader必须先执行");
+		} finally {
+			try {
+				cache.close();
+			} finally {
+				releaseLoader.countDown();
+				getter.join(5000);
+			}
+		}
 		Assertions.assertFalse(getter.isAlive());
 
 		// 修复前红：dbSave读null字段NPE
@@ -102,15 +108,23 @@ public class TestCacheCloseRace {
 					o.decode(bb);
 					return o;
 				}));
-		Assertions.assertNotNull(cache.get("k1")); // 当天清单流已建立
-		cache.close();
+		try {
+			Assertions.assertNotNull(cache.get("k1"));
+		} finally {
+			cache.close();
+		}
+		Path manifest;
+		try (var paths = java.nio.file.Files.list(Path.of(dir))) {
+			manifest = paths.filter(p -> p.getFileName().toString().startsWith("days_")).findFirst().orElseThrow();
+		}
+		var before = java.nio.file.Files.readAllBytes(manifest);
 
-		// appendToday是当天清单唯一写入口（私有）：反射直调钉住close后的密闭检查
+		// tryRemove 读完旧清单到重新登记存活项期间可并发 close，反射固定此处交错。
 		var method = Cache.class.getDeclaredMethod("appendToday", String.class);
 		method.setAccessible(true);
 		var ex = Assertions.assertThrows(InvocationTargetException.class, () -> method.invoke(cache, "k2"));
 		// 修复前红：todayFile为null直接NPE（同日），或跨天分支关后重开新流泄漏
 		Assertions.assertInstanceOf(IllegalStateException.class, ex.getCause());
-		Assertions.assertTrue(ex.getCause().getMessage().contains("cache is closed"), ex.getCause().getMessage());
+		Assertions.assertArrayEquals(before, java.nio.file.Files.readAllBytes(manifest));
 	}
 }

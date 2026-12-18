@@ -28,14 +28,18 @@ public class TestFreeMarkerTemplateMissing {
 			var freeMarker = new FreeMarker(tempDir.toFile()); // 空目录：模板必不存在
 			var x = new HttpExchange(new HttpServer(), channel.pipeline().firstContext());
 
-			Assertions.assertThrows(Exception.class, () -> freeMarker.sendResponse(x, null),
+			Assertions.assertThrows(freemarker.template.TemplateNotFoundException.class, () -> freeMarker.sendResponse(x, null),
 					"模板缺失仍应向上传播异常");
 
 			var res = (FullHttpResponse)channel.readOutbound();
 			Assertions.assertNotNull(res, "模板缺失必须发出响应（修复前客户端挂到idle超时）");
-			Assertions.assertEquals(500, res.status().code());
-			Assertions.assertTrue(res.content().toString(StandardCharsets.UTF_8).contains("template not found"),
-					"500正文应指明模板缺失");
+			try {
+				Assertions.assertEquals(500, res.status().code());
+				Assertions.assertTrue(res.content().toString(StandardCharsets.UTF_8).contains("template not found"),
+						"500正文应指明模板缺失");
+			} finally {
+				res.release();
+			}
 			Assertions.assertNull(channel.readOutbound(), "只发一个响应");
 		} finally {
 			channel.finishAndReleaseAll();

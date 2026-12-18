@@ -1,7 +1,9 @@
 package Zeze.Transaction;
 
 import java.net.InetAddress;
+import java.util.ArrayList;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -96,6 +98,20 @@ public class TestGlobalRedoLoadLockOrder {
 		final GlobalCacheManagerAsyncServer gcm = new GlobalCacheManagerAsyncServer();
 		final Node nodeA;
 		final Node nodeB;
+		final ArrayList<CountDownLatch> gates = new ArrayList<>();
+		final ArrayList<Future<Long>> workers = new ArrayList<>();
+
+		CountDownLatch latch(int count) {
+			var gate = new CountDownLatch(count);
+			gates.add(gate);
+			return gate;
+		}
+
+		Future<Long> submit(Procedure procedure) {
+			Future<Long> worker = TaskSpec.ofProcedure(procedure).submitNow();
+			workers.add(worker);
+			return worker;
+		}
 
 		Deployment() throws Exception {
 			Task.tryInitThreadPool();
@@ -121,6 +137,14 @@ public class TestGlobalRedoLoadLockOrder {
 
 		@Override
 		public void close() throws Exception {
+			for (var gate : gates) {
+				while (gate.getCount() > 0)
+					gate.countDown();
+			}
+			for (var worker : workers) {
+				if (!worker.isDone())
+					worker.cancel(true);
+			}
 			try {
 				nodeB.close();
 			} finally {
@@ -174,16 +198,16 @@ public class TestGlobalRedoLoadLockOrder {
 
 			var t1Round = new AtomicInteger();
 			var t2Round = new AtomicInteger();
-			var t1Round1Loaded = new CountDownLatch(1);
-			var t2Round1Loaded = new CountDownLatch(1);
-			var t1ConflictDone = new CountDownLatch(1);
-			var t2ConflictDone = new CountDownLatch(1);
-			var bothInRound2 = new CountDownLatch(2);
+			var t1Round1Loaded = d.latch(1);
+			var t2Round1Loaded = d.latch(1);
+			var t1ConflictDone = d.latch(1);
+			var t2ConflictDone = d.latch(1);
+			var bothInRound2 = d.latch(2);
 			var t1HeldAOnRound2 = new AtomicBoolean(false);
 			var t2HeldBOnRound2 = new AtomicBoolean(false);
 			var t2ReleasedBAfterLoadA = new AtomicBoolean(false);
 
-			Future<Long> f1 = TaskSpec.ofProcedure(d.nodeA.app.newProcedure(() -> {
+			Future<Long> f1 = d.submit(d.nodeA.app.newProcedure(() -> {
 				int r = t1Round.incrementAndGet();
 				var a = d.nodeA.table.getOrAdd(keyA);
 				if (r == 1) {
@@ -203,9 +227,9 @@ public class TestGlobalRedoLoadLockOrder {
 				a.setInt_1(a.getInt_1() + 100);
 				b.setInt_1(b.getInt_1() + 100);
 				return Procedure.Success;
-			}, "T1.HoldA.LoadB", TransactionLevel.Serializable)).submitNow();
+			}, "T1.HoldA.LoadB", TransactionLevel.Serializable));
 
-			Future<Long> f2 = TaskSpec.ofProcedure(d.nodeB.app.newProcedure(() -> {
+			Future<Long> f2 = d.submit(d.nodeB.app.newProcedure(() -> {
 				int r = t2Round.incrementAndGet();
 				var b = d.nodeB.table.getOrAdd(keyB);
 				if (r == 1) {
@@ -227,7 +251,7 @@ public class TestGlobalRedoLoadLockOrder {
 				a.setInt_1(a.getInt_1() + 1000);
 				b.setInt_1(b.getInt_1() + 1000);
 				return Procedure.Success;
-			}, "T2.HoldB.LoadA", TransactionLevel.Serializable)).submitNow();
+			}, "T2.HoldB.LoadA", TransactionLevel.Serializable));
 
 			Assertions.assertTrue(t1Round1Loaded.await(10, TimeUnit.SECONDS));
 			Assertions.assertTrue(t2Round1Loaded.await(10, TimeUnit.SECONDS));
@@ -238,10 +262,10 @@ public class TestGlobalRedoLoadLockOrder {
 			t1ConflictDone.countDown();
 			t2ConflictDone.countDown();
 
-			long startMs = System.currentTimeMillis();
+			long start = System.nanoTime();
 			Assertions.assertEquals(Procedure.Success, (long)f1.get(10, TimeUnit.SECONDS));
 			Assertions.assertEquals(Procedure.Success, (long)f2.get(10, TimeUnit.SECONDS));
-			long elapsedMs = System.currentTimeMillis() - startMs;
+			long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 
 			Assertions.assertTrue(t1HeldAOnRound2.get(), "T1 第 2 轮入口应保持 keyA 写锁");
 			Assertions.assertTrue(t2HeldBOnRound2.get(), "T2 第 2 轮入口应保持 keyB 写锁");
@@ -278,16 +302,16 @@ public class TestGlobalRedoLoadLockOrder {
 
 			var t1Round = new AtomicInteger();
 			var t2Round = new AtomicInteger();
-			var t1Round1Loaded = new CountDownLatch(1);
-			var t2Round1Loaded = new CountDownLatch(1);
-			var t1ConflictDone = new CountDownLatch(1);
-			var t2ConflictDone = new CountDownLatch(1);
-			var t1InRound2 = new CountDownLatch(1);
-			var t2InRound2 = new CountDownLatch(1);
-			var t3HoldingFairLock = new CountDownLatch(1);
+			var t1Round1Loaded = d.latch(1);
+			var t2Round1Loaded = d.latch(1);
+			var t1ConflictDone = d.latch(1);
+			var t2ConflictDone = d.latch(1);
+			var t1InRound2 = d.latch(1);
+			var t2InRound2 = d.latch(1);
+			var t3HoldingFairLock = d.latch(1);
 			var t2ReleasedBAfterContention = new AtomicBoolean(false);
 
-			Future<Long> f1 = TaskSpec.ofProcedure(d.nodeA.app.newProcedure(() -> {
+			Future<Long> f1 = d.submit(d.nodeA.app.newProcedure(() -> {
 				int r = t1Round.incrementAndGet();
 				var a = d.nodeA.table.getOrAdd(keyA);
 				if (r == 1) {
@@ -306,9 +330,9 @@ public class TestGlobalRedoLoadLockOrder {
 				a.setInt_1(a.getInt_1() + 100);
 				b.setInt_1(b.getInt_1() + 100);
 				return Procedure.Success;
-			}, "T1.ThreeParty", TransactionLevel.Serializable)).submitNow();
+			}, "T1.ThreeParty", TransactionLevel.Serializable));
 
-			Future<Long> f2 = TaskSpec.ofProcedure(d.nodeB.app.newProcedure(() -> {
+			Future<Long> f2 = d.submit(d.nodeB.app.newProcedure(() -> {
 				int r = t2Round.incrementAndGet();
 				var b = d.nodeB.table.getOrAdd(keyB);
 				if (r == 1) {
@@ -336,7 +360,7 @@ public class TestGlobalRedoLoadLockOrder {
 					b.setInt_1(b.getInt_1() + 1000);
 				}
 				return Procedure.Success;
-			}, useSelectDirty ? "T2.ThreePartySelectDirty" : "T2.ThreeParty", TransactionLevel.Serializable)).submitNow();
+			}, useSelectDirty ? "T2.ThreePartySelectDirty" : "T2.ThreeParty", TransactionLevel.Serializable));
 
 			Assertions.assertTrue(t1Round1Loaded.await(10, TimeUnit.SECONDS));
 			Assertions.assertTrue(t2Round1Loaded.await(10, TimeUnit.SECONDS));
@@ -349,30 +373,36 @@ public class TestGlobalRedoLoadLockOrder {
 			Assertions.assertTrue(t2InRound2.await(10, TimeUnit.SECONDS));
 
 			// 启动 nodeB 事务 3：不持任何锁，调用 load(A)，持 r(A).fairLock 阻塞在 Acquire(A)（等 nodeA T1）
-			Future<Long> f3 = TaskSpec.ofProcedure(d.nodeB.app.newProcedure(() -> {
+			Future<Long> f3 = d.submit(d.nodeB.app.newProcedure(() -> {
 				d.nodeB.table.get(keyA);
 				return Procedure.Success;
-			}, "T3.HoldFairLockA", TransactionLevel.Serializable)).submitNow();
+			}, "T3.HoldFairLockA", TransactionLevel.Serializable));
 
 			// 等待 T3 已在 nodeB 缓存创建 keyA 记录并持住 r(A).fairLock
+			// T3 的 Acquire(A) 会让服务端请求 nodeA 降级 A，确认降级在 T1 的写锁后排队。
+			var field = Lockey.class.getDeclaredField("rwLock");
+			field.setAccessible(true);
+			var lock = (ReentrantReadWriteLock)field.get(d.nodeA.lockey(keyA));
 			long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
 			while (System.nanoTime() < waitDeadline) {
 				var rA = d.nodeB.cache().get(keyA);
-				if (rA != null && rA.isLocked())
+				if (rA != null && rA.isLocked() && lock.hasQueuedThreads())
 					break;
-				Thread.sleep(5);
+				Assertions.assertFalse(f3.isDone(), "T3 finished before the reduce request queued");
+				java.util.concurrent.locks.LockSupport.parkNanos(500_000);
 			}
+			Assertions.assertTrue(lock.hasQueuedThreads(), "nodeA did not queue the reduce request for A");
 			var rAOnB = d.nodeB.cache().get(keyA);
 			Assertions.assertNotNull(rAOnB, "T3 应在 nodeB 缓存创建 keyA 记录");
 			Assertions.assertTrue(rAOnB.isLocked(), "T3 应正持有 r(A).fairLock 等待 Acquire(A)");
 
-			long startMs = System.currentTimeMillis();
+			long start = System.nanoTime();
 			t3HoldingFairLock.countDown();
 
 			Assertions.assertEquals(Procedure.Success, (long)f1.get(10, TimeUnit.SECONDS));
 			Assertions.assertEquals(Procedure.Success, (long)f2.get(10, TimeUnit.SECONDS));
 			Assertions.assertEquals(Procedure.Success, (long)f3.get(10, TimeUnit.SECONDS));
-			long elapsedMs = System.currentTimeMillis() - startMs;
+			long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 
 			Assertions.assertTrue(t2ReleasedBAfterContention.get(), "T2 遇 r(A).fairLock 竞争前应已释放大于 A 的 keyB 锁");
 			Assertions.assertTrue(elapsedMs < 8_000, "三方场景不应超时卡死，实际耗时=" + elapsedMs + "ms");
@@ -397,20 +427,20 @@ public class TestGlobalRedoLoadLockOrder {
 			d.nodeB.writeKey(keyB, 20);
 
 			var t1Round = new AtomicInteger();
-			var t1Round1Loaded = new CountDownLatch(1);
-			var t1ConflictDone = new CountDownLatch(1);
-			var t1ReadyInRound2 = new CountDownLatch(1);
+			var t1Round1Loaded = d.latch(1);
+			var t1ConflictDone = d.latch(1);
+			var t1ReadyInRound2 = d.latch(1);
 
 			var t2Round = new AtomicInteger();
-			var t2Round1Loaded = new CountDownLatch(1);
-			var t2EvictedA = new CountDownLatch(1);
-			var t2InRound2BeforeLoad = new CountDownLatch(1);
-			var t2HelperLoadedShare = new CountDownLatch(1);
-			var bothProceed = new CountDownLatch(1);
+			var t2Round1Loaded = d.latch(1);
+			var t2EvictedA = d.latch(1);
+			var t2InRound2BeforeLoad = d.latch(1);
+			var t2HelperLoadedShare = d.latch(1);
+			var bothProceed = d.latch(1);
 
 			// nodeB 事务 2：第 1 轮写 A(Share) 与 B(Modify) 后，A 在进入 lockAndCheck 前被驱逐为 StateRemoved 触发 Redo，
 			// 从而保留 holdLocks=[A(W), B(W)] 进入第 2 轮
-			Future<Long> f2 = TaskSpec.ofProcedure(d.nodeB.app.newProcedure(() -> {
+			Future<Long> f2 = d.submit(d.nodeB.app.newProcedure(() -> {
 				int r = t2Round.incrementAndGet();
 				if (r == 1) {
 					var a = d.nodeB.table.getOrAdd(keyA);
@@ -439,7 +469,7 @@ public class TestGlobalRedoLoadLockOrder {
 				a.setInt_1(a.getInt_1() + 100);
 				b.setInt_1(b.getInt_1() + 100);
 				return Procedure.Success;
-			}, "T2.UpgradeAWhileHoldingB", TransactionLevel.Serializable)).submitNow();
+			}, "T2.UpgradeAWhileHoldingB", TransactionLevel.Serializable));
 
 			Assertions.assertTrue(t2Round1Loaded.await(10, TimeUnit.SECONDS));
 			// 将 nodeB 上干净的 r1(keyA) 标记驱逐（模拟 TableCache 驱逐窗口）
@@ -468,7 +498,7 @@ public class TestGlobalRedoLoadLockOrder {
 			// nodeA 事务 1：第 1 轮在本地另一键触发 Redo 使其保留 A(R) 进入第 2 轮，第 2 轮 Acquire(B)
 			final long keyAHelper = 20L; // < keyA
 			d.nodeA.writeKey(keyAHelper, 1);
-			Future<Long> f1 = TaskSpec.ofProcedure(d.nodeA.app.newProcedure(() -> {
+			Future<Long> f1 = d.submit(d.nodeA.app.newProcedure(() -> {
 				int r = t1Round.incrementAndGet();
 				var h = d.nodeA.table.getOrAdd(keyAHelper);
 				var a = d.nodeA.table.get(keyA);
@@ -490,19 +520,19 @@ public class TestGlobalRedoLoadLockOrder {
 				Assertions.assertNotNull(b);
 				h.setInt_1(h.getInt_1() + 10);
 				return Procedure.Success;
-			}, "T1.HoldARead.LoadB", TransactionLevel.Serializable)).submitNow();
+			}, "T1.HoldARead.LoadB", TransactionLevel.Serializable));
 
 			Assertions.assertTrue(t1Round1Loaded.await(10, TimeUnit.SECONDS));
 			d.nodeA.writeKey(keyAHelper, 2);
 			t1ConflictDone.countDown();
 			Assertions.assertTrue(t1ReadyInRound2.await(10, TimeUnit.SECONDS));
 
-			long startMs = System.currentTimeMillis();
+			long start = System.nanoTime();
 			bothProceed.countDown();
 
 			Assertions.assertEquals(Procedure.Success, (long)f1.get(10, TimeUnit.SECONDS));
 			Assertions.assertEquals(Procedure.Success, (long)f2.get(10, TimeUnit.SECONDS));
-			long elapsedMs = System.currentTimeMillis() - startMs;
+			long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 
 			Assertions.assertTrue(elapsedMs < 8_000, "lockAndCheck 升级路径不应死锁，实际耗时=" + elapsedMs + "ms");
 			Assertions.assertEquals(110, d.nodeA.readKey(keyA));
@@ -526,12 +556,12 @@ public class TestGlobalRedoLoadLockOrder {
 			d.nodeB.writeKey(keyC, 3);
 
 			var round = new AtomicInteger();
-			var round1Loaded = new CountDownLatch(1);
-			var conflictDone = new CountDownLatch(1);
+			var round1Loaded = d.latch(1);
+			var conflictDone = d.latch(1);
 			var keptBAfterCacheHitA = new AtomicBoolean(false);
 			var keptBAfterAscendingAcquireC = new AtomicBoolean(false);
 
-			Future<Long> f = TaskSpec.ofProcedure(d.nodeA.app.newProcedure(() -> {
+			Future<Long> f = d.submit(d.nodeA.app.newProcedure(() -> {
 				int r = round.incrementAndGet();
 				var b = d.nodeA.table.getOrAdd(keyB);
 				if (r == 1) {
@@ -552,7 +582,7 @@ public class TestGlobalRedoLoadLockOrder {
 				keptBAfterAscendingAcquireC.set(d.nodeA.lockey(keyB).isWriteLockHeld());
 				b.setInt_1(b.getInt_1() + c.getInt_1());
 				return Procedure.Success;
-			}, "PreserveHoldLockFastPath", TransactionLevel.Serializable)).submitNow();
+			}, "PreserveHoldLockFastPath", TransactionLevel.Serializable));
 
 			Assertions.assertTrue(round1Loaded.await(10, TimeUnit.SECONDS));
 			d.nodeA.writeKey(keyB, 10);

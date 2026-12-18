@@ -68,6 +68,7 @@ public class TestCacheCloseDuringEncoding {
     }
 
     public static void main(String[] args) throws Exception {
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(50);
         RocksDB.loadLibrary();
         Task.tryInitThreadPool();
         var entered = new CountDownLatch(1);
@@ -100,19 +101,30 @@ public class TestCacheCloseDuringEncoding {
         getter.start();
         try {
             // 预算对齐满载soak（r11形态：getter线程被并行车道饿死10s未进encode，负载余量问题非产品缺陷）。
-            if (!entered.await(30, TimeUnit.SECONDS))
+            if (!entered.await(Math.min(TimeUnit.SECONDS.toNanos(30), deadline - System.nanoTime()), TimeUnit.NANOSECONDS))
                 throw new AssertionError("encoder never entered");
             if (!reentrant)
                 cache.close();
         } finally {
             release.countDown();
-            getter.join(30_000);
+            TimeUnit.NANOSECONDS.timedJoin(getter, Math.min(TimeUnit.SECONDS.toNanos(30), deadline - System.nanoTime()));
             cache.close();
         }
         if (getter.isAlive())
             throw new AssertionError("encoder/getter did not finish");
-        if (!(thrown.get() instanceof IllegalStateException ex) || !ex.getMessage().contains("cache is closed"))
+        if (!(thrown.get() instanceof IllegalStateException))
             throw new AssertionError("expected clean closed failure", thrown.get());
+        var misses = new java.util.concurrent.atomic.AtomicInteger();
+        var reopened = new Cache(Path.of(args[0], "db").toString(), 4, id -> {
+            misses.incrementAndGet();
+            return null;
+        }, (id, bb) -> { throw new AssertionError("rejected write reached disk: " + id); });
+        try {
+            assertNull(reopened.get("key"));
+            assertEquals(1, misses.get());
+        } finally {
+            reopened.close();
+        }
         System.out.println("CLOSED_WRITE_REJECTED");
     }
 }

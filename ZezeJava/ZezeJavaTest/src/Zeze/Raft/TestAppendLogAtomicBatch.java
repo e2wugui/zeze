@@ -111,12 +111,9 @@ public class TestAppendLogAtomicBatch {
 			Assertions.assertEquals(1L, result.index, "首条日志index=1");
 			Assertions.assertNotNull(logSequence.readLog(1L), "日志必须落盘");
 			// 行为级断言（存根在册）：同unique重发必须撞存根查重。
-			var ex = Assertions.assertThrows(Exception.class,
-					() -> logSequence.appendLog(changes2, null),
-					"同unique重发必须撞存根查重（RaftRetryException Duplicate Request Found）");
-			var cause = ex instanceof RuntimeException ? ex : ex.getCause();
-			Assertions.assertTrue(String.valueOf(cause).contains("Duplicate Request Found"),
-					"查重命中：实际=" + cause);
+			Assertions.assertThrows(RaftRetryException.class, () -> logSequence.appendLog(changes2, null));
+			Assertions.assertEquals(result.index, logSequence.getLastIndex(), "拒绝重复请求不得推进水位");
+			Assertions.assertNull(logSequence.readLog(result.index + 1));
 		}
 	}
 
@@ -187,7 +184,6 @@ public class TestAppendLogAtomicBatch {
 			becomeLeader(raft);
 			// 人工孤儿：只save存根（单写形态，等价修复前第一笔独立落盘），不写日志。
 			var raftLog = new RaftLog(logSequence.getTerm(), logSequence.getLastIndex() + 1, changes);
-			var saveMethod = LogSequence.class.getDeclaredClasses()[0]; // UniqueRequestSet为内部类，经openUniqueRequests构造
 			var openMethod = LogSequence.class.getDeclaredMethod("openUniqueRequests", long.class);
 			openMethod.setAccessible(true);
 			var uniqueSet = openMethod.invoke(logSequence, changes.getCreateTime());

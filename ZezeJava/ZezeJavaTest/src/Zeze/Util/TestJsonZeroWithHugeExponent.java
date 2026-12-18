@@ -16,14 +16,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @Fast
 public class TestJsonZeroWithHugeExponent {
 
-	private static final JsonReader jr = new JsonReader();
+	private final JsonReader jr = new JsonReader();
 
 	@Test
 	public void zeroMantissaHugeExponentIsZeroOnAllPaths() {
 		// 分隔符路径（词后跟空格/}）与EOF路径（词在缓冲区末尾）必须一致为0
 		for (var text : new String[]{"0e999 ", "0e999", "0e999}", "-0e999", "0.0e999", "0e3090"}) {
 			var d = jr.buf(text).parseDouble();
-			assertEquals(Double.parseDouble(text.replace("}", "").trim()), d, 0.0,
+			assertEquals(Double.doubleToRawLongBits(Double.parseDouble(text.replace("}", "").trim())),
+					Double.doubleToRawLongBits(d),
 					"double路径: " + text + " 实际=" + d);
 			assertEquals(0, jr.buf(text).parseInt(), "int路径: " + text);
 			assertEquals(0L, jr.buf(text).parseLong(), "long路径: " + text);

@@ -1,7 +1,6 @@
 package Zeze.Services;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.ServiceManager.AllocateId128;
@@ -25,7 +24,8 @@ public class TestId128UniqueNamesLimit {
 
 	@Test
 	public void testUniqueNamesBounded() throws Exception {
-		var server = new Id128UdpServer(); { // table=null, any ip & auto port
+		var server = new Id128UdpServer();
+		try { // table=null, any ip & auto port
 			var process = Id128UdpServer.class.getDeclaredMethod("process", AllocateId128.class, ByteBuffer.class);
 			process.setAccessible(true);
 
@@ -54,6 +54,8 @@ public class TestId128UniqueNamesLimit {
 			existing.Argument.setCount(1);
 			process.invoke(server, existing, ByteBuffer.Allocate(32));
 			Assertions.assertEquals(1, existing.Result.getCount());
+		} finally {
+			server.stop();
 		}
 	}
 
@@ -64,40 +66,47 @@ public class TestId128UniqueNamesLimit {
 			// 2026-09-20审核：原只关库不删目录（%TEMP%残留rocksdb目录），对齐同族deleteDirectory收尾
 
 			var table = db.getOrAddTable("id128");
-			var server = new Id128UdpServer(table); // 持久化部署
-			var process = Id128UdpServer.class.getDeclaredMethod("process", AllocateId128.class, ByteBuffer.class);
-			process.setAccessible(true);
-			var cacheField = field(Id128UdpServer.class, "cache");
+			var server = new Id128UdpServer(table);
+			try {
+				var process = Id128UdpServer.class.getDeclaredMethod("process", AllocateId128.class, ByteBuffer.class);
+				process.setAccessible(true);
+				var cacheField = field(Id128UdpServer.class, "cache");
+				var starts = new java.util.HashMap<String, Zeze.Util.Id128>();
 
-			// 填满上限，全部推进过max（count=1使current>max=0）并持久化到rocks。
-			for (int i = 0; i < Id128UdpServer.MAX_UNIQUE_NAMES; i++) {
-				var rpc = new AllocateId128();
-				rpc.Argument.setName("name-" + i);
-				rpc.Argument.setCount(1);
-				process.invoke(server, rpc, ByteBuffer.Allocate(32));
+				// 填满上限，全部推进过max（count=1使current>max=0）并持久化到rocks。
+				for (int i = 0; i < Id128UdpServer.MAX_UNIQUE_NAMES; i++) {
+					var rpc = new AllocateId128();
+					rpc.Argument.setName("name-" + i);
+					rpc.Argument.setCount(1);
+					process.invoke(server, rpc, ByteBuffer.Allocate(32));
+					starts.put(rpc.Argument.getName(), rpc.Result.getStartId().clone());
+				}
+
+				// 满员后的新name不再被拒：逐出一个闲置条目腾位（FND6-28补自愈）。
+				var newcomer = new AllocateId128();
+				newcomer.Argument.setName("newcomer");
+				newcomer.Argument.setCount(1);
+				process.invoke(server, newcomer, ByteBuffer.Allocate(32));
+				Assertions.assertEquals(1, newcomer.Result.getCount(), "持久化部署满员新name必须成功（逐出自愈）");
+
+				// 被逐出的name再请求：从rocks恢复，startId不回退（≥已持久化的max），
+				// 不会重发已分配的号段。
+				var old = new AllocateId128();
+				var cache = (java.util.concurrent.ConcurrentHashMap<?, ?>)cacheField.get(server);
+				var evicted = starts.keySet().stream().filter(name -> !cache.containsKey(new Zeze.Net.Binary(name))).toList();
+				Assertions.assertEquals(1, evicted.size());
+				old.Argument.setName(evicted.get(0));
+				old.Argument.setCount(1);
+				process.invoke(server, old, ByteBuffer.Allocate(32));
+				Assertions.assertEquals(1, old.Result.getCount());
+				Assertions.assertTrue(old.Result.getStartId().compareTo(starts.get(evicted.get(0))) > 0,
+						"恢复后startId必须从已持久化max继续（不回退重发）");
+
+				// 容量仍有界（单线程下恰为上限）。
+				Assertions.assertEquals(Id128UdpServer.MAX_UNIQUE_NAMES, cache.size());
+			} finally {
+				server.stop();
 			}
-
-			// 满员后的新name不再被拒：逐出一个闲置条目腾位（FND6-28补自愈）。
-			var newcomer = new AllocateId128();
-			newcomer.Argument.setName("newcomer");
-			newcomer.Argument.setCount(1);
-			process.invoke(server, newcomer, ByteBuffer.Allocate(32));
-			Assertions.assertEquals(1, newcomer.Result.getCount(), "持久化部署满员新name必须成功（逐出自愈）");
-
-			// 被逐出的name再请求：从rocks恢复，startId不回退（≥已持久化的max），
-			// 不会重发已分配的号段。
-			var old = new AllocateId128();
-			old.Argument.setName("name-0");
-			old.Argument.setCount(1);
-			process.invoke(server, old, ByteBuffer.Allocate(32));
-			Assertions.assertEquals(1, old.Result.getCount());
-			Assertions.assertTrue(old.Result.getStartId().compareTo(new Zeze.Util.Id128()) > 0,
-					"恢复后startId必须从已持久化max继续（不回退重发）");
-
-			// 容量仍有界（单线程下恰为上限）。
-			@SuppressWarnings("unchecked")
-			var cache = (java.util.concurrent.ConcurrentHashMap<?, ?>)cacheField.get(server);
-			Assertions.assertEquals(Id128UdpServer.MAX_UNIQUE_NAMES, cache.size());
 		} finally {
 			Zeze.Raft.LogSequence.deleteDirectory(dir.toFile()); // 2026-09-20审核：只关库不删目录
 		}

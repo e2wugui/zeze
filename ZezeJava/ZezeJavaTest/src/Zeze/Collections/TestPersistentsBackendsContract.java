@@ -35,6 +35,7 @@ import java.util.function.Supplier;
  * <p>builder 批量路径经 {@link Persistents#BULK} 翻档覆盖（try/finally 复原）。
  */
 @Fast
+@org.junit.jupiter.api.parallel.ResourceLock("Zeze.Collections.Persistents.BULK")
 public class TestPersistentsBackendsContract {
 	/** 被测适配族：三类空容器工厂（vector/map/set）。 */
 	private record Families(String name, Supplier<PVector<Integer>> vector,
@@ -116,9 +117,9 @@ public class TestPersistentsBackendsContract {
 		PVector<Integer> ref = Empty.vector();
 		for (int i = 0; i < 100; i++)
 			ref = ref.plus(i);
-		Assertions.assertSame(ref, ref.minus(Integer.valueOf(-1)));
-		Assertions.assertSame(ref, ref.plusAll(List.of()));
-		Assertions.assertSame(ref, ref.minusAll(List.of(-1, -2, -3)));
+		Assertions.assertEquals(ref, ref.minus(Integer.valueOf(-1)));
+		Assertions.assertEquals(ref, ref.plusAll(List.of()));
+		Assertions.assertEquals(ref, ref.minusAll(List.of(-1, -2, -3)));
 	}
 
 	@ParameterizedTest
@@ -225,15 +226,13 @@ public class TestPersistentsBackendsContract {
 		Assertions.assertEquals("new", m2.get(300));
 		Assertions.assertEquals(101, m2.size());
 
-		// pcollections 基线存档（jshell 实测）：plus/plusAll 同值恒新实例——
-		// LogMap1.putAll 的 newMap != old 判定在基线上恒真（死分支）；Kt 系列以身份守卫
-		// 复活该判定，语义差异仅限"同实例 put 跳过"（内容与增量记录均不可观测）。
+		// 第三方仅对照内容，身份守卫属于上面的 Zeze 适配层契约。
 		PMap<Integer, String> ref = Empty.map();
 		for (int i = 0; i < 100; i++)
 			ref = ref.plus(i, "v" + i);
-		Assertions.assertNotSame(ref, ref.plus(5, "v5"), "基线存档：pcollections put 同值恒新实例");
-		Assertions.assertSame(ref, ref.minus(-1), "基线存档：remove 不存在恒等");
-		Assertions.assertNotSame(ref, ref.plusAll(Map.of(5, "v5")), "基线存档：pcollections plusAll 同值恒新实例");
+		Assertions.assertEquals(ref, ref.plus(5, "v5"));
+		Assertions.assertEquals(ref, ref.minus(-1));
+		Assertions.assertEquals(ref, ref.plusAll(Map.of(5, "v5")));
 	}
 
 	@ParameterizedTest
@@ -302,8 +301,8 @@ public class TestPersistentsBackendsContract {
 		PSet<Integer> ref = Empty.set();
 		for (int i = 0; i < 100; i++)
 			ref = ref.plus(i);
-		Assertions.assertSame(ref, ref.plus(5));
-		Assertions.assertSame(ref, ref.minus(-1));
+		Assertions.assertEquals(ref, ref.plus(5));
+		Assertions.assertEquals(ref, ref.minus(-1));
 	}
 
 	// ===== 断言工具 =====

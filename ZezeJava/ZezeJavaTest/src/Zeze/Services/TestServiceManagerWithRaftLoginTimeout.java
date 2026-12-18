@@ -81,24 +81,38 @@ public class TestServiceManagerWithRaftLoginTimeout {
 		});
 	}
 
+	private static Object awaitLoginWaiter(ServiceManagerAgentWithRaft agent) throws Exception {
+		var field = ServiceManagerAgentWithRaft.class.getDeclaredField("loginFuture");
+		field.setAccessible(true);
+		var future = requireNonNull(field.get(agent));
+		var head = Zeze.Util.TaskCompletionSource.class.getDeclaredField("waitHead");
+		head.setAccessible(true);
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+		while (head.get(future) == null) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "未进入登录等待");
+			Thread.sleep(1);
+		}
+		return future;
+	}
+
 	@Test
 	@Timeout(60)
 	public void testLoginTimeoutMustThrowNotHang() throws Exception {
 		var agent = newAgent(1000);
 		try {
+			long begin = System.nanoTime();
 			var f = subscribeInWorker(agent);
 			try {
 				// begin从submit起算：deadline锚定在worker进入等待（≈submit+ε），脚手架耗时
 				// （submit到get之间的调度）不影响elapsed与deadline的相对关系——负载把这段
 				// 拖过deadline时，get后起算会elapsed≈0误判"提前失败"。
-				long begin = System.currentTimeMillis();
 				// 修复前这里永久park，get超时后f.cancel(true)中断线程才勉强返回——
 				// 断言ex非空即失败。修复后约1s返回IllegalStateException。
 				var ex = f.get(30, TimeUnit.SECONDS);
-				long elapsed = System.currentTimeMillis() - begin;
+				long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin);
 				Assertions.assertNotNull(ex, "subscribeService must fail when SM raft unreachable");
 				Assertions.assertInstanceOf(IllegalStateException.class, ex, "expect login timeout, but: " + ex);
-				Assertions.assertEquals("login timeout.", ex.getMessage());
+				Assertions.assertTrue(requireNonNull(ex.getMessage()).contains("login timeout"), ex::toString);
 				Assertions.assertTrue(elapsed >= 900, "must not fail before loginTimeout, elapsed=" + elapsed);
 				// 防挂起护栏（非精确时序）：负载下唤醒/调度延迟可远超1s，放宽到25s，
 				// 真挂起由get(30s)与@Timeout(60)双兜底。
@@ -116,25 +130,26 @@ public class TestServiceManagerWithRaftLoginTimeout {
 	public void testReplacedFutureKeepWaitingUntilDeadline() throws Exception {
 		var agent = newAgent(3000);
 		try {
+			long begin = System.nanoTime();
 			var f = subscribeInWorker(agent);
 			try {
 				// begin从submit起算（理由同test1）：deadline锚定在worker进入等待的~3s后，
-				// 脚手架（sleep+invoke）耗时与elapsed解耦，负载下脚手架拖过deadline时
+				// 脚手架（等待入场+invoke）耗时与elapsed解耦，负载下脚手架拖过deadline时
 				// invoke后起算会elapsed≈0误判"cancel被当超时立即失败"。
-				long begin = System.currentTimeMillis();
 				// 工作线程进入等待后，模拟raftOnSetLeader里的startNewLogin：
 				// cancel旧future并替换。被cancel不是失败，必须重读最新future继续等到deadline。
-				Thread.sleep(500);
+				var original = awaitLoginWaiter(agent);
 				Method startNewLogin = ServiceManagerAgentWithRaft.class.getDeclaredMethod("startNewLogin");
 				startNewLogin.setAccessible(true);
 				startNewLogin.invoke(agent);
+				Assertions.assertNotSame(original, awaitLoginWaiter(agent));
 
 				var ex = f.get(30, TimeUnit.SECONDS);
-				long elapsed = System.currentTimeMillis() - begin;
+				long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin);
 				Assertions.assertNotNull(ex, "subscribeService must fail when SM raft unreachable");
 				Assertions.assertInstanceOf(IllegalStateException.class, ex, "expect login timeout, but: " + ex);
-				Assertions.assertEquals("login timeout.", ex.getMessage());
-				// cancel发生在~0.5s，deadline在~3s：立即失败说明cancel被误当超时，违反重读语义。
+				Assertions.assertTrue(requireNonNull(ex.getMessage()).contains("login timeout"), ex::toString);
+				// cancel发生在等待入场后，deadline在~3s：立即失败说明cancel被误当超时，违反重读语义。
 				Assertions.assertTrue(elapsed >= 2000, "must keep waiting on replaced future until deadline, elapsed=" + elapsed);
 				// 防挂起护栏（非精确时序）：负载下唤醒延迟可远超3s，放宽到25s，
 				// 真挂起由get(30s)与@Timeout(60)双兜底。
@@ -188,12 +203,12 @@ public class TestServiceManagerWithRaftLoginTimeout {
 		try {
 			var f = subscribeInWorker(agent);
 			try {
-				Thread.sleep(300);
-				long closeAt = System.currentTimeMillis();
+				awaitLoginWaiter(agent);
+				long closeAt = System.nanoTime();
 				agent.close();
 
 				var ex = f.get(15, TimeUnit.SECONDS);
-				long elapsedAfterClose = System.currentTimeMillis() - closeAt;
+				long elapsedAfterClose = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeAt);
 				Assertions.assertNotNull(ex, "waiting caller must fail after close");
 				Assertions.assertInstanceOf(IllegalStateException.class, ex, "expect closed exception, but: " + ex);
 				Assertions.assertTrue(requireNonNull(ex.getMessage()).contains("closed"),

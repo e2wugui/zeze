@@ -4,16 +4,13 @@ import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.Nullable;
 
-import java.io.File;
 import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.AfterAll;
@@ -21,6 +18,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 import Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire;
 import Zeze.Builtin.GlobalCacheManagerWithRaft.BCacheState;
@@ -30,7 +28,6 @@ import Zeze.Net.Binary;
 import Zeze.Net.Connector;
 import Zeze.Net.Selectors;
 import Zeze.Raft.LeaderIs;
-import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RocksRaft.Table;
 import Zeze.Services.GlobalCacheManagerConst;
@@ -72,18 +69,10 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 	private static final Binary WARMUP_KEY = new Binary("UnitTest.GcmRaftReset.WarmUp".getBytes(StandardCharsets.UTF_8));
 	private static final int SERVER_ID_A = 9301;
 	private static final String RAFT_NAME = "gcm_raft_reset_test";
-	// AppendEntriesTimeout最小值1000（RaftConfig.verify），LeaderHeartbeatTimer须≥其+200。
-	// 缩短后：每次提交失败的appendLog等待=2*1000+1000ms，加命运判定同额，单次release约6~7s。
-	private static final int APPEND_ENTRIES_TIMEOUT = 1000;
-	private static final int LEADER_HEARTBEAT_TIMER = 1200;
-
-	// 3节点raft（Raft构造强制>=3），随机端口避免并行测试冲突；DbHome由Raft按节点名派生，收尾按实际值清理。
 	private static final int[] ports = new int[3];
 	private static final ArrayList<GlobalCacheManagerWithRaft> nodes = new ArrayList<>();
-	private static final ArrayList<String> dbHomes = new ArrayList<>();
 	private static @Nullable GlobalCacheManagerWithRaft gcm; // leader
 	private static int leaderIndex;
-	private static @Nullable Path raftXmlFile;
 	private static @Nullable Peer clientA;
 	private static @Nullable Table<Binary, BCacheState> globalStates; // 反射取得，只读
 	private static final AtomicLong requestIds = new AtomicLong();
@@ -125,7 +114,7 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 	}
 
 	@BeforeAll
-	public static void setUp() throws Exception {
+	public static void setUp(@TempDir Path root) throws Exception {
 		Task.tryInitThreadPool();
 		// 进程内3节点raft+客户端共享Selectors，默认1个selector线程不够用（参见
 		// GlobalCacheManagerAsyncServer.main的相同处理）
@@ -135,23 +124,12 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 		// freePort存在TOCTOU：并行负载下可能返回重复端口，RaftConfig.addNode的重复节点校验
 		// 会直接initializationError（20轮压测1次duplicate node）。取值去重，重复即重取。
 		var usedPorts = new java.util.HashSet<Integer>();
-		// Windows下启动前清理，保证全新状态；收尾best-effort。dbHome由节点名(Host_Port)派生，
-		// freePort跨测试/跨轮复用端口号时，Raft会打开含异构raft日志的残留目录（收尾deleteDirectory
-		// 对RocksDB延迟释放的句柄会静默失败而累积），leader重发/apply时decode撞unknown table
-		// template，集群永久卡死（90s leader未ready / setUp 300s超时）。同族先例：
-		// TestServiceManagerWithRaftSuspect.cleanDirs。
-		for (int port : ports) {
-			LogSequence.deleteDirectory(new File("127.0.0.1_" + port));
-			LogSequence.deleteDirectory(new File(RAFT_NAME + "_127.0.0.1_" + port));
-		}
 		for (int i = 0; i < ports.length; i++) {
 			int p = freePort();
 			while (!usedPorts.add(p))
 				p = freePort();
 			ports[i] = p;
 		}
-		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
-		Files.writeString(raftXmlFile, raftXmlString());
 		var nodeNames = new ArrayList<String>();
 		for (int i = 0; i < ports.length; i++) {
 			// 每个节点独立的RaftConfig（FND8-42起构造器经derive副本联动，不再改写传入
@@ -160,11 +138,8 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 			for (var node : raftConf.getNodes().values())
 				if (node.getPort() == ports[i])
 					nodeNames.add(node.getName());
+			raftConf.setDbHome(root.resolve("node-" + i).toString());
 			nodes.add(new GlobalCacheManagerWithRaft(nodeNames.get(i), raftConf, new Zeze.Config()));
-			// FND8-42起Raft构造器经derive私有副本联动DbHome，不再改写传入的raftConf——
-			// raftConf.getDbHome()仍是xml Name而非数据目录，收尾删它是空操作，节点目录
-			// 127.0.0.1_<port>因此残留。实际目录由节点名派生（derive口径，同上方预清理）。
-			dbHomes.add(nodeNames.get(i).replace(':', '_'));
 		}
 		waitLeader();
 		Assertions.assertNotNull(gcm, "3节点集群必须选出leader");
@@ -187,10 +162,6 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 				nodes.get(i).close();
 		}
 		nodes.clear();
-		Files.deleteIfExists(requireNonNull(raftXmlFile));
-		for (var dbHome : dbHomes)
-			LogSequence.deleteDirectory(new File(dbHome));
-		dbHomes.clear();
 	}
 
 	private static String raftXmlString() {
@@ -199,10 +170,7 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 				<raft Name="%s">
 				""".formatted(RAFT_NAME));
 		for (int port : ports)
-				sb.append("\t<node Host=\"127.0.0.1\" Port=\"").append(port)
-						.append("\" AppendEntriesTimeout=\"").append(APPEND_ENTRIES_TIMEOUT)
-						.append("\" LeaderHeartbeatTimer=\"").append(LEADER_HEARTBEAT_TIMER)
-						.append("\"/>\n");
+			sb.append("\t<node Host=\"127.0.0.1\" Port=\"").append(port).append("\"/>\n");
 		return sb.append("</raft>\n").toString();
 	}
 
@@ -214,21 +182,21 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 
 	/** 同一节点连续isLeader()满5秒视为稳定：本机默认定时器下选举初期会抖动十余秒再收敛。 */
 	private static void waitLeader() throws InterruptedException {
-		long deadline = System.currentTimeMillis() + 90_000;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
 		long stableSince = 0;
 		int stableIdx = -1;
-		while (System.currentTimeMillis() < deadline) {
+		while (System.nanoTime() < deadline) {
 			int leader = -1;
 			for (int i = 0; i < nodes.size(); i++)
 				if (nodes.get(i).getRocks().isLeader())
 					leader = i;
-			long now = System.currentTimeMillis();
+			long now = System.nanoTime();
 			if (leader < 0) {
 				stableIdx = -1;
 			} else if (leader != stableIdx) {
 				stableIdx = leader;
 				stableSince = now;
-			} else if (now - stableSince >= 5_000) {
+			} else if (now - stableSince >= TimeUnit.SECONDS.toNanos(5)) {
 				gcm = nodes.get(leader);
 				leaderIndex = leader;
 				return;
@@ -244,20 +212,21 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 	 * 而搁置：leader保持当选但never-ready，waitLeaderReady()永久阻塞所有wire请求（Login/Acquire）。
 	 * 用一个raft写强制触发trySendAppendEntries全量重发，解开搁置并等待ready。
 	 */
-	private static void ensureLeaderReady() throws InterruptedException {
-		var raft = requireNonNull(gcm).getRocks().getRaft();
-		long deadline = System.currentTimeMillis() + 30_000;
-		while (!requireNonNull(raft).isReadyLeader()) {
-			try {
-				gcm.getRocks().newProcedure(() -> {
-					requireNonNull(globalStates).put(WARMUP_KEY, new BCacheState());
-					return 0L;
-				}).call();
-			} catch (Throwable ex) {
-				// 抖动期的RaftRetry/异常，重试
-			}
-			//noinspection BusyWait
-			Thread.sleep(200);
+	private static void ensureLeaderReady() throws Exception {
+		var leader = requireNonNull(gcm);
+		var raft = requireNonNull(leader.getRocks().getRaft());
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		long rc = 0;
+		while (!raft.isReadyLeader()) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "leader 未就绪，最后探针返回码=" + rc);
+			rc = leader.getRocks().newProcedure(() -> {
+				requireNonNull(globalStates).put(WARMUP_KEY, new BCacheState());
+				return 0L;
+			}).call();
+			if (rc != Zeze.Transaction.Procedure.RaftRetry)
+				Assertions.assertEquals(0, rc, "leader 写探针失败");
+			if (!raft.isReadyLeader())
+				Thread.sleep(200);
 		}
 	}
 
@@ -311,22 +280,22 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 	/** 表读取必须在事务内进行（Table.get需要Transaction.getCurrent()），用只读procedure包一层。 */
 	private static int pendingOf(Binary key) throws Exception {
 		var pending = new int[1];
-		requireNonNull(gcm).getRocks().newProcedure(() -> {
+		Assertions.assertEquals(0, requireNonNull(gcm).getRocks().newProcedure(() -> {
 			var cs = requireNonNull(globalStates).get(key);
-			pending[0] = cs != null ? cs.getAcquireStatePending() : GlobalCacheManagerConst.StateInvalid;
+			pending[0] = requireNonNull(cs, "持有中的记录不可消失").getAcquireStatePending();
 			return 0L;
-		}).call();
+		}).call(), "读取 pending 事务失败");
 		return pending[0];
 	}
 
 	/** 记录持有者（-1表示无记录/无持有者），读取理由同pendingOf。 */
 	private static int modifyOf(Binary key) throws Exception {
 		var modify = new int[1];
-		requireNonNull(gcm).getRocks().newProcedure(() -> {
+		Assertions.assertEquals(0, requireNonNull(gcm).getRocks().newProcedure(() -> {
 			var cs = requireNonNull(globalStates).get(key);
 			modify[0] = cs != null ? cs.getModify() : -1;
 			return 0L;
-		}).call();
+		}).call(), "读取 modify 事务失败");
 		return modify[0];
 	}
 
@@ -375,55 +344,23 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 		final Method release = findReleaseMethod();
 		Assertions.assertNotNull(release, "release(CacheHolder,Binary)方法必须存在");
 		release.setAccessible(true);
-		var firstDone = new CountDownLatch(1);
-		final AtomicBoolean firstReturned = new AtomicBoolean(false);
-		var releaseResult = new java.util.concurrent.atomic.AtomicReference<Object>();
-		var releaser1 = new Thread(() -> {
+		// 第二次调用还要能结束，不能因第一次遗留 StateRemoved 永久自旋。
+		for (int attempt = 1; attempt <= 2; attempt++) {
+			var result = new FutureTask<Long>(() -> (long)release.invoke(gcm, holderA, KEY));
+			var worker = new Thread(result, "GcmRelease-" + attempt);
+			worker.setDaemon(true);
+			worker.start();
 			try {
-				releaseResult.set(release.invoke(gcm, holderA, KEY));
-				firstReturned.set(true);
-			} catch (Throwable ex) {
-				// 回滚路径返回RaftRetry结果码不抛异常；其他异常由后续断言暴露
+				Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, result.get(30, TimeUnit.SECONDS),
+						"无多数派时释放必须返回 RaftRetry，轮次=" + attempt);
 			} finally {
-				firstDone.countDown();
+				result.cancel(true);
+				worker.join(5_000);
+				Assertions.assertFalse(worker.isAlive(), "release worker must stop");
 			}
-		}, "UnitTest.GcmRaftReset.ReleaserA");
-		releaser1.setDaemon(true);
-		releaser1.start();
-		// appendLog等待3s + 命运判定3s + 余量
-		Assertions.assertTrue(firstDone.await(30, TimeUnit.SECONDS), "第一次release必须返回（含appendLog超时等待）");
-		releaser1.join(5_000);
-		Assertions.assertTrue(firstReturned.get(), "release不能以异常结束");
-		Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, releaseResult.get(),
-				"释放提交失败必须向调用方返回RaftRetry");
-
-		// 4. 核心断言①：transient占位必须复位（修复前：永久停留StateRemoved——毒化bean）
-		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY),
-				"提交失败回滚后StateRemoved必须被回滚动作复位");
-
-		// 核心断言②：记录与持有者被事务回滚复原（"已删除"从未发生）
-		Assertions.assertEquals(SERVER_ID_A, modifyOf(KEY), "回滚后A仍是Modify持有者（remove被撤销）");
-
-		// 5. 核心断言③：再次release必须能完成而不是忙自旋（修复前：pending==StateRemoved，
-		//    第二个调用在while(true)的continue上100%CPU冻结、pLock永久持有）
-		var secondDone = new CountDownLatch(1);
-		final AtomicBoolean secondReturned = new AtomicBoolean(false);
-		var releaser2 = new Thread(() -> {
-			try {
-				release.invoke(gcm, holderA, KEY);
-				secondReturned.set(true);
-			} catch (Throwable ex) {
-				// 同上
-			} finally {
-				secondDone.countDown();
-			}
-		}, "UnitTest.GcmRaftReset.ReleaserB");
-		releaser2.setDaemon(true);
-		releaser2.start();
-		Assertions.assertTrue(secondDone.await(30, TimeUnit.SECONDS), "第二次release不能忙自旋（key冻结/守护停摆）");
-		releaser2.join(5_000);
-		Assertions.assertTrue(secondReturned.get(), "第二次release不能以异常结束");
-		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY),
-				"第二次release提交失败后占位同样复位");
+			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY),
+					"回滚后占位必须复位，轮次=" + attempt);
+			Assertions.assertEquals(SERVER_ID_A, modifyOf(KEY), "回滚后持有者必须复原，轮次=" + attempt);
+		}
 	}
 }

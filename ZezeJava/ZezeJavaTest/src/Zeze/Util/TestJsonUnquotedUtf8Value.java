@@ -36,17 +36,12 @@ public final class TestJsonUnquotedUtf8Value {
 
 	@Test
 	public void testUnquotedUtf8Value() throws ReflectiveOperationException {
-		// 3字节（CJK）+ 各终止符：'}'、','、'\n'、']'
-		assertEquals("张三", parse("{\"name\":张三}").name);
-		assertEquals("张三", parse("{\"name\":张三,\"x\":1}").name);
-		assertEquals("张三", parse("{\"name\":张三\n}").name);
-		assertEquals("张三", parse("{\"name\":张三}").name);
-
-		// 混合宽度：é=2字节、张=3字节、😀=4字节（代理对），ASCII前后缀保持
+		for (var suffix : List.of("}", ",\"x\":1}", "\n}", "\r\n,\"x\":1}")) {
+			var input = "{\"name\":张三" + suffix;
+			assertEquals("张三", parse(input).name, input);
+		}
+		assertEquals(List.of("张三"), parse("{list:[张三]}").list);
 		assertEquals("café张三😀ok", parse("{name:café张三😀ok}").name);
-
-		// 末尾\r剥离（\r\n行尾）：终止符'\n'前的内容不带上\r
-		assertEquals("张三", parse("{\"name\":张三\r\n,\"x\":1}").name);
 
 		// typed集合元素路径（parseString经List<String>元素）
 		var listBean = parse("{\"list\":[张三,李四,café😀]}");

@@ -5,7 +5,6 @@ import harness.Fast;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
-import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
 import Zeze.Net.Binary;
@@ -280,67 +279,70 @@ public class TestJsonZeze {
 
 	@Test
 	public void testDynamicBean() throws ReflectiveOperationException {
-		{
-			BValue v = new BValue();
-			BValue.DynamicBean_map26 db = new BValue.DynamicBean_map26();
-			BSimple s = new BSimple();
-			s.setInt_1(456);
-			db.setBean(s);
-			v.getMap26().put(new Key((short)123, ""), db);
-			String j = JsonWriter.local().clear().setPrettyFormat(true).setWriteNull(true).setDepthLimit(9).write(v).toString();
-			BValue v2 = JsonReader.local().buf(j).parse(new BValue());
-			assertNotNull(v2);
-			assertEquals(1, v2.getMap26().size());
-			Map.Entry<Key, BValue.DynamicBean_map26> e = v2.getMap26().iterator().next();
-			assertEquals(Key.class, e.getKey().getClass());
-			assertEquals(123, e.getKey().getS());
-			assertEquals(BSimple.TYPEID, e.getValue().typeId());
-			assertEquals(BSimple.class, e.getValue().getBean().getClass());
-			assertEquals(456, ((BSimple)e.getValue().getBean()).getInt_1());
+		BValue v = new BValue();
+		BValue.DynamicBean_map26 db = new BValue.DynamicBean_map26();
+		BSimple s = new BSimple();
+		s.setInt_1(456);
+		db.setBean(s);
+		v.getMap26().put(new Key((short)123, ""), db);
+		String j = new JsonWriter().setPrettyFormat(true).setWriteNull(true).setDepthLimit(9).write(v).toString();
+		BValue v2 = new JsonReader().buf(j).parse(new BValue());
+		assertNotNull(v2);
+		assertEquals(1, v2.getMap26().size());
+		Map.Entry<Key, BValue.DynamicBean_map26> e = v2.getMap26().iterator().next();
+		assertEquals(Key.class, e.getKey().getClass());
+		assertEquals(123, e.getKey().getS());
+		assertEquals(BSimple.TYPEID, e.getValue().typeId());
+		assertEquals(BSimple.class, e.getValue().getBean().getClass());
+		assertEquals(456, ((BSimple)e.getValue().getBean()).getInt_1());
 
-			String standaloneJson = Json.toCompactString(db);
-			BValue.DynamicBean_map26 standaloneParsed = Json.parse(standaloneJson, BValue.DynamicBean_map26.class);
-			assertNotNull(standaloneParsed);
-			assertEquals(BSimple.TYPEID, standaloneParsed.getTypeId());
-			assertEquals(456, assertInstanceOf(BSimple.class, standaloneParsed.getBean()).getInt_1());
+		String standaloneJson = Json.toCompactString(db);
+		BValue.DynamicBean_map26 standaloneParsed = Json.parse(standaloneJson, BValue.DynamicBean_map26.class);
+		assertNotNull(standaloneParsed);
+		assertEquals(BSimple.TYPEID, standaloneParsed.getTypeId());
+		assertEquals(456, assertInstanceOf(BSimple.class, standaloneParsed.getBean()).getInt_1());
 
-			Order order = new Order();
-			Order.DynamicBean_AmountSorted sortedElem = new Order.DynamicBean_AmountSorted();
-			sortedElem.setBean(new Amount(88));
-			order.getAmountSorted().put(3, sortedElem);
-			String orderJson = Json.toCompactString(order);
-			Order parsedOrder = Json.parse(orderJson, new Order());
-			assertNotNull(parsedOrder);
-			assertEquals(1, parsedOrder.getAmountSorted().size());
-			Order.DynamicBean_AmountSorted parsedSorted = parsedOrder.getAmountSorted().get(3);
-			assertNotNull(parsedSorted);
-			assertEquals(88, assertInstanceOf(Amount.class, parsedSorted.getBean()).getAmount());
-		}
+	}
 
-		{
-			BValue.Data d = new BValue.Data();
-			BValue.Data.DynamicData_map26 dd = new BValue.Data.DynamicData_map26();
-			BSimple.Data sd = new BSimple.Data();
-			sd.setInt_1(456);
-			dd.setData(sd);
-			d.getMap26().put(new Key((short)123, ""), dd);
-			String j = JsonWriter.local().clear().setPrettyFormat(true).setWriteNull(true).setDepthLimit(9).write(d).toString();
-			BValue.Data v2 = JsonReader.local().buf(j).parse(new BValue.Data());
-			assertNotNull(v2);
-			assertEquals(1, v2.getMap26().size());
-			Map.Entry<Key, BValue.Data.DynamicData_map26> e = v2.getMap26().entrySet().iterator().next();
-			assertEquals(Key.class, e.getKey().getClass());
-			assertEquals(123, e.getKey().getS());
-			assertEquals(BSimple.Data.TYPEID, e.getValue().typeId());
-			assertEquals(BSimple.Data.class, e.getValue().getData().getClass());
-			assertEquals(456, ((BSimple.Data)e.getValue().getData()).getInt_1());
-		}
+	@Test
+	public void sortedDynamicAmountsRoundTrip() throws ReflectiveOperationException {
+		Order order = new Order();
+		Order.DynamicBean_AmountSorted sortedElem = new Order.DynamicBean_AmountSorted();
+		sortedElem.setBean(new Amount(88));
+		order.getAmountSorted().put(3, sortedElem);
+		String orderJson = Json.toCompactString(order);
+		Order parsedOrder = Json.parse(orderJson, new Order());
+		assertNotNull(parsedOrder);
+		assertEquals(1, parsedOrder.getAmountSorted().size());
+		Order.DynamicBean_AmountSorted parsedSorted = parsedOrder.getAmountSorted().get(3);
+		assertNotNull(parsedSorted);
+		assertEquals(88, assertInstanceOf(Amount.class, parsedSorted.getBean()).getAmount());
+
+	}
+
+	@Test
+	public void dynamicDataMapRoundTrips() throws ReflectiveOperationException {
+		BValue.Data d = new BValue.Data();
+		BValue.Data.DynamicData_map26 dd = new BValue.Data.DynamicData_map26();
+		BSimple.Data sd = new BSimple.Data();
+		sd.setInt_1(456);
+		dd.setData(sd);
+		d.getMap26().put(new Key((short)123, ""), dd);
+		String j = new JsonWriter().setPrettyFormat(true).setWriteNull(true).setDepthLimit(9).write(d).toString();
+		BValue.Data v2 = new JsonReader().buf(j).parse(new BValue.Data());
+		assertNotNull(v2);
+		assertEquals(1, v2.getMap26().size());
+		Map.Entry<Key, BValue.Data.DynamicData_map26> e = v2.getMap26().entrySet().iterator().next();
+		assertEquals(Key.class, e.getKey().getClass());
+		assertEquals(123, e.getKey().getS());
+		assertEquals(BSimple.Data.TYPEID, e.getValue().typeId());
+		assertEquals(BSimple.Data.class, e.getValue().getData().getClass());
+		assertEquals(456, ((BSimple.Data)e.getValue().getData()).getInt_1());
 	}
 
 	// byte[], Binary, ByteBuffer
 	@Test
 	public void testBytes() throws ReflectiveOperationException {
-		//noinspection EqualsAndHashcode
 		class B {
 			byte @Nullable [] b1;
 			@Nullable Binary b2;
@@ -349,25 +351,21 @@ public class TestJsonZeze {
 			Binary b22 = Binary.Empty;
 			ByteBuffer b33 = ByteBuffer.Wrap(ByteBuffer.Empty);
 
-			@Override
-			public boolean equals(@Nullable Object o) {
-				if (o == null || getClass() != o.getClass())
-					return false;
-				B b = (B)o;
-				return Arrays.equals(b1, b.b1)
-						&& Objects.equals(b2, b.b2)
-						&& Objects.equals(b3, b.b3)
-						&& Arrays.equals(b11, b.b11)
-						&& Objects.equals(b22, b.b22)
-						&& Objects.equals(b33, b.b33);
+			void check(@Nullable B actual) {
+				assertNotNull(actual);
+				assertArrayEquals(b1, actual.b1, "b1");
+				assertEquals(b2, actual.b2, "b2");
+				assertEquals(b3, actual.b3, "b3");
+				assertArrayEquals(b11, actual.b11, "b11");
+				assertEquals(b22, actual.b22, "b22");
+				assertEquals(b33, actual.b33, "b33");
 			}
 		}
 
 		B b = new B();
-		var s = JsonWriter.local().clear().setFlags(0).write(b).toString();
-		// System.out.println(s); // {"b11":"","b22":"","b33":""}
-		B bb = JsonReader.local().buf(s).parse(B.class);
-		assertEquals(b, bb);
+		var s = new JsonWriter().setFlags(0).write(b).toString();
+		B bb = new JsonReader().buf(s).parse(B.class);
+		b.check(bb);
 
 		b.b1 = new byte[0];
 		b.b2 = new Binary(new byte[0]);
@@ -375,16 +373,14 @@ public class TestJsonZeze {
 		b.b11 = new byte[]{'0', 0, -1, 0x7f, (byte)0x80};
 		b.b22 = new Binary(new byte[]{'A', 'B', 'C'}, 1, 1);
 		b.b33 = ByteBuffer.Wrap(new byte[]{'a', 'b', 'c'}, 1, 1);
-		var d = JsonWriter.local().clear().setFlags(0).write(b).toBytes();
-		// System.out.println(new String(d, StandardCharsets.ISO_8859_1)); // {"b1":"","b2":"","b3":"","b11":"0\u0000ÿ","b22":"B","b33":"b"}
-		bb = JsonReader.local().buf(d).parse(B.class);
-		assertEquals(b, bb);
+		var d = new JsonWriter().setFlags(0).write(b).toBytes();
+		bb = new JsonReader().buf(d).parse(B.class);
+		b.check(bb);
 	}
 
 	// IntList, LongList, FloatList, Vector3List, Vector3IntList
 	@Test
 	public void testList() throws ReflectiveOperationException {
-		//noinspection EqualsAndHashcode
 		class L {
 			@Nullable IntList il;
 			@Nullable LongList ll;
@@ -392,34 +388,29 @@ public class TestJsonZeze {
 			@Nullable Vector3List v3l;
 			@Nullable Vector3IntList v3il;
 
-			@Override
-			public boolean equals(@Nullable Object o) {
-				if (o == null || getClass() != o.getClass())
-					return false;
-				L l = (L)o;
-				return Objects.equals(il, l.il)
-						&& Objects.equals(ll, l.ll)
-						&& Objects.equals(fl, l.fl)
-						&& Objects.equals(v3l, l.v3l)
-						&& Objects.equals(v3il, l.v3il);
+			void check(@Nullable L actual) {
+				assertNotNull(actual);
+				assertEquals(il, actual.il, "il");
+				assertEquals(ll, actual.ll, "ll");
+				assertEquals(fl, actual.fl, "fl");
+				assertEquals(v3l, actual.v3l, "v3l");
+				assertEquals(v3il, actual.v3il, "v3il");
 			}
 		}
 
 		L l = new L();
-		var s = JsonWriter.local().clear().setFlags(0).write(l).toString();
-		// System.out.println(s);
-		L ll = JsonReader.local().buf(s).parse(L.class);
-		assertEquals(l, ll);
+		var s = new JsonWriter().setFlags(0).write(l).toString();
+		L ll = new JsonReader().buf(s).parse(L.class);
+		l.check(ll);
 
 		l.il = new IntList();
 		l.ll = new LongList();
 		l.fl = new FloatList();
 		l.v3l = new Vector3List();
 		l.v3il = new Vector3IntList();
-		s = JsonWriter.local().clear().setFlags(0).write(l).toString();
-		// System.out.println(s);
-		ll = JsonReader.local().buf(s).parse(L.class);
-		assertEquals(l, ll);
+		s = new JsonWriter().setFlags(0).write(l).toString();
+		ll = new JsonReader().buf(s).parse(L.class);
+		l.check(ll);
 
 		l.il.add(Integer.MIN_VALUE);
 		l.ll.add(Long.MIN_VALUE);
@@ -430,93 +421,78 @@ public class TestJsonZeze {
 		l.v3l.add(new Vector3(1.1f, 2.2f, 3.3f));
 		l.v3l.add(new Vector3(-4.4f, -5.5f, -6.6f));
 		l.v3il.add(new Vector3Int(1, 2, 3));
-		s = JsonWriter.local().clear().setFlags(0).write(l).toString();
-		// System.out.println(s);
-		ll = JsonReader.local().buf(s).parse(L.class);
-		assertEquals(l, ll);
+		s = new JsonWriter().setFlags(0).write(l).toString();
+		ll = new JsonReader().buf(s).parse(L.class);
+		l.check(ll);
 	}
 
 	// IntHashSet, LongHashSet
 	@Test
 	public void testSet() throws ReflectiveOperationException {
-		//noinspection EqualsAndHashcode
 		class S {
 			@Nullable IntHashSet is;
 			@Nullable LongHashSet ls;
 
-			@Override
-			public boolean equals(@Nullable Object o) {
-				if (o == null || getClass() != o.getClass())
-					return false;
-				S s = (S)o;
-				return Objects.equals(is, s.is)
-						&& Objects.equals(ls, s.ls);
+			void check(@Nullable S actual) {
+				assertNotNull(actual);
+				assertEquals(is, actual.is, "is");
+				assertEquals(ls, actual.ls, "ls");
 			}
 		}
 
 		S s = new S();
-		var t = JsonWriter.local().clear().setFlags(0).write(s).toString();
-		// System.out.println(t);
-		S ss = JsonReader.local().buf(t).parse(S.class);
-		assertEquals(s, ss);
+		var t = new JsonWriter().setFlags(0).write(s).toString();
+		S ss = new JsonReader().buf(t).parse(S.class);
+		s.check(ss);
 
 		s.is = new IntHashSet();
 		s.ls = new LongHashSet();
-		t = JsonWriter.local().clear().setFlags(0).write(s).toString();
-		// System.out.println(t);
-		ss = JsonReader.local().buf(t).parse(S.class);
-		assertEquals(s, ss);
+		t = new JsonWriter().setFlags(0).write(s).toString();
+		ss = new JsonReader().buf(t).parse(S.class);
+		s.check(ss);
 
 		s.is.add(Integer.MIN_VALUE);
 		s.ls.add(Long.MIN_VALUE);
 		s.ls.add(Long.MAX_VALUE);
-		t = JsonWriter.local().clear().setFlags(0).write(s).toString();
-		// System.out.println(t);
-		ss = JsonReader.local().buf(t).parse(S.class);
-		assertEquals(s, ss);
+		t = new JsonWriter().setFlags(0).write(s).toString();
+		ss = new JsonReader().buf(t).parse(S.class);
+		s.check(ss);
 	}
 
 	// IntHashMap, LongHashMap, LongMap
 	@Test
 	public void testMap() throws ReflectiveOperationException {
-		//noinspection EqualsAndHashcode
 		class M {
 			@Nullable IntHashMap<Integer> im;
 			@Nullable LongHashMap<Long> lm;
 			final LongMap<Integer> cm = new LongConcurrentHashMap<>();
 
-			@Override
-			public boolean equals(@Nullable Object o) {
-				if (o == null || getClass() != o.getClass())
-					return false;
-				M m = (M)o;
-				return Objects.equals(im, m.im)
-						&& Objects.equals(lm, m.lm)
-						&& LongMap.equals(cm, m.cm);
+			void check(@Nullable M actual) {
+				assertNotNull(actual);
+				assertEquals(im, actual.im, "im");
+				assertEquals(lm, actual.lm, "lm");
+				assertTrue(LongMap.equals(cm, actual.cm), "cm");
 			}
 		}
 
 		M m = new M();
-		var t = JsonWriter.local().clear().setFlags(0).write(m).toString();
-		// System.out.println(t);
-		M mm = JsonReader.local().buf(t).parse(new M());
-		assertEquals(m, mm);
+		var t = new JsonWriter().setFlags(0).write(m).toString();
+		M mm = new JsonReader().buf(t).parse(new M());
+		m.check(mm);
 
 		m.im = new IntHashMap<>();
 		m.lm = new LongHashMap<>();
-		t = JsonWriter.local().clear().setFlags(0).write(m).toString();
-		// System.out.println(t);
-		mm = JsonReader.local().buf(t).parse(new M());
-		assertEquals(m, mm);
+		t = new JsonWriter().setFlags(0).write(m).toString();
+		mm = new JsonReader().buf(t).parse(new M());
+		m.check(mm);
 
 		m.im.put(Integer.MIN_VALUE, Integer.MIN_VALUE);
 		m.lm.put(Long.MIN_VALUE, Long.MIN_VALUE);
 		m.lm.put(Long.MAX_VALUE, Long.MAX_VALUE);
 		m.cm.put(Long.MIN_VALUE, Integer.MIN_VALUE);
 		m.cm.put(Long.MAX_VALUE, Integer.MAX_VALUE);
-		t = JsonWriter.local().clear().setFlags(0).write(m).toString();
-		// System.out.println(t);
-		mm = JsonReader.local().buf(t).parse(new M());
-		assertEquals(m, mm);
+		t = new JsonWriter().setFlags(0).write(m).toString();
+		mm = new JsonReader().buf(t).parse(new M());
+		m.check(mm);
 	}
 }

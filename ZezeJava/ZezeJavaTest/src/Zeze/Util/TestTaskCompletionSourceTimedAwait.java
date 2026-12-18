@@ -26,15 +26,6 @@ public class TestTaskCompletionSourceTimedAwait {
 		Assertions.assertEquals("ok", returned.getNow());
 	}
 
-	@Test
-	public void testTimeoutThrowsTimeoutException() {
-		var tcs = new TaskCompletionSource<String>();
-		Assertions.assertThrows(TimeoutException.class,
-				() -> tcs.await(50, TimeUnit.MILLISECONDS),
-				"超时必须抛TimeoutException（对齐get(timeout,unit)既有形态），不得悬挂也不得返回false");
-		Assertions.assertFalse(tcs.isDone(), "超时不得完成future（等待方可按需重试/放弃）");
-	}
-
 	// get(0)!=get(0)：零超时是立即超时，不得退化为无参语义（get(timeout,unit)同款契约）。
 	@Test
 	public void testZeroTimeoutIsImmediateTimeout() {
@@ -59,6 +50,7 @@ public class TestTaskCompletionSourceTimedAwait {
 	public void testLateSetResultAfterTimeoutStillWins() {
 		var tcs = new TaskCompletionSource<String>();
 		Assertions.assertThrows(TimeoutException.class, () -> tcs.await(20, TimeUnit.MILLISECONDS));
+		Assertions.assertFalse(tcs.isDone(), "超时不得完成future");
 		Assertions.assertTrue(tcs.setResult("late"), "超时放弃后setResult必须成功");
 		Assertions.assertEquals("late", tcs.getNow());
 	}

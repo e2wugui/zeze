@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
 public class TestBufferedRandomFileReadLine0xff {
 
 	@Test
-	public void testDataByte0xffIsNotEof() throws Exception {
-		var file = Path.of("TestBufferedRandomFileReadLine0xff.tmp");
+	public void testDataByte0xffIsNotEof(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var file = dir.resolve("TestBufferedRandomFileReadLine0xff.tmp");
 		try {
 			// 0xFF在行中、行首两种位置都覆盖；ISO-8859-1下0xFF即字符ÿ
 			Files.write(file, new byte[]{'a', '\n', (byte)0xFF, 't', 'a', 'i', 'l', '\n',
@@ -40,8 +40,8 @@ public class TestBufferedRandomFileReadLine0xff {
 	}
 
 	@Test
-	public void testEofAndPositionIntact() throws Exception {
-		var file = Path.of("TestBufferedRandomFileReadLine0xff.tmp2");
+	public void testEofAndPositionIntact(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var file = dir.resolve("TestBufferedRandomFileReadLine0xff.tmp2");
 		try {
 			Files.writeString(file, "first\nsecond\r\n", StandardCharsets.UTF_8);
 			try (var f = new BufferedRandomFile(file.toFile(), StandardCharsets.UTF_8)) {

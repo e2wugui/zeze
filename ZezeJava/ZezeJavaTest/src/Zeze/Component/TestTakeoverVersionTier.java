@@ -55,25 +55,28 @@ public class TestTakeoverVersionTier {
 			}
 			waitIdentified(sm, ID_DEAD, V_SAME, ID_SAME, V_SAME, ID_HIGH, V_HIGH, ID_LOW, V_LOW);
 
-			var gotSame = new LinkedBlockingQueue<Long>(); // 收到时刻(ms)
-			var gotHigh = new LinkedBlockingQueue<Long>();
-			same.setOnSuspect(__ -> gotSame.add(System.currentTimeMillis()));
-			higher.setOnSuspect(__ -> gotHigh.add(System.currentTimeMillis()));
-			lower.setOnSuspect(__ -> Assertions.fail("低于死者version的永不通知（需求③）"));
+			var gotSame = new LinkedBlockingQueue<Integer>();
+			var gotLow = new LinkedBlockingQueue<Integer>();
+			record Notice(int id, long time) {}
+			var gotHigh = new LinkedBlockingQueue<Notice>();
+			same.setOnSuspect(gotSame::add);
+			higher.setOnSuspect(id -> gotHigh.add(new Notice(id, System.nanoTime())));
+			lower.setOnSuspect(gotLow::add);
 
-			var onCloseAt = System.currentTimeMillis();
+			var onCloseAt = System.nanoTime();
 			dead.stop();
 			dead = null;
 
 			// 首档：same收到（无时刻下界断言——满负载下慢派发合法）；higher/lower此刻未收
-			Assertions.assertNotNull(gotSame.poll(30, TimeUnit.SECONDS), "==死者version的应收到首档Suspect");
+			Assertions.assertEquals(Integer.valueOf(ID_DEAD), gotSame.poll(30, TimeUnit.SECONDS), "==死者version的应收到首档Suspect");
 			// 升档：higher收到且时刻在升档之后（首档没发它的带宽证据；预留20%派发余量防墙钟过敏）
 			var t = gotHigh.poll(30, TimeUnit.SECONDS);
 			Assertions.assertNotNull(t, "更高version应在档间超时后收到升档Suspect");
-			Assertions.assertTrue(t - onCloseAt >= STEP_MS * 4 / 5,
-					"更高version的首次收到应晚于档间超时（实际onClose后" + (t - onCloseAt) + "ms）");
-			// 永不：lower无收（fail回调兜底）+ same不再收第二次（升档只发更高档）+ higher不收第二次（无第三档）
-			Thread.sleep(STEP_MS * 3);
+			Assertions.assertEquals(ID_DEAD, t.id());
+			var elapsed = TimeUnit.NANOSECONDS.toMillis(t.time() - onCloseAt);
+			Assertions.assertTrue(elapsed >= STEP_MS * 4 / 5, "升档耗时(ms): " + elapsed);
+			awaitTier(sm, false);
+			Assertions.assertNull(gotLow.poll(STEP_MS, TimeUnit.MILLISECONDS), "不得通知低版本");
 			Assertions.assertNull(gotSame.poll(), "同档不得因升档重复收到");
 			Assertions.assertNull(gotHigh.poll(), "无更高档后不得继续");
 		} finally {
@@ -101,14 +104,16 @@ public class TestTakeoverVersionTier {
 
 			var gotSame = new LinkedBlockingQueue<Integer>();
 			same.setOnSuspect(gotSame::add);
-			higher.setOnSuspect(__ -> Assertions.fail("回执后不得升档（需求④）"));
+			var gotHigh = new LinkedBlockingQueue<Integer>();
+			higher.setOnSuspect(gotHigh::add);
 
 			dead.stop();
 			dead = null;
-			Assertions.assertNotNull(gotSame.poll(30, TimeUnit.SECONDS), "首档应送达同version");
+			Assertions.assertEquals(Integer.valueOf(ID_DEAD), gotSame.poll(30, TimeUnit.SECONDS), "首档应送达同version");
 			same.sendTakeoverDone(ID_DEAD); // 模拟接管完成回执（真实链路=Takeover立墓碑后发送）
 
-			Thread.sleep(STEP_MS * 3); // 足够经历≥2个档间超时点
+			awaitTier(sm, false);
+			Assertions.assertNull(gotHigh.poll(STEP_MS, TimeUnit.MILLISECONDS), "回执后不得升档");
 			Assertions.assertNull(gotSame.poll(), "回执后不再有任何广播");
 		} finally {
 			stopAll(dead, same, higher);
@@ -135,20 +140,29 @@ public class TestTakeoverVersionTier {
 			}
 			waitIdentified(sm, ID_DEAD, V_SAME, ID_LOW, V_LOW);
 
-			lower.setOnSuspect(__ -> Assertions.fail("无同档/更高档候选时低version也永不通知"));
+			var gotLow = new LinkedBlockingQueue<Integer>();
+			lower.setOnSuspect(gotLow::add);
 			dead.stop();
 			dead = null;
 
-			Thread.sleep(STEP_MS * 3);
-			// 反射验证放弃路径执行：suspectTiers 已清空（timer已cancel，不挂900s级默认链）
-			var tiersField = ServiceManagerServer.class.getDeclaredField("suspectTiers");
-			tiersField.setAccessible(true);
-			@SuppressWarnings("unchecked")
-			var tiers = (java.util.concurrent.ConcurrentHashMap<Integer, ?>)tiersField.get(sm);
-			Assertions.assertTrue(tiers.isEmpty(), "无更高档耗尽后梯队状态应清空（实际: " + tiers.keySet() + "）");
+			awaitTier(sm, true); // 先确认梯队启动，防止尚未处理断线时空表误绿。
+			awaitTier(sm, false);
+			Assertions.assertNull(gotLow.poll(STEP_MS, TimeUnit.MILLISECONDS), "无候选也不得通知低版本");
 		} finally {
 			stopAll(dead, lower);
 			sm.close();
+		}
+	}
+
+	// 只有SM内部梯队状态能区分“尚未开始”与“已耗尽”。另留一档观察在途消息。
+	private static void awaitTier(ServiceManagerServer sm, boolean present) throws Exception {
+		var field = ServiceManagerServer.class.getDeclaredField("suspectTiers");
+		field.setAccessible(true);
+		var tiers = (java.util.Map<?, ?>)field.get(sm);
+		var deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(STEP_MS * 3);
+		while (tiers.containsKey(ID_DEAD) != present) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "梯队存在状态应为 " + present + ": " + tiers.keySet());
+			Thread.sleep(10);
 		}
 	}
 

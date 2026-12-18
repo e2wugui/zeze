@@ -31,7 +31,6 @@ public final class TestStr {
 
 		var f = Str.format("begin_{serverId}_{host}_{port}_end", params);
 		Assertions.assertEquals("begin_0_127.0.0.1_80_end", f);
-		System.out.println(f);
 	}
 
 	// FND4-12: 模板契约是“普通文本+{var}占位”，字面'%'是普通字符，不得被当格式符

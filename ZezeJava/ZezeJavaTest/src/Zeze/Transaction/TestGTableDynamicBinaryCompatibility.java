@@ -2,6 +2,8 @@ package Zeze.Transaction;
 
 import static java.util.Objects.requireNonNull;
 
+import java.util.HexFormat;
+
 import Zeze.Serialize.ByteBuffer;
 import demo.ModuleGTable.BValue;
 import demo.ModuleGTable.Bean1;
@@ -33,6 +35,12 @@ public class TestGTableDynamicBinaryCompatibility {
 		var input = ByteBuffer.Wrap(buffer.Copy());
 		assertDoesNotThrow(() -> new EmptyBean().decode(input));
 		assertTrue(input.isEmpty(), "An older schema must skip both complete dynamic tables");
+
+		var known = new BValue();
+		known.decode(buffer);
+		assertTrue(buffer.isEmpty());
+		assertEquals(17, ((Bean1)requireNonNull(known.getGTable3().get(1, 2)).getBean()).getIntVar());
+		assertEquals(29, ((Bean1)requireNonNull(known.getGTable4().get(3, "tail")).getBean()).getIntVar());
 	}
 
 	@Test
@@ -55,19 +63,8 @@ public class TestGTableDynamicBinaryCompatibility {
 
 	@Test
 	public void legacyBeanTaggedDynamicRowRemainsReadable() {
-		var dynamic = new BValue.DynamicBean_gTable3();
-		var bean = new Bean1();
-		bean.setIntVar(47);
-		dynamic.setBean(bean);
-		// Older BeanMap2 encoders tagged dynamic values as BEAN, but still wrote the type id.
-		var legacy = ByteBuffer.Allocate();
-		legacy.WriteTag(0, 1, ByteBuffer.MAP);
-		legacy.WriteMapType(1, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-		legacy.WriteInt(2);
-		dynamic.encode(legacy);
-		legacy.WriteByte(0);
-
-		var input = ByteBuffer.Wrap(legacy.Copy());
+		// MAP<int, BEAN>, key 2, dynamic type -7194090735740848088, intVar 47.
+		var input = ByteBuffer.Wrap(HexFormat.of().parseHex("15060102801c2974977e3cf828102f0000"));
 		var row = new BValue().getGTable3().getPMap2().createValue();
 		row.decode(input);
 		assertTrue(input.isEmpty());

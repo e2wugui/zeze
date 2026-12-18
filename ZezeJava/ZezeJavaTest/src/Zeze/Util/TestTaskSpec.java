@@ -5,6 +5,8 @@ import static java.util.Objects.requireNonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
@@ -32,10 +34,12 @@ public class TestTaskSpec {
 		TaskSpec.ofAction(count::incrementAndGet).name("testOfActionCall").call();
 		Assertions.assertEquals(1, count.get());
 		// call 吞掉异常
-		TaskSpec.ofAction(() -> {
+		var result = TaskSpec.ofAction(() -> {
+			count.incrementAndGet();
 			throw new IllegalStateException("testOfActionCall");
 		}).call();
-		Assertions.assertEquals(1, count.get());
+		Assertions.assertEquals(2, count.get());
+		Assertions.assertEquals(0L, result);
 	}
 
 	@Test
@@ -61,7 +65,12 @@ public class TestTaskSpec {
 	@Test
 	public void testOfActionRunNowDirect() {
 		var count = new AtomicInteger();
-		TaskSpec.ofAction(count::incrementAndGet).dispatchMode(DispatchMode.Direct).runNow();
+		var observed = new AtomicReference<Thread>();
+		TaskSpec.ofAction(() -> {
+			observed.set(Thread.currentThread());
+			count.incrementAndGet();
+		}).dispatchMode(DispatchMode.Direct).runNow();
+		Assertions.assertSame(Thread.currentThread(), observed.get());
 		Assertions.assertEquals(1, count.get()); // Direct 立即在当前线程执行
 	}
 
@@ -86,12 +95,13 @@ public class TestTaskSpec {
 
 	@Test
 	public void testOfActionScheduleNow() throws Exception {
-		var done = new TaskCompletionSource<Boolean>();
-		ScheduledFuture<?> future = TaskSpec.ofAction(() -> done.setResult(true))
+		long start = System.nanoTime();
+		var elapsed = new CompletableFuture<Long>();
+		ScheduledFuture<?> future = TaskSpec.ofAction(() -> elapsed.complete(System.nanoTime() - start))
 				.name("testOfActionScheduleNow")
 				.scheduleNow(50);
-		Assertions.assertFalse(future.isDone());
-		Assertions.assertTrue(done.get(10, TimeUnit.SECONDS));
+		future.get(10, TimeUnit.SECONDS);
+		Assertions.assertTrue(elapsed.get(10, TimeUnit.SECONDS) >= TimeUnit.MILLISECONDS.toNanos(50));
 	}
 
 	@Test
@@ -105,15 +115,13 @@ public class TestTaskSpec {
 	@Test
 	public void testOfActionScheduleNowPeriodCancel() throws Exception {
 		var count = new AtomicInteger();
-		var future = TaskSpec.ofAction(count::incrementAndGet)
-				.name("testOfActionScheduleNowPeriodCancel")
-				.schedulePeriodNow(10, 50);
+		var rounds = new CountDownLatch(3);
+		var future = TaskSpec.ofAction(() -> {
+			count.incrementAndGet();
+			rounds.countDown();
+		}).name("testOfActionScheduleNowPeriodCancel").schedulePeriodNow(10, 50);
 		try {
-			long begin = System.currentTimeMillis();
-			while (count.get() < 3 && System.currentTimeMillis() - begin < 10_000)
-				//noinspection BusyWait
-				Thread.sleep(50);
-			Assertions.assertTrue(count.get() >= 3);
+			Assertions.assertTrue(rounds.await(10, TimeUnit.SECONDS));
 		} finally {
 			future.cancel(false);
 		}
@@ -126,13 +134,19 @@ public class TestTaskSpec {
 	@Test
 	public void testOfActionScheduleAtNow() {
 		var now = java.util.Calendar.getInstance();
-		var future = TaskSpec.ofAction(Assertions::fail)
+		now.add(java.util.Calendar.MINUTE, 2);
+		var calls = new AtomicInteger();
+		var future = TaskSpec.ofAction(calls::incrementAndGet)
 				.name("testOfActionScheduleAtNow")
-				.scheduleAtPeriodNow(now.get(java.util.Calendar.HOUR_OF_DAY),
-						(now.get(java.util.Calendar.MINUTE) + 1) % 60, 60_000);
-		Assertions.assertFalse(future.isDone());
-		Assertions.assertTrue(future.cancel(false));
+				.scheduleAtPeriodNow(now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), 60_000);
+		try {
+			Assertions.assertFalse(future.isDone());
+			Assertions.assertTrue(future.getDelay(TimeUnit.SECONDS) <= 120);
+		} finally {
+			Assertions.assertTrue(future.cancel(false));
+		}
 		Assertions.assertTrue(future.isCancelled());
+		Assertions.assertEquals(0, calls.get());
 	}
 
 	@Test
@@ -173,15 +187,11 @@ public class TestTaskSpec {
 	@Test
 	public void testOfFuncProtocolOneByOne() throws Exception {
 		var oo = new TaskOneByOneByKey();
-		var handled = new AtomicLong(-1);
-		TaskSpec.ofFunc(() -> 1L, null, (p, code) -> handled.set(code))
+		var handled = new CompletableFuture<Long>();
+		TaskSpec.ofFunc(() -> 1L, null, (p, code) -> handled.complete(code))
 				.name("testOfFuncProtocolOneByOne")
 				.executeOneByOne("protoKey", oo);
-		long begin = System.currentTimeMillis();
-		while (handled.get() == -1 && System.currentTimeMillis() - begin < 10_000)
-			//noinspection BusyWait
-			Thread.sleep(10);
-		Assertions.assertEquals(1L, handled.get());
+		Assertions.assertEquals(1L, handled.get(10, TimeUnit.SECONDS));
 	}
 
 	/**
@@ -195,10 +205,12 @@ public class TestTaskSpec {
 		TaskSpec.ofFunc(() -> 0L, stub).executeOneByOne("k1", noop);
 		TaskSpec.ofFunc(() -> 0L, null).name("TestTaskSpec.NoProtoNamedFunc").executeOneByOne("k2", noop);
 		TaskSpec.ofFunc(() -> 0L, stub).name("TestTaskSpec.NamedProtocolFunc").executeOneByOne("k3", noop);
-		TaskSpec.ofFunc(() -> 0L).executeOneByOne("k4", noop); // 无协议无名字：默认 lambda 类名
+		FuncLong unnamed = () -> 0L;
+		TaskSpec.ofFunc(unnamed).executeOneByOne("k4", noop); // 无协议无名字：默认 lambda 类名
 		var dump = noop.toString();
 		Assertions.assertTrue(dump.contains(StubProtocol.class.getName()), dump);
-		Assertions.assertTrue(dump.contains("$Lambda"), dump); // 无协议回退 lambda 类名
+		Assertions.assertTrue(dump.contains(unnamed.getClass().getName()), dump);
+		Assertions.assertTrue(dump.contains("TestTaskSpec.NoProtoNamedFunc"), dump);
 		Assertions.assertTrue(dump.contains("TestTaskSpec.NamedProtocolFunc"), dump);
 	}
 
@@ -254,7 +266,7 @@ public class TestTaskSpec {
 
 	@Test
 	@SuppressWarnings("DataFlowIssue") // 故意违反非空契约，验证错误在工厂入口报告。
-	public void testFactoriesRejectNullPayloads() throws Exception {
+	public void testFactoriesRejectNullPayloads() {
 		Assertions.assertThrows(NullPointerException.class, () -> TaskSpec.ofAction(null));
 		Assertions.assertThrows(NullPointerException.class, () -> TaskSpec.ofFunc(null));
 		Assertions.assertThrows(NullPointerException.class, () -> TaskSpec.ofFunc(null, null));
@@ -265,7 +277,11 @@ public class TestTaskSpec {
 		Assertions.assertThrows(NullPointerException.class, () -> TaskSpec.ofProcedure(null, null, null));
 		Assertions.assertThrows(NullPointerException.class,
 				() -> TaskSpec.ofProcedureOut(null, new OutObject<>(), null));
+	}
 
+	@Test
+	@SuppressWarnings("DataFlowIssue")
+	public void testProcedureOutRejectsNullHolder() throws Exception {
 		App.Instance.Start();
 		var procedure = requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.nullOutProtocol");
 		Assertions.assertThrows(NullPointerException.class, () -> TaskSpec.ofProcedureOut(procedure, null, null));
@@ -274,21 +290,35 @@ public class TestTaskSpec {
 	@Test
 	public void testOfProcedure() throws Exception {
 		App.Instance.Start();
+		var calls = new ArrayList<String>();
 		Assertions.assertEquals(0L, (long)TaskSpec.ofProcedure(
-				requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.ofProcedure.call")).call());
+				requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+					calls.add("call");
+					return 0L;
+				}, "TestTaskSpec.ofProcedure.call")).call());
 
 		var future = TaskSpec.ofProcedure(
-				App.Instance.Zeze.newProcedure(() -> 0L, "TestTaskSpec.ofProcedure.submitNow")).submitNow();
+				App.Instance.Zeze.newProcedure(() -> {
+					calls.add("submitNow");
+					return 0L;
+				}, "TestTaskSpec.ofProcedure.submitNow")).submitNow();
 		Assertions.assertEquals(0L, (long)future.get(10, TimeUnit.SECONDS));
 
 		// from 版（from 为 null 等价无协议）
 		Assertions.assertEquals(0L, (long)TaskSpec.ofProcedure(
-				App.Instance.Zeze.newProcedure(() -> 0L, "TestTaskSpec.ofProcedure.from"), null).call());
+				App.Instance.Zeze.newProcedure(() -> {
+					calls.add("from");
+					return 0L;
+				}, "TestTaskSpec.ofProcedure.from"), null).call());
 		// outProtocol 分支（value 未被过程设置时 from 为 null）
 		var out = new OutObject<Protocol<?>>();
 		Assertions.assertEquals(0L, (long)TaskSpec.ofProcedureOut(
-				App.Instance.Zeze.newProcedure(() -> 0L, "TestTaskSpec.ofProcedure.outProtocol"), out, null).call());
+				App.Instance.Zeze.newProcedure(() -> {
+					calls.add("outProtocol");
+					return 0L;
+				}, "TestTaskSpec.ofProcedure.outProtocol"), out, null).call());
 		Assertions.assertNull(out.value);
+		Assertions.assertEquals(java.util.List.of("call", "submitNow", "from", "outProtocol"), calls);
 	}
 
 	/**
@@ -322,15 +352,15 @@ public class TestTaskSpec {
 		App.Instance.Start();
 		var order = new ArrayList<String>();
 		var txnThread = new AtomicLong();
-		var deferredThread = new AtomicLong();
+		var deferredThread = new CompletableFuture<Long>();
 		var result = requireNonNull(App.Instance.Zeze).newProcedure(() -> {
 			// 运行中的事务内 run：应延迟到事务提交后异步执行
 			txnThread.set(Thread.currentThread().threadId());
 			TaskSpec.ofAction(() -> {
-				deferredThread.set(Thread.currentThread().threadId());
 				synchronized (order) {
 					order.add("deferred");
 				}
+				deferredThread.complete(Thread.currentThread().threadId());
 			}).name("testRunDeferInTransaction.deferred").run();
 			requireNonNull(Transaction.getCurrent()).verifyRunning();
 			synchronized (order) {
@@ -340,14 +370,11 @@ public class TestTaskSpec {
 		}, "testRunDeferInTransaction").call();
 		Assertions.assertEquals(0L, result);
 		// 提交后 deferred 被异步执行
-		long begin = System.currentTimeMillis();
-		while (deferredThread.get() == 0 && System.currentTimeMillis() - begin < 10_000)
-			//noinspection BusyWait
-			Thread.sleep(20);
+		long thread = deferredThread.get(10, TimeUnit.SECONDS);
 		synchronized (order) {
 			Assertions.assertEquals(java.util.List.of("inTxn", "deferred"), order);
 		}
-		Assertions.assertNotEquals(txnThread.get(), deferredThread.get());
+		Assertions.assertNotEquals(txnThread.get(), thread);
 	}
 
 	@Test
@@ -419,62 +446,32 @@ public class TestTaskSpec {
 		var spec = TaskSpec.ofAction(() -> {
 		});
 		spec.call();
-		try {
-			spec.name("x");
-			Assertions.fail();
-		} catch (IllegalStateException ignored) {
-		}
-		try {
-			spec.run();
-			Assertions.fail();
-		} catch (IllegalStateException ignored) {
-		}
+		Assertions.assertThrows(IllegalStateException.class, () -> spec.name("x"));
+		Assertions.assertThrows(IllegalStateException.class, () -> spec.run());
 	}
 
 	@Test
 	public void testCallRejectsAsyncOptions() {
-		try {
-			TaskSpec.ofAction(() -> {
-			}).dispatchMode(DispatchMode.Critical).call();
-			Assertions.fail();
-		} catch (IllegalArgumentException ignored) {
-		}
-		try {
-			TaskSpec.ofAction(() -> {
-			}).timeout(1000).call();
-			Assertions.fail();
-		} catch (IllegalArgumentException ignored) {
-		}
-		try {
-			TaskSpec.ofAction(() -> {
-			}).onCancel(() -> {
-			}).call();
-			Assertions.fail();
-		} catch (IllegalArgumentException ignored) {
-		}
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> TaskSpec.ofAction(() -> {}).dispatchMode(DispatchMode.Critical).call());
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> TaskSpec.ofAction(() -> {}).timeout(1000).call());
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> TaskSpec.ofAction(() -> {}).onCancel(() -> {}).call());
 	}
 
 	@Test
 	public void testScheduleRejectsDispatchMode() {
-		try {
-			TaskSpec.ofAction(() -> {
-			}).dispatchMode(DispatchMode.Critical).scheduleNow(10);
-			Assertions.fail();
-		} catch (IllegalArgumentException ignored) {
-		}
-		try {
-			TaskSpec.ofAction(() -> {
-			}).onCancel(() -> {
-			}).schedule(10);
-			Assertions.fail();
-		} catch (IllegalArgumentException ignored) {
-		}
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> TaskSpec.ofAction(() -> {}).dispatchMode(DispatchMode.Critical).scheduleNow(10));
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> TaskSpec.ofAction(() -> {}).onCancel(() -> {}).schedule(10));
 	}
 
 	@Test
 	public void testScheduleOfFuncAndProcedure() throws Exception {
 		// FuncLong 载荷：单次触发的结果码经 Future 传播
-		Assertions.assertEquals(7L, (long)TaskSpec.ofFunc(() -> 7L).name("testScheduleFunc").scheduleNow(10).get());
+		Assertions.assertEquals(7L, (long)TaskSpec.ofFunc(() -> 7L).name("testScheduleFunc").scheduleNow(10).get(10, TimeUnit.SECONDS));
 		// 周期形态结果丢弃，仅验证不抛异常、确实触发
 		var count = new AtomicLong();
 		var period = TaskSpec.ofFunc(() -> {
@@ -492,19 +489,15 @@ public class TestTaskSpec {
 		App.Instance.Start();
 		var procCount = new AtomicLong();
 		TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(procCount::incrementAndGet,
-				"TestTaskSpec.scheduleProc")).scheduleNow(10).get();
+				"TestTaskSpec.scheduleProc")).scheduleNow(10).get(10, TimeUnit.SECONDS);
 		Assertions.assertEquals(1L, procCount.get());
 	}
 
 	@Test
 	public void testOneByOneValidation() {
 		var oo = new TaskOneByOneByKey();
-		try {
-			TaskSpec.ofAction(() -> {
-			}).timeout(1000).executeOneByOne(1, oo);
-			Assertions.fail();
-		} catch (IllegalArgumentException ignored) {
-		}
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> TaskSpec.ofAction(() -> {}).timeout(1000).executeOneByOne(1, oo));
 	}
 
 	// ========== executeOneByOne（原 TestOneByOneSpec） ==========
@@ -515,13 +508,17 @@ public class TestTaskSpec {
 	@Test
 	public void testOneByOne3KeyTypes() throws Exception {
 		var oo = new TaskOneByOneByKey();
-		var counter = new AtomicInteger();
+		var objectKey = new Sequence(100);
+		var intKey = new Sequence(100);
+		var longKey = new Sequence(100);
 		for (int i = 0; i < 100; i++) {
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne("objectKey", oo);
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne(1, oo);
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne(2L, oo);
+			TaskSpec.ofAction(objectKey.next()).executeOneByOne("objectKey", oo);
+			TaskSpec.ofAction(intKey.next()).executeOneByOne(1, oo);
+			TaskSpec.ofAction(longKey.next()).executeOneByOne(2L, oo);
 		}
-		awaitCounter(counter, 300);
+		objectKey.verify();
+		intKey.verify();
+		longKey.verify();
 	}
 
 	/**
@@ -531,10 +528,17 @@ public class TestTaskSpec {
 	public void testOneByOneSerialBySameKey() throws Exception {
 		var oo = new TaskOneByOneByKey();
 		var count = new int[1];
+		var sequence = new Sequence(1000);
 		var done = new TaskCompletionSource<Boolean>();
-		for (int i = 0; i < 1000; i++)
-			TaskSpec.ofAction(() -> count[0]++).executeOneByOne(1, oo);
+		for (int i = 0; i < 1000; i++) {
+			var entry = sequence.next();
+			TaskSpec.ofAction(() -> {
+				count[0]++;
+				entry.run();
+			}).executeOneByOne(1, oo);
+		}
 		TaskSpec.ofAction(() -> done.setResult(true)).executeOneByOne(1, oo);
+		sequence.verify();
 		Assertions.assertTrue(done.get(10, TimeUnit.SECONDS));
 		Assertions.assertEquals(1000, count[0]);
 	}
@@ -545,31 +549,48 @@ public class TestTaskSpec {
 	@Test
 	public void testOneByOneByLru() throws Exception {
 		var lru = new TaskOneByOneByKeyLru();
-		var counter = new AtomicInteger();
-		for (int i = 0; i < 100; i++)
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne(Integer.toString(i % 7), lru);
-		awaitCounter(counter, 100);
+		var keys = new Sequence[7];
+		for (int i = 0; i < keys.length; i++)
+			keys[i] = new Sequence(i < 2 ? 15 : 14);
+		try {
+			for (int i = 0; i < 100; i++)
+				TaskSpec.ofAction(keys[i % 7].next()).executeOneByOne(Integer.toString(i % 7), lru);
+			for (var key : keys)
+				key.verify();
+		} finally {
+			// ByKeyLru 没有公开关闭接口，必须取消内部轮转和驱逐。
+			var field = TaskOneByOneByKeyLru.class.getDeclaredField("queues");
+			field.setAccessible(true);
+			((ConcurrentLruLike<?, ?>)field.get(lru)).close();
+		}
 	}
 
 	@Test
 	public void testOneByOneOfFunc() throws Exception {
 		var oo = new TaskOneByOneByKey();
-		var counter = new AtomicInteger();
+		var longKey = new Sequence(100);
+		var intKey = new Sequence(100);
+		var objectKey = new Sequence(1);
 		for (int i = 0; i < 100; i++) {
+			var longKeyTask = longKey.next();
 			TaskSpec.ofFunc(() -> {
-				counter.incrementAndGet();
+				longKeyTask.run();
 				return 0L;
 			}).executeOneByOne(1L, oo);
+			var intKeyTask = intKey.next();
 			TaskSpec.<@Nullable Object>ofFunc0(() -> {
-				counter.incrementAndGet();
+				intKeyTask.run();
 				return null;
 			}).executeOneByOne(2, oo);
 		}
+		var objectKeyTask = objectKey.next();
 		TaskSpec.ofFunc(() -> {
-			counter.incrementAndGet();
+			objectKeyTask.run();
 			return 0L;
 		}).executeOneByOne("objectKey", oo);
-		awaitCounter(counter, 201);
+		longKey.verify();
+		intKey.verify();
+		objectKey.verify();
 	}
 
 	/**
@@ -596,13 +617,14 @@ public class TestTaskSpec {
 		var oo = new TaskOneByOneByKey(2048, r -> {
 		}); // no-op executor：任务入队后不执行
 		var counter = new AtomicInteger();
-		TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne("k1", oo);
+		Action0 unnamed = counter::incrementAndGet;
+		TaskSpec.ofAction(unnamed).executeOneByOne("k1", oo);
 		TaskSpec.ofAction(counter::incrementAndGet).name("TestTaskSpec.OneByOneNamedAction").executeOneByOne("k2", oo);
 		TaskSpec.ofFunc(() -> 0L).name("TestTaskSpec.OneByOneNamedFunc").executeOneByOne(3, oo);
 		TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.OneByOneProcActionName"))
 				.executeOneByOne("k4", oo);
 		var dump = oo.toString();
-		Assertions.assertTrue(dump.contains("$Lambda"), dump); // 默认任务名 = lambda 类名
+		Assertions.assertTrue(dump.contains(unnamed.getClass().getName()), dump);
 		Assertions.assertTrue(dump.contains("TestTaskSpec.OneByOneNamedAction"), dump);
 		Assertions.assertTrue(dump.contains("TestTaskSpec.OneByOneNamedFunc"), dump);
 		Assertions.assertTrue(dump.contains("TestTaskSpec.OneByOneProcActionName"), dump); // Procedure 固定 getActionName
@@ -630,20 +652,28 @@ public class TestTaskSpec {
 	@Test
 	public void testOneByOneKey2() throws Exception {
 		var oo = new TaskOneByOneByKey2();
-		var counter = new AtomicInteger();
+		var first = new Sequence(100);
+		var second = new Sequence(100);
+		var third = new Sequence(100);
+		var fourth = new Sequence(100);
 		for (int i = 0; i < 100; i++) {
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne(1, oo);
+			TaskSpec.ofAction(first.next()).executeOneByOne(1, oo);
+			var secondTask = second.next();
 			TaskSpec.<@Nullable Object>ofFunc0(() -> {
-				counter.incrementAndGet();
+				secondTask.run();
 				return null;
 			}).executeOneByOne(2L, oo);
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne("k3", oo);
+			TaskSpec.ofAction(third.next()).executeOneByOne("k3", oo);
+			var fourthTask = fourth.next();
 			TaskSpec.ofFunc(() -> {
-				counter.incrementAndGet();
+				fourthTask.run();
 				return 0L;
 			}).executeOneByOne(4, oo);
 		}
-		awaitCounter(counter, 400);
+		first.verify();
+		second.verify();
+		third.verify();
+		fourth.verify();
 
 		// Key2 不支持 onCancel
 		try {
@@ -657,7 +687,7 @@ public class TestTaskSpec {
 		App.Instance.Start();
 		var noop = new TaskOneByOneByKey2(1024, r -> {
 		}); // no-op executor：任务入队后不执行
-		TaskSpec.ofAction(counter::incrementAndGet).name("TestTaskSpec.Key2NamedAction").executeOneByOne("k1", noop);
+		TaskSpec.ofAction(() -> {}).name("TestTaskSpec.Key2NamedAction").executeOneByOne("k1", noop);
 		TaskSpec.ofFunc0(() -> 0).name("TestTaskSpec.Key2NamedFunc0").executeOneByOne(7, noop);
 		TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.Key2ProcActionName"))
 				.executeOneByOne("k3", noop);
@@ -672,14 +702,17 @@ public class TestTaskSpec {
 	 */
 	@Test
 	public void testOneByOneGlobal() throws Exception {
-		var counter = new AtomicInteger();
+		var objectKey = new Sequence(100);
+		var intKey = new Sequence(1);
 		for (int i = 0; i < 100; i++)
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne("globalKey");
+			TaskSpec.ofAction(objectKey.next()).executeOneByOne("globalKey");
+		var intKeyTask = intKey.next();
 		TaskSpec.ofFunc(() -> {
-			counter.incrementAndGet();
+			intKeyTask.run();
 			return 0L;
 		}).executeOneByOne(1);
-		awaitCounter(counter, 101);
+		objectKey.verify();
+		intKey.verify();
 	}
 
 	/**
@@ -688,20 +721,42 @@ public class TestTaskSpec {
 	@Test
 	public void testOneByOneIntLongKeyNegative() throws Exception {
 		var oo = new TaskOneByOneByKey();
-		var counter = new AtomicInteger();
+		var intKey = new Sequence(100);
+		var longKey = new Sequence(100);
 		for (int i = 0; i < 100; i++) {
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne(-1, oo);
-			TaskSpec.ofAction(counter::incrementAndGet).executeOneByOne(0x1234_5678_9abcL, oo);
+			TaskSpec.ofAction(intKey.next()).executeOneByOne(-1, oo);
+			TaskSpec.ofAction(longKey.next()).executeOneByOne(0x1234_5678_9abcL, oo);
 		}
-		awaitCounter(counter, 200);
+		intKey.verify();
+		longKey.verify();
 	}
 
-	private static void awaitCounter(AtomicInteger counter, int expected) throws InterruptedException {
-		long begin = System.currentTimeMillis();
-		while (counter.get() < expected && System.currentTimeMillis() - begin < 10_000)
-			//noinspection BusyWait
-			Thread.sleep(10);
-		Assertions.assertEquals(expected, counter.get());
+	// 每个键单独核对提交顺序。失败由测试线程观察，不依赖工作线程抛断言。
+	private static final class Sequence {
+		private final CountDownLatch completed;
+		private final ArrayList<Integer> actual = new ArrayList<>();
+		private int submitted;
+
+		Sequence(int count) {
+			completed = new CountDownLatch(count);
+		}
+
+		Action0 next() {
+			int id = submitted++;
+			return () -> {
+				synchronized (actual) {
+					actual.add(id);
+				}
+				completed.countDown();
+			};
+		}
+
+		void verify() throws InterruptedException {
+			Assertions.assertTrue(completed.await(10, TimeUnit.SECONDS), () -> "missing=" + completed.getCount());
+			synchronized (actual) {
+				Assertions.assertEquals(java.util.stream.IntStream.range(0, submitted).boxed().toList(), actual);
+			}
+		}
 	}
 
 	private static final class StubBean implements Zeze.Serialize.Serializable {

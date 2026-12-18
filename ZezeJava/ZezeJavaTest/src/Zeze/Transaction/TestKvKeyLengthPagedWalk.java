@@ -34,22 +34,22 @@ public class TestKvKeyLengthPagedWalk {
 		var bigKey = new Binary(new byte[Database.eMaxLegacyKeyLength - 1]); // 编码含 2 字节长度头。
 
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> storage.walk(bigKey, 1, (k, v) -> true));
+				() -> storage.walk(bigKey, 1, (k, v) -> true), "walk");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> storage.walkDesc(bigKey, 1, (k, v) -> true));
+				() -> storage.walkDesc(bigKey, 1, (k, v) -> true), "walkDesc");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> storage.walkKey(bigKey, 1, k -> true));
+				() -> storage.walkKey(bigKey, 1, k -> true), "walkKey");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> storage.walkKeyDesc(bigKey, 1, k -> true));
+				() -> storage.walkKeyDesc(bigKey, 1, k -> true), "walkKeyDesc");
 
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> storage.walkDatabase(bigKey, 1, (k, v) -> true));
+				() -> storage.walkDatabase(bigKey, 1, (k, v) -> true), "walkDatabase");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> storage.walkDatabaseDesc(bigKey, 1, (k, v) -> true));
+				() -> storage.walkDatabaseDesc(bigKey, 1, (k, v) -> true), "walkDatabaseDesc");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> storage.walkDatabaseKey(bigKey, 1, k -> true));
+				() -> storage.walkDatabaseKey(bigKey, 1, k -> true), "walkDatabaseKey");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> storage.walkDatabaseKeyDesc(bigKey, 1, k -> true));
+				() -> storage.walkDatabaseKeyDesc(bigKey, 1, k -> true), "walkDatabaseKeyDesc");
 	}
 
 	@Test
@@ -58,13 +58,13 @@ public class TestKvKeyLengthPagedWalk {
 		var bigKey = ByteBuffer.Wrap(new byte[Database.eMaxLegacyKeyLength + 1]); // 读路径按存量预算执法
 
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> t.walkDatabaseRaw(bigKey, 1, (k, v) -> true));
+				() -> t.walkDatabaseRaw(bigKey, 1, (k, v) -> true), "walkDatabaseRaw");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> t.walkDatabaseRawDesc(bigKey, 1, (k, v) -> true));
+				() -> t.walkDatabaseRawDesc(bigKey, 1, (k, v) -> true), "walkDatabaseRawDesc");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> t.walkDatabaseRawKey(bigKey, 1, k -> true));
+				() -> t.walkDatabaseRawKey(bigKey, 1, k -> true), "walkDatabaseRawKey");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> t.walkDatabaseRawKeyDesc(bigKey, 1, k -> true));
+				() -> t.walkDatabaseRawKeyDesc(bigKey, 1, k -> true), "walkDatabaseRawKeyDesc");
 	}
 
 	@Test
@@ -90,20 +90,28 @@ public class TestKvKeyLengthPagedWalk {
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseUrl(FastServerIds.URL_TEST_KV_KEY_LENGTH_PAGED_WALK);
 		var db = new DatabaseMemory(null, dbConf);
-		var rawTable = db.openTable("test_kv_key_length", 1);
+		var name = "legacy_find_remove";
+		var rawTable = db.openTable(name, 1);
 		var t = new tAutoKeyRandom();
 		var legacyKey = new Binary(new byte[Database.eMaxKeyLength + 1]); // 901：存量预算内
 		var tooBigKey = new Binary(new byte[Database.eMaxLegacyKeyLength + 1]);
-		var txn = db.beginTransaction();
-
-		// 存量预算内（901）raw 层读/删不设限（拒绝发生在 typed 入口，事务成功之前）
+		// 直接从后端事务预置历史记录，避开当前 Table.replace 的长度检查。
+		try (var seed = db.new MemTrans()) {
+			seed.replace(name, t.encodeKey(legacyKey), ByteBuffer.Wrap(new byte[]{42}));
+			seed.commit();
+		}
 		TableFindHandle unexpected = value -> Assertions.fail("未命中不应回调");
-		Assertions.assertFalse(rawTable.find(t.encodeKey(legacyKey), unexpected), "raw 层读不检查");
-		rawTable.remove(txn, t.encodeKey(legacyKey)); // no-op，不得抛
-		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> rawTable.replace(txn, t.encodeKey(legacyKey), t.encodeKey(legacyKey)));
-		// 超存量预算（2713）raw 读/删同样不抛：垃圾键防护在 typed 入口与游标护栏
+		try (var txn = db.beginTransaction()) {
+			Assertions.assertTrue(rawTable.find(t.encodeKey(legacyKey), value ->
+					Assertions.assertEquals(42, ((ByteBuffer)value).ReadByte())));
+			rawTable.remove(txn, t.encodeKey(legacyKey));
+			Assertions.assertThrows(IllegalArgumentException.class,
+					() -> rawTable.replace(txn, t.encodeKey(legacyKey), t.encodeKey(legacyKey)));
+			Assertions.assertFalse(rawTable.find(t.encodeKey(tooBigKey), unexpected));
+			rawTable.remove(txn, t.encodeKey(tooBigKey));
+			txn.commit();
+		}
+		Assertions.assertFalse(rawTable.find(t.encodeKey(legacyKey), unexpected));
 		Assertions.assertFalse(rawTable.find(t.encodeKey(tooBigKey), unexpected));
-		rawTable.remove(txn, t.encodeKey(tooBigKey)); // no-op，不得抛
 	}
 }

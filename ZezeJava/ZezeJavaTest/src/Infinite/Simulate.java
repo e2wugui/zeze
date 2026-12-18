@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.concurrent.Future;
 import Zeze.Transaction.DatabaseMemory;
 import Zeze.Util.PerfCounter;
-import Zeze.Util.Random;
 import Zeze.Util.Task;
 import Zeze.Util.ZezeCounter;
 import demo.Module1.BValue;
@@ -36,6 +35,8 @@ public final class Simulate {
 
 	private final ArrayList<App> Apps = new ArrayList<>();
 	private long BatchNumber;
+	private final long seed = Long.getLong("zeze.simulate.seed", 20261219L);
+	private final java.util.Random applications = new java.util.Random(seed);
 	public boolean Infinite; // 当使用本目录的Main独立启动时，可以设置为true。
 
 	public Simulate() {
@@ -47,7 +48,7 @@ public final class Simulate {
 	}
 
 	public App randApp(int max) {
-		return Apps.get(Random.getInstance().nextInt(Math.min(max, Apps.size())));
+		return Apps.get(applications.nextInt(Math.min(max, Apps.size())));
 	}
 
 	public void Before() throws Exception {
@@ -104,9 +105,11 @@ public final class Simulate {
 	void testMain() throws Exception {
 		var perf = (PerfCounter)ZezeCounter.instance;
 		var perfScheduled = perf.cancelScheduledLog();
-		logger.fatal("Prepare");
+		var taskDefTimeout = Task.defaultTimeout;
+		var operations = new java.util.Random(seed + BatchNumber);
+		var recent = new java.util.ArrayDeque<String>();
+		logger.fatal("Prepare seed={}", seed);
 		try {
-			var taskDefTimeout = Task.defaultTimeout;
 			Task.defaultTimeout = 86400_000;
 			Tasks.prepare();
 			++BatchNumber;
@@ -114,7 +117,11 @@ public final class Simulate {
 			perf.resetCounter();
 			logger.info("timeNow={}", CollectionWorkload.timeNow);
 			for (int i = 0; i < BatchTaskCount; i++) {
-				var app = Tasks.randCreateTask().Run();
+				var operation = Tasks.randCreateTask(operations);
+				var app = operation.Run();
+				if (recent.size() == 100)
+					recent.removeFirst();
+				recent.addLast(i + ":" + operation.getClass().getSimpleName() + "@" + app.getServerId());
 				if (((i + 1) % 3) == 0)
 					RunningTasks.add(app.collectionWorkload.submitTasks(i));
 
@@ -133,12 +140,12 @@ public final class Simulate {
 			for (var app : Apps)
 				app.app.getZeze().checkpointRun();
 			Tasks.verify();
-			Task.defaultTimeout = taskDefTimeout;
 			logger.fatal("Done!!!!!!");
-		} catch (Exception ex) {
-			logger.error("", ex);
+		} catch (Exception | AssertionError ex) {
+			logger.error("seed={} batch={} recent={}", seed, BatchNumber, recent, ex);
 			throw ex;
 		} finally {
+			Task.defaultTimeout = taskDefTimeout;
 			if (perfScheduled)
 				perf.tryStartScheduledLog();
 		}

@@ -109,5 +109,6 @@ public class TestLinkdHandshakeResultCheck {
 		Assertions.assertFalse(ProviderService.checkLinkdHandshakeResult(rpc, so, "a7link", "Subscribe"),
 				"错误码必须返回false");
 		Assertions.assertTrue(so.closed, "失败必须断连");
+		Assertions.assertNotNull(so.closeReason);
 	}
 }

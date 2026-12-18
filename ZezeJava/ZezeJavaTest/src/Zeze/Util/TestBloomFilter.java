@@ -5,14 +5,11 @@ import java.nio.ByteBuffer;
 import Zeze.Util.BloomFilter;
 import Zeze.Util.LongHashSet;
 import Zeze.Util.StableRandom;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestBloomFilter implements BloomFilter.BitArray {
-	private static final Logger logger = LogManager.getLogger(TestBloomFilter.class);
 	private static final int HASH_COUNT = 6;
 	private static final int BYTE_COUNT = 4096;
 	private static final int KEY_COUNT = 2048;
@@ -39,7 +36,7 @@ public class TestBloomFilter implements BloomFilter.BitArray {
 	@Test
 	public void testSimple() {
 		var bf = new BloomFilter(this, HASH_COUNT);
-		logger.info("TestBloomFilter.bitsPerKey = {}", bf.getBitsPerKey());
+		Assertions.assertFalse(bf.testKey(0L), "empty filter must reject every key");
 		var sr = new StableRandom(1);
 		var keys = new LongHashSet();
 		for (int i = 0; i < KEY_COUNT; i++) {
@@ -54,7 +51,7 @@ public class TestBloomFilter implements BloomFilter.BitArray {
 			Assertions.assertTrue(bf.testKey(v));
 		}
 
-		sr.setSeed(System.currentTimeMillis());
+		sr.setSeed(42);
 		long err = 0;
 		for (int i = 0; i < FAKE_KEY_COUNT; i++) {
 			var v = sr.next64();
@@ -62,10 +59,11 @@ public class TestBloomFilter implements BloomFilter.BitArray {
 				v = sr.next64();
 			err += bf.testKey(v) ? 1 : 0;
 		}
-		logger.info("TestBloomFilter.err = {}/{} {}%", err, FAKE_KEY_COUNT, err * 100f / FAKE_KEY_COUNT);
-		logger.info("TestBloomFilter.totalBits = {}/{} {}% => {}%",
-				bf.getTotalBits(), BYTE_COUNT * 8,
-				bf.getTotalBits() * 100 / (BYTE_COUNT * 8),
-				bf.getTotalBits() * 100 * Math.scalb(1, -bf.getBitsPerKey()) / (BYTE_COUNT * 8));
+		Assertions.assertTrue(err < FAKE_KEY_COUNT, "all non-members matched, seed=42");
+		long expected = 0;
+		for (int i = 0; i < bb.limit(); i++)
+			expected += Integer.bitCount(Byte.toUnsignedInt(bb.get(i)));
+		Assertions.assertTrue(expected > 0 && expected < getCapacity());
+		Assertions.assertEquals(expected, bf.getTotalBits());
 	}
 }

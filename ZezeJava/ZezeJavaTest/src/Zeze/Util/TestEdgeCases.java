@@ -36,7 +36,8 @@ public final class TestEdgeCases {
 	@Test
 	public void testUntypedNull() throws Exception {
 		var m = (Map<String, Object>)JsonReader.local().buf("{\"a\":null}").parse();
-		assertNull(requireNonNull(m).get("a"), "untyped null 应解析成 null 而不是 NaN");
+		assertTrue(requireNonNull(m).containsKey("a"));
+		assertNull(m.get("a"), "untyped null 应解析成 null 而不是 NaN");
 
 		var list = (List<Object>)JsonReader.local().buf("[null,1]").parse();
 		assertEquals(2, requireNonNull(list).size());
@@ -63,11 +64,9 @@ public final class TestEdgeCases {
 	@Test
 	public void testObjectFieldReparseNoAppend() {
 		var b = Json.parse("{\"o\":[1,2]}", BeanObjectField.class);
-		assertNotNull(requireNonNull(b).o);
-		assertEquals(2, requireNonNull(((List<?>)requireNonNull(b).o)).size());
-		// 同一对象再次解析：元素不应翻倍
-		b = Json.parse("{\"o\":[1,2]}", b);
-		assertEquals(2, requireNonNull(((List<?>)requireNonNull(b).o)).size());
+		assertEquals(List.of(1, 2), requireNonNull(b).o);
+		b = Json.parse("{\"o\":[3]}", b);
+		assertEquals(List.of(3), requireNonNull(b).o);
 		// null 值应把字段置 null（而不是 NaN 或残留）
 		b = Json.parse("{\"o\":null}", b);
 		assertNull(requireNonNull(b).o);
@@ -188,7 +187,9 @@ public final class TestEdgeCases {
 		var s = new StringFuzzySearch();
 		s.add("abcdefgh");
 		assertEquals(0, s.search("", new String[4]), "空搜索串返回 0 个结果，修复前 ArithmeticException: / by zero");
-		assertTrue(s.search("abcdefg", new String[4]) >= 0); // 回归：正常搜索不异常
+		var result = new String[4];
+		assertEquals(1, s.search("abcdefg", result));
+		assertEquals("abcdefgh", result[0]);
 	}
 
 	// ---------- FND-U1-18：BloomFilter.getTotalBits 用 long 遍历 long 容量 ----------

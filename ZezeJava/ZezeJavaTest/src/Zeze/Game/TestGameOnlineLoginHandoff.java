@@ -290,13 +290,28 @@ public class TestGameOnlineLoginHandoff {
 				return Procedure.Success;
 			});
 			var events = relogin ? env.online.getReloginEvents() : env.online.getLoginEvents();
+			var other = relogin ? env.online.getLoginEvents() : env.online.getReloginEvents();
+			var committed = new AtomicInteger();
+			var unexpected = new AtomicInteger();
+			var observedLogouts = new AtomicInteger();
+			other.add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> {
+				Transaction.whileCommit(unexpected::incrementAndGet);
+				return Procedure.Success;
+			});
 			events.add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> {
-				assertEquals(1, logouts.get(), "The old logout must be committed before the login event");
+				int count = logouts.get();
+				Transaction.whileCommit(() -> {
+					observedLogouts.set(count);
+					committed.incrementAndGet();
+				});
 				return Procedure.Success;
 			});
 			var request = env.request(relogin, 2L);
 			assertEquals(Procedure.Success, request.invoke(env));
 			assertEquals(1, logouts.get());
+			assertEquals(1, committed.get(), "Expected one committed login event");
+			assertEquals(0, unexpected.get(), "Wrong login branch");
+			assertEquals(1, observedLogouts.get(), "Logout must commit before the login event");
 			assertEquals(1L, request.committedReplies());
 			assertCurrent(env, 2L, 2L);
 		}

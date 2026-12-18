@@ -24,6 +24,7 @@ import Zeze.Services.GlobalCacheManagerAsyncServer;
 import Zeze.Util.Task;
 import harness.Fast;
 import harness.FastServerIds;
+import harness.proc.Procs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -79,8 +80,12 @@ public class TestGlobalFatalSaveWindow {
 				final Database.Transaction inner = delegate.beginTransaction();
 				@Override public void commit() {
 					inner.commit();
-					System.out.println("commitCompleted=" + System.currentTimeMillis());
-					try { Files.writeString(Path.of("saved"), Long.toString(TestFormalCheckpoint.disk(table, 1))); }
+					long committedAt = System.currentTimeMillis();
+					System.out.println("commitCompleted=" + committedAt);
+					try {
+						Files.writeString(Path.of("committedAt"), Long.toString(committedAt));
+						Files.writeString(Path.of("saved"), Long.toString(TestFormalCheckpoint.disk(table, 1)));
+					}
 					catch (Exception e) { throw new AssertionError(e); }
 				}
 				@Override public void rollback() { inner.rollback(); }
@@ -116,7 +121,10 @@ public class TestGlobalFatalSaveWindow {
 		boolean blocked = args[0].equals("blocked");
 		boolean release = args[0].equals("release");
 		if (blocked)
-			v.afterEncode = () -> TestFormalCheckpoint.await(new CountDownLatch(1));
+			v.afterEncode = () -> {
+				markEncoding();
+				TestFormalCheckpoint.await(new CountDownLatch(1));
+			};
 		else {
 			var attempts = new AtomicInteger();
 			v.afterEncode = () -> {
@@ -125,8 +133,26 @@ public class TestGlobalFatalSaveWindow {
 					n.table.put(1L, new TestFormalCheckpoint.Value(99)); return 0;
 				}, "fatal.rejected").call());
 				// release 用例覆盖一次超过旧窗口（实际仅 3 秒）的慢保存。
-				try { Thread.sleep(release ? 3300 : 1000); } catch (InterruptedException e) { throw new AssertionError(e); }
+				try {
+					markEncoding();
+					if (release)
+						Thread.sleep(3300);
+					else {
+						long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SAVE_WINDOW_MS);
+						while (!Files.exists(Path.of("resume"))) {
+							assertTrue(System.nanoTime() - deadline < 0, "parent did not release encoder");
+							Thread.sleep(10);
+						}
+					}
+				} catch (InterruptedException e) {
+					throw new AssertionError(e);
+				}
 				assertEquals(1, attempts.incrementAndGet());
+				try {
+					Files.createFile(Path.of("hookCompleted"));
+				} catch (IOException e) {
+					throw new AssertionError(e);
+				}
 			};
 		}
 		var agent = n.agent();
@@ -151,6 +177,14 @@ public class TestGlobalFatalSaveWindow {
 		Application.haltAfterCheckpoint(n.app, 73);
 	}
 
+	private static void markEncoding() {
+		try {
+			Files.writeString(Path.of("encoding"), Long.toString(System.currentTimeMillis()));
+		} catch (IOException e) {
+			throw new AssertionError(e);
+		}
+	}
+
 	String classpath() throws Exception {
 		var entries = new LinkedHashSet<String>();
 		for (var loader = getClass().getClassLoader(); loader != null; loader = loader.getParent())
@@ -164,7 +198,7 @@ public class TestGlobalFatalSaveWindow {
 
 	private static void archiveChild(Path dir, Path archive, long observedExit, String exitCode) throws IOException {
 		Files.createDirectories(archive);
-		for (var file : List.of("child.log", "ready", "saved")) {
+		for (var file : List.of("child.log", "ready", "encoding", "hookCompleted", "committedAt", "saved")) {
 			var source = dir.resolve(file);
 			if (Files.exists(source))
 				Files.copy(source, archive.resolve(file), StandardCopyOption.REPLACE_EXISTING);
@@ -187,23 +221,42 @@ public class TestGlobalFatalSaveWindow {
 				.stream().map(s -> '"' + s.replace("\\", "\\\\").replace("\"", "\\\"") + '"').toList(),
 				Charset.forName(System.getProperty("native.encoding", "UTF-8")));
 		var log = dir.resolve("child.log");
-		var p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(), "@" + args)
+		var p = new ProcessBuilder(Procs.JAVAW, "@" + args)
 				.directory(dir.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
 		var archive = Path.of("../formal/integration/build/fatal-redo/children", mode);
 		long observedExit = 0;
 		@Nullable Throwable failure = null;
 		try {
-			assertTrue(p.waitFor(50, TimeUnit.SECONDS), "child JVM did not exit within 50 seconds");
+			var encoding = dir.resolve("encoding");
+			long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(50);
+			if (mode.equals("fatal")) {
+				while (p.isAlive() && !Files.exists(encoding) && System.nanoTime() - until < 0)
+					Thread.sleep(10);
+				if (Files.exists(encoding))
+					Files.createFile(dir.resolve("resume"));
+			}
+			assertTrue(p.waitFor(until - System.nanoTime(), TimeUnit.NANOSECONDS),
+					"child JVM did not exit within 50 seconds");
 			observedExit = System.currentTimeMillis();
 			assertEquals(73, p.exitValue(), () -> {
 				try { return Files.readString(log); } catch (Exception e) { return e.toString(); }
 			});
 			assertTrue(Files.exists(dir.resolve("ready")));
 			long deadline = Long.parseLong(Files.readString(dir.resolve("ready")));
+			assertTrue(Files.exists(encoding), "未进入脏值编码");
+			assertTrue(Long.parseLong(Files.readString(encoding)) <= deadline, "权限到期前未开始编码");
+			if (!saved)
+				assertTrue(observedExit >= deadline, "阻塞保存不应提前放弃");
 			// 观察容差覆盖父进程在子进程退出后的调度延迟。
 			assertTrue(observedExit <= deadline + 20_000, "child exceeded protected deadline plus observation tolerance");
 			assertEquals(saved, Files.exists(dir.resolve("saved")));
-			if (saved) assertEquals("17", Files.readString(dir.resolve("saved")));
+			if (saved) {
+				assertTrue(Files.exists(dir.resolve("hookCompleted")), "保存探针失败后重试不得冒充成功");
+				assertTrue(Long.parseLong(Files.readString(dir.resolve("committedAt"))) <= deadline,
+						"提交时已超过保护期限");
+				assertEquals("17", Files.readString(dir.resolve("saved")));
+			} else
+				assertFalse(Files.exists(dir.resolve("committedAt")));
 		} catch (Throwable e) {
 			failure = e;
 			throw e;
@@ -268,11 +321,12 @@ public class TestGlobalFatalSaveWindow {
 			assertTrue(cp.tryBeginCommit()); // An admitted publisher still owns a commit permit.
 			var saver = pool.submit(() -> { cp.saveBeforeFatalExit(); return null; });
 			try {
-				var field = Checkpoint.class.getDeclaredField("commitState"); field.setAccessible(true);
-				var state = (AtomicInteger)field.get(cp);
 				long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-				while (state.get() < 0 && System.nanoTime() < until) Thread.sleep(5);
-				assertTrue(state.get() >= 0, "saving must close admission");
+				while (cp.tryBeginCommit()) {
+					cp.endCommit();
+					assertTrue(System.nanoTime() - until < 0, "saving must close admission");
+					Thread.sleep(5);
+				}
 				assertFalse(saver.isDone(), "final snapshot must wait for admitted publishers");
 				assertEquals(-1, TestFormalCheckpoint.disk(a.table, 1));
 			} finally { cp.endCommit(); resume.countDown(); }

@@ -95,8 +95,9 @@ public class TestProducerStartRejectsMemoryTSent {
 			System.setProperty(LEGACY_ALLOW_MEMORY_PROPERTY, "true");
 			var producer = new Producer(app, "testMemOptIn", new ClientConfig());
 			try {
-				assertThrows(IllegalStateException.class, producer::start,
+				var rejected = assertThrows(IllegalStateException.class, producer::start,
 						"旧豁免属性不得绕过 tSent 持久库校验");
+				assertTrue(rejected.getMessage().contains("tSent"));
 			} finally {
 				producer.stop();
 			}
@@ -163,14 +164,17 @@ public class TestProducerStartRejectsMemoryTSent {
 			assertEquals(0L, rc, "预插 tSent 行必须成功");
 			requireNonNull(app.getCheckpoint()).runOnce(); // 提交记录 flush 到 storage（walk 的数据面）
 			var keys = new ArrayList<String>();
+			var visited = new ArrayList<String>();
 			var lastKey = producer._tSent.walk(null, 100, (key, value) -> {
+				visited.add(key);
 				if (key.startsWith(keyPrefix))
 					keys.add(key);
 				return true; // 继续
 			});
 			assertEquals(3, keys.size(), "memory 库上 tSent.walk 必须正常遍历"
 					+ "（storage 非空，TableMemory 分页实现）");
-			assertNotNull(lastKey, "非空表 walk 必须返回最后键");
+			assertEquals(java.util.Set.of("walkAnchor0", "walkAnchor1", "walkAnchor2"), java.util.Set.copyOf(keys));
+			assertEquals(visited.getLast(), lastKey, "非空表 walk 必须返回最后键");
 		} finally {
 			producer.stop();
 		}

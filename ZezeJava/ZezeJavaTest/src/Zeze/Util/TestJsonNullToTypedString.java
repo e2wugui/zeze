@@ -31,7 +31,9 @@ public class TestJsonNullToTypedString {
 	}
 
 	private static Bean parse(String json) throws ReflectiveOperationException {
-		return requireNonNull(JsonReader.local().buf(json).parse(Bean.class));
+		var target = new Bean();
+		target.s = "old";
+		return requireNonNull(new JsonReader().buf(json).parse(target));
 	}
 
 	@Test
@@ -41,6 +43,7 @@ public class TestJsonNullToTypedString {
 		Assertions.assertEquals(3, listBean.list.size());
 		Assertions.assertNull(listBean.list.get(1));
 		var mapBean = parse("{map:{k:null}}");
+		Assertions.assertTrue(mapBean.map.containsKey("k"));
 		Assertions.assertNull(mapBean.map.get("k"));
 	}
 
@@ -53,6 +56,7 @@ public class TestJsonNullToTypedString {
 		@SuppressWarnings("unchecked")
 		var m = (HashMap<String, Object>)JsonReader.local().buf("{x:NaN,y:null}").parse();
 		Assertions.assertTrue(((Double)requireNonNull(m).get("x")).isNaN());
+		Assertions.assertTrue(m.containsKey("y"));
 		Assertions.assertNull(m.get("y"));
 	}
 
@@ -61,7 +65,9 @@ public class TestJsonNullToTypedString {
 		// 无引号字符串值超出写侧约定（writer 恒带引号）：小写 n 开头一律按 null token 处理
 		Assertions.assertNull(parse("{s:nan}").s);
 		Assertions.assertNull(parse("{s:north}").s);
-		Assertions.assertNull(parse("{map:{j:nan}}").map.get("j"));
+		var map = parse("{map:{j:nan}}").map;
+		Assertions.assertTrue(map.containsKey("j"));
+		Assertions.assertNull(map.get("j"));
 		Assertions.assertNull(parse("{list:[nulls]}").list.get(0));
 	}
 
@@ -73,19 +79,20 @@ public class TestJsonNullToTypedString {
 		Bean b = new Bean();
 		b.list.add(null);
 		b.map.put("k", null);
-		String json = JsonWriter.local().clear().setFlags(JsonWriter.FLAG_WRITE_NULL).write(b).toString();
+		String json = new JsonWriter().setFlags(JsonWriter.FLAG_WRITE_NULL).write(b).toString();
 		Assertions.assertEquals("{\"s\":null,\"d\":0.0,\"nd\":null,\"list\":[null],\"map\":{\"k\":null}}", json);
-		Bean r = JsonReader.local().buf(json).parse(Bean.class);
+		Bean r = parse(json);
 		Assertions.assertNull(requireNonNull(r).s);
 		Assertions.assertNull(r.nd);
 		Assertions.assertNull(r.list.get(0));
+		Assertions.assertTrue(r.map.containsKey("k"));
 		Assertions.assertNull(r.map.get("k"));
 
 		b = new Bean();
 		b.s = "null";
 		b.list.add("null");
 		b.map.put("k", "null");
-		json = JsonWriter.local().clear().setFlags(JsonWriter.FLAG_WRITE_NULL).write(b).toString();
+		json = new JsonWriter().setFlags(JsonWriter.FLAG_WRITE_NULL).write(b).toString();
 		Assertions.assertEquals("{\"s\":\"null\",\"d\":0.0,\"nd\":null,\"list\":[\"null\"],\"map\":{\"k\":\"null\"}}", json);
 		r = JsonReader.local().buf(json).parse(Bean.class);
 		Assertions.assertEquals("null", requireNonNull(r).s);

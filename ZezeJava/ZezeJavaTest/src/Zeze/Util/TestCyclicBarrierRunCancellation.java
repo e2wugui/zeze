@@ -64,7 +64,8 @@ public class TestCyclicBarrierRunCancellation {
 		reference.value = barrier;
 		queue.executeBarrier(barrier, 1, null);
 		assertEquals(List.of("start", "end", "next"), events);
-		assertEquals("[]", queue.toString());
+		queue.execute(new TaskBody.OfAction(() -> events.add("tail")), null, null);
+		assertEquals(List.of("start", "end", "next", "tail"), events);
 	}
 
 	@Test

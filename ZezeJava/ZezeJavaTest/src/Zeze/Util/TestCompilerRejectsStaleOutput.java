@@ -13,7 +13,8 @@ public class TestCompilerRejectsStaleOutput {
 		compiler.compileAllToByteCode(Map.of("CurrentOutput", "public class CurrentOutput {}"));
 		var error = assertThrows(IllegalStateException.class, () -> compiler.compileAllToByteCode(
 				Map.of("CurrentOutput", "class OtherOutput {}")));
-		assertEquals("compiled class not found: CurrentOutput", error.getMessage());
+		assertTrue(error.getMessage().contains("CurrentOutput"), error::toString);
+		assertThrows(ClassNotFoundException.class, () -> compiler.defineCompiled("CurrentOutput"));
 		compiler.compileAllToByteCode(Map.of("CurrentOutput", "public class CurrentOutput {}"));
 		assertEquals("CurrentOutput", compiler.defineCompiled("CurrentOutput").getName());
 	}

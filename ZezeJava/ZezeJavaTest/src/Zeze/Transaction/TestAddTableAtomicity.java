@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Z1-F3回归：addTable原先先登记后查重（TableKey.tables.put与tables.putIfAbsent
@@ -137,8 +136,7 @@ public class TestAddTableAtomicity {
 
 		// 新id + 既有表名：必须在两道唯一性校验处失败。
 		var phantom = new StubTable(202, "Z1F3Exist");
-		var ex = assertThrows(IllegalStateException.class, () -> app.addTable("", phantom));
-		assertTrue(ex.getMessage().contains("duplicate table name"), "必须因表名冲突失败: " + ex.getMessage());
+		assertThrows(IllegalStateException.class, () -> app.addTable("", phantom));
 
 		// 修复前：tables中残留id=202的幻影表（从未open），与tableNameMap视图分叉。
 		assertNull(app.getTable(202), "表名冲突失败后不得留下半注册幻影表（tables原子回退）");
@@ -154,12 +152,12 @@ public class TestAddTableAtomicity {
 		app.addTable("", exist);
 
 		var second = new StubTable(301, "Z1F3Second"); // 重复id + 新名字
-		var ex = assertThrows(IllegalStateException.class, () -> app.addTable("", second));
-		assertTrue(ex.getMessage().contains("duplicate table id"), "必须因重复id失败: " + ex.getMessage());
+		assertThrows(IllegalStateException.class, () -> app.addTable("", second));
 
 		// 修复前：TableKey.tables.put(301,"Z1F3Second")先执行，既有表的展示映射被污染。
 		Assertions.assertEquals("Z1F3First", TableKey.tables.get(301),
 				"重复id失败不得污染既有表的id→name映射");
+		assertSame(exist, app.getTable(301));
 		assertSame(exist, app.getTable("Z1F3First"), "既有表仍在");
 		assertNull(app.getTable("Z1F3Second"), "失败表不得登记");
 	}

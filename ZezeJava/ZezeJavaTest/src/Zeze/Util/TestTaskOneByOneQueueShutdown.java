@@ -3,8 +3,7 @@ package Zeze.Util;
 import org.jspecify.annotations.Nullable;
 
 import harness.Fast;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,10 +43,21 @@ public class TestTaskOneByOneQueueShutdown {
 		}
 	}
 
-	private static void runLatch(CountDownLatch latch) {
+	private final java.util.concurrent.atomic.AtomicReference<Throwable> gateFailure =
+			new java.util.concurrent.atomic.AtomicReference<>();
+
+	@org.junit.jupiter.api.AfterEach
+	void checkGates() {
+		if (gateFailure.get() != null)
+			throw new AssertionError("queue gate failed", gateFailure.get());
+	}
+
+	private void runLatch(CountDownLatch latch) {
 		try {
-			Assertions.assertTrue(latch.await(10, TimeUnit.SECONDS));
+			if (!latch.await(10, TimeUnit.SECONDS))
+				gateFailure.compareAndSet(null, new AssertionError("gate timed out"));
 		} catch (InterruptedException e) {
+			gateFailure.compareAndSet(null, e);
 			Thread.currentThread().interrupt();
 		}
 	}
@@ -62,8 +72,8 @@ public class TestTaskOneByOneQueueShutdown {
 		var pool = Executors.newSingleThreadExecutor();
 		try {
 			var q = new TaskOneByOneQueue(pool);
-			var processed = ConcurrentHashMap.<String>newKeySet();
-			var cancelled = ConcurrentHashMap.<String>newKeySet();
+			var processed = new java.util.concurrent.CopyOnWriteArrayList<String>();
+			var cancelled = new java.util.concurrent.CopyOnWriteArrayList<String>();
 			var t2Started = new CountDownLatch(1);
 			var releaseT2 = new CountDownLatch(1);
 			// 模拟 TaskOneByOneBase.executeAndUnlock：submit 在 queue 锁内，首个任务触发调度。
@@ -86,9 +96,9 @@ public class TestTaskOneByOneQueueShutdown {
 			Assertions.assertTrue(t2Started.await(10, TimeUnit.SECONDS));
 			q.shutdown(true); // t1 已完成、t2 在飞
 			releaseT2.countDown(); // 在飞任务正常完成
-			q.waitComplete();
-			Assertions.assertEquals(Set.of("t0", "t1", "t2"), processed);
-			Assertions.assertEquals(Set.of("t3", "t4"), cancelled, "processed/in-flight tasks must not be cancelled");
+			Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), q::waitComplete);
+			Assertions.assertEquals(List.of("t0", "t1", "t2"), processed);
+			Assertions.assertEquals(List.of("t3", "t4"), cancelled, "processed/in-flight tasks must not be cancelled");
 			Assertions.assertEquals(0, q.size());
 		} finally {
 			pool.shutdownNow();
@@ -104,8 +114,8 @@ public class TestTaskOneByOneQueueShutdown {
 		var pool = Executors.newSingleThreadExecutor();
 		try {
 			var q = new TaskOneByOneQueue(pool);
-			var processed = ConcurrentHashMap.<String>newKeySet();
-			var cancelled = ConcurrentHashMap.<String>newKeySet();
+			var processed = new java.util.concurrent.CopyOnWriteArrayList<String>();
+			var cancelled = new java.util.concurrent.CopyOnWriteArrayList<String>();
 			q.lock();
 			Runnable dispatch;
 			try {
@@ -116,11 +126,12 @@ public class TestTaskOneByOneQueueShutdown {
 				q.unlock();
 			}
 			q.shutdown(true); // batch 已认领 a0 但尚未运行
-			Assertions.assertEquals(Set.of("a1", "a2"), cancelled);
+			Assertions.assertEquals(List.of("a1", "a2"), cancelled);
 			Assertions.assertNotNull(dispatch);
 			dispatch.run(); // 已认领的首任务执行（教程：正在运行的首任务保留）
-			q.waitComplete();
-			Assertions.assertEquals(Set.of("a0"), processed);
+			Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), q::waitComplete);
+			Assertions.assertEquals(List.of("a0"), processed);
+			Assertions.assertEquals(List.of("a1", "a2"), cancelled);
 			Assertions.assertEquals(0, q.size());
 		} finally {
 			pool.shutdownNow();
@@ -136,8 +147,8 @@ public class TestTaskOneByOneQueueShutdown {
 		var pool = Executors.newSingleThreadExecutor();
 		try {
 			var q = new TaskOneByOneQueue(pool);
-			var processed = ConcurrentHashMap.<String>newKeySet();
-			var cancelled = ConcurrentHashMap.<String>newKeySet();
+			var processed = new java.util.concurrent.CopyOnWriteArrayList<String>();
+			var cancelled = new java.util.concurrent.CopyOnWriteArrayList<String>();
 			var c1Started = new CountDownLatch(1);
 			var releaseC1 = new CountDownLatch(1);
 			q.lock();
@@ -157,8 +168,8 @@ public class TestTaskOneByOneQueueShutdown {
 			Assertions.assertTrue(c1Started.await(10, TimeUnit.SECONDS));
 			q.shutdown(false); // c1 在飞
 			releaseC1.countDown();
-			q.waitComplete();
-			Assertions.assertEquals(Set.of("c0", "c1", "c2"), processed);
+			Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), q::waitComplete);
+			Assertions.assertEquals(List.of("c0", "c1", "c2"), processed);
 			Assertions.assertTrue(cancelled.isEmpty());
 			Assertions.assertEquals(0, q.size());
 		} finally {
@@ -174,8 +185,7 @@ public class TestTaskOneByOneQueueShutdown {
 		var releaseRun = new CountDownLatch(1);
 		var cancelling = new CountDownLatch(1);
 		var releaseCancel = new CountDownLatch(1);
-		var waiting = new CountDownLatch(1);
-		var completed = new CountDownLatch(1);
+		var pendingRuns = new java.util.concurrent.atomic.AtomicInteger();
 		Thread stopper = null;
 		Thread waiter = null;
 		try {
@@ -195,14 +205,15 @@ public class TestTaskOneByOneQueueShutdown {
 			Assertions.assertTrue(running.await(5, TimeUnit.SECONDS));
 			queue.lock();
 			try {
-				queue.submit(new RecordingTask("pending", () -> Assertions.fail("pending task ran"), () -> {
+				queue.submit(new RecordingTask("pending", pendingRuns::incrementAndGet, () -> {
 					cancelling.countDown();
 					runLatch(releaseCancel);
 				}));
 			} finally {
 				queue.unlock();
 			}
-			stopper = Thread.ofPlatform().daemon().start(() -> queue.shutdown(true));
+			var stopped = new java.util.concurrent.FutureTask<Void>(() -> queue.shutdown(true), null);
+			stopper = Thread.ofPlatform().daemon().start(stopped);
 			Assertions.assertTrue(cancelling.await(5, TimeUnit.SECONDS));
 			releaseRun.countDown();
 			var started = System.nanoTime();
@@ -211,19 +222,19 @@ public class TestTaskOneByOneQueueShutdown {
 					Assertions.fail("running task did not leave the queue");
 				Thread.yield();
 			}
-			waiter = Thread.ofPlatform().daemon().start(() -> {
-				waiting.countDown();
-				try {
-					queue.waitComplete();
-					completed.countDown();
-				} catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
-				}
+			var completed = new java.util.concurrent.FutureTask<Void>(() -> {
+				queue.waitComplete();
+				return null;
 			});
-			Assertions.assertTrue(waiting.await(5, TimeUnit.SECONDS));
-			Assertions.assertFalse(completed.await(100, TimeUnit.MILLISECONDS), "取消补偿未结束不能放行");
+			waiter = Thread.ofPlatform().daemon().start(completed);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (waiter.getState() != Thread.State.WAITING && !completed.isDone() && System.nanoTime() < deadline)
+				java.util.concurrent.locks.LockSupport.parkNanos(100_000);
+			Assertions.assertEquals(Thread.State.WAITING, waiter.getState(), "取消补偿未结束不能放行");
 			releaseCancel.countDown();
-			Assertions.assertTrue(completed.await(5, TimeUnit.SECONDS));
+			completed.get(5, TimeUnit.SECONDS);
+			stopped.get(5, TimeUnit.SECONDS);
+			Assertions.assertEquals(0, pendingRuns.get());
 		} finally {
 			releaseRun.countDown();
 			releaseCancel.countDown();

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * requestId 重试，服务器去重失效，可能双执行（对非幂等操作即双成交）。
  * 修复：重发间隔改为 AppendEntriesTimeout（默认 2000ms < 常见 rpc 超时）。
  * 这里不启动 raft server：Agent 的周期 resend 任务对 pending 中长超时 rpc
- * 的重发尝试会更新 rpc.sendTime（即使发送失败），以 sendTime 变化观测重发送达；
+ * 的重发尝试会更新 rpc.sendTime（即使发送失败），以 sendTime 变化观测重发尝试；
  * 旧代码 6000ms 门槛在观测窗口（4.5s < 5000ms rpc 超时）内不触发，有区分度。
  * leader 切换触发的 resend(true) 快速路径属集群竞态序列，由提交信息中的推演核查覆盖。
  */
@@ -50,16 +50,24 @@ public class TestAgentResendInterval {
 		var agent = new Agent("TestAgentResendInterval", newRaftConfig(), new Config());
 		try {
 			requireNonNull(agent.getClient()).start();
-			var rpc = new GetLeader();
+			record Attempt(long time, String client, long request) { }
+			var attempts = new java.util.concurrent.LinkedBlockingQueue<Attempt>();
+			var rpc = new GetLeader() {
+				@Override
+				public void setSendTime(long value) {
+					super.setSendTime(value);
+					attempts.add(new Attempt(value, getUnique().getClientId(), getUnique().getRequestId()));
+				}
+			};
 			rpc.setTimeout(30_000); // 大于重发门槛：请求在窗口内只重发、不判死
 			agent.sendForWait(rpc);
-			var createTime = rpc.getCreateTime();
-			var deadline = System.currentTimeMillis() + 4500; // 4.5s < 5000ms rpc 超时
-			while (rpc.getSendTime() <= createTime && System.currentTimeMillis() < deadline)
-				Thread.sleep(100);
-			assertTrue(rpc.getSendTime() > createTime,
-					"resend must happen before common rpc timeout(5000ms), AppendEntriesTimeout="
-							+ agent.getRaftConfig().getAppendEntriesTimeout());
+			var first = requireNonNull(attempts.poll(), "initial attempt");
+			var retry = requireNonNull(attempts.poll(4500, TimeUnit.MILLISECONDS), "missing scheduled retry");
+			assertTrue(first.time() == rpc.getCreateTime() && first.request() != 0);
+			assertTrue(first.client().equals(retry.client()) && first.request() == retry.request(),
+					"retry must reuse the original request identity");
+			assertTrue(retry.time() > first.time() && retry.time() - first.time() < 5000,
+					"retry must occur before the common RPC timeout");
 		} finally {
 			agent.stop();
 		}

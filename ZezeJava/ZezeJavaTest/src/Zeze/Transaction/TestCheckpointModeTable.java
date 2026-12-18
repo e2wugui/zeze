@@ -5,7 +5,7 @@ import static java.util.Objects.requireNonNull;
 import org.jspecify.annotations.NullMarked;
 
 import java.util.concurrent.Future;
-import org.junit.jupiter.api.AfterEach;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,74 +20,61 @@ public class TestCheckpointModeTable{
 		demo.App.getInstance().Start();
 	}
 
-	@AfterEach
-	public final void testCleanup() throws Exception {
-		//demo.App.getInstance().Stop();
-	}
+	private static final long KEY = 731001L;
 
-	private static void Check(int expect) throws Exception {
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-					var value = requireNonNull(demo.App.getInstance().demo_Module1).getTableImportant().getOrAdd(1L);
-					return value.getInt_1() == expect ? Procedure.Success : Procedure.LogicError;
+	private static void check(int expected, int secondary) {
+		var app = demo.App.getInstance().getZeze();
+		var module = requireNonNull(demo.App.getInstance().demo_Module1);
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			Assertions.assertEquals(expected, requireNonNull(module.getTableImportant().get(KEY)).getInt_1());
+			Assertions.assertEquals(secondary, requireNonNull(module.getTable1().get(KEY)).getInt_1());
+			return Procedure.Success;
 		}, "TestCheckpointModeTable.Check").call());
+		app.checkpointRun();
+		Assertions.assertEquals(expected, requireNonNull(module.getTableImportant().selectFromDatabase(KEY)).getInt_1());
+		Assertions.assertEquals(secondary, requireNonNull(module.getTable1().selectFromDatabase(KEY)).getInt_1());
 	}
 
 	@Test
-	public final void test1() throws Exception {
-		Assertions.assertEquals(Procedure.Success, requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-					var value = requireNonNull(demo.App.getInstance().demo_Module1).getTableImportant().getOrAdd(1L);
-					value.setInt_1(0);
-					return Procedure.Success;
+	public void concurrentUpdatesReachBothTables() throws Exception {
+		var app = demo.App.getInstance().getZeze();
+		var module = requireNonNull(demo.App.getInstance().demo_Module1);
+		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+			module.getTableImportant().getOrAdd(KEY).setInt_1(0);
+			module.getTable1().getOrAdd(KEY).setInt_1(0);
+			return Procedure.Success;
 		}, "TestCheckpointModeTable.Init").call());
-		Check(0);
-
-		int sum = 0; {
-			Future<?>[] tasks = new Future[1000];
-			for (int i = 0; i < tasks.length; ++i) {
-				tasks[i] = Zeze.Util.TaskSpec.ofProcedure(
-						demo.App.getInstance().Zeze.newProcedure(TestCheckpointModeTable::Add, "TestCheckpointModeTable.Add")).submitNow();
-			}
-			for (Future<?> task : tasks) {
-				try {
-					task.get();
-				} catch (Throwable e) {
-					// print stacktrace.
-					e.printStackTrace();
-				}
-			}
-			sum += tasks.length;
-			Check(sum);
-		}
-
-		{
-			Future<?>[] tasks = new Future[1000];
-			for (int i = 0; i < tasks.length; ++i) {
-				tasks[i] = Zeze.Util.TaskSpec.ofProcedure(
-						demo.App.getInstance().Zeze.newProcedure(TestCheckpointModeTable::Add2, "TestCheckpointModeTable.Add2")).submitNow();
-			}
-			for (Future<?> task : tasks) {
-				try {
-					task.get();
-				} catch (Exception e) {
-					e.printStackTrace();
-				}
-			}
-			sum += tasks.length;
-			Check(sum);
-		}
+		check(0, 0);
+		addConcurrently(false);
+		check(1000, 0);
+		addConcurrently(true);
+		check(2000, 1000);
 	}
 
-	private static long Add() {
-		var value = requireNonNull(demo.App.getInstance().demo_Module1).getTableImportant().getOrAdd(1L);
-		value.setInt_1 (value.getInt_1() + 1);
-		return Procedure.Success;
-	}
-
-	private static long Add2() {
-		var value = requireNonNull(demo.App.getInstance().demo_Module1).getTableImportant().getOrAdd(1L);
-		value.setInt_1(value.getInt_1() + 1);
-		var value2 = demo.App.getInstance().demo_Module1.getTable1().getOrAdd(1L);
-		value2.setInt_1 ( value2.getInt_1() + 1);
-		return Procedure.Success;
+	private static void addConcurrently(boolean both) throws Exception {
+		var app = demo.App.getInstance().getZeze();
+		var module = requireNonNull(demo.App.getInstance().demo_Module1);
+		var tasks = new java.util.ArrayList<Future<Long>>();
+		try {
+			for (int i = 0; i < 1000; ++i) {
+				tasks.add(Zeze.Util.TaskSpec.ofProcedure(app.newProcedure(() -> {
+					var value = requireNonNull(module.getTableImportant().get(KEY));
+					value.setInt_1(value.getInt_1() + 1);
+					if (both) {
+						var second = requireNonNull(module.getTable1().get(KEY));
+						second.setInt_1(second.getInt_1() + 1);
+					}
+					return Procedure.Success;
+				}, both ? "TestCheckpointModeTable.Add2" : "TestCheckpointModeTable.Add")).submitNow());
+			}
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+			for (int i = 0; i < tasks.size(); i++) {
+				long result = tasks.get(i).get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+				Assertions.assertEquals(Procedure.Success, result, "both=" + both + ", task=" + i);
+			}
+		} finally {
+			for (var task : tasks)
+				task.cancel(true);
+		}
 	}
 }

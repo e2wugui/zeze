@@ -34,20 +34,22 @@ public class TestFastRWLockReentrantDoc {
 		writer.setDaemon(true);
 		writer.start();
 
-		// 轮询等待写等待标记置位（state转负），不用裸sleep赌时序
-		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-		while (lock.get() >= 0) {
-			Assertions.assertTrue(System.nanoTime() < deadline, "写等待标记必须在5秒内置位");
-			Thread.onSpinWait();
+		try {
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (lock.get() >= 0) {
+				Assertions.assertTrue(System.nanoTime() < deadline, "写等待标记必须在5秒内置位");
+				java.util.concurrent.locks.LockSupport.parkNanos(100_000);
+			}
+			boolean read = lock.tryReadLock();
+			if (read)
+				lock.readUnlock();
+			Assertions.assertFalse(read, "写等待置位后tryReadLock必须fail-fast");
+		} finally {
+			lock.readUnlock();
+			writer.join(5000);
 		}
-
-		// 嵌套读的文档化出路：tryReadLock立即失败，不与写者互等楔死
-		Assertions.assertFalse(lock.tryReadLock(), "写等待置位后tryReadLock必须fail-fast");
-
-		// 读者退光后写者照常升级写独占并收尾
-		lock.readUnlock();
+		Assertions.assertFalse(writer.isAlive());
 		Assertions.assertTrue(writerDone.await(5, TimeUnit.SECONDS), "读者退光后写者必须获得写锁");
-		writer.join(5000);
 		Assertions.assertEquals(0, lock.get());
 
 		// 锁回到可用状态

@@ -52,6 +52,8 @@ public class TestLoadBaseChainResilience {
 	/** 计数与抛错可控的轻量LoadBase：report覆写为空，不触网络。 */
 	private static final class TestLoad extends LoadBase {
 		final AtomicInteger ticks = new AtomicInteger();
+		final List<Integer> loginRates = new CopyOnWriteArrayList<>();
+		final AtomicInteger failedAt = new AtomicInteger(-1);
 		final AtomicBoolean throwOnce = new AtomicBoolean();
 		final LoadConfig config = new LoadConfig();
 
@@ -61,14 +63,16 @@ public class TestLoadBaseChainResilience {
 
 		@Override
 		public int getOnlineLocalCount() {
-			if (throwOnce.compareAndSet(true, false))
+			if (throwOnce.compareAndSet(true, false)) {
+				failedAt.set(ticks.get());
 				throw new RuntimeException("a6 fnd890 boom");
+			}
 			return ticks.incrementAndGet();
 		}
 
 		@Override
 		public long getOnlineLoginTimes() {
-			return ticks.get(); // 每拍+1 → onlineNewPerSecond>=1
+			return ticks.get(); // 每拍新增一次，延迟两秒时整数速率为 0
 		}
 
 		@Override
@@ -88,14 +92,14 @@ public class TestLoadBaseChainResilience {
 
 		@Override
 		public void report(int overload, int online, int onlineNew) {
-			// 不触ServiceManager/LoginQueue网络。
+			loginRates.add(onlineNew);
 		}
 	}
 
 	private static void awaitTicks(String what, TestLoad load, int expect) throws InterruptedException {
-		long deadline = System.currentTimeMillis() + 10_000;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
 		while (load.ticks.get() < expect) {
-			if (System.currentTimeMillis() > deadline)
+			if (System.nanoTime() - deadline >= 0)
 				Assertions.fail("timeout waiting ticks>=" + expect + " (" + what + "): " + load.ticks.get());
 			//noinspection BusyWait
 			Thread.sleep(20);
@@ -110,8 +114,13 @@ public class TestLoadBaseChainResilience {
 		load.start(1);
 		try {
 			awaitTicks("first tick", load, 1);
-			load.throwOnce.set(true); // 下一拍getOnlineLocalCount抛RuntimeException
-			awaitTicks("chain survives exception", load, 3); // 修复前：断链，ticks停在异常前
+			int before;
+			synchronized (load) {
+				before = load.ticks.get();
+				load.throwOnce.set(true);
+			}
+			awaitTicks("chain survives exception", load, before + 2);
+			Assertions.assertEquals(before, load.failedAt.get());
 		} finally {
 			load.stop();
 		}
@@ -130,7 +139,11 @@ public class TestLoadBaseChainResilience {
 		field.set(load.config, 0); // 绕过setter，模拟校验前遗留的非法配置
 		load.start(1);
 		try {
-			awaitTicks("zero maxOnlineNew no divide-by-zero", load, 3); // 修复前：ArithmeticException断链
+			awaitTicks("zero maxOnlineNew no divide-by-zero", load, 2);
+			synchronized (load) {
+				// 首拍 1 / max(1, 0) + 1 = 2 秒；若除零后由 finally 兜底 1 秒，次拍仍会报告 1。
+				Assertions.assertEquals(List.of(1, 0), load.loginRates.stream().limit(2).toList());
+			}
 		} finally {
 			load.stop();
 		}
@@ -156,10 +169,18 @@ public class TestLoadBaseChainResilience {
 		} finally {
 			load.stop();
 		}
-		Thread.sleep(2_500); // 覆盖至少两个调度周期（digestion默认1s）
-		var ticksAtStop = load.ticks.get();
-		Thread.sleep(1_500);
-		Assertions.assertEquals(ticksAtStop, load.ticks.get(), "stop后链条必须终止（不复活）");
+		// stop 让已经安排的最后一拍自然退出。等待该任务，避免在一次违规重排后才采基线。
+		var timer = LoadBase.class.getDeclaredField("timerTask");
+		timer.setAccessible(true);
+		java.util.concurrent.Future<?> pending;
+		int ticksAtStop;
+		synchronized (load) {
+			ticksAtStop = load.ticks.get();
+			pending = (java.util.concurrent.Future<?>)timer.get(load);
+		}
+		pending.get(4, TimeUnit.SECONDS);
+		Assertions.assertEquals(ticksAtStop, load.ticks.get());
+		Assertions.assertSame(pending, timer.get(load), "stop must prevent scheduling a successor");
 	}
 
 	/** 孪生：ThreadPoolMonitor提交失败（池已关闭）留下error痕迹（曾零日志静默断链）。 */
@@ -211,9 +232,9 @@ public class TestLoadBaseChainResilience {
 			};
 			Assertions.assertTrue(providerOverload.register(closedPool, new Config()),
 					"注册监控必须成功（构造即排首拍，延迟1~2秒）");
-			long deadline = System.currentTimeMillis() + 10_000;
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
 			while (messages.stream().noneMatch(m -> m.contains("submit fail"))) {
-				if (System.currentTimeMillis() > deadline)
+				if (System.nanoTime() - deadline >= 0)
 					Assertions.fail("提交失败必须记error（修复前零日志静默断链）");
 				//noinspection BusyWait
 				Thread.sleep(20);
@@ -221,6 +242,7 @@ public class TestLoadBaseChainResilience {
 		} finally {
 			providerOverload.close();
 			log.removeAppender(appender);
+			appender.stop();
 		}
 	}
 }

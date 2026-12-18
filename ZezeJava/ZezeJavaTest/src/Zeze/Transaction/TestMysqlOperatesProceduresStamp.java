@@ -22,7 +22,6 @@ import java.util.logging.Logger;
 
 import Zeze.Config;
 import Zeze.Util.Task;
-import com.alibaba.druid.pool.DruidDataSource;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -254,26 +253,34 @@ public class TestMysqlOperatesProceduresStamp {
 		return (Database.Operates)ctor.newInstance(db);
 	}
 
-	@Test
-	public void testStampGatesProcedureDdl() throws Exception {
+	private static String normalized(String sql) {
+		return sql.replaceAll("--[^\\r\\n]*", "").replaceAll("\\s+", " ");
+	}
+
+	private static DatabaseMySql openDatabase(StubDatabase stub) throws Exception {
 		Task.tryInitThreadPool();
-		var stub = new StubDatabase();
 		var conf = new Config.DatabaseConf();
-		conf.setDisableOperates(true); // 构造期不跑DDL，换装stub驱动后再显式触发
+		conf.setDisableOperates(true); // 驱动替换后显式触发 DDL
 		conf.setDatabaseUrl("jdbc:mysql://stamp-test.invalid/dummy");
 		conf.setDruidConf(new Config.DruidConf());
-		conf.getDruidConf().initialSize = 0;
-		conf.getDruidConf().minIdle = 0;
-		conf.getDruidConf().maxActive = 1;
+		var dc = conf.getDruidConf();
+		dc.initialSize = 0;
+		dc.minIdle = 0;
+		dc.maxActive = 1;
 		var db = new DatabaseMySql(null, conf);
+		var pool = db.dataSource;
+		pool.setDriver(new StubDriver(stub));
+		pool.setTestOnBorrow(false);
+		pool.setTestWhileIdle(false);
+		pool.setPoolPreparedStatements(false);
+		return db;
+	}
+
+	@Test
+	public void testStampGatesProcedureDdl() throws Exception {
+		var stub = new StubDatabase();
+		var db = openDatabase(stub);
 		try {
-			var field = DatabaseJdbc.class.getDeclaredField("dataSource");
-			field.setAccessible(true);
-			var pool = (DruidDataSource)field.get(db);
-			pool.setDriver(new StubDriver(stub));
-			pool.setTestOnBorrow(false);
-			pool.setTestWhileIdle(false);
-			pool.setPoolPreparedStatements(false);
 
 			// 首轮（无戳）：建表x2 + DROPx3 + CREATE PROCEDUREx3 + 写戳
 			runOperatesCtor(db);
@@ -305,8 +312,15 @@ public class TestMysqlOperatesProceduresStamp {
 			Assertions.assertEquals(6, stub.count("CREATE PROCEDURE"), "drop清戳后必须重建三个过程");
 			Assertions.assertEquals(3, stub.count("DELETE FROM _ZezeDataWithVersion_"),
 					"重建轮drop同样清戳（幂等）");
-			Assertions.assertNotNull(stub.dataWithVersion.get(stampKey), "重建后重新写戳");
+			Assertions.assertArrayEquals(stamp, stub.dataWithVersion.get(stampKey), "重建后重新写戳");
+
+			stub.dataWithVersion.put(stampKey, "obsolete".getBytes(StandardCharsets.UTF_8));
+			stub.sqlLog.clear();
+			runOperatesCtor(db);
+			Assertions.assertEquals(3, stub.count("CREATE PROCEDURE"), "旧戳不能跳过升级");
+			Assertions.assertArrayEquals(stamp, stub.dataWithVersion.get(stampKey));
 		} finally {
+			bindArgs.remove();
 			db.close();
 		}
 	}
@@ -315,12 +329,12 @@ public class TestMysqlOperatesProceduresStamp {
 	public void testInUseProceduresUseLockingReadsAndMatchStamp() throws Exception {
 		// _ZezeSetInUse_ 在 REPEATABLE READ 下必须对 _ZezeInstances_ 计数使用 FOR UPDATE 锁定读
 		Assertions.assertTrue(
-				DatabaseMySql.PROC_SET_IN_USE_SQL.contains(
+				normalized(DatabaseMySql.PROC_SET_IN_USE_SQL).contains(
 						"SELECT count(*) INTO instance_count FROM _ZezeInstances_ FOR UPDATE;"),
 				"PROC_SET_IN_USE_SQL 必须对 _ZezeInstances_ 计数使用 FOR UPDATE");
 
 		// _ZezeClearInUse_ 必须先锁定 empty_bin 再删除实例并用 FOR UPDATE 计数 _ZezeInstances_
-		var clearSql = DatabaseMySql.PROC_CLEAR_IN_USE_SQL;
+		var clearSql = normalized(DatabaseMySql.PROC_CLEAR_IN_USE_SQL);
 		int lockEmptyIdx = clearSql.indexOf(
 				"SELECT COUNT(*) INTO row_count FROM _ZezeDataWithVersion_ WHERE id=empty_bin FOR UPDATE;");
 		int deleteInstIdx = clearSql.indexOf("DELETE FROM _ZezeInstances_ WHERE localid=in_local_id;");
@@ -332,57 +346,30 @@ public class TestMysqlOperatesProceduresStamp {
 				"PROC_CLEAR_IN_USE_SQL 必须对 _ZezeInstances_ 计数使用 FOR UPDATE");
 
 		// 版本戳必须是 64 位小写十六进制 SHA-256，并与 OperatesMySql 落库戳完全一致
-		var expectedStamp = DatabaseMySql.calcOperatesProceduresStamp();
-		Assertions.assertTrue(expectedStamp.matches("[0-9a-f]{64}"), "stamp=" + expectedStamp);
 
-		Task.tryInitThreadPool();
 		var stub = new StubDatabase();
-		var conf = new Config.DatabaseConf();
-		conf.setDisableOperates(true);
-		conf.setDatabaseUrl("jdbc:mysql://inuse-sql-test.invalid/dummy");
-		conf.setDruidConf(new Config.DruidConf());
-		conf.getDruidConf().initialSize = 0;
-		conf.getDruidConf().minIdle = 0;
-		conf.getDruidConf().maxActive = 1;
-		var db = new DatabaseMySql(null, conf);
+		var db = openDatabase(stub);
 		try {
-			var field = DatabaseJdbc.class.getDeclaredField("dataSource");
-			field.setAccessible(true);
-			var pool = (DruidDataSource)field.get(db);
-			pool.setDriver(new StubDriver(stub));
-			pool.setTestOnBorrow(false);
-			pool.setTestWhileIdle(false);
-			pool.setPoolPreparedStatements(false);
 
 			runOperatesCtor(db);
 			var storedStamp = stub.dataWithVersion.get(keyOf(DatabaseMySql.keyOfOperatesProceduresStamp));
 			Assertions.assertNotNull(storedStamp);
-			Assertions.assertEquals(expectedStamp, keyOf(storedStamp));
+			var ddl = stub.sqlLog.stream().filter(sql -> sql.startsWith("CREATE PROCEDURE")).toList();
+			Assertions.assertEquals(3, ddl.size());
+			var source = String.join("\0", ddl).getBytes(StandardCharsets.UTF_8);
+			var digest = java.security.MessageDigest.getInstance("SHA-256").digest(source);
+			Assertions.assertEquals(java.util.HexFormat.of().formatHex(digest), keyOf(storedStamp));
 		} finally {
+			bindArgs.remove();
 			db.close();
 		}
 	}
 
 	@Test
 	public void testClearInUseRetriesDeadlockAndRethrowsOtherErrors() throws Exception {
-		Task.tryInitThreadPool();
 		var stub = new StubDatabase();
-		var conf = new Config.DatabaseConf();
-		conf.setDisableOperates(true);
-		conf.setDatabaseUrl("jdbc:mysql://clear-deadlock-test.invalid/dummy");
-		conf.setDruidConf(new Config.DruidConf());
-		conf.getDruidConf().initialSize = 0;
-		conf.getDruidConf().minIdle = 0;
-		conf.getDruidConf().maxActive = 1;
-		var db = new DatabaseMySql(null, conf);
+		var db = openDatabase(stub);
 		try {
-			var field = DatabaseJdbc.class.getDeclaredField("dataSource");
-			field.setAccessible(true);
-			var pool = (DruidDataSource)field.get(db);
-			pool.setDriver(new StubDriver(stub));
-			pool.setTestOnBorrow(false);
-			pool.setTestWhileIdle(false);
-			pool.setPoolPreparedStatements(false);
 
 			var operates = runOperatesCtor(db);
 
@@ -397,17 +384,19 @@ public class TestMysqlOperatesProceduresStamp {
 			stub.callAttempts.set(0);
 			stub.failCallWithDeadlockCount = 100;
 			var ex = Assertions.assertThrows(IllegalStateException.class, () -> operates.clearInUse(1, ""));
-			Assertions.assertEquals("clearInUse Deadlock", ex.getMessage());
+			Assertions.assertTrue(ex.getMessage().contains("Deadlock"), ex::getMessage);
 			Assertions.assertEquals(64, stub.callAttempts.get(), "最多重试 64 次");
 
 			// 非 Deadlock SQLException 必须立即抛出，不重试
 			stub.callAttempts.set(0);
 			stub.failCallWithDeadlockCount = 0;
-			stub.nextCallError = new SQLException("Access denied");
+			var denied = new SQLException("Access denied");
+			stub.nextCallError = denied;
 			var sqlEx = Assertions.assertThrows(SQLException.class, () -> operates.clearInUse(1, ""));
-			Assertions.assertEquals("Access denied", sqlEx.getMessage());
+			Assertions.assertSame(denied, sqlEx);
 			Assertions.assertEquals(1, stub.callAttempts.get(), "非死锁异常不得重试");
 		} finally {
+			bindArgs.remove();
 			db.close();
 		}
 	}

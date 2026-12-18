@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestDynamicTableTemplateConfiguration {
@@ -33,7 +33,7 @@ public class TestDynamicTableTemplateConfiguration {
 			var persisted = table.selectFromDatabase(1L);
 			assertNotNull(persisted, "template CheckpointWhenCommit must persist before returning");
 			assertEquals(42, persisted.getInt_1());
-			assertSame(tableConf, table.getTableConf());
+			assertTrue(table.getTableConf().getCheckpointWhenCommit());
 			assertEquals(7, table.getTableConf().getCacheCapacity());
 		} finally {
 			app.stop();

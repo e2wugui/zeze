@@ -12,12 +12,19 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import Zeze.Builtin.Dbh2.PrepareBatch;
+import Zeze.Transaction.DispatchMode;
+import Zeze.Util.FastLock;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
 import Zeze.Builtin.Dbh2.SetBucketMeta;
 import Zeze.Net.Binary;
 import Zeze.Net.Protocol;
 import Zeze.Raft.Raft;
+import Zeze.Raft.RaftConfig;
+import Zeze.Config;
 import Zeze.Util.Action0;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
@@ -201,50 +208,49 @@ public class TestSplitEndgameStepDownReleasesPrepareQueue {
 	void testReleasePrepareQueueDrainsAsyncInFifoOrderBeforeNewTasks(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
 		var raftConfig = buildRaftConfig(allocatePorts(3));
-		var database = new RocksDatabase(tempDir.resolve("release_queue_fifo").toString());
-		var taskOneByOne = new TaskOneByOneByKey();
-		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
-		var agent = new Dbh2Agent(raftConfig);
-		var fifoBlocked = new CountDownLatch(1);
-		try {
-			agent.setBucketMeta(defaultMeta());
-			var leader = RaftBucketTopologySupport.waitLeader(nodes);
-			var server = (Dbh2.Dbh2RaftServer)leader.getRaft().getServer();
-
-			var fifoEntered = new CountDownLatch(1);
-			leader.getRaft().executeUserTask(() -> {
-				fifoEntered.countDown();
-				//noinspection ResultOfMethodCallIgnored
-				fifoBlocked.await(10, TimeUnit.SECONDS);
-			});
-			Assertions.assertTrue(fifoEntered.await(5, TimeUnit.SECONDS));
-
+		var conf = RaftConfig.loadFromString(raftConfig);
+		conf.setDbHome(tempDir.resolve("release_queue_fifo").toString());
+		var caller = Thread.currentThread();
+		var dispatch = new AtomicReference<Runnable>();
+		var lock = new AtomicReference<FastLock>();
+		var taskOneByOne = new TaskOneByOneByKey(command -> {
+			if (Thread.currentThread() == caller && lock.get() != null && dispatch.compareAndSet(null, command)) {
+				// 空桶首次认领同步进入 Executor。此时若已解锁，另一请求可能抢在排空前入队。
+				if (lock.get().tryLock()) {
+					lock.get().unlock();
+					Assertions.fail("drain submitted after releasing prepareQueueLock");
+				}
+				return;
+			}
+			Task.getThreadPool().execute(command);
+		});
+		// 仅启动三节点配置中的一台，避免产生 Leader 和业务派发，保证本地串行桶初始为空。
+		var name = conf.getNodes().values().iterator().next().getName();
+		try (var node = new Dbh2(null, name, null, conf, new Config(), taskOneByOne)) {
+			var server = (Dbh2.Dbh2RaftServer)node.getRaft().getServer();
+			var field = Dbh2.Dbh2RaftServer.class.getDeclaredField("prepareQueueLock");
+			field.setAccessible(true);
+			lock.set((FastLock)field.get(server));
 			var executionOrder = new CopyOnWriteArrayList<String>();
 			var allDone = new CountDownLatch(2);
 			server.setupPrepareQueue();
 			requireNonNull(getPrepareQueue(server)).add(() -> {
-				executionOrder.add("queued");
+				executionOrder.add(Thread.currentThread() == caller ? "inline" : "queued");
 				allDone.countDown();
 			});
-
-			// 释放队列：不得在调用线程同步执行，且必须在解锁前把排空任务压入 executeUserTask。
 			server.releasePrepareQueue();
-			Assertions.assertNull(getPrepareQueue(server), "releasePrepareQueue 必须立即清空 prepareQueue 引用");
-			Assertions.assertTrue(executionOrder.isEmpty(),
-					"releasePrepareQueue 不得在调用线程（如持 raft.lock 的 apply 线程）同步执行排空任务");
+			Assertions.assertNull(getPrepareQueue(server));
+			Assertions.assertNotNull(dispatch.get(), "release did not submit drain");
+			Assertions.assertTrue(executionOrder.isEmpty());
 
-			leader.getRaft().executeUserTask(() -> {
+			server.dispatchRaftRequest(new PrepareBatch(), () -> {
 				executionOrder.add("after");
 				allDone.countDown();
-			});
-
-			fifoBlocked.countDown();
+				return 0;
+			}, "after", () -> { }, DispatchMode.Normal);
+			Task.getThreadPool().execute(requireNonNull(dispatch.get()));
 			Assertions.assertTrue(allDone.await(5, TimeUnit.SECONDS), "排空任务与后续任务必须完成");
-			Assertions.assertEquals(List.of("queued", "after"), executionOrder,
-					"队列内旧请求必须严格先于解锁后新提交任务在 executeUserTask 上串行执行");
-		} finally {
-			fifoBlocked.countDown();
-			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
+			Assertions.assertEquals(List.of("queued", "after"), executionOrder);
 		}
 	}
 
@@ -265,16 +271,28 @@ public class TestSplitEndgameStepDownReleasesPrepareQueue {
 			setSplitSerialNo(leader, 2L);
 			server.setupPrepareQueue();
 
+			var runs = new AtomicInteger();
+			var queue = requireNonNull(getPrepareQueue(server));
+			queue.add(runs::incrementAndGet);
+
 			// 旧轮次 serialNo=1 的陈旧回调到达，不得清掉轮次 2 的拦截队列。
 			invokeEndSplit0(leader, false, 1L);
+			Assertions.assertSame(queue, getPrepareQueue(server));
+			Assertions.assertEquals(0, runs.get());
 			invokeConsumePrepareAndBlockAgain(leader, false, 1L);
+			Assertions.assertSame(queue, getPrepareQueue(server));
+			Assertions.assertEquals(0, runs.get());
 			var setMeta = new SetBucketMeta();
 			setMeta.setResultCode(0);
 			invokeEndSplit1(leader, setMeta, false, 1L);
+			Assertions.assertSame(queue, getPrepareQueue(server));
+			Assertions.assertEquals(0, runs.get());
 
-			Assertions.assertNotNull(getPrepareQueue(server),
-					"Leader 上旧轮次陈旧收尾回调不得释放新轮次已装载的 prepareQueue");
 			server.releasePrepareQueue();
+			var drained = new CountDownLatch(1);
+			leader.getRaft().executeUserTask(drained::countDown);
+			Assertions.assertTrue(drained.await(5, TimeUnit.SECONDS));
+			Assertions.assertEquals(1, runs.get());
 		} finally {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
 		}

@@ -1,7 +1,10 @@
 package Zeze.Dbh2.Master;
 
 import harness.Extra;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
+import java.util.concurrent.TimeUnit;
 import java.lang.reflect.Field;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -9,7 +12,6 @@ import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.Master.GetBuckets;
 import Zeze.Config;
 import Zeze.Net.Binary;
-import Zeze.Raft.LogSequence;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -42,11 +44,9 @@ public class TestMasterGetBucketsSnapshot {
 	}
 
 	@Test
-	public void testSnapshotIsolation() throws Exception {
-		var home = "testMasterGetBucketsSnapshot";
-		LogSequence.deleteDirectory(new File(home));
-		new File(home, "db1").mkdirs();
-		var master = new Master(home, new Config());
+	public void testSnapshotIsolation(@TempDir Path home) throws Exception {
+		Files.createDirectory(home.resolve("db1"));
+		var master = new Master(home.toString(), new Config());
 		try {
 			var db = getDatabase(master, "db1");
 			var table = new MasterTable.Data();
@@ -66,55 +66,73 @@ public class TestMasterGetBucketsSnapshot {
 			Assertions.assertEquals(1, r.Result.getBuckets().size());
 		} finally {
 			master.close();
-			LogSequence.deleteDirectory(new File(home));
 		}
 	}
 
 	@Test
-	public void testConcurrentReadVsWrite() throws Exception {
-		var home = "testMasterGetBucketsConcurrent";
-		LogSequence.deleteDirectory(new File(home));
-		new File(home, "db1").mkdirs();
-		var master = new Master(home, new Config());
+	public void testConcurrentReadVsWrite(@TempDir Path home) throws Exception {
+		Files.createDirectory(home.resolve("db1"));
+		var master = new Master(home.toString(), new Config());
 		var key2 = new Binary(new byte[]{5});
 		try {
 			var db = getDatabase(master, "db1");
 			var table = new MasterTable.Data();
-			table.buckets.put(Binary.Empty, newBucket(Binary.Empty, key2));
+			table.buckets.put(Binary.Empty, newBucket(Binary.Empty, Binary.Empty));
 			db.getTables().put("t1", table);
 
 			// 写线程模拟endSplit/endMove：持table.lock增删桶。
 			var stop = new AtomicBoolean(false);
-			var writer = Thread.ofPlatform().start(() -> {
+			var firstWrite = new java.util.concurrent.CountDownLatch(1);
+			var writer = new java.util.concurrent.FutureTask<Void>(() -> {
 				int i = 0;
 				while (!stop.get()) {
 					table.lock();
 					try {
-						if ((i++ & 1) == 0)
+						if ((i++ & 1) == 0) {
+							table.buckets.put(Binary.Empty, newBucket(Binary.Empty, key2));
 							table.buckets.put(key2, newBucket(key2, Binary.Empty));
-						else
+						} else {
+							table.buckets.put(Binary.Empty, newBucket(Binary.Empty, Binary.Empty));
 							table.buckets.remove(key2);
+						}
+						firstWrite.countDown();
 					} finally {
 						table.unlock();
 					}
 				}
+				return null;
 			});
+			Thread.ofPlatform().start(writer);
 			try {
+				Assertions.assertTrue(firstWrite.await(5, TimeUnit.SECONDS));
 				// 读线程走真实读路径：GetBuckets + 序列化。
 				for (int i = 0; i < 20_000; ++i) {
 					var r = new GetBuckets();
 					r.Argument.setDatabase("db1");
 					r.Argument.setTable("t1");
 					Assertions.assertEquals(0, master.ProcessGetBucketsRequest(r));
-					Assertions.assertTrue(r.Result.encode().size() > 0); // 模拟rpc序列化读
+					var wire = r.Result.encode();
+					var snapshot = new MasterTable.Data();
+					snapshot.decode(wire);
+					Assertions.assertTrue(wire.isEmpty());
+					var buckets = snapshot.getBuckets();
+					var first = buckets.get(Binary.Empty);
+					Assertions.assertEquals(Binary.Empty, first.getKeyFirst());
+					if (buckets.size() == 1)
+						Assertions.assertEquals(Binary.Empty, first.getKeyLast());
+					else {
+						Assertions.assertEquals(2, buckets.size());
+						Assertions.assertEquals(key2, first.getKeyLast());
+						Assertions.assertEquals(key2, buckets.get(key2).getKeyFirst());
+						Assertions.assertEquals(Binary.Empty, buckets.get(key2).getKeyLast());
+					}
 				}
 			} finally {
 				stop.set(true);
-				writer.join(10_000);
+				writer.get(10, TimeUnit.SECONDS);
 			}
 		} finally {
 			master.close();
-			LogSequence.deleteDirectory(new File(home));
 		}
 	}
 }

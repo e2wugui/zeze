@@ -50,7 +50,7 @@ import harness.Fast;
  * 3. 伪造S的activeTime触发真daemon tick：kick(S)（世代+1）+发射release（挂起等pending）；
  * 4. S2（新连接）ReLogin重绑（世代再+1，此后旧release全部过期）——不重新Acquire：
  *    ReLogin保留的所有权即被测对象，且消除与release唤醒次序的竞态；
- * 5. A应答降级+S死连接reduce超时→pending复位并唤醒延迟release到达移除门。
+ * 5. A应答降级+S已拒绝降级→pending复位并唤醒延迟release到达移除门。
  * 断言：S的acquired保留KEY、CacheState身份不变（修复前：share清空+global.remove）。
  */
 @Fast
@@ -104,7 +104,7 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		gcm = new GlobalCacheManagerAsyncServer();
 		// reduceTimeout（=maxNetPing+serverProcessTime）设~10s：必须大于daemon的5s tick——
 		// 被park的reduce在tick前超时会让pending提前复位，daemon的release进门即走（不挂起），
-		// 场景退化为良性早序移除。S死连接上的reduce超时（~10s）决定pending解除时刻。
+		// 场景退化为良性早序移除。由 A 的最后应答决定 pending 解除时刻。
 		var cfg = gcm.getGcmConfig();
 		setInt(cfg, "maxNetPing", 1000);
 		setInt(cfg, "serverProcessTime", 9000);
@@ -176,7 +176,7 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 
 	@Test
 	@Timeout(90)
-	public void testDelayedKickReleaseMustNotRevokeReacquired() throws Exception {
+	public void testDelayedKickReleasePreservesShareAfterReLogin() throws Exception {
 		// 1. A持Modify；S申请Share触发对A的降级，A应答StateShare后双方共持Share
 		clientA = new RawClient("UnitTest.GcmAsyncKick.A");
 		var socketA = clientA.connect();
@@ -204,7 +204,7 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		var socketT = clientT.connect();
 		login(socketT, SERVER_ID_T);
 		var acquireT = new Acquire(KEY, GlobalCacheManagerConst.StateModify);
-		acquireT.SendForWait(socketT, 60_000); // 结果不重要（预期失败），不await
+		var attempted = acquireT.SendForWait(socketT, 60_000);
 		waitPending(GlobalCacheManagerConst.StateModify, 10_000, "T必须占住申请位");
 		var reduceA2 = clientA.reduces.poll(10, TimeUnit.SECONDS);
 		Assertions.assertNotNull(reduceA2, "A必须收到第二个Reduce");
@@ -216,7 +216,6 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		reduceS1.Result.globalKey = reduceS1.Argument.globalKey;
 		reduceS1.Result.state = GlobalCacheManagerConst.StateShare; // 拒绝：保持share不降级
 		reduceS1.SendResult();
-		Thread.sleep(200); // 等T完全park
 
 		// 3. 伪造S超时：真daemon tick将kick(S)（世代+1）并fire releaseAsync（挂起等pending）
 		var holderS = sessionOf(SERVER_ID_S);
@@ -225,12 +224,33 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		activeTimeField.setLong(holderS, System.currentTimeMillis() - 100_000);
 		var sessionIdField = holderS.getClass().getDeclaredField("sessionId");
 		sessionIdField.setAccessible(true);
-		long deadline = System.currentTimeMillis() + 15_000;
-		while ((long)sessionIdField.get(holderS) != 0 && System.currentTimeMillis() < deadline)
-			//noinspection BusyWait
-			Thread.sleep(20); // daemon tick间隔5s
-		Assertions.assertEquals(0L, sessionIdField.get(holderS), "daemon必须kick S");
-		Thread.sleep(300); // 等daemon发射的release进入挂起
+		// sessionId 为普通字段，必须在生产 CacheHolder 的同一把锁下观察解绑。
+		var sessionLock = (java.util.concurrent.locks.ReentrantLock)holderS;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+		for (;;) {
+			long remaining = deadline - System.nanoTime();
+			Assertions.assertTrue(remaining > 0 && sessionLock.tryLock(remaining, TimeUnit.NANOSECONDS),
+					"未在截止前观察到原会话解绑");
+			try {
+				if (sessionIdField.getLong(holderS) == 0)
+					break;
+			} finally {
+				sessionLock.unlock();
+			}
+			Thread.sleep(20);
+		}
+		Assertions.assertNotNull(csAtSetup);
+		var lockField = csAtSetup.getClass().getDeclaredField("lock");
+		lockField.setAccessible(true);
+		var keyLock = (Zeze.Util.AbstractAsyncLock)lockField.get(csAtSetup);
+		var waiting = Zeze.Util.AbstractAsyncLock.class.getDeclaredField("waitQueue");
+		waiting.setAccessible(true);
+		var parked = new java.util.concurrent.CompletableFuture<Integer>();
+		keyLock.enter(() -> {
+			var queue = (java.util.Deque<?>)waiting.get(keyLock);
+			parked.complete(queue != null ? queue.size() : 0);
+		});
+		Assertions.assertEquals(1, parked.get(5, TimeUnit.SECONDS), "old release must be waiting on this key");
 
 		// 4. S复活：新连接ReLogin重绑（世代再+1，此后旧release全部过期）——不重新Acquire：
 		// ReLogin保留的所有权即被测对象（重新Acquire会先撞DeadLock检查21，不可达）
@@ -242,19 +262,24 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		Assertions.assertTrue(relogin.SendForWait(socketS2, 10_000).await(10_000), "relogin await");
 		Assertions.assertEquals(0, relogin.getResultCode(), "relogin resultCode（无释放屏障）");
 
-		// 5. A应答降级到Invalid；S死连接的reduce由超时兜底→T失败释放申请位并唤醒延迟release
+		// 5. A应答降级到Invalid；S已拒绝降级→T失败释放申请位并唤醒延迟release
 		reduceA2.Result.globalKey = reduceA2.Argument.globalKey;
 		reduceA2.Result.state = GlobalCacheManagerConst.StateInvalid;
 		reduceA2.SendResult();
 		waitPending(GlobalCacheManagerConst.StateInvalid, 30_000, "pending必须复位");
-		Thread.sleep(1500); // 宽限：延迟release到达移除门并按世代跳过（修复前在此移除）
+		Assertions.assertTrue(attempted.await(10_000));
+		Assertions.assertEquals(GlobalCacheManagerConst.AcquireModifyFailed, acquireT.getResultCode());
+		// notifyAllWait 将旧 release 移入 readyQueue，然后才发送竞争方应答；同键屏障排在它之后。
+		var drained = new java.util.concurrent.CountDownLatch(1);
+		keyLock.enter(drained::countDown);
+		Assertions.assertTrue(drained.await(5, TimeUnit.SECONDS));
 
 		// 6. 核心断言：重绑会话保留的所有权不得被延迟release撤销
 		var acquiredField = holderS.getClass().getDeclaredField("acquired");
 		acquiredField.setAccessible(true);
 		@SuppressWarnings("unchecked")
 		var acquired = (ConcurrentHashMap<Binary, Integer>)acquiredField.get(holderS);
-		Assertions.assertTrue(acquired.containsKey(KEY), "重绑后保留的所有权不得被延迟release撤销");
+		Assertions.assertEquals(GlobalCacheManagerConst.StateShare, acquired.get(KEY), "重绑后保留的所有权不得被延迟release撤销");
 		Assertions.assertSame(csAtSetup, cacheStateOf(KEY), "仍有持有者，CacheState不得被移除重建");
 		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY), "pending复位");
 	}

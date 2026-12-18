@@ -59,17 +59,12 @@ public class TestBinaryPoolOrder {
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
 	public void testWriteLockRecheckProbesForwardOnHashCollision() throws Exception {
 		var pool = new BinaryPool();
-		var mapField = BinaryPool.class.getDeclaredField("pool");
-		mapField.setAccessible(true);
-		var map = (LongHashMap<Binary>)Objects.requireNonNull(mapField.get(pool));
-		var hashMethod = BinaryPool.class.getDeclaredMethod("hash64", long.class, byte[].class, int.class, int.class);
-		hashMethod.setAccessible(true);
-		var baseField = BinaryPool.class.getDeclaredField("HASH_BASE");
-		baseField.setAccessible(true);
-		long hashBase = baseField.getLong(null);
+var collision = collision(pool);
+		var map = collision.map();
+		var hashMethod = collision.hashMethod();
+		long hashBase = collision.base();
 
 		byte[] payload = new byte[] {1, 2, 3, 4, 5};
 		long h0 = (Long)Objects.requireNonNull(hashMethod.invoke(null, hashBase, payload, 0, payload.length));
@@ -94,17 +89,12 @@ public class TestBinaryPoolOrder {
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
 	public void testProbeCoversAll32SlotsBeforeOverwrite() throws Exception {
 		var pool = new BinaryPool();
-		var mapField = BinaryPool.class.getDeclaredField("pool");
-		mapField.setAccessible(true);
-		var map = (LongHashMap<Binary>)Objects.requireNonNull(mapField.get(pool));
-		var hashMethod = BinaryPool.class.getDeclaredMethod("hash64", long.class, byte[].class, int.class, int.class);
-		hashMethod.setAccessible(true);
-		var baseField = BinaryPool.class.getDeclaredField("HASH_BASE");
-		baseField.setAccessible(true);
-		long hashBase = baseField.getLong(null);
+var collision = collision(pool);
+		var map = collision.map();
+		var hashMethod = collision.hashMethod();
+		long hashBase = collision.base();
 
 		byte[] payload = new byte[] {7, 8, 9, 10};
 		long[] hashes = new long[32];
@@ -121,5 +111,21 @@ public class TestBinaryPoolOrder {
 		Assertions.assertSame(firstOccupant, map.get(hashes[0]), "第 32 槽尚空时不得提前覆盖首槽");
 		Assertions.assertSame(inserted, map.get(hashes[31]), "应完整探测到第 32 槽（HASH_BASE+31）");
 		Assertions.assertSame(inserted, pool.intern(ByteBuffer.wrap(payload), 0, payload.length));
+	}
+
+	private record Collision(LongHashMap<Binary> map, java.lang.reflect.Method hashMethod, long base) {
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Collision collision(BinaryPool pool) throws Exception {
+		var mapField = BinaryPool.class.getDeclaredField("pool");
+		mapField.setAccessible(true);
+		var map = (LongHashMap<Binary>)Objects.requireNonNull(mapField.get(pool));
+		var hashMethod = BinaryPool.class.getDeclaredMethod("hash64", long.class, byte[].class, int.class, int.class);
+		hashMethod.setAccessible(true);
+		var baseField = BinaryPool.class.getDeclaredField("HASH_BASE");
+		baseField.setAccessible(true);
+		long hashBase = baseField.getLong(null);
+		return new Collision(map, hashMethod, hashBase);
 	}
 }

@@ -197,8 +197,10 @@ public class TestRaftUniqueNamesLimit {
 		long deadline = System.currentTimeMillis() + 90_000;
 		while (System.currentTimeMillis() < deadline) {
 			var rocks = leaderRocks();
-			if (rocks == null)
+			if (rocks == null) {
+				Thread.sleep(100);
 				continue;
+			}
 			if (requireNonNull(rocks.getRaft()).isReadyLeader())
 				return;
 			@SuppressWarnings("unchecked")
@@ -254,7 +256,7 @@ public class TestRaftUniqueNamesLimit {
 	}
 
 	/** 走真实raft派发路径发送并返回resultCode（单次语义；RaftRetry漂移由调用方重试）。 */
-	private static long allocateOnce(String name, int count) throws Exception {
+	private static AllocateId allocateOnce(String name, int count) throws Exception {
 		var rpc = new AllocateId();
 		rpc.Argument.setName(name);
 		rpc.Argument.setCount(count);
@@ -264,16 +266,20 @@ public class TestRaftUniqueNamesLimit {
 		var sock = ensureLeaderSocket();
 		Assertions.assertTrue(rpc.SendForWait(sock, 30_000).await(30_000), "alloc await: " + name);
 		Assertions.assertFalse(rpc.isTimeout(), "alloc timeout: " + name);
-		return rpc.getResultCode();
+		return rpc;
 	}
 
 	/** rc==0有界重试（族内allocate形态）：漂移期-15重发，成功返回startId。 */
 	private static long allocate(String name, int count) throws Exception {
 		long lastCode = Long.MIN_VALUE;
 		for (int attempt = 1; attempt <= 12; ++attempt) {
-			lastCode = allocateOnce(name, count);
-			if (lastCode == 0)
-				return 0;
+			var rpc = allocateOnce(name, count);
+			lastCode = rpc.getResultCode();
+			if (lastCode == 0) {
+				Assertions.assertEquals(count, rpc.Result.getCount());
+				return rpc.Result.getStartId();
+			}
+			Assertions.assertEquals(Procedure.RaftRetry, lastCode, name);
 			//noinspection BusyWait
 			Thread.sleep(500);
 		}
@@ -285,13 +291,15 @@ public class TestRaftUniqueNamesLimit {
 	@Timeout(300)
 	public void testRaftUniqueNamesExceededReject() throws Exception {
 		client = new Peer(SESSION_NAME);
-		login(ensureLeaderSocket());
+		ensureLeaderSocket();
 
 		var max = Id128UdpServer.MAX_UNIQUE_NAMES;
 		// 填满上限：按实测行数补足到恰好MAX行（warmup的空bean put不落行——RocksRaft空值
 		// put无效化，warmup只为触发append全发；不依赖该行为细节，数行补满对warmup占行与否免疫）。
 		var rows = countAutoKeyRows();
-		for (int i = 0; i < max - rows; i++)
+		Assertions.assertTrue(rows < max);
+		var firstStart = allocate("raftnames-name-0", 1);
+		for (int i = 1; i < max - rows; i++)
 			allocate("raftnames-name-" + i, 1);
 		Assertions.assertEquals(max, countAutoKeyRows(), "填满后表行数必须恰好达到上限");
 
@@ -299,8 +307,8 @@ public class TestRaftUniqueNamesLimit {
 		// -15（漂移）重试后仍必须是确定性的-13。
 		long lastCode = Long.MIN_VALUE;
 		for (int attempt = 1; attempt <= 12; ++attempt) {
-			lastCode = allocateOnce("raftnames-overflow", 1);
-			if (lastCode != -15)
+			lastCode = allocateOnce("raftnames-overflow", 1).getResultCode();
+			if (lastCode != Procedure.RaftRetry)
 				break;
 			//noinspection BusyWait
 			Thread.sleep(500);
@@ -309,7 +317,8 @@ public class TestRaftUniqueNamesLimit {
 				"唯一名超限必须确定性拒绝（非漂移瞬态码）");
 
 		// 满员后既有name必须继续可用（拒绝只针对新name）。
-		Assertions.assertEquals(0, allocate("raftnames-name-0", 1), "既有name满员后必须可用");
+		Assertions.assertEquals(max, countAutoKeyRows());
+		Assertions.assertTrue(allocate("raftnames-name-0", 1) > firstStart, "满员后旧名不得重发");
 	}
 
 	/** leader本地procedure直读tAutoKey行数（walkKey全量计数；只读不产生日志）。 */
@@ -322,13 +331,16 @@ public class TestRaftUniqueNamesLimit {
 		var table = (Zeze.Raft.RocksRaft.Table<String, Zeze.Builtin.ServiceManagerWithRaft.BAutoKey>)
 				autoKeyField.get(servers.get(rocksList.indexOf(leader)));
 		var cnt = new int[1];
-		leader.newProcedure(() -> {
+		var rc = leader.newProcedure(() -> {
+			cnt[0] = 0;
 			table.walkKey(k -> {
+				Assertions.assertNotEquals("raftnames-overflow", k);
 				cnt[0]++;
 				return true;
 			});
 			return 0L;
 		}).call();
+		Assertions.assertEquals(0, rc, "统计AutoKey行失败");
 		return cnt[0];
 	}
 }

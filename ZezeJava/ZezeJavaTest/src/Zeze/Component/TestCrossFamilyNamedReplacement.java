@@ -16,6 +16,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Fast
 @Isolated
 public class TestCrossFamilyNamedReplacement {
+	private static final AtomicInteger replacementCalls = new AtomicInteger();
 	private static final AtomicInteger OldCalls = new AtomicInteger();
 	private static volatile @Nullable CountDownLatch replacementFired;
 
@@ -29,7 +30,10 @@ public class TestCrossFamilyNamedReplacement {
 	public static class ReplacementHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			Transaction.whileCommit(requireNonNull(replacementFired)::countDown);
+			Transaction.whileCommit(() -> {
+				replacementCalls.incrementAndGet();
+				requireNonNull(replacementFired).countDown();
+			});
 		}
 	}
 
@@ -55,6 +59,7 @@ public class TestCrossFamilyNamedReplacement {
 
 	private static void assertReplacementFires(boolean globalFirst, boolean cron) throws Exception {
 		OldCalls.set(0);
+		replacementCalls.set(0);
 		replacementFired = new CountDownLatch(1);
 		try (var env = new TimerTestEnv("TestCrossFamilyNamedReplacement", true);
 			 var queue = new TimerTestEnv.QueueBlock("cross-family-replacement-" + env.app.getConfig().getServerId())) {
@@ -77,7 +82,7 @@ public class TestCrossFamilyNamedReplacement {
 						: roleTimer.scheduleOnlineNamed(roleId, timerId, original, OldHandle.class, null));
 				return 0L;
 			});
-			TimerTestEnv.awaitDispatch(env.timer.timerFutures.get(timerId));
+			queue.awaitDispatch(env.timer.timerFutures.get(timerId));
 
 			env.transaction(() -> {
 				var replacement = TimerSpec.ofDelay(2_000).times(1).oneByOneKey(queue.key);
@@ -91,11 +96,15 @@ public class TestCrossFamilyNamedReplacement {
 				}
 				return 0L;
 			});
+			var replacementFuture = requireNonNull(env.timer.timerFutures.get(timerId));
 			queue.drain();
+			Assertions.assertFalse(replacementFuture.isDone(), "replacement must still be pending after old fire");
 
 			Assertions.assertTrue(requireNonNull(replacementFired).await(5, TimeUnit.SECONDS),
 					"a replacement in another timer family must still execute its own handle");
-			Assertions.assertEquals(0, OldCalls.get(), "canceled timer must not execute its old handle");
+			queue.drain();
+			Assertions.assertEquals(1, replacementCalls.get());
+			Assertions.assertEquals(0, OldCalls.get());
 		}
 	}
 }

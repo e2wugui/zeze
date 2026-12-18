@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.HexFormat;
+import java.util.function.Consumer;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
@@ -15,7 +16,7 @@ import Zeze.Serialize.Vector3Int;
 import Zeze.Serialize.Vector4;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Util.BitConverter;
-import Zeze.Util.Random;
+import java.util.Random;
 import demo.Bean1;
 import demo.Module1.BItem;
 import demo.Module1.Key;
@@ -43,49 +44,30 @@ public class TestByteBuffer {
 		assertEquals(s.toUpperCase(), BitConverter.toString(BitConverter.toBytes(s)));
 	}
 
+	private static void checkWire(ByteBuffer bb, String hex, Consumer<IByteBuffer> read) {
+		var expected = HexFormat.ofDelimiter("-").parseHex(hex);
+		assertArrayEquals(expected, bb.Copy(), hex);
+		var nio = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
+		for (var input : new IByteBuffer[]{bb, nio}) {
+			assertEquals(expected.length, input.size(), hex);
+			read.accept(input);
+			assertTrue(input.isEmpty(), hex);
+		}
+	}
+
 	@Test
-
 	public void testBytes() {
-		ByteBuffer bb = ByteBuffer.Allocate();
-		byte[] v = ByteBuffer.Empty;
-		bb.WriteBytes(v);
-		assertEquals(1, bb.size());
-		assertEquals("00", bb.toString());
-		assertEquals(BitConverter.toString(v), BitConverter.toString(bb.ReadBytes()));
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
+		var bb = ByteBuffer.Allocate();
+		bb.WriteBytes(ByteBuffer.Empty);
+		checkWire(bb, "00", in -> assertArrayEquals(ByteBuffer.Empty, in.ReadBytes()));
+		var bytes = new byte[]{1, 2};
+		bb.WriteBytes(bytes);
+		checkWire(bb, "02-01-02", in -> assertArrayEquals(bytes, in.ReadBytes()));
+		String text = "abc汉字123";
+		bb.WriteString(text);
+		checkWire(bb, "0C-61-62-63-E6-B1-89-E5-AD-97-31-32-33", in -> assertEquals(text, in.ReadString()));
 
-		var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.WriteIndex);
-		assertEquals(1, nbb.size());
-		// assertEquals("00", nbb.toString());
-		assertEquals(BitConverter.toString(v), BitConverter.toString(nbb.ReadBytes()));
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = new byte[]{1, 2};
-		bb.WriteBytes(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(3, bb.size());
-		assertEquals("02-01-02", bb.toString());
-		assertEquals(BitConverter.toString(v), BitConverter.toString(bb.ReadBytes()));
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(3, nbb.size());
-		// assertEquals("02-01-02", nbb.toString());
-		assertEquals(BitConverter.toString(v), BitConverter.toString(nbb.ReadBytes()));
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		var str = "abc汉字123";
-		bb.WriteString(str);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(13, bb.size());
-		assertEquals("0C-61-62-63-E6-B1-89-E5-AD-97-31-32-33", bb.toString());
-		assertEquals(str, bb.ReadString());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(13, nbb.size());
-		assertEquals(str, nbb.ReadString());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		str = new String(new char[]{0xd800 + 0x155, 0xdc00 + 0x2aa, 0xd800 + 0x2aa, 0xdc00 + 0x155}); // surrogate chars
+		var str = new String(new char[]{0xd800 + 0x155, 0xdc00 + 0x2aa, 0xd800 + 0x2aa, 0xdc00 + 0x155}); // surrogate chars
 		byte[] b0 = str.getBytes(StandardCharsets.UTF_8);
 		bb.Reset();
 		bb.WriteString(str);
@@ -96,338 +78,68 @@ public class TestByteBuffer {
 		bb.ReadIndex = 0;
 		assertEquals(str, bb.ReadString());
 
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.WriteIndex);
+		var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.WriteIndex);
 		assertEquals(str, nbb.ReadString());
+		assertTrue(bb.isEmpty());
+		assertTrue(nbb.isEmpty());
 	}
 
 	@Test
-
 	public void testBasic() {
-		ByteBuffer bb = ByteBuffer.Allocate();
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		{
-			boolean v = true;
-			bb.WriteBool(v);
-			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-			assertEquals(1, bb.size());
-			assertEquals(1, bb.Bytes[bb.ReadIndex]);
-			assertEquals(v, bb.ReadBool());
-			assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-			assertEquals(1, nbb.size());
-			assertEquals(v, nbb.ReadBool());
-			assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-		}
-		{
-			byte v = 1;
-			bb.WriteByte(v);
-			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-			assertEquals(1, bb.size());
-			assertEquals(1, bb.Bytes[bb.ReadIndex]);
-			assertEquals(v, bb.ReadByte());
-			assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-			assertEquals(1, nbb.size());
-			assertEquals(v, nbb.ReadByte());
-			assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-		}
-		{
-			double v = 1.1;
-			bb.WriteDouble(v);
-			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-			assertEquals(8, bb.size());
-			assertEquals("9A-99-99-99-99-99-F1-3F", bb.toString());
-			assertEquals(v, bb.ReadDouble());
-			assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-			assertEquals(8, nbb.size());
-			assertEquals(v, nbb.ReadDouble());
-			assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-		}
-		{
-			float v = 1.1f;
-			bb.WriteFloat(v);
-			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-			assertEquals(4, bb.size());
-			assertEquals("CD-CC-8C-3F", bb.toString());
-			assertEquals(v, bb.ReadFloat());
-			assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-			assertEquals(4, nbb.size());
-			assertEquals(v, nbb.ReadFloat());
-			assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-		}
-		{
-			int int4 = 0x12345678;
-			bb.WriteInt4(int4);
-			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-			assertEquals(4, bb.size());
-			assertEquals("78-56-34-12", bb.toString());
-			assertEquals(int4, bb.ReadInt4());
-			assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-			assertEquals(4, nbb.size());
-			assertEquals(int4, nbb.ReadInt4());
-			assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-		}
-		{
-			long long8 = 0x1234567801020304L;
-			bb.WriteLong8(long8);
-			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-			assertEquals(8, bb.size());
-			assertEquals("04-03-02-01-78-56-34-12", bb.toString());
-			assertEquals(long8, bb.ReadLong8());
-			assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-			assertEquals(8, nbb.size());
-			assertEquals(long8, nbb.ReadLong8());
-			assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-		}
-		{
-			long long8 = -12345678;
-			bb.WriteLong8(long8);
-			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-			assertEquals(8, bb.size());
-			assertEquals("B2-9E-43-FF-FF-FF-FF-FF", bb.toString());
-			assertEquals(long8, bb.ReadLong8());
-			assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-			assertEquals(8, nbb.size());
-			assertEquals(long8, nbb.ReadLong8());
-			assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-		}
-		{
-			long long8 = -1;
-			bb.WriteLong8(long8);
-			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-			assertEquals(8, bb.size());
-			assertEquals("FF-FF-FF-FF-FF-FF-FF-FF", bb.toString());
-			assertEquals(long8, bb.ReadLong8());
-			assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-			assertEquals(8, nbb.size());
-			assertEquals(long8, nbb.ReadLong8());
-			assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-		}
+		var bb = ByteBuffer.Allocate();
+		bb.WriteBool(true);
+		checkWire(bb, "01", in -> assertEquals(true, in.ReadBool()));
+		bb.WriteByte((byte)1);
+		checkWire(bb, "01", in -> assertEquals((byte)1, in.ReadByte()));
+		bb.WriteDouble(1.1);
+		checkWire(bb, "9A-99-99-99-99-99-F1-3F", in -> assertEquals(1.1, in.ReadDouble()));
+		bb.WriteFloat(1.1f);
+		checkWire(bb, "CD-CC-8C-3F", in -> assertEquals(1.1f, in.ReadFloat()));
+		bb.WriteInt4(0x12345678);
+		checkWire(bb, "78-56-34-12", in -> assertEquals(0x12345678, in.ReadInt4()));
+		bb.WriteLong8(0x1234567801020304L);
+		checkWire(bb, "04-03-02-01-78-56-34-12", in -> assertEquals(0x1234567801020304L, in.ReadLong8()));
+		bb.WriteLong8(-12345678L);
+		checkWire(bb, "B2-9E-43-FF-FF-FF-FF-FF", in -> assertEquals(-12345678L, in.ReadLong8()));
+		bb.WriteLong8(-1L);
+		checkWire(bb, "FF-FF-FF-FF-FF-FF-FF-FF", in -> assertEquals(-1L, in.ReadLong8()));
 	}
 
 	@Test
-
 	public void testUInt() {
-		ByteBuffer bb = ByteBuffer.Allocate();
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
+		var bb = ByteBuffer.Allocate();
+		checkUInt(bb, 1, "01");
+		checkUInt(bb, 0x80, "80-80");
+		checkUInt(bb, 0x4000, "C0-40-00");
+		checkUInt(bb, 0x20_0000, "E0-20-00-00");
+		checkUInt(bb, 0x1000_0000, "F0-10-00-00-00");
+		checkUInt(bb, -1, "F0-FF-FF-FF-FF");
+	}
 
-		int v = 1;
-		bb.WriteUInt(v);
-		var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(1, bb.size());
-		assertEquals("01", bb.toString());
-		assertEquals(v, bb.ReadUInt());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(1, nbb.size());
-		assertEquals(v, nbb.ReadUInt());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x80;
-		bb.WriteUInt(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(2, bb.size());
-		assertEquals("80-80", bb.toString());
-		assertEquals(v, bb.ReadUInt());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(2, nbb.size());
-		assertEquals(v, nbb.ReadUInt());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x4000;
-		bb.WriteUInt(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(3, bb.size());
-		assertEquals("C0-40-00", bb.toString());
-		assertEquals(v, bb.ReadUInt());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(3, nbb.size());
-		assertEquals(v, nbb.ReadUInt());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x20_0000;
-		bb.WriteUInt(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(4, bb.size());
-		assertEquals("E0-20-00-00", bb.toString());
-		assertEquals(v, bb.ReadUInt());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(4, nbb.size());
-		assertEquals(v, nbb.ReadUInt());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x1000_0000;
-		bb.WriteUInt(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(5, bb.size());
-		assertEquals("F0-10-00-00-00", bb.toString());
-		assertEquals(v, bb.ReadUInt());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(5, nbb.size());
-		assertEquals(v, nbb.ReadUInt());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = -1;
-		bb.WriteUInt(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(5, bb.size());
-		assertEquals("F0-FF-FF-FF-FF", bb.toString());
-		assertEquals(v, bb.ReadUInt());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(5, nbb.size());
-		assertEquals(v, nbb.ReadUInt());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
+	private static void checkUInt(ByteBuffer bb, int value, String hex) {
+		bb.WriteUInt(value);
+		checkWire(bb, hex, in -> assertEquals(value, in.ReadUInt()));
 	}
 
 	@Test
-
 	public void testLong() {
-		ByteBuffer bb = ByteBuffer.Allocate();
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
+		var bb = ByteBuffer.Allocate();
+		checkLong(bb, 1, "01");
+		checkLong(bb, 0x80L, "40-80");
+		checkLong(bb, 0x4000L, "60-40-00");
+		checkLong(bb, 0x20_0000L, "70-20-00-00");
+		checkLong(bb, 0x1000_0000L, "78-10-00-00-00");
+		checkLong(bb, 0x8_0000_0000L, "7C-08-00-00-00-00");
+		checkLong(bb, 0x400_0000_0000L, "7E-04-00-00-00-00-00");
+		checkLong(bb, 0x2_0000_0000_0000L, "7F-02-00-00-00-00-00-00");
+		checkLong(bb, 0x100_0000_0000_0000L, "7F-81-00-00-00-00-00-00-00");
+		checkLong(bb, 0x8000_0000_0000_0000L, "80-00-00-00-00-00-00-00-00");
+		checkLong(bb, -1, "FF");
+	}
 
-		long v = 1;
-		bb.WriteLong(v);
-		var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(1, bb.size());
-		assertEquals("01", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(1, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x80L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(2, bb.size());
-		assertEquals("40-80", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(2, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x4000L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(3, bb.size());
-		assertEquals("60-40-00", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(3, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x20_0000L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(4, bb.size());
-		assertEquals("70-20-00-00", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(4, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x1000_0000L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(5, bb.size());
-		assertEquals("78-10-00-00-00", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(5, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x8_0000_0000L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(6, bb.size());
-		assertEquals("7C-08-00-00-00-00", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(6, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x400_0000_0000L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(7, bb.size());
-		assertEquals("7E-04-00-00-00-00-00", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(7, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x2_0000_0000_0000L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(8, bb.size());
-		assertEquals("7F-02-00-00-00-00-00-00", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(8, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x100_0000_0000_0000L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(9, bb.size());
-		assertEquals("7F-81-00-00-00-00-00-00-00", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(9, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = 0x8000_0000_0000_0000L;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(9, bb.size());
-		assertEquals("80-00-00-00-00-00-00-00-00", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(9, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
-
-		v = -1;
-		bb.WriteLong(v);
-		nbb = NioByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
-		assertEquals(1, bb.size());
-		assertEquals("FF", bb.toString());
-		assertEquals(v, bb.ReadLong());
-		assertEquals(bb.ReadIndex, bb.WriteIndex);
-
-		assertEquals(1, nbb.size());
-		assertEquals(v, nbb.ReadLong());
-		assertEquals(nbb.getReadIndex(), nbb.getWriteIndex());
+	private static void checkLong(ByteBuffer bb, long value, String hex) {
+		bb.WriteLong(value);
+		checkWire(bb, hex, in -> assertEquals(value, in.ReadLong()));
 	}
 
 	private static void testInt(int x) {
@@ -568,15 +280,24 @@ public class TestByteBuffer {
 	@Test
 
 	public void testInteger() {
-		for (int i = 0; i <= 64; i++) {
+		for (int i = 0; i < 64; i++) {
 			testAll(1L << i);
 			testAll((1L << i) - 1);
 			testAll(((1L << i) - 1) & 0x5555_5555_5555_5555L);
 			testAll(((1L << i) - 1) & 0xaaaa_aaaa_aaaa_aaaaL);
 		}
-		var r = ThreadLocalRandom.current();
-		for (int i = 0; i < 10000; i++)
-			testAll(r.nextLong());
+		testAll(-1L);
+		testAll(0x5555_5555_5555_5555L);
+		testAll(0xaaaa_aaaa_aaaa_aaaaL);
+		var r = new Random(0x5151_2026L);
+		for (int i = 0; i < 10000; i++) {
+			long value = r.nextLong();
+			try {
+				testAll(value);
+			} catch (AssertionError | RuntimeException e) {
+				throw new AssertionError("sample " + i + ", value=" + value, e);
+			}
+		}
 		testInt(Integer.MIN_VALUE);
 		testInt(Integer.MAX_VALUE);
 		testLong(Integer.MIN_VALUE);
@@ -631,25 +352,19 @@ public class TestByteBuffer {
 		ByteBuffer bb = ByteBuffer.Allocate();
 		v.encode(bb);
 		var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.WriteIndex);
-		BValue v2 = new BValue();
-		v2.decode(bb);
-		bb.ReadIndex = 0;
-		ByteBuffer bb2 = ByteBuffer.Allocate();
-		v2.encode(bb2);
-		var nbb2 = NioByteBuffer.Wrap(bb2.Bytes, bb2.WriteIndex);
+		var bytes = bb.Copy();
+		checkBean(bb, v, bytes, "ByteBuffer");
+		checkBean(nbb, v, bytes, "NIO");
+	}
 
-		v2 = new BValue();
-		v2.decode(nbb);
-		nbb.setReadIndex(0);
-
-//		System.out.println(v);
-//		System.out.println(v2);
-
-		assertEquals(bb.size(), bb2.size());
-		assertEquals(bb, bb2);
-
-		assertEquals(nbb.size(), nbb2.size());
-		assertEquals(nbb, nbb2);
+	private static void checkBean(IByteBuffer input, BValue expected, byte[] bytes, String source) {
+		var actual = new BValue();
+		actual.decode(input);
+		assertEquals(0, input.size(), source);
+		assertEquals(expected, actual, source);
+		var encoded = ByteBuffer.Allocate();
+		actual.encode(encoded);
+		assertArrayEquals(bytes, encoded.Copy(), source);
 	}
 
 	@SuppressWarnings("AssertBetweenInconvertibleTypes")
@@ -672,14 +387,16 @@ public class TestByteBuffer {
 
 		var bb2 = ByteBuffer.Allocate();
 		b.encode(bb2);
-		var nbb2 = NioByteBuffer.Wrap(bb2.Bytes, bb2.WriteIndex);
-
 		b = new Bean1();
 		b.decode(nbb1);
 		assertEquals(nbb1.getWriteIndex(), nbb1.getReadIndex());
 		nbb1.setReadIndex(0);
 		assertEquals(123, b.getV1());
 
+		var nioEncoded = ByteBuffer.Allocate();
+		b.encode(nioEncoded);
+		assertEquals(bb1, nioEncoded, "NIO 必须透传未知字段");
+		var nbb2 = NioByteBuffer.Wrap(nioEncoded.Bytes, nioEncoded.WriteIndex);
 		a = new BValue();
 		a.decode(nbb2);
 		assertEquals(nbb2.getWriteIndex(), nbb2.getReadIndex());
@@ -717,7 +434,10 @@ public class TestByteBuffer {
 		// 回绕到小正数的变体：0xf + 0xFFFFFFFF(int相加=14)同样是溢出流，拒绝
 		var bb3 = ByteBuffer.Wrap(new byte[]{(byte)0xF1, (byte)0xF0, (byte)0xFF, (byte)0xFF, (byte)0xFF, (byte)0xFF});
 		assertThrows(IllegalStateException.class, () -> bb3.ReadTagSize(bb3.ReadByte()));
+	}
 
+	@Test
+	public void testBeanRejectsOverflowingFieldId() {
 		// 恶意/损坏bean流（Bean1 schema={1,2}）：首tag 0xF1(扩展delta+FLOAT)，varint 0x7FFFFFF1，
 		// 修复前decode静默成功并把负idx收进unknown，再encode写出伪装tag字节；修复后decode即抛异常。
 		var malicious = new byte[]{(byte)0xF1, (byte)0xF0, 0x7F, (byte)0xFF, (byte)0xFF, (byte)0xF1, 0, 0, 0, 0, 0};
@@ -732,7 +452,10 @@ public class TestByteBuffer {
 		assertThrows(IllegalStateException.class, () -> new Bean1().decode(ByteBuffer.Wrap(wrap.clone())));
 		var nio2 = NioByteBuffer.Wrap(wrap.clone(), wrap.length);
 		assertThrows(IllegalStateException.class, () -> new Bean1().decode(nio2));
+	}
 
+	@Test
+	public void testWriteTagRejectsNegativeDelta() {
 		// WriteTag纵深防御：负delta(降序id/负idx)不再写出伪装tag字节而是抛错
 		var wb = ByteBuffer.Allocate();
 		assertThrows(IllegalStateException.class, () -> wb.WriteTag(5, 3, ByteBuffer.INTEGER));
@@ -767,7 +490,7 @@ public class TestByteBuffer {
 		// 单次超上限（不溢出，修复前后均抛）：锁定错误类型为ISE且信息含缓冲区状态，便于排障
 		var bb2 = ByteBuffer.Allocate();
 		var ex = assertThrows(IllegalStateException.class, () -> bb2.EnsureWrite(Integer.MAX_VALUE));
-		assertTrue(ex.getMessage().contains("0/0"), ex.getMessage());
+		assertTrue(ex.getMessage().matches(".*\\b0\\D+0\\b.*"), ex.getMessage());
 
 		// 正常路径行为不变：扩容后写入成功
 		var bb3 = ByteBuffer.Allocate();
@@ -778,16 +501,21 @@ public class TestByteBuffer {
 		// WriteIndex > 0 且 -WriteIndex <= size < 0：此前 WriteIndex + size 仍非负导致静默放行
 		var nonEmpty = ByteBuffer.Allocate();
 		nonEmpty.WriteInt4(1234);
+		var contents = nonEmpty.Copy();
+		assertThrows(IllegalStateException.class, () -> nonEmpty.EnsureWrite(Integer.MAX_VALUE));
+		assertThrows(IllegalStateException.class, () -> nonEmpty.ensureWriteNoCompact(Integer.MAX_VALUE));
 		var negEx = assertThrows(IllegalStateException.class, () -> nonEmpty.EnsureWrite(-1));
-		assertTrue(negEx.getMessage().contains("0/4"), negEx.getMessage());
+		assertTrue(negEx.getMessage().matches(".*\\b0\\D+4\\b.*"), negEx.getMessage());
 		assertThrows(IllegalStateException.class, () -> nonEmpty.EnsureWrite(-4));
 		assertThrows(IllegalStateException.class, () -> nonEmpty.ensureWriteNoCompact(-1));
 		assertThrows(IllegalStateException.class, () -> nonEmpty.Append(new byte[4], 0, -1));
+		assertEquals(0, nonEmpty.ReadIndex);
 		assertEquals(4, nonEmpty.WriteIndex);
+		assertArrayEquals(contents, nonEmpty.Copy());
 	}
 
 	@Test
-	public void testReplaceAndEndWriteWithSize4Bounds() {
+	public void testReplaceBounds() {
 		var bb = ByteBuffer.Allocate();
 		bb.WriteInt4(0x11223344);
 		bb.WriteInt4(0x55667788);
@@ -798,20 +526,26 @@ public class TestByteBuffer {
 		assertThrows(IllegalStateException.class, () -> bb.Replace(4, new byte[4], 0, Integer.MAX_VALUE));
 		assertThrows(IllegalStateException.class, () -> bb.Replace(1, new byte[1], 0, 1));
 		assertThrows(IllegalStateException.class, () -> bb.Replace(9, new byte[0], 0, 0));
+		assertArrayEquals(new byte[]{0x22, 0x11, (byte)0x88, 0x77, 0x66, 0x55}, bb.Copy());
 		bb.Replace(4, new byte[]{1, 2}, 0, 2);
-		assertEquals(1, bb.Bytes[4]);
-		assertEquals(2, bb.Bytes[5]);
+		assertArrayEquals(new byte[]{0x22, 0x11, 1, 2, 0x66, 0x55}, bb.Copy());
+	}
 
+	@Test
+	public void testEndWriteWithSize4Bounds() {
 		// EndWriteWithSize4 拒绝负 saveSize、溢出 saveSize 与不足 4 字节区间
 		var sized = ByteBuffer.Allocate();
 		sized.WriteInt4(0);
 		sized.ReadIndex = 2;
 		int save = sized.BeginWriteWithSize4();
 		sized.WriteByte((byte)7);
+		var before = sized.Copy();
 		assertThrows(IllegalStateException.class, () -> sized.EndWriteWithSize4(-1));
 		assertThrows(IllegalStateException.class, () -> sized.EndWriteWithSize4(Integer.MAX_VALUE));
 		assertThrows(IllegalStateException.class, () -> sized.EndWriteWithSize4(sized.size() - 3));
+		assertArrayEquals(before, sized.Copy());
 		sized.EndWriteWithSize4(save);
+		assertArrayEquals(new byte[]{0, 0, 1, 0, 0, 0, 7}, sized.Copy());
 		assertEquals(1, ByteBuffer.ToInt(sized.Bytes, sized.ReadIndex + save));
 	}
 
@@ -846,69 +580,71 @@ public class TestByteBuffer {
 	@Test
 
 	public void testCollections() {
-		var r = Random.getInstance();
-		for (int i = 0; i < 1000; i++) {
+		var r = new Random(0x5e5e);
+		var lengths = new int[]{0, 1, 2, 14, 15, 127, 128};
+		for (int i = -lengths.length; i < 1000; i++) {
+			var scenario = "seed=0x5e5e round=" + i;
 			var b = new BValue();
 			var d = new BValue.Data();
 
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? lengths[-i - 1] : r.nextInt(3); j < n; j++) {
 				b.getList30().add(j);
 				d.getList30().add(j);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getList31().add((long)j);
 				d.getList31().add(j);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getList32().add((float)j);
 				d.getList32().add(j);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getList33().add(new Vector2(j, j * 11));
 				d.getList33().add(j);
 				d.getList33().add(j * 11);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getList34().add(new Vector3(j, j * 11, j * 111));
 				d.getList34().add(j);
 				d.getList34().add(j * 11);
 				d.getList34().add(j * 111);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getList35().add(new Vector4(j, j * 11, j * 111, j * 1111));
 				d.getList35().add(j);
 				d.getList35().add(j * 11);
 				d.getList35().add(j * 111);
 				d.getList35().add(j * 1111);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getList36().add(new Vector2Int(j, j * 11));
 				d.getList36().add(j);
 				d.getList36().add(j * 11);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getList37().add(new Vector3Int(j, j * 11, j * 111));
 				d.getList37().add(j);
 				d.getList37().add(j * 11);
 				d.getList37().add(j * 111);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getSet38().add(j);
 				d.getSet38().add(j);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getSet39().add((long)j);
 				d.getSet39().add(j);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getMap40().put(j, j * 111);
 				d.getMap40().put(j, j * 111);
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getMap41().put((long)j, new BSimple(j, j * 111L, String.valueOf(j)));
 				d.getMap41().put(j, new BSimple.Data(j, j * 111L, String.valueOf(j), null));
 			}
-			for (int j = 0, n = r.nextInt(3); j < n; j++) {
+			for (int j = 0, n = i < 0 ? 0 : r.nextInt(3); j < n; j++) {
 				b.getLongList().add((long)j);
 				d.getLongList().add((long)j);
 			}
@@ -920,21 +656,25 @@ public class TestByteBuffer {
 			var nbb = NioByteBuffer.Wrap(bb.Bytes, bb.WriteIndex);
 			var ndb = NioByteBuffer.Wrap(db.Bytes, db.WriteIndex);
 
-			assertEquals(bb, db);
-			b.reset();
-			d.reset();
-			b.decode(bb);
-			d.decode(db);
-			assertEquals(b.toData(), d);
-			assertEquals(b, d.toBean());
-
-			assertEquals(nbb, ndb);
-			b.reset();
-			d.reset();
-			b.decode(nbb);
-			d.decode(ndb);
-			assertEquals(b.toData(), d);
-			assertEquals(b, d.toBean());
+			assertEquals(bb, db, scenario);
+			assertEquals(nbb, ndb, scenario);
+			checkCollections(b, d, bb, db, scenario + " ByteBuffer");
+			checkCollections(b, d, nbb, ndb, scenario + " NIO");
 		}
+	}
+
+	private static void checkCollections(BValue expected, BValue.Data expectedData,
+	                                     IByteBuffer bb, IByteBuffer db, String scenario) {
+		// 保留编码前的两份样本，防止 Bean 和 Data 同时丢掉同一字段后仍彼此相等。
+		var b = new BValue();
+		var d = new BValue.Data();
+		b.decode(bb);
+		d.decode(db);
+		assertEquals(0, bb.size(), scenario);
+		assertEquals(0, db.size(), scenario);
+		assertEquals(expected, b, scenario + " Bean");
+		assertEquals(expectedData, d, scenario + " Data");
+		assertEquals(b.toData(), d, scenario);
+		assertEquals(b, d.toBean(), scenario);
 	}
 }

@@ -2,6 +2,7 @@ package Zeze;
 
 import harness.FastServerIds;
 import java.nio.file.Path;
+import org.rocksdb.RocksDBException;
 import java.util.HashMap;
 
 import Zeze.Application;
@@ -67,24 +68,19 @@ public class TestCreateDatabaseClosesOnFailure {
 	@Test
 	public void testPartialFailureClosesCreatedDatabases() throws Exception {
 		// 外部持有的锁：占住"fail"目录，使createDatabase在它那里失败。
-		var heldDir = tempDir.resolve("create_db_held");
-		var holder = new DatabaseRocksDb(app, rocksConf("fail", heldDir));
+		var target = new Config();
+		target.setDefaultTableConf(new Config.TableConf());
+		target.getDatabaseConfMap().put("ok", rocksConf("ok", tempDir.resolve("ok")));
+		target.getDatabaseConfMap().put("other", rocksConf("other", tempDir.resolve("other")));
+		// Config 按 values() 建库。冻结配置后占用第二项，不能假定插入顺序。
+		var configs = target.getDatabaseConfMap().values().iterator();
+		var first = configs.next();
+		var holder = new DatabaseRocksDb(app, configs.next());
 		try {
-			var okDir = tempDir.resolve("create_db_ok");
-			var target = new Config();
-			target.setDefaultTableConf(new Config.TableConf());
-			target.getDatabaseConfMap().put("ok", rocksConf("ok", okDir));
-			target.getDatabaseConfMap().put("fail", rocksConf("fail", heldDir));
-
 			var map = new HashMap<String, Database>();
-			// "fail"的open必抛（目录LOCK按句柄计）——createDatabase中途失败，异常原样重抛。
-			assertThrows(Exception.class, () -> target.createDatabase(app, map),
-					"被占目录的open必须失败且异常重抛");
-
-			// 修复前："ok"已建实例随异常路径泄漏（目录锁滞留，无法再开）；
-			// 修复后：失败清理把"ok"关掉，目录可再开。
-			var okAgain = new DatabaseRocksDb(app, rocksConf("ok", okDir));
-			okAgain.close(); // open成功即证明锁已释放
+			assertThrows(RocksDBException.class, () -> target.createDatabase(app, map));
+			assertTrue(java.nio.file.Files.exists(Path.of(first.getDatabaseUrl(), "CURRENT")), "失败前必须已打开第一库");
+			new DatabaseRocksDb(app, first).close();
 		} finally {
 			holder.close();
 		}
@@ -100,13 +96,18 @@ public class TestCreateDatabaseClosesOnFailure {
 
 		var map = new HashMap<String, Database>();
 		target.createDatabase(app, map);
-		var created = map.get("ok2");
-		assertTrue(created != null, "成功路径必须把建好的Database交给调用方");
-
-		// 同目录再open必须失败（锁仍被map中的实例持有）——证明成功路径未误关。
-		assertThrows(Exception.class,
-				() -> new DatabaseRocksDb(app, rocksConf("ok2", okDir)),
-				"成功路径锁未释放，同目录open必须冲突");
-		created.close();
+		try {
+			assertTrue(map.containsKey("ok2"), "成功路径必须把建好的Database交给调用方");
+			var probe = map.get("ok2").openTable("ownership_probe", 1);
+			try {
+				assertTrue(probe.isNew(), "调用方必须仍能创建新表");
+			} finally {
+				probe.close();
+			}
+		} finally {
+			for (var db : map.values())
+				db.close();
+		}
+		new DatabaseRocksDb(app, rocksConf("ok2", okDir)).close();
 	}
 }

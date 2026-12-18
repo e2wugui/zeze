@@ -17,24 +17,9 @@ public class TestIntHashMap {
 	@Test
 	public void testForeachUpdateDeleteKeepsVisitingChain() {
 		// 找3个hash相同(探测链同槽起点)的key：k1,k2,k3，插入后占据相邻槽位 s,s+1,s+2。
-		int k1 = 0, k2 = 0, k3 = 0;
-		outer:
-		for (int a = 1; a <= 3000; a++) {
-			for (int b = a + 1; b <= 3000; b++) {
-				if (slot(a) == slot(b)) {
-					for (int c = b + 1; c <= 3000; c++) {
-						if (slot(a) == slot(c)) {
-							k1 = a;
-							k2 = b;
-							k3 = c;
-							break outer;
-						}
-					}
-				}
-			}
-		}
-		Assertions.assertNotEquals(0, k1);
-		final var fk1 = k1;
+		int k1 = 1;
+		int k2 = nextCollision(k1);
+		int k3 = nextCollision(k2);
 
 		var map = new IntHashMap<String>(8);
 		map.put(k1, "v1");
@@ -51,8 +36,8 @@ public class TestIntHashMap {
 		// 修复前：删除k1的backward-shift把k2、k3搬进已遍历区域，func跳过它们。
 		var seen = new HashSet<Integer>();
 		map.foreachUpdate((k, v) -> {
-			seen.add(k);
-			return k == fk1 ? null : v;
+			Assertions.assertTrue(seen.add(k), "duplicate visit: " + k);
+			return k == k1 ? null : v;
 		});
 
 		Assertions.assertEquals(new HashSet<>(java.util.Set.of(k1, k2, k3)), seen, "func必须访问链上所有条目");
@@ -72,7 +57,7 @@ public class TestIntHashMap {
 
 		var seen = new HashSet<Integer>();
 		map.foreachUpdate((k, v) -> {
-			seen.add(k);
+			Assertions.assertTrue(seen.add(k), "duplicate visit: " + k);
 			if (k % 3 == 0)
 				return null; // 删除
 			if (k % 5 == 0)
@@ -94,5 +79,13 @@ public class TestIntHashMap {
 			}
 		}
 		Assertions.assertEquals(expectedSize, map.size());
+	}
+
+	private static int nextCollision(int key) {
+		for (int next = key + 1; next <= 3000; next++) {
+			if (slot(next) == slot(key))
+				return next;
+		}
+		throw new AssertionError("missing collision for " + key);
 	}
 }

@@ -7,7 +7,8 @@ import java.nio.file.Path;
 import java.util.concurrent.ThreadLocalRandom;
 import Zeze.Raft.LogSequence;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Util.BitConverter;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.io.TempDir;
 import Zeze.Util.RocksDatabase;
 import org.junit.jupiter.api.Test;
 import org.rocksdb.RocksDBException;
@@ -17,12 +18,10 @@ import org.rocksdb.RocksDBException;
 public class TestRocksDb {
 	// 测试RocksDb：key + commit_ts 方式编码，但是能快速定位到最后一个key的能力。
 	@Test
-	public void testKeyGet() throws RocksDBException {
-		var path = Path.of("TestRocksDb");
-		LogSequence.deleteDirectory(path.toFile());
+	public void testKeyGet(@TempDir Path path) throws RocksDBException {
 		try (var rdb = new RocksDatabase(path.toString(), RocksDatabase.DbType.eOptimisticTransactionDb)) {
 			var db = rdb.getOptimisticTransactionDb();
-			assert db != null;
+			Assertions.assertNotNull(db);
 			var key = "key".getBytes(StandardCharsets.UTF_8);
 			var value = "value".getBytes(StandardCharsets.UTF_8);
 			byte[] key1;
@@ -47,19 +46,25 @@ public class TestRocksDb {
 				key3 = bb.Copy();
 			}
 			try (var trans = db.beginTransaction(RocksDatabase.getDefaultWriteOptions())) {
-				trans.put(key1, value);
+				trans.put(key1, new byte[]{1});
 				trans.put(key2, value);
 				trans.commit();
 			}
 			try (var it = db.newIterator()) {
 				it.seekForPrev(key3);
-				while (it.isValid()) {
-					System.out.println(BitConverter.toString(it.key()) + "->" + BitConverter.toString(it.value()));
-					it.next();
-				}
+				it.status();
+				Assertions.assertTrue(it.isValid());
+				Assertions.assertArrayEquals(key2, it.key());
+				Assertions.assertArrayEquals(value, it.value());
+				it.prev();
+				Assertions.assertTrue(it.isValid());
+				Assertions.assertArrayEquals(key1, it.key());
+				Assertions.assertArrayEquals(new byte[]{1}, it.value());
+				it.seekForPrev(key3);
+				it.next();
+				it.status();
+				Assertions.assertFalse(it.isValid(), "版本 2 应为最后一条记录");
 			}
-		} finally {
-			LogSequence.deleteDirectory(path.toFile());
 		}
 	}
 

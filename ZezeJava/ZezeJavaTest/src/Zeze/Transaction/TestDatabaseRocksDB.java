@@ -4,10 +4,7 @@ import org.jspecify.annotations.NullMarked;
 
 import harness.Fast;
 import java.nio.file.Path;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.io.TempDir;
 import Zeze.Config;
 import Zeze.Config.DatabaseConf;
@@ -19,101 +16,63 @@ import Zeze.Transaction.DatabaseRocksDb;
 import org.junit.jupiter.api.Assertions;
 import java.net.InetAddress;
 
-// test2 验证 test1 写入的数据重启db后仍在，依赖同一目录：类级共享临时目录 + 显式方法顺序。
 @Fast
-@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @NullMarked
 public class TestDatabaseRocksDB {
-
-	static @TempDir Path tempDir;
-
-	@Order(1)
 	@Test
-	public final void test1() throws Exception {
-		var hostName = InetAddress.getLocalHost().getHostName();
-		if (hostName.equals("DESKTOP-48A4UQ1")) // 这台电脑CPU不支持这个测试会触发rocksdbjni使用的BMI2指令集中的BZHI指令
-			return;
-
-		DatabaseRocksDb db = getDatabaseRocksDb();
+	public void committedRowsSurviveReopen(@TempDir Path tempDir) throws Exception {
+		// 该主机不支持 rocksdbjni 使用的 BMI2 指令。
+		org.junit.jupiter.api.Assumptions.assumeFalse(
+				InetAddress.getLocalHost().getHostName().equals("DESKTOP-48A4UQ1"), "BMI2 unavailable");
+		var db = getDatabaseRocksDb(tempDir);
 		try {
 			var table = (Database.AbstractKVTable)db.openTable("test_1", Bean.hash32("test_1"));
-			{
-				try (var trans = db.beginTransaction()) {
-					{
-						ByteBuffer key = ByteBuffer.Allocate();
-						key.WriteInt(1);
-						table.remove(trans, key);
-					}
-					{
-						ByteBuffer key = ByteBuffer.Allocate();
-						key.WriteInt(2);
-						table.remove(trans, key);
-					}
-					trans.commit();
-				}
+			try (var trans = db.beginTransaction()) {
+				table.remove(trans, integer(1));
+				table.remove(trans, integer(2));
+				trans.commit();
 			}
-			Assertions.assertEquals(0, table.walk(TestDatabaseRocksDB::PrintRecord));
-			{
-				try (var trans = db.beginTransaction()) {
-					{
-						ByteBuffer key = ByteBuffer.Allocate();
-						key.WriteInt(1);
-						ByteBuffer value = ByteBuffer.Allocate();
-						value.WriteInt(1);
-						table.replace(trans, key, value);
-					}
-					{
-						ByteBuffer key = ByteBuffer.Allocate();
-						key.WriteInt(2);
-						ByteBuffer value = ByteBuffer.Allocate();
-						value.WriteInt(2);
-						table.replace(trans, key, value);
-					}
-					trans.commit();
-				}
+			Assertions.assertEquals(0, table.walk((key, value) -> true));
+			try (var trans = db.beginTransaction()) {
+				table.replace(trans, integer(1), integer(1));
+				table.replace(trans, integer(2), integer(2));
+				trans.commit();
 			}
-			{
-				ByteBuffer key = ByteBuffer.Allocate();
-				key.WriteInt(1);
-				ByteBuffer value = table.find(key);
-				Assertions.assertNotNull(value);
-				Assertions.assertEquals(1, value.ReadInt());
-				Assertions.assertEquals(value.ReadIndex, value.WriteIndex);
-			}
-			{
-				ByteBuffer key = ByteBuffer.Allocate();
-				key.WriteInt(2);
-				ByteBuffer value = table.find(key);
-				Assertions.assertNotNull(value);
-				Assertions.assertEquals(2, value.ReadInt());
-				Assertions.assertEquals(value.ReadIndex, value.WriteIndex);
-			}
-			Assertions.assertEquals(2, table.walk(TestDatabaseRocksDB::PrintRecord));
+			assertRows(table);
 		} finally {
 			db.close();
 		}
-	}
 
-	/**
-	 * 执行test1插入数据后 ,再次启动db查看数据是否依然存在
-	 */
-	@Order(2)
-	@Test
-	public final void test2() throws Exception {
-		var hostName = InetAddress.getLocalHost().getHostName();
-		if (hostName.equals("DESKTOP-48A4UQ1")) // 这台电脑CPU不支持这个测试会触发rocksdbjni使用的BMI2指令集中的BZHI指令
-			return;
-
-		DatabaseRocksDb db = getDatabaseRocksDb();
+		var reopened = getDatabaseRocksDb(tempDir);
 		try {
-			var table = (Database.AbstractKVTable)db.openTable("test_1", Bean.hash32("test_1"));
-			Assertions.assertEquals(2, table.walk(TestDatabaseRocksDB::PrintRecord));
+			assertRows((Database.AbstractKVTable)reopened.openTable("test_1", Bean.hash32("test_1")));
 		} finally {
-			db.close();
+			reopened.close();
 		}
 	}
 
-	private static DatabaseRocksDb getDatabaseRocksDb() {
+	private static ByteBuffer integer(int value) {
+		var buffer = ByteBuffer.Allocate();
+		buffer.WriteInt(value);
+		return buffer;
+	}
+
+	private static void assertRows(Database.AbstractKVTable table) throws Exception {
+		for (int key = 1; key <= 2; key++) {
+			var value = table.find(integer(key));
+			Assertions.assertNotNull(value, "key=" + key);
+			Assertions.assertEquals(key, value.ReadInt());
+			Assertions.assertTrue(value.isEmpty());
+		}
+		var rows = new java.util.HashMap<Integer, Integer>();
+		Assertions.assertEquals(2, table.walk((key, value) -> {
+			rows.put(ByteBuffer.Wrap(key).ReadInt(), ByteBuffer.Wrap(value).ReadInt());
+			return true;
+		}));
+		Assertions.assertEquals(java.util.Map.of(1, 1, 2, 2), rows);
+	}
+
+	private static DatabaseRocksDb getDatabaseRocksDb(Path tempDir) {
 		String dbHome = tempDir.resolve("dbhome").toString();
 		DatabaseConf databaseConf = new DatabaseConf();
 		databaseConf.setDatabaseType(DbType.RocksDb);
@@ -122,12 +81,5 @@ public class TestDatabaseRocksDB {
 		databaseConf.setDruidConf(new Config.DruidConf());
 
 		return new DatabaseRocksDb(null, databaseConf);
-	}
-
-	public static boolean PrintRecord(byte[] key, byte[] value) {
-		int ikey = ByteBuffer.Wrap(key).ReadInt();
-		int ivalue = ByteBuffer.Wrap(value).ReadInt();
-		System.out.println(Zeze.Util.Str.format("key={} value={}", ikey, ivalue));
-		return true;
 	}
 }

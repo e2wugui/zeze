@@ -46,11 +46,15 @@ public class TestRocksTableBackup {
 		// Damage the data block while retaining the SST footer/manifest, so open succeeds
 		// and the actual backup iterator reports a checksum error instead of normal EOF.
 		try (var files = Files.list(directory.resolve("backup"))) {
-			var sst = files.filter(path -> path.toString().endsWith(".sst")).findFirst().orElseThrow();
+			var candidates = files.filter(path -> path.toString().endsWith(".sst")).toList();
+			assertEquals(1, candidates.size(), "ambiguous source SST: " + candidates);
+			var sst = candidates.get(0);
 			try (var file = new RandomAccessFile(sst.toFile(), "rw")) {
-				var first = file.read();
+				var first = file.readUnsignedByte();
 				file.seek(0);
 				file.write(first ^ 0xff);
+				file.seek(0);
+				assertEquals(first ^ 0xff, file.readUnsignedByte());
 			}
 		}
 		database = database();
@@ -94,10 +98,18 @@ public class TestRocksTableBackup {
 			database.renameTable("source", "saved");
 			assertNull(rocks(database).getTable("source"));
 			var target = (Database.AbstractKVTable)database.openTable("saved", 0);
+			var seen = new java.util.BitSet(10_005);
 			assertEquals(10_005, target.walk((key, value) -> {
 				assertArrayEquals(key, value);
+				var input = ByteBuffer.Wrap(key);
+				int id = input.ReadInt();
+				assertTrue(input.isEmpty());
+				assertTrue(id >= 0 && id < 10_005, "unexpected key " + id);
+				assertFalse(seen.get(id), "duplicate key " + id);
+				seen.set(id);
 				return true;
 			}));
+			assertEquals(10_005, seen.cardinality());
 		} finally {
 			database.close();
 		}

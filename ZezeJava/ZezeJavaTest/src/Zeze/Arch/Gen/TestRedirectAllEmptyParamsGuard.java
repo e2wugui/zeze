@@ -8,6 +8,8 @@ import Zeze.Application;
 import Zeze.Arch.RedirectAll;
 import Zeze.Arch.RedirectAllFuture;
 import Zeze.Arch.RedirectResult;
+import Zeze.Net.Binary;
+import Zeze.Serialize.ByteBuffer;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -20,8 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
  * 循环，同消息后续分组全部丢失。修复：工厂守卫改为
  * `if (_params_ != null && _params_.size() > 0)`（跳过decode但必须继续返回非null
  * 空对象——processResult对返回值直接setHash）。
- * 断言（生成源码级，同FND8-84判例）：RedirectAll生成工厂必须带size守卫，
- * 且return _r_在守卫之外（非null返回）。
+ * 编译实际生成的结果工厂，分别验证失败、空载荷与有值应答。
  */
 @Fast
 public class TestRedirectAllEmptyParamsGuard {
@@ -56,16 +57,25 @@ public class TestRedirectAllEmptyParamsGuard {
 		Assertions.assertTrue(Files.exists(file), "生成文件必须存在");
 		var content = Files.readString(file);
 
-		// 守卫必须同时判空与空缓冲（encoder把null映射为Binary.Empty，仅判null挡不住）。
-		Assertions.assertTrue(content.contains("if (_params_ != null && _params_.size() > 0)"),
-				"发起端工厂守卫必须是 !=null && size()>0（AG1-F1：空缓冲decode读掩码抛异常丢整批结果）");
-		// 返回必须是非null空对象：return _r_ 必须存在于工厂内（processResult对返回值直接setHash）。
-		var guardIndex = content.indexOf("if (_params_ != null && _params_.size() > 0)");
-		Assertions.assertTrue(guardIndex >= 0);
-		var returnIndex = content.indexOf("return _r_;", guardIndex);
-		Assertions.assertTrue(returnIndex > guardIndex,
-				"工厂必须在守卫之后返回_r_（非null空对象），不得改成返回null");
-		Assertions.assertTrue(content.contains("var _r_ = new Zeze.Arch.Gen.TestRedirectAllEmptyParamsGuard.EmptyAbleResult();"),
-				"工厂必须先构造空结果对象");
+		// 嵌套模块的二进制名不能用作 Java 源码的 extends 目标，只取生成的工厂表达式。
+		int context = content.indexOf("new Zeze.Arch.RedirectAllContext<>(");
+		Assertions.assertTrue(context >= 0, "缺少 RedirectAll 结果上下文");
+		int start = content.indexOf(',', context);
+		int end = content.indexOf("});", start);
+		Assertions.assertTrue(start > context && end > start, "缺少结果工厂");
+		var factory = content.substring(start + 1, end + 1);
+		var codec = GeneratedCodecSupport.compile("GeneratedEmptyResult",
+				"public static Object decode(Zeze.Net.Binary data) {"
+				+ "java.util.function.Function<Zeze.Net.Binary,TestRedirectAllEmptyParamsGuard.EmptyAbleResult> f = "
+				+ factory + "; return f.apply(data); }");
+		var decode = codec.getMethod("decode", Binary.class);
+		for (var payload : new @Nullable Binary[]{null, Binary.Empty})
+			Assertions.assertEquals(0L, Assertions.assertInstanceOf(EmptyAbleResult.class,
+					decode.invoke(null, payload)).value);
+		var encoded = ByteBuffer.Allocate();
+		encoded.WriteULong(0);
+		encoded.WriteLong(91);
+		Assertions.assertEquals(91L, Assertions.assertInstanceOf(EmptyAbleResult.class,
+				decode.invoke(null, new Binary(encoded))).value);
 	}
 }

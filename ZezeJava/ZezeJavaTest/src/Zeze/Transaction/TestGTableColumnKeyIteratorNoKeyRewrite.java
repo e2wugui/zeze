@@ -25,12 +25,12 @@ public class TestGTableColumnKeyIteratorNoKeyRewrite {
 		table.put(1, 10, a); // put本身设置value的mapKey（合法，=列键10）
 		table.put(1, 20, a); // 同bean放第二列（非受管路径允许），mapKey=20
 
-		var it = table.columnKeySet().iterator();
-		assertEquals(10, it.next(), "第一列键");
-		// 迭代是只读操作：seen去重表不得对value bean做mapKey字段写
-		// （修复前seen.put(10,a)把mapKey从20改写回10，靠"覆写值恒等"侥幸无害）。
-		assertEquals(20, a.mapKey(), "列键迭代不得对value bean做mapKey字段写");
-		assertEquals(20, it.next(), "第二列键");
-		assertEquals(20, a.mapKey());
+		var seen = new java.util.ArrayList<Integer>();
+		for (var key : table.columnKeySet()) {
+			seen.add(key);
+			assertEquals(20, a.mapKey(), "列键迭代不得对value bean做mapKey字段写");
+		}
+		seen.sort(null);
+		assertEquals(java.util.List.of(10, 20), seen);
 	}
 }

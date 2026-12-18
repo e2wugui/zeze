@@ -18,7 +18,9 @@ public class TestJsonCustomArrayTypeSafety {
 
 	@Test
 	public void unsupportedArrayKeepsItsDeclaredType() {
-		assertSame(Item[].class, Json.instance.getClassMeta(Holder.class).fieldMetas[0].klass);
+		var itemField = java.util.Arrays.stream(Json.instance.getClassMeta(Holder.class).fieldMetas)
+				.filter(meta -> meta.field.getName().equals("items")).findFirst().orElseThrow();
+		assertSame(Item[].class, itemField.klass);
 		var holder = new Holder();
 		assertThrows(InstantiationException.class, () -> new JsonReader().buf("{items:[{value:7}]}").parse(holder));
 		assertNull(holder.items);

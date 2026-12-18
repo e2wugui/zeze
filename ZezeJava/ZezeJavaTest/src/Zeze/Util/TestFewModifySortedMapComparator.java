@@ -46,7 +46,8 @@ public class TestFewModifySortedMapComparator {
 		map.put("b", "2");
 
 		var snapshot = map.snapshot();
-		Assertions.assertSame(map.comparator(), snapshot.comparator(), "快照必须保留比较器");
+		Assertions.assertTrue(java.util.Objects.requireNonNull(snapshot.comparator()).compare("a", "b") > 0);
+		Assertions.assertEquals(List.of("b"), List.copyOf(snapshot.headMap("a").keySet()));
 		Assertions.assertEquals("b", snapshot.firstKey(), "快照的序语义须与原一致");
 		Assertions.assertEquals("a", snapshot.lastKey());
 

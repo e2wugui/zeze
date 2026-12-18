@@ -54,21 +54,24 @@ public class TestProviderOverloadTutorial {
 	public void testProbeDetectsOverloadAndRecovers() throws Exception {
 		var po = new ProviderOverload();
 		ExecutorService pool = Executors.newSingleThreadExecutor(new ThreadFactoryWithName("TestOverloadProbe"));
+		var gate = new CountDownLatch(1);
 		try {
 			Assertions.assertTrue(po.register(pool, tinyThresholdConfig()));
 
 			// 用一个长任务占死唯一的线程：探针入队后无法执行，
 			// detecting() 在 overload 字段高位打包的入队时刻与当前时刻的差持续增大，
 			// overload() 的在途折叠实时算出 eOverload（不必等探针真正执行）。
-			var gate = new CountDownLatch(1);
+			var entered = new CountDownLatch(1);
 			pool.execute(() -> {
 				try {
-					gate.await();
+					entered.countDown();
+					gate.await(10, TimeUnit.SECONDS);
 				} catch (InterruptedException e) {
 					Thread.currentThread().interrupt();
 				}
 			});
 
+			Assertions.assertTrue(entered.await(4, TimeUnit.SECONDS));
 			// 首个探针在注册后 1~2 秒（抖动）才打包时刻，4 秒上限足够覆盖
 			Assertions.assertTrue(awaitOverload(po, BLoad.eOverload, 4),
 					"阻塞的线程池应被发现为 eOverload");
@@ -79,8 +82,10 @@ public class TestProviderOverloadTutorial {
 			Assertions.assertTrue(awaitOverload(po, BLoad.eWorkFine, 6),
 					"空闲后的线程池应恢复 eWorkFine");
 		} finally {
+			gate.countDown();
 			po.close();
 			pool.shutdownNow();
+			Assertions.assertTrue(pool.awaitTermination(4, TimeUnit.SECONDS));
 		}
 	}
 

@@ -5,6 +5,7 @@ import harness.Bench;
 import harness.MacroBench;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assertions;
 import Zeze.Config;
 import Zeze.Transaction.CheckpointFlushMode;
 import demo.App;
@@ -63,10 +64,10 @@ public class ECheckpointSteady {
 		for (long k = 0; k < Records; ++k) {
 			final long key = k;
 			final long value = key + roundNo;
-			App.Instance.getZeze().newProcedure(() -> {
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key).setLong2(value);
 				return 0L;
-			}, "dirty").call();
+			}, "dirty").call());
 		}
 	}
 }

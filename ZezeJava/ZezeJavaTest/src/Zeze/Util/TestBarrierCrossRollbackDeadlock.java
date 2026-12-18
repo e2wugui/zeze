@@ -2,6 +2,7 @@ package Zeze.Util;
 
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executor;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -57,12 +58,12 @@ public class TestBarrierCrossRollbackDeadlock {
 		var b1RunRan = new AtomicBoolean();
 		var b2RunRan = new AtomicBoolean();
 		var b1 = new BarrierAction("b1", () -> b1RunRan.set(true), 2, () -> {
-			b1CancelRan.set(true);
 			rendezvous.await(10, TimeUnit.SECONDS);
+			b1CancelRan.set(true);
 		});
 		var b2 = new BarrierAction("b2", () -> b2RunRan.set(true), 2, () -> {
-			b2CancelRan.set(true);
 			rendezvous.await(10, TimeUnit.SECONDS);
+			b2CancelRan.set(true);
 		});
 
 		// Q1: [b1a(认领到达), b2x(未认领)]；Q2: [b2a(认领到达), b1x(未认领)]
@@ -81,37 +82,24 @@ public class TestBarrierCrossRollbackDeadlock {
 		Assertions.assertNotNull(r3);
 		var r4 = q4.submit(new TaskBarrierAction(b2, 1, null));
 		Assertions.assertNotNull(r4);
-		var rethrows = new AtomicInteger();
-		var a = new Thread(() -> {
-			try {
-				r3.run();
-			} catch (RuntimeException e) {
-				rethrows.incrementAndGet();
-			}
-		}, "barrier-cross-a");
-		var b = new Thread(() -> {
-			try {
-				r4.run();
-			} catch (RuntimeException e) {
-				rethrows.incrementAndGet();
-			}
-		}, "barrier-cross-b");
-		a.setDaemon(true);
-		b.setDaemon(true);
-		a.start();
-		b.start();
-		a.join(15_000);
-		b.join(15_000);
-		Assertions.assertFalse(a.isAlive(), "线程A楔死：Q3回滚→b1.cancel持锁推进→Q1回滚→b2::cancel等L(b2)，与B反向互等");
-		Assertions.assertFalse(b.isAlive(), "线程B楔死（对称）");
+		var a = new FutureTask<>(() -> Assertions.assertThrows(RejectedExecutionException.class, r3::run));
+		var b = new FutureTask<>(() -> Assertions.assertThrows(RejectedExecutionException.class, r4::run));
+		Thread.ofPlatform().daemon().name("barrier-cross-a").start(a);
+		Thread.ofPlatform().daemon().name("barrier-cross-b").start(b);
+		a.get(15, TimeUnit.SECONDS);
+		b.get(15, TimeUnit.SECONDS);
 		Assertions.assertTrue(b1CancelRan.get());
 		Assertions.assertTrue(b2CancelRan.get());
 		Assertions.assertFalse(b1RunRan.get(), "count未归零，run不得执行");
 		Assertions.assertFalse(b2RunRan.get(), "count未归零，run不得执行");
-		Assertions.assertEquals(2, rethrows.get(), "两条驱动链的派发拒绝按设计重抛");
 		for (var q : new TaskOneByOneQueue[]{q1, q2, q3, q4}) {
 			Assertions.assertEquals(0, q.size());
-			q.waitComplete(); // 修复前涉及桶waitComplete永等
+			var drained = new FutureTask<Void>(() -> {
+				q.waitComplete();
+				return null;
+			});
+			Thread.ofPlatform().daemon().start(drained);
+			drained.get(5, TimeUnit.SECONDS);
 		}
 	}
 }

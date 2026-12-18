@@ -70,6 +70,11 @@ public class TestJsonArrayFieldRoundTrip {
 	public void explicitNullKeepsFieldNull() throws Exception {
 		var parsed = new JsonReader().buf("{ints:null}").parse(NullArraysBean.class);
 		assertNull(requireNonNull(parsed).ints, "显式null保持null");
+		parsed.ints = new int[]{7};
+		parsed.names = new String[]{"old"};
+		new JsonReader().buf("{ints:null}").parse(parsed);
+		assertNull(parsed.ints);
+		assertArrayEquals(new String[]{"old"}, parsed.names);
 	}
 
 	@Test

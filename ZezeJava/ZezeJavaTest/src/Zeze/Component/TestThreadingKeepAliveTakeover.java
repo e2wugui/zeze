@@ -49,13 +49,27 @@ public class TestThreadingKeepAliveTakeover {
 
 	/** KeepAlive 必须以 Direct 派发注册：字段前提"同连接有序"的机制载体（FND4-40 修复本体）。 */
 	@Test
-	public void testKeepAliveDispatchModeIsDirect() {
+	public void testKeepAliveDispatchModeIsDirect() throws Exception {
 		var service = new Service("TestThreadingKeepAliveTakeover.Mode");
 		server.RegisterProtocols(service);
 		var handle = service.getFactorys().get(KeepAlive.TypeId_);
 		Assertions.assertNotNull(handle);
 		Assertions.assertEquals(DispatchMode.Direct, handle.Mode,
 				"KeepAlive 的 lastAppSerial 有序前提要求 IO 线程按接收序串行处理（Direct）");
+		var probe = new KeepAlive() {
+			volatile Thread handledBy;
+
+			@Override
+			public long handle(Service source, Service.ProtocolFactoryHandle<?> factory) throws Exception {
+				var result = super.handle(source, factory);
+				handledBy = Thread.currentThread();
+				return result;
+			}
+		};
+		probe.Argument.setServerId(SERVER_ID);
+		probe.Argument.setAppSerialId(1);
+		service.dispatchProtocol(probe);
+		Assertions.assertSame(Thread.currentThread(), probe.handledBy, "接收线程返回前必须已处理");
 	}
 
 	private static void keepAlive(ThreadingServer server, long appSerialId) throws Exception {

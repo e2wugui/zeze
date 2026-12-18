@@ -206,6 +206,7 @@ public class TestCyclicBarrierFailureRecovery {
 	public void dispatchErrorReturnsClaimAndMakesLateDispatchHarmless() {
 		for (var procedureMode : new boolean[]{false, true}) {
 			var failure = new AssertionError("dispatch failed before running");
+			var pending = new AtomicReference<Runnable>();
 			var stale = new AtomicReference<Runnable>();
 			var dispatches = new AtomicInteger();
 			var queue = new OrderedQueue(0, command -> {
@@ -213,7 +214,7 @@ public class TestCyclicBarrierFailureRecovery {
 					stale.set(command);
 					throw failure;
 				}
-				command.run();
+				pending.set(command);
 			});
 			var engine = new Engine(queue);
 			var cancellations = new AtomicInteger();
@@ -223,6 +224,9 @@ public class TestCyclicBarrierFailureRecovery {
 			assertEquals(0, queue.size());
 			var laterRuns = new AtomicInteger();
 			TaskSpec.ofAction(laterRuns::incrementAndGet).executeOneByOne(0, engine);
+			stale.get().run();
+			assertEquals(0, laterRuns.get(), "stale dispatch stole the pending batch");
+			pending.get().run();
 			stale.get().run();
 			assertEquals(1, laterRuns.get(), "旧派发迟到不能再次驱动新批次");
 			assertEquals(0, queue.size());
@@ -267,11 +271,13 @@ public class TestCyclicBarrierFailureRecovery {
 		var barrier = new TaskOneByOneQueue.BarrierAction("resume", () -> {}, cancel ? 3 : 2, null);
 		for (int key = 0; key < 2; key++)
 			engine.execute(key, new TaskOneByOneQueue.TaskBarrierAction(barrier, 1, DispatchMode.Normal));
-		var cancellations = new AtomicInteger();
-		var runs = new AtomicInteger();
-		for (int key = 0; key < 2; key++)
-			TaskSpec.ofAction(runs::incrementAndGet).onCancel(cancellations::incrementAndGet)
+		var cancellations = new int[2];
+		var runs = new int[2];
+		for (int key = 0; key < 2; key++) {
+			int bucket = key;
+			TaskSpec.ofAction(() -> runs[bucket]++).onCancel(() -> cancellations[bucket]++)
 					.dispatchMode(DispatchMode.Critical).executeOneByOne(key, engine);
+		}
 		executor.accepted.removeFirst().run();
 		var last = executor.accepted.removeFirst();
 		var firstFailure = new AssertionError("first resume failed");
@@ -283,13 +289,14 @@ public class TestCyclicBarrierFailureRecovery {
 		assertSame(firstFailure, assertThrows(AssertionError.class, cancel ? barrier::cancel : last::run));
 		assertEquals(1, firstFailure.getSuppressed().length);
 		assertSame(secondFailure, firstFailure.getSuppressed()[0]);
-		assertEquals(2, cancellations.get());
-		assertEquals(0, runs.get());
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{1, 1}, cancellations);
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[2], runs);
 		for (int key = 0; key < 2; key++) {
 			assertEquals(0, engine.getQueueSize(key));
-			TaskSpec.ofAction(runs::incrementAndGet).executeOneByOne(key, engine);
+			int bucket = key;
+			TaskSpec.ofAction(() -> runs[bucket]++).executeOneByOne(key, engine);
 		}
 		executor.drain();
-		assertEquals(2, runs.get());
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{1, 1}, runs);
 	}
 }

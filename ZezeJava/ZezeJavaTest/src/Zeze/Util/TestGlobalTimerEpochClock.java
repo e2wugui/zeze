@@ -43,7 +43,7 @@ public class TestGlobalTimerEpochClock {
 		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
 		while (GlobalTimer.getCurrentSeconds() == start) {
 			Assertions.assertTrue(System.nanoTime() < deadline, "getCurrentSeconds必须在10秒内被周期任务刷新");
-			Thread.onSpinWait();
+			java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
 		}
 		// 刷新后仍是epoch
 		var epochSec = System.currentTimeMillis() / 1000;

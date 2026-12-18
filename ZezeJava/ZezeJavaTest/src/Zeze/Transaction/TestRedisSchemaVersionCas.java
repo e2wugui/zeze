@@ -53,13 +53,24 @@ public class TestRedisSchemaVersionCas {
     @Test
     void existingVariableLengthVersionsKeepTheirEncoding() {
         try (var f = new Fixture()) {
-            for (long version : new long[] {0, 1, 63, 64, 8191, 8192, 1L << 40, Long.MAX_VALUE - 1}) {
-                f.seed(version, bytes("previous-" + version));
-                var payload = bytes("next-" + version);
-                var result = f.ops.saveDataWithSameVersion(f.key, ByteBuffer.Wrap(payload), version);
-                assertEquals(Boolean.TRUE, result.getValue(), "existing version " + version);
-                assertEquals(version + 1, result.getKey());
-                assertStored(f, version + 1, payload);
+            // 旧格式固定样本：一个字节长度、一个字节内容、变长有符号版本。
+            record Vector(long version, String before, String after) { }
+            var hex = java.util.HexFormat.of();
+            for (var sample : new Vector[]{
+                    new Vector(0, "00", "01"), new Vector(1, "01", "02"),
+                    new Vector(63, "3f", "4040"), new Vector(64, "4040", "4041"),
+                    new Vector(8191, "5fff", "602000"), new Vector(8192, "602000", "602001"),
+                    new Vector(1L << 40, "7d0000000000", "7d0000000001"),
+                    new Vector(Long.MAX_VALUE - 1, "7ffffffffffffffffe", "7fffffffffffffffff")}) {
+                try (var jedis = f.pool.getResource()) {
+                    jedis.hset(SCHEMA_HASH, f.key.CopyIf(), hex.parseHex("0161" + sample.before()));
+                    var result = f.ops.saveDataWithSameVersion(f.key, ByteBuffer.Wrap(bytes("b")), sample.version());
+                    assertEquals(Boolean.TRUE, result.getValue(), sample.toString());
+                    assertEquals(sample.version() + 1, result.getKey());
+                    assertArrayEquals(hex.parseHex("0162" + sample.after()),
+                            jedis.hget(SCHEMA_HASH, f.key.CopyIf()), sample.toString());
+                    assertStored(f, sample.version() + 1, bytes("b"));
+                }
             }
         }
     }
@@ -105,6 +116,8 @@ public class TestRedisSchemaVersionCas {
             assertNotNull(leftWon);
             assertNotNull(rightWon);
             assertNotEquals(leftWon, rightWon, "exactly one CAS must succeed");
+            assertEquals(leftWon ? version + 1 : version, leftResult.getKey());
+            assertEquals(rightWon ? version + 1 : version, rightResult.getKey());
             assertStored(f, version + 1, bytes(leftWon ? "left" : "right"));
         }
     }

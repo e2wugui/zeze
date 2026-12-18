@@ -39,6 +39,12 @@ public class TestBenchCompare {
 		return bytes.toString(StandardCharsets.UTF_8);
 	}
 
+	private static String metric(String output, String key) {
+		var rows = output.lines().filter(line -> line.stripLeading().startsWith(key + " ")).toList();
+		assertEquals(1, rows.size(), () -> key + " in " + output);
+		return rows.getFirst();
+	}
+
 	@Test
 	public void backendAndLegacyFilenamesBothExposeEveryActiveMetric(@TempDir Path root) throws Exception {
 		var before = root.resolve("before");
@@ -48,13 +54,14 @@ public class TestBenchCompare {
 		fixture(before, "L_MmoGameSim.json", metrics("legacyOnly", 30, 88));
 		fixture(after, "L_MmoGameSim.json", metrics("legacyOnly", 40, 188));
 		var output = compare(before, after);
-		assertTrue(output.contains("--- L_MmoGameSim_ktt.json ---"));
-		assertTrue(output.contains("--- L_MmoGameSim.json ---"));
+		assertTrue(output.contains("L_MmoGameSim_ktt.json"));
+		assertTrue(output.contains("L_MmoGameSim.json"));
 		for (var field : new String[] {"count", "tps", "mean_us", "p50_us", "p95_us", "p99_us", "max_us"}) {
-			assertTrue(output.contains("op.equipChange." + field), output);
-			assertTrue(output.contains("op.legacyOnly." + field), output);
+			metric(output, "op.equipChange." + field);
+			metric(output, "op.legacyOnly." + field);
 		}
-		assertTrue(output.contains("99.0") && output.contains("199.0"), "p99 values must be printed");
+		var p99 = metric(output, "op.equipChange.p99_us");
+		assertTrue(p99.matches(".*\\s99\\.0\\s+->\\s+199\\.0\\s.*"), p99);
 		assertTrue(output.contains("independent repeat required"));
 		assertTrue(output.contains("no equivalence claim"));
 		assertFalse(output.contains("WARNING"));
@@ -70,8 +77,7 @@ public class TestBenchCompare {
 				+ metrics("appeared", 5, 99) + ',' + metrics("subMicro", 10, 0));
 		var output = compare(before, after);
 		assertFalse(output.contains("op.inactive."), "inactive operations should not invent latency comparisons");
-		assertTrue(output.contains("op.appeared.p99_us"));
-		assertTrue(output.contains("N/A(no events)"));
+		assertTrue(metric(output, "op.appeared.p99_us").contains("N/A(no events)"), output);
 		assertTrue(output.contains("op.subMicro.p99_us"), "an active operation may legitimately have a zero-microsecond percentile");
 		assertFalse(output.contains("NaN"));
 		assertFalse(output.contains("Infinity"));
@@ -94,7 +100,7 @@ public class TestBenchCompare {
 		assertTrue(output.contains("L_MmoGameSim_ktt.json MISSING before file"));
 		assertTrue(output.contains("WARNING op.loot.p99_us MISSING/INVALID in after"));
 		assertTrue(output.contains("WARNING op.unknown.count MISSING/INVALID in before and after"));
-		assertTrue(output.contains("--- L_MmoGameSim_empty.json ---"));
+		assertTrue(output.contains("L_MmoGameSim_empty.json"));
 		assertTrue(output.contains("WARNING no operation metrics in either file"));
 		assertFalse(output.contains("op.onlyBeforeBackend."), "different backend filenames must not be cross-paired");
 		assertFalse(output.contains("op.onlyAfterBackend."));

@@ -2,7 +2,6 @@ package Zeze.Util;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.ConcurrentHashMap;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -25,22 +24,9 @@ public class TestPersistentAtomicLongLargeBatch {
 			var watermark = Long.parseLong(Files.readString(Path.of(fileName)).trim());
 			assertTrue(watermark > Integer.MAX_VALUE);
 		} finally {
-			closePal(name, fileName);
+			PalTestFiles.closePal(name);
 			Files.deleteIfExists(Path.of(fileName));
 			Files.deleteIfExists(dir);
 		}
-	}
-
-	@SuppressWarnings("unchecked")
-	private static void closePal(String name, String fileName) throws Exception {
-		var filesField = PersistentAtomicLong.class.getDeclaredField("allocFiles");
-		filesField.setAccessible(true);
-		var files = (ConcurrentHashMap<String, PersistentAtomicLong.FileWithLock>)filesField.get(null);
-		var file = files.remove(fileName);
-		if (file != null)
-			file.close();
-		var palsField = PersistentAtomicLong.class.getDeclaredField("pals");
-		palsField.setAccessible(true);
-		((ConcurrentHashMap<String, PersistentAtomicLong>)palsField.get(null)).remove(name);
 	}
 }

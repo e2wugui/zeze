@@ -154,7 +154,15 @@ public final class GameWorld {
 	// ===== 事务包装：计时+按操作类型留档（窗口口径以发起时为准）=====
 
 	public boolean call(OpRecorder rec, OpRecorder.OpType op, String name, Zeze.Util.FuncLong body) {
-		int win = windowId;
+		int win = rec.begin(this);
+		try {
+			return callInWindow(rec, op, name, body, win);
+		} finally {
+			rec.end();
+		}
+	}
+
+	private boolean callInWindow(OpRecorder rec, OpRecorder.OpType op, String name, Zeze.Util.FuncLong body, int win) {
 		long t0 = System.nanoTime();
 		long rc;
 		try {
@@ -219,9 +227,8 @@ public final class GameWorld {
 
 	// ===== 系统邮件 fan-out：每测量窗口内一次活动奖励（单个大事务发全员）=====
 
-	public void systemMailFanout() {
+	public void systemMailFanout(int win) {
 		long base = mailSeq.getAndAdd(cfg.players); // 号段事务外预分配
-		int win = windowId;
 		long t0 = System.nanoTime();
 		if (TimelineLog.enabled) // 相位证据：fanout 起止时刻（每窗口一次的全员邮件）
 			TimelineLog.event("fanout start win=" + win);

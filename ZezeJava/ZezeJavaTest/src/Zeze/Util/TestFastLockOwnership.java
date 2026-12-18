@@ -1,10 +1,8 @@
 package Zeze.Util;
 
-import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Util.FastLock;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -24,26 +22,13 @@ public class TestFastLockOwnership {
 	public void testNonHolderUnlockThrowsAndKeepsLock() throws Exception {
 		var lock = new FastLock();
 		lock.lock();
-		Assertions.assertTrue(lock.isHeldByCurrentThread());
-
-		var thrown = new AtomicReference<@Nullable Throwable>();
-		var other = new Thread(() -> {
-			try {
-				lock.unlock();
-			} catch (Throwable e) {
-				thrown.compareAndSet(null, e);
-			}
-		}, "fastlock-unlocker");
-		other.setDaemon(true);
-		other.start();
-		other.join(5000);
-		// 修复前红：静默放锁（无异常），此后他人可获取、原持有者互斥被破坏
-		Assertions.assertInstanceOf(IllegalMonitorStateException.class, thrown.get());
-		Assertions.assertTrue(lock.isHeldByCurrentThread(), "非持有者unlock不得释放持有者的锁");
-		Assertions.assertFalse(other.isAlive());
-
-		// 持有者unlock照常
-		lock.unlock();
+		try {
+			Assertions.assertTrue(lock.isHeldByCurrentThread());
+			assertRejected(lock::unlock);
+			Assertions.assertTrue(lock.isHeldByCurrentThread(), "非持有者unlock不得释放持有者的锁");
+		} finally {
+			lock.unlock();
+		}
 		Assertions.assertFalse(lock.isHeldByCurrentThread());
 		Assertions.assertTrue(lock.tryLock());
 		lock.unlock();
@@ -55,37 +40,14 @@ public class TestFastLockOwnership {
 		var lock = new FastLock();
 		var cond = lock.newCondition();
 		lock.lock();
-
-		var awaitThrown = new AtomicReference<@Nullable Throwable>();
-		var awaiter = new Thread(() -> {
-			try {
-				cond.await();
-			} catch (Throwable e) {
-				awaitThrown.compareAndSet(null, e);
-			}
-		}, "fastlock-awaiter");
-		awaiter.setDaemon(true);
-		awaiter.start();
-		awaiter.join(5000);
-		// 修复前红：await静默走释放路径——持有者（本线程）的锁被释放
-		Assertions.assertInstanceOf(IllegalMonitorStateException.class, awaitThrown.get());
-		Assertions.assertTrue(lock.isHeldByCurrentThread(), "非持有者await不得释放持有者的锁");
-
-		var signalThrown = new AtomicReference<@Nullable Throwable>();
-		var signaler = new Thread(() -> {
-			try {
-				cond.signal();
-			} catch (Throwable e) {
-				signalThrown.compareAndSet(null, e);
-			}
-		}, "fastlock-signaler");
-		signaler.setDaemon(true);
-		signaler.start();
-		signaler.join(5000);
-		Assertions.assertInstanceOf(IllegalMonitorStateException.class, signalThrown.get());
-		Assertions.assertTrue(lock.isHeldByCurrentThread());
-
-		lock.unlock();
+		try {
+			assertRejected(cond::await);
+			Assertions.assertTrue(lock.isHeldByCurrentThread());
+			assertRejected(cond::signal);
+			Assertions.assertTrue(lock.isHeldByCurrentThread());
+		} finally {
+			lock.unlock();
+		}
 		Assertions.assertTrue(lock.tryLock(), "释放后必须可重新获取");
 		lock.unlock();
 	}
@@ -125,5 +87,20 @@ public class TestFastLockOwnership {
 		Assertions.assertTrue(waiterDone.await(5, TimeUnit.SECONDS), "signal必须唤醒持锁等待者");
 		waiter.join(5000);
 		Assertions.assertFalse(lock.isHeldByCurrentThread());
+	}
+
+	private static void assertRejected(org.junit.jupiter.api.function.Executable operation) throws Exception {
+		var task = new java.util.concurrent.FutureTask<Void>(() -> {
+			Assertions.assertThrows(IllegalMonitorStateException.class, operation);
+			return null;
+		});
+		var other = Thread.ofPlatform().daemon().start(task);
+		try {
+			task.get(5, TimeUnit.SECONDS);
+		} finally {
+			task.cancel(true);
+			other.join(5000);
+			Assertions.assertFalse(other.isAlive());
+		}
 	}
 }

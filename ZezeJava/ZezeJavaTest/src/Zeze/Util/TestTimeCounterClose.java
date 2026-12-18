@@ -28,19 +28,23 @@ public class TestTimeCounterClose {
 	@Test
 	public void testCloseCancelsDiscardTask() throws Exception {
 		var tc = new TimeCounter(5);
-		var timer = discardTimerOf(tc);
-		Assertions.assertNotNull(timer, "启用discard任务时必须保存句柄");
-		Assertions.assertFalse(timer.isCancelled(), "close前任务不得被取消");
+		try {
+			var timer = discardTimerOf(tc);
+			Assertions.assertNotNull(timer, "启用discard任务时必须保存句柄");
+			Assertions.assertFalse(timer.isCancelled(), "close前任务不得被取消");
 
-		tc.close();
-		Assertions.assertTrue(timer.isCancelled(), "close必须取消discard周期任务（FND7-41）");
+			tc.close();
+			Assertions.assertTrue(timer.isCancelled(), "close必须取消discard周期任务（FND7-41）");
 
-		// close只停周期任务，计数器本身仍可用（手动discard照常）。
-		tc.increment(1);
-		tc.increment(1);
-		Assertions.assertEquals(2, tc.count());
-		tc.discard(100);
-		Assertions.assertEquals(0, tc.count());
+			// close只停周期任务，计数器本身仍可用（手动discard照常）。
+			tc.increment(1);
+			tc.increment(1);
+			Assertions.assertEquals(2, tc.count());
+			tc.discard(100);
+			Assertions.assertEquals(0, tc.count());
+		} finally {
+			tc.close();
+		}
 	}
 
 	@Test

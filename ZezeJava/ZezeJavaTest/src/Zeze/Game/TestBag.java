@@ -6,12 +6,11 @@ import demo.App;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.TestMethodOrder;
+import java.util.function.IntUnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 @SuppressWarnings("DataFlowIssue")
-@TestMethodOrder(MethodOrderer.MethodName.class)
 public class TestBag {
 	public static final int ADD_NUM = 100;          // add item num
 	public static final int ADD_PILE_NUM = 10;      // 添加的格子数量
@@ -21,20 +20,38 @@ public class TestBag {
 	public static final int MAX_BAG_CAPACITY = 100; // 背包容量
 	public static final long ROLE_ID = 1;           // BBagKey(roleId, bagName) 分区键
 
+	private @Nullable IntUnaryOperator previousPileMax;
+
 	@BeforeEach
 	public final void testInit() throws Exception {
 		demo.App.getInstance().Start();
-		// 设置下可堆叠个数
+		previousPileMax = App.Instance.BagModule.funcItemPileMax;
 		App.Instance.BagModule.funcItemPileMax = itemId -> MAX_GRID_CAPACITY;
 	}
 
 	@AfterEach
-	public final void testCleanup() throws Exception {
+	public final void testCleanup() {
+		try {
+			clearBag();
+		} finally {
+			App.Instance.BagModule.funcItemPileMax = previousPileMax;
+		}
+	}
+
+	private static void clearBag() {
+		Assertions.assertEquals(Procedure.Success, demo.App.getInstance().Zeze.newProcedure(TestBag::preRemove, "BagPreRemove").call());
 	}
 
 	@Test
-	public final void test1_Add() {
-		Assertions.assertEquals(Procedure.Success, demo.App.getInstance().Zeze.newProcedure(TestBag::preRemove, "BagPreRemove").call());
+	public void splitStacksMoveRemoveAndRefillEmptySlots() {
+		clearBag();
+		addStacks();
+		splitEvenly();
+		removeItems();
+		refillEmptySlots();
+	}
+
+	private static void addStacks() {
 		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
 			var bag = App.getInstance().BagModule.open(ROLE_ID, "test1");
 			bag.setCapacity(MAX_BAG_CAPACITY);
@@ -51,8 +68,7 @@ public class TestBag {
 		Assertions.assertEquals(Procedure.Success, ret);
 	}
 
-	@Test
-	public final void test2_Move() {
+	private static void splitEvenly() {
 		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
 			var bag = demo.App.getInstance().BagModule.open(ROLE_ID, "test1");
 			Assertions.assertEquals(ADD_PILE_NUM * 2, bag.getBean().getItems().size());
@@ -68,8 +84,7 @@ public class TestBag {
 		Assertions.assertEquals(Procedure.Success, ret);
 	}
 
-	@Test
-	public final void test3_Remove() {
+	private static void removeItems() {
 		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
 			var bag = demo.App.getInstance().BagModule.open(ROLE_ID, "test1");
 			Assertions.assertEquals(ADD_PILE_NUM * 2, bag.getBean().getItems().size());
@@ -90,8 +105,7 @@ public class TestBag {
 		Assertions.assertEquals(Procedure.Success, ret);
 	}
 
-	@Test
-	public final void test4_Move() {
+	private static void refillEmptySlots() {
 		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
 			var bag = demo.App.getInstance().BagModule.open(ROLE_ID, "test1");
 			Assertions.assertEquals(ADD_PILE_NUM, bag.getBean().getItems().size());
@@ -112,7 +126,6 @@ public class TestBag {
 	private static long preRemove() {
 		var table = App.getInstance().BagModule.getTable();
 		table.remove(new BBagKey(ROLE_ID, "test1"));
-		System.out.printf("delete table %s%n", table.getName());
 		return Procedure.Success;
 	}
 }

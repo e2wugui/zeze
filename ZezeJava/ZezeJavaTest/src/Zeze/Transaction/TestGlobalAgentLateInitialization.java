@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @Fast
 public class TestGlobalAgentLateInitialization {
 	@Test
-	void loginResponseAfterDaemonDetachedStillUpdatesConfig() throws Exception {
+	void initializeWithoutDaemonUpdatesTimeouts() throws Exception {
 		var config = new Config();
 		config.setNoDatabase(true);
 		config.setServiceManager("disable");

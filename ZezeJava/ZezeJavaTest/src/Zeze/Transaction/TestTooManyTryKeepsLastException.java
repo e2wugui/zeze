@@ -50,40 +50,31 @@ public class TestTooManyTryKeepsLastException {
 		var app = newApp();
 		app.start();
 		try {
+			var lastThrown = new AtomicReference<@Nullable GoBackZeze>();
 			var txnRef = new AtomicReference<@Nullable Transaction>();
 			var result = app.newProcedure(() -> {
-				txnRef.set(Transaction.getCurrent());
-				requireNonNull(Transaction.getCurrent()).throwRedo(0, "Redo: constant conflict");
-				return Procedure.Success; // unreachable
+				try {
+					requireNonNull(Transaction.getCurrent()).throwRedo(0, "Redo: constant conflict");
+					return Procedure.Success; // unreachable
+				} catch (GoBackZeze redo) {
+					txnRef.set(Transaction.getCurrent());
+					lastThrown.set(redo);
+					throw redo;
+				}
 			}, "alwaysRedo").call();
 
 			Assertions.assertEquals(Procedure.TooManyTry, result);
-			var last = requireNonNull(txnRef.get()).getLastRoundException();
-			Assertions.assertNotNull(last, "重试耗尽后应能读到最后一个异常轮的原始异常");
-			Assertions.assertInstanceOf(GoBackZeze.class, last);
-			Assertions.assertTrue(last.getMessage().contains("constant conflict"),
-					() -> "末轮异常应保留原始消息: " + last.getMessage());
-		} finally {
-			app.stop();
-		}
-	}
+			var last = requireNonNull(lastThrown.get());
+			Assertions.assertTrue(last.getMessage().contains("constant conflict"));
+			Assertions.assertSame(last, requireNonNull(txnRef.get()).getLastRoundException());
 
-	@Test
-	public void testLastRoundExceptionClearedOnNextPerform() throws Exception {
-		var app = newApp();
-		app.start();
-		try {
-			var txnRef = new AtomicReference<@Nullable Transaction>();
-			Assertions.assertEquals(Procedure.TooManyTry, app.newProcedure(() -> {
-				txnRef.set(Transaction.getCurrent());
-				requireNonNull(Transaction.getCurrent()).throwRedo(0, "Redo: constant conflict");
+			var atEntry = new AtomicReference<@Nullable Throwable>(last);
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				atEntry.set(requireNonNull(Transaction.getCurrent()).getLastRoundException());
 				return Procedure.Success;
-			}, "alwaysRedo").call());
-
-			// 同线程下一笔正常事务：诊断残留必须清零，不得串笔。
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> Procedure.Success, "clean").call());
-			Assertions.assertNull(requireNonNull(txnRef.get()).getLastRoundException(),
-					"新事务 perform 开始时 lastRoundException 应清零");
+			}, "clean").call());
+			Assertions.assertNull(atEntry.get(), "新事务 perform 开始时 lastRoundException 应清零");
+			Assertions.assertNull(requireNonNull(txnRef.get()).getLastRoundException());
 		} finally {
 			app.stop();
 		}

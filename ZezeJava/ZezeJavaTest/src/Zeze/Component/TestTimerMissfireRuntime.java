@@ -120,7 +120,14 @@ public class TestTimerMissfireRuntime {
 		var slot = now / 10_000 * 10_000; // 本触发点（最多迟到10秒以内）
 		var timer = newCron(slot, AbstractTimer.eMissfirePolicyNothing);
 		Assertions.assertTrue(CronTimerSpec.nextCronTimer(timer, false));
-		Assertions.assertEquals(slot + 10_000, timer.getNextExpectedTime());
+		var after = System.currentTimeMillis();
+		var next = timer.getNextExpectedTime();
+		if (after < slot + 10_000)
+			Assertions.assertEquals(slot + 10_000, next);
+		else {
+			Assertions.assertTrue(next > now && next <= after + 10_000);
+			Assertions.assertEquals(0, next % 10_000);
+		}
 	}
 
 	// cron 装载期（missfire=true）护栏：RunOnce 以当前时间为基准重设
@@ -131,6 +138,8 @@ public class TestTimerMissfireRuntime {
 		var timer = newCron(slot, AbstractTimer.eMissfirePolicyRunOnce);
 		Assertions.assertTrue(CronTimerSpec.nextCronTimer(timer, true));
 		var next = timer.getNextExpectedTime();
-		Assertions.assertTrue(next > t0 && next <= t0 + 10_000, "next=" + next);
+		var t1 = System.currentTimeMillis();
+		Assertions.assertTrue(next > t0 && next <= t1 + 10_000, "next=" + next);
+		Assertions.assertEquals(0, next % 10_000, "must stay on cron slot");
 	}
 }

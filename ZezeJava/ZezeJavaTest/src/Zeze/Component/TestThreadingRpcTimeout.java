@@ -1,6 +1,14 @@
 package Zeze.Component;
 
-import Zeze.Component.Threading;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.CompletionException;
+import Zeze.Builtin.Threading.MutexTryLock;
+import Zeze.Net.AsyncSocket;
+import Zeze.Net.Protocol;
+import Zeze.Net.Service;
+import Zeze.Util.PalTestFiles;
+import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -15,31 +23,90 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestThreadingRpcTimeout {
 
-	@Test
-	public void testRpcTimeoutNoOverflow() {
-		int computed;
-		try {
-			var m = Threading.class.getDeclaredMethod("rpcTimeoutMs", int.class);
-			m.setAccessible(true);
-			computed = (int)m.invoke(null, Integer.MAX_VALUE);
-		} catch (NoSuchMethodException e) {
-			Assertions.fail("超时计算必须独立为rpcTimeoutMs（FND5-22），实际不存在: " + e);
-			return;
-		} catch (Exception e) {
-			throw new RuntimeException(e);
+	private static final class Probe extends Service {
+		MutexTryLock sent;
+		final AsyncSocket socket = new AsyncSocket(this) {
+			@Override
+			public boolean Send(Protocol<?> p) {
+				if (p instanceof MutexTryLock request) {
+					sent = request;
+					return false; // 截获真实RPC后立即报告发送失败，避免等待超长超时。
+				}
+				return true;
+			}
+
+			@Override
+			public boolean Send(byte[] bytes, int offset, int length) {
+				throw new AssertionError("unexpected raw send");
+			}
+
+			@Override
+			public Type getType() {
+				return Type.eClient;
+			}
+
+			@Override
+			protected void doClose(Throwable ex, boolean gracefully) {
+			}
+
+			@Override
+			public Zeze.Util.TimeThrottle getTimeThrottle() {
+				return null;
+			}
+
+			@Override
+			public java.net.SocketAddress getRemoteAddress() {
+				return null;
+			}
+		};
+
+		Probe(String name) {
+			super(name);
 		}
-		Assertions.assertEquals(Integer.MAX_VALUE, computed,
-				"timeoutMs=Integer.MAX_VALUE不得回绕为5000下限（FND5-22）");
+
+		@Override
+		public AsyncSocket GetSocket() {
+			return socket;
+		}
+
+		void check(Threading client, int input, int expected) {
+			sent = null;
+			var failure = Assertions.assertThrows(CompletionException.class, () -> client.openMutex("probe").tryLock(input));
+			Assertions.assertInstanceOf(IllegalStateException.class, failure.getCause());
+			Assertions.assertNotNull(sent);
+			Assertions.assertEquals(input, sent.Argument.getTimeoutMs());
+			Assertions.assertEquals(expected, sent.getTimeout(), "client timeout for " + input);
+		}
+	}
+
+	private static void checkTimeouts(int... pairs) throws Exception {
+		Task.tryInitThreadPool();
+		var dir = Files.createTempDirectory(Path.of("."), "threading-");
+		var service = new Probe(dir.resolve("rpc").toString());
+		var name = service.getName() + ".1";
+		try {
+			var client = new Threading(service, 1);
+			try {
+				for (int i = 0; i < pairs.length; i += 2)
+					service.check(client, pairs[i], pairs[i + 1]);
+			} finally {
+				client.close();
+			}
+		} finally {
+			service.stop();
+			PalTestFiles.closePal(name);
+			Files.deleteIfExists(Path.of(name + ".zeze.pal"));
+			Files.delete(dir);
+		}
+	}
+
+	@Test
+	public void testRpcTimeoutNoOverflow() throws Exception {
+		checkTimeouts(Integer.MAX_VALUE, Integer.MAX_VALUE);
 	}
 
 	@Test
 	public void testRpcTimeoutNormalValues() throws Exception {
-		var m = Threading.class.getDeclaredMethod("rpcTimeoutMs", int.class);
-		m.setAccessible(true);
-		Assertions.assertEquals(5000, (int)m.invoke(null, 0), "下限5000不变");
-		Assertions.assertEquals(5000, (int)m.invoke(null, Integer.MIN_VALUE / 2), "异常小值钳到下限");
-		Assertions.assertEquals(6000, (int)m.invoke(null, 5000), "常规值+1000不变");
-		Assertions.assertEquals(Integer.MAX_VALUE, (int)m.invoke(null, Integer.MAX_VALUE - 1),
-				"接近上限钳制不回绕");
+		checkTimeouts(0, 5000, Integer.MIN_VALUE / 2, 5000, 5000, 6000, Integer.MAX_VALUE - 1, Integer.MAX_VALUE);
 	}
 }

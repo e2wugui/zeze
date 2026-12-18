@@ -89,17 +89,31 @@ public class TestRedirectAllResultFieldInit {
 	/** 抽象容器字段decode必须判空后new兜底；具体类型保持无条件new；已初始化不覆盖。 */
 	@Test
 	public void testAbstractContainerFieldNullGuard() throws Exception {
-		var sb = new StringBuilderCs();
-		Gen.instance.genDecode(sb, "", "_b_", "_m_", "_r_.", fieldsOf(ResultWithFields.class));
-		var dec = sb.toString();
-		Assertions.assertTrue(dec.contains("if (_r_.xs == null)") && dec.contains("_r_.xs = new java.util.ArrayList<>();"),
-				"未初始化抽象集合字段必须判空后new（FND8-84：原先跳过分配直接add，null即NPE）");
-		Assertions.assertTrue(dec.contains("if (_r_.m0 == null)") && dec.contains("_r_.m0 = new java.util.HashMap<>();"),
-				"未初始化抽象映射字段必须判空后new");
-		Assertions.assertTrue(dec.contains("if (_r_.ys == null)"),
-				"已初始化字段同样带判空守卫（运行时非空不覆盖，保留LinkedList等用户实现选择）");
-		Assertions.assertTrue(dec.contains("_r_.zs = new java.util.ArrayList<>();"),
-				"具体容器类型保持无条件new（既有路径不回归）");
+		var fields = fieldsOf(ResultWithFields.class);
+		var encode = new StringBuilderCs();
+		var decode = new StringBuilderCs();
+		Gen.instance.genEncode(encode, "", "bb", "mask", "input.", fields, null);
+		Gen.instance.genDecode(decode, "", "bb", "mask", "out.", fields);
+		var codec = GeneratedCodecSupport.compile("GeneratedContainerCodec",
+				"public static void copy(ByteBuffer bb, TestRedirectAllResultFieldInit.ResultWithFields input,"
+				+ "TestRedirectAllResultFieldInit.ResultWithFields out) { {" + encode + "} " + decode + "}");
+		var input = new ResultWithFields();
+		input.xs = List.of(11L, 12L);
+		input.ys.add(23L);
+		input.zs = new java.util.ArrayList<>(List.of(34L));
+		input.m0 = java.util.Map.of(45L, "value");
+		var out = new ResultWithFields();
+		var initialized = out.ys;
+		initialized.add(-1L);
+		var buffer = ByteBuffer.Allocate();
+		codec.getMethod("copy", ByteBuffer.class, ResultWithFields.class, ResultWithFields.class)
+				.invoke(null, buffer, input, out);
+		Assertions.assertSame(initialized, out.ys);
+		Assertions.assertEquals(input.xs, out.xs);
+		Assertions.assertEquals(input.ys, out.ys);
+		Assertions.assertEquals(input.zs, out.zs);
+		Assertions.assertEquals(input.m0, out.m0);
+		Assertions.assertEquals(0, buffer.size());
 	}
 
 	/** T1：抽象Serializable结果字段未初始化生成期拒绝；声明处初始化的允许。 */
@@ -129,7 +143,8 @@ public class TestRedirectAllResultFieldInit {
 				() -> Gen.instance.genDecode(new StringBuilderCs(), "", "_b_", "_m_", "_r_.", fields));
 		Assertions.assertTrue(decodeError.getMessage().contains("concrete BeanKey type"));
 		Assertions.assertTrue(decodeError.getMessage().contains("field 'key'"));
-		Assertions.assertEquals(encodeError.getMessage(), decodeError.getMessage());
+		Assertions.assertTrue(encodeError.getMessage().contains("BeanKey"));
+		Assertions.assertTrue(encodeError.getMessage().contains("key"));
 	}
 
 	@Test
@@ -144,18 +159,17 @@ public class TestRedirectAllResultFieldInit {
 		var file = tempDir.resolve(GenModule.REDIRECT_PREFIX + AllModule.class.getName().replace('.', '_') + ".java");
 		Assertions.assertTrue(Files.exists(file), "生成文件必须存在");
 		var content = Files.readString(file);
-		Assertions.assertTrue(countOccurrences(content, "if (_r_.xs == null)") >= 2,
-				"RedirectAll结果解码与RedirectFuture应答回调两处解码都必须带判空守卫（T2同修）");
+		for (var method : List.of("collect", "fetch")) {
+			var start = content.indexOf(" " + method + "(");
+			Assertions.assertTrue(start >= 0, method);
+			var end = content.indexOf("\n    }", start);
+			var body = content.substring(start, end);
+			Assertions.assertTrue(body.matches("(?s).*if\\s*\\(\\s*\\w+\\.xs\\s*==\\s*null\\s*\\).*"),
+					method + " 的解码分支必须处理未初始化的 xs");
+		}
 	}
 
 	private static List<Field> fieldsOf(Class<?> cls) {
 		return List.of(cls.getFields());
-	}
-
-	private static int countOccurrences(String content, String token) {
-		int count = 0;
-		for (int index = content.indexOf(token); index >= 0; index = content.indexOf(token, index + token.length()))
-			++count;
-		return count;
 	}
 }

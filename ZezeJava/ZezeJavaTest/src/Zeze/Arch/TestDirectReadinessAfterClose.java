@@ -7,24 +7,15 @@ import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Services.ServiceManager.BSubscribeInfo;
 import Zeze.Util.Task;
 import harness.Fast;
-import org.junit.jupiter.api.Test;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 public class TestDirectReadinessAfterClose {
-	@Test
-	void closedSessionCannotPublishItsFirstReadiness() throws Exception {
-		checkLateReadiness(false);
-	}
-
-	@Test
-	void closedSessionCannotRepublishRemovedReadiness() throws Exception {
-		checkLateReadiness(true);
-	}
-
-	private static void checkLateReadiness(boolean publishBeforeClose) throws Exception {
+	@org.junit.jupiter.params.ParameterizedTest(name = "published before close={0}")
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void closedSessionCannotPublishReadiness(boolean publishBeforeClose) throws Exception {
 		Task.tryInitThreadPool();
 		var config = new Config();
 		config.setNoDatabase(true);

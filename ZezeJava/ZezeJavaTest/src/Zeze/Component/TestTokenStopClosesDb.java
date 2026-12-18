@@ -1,8 +1,6 @@
 package Zeze.Component;
 
-import java.io.IOException;
 import java.lang.reflect.Field;
-import java.net.ServerSocket;
 import java.nio.file.Path;
 
 import Zeze.Services.Token;
@@ -34,41 +32,28 @@ public class TestTokenStopClosesDb {
 		}
 	}
 
-	private static int probePort() throws IOException {
-		for (int port = 28600; port < 28639; port++) {
-			try (var ignore = new ServerSocket(port)) {
-				return port;
-			} catch (IOException e) {
-				// 端口被占，探测下一个
-			}
-		}
-		throw new IOException("no free port in [28600,28639)");
-	}
-
 	@Test
 	public void testStopClosesDbAndRestartSucceeds(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		System.setProperty("token.rocksdb", tempDir.resolve("a5_token_db").toString());
-		var token = new Token();
-		try {
-			token.start(null, "127.0.0.1", probePort());
+		try (var server = new TokenTestServer(tempDir)) {
+			var token = server.token;
+			server.start(new Zeze.Config());
 			Assertions.assertNotNull(token.getService());
-			Assertions.assertNotNull(ROCKSDB_FIELD.get(token));
-
+			var original = (Zeze.Util.RocksDatabase)ROCKSDB_FIELD.get(token);
+			var key = new byte[]{1};
+			original.getOrAddTable("probe").put(key, new byte[]{2});
 			token.stop();
-			Assertions.assertNull(ROCKSDB_FIELD.get(token), "stop必须关库并清引用（修复前句柄悬挂）");
+			Assertions.assertTrue(original.isClosed(), "旧句柄必须实际关闭");
+			Assertions.assertNull(ROCKSDB_FIELD.get(token), "stop必须关库并清引用");
 
-			// 同目录restart：修复前Windows下LOCK互斥必抛（重试环先空转约10秒）
-			token.start(null, "127.0.0.1", probePort());
+			server.start(new Zeze.Config());
 			Assertions.assertNotNull(token.getService(), "stop→start重启必须真实成功");
-			Assertions.assertNotNull(ROCKSDB_FIELD.get(token), "重启必须重新打开DB");
-		} finally {
-			try {
-				token.stop();
-			} catch (Exception ignored) {
-			}
-			token.closeDb(); // Windows下释放rocksdb文件锁，TempDir才能清理
-			System.clearProperty("token.rocksdb");
+			var reopened = (Zeze.Util.RocksDatabase)ROCKSDB_FIELD.get(token);
+			Assertions.assertNotSame(original, reopened);
+			var table = reopened.getOrAddTable("probe");
+			Assertions.assertArrayEquals(new byte[]{2}, table.get(key));
+			table.put(key, new byte[]{3});
+			Assertions.assertArrayEquals(new byte[]{3}, table.get(key));
 		}
 	}
 }

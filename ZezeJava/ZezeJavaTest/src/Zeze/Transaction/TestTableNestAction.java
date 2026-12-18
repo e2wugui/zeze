@@ -6,174 +6,149 @@ import org.jspecify.annotations.NullMarked;
 
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
-import Zeze.Util.OutInt;
+import java.util.ArrayList;
+import java.util.List;
+import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+@Fast
 @NullMarked
 public class TestTableNestAction {
+	private Zeze.@org.jspecify.annotations.Nullable Application app;
+
 	@BeforeEach
-	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+	public void testInit() throws Exception {
+		app = Map2TestSupport.newApp("NestedActions");
 	}
 
 	@AfterEach
-	public final void testCleanup() throws Exception {
-		//demo.App.getInstance().Stop();
+	public void testCleanup() throws Exception {
+		if (app != null)
+			app.stop();
 	}
 
-	@SuppressWarnings("ConstantConditions")
 	@Test
-	public final void testNestProcedure() {
-		var value1 = new OutInt();
-		var value2 = new OutInt();
-		demo.App.getInstance().Zeze.newProcedure(() -> {
-			Transaction.getCurrent().runWhileCommit(() -> {
-				value1.value++; //1
-				System.out.println("value1:" + value1.value);
-			});
-
-			demo.App.getInstance().Zeze.newProcedure(() -> {
-				Transaction.getCurrent().runWhileCommit(() -> value1.value++);
-
-				Transaction.getCurrent().runWhileRollback(() -> {
-					Assertions.assertEquals(value1.value, value2.value + 1);
-					value2.value++; // 1
-					System.out.println(value1.value);
-					System.out.println(value2.value);
-				});
+	public void testNestProcedure() {
+		var events = new ArrayList<String>();
+		var zeze = requireNonNull(app);
+		Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+			Transaction.whileCommit(() -> events.add("outer start"));
+			Assertions.assertEquals(Procedure.Exception, zeze.newProcedure(() -> {
+				Transaction.whileCommit(() -> events.add("failed child commit"));
+				Transaction.whileRollback(() -> events.add("child rollback"));
 				return Procedure.Exception;
-			}, "nest procedure1").call();
-
-			demo.App.getInstance().Zeze.newProcedure(() -> {
-				Transaction.getCurrent().runWhileCommit(() -> {
-					Assertions.assertEquals(value1.value, value2.value);
-					value1.value++; // 2
-				});
-
-				demo.App.getInstance().Zeze.newProcedure(() -> {
-					Transaction.getCurrent().runWhileCommit(() -> value1.value++);
-
-					Transaction.getCurrent().runWhileRollback(() -> {
-						Assertions.assertEquals(value1.value, value2.value + 1);
-						value2.value++; // 2
-						System.out.println(value1.value);
-						System.out.println(value2.value);
-					});
+			}, "failed child").call());
+			Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+				Transaction.whileCommit(() -> events.add("child commit"));
+				Assertions.assertEquals(Procedure.Exception, zeze.newProcedure(() -> {
+					Transaction.whileCommit(() -> events.add("failed grandchild commit"));
+					Transaction.whileRollback(() -> events.add("grandchild rollback"));
 					return Procedure.Exception;
-				}, "nest procedure1").call();
-
+				}, "failed grandchild").call());
 				return Procedure.Success;
-			}, "nest procedure2").call();
-
-			Transaction.getCurrent().runWhileCommit(() -> {
-				Assertions.assertEquals(value1.value, value2.value);
-				value1.value++; // 3
-			});
+			}, "successful child").call());
+			Transaction.whileCommit(() -> events.add("outer end"));
 			return Procedure.Success;
-		}, "out").call();
+		}, "outer").call());
+		Assertions.assertEquals(List.of("outer start", "child rollback", "child commit",
+				"grandchild rollback", "outer end"), events);
+	}
 
-		Assertions.assertEquals(3, value1.value);
-		Assertions.assertEquals(2, value2.value);
+	private static void register(List<String> events, String name) {
+		Transaction.whileCommit(() -> events.add(name + " commit"));
+		Transaction.whileRollback(() -> events.add(name + " rollback"));
 	}
 
 	@Test
 	public final void testNestProcedure2() {
-		var zeze = demo.App.getInstance().Zeze;
-		var sb = new StringBuilder();
+		var zeze = requireNonNull(app);
+		var events = new ArrayList<String>();
 
-		requireNonNull(zeze).newProcedure(() -> {
-			Transaction.whileCommit(() -> sb.append('0')); // do
-			Transaction.whileRollback(() -> sb.append('1'));
+		Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+			register(events, "outer start");
 
-			zeze.newProcedure(() -> {
-				Transaction.whileCommit(() -> sb.append('2')); // do
-				Transaction.whileRollback(() -> sb.append('3'));
+			Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+				register(events, "child1 start");
 
-				zeze.newProcedure(() -> {
-					Transaction.whileCommit(() -> sb.append('4')); // do
-					Transaction.whileRollback(() -> sb.append('5'));
+				Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+					register(events, "child11");
 					return Procedure.Success;
-				}, "nest procedure11").call();
+				}, "nest procedure11").call());
 
-				zeze.newProcedure(() -> {
-					Transaction.whileCommit(() -> sb.append('6'));
-					Transaction.whileRollback(() -> sb.append('7')); // do
+				Assertions.assertEquals(Procedure.Exception, zeze.newProcedure(() -> {
+					register(events, "child12");
 					return Procedure.Exception;
-				}, "nest procedure12").call();
+				}, "nest procedure12").call());
 
-				Transaction.whileCommit(() -> sb.append('8')); // do
-				Transaction.whileRollback(() -> sb.append('9'));
+				register(events, "child1 end");
 				return Procedure.Success;
-			}, "nest procedure1").call();
+			}, "nest procedure1").call());
 
-			zeze.newProcedure(() -> {
-				Transaction.whileCommit(() -> sb.append('A'));
-				Transaction.whileRollback(() -> sb.append('B')); // do
+			Assertions.assertEquals(Procedure.Exception, zeze.newProcedure(() -> {
+				register(events, "child2 start");
 
-				zeze.newProcedure(() -> {
-					Transaction.whileCommit(() -> sb.append('C'));
-					Transaction.whileRollback(() -> sb.append('D')); // do
+				Assertions.assertEquals(Procedure.Exception, zeze.newProcedure(() -> {
+					register(events, "child21 start");
 
-					zeze.newProcedure(() -> {
-						Transaction.whileCommit(() -> sb.append('E'));
-						Transaction.whileRollback(() -> sb.append('F')); // do
+					Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+						register(events, "child211");
 						return Procedure.Success;
-					}, "nest procedure211").call();
+					}, "nest procedure211").call());
 
-					Transaction.whileCommit(() -> sb.append('G'));
-					Transaction.whileRollback(() -> sb.append('H')); // do
+					register(events, "child21 end");
 					return Procedure.Exception;
-				}, "nest procedure21").call();
+				}, "nest procedure21").call());
 
-				zeze.newProcedure(() -> {
-					Transaction.whileCommit(() -> sb.append('I'));
-					Transaction.whileRollback(() -> sb.append('J')); // do
+				Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+					register(events, "child22 start");
 
-					zeze.newProcedure(() -> {
-						Transaction.whileCommit(() -> sb.append('K'));
-						Transaction.whileRollback(() -> sb.append('L')); // do
+					Assertions.assertEquals(Procedure.Exception, zeze.newProcedure(() -> {
+						register(events, "child221");
 						return Procedure.Exception;
-					}, "nest procedure221").call();
+					}, "nest procedure221").call());
 
-					Transaction.whileCommit(() -> sb.append('M'));
-					Transaction.whileRollback(() -> sb.append('N')); // do
+					register(events, "child22 end");
 					return Procedure.Success;
-				}, "nest procedure22").call();
+				}, "nest procedure22").call());
 
-				Transaction.whileCommit(() -> sb.append('O'));
-				Transaction.whileRollback(() -> sb.append('P')); // do
+				register(events, "child2 end");
 				return Procedure.Exception;
-			}, "nest procedure2").call();
+			}, "nest procedure2").call());
 
-			Transaction.whileCommit(() -> sb.append('Q')); // do
-			Transaction.whileRollback(() -> sb.append('R'));
+			register(events, "outer end");
 			return Procedure.Success;
-		}, "nest procedure").call();
+		}, "nest procedure").call());
 
-		requireNonNull(zeze).newProcedure(() -> {
-			Transaction.whileCommit(() -> sb.append('S'));
-			Transaction.whileRollback(() -> sb.append('T')); // do
+		Assertions.assertEquals(List.of("outer start commit", "child1 start commit", "child11 commit",
+				"child12 rollback", "child1 end commit", "child2 start rollback", "child21 start rollback",
+				"child211 rollback", "child21 end rollback", "child22 start rollback", "child221 rollback",
+				"child22 end rollback", "child2 end rollback", "outer end commit"), events);
+	}
 
-			zeze.newProcedure(() -> {
-				Transaction.whileCommit(() -> sb.append('U'));
-				Transaction.whileRollback(() -> sb.append('V')); // do
+	@Test
+	public void outerRollbackIncludesSuccessfulAndFailedChildren() {
+		var zeze = requireNonNull(app);
+		var events = new ArrayList<String>();
+		Assertions.assertEquals(Procedure.Exception, zeze.newProcedure(() -> {
+			register(events, "outer start");
+			Assertions.assertEquals(Procedure.Exception, zeze.newProcedure(() -> {
+				register(events, "child1");
 				return Procedure.Exception;
-			}, "nest procedure1").call();
+			}, "nest procedure1").call());
 
-			zeze.newProcedure(() -> {
-				Transaction.whileCommit(() -> sb.append('W'));
-				Transaction.whileRollback(() -> sb.append('X')); // do
+			Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+				register(events, "child2");
 				return Procedure.Success;
-			}, "nest procedure2").call();
+			}, "nest procedure2").call());
 
-			Transaction.whileCommit(() -> sb.append('Y'));
-			Transaction.whileRollback(() -> sb.append('Z')); // do
+			register(events, "outer end");
 			return Procedure.Exception;
-		}, "nest procedure").call();
+		}, "nest procedure").call());
 
-		Assertions.assertEquals("02478BDFHJLNPQTVXZ", sb.toString());
+		Assertions.assertEquals(List.of("outer start rollback", "child1 rollback", "child2 rollback",
+				"outer end rollback"), events);
 	}
 }

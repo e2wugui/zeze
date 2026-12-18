@@ -28,7 +28,8 @@ public class TestHaProxyHeader {
 		var header = new HaProxyHeader(null);
 		var bb = buf("PROXY TCP4 some.nonexistent.host.example 1.2.3.4 1 2\r\nX");
 		Assertions.assertTrue(header.decodeHeader(bb));
-		Assertions.assertEquals(1, bb.size()); // 只剩尾随数据'X'，头已消费
+		Assertions.assertEquals(1, bb.size());
+		Assertions.assertEquals((byte)'X', bb.Bytes[bb.ReadIndex]); // 只剩尾随数据'X'，头已消费
 		// 刻意不调用getter：避免测试环境产生真实DNS依赖
 	}
 
@@ -39,21 +40,14 @@ public class TestHaProxyHeader {
 		var bb = buf("PROXY TCP4 127.0.0.1 127.0.0.2 111 222\r\n");
 		Assertions.assertTrue(header.decodeHeader(bb));
 		Assertions.assertEquals(0, bb.size());
-		var remote = header.getRemoteAddress();
-		var target = header.getTargetAddress();
-		Assertions.assertNotNull(remote);
-		Assertions.assertNotNull(target);
-		Assertions.assertEquals(InetAddress.getByName("127.0.0.1"), remote.getAddress());
-		Assertions.assertEquals(111, remote.getPort());
-		Assertions.assertEquals(InetAddress.getByName("127.0.0.2"), target.getAddress());
-		Assertions.assertEquals(222, target.getPort());
+		assertEndpoints(header);
 	}
 
 	// v2 回归：字节字面量地址仍在decode时直接解析（不经懒解析路径）。
 	@Test
 	public final void testV2Regression() throws Exception {
 		var bb = ByteBuffer.Allocate(28);
-		bb.Append(HaProxyHeader.v2sig, 0, HaProxyHeader.v2sig.length); // 裸写：WriteBytes 会先写长度前缀（序列化约定）
+		bb.Append(new byte[]{13, 10, 13, 10, 0, 13, 10, 81, 85, 73, 84, 10}, 0, 12); // 裸写：WriteBytes 会先写长度前缀（序列化约定）
 		bb.WriteByte(0x21); // version 2, command PROXY
 		bb.WriteByte(0x11); // AF_INET + SOCK_STREAM
 		bb.WriteByte(0); bb.WriteByte(12); // length=12（4+4+2+2）
@@ -64,14 +58,7 @@ public class TestHaProxyHeader {
 		var header = new HaProxyHeader(null);
 		Assertions.assertTrue(header.decodeHeader(bb));
 		Assertions.assertEquals(0, bb.size());
-		var remote = header.getRemoteAddress();
-		var target = header.getTargetAddress();
-		Assertions.assertNotNull(remote);
-		Assertions.assertNotNull(target);
-		Assertions.assertEquals(InetAddress.getByName("127.0.0.1"), remote.getAddress());
-		Assertions.assertEquals(111, remote.getPort());
-		Assertions.assertEquals(InetAddress.getByName("127.0.0.2"), target.getAddress());
-		Assertions.assertEquals(222, target.getPort());
+		assertEndpoints(header);
 	}
 
 	// v1 超长行仍按原逻辑拒绝（回归保护）。
@@ -81,6 +68,18 @@ public class TestHaProxyHeader {
 		var sb = new StringBuilder("PROXY ");
 		for (int i = 0; i < 120; i++)
 			sb.append('a');
-		Assertions.assertThrows(RuntimeException.class, () -> header.decodeHeader(buf(sb.toString())));
+		var ex = Assertions.assertThrowsExactly(RuntimeException.class, () -> header.decodeHeader(buf(sb.toString())));
+		Assertions.assertTrue(ex.getMessage().contains("too long"), ex::getMessage);
+	}
+
+	private static void assertEndpoints(HaProxyHeader header) throws Exception {
+		var remote = header.getRemoteAddress();
+		var target = header.getTargetAddress();
+		Assertions.assertNotNull(remote);
+		Assertions.assertNotNull(target);
+		Assertions.assertEquals(InetAddress.getByName("127.0.0.1"), remote.getAddress());
+		Assertions.assertEquals(111, remote.getPort());
+		Assertions.assertEquals(InetAddress.getByName("127.0.0.2"), target.getAddress());
+		Assertions.assertEquals(222, target.getPort());
 	}
 }

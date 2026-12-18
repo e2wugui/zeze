@@ -17,29 +17,32 @@ import Zeze.Util.Json;
  */
 @Fast
 public final class TestJsonWriterCompactDepth {
+	private static void assertTruncated(Object input) {
+		var text = Json.toCompactString(input);
+		assertTrue(text.contains("!OVERDEPTH!"), text);
+		assertEquals("[1]", Json.toCompactString(List.of(1)), "截断后普通输出应恢复");
+	}
+
 	@Test
 	public void testSelfRefMapCompact() {
 		// 自引用 Map（业务侧普通编程错误）：安全截断而非 SOE
 		Map<String, Object> m = new LinkedHashMap<>();
 		m.put("self", m);
-		String s = Json.toCompactString(m);
-		assertTrue(s.contains("!OVERDEPTH!"), s);
+		assertTruncated(m);
 	}
 
 	@Test
 	public void testSelfRefListCompact() {
 		List<Object> l = new ArrayList<>();
 		l.add(l);
-		String s = Json.toCompactString(l);
-		assertTrue(s.contains("!OVERDEPTH!"), s);
+		assertTruncated(l);
 	}
 
 	@Test
 	public void testSelfRefArrayCompact() {
 		Object[] arr = new Object[1];
 		arr[0] = arr;
-		String s = Json.toCompactString(arr);
-		assertTrue(s.contains("!OVERDEPTH!"), s);
+		assertTruncated(arr);
 	}
 
 	@Test
@@ -49,8 +52,7 @@ public final class TestJsonWriterCompactDepth {
 		Map<String, Object> b = new LinkedHashMap<>();
 		a.put("b", b);
 		b.put("a", a);
-		String s = Json.toCompactString(a);
-		assertTrue(s.contains("!OVERDEPTH!"), s);
+		assertTruncated(a);
 	}
 
 	@Test
@@ -64,8 +66,7 @@ public final class TestJsonWriterCompactDepth {
 			cur = next;
 		}
 		cur.add(1);
-		String s = Json.toCompactString(root);
-		assertTrue(s.contains("!OVERDEPTH!"), s);
+		assertTruncated(root);
 	}
 
 	@Test

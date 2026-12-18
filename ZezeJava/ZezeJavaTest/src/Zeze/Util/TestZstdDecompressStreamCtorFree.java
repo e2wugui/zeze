@@ -25,35 +25,26 @@ import org.junit.jupiter.api.Test;
 public class TestZstdDecompressStreamCtorFree {
 
 	@Test
-	public void testCtorFailureThrows() {
-		// 超VM数组长度上限：dstBuf分配抛OutOfMemoryError（不实际消耗堆），dstream已建立
-		Assertions.assertThrows(OutOfMemoryError.class,
-				() -> new ZstdFactory.ZstdDecompressStream(Integer.MAX_VALUE));
-	}
-
-	@Test
 	public void testRepeatedFailedCtorKeepsNativeHealthy() throws IOException {
 		// 反复失败的构造（修复前每次泄漏一个dctx）不得影响后续native调用
 		for (var i = 0; i < 100; i++) {
-			try {
-				new ZstdFactory.ZstdDecompressStream(Integer.MAX_VALUE);
-				Assertions.fail("unreachable");
-			} catch (OutOfMemoryError expected) {
-			}
+			// 超VM数组长度上限：dstBuf分配抛OutOfMemoryError（不实际消耗堆），dstream已建立
+			Assertions.assertThrows(OutOfMemoryError.class,
+					() -> new ZstdFactory.ZstdDecompressStream(Integer.MAX_VALUE));
 		}
 		// 失败后合法流仍可完整解压往返
 		var data = new byte[700];
 		new Random(42).nextBytes(data);
 		var bufcp = new BufferCodec();
-		var cp = ZstdFactory.newCompressStream();
-		cp.compress(data, 0, data.length, (Zeze.Net.Codec)bufcp);
-		cp.flush((Zeze.Net.Codec)bufcp);
-		cp.close();
+		try (var cp = ZstdFactory.newCompressStream()) {
+			cp.compress(data, 0, data.length, (Zeze.Net.Codec)bufcp);
+			cp.flush((Zeze.Net.Codec)bufcp);
+		}
 		var bufdp = new BufferCodec();
-		var dp = ZstdFactory.newDecompressStream();
-		dp.decompress(bufcp.getBuffer().Bytes, bufcp.getBuffer().ReadIndex, bufcp.getBuffer().size(),
-				(Zeze.Net.Codec)bufdp);
-		dp.close();
+		try (var dp = ZstdFactory.newDecompressStream()) {
+			dp.decompress(bufcp.getBuffer().Bytes, bufcp.getBuffer().ReadIndex, bufcp.getBuffer().size(),
+					(Zeze.Net.Codec)bufdp);
+		}
 		Assertions.assertArrayEquals(data, java.util.Arrays.copyOfRange(
 				bufdp.getBuffer().Bytes, bufdp.getBuffer().ReadIndex, bufdp.getBuffer().WriteIndex));
 	}

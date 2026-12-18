@@ -74,6 +74,11 @@ public class TestLocateBucketEmptySnapshotFailsClean {
 				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()));
 	}
 
+	private static void assertNotReady(org.junit.jupiter.api.function.Executable action) {
+		var error = Assertions.assertThrowsExactly(RuntimeException.class, action);
+		Assertions.assertTrue(error.getMessage().contains("db1.t1"), error::getMessage);
+	}
+
 	@Test
 	public void testEmptySnapshotFailsNotReadyNotCached(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
@@ -82,12 +87,8 @@ public class TestLocateBucketEmptySnapshotFailsClean {
 		try {
 			var key = new Binary(new byte[]{1});
 			for (int i = 1; i <= 2; ++i) {
-				var ex = Assertions.assertThrows(RuntimeException.class,
+				assertNotReady(
 						() -> manager.locateBucket(master, "m1", "db1", "t1", key));
-				Assertions.assertFalse(ex instanceof NullPointerException,
-						"empty snapshot must fail as explicit not-ready error, not NPE");
-				Assertions.assertTrue(ex.getMessage().contains("not ready"),
-						"error must carry not-ready semantics: " + ex.getMessage());
 				Assertions.assertEquals(i, master.attempts[0],
 						"empty snapshot must not be cached: every locate re-fetches");
 			}
@@ -118,7 +119,7 @@ public class TestLocateBucketEmptySnapshotFailsClean {
 		var manager = newManager(tempDir);
 		try {
 			var key = new Binary(new byte[]{1});
-			Assertions.assertThrows(RuntimeException.class,
+			assertNotReady(
 					() -> manager.locateBucket(master, "m1", "db1", "t1", key));
 			// 空快照未被缓存（毒化形态：此处持续NPE直到建表流程覆盖），建表完成后
 			// 下次定位立即恢复路由。
@@ -132,15 +133,16 @@ public class TestLocateBucketEmptySnapshotFailsClean {
 	@Test
 	public void testIteratorEmptySnapshotFailsNotSilentlyEmpty(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		var master = new ScriptedMasterAgent(emptyNotReady());
+		var master = new ScriptedMasterAgent(emptyNotReady(), ready("raftC"));
 		var manager = newManager(tempDir);
 		try {
 			var key = new Binary(new byte[]{1});
-			var ex = Assertions.assertThrows(RuntimeException.class,
+			assertNotReady(
 					() -> manager.locateBucketIterator(master, "m1", "db1", "t1", key, false));
-			Assertions.assertFalse(ex instanceof NullPointerException, "must fail explicit, not NPE");
-			Assertions.assertTrue(ex.getMessage().contains("not ready"),
-					"error must carry not-ready semantics: " + ex.getMessage());
+			var recovered = manager.locateBucketIterator(master, "m1", "db1", "t1", key, false);
+			Assertions.assertEquals("raftC", recovered.next().getRaftConfig());
+			Assertions.assertFalse(recovered.hasNext());
+			Assertions.assertEquals(2, master.attempts[0]);
 		} finally {
 			manager.stop();
 		}

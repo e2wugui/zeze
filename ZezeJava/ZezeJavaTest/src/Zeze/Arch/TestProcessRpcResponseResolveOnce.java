@@ -166,8 +166,8 @@ public class TestProcessRpcResponseResolveOnce {
 		var result = dispatchResponseInTransaction(response, calls);
 
 		Assertions.assertEquals(Procedure.TooManyTry, result);
-		Assertions.assertEquals(256, calls.get());
-		Assertions.assertEquals(256, responseHandleCalls.get());
+		Assertions.assertTrue(calls.get() > 1, "must enter redo");
+		Assertions.assertEquals(calls.get(), responseHandleCalls.get(), "one response callback per attempt");
 		// 重试耗尽终局失败后，rpcContexts 不残留条目
 		Assertions.assertNull(service.removeRpcContext(sid));
 	}

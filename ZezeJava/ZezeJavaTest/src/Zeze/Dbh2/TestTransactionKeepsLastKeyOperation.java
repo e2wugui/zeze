@@ -60,7 +60,9 @@ public class TestTransactionKeepsLastKeyOperation {
 		}
 	}
 
-	private static void checkOperations(Path tempDir, int operation) throws Exception {
+	private enum Op { FIRST, REMOVE, LAST }
+
+	private static void checkOperations(Path tempDir, Op... operations) throws Exception {
 		Task.tryInitThreadPool();
 		var raftConfig = RaftConfig.loadFromString("<raft Name=\"\"><node Host=\"127.0.0.1\" Port=\"1\"/></raft>");
 		raftConfig.setDbHome(tempDir.resolve("bucket").toString());
@@ -75,16 +77,17 @@ public class TestTransactionKeepsLastKeyOperation {
 			var lastValue = ByteBuffer.Wrap(new byte[]{3});
 			bucket.getData().put(key.Copy(), firstValue.Copy());
 			try (var transaction = (Database.Dbh2Transaction)database.beginTransaction()) {
-				if (operation != 0)
-					transaction.replace("table", key, firstValue);
-				if (operation != 3)
-					transaction.remove("table", key);
-				if (operation != 1)
-					transaction.replace("table", key, lastValue);
+				for (var op : operations) {
+					switch (op) {
+					case FIRST -> transaction.replace("table", key, firstValue);
+					case REMOVE -> transaction.remove("table", key);
+					case LAST -> transaction.replace("table", key, lastValue);
+					}
+				}
 				transaction.commit();
 			}
 			var actual = bucket.getData().get(key.Copy());
-			if (operation == 1)
+			if (operations[operations.length - 1] == Op.REMOVE)
 				assertNull(actual, "The final remove must delete the record");
 			else
 				assertArrayEquals(lastValue.Copy(), actual, "The final replace must persist its value");
@@ -96,22 +99,22 @@ public class TestTransactionKeepsLastKeyOperation {
 
 	@Test
 	void removeThenReplaceWritesReplacement(@TempDir Path tempDir) throws Exception {
-		checkOperations(tempDir, 0);
+		checkOperations(tempDir, Op.REMOVE, Op.LAST);
 	}
 
 	@Test
 	void replaceThenRemoveDeletesRecord(@TempDir Path tempDir) throws Exception {
-		checkOperations(tempDir, 1);
+		checkOperations(tempDir, Op.FIRST, Op.REMOVE);
 	}
 
 	@Test
 	void replaceRemoveReplaceKeepsLastValue(@TempDir Path tempDir) throws Exception {
-		checkOperations(tempDir, 2);
+		checkOperations(tempDir, Op.FIRST, Op.REMOVE, Op.LAST);
 	}
 
 	@Test
 	void repeatedReplacementWritesLastValue(@TempDir Path tempDir) throws Exception {
-		checkOperations(tempDir, 3);
+		checkOperations(tempDir, Op.FIRST, Op.LAST);
 	}
 
 	@ParameterizedTest

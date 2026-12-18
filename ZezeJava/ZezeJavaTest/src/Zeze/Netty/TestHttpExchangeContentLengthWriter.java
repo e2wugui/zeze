@@ -33,10 +33,14 @@ public class TestHttpExchangeContentLengthWriter {
 
 			var res = (FullHttpResponse)channel.readOutbound();
 			Assertions.assertNotNull(res, "close必须发送响应");
-			Assertions.assertEquals(200, res.status().code());
-			Assertions.assertEquals("5", res.headers().get(HttpHeaderNames.CONTENT_LENGTH));
-			Assertions.assertEquals("text/html; charset=utf-8", res.headers().get(HttpHeaderNames.CONTENT_TYPE));
-			Assertions.assertEquals("hello", res.content().toString(StandardCharsets.UTF_8));
+			try {
+				Assertions.assertEquals(200, res.status().code());
+				Assertions.assertEquals("5", res.headers().get(HttpHeaderNames.CONTENT_LENGTH));
+				Assertions.assertEquals("text/html; charset=utf-8", res.headers().get(HttpHeaderNames.CONTENT_TYPE));
+				Assertions.assertEquals("hello", res.content().toString(StandardCharsets.UTF_8));
+			} finally {
+				res.release();
+			}
 			Assertions.assertNull(channel.readOutbound(), "重复close必须是no-op，不得再发第二个响应");
 		} finally {
 			channel.finishAndReleaseAll();

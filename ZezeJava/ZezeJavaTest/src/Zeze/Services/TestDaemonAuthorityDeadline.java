@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@org.junit.jupiter.api.parallel.ResourceLock("Zeze.Services.Daemon.subprocess")
 public class TestDaemonAuthorityDeadline {
 	private static final class PendingExit extends Process {
 		private int forceCalls;
@@ -57,6 +58,8 @@ public class TestDaemonAuthorityDeadline {
 		destroying.setAccessible(true);
 		destroy.setAccessible(true);
 		var child = new PendingExit();
+		var previous = subprocess.get(null);
+		boolean previousDestroying = destroying.getBoolean(null);
 		try {
 			// Snapshot of the state while the ordinary destroy call is collecting diagnostics.
 			subprocess.set(null, child);
@@ -66,8 +69,8 @@ public class TestDaemonAuthorityDeadline {
 			assertSame(child, subprocess.get(null));
 			assertTrue(destroying.getBoolean(null));
 		} finally {
-			destroying.setBoolean(null, false);
-			subprocess.set(null, null);
+			destroying.setBoolean(null, previousDestroying);
+			subprocess.set(null, previous);
 		}
 	}
 }

@@ -14,13 +14,16 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.TreeSet;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * L 场景：MMO-lite 游戏模拟（真实游戏逻辑 + 虚拟线程玩家 + K=10 节奏；
  * 负载主旋钮=在线数，单玩家事务串行无自我并发，见 GameConfig 负载模型注记）。
  *
  * <p>时长窗口制：世界连续运行，窗口=测量区间（预热窗口不计）；玩家操作以发起时窗口归属，
- * 窗口结束翻转后留宽限期再收割。指标=总事务吞吐中位数（同日 A/B、3×噪声协议沿用）
+ * 窗口结束排空在途样本再收割。指标=总事务吞吐中位数（同日 A/B、3×噪声协议沿用）
  * + 每操作类型延迟分位（flat key 留档，BenchCompare 直接可配对）。
  *
  * <p>五条守恒律在停机后单只读事务全量对账（影子账本只记系统注入/销毁）。
@@ -29,9 +32,6 @@ import java.util.TreeSet;
 @Bench
 @Tag("game")
 public class LMmoGameSim {
-	/** 窗口结束后的收割宽限（墙钟 ms）：让跨界在飞样本落完再收割旧槽 */
-	private static final long HarvestGraceMs = 2_000;
-
 	@Test
 	@Timeout(3600) // K=4 窗口墙钟 150s×4轮≈10min，超 junit-platform.properties 全局 300s 护栏：
 	// IDEA Run 不经 gradle 车道的 systemProperty 覆盖，注解优先级最高、两车道通吃；
@@ -42,10 +42,13 @@ public class LMmoGameSim {
 		var world = new GameWorld(cfg);
 		world.start();
 		var threads = new Thread[cfg.players];
+		var failure = new AtomicReference<Throwable>();
 		try {
 			try {
 				for (int i = 0; i < cfg.players; i++)
-					threads[i] = Thread.ofVirtual().name("gs-player-" + i).start(new PlayerSim(world, i));
+					threads[i] = Thread.ofVirtual().name("gs-player-" + i)
+							.uncaughtExceptionHandler((thread, error) -> failure.compareAndSet(null, error))
+							.start(new PlayerSim(world, i));
 				for (int w = 0; w < cfg.warmups; w++)
 					runWindow(world, cfg, 0); // 预热：世界继续跑，统计静默
 				// 后端对照内存口径：预热后驻留（数据装载完成的稳态基线）与测量轮 GC 压力
@@ -56,16 +59,12 @@ public class LMmoGameSim {
 				// 每轮各 op 分位（轮中位数聚合进 JSON）
 				var statsPerRound = new OpRecorder.OpStats[cfg.rounds][];
 				for (int w = 1; w <= cfg.rounds; w++) {
-					var before = OpRecorder.countsSnapshot();
-					long t0 = System.nanoTime();
-					runWindow(world, cfg, w);
-					long tFlip = System.nanoTime();
-					Thread.sleep(HarvestGraceMs);
+					long elapsed = runWindow(world, cfg, w);
+					OpRecorder.awaitDrained(w);
 					statsPerRound[w - 1] = OpRecorder.harvest(w);
-					var after = OpRecorder.countsSnapshot();
-					opCountPerRound[w - 1] = diff(before, after);
+					opCountPerRound[w - 1] = Arrays.stream(statsPerRound[w - 1]).mapToLong(s -> s.count).toArray();
 					long count = Arrays.stream(opCountPerRound[w - 1]).sum();
-					tps[w - 1] = count / ((tFlip - t0) / 1e9);
+					tps[w - 1] = count / (elapsed / 1e9);
 					reportRound(w, count, tps[w - 1], statsPerRound[w - 1]);
 				}
 				var gcAfter = gcStats();
@@ -78,14 +77,23 @@ public class LMmoGameSim {
 				writeJson(cfg, tps, opCountPerRound, statsPerRound,
 						residentAfterWarmup, residentSteady, gcAfter[0] - gcBefore[0], gcAfter[1] - gcBefore[1],
 						coldLoadLastMs, listenerNotifications);
-				var errors = OpRecorder.errorTotals();
-				long errTotal = Arrays.stream(errors).sum();
-				Assertions.assertEquals(0, errTotal, "游戏事务非零返回/异常: " + Arrays.toString(errors));
 			} finally {
-				world.shutdown(); // 停世界但不停库：玩家登出/对账事务还需要它
-				for (var t : threads)
-					t.join(10_000);
+				world.shutdown();
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				for (var thread : threads) {
+					if (thread == null)
+						continue;
+					TimeUnit.NANOSECONDS.timedJoin(thread, deadline - System.nanoTime());
+					if (thread.isAlive()) {
+						thread.interrupt();
+						failure.compareAndSet(null, new AssertionError(thread.getName() + " 未结束"));
+					}
+				}
 			}
+			if (failure.get() != null)
+				throw new AssertionError("玩家线程失败", failure.get());
+			var errors = OpRecorder.errorTotals();
+			Assertions.assertEquals(0, Arrays.stream(errors).sum(), "游戏事务非零返回/异常: " + Arrays.toString(errors));
 			verifyConservation(world, cfg);
 			clearAll(world, cfg);
 		} finally {
@@ -93,46 +101,40 @@ public class LMmoGameSim {
 		}
 	}
 
-	/** 一个窗口：翻窗口号、调度系统邮件、睡满窗口墙钟后翻到下一窗口 */
-	private static void runWindow(GameWorld world, GameConfig cfg, int windowId) throws Exception {
+	/** 玩家持续运行，窗口间排空和收割期间不计入任一窗口。 */
+	private static long runWindow(GameWorld world, GameConfig cfg, int windowId) throws Exception {
+		long duration = cfg.wall(cfg.windowMinutes * 60_000L);
+		var tasks = new ArrayList<FutureTask<Void>>();
+		long start = System.nanoTime();
 		world.windowId = windowId;
-		if (TimelineLog.enabled)
-			TimelineLog.event("window start id=" + windowId);
-		// 系统邮件 fan-out：窗口内偏移时刻触发（预热窗口也触发保持邮件经济；统计口径以 world.windowId 为准）。
-		// 休眠旋钮 game.fanoutOff（默认 false=基线）：裁决反事实 B 静默 fanout 专用
-		if (!cfg.fanoutOff) {
-			Thread.ofVirtual().start(() -> {
-				try {
-					Thread.sleep(cfg.wall(GameConfig.MailFanoutAtMs));
-					if (!world.stopped)
-						world.systemMailFanout();
-				} catch (InterruptedException ignored) {
-				}
-			});
+		try {
+			if (TimelineLog.enabled)
+				TimelineLog.event("window start id=" + windowId);
+			if (!cfg.fanoutOff && cfg.wall(GameConfig.MailFanoutAtMs) < duration)
+				schedule(tasks, cfg.wall(GameConfig.MailFanoutAtMs), () -> world.systemMailFanout(windowId));
+			if (cfg.bulkRewardSlots > 0 && cfg.wall(GameConfig.BulkRewardAtMs) < duration)
+				schedule(tasks, cfg.wall(GameConfig.BulkRewardAtMs), () -> world.systemBulkReward(windowId));
+			Thread.sleep(duration);
+			world.windowId = 0;
+			long elapsed = System.nanoTime() - start;
+			for (var task : tasks)
+				task.get(30, TimeUnit.SECONDS);
+			return elapsed;
+		} finally {
+			world.windowId = 0;
+			for (var task : tasks)
+				task.cancel(true);
 		}
-		// 系统批量补偿：邮件相位之后触发（7min 偏移，不交叠）；预热窗口同样触发保持容器形态一致。
-		// 旋钮 game.bulkRewardSlots（默认 0=关）：持久化容器后端对照的批量写负载
-		if (cfg.bulkRewardSlots > 0) {
-			Thread.ofVirtual().start(() -> {
-				try {
-					Thread.sleep(cfg.wall(GameConfig.BulkRewardAtMs));
-					if (!world.stopped)
-						world.systemBulkReward(world.windowId);
-				} catch (InterruptedException ignored) {
-				}
-			});
-		}
-		Thread.sleep(cfg.wall(cfg.windowMinutes * 60_000L));
-		world.windowId = windowId + 1; // 立即开下一窗口（连续世界）；宽限期在收割侧
-		if (TimelineLog.enabled)
-			TimelineLog.event("window flip to=" + (windowId + 1));
 	}
 
-	private static long[] diff(long[] before, long[] after) {
-		var out = new long[before.length];
-		for (int i = 0; i < before.length; i++)
-			out[i] = after[i] - before[i];
-		return out;
+	private static void schedule(ArrayList<FutureTask<Void>> tasks, long offset, Runnable action) {
+		var task = new FutureTask<Void>(() -> {
+			Thread.sleep(offset);
+			action.run();
+			return null;
+		});
+		tasks.add(task);
+		Thread.ofVirtual().start(task);
 	}
 
 	// ===== 后端对照的内存/GC 采集与冷装载 =====
@@ -379,13 +381,13 @@ public class LMmoGameSim {
 		int expectCount = Math.min(100, scoreRole.size());
 		long cutoff = scoreRole.isEmpty() ? 0 : scoreRole.get(expectCount - 1)[0];
 		var entries = new ArrayList<long[]>(); // [roleId, score]
-		world.zeze.newProcedure(() -> {
+		Assertions.assertEquals(0L, world.zeze.newProcedure(() -> {
 			for (var e : Objects.requireNonNull(world.rank.getRankTotal(board).getTableValue()).getRankListReadOnly()) {
 				var score = ((Zeze.Builtin.Game.Rank.BValueLongReadOnly)e.getDynamicReadOnly().getBean()).getValue();
 				entries.add(new long[]{e.getRoleId(), score});
 			}
 			return 0L;
-		}, "GameSim.VerifyRank").call();
+		}, "GameSim.VerifyRank").call(), "GameSim.VerifyRank");
 		Assertions.assertEquals(expectCount, entries.size(), what + " 榜条数");
 		var roleScore = new HashMap<Long, Long>();
 		for (var kv : scoreRole)
@@ -406,7 +408,7 @@ public class LMmoGameSim {
 
 	/** 清场（对齐 MacroBench 轮自包含精神：下场测试零残留） */
 	private static void clearAll(GameWorld world, GameConfig cfg) {
-		world.zeze.newProcedure(() -> {
+		Assertions.assertEquals(0L, world.zeze.newProcedure(() -> {
 			for (long r = 0; r < cfg.players; r++) {
 				world.tRole.remove(r);
 				world.tSession.remove(r);
@@ -414,6 +416,6 @@ public class LMmoGameSim {
 			for (long k = 0; k < world.mailSeqValue(); k++)
 				world.tMail.remove(k);
 			return 0L;
-		}, "GameSim.Clear").call();
+		}, "GameSim.Clear").call(), "GameSim.Clear");
 	}
 }

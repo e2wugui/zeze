@@ -100,31 +100,21 @@ public class TestGcmRestartKeepsCurrentOwnership {
     @Test
     @Timeout(30)
     public void oldReleaseMustNotEraseTheNewGenerationCacheState() throws Exception {
-        verifyOldRelease(true, false);
-    }
-
-    @Test
-    @Timeout(30)
-    public void oldReleaseMustNotPermitASecondModifyOwner() throws Exception {
-        verifyOldRelease(false, false);
+        verifyOldRelease(false);
     }
 
     @Test
     @Timeout(30)
     public void oldSyncReleaseMustNotEraseTheNewGenerationCacheState() throws Exception {
-        verifyOldRelease(true, true);
+        verifyOldRelease(true);
     }
 
-    @Test
-    @Timeout(30)
-    public void oldSyncReleaseMustNotPermitASecondModifyOwner() throws Exception {
-        verifyOldRelease(false, true);
-    }
-
-    private static void verifyOldRelease(boolean checkMapping, boolean sync) throws Exception {
+    private static void verifyOldRelease(boolean sync) throws Exception {
         Task.tryInitThreadPool();
         Object gcm = sync ? GlobalCacheManagerServer.getInstance() : new GlobalCacheManagerAsyncServer();
-        ((GlobalCacheManagerServer.GCMConfig)field(gcm, "gcmConfig")).initialCapacity = 31;
+        var config = gcm instanceof GlobalCacheManagerAsyncServer async
+                ? async.getGcmConfig() : ((GlobalCacheManagerServer)gcm).getGcmConfig();
+        int originalCapacity = config.initialCapacity;
         var oldClient = new Client();
         var currentClient = new Client();
         var contender = new Client();
@@ -133,6 +123,7 @@ public class TestGcmRestartKeepsCurrentOwnership {
         var finished = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             try {
+                config.initialCapacity = 31;
                 var oldSocket = oldClient.connect(start(gcm), 1);
                 assertEquals(0, acquire(oldSocket).getResultCode());
                 var oldState = requireNonNull(global(gcm).get(KEY));
@@ -201,12 +192,14 @@ public class TestGcmRestartKeepsCurrentOwnership {
                 assertTrue(finished.await(5, TimeUnit.SECONDS));
                 if (releaseTask != null)
                     releaseTask.get(5, TimeUnit.SECONDS);
-                if (checkMapping)
-                    assertSame(currentState, global(gcm).get(KEY),
-                            "old release must keep the new generation key and its Modify owner");
-                var contenderSocket = contender.connect(newPort, 3);
-                assertEquals(GlobalCacheManagerConst.AcquireModifyFailed, acquire(contenderSocket).getResultCode(),
-                        "the current owner's refused Reduce must prevent a second writer");
+                assertAll(
+                        () -> assertSame(currentState, global(gcm).get(KEY),
+                                "old release must keep the new generation key and its Modify owner"),
+                        () -> {
+                            var contenderSocket = contender.connect(newPort, 3);
+                            assertEquals(GlobalCacheManagerConst.AcquireModifyFailed,
+                                    acquire(contenderSocket).getResultCode(), "a second writer must be denied");
+                        });
             } finally {
                 releaseLock.countDown();
                 oldClient.stop();
@@ -214,6 +207,8 @@ public class TestGcmRestartKeepsCurrentOwnership {
                 contender.stop();
                 stop(gcm);
             }
+        } finally {
+            config.initialCapacity = originalCapacity;
         }
     }
 }

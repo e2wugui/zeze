@@ -19,13 +19,16 @@ import org.junit.jupiter.api.Test;
 public class TestPerfCounterIdleEvictionRebind {
 
 	@Test
-	public void testRunTimeObserverRebindsAfterIdleEviction() {
+	public void testRunTimeObserverRebindsAfterIdleEviction() throws Exception {
 		var pc = new PerfCounter();
 		var obs = pc.getRunTimeObserver("PerfIdleEviction.run");
 		obs.observe(100);
 		pc.getLogAndReset(); // 收集到1次计数：条目存活、idleCount归零
+		var entries = entries(pc, "runInfoMap");
+		Assertions.assertTrue(entries.containsKey("PerfIdleEviction.run"));
 		for (int i = 0; i < 10; i++)
 			pc.getLogAndReset(); // 连续10轮零计数：条目被空闲淘汰
+		Assertions.assertFalse(entries.containsKey("PerfIdleEviction.run"), "entry must actually be evicted");
 		obs.observe(300); // 低峰恢复：句柄必须重绑新代际条目并继续计数
 		obs.observe(400);
 		var log = pc.getLogAndReset();
@@ -34,17 +37,27 @@ public class TestPerfCounterIdleEvictionRebind {
 	}
 
 	@Test
-	public void testProcedureCounterRebindsAfterIdleEviction() {
+	public void testProcedureCounterRebindsAfterIdleEviction() throws Exception {
 		var pc = new PerfCounter();
 		var counter = pc.allocProcedureCounter("PerfIdleEviction.proc");
 		counter.end(0, 1);
 		pc.getLogAndReset();
+		var entries = entries(pc, "procedureInfoMap");
+		Assertions.assertTrue(entries.containsKey("PerfIdleEviction.proc"));
 		for (int i = 0; i < 10; i++)
 			pc.getLogAndReset();
+		Assertions.assertFalse(entries.containsKey("PerfIdleEviction.proc"), "entry must actually be evicted");
 		counter.end(0, 2);
 		counter.end(0, 3);
 		var log = pc.getLogAndReset();
 		Assertions.assertTrue(log.contains("PerfIdleEviction.proc:100%, 0:2"),
 				"procedure counter must rebind after idle eviction, log:\n" + log);
+	}
+
+	// An idle sample and an evicted one are indistinguishable in the emitted log.
+	private static java.util.Map<?, ?> entries(PerfCounter pc, String fieldName) throws Exception {
+		var field = PerfCounter.class.getDeclaredField(fieldName);
+		field.setAccessible(true);
+		return (java.util.Map<?, ?>)field.get(pc);
 	}
 }

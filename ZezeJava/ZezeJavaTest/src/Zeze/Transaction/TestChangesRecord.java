@@ -81,17 +81,21 @@ public class TestChangesRecord {
 	public void applyRejectsMalformedInputsAndInvalidTargets() {
 		var table = new tflush();
 		var previous = new BValue();
+		previous.setInt_1(73);
 
 		var malformedEdit = ByteBuffer.Allocate();
 		malformedEdit.WriteUInt(Changes.Record.Edit);
 		malformedEdit.WriteUInt(2);
 		assertThrows(IllegalArgumentException.class, () -> table.applyChange(previous, malformedEdit));
+		assertEquals(73, previous.getInt_1());
 
-		assertThrows(RuntimeException.class, () -> table.applyChange(previous, ByteBuffer.Allocate()));
+		assertThrows(IllegalStateException.class, () -> table.applyChange(previous, ByteBuffer.Allocate()));
+		assertEquals(73, previous.getInt_1());
 
 		var unknownChange = ByteBuffer.Allocate();
 		unknownChange.WriteUInt(Changes.Record.Edit + 1);
 		assertThrows(IllegalArgumentException.class, () -> table.applyChange(previous, unknownChange));
+		assertEquals(73, previous.getInt_1());
 
 		assertThrows(IllegalStateException.class, () -> table.applyChange(null, edit(rootLog(1))));
 

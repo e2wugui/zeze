@@ -8,9 +8,8 @@ import harness.Fast;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
-import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
-import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -25,8 +24,9 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestStringCheckerWordLimit {
 
-	/** 捕获型appender：挂到指定logger名的独立LoggerConfig（不干扰并行测试），断言warn内容。 */
+	/** 捕获型appender：仅挂到指定 logger，不替换配置，断言warn内容。 */
 	private static final class CapturingAppender extends AbstractAppender {
+		private final long ownerId = Thread.currentThread().threadId();
 		private final List<String> messages = new CopyOnWriteArrayList<>();
 
 		CapturingAppender() {
@@ -35,47 +35,33 @@ public class TestStringCheckerWordLimit {
 
 		@Override
 		public void append(LogEvent event) {
-			messages.add(event.getMessage().getFormattedMessage());
+			if (event.getLevel() == Level.WARN && event.getThreadId() == ownerId)
+				messages.add(event.getMessage().getFormattedMessage());
 		}
 	}
 
-	private static CapturingAppender attachCapture(String loggerName) {
-		var appender = new CapturingAppender();
-		appender.start();
-		var ctx = (LoggerContext)LogManager.getContext(false);
-		var config = ctx.getConfiguration();
-		var loggerConfig = new LoggerConfig(loggerName, Level.WARN, false);
-		loggerConfig.addAppender(appender, Level.WARN, null);
-		config.addLogger(loggerName, loggerConfig);
-		ctx.updateLoggers(config);
-		return appender;
-	}
-
-	private static void detachCapture(String loggerName, CapturingAppender appender) {
-		var ctx = (LoggerContext)LogManager.getContext(false);
-		var config = ctx.getConfiguration();
-		config.removeLogger(loggerName);
-		ctx.updateLoggers(config);
-		appender.stop();
-	}
-
-	/** 超长词条（5000字符）被拒：reload计数不含它、不进trie、记warn。 */
 	@Test
 	public void testOverlongWordRejectedWithWarn() throws IOException {
-		var appender = attachCapture(StringChecker.class.getName());
+		var logger = (Logger)LogManager.getLogger(StringChecker.class);
+		var appender = new CapturingAppender();
+		appender.start();
+		logger.addAppender(appender);
 		try {
-			var c = new StringChecker();
-			c.addNewLine("x".repeat(5000)); // 超长词条：拒绝
-			c.addNewLine("正常词"); // 正常词条对照
-			var n = c.reload(null);
-			Assertions.assertEquals(1, n, "超长词条被拒，仅正常词条计数");
-			Assertions.assertFalse(c.contains("x".repeat(100)), "超长词条未进trie");
-			Assertions.assertTrue(c.contains("正常词"), "正常词条不受影响");
-			Assertions.assertTrue(appender.messages.stream().anyMatch(
-							m -> m.contains("word too long") && m.contains("5000")),
-					"超长词条拒绝须warn: " + appender.messages);
+			for (int length : new int[]{1025, 5000}) {
+				var c = new StringChecker();
+				var rejected = "x".repeat(length);
+				c.addNewLine(rejected);
+				c.addNewLine("正常词");
+				Assertions.assertEquals(1, c.reload(null));
+				Assertions.assertFalse(c.contains(rejected), "rejected length=" + length);
+				Assertions.assertTrue(c.contains("正常词"));
+				Assertions.assertTrue(appender.messages.stream().anyMatch(
+						m -> m.contains("word too long") && m.contains(Integer.toString(length))),
+						"未收到超长词拒绝告警: " + appender.messages);
+			}
 		} finally {
-			detachCapture(StringChecker.class.getName(), appender);
+			logger.removeAppender(appender);
+			appender.stop();
 		}
 	}
 

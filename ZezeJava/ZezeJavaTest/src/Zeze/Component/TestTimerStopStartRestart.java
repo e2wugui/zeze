@@ -27,11 +27,11 @@ public class TestTimerStopStartRestart {
 	private static final AtomicInteger NextServerId = new AtomicInteger(FastServerIds.TEST_TIMER_STOP_START_RESTART);
 
 	public static class RestartCountHandle implements TimerHandle {
-		static final AtomicInteger FireCount = new AtomicInteger();
+		static final java.util.concurrent.LinkedBlockingQueue<TimerContext> fired = new java.util.concurrent.LinkedBlockingQueue<>();
 
 		@Override
 		public void onTimer(TimerContext timerContext) {
-			FireCount.incrementAndGet();
+			Zeze.Transaction.Transaction.whileCommit(() -> fired.add(timerContext));
 		}
 	}
 
@@ -65,39 +65,32 @@ public class TestTimerStopStartRestart {
 			timer.start();
 
 			final int periodMs = 50;
-			RestartCountHandle.FireCount.set(0);
+			RestartCountHandle.fired.clear();
+			var id = new String[1];
 			Assertions.assertEquals(Procedure.Success, TaskSpec.ofProcedure(zeze.newProcedure(() -> {
-				timer.schedule(TimerSpec.ofDelay(1).period(periodMs), RestartCountHandle.class);
+				id[0] = timer.schedule(TimerSpec.ofDelay(1).period(periodMs), RestartCountHandle.class);
 				return Procedure.Success;
 			}, "test_restart_schedule")).call());
 
-			waitFireAtLeast(1, 2000);
-			Assertions.assertTrue(RestartCountHandle.FireCount.get() > 0, "重启前定时器必须已触发");
-
-			// stop → start（重启）：装载走 loadTimer，安装经 whileCommit 在本线程同步提交。
+			var before = RestartCountHandle.fired.poll(2, java.util.concurrent.TimeUnit.SECONDS);
+			Assertions.assertNotNull(before, "重启前未触发");
+			Assertions.assertEquals(id[0], before.timerId);
+			var previous = timer.timerFutures.get(id[0]);
+			Assertions.assertNotNull(previous);
 			timer.stop();
+			Assertions.assertTrue(previous.isDone());
+			Assertions.assertFalse(timer.timerFutures.containsKey(id[0]));
+			RestartCountHandle.fired.clear();
 			timer.start();
-
-			// 重启后必须继续触发：若 started 晚于 loadTimer 置位，装载期安装被
-			// FND5-20 闸门拒绝，这里等不到新触发即失败。
-			var afterRestart = RestartCountHandle.FireCount.get();
-			waitFireAtLeast(afterRestart + 1, 3000);
-			Assertions.assertTrue(RestartCountHandle.FireCount.get() > afterRestart,
-					"重启后定时器必须继续触发（FND5-20闸门不得拒绝装载期安装）");
+			var replacement = timer.timerFutures.get(id[0]);
+			Assertions.assertNotNull(replacement, "装载期必须安装新调度");
+			Assertions.assertNotSame(previous, replacement);
+			var after = RestartCountHandle.fired.poll(3, java.util.concurrent.TimeUnit.SECONDS);
+			Assertions.assertNotNull(after, "重启后未触发");
+			Assertions.assertEquals(id[0], after.timerId);
+			Assertions.assertTrue(after.happenTimes > before.happenTimes);
 		} finally {
-			try {
-				zeze.stop(); // Application.stop会先停自己拥有的timer
-			} catch (Exception ignored) {
-			}
-		}
-	}
-
-	private static void waitFireAtLeast(int expect, long timeoutMs) throws InterruptedException {
-		var deadline = System.currentTimeMillis() + timeoutMs;
-		while (RestartCountHandle.FireCount.get() < expect) {
-			if (System.currentTimeMillis() > deadline)
-				return;
-			Thread.sleep(10);
+			zeze.stop();
 		}
 	}
 }

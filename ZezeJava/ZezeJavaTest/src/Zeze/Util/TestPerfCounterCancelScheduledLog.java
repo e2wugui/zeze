@@ -21,18 +21,20 @@ public class TestPerfCounterCancelScheduledLog {
 	@Test
 	public void testStopRestartSemantics() {
 		var pc = new PerfCounter();
-		var f1 = pc.tryStartScheduledLog();
-		Assertions.assertNotNull(f1, "首次启动应创建调度");
-		Assertions.assertFalse(f1.isCancelled());
+		try {
+			var f1 = pc.tryStartScheduledLog();
+			Assertions.assertNotNull(f1, "首次启动应创建调度");
+			Assertions.assertFalse(f1.isCancelled());
 
-		Assertions.assertTrue(pc.cancelScheduledLog(), "停止在飞的调度应返回true");
-		Assertions.assertTrue(f1.isCancelled(), "旧future必须已取消");
-		Assertions.assertFalse(pc.cancelScheduledLog(), "重复停止（已置空）幂等返回false");
+			Assertions.assertTrue(pc.cancelScheduledLog(), "停止在飞的调度应返回true");
+			Assertions.assertTrue(f1.isCancelled(), "旧future必须已取消");
+			Assertions.assertFalse(pc.cancelScheduledLog(), "重复停止（已置空）幂等返回false");
 
-		var f2 = pc.tryStartScheduledLog();
-		Assertions.assertNotSame(f1, f2, "停止后重启必须创建新调度");
-		Assertions.assertFalse(f2.isCancelled());
-		// 收尾：不留周期任务
-		pc.cancelScheduledLog();
+			var f2 = pc.tryStartScheduledLog();
+			Assertions.assertNotSame(f1, f2, "停止后重启必须创建新调度");
+			Assertions.assertFalse(f2.isCancelled());
+		} finally {
+			pc.cancelScheduledLog();
+		}
 	}
 }

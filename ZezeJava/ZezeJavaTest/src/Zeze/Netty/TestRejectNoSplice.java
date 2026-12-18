@@ -61,8 +61,8 @@ public class TestRejectNoSplice {
 						+ "XXXX\r\n").getBytes(StandardCharsets.ISO_8859_1)); // XXXX=非法chunk size
 				os.flush();
 				var received = readAll(sock.getInputStream());
-				Assertions.assertTrue(received.contains("200"), "stream response must be started: " + received);
-				Assertions.assertTrue(received.contains("partial"), "stream bytes must be flushed: " + received);
+				Assertions.assertTrue(received.startsWith("HTTP/1.1 200 "), "stream response must be started: " + received);
+				Assertions.assertTrue(received.contains("\r\n7\r\npartial\r\n"), "stream bytes must be flushed: " + received);
 				Assertions.assertFalse(received.contains("400"),
 						"reject response must be suppressed when head started (splice): " + received);
 			}
@@ -90,7 +90,7 @@ public class TestRejectNoSplice {
 						+ "XXXX\r\n").getBytes(StandardCharsets.ISO_8859_1));
 				os.flush();
 				var received = readAll(sock.getInputStream());
-				Assertions.assertTrue(received.contains("400"), "unstarted head must still get reject: " + received);
+				Assertions.assertTrue(received.startsWith("HTTP/1.1 400 "), "unstarted head must still get reject: " + received);
 			}
 		} finally {
 			server.close();

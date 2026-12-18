@@ -1,5 +1,7 @@
 package Zeze.Util;
 
+import Zeze.Util.KeyedQueueRig.SubmitThrowQueue;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
@@ -22,45 +24,19 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestExecuteBatchBatchEnd {
 
-	/** 桶队列按key下标路由的极简桩：getAndLockQueue返回已加锁队列（对齐ByKey实现）。 */
-	private static final class Rig extends TaskOneByOneBase {
-		private final TaskOneByOneQueue[] queues;
-
-		Rig(TaskOneByOneQueue... queues) {
-			this.queues = queues;
-		}
-
-		@Override
-		protected TaskOneByOneQueue getAndLockQueue(Object key) {
-			var q = queues[(int)(long)(Long)key % queues.length];
-			q.lock();
-			return q;
-		}
-	}
-
-	/** 模拟submit入口抛ISE（池未初始化/停机窗口poolOrThrow形态）：任务未入队。 */
-	private static final class SubmitThrowQueue extends TaskOneByOneQueue {
-		SubmitThrowQueue() {
-			super(Runnable::run);
-		}
-
-		@Override
-		public Runnable submit(Task task) {
-			throw new IllegalStateException("batchEndFail submit throw");
-		}
-	}
-
 	/** Base版路径一：submit抛出（未入队），失败key+未尝试key核销，batchEnd不悬挂。 */
 	@Test
 	public void testBaseSubmitThrowCompensates() {
-		var rig = new Rig(new SubmitThrowQueue(), new SubmitThrowQueue(), new SubmitThrowQueue());
+		var failure = new IllegalStateException("submit rejected");
+		var rig = new KeyedQueueRig(new SubmitThrowQueue(failure), new SubmitThrowQueue(failure),
+				new SubmitThrowQueue(failure));
 		var actions = new AtomicInteger();
 		var batchEnds = new AtomicInteger();
 
 		var ex = Assertions.assertThrows(IllegalStateException.class,
 				() -> rig.executeBatch(List.of(0L, 1L, 2L), (Action1<Long>)k -> actions.incrementAndGet(),
 						batchEnds::incrementAndGet, null));
-		Assertions.assertEquals("batchEndFail submit throw", ex.getMessage());
+		Assertions.assertSame(failure, ex);
 		Assertions.assertEquals(0, actions.get());
 		// 修复前红：计数悬挂，batchEnd永不执行
 		Assertions.assertEquals(1, batchEnds.get());
@@ -73,7 +49,7 @@ public class TestExecuteBatchBatchEnd {
 		var q1 = new TaskOneByOneQueue(Runnable::run);
 		q0.shutdown(true);
 		q1.shutdown(true);
-		var rig = new Rig(q0, q1);
+		var rig = new KeyedQueueRig(q0, q1);
 		var actions = new AtomicInteger();
 		var batchEnds = new AtomicInteger();
 
@@ -98,7 +74,7 @@ public class TestExecuteBatchBatchEnd {
 					throw new RejectedExecutionException("batchEndFail reject");
 			}
 		};
-		var rig = new Rig(new TaskOneByOneQueue(executor), new TaskOneByOneQueue(executor),
+		var rig = new KeyedQueueRig(new TaskOneByOneQueue(executor), new TaskOneByOneQueue(executor),
 				new TaskOneByOneQueue(executor));
 		var actions = new ArrayList<Long>();
 		var batchEnds = new AtomicInteger();

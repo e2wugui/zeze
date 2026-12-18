@@ -66,6 +66,15 @@ public class TestHttpServerIdleCheck {
 	}
 
 	public static final class UploadServer extends HttpServer {
+		final java.util.concurrent.Semaphore checks = new java.util.concurrent.Semaphore(0);
+		volatile int clientPort;
+
+		@Override
+		protected void checkTimeout0(Channel channel) {
+			super.checkTimeout0(channel);
+			if (channel.remoteAddress() instanceof InetSocketAddress peer && peer.getPort() == clientPort)
+				checks.release();
+		}
 	}
 
 	@BeforeAll
@@ -131,7 +140,7 @@ public class TestHttpServerIdleCheck {
 		var ch = requireNonNull(affinityServer).accepted.peek();
 
 		final Thread[] elThread = new Thread[1];
-		requireNonNull(ch).eventLoop().submit(() -> elThread[0] = Thread.currentThread()).await();
+		requireNonNull(ch).eventLoop().submit(() -> elThread[0] = Thread.currentThread()).get(10, java.util.concurrent.TimeUnit.SECONDS);
 		Assertions.assertNotNull(elThread[0]);
 
 		// isActive前后对比（30轮压测轮24假红）：本用例验证的是"手工检查不得关闭无空闲连接"
@@ -147,7 +156,7 @@ public class TestHttpServerIdleCheck {
 			Assertions.assertTrue(ch.isActive(), "无空闲连接不得被检查关闭");
 	}
 
-	// 行为守卫：连接以200ms间隔持续收流约4秒（超过read=2/write=3的关闭阈值全程无响应写出），
+	// 行为守卫：跨四轮真实空闲检查持续收流（超过read=2/write=3的关闭阈值全程无响应写出），
 	// 期间真实调度器每秒检查——持续活跃的连接不得被误杀，请求最终正常完成并得到200。
 	@Test
 	public void testActiveSlowUploadNotKilled() throws Exception {
@@ -158,11 +167,18 @@ public class TestHttpServerIdleCheck {
 					.getBytes(StandardCharsets.ISO_8859_1));
 			os.flush();
 			var chunk = new byte[400];
-			for (int i = 0; i < 20; i++) { // 20片*200ms≈4秒缓慢收流，只收不发
-				//noinspection BusyWait
-				Thread.sleep(200);
-				os.write(chunk); // 连接若被误杀，这里抛Broken pipe/最终读不到200
-				os.flush();
+			var scanner = requireNonNull(uploadServer);
+			scanner.clientPort = sock.getLocalPort();
+			try {
+				for (int round = 0; round < 4; ++round) {
+					Assertions.assertTrue(scanner.checks.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS),
+							"no idle scan during upload, round=" + round);
+					for (int i = 0; i < 5; ++i)
+						os.write(chunk);
+					os.flush();
+				}
+			} finally {
+				scanner.clientPort = 0;
 			}
 			var br = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.ISO_8859_1));
 			var statusLine = br.readLine();
@@ -171,6 +187,10 @@ public class TestHttpServerIdleCheck {
 			for (var line = br.readLine(); line != null && !line.isEmpty(); line = br.readLine()) {
 				// 消化响应头
 			}
+			var body = new char[4];
+			for (int i = 0; i < body.length; ++i)
+				body[i] = (char)br.read();
+			Assertions.assertEquals("8000", new String(body));
 		}
 	}
 
@@ -180,7 +200,7 @@ public class TestHttpServerIdleCheck {
 	public void testH2ActiveStreamWriteNotKilled() throws Exception {
 		try (var client = new H2TestClient()) {
 			client.connect(uploadPort);
-			var result = client.request(io.netty.handler.codec.http.HttpMethod.GET, "/h2stream", null).await();
+			var result = client.request(io.netty.handler.codec.http.HttpMethod.GET, "/h2stream", null).get(10, java.util.concurrent.TimeUnit.SECONDS);
 			Assertions.assertEquals(io.netty.handler.codec.http.HttpResponseStatus.OK, result.status());
 			var expected = new StringBuilder();
 			for (int i = 0; i < 8; i++)

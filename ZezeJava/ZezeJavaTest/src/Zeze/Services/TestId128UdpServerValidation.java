@@ -13,9 +13,9 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -45,12 +45,12 @@ import harness.Fast;
 @Fast
 public class TestId128UdpServerValidation {
 	private static final String NAME = "UnitTest.Id128UdpValidate";
-	private static @Nullable Id128UdpServer server;
-	private static @Nullable DatagramSocket client;
-	private static @Nullable InetSocketAddress serverAddress;
+	private @Nullable Id128UdpServer server;
+	private @Nullable DatagramSocket client;
+	private @Nullable InetSocketAddress serverAddress;
 
-	@BeforeAll
-	public static void setUp() throws Exception {
+	@BeforeEach
+	public void setUp() throws Exception {
 		server = new Id128UdpServer(); // table=null：纯内存发号，自包含。
 		server.start();
 		client = new DatagramSocket();
@@ -58,14 +58,16 @@ public class TestId128UdpServerValidation {
 		serverAddress = new InetSocketAddress("127.0.0.1", server.getLocalPort());
 	}
 
-	@AfterAll
-	public static void tearDown() throws Exception {
-		requireNonNull(client).close();
-		requireNonNull(server).stop();
+	@AfterEach
+	public void tearDown() throws Exception {
+		if (client != null)
+			client.close();
+		if (server != null)
+			server.stop();
 	}
 
 	/** 发一个请求并等待应答（每个报文恰好一个rpc，应答也恰好一个）。 */
-	private static AllocateId128 alloc(String name, int count) throws Exception {
+	private AllocateId128 alloc(String name, int count) throws Exception {
 		var r = new AllocateId128();
 		r.Argument.setName(name);
 		r.Argument.setCount(count);
@@ -75,24 +77,33 @@ public class TestId128UdpServerValidation {
 		return receiveOne();
 	}
 
-	/** 发一个非法请求：应被入口校验拒绝（整包丢弃，无应答）。 */
-	private static void allocExpectRejected(String name, int count) throws Exception {
-		var r = new AllocateId128();
-		r.Argument.setName(name);
-		r.Argument.setCount(count);
+	/** 同包先放一个独立名称的合法帧，用它的唯一应答确认报文已被处理。 */
+	private void allocExpectRejected(String name, int count) throws Exception {
+		var prefix = new AllocateId128();
+		prefix.setSessionId(7);
+		prefix.Argument.setName("prefix");
+		prefix.Argument.setCount(1);
+		var invalid = new AllocateId128();
+		invalid.setSessionId(8);
+		invalid.Argument.setName(name);
+		invalid.Argument.setCount(count);
 		var bb = ByteBuffer.Allocate();
-		r.encode(bb);
+		prefix.encode(bb);
+		invalid.encode(bb);
 		requireNonNull(client).send(new DatagramPacket(bb.Bytes, bb.ReadIndex, bb.size(), requireNonNull(serverAddress)));
-		Assertions.assertThrows(SocketTimeoutException.class, TestId128UdpServerValidation::receiveOne,
-				"invalid request must be dropped without response: count=" + count);
+		var reply = receiveOne();
+		Assertions.assertEquals(7, reply.getSessionId(), "count=" + count);
+		Assertions.assertEquals(1, reply.Result.getCount());
 	}
 
-	private static AllocateId128 receiveOne() throws Exception {
+	private AllocateId128 receiveOne() throws Exception {
 		var buf = new byte[2048];
 		var p = new DatagramPacket(buf, buf.length);
 		requireNonNull(client).receive(p);
 		var r = new AllocateId128();
-		r.decode(ByteBuffer.Wrap(p.getData(), p.getOffset(), p.getLength()));
+		var data = ByteBuffer.Wrap(p.getData(), p.getOffset(), p.getLength());
+		r.decode(data);
+		Assertions.assertTrue(data.isEmpty(), "意外的额外应答");
 		return r;
 	}
 
@@ -129,6 +140,7 @@ public class TestId128UdpServerValidation {
 			while (!replies.isEmpty()) {
 				var r = new AllocateId128();
 				r.decode(replies);
+				Assertions.assertTrue(r.getSessionId() >= 1 && r.getSessionId() <= requestCount);
 				Assertions.assertTrue(sessions.add(r.getSessionId()), "一个请求只能收到一次完整应答");
 				Assertions.assertTrue(starts.add(r.Result.getStartId().toString()), "发出的号段不得重复");
 				Assertions.assertEquals(1, r.Result.getCount());
@@ -182,7 +194,7 @@ public class TestId128UdpServerValidation {
 
 		var resp = receiveOne(); // 只有good的应答。
 		Assertions.assertEquals(1, resp.Result.getCount());
-		Assertions.assertThrows(SocketTimeoutException.class, TestId128UdpServerValidation::receiveOne,
+		Assertions.assertThrows(SocketTimeoutException.class, this::receiveOne,
 				"bad rpc in the same packet must be dropped without response");
 
 		// worker未被坏报文杀掉：后续正常分配照常工作。
@@ -207,7 +219,7 @@ public class TestId128UdpServerValidation {
 		var bb = ByteBuffer.Allocate();
 		forgedResponse.encode(bb);
 		requireNonNull(client).send(new DatagramPacket(bb.Bytes, bb.ReadIndex, bb.size(), requireNonNull(serverAddress)));
-		Assertions.assertThrows(SocketTimeoutException.class, TestId128UdpServerValidation::receiveOne,
+		Assertions.assertThrows(SocketTimeoutException.class, this::receiveOne,
 				"Response packet sent to Id128UdpServer must be rejected without reply");
 
 		// 紧随其后的合法请求必须严格顺延 r1，说明伪造 Response 未推进号段。
@@ -239,22 +251,15 @@ public class TestId128UdpServerValidation {
 				echoedReq.setSessionId(req.getSessionId());
 				echoedReq.Argument.setName(req.Argument.getName());
 				echoedReq.Argument.setCount(req.Argument.getCount());
-				var bbReq = ByteBuffer.Allocate();
-				echoedReq.encode(bbReq);
-				fakeServer.send(new DatagramPacket(bbReq.Bytes, bbReq.ReadIndex, bbReq.size(), recvPacket.getSocketAddress()));
-				Thread.sleep(80);
-				Assertions.assertFalse(future.isDone(), "client must ignore inbound Request packet");
-
 				// 2. 回发 count==0 的畸形 Response 报文：客户端必须忽略
 				var zeroResp = new AllocateId128();
 				zeroResp.setSessionId(req.getSessionId());
 				zeroResp.setRequest(false);
 				zeroResp.Result.setCount(0);
-				var bbZero = ByteBuffer.Allocate();
-				zeroResp.encode(bbZero);
-				fakeServer.send(new DatagramPacket(bbZero.Bytes, bbZero.ReadIndex, bbZero.size(), recvPacket.getSocketAddress()));
-				Thread.sleep(80);
-				Assertions.assertFalse(future.isDone(), "client must ignore Response with count <= 0");
+				var bbValid = ByteBuffer.Allocate();
+				// 同一数据报按帧顺序解码，合法结果证明前两帧没有抢先完成目标 future。
+				echoedReq.encode(bbValid);
+				zeroResp.encode(bbValid);
 
 				// 3. 回发合法 Response：客户端正常完成 future
 				var validResp = new AllocateId128();
@@ -262,7 +267,6 @@ public class TestId128UdpServerValidation {
 				validResp.setRequest(false);
 				validResp.Result.getStartId().assign(0, 100);
 				validResp.Result.setCount(16);
-				var bbValid = ByteBuffer.Allocate();
 				validResp.encode(bbValid);
 				fakeServer.send(new DatagramPacket(bbValid.Bytes, bbValid.ReadIndex, bbValid.size(), recvPacket.getSocketAddress()));
 

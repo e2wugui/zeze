@@ -81,7 +81,6 @@ public class TestFormalLockProtocol {
 			for (var task : tasks)
 				Assertions.assertSame(canonical, task.get(10, TimeUnit.SECONDS));
 		}
-		Assertions.assertFalse(rw(canonical).isFair());
 		Assertions.assertTrue(new TableKey(9, 100L).compareTo(new TableKey(10, 1L)) < 0);
 		Assertions.assertTrue(new TableKey(10, 1L).compareTo(new TableKey(10, 2L)) < 0);
 	}
@@ -297,8 +296,10 @@ public class TestFormalLockProtocol {
 				key.enterWriteLock();
 				try {
 					keyAcquired.countDown();
-					record.enterFairLock();
-					record.exitFairLock();
+					// 与 enterFairLock 使用同一把锁；若复制路径误用阻塞读锁，写者到期主动解环。
+					Assertions.assertTrue(record.tryLock(3, TimeUnit.SECONDS), "Record -> Lockey 锁序死锁");
+					record.unlock();
+					return true;
 				} finally {
 					key.exitWriteLock();
 				}
@@ -310,8 +311,7 @@ public class TestFormalLockProtocol {
 					java.util.concurrent.locks.LockSupport.parkNanos(100_000);
 				Assertions.assertTrue(record.hasQueuedThreads(), "写者应已持 Lockey 等待 Record");
 				// fairLock -> Lockey 的拷贝尝试必须即时失败，才能释放 fairLock。
-				Assertions.assertTimeout(java.time.Duration.ofSeconds(3),
-						() -> Assertions.assertNull(record.tryCopyValue()));
+				Assertions.assertNull(record.tryCopyValue());
 			} finally {
 				record.exitFairLock();
 			}

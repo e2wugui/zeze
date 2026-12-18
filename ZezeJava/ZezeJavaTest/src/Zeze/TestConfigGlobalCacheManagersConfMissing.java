@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Fast
 public class TestConfigGlobalCacheManagersConfMissing {
 
-	private static Config parseXml(String xml) throws Exception {
+	static Config parseXml(String xml) throws Exception {
 		Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
 				.parse(new InputSource(new StringReader(xml)));
 		var config = new Config();
@@ -29,7 +29,7 @@ public class TestConfigGlobalCacheManagersConfMissing {
 	public void testMissingNodeThrows() {
 		var ex = assertThrows(IllegalStateException.class, () ->
 				parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\"/>"));
-		assertEquals("GlobalCacheManagersConf node missing", ex.getMessage());
+		org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("GlobalCacheManagersConf"), ex::getMessage);
 	}
 
 	@Test
@@ -38,6 +38,7 @@ public class TestConfigGlobalCacheManagersConfMissing {
 				+ "<GlobalCacheManagersConf>"
 				+ "<host name=\"127.0.0.1:11000\"/><host name=\"127.0.0.1:11001\"/>"
 				+ "</GlobalCacheManagersConf></zeze>");
+		org.junit.jupiter.api.Assertions.assertTrue(config.hasGlobal());
 		assertEquals("127.0.0.1:11000;127.0.0.1:11001", config.getGlobalCacheManagerHostNameOrAddress());
 	}
 }

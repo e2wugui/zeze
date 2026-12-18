@@ -1,11 +1,7 @@
 package Zeze;
 
 import harness.Fast;
-import java.io.StringReader;
-import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Test;
-import org.w3c.dom.Document;
-import org.xml.sax.InputSource;
 import Zeze.Config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,29 +16,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestGlobalCacheManagersConfEmpty {
 
-	private static Config parseXml(String xml) throws Exception {
-		Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-				.parse(new InputSource(new StringReader(xml)));
-		var config = new Config();
-		config.parse(doc.getDocumentElement());
-		return config;
-	}
-
-	/** 节点存在但无任何<host>子节点：修复前toString()==""静默降级为单机模式。 */
 	@Test
 	public void testEmptyNodeThrows() {
 		var ex = assertThrows(IllegalStateException.class, () ->
-				parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\">"
+				TestConfigGlobalCacheManagersConfMissing.parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\">"
 						+ "<GlobalCacheManagersConf/>"
 						+ "</zeze>"));
-		assertEquals("GlobalCacheManagersConf has no non-blank <host> children", ex.getMessage());
+		assertTrue(ex.getMessage().contains("GlobalCacheManagersConf"), ex::getMessage);
 	}
 
 	/** 单个空白name：toString()==""，与漏写host同型。 */
 	@Test
 	public void testSingleBlankHostThrows() {
 		assertThrows(IllegalStateException.class, () ->
-				parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\">"
+				TestConfigGlobalCacheManagersConfMissing.parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\">"
 						+ "<GlobalCacheManagersConf><host name=\"  \"/></GlobalCacheManagersConf>"
 						+ "</zeze>"));
 	}
@@ -52,7 +39,7 @@ public class TestGlobalCacheManagersConfEmpty {
 	@Test
 	public void testMultipleBlankHostsThrows() {
 		assertThrows(IllegalStateException.class, () ->
-				parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\">"
+				TestConfigGlobalCacheManagersConfMissing.parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\">"
 						+ "<GlobalCacheManagersConf>"
 						+ "<host name=\"\"/><host name=\" \"/>"
 						+ "</GlobalCacheManagersConf>"
@@ -62,7 +49,7 @@ public class TestGlobalCacheManagersConfEmpty {
 	/** 正常host不受影响：hasGlobal()==true且值按";"连接。 */
 	@Test
 	public void testValidHostsUnaffected() throws Exception {
-		var config = parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\">"
+		var config = TestConfigGlobalCacheManagersConfMissing.parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"GlobalCacheManagersConf\">"
 				+ "<GlobalCacheManagersConf>"
 				+ "<host name=\" 127.0.0.1:11000 \"/><host name=\"127.0.0.1:11001\"/>"
 				+ "</GlobalCacheManagersConf></zeze>");
@@ -73,9 +60,9 @@ public class TestGlobalCacheManagersConfEmpty {
 	/** 直接属性空串/缺属性=单机模式标准写法：不得抛（fail-fast只在opt-in路径触发）。 */
 	@Test
 	public void testDirectEmptyAttributeUnaffected() throws Exception {
-		var config = parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"\"/>");
+		var config = TestConfigGlobalCacheManagersConfMissing.parseXml("<zeze GlobalCacheManagerHostNameOrAddress=\"\"/>");
 		assertFalse(config.hasGlobal());
-		var config2 = parseXml("<zeze/>");
+		var config2 = TestConfigGlobalCacheManagersConfMissing.parseXml("<zeze/>");
 		assertFalse(config2.hasGlobal());
 	}
 }

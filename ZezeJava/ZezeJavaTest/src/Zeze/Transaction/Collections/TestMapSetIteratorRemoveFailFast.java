@@ -23,8 +23,7 @@ public class TestMapSetIteratorRemoveFailFast {
 
 		var it = pm.iterator();
 		var entry1 = it.next();
-		Assertions.assertEquals(1L, entry1.getKey());
-		pm.remove(1L); // 迭代期间外部移除：next()持有的条目已陈旧
+		Assertions.assertEquals(entry1.getValue(), pm.remove(entry1.getKey())); // 迭代期间外部移除：next()持有的条目已陈旧
 
 		Assertions.assertThrows(ConcurrentModificationException.class, it::remove,
 				"陈旧条目的remove必须fail-fast（旧行为：按键删除静默no-op）");
@@ -50,10 +49,10 @@ public class TestMapSetIteratorRemoveFailFast {
 		pm.put(1L, "v1");
 		pm.put(2L, "v2");
 		var it = pm.iterator();
-		it.next(); // entry k=1，期间无修改
+		var removed = it.next().getKey();
 		Assertions.assertDoesNotThrow(it::remove);
 		Assertions.assertEquals(1, pm.size());
-		Assertions.assertFalse(pm.containsKey(1L));
+		Assertions.assertFalse(pm.containsKey(removed));
 	}
 
 	@Test
@@ -64,8 +63,7 @@ public class TestMapSetIteratorRemoveFailFast {
 
 		var it = ps.iterator();
 		var first = it.next();
-		Assertions.assertEquals("v1", first);
-		ps.remove(first); // 迭代期间外部移除next()返回的元素
+		Assertions.assertTrue(ps.remove(first)); // 迭代期间外部移除next()返回的元素
 
 		Assertions.assertThrows(ConcurrentModificationException.class, it::remove,
 				"已移除元素的remove必须fail-fast（旧行为：静默no-op）");

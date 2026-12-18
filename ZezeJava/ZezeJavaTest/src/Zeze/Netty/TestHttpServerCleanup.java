@@ -43,6 +43,15 @@ public class TestHttpServerCleanup {
 
 	// 暴露基类protected的exchanges给断言用
 	public static final class TestServer extends HttpServer {
+		final java.util.concurrent.atomic.AtomicInteger created = new java.util.concurrent.atomic.AtomicInteger();
+
+		@Override
+		public HttpExchange createHttpExchange(io.netty.channel.ChannelHandlerContext ctx) {
+			var x = requireNonNull(super.createHttpExchange(ctx));
+			created.incrementAndGet();
+			return x;
+		}
+
 		public ConcurrentHashMap<ChannelId, HttpExchange> exchangesView() {
 			return exchanges;
 		}
@@ -100,11 +109,14 @@ public class TestHttpServerCleanup {
 	// 重复多次让泄漏的累积效果可见:修复前每个连接泄漏一个exchange,exchanges无限增长。
 	@Test
 	public void testMalformedUriCleanup() throws Exception {
-		for (int i = 0; i < 10; i++) {
+		var created = requireNonNull(server).created;
+		int before = created.get();
+		for (int i = 0; i < 2; i++) {
 			var res = sendRawUntilClose("GET /%zz HTTP/1.1\r\nHost: a\r\n\r\n");
 			Assertions.assertTrue(res.startsWith("HTTP/1.1 500"), res); // 异常以500回报(默认HttpServer.sendStackTrace=1)
+			Assertions.assertEquals(before + i + 1, created.get());
+			awaitExchangesEmpty();
 		}
-		awaitExchangesEmpty();
 	}
 
 	// 回归:正常请求路径行为不变,响应正常,完成后exchange同样不在exchanges里残留

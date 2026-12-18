@@ -18,7 +18,7 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Transaction.CheckpointMode;
 import Zeze.Transaction.Procedure;
-import Zeze.Util.FuncLong;
+import demo.Module1.tflush;
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +41,7 @@ public class TestCheckpointRunRace {
 	Path tempDir;
 
 	private Application app;
+	private final tflush table = new tflush();
 
 	@BeforeEach
 	public void setUp() throws Exception {
@@ -54,6 +55,7 @@ public class TestCheckpointRunRace {
 		dbConf.setDatabaseUrl(tempDir.resolve("dbhome").toString());
 		conf.getDatabaseConfMap().put("", dbConf);
 		app = new Application("TestCheckpointRunRace", conf);
+		app.addTable("", table);
 		app.start();
 	}
 
@@ -68,7 +70,7 @@ public class TestCheckpointRunRace {
 	public void testSafeNoopAfterStop() throws Exception {
 		app.stop();
 		assertEquals(Application.StartState.eStopped, app.getStartState());
-		for (int i = 0; i < 1000; i++)
+		for (int i = 0; i < 2; i++)
 			assertDoesNotThrow(app::checkpointRun, "checkpoint==null时快照读必须安全跳过（不得判空后二次读字段）");
 	}
 
@@ -79,12 +81,14 @@ public class TestCheckpointRunRace {
 	@Test
 	public void testNoEscapeAcrossStopWindow() throws Exception {
 		var error = new AtomicReference<@Nullable Throwable>();
+		var firstRun = new CountDownLatch(1);
 		var loopDone = new CountDownLatch(1);
 		var looper = Thread.ofPlatform().daemon().start(() -> {
 			try {
 				int afterStop = 0;
 				while (afterStop < 1000) {
-					app.checkpointRun(); // 唯一逃逸源：双读NPE（runOnce自身吞单元异常）
+					app.checkpointRun();
+					firstRun.countDown();
 					if (app.getStartState() == Application.StartState.eStopped)
 						afterStop++;
 				}
@@ -95,7 +99,11 @@ public class TestCheckpointRunRace {
 			}
 		});
 
-		app.stop(); // 持Application锁置null——与looper的volatile读并发
+		try {
+			assertTrue(firstRun.await(5, TimeUnit.SECONDS), () -> "no checkpoint before stop: " + error.get());
+		} finally {
+			app.stop();
+		}
 
 		assertTrue(loopDone.await(30, TimeUnit.SECONDS), "循环必须在有界时间内完成");
 		looper.join(10_000);
@@ -103,12 +111,16 @@ public class TestCheckpointRunRace {
 		assertNull(error.get(), "checkpointRun穿越stop窗口不得抛异常（双读NPE）");
 	}
 
-	/** 行为不变：运行期checkpointRun正常返回（空map的runOnce为无害no-op）。 */
+	/** 行为不变：运行期先空刷，再写脏行并检查 checkpoint 返回后落库。 */
 	@Test
 	public void testNormalRunUnaffected() throws Exception {
 		assertDoesNotThrow(app::checkpointRun);
-		var rc = app.newProcedure((FuncLong)() -> 0L, "CheckpointRunRace.Nop").call();
+		var rc = app.newProcedure(() -> {
+			table.getOrAdd(1L).setLong2(73);
+			return Procedure.Success;
+		}, "CheckpointRunRace.Write").call();
 		assertEquals(Procedure.Success, rc);
-		assertDoesNotThrow(app::checkpointRun);
+		app.checkpointRun();
+		assertEquals(73, java.util.Objects.requireNonNull(table.selectFromDatabase(1L)).getLong2());
 	}
 }

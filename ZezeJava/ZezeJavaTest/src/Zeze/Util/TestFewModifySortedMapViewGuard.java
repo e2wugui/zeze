@@ -26,22 +26,24 @@ public class TestFewModifySortedMapViewGuard {
 
 		// 各视图的写入口必须 fail-fast（UOE），不得静默腐蚀共享快照。
 		Assertions.assertThrows(UnsupportedOperationException.class,
-				() -> m.subMap("a", "c").put("phantom", 9), "subMap视图put必须拒绝");
+				() -> m.subMap("a", "c").put("bb", 9), "subMap视图put必须拒绝");
 		Assertions.assertThrows(UnsupportedOperationException.class,
 				() -> m.keySet().remove("a"), "keySet视图remove必须拒绝");
+		var iterator = m.entrySet().iterator();
+		iterator.next();
 		Assertions.assertThrows(UnsupportedOperationException.class,
-				() -> m.entrySet().iterator().remove(), "entrySet迭代器remove必须拒绝");
+				iterator::remove, "entrySet迭代器remove必须拒绝");
 		Assertions.assertThrows(UnsupportedOperationException.class,
 				() -> m.values().remove(1), "values视图remove必须拒绝");
 		Assertions.assertThrows(UnsupportedOperationException.class,
-				() -> m.descendingMap().put("phantom", 9), "descendingMap视图put必须拒绝");
+				() -> m.descendingMap().put("bb", 9), "descendingMap视图put必须拒绝");
 		Assertions.assertThrows(UnsupportedOperationException.class,
-				() -> m.snapshot().put("phantom", 9), "snapshot视图put必须拒绝（原有防护）");
+				() -> m.snapshot().put("bb", 9), "snapshot视图put必须拒绝（原有防护）");
 
 		// 权威侧未被腐蚀：幻影条目不存在、后续写重建快照后读侧一致。
-		Assertions.assertNull(m.get("phantom"), "视图写被拒后不得产生幻影条目");
+		Assertions.assertNull(m.get("bb"), "视图写被拒后不得产生幻影条目");
 		m.put("d", 4); // 触发快照重建
-		Assertions.assertNull(m.get("phantom"), "重建后不得出现幻影条目");
+		Assertions.assertNull(m.get("bb"), "重建后不得出现幻影条目");
 		Assertions.assertEquals(4, m.size());
 	}
 

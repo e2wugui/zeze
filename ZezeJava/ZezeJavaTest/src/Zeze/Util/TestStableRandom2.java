@@ -70,8 +70,18 @@ public class TestStableRandom2 {
 	public void testSameSeedDeterministic() {
 		var a = new StableRandom2(S1, S2, S3, S4, S5);
 		var b = new StableRandom2(S1, S2, S3, S4, S5);
-		for (int i = 0; i < 1000; i++)
-			Assertions.assertEquals(a.nextLong(), b.nextLong());
+		// Frozen LFSR258 vectors for the five seeds above, including two later positions.
+		for (int i = 0; i < 1000; i++) {
+			long value = a.nextLong();
+			Assertions.assertEquals(value, b.nextLong());
+			switch (i) {
+			case 0 -> Assertions.assertEquals(0x68cb0f115fe39c9aL, value);
+			case 1 -> Assertions.assertEquals(0x358ddfed335f2091L, value);
+			case 2 -> Assertions.assertEquals(0x4f7e0c3f695e9f18L, value);
+			case 499 -> Assertions.assertEquals(0x08dc28234f783764L, value);
+			case 999 -> Assertions.assertEquals(0x0f1cb623ebacdb83L, value);
+			}
+		}
 	}
 
 	/**

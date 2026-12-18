@@ -159,12 +159,28 @@ public class TestConnectorRestartDuringStopWindow {
 			connector.start();
 			await("retry chain running", 15_000, () -> client.attempts.get() >= 2);
 
-			connector.stop(); // 取消排程+回收在途socket
-			int attemptsAtStop = client.attempts.get();
-			//noinspection BusyWait
-			Thread.sleep(2_500); // 观察窗>2个重试周期（退避1s起）
-			Assertions.assertEquals(attemptsAtStop, client.attempts.get(),
-					"stop后重试链必须终止（attempts不得增长），attempts=" + client.attempts.get());
+			var conn = connector;
+			await("failed connection disposed", 15_000, () -> conn.getSocket() == null);
+			// 取消尚未派发的退避任务没有公开通知，直接观察已排程 Future。
+			var field = Connector.class.getDeclaredField("reconnectTask");
+			field.setAccessible(true);
+			int attemptsAtStop;
+			connector.lock();
+			try {
+				var task = (java.util.concurrent.Future<?>)field.get(connector);
+				Assertions.assertNotNull(task);
+				Assertions.assertFalse(task.isDone());
+				attemptsAtStop = client.attempts.get();
+				connector.stop();
+				Assertions.assertTrue(task.isCancelled());
+				Assertions.assertNull(connector.getSocket());
+				Assertions.assertNull(field.get(connector));
+			} finally {
+				connector.unlock();
+			}
+			Assertions.assertEquals(attemptsAtStop, client.attempts.get());
+			connector.start();
+			await("explicit restart", 15_000, () -> client.attempts.get() > attemptsAtStop);
 		} finally {
 			if (client.release.getCount() > 0)
 				client.release.countDown();

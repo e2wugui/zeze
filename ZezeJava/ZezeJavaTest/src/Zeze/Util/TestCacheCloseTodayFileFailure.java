@@ -5,7 +5,8 @@ import org.jspecify.annotations.Nullable;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
-import java.nio.file.Files;
+import org.junit.jupiter.api.io.TempDir;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.nio.file.Path;
 
 import harness.Fast;
@@ -53,44 +54,47 @@ public class TestCacheCloseTodayFileFailure {
 	}
 
 	@Test
-	public final void testTodayFileCloseFailureStillReleasesDbAndLru() throws Exception {
-		var dir = Files.createTempDirectory("cache_close_today");
+	public final void testTodayFileCloseFailureStillReleasesDbAndLru(@TempDir Path root) throws Exception {
+		var dir = root.resolve("cache");
 		var cache = new Cache(dir.toString(), 4, id -> new Value(), (id, bb) -> new Value());
 		try {
 			Assertions.assertNotNull(cache.get("cache-close-today")); // loader落库+登记当天清单，todayFile建立
 
-			var throwing = new FileOutputStream(Files.createTempFile("cache_close_stream", ".tmp").toFile()) {
+			var lru = field(cache, "lru");
+			var rotate = (TimerFuture<?>)field(lru, "newLruHotTimer");
+			var clean = (TimerFuture<?>)field(lru, "cleanTimer");
+			var file = Cache.class.getDeclaredField("todayFile");
+			file.setAccessible(true);
+			((FileOutputStream)file.get(cache)).close();
+			var attempted = new AtomicBoolean();
+			var throwing = new FileOutputStream(root.resolve("fault.tmp").toFile()) {
 				@Override
 				public void close() throws IOException {
-					throw new IOException("synthetic close failure (FND13 util-01)");
+					super.close();
+					if (attempted.compareAndSet(false, true))
+						throw new IOException("synthetic close failure");
 				}
 			};
-			setTodayFile(cache, throwing);
-
-			// 修复前：IOException 从 close() 冒泡，db/lru 段被整体跳过（本行直接红）。
-			Assertions.assertDoesNotThrow(cache::close);
-			Assertions.assertNull(dbFieldOf(cache), "db必须已释放置null（首段失败不得中断后续释放段）");
+			try (throwing) {
+				file.set(cache, throwing);
+				Assertions.assertDoesNotThrow(cache::close);
+				Assertions.assertTrue(attempted.get(), "close failure was not injected");
+				Assertions.assertNull(field(cache, "db"));
+				Assertions.assertTrue(rotate.isCancelled());
+				Assertions.assertTrue(clean.isCancelled());
+				try (var reopened = org.rocksdb.RocksDB.open(dir.toString())) {
+					Assertions.assertTrue(reopened.isOwningHandle());
+				}
+			}
 		} finally {
-			// 红路径下 db 未被 close() 释放，这里兜底释放，避免 Windows 目录锁残留影响后续用例。
-			var db = dbFieldOf(cache);
-			if (db instanceof AutoCloseable ac)
-				ac.close();
-			Files.walk(dir).map(Path::toString).sorted((a, b) -> b.length() - a.length()).forEach(p -> {
-				//noinspection ResultOfMethodCallIgnored
-				new java.io.File(p).delete();
-			});
+			cache.close();
 		}
 	}
 
-	private static void setTodayFile(Cache cache, FileOutputStream stream) throws Exception {
-		Field field = Cache.class.getDeclaredField("todayFile");
+	// 无公开的关闭状态 API，保留任务和故障流观察点。
+	private static @Nullable Object field(Object instance, String name) throws ReflectiveOperationException {
+		Field field = instance.getClass().getDeclaredField(name);
 		field.setAccessible(true);
-		field.set(cache, stream);
-	}
-
-	private static @Nullable Object dbFieldOf(Cache cache) throws Exception {
-		Field field = Cache.class.getDeclaredField("db");
-		field.setAccessible(true);
-		return field.get(cache);
+		return field.get(instance);
 	}
 }

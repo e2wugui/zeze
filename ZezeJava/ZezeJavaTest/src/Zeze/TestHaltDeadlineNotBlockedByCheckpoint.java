@@ -24,18 +24,23 @@ public class TestHaltDeadlineNotBlockedByCheckpoint {
 	public void blockedBestEffortStillHaltsWithinDeadline() throws Exception {
 		var halted = new AtomicInteger();
 		var release = new CountDownLatch(1);
-		long start = System.currentTimeMillis();
+		var caller = Thread.currentThread();
+		var entered = new CountDownLatch(1);
+		var watchdog = new java.util.concurrent.atomic.AtomicReference<Thread>();
+		long start = System.nanoTime();
 		Application.haltWithDeadline(200, () -> {
-			try {
-				release.await(10, TimeUnit.SECONDS); // 模拟checkpointRun永久阻塞
-			} catch (InterruptedException e) {
-				throw new RuntimeException(e);
-			}
+			entered.countDown();
+			release.await(10, TimeUnit.SECONDS);
 		}, () -> {
+			if (entered.getCount() == 0)
+				watchdog.set(Thread.currentThread());
 			halted.incrementAndGet();
-			release.countDown(); // 终止动作已发生：放行主线程收尾（真实halt下进程已退出）
+			release.countDown();
 		});
-		long elapsed = System.currentTimeMillis() - start;
+		long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+		Assertions.assertNotNull(watchdog.get(), "halt must follow entry into save");
+		Assertions.assertNotSame(caller, watchdog.get(), "blocked caller cannot execute halt");
+		assertTrue(elapsed >= 190, "halt fired before the 200ms deadline: " + elapsed);
 		Assertions.assertEquals(1, halted.get(), "阻塞的尽力保存不得阻止终止（由watchdog按截止执行，且恰一次）");
 		assertTrue(elapsed < 5000, "终止不得被尽力保存显著拖过截止（实测" + elapsed + "ms，截止200ms）");
 	}
@@ -44,10 +49,13 @@ public class TestHaltDeadlineNotBlockedByCheckpoint {
 	@Test
 	public void completedBestEffortHaltsOnMainThreadOnce() throws Exception {
 		var halted = new AtomicInteger();
-		Application.haltWithDeadline(10_000, () -> {
-		}, halted::incrementAndGet);
-		Assertions.assertEquals(1, halted.get(), "尽力保存完成后必须执行终止动作");
-		Thread.sleep(300); // watchdog应已被撤销，不得迟到补枪
+		var caller = Thread.currentThread();
+		var saved = new java.util.concurrent.atomic.AtomicBoolean();
+		Application.haltWithDeadline(10_000, () -> saved.set(true), () -> {
+			Assertions.assertTrue(saved.get());
+			Assertions.assertSame(caller, Thread.currentThread());
+			halted.incrementAndGet();
+		});
 		Assertions.assertEquals(1, halted.get(), "终止动作不得重复执行");
 	}
 }

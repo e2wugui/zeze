@@ -1,6 +1,7 @@
 package Zeze.Net;
 
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import Zeze.Config;
@@ -57,17 +58,21 @@ public class TestRpcTimeoutCancellation {
 	void contextRemovedDuringRegistrationCancelsTimeout() throws Exception {
 		Task.tryInitThreadPool();
 		var service = new Service("TestRpcTimeoutCancellation.Registration");
-		var field = Rpc.class.getDeclaredField("timeoutTask");
-		field.setAccessible(true);
+		int before = Task.getTimeoutManager().size();
 		try {
 			for (int i = 0; i < 100; ++i) {
 				var rpc = new TestRpcTimeoutTimerLeak.TimerRpc();
 				long sid = service.addRpcContext(rpc);
 				rpc.setSessionId(sid);
-				var remover = Thread.ofPlatform().start(() -> service.removeRpcContext(sid, rpc));
+				var removed = new FutureTask<Boolean>(() -> service.removeRpcContext(sid, rpc));
+				var remover = Thread.ofPlatform().start(removed);
 				rpc.schedule(service, sid, 60_000);
 				remover.join(5_000);
-				assertNull(field.get(rpc), "iter " + i + ": consumed context must cancel timeout either way");
+				assertFalse(remover.isAlive(), "iter " + i);
+				assertTrue(removed.get());
+				assertNull(service.getRpcContext(sid));
+				assertEquals(before, Task.getTimeoutManager().size(), "iter " + i + ": timeout retained");
+				assertNull(rpc.getTimeoutTask(), "iter " + i + ": consumed context must cancel timeout either way");
 			}
 		} finally {
 			service.stop();
@@ -80,15 +85,15 @@ public class TestRpcTimeoutCancellation {
 	void contextRemovedBeforeRegistrationCancelsTimeout() throws Exception {
 		Task.tryInitThreadPool();
 		var service = new Service("TestRpcTimeoutCancellation.BeforeRegistration");
-		var field = Rpc.class.getDeclaredField("timeoutTask");
-		field.setAccessible(true);
+		int before = Task.getTimeoutManager().size();
 		try {
 			var rpc = new TestRpcTimeoutTimerLeak.TimerRpc();
 			long sid = service.addRpcContext(rpc);
 			rpc.setSessionId(sid);
 			assertTrue(service.removeRpcContext(sid, rpc));
 			rpc.schedule(service, sid, 60_000);
-			assertNull(field.get(rpc), "consumed context must not retain a timeout");
+			assertEquals(before, Task.getTimeoutManager().size(), "timeout retained");
+			assertNull(rpc.getTimeoutTask(), "consumed context must not retain a timeout");
 		} finally {
 			service.stop();
 		}

@@ -117,16 +117,8 @@ public class TestPipeliningInflightCleanup {
 				Assertions.assertNotSame(first, second);
 
 				// first正常响应；等它上线后补发second——second字节到达即证明first已出队
-				var buf = new java.io.ByteArrayOutputStream();
-				var bytes = new byte[4096];
 				second.close(second.sendPlainText(HttpResponseStatus.OK, "resp-second"));
-				while (!buf.toString(StandardCharsets.ISO_8859_1).contains("resp-second")) {
-					int n = sock.getInputStream().read(bytes);
-					Assertions.assertTrue(n >= 0, "connection closed unexpectedly");
-					buf.write(bytes, 0, n);
-				}
-				Assertions.assertTrue(buf.toString(StandardCharsets.ISO_8859_1).contains("resp-first"),
-						"pipelining order broken: " + buf);
+				assertOrderedResponses(sock);
 
 				var f = first.sendPlainText(HttpResponseStatus.OK, "late"); // 已出队exchange的迟到写
 				Assertions.assertTrue(f.awaitUninterruptibly(3000), "late write future must complete");
@@ -177,22 +169,31 @@ public class TestPipeliningInflightCleanup {
 				var first = (HttpExchange)server.created.toArray()[0];
 				first.close(first.sendPlainText(HttpResponseStatus.OK, "resp-first"));
 
-				var buf = new java.io.ByteArrayOutputStream();
-				var bytes = new byte[4096];
-				long deadline = System.currentTimeMillis() + 10_000;
-				while (!buf.toString(StandardCharsets.ISO_8859_1).contains("resp-second")) {
-					Assertions.assertTrue(System.currentTimeMillis() < deadline, "timeout: " + buf);
-					int n = sock.getInputStream().read(bytes);
-					Assertions.assertTrue(n >= 0, "connection closed unexpectedly");
-					buf.write(bytes, 0, n);
-				}
-				var s = buf.toString(StandardCharsets.ISO_8859_1);
-				Assertions.assertTrue(s.contains("resp-first"), "pipelining order broken: " + s);
-				Assertions.assertFalse(s.contains("late"), "stray bytes must not reach the client: " + s);
+				assertOrderedResponses(sock);
+				sock.setSoTimeout(1000);
+				Assertions.assertThrows(java.net.SocketTimeoutException.class, () -> sock.getInputStream().read());
 			}
 		} finally {
 			server.close();
 			netty.close();
+		}
+	}
+
+	private static void assertOrderedResponses(Socket socket) throws Exception {
+		// 不预读下一段，保留任何多余字节给后续迟写断言。
+		var in = socket.getInputStream();
+		for (var expected : new String[]{"resp-first", "resp-second"}) {
+			var headers = new StringBuilder();
+			while (headers.indexOf("\r\n\r\n") < 0) {
+				int c = in.read();
+				Assertions.assertTrue(c >= 0 && headers.length() < 8192, "响应头缺失或超长");
+				headers.append((char)c);
+			}
+			Assertions.assertTrue(headers.toString().startsWith("HTTP/1.1 200 "));
+			var length = java.util.regex.Pattern.compile("(?im)^Content-Length: *(\\d+)\\r?$").matcher(headers);
+			Assertions.assertTrue(length.find(), "缺少 Content-Length");
+			Assertions.assertEquals(expected.length(), Integer.parseInt(length.group(1)));
+			Assertions.assertArrayEquals(expected.getBytes(StandardCharsets.ISO_8859_1), in.readNBytes(expected.length()));
 		}
 	}
 }

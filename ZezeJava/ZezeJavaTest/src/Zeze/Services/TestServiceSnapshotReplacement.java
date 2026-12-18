@@ -102,7 +102,15 @@ public class TestServiceSnapshotReplacement {
 		var bb = ByteBuffer.Allocate();
 		replacement.encode(bb);
 		result.decode(bb);
-		assertEquals(replacement.map.keySet(), result.map.keySet());
+		assertEquals(java.util.Set.of("new"), result.map.keySet());
+		var current = result.map.get("new");
+		assertNull(current.getInfos(9));
+		var infos = current.getInfos(2);
+		assertNotNull(infos);
+		assertNull(infos.findServiceInfoByIdentity("1"));
+		var service = infos.findServiceInfoByIdentity("2");
+		assertNotNull(service);
+		assertEquals(2, service.getVersion());
 		bb.Reset();
 		new BSubscribeResult().encode(bb);
 		result.decode(bb);

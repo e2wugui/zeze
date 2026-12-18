@@ -9,9 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import harness.Fast;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,17 +24,8 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestAtomicScopedWrite {
-	private Path dir;
-
-	@BeforeEach
-	public void setUp() throws Exception {
-		dir = Files.createTempDirectory("atomic_scoped_test");
-	}
-
-	@AfterEach
-	public void tearDown() throws Exception {
-		deleteRecursively(dir);
-	}
+	@TempDir
+	Path dir;
 
 	/**
 	 * 防线①：写入前缀成功后底层channel被关闭（模拟真实写失败），后续大块write越过
@@ -47,13 +37,11 @@ public class TestAtomicScopedWrite {
 		var target = dir.resolve("defense.bin");
 		Files.writeString(target, "GOOD-OLD");
 
-		var channelField = AtomicOutputFile.class.getDeclaredField("channel");
-		channelField.setAccessible(true);
 		try (var out = new AtomicOutputFile(target)) {
 			var stream = out.outputStream();
 			stream.write("NE".getBytes(java.nio.charset.StandardCharsets.UTF_8)); // 前缀成功（进缓冲）
 			// 真实注入：关掉底层channel，大块write越过缓冲区必然IOException。
-			((java.nio.channels.FileChannel)channelField.get(out)).close();
+			AtomicFileFaults.breakChannel(out);
 			Assertions.assertThrows(ClosedChannelException.class,
 					() -> stream.write(new byte[64 * 1024]), "底层channel已关，write必须失败");
 			var commitFailure = Assertions.assertThrows(IOException.class, out::commit);
@@ -81,11 +69,13 @@ public class TestAtomicScopedWrite {
 	public void testScopedWriterThrowsKeepsOld() throws Exception {
 		var target = dir.resolve("scoped_throw.bin");
 		Files.writeString(target, "GOOD-OLD");
-		Assertions.assertThrows(IllegalStateException.class, () ->
+		var failure = new IllegalStateException("writer body failed mid-way");
+		var thrown = Assertions.assertThrows(IllegalStateException.class, () ->
 				AtomicOutputFile.writeAtomically(target, out -> {
 					out.write("INCOMPLETE".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-					throw new IllegalStateException("writer body failed mid-way");
+					throw failure;
 				}));
+		Assertions.assertSame(failure, thrown);
 		Assertions.assertEquals("GOOD-OLD", Files.readString(target), "writer抛出时不得发布半成品，旧目标保持");
 		assertNoTmpResidue();
 	}
@@ -95,11 +85,13 @@ public class TestAtomicScopedWrite {
 	public void testScopedWriterCheckedThrowKeepsOld() throws Exception {
 		var target = dir.resolve("scoped_io_throw.bin");
 		Files.writeString(target, "GOOD-OLD");
-		Assertions.assertThrows(IOException.class, () ->
+		var failure = new IOException("simulated read-source failure");
+		var thrown = Assertions.assertThrows(IOException.class, () ->
 				AtomicOutputFile.writeAtomically(target, out -> {
 					out.write("PREFIX".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-					throw new IOException("simulated read-source failure");
+					throw failure;
 				}));
+		Assertions.assertSame(failure, thrown);
 		Assertions.assertEquals("GOOD-OLD", Files.readString(target));
 		assertNoTmpResidue();
 	}
@@ -185,14 +177,5 @@ public class TestAtomicScopedWrite {
 			ds.forEach(result::add);
 		}
 		return result;
-	}
-
-	private static void deleteRecursively(Path path) throws IOException {
-		if (!Files.exists(path))
-			return;
-		try (var stream = Files.walk(path)) {
-			for (var p : stream.sorted(java.util.Comparator.reverseOrder()).toList())
-				Files.deleteIfExists(p);
-		}
 	}
 }

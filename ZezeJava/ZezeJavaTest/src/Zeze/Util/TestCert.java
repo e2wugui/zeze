@@ -97,16 +97,17 @@ public class TestCert {
 		var publicKey = getPublicKey(keyStore, alias);
 		var privateKey = getPrivateKey(keyStore, null, alias);
 
-		var signatureFile = tempDir.resolve("signature");
-		if (Files.exists(signatureFile)) {
-			var signature = Files.readAllBytes(signatureFile);
-			var verify = verifySignRsa(publicKey, data, signature);
-			Assertions.assertEquals(RSA_BLOCK_SIZE, signature.length);
-			Assertions.assertTrue(verify);
-		}
+		var signer = java.security.Signature.getInstance("SHA256withRSA");
+		signer.initSign(privateKey);
+		signer.update(data);
+		var signature = signer.sign();
+		Assertions.assertEquals(RSA_BLOCK_SIZE, signature.length);
+		Assertions.assertTrue(verifySignRsa(publicKey, data, signature));
+		var changed = data.clone();
+		changed[0] ^= 1;
+		Assertions.assertFalse(verifySignRsa(publicKey, changed, signature));
 
 		var signature2 = signRsa(privateKey, data);
-		System.out.println("RSA sign.length=" + signature2.length);
 		var verify2 = verifySignRsa(publicKey, data, signature2);
 		Assertions.assertEquals(RSA_BLOCK_SIZE, signature2.length);
 		Assertions.assertTrue(verify2);
@@ -115,10 +116,8 @@ public class TestCert {
 		var aesKeyData = aesKey.getEncoded();
 		var t = System.nanoTime();
 		var aesKeyEnc = encryptRsa(publicKey, aesKeyData);
-		System.out.println("RSA encrypt " + (System.nanoTime() - t) + " ns");
 		t = System.nanoTime();
 		var aesKeyDec = decryptRsa(privateKey, aesKeyEnc);
-		System.out.println("RSA decrypt " + (System.nanoTime() - t) + " ns");
 		Assertions.assertEquals(RSA_BLOCK_SIZE, aesKeyEnc.length);
 		Assertions.assertEquals(AES_KEY_SIZE, aesKeyDec.length);
 		Assertions.assertArrayEquals(aesKeyData, aesKeyDec);
@@ -130,26 +129,12 @@ public class TestCert {
 		Assertions.assertEquals(data.length, dataDec.length);
 		Assertions.assertArrayEquals(data, dataDec);
 
-//		var aesKeyDecWithPadding = decryptRsaNoPadding(privateKey, aesKeyEnc);
-//		System.out.println("d1 = " + BitConverter.toString(aesKeyDecWithPadding));
-//		System.out.println("d0 = " + BitConverter.toString(aesKeyData));
-
-//		Files.write(Path.of("e.data"), dataEnc, StandardOpenOption.CREATE);
-//		Files.write(Path.of("iv"), iv, StandardOpenOption.CREATE);
-//		Files.write(Path.of("ekey"), aesKeyEnc, StandardOpenOption.CREATE);
-
-//		var publicKeyData = ((RSAKey)publicKey).getModulus().toByteArray();
-//		System.out.println("rsa modulus = [" + publicKeyData.length + "] " + BitConverter.toString(publicKeyData));
-
 		t = System.currentTimeMillis();
 		var keyPair = generateRsaKeyPair();
-		System.out.println("generateRsaKeyPair: " + (System.currentTimeMillis() - t) + " ms");
 		var encodedPublicKey = keyPair.getPublic().getEncoded();
-		System.out.println("RSA pubKey.encodeSize=" + encodedPublicKey.length);
 		publicKey = loadRsaPublicKey(encodedPublicKey);
 		Assertions.assertArrayEquals(encodedPublicKey, publicKey.getEncoded());
 		var encodedPrivateKey = keyPair.getPrivate().getEncoded();
-		System.out.println("RSA priKey.encodeSize=" + encodedPrivateKey.length);
 		privateKey = loadRsaPrivateKey(encodedPrivateKey);
 		Assertions.assertArrayEquals(encodedPrivateKey, privateKey.getEncoded());
 		Assertions.assertEquals(((RSAKey)publicKey).getModulus(), ((RSAKey)privateKey).getModulus());
@@ -163,28 +148,18 @@ public class TestCert {
 		var pubKey = loadRsaPublicKeyByPkcs1(pkcs1);
 		Assertions.assertArrayEquals(keyPair.getPublic().getEncoded(), pubKey.getEncoded());
 
-//		saveKeyStore(new FileOutputStream("save.ks"), "123456", "test", keyPair.getPublic(), keyPair.getPrivate(), "test", 365);
-
 		t = System.currentTimeMillis();
 		keyPair = generateEcKeyPair();
-		System.out.println("generateEcKeyPair:  " + (System.currentTimeMillis() - t) + " ms");
 		encodedPublicKey = keyPair.getPublic().getEncoded();
-		System.out.println("EC  pubKey.encodeSize=" + encodedPublicKey.length);
 		publicKey = loadEcPublicKey(encodedPublicKey);
 		Assertions.assertArrayEquals(encodedPublicKey, publicKey.getEncoded());
 		encodedPrivateKey = keyPair.getPrivate().getEncoded();
-		System.out.println("EC  priKey.encodeSize=" + encodedPrivateKey.length);
 		privateKey = loadEcPrivateKey(encodedPrivateKey);
 		Assertions.assertArrayEquals(encodedPrivateKey, privateKey.getEncoded());
 
 		signature2 = signEc(privateKey, data);
-		System.out.println("EC  sign.length=" + signature2.length);
 		verify2 = verifySignEc(publicKey, data, signature2);
 		Assertions.assertTrue(verify2);
-	}
-
-	public static void main(String[] args) throws Exception {
-		for (int i = 0; i < 100; i++)
-			new TestCert().testAll(Files.createTempDirectory("testCert"));
+		Assertions.assertFalse(verifySignEc(publicKey, changed, signature2));
 	}
 }

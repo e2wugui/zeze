@@ -7,7 +7,6 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import Zeze.Config;
 import Zeze.Config.DatabaseConf;
 import Zeze.Config.DbType;
 import Zeze.Serialize.ByteBuffer;
@@ -16,7 +15,6 @@ import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseMongoDb;
 import org.junit.jupiter.api.Assertions;
 
-@SuppressWarnings("CallToPrintStackTrace")
 @NullMarked
 public class TestDatabaseMongoDb {
 	// 固定本机url；服务不在由serverReachable守卫跳过（原个人电脑主机名门已随之退役）
@@ -47,76 +45,45 @@ public class TestDatabaseMongoDb {
 		databaseConf.setDatabaseType(DbType.MongoDb);
 		databaseConf.setDatabaseUrl(DB_URL);
 		databaseConf.setName("mongodb");
-		//databaseConf.setDruidConf(new Config.DruidConf());
-
-		var sqlserver = new DatabaseMongoDb(null, databaseConf);
-		Database.AbstractKVTable table;
-		{
-			Database.Table tableTmp = sqlserver.openTable("test_1", Bean.hash32("test_1"));
-			if (tableTmp instanceof Database.AbstractKVTable)
-				table = (Database.AbstractKVTable)tableTmp;
-			else
-				return;
-		}
-		{
-			try (var trans = sqlserver.beginTransaction()) {
-				{
-					ByteBuffer key = ByteBuffer.Allocate();
-					key.WriteInt(1);
-					table.remove(trans, key);
+		var db = new DatabaseMongoDb(null, databaseConf);
+		try {
+			var name = "test_walk_" + java.util.UUID.randomUUID().toString().replace("-", "");
+			var table = Assertions.assertInstanceOf(Database.AbstractKVTable.class, db.openTable(name, Bean.hash32(name)));
+			try {
+				try (var trans = db.beginTransaction()) {
+					table.remove(trans, integer(1));
+					table.remove(trans, integer(2));
+					trans.commit();
 				}
-				{
-					ByteBuffer key = ByteBuffer.Allocate();
-					key.WriteInt(2);
-					table.remove(trans, key);
+				Assertions.assertEquals(0, table.walk((key, value) -> true));
+				try (var trans = db.beginTransaction()) {
+					table.replace(trans, integer(1), integer(1));
+					table.replace(trans, integer(2), integer(2));
+					trans.commit();
 				}
-				trans.commit();
+				for (int key = 1; key <= 2; key++) {
+					var value = table.find(integer(key));
+					Assertions.assertNotNull(value);
+					Assertions.assertEquals(key, value.ReadInt());
+					Assertions.assertTrue(value.isEmpty());
+				}
+				var rows = new java.util.HashMap<Integer, Integer>();
+				Assertions.assertEquals(2, table.walk((key, value) -> {
+					rows.put(ByteBuffer.Wrap(key).ReadInt(), ByteBuffer.Wrap(value).ReadInt());
+					return true;
+				}));
+				Assertions.assertEquals(java.util.Map.of(1, 1, 2, 2), rows);
+			} finally {
+				table.drop();
 			}
+		} finally {
+			db.close();
 		}
-		Assertions.assertEquals(0, table.walk(TestDatabaseMongoDb::PrintRecord));
-		{
-			try (var trans = sqlserver.beginTransaction()) {
-				{
-					ByteBuffer key = ByteBuffer.Allocate();
-					key.WriteInt(1);
-					ByteBuffer value = ByteBuffer.Allocate();
-					value.WriteInt(1);
-					table.replace(trans, key, value);
-				}
-				{
-					ByteBuffer key = ByteBuffer.Allocate();
-					key.WriteInt(2);
-					ByteBuffer value = ByteBuffer.Allocate();
-					value.WriteInt(2);
-					table.replace(trans, key, value);
-				}
-				trans.commit();
-			}
-		}
-		{
-			ByteBuffer key = ByteBuffer.Allocate();
-			key.WriteInt(1);
-			ByteBuffer value = table.find(key);
-			Assertions.assertNotNull(value);
-			Assertions.assertEquals(1, value.ReadInt());
-			Assertions.assertEquals(value.ReadIndex, value.WriteIndex);
-		}
-		{
-			ByteBuffer key = ByteBuffer.Allocate();
-			key.WriteInt(2);
-			ByteBuffer value = table.find(key);
-			Assertions.assertNotNull(value);
-			Assertions.assertEquals(2, value.ReadInt());
-			Assertions.assertEquals(value.ReadIndex, value.WriteIndex);
-		}
-		Assertions.assertEquals(2, table.walk(TestDatabaseMongoDb::PrintRecord));
-		System.out.println(table.getSizeApproximation());
 	}
 
-	public static boolean PrintRecord(byte[] key, byte[] value) {
-		int ikey = ByteBuffer.Wrap(key).ReadInt();
-		int ivalue = ByteBuffer.Wrap(value).ReadInt();
-		System.out.println(Zeze.Util.Str.format("key={} value={}", ikey, ivalue));
-		return true;
+	private static ByteBuffer integer(int value) {
+		var bb = ByteBuffer.Allocate();
+		bb.WriteInt(value);
+		return bb;
 	}
 }

@@ -4,12 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.Nullable;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.Socket;
-import java.net.SocketTimeoutException;
-import java.nio.charset.StandardCharsets;
 
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpFileUploadHandle;
@@ -55,37 +50,6 @@ public class TestUploadOverDefinedSize413 {
 		requireNonNull(netty).close();
 	}
 
-	private static String sendRawUntilClose(String raw) throws IOException {
-		try (var sock = connectWithRetry()) {
-			sock.setSoTimeout(15000);
-			var os = sock.getOutputStream();
-			os.write(raw.getBytes(StandardCharsets.ISO_8859_1));
-			os.flush();
-			var out = new ByteArrayOutputStream();
-			var buf = new byte[4096];
-			var in = sock.getInputStream();
-			int n;
-			while ((n = in.read(buf)) >= 0)
-				out.write(buf, 0, n);
-			return out.toString(StandardCharsets.ISO_8859_1);
-		}
-	}
-
-	private static Socket connectWithRetry() throws IOException {
-		var target = new InetSocketAddress("127.0.0.1", port);
-		for (int attempt = 1; ; ++attempt) {
-			var sock = new Socket();
-			try {
-				sock.connect(target, 5_000);
-				return sock;
-			} catch (SocketTimeoutException | java.net.ConnectException e) {
-				sock.close();
-				if (attempt >= 3)
-					throw e;
-			}
-		}
-	}
-
 	@Test
 	public void testRawUploadOverDefinedSizeReturns413AndCloses() throws Exception {
 		// 一个8192字节的chunked块（>声明的100字节）：首个onStreamContent即超限
@@ -95,7 +59,7 @@ public class TestUploadOverDefinedSize413 {
 				+ "Content-Type: application/octet-stream\r\n"
 				+ "Content-Range: bytes 0-99/100\r\n" // definedSize=100（parseRange取r[2]）
 				+ "Transfer-Encoding: chunked\r\n\r\n" + chunk;
-		var res = sendRawUntilClose(raw);
+		var res = TestMultipartFailure400.sendRawUntilClose(port, raw);
 		Assertions.assertTrue(res.startsWith("HTTP/1.1 413"), "raw上传超声明大小必须回413并断连: " + res);
 	}
 }

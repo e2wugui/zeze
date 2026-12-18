@@ -94,6 +94,7 @@ public class TestTaskProtocolErrorCallbackFailure {
 	private static ProtocolErrorHandle failingCallback(Protocol<?> expected, AtomicInteger callbacks) {
 		return (protocol, code) -> {
 			assertSame(expected, protocol);
+			assertEquals(Procedure.LogicError, code);
 			callbacks.incrementAndGet();
 			throw new IOException("reply failed");
 		};

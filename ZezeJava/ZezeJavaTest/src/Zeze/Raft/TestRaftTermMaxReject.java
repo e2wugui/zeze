@@ -104,10 +104,12 @@ public class TestRaftTermMaxReject {
 			nextVoteTimeField.setAccessible(true);
 			var sendPreVote = raft.getClass().getDeclaredMethod("sendPreVote");
 			sendPreVote.setAccessible(true);
+			nextVoteTimeField.setLong(raft, 0);
+			var before = System.currentTimeMillis();
 			sendPreVote.invoke(raft); // term达上界，拒绝发起
 
 			var after = nextVoteTimeField.getLong(raft);
-			org.junit.jupiter.api.Assertions.assertTrue(after > System.currentTimeMillis(),
+			org.junit.jupiter.api.Assertions.assertTrue(after > before,
 					"拒绝选举必须推进nextVoteTime节流，实际: " + after);
 		} finally {
 			rocks.close();

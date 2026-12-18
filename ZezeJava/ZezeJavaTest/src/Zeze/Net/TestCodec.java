@@ -49,13 +49,14 @@ public class TestCodec{
 
 	@Test
 	public final void testEncrypt2() {
-		Random rand = new Random();
+		Random rand = new Random(13251);
 
 		byte[] key = {1, 2, 3, 4, 5};
 
 		int[] sizes = new int[1000];
+		int[] boundaries = {0, 1, 15, 16, 17, 127, 128, 8191, 8192, 8193, 10239};
 		for (int i = 0; i < sizes.length; ++i) {
-			sizes[i] = rand.nextInt(10 * 1024);
+			sizes[i] = i < boundaries.length ? boundaries[i] : rand.nextInt(10 * 1024);
 		}
 		for (int size : sizes) {
 			byte[] buffer = new byte[size];
@@ -71,16 +72,17 @@ public class TestCodec{
 			de.update(encrypt.getBuffer().Bytes, encrypt.getBuffer().ReadIndex, encrypt.getBuffer().size());
 			de.flush();
 
-			Assertions.assertEquals(ByteBuffer.Wrap(buffer), decrypt.getBuffer());
+			Assertions.assertEquals(ByteBuffer.Wrap(buffer), decrypt.getBuffer(), "size=" + size);
 		}
 	}
 
 	@Test
 	public final void testCompress() {
-		Random rand = new Random();
+		Random rand = new Random(14261);
 		int[] sizes = new int[1000];
+		int[] boundaries = {0, 1, 15, 16, 17, 127, 128, 8191, 8192, 8193, 10239};
 		for (int i = 0; i < sizes.length; ++i) {
-			sizes[i] = rand.nextInt(10 * 1024);
+			sizes[i] = i < boundaries.length ? boundaries[i] : rand.nextInt(10 * 1024);
 		}
 		for (int size : sizes) {
 			BufferCodec bufcp = new BufferCodec();
@@ -94,7 +96,7 @@ public class TestCodec{
 			Decompress dp = new Decompress(bufdp);
 			dp.update(bufcp.getBuffer().Bytes, bufcp.getBuffer().ReadIndex, bufcp.getBuffer().size());
 			dp.flush();
-			Assertions.assertEquals(ByteBuffer.Wrap(buffer), bufdp.getBuffer());
+			Assertions.assertEquals(ByteBuffer.Wrap(buffer), bufdp.getBuffer(), "size=" + size);
 		}
 	}
 
@@ -218,7 +220,7 @@ public class TestCodec{
 
 	@Test
 	public final void testMppcZstdRoundTrip() {
-		var rand = new Random();
+		var rand = new Random(15271);
 		int[] sizes = {1, 100, 127, 128, 300, 64 * 1024};
 		for (int size : sizes) {
 			var data = new byte[size];

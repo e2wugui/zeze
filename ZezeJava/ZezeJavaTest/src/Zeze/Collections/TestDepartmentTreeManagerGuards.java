@@ -120,19 +120,12 @@ public class TestDepartmentTreeManagerGuards {
 			});
 
 			// getOrAddManager(不存在部门)：抛带语义IAE而非裸NPE
-			var caught = new Throwable[1];
 			run(app, "getOrAddManager.missing", () -> {
-				try {
-					tree.getOrAddManager(MissingDepartmentId, "acc1");
-				} catch (Throwable e) {
-					caught[0] = e;
-				}
+				var ex = Assertions.assertThrows(IllegalArgumentException.class,
+						() -> tree.getOrAddManager(MissingDepartmentId, "acc1"));
+				Assertions.assertTrue(ex.getMessage().contains(Long.toString(MissingDepartmentId)));
 				return 0L;
 			});
-			Assertions.assertTrue(caught[0] instanceof IllegalArgumentException,
-					"getOrAddManager对缺失部门必须抛IllegalArgumentException，实际: " + caught[0]);
-			Assertions.assertTrue(caught[0].getMessage().contains("not found"),
-					"异常消息必须带语义，实际: " + caught[0].getMessage());
 
 			// deleteManager(不存在部门)：返回null（删除幂等，不抛）
 			run(app, "deleteManager.missing", () -> {
@@ -146,7 +139,8 @@ public class TestDepartmentTreeManagerGuards {
 			run(app, "createDepartment", () -> tree.createDepartment(0, "d1", 100, out));
 			var departmentId = out.value;
 			run(app, "getOrAddManager.ok", () -> {
-				Assertions.assertNotNull(tree.getOrAddManager(departmentId, "acc1"));
+				var manager = requireNonNull(tree.getOrAddManager(departmentId, "acc1"));
+				Assertions.assertSame(manager, tree.getOrAddManager(departmentId, "acc1"));
 				return 0L;
 			});
 			run(app, "deleteManager.ok", () -> {

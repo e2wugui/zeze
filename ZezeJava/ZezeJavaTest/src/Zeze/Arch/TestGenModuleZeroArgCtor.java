@@ -81,6 +81,6 @@ public class TestGenModuleZeroArgCtor {
 		var modules = GenModule.instance.createRedirectModules(appBase, new Class<?>[]{moduleClass});
 		Assertions.assertEquals(1, modules.length);
 		Assertions.assertNotNull(modules[0], "仅0参构造器的模块必须可实例化（arch-01）");
-		Assertions.assertEquals(MODULE_CLASS, modules[0].getClass().getName());
+		Assertions.assertSame(moduleClass, modules[0].getClass(), "must instantiate the supplied class");
 	}
 }

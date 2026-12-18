@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /** 实际生成和恢复RocksDB快照，验证跨节点及旧版表名的请求去重；不启动网络服务。 */
 @Fast
@@ -53,14 +54,18 @@ public class TestRaftSnapshotRequestDedup {
 	}
 
 	private Changes applyUniqueEntry(Rocks rocks) throws Exception {
+		return applyUniqueEntry(rocks, clientId, rpcResult, 10);
+	}
+
+	private Changes applyUniqueEntry(Rocks rocks, String client, Binary result, int first) throws Exception {
 		var table = requireNonNull(rocks.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);
-		RaftHeadlessSupport.seedStorage(table, 1, 10, 20);
-		var changes = RaftHeadlessSupport.captureUniqueChanges(rocks, table, clientId, rpcResult);
+		RaftHeadlessSupport.seedStorage(table, 1, first, 20);
+		var changes = RaftHeadlessSupport.captureUniqueChanges(rocks, table, client, result);
 		var seq = requireNonNull(rocks.getRaft()).getLogSequence();
 		seq.saveLog(new RaftLog(1, 1, changes));
 		seq.tryApply(seq.readLog(1), 1); // 解码后的follower路径也必须持久化终态。
 		assertEquals(1, seq.getLastApplied());
-		assertApplied(rocks, RaftHeadlessSupport.newRetriedRpc(changes, clientId), rpcResult);
+		assertApplied(rocks, RaftHeadlessSupport.newRetriedRpc(changes, client), result);
 		return changes;
 	}
 
@@ -87,10 +92,17 @@ public class TestRaftSnapshotRequestDedup {
 		try (var source = newRocks(SOURCE_ID, dbHome.resolve("source"));
 			 var target = newRocks(SOURCE_ID + 1, dbHome.resolve("target"))) {
 			var changes = applyUniqueEntry(source);
-			applyUniqueEntry(target); // 接收节点原有终态也会被物理restore替换。
+			var old = applyUniqueEntry(target, "old.client", new Binary(new byte[]{9}), 99);
+			var seq = requireNonNull(target.getRaft()).getLogSequence();
+			assertSame(UniqueRequestState.NOT_FOUND,
+					seq.tryGetRequestState(RaftHeadlessSupport.newRetriedRpc(changes, clientId)));
+			var before = requireNonNull(target.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);
+			assertEquals(List.of(99, 20, 30), RaftHeadlessSupport.readStorage(before, 1));
 			assertTrue(source.snapshot(dbHome.resolve("snapshot.zip").toString()).success);
 			target.loadSnapshot(requireNonNull(source.getRaft()).getLogSequence().getCommittedSnapshotFile());
 			assertApplied(target, RaftHeadlessSupport.newRetriedRpc(changes, clientId), rpcResult);
+			assertSame(UniqueRequestState.NOT_FOUND,
+					seq.tryGetRequestState(RaftHeadlessSupport.newRetriedRpc(old, "old.client")));
 			var table = requireNonNull(target.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);
 			assertEquals(List.of(10, 20, 30), RaftHeadlessSupport.readStorage(table, 1));
 			assertEquals(1, requireNonNull(target.readAppliedWatermark()).index());

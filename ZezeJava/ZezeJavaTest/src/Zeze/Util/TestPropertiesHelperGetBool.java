@@ -17,6 +17,7 @@ public class TestPropertiesHelperGetBool {
 	@Test
 	public void testGetBool() {
 		var key = "Zeze.Util.TestPropertiesHelperGetBool.flag";
+		var previous = System.clearProperty(key);
 		try {
 			// 未设置 / 空 / 空白 → 默认值
 			Assertions.assertTrue(PropertiesHelper.getBool(key, true));
@@ -35,7 +36,10 @@ public class TestPropertiesHelperGetBool {
 			for (var bad : new String[]{"yes", "on", "0", "1", "true1", "fals"})
 				checkInvalid(key, bad);
 		} finally {
-			System.clearProperty(key);
+			if (previous == null)
+				System.clearProperty(key);
+			else
+				System.setProperty(key, previous);
 		}
 	}
 

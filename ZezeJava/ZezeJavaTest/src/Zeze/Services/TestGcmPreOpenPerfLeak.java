@@ -23,8 +23,6 @@ import Zeze.Util.Task;
  */
 @Fast
 public class TestGcmPreOpenPerfLeak {
-	private static final int PORT_SYNC = 19741; // @Fast固定端口独占
-	private static final int PORT_ASYNC = 19742;
 
 	@Test
 	public final void testSyncPreOpenFailureNoPerfLeak() throws Exception {
@@ -32,8 +30,9 @@ public class TestGcmPreOpenPerfLeak {
 		var ctor = GlobalCacheManagerServer.class.getDeclaredConstructor(); // 单例类，私有构造
 		ctor.setAccessible(true);
 		var gcm = ctor.newInstance();
-		Assertions.assertThrows(NumberFormatException.class, () -> gcm.start(null, PORT_SYNC, badConfig()));
-		Assertions.assertNull(perfOf(gcm), "pre-open失败不得泄漏perf定时器（修复前非null，本用例红）");
+		var invalid = badConfig();
+		Assertions.assertThrows(NumberFormatException.class, () -> gcm.start(null, 0, invalid));
+		Assertions.assertNull(perfOf(gcm), "pre-open失败后不得保留perf实例");
 		Assertions.assertFalse(openOf(gcm), "pre-open失败后open仍为false");
 	}
 
@@ -41,8 +40,9 @@ public class TestGcmPreOpenPerfLeak {
 	public final void testAsyncPreOpenFailureNoPerfLeak() throws Exception {
 		Task.tryInitThreadPool();
 		var gcm = new GlobalCacheManagerAsyncServer();
-		Assertions.assertThrows(NumberFormatException.class, () -> gcm.start(null, PORT_ASYNC, badConfig()));
-		Assertions.assertNull(perfOf(gcm), "pre-open失败不得泄漏perf定时器（修复前非null，本用例红）");
+		var invalid = badConfig();
+		Assertions.assertThrows(NumberFormatException.class, () -> gcm.start(null, 0, invalid));
+		Assertions.assertNull(perfOf(gcm), "pre-open失败后不得保留perf实例");
 		Assertions.assertFalse(openOf(gcm), "pre-open失败后open仍为false");
 	}
 

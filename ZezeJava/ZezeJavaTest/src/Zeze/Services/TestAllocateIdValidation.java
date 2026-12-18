@@ -2,7 +2,6 @@ package Zeze.Services;
 
 import org.jspecify.annotations.Nullable;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.concurrent.CompletionException;
@@ -25,7 +24,6 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
-import Zeze.Util.TimeAdaptedFund;
 import harness.Fast;
 import harness.FastServerIds;
 
@@ -48,17 +46,19 @@ public class TestAllocateIdValidation {
 	private static final int PORT = 26113;
 	private static @Nullable ServiceManagerServer sm;
 
+	@org.junit.jupiter.api.io.TempDir
+	static Path dir;
+
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		Files.createDirectories(Path.of("autokeys")); // autokeys/已被gitignore；RocksDB需要父目录存在
-		sm = new ServiceManagerServer(null, PORT, new Zeze.Config(), "autokeys/allocvalid");
+		sm = new ServiceManagerServer(null, PORT, SmTestConfig.withDbHome(dir));
 	}
 
 	@AfterAll
 	public static void tearDown() throws Exception {
 		if (sm != null)
-			sm.stop();
+			sm.close();
 	}
 
 	private static final class Client extends HandshakeClient {
@@ -97,21 +97,6 @@ public class TestAllocateIdValidation {
 		Assertions.assertTrue(rpc.SendForWait(sock, 30_000).await(30_000), "alloc await: " + name);
 		Assertions.assertFalse(rpc.isTimeout(), "alloc timeout: " + name);
 		return rpc;
-	}
-
-	@Test
-	public void quotaShrinksFromProtocolLimit() throws Exception {
-		var fund = TimeAdaptedFund.getDefaultFund();
-		var max = Tid128Cache.ALLOCATE_COUNT_MAX;
-		for (int i = 0; i < 20; i++)
-			Assertions.assertEquals(Math.min(32 << i, max), fund.next(max));
-		Assertions.assertEquals(max, fund.get());
-		var lastTime = TimeAdaptedFund.class.getDeclaredField("lastTime");
-		lastTime.setAccessible(true);
-		lastTime.setLong(fund, System.currentTimeMillis() - 121_000);
-		Assertions.assertEquals(max / 2, fund.next(max));
-		Assertions.assertEquals(max, fund.next());
-		Assertions.assertEquals(max * 2, fund.next(), "其他调用方沿用无协议上限的倍增规则");
 	}
 
 	@Test

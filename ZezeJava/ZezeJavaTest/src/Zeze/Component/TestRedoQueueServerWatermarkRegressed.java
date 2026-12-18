@@ -83,6 +83,7 @@ public class TestRedoQueueServerWatermarkRegressed {
 			// 服务端状态回退后对任务3（prevTaskId=2）的拒答：ErrorRequestId携带服务端进度0。
 			var rpc = new RunTask();
 			rpc.Argument.setTaskId(3);
+			rpc.setResultCode(Procedure.ErrorRequestId);
 			rpc.Result.setTaskId(0);
 			field("pending").set(queue, rpc);
 
@@ -110,14 +111,18 @@ public class TestRedoQueueServerWatermarkRegressed {
 			assertNull(field("pending").get(queue));
 
 			// 停摆是稳态：重复回退应答同样零副作用。
+			rpc.setResultCode(Procedure.Success); // 成功应答也必须校验服务端水位。
 			field("pending").set(queue, rpc);
+			failing = new FailingRocks(original);
 			nativeField.set(db, failing);
 			try {
 				assertEquals(0L, callback.invoke(queue, rpc));
 			} finally {
 				nativeField.set(db, original);
+				failing.releaseBorrowedHandle();
 			}
 			assertEquals(2L, field("lastDoneTaskId").getLong(queue));
+			verifyRestart(queue, 2L);
 		} finally {
 			queue.stop();
 		}
@@ -163,15 +168,29 @@ public class TestRedoQueueServerWatermarkRegressed {
 
 			var fatalLogged = appender.events.stream()
 					.anyMatch(e -> e.getLevel() == Level.FATAL
-							&& e.getMessage().getFormattedMessage().contains("server watermark out of range"));
+							&& e.getMessage().getFormattedMessage().contains("server watermark out of range")
+							&& e.getMessage().getFormattedMessage().contains(queue.getName()));
 			assertTrue(fatalLogged, "服务端水位超前时必须输出 FATAL 日志");
 			assertEquals(0L, field("lastDoneTaskId").getLong(queue), "超前水位不得推进本地 lastDoneTaskId");
 			assertEquals(1L, field("lastTaskId").getLong(queue), "本地 lastTaskId 应保持不变");
 			assertNotNull(taskRow(queue, 1L), "服务端未执行过的本地任务 taskId=1 不得被误删");
 			assertNull(field("retryTask").get(queue), "停摆不得安排重试驱动");
 			assertNull(field("pending").get(queue));
+			verifyRestart(queue, 0L);
 		} finally {
 			queue.stop();
+		}
+	}
+
+	private static void verifyRestart(RedoQueue queue, long expected) throws Exception {
+		queue.stop();
+		var fresh = new RedoQueue(queue.getName(), new Config());
+		try {
+			fresh.start();
+			assertEquals(expected, field("lastDoneTaskId").getLong(fresh));
+			assertNotNull(taskRow(fresh, expected + 1));
+		} finally {
+			fresh.stop();
 		}
 	}
 

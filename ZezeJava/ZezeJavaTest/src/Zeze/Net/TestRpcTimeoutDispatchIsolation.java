@@ -149,17 +149,16 @@ public class TestRpcTimeoutDispatchIsolation {
 
 			// 5. 异步 Send(responseHandle) 实际超时派发入口线程（内联型 Service 如 GlobalClient 直接执行在 CriticalPool）
 			var asyncRpc = new SilentRpc();
-			var asyncDone = new CountDownLatch(1);
+			var asyncDone = new java.util.concurrent.CompletableFuture<Long>();
 			var dispatchThread = new AtomicReference<@Nullable String>();
 			client.lastDispatchThread = dispatchThread;
 			Assertions.assertTrue(asyncRpc.Send(socket, r -> {
-				Assertions.assertTrue(r.isTimeout());
-				Assertions.assertEquals(Procedure.Timeout, r.getResultCode());
-				asyncDone.countDown();
+				asyncDone.complete(r.getResultCode());
 				return 0;
 			}, 200));
 
-			Assertions.assertTrue(asyncDone.await(5, TimeUnit.SECONDS), "异步 Rpc 超时回调必须在 5s 内执行");
+			Assertions.assertEquals(Procedure.Timeout, asyncDone.get(5, TimeUnit.SECONDS));
+			Assertions.assertTrue(asyncRpc.isTimeout());
 			Assertions.assertNotNull(dispatchThread.get());
 			Assertions.assertTrue(dispatchThread.get().startsWith("ZezeCriticalPool-"),
 					"异步 Rpc 超时派发入口应执行在 ZezeCriticalPool，实际=" + dispatchThread.get());

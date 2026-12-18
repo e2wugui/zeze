@@ -4,7 +4,6 @@ import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -58,10 +57,15 @@ public class TestRocksBatchReturnAfterClose {
 			});
 			try {
 				assertTrue(drainReached.await(3, TimeUnit.SECONDS));
-				var close = executor.submit(database::close);
+				var close = new java.util.concurrent.FutureTask<Void>(database::close, null);
+				var closer = Thread.ofPlatform().daemon().start(close);
 				try {
-					assertThrows(TimeoutException.class, () -> close.get(100, TimeUnit.MILLISECONDS),
-							"整库关闭必须等待锁外列族排空及native销毁结束");
+					long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+					while ((!database.isClosing() || closer.getState() != Thread.State.TIMED_WAITING)
+							&& !close.isDone() && System.nanoTime() < deadline)
+						TimeUnit.MILLISECONDS.sleep(1);
+					assertTrue(database.isClosing() && System.nanoTime() < deadline, "close must enter the drain loop");
+					assertFalse(close.isDone(), "整库关闭必须等待锁外列族排空及native销毁结束");
 					assertFalse(database.isClosed());
 				} finally {
 					releaseDrain.countDown();

@@ -45,9 +45,15 @@ import harness.Fast;
  */
 @Fast
 public class TestTid128CacheFutureSelfHeal {
-	private static final String globalName = "UnitTest.S2.Tid128CacheFutureSelfHeal";
+	private String globalName;
+
+	@org.junit.jupiter.api.BeforeEach
+	void selectName(org.junit.jupiter.api.TestInfo info) {
+		globalName = "UnitTest.S2." + info.getTestMethod().orElseThrow().getName();
+	}
 	private static @Nullable Id128UdpServer server;
 	private static @Nullable TestAgent agent;
+	private static int requestedCount;
 
 	@BeforeAll
 	public static void setUp() throws Exception {
@@ -55,7 +61,13 @@ public class TestTid128CacheFutureSelfHeal {
 		server.start();
 		agent = new TestAgent();
 		agent.setTid128UdpClient(new Id128UdpClient(agent, "127.0.0.1", server.getLocalPort(),
-				new AtomicLong()::incrementAndGet)); // 不调用start()：工作线程不启动，future保持pending。
+				new AtomicLong()::incrementAndGet) {
+			@Override
+			public FutureNode allocateFuture(String name, int count) {
+				requestedCount = count;
+				return super.allocateFuture(name, count);
+			}
+		}); // 不调用start()：工作线程不启动，future保持pending。
 	}
 
 	@AfterAll
@@ -103,10 +115,12 @@ public class TestTid128CacheFutureSelfHeal {
 	@Test
 	public void testNormalCompletedLastFutureStillAdaptive() {
 		var f1 = requireNonNull(agent).allocateTid128CacheFuture(globalName, 0);
+		Assertions.assertEquals(Tid128Cache.ALLOCATE_COUNT_MIN, requestedCount);
 		Assertions.assertTrue(f1.setResult(new Tid128Cache(globalName, agent, new Id128(0, 0), Tid128Cache.ALLOCATE_COUNT_MAX)));
 
 		// 正常完成的last future走原自适应档位路径，不受毒化检测影响。
 		var f2 = Assertions.assertDoesNotThrow(() -> requireNonNull(agent).allocateTid128CacheFuture(globalName, 0));
+		Assertions.assertEquals(Tid128Cache.ALLOCATE_COUNT_MAX / 2, requestedCount, "未消耗的上一段应减半");
 		Assertions.assertNotSame(f1, f2);
 		Assertions.assertSame(f2, agent.getLastTid128CacheFuture(globalName));
 	}

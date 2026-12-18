@@ -19,86 +19,84 @@ public class TestMemorySize {
 
 	@Test
 	public void testMemorySize() throws Exception {
-		Assertions.assertEquals(0, requireNonNull(App.Instance.demo_Module1).tMemorySize().getCacheSize());
-		requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			requireNonNull(App.Instance.demo_Module1).tMemorySize().insert(1L, new Bean1());
-			return 0;
-		}, "Insert").call();
-		Assertions.assertEquals(1, App.Instance.demo_Module1.tMemorySize().getCacheSize());
-		requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			requireNonNull(App.Instance.demo_Module1).tMemorySize().insert(2L, new Bean1());
-			return 0;
-		}, "Insert").call();
-		Assertions.assertEquals(2, App.Instance.demo_Module1.tMemorySize().getCacheSize());
-		requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			requireNonNull(App.Instance.demo_Module1).tMemorySize().remove(2L);
-			return 0;
-		}, "Insert").call();
-		Assertions.assertEquals(1, App.Instance.demo_Module1.tMemorySize().getCacheSize());
-		requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			requireNonNull(App.Instance.demo_Module1).tMemorySize().remove(1L);
-			return 0;
-		}, "Insert").call();
-		Assertions.assertEquals(0, requireNonNull(App.Instance.demo_Module1).tMemorySize().getCacheSize());
-	}
-
-	@Test
-	public void testMemoryRollback() {
-		Assertions.assertEquals(0, requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			requireNonNull(App.Instance.demo_Module1).tMemorySize().remove(9L);
-			return 0;
-		}, "testMemoryRollback1").call());
-
-		var oldSize = requireNonNull(App.Instance.demo_Module1).tMemorySize().getCacheSize();
-		Assertions.assertEquals(1, App.Instance.Zeze.newProcedure(() -> {
-			requireNonNull(App.Instance.demo_Module1).tMemorySize().getOrAdd(9L);
-			return 1;
-		}, "testMemoryRollback2").call());
-		var newSize = App.Instance.demo_Module1.tMemorySize().getCacheSize();
-		Assertions.assertEquals(oldSize, newSize);
+		var table = requireNonNull(App.Instance.demo_Module1).tMemorySize();
+		var app = requireNonNull(App.Instance.Zeze);
+		Assertions.assertEquals(0, table.getCacheSize());
+		for (long key : new long[]{1, 2}) {
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.insert(key, new Bean1());
+				return Procedure.Success;
+			}, "Insert_" + key).call());
+			Assertions.assertEquals(key, table.getCacheSize());
+		}
+		for (long key : new long[]{2, 1}) {
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.remove(key);
+				return Procedure.Success;
+			}, "Remove_" + key).call());
+			Assertions.assertEquals(key - 1, table.getCacheSize());
+		}
 	}
 
 	@Test
 	public void testMemoryCache() {
-		Assertions.assertEquals(0, requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			requireNonNull(App.Instance.demo_Module1).tMemorySize().remove(8L);
+		var table = requireNonNull(App.Instance.demo_Module1).tMemorySize();
+		var app = requireNonNull(App.Instance.Zeze);
+		Assertions.assertEquals(0, app.newProcedure(() -> {
+			table.remove(9L);
+			return 0;
+		}, "clearColdKey").call());
+
+		var oldSize = table.getCacheSize();
+		Assertions.assertEquals(1, app.newProcedure(() -> {
+			table.getOrAdd(9L);
+			return 1;
+		}, "rollbackWithoutPreRead").call());
+		var newSize = table.getCacheSize();
+		Assertions.assertEquals(oldSize, newSize);
+
+		Assertions.assertEquals(0, app.newProcedure(() -> {
+			table.remove(8L);
 			return 0;
 		}, "testMemoryCache").call());
 
-		var oldSize = requireNonNull(App.Instance.demo_Module1).tMemorySize().getCacheSize();
+		oldSize = table.getCacheSize();
 		for (int i = 0; i < 0x40; i++) {
 			int j = i;
 			int r = i & 1;
-			Assertions.assertEquals(r, App.Instance.Zeze.newProcedure(() -> {
+			boolean mutate = (i & 8) != 0;
+			boolean readAgain = (i & 16) != 0;
+			boolean remove = (i & 32) != 0;
+			Assertions.assertEquals(r, app.newProcedure(() -> {
 				if (r == 1) {
 					Bean1 v = null;
 					switch ((j >> 1) & 3) {
 					case 0:
-						v = requireNonNull(App.Instance.demo_Module1).tMemorySize().get(8L);
+						v = table.get(8L);
 						break;
 					case 1:
-						v = requireNonNull(App.Instance.demo_Module1).tMemorySize().getOrAdd(8L);
+						v = table.getOrAdd(8L);
 						break;
 					case 2:
 						v = new Bean1(11);
-						requireNonNull(App.Instance.demo_Module1).tMemorySize().tryAdd(8L, v);
+						table.tryAdd(8L, v);
 						break;
 					case 3:
 						v = new Bean1(22);
-						requireNonNull(App.Instance.demo_Module1).tMemorySize().put(8L, v);
+						table.put(8L, v);
 						break;
 					}
-					if (v != null && ((j >> 3) & 1) == 1)
+					if (v != null && mutate)
 						v.setV1(123);
 				} else
-					requireNonNull(App.Instance.demo_Module1).tMemorySize().get(8L);
-				if (((j >> 4) & 1) == 1)
-					requireNonNull(App.Instance.demo_Module1).tMemorySize().get(8L);
-				if (((j >> 5) & 1) == 1)
-					App.Instance.demo_Module1.tMemorySize().remove(8L);
+					table.get(8L);
+				if (readAgain)
+					table.get(8L);
+				if (remove)
+					table.remove(8L);
 				return r;
 			}, "testMemoryCache" + i).call());
-			Assertions.assertEquals(oldSize, App.Instance.demo_Module1.tMemorySize().getCacheSize());
+			Assertions.assertEquals(oldSize, table.getCacheSize(), "case=" + i);
 		}
 	}
 }

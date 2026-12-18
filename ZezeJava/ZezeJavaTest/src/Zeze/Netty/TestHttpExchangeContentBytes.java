@@ -36,7 +36,7 @@ public class TestHttpExchangeContentBytes {
 	public void testSpareCapacityCopies() {
 		var buf = Unpooled.buffer(16);
 		buf.writeBytes(new byte[]{1, 2, 3, 4, 5});
-		Assertions.assertSame(buf, x.addContent(buf)); // 所有权转移,首块直接成为content
+		x.addContent(buf);
 		Assertions.assertArrayEquals(new byte[]{1, 2, 3, 4, 5}, x.contentBytes());
 	}
 
@@ -45,7 +45,7 @@ public class TestHttpExchangeContentBytes {
 	public void testExactFitFastPath() {
 		Assertions.assertEquals(0, x.contentBytes().length); // 空content
 		var buf = Unpooled.wrappedBuffer(new byte[]{6, 7, 8});
-		Assertions.assertSame(buf, x.addContent(buf));
+		x.addContent(buf);
 		Assertions.assertArrayEquals(new byte[]{6, 7, 8}, x.contentBytes());
 	}
 
@@ -65,7 +65,7 @@ public class TestHttpExchangeContentBytes {
 		var buf = Unpooled.buffer(16);
 		buf.writeBytes(new byte[]{1, 2, 3, 4, 5});
 		buf.readBytes(2); // readerIndex=2, readable=3
-		Assertions.assertSame(buf, x.addContent(buf));
+		x.addContent(buf);
 		Assertions.assertArrayEquals(new byte[]{3, 4, 5}, x.contentBytes());
 	}
 

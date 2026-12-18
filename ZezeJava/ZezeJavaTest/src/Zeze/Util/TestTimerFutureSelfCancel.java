@@ -1,15 +1,9 @@
 package Zeze.Util;
 
-import static java.util.Objects.requireNonNull;
-
-import org.jspecify.annotations.Nullable;
-
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -33,29 +27,27 @@ public class TestTimerFutureSelfCancel {
 		Task.tryInitThreadPool();
 	}
 
-	@AfterAll
-	public static void tearDown() {
-		// 池由fast套件共享，不在此关闭
-	}
-
 	@Test
 	@Timeout(30)
 	public void testSelfCancelReturnsAndStopsRounds() throws Exception {
-		var ref = new AtomicReference<@Nullable TimerFuture<Long>>();
+		var ref = new CompletableFuture<TimerFuture<Long>>();
 		var runs = new AtomicInteger();
-		var bodyReturned = new CountDownLatch(1);
+		var bodyReturned = new CompletableFuture<Boolean>();
 		var future = TaskSpec.ofAction(() -> {
-					runs.incrementAndGet();
-					Assertions.assertTrue(requireNonNull(ref.get()).cancel(false), "首轮自调cancel必须成功");
-					bodyReturned.countDown(); // cancel返回后body正常走完（挂死由@Timeout打红）
+					try {
+						runs.incrementAndGet();
+						bodyReturned.complete(ref.get(5, TimeUnit.SECONDS).cancel(false));
+					} catch (Throwable failure) {
+						bodyReturned.completeExceptionally(failure);
+					}
 				}).name("UnitTest.TimerFuture.selfCancel")
 				.schedulePeriodNow(100, 100);
-		ref.set(future);
+		ref.complete(future);
 		try {
-			Assertions.assertTrue(bodyReturned.await(5, TimeUnit.SECONDS), "首轮body必须在5s内完成");
-			var frozen = runs.get();
+			Assertions.assertTrue(bodyReturned.get(5, TimeUnit.SECONDS), "首轮自调cancel必须成功");
+			Assertions.assertTrue(future.isCancelled());
 			Thread.sleep(400); // 100ms周期下若未取消将多跑约3轮
-			Assertions.assertEquals(frozen, runs.get(), "自cancel后不得再触发新一轮");
+			Assertions.assertEquals(1, runs.get(), "自cancel后不得再触发新一轮");
 		} finally {
 			future.cancel(false);
 		}

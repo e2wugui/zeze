@@ -76,6 +76,7 @@ public class TestQueueBrokenChainDiagnosis {
 		zeze.start();
 		var appender = new CapturingAppender("queue_broken_head");
 		var log = (Logger)LogManager.getLogger(Queue.class);
+		appender.start();
 		log.addAppender(appender);
 		try {
 			var module = zeze.getQueueModule();
@@ -102,15 +103,14 @@ public class TestQueueBrokenChainDiagnosis {
 				return 0L;
 			});
 
-			var msgs = appender.messages;
-			Assertions.assertTrue(msgs.stream().anyMatch(m -> m.contains("queue poll: broken chain")
-					&& m.contains("queue.brokenChain.q1")), "poll必须记断链error");
-			Assertions.assertTrue(msgs.stream().anyMatch(m -> m.contains("queue peek: broken chain")), "peek必须记断链error");
-			Assertions.assertTrue(msgs.stream().anyMatch(m -> m.contains("queue pollNode: broken chain")
-					&& m.contains("count=2")), "pollNode日志必须带count");
-			Assertions.assertTrue(msgs.stream().anyMatch(m -> m.contains("queue peekNode: broken chain")), "peekNode必须记断链error");
+			for (String operation : List.of("poll", "peek", "pollNode", "peekNode")) {
+				Assertions.assertTrue(appender.messages.stream().anyMatch(m -> m.contains(operation + ":")
+						&& m.contains("queue.brokenChain.q1") && m.contains("count=2") && m.contains("headKey=")),
+						operation + " missing diagnostics: " + appender.messages);
+			}
 		} finally {
 			log.removeAppender(appender);
+			appender.stop();
 			zeze.stop();
 		}
 	}
@@ -123,6 +123,7 @@ public class TestQueueBrokenChainDiagnosis {
 		zeze.start();
 		var appender = new CapturingAppender("queue_broken_tail");
 		var log = (Logger)LogManager.getLogger(Queue.class);
+		appender.start();
 		log.addAppender(appender);
 		try {
 			var module = zeze.getQueueModule();
@@ -143,15 +144,16 @@ public class TestQueueBrokenChainDiagnosis {
 				queue.add(new EmptyBean()); // 活链存在+尾断：另立新尾前必须告警
 				return 0L;
 			});
-			Assertions.assertTrue(appender.messages.stream().anyMatch(m -> m.contains("queue add: broken tail")
+			Assertions.assertTrue(appender.messages.stream().anyMatch(m -> m.contains("add:") && m.contains("tailKey=")
 					&& m.contains("queue.brokenChain.q2")), "真断尾的add必须记error告警");
 		} finally {
 			log.removeAppender(appender);
+			appender.stop();
 			zeze.stop();
 		}
 	}
 
-	/** 护栏：排空残尾（poll故意不清TailNodeKey）后首add是设计常态，不得误报。 */
+	/** 护栏：排空后后首add是设计常态，不得误报。 */
 	@Test
 	public void testDrainedResidualTailNoFalseAlarm() throws Exception {
 		Task.tryInitThreadPool();
@@ -159,6 +161,7 @@ public class TestQueueBrokenChainDiagnosis {
 		zeze.start();
 		var appender = new CapturingAppender("queue_broken_drained");
 		var log = (Logger)LogManager.getLogger(Queue.class);
+		appender.start();
 		log.addAppender(appender);
 		try {
 			var module = zeze.getQueueModule();
@@ -170,12 +173,11 @@ public class TestQueueBrokenChainDiagnosis {
 				Assertions.assertNotNull(queue.peek(), "重建后必须可读");
 				return 0L;
 			});
-			Assertions.assertTrue(appender.messages.stream().noneMatch(m -> m.contains("broken tail")),
-					"排空残尾（head==0）不得误报断尾");
-			Assertions.assertTrue(appender.messages.stream().noneMatch(m -> m.contains("broken chain")),
-					"正常路径不得误报断链");
+			Assertions.assertTrue(appender.messages.stream().noneMatch(m -> m.contains("queue.brokenChain.q3")),
+					"正常重建不得记录此队列错误");
 		} finally {
 			log.removeAppender(appender);
+			appender.stop();
 			zeze.stop();
 		}
 	}

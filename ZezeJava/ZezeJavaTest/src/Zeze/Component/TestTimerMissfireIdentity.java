@@ -43,6 +43,7 @@ public class TestTimerMissfireIdentity {
 		var key = "TimerMissfireIdentity-" + app.getConfig().getServerId();
 		var entered = new CountDownLatch(1);
 		var release = new CountDownLatch(1);
+		var released = new java.util.concurrent.CompletableFuture<Boolean>();
 		var drained = new CountDownLatch(1);
 		try {
 			app.start();
@@ -66,7 +67,7 @@ public class TestTimerMissfireIdentity {
 			timer.stop();
 			TaskSpec.ofAction(() -> {
 				entered.countDown();
-				assertTrue(release.await(20, TimeUnit.SECONDS));
+				released.complete(release.await(20, TimeUnit.SECONDS));
 			}).executeOneByOne(key);
 			assertTrue(entered.await(10, TimeUnit.SECONDS));
 			timer.start();
@@ -88,6 +89,7 @@ public class TestTimerMissfireIdentity {
 			TaskSpec.ofAction(drained::countDown).executeOneByOne(key);
 			release.countDown();
 			assertTrue(drained.await(10, TimeUnit.SECONDS));
+			assertTrue(released.get(1, TimeUnit.SECONDS), "排队期间阻塞任务提前超时");
 			assertEquals(0, fired.get(), "旧装载动作必须保留旧serial并被现有身份检查拒绝");
 		} finally {
 			release.countDown();

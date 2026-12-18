@@ -16,6 +16,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Fast
 @Isolated
 public class TestOnlineTimerNamedReplacement {
+	private static final AtomicInteger replacementCalls = new AtomicInteger();
 	private static final AtomicInteger OldCalls = new AtomicInteger();
 	private static volatile @Nullable CountDownLatch replacementFired;
 
@@ -29,7 +30,10 @@ public class TestOnlineTimerNamedReplacement {
 	public static class ReplacementHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			Transaction.whileCommit(requireNonNull(replacementFired)::countDown);
+			Transaction.whileCommit(() -> {
+				replacementCalls.incrementAndGet();
+				requireNonNull(replacementFired).countDown();
+			});
 		}
 	}
 
@@ -45,6 +49,7 @@ public class TestOnlineTimerNamedReplacement {
 
 	private static void assertReplacementFires(boolean cron) throws Exception {
 		OldCalls.set(0);
+		replacementCalls.set(0);
 		replacementFired = new CountDownLatch(1);
 		try (var env = new TimerTestEnv("TestOnlineTimerNamedReplacement", true);
 			 var queue = new TimerTestEnv.QueueBlock("online-replacement-" + env.app.getConfig().getServerId())) {
@@ -65,7 +70,7 @@ public class TestOnlineTimerNamedReplacement {
 				Assertions.assertTrue(roleTimer.scheduleOnlineNamed(roleId, timerId, original, OldHandle.class, null));
 				return 0L;
 			});
-			TimerTestEnv.awaitDispatch(env.timer.timerFutures.get(timerId));
+			queue.awaitDispatch(env.timer.timerFutures.get(timerId));
 
 			env.transaction(() -> {
 				Assertions.assertTrue(roleTimer.cancelOnline(timerId, roleId));
@@ -73,11 +78,15 @@ public class TestOnlineTimerNamedReplacement {
 						TimerSpec.ofDelay(2_000).times(1).oneByOneKey(queue.key), ReplacementHandle.class, null));
 				return 0L;
 			});
+			var replacementFuture = requireNonNull(env.timer.timerFutures.get(timerId));
 			queue.drain();
+			Assertions.assertFalse(replacementFuture.isDone(), "replacement must still be pending after old fire");
 
-			Assertions.assertEquals(0, OldCalls.get(), "canceled registration must not consume the replacement");
 			Assertions.assertTrue(requireNonNull(replacementFired).await(5, TimeUnit.SECONDS),
 					"recreated online timer must execute its own handle");
+			queue.drain();
+			Assertions.assertEquals(1, replacementCalls.get());
+			Assertions.assertEquals(0, OldCalls.get());
 		}
 	}
 }

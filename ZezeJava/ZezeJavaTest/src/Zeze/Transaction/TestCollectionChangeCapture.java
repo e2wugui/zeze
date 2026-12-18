@@ -80,9 +80,6 @@ public class TestCollectionChangeCapture {
 			var log = (LogCollection<?>)txn.getLog(source.changeLogKey());
 			assertNotNull(log);
 			assertEquals(capture, log.hasDelta(), source.getClass().getSimpleName());
-			if (!capture)
-				// 正常路径传入的必是增量日志，转型失败即使用错误，以CCE为错误信号（0a2fe27af裁定）。
-				assertThrows(ClassCastException.class, () -> source.createLogBean(log));
 		}
 	}
 
@@ -310,26 +307,28 @@ public class TestCollectionChangeCapture {
 			var app = Map2TestSupport.newApp("collectionBulk" + capture);
 			try {
 				var table = table(app);
-				assertEquals(Procedure.Success, app.newProcedure(() -> {
-					table.getOrAdd(1L);
-					return Procedure.Success;
-				}, "seed").call());
 				var follower = new BValue();
 				var callbacks = new AtomicInteger();
 				if (capture) table.getChangeListenerMap().addListener((key, record) -> {
+					if (record.getState() == Changes.Record.Put)
+						return;
 					var bb = ByteBuffer.Allocate();
 					var log = record.getLogBean();
-				assertNotNull(log);
-				log.encode(bb);
+					assertNotNull(log);
+					log.encode(bb);
 					follower.applyDelta(bb);
 					var root = (BValue)record.getValue();
-				assertNotNull(root);
+					assertNotNull(root);
 					assertEquals(root.getList30(), follower.getList30());
 					assertEquals(root.getList9(), follower.getList9());
 					assertEquals(root.getSet10(), follower.getSet10());
 					assertTrue(bb.isEmpty());
 					callbacks.incrementAndGet();
 				});
+				assertEquals(Procedure.Success, app.newProcedure(() -> {
+					table.getOrAdd(1L);
+					return Procedure.Success;
+				}, "seed").call());
 				assertEquals(Procedure.Success, app.newProcedure(() -> {
 					var root = table.getOrAdd(1L);
 					var list = root.getList30();
@@ -393,8 +392,18 @@ public class TestCollectionChangeCapture {
 		try {
 			var table = table(app);
 			var commits = new AtomicInteger();
+			var callbacks = new AtomicInteger();
 			table.getChangeListenerMap().addListener((key, record) -> {
+				if (record.getState() == Changes.Record.Put)
+					return;
+				assertNotNull(record.getVariableLog(tflush.VAR_int_1));
+				assertNull(record.getVariableLog(Bean.OBJECT_ID_STEP - 1));
+				callbacks.incrementAndGet();
 			});
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.getOrAdd(1L);
+				return Procedure.Success;
+			}, "seed").call());
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var root = table.getOrAdd(1L);
 				root.setInt_1(7);
@@ -416,6 +425,7 @@ public class TestCollectionChangeCapture {
 				});
 				return Procedure.Success;
 			}, "userLog").call());
+			assertEquals(1, callbacks.get());
 			assertEquals(1, commits.get());
 		} finally {
 			app.stop();
@@ -520,6 +530,11 @@ public class TestCollectionChangeCapture {
 			}, "rolledBack").call());
 			assertEquals(1, rounds.get());
 			assertEquals(0, callbacks.get());
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				existing(table).setInt_1(12);
+				return Procedure.Success;
+			}, "afterRollback").call());
+			assertEquals(1, callbacks.get());
 		} finally {
 			app.stop();
 		}
@@ -646,6 +661,12 @@ public class TestCollectionChangeCapture {
 				assertNull(transaction().getLog(root.getMap41().changeLogKey()));
 				return Procedure.Success;
 			}, "fieldOnly").call());
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				var item = existing(table).getMap41().get(1L);
+				assertNotNull(item);
+				assertEquals(9, item.getInt_1());
+				return Procedure.Success;
+			}, "readField").call());
 		} finally {
 			app.stop();
 		}

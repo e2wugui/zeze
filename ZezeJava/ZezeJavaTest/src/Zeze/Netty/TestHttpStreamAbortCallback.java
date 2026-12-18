@@ -183,6 +183,7 @@ public class TestHttpStreamAbortCallback {
 			Assertions.assertEquals(0, abortCount.get());
 			Assertions.assertEquals(Boolean.FALSE, endSawAborted.get());
 			Assertions.assertEquals(1, releasedInEnd.get());
+			endCount.set(0);
 
 			// 2. 413 超限中止：仅调用 onAbortStream（isStreamAborted==true），不调用 onEndStream
 			beganLatch.set(new CountDownLatch(1));
@@ -192,7 +193,7 @@ public class TestHttpStreamAbortCallback {
 					"POST /stream HTTP/1.1\r\nHost: a\r\nContent-Length: 2048\r\n\r\n" + overBody);
 			Assertions.assertTrue(res413.startsWith("HTTP/1.1 413"), res413);
 			Assertions.assertTrue(doneLatch.get().await(10, TimeUnit.SECONDS));
-			Assertions.assertEquals(1, endCount.get(), "413中止不得再次调用onEndStream");
+			Assertions.assertEquals(0, endCount.get(), "413中止不得再次调用onEndStream");
 			Assertions.assertEquals(1, abortCount.get(), "413中止须调用一次onAbortStream");
 			Assertions.assertEquals(Boolean.TRUE, abortSawAborted.get());
 			Assertions.assertEquals(Boolean.TRUE, abortSawRequest.get(), "onAbortStream执行期间request不得提前释放");
@@ -200,6 +201,8 @@ public class TestHttpStreamAbortCallback {
 			var abortedEx = requireNonNull(lastExchange.get());
 			await("request released after abort callback", 10_000, () -> abortedEx.request() == null);
 
+			abortCount.set(0);
+			releasedInAbort.set(0);
 			// 3. 客户端中途断连中止：仅调用 onAbortStream，不调用 onEndStream
 			beganLatch.set(new CountDownLatch(1));
 			doneLatch.set(new CountDownLatch(1));
@@ -212,10 +215,12 @@ public class TestHttpStreamAbortCallback {
 				Assertions.assertTrue(beganLatch.get().await(10, TimeUnit.SECONDS));
 			}
 			Assertions.assertTrue(doneLatch.get().await(10, TimeUnit.SECONDS));
-			Assertions.assertEquals(1, endCount.get(), "断连中止不得调用onEndStream");
-			Assertions.assertEquals(2, abortCount.get(), "断连中止须调用一次onAbortStream");
-			Assertions.assertEquals(2, releasedInAbort.get());
+			Assertions.assertEquals(0, endCount.get(), "断连中止不得调用onEndStream");
+			Assertions.assertEquals(1, abortCount.get(), "断连中止须调用一次onAbortStream");
+			Assertions.assertEquals(1, releasedInAbort.get());
 
+			abortCount.set(0);
+			releasedInAbort.set(0);
 			// 4. 畸形 chunk 解码失败（400）：仅调用 onAbortStream，不调用 onEndStream
 			beganLatch.set(new CountDownLatch(1));
 			doneLatch.set(new CountDownLatch(1));
@@ -223,9 +228,9 @@ public class TestHttpStreamAbortCallback {
 					"POST /stream HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\nZZZ\r\n");
 			Assertions.assertTrue(res400.startsWith("HTTP/1.1 400"), res400);
 			Assertions.assertTrue(doneLatch.get().await(10, TimeUnit.SECONDS));
-			Assertions.assertEquals(1, endCount.get(), "畸形chunk中止不得调用onEndStream");
-			Assertions.assertEquals(3, abortCount.get(), "畸形chunk中止须调用一次onAbortStream");
-			Assertions.assertEquals(3, releasedInAbort.get());
+			Assertions.assertEquals(0, endCount.get(), "畸形chunk中止不得调用onEndStream");
+			Assertions.assertEquals(1, abortCount.get(), "畸形chunk中止须调用一次onAbortStream");
+			Assertions.assertEquals(1, releasedInAbort.get());
 			Assertions.assertEquals(4, beginCount.get());
 		} finally {
 			server.close();

@@ -89,9 +89,9 @@ public class TestServerNonRaftRpcProtocol {
 	// 注册期守卫：非IRaftRpc且不在白名单的注册被拒（拦在启动期）。
 	@Test
 	public void testRegisterGuardRejectsNonRaftRpc() {
-		var e = assertThrows(IllegalArgumentException.class, () -> server.AddFactoryHandle(fakeTypeId, proxyFh()),
+		assertThrows(IllegalArgumentException.class, () -> server.AddFactoryHandle(fakeTypeId, proxyFh()),
 				"非IRaftRpc注册必须被拒");
-		assertTrue(e.getMessage().contains("IRaftRpc"), "报错必须指名约束，实际: " + e.getMessage());
+		org.junit.jupiter.api.Assertions.assertNull(server.getFactorys().get(fakeTypeId));
 	}
 
 	// 白名单放行：内部Raft协议（LeaderIs，非IRaftRpc）与IRaftRpc族（GetLeader）注册正常。
@@ -119,8 +119,16 @@ public class TestServerNonRaftRpcProtocol {
 		stateField.set(raft, Raft.RaftState.Leader);
 
 		var fh = proxyFh();
-		server.getFactorys().put(fakeTypeId, fh); // 绕过守卫模拟误注册存量
-		assertDoesNotThrow(() -> server.dispatchProtocol(new ProxyRequest(), fh),
-				"Leader态非IRaftRpc不得抛CCE杀连接（原实现裸强转）");
+		var handled = new java.util.concurrent.LinkedBlockingQueue<ProxyRequest>();
+		fh.Handle = request -> {
+			handled.add(request);
+			return 0L;
+		};
+		server.getFactorys().put(fakeTypeId, fh);
+		for (int i = 0; i < 2; ++i) {
+			var request = new ProxyRequest();
+			server.dispatchProtocol(request, fh);
+			org.junit.jupiter.api.Assertions.assertSame(request, handled.poll(5, java.util.concurrent.TimeUnit.SECONDS));
+		}
 	}
 }

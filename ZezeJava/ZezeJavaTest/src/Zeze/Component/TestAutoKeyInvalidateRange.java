@@ -2,6 +2,9 @@ package Zeze.Component;
 
 import harness.FastServerIds;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
@@ -123,31 +126,31 @@ public class TestAutoKeyInvalidateRange {
 	}
 
 	// 契约压力验证：任何在setSeed成功返回之后发起的nextId()，结果必须不小于该次水位。
-	// clock内的tick单调递增；floor为“已完成抬水位”的门槛makeId(watermark+1)。发号线程在发起
-	// 调用前于clock内快照(tick,floor)，只有t0晚于某次抬水位完成时刻的调用才受其约束检查。
+	// 发号前快照已完成的水位。每轮必须四个线程都在新水位下成功发号。
 	@Test
 	public void test5_concurrentRaiseNoStaleId() throws Exception {
 		var autoKey = app.getAutoKey("test5");
 		autoKey.nextId(); // 建立内存号段
-		final var clock = new Object();
-		final var tick = new long[1];
-		final var floor = new long[1]; // 0=尚无已完成的水位
+		record Round(long floor, CountDownLatch seen) {}
+		var current = new AtomicReference<Round>();
 		var stop = new AtomicBoolean(false);
 		var failures = new ConcurrentLinkedQueue<String>();
 		var threads = new Thread[4];
 		for (int i = 0; i < threads.length; i++) {
 			threads[i] = new Thread(() -> {
 				try {
+					Round previous = null;
 					while (!stop.get()) {
-						long floorId;
-						synchronized (clock) {
-							++tick[0];
-							floorId = floor[0];
-						}
+						var round = current.get();
+						var floorId = round != null ? round.floor() : 0L;
 						var id = autoKey.nextId();
 						if (floorId > 0 && id < floorId) {
 							failures.add("nextId取到旧段号: id=" + id + " < 水位门槛" + floorId);
 							return;
+						}
+						if (round != previous) {
+							round.seen().countDown();
+							previous = round;
 						}
 					}
 				} catch (Throwable e) {
@@ -159,22 +162,29 @@ public class TestAutoKeyInvalidateRange {
 		// 抬水位步长要小：每次setSeed成功会失效号段，压测线程随即走慢路径重批段，
 		// 自适应批大小(fund)会倍增，水位被“抬升+重批”快速推高；并设保护上限远离编码预算
 		var raiseLimit = maxSeedFor(app.getConfig().getServerId()) - 1_000_000_000L;
-		for (int i = 0; i < 20 && failures.isEmpty(); i++) {
-			long w = autoKey.getSeed() + 1_000_000L;
-			while (w <= raiseLimit && !autoKey.setSeed(w))
-				w = autoKey.getSeed() + 1_000_000L;
-			if (w > raiseLimit)
-				break;
-			synchronized (clock) {
-				++tick[0];
-				floor[0] = makeId(w + 1);
+		try {
+			for (int i = 0; i < 20 && failures.isEmpty(); i++) {
+				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				long w = autoKey.getSeed() + 1_000_000L;
+				while (w <= raiseLimit && !autoKey.setSeed(w)) {
+					Assertions.assertTrue(System.nanoTime() - deadline < 0, "水位抬升超时");
+					w = autoKey.getSeed() + 1_000_000L;
+				}
+				if (w > raiseLimit)
+					break;
+				var round = new Round(makeId(w + 1), new CountDownLatch(threads.length));
+				current.set(round);
+				Assertions.assertTrue(round.seen().await(10, TimeUnit.SECONDS),
+						() -> "发号未覆盖水位 " + round.floor() + ": " + failures);
 			}
-			//noinspection BusyWait
-			Thread.sleep(2);
+			Assertions.assertNotNull(current.get(), "至少成功抬升一次水位");
+		} finally {
+			stop.set(true);
+			for (var t : threads)
+				t.join(10_000);
+			for (var t : threads)
+				Assertions.assertFalse(t.isAlive(), t.getName());
 		}
-		stop.set(true);
-		for (var t : threads)
-			t.join(10_000);
 		Assertions.assertTrue(failures.isEmpty(), () -> "契约被打破: " + String.join("; ", failures));
 	}
 

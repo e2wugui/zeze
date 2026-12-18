@@ -26,24 +26,27 @@ public final class TestJsonExpOverflow {
 	@Test
 	public void testIntNextFieldKept() throws ReflectiveOperationException {
 		// 修复前：j 被 pos 漂移吞掉，结果 j=0
-		B b = Json.parse("{\"i\":1e-9999999999,\"j\":2}", B.class);
-		assertNotNull(b);
+		B b = new B();
+		b.i = 7;
+		assertSame(b, Json.parse("{\"i\":1e-9999999999,\"j\":2}", b));
 		assertEquals(0, b.i);
 		assertEquals(2, b.j);
 	}
 
 	@Test
 	public void testLongNextFieldKept() throws ReflectiveOperationException {
-		B b = Json.parse("{\"l\":1e-9999999999,\"m\":7}", B.class);
-		assertNotNull(b);
+		B b = new B();
+		b.l = 7;
+		assertSame(b, Json.parse("{\"l\":1e-9999999999,\"m\":7}", b));
 		assertEquals(0L, b.l);
 		assertEquals(7L, b.m);
 	}
 
 	@Test
 	public void testDoubleNextFieldKept() throws ReflectiveOperationException {
-		B b = Json.parse("{\"d\":1e-9999999999,\"e\":2.5}", B.class);
-		assertNotNull(b);
+		B b = new B();
+		b.d = 7;
+		assertSame(b, Json.parse("{\"d\":1e-9999999999,\"e\":2.5}", b));
 		assertEquals(0.0, b.d);
 		assertEquals(2.5, b.e);
 	}

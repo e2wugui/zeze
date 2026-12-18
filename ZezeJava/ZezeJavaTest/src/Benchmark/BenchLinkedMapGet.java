@@ -5,11 +5,13 @@ import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.BMyBean;
 import Zeze.Util.Benchmark;
-import Zeze.Util.Random;
+import java.util.SplittableRandom;
+import java.util.concurrent.FutureTask;
 import demo.App;
 import harness.Bench;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assertions;
 
 /**
  * LinkedMap.get 吞吐 A/B 基准。
@@ -33,7 +35,7 @@ public class BenchLinkedMapGet {
 	}
 
 	private void fill() throws Exception {
-		App.Instance.getZeze().newProcedure(() -> {
+		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 			var map = Objects.requireNonNull(App.Instance.LinkedMapModule).open("benchGet", BMyBean.class);
 			map.clear();
 			for (int i = 0; i < EntryCount; i++) {
@@ -42,21 +44,21 @@ public class BenchLinkedMapGet {
 				map.put(String.valueOf(i), bean);
 			}
 			return 0;
-		}, "bench.fill").call();
+		}, "bench.fill").call());
 	}
 
-	private void doGet(int ops, AtomicInteger counter) {
+	private void doGet(int ops, AtomicInteger counter, int seed) {
 		var map = Objects.requireNonNull(App.Instance.LinkedMapModule).open("benchGet", BMyBean.class);
-		var random = Random.getInstance();
+		var random = new SplittableRandom(seed);
 		for (int i = 0; i < ops; i++) {
 			var key = String.valueOf(random.nextInt(EntryCount));
 			try {
-				App.Instance.getZeze().newProcedure(() -> {
+				Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 					if (null == map.get(key))
 						throw new IllegalStateException("benchGet missing " + key);
-					counter.incrementAndGet();
 					return 0;
-				}, "bench.get").call();
+				}, "bench.get").call());
+				counter.incrementAndGet();
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
@@ -70,20 +72,25 @@ public class BenchLinkedMapGet {
 		// 单线程
 		var counter = new AtomicInteger();
 		var b1 = new Benchmark();
-		doGet(SingleThreadOps, counter);
+		doGet(SingleThreadOps, counter, 0);
+		Assertions.assertEquals(SingleThreadOps, counter.get());
 		b1.report("LinkedMapGet_SingleThread", counter.get());
 
 		// 多线程
 		fill();
 		counter.set(0);
-		var threads = new ArrayList<Thread>();
-		for (int i = 0; i < MultiThreadCount; i++)
-			threads.add(new Thread(() -> doGet(MultiThreadOpsPerThread, counter)));
+		var tasks = new ArrayList<FutureTask<Void>>();
+		for (int i = 0; i < MultiThreadCount; i++) {
+			int seed = i;
+			tasks.add(new FutureTask<>(() -> doGet(MultiThreadOpsPerThread, counter, seed), null));
+		}
 		var b8 = new Benchmark();
-		for (var t : threads)
-			t.start();
-		for (var t : threads)
-			t.join();
+		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(MultiThreadCount)) {
+			tasks.forEach(pool::execute);
+			for (var task : tasks)
+				task.get(240, java.util.concurrent.TimeUnit.SECONDS);
+		}
+		Assertions.assertEquals(MultiThreadCount * MultiThreadOpsPerThread, counter.get());
 		b8.report("LinkedMapGet_MultiThread8", counter.get());
 	}
 }

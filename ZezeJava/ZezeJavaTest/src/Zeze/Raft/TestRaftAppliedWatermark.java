@@ -61,6 +61,62 @@ public class TestRaftAppliedWatermark {
 		LogSequence.deleteDirectory(new File(dbHome)); // best-effort
 	}
 
+	@Test
+	public void failedApplyLeavesDataWatermarkAndStubUnchanged() throws Exception {
+		byte[] key;
+		byte[] before;
+		byte[] requestKey;
+		String tableName;
+		try (var rocks = new Rocks(raftName, RocksMode.Pessimism,
+				RaftHeadlessSupport.newRaftConfig(SERVER_ID, dbHome), new Config())) {
+			rocks.registerTableTemplate(templateName, Integer.class, BListBean.class);
+			var table = requireNonNull(rocks.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);
+			RaftHeadlessSupport.seedStorage(table, 1, 10, 20);
+			tableName = table.getName();
+			var encoded = Zeze.Serialize.ByteBuffer.Allocate();
+			table.encodeKey(encoded, 1);
+			key = encoded.Copy();
+			before = requireNonNull(table.getRocksTable().get(key));
+			var changes = RaftHeadlessSupport.captureUniqueChanges(rocks, table, clientId,
+					new Zeze.Net.Binary(new byte[]{1, 2}));
+			var retry = RaftHeadlessSupport.newRetriedRpc(changes, clientId);
+			var unique = Zeze.Serialize.ByteBuffer.Allocate();
+			retry.getUnique().encode(unique);
+			requestKey = unique.Copy();
+			var seq = requireNonNull(rocks.getRaft()).getLogSequence();
+			var log = new RaftLog(1, 1, changes);
+			log.setLeaderCallback((entry, success) -> { });
+			seq.saveLog(log);
+			RaftHeadlessSupport.leaderAppendLogsOf(seq).put(1L, log);
+			var options = Rocks.class.getDeclaredField("writeOptions");
+			options.setAccessible(true);
+			var normal = options.get(rocks);
+			// Only the state-machine batch sees this invalid combination. Leave shared options untouched.
+			try (var invalid = new org.rocksdb.WriteOptions().setSync(true).setDisableWAL(true)) {
+				options.set(rocks, invalid);
+				try {
+					Assertions.assertThrows(Rocks.FlushException.class, () -> seq.tryApply(log, 1));
+				} finally {
+					options.set(rocks, normal);
+				}
+			}
+			assertEquals(0, seq.getLastApplied());
+			assertNull(rocks.readAppliedWatermark());
+			assertNull(rocks.getUniqueAppliedStub(retry));
+			assertEquals(List.of(10, 20), RaftHeadlessSupport.readStorage(table, 1));
+		}
+		// Read the physical store before any recovery could mask a partial commit.
+		try (var db = new Zeze.Util.RocksDatabase(Path.of(dbHome, "statemachine").toString())) {
+			Assertions.assertArrayEquals(before, requireNonNull(db.getTableMap().get(tableName)).get(key));
+			assertNull(requireNonNull(db.getTableMap().get("Zeze.Raft.RocksRaft.AppliedWatermark")).get(new byte[]{0}));
+			var stubs = db.getTableMap().entrySet().stream()
+					.filter(e -> e.getKey().startsWith("Zeze.Raft.RocksRaft.UniqueApplied.unique.")).toList();
+			assertFalse(stubs.isEmpty(), "failure did not reach unique stub batch construction");
+			for (var stub : stubs)
+				assertNull(stub.getValue().get(requestKey));
+		}
+	}
+
 	/** apply成功=数据+终态存根+水位同批落盘；水位即快照fence；重试同请求命中终态存根。 */
 	@Test
 	public void testApplyCommitsWatermarkAndStubAtomically() throws Exception {

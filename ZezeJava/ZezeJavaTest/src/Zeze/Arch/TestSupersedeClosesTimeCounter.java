@@ -44,8 +44,17 @@ public class TestSupersedeClosesTimeCounter {
 		pds = new ProviderDirectService("supersede_pds", app);
 	}
 
+	private final java.util.List<ProviderSession> sessions = new java.util.ArrayList<>();
+
+	private ProviderSession newSession(int serverId) {
+		var session = pds.newSession(serverId);
+		sessions.add(session);
+		return session;
+	}
+
 	@AfterEach
 	public void tearDown() throws Exception {
+		sessions.forEach(session -> session.timeCounter.close());
 		if (app != null && app.getStartState() != Application.StartState.eStopped)
 			app.stop();
 	}
@@ -53,12 +62,12 @@ public class TestSupersedeClosesTimeCounter {
 	/** 本机合成会话被接管：旧会话的TimeCounter周期任务必须在替换点被取消。 */
 	@Test
 	public void testSupersedeClosesOldSyntheticSessionTimer() {
-		var s1 = pds.newSession(11); // 合成会话：sessionId=0，无连接可踢
+		var s1 = newSession(11); // 合成会话：sessionId=0，无连接可踢
 		pds.setRelativeServiceReady(s1, IP, PORT);
 		Assertions.assertFalse(isCancelled(s1),
 				"测试前提：首次注册的会话TimeCounter周期任务在运行");
 
-		var s2 = pds.newSession(11); // 同loadName接管
+		var s2 = newSession(11); // 同loadName接管
 		pds.setRelativeServiceReady(s2, IP, PORT);
 
 		Assertions.assertSame(s2, pds.providerByLoadName.get(s2.getServerLoadName()),
@@ -71,9 +80,9 @@ public class TestSupersedeClosesTimeCounter {
 	/** 未被替换的会话不受影响；不同loadName的注册不构成supersede。 */
 	@Test
 	public void testIndependentSessionUntouched() {
-		var s1 = pds.newSession(12);
+		var s1 = newSession(12);
 		pds.setRelativeServiceReady(s1, IP, PORT);
-		var s2 = pds.newSession(13); // 不同ip/port：不同loadName
+		var s2 = newSession(13); // 不同ip/port：不同loadName
 		pds.setRelativeServiceReady(s2, IP, PORT + 1);
 
 		Assertions.assertFalse(isCancelled(s1), "不同loadName的注册不构成supersede，不得关闭");
@@ -83,7 +92,7 @@ public class TestSupersedeClosesTimeCounter {
 	/** 重复注册同一会话实例（本机连接多次set）：不构成supersede，不误关自己的timer。 */
 	@Test
 	public void testSameSessionReRegisterUntouched() {
-		var s1 = pds.newSession(14);
+		var s1 = newSession(14);
 		pds.setRelativeServiceReady(s1, IP, PORT);
 		pds.setRelativeServiceReady(s1, IP, PORT); // old == ps：幂等返回
 		Assertions.assertFalse(isCancelled(s1), "同一会话重复setReady不得关闭自己的TimeCounter");

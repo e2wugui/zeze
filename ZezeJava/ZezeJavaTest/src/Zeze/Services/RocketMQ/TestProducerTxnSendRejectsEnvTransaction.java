@@ -39,6 +39,8 @@ public class TestProducerTxnSendRejectsEnvTransaction {
 
 	private Application app;
 	private Producer producer;
+	private final TestProducerPlainSendRejectsEnvTransaction.RecordingProducer client =
+			new TestProducerPlainSendRejectsEnvTransaction.RecordingProducer();
 
 	@BeforeEach
 	public void setUp() throws Exception {
@@ -52,8 +54,9 @@ public class TestProducerTxnSendRejectsEnvTransaction {
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		app = new Application("TestProducerTxnSendRejectsEnvTransaction", conf);
 		// 表注册须在 start 前（demo App 同序）：start 打开表并建立 cache，后注册的表不会打开。
-		// 不 start producer：环境事务防线必须在触网之前拦下调用；负对照止步于 client 未启动的报错。
+		// 不 start producer：环境事务防线必须在触网之前拦下调用；事务外通过记录客户端验证。
 		producer = new Producer(app, "testEnvTxnReject", new ClientConfig());
+		client.install(producer);
 		app.start();
 	}
 
@@ -82,6 +85,8 @@ public class TestProducerTxnSendRejectsEnvTransaction {
 			return 0L; // 捕获后让外层过程正常提交：防线拦在副作用之前，不得污染外层事务
 		}, "TestProducerTxnSendRejectsEnvTransaction").call();
 		assertEquals(0L, rc, "外层过程应正常提交（修复前：调用静默走嵌套 savepoint 路径，本地事务不落盘而 COMMIT 已发给 broker）");
+		assertEquals(0, client.calls);
+		org.junit.jupiter.api.Assertions.assertNull(msg.getTransactionId());
 		var ex = caught.get();
 		assertNotNull(ex, "环境事务内调用必须抛 UnsupportedOperationException");
 		// 报错须自带去处：在事务外发送，或改用非事务消息
@@ -90,26 +95,31 @@ public class TestProducerTxnSendRejectsEnvTransaction {
 		assertTrue(walkAllTSentKeys().isEmpty(), "拦下时不得已写入 tSent（预插行/uniqKey 行）");
 	}
 
-	/** 负对照：事务外线程不被环境事务防线拦截——调用越过桥入口，在 client 侧因 producer 未 start 而报错。 */
+	/** 负对照：事务外线程不被环境事务防线拦截——调用越过桥入口，由记录客户端返回指定结果。 */
 	@Test
 	public void sendOutsideTransactionNotRejectedByEnvGuard() throws Exception {
 		cleanTSent();
 		var msg = new Message("topicEnvTxn", "body".getBytes(StandardCharsets.UTF_8));
-		var ex = assertThrows(Exception.class, () -> producer.sendMessageWithTransaction(msg, () -> 0),
-				"事务外调用应越过环境事务防线（producer 未 start，止步于 client 侧报错）");
-		assertNotEquals(UnsupportedOperationException.class, ex.getClass(),
-				"环境事务防线只拦事务内调用，事务外不应被拦，实际: " + ex);
-		// 越过防线即已执行 tSent 预插（真实落盘过程），清理留给下一个用例的 cleanTSent。
+		try {
+			org.junit.jupiter.api.Assertions.assertSame(client.result, producer.sendMessageWithTransaction(msg, () -> 0));
+			assertEquals(1, client.calls);
+			org.junit.jupiter.api.Assertions.assertSame(msg, client.sent);
+			assertNotNull(client.action);
+			assertNotNull(msg.getTransactionId());
+			assertEquals(java.util.List.of(msg.getTransactionId()), walkAllTSentKeys());
+		} finally {
+			cleanTSent();
+		}
 	}
 
 	private void cleanTSent() throws Exception {
 		var keys = walkAllTSentKeys();
 		if (!keys.isEmpty())
-			app.newProcedure(() -> {
+			assertEquals(0L, app.newProcedure(() -> {
 				for (var key : keys)
 					producer._tSent.remove(key);
 				return 0L;
-			}, "TestProducerTxnSendRejectsEnvTransaction.clean").call();
+			}, "TestProducerTxnSendRejectsEnvTransaction.clean").call());
 	}
 
 	// tSent落memory库仍建storage（walk可用），此处要断言的是缓存内无残留，

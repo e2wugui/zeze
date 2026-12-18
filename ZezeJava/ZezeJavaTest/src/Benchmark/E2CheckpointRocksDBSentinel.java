@@ -5,6 +5,7 @@ import harness.Bench;
 import harness.MacroBench;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assertions;
 import Zeze.Config;
 import Zeze.Transaction.CheckpointFlushMode;
 import demo.App;
@@ -39,7 +40,14 @@ public class E2CheckpointRocksDBSentinel {
 				dirtyRecords(++round[0]);
 				long begin = System.nanoTime();
 				App.Instance.getZeze().checkpointRun();
-				return (System.nanoTime() - begin) / 1e9;
+				double elapsed = (System.nanoTime() - begin) / 1e9;
+				var table = Objects.requireNonNull(App.Instance.demo_Module1).getTable1();
+				for (long key : new long[]{0, Records / 2, Records - 1}) {
+					var stored = table.selectFromDatabase(key);
+					Assertions.assertNotNull(stored, "missing key=" + key);
+					Assertions.assertEquals(key + round[0], stored.getLong2(), "key=" + key);
+				}
+				return elapsed;
 			});
 		} finally {
 			//App.Instance.Stop();
@@ -50,10 +58,10 @@ public class E2CheckpointRocksDBSentinel {
 		for (long k = 0; k < Records; ++k) {
 			final long key = k;
 			final long value = key + roundNo;
-			App.Instance.getZeze().newProcedure(() -> {
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key).setLong2(value);
 				return 0L;
-			}, "dirty").call();
+			}, "dirty").call());
 		}
 	}
 }

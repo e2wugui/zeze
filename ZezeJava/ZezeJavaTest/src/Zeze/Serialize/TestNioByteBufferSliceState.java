@@ -24,7 +24,7 @@ public class TestNioByteBufferSliceState {
 	public void failedCopiesPreservePositionAndMark() {
 		for (var source : sources()) {
 			var buffer = NioByteBuffer.Wrap(source);
-			assertThrows(RuntimeException.class, () -> buffer.getBytes(2, 10));
+			assertThrows(IndexOutOfBoundsException.class, () -> buffer.getBytes(2, 10));
 			assertEquals(5, source.position());
 			assertEquals(4, source.reset().position());
 		}

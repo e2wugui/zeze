@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import Zeze.Config;
 import Zeze.Raft.LogSequence;
@@ -34,9 +36,8 @@ import org.junit.jupiter.api.Timeout;
  * 断连清理事务 RaftRetry 时每试一次就向订阅者重发一批 Edit(remove)（提交前推送），
  * 终败则订阅者已删而 tServerState 残留（视图分叉）。
  * 修复后经 RocksRaft Transaction.runWhileCommit 提交后发送。
- * 场景：A注册/B订阅 → 持两个follower的Raft锁使quorum不可达（选举同样被锁阻塞，
- * 时序确定）→ 突然杀掉A的连接触发closeSession → 阻塞窗口内B不得收到remove
- * （修复前在事务体内即时发出）；解锁恢复后提交成功，B恰好收到一次remove。
+ * 阻断两个 follower 的网络后触发会话清理。未提交时不得通知，恢复后检查重新订阅快照，
+ * 并以独立的正常提交验证 remove 确实可送达。
  */
 @ForkedJvm
 public class TestSmRaftCleanupNotifyAfterCommit {
@@ -109,22 +110,13 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 		dbHomes.clear();
 	}
 
-	/** a5专属端口段探测（去重：同一raft配置内出现duplicate node会装配失败）。 */
 	@Test
 	@Timeout(300)
 	public void testCleanupNotifySentOnlyAfterCommit() throws Exception {
 		var removes = new CopyOnWriteArrayList<String>();
 		var adds = new CopyOnWriteArrayList<String>();
 
-		var configA = Config.load();
-		requireNonNull(configA.getServiceManagerConf()).setRaftXml(requireNonNull(raftXmlFile).toString());
-		configA.getServiceManagerConf().setSessionName(SESSION_A);
-		var agentA = new ServiceManagerAgentWithRaft(configA);
-		var configB = Config.load();
-		requireNonNull(configB.getServiceManagerConf()).setRaftXml(raftXmlFile.toString());
-		configB.getServiceManagerConf().setSessionName(SESSION_B);
-		var agentB = new ServiceManagerAgentWithRaft(configB);
-		try {
+		try (var agentA = newAgent(SESSION_A); var agentB = newAgent(SESSION_B)) {
 			// A注册、B订阅并收到初始快照（add）
 			agentA.start();
 			agentA.waitReady();
@@ -132,9 +124,11 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 
 			agentB.setOnChanged(edit -> {
 				for (var e : edit.getRemove())
-					removes.add(e.getServiceName());
+					if ("64".equals(e.getServiceIdentity()))
+						removes.add(e.getServiceName());
 				for (var e : edit.getAdd())
-					adds.add(e.getServiceName());
+					if ("64".equals(e.getServiceIdentity()))
+						adds.add(e.getServiceName());
 			});
 			agentB.start();
 			agentB.waitReady();
@@ -151,6 +145,7 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 				if (rocksList.get(i).isLeader())
 					leaderIdx = i;
 			Assertions.assertTrue(leaderIdx >= 0, "应有leader");
+			var leader = requireNonNull(rocksList.get(leaderIdx).getRaft());
 			var stopped = new ArrayList<Integer>();
 			for (int i = 0; i < servers.size(); i++)
 				if (i != leaderIdx) {
@@ -169,6 +164,13 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 				@SuppressWarnings("unchecked")
 				var socketMap = (Zeze.Util.LongConcurrentHashMap<Zeze.Net.AsyncSocket>)socketMapField.get(netClient);
 				var leaderPort = ports[leaderIdx];
+				long before;
+				leader.lock();
+				try {
+					before = leader.getLogSequence().getLastIndex();
+				} finally {
+					leader.unlock();
+				}
 				var killed = new int[]{0};
 				for (var it = socketMap.entryIterator(); it.moveToNext(); ) {
 					var so = it.value();
@@ -188,6 +190,15 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 					Assertions.assertTrue(removes.stream().noneMatch(SERVICE::equals),
 						"quorum不可达时清理事务未提交，remove通知不得发送（提交前发送=FND8-64）");
 					Thread.sleep(100);
+				}
+				leader.lock();
+				try {
+					var seq = leader.getLogSequence();
+					Assertions.assertTrue(seq.getLastIndex() > before && seq.getCommitIndex() <= before,
+							"隔离期间必须实际出现未提交的清理日志");
+					Assertions.assertFalse(removes.contains(SERVICE), "恢复多数派前不得收到 remove");
+				} finally {
+					leader.unlock();
 				}
 			} finally {
 				// 恢复多数派：清理重试才能收敛。
@@ -210,81 +221,65 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 			}
 			// 硬断言：清理事务最终真实提交（会话行被清）——通知至多迟到（假失败窗口），
 			// 但服务端状态必须收敛。
-			Assertions.assertTrue(waitSessionRowCleaned(90_000), "清理事务必须最终提交（A的会话行被清）");
+			awaitCleaned(90_000, List.of(SESSION_A));
+			assertFreshSnapshotAndCommittedRemoval();
+			Assertions.assertTrue(removes.stream().filter(SERVICE::equals).count() <= 1, "不得重复推送remove");
 		} finally {
-			try {
-				agentB.close();
-			} catch (Throwable ignored) {
-			}
-			try {
-				agentA.close();
-			} catch (Throwable ignored) {
-			}
-			waitSessionCleaned();
+			awaitCleaned(60_000, List.of(SESSION_A, SESSION_B, "Control.Reg", "Control.Sub"));
 		}
 	}
 
-	private static Field rocksFieldStatic() throws NoSuchFieldException {
-		var f = ServiceManagerWithRaft.class.getDeclaredField("rocks");
-		f.setAccessible(true);
-		return f;
+	private static ServiceManagerAgentWithRaft newAgent(String name) throws Exception {
+		var config = Config.load();
+		var sm = requireNonNull(config.getServiceManagerConf());
+		sm.setRaftXml(requireNonNull(raftXmlFile).toString());
+		sm.setSessionName(name);
+		return new ServiceManagerAgentWithRaft(config);
 	}
 
-	/** 定界等待（≤timeoutMs）三个节点的tSession均无A的会话行（清理事务已提交的硬证据）。 */
-	private static boolean waitSessionRowCleaned(long timeoutMs) throws Exception {
-		var f = ServiceManagerWithRaft.class.getDeclaredField("tableSession");
-		f.setAccessible(true);
-		long deadline = System.currentTimeMillis() + timeoutMs;
-		while (System.currentTimeMillis() < deadline) {
-			var found = new boolean[]{false};
-			for (var server : servers) {
-				try {
-					@SuppressWarnings("unchecked")
-					var table = (Zeze.Raft.RocksRaft.Table<String, Zeze.Builtin.ServiceManagerWithRaft.BSession>)f.get(server);
-					table.walk((name, v) -> {
-						if (SESSION_A.equals(name))
-							found[0] = true;
-						return true;
-					});
-				} catch (Throwable ignored) {
-					// 节点抖动窗口walk失败：继续轮询
-				}
+	private static void assertFreshSnapshotAndCommittedRemoval() throws Exception {
+		var removed = new CountDownLatch(1);
+		try (var subscriber = newAgent("Control.Sub")) {
+			subscriber.setOnChanged(edit -> {
+				for (var info : edit.getRemove())
+					if (SERVICE.equals(info.getServiceName()) && "65".equals(info.getServiceIdentity()))
+						removed.countDown();
+			});
+			subscriber.start();
+			subscriber.waitReady();
+			try (var publisher = newAgent("Control.Reg")) {
+				publisher.start();
+				publisher.waitReady();
+				publisher.registerService(new BServiceInfo(SERVICE, "65", 0, "127.0.0.1", 1265));
+				var snapshot = subscriber.subscribeService(new BSubscribeInfo(SERVICE, 0));
+				Assertions.assertNotNull(snapshot.findServiceInfoByIdentity("65"), "新连接须读到活跃注册");
+				Assertions.assertNull(snapshot.findServiceInfoByIdentity("64"), "快照中不得再有失联注册");
+				Assertions.assertEquals(1, removed.getCount(), "关闭前不得移除");
 			}
-			if (!found[0])
-				return true;
-			//noinspection BusyWait
-			Thread.sleep(500);
+			Assertions.assertTrue(removed.await(30, TimeUnit.SECONDS), "正常清理提交必须通知订阅者");
 		}
-		return false;
 	}
 
-	/** 定界等待（≤60s）三个节点的tSession均无本测试会话行；超时仅记录，teardown由@Timeout兜底。 */
-	private static void waitSessionCleaned() throws Exception {
-		List<String> sessions = List.of(SESSION_A, SESSION_B);
-		long deadline = System.currentTimeMillis() + 60_000;
+	private static void awaitCleaned(long timeoutMs, List<String> sessions) throws Exception {
 		var f = ServiceManagerWithRaft.class.getDeclaredField("tableSession");
 		f.setAccessible(true);
-		while (System.currentTimeMillis() < deadline) {
-			var found = new boolean[]{false};
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+		while (true) {
+			var remaining = new ArrayList<String>();
 			for (var server : servers) {
-				try {
-					@SuppressWarnings("unchecked")
-					var table = (Zeze.Raft.RocksRaft.Table<String, Zeze.Builtin.ServiceManagerWithRaft.BSession>)f.get(server);
-					table.walk((name, v) -> {
-						if (sessions.contains(name))
-							found[0] = true;
-						return true;
-					});
-				} catch (Throwable ignored) {
-					// 节点抖动窗口walk失败：继续轮询
-				}
+				@SuppressWarnings("unchecked")
+				var table = (Zeze.Raft.RocksRaft.Table<String, Zeze.Builtin.ServiceManagerWithRaft.BSession>)f.get(server);
+				table.walkKey(name -> {
+					if (sessions.contains(name))
+						remaining.add(name);
+					return true;
+				});
 			}
-			if (!found[0])
+			if (remaining.isEmpty())
 				return;
-			//noinspection BusyWait
+			Assertions.assertTrue(System.nanoTime() < deadline, "未清理会话: " + remaining);
 			Thread.sleep(500);
 		}
-		System.err.println("FND8-64 test: session rows not cleaned in 60s, teardown proceeds with @Timeout guard.");
 	}
 
 	private static String raftXmlString() {

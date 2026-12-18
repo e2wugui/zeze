@@ -83,6 +83,10 @@ public class TestDatabaseBatchLifecycle {
 			public TransactWriteItemsResult transactWriteItems(TransactWriteItemsRequest request) {
 				calls.incrementAndGet();
 				assertEquals(1, request.getTransactItems().size());
+				var put = request.getTransactItems().get(0).getPut();
+				assertEquals("records", put.getTableName());
+				assertEquals(java.nio.ByteBuffer.wrap(new byte[]{1}), put.getItem().get("key").getB());
+				assertEquals(java.nio.ByteBuffer.wrap(new byte[]{3}), put.getItem().get("value").getB());
 				return new TransactWriteItemsResult();
 			}
 

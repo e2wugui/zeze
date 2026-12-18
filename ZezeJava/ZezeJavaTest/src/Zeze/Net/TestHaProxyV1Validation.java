@@ -27,19 +27,24 @@ public class TestHaProxyV1Validation {
 	private static void decodeExpectReject(String line) {
 		var header = new HaProxyHeader("");
 		var bb = wrap("PROXY " + line + "\r\n");
-		Assertions.assertThrows(RuntimeException.class, () -> header.decodeHeader(bb),
+		var error = Assertions.assertThrowsExactly(RuntimeException.class, () -> header.decodeHeader(bb),
 				"畸形v1行必须解析处断连: " + line);
+		Assertions.assertTrue(error.getMessage().contains("port"), error::getMessage);
 	}
 
 	@Test
 	public void testOversizedLineWithCrlfRejected() throws Exception {
-		// 修复前红：检查只在无CRLF分支，超长行被原样接受（done=true）
-		decodeExpectReject("TCP4 1.2.3.4 5.6.7.8 " + "a".repeat(150) + " 80");
-		// 无CRLF等待态检查保留：≤107继续等，>107断连
-		var header = new HaProxyHeader("");
-		Assertions.assertFalse(header.decodeHeader(wrap("PROXY TCP4 1.2.3.4")));
-		Assertions.assertThrows(RuntimeException.class,
-				() -> new HaProxyHeader("").decodeHeader(wrap("PROXY " + "a".repeat(200))));
+		var suffix = " 5.6.7.8 12345 80";
+		var prefix = "PROXY TCP4 ";
+		var host = "x".repeat(107 - prefix.length() - suffix.length() - 2);
+		var limit = prefix + host + suffix;
+		Assertions.assertTrue(new HaProxyHeader("").decodeHeader(wrap(limit + "\r\n")));
+		var ex = Assertions.assertThrowsExactly(RuntimeException.class,
+				() -> new HaProxyHeader("").decodeHeader(wrap(prefix + host + "x" + suffix + "\r\n")));
+		Assertions.assertTrue(ex.getMessage().contains("too long"), ex::getMessage);
+		Assertions.assertFalse(new HaProxyHeader("").decodeHeader(wrap(limit + "  ")));
+		Assertions.assertThrowsExactly(RuntimeException.class,
+				() -> new HaProxyHeader("").decodeHeader(wrap(limit + "   ")));
 	}
 
 	@Test

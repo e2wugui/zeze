@@ -30,16 +30,8 @@ public class TestConcurrentHashMapOrdered {
 	}
 
 	@Test
-	public void testSize() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
-		map.put("key1", "value1");
-		map.put("key2", "value2");
-		assertEquals(2, map.size());
-	}
-
-	@Test
 	public void testIsEmpty() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		assertTrue(map.isEmpty());
 		map.put("key1", "value1");
 		assertFalse(map.isEmpty());
@@ -47,7 +39,7 @@ public class TestConcurrentHashMapOrdered {
 
 	@Test
 	public void testContainsKey() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		map.put("key1", "value1");
 		assertTrue(map.containsKey("key1"));
 		assertFalse(map.containsKey("key2"));
@@ -55,7 +47,7 @@ public class TestConcurrentHashMapOrdered {
 
 	@Test
 	public void testContainsValue() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		map.put("key1", "value1");
 		assertTrue(map.containsValue("value1"));
 		assertFalse(map.containsValue("value2"));
@@ -63,7 +55,7 @@ public class TestConcurrentHashMapOrdered {
 
 	@Test
 	public void testClear() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		map.put("key1", "value1");
 		map.put("key2", "value2");
 		map.clear();
@@ -73,15 +65,16 @@ public class TestConcurrentHashMapOrdered {
 
 	@Test
 	public void testPut() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		assertNull(map.put("key1", "value1"));
+		assertNull(map.get("key2"));
 		assertEquals("value1", map.get("key1"));
 		assertEquals(1, map.size());
 	}
 
 	@Test
 	public void testPutIfAbsent() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		assertNull(map.putIfAbsent("key1", "value1"));
 		assertEquals("value1", map.get("key1"));
 		assertEquals("value1", map.putIfAbsent("key1", "value2"));
@@ -90,17 +83,8 @@ public class TestConcurrentHashMapOrdered {
 	}
 
 	@Test
-	public void testGet() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
-		map.put("key1", "value1");
-		assertEquals("value1", map.get("key1"));
-		assertNull(map.get("key2"));
-		assertEquals(1, map.size());
-	}
-
-	@Test
 	public void testRemove() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		map.put("key1", "value1");
 		assertEquals("value1", map.remove("key1"));
 		assertNull(map.remove("key1"));
@@ -109,7 +93,7 @@ public class TestConcurrentHashMapOrdered {
 
 	@Test
 	public void testReplace() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		map.put("key1", "value1");
 		assertEquals("value1", map.replace("key1", "value2"));
 		assertEquals("value2", map.get("key1"));
@@ -119,9 +103,10 @@ public class TestConcurrentHashMapOrdered {
 
 	@Test
 	public void testForeach() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		map.put("key1", "value1");
 		map.put("key2", "value2");
+		assertEquals(2, map.size());
 		StringBuilder sb = new StringBuilder();
 		map.foreach((key, value) -> sb.append(key).append("=").append(value).append(", "));
 		assertEquals("key1=value1, key2=value2, ", sb.toString());
@@ -130,7 +115,7 @@ public class TestConcurrentHashMapOrdered {
 
 	@Test
 	public void testOrderedIterator() {
-		ConcurrentHashMapOrdered<String, String> map = new ConcurrentHashMapOrdered<>();
+		var map = new ConcurrentHashMapOrdered<String, String>();
 		map.put("key1", "value1");
 		map.put("key2", "value2");
 		StringBuilder sb = new StringBuilder();

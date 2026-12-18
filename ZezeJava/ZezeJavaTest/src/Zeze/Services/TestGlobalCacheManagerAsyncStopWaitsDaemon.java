@@ -6,7 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -76,6 +75,7 @@ public class TestGlobalCacheManagerAsyncStopWaitsDaemon {
 		// 自建实例自起自停（对齐TestGlobalCacheManagerAsyncAcquireKick）：固定端口独占，
 		// 不依赖TestEnvLauncherListener的环境（其在test任务被关闭）。
 		gcm = new GlobalCacheManagerAsyncServer();
+		timer().setPeriodMs(250);
 		gcm.start(null, PORT, null);
 		stopExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "UnitTest.AsyncGcmStop.stop"));
 	}
@@ -87,8 +87,19 @@ public class TestGlobalCacheManagerAsyncStopWaitsDaemon {
 		for (var c : new @Nullable RawClient[]{clientA, clientB})
 			if (c != null)
 				c.stop();
-		if (gcm != null)
-			gcm.stop();
+		if (gcm != null) {
+			try {
+				gcm.stop();
+			} finally {
+				timer().setPeriodMs(5000);
+			}
+		}
+	}
+
+	private static Zeze.Util.DaemonTimer timer() throws Exception {
+		var field = GlobalCacheManagerAsyncServer.class.getDeclaredField("achillesHeelDaemonTimer");
+		field.setAccessible(true);
+		return (Zeze.Util.DaemonTimer)field.get(gcm);
 	}
 
 	private static ReentrantLock sessionHolder(int serverId) throws Exception {
@@ -160,14 +171,13 @@ public class TestGlobalCacheManagerAsyncStopWaitsDaemon {
 		Assertions.assertNotEquals(0L, holderSessionId(holderB), "B登录后必须绑定socket");
 
 		// 1. 两个超时会话；测试占住两把会话锁，守护扫描到来后阻塞在第一把上（本轮检查未完成）
-		staleSession(holderA);
-		staleSession(holderB);
 		holderA.lock();
 		holderB.lock();
 		try {
-			var scanArrived = waitUntil(holderA::hasQueuedThreads, 12_000)
-					|| waitUntil(holderB::hasQueuedThreads, 1_000);
-			Assertions.assertTrue(scanArrived, "守护tick必须在12s内驱动扫描（周期5s）");
+			staleSession(holderA);
+			staleSession(holderB);
+			Assertions.assertTrue(waitUntil(() -> holderA.hasQueuedThreads() || holderB.hasQueuedThreads(), 12_000),
+					"守护扫描未阻塞在会话锁上");
 
 			// 2. 清空userState并关闭两个服务端socket：stop()的server.stop()关socket时同步回调
 			//    OnSocketClose→tryUnBindSocket会抢会话锁（掩盖缺陷），清掉后stop路径不再触碰
@@ -180,27 +190,17 @@ public class TestGlobalCacheManagerAsyncStopWaitsDaemon {
 				peer.close();
 			}
 
-			// 3. stop()不得在扫描被阻塞期间完成：缺等待形态下stop立即返回并拆除依赖
-			Future<?> stopFuture = requireNonNull(stopExecutor).submit(() -> {
+			var daemon = timer();
+			var stopFuture = requireNonNull(stopExecutor).submit(() -> {
 				requireNonNull(gcm).stop();
-				return null;
+				return new long[]{holderSessionId(holderA), holderSessionId(holderB)};
 			});
-			try {
-				stopFuture.get(1_500, TimeUnit.MILLISECONDS);
-				Assertions.fail("stop()必须在在飞守护扫描结束前等待（缺等待形态立即完成并拆依赖）");
-			} catch (java.util.concurrent.TimeoutException expected) {
-				// 期望：stop仍在等待在飞扫描
-			}
-
-			// 4. 放行会话锁：扫描在拆依赖前完整跑完本轮，A、B都被kick（sessionId清零）
+			Assertions.assertTrue(waitUntil(daemon::isShutdown, 1500), "stop未关闭定时器");
+			Assertions.assertFalse(stopFuture.isDone(), "扫描被阻塞时stop不得返回");
 			holderA.unlock();
 			holderB.unlock();
-			stopFuture.get(30_000, TimeUnit.MILLISECONDS); // stop完成（扫描结束后才拆依赖）
-
-			Assertions.assertTrue(waitUntil(() -> holderSessionId(holderA) == 0L, 10_000),
-					"扫描必须在拆依赖前kick A（sessionId清零）");
-			Assertions.assertTrue(waitUntil(() -> holderSessionId(holderB) == 0L, 10_000),
-					"扫描必须完整跑完本轮（A之后B也被检查）");
+			Assertions.assertArrayEquals(new long[2], stopFuture.get(30, TimeUnit.SECONDS),
+					"stop返回时两个过期会话都应已解绑");
 		} finally {
 			if (holderA.isHeldByCurrentThread())
 				holderA.unlock();

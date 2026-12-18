@@ -22,6 +22,17 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestTcpSocketLifecycleCallbacks {
+	// DNS 失败和同步 connect 都可能运行在共享 resolver 上，没有可提交的 FIFO 屏障。
+	// 等负责回调的 TcpSocket 调用帧退出，覆盖回调返回后的 catch 分支。
+	private static void awaitCallbackReturn(Thread callback) throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (java.util.Arrays.stream(callback.getStackTrace())
+				.anyMatch(frame -> frame.getClassName().equals(TcpSocket.class.getName()))) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "TcpSocket callback did not return");
+			Thread.sleep(1);
+		}
+	}
+
 
 	@Test
 	public void testDnsResolutionFailureInvokesConnectErrorAndClose() throws Exception {
@@ -74,6 +85,7 @@ public class TestTcpSocketLifecycleCallbacks {
 	@Test
 	public void testConnectorStopDuringDnsDoesNotInvokeConnectError() throws Exception {
 		Task.tryInitThreadPool();
+		var resolver = new AtomicReference<Thread>();
 		var dnsEntered = new CountDownLatch(1);
 		var releaseDns = new CountDownLatch(1);
 		var dnsExited = new CountDownLatch(1);
@@ -83,6 +95,7 @@ public class TestTcpSocketLifecycleCallbacks {
 		var service = new Service("test.tcp.dns.stop") {
 			@Override
 			protected InetAddress resolveAddress(@Nullable String hostNameOrAddress) throws IOException {
+				resolver.set(Thread.currentThread());
 				dnsEntered.countDown();
 				try {
 					releaseDns.await(10, TimeUnit.SECONDS);
@@ -117,8 +130,7 @@ public class TestTcpSocketLifecycleCallbacks {
 			connector.stop();
 			releaseDns.countDown();
 			Assertions.assertTrue(dnsExited.await(10, TimeUnit.SECONDS), "DNS解析须已退出");
-			// 给dnsResolver线程留出执行catch分支的时间窗
-			Thread.sleep(100);
+			awaitCallbackReturn(resolver.get());
 
 			Assertions.assertEquals(1, closeCount.get(), "Connector.stop已关闭连接恰好一次");
 			Assertions.assertEquals(0, connectErrorCount.get(), "已被stop关闭的连接不得再触发OnSocketConnectError");
@@ -131,6 +143,7 @@ public class TestTcpSocketLifecycleCallbacks {
 	@Test
 	public void testCloseInOnSocketAcceptDoesNotTriggerAcceptError() throws Exception {
 		Task.tryInitThreadPool();
+		var callback = new AtomicReference<Thread>();
 		var acceptedLatch = new CountDownLatch(1);
 		var acceptErrorCount = new AtomicInteger();
 		var acceptErrorRef = new AtomicReference<@Nullable Throwable>();
@@ -139,6 +152,7 @@ public class TestTcpSocketLifecycleCallbacks {
 			@Override
 			public void OnSocketAccept(AsyncSocket so) {
 				so.close();
+				callback.set(Thread.currentThread());
 				acceptedLatch.countDown();
 			}
 
@@ -159,11 +173,11 @@ public class TestTcpSocketLifecycleCallbacks {
 				Assertions.assertTrue(acceptedLatch.await(10, TimeUnit.SECONDS), "OnSocketAccept须已触发");
 				// 等待服务端关闭连接并对端观测到EOF，确保doHandle(OP_ACCEPT)执行完毕
 				try {
-					client.getInputStream().read();
-				} catch (IOException ignored) {
+					Assertions.assertEquals(-1, client.getInputStream().read());
+				} catch (java.net.SocketException reset) {
 				}
 			}
-			Thread.sleep(50);
+			awaitCallbackReturn(callback.get());
 			Assertions.assertEquals(0, acceptErrorCount.get(),
 					"OnSocketAccept内正常关闭连接不得误触发OnSocketAcceptError: " + acceptErrorRef.get());
 		} finally {
@@ -176,6 +190,7 @@ public class TestTcpSocketLifecycleCallbacks {
 	@Test
 	public void testCloseInOnSocketConnectedDoesNotTriggerConnectError() throws Exception {
 		Task.tryInitThreadPool();
+		var callback = new AtomicReference<Thread>();
 		var connectedLatch = new CountDownLatch(1);
 		var closeLatch = new CountDownLatch(1);
 		var connectErrorCount = new AtomicInteger();
@@ -185,6 +200,7 @@ public class TestTcpSocketLifecycleCallbacks {
 			@Override
 			public void OnSocketConnected(AsyncSocket so) {
 				so.close();
+				callback.set(Thread.currentThread());
 				connectedLatch.countDown();
 			}
 
@@ -206,14 +222,15 @@ public class TestTcpSocketLifecycleCallbacks {
 			service.newClientSocket("127.0.0.1", server.getLocalPort(), null, null);
 			Assertions.assertTrue(connectedLatch.await(10, TimeUnit.SECONDS), "OnSocketConnected须已触发");
 			Assertions.assertTrue(closeLatch.await(10, TimeUnit.SECONDS), "OnSocketClose须已触发");
+			server.setSoTimeout(5_000);
 			try (var accepted = server.accept()) {
 				accepted.setSoTimeout(5_000);
 				try {
-					accepted.getInputStream().read();
-				} catch (IOException ignored) {
+					Assertions.assertEquals(-1, accepted.getInputStream().read());
+				} catch (java.net.SocketException reset) {
 				}
 			}
-			Thread.sleep(50);
+			awaitCallbackReturn(callback.get());
 			Assertions.assertEquals(0, connectErrorCount.get(),
 					"OnSocketConnected内正常关闭连接不得误触发OnSocketConnectError: " + connectErrorRef.get());
 		} finally {

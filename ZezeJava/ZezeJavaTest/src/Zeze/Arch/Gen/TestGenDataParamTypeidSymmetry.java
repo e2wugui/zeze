@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
  * 吞掉后续参数字节静默乱解。
  * 修复：encode对Data（与Bean同款）先WriteLong(typeId())再写编码体，与decode配对。
  * <p>
- * 双层断言：①直接调genEncode/genDecode断言生成源码对称（Bean与已知类型作护栏）；
+ * 双层断言：①运行生成编解码器并独立检查线上字节（Bean与已知类型作护栏）；
  * ②真实Data类按修复后线格式round-trip，覆盖非默认与全默认两种形态。
  */
 @Fast
@@ -43,22 +43,33 @@ public class TestGenDataParamTypeidSymmetry {
 
 		var sbEnc = new StringBuilderCs();
 		Gen.instance.genEncode(sbEnc, "", "_b_", "_m_", "", fields, null);
-		var enc = sbEnc.toString();
-		var rowTypeid = enc.indexOf("_b_.WriteLong(row.typeId());");
-		var rowEncode = enc.indexOf("row.encode(_b_);");
-		Assertions.assertTrue(rowTypeid >= 0, "Data形参encode必须先写typeId（FND8-82：decode按typeId反建）");
-		Assertions.assertTrue(rowEncode > rowTypeid, "typeId必须写在编码体之前");
-		Assertions.assertTrue(enc.contains("_b_.WriteLong(bean.typeId());"), "Bean路径对称性不得回归");
-		Assertions.assertTrue(enc.contains("_b_.WriteLong(plain);"), "已知类型护栏不得回归");
-
 		var sbDec = new StringBuilderCs();
-		Gen.instance.genDecode(sbDec, "", "_b_", "_m_", "", fields);
-		var dec = sbDec.toString();
-		Assertions.assertTrue(dec.contains("row = beanFactory.createDataFromSpecialTypeId(_b_.ReadLong());"),
-				"decode侧Data按typeId反建（既有契约，encode侧须与之配对）");
-		Assertions.assertTrue(dec.contains("row.decode(_b_);"));
-		Assertions.assertTrue(dec.contains("bean = beanFactory.createBeanFromSpecialTypeId(_b_.ReadLong());"),
-				"Bean路径decode不得回归");
+		Gen.instance.genDecode(sbDec, "", "_b_", "_m_", "out.", fields);
+		var codec = GeneratedCodecSupport.compile("GeneratedDataCodec",
+				"public static void encode(ByteBuffer _b_, Zeze.Transaction.Bean bean, Zeze.Transaction.Data row, int plain) {"
+				+ sbEnc + "} public static void decode(ByteBuffer _b_, TestGenDataParamTypeidSymmetry.Fixture out) {"
+				+ sbDec + "}");
+		var bean = new BValue();
+		bean.setLong2(23);
+		var row = new BValue.Data();
+		row.setLong2(47);
+		var encoded = ByteBuffer.Allocate();
+		codec.getMethod("encode", ByteBuffer.class, Bean.class, Data.class, int.class)
+				.invoke(null, encoded, bean, row, 91);
+		var expected = ByteBuffer.Allocate();
+		expected.WriteULong(0);
+		expected.WriteLong(bean.typeId());
+		bean.encode(expected);
+		expected.WriteLong(row.typeId());
+		row.encode(expected);
+		expected.WriteLong(91);
+		Assertions.assertArrayEquals(expected.Copy(), encoded.Copy(), "掩码、Bean 与 Data 的类型前缀、内容及尾参数");
+		var out = new Fixture();
+		codec.getMethod("decode", ByteBuffer.class, Fixture.class).invoke(null, expected, out);
+		Assertions.assertEquals(23, Assertions.assertInstanceOf(BValue.class, out.bean).getLong2());
+		Assertions.assertEquals(47, Assertions.assertInstanceOf(BValue.Data.class, out.row).getLong2());
+		Assertions.assertEquals(91, out.plain);
+		Assertions.assertEquals(0, expected.size());
 	}
 
 	/** 修复后线格式round-trip：typeId前缀+编码体，decode工厂反建，非默认与全默认Data均闭合。 */

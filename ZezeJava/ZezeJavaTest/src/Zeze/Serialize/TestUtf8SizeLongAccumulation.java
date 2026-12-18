@@ -37,10 +37,15 @@ public class TestUtf8SizeLongAccumulation {
 	@Test
 	public void testWriteStringRoundtripMatchesUtf8Size() {
 		var mixed = "aé中\uD83D\uDE00z";
-		var bb = ByteBuffer.Allocate();
-		bb.WriteString(mixed);
-		Assertions.assertEquals(mixed, bb.ReadString());
-		Assertions.assertEquals(ByteBuffer.utf8Size(mixed) + 1, bb.WriteIndex,
-				"写入长度必须等于utf8Size+长度前缀（溢出早退会静默写空串）");
+		for (int length : new int[]{11, 127, 128, 16_383, 16_384}) {
+			String value = mixed + "a".repeat(length - 11);
+			var bb = ByteBuffer.Allocate();
+			bb.WriteString(value);
+			int prefix = length < 128 ? 1 : length < 16_384 ? 2 : 3;
+			Assertions.assertEquals(length, ByteBuffer.utf8Size(value));
+			Assertions.assertEquals(length + prefix, bb.WriteIndex);
+			Assertions.assertEquals(value, bb.ReadString());
+			Assertions.assertTrue(bb.isEmpty());
+		}
 	}
 }

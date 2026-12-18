@@ -70,6 +70,7 @@ public class TestMap2UpsertProjection {
 		assertEquals(Set.of(1, 2), values.keySet());
 		assertSame(changed, values.get(1));
 		assertSame(replacement, values.get(2));
+		assertTrue(payload.getModified().containsKey(3));
 		assertNull(payload.getModified().get(3), "removed 键以 null tombstone 表示");
 		assertArrayEquals(before, encode(payload));
 	}
@@ -120,6 +121,7 @@ public class TestMap2UpsertProjection {
 		// 投影不保证联合顺序；各底层容器仍保留源比较器（modified 为 TreeMap：整体键序即比较器序）。
 		assertEquals(List.of(6, 5, 3, 1), new ArrayList<>(payload.getModified().keySet()));
 		assertEquals(List.of(4, 2), new ArrayList<>(payload.getChangedWithKey().keySet()));
+		assertTrue(payload.getModified().containsKey(6));
 		assertNull(payload.getModified().get(6));
 		assertArrayEquals(before, encode(payload));
 	}

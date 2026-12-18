@@ -11,6 +11,7 @@ import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.ProviderDirect.BLoginKey;
 import Zeze.Config;
 import Zeze.Net.Binary;
+import Zeze.Transaction.Transaction;
 import harness.Fast;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -71,11 +72,13 @@ public class TestTransmitUnknownAction {
 	private static List<String> captureErrors(Class<?> loggerClass, Runnable action) {
 		var appender = new CapturingAppender("transmit_capture");
 		var log = (Logger)LogManager.getLogger(loggerClass);
+		appender.start();
 		log.addAppender(appender);
 		try {
 			action.run();
 		} finally {
 			log.removeAppender(appender);
+			appender.stop();
 		}
 		return appender.messages;
 	}
@@ -102,10 +105,7 @@ public class TestTransmitUnknownAction {
 			Assertions.assertTrue(hit.contains("transmit.unknown"), "日志必须含actionName");
 			Assertions.assertTrue(hit.contains("roles.size=2"), "日志必须含roles数量");
 		} finally {
-			try {
-				zeze.stop();
-			} catch (Exception ignored) {
-			}
+			zeze.stop();
 		}
 	}
 
@@ -124,16 +124,18 @@ public class TestTransmitUnknownAction {
 		var online = new Online(app);
 		zeze.start();
 		try {
-			online.getTransmitActions().put("transmit.known", (sender, target, parameter) -> 0);
+			var deliveries = new CopyOnWriteArrayList<List<Long>>();
+			online.getTransmitActions().put("transmit.known", (sender, target, parameter) -> {
+				Transaction.whileCommit(() -> deliveries.add(List.of(sender, target)));
+				return 0;
+			});
 			var errs = captureErrors(Zeze.Game.Online.class, () ->
 					online.processTransmit(101L, "transmit.known", List.of(161903L), null));
+			Assertions.assertEquals(List.of(List.of(101L, 161903L)), deliveries);
 			Assertions.assertTrue(errs.stream().noneMatch(m -> m.contains("transmit unknown action")),
 					"已注册action不得产生unknown日志");
 		} finally {
-			try {
-				zeze.stop();
-			} catch (Exception ignored) {
-			}
+			zeze.stop();
 		}
 	}
 
@@ -168,10 +170,7 @@ public class TestTransmitUnknownAction {
 			Assertions.assertTrue(hit.contains("transmit.unknown"), "日志必须含action名");
 			Assertions.assertTrue(hit.contains("targets.size=2"), "日志必须含targets数量");
 		} finally {
-			try {
-				zeze.stop();
-			} catch (Exception ignored) {
-			}
+			zeze.stop();
 		}
 	}
 }

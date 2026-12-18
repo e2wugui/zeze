@@ -29,7 +29,9 @@ public class TestApplicationConstructionCleanup {
 		dbConf.setDatabaseType(Config.DbType.RocksDb);
 		dbConf.setDatabaseUrl(directory.resolve("database").toString());
 		conf.getDatabaseConfMap().put("", dbConf);
-		assertThrows(IllegalStateException.class, () -> new Application("ConstructionCleanup", conf));
+		var failure = assertThrows(IllegalStateException.class, () -> new Application("ConstructionCleanup", conf));
+		assertTrue(failure.getMessage().contains("TakeoverMode"));
+		assertTrue(java.nio.file.Files.exists(directory.resolve("database/CURRENT")));
 		var reopened = new DatabaseRocksDb(null, dbConf);
 		reopened.close();
 	}
@@ -48,6 +50,7 @@ public class TestApplicationConstructionCleanup {
 				() -> new Application("ConstructionCleanupOrder", conf));
 		assertTrue(failure.getMessage().contains("TakeoverMode"));
 		for (var database : conf.getDatabaseConfMap().values()) {
+			assertTrue(java.nio.file.Files.exists(Path.of(database.getDatabaseUrl(), "CURRENT")), database.getName());
 			var reopened = new DatabaseRocksDb(null, database);
 			reopened.close();
 		}

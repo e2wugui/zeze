@@ -62,7 +62,10 @@ public class TestTransactionDecodeFailCloses {
 	private static final AtomicInteger NextServerId = new AtomicInteger(FastServerIds.TEST_TRANSACTION_DECODE_FAIL_CLOSES);
 
 	public static final class BadDecodeProtocol extends Protocol<BValue> {
-		public BadDecodeProtocol() {
+		private final AtomicInteger decoded;
+
+		BadDecodeProtocol(AtomicInteger decoded) {
+			this.decoded = decoded;
 			Argument = new BValue();
 		}
 
@@ -78,6 +81,7 @@ public class TestTransactionDecodeFailCloses {
 
 		@Override
 		public void decode(IByteBuffer bb) {
+			decoded.incrementAndGet();
 			throw new IllegalStateException("wt4: simulated decode failure");
 		}
 	}
@@ -109,8 +113,9 @@ public class TestTransactionDecodeFailCloses {
 		try {
 			Assertions.assertFalse(service.isNoProcedure(), "前提：带库形态，走事务派发分支");
 
-			var proto = new BadDecodeProtocol();
-			service.AddFactoryHandle(proto.getTypeId(), new Service.ProtocolFactoryHandle<>(BadDecodeProtocol::new));
+			var decoded = new AtomicInteger();
+			var proto = new BadDecodeProtocol(decoded);
+			service.AddFactoryHandle(proto.getTypeId(), new Service.ProtocolFactoryHandle<>(() -> new BadDecodeProtocol(decoded)));
 
 			var listener = (TcpSocket)service.newServerSocket("127.0.0.1", 0, null);
 			try {
@@ -131,6 +136,8 @@ public class TestTransactionDecodeFailCloses {
 					// 修复后：p==null分支close(so)，客户端读到EOF。
 					InputStream is = sock.getInputStream();
 					Assertions.assertEquals(-1, is.read(), "decode失败必须close连接（客户端读到EOF）");
+
+					Assertions.assertTrue(decoded.get() > 0, "failure must originate in decode");
 
 					// 服务端善后同样到位：OnSocketClose回调、socketMap无残留
 					var deadline = System.currentTimeMillis() + 10_000;

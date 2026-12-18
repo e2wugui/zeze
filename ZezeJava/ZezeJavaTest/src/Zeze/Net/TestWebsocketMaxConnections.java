@@ -36,6 +36,15 @@ import org.junit.jupiter.api.Test;
 public class TestWebsocketMaxConnections {
 
 	static final class HandshakeCountService extends Service {
+		final java.util.concurrent.CompletableFuture<AsyncSocket> rejected = new java.util.concurrent.CompletableFuture<>();
+
+		@Override
+		public void OnSocketClose(AsyncSocket so, @Nullable Throwable cause) throws Exception {
+			super.OnSocketClose(so, cause);
+			if (cause instanceof IllegalStateException && "too many connections".equals(cause.getMessage()))
+				rejected.complete(so);
+		}
+
 		final AtomicInteger handshakeDone = new AtomicInteger();
 
 		HandshakeCountService(String name) {
@@ -187,19 +196,23 @@ public class TestWebsocketMaxConnections {
 
 			var clientService = new HandshakeCountService("ws-maxconn.wsclient");
 			setMaxConnections(clientService, 1);
-			var c1 = new Connector(true, "ws://127.0.0.1:" + port + "/ws");
+			var c1 = new Connector(false, "ws://127.0.0.1:" + port + "/ws");
 			c1.SetService(clientService);
-			var c2 = new Connector(true, "ws://127.0.0.1:" + port + "/ws");
+			var c2 = new Connector(false, "ws://127.0.0.1:" + port + "/ws");
 			c2.SetService(clientService);
 			try {
 				c1.start();
 				await("first client websocket registered", 10_000,
 						() -> clientService.getSocketCount() == 1 && clientService.handshakeDone.get() == 1);
 
+				var first = clientService.GetSocket();
+				Assertions.assertNotNull(first);
 				c2.start();
-				// 超限：onOpen显式关闭，futureSocket以异常完成——WaitReady抛CompletionException
-				Assertions.assertThrows(Exception.class, c2::WaitReady,
-						"超限的客户端websocket必须被拒绝（修复前照常接受）");
+				var rejected = clientService.rejected.get(10, java.util.concurrent.TimeUnit.SECONDS);
+				Assertions.assertNotSame(first, rejected);
+				Assertions.assertTrue(rejected.isClosed());
+				Assertions.assertSame(first, clientService.GetSocket());
+				Assertions.assertFalse(first.isClosed());
 				Assertions.assertEquals(1, clientService.getSocketCount(),
 						"客户端socketMap不得突破maxConnections");
 				Assertions.assertEquals(1, clientService.handshakeDone.get());

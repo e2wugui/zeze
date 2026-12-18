@@ -31,7 +31,7 @@ public class TestFastRWLockInterruption {
 	private static void checkInterruption(FastRWLock lock, Runnable acquire, Runnable release) throws Exception {
 		lock.writeLock();
 		var interruptedAfter = new AtomicBoolean();
-		var worker = Thread.ofPlatform().daemon().unstarted(() -> {
+		var task = new java.util.concurrent.FutureTask<Void>(() -> {
 			Thread.currentThread().interrupt();
 			acquire.run();
 			try {
@@ -39,13 +39,18 @@ public class TestFastRWLockInterruption {
 			} finally {
 				release.run();
 			}
-		});
-		worker.start();
+		}, null);
+		var worker = Thread.ofPlatform().daemon().start(task);
 		try {
 			var started = System.nanoTime();
 			boolean waitingObserved = false;
 			while (System.nanoTime() - started < TimeUnit.SECONDS.toNanos(5)) {
-				if (worker.getState() == Thread.State.TIMED_WAITING) {
+				if (task.isDone()) {
+					task.get();
+					break;
+				}
+				var state = worker.getState();
+				if (state == Thread.State.TIMED_WAITING || state == Thread.State.WAITING || state == Thread.State.BLOCKED) {
 					waitingObserved = true;
 					break;
 				}
@@ -57,6 +62,7 @@ public class TestFastRWLockInterruption {
 			worker.join(5000);
 		}
 		assertFalse(worker.isAlive());
+		task.get();
 		assertTrue(interruptedAfter.get(), "不可中断的锁等待返回后必须保留原始中断");
 	}
 }

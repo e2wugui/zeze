@@ -71,7 +71,10 @@ public class TestDatabaseBufferWindows {
 	@Test
 	public void completeAccessibleArrayKeepsTheSharingContract() {
 		var bytes = new byte[]{1, 2, 3};
-		Assertions.assertSame(bytes, Database.copyIf(ByteBuffer.wrap(bytes)));
+		var expected = bytes.clone();
+		var result = Database.copyIf(ByteBuffer.wrap(bytes));
+		Assertions.assertSame(bytes, result);
+		Assertions.assertArrayEquals(expected, result);
 	}
 
 	@Test

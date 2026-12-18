@@ -20,9 +20,12 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Isolated
 public class TestTimerFailedFireNamedReplacement {
 	private static volatile @Nullable CountDownLatch replacementFired;
+	private static volatile boolean constructionAttempted;
+	private static final String TIMER_ID = "failed-fire-replacement";
 
 	public static class BrokenHandle implements TimerHandle {
 		public BrokenHandle() {
+			constructionAttempted = true;
 			throw new IllegalStateException("Handler construction failed after registration");
 		}
 
@@ -41,6 +44,7 @@ public class TestTimerFailedFireNamedReplacement {
 
 	/** Pauses the separate cleanup at its cancellation entry, after the failed fire has ended. */
 	private static final class CleanupGateTimer extends Timer {
+		volatile boolean cleanupReleased;
 		final CountDownLatch cleanupEntered = new CountDownLatch(1);
 		final CountDownLatch releaseCleanup = new CountDownLatch(1);
 
@@ -50,12 +54,10 @@ public class TestTimerFailedFireNamedReplacement {
 
 		@Override
 		public boolean cancel(@Nullable String timerId) {
-			var stack = requireNonNull(Transaction.getCurrent()).getProcedureStack();
-			if ("Timer.cancelTimer".equals(stack.getLast().getActionName())) {
+			if (constructionAttempted && TIMER_ID.equals(timerId) && cleanupEntered.getCount() != 0) {
 				cleanupEntered.countDown();
 				try {
-					Assertions.assertTrue(releaseCleanup.await(10, TimeUnit.SECONDS),
-							"cleanup must be released after replacement registration");
+					cleanupReleased = releaseCleanup.await(10, TimeUnit.SECONDS);
 				} catch (InterruptedException e) {
 					Thread.currentThread().interrupt();
 					throw new IllegalStateException(e);
@@ -85,7 +87,8 @@ public class TestTimerFailedFireNamedReplacement {
 			app.start();
 			timer.loadCustomClassAnd();
 			timer.start();
-			var timerId = "failed-fire-replacement";
+			constructionAttempted = false;
+			var timerId = TIMER_ID;
 			var queueKey = "failed-fire-replacement-" + conf.getServerId();
 			TimerSpec original = cron
 					? TimerSpec.ofCron("* * * * * ?").times(1).oneByOneKey(queueKey)
@@ -108,6 +111,7 @@ public class TestTimerFailedFireNamedReplacement {
 			TaskSpec.ofAction(oldFireFinished::countDown).executeOneByOne(queueKey);
 			timer.releaseCleanup.countDown();
 			Assertions.assertTrue(oldFireFinished.await(5, TimeUnit.SECONDS), "old cleanup must finish");
+			Assertions.assertTrue(timer.cleanupReleased, "old cleanup timed out or was interrupted");
 
 			transaction(app, () -> {
 				Assertions.assertNotNull(timer.getTimerIndex(timerId),

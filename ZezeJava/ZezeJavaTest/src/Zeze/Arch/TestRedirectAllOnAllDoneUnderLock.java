@@ -56,7 +56,7 @@ public class TestRedirectAllOnAllDoneUnderLock {
 		Assertions.assertTrue(ctx.isCompleted(), "测试前提：结果已达完成阈值");
 
 		var lockHeldInCallback = new AtomicBoolean(true);
-		var lateFinishedDuringCallback = new AtomicBoolean(false);
+		var writerBlocked = new AtomicBoolean(false);
 		var resultsSeenInCallback = new AtomicInteger(-1);
 		var lateThread = new AtomicReference<@Nullable Thread>();
 		var lateRan = new AtomicBoolean(false);
@@ -71,17 +71,23 @@ public class TestRedirectAllOnAllDoneUnderLock {
 			}, "alldone-late-writer");
 			lateThread.set(late);
 			late.start();
-			// 给迟到线程充足时间尝试进入processResult；互斥成立则它阻塞在ctx锁上不得完成
-			var deadline = System.currentTimeMillis() + 300;
-			while (!lateRan.get() && System.currentTimeMillis() < deadline)
-				Thread.sleep(10);
-			lateFinishedDuringCallback.set(lateRan.get());
+			// 见证写线程确实在等待当前回调持有的锁，避免尚未调度就判定互斥。
+			var threads = java.lang.management.ManagementFactory.getThreadMXBean();
+			long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+			while (late.isAlive() && System.nanoTime() < deadline) {
+				var info = threads.getThreadInfo(late.threadId());
+				if (info != null && info.getLockOwnerId() == Thread.currentThread().threadId()) {
+					writerBlocked.set(true);
+					break;
+				}
+				Thread.sleep(1);
+			}
 			resultsSeenInCallback.set(c.getAllResults().size());
 		});
 
 		Assertions.assertTrue(lockHeldInCallback.get(),
 				"直跑路径回调必须在ctx锁内执行（FND8-81：无锁遍历hashResults与processResult持锁写并发）");
-		Assertions.assertFalse(lateFinishedDuringCallback.get(),
+		Assertions.assertTrue(writerBlocked.get(),
 				"回调持锁期间并发的processResult必须被互斥阻塞（未加锁修复前它可立即完成写入）");
 		var late = lateThread.get();
 		Assertions.assertNotNull(late);

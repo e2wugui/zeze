@@ -22,6 +22,13 @@ public class TestAtomicOutputLifecycle {
 	@Test
 	public void writesAfterCommitAreRejected(@TempDir Path dir) throws Exception {
 		var target = dir.resolve("commit.bin");
+		verifyCommit(target, dir);
+		AtomicOutputFile.writeAtomically(target, "OLD".getBytes(StandardCharsets.UTF_8));
+		assertEquals("OLD", Files.readString(target));
+		verifyCommit(target, dir);
+	}
+
+	private static void verifyCommit(Path target, Path dir) throws Exception {
 		try (var out = new AtomicOutputFile(target)) {
 			var stream = out.outputStream();
 			stream.write(1);
@@ -30,7 +37,7 @@ public class TestAtomicOutputLifecycle {
 			out.commit();
 			out.abort();
 		}
-		assertEquals(1, Files.size(target));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[]{1}, Files.readAllBytes(target));
 		assertNoTemps(dir);
 	}
 

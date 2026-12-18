@@ -380,6 +380,17 @@ public class TestHttpTransactionBoundary {
 		}
 	}
 
+	private static java.util.List<String> render(HttpClient client, int port, String path, String expected)
+			throws Exception {
+		var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+				.timeout(java.time.Duration.ofSeconds(10)).GET().build();
+		var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+		Assertions.assertEquals(200, response.statusCode(), expected);
+		Assertions.assertEquals(expected, response.body(), path);
+		Assertions.assertEquals("text/html; charset=utf-8", response.headers().firstValue("content-type").orElse(""), path);
+		return response.headers().allValues("set-cookie");
+	}
+
 	@Test
 	public void testTransactionalTemplateRenderingWithHeadersAndClose(@TempDir Path tempDir) throws Exception {
 		Files.writeString(tempDir.resolve("fm.ftlh"), "<p>fm:${msg}</p>");
@@ -426,43 +437,26 @@ public class TestHttpTransactionBoundary {
 				ctx.setVariable("msg", "thyme-" + n);
 				x.sendThymeleaf(ctx);
 				x.close(null);
+				if (n == 1)
+					requireNonNull(Transaction.getCurrent()).throwRedo(
+							requireNonNull(env.app.getTable("Zeze_Builtin_HttpSession_tSession")).getId(), "forced thyme redo");
 			});
 
-			try {
+			try (var client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build()) {
 				int port = ((InetSocketAddress)httpServer.start(netty, 0).sync().channel().localAddress()).getPort();
-				var client = HttpClient.newHttpClient();
-
-				// 首次 FreeMarker（HttpExchangeStreamWriter + 事务 redo）
-				var fm1 = client.send(HttpRequest.newBuilder()
-						.uri(URI.create("http://127.0.0.1:" + port + "/fm")).GET().build(),
-						HttpResponse.BodyHandlers.ofString());
-				Assertions.assertEquals(200, fm1.statusCode());
-				Assertions.assertEquals("<p>fm:try-2</p>", fm1.body());
-				Assertions.assertEquals("text/html; charset=utf-8", fm1.headers().firstValue("content-type").orElse(""));
-				var fm1Cookies = fm1.headers().allValues("set-cookie");
+				var fm1Cookies = render(client, port, "/fm", "<p>fm:try-2</p>");
 				Assertions.assertTrue(fm1Cookies.contains("fm_attempt=2"), "应含提交轮cookie: " + fm1Cookies);
 				Assertions.assertFalse(fm1Cookies.contains("fm_attempt=1"), "不得含redo轮cookie: " + fm1Cookies);
 				Assertions.assertTrue(fm1Cookies.stream().anyMatch(c -> c.startsWith("ZEZESESSIONID=")),
 						"首次流式模板渲染应带会话Set-Cookie: " + fm1Cookies);
 
 				// 第二次 FreeMarker（晋升为 HttpExchangeContentLengthWriter + close(null)）
-				var fm2 = client.send(HttpRequest.newBuilder()
-						.uri(URI.create("http://127.0.0.1:" + port + "/fm")).GET().build(),
-						HttpResponse.BodyHandlers.ofString());
-				Assertions.assertEquals(200, fm2.statusCode());
-				Assertions.assertEquals("<p>fm:try-3</p>", fm2.body());
-				Assertions.assertEquals("text/html; charset=utf-8", fm2.headers().firstValue("content-type").orElse(""));
-				Assertions.assertTrue(fm2.headers().allValues("set-cookie").contains("fm_attempt=3"));
+				Assertions.assertTrue(render(client, port, "/fm", "<p>fm:try-3</p>").contains("fm_attempt=3"));
 
-				// 首次与第二次 Thymeleaf（覆盖 StreamWriter 与 ContentLengthWriter 两条路径）
-				for (int i = 1; i <= 2; i++) {
-					var th = client.send(HttpRequest.newBuilder()
-							.uri(URI.create("http://127.0.0.1:" + port + "/thyme")).GET().build(),
-							HttpResponse.BodyHandlers.ofString());
-					Assertions.assertEquals(200, th.statusCode());
-					Assertions.assertEquals("<p>thyme-" + i + "</p>", th.body());
-					Assertions.assertEquals("text/html; charset=utf-8", th.headers().firstValue("content-type").orElse(""));
-					Assertions.assertTrue(th.headers().allValues("set-cookie").contains("th_req=r" + i));
+				for (int i = 2; i <= 3; i++) {
+					var cookies = render(client, port, "/thyme", "<p>thyme-" + i + "</p>");
+					Assertions.assertTrue(cookies.contains("th_req=r" + i), cookies.toString());
+					Assertions.assertFalse(cookies.contains("th_req=r1"), "redo轮cookie泄漏");
 				}
 			} finally {
 				httpServer.close();

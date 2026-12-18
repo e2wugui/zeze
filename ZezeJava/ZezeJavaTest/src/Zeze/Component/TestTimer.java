@@ -2,143 +2,121 @@ package Zeze.Component;
 
 import static java.util.Objects.requireNonNull;
 
-import Zeze.Component.TimerContext;
-import Zeze.Component.TimerHandle;
-import Zeze.Component.TimerSpec;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import Zeze.Transaction.Procedure;
+import Zeze.Transaction.Transaction;
 import demo.App;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.Test;
 
-@TestMethodOrder(MethodOrderer.MethodName.class)
 public class TestTimer {
-
-	@BeforeEach
-	public final void testInit() throws Exception {
-		System.out.println("Timer Test Init");
-		demo.App.getInstance().Start();
-		requireNonNull(App.Instance.Zeze).getTimer().start();
-	}
-
-	@AfterEach
-	public final void testCleanup() throws Exception {
-		//System.out.println("Timer Test Cleanup");
-		//demo.App.getInstance().Stop();
-	}
+	private static final LinkedBlockingQueue<TimerContext> boundary = new LinkedBlockingQueue<>();
+	private static final LinkedBlockingQueue<TimerContext> plain = new LinkedBlockingQueue<>();
+	private static final LinkedBlockingQueue<TimerContext> counted = new LinkedBlockingQueue<>();
+	private static final LinkedBlockingQueue<TimerContext> canceled = new LinkedBlockingQueue<>();
 
 	public static class TestTimerHandle1 implements TimerHandle {
 		@Override
-		public void onTimer(TimerContext timerContext) {
-			System.out.println(">> Name: " + timerContext.timerName
-					+ " ID: " + timerContext.timerId
-					+ " Now: " + System.currentTimeMillis()
-					+ " Expected: " + timerContext.expectedTimeMills
-					+ " Next: " + timerContext.nextExpectedTimeMills);
+		public void onTimer(TimerContext context) {
+			Transaction.whileCommit(() -> plain.add(context));
+		}
+	}
+
+	public static class BoundaryHandle implements TimerHandle {
+		@Override
+		public void onTimer(TimerContext context) {
+			Transaction.whileCommit(() -> boundary.add(context));
 		}
 	}
 
 	public static class TestTimerHandle2 implements TimerHandle {
 		@Override
-		public void onTimer(TimerContext timerContext) {
-			TestBean bean = (TestBean)timerContext.customData;
-			//noinspection DataFlowIssue
+		public void onTimer(TimerContext context) {
+			var bean = (TestBean)requireNonNull(context.customData);
 			bean.addValue();
-			System.out.println(">> Name: " + timerContext.timerName
-					+ " ID: " + timerContext.timerId
-					+ " Now: " + System.currentTimeMillis()
-					+ " Expected: " + timerContext.expectedTimeMills
-					+ " Next: " + timerContext.nextExpectedTimeMills
-					+ " Bean Value: " + bean.getTestValue());
+			Transaction.whileCommit(() -> counted.add(context));
 		}
 	}
 
 	public static class TestTimerHandle3 implements TimerHandle {
 		@Override
-		public void onTimer(TimerContext timerContext) {
-			TestBean bean = (TestBean)timerContext.customData;
-			//noinspection DataFlowIssue
+		public void onTimer(TimerContext context) {
+			var bean = (TestBean)requireNonNull(context.customData);
 			if (bean.checkLiving()) {
 				bean.addValue();
-				System.out.println(">> Name: " + timerContext.timerName
-						+ " ID: " + timerContext.timerId
-						+ " Now: " + System.currentTimeMillis()
-						+ " Expected: " + timerContext.expectedTimeMills
-						+ " Next: " + timerContext.nextExpectedTimeMills
-						+ " Bean Value: " + bean.getTestValue());
+				// 在回调线程内模拟断线，避免跨线程修改普通布尔字段。
+				if (bean.getTestValue() == 6)
+					bean.loseConnection();
 			} else {
-				timerContext.timer.cancel(timerContext.timerId);
-				System.out.println(">> Schedule Canceled");
+				context.timer.cancel(context.timerId);
+				Transaction.whileCommit(() -> canceled.add(context));
 			}
 		}
 	}
 
+	private static void expect(LinkedBlockingQueue<TimerContext> events, String id, int count) throws Exception {
+		for (int n = 1; n <= count; n++) {
+			var event = events.poll(5, TimeUnit.SECONDS);
+			Assertions.assertNotNull(event, id + " #" + n);
+			Assertions.assertEquals(id, event.timerId);
+			Assertions.assertEquals(n, event.happenTimes, id);
+		}
+		Assertions.assertTrue(events.isEmpty(), id);
+	}
+
 	@Test
-	public final void test1BasicTimer() throws Exception {
-		System.out.println("========== Testing Basic Timer ==========");
-		var timer = requireNonNull(App.getInstance().Zeze).getTimer();
-		// 定时器周期 50ms：逻辑与原 200ms 版一致，只等比压缩等待墙钟（period×times、睡眠窗口同步缩小）。
-		final int periodMs = 50;
-		final int times = 10;
+	public void test1BasicTimer() throws Exception {
+		App.getInstance().Start();
+		var app = requireNonNull(App.getInstance().Zeze);
+		var timer = app.getTimer();
+		timer.start();
+		plain.clear();
+		boundary.clear();
+		counted.clear();
+		canceled.clear();
+		int period = 50;
+		int times = 10;
+		var bean = new TestBean();
+		var disconnect = new TestBean();
+		var ids = new String[4];
+		try {
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				ids[0] = timer.schedule(TimerSpec.ofDelay(1).period(period).times(times), TestTimerHandle1.class);
+				ids[1] = timer.schedule(TimerSpec.ofDelay(1).period(period).times(times), TestTimerHandle2.class, bean);
+				ids[2] = timer.schedule(TimerSpec.ofDelay(1).period(period), TestTimerHandle3.class, disconnect);
+				return Procedure.Success;
+			}, "basicTimer.schedule").call());
 
-		// Test schedule timer
-		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
-			//timer.schedule(1, 200, 10, TestTimerHandle1.class, null);
-			timer.schedule(TimerSpec.ofDelay(1).period(periodMs).times(times), TestTimerHandle1.class);
-			return Procedure.Success;
-		}, "test_CommonSchedule").call());
-
-		// to prevent thread from being killed
-		// 窗口比定时器总时长多~30%（与原200ms版的余量比例相同），吸收调度抖动
-		int sleepCircle = 14;
-		for (int i = 0; i < sleepCircle; ++i) {
-			Thread.sleep(periodMs);
-			System.out.println(">> sleep " + i);
+			var event = canceled.poll(5, TimeUnit.SECONDS);
+			Assertions.assertNotNull(event, "断线后应由下一次回调取消");
+			Assertions.assertEquals(ids[2], event.timerId);
+			Assertions.assertEquals(7, event.happenTimes);
+			Assertions.assertEquals(6, disconnect.getTestValue());
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				Assertions.assertNull(timer.getTimerIndex(ids[2]));
+				// 用同一调度器实际越过四周期作为观察边界。
+				ids[3] = timer.schedule(TimerSpec.ofDelay(4L * period).times(1), BoundaryHandle.class);
+				return Procedure.Success;
+			}, "basicTimer.afterCancel").call());
+			expect(counted, ids[1], times);
+			Assertions.assertEquals(times, bean.getTestValue());
+			expect(plain, ids[0], times);
+			expect(boundary, ids[3], 1);
+			Assertions.assertEquals(6, disconnect.getTestValue());
+			Assertions.assertTrue(canceled.isEmpty());
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				for (var id : ids)
+					Assertions.assertNull(timer.getTimerIndex(id), id);
+				return Procedure.Success;
+			}, "basicTimer.finished").call());
+		} finally {
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				for (var id : ids)
+					if (id != null && timer.getTimerIndex(id) != null)
+						timer.cancel(id);
+				return Procedure.Success;
+			}, "basicTimer.cleanup").call());
 		}
-		System.out.println("========== Test1 Passed ==========");
-
-		// Test with customBean
-		TestBean testBean1 = new TestBean();
-
-		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
-			//timer.schedule(1, 200, 10, TestTimerHandle2.class, testBean1);
-			timer.schedule(TimerSpec.ofDelay(1).period(periodMs).times(times), TestTimerHandle2.class, testBean1);
-			return Procedure.Success;
-		}, "test_ScheduleWithCustomBean").call());
-
-		for (int i = 0; i < sleepCircle; ++i) {
-			Thread.sleep(periodMs);
-			System.out.println(">> sleep " + i);
-		}
-
-		Assertions.assertEquals(times, testBean1.getTestValue());
-		System.out.println("========== Test2 Passed ==========");
-
-		// Test canceling schedule
-		TestBean testBean2 = new TestBean();
-		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
-			//timer.schedule(1, 200, 10, TestTimerHandle3.class, testBean2);
-			timer.schedule(TimerSpec.ofDelay(1).period(periodMs), TestTimerHandle3.class, testBean2);
-			return Procedure.Success;
-		}, "test_CancelSchedule").call());
-
-		for (int i = 0; i < sleepCircle; ++i) {
-			Thread.sleep(periodMs);
-			if (i == 5) {
-				testBean2.loseConnection();
-			}
-			System.out.println(">> sleep " + i);
-		}
-
-		// 验证取消语义：i==5 loseConnection 后，TestTimerHandle3 下次触发即 cancel。
-		// 先确认已触发过（排除定时器根本没跑导致空转通过），再等 4 个周期确认计数不再增长（未取消则每 50ms 还会 +1）。
-		var canceledValue = testBean2.getTestValue();
-		Assertions.assertTrue(canceledValue > 0);
-		Thread.sleep(periodMs * 4L);
-		Assertions.assertEquals(canceledValue, testBean2.getTestValue());
-		System.out.println("========== Test3 Passed ==========");
 	}
 }

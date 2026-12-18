@@ -48,7 +48,10 @@ public class TestRaftRegistrationConfirmation {
 				var edit = new BEditService();
 				edit.getAdd().add(new BServiceInfo("service", "1", 2, "new-a", 2));
 				edit.getAdd().add(new BServiceInfo("service", "1", 3, "new-b", 3));
-				assertThrows(Exception.class, () -> agent.editService(edit));
+				// AgentStopped 仅在 sendForWait 冻结请求并登记 pending 后触发。
+				var failure = assertThrows(java.util.concurrent.CompletionException.class, () -> agent.editService(edit));
+				var timeout = assertInstanceOf(Zeze.Net.RpcTimeoutException.class, failure.getCause());
+				assertTrue(timeout.getMessage().contains("AgentStopped"), timeout::toString);
 				if (existing) {
 					assertEquals(1, registers.size());
 					assertSame(original, registers.get(original), "失败批次必须保留原始已确认注册");

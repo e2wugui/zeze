@@ -1,18 +1,18 @@
 package Zeze.Util;
 
-import harness.Fast;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import harness.Fast;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.ConcurrentSkipListSet;
+import java.util.BitSet;
+import java.util.SplittableRandom;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Transaction.DispatchMode;
@@ -76,7 +76,7 @@ public class TestKeyedQueueCyclicVtStress {
 				}
 			}
 		} finally {
-			executor.shutdown();
+			stopExecutor(executor);
 		}
 	}
 
@@ -88,7 +88,7 @@ public class TestKeyedQueueCyclicVtStress {
 			try {
 				oneIteration(executor, iter);
 			} finally {
-				executor.shutdown();
+				stopExecutor(executor);
 			}
 		}
 	}
@@ -103,27 +103,41 @@ public class TestKeyedQueueCyclicVtStress {
 				// 每个实例持续灌5万普通任务（bench的testBenchmark2量级缩减版）。
 				var stop = new CountDownLatch(1);
 				var pressures = new ArrayList<Thread>();
+				var started = new CountDownLatch(6);
+				var failure = new AtomicReference<Throwable>();
 				for (int p = 0; p < 6; p++) {
 					var queue = new TaskOneByOneByKey2(1024, executor);
 					var t = Thread.ofVirtual().unstarted(() -> {
 						try {
-							for (int i = 0; i < 50_000 && stop.getCount() > 0; i++)
+							for (int i = 0; i < 50_000 && stop.getCount() > 0; i++) {
 								TaskSpec.ofAction(() -> { }).executeOneByOne(i, queue);
-						} catch (Throwable ignored) {
+								if (i == 0)
+									started.countDown();
+							}
+						} catch (Throwable error) {
+							failure.compareAndSet(null, error);
 						}
 					});
 					t.start();
 					pressures.add(t);
 				}
 				try {
+					boolean ready = started.await(5, TimeUnit.SECONDS);
+					if (failure.get() != null)
+						throw new AssertionError("pressure startup, iteration=" + iter, failure.get());
+					assertTrue(ready, "not all producers submitted work");
 					oneIteration(executor, iter);
 				} finally {
 					stop.countDown();
 					for (var t : pressures)
 						t.join(5000);
+					for (var t : pressures)
+						assertTrue(!t.isAlive(), "producer did not stop: " + t);
+					if (failure.get() != null)
+						throw new AssertionError("pressure iteration=" + iter, failure.get());
 				}
 			} finally {
-				executor.shutdown();
+				stopExecutor(executor);
 			}
 		}
 	}
@@ -141,59 +155,67 @@ public class TestKeyedQueueCyclicVtStress {
 		var executor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().factory());
 		try {
 			var queue = new TaskOneByOneByKey2(1, executor); // 单桶：全部任务强碰撞
-			var plainSubmitted = new AtomicLong();
-			var plainExecuted = new AtomicInteger();
-			var barrierCalls = new AtomicLong();
-			var barrierBodies = new AtomicInteger();
-			var stop = new CountDownLatch(1);
-			var submitter = Thread.ofPlatform().start(() -> {
-				while (stop.getCount() > 0) {
-					barrierCalls.incrementAndGet();
-					queue.executeCyclicBarrier(List.of(1), "b", barrierBodies::incrementAndGet,
-							DispatchMode.Normal);
-					plainSubmitted.incrementAndGet();
-					TaskSpec.ofAction(() -> {
-						Thread.yield(); // 扩大旧循环peek→poll窗口，放大双驱动碰撞率
-						plainExecuted.incrementAndGet();
-					}).executeOneByOne(1, queue);
-				}
-			});
-			stop.await(5, TimeUnit.SECONDS);
-			stop.countDown();
-			submitter.join(5000);
-			// 排空判据=队列清空+计数双稳定（soak-20261126-0519批R3/R4/R5红教训：百万级积压下
-			// 仅等计数稳定会在排空途中误断"丢失"——差距4%~63%波动即积压未排空假象）。
-			// 队列非空超时=真楔死（另一失败形态）；队列空但计数不等=真丢失/重复（产品侧红）。
-			long lastPlain = -1;
-			int lastBarrier = -1;
-			boolean drained = false;
-			for (int i = 0; i < 1200; i++) {
-				Thread.sleep(100);
-				var qs = queue.getQueueSize(0);
-				if (qs == 0 && plainExecuted.get() == lastPlain && barrierBodies.get() == lastBarrier) {
-					drained = true;
-					break;
-				}
-				lastPlain = plainExecuted.get();
-				lastBarrier = barrierBodies.get();
+			var plain = new Ledger();
+			var barriers = new Ledger();
+			// 提交与虚拟线程驱动并行，直接在测试线程提交使异常可见。
+			int count = 0;
+			long start = System.nanoTime();
+			while (System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5)) {
+				int id = count++;
+				queue.executeCyclicBarrier(List.of(1), "b", () -> barriers.record(id), DispatchMode.Normal);
+				TaskSpec.ofAction(() -> {
+					Thread.yield();
+					plain.record(id);
+				}).executeOneByOne(1, queue);
 			}
-			assertEquals(0, queue.getQueueSize(0), "queue not drained (wedged): residual="
-					+ queue.getQueueSize(0));
-			assertTrue(drained, "drain wait timed out");
-			assertEquals(plainSubmitted.get(), plainExecuted.get(), "plain tasks lost or duplicated");
-			assertEquals(barrierCalls.get(), barrierBodies.get(), "barrier bodies lost or duplicated");
+			assertTrue(count > 0);
+			var drained = new CountDownLatch(1);
+			TaskSpec.ofAction(drained::countDown).executeOneByOne(1, queue);
+			assertTrue(drained.await(120, TimeUnit.SECONDS), () -> "queue wedged: " + queue.getQueueSize(0));
+			stopExecutor(executor);
+			assertEquals(0, queue.getQueueSize(0));
+			plain.verify("plain", count);
+			barriers.verify("barrier", count);
 		} finally {
-			executor.shutdown();
+			stopExecutor(executor);
+		}
+	}
+
+	private static final class Ledger {
+		private final BitSet seen = new BitSet();
+		private int duplicate = -1;
+
+		synchronized void record(int id) {
+			if (seen.get(id) && duplicate < 0)
+				duplicate = id;
+			seen.set(id);
+		}
+
+		synchronized void verify(String type, int count) {
+			int missing = seen.nextClearBit(0);
+			assertTrue(duplicate < 0 && missing == count, type + " submitted=" + count
+					+ " duplicate=" + duplicate + " missing=" + (missing < count ? missing : -1));
+		}
+	}
+
+	private static void stopExecutor(ExecutorService executor) throws InterruptedException {
+		executor.shutdown();
+		try {
+			assertTrue(executor.awaitTermination(AwaitSeconds, TimeUnit.SECONDS), "VT executor still active");
+		} finally {
+			if (!executor.isTerminated())
+				executor.shutdownNow();
 		}
 	}
 
 	private void oneIteration(ExecutorService executor, int iter) throws InterruptedException {
 		var oo = new TaskOneByOneByKey2(1024, executor);
-		var taskIds = new ConcurrentSkipListSet<Integer>();
+		var taskIds = ConcurrentHashMap.<Integer>newKeySet();
+		var duplicate = new AtomicInteger();
 		var taskCounter = new AtomicInteger();
 		var taskAwaiter = new CountDownLatch(ExeCount);
 		for (int i = 0; i < ChainConcurrency; i++)
-			runCyclicBarrier(oo, taskCounter, taskIds, taskAwaiter);
+			runCyclicBarrier(oo, taskCounter, taskIds, taskAwaiter, duplicate, iter);
 		if (!taskAwaiter.await(AwaitSeconds, TimeUnit.SECONDS)) {
 			var residual = taskCounter.get();
 			var sb = new StringBuilder();
@@ -205,23 +227,30 @@ public class TestKeyedQueueCyclicVtStress {
 			if (q.length() > 4000)
 				q = q.substring(0, 4000) + "...(truncated)";
 			sb.append('\n').append(q);
-			throw new AssertionError(sb.toString());
+			throw new AssertionError(sb + " duplicate=" + duplicate + " pending=" + taskIds);
 		}
+		assertEquals(0, duplicate.get(), "duplicate barrier id, iteration=" + iter);
+		assertTrue(taskIds.isEmpty(), () -> "pending=" + taskIds);
 	}
 
 	private static void runCyclicBarrier(TaskOneByOneByKey2 oo, AtomicInteger taskCounter,
-										 ConcurrentSkipListSet<Integer> taskIds, CountDownLatch taskAwaiter) {
+										 Set<Integer> taskIds, CountDownLatch taskAwaiter,
+										 AtomicInteger duplicate, int iter) {
 		int taskId = taskCounter.incrementAndGet();
 		if (taskId > ExeCount)
 			return;
+		var random = new SplittableRandom((long)iter * ExeCount + taskId);
 		var roleIds = new ArrayList<Long>(KeyCount);
 		for (int i = 0; i < KeyCount; i++)
-			roleIds.add((long) ThreadLocalRandom.current().nextInt(RoleCount));
+			roleIds.add((long)random.nextInt(RoleCount));
 		taskIds.add(taskId);
 		oo.executeCyclicBarrier(roleIds, "B-" + taskId, () -> {
-			taskIds.remove(taskId);
+			if (!taskIds.remove(taskId)) {
+				duplicate.compareAndSet(0, taskId);
+				return;
+			}
+			runCyclicBarrier(oo, taskCounter, taskIds, taskAwaiter, duplicate, iter);
 			taskAwaiter.countDown();
-			runCyclicBarrier(oo, taskCounter, taskIds, taskAwaiter);
 		}, DispatchMode.Normal);
 	}
 }

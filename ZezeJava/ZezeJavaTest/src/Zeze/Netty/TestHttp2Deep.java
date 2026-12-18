@@ -12,7 +12,8 @@ import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
-import Zeze.Util.TaskSpec;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import harness.Fast;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.HttpMethod;
@@ -46,26 +47,25 @@ public class TestHttp2Deep {
 		Task.tryInitThreadPool();
 		var netty = new Netty(1);
 		var server = new CollectingServer();
-		// detach+延迟补发：A等500ms、B等50ms——B必须先完成且互不串流（h2允许乱序；
-		// 同场景h1下B的字节必须排在A后，是序化器的领地）
+		var first = new CompletableFuture<HttpExchange>();
+		var second = new CompletableFuture<HttpExchange>();
 		server.addHandler("/slow", 8192, TransactionLevel.None, DispatchMode.Normal, x -> {
-			x.detach();
-			// path()只含纯路径（query被剥），延迟参数从request().uri()取
 			var uri = requireNonNull(x.request()).uri();
-			var delay = Long.parseLong(uri.substring(uri.indexOf('=') + 1));
-			TaskSpec.ofAction(() -> x.close(x.sendPlainText(HttpResponseStatus.OK,
-					"done-" + delay))).scheduleNow(delay);
+			(uri.endsWith("=A") ? first : second).complete(x.detach());
 		});
 		try (var client = new H2TestClient()) {
 			var port = start(server, netty);
 			client.connect(port);
-			var a = client.request(HttpMethod.GET, "/slow?ms=500", null);
-			var b = client.request(HttpMethod.GET, "/slow?ms=50", null);
-			var resultB = b.await();
-			Assertions.assertEquals("done-50", resultB.bodyText(), "B（50ms）的响应体");
-			Assertions.assertFalse(a.done().isDone(), "B完成时A（500ms）必须仍在途——乱序完成是h2合法形态");
-			Assertions.assertEquals("done-500", a.await().bodyText(), "A（500ms）的响应体");
-			awaitAllReleased(server);
+			var a = client.request(HttpMethod.GET, "/slow?id=A", null);
+			var b = client.request(HttpMethod.GET, "/slow?id=B", null);
+			var pendingA = first.get(10, TimeUnit.SECONDS);
+			var pendingB = second.get(10, TimeUnit.SECONDS);
+			pendingB.close(pendingB.sendPlainText(HttpResponseStatus.OK, "done-B"));
+			Assertions.assertEquals("done-B", b.await().bodyText());
+			Assertions.assertFalse(a.done().isDone(), "A must still be in flight");
+			pendingA.close(pendingA.sendPlainText(HttpResponseStatus.OK, "done-A"));
+			Assertions.assertEquals("done-A", a.await().bodyText());
+			awaitAllReleased(server, 2);
 		} finally {
 			server.close();
 			netty.close();
@@ -79,8 +79,7 @@ public class TestHttp2Deep {
 		var server = new CollectingServer();
 		// 100KB体跨多个DATA帧（客户端默认16KB帧上限），验证累积路径content()的完整性
 		server.addHandler("/up", 256 * 1024, TransactionLevel.None, DispatchMode.Normal,
-				x -> x.sendPlainText(HttpResponseStatus.OK,
-						x.content().readableBytes() + ":" + x.content().getByte(0) + ":" + x.content().getByte(x.content().readableBytes() - 1)));
+				x -> x.sendPlainText(HttpResponseStatus.OK, x.contentBytes()));
 		try (var client = new H2TestClient()) {
 			var port = start(server, netty);
 			client.connect(port);
@@ -91,9 +90,8 @@ public class TestHttp2Deep {
 			body[body.length - 1] 	= 0x61;
 			var result = client.request(HttpMethod.POST, "/up", body).await();
 			Assertions.assertEquals(HttpResponseStatus.OK, result.status());
-			Assertions.assertEquals((100 * 1024) + ":90:97", result.bodyText(),
-					"上传体长度与首尾字节（0x5a=90, 0x61=97）");
-			awaitAllReleased(server);
+			Assertions.assertArrayEquals(body, result.body());
+			awaitAllReleased(server, 1);
 		} finally {
 			server.close();
 			netty.close();
@@ -122,7 +120,7 @@ public class TestHttp2Deep {
 				var result = client.request(HttpMethod.GET, "/file", null).await();
 				Assertions.assertEquals(HttpResponseStatus.OK, result.status());
 				Assertions.assertArrayEquals(expected, result.body(), "分块传输必须字节级一致");
-				awaitAllReleased(server);
+				awaitAllReleased(server, 1);
 			}
 		} finally {
 			Files.deleteIfExists(file);
@@ -136,7 +134,8 @@ public class TestHttp2Deep {
 		return port;
 	}
 
-	private static void awaitAllReleased(CollectingServer server) throws Exception {
+	private static void awaitAllReleased(CollectingServer server, int expected) throws Exception {
+		Assertions.assertEquals(expected, server.created.size());
 		var deadline = System.currentTimeMillis() + 10_000;
 		while (System.currentTimeMillis() < deadline) {
 			var allClosed = server.created.stream().allMatch(HttpExchange::isClosed);

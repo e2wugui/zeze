@@ -240,7 +240,8 @@ public class TestRecordVersionVisibility {
 			var done = new AtomicBoolean();
 			var readersStarted = new java.util.concurrent.CountDownLatch(2);
 			var failure = new AtomicReference<@Nullable Throwable>();
-			var readCount = new AtomicLong();
+			var middle = new java.util.concurrent.CountDownLatch(1);
+			var last = new java.util.concurrent.CountDownLatch(1);
 
 			Runnable reader = () -> {
 				readersStarted.countDown();
@@ -248,11 +249,9 @@ public class TestRecordVersionVisibility {
 					while (!done.get() && failure.get() == null) {
 						final long[] observed = new long[2];
 						var rc = app.newProcedure(() -> {
-							var b = table.get(key);
-							if (b != null) {
-								observed[0] = b.getValue();
-								observed[1] = b.version();
-							}
+							var b = Objects.requireNonNull(table.get(key), "missing versioned row");
+							observed[0] = b.getValue();
+							observed[1] = b.version();
 							return Procedure.Success;
 						}, "reader", TransactionLevel.Serializable).call();
 						if (rc != Procedure.Success) {
@@ -263,7 +262,10 @@ public class TestRecordVersionVisibility {
 							failure.compareAndSet(null, new AssertionError(
 									"committed torn snapshot: value=" + observed[0] + ", version=" + observed[1]));
 						}
-						readCount.incrementAndGet();
+						if (observed[0] == 1000)
+							middle.countDown();
+						if (observed[0] == 2000)
+							last.countDown();
 					}
 				} catch (Throwable t) {
 					failure.compareAndSet(null, t);
@@ -271,9 +273,8 @@ public class TestRecordVersionVisibility {
 			};
 			var f1 = pool.submit(reader);
 			var f2 = pool.submit(reader);
-			Assertions.assertTrue(readersStarted.await(5, TimeUnit.SECONDS), "读线程必须在规定时间内启动");
-
 			try {
+				Assertions.assertTrue(readersStarted.await(5, TimeUnit.SECONDS), "读线程必须在规定时间内启动");
 				for (int i = 2; i <= 2000 && failure.get() == null; i++) {
 					final long next = i;
 					var rc = app.newProcedure(() -> {
@@ -282,10 +283,11 @@ public class TestRecordVersionVisibility {
 						return Procedure.Success;
 					}, "writer", TransactionLevel.Serializable).call();
 					Assertions.assertEquals(Procedure.Success, rc);
+					if (i == 1000 && !middle.await(5, TimeUnit.SECONDS))
+						break;
 				}
-				long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-				while (readCount.get() == 0 && failure.get() == null && System.nanoTime() < waitDeadline)
-					Thread.yield();
+				if (failure.get() == null && middle.getCount() == 0)
+					last.await(5, TimeUnit.SECONDS);
 			} finally {
 				done.set(true);
 				f1.get(10, TimeUnit.SECONDS);
@@ -295,7 +297,8 @@ public class TestRecordVersionVisibility {
 			var err = failure.get();
 			if (err != null)
 				Assertions.fail("Serializable 读事务观测到 value 与 version 不一致", err);
-			Assertions.assertTrue(readCount.get() > 0, "读线程必须执行了有效读取");
+			Assertions.assertEquals(0, middle.getCount(), "没有读到中间版本 1000");
+			Assertions.assertEquals(0, last.getCount(), "没有读到最终版本 2000");
 		} finally {
 			app.stop();
 		}

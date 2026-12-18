@@ -1,7 +1,6 @@
 package Zeze.Util;
 
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import harness.Fast;
@@ -42,9 +41,7 @@ public class TestAtomicOutputFlush {
 		try {
 			var stream = out.outputStream();
 			stream.write(new byte[]{1, 2, 3});
-			var field = AtomicOutputFile.class.getDeclaredField("channel");
-			field.setAccessible(true);
-			((FileChannel)field.get(out)).close();
+			AtomicFileFaults.breakChannel(out);
 			assertThrows(IOException.class, stream::flush);
 			assertThrows(IOException.class, out::commit);
 			assertEquals("OLD", Files.readString(target));

@@ -98,7 +98,7 @@ public final class TestJsonHexInteger {
 		b = Json.parse("{\"i\":-Infinity}", B.class);
 		assertEquals(Integer.MIN_VALUE, requireNonNull(b).i);
 
-		b = Json.parse("{\"i\":NaN}", B.class);
+		b = Json.parse("{\"i\":NaN}", b);
 		assertEquals(0, requireNonNull(b).i);
 	}
 
@@ -111,7 +111,7 @@ public final class TestJsonHexInteger {
 		b = Json.parse("{\"l\":-Infinity}", B.class);
 		assertEquals(Long.MIN_VALUE, requireNonNull(b).l);
 
-		b = Json.parse("{\"l\":NaN}", B.class);
+		b = Json.parse("{\"l\":NaN}", b);
 		assertEquals(0L, requireNonNull(b).l);
 	}
 

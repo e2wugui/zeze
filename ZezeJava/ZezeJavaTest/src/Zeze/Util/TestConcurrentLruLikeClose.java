@@ -30,30 +30,34 @@ public class TestConcurrentLruLikeClose {
 	public void testCloseStopsPeriodicTasks() throws Exception {
 		// lruInitialCapacity = 31/5 = 6，lruHot 超过 3 个条目即触发轮转任务建新节点。
 		var lru = new ConcurrentLruLike<String, Object>("lru-close", 100, null, 50, 50, 31);
-		for (var i = 0; i < 6; i++) {
-			var v = new Object();
-			Assertions.assertSame(v, lru.getOrAdd("k" + i, () -> v));
+		try {
+			for (var i = 0; i < 6; i++) {
+				var v = new Object();
+				Assertions.assertSame(v, lru.getOrAdd("k" + i, () -> v));
+			}
+
+			// 前置证明：热点轮转任务在跑（lruQueue 随周期增长）。
+			// 轮转只在当前热点超过半满时发生，持续访问把条目迁入每代新热点以驱动连续轮转。
+			var queue = lruQueueOf(lru);
+			var deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+			while (queue.size() < 4 && System.nanoTime() < deadline) {
+				for (var i = 0; i < 6; i++)
+					Assertions.assertNotNull(lru.get("k" + i));
+				Thread.sleep(20);
+			}
+			Assertions.assertTrue(queue.size() >= 4, "周期任务必须在close前驱动热点轮转，实际节点数: " + queue.size());
+
+			lru.close();
+			Assertions.assertTrue(timerCancelled(lru, "newLruHotTimer"), "close必须取消热点轮转任务");
+			Assertions.assertTrue(timerCancelled(lru, "cleanTimer"), "close必须取消cleanNow任务");
+
+			// close 后任务不得再驱动：节点数不再增长。
+			var sizeAfterClose = queue.size();
+			Thread.sleep(300);
+			Assertions.assertEquals(sizeAfterClose, queue.size(), "close后周期任务不得再执行");
+		} finally {
+			lru.close();
 		}
-
-		// 前置证明：热点轮转任务在跑（lruQueue 随周期增长）。
-		// 轮转只在当前热点超过半满时发生，持续访问把条目迁入每代新热点以驱动连续轮转。
-		var queue = lruQueueOf(lru);
-		var deadline = System.currentTimeMillis() + 5000;
-		while (queue.size() < 4 && System.currentTimeMillis() < deadline) {
-			for (var i = 0; i < 6; i++)
-				Assertions.assertNotNull(lru.get("k" + i));
-			Thread.sleep(20);
-		}
-		Assertions.assertTrue(queue.size() >= 4, "周期任务必须在close前驱动热点轮转，实际节点数: " + queue.size());
-
-		lru.close();
-		Assertions.assertTrue(timerCancelled(lru, "newLruHotTimer"), "close必须取消热点轮转任务");
-		Assertions.assertTrue(timerCancelled(lru, "cleanTimer"), "close必须取消cleanNow任务");
-
-		// close 后任务不得再驱动：节点数不再增长。
-		var sizeAfterClose = queue.size();
-		Thread.sleep(300);
-		Assertions.assertEquals(sizeAfterClose, queue.size(), "close后周期任务不得再执行");
 	}
 
 	/** Cache.close 必须级联关闭内部 LRU 的两个周期任务（此前只清自己的 cleanTimer）。 */
@@ -66,27 +70,31 @@ public class TestConcurrentLruLikeClose {
 					o.decode(bb);
 					return o;
 				});
-		// 装载足量条目（lruInitialCapacity=6，>3 触发 200ms 热点轮转）。
-		for (var i = 0; i < 8; i++)
-			Assertions.assertNotNull(cache.get("key" + i));
-
-		var lru = lruFieldOf(cache);
-		var queue = lruQueueOf(lru);
-		var deadline = System.currentTimeMillis() + 5000;
-		while (queue.size() < 3 && System.currentTimeMillis() < deadline) {
+		try {
+			// 装载足量条目（lruInitialCapacity=6，>3 触发 200ms 热点轮转）。
 			for (var i = 0; i < 8; i++)
 				Assertions.assertNotNull(cache.get("key" + i));
-			Thread.sleep(20);
+
+			var lru = lruFieldOf(cache);
+			var queue = lruQueueOf(lru);
+			var deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+			while (queue.size() < 3 && System.nanoTime() < deadline) {
+				for (var i = 0; i < 8; i++)
+					Assertions.assertNotNull(cache.get("key" + i));
+				Thread.sleep(20);
+			}
+			Assertions.assertTrue(queue.size() >= 3, "Cache内部LRU的轮转任务必须在运行，实际节点数: " + queue.size());
+
+			cache.close();
+			Assertions.assertTrue(timerCancelled(lru, "newLruHotTimer"), "Cache.close必须级联取消LRU轮转任务");
+			Assertions.assertTrue(timerCancelled(lru, "cleanTimer"), "Cache.close必须级联取消LRU清理任务");
+
+			var sizeAfterClose = queue.size();
+			Thread.sleep(500);
+			Assertions.assertEquals(sizeAfterClose, queue.size(), "Cache.close后内部LRU周期任务不得再执行");
+		} finally {
+			cache.close();
 		}
-		Assertions.assertTrue(queue.size() >= 3, "Cache内部LRU的轮转任务必须在运行，实际节点数: " + queue.size());
-
-		cache.close();
-		Assertions.assertTrue(timerCancelled(lru, "newLruHotTimer"), "Cache.close必须级联取消LRU轮转任务");
-		Assertions.assertTrue(timerCancelled(lru, "cleanTimer"), "Cache.close必须级联取消LRU清理任务");
-
-		var sizeAfterClose = queue.size();
-		Thread.sleep(500);
-		Assertions.assertEquals(sizeAfterClose, queue.size(), "Cache.close后内部LRU周期任务不得再执行");
 	}
 
 	private static boolean timerCancelled(ConcurrentLruLike<?, ?> lru, String field) throws Exception {

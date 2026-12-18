@@ -40,14 +40,14 @@ public class TestMemoryEmptyValueReplace {
 
 	@Test
 	public void testEmptyEncodedValueNotRemoved() throws Exception {
-		var table = (DatabaseMemory.TableMemory)db.openTable("t1", 0);
+		var table = (DatabaseMemory.TableMemory)db.openTable("emptyEncoding", 0);
 		var key = ByteBuffer.Wrap(new byte[] {1});
 
 		// 空编码值（snapshotValue 为 0 字节）的 replace 不得被当成 remove。
-		var txn = db.beginTransaction();
-		table.replace(txn, key, ByteBuffer.Wrap(ByteBuffer.Empty));
-		txn.commit();
-		txn.close();
+		try (var txn = db.beginTransaction()) {
+			table.replace(txn, key, ByteBuffer.Wrap(ByteBuffer.Empty));
+			txn.commit();
+		}
 
 		var found = table.find(key);
 		assertNotNull(found, "空编码值写入提交后必须可查（不得被误判为remove）");
@@ -55,10 +55,10 @@ public class TestMemoryEmptyValueReplace {
 		assertEquals(1, table.getSize());
 
 		// remove 语义不受影响：仍能正常删除。
-		var txn2 = db.beginTransaction();
-		table.remove(txn2, key);
-		txn2.commit();
-		txn2.close();
+		try (var txn2 = db.beginTransaction()) {
+			table.remove(txn2, key);
+			txn2.commit();
+		}
 
 		assertNull(table.find(key));
 		assertEquals(0, table.getSize());
@@ -67,20 +67,22 @@ public class TestMemoryEmptyValueReplace {
 	@Test
 	public void testRemoveThenReplaceSameBatch() throws Exception {
 		// 同一事务内先 remove 后 replace（batch 覆盖），最终语义为写入。
-		var table = (DatabaseMemory.TableMemory)db.openTable("t1", 0);
+		var table = (DatabaseMemory.TableMemory)db.openTable("sameBatch", 0);
 		var key = ByteBuffer.Wrap(new byte[] {2});
 
-		var txn = db.beginTransaction();
-		table.replace(txn, key, ByteBuffer.Wrap(new byte[] {9}));
-		txn.commit();
-		txn.close();
+		try (var txn = db.beginTransaction()) {
+			table.replace(txn, key, ByteBuffer.Wrap(new byte[] {9}));
+			txn.commit();
+		}
 
-		var txn2 = db.beginTransaction();
-		table.remove(txn2, key);
-		table.replace(txn2, key, ByteBuffer.Wrap(ByteBuffer.Empty)); // 覆盖回空值
-		txn2.commit();
-		txn2.close();
+		try (var txn2 = db.beginTransaction()) {
+			table.remove(txn2, key);
+			table.replace(txn2, key, ByteBuffer.Wrap(ByteBuffer.Empty)); // 覆盖回空值
+			txn2.commit();
+		}
 
-		assertNotNull(table.find(key), "同事务先remove后replace空值，最终必须是写入");
+		var found = table.find(key);
+		assertNotNull(found, "同事务先remove后replace空值，最终必须是写入");
+		assertEquals(0, found.size(), "不得留下原值 9");
 	}
 }

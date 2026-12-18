@@ -73,8 +73,10 @@ public class TestGenModuleWriteFailFast {
 				"生成内容必须包含重定向方法");
 
 		// 同内容重复生成：不重写（时间戳不变）且仍成功
+		Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(946684800000L));
 		var firstModified = Files.getLastModifiedTime(file);
 		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{TestModule.class}, false);
+		Assertions.assertEquals(content, Files.readString(file, StandardCharsets.UTF_8));
 		Assertions.assertEquals(firstModified, Files.getLastModifiedTime(file), "内容未变不得重写文件");
 	}
 }

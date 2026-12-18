@@ -18,7 +18,7 @@ import demo.Module1.BValue;
  * Rpc 实例一次性契约（FND6-11 处置转向：由「守卫收窄同实例重发竞态」改为「契约禁止重发」）：
  * Send/SendForWait 只能进入一次，发送失败也不解禁——重试请新建实例
  * （范式参考 Raft 的 RaftRpcBridge：每次发送新建桥接，原始实例永不入 rpcContexts）。
- * 三个用例：二次 Send 抛、二次 SendForWait 抛、
+ * 二次 Send 抛（SendForWait 见 TestRpcSendAdmission.rejectedWaitKeepsTheOriginalFuture），
  * 发送失败（Send 返回 false、上下文已清理）后再发同样抛——锁定「失败也不重试」决策，
  * 防止将来有人手软加回「失败解禁」复位。
  */
@@ -86,45 +86,40 @@ public class TestRpcNoReuse {
 	}
 
 	@Test
-	public final void testSecondSendThrows() {
+	public final void testSecondSendThrows() throws Exception {
 		Zeze.Util.Task.tryInitThreadPool();
 		var service = new Service("TestRpcNoReuse.Send");
 		var so = new FakeSocket(service);
 		var rpc = new TestRpc();
 
-		Assertions.assertTrue(rpc.Send(so, r -> Procedure.Success, 60_000), "first send");
-		Assertions.assertNotEquals(0, rpc.getSessionId());
+		try {
+			Assertions.assertTrue(rpc.Send(so, r -> Procedure.Success, 60_000), "first send");
+			Assertions.assertNotEquals(0, rpc.getSessionId());
 
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> rpc.Send(so, r -> Procedure.Success, 60_000), "second send must throw");
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> rpc.Send(so, r -> Procedure.Success, 60_000), "second send must throw");
+		} finally {
+			service.OnSocketDisposed(so);
+			service.stop();
+		}
 	}
 
 	@Test
-	public final void testSecondSendForWaitThrows() {
-		Zeze.Util.Task.tryInitThreadPool();
-		var service = new Service("TestRpcNoReuse.SendForWait");
-		var so = new FakeSocket(service);
-		var rpc = new TestRpc();
-
-		var future = rpc.SendForWait(so, 60_000);
-		Assertions.assertFalse(future.isDone());
-		Assertions.assertNotEquals(0, rpc.getSessionId());
-
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> rpc.SendForWait(so, 60_000), "second SendForWait must throw");
-	}
-
-	@Test
-	public final void testRetryAfterSendFailAlsoThrows() {
+	public final void testRetryAfterSendFailAlsoThrows() throws Exception {
 		Zeze.Util.Task.tryInitThreadPool();
 		var service = new Service("TestRpcNoReuse.SendFail");
 		var so = new FakeSocket(service, false); // 发送恒失败
 		var rpc = new TestRpc();
 
-		Assertions.assertFalse(rpc.Send(so, r -> Procedure.Success, 60_000), "send fail");
-		// 失败路径已清理上下文（无泄漏），但实例不解禁：再发必须抛。
-		Assertions.assertEquals(0, service.getRpcContexts(p -> p == rpc).size());
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> rpc.Send(so, r -> Procedure.Success, 60_000), "retry after send fail must throw");
+		try {
+			Assertions.assertFalse(rpc.Send(so, r -> Procedure.Success, 60_000), "send fail");
+			// 失败路径已清理上下文（无泄漏），但实例不解禁：再发必须抛。
+			Assertions.assertTrue(service.getRpcContexts(p -> p == rpc).isEmpty());
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> rpc.Send(so, r -> Procedure.Success, 60_000), "retry after send fail must throw");
+		} finally {
+			service.OnSocketDisposed(so);
+			service.stop();
+		}
 	}
 }

@@ -20,22 +20,22 @@ public class TestSQLStatement {
 		assertEquals("f=1.5, d=-2.25, f2=0.0, d2=-0.0", st.getSql().toString());
 		assertTrue(st.getParams().isEmpty()); // 数值路径不产生绑定参数
 
-		// NaN/±Infinity：抛明确异常，不产出非法SQL字面量(x=NaN)，且不留半截SQL
-		for (var v : new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
-			var st2 = new SQLStatement();
-			var e = assertThrows(IllegalStateException.class, () -> st2.appendFloat("f", v));
-			assertTrue(e.getMessage().contains("'f'"));
-			assertEquals(0, st2.getSql().length());
+		for (double value : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+			for (boolean prefix : new boolean[]{false, true}) {
+				var stmt = new SQLStatement();
+				if (prefix)
+					stmt.appendString("name", "existing");
+				var sql = stmt.getSql().toString();
+				var params = java.util.List.copyOf(stmt.getParams());
+				var f = assertThrows(IllegalStateException.class, () -> stmt.appendFloat("float_col", (float)value));
+				assertTrue(f.getMessage().contains("float_col"));
+				assertEquals(sql, stmt.getSql().toString());
+				assertEquals(params, stmt.getParams());
+				var d = assertThrows(IllegalStateException.class, () -> stmt.appendDouble("double_col", value));
+				assertTrue(d.getMessage().contains("double_col"));
+				assertEquals(sql, stmt.getSql().toString());
+				assertEquals(params, stmt.getParams());
+			}
 		}
-		for (var v : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
-			var st2 = new SQLStatement();
-			assertThrows(IllegalStateException.class, () -> st2.appendDouble("d", v));
-			assertEquals(0, st2.getSql().length());
-		}
-		// 已有前缀时抛错，前缀保持完整不受污染
-		var st3 = new SQLStatement();
-		st3.appendInt("id", 7);
-		assertThrows(IllegalStateException.class, () -> st3.appendFloat("f", Float.NaN));
-		assertEquals("id=7", st3.getSql().toString());
 	}
 }

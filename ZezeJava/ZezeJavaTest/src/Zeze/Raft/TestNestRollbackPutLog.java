@@ -100,17 +100,19 @@ public class TestNestRollbackPutLog {
 		var table = table();
 
 		var rc = rocks.newProcedure(() -> {
-			rocks.newProcedure(() -> {
+			var nestedResult = rocks.newProcedure(() -> {
 				var v = new BValue();
 				v.i = 2;
 				table.put(1, v);
-				return -1L; // 嵌套失败回滚：put意图应随savepoint丢弃
+				assertEquals(2, requireNonNull(table.get(1)).i);
+				return 901L; // 嵌套失败回滚：put意图应随savepoint丢弃
 			}).call();
+			assertEquals(901L, nestedResult);
 
 			assertNull(table.get(1), "nested put rolled back: outer get must see record absent");
-			return -1L; // 外层也回滚：不触发appendLog
+			return 902L; // 外层也回滚：不触发appendLog
 		}).call();
-		assertEquals(-1L, rc);
+		assertEquals(902L, rc);
 	}
 
 	/** 外层put后嵌套put覆盖再回滚，外层get必须仍看到外层的值。 */
@@ -124,17 +126,19 @@ public class TestNestRollbackPutLog {
 			outer.i = 1;
 			table.put(1, outer);
 
-			rocks.newProcedure(() -> {
+			var nestedResult = rocks.newProcedure(() -> {
 				var nested = new BValue();
 				nested.i = 2;
 				table.put(1, nested);
-				return -1L; // 回滚覆盖
+				assertEquals(2, requireNonNull(table.get(1)).i);
+				return 901L; // 回滚覆盖
 			}).call();
+			assertEquals(901L, nestedResult);
 
 			assertEquals(1, requireNonNull(table.get(1)).i, "nested overwrite rolled back: outer put must survive");
-			return -1L;
+			return 902L;
 		}).call();
-		assertEquals(-1L, rc);
+		assertEquals(902L, rc);
 	}
 
 	/** 嵌套remove回滚后，外层getOrAdd必须读到原值，不得用空bean覆盖。 */
@@ -148,14 +152,16 @@ public class TestNestRollbackPutLog {
 			origin.i = 7;
 			table.put(1, origin);
 
-			rocks.newProcedure(() -> {
+			var nestedResult = rocks.newProcedure(() -> {
 				table.remove(1);
-				return -1L; // 回滚删除
+				assertNull(table.get(1));
+				return 901L; // 回滚删除
 			}).call();
+			assertEquals(901L, nestedResult);
 
 			assertEquals(7, table.getOrAdd(1).i, "nested remove rolled back: origin value must survive");
-			return -1L;
+			return 902L;
 		}).call();
-		assertEquals(-1L, rc);
+		assertEquals(902L, rc);
 	}
 }

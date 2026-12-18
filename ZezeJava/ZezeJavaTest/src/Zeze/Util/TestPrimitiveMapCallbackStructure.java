@@ -176,7 +176,31 @@ public class TestPrimitiveMapCallbackStructure {
 				}
 				return "outer";
 			}), "mutation " + mutation);
-			assertNotEquals("outer", map.get(7));
+			switch (operation) {
+			case 0 -> {
+				assertEquals(2, map.size());
+				assertEquals("old", map.get(7));
+				assertEquals("inserted", map.get(8));
+			}
+			case 1 -> {
+				assertEquals(1, map.size());
+				assertFalse(map.containsKey(7));
+				assertEquals("replacement", map.get(8));
+			}
+			case 2, 3, 8 -> {
+				assertEquals(2, map.size());
+				assertEquals("old", map.get(7));
+				assertEquals("zero", map.get(0));
+			}
+			case 6 -> {
+				assertEquals(1, map.size());
+				assertEquals("old", map.get(7));
+			}
+			default -> {
+				assertEquals(0, map.size());
+				assertFalse(map.containsKey(7));
+			}
+			}
 		}
 	}
 

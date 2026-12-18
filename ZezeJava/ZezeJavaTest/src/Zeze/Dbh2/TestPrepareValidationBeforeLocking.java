@@ -22,7 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
  * ProcessPrepareBatchRequest 必须在构造 Dbh2Transaction 加键锁之前完成 tid 去重、库表归属校验与迁出键过滤：
  * 1) 同 tid + 同 key 重试必须返回 eDuplicateTid（而非先撞键锁抛 lock timeout / Procedure.Exception），
  *    且不破坏存活事务及其键锁，后续 CommitBatch 正常落盘；
- * 2) 分桶后两笔并发陈旧 PrepareBatch 写同一已迁出键，均必须正常返回 refused 重定向而非因在旧桶锁住
+ * 2) 分桶后两笔陈旧 PrepareBatch 写同一已迁出键，均必须正常返回 refused 重定向而非因在旧桶锁住
  *    已迁出键互相触发 lock timeout。
  */
 @Fast
@@ -118,13 +118,18 @@ public class TestPrepareValidationBeforeLocking {
 			// T1 提交后数据正常落盘可读。
 			Assertions.assertEquals(0, agent.commitBatch(1L).await().get().getResultCode());
 			Assertions.assertEquals(v1, RaftBucketTopologySupport.get(agent, k1));
+
+			other.getBatch().setTid(3L);
+			Assertions.assertEquals(0, agent.prepareBatch(other).await().get().getResultCode());
+			Assertions.assertEquals(0, agent.commitBatch(3L).await().get().getResultCode());
+			Assertions.assertEquals(val(2), RaftBucketTopologySupport.get(agent, k1));
 		} finally {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
 		}
 	}
 
 	@Test
-	void testConcurrentStalePreparesForMovedKeyBothRedirectWithoutLockTimeout(@TempDir Path tempDir) throws Exception {
+	void testStalePreparesRedirectWhileMixedTransactionIsUncommitted(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
 		var raftConfig = buildRaftConfig(allocatePorts(3));
 		var targetRaft = """
@@ -174,7 +179,7 @@ public class TestPrepareValidationBeforeLocking {
 					requireNonNull(f1.get().Result.getRefused().get(targetRaft)).getPuts().get(movedKey),
 					"T1 的迁出键必须进入 refused 重定向");
 
-			// 事务 T2 与 T3 并发写同一已迁出键 movedKey（T1 仍存活未提交）：
+			// 事务 T2 与 T3 先后写同一已迁出键 movedKey（T1 仍存活未提交）：
 			// 旧桶未锁定 movedKey，T2/T3 均必须正常拿到 refused 重定向而非 lock timeout。
 			var b2 = new BPrepareBatch.Data("", "database", "table1", null);
 			b2.getBatch().setTid(11L);
@@ -182,7 +187,7 @@ public class TestPrepareValidationBeforeLocking {
 			var f2 = agent.prepareBatch(b2);
 			f2.await();
 			Assertions.assertEquals(0, f2.get().getResultCode(),
-					"并发陈旧 PrepareBatch 写已迁出键不得因旧桶锁住迁出键而报 lock timeout");
+					"陈旧 PrepareBatch 写已迁出键不得因旧桶锁住迁出键而报 lock timeout");
 			Assertions.assertEquals(val(8),
 					requireNonNull(f2.get().Result.getRefused().get(targetRaft)).getPuts().get(movedKey));
 
@@ -192,11 +197,15 @@ public class TestPrepareValidationBeforeLocking {
 			var f3 = agent.prepareBatch(b3);
 			f3.await();
 			Assertions.assertEquals(0, f3.get().getResultCode(),
-					"并发陈旧 PrepareBatch 删除已迁出键同样必须返回 refused 重定向");
+					"陈旧 PrepareBatch 删除已迁出键同样必须返回 refused 重定向");
 			Assertions.assertTrue(
 					requireNonNull(f3.get().Result.getRefused().get(targetRaft)).getDeletes().contains(movedKey));
 
 			// T1 仍应锁定 localKey，并可正常提交。
+			var conflict = new BPrepareBatch.Data("", "database", "table1", null);
+			conflict.getBatch().setTid(13L);
+			conflict.getBatch().getPuts().put(localKey, val(9));
+			Assertions.assertEquals(Procedure.Exception, agent.prepareBatch(conflict).await().get().getResultCode());
 			Assertions.assertEquals(0, agent.commitBatch(10L).await().get().getResultCode());
 			Assertions.assertEquals(0, agent.commitBatch(11L).await().get().getResultCode());
 			Assertions.assertEquals(0, agent.commitBatch(12L).await().get().getResultCode());

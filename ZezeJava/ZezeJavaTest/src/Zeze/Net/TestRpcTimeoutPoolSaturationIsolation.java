@@ -48,6 +48,7 @@ public class TestRpcTimeoutPoolSaturationIsolation {
 				Executors.newFixedThreadPool(buckets, new ThreadFactoryWithName("TestSaturatedTaskPool")),
 				new ScheduledThreadPoolExecutor(1));
 
+		var normalExited = new CountDownLatch(1);
 		var normalEntered = new CountDownLatch(buckets);
 		var releaseNormal = new CountDownLatch(1);
 		var connected = new TaskCompletionSource<AsyncSocket>();
@@ -71,7 +72,11 @@ public class TestRpcTimeoutPoolSaturationIsolation {
 			for (int i = 0; i < buckets; i++) {
 				TaskSpec.ofAction(() -> {
 					normalEntered.countDown();
-					releaseNormal.await(15, TimeUnit.SECONDS);
+					try {
+						releaseNormal.await(15, TimeUnit.SECONDS);
+					} finally {
+						normalExited.countDown();
+					}
 				}).dispatchMode(DispatchMode.Normal).executeSystemOneByOne();
 			}
 			Assertions.assertTrue(normalEntered.await(5, TimeUnit.SECONDS),
@@ -102,17 +107,16 @@ public class TestRpcTimeoutPoolSaturationIsolation {
 
 			// 3. 异步 Rpc.Send 在默认池满载 + Normal 桶全阻塞下仍能经 Critical 队列按时触发
 			var asyncRpc = new TestRpcTimeoutDispatchIsolation.SilentRpc();
-			var asyncDone = new CountDownLatch(1);
+			var asyncDone = new java.util.concurrent.CompletableFuture<Long>();
 			var dispatchThread = new AtomicReference<@Nullable String>();
 			client.lastDispatchThread = dispatchThread;
 			Assertions.assertTrue(asyncRpc.Send(socket, r -> {
-				Assertions.assertTrue(r.isTimeout());
-				Assertions.assertEquals(Procedure.Timeout, r.getResultCode());
-				asyncDone.countDown();
+				asyncDone.complete(r.getResultCode());
 				return 0;
 			}, 200));
-			Assertions.assertTrue(asyncDone.await(5, TimeUnit.SECONDS),
-					"默认池满载时异步 Rpc 超时仍须在 5s 内执行");
+			Assertions.assertEquals(Procedure.Timeout, asyncDone.get(5, TimeUnit.SECONDS));
+			Assertions.assertTrue(asyncRpc.isTimeout());
+			Assertions.assertEquals(1, normalExited.getCount(), "全部 Normal 占位必须保持到异步回调");
 			Assertions.assertNotNull(dispatchThread.get());
 			Assertions.assertTrue(dispatchThread.get().startsWith("ZezeCriticalPool-"),
 					"异步 Rpc 超时应执行在 ZezeCriticalPool，实际=" + dispatchThread.get());

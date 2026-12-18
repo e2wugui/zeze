@@ -79,13 +79,13 @@ public class TestRaftRpcEncodeResultEncoded {
 		sender.setSessionId(1);
 		sender.setResultCode(Procedure.Success); // 直接置码，不设置resultEncoded
 		sender.setRequest(false);
-		Assertions.assertSame(EmptyBean.instance, sender.Result);
 
 		var bb = ByteBuffer.Allocate();
 		sender.encode(bb);
 
 		var receiver = new StartServerConnector();
 		receiver.decode(bb);
+		Assertions.assertFalse(receiver.isRequest());
 		Assertions.assertEquals(Procedure.Success, receiver.getResultCode());
 		Assertions.assertEquals(1, receiver.getSessionId());
 		Assertions.assertEquals(bb.WriteIndex, bb.ReadIndex, "普通应答编码必须被完整消费");
@@ -97,10 +97,13 @@ public class TestRaftRpcEncodeResultEncoded {
 	@Test
 	public void testRequestDirectionUnchanged() {
 		var request = new StartServerConnector();
-		Assertions.assertSame(EmptyBean.instance, request.Argument);
+		request.setSessionId(913);
 		var bb = ByteBuffer.Allocate();
 		request.encode(bb);
-		Assertions.assertTrue(bb.WriteIndex > 0, "请求编码必须产生字节");
-		Assertions.assertTrue(request.isRequest());
+		var receiver = new StartServerConnector();
+		receiver.decode(bb);
+		Assertions.assertTrue(receiver.isRequest());
+		Assertions.assertEquals(913, receiver.getSessionId());
+		Assertions.assertTrue(bb.isEmpty());
 	}
 }

@@ -23,14 +23,13 @@ public class ABasicSimpleAddOneThread {
 		App.Instance.Start();
 		try {
 			MacroBench.run("A_SimpleAddOneThread", Warmups, Rounds, AddCount, () -> {
-				App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Remove, "remove").call();
+				Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Remove, "remove").call());
 				for (int i = 0; i < AddCount; ++i)
-					App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Add, "Add").call();
+					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Add, "Add").call());
 			});
-			App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Check, "check").call();
-			App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Remove, "remove").call();
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Check, "check").call());
 		} finally {
-			//App.Instance.Stop();
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Remove, "remove").call());
 		}
 	}
 

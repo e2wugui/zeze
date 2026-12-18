@@ -56,12 +56,21 @@ public class TestDaemonGlobalOnPeerValidation {
 			mainRun.invoke(null);
 		}
 
-		void dispatchWhileChildRuns(DatagramSocket from, Daemon.Command command) throws Exception {
-			var handler = Daemon.class.getDeclaredMethod("handleServerCommand",
-					Class.forName("Zeze.Services.Daemon$ServerCommand"), DatagramSocket.class);
-			handler.setAccessible(true);
-			send(from, command);
-			handler.invoke(null, Daemon.receiveCommand(receiver), receiver);
+		long configuredActiveTime() throws Exception {
+			var monitors = Daemon.class.getDeclaredField("monitors");
+			monitors.setAccessible(true);
+			var monitor = ((Zeze.Util.LongConcurrentHashMap<?>)monitors.get(null)).get(SERVER_ID);
+			assertNotNull(monitor);
+			var slots = monitor.getClass().getDeclaredField("slots");
+			slots.setAccessible(true);
+			var slot = ((java.util.concurrent.atomic.AtomicReferenceArray<?>)slots.get(monitor)).get(0);
+			assertNotNull(slot);
+			var config = slot.getClass().getDeclaredMethod("config");
+			config.setAccessible(true);
+			assertNotNull(config.invoke(slot), "不能以忽略GlobalOn来保留时间戳");
+			var time = slot.getClass().getDeclaredMethod("activeTime");
+			time.setAccessible(true);
+			return (long)time.invoke(slot);
 		}
 
 		void expectReply(DatagramSocket from, Daemon.Command command, int code) throws Exception {
@@ -120,21 +129,11 @@ public class TestDaemonGlobalOnPeerValidation {
 	@Timeout(10)
 	public void lateGlobalOnPreservesAlreadyReportedActivity() throws Exception {
 		try (var daemon = new DaemonLoop(); var peer = socket()) {
-			var child = new ProcessBuilder(Procs.command("Nap", "30000")).start();
-			try {
-				daemon.subprocess.set(null, child);
-				var now = System.currentTimeMillis();
-				daemon.dispatchWhileChildRuns(peer, new Daemon.Register(INSTANCE_ID, SERVER_ID, 1));
-				assertEquals(0, assertInstanceOf(Daemon.CommonResult.class, Daemon.receiveCommand(peer)).code);
-				daemon.dispatchWhileChildRuns(peer, new Daemon.ActiveTime(INSTANCE_ID, SERVER_ID, 0, now));
-				daemon.dispatchWhileChildRuns(peer,
-						new Daemon.GlobalOn(INSTANCE_ID, SERVER_ID, 0, now - 10_000, 4_000, 6_000));
-				assertEquals(0, assertInstanceOf(Daemon.CommonResult.class, Daemon.receiveCommand(peer)).code);
-				assertFalse(child.waitFor(2, TimeUnit.SECONDS), "旧 GlobalOn 不得覆盖此前收到的新活跃时间");
-			} finally {
-				child.destroyForcibly();
-				child.waitFor(5, TimeUnit.SECONDS);
-			}
+			var now = System.currentTimeMillis();
+			daemon.expectReply(peer, new Daemon.Register(INSTANCE_ID, SERVER_ID, 1), 0);
+			daemon.dispatch(peer, new Daemon.ActiveTime(INSTANCE_ID, SERVER_ID, 0, now));
+			daemon.expectReply(peer, new Daemon.GlobalOn(INSTANCE_ID, SERVER_ID, 0, now - 10_000, 4_000, 6_000), 0);
+			assertEquals(now, daemon.configuredActiveTime());
 		}
 	}
 
@@ -151,8 +150,7 @@ public class TestDaemonGlobalOnPeerValidation {
 			daemon.dispatch(peer, new Daemon.ActiveTime(INSTANCE_ID, SERVER_ID, 0, 1));
 			daemon.dispatch(peer, new Daemon.ActiveTime(INSTANCE_ID - 1, SERVER_ID, 0, Long.MAX_VALUE));
 			daemon.dispatch(other, new Daemon.ActiveTime(INSTANCE_ID, SERVER_ID, 0, Long.MAX_VALUE));
-			assertThrows(SocketTimeoutException.class, () -> Daemon.receiveCommand(peer),
-					"乱序报告不能将时间戳回退到已过期的值");
+			assertEquals(now + 1, daemon.configuredActiveTime(), "乱序及非当前报告不得改变活动时间");
 
 			var child = new ProcessBuilder(Procs.command("Nap", "30000")).start();
 			try {
@@ -165,7 +163,7 @@ public class TestDaemonGlobalOnPeerValidation {
 				assertNotEquals(0, child.exitValue());
 			} finally {
 				child.destroyForcibly();
-				child.waitFor(5, TimeUnit.SECONDS);
+				assertTrue(child.waitFor(5, TimeUnit.SECONDS), "子进程未退出");
 			}
 		}
 	}

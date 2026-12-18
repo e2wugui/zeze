@@ -47,6 +47,14 @@ public class TestQueueNames {
 				server.add(second);
 				assertEquals(1, requireNonNull(ordinary.poll()).getI());
 				assertEquals(2, requireNonNull(server.poll()).getI());
+				var third = new BMyBean();
+				third.setI(3);
+				reverseServer.add(third);
+				var fourth = new BMyBean();
+				fourth.setI(4);
+				reverseOrdinary.add(fourth);
+				assertEquals(4, requireNonNull(reverseOrdinary.poll()).getI());
+				assertEquals(3, requireNonNull(reverseServer.poll()).getI());
 				return 0;
 			}, "queueNames").call());
 		} finally {

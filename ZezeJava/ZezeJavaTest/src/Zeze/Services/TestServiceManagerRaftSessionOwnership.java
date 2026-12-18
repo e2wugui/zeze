@@ -2,6 +2,7 @@ package Zeze.Services;
 
 import static java.util.Objects.requireNonNull;
 
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
 import Zeze.Builtin.ServiceManagerWithRaft.Login;
 import Zeze.Builtin.ServiceManagerWithRaft.UnSubscribe;
@@ -76,6 +77,15 @@ public class TestServiceManagerRaftSessionOwnership {
 			unsubscribe.Argument.serviceNames.add("SM.Ownership.Feed");
 			Assertions.assertEquals(ServiceManagerWithRaft.ErrorNotLogin, old.call(unsubscribe),
 					"superseded connection must not remove the replacement's subscription");
+
+			var publisher = cluster.login("SM.Ownership.Publisher");
+			var add = new Edit();
+			add.Argument.getAdd().add(new BServiceInfo("SM.Ownership.Feed", "29", 0, "127.0.0.1", 7729));
+			Assertions.assertEquals(0, publisher.call(add));
+			var notification = replacement.additions.poll(5, TimeUnit.SECONDS);
+			Assertions.assertNotNull(notification, "被拒绝的退订不得移除新连接的订阅");
+			Assertions.assertEquals("SM.Ownership.Feed", notification.getServiceName());
+			Assertions.assertEquals("29", notification.getServiceIdentity());
 		}
 	}
 }

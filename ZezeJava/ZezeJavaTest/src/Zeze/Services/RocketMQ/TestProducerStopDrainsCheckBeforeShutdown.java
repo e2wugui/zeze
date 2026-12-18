@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -90,25 +91,31 @@ public class TestProducerStopDrainsCheckBeforeShutdown {
 			var taskStarted = new CountDownLatch(1);
 			var releaseTask = new CountDownLatch(1);
 			var taskFinishedAt = new AtomicLong();
-			checkExecutorOf(producer).execute(() -> {
+			var executor = checkExecutorOf(producer);
+			var check = executor.submit(() -> {
 				taskStarted.countDown();
-				try {
-					assertTrue(releaseTask.await(30, TimeUnit.SECONDS), "测试注入被意外中断");
-				} catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
-				}
-				taskFinishedAt.set(System.nanoTime()); // 决策完成点：其后才是应答发送
+				assertTrue(releaseTask.await(30, TimeUnit.SECONDS), "慢回查未被放行");
+				taskFinishedAt.set(System.nanoTime());
+				return null;
 			});
-			assertTrue(taskStarted.await(10, TimeUnit.SECONDS), "慢回查任务须已占住线程池");
+			var stop = new FutureTask<Void>(producer::stop, null);
+			try {
+				assertTrue(taskStarted.await(10, TimeUnit.SECONDS), "慢回查任务须已占住线程池");
+				new Thread(stop, "test-stop-drain").start();
 
-			var stopThread = new Thread(producer::stop, "test-stop-drain");
-			stopThread.start();
-			assertFalse(recorder.shutdownCalled.await(1500, TimeUnit.MILLISECONDS),
-					"回查排空完成前不得shutdown客户端（修复前先行关闭，在飞回查的COMMIT决策送不出去）");
-
-			releaseTask.countDown(); // 慢回查放行：排空随即完成
-			stopThread.join(TimeUnit.SECONDS.toMillis(30));
-			assertFalse(stopThread.isAlive(), "stop须在排空预算内返回");
+				// 先等 stop 确实关闭入队，避免启动迟缓时负断言误绿。
+				long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500);
+				while (!executor.isShutdown() && !stop.isDone() && System.nanoTime() < deadline)
+					Thread.sleep(1);
+				if (stop.isDone())
+					stop.get();
+				assertTrue(executor.isShutdown(), "stop 未开始排空回查线程池");
+				assertFalse(recorder.shutdownCalled.getCount() == 0, "排空前客户端已关闭");
+			} finally {
+				releaseTask.countDown();
+			}
+			check.get(30, TimeUnit.SECONDS);
+			stop.get(30, TimeUnit.SECONDS);
 			assertTrue(recorder.shutdownCalled.await(1, TimeUnit.SECONDS), "排空完成后必须关闭客户端");
 			assertTrue(recorder.shutdownAt.get() >= taskFinishedAt.get(),
 					"shutdown不得早于在飞回查完成（应答发送须有存活的客户端）");

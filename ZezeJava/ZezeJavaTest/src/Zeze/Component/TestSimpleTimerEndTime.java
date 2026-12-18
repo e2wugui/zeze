@@ -51,14 +51,20 @@ public class TestSimpleTimerEndTime {
 		afterEndFired = new CountDownLatch(1);
 		nextAfterFirst = -1;
 		try (var env = new TimerTestEnv("TestSimpleTimerEndTime")) {
+			var timerId = "end-time";
 			env.transaction(() -> {
 				endTime = System.currentTimeMillis() + 1_000;
-				env.timer.schedule(TimerSpec.ofDelay(0).period(2_000).endTime(endTime), RecordingHandle.class);
+				Assertions.assertTrue(env.timer.scheduleNamed(timerId,
+						TimerSpec.ofDelay(0).period(2_000).endTime(endTime), RecordingHandle.class));
 				return 0L;
 			});
 
 			Assertions.assertTrue(requireNonNull(firstFired).await(5, TimeUnit.SECONDS), "the initial tick must execute");
 			Assertions.assertEquals(0L, nextAfterFirst, "no next tick may be planned after endTime");
+			env.transaction(() -> {
+				Assertions.assertNull(env.timer.getTimerIndex(timerId));
+				return 0L;
+			});
 			Assertions.assertFalse(requireNonNull(afterEndFired).await(2_500, TimeUnit.MILLISECONDS),
 					"a callback whose expected time is after endTime must not execute");
 		}

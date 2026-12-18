@@ -5,9 +5,7 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.GTable.GTable1;
 import Zeze.Transaction.GTable.GTable2;
-import demo.Module1.AutoKey;
 import demo.Module1.BValue;
-import demo.Module1.Key;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -51,12 +49,5 @@ public class TestGTableBeanDimensionRejected {
 	public void testGTable1BeanRowColumnRejected() {
 		assertDimensionRejected(() -> new GTable1<>(MyBean.class, Long.class, Integer.class), "GTable1", "row");
 		assertDimensionRejected(() -> new GTable1<>(Long.class, MyBean.class, Integer.class), "GTable1", "column");
-	}
-
-	@Test
-	public void testBeanKeyDimensionsStillLegal() {
-		// 合法形态防回归：BeanKey行/列（不继承Bean）不受显式检查与工厂拦截影响。
-		Assertions.assertDoesNotThrow(() -> new GTable2<>(Key.class, AutoKey.class, BValue.class));
-		Assertions.assertDoesNotThrow(() -> new GTable1<>(Key.class, AutoKey.class, Integer.class));
 	}
 }

@@ -27,6 +27,7 @@ import Zeze.Util.InMemoryJavaCompiler;
 import Zeze.Util.TimeThrottle;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -59,6 +60,28 @@ public class TestRedirectDecodeFailure implements IModule {
 
 	@TempDir
 	Path directory;
+
+	private static java.lang.reflect.@Nullable Constructor<? extends TestRedirectDecodeFailure> constructor;
+
+	private static synchronized TestRedirectDecodeFailure newModule(AppBase appBase, Path directory) throws Exception {
+		if (constructor == null) {
+			GenModule.instance.generateRedirectSources(directory.toString(), appBase,
+					new Class<?>[]{TestRedirectDecodeFailure.class}, false);
+			var name = GenModule.REDIRECT_PREFIX + TestRedirectDecodeFailure.class.getName().replace('.', '_');
+			var source = Files.readString(directory.resolve(name + ".java"));
+			var compiler = new InMemoryJavaCompiler(TestRedirectDecodeFailure.class.getClassLoader()).ignoreWarnings()
+					.useOptions("-classpath", harness.ForkedJvmExtension.classpath(TestRedirectDecodeFailure.class));
+			compiler.compileAllToByteCode(Map.of(name, source));
+			constructor = compiler.defineCompiled(name).asSubclass(TestRedirectDecodeFailure.class)
+					.getConstructor(AppBase.class);
+		}
+		return constructor.newInstance(appBase);
+	}
+
+	@AfterAll
+	static void releaseGeneratedClass() {
+		constructor = null;
+	}
 
 	private static final class CaptureSocket extends AsyncSocket {
 		long rpcSession;
@@ -99,15 +122,7 @@ public class TestRedirectDecodeFailure implements IModule {
 			var appBase = new AppBase() {
 				@Override public Application getZeze() { return app; }
 			};
-			GenModule.instance.generateRedirectSources(directory.toString(), appBase,
-					new Class<?>[]{TestRedirectDecodeFailure.class}, false);
-			var name = GenModule.REDIRECT_PREFIX + getClass().getName().replace('.', '_');
-			var source = Files.readString(directory.resolve(name + ".java"));
-			var compiler = new InMemoryJavaCompiler(getClass().getClassLoader()).ignoreWarnings()
-					.useOptions("-classpath", System.getProperty("java.class.path"));
-			compiler.compileAllToByteCode(Map.of(name, source));
-			var module = (TestRedirectDecodeFailure)compiler.defineCompiled(name)
-					.getConstructor(AppBase.class).newInstance(appBase);
+			var module = newModule(appBase, directory);
 			var future = module.readNumber(1);
 			assertFalse(future.isDone());
 			// 应答层成功并消费上下文，内部Long载荷截断；超时已无法再次完成此future。
@@ -172,15 +187,7 @@ public class TestRedirectDecodeFailure implements IModule {
 			var appBase = new AppBase() {
 				@Override public Application getZeze() { return app; }
 			};
-			GenModule.instance.generateRedirectSources(directory.toString(), appBase,
-					new Class<?>[]{TestRedirectDecodeFailure.class}, false);
-			var name = GenModule.REDIRECT_PREFIX + getClass().getName().replace('.', '_');
-			var source = Files.readString(directory.resolve(name + ".java"));
-			var compiler = new InMemoryJavaCompiler(getClass().getClassLoader()).ignoreWarnings()
-					.useOptions("-classpath", System.getProperty("java.class.path"));
-			compiler.compileAllToByteCode(Map.of(name, source));
-			var module = (TestRedirectDecodeFailure)compiler.defineCompiled(name)
-					.getConstructor(AppBase.class).newInstance(appBase);
+			var module = newModule(appBase, directory);
 
 			var onFailError = new AtomicReference<@Nullable Throwable>();
 			var serverFuture = module.readNumber(404).onFail(onFailError::set);

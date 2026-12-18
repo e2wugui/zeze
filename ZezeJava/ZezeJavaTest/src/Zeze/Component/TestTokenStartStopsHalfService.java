@@ -14,7 +14,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import Zeze.Config;
 import Zeze.Net.Acceptor;
 import Zeze.Net.ServiceConf;
-import Zeze.Services.Token;
 import Zeze.Util.Task;
 import harness.DualStackPortAllocator;
 import harness.Fast;
@@ -59,11 +58,10 @@ public class TestTokenStartStopsHalfService {
 	@Test
 	public void testHalfStartedListenersReleasedOnStartFailure(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
-		var token = new Token();
-		int port1 = freePort();
-		int port2 = freePort();
-		try {
+		try (var server = new TokenTestServer(tempDir)) {
+			var token = server.token;
+			int port1 = freePort();
+			int port2 = freePort();
 			var conf = new Config();
 			var sconf = new ServiceConf();
 			sconf.addAcceptor(new Acceptor(port1, "127.0.0.1"));
@@ -97,18 +95,11 @@ public class TestTokenStartStopsHalfService {
 			assertBindableWithRetry(blockedPort, 10_000);
 
 			// 半启动状态清干净后，二次start必须真实启动（在先前被残留占用的端口上监听）。
-			token.start(null, "127.0.0.1", openPort);
+			token.start(new Config(), "127.0.0.1", openPort);
 			Assertions.assertNotNull(token.getService(), "复位后二次start真实启动");
 			try (var sock = new Socket(InetAddress.getLoopbackAddress(), openPort)) {
 				Assertions.assertTrue(sock.isConnected(), "端口可连接=真实监听");
 			}
-		} finally {
-			try {
-				token.stop();
-			} catch (Exception ignored) {
-			}
-			token.closeDb(); // Windows下释放rocksdb文件锁，TempDir才能清理
-			System.clearProperty("token.rocksdb");
 		}
 	}
 }

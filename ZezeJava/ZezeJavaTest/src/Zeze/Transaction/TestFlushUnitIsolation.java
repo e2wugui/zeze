@@ -7,6 +7,8 @@ import org.jspecify.annotations.Nullable;
 import harness.FastServerIds;
 import java.nio.file.Path;
 import java.util.TreeMap;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import harness.Fast;
@@ -154,26 +156,25 @@ public class TestFlushUnitIsolation {
 			var lockey = app.getLocks().get(new TableKey(requireNonNull(table).getId(), 1L));
 			var lockEntered = new java.util.concurrent.CountDownLatch(1);
 			var lockRelease = new java.util.concurrent.CountDownLatch(1);
-			var helper = new Thread(() -> {
+			var helper = new FutureTask<Void>(() -> {
 				lockey.enterWriteLock();
 				lockEntered.countDown();
 				try {
-					lockRelease.await();
-				} catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
+					Assertions.assertTrue(lockRelease.await(10, TimeUnit.SECONDS), "walk did not release helper");
+					return null;
 				} finally {
 					lockey.exitWriteLock();
 				}
 			});
-			helper.start();
-			lockEntered.await();
+			Thread.ofPlatform().daemon().start(helper);
 			try {
+				Assertions.assertTrue(lockEntered.await(10, TimeUnit.SECONDS), "helper failed to acquire lock");
 				var seen = walkMemoryValues();
 				Assertions.assertEquals(Long.valueOf(10L), seen.get(1L),
 						"锁忙时必须回退最后落库镜像（旧但完整），不得拷贝已提交未flush的内存值");
 			} finally {
 				lockRelease.countDown();
-				helper.join();
+				helper.get(10, TimeUnit.SECONDS);
 			}
 
 			// 无锁竞争时正常路径不受影响：看到最新已提交内存值。
@@ -194,12 +195,6 @@ public class TestFlushUnitIsolation {
 		return result;
 	}
 
-	private static void runOnHelperThread(Runnable action) throws InterruptedException {
-		var t = new Thread(action);
-		t.start();
-		t.join();
-	}
-
 	// ---------------------------------------------------------------
 	// FND2-T2-5: cleanNow 超容量循环的单次执行时界
 	// ---------------------------------------------------------------
@@ -214,7 +209,7 @@ public class TestFlushUnitIsolation {
 				tableConf.setCacheFactor(1.0f);
 				tableConf.setCacheCleanPeriod(500); // 时界 = 500 × 3 = 1500ms
 				tableConf.setCacheCleanPeriodWhenExceedCapacity(100);
-				tableConf.setCacheNewLruHotPeriod(100); // 快速产生非hot的最老节点，超容量循环可达
+				tableConf.setCacheNewAccessHotThreshold(0);
 			});
 
 			// 全部记录毒化：脏且flush必败（编码异常被单元隔离吞掉）→ 最老lru节点永远清不掉。
@@ -222,7 +217,7 @@ public class TestFlushUnitIsolation {
 			PoisonBean.poison = true;
 			for (long k = 1; k <= 5; k++)
 				putValue(k, PoisonBean.POISON_VALUE);
-			Thread.sleep(500); // 等newLruHot定时器把5条记录所在的节点变成非hot的最老节点
+			requireNonNull(requireNonNull(table).getCache()).onTimerNewHot(); // 主动轮换，确保记录已可淘汰
 
 			var t0 = System.nanoTime();
 			requireNonNull(requireNonNull(table).getCache()).cleanNow(); // 未修复：while+sleep无限循环（isStart恒真），占死调度线程

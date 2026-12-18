@@ -3,7 +3,8 @@ package Zeze.Transaction;
 import java.nio.file.Path;
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Services.Daemon;
+import java.util.ArrayList;
+import java.util.List;
 import harness.Fast;
 import harness.FastServerIds;
 import org.junit.jupiter.api.Test;
@@ -17,18 +18,31 @@ public class TestApplicationInUseOwnership {
 
 	private static final class Registration extends Database.NullOperates {
 		boolean held;
-		boolean reject;
+		private final List<Registration> attempts;
+		private final int rejectAt;
+
+		Registration(List<Registration> attempts, int rejectAt) {
+			this.attempts = attempts;
+			this.rejectAt = rejectAt;
+		}
+
 		int clears;
 
 		@Override
 		public void setInUse(int serverId, String global) {
-			if (reject || held)
+			attempts.add(this);
+			if (attempts.size() == rejectAt) {
+				held = true; // 另一部署已占用此次申请的库。
 				throw new IllegalStateException("registration rejected");
+			}
 			held = true;
 		}
 
 		@Override
 		public int clearInUse(int serverId, String global) {
+			// 只计申请开始后的释放，忽略可选的启动前运维清理，避免修改 JVM 属性。
+			if (attempts.isEmpty())
+				return 0;
 			clears++;
 			held = false;
 			return 0;
@@ -53,10 +67,6 @@ public class TestApplicationInUseOwnership {
 	}
 
 	private Application application() throws Exception {
-		// 免疫混跑属性污染：demo.App.Start 设置的 ClearInUse 在单 JVM 混跑中跨类泄漏且不清理，
-		// 命中后 start() 会先 clearInUse 把 stub 的 held 重置为 false，破坏本测试的拒绝前置
-		// （形态：assertThrows(ISE) 实得 NPE at Application.java:661）。需要该属性的测试每次 Start 自会重设。
-		System.clearProperty(Daemon.propertyNameClearInUse);
 		var conf = new Config();
 		conf.setNoDatabase(true);
 		conf.setServiceManager("disable");
@@ -74,36 +84,45 @@ public class TestApplicationInUseOwnership {
 
 	@Test
 	void rejectedRegistrationDoesNotClearExistingOwner() throws Exception {
-		var registration = new Registration();
+		var attempts = new ArrayList<Registration>();
+		var registration = new Registration(attempts, 1);
 		registration.held = true;
 		var app = application();
-		app.getDatabases().put("", new RegistrationDatabase(registration));
-		assertThrows(IllegalStateException.class, app::start);
-		app.stop();
+		try {
+			app.getDatabases().put("", new RegistrationDatabase(registration));
+			assertThrows(IllegalStateException.class, app::start);
+			assertEquals(List.of(registration), attempts);
+		} finally {
+			app.stop();
+		}
 		assertTrue(registration.held);
 		assertEquals(0, registration.clears);
 	}
 
 	@Test
 	void partialStartOnlyClearsSuccessfullyAcquiredRegistrations() throws Exception {
-		var first = new Registration();
-		var refused = new Registration();
-		refused.held = true;
-		var untouched = new Registration();
+		var attempts = new ArrayList<Registration>();
+		var registrations = List.of(new Registration(attempts, 2), new Registration(attempts, 2),
+				new Registration(attempts, 2));
 		var app = application();
-		// HashMap iteration follows these distinct buckets in both old and new implementations.
-		app.getDatabases().put("", new RegistrationDatabase(first));
-		app.getDatabases().put("a", new RegistrationDatabase(refused));
-		app.getDatabases().put("b", new RegistrationDatabase(untouched));
-		assertThrows(IllegalStateException.class, app::start);
-		assertTrue(first.held);
-		app.stop();
+		try {
+			app.getDatabases().put("", new RegistrationDatabase(registrations.get(0)));
+			app.getDatabases().put("a", new RegistrationDatabase(registrations.get(1)));
+			app.getDatabases().put("b", new RegistrationDatabase(registrations.get(2)));
+			assertThrows(IllegalStateException.class, app::start);
+			assertEquals(2, attempts.size());
+			assertNotSame(attempts.get(0), attempts.get(1));
+			assertTrue(attempts.get(0).held);
+		} finally {
+			app.stop();
+		}
+		var first = attempts.get(0);
+		var refused = attempts.get(1);
 		assertFalse(first.held);
 		assertEquals(1, first.clears);
 		assertTrue(refused.held);
-		assertEquals(0, refused.clears);
-		assertEquals(0, untouched.clears);
 		app.stop();
-		assertEquals(1, first.clears);
+		for (var registration : registrations)
+			assertEquals(registration == first ? 1 : 0, registration.clears);
 	}
 }

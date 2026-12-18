@@ -36,7 +36,10 @@ public class TestWalkPageRedirectLimit {
 
 	// 恒返bucketRefuse的桶代理。super会启动raft-client指向死端口（后台重连，不影响本测试，
 	// walk被覆写不再触网），close()统一回收。
+	private static final int REFUSAL_LIMIT = 256; // ed89f2d51 的连续拒绝协议预算
+
 	private static final class RefusedAgent extends Dbh2Agent {
+		int refusals = REFUSAL_LIMIT;
 		final AtomicInteger walkCount = new AtomicInteger();
 
 		RefusedAgent() throws Exception {
@@ -49,9 +52,10 @@ public class TestWalkPageRedirectLimit {
 		@Override
 		public Walk walk(Binary exclusiveStartKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
 						 @Nullable Binary expectedKeyFirst, @Nullable Binary expectedKeyLast) {
-			walkCount.incrementAndGet();
+			int call = walkCount.incrementAndGet();
+			Assertions.assertTrue(call <= REFUSAL_LIMIT, "redirect budget exceeded");
 			var r = new Walk();
-			r.Result.setBucketRefuse(true);
+			r.Result.setBucketRefuse(call <= refusals);
 			return r;
 		}
 	}
@@ -100,13 +104,18 @@ public class TestWalkPageRedirectLimit {
 			var ex = Assertions.assertThrows(RuntimeException.class,
 					() -> manager.walk(master, "127.0.0.1_11000", "dbh2d01", "t1",
 							(key, value) -> false, false, null));
-			Assertions.assertTrue(ex.getMessage().contains("walkPage bucket refused too many redirect"),
-					"消息必须指明拒绝重定向超限: " + ex.getMessage());
+			Assertions.assertTrue(ex.getMessage().contains("refusedCount=" + REFUSAL_LIMIT), ex.getMessage());
 			Assertions.assertTrue(ex.getMessage().contains("master=127.0.0.1_11000"), ex.getMessage());
 			Assertions.assertTrue(ex.getMessage().contains("database=dbh2d01"), ex.getMessage());
 			Assertions.assertTrue(ex.getMessage().contains("table=t1"), ex.getMessage());
-			Assertions.assertEquals(256, agent.walkCount.get(),
+			Assertions.assertEquals(REFUSAL_LIMIT, agent.walkCount.get(),
 					"前255次refused各reload后重试，第256次必须抛出（refused总数上限256）");
+
+			agent.walkCount.set(0);
+			agent.refusals = REFUSAL_LIMIT - 1;
+			Assertions.assertEquals(0L, manager.walk(master, "127.0.0.1_11000", "dbh2d01", "t1",
+					(key, value) -> false, false, null));
+			Assertions.assertEquals(REFUSAL_LIMIT, agent.walkCount.get());
 		} finally {
 			manager.stop();
 			agent.close();

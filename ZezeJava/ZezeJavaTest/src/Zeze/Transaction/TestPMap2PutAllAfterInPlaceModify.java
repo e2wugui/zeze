@@ -5,14 +5,11 @@ import static java.util.Objects.requireNonNull;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.Application;
-import Zeze.Config;
 import Zeze.Transaction.Collections.LogMap2;
 import Zeze.Transaction.Collections.LogSortedMap2;
 import demo.Module1.BSimple;
 import demo.Module1.tflush;
 import harness.Fast;
-import harness.FastServerIds;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -27,24 +24,6 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestPMap2PutAllAfterInPlaceModify {
 
-	// 动态发号（桌预留100-199段）：本类每轮全量运行消耗2个号。
-
-
-	private static Application newApp(int serverId) throws Exception {
-		var conf = new Config();
-		conf.setServiceManager("disable");
-		conf.setServerId(serverId);
-		conf.setDefaultTableConf(new Config.TableConf());
-		var dbConf = new Config.DatabaseConf();
-		dbConf.setDatabaseUrl("pmap2_putall_inplace_" + serverId);
-		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
-		var app = new Application("TestPMap2PutAllInPlace" + serverId, conf);
-		app.setSchemas(new demo.Schemas());
-		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_tflush")).getDatabaseName(), new tflush());
-		app.start();
-		return app;
-	}
-
 	private static BSimple bean(int int1) {
 		var bs = new BSimple();
 		bs.setInt_1(int1);
@@ -53,59 +32,73 @@ public class TestPMap2PutAllAfterInPlaceModify {
 
 	@Test
 	public void inPlaceModifyThenEqualInstanceWritesKeepDelta() throws Exception {
-		var app = newApp(FastServerIds.takeoverPoolNext());
-		var table = (tflush)app.getTable("demo_Module1_tflush");
+		var app = Map2TestSupport.newApp("TestPMap2PutAllInPlace");
 		try {
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				requireNonNull(table).getOrAdd(1L).getMap41().put(1L, bean(5));
-				table.getOrAdd(1L).getSortedmap2().put(1, bean(5));
-				return Procedure.Success;
-			}, "seed").call());
-			table.getChangeListenerMap().addListener((key, record) -> { });
+			var table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
+			var completed = new AtomicInteger();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				if (record.getState() != Changes.Record.Edit)
+					return;
+				var follower = new demo.Module1.BValue();
+				follower.getMap41().put(1L, bean(5));
+				follower.getSortedmap2().put(1, bean(5));
+				Map2TestSupport.apply(follower.getMap41(), requireNonNull(record.getVariableLog(tflush.VAR_map41)));
+				Map2TestSupport.apply(follower.getSortedmap2(), requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2)));
+				Assertions.assertEquals(42, requireNonNull(follower.getMap41().get(1L)).getInt_1());
+				Assertions.assertEquals(42, requireNonNull(follower.getSortedmap2().get(1)).getInt_1());
+				completed.incrementAndGet();
+			});
+			for (boolean bulk : new boolean[]{true, false}) {
+				long id = bulk ? 1L : 2L;
+				Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+					table.getOrAdd(id).getMap41().put(1L, bean(5));
+					table.getOrAdd(id).getSortedmap2().put(1, bean(5));
+					return Procedure.Success;
+				}, "seed").call());
 
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				// PMap2路径
-				var map = requireNonNull(table).getOrAdd(1L).getMap41();
-				var logKey = requireNonNull(map.parent()).objectId() + map.variableId();
-				Assertions.assertNull(requireNonNull(Transaction.getCurrent()).getLog(logKey), "操作前不得有日志");
-				requireNonNull(map.get(1L)).setInt_1(42); // 原位修改：changed按身份关联当前值
-				var fresh = bean(42);      // 与修改后内容equals相等的新实例
-				map.putAll(Map.of(1L, fresh));
+				Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+					// PMap2路径
+					var map = table.getOrAdd(id).getMap41();
+					var logKey = requireNonNull(map.parent()).objectId() + map.variableId();
+					Assertions.assertNull(requireNonNull(Transaction.getCurrent()).getLog(logKey), "操作前不得有日志");
+					requireNonNull(map.get(1L)).setInt_1(42); // 原位修改：changed按身份关联当前值
+					var fresh = bean(42);      // 与修改后内容equals相等的新实例
+					if (bulk)
+						map.putAll(Map.of(1L, fresh));
+					else
+						map.put(1L, fresh);
 
-				var log = (LogMap2<Long, BSimple>)map.createLogBean(Transaction.getCurrent().getLog(logKey));
-				Assertions.assertTrue(requireNonNull(log).getModified().containsKey(1L),
-						"PMap2：原位修改后putAll等值新实例，该键必须记入modified"
-								+ "（值等过滤与changed身份过滤叠加会整体丢增量）");
-				Assertions.assertSame(fresh, log.getModified().get(1L), "记账携带新实例完整值");
-				var putFresh = bean(42);
-				map.put(1L, putFresh);
-				Assertions.assertSame(putFresh, log.getModified().get(1L),
-						"PMap2.put等值新实例仍须按身份记录");
+					var log = (LogMap2<Long, BSimple>)map.createLogBean(Transaction.getCurrent().getLog(logKey));
+					Assertions.assertTrue(requireNonNull(log).getModified().containsKey(1L),
+							"PMap2：原位修改后put/putAll等值新实例，该键必须记入modified"
+									+ "（值等过滤与changed身份过滤叠加会整体丢增量）");
+					Assertions.assertSame(fresh, log.getModified().get(1L), "记账携带新实例完整值");
 
-				// PSortedMap2同构路径
-				var smap = table.getOrAdd(1L).getSortedmap2();
-				var sLogKey = requireNonNull(smap.parent()).objectId() + smap.variableId();
-				Assertions.assertNull(Transaction.getCurrent().getLog(sLogKey), "操作前不得有日志");
-				requireNonNull(smap.get(1)).setInt_1(42);
-				var sFresh = bean(42);
-				smap.putAll(Map.of(1, sFresh));
+					// PSortedMap2同构路径
+					var smap = table.getOrAdd(id).getSortedmap2();
+					var sLogKey = requireNonNull(smap.parent()).objectId() + smap.variableId();
+					Assertions.assertNull(Transaction.getCurrent().getLog(sLogKey), "操作前不得有日志");
+					requireNonNull(smap.get(1)).setInt_1(42);
+					var sFresh = bean(42);
+					if (bulk)
+						smap.putAll(Map.of(1, sFresh));
+					else
+						smap.put(1, sFresh);
 
-				var sLog = (LogSortedMap2<Integer, BSimple>)smap.createLogBean(Transaction.getCurrent().getLog(sLogKey));
-				Assertions.assertTrue(requireNonNull(sLog).getModified().containsKey(1),
-						"PSortedMap2：原位修改后putAll等值新实例，该键必须记入modified");
-				Assertions.assertSame(sFresh, sLog.getModified().get(1));
-				var sortedPutFresh = bean(42);
-				smap.put(1, sortedPutFresh);
-				Assertions.assertSame(sortedPutFresh, sLog.getModified().get(1),
-						"PSortedMap2.put等值新实例仍须按身份记录");
-				return Procedure.Success;
-			}, "delta").call());
+					var sLog = (LogSortedMap2<Integer, BSimple>)smap.createLogBean(Transaction.getCurrent().getLog(sLogKey));
+					Assertions.assertTrue(requireNonNull(sLog).getModified().containsKey(1),
+							"PSortedMap2：原位修改后put/putAll等值新实例，该键必须记入modified");
+					Assertions.assertSame(sFresh, sLog.getModified().get(1));
+					return Procedure.Success;
+				}, "delta").call());
 
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				Assertions.assertEquals(42, requireNonNull(requireNonNull(table).getOrAdd(1L).getMap41().get(1L)).getInt_1());
-				Assertions.assertEquals(42, requireNonNull(table.getOrAdd(1L).getSortedmap2().get(1)).getInt_1());
-				return Procedure.Success;
-			}, "verify").call());
+				Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+					Assertions.assertEquals(42, requireNonNull(table.getOrAdd(id).getMap41().get(1L)).getInt_1());
+					Assertions.assertEquals(42, requireNonNull(table.getOrAdd(id).getSortedmap2().get(1)).getInt_1());
+					return Procedure.Success;
+				}, "verify").call());
+				Assertions.assertEquals((int)id, completed.get(), "follower replay, bulk=" + bulk);
+			}
 		} finally {
 			app.stop();
 		}

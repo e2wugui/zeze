@@ -33,6 +33,8 @@ import org.junit.jupiter.api.Test;
 public class TestWebsocketClientSend {
 	/** sendBinary 恒以 IOException 异常完成的 stub；其余方法不可达（Send 路径只用 sendBinary）。 */
 	private static final class FailingStubWebSocket implements WebSocket {
+		final IOException failure = new IOException("stub send fail");
+
 		@Override
 		public CompletableFuture<WebSocket> sendText(CharSequence data, boolean last) {
 			return CompletableFuture.failedFuture(new IOException("stub"));
@@ -40,7 +42,7 @@ public class TestWebsocketClientSend {
 
 		@Override
 		public CompletableFuture<WebSocket> sendBinary(ByteBuffer data, boolean last) {
-			return CompletableFuture.failedFuture(new IOException("stub send fail"));
+			return CompletableFuture.failedFuture(failure);
 		}
 
 		@Override
@@ -100,7 +102,7 @@ public class TestWebsocketClientSend {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
 
 			var service = new Service("test.ws.send.close");
-			var connector = new Connector(true, "ws://127.0.0.1:" + port + "/ws");
+			var connector = new Connector(false, "ws://127.0.0.1:" + port + "/ws");
 			connector.SetService(service);
 			try {
 				connector.start();
@@ -129,15 +131,31 @@ public class TestWebsocketClientSend {
 					});
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
 
-			var service = new Service("test.ws.send.fail");
-			var connector = new Connector(true, "ws://127.0.0.1:" + port + "/ws");
+			var service = new Service("test.ws.send.fail") {
+				int closes;
+				@org.jspecify.annotations.Nullable AsyncSocket closed;
+				@org.jspecify.annotations.Nullable Throwable cause;
+
+				@Override
+				public void OnSocketClose(AsyncSocket so, @org.jspecify.annotations.Nullable Throwable e) throws Exception {
+					++closes;
+					closed = so;
+					cause = e;
+					super.OnSocketClose(so, e);
+				}
+			};
+			var connector = new Connector(false, "ws://127.0.0.1:" + port + "/ws");
 			connector.SetService(service);
 			try {
 				connector.start();
 				var so = (WebsocketClient)connector.WaitReady();
 				Assertions.assertNotNull(so);
-				injectWebSocket(so, new FailingStubWebSocket());
+				var stub = new FailingStubWebSocket();
+				injectWebSocket(so, stub);
 				Assertions.assertFalse(so.Send(new byte[1], 0, 1), "sendBinary 异常完成时 Send 必须返回 false");
+				Assertions.assertEquals(1, service.closes);
+				Assertions.assertSame(so, service.closed);
+				Assertions.assertSame(stub.failure, service.cause);
 				Assertions.assertTrue(so.isClosed(), "发送失败必须触发 close（OnSocketClose 恰好一次）");
 			} finally {
 				connector.stop();

@@ -1,10 +1,8 @@
 package Zeze.Transaction;
 
 import harness.Fast;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -20,26 +18,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestSetInUseConcurrentGlobalCheck {
 
-	private static int countOccurrences(String text, String token) {
-		int count = 0;
-		for (int i = text.indexOf(token); i >= 0; i = text.indexOf(token, i + token.length()))
-			count++;
-		return count;
+	private static void assertConflictPath(String sql, String insert, String reread, String mismatch) {
+		var normalized = sql.replaceAll("--[^\\r\\n]*", "").replaceAll("\\s+", " ");
+		int pos = 0;
+		for (String step : new String[]{"SELECT data INTO cur_global", insert, "IF row_count = 0 THEN",
+				reread, mismatch, "ROLLBACK"}) {
+			int next = normalized.indexOf(step, pos);
+			assertTrue(next >= 0, "冲突分支缺少或错序: " + step);
+			pos = next + step.length();
+		}
 	}
 
 	@Test
 	public void pgReReadsGlobalWhenInsertNoOps() {
-		var sql = DatabasePostgreSQL.PROC_SET_IN_USE_SQL;
-		assertEquals(2, countOccurrences(sql, "SELECT data INTO cur_global"),
-				"ON CONFLICT被静默忽略后必须重读已提交global并比较（READ COMMITTED新语句取新快照）");
+		assertConflictPath(DatabasePostgreSQL.PROC_SET_IN_USE_SQL, "ON CONFLICT (id) DO NOTHING",
+				"SELECT data INTO cur_global FROM _ZezeDataWithVersion_ WHERE id=empty_bin;",
+				"cur_global IS DISTINCT FROM in_global THEN ret_value := 4;");
 	}
 
 	@Test
 	public void mySqlReReadsGlobalWithLockingRead() {
-		var sql = DatabaseMySql.PROC_SET_IN_USE_SQL;
-		assertEquals(2, countOccurrences(sql, "SELECT data INTO cur_global"),
-				"INSERT IGNORE被静默忽略后必须重读global并比较");
-		assertTrue(sql.contains("FOR UPDATE"),
-				"REPEATABLE READ下重读必须是锁定读：普通读仍是事务旧快照，检不出对方已提交的global");
+		assertConflictPath(DatabaseMySql.PROC_SET_IN_USE_SQL, "INSERT IGNORE INTO _ZezeDataWithVersion_",
+				"SELECT data INTO cur_global FROM _ZezeDataWithVersion_ WHERE id=empty_bin FOR UPDATE;",
+				"cur_global <> in_global THEN SET ret_value=4;");
 	}
 }

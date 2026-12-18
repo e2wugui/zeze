@@ -84,6 +84,13 @@ public class BenchToData {
 			dummy += value.getArray29().size() + value.getMap15().size() + value.getSet10().size();
 		}
 		seconds = b2.report("decode", 3_0000);
+		var restored = new BValue();
+		restored.decode(encoded);
+		org.junit.jupiter.api.Assertions.assertEquals(0, encoded.size());
+		org.junit.jupiter.api.Assertions.assertEquals(100 * 3_0000, dummy);
+		org.junit.jupiter.api.Assertions.assertEquals(bValue.getMap15(), restored.getMap15());
+		org.junit.jupiter.api.Assertions.assertEquals(bValue.getArray29(), restored.getArray29());
+		org.junit.jupiter.api.Assertions.assertEquals(bValue.getSet10(), restored.getSet10());
 		System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s");
 		System.out.println("dummy=" + dummy);
 	}
@@ -113,6 +120,13 @@ public class BenchToData {
 			dummy += value.getArray29().size() + value.getMap15().size() + value.getSet10().size();
 		}
 		seconds = b2.report("decode", count2);
+		var restored = new BValue();
+		restored.decode(encoded);
+		org.junit.jupiter.api.Assertions.assertEquals(0, encoded.size());
+		org.junit.jupiter.api.Assertions.assertEquals(100 * count2, dummy);
+		org.junit.jupiter.api.Assertions.assertEquals(bValueData.getMap15(), restored.getMap15());
+		org.junit.jupiter.api.Assertions.assertEquals(bValueData.getArray29(), restored.getArray29());
+		org.junit.jupiter.api.Assertions.assertEquals(bValueData.getSet10(), restored.getSet10());
 		System.out.println("sum=" + sum + " bytes; speed=" + sum / seconds / 1024 / 1024 + "M/s");
 		System.out.println("dummy=" + dummy);
 	}

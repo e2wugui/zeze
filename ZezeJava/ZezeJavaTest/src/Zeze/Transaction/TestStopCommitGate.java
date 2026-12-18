@@ -84,7 +84,7 @@ public class TestStopCommitGate {
 					requireNonNull(Transaction.getCurrent()).runWhileRollback(rollbacks::incrementAndGet);
 					inAction.countDown();
 					// 受控阻塞：事务已过perform入口，等stop()完全结束（终检点已过）再继续。
-					release.await();
+					assertTrue(release.await(10, TimeUnit.SECONDS), "stop 后未放行业务线程");
 					return Procedure.Success;
 				}, "StopGate.BlockedCommit").call());
 			} catch (Throwable e) {
@@ -92,10 +92,13 @@ public class TestStopCommitGate {
 			}
 		});
 
-		inAction.await(); // 事务已进入action（perform入口检查已通过）
-		app.stop();       // 组件停止+终检点+checkpoint置null全部完成
-		release.countDown();
-		txnThread.join(10_000);
+		try {
+			assertTrue(inAction.await(10, TimeUnit.SECONDS), "未进入目标事务轮次");
+			app.stop();
+		} finally {
+			release.countDown();
+			txnThread.join(10_000);
+		}
 		assertNull(error.get(), "事务线程不得抛异常");
 		assertFalse(txnThread.isAlive(), "事务线程必须结束");
 		assertEquals(Procedure.Closed, result.get(),
@@ -128,7 +131,7 @@ public class TestStopCommitGate {
 						// 受控阻塞：轮次2已确定进入action后才放行主线程去stop()，
 						// 之后等stop()完全结束（终检点已过）再抛redo进入轮次3。
 						round2InAction.countDown();
-						release.await();
+						assertTrue(release.await(10, TimeUnit.SECONDS), "stop 后未放行业务线程");
 						Transaction.getCurrent().throwRedo(0, "StopGate round2 redo after stop");
 					}
 					return Procedure.Success; // 轮次3不可达：轮次间停机检查必须拦截
@@ -138,10 +141,13 @@ public class TestStopCommitGate {
 			}
 		});
 
-		round2InAction.await(); // 确保轮次1已抛redo、轮次2已进入action阻塞中
-		app.stop();
-		release.countDown();
-		txnThread.join(10_000);
+		try {
+			assertTrue(round2InAction.await(10, TimeUnit.SECONDS), "未进入目标事务轮次");
+			app.stop();
+		} finally {
+			release.countDown();
+			txnThread.join(10_000);
+		}
 		assertNull(error.get(), "事务线程不得抛异常");
 		assertFalse(txnThread.isAlive(), "事务线程必须结束");
 		assertEquals(Procedure.Closed, result.get(), "redo环中的在途事务在停机后必须显式失败（FND7-54）");

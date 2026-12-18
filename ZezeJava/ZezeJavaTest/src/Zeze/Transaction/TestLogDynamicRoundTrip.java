@@ -116,8 +116,8 @@ public class TestLogDynamicRoundTrip {
 		dynamic.initRootInfo(newRootInfo(), null);
 		var value = new demo.Bean1();
 
-		var error = assertThrows(IllegalStateException.class, () -> dynamic.setBean(value));
-		assertEquals("DynamicBean has no parent for its transaction log", error.getMessage());
+		assertThrows(IllegalStateException.class, () -> dynamic.setBean(value));
+		assertTrue(dynamic.isEmpty());
 		assertFalse(value.isManaged());
 		assertThrows(IllegalStateException.class, () -> dynamic.createLogBean(null));
 	}

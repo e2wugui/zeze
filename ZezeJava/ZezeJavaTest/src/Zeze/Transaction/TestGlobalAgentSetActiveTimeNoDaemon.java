@@ -35,7 +35,8 @@ public class TestGlobalAgentSetActiveTimeNoDaemon {
 		};
 
 		// 核心（红）：daemon为null时不得NPE（修复前直接解引用抛NPE）
-		Assertions.assertDoesNotThrow(() -> agentBase.setActiveTime(System.currentTimeMillis()));
-		Assertions.assertEquals(agentBase.getActiveTime(), agentBase.getActiveTime());
+		Assertions.assertNotEquals(123456L, agentBase.getActiveTime());
+		agentBase.setActiveTime(123456L);
+		Assertions.assertEquals(123456L, agentBase.getActiveTime());
 	}
 }

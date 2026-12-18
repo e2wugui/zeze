@@ -54,6 +54,11 @@ public final class FastServerIds {
 	public static final String URL_TEST_RENAME_TABLE = memUrl("rename_table_memory");
 	public static final String URL_TEST_CLEAR_IN_USE = memUrl("clear_in_use_memory");
 	public static final String URL_TEST_REDO_QUEUE_SERVER_DISPATCH = memUrl("redo_queue_server_dispatch_test");
+	public static final String URL_TEST_MEMORY_DB_STATIC_LOCK = memUrl("memdb_static_lock");
+	public static final String URL_MEM_OPERATES_PARTITION_A = memUrl("mem_operates_partition_a");
+	public static final String URL_MEM_OPERATES_PARTITION_B = memUrl("mem_operates_partition_b");
+	public static final String URL_MEM_OPERATES_PARTITION_CLEAR = memUrl("mem_operates_partition_clear");
+	public static final String URL_TEST_OPEN_CS_QUEUE_NO_RECURSIVE_UPDATE = memUrl("open_cs_queue_no_recursive_update");
 	public static final String URL_TEST_MEMORY_EMPTY_VALUE_REPLACE = memUrl("empty_value_replace");
 	public static final String URL_TEST_MEMORY_RENAMED_TABLE_HANDLES = memUrl("memory_renamed_table_handles");
 	public static final String URL_TEST_WALK_INTERRUPT_COUNT = memUrl("walk_interrupt_count");
@@ -166,7 +171,6 @@ public final class FastServerIds {
 	public static final int TEST_PRODUCER_MULTIPLE_INSTANCES_SHARE_PROCESS = seg("TestProducerMultipleInstancesShareProcess", 16241, 2);
 	public static final int TEST_PRODUCER_STOP_REBUILD_SAME_APPLICATION = seg("TestProducerStopRebuildSameApplication", 16243, 1);
 	public static final int TEST_DYNAMIC_BEAN_ELEMENT_LOG_KEY = seg("TestDynamicBeanElementLogKey", 16251, 4);
-	public static final int TEST_SET_MAP_PARTIAL_CHANGE_PHANTOM_DELTA = seg("TestSetMapPartialChangePhantomDelta", 16271, 2);
 	public static final int TEST_GTABLE_STALE_PHANTOM_ROW = seg("TestGTableStaleRowAndPhantomRow", 16281, 2);
 	public static final int TEST_PMAP2_COPY_DEEP = seg("TestPMap2CopyDeep", 16291, 1);
 	public static final int TEST_DYNAMIC_TABLE_LOG_REGISTRY = seg("TestDynamicTableLogRegistry", 16301, 1);
@@ -220,6 +224,9 @@ public final class FastServerIds {
 	public static final int TEST_GAME_ONLINE_SEND_RPC_CLEANUP = seg("TestGameOnlineSendRpcCleanup", 8115, 2);
 	public static final int TEST_GLOBAL_REDO_LOAD_LOCK_ORDER = seg("TestGlobalRedoLoadLockOrder", 8120, 12);
 	public static final int TEST_SERVER_SIDE_ROLE_LOGIN = seg("TestServerSideRoleLogin", 8132, 1);
+	public static final int TEST_CHANGE_LISTENER = seg("TestChangeListener", 8140, 20);
+	public static final int TEST_TABLE = seg("TestTable", 8161, 4);
+	public static final int TEST_OPEN_CS_QUEUE_NO_RECURSIVE_UPDATE = seg("TestOpenCsQueueNoRecursiveUpdate", 8160, 1);
 	public static final int TEST_GENERATED_BEAN_COPY = seg("TestGeneratedBeanCopy", 8133, 1);
 
 	private FastServerIds() {

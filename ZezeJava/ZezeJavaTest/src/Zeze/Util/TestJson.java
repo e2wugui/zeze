@@ -39,17 +39,16 @@ public final class TestJson {
 	}
 
 	@Test
-
-	public void test1() throws ReflectiveOperationException {
+	public void parsesNestedMapsAndLists() throws ReflectiveOperationException {
 		byte[] buf = "{a:[{x:1,y:2},{x:3,y:4},{x:5,y:6}]}".getBytes();
 		Object obj = JsonReader.local().buf(buf).parse();
 		assertNotNull(obj);
-		assertEquals("{a=[{x=1, y=2}, {x=3, y=4}, {x=5, y=6}]}", obj.toString());
+		assertEquals(Map.of("a", List.of(Map.of("x", 1, "y", 2), Map.of("x", 3, "y", 4),
+				Map.of("x", 5, "y", 6))), obj);
 	}
 
 	@Test
-
-	public void test2() throws ReflectiveOperationException {
+	public void respectsExistingSubtypeAndCustomParser() throws ReflectiveOperationException {
 		C c = JsonReader.local().buf("{a:{a:1,b:2}}").parse(C.class);
 		assertNotNull(c);
 		assertEquals(B.class, requireNonNull(c.a).getClass());
@@ -68,18 +67,14 @@ public final class TestJson {
 		assertEquals(A.class, requireNonNull(c.a).getClass());
 		assertEquals(5, c.a.a);
 
-		Json.instance.getClassMeta(A.class).setParser((json, __, ___, ____, _____) -> json.parse(B.class));
-		try {
-			c.a = null;
-			c = JsonReader.local().buf("{a:{a:7,b:8}}").parse(c);
-			assertNotNull(c);
-			assertEquals(B.class, requireNonNull(c.a).getClass());
-			assertEquals(7, c.a.a);
-			assertEquals(8, ((B)c.a).b);
-		} finally {
-			// 全局静态单例的解析器改写必须恢复（2026-09-20审核：污染跨@Test存活）
-			Json.instance.getClassMeta(A.class).setParser(null);
-		}
+		var custom = new Json();
+		custom.getClassMeta(A.class).setParser((reader, __, ___, ____, _____) -> reader.parse(B.class));
+		c.a = null;
+		c = JsonReader.local().buf("{a:{a:7,b:8}}").parse(custom, c);
+		assertNotNull(c);
+		assertEquals(B.class, requireNonNull(c.a).getClass());
+		assertEquals(7, c.a.a);
+		assertEquals(8, ((B)c.a).b);
 
 		B b = JsonReader.local().buf("{a:5 \n b:6}").parse(B.class);
 		assertNotNull(b);
@@ -89,22 +84,20 @@ public final class TestJson {
 	}
 
 	@Test
-
-	public void test3() {
+	public void writesCompactObject() {
 		C c = new C();
 		requireNonNull(c.a).a = 1;
 		((B)c.a).b = -1;
-		String json = JsonWriter.local().clear().setNoQuoteKey(false).write(c).toString();
+		String json = new JsonWriter().setNoQuoteKey(false).write(c).toString();
 		assertEquals("{\"a\":{\"a\":1,\"b\":-1},\"m\":{}}", json);
 	}
 
 	@Test
-
-	public void test4() {
+	public void writesIndentedObject() {
 		C c = new C();
 		requireNonNull(c.a).a = 1;
 		((B)c.a).b = -1;
-		String json = JsonWriter.local().clear().setFlags(JsonWriter.FLAG_PRETTY_FORMAT).write(c).toString();
+		String json = new JsonWriter().setFlags(JsonWriter.FLAG_PRETTY_FORMAT).write(c).toString();
 		assertEquals("{\n" +
 				"\t\"a\": {\n" +
 				"\t\t\"a\": 1,\n" +
@@ -115,30 +108,26 @@ public final class TestJson {
 	}
 
 	@Test
-
-	public void test5() {
+	public void writesBareFieldNames() {
 		C c = new C();
 		requireNonNull(c.a).a = 1;
 		((B)c.a).b = -1;
-		String json = JsonWriter.local().clear().setFlags(JsonWriter.FLAG_NO_QUOTE_KEY).write(c).toString();
+		String json = new JsonWriter().setFlags(JsonWriter.FLAG_NO_QUOTE_KEY).write(c).toString();
 		assertEquals("{a:{a:1,b:-1},m:{}}", json);
 	}
 
 	@Test
-
-	public void test6() {
+	public void includesExplicitNulls() {
 		C c = new C();
 		requireNonNull(c.a).a = 1;
 		((B)c.a).b = -1;
-		String json = JsonWriter.local().clear().setFlags(JsonWriter.FLAG_WRITE_NULL).write(c).toString();
+		String json = new JsonWriter().setFlags(JsonWriter.FLAG_WRITE_NULL).write(c).toString();
 		assertEquals("{\"a\":{\"a\":1,\"b\":-1},\"c\":null,\"m\":{}}", json);
 	}
 
 	@Test
-
-	public void test7() {
-		System.out.println(System.getProperty("java.version"));
-		// 原先纯打印零断言（2026-09-20审核）：内置类型的ClassMeta必须存在
+	public void buildsMetadataForInet4Address() {
+		// JDK 内部类可构造元数据，不承诺网络地址转换。
 		assertNotNull(Json.instance.getClassMeta(Inet4Address.class), "内置类型Inet4Address的ClassMeta必须存在");
 	}
 
@@ -147,16 +136,15 @@ public final class TestJson {
 	}
 
 	@Test
-
-	public void test8() throws ReflectiveOperationException {
+	public void readsAndWritesIntegerMapKeys() throws ReflectiveOperationException {
 		D d = new D();
 		d.m.put(123, 456);
-		String s = JsonWriter.local().clear().setFlags(0).write(d).toString();
+		String s = new JsonWriter().setFlags(0).write(d).toString();
 		assertEquals("{\"m\":{\"123\":456}}", s);
 		d.m.clear();
 		JsonReader.local().buf("{\"m\":{123:456}}").parse(d);
 		assertEquals(1, d.m.size());
-		assertEquals(String.valueOf(456), String.valueOf(d.m.get(123)));
+		assertEquals(Map.of(123, 456), d.m);
 		assertEquals(Integer.class, d.m.entrySet().iterator().next().getKey().getClass());
 	}
 
@@ -166,12 +154,11 @@ public final class TestJson {
 	}
 
 	@Test
-
 	public void test9() {
 		E e = new E();
 		e.a = 123;
 		e.e = e;
-		String json = JsonWriter.local().clear().setDepthLimit(4).write(e).toString();
+		String json = new JsonWriter().setDepthLimit(4).write(e).toString();
 		assertEquals("{\"a\":123,\"e\":{\"a\":123,\"e\":{\"a\":123,\"e\":{\"a\":123,\"e\":\"!OVERDEPTH!\"}}}}", json);
 	}
 
@@ -194,22 +181,22 @@ public final class TestJson {
 	}
 
 	@Test
-
-	public void testA() throws ReflectiveOperationException {
+	public void populatesConcreteAndInterfaceCollections() throws ReflectiveOperationException {
 		G g = JsonReader.local().buf("{\"set1\":[123,456],\"set2\":[789],\"set3\":[],\"e1\":{\"1\":[]},\"f2\":[222]}")
 				.parse(G.class);
 		assertNotNull(g);
+		assertEquals(Set.of(123, 456), g.set1);
 		assertEquals(HashSet.class, g.set1.getClass());
-		assertNotNull(g.set2);
+		assertEquals(Set.of(789), g.set2);
 		assertEquals(HashSet.class, g.set2.getClass());
-		assertNotNull(g.set3);
+		assertEquals(Set.of(), g.set3);
 		assertEquals(HashSet.class, g.set3.getClass());
 		assertEquals(222, ((Number)requireNonNull(g.f2).get(0)).intValue());
 	}
 
 	@Test
-
-	public void testB() {
+	public void formatsArraysListsAndMaps() {
+		var writer = new JsonWriter();
 		int[] a = new int[]{1, 2, 3};
 		String[] b = new String[]{"a", "b", "c"};
 		List<Integer> c = new ArrayList<>();
@@ -222,44 +209,44 @@ public final class TestJson {
 		e.put(3, "c");
 
 		String json;
-		json = JsonWriter.local().clear().write(a).toString();
+		json = writer.clear().write(a).toString();
 		assertEquals("[1,2,3]", json);
-		json = JsonWriter.local().clear().write(b).toString();
+		json = writer.clear().write(b).toString();
 		assertEquals("[\"a\",\"b\",\"c\"]", json);
-		json = JsonWriter.local().clear().write(c).toString();
+		json = writer.clear().write(c).toString();
 		assertEquals("[1,2,3]", json);
-		json = JsonWriter.local().clear().write(d).toString();
+		json = writer.clear().write(d).toString();
 		assertEquals("[\"a\",\"b\",\"c\"]", json);
-		json = JsonWriter.local().clear().write(e).toString();
+		json = writer.clear().write(e).toString();
 		assertEquals("{\"1\":\"a\",\"2\":\"b\",\"3\":\"c\"}", json);
 
-		JsonWriter.local().setPrettyFormat(true).setWrapElement(true);
+		writer.setPrettyFormat(true).setWrapElement(true);
 
-		json = JsonWriter.local().clear().write(a).toString();
+		json = writer.clear().write(a).toString();
 		assertEquals("[\n" +
 				"\t1,\n" +
 				"\t2,\n" +
 				"\t3\n" +
 				"]", json);
-		json = JsonWriter.local().clear().write(b).toString();
+		json = writer.clear().write(b).toString();
 		assertEquals("[\n" +
 				"\t\"a\",\n" +
 				"\t\"b\",\n" +
 				"\t\"c\"\n" +
 				"]", json);
-		json = JsonWriter.local().clear().write(c).toString();
+		json = writer.clear().write(c).toString();
 		assertEquals("[\n" +
 				"\t1,\n" +
 				"\t2,\n" +
 				"\t3\n" +
 				"]", json);
-		json = JsonWriter.local().clear().write(d).toString();
+		json = writer.clear().write(d).toString();
 		assertEquals("[\n" +
 				"\t\"a\",\n" +
 				"\t\"b\",\n" +
 				"\t\"c\"\n" +
 				"]", json);
-		json = JsonWriter.local().clear().write(e).toString();
+		json = writer.clear().write(e).toString();
 		assertEquals("{\n" +
 				"\t\"1\": \"a\",\n" +
 				"\t\"2\": \"b\",\n" +
@@ -268,8 +255,8 @@ public final class TestJson {
 	}
 
 	@Test
-
-	public void testD() {
+	public void decodesEscapesIncludingSurrogatePair() {
+		var writer = new JsonWriter();
 		byte[] b = JsonReader.local().buf("'\\u001F\\u03A0\\u9abf\\uD955\\udeaa'").parseByteString();
 		assertNotNull(b);
 		String s = new String(b, StandardCharsets.UTF_8);
@@ -299,9 +286,9 @@ public final class TestJson {
 		assertEquals(0xd955, s.charAt(3));
 		assertEquals(0xdeaa, s.charAt(4));
 
-		JsonWriter.local().clear().write(s, true);
-		char[] c = JsonWriter.local().toChars();
-		assertEquals(15, JsonWriter.local().size()); // 6+2+3+4
+		writer.clear().write(s, true);
+		char[] c = writer.toChars();
+		assertEquals(15, writer.size()); // 6+2+3+4
 		assertEquals(10, c.length); // 6+1+1+2
 		assertEquals("\\u001F", new String(c, 0, 6));
 		assertEquals(0x3a0, c[6]);
@@ -311,23 +298,7 @@ public final class TestJson {
 	}
 
 	@Test
-
 	public void testE() throws ReflectiveOperationException {
-		Object o = JsonReader.local().buf("[Infinity,-Infinity,NaN,0x1234567890abcdef,-0x1]").parse();
-		assertNotNull(o);
-		assertEquals(ArrayList.class, o.getClass());
-		ArrayList<?> a = (ArrayList<?>)o;
-		assertEquals(5, a.size());
-		assertEquals(Double.POSITIVE_INFINITY, a.get(0));
-		assertEquals(Double.NEGATIVE_INFINITY, a.get(1));
-		assertEquals(Double.NaN, a.get(2));
-		assertEquals(0x1234567890abcdefL, a.get(3));
-		assertEquals(-1, a.get(4));
-	}
-
-	@Test
-
-	public void testF() throws ReflectiveOperationException {
 		Object o = JsonReader.local().buf("[Infinity,-Infinity,NaN,0x1234567890abcdef,-0x1]").parse();
 		assertNotNull(o);
 		assertEquals(ArrayList.class, o.getClass());
@@ -344,10 +315,9 @@ public final class TestJson {
 	}
 
 	@Test
-
 	public void testG() throws ReflectiveOperationException {
 		Record r = new Record(123, "abc");
-		String json = JsonWriter.local().clear().write(r).toString();
+		String json = new JsonWriter().write(r).toString();
 		// System.out.println(json); // {"v":123,"s":"abc"}
 		Record r2 = JsonReader.local().buf(json).parse(Record.class);
 		assertEquals(r, r2);
@@ -359,7 +329,6 @@ public final class TestJson {
 	}
 
 	@Test
-
 	public void testH() throws ReflectiveOperationException {
 		H a = JsonReader.local().buf("{s:true,v:123}").parse(H.class);
 		assertNotNull(a);
@@ -373,22 +342,21 @@ public final class TestJson {
 
 	public static void main(String[] args) throws ReflectiveOperationException {
 		TestJson t = new TestJson();
-		t.test1();
-		t.test2();
-		t.test3();
-		t.test4();
-		t.test5();
-		t.test6();
-		t.test7();
-		t.test8();
+		t.parsesNestedMapsAndLists();
+		t.respectsExistingSubtypeAndCustomParser();
+		t.writesCompactObject();
+		t.writesIndentedObject();
+		t.writesBareFieldNames();
+		t.includesExplicitNulls();
+		t.buildsMetadataForInet4Address();
+		t.readsAndWritesIntegerMapKeys();
 		t.test9();
-		t.testA();
-		t.testB();
-		t.testD();
+		t.populatesConcreteAndInterfaceCollections();
+		t.formatsArraysListsAndMaps();
+		t.decodesEscapesIncludingSurrogatePair();
 		t.testE();
-		t.testF();
 		t.testG();
 		t.testH();
-		System.out.println(t.getClass().getSimpleName() + ": 16 tests OK!");
+		System.out.println(t.getClass().getSimpleName() + ": 15 tests OK!");
 	}
 }

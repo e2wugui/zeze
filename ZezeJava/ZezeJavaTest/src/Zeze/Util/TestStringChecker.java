@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestStringChecker {
 	@Test
-	public void test() throws IOException {
+	public void replacesDictionaryMatchesIncludingOverlaps() throws IOException {
 		StringChecker c = new StringChecker();
 		c.addNewLine("A");
 		c.addNewLine("AB");
@@ -19,32 +19,34 @@ public class TestStringChecker {
 		c.addNewLine("EF");
 		c.addNewLine("FG");
 		c.reload(null);
-		Assertions.assertEquals("*", c.replace("A", '*'));
-		Assertions.assertEquals("B", c.replace("B", '*'));
-		Assertions.assertEquals("*", c.replace("C", '*'));
-		Assertions.assertEquals("D", c.replace("D", '*'));
-		Assertions.assertEquals("**", c.replace("AB", '*'));
-		Assertions.assertEquals("**", c.replace("AC", '*'));
-		Assertions.assertEquals("*D", c.replace("AD", '*'));
-		Assertions.assertEquals("B*", c.replace("BC", '*'));
-		Assertions.assertEquals("BD", c.replace("BD", '*'));
-		Assertions.assertEquals("**", c.replace("CD", '*'));
-		Assertions.assertEquals("***", c.replace("ABC", '*'));
-		Assertions.assertEquals("**D", c.replace("ABD", '*'));
-		Assertions.assertEquals("***", c.replace("ACD", '*'));
-		Assertions.assertEquals("B**", c.replace("BCD", '*'));
-		Assertions.assertEquals("****", c.replace("ABCD", '*'));
-		Assertions.assertEquals("B*", c.replace("BA", '*'));
-		Assertions.assertEquals("**", c.replace("CA", '*'));
-		Assertions.assertEquals("D*", c.replace("DA", '*'));
-		Assertions.assertEquals("*B", c.replace("CB", '*'));
-		Assertions.assertEquals("DB", c.replace("DB", '*'));
-		Assertions.assertEquals("D*", c.replace("DC", '*'));
-		Assertions.assertEquals("*B*", c.replace("CBA", '*'));
-		Assertions.assertEquals("DB*", c.replace("DBA", '*'));
-		Assertions.assertEquals("***", c.replace("CDA", '*'));
-		Assertions.assertEquals("D*B", c.replace("DCB", '*'));
-		Assertions.assertEquals("D*B*", c.replace("DCBA", '*'));
+		Assertions.assertEquals("*", c.replace("A", '*'), "A");
+		Assertions.assertEquals("B", c.replace("B", '*'), "B");
+		Assertions.assertEquals("*", c.replace("C", '*'), "C");
+		Assertions.assertEquals("D", c.replace("D", '*'), "D");
+		Assertions.assertEquals("**", c.replace("AB", '*'), "AB");
+		Assertions.assertEquals("**", c.replace("AC", '*'), "AC");
+		Assertions.assertEquals("*D", c.replace("AD", '*'), "AD");
+		Assertions.assertEquals("B*", c.replace("BC", '*'), "BC");
+		Assertions.assertEquals("BD", c.replace("BD", '*'), "BD");
+		Assertions.assertEquals("**", c.replace("CD", '*'), "CD");
+		Assertions.assertEquals("***", c.replace("ABC", '*'), "ABC");
+		Assertions.assertEquals("**D", c.replace("ABD", '*'), "ABD");
+		Assertions.assertEquals("***", c.replace("ACD", '*'), "ACD");
+		Assertions.assertEquals("B**", c.replace("BCD", '*'), "BCD");
+		Assertions.assertEquals("****", c.replace("ABCD", '*'), "ABCD");
+		Assertions.assertEquals("B*", c.replace("BA", '*'), "BA");
+		Assertions.assertEquals("**", c.replace("CA", '*'), "CA");
+		Assertions.assertEquals("D*", c.replace("DA", '*'), "DA");
+		Assertions.assertEquals("*B", c.replace("CB", '*'), "CB");
+		Assertions.assertEquals("DB", c.replace("DB", '*'), "DB");
+		Assertions.assertEquals("D*", c.replace("DC", '*'), "DC");
+		Assertions.assertEquals("*B*", c.replace("CBA", '*'), "CBA");
+		Assertions.assertEquals("DB*", c.replace("DBA", '*'), "DBA");
+		Assertions.assertEquals("***", c.replace("CDA", '*'), "CDA");
+		Assertions.assertEquals("D*B", c.replace("DCB", '*'), "DCB");
+		Assertions.assertEquals("D*B*", c.replace("DCBA", '*'), "DCBA");
+		Assertions.assertEquals("***", c.replace("EFG", '*'), "EFG");
+		Assertions.assertEquals("****", c.replace("AEFG", '*'), "AEFG");
 	}
 
 	public static void test2() throws IOException {

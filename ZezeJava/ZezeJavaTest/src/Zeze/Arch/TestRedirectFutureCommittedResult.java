@@ -28,6 +28,7 @@ public class TestRedirectFutureCommittedResult {
 	private static final AtomicInteger NEXT_SERVER_ID =
 			new AtomicInteger(FastServerIds.TEST_REDIRECT_FUTURE_COMMITTED_RESULT);
 	private static final long KEY = 1L;
+	private final IllegalStateException committedFailure = new IllegalStateException("committed attempt failed");
 	private final AtomicInteger attempts = new AtomicInteger();
 	private @Nullable Application app;
 	private Table3 table;
@@ -74,7 +75,7 @@ public class TestRedirectFutureCommittedResult {
 		var failure = assertThrows(CompletionException.class, () -> future.get(5, TimeUnit.SECONDS));
 		assertTrue(future.isCompletedExceptionally(), "最终轮次失败必须覆盖已回滚轮次的候选成功值");
 		assertInstanceOf(RedirectException.class, failure.getCause());
-		assertEquals("committed attempt failed", failure.getCause().getCause().getMessage());
+		assertSame(committedFailure, failure.getCause().getCause());
 	}
 
 	private RedirectFuture<Integer> runWithConcurrentUpdate(boolean failAfterRedo) throws Exception {
@@ -108,7 +109,7 @@ public class TestRedirectFutureCommittedResult {
 					firstRead.countDown();
 					assertTrue(updateCommitted.await(5, TimeUnit.SECONDS), "冲突事务必须先提交再结束首轮");
 				} else if (failAfterRedo)
-					throw new IllegalStateException("committed attempt failed");
+					throw committedFailure;
 				// 首轮返回已完成future后，真正的lockAndCheck才会发现读快照失效。
 				return RedirectFuture.finish(value);
 			}, "RedirectFutureCommittedResult.loopBack");

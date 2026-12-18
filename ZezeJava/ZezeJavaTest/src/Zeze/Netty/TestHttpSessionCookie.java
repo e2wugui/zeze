@@ -14,6 +14,7 @@ import Zeze.Util.Task;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 // N-17回归：HttpSession.getCookieSession 由 channelRead 在 eventLoop 线程调用，
@@ -35,6 +36,13 @@ public class TestHttpSessionCookie {
 				TestHttpSessionCookie::onRequest);
 	}
 
+	@AfterAll
+	public static void removeRoutes() {
+		var server = App.getInstance().getHttpServer();
+		server.removeHandler(Path);
+		server.removeHandler(PathNone);
+	}
+
 	private static void onRequest(HttpExchange x) {
 		var cs = x.getCookieSession();
 		var old = requireNonNull(cs).getProperty("count");
@@ -45,25 +53,32 @@ public class TestHttpSessionCookie {
 
 	@Test
 	public void testCookieSession() throws Exception {
-		var uri = URI.create("http://127.0.0.1:10000" + Path);
+		assertSessionRoundTrip(Path);
+	}
 
-		// 第一次请求：无Cookie，应创建会话并Set-Cookie，计数返回0。
-		var res1 = HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri).GET().build(),
-				HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res1.statusCode());
-		Assertions.assertEquals("0", res1.body());
-		var setCookie = res1.headers().firstValue("set-cookie").orElse(null);
-		Assertions.assertNotNull(setCookie, "第一次请求必须Set-Cookie");
-		Assertions.assertTrue(setCookie.startsWith("ZEZESESSIONID="), "set-cookie=" + setCookie);
-		var sessionId = setCookie.substring("ZEZESESSIONID=".length()).split(";", 2)[0];
-		Assertions.assertFalse(sessionId.isEmpty());
+	static void assertSessionRoundTrip(String path) throws Exception {
+		var uri = URI.create("http://127.0.0.1:" + App.getInstance().getHttpServer().getPort() + path);
+		var timeout = java.time.Duration.ofSeconds(10);
+		try (var client = HttpClient.newHttpClient()) {
+			// 第一次请求：无Cookie，应创建会话并Set-Cookie，计数返回0。
+			var res1 = client.send(HttpRequest.newBuilder(uri).timeout(timeout).GET().build(),
+					HttpResponse.BodyHandlers.ofString());
+			Assertions.assertEquals(200, res1.statusCode());
+			Assertions.assertEquals("0", res1.body());
+			Assertions.assertEquals(1, res1.headers().allValues("set-cookie").size());
+			var setCookie = res1.headers().firstValue("set-cookie").orElse(null);
+			Assertions.assertNotNull(setCookie, "第一次请求必须Set-Cookie");
+			Assertions.assertTrue(setCookie.startsWith("ZEZESESSIONID="), "set-cookie=" + setCookie);
+			var sessionId = setCookie.substring("ZEZESESSIONID=".length()).split(";", 2)[0];
+			Assertions.assertFalse(sessionId.isEmpty());
 
-		// 第二次请求：带回Cookie，同一会话，计数累积到1（属性跨请求持久），未过期不再Set-Cookie。
-		var res2 = HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri)
-				.header("Cookie", "ZEZESESSIONID=" + sessionId).GET().build(), HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res2.statusCode());
-		Assertions.assertEquals("1", res2.body());
-		Assertions.assertTrue(res2.headers().firstValue("set-cookie").isEmpty(), "未过期不应重复Set-Cookie");
+			// 第二次请求：带回Cookie，同一会话，计数累积到1（属性跨请求持久），未过期不再Set-Cookie。
+			var res2 = client.send(HttpRequest.newBuilder(uri).timeout(timeout)
+					.header("Cookie", "ZEZESESSIONID=" + sessionId).GET().build(), HttpResponse.BodyHandlers.ofString());
+			Assertions.assertEquals(200, res2.statusCode());
+			Assertions.assertEquals("1", res2.body());
+			Assertions.assertTrue(res2.headers().firstValue("set-cookie").isEmpty(), "未过期不应重复Set-Cookie");
+		}
 	}
 
 	// 残留P2回归：TransactionLevel.None 的 handler 不包事务执行（HttpExchange 对 None 走
@@ -72,24 +87,6 @@ public class TestHttpSessionCookie {
 	// Procedure"锁进回归：两次请求经 cookie 续会话，断言计数值延续（0→1）。
 	@Test
 	public void testCookieSessionLevelNone() throws Exception {
-		var uri = URI.create("http://127.0.0.1:10000" + PathNone);
-
-		// 第一次请求：无Cookie、无事务，应经短Procedure创建会话并Set-Cookie，计数返回0。
-		var res1 = HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri).GET().build(),
-				HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res1.statusCode(), "无事务handler必须能创建会话");
-		Assertions.assertEquals("0", res1.body());
-		var setCookie = res1.headers().firstValue("set-cookie").orElse(null);
-		Assertions.assertNotNull(setCookie, "无事务路径也必须Set-Cookie");
-		Assertions.assertTrue(setCookie.startsWith("ZEZESESSIONID="), "set-cookie=" + setCookie);
-		var sessionId = setCookie.substring("ZEZESESSIONID=".length()).split(";", 2)[0];
-		Assertions.assertFalse(sessionId.isEmpty());
-
-		// 第二次请求：带回Cookie续会话，无事务读写经短Procedure持久，计数累积到1。
-		var res2 = HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri)
-				.header("Cookie", "ZEZESESSIONID=" + sessionId).GET().build(), HttpResponse.BodyHandlers.ofString());
-		Assertions.assertEquals(200, res2.statusCode());
-		Assertions.assertEquals("1", res2.body(), "无事务路径属性必须跨请求持久");
-		Assertions.assertTrue(res2.headers().firstValue("set-cookie").isEmpty(), "未过期不应重复Set-Cookie");
+		assertSessionRoundTrip(PathNone);
 	}
 }

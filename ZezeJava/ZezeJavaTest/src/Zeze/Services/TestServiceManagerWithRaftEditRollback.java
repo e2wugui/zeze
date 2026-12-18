@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Config;
+import Zeze.Builtin.ServiceManagerWithRaft.Edit;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Raft.LogSequence;
@@ -103,6 +104,35 @@ public class TestServiceManagerWithRaftEditRollback {
 		dbHomes.clear();
 	}
 
+	// 只替换本次 fixture 的解码工厂。服务端收到目标批次，才允许把客户端超时归因于失去多数派。
+	@SuppressWarnings("unchecked")
+	private static long assertEditTimedOut(Rocks leader, BServiceInfo service, boolean adding,
+			org.junit.jupiter.api.function.Executable action) {
+		var server = requireNonNull(leader.getRaft()).getServer();
+		var handle = (Zeze.Net.Service.ProtocolFactoryHandle<Edit>)requireNonNull(
+				server.findProtocolFactoryHandle(Edit.TypeId_));
+		var original = handle.Factory;
+		var observed = new java.util.concurrent.atomic.AtomicLong();
+		handle.Factory = () -> new Edit() {
+			@Override
+			public void decode(Zeze.Serialize.IByteBuffer bb) {
+				super.decode(bb);
+				var changes = adding ? Argument.getAdd() : Argument.getRemove();
+				if (changes.contains(service))
+					observed.compareAndSet(0, getUnique().getRequestId());
+			}
+		};
+		try {
+			var failure = Assertions.assertThrows(java.util.concurrent.CompletionException.class, action);
+			var timeout = Assertions.assertInstanceOf(Zeze.Net.RpcTimeoutException.class, failure.getCause());
+			Assertions.assertEquals("Timeout", timeout.getMessage(), "requestId=" + observed);
+			Assertions.assertNotEquals(0, observed.get(), "服务端未收到 " + service);
+			return observed.get();
+		} finally {
+			handle.Factory = original;
+		}
+	}
+
 	@Test
 	@Timeout(200)
 	public void testFailedEditRollsBackLocalRegisters() throws Exception {
@@ -133,8 +163,8 @@ public class TestServiceManagerWithRaftEditRollback {
 			try {
 				// 失败注销：抛错且本地回滚——条目必须仍在（修复前本地已删，僵尸注册）。
 				var serviceB = new BServiceInfo("EditRollback.B", "32", 0, "127.0.0.1", 1232);
-				Assertions.assertThrows(Exception.class, () -> agent.unRegisterService(serviceA),
-						"失去多数派下注销必须失败");
+				var removal = assertEditTimedOut(rocksList.get(leaderIdx), serviceA, false,
+						() -> agent.unRegisterService(serviceA));
 				Assertions.assertTrue(registersOf(agent).containsKey(serviceA),
 						"注销失败必须回滚本地registers（FND5-31）");
 				var raft = requireNonNull(rocksList.get(leaderIdx).getRaft());
@@ -149,8 +179,9 @@ public class TestServiceManagerWithRaftEditRollback {
 				}
 
 				// 失败注册：抛错且本地不落——修复前本地残留，重放会向服务端永远重放该僵尸注册。
-				Assertions.assertThrows(Exception.class, () -> agent.registerService(serviceB),
-						"失去多数派下注册必须失败");
+				var addition = assertEditTimedOut(rocksList.get(leaderIdx), serviceB, true,
+						() -> agent.registerService(serviceB));
+				Assertions.assertNotEquals(removal, addition, "pendingIndex=" + pendingIndex);
 				Assertions.assertFalse(registersOf(agent).containsKey(serviceB),
 						"注册失败不得残留本地registers（FND5-31）");
 				raft.lock();

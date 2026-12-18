@@ -65,12 +65,7 @@ public class TestRedirectAllResultCallbackFailureIsolation {
 		for (int hash = 0; hash < 3; hash++)
 			response.Argument.getHashes().put(hash, new BModuleRedirectAllHash.Data(Procedure.Success, Binary.Empty));
 		try {
-			try {
-				context.processResult(response);
-			} catch (IllegalStateException e) {
-				// 用最终状态检验批处理隔离；修复前首个回调异常会逃逸并截断报文。
-				assertEquals("first result callback failed", e.getMessage());
-			}
+			assertDoesNotThrow(() -> context.processResult(response), "单个回调异常不得逃逸");
 			assertEquals(3, context.getAllResults().size(), "一条报文中后续hash的结果不能因首个回调异常丢失");
 			assertEquals(3, callbackCalls.get(), "每个hash都应独立回调一次");
 			assertEquals(1, completionCalls.get(), "收齐全部hash后必须正常触发完成回调");

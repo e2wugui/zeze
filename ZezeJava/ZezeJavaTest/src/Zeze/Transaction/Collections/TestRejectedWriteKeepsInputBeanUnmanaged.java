@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -15,8 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * 普通字段写不受事务回滚保护）后getCurrentVerifyWrite（无事务/不可写时抛出）——
  * 拒绝后集合size不变而bean已isManaged=true，复用（再加入任何受管容器）抛
  * HasManagedException，异常恢复要求复制或丢弃整个对象。
- * 修复：先取写权限后挂接；批量路径先全量预检（null与已受管），任何一项失败
- * 不留下已挂接的前段项。
+ * 事务外先取写权限后挂接。事务内已受管项触发整笔 Abort，见 TestPList2AttachOrder。
  */
 @Fast
 public class TestRejectedWriteKeepsInputBeanUnmanaged {
@@ -39,8 +39,9 @@ public class TestRejectedWriteKeepsInputBeanUnmanaged {
 		var candidate = new EmptyBean();
 		assertFalse(candidate.isManaged());
 
-		assertThrows(RuntimeException.class, () -> list.add(candidate), "事务外写入必须被拒绝");
+		assertThrows(IllegalStateException.class, () -> list.add(candidate), "事务外写入必须被拒绝");
 
+		assertTrue(list.isEmpty());
 		assertFalse(candidate.isManaged(), "拒绝路径不得污染输入bean归属（修复前isManaged=true）");
 		assertDoesNotThrow(() -> candidate.initRootInfoWithRedo(env.root, env.owner),
 				"被拒绝的bean必须仍可复用（修复前抛HasManagedException）");
@@ -53,8 +54,10 @@ public class TestRejectedWriteKeepsInputBeanUnmanaged {
 		map.initRootInfo(env.root, env.owner);
 		var candidate = new EmptyBean();
 
-		assertThrows(RuntimeException.class, () -> map.put(1L, candidate), "事务外写入必须被拒绝");
+		assertThrows(IllegalStateException.class, () -> map.put(1L, candidate), "事务外写入必须被拒绝");
 		assertFalse(candidate.isManaged(), "拒绝路径不得污染输入bean归属");
+		assertTrue(map.isEmpty());
+		assertDoesNotThrow(() -> candidate.initRootInfoWithRedo(env.root, env.owner));
 	}
 
 	@Test
@@ -64,9 +67,9 @@ public class TestRejectedWriteKeepsInputBeanUnmanaged {
 		list.initRootInfo(env.root, env.owner);
 		var item1 = new EmptyBean();
 		var item2 = new EmptyBean();
-		item2.initRootInfo(env.root, env.owner); // 已受管：批量后段项注定HasManagedException
+		item2.initRootInfo(env.root, env.owner); // 事务外写检查先于逐项挂接
 
-		assertThrows(RuntimeException.class, () -> list.addAll(java.util.List.of(item1, item2)));
+		assertThrows(IllegalStateException.class, () -> list.addAll(java.util.List.of(item1, item2)));
 		assertFalse(item1.isManaged(), "批量拒绝不得留下已挂接的前段项（修复前item1已污染）");
 	}
 }

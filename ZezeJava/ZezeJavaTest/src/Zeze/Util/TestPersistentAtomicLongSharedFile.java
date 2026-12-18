@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import harness.Fast;
@@ -30,7 +29,9 @@ public class TestPersistentAtomicLongSharedFile {
 			try {
 				assertTrue(child.waitFor(10, TimeUnit.SECONDS), "分配子进程应在期限内退出");
 				assertEquals(0, child.exitValue(), () -> readOutput(output));
-				var childEnd = Long.parseLong(Files.readString(output).trim());
+				var values = Files.readString(output).lines().filter(line -> line.startsWith("allocated=")).toList();
+				assertEquals(1, values.size(), () -> readOutput(output));
+				var childEnd = Long.parseLong(values.get(0).substring("allocated=".length()));
 				assertTrue(childEnd >= 64);
 				var nextEnd = pal.next(32);
 				assertTrue(nextEnd - 32 >= childEnd,
@@ -41,7 +42,7 @@ public class TestPersistentAtomicLongSharedFile {
 				Files.deleteIfExists(output);
 			}
 		} finally {
-			closePal(name);
+			PalTestFiles.closePal(name);
 			Files.deleteIfExists(Path.of(name + ".zeze.pal"));
 			Files.deleteIfExists(dir);
 		}
@@ -77,7 +78,7 @@ public class TestPersistentAtomicLongSharedFile {
 				previousEnd = range[1];
 			}
 		} finally {
-			closePal(name);
+			PalTestFiles.closePal(name);
 			Files.deleteIfExists(Path.of(name + ".zeze.pal"));
 			Files.deleteIfExists(dir);
 		}
@@ -85,7 +86,7 @@ public class TestPersistentAtomicLongSharedFile {
 
 	public static final class Allocator {
 		public static void main(String[] args) {
-			System.out.println(PersistentAtomicLong.getOrAdd(args[0]).next(32));
+			System.out.println("allocated=" + PersistentAtomicLong.getOrAdd(args[0]).next(32));
 		}
 	}
 
@@ -103,18 +104,5 @@ public class TestPersistentAtomicLongSharedFile {
 				org.apache.logging.log4j.LogManager.class})
 			parts.add(Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString());
 		return String.join(File.pathSeparator, parts);
-	}
-
-	@SuppressWarnings("unchecked")
-	private static void closePal(String name) throws Exception {
-		var filesField = PersistentAtomicLong.class.getDeclaredField("allocFiles");
-		filesField.setAccessible(true);
-		var files = (ConcurrentHashMap<String, PersistentAtomicLong.FileWithLock>)filesField.get(null);
-		var file = files.remove(name + ".zeze.pal");
-		if (file != null)
-			file.close();
-		var palsField = PersistentAtomicLong.class.getDeclaredField("pals");
-		palsField.setAccessible(true);
-		((ConcurrentHashMap<String, PersistentAtomicLong>)palsField.get(null)).remove(name);
 	}
 }

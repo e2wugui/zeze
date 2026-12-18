@@ -78,6 +78,11 @@ public class TestGcmDaemonOffScheduler {
 		// TestGcmSyncReleaseGeneration经@ResourceLock(READ_WRITE)串行使用（默认READ不互斥），
 		// 自起自停保持端口独占。
 		gcm = GlobalCacheManagerServer.getInstance();
+		var timer = daemonTimer();
+		var period = DaemonTimer.class.getDeclaredField("periodMs");
+		period.setAccessible(true);
+		Assertions.assertEquals(5000L, period.getLong(timer));
+		timer.setPeriodMs(250);
 		gcm.start(null, PORT, null);
 	}
 
@@ -85,8 +90,13 @@ public class TestGcmDaemonOffScheduler {
 	public static void tearDown() throws Exception {
 		if (clientA != null)
 			clientA.stop();
-		if (gcm != null)
-			gcm.stop();
+		if (gcm != null) {
+			try {
+				gcm.stop();
+			} finally {
+				daemonTimer().setPeriodMs(5000);
+			}
+		}
 	}
 
 	private static ReentrantLock sessionHolder(int serverId) throws Exception {
@@ -106,11 +116,15 @@ public class TestGcmDaemonOffScheduler {
 		setActiveTime.invoke(holder, System.currentTimeMillis() - 10_000_000L);
 	}
 
-	private static boolean scanRunning() throws Exception {
+	private static DaemonTimer daemonTimer() throws Exception {
 		// 结构性红：回退到手抄三件套或内联形态时该字段不存在（NoSuchFieldException）
 		var field = GlobalCacheManagerServer.class.getDeclaredField("achillesHeelDaemonTimer");
 		field.setAccessible(true);
-		return ((DaemonTimer)field.get(gcm)).isBusy();
+		return (DaemonTimer)field.get(gcm);
+	}
+
+	private static boolean scanRunning() throws Exception {
+		return daemonTimer().isBusy();
 	}
 
 	private static long holderSessionId(ReentrantLock holder) throws Exception {
@@ -146,11 +160,11 @@ public class TestGcmDaemonOffScheduler {
 		Assertions.assertNotEquals(0L, holderSessionId(holder), "登录后会话必须绑定socket");
 
 		// 1. 守住真实定时器接线：置为超时会话并占住会话锁，tick驱动的扫描必须到来排队
-		staleSession(holder);
 		holder.lock();
 		try {
+			staleSession(holder);
 			Assertions.assertTrue(waitUntil(holder::hasQueuedThreads, 12_000),
-					"真实tick必须在12s内派发扫描（周期5s）");
+					"真实tick必须在12s内派发扫描");
 			Assertions.assertTrue(scanRunning(), "扫描在飞标志必须置位");
 		} finally {
 			holder.unlock();
@@ -162,11 +176,11 @@ public class TestGcmDaemonOffScheduler {
 
 		// 3. 第二轮仍由真实tick驱动（组件化后tick入口不可外部直调，非阻塞钉板在组件级
 		//    TestDaemonTimer覆盖：守护体线程名命中调度池即红、stop等待在飞一轮）
-		staleSession(holder);
 		holder.lock();
 		try {
+			staleSession(holder);
 			Assertions.assertTrue(waitUntil(holder::hasQueuedThreads, 12_000),
-					"新一轮tick必须在12s内驱动扫描（周期5s）");
+					"新一轮tick必须在12s内驱动扫描");
 			Assertions.assertTrue(scanRunning(), "扫描在飞标志必须置位");
 		} finally {
 			holder.unlock();

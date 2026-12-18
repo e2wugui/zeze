@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Timeout.ThreadMode;
  * 3. 桶执行完毕（polled=true）后再次 cancel/remove 走免锁快路径且幂等安全。
  */
 @Fast
+@harness.ForkedJvm(timeoutSeconds = 30)
 @NullMarked
 @org.junit.jupiter.api.Timeout(value = 15, threadMode = ThreadMode.SAME_THREAD)
 public class TestTimeoutManagerDispatch {
@@ -27,11 +28,17 @@ public class TestTimeoutManagerDispatch {
 		Task.tryInitThreadPool();
 		var bucket = new TimeoutManager.TimeoutSet(0, 8);
 		var directRuns = new AtomicInteger();
+		var secondRuns = new AtomicInteger();
+		var throwingRuns = new AtomicInteger();
+		var criticalRuns = new AtomicInteger();
+		var criticalBefore = Task.getCriticalSystemExecuteCount();
 		var directThread = new AtomicReference<@Nullable Thread>();
-		var criticalThread = new AtomicReference<@Nullable String>();
+		var secondThread = new AtomicReference<@Nullable Thread>();
+		var criticalThread = new AtomicReference<@Nullable Thread>();
 		var criticalDone = new CountDownLatch(1);
 
 		var throwingDirect = Timeout.direct(bucket, () -> {
+			throwingRuns.incrementAndGet();
 			throw new RuntimeException("expected same-bucket direct timeout exception");
 		});
 		var okDirect1 = Timeout.direct(bucket, () -> {
@@ -39,11 +46,12 @@ public class TestTimeoutManagerDispatch {
 			directThread.set(Thread.currentThread());
 		});
 		var okDirect2 = Timeout.direct(bucket, () -> {
-			directRuns.incrementAndGet();
-			directThread.set(Thread.currentThread());
+			secondRuns.incrementAndGet();
+			secondThread.set(Thread.currentThread());
 		});
 		var critical = Timeout.critical(bucket, () -> {
-			criticalThread.set(Thread.currentThread().getName());
+			criticalRuns.incrementAndGet();
+			criticalThread.set(Thread.currentThread());
 			criticalDone.countDown();
 		});
 
@@ -54,12 +62,16 @@ public class TestTimeoutManagerDispatch {
 
 		int peak = bucket.run();
 		Assertions.assertEquals(4, peak, "桶峰值应记录全部 4 条超时");
-		Assertions.assertEquals(2, directRuns.get(), "同桶单条 Direct 异常不得影响同桶其余 Direct 条目");
+		Assertions.assertEquals(1, throwingRuns.get());
+		Assertions.assertEquals(1, secondRuns.get());
+		Assertions.assertSame(Thread.currentThread(), secondThread.get());
+		Assertions.assertEquals(1, directRuns.get(), "同桶单条 Direct 异常不得影响同桶其余 Direct 条目");
 		Assertions.assertSame(Thread.currentThread(), directThread.get(), "Direct 超时应在桶运行线程内联执行");
 		Assertions.assertTrue(criticalDone.await(5, TimeUnit.SECONDS), "同桶 Critical 超时仍须正常派发执行");
 		Assertions.assertNotNull(criticalThread.get());
-		Assertions.assertTrue(criticalThread.get().startsWith("ZezeCriticalPool-"),
-				"Critical 超时应执行在 ZezeCriticalPool，实际=" + criticalThread.get());
+		Assertions.assertNotSame(Thread.currentThread(), criticalThread.get());
+		Assertions.assertEquals(1, criticalRuns.get());
+		Assertions.assertEquals(criticalBefore + 1, Task.getCriticalSystemExecuteCount());
 
 		// 桶已 polled=true，后续重复 cancel 走免锁快路径，必须幂等无异常
 		throwingDirect.cancel();

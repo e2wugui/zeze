@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import Zeze.Application;
@@ -42,14 +43,26 @@ public class TestRollbackActionOnFinalFail {
 		field.set(app, new Checkpoint(app, CheckpointMode.Table, 0));
 	}
 
+	@AfterAll
+	static void close() throws Exception {
+		if (app != null) {
+			app.stop();
+			app = null;
+		}
+	}
+
+	private static long perform(String name, FuncLong body) {
+		return requireNonNull(app).newProcedure(body, "TestRollbackActionOnFinalFail." + name).call();
+	}
+
 	@Test
 	public final void testRollbackActionOnAbort() {
 		var rollbacks = new AtomicInteger();
-		var result = new Procedure(requireNonNull(app), (FuncLong)() -> {
+		var result = perform("Abort", () -> {
 			requireNonNull(Transaction.getCurrent()).runWhileRollback(rollbacks::incrementAndGet);
 			Transaction.getCurrent().throwAbort("force abort after rollback action registered", null);
 			return Procedure.Success; // 不可达：throwAbort 必抛
-		}, "TestRollbackActionOnFinalFail.Abort", null).call();
+		});
 
 		Assertions.assertEquals(Procedure.AbortException, result);
 		// Abort 终局回滚也要触发回调（对齐错误码路径 finalRollback(procedure, true)）
@@ -59,11 +72,11 @@ public class TestRollbackActionOnFinalFail {
 	@Test
 	public final void testRollbackActionOnErrorSavepoint() {
 		var rollbacks = new AtomicInteger();
-		var result = new Procedure(requireNonNull(app), (FuncLong)() -> {
+		var result = perform("ErrorSavepoint", () -> {
 			requireNonNull(Transaction.getCurrent()).runWhileRollback(rollbacks::incrementAndGet);
 			Transaction.getCurrent().begin(); // Begin/End 不配对：错误码路径留下残留 savepoint
 			return 100L;
-		}, "TestRollbackActionOnFinalFail.ErrorSavepoint", null).call();
+		});
 
 		Assertions.assertEquals(Procedure.ErrorSavepoint, result);
 		// 残留 savepoint 中的回调并入事务级 actions 统一触发
@@ -73,13 +86,21 @@ public class TestRollbackActionOnFinalFail {
 	@Test
 	public final void testRollbackActionOnTooManyTry() {
 		var rollbacks = new AtomicInteger();
-		var result = new Procedure(requireNonNull(app), (FuncLong)() -> {
-			requireNonNull(Transaction.getCurrent()).runWhileRollback(rollbacks::incrementAndGet);
+		var attempts = new AtomicInteger();
+		var lastRollback = new AtomicInteger();
+		var result = perform("TooManyTry", () -> {
+			int attempt = attempts.incrementAndGet();
+			requireNonNull(Transaction.getCurrent()).runWhileRollback(() -> {
+				rollbacks.incrementAndGet();
+				lastRollback.set(attempt);
+			});
 			Transaction.getCurrent().throwRedo(0, "force redo");
 			return Procedure.Success; // 不可达：throwRedo 必抛
-		}, "TestRollbackActionOnFinalFail.TooManyTry", null).call();
+		});
 
 		Assertions.assertEquals(Procedure.TooManyTry, result);
+		Assertions.assertTrue(attempts.get() > 1);
+		Assertions.assertEquals(attempts.get(), lastRollback.get());
 		// 每轮重做会重新注册回调（作废轮次的不执行），只有最近一轮的回调在终局回滚时触发一次
 		Assertions.assertEquals(1, rollbacks.get());
 	}
@@ -89,14 +110,14 @@ public class TestRollbackActionOnFinalFail {
 		var rollbacks = new AtomicInteger();
 		var commits = new AtomicInteger();
 		var calls = new AtomicInteger();
-		var result = new Procedure(requireNonNull(app), (FuncLong)() -> {
+		var result = perform("RedoThenSuccess", () -> {
 			calls.incrementAndGet();
 			requireNonNull(Transaction.getCurrent()).runWhileRollback(rollbacks::incrementAndGet);
 			Transaction.getCurrent().runWhileCommit(commits::incrementAndGet);
 			if (calls.get() < 3)
 				Transaction.getCurrent().throwRedo(0, "force redo");
 			return Procedure.Success;
-		}, "TestRollbackActionOnFinalFail.RedoThenSuccess", null).call();
+		});
 
 		Assertions.assertEquals(Procedure.Success, result);
 		Assertions.assertEquals(3, calls.get());

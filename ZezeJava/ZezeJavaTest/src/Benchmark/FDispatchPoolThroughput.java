@@ -39,18 +39,18 @@ public class FDispatchPoolThroughput {
 				for (int i = 0; i < AddCount; ++i) {
 					final long key = i % ConcurrentLevel;
 					tasks.add(TaskSpec.ofProcedure(
-							App.Instance.getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
+							Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
 					if ((i + 1) % Batch == 0) {
 						for (var task : tasks)
-							task.get();
+							Assertions.assertEquals(0L, task.get().longValue());
 						tasks.clear();
 					}
 				}
 				for (var task : tasks)
-					task.get();
+					Assertions.assertEquals(0L, task.get().longValue());
 			});
 			System.out.println(Zeze.Util.ZezeCounter.instance.snapshotAndReset().formattedLog());
-			App.Instance.getZeze().newProcedure(FDispatchPoolThroughput::Check, "check").call();
+			App.Instance.getZeze().newProcedure(FDispatchPoolThroughput::Check, "check").call());
 			removeAll();
 		} finally {
 			//App.Instance.Stop();
@@ -98,7 +98,7 @@ public class FDispatchPoolThroughput {
 	private static void removeAll() throws Exception {
 		for (long key = 0; key < ConcurrentLevel; ++key) {
 			final long rk = key;
-			App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call();
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call());
 		}
 	}
 

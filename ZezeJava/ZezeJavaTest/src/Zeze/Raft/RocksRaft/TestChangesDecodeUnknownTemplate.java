@@ -94,7 +94,7 @@ public class TestChangesDecodeUnknownTemplate {
 
 			var ex = assertThrows(IllegalStateException.class,
 					() -> changes.decode(ByteBuffer.Wrap(bb.CopyIf())));
-			assertTrue(ex.getMessage().contains("unknown table template"), ex.getMessage());
+			assertTrue(ex.getMessage().contains("tVersionSkewNewTable"), ex.getMessage());
 			assertTrue(ex.getMessage().contains(knownTemplate), // 可用模板列表便于排查
 					ex.getMessage());
 		}

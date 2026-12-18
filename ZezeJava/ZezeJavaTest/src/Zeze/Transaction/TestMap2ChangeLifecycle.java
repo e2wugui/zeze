@@ -50,42 +50,51 @@ public class TestMap2ChangeLifecycle {
 		var phase = new AtomicInteger();
 		var observed = new AtomicInteger();
 		try {
+			var active = new java.util.concurrent.atomic.AtomicBoolean();
+			var error = new AtomicReference<Throwable>();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				if (!active.get())
+					return;
+				try {
+					var map = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
+					var sorted = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
+					if (phase.get() == 1) {
+						assertEquals(Set.of(2L, 3L), map.getModified().keySet());
+						assertEquals(Set.of(2, 3), sorted.getModified().keySet());
+						assertTrue(map.getChangedWithKey().isEmpty());
+						assertTrue(sorted.getChangedWithKey().isEmpty());
+					} else if (phase.get() == 2) {
+						assertTrue(map.getModified().isEmpty());
+						assertTrue(sorted.getModified().isEmpty());
+						assertEquals(Set.of(1L), map.getChangedWithKey().keySet());
+						assertEquals(Set.of(1), sorted.getChangedWithKey().keySet());
+					} else {
+						assertEquals(Set.of(1L, 5L, 2L), map.getModified().keySet());
+						assertEquals(Set.of(1, 5, 2), sorted.getModified().keySet());
+						assertNull(map.getModified().get(2L), "removed 键以 null tombstone 表示");
+						assertNull(sorted.getModified().get(2));
+						assertTrue(map.getChangedWithKey().isEmpty(), "modified覆盖的键和陈旧值不得再产生字段增量");
+						assertTrue(sorted.getChangedWithKey().isEmpty());
+					}
+					Map2TestSupport.apply(mapFollower, map);
+					Map2TestSupport.apply(sortedFollower, sorted);
+					var root = (BValue)requireNonNull(record.getValue());
+					assertEquals(root.getMap41().keySet(), mapFollower.keySet());
+					assertEquals(root.getSortedmap2().keySet(), sortedFollower.keySet());
+					root.getMap41().forEach((k, v) -> assertEquals(v.getInt_1(), requireNonNull(mapFollower.get(k)).getInt_1()));
+					root.getSortedmap2().forEach((k, v) -> assertEquals(v.getInt_1(), requireNonNull(sortedFollower.get(k)).getInt_1()));
+					observed.incrementAndGet();
+				} catch (Throwable failure) {
+					error.compareAndSet(null, failure);
+				}
+			});
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var root = table.getOrAdd(1L);
 				root.getMap41().put(1L, bean(5));
 				root.getSortedmap2().put(1, bean(5));
 				return Procedure.Success;
 			}, "seed").call());
-			table.getChangeListenerMap().addListener((key, record) -> {
-				var map = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
-				var sorted = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
-				if (phase.get() == 1) {
-					assertEquals(Set.of(2L, 3L), map.getModified().keySet());
-					assertEquals(Set.of(2, 3), sorted.getModified().keySet());
-					assertTrue(map.getChangedWithKey().isEmpty());
-					assertTrue(sorted.getChangedWithKey().isEmpty());
-				} else if (phase.get() == 2) {
-					assertTrue(map.getModified().isEmpty());
-					assertTrue(sorted.getModified().isEmpty());
-					assertEquals(Set.of(1L), map.getChangedWithKey().keySet());
-					assertEquals(Set.of(1), sorted.getChangedWithKey().keySet());
-				} else {
-					assertEquals(Set.of(1L, 5L, 2L), map.getModified().keySet());
-					assertEquals(Set.of(1, 5, 2), sorted.getModified().keySet());
-					assertNull(map.getModified().get(2L), "removed 键以 null tombstone 表示");
-					assertNull(sorted.getModified().get(2));
-					assertTrue(map.getChangedWithKey().isEmpty(), "modified覆盖的键和陈旧值不得再产生字段增量");
-					assertTrue(sorted.getChangedWithKey().isEmpty());
-				}
-				Map2TestSupport.apply(mapFollower, map);
-				Map2TestSupport.apply(sortedFollower, sorted);
-				var root = (BValue)requireNonNull(record.getValue());
-				assertEquals(root.getMap41().keySet(), mapFollower.keySet());
-				assertEquals(root.getSortedmap2().keySet(), sortedFollower.keySet());
-				root.getMap41().forEach((k, v) -> assertEquals(v.getInt_1(), requireNonNull(mapFollower.get(k)).getInt_1()));
-				root.getSortedmap2().forEach((k, v) -> assertEquals(v.getInt_1(), requireNonNull(sortedFollower.get(k)).getInt_1()));
-				observed.incrementAndGet();
-			});
+			active.set(true);
 
 			phase.set(1);
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
@@ -155,6 +164,8 @@ public class TestMap2ChangeLifecycle {
 				requireNonNull(root.getSortedmap2().get(5)).setInt_1(6);
 				return Procedure.Success;
 			}, "mixed-final-identities").call());
+			if (error.get() != null)
+				throw new AssertionError("change listener failed", error.get());
 			assertEquals(3, observed.get(), "all callback assertions must run to completion");
 		} finally {
 			app.stop();
@@ -167,18 +178,27 @@ public class TestMap2ChangeLifecycle {
 		var table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
 		var observed = new AtomicInteger();
 		try {
+			var active = new java.util.concurrent.atomic.AtomicBoolean();
+			var error = new AtomicReference<Throwable>();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				if (!active.get())
+					return;
+				try {
+					var root = (BValue)requireNonNull(record.getValue());
+					verifyOrders(root, root.getMap41(), requireNonNull(root.getMap41().get(1L)), tflush.VAR_map41);
+					verifyOrders(root, root.getSortedmap2(), requireNonNull(root.getSortedmap2().get(1)), tflush.VAR_sortedmap2);
+					observed.incrementAndGet();
+				} catch (Throwable failure) {
+					error.compareAndSet(null, failure);
+				}
+			});
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var root = table.getOrAdd(1L);
 				root.getMap41().put(1L, bean(5));
 				root.getSortedmap2().put(1, bean(5));
 				return Procedure.Success;
 			}, "seed").call());
-			table.getChangeListenerMap().addListener((key, record) -> {
-				var root = (BValue)requireNonNull(record.getValue());
-				verifyOrders(root, root.getMap41(), requireNonNull(root.getMap41().get(1L)), tflush.VAR_map41);
-				verifyOrders(root, root.getSortedmap2(), requireNonNull(root.getSortedmap2().get(1)), tflush.VAR_sortedmap2);
-				observed.incrementAndGet();
-			});
+			active.set(true);
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var root = table.getOrAdd(1L);
 				requireNonNull(root.getMap41().get(1L)).setInt_1(7);
@@ -187,6 +207,8 @@ public class TestMap2ChangeLifecycle {
 				root.getSortedmap2().put(2, bean(20));
 				return Procedure.Success;
 			}, "mixed").call());
+			if (error.get() != null)
+				throw new AssertionError("change listener failed", error.get());
 			assertEquals(1, observed.get());
 		} finally {
 			app.stop();
@@ -209,6 +231,21 @@ public class TestMap2ChangeLifecycle {
 			var rootLog = changes.getOrCreateLogBean(root);
 			assertSame(canonical, requireNonNull(rootLog.getVariables()).get(variableId));
 			var encoded = encode(canonical).Copy();
+			var input = ByteBuffer.Wrap(encoded);
+			if (variableId == tflush.VAR_map41) {
+				var follower = new PMap2<Long, BSimple>(Long.class, BSimple.class);
+				follower.put(1L, bean(5));
+				follower.applyDelta(input);
+				assertEquals(7, requireNonNull(follower.get(1L)).getInt_1());
+				assertEquals(20, requireNonNull(follower.get(2L)).getInt_1());
+			} else {
+				var follower = new PSortedMap2<Integer, BSimple>(Integer.class, BSimple.class);
+				follower.put(1, bean(5));
+				follower.applyDelta(input);
+				assertEquals(7, requireNonNull(follower.get(1)).getInt_1());
+				assertEquals(20, requireNonNull(follower.get(2)).getInt_1());
+			}
+			assertTrue(input.isEmpty());
 			if (prior != null)
 				assertArrayEquals(prior, encoded, "structure/field visitation order must not lose either half");
 			prior = encoded;
@@ -224,6 +261,43 @@ public class TestMap2ChangeLifecycle {
 		var sortedOld = new AtomicReference<BSimple>();
 		var observed = new AtomicInteger();
 		try {
+			var active = new java.util.concurrent.atomic.AtomicBoolean();
+			var error = new AtomicReference<Throwable>();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				if (!active.get())
+					return;
+				try {
+					assertEquals(Changes.Record.Edit, record.getState());
+					var root = (BValue)requireNonNull(record.getValue(), "even filtered stale edits must retain the source record");
+					var map = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
+					var sorted = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
+					assertTrue(map.getModified().isEmpty());
+					assertTrue(map.getChangedWithKey().isEmpty());
+					assertTrue(sorted.getModified().isEmpty());
+					assertTrue(sorted.getChangedWithKey().isEmpty());
+					assertEquals(9, requireNonNull(root.getMap41().get(1L)).getInt_1());
+					assertEquals(9, requireNonNull(root.getSortedmap2().get(1)).getInt_1());
+					var projected = new AtomicInteger();
+					map.forEachUpsert((k, v) -> projected.incrementAndGet());
+					sorted.forEachUpsert((k, v) -> projected.incrementAndGet());
+					assertEquals(0, projected.get());
+					var follower = new PMap2<Long, BSimple>(Long.class, BSimple.class);
+					var sortedFollower = new PSortedMap2<Integer, BSimple>(Integer.class, BSimple.class);
+					var current = bean(9);
+					var sortedCurrent = bean(9);
+					follower.put(1L, current);
+					sortedFollower.put(1, sortedCurrent);
+					Map2TestSupport.apply(follower, map);
+					Map2TestSupport.apply(sortedFollower, sorted);
+					assertSame(current, follower.get(1L));
+					assertSame(sortedCurrent, sortedFollower.get(1));
+					assertEquals(9, current.getInt_1());
+					assertEquals(9, sortedCurrent.getInt_1());
+					observed.incrementAndGet();
+				} catch (Throwable failure) {
+					error.compareAndSet(null, failure);
+				}
+			});
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var root = table.getOrAdd(1L);
 				old.set(bean(5));
@@ -238,41 +312,15 @@ public class TestMap2ChangeLifecycle {
 				root.getSortedmap2().put(1, bean(9));
 				return Procedure.Success;
 			}, "replace").call());
-			table.getChangeListenerMap().addListener((key, record) -> {
-				assertEquals(Changes.Record.Edit, record.getState());
-				var root = (BValue)requireNonNull(record.getValue(), "even filtered stale edits must retain the source record");
-				var map = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
-				var sorted = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
-				assertTrue(map.getModified().isEmpty());
-				assertTrue(map.getChangedWithKey().isEmpty());
-				assertTrue(sorted.getModified().isEmpty());
-				assertTrue(sorted.getChangedWithKey().isEmpty());
-				assertEquals(9, requireNonNull(root.getMap41().get(1L)).getInt_1());
-				assertEquals(9, requireNonNull(root.getSortedmap2().get(1)).getInt_1());
-				var projected = new AtomicInteger();
-				map.forEachUpsert((k, v) -> projected.incrementAndGet());
-				sorted.forEachUpsert((k, v) -> projected.incrementAndGet());
-				assertEquals(0, projected.get());
-				var follower = new PMap2<Long, BSimple>(Long.class, BSimple.class);
-				var sortedFollower = new PSortedMap2<Integer, BSimple>(Integer.class, BSimple.class);
-				var current = bean(9);
-				var sortedCurrent = bean(9);
-				follower.put(1L, current);
-				sortedFollower.put(1, sortedCurrent);
-				Map2TestSupport.apply(follower, map);
-				Map2TestSupport.apply(sortedFollower, sorted);
-				assertSame(current, follower.get(1L));
-				assertSame(sortedCurrent, sortedFollower.get(1));
-				assertEquals(9, current.getInt_1());
-				assertEquals(9, sortedCurrent.getInt_1());
-				observed.incrementAndGet();
-			});
+			active.set(true);
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				table.getOrAdd(1L); // obtain control of the record to which the retained references belong
 				requireNonNull(old.get()).setInt_1(99);
 				requireNonNull(sortedOld.get()).setInt_1(99);
 				return Procedure.Success;
 			}, "stale-only").call());
+			if (error.get() != null)
+				throw new AssertionError("change listener failed", error.get());
 			assertEquals(1, observed.get(), "filtered source logs still form one valid Edit callback");
 		} finally {
 			app.stop();

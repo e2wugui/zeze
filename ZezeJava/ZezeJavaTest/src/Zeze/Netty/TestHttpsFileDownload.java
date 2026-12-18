@@ -23,6 +23,7 @@ import Zeze.Util.Task;
 import Zeze.Util.TestCert;
 import harness.Fast;
 import io.netty.handler.codec.http.HttpResponseStatus;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,6 +39,7 @@ public class TestHttpsFileDownload {
 	}
 
 	private static @Nullable TlsMaterial tlsMaterial;
+	private static @Nullable Netty netty;
 
 	@BeforeAll
 	static void createCertificate() throws Exception {
@@ -53,6 +55,13 @@ public class TestHttpsFileDownload {
 		var clientContext = SSLContext.getInstance("TLS");
 		clientContext.init(null, trustManager.getTrustManagers(), null);
 		tlsMaterial = new TlsMaterial(privateKey, certificate, clientContext);
+		netty = new Netty(1);
+	}
+
+	@AfterAll
+	static void closeEventLoop() {
+		if (netty != null)
+			netty.close();
 	}
 
 	@Test
@@ -99,7 +108,6 @@ public class TestHttpsFileDownload {
 
 	private static final class DownloadServer implements AutoCloseable {
 		private final byte[] bytes = new byte[192 * 1024 + 37];
-		private final Netty netty = new Netty(1);
 		private final HttpServer server = new HttpServer();
 		private final HttpClient client;
 		private final Path file;
@@ -110,16 +118,21 @@ public class TestHttpsFileDownload {
 			for (int i = 0; i < bytes.length; i++)
 				bytes[i] = (byte)(i * 31 + (i >>> 8));
 			file = Files.write(directory.resolve("download.bin"), bytes);
-			if (tls)
-				server.setSsl(material.privateKey(), null, material.certificate());
-			server.addHandler("/file", 0, TransactionLevel.None, DispatchMode.Direct, x -> x.sendFile(file.toFile()));
-			server.addHandler("/control", 0, TransactionLevel.None, DispatchMode.Direct,
-					x -> x.sendPlainText(HttpResponseStatus.OK, new byte[]{1, 2, 3}));
-			var channel = server.start(netty, "127.0.0.1", 0).sync().channel();
-			address = (tls ? "https" : "http") + "://localhost:"
-					+ ((InetSocketAddress)channel.localAddress()).getPort();
-			client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-					.sslContext(material.clientContext()).connectTimeout(Duration.ofSeconds(5)).build();
+			try {
+				if (tls)
+					server.setSsl(material.privateKey(), null, material.certificate());
+				server.addHandler("/file", 0, TransactionLevel.None, DispatchMode.Direct, x -> x.sendFile(file.toFile()));
+				server.addHandler("/control", 0, TransactionLevel.None, DispatchMode.Direct,
+						x -> x.sendPlainText(HttpResponseStatus.OK, new byte[]{1, 2, 3}));
+				var channel = server.start(Objects.requireNonNull(netty), "127.0.0.1", 0).sync().channel();
+				address = (tls ? "https" : "http") + "://localhost:"
+						+ ((InetSocketAddress)channel.localAddress()).getPort();
+				client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+						.sslContext(material.clientContext()).connectTimeout(Duration.ofSeconds(5)).build();
+			} catch (Exception | Error e) {
+				server.close();
+				throw e;
+			}
 		}
 
 		HttpResponse<byte[]> request(String path, String method, @Nullable String range) throws Exception {
@@ -133,9 +146,11 @@ public class TestHttpsFileDownload {
 
 		@Override
 		public void close() throws Exception {
-			client.shutdownNow();
-			server.close();
-			netty.close();
+			try {
+				client.shutdownNow();
+			} finally {
+				server.close();
+			}
 			Files.delete(file); // Temporary-file cleanup only; Windows shared-delete does not prove handle closure.
 		}
 	}

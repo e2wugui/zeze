@@ -62,11 +62,13 @@ public class TestBloomFilterZeroCapacity {
 
 			@Override
 			public void setBit(long index) {
+				assertTrue(index >= 0 && index < capacity, "bit index: " + index);
 				bits[(int)(index >>> 6)] |= 1L << (index & 63);
 			}
 
 			@Override
 			public boolean getBit(long index) {
+				assertTrue(index >= 0 && index < capacity, "bit index: " + index);
 				return (bits[(int)(index >>> 6)] & (1L << (index & 63))) != 0;
 			}
 		};

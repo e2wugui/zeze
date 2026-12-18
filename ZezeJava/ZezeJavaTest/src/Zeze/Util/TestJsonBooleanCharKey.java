@@ -59,13 +59,20 @@ public class TestJsonBooleanCharKey {
 		assertThrows(NumberFormatException.class, () -> JsonReader.parseCharKey(jr2, '"'));
 	}
 
+	static class CharacterKeys {
+		public TreeMap<Character, Integer> values = new TreeMap<>();
+	}
+
 	@Test
-	public void testCharacterMapRoundtripViaTreeMapApi() {
+	public void testCharacterMapRoundtripViaTreeMapApi() throws ReflectiveOperationException {
 		// 写侧：Character 键输出码点数值（紧凑模式）——'A' 输出 65 而非字形 "A"
 		var map = new TreeMap<Character, Integer>();
 		map.put('A', 1);
 		map.put('5', 2);
 		var json = Zeze.Util.Json.toCompactString(map);
 		assertEquals("{\"53\":2,\"65\":1}", json); // '5'=0x35=53, 'A'=0x41=65（TreeMap自然序）
+		var parsed = new CharacterKeys();
+		new JsonReader().buf("{values:" + json + "}").parse(parsed);
+		assertEquals(map, parsed.values);
 	}
 }

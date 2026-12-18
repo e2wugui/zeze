@@ -12,10 +12,7 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import harness.Fast;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import static org.junit.jupiter.api.Assertions.*;
@@ -125,59 +122,69 @@ public class TestFewModifyBulkBoundaries {
 
 		// 并发 add/removeLast 仅抛 NoSuchElementException，不抛 IndexOutOfBoundsException
 		var concurrentList = new FewModifyList<Integer>();
-		var stop = new AtomicBoolean(false);
-		var unexpected = new AtomicReference<@Nullable Throwable>();
+		var firstAdd = new java.util.concurrent.CountDownLatch(1);
+		var firstRemoval = new java.util.concurrent.CountDownLatch(1);
 		try (var pool = Executors.newFixedThreadPool(2)) {
 			var writer = pool.submit(() -> {
-				for (int i = 0; i < 4000 && !stop.get(); i++)
+				concurrentList.add(0);
+				firstAdd.countDown();
+				assertTrue(firstRemoval.await(5, TimeUnit.SECONDS));
+				for (int i = 1; i < 4000; i++)
 					concurrentList.add(i);
-				stop.set(true);
+				return null;
 			});
 			var remover = pool.submit(() -> {
-				while (!stop.get()) {
+				assertTrue(firstAdd.await(5, TimeUnit.SECONDS));
+				assertEquals(0, concurrentList.removeLast());
+				firstRemoval.countDown();
+				int removed = 1;
+				for (int i = 1; i < 4000; i++) {
 					try {
 						concurrentList.removeLast();
+						removed++;
 					} catch (NoSuchElementException ignored) {
-						// empty race is valid
-					} catch (Throwable t) {
-						unexpected.compareAndSet(null, t);
-						stop.set(true);
+						// Empty race is valid.
 					}
 				}
+				return removed;
 			});
 			writer.get(5, TimeUnit.SECONDS);
-			remover.get(5, TimeUnit.SECONDS);
+			assertEquals(4000, remover.get(5, TimeUnit.SECONDS) + concurrentList.size());
 		}
-		assertNull(unexpected.get(), () -> "unexpected exception: " + unexpected.get());
 	}
 
 	@Test
 	public void mapGetOrDefaultReadsSingleConsistentSnapshotUnderConcurrentPut() throws Exception {
 		for (Map<String, String> map : List.<Map<String, String>>of(
 				new FewModifyMap<>(), new FewModifySortedMap<>())) {
-			var stop = new AtomicBoolean(false);
-			var torn = new AtomicReference<@Nullable String>();
+			var inserted = new java.util.concurrent.CountDownLatch(1);
+			var observed = new java.util.concurrent.CountDownLatch(1);
 			try (var pool = Executors.newFixedThreadPool(2)) {
 				var writer = pool.submit(() -> {
-					for (int i = 0; i < 5000 && !stop.get(); i++) {
+					map.put("k", "val");
+					inserted.countDown();
+					assertTrue(observed.await(5, TimeUnit.SECONDS));
+					map.remove("k");
+					for (int i = 1; i < 5000; i++) {
 						map.put("k", "val");
 						map.remove("k");
 					}
-					stop.set(true);
+					return null;
 				});
 				var reader = pool.submit(() -> {
-					while (!stop.get()) {
+					assertTrue(inserted.await(5, TimeUnit.SECONDS));
+					assertEquals("val", map.getOrDefault("k", "default"));
+					observed.countDown();
+					for (int i = 0; i < 5000; i++) {
 						String v = map.getOrDefault("k", "default");
-						if (!"val".equals(v) && !"default".equals(v)) {
-							torn.compareAndSet(null, String.valueOf(v));
-							stop.set(true);
-						}
+						assertTrue("val".equals(v) || "default".equals(v), "torn value: " + v);
 					}
+					return null;
 				});
-				writer.get(5, TimeUnit.SECONDS);
 				reader.get(5, TimeUnit.SECONDS);
+				writer.get(5, TimeUnit.SECONDS);
+				assertEquals("default", map.getOrDefault("k", "default"));
 			}
-			assertNull(torn.get(), () -> "getOrDefault observed torn value: " + torn.get());
 		}
 	}
 }

@@ -12,33 +12,50 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 
-@SuppressWarnings("CallToPrintStackTrace")
 @Fast
 public class TestPersistentAtomicLong {
+	private final ArrayList<String> names = new ArrayList<>();
+
+	private String newName() throws Exception {
+		// PAL 会替换冒号，Windows 盘符不能出现在计数器名称中。
+		var name = Files.createTempDirectory(Path.of("."), "pal-").resolve("counter").toString();
+		names.add(name);
+		return name;
+	}
+
+	@AfterEach
+	public void releaseFiles() throws Exception {
+		for (var name : names) {
+			PalTestFiles.closePal(name);
+			Files.deleteIfExists(Path.of(name + ".zeze.pal"));
+			Files.deleteIfExists(Path.of(name).getParent());
+		}
+	}
+
 	@Test
-	public void testConcurrent() {
+	public void testConcurrent() throws Exception {
 		Task.tryInitThreadPool();
 
-		var p1 = PersistentAtomicLong.getOrAdd("TestPersistentAtomicLong");
-		var p2 = PersistentAtomicLong.getOrAdd("TestPersistentAtomicLong");
+		var name = newName();
+		var p1 = PersistentAtomicLong.getOrAdd(name);
+		var p2 = PersistentAtomicLong.getOrAdd(name);
 		var jobs = new ArrayList<Future<?>>();
-		jobs.add(TaskSpec.ofAction(() -> Alloc(p1)).name("Alloc1").submitNow());
-		jobs.add(TaskSpec.ofAction(() -> Alloc(p2)).name("Alloc2").submitNow());
-		Task.waitAll(jobs);
+		jobs.add(TaskSpec.ofAction(() -> allocate(p1)).name("Alloc1").submitNow());
+		jobs.add(TaskSpec.ofAction(() -> allocate(p2)).name("Alloc2").submitNow());
+		for (var job : jobs)
+			job.get(10, TimeUnit.SECONDS);
+		Assertions.assertEquals(2000, allocs.size());
 	}
 
 	final ConcurrentHashMap<Long, Long> allocs = new ConcurrentHashMap<>();
 
-	private void Alloc(PersistentAtomicLong p) {
-		try {
-			for (int i = 0; i < 1000; ++i) {
-				var n = p.next();
-				Assertions.assertNull(allocs.put(n, n));
-			}
-		} catch (Exception ex) {
-			ex.printStackTrace();
-			Assertions.fail();
+	private void allocate(PersistentAtomicLong counter) {
+		for (int i = 0; i < 1000; ++i) {
+			var n = counter.next();
+			Assertions.assertNull(allocs.put(n, n), "duplicate id=" + n);
 		}
 	}
 
@@ -46,7 +63,7 @@ public class TestPersistentAtomicLong {
 	public void testNextCountNotExceedAllocatedEnd() throws Exception {
 		Task.tryInitThreadPool();
 
-		var name = "TestPersistentAtomicLong.BatchBudget";
+		var name = newName();
 		var path = Path.of(name + ".zeze.pal");
 		Files.writeString(path, "100");
 		var pal = PersistentAtomicLong.getOrAdd(name);
@@ -63,9 +80,8 @@ public class TestPersistentAtomicLong {
 
 	@Test
 	public void testOldFormatMigrateToFixedWidth() throws Exception {
-		var name = "TestPersistentAtomicLong.OldFmt";
+		var name = newName();
 		var path = Path.of(name + ".zeze.pal");
-		Files.deleteIfExists(path);
 		Files.writeString(path, "12345"); // 旧格式：变长数字，无补齐
 
 		var pal = PersistentAtomicLong.getOrAdd(name);
@@ -92,16 +108,13 @@ public class TestPersistentAtomicLong {
 		Assertions.assertEquals(0, watermarkOf(""));
 	}
 
-	private static int readSeq = 0;
-
 	/**
 	 * 写入给定文件内容，构造PAL读一次，返回解析出的水位（watermark+1 == first next()）。
 	 * 模拟重启后各种磁盘状态下的读取语义。
 	 */
 	private long watermarkOf(String content) throws Exception {
-		var name = "TestPersistentAtomicLong.R" + readSeq++;
+		var name = newName();
 		var path = Path.of(name + ".zeze.pal");
-		Files.deleteIfExists(path);
 		Files.writeString(path, content);
 		return PersistentAtomicLong.getOrAdd(name).next() - 1;
 	}

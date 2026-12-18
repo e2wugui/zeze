@@ -13,7 +13,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -56,19 +58,28 @@ public class TestProducerCtorFailRebuildsSameApplication {
 		app.stop();
 	}
 
+	// 计数仅用于诊断，多实例合法，单凭下次构造成功无法证明计数已经归还。
+	private static int liveInstances() throws ReflectiveOperationException {
+		var field = Producer.class.getDeclaredField("liveInstances");
+		field.setAccessible(true);
+		return ((java.util.concurrent.atomic.AtomicInteger)field.get(null)).get();
+	}
+
 	/** 注册后失败（copyRoutingIdentity首字段抛出）必须反注册tSent：同app重建不得撞
 	 * duplicate table（修复前：只归还计数，表注册泄漏，重建永久阻断）。 */
 	@Test
-	public void ctorFailAfterRegisterRollsBackForRebuild() {
+	public void ctorFailAfterRegisterRollsBackForRebuild() throws Exception {
+		int before = liveInstances();
+		var failure = new RuntimeException("injected ctor failure after register");
 		// 注入点：copyRoutingIdentity在RegisterZezeTables之后调用，且首个读取就是getNamesrvAddr。
 		var boom = new ClientConfig() {
 			@Override
 			public String getNamesrvAddr() {
-				throw new RuntimeException("injected ctor failure after register");
+				throw failure;
 			}
 		};
-		assertThrows(RuntimeException.class, () -> new Producer(app, "testCtorRollback", boom),
-				"注入的构造失败必须原样传播");
+		assertSame(failure, assertThrows(RuntimeException.class, () -> new Producer(app, "testCtorRollback", boom)));
+		assertEquals(before, liveInstances());
 		var p = assertDoesNotThrow(() -> new Producer(app, "testCtorRollback", new ClientConfig()),
 				"构造失败必须反注册tSent（与计数归还对称的生命周期配对），同app重建不得撞duplicate table");
 		p.stop();
@@ -81,17 +92,21 @@ public class TestProducerCtorFailRebuildsSameApplication {
 	/** 对照（防矫枉过正）：失败点在RegisterZezeTables自身（duplicate table，注册未发生）时，
 	 * 失败构造的回滚不得摘掉注册者的活表——否则在线Producer的tSent被静默移出注册表。 */
 	@Test
-	public void ctorFailAtRegisterKeepsExistingTable() {
+	public void ctorFailAtRegisterKeepsExistingTable() throws Exception {
+		int before = liveInstances();
 		var p1 = new Producer(app, "testCtorFailAtReg", new ClientConfig());
 		try {
-			assertThrows(IllegalStateException.class,
+			var ex = assertThrows(IllegalStateException.class,
 					() -> new Producer(app, "testCtorFailAtReg", new ClientConfig()),
 					"在线实例的表仍注册中，第二次构造应在RegisterZezeTables处失败");
-			assertNotNull(app.getTable(p1._tSent.getId()),
+			assertTrue(ex.getMessage().contains("duplicate table"), ex::getMessage);
+			assertEquals(before + 1, liveInstances());
+			assertSame(p1._tSent, app.getTable(p1._tSent.getId()),
 					"注册未发生的失败构造不得反注册在线实例的tSent（removeTable按id/name删）");
 		} finally {
 			p1.stop();
 		}
+		assertEquals(before, liveInstances());
 		var p3 = Assertions.assertDoesNotThrow(() -> new Producer(app, "testCtorFailAtReg", new ClientConfig()),
 				"失败释放计数后重建可行（既有契约不回归）");
 		p3.stop();

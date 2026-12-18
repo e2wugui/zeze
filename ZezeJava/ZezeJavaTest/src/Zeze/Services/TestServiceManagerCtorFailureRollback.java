@@ -6,13 +6,11 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 
-import Zeze.Config;
 import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 构造失败必须逆序清理全部已创建资源：UDP端口被占（TCP同号端口空闲）时，
@@ -43,57 +41,28 @@ public class TestServiceManagerCtorFailureRollback {
 	}
 
 	@Test
-	public void udpConflictConstructorFailureReleasesTcpAndDb() throws Exception {
+	public void udpConflictConstructorFailureReleasesTcpAndDb(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
 		Task.tryInitThreadPool();
 		var loop = InetAddress.getLoopbackAddress();
-		// autokeys参数是相对dbHome(默认".")的子目录名，必须用相对路径
-		var dbDir = new java.io.File("sm_ctor_rollback_test_db");
 		try (var udp = new DatagramSocket(new InetSocketAddress(loop, probeConflictPort(loop)))) {
-			int port = udp.getLocalPort();
-
-			Throwable failure = null;
-			try {
-				new ServiceManagerServer(loop, port, new Config(), dbDir.getPath());
-			} catch (Throwable e) {
-				failure = e;
-			}
-			assertTrue(failure instanceof BindException,
-					"UDP被占时构造必须以BindException失败（实际: " + failure + "）");
-
-			// 构造失败后TCP同号端口必须可绑定（修复前遗留监听）
+			var port = udp.getLocalPort();
+			assertUdpConflict(loop, port, dir);
 			try (var check = new ServerSocket()) {
 				check.bind(new InetSocketAddress(loop, port));
-			} catch (BindException e) {
-				Assertions.fail("构造失败不得遗留TCP监听");
 			}
-
-			// DB目录锁必须已释放：同目录二次构造应再次失败在UDP bind——
-			// 若第一失败遗留目录锁，第二次会在RocksDatabase构造处抛锁占用而非BindException。
-			// 取口同走 probeConflictPort（2026-10-13b r3 三现立案：此处残留裸 DatagramSocket(0)，
-			// OS派发口落临时端口带时TCP侧被出站连接狙死，二次失败错位成IllegalStateException，
-			// 与首次修复同机制——修时序族/取口族要扫同测试全部姊妹调用点，又一例）。
-			Throwable secondFailure = null;
-			try (var udp2 = new DatagramSocket(new InetSocketAddress(loop, probeConflictPort(loop)))) {
-				try {
-					new ServiceManagerServer(loop, udp2.getLocalPort(), new Config(), dbDir.getPath());
-				} catch (Throwable e) {
-					secondFailure = e;
-				}
+			// 同目录第二次仍应失败在 UDP 绑定；若库锁未释放，将提前失败。
+			try (var other = new DatagramSocket(new InetSocketAddress(loop, probeConflictPort(loop)))) {
+				assertUdpConflict(loop, other.getLocalPort(), dir);
 			}
-			assertTrue(secondFailure instanceof BindException,
-					"DB目录锁不得由失败对象遗留（第二次失败必须是UDP BindException而非目录锁占用，实际: "
-							+ secondFailure + "）");
-		} finally {
-			deleteRecursively(dbDir);
 		}
 	}
 
-	private static void deleteRecursively(java.io.File dir) {
-		var files = dir.listFiles();
-		if (files != null)
-			for (var f : files)
-				deleteRecursively(f);
-		//noinspection ResultOfMethodCallIgnored
-		dir.delete();
+	private static void assertUdpConflict(InetAddress loop, int port, java.nio.file.Path dir) throws Exception {
+		var config = SmTestConfig.withDbHome(dir);
+		Assertions.assertThrows(BindException.class, () -> {
+			try (var unexpected = new ServiceManagerServer(loop, port, config)) {
+				Assertions.fail("UDP 端口已占用，构造意外成功");
+			}
+		});
 	}
 }

@@ -62,6 +62,10 @@ public class TestRecordDirtyRef {
 		Assertions.assertTrue(r.getDirty());
 		Assertions.assertSame(bean, r.getDirtyValue()); // 脏值快照=置脏时softValue的强引用
 
+		var replacement = new EmptyBean();
+		r.setSoftValue(replacement);
+		Assertions.assertSame(replacement, r.getSoftValue());
+		Assertions.assertSame(bean, r.getDirtyValue(), "softValue 替换不得改写脏值快照");
 		r.setDirty(false); // 清脏：单次volatile写null
 		Assertions.assertFalse(r.getDirty());
 		Assertions.assertNull(r.getDirtyValue());

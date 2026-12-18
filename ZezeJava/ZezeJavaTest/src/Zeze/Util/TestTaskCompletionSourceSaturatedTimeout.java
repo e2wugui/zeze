@@ -30,19 +30,26 @@ public class TestTaskCompletionSourceSaturatedTimeout {
 	 */
 	@Test
 	@Timeout(10)
-	public void testSaturatedTimeoutWaitsForResult() throws InterruptedException {
+	public void testSaturatedTimeoutWaitsForResult() throws Exception {
 		var tcs = new TaskCompletionSource<String>();
-		var setter = new Thread(() -> {
-			try {
-				Thread.sleep(200);
-			} catch (InterruptedException ignored) {
-			}
-			tcs.setResult("ok");
+		var result = new java.util.concurrent.FutureTask<>(() -> {
+			LockSupport.unpark(Thread.currentThread());
+			return tcs.get(Long.MAX_VALUE - 1_000_000L, TimeUnit.NANOSECONDS);
 		});
-		setter.start();
-		LockSupport.unpark(Thread.currentThread()); // 制造陈旧许可
-		assertEquals("ok", tcs.get(Long.MAX_VALUE - 1_000_000L, TimeUnit.NANOSECONDS));
-		setter.join();
+		var waiter = Thread.ofPlatform().daemon().start(result);
+		try {
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (waiter.getState() != Thread.State.TIMED_WAITING && !result.isDone() && System.nanoTime() < deadline)
+				LockSupport.parkNanos(100_000);
+			assertEquals(Thread.State.TIMED_WAITING, waiter.getState());
+			LockSupport.unpark(waiter);
+			tcs.setResult("ok");
+			assertEquals("ok", result.get(3, TimeUnit.SECONDS));
+		} finally {
+			result.cancel(true);
+			waiter.join(1000);
+			org.junit.jupiter.api.Assertions.assertFalse(waiter.isAlive());
+		}
 	}
 
 	/** 已完成的结果在饱和超时下立即返回（不进 park 路径也不受影响）。 */

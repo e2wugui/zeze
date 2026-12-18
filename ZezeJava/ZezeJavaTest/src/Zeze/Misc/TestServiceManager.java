@@ -1,91 +1,98 @@
 package Zeze.Misc;
 
 import static java.util.Objects.requireNonNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.jspecify.annotations.Nullable;
-
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import Zeze.Net.Binary;
+import Zeze.Services.ServiceManager.AbstractAgent;
 import Zeze.Services.ServiceManager.BServerLoad;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Services.ServiceManager.BServiceInfos;
 import Zeze.Services.ServiceManager.BSubscribeInfo;
-import Zeze.Util.TaskCompletionSource;
+import Zeze.Util.Action1;
 import demo.App;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
+import harness.Fast;
 import org.junit.jupiter.api.Test;
 
 public class TestServiceManager {
+	@Fast
 	@Test
 	public void testServiceInfos() {
 		var infos = new BServiceInfos();
-		infos.insert(new BServiceInfo("TestBase", "1", 0));
-		infos.insert(new BServiceInfo("TestBase", "3", 0));
-		infos.insert(new BServiceInfo("TestBase", "2", 0));
-		var it = infos.getSortedIdentities().iterator();
-		Assertions.assertTrue(it.hasNext());
-		Assertions.assertEquals("1", it.next().getServiceIdentity());
-		Assertions.assertTrue(it.hasNext());
-		Assertions.assertEquals("2", it.next().getServiceIdentity());
-		Assertions.assertTrue(it.hasNext());
-		Assertions.assertEquals("3", it.next().getServiceIdentity());
-		Assertions.assertFalse(it.hasNext());
+		for (var id : List.of("1", "3", "10", "2"))
+			infos.insert(new BServiceInfo("TestBase", id, 0));
+		assertEquals(List.of("1", "2", "3", "10"),
+				infos.getSortedIdentities().stream().map(BServiceInfo::getServiceIdentity).toList());
 	}
-
-	@BeforeEach
-	public void before() throws Exception {
-		App.Instance.Start();
-	}
-
-	@AfterEach
-	public void after() throws Exception {
-		//App.Instance.Stop();
-	}
-
-	@Nullable TaskCompletionSource<Integer> future;
 
 	@Test
-	public void test1() {
-		if (null == requireNonNull(App.Instance.Zeze).getServiceManager())
-			return; // disable
-
-		var serviceName = "TestServiceManager";
-		future = new TaskCompletionSource<>();
-
-		var agent = App.Instance.Zeze.getServiceManager();
-		agent.registerService(new BServiceInfo(serviceName, "1", 0, "127.0.0.1", 1234));
-		agent.setOnChanged((state) -> {
-			System.out.println("OnChanged 1:" + state);
-			requireNonNull(this.future).setResult(0);
+	@SuppressWarnings("unchecked")
+	public void loadAndRegistrationNotificationsAreDistinct() throws Exception {
+		App.Instance.Start();
+		var agent = requireNonNull(requireNonNull(App.Instance.Zeze).getServiceManager());
+		var name = "TestServiceManager_" + UUID.randomUUID();
+		var first = new BServiceInfo(name, "1", 0, "127.0.0.1", 1234);
+		var second = new BServiceInfo(name, "2");
+		var third = new BServiceInfo(name, "3");
+		var previous = agent.getOnChanged();
+		// 共享 App 无负载回调 getter，必须恢复原处理器。
+		var field = AbstractAgent.class.getDeclaredField("onSetServerLoad");
+		field.setAccessible(true);
+		var previousLoad = (Action1<BServerLoad>)field.get(agent);
+		var loaded = new CompletableFuture<BServerLoad>();
+		var addedSecond = new CompletableFuture<String>();
+		var addedThird = new CompletableFuture<String>();
+		var token = new Binary(name);
+		agent.setOnChanged(edit -> {
+			for (var info : edit.getAdd()) {
+				if (name.equals(info.getServiceName())) {
+					var id = info.getServiceIdentity();
+					if ("2".equals(id))
+						addedSecond.complete(id);
+					if ("3".equals(id))
+						addedThird.complete(id);
+				}
+			}
 		});
-		agent.setOnSetServerLoad((load) -> {
-			System.out.println("OnSetLoad " + load);
-			requireNonNull(this.future).setResult(0);
+		agent.setOnSetServerLoad(load -> {
+			if (token.equals(load.param))
+				loaded.complete(load);
 		});
-		agent.subscribeService(new BSubscribeInfo(serviceName));
-		var load = new BServerLoad();
-		load.ip = "127.0.0.1";
-		load.port = 1234;
-		System.out.println("WaitOnSetLoad");
-		agent.setServerLoad(load);
-		future.await();
-
-		System.out.println("RegisterService 2");
-		future = new TaskCompletionSource<>();
-		System.out.println("WaitOnChanged 2");
-		agent.registerService(new BServiceInfo(serviceName, "2"));
-		future.await();
-
-		var state = agent.getSubscribeStates().get(serviceName);
-		Object anyState = this;
-		state.setIdentityLocalState("1", anyState);
-		state.setIdentityLocalState("2", anyState);
-		state.setIdentityLocalState("3", anyState);
-
-		System.out.println("RegisterService 3");
-		future = new TaskCompletionSource<>();
-		System.out.println("WaitOnChanged 3");
-		agent.registerService(new BServiceInfo(serviceName, "3"));
-		future.await();
+		try {
+			agent.registerService(first);
+			var state = agent.subscribeService(new BSubscribeInfo(name));
+			var load = new BServerLoad();
+			load.ip = "127.0.0.1";
+			load.port = 1234;
+			load.param = token;
+			assertTrue(agent.setServerLoad(load));
+			var received = loaded.get(10, TimeUnit.SECONDS);
+			assertEquals("127.0.0.1", received.ip);
+			assertEquals(1234, received.port);
+			agent.registerService(second);
+			assertEquals("2", addedSecond.get(10, TimeUnit.SECONDS));
+			for (var id : List.of("1", "2", "3"))
+				state.setIdentityLocalState(id, this);
+			agent.registerService(third);
+			assertEquals("3", addedThird.get(10, TimeUnit.SECONDS));
+			for (var id : List.of("1", "2", "3"))
+				assertSame(this, state.getLocalStates().get(id), id);
+		} finally {
+			agent.setOnChanged(previous);
+			agent.setOnSetServerLoad(previousLoad);
+			try {
+				agent.unSubscribeService(name);
+			} finally {
+				agent.unRegisterService(third);
+				agent.unRegisterService(second);
+				agent.unRegisterService(first);
+			}
+		}
 	}
 }

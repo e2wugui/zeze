@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.NavigableMap;
+import java.util.concurrent.TimeUnit;
 
 @NullMarked
 public class TestSafeBatch {
@@ -24,8 +25,13 @@ public class TestSafeBatch {
 
 	@Test
 	public void testSafeBatch() throws Exception {
-		App.getInstance().getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_Module1).getTable5();
+		walkedTableKeys.clear();
+		walkedListValues.clear();
+		walkedSortedMapKeys.clear();
+		var table = requireNonNull(App.getInstance().demo_Module1).getTable5();
+		var zeze = App.getInstance().getZeze();
+		var batch = zeze.getSafeBatch();
+		Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
 			var value1 = table.getOrAdd(1L);
 			value1.setS(1);
 
@@ -42,33 +48,30 @@ public class TestSafeBatch {
 			table.getOrAdd(2L).setS(2);
 			table.getOrAdd(3L).setS(3);
 			return 0;
-		}, "initSafeBatchData").call();
+		}, "initSafeBatchData").call(), "initSafeBatchData");
+		zeze.checkpointRun(); // walk 需要保存数据。
 
-		App.getInstance().getZeze().checkpointRun(); // walk 需要保存数据。
-
-		App.getInstance().getZeze().newProcedure(() -> {
-			App.getInstance().getZeze().getSafeBatch().startWalkTable(
-				requireNonNull(App.getInstance().demo_Module1).getTable5(),
-				(safeBatch, key, value) -> {
+		var jobs = new @Nullable String[3];
+		try {
+			Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+				jobs[0] = batch.startWalkTable(table, (safeBatch, key, value) -> {
 					walkedTableKeys.add(key);
-					System.out.println("SafeBatch: " + key + ", " + value.getS());
 					return 0;
 				}, 1000, 1);
-			return 0;
-		}, "startWalkTable").call();
-
-		App.getInstance().getZeze().newProcedure(() -> {
-			App.getInstance().getZeze().getSafeBatch().startWalkList(
-				requireNonNull(App.getInstance().demo_Module1).getTable5(), 1L, new WalkList(), 1000, 1);
-			return 0;
-		}, "startWalkList").call();
-
-
-		App.getInstance().getZeze().newProcedure(() -> {
-			App.getInstance().getZeze().getSafeBatch().startWalkSortedMap(
-				requireNonNull(App.getInstance().demo_Module1).getTable5(), 1L, new WalkSortedMap(), 1000, 1);
-			return 0;
-		}, "startWalkSortedMap").call();
+				return 0;
+			}, "startWalkTable").call(), "startWalkTable");
+			Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+				jobs[1] = batch.startWalkList(table, 1L, new WalkList(), 1000, 1);
+				return 0;
+			}, "startWalkList").call(), "startWalkList");
+			Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+				jobs[2] = batch.startWalkSortedMap(table, 1L, new WalkSortedMap(), 1000, 1);
+				return 0;
+			}, "startWalkSortedMap").call(), "startWalkSortedMap");
+			awaitCompletion(jobs, 15);
+		} finally {
+			stopRemaining(batch, jobs);
+		}
 
 		// 原先裸sleep+打印零断言（2026-09-20审核）：三个walk必须真实走完并覆盖全部数据。
 		// 2026-09-21修订：SafeBatch是at-least-once——runJob跑在可冲突重试的存储过程内
@@ -77,24 +80,9 @@ public class TestSafeBatch {
 		// 故断言覆盖语义：每个key至少访问一次、且不出现未知key（后者守cursor越界）。
 		var expectedTableKeys = java.util.Set.of(1L, 2L, 3L);
 		var expectedElements = java.util.Set.of(1, 2, 3);
-		long deadline = System.currentTimeMillis() + 15_000;
-		while (!(walkedTableKeys.containsAll(expectedTableKeys)
-				&& walkedListValues.containsAll(expectedElements)
-				&& walkedSortedMapKeys.containsAll(expectedElements))
-				&& System.currentTimeMillis() < deadline)
-			Thread.sleep(50);
-		Assertions.assertTrue(walkedTableKeys.containsAll(expectedTableKeys),
-				"walkTable必须遍历全部3行, 实际: " + walkedTableKeys);
-		Assertions.assertTrue(expectedTableKeys.containsAll(walkedTableKeys),
-				"walkTable不得遍历未知key, 实际: " + walkedTableKeys);
-		Assertions.assertTrue(walkedListValues.containsAll(expectedElements),
-				"walkList必须遍历全部3元素, 实际: " + walkedListValues);
-		Assertions.assertTrue(expectedElements.containsAll(walkedListValues),
-				"walkList不得遍历未知元素, 实际: " + walkedListValues);
-		Assertions.assertTrue(walkedSortedMapKeys.containsAll(expectedElements),
-				"walkSortedMap必须遍历全部3条目, 实际: " + walkedSortedMapKeys);
-		Assertions.assertTrue(expectedElements.containsAll(walkedSortedMapKeys),
-				"walkSortedMap不得遍历未知key, 实际: " + walkedSortedMapKeys);
+		Assertions.assertEquals(expectedTableKeys, walkedTableKeys, "walkTable");
+		Assertions.assertEquals(expectedElements, walkedListValues, "walkList");
+		Assertions.assertEquals(expectedElements, walkedSortedMapKeys, "walkSortedMap");
 	}
 
 	private static final java.util.Set<Long> walkedTableKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -110,40 +98,56 @@ public class TestSafeBatch {
 		var table = requireNonNull(App.getInstance().demo_Module1).getTable5();
 		var safeBatch = App.getInstance().getZeze().getSafeBatch();
 
-		var jobIdList = new String[1];
-		var jobIdMap = new String[1];
-		App.getInstance().getZeze().newProcedure(() -> {
-			// 记录 99 不存在：WalkList/WalkSortedMap 的 get*OutTransaction 均返回 null
-			jobIdList[0] = safeBatch.startWalkList(table, 99L, new WalkList(), 200, 1);
-			jobIdMap[0] = safeBatch.startWalkSortedMap(table, 99L, new WalkSortedMap(), 200, 1);
-			return 0;
-		}, "startMissingRecordBatches").call();
-
-		var deadline = System.currentTimeMillis() + 10_000;
-		while (null != queryBatch(jobIdList[0]) || null != queryBatch(jobIdMap[0])) {
-			if (System.currentTimeMillis() > deadline)
-				Assertions.fail("missing-record batch not stopped (zombie): listDone="
-						+ (null == queryBatch(jobIdList[0])) + " mapDone=" + (null == queryBatch(jobIdMap[0])));
-			//noinspection BusyWait
-			Thread.sleep(50);
+		var jobs = new @Nullable String[2];
+		try {
+			Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+				if (table.get(99L) != null)
+					return Procedure.LogicError;
+				jobs[0] = safeBatch.startWalkList(table, 99L, new WalkList(), 200, 1);
+				jobs[1] = safeBatch.startWalkSortedMap(table, 99L, new WalkSortedMap(), 200, 1);
+				// 提交后才创建 worker，此处能区分从未注册与注册后清理。
+				if (safeBatch.getBatch(requireNonNull(jobs[0])) == null || safeBatch.getBatch(requireNonNull(jobs[1])) == null)
+					return Procedure.LogicError;
+				return Procedure.Success;
+			}, "startMissingRecordBatches").call(), "记录 99 必须缺失且两个批次均已注册");
+			awaitCompletion(jobs, 10);
+		} finally {
+			stopRemaining(safeBatch, jobs);
 		}
 	}
 
-	// getBatch 走 _tIndexs.get，TableX.get 断言必须在事务内调用。
-	private @Nullable Object queryBatch(String jobId) {
-		var out = new Object[1];
-		App.getInstance().getZeze().newProcedure(() -> {
-			out[0] = App.getInstance().getZeze().getSafeBatch().getBatch(jobId);
-			return 0;
-		}, "queryBatch_" + jobId).call();
-		return out[0];
+	private static void awaitCompletion(@Nullable String[] jobs, int seconds) throws InterruptedException {
+		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+		var zeze = App.getInstance().getZeze();
+		var active = new boolean[1];
+		for (int i = 0; i < jobs.length; i++) {
+			var id = requireNonNull(jobs[i]);
+			Assertions.assertFalse(id.isBlank());
+			do {
+				Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
+					active[0] = zeze.getSafeBatch().getBatch(id) != null;
+					return Procedure.Success;
+				}, "queryBatch_" + id).call(), "queryBatch_" + id);
+				if (!active[0])
+					break;
+				Assertions.assertTrue(System.nanoTime() - deadline < 0, "batch still active: " + id);
+				Thread.sleep(50);
+			} while (true);
+			jobs[i] = null;
+		}
+	}
+
+	private static void stopRemaining(SafeBatch batch, @Nullable String[] jobs) {
+		for (var id : jobs) {
+			if (id != null)
+				batch.stopBatch(id);
+		}
 	}
 
 	public static class WalkSortedMap implements SafeBatch.WalkSortedMapJobHandle<Integer, Integer> {
 		@Override
 		public long runJob(SafeBatch safeBatch, Integer key, Integer value) {
 			walkedSortedMapKeys.add(key);
-			System.out.println("SafeBatch_SortedMap: " + key + ", " + value);
 			return 0;
 		}
 
@@ -182,7 +186,6 @@ public class TestSafeBatch {
 		@Override
 		public long runJob(SafeBatch safeBatch, int index, Integer value) {
 			walkedListValues.add(value);
-			System.out.println("SafeBatch_List: " + index + ", " + value);
 			return 0;
 		}
 

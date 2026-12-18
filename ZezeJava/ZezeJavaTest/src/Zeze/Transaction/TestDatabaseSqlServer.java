@@ -5,7 +5,7 @@ import harness.Fast;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @NullMarked
 public class TestDatabaseSqlServer extends JdbcDatabaseContract {
@@ -21,6 +21,7 @@ public class TestDatabaseSqlServer extends JdbcDatabaseContract {
 		var field = DatabaseSqlServer.class.getDeclaredField("saveDataWithSameVersionCall");
 		field.setAccessible(true);
 		var call = (String)field.get(null);
-		assertEquals(4, call.split("\\?", -1).length - 1, call);
+		assertTrue(call.replaceAll("\\s+", "").equalsIgnoreCase(
+				"{CALL_ZezeSaveDataWithSameVersion_(?,?,?,?)}"), call);
 	}
 }

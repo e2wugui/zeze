@@ -36,6 +36,7 @@ public class TestMultipartFailure400 {
 	private static @Nullable Netty netty;
 	private static @Nullable HttpServer server;
 	private static int port;
+	private static final java.util.concurrent.LinkedBlockingQueue<String> fields = new java.util.concurrent.LinkedBlockingQueue<>();
 
 	@BeforeAll
 	public static void setUp() throws Exception {
@@ -45,6 +46,7 @@ public class TestMultipartFailure400 {
 		server.addHandler("/mp", DispatchMode.Normal, new HttpMultipartHandle() {
 			@Override
 			public void onAttribute(HttpExchange x, Attribute attr) throws Exception {
+				fields.add(attr.getName() + "=" + attr.getValue());
 				throw new RuntimeException("wt4: simulated multipart callback failure");
 			}
 		});
@@ -59,8 +61,8 @@ public class TestMultipartFailure400 {
 	}
 
 	// 发送原始请求字节并读到服务器关闭连接(EOF)为止,返回收到的完整响应
-	private static String sendRawUntilClose(String raw) throws IOException {
-		try (var sock = connectWithRetry()) {
+	static String sendRawUntilClose(int port, String raw) throws IOException {
+		try (var sock = connectWithRetry(port)) {
 			sock.setSoTimeout(15000);
 			var os = sock.getOutputStream();
 			os.write(raw.getBytes(StandardCharsets.ISO_8859_1));
@@ -76,7 +78,7 @@ public class TestMultipartFailure400 {
 	}
 
 	// Windows满负载下loopback connect偶发SYN无应答：显式短超时+有界重试（对齐TestHttpServerUploadLimit）
-	private static Socket connectWithRetry() throws IOException {
+	private static Socket connectWithRetry(int port) throws IOException {
 		var target = new InetSocketAddress("127.0.0.1", port);
 		for (int attempt = 1; ; ++attempt) {
 			var sock = new Socket();
@@ -101,7 +103,8 @@ public class TestMultipartFailure400 {
 		var raw = "POST /mp HTTP/1.1\r\nHost: a\r\n"
 				+ "Content-Type: multipart/form-data; boundary=B\r\n"
 				+ "Content-Length: " + body.length() + "\r\n\r\n" + body;
-		var res = sendRawUntilClose(raw);
+		var res = sendRawUntilClose(port, raw);
+		Assertions.assertEquals("field1=value1", fields.poll(), "multipart callback was not reached");
 		// 修复前：异常被吞，onEndRequest默认回200 OK（静默数据丢失）——断言失败于此；
 		// 修复后：立即回400并断连
 		Assertions.assertTrue(res.startsWith("HTTP/1.1 400"), "multipart失败必须回400并断连: " + res);

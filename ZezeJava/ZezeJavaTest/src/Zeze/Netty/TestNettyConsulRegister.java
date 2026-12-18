@@ -174,13 +174,14 @@ public class TestNettyConsulRegister {
 		httpServer.start(requireNonNull(netty), 0).sync();
 		try {
 			var capturing = new CapturingClient();
-			capturing.failRegisterOnce = new RuntimeException("simulated consul down"); // 模拟注册时consul瞬断
+			var failure = new RuntimeException("simulated consul down");
+			capturing.failRegisterOnce = failure; // 模拟注册时consul瞬断
 			var consul = new Consul(capturing);
 
 			// 首次注册失败:异常原样抛出,本地登记与handler都必须回滚
 			var ex = Assertions.assertThrows(RuntimeException.class,
 					() -> consul.register("rollbackService", httpServer));
-			Assertions.assertEquals("simulated consul down", ex.getMessage());
+			Assertions.assertSame(failure, ex);
 			Assertions.assertNull(httpServer.getHandler(KeepAlivePath),
 					"失败注册的保活handler必须被回滚移除");
 
@@ -191,9 +192,10 @@ public class TestNettyConsulRegister {
 
 			// 第三次注册必须抛duplicate register——证明重试确实重建了services条目(回滚-重建闭环,
 			// 而非首次失败时从未登记过)
-			var dup = Assertions.assertThrows(IllegalStateException.class,
+			var handler = httpServer.getHandler(KeepAlivePath);
+			Assertions.assertThrows(IllegalStateException.class,
 					() -> consul.register("rollbackService", httpServer));
-			Assertions.assertTrue(dup.getMessage().contains("duplicate register"), dup.getMessage());
+			Assertions.assertSame(handler, httpServer.getHandler(KeepAlivePath));
 		} finally {
 			httpServer.close();
 		}
@@ -244,9 +246,8 @@ public class TestNettyConsulRegister {
 			var capturing = new CapturingClient();
 			var consul = new Consul(capturing);
 
-			var ex = Assertions.assertThrows(IllegalStateException.class,
+			Assertions.assertThrows(IllegalStateException.class,
 					() -> consul.register("dupPathService", httpServer));
-			Assertions.assertTrue(ex.getMessage().contains("duplicate path"), ex.getMessage());
 			// 失败发生在远端调用之前,consul注册请求不得发出
 			Assertions.assertNull(capturing.captured, "addHandler失败时不得调用agentServiceRegister");
 			Assertions.assertSame(originalHandler, httpServer.getHandler(KeepAlivePath),

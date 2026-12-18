@@ -24,24 +24,20 @@ public final class TestJsonNonFinite {
 
 	@Test
 	public void testParseInfinity() throws ReflectiveOperationException {
-		B b = Json.parse("{\"d\":Infinity}", B.class);
-		assertNotNull(b);
-		assertEquals(Double.POSITIVE_INFINITY, b.d);
-
-		b = Json.parse("{\"d\":-Infinity}", B.class);
-		assertNotNull(b);
-		assertEquals(Double.NEGATIVE_INFINITY, b.d);
-
-		b = Json.parse("{\"d\":+Infinity}", B.class);
-		assertNotNull(b);
-		assertEquals(Double.POSITIVE_INFINITY, b.d);
+		checkParsed("Infinity", Double.POSITIVE_INFINITY);
+		checkParsed("-Infinity", Double.NEGATIVE_INFINITY);
+		checkParsed("+Infinity", Double.POSITIVE_INFINITY);
 	}
 
 	@Test
 	public void testParseNaN() throws ReflectiveOperationException {
-		B b = Json.parse("{\"d\":NaN}", B.class);
-		assertNotNull(b);
-		assertTrue(Double.isNaN(b.d));
+		checkParsed("NaN", Double.NaN);
+	}
+
+	private static void checkParsed(String literal, double expected) throws ReflectiveOperationException {
+		var bean = Json.parse("{\"d\":" + literal + "}", B.class);
+		assertNotNull(bean, literal);
+		assertEquals(expected, bean.d, literal);
 	}
 
 	@Test
@@ -67,29 +63,19 @@ public final class TestJsonNonFinite {
 
 	@Test
 	public void testRoundTrip() throws ReflectiveOperationException {
-		B b = new B();
-		b.d = 1.0 / 0; // Infinity
-		String json = Json.toCompactString(b);
-		assertEquals("{\"d\":Infinity,\"f\":0.0,\"i\":0}", json);
-		B r = Json.parse(json, B.class);
-		assertNotNull(r);
-		assertEquals(Double.POSITIVE_INFINITY, r.d);
+		checkRoundTrip(Double.POSITIVE_INFINITY, "Infinity");
+		checkRoundTrip(Double.NEGATIVE_INFINITY, "-Infinity");
+		checkRoundTrip(Double.NaN, "NaN");
+	}
 
-		b = new B();
-		b.d = -1.0 / 0;
-		json = Json.toCompactString(b);
-		assertEquals("{\"d\":-Infinity,\"f\":0.0,\"i\":0}", json);
-		r = Json.parse(json, B.class);
-		assertNotNull(r);
-		assertEquals(Double.NEGATIVE_INFINITY, r.d);
-
-		b = new B();
-		b.d = 0.0 / 0; // NaN
-		json = Json.toCompactString(b);
-		assertEquals("{\"d\":NaN,\"f\":0.0,\"i\":0}", json);
-		r = Json.parse(json, B.class);
-		assertNotNull(r);
-		assertTrue(Double.isNaN(r.d));
+	private static void checkRoundTrip(double value, String literal) throws ReflectiveOperationException {
+		var bean = new B();
+		bean.d = value;
+		var json = Json.toCompactString(bean);
+		assertEquals("{\"d\":" + literal + ",\"f\":0.0,\"i\":0}", json);
+		var restored = Json.parse(json, B.class);
+		assertNotNull(restored);
+		assertEquals(value, restored.d, literal);
 	}
 
 	@Test

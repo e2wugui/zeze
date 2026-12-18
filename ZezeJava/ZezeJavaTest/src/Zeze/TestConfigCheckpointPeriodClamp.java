@@ -2,7 +2,8 @@ package Zeze;
 
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Config.setCheckpointPeriod 无下界校验：程序化配置 0/负值后检查点线程
@@ -14,23 +15,11 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestConfigCheckpointPeriodClamp {
 
-	@Test
-	public void testIllegalValuesClamped() {
+	@ParameterizedTest
+	@CsvSource({"0,1000", "-5,1000", "999,1000", "1000,1000", "60000,60000"})
+	public void checkpointPeriodHasOneSecondMinimum(int value, int expected) {
 		var conf = new Config();
-		conf.setCheckpointPeriod(0);
-		Assertions.assertEquals(1000, conf.getCheckpointPeriod(), "0应夹紧到1000ms，避免忙转");
-		conf.setCheckpointPeriod(-5);
-		Assertions.assertEquals(1000, conf.getCheckpointPeriod(), "负值应夹紧到1000ms");
-		conf.setCheckpointPeriod(999);
-		Assertions.assertEquals(1000, conf.getCheckpointPeriod(), "低于下界应夹紧到1000ms");
-	}
-
-	@Test
-	public void testValidValuesUnchanged() {
-		var conf = new Config();
-		conf.setCheckpointPeriod(1000);
-		Assertions.assertEquals(1000, conf.getCheckpointPeriod());
-		conf.setCheckpointPeriod(60000);
-		Assertions.assertEquals(60000, conf.getCheckpointPeriod(), "合法值不受夹紧影响");
+		conf.setCheckpointPeriod(value);
+		Assertions.assertEquals(expected, conf.getCheckpointPeriod());
 	}
 }

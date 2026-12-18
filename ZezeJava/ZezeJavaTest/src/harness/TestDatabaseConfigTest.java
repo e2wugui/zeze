@@ -45,15 +45,23 @@ public class TestDatabaseConfigTest {
 		return config;
 	}
 
+	private static void assertSharedMemory(Config config) {
+		var db = config.getDatabaseConfMap().get("shared");
+		assertEquals(Config.DbType.Memory, db.getDatabaseType());
+		assertEquals("", db.getDatabaseUrl());
+		assertNull(db.getDruidConf());
+		assertEquals("test_database", db.getDatabaseName());
+		assertTrue(db.isDistTxn());
+		assertTrue(db.isDisableOperates());
+	}
+
 	@Test
 	public void absentSelectionKeepsMemoryConfiguration() {
 		var config = config();
 		var database = config.getDatabaseConfMap().get("shared");
 		assertSame(config, TestDatabaseConfig.apply(config, null, null));
 		assertSame(database, config.getDatabaseConfMap().get("shared"));
-		assertEquals(Config.DbType.Memory, database.getDatabaseType());
-		assertEquals("", database.getDatabaseUrl());
-		assertNull(database.getDruidConf());
+		assertSharedMemory(config);
 	}
 
 	@ParameterizedTest
@@ -66,6 +74,7 @@ public class TestDatabaseConfigTest {
 		other.setDatabaseType(Config.DbType.Memory); // 显式参与选择，不再按 setter 调用历史区别对待。
 		config.getDatabaseConfMap().put("other", other);
 		assertSame(config, TestDatabaseConfig.apply(config, backend.name(), backend.url()));
+		assertEquals(java.util.Set.of("shared", "other"), config.getDatabaseConfMap().keySet());
 		for (var db : config.getDatabaseConfMap().values()) {
 			assertEquals(backend.type(), db.getDatabaseType());
 			assertEquals(backend.url(), db.getDatabaseUrl());
@@ -107,7 +116,7 @@ public class TestDatabaseConfigTest {
 	public void rejectsUnsupportedBackendWithoutChangingConfiguration() {
 		var config = config();
 		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.apply(config, "Redis", "redis://localhost"));
-		assertEquals(Config.DbType.Memory, config.getDatabaseConfMap().get("shared").getDatabaseType());
+		assertSharedMemory(config);
 	}
 
 	@Test
@@ -119,6 +128,7 @@ public class TestDatabaseConfigTest {
 		config.getDatabaseConfMap().put("other", other);
 		assertSame(config, TestDatabaseConfig.apply(config, "RocksDb", null));
 		var urls = new java.util.HashSet<String>();
+		assertEquals(java.util.Set.of("shared", "other"), config.getDatabaseConfMap().keySet());
 		for (var db : config.getDatabaseConfMap().values()) {
 			assertEquals(Config.DbType.RocksDb, db.getDatabaseType());
 			assertTrue(db.getDatabaseUrl().contains("test-rocksdb"), "目录集中在build/test-rocksdb下");
@@ -136,8 +146,7 @@ public class TestDatabaseConfigTest {
 		var config = config();
 		assertThrows(IllegalStateException.class,
 				() -> TestDatabaseConfig.apply(config, "RocksDb", "jdbc:mysql://localhost/test"));
-		assertEquals(Config.DbType.Memory, config.getDatabaseConfMap().get("shared").getDatabaseType());
-		assertEquals("", config.getDatabaseConfMap().get("shared").getDatabaseUrl());
+		assertSharedMemory(config);
 	}
 
 	@Test
@@ -149,6 +158,7 @@ public class TestDatabaseConfigTest {
 		config.getDatabaseConfMap().put("other", other);
 		var url = "mongodb://127.0.0.1:27017/?replicaSet=rs0";
 		assertSame(config, TestDatabaseConfig.apply(config, "MongoDb", url));
+		assertEquals(java.util.Set.of("shared", "other"), config.getDatabaseConfMap().keySet());
 		for (var db : config.getDatabaseConfMap().values()) {
 			assertEquals(Config.DbType.MongoDb, db.getDatabaseType());
 			assertEquals(url, db.getDatabaseUrl());
@@ -168,8 +178,7 @@ public class TestDatabaseConfigTest {
 		for (var badUrl : new String[]{null, "", "jdbc:mysql://localhost/test"}) {
 			var config = config();
 			assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.apply(config, "MongoDb", badUrl));
-			assertEquals(Config.DbType.Memory, config.getDatabaseConfMap().get("shared").getDatabaseType());
-			assertEquals("", config.getDatabaseConfMap().get("shared").getDatabaseUrl());
+			assertSharedMemory(config);
 		}
 	}
 
@@ -181,6 +190,7 @@ public class TestDatabaseConfigTest {
 		other.setName("other");
 		config.getDatabaseConfMap().put("other", other);
 		assertSame(config, TestDatabaseConfig.apply(config, "Dbh2", null));
+		assertEquals(java.util.Set.of("shared", "other"), config.getDatabaseConfMap().keySet());
 		for (var db : config.getDatabaseConfMap().values()) {
 			assertEquals(Config.DbType.Dbh2, db.getDatabaseType());
 			// 漂移守卫：连接串唯一来源是ZezeJavaTest/zeze.xml，改xml须同步本断言。
@@ -217,37 +227,30 @@ public class TestDatabaseConfigTest {
 		var config = config();
 		assertThrows(IllegalStateException.class,
 				() -> TestDatabaseConfig.apply(config, "Dbh2", "dbh2://127.0.0.1:1/other"));
-		assertEquals(Config.DbType.Memory, config.getDatabaseConfMap().get("shared").getDatabaseType());
-		assertEquals("", config.getDatabaseConfMap().get("shared").getDatabaseUrl());
+		assertSharedMemory(config);
 		config.setServiceManager("disable");
 		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.apply(config, "Dbh2", null));
-		assertEquals(Config.DbType.Memory, config.getDatabaseConfMap().get("shared").getDatabaseType());
+		assertSharedMemory(config);
 	}
 
 	@Test
-	public void dbh2UrlParserExtractsFromCommentAndFailsCleanly() throws Exception {
-		var dir = java.nio.file.Files.createTempDirectory("dbh2conf");
-		try {
-			var empty = java.nio.file.Files.writeString(dir.resolve("empty.xml"), "<zeze/>");
-			assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(empty));
-			// 条目在注释块内亦有效（按原文匹配）：zeze.xml现状即此形态。
-			var commented = java.nio.file.Files.writeString(dir.resolve("commented.xml"),
-					"<!--\n<DatabaseConf Name=\"\" DatabaseType=\"Dbh2\""
-							+ " DatabaseUrl=\"dbh2://127.0.0.1:10999/dbh2_unittest\"/>\n-->");
-			assertEquals("dbh2://127.0.0.1:10999/dbh2_unittest", TestDatabaseConfig.dbh2UrlFromZezeXml(commented));
-			// 非Dbh2条目不被误选。
-			var memoryOnly = java.nio.file.Files.writeString(dir.resolve("memory.xml"),
-					"<DatabaseConf Name=\"\" DatabaseType=\"Memory\" DatabaseUrl=\"\"/>");
-			assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(memoryOnly));
-			// 前缀错误立即失败。
-			var badPrefix = java.nio.file.Files.writeString(dir.resolve("bad.xml"),
-					"<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"http://127.0.0.1:10999/x\"/>");
-			assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(badPrefix));
-		} finally {
-			try (var walk = java.nio.file.Files.walk(dir)) {
-				walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-			}
-		}
+	public void dbh2UrlParserExtractsFromCommentAndFailsCleanly(
+			@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		var empty = java.nio.file.Files.writeString(dir.resolve("empty.xml"), "<zeze/>");
+		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(empty));
+		// 条目在注释块内亦有效（按原文匹配）：zeze.xml现状即此形态。
+		var commented = java.nio.file.Files.writeString(dir.resolve("commented.xml"),
+				"<!--\n<DatabaseConf Name=\"\" DatabaseType=\"Dbh2\""
+						+ " DatabaseUrl=\"dbh2://127.0.0.1:10999/dbh2_unittest\"/>\n-->");
+		assertEquals("dbh2://127.0.0.1:10999/dbh2_unittest", TestDatabaseConfig.dbh2UrlFromZezeXml(commented));
+		// 非Dbh2条目不被误选。
+		var memoryOnly = java.nio.file.Files.writeString(dir.resolve("memory.xml"),
+				"<DatabaseConf Name=\"\" DatabaseType=\"Memory\" DatabaseUrl=\"\"/>");
+		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(memoryOnly));
+		// 前缀错误立即失败。
+		var badPrefix = java.nio.file.Files.writeString(dir.resolve("bad.xml"),
+				"<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"http://127.0.0.1:10999/x\"/>");
+		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(badPrefix));
 	}
 
 	@Test
@@ -256,8 +259,7 @@ public class TestDatabaseConfigTest {
 		assertSame(config, TestDatabaseConfig.keepOriginal(config));
 		assertSame(config, TestDatabaseConfig.apply(config, "MySql", "jdbc:mysql://localhost/test"));
 		assertSame(config, TestDatabaseConfig.apply(config, "RocksDb", null));
-		assertEquals(Config.DbType.Memory, config.getDatabaseConfMap().get("shared").getDatabaseType());
-		assertEquals("", config.getDatabaseConfMap().get("shared").getDatabaseUrl());
+		assertSharedMemory(config);
 	}
 
 	/** 条件豁免（Infinite.Simulate形态：仅RocksDb豁免，MySQL/PG/MongoDb/Dbh2共享库
@@ -276,6 +278,7 @@ public class TestDatabaseConfigTest {
 		var rocks = config();
 		TestDatabaseConfig.keepOriginal(rocks, Config.DbType.RocksDb);
 		assertSame(rocks, TestDatabaseConfig.apply(rocks, "RocksDb", null));
+		assertSharedMemory(rocks);
 
 		// 所选∉集合：放行重定向（Memory空url库被切换）。
 		var dbh2 = config();
@@ -292,7 +295,7 @@ public class TestDatabaseConfigTest {
 		for (var url : new @Nullable String[]{null, "", " "}) {
 			var config = config();
 			assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.apply(config, backend.name(), url));
-			assertEquals(Config.DbType.Memory, config.getDatabaseConfMap().get("shared").getDatabaseType());
+			assertSharedMemory(config);
 		}
 	}
 
@@ -332,7 +335,7 @@ public class TestDatabaseConfigTest {
 	void mismatchedUrlFailsWithoutChangingConfiguration(String backend, String url) {
 		var config = config();
 		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.apply(config, backend, url));
-		assertEquals(Config.DbType.Memory, config.getDatabaseConfMap().get("shared").getDatabaseType());
+		assertSharedMemory(config);
 	}
 
 	@ParameterizedTest

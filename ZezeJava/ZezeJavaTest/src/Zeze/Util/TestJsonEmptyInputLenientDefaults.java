@@ -45,8 +45,10 @@ public final class TestJsonEmptyInputLenientDefaults {
 	public void testEmptyInputParsesToEmptyContainers() {
 		var list = assertDoesNotThrow(() -> Json.parse("", ArrayList.class));
 		assertNotNull(list);
+		assertTrue(list.isEmpty());
 		var map = assertDoesNotThrow(() -> Json.parse("  ", HashMap.class));
 		assertNotNull(map);
+		assertTrue(map.isEmpty());
 	}
 
 	/** keyed 路径（keyReaderMap：String/Integer/Object…）：空输入无 token 可读，回退 null 不抛。 */

@@ -22,6 +22,7 @@ public class TestWebsocketClient {
 	private static final long TIMEOUT_MS = 10_000;
 
 	public static final class TestWsService extends Service {
+		final java.util.concurrent.LinkedBlockingQueue<AsyncSocket> closed = new java.util.concurrent.LinkedBlockingQueue<>();
 		public final AtomicInteger closeCount = new AtomicInteger();
 
 		public TestWsService() {
@@ -31,30 +32,48 @@ public class TestWebsocketClient {
 		@Override
 		public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
 			closeCount.incrementAndGet();
+			closed.add(so);
 			super.OnSocketClose(so, e);
 		}
 	}
 
-	// N-1缺陷①: 握手失败(死端口)时buildAsync的future被丢弃,close()永不被调用,
+	// N-1缺陷①: 握手失败(HTTP 拒绝)时buildAsync的future被丢弃,close()永不被调用,
 	// Connector.socket永远非null导致TryReconnect直接return,重连循环永远不启动。
 	// 修复后: 每次握手失败都走close() -> OnSocketClose,重连按1s/2s退避持续推进。
 	@Test
 	public void testHandshakeFailureReconnect() throws Exception {
 		Task.tryInitThreadPool();
 		var service = new TestWsService();
-		var connector = new Connector(true, "ws://127.0.0.1:1/deadPort"); // 立即连接拒绝
-		connector.SetService(service);
-		try {
-			connector.start();
-			long deadline = System.currentTimeMillis() + TIMEOUT_MS;
-			while (service.closeCount.get() < 2 && System.currentTimeMillis() < deadline) {
-				//noinspection BusyWait
-				Thread.sleep(10);
+		try (var endpoint = new java.net.ServerSocket(0, 2, java.net.InetAddress.getByName("127.0.0.1"))) {
+			endpoint.setSoTimeout((int)TIMEOUT_MS);
+			var connector = new Connector(true, "ws://127.0.0.1:" + endpoint.getLocalPort() + "/reject");
+			connector.SetService(service);
+			try {
+				connector.start();
+				AsyncSocket previous = null;
+				for (int attempt = 0; attempt < 2; ++attempt) {
+					try (var request = endpoint.accept()) {
+						request.setSoTimeout((int)TIMEOUT_MS);
+						var headers = new java.io.BufferedReader(new java.io.InputStreamReader(
+								request.getInputStream(), java.nio.charset.StandardCharsets.US_ASCII));
+						Assertions.assertEquals("GET /reject HTTP/1.1", headers.readLine());
+						boolean upgrade = false;
+						for (String line; !(line = java.util.Objects.requireNonNull(headers.readLine())).isEmpty(); )
+							upgrade |= line.equalsIgnoreCase("Upgrade: websocket");
+						Assertions.assertTrue(upgrade, "expected WebSocket upgrade");
+						request.getOutputStream().write(("HTTP/1.1 403 Forbidden\r\n"
+								+ "Connection: close\r\nContent-Length: 0\r\n\r\n")
+								.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+					}
+					var closed = service.closed.poll(TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+					Assertions.assertNotNull(closed);
+					Assertions.assertNotSame(previous, closed);
+					previous = closed;
+				}
+			} finally {
+				connector.stop();
 			}
-			Assertions.assertTrue(service.closeCount.get() >= 2,
-					"closeCount=" + service.closeCount.get() + ", handshake failure not closed/reconnected");
 		} finally {
-			connector.stop();
 			service.stop();
 		}
 	}

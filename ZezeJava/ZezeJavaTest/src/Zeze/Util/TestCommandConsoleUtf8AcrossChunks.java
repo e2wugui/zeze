@@ -50,20 +50,16 @@ public class TestCommandConsoleUtf8AcrossChunks {
 
 	@Test
 	public void testMultiCharAndAsciiMix() {
-		var received = new ArrayList<String>();
-		var cc = new CommandConsole();
-		cc.register("say", (sender, args) -> received.add(String.join(" ", args)));
 		var text = "say 中文abc😀 x\n";
 		var bytes = text.getBytes(StandardCharsets.UTF_8);
 		for (var splitAt = 1; splitAt < bytes.length; splitAt++) { // 每个可能的边界都不得损坏
+			var received = new ArrayList<String>();
 			var fresh = new CommandConsole();
 			fresh.register("say", (sender, args) -> received.add(String.join(" ", args)));
 			fresh.input(null, bytes, 0, splitAt);
 			fresh.input(null, bytes, splitAt, bytes.length - splitAt);
+			Assertions.assertEquals(List.of("中文abc😀 x"), received, "splitAt=" + splitAt);
 		}
-		var expected = "中文abc😀 x";
-		Assertions.assertTrue(received.stream().allMatch(expected::equals),
-				"all splits must decode intact, got: " + received);
 	}
 
 	@Test

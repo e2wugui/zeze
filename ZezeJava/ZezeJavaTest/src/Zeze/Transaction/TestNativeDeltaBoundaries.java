@@ -3,6 +3,7 @@ package Zeze.Transaction;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.HexFormat;
 import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
@@ -118,7 +119,8 @@ public class TestNativeDeltaBoundaries {
 				{0x16, 0, 0}, {0x17, 1, 0, 0x17, 1, 0, 0}, {0x37, 1, 0, 0}, {0x17, 1, 0},
 		}) {
 			for (var in : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)})
-				assertThrows(RuntimeException.class, () -> new BValue.DynamicBean_dynamic14().applyDelta(in));
+				assertThrows(IllegalStateException.class, () -> new BValue.DynamicBean_dynamic14().applyDelta(in),
+						HexFormat.of().formatHex(bytes));
 		}
 	}
 
@@ -155,6 +157,20 @@ public class TestNativeDeltaBoundaries {
 			target.applyDelta(in);
 			assertEquals(7, ((demo.Bean1)target.getBean()).getV1());
 			assertSame(target, target.getBean().parent());
+		});
+
+		dynamic.setBean(new demo.Bean1(7));
+		var change = new LogDynamic(owner, 14, dynamic);
+		var editChild = new LogBean(0, dynamic.getBean());
+		editChild.addChild(dynamic.getBean(), Map2TestSupport.intLog(1, 12));
+		change.addChild(dynamic, editChild);
+		checkDelta(change, in -> {
+			var target = new BValue.DynamicBean_dynamic14();
+			var original = new demo.Bean1(7);
+			target.setBean(original);
+			target.applyDelta(in);
+			assertSame(original, target.getBean());
+			assertEquals(12, original.getV1());
 		});
 	}
 

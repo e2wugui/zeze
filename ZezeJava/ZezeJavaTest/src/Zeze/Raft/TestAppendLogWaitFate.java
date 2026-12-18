@@ -3,7 +3,6 @@ package Zeze.Raft;
 import static java.util.Objects.requireNonNull;
 
 import java.io.File;
-import java.lang.reflect.Method;
 
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +15,7 @@ import Zeze.Raft.RocksRaft.RocksMode;
 import Zeze.Util.Task;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * LogSequence.waitLogFateDetermined（FND-R2-2）。
@@ -59,17 +59,6 @@ public class TestAppendLogWaitFate {
 		LogSequence.deleteDirectory(new File(dbHome)); // best-effort
 	}
 
-	// 反射调用私有的 saveLog 写入一条未决日志（不推进 commitIndex/lastApplied）。
-	private static void savePendingLog(LogSequence logSequence, long term, long index) throws Exception {
-		Method saveLog = LogSequence.class.getDeclaredMethod("saveLog", RaftLog.class);
-		saveLog.setAccessible(true);
-		try {
-			saveLog.invoke(logSequence, new RaftLog(term, index, new HeartbeatLog()));
-		} catch (java.lang.reflect.InvocationTargetException e) {
-			throw (Exception)e.getCause();
-		}
-	}
-
 	private static long elapsedMs(long beginNano) {
 		return (System.nanoTime() - beginNano) / 1_000_000L;
 	}
@@ -82,7 +71,7 @@ public class TestAppendLogWaitFate {
 			assertTrue(logSequence.getLastApplied() >= 0);
 
 			var begin = System.nanoTime();
-			logSequence.waitLogFateDetermined(0, 60_000);
+			assertEquals(LogSequence.LogFate.Applied, logSequence.waitLogFateDetermined(0, 60_000));
 			assertTrue(elapsedMs(begin) < 2000, "applied entry must not wait");
 		}
 	}
@@ -94,7 +83,7 @@ public class TestAppendLogWaitFate {
 			var logSequence = requireNonNull(rocks.getRaft()).getLogSequence();
 
 			var begin = System.nanoTime();
-			logSequence.waitLogFateDetermined(99, 60_000);
+			assertEquals(LogSequence.LogFate.Removed, logSequence.waitLogFateDetermined(99, 60_000));
 			assertTrue(elapsedMs(begin) < 2000, "missing entry must not wait");
 		}
 	}
@@ -106,10 +95,10 @@ public class TestAppendLogWaitFate {
 		try (var rocks = new Rocks(raftName, RocksMode.Pessimism, newRaftConfig(), new Config())) {
 			var logSequence = requireNonNull(rocks.getRaft()).getLogSequence();
 			var pendingIndex = logSequence.getLastIndex() + 1; // saveLog 不推进 lastIndex 字段
-			savePendingLog(logSequence, 1, pendingIndex);
+			logSequence.saveLog(new RaftLog(1, pendingIndex, new HeartbeatLog()));
 
 			var begin = System.nanoTime();
-			logSequence.waitLogFateDetermined(pendingIndex, 500);
+			assertEquals(LogSequence.LogFate.Undetermined, logSequence.waitLogFateDetermined(pendingIndex, 500));
 			var elapsed = elapsedMs(begin);
 			assertTrue(elapsed >= 490, "pending entry must wait, elapsed=" + elapsed);
 			assertTrue(elapsed < 5000, "wait must be bounded, elapsed=" + elapsed);
@@ -123,12 +112,12 @@ public class TestAppendLogWaitFate {
 			var raft = rocks.getRaft();
 			var logSequence = requireNonNull(raft).getLogSequence();
 			var pendingIndex = logSequence.getLastIndex() + 1; // saveLog 不推进 lastIndex 字段
-			savePendingLog(logSequence, 1, pendingIndex);
+			logSequence.saveLog(new RaftLog(1, pendingIndex, new HeartbeatLog()));
 
 			raft.isShutdown = true;
 			try {
 				var begin = System.nanoTime();
-				logSequence.waitLogFateDetermined(pendingIndex, 60_000);
+				assertEquals(LogSequence.LogFate.Undetermined, logSequence.waitLogFateDetermined(pendingIndex, 60_000));
 				assertTrue(elapsedMs(begin) < 2000, "shutdown must not wait");
 			} finally {
 				raft.isShutdown = false; // 恢复，让 close() 正常走关闭流程

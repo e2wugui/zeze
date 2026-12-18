@@ -57,7 +57,8 @@ public class TestRelationalDuplicateColumn {
 				() -> table.buildRelationalColumns(columns, MAPPING));
 		assertTrue(ex.getMessage().contains("duplicate"), "必须是查重错误: " + ex.getMessage());
 		assertTrue(ex.getMessage().contains("a_b"), "报错须指明撞名列名: " + ex.getMessage());
-		assertTrue(ex.getMessage().contains("[2, 1]") && ex.getMessage().contains("[2, 2, 1]"),
+		var paths = ex.getMessage().replace(" ", "");
+		assertTrue(paths.contains("[2,1]") && paths.contains("[2,2,1]"),
 				"报错须给出两条变量路径的varIds（可定位撞名来源）: " + ex.getMessage());
 	}
 

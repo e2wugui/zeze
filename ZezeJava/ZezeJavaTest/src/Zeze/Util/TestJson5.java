@@ -15,9 +15,9 @@ public final class TestJson5 {
 	private int checkCount;
 
 	private void checkObj(String json5, String resJson) throws ReflectiveOperationException {
-		final Map<String, @Nullable Object> map = JsonReader.local().buf(json5).parseMap(new LinkedHashMap<>());
-		final String res = JsonWriter.local().clear().setFlags(0x10_0000).setNoQuoteKey(true).write(map).toString();
-		assertEquals(resJson, res);
+		final Map<String, @Nullable Object> map = new JsonReader().buf(json5).parseMap(new LinkedHashMap<>());
+		final String res = new JsonWriter().setNoQuoteKey(true).write(map).toString();
+		assertEquals(resJson, res, json5);
 		checkCount++;
 	}
 

@@ -86,18 +86,23 @@ public class TestAlwaysReleaseLockWhenRedo {
 				return Procedure.Success;
 			}, "procP")).submitNow();
 
-			Assertions.assertTrue(firstRoundLoaded.await(30, TimeUnit.SECONDS), "procP第1轮未启动");
-			// 冲突修改：procP第1轮lockAndCheck将因时间戳不一致返回Redo并保留A的写锁
-			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
-				table.getOrAdd(keyA).setInt_1(999);
-				return Procedure.Success;
-			}, "procQ").call());
-			conflictCommitted.countDown();
+			try {
+				Assertions.assertTrue(firstRoundLoaded.await(30, TimeUnit.SECONDS), "procP第1轮未启动");
+				// 冲突修改：procP第1轮lockAndCheck将因时间戳不一致返回Redo并保留A的写锁
+				Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+					table.getOrAdd(keyA).setInt_1(999);
+					return Procedure.Success;
+				}, "procQ").call());
+				conflictCommitted.countDown();
 
-			// 修复前：持锁在selectCopy处每轮立即抛出，空转256次→TooManyTry；
-			// 修复后：升级RedoAndReleaseLock，释放锁sleep重试，第3轮提交成功。
-			Assertions.assertEquals(Procedure.Success, (long)procP.get(), "rounds=" + round.get());
-			Assertions.assertTrue(round.get() <= 8, "redo轮数异常，疑似持锁空转: rounds=" + round.get());
+				// 修复前：持锁在selectCopy处每轮立即抛出，空转256次→TooManyTry；
+				// 修复后：升级RedoAndReleaseLock，释放锁sleep重试，第3轮提交成功。
+				Assertions.assertEquals(Procedure.Success, (long)procP.get(30, TimeUnit.SECONDS), "rounds=" + round.get());
+				Assertions.assertTrue(round.get() >= 2, "未触发冲突重做: rounds=" + round.get());
+			} finally {
+				conflictCommitted.countDown();
+				procP.cancel(true);
+			}
 
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 				Assertions.assertEquals(2, table.getOrAdd(keyA).getInt_1());

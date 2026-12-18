@@ -1,7 +1,11 @@
 package Zeze.Net;
 
-import java.lang.reflect.Field;
-import java.util.concurrent.atomic.AtomicLong;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.concurrent.TimeUnit;
+import harness.ForkedJvmExtension;
+import org.junit.jupiter.api.io.TempDir;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -14,18 +18,57 @@ import harness.Fast;
  * 基址随机化（nanoTime ^ SecureRandom，取正63位）。R3发号下沉到Service实例后，
  * 默认流为全JVM共享的Service.staticSessionIdAtomicLong（共享保证同JVM多App不撞号，
  * 随机基址保证跨JVM不撞号），socket构造时经所属Service.nextSessionId()取号。
- * <p>
- * 验证：共享发号流当前值必须远离1起号的顺序段（远大于1e6）。
+ * 随机基址可能合法地很小。这里保护同进程共享默认发号流，并对比两个无历史流量的 JVM 的初始会话号。
  */
 @Fast
 public class TestSessionIdEpoch {
 	@Test
-	public void testDefaultSessionIdBaseIsRandomized() throws Exception {
-		var field = Service.class.getDeclaredField("staticSessionIdAtomicLong");
-		field.setAccessible(true);
-		var gen = (AtomicLong)field.get(null);
-		Assertions.assertTrue(gen.get() > 1_000_000,
-				"默认sessionId发号基址必须随机化（跨JVM唯一，FND7-19），当前值=" + gen.get()
-						+ " 疑似仍为顺序起号");
+	public void defaultSessionIdsAreDistinctAcrossServices() throws Exception {
+		var first = new Service("epoch.first");
+		var second = new Service("epoch.second");
+		try {
+			var ids = new HashSet<Long>();
+			for (int i = 0; i < 64; i++) {
+				Assertions.assertTrue(ids.add(first.nextSessionId()), "first round=" + i);
+				Assertions.assertTrue(ids.add(second.nextSessionId()), "second round=" + i);
+			}
+		} finally {
+			Assertions.assertAll(first::stop, second::stop);
+		}
+	}
+
+	// 测试进程已发过多少号不确定。两个干净进程才能稳定检出“固定基址 + 全局自增”。
+	public static void main(String[] args) throws Exception {
+		var service = new Service("epoch.probe");
+		try {
+			Files.writeString(Path.of("first.id"), Long.toString(service.nextSessionId()));
+		} finally {
+			service.stop();
+		}
+	}
+
+	private static long firstInFreshJvm(Path dir) throws Exception {
+		Files.createDirectory(dir);
+		var executable = Path.of(System.getProperty("java.home"), "bin", java.io.File.separatorChar == '\\' ? "java.exe" : "java");
+		var cp = ForkedJvmExtension.classpath(TestSessionIdEpoch.class).replace("\\", "\\\\").replace("\"", "\\\"");
+		Files.writeString(dir.resolve("java.args"), "-DZezeCounter=null -Dzeze.test.env=off -cp \"" + cp
+						+ "\" " + TestSessionIdEpoch.class.getName(),
+				java.nio.charset.Charset.forName(System.getProperty("native.encoding", "UTF-8")));
+		var output = dir.resolve("probe.log");
+		var child = new ProcessBuilder(executable.toString(), "@java.args").directory(dir.toFile())
+				.redirectErrorStream(true).redirectOutput(output.toFile()).start();
+		try {
+			Assertions.assertTrue(child.waitFor(15, TimeUnit.SECONDS), "session ID probe timeout");
+			Assertions.assertEquals(0, child.exitValue(), new String(Files.readAllBytes(output)));
+			return Long.parseLong(Files.readString(dir.resolve("first.id")));
+		} finally {
+			if (child.isAlive())
+				Assertions.assertTrue(child.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
+		}
+	}
+
+	@Test
+	public void freshJvmDoesNotRestartAtTheSameId(@TempDir Path root) throws Exception {
+		Assertions.assertNotEquals(firstInFreshJvm(root.resolve("a")), firstInFreshJvm(root.resolve("b")));
 	}
 }

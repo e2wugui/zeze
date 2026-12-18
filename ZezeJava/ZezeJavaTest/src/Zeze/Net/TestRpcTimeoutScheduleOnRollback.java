@@ -7,12 +7,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BooleanSupplier;
 
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -52,6 +52,12 @@ public class TestRpcTimeoutScheduleOnRollback {
 		var field = Application.class.getDeclaredField("checkpoint");
 		field.setAccessible(true);
 		field.set(app, new Checkpoint(app, CheckpointMode.Table, 0));
+	}
+
+	@AfterAll
+	static void stop() throws Exception {
+		if (app != null)
+			app.stop();
 	}
 
 	public static class TestRpc extends Rpc<BValue, BValue> {
@@ -111,62 +117,67 @@ public class TestRpcTimeoutScheduleOnRollback {
 		// throwAbort 置事务 state=Abort，perform 返回 Procedure.AbortException 错误码，
 		// call() 以非零返回码结束（不抛出）——过程已回滚正是要构造的终局。
 		var rc = new Procedure(requireNonNull(app), action, "TestRpcTimeoutScheduleOnRollback.Rollback", null).call();
-		Assertions.assertNotEquals(Procedure.Success, rc, "procedure should abort");
-	}
-
-	private static void awaitUntil(long timeoutMs, BooleanSupplier stillPresent) throws InterruptedException {
-		long deadline = System.currentTimeMillis() + timeoutMs;
-		while (stillPresent.getAsBoolean() && System.currentTimeMillis() < deadline)
-			Thread.sleep(20);
+		Assertions.assertEquals(Procedure.AbortException, rc, "procedure should abort");
 	}
 
 	@Test
 	public final void testManualContextTimeoutSurvivesRollback() throws Exception {
 		var service = new Service("TestRpcTimeoutScheduleOnRollback.Manual");
-		var removed = new AtomicReference<Service.@Nullable ManualContext>();
-		var removedByTimeout = new AtomicBoolean();
-		var removalCompleted = new CountDownLatch(1);
-		var context = new Service.ManualContext() {
-			@Override
-			public void onRemoved() {
-				removed.set(this);
-				removedByTimeout.set(isTimeout());
-				removalCompleted.countDown();
-			}
-		};
-		var sessionId = new long[1];
-		callInProcedureAndAbort(() -> {
-			sessionId[0] = service.addManualContextWithTimeout(context, 200);
-			requireNonNull(Transaction.getCurrent()).throwAbort("force abort after manual context registered", null);
-			return Procedure.Success; // 不可达：throwAbort 必抛
-		});
-		// 注册立即生效，不随回滚撤销
-		Assertions.assertNotNull(service.tryGetManualContext(sessionId[0]));
-		// 修复点：超时清理的注册不得随回滚丢弃——超时后条目被移除、onRemoved(isTimeout=true) 被回调
-		Assertions.assertTrue(removalCompleted.await(5, TimeUnit.SECONDS), "manual context removal callback did not complete");
-		Assertions.assertNull(service.tryGetManualContext(sessionId[0]));
-		Assertions.assertSame(context, removed.get());
-		Assertions.assertTrue(removedByTimeout.get());
+		try {
+			var removed = new AtomicReference<Service.@Nullable ManualContext>();
+			var removedByTimeout = new AtomicBoolean();
+			var removalCompleted = new CountDownLatch(1);
+			var context = new Service.ManualContext() {
+				@Override
+				public void onRemoved() {
+					removed.set(this);
+					removedByTimeout.set(isTimeout());
+					removalCompleted.countDown();
+				}
+			};
+			var sessionId = new long[1];
+			callInProcedureAndAbort(() -> {
+				sessionId[0] = service.addManualContextWithTimeout(context, 200);
+				Assertions.assertSame(context, service.tryGetManualContext(sessionId[0]));
+				requireNonNull(Transaction.getCurrent()).throwAbort("force abort after manual context registered", null);
+				return Procedure.Success; // 不可达：throwAbort 必抛
+			});
+			// 修复点：超时清理的注册不得随回滚丢弃——超时后条目被移除、onRemoved(isTimeout=true) 被回调
+			Assertions.assertTrue(removalCompleted.await(5, TimeUnit.SECONDS), "manual context removal callback did not complete");
+			Assertions.assertNull(service.tryGetManualContext(sessionId[0]));
+			Assertions.assertSame(context, removed.get());
+			Assertions.assertTrue(removedByTimeout.get());
+		} finally {
+			service.stop();
+		}
 	}
 
 	@Test
 	public final void testRpcContextTimeoutSurvivesRollback() throws Exception {
 		Assumptions.assumeFalse(Reflect.inDebugMode, "debug 模式下 Rpc.schedule 将超时放宽10分钟，等待断言无意义");
 		var service = new Service("TestRpcTimeoutScheduleOnRollback.Rpc");
-		var rpc = new TestRpc();
-		var so = new OkSocket(service);
-		var sessionId = new long[1];
-		callInProcedureAndAbort(() -> {
-			rpc.Send(so, r -> Procedure.Success, 200);
-			sessionId[0] = rpc.getSessionId();
-			requireNonNull(Transaction.getCurrent()).throwAbort("force abort after rpc context registered", null);
-			return Procedure.Success; // 不可达：throwAbort 必抛
-		});
-		// 注册立即生效，不随回滚撤销（Protocol 基类无 sessionId，用恒等匹配定位注册的 rpc 上下文）
-		Assertions.assertFalse(service.getRpcContexts(p -> p == rpc).isEmpty());
-		// 修复点：回滚不丢弃超时兜底——超时后条目被超时任务消费移除并标记 isTimeout
-		awaitUntil(5000, () -> !service.getRpcContexts(p -> p == rpc).isEmpty());
-		Assertions.assertTrue(service.getRpcContexts(p -> p == rpc).isEmpty());
-		Assertions.assertTrue(rpc.isTimeout());
+		try {
+			var rpc = new TestRpc();
+			var so = new OkSocket(service);
+			service.AddFactoryHandle(rpc.getTypeId(), new Service.ProtocolFactoryHandle<>(TestRpc::new));
+			var timedOut = new java.util.concurrent.CompletableFuture<Long>();
+			var sessionId = new long[1];
+			callInProcedureAndAbort(() -> {
+				Assertions.assertTrue(rpc.Send(so, r -> {
+					timedOut.complete(r.getResultCode());
+					return Procedure.Success;
+				}, 200));
+				sessionId[0] = rpc.getSessionId();
+				Assertions.assertSame(rpc, service.getRpcContext(sessionId[0]));
+				requireNonNull(Transaction.getCurrent()).throwAbort("force abort after rpc context registered", null);
+				return Procedure.Success; // 不可达：throwAbort 必抛
+			});
+			// 修复点：回滚不丢弃超时兜底——超时后条目被超时任务消费移除并标记 isTimeout
+			Assertions.assertEquals(Procedure.Timeout, timedOut.get(5, TimeUnit.SECONDS));
+			Assertions.assertTrue(service.getRpcContexts(p -> p == rpc).isEmpty());
+			Assertions.assertTrue(rpc.isTimeout());
+		} finally {
+			service.stop();
+		}
 	}
 }

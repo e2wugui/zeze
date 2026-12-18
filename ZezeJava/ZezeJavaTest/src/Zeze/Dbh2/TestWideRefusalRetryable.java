@@ -69,46 +69,6 @@ public class TestWideRefusalRetryable {
 	}
 
 	/**
-	 * 主用例（红）：主表陈旧宽（exist=[2,8)@A 比 to=[2,5)@B 宽——本迁移之前另有settle丢失、
-	 * 主表未收敛）。迟到的endMove必须拒绝但用**可重试码**：条目仍活，重试链必须存活等待
-	 * "补发收敛主表后重试可过"。bug时返回eSplittingBucketNotFound（终局停重试+清标志，
-	 * 活迁移被永久杀死）。
-	 */
-	@Test
-	public void testWideRefusalReturnsRetryableCodeAndKeepsEntry(@TempDir Path tempDir) throws Exception {
-		Files.createDirectories(Path.of(tempDir.toString(), "db1"));
-		var master = new Master(tempDir.toString(), new Config());
-		try {
-			var db = getDatabase(master);
-			var table = new MasterTable.Data();
-			db.getTables().put("t1", table);
-
-			// 主表陈旧宽：[2,8)@A（split1的settle丢失，主表尚未收窄到[2,5)）。
-			var staleWide = newBucketMeta(key(2), key(8), "raftA");
-			table.getBuckets().put(key(2), staleWide);
-
-			// 迟到的move endMove：to=[2,5)@B（窄于主表现存条目）。
-			var to = newBucketMeta(key(2), key(5), "raftB");
-			getSplitting(db).computeIfAbsent("t1", __ -> new MasterTable.Data())
-					.getBuckets().put(to.getKeyFirst(), to);
-
-			var r = new EndMove();
-			r.Argument.setTo(to);
-			Assertions.assertEquals(eSplittingStaleMainCode, db.endMove(r),
-					"宽方向拒绝必须返回可重试码eSplittingStaleMain（bug：终局码eSplittingBucketNotFound"
-							+ "停重试+清标志，与自身注释'仍活、补发收敛后重试可过'直接矛盾，活迁移永不结算）");
-
-			// 拒绝不消费条目、不改写主表（两形态在bug与修复下一致，钉住拒绝的现场不变式）。
-			Assertions.assertSame(to, getSplitting(db).get("t1").getBuckets().get(key(2)),
-					"宽方向拒绝不得消费仍活的splitting条目");
-			Assertions.assertSame(staleWide, table.getBuckets().get(key(2)),
-					"宽方向拒绝不得改写主表现存条目");
-		} finally {
-			master.close();
-		}
-	}
-
-	/**
 	 * 注释契约钉住（绿）：同一宽形态拒绝后，主表被补发/在途settle链收敛（[2,8)@A收窄为同界
 	 * [2,5)@A），重试的同一endMove必须照常settle通过——"补发收敛主表后重试可过"的master侧
 	 * 落点。可重试码让重试链活到这一刻正是修复目的（agent侧重试契约由
@@ -131,7 +91,11 @@ public class TestWideRefusalRetryable {
 
 			var r = new EndMove();
 			r.Argument.setTo(to);
-			Assertions.assertNotEquals(0, db.endMove(r), "宽形态首次到达必须拒绝");
+			Assertions.assertEquals(eSplittingStaleMainCode, db.endMove(r), "主表更宽时必须返回可重试码");
+			Assertions.assertSame(to, getSplitting(db).get("t1").getBuckets().get(key(2)),
+					"宽方向拒绝不得消费仍活的 splitting 条目");
+			Assertions.assertSame(staleWide, table.getBuckets().get(key(2)), "拒绝不得改写主表");
+			Assertions.assertEquals(key(8), staleWide.getKeyLast());
 
 			// A1补发收敛主表：丢失的settle把[2,8)收窄为同界旧raft源桶[2,5)@A。
 			table.getBuckets().put(key(2), newBucketMeta(key(2), key(5), "raftA"));

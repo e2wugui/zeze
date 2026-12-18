@@ -22,6 +22,7 @@ public class TestExecuteBatchDispatchError {
 		assertEquals(0, executed.get());
 		assertEquals(1, completed.get());
 		queues.shutdown();
+		assertEquals(0, executed.get());
 		assertEquals(1, completed.get());
 	}
 
@@ -30,11 +31,13 @@ public class TestExecuteBatchDispatchError {
 		var failure = new AssertionError("thread creation failed");
 		var queues = new TaskOneByOneByKey(1, task -> { throw failure; });
 		var completed = new AtomicInteger();
+		var executed = new AtomicInteger();
 		var keys = LongList.wrap(new long[]{1, 2, 3});
 		assertSame(failure, assertThrows(AssertionError.class, () -> queues.executeBatch(
-				keys, key -> {}, completed::incrementAndGet, null)));
+				keys, key -> executed.incrementAndGet(), completed::incrementAndGet, null)));
 		assertEquals(1, completed.get());
 		queues.shutdown();
+		assertEquals(0, executed.get());
 		assertEquals(1, completed.get());
 	}
 }

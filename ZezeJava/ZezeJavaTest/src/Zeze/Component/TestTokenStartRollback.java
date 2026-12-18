@@ -1,6 +1,5 @@
 package Zeze.Component;
 
-import java.lang.reflect.Field;
 import java.net.ServerSocket;
 import java.nio.file.Path;
 
@@ -25,55 +24,34 @@ public class TestTokenStartRollback {
 	@Test
 	public void testStartFailureThenRestart(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
-
-		int port;
-		var blocker = new ServerSocket(0);
-		try {
-			port = blocker.getLocalPort();
-		} finally {
-			blocker.close();
-		}
-		{
-			var token = new Token();
-
-			// 第一次start：端口被占，service.start()抛异常
-			var blocker2 = new ServerSocket(port);
-			try {
-				Assertions.assertThrows(Exception.class, () -> token.start(null, "127.0.0.1", port),
+		try (var server = new TokenTestServer(tempDir)) {
+			var token = server.token;
+			int port;
+			try (var blocker = new ServerSocket(0)) {
+				port = blocker.getLocalPort();
+				Assertions.assertThrows(Exception.class, () -> token.start(new Zeze.Config(), "127.0.0.1", port),
 						"端口占用下首次start应抛异常");
-			} finally {
-				blocker2.close();
 			}
-
-			// 修复前：service残留非null（假启动态）——反射验证半途状态被清空
-			var serviceField = Token.class.getDeclaredField("service");
-			serviceField.setAccessible(true);
-			Assertions.assertNull(serviceField.get(token), "失败后service必须清空，否则二次start假成功");
+			Assertions.assertNull(token.getService(), "失败后service必须清空，否则二次start假成功");
 
 			// 端口释放后二次start：必须真实启动（监听+清理任务注册）
-			var tokenRef = token;
-			token.start(null, "127.0.0.1", port);
-			Assertions.assertNotNull(serviceField.get(tokenRef), "二次start真实启动");
+			token.start(new Zeze.Config(), "127.0.0.1", port);
+			Assertions.assertNotNull(token.getService(), "二次start真实启动");
 
 			// 二次start真实启动的守护注册证据：两个周期守护必须非关门态
 			var mapDaemonField = Token.class.getDeclaredField("cleanTokenMapDaemon");
 			mapDaemonField.setAccessible(true);
-			Assertions.assertFalse(((Zeze.Util.DaemonTimer)mapDaemonField.get(tokenRef)).isShutdown(),
+			Assertions.assertFalse(((Zeze.Util.DaemonTimer)mapDaemonField.get(token)).isShutdown(),
 					"cleanTokenMap守护必须已启动（修复前为null）");
 			var tableDaemonField = Token.class.getDeclaredField("cleanTokenMapTableDaemon");
 			tableDaemonField.setAccessible(true);
-			Assertions.assertFalse(((Zeze.Util.DaemonTimer)tableDaemonField.get(tokenRef)).isShutdown(),
+			Assertions.assertFalse(((Zeze.Util.DaemonTimer)tableDaemonField.get(token)).isShutdown(),
 					"cleanTokenMapTable守护必须已启动");
 
 			// 端口可连接=真实监听
 			try (var sock = new java.net.Socket("127.0.0.1", port)) {
 				Assertions.assertTrue(sock.isConnected());
-			} finally {
-				token.stop();
-				token.closeDb(); // Windows下释放rocksdb文件锁，TempDir才能清理
 			}
 		}
-		System.clearProperty("token.rocksdb");
 	}
 }

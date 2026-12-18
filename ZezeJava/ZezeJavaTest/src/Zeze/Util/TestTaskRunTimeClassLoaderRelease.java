@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @Fast
 public class TestTaskRunTimeClassLoaderRelease {
-	private static WeakReference<ClassLoader> recordRunTime(Class<?> contract, boolean named) {
+	private static WeakReference<ClassLoader> recordRunTime(Class<?> contract, boolean named, boolean record) {
 		var loader = new ClassLoader(TestTaskRunTimeClassLoaderRelease.class.getClassLoader()) { };
 		var payload = Proxy.newProxyInstance(loader, new Class<?>[]{contract}, (proxy, method, args) -> 0L);
 		TaskSpec<?> spec;
@@ -23,7 +23,8 @@ public class TestTaskRunTimeClassLoaderRelease {
 			spec = TaskSpec.ofFunc0((Func0<?>)payload);
 		if (named)
 			spec.name("TestTaskRunTimeClassLoaderRelease.named");
-		spec.call();
+		if (record)
+			spec.call();
 		return new WeakReference<>(loader);
 	}
 
@@ -34,17 +35,19 @@ public class TestTaskRunTimeClassLoaderRelease {
 	@Test
 	public void recordedPayloadsDoNotKeepTheirClassLoadersAlive() throws InterruptedException {
 		assumeTrue(ZezeCounter.ENABLE, "runtime statistics must be enabled to exercise observer caching");
+		var control = recordRunTime(Action0.class, false, false);
 		var loaders = Map.of(
-				"action class", recordRunTime(Action0.class, false),
-				"function class", recordRunTime(FuncLong.class, false),
-				"value function class", recordRunTime(Func0.class, false),
-				"named action", recordRunTime(Action0.class, true),
-				"named function", recordRunTime(FuncLong.class, true),
-				"named value function", recordRunTime(Func0.class, true));
-		for (int attempt = 0; attempt < 80 && hasLiveLoader(loaders); attempt++) {
+				"action class", recordRunTime(Action0.class, false, true),
+				"function class", recordRunTime(FuncLong.class, false, true),
+				"value function class", recordRunTime(Func0.class, false, true),
+				"named action", recordRunTime(Action0.class, true, true),
+				"named function", recordRunTime(FuncLong.class, true, true),
+				"named value function", recordRunTime(Func0.class, true, true));
+		for (int attempt = 0; attempt < 80 && (hasLiveLoader(loaders) || control.get() != null); attempt++) {
 			System.gc();
 			Thread.sleep(25);
 		}
+		assertNull(control.get(), "unrecorded proxy also retained, loader GC not established");
 		assertAll(loaders.entrySet().stream().map(entry -> () ->
 				assertNull(entry.getValue().get(), entry.getKey() + " loader is still retained")));
 	}

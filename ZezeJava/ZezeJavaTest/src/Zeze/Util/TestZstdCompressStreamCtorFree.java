@@ -23,38 +23,27 @@ import org.junit.jupiter.api.Test;
 public class TestZstdCompressStreamCtorFree {
 
 	@Test
-	public void testCtorFailureThrows() {
-		// 负dstBufSize：dstBuf数组分配失败，cstream已建立——构造失败的可达路径
-		Assertions.assertThrows(NegativeArraySizeException.class, () -> new ZstdFactory.ZstdCompressStream(
-				-1, ZstdFactory.ZstdCompressStream.DEFAULT_COMPRESS_LEVEL,
-				ZstdFactory.ZstdCompressStream.DEFAULT_WINDOW_LOG));
-	}
-
-	@Test
 	public void testRepeatedFailedCtorKeepsNativeHealthy() throws IOException {
 		// 反复失败的构造（修复前每次泄漏一个cctx）不得影响后续native调用
 		for (var i = 0; i < 100; i++) {
-			try {
-				new ZstdFactory.ZstdCompressStream(-1,
-						ZstdFactory.ZstdCompressStream.DEFAULT_COMPRESS_LEVEL,
-						ZstdFactory.ZstdCompressStream.DEFAULT_WINDOW_LOG);
-				Assertions.fail("unreachable");
-			} catch (NegativeArraySizeException expected) {
-			}
+			// 负dstBufSize：dstBuf数组分配失败，cstream已建立——构造失败的可达路径
+			Assertions.assertThrows(NegativeArraySizeException.class, () -> new ZstdFactory.ZstdCompressStream(
+					-1, ZstdFactory.ZstdCompressStream.DEFAULT_COMPRESS_LEVEL,
+					ZstdFactory.ZstdCompressStream.DEFAULT_WINDOW_LOG));
 		}
 		// 失败后合法流仍可完整压缩往返
 		var data = new byte[700];
 		new Random(42).nextBytes(data);
 		var bufcp = new BufferCodec();
-		var cp = ZstdFactory.newCompressStream();
-		cp.compress(data, 0, data.length, (Zeze.Net.Codec)bufcp);
-		cp.flush((Zeze.Net.Codec)bufcp);
-		cp.close();
+		try (var cp = ZstdFactory.newCompressStream()) {
+			cp.compress(data, 0, data.length, (Zeze.Net.Codec)bufcp);
+			cp.flush((Zeze.Net.Codec)bufcp);
+		}
 		var bufdp = new BufferCodec();
-		var dp = ZstdFactory.newDecompressStream();
-		dp.decompress(bufcp.getBuffer().Bytes, bufcp.getBuffer().ReadIndex, bufcp.getBuffer().size(),
-				(Zeze.Net.Codec)bufdp);
-		dp.close();
+		try (var dp = ZstdFactory.newDecompressStream()) {
+			dp.decompress(bufcp.getBuffer().Bytes, bufcp.getBuffer().ReadIndex, bufcp.getBuffer().size(),
+					(Zeze.Net.Codec)bufdp);
+		}
 		Assertions.assertArrayEquals(data, java.util.Arrays.copyOfRange(
 				bufdp.getBuffer().Bytes, bufdp.getBuffer().ReadIndex, bufdp.getBuffer().WriteIndex));
 	}

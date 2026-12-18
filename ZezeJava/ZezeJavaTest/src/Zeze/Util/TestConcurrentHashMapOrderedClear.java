@@ -1,5 +1,9 @@
 package Zeze.Util;
 
+import java.util.ArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -23,24 +27,33 @@ public class TestConcurrentHashMapOrderedClear {
 		var m = new ConcurrentHashMapOrdered<Integer, Integer>();
 		var keyGen = new AtomicInteger();
 		var running = new AtomicBoolean(true);
-		var putters = new Thread[8];
-		for (int t = 0; t < putters.length; t++)
-			putters[t] = new Thread(() -> {
-				while (running.get())
-					m.put(keyGen.incrementAndGet(), 1);
-			});
-		var clearer = new Thread(() -> {
-			while (running.get())
-				m.clear();
-		});
-		for (var p : putters)
-			p.start();
-		clearer.start();
-		Thread.sleep(500);
-		running.set(false);
-		for (var p : putters)
-			p.join();
-		clearer.join();
+		var start = new CyclicBarrier(10);
+		var workers = new ArrayList<FutureTask<Integer>>();
+		try {
+			for (int i = 0; i < 9; i++) {
+				boolean clear = i == 8;
+				var worker = new FutureTask<Integer>(() -> {
+					start.await(5, TimeUnit.SECONDS);
+					int operations = 0;
+					while (running.get()) {
+						if (clear)
+							m.clear();
+						else
+							m.put(keyGen.incrementAndGet(), 1);
+						operations++;
+					}
+					return operations;
+				});
+				workers.add(worker);
+				Thread.ofPlatform().daemon().start(worker);
+			}
+			start.await(5, TimeUnit.SECONDS);
+			Thread.sleep(500); // 保持原始满载窗口
+		} finally {
+			running.set(false);
+		}
+		for (var worker : workers)
+			Assertions.assertTrue(worker.get(5, TimeUnit.SECONDS) > 0, "worker did not participate");
 
 		// 静止后不变量：size() == 可见条目数，且非负
 		var visible = new AtomicInteger();

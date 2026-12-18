@@ -1,13 +1,10 @@
 package Zeze.Transaction;
 
-import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
-import java.net.URLClassLoader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
@@ -24,6 +21,10 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** S4/S5 implementation witnesses; backend is real RocksDB, no SM/GCM. */
@@ -129,17 +130,12 @@ public class TestFormalCheckpoint {
 				return put(app, table, 1, 2);
 			});
 			long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-			boolean blockedAtRrs = false;
-			while (System.nanoTime() < until && !w.isDone()) {
-				var thread = writerThread.get();
-				if (thread != null)
-					for (var frame : thread.getStackTrace())
-						if (frame.getClassName().equals(RelativeRecordSet.class.getName())
-								&& frame.getMethodName().equals("lockCommit")) blockedAtRrs = true;
-				if (blockedAtRrs) break;
-				Thread.yield();
+			var group = r.getRelativeRecordSet();
+			while (writerThread.get() == null || !group.hasQueuedThread(writerThread.get())) {
+				assertFalse(w.isDone(), "writer finished before the snapshot was released");
+				assertTrue(System.nanoTime() < until, "writer did not queue on the held record group");
+				java.util.concurrent.locks.LockSupport.parkNanos(100_000);
 			}
-			assertTrue(blockedAtRrs, "writer must wait on the held RRS lock");
 			assertFalse(w.isDone());
 			release.countDown();
 			f.get(20, TimeUnit.SECONDS); w.get(20, TimeUnit.SECONDS);
@@ -206,7 +202,7 @@ public class TestFormalCheckpoint {
 		final Database delegate;
 		final Database.Table target;
 		int failuresLeft;
-		int attempts;
+		final java.util.ArrayList<Tx> attempts = new java.util.ArrayList<>();
 		String crashAt = "";
 		FaultDatabase(Values table) {
 			super(null, new Config.DatabaseConf());
@@ -215,15 +211,17 @@ public class TestFormalCheckpoint {
 		}
 		final class Tx implements Database.Transaction {
 			final Database.Transaction inner = delegate.beginTransaction();
+			boolean rolledBack;
+			boolean closed;
 			@Override public void commit() {
-				attempts++;
+				attempts.add(this);
 				if (crashAt.equals("beforeDb")) halt(crashAt);
 				if (failuresLeft-- > 0) throw new IllegalStateException("formal transient conflict");
 				inner.commit();
 				if (crashAt.equals("afterDb")) halt(crashAt);
 			}
-			@Override public void rollback() { inner.rollback(); }
-			@Override public void close() throws Exception { inner.close(); }
+			@Override public void rollback() { inner.rollback(); rolledBack = true; }
+			@Override public void close() throws Exception { inner.close(); closed = true; }
 		}
 		@Override public Database.Transaction beginTransaction() { return new Tx(); }
 		@Override public boolean isTransientWriteConflict(Throwable e) {
@@ -250,7 +248,14 @@ public class TestFormalCheckpoint {
 		var table = new Values(); var app = start(temp.resolve("db-retry"), table, "async", 3);
 		try {
 			var r = put(app, table, 1, 41); var db = inject(table); db.failuresLeft = 1;
-			flush(app, r); assertEquals(2, db.attempts);
+			flush(app, r);
+			assertEquals(2, db.attempts.size());
+			var first = db.attempts.get(0);
+			var second = db.attempts.get(1);
+			assertNotSame(first.inner, second.inner);
+			assertTrue(first.rolledBack && first.closed);
+			assertTrue(second.closed);
+			assertFalse(second.rolledBack);
 			assertEquals(41, disk(table, 1)); assertFalse(r.getDirty());
 		} finally { app.stop(); }
 	}
@@ -300,19 +305,9 @@ public class TestFormalCheckpoint {
 		stage("checkpoint-flush-end");
 		assertFalse(r.getDirty()); halt(point); // after clean, without stop/shutdown hooks
 	}
-	private String classpath() throws Exception {
-		var entries = new LinkedHashSet<String>();
-		for (var loader = getClass().getClassLoader(); loader != null; loader = loader.getParent())
-			if (loader instanceof URLClassLoader urls)
-				for (var url : urls.getURLs())
-					if (url.getProtocol().equals("file")) entries.add(Path.of(url.toURI()).toAbsolutePath().toString());
-		for (var entry : System.getProperty("java.class.path").split(java.util.regex.Pattern.quote(File.pathSeparator)))
-			entries.add(Path.of(entry).toAbsolutePath().toString());
-		return String.join(File.pathSeparator, entries);
-	}
 	private void child(Path dir, String mode, String point, long expected, int exit) throws Exception {
 		long prepareBegin = System.nanoTime();
-		var arguments = List.of("-ea", "-Dzeze.test.env=off", "-cp", classpath(), getClass().getName(), mode, point, Long.toString(expected));
+		var arguments = List.of("-ea", "-Dzeze.test.env=off", "-cp", harness.ForkedJvmExtension.classpath(getClass()), getClass().getName(), mode, point, Long.toString(expected));
 		var argFile = dir.resolve("java.args");
 		Files.write(argFile, arguments.stream().map(s -> '"' + s.replace("\\", "\\\\").replace("\"", "\\\"") + '"').toList(),
 				Charset.forName(System.getProperty("native.encoding", "UTF-8")));
@@ -321,7 +316,8 @@ public class TestFormalCheckpoint {
 		long launch = System.nanoTime();
 		System.out.println("FORMAL_PARENT stage=launch" + label + " epochMs=" + System.currentTimeMillis()
 				+ " prepareMs=" + TimeUnit.NANOSECONDS.toMillis(launch - prepareBegin));
-		var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(), "@" + argFile)
+		boolean windows = System.getProperty("os.name").startsWith("Windows");
+		var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java").toString(), "@" + argFile)
 				.directory(dir.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
 		long started = System.nanoTime();
 		System.out.println("FORMAL_PARENT stage=started" + label + " pid=" + process.pid()
@@ -344,20 +340,26 @@ public class TestFormalCheckpoint {
 					System.out.println("FORMAL_PARENT stage=trace-read-failed" + label + " " + e);
 				}
 			} finally {
-				if (alive) { process.destroyForcibly(); process.waitFor(10, TimeUnit.SECONDS); }
+				if (alive) { process.destroyForcibly(); assertTrue(process.waitFor(10, TimeUnit.SECONDS), "child survived: " + log); }
 			}
 		}
 	}
 
 	// 启动 30 个子进程，归入 integrationTest。
-	@Timeout(600)
-	@Test void hardCrashAndRestartRetainOnlyTheCommittedBackend() throws Exception {
-		for (var mode : List.of("async", "immediate", "whenCommit"))
-			for (var point : List.of("encoded", "beforeDb", "afterDb", "clean", "response")) {
-				var dir = Files.createDirectory(temp.resolve(mode + "-" + point));
-				long expected = point.equals("encoded") || point.equals("beforeDb") || mode.equals("async") && point.equals("response") ? -1 : 51;
-				child(dir, mode, point, expected, 73); child(dir, mode, "verify", expected, 0);
-				System.out.println("CRASH_RESTART_VERIFIED mode=" + mode + " point=" + point + " value=" + expected);
-			}
+	static Stream<Arguments> crashScenarios() {
+		return Stream.of("async", "immediate", "whenCommit").flatMap(mode ->
+				Stream.of("encoded", "beforeDb", "afterDb", "clean", "response")
+						.map(point -> Arguments.of(mode, point)));
+	}
+
+	@ParameterizedTest(name = "{0} / {1}")
+	@MethodSource("crashScenarios")
+	void hardCrashAndRestartRetainOnlyTheCommittedBackend(String mode, String point) throws Exception {
+		var dir = Files.createDirectory(temp.resolve(mode + "-" + point));
+		long expected = point.equals("encoded") || point.equals("beforeDb")
+				|| mode.equals("async") && point.equals("response") ? -1 : 51;
+		child(dir, mode, point, expected, 73);
+		child(dir, mode, "verify", expected, 0);
+		System.out.println("CRASH_RESTART_VERIFIED mode=" + mode + " point=" + point + " value=" + expected);
 	}
 }

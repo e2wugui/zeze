@@ -30,6 +30,13 @@ public class TestSocketAcceptCloseOnce {
 	public static class ThrowingAcceptService extends Service {
 		public final boolean throwAfterAdd;
 		public final AtomicInteger closeCount = new AtomicInteger();
+		final java.util.concurrent.CountDownLatch disposed = new java.util.concurrent.CountDownLatch(1);
+
+		@Override
+		public void OnSocketDisposed(AsyncSocket socket) throws Exception {
+			super.OnSocketDisposed(socket);
+			disposed.countDown();
+		}
 
 		public ThrowingAcceptService(boolean throwAfterAdd) {
 			super("TestSocketAcceptCloseOnce");
@@ -76,6 +83,7 @@ public class TestSocketAcceptCloseOnce {
 			try (var client = new Socket("127.0.0.1", port)) {
 				await("OnSocketClose after OnSocketAccept throw", 10_000, () -> server.closeCount.get() >= 1);
 			}
+			Assertions.assertTrue(server.disposed.await(10, java.util.concurrent.TimeUnit.SECONDS), "socket 未完成释放");
 			Assertions.assertEquals(1, server.closeCount.get(), "OnSocketClose must fire exactly once");
 			await("socketMap drained", 10_000, () -> server.getSocketCount() == 0);
 		} finally {
@@ -91,6 +99,7 @@ public class TestSocketAcceptCloseOnce {
 			try (var client = new Socket("127.0.0.1", port)) {
 				await("OnSocketClose for rejected accept", 10_000, () -> server.closeCount.get() >= 1);
 			}
+			Assertions.assertTrue(server.disposed.await(10, java.util.concurrent.TimeUnit.SECONDS), "socket 未完成释放");
 			Assertions.assertEquals(1, server.closeCount.get(), "rejected accept must also get exactly one close");
 			Assertions.assertEquals(0, server.getSocketCount());
 		} finally {

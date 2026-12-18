@@ -4,6 +4,7 @@ import harness.Fast;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * FND8-38回归：Agent.resend 判死（createTime基准，门槛rpc.getTimeout()，分支在前）
@@ -40,24 +41,14 @@ public class TestAgentResendBeforeDeathThreshold {
 	// 门槛大于扫描周期的rpc，判死前必须至少经历一次同号重发（对tick相位任意成立）。
 	@Test
 	public void testGuaranteeAtLeastOneResendBeforeDeadline() {
-		for (int rpcTimeout : new int[]{1500, 2000, 2500, 3000, 4999, 5000, 8000, 60_000}) {
+		assertFalse(resendFiresBeforeDeadline(1500, AET, 0), "旧固定间隔会错过首次重发");
+		for (int rpcTimeout : new int[]{1001, 1500, 2000, 2500, 3000, 4999, 5000, 8000, 60_000}) {
 			long interval = Agent.resendIntervalOf(AET, rpcTimeout);
-			for (long phase = 0; phase < 1000; phase += 50) { // 任意tick相位
+			for (long phase = 0; phase < 1000; phase++) { // 任意tick相位
 				assertTrue(resendFiresBeforeDeadline(rpcTimeout, interval, phase),
 						"timeout=" + rpcTimeout + " phase=" + phase + " 必须判死前至少重发一次");
 			}
 		}
-	}
-
-	// 修复前形态（固定间隔=AET）对窗口内rpc不满足该性质（红基准，证明测试有区分度）。
-	@Test
-	public void testOldFixedIntervalFails() {
-		int rpcTimeout = 1500;
-		long oldInterval = AET;
-		boolean anyFail = false;
-		for (long phase = 0; phase < 1000; phase += 50)
-			anyFail |= !resendFiresBeforeDeadline(rpcTimeout, oldInterval, phase);
-		assertTrue(anyFail, "固定间隔=AppendEntriesTimeout 对窗口内rpc必然存在判死先于首发的相位");
 	}
 
 	// 间隔不超过AppendEntriesTimeout（正常rpc重发节奏不加密）；timeout=0维持AET。

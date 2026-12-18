@@ -29,27 +29,27 @@ public class CBasicSimpleAddConcurrent {
 			MacroBench.run("C_Concurrent", Warmups, Rounds, AddCount, () -> {
 				for (long k = 0; k < ConcurrentLevel; ++k) {
 					final long rk = k;
-					App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call();
+					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call());
 				}
 				var tasks = new ArrayList<Future<Long>>(Batch);
 				for (int i = 0; i < AddCount; ++i) {
 					final long key = i % ConcurrentLevel;
 					tasks.add(TaskSpec.ofProcedure(
-							App.Instance.getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
+							Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
 					if ((i + 1) % Batch == 0) {
 						for (var task : tasks)
-							task.get();
+							Assertions.assertEquals(0L, task.get().longValue());
 						tasks.clear();
 					}
 				}
 				for (var task : tasks)
-					task.get();
+					Assertions.assertEquals(0L, task.get().longValue());
 			});
 			System.out.println(Zeze.Util.ZezeCounter.instance.snapshotAndReset().formattedLog());
-			App.Instance.getZeze().newProcedure(CBasicSimpleAddConcurrent::Check, "check").call();
+			App.Instance.getZeze().newProcedure(CBasicSimpleAddConcurrent::Check, "check").call());
 			for (long k = 0; k < ConcurrentLevel; ++k) {
 				final long rk = k;
-				App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call();
+				Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call());
 			}
 		} finally {
 			//App.Instance.Stop();
@@ -60,6 +60,8 @@ public class CBasicSimpleAddConcurrent {
 		long sum = 0;
 		for (long i = 0; i < ConcurrentLevel; ++i) {
 			var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(i);
+			Assertions.assertEquals(AddCount / ConcurrentLevel + (i < AddCount % ConcurrentLevel ? 1 : 0),
+					r.getLong2(), "key=" + i);
 			sum += r.getLong2();
 		}
 		Assertions.assertEquals(AddCount, sum);

@@ -53,15 +53,23 @@ public class TestMutableContainerContracts {
 		assertEquals(2, pairs.getKey(0));
 		assertEquals(20, pairs.getValue(0));
 		assertEquals(4, pairs.size());
+		for (int i = 1; i <= 3; i++) {
+			assertEquals(i, pairs.getKey(i));
+			assertEquals(i * 10, pairs.getValue(i));
+		}
 	}
 
 	@Test
-	public void zeroAdditionReturnsAMutableValueAndSelfRemovalClears() {
+	public void zeroAdditionReturnsAMutableValue() {
 		var one = Id128.Zero.add(1);
 		assertEquals(1, one.getLow());
 		one.increment(1);
 		assertEquals(2, one.getLow());
 		assertEquals(0, Id128.Zero.getLow());
+	}
+
+	@Test
+	public void selfRemovalClearsIdentitySet() {
 		var set = new IdentityHashSet<Object>();
 		for (int i = 0; i < 200; i++)
 			set.add(new Object());

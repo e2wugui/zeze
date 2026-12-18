@@ -38,6 +38,9 @@ public class TestInternalRpcAfterShutdown {
 		var seq = raft.getLogSequence();
 		seq.trySetTerm(1);
 		raft.shutdown();
+		var last = seq.getLastIndex();
+		var committed = seq.getCommitIndex();
+		var applied = seq.getLastApplied();
 
 		// 1. 关停后投递同任期 InstallSnapshot(offset=0) 不得新建 .installing 文件或登记会话。
 		var snap = new InstallSnapshot();
@@ -108,5 +111,12 @@ public class TestInternalRpcAfterShutdown {
 		snapRes.Argument.setTerm(1);
 		snapRes.Result.setTerm(2);
 		assertEquals(0L, processSnapRes.invoke(snapState, seq, peer, snapRes));
+		assertTrue(raft.isShutdown);
+		assertEquals(1, seq.getTerm());
+		assertEquals(last, seq.getLastIndex());
+		assertEquals(committed, seq.getCommitIndex());
+		assertEquals(applied, seq.getLastApplied());
+		org.junit.jupiter.api.Assertions.assertNull(peer.getPending());
+		assertFalse(raft.isReceivingSnapshot());
 	}
 }

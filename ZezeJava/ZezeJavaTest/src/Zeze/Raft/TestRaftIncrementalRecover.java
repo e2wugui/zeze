@@ -117,6 +117,14 @@ public class TestRaftIncrementalRecover {
 			assertFalse(logSequence.tryRecoverFromWatermark(), "无水位行必须回退全量恢复");
 			assertEquals(0, logSequence.getLastApplied());
 		}
+		saveSnapshotAndApplySuffix();
+		try (var db = new RocksDatabase(Path.of(dbHome, "statemachine").toString())) {
+			var watermarks = db.getOrAddTable("Zeze.Raft.RocksRaft.AppliedWatermark");
+			var key = new byte[]{0};
+			org.junit.jupiter.api.Assertions.assertNotNull(watermarks.get(key));
+			watermarks.delete(key);
+		}
+		assertRestartRestoresSnapshot();
 	}
 
 	private void saveSnapshotAndApplySuffix() throws Exception {

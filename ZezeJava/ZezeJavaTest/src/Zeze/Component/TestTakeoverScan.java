@@ -44,6 +44,10 @@ public class TestTakeoverScan {
 				return 0L;
 			}, "TestTakeoverScan.forgeDead")).call();
 			Assertions.assertEquals(0L, rc);
+			// 先让有效租约对扫描可见，再以过期租约转移成功为扫描进度证据。
+			var liveExpireAt = System.currentTimeMillis() + 60_000;
+			TakeoverTestEnv.forgeLease(app, 888, 5, liveExpireAt);
+			app.checkpointRun();
 			// 租约最后伪造：lease存在之前扫描walk会跳过777，避免【空数据+过期租约】竞态被立空碑。
 			TakeoverTestEnv.forgeLease(app, 777, 5, System.currentTimeMillis() - 1_000);
 			// TableX.walk只看底层存储（未见checkpoint的新增记录不可见）：伪造后必须强制checkpoint，
@@ -65,11 +69,7 @@ public class TestTakeoverScan {
 			Assertions.assertEquals(0L, rcPoll);
 			Assertions.assertEquals(77, got[0], "扫描接管的数据应可取回");
 
-			// 未过期的租约：扫描不动（flap保护由tryTransfer内部实现，这里验证扫描入口不误报）。
-			var liveExpireAt = System.currentTimeMillis() + 60_000;
-			TakeoverTestEnv.forgeLease(app, 888, 5, liveExpireAt);
-			app.checkpointRun(); // 同上：让888对扫描walk可见，断言"可见但不误动"才有意义
-			Thread.sleep(500); // 至少两个扫描周期
+			TakeoverTestEnv.waitTryTransferQueue();
 			var lease888 = TakeoverTestEnv.readLease(app, 888);
 			Assertions.assertEquals(liveExpireAt, lease888[1], "未过期租约不得被扫描立碑");
 		} finally {

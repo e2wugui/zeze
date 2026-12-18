@@ -13,20 +13,19 @@ import org.tikv.common.BytePairWrapper;
 import org.tikv.common.ByteWrapper;
 import org.tikv.common.TiConfiguration;
 import org.tikv.common.TiSession;
-import org.tikv.common.operation.iterator.ConcreteScanIterator;
 import org.tikv.common.util.ConcreteBackOffer;
 import org.tikv.raw.RawKVClient;
 import org.tikv.shade.com.google.protobuf.ByteString;
 import org.tikv.txn.KVClient;
 import org.tikv.txn.TwoPhaseCommitter;
 
-@Disabled
+@Disabled("仅限独立 TiKV 测试集群，使用固定键，禁止连接共享环境")
 @NullMarked
 public final class TestDatabaseTikv {
 	private static final String serverAddr = "10.12.7.140:5379";
 
+	@harness.Extra
 	@Test
-
 	public void testSimple() throws Exception {
 		try (TiSession session = TiSession.create(TiConfiguration.createRawDefault(serverAddr));
 			 RawKVClient client = session.createRawClient()) {
@@ -46,8 +45,8 @@ public final class TestDatabaseTikv {
 		}
 	}
 
+	@harness.Extra
 	@Test
-
 	public void testBatch() throws Exception {
 		try (TiSession session = TiSession.create(TiConfiguration.createRawDefault(serverAddr));
 			 RawKVClient client = session.createRawClient()) {
@@ -110,8 +109,8 @@ public final class TestDatabaseTikv {
 		return version;
 	}
 
+	@harness.Extra
 	@Test
-
 	public void testTxn() throws Exception {
 		try (TiSession session = TiSession.create(TiConfiguration.createDefault(serverAddr));
 			 KVClient kvClient = session.createKVClient()) {
@@ -172,27 +171,10 @@ public final class TestDatabaseTikv {
 		}
 	}
 
+	@harness.Bench
 	@Test
-
 	public void testTxnPerf() throws Exception {
-		var t = System.currentTimeMillis();
-		System.out.println(t + " begin");
-		var ts = new Thread[10];
-		for (int i = 0; i < 10; i++) {
-			int j = i;
-			ts[i] = new Thread(() -> {
-				try {
-					runTxnPerf(j * 10000);
-				} catch (Exception e) {
-					e.printStackTrace();
-				}
-			});
-			ts[i].start();
-		}
-		for (int i = 0; i < 10; i++)
-			ts[i].join();
-		var t2 = System.currentTimeMillis();
-		System.out.println(t2 + " end " + (t2 - t) + " ms");
+		runParallel(TestDatabaseTikv::runTxnPerf);
 	}
 
 	public static void runRawPerf(int base) throws Exception {
@@ -226,54 +208,33 @@ public final class TestDatabaseTikv {
 		}
 	}
 
+	@harness.Bench
 	@Test
-
 	public void testRawPerf() throws Exception {
-		var t = System.currentTimeMillis();
-		System.out.println(t + " begin");
-		var ts = new Thread[10];
-		for (int i = 0; i < 10; i++) {
-			int j = i;
-			ts[i] = new Thread(() -> {
-				try {
-					runRawPerf(j * 10000);
-				} catch (Exception e) {
-					e.printStackTrace();
-				}
-			});
-			ts[i].start();
-		}
-		for (int i = 0; i < 10; i++)
-			ts[i].join();
-		var t2 = System.currentTimeMillis();
-		System.out.println(t2 + " end " + (t2 - t) + " ms");
+		runParallel(TestDatabaseTikv::runRawPerf);
 	}
 
-	@Test
-
-	public void testRawScan() throws Exception {
-		try (TiSession session = TiSession.create(TiConfiguration.createRawDefault(serverAddr));
-			 RawKVClient client = session.createRawClient()) {
-			var it = client.scan0(ByteString.copyFromUtf8("k1"), ByteString.copyFromUtf8("k3"));
-			while (it.hasNext()) {
-				var e = it.next();
-				System.out.println(e.getKey() + " : " + e.getValue());
-			}
-		}
+	@FunctionalInterface
+	private interface Worker {
+		void accept(int base) throws Exception;
 	}
 
-	@Test
-
-	public void testTxnScan() throws Exception {
-		var config = TiConfiguration.createDefault(serverAddr);
-		try (TiSession session = TiSession.create(config)) {
-			var it = new ConcreteScanIterator(config, session.getRegionStoreClientBuilder(),
-					ByteString.copyFromUtf8("key1"), ByteString.copyFromUtf8("key3"),
-					session.getTimestamp().getVersion());
-			while (it.hasNext()) {
-				var e = it.next();
-				System.out.println(e.getKey() + " : " + e.getValue());
+	private static void runParallel(Worker worker) throws Exception {
+		var executor = java.util.concurrent.Executors.newFixedThreadPool(10);
+		try {
+			var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+			for (int i = 0; i < 10; i++) {
+				int base = i * 10000;
+				futures.add(executor.submit(() -> {
+					worker.accept(base);
+					return null;
+				}));
 			}
+			for (var future : futures)
+				future.get(5, java.util.concurrent.TimeUnit.MINUTES);
+		} finally {
+			executor.shutdownNow();
+			assertTrue(executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS));
 		}
 	}
 }

@@ -92,7 +92,24 @@ public class TestOneByOneInlineDispatch {
 			inner.submit.accept(() -> completed.set(true), DispatchMode.Normal);
 			observedBeforeReturn.set(completed.get());
 		}, DispatchMode.Normal);
-		assertTrue(observedBeforeReturn.get(), "a different bucket must retain its executor's inline behavior");
+		assertTrue(observedBeforeReturn.get(), "different engines must retain inline behavior");
+
+		completed.set(false);
+		observedBeforeReturn.set(false);
+		if (key2) {
+			var queue = new TaskOneByOneByKey2(2, Runnable::run);
+			TaskSpec.ofAction(() -> {
+				TaskSpec.ofAction(() -> completed.set(true)).executeOneByOne(1, queue);
+				observedBeforeReturn.set(completed.get());
+			}).executeOneByOne(0, queue);
+		} else {
+			var queue = new TaskOneByOneByKey(2, Runnable::run);
+			TaskSpec.ofAction(() -> {
+				TaskSpec.ofAction(() -> completed.set(true)).executeOneByOne(1, queue);
+				observedBeforeReturn.set(completed.get());
+			}).executeOneByOne(0, queue);
+		}
+		assertTrue(observedBeforeReturn.get(), "another bucket in the same engine must run inline");
 	}
 
 	@ParameterizedTest
@@ -114,13 +131,16 @@ public class TestOneByOneInlineDispatch {
 		};
 		var engine = newEngine(key2, decorated);
 		var correctContexts = new AtomicInteger();
+		var contexts = new java.util.HashSet<Integer>();
 		engine.submit.accept(() -> {
 			for (int i = 0; i < 10; i++)
 				engine.submit.accept(() -> {
+					contexts.add(executorContext.get());
 					if (Integer.valueOf(nextContext.get()).equals(executorContext.get()))
 						correctContexts.incrementAndGet();
 				}, (i & 1) == 0 ? DispatchMode.Normal : DispatchMode.Critical);
 		}, DispatchMode.Normal);
+		assertTrue(contexts.size() > 1, "dispatch mode changes must renew executor context");
 		assertEquals(10, correctContexts.get(), "tasks must run inside their dispatch's executor decoration");
 		assertNull(executorContext.get(), "executor context must be restored after the queue drains");
 	}

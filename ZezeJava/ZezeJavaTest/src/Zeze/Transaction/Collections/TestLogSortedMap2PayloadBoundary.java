@@ -16,6 +16,7 @@ public class TestLogSortedMap2PayloadBoundary {
 		var leader = new LogSortedMap2<Long, BValue>(0, null, null, meta, null);
 		var v1 = new BValue();
 		v1.mapKey(1L);
+		v1.setInt_1(73);
 		leader.getModified().put(1L, v1);
 		var bb = ByteBuffer.Allocate();
 		leader.encode(bb);
@@ -25,6 +26,8 @@ public class TestLogSortedMap2PayloadBoundary {
 		Assertions.assertTrue(bb.isEmpty());
 		Assertions.assertEquals(1, follower.size());
 		Assertions.assertFalse(Zeze.Transaction.TransactionLog.class.isInstance(leader));
-		Assertions.assertTrue(java.util.Arrays.stream(LogSortedMap2.class.getMethods()).noneMatch(method -> method.getName().equals("commit")));
+		Assertions.assertEquals(73, java.util.Objects.requireNonNull(follower.get(1L)).getInt_1());
+		for (String name : new String[]{"commit", "beginSavepoint"})
+			Assertions.assertThrows(NoSuchMethodException.class, () -> leader.getClass().getMethod(name), name);
 	}
 }

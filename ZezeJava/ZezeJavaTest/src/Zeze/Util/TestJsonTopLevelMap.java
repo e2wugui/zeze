@@ -20,34 +20,37 @@ import Zeze.Util.LongHashMap;
 public final class TestJsonTopLevelMap {
 	@Test
 	public void testTopLevelIntHashMapThrows() {
-		var ex = assertThrows(InstantiationException.class,
-				() -> Json.parse("{\"1\":5,\"2\":6}", IntHashMap.class));
-		assertNotNull(ex.getMessage());
-		assertTrue(ex.getMessage().contains("without concrete value type"), ex.getMessage());
+		assertUntypedRejected(IntHashMap.class);
 	}
 
 	@Test
 	public void testTopLevelLongHashMapThrows() {
-		assertThrows(InstantiationException.class, () -> Json.parse("{\"1\":5}", LongHashMap.class));
+		assertUntypedRejected(LongHashMap.class);
 	}
 
 	@Test
 	public void testTopLevelLongConcurrentHashMapThrows() {
-		assertThrows(InstantiationException.class, () -> Json.parse("{\"1\":5}", LongConcurrentHashMap.class));
+		assertUntypedRejected(LongConcurrentHashMap.class);
+	}
+
+	private static void assertUntypedRejected(Class<?> type) {
+		assertThrows(InstantiationException.class, () -> Json.parse("{\"1\":5,\"2\":6}", type), type.getName());
 	}
 
 	static class Bean {
 		IntHashMap<String> typed = new IntHashMap<>();
 		LongHashMap<String> typedLong = new LongHashMap<>();
+		LongConcurrentHashMap<String> concurrent = new LongConcurrentHashMap<>();
 	}
 
 	@Test
 	public void testTypedFieldStillParses() throws ReflectiveOperationException {
 		// 回归：带具体值类型的字段级路径不受影响（paramTypes[0] 为 Class，正常取值解析）
-		Bean b = Json.parse("{\"typed\":{\"1\":\"a\",\"2\":\"b\"},\"typedLong\":{\"7\":\"z\"}}", Bean.class);
+		Bean b = Json.parse("{\"typed\":{\"1\":\"a\",\"2\":\"b\"},\"typedLong\":{\"7\":\"z\"},\"concurrent\":{\"8\":\"v\"}}", Bean.class);
 		assertEquals("a", requireNonNull(b).typed.get(1));
 		assertEquals("b", b.typed.get(2));
 		assertEquals("z", b.typedLong.get(7L));
+		assertEquals("v", b.concurrent.get(8L));
 	}
 
 	public static void main(String[] args) throws ReflectiveOperationException {

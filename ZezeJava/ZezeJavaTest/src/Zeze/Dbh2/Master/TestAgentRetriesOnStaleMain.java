@@ -1,8 +1,9 @@
 package Zeze.Dbh2.Master;
 
 import harness.Extra;
-import java.lang.reflect.Field;
-import java.net.ServerSocket;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,18 +20,10 @@ import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
-/**
- * FND22 GA-C01回归（agent侧重试契约钉住）：宽方向拒绝码eSplittingStaleMain(8)必须落在
- * MasterAgent重试端的"非终局码保留重试"分支——重试链存活、不触发onSettled（不清pending-settle
- * 标志），成功（rc=0）后终局且onSettled恰执行一次。与master侧主用例
- * （TestWideRefusalRetryable：宽拒绝返回码4→8的行为差异）互补：本用例在新旧代码
- * 上均绿（非终局码重试是既有契约，FND20 GA-C05钉过eTableNotFound形态），钉住的是新码所依赖
- * 的承载面——任何码值≠eSplittingBucketNotFound都不得停链。
- * 形态对齐TestFnd20GAC05：本机回环桩master（真实rpc派发路径）+反射收缩endRetryDelayMs。
- */
+/** 真实RPC响应决定是否重试，只有终局才能结算。 */
+@ResourceLock("MasterAgent.endRetryDelayMs")
 @Fast
 @Extra
 public class TestAgentRetriesOnStaleMain {
@@ -41,12 +34,15 @@ public class TestAgentRetriesOnStaleMain {
 
 	private static final class StubMasterService extends Zeze.Net.Service {
 		final AtomicInteger requests = new AtomicInteger();
+		final CountDownLatch unexpected = new CountDownLatch(1);
+		final int expected;
 		private final ArrayDeque<Integer> script;
 
-		StubMasterService(int port, List<Integer> replyCodes) {
-			super("stubMasterStaleMain", stubServerConfig(port));
+		StubMasterService(Acceptor acceptor, List<Integer> replyCodes, int expected) {
+			super("stubMasterStaleMain", stubServerConfig(acceptor));
 			setNoProcedure(true);
 			script = new ArrayDeque<>(replyCodes);
+			this.expected = expected;
 
 			var fh = new Zeze.Net.Service.ProtocolFactoryHandle<>(EndMove.class, EndMove.TypeId_);
 			fh.Factory = EndMove::new;
@@ -57,15 +53,16 @@ public class TestAgentRetriesOnStaleMain {
 		}
 
 		private long onEndMove(EndMove r) {
-			requests.incrementAndGet();
+			if (requests.incrementAndGet() > expected)
+				unexpected.countDown();
 			var rc = script.poll();
 			r.SendResultCode(rc != null ? IModule.errorCode(AbstractMasterAgent.ModuleId, rc) : 0);
 			return 0;
 		}
 
-		private static Config stubServerConfig(int port) {
+		private static Config stubServerConfig(Acceptor acceptor) {
 			var conf = new ServiceConf();
-			conf.addAcceptor(new Acceptor(port, "127.0.0.1"));
+			conf.addAcceptor(acceptor);
 			var config = new Config();
 			config.getServiceConfMap().put("stubMasterStaleMain", conf);
 			return config;
@@ -90,64 +87,41 @@ public class TestAgentRetriesOnStaleMain {
 		return m;
 	}
 
-	private static Field endRetryDelayField() throws NoSuchFieldException {
-		var f = MasterAgent.class.getDeclaredField("endRetryDelayMs");
-		f.setAccessible(true);
-		return f;
-	}
-
-	private static boolean trySetEndRetryDelayMs(long ms) {
-		try {
-			endRetryDelayField().setLong(null, ms);
-			return true;
-		} catch (NoSuchFieldException e) {
-			return false;
-		} catch (ReflectiveOperationException e) {
-			throw new RuntimeException(e);
-		}
-	}
-
-	/**
-	 * 桩master先回两次eSplittingStaleMain（宽拒绝），第三次回0：必须形成3条请求（重试链存活
-	 * 跨越宽拒绝），且onSettled只在rc=0终局执行一次（宽拒绝期间不得执行——那是终局回调，
-	 * bug语义下它会清pending-settle标志拆掉补发源）。
-	 */
 	@Test
 	public void testStaleMainRetriesUntilSuccessAndSettlesOnce() throws Exception {
+		var replies = List.of(eStaleMainForScript, eStaleMainForScript);
+		int expected = 3;
 		Task.tryInitThreadPool();
-		Assumptions.assumeTrue(trySetEndRetryDelayMs(250),
-				"旧基线无endRetryDelayMs接缝（FND20 GA-C05引入）：30s重试节奏不可在@Fast窗口内观测");
-		var savedDelay = endRetryDelayField().getLong(null);
-		int port;
-		try (var ss = new ServerSocket(0)) {
-			port = ss.getLocalPort();
-		}
-		var server = new StubMasterService(port, List.of(eStaleMainForScript, eStaleMainForScript));
-		server.start();
-		var agent = new MasterAgent(stubClientConfig(port));
-		agent.startAndWaitConnectionReady();
-		var settled = new AtomicInteger();
+		var acceptor = new Acceptor(0, "127.0.0.1");
+		var server = new StubMasterService(acceptor, replies, expected);
+		var savedDelay = MasterAgent.endRetryDelayMs;
 		try {
-			agent.endMoveWithRetryAsync(meta(new Binary(new byte[]{2}), new Binary(new byte[]{5})),
-					settled::incrementAndGet);
-			var deadline = System.currentTimeMillis() + 5_000;
-			while (server.requests.get() < 3 && System.currentTimeMillis() < deadline)
-				Thread.sleep(50);
-			Assertions.assertEquals(3, server.requests.get(),
-					"eSplittingStaleMain（宽拒绝、主表陈旧仍活）必须保留重试：2次拒绝+1次成功共3条请求");
-			// 终局回调异步到达（rpc响应派发线程），等待后再断言恰一次。
-			var settledDeadline = System.currentTimeMillis() + 5_000;
-			while (settled.get() < 1 && System.currentTimeMillis() < settledDeadline)
-				Thread.sleep(50);
-			Assertions.assertEquals(1, settled.get(),
-					"onSettled只在rc=0终局执行恰一次（宽拒绝期间执行=终局语义外溢，会清掉仍活迁移的补发源）");
-			// 成功后停链：窗口内不再有新请求。
-			Thread.sleep(750);
-			Assertions.assertEquals(3, server.requests.get(), "成功（rc=0）后必须停止重试");
+			MasterAgent.endRetryDelayMs = 250;
+			server.start();
+			var socket = (Zeze.Net.TcpSocket)acceptor.getSocket();
+			int port = java.util.Objects.requireNonNull(socket.getLocalInet()).getPort();
+			var agent = new MasterAgent(stubClientConfig(port));
+			try {
+				agent.startAndWaitConnectionReady();
+				var done = new CountDownLatch(1);
+				var settled = new AtomicInteger();
+				agent.endMoveWithRetryAsync(meta(new Binary(new byte[]{2}), new Binary(new byte[]{5})),
+						() -> {
+							settled.incrementAndGet();
+							done.countDown();
+						});
+				Assertions.assertTrue(done.await(5, TimeUnit.SECONDS), "missing settlement");
+				Assertions.assertEquals(expected, server.requests.get(), "settled too early");
+				// 负向观察覆盖两个完整退避周期；额外请求到达立即失败。
+				Assertions.assertFalse(server.unexpected.await(2 * MasterAgent.endRetryDelayMs, TimeUnit.MILLISECONDS),
+						"retry after settlement");
+				Assertions.assertEquals(1, settled.get());
+			} finally {
+				agent.stop();
+			}
 		} finally {
-			agent.stop();
+			MasterAgent.endRetryDelayMs = savedDelay;
 			server.stop();
-			trySetEndRetryDelayMs(savedDelay);
 		}
 	}
 }

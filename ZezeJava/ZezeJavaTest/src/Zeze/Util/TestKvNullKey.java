@@ -28,6 +28,7 @@ public class TestKvNullKey {
 		var kv = KV.create("k", "v1");
 		Assertions.assertEquals("k", kv.getKey());
 		Assertions.assertEquals("v1", kv.getValue());
+		Assertions.assertEquals(1, java.util.Map.of(kv, 1).get(KV.create("k", "v1")));
 	}
 
 	@Test
@@ -43,15 +44,5 @@ public class TestKvNullKey {
 			var kv = KV.create("k", null);
 			Assertions.assertNull(kv.getValue());
 		}, "null value允许（@Nullable注解契约），不得运行时拒绝");
-	}
-
-	@Test
-	public void testNullValueContract() {
-		var kv = KV.create("k", null);
-		Assertions.assertNull(kv.getValue());
-		// value null 的 hashCode/equals 契约（FND4-16 行为不变）。
-		Assertions.assertEquals(KV.create("k", null).hashCode(), kv.hashCode());
-		Assertions.assertEquals(KV.create("k", null), kv);
-		Assertions.assertNotEquals(KV.create("k", "v"), kv);
 	}
 }

@@ -30,13 +30,12 @@ public class DBasicContainerTransaction {
 				for (int i = 0; i < TxnCount; ++i) {
 					final int key = i % Keys;
 					final int value = i;
-					App.Instance.getZeze().newProcedure(() -> add(key, value), "add").call();
+					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> add(key, value), "add").call());
 				}
 			});
-			App.Instance.getZeze().newProcedure(DBasicContainerTransaction::check, "check").call();
-			clearAll();
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(DBasicContainerTransaction::check, "check").call());
 		} finally {
-			//App.Instance.Stop();
+			clearAll();
 		}
 	}
 
@@ -55,18 +54,22 @@ public class DBasicContainerTransaction {
 		for (long key = 0; key < Keys; ++key) {
 			var bean = Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().getOrAdd(key);
 			entries += bean.getMap2().size();
-			for (var b1 : bean.getMap2().values())
-				Assertions.assertEquals(4, b1.getV2().size());
+			var b1 = Objects.requireNonNull(bean.getMap2().get((int)key));
+			int last = TxnCount - 1 - (TxnCount - 1 - (int)key) % Keys;
+			Assertions.assertEquals(last, b1.getV1());
+			Assertions.assertEquals(4, b1.getV2().size());
+			for (int j = 0; j < 4; ++j)
+				Assertions.assertEquals(last + j, b1.getV2().get(j));
 		}
 		Assertions.assertEquals(Keys, entries);
 		return 0;
 	}
 
 	private static void clearAll() throws Exception {
-		App.Instance.getZeze().newProcedure(() -> {
+		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
 			for (long key = 0; key < Keys; ++key)
 				Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().remove(key);
 			return 0L;
-		}, "clear").call();
+		}, "clear").call());
 	}
 }

@@ -63,39 +63,18 @@ public class TestPList2AttachOrder {
 
 			// 越界set/add：IOOBE必须抛出，且item不得被挂接（调用方catch后继续，事务正常提交）。
 			final var items = new Bean1[4];
-			final var caught = new int[] {0, 0, 0, 0};
 			Assertions.assertEquals(0L, TaskSpec.ofProcedure(app.newProcedure(() -> {
 				var list = table.getOrAdd(1L).getList9();
 				var size = list.size();
 				for (var i = 0; i < 4; i++)
 					items[i] = new Bean1();
-				try {
-					list.set(size, items[0]); // ==size，越上界
-				} catch (IndexOutOfBoundsException e) {
-					caught[0]++;
-				}
-				try {
-					list.set(-1, items[1]); // 越下界
-				} catch (IndexOutOfBoundsException e) {
-					caught[2]++;
-				}
-				try {
-					list.add(size + 1, items[2]); // >size，越上界
-				} catch (IndexOutOfBoundsException e) {
-					caught[1]++;
-				}
-				try {
-					list.add(-1, items[3]); // 越下界
-				} catch (IndexOutOfBoundsException e) {
-					caught[3]++;
-				}
+				Assertions.assertThrows(IndexOutOfBoundsException.class, () -> list.set(size, items[0]), "set(size)");
+				Assertions.assertThrows(IndexOutOfBoundsException.class, () -> list.add(size + 1, items[1]), "add(size + 1)");
+				Assertions.assertThrows(IndexOutOfBoundsException.class, () -> list.set(-1, items[2]), "set(-1)");
+				Assertions.assertThrows(IndexOutOfBoundsException.class, () -> list.add(-1, items[3]), "add(-1)");
 				return 0L;
 			}, "TestPList2Attach.oob")).call());
 
-			Assertions.assertEquals(1, caught[0], "set(size)必须抛IOOBE");
-			Assertions.assertEquals(1, caught[1], "add(size+1)必须抛IOOBE");
-			Assertions.assertEquals(1, caught[2], "set(-1)必须抛IOOBE");
-			Assertions.assertEquals(1, caught[3], "add(-1)必须抛IOOBE");
 			for (var i = 0; i < 4; i++)
 				Assertions.assertFalse(items[i].isManaged(),
 						"越界set/add的item不得携带脏归属（isManaged必须为false），item[" + i + "]");
@@ -121,6 +100,17 @@ public class TestPList2AttachOrder {
 			}, "TestPList2Attach.legal")).call());
 			Assertions.assertNotNull(oldSet[0]);
 			Assertions.assertEquals(3, sizeAfterLegal[0]);
+
+			// 第二项已经受管时必须真正进入挂接阶段并中止；最终回滚不保证前项解除归属。
+			Assertions.assertEquals(Procedure.AbortException, app.newProcedure(() -> {
+				var list = requireNonNull(table.get(1L)).getList9();
+				list.addAll(java.util.List.of(new Bean1(), list.get(0)));
+				return Procedure.Success;
+			}, "TestPList2Attach.managedTail").call());
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				Assertions.assertEquals(3, requireNonNull(table.get(1L)).getList9().size());
+				return Procedure.Success;
+			}, "TestPList2Attach.afterAbort").call());
 		} finally {
 			app.stop();
 		}

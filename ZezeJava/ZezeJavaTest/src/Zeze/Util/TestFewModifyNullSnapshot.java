@@ -38,7 +38,9 @@ public class TestFewModifyNullSnapshot {
 		// 快照只读契约保持（原 List.copyOf 即不可变）。
 		var snapshot = list.snapshot();
 		Assertions.assertThrows(UnsupportedOperationException.class, () -> snapshot.add("x"));
-		Assertions.assertThrows(UnsupportedOperationException.class, () -> list.iterator().remove());
+		var iterator = list.iterator();
+		iterator.next();
+		Assertions.assertThrows(UnsupportedOperationException.class, iterator::remove);
 	}
 
 	@Test
@@ -90,7 +92,9 @@ public class TestFewModifyNullSnapshot {
 
 		var snapshot = map.snapshot();
 		Assertions.assertThrows(UnsupportedOperationException.class, () -> snapshot.put("k3", "v3"));
-		Assertions.assertThrows(UnsupportedOperationException.class, () -> map.entrySet().iterator().remove());
+		var iterator = map.entrySet().iterator();
+		iterator.next();
+		Assertions.assertThrows(UnsupportedOperationException.class, iterator::remove);
 	}
 
 	@Test
@@ -114,6 +118,7 @@ public class TestFewModifyNullSnapshot {
 		var list = new FewModifyList<Integer>();
 		list.add(1);
 		list.add(2);
+		Assertions.assertEquals(java.util.List.of(1, 2), list.snapshot());
 		Assertions.assertEquals(2, list.size());
 		Assertions.assertEquals(1, list.get(0));
 		Assertions.assertEquals(2, list.get(1));
@@ -121,6 +126,7 @@ public class TestFewModifyNullSnapshot {
 		var map = new FewModifyMap<Integer, Integer>();
 		map.put(1, 10);
 		map.put(2, 20);
+		Assertions.assertEquals(java.util.Map.of(1, 10, 2, 20), map.snapshot());
 		Assertions.assertEquals(10, map.get(1));
 		Assertions.assertEquals(20, map.get(2));
 	}

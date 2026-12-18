@@ -118,7 +118,7 @@ public class TestPrepareCancelReleasesTransactionLock {
 			Assertions.assertFalse(leaderA.getStateMachine().getTransactions().containsKey(1L),
 					"取消回调必须从事务表清理预占事务 tid=1");
 
-			// 模拟新主提交同键事务 tid=2 并复制到已降级的 Follower A：apply 必须成功获取键锁而不触发 fatalKill。
+			// 在已降级的 Follower A 本地模拟同键事务 tid=2 应用：apply 必须成功获取键锁而不触发 fatalKill。
 			var batch2 = new BBatch.Data();
 			batch2.setTid(2L);
 			batch2.getPuts().put(key, val2);
@@ -126,9 +126,7 @@ public class TestPrepareCancelReleasesTransactionLock {
 			leaderA.getStateMachine().commitBatch(2L);
 
 			Assertions.assertFalse(fatalKilled.get(), "Follower A apply 新主同键事务不得触发 fatalKill");
-			var isShutdownField = Zeze.Raft.Raft.class.getDeclaredField("isShutdown");
-			isShutdownField.setAccessible(true);
-			Assertions.assertFalse(isShutdownField.getBoolean(leaderA.getRaft()), "Follower A 不得因锁泄漏被杀死");
+			Assertions.assertFalse(leaderA.getRaft().isShutdown, "Follower A 不得因锁泄漏被杀死");
 			Assertions.assertEquals(val2, requireNonNull(leaderA.getStateMachine().getBucket()).get(key),
 					"Follower A 必须成功落盘新主事务数据");
 		} finally {

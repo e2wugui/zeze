@@ -18,7 +18,9 @@ import Zeze.Transaction.ChangeListener;
 import Zeze.Transaction.Log;
 import Zeze.Transaction.LogDynamic;
 import Zeze.Transaction.Procedure;
-import Zeze.Util.LongHashMap;
+import java.util.IdentityHashMap;
+import java.util.Set;
+import Zeze.Transaction.Collections.CollOne;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Table1;
@@ -34,8 +36,8 @@ public class TestDynamicBeanCollect {
 
 	private @Nullable Table1 table1;
 	private final Collector collector = new Collector();
-	private long fieldKey; // savepoint日志key：内部bean.objectId+1
-	private long dynKey;   // savepoint日志key：record value.objectId+VAR_dynamic14
+	private @Nullable TransactionLog field;
+	private @Nullable TransactionLog replacement;
 
 	/** 捕获listener视图里dynamic14与bean12(CollOne)的变量日志。 */
 	private static final class Collector implements ChangeListener {
@@ -67,7 +69,7 @@ public class TestDynamicBeanCollect {
 	private Application startApp() throws Exception {
 		var conf = new Config();
 		conf.setServiceManager("disable");
-		conf.setServerId(NextId.incrementAndGet());
+		conf.setServerId(NextId.getAndIncrement());
 		conf.setDefaultTableConf(new Config.TableConf());
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseUrl("test_dynamic_collect_" + conf.getServerId());
@@ -88,21 +90,10 @@ public class TestDynamicBeanCollect {
 	public void testCollectKeepsSetBeanLog() throws Exception {
 		var app = startApp();
 		try {
-			boolean seenFieldLogFirst = false; // 分支甲：内部字段日志先迭代
-			boolean seenSetBeanLogFirst = false; // 分支乙：setBean日志先迭代
-			for (int i = 0; i < 500 && !(seenFieldLogFirst && seenSetBeanLogFirst); i++) {
-				for (int pad = 0; pad < i; pad++)
-					new demo.Bean1(); // 扰动objectId分配，使两种桶序都能出现
-				modifyInnerThenSetBean(app, 8_000_000L + i);
-				// 不变量：任意迭代顺序下，collect出的日志都必须携带setBean信息
-				assertFollowerHasSetBean(requireNonNull(collector.dynamicLog));
-				if (fieldLogIteratesFirst(fieldKey, dynKey))
-					seenFieldLogFirst = true;
-				else
-					seenSetBeanLogFirst = true;
-			}
-			Assertions.assertTrue(seenFieldLogFirst, "未覆盖到内部字段日志先于setBean日志的迭代顺序");
-			Assertions.assertTrue(seenSetBeanLogFirst, "未覆盖到setBean日志先于内部字段日志的迭代顺序");
+			modifyInnerThenSetBean(app, 8_000_000L);
+			assertFollowerHasSetBean(requireNonNull(collector.dynamicLog));
+			checkOrder(true);
+			checkOrder(false);
 		} finally {
 			app.stop();
 		}
@@ -140,6 +131,12 @@ public class TestDynamicBeanCollect {
 			Assertions.assertEquals(222, ((demo.Bean1)follower.getBean()).getV1());
 			// CollOne(Collection)分支：变量日志仍被正常收集
 			Assertions.assertNotNull(collector.bean12Log, "CollOne路径的变量日志未被收集");
+			var payload = ByteBuffer.Allocate();
+			collector.bean12Log.encode(payload);
+			var coll = new CollOne<>(new BSimple(), BSimple::new);
+			coll.applyDelta(payload);
+			Assertions.assertTrue(payload.isEmpty());
+			Assertions.assertEquals(123, coll.getValue().getInt_1());
 		} finally {
 			app.stop();
 		}
@@ -164,8 +161,9 @@ public class TestDynamicBeanCollect {
 			var bs = new BSimple();
 			bs.setInt_1(999);
 			v.setDynamic14(bs); // 后setBean日志(key=v.objectId+VAR_dynamic14)
-			fieldKey = a.objectId() + 1;
-			dynKey = v.objectId() + Table1.VAR_dynamic14;
+			var txn = requireNonNull(Transaction.getCurrent());
+			field = txn.getLog(a.objectId() + 1);
+			replacement = txn.getLog(v.getDynamic14().changeLogKey());
 			return Procedure.Success;
 		}, "TestDynamicBeanCollect.Modify").call());
 	}
@@ -186,13 +184,20 @@ public class TestDynamicBeanCollect {
 		Assertions.assertEquals(999, bs.getInt_1());
 	}
 
-	/** 复现savepoint日志map的迭代顺序：相同两个key、相同put顺序（字段日志先put）。 */
-	private static boolean fieldLogIteratesFirst(long fieldKey, long dynKey) {
-		var probe = new LongHashMap<@Nullable Object>();
-		probe.put(fieldKey, null);
-		probe.put(dynKey, null);
-		for (var it = probe.iterator(); it.moveToNext(); )
-			return it.key() == fieldKey;
-		return false;
+	// 复用已提交的真实日志，显式驱动两种收集顺序。独立副本防止两个顺序共享子日志。
+	private void checkOrder(boolean fieldFirst) {
+		var table = requireNonNull(table1);
+		var listeners = new IdentityHashMap<Table, Set<ChangeListener>>();
+		listeners.put(table, table.getChangeListenerMap().getListeners());
+		var savepoint = new Savepoint();
+		var inner = requireNonNull(field);
+		var replace = requireNonNull(replacement).beginSavepoint();
+		savepoint.putLog(inner);
+		savepoint.putLog(replace);
+		var changes = new Changes(listeners, savepoint);
+		changes.collect(fieldFirst ? inner : replace);
+		changes.collect(fieldFirst ? replace : inner);
+		var root = requireNonNull(changes.getBeans().get(requireNonNull(replace.getBelong()).objectId()));
+		assertFollowerHasSetBean(requireNonNull(requireNonNull(root.getVariables()).get(Table1.VAR_dynamic14)));
 	}
 }

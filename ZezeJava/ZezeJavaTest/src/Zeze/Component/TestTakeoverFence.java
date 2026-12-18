@@ -49,27 +49,27 @@ public class TestTakeoverFence {
 
 	@Test
 	public void testQueueFenceExitsAndPreservesLease(@TempDir(cleanup = CleanupMode.ON_SUCCESS) Path dir) throws Exception {
-		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "queue-fence", "checkFence: fenced!");
+		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "queue-fence", "checkFence: fenced!", 38);
 	}
 
 	@Test
 	public void testTimerFenceExitsAndPreservesLease(@TempDir(cleanup = CleanupMode.ON_SUCCESS) Path dir) throws Exception {
-		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "timer-fence", "checkFence: fenced!");
+		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "timer-fence", "checkFence: fenced!", 38);
 	}
 
 	@Test
 	public void testStampLeaseLossExitsAndPreservesLease(@TempDir(cleanup = CleanupMode.ON_SUCCESS) Path dir) throws Exception {
-		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "stamp-lease-loss", "stampScope: lease lost");
+		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "stamp-lease-loss", "stampScope: lease lost", 38);
 	}
 
 	@Test
 	public void testRenewLeaseLossExitsAndPreservesLease(@TempDir(cleanup = CleanupMode.ON_SUCCESS) Path dir) throws Exception {
-		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "renew-lease-loss", "renew: lease lost");
+		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "renew-lease-loss", "renew: lease lost", 38);
 	}
 
 	@Test
 	public void testTombstoneRevivalNotFenced(@TempDir(cleanup = CleanupMode.ON_SUCCESS) Path dir) throws Exception {
-		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "tombstone-revival", null);
+		TakeoverTestProcess.run(dir, TestTakeoverFence.class, "tombstone-revival", null, 38);
 	}
 
 	public static void main(String[] args) {
@@ -198,9 +198,10 @@ public class TestTakeoverFence {
 			TakeoverTestEnv.forgeLease(app, myId, takeover.getMyEpoch(), 0);
 
 			// 复活写：CsQueue.add + timer.schedule 都必须成功。
+			var scheduled = new String[1];
 			var rcWrite = TaskSpec.ofProcedure(app.newProcedure(() -> {
 				csq.add(new BMyBean());
-				timer.schedule(TimerSpec.ofDelay(60_000), NoopHandle.class, null);
+				scheduled[0] = timer.schedule(TimerSpec.ofDelay(60_000), NoopHandle.class, null);
 				return 0L;
 			}, "TestTakeoverFence.revivalWrite")).call();
 			Assertions.assertEquals(0L, rcWrite, "墓碑后复活写必须成功");
@@ -212,6 +213,7 @@ public class TestTakeoverFence {
 						"复活写应认领队列root stamp=myEpoch");
 				Assertions.assertEquals(takeover.getMyEpoch(), tNodeRoot(app).getOrAdd(myId).getLoadSerialNo(),
 						"复活调度应认领Timer root stamp=myEpoch");
+				Assertions.assertTrue(timer.cancel(scheduled[0]), "复活后应能取消刚调度的任务");
 				return 0L;
 			}, "TestTakeoverFence.assertRevivalClaim")).call();
 			Assertions.assertEquals(0L, rcAssert);

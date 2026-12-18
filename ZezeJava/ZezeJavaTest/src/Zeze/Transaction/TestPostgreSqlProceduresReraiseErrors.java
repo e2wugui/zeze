@@ -18,15 +18,10 @@ import org.junit.jupiter.api.Test;
 public class TestPostgreSqlProceduresReraiseErrors {
 
 	private static void assertReraiseControlFlow(String name, String sql) {
-		Assertions.assertTrue(sql.contains("EXCEPTION WHEN OTHERS THEN"), name + "：保留块级EXCEPTION控制流（回滚已写行）");
-		var handler = sql.substring(sql.indexOf("EXCEPTION WHEN OTHERS THEN"));
-		Assertions.assertTrue(handler.contains("IF SQLERRM <> 'ROLLBACK' THEN"),
-				name + "：WHEN OTHERS必须区分控制流与真实错误");
-		Assertions.assertTrue(handler.contains("RAISE;"),
-				name + "：真实错误必须重抛到JDBC（死锁重试依赖'deadlock detected'消息到达Java侧）");
-		// 吞错形态：EXCEPTION WHEN OTHERS 直接 END，无任何重抛分支
-		Assertions.assertFalse(handler.lines().map(String::trim).anyMatch(l -> l.equals("END;") && handler.indexOf("RAISE;") > handler.indexOf(l)),
-				name + "：不得存在无条件吞错的收尾");
+		var normalized = sql.replaceAll("--[^\\r\\n]*", "").replaceAll("\\s+", " ");
+		Assertions.assertTrue(normalized.contains("EXCEPTION WHEN OTHERS THEN "
+				+ "IF SQLERRM <> 'ROLLBACK' THEN RAISE; END IF; END;"),
+				name + " 必须只放过 ROLLBACK 控制流并重抛真实错误");
 	}
 
 	@Test

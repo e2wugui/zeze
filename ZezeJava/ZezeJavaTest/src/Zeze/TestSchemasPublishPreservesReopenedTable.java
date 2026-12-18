@@ -7,7 +7,6 @@ import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseMemory;
 import Zeze.Util.KV;
 import harness.Fast;
-import org.junit.jupiter.api.Test;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -133,13 +132,9 @@ public class TestSchemasPublishPreservesReopenedTable {
 		}
 	}
 
-	@Test
-	public void publishingKeepsTheReopenedTableAndItsBackup() throws Exception {
-		publishUpgrade(false);
-	}
-
-	@Test
-	public void publicationCasRetryKeepsTheReopenedTableAndItsBackup() throws Exception {
-		publishUpgrade(true);
+	@org.junit.jupiter.params.ParameterizedTest(name = "CAS conflict={0}")
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	public void publishingKeepsTheReopenedTableAndItsBackup(boolean conflict) throws Exception {
+		publishUpgrade(conflict);
 	}
 }

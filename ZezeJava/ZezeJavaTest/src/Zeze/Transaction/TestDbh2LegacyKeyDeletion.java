@@ -1,6 +1,9 @@
 package Zeze.Transaction;
 
 import java.util.List;
+import java.util.Set;
+import org.mockito.ArgumentCaptor;
+import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
 import javax.xml.parsers.DocumentBuilderFactory;
 import Zeze.Application;
 import Zeze.Builtin.RedoQueue.BTaskId;
@@ -45,6 +48,7 @@ public class TestDbh2LegacyKeyDeletion {
 		config.setServiceManager("disable");
 		config.setServerId(FastServerIds.TEST_DBH2_LEGACY_KEY_DELETION);
 		config.setDefaultTableConf(new Config.TableConf());
+		config.setCheckpointPeriod(3_600_000);
 		config.setCheckpointMode(CheckpointMode.Table);
 		var defaultDb = new Config.DatabaseConf();
 		defaultDb.setDatabaseUrl("dbh2_legacy_key_deletion");
@@ -89,7 +93,13 @@ public class TestDbh2LegacyKeyDeletion {
 			var record = requireNonNull(requireNonNull(table.getCache()).get(legacy));
 			assertTrue(record.getDirty());
 			checkpoint.flush(List.of(record));
-			verify(manager, atLeastOnce()).commit(any());
+			var commits = ArgumentCaptor.forClass(BPrepareBatches.Data.class);
+			verify(manager).commit(commits.capture());
+			var batches = commits.getValue().getDatas();
+			assertEquals(Set.of("bucket"), batches.keySet());
+			var batch = requireNonNull(batches.get("bucket")).getBatch();
+			assertEquals(Set.of(legacy), batch.getDeletes());
+			assertTrue(batch.getPuts().isEmpty());
 			assertFalse(record.getDirty());
 
 			// 兜底断言：手工绕过 typed 入口的超长脏记录在 flush 的后端 replace 处被拒，保持 dirty。

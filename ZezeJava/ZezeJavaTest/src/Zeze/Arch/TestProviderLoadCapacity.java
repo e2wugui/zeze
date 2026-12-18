@@ -48,6 +48,13 @@ public class TestProviderLoadCapacity {
 				assertTrue(selected.value == 1 || selected.value == 2,
 						"positive capacity remains; full provider selected: " + selected.value);
 			}
+			for (int only = 1; only <= 2; only++) {
+				sessions.get(0).load.setOnline(only == 1 ? 0 : Integer.MAX_VALUE);
+				sessions.get(1).load.setOnline(only == 2 ? 0 : Integer.MAX_VALUE);
+				selected.value = 0;
+				assertTrue(distribute.choiceLoad(providers, selected));
+				org.junit.jupiter.api.Assertions.assertEquals(only, selected.value);
+			}
 		} finally {
 			for (var session : sessions)
 				session.timeCounter.close();

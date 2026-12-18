@@ -146,6 +146,7 @@ public class TestCommitServerTimeoutContract {
 	private static final class StubBucketAgent extends Dbh2Agent {
 		private final boolean redirect;
 		private final AtomicInteger prepareCalls = new AtomicInteger();
+		private final CountDownLatch deliveryWaiting = new CountDownLatch(1);
 		private volatile @Nullable TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitFuture;
 
 		StubBucketAgent(boolean redirect) throws Exception {
@@ -176,7 +177,13 @@ public class TestCommitServerTimeoutContract {
 
 		@Override
 		public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
-			var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+			var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>() {
+				@Override
+				public RaftRpc<BBatchTid.Data, EmptyBean.Data> get(long timeout, TimeUnit unit) {
+					deliveryWaiting.countDown();
+					return super.get(timeout, unit);
+				}
+			};
 			commitFuture = tcs; // 永不完结，由测试放行
 			return tcs;
 		}
@@ -270,10 +277,12 @@ public class TestCommitServerTimeoutContract {
 			var state = new BTransactionState.Data();
 			state.getBuckets().add(RAFT_STUB);
 
-			var t0 = System.currentTimeMillis();
+			var t0 = System.nanoTime();
 			var ex = Assertions.assertThrows(RuntimeException.class,
 					() -> rocks.prepare("127.0.0.1", 1, state, singleBucketBatches(), null));
-			var cost = System.currentTimeMillis() - t0;
+			var cost = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+			Assertions.assertTrue(stub.prepareCalls.get() > 1 && stub.prepareCalls.get() < REFUSE_ROUNDS,
+					"expected redirects cut short by the deadline, calls=" + stub.prepareCalls.get());
 			Assertions.assertTrue(ex.getMessage().contains("max prepare time"),
 					"熔断异常必须是prepare时限异常，实际: " + ex);
 			// bug时循环顶无检查，只能等排空拒绝（40轮×100ms=4s）后由循环后检查兜底。
@@ -363,7 +372,17 @@ public class TestCommitServerTimeoutContract {
 
 			var handlerDone = new CountDownLatch(1);
 			var handlerError = new AtomicReference<@Nullable Throwable>();
-			var r = new Zeze.Builtin.Dbh2.Commit.Commit();
+			var replies = new AtomicInteger();
+			var earlyReply = new java.util.concurrent.atomic.AtomicBoolean();
+			var r = new Zeze.Builtin.Dbh2.Commit.Commit() {
+				@Override
+				public void SendResult(@Nullable Zeze.Net.Binary result) {
+					var delivery = stub.commitFuture;
+					if (delivery == null || !delivery.isDone())
+						earlyReply.set(true);
+					replies.incrementAndGet();
+				}
+			};
 			r.Argument = singleBucketBatches();
 			var handler = Thread.ofPlatform().daemon().start(() -> {
 				try {
@@ -374,28 +393,10 @@ public class TestCommitServerTimeoutContract {
 				handlerDone.countDown();
 			});
 
-			// 等decide完成点：commitPoint落eCommitting（tid确定=1）。
-			var deadline = System.currentTimeMillis() + 10_000;
-			while (System.currentTimeMillis() < deadline) {
-				var q = rocks.query(1L);
-				if (null != q && Commit.eCommitting == q.getState())
-					break;
-				//noinspection BusyWait
-				Thread.sleep(20);
-			}
-			Assertions.assertNotNull(rocks.query(1L), "commitPoint必须落盘");
+			Assertions.assertTrue(stub.deliveryWaiting.await(10, TimeUnit.SECONDS), "delivery not awaited");
 			Assertions.assertEquals(Commit.eCommitting, requireNonNull(rocks.query(1L)).getState());
-
-			// 同步投递契约：eCommitting落盘后、commitBatch未放行前，处理器必须仍在等投递
-			// （翻转065ea39f7的解绑断言——同步等待正是现在的正确行为）。
-			Assertions.assertFalse(handlerDone.await(2, TimeUnit.SECONDS),
-					"decide完成后处理器须同步等投递（应答绑定投递契约）");
-			Assertions.assertNull(handlerError.get(), "decide阶段不得异常");
-
-			var startDeadline = System.currentTimeMillis() + 10_000;
-			while (System.currentTimeMillis() < startDeadline && null == stub.commitFuture)
-				//noinspection BusyWait
-				Thread.sleep(20); // 等同步deliver发起commitBatch
+			Assertions.assertEquals(1L, handlerDone.getCount());
+			Assertions.assertEquals(0, replies.get());
 			var future = stub.commitFuture;
 			Assertions.assertNotNull(future, "commitBatch投递必须已发起");
 
@@ -404,10 +405,8 @@ public class TestCommitServerTimeoutContract {
 			Assertions.assertTrue(handlerDone.await(10, TimeUnit.SECONDS),
 					"投递完成后处理器必须返回（应答绑定投递契约）");
 			Assertions.assertNull(handlerError.get(), "处理器必须正常完成");
-			var removed = System.currentTimeMillis() + 10_000;
-			while (System.currentTimeMillis() < removed && null != rocks.query(1L))
-				//noinspection BusyWait
-				Thread.sleep(20);
+			Assertions.assertEquals(1, replies.get());
+			Assertions.assertFalse(earlyReply.get(), "reply preceded delivery");
 			Assertions.assertNull(rocks.query(1L), "投递成功后事务记录必须清理（redoTimer兜底路径闭合）");
 		} finally {
 			var future = stub.commitFuture; // 红路径兜底：放行悬挂的投递等待

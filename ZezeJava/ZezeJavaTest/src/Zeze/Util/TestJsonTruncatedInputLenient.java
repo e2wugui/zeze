@@ -29,8 +29,23 @@ public final class TestJsonTruncatedInputLenient {
 				"[1 /", "/", "//c", "/*c", "[1", "{", "[ ", "[1,", "[1, \"ab", "[{", "[1, {2",
 				"[\"ab", "{\"a\"", "{\"a\\", // 带引号串/键截断与转义截断
 				"[1] /" /* 尾随注释（end路径，仅手工end触达，顶层parse不读尾随） */}) {
-			assertDoesNotThrow(() -> Json.parse(s, Bean.class), "输入[" + s + "]不得抛AIOOBE");
-			assertDoesNotThrow(() -> Json.parse(s, Object.class), "输入[" + s + "]泛型解析同");
+			var bean = assertDoesNotThrow(() -> Json.parse(s, Bean.class), s);
+			assertNotNull(bean, s);
+			assertEquals(0, bean.value, s);
+			assertNull(bean.name, s);
+			var generic = assertDoesNotThrow(() -> Json.parse(s, Object.class), s);
+			if (s.startsWith("[")) {
+				var list = assertInstanceOf(java.util.List.class, generic, s);
+				if (s.startsWith("[1"))
+					assertEquals(1, list.getFirst(), s);
+			} else if (s.startsWith("{"))
+				assertInstanceOf(java.util.Map.class, generic, s);
+			else
+				assertNull(generic, s);
+			var reader = new JsonReader().buf(s);
+			assertDoesNotThrow(() -> reader.parse(Object.class), s);
+			assertTrue(reader.end(), s);
+			assertEquals(0, reader.next(), s);
 		}
 	}
 
@@ -57,8 +72,15 @@ public final class TestJsonTruncatedInputLenient {
 				"{\"k\":\"a\\u12\"}", // 闭引号紧随残缺转义（非截断输入同命中）
 				"{\"k\":abc", "{\"k\":a中", // 无引号值快/慢路径EOF
 				"{\"a\\u12"}) { // 键内unicode转义截断（keyEquals重扫描）
-			assertDoesNotThrow(() -> Json.parse(s, Bean.class), "输入[" + s + "]不得抛AIOOBE");
-			assertDoesNotThrow(() -> Json.parse(s, Object.class), "输入[" + s + "]泛型解析同");
+			var bean = assertDoesNotThrow(() -> Json.parse(s, Bean.class), s);
+			assertNotNull(bean, s);
+			assertNull(bean.name, s);
+			var generic = assertDoesNotThrow(() -> Json.parse(s, Object.class), s);
+			assertInstanceOf(java.util.Map.class, generic, s);
+			var reader = new JsonReader().buf(s);
+			assertDoesNotThrow(() -> reader.parse(Object.class), s);
+			assertTrue(reader.end(), s);
+			assertEquals(0, reader.next(), s);
 		}
 		assertEquals("a\\u12", assertDoesNotThrow(() -> new JsonReader().buf("\"a\\u12\\").parseString()));
 		assertEquals("a\\u12", assertDoesNotThrow(() -> new JsonReader().buf("a\\u12\\").parseStringNoQuot()));
@@ -66,7 +88,10 @@ public final class TestJsonTruncatedInputLenient {
 		for (var s : new String[] {"\"abc", "\"a\\", "\"a\\u", "\"a\\u1", "\"a\\u12",
 				"\"a\\uD83D", "\"a\\uD83D\\u" /* 代理对第二转义截断 */}) {
 			var jr = new JsonReader().buf(s);
-			assertDoesNotThrow(jr::parseByteString, "输入[" + s + "]不得抛AIOOBE");
+			var bytes = assertDoesNotThrow(jr::parseByteString, s);
+			assertNotNull(bytes, s);
+			assertTrue(bytes.length > 0 && bytes[0] == 'a', s);
+			assertEquals(s.length(), jr.pos(), s);
 		}
 		// skipQuot截断（typed key收尾路径）与parseBooleanKey截断于开引号
 		assertDoesNotThrow(() -> JsonReader.parseIntegerKey(new JsonReader().buf("\"12"), '"'));

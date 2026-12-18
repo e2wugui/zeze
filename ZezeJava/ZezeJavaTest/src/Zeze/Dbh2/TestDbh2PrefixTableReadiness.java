@@ -2,11 +2,15 @@ package Zeze.Dbh2;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Config;
+import Zeze.Net.Binary;
+import Zeze.Serialize.ByteBuffer;
+import org.junit.jupiter.api.Assertions;
 import Zeze.Dbh2.Master.MasterAgent;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Action2;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -14,6 +18,7 @@ import static org.mockito.Mockito.*;
 @Fast
 public class TestDbh2PrefixTableReadiness {
 	@Test
+	@Timeout(10)
 	void sharedCreationFailureReachesBothPrefixesAndAllowsReopening() throws Exception {
 		var manager = mock(Dbh2AgentManager.class);
 		var master = mock(MasterAgent.class);
@@ -25,6 +30,13 @@ public class TestDbh2PrefixTableReadiness {
 			callback.run(code, code == 0);
 			return null;
 		}).when(manager).createTableAsync(eq(master), anyString(), anyString(), eq("shared"), any());
+		var agent = mock(Dbh2Agent.class);
+		var physical = new Binary(new byte[]{1, 0, 0, 0, 7});
+		when(manager.locateBucket(eq(master), anyString(), eq("prefixReadiness"), eq("shared"), eq(physical)))
+				.thenReturn("route");
+		when(manager.openBucket("route")).thenReturn(agent);
+		when(agent.get("prefixReadiness", "shared", physical))
+				.thenReturn(Zeze.Util.KV.create(true, ByteBuffer.Wrap(new byte[]{73})));
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl("dbh2://127.0.0.1:1/prefixReadiness");
 		var database = new Database(null, manager, conf);
@@ -45,6 +57,8 @@ public class TestDbh2PrefixTableReadiness {
 			var reopened = database.openTable("first___shared", 1);
 			try {
 				assertDoesNotThrow(reopened::waitReady);
+				var value = ((Database.Dbh2PrefixTable)reopened).find(ByteBuffer.Wrap(new byte[]{7}));
+				Assertions.assertArrayEquals(new byte[]{73}, java.util.Objects.requireNonNull(value).Copy());
 				verify(manager, times(2))
 						.createTableAsync(eq(master), anyString(), anyString(), eq("shared"), any());
 			} finally {

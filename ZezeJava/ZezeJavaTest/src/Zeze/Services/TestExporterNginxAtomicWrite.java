@@ -25,8 +25,7 @@ import org.junit.jupiter.api.Test;
 public class TestExporterNginxAtomicWrite {
 
 	@Test
-	public void testRewriteAtomicAndNoTmpResidue() throws Exception {
-		var dir = Files.createTempDirectory("a5-nginx-atomic");
+	public void testRewriteAtomicAndNoTmpResidue(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		var cfgFile = dir.resolve("nginx.conf");
 		Files.writeString(cfgFile, """
 				# handwritten header
@@ -66,20 +65,30 @@ public class TestExporterNginxAtomicWrite {
 		// 失败路径：目标文件置只读（Windows下替换只读文件必失败）→ exportAll抛异常、
 		// 目标保持原样、无临时文件残留。截断式写（修复前）在同场景会在打开/写入阶段
 		// 就破坏或改写目标。
-		Assertions.assertTrue(cfgFile.toFile().setReadOnly(), "置目标只读（Windows生效）");
+		var beforeFailure = Files.readAllBytes(cfgFile);
+		var posix = Files.getFileAttributeView(dir, java.nio.file.attribute.PosixFileAttributeView.class);
+		var original = posix != null ? posix.readAttributes().permissions() : null;
+		if (posix == null)
+			Assertions.assertTrue(cfgFile.toFile().setReadOnly(), "置目标只读（Windows生效）");
 		try {
+			if (posix != null) {
+				posix.setPermissions(java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+				org.junit.jupiter.api.Assumptions.assumeFalse(Files.isWritable(dir), "cannot deny directory writes");
+			}
 			var all3 = new BServiceInfosVersion();
 			all3.getOrAddInfos(0).insert(new BServiceInfo("svc", "4", 0, "4.4.4.4", 4));
-			Assertions.assertThrows(Exception.class, () -> exporter.exportAll("svc", all3),
+			Assertions.assertThrows(java.io.IOException.class, () -> exporter.exportAll("svc", all3),
 					"目标不可替换时必须失败（不得静默）");
-			out = Files.readString(cfgFile);
-			Assertions.assertTrue(out.contains("3.3.3.3:3"), "失败时目标文件必须保持原样（截断式写会破坏真源）");
+			Assertions.assertArrayEquals(beforeFailure, Files.readAllBytes(cfgFile));
 			try (var files = Files.list(dir)) {
 				Assertions.assertTrue(files.filter(p -> p.getFileName().toString().endsWith(".tmp")).findAny().isEmpty(),
 						"失败路径不得残留*.tmp");
 			}
 		} finally {
-			cfgFile.toFile().setWritable(true); // 恢复以便TempDir清理
+			if (posix != null)
+				posix.setPermissions(java.util.Objects.requireNonNull(original));
+			else
+				Assertions.assertTrue(cfgFile.toFile().setWritable(true));
 		}
 	}
 }

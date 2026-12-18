@@ -66,6 +66,20 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 		return leaderIs;
 	}
 
+	// 确认指定登录 Future 已有实际等待者，避免 stop / 替换早于 waitLoginSuccess。
+	private static void awaitLoginWaiter(GlobalCacheManagerWithRaftAgent.RaftAgent agent) throws Exception {
+		var login = GlobalCacheManagerWithRaftAgent.RaftAgent.class.getDeclaredField("loginFuture");
+		login.setAccessible(true);
+		var future = login.get(agent);
+		var head = TaskCompletionSource.class.getDeclaredField("waitHead");
+		head.setAccessible(true);
+		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (head.get(future) == null) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "no waiter on login future");
+			Thread.sleep(1);
+		}
+	}
+
 	@Test
 	@Timeout(60)
 	public void testStableLeaderRetriesLoginAndReLoginAfterBindSocketFail(@TempDir Path tempDir) throws Exception {
@@ -175,12 +189,12 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 				return Boolean.TRUE;
 			});
 
-			Thread.sleep(200);
+			awaitLoginWaiter(raftAgent);
 			var startNewLogin = GlobalCacheManagerWithRaftAgent.RaftAgent.class.getDeclaredMethod("startNewLogin");
 			startNewLogin.setAccessible(true);
 			@SuppressWarnings("unchecked")
 			var replacement = (TaskCompletionSource<Boolean>)requireNonNull(startNewLogin.invoke(raftAgent));
-			Thread.sleep(200);
+			awaitLoginWaiter(raftAgent);
 			replacement.setResult(true);
 
 			Assertions.assertTrue(waiter.get(10, TimeUnit.SECONDS),
@@ -237,7 +251,7 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 				}
 			});
 
-			Thread.sleep(200);
+			awaitLoginWaiter(raftAgent);
 			long closeAt = System.currentTimeMillis();
 			Assertions.assertDoesNotThrow(gcmAgent::stop);
 

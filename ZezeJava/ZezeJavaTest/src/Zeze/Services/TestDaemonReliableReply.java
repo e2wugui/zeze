@@ -29,26 +29,33 @@ public class TestDaemonReliableReply {
 	private static Daemon.GlobalOn sendPending(DatagramSocket source, DatagramSocket peer) throws Exception {
 		Task.tryInitThreadPool();
 		var request = new Daemon.GlobalOn(55, 1, 0, System.currentTimeMillis(), 8_000, 60_000);
-		Daemon.sendCommand(source, peer.getLocalSocketAddress(), request);
-		peer.receive(new DatagramPacket(new byte[1024], 1024));
-		assertNotNull(pendings().get(request.reliableSerialNo));
-		return request;
+		try {
+			Daemon.sendCommand(source, peer.getLocalSocketAddress(), request);
+			peer.receive(new DatagramPacket(new byte[1024], 1024));
+			assertNotNull(pendings().get(request.reliableSerialNo));
+			return request;
+		} catch (Exception | AssertionError e) {
+			pendings().remove(request.reliableSerialNo);
+			throw e;
+		}
 	}
 
-	private static void checkUnrelatedPacket(int mode) throws Exception {
+	private enum Mismatch { COMMAND, SOURCE, RECEIVER, INSTANCE }
+
+	private static void checkUnrelatedPacket(Mismatch mode) throws Exception {
 		try (var source = socket(); var peer = socket(); var foreign = socket(); var otherReceiver = socket()) {
 			var request = sendPending(source, peer);
 			var pending = pendings().get(request.reliableSerialNo);
 			try {
 				Daemon.Command reply;
-				if (mode == 0) {
+				if (mode == Mismatch.COMMAND) {
 					reply = new Daemon.Release(request.instanceId, 0);
 					reply.reliableSerialNo = request.reliableSerialNo;
 				} else
 					reply = new Daemon.CommonResult(request.reliableSerialNo,
-						mode == 3 ? request.instanceId - 1 : request.instanceId, 0);
-				var sender = mode == 1 ? foreign : peer;
-				var receiver = mode == 2 ? otherReceiver : source;
+						mode == Mismatch.INSTANCE ? request.instanceId - 1 : request.instanceId, 0);
+				var sender = mode == Mismatch.SOURCE ? foreign : peer;
+				var receiver = mode == Mismatch.RECEIVER ? otherReceiver : source;
 				Daemon.sendCommand(sender, receiver.getLocalSocketAddress(), reply);
 				Daemon.receiveCommand(receiver);
 				assertSame(pending, pendings().get(request.reliableSerialNo),
@@ -61,38 +68,41 @@ public class TestDaemonReliableReply {
 
 	@Test
 	public void commandWithMatchingSerialDoesNotAcknowledge() throws Exception {
-		checkUnrelatedPacket(0);
+		checkUnrelatedPacket(Mismatch.COMMAND);
 	}
 
 	@Test
 	public void replyFromOtherPeerDoesNotAcknowledge() throws Exception {
-		checkUnrelatedPacket(1);
+		checkUnrelatedPacket(Mismatch.SOURCE);
 	}
 
 	@Test
 	public void replyToOtherSocketDoesNotAcknowledge() throws Exception {
-		checkUnrelatedPacket(2);
+		checkUnrelatedPacket(Mismatch.RECEIVER);
 	}
 
 	@Test
 	public void replyFromOldInstanceDoesNotAcknowledge() throws Exception {
-		checkUnrelatedPacket(3);
+		checkUnrelatedPacket(Mismatch.INSTANCE);
 	}
 
 	@Test
 	public void matchingReplyRemovesOnlyItsOwnPending() throws Exception {
 		try (var source = socket(); var peer = socket()) {
 			var request = sendPending(source, peer);
-			var other = sendPending(source, peer);
 			try {
-				Daemon.sendCommand(peer, source.getLocalSocketAddress(), new Daemon.CommonResult(request.reliableSerialNo, request.instanceId, 0));
-				var reply = (Daemon.CommonResult)Daemon.receiveCommand(source);
-				assertEquals(request.reliableSerialNo, reply.reliableSerialNo);
-				assertNull(pendings().get(request.reliableSerialNo));
-				assertNotNull(pendings().get(other.reliableSerialNo));
+				var other = sendPending(source, peer);
+				try {
+					Daemon.sendCommand(peer, source.getLocalSocketAddress(), new Daemon.CommonResult(request.reliableSerialNo, request.instanceId, 0));
+					var reply = (Daemon.CommonResult)Daemon.receiveCommand(source);
+					assertEquals(request.reliableSerialNo, reply.reliableSerialNo);
+					assertNull(pendings().get(request.reliableSerialNo));
+					assertNotNull(pendings().get(other.reliableSerialNo));
+				} finally {
+					pendings().remove(other.reliableSerialNo);
+				}
 			} finally {
 				pendings().remove(request.reliableSerialNo);
-				pendings().remove(other.reliableSerialNo);
 			}
 		}
 	}
