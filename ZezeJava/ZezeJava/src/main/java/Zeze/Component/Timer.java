@@ -1512,8 +1512,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 					var serialId = index.getSerialId();
 					var timerName = timer.getTimerName();
 					var concurrentSerialNo = timer.getConcurrentFireSerialNo();
-					if (timer.getTimerObj().getBean().typeId() == BSimpleTimer.TYPEID) {
-						var simpleTimer = (BSimpleTimer)timer.getTimerObj().getBean();
+					var timerBean = timer.getTimerObj().getBean();
+					if (timerBean instanceof BSimpleTimer simpleTimer) {
 						if (simpleTimer.getNextExpectedTime() < now) {
 							switch (simpleTimer.getMissfirePolicy()) {
 							case eMissfirePolicyRunOnce:
@@ -1549,7 +1549,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 								Math.max(simpleTimer.getNextExpectedTime() - now, 1), timer.getConcurrentFireSerialNo(),
 								true, simpleTimer.getOneByOneKey());
 					} else {
-						var cronTimer = (BCronTimer)timer.getTimerObj().getBean();
+						var cronTimer = (BCronTimer)timerBean;
 						if (cronTimer.getNextExpectedTime() < now) {
 							switch (cronTimer.getMissfirePolicy()) {
 							case eMissfirePolicyRunOnce:

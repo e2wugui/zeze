@@ -329,8 +329,9 @@ public class Online extends AbstractOnline {
 	                                                     String key, T defaultHint) {
 		var login = getLoginLocal(account, clientId);
 		var bAny = login.getDatas().getOrAdd(key);
-		if (bAny.getAny().getBean().typeId() == defaultHint.typeId())
-			return (T)bAny.getAny().getBean();
+		var bean = bAny.getAny().getBean();
+		if (bean.getClass() == defaultHint.getClass())
+			return (T)bean;
 		bAny.getAny().setBean(defaultHint);
 		return defaultHint;
 	}

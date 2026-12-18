@@ -48,8 +48,8 @@ public class Rank extends AbstractRank {
 	public static class LongOnlyCompactor implements Comparator<Bean> {
 		@Override
 		public int compare(Bean o1, Bean o2) {
-			if (o1.typeId() == BValueLong.TYPEID)
-				return Long.compare(((BValueLong)o1).getValue(), ((BValueLong)o2).getValue());
+			if (o1 instanceof BValueLong v1 && o2 instanceof BValueLong v2)
+				return Long.compare(v1.getValue(), v2.getValue());
 			throw new RuntimeException("unknown compactor bean");
 		}
 	}
@@ -492,9 +492,9 @@ public class Rank extends AbstractRank {
 		if (list.isEmpty())
 			return totalUser; // 空榜按排在所有人之后处理
 		var bean = list.get(list.size() - 1).getDynamicReadOnly().getBean();
-		if (bean.typeId() != BValueLong.TYPEID)
+		if (!(bean instanceof BValueLong lastValue))
 			throw new RuntimeException("only value long has guess.");
-		var lastRankScore = ((BValueLong)bean).getValue();
+		var lastRankScore = lastValue.getValue();
 		var lastRankPosition = list.size();
 		if (lastRankScore == 0)
 			return totalUser; // 防除零

@@ -543,8 +543,9 @@ public class Online extends AbstractOnline {
 	public <T extends Bean> T getOrAddLocalBean(long roleId, String key, T defaultHint) {
 		var bLocal = getLoginLocal(roleId);
 		var data = bLocal.getDatas().getOrAdd(key);
-		if (data.getAny().getBean().typeId() == defaultHint.typeId())
-			return (T)data.getAny().getBean();
+		var bean = data.getAny().getBean();
+		if (bean.getClass() == defaultHint.getClass())
+			return (T)bean;
 		data.getAny().setBean(defaultHint);
 		return defaultHint;
 	}
