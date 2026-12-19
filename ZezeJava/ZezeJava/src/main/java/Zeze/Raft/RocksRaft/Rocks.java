@@ -273,6 +273,7 @@ public final class Rocks extends StateMachine implements Closeable {
 	private final IntHashMap<Long> lastUpdated = new IntHashMap<>();
 	private final WriteOptions writeOptions;
 	private final RocksMode rocksMode;
+	private final RocksDatabase.Backoff openBackoff;
 	private @Nullable RocksDatabase storage;
 	private RocksDatabase.@Nullable Table atomicLongsTable;
 	// 单行应用完成水位表，与业务数据及 unique 终态存根同批提交，供快照 fence 与重启增量恢复校验。
@@ -328,7 +329,19 @@ public final class Rocks extends StateMachine implements Closeable {
 	public Rocks(@Nullable String raftName, RocksMode mode, @Nullable RaftConfig raftConfig, @Nullable Config config,
 				 Func3<Raft, String, Config, Server> serverFactory,
 				 TaskOneByOneByKey taskOneByOne) throws Exception {
+		this(raftName, mode, raftConfig, config, serverFactory, taskOneByOne, Thread::sleep);
+	}
+
+	/**
+	 * 自定义状态机库打开失败后的等待策略，适用于需要协调启动退避的调用方。
+	 * 包括快照恢复后的重开，不影响 Raft 日志库。提前结束等待会加速耗尽重试预算，
+	 * 可能触发全量恢复，通常应使用默认构造方式。
+	 */
+	public Rocks(@Nullable String raftName, RocksMode mode, @Nullable RaftConfig raftConfig, @Nullable Config config,
+				 Func3<Raft, String, Config, Server> serverFactory, TaskOneByOneByKey taskOneByOne,
+				 RocksDatabase.Backoff openBackoff) throws Exception {
 		rocksMode = validateMode(mode);
+		this.openBackoff = Objects.requireNonNull(openBackoff);
 
 		addFactory(Changes.TypeId_, () -> new Changes(this));
 
@@ -358,10 +371,13 @@ public final class Rocks extends StateMachine implements Closeable {
 		var dbName = Paths.get(Objects.requireNonNull(getDbHome()), "statemachine").toString();
 
 		// DirectOperates 依赖 Db，所以只能在这里打开。
-		storage = new RocksDatabase(dbName);
+		storage = new RocksDatabase(dbName, RocksDatabase.DbType.eRocksDb, openBackoff);
 
-		atomicLongsTable = openTable("Zeze.Raft.RocksRaft.AtomicLongs");
-		appliedWatermarkTable = openTable("Zeze.Raft.RocksRaft.AppliedWatermark");
+		// 两个元数据列族始终一起使用，新库合并创建，避免重复更新 RocksDB 的 OPTIONS 文件。
+		var metadata = storage.getOrAddTables(new String[]{
+				"Zeze.Raft.RocksRaft.AtomicLongs", "Zeze.Raft.RocksRaft.AppliedWatermark"});
+		atomicLongsTable = metadata[0];
+		appliedWatermarkTable = metadata[1];
 		migrateUniqueAppliedTables();
 
 		for (var table : tables.values())
@@ -661,6 +677,20 @@ public final class Rocks extends StateMachine implements Closeable {
 	@Override
 	public void recover(@Nullable String snapshotFile) throws Exception {
 		try {
+			// 仅本次成功创建的空目录可直接作为无快照重放的起点。已有目录（包括损坏库）
+			// 或创建失败仍走水位检查和完整恢复，避免把缺失 CURRENT 误判成空库。
+			if (storage == null && snapshotFile == null
+					&& Paths.get(Objects.requireNonNull(getDbHome()), "statemachine").toFile().mkdir()) {
+				var raft = Objects.requireNonNull(getRaft());
+				raft.lock();
+				try {
+					resetTransientState();
+					openDb();
+					return;
+				} finally {
+					raft.unlock();
+				}
+			}
 			if (storage == null)
 				openDb();
 			//noinspection DataFlowIssue

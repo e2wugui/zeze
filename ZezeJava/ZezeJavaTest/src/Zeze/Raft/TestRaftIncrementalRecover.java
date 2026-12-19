@@ -7,6 +7,8 @@ import org.jspecify.annotations.Nullable;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -20,6 +22,7 @@ import Zeze.Config;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Raft.RocksRaft.RocksMode;
 import Zeze.Raft.RocksRaft.TestFlushRetryApply.BListBean;
+import Zeze.Util.Action1;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
 import Zeze.Util.TaskOneByOneByKey;
@@ -117,17 +120,11 @@ public class TestRaftIncrementalRecover {
 			assertFalse(logSequence.tryRecoverFromWatermark(), "无水位行必须回退全量恢复");
 			assertEquals(0, logSequence.getLastApplied());
 		}
-		saveSnapshotAndApplySuffix();
-		try (var db = new RocksDatabase(Path.of(dbHome, "statemachine").toString())) {
-			var watermarks = db.getOrAddTable("Zeze.Raft.RocksRaft.AppliedWatermark");
-			var key = new byte[]{0};
-			org.junit.jupiter.api.Assertions.assertNotNull(watermarks.get(key));
-			watermarks.delete(key);
-		}
+		saveSnapshotAndApplySuffix(table -> table.delete(new byte[]{0}));
 		assertRestartRestoresSnapshot();
 	}
 
-	private void saveSnapshotAndApplySuffix() throws Exception {
+	private void saveSnapshotAndApplySuffix(@Nullable Action1<RocksDatabase.Table> damage) throws Exception {
 		try (var rocks = new Rocks(raftName, RocksMode.Pessimism,
 				RaftHeadlessSupport.newRaftConfig(SERVER_ID, dbHome), new Config())) {
 			rocks.registerTableTemplate(templateName, Integer.class, BListBean.class);
@@ -136,10 +133,18 @@ public class TestRaftIncrementalRecover {
 			assertTrue(rocks.snapshot(Path.of(dbHome, "snapshot.base.zip").toString()).success);
 			RaftHeadlessSupport.applyEntry(rocks, table, 1, 30);
 			assertEquals(List.of(10, 20, 30), RaftHeadlessSupport.readStorage(table, 1));
+			// 后缀已真实落库。关闭前直接破坏同一列族，恢复仍从关闭后的持久库开始。
+			assertEquals(1, requireNonNull(rocks.readAppliedWatermark()).index());
+			if (damage != null)
+				damage.run(rocks.openTable("Zeze.Raft.RocksRaft.AppliedWatermark"));
 		}
 	}
 
 	private void assertRestartRestoresSnapshot() throws Exception {
+		assertRestartRestoresSnapshot(Thread::sleep);
+	}
+
+	private void assertRestartRestoresSnapshot(RocksDatabase.Backoff backoff) throws Exception {
 		// 捕获构造中的Raft，构造失败时也释放已打开的日志库句柄。
 		var startingRaft = new AtomicReference<@Nullable Raft>();
 		try {
@@ -148,7 +153,7 @@ public class TestRaftIncrementalRecover {
 					(raft, name, config) -> {
 						startingRaft.set(raft);
 						return new Server(raft, name, config);
-					}, new TaskOneByOneByKey());
+					}, new TaskOneByOneByKey(), backoff);
 			rocks.registerTableTemplate(templateName, Integer.class, BListBean.class);
 			var table = requireNonNull(rocks.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);
 			var seq = requireNonNull(rocks.getRaft()).getLogSequence();
@@ -168,17 +173,17 @@ public class TestRaftIncrementalRecover {
 
 	@Test
 	public void testCorruptLocalDatabaseRestoresCommittedSnapshot() throws Exception {
-		saveSnapshotAndApplySuffix();
+		saveSnapshotAndApplySuffix(null);
 		Files.writeString(Path.of(dbHome, "statemachine", "CURRENT"), "missing-manifest");
-		assertRestartRestoresSnapshot();
+		// 每次重试仍对同一个损坏的库调用原生 open，直到第十次失败才允许回退快照。
+		var delays = new ArrayList<Long>();
+		assertRestartRestoresSnapshot(delays::add);
+		assertEquals(Collections.nCopies(9, 1000L), delays);
 	}
 
 	@Test
 	public void testMalformedWatermarkRestoresCommittedSnapshot() throws Exception {
-		saveSnapshotAndApplySuffix();
-		try (var db = new RocksDatabase(Path.of(dbHome, "statemachine").toString())) {
-			db.getOrAddTable("Zeze.Raft.RocksRaft.AppliedWatermark").put(new byte[]{0}, new byte[]{127});
-		}
+		saveSnapshotAndApplySuffix(table -> table.put(new byte[]{0}, new byte[]{127}));
 		assertRestartRestoresSnapshot();
 	}
 }

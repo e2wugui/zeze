@@ -160,11 +160,16 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 	}
 
 	public RocksDatabase(String homePath, DbType dbType) throws RocksDBException {
+		this(homePath, dbType, Thread::sleep);
+	}
+
+	/** 自定义开库退避的等待方式。仍由本类决定重试次数、请求的等待时长和中断处理。 */
+	public RocksDatabase(String homePath, DbType dbType, Backoff backoff) throws RocksDBException {
 		this.homePath = homePath;
 		var cfds = getCfDescriptors(homePath);
 		int cfCount = cfds.size();
 		var cfhs = new ArrayList<ColumnFamilyHandle>(cfCount);
-		rocksDb = open(dbType, commonDbOptions, homePath, cfds, cfhs);
+		rocksDb = open(dbType, commonDbOptions, homePath, cfds, cfhs, backoff);
 		optimisticTransactionDb = dbType == DbType.eOptimisticTransactionDb ? (OptimisticTransactionDB)rocksDb : null;
 		transactionDb = dbType == DbType.eTransactionDb ? (TransactionDB)rocksDb : null;
 		for (int i = 0; i < cfCount; i++) {
@@ -223,6 +228,12 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 	public static RocksDB open(DbType dbType, DBOptions options, String path,
 										List<ColumnFamilyDescriptor> cfds,
 										List<ColumnFamilyHandle> cfhs) throws RocksDBException {
+		return open(dbType, options, path, cfds, cfhs, Thread::sleep);
+	}
+
+	private static RocksDB open(DbType dbType, DBOptions options, String path,
+								List<ColumnFamilyDescriptor> cfds, List<ColumnFamilyHandle> cfhs,
+								Backoff backoff) throws RocksDBException {
 		logger.info("RocksDB.open: '{}', {}", path, dbType);
 		var file = new File(path);
 		if (!file.isDirectory()) {
@@ -255,7 +266,7 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 					}
 				}
 				cfhs.clear();
-				awaitOpenRetry(path, ++i, e, Thread::sleep);
+				awaitOpenRetry(path, ++i, e, backoff);
 			}
 		}
 	}
@@ -282,8 +293,9 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 		}
 	}
 
+	/** 开库失败后的可中断等待，默认使用 Thread.sleep。 */
 	@FunctionalInterface
-	interface Backoff {
+	public interface Backoff {
 		void sleep(long millis) throws InterruptedException;
 	}
 
