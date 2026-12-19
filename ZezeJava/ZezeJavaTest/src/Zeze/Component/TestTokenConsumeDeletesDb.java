@@ -16,7 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
  * 核销只删内存不删 RocksDB 行——重启后同一 token 可从 DB 旧副本无限次重放核销。
  * 修复后：达到 maxCount 核销成功的同时删除 RocksDB 副本，重启后重放被拒（time=-1）。
  * 端到端复现：签发 → 停服落库（saveDB）→ 重启（内存空、DB 有 {count:0}）→ 核销 → 再核销。
- * 端口用 5013（避开 TestToken 的 5003，防并行车道冲突）。
+ * 同一 Token 实例重启，保持数据库目录不变，每次由系统分配监听端口。
  */
 @Fast
 @ResourceLock("token.rocksdb") // Token经全局System property定位DB目录，同族测试串行（原@Isolated改为按资源串行，不再独占整个suite）
@@ -24,15 +24,19 @@ public class TestTokenConsumeDeletesDb {
 	@Test
 	public void testConsumeDeletesDbCopy(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
+		try (var server = new TokenTestServer(tempDir)) {
+			verifyRestarts(server);
+		}
+	}
 
-		var tokenServer = new Token();
-		tokenServer.start(null, null, 5013);
+	private static void verifyRestarts(TokenTestServer server) throws Exception {
+		var tokenServer = server.token;
+		int port = server.start();
 		var contextStr = "replay-ctx";
 		String token;
 		String token2;
 		try {
-			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", 5013);
+			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", port);
 			try {
 				tokenClient.waitReady();
 				token = tokenClient.newToken(new Binary(contextStr), 60_000).get().getToken();
@@ -50,9 +54,9 @@ public class TestTokenConsumeDeletesDb {
 		}
 
 		// 重启同一 rocksdb 目录：内存 tokenMap 为空，token 状态仅存于 DB 旧副本。
-		tokenServer.start(null, null, 5013);
+		port = server.start();
 		try {
-			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", 5013);
+			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", port);
 			try {
 				tokenClient.waitReady();
 
@@ -74,23 +78,18 @@ public class TestTokenConsumeDeletesDb {
 		}
 
 		// 第二轮重启：token2 状态已落库 {count:1}，再核销一次（count 2>=2 核销+删库），之后重放必须被拒。
-		tokenServer.start(null, null, 5013);
+		port = server.start();
+		var tokenClient = new Token.TokenClient(null).start("127.0.0.1", port);
 		try {
-			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", 5013);
-			try {
-				tokenClient.waitReady();
-				var res = tokenClient.getToken(token2, 2).get();
-				Assertions.assertEquals("partial", res.getContext().toString(StandardCharsets.UTF_8));
-				Assertions.assertEquals(2, res.getCount());
-				Assertions.assertTrue(res.getTime() >= 0);
-				Assertions.assertTrue(tokenClient.getToken(token2, 2).get().getTime() < 0,
-						"replayed partial-consumed token must be rejected after final consume");
-			} finally {
-				tokenClient.stop();
-			}
+			tokenClient.waitReady();
+			var res = tokenClient.getToken(token2, 2).get();
+			Assertions.assertEquals("partial", res.getContext().toString(StandardCharsets.UTF_8));
+			Assertions.assertEquals(2, res.getCount());
+			Assertions.assertTrue(res.getTime() >= 0);
+			Assertions.assertTrue(tokenClient.getToken(token2, 2).get().getTime() < 0,
+					"replayed partial-consumed token must be rejected after final consume");
 		} finally {
-			tokenServer.stop();
-			tokenServer.closeDb();
+			tokenClient.stop();
 		}
 	}
 }

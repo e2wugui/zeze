@@ -27,10 +27,9 @@ public class TestToken {
 	@Test
 	public void testToken(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
-		var tokenServer = new Token().start(null, null, 5003);
-		try {
-			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", 5003);
+		try (var server = new TokenTestServer(tempDir)) {
+			int port = server.start();
+			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", port);
 			try {
 				tokenClient.waitReady();
 
@@ -50,19 +49,15 @@ public class TestToken {
 			} finally {
 				tokenClient.stop();
 			}
-		} finally {
-			tokenServer.stop();
-			tokenServer.closeDb();
 		}
 	}
 
 	@Test
 	public void testTopic(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
-		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
-		var tokenServer = new Token().start(null, null, 5003);
-		try {
-			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", 5003);
+		try (var server = new TokenTestServer(tempDir)) {
+			int port = server.start();
+			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", port);
 			try {
 				var f = new TaskCompletionSource<Boolean>();
 				tokenClient.registerNotifyTopicHandler("testTopic", p -> {
@@ -80,9 +75,6 @@ public class TestToken {
 			} finally {
 				tokenClient.stop();
 			}
-		} finally {
-			tokenServer.stop();
-			tokenServer.closeDb();
 		}
 	}
 
