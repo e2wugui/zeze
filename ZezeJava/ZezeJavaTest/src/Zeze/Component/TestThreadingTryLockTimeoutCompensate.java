@@ -2,7 +2,9 @@ package Zeze.Component;
 
 import harness.Fast;
 import java.net.InetSocketAddress;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import Zeze.Builtin.Threading.KeepAlive;
 import Zeze.Builtin.Threading.MutexTryLock;
@@ -15,7 +17,6 @@ import Zeze.Services.ServiceManagerServer;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
-import Zeze.Util.TaskSpec;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -29,15 +30,16 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestThreadingTryLockTimeoutCompensate {
 
-	/** 模拟"应答迟到"的服务端：tryLock立即授予但延迟8秒才应答（客户端rpc超时≥5秒，必迟到）；
+	/** 模拟"应答迟到"的服务端：收到客户端自然超时后的补偿请求才发送授予应答；
 	 * unlock记录后立即幂等应答0。 */
 	private static final class DelayedGrantServer extends Service {
 		final ConcurrentLinkedQueue<String> unlockedNames = new ConcurrentLinkedQueue<>();
+		final CompletableFuture<MutexTryLock> grant = new CompletableFuture<>();
 
 		DelayedGrantServer() {
 			super("TryLockDelaySrv");
 			AddFactoryHandle(MutexTryLock.TypeId_, new ProtocolFactoryHandle<>(MutexTryLock::new, r -> {
-				TaskSpec.ofAction(() -> r.SendResultCode(0)).scheduleNow(8000); // 授予但迟到
+				grant.complete(r);
 				return 0L;
 			}, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(MutexUnlock.TypeId_, new ProtocolFactoryHandle<>(MutexUnlock::new, r -> {
@@ -84,12 +86,14 @@ public class TestThreadingTryLockTimeoutCompensate {
 			threading.RegisterProtocols(client); // 对齐Agent：客户端也要注册工厂（应答按同TypeId解码派发）
 			var mutex = threading.openMutex("trylock.timeout.mutex");
 			try {
-				boolean locked = mutex.tryLock(0); // 客户端5秒rpc超时；服务端8秒后才应答"已授予"
+				boolean locked = mutex.tryLock(0); // 保留客户端真实的 5 秒 RPC 超时。
 				Assertions.assertFalse(locked, "客户端rpc超时必须按未获锁处理");
 
 				await("compensating unlock", 5_000, () -> !server.unlockedNames.isEmpty());
 				Assertions.assertEquals("trylock.timeout.mutex", server.unlockedNames.peek(),
 						"tryLock超时后必须对同lockName补发unlock");
+				var grant = server.grant.get(5, TimeUnit.SECONDS);
+				Assertions.assertTrue(grant.trySendResultCode(0), "连接仍应可发送迟到的授予应答");
 			} finally {
 				threading.close();
 			}
