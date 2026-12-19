@@ -64,13 +64,10 @@ public class TestSnapshotGenerationCommit {
 		return raft;
 	}
 
-	private void closeRaft() {
+	private void closeRaft() throws Exception {
 		if (raft != null) {
-			try {
-				raft.getLogSequence().close();
-				raft.shutdown();
-			} catch (Exception ignore) {
-			}
+			// shutdown 等待后台裁剪排空后再关日志库，不能在此提前关闭。
+			raft.shutdown();
 			raft = null;
 		}
 	}
@@ -82,7 +79,7 @@ public class TestSnapshotGenerationCommit {
 	}
 
 	@AfterEach
-	public void tearDown() {
+	public void tearDown() throws Exception {
 		closeRaft();
 		LogSequence.deleteDirectory(new File(dbHome)); // best-effort
 	}
