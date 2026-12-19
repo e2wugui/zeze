@@ -22,11 +22,13 @@ import harness.Fast;
 import harness.ForkedJvm;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /** 超时日志仍未决时，控制和探活继续工作，业务增量须等前序日志应用后重新计算。 */
 @Fast
+@Order(1) // 多次建群和等待未决日志，优先调度以与短用例重叠。
 @ForkedJvm
 @Timeout(150)
 public class TestServiceManagerWithRaftPendingLogDispatch {

@@ -10,11 +10,12 @@ import harness.Fast;
 import harness.proc.Procs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
-@Isolated("Daemon 测试使用进程级 Monitor 和子进程引用")
+// Monitor 和接收端仅本类创建。与其他销毁测试互斥，防止替换同一个子进程引用。
+@ResourceLock("Zeze.Services.Daemon.subprocess")
 public class TestDaemonGlobalOnPeerValidation {
 	private static final int SERVER_ID = 5959;
 	private static final long INSTANCE_ID = 1234;
@@ -159,6 +160,7 @@ public class TestDaemonGlobalOnPeerValidation {
 				var release = assertInstanceOf(Daemon.Release.class, Daemon.receiveCommand(peer));
 				assertEquals(0, release.globalIndex);
 				assertEquals(INSTANCE_ID, release.instanceId);
+				assertTrue(child.isAlive(), "收到 Release 时子进程应仍存活");
 				assertTrue(child.waitFor(8, TimeUnit.SECONDS), "没有新活跃时间时外部 Monitor 要终止子进程");
 				assertNotEquals(0, child.exitValue());
 			} finally {

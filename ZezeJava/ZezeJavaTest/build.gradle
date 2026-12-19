@@ -151,6 +151,7 @@ tasks.named('test', Test) {
     // integrationTest/bench 绝不并行（demo.App 单例、共享 dbhome、端口互踩）。
     // 代价：@Fast 准入要求"彼此互不干扰"（固定端口独占、本地目录独占、无静态状态竞争），见 AGENTS.md。
     systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
+    systemProperty 'junit.jupiter.testclass.order.default', 'org.junit.jupiter.api.ClassOrderer$OrderAnnotation'
     systemProperty 'junit.jupiter.execution.parallel.mode.classes.default', 'concurrent'
     systemProperty 'junit.jupiter.execution.parallel.mode.default', 'same_thread'
 }
