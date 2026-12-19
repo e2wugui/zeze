@@ -18,6 +18,13 @@ public final class InitialElection {
 	public static void afterRaftHandshake(List<Raft> group) throws InterruptedException {
 		if (group.size() != 3 || group.stream().anyMatch(raft -> raft.getLogSequence().getTerm() != 0))
 			return;
+		// 顺序建库时，先启动的节点连接尚未监听的端口会进入退避。现在三个监听端都已启动，
+		// 一次性重试缺失的连接，保留已有连接、握手和后续的自然重连。
+		for (var raft : group)
+			raft.getServer().getConfig().forEachConnector(c -> {
+				if (c.getSocket() == null)
+					c.start();
+			});
 		long deadline = System.nanoTime() + 5_000_000_000L;
 		for (var raft : group) {
 			while (!raft.getServer().getConfig().forEachConnector2(Connector::isHandshakeDone)) {

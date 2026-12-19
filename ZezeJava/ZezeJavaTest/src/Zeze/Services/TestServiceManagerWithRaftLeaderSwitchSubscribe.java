@@ -274,7 +274,10 @@ public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 	/** 定界等待（≤60s）三个节点的tSession均无指定会话行；超时仅记录，teardown由@Timeout兜底。 */
 	private static void waitSessionCleaned(String sessionName) throws Exception {
 		long deadline = System.currentTimeMillis() + 60_000;
+		var progress = new Zeze.Raft.CommitNotice();
 		while (System.currentTimeMillis() < deadline) {
+			// 旧 Leader 已重启，最后一条清理日志之后没有业务写入携带提交水位。
+			rocksList.forEach(progress::send);
 			var found = new boolean[]{false};
 			for (var server : servers) {
 				try {
@@ -290,7 +293,7 @@ public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 			if (!found[0])
 				return;
 			//noinspection BusyWait
-			Thread.sleep(500);
+			Thread.sleep(50);
 		}
 		System.err.println("FND5-32 test: session row not cleaned in 60s, teardown proceeds with @Timeout guard.");
 	}
