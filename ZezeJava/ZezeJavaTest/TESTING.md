@@ -1,3 +1,9 @@
+# Gradle 测试工作目录
+
+从 ZezeJava 目录运行 Gradle。测试及 JMH 使用同级的 .zeze-test-runtime/，每次复制 ZezeJavaTest 的根目录 XML 和 web/。运行日志在 .zeze-test-runtime/log/，子进程失败现场仍在 ZezeJavaTest/build/forked-tests/，基准报告仍在 ZezeJavaTest/bench-results/。IDE 直跑需自行设置工作目录。
+
+*.zeze.pal 和 autokeys 保存跨次运行的发号状态，不能随构建清空。首次切换已有环境时先停止相关进程，将原工作目录的水位和发号库一起迁入空的运行目录，避免覆盖已有状态。同一检出内的测试任务共享工作目录和端口，请勿同时启动多个 Gradle 测试进程。
+
 # 测试数据库选择
 
 默认使用测试 XML 中的 Memory 配置。需要让共享测试应用改用 JDBC 数据库时，在 `ZezeJava` 目录运行，例如：

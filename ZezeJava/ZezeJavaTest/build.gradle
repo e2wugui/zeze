@@ -124,6 +124,17 @@ tasks.register('copyTestLib', Sync) {
     into 'lib'
 }
 
+// 与模块同级，保留 ../formal 和源码检查的相对路径。持久发号水位不能随 clean 重置。
+def testRuntimeDir = rootProject.file('.zeze-test-runtime')
+def prepareTestRuntime = tasks.register('prepareTestRuntime', Copy) {
+    from(projectDir) {
+        include '*.xml', 'web/**'
+    }
+    into testRuntimeDir
+    // 只覆盖输入。目标目录还包含运行时数据库，不能使用 Sync 或快照整个目录。
+    doNotTrackState('测试 JVM 在这个目录维护独立持久状态')
+}
+
 // gradle test：只跑自包含测试（@Fast / @Tag("fast")），不依赖任何外部进程。
 // @Extra（不常用功能族：dbh2/rocketmq；zoker 与 log4jquery 族已随 ZokerManager
 // 迁至 projects/ZokerManager 自有构建；Zeze.MQ 模块整体删除 2026-10-16）被排除——它们由
@@ -133,7 +144,6 @@ tasks.named('test', Test) {
         includeTags 'fast'
         excludeTags 'extra'
     }
-    workingDir = projectDir
     jvmArgs '-ea'
     // @Fast 自包含测试不需要 SM/Global 环境，关闭 TestEnvLauncherListener 的进程内启动
     systemProperty 'zeze.test.env', 'off'
@@ -158,7 +168,6 @@ tasks.register('integrationTest', Test) {
     useJUnitPlatform {
         excludeTags 'bench','fast','extra','jdbc'
     }
-    workingDir = projectDir
     jvmArgs '-ea'
     mustRunAfter tasks.named('test')
 }
@@ -172,7 +181,6 @@ tasks.register('jdbcTest', Test) {
     useJUnitPlatform {
         includeTags 'jdbc'
     }
-    workingDir = projectDir
     jvmArgs '-ea'
     systemProperty 'zeze.test.env', 'off'
     mustRunAfter tasks.named('test'), tasks.named('integrationTest')
@@ -192,7 +200,6 @@ tasks.register('extraTest', Test) {
     useJUnitPlatform {
         includeTags 'extra'
     }
-    workingDir = projectDir
     jvmArgs '-ea'
     mustRunAfter tasks.named('test'), tasks.named('integrationTest')
 }
@@ -214,7 +221,6 @@ tasks.register('bench', Test) {
     useJUnitPlatform {
         includeTags 'bench'
     }
-    workingDir = projectDir
     jvmArgs '-ea'
     // 诊断透传：-PbenchJvmExtra="-DuseUnlimitedVirtualThread=false ..."（对齐 benchCore 同名接线）
     if (findProperty('benchJvmExtra') != null)
@@ -235,7 +241,6 @@ tasks.register('benchCore', Test) {
     useJUnitPlatform {
         includeTags 'bench & core'
     }
-    workingDir = projectDir
     jvmArgs '-ea'
     // 跨版本对比公平性：v1.6.3 回植分支的 benchCore 因 B 场景在飞任务驻留量大需 4g（回植分支
     // 已显式设 4g）；对齐跨代对比时 -PbenchHeap=4g。默认 2g：历史存档实际全跑在 2g——本文件
@@ -267,7 +272,6 @@ tasks.register('benchCorePlatform', Test) {
         includeTags 'bench & core'
     }
     filter.includeTestsMatching '*FDispatch*'
-    workingDir = projectDir
     jvmArgs '-ea'
     maxHeapSize = (findProperty('benchHeap') ?: '2g') // 同 benchCore：默认对齐历史真实口径
     systemProperty 'bench.tag', (findProperty('benchTag') ?: 'adhoc')
@@ -292,7 +296,6 @@ tasks.register('benchGame', Test) {
     useJUnitPlatform {
         includeTags 'bench & game'
     }
-    workingDir = projectDir
     jvmArgs '-ea'
     maxHeapSize = (findProperty('benchHeap') ?: '2g')
     if (findProperty('benchJvmExtra') != null)
@@ -350,9 +353,10 @@ dependencies {
 tasks.register('jmh', JavaExec) {
     group = 'verification'
     description = 'JMH 微基准（src/jmh，JSON 留档）。'
+    dependsOn prepareTestRuntime
+    workingDir = testRuntimeDir
     mainClass = 'org.openjdk.jmh.Main'
     classpath = sourceSets.jmh.runtimeClasspath
-    workingDir = projectDir
     def tag = findProperty('benchTag') ?: 'adhoc'
     args (findProperty('jmhFilter') ?: '.*'),
             '-f', findProperty('jmhFork') ?: '1',
@@ -362,7 +366,7 @@ tasks.register('jmh', JavaExec) {
             '-r', findProperty('jmhR') ?: '1s',
             '-foe', 'true',
             '-rf', 'json',
-            '-rff', "bench-results/jmh-${tag}.json"
+            '-rff', "${projectDir}/bench-results/jmh-${tag}.json"
     if (findProperty('jmhJvmArgsAppend') != null)
         args '-jvmArgsAppend', findProperty('jmhJvmArgsAppend')
     if (findProperty('jmhExtraArgs') != null)
@@ -385,7 +389,7 @@ tasks.register('jmh', JavaExec) {
 //   重发号，与桶内上轮已 applied 存根撞号，回放旧应答当新数据交付。pal 是水位非残留，
 //   小文件，累积可接受）。
 // 配置缓存兼容：projectDir 在配置期捕获为File，执行期不触碰脚本项目方法。
-def residueDir = projectDir
+def residueDir = testRuntimeDir
 def logCutoffMs = 7L * 24 * 3600 * 1000
 def cleanTestResidue = tasks.register('cleanTestResidue') {
     doLast {
@@ -414,6 +418,10 @@ def cleanTestResidue = tasks.register('cleanTestResidue') {
     }
 }
 tasks.withType(Test).configureEach {
+    dependsOn prepareTestRuntime
+    workingDir = testRuntimeDir
+    systemProperty 'zeze.test.projectDir', projectDir.absolutePath
+    inputs.files(fileTree(projectDir) { include '*.xml', 'web/**' }).withPropertyName('runtimeConfig')
     finalizedBy cleanTestResidue
     // 测试后端选择（harness.TestDatabaseConfig，创建 Application 前应用）：-PzezeTestDatabase=MySql
     // -PzezeTestDatabaseUrl="jdbc:mysql://localhost:3306/devtest?user=...&password=..."；

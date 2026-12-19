@@ -77,7 +77,7 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 		assertEquals(21, Runtime.version().feature(), "子JVM测试需要JDK 21");
 		var testClass = context.getRequiredTestClass();
 		var testMethod = context.getRequiredTestMethod();
-		var root = Path.of("build", "forked-tests").toAbsolutePath().normalize();
+		var root = Path.of(System.getProperty("zeze.test.projectDir", "."), "build", "forked-tests").toAbsolutePath().normalize();
 		Files.createDirectories(root);
 		var dir = Files.createTempDirectory(root, testClass.getSimpleName() + '-');
 		boolean success = false;

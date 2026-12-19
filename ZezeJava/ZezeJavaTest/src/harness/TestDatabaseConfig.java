@@ -148,7 +148,7 @@ public final class TestDatabaseConfig {
 	/** 独立RocksDb目录：build/下集中存放（gitignored、gradle clean可扫除；rocksdb数据留取证，对齐cleanTestResidue惯例）。 */
 	private static String newRocksDbDir() {
 		try {
-			var root = Path.of("build", "test-rocksdb");
+			var root = Path.of(System.getProperty("zeze.test.projectDir", "."), "build", "test-rocksdb");
 			Files.createDirectories(root);
 			return Files.createTempDirectory(root, "db_").toString();
 		} catch (IOException e) {

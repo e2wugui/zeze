@@ -97,7 +97,7 @@ public final class MacroBench {
 		sb.append("  \"stdev\": ").append(stdev).append("\n");
 		sb.append("}\n");
 		var tag = System.getProperty("bench.tag", "adhoc");
-		var dir = Path.of("bench-results", tag);
+		var dir = Path.of(System.getProperty("zeze.test.projectDir", "."), "bench-results", tag);
 		Files.createDirectories(dir);
 		Files.writeString(dir.resolve(name + ".json"), sb.toString(), StandardCharsets.UTF_8);
 	}
@@ -118,7 +118,7 @@ public final class MacroBench {
 	/** 自定义 JSON 留档：与宏观数字同目录约定（bench-results/&lt;tag&gt;/&lt;name&gt;.json） */
 	public static void writeRawJson(String name, String body) throws IOException {
 		var tag = System.getProperty("bench.tag", "adhoc");
-		var dir = Path.of("bench-results", tag);
+		var dir = Path.of(System.getProperty("zeze.test.projectDir", "."), "bench-results", tag);
 		Files.createDirectories(dir);
 		Files.writeString(dir.resolve(name + ".json"), body, StandardCharsets.UTF_8);
 	}
