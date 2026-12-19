@@ -13,7 +13,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -50,7 +49,7 @@ public class TestRejectedRequestNoCrossTalk {
 	@Test
 	public void testRejectedRequestNotRoutedIntoPreviousExchange() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new RejectingServer();
 		var dispatched = new AtomicInteger();
 		var bodySeen = new CompletableFuture<String>();
@@ -98,7 +97,7 @@ public class TestRejectedRequestNoCrossTalk {
 	@Test
 	public void testRejectedRequestStandalone() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new RejectingServer();
 		try {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();

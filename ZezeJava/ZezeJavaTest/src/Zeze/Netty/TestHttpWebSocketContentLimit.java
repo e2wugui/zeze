@@ -40,7 +40,7 @@ public class TestHttpWebSocketContentLimit {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer(); // 无zeze, noProcedure, Direct派发inline执行
 		// maxFrameLength=2048:既是单帧上限(maxFramePayloadLength)也是分片消息累积上限(修复后)
 		server.addHandler("/ws", MaxFrame, TransactionLevel.None, DispatchMode.Direct, new HttpWebSocketHandle() {

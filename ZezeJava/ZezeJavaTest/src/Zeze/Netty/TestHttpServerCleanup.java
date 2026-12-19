@@ -60,7 +60,7 @@ public class TestHttpServerCleanup {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new TestServer();
 		server.addHandler("/ok", 8192, TransactionLevel.Serializable, DispatchMode.Direct,
 				x -> x.sendPlainText(HttpResponseStatus.OK, "ok"));

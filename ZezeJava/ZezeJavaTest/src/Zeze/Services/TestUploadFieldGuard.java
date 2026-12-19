@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
 import Zeze.Services.ReloadClassServer;
@@ -57,7 +58,7 @@ public class TestUploadFieldGuard {
 	@BeforeAll
 	public static void setUp(@TempDir Path uploadDir) throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer();
 		new ReloadClassServer(new StubApp(server), "/a5/upload", uploadDir.toString(), "patch", TOKEN);
 		var channel = server.start(netty, 0).sync().channel();

@@ -75,8 +75,10 @@ public class TestCommandConsoleLineLimit {
 				System.getProperty("os.name", "").startsWith("Windows") ? "java.exe" : "java").toString();
 		var log = Files.createTempFile("line-limit-", ".log");
 		try {
-			var child = new ProcessBuilder(javaBin, prop, "-cp", System.getProperty("java.class.path"),
-					MaxLineSizeProbe.class.getName()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+			var args = harness.proc.Procs.shortLivedJavaArgs(prop, "-cp", System.getProperty("java.class.path"),
+					MaxLineSizeProbe.class.getName());
+			args.addFirst(javaBin);
+			var child = new ProcessBuilder(args).redirectErrorStream(true).redirectOutput(log.toFile()).start();
 			try {
 				Assertions.assertTrue(child.waitFor(60, TimeUnit.SECONDS), "probe timeout: " + prop);
 				var out = Files.readString(log, StandardCharsets.ISO_8859_1);

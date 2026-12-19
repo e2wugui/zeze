@@ -136,9 +136,7 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		int cpuCount = Runtime.getRuntime().availableProcessors();
-		if (Zeze.Net.Selectors.getInstance().getCount() < cpuCount)
-			Zeze.Net.Selectors.getInstance().add(cpuCount - Zeze.Net.Selectors.getInstance().getCount());
+		RaftClusterWait.prepareSmSelectors();
 		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
 		Files.writeString(raftXmlFile, raftXmlString());
 		var nodeNames = new ArrayList<String>();
@@ -249,7 +247,7 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 	/**
 	 * Login 发送并断言成功，返回成功的socket（重连后可能不是传入的那个）。
 	 * RaftRetry(-15)：静默集群leader漂移/选举窗口的瞬态应答（appendLog同步检查isLeader，
-	 * 同TestServiceManagerWithRaftAllocateId.allocate的有界重试）。每次重试用新Login（requestId唯一）。
+	 * 同TestRaftUniqueNamesLimit.allocate的有界重试）。每次重试用新Login（requestId唯一）。
 	 * 【无应答=请求被丢】follower收到User Request只推LeaderIs并静默丢弃（Raft.Server.
 	 * dispatchProtocol选举分支"DO NOT process application request"，无应答无错误码）——
 	 * 60轮压测round 21/44：客户端连上leader后~2s集群漂移，attempt1在废黜节点上处理回-15，
@@ -285,7 +283,7 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 	}
 
 	/**
-	 * AllocateId 发送并断言成功（对齐 TestServiceManagerWithRaftAllocateId.allocate 的有界重试：
+	 * AllocateId 发送并断言成功（对齐 TestRaftUniqueNamesLimit.allocate 的有界重试：
 	 * 本机静默集群的follower周期性漂移回pre-vote，单次appendLog可能RaftRetry(-15)（60轮压测
 	 * round 52 alloc2偶中，直断言rc==0误红）。失败的请求未发放号段，重试不影响接续断言；
 	 * 每次重试用新rpc+新requestId。

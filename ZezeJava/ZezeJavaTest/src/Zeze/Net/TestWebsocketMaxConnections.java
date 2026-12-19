@@ -18,8 +18,8 @@ import Zeze.Net.Connector;
 import Zeze.Net.Service;
 import Zeze.Net.ServiceConf;
 import Zeze.Net.WebsocketHandle;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Util.Task;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -102,7 +102,7 @@ public class TestWebsocketMaxConnections {
 	@Test
 	public void testServerWebsocketOverLimitRejected() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			var wsService = new HandshakeCountService("ws-maxconn.server");
@@ -185,7 +185,7 @@ public class TestWebsocketMaxConnections {
 	@Test
 	public void testClientWebsocketOverLimitRejected() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			var serverService = new Service("ws-maxconn.wsserver");

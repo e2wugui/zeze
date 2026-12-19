@@ -87,7 +87,7 @@ public class TestNettyConsulRegister {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer();
 		var channel = server.start(netty, 0).sync().channel();
 		Assertions.assertTrue(((InetSocketAddress)channel.localAddress()).getPort() > 0);

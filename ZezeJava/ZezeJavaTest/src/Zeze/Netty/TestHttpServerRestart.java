@@ -54,7 +54,7 @@ public class TestHttpServerRestart {
 	@Test
 	public void testRestartAfterClose() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = newServer();
 		try {
 			Assertions.assertEquals("ok", httpGet(startAndGetPort(server, netty))); // 首次启动正常

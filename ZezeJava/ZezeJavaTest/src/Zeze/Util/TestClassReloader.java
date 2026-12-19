@@ -18,7 +18,13 @@ import org.junit.jupiter.api.Test;
 @harness.ForkedJvm
 public class TestClassReloader {
 	@Test
-	public void concurrentGetInstReturnsSameInstrumentation() throws Exception {
+	public void concurrentAttachThenReloadPreviouslyObtainedMethod() throws Exception {
+		Assertions.assertEquals(0, ClassReloader.getLoadAgentCount(), "fresh process before concurrent attach");
+		concurrentGetInstReturnsSameInstrumentation();
+		previouslyObtainedMethodInvokesReloadedBody();
+	}
+
+	private static void concurrentGetInstReturnsSameInstrumentation() throws Exception {
 		int threads = 8;
 		var ready = new CountDownLatch(threads);
 		var start = new CountDownLatch(1);
@@ -59,8 +65,7 @@ public class TestClassReloader {
 				"concurrent getInst must attach at most once, actual=" + ClassReloader.getLoadAgentCount());
 	}
 
-	@Test
-	public void previouslyObtainedMethodInvokesReloadedBody() throws Exception {
+	private static void previouslyObtainedMethodInvokesReloadedBody() throws Exception {
 		// InMemoryJavaCompiler 单实例非线程安全（共享 sourceCodes），两个编译各用独立实例并发进行；
 		// 热替换语义保持串行：v1 加载 → 旧 Method 断言 → 用 v2 字节码重定义 → 同一 Method 再断言
 		var compiler2 = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "");

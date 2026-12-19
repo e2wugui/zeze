@@ -1,6 +1,5 @@
 package Zeze.Arch.Gen;
 
-import java.io.File;
 import java.lang.reflect.AnnotatedArrayType;
 import java.lang.reflect.AnnotatedParameterizedType;
 import java.lang.reflect.InvocationTargetException;
@@ -12,7 +11,6 @@ import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.RedirectToServer;
 import Zeze.Arch.RedirectFuture;
-import Zeze.Util.InMemoryJavaCompiler;
 import Zeze.Util.StringBuilderCs;
 import Zeze.Serialize.ByteBuffer;
 import harness.Fast;
@@ -44,19 +42,31 @@ public class TestRedirectNullability {
 	Path tempDir;
 
 	@Test
-	public void generatedParameterTypesRetainNullableAtItsOriginalLocation() throws Exception {
+	public void generatedSignaturesAndWireCodecPreserveNullability() throws Exception {
+		var parameterSource = parameterSourceCode();
+		var futureSource = futureSourceCode();
+		var codecSource = codecSourceCode();
+		var classes = GeneratedCodecSupport.newCompiler().compileAll(Map.of(
+				"Zeze.Arch.Gen.NullableParameters", parameterSource,
+				"Zeze.Arch.Gen.NullableFuture", futureSource,
+				"Zeze.Arch.Gen.NullableParameterCodec", codecSource));
+		checkParameterAnnotations(classes.get("Zeze.Arch.Gen.NullableParameters"));
+		checkFutureAnnotations(classes.get("Zeze.Arch.Gen.NullableFuture"));
+		checkWireNullability(classes.get("Zeze.Arch.Gen.NullableParameterCodec"));
+	}
+
+	private static String parameterSourceCode() throws Exception {
 		var method = Module.class.getMethod("send", int.class, String.class, List.class,
 				byte[].class, String[].class, Map.Entry.class);
 		var override = new MethodOverride(method, method.getAnnotation(RedirectToServer.class));
-		var className = "Zeze.Arch.Gen.NullableParameters";
-		var source = "package Zeze.Arch.Gen; import org.jspecify.annotations.Nullable; "
+		return "package Zeze.Arch.Gen; import org.jspecify.annotations.Nullable; "
 				+ "public class NullableParameters { public void send(" + override.getDefineString() + ") {} }";
-		var classpath = new File(Nullable.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-				+ File.pathSeparator + System.getProperty("java.class.path");
-		var compiler = new InMemoryJavaCompiler(getClass().getClassLoader()).ignoreWarnings()
-				.useOptions("-classpath", classpath);
-		compiler.compileAllToByteCode(Map.of(className, source));
-		var generated = compiler.defineCompiled(className).getMethod("send", method.getParameterTypes());
+	}
+
+	private static void checkParameterAnnotations(Class<?> type) throws Exception {
+		var method = Module.class.getMethod("send", int.class, String.class, List.class,
+				byte[].class, String[].class, Map.Entry.class);
+		var generated = type.getMethod("send", method.getParameterTypes());
 		var types = generated.getAnnotatedParameterTypes();
 		assertFalse(types[0].isAnnotationPresent(Nullable.class));
 		assertTrue(types[1].isAnnotationPresent(Nullable.class));
@@ -72,22 +82,17 @@ public class TestRedirectNullability {
 		assertTrue(types[5].isAnnotationPresent(Nullable.class));
 	}
 
-	@Test
-	public void generatedFutureRetainsItsNullableResultType() throws Exception {
+	private static String futureSourceCode() throws Exception {
 		var method = Module.class.getMethod("fetch", int.class);
 		var override = new MethodOverride(method, method.getAnnotation(RedirectToServer.class));
-		var className = "Zeze.Arch.Gen.NullableFuture";
-		var source = "package Zeze.Arch.Gen; import org.jspecify.annotations.Nullable; "
+		return "package Zeze.Arch.Gen; import org.jspecify.annotations.Nullable; "
 				+ "public class NullableFuture { public " + Gen.instance.getTypeName(method.getAnnotatedReturnType())
 				+ " fetch(int serverId) { return new Zeze.Arch.RedirectFuture<" + override.resultTypeName + ">(); }"
 				+ "public " + override.resultTypeName + " result() {return null;} }";
-		var classpath = new File(Nullable.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-				+ File.pathSeparator + new File(RedirectFuture.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-				+ File.pathSeparator + System.getProperty("java.class.path");
-		var compiler = new InMemoryJavaCompiler(getClass().getClassLoader()).ignoreWarnings()
-				.useOptions("-classpath", classpath);
-		compiler.compileAllToByteCode(Map.of(className, source));
-		var generated = compiler.defineCompiled(className).getMethod("fetch", int.class);
+	}
+
+	private static void checkFutureAnnotations(Class<?> type) throws Exception {
+		var generated = type.getMethod("fetch", int.class);
 		var returnType = (AnnotatedParameterizedType)generated.getAnnotatedReturnType();
 		assertTrue(returnType.getAnnotatedActualTypeArguments()[0].isAnnotationPresent(Nullable.class));
 		var result = generated.getDeclaringClass().getMethod("result").getAnnotatedReturnType();
@@ -95,8 +100,7 @@ public class TestRedirectNullability {
 		assertTrue(result.isAnnotationPresent(Nullable.class));
 	}
 
-	@Test
-	public void nonNullParametersRejectNullOnTheWireAndNullableParametersStillRoundTrip() throws Exception {
+	private static String codecSourceCode() throws Exception {
 		var method = Module.class.getMethod("names", int.class, String.class, String.class);
 		var parameters = List.of(method.getParameters()).subList(1, 3);
 		var requiredName = parameters.getFirst().getName();
@@ -107,19 +111,15 @@ public class TestRedirectNullability {
 		Gen.instance.genDecode(decode, "", "bb", "mask", "", parameters);
 		assertFalse(encode.toString().contains(requiredName + " == null"));
 		assertFalse(encode.toString().contains(requiredName + " != null"));
-		var className = "Zeze.Arch.Gen.NullableParameterCodec";
-		var source = "package Zeze.Arch.Gen; import Zeze.Serialize.ByteBuffer; "
+		return "package Zeze.Arch.Gen; import Zeze.Serialize.ByteBuffer; "
 				+ "public class NullableParameterCodec {"
 				+ "public static ByteBuffer encode(String " + requiredName + ", String " + optionalName + ") {"
 				+ "var bb = ByteBuffer.Allocate();" + encode + "return bb;}"
 				+ "public static String[] decode(ByteBuffer bb) {String " + requiredName + "; String " + optionalName + ";"
 				+ decode + "return new String[]{" + requiredName + ", " + optionalName + "};}}";
-		var classpath = new File(ByteBuffer.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-				+ File.pathSeparator + System.getProperty("java.class.path");
-		var compiler = new InMemoryJavaCompiler(getClass().getClassLoader()).ignoreWarnings()
-				.useOptions("-classpath", classpath);
-		compiler.compileAllToByteCode(Map.of(className, source));
-		var codec = compiler.defineCompiled(className);
+	}
+
+	private static void checkWireNullability(Class<?> codec) throws Exception {
 		var encodeMethod = codec.getMethod("encode", String.class, String.class);
 		var decodeMethod = codec.getMethod("decode", ByteBuffer.class);
 		for (var instanceName : new @Nullable String[]{null, "game"}) {
@@ -146,11 +146,10 @@ public class TestRedirectNullability {
 				return null;
 			}
 		};
-		GenModule.instance.generateRedirectSources(tempDir.toString(), app,
+		GeneratedCodecSupport.newGenerator().generateRedirectSources(tempDir.toString(), app,
 				new Class<?>[]{Zeze.Game.Online.class}, false);
 		var source = Files.readString(tempDir.resolve("Redirect_Zeze_Game_Online.java"));
-		var compiler = new InMemoryJavaCompiler(getClass().getClassLoader()).ignoreWarnings()
-				.useOptions("-classpath", harness.ForkedJvmExtension.classpath(getClass()));
+		var compiler = GeneratedCodecSupport.newCompiler();
 		var name = "Redirect_Zeze_Game_Online";
 		compiler.compileAllToByteCode(Map.of(name, source));
 		var type = compiler.defineCompiled(name);

@@ -3,7 +3,13 @@ package Zeze.Services;
 import static java.util.Objects.requireNonNull;
 
 import java.util.concurrent.TimeUnit;
+import Zeze.Builtin.ServiceManagerWithRaft.BSession;
+import Zeze.Builtin.ServiceManagerWithRaft.SetServerLoad;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
+import Zeze.Net.Service;
+import Zeze.Services.ServiceManager.BServerLoad;
+import Zeze.Transaction.DispatchMode;
+import Zeze.Transaction.TransactionLevel;
 import Zeze.Builtin.ServiceManagerWithRaft.Login;
 import Zeze.Builtin.ServiceManagerWithRaft.UnSubscribe;
 import Zeze.Services.ServiceManager.BServiceInfo;
@@ -19,10 +25,12 @@ public class TestServiceManagerRaftSessionOwnership {
 
 	@Test
 	@Timeout(240)
-	void onlyCurrentConnectionsCanMutateRegistrationsAndSubscriptions() throws Exception {
-		// Disjoint session and service names. No scenario changes the cluster or closes another peer.
+	void loginLoadAndSessionOwnership() throws Exception {
+		// 在任何订阅产生前检查无观察者应答。各场景独立连接、会话和服务名。
 		try (var cluster = new SmRaftTestCluster(RaftTestPorts.OWNERSHIP)) {
 			Assertions.assertAll(
+					() -> rejectBlankSession(cluster),
+					() -> loadBeforeAnySubscriptionReceivesSuccess(cluster),
 					() -> currentConnectionCanLoginAgainAndPublish(cluster),
 					() -> oldConnectionCannotRemoveReplacementRegistration(cluster),
 					() -> oldConnectionCannotUnsubscribeReplacement(cluster));
@@ -85,5 +93,69 @@ public class TestServiceManagerRaftSessionOwnership {
 		Assertions.assertNotNull(notification, "被拒绝的退订不得移除新连接的订阅");
 		Assertions.assertEquals("SM.Ownership.Feed", notification.getServiceName());
 		Assertions.assertEquals("29", notification.getServiceIdentity());
+	}
+
+	private static void rejectBlankSession(SmRaftTestCluster cluster) throws Exception {
+		var peer = cluster.connect();
+		var valid = "UnitTest.BlankSession.Agent";
+		try {
+			for (var name : new String[]{"", "   ", valid}) {
+				var login = new Login();
+				login.Argument.setSessionName(name);
+				boolean accepted = name.equals(valid);
+				Assertions.assertEquals(accepted ? 0 : ServiceManagerWithRaft.ErrorSessionName,
+						peer.call(login, 30_000, 30_000), "同一连接登录 [" + name + "]");
+				if (!accepted)
+					Assertions.assertTrue(sessionRowsMatch(cluster, valid, false));
+			}
+			// 合法登录作为复制进度标记，各节点读到它后再查空白行。
+			awaitSession(cluster, valid, true);
+		} finally {
+			peer.stop();
+			awaitSession(cluster, valid, false);
+		}
+	}
+
+	private static void awaitSession(SmRaftTestCluster cluster, String valid, boolean expected) throws Exception {
+		var progress = new RaftClusterWait.CommitNotice();
+		SmPendingLogScenario.await(() -> {
+			cluster.nodes().forEach(progress::send);
+			return sessionRowsMatch(cluster, valid, expected);
+		}, 60_000, "各节点合法会话行未收敛，期望存在=" + expected);
+	}
+
+	private static boolean sessionRowsMatch(SmRaftTestCluster cluster, String valid, boolean expected) throws Exception {
+		boolean matched = true;
+		for (var rocks : cluster.nodes()) {
+			var found = new boolean[1];
+			requireNonNull(rocks.<String, BSession>getTableTemplate("tSession")).openTable().walkKey(name -> {
+				Assertions.assertFalse(name.isBlank(), "拒绝后的空白会话行");
+				if (valid.equals(name))
+					found[0] = true;
+				return true;
+			});
+			matched &= found[0] == expected;
+		}
+		return matched;
+	}
+
+	private static void loadBeforeAnySubscriptionReceivesSuccess(SmRaftTestCluster cluster) throws Exception {
+		var peer = cluster.login("UnobservedLoadSession");
+		peer.AddFactoryHandle(SetServerLoad.TypeId_, new Service.ProtocolFactoryHandle<>(
+				SetServerLoad::new, null, TransactionLevel.None, DispatchMode.Direct));
+		assertNoObservers(cluster.leaderServer());
+		var load = new BServerLoad();
+		load.ip = "127.0.0.1";
+		load.port = 12345;
+		var request = new SetServerLoad(load);
+		Assertions.assertEquals(0, peer.call(request, 10_000, 15_000));
+		assertNoObservers(cluster.leaderServer());
+	}
+
+	private static void assertNoObservers(ServiceManagerWithRaft server) throws Exception {
+		var field = ServiceManagerWithRaft.class.getDeclaredField("tableLoadObservers");
+		field.setAccessible(true);
+		var table = (Zeze.Raft.RocksRaft.Table<?, ?>)field.get(server);
+		table.walkKey(key -> Assertions.fail("未订阅时不应产生观察行 " + key));
 	}
 }

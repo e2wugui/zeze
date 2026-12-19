@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
-import java.util.List;
+import harness.proc.Procs;
 import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import org.jspecify.annotations.Nullable;
@@ -47,7 +47,7 @@ final class TakeoverTestProcess {
 
 	static void run(Path dir, Class<?> main, String scenario, @Nullable String fatalReason, int seconds) throws Exception {
 		assertEquals(21, Runtime.version().feature(), "Takeover进程测试需要JDK 21");
-		var arguments = List.of("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
+		var arguments = Procs.shortLivedJavaArgs("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
 				"-cp", childClasspath(main), main.getName(), scenario);
 		var argumentFile = dir.resolve("java.args");
 		// Windows启动器按native.encoding读取argfile；classpath长于命令行上限时也可运行。

@@ -19,7 +19,7 @@ public class TestHttpServerStartRollback {
 	@Test
 	public void testBindSyncFailNotHalfStarted() throws Exception {
 		Zeze.Util.Task.tryInitThreadPool();
-		try (var netty = new Netty(1); var http = new HttpServer(null)) {
+		try (var netty = new FixtureNetty(); var http = new HttpServer(null)) {
 			// 非法端口：AbstractBootstrap.bind(int)构造new InetSocketAddress(65536)时
 			// 同步抛IllegalArgumentException（不依赖host解析——本Netty版本的
 			// bind(String,int)不做同步DNS解析）。

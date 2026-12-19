@@ -63,9 +63,7 @@ public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		int cpuCount = Runtime.getRuntime().availableProcessors();
-		if (Zeze.Net.Selectors.getInstance().getCount() < cpuCount)
-			Zeze.Net.Selectors.getInstance().add(cpuCount - Zeze.Net.Selectors.getInstance().getCount());
+		RaftClusterWait.prepareSmSelectors();
 		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
 		var raftXml = raftXmlString();
 		Files.writeString(requireNonNull(raftXmlFile), raftXml);

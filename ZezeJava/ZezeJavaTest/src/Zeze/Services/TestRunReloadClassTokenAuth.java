@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.zip.ZipOutputStream;
 
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
 import Zeze.Services.ReloadClassServer;
@@ -62,7 +63,7 @@ public class TestRunReloadClassTokenAuth {
 	@BeforeAll
 	public static void setUp(@TempDir Path uploadDir) throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer();
 		var app = new StubApp(server);
 		new ReloadClassServer(app, "/a5/reload", uploadDir.resolve("reload").toString(), "patch", TOKEN);

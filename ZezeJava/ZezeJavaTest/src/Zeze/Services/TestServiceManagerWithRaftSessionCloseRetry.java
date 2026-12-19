@@ -43,9 +43,10 @@ import harness.ForkedJvm;
  * OnSocketClose → 清理 appendLog 必然 RaftRetry → 重启 follower 恢复多数派 →
  * 断言 tSession 行最终被清理（退避重试或 60s 对账收敛，两者都是本次修复的产物；
  * 修复前两者皆无，行永久残留——红）。
- * 基建对齐 TestServiceManagerWithRaftAllocateId（3节点进程内raft+裸协议Peer）。
+ * 基建对齐 TestRaftUniqueNamesLimit（3节点进程内raft+裸协议Peer）。
  */
 @Fast
+@org.junit.jupiter.api.Order(5)
 @ForkedJvm
 public class TestServiceManagerWithRaftSessionCloseRetry {
 
@@ -107,9 +108,7 @@ public class TestServiceManagerWithRaftSessionCloseRetry {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		int cpuCount = Runtime.getRuntime().availableProcessors();
-		if (Zeze.Net.Selectors.getInstance().getCount() < cpuCount)
-			Zeze.Net.Selectors.getInstance().add(cpuCount - Zeze.Net.Selectors.getInstance().getCount());
+		RaftClusterWait.prepareSmSelectors();
 		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
 		Files.writeString(raftXmlFile, raftXmlString());
 		var nodeNames = new ArrayList<String>();
@@ -323,8 +322,10 @@ public class TestServiceManagerWithRaftSessionCloseRetry {
 		}
 
 		// 等待收敛：退避重试最长约13s，对账周期60s——上限给120s。
+		var progress = new RaftClusterWait.CommitNotice();
 		long deadline = System.currentTimeMillis() + 120_000;
 		while (System.currentTimeMillis() < deadline) {
+			rocksList.forEach(progress::send);
 			if (converged())
 				return; // 清理落地（重试或对账）
 			//noinspection BusyWait

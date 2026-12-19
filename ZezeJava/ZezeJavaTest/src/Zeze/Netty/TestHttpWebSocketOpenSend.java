@@ -51,7 +51,7 @@ public class TestHttpWebSocketOpenSend {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer(); // 无zeze,noProcedure
 		service = new Service("test.ws.open.send");
 		// Direct模式+onOpen内立即发送:正是WebsocketHandle.start的注册方式与

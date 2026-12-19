@@ -17,8 +17,8 @@ import Zeze.Net.AsyncSocket;
 import Zeze.Net.Protocol;
 import Zeze.Net.Service;
 import Zeze.Net.WebsocketHandle;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -63,7 +63,7 @@ public class TestWebsocketDecodeFailureCloses {
 	@Test
 	public void testUnknownProtocolClosesConnection() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			var serverService = new CountingService("test.wsdecodefail");

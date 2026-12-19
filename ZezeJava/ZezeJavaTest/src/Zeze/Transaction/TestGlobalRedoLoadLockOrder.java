@@ -21,7 +21,10 @@ import demo.Module1.tflush;
 import harness.Fast;
 import harness.FastServerIds;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -35,6 +38,7 @@ import org.junit.jupiter.api.Timeout;
 @Fast
 @NullMarked
 @Timeout(30)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class TestGlobalRedoLoadLockOrder {
 
 	private static final AtomicInteger nextId = new AtomicInteger(FastServerIds.TEST_GLOBAL_REDO_LOAD_LOCK_ORDER);
@@ -94,12 +98,29 @@ public class TestGlobalRedoLoadLockOrder {
 		}
 	}
 
-	private static final class Deployment implements AutoCloseable {
-		final GlobalCacheManagerAsyncServer gcm = new GlobalCacheManagerAsyncServer();
+	// 同类方法串行。锁序场景各用独立键段，避免上个场景的缓存命中替代本次跨节点 Acquire。
+	// 显式 checkpoint 的内存表用例仍单独部署。每个场景单独收口放行信号和工作任务。
+	private @Nullable Deployment shared;
+
+	@AfterAll
+	@Timeout(30)
+	void stopCluster() throws Exception {
+		if (shared != null)
+			shared.close();
+	}
+
+	private final class Scenario implements AutoCloseable {
 		final Node nodeA;
 		final Node nodeB;
 		final ArrayList<CountDownLatch> gates = new ArrayList<>();
 		final ArrayList<Future<Long>> workers = new ArrayList<>();
+
+		Scenario() throws Exception {
+			if (shared == null)
+				shared = new Deployment();
+			nodeA = shared.nodeA;
+			nodeB = shared.nodeB;
+		}
 
 		CountDownLatch latch(int count) {
 			var gate = new CountDownLatch(count);
@@ -112,6 +133,24 @@ public class TestGlobalRedoLoadLockOrder {
 			workers.add(worker);
 			return worker;
 		}
+
+		@Override
+		public void close() {
+			for (var gate : gates) {
+				while (gate.getCount() > 0)
+					gate.countDown();
+			}
+			for (var worker : workers) {
+				if (!worker.isDone())
+					worker.cancel(true);
+			}
+		}
+	}
+
+	private static final class Deployment implements AutoCloseable {
+		final GlobalCacheManagerAsyncServer gcm = new GlobalCacheManagerAsyncServer();
+		final Node nodeA;
+		final Node nodeB;
 
 		Deployment() throws Exception {
 			Task.tryInitThreadPool();
@@ -137,14 +176,6 @@ public class TestGlobalRedoLoadLockOrder {
 
 		@Override
 		public void close() throws Exception {
-			for (var gate : gates) {
-				while (gate.getCount() > 0)
-					gate.countDown();
-			}
-			for (var worker : workers) {
-				if (!worker.isDone())
-					worker.cancel(true);
-			}
 			try {
 				nodeB.close();
 			} finally {
@@ -190,7 +221,7 @@ public class TestGlobalRedoLoadLockOrder {
 	 */
 	@Test
 	public void testRedoHoldLockLoadReverseOrderDoesNotDeadlock() throws Exception {
-		try (var d = new Deployment()) {
+		try (var d = new Scenario()) {
 			final long keyA = 1L;
 			final long keyB = 2L;
 			d.nodeA.writeKey(keyA, 10);
@@ -296,7 +327,7 @@ public class TestGlobalRedoLoadLockOrder {
 	}
 
 	private void runFairLockContentionThreeParty(boolean useSelectDirty, long keyA, long keyB) throws Exception {
-		try (var d = new Deployment()) {
+		try (var d = new Scenario()) {
 			d.nodeA.writeKey(keyA, 10);
 			d.nodeB.writeKey(keyB, 20);
 
@@ -418,7 +449,7 @@ public class TestGlobalRedoLoadLockOrder {
 	 */
 	@Test
 	public void testLockAndCheckStateShareUpgradeReleasesGreaterHoldLocks() throws Exception {
-		try (var d = new Deployment()) {
+		try (var d = new Scenario()) {
 			final long keyA = 21L;
 			final long keyB = 22L;
 			d.nodeA.writeKey(keyA, 10);
@@ -547,7 +578,7 @@ public class TestGlobalRedoLoadLockOrder {
 	 */
 	@Test
 	public void testRedoHoldLockPreservedOnCacheHitAndAscendingAcquire() throws Exception {
-		try (var d = new Deployment()) {
+		try (var d = new Scenario()) {
 			final long keyA = 31L;
 			final long keyB = 32L;
 			final long keyC = 33L;

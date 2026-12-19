@@ -60,7 +60,7 @@ public class TestNettyHttpServer {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer();
 
 		sendFileTmp = File.createTempFile("zeze-test-sendfile", ".bin");

@@ -41,7 +41,7 @@ public class TestMultipartFailure400 {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer(); // 无zeze, noProcedure
 		server.addHandler("/mp", DispatchMode.Normal, new HttpMultipartHandle() {
 			@Override

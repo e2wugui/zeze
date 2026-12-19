@@ -17,10 +17,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.Timeout;
 
 import Zeze.Config;
@@ -43,7 +41,7 @@ import harness.ForkedJvm;
  */
 @Fast
 @ForkedJvm
-@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@Order(4)
 public class TestServiceManagerWithRaftSuspect {
 
 	private static final String raftXmlString = """
@@ -63,9 +61,15 @@ public class TestServiceManagerWithRaftSuspect {
 		cleanDirs();
 		raftXmlFile = Files.createTempFile("s4_sm_test_raft", ".xml");
 		Files.writeString(raftXmlFile, raftXmlString);
-			for (var node : RaftConfig.loadFromString(raftXmlString).getNodes().values())
-				servers.add(new ServiceManagerWithRaft(node.getName(),
-						RaftConfig.loadFromString(raftXmlString), new Config()));
+		var field = ServiceManagerWithRaft.class.getDeclaredField("rocks");
+		field.setAccessible(true);
+		var nodes = new ArrayList<Zeze.Raft.RocksRaft.Rocks>();
+		for (var node : RaftConfig.loadFromString(raftXmlString).getNodes().values()) {
+			var server = new ServiceManagerWithRaft(node.getName(), RaftConfig.loadFromString(raftXmlString), new Config());
+			servers.add(server);
+			nodes.add((Zeze.Raft.RocksRaft.Rocks)field.get(server));
+		}
+		RaftClusterWait.awaitLeader(nodes);
 	}
 
 	@AfterAll
@@ -107,13 +111,32 @@ public class TestServiceManagerWithRaftSuspect {
 	}
 
 	@Test
-	@Order(1)
-	@Timeout(120)
-	public void testSuspectBroadcastOnDisconnect() throws Exception {
+	@Timeout(240)
+	public void disconnectBroadcastsButShutdownCancelsSuspectTiers() throws Exception {
+		var tiersField = ServiceManagerWithRaft.class.getDeclaredField("suspectTiers");
+		tiersField.setAccessible(true);
+		assertDisconnectBroadcast();
+		// 等首组 watcher 的断线广播也已发完，再连接停机场景的两个 watcher，避免串入旧提示。
+		SmPendingLogScenario.await(() -> {
+			for (var sm : servers) {
+				var tiers = (ConcurrentHashMap<?, ?>)tiersField.get(sm);
+				var tier = tiers.get(2);
+				if (tier != null) {
+					awaitSuspectTimer(tier);
+					return true;
+				}
+			}
+			return false;
+		}, 15_000, "first watcher disconnect must finish broadcasting");
+		assertShutdownCancelsTiers(tiersField);
+	}
+
+	private static void assertDisconnectBroadcast() throws Exception {
 		var suspects = new LinkedBlockingQueue<Integer>();
 		var watcher = newAgent("UnitTest.S4.Watcher", 2);
 		try {
 			watcher.setOnSuspect(suspects::add);
+			watcher.editService(new Zeze.Services.ServiceManager.BEditService());
 
 			var dead = newAgent("UnitTest.S4.Dead", 1);
 			try {
@@ -134,10 +157,7 @@ public class TestServiceManagerWithRaftSuspect {
 		}
 	}
 
-	@Test
-	@Order(2)
-	@Timeout(120)
-	public void testCloseCancelsSuspectTiersAndSuppressesLateStart() throws Exception {
+	private static void assertShutdownCancelsTiers(java.lang.reflect.Field tiersField) throws Exception {
 		var watcherA = newAgent("UnitTest.S4.CloseA", 11);
 		var watcherB = newAgent("UnitTest.S4.CloseB", 12);
 		var dead = newAgent("UnitTest.S4.CloseDead", 13);
@@ -154,8 +174,6 @@ public class TestServiceManagerWithRaftSuspect {
 			Assertions.assertEquals(13, preShutdownSuspect.poll(15, TimeUnit.SECONDS),
 					"disconnecting dead agent must create suspect tier on leader");
 
-			var tiersField = ServiceManagerWithRaft.class.getDeclaredField("suspectTiers");
-			tiersField.setAccessible(true);
 			ServiceManagerWithRaft leader = null;
 			ConcurrentHashMap<Integer, Object> leaderTiers = null;
 			for (var sm : servers) {

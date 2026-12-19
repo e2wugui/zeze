@@ -4,7 +4,6 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -27,7 +26,7 @@ public class TestShortHttpRequestPassesPrefaceDetector {
 	@Test
 	public void testShortHttp10RequestGetsResponse() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		server.addHandler("/ok", 8192, TransactionLevel.None, DispatchMode.Normal,
 				x -> x.sendPlainText(HttpResponseStatus.OK, "ok"));

@@ -10,7 +10,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -72,7 +71,7 @@ public class TestPipeliningResponseOrder {
 	@Test
 	public void testFullResponsesOutOfOrderCompletionInOrderBytes() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		@SuppressWarnings("unchecked")
 		var arrived = (CompletableFuture<HttpExchange>[])new CompletableFuture<?>[3];
@@ -134,7 +133,7 @@ public class TestPipeliningResponseOrder {
 	@Test
 	public void testStreamResponsesOutOfOrderCompletionInOrderBytes() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		@SuppressWarnings("unchecked")
 		var arrived = (CompletableFuture<HttpExchange>[])new CompletableFuture<?>[3];

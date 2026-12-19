@@ -5,9 +5,9 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -57,7 +57,7 @@ public class TestResponseOrderTripwire {
 	@Test
 	public void testRogueDirectWriteRejected() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		var attempt = new java.util.concurrent.CompletableFuture<io.netty.channel.ChannelFuture>();
 		server.addHandler("/slow", 8192, TransactionLevel.None, DispatchMode.Normal, HttpExchange::detach);

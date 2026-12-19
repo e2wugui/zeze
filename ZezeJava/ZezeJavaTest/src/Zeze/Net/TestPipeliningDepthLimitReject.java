@@ -5,9 +5,9 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -61,7 +61,7 @@ public class TestPipeliningDepthLimitReject {
 	@Test
 	public void testRejectedRequestNotProcessed() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		var handled = new ConcurrentLinkedQueue<HttpExchange>();
 		server.addHandler("/hang", 0, TransactionLevel.None, DispatchMode.Normal, x -> {

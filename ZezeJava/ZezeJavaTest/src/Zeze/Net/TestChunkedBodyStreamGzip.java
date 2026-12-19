@@ -7,9 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpResponseWithBodyStream;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -31,7 +31,7 @@ public class TestChunkedBodyStreamGzip {
 	@Test
 	public void testGzipChunkedBufferReuseNotCorrupted() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		var pattern = new byte[8192];
 		for (int i = 0; i < pattern.length; i++)

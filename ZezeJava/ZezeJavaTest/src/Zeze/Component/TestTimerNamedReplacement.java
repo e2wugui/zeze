@@ -56,7 +56,7 @@ public class TestTimerNamedReplacement {
 		try (var env = new TimerTestEnv("RemoteCancelReplacement")) {
 			var id = "replacement";
 			env.transaction(() -> {
-				Assertions.assertTrue(env.timer.scheduleNamed(id, TimerSpec.ofDelay(2_000).times(1), ReplacementHandle.class));
+				Assertions.assertTrue(env.timer.scheduleNamed(id, TimerSpec.ofDelay(60_000).times(1), ReplacementHandle.class));
 				Assertions.assertTrue(env.timer.scheduleNamed("cron", TimerSpec.ofCron("0 0 0 1 " + java.time.LocalDate.now().plusMonths(2).getMonthValue() + " ?"), OldHandle.class));
 				return 0;
 			});
@@ -67,6 +67,9 @@ public class TestTimerNamedReplacement {
 			Assertions.assertSame(simple, env.timer.timerFutures.get(id));
 			Assertions.assertSame(cron, env.timer.timerFutures.get("cron"));
 			Assertions.assertFalse(cron.isCancelled());
+			Assertions.assertFalse(simple.isCancelled());
+			TimerTestEnv.firePending(simple);
+			Assertions.assertNull(env.timer.timerFutures.get(id));
 			Assertions.assertTrue(requireNonNull(replacementFired).await(5, TimeUnit.SECONDS));
 		}
 	}

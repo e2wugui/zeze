@@ -23,6 +23,8 @@ import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -34,6 +36,7 @@ import org.junit.jupiter.api.io.TempDir;
  * 写盘前试编译（tryCompile参数开启）。
  */
 @Fast
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class TestGenAbstractSerializablePredicate {
 
 	/** 抽象Zeze Serializable形参：decode侧无法反建实例（缺陷主体）。 */
@@ -96,8 +99,12 @@ public class TestGenAbstractSerializablePredicate {
 		}
 	}
 
-	@TempDir
-	Path tempDir;
+	private Class<?> codec;
+
+	@BeforeAll
+	void compileParameters() throws Exception {
+		codec = compileCodec("mBeanPoly", "mData", "mConcreteBean", "mString", "mListKnownElem", "mListJavaSer");
+	}
 
 	private static Parameter inputParam(String methodName) {
 		for (Method m : ModuleSignatures.class.getDeclaredMethods()) {
@@ -130,7 +137,6 @@ public class TestGenAbstractSerializablePredicate {
 	/** 合法形态护栏：多态Bean/Data通道、具体Bean、String、已知元素容器全部照常生成。 */
 	@Test
 	public void testLegalFormsStillGenerate() throws Exception {
-		var codec = compileCodec("mBeanPoly", "mData", "mConcreteBean", "mString", "mListKnownElem");
 		var bean = new BValue();
 		bean.setLong2(123);
 		var data = new BValue.Data();
@@ -193,7 +199,7 @@ public class TestGenAbstractSerializablePredicate {
 		var input = new ArrayList<AbstractJavaSer>();
 		input.add(new JavaValue(37));
 		var decoded = Assertions.assertInstanceOf(ArrayList.class,
-				roundTrip(compileCodec("mListJavaSer"), "mListJavaSer", input));
+				roundTrip(codec, "mListJavaSer", input));
 		Assertions.assertEquals(1, decoded.size());
 		var value = Assertions.assertInstanceOf(JavaValue.class, decoded.get(0));
 		Assertions.assertNotSame(input.get(0), value);
@@ -268,7 +274,8 @@ public class TestGenAbstractSerializablePredicate {
 
 	/** 文件模式试编译（第二道防线）：可编译产物正常写盘；不可编译产物写盘前拦下。 */
 	@Test
-	public void testFileModeTryCompile() throws Exception {
+	public void testFileModeTryCompile(@TempDir Path tempDir) throws Exception {
+		var generator = GeneratedCodecSupport.newGenerator();
 		var dummyApp = new AppBase() {
 			@Override
 			public @Nullable Application getZeze() {
@@ -277,16 +284,16 @@ public class TestGenAbstractSerializablePredicate {
 		};
 
 		// 正路径：顶层模块类可编译，照常写盘
-		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{TrialCompileTopModule.class}, true);
+		generator.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{TrialCompileTopModule.class}, true);
 		var goodFile = tempDir.resolve(GenModule.REDIRECT_PREFIX
 				+ TrialCompileTopModule.class.getName().replace('.', '_') + ".java");
 		Assertions.assertTrue(Files.exists(goodFile), "可编译产物必须写盘");
 
 		// 负路径：嵌套fixture类的生成源码（extends含$）不可编译——写盘前必须拦下
 		var ex = Assertions.assertThrows(IllegalStateException.class,
-				() -> GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{NestModule.class}, true));
+				() -> generator.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{NestModule.class}, true));
 		Assertions.assertTrue(String.valueOf(ex.getCause()).contains("Unable to compile")
-						|| ex.getMessage().contains(NestModule.class.getName()),
+						&& ex.getMessage().contains(NestModule.class.getName()),
 				"试编译失败须带编译诊断与模块上下文: " + ex);
 		var badFile = tempDir.resolve(GenModule.REDIRECT_PREFIX
 				+ NestModule.class.getName().replace('.', '_') + ".java");

@@ -44,8 +44,8 @@ import harness.ForkedJvm;
  * warmup只为触发append全发；数行补满对warmup占行与否免疫）。
  * 既有name在满员后必须继续可用（拒绝只针对新name）。
  * <p>
- * 基建对齐TestServiceManagerWithRaftAllocateId（3节点raft+裸协议客户端；不用
- * ServiceManagerAgentWithRaft——登录重试风暴与SMServer单线程化dispatch锁叠加会活锁）。
+ * 同时守护 AllocateId 的提交应答。通过真实登录和连续号段分配检查 count 和起点，
+ * 再用同一张表按实际行数填满上限。
  */
 @Fast
 @ForkedJvm
@@ -101,11 +101,7 @@ public class TestRaftUniqueNamesLimit {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		// 进程内3节点raft+客户端共享Selectors：SMServer的dispatchRaftRequest在调用线程同步
-		// 执行procedure，appendLog等待期间该IO循环被冻结会复制自死锁（族内基建同款扩容）。
-		int cpuCount = Runtime.getRuntime().availableProcessors();
-		if (Zeze.Net.Selectors.getInstance().getCount() < cpuCount)
-			Zeze.Net.Selectors.getInstance().add(cpuCount - Zeze.Net.Selectors.getInstance().getCount());
+		RaftClusterWait.prepareSmSelectors();
 		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
 		Files.writeString(raftXmlFile, raftXmlString());
 		var nodeNames = new ArrayList<String>();
@@ -269,9 +265,13 @@ public class TestRaftUniqueNamesLimit {
 
 	@Test
 	@Timeout(300)
-	public void testRaftUniqueNamesExceededReject() throws Exception {
+	public void contiguousAllocationsAndUniqueNamesLimit() throws Exception {
 		client = new Peer(SESSION_NAME);
-		ensureLeaderSocket();
+		login(ensureLeaderSocket()); // 同一连接再次登录
+		var name = "UnitTest.FND_S1_5.AutoKey";
+		var start = allocate(name, 100);
+		Assertions.assertTrue(start >= 0, "startId必须有效");
+		Assertions.assertEquals(start + 100, allocate(name, 100), "连续两次AllocateId的号段必须连续不重叠");
 
 		var max = Id128UdpServer.MAX_UNIQUE_NAMES;
 		// 填满上限：按实测行数补足到恰好MAX行（warmup的空bean put不落行——RocksRaft空值

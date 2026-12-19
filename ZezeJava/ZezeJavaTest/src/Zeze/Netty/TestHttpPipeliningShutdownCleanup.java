@@ -8,7 +8,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -56,7 +55,7 @@ public class TestHttpPipeliningShutdownCleanup {
 	@Test
 	public void testEvictedExchangeReleasedOnShutdown() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		var entered = new CountDownLatch(1);
 		var block = new CountDownLatch(1);

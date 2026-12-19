@@ -15,8 +15,8 @@ import Zeze.Net.Connector;
 import Zeze.Net.Service;
 import Zeze.Net.WebsocketClient;
 import Zeze.Net.WebsocketHandle;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Util.GlobalTimer;
 import Zeze.Util.Task;
 import Zeze.Util.TimeThrottle;
@@ -75,7 +75,7 @@ public class TestWebsocketKeepAlive {
 	@Test
 	public void testActiveTimesAdvanceOnRecvAndSend() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			var wsService = new EchoWsService("ws-keepalive.echo");
@@ -121,7 +121,7 @@ public class TestWebsocketKeepAlive {
 	@Test
 	public void testIdleServerWebsocketRecycled() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		server.setCheckIdleInterval(3600); // 排除HttpServer自身idle检查的干扰
 		server.setReadIdleTimeout(3600);

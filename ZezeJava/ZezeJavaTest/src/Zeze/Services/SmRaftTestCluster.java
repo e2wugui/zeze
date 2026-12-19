@@ -61,6 +61,7 @@ final class SmRaftTestCluster implements AutoCloseable {
 				servers.add(server);
 				rocks.add((Rocks)field.get(server));
 			}
+			Zeze.Raft.InitialElection.afterHandshake(rocks);
 			long deadline = System.nanoTime() + 90_000_000_000L;
 			while (true) {
 				for (var node : rocks)
@@ -94,7 +95,7 @@ final class SmRaftTestCluster implements AutoCloseable {
 		return List.copyOf(rocks);
 	}
 
-	Peer login(String sessionName) throws Exception {
+	Peer connect() throws Exception {
 		var peer = new Peer("SM.Session.Peer." + peers.size());
 		peers.add(peer);
 		// WaitReady()固定5s超时：满负载下连接建立可能超时（soak-20261022两批3中），
@@ -115,6 +116,11 @@ final class SmRaftTestCluster implements AutoCloseable {
 				Thread.sleep(200);
 			}
 		}
+		return peer;
+	}
+
+	Peer login(String sessionName) throws Exception {
+		var peer = connect();
 		var login = new Login();
 		login.Argument.setSessionName(sessionName);
 		Assertions.assertEquals(0, peer.call(login));
@@ -174,9 +180,13 @@ final class SmRaftTestCluster implements AutoCloseable {
 		}
 
 		long call(RaftRpc<?, ?> request) throws Exception {
+			return call(request, 15_000, 15_000);
+		}
+
+		long call(RaftRpc<?, ?> request, int timeout, int wait) throws Exception {
 			request.getUnique().setRequestId(REQUEST_IDS.incrementAndGet());
 			request.setCreateTime(System.currentTimeMillis());
-			Assertions.assertTrue(request.SendForWait(requireNonNull(socket), 15_000).await(15_000), "RPC response");
+			Assertions.assertTrue(request.SendForWait(requireNonNull(socket), timeout).await(wait), "RPC response");
 			Assertions.assertFalse(request.isTimeout(), "RPC timeout");
 			return request.getResultCode();
 		}

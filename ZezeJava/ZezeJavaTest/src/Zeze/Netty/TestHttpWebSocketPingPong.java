@@ -48,7 +48,7 @@ public class TestHttpWebSocketPingPong {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer(); // 无zeze,noProcedure
 		// Normal模式:onContent/onPing经task11Executor派发到池线程(正是派发契约路径)
 		server.addHandler("/ws", 2048, TransactionLevel.None, DispatchMode.Normal, new HttpWebSocketHandle() {

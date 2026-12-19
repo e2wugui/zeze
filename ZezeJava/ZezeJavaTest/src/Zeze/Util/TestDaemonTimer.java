@@ -167,12 +167,6 @@ public class TestDaemonTimer {
 	}
 
 	@Test
-	@Timeout(40)
-	public void testSetPeriodMsEffectiveOnNextRound() throws Exception {
-		TestDaemonTimerRoundLifecycle.runIsolated("period");
-	}
-
-	@Test
 	@Timeout(30)
 	public void testNextDelaySupplierPerRound() throws Exception {
 		// 逐轮延迟钉板：供应商每次续约时求值（Token每日锚点重对齐的机制基础）。

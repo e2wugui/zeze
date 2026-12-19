@@ -44,7 +44,7 @@ public class TestRejectNoSplice {
 	@Test
 	public void testStreamingHeadSuppressesReject() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		server.addHandler("/stream", 8192, TransactionLevel.None, DispatchMode.Direct, x -> {
 			x.detach(); // 保持exchange开放（队头），响应未完成
@@ -77,7 +77,7 @@ public class TestRejectNoSplice {
 	@Test
 	public void testUnstartedHeadStillGetsReject() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		server.addHandler("/pending", 8192, TransactionLevel.None, DispatchMode.Direct, x -> x.detach());
 		try {

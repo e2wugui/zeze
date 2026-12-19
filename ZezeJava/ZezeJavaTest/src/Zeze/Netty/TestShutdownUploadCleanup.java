@@ -66,7 +66,7 @@ public class TestShutdownUploadCleanup {
 		var queueCancelled = new CountDownLatch(1);
 		var publishDecoder = new CountDownLatch(1);
 		var decoderDestroyed = new CountDownLatch(1);
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		server.addHandler("/upload", DispatchMode.Normal, new HttpMultipartHandle() {
 			@Override
@@ -123,7 +123,7 @@ public class TestShutdownUploadCleanup {
 	@Test
 	public void testShutdownCleansInflightUpload() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		server.addHandler("/upload", DispatchMode.Normal,
 				new HttpFileUploadHandle() { }); // multipart重载：begin/content/end全接，流模式生效 // Normal模式：收尾任务走队列，可被shutdown(true)清扫
@@ -161,7 +161,7 @@ public class TestShutdownUploadCleanup {
 	@Test
 	public void testCompletedUploadThenShutdownNoError() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		var completed = new java.util.concurrent.CompletableFuture<io.netty.handler.codec.http.multipart.FileUpload>();
 		var aborts = new java.util.concurrent.atomic.AtomicInteger();

@@ -7,7 +7,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -52,7 +51,7 @@ public class TestHttp2PriorKnowledge {
 	@Test
 	public void testPriorKnowledgeAndH1Coexist() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		server.addHandler("/echo", 8192, TransactionLevel.None, DispatchMode.Normal,
 				x -> x.sendPlainText(HttpResponseStatus.OK, "h2-body"));

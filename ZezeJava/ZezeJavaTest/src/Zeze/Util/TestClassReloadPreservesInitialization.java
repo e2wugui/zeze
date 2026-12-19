@@ -40,8 +40,8 @@ public class TestClassReloadPreservesInitialization {
 				}
 			}
 		}
-		originals = new InMemoryJavaCompiler().compileAllToByteCode(oldSources);
-		replacements = new InMemoryJavaCompiler().compileAllToByteCode(newSources);
+		originals = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "").compileAllToByteCode(oldSources);
+		replacements = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "").compileAllToByteCode(newSources);
 	}
 
 	@ParameterizedTest

@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
 import Zeze.Services.RunClassServer;
@@ -55,7 +56,7 @@ public class TestRunClassBadBytecodeReplies500 {
 	@BeforeAll
 	public static void setUp(@TempDir Path uploadDir) throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer();
 		var app = new StubApp(server);
 		new RunClassServer(app, "/wt5/run", uploadDir.resolve("run").toString(), "patch", TOKEN);

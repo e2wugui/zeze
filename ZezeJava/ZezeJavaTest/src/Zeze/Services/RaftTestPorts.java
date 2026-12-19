@@ -2,10 +2,15 @@ package Zeze.Services;
 
 // 32400–32539，避开 DualStackPortAllocator 的 32200–32399 和系统临时端口。
 enum RaftTestPorts {
-	OWNERSHIP, UNSUBSCRIBE, PENDING_LOG, LOAD_ACK, PENDING_KEEP_ALIVE, GCM_ACQUIRE, GCM_RELEASE;
+	OWNERSHIP(32400), UNSUBSCRIBE(32420), PENDING_LOG(32440), GCM_ACQUIRE(32500), GCM_RELEASE(32520);
+
+	private final int first;
+
+	RaftTestPorts(int first) {
+		this.first = first;
+	}
 
 	int[] freePorts() throws java.io.IOException {
-		int first = 32400 + ordinal() * 20;
 		var result = new int[3];
 		int count = 0;
 		for (int port = first; port < first + 20; port++) {

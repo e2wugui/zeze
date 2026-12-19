@@ -1,15 +1,16 @@
 package Zeze;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Predicate;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
@@ -48,23 +49,19 @@ public class TestAtomicWriteSourceGuard {
 
 	@Test
 	public void noRawWriteOutsideAllowlist() throws IOException {
-		// fnd7_*redo等测试临时目录可能在遍历中被同JVM其他测试并发清理（30轮压测1/30撞上）：
-		// Files.walk懒迭代抛UncheckedIOException(NoSuchFileException)是扫描竞争非违例，重扫即可。
-		// bench-results内是历史基准源码快照，不属于当前源码守门范围。
-		var roots = walkExisting(Path.of(".."),
-						p -> p.endsWith("src/main/java") && Files.isDirectory(p)
-								&& !p.toString().contains("build")
-								&& !p.toString().contains("bench-results"));
+		var roots = sourceRoots();
 		assertTrue(!roots.isEmpty(), "必须找到至少一个src/main/java（ZezeJava/ZezeJavaTest同仓布局）");
 
 		var violations = new ArrayList<String>();
 		for (var root : roots) {
 			var candidates = new ArrayList<Path>();
-			for (var file : walkExisting(root, f -> f.toString().endsWith(".java"))) {
-				var source = Files.readString(file, StandardCharsets.UTF_8);
-				if (source.contains("FileOutputStream") || source.contains("RandomAccessFile")
-						|| source.contains("Files") || source.contains("FileChannel"))
-					candidates.add(file);
+			try (var walk = Files.walk(root)) {
+				for (var file : walk.filter(f -> f.toString().endsWith(".java")).toList()) {
+					var source = Files.readString(file, StandardCharsets.UTF_8);
+					if (source.contains("FileOutputStream") || source.contains("RandomAccessFile")
+							|| source.contains("Files") || source.contains("FileChannel"))
+						candidates.add(file);
+				}
 			}
 			if (!candidates.isEmpty())
 				violations.addAll(findWrites(root, candidates));
@@ -73,17 +70,27 @@ public class TestAtomicWriteSourceGuard {
 				+ String.join("\n", violations));
 	}
 
-	/** NoSuchFileException（并发删除）最多重扫3次，仍失败则透传；IOException照旧包装。 */
-	private static List<Path> walkExisting(Path start, Predicate<Path> filter) {
+	// 在目录入口排除构建产物和历史基准快照，避免遍历其中全部文件后才过滤。
+	private static List<Path> sourceRoots() throws IOException {
 		for (var attempt = 0; ; attempt++) {
-			try (var walk = Files.walk(start)) {
-				return walk.filter(filter).toList();
-			} catch (IOException e) {
-				throw new UncheckedIOException(e);
-			} catch (UncheckedIOException e) {
-				if (e.getCause() instanceof NoSuchFileException && attempt < 3)
-					continue;
-				throw e;
+			var roots = new ArrayList<Path>();
+			try {
+				Files.walkFileTree(Path.of(".."), new SimpleFileVisitor<>() {
+					@Override
+					public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+						var name = dir.getFileName().toString();
+						if (name.contains("build") || name.contains("bench-results"))
+							return FileVisitResult.SKIP_SUBTREE;
+						if (dir.endsWith("src/main/java"))
+							roots.add(dir);
+						return FileVisitResult.CONTINUE;
+					}
+				});
+				return roots;
+			} catch (NoSuchFileException e) {
+				// 遍历期间其他测试可能正在删除临时目录，最多重扫三次。
+				if (attempt >= 3)
+					throw e;
 			}
 		}
 	}
@@ -103,9 +110,9 @@ public class TestAtomicWriteSourceGuard {
 					public Void visitNewClass(NewClassTree node, Void unused) {
 						var type = node.getIdentifier().toString();
 						var args = node.getArguments();
-						if (type.matches("(java\\.io\\.)?FileOutputStream")
+						if ((type.equals("FileOutputStream") || type.equals("java.io.FileOutputStream"))
 								&& !(args.size() == 2 && args.get(1).toString().equals("true"))
-								|| type.matches("(java\\.io\\.)?RandomAccessFile")
+								|| (type.equals("RandomAccessFile") || type.equals("java.io.RandomAccessFile"))
 								&& !(args.size() == 2 && args.get(1).toString().equals("\"r\"")))
 							writes.add(prefix + node);
 						return super.visitNewClass(node, unused);
@@ -113,13 +120,19 @@ public class TestAtomicWriteSourceGuard {
 
 					@Override
 					public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
-						var method = node.getMethodSelect().toString();
+						if (!(node.getMethodSelect() instanceof MemberSelectTree select))
+							return super.visitMethodInvocation(node, unused);
+						var method = select.getIdentifier().toString();
+						if (!method.equals("open") && !method.equals("write") && !method.equals("writeString")
+								&& !method.equals("newOutputStream"))
+							return super.visitMethodInvocation(node, unused);
+						var owner = select.getExpression().toString();
 						var args = node.getArguments();
-						if (method.matches("(java\\.nio\\.file\\.)?Files\\.(newOutputStream|write|writeString)")) {
-							int firstOption = method.endsWith(".newOutputStream") ? 1 : 2;
+						if (!method.equals("open") && (owner.equals("Files") || owner.equals("java.nio.file.Files"))) {
+							int firstOption = method.equals("newOutputStream") ? 1 : 2;
 							if (args.stream().skip(firstOption).noneMatch(a -> option(a, "APPEND") || option(a, "CREATE_NEW")))
 								writes.add(prefix + node);
-						} else if (method.matches("(java\\.nio\\.channels\\.)?FileChannel\\.open")
+						} else if (method.equals("open") && (owner.equals("FileChannel") || owner.equals("java.nio.channels.FileChannel"))
 								&& args.stream().skip(1).anyMatch(TestAtomicWriteSourceGuard::containsWriteOption))
 							writes.add(prefix + node);
 						return super.visitMethodInvocation(node, unused);

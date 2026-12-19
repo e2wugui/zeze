@@ -3,9 +3,13 @@ package Zeze.Services;
 import static java.util.Objects.requireNonNull;
 import static Zeze.Services.SmPendingLogScenario.*;
 
+import java.util.concurrent.TimeUnit;
+import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
 import Zeze.Net.Service;
 import Zeze.Raft.GetLeader;
+import Zeze.Raft.Raft;
+import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Raft.StartServerConnector;
 import Zeze.Raft.StopServerConnector;
 import Zeze.Transaction.DispatchMode;
@@ -34,6 +38,10 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 					StopServerConnector::new, null, TransactionLevel.None, DispatchMode.Direct));
 			peer.AddFactoryHandle(StartServerConnector.TypeId_, new Service.ProtocolFactoryHandle<>(
 					StartServerConnector::new, null, TransactionLevel.None, DispatchMode.Direct));
+			var failureName = "SM.PendingLog.Failure";
+			var timeoutName = "SM.PendingLog.Timeout";
+			var failure = cluster.login(failureName);
+			var timeout = cluster.login(timeoutName);
 			var oldInfo = info("1");
 			var newInfo = info("2");
 			add(peer, oldInfo);
@@ -44,6 +52,22 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 				var retry = new Edit();
 				retry.Argument.getAdd().add(newInfo);
 				Assertions.assertEquals(Procedure.RaftRetry, peer.call(retry), "须拒绝基于旧版本桶生成增量");
+				pending.assertPending();
+
+				// 删除超时后才启动探活，排除 appendLog 持锁时积累的超时。独立连接共享同一未决日志。
+				var server = cluster.leaderServer();
+				startKeepAlive(server, pending.leader, failureName);
+				startKeepAlive(server, pending.leader, timeoutName);
+				for (var probe : java.util.List.of(failure, timeout)) {
+					Assertions.assertTrue(probe.answered.await(5, TimeUnit.SECONDS), "必须先成功回复探活");
+					Assertions.assertFalse(requireNonNull(probe.socket).isClosed(), "成功探活应保持连接");
+				}
+				timeout.answerKeepAlive = false;
+				failure.keepAliveResultCode = Procedure.LogicError;
+				await(() -> failure.failed.getCount() == 0 && requireNonNull(failure.socket).isClosed(),
+						12_000, "未决日志期间KeepAlive失败仍应关闭连接");
+				await(() -> timeout.ignored.getCount() == 0 && requireNonNull(timeout.socket).isClosed(),
+						12_000, "未决日志期间KeepAlive超时仍应关闭连接");
 				pending.assertPending();
 
 				// 先验证业务门禁，再操作连接，避免用断网掩盖一次错误放行。
@@ -66,6 +90,32 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 			var infos = requireNonNull(snapshot.getInfos(VERSION));
 			Assertions.assertNull(infos.findServiceInfoByIdentity(oldInfo.getServiceIdentity()));
 			Assertions.assertNotNull(infos.findServiceInfoByIdentity(newInfo.getServiceIdentity()));
+		}
+	}
+
+	private static void startKeepAlive(ServiceManagerWithRaft server, Raft raft, String sessionName) throws Exception {
+		var rocks = (Rocks)raft.getStateMachine();
+		var table = requireNonNull(rocks.<String, BSession>getTableTemplate("tSession")).openTable();
+		var sessionId = new long[1];
+		table.walk((name, row) -> {
+			if (sessionName.equals(name))
+				sessionId[0] = row.getSessionId();
+			return true;
+		});
+		var socket = requireNonNull(raft.getServer().GetSocket(sessionId[0]));
+		var field = ServiceManagerWithRaft.class.getDeclaredField("conf");
+		field.setAccessible(true);
+		var conf = (ServiceManagerServer.Conf)field.get(server);
+		server.lock();
+		int period = conf.keepAlivePeriod;
+		try {
+			conf.keepAlivePeriod = 100;
+			var previous = (ServiceManagerWithRaft.Session)socket.getUserState();
+			previous.cancelKeepAlive();
+			socket.setUserState(server.new Session(sessionName, sessionId[0]));
+		} finally {
+			conf.keepAlivePeriod = period;
+			server.unlock();
 		}
 	}
 }

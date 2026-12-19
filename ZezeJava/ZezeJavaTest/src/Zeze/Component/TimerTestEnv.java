@@ -54,6 +54,18 @@ final class TimerTestEnv implements AutoCloseable {
 		}
 	}
 
+	// 执行调度器中实际登记的单次任务，保留原执行器、取消状态和失败传播。
+	static void firePending(Future<?> scheduled) throws Exception {
+		RunnableScheduledFuture<?> task = Assertions.assertInstanceOf(RunnableScheduledFuture.class, scheduled);
+		Assertions.assertFalse(task.isPeriodic());
+		var pool = Assertions.assertInstanceOf(ScheduledThreadPoolExecutor.class, Task.getScheduledThreadPool());
+		Assertions.assertTrue(pool.remove(task), "replacement must be queued on the scheduler");
+		// 无 oneByOneKey 的单次触发在提交时会取消自身，等待外层执行结束后再读取未取消任务的异常。
+		pool.submit(task).get(5, TimeUnit.SECONDS);
+		if (!task.isCancelled())
+			task.get(5, TimeUnit.SECONDS);
+	}
+
 	/** Holds the public one-by-one queue until a scheduled fire has been dispatched into it. */
 	static final class QueueBlock implements AutoCloseable {
 		final String key;
@@ -93,15 +105,12 @@ final class TimerTestEnv implements AutoCloseable {
 		// The contract is ordering, not elapsed time. Dispatch the actual one-shot task on
 		// its own executor only after proving the stale fire left it pending and installed.
 		void drainAndFireReplacement(Timer timer, String timerId) throws Exception {
-			RunnableScheduledFuture<?> task = Assertions.assertInstanceOf(RunnableScheduledFuture.class, timer.timerFutures.get(timerId));
+			var task = java.util.Objects.requireNonNull(timer.timerFutures.get(timerId));
 			drain();
 			Assertions.assertSame(task, timer.timerFutures.get(timerId));
 			Assertions.assertFalse(task.isDone(), "replacement must still be pending after old fire");
-			Assertions.assertFalse(task.isPeriodic());
-			var pool = Assertions.assertInstanceOf(ScheduledThreadPoolExecutor.class, Task.getScheduledThreadPool());
-			Assertions.assertTrue(pool.remove(task), "replacement must be queued on the scheduler");
-			pool.execute(task);
-			task.get(5, TimeUnit.SECONDS);
+			firePending(task);
+			Assertions.assertFalse(task.isCancelled(), "queued dispatch must finish normally");
 		}
 
 		void drain() throws Exception {

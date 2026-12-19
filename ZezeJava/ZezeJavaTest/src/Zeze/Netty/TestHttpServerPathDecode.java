@@ -36,7 +36,7 @@ public class TestHttpServerPathDecode {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer();
 		// handler回显解码后的path():一次断言同时锁定"匹配命中"与"解码结果"两个环节。
 		server.addHandler("/a+b", 8192, TransactionLevel.Serializable, DispatchMode.Direct,

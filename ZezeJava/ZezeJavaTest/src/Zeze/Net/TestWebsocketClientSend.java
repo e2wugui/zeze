@@ -10,9 +10,9 @@ import java.util.concurrent.CompletableFuture;
 import Zeze.Net.Connector;
 import Zeze.Net.Service;
 import Zeze.Net.WebsocketClient;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.HttpWebSocketHandle;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -93,7 +93,7 @@ public class TestWebsocketClientSend {
 	@Test
 	public void testSendAfterCloseReturnsFalse() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			server.addHandler("/ws", TransactionLevel.None, DispatchMode.Direct,
@@ -123,7 +123,7 @@ public class TestWebsocketClientSend {
 	@Test
 	public void testSendBinaryFailureClosesAndReturnsFalse() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			server.addHandler("/ws", TransactionLevel.None, DispatchMode.Direct,

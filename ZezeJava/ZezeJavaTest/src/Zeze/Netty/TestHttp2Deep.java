@@ -45,7 +45,7 @@ public class TestHttp2Deep {
 	@Test
 	public void testConcurrentStreamsOutOfOrderCompletion() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new CollectingServer();
 		var first = new CompletableFuture<HttpExchange>();
 		var second = new CompletableFuture<HttpExchange>();
@@ -75,7 +75,7 @@ public class TestHttp2Deep {
 	@Test
 	public void testMultiFrameUpload() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new CollectingServer();
 		// 100KB体跨多个DATA帧（客户端默认16KB帧上限），验证累积路径content()的完整性
 		server.addHandler("/up", 256 * 1024, TransactionLevel.None, DispatchMode.Normal,
@@ -101,7 +101,7 @@ public class TestHttp2Deep {
 	@Test
 	public void testSendFileChunkedOverH2() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new CollectingServer();
 		var file = Files.createTempFile("h2chunk", ".bin");
 		try {

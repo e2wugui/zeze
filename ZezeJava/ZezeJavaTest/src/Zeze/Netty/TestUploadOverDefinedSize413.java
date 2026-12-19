@@ -36,7 +36,7 @@ public class TestUploadOverDefinedSize413 {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer(); // 无zeze, noProcedure；默认maxUploadSize=256MB不干扰本路径
 		server.addHandler("/raw", DispatchMode.Normal, new HttpFileUploadHandle() {
 		});

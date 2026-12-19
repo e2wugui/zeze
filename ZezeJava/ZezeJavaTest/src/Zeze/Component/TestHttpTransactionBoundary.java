@@ -17,6 +17,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.FreeMarker;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpHandler;
@@ -399,7 +400,7 @@ public class TestHttpTransactionBoundary {
 		var thymeleaf = new Thymeleaf(tempDir.toString());
 
 		try (var env = new Env()) {
-			var netty = new Netty(1);
+			var netty = new FixtureNetty();
 			var httpServer = new HttpServer(env.app) {
 				@Override
 				public HttpSession getHttpSession() {

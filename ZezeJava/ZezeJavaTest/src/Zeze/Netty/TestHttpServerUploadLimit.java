@@ -53,7 +53,7 @@ public class TestHttpServerUploadLimit {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new HttpServer(); // 无zeze, noProcedure, Direct派发inline执行
 		server.setMaxUploadSize(MaxUpload);
 		// 流模式上传handler:不缓冲content(边收边丢),结束时回200
@@ -159,7 +159,7 @@ public class TestHttpServerUploadLimit {
 
 	@Test
 	public void testAbortedOverLimitFileUploadSkipsCompletionCallbacks() throws Exception {
-		var localNetty = new Netty(1);
+		var localNetty = new FixtureNetty();
 		var localServer = new HttpServer();
 		localServer.setCheckIdleInterval(1);
 		localServer.setReadIdleTimeout(1);
@@ -230,7 +230,7 @@ public class TestHttpServerUploadLimit {
 
 	@Test
 	public void testClientDisconnectMidUploadSkipsCompletionCallbacks() throws Exception {
-		var localNetty = new Netty(1);
+		var localNetty = new FixtureNetty();
 		var localServer = new HttpServer();
 		localServer.setCheckIdleInterval(1);
 		localServer.setReadIdleTimeout(1);

@@ -49,7 +49,7 @@ public class TestDirectoryListingLinks {
 		Files.writeString(root.resolve(directory).resolve("child.txt"), "child");
 
 		Task.tryInitThreadPool();
-		try (var netty = new Netty(1); var server = new HttpServer();
+		try (var netty = new FixtureNetty(); var server = new HttpServer();
 			 var client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
 			server.addFileHandler("/files/", root.toString(), true);
 			int port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
@@ -94,7 +94,7 @@ public class TestDirectoryListingLinks {
 			@Override public File[] listFiles() { return new File[]{child}; }
 		};
 		Task.tryInitThreadPool();
-		try (var netty = new Netty(1); var server = new HttpServer();
+		try (var netty = new FixtureNetty(); var server = new HttpServer();
 			 var client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
 			server.addHandler("/listing/", 0, TransactionLevel.None, DispatchMode.Direct,
 					x -> x.sendPath(directory));

@@ -27,13 +27,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.Isolated;
 import org.jspecify.annotations.Nullable;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @Fast
-@Isolated
 public class TestHttpsFileDownload {
 	private record TlsMaterial(PrivateKey privateKey, X509Certificate certificate, SSLContext clientContext) {
 	}
@@ -55,7 +53,7 @@ public class TestHttpsFileDownload {
 		var clientContext = SSLContext.getInstance("TLS");
 		clientContext.init(null, trustManager.getTrustManagers(), null);
 		tlsMaterial = new TlsMaterial(privateKey, certificate, clientContext);
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 	}
 
 	@AfterAll

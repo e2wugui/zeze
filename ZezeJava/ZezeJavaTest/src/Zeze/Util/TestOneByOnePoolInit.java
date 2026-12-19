@@ -4,7 +4,6 @@ import java.util.List;
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -16,16 +15,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 的提交必须在【入队前】抛带初始化指引的 IllegalStateException——修复前任务先入队、
  * 派发时 NPE：锁版队列非空且再无派发点（后续 submit 全走 size!=1 分支）、无锁版 submitted
  * 恒 true，桶永久卡死，shutdown 的 waitComplete 在 cond 上永等。
- * 本类会真实关闭全局池，每项独立 JVM，避免污染其他类。
+ * 本类会真实关闭全局池，两种引擎共用独立 JVM，避免污染其他类。
  */
 @Fast
 @harness.ForkedJvm(timeoutSeconds = 30)
 public class TestOneByOnePoolInit {
-
-	@BeforeEach
-	public void before() {
-		Task.tryInitThreadPool();
-	}
 
 	@AfterEach
 	public void after() throws Exception {
@@ -33,31 +27,26 @@ public class TestOneByOnePoolInit {
 	}
 
 	@Test
-	public void testLockedEngineFailsFastBeforeEnqueue() throws Exception {
+	public void bothEnginesRejectBeforeEnqueueAndResumeAfterRestart() throws Exception {
+		Assertions.assertTrue(Task.tryInitThreadPool());
 		Task.shutdown(200);
 		var engine = new TaskOneByOneByKey();
 		var rejected = new AtomicInteger();
 		Assertions.assertThrows(IllegalStateException.class,
 				() -> TaskSpec.ofAction(rejected::incrementAndGet).executeOneByOne(1, engine));
-		Task.tryInitThreadPool();
+		var lockFree = new TaskOneByOneByKey2();
+		var batchRejected = new AtomicInteger();
+		Assertions.assertThrows(IllegalStateException.class,
+				() -> lockFree.executeBatch(List.of(1), k -> batchRejected.incrementAndGet(), () -> {}, null));
+		Assertions.assertTrue(Task.tryInitThreadPool());
 		var resumed = new CountDownLatch(1);
+		var batchResumed = new CountDownLatch(1);
 		TaskSpec.ofAction(resumed::countDown).executeOneByOne(1, engine);
+		lockFree.executeBatch(List.of(1), k -> batchResumed.countDown(), () -> {}, null);
 		Assertions.assertTrue(resumed.await(5, TimeUnit.SECONDS));
+		Assertions.assertTrue(batchResumed.await(5, TimeUnit.SECONDS));
 		Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> engine.shutdown(true));
 		Assertions.assertEquals(0, rejected.get());
-	}
-
-	@Test
-	public void testLockFreeEngineFailsFastBeforeEnqueue() throws Exception {
-		Task.shutdown(200);
-		var engine = new TaskOneByOneByKey2();
-		var rejected = new AtomicInteger();
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> engine.executeBatch(List.of(1), k -> rejected.incrementAndGet(), () -> {}, null));
-		Task.tryInitThreadPool();
-		var resumed = new CountDownLatch(1);
-		engine.executeBatch(List.of(1), k -> resumed.countDown(), () -> {}, null);
-		Assertions.assertTrue(resumed.await(5, TimeUnit.SECONDS));
-		Assertions.assertEquals(0, rejected.get());
+		Assertions.assertEquals(0, batchRejected.get());
 	}
 }

@@ -5,9 +5,9 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -57,7 +57,7 @@ public class TestPipeliningInflightCleanup {
 	@Test
 	public void testChannelInactiveClosesAllInFlight() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		server.addHandler("/hang", 8192, TransactionLevel.None, DispatchMode.Normal, x -> {
 			x.detach(); // 挂起不响应，模拟慢/遗弃handler
@@ -94,7 +94,7 @@ public class TestPipeliningInflightCleanup {
 	@Test
 	public void testLateWriteAfterCloseFails() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		var secondArrived = new java.util.concurrent.CompletableFuture<HttpExchange>();
 		server.addHandler("/first", 8192, TransactionLevel.None, DispatchMode.Normal,
@@ -143,7 +143,7 @@ public class TestPipeliningInflightCleanup {
 	@Test
 	public void testLateWriteAfterFinishBeforeDequeueFails() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		var strayWrite = new java.util.concurrent.CompletableFuture<ChannelFuture>();
 		server.addHandler("/first", 8192, TransactionLevel.None, DispatchMode.Normal, HttpExchange::detach);

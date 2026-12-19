@@ -109,7 +109,7 @@ public class TestHttpStreamAbortCallback {
 	@EnumSource(value = DispatchMode.class, names = {"Direct", "Normal"})
 	public void testExplicitAbortHandleDecouplesNormalCompletionAndAbort(DispatchMode mode) throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var lastExchange = new AtomicReference<@Nullable HttpExchange>();
 		var server = new HttpServer() {
 			@Override
@@ -241,7 +241,7 @@ public class TestHttpStreamAbortCallback {
 	@Test
 	public void testLegacyThreeCallbackHandlerFallsBackToEndStreamWithAbortedFlag() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		server.setMaxUploadSize(512);
 
@@ -468,7 +468,7 @@ public class TestHttpStreamAbortCallback {
 	@EnumSource(value = DispatchMode.class, names = {"Direct", "Normal"})
 	public void testAbortCallbackExceptionStillReleasesRequest(DispatchMode mode) throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var lastExchange = new AtomicReference<@Nullable HttpExchange>();
 		var server = new HttpServer() {
 			@Override

@@ -23,18 +23,15 @@ import Zeze.Net.Binary;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.EmptyBean;
-import Zeze.Util.InMemoryJavaCompiler;
 import Zeze.Util.TimeThrottle;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.Isolated;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
-@Isolated // 生成器为进程级编译器，本用例生成独有类。
 public class TestRedirectDecodeFailure implements IModule {
 	public static final int ModuleId = 11990;
 	public static final String ModuleFullName = "RedirectDecodeFailure";
@@ -65,12 +62,11 @@ public class TestRedirectDecodeFailure implements IModule {
 
 	private static synchronized TestRedirectDecodeFailure newModule(AppBase appBase, Path directory) throws Exception {
 		if (constructor == null) {
-			GenModule.instance.generateRedirectSources(directory.toString(), appBase,
+			GeneratedCodecSupport.newGenerator().generateRedirectSources(directory.toString(), appBase,
 					new Class<?>[]{TestRedirectDecodeFailure.class}, false);
 			var name = GenModule.REDIRECT_PREFIX + TestRedirectDecodeFailure.class.getName().replace('.', '_');
 			var source = Files.readString(directory.resolve(name + ".java"));
-			var compiler = new InMemoryJavaCompiler(TestRedirectDecodeFailure.class.getClassLoader()).ignoreWarnings()
-					.useOptions("-classpath", harness.ForkedJvmExtension.classpath(TestRedirectDecodeFailure.class));
+			var compiler = GeneratedCodecSupport.newCompiler();
 			compiler.compileAllToByteCode(Map.of(name, source));
 			constructor = compiler.defineCompiled(name).asSubclass(TestRedirectDecodeFailure.class)
 					.getConstructor(AppBase.class);

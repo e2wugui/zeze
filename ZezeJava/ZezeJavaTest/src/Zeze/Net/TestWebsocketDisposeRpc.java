@@ -17,8 +17,8 @@ import Zeze.Net.RpcSocketDisposedException;
 import Zeze.Net.Service;
 import Zeze.Net.Websocket;
 import Zeze.Net.WebsocketHandle;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Task;
 import demo.Module1.BValue;
@@ -79,7 +79,7 @@ public class TestWebsocketDisposeRpc {
 	@Test
 	public void testClientCloseDisposesInflightRpc() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			var serverService = new DisposeCountService("ws-dispose.server");
@@ -127,7 +127,7 @@ public class TestWebsocketDisposeRpc {
 	@Test
 	public void testServerCloseCallsOnSocketDisposed() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			var wsService = new DisposeCountService("ws-dispose.wsserver");

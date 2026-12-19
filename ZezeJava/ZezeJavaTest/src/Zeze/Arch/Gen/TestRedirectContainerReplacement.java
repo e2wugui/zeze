@@ -1,6 +1,5 @@
 package Zeze.Arch.Gen;
 
-import java.io.File;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -8,7 +7,6 @@ import java.util.Map;
 import Zeze.Arch.RedirectResult;
 import Zeze.Builtin.Collections.Queue.BQueueNodeKey;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Util.InMemoryJavaCompiler;
 import Zeze.Util.StringBuilderCs;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
@@ -37,11 +35,7 @@ public class TestRedirectContainerReplacement {
 				+ "public static ByteBuffer encode(" + resultType + " r) {var bb=ByteBuffer.Allocate();"
 				+ encode + "return bb;} public static void decode(ByteBuffer bb," + resultType + " r) {"
 				+ decode + "}}";
-		var classpath = new File(ByteBuffer.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-				+ File.pathSeparator + new File(getClass().getProtectionDomain().getCodeSource().getLocation().toURI())
-				+ File.pathSeparator + System.getProperty("java.class.path");
-		var compiler = new InMemoryJavaCompiler(getClass().getClassLoader()).ignoreWarnings()
-				.useOptions("-classpath", classpath);
+		var compiler = GeneratedCodecSupport.newCompiler();
 		compiler.compileAllToByteCode(Map.of(className, source));
 		var codec = compiler.defineCompiled(className);
 		var encodeMethod = codec.getMethod("encode", Result.class);

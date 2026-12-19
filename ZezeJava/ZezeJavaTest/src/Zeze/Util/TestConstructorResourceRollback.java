@@ -19,8 +19,6 @@ import harness.Fast;
 import harness.proc.Procs;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.rocksdb.RocksDB;
 import org.rocksdb.RocksDBException;
@@ -34,19 +32,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestConstructorResourceRollback {
 	@Test
-	public void rejectedRegistrationsReleaseTimersAndDatabase(@TempDir Path dir) throws Exception {
-		runChild(dir, "lru", "cache-lru", "cache-cleanup");
-	}
-
-	@Test
-	@EnabledOnOs(OS.WINDOWS)
-	public void metadataReadersDoNotMasqueradeAsDatabaseLockLeaks(@TempDir Path dir) throws Exception {
-		runChild(dir, "cache-current-reader");
-	}
-
-	@Test
-	public void lockProbeDistinguishesLiveAndClosedDatabase(@TempDir Path dir) throws Exception {
-		runChild(dir, "lock-control");
+	public void rejectedRegistrationsReleaseTimersAndDatabase(
+			@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.ON_SUCCESS) Path dir) throws Exception {
+		// 先以活库和关闭后的同一库校准跨进程探针，再检查各自独立目录中的回滚。
+		var scenarios = new ArrayList<>(java.util.List.of("lock-control", "lru", "cache-lru", "cache-cleanup"));
+		if (File.separatorChar == '\\')
+			scenarios.add("cache-current-reader"); // NOSHARE_DELETE 只适用于 Windows
+		runChild(dir, scenarios.toArray(String[]::new));
 	}
 
 	private static void runChild(Path dir, String... scenarios) throws Exception {

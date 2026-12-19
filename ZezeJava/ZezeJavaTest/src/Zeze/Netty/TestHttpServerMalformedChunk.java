@@ -52,7 +52,7 @@ public class TestHttpServerMalformedChunk {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new TestServer();
 		// 非流模式回显body:修复前畸形chunk会让handler收到截断的body并回200
 		server.addHandler("/echo", 8192, TransactionLevel.Serializable, DispatchMode.Direct,

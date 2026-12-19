@@ -1,6 +1,5 @@
 package Zeze.Util;
 
-import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -16,43 +15,24 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
+@harness.ForkedJvm(timeoutSeconds = 110)
 public class TestDaemonTimerRoundLifecycle {
 	@Test
-	public void bodyExceptionStillRenewsChain() throws Exception {
-		runIsolated("body-failure");
+	public void periodAndFailuresSettleEachRound() {
+		assertAll(() -> withScheduler(TestDaemonTimerRoundLifecycle::verifyPeriod),
+				() -> withScheduler(ignored -> verifyBodyFailure()),
+				() -> withScheduler(ignored -> verifyTimeoutFailure()));
 	}
 
-	@Test
-	public void timeoutInitializationFailureStillSettlesRound() throws Exception {
-		runIsolated("timeout-failure");
-	}
-
-	static void runIsolated(String scenario) throws Exception {
-		// Task 的执行器是进程全局状态；子进程隔离，支持 @Fast 类级并行。
-		var child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-				"-DZezeCounter=null", "-Dzeze.test.env=off", "-cp", System.getProperty("java.class.path"),
-				TestDaemonTimerRoundLifecycle.class.getName(), scenario).inheritIO().start();
-		try {
-			assertTrue(child.waitFor(scenario.equals("period") ? 30 : 40, TimeUnit.SECONDS), "child did not finish: " + scenario);
-			assertEquals(0, child.exitValue(), scenario);
-		} finally {
-			child.destroyForcibly();
-			assertTrue(child.waitFor(5, TimeUnit.SECONDS), "child still running");
-		}
-	}
-
-	public static void main(String[] args) throws Exception {
+	private static void withScheduler(Action1<RoundScheduler> check) throws Exception {
+		assertNull(Task.getThreadPoolOrNull());
 		var scheduler = new RoundScheduler();
 		Task.initThreadPool(Executors.newSingleThreadExecutor(r -> new Thread(r, "round-worker")), scheduler);
 		try {
-			switch (args[0]) {
-				case "period" -> verifyPeriod(scheduler);
-				case "body-failure" -> verifyBodyFailure();
-				case "timeout-failure" -> verifyTimeoutFailure();
-				default -> throw new AssertionError(args[0]);
-			}
+			check.run(scheduler);
 		} finally {
 			Task.shutdownNow(10_000);
+			assertTrue(scheduler.isTerminated());
 		}
 	}
 

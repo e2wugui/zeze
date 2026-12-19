@@ -14,6 +14,7 @@ import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Component.DbWeb;
 import Zeze.Config;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
 import Zeze.Util.Task;
@@ -63,7 +64,7 @@ public class TestDbWebToken {
 				return java.util.Objects.requireNonNull(app);
 			}
 		});
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		httpServer = new HttpServer(app);
 		dbWeb.RegisterHttpServlet(httpServer);
 		port = ((InetSocketAddress)httpServer.start(netty, 0).sync().channel().localAddress()).getPort();

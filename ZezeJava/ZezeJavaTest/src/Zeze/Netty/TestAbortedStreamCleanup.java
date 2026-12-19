@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpFileUploadHandle;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -48,7 +47,7 @@ public class TestAbortedStreamCleanup {
 	@Test
 	public void testAbortedStreamClosesAndRemovesExchange() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new CollectingServer();
 		// detach且不响应：模拟慢/挂起handler，中止后exchange只能靠善后点回收
 		server.addHandler("/hang", 8192, TransactionLevel.None, DispatchMode.Normal, x -> x.detach());
@@ -82,7 +81,7 @@ public class TestAbortedStreamCleanup {
 	@Test
 	public void testServerCloseClosesInFlightH2Exchanges() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new CollectingServer();
 		var hangEntered = new CountDownLatch(1);
 		var uploadEntered = new CountDownLatch(1);

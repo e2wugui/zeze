@@ -52,7 +52,7 @@ public class TestHttp2SendFileBackpressure {
 	@Test
 	public void largeSendFileCrossingWritabilityWindowCompletes() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new CollectingServer();
 		var file = Files.createTempFile("h2backpressure", ".bin");
 		try {

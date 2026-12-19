@@ -14,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
@@ -42,7 +43,7 @@ public class TestSendFilePipeliningOrder {
 	@BeforeAll
 	static void startEventLoop() {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 	}
 
 	@AfterAll

@@ -19,15 +19,11 @@ import static org.junit.jupiter.api.Assertions.*;
 public class TestRpcTimeoutCancellation {
 
 	@Test
-	void cancelledTasksLeaveEveryScheduler() {
+	void cancellationRemovesScheduledTasksAndReleasesRpcTimeouts() {
 		assertAll(() -> withEmptyPools(this::initThreadPoolRemovesCancelledTasks),
 				() -> withEmptyPools(this::tryInitThreadPoolRemovesCancelledTasks),
-				() -> withEmptyPools(this::defaultThreadPoolRemovesCancelledTasks));
-	}
-
-	@Test
-	void consumedContextsReleaseTimeouts() {
-		assertAll(() -> withEmptyPools(this::contextRemovedBeforeRegistrationCancelsTimeout),
+				() -> withEmptyPools(this::defaultThreadPoolRemovesCancelledTasks),
+				() -> withEmptyPools(this::contextRemovedBeforeRegistrationCancelsTimeout),
 				() -> withEmptyPools(this::contextRemovedDuringRegistrationCancelsTimeout));
 	}
 

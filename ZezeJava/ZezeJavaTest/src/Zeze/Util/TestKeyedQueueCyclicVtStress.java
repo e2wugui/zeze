@@ -1,6 +1,7 @@
 package Zeze.Util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import harness.Fast;
 import java.util.ArrayDeque;
@@ -12,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -59,7 +61,12 @@ public class TestKeyedQueueCyclicVtStress {
 				var head = super.peek();
 				if (armed) {
 					armed = false;
+					assertEquals(List.of("first"), events);
+					assertNotNull(head);
+					assertEquals("observed", head.name);
 					tickets.remove().run();
+					assertEquals(withSuccessor ? List.of("first", "observed", "pause")
+							: List.of("first", "observed"), events);
 				}
 				return head;
 			}
@@ -73,7 +80,7 @@ public class TestKeyedQueueCyclicVtStress {
 		field.set(bucket, tasks);
 
 		TaskSpec.ofAction(() -> events.add("first")).executeOneByOne(1, queue);
-		TaskSpec.ofAction(() -> events.add("observed")).executeOneByOne(1, queue);
+		TaskSpec.ofAction(() -> events.add("observed")).name("observed").executeOneByOne(1, queue);
 		if (withSuccessor) {
 			queue.executeCyclicBarrier(List.of(1), "pause", () -> events.add("pause"), DispatchMode.Normal);
 			queue.executeCyclicBarrier(List.of(1), "next", () -> events.add("next"), DispatchMode.Normal);
@@ -109,9 +116,7 @@ public class TestKeyedQueueCyclicVtStress {
 	 */
 	@Test
 	public void cyclicBarrierSharedExecutorStormAndParallelClasses() throws Exception {
-		var factory = Thread.ofVirtual().factory();
-		var executor = Executors.newThreadPerTaskExecutor(factory);
-		try {
+		try (var executor = new CheckedVtExecutor()) {
 			for (int loop = 0; loop < 150; loop++) {
 				final int iter = loop;
 				// phase A: 单key VT风暴（testBenchmark2缩减形态，25万任务）
@@ -141,21 +146,15 @@ public class TestKeyedQueueCyclicVtStress {
 							+ classDone.getCount(), f);
 				}
 			}
-		} finally {
-			stopExecutor(executor);
 		}
 	}
 
 	@Fast
 	@Test
 	public void cyclicBarrierUnderVtPerTaskExecutorCompletesAllCycles() throws Exception {
-		var factory = Thread.ofVirtual().factory();
 		for (int iter = 0; iter < Iterations; iter++) {
-			var executor = Executors.newThreadPerTaskExecutor(factory);
-			try {
+			try (var executor = new CheckedVtExecutor()) {
 				oneIteration(executor, iter);
-			} finally {
-				stopExecutor(executor);
 			}
 		}
 	}
@@ -163,10 +162,8 @@ public class TestKeyedQueueCyclicVtStress {
 	@Fast
 	@Test
 	public void cyclicBarrierUnderVtPerTaskExecutorWithPressureCompletesAllCycles() throws Exception {
-		var factory = Thread.ofVirtual().factory();
 		for (int iter = 0; iter < Iterations; iter++) {
-			var executor = Executors.newThreadPerTaskExecutor(factory);
-			try {
+			try (var executor = new CheckedVtExecutor()) {
 				// 并发压力：6个独立队列实例模拟8个bench类并行的VT创建风暴，
 				// 每个实例持续灌5万普通任务（bench的testBenchmark2量级缩减版）。
 				var stop = new CountDownLatch(1);
@@ -204,8 +201,6 @@ public class TestKeyedQueueCyclicVtStress {
 					if (failure.get() != null)
 						throw new AssertionError("pressure iteration=" + iter, failure.get());
 				}
-			} finally {
-				stopExecutor(executor);
 			}
 		}
 	}
@@ -220,13 +215,13 @@ public class TestKeyedQueueCyclicVtStress {
 	 */
 	@Test
 	public void concurrentDriverPollCollisionLosesNothing() throws Exception {
-		var executor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().factory());
-		try {
-			var queue = new TaskOneByOneByKey2(1, executor); // 单桶：全部任务强碰撞
-			var plain = new Ledger();
-			var barriers = new Ledger();
+		var plain = new Ledger();
+		var barriers = new Ledger();
+		int count = 0;
+		TaskOneByOneByKey2 queue;
+		try (var executor = new CheckedVtExecutor()) {
+			queue = new TaskOneByOneByKey2(1, executor); // 单桶：全部任务强碰撞
 			// 提交与虚拟线程驱动并行，直接在测试线程提交使异常可见。
-			int count = 0;
 			long start = System.nanoTime();
 			while (System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5)) {
 				int id = count++;
@@ -240,13 +235,10 @@ public class TestKeyedQueueCyclicVtStress {
 			var drained = new CountDownLatch(1);
 			TaskSpec.ofAction(drained::countDown).executeOneByOne(1, queue);
 			assertTrue(drained.await(120, TimeUnit.SECONDS), () -> "queue wedged: " + queue.getQueueSize(0));
-			stopExecutor(executor);
-			assertEquals(0, queue.getQueueSize(0));
-			plain.verify("plain", count);
-			barriers.verify("barrier", count);
-		} finally {
-			stopExecutor(executor);
 		}
+		assertEquals(0, queue.getQueueSize(0));
+		plain.verify("plain", count);
+		barriers.verify("barrier", count);
 	}
 
 	private static final class Ledger {
@@ -266,25 +258,44 @@ public class TestKeyedQueueCyclicVtStress {
 		}
 	}
 
-	private static void stopExecutor(ExecutorService executor) throws InterruptedException {
-		executor.shutdown();
-		try {
-			assertTrue(executor.awaitTermination(AwaitSeconds, TimeUnit.SECONDS), "VT executor still active");
-		} finally {
-			if (!executor.isTerminated())
-				executor.shutdownNow();
+	// 屏障回调归零时，派发驱动可能仍在推进续轮。在 VT 任务退出前收集异常，终止后复核迟到失败。
+	private static final class CheckedVtExecutor implements Executor, AutoCloseable {
+		private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+		private final AtomicReference<Throwable> failure = new AtomicReference<>();
+
+		@Override
+		public void execute(Runnable command) {
+			pool.execute(() -> {
+				try {
+					command.run();
+				} catch (Throwable error) {
+					failure.compareAndSet(null, error);
+				}
+			});
+		}
+
+		@Override
+		public void close() throws InterruptedException {
+			pool.shutdown();
+			try {
+				assertTrue(pool.awaitTermination(AwaitSeconds, TimeUnit.SECONDS), "VT executor still active");
+			} finally {
+				if (!pool.isTerminated())
+					pool.shutdownNow();
+			}
+			if (failure.get() != null)
+				throw new AssertionError("VT execution failed", failure.get());
 		}
 	}
 
-	private void oneIteration(ExecutorService executor, int iter) throws InterruptedException {
+	private void oneIteration(CheckedVtExecutor executor, int iter) throws InterruptedException {
 		var oo = new TaskOneByOneByKey2(1024, executor);
 		var taskIds = ConcurrentHashMap.<Integer>newKeySet();
-		var duplicate = new AtomicInteger();
 		var taskCounter = new AtomicInteger();
 		var taskAwaiter = new CountDownLatch(ExeCount);
-		var failure = new AtomicReference<Throwable>();
+		var failure = executor.failure;
 		for (int i = 0; i < ChainConcurrency; i++)
-			runCyclicBarrier(oo, taskCounter, taskIds, taskAwaiter, duplicate, failure, iter);
+			runCyclicBarrier(oo, taskCounter, taskIds, taskAwaiter, failure, iter);
 		if (!taskAwaiter.await(AwaitSeconds, TimeUnit.SECONDS)) {
 			var residual = taskCounter.get();
 			var sb = new StringBuilder();
@@ -296,17 +307,16 @@ public class TestKeyedQueueCyclicVtStress {
 			if (q.length() > 4000)
 				q = q.substring(0, 4000) + "...(truncated)";
 			sb.append('\n').append(q);
-			throw new AssertionError(sb + " duplicate=" + duplicate + " pending=" + taskIds, failure.get());
+			throw new AssertionError(sb + " pending=" + taskIds, failure.get());
 		}
 		if (failure.get() != null)
-			throw new AssertionError("barrier submission, iteration=" + iter, failure.get());
-		assertEquals(0, duplicate.get(), "duplicate barrier id, iteration=" + iter);
+			throw new AssertionError("VT execution, iteration=" + iter, failure.get());
 		assertTrue(taskIds.isEmpty(), () -> "pending=" + taskIds);
 	}
 
 	private static void runCyclicBarrier(TaskOneByOneByKey2 oo, AtomicInteger taskCounter,
 										 Set<Integer> taskIds, CountDownLatch taskAwaiter,
-										 AtomicInteger duplicate, AtomicReference<Throwable> failure, int iter) {
+										 AtomicReference<Throwable> failure, int iter) {
 		int taskId = taskCounter.incrementAndGet();
 		if (taskId > ExeCount)
 			return;
@@ -317,11 +327,11 @@ public class TestKeyedQueueCyclicVtStress {
 		taskIds.add(taskId);
 		oo.executeCyclicBarrier(roleIds, "B-" + taskId, () -> {
 			if (!taskIds.remove(taskId)) {
-				duplicate.compareAndSet(0, taskId);
+				failure.compareAndSet(null, new AssertionError("duplicate barrier id=" + taskId + ", iteration=" + iter));
 				return;
 			}
 			try {
-				runCyclicBarrier(oo, taskCounter, taskIds, taskAwaiter, duplicate, failure, iter);
+				runCyclicBarrier(oo, taskCounter, taskIds, taskAwaiter, failure, iter);
 			} catch (Throwable error) {
 				// Barrier.reach 会捕获并记录回调异常，必须把原始异常交回等待线程。
 				failure.compareAndSet(null, error);

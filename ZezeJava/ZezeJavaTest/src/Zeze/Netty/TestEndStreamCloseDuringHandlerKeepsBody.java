@@ -43,7 +43,7 @@ public class TestEndStreamCloseDuringHandlerKeepsBody {
 	@BeforeEach
 	public void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		netty = new Netty(1);
+		netty = new FixtureNetty();
 		server = new ExchangeCollectingServer();
 	}
 

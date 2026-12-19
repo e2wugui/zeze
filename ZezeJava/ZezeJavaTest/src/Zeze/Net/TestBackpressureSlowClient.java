@@ -11,9 +11,9 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpResponseWithBodyStream;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -59,7 +59,7 @@ public class TestBackpressureSlowClient {
 	@Test
 	public void testFixedLengthSurvivesSlowClient() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		var total = 1024 * 1024;
 		var done = new CompletableFuture<Boolean>();
@@ -100,7 +100,7 @@ public class TestBackpressureSlowClient {
 	@Test
 	public void testChunkedSurvivesSlowClient() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new TestServer();
 		var chunks = 256;
 		var chunkSize = 4096;

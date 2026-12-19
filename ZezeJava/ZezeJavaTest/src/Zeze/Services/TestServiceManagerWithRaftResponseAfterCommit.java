@@ -68,6 +68,7 @@ import harness.ForkedJvm;
  * 服务端conf.keepAlivePeriod默认-1（不建定时器），setUp经反射置1000以激活Session定时器。
  */
 @Fast
+@org.junit.jupiter.api.Order(5)
 @ForkedJvm
 public class TestServiceManagerWithRaftResponseAfterCommit {
 
@@ -134,9 +135,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		int cpuCount = Runtime.getRuntime().availableProcessors();
-		if (Zeze.Net.Selectors.getInstance().getCount() < cpuCount)
-			Zeze.Net.Selectors.getInstance().add(cpuCount - Zeze.Net.Selectors.getInstance().getCount());
+		RaftClusterWait.prepareSmSelectors();
 		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
 		Files.writeString(raftXmlFile, raftXmlString());
 		var nodeNames = new ArrayList<String>();
@@ -252,7 +251,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 
 	private static Login sendLogin(Peer peer, String sessionName, int timeoutMs) throws Exception {
 		// RaftRetry(-15)：静默集群leader漂移/选举窗口的瞬态应答（appendLog同步检查isLeader，
-		// 同TestServiceManagerWithRaftAllocateId.allocate的有界重试），重试耗尽才失败。
+		// 同TestRaftUniqueNamesLimit.allocate的有界重试），重试耗尽才失败。
 		// 每次重试必须用新Login（requestId唯一）。用例1的阻塞Login不走这里（必失败语义独立）。
 		// 无应答/超时形态（test30-3 round16实证）：请求落到退位follower时Raft.Server对非leader的
 		// User Request只推LeaderIs然后静默丢弃（无应答无错误码），裸Peer收到LeaderIs只解码不动作，

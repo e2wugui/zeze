@@ -12,6 +12,7 @@ import Zeze.Net.Service;
 import Zeze.Net.Websocket;
 import Zeze.Net.WebsocketClient;
 import Zeze.Net.WebsocketHandle;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
 import Zeze.Util.Task;
@@ -103,7 +104,7 @@ public class TestWebsocketClientSendLimit {
 	@Test
 	public void testQueuedSendOverInflightLimitReturnsFalse() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			server.addHandler("/ws", Zeze.Transaction.TransactionLevel.None,
@@ -151,7 +152,7 @@ public class TestWebsocketClientSendLimit {
 	@Test
 	public void testTrafficCounters() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			var service = new CaptureService("test.wsc.counters");

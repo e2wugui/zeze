@@ -11,7 +11,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import Zeze.Netty.HttpHandler;
 import Zeze.Netty.HttpServer;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -94,7 +93,7 @@ public class TestHttpServerPrefixHandler {
 	// 端到端:真socket请求验证404变命中
 	@Test
 	public void testGetHandlerHttp() throws Exception {
-		try (var netty = new Netty(1); var http = requireNonNull(server); var client = HttpClient.newHttpClient()) {
+		try (var netty = new FixtureNetty(); var http = requireNonNull(server); var client = HttpClient.newHttpClient()) {
 			http.start(netty, 0).sync();
 			int port = http.getPort();
 			// 嵌套前缀场景:修复前404,修复后由"/a"前缀处理器返回prefixA

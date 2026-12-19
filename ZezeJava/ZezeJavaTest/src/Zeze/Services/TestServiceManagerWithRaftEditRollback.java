@@ -55,9 +55,7 @@ public class TestServiceManagerWithRaftEditRollback {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		int cpuCount = Runtime.getRuntime().availableProcessors();
-		if (Zeze.Net.Selectors.getInstance().getCount() < cpuCount)
-			Zeze.Net.Selectors.getInstance().add(cpuCount - Zeze.Net.Selectors.getInstance().getCount());
+		RaftClusterWait.prepareSmSelectors();
 		raftXmlFile = Files.createTempFile(RAFT_NAME, ".xml");
 		Files.writeString(raftXmlFile, raftXmlString());
 		var nodeNames = new ArrayList<String>();
@@ -210,8 +208,10 @@ public class TestServiceManagerWithRaftEditRollback {
 	/** 恢复后所有节点均追平日志，持久会话和注册均清理；超时或读失败必须使回归失败。 */
 	private static void waitSessionCleaned() throws Exception {
 		var sessionName = "UnitTest.EditRollback.Agent";
+		var progress = new RaftClusterWait.CommitNotice();
 		long deadline = System.currentTimeMillis() + 60_000;
 		while (System.currentTimeMillis() < deadline) {
+			rocksList.forEach(progress::send);
 			var found = new boolean[]{false};
 			boolean caughtUp = true;
 			long expectedIndex = -1;

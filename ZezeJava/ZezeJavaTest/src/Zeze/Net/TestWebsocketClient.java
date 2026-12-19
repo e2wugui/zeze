@@ -7,9 +7,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Net.Service;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.HttpWebSocketHandle;
-import Zeze.Netty.Netty;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
@@ -84,7 +84,7 @@ public class TestWebsocketClient {
 	@Test
 	public void testDisconnectReconnect() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			server.addHandler("/ws", TransactionLevel.None, DispatchMode.Direct,
@@ -128,7 +128,7 @@ public class TestWebsocketClient {
 	@Test
 	public void testConnectedHookState() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			server.addHandler("/ws", TransactionLevel.None, DispatchMode.Direct,

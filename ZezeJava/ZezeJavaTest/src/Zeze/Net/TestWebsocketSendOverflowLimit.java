@@ -12,6 +12,7 @@ import Zeze.Net.AsyncSocket;
 import Zeze.Net.Service;
 import Zeze.Net.Websocket;
 import Zeze.Net.WebsocketHandle;
+import Zeze.Netty.FixtureNetty;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
 import Zeze.Util.Task;
@@ -52,7 +53,7 @@ public class TestWebsocketSendOverflowLimit {
 	@Test
 	public void testSendOverOutputBufferMaxSizeReturnsFalse() throws Exception {
 		Task.tryInitThreadPool();
-		var netty = new Netty(1);
+		var netty = new FixtureNetty();
 		var server = new HttpServer();
 		try {
 			var service = new CaptureService("test.wssendoverflow");
@@ -117,7 +118,7 @@ public class TestWebsocketSendOverflowLimit {
 	@Test
 	public void testSendAfterCloseReturnsFalse() throws Exception {
 		Task.tryInitThreadPool();
-		try (var netty = new Netty(1)) {
+		try (var netty = new FixtureNetty()) {
 			for (boolean gracefully : new boolean[]{false, true}) {
 				var server = new HttpServer();
 				try {
