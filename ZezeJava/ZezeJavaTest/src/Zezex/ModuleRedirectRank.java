@@ -19,7 +19,7 @@ public class ModuleRedirectRank {
 	private App app2;
 
 	@BeforeEach
-	protected void setUp() {
+	protected void setUp() throws Exception {
 		app1 = App.Instance;
 		app2 = new App();
 
