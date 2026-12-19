@@ -7,9 +7,9 @@ import org.jspecify.annotations.Nullable;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -35,22 +35,25 @@ public class TestServiceManagerEarlyCallback {
 	// 固定端口契约见TestTakeoverIdentifySuspect；26115避开26110-26114（SM同端口绑TCP+UDP）。
 	private static final int PORT = 26115;
 
-	private static @Nullable ServiceManagerServer sm;
-	private static @Nullable Client client;
+	private @Nullable ServiceManagerServer sm;
+	private @Nullable Client client;
 
-	@BeforeAll
-	public static void setUp() throws Exception {
+	@BeforeEach
+	public void setUp() throws Exception {
 		Task.tryInitThreadPool();
 		client = new Client("sm-early.client");
 		client.start();
 	}
 
-	@AfterAll
-	public static void tearDown() throws Exception {
-		if (client != null)
-			client.stop();
-		if (sm != null)
-			sm.close();
+	@AfterEach
+	public void tearDown() throws Exception {
+		try {
+			if (client != null)
+				client.stop();
+		} finally {
+			if (sm != null)
+				sm.close();
+		}
 	}
 
 	private static final class Client extends HandshakeClient {
