@@ -111,6 +111,7 @@ public class TestTransactionDecodeFailCloses {
 		app.initialize(new TestAppBase(app));
 		var service = new CountingService("test.txdecodefail", app);
 		try {
+			app.start();
 			Assertions.assertFalse(service.isNoProcedure(), "前提：带库形态，走事务派发分支");
 
 			var decoded = new AtomicInteger();
