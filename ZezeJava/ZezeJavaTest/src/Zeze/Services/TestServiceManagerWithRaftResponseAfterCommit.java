@@ -32,6 +32,7 @@ import Zeze.Raft.LeaderIs;
 import Zeze.Raft.LogSequence;
 import Zeze.Raft.Raft;
 import Zeze.Raft.RaftConfig;
+import Zeze.Raft.RocksRaft.Changes;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Services.HandshakeClient;
 import Zeze.Services.ServiceManagerServer;
@@ -60,9 +61,8 @@ import harness.ForkedJvm;
  * 本断言大概率红（应答投递与quorum往返存在时序竞争，非确定性，仅作补充防线）。
  * <p>
  * FND2-S1-3：重复Login覆盖socket的userState前必须取消旧Session的keepAliveTimerTask
- * （OnSocketClose只回调最后userState的onClose）。用例1结束后被回滚的Login其handler已
- * set过userState（net层状态不随raft回滚），下一次Login覆盖它时旧定时器必须已取消——
- * 直接反射读取服务端Session的keepAliveTimerTask断言isCancelled，红绿均确定性。
+ * （OnSocketClose只回调最后userState的onClose）。会话在提交后才安装，因此集群恢复后
+ * 在同一连接上连续成功登录两次，验证第一次登录的 keepAliveTimerTask 已取消。
  * <p>
  * 3节点raft + 裸协议客户端（对齐 TestServiceManagerWithRaftCommitThenResponse 基建）。
  * 服务端conf.keepAlivePeriod默认-1（不建定时器），setUp经反射置1000以激活Session定时器。
@@ -388,7 +388,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 						throw ex;
 				}
 
-				// 仅凭超时不能证明请求到达。按请求号在未提交区间寻找该 Login 的日志。
+				// SM 的 RocksRaft 事务未绑定 RPC 请求号，以本次 Login 独有的会话行证明它已进入未提交日志。
 				var read = seq.getClass().getDeclaredMethod("readLog", long.class);
 				read.setAccessible(true);
 				leader.lock();
@@ -396,12 +396,17 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 					boolean pending = false;
 					for (long i = Math.max(initial, seq.getCommitIndex()) + 1; i <= seq.getLastIndex(); i++) {
 						var entry = (RaftLog)read.invoke(seq, i);
-						if (entry != null && requireNonNull(entry.getLog()).getUnique().equals(login.getUnique())) {
+						if (entry == null || !(entry.getLog() instanceof Changes changes))
+							continue;
+						if (changes.getRecords().entrySet().stream().anyMatch(row ->
+								blockedName.equals(row.getKey().key)
+										&& "tSession".equals(row.getValue().getTableTemplateName())
+										&& row.getValue().getState() == Changes.Record.Put)) {
 							pending = true;
 							break;
 						}
 					}
-					Assertions.assertTrue(pending, "未找到目标 Login 的未提交日志: " + login.getUnique());
+					Assertions.assertTrue(pending, "未找到目标 Login 的未提交日志: " + blockedName);
 				} finally {
 					leader.unlock();
 				}
