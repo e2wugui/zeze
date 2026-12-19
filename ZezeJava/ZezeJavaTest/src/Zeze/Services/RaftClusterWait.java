@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import Zeze.Raft.CommitNotice;
 import Zeze.Raft.Raft;
 import Zeze.Raft.RocksRaft.Rocks;
 
@@ -50,28 +51,6 @@ final class RaftClusterWait {
 			Thread.sleep(100);
 		}
 		throw new AssertionError("No stable Raft leader within 90s");
-	}
-
-	// 空闲集群没有后续写入携带 leaderCommit。每个新水位只主动发送一次真实心跳，
-	// 在途复制、失联等仍由生产心跳重试。只用于等待状态同步，不介入故障窗口。
-	static final class CommitNotice {
-		private long sent = -1;
-
-		void send(Rocks node) {
-			var raft = requireNonNull(node.getRaft());
-			if (!raft.isReadyLeader() || !raft.tryLock())
-				return;
-			try {
-				var log = raft.getLogSequence();
-				if (!raft.isReadyLeader() || raft.isShutdown || log.getCommitIndex() <= sent)
-					return;
-				sent = log.getCommitIndex();
-				raft.getServer().getConfig().forEachConnector(c ->
-						log.sendHeartbeatTo((Zeze.Raft.Server.ConnectorEx)c));
-			} finally {
-				raft.unlock();
-			}
-		}
 	}
 
 	// Sample one node at a time. Never hold a Raft lock while waiting for another node.

@@ -38,6 +38,7 @@ import harness.Fast;
  * </ol>
  */
 @Fast
+@org.junit.jupiter.api.Order(19)
 public class TestDaemonTimer {
 
 	@BeforeAll

@@ -84,7 +84,7 @@ final class SmPendingLogScenario {
 	}
 
 	static void awaitReplicas(SmRaftTestCluster cluster, @Nullable BServiceInfo expected) throws Exception {
-		var progress = new RaftClusterWait.CommitNotice();
+		var progress = new Zeze.Raft.CommitNotice();
 		var nodes = cluster.nodes();
 		await(() -> {
 			nodes.forEach(progress::send);

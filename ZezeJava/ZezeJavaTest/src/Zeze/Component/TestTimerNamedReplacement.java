@@ -57,7 +57,7 @@ public class TestTimerNamedReplacement {
 			var id = "replacement";
 			env.transaction(() -> {
 				Assertions.assertTrue(env.timer.scheduleNamed(id, TimerSpec.ofDelay(60_000).times(1), ReplacementHandle.class));
-				Assertions.assertTrue(env.timer.scheduleNamed("cron", TimerSpec.ofCron("0 0 0 1 " + java.time.LocalDate.now().plusMonths(2).getMonthValue() + " ?"), OldHandle.class));
+				Assertions.assertTrue(env.timer.scheduleNamed("cron", TimerTestEnv.pendingCron(), OldHandle.class));
 				return 0;
 			});
 			var simple = requireNonNull(env.timer.timerFutures.get(id));
@@ -149,12 +149,14 @@ public class TestTimerNamedReplacement {
 			 var queue = new TimerTestEnv.QueueBlock("named-replacement-" + env.app.getConfig().getServerId())) {
 			var timerId = "named-replacement";
 			TimerSpec original = cron
-					? TimerSpec.ofCron("* * * * * ?").times(1).oneByOneKey(queue.key)
+					? TimerTestEnv.pendingCron().times(1).oneByOneKey(queue.key)
 					: TimerSpec.ofDelay(0).times(1).oneByOneKey(queue.key);
 			env.transaction(() -> {
 				Assertions.assertTrue(env.timer.scheduleNamed(timerId, original, OldHandle.class));
 				return 0L;
 			});
+			if (cron)
+				TimerTestEnv.firePending(env.timer.timerFutures.get(timerId));
 			queue.awaitDispatch(env.timer.timerFutures.get(timerId));
 
 			env.transaction(() -> {

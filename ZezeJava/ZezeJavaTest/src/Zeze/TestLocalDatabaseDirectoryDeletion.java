@@ -207,7 +207,7 @@ public class TestLocalDatabaseDirectoryDeletion {
 		var file = Files.writeString(temp.resolve("locked"), "keep");
 		try (var handle = preventDeletion(file)) {
 			var error = assertThrows(FileSystemException.class,
-					() -> LocalDatabaseDirectory.deleteDirectory(file.toFile()));
+					() -> LocalDatabaseDirectory.deleteDirectory(file.toFile(), System.nanoTime()));
 			assertEquals(file.toString(), error.getFile());
 			assertTrue(Files.exists(file));
 		}

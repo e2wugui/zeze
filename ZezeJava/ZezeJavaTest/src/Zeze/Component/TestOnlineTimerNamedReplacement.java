@@ -64,12 +64,14 @@ public class TestOnlineTimerNamedReplacement {
 			var roleTimer = requireNonNull(env.online).getTimerRole();
 			var timerId = "online-named-replacement";
 			TimerSpec original = cron
-					? TimerSpec.ofCron("* * * * * ?").times(1).oneByOneKey(queue.key)
+					? TimerTestEnv.pendingCron().times(1).oneByOneKey(queue.key)
 					: TimerSpec.ofDelay(0).times(1).oneByOneKey(queue.key);
 			env.transaction(() -> {
 				Assertions.assertTrue(roleTimer.scheduleOnlineNamed(roleId, timerId, original, OldHandle.class, null));
 				return 0L;
 			});
+			if (cron)
+				TimerTestEnv.firePending(env.timer.timerFutures.get(timerId));
 			queue.awaitDispatch(env.timer.timerFutures.get(timerId));
 
 			env.transaction(() -> {

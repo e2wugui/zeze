@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
@@ -28,6 +29,7 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.function.Executable;
 import org.jspecify.annotations.Nullable;
 
 /** 每个测试方法由 @ForkedJvm 隔离进程和数据库。同类方法串行，不同类使用独立端口段。 */
@@ -130,13 +132,20 @@ final class SmRaftTestCluster implements AutoCloseable {
 	@Override
 	public void close() throws Exception {
 		try {
+			// 先停 Leader，保留在飞事务完成复制所需的多数派。若先断客户端再停网络，
+			// OnSocketClose 可能刚追加清理日志就失去多数派，close 的锁屏障要等两段超时。
+			// SM.close 自身先关闭新事务入口，再由 Rocks.close 排空 Raft、停网并关库。
+			var cleanup = new ArrayList<Executable>();
+			for (int i = 0; i < servers.size(); ++i) {
+				var server = servers.get(i);
+				if (i < rocks.size() && rocks.get(i).isLeader())
+					cleanup.add(0, server::close);
+				else
+					cleanup.add(server::close);
+			}
 			for (var peer : peers)
-				peer.stop();
-			// 先停止所有 Raft 网络，再逆序释放库，避免拆一节点时其余节点重新选举。
-			for (var node : rocks)
-				requireNonNull(node.getRaft()).getServer().stop();
-			for (var server : servers)
-				server.close();
+				cleanup.add(peer::stop);
+			Assertions.assertAll(cleanup);
 		} finally {
 			LogSequence.deleteDirectory(directory.toFile());
 		}
@@ -146,6 +155,8 @@ final class SmRaftTestCluster implements AutoCloseable {
 		@Nullable AsyncSocket socket;
 		volatile boolean answerKeepAlive = true;
 		volatile long keepAliveResultCode;
+		volatile @Nullable AsyncSocket keepAliveSender;
+		final ConcurrentLinkedQueue<KeepAlive> faultProbes = new ConcurrentLinkedQueue<>();
 		final CountDownLatch answered = new CountDownLatch(1);
 		final CountDownLatch failed = new CountDownLatch(1);
 		final CountDownLatch ignored = new CountDownLatch(1);
@@ -161,6 +172,12 @@ final class SmRaftTestCluster implements AutoCloseable {
 					KeepAlive::new, p -> {
 						var answer = answerKeepAlive;
 						var code = keepAliveResultCode;
+						// 在回复前按请求号保留服务端原始 RPC。多个在途探活的超时回调可能乱序。
+						if (!answer || code != 0) {
+							var sender = requireNonNull(keepAliveSender);
+							if (sender.getService().getRpcContext(p.getSessionId()) instanceof KeepAlive request)
+								faultProbes.add(request);
+						}
 						if (!answer)
 							ignored.countDown();
 						else if (p.trySendResultCode(code))

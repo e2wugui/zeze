@@ -1,12 +1,9 @@
 package Zeze.Transaction;
 
-import java.io.File;
-import java.net.URLClassLoader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,6 +20,7 @@ import dynamicred.Demo.Order;
 import dynamicred.Demo.Quantity;
 import harness.Fast;
 import harness.FastServerIds;
+import harness.ForkedJvmExtension;
 import harness.proc.Procs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Fast
+@org.junit.jupiter.api.Order(19)
 public class TestDynamicListIncrementalApply {
 	public static final class HandwrittenHost extends EmptyBean {
 		public static final class OrderDynamic extends DynamicBean {
@@ -97,19 +96,8 @@ public class TestDynamicListIncrementalApply {
 
 	private void runProbe(Path dir, Class<?> probe, String... probeArgs) throws Exception {
 		// 运行时类型注册仍是进程全局状态，写入和重放分别启动。
-		var classpath = new LinkedHashSet<String>();
-		for (var loader = getClass().getClassLoader(); loader != null; loader = loader.getParent()) {
-			if (loader instanceof URLClassLoader urls) {
-				for (var url : urls.getURLs()) {
-					if (url.getProtocol().equals("file"))
-						classpath.add(Path.of(url.toURI()).toAbsolutePath().toString());
-				}
-			}
-		}
-		for (var entry : System.getProperty("java.class.path").split(File.pathSeparator))
-			classpath.add(Path.of(entry).toAbsolutePath().toString());
-
-		var args = Procs.shortLivedJavaArgs("-ea", "-cp", String.join(File.pathSeparator, classpath), probe.getName(),
+		var args = Procs.shortLivedJavaArgs("-ea", "-cp", ForkedJvmExtension.frameworkClasspath(probe),
+				probe.getName(),
 				Integer.toString(FastServerIds.takeoverPoolNext()));
 		args.addAll(List.of(probeArgs));
 		var argsFile = dir.resolve("java.args");
@@ -120,7 +108,9 @@ public class TestDynamicListIncrementalApply {
 				.directory(dir.toFile()).redirectErrorStream(true).redirectOutput(output.toFile()).start();
 		try {
 			assertTrue(child.waitFor(45, TimeUnit.SECONDS), () -> "Incremental apply timed out: " + output);
-			assertEquals(0, child.exitValue(), Files.readString(output));
+			var transcript = Files.readString(output);
+			ForkedJvmExtension.checkLinkage(transcript);
+			assertEquals(0, child.exitValue(), transcript);
 		} finally {
 			if (child.isAlive())
 				assertTrue(child.destroyForcibly().waitFor(5, TimeUnit.SECONDS), () -> "Still running: " + output);

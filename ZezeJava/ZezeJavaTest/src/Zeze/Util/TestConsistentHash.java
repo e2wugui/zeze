@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 @Fast
+@org.junit.jupiter.api.Order(20)
 public class TestConsistentHash {
 	@Test
 	public void testConsistentHash() {

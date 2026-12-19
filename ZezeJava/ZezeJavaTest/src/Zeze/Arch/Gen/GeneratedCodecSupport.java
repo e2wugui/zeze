@@ -29,14 +29,14 @@ public final class GeneratedCodecSupport {
 		compiler.useOptions("-proc:none", "-classpath", path.toString());
 	}
 
-	static InMemoryJavaCompiler newCompiler() throws URISyntaxException {
+	public static InMemoryJavaCompiler newCompiler() throws URISyntaxException {
 		var compiler = new InMemoryJavaCompiler(GeneratedCodecSupport.class.getClassLoader()).ignoreWarnings();
 		configure(compiler);
 		return compiler;
 	}
 
 	// 独立缓存和装载器，不修改 GenModule.instance 的编译参数，也不跨测试持有生成类。
-	static GenModule newGenerator() throws ReflectiveOperationException, URISyntaxException {
+	public static GenModule newGenerator() throws ReflectiveOperationException, URISyntaxException {
 		var ctor = GenModule.class.getDeclaredConstructor();
 		ctor.setAccessible(true);
 		var generator = ctor.newInstance();

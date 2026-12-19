@@ -76,6 +76,7 @@ public class TestDbh2AgentFactoryBufferLimits {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var splitAgent = new Dbh2Agent(raftConfig, (a, name, cfg) -> new Agent.NetClient(a, name, cfg));
 		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
 			RaftBucketTopologySupport.waitLeader(nodes);
 			var meta = new BBucketMeta.Data();
 			meta.setDatabaseName("database");

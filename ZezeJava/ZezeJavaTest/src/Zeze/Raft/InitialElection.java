@@ -12,7 +12,10 @@ public final class InitialElection {
 	}
 
 	public static void afterHandshake(List<Rocks> nodes) throws InterruptedException {
-		var group = nodes.stream().map(node -> requireNonNull(node.getRaft())).toList();
+		afterRaftHandshake(nodes.stream().map(node -> requireNonNull(node.getRaft())).toList());
+	}
+
+	public static void afterRaftHandshake(List<Raft> group) throws InterruptedException {
 		if (group.size() != 3 || group.stream().anyMatch(raft -> raft.getLogSequence().getTerm() != 0))
 			return;
 		long deadline = System.nanoTime() + 5_000_000_000L;

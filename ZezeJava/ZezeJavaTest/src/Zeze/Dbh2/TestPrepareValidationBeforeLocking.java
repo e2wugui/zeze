@@ -72,6 +72,7 @@ public class TestPrepareValidationBeforeLocking {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var agent = new Dbh2Agent(raftConfig);
 		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
 			var meta = new BBucketMeta.Data();
 			meta.setDatabaseName("database");
 			meta.setTableName("table1");
@@ -143,6 +144,7 @@ public class TestPrepareValidationBeforeLocking {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var agent = new Dbh2Agent(raftConfig);
 		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
 			var initialMeta = new BBucketMeta.Data();
 			initialMeta.setDatabaseName("database");
 			initialMeta.setTableName("table1");

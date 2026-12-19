@@ -96,14 +96,29 @@ public class TestLoadBaseChainResilience {
 		}
 	}
 
-	private static void awaitTicks(String what, TestLoad load, int expect) throws InterruptedException {
-		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-		while (load.ticks.get() < expect) {
-			if (System.nanoTime() - deadline >= 0)
-				Assertions.fail("timeout waiting ticks>=" + expect + " (" + what + "): " + load.ticks.get());
-			//noinspection BusyWait
-			Thread.sleep(20);
+	private static java.util.concurrent.Future<?> pending(TestLoad load) throws Exception {
+		var timer = LoadBase.class.getDeclaredField("timerTask");
+		timer.setAccessible(true);
+		synchronized (load) {
+			return (java.util.concurrent.Future<?>)timer.get(load);
 		}
+	}
+
+	// 推进实际登记的单次任务。每拍必须由前一拍的 finally 产生，禁止直接调用 onTimerTask。
+	private static void tick(TestLoad load) throws Exception {
+		var task = pending(load);
+		harness.ScheduledActions.firePending(task, 2);
+		Assertions.assertNotSame(task, pending(load), "tick must schedule its successor");
+	}
+
+	private static void stopAndDrain(TestLoad load) throws Exception {
+		load.stop();
+		var task = pending(load);
+		int ticks = load.ticks.get();
+		harness.ScheduledActions.firePending(task, 2);
+		Assertions.assertFalse(task.isCancelled());
+		Assertions.assertEquals(ticks, load.ticks.get());
+		Assertions.assertSame(task, pending(load), "stop must prevent scheduling a successor");
 	}
 
 	/** 主回归：某拍抛运行时异常后链条必须继续（finally统一重排），不再永久断链。 */
@@ -113,16 +128,16 @@ public class TestLoadBaseChainResilience {
 		var load = new TestLoad(newApp("LoadBaseChain1"));
 		load.start(1);
 		try {
-			awaitTicks("first tick", load, 1);
-			int before;
-			synchronized (load) {
-				before = load.ticks.get();
-				load.throwOnce.set(true);
-			}
-			awaitTicks("chain survives exception", load, before + 2);
-			Assertions.assertEquals(before, load.failedAt.get());
+			tick(load);
+			Assertions.assertEquals(1, load.ticks.get());
+			load.throwOnce.set(true);
+			tick(load);
+			Assertions.assertEquals(1, load.failedAt.get());
+			tick(load);
+			tick(load);
+			Assertions.assertEquals(3, load.ticks.get());
 		} finally {
-			load.stop();
+			stopAndDrain(load);
 		}
 	}
 
@@ -139,13 +154,14 @@ public class TestLoadBaseChainResilience {
 		field.set(load.config, 0); // 绕过setter，模拟校验前遗留的非法配置
 		load.start(1);
 		try {
-			awaitTicks("zero maxOnlineNew no divide-by-zero", load, 2);
+			tick(load);
+			tick(load);
 			synchronized (load) {
 				// 首拍 1 / max(1, 0) + 1 = 2 秒；若除零后由 finally 兜底 1 秒，次拍仍会报告 1。
 				Assertions.assertEquals(List.of(1, 0), load.loginRates.stream().limit(2).toList());
 			}
 		} finally {
-			load.stop();
+			stopAndDrain(load);
 		}
 	}
 
@@ -165,22 +181,11 @@ public class TestLoadBaseChainResilience {
 		var load = new TestLoad(newApp("LoadBaseChain3"));
 		load.start(1);
 		try {
-			awaitTicks("first tick", load, 1);
+			tick(load);
+			Assertions.assertEquals(1, load.ticks.get());
 		} finally {
-			load.stop();
+			stopAndDrain(load);
 		}
-		// stop 让已经安排的最后一拍自然退出。等待该任务，避免在一次违规重排后才采基线。
-		var timer = LoadBase.class.getDeclaredField("timerTask");
-		timer.setAccessible(true);
-		java.util.concurrent.Future<?> pending;
-		int ticksAtStop;
-		synchronized (load) {
-			ticksAtStop = load.ticks.get();
-			pending = (java.util.concurrent.Future<?>)timer.get(load);
-		}
-		pending.get(4, TimeUnit.SECONDS);
-		Assertions.assertEquals(ticksAtStop, load.ticks.get());
-		Assertions.assertSame(pending, timer.get(load), "stop must prevent scheduling a successor");
 	}
 
 	/** 孪生：ThreadPoolMonitor提交失败（池已关闭）留下error痕迹（曾零日志静默断链）。 */

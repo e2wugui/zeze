@@ -47,14 +47,14 @@ public class TestSemaphoreCompensateGuard {
 		final ConcurrentLinkedQueue<Release> releases = new ConcurrentLinkedQueue<>();
 		final CompletableFuture<SemaphoreTryAcquire> delayed = new CompletableFuture<>();
 
-		ScriptedSemaphoreServer(String name) {
+		ScriptedSemaphoreServer(String name, Service client) {
 			super(name);
 			var acquireCount = new AtomicInteger();
 			AddFactoryHandle(SemaphoreTryAcquire.TypeId_, new ProtocolFactoryHandle<>(SemaphoreTryAcquire::new, r -> {
 				if (acquireCount.incrementAndGet() == 1)
 					r.SendResultCode(0);
 				else
-					delayed.complete(r);
+					Zeze.Net.RpcExpiry.expire(client, r, delayed);
 				return 0L;
 			}, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(SemaphoreRelease.TypeId_, new ProtocolFactoryHandle<>(SemaphoreRelease::new, r -> {
@@ -92,9 +92,9 @@ public class TestSemaphoreCompensateGuard {
 	@Test
 	public void testHeldPermitsNotReleasedByCompensation() throws Exception {
 		Task.tryInitThreadPool();
-		var server = new ScriptedSemaphoreServer("SemGuardSrvA"); // 迟到应答=未发放
-		int port = listenPort(server);
 		var client = new Service("SemGuardCliA");
+		var server = new ScriptedSemaphoreServer("SemGuardSrvA", client);
+		int port = listenPort(server);
 		try {
 			client.newClientSocket("127.0.0.1", port, null, null);
 			await("client connected", 10_000, () -> client.GetSocket() != null);
@@ -128,9 +128,9 @@ public class TestSemaphoreCompensateGuard {
 	@Test
 	public void testZeroHoldStillCompensatesAfterRelease() throws Exception {
 		Task.tryInitThreadPool();
-		var server = new ScriptedSemaphoreServer("SemGuardSrvB"); // 迟到应答=已发放
-		int port = listenPort(server);
 		var client = new Service("SemGuardCliB");
+		var server = new ScriptedSemaphoreServer("SemGuardSrvB", client);
+		int port = listenPort(server);
 		try {
 			client.newClientSocket("127.0.0.1", port, null, null);
 			await("client connected", 10_000, () -> client.GetSocket() != null);

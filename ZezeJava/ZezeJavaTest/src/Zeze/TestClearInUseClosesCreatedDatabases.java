@@ -103,7 +103,14 @@ public class TestClearInUseClosesCreatedDatabases {
 		var first = configs.next();
 		var holder = new DatabaseRocksDb(app, configs.next());
 		try {
-			assertThrows(RocksDBException.class, () -> target.clearInUseAndIAmSureAppStopped(app));
+			// 真实第二库锁冲突。用中断结束生产退避，清除标志后再验证第一库可重开。
+			Thread.currentThread().interrupt();
+			try {
+				assertThrows(RocksDBException.class, () -> target.clearInUseAndIAmSureAppStopped(app));
+				assertTrue(Thread.currentThread().isInterrupted(), "open retry must restore the interrupt flag");
+			} finally {
+				Thread.interrupted();
+			}
 			assertTrue(Files.exists(Path.of(first.getDatabaseUrl(), "CURRENT")), "失败前必须已打开第一库");
 			new DatabaseRocksDb(app, first).close();
 		} finally {

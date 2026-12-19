@@ -64,6 +64,7 @@ public class TestPrepareCancelReleasesTransactionLock {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var agent = new Dbh2Agent(raftConfig);
 		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
 			var meta = new BBucketMeta.Data();
 			meta.setDatabaseName("database");
 			meta.setTableName("table1");

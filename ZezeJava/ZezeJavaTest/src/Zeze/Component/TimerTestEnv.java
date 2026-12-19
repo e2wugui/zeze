@@ -5,8 +5,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
-import java.util.concurrent.RunnableScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
@@ -54,16 +52,13 @@ final class TimerTestEnv implements AutoCloseable {
 		}
 	}
 
-	// 执行调度器中实际登记的单次任务，保留原执行器、取消状态和失败传播。
+	// 远期 cron 避免自然触发与手动出队竞争。仍走生产 cron 注册和派发。
+	static CronTimerSpec pendingCron() {
+		return TimerSpec.ofCron("0 0 0 1 " + java.time.LocalDate.now().plusMonths(2).getMonthValue() + " ?");
+	}
+
 	static void firePending(Future<?> scheduled) throws Exception {
-		RunnableScheduledFuture<?> task = Assertions.assertInstanceOf(RunnableScheduledFuture.class, scheduled);
-		Assertions.assertFalse(task.isPeriodic());
-		var pool = Assertions.assertInstanceOf(ScheduledThreadPoolExecutor.class, Task.getScheduledThreadPool());
-		Assertions.assertTrue(pool.remove(task), "replacement must be queued on the scheduler");
-		// 无 oneByOneKey 的单次触发在提交时会取消自身，等待外层执行结束后再读取未取消任务的异常。
-		pool.submit(task).get(5, TimeUnit.SECONDS);
-		if (!task.isCancelled())
-			task.get(5, TimeUnit.SECONDS);
+		harness.ScheduledActions.firePending(scheduled);
 	}
 
 	/** Holds the public one-by-one queue until a scheduled fire has been dispatched into it. */

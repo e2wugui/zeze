@@ -91,13 +91,15 @@ public class TestTimerFailedFireNamedReplacement {
 			var timerId = TIMER_ID;
 			var queueKey = "failed-fire-replacement-" + conf.getServerId();
 			TimerSpec original = cron
-					? TimerSpec.ofCron("* * * * * ?").times(1).oneByOneKey(queueKey)
+					? TimerTestEnv.pendingCron().times(1).oneByOneKey(queueKey)
 					: TimerSpec.ofDelay(0).times(1).oneByOneKey(queueKey);
 			transaction(app, () -> {
 				// Registration verifies that the default constructor exists without instantiating it.
 				Assertions.assertTrue(timer.scheduleNamed(timerId, original, BrokenHandle.class));
 				return 0L;
 			});
+			if (cron)
+				TimerTestEnv.firePending(timer.timerFutures.get(timerId));
 			Assertions.assertTrue(timer.cleanupEntered.await(5, TimeUnit.SECONDS),
 					"failed fire must reach its separate cleanup transaction");
 

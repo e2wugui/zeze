@@ -27,14 +27,12 @@ import Zeze.Util.TimeCounter;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.Isolated;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Real TCP/handshake/reconnect; the fake SM supplies only a local subscription snapshot. */
+/** Each case owns its ephemeral TCP listener, connector and fake SM subscription. The app never starts a DB. */
 @Fast
-@Isolated
 public class TestProviderDirectReconnectOwnership {
 	@Test
 	void configuredPrefixRoutesHandshakeAndLaterDiscovery() throws Exception {

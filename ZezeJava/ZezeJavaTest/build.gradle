@@ -1,5 +1,33 @@
 apply from: '../ZezeJava/build.gradle'
 
+// Fast 框架子进程只用 Memory/RocksDB 和框架网络协议。沿用 test 的依赖版本与
+// runtime 变体，由 Gradle 解析传递依赖，不按 jar 文件名过滤 worker 类路径。
+def workerRuntime = configurations.testRuntimeClasspath
+def forkRuntime = configurations.resolvable('forkRuntime') {
+    shouldResolveConsistentlyWith(workerRuntime)
+    attributes {
+        workerRuntime.attributes.keySet().each { key ->
+            attribute(key, workerRuntime.attributes.getAttribute(key))
+        }
+    }
+}
+configurations {
+    forkLibraries {
+        canBeResolved = false
+        canBeConsumed = false
+    }
+}
+forkRuntime.configure { extendsFrom configurations.forkLibraries }
+
+dependencies {
+    forkLibraries project(':ZezeJava')
+    forkLibraries 'org.junit.jupiter:junit-jupiter-engine'
+    forkLibraries 'org.junit.platform:junit-platform-launcher'
+    forkLibraries 'org.apache.logging.log4j:log4j-slf4j2-impl'
+    forkLibraries 'com.alibaba.fastjson2:fastjson2'
+    forkLibraries 'com.github.luben:zstd-jni'
+}
+
 dependencies {
     implementation project(":ZezeJava")
     implementation project(":ZezexJava:client")
@@ -140,11 +168,20 @@ def prepareTestRuntime = tasks.register('prepareTestRuntime', Copy) {
 // 迁至 projects/ZokerManager 自有构建；Zeze.MQ 模块整体删除 2026-10-16）被排除——它们由
 // extraTest 按需执行，不进默认链（test.bat 亦不含）。
 tasks.named('test', Test) {
+    def forkClasspath = sourceSets.test.output + files(forkRuntime)
+    inputs.files(forkClasspath).withNormalizer(ClasspathNormalizer)
+    doFirst {
+        systemProperty 'zeze.test.forkClasspath', forkClasspath.asPath
+    }
     useJUnitPlatform {
         includeTags 'fast'
         excludeTags 'extra'
     }
     jvmArgs '-ea'
+    // 限制 Fast worker 的 JIT 线程竞争，保留计算密集型测试所需的分层编译。
+    def vm = providers.systemProperty('java.vm.name').get()
+    if (vm.contains('HotSpot') || (vm.contains('OpenJDK') && vm.contains('Server VM')))
+        jvmArgs '-XX:CICompilerCount=2'
     // @Fast 自包含测试不需要 SM/Global 环境，关闭 TestEnvLauncherListener 的进程内启动
     systemProperty 'zeze.test.env', 'off'
     // 类级并行（方法保持同线程），墙钟 ~24s→~10s。仅限 test 任务：

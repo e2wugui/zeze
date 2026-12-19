@@ -98,7 +98,7 @@ public class TestServiceReplay {
 			agent.response.complete(List.of());
 			agent.failSubscribe = false;
 			// 无重连入口参与，由真实定时器重放；在测试线程核对入参，避免断言被重试链捕获。
-			retry.get(10, TimeUnit.SECONDS);
+			harness.ScheduledActions.firePending(retry, 5);
 			assertEquals(List.of("register", "subscribe", "register", "subscribe"), agent.calls);
 			assertEquals(List.of("service", "service"), agent.subscribedNames);
 			assertNull(agent.retryTask());
@@ -120,7 +120,7 @@ public class TestServiceReplay {
 			assertNotNull(first);
 			agent.reconnect();
 			assertSame(first, agent.retryTask());
-			((Runnable)first).run(); // 直接执行真实延迟任务，验证失败可以登记下一次重试。
+			harness.ScheduledActions.firePending(first, 5); // 直接执行真实延迟任务，验证失败可以登记下一次重试。
 			var second = agent.retryTask();
 			assertNotNull(second);
 			assertNotSame(first, second);

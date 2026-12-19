@@ -50,16 +50,18 @@ public class TestSessionIdEpoch {
 	private static long firstInFreshJvm(Path dir) throws Exception {
 		Files.createDirectory(dir);
 		var executable = Path.of(System.getProperty("java.home"), "bin", java.io.File.separatorChar == '\\' ? "java.exe" : "java");
-		var cp = ForkedJvmExtension.classpath(TestSessionIdEpoch.class).replace("\\", "\\\\").replace("\"", "\\\"");
-		Files.writeString(dir.resolve("java.args"), "-DZezeCounter=null -Dzeze.test.env=off -cp \"" + cp
-						+ "\" " + TestSessionIdEpoch.class.getName(),
+		var args = harness.proc.Procs.shortLivedJavaArgs("-DZezeCounter=null", "-Dzeze.test.env=off", "-cp",
+				ForkedJvmExtension.frameworkClasspath(TestSessionIdEpoch.class), TestSessionIdEpoch.class.getName());
+		Files.write(dir.resolve("java.args"), args.stream().map(s -> '"' + s.replace("\\", "\\\\").replace("\"", "\\\"") + '"').toList(),
 				java.nio.charset.Charset.forName(System.getProperty("native.encoding", "UTF-8")));
 		var output = dir.resolve("probe.log");
 		var child = new ProcessBuilder(executable.toString(), "@java.args").directory(dir.toFile())
 				.redirectErrorStream(true).redirectOutput(output.toFile()).start();
 		try {
 			Assertions.assertTrue(child.waitFor(15, TimeUnit.SECONDS), "session ID probe timeout");
-			Assertions.assertEquals(0, child.exitValue(), new String(Files.readAllBytes(output)));
+			var transcript = Files.readString(output);
+			ForkedJvmExtension.checkLinkage(transcript);
+			Assertions.assertEquals(0, child.exitValue(), transcript);
 			return Long.parseLong(Files.readString(dir.resolve("first.id")));
 		} finally {
 			if (child.isAlive())

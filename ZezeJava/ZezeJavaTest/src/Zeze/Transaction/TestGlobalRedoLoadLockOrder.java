@@ -140,9 +140,15 @@ public class TestGlobalRedoLoadLockOrder {
 				while (gate.getCount() > 0)
 					gate.countDown();
 			}
-			for (var worker : workers) {
-				if (!worker.isDone())
-					worker.cancel(true);
+			// 断言中途失败也先放行并等待实际退出。cancel(true) 本身不能证明事务已经结束。
+			try {
+				Assertions.assertAll(workers.stream().map(worker ->
+						(org.junit.jupiter.api.function.Executable)() -> worker.get(10, TimeUnit.SECONDS)));
+			} finally {
+				for (var worker : workers) {
+					if (!worker.isDone())
+						worker.cancel(true);
+				}
 			}
 		}
 	}

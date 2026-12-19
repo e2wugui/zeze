@@ -6,6 +6,7 @@ import static Zeze.Services.SmPendingLogScenario.*;
 import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
+import Zeze.Net.AsyncSocket;
 import Zeze.Net.Service;
 import Zeze.Raft.GetLeader;
 import Zeze.Raft.Raft;
@@ -56,18 +57,23 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 
 				// 删除超时后才启动探活，排除 appendLog 持锁时积累的超时。独立连接共享同一未决日志。
 				var server = cluster.leaderServer();
-				startKeepAlive(server, pending.leader, failureName);
-				startKeepAlive(server, pending.leader, timeoutName);
+				failure.keepAliveSender = startKeepAlive(server, pending.leader, failureName);
+				timeout.keepAliveSender = startKeepAlive(server, pending.leader, timeoutName);
 				for (var probe : java.util.List.of(failure, timeout)) {
 					Assertions.assertTrue(probe.answered.await(5, TimeUnit.SECONDS), "必须先成功回复探活");
 					Assertions.assertFalse(requireNonNull(probe.socket).isClosed(), "成功探活应保持连接");
 				}
-				timeout.answerKeepAlive = false;
 				failure.keepAliveResultCode = Procedure.LogicError;
 				await(() -> failure.failed.getCount() == 0 && requireNonNull(failure.socket).isClosed(),
 						12_000, "未决日志期间KeepAlive失败仍应关闭连接");
+				Assertions.assertFalse(requireNonNull(timeout.socket).isClosed());
+				Assertions.assertFalse(requireNonNull(timeout.keepAliveSender).isClosed());
+				timeout.answerKeepAlive = false;
 				await(() -> timeout.ignored.getCount() == 0 && requireNonNull(timeout.socket).isClosed(),
 						12_000, "未决日志期间KeepAlive超时仍应关闭连接");
+				// 若某个回调误关两条连接，另一条在途 RPC 会被 dispose 成 ErrorSendFail。
+				assertProbeResult(failure, false, Procedure.LogicError);
+				assertProbeResult(timeout, true, Procedure.Timeout);
 				pending.assertPending();
 
 				// 先验证业务门禁，再操作连接，避免用断网掩盖一次错误放行。
@@ -93,7 +99,15 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 		}
 	}
 
-	private static void startKeepAlive(ServiceManagerWithRaft server, Raft raft, String sessionName) throws Exception {
+	private static void assertProbeResult(SmRaftTestCluster.Peer peer, boolean timedOut, long code) {
+		var sender = requireNonNull(peer.keepAliveSender);
+		Assertions.assertTrue(sender.isClosed());
+		Assertions.assertTrue(peer.faultProbes.stream().anyMatch(request -> request.getSender() == sender
+				&& request.isTimeout() == timedOut && request.getResultCode() == code),
+				() -> "未观察到对应探活回调，期望 timeout=" + timedOut + ", code=" + code);
+	}
+
+	private static AsyncSocket startKeepAlive(ServiceManagerWithRaft server, Raft raft, String sessionName) throws Exception {
 		var rocks = (Rocks)raft.getStateMachine();
 		var table = requireNonNull(rocks.<String, BSession>getTableTemplate("tSession")).openTable();
 		var sessionId = new long[1];
@@ -113,6 +127,7 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 			var previous = (ServiceManagerWithRaft.Session)socket.getUserState();
 			previous.cancelKeepAlive();
 			socket.setUserState(server.new Session(sessionName, sessionId[0]));
+			return socket;
 		} finally {
 			conf.keepAlivePeriod = period;
 			server.unlock();

@@ -78,7 +78,14 @@ public class TestCreateDatabaseClosesOnFailure {
 		var holder = new DatabaseRocksDb(app, configs.next());
 		try {
 			var map = new HashMap<String, Database>();
-			assertThrows(RocksDBException.class, () -> target.createDatabase(app, map));
+			// 真实第二库锁冲突。用中断结束生产退避，清除标志后再验证第一库可重开。
+			Thread.currentThread().interrupt();
+			try {
+				assertThrows(RocksDBException.class, () -> target.createDatabase(app, map));
+				assertTrue(Thread.currentThread().isInterrupted(), "open retry must restore the interrupt flag");
+			} finally {
+				Thread.interrupted();
+			}
 			assertTrue(java.nio.file.Files.exists(Path.of(first.getDatabaseUrl(), "CURRENT")), "失败前必须已打开第一库");
 			new DatabaseRocksDb(app, first).close();
 		} finally {

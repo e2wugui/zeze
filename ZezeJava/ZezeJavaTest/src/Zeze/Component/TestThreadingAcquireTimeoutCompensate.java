@@ -19,7 +19,7 @@ import Zeze.Services.ServiceManagerServer;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
-import Zeze.Util.TaskSpec;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -34,16 +34,18 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestThreadingAcquireTimeoutCompensate {
 
-	/** 模拟"应答迟到"的服务端：acquire/enter立即成功但延迟8秒才应答（客户端rpc超时≥5秒，
-	 * 必迟到）；release/exit记录后立即幂等应答0。 */
+	/** 对端收到请求后触发真实超时回调，等客户端返回后才送出成功应答。 */
 	private static final class DelayedGrantServer extends Service {
 		final ConcurrentLinkedQueue<Object[]> releasedNames = new ConcurrentLinkedQueue<>(); // [name, permits]
 		final ConcurrentLinkedQueue<Object[]> exitedNames = new ConcurrentLinkedQueue<>(); // [name, operateType]
 
-		DelayedGrantServer() {
+		final CompletableFuture<SemaphoreTryAcquire> acquire = new CompletableFuture<>();
+		final CompletableFuture<ReadWriteLockOperate> enter = new CompletableFuture<>();
+
+		DelayedGrantServer(Service client) {
 			super("TestVb1DelaySrv");
 			AddFactoryHandle(SemaphoreTryAcquire.TypeId_, new ProtocolFactoryHandle<>(SemaphoreTryAcquire::new, r -> {
-				TaskSpec.ofAction(() -> r.SendResultCode(0)).scheduleNow(8000); // 发放但迟到
+				Zeze.Net.RpcExpiry.expire(client, r, acquire);
 				return 0L;
 			}, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(SemaphoreRelease.TypeId_, new ProtocolFactoryHandle<>(SemaphoreRelease::new, r -> {
@@ -54,7 +56,7 @@ public class TestThreadingAcquireTimeoutCompensate {
 			AddFactoryHandle(ReadWriteLockOperate.TypeId_, new ProtocolFactoryHandle<>(ReadWriteLockOperate::new, r -> {
 				var type = r.Argument.getOperateType();
 				if (type == Threading.eEnterRead || type == Threading.eEnterWrite)
-					TaskSpec.ofAction(() -> r.SendResultCode(0)).scheduleNow(8000); // enter成功但迟到
+					Zeze.Net.RpcExpiry.expire(client, r, enter);
 				else {
 					exitedNames.add(new Object[]{r.Argument.getLockName().getName(), type});
 					r.SendResultCode(0); // 对齐ThreadingServer：无条目幂等应答0
@@ -89,9 +91,9 @@ public class TestThreadingAcquireTimeoutCompensate {
 	@Test
 	public void testSemaphoreTryAcquireTimeoutSendsCompensatingRelease() throws Exception {
 		Task.tryInitThreadPool();
-		var server = new DelayedGrantServer();
-		int port = listenPort(server);
 		var client = new Service("TestVb1DelayCli1");
+		var server = new DelayedGrantServer(client);
+		int port = listenPort(server);
 		try {
 			client.newClientSocket("127.0.0.1", port, null, null);
 			await("client connected", 10_000, () -> client.GetSocket() != null);
@@ -100,7 +102,8 @@ public class TestThreadingAcquireTimeoutCompensate {
 			threading.RegisterProtocols(client);
 			var semaphore = threading.openSemaphore("vb1.timeout.semaphore");
 			try {
-				boolean acquired = semaphore.tryAcquire(2, 0); // 客户端5秒rpc超时；服务端8秒后才应答"已发放"
+				boolean acquired = semaphore.tryAcquire(2, 0);
+				Assertions.assertTrue(server.acquire.get(5, TimeUnit.SECONDS).trySendResultCode(0));
 				Assertions.assertFalse(acquired, "客户端rpc超时必须按未获取处理");
 
 				await("compensating release", 5_000, () -> !server.releasedNames.isEmpty());
@@ -122,9 +125,9 @@ public class TestThreadingAcquireTimeoutCompensate {
 	@Test
 	public void testRwLockEnterTimeoutSendsCompensatingExit() throws Exception {
 		Task.tryInitThreadPool();
-		var server = new DelayedGrantServer();
-		int port = listenPort(server);
 		var client = new Service("TestVb1DelayCli2");
+		var server = new DelayedGrantServer(client);
+		int port = listenPort(server);
 		try {
 			client.newClientSocket("127.0.0.1", port, null, null);
 			await("client connected", 10_000, () -> client.GetSocket() != null);
@@ -133,7 +136,8 @@ public class TestThreadingAcquireTimeoutCompensate {
 			threading.RegisterProtocols(client);
 			var rwlock = threading.openReadWriteLock("vb1.timeout.rwlock");
 			try {
-				boolean entered = rwlock.tryEnterWrite(0); // 客户端5秒rpc超时；服务端8秒后才应答"已进入"
+				boolean entered = rwlock.tryEnterWrite(0);
+				Assertions.assertTrue(server.enter.get(5, TimeUnit.SECONDS).trySendResultCode(0));
 				Assertions.assertFalse(entered, "客户端rpc超时必须按未进入处理");
 
 				await("compensating exit", 5_000, () -> !server.exitedNames.isEmpty());

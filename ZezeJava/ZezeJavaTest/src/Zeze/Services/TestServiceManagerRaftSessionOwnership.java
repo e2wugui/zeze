@@ -117,7 +117,7 @@ public class TestServiceManagerRaftSessionOwnership {
 	}
 
 	private static void awaitSession(SmRaftTestCluster cluster, String valid, boolean expected) throws Exception {
-		var progress = new RaftClusterWait.CommitNotice();
+		var progress = new Zeze.Raft.CommitNotice();
 		SmPendingLogScenario.await(() -> {
 			cluster.nodes().forEach(progress::send);
 			return sessionRowsMatch(cluster, valid, expected);

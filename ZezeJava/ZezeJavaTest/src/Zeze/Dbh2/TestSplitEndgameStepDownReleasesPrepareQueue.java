@@ -135,6 +135,7 @@ public class TestSplitEndgameStepDownReleasesPrepareQueue {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var agent = new Dbh2Agent(raftConfig);
 		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
 			agent.setBucketMeta(defaultMeta());
 			var leaderA = RaftBucketTopologySupport.waitLeader(nodes);
 
@@ -263,6 +264,7 @@ public class TestSplitEndgameStepDownReleasesPrepareQueue {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var agent = new Dbh2Agent(raftConfig);
 		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
 			agent.setBucketMeta(defaultMeta());
 			var leader = RaftBucketTopologySupport.waitLeader(nodes);
 			var server = (Dbh2.Dbh2RaftServer)leader.getRaft().getServer();

@@ -51,6 +51,17 @@ final class RaftBucketTopologySupport {
 		database.close();
 	}
 
+	// 仅用于新建空桶的业务测试。避免首个请求在选举前发出后，等待 Agent 的下一轮重发。
+	static void awaitFreshLeader(java.util.List<Dbh2> nodes) throws InterruptedException {
+		var group = nodes.stream().map(Dbh2::getRaft).toList();
+		Zeze.Raft.InitialElection.afterRaftHandshake(group);
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+		while (group.stream().noneMatch(Zeze.Raft.Raft::isReadyLeader)) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "no ready leader in new bucket");
+			Thread.sleep(20);
+		}
+	}
+
 	// PrepareBatch是leader-only的RaftRpc：取leader节点用于检查其内存事务表。
 	static Zeze.Dbh2.Dbh2 waitLeader(ArrayList<Zeze.Dbh2.Dbh2> nodes) throws InterruptedException {
 		for (int i = 0; i < 300; ++i) { // 选举最多等15s

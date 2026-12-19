@@ -1,15 +1,12 @@
 package Zeze.Component;
 
-import java.io.File;
-import java.net.URLClassLoader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
-import harness.proc.Procs;
 import java.util.concurrent.TimeUnit;
-import Zeze.Application;
+import harness.ForkedJvmExtension;
+import harness.proc.Procs;
 import org.jspecify.annotations.Nullable;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,25 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 子进程独占临时工作目录、缓存和内存库；父JUnit进程不拦截或替换生产退出动作。 */
 final class TakeoverTestProcess {
-	private static String childClasspath(Class<?> main) throws Exception {
-		// Gradle 9的java.class.path可能只有worker引导jar，依赖还在URLClassLoader中。
-		var entries = new LinkedHashSet<Path>();
-		for (var loader = main.getClassLoader(); loader != null; loader = loader.getParent()) {
-			if (loader instanceof URLClassLoader urls) {
-				for (var url : urls.getURLs()) {
-					if (url.getProtocol().equals("file"))
-						entries.add(Path.of(url.toURI()).toAbsolutePath().normalize());
-				}
-			}
-		}
-		for (var entry : System.getProperty("java.class.path").split(java.util.regex.Pattern.quote(File.pathSeparator)))
-			entries.add(Path.of(entry).toAbsolutePath().normalize());
-		for (var type : new Class<?>[]{main, Application.class})
-			entries.add(Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI())
-					.toAbsolutePath().normalize());
-		return String.join(File.pathSeparator, entries.stream().map(Path::toString).toList());
-	}
-
 	private static String quoteArgument(String argument) {
 		return '"' + argument.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
 	}
@@ -48,7 +26,7 @@ final class TakeoverTestProcess {
 	static void run(Path dir, Class<?> main, String scenario, @Nullable String fatalReason, int seconds) throws Exception {
 		assertEquals(21, Runtime.version().feature(), "Takeover进程测试需要JDK 21");
 		var arguments = Procs.shortLivedJavaArgs("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
-				"-cp", childClasspath(main), main.getName(), scenario);
+				"-cp", ForkedJvmExtension.frameworkClasspath(main), main.getName(), scenario);
 		var argumentFile = dir.resolve("java.args");
 		// Windows启动器按native.encoding读取argfile；classpath长于命令行上限时也可运行。
 		Files.write(argumentFile, arguments.stream().map(TakeoverTestProcess::quoteArgument).toList(),
@@ -63,6 +41,7 @@ final class TakeoverTestProcess {
 			if (!completed)
 				stopOwnChild(child);
 			var transcript = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
+			ForkedJvmExtension.checkLinkage(transcript);
 			assertTrue(transcript.contains("READY " + scenario), "子JVM未完成场景准备：\n" + transcript);
 			assertTrue(completed, "子JVM未按时退出：\n" + transcript);
 			assertFalse(transcript.contains("UNEXPECTED_RETURN"), "致命分支返回后继续执行了代码：\n" + transcript);

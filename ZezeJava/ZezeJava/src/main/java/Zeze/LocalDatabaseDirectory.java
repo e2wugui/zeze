@@ -36,7 +36,7 @@ final class LocalDatabaseDirectory {
 		var owner = ownerFile(directory);
 		if (Files.exists(owner, LinkOption.NOFOLLOW_LINKS)) {
 			requireOwner(directory, owner);
-			deleteContents(directory, owner, true);
+			deleteContents(directory, owner, true, System.nanoTime() + DELETE_RETRY_NANOS);
 			return;
 		}
 		try (var entries = Files.newDirectoryStream(directory)) {
@@ -49,7 +49,7 @@ final class LocalDatabaseDirectory {
 	static void deleteOwned(Path directory) throws IOException, InterruptedException {
 		var owner = ownerFile(directory);
 		requireOwner(directory, owner);
-		deleteContents(directory, owner, false);
+		deleteContents(directory, owner, false, System.nanoTime() + DELETE_RETRY_NANOS);
 	}
 
 	private static Path ownerFile(Path directory) throws IOException {
@@ -67,12 +67,16 @@ final class LocalDatabaseDirectory {
 
 	/** 不跟随符号链接或Windows目录联接；不存在视为已删除，遍历失败保留原始文件系统异常。 */
 	static void deleteDirectory(File directory) throws IOException, InterruptedException {
-		deleteContents(directory.toPath(), null, false);
+		deleteDirectory(directory, System.nanoTime() + DELETE_RETRY_NANOS);
 	}
 
-	private static void deleteContents(Path directory, @Nullable Path owner, boolean keepDirectory)
+	// 允许批量清理共用同一个单调时钟截止点。即使期限已过，仍尝试一次实际删除。
+	static void deleteDirectory(File directory, long deadline) throws IOException, InterruptedException {
+		deleteContents(directory.toPath(), null, false, deadline);
+	}
+
+	private static void deleteContents(Path directory, @Nullable Path owner, boolean keepDirectory, long deadline)
 			throws IOException, InterruptedException {
-		long deadline = System.nanoTime() + DELETE_RETRY_NANOS;
 		try {
 			Files.walkFileTree(directory, new SimpleFileVisitor<>() {
 				@Override

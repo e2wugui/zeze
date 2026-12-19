@@ -28,6 +28,7 @@ import Zeze.Net.Binary;
 import Zeze.Net.Connector;
 import Zeze.Net.Selectors;
 import Zeze.Raft.LeaderIs;
+import Zeze.Raft.Raft;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RocksRaft.Table;
 import Zeze.Services.GlobalCacheManagerConst;
@@ -56,10 +57,10 @@ import harness.ForkedJvm;
  * 2. 关闭两个follower（集群失去quorum，本实现无quorum主动退位，leader保持isLeader
  *    但appendLog永远等不到多数确认）；
  * 3. release(A, KEY)：过程成功返回，_final_commit_的appendLog按
- *    2*AppendEntriesTimeout+1000 超时抛RaftRetryException走回滚；
+ *    2*AppendEntriesTimeout+1000 等待回调，再等一次日志命运，超时抛RaftRetryException走回滚；
  * 4. 断言占位复位为Invalid（修复前永久停留StateRemoved）、记录与持有者被复原
  *    （回滚正确性的直接证据）；
- * 5. 再次release必须能完成而不是忙自旋（修复前第二个调用即在此冻结）。
+ * 5. 再次release必须能完成而不是忙自旋。由外层事务的过期任期触发第二次提交失败。
  */
 @Fast
 @Order(4)
@@ -283,6 +284,16 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 		return null;
 	}
 
+	private static long leaderLastIndex(Raft raft) {
+		raft.lock();
+		try {
+			Assertions.assertTrue(raft.isWorkingLeader());
+			return raft.getLogSequence().getLastIndex();
+		} finally {
+			raft.unlock();
+		}
+	}
+
 	@Test
 	@Timeout(180)
 	public void testCommitFailMustResetRemovedPending() throws Throwable {
@@ -310,9 +321,26 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 		final Method release = findReleaseMethod();
 		Assertions.assertNotNull(release, "release(CacheHolder,Binary)方法必须存在");
 		release.setAccessible(true);
-		// 第二次调用还要能结束，不能因第一次遗留 StateRemoved 永久自旋。
+		var rocks = requireNonNull(gcm).getRocks();
+		var raft = requireNonNull(rocks.getRaft());
+		var log = raft.getLogSequence();
+		long startIndex = leaderLastIndex(raft);
+		// 第二次仍执行同一 release，但由顶层事务控制最终提交。保留第一次真实的无多数派
+		// 超时，第二次用冻结的旧任期在 append 锁内拒绝写入，验证回滚动作跨 savepoint 传递。
 		for (int attempt = 1; attempt <= 2; attempt++) {
-			var result = new FutureTask<Long>(() -> (long)release.invoke(gcm, holderA, KEY));
+			boolean retry = attempt == 2;
+			var result = new FutureTask<Long>(() -> {
+				if (!retry)
+					return (long)release.invoke(gcm, holderA, KEY);
+				var outer = rocks.newProcedure(() -> {
+					Assertions.assertEquals(0L, (long)release.invoke(gcm, holderA, KEY));
+					Assertions.assertNull(requireNonNull(globalStates).get(KEY), "嵌套释放应已暂删记录");
+					return 0L;
+				});
+				Assertions.assertTrue(log.getTerm() > 0);
+				outer.setExpectedTerm(log.getTerm() - 1);
+				return outer.call();
+			});
 			var worker = new Thread(result, "GcmRelease-" + attempt);
 			worker.setDaemon(true);
 			worker.start();
@@ -324,6 +352,7 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 				worker.join(5_000);
 				Assertions.assertFalse(worker.isAlive(), "release worker must stop");
 			}
+			Assertions.assertEquals(startIndex + 1, leaderLastIndex(raft), "只有首次超时释放实际追加日志");
 			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY),
 					"回滚后占位必须复位，轮次=" + attempt);
 			Assertions.assertEquals(SERVER_ID_A, modifyOf(KEY), "回滚后持有者必须复原，轮次=" + attempt);

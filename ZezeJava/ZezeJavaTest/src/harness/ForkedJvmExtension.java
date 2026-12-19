@@ -104,6 +104,20 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 		}
 	}
 
+	/** Gradle Fast 提供框架子进程依赖图，其他任务及 IDE 沿用启动器类路径。 */
+	public static String frameworkClasspath(Class<?> testClass) throws Exception {
+		var cp = System.getProperty("zeze.test.forkClasspath");
+		return cp != null ? cp : classpath(testClass);
+	}
+
+	/** 生产回调可能捕获并记录 Throwable，不能把链接错误当作预期的业务失败或致命退出。 */
+	public static void checkLinkage(String transcript) {
+		assertFalse(transcript.contains("java.lang.NoClassDefFoundError")
+				|| transcript.contains("java.lang.NoSuchMethodError")
+				|| transcript.contains("java.lang.NoSuchFieldError")
+				|| transcript.contains("java.lang.UnsatisfiedLinkError"), () -> "子进程依赖加载失败\n" + transcript);
+	}
+
 	public static String classpath(Class<?> testClass) throws Exception {
 		var entries = new LinkedHashSet<Path>();
 		// Gradle 9的java.class.path可能只有worker引导jar，依赖还在URLClassLoader中。
@@ -132,7 +146,7 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 		var id = testClass.getName() + '#' + method;
 		boolean windows = System.getProperty("os.name").startsWith("Windows");
 		var arguments = harness.proc.Procs.shortLivedJavaArgs("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
-				"-Djava.io.tmpdir=" + dir.resolve("tmp"), "-cp", classpath(testClass),
+				"-Djava.io.tmpdir=" + dir.resolve("tmp"), "-cp", frameworkClasspath(testClass),
 				ForkedJvmExtension.class.getName(), testClass.getName(), method);
 		int maxHeapMb = testClass.getAnnotation(ForkedJvm.class).maxHeapMb();
 		if (maxHeapMb > 0)
@@ -155,6 +169,7 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 					: "[前文省略，完整日志见文件]\n" + transcript.substring(transcript.length() - 12_000);
 			var details = id + "，日志：" + log + "\n" + tail;
 			assertTrue(completed, "子JVM执行超时：" + details);
+			checkLinkage(transcript);
 			assertTrue(transcript.contains("READY " + id), "未进入目标测试：" + details);
 			assertFalse(transcript.contains("UNEXPECTED_RETURN"), "致命调用返回后仍在执行：" + details);
 			assertEquals(halt == null ? 0 : (windows ? -1 : 255), child.exitValue(), "退出码不符：" + details);

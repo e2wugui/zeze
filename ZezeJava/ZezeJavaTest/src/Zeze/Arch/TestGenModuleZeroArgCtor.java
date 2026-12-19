@@ -5,11 +5,9 @@ import org.jspecify.annotations.Nullable;
 import java.util.Map;
 
 import Zeze.AppBase;
-import Zeze.Arch.Gen.GenModule;
+import Zeze.Arch.Gen.GeneratedCodecSupport;
 import Zeze.IModule;
-import Zeze.Util.InMemoryJavaCompiler;
 import harness.Fast;
-import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -20,10 +18,9 @@ import org.junit.jupiter.api.Test;
  * 文案误导指向 redirect 配置）；A1 三案例实证双标准：同形态加 redirect 方法能启动
  * （genModuleCode 为 0 参基类生成桥接构造器）、删光反而崩溃。
  * <p>
- * GenModule.instance 是 JVM 级静态（编译器/装载器），@Isolated 独占运行。
+ * 编译器、生成器缓存和模块装载器均为本例独有。
  */
 @Fast
-@Isolated
 public class TestGenModuleZeroArgCtor {
 
 	private static final String MODULE_CLASS = "archzerocrg.ModuleZero";
@@ -52,8 +49,7 @@ public class TestGenModuleZeroArgCtor {
 
 	@Test
 	public void testZeroArgCtorModuleInstantiable() throws Exception {
-		var compiler = new InMemoryJavaCompiler();
-		compiler.useOptions("-cp", System.getProperty("java.class.path"));
+		var compiler = GeneratedCodecSupport.newCompiler();
 		var bytes = compiler.compileAllToByteCode(Map.of(MODULE_CLASS, MODULE_SRC)).get(MODULE_CLASS);
 		Assertions.assertNotNull(bytes);
 
@@ -78,7 +74,7 @@ public class TestGenModuleZeroArgCtor {
 		};
 
 		// 无redirect方法的模块：createRedirectModules承诺"直接用原始模块类实例化"。
-		var modules = GenModule.instance.createRedirectModules(appBase, new Class<?>[]{moduleClass});
+		var modules = GeneratedCodecSupport.newGenerator().createRedirectModules(appBase, new Class<?>[]{moduleClass});
 		Assertions.assertEquals(1, modules.length);
 		Assertions.assertNotNull(modules[0], "仅0参构造器的模块必须可实例化（arch-01）");
 		Assertions.assertSame(moduleClass, modules[0].getClass(), "must instantiate the supplied class");

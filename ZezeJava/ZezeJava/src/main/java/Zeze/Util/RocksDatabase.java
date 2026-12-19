@@ -255,16 +255,7 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 					}
 				}
 				cfhs.clear();
-				logger.warn("RocksDB.open failed: '{}'", path, e);
-				if (++i >= 10)
-					throw e;
-				try {
-					//noinspection BusyWait
-					Thread.sleep(1000);
-				} catch (InterruptedException ignored) {
-					Thread.currentThread().interrupt();
-					throw e;
-				}
+				awaitOpenRetry(path, ++i, e, Thread::sleep);
 			}
 		}
 	}
@@ -286,17 +277,27 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 			try {
 				return RocksDB.open(options, path);
 			} catch (RocksDBException e) {
-				logger.warn("RocksDB.open failed: '{}'", path, e);
-				if (++i >= 10)
-					throw e;
-				try {
-					//noinspection BusyWait
-					Thread.sleep(1000);
-				} catch (InterruptedException ignored) {
-					Thread.currentThread().interrupt();
-					throw e;
-				}
+				awaitOpenRetry(path, ++i, e, Thread::sleep);
 			}
+		}
+	}
+
+	@FunctionalInterface
+	interface Backoff {
+		void sleep(long millis) throws InterruptedException;
+	}
+
+	// 两种 open 入口共用次数、退避和中断语义，保留最后一次原生异常。
+	static void awaitOpenRetry(String path, int failures, RocksDBException cause, Backoff backoff)
+			throws RocksDBException {
+		logger.warn("RocksDB.open failed: '{}'", path, cause);
+		if (failures >= 10)
+			throw cause;
+		try {
+			backoff.sleep(1000);
+		} catch (InterruptedException ignored) {
+			Thread.currentThread().interrupt();
+			throw cause;
 		}
 	}
 

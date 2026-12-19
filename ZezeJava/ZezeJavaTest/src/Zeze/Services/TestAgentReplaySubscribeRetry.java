@@ -1,7 +1,6 @@
 package Zeze.Services;
 
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.nio.file.Path;
 
 import Zeze.Config;
@@ -71,7 +70,7 @@ public class TestAgentReplaySubscribeRetry {
 			connector.start();
 			agent.waitReady();
 			// 重连也会触发重放。独立等待原定时任务实际完成，再观察新注册的服务是否可见。
-			retry.get(10, TimeUnit.SECONDS);
+			harness.ScheduledActions.firePending(retry, 5);
 			var entry = new BServiceInfo("AgentReplay.Svc", "5969", 0, "127.0.0.1", 5969);
 			agent.registerService(entry);
 			var subscription = agent.getSubscribeStates().get(entry.getServiceName());

@@ -4,13 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.File;
 import java.lang.invoke.MethodHandles;
-import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import Zeze.Application;
@@ -19,6 +15,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Logs.LogLong;
 import harness.Fast;
+import harness.ForkedJvmExtension;
 import harness.FastServerIds;
 import harness.proc.Procs;
 import org.jspecify.annotations.Nullable;
@@ -29,21 +26,16 @@ import org.junit.jupiter.api.io.TempDir;
 public class TestListenerCollectionFailureAfterApply {
 	@Test
 	void assertionAfterApplyUsesFatalSave(@TempDir Path directory) throws Exception {
-		var classpath = new LinkedHashSet<String>();
-		for (var loader = getClass().getClassLoader(); loader != null; loader = loader.getParent()) {
-			if (loader instanceof URLClassLoader urls) {
-				for (var url : urls.getURLs())
-					classpath.add(Path.of(url.toURI()).toString());
-			}
-		}
-		classpath.addAll(List.of(System.getProperty("java.class.path").split(File.pathSeparator)));
 		var output = directory.resolve("listener-collection.log");
-		var child = new ProcessBuilder(Procs.JAVAW, "-ea", "-cp", String.join(File.pathSeparator, classpath),
-				Probe.class.getName(), Integer.toString(FastServerIds.takeoverPoolNext()))
+		var args = Procs.shortLivedJavaArgs("-ea", "-cp", ForkedJvmExtension.frameworkClasspath(Probe.class),
+				Probe.class.getName(), Integer.toString(FastServerIds.takeoverPoolNext()));
+		args.addFirst(Procs.JAVAW);
+		var child = new ProcessBuilder(args)
 				.redirectErrorStream(true).redirectOutput(output.toFile()).start();
 		try {
 			assertTrue(child.waitFor(45, TimeUnit.SECONDS), "fatal save did not terminate the process");
 			var log = Files.readString(output);
+			ForkedJvmExtension.checkLinkage(log);
 			assertTrue(log.contains("APPLIED_BEFORE_COLLECTION"), log);
 			assertTrue(log.indexOf("FATAL_SAVE_ENCODE") > log.indexOf("APPLIED_BEFORE_COLLECTION"), log);
 			assertFalse(log.contains("COMMIT_RETURNED"), log);

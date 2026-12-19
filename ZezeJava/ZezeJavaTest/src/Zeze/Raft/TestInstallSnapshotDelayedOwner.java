@@ -29,10 +29,10 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * 两个真实接收入口共享真实日志库，仅控制旧请求在准入与写块之间的调度。
- * 不启动 server，不绑定端口，不创建 Application；每个测试使用独立临时目录。
+ * 不启动 server，不绑定端口，不创建 Application；每个场景重建状态机和独立临时目录。
  */
 @Fast
-@ForkedJvm(timeoutSeconds = 45)
+@ForkedJvm(timeoutSeconds = 135)
 @NullMarked
 public class TestInstallSnapshotDelayedOwner {
 	private static final long SNAPSHOT_INDEX = 5;
@@ -298,7 +298,15 @@ public class TestInstallSnapshotDelayedOwner {
 	}
 
 	@Test
-	void olderChunkDoesNotDestroyNewerSnapshot(@TempDir Path home) throws Exception {
+	void delayedSnapshotOwners(@TempDir Path home) {
+		// 只共享子 JVM。各场景独立关库和等待旧请求线程退出，任一真实 fatal 仍令父进程失败。
+		assertAll(
+				() -> olderChunkDoesNotDestroyNewerSnapshot(Files.createDirectory(home.resolve("chunk"))),
+				() -> acceptedReplicationAfterSnapshotMustAdvanceBusinessState(Files.createDirectory(home.resolve("append"))),
+				() -> oldGcOwnershipDoesNotDeleteNewerFinalizingSnapshot(Files.createDirectory(home.resolve("gc"))));
+	}
+
+	private static void olderChunkDoesNotDestroyNewerSnapshot(Path home) throws Exception {
 		try (var fixture = new Fixture(home)) {
 			var observed = fixture.race(false);
 			System.out.println("install before explicit retry: " + observed);
@@ -317,8 +325,7 @@ public class TestInstallSnapshotDelayedOwner {
 		}
 	}
 
-	@Test
-	void acceptedReplicationAfterSnapshotMustAdvanceBusinessState(@TempDir Path home) throws Exception {
+	private static void acceptedReplicationAfterSnapshotMustAdvanceBusinessState(Path home) throws Exception {
 		try (var fixture = new Fixture(home)) {
 			var install = fixture.race(false);
 			var accepted = fixture.replicate(true);
@@ -344,8 +351,7 @@ public class TestInstallSnapshotDelayedOwner {
 		}
 	}
 
-	@Test
-	void oldGcOwnershipDoesNotDeleteNewerFinalizingSnapshot(@TempDir Path home) throws Exception {
+	private static void oldGcOwnershipDoesNotDeleteNewerFinalizingSnapshot(Path home) throws Exception {
 		try (var fixture = new Fixture(home)) {
 			var install = fixture.race(true);
 			var accepted = fixture.replicate(true);

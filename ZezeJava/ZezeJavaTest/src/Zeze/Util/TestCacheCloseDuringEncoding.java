@@ -1,16 +1,14 @@
 package Zeze.Util;
 
-import java.io.File;
-import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import harness.Fast;
+import harness.ForkedJvmExtension;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,19 +21,10 @@ public class TestCacheCloseDuringEncoding {
     // Run this regression in a child, so the original implementation only fails this test.
     @Test
     void concurrentAndReentrantCloseRejectWrites(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.ON_SUCCESS) Path dir) throws Exception {
-        var entries = new LinkedHashSet<String>();
-        for (var loader = TestCacheCloseDuringEncoding.class.getClassLoader(); loader != null;
-             loader = loader.getParent()) {
-            if (loader instanceof URLClassLoader urls) {
-                for (var url : urls.getURLs())
-                    entries.add(Path.of(url.toURI()).toString());
-            }
-        }
-        entries.addAll(java.util.List.of(System.getProperty("java.class.path").split(File.pathSeparator)));
         var output = dir.resolve("child.log");
         var args = harness.proc.Procs.shortLivedJavaArgs(
                 "-ea", "-XX:-CreateCoredumpOnCrash", "-XX:ErrorFile=" + dir.resolve("hs_err_pid%p.log"),
-                "-cp", String.join(File.pathSeparator, entries),
+                "-cp", ForkedJvmExtension.frameworkClasspath(TestCacheCloseDuringEncoding.class),
                 TestCacheCloseDuringEncoding.class.getName(), dir.toString());
         args.addFirst(ProcessHandle.current().info().command().orElseThrow());
         var process = new ProcessBuilder(args)
@@ -51,7 +40,9 @@ public class TestCacheCloseDuringEncoding {
                 try { return Files.readString(output); }
                 catch (Exception e) { return e.toString(); }
             });
-            var markers = Files.readAllLines(output).stream().filter(line -> line.startsWith("CLOSED_WRITE_REJECTED")).toList();
+            var transcript = Files.readString(output);
+            ForkedJvmExtension.checkLinkage(transcript);
+            var markers = transcript.lines().filter(line -> line.startsWith("CLOSED_WRITE_REJECTED")).toList();
             assertEquals(java.util.List.of("CLOSED_WRITE_REJECTED concurrent", "CLOSED_WRITE_REJECTED reentrant"), markers);
         } finally {
             if (process.isAlive()) {

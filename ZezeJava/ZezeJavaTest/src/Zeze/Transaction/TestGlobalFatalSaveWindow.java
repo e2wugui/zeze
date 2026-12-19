@@ -1,16 +1,13 @@
 package Zeze.Transaction;
 
-import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.InetAddress;
-import java.net.URLClassLoader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
@@ -24,6 +21,7 @@ import Zeze.Services.GlobalCacheManagerAsyncServer;
 import Zeze.Util.Task;
 import harness.Fast;
 import harness.FastServerIds;
+import harness.ForkedJvmExtension;
 import harness.proc.Procs;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -187,17 +185,6 @@ public class TestGlobalFatalSaveWindow {
 		}
 	}
 
-	String classpath() throws Exception {
-		var entries = new LinkedHashSet<String>();
-		for (var loader = getClass().getClassLoader(); loader != null; loader = loader.getParent())
-			if (loader instanceof URLClassLoader urls)
-				for (var url : urls.getURLs()) if (url.getProtocol().equals("file"))
-					entries.add(Path.of(url.toURI()).toAbsolutePath().toString());
-		for (var s : System.getProperty("java.class.path").split(java.util.regex.Pattern.quote(File.pathSeparator)))
-			entries.add(Path.of(s).toAbsolutePath().toString());
-		return String.join(File.pathSeparator, entries);
-	}
-
 	private static void archiveChild(Path dir, Path archive, long observedExit, String exitCode) throws IOException {
 		Files.createDirectories(archive);
 		for (var file : List.of("child.log", "ready", "encoding", "hookCompleted", "committedAt", "saved")) {
@@ -219,7 +206,8 @@ public class TestGlobalFatalSaveWindow {
 	void child(String mode, boolean saved) throws Exception {
 		var dir = Files.createDirectory(temp.resolve(mode));
 		var args = dir.resolve("java.args");
-		Files.write(args, Procs.shortLivedJavaArgs("-ea", "-Dzeze.test.env=off", "-cp", classpath(), getClass().getName(), mode)
+		Files.write(args, Procs.shortLivedJavaArgs("-ea", "-Dzeze.test.env=off", "-cp",
+				ForkedJvmExtension.frameworkClasspath(getClass()), getClass().getName(), mode)
 				.stream().map(s -> '"' + s.replace("\\", "\\\\").replace("\"", "\\\"") + '"').toList(),
 				Charset.forName(System.getProperty("native.encoding", "UTF-8")));
 		var log = dir.resolve("child.log");
@@ -240,6 +228,7 @@ public class TestGlobalFatalSaveWindow {
 			assertTrue(p.waitFor(until - System.nanoTime(), TimeUnit.NANOSECONDS),
 					"child JVM did not exit within 50 seconds");
 			observedExit = System.currentTimeMillis();
+			ForkedJvmExtension.checkLinkage(Files.readString(log));
 			assertEquals(73, p.exitValue(), () -> {
 				try { return Files.readString(log); } catch (Exception e) { return e.toString(); }
 			});

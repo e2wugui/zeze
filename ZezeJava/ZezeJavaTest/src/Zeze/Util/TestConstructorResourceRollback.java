@@ -1,14 +1,12 @@
 package Zeze.Util;
 
 import java.io.File;
-import java.net.URLClassLoader;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.FileSystemException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
@@ -16,6 +14,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import com.sun.nio.file.ExtendedOpenOption;
 import harness.Fast;
+import harness.ForkedJvmExtension;
 import harness.proc.Procs;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -43,17 +42,8 @@ public class TestConstructorResourceRollback {
 
 	private static void runChild(Path dir, String... scenarios) throws Exception {
 		// 子进程拥有自己的 Task 池，避免修改并行快速测试的静态调度器。
-		var entries = new LinkedHashSet<String>();
-		for (var loader = TestConstructorResourceRollback.class.getClassLoader(); loader != null;
-				loader = loader.getParent()) {
-			if (loader instanceof URLClassLoader urls) {
-				for (var url : urls.getURLs())
-					entries.add(Path.of(url.toURI()).toString());
-			}
-		}
-		entries.addAll(java.util.List.of(System.getProperty("java.class.path").split(File.pathSeparator)));
 		var output = dir.resolve("child.log");
-		var command = Procs.shortLivedJavaArgs("-ea", "-cp", String.join(File.pathSeparator, entries),
+		var command = Procs.shortLivedJavaArgs("-ea", "-cp", ForkedJvmExtension.frameworkClasspath(TestConstructorResourceRollback.class),
 				TestConstructorResourceRollback.class.getName(), dir.toString());
 		command.addFirst(ProcessHandle.current().info().command().orElseThrow());
 		command.addAll(java.util.List.of(scenarios));
@@ -70,6 +60,7 @@ public class TestConstructorResourceRollback {
 			}
 			assertTrue(child.waitFor(deadline - System.nanoTime(), TimeUnit.NANOSECONDS),
 					() -> "child timeout: " + output);
+			ForkedJvmExtension.checkLinkage(Files.readString(output));
 			assertEquals(0, child.exitValue(), () -> {
 				try {
 					return Files.readString(output);
