@@ -40,22 +40,24 @@ public class TestZstdStreamTail {
 
 	private static byte[] compressZstdOnce(byte[] payload) {
 		var sink = new BufferCodec();
-		var cp = new CompressZstd(sink);
-		cp.update(payload, 0, payload.length);
-		cp.flush();
-		return Arrays.copyOfRange(sink.Bytes, sink.ReadIndex, sink.WriteIndex);
+		try (var cp = new CompressZstd(sink)) {
+			cp.update(payload, 0, payload.length);
+			cp.flush();
+			return Arrays.copyOfRange(sink.Bytes, sink.ReadIndex, sink.WriteIndex);
+		}
 	}
 
 	private static byte[] decompressZstdChunked(byte[] wire, int chunkSize) {
 		var sink = new BufferCodec();
 		// 与 TcpSocket.setInputSecurityCodec 的 eCompressTypeZstd 相同参数
-		var dp = new DecompressZstd(sink, 128 * 1024, 128 * 1024);
-		for (int off = 0; off < wire.length; off += chunkSize) {
-			int n = Math.min(chunkSize, wire.length - off);
-			dp.update(wire, off, n);
-			dp.flush();
+		try (var dp = new DecompressZstd(sink, 128 * 1024, 128 * 1024)) {
+			for (int off = 0; off < wire.length; off += chunkSize) {
+				int n = Math.min(chunkSize, wire.length - off);
+				dp.update(wire, off, n);
+				dp.flush();
+			}
+			return Arrays.copyOfRange(sink.Bytes, sink.ReadIndex, sink.WriteIndex);
 		}
-		return Arrays.copyOfRange(sink.Bytes, sink.ReadIndex, sink.WriteIndex);
 	}
 
 	// 修复前红：4MB 全零解压只得 4063232（恰少一个 128KB dstBuf 批次）。
@@ -138,19 +140,22 @@ public class TestZstdStreamTail {
 		var data = new byte[4 * 1024 * 1024];
 		new Random(1234).nextBytes(data);
 		var csink = new BufferCodec();
-		var cp = new CompressMppcZstd(csink,
+		byte[] wire;
+		try (var cp = new CompressMppcZstd(csink,
 				ZstdFactory.ZstdCompressStream.DEFAULT_DST_BUF_SIZE,
 				ZstdFactory.ZstdCompressStream.DEFAULT_COMPRESS_LEVEL,
-				ZstdFactory.ZstdCompressStream.DEFAULT_WINDOW_LOG);
-		cp.updateBlock(data, 0, data.length);
-		cp.flushBlock();
-		var wire = Arrays.copyOfRange(csink.Bytes, csink.ReadIndex, csink.WriteIndex);
+				ZstdFactory.ZstdCompressStream.DEFAULT_WINDOW_LOG)) {
+			cp.updateBlock(data, 0, data.length);
+			cp.flushBlock();
+			wire = Arrays.copyOfRange(csink.Bytes, csink.ReadIndex, csink.WriteIndex);
+		}
 		var dsink = new BufferCodec();
-		var dp = new DecompressMppcZstd(dsink,
+		try (var dp = new DecompressMppcZstd(dsink,
 				ZstdFactory.ZstdDecompressStream.DEFAULT_DST_BUF_SIZE,
-				ZstdFactory.ZstdDecompressStream.DEFAULT_DST_BUF_SIZE);
-		dp.update(wire, 0, wire.length);
-		dp.flush();
-		Assertions.assertArrayEquals(data, Arrays.copyOfRange(dsink.Bytes, dsink.ReadIndex, dsink.WriteIndex));
+				ZstdFactory.ZstdDecompressStream.DEFAULT_DST_BUF_SIZE)) {
+			dp.update(wire, 0, wire.length);
+			dp.flush();
+			Assertions.assertArrayEquals(data, Arrays.copyOfRange(dsink.Bytes, dsink.ReadIndex, dsink.WriteIndex));
+		}
 	}
 }
