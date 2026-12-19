@@ -119,18 +119,9 @@ public class TestRpcTimeoutDispatchIsolation {
 			var customRpc = new SilentRpc();
 			customRpc.setFuture(customFuture);
 			Assertions.assertTrue(customRpc.Send(socket, null, 200));
-			Assertions.assertTrue(customFutureDone.await(5, TimeUnit.SECONDS), "自定义 Future 超时必须在 5s 内触发");
-			Assertions.assertNotNull(customFutureThread.get());
-			Assertions.assertTrue(customFutureThread.get().startsWith("ZezeCriticalPool-"),
-					"自定义 TaskCompletionSource 子类超时必须走 ZezeCriticalPool，实际=" + customFutureThread.get());
-
 			// 3. SendForWait 实际超时行为
 			var syncRpc = new SilentRpc();
 			var future = syncRpc.SendForWait(socket, 200);
-			var ex = Assertions.assertThrows(CompletionException.class, () -> future.get(5, TimeUnit.SECONDS));
-			Assertions.assertInstanceOf(RpcTimeoutException.class, ex.getCause());
-			Assertions.assertTrue(syncRpc.isTimeout());
-
 			// 4. 单向 Send 注册为 Direct 后再后补 responseHandle，超时快照保护不会把外部回调带入时间轮线程
 			var lateHandleCalled = new AtomicBoolean();
 			var fireAndForget = new SilentRpc();
@@ -139,14 +130,6 @@ public class TestRpcTimeoutDispatchIsolation {
 				lateHandleCalled.set(true);
 				return 0;
 			});
-			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-			while (client.getRpcContext(fireAndForget.getSessionId()) != null && System.nanoTime() < deadline)
-				Thread.sleep(20);
-			Assertions.assertNull(client.getRpcContext(fireAndForget.getSessionId()),
-					"单向 Rpc 超时后必须清理 rpcContext");
-			Assertions.assertFalse(lateHandleCalled.get(),
-					"Direct 超时快照生效，后补的 responseHandle 不得在时间轮线程执行");
-
 			// 5. 异步 Send(responseHandle) 实际超时派发入口线程（内联型 Service 如 GlobalClient 直接执行在 CriticalPool）
 			var asyncRpc = new SilentRpc();
 			var asyncDone = new java.util.concurrent.CompletableFuture<Long>();
@@ -156,6 +139,24 @@ public class TestRpcTimeoutDispatchIsolation {
 				asyncDone.complete(r.getResultCode());
 				return 0;
 			}, 200));
+
+			// 四个独立上下文共用自然时间轮，各自核对完成线程、异常和清理结果。
+			Assertions.assertTrue(customFutureDone.await(5, TimeUnit.SECONDS), "自定义 Future 超时必须在 5s 内触发");
+			Assertions.assertNotNull(customFutureThread.get());
+			Assertions.assertTrue(customFutureThread.get().startsWith("ZezeCriticalPool-"),
+					"自定义 TaskCompletionSource 子类超时必须走 ZezeCriticalPool，实际=" + customFutureThread.get());
+
+			var ex = Assertions.assertThrows(CompletionException.class, () -> future.get(5, TimeUnit.SECONDS));
+			Assertions.assertInstanceOf(RpcTimeoutException.class, ex.getCause());
+			Assertions.assertTrue(syncRpc.isTimeout());
+
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (client.getRpcContext(fireAndForget.getSessionId()) != null && System.nanoTime() < deadline)
+				Thread.sleep(20);
+			Assertions.assertNull(client.getRpcContext(fireAndForget.getSessionId()),
+					"单向 Rpc 超时后必须清理 rpcContext");
+			Assertions.assertFalse(lateHandleCalled.get(),
+					"Direct 超时快照生效，后补的 responseHandle 不得在时间轮线程执行");
 
 			Assertions.assertEquals(Procedure.Timeout, asyncDone.get(5, TimeUnit.SECONDS));
 			Assertions.assertTrue(asyncRpc.isTimeout());

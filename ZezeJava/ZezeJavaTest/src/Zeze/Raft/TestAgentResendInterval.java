@@ -12,6 +12,7 @@ import Zeze.Config;
 import Zeze.Net.RpcTimeoutException;
 import Zeze.Util.Task;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -45,7 +46,7 @@ public class TestAgentResendInterval {
 	// 默认配置（AppendEntriesTimeout=2000）下，pending 中长超时 rpc 必须在
 	// 常见 rpc 超时（5000ms）之前被重发——sendTime 在观测窗口内被 resend 任务更新。
 	@Test
-	public void testResendBeforeCommonRpcTimeout() throws Exception {
+	public void testResendBeforeCommonRpcTimeoutAndExpireShortRequest() throws Exception {
 		Task.tryInitThreadPool();
 		var agent = new Agent("TestAgentResendInterval", newRaftConfig(), new Config());
 		try {
@@ -60,36 +61,28 @@ public class TestAgentResendInterval {
 				}
 			};
 			rpc.setTimeout(30_000); // 大于重发门槛：请求在窗口内只重发、不判死
-			agent.sendForWait(rpc);
+			var longRequest = agent.sendForWait(rpc);
+			var shortRpc = new GetLeader();
+			shortRpc.setTimeout(2500);
+			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+			var future = agent.sendForWait(shortRpc);
 			var first = requireNonNull(attempts.poll(), "initial attempt");
+			assertTrue(shortRpc.getUnique().getRequestId() != first.request());
 			var retry = requireNonNull(attempts.poll(4500, TimeUnit.MILLISECONDS), "missing scheduled retry");
 			assertTrue(first.time() == rpc.getCreateTime() && first.request() != 0);
 			assertTrue(first.client().equals(retry.client()) && first.request() == retry.request(),
 					"retry must reuse the original request identity");
 			assertTrue(retry.time() > first.time() && retry.time() - first.time() < 5000,
 					"retry must occur before the common RPC timeout");
-		} finally {
-			agent.stop();
-		}
-	}
-
-	// rpc 判死路径保持：短超时请求最终仍以 RpcTimeoutException 完成（判死语义未动）。
-	@Test
-	public void testRpcDeathStillTriggers() throws Exception {
-		Task.tryInitThreadPool();
-		var agent = new Agent("TestAgentResendInterval", newRaftConfig(), new Config());
-		try {
-			requireNonNull(agent.getClient()).start();
-			var rpc = new GetLeader();
-			rpc.setTimeout(2500);
-			var future = agent.sendForWait(rpc);
+			// 同一轮扫描还须按独立截止点判死短请求，长请求继续重发。
 			try {
-				future.get(8, TimeUnit.SECONDS); // resend 任务1s一轮，判死后异步trigger
+				future.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS); // resend 任务1s一轮，判死后异步trigger
 				fail("expect RpcTimeoutException");
 			} catch (CompletionException e) {
 				assertTrue(e.getCause() instanceof RpcTimeoutException,
 						"unexpected cause: " + e.getCause());
 			}
+			assertFalse(longRequest.isDone(), "短请求超时不得一并结束长请求");
 		} finally {
 			agent.stop();
 		}
