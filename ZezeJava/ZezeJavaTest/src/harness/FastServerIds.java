@@ -111,6 +111,7 @@ public final class FastServerIds {
 	public static final int TEST_TIMER_STOP_START_RESTART = seg("TestTimerStopStartRestart", 7160, 2);
 	public static final int TEST_PROCESS_LINK_BROKEN_NON_ROLE_CONTEXT = seg("TestProcessLinkBrokenNonRoleContext", 7250, 3);
 	public static final int TEST_TRANSACTION_DECODE_FAIL_CLOSES = seg("TestTransactionDecodeFailCloses", 7300, 2);
+	public static final int TEST_ROLLBACK_ACTION_ON_FINAL_FAIL = seg("TestRollbackActionOnFinalFail", 7302, 1);
 	public static final int TEST_MID_FLUSH_HALT_WINDOW = seg("TestMidFlushHaltWindow", 7310, 1);
 	public static final int TEST_FLUSH_UNIT_ISOLATION = seg("TestFlushUnitIsolation", 7312, 1);
 	public static final int TEST_STORAGE_READ_FALLBACK = seg("TestStorageReadFallback", 7313, 1);

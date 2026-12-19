@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import harness.Fast;
+import harness.FastServerIds;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.AfterAll;
@@ -14,10 +15,6 @@ import org.junit.jupiter.api.Test;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Transaction.Checkpoint;
-import Zeze.Transaction.CheckpointMode;
-import Zeze.Transaction.Procedure;
-import Zeze.Transaction.Transaction;
 import Zeze.Util.FuncLong;
 
 /**
@@ -35,12 +32,13 @@ public class TestRollbackActionOnFinalFail {
 	public static void setUp() throws Exception {
 		var config = new Config();
 		config.setServiceManager("disable");
-		config.setNoDatabase(true);
+		config.setServerId(FastServerIds.TEST_ROLLBACK_ACTION_ON_FINAL_FAIL);
+		config.setDefaultTableConf(new Config.TableConf());
+		var db = new Config.DatabaseConf();
+		db.setDatabaseUrl("rollback_action_" + config.getServerId());
+		config.getDatabaseConfMap().put("", db);
 		app = new Application("TestRollbackActionOnFinalFail", config);
-		// perform 要求 getCheckpoint() 非 null；NoDatabase 轻量模式不创建，注入一个未 start 的。
-		var field = Application.class.getDeclaredField("checkpoint");
-		field.setAccessible(true);
-		field.set(app, new Checkpoint(app, CheckpointMode.Table, 0));
+		app.start();
 	}
 
 	@AfterAll
