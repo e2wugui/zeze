@@ -12,8 +12,6 @@ import Zeze.Util.Task;
 import harness.Fast;
 
 /** LoginQueue.stop 关闭 DaemonTimer 后等待在飞的 drainQueue；等待期间必须释放业务锁。 */
-@Fast。
- */
 @Fast
 public class TestTimerCancelUnderLockDeadlock {
 	/** 把 tick 体停在尚未取 allocateLock 的确定位置。 */
