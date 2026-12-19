@@ -94,7 +94,7 @@ public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 		rocksField.setAccessible(true);
 		for (var server : servers)
 			rocksList.add((Rocks)rocksField.get(server));
-		waitStableLeaderExcept(-1);
+		RaftClusterWait.awaitLeader(rocksList);
 	}
 
 	@AfterAll
@@ -148,7 +148,9 @@ public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 			Assertions.assertTrue(oldLeaderIdx >= 0, "应有leader");
 			requireNonNull(rocksList.get(oldLeaderIdx).getRaft()).getServer().stop();
 			try {
-				waitStableLeaderExcept(oldLeaderIdx);
+				var active = new ArrayList<>(rocksList);
+				active.remove(oldLeaderIdx);
+				RaftClusterWait.awaitLeader(active);
 				// 必须排除被stop的节点：raft对象未shutdown，服务停了收不到更高term，
 				// 其状态机永远自认Leader（僵尸）。不排除时若僵尸下标较小会被先扫到，
 				// 误判"未选出新leader"（~20%假红）。
@@ -311,28 +313,5 @@ public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 		for (int port : ports)
 			sb.append("\t<node Host=\"127.0.0.1\" Port=\"").append(port).append("\"/>\n");
 		return sb.append("</raft>\n").toString();
-	}
-
-	private static void waitStableLeaderExcept(int exceptIdx) throws Exception {
-		long deadline = System.currentTimeMillis() + 90_000;
-		long stableSince = 0;
-		int stableIdx = -1;
-		while (System.currentTimeMillis() < deadline) {
-			int leaderIdx = -1;
-			for (int i = 0; i < rocksList.size(); i++)
-				if (i != exceptIdx && rocksList.get(i).isLeader())
-					leaderIdx = i;
-			long now = System.currentTimeMillis();
-			if (leaderIdx < 0)
-				stableIdx = -1;
-			else if (leaderIdx != stableIdx) {
-				stableIdx = leaderIdx;
-				stableSince = now;
-			} else if (now - stableSince >= 5_000)
-				return;
-			//noinspection BusyWait
-			Thread.sleep(100);
-		}
-		Assertions.fail("90s内未出现稳定leader");
 	}
 }

@@ -32,9 +32,9 @@ import org.jspecify.annotations.Nullable;
 
 /** 每个测试方法由 @ForkedJvm 隔离进程和数据库。同类方法串行，不同类使用独立端口段。 */
 final class SmRaftTestCluster implements AutoCloseable {
-	// 32400–32479，避开 DualStackPortAllocator 的 32200–32399 和系统临时端口。
+	// 32400–32499，避开 DualStackPortAllocator 的 32200–32399 和系统临时端口。
 	enum PortRange {
-		OWNERSHIP, UNSUBSCRIBE, PENDING_LOG, LOAD_ACK;
+		OWNERSHIP, UNSUBSCRIBE, PENDING_LOG, LOAD_ACK, PENDING_KEEP_ALIVE;
 
 		int[] freePorts() throws java.io.IOException {
 			int first = 32400 + ordinal() * 20;

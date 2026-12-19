@@ -29,7 +29,7 @@ public class TestInMemoryCompilerRedefine {
 
 	@Test
 	public void testSameInstanceRecompileRejected() throws Exception {
-		var compiler = new InMemoryJavaCompiler();
+		var compiler = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "");
 		compiler.compileAllToByteCode(Map.of(CLASS_A, SRC_A));
 		var cls = compiler.defineCompiled(CLASS_A);
 		Assertions.assertEquals(42, invokeF(cls));
@@ -40,7 +40,7 @@ public class TestInMemoryCompilerRedefine {
 		Assertions.assertTrue(ex.getMessage().contains(CLASS_A), ex.getMessage());
 
 		// 指引可行：轮换实例重编译成功
-		var compiler2 = new InMemoryJavaCompiler();
+		var compiler2 = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "");
 		compiler2.compileAllToByteCode(Map.of(CLASS_A, SRC_A.replace("42", "43")));
 		Assertions.assertEquals(43, invokeF(compiler2.defineCompiled(CLASS_A)));
 		Assertions.assertEquals(42, invokeF(cls));
@@ -48,7 +48,7 @@ public class TestInMemoryCompilerRedefine {
 
 	@Test
 	public void testUseParentClassLoaderRotateThenRecompile() throws Exception {
-		var compiler = new InMemoryJavaCompiler();
+		var compiler = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "");
 		compiler.compileAllToByteCode(Map.of(CLASS_A, SRC_A));
 		var cls1 = compiler.defineCompiled(CLASS_A);
 
@@ -63,7 +63,7 @@ public class TestInMemoryCompilerRedefine {
 
 	@Test
 	public void testBatchRejectedIfAnyDefined() throws Exception {
-		var compiler = new InMemoryJavaCompiler();
+		var compiler = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "");
 		var srcB = "package memcompile;\npublic class CompB { public int g() { return 7; } }\n";
 		compiler.compileAllToByteCode(Map.of("memcompile.CompB", srcB));
 		compiler.defineCompiled("memcompile.CompB");

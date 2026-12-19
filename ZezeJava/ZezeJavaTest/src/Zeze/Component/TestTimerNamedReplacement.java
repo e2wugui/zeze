@@ -156,12 +156,10 @@ public class TestTimerNamedReplacement {
 
 			env.transaction(() -> {
 				Assertions.assertTrue(env.timer.scheduleNamed(timerId,
-						TimerSpec.ofDelay(2_000).times(1).oneByOneKey(queue.key), ReplacementHandle.class));
+						TimerSpec.ofDelay(60_000).times(1).oneByOneKey(queue.key), ReplacementHandle.class));
 				return 0L;
 			});
-			var replacementFuture = requireNonNull(env.timer.timerFutures.get(timerId));
-			queue.drain();
-			Assertions.assertFalse(replacementFuture.isDone(), "replacement must still be pending after old fire");
+			queue.drainAndFireReplacement(env.timer, timerId);
 
 			Assertions.assertTrue(requireNonNull(replacementFired).await(5, TimeUnit.SECONDS),
 					"replacement must fire even after the old queued fire is discarded");

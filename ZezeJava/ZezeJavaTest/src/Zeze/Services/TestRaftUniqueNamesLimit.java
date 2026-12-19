@@ -159,32 +159,12 @@ public class TestRaftUniqueNamesLimit {
 		return null;
 	}
 
-	/** 同一节点连续isLeader()满5秒视为稳定：本机默认定时器下选举初期会抖动十余秒再收敛。 */
 	private static void waitStableLeader() throws Exception {
 		var rocksField = ServiceManagerWithRaft.class.getDeclaredField("rocks");
 		rocksField.setAccessible(true);
 		for (var server : servers)
 			rocksList.add((Zeze.Raft.RocksRaft.Rocks)rocksField.get(server));
-		long deadline = System.currentTimeMillis() + 90_000;
-		long stableSince = 0;
-		int stableIdx = -1;
-		while (System.currentTimeMillis() < deadline) {
-			int leaderIdx = -1;
-			for (int i = 0; i < rocksList.size(); i++)
-				if (rocksList.get(i).isLeader())
-					leaderIdx = i;
-			long now = System.currentTimeMillis();
-			if (leaderIdx < 0) {
-				stableIdx = -1;
-			} else if (leaderIdx != stableIdx) {
-				stableIdx = leaderIdx;
-				stableSince = now;
-			} else if (now - stableSince >= 5_000)
-				return;
-			//noinspection BusyWait
-			Thread.sleep(100);
-		}
-		Assertions.fail("90s内未出现稳定leader");
+		RaftClusterWait.awaitLeader(rocksList);
 	}
 
 	/**

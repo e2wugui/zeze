@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Transaction.DispatchMode;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
  * latch余量、在飞taskId集，失败时全部输出供定位丢失的完成回调。
  */
 @Fast
+@Order(2) // Overlap the full VT stress workload with Raft election and replication waits.
 public class TestKeyedQueueCyclicVtStress {
 	private static final int Iterations = 30;
 	private static final int ExeCount = 2000;

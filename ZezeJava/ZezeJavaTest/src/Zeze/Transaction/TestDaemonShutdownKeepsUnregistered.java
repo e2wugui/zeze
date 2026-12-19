@@ -17,12 +17,10 @@ import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.parallel.Isolated;
 import org.jspecify.annotations.Nullable;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
-@Isolated("ProcessDaemon 使用 JVM 级属性")
 public class TestDaemonShutdownKeepsUnregistered {
 	private static final long INSTANCE_ID = 881;
 
@@ -33,25 +31,11 @@ public class TestDaemonShutdownKeepsUnregistered {
 		return new Application(name, conf);
 	}
 
-	private static void restoreProperty(String key, String old) {
-		if (old == null)
-			System.clearProperty(key);
-		else
-			System.setProperty(key, old);
-	}
-
 	private static AchillesHeelDaemon createWithPeer(Application app, DatagramSocket peer,
 												   GlobalAgentBase... agents) throws Exception {
 		Task.tryInitThreadPool();
 		peer.setSoTimeout(2500);
-		var oldPort = System.setProperty(Daemon.propertyNamePort, Integer.toString(peer.getLocalPort()));
-		var oldInstanceId = System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
-		try {
-			return new AchillesHeelDaemon(app, agents);
-		} finally {
-			restoreProperty(Daemon.propertyNamePort, oldPort);
-			restoreProperty(Daemon.propertyNameInstanceId, oldInstanceId);
-		}
+		return new AchillesHeelDaemon(app, agents, new AchillesHeelDaemon.Peer(peer.getLocalPort(), INSTANCE_ID));
 	}
 
 	private static <T extends Daemon.Command> T receive(DatagramSocket peer, Class<T> type) throws Exception {

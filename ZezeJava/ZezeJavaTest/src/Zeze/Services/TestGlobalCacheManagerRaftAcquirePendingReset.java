@@ -190,31 +190,10 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		}
 	}
 
-	/** 同一节点连续isLeader()满5秒视为稳定：本机默认定时器下选举初期会抖动十余秒再收敛。 */
 	private static void waitLeader() throws InterruptedException {
-		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
-		long stableSince = 0;
-		int stableIdx = -1;
-		while (System.nanoTime() < deadline) {
-			int leader = -1;
-			for (int i = 0; i < nodes.size(); i++)
-				if (nodes.get(i).getRocks().isLeader())
-					leader = i;
-			long now = System.nanoTime();
-			if (leader < 0) {
-				stableIdx = -1;
-			} else if (leader != stableIdx) {
-				stableIdx = leader;
-				stableSince = now;
-			} else if (now - stableSince >= TimeUnit.SECONDS.toNanos(5)) {
-				gcm = nodes.get(leader);
-				leaderPort = ports[leader];
-				return;
-			}
-			//noinspection BusyWait
-			Thread.sleep(100);
-		}
-		Assertions.fail("90s内未出现稳定leader");
+		int leader = RaftClusterWait.awaitLeader(nodes.stream().map(GlobalCacheManagerWithRaft::getRocks).toList());
+		gcm = nodes.get(leader);
+		leaderPort = ports[leader];
 	}
 
 	/**

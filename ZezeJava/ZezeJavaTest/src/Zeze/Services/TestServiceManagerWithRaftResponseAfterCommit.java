@@ -207,26 +207,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 		var rocksField = field("rocks");
 		for (var server : servers)
 			rocksList.add((Rocks)rocksField.get(server));
-		long deadline = System.currentTimeMillis() + 90_000;
-		long stableSince = 0;
-		int stableIdx = -1;
-		while (System.currentTimeMillis() < deadline) {
-			int leaderIdx = -1;
-			for (int i = 0; i < rocksList.size(); i++)
-				if (rocksList.get(i).isLeader())
-					leaderIdx = i;
-			long now = System.currentTimeMillis();
-			if (leaderIdx < 0) {
-				stableIdx = -1;
-			} else if (leaderIdx != stableIdx) {
-				stableIdx = leaderIdx;
-				stableSince = now;
-			} else if (now - stableSince >= 5_000)
-				return;
-			//noinspection BusyWait
-			Thread.sleep(100);
-		}
-		Assertions.fail("90s内未出现稳定leader");
+		RaftClusterWait.awaitLeader(rocksList);
 	}
 
 	private static void ensureLeaderReady() throws Exception {
@@ -416,7 +397,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 			}
 
 			// ---------------- 用例2：应答到达时commitIndex必须已推进 ----------------
-			waitStableLeader(); // 阻塞窗口可能引发重选，等新leader稳定
+			RaftClusterWait.awaitLeader(rocksList); // 阻塞窗口可能引发重选，等新leader稳定
 			ensureLeaderReady();
 			peer.sock = peer.connect(leaderPort()); // 连到当前leader（旧连接可能已指向follower）
 			var leaderLog = requireNonNull(((Rocks)field("rocks").get(servers.get(leaderIndex()))).getRaft()).getLogSequence();

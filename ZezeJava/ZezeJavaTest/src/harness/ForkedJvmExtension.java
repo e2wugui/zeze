@@ -135,6 +135,10 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 		var arguments = new ArrayList<>(List.of("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
 				"-Djava.io.tmpdir=" + dir.resolve("tmp"), "-cp", classpath(testClass),
 				ForkedJvmExtension.class.getName(), testClass.getName(), method));
+		// Each child runs just one method. Avoid competing C2 compilations across short-lived HotSpot VMs.
+		var vm = System.getProperty("java.vm.name");
+		if (vm.contains("HotSpot") || (vm.contains("OpenJDK") && vm.contains("Server VM")))
+			arguments.add(0, "-XX:TieredStopAtLevel=1");
 		int maxHeapMb = testClass.getAnnotation(ForkedJvm.class).maxHeapMb();
 		if (maxHeapMb > 0)
 			arguments.add(0, "-Xmx" + maxHeapMb + "m");

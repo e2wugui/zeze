@@ -75,12 +75,10 @@ public class TestOnlineTimerNamedReplacement {
 			env.transaction(() -> {
 				Assertions.assertTrue(roleTimer.cancelOnline(timerId, roleId));
 				Assertions.assertTrue(roleTimer.scheduleOnlineNamed(roleId, timerId,
-						TimerSpec.ofDelay(2_000).times(1).oneByOneKey(queue.key), ReplacementHandle.class, null));
+						TimerSpec.ofDelay(60_000).times(1).oneByOneKey(queue.key), ReplacementHandle.class, null));
 				return 0L;
 			});
-			var replacementFuture = requireNonNull(env.timer.timerFutures.get(timerId));
-			queue.drain();
-			Assertions.assertFalse(replacementFuture.isDone(), "replacement must still be pending after old fire");
+			queue.drainAndFireReplacement(env.timer, timerId);
 
 			Assertions.assertTrue(requireNonNull(replacementFired).await(5, TimeUnit.SECONDS),
 					"recreated online timer must execute its own handle");

@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class TestCompilerRejectsStaleOutput {
 	@Test
 	public void missingRequestedClassCannotReusePreviousBytecode() throws Exception {
-		var compiler = new InMemoryJavaCompiler();
+		var compiler = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "");
 		compiler.compileAllToByteCode(Map.of("CurrentOutput", "public class CurrentOutput {}"));
 		var error = assertThrows(IllegalStateException.class, () -> compiler.compileAllToByteCode(
 				Map.of("CurrentOutput", "class OtherOutput {}")));
@@ -21,7 +21,7 @@ public class TestCompilerRejectsStaleOutput {
 
 	@Test
 	public void anotherCompilationKeepsUnrelatedPendingClasses() throws Exception {
-		var compiler = new InMemoryJavaCompiler();
+		var compiler = new InMemoryJavaCompiler().useOptions("-proc:none", "-classpath", "");
 		compiler.compileAllToByteCode(Map.of("PendingOutput", "public class PendingOutput {}"));
 		compiler.compileAllToByteCode(Map.of("FreshOutput", "public class FreshOutput {}"));
 		assertEquals("PendingOutput", compiler.defineCompiled("PendingOutput").getName());

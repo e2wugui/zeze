@@ -134,7 +134,7 @@ public class TestServiceManagerWithRaftSessionCloseRetry {
 			dbHomes.add(nodeNames.get(i).replace(':', '_'));
 		}
 		fillRocksList();
-		waitStableLeader();
+		RaftClusterWait.awaitLeader(rocksList);
 	}
 
 	@AfterAll
@@ -187,29 +187,6 @@ public class TestServiceManagerWithRaftSessionCloseRetry {
 			if (rocks.isLeader())
 				return rocks;
 		return null;
-	}
-
-	private static void waitStableLeader() throws Exception {
-		long deadline = System.currentTimeMillis() + 90_000;
-		long stableSince = 0;
-		int stableIdx = -1;
-		while (System.currentTimeMillis() < deadline) {
-			int leaderIdx = -1;
-			for (int i = 0; i < rocksList.size(); i++)
-				if (rocksList.get(i).isLeader())
-					leaderIdx = i;
-			long now = System.currentTimeMillis();
-			if (leaderIdx < 0)
-				stableIdx = -1;
-			else if (leaderIdx != stableIdx) {
-				stableIdx = leaderIdx;
-				stableSince = now;
-			} else if (now - stableSince >= 5_000)
-				return;
-			//noinspection BusyWait
-			Thread.sleep(100);
-		}
-		Assertions.fail("90s内未出现稳定leader");
 	}
 
 	private static int leaderPort() {

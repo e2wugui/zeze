@@ -11,8 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import Zeze.Config;
@@ -89,7 +89,7 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 		for (var server : servers) {
 			rocksList.add((Rocks)rocksField.get(server));
 		}
-		waitStableLeader();
+		RaftClusterWait.awaitLeader(rocksList);
 	}
 
 	@AfterAll
@@ -113,8 +113,9 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 	@Test
 	@Timeout(300)
 	public void testCleanupNotifySentOnlyAfterCommit() throws Exception {
-		var removes = new CopyOnWriteArrayList<String>();
-		var adds = new CopyOnWriteArrayList<String>();
+		var removes = new LinkedBlockingQueue<String>();
+		var added = new CountDownLatch(1);
+		var removalObserved = new CountDownLatch(1);
 
 		try (var agentA = newAgent(SESSION_A); var agentB = newAgent(SESSION_B)) {
 			// A注册、B订阅并收到初始快照（add）
@@ -123,19 +124,23 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 			agentA.registerService(new BServiceInfo(SERVICE, "64", 0, "127.0.0.1", 1264));
 
 			agentB.setOnChanged(edit -> {
-				for (var e : edit.getRemove())
-					if ("64".equals(e.getServiceIdentity()))
-						removes.add(e.getServiceName());
+				for (var e : edit.getRemove()) {
+					if (!SERVICE.equals(e.getServiceName()))
+						continue;
+					if ("64".equals(e.getServiceIdentity())) {
+						removes.add(e.getServiceIdentity());
+						removalObserved.countDown();
+					} else if ("65".equals(e.getServiceIdentity()))
+						removalObserved.countDown();
+				}
 				for (var e : edit.getAdd())
-					if ("64".equals(e.getServiceIdentity()))
-						adds.add(e.getServiceName());
+					if ("64".equals(e.getServiceIdentity()) && SERVICE.equals(e.getServiceName()))
+						added.countDown();
 			});
 			agentB.start();
 			agentB.waitReady();
 			agentB.subscribeService(new BSubscribeInfo(SERVICE, 0));
-			for (int i = 0; i < 300 && !adds.contains(SERVICE); i++)
-				Thread.sleep(100);
-			Assertions.assertTrue(adds.contains(SERVICE), "前置：订阅者收到初始快照add");
+			Assertions.assertTrue(added.await(30, TimeUnit.SECONDS), "前置：订阅者收到初始快照add");
 
 			// quorum不可达：停掉两个follower（FND5-31判例手法，比锁控温和——锁控会令
 			// follower积压Apply触发divergence fatalKill）。leader保持（无更高term），
@@ -186,17 +191,14 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 
 				// 阻塞窗口（15s，覆盖至少两次失败的清理尝试；修复前的首次事务体内即时发送
 				// 在1s内即达订阅者）内不得收到remove：修复后经runWhileCommit注册，回滚不触发。
-				for (int i = 0; i < 150; i++) {
-					Assertions.assertTrue(removes.stream().noneMatch(SERVICE::equals),
-						"quorum不可达时清理事务未提交，remove通知不得发送（提交前发送=FND8-64）");
-					Thread.sleep(100);
-				}
+				Assertions.assertNull(removes.poll(15, TimeUnit.SECONDS),
+						"uncommitted cleanup must not send a removal while quorum is unavailable");
 				leader.lock();
 				try {
 					var seq = leader.getLogSequence();
 					Assertions.assertTrue(seq.getLastIndex() > before && seq.getCommitIndex() <= before,
 							"隔离期间必须实际出现未提交的清理日志");
-					Assertions.assertFalse(removes.contains(SERVICE), "恢复多数派前不得收到 remove");
+					Assertions.assertTrue(removes.isEmpty(), "恢复多数派前不得收到 remove");
 				} finally {
 					leader.unlock();
 				}
@@ -212,18 +214,13 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 			// 后续重试因行已清而空转，通知丢失属框架既有语义（对齐ProcessEditRequest应答
 			// 的同窗口），订阅者由重连全量快照收敛。送达与未送达两种终态都接受，但都不得
 			// 出现"提交前送达"（上方窗口断言已覆盖）或重复送达。
-			for (int i = 0; i < 600 && removes.stream().filter(SERVICE::equals).count() < 1; i++)
-				Thread.sleep(100);
-			if (removes.stream().anyMatch(SERVICE::equals)) {
-				for (int i = 0; i < 50; i++) // 收敛窗口：不得重复推送
-					Thread.sleep(100);
-				Assertions.assertEquals(1, removes.stream().filter(SERVICE::equals).count(), "不得重复推送remove");
-			}
-			// 硬断言：清理事务最终真实提交（会话行被清）——通知至多迟到（假失败窗口），
-			// 但服务端状态必须收敛。
 			awaitCleaned(90_000, List.of(SESSION_A));
 			assertFreshSnapshotAndCommittedRemoval();
-			Assertions.assertTrue(removes.stream().filter(SERVICE::equals).count() <= 1, "不得重复推送remove");
+			// B serializes onChanged callbacks. Once it sees the later control removal (65),
+			// a missing 64 is allowed. Keep the full observation budget if B lost its stream.
+			removalObserved.await(60, TimeUnit.SECONDS);
+			if (removes.poll(5, TimeUnit.SECONDS) != null)
+				Assertions.assertNull(removes.poll(5, TimeUnit.SECONDS), "duplicate removal of 64");
 		} finally {
 			awaitCleaned(60_000, List.of(SESSION_A, SESSION_B, "Control.Reg", "Control.Sub"));
 		}
@@ -290,28 +287,5 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 		for (int port : ports)
 			sb.append("\t<node Host=\"127.0.0.1\" Port=\"").append(port).append("\"/>\n");
 		return sb.append("</raft>\n").toString();
-	}
-
-	private static void waitStableLeader() throws Exception {
-		long deadline = System.currentTimeMillis() + 90_000;
-		long stableSince = 0;
-		int stableIdx = -1;
-		while (System.currentTimeMillis() < deadline) {
-			int leaderIdx = -1;
-			for (int i = 0; i < rocksList.size(); i++)
-				if (rocksList.get(i).isLeader())
-					leaderIdx = i;
-			long now = System.currentTimeMillis();
-			if (leaderIdx < 0) {
-				stableIdx = -1;
-			} else if (leaderIdx != stableIdx) {
-				stableIdx = leaderIdx;
-				stableSince = now;
-			} else if (now - stableSince >= 5_000)
-				return;
-			//noinspection BusyWait
-			Thread.sleep(100);
-		}
-		Assertions.fail("90s内未出现稳定leader");
 	}
 }

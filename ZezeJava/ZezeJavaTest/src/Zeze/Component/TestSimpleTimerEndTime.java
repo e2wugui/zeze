@@ -10,10 +10,8 @@ import Zeze.Transaction.Transaction;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.Isolated;
 
 @Fast
-@Isolated
 public class TestSimpleTimerEndTime {
 	private static volatile long endTime;
 	private static volatile long nextAfterFirst;

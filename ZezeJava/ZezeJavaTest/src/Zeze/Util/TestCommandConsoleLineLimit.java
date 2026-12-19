@@ -59,16 +59,15 @@ public class TestCommandConsoleLineLimit {
 	public void testMalformedMaxLineSizePropertyFallsBackToDefault() throws Exception {
 		Assertions.assertEquals("65536", runProbe("-DcommandConsoleMaxLineSize=abc"),
 				"畸形属性必须回落默认64K（当前实现炸类初始化即红）");
-		Assertions.assertEquals("65536", runProbe("-DcommandConsoleMaxLineSize=0"),
-				"非正值属性必须回落默认64K（0会使每次input都抛溢出即红）");
-		Assertions.assertEquals("65536", runProbe("-DcommandConsoleMaxLineSize=-8K"));
+		for (var value : List.of("0", "-8K"))
+			Assertions.assertEquals(65536, CommandConsole.resolveMaxLineBufferSize(value, 65536), value);
 	}
 
 	@Test
 	public void testMaxLineSizePropertyOverrideStillWorks() throws Exception {
 		// 合法覆写与max（显式无上限逃生门）不受容错影响
 		Assertions.assertEquals("1048576", runProbe("-DcommandConsoleMaxLineSize=1M"));
-		Assertions.assertEquals(String.valueOf(Integer.MAX_VALUE), runProbe("-DcommandConsoleMaxLineSize=max"));
+		Assertions.assertEquals(Integer.MAX_VALUE, CommandConsole.resolveMaxLineBufferSize("max", 65536));
 	}
 
 	private static String runProbe(String prop) throws Exception {

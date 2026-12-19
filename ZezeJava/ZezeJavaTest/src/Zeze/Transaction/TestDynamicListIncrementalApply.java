@@ -37,11 +37,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Fast
 public class TestDynamicListIncrementalApply {
-	@Test
-	public void restoresNestedChangeThroughHandwrittenRegistration(@TempDir Path dir) throws Exception {
-		runProbe(dir, HandwrittenHost.class);
-	}
-
 	public static final class HandwrittenHost extends EmptyBean {
 		public static final class OrderDynamic extends DynamicBean {
 			public OrderDynamic() {
@@ -67,26 +62,27 @@ public class TestDynamicListIncrementalApply {
 				return new OrderDynamic(value);
 			}
 		}
+	}
 
-		public static void main(String[] args) {
-			var source = new OrderDynamic();
-			var order = new Order();
-			source.setBean(order);
-			var inner = new LogDynamic(order, 7, order.getDirectQuantity());
-			inner.setValue(new Quantity(52));
-			var edit = new LogBean(0, order);
-			edit.addChild(order, inner);
-			var outer = new LogDynamic(new HandwrittenHost(), 1, source);
-			outer.addChild(source, edit);
-			var input = ByteBuffer.Allocate();
-			outer.encode(input);
-			var target = new OrderDynamic();
-			var copy = new Order();
-			target.setBean(copy);
-			target.applyDelta(input);
-			assertTrue(input.isEmpty());
-			assertEquals(52, assertInstanceOf(Quantity.class, copy.getDirectQuantity().getBean()).getQuantity());
-		}
+	@Test
+	public void restoresNestedChangeThroughHandwrittenRegistration() {
+		var source = new HandwrittenHost.OrderDynamic();
+		var order = new Order();
+		source.setBean(order);
+		var inner = new LogDynamic(order, 7, order.getDirectQuantity());
+		inner.setValue(new Quantity(52));
+		var edit = new LogBean(0, order);
+		edit.addChild(order, inner);
+		var outer = new LogDynamic(new HandwrittenHost(), 1, source);
+		outer.addChild(source, edit);
+		var input = ByteBuffer.Allocate();
+		outer.encode(input);
+		var target = new HandwrittenHost.OrderDynamic();
+		var copy = new Order();
+		target.setBean(copy);
+		target.applyDelta(input);
+		assertTrue(input.isEmpty());
+		assertEquals(52, assertInstanceOf(Quantity.class, copy.getDirectQuantity().getBean()).getQuantity());
 	}
 
 	@Test

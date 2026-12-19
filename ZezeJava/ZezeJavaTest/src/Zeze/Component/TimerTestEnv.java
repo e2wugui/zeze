@@ -5,6 +5,8 @@ import org.jspecify.annotations.Nullable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
+import java.util.concurrent.RunnableScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
@@ -86,6 +88,20 @@ final class TimerTestEnv implements AutoCloseable {
 			Assertions.assertNotNull(scheduled, "timer must have been scheduled");
 			scheduled.get(5, TimeUnit.SECONDS);
 			Assertions.assertTrue(queue.size() > blockedSize, "old fire must be queued behind the blocker");
+		}
+
+		// The contract is ordering, not elapsed time. Dispatch the actual one-shot task on
+		// its own executor only after proving the stale fire left it pending and installed.
+		void drainAndFireReplacement(Timer timer, String timerId) throws Exception {
+			RunnableScheduledFuture<?> task = Assertions.assertInstanceOf(RunnableScheduledFuture.class, timer.timerFutures.get(timerId));
+			drain();
+			Assertions.assertSame(task, timer.timerFutures.get(timerId));
+			Assertions.assertFalse(task.isDone(), "replacement must still be pending after old fire");
+			Assertions.assertFalse(task.isPeriodic());
+			var pool = Assertions.assertInstanceOf(ScheduledThreadPoolExecutor.class, Task.getScheduledThreadPool());
+			Assertions.assertTrue(pool.remove(task), "replacement must be queued on the scheduler");
+			pool.execute(task);
+			task.get(5, TimeUnit.SECONDS);
 		}
 
 		void drain() throws Exception {

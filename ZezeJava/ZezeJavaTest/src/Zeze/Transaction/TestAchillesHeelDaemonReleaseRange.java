@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.parallel.Isolated;
 
 import Zeze.Application;
 import Zeze.Config;
@@ -33,22 +32,17 @@ import Zeze.Util.Reflect;
  * 修复后：越界包记 error 丢弃，处理体整体 try-catch 兜底，线程必须持续存活。
  */
 @Fast
-@Isolated("ProcessDaemon 使用 JVM 级属性")
 @Timeout(15)
 public class TestAchillesHeelDaemonReleaseRange {
 	private @Nullable Application app;
 	private @Nullable AchillesHeelDaemon daemon;
 	private @Nullable DatagramSocket peer;
 	private @Nullable SocketAddress daemonAddress;
-	private final @Nullable String oldPort = System.getProperty(Daemon.propertyNamePort);
-	private final @Nullable String oldInstanceId = System.getProperty(Daemon.propertyNameInstanceId);
 	private static final long INSTANCE_ID = 17;
 
 	private GlobalAgentBase setup(AtomicInteger checks, AtomicInteger releases) throws Exception {
 		peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 		peer.setSoTimeout(3000);
-		System.setProperty(Daemon.propertyNamePort, String.valueOf(peer.getLocalPort()));
-		System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
 		var config = new Config();
 		config.setServiceManager("disable");
 		config.setNoDatabase(true); // 仅需要守护线程骨架，不需要数据库
@@ -80,7 +74,8 @@ public class TestAchillesHeelDaemonReleaseRange {
 
 	private void startProcessDaemon(GlobalAgentBase... agents) throws Exception {
 		var socket = java.util.Objects.requireNonNull(peer);
-		daemon = new AchillesHeelDaemon(java.util.Objects.requireNonNull(app), agents);
+		daemon = new AchillesHeelDaemon(java.util.Objects.requireNonNull(app), agents,
+				new AchillesHeelDaemon.Peer(socket.getLocalPort(), INSTANCE_ID));
 		var register = Assertions.assertInstanceOf(Daemon.Register.class, Daemon.receiveCommand(socket));
 		daemonAddress = register.peer;
 		acknowledge(socket, register);
@@ -132,14 +127,6 @@ public class TestAchillesHeelDaemonReleaseRange {
 		} finally {
 			if (peer != null)
 				peer.close();
-			if (oldPort != null)
-				System.setProperty(Daemon.propertyNamePort, oldPort);
-			else
-				System.clearProperty(Daemon.propertyNamePort);
-			if (oldInstanceId != null)
-				System.setProperty(Daemon.propertyNameInstanceId, oldInstanceId);
-			else
-				System.clearProperty(Daemon.propertyNameInstanceId);
 		}
 	}
 
@@ -230,7 +217,6 @@ public class TestAchillesHeelDaemonReleaseRange {
 	@Test
 	public void testThreadDaemonKeepAliveFailureDoesNotBlockStartReleaseOrOtherAgents() throws Exception {
 		Assumptions.assumeFalse(Reflect.inDebugMode, "debug mode skips idle startRelease");
-		System.clearProperty(Daemon.propertyNamePort);
 		app = newNoDbApp("TestAchillesHeelDaemon.threadKeepAlive");
 		var release0 = new CountDownLatch(1);
 		var release1 = new CountDownLatch(1);
@@ -239,7 +225,7 @@ public class TestAchillesHeelDaemonReleaseRange {
 		var agent0 = newStubAgent(app, true, false, release0, ka0);
 		var agent1 = newStubAgent(app, false, false, release1, ka1);
 
-		daemon = new AchillesHeelDaemon(app, new GlobalAgentBase[]{agent0, agent1});
+		daemon = new AchillesHeelDaemon(app, new GlobalAgentBase[]{agent0, agent1}, null);
 		daemon.start();
 
 		Assertions.assertTrue(release0.await(5, TimeUnit.SECONDS),
@@ -252,7 +238,6 @@ public class TestAchillesHeelDaemonReleaseRange {
 	@Test
 	public void testThreadDaemonIsolatesPerAgentException() throws Exception {
 		Assumptions.assumeFalse(Reflect.inDebugMode, "debug mode skips idle startRelease");
-		System.clearProperty(Daemon.propertyNamePort);
 		app = newNoDbApp("TestAchillesHeelDaemon.threadPerAgent");
 		var release0 = new CountDownLatch(1);
 		var release1 = new CountDownLatch(1);
@@ -261,7 +246,7 @@ public class TestAchillesHeelDaemonReleaseRange {
 		var agent0 = newStubAgent(app, false, true, release0, ka0);
 		var agent1 = newStubAgent(app, false, false, release1, ka1);
 
-		daemon = new AchillesHeelDaemon(app, new GlobalAgentBase[]{agent0, agent1});
+		daemon = new AchillesHeelDaemon(app, new GlobalAgentBase[]{agent0, agent1}, null);
 		daemon.start();
 
 		Assertions.assertTrue(release1.await(5, TimeUnit.SECONDS),
@@ -273,8 +258,6 @@ public class TestAchillesHeelDaemonReleaseRange {
 		Assumptions.assumeFalse(Reflect.inDebugMode, "debug mode skips idle startRelease");
 		peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 		peer.setSoTimeout(3000);
-		System.setProperty(Daemon.propertyNamePort, String.valueOf(peer.getLocalPort()));
-		System.setProperty(Daemon.propertyNameInstanceId, Long.toString(INSTANCE_ID));
 		app = newNoDbApp("TestAchillesHeelDaemon.processKeepAlive");
 		var release0 = new CountDownLatch(1);
 		var release1 = new CountDownLatch(1);

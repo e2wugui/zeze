@@ -28,15 +28,27 @@ public class AchillesHeelDaemon {
 	private final @Nullable ThreadDaemon td;
 	private final @Nullable ProcessDaemon pd;
 
-	public AchillesHeelDaemon(Application zeze, GlobalAgentBase [] agents) throws Exception {
-		this.zeze = zeze;
-		this.agents = agents.clone();
-		var peerPort = System.getProperty(Daemon.propertyNamePort);
-		if (peerPort != null) {
+	record Peer(int port, long instanceId) {
+		static @Nullable Peer fromProperties() {
+			var port = System.getProperty(Daemon.propertyNamePort);
+			if (port == null)
+				return null;
 			var instanceId = Long.getLong(Daemon.propertyNameInstanceId, 0L);
 			if (instanceId == 0)
 				throw new IllegalStateException("Missing Daemon instance ID; deploy the same version of Daemon and GS");
-			pd = new ProcessDaemon(Integer.parseInt(peerPort), instanceId);
+			return new Peer(Integer.parseInt(port), instanceId);
+		}
+	}
+
+	public AchillesHeelDaemon(Application zeze, GlobalAgentBase [] agents) throws Exception {
+		this(zeze, agents, Peer.fromProperties());
+	}
+
+	AchillesHeelDaemon(Application zeze, GlobalAgentBase[] agents, @Nullable Peer peer) throws IOException {
+		this.zeze = zeze;
+		this.agents = agents.clone();
+		if (peer != null) {
+			pd = new ProcessDaemon(peer.port(), peer.instanceId());
 			td = null;
 			pd.transport.start();
 		} else {

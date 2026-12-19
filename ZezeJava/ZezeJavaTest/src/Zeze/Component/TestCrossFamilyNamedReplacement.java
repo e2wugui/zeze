@@ -85,7 +85,7 @@ public class TestCrossFamilyNamedReplacement {
 			queue.awaitDispatch(env.timer.timerFutures.get(timerId));
 
 			env.transaction(() -> {
-				var replacement = TimerSpec.ofDelay(2_000).times(1).oneByOneKey(queue.key);
+				var replacement = TimerSpec.ofDelay(60_000).times(1).oneByOneKey(queue.key);
 				if (globalFirst) {
 					env.timer.cancel(timerId);
 					Assertions.assertTrue(roleTimer.scheduleOnlineNamed(roleId, timerId, replacement,
@@ -96,9 +96,7 @@ public class TestCrossFamilyNamedReplacement {
 				}
 				return 0L;
 			});
-			var replacementFuture = requireNonNull(env.timer.timerFutures.get(timerId));
-			queue.drain();
-			Assertions.assertFalse(replacementFuture.isDone(), "replacement must still be pending after old fire");
+			queue.drainAndFireReplacement(env.timer, timerId);
 
 			Assertions.assertTrue(requireNonNull(replacementFired).await(5, TimeUnit.SECONDS),
 					"a replacement in another timer family must still execute its own handle");
