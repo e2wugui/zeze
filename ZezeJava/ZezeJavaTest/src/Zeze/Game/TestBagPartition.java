@@ -61,12 +61,10 @@ public class TestBagPartition {
 
 	@AfterEach
 	public void tearDown() throws Exception {
-		if (module != null) {
-			module.UnRegisterZezeTables(requireNonNull(app));
-			module = null;
-		}
 		if (app != null) {
+			// 最终检查点仍需写背包表，交给 Application 在保存后随数据库关闭。
 			app.stop();
+			module = null;
 			app = null;
 		}
 	}
