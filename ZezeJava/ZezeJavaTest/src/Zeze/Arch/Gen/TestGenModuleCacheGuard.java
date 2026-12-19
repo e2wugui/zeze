@@ -46,9 +46,11 @@ public class TestGenModuleCacheGuard {
 	}
 
 	/** 独立子装载器：把模块类字节码 defineClass 到独立装载器，使同名类具备不同 Class 身份。 */
+	private static final class IsolatedModuleLoader extends ClassLoader {
 		private final String className;
 		private final byte[] bytes;
 
+		IsolatedModuleLoader(ClassLoader parent, String className, byte[] bytes) {
 			super(parent);
 			this.className = className;
 			this.bytes = bytes;
@@ -157,6 +159,7 @@ public class TestGenModuleCacheGuard {
 		var classFile = cpDir.resolve("modcache").resolve(simpleName + ".class");
 		Files.createDirectories(classFile.getParent());
 		Files.write(classFile, bytes);
+		requireNonNull(delegatingLoader).currentModuleLoader = new IsolatedModuleLoader(
 				TestGenModuleCacheGuard.class.getClassLoader(), className, bytes);
 		generator.getCompiler().useOptions("-cp",
 				cpDir + File.pathSeparator + harness.ForkedJvmExtension.classpath(TestGenModuleCacheGuard.class));
