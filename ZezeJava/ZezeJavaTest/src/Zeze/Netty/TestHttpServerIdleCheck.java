@@ -200,7 +200,7 @@ public class TestHttpServerIdleCheck {
 	public void testH2ActiveStreamWriteNotKilled() throws Exception {
 		try (var client = new H2TestClient()) {
 			client.connect(uploadPort);
-			var result = client.request(io.netty.handler.codec.http.HttpMethod.GET, "/h2stream", null).get(10, java.util.concurrent.TimeUnit.SECONDS);
+			var result = client.request(io.netty.handler.codec.http.HttpMethod.GET, "/h2stream", null).done().get(10, java.util.concurrent.TimeUnit.SECONDS);
 			Assertions.assertEquals(io.netty.handler.codec.http.HttpResponseStatus.OK, result.status());
 			var expected = new StringBuilder();
 			for (int i = 0; i < 8; i++)
