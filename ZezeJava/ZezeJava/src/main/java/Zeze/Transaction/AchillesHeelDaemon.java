@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import Zeze.Application;
@@ -364,7 +365,8 @@ public class AchillesHeelDaemon {
 	}
 
 	private final class ThreadDaemon extends Thread {
-		private volatile boolean running = true;
+		// 停机只唤醒巡检间隔，不中断正在执行的检查或清理。
+		private final CountDownLatch stopped = new CountDownLatch(1);
 
 		public ThreadDaemon() {
 			super("AchillesHeelDaemon");
@@ -373,7 +375,7 @@ public class AchillesHeelDaemon {
 
 		@Override
 		public void run() {
-			while (running) {
+			while (stopped.getCount() != 0) {
 				var now = System.currentTimeMillis();
 				for (int i = 0; i < agents.length; i++) {
 					try {
@@ -407,8 +409,7 @@ public class AchillesHeelDaemon {
 					}
 				}
 				try {
-					//noinspection BusyWait
-					Thread.sleep(1000);
+					stopped.await(1, TimeUnit.SECONDS);
 				} catch (InterruptedException e) {
 					logger.warn("sleep", e);
 				}
@@ -416,7 +417,7 @@ public class AchillesHeelDaemon {
 		}
 
 		public void stopAndJoin() {
-			running = false;
+			stopped.countDown();
 			try {
 				join();
 			} catch (InterruptedException e) {

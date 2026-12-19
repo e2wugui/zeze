@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.concurrent.Future;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -426,7 +427,8 @@ public class Daemon {
 		private final long instanceId;
 		private final AtomicReferenceArray<@Nullable Slot> slots;
 		private volatile boolean unregistered;
-		private volatile boolean running = true;
+		// 停机只唤醒巡检间隔，不中断正在执行的检查或清理。
+		private final CountDownLatch stopped = new CountDownLatch(1);
 		private boolean expiring; // 在 Monitor 锁下与注销决定强杀先后。
 
 		public Monitor(Register reg) {
@@ -461,6 +463,7 @@ public class Daemon {
 			if (expiring)
 				return false;
 			unregistered = true;
+			stopped.countDown();
 			return true;
 		}
 
@@ -476,7 +479,7 @@ public class Daemon {
 		@Override
 		public void run() {
 			try {
-				while (running && !unregistered) {
+				while (stopped.getCount() != 0) {
 					var now = System.currentTimeMillis();
 					for (int i = 0; i < slots.length() && !unregistered; i++) {
 						var slot = slots.get(i);
@@ -503,7 +506,7 @@ public class Daemon {
 							}
 						}
 					}
-					Thread.sleep(1000);
+					stopped.await(1, TimeUnit.SECONDS);
 				}
 			} catch (Throwable ex) {
 				logger.fatal("Monitor.run", ex);
@@ -512,7 +515,7 @@ public class Daemon {
 		}
 
 		public void stopAndJoin() throws InterruptedException {
-			running = false;
+			stopped.countDown();
 			join();
 		}
 	}

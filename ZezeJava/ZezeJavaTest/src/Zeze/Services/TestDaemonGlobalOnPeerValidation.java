@@ -3,8 +3,8 @@ package Zeze.Services;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
-import java.net.SocketTimeoutException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Serialize.ByteBuffer;
 import harness.Fast;
 import harness.proc.Procs;
@@ -27,7 +27,21 @@ public class TestDaemonGlobalOnPeerValidation {
 	}
 
 	private static final class DaemonLoop implements AutoCloseable {
-		private final DatagramSocket receiver = socket();
+		private int received;
+		private final AtomicInteger sends = new AtomicInteger();
+		private final DatagramSocket receiver = new DatagramSocket(0, InetAddress.getLoopbackAddress()) {
+			@Override
+			public void receive(DatagramPacket packet) throws java.io.IOException {
+				super.receive(packet);
+				received++;
+			}
+
+			@Override
+			public void send(DatagramPacket packet) throws java.io.IOException {
+				sends.incrementAndGet();
+				super.send(packet);
+			}
+		};
 		private final java.lang.reflect.Method mainRun = Daemon.class.getDeclaredMethod("mainRun");
 		private final java.lang.reflect.Method joinMonitors = Daemon.class.getDeclaredMethod("joinMonitors");
 		private final java.lang.reflect.Field udpSocket = Daemon.class.getDeclaredField("udpSocket");
@@ -35,6 +49,7 @@ public class TestDaemonGlobalOnPeerValidation {
 		private final java.lang.reflect.Field subprocess = Daemon.class.getDeclaredField("subprocess");
 
 		DaemonLoop() throws Exception {
+			receiver.setSoTimeout(500);
 			mainRun.setAccessible(true);
 			joinMonitors.setAccessible(true);
 			udpSocket.setAccessible(true);
@@ -53,8 +68,10 @@ public class TestDaemonGlobalOnPeerValidation {
 		}
 
 		void dispatch(DatagramSocket from, Daemon.Command command) throws Exception {
+			int before = received;
 			send(from, command);
 			mainRun.invoke(null);
+			assertEquals(before + 1, received, "必须实际收到本次命令");
 		}
 
 		long configuredActiveTime() throws Exception {
@@ -75,11 +92,20 @@ public class TestDaemonGlobalOnPeerValidation {
 		}
 
 		void expectReply(DatagramSocket from, Daemon.Command command, int code) throws Exception {
+			int before = sends.get();
 			dispatch(from, command);
+			assertEquals(before + 1, sends.get(), "命令应同步发送一次应答");
 			var ack = assertInstanceOf(Daemon.CommonResult.class, Daemon.receiveCommand(from));
 			assertEquals(command.reliableSerialNo, ack.reliableSerialNo);
 			assertEquals(INSTANCE_ID, ack.instanceId);
 			assertEquals(code, ack.code);
+		}
+
+		void expectIgnored(DatagramSocket from, Daemon.Command command) throws Exception {
+			// mainRun 同步处理一个数据包后返回。直接检查发送端，误回其它地址也能发现。
+			int before = sends.get();
+			dispatch(from, command);
+			assertEquals(before, sends.get(), "被忽略的命令不得发送应答");
 		}
 
 		@Override
@@ -98,8 +124,7 @@ public class TestDaemonGlobalOnPeerValidation {
 		try (var daemon = new DaemonLoop(); var peer = socket(); var other = socket()) {
 			var now = System.currentTimeMillis();
 			var on = new Daemon.GlobalOn(INSTANCE_ID, SERVER_ID, 0, now, 60_000, 120_000);
-			daemon.dispatch(peer, on);
-			assertThrows(SocketTimeoutException.class, () -> Daemon.receiveCommand(peer));
+			daemon.expectIgnored(peer, on);
 
 			var register = new Daemon.Register(INSTANCE_ID, SERVER_ID, 1);
 			daemon.expectReply(peer, new Daemon.Register(INSTANCE_ID, SERVER_ID, 0), 2);
@@ -109,10 +134,8 @@ public class TestDaemonGlobalOnPeerValidation {
 			daemon.expectReply(other, register, 1);
 			daemon.expectReply(other, new Daemon.Register(INSTANCE_ID, SERVER_ID + 1, 1), 0);
 
-			daemon.dispatch(other, on);
-			assertThrows(SocketTimeoutException.class, () -> Daemon.receiveCommand(other));
-			daemon.dispatch(peer, new Daemon.GlobalOn(INSTANCE_ID - 1, SERVER_ID, 0, now, 60_000, 120_000));
-			assertThrows(SocketTimeoutException.class, () -> Daemon.receiveCommand(peer));
+			daemon.expectIgnored(other, on);
+			daemon.expectIgnored(peer, new Daemon.GlobalOn(INSTANCE_ID - 1, SERVER_ID, 0, now, 60_000, 120_000));
 
 			daemon.expectReply(peer, new Daemon.GlobalOn(INSTANCE_ID, SERVER_ID, 1, now, 60_000, 120_000), 2);
 			daemon.expectReply(peer, on, 0);
@@ -121,8 +144,7 @@ public class TestDaemonGlobalOnPeerValidation {
 			daemon.expectReply(peer, unregister, 0);
 			daemon.dispatch(peer, new Daemon.ActiveTime(INSTANCE_ID, SERVER_ID, 0, now + 1));
 			daemon.expectReply(peer, register, 0);
-			daemon.dispatch(peer, on);
-			assertThrows(SocketTimeoutException.class, () -> Daemon.receiveCommand(peer));
+			daemon.expectIgnored(peer, on);
 		}
 	}
 
