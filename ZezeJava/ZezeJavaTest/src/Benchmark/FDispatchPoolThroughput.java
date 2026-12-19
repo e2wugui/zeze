@@ -39,7 +39,7 @@ public class FDispatchPoolThroughput {
 				for (int i = 0; i < AddCount; ++i) {
 					final long key = i % ConcurrentLevel;
 					tasks.add(TaskSpec.ofProcedure(
-							Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
+							App.Instance.getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
 					if ((i + 1) % Batch == 0) {
 						for (var task : tasks)
 							Assertions.assertEquals(0L, task.get().longValue());
@@ -50,7 +50,7 @@ public class FDispatchPoolThroughput {
 					Assertions.assertEquals(0L, task.get().longValue());
 			});
 			System.out.println(Zeze.Util.ZezeCounter.instance.snapshotAndReset().formattedLog());
-			App.Instance.getZeze().newProcedure(FDispatchPoolThroughput::Check, "check").call());
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(FDispatchPoolThroughput::Check, "check").call());
 			removeAll();
 		} finally {
 			//App.Instance.Stop();

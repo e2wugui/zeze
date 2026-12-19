@@ -32,12 +32,12 @@ public class BBasicSimpleAddConcurrentWithConflict {
 				var tasks = new ArrayList<Future<Long>>(AddCount);
 				for (int i = 0; i < AddCount; ++i)
 					tasks.add(TaskSpec.ofProcedure(
-							Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Add, "Add")).submitNow());
+							App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Add, "Add")).submitNow());
 				for (var task : tasks)
 					Assertions.assertEquals(0L, task.get().longValue());
 			});
 			System.out.println(Zeze.Util.ZezeCounter.instance.snapshotAndReset().formattedLog());
-			App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Check, "check").call());
+			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Check, "check").call());
 		} finally {
 			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(BBasicSimpleAddConcurrentWithConflict::Remove, "remove").call());
 		}
