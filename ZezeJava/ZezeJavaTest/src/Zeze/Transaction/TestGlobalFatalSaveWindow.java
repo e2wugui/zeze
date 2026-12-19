@@ -332,7 +332,7 @@ public class TestGlobalFatalSaveWindow {
 			} finally { cp.endCommit(); resume.countDown(); }
 			saver.get(30, TimeUnit.SECONDS);
 			assertEquals(Procedure.Closed, late.get(20, TimeUnit.SECONDS));
-			assertTrue(db.attempts >= 6);
+			assertTrue(db.attempts.size() >= 6);
 			assertEquals(41, TestFormalCheckpoint.disk(a.table, 1));
 			b.put(52); // real Reduce and acquire from the now quiescent A
 			b.app.checkpointRun();
