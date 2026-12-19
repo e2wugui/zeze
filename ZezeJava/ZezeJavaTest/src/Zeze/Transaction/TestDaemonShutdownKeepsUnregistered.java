@@ -312,7 +312,8 @@ public class TestDaemonShutdownKeepsUnregistered {
 				while (latest.reliableSerialNo == old.reliableSerialNo && System.nanoTime() - deadline < 0)
 					latest = receive(peer, Daemon.GlobalOn.class);
 				assertNotEquals(old.reliableSerialNo, latest.reliableSerialNo);
-				assertEquals(agent.getConfig().serverReleaseTimeout, latest.globalConfig.serverReleaseTimeout);
+				// 外部守护进程按总空闲时间判定终止，GlobalOn 的 release 字段携带 kill 阈值。
+				assertEquals(agent.getConfig().serverKillTimeout, latest.globalConfig.serverReleaseTimeout);
 				acknowledge(peer, old);
 				Daemon.sendCommand(peer, java.util.Objects.requireNonNull(latest.peer),
 						new Daemon.CommonResult(latest.reliableSerialNo, INSTANCE_ID - 1, 0));
