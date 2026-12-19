@@ -376,7 +376,7 @@ public class TestCommitServerTimeoutContract {
 			var earlyReply = new java.util.concurrent.atomic.AtomicBoolean();
 			var r = new Zeze.Builtin.Dbh2.Commit.Commit() {
 				@Override
-				public void SendResult(@Nullable Zeze.Net.Binary result) {
+				public void SendResult(Zeze.Net.@Nullable Binary result) {
 					var delivery = stub.commitFuture;
 					if (delivery == null || !delivery.isDone())
 						earlyReply.set(true);
