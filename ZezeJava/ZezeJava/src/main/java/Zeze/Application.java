@@ -15,6 +15,7 @@ import java.util.Properties;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 import Zeze.Arch.ProviderApp;
@@ -535,14 +536,23 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
+	private static final AtomicReference<@Nullable String> lastStartupClasspath = new AtomicReference<>();
+
 	public static void logSystemProperties() {
+		logSystemProperties(true);
+	}
+
+	private static void logSystemProperties(boolean explicit) {
 		var rt = Runtime.getRuntime();
 		logger.info("java.version={}; os={},{},{}; cpu.cores={}; jvm.heap={}/{}M; file.encoding={}; timezone.offset={}",
 			System.getProperty("java.version"), System.getProperty("os.name"), System.getProperty("os.version"),
 			System.getProperty("os.arch"), rt.availableProcessors(), rt.totalMemory() >> 20,
 			rt.maxMemory() >> 20, Charset.defaultCharset().displayName(), TimeZone.getDefault().getRawOffset());
 		logger.info("user.name={}; user.dir={}", System.getProperty("user.name"), System.getProperty("user.dir"));
-		logger.info("java.class.path={}", System.getProperty("java.class.path"));
+		// 同一 JVM 启动多个实例时，长类路径只在变化时重复打印。显式诊断始终输出全文。
+		var classpath = System.getProperty("java.class.path");
+		if (explicit || (logger.isInfoEnabled() && !Objects.equals(lastStartupClasspath.getAndSet(classpath), classpath)))
+			logger.info("java.class.path={}", classpath);
 		logger.info("sun.java.command={}", System.getProperty("sun.java.command"));
 		int i = 0;
 		for (var arg : ManagementFactory.getRuntimeMXBean().getInputArguments())
@@ -612,7 +622,7 @@ public final class Application extends ReentrantLock {
 
 	// 由公开 start/stop 持有 Application 的原有锁后调用。
 	private void startUnderLock() throws Exception {
-		logSystemProperties();
+		logSystemProperties(false);
 		logZezeVersion();
 		var serverId = conf.getServerId();
 		logger.info("Start ServerId={}", serverId);
