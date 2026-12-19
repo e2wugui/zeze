@@ -222,6 +222,13 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		var activeTimeField = holderS.getClass().getDeclaredField("activeTime");
 		activeTimeField.setAccessible(true);
 		activeTimeField.setLong(holderS, System.currentTimeMillis() - 100_000);
+		// 推进已登记的真实巡检，仍由 DaemonTimer 派发并由下方会话锁和等待队列确认完成。
+		var daemonField = GlobalCacheManagerAsyncServer.class.getDeclaredField("achillesHeelDaemonTimer");
+		daemonField.setAccessible(true);
+		var timer = daemonField.get(gcm);
+		var pending = Zeze.Util.DaemonTimer.class.getDeclaredField("pending");
+		pending.setAccessible(true);
+		harness.ScheduledActions.firePending((java.util.concurrent.Future<?>)pending.get(timer), 5);
 		var sessionIdField = holderS.getClass().getDeclaredField("sessionId");
 		sessionIdField.setAccessible(true);
 		// sessionId 为普通字段，必须在生产 CacheHolder 的同一把锁下观察解绑。

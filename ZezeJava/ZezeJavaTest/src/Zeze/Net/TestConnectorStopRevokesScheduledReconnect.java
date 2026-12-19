@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -11,6 +12,7 @@ import Zeze.Net.Connector;
 import Zeze.Net.Service;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.ScheduledActions;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,7 @@ public class TestConnectorStopRevokesScheduledReconnect {
 	// 两次拨号失败已处理完后，下一次非测试线程取锁来自排程重连。
 	// 在其退出临界区前检查发布结果，避免 DNS 立即失败又清空 socket 掩盖旧任务复活。
 	private static final class ObservedConnector extends Connector {
+		final CountDownLatch firstClose = new CountDownLatch(1);
 		final CountDownLatch closed = new CountDownLatch(2);
 		final CountDownLatch dispatched = new CountDownLatch(1);
 		final CountDownLatch finished = new CountDownLatch(1);
@@ -71,6 +74,21 @@ public class TestConnectorStopRevokesScheduledReconnect {
 		public void OnSocketClose(AsyncSocket socket, @Nullable Throwable error) throws Exception {
 			super.OnSocketClose(socket, error);
 			closed.countDown();
+			firstClose.countDown();
+		}
+
+		void fireRetry() throws Exception {
+			var field = Connector.class.getDeclaredField("reconnectTask");
+			field.setAccessible(true);
+			Future<?> retry;
+			lock();
+			try {
+				retry = (Future<?>)field.get(this);
+			} finally {
+				unlock();
+			}
+			Assertions.assertNotNull(retry);
+			ScheduledActions.firePending(retry, 1);
 		}
 
 		@Override
@@ -108,6 +126,9 @@ public class TestConnectorStopRevokesScheduledReconnect {
 		connector.SetService(client);
 		try {
 			connector.start();
+			// 只推进准备阶段。与 stop/disable 竞争的下一轮仍须由调度器自然派发。
+			Assertions.assertTrue(connector.firstClose.await(15, TimeUnit.SECONDS));
+			connector.fireRetry();
 			Assertions.assertTrue(connector.closed.await(15, TimeUnit.SECONDS), "重连链应至少完成一次重试");
 			int attempts;
 			connector.lock();
@@ -130,8 +151,10 @@ public class TestConnectorStopRevokesScheduledReconnect {
 
 			if (stop)
 				connector.start();
-			else
+			else {
 				connector.setAutoReconnect(true);
+				connector.fireRetry();
+			}
 			await("新意图须恢复拨号", 15_000, () -> client.attempts.get() > attempts);
 		} finally {
 			connector.stop();
