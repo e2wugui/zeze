@@ -89,7 +89,8 @@ public class TestCounterInitializationOrder {
 					}
 				});
 			}
-			assertTrue(ready.await(5, TimeUnit.SECONDS), "both initializers must be ready");
+			if (!ready.await(5, TimeUnit.SECONDS))
+				throw new AssertionError("both initializers must be ready");
 			start.countDown();
 			for (var thread : threads) {
 				thread.join(5000);
