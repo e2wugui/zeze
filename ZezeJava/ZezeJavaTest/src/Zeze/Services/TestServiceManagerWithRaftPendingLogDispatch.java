@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
 import Zeze.Net.AsyncSocket;
+import Zeze.Net.RpcExpiry;
 import Zeze.Net.Service;
 import Zeze.Raft.GetLeader;
 import Zeze.Raft.Raft;
@@ -69,7 +70,9 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 				Assertions.assertFalse(requireNonNull(timeout.socket).isClosed());
 				Assertions.assertFalse(requireNonNull(timeout.keepAliveSender).isClosed());
 				timeout.answerKeepAlive = false;
-				await(() -> timeout.ignored.getCount() == 0 && requireNonNull(timeout.socket).isClosed(),
+				Assertions.assertTrue(timeout.ignored.await(5, TimeUnit.SECONDS), "对端必须收到并忽略真实探活");
+				RpcExpiry.expireCallback(requireNonNull(timeout.keepAliveSender), requireNonNull(timeout.faultProbes.peek()));
+				await(() -> requireNonNull(timeout.socket).isClosed(),
 						12_000, "未决日志期间KeepAlive超时仍应关闭连接");
 				// 若某个回调误关两条连接，另一条在途 RPC 会被 dispose 成 ErrorSendFail。
 				assertProbeResult(failure, false, Procedure.LogicError);
