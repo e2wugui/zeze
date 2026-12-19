@@ -1,6 +1,7 @@
 package Zeze.Transaction;
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 import harness.FastServerIds;
 import java.lang.reflect.Field;
@@ -71,7 +72,7 @@ public class TestReduceInvalidAllFlush {
 		}
 	};
 
-	private static void setGlobalAgent(Application app, IGlobalAgent agent) throws ReflectiveOperationException {
+	private static void setGlobalAgent(Application app, @Nullable IGlobalAgent agent) throws ReflectiveOperationException {
 		Field f = Application.class.getDeclaredField("globalAgent");
 		f.setAccessible(true);
 		f.set(app, agent);
@@ -83,6 +84,7 @@ public class TestReduceInvalidAllFlush {
 		var table = new Table3();
 		app.addTable("", table);
 		app.start();
+		var original = app.getGlobalAgent();
 		try {
 			setGlobalAgent(app, stubAgent);
 			var key = 21L;
@@ -117,7 +119,11 @@ public class TestReduceInvalidAllFlush {
 			Assertions.assertEquals(0L, rcGet);
 			Assertions.assertEquals(200, out[0]);
 		} finally {
-			app.stop();
+			try {
+				setGlobalAgent(app, original);
+			} finally {
+				app.stop();
+			}
 		}
 	}
 }

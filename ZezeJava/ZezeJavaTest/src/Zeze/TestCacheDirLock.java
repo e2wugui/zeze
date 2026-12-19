@@ -73,13 +73,26 @@ public class TestCacheDirLock {
 	public void testLockReleasedAfterStopAllowsRestart() throws Exception {
 		var app1 = new Application("CacheDirRestartA", newConf());
 		app1.start();
-		app1.stop();
+		var directory = Path.of("zeze_local_" + SERVER_ID);
+		var local = app1.getDatabase(directory.toString());
+		try {
+			assertTrue(Files.isDirectory(directory));
+			assertTrue(Files.isRegularFile(directory.resolve("CURRENT")));
+		} finally {
+			app1.stop();
+		}
+		assertThrows(IllegalStateException.class, () -> local.openTable("late", 1));
+		assertFalse(Files.exists(directory), "停止后的迟到开表不能重建目录");
 
 		// 前一实例已停（锁释放+目录删除）：同serverId再启必须成功。
 		var app2 = new Application("CacheDirRestartB", newConf());
 		assertDoesNotThrow(app2::start, "锁释放后同serverId再启动不得被残留锁拒绝");
 		try {
 			assertEquals(Procedure.Success, app2.newProcedure(() -> 0L, "CacheDirLock.AfterRestart").call());
+			var restarted = app2.getDatabase(directory.toString());
+			assertTrue(restarted.openTable("dynamic", 1).isNew());
+			assertTrue(Files.isRegularFile(directory.resolve("CURRENT")));
+			assertFalse(restarted.openTable("dynamic", 1).isNew(), "同一列族只创建一次");
 		} finally {
 			app2.stop();
 		}
@@ -90,11 +103,13 @@ public class TestCacheDirLock {
 		var directory = Path.of("zeze_local_" + SERVER_ID);
 		var app = new Application("LocalDatabasePartialStart", newConf());
 		// 启动完成本地库初始化后，默认数据库查找失败，终止统一开表流程。
-		app.getDatabases().remove("").close();
+		app.addTable("", new demo.Module1.tMemorySize());
+		var missing = app.getDatabases().remove("");
 		try {
 			assertThrows(IllegalStateException.class, app::start);
-			assertTrue(Files.isDirectory(directory));
+			assertTrue(Files.isRegularFile(directory.resolve("CURRENT")), "失败前本地库必须已经实际打开");
 		} finally {
+			app.getDatabases().put("", missing); // 恢复注册，让停机流程可以注销内建表并关闭原库。
 			app.stop();
 		}
 		assertFalse(Files.exists(directory));

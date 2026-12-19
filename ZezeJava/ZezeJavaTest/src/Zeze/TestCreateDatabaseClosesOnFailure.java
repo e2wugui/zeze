@@ -86,6 +86,7 @@ public class TestCreateDatabaseClosesOnFailure {
 			} finally {
 				Thread.interrupted();
 			}
+			assertTrue(map.containsKey(first.getName()), "第一库构造完成后才应在第二库失败");
 			assertTrue(java.nio.file.Files.exists(Path.of(first.getDatabaseUrl(), "CURRENT")), "失败前必须已打开第一库");
 			new DatabaseRocksDb(app, first).close();
 		} finally {
