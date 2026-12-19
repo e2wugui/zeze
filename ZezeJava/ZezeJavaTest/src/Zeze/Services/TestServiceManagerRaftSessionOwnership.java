@@ -12,17 +12,15 @@ import harness.ForkedJvm;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.parallel.ResourceLock;
 
 @Fast
 @ForkedJvm
-@ResourceLock("sm-session-cluster")
 public class TestServiceManagerRaftSessionOwnership {
 
 	@Test
 	@Timeout(150)
 	void currentConnectionCanLoginAgainAndPublish() throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.OWNERSHIP)) {
 			var current = cluster.login("SM.Ownership.Current");
 			var retry = new Login();
 			retry.Argument.setSessionName("SM.Ownership.Current");
@@ -42,7 +40,7 @@ public class TestServiceManagerRaftSessionOwnership {
 	@Test
 	@Timeout(150)
 	void oldConnectionCannotRemoveReplacementRegistration() throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.OWNERSHIP)) {
 			var old = cluster.login("SM.Ownership.Publisher");
 			var replacement = cluster.login("SM.Ownership.Publisher");
 			var observer = cluster.login("SM.Ownership.Observer");
@@ -69,7 +67,7 @@ public class TestServiceManagerRaftSessionOwnership {
 	@Test
 	@Timeout(150)
 	void oldConnectionCannotUnsubscribeReplacement() throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.OWNERSHIP)) {
 			var old = cluster.login("SM.Ownership.Subscriber");
 			var replacement = cluster.login("SM.Ownership.Subscriber");
 			replacement.subscribe("SM.Ownership.Feed");

@@ -13,12 +13,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 @ForkedJvm
-@org.junit.jupiter.api.parallel.ResourceLock("sm-session-cluster")
 public class TestUnobservedRaftLoadAcknowledgement {
 	@Test
 	@Timeout(240)
 	void loadBeforeAnySubscriptionReceivesSuccess() throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.LOAD_ACK)) {
 			var peer = cluster.login("UnobservedLoadSession");
 			peer.AddFactoryHandle(SetServerLoad.TypeId_, new Service.ProtocolFactoryHandle<>(
 					SetServerLoad::new, null, TransactionLevel.None, DispatchMode.Direct));

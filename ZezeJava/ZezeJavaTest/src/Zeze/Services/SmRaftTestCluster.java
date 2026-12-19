@@ -30,14 +30,32 @@ import Zeze.Util.Task;
 import org.junit.jupiter.api.Assertions;
 import org.jspecify.annotations.Nullable;
 
-/** 真实三节点 SM 协议夹具。使用本夹具的类共享 ResourceLock("sm-session-cluster")。 */
+/** 每个测试方法由 @ForkedJvm 隔离进程和数据库。同类方法串行，不同类使用独立端口段。 */
 final class SmRaftTestCluster implements AutoCloseable {
+	// 32400–32479，避开 DualStackPortAllocator 的 32200–32399 和系统临时端口。
+	enum PortRange {
+		OWNERSHIP, UNSUBSCRIBE, PENDING_LOG, LOAD_ACK;
 
-	// 动态采样端口段：固定段(32010-12)满负载下与上例cluster的异步关闭迟滞竞速——reuse=true
-	// 已设仍bind失败=活跃listener占用（soak-20261022-1956批6中，round3成波三连红）；
-	// 每实例采样互异空闲端口，彻底退出固定段竞争（GCM Release/Acquire孪生harness取端口先例）。
-	// ResourceLock 保护两个使用者的生命周期，无 Application/serverId 缓存目录。
-	private final int[] ports = freePorts(3);
+		int[] freePorts() throws java.io.IOException {
+			int first = 32400 + ordinal() * 20;
+			var result = new int[3];
+			int count = 0;
+			for (int port = first; port < first + 20; port++) {
+				try (var socket = new java.net.ServerSocket()) {
+					socket.setReuseAddress(true);
+					socket.bind(new java.net.InetSocketAddress("127.0.0.1", port));
+					result[count++] = port;
+					if (count == result.length)
+						return result;
+				} catch (java.net.BindException ignored) {
+					// 外部占用或上轮节点尚在关闭，跳过该端口。
+				}
+			}
+			throw new java.net.BindException("SM Raft " + this + " 可用端口不足: " + first + "-" + (first + 19));
+		}
+	}
+
+	private final int[] ports;
 	private static final AtomicLong REQUEST_IDS = new AtomicLong();
 	private final ArrayList<ServiceManagerWithRaft> servers = new ArrayList<>();
 	private final ArrayList<Rocks> rocks = new ArrayList<>();
@@ -45,7 +63,8 @@ final class SmRaftTestCluster implements AutoCloseable {
 	final Path directory;
 	final Path configFile;
 
-	SmRaftTestCluster() throws Exception {
+	SmRaftTestCluster(PortRange range) throws Exception {
+		ports = range.freePorts();
 		Task.tryInitThreadPool();
 		directory = Files.createTempDirectory("sm-session-cluster-");
 		configFile = directory.resolve("raft.xml");
@@ -96,30 +115,6 @@ final class SmRaftTestCluster implements AutoCloseable {
 
 	List<Rocks> nodes() {
 		return List.copyOf(rocks);
-	}
-
-	/** 同时持有全部采样socket保证互异，finally统一释放后由raft立即重绑（TOCTOU窗口极小）。 */
-	private static int[] freePorts(int count) {
-		var sampled = new ArrayList<java.net.ServerSocket>();
-		try {
-			var result = new int[count];
-			for (int i = 0; i < count; i++) {
-				var socket = new java.net.ServerSocket();
-				sampled.add(socket);
-				socket.setReuseAddress(true);
-				socket.bind(new java.net.InetSocketAddress("127.0.0.1", 0));
-				result[i] = socket.getLocalPort();
-			}
-			return result;
-		} catch (java.io.IOException e) {
-			throw new IllegalStateException("sample free ports fail", e);
-		} finally {
-			for (var socket : sampled)
-				try {
-					socket.close();
-				} catch (java.io.IOException ignore) {
-				}
-		}
 	}
 
 	Peer login(String sessionName) throws Exception {

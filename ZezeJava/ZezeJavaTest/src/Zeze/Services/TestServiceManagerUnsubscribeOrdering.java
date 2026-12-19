@@ -31,7 +31,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.parallel.ResourceLock;
 
 @Fast
 @ForkedJvm
@@ -69,9 +68,8 @@ public class TestServiceManagerUnsubscribeOrdering {
 
 	@Test
 	@Timeout(150)
-	@ResourceLock("sm-session-cluster")
 	void raftRejectedUnsubscribeKeepsLocalSubscription() throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.UNSUBSCRIBE)) {
 			var config = Config.load();
 			var sm = requireNonNull(config.getServiceManagerConf());
 			sm.setRaftXml(cluster.configFile.toString());
@@ -134,9 +132,8 @@ public class TestServiceManagerUnsubscribeOrdering {
 
 	@Test
 	@Timeout(150)
-	@ResourceLock("sm-session-cluster")
 	void raftResubscribeSurvivesEarlierUnsubscribeCaller() throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.UNSUBSCRIBE)) {
 			var config = Config.load();
 			var sm = requireNonNull(config.getServiceManagerConf());
 			sm.setRaftXml(cluster.configFile.toString());

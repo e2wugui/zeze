@@ -24,20 +24,18 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.parallel.ResourceLock;
 
 /** 超时日志仍未决时，控制和探活继续工作，业务增量须等前序日志应用后重新计算。 */
 @Fast
 @ForkedJvm
 @Timeout(150)
-@ResourceLock("sm-session-cluster")
 public class TestServiceManagerWithRaftPendingLogDispatch {
 	private static final String SERVICE = "SM.PendingLog.Service";
 	private static final long VERSION = 7;
 
 	@Test
 	void managementRequestsRunWhileRemovalIsPending() throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.PENDING_LOG)) {
 			var peer = cluster.login("SM.PendingLog.Management");
 			peer.AddFactoryHandle(GetLeader.TypeId_, new Service.ProtocolFactoryHandle<>(
 					GetLeader::new, null, TransactionLevel.None, DispatchMode.Direct));
@@ -73,7 +71,7 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 	}
 
 	private static void assertKeepAliveClosesConnection(boolean timeout) throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.PENDING_LOG)) {
 			var sessionName = "SM.PendingLog.KeepAlive";
 			var server = cluster.leaderServer();
 			var peer = cluster.login(sessionName);
@@ -123,7 +121,7 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 
 	@Test
 	void sameServiceAndVersionCanRegisterAgainAfterPendingLastRemoval() throws Exception {
-		try (var cluster = new SmRaftTestCluster()) {
+		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.PENDING_LOG)) {
 			var peer = cluster.login("SM.PendingLog.Publisher");
 			var oldInfo = info("1");
 			var newInfo = info("2");
