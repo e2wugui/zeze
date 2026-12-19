@@ -6,7 +6,9 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.lang.reflect.Field;
-import java.net.ServerSocket;
+import Zeze.Net.Binary;
+import Zeze.Net.Service;
+import java.util.concurrent.atomic.AtomicReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -49,16 +51,9 @@ import harness.ForkedJvm;
  * 应答退化为handler内立即发送（appendLog之前）：复制失败回滚后客户端已拿到rc=0假成功
  * （AllocateId号段重复发放级）。修复改用 Zeze.Raft.RocksRaft.Transaction.getCurrent()。
  * <p>
- * 用例1（红绿·确定性）：测试线程持有两个follower的Raft互斥锁 ⇒ follower的
- * processAppendEntries（持锁处理）被阻塞 ⇒ quorum确认不可达 ⇒ leader的
- * appendLog必然超时RaftRetry回滚（与TestServiceManagerWithRaftCommitThenResponse中被
- * 禁用的"close follower"法不同：锁控不依赖close()与复制应答的时序，确定性成立）。
- * 修复后：SendResult经runWhileCommit注册、_final_rollback_不触发，客户端只能拿到派发层
- * onError回的错误码；修复前（回归）：应答在handler内先于appendLog发出rc=0假成功，断言红。
- * 用例2（绿·应答后于提交）：锁释放集群恢复后，应答到达时leader的commitIndex必须已推进
- * （commitIndex在leader回调（appendLog返回）之前、也在应答发出之前推进——LogSequence
- * processAppendEntriesResult→tryApply→invokeCallback全序）。修复前应答先于appendLog发出，
- * 本断言大概率红（应答投递与quorum往返存在时序竞争，非确定性，仅作补充防线）。
+ * 锁住两个 follower，定位独有会话的真实未决日志。服务端在调用 SendResult 时记录提交水位，
+ * 避免用客户端尚未收到包推断发送顺序。再以过期任期拒绝另一次 Login 的提交，检查回滚不应答、
+ * 不交接会话。真实多数派超时、回滚与迟到复制由 EditRollback 和 PendingLogDispatch 验证。
  * <p>
  * FND2-S1-3：重复Login覆盖socket的userState前必须取消旧Session的keepAliveTimerTask
  * （OnSocketClose只回调最后userState的onClose）。会话在提交后才安装，因此集群恢复后
@@ -252,7 +247,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 	private static Login sendLogin(Peer peer, String sessionName, int timeoutMs) throws Exception {
 		// RaftRetry(-15)：静默集群leader漂移/选举窗口的瞬态应答（appendLog同步检查isLeader，
 		// 同TestRaftUniqueNamesLimit.allocate的有界重试），重试耗尽才失败。
-		// 每次重试必须用新Login（requestId唯一）。用例1的阻塞Login不走这里（必失败语义独立）。
+		// 每次重试必须用新Login（requestId唯一）。用例1的阻塞Login不走这里。
 		// 无应答/超时形态（test30-3 round16实证）：请求落到退位follower时Raft.Server对非leader的
 		// User Request只推LeaderIs然后静默丢弃（无应答无错误码），裸Peer收到LeaderIs只解码不动作，
 		// 旧socket上必然等满超时——必须重连当前leader再试（同CommitThenResponseFullChain.sendLogin修法）。
@@ -314,6 +309,74 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 		return out[0];
 	}
 
+	// 仅替换本节点的解码工厂，沿用原 handler、派发模式、编码和发送路径。
+	private static final class ObservedLogin extends Login {
+		private final Raft leader;
+		volatile long commitAtSend = -1;
+
+		ObservedLogin(Raft leader) {
+			this.leader = leader;
+		}
+
+		@Override
+		public void SendResult(@Nullable Binary result) {
+			leader.lock();
+			try {
+				if (commitAtSend < 0)
+					commitAtSend = leader.getLogSequence().getCommitIndex();
+			} finally {
+				leader.unlock();
+			}
+			super.SendResult(result);
+		}
+	}
+
+	private static long awaitPendingLogin(Raft leader, long initial, String name) throws Exception {
+		var log = leader.getLogSequence();
+		var read = LogSequence.class.getDeclaredMethod("readLog", long.class);
+		read.setAccessible(true);
+		long deadline = System.nanoTime() + 15_000_000_000L;
+		do {
+			leader.lock();
+			try {
+				for (long i = Math.max(initial, log.getCommitIndex()) + 1; i <= log.getLastIndex(); i++) {
+					var entry = (RaftLog)read.invoke(log, i);
+					if (entry != null && entry.getLog() instanceof Changes changes
+							&& changes.getRecords().entrySet().stream().anyMatch(row ->
+									name.equals(row.getKey().key)
+											&& "tSession".equals(row.getValue().getTableTemplateName())
+											&& row.getValue().getState() == Changes.Record.Put))
+						return i;
+				}
+			} finally {
+				leader.unlock();
+			}
+			Thread.sleep(10);
+		} while (System.nanoTime() < deadline);
+		throw new AssertionError("未找到目标 Login 的未提交日志: " + name);
+	}
+
+	private static void assertLoginRollback(int leaderIdx, AsyncSocket sender) throws Exception {
+		var sm = servers.get(leaderIdx);
+		var rocks = rocksList.get(leaderIdx);
+		var log = requireNonNull(rocks.getRaft()).getLogSequence();
+		var rejected = new Login();
+		rejected.Argument.setSessionName("UnitTest.RAC.Rejected");
+		rejected.setSender(sender);
+		sm.lock();
+		try {
+			var session = requireNonNull(sender.getUserState());
+			var procedure = rocks.newProcedure(() -> sm.ProcessLoginRequest(rejected));
+			Assertions.assertTrue(log.getTerm() > 0);
+			procedure.setExpectedTerm(log.getTerm() - 1);
+			Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, procedure.call());
+			Assertions.assertFalse(rejected.isSendResultDone(), "回滚不得触发成功应答");
+			Assertions.assertSame(session, sender.getUserState(), "回滚不得接管会话");
+		} finally {
+			sm.unlock();
+		}
+	}
+
 	@Test
 	@Timeout(180)
 	public void testResponseAfterCommit() throws Exception {
@@ -342,61 +405,52 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 			// follower无法确认日志；3节点majority=2（含leader），缺两个follower的确认必不达quorum。
 			// 期间follower的选举定时器（onTimer持锁）同样被阻塞，选举不可能发起。
 			String blockedName = "UnitTest.RAC.Blocked." + System.nanoTime();
+			var factories = leader.getServer().getFactorys();
+			@SuppressWarnings("unchecked")
+			var originalFactory = (Service.ProtocolFactoryHandle<Login>)requireNonNull(factories.get(Login.TypeId_));
+			var decoded = new AtomicReference<ObservedLogin>();
+			var observer = new Service.ProtocolFactoryHandle<Login>(() -> {
+				var request = new ObservedLogin(leader);
+				decoded.set(request);
+				return request;
+			}, originalFactory.Handle, originalFactory.Level, originalFactory.Mode);
+			observer.CriticalLevel = originalFactory.CriticalLevel;
+			decoded.set(null); // ProtocolFactoryHandle 构造时也会创建协议以读取类型。
+			Assertions.assertTrue(factories.replace(Login.TypeId_, originalFactory, observer));
+			var login = new Login();
+			login.Argument.setSessionName(blockedName);
+			login.getUnique().setRequestId(requestIds.incrementAndGet());
+			login.setCreateTime(System.currentTimeMillis());
+			long index;
+			ObservedLogin request;
+			Zeze.Util.TaskCompletionSource<Zeze.Transaction.EmptyBean> response;
 			for (var raft : followerRafts)
 				raft.lock();
 			try {
-				var seq = leader.getLogSequence();
 				long initial;
 				leader.lock();
 				try {
-					initial = seq.getLastIndex();
+					initial = leader.getLogSequence().getLastIndex();
 				} finally {
 					leader.unlock();
 				}
-				var login = new Login();
-				login.Argument.setSessionName(blockedName);
-				login.getUnique().setRequestId(requestIds.incrementAndGet());
-				login.setCreateTime(System.currentTimeMillis());
-				login.setTimeout(15_000);
-				var response = login.SendForWait(sock, 15_000);
-				try {
-					if (response.await(20_000))
-						Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, login.getResultCode(),
-								"失去多数派时阻塞的 Login 不得成功");
-				} catch (CompletionException ex) {
-					if (!(ex.getCause() instanceof RpcTimeoutException || ex.getCause() instanceof RpcSocketDisposedException))
-						throw ex;
-				}
-
-				// SM 的 RocksRaft 事务未绑定 RPC 请求号，以本次 Login 独有的会话行证明它已进入未提交日志。
-				var read = seq.getClass().getDeclaredMethod("readLog", long.class);
-				read.setAccessible(true);
-				leader.lock();
-				try {
-					boolean pending = false;
-					for (long i = Math.max(initial, seq.getCommitIndex()) + 1; i <= seq.getLastIndex(); i++) {
-						var entry = (RaftLog)read.invoke(seq, i);
-						if (entry == null || !(entry.getLog() instanceof Changes changes))
-							continue;
-						if (changes.getRecords().entrySet().stream().anyMatch(row ->
-								blockedName.equals(row.getKey().key)
-										&& "tSession".equals(row.getValue().getTableTemplateName())
-										&& row.getValue().getState() == Changes.Record.Put)) {
-							pending = true;
-							break;
-						}
-					}
-					Assertions.assertTrue(pending, "未找到目标 Login 的未提交日志: " + blockedName);
-				} finally {
-					leader.unlock();
-				}
+				response = login.SendForWait(sock, 15_000);
+				index = awaitPendingLogin(leader, initial, blockedName);
+				request = requireNonNull(decoded.get());
+				Assertions.assertEquals(blockedName, request.Argument.getSessionName());
+				Assertions.assertFalse(request.isSendResultDone(), "日志尚未提交时禁止发送应答");
 			} finally {
 				for (var raft : followerRafts)
 					raft.unlock();
+				Assertions.assertTrue(factories.replace(Login.TypeId_, observer, originalFactory));
 			}
+			Assertions.assertTrue(response.await(20_000));
+			Assertions.assertEquals(0, login.getResultCode());
+			Assertions.assertTrue(request.commitAtSend >= index, "发送时必须已提交目标 Login 日志");
+			assertLoginRollback(leaderIdx, requireNonNull(request.getSender()));
 
 			// ---------------- 用例2：应答到达时commitIndex必须已推进 ----------------
-			RaftClusterWait.awaitLeader(rocksList); // 阻塞窗口可能引发重选，等新leader稳定
+			RaftClusterWait.awaitLeader(rocksList); // 等待所有副本追平
 			ensureLeaderReady();
 			peer.sock = peer.connect(leaderPort()); // 连到当前leader（旧连接可能已指向follower）
 			var leaderLog = requireNonNull(((Rocks)field("rocks").get(servers.get(leaderIndex()))).getRaft()).getLogSequence();
