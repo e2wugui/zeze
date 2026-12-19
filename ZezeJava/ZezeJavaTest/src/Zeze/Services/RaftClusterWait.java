@@ -54,7 +54,7 @@ final class RaftClusterWait {
 	}
 
 	// Sample one node at a time. Never hold a Raft lock while waiting for another node.
-	private static boolean converged(List<Rocks> nodes, int index) {
+	static boolean converged(List<Rocks> nodes, int index) {
 		var leader = requireNonNull(nodes.get(index).getRaft());
 		if (!leader.tryLock())
 			return false;

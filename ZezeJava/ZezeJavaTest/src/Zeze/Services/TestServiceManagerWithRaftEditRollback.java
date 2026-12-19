@@ -5,8 +5,6 @@ import static java.util.Objects.requireNonNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.ServiceManagerWithRaft.BServerState;
 import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
@@ -14,10 +12,8 @@ import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Services.ServiceManager.BServiceInfo;
-import Zeze.Transaction.Procedure;
 import harness.Fast;
 import harness.ForkedJvm;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -85,18 +81,15 @@ public class TestServiceManagerWithRaftEditRollback {
 				var socket = requireNonNull(cluster.login(DISCONNECTED).socket);
 				var leader = nodes.stream().filter(Rocks::isLeader).findFirst().orElseThrow();
 				Assertions.assertEquals(cluster.leaderPort(), requireNonNull(socket.getRemoteInet()).getPort());
-				var id = requireNonNull(sessionId(leader));
-				Assertions.assertNotNull(requireNonNull(leader.getRaft()).getServer().GetSocket(id));
-
 				var stopped = new ArrayList<Rocks>();
-				try {
+				try (var probe = new SmSessionCloseProbe(leader, DISCONNECTED)) {
 					for (var node : nodes) {
 						if (node != leader) {
 							requireNonNull(node.getRaft()).getServer().stop();
 							stopped.add(node);
 						}
 					}
-					assertEditRollback(agent, serviceA, leader, socket, id);
+					assertEditRollback(agent, serviceA, leader, socket, probe);
 				} finally {
 					Assertions.assertAll(stopped.stream().map(node ->
 							(org.junit.jupiter.api.function.Executable)() -> restart(node)));
@@ -109,7 +102,7 @@ public class TestServiceManagerWithRaftEditRollback {
 	}
 
 	private static void assertEditRollback(ServiceManagerAgentWithRaft agent, BServiceInfo serviceA,
-			Rocks leader, AsyncSocket socket, long id) throws Exception {
+			Rocks leader, AsyncSocket socket, SmSessionCloseProbe probe) throws Exception {
 		// 失败注销：抛错且本地回滚——条目必须仍在（修复前本地已删，僵尸注册）。
 		var serviceB = new BServiceInfo("EditRollback.B", "32", 0, "127.0.0.1", 1232);
 		var removal = assertEditTimedOut(leader, serviceA, false,
@@ -133,55 +126,16 @@ public class TestServiceManagerWithRaftEditRollback {
 		Assertions.assertNotEquals(removal, addition, "pendingIndex=" + pendingIndex);
 		Assertions.assertFalse(registersOf(agent).containsKey(serviceB),
 				"注册失败不得残留本地registers（FND5-31）");
-		assertCloseRetry(leader, socket, id);
+		// 前序 Edit 阻止断连清理追加删除日志，迟到提交不能替代本会话的退避重试。
+		socket.close(new java.io.IOException("test disconnect"));
+		probe.assertRetry(0);
+		probe.assertRetry(1);
 		raft.lock();
 		try {
 			Assertions.assertEquals(pendingIndex, raft.getLogSequence().getLastIndex(),
 					"前序日志未应用时，不得继续按旧状态追加业务增量");
 		} finally {
 			raft.unlock();
-		}
-	}
-
-	private static @Nullable Long sessionId(Rocks node) throws Exception {
-		var found = new Long[1];
-		requireNonNull(node.<String, BSession>getTableTemplate("tSession")).openTable().walk((name, value) -> {
-			if (DISCONNECTED.equals(name))
-				found[0] = value.getSessionId();
-			return true;
-		});
-		return found[0];
-	}
-
-	// 未决的是另一个会话的 Edit，断连清理无法追加自己的删除日志。这样迟到提交不能替代重试，
-	// 还必须观测到实际退避任务再次返回 RaftRetry，不能只靠 60 秒周期对账通过。
-	private static void assertCloseRetry(Rocks leader, AsyncSocket socket, long id) throws Exception {
-		var failures = new LinkedBlockingQueue<String>();
-		var logger = (org.apache.logging.log4j.core.Logger)org.apache.logging.log4j.LogManager
-				.getLogger(ServiceManagerWithRaft.class);
-		var capture = new org.apache.logging.log4j.core.appender.AbstractAppender(
-				"session-retry", null, null, true, org.apache.logging.log4j.core.config.Property.EMPTY_ARRAY) {
-			@Override
-			public void append(org.apache.logging.log4j.core.LogEvent event) {
-				var message = event.getMessage().getFormattedMessage();
-				if (message.startsWith("OnSocketClose session close rc=") && message.endsWith("session=" + DISCONNECTED))
-					failures.add(message);
-			}
-		};
-		capture.start();
-		logger.addAppender(capture);
-		try {
-			socket.close(new java.io.IOException("test disconnect"));
-			for (int retry = 0; retry <= 1; retry++) {
-				var message = failures.poll(30, TimeUnit.SECONDS);
-				Assertions.assertNotNull(message, "未收到断连清理失败，轮次=" + retry);
-				Assertions.assertTrue(message.contains("rc=" + Procedure.RaftRetry + ", retry " + retry + "/8,"), message);
-				Assertions.assertEquals(Long.valueOf(id), sessionId(leader), "失败后原会话仍应存在");
-			}
-			Assertions.assertNull(requireNonNull(leader.getRaft()).getServer().GetSocket(id));
-		} finally {
-			logger.removeAppender(capture);
-			capture.stop();
 		}
 	}
 

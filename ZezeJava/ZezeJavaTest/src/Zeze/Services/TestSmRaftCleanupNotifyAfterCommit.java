@@ -18,6 +18,8 @@ import java.util.concurrent.TimeUnit;
 import Zeze.Config;
 import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftConfig;
+import Zeze.Raft.RaftLog;
+import Zeze.Raft.RocksRaft.Changes;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Services.ServiceManager.BSubscribeInfo;
@@ -144,7 +146,7 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 
 			// quorum不可达：停掉两个follower（FND5-31判例手法，比锁控温和——锁控会令
 			// follower积压Apply触发divergence fatalKill）。leader保持（无更高term），
-			// 清理事务每次appendLog等约5s（AppendEntriesTimeout*2+1s）后RaftRetry。
+			// 首次清理等待追加及日志命运超时，后续重试由未决日志门禁返回 RaftRetry。
 			int leaderIdx = -1;
 			for (int i = 0; i < rocksList.size(); i++)
 				if (rocksList.get(i).isLeader())
@@ -157,7 +159,7 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 					requireNonNull(rocksList.get(i).getRaft()).getServer().stop();
 					stopped.add(i);
 				}
-			try {
+			try (var probe = new SmSessionCloseProbe(rocksList.get(leaderIdx), SESSION_A)) {
 				// 突然杀掉A到leader的连接（raft客户端与各节点均有连接，须按远端端口定位）：
 				// 服务端OnSocketClose→closeSession→清理事务必然RaftRetry。
 				// 修复前：sendNotifies在事务体内appendLog之前即时发出（首次尝试即达订阅者）。
@@ -189,15 +191,18 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 				// Login与清理重试在恢复后竞争提交，清理可能命中\"已被新连接接管\"守卫而跳过）
 				agentA.close();
 
-				// 阻塞窗口（15s，覆盖至少两次失败的清理尝试；修复前的首次事务体内即时发送
+				// 阻塞窗口（15s；修复前的首次事务体内即时发送
 				// 在1s内即达订阅者）内不得收到remove：修复后经runWhileCommit注册，回滚不触发。
 				Assertions.assertNull(removes.poll(15, TimeUnit.SECONDS),
 						"uncommitted cleanup must not send a removal while quorum is unavailable");
+				probe.assertRetry(0);
+				probe.assertRetry(1);
 				leader.lock();
 				try {
 					var seq = leader.getLogSequence();
 					Assertions.assertTrue(seq.getLastIndex() > before && seq.getCommitIndex() <= before,
 							"隔离期间必须实际出现未提交的清理日志");
+					Assertions.assertTrue(hasPendingRemoval(seq, before), "未决日志必须删除失联会话自身");
 					Assertions.assertTrue(removes.isEmpty(), "恢复多数派前不得收到 remove");
 				} finally {
 					leader.unlock();
@@ -224,6 +229,20 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 		} finally {
 			awaitCleaned(60_000, List.of(SESSION_A, SESSION_B, "Control.Reg", "Control.Sub"));
 		}
+	}
+
+	private static boolean hasPendingRemoval(LogSequence seq, long before) throws Exception {
+		var read = LogSequence.class.getDeclaredMethod("readLog", long.class);
+		read.setAccessible(true);
+		for (long i = before + 1; i <= seq.getLastIndex(); i++) {
+			var entry = (RaftLog)read.invoke(seq, i);
+			if (entry != null && entry.getLog() instanceof Changes changes
+					&& changes.getRecords().entrySet().stream().anyMatch(row ->
+							SESSION_A.equals(row.getKey().key) && "tSession".equals(row.getValue().getTableTemplateName())
+									&& row.getValue().getState() == Changes.Record.Remove))
+				return true;
+		}
+		return false;
 	}
 
 	private static ServiceManagerAgentWithRaft newAgent(String name) throws Exception {
@@ -272,9 +291,12 @@ public class TestSmRaftCleanupNotifyAfterCommit {
 					return true;
 				});
 			}
-			if (remaining.isEmpty())
-				return;
-			Assertions.assertTrue(System.nanoTime() < deadline, "未清理会话: " + remaining);
+			if (remaining.isEmpty()) {
+				for (int i = 0; i < rocksList.size(); i++)
+					if (rocksList.get(i).isLeader() && RaftClusterWait.converged(rocksList, i))
+						return;
+			}
+			Assertions.assertTrue(System.nanoTime() < deadline, "副本未追平或仍有未清理会话: " + remaining);
 			Thread.sleep(500);
 		}
 	}
