@@ -17,6 +17,16 @@ public final class Procs {
 	public static final String JAVAW = javaHomeBin(
 			System.getProperty("os.name", "").toLowerCase().contains("win") ? "javaw.exe" : "java");
 
+	/** 短命验证进程通常在热点编译完成前退出，避免多个子 JVM 同时竞争 C2 编译资源。 */
+	public static ArrayList<String> shortLivedJavaArgs(String... args) {
+		var result = new ArrayList<String>();
+		var vm = System.getProperty("java.vm.name");
+		if (vm.contains("HotSpot") || (vm.contains("OpenJDK") && vm.contains("Server VM")))
+			result.add("-XX:TieredStopAtLevel=1");
+		result.addAll(List.of(args));
+		return result;
+	}
+
 	/** spec（Properties 语义，\\ 为转义符）里 command= 行用的 javaw 路径：反斜杠双写。 */
 	public static String specJavaw() {
 		return JAVAW.replace("\\", "\\\\");

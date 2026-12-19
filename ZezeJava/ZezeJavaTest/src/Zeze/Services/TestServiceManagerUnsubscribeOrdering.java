@@ -1,9 +1,6 @@
 package Zeze.Services;
 
-import static java.util.Objects.requireNonNull;
-
 import java.nio.file.Path;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.concurrent.CountDownLatch;
@@ -14,7 +11,6 @@ import java.util.regex.Pattern;
 import Zeze.Config;
 import Zeze.Net.Connector;
 import Zeze.Net.Service;
-import Zeze.Raft.LogSequence;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.ServiceManager.AbstractAgent;
 import Zeze.Services.ServiceManager.Agent;
@@ -26,23 +22,20 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import harness.Fast;
-import harness.ForkedJvm;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 @Fast
-@ForkedJvm
 public class TestServiceManagerUnsubscribeOrdering {
 
 	@Test
 	@Timeout(150)
-	void tcpRejectedUnsubscribeKeepsLocalSubscription() throws Exception {
+	void tcpRejectedUnsubscribeKeepsLocalSubscription(@TempDir Path dir) throws Exception {
 		Task.tryInitThreadPool();
-		Files.createDirectories(Path.of("autokeys"));
-		var directory = Files.createTempDirectory(Path.of("autokeys"), "unsubscribe-rejected-");
-		try (var server = new ServiceManagerServer(null, 28611, new Config(), directory.toString());
+		try (var server = new ServiceManagerServer(null, 28611, SmTestConfig.withDbHome(dir));
 			 var agent = new Agent(new Config())) {
 			agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", 28611, false));
 			agent.start();
@@ -61,33 +54,12 @@ public class TestServiceManagerUnsubscribeOrdering {
 			} finally {
 				endpoint.getFactorys().put(UnSubscribe.TypeId_, original);
 			}
-		} finally {
-			LogSequence.deleteDirectory(directory.toFile());
-		}
-	}
-
-	@Test
-	@Timeout(150)
-	void raftRejectedUnsubscribeKeepsLocalSubscription() throws Exception {
-		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.UNSUBSCRIBE)) {
-			var config = Config.load();
-			var sm = requireNonNull(config.getServiceManagerConf());
-			sm.setRaftXml(cluster.configFile.toString());
-			sm.setSessionName("SM.Unsubscribe.RejectedAgent");
-			try (var agent = new ServiceManagerAgentWithRaft(config)) {
-				agent.start();
-				waitReadyWithRetry(agent);
-				var state = agent.subscribeService(new BSubscribeInfo("SM.Unsubscribe.Rejected", 0));
-				// 真实同名新连接接管会话，旧连接退订由服务端正常拒绝。
-				cluster.login(sm.getSessionName());
-				assertRejectedSubscriptionSurvives(agent, state, ServiceManagerWithRaft.ErrorNotLogin);
-			}
 		}
 	}
 
 	/** WaitReady()固定5s超时：满负载下连接建立可能超时（soak-20261022-1139 round9实锤），
 	 * connector内部持续重连——有界重开等待窗口即可恢复（CommitThenResponse.Peer.connect同族加固）。 */
-	private static void waitReadyWithRetry(AbstractAgent agent) throws InterruptedException {
+	static void waitReadyWithRetry(AbstractAgent agent) throws InterruptedException {
 		for (int attempt = 1; ; ++attempt) {
 			try {
 				agent.waitReady();
@@ -101,7 +73,7 @@ public class TestServiceManagerUnsubscribeOrdering {
 		}
 	}
 
-	private static void assertRejectedSubscriptionSurvives(AbstractAgent agent,
+	static void assertRejectedSubscriptionSurvives(AbstractAgent agent,
 			AbstractAgent.SubscribeState state, long code) {
 		var arg = new BUnSubscribeArgument();
 		arg.serviceNames.add(state.getServiceName());
@@ -113,40 +85,18 @@ public class TestServiceManagerUnsubscribeOrdering {
 
 	@Test
 	@Timeout(150)
-	void tcpResubscribeSurvivesEarlierUnsubscribeCaller() throws Exception {
+	void tcpResubscribeSurvivesEarlierUnsubscribeCaller(@TempDir Path dir) throws Exception {
 		Task.tryInitThreadPool();
-		Files.createDirectories(Path.of("autokeys"));
-		// SM 的兼容目录参数会补相对前缀；使用工作目录下唯一的相对目录。
-		var directory = Files.createTempDirectory(Path.of("autokeys"), "unsubscribe-order-");
-		// 专用端口；无 Application，不使用共享 DatabaseMemory/serverId 缓存目录。
-		try (var server = new ServiceManagerServer(null, 28611, new Config(),
-				directory.resolve("autokeys").toString()); var agent = new Agent(new Config())) {
+		try (var server = new ServiceManagerServer(null, 28611, SmTestConfig.withDbHome(dir));
+			 var agent = new Agent(new Config())) {
 			agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", 28611, false));
 			agent.start();
 			waitReadyWithRetry(agent);
 			assertResubscribeSurvives(agent);
-		} finally {
-			LogSequence.deleteDirectory(directory.toFile());
 		}
 	}
 
-	@Test
-	@Timeout(150)
-	void raftResubscribeSurvivesEarlierUnsubscribeCaller() throws Exception {
-		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.UNSUBSCRIBE)) {
-			var config = Config.load();
-			var sm = requireNonNull(config.getServiceManagerConf());
-			sm.setRaftXml(cluster.configFile.toString());
-			sm.setSessionName("SM.Unsubscribe.Ordering");
-			try (var agent = new ServiceManagerAgentWithRaft(config)) {
-				agent.start();
-				waitReadyWithRetry(agent);
-				assertResubscribeSurvives(agent);
-			}
-		}
-	}
-
-	private static void assertResubscribeSurvives(AbstractAgent agent) throws Exception {
+	static void assertResubscribeSurvives(AbstractAgent agent) throws Exception {
 		var service = "SM.Unsubscribe.Feed";
 		agent.subscribeService(new BSubscribeInfo(service, 0));
 		var arg = new PausedUnsubscribe(service);

@@ -71,7 +71,7 @@ public class TestHttp2PriorKnowledge {
 					java.net.http.HttpResponse.BodyHandlers.ofString()).body();
 			Assertions.assertEquals("h2-body", body, "h1与h2同端口共存，h1行为不变");
 		} finally {
-			clientGroup.shutdownGracefully().sync();
+			clientGroup.shutdownGracefully(0, 15, TimeUnit.SECONDS).sync();
 			server.close();
 			netty.close();
 		}

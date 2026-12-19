@@ -16,6 +16,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import com.sun.nio.file.ExtendedOpenOption;
 import harness.Fast;
+import harness.proc.Procs;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -33,18 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestConstructorResourceRollback {
 	@Test
-	public void rejectedLruCleanupCancelsRegisteredRotation(@TempDir Path dir) throws Exception {
-		runChild(dir, "lru");
-	}
-
-	@Test
-	public void rejectedCacheLruReleasesDatabase(@TempDir Path dir) throws Exception {
-		runChild(dir, "cache-lru");
-	}
-
-	@Test
-	public void rejectedCacheCleanupReleasesLruAndDatabase(@TempDir Path dir) throws Exception {
-		runChild(dir, "cache-cleanup");
+	public void rejectedRegistrationsReleaseTimersAndDatabase(@TempDir Path dir) throws Exception {
+		runChild(dir, "lru", "cache-lru", "cache-cleanup");
 	}
 
 	@Test
@@ -58,7 +49,7 @@ public class TestConstructorResourceRollback {
 		runChild(dir, "lock-control");
 	}
 
-	private static void runChild(Path dir, String scenario) throws Exception {
+	private static void runChild(Path dir, String... scenarios) throws Exception {
 		// 子进程拥有自己的 Task 池，避免修改并行快速测试的静态调度器。
 		var entries = new LinkedHashSet<String>();
 		for (var loader = TestConstructorResourceRollback.class.getClassLoader(); loader != null;
@@ -69,19 +60,24 @@ public class TestConstructorResourceRollback {
 			}
 		}
 		entries.addAll(java.util.List.of(System.getProperty("java.class.path").split(File.pathSeparator)));
-		var output = dir.resolve("child-" + scenario + ".log");
-		var child = new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(), "-ea",
-				"-cp", String.join(File.pathSeparator, entries),
-				TestConstructorResourceRollback.class.getName(), dir.toString(), scenario)
+		var output = dir.resolve("child.log");
+		var command = Procs.shortLivedJavaArgs("-ea", "-cp", String.join(File.pathSeparator, entries),
+				TestConstructorResourceRollback.class.getName(), dir.toString());
+		command.addFirst(ProcessHandle.current().info().command().orElseThrow());
+		command.addAll(java.util.List.of(scenarios));
+		var child = new ProcessBuilder(command)
 				.redirectErrorStream(true).redirectOutput(output.toFile()).start();
 		try {
-			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-			if (scenario.equals("lock-control"))
-				awaitProbe(child, dir, false, deadline, output);
-			if (!scenario.equals("lru"))
-				awaitProbe(child, dir, true, deadline, output);
+			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60L * scenarios.length);
+			for (var scenario : scenarios) {
+				var probeDir = dir.resolve(scenario);
+				if (scenario.equals("lock-control"))
+					awaitProbe(child, probeDir, false, deadline, output);
+				if (!scenario.equals("lru"))
+					awaitProbe(child, probeDir, true, deadline, output);
+			}
 			assertTrue(child.waitFor(deadline - System.nanoTime(), TimeUnit.NANOSECONDS),
-					() -> "child timeout: " + scenario + " " + output);
+					() -> "child timeout: " + output);
 			assertEquals(0, child.exitValue(), () -> {
 				try {
 					return Files.readString(output);
@@ -159,9 +155,16 @@ public class TestConstructorResourceRollback {
 	}
 
 	public static void main(String[] args) throws Exception {
-		var dir = Path.of(args[0]);
+		for (int i = 1; i < args.length; i++) {
+			System.out.println("scenario=" + args[i]);
+			runScenario(Files.createDirectory(Path.of(args[0], args[i])), args[i]);
+		}
+	}
+
+	private static void runScenario(Path dir, String scenario) throws Exception {
+		assertNull(Task.getThreadPoolOrNull());
 		var dbName = dir.resolve("db").toString();
-		if (args[1].equals("lock-control")) {
+		if (scenario.equals("lock-control")) {
 			RocksDB.loadLibrary();
 			try (var db = RocksDB.open(dbName)) {
 				requestProbe(dir, false);
@@ -173,21 +176,21 @@ public class TestConstructorResourceRollback {
 		Task.initThreadPool(Executors.newSingleThreadExecutor(), scheduler);
 		try {
 			scheduler.registered.clear();
-			if (args[1].equals("lru")) {
+			if (scenario.equals("lru")) {
 				scheduler.remaining = 1;
 				assertThrows(RejectedExecutionException.class,
 						() -> new ConcurrentLruLike<>("failed-constructor", 10, null, 30_000, 30_000));
 				assertEquals(1, scheduler.registered.size());
 			} else {
 				RocksDB.loadLibrary();
-				scheduler.remaining = args[1].equals("cache-lru") ? 0 : 2;
+				scheduler.remaining = scenario.equals("cache-lru") ? 0 : 2;
 				var expectedTimers = scheduler.remaining;
-				if (args[1].equals("cache-current-reader"))
+				if (scenario.equals("cache-current-reader"))
 					scheduler.currentToRead = Path.of(dbName, "CURRENT");
 				assertThrows(RejectedExecutionException.class,
 						() -> new Cache(dbName, 10, id -> null, (id, bb) -> null));
 				assertEquals(expectedTimers, scheduler.registered.size());
-				if (args[1].equals("cache-current-reader")) {
+				if (scenario.equals("cache-current-reader")) {
 					assertNotNull(scheduler.currentReader);
 					// This unrelated reader reproduces the old oracle's failure despite successful cleanup.
 					var failure = assertThrows(RocksDBException.class, () -> RocksDB.open(dbName));

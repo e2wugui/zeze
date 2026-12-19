@@ -17,7 +17,7 @@ public class TestUnobservedRaftLoadAcknowledgement {
 	@Test
 	@Timeout(240)
 	void loadBeforeAnySubscriptionReceivesSuccess() throws Exception {
-		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.LOAD_ACK)) {
+		try (var cluster = new SmRaftTestCluster(RaftTestPorts.LOAD_ACK)) {
 			var peer = cluster.login("UnobservedLoadSession");
 			peer.AddFactoryHandle(SetServerLoad.TypeId_, new Service.ProtocolFactoryHandle<>(
 					SetServerLoad::new, null, TransactionLevel.None, DispatchMode.Direct));

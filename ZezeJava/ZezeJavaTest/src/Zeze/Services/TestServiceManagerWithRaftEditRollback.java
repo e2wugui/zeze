@@ -25,6 +25,7 @@ import harness.ForkedJvm;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Timeout;
  * 基建对齐 TestServiceManagerWithRaftSessionCloseRetry（3节点进程内raft）。
  */
 @Fast
+@Order(3)
 @ForkedJvm
 public class TestServiceManagerWithRaftEditRollback {
 

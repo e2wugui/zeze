@@ -118,9 +118,13 @@ final class H2TestClient implements AutoCloseable {
 
 	@Override
 	public void close() throws Exception {
-		if (connection != null)
-			connection.close().sync();
-		group.shutdownGracefully().sync();
+		try {
+			if (connection != null)
+				connection.close().sync();
+		} finally {
+			// 专用客户端已关闭唯一连接，不再接收任务。保留默认 15s 终止上限并等待事件循环退出。
+			group.shutdownGracefully(0, 15, TimeUnit.SECONDS).sync();
+		}
 	}
 
 	private static final class Collector extends SimpleChannelInboundHandler<HttpObject> implements ResponseFuture {

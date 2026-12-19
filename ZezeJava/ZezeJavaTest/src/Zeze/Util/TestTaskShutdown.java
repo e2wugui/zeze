@@ -11,25 +11,19 @@ import Zeze.Transaction.DispatchMode;
 import harness.Fast;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * Task.shutdown/shutdownNow 的幂等与空安全（对应 review FND-U0-6）：
  * 池未初始化或已停机（三静态池字段为 null）时重复停机不得抛 NPE；
  * 停机后的提交/调度路径抛明确 IllegalStateException 而非裸 NPE。
  *
- * 真实关闭静态池，每项使用独立 JVM 避免丢失其他测试的定时任务。
+ * 真实关闭静态池，每组使用独立 JVM 避免丢失其他测试的定时任务。
  */
 @Fast
 @harness.ForkedJvm(timeoutSeconds = 30)
 public class TestTaskShutdown {
-
-	@BeforeEach
-	public void before() {
-		// 统一起始状态：池已初始化，使第一个 shutdown 走正常停机路径
-		Task.tryInitThreadPool();
-	}
 
 	@AfterEach
 	public void after() throws Exception {
@@ -38,6 +32,7 @@ public class TestTaskShutdown {
 
 	@Test
 	public void testRebuiltSchedulerResumesGlobalClockSampling() throws Exception {
+		Task.tryInitThreadPool();
 		Assertions.assertTrue(GlobalTimer.getCurrentMillis() > 0);
 		Task.shutdownNow(200);
 		var sampled = new CountDownLatch(1);
@@ -68,7 +63,25 @@ public class TestTaskShutdown {
 	}
 
 	@Test
-	public void testShutdownIdempotentWhenPoolsNull() throws Exception {
+	void shutdownAndReinitialization() {
+		Assertions.assertAll(
+				() -> withFreshPools(this::testShutdownIdempotentWhenPoolsNull),
+				() -> withFreshPools(this::testSubmitAfterShutdownThrowsIllegalState),
+				() -> withFreshPools(this::testShutdownNowSettlesQueuedDriversAndAllowsSameKeyReuse));
+	}
+
+	private static void withFreshPools(Executable scenario) throws Throwable {
+		try {
+			Assertions.assertTrue(Task.tryInitThreadPool());
+			assertPoolsAvailable();
+			scenario.execute();
+		} finally {
+			Task.shutdownNow(5_000);
+			Assertions.assertNull(Task.getThreadPoolOrNull());
+		}
+	}
+
+	private void testShutdownIdempotentWhenPoolsNull() throws Exception {
 		assertPoolsAvailable();
 		Task.shutdown(200);
 		Assertions.assertNull(Task.getThreadPoolOrNull());
@@ -84,8 +97,7 @@ public class TestTaskShutdown {
 		assertPoolsAvailable();
 	}
 
-	@Test
-	public void testSubmitAfterShutdownThrowsIllegalState() throws Exception {
+	private void testSubmitAfterShutdownThrowsIllegalState() throws Exception {
 		Task.shutdown(200); // 前置：进入停机后状态（三池 null，与终止等待结果无关）
 		// 提交/执行/调度各路径必须抛明确 IllegalStateException（原来 null.submit NPE）
 		assertThrowsIllegalState("default submit", () -> TaskSpec.ofAction(() -> {
@@ -101,8 +113,7 @@ public class TestTaskShutdown {
 		}).name("schedulePeriod").schedulePeriodNow(1, 1));
 	}
 
-	@Test
-	public void testShutdownNowSettlesQueuedDriversAndAllowsSameKeyReuse() throws Exception {
+	private void testShutdownNowSettlesQueuedDriversAndAllowsSameKeyReuse() throws Exception {
 		Task.shutdownNow(200);
 		var pool = Executors.newSingleThreadExecutor();
 		var scheduler = Executors.newSingleThreadScheduledExecutor();

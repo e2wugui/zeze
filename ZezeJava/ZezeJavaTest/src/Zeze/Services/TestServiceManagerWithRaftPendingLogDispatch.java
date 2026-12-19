@@ -25,36 +25,15 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(150)
 public class TestServiceManagerWithRaftPendingLogDispatch {
 	@Test
-	void managementRequestsRunWhileRemovalIsPending() throws Exception {
-		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.PENDING_LOG)) {
-			var peer = cluster.login("SM.PendingLog.Management");
+	void pendingRemovalAllowsManagementButFencesEditsUntilReplicated() throws Exception {
+		try (var cluster = new SmRaftTestCluster(RaftTestPorts.PENDING_LOG)) {
+			var peer = cluster.login("SM.PendingLog.Publisher");
 			peer.AddFactoryHandle(GetLeader.TypeId_, new Service.ProtocolFactoryHandle<>(
 					GetLeader::new, null, TransactionLevel.None, DispatchMode.Direct));
 			peer.AddFactoryHandle(StopServerConnector.TypeId_, new Service.ProtocolFactoryHandle<>(
 					StopServerConnector::new, null, TransactionLevel.None, DispatchMode.Direct));
 			peer.AddFactoryHandle(StartServerConnector.TypeId_, new Service.ProtocolFactoryHandle<>(
 					StartServerConnector::new, null, TransactionLevel.None, DispatchMode.Direct));
-			var info = info("1");
-			add(peer, info);
-			try (var pending = new PendingRemoval(cluster, peer, info)) {
-				var get = new GetLeader();
-				Assertions.assertEquals(0, peer.call(get), "未决日志不能阻止查询Leader");
-				Assertions.assertEquals(0, peer.call(new StopServerConnector()), "未决日志不能阻止停止连接");
-				pending.leader.getServer().getConfig().forEachConnector(c ->
-						Assertions.assertNull(c.getSocket(), "停止请求必须实际停止Connector"));
-				Assertions.assertEquals(0, peer.call(new StartServerConnector()), "未决日志不能阻止恢复连接");
-				pending.leader.getServer().getConfig().forEachConnector(c ->
-						Assertions.assertNotNull(c.getSocket(), "启动请求必须实际重建Connector"));
-				pending.assertPending();
-			}
-			awaitReplicas(cluster, null);
-		}
-	}
-
-	@Test
-	void sameServiceAndVersionCanRegisterAgainAfterPendingLastRemoval() throws Exception {
-		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.PENDING_LOG)) {
-			var peer = cluster.login("SM.PendingLog.Publisher");
 			var oldInfo = info("1");
 			var newInfo = info("2");
 			add(peer, oldInfo);
@@ -65,6 +44,17 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 				var retry = new Edit();
 				retry.Argument.getAdd().add(newInfo);
 				Assertions.assertEquals(Procedure.RaftRetry, peer.call(retry), "须拒绝基于旧版本桶生成增量");
+				pending.assertPending();
+
+				// 先验证业务门禁，再操作连接，避免用断网掩盖一次错误放行。
+				var get = new GetLeader();
+				Assertions.assertEquals(0, peer.call(get), "未决日志不能阻止查询Leader");
+				Assertions.assertEquals(0, peer.call(new StopServerConnector()), "未决日志不能阻止停止连接");
+				pending.leader.getServer().getConfig().forEachConnector(c ->
+						Assertions.assertNull(c.getSocket(), "停止请求必须实际停止Connector"));
+				Assertions.assertEquals(0, peer.call(new StartServerConnector()), "未决日志不能阻止恢复连接");
+				pending.leader.getServer().getConfig().forEachConnector(c ->
+						Assertions.assertNotNull(c.getSocket(), "启动请求必须实际重建Connector"));
 				pending.assertPending();
 			}
 			// 恢复多数派后，迟到的删除必须真正落到全部节点，不能只验证返回了重试码。

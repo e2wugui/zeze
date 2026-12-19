@@ -32,7 +32,7 @@ public class TestServiceManagerWithRaftPendingKeepAlive {
 	}
 
 	private static void assertKeepAliveClosesConnection(boolean timeout) throws Exception {
-		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.PENDING_KEEP_ALIVE)) {
+		try (var cluster = new SmRaftTestCluster(RaftTestPorts.PENDING_KEEP_ALIVE)) {
 			var sessionName = "SM.PendingLog.KeepAlive";
 			var server = cluster.leaderServer();
 			var peer = cluster.login(sessionName);

@@ -25,6 +25,7 @@ import Zeze.Util.Task;
 import harness.Fast;
 import harness.FastServerIds;
 import harness.proc.Procs;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Real GCM, shared backend, terminal commit barrier and actual child-JVM halt. */
 @Fast
+@Order(2)
 @Timeout(120)
 public class TestGlobalFatalSaveWindow {
 	private static final long SAVE_WINDOW_MS = 10_000;
@@ -217,7 +219,7 @@ public class TestGlobalFatalSaveWindow {
 	void child(String mode, boolean saved) throws Exception {
 		var dir = Files.createDirectory(temp.resolve(mode));
 		var args = dir.resolve("java.args");
-		Files.write(args, List.of("-ea", "-Dzeze.test.env=off", "-cp", classpath(), getClass().getName(), mode)
+		Files.write(args, Procs.shortLivedJavaArgs("-ea", "-Dzeze.test.env=off", "-cp", classpath(), getClass().getName(), mode)
 				.stream().map(s -> '"' + s.replace("\\", "\\\\").replace("\"", "\\\"") + '"').toList(),
 				Charset.forName(System.getProperty("native.encoding", "UTF-8")));
 		var log = dir.resolve("child.log");

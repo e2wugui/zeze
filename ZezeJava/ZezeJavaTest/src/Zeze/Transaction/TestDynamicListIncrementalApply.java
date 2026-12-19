@@ -5,7 +5,6 @@ import java.net.URLClassLoader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -110,8 +109,8 @@ public class TestDynamicListIncrementalApply {
 		for (var entry : System.getProperty("java.class.path").split(File.pathSeparator))
 			classpath.add(Path.of(entry).toAbsolutePath().toString());
 
-		var args = new ArrayList<>(List.of("-ea", "-cp", String.join(File.pathSeparator, classpath), probe.getName(),
-				Integer.toString(FastServerIds.takeoverPoolNext())));
+		var args = Procs.shortLivedJavaArgs("-ea", "-cp", String.join(File.pathSeparator, classpath), probe.getName(),
+				Integer.toString(FastServerIds.takeoverPoolNext()));
 		args.addAll(List.of(probeArgs));
 		var argsFile = dir.resolve("java.args");
 		Files.write(argsFile, args.stream().map(arg -> '"' + arg.replace("\\", "\\\\").replace("\"", "\\\"") + '"').toList(),

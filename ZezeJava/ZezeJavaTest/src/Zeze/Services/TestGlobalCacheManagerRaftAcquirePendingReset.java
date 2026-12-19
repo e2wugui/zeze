@@ -5,7 +5,6 @@ import static java.util.Objects.requireNonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Method;
-import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -61,7 +60,7 @@ import harness.ForkedJvm;
  * 而不是永久park（修复前daemon路径即在此冻结、守护停摆）。
  */
 @Fast
-@ForkedJvm
+@ForkedJvm(timeoutSeconds = 390)
 public class TestGlobalCacheManagerRaftAcquirePendingReset {
 
 	private static final Binary KEY = new Binary("UnitTest.FND_S1_3.Key".getBytes(StandardCharsets.UTF_8));
@@ -71,7 +70,7 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 	private static final String RAFT_NAME = "s13_gcm_test";
 
 	// 3节点raft（Raft构造强制>=3），随机端口避免并行测试冲突；DbHome由Raft按节点名派生，收尾按实际值清理。
-	private static final int[] ports = new int[3];
+	private static int[] ports = new int[0];
 	private static final ArrayList<GlobalCacheManagerWithRaft> nodes = new ArrayList<>();
 	private static @Nullable GlobalCacheManagerWithRaft gcm; // leader
 	private static int leaderPort;
@@ -132,15 +131,7 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		int cpuCount = Runtime.getRuntime().availableProcessors();
 		if (Selectors.getInstance().getCount() < cpuCount)
 			Selectors.getInstance().add(cpuCount - Selectors.getInstance().getCount());
-		// freePort存在TOCTOU：并行负载下可能返回重复端口，RaftConfig.addNode的重复节点校验
-		// 会直接initializationError。取值去重，重复即重取（同族修复见ReleaseRemovedReset）。
-		var usedPorts = new java.util.HashSet<Integer>();
-		for (int i = 0; i < ports.length; i++) {
-			int p = freePort();
-			while (!usedPorts.add(p))
-				p = freePort();
-			ports[i] = p;
-		}
+		ports = RaftTestPorts.GCM_ACQUIRE.freePorts();
 		var nodeNames = new ArrayList<String>();
 		for (int i = 0; i < ports.length; i++) {
 			// 每个节点独立的RaftConfig（FND8-42起构造器经derive副本联动，不再改写传入
@@ -182,12 +173,6 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		for (int port : ports)
 			sb.append("\t<node Host=\"127.0.0.1\" Port=\"").append(port).append("\"/>\n");
 		return sb.append("</raft>\n").toString();
-	}
-
-	private static int freePort() throws Exception {
-		try (var socket = new ServerSocket(0)) {
-			return socket.getLocalPort();
-		}
 	}
 
 	private static void waitLeader() throws InterruptedException {
@@ -390,8 +375,15 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 	}
 
 	@Test
-	@Timeout(90)
-	public void testErrorReplyCannotTransferOwnership() throws Exception {
+	@Timeout(330)
+	void acquireRespectsReduceResultsAndReleasesPendingState() {
+		// 各路径使用独立 key、连接和 serverId（9203/4、9211/12、9201/2）。
+		Assertions.assertAll(this::testErrorReplyCannotTransferOwnership,
+				this::testAcquireUsesCapturedSenderWhenSocketUserStateCleared,
+				this::testAcquireExceptionMustResetPending);
+	}
+
+	private void testErrorReplyCannotTransferOwnership() throws Exception {
 		var owner = new Peer("ReduceReply.Owner");
 		var requester = new Peer("ReduceReply.Requester");
 		try {
@@ -410,9 +402,7 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		}
 	}
 
-	@Test
-	@Timeout(150)
-	public void testAcquireExceptionMustResetPending() throws Throwable {
+	private void testAcquireExceptionMustResetPending() throws Throwable {
 
 		// 1. A登录leader并真实获取KEY的Modify（走raft提交）
 		clientA = new Peer("UnitTest.FND_S1_3.A");
@@ -539,7 +529,7 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		releaser.setDaemon(true);
 		releaser.start();
 		// 12次重试最坏~6s+每次提交等待（-15时appendLog等待可达~5s）：park检测阈值90s
-		//（永久park依然会超时失败；@Timeout(150)兜底极端病态场景）
+		//（永久park依然会超时失败；外层超时兜底极端病态场景）
 		Assertions.assertTrue(releaseDone.await(90, TimeUnit.SECONDS), "release不能永久park（key冻结/守护停摆）");
 		releaser.join(90_000);
 		Assertions.assertNull(releaseError.get(), "release提交失败");
@@ -561,9 +551,7 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		Assertions.assertFalse(exists[0], "release后记录应被移除");
 	}
 
-	@Test
-	@Timeout(90)
-	public void testAcquireUsesCapturedSenderWhenSocketUserStateCleared() throws Exception {
+	private void testAcquireUsesCapturedSenderWhenSocketUserStateCleared() throws Exception {
 		var key = new Binary("UnitTest.RaftAcquireCapturedSender.Key".getBytes(StandardCharsets.UTF_8));
 		var owner = new Peer("CapturedSender.Owner");
 		var requester = new Peer("CapturedSender.Requester");
@@ -614,6 +602,7 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 				if (worker.isAlive())
 					worker.interrupt();
 				worker.join(5_000);
+				Assertions.assertFalse(worker.isAlive());
 			}
 		} finally {
 			owner.stop();

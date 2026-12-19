@@ -64,7 +64,7 @@ import harness.ForkedJvm;
  * ServiceManagerAgentWithRaft 登录重试风暴与 SMServer 单线程化 dispatch 锁叠加会活锁）。
  */
 @Fast
-@ForkedJvm
+@ForkedJvm(timeoutSeconds = 390)
 public class TestServiceManagerWithRaftCommitThenResponse {
 
 	private static final String RAFT_NAME = "ctr_sm_test";
@@ -371,8 +371,15 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 	// ------------------------- 正常路径与回滚回归 -------------------------
 
 	@Test
-	@Timeout(90)
-	public void testObserverCleanupFailureRetainsSessionForRetry() throws Exception {
+	@Timeout(330)
+	void commitAndRollbackPreserveSessionAndResponseOrdering() {
+		// 每段有独立的会话与连接。损坏的观察者行在锁内删除，心跳配置只用于最后一组连接。
+		Assertions.assertAll(this::testCommitThenResponseFullChain,
+				this::testObserverCleanupFailureRetainsSessionForRetry,
+				this::testLoginRollbackKeepsTransportSession);
+	}
+
+	private void testObserverCleanupFailureRetainsSessionForRetry() throws Exception {
 		var peer = new Peer("ObserverCleanupPeer");
 		try {
 			sendLogin(peer, peer.connect(leaderPort()), "UnitTest.CTR.Cleanup", 30_000);
@@ -413,14 +420,16 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 		}
 	}
 
-	@Test
-	@Timeout(90)
-	public void testLoginRollbackKeepsTransportSession() throws Exception {
-		// 仅该场景启用心跳，默认配置不创建定时器。每个方法均在独立子进程建群。
-		for (var node : servers)
-			((ServiceManagerServer.Conf)field("conf").get(node)).keepAlivePeriod = 10_000;
+	private void testLoginRollbackKeepsTransportSession() throws Exception {
+		// 仅该场景启用心跳，默认配置不创建定时器。退出时恢复每个节点原配置。
+		var periods = new java.util.IdentityHashMap<ServiceManagerServer.Conf, Integer>();
 		var peer = new Peer("LoginRollbackPeer");
 		try {
+			for (var node : servers) {
+				var conf = (ServiceManagerServer.Conf)field("conf").get(node);
+				periods.putIfAbsent(conf, conf.keepAlivePeriod);
+				conf.keepAlivePeriod = 10_000;
+			}
 			var client = sendLogin(peer, peer.connect(leaderPort()), "UnitTest.CTR.Rollback", 30_000);
 			var manager = servers.get(leaderIndex());
 			var rocks = rocksList.get(leaderIndex());
@@ -451,13 +460,12 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 			Assertions.assertNotSame(oldSession, socket.getUserState());
 			Assertions.assertTrue(oldTimer.isCancelled(), "提交后必须取消旧心跳");
 		} finally {
+			periods.forEach((conf, period) -> conf.keepAlivePeriod = period);
 			peer.stop();
 		}
 	}
 
-	@Test
-	@Timeout(150)
-	public void testCommitThenResponseFullChain() throws Exception {
+	private void testCommitThenResponseFullChain() throws Exception {
 		var reg = new Peer("UnitTest.CTR.Reg");
 		var sub = new Peer("UnitTest.CTR.Sub");
 		try {

@@ -8,7 +8,6 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -132,13 +131,9 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 			ForkedJvm.@Nullable ExpectHalt halt) throws Exception {
 		var id = testClass.getName() + '#' + method;
 		boolean windows = System.getProperty("os.name").startsWith("Windows");
-		var arguments = new ArrayList<>(List.of("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
+		var arguments = harness.proc.Procs.shortLivedJavaArgs("-ea", "-DZezeCounter=null", "-Dzeze.test.env=off",
 				"-Djava.io.tmpdir=" + dir.resolve("tmp"), "-cp", classpath(testClass),
-				ForkedJvmExtension.class.getName(), testClass.getName(), method));
-		// Each child runs just one method. Avoid competing C2 compilations across short-lived HotSpot VMs.
-		var vm = System.getProperty("java.vm.name");
-		if (vm.contains("HotSpot") || (vm.contains("OpenJDK") && vm.contains("Server VM")))
-			arguments.add(0, "-XX:TieredStopAtLevel=1");
+				ForkedJvmExtension.class.getName(), testClass.getName(), method);
 		int maxHeapMb = testClass.getAnnotation(ForkedJvm.class).maxHeapMb();
 		if (maxHeapMb > 0)
 			arguments.add(0, "-Xmx" + maxHeapMb + "m");

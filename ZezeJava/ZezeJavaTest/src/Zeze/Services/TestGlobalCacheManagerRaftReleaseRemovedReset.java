@@ -5,7 +5,6 @@ import static java.util.Objects.requireNonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Method;
-import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,6 +62,7 @@ import harness.ForkedJvm;
  * 5. 再次release必须能完成而不是忙自旋（修复前第二个调用即在此冻结）。
  */
 @Fast
+@Order(4)
 @ForkedJvm
 public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 
@@ -69,7 +70,7 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 	private static final Binary WARMUP_KEY = new Binary("UnitTest.GcmRaftReset.WarmUp".getBytes(StandardCharsets.UTF_8));
 	private static final int SERVER_ID_A = 9301;
 	private static final String RAFT_NAME = "gcm_raft_reset_test";
-	private static final int[] ports = new int[3];
+	private static int[] ports = new int[0];
 	private static final ArrayList<GlobalCacheManagerWithRaft> nodes = new ArrayList<>();
 	private static @Nullable GlobalCacheManagerWithRaft gcm; // leader
 	private static int leaderIndex;
@@ -121,15 +122,7 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 		int cpuCount = Runtime.getRuntime().availableProcessors();
 		if (Selectors.getInstance().getCount() < cpuCount)
 			Selectors.getInstance().add(cpuCount - Selectors.getInstance().getCount());
-		// freePort存在TOCTOU：并行负载下可能返回重复端口，RaftConfig.addNode的重复节点校验
-		// 会直接initializationError（20轮压测1次duplicate node）。取值去重，重复即重取。
-		var usedPorts = new java.util.HashSet<Integer>();
-		for (int i = 0; i < ports.length; i++) {
-			int p = freePort();
-			while (!usedPorts.add(p))
-				p = freePort();
-			ports[i] = p;
-		}
+		ports = RaftTestPorts.GCM_RELEASE.freePorts();
 		var nodeNames = new ArrayList<String>();
 		for (int i = 0; i < ports.length; i++) {
 			// 每个节点独立的RaftConfig（FND8-42起构造器经derive副本联动，不再改写传入
@@ -172,12 +165,6 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 		for (int port : ports)
 			sb.append("\t<node Host=\"127.0.0.1\" Port=\"").append(port).append("\"/>\n");
 		return sb.append("</raft>\n").toString();
-	}
-
-	private static int freePort() throws Exception {
-		try (var socket = new ServerSocket(0)) {
-			return socket.getLocalPort();
-		}
 	}
 
 	private static void waitLeader() throws InterruptedException {

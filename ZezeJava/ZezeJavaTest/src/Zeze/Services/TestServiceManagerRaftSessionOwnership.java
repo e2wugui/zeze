@@ -21,7 +21,7 @@ public class TestServiceManagerRaftSessionOwnership {
 	@Timeout(240)
 	void onlyCurrentConnectionsCanMutateRegistrationsAndSubscriptions() throws Exception {
 		// Disjoint session and service names. No scenario changes the cluster or closes another peer.
-		try (var cluster = new SmRaftTestCluster(SmRaftTestCluster.PortRange.OWNERSHIP)) {
+		try (var cluster = new SmRaftTestCluster(RaftTestPorts.OWNERSHIP)) {
 			Assertions.assertAll(
 					() -> currentConnectionCanLoginAgainAndPublish(cluster),
 					() -> oldConnectionCannotRemoveReplacementRegistration(cluster),
