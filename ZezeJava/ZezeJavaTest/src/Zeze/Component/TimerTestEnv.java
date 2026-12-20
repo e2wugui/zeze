@@ -94,7 +94,7 @@ final class TimerTestEnv implements AutoCloseable {
 		void awaitDispatch(Future<?> scheduled) throws Exception {
 			Assertions.assertNotNull(scheduled, "timer must have been scheduled");
 			scheduled.get(5, TimeUnit.SECONDS);
-			Assertions.assertTrue(queue.size() > blockedSize, "old fire must be queued behind the blocker");
+			Assertions.assertTrue(queue.size() > blockedSize, "timer fire must be queued behind the blocker");
 		}
 
 		// The contract is ordering, not elapsed time. Dispatch the actual one-shot task on
@@ -104,8 +104,11 @@ final class TimerTestEnv implements AutoCloseable {
 			drain();
 			Assertions.assertSame(task, timer.timerFutures.get(timerId));
 			Assertions.assertFalse(task.isDone(), "replacement must still be pending after old fire");
-			firePending(task);
-			Assertions.assertFalse(task.isCancelled(), "queued dispatch must finish normally");
+			// 单次回调提交时会取消自身的 Future。先阻塞同键队列，确认派发完成且回调已入队，再放行。
+			try (var replacementQueue = new QueueBlock(key)) {
+				firePending(task);
+				replacementQueue.awaitDispatch(task);
+			}
 		}
 
 		void drain() throws Exception {

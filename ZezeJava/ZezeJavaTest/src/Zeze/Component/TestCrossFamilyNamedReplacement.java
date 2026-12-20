@@ -4,7 +4,8 @@ import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Transaction.Transaction;
@@ -18,7 +19,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 public class TestCrossFamilyNamedReplacement {
 	private static final AtomicInteger replacementCalls = new AtomicInteger();
 	private static final AtomicInteger OldCalls = new AtomicInteger();
-	private static volatile @Nullable CountDownLatch replacementFired;
+	private static volatile @Nullable CompletableFuture<Future.State> dispatchStateAtFire;
 
 	public static class OldHandle implements TimerHandle {
 		@Override
@@ -30,9 +31,10 @@ public class TestCrossFamilyNamedReplacement {
 	public static class ReplacementHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
+			var state = requireNonNull(context.timer.timerFutures.get(context.timerId)).state();
 			Transaction.whileCommit(() -> {
 				replacementCalls.incrementAndGet();
-				requireNonNull(replacementFired).countDown();
+				requireNonNull(dispatchStateAtFire).complete(state);
 			});
 		}
 	}
@@ -60,7 +62,8 @@ public class TestCrossFamilyNamedReplacement {
 	private static void assertReplacementFires(boolean globalFirst, boolean cron) throws Exception {
 		OldCalls.set(0);
 		replacementCalls.set(0);
-		replacementFired = new CountDownLatch(1);
+		var stateAtFire = new CompletableFuture<Future.State>();
+		dispatchStateAtFire = stateAtFire;
 		try (var env = new TimerTestEnv("TestCrossFamilyNamedReplacement", true);
 			 var queue = new TimerTestEnv.QueueBlock("cross-family-replacement-" + env.app.getConfig().getServerId())) {
 			long roleId = 1;
@@ -100,11 +103,12 @@ public class TestCrossFamilyNamedReplacement {
 			});
 			queue.drainAndFireReplacement(env.timer, timerId);
 
-			Assertions.assertTrue(requireNonNull(replacementFired).await(5, TimeUnit.SECONDS),
-					"a replacement in another timer family must still execute its own handle");
+			Assertions.assertEquals(Future.State.SUCCESS, stateAtFire.get(5, TimeUnit.SECONDS),
+					"the replacement must leave the blocked queue only after dispatch completes");
 			queue.drain();
 			Assertions.assertEquals(1, replacementCalls.get());
 			Assertions.assertEquals(0, OldCalls.get());
+			Assertions.assertNull(env.timer.timerFutures.get(timerId), "one-shot timer must release its future");
 		}
 	}
 }

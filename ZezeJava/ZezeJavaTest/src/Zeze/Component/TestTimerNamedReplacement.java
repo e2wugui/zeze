@@ -6,12 +6,14 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
+import Zeze.Util.TaskSpec;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -128,6 +130,20 @@ public class TestTimerNamedReplacement {
 			deliverCancel(env, "orphan");
 			Assertions.assertTrue(replacement.isCancelled());
 			Assertions.assertNull(futures.get("orphan"));
+		}
+	}
+
+	@Test
+	void replacementDispatchMustEnqueueEvenWhenItsFutureCompletesNormally() throws Exception {
+		try (var env = new TimerTestEnv("MissingReplacementDispatch");
+			 var queue = new TimerTestEnv.QueueBlock("missing-dispatch-" + env.app.getConfig().getServerId())) {
+			var timerId = "missing-dispatch";
+			// 模拟派发任务正常返回却没有把回调送入同键队列。
+			env.timer.installFuture(timerId, 60_000, false, TaskSpec.ofAction(() -> {}));
+			var task = requireNonNull(env.timer.timerFutures.get(timerId));
+			Assertions.assertThrows(AssertionError.class, () -> queue.drainAndFireReplacement(env.timer, timerId));
+			Assertions.assertEquals(Future.State.SUCCESS, task.state());
+			queue.drain(); // 断言失败也必须释放同键队列。
 		}
 	}
 
