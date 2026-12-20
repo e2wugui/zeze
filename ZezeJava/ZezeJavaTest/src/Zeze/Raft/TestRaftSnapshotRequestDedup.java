@@ -61,12 +61,40 @@ public class TestRaftSnapshotRequestDedup {
 		var table = requireNonNull(rocks.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);
 		RaftHeadlessSupport.seedStorage(table, 1, first, 20);
 		var changes = RaftHeadlessSupport.captureUniqueChanges(rocks, table, client, result);
-		var seq = requireNonNull(rocks.getRaft()).getLogSequence();
-		seq.saveLog(new RaftLog(1, 1, changes));
-		seq.tryApply(seq.readLog(1), 1); // 解码后的follower路径也必须持久化终态。
-		assertEquals(1, seq.getLastApplied());
+		// 直接 saveLog 不推进 lastIndex，快照裁剪第 0 条日志后，预投票就会读到空的日志尾。
+		var raft = requireNonNull(rocks.getRaft());
+		var append = new AppendEntries();
+		append.Argument.setTerm(1);
+		append.Argument.setLeaderId(RaftHeadlessSupport.raftName(SOURCE_ID + 2));
+		append.Argument.setLeaderCommit(1);
+		append.Argument.getEntries().add(new Binary(new RaftLog(1, 1, changes).encode()));
+		raft.lock();
+		try {
+			var seq = raft.getLogSequence();
+			assertEquals(0, seq.followerOnAppendEntries(append));
+			assertTrue(append.Result.getSuccess());
+			assertEquals(1, seq.getLastIndex());
+			assertEquals(1, seq.getCommitIndex());
+			assertEquals(1, seq.getLastApplied());
+		} finally {
+			raft.unlock();
+		}
 		assertApplied(rocks, RaftHeadlessSupport.newRetriedRpc(changes, client), result);
 		return changes;
+	}
+
+	private void snapshot(Rocks rocks, String file) throws Exception {
+		assertTrue(rocks.snapshot(dbHome.resolve(file).toString()).success);
+		var raft = requireNonNull(rocks.getRaft());
+		raft.lock();
+		try {
+			// 直接执行预投票读取路径，无需等待后台选举定时器触发。
+			var tail = raft.getLogSequence().lastRaftLogTermIndex();
+			assertEquals(1, tail.getIndex());
+			assertEquals(1, tail.getTerm());
+		} finally {
+			raft.unlock();
+		}
 	}
 
 	private static void assertApplied(Rocks rocks, Login rpc, Binary result) throws Exception {
@@ -98,7 +126,7 @@ public class TestRaftSnapshotRequestDedup {
 					seq.tryGetRequestState(RaftHeadlessSupport.newRetriedRpc(changes, clientId)));
 			var before = requireNonNull(target.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);
 			assertEquals(List.of(99, 20, 30), RaftHeadlessSupport.readStorage(before, 1));
-			assertTrue(source.snapshot(dbHome.resolve("snapshot.zip").toString()).success);
+			snapshot(source, "snapshot.zip");
 			target.loadSnapshot(requireNonNull(source.getRaft()).getLogSequence().getCommittedSnapshotFile());
 			assertApplied(target, RaftHeadlessSupport.newRetriedRpc(changes, clientId), rpcResult);
 			assertSame(UniqueRequestState.NOT_FOUND,
@@ -128,7 +156,7 @@ public class TestRaftSnapshotRequestDedup {
 				rpc.getUnique().setRequestId(id);
 				oldTable.put(requestKey(rpc), value.CopyIf());
 			}
-			assertTrue(source.snapshot(dbHome.resolve("legacy.snapshot.zip").toString()).success);
+			snapshot(source, "legacy.snapshot.zip");
 			target.loadSnapshot(requireNonNull(source.getRaft()).getLogSequence().getCommittedSnapshotFile());
 			rpc.getUnique().setRequestId(1);
 			assertApplied(target, rpc, rpcResult);
@@ -160,7 +188,7 @@ public class TestRaftSnapshotRequestDedup {
 					table.delete(key);
 			}
 			rocks.openTable(oldName + ".suffix").put(key, value.CopyIf()); // 非法日期表不得误删。
-			assertTrue(rocks.snapshot(dbHome.resolve("local.snapshot.zip").toString()).success);
+			snapshot(rocks, "local.snapshot.zip");
 		}
 		try (var rocks = newRocks(SOURCE_ID, home)) {
 			assertEquals(1, requireNonNull(rocks.getRaft()).getLogSequence().getLastApplied(), "有效水位走增量恢复");
