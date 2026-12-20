@@ -1,16 +1,19 @@
 package Zeze.Services;
 
+import java.io.IOException;
 import java.net.BindException;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
-
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * 构造失败必须逆序清理全部已创建资源：UDP端口被占（TCP同号端口空闲）时，
@@ -41,23 +44,52 @@ public class TestServiceManagerCtorFailureRollback {
 	}
 
 	@Test
-	public void udpConflictConstructorFailureReleasesTcpAndDb(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+	public void udpConflictConstructorFailureReleasesTcpAndDb(@TempDir Path dir) throws Exception {
 		Task.tryInitThreadPool();
 		var loop = InetAddress.getLoopbackAddress();
 		try (var udp = new DatagramSocket(new InetSocketAddress(loop, probeConflictPort(loop)))) {
 			var port = udp.getLocalPort();
 			assertUdpConflict(loop, port, dir);
-			try (var check = new ServerSocket()) {
-				check.bind(new InetSocketAddress(loop, port));
-			}
 			// 同目录第二次仍应失败在 UDP 绑定；若库锁未释放，将提前失败。
 			try (var other = new DatagramSocket(new InetSocketAddress(loop, probeConflictPort(loop)))) {
 				assertUdpConflict(loop, other.getLocalPort(), dir);
+				awaitTcpRelease(loop, port, 2000);
+				awaitTcpRelease(loop, other.getLocalPort(), 2000);
 			}
 		}
 	}
 
-	private static void assertUdpConflict(InetAddress loop, int port, java.nio.file.Path dir) throws Exception {
+	// 监听通道 close 后，JDK 可能要等 selector 处理注销队列才会释放端口。始终复查原端口。
+	private static void awaitTcpRelease(InetAddress loop, int port, long timeoutMillis)
+			throws IOException, InterruptedException {
+		var address = new InetSocketAddress(loop, port);
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+		for (;;) {
+			try (var check = new ServerSocket()) {
+				check.bind(address);
+				return;
+			} catch (BindException e) {
+				long remaining = deadline - System.nanoTime();
+				if (remaining <= 0)
+					throw e;
+				TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(10)));
+			}
+		}
+	}
+
+	@Test
+	@Timeout(5)
+	public void persistentListenerFailsRebindCheck() throws Exception {
+		var loop = InetAddress.getLoopbackAddress();
+		try (var listener = new ServerSocket(0, 1, loop)) {
+			long start = System.nanoTime();
+			Assertions.assertThrows(BindException.class, () -> awaitTcpRelease(loop, listener.getLocalPort(), 50));
+			Assertions.assertTrue(System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(50),
+					"首次绑定失败后应继续等待端口释放");
+		}
+	}
+
+	private static void assertUdpConflict(InetAddress loop, int port, Path dir) throws Exception {
 		var config = SmTestConfig.withDbHome(dir);
 		Assertions.assertThrows(BindException.class, () -> {
 			try (var unexpected = new ServiceManagerServer(loop, port, config)) {
