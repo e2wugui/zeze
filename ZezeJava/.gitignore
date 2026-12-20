@@ -35,9 +35,6 @@ test.ks
 # 保留旧测试集群已有的发号数据，避免误提交。
 /test/autokeys2
 /ZezeJavaTest/autokeys2
-/test/Dbh2/CommitRocks*
-/test/Dbh2/manager*
-/test/Dbh2/master
 /test/InfiniteSimulate/CommitRocks*
 /ZezeJavaTest/test.ks
 /ZezeJavaTest/CommitRocks*

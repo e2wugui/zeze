@@ -1,5 +1,8 @@
 rootProject.name = 'zeze-java'
 include 'ZezeJava'
+include 'Dbh2'
+project(':Dbh2').projectDir = file('../projects/Dbh2')
+include 'TestSupport'
 include 'ZezeJavaTest'
 include 'ZezexJava:client'
 include 'ZezexJava:linkd'

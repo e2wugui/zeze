@@ -1,6 +1,5 @@
 package Temp;
 
-import java.util.Objects;
 import java.util.ArrayList;
 import java.util.Random;
 import Zeze.Application;
@@ -23,13 +22,12 @@ public class TestDatabaseHalt {
 		});
 
 		var config = harness.TestDatabaseConfig.apply(Config.load());
+		// 直接操作底层表，跳过应用表和使用登记，进程强停后可直接重开。
+		config.setNoDatabase(true);
 		var zeze = new Application("TestDatabaseHalt", config);
-		Objects.requireNonNull(zeze.getServiceManager()).start();
-		zeze.getServiceManager().waitReady();
-		var defaultDatabaseConf = config.getDatabaseConfMap().get("");
-		logger.info(defaultDatabaseConf.getDatabaseUrl());
-		Objects.requireNonNull(zeze.getDbh2AgentManager()).start();
-		var database = Config.createDatabase(zeze, defaultDatabaseConf);
+		zeze.start();
+		var database = zeze.getDatabase("");
+		logger.info(database.getDatabaseUrl());
 		var tableCount = 5;
 		var tables = new Database.AbstractKVTable[tableCount];
 		for (var i = 0; i < tableCount; ++i) {

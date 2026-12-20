@@ -1,0 +1,39 @@
+sourceSets {
+    jmh {
+        java.exclude 'generated/**' // IDE 注解处理器输出，Gradle 会生成自己的基准入口。
+        compileClasspath += sourceSets.test.output + sourceSets.test.compileClasspath
+        runtimeClasspath += sourceSets.test.output + sourceSets.test.runtimeClasspath
+    }
+}
+
+dependencies {
+    jmhImplementation 'org.openjdk.jmh:jmh-core:1.37'
+    jmhAnnotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+}
+
+// gradle jmh：JMH 微基准（src/jmh）。参数透传（均有默认）：
+//   -PjmhFilter=正则（默认 .*） -PjmhFork=1 -PjmhWi=5 -PjmhI=5 -PjmhW=1s -PjmhR=1s -PbenchTag=adhoc
+// JSON 结果写 bench-results/jmh-<benchTag>.json（一次运行一个文件，JMH 自身格式）。
+tasks.register('jmh', JavaExec) {
+    group = 'verification'
+    description = 'JMH 微基准（src/jmh，JSON 留档）。'
+    mainClass = 'org.openjdk.jmh.Main'
+    classpath = sourceSets.jmh.runtimeClasspath
+    def reportDir = file('bench-results')
+    doFirst { reportDir.mkdirs() }
+    def tag = findProperty('benchTag') ?: 'adhoc'
+    args (findProperty('jmhFilter') ?: '.*'),
+            '-f', findProperty('jmhFork') ?: '1',
+            '-wi', findProperty('jmhWi') ?: '5',
+            '-i', findProperty('jmhI') ?: '5',
+            '-w', findProperty('jmhW') ?: '1s',
+            '-r', findProperty('jmhR') ?: '1s',
+            '-foe', 'true',
+            '-rf', 'json',
+            '-rff', "${reportDir}/jmh-${tag}.json"
+    if (findProperty('jmhJvmArgsAppend') != null)
+        args '-jvmArgsAppend', findProperty('jmhJvmArgsAppend')
+    if (findProperty('jmhExtraArgs') != null)
+        args findProperty('jmhExtraArgs').toString().split(' ') as List
+    jvmArgs '-Xms2g', '-Xmx2g'
+}

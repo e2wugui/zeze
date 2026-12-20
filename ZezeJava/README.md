@@ -7,6 +7,8 @@ Zeze 的 Java 实现:基于一致性缓存的分布式事务应用框架。框�
 | 目录 | 说明 |
 |---|---|
 | `ZezeJava` | 框架本体(artifact: `com.zezeno:zeze-java`) |
+| [`../projects/Dbh2`](../projects/Dbh2) | 可选的分布式数据库模块 `:Dbh2`，包含客户端、服务端和协议 |
+| `TestSupport` | 两个测试模块共用的标签、serverId 登记和组网工具 |
 | `ZezeJavaTest` | 测试与使用示例(`src/demo` 是完整的 App 示例) |
 | `ZezexJava` | client / linkd / server 三进程示例工程 |
 | `../projects/ZokerManager` | 日志查询与服务分发管理平台(独立构建,composite 消费本工程源码;含 LogService/Log4jQuery/LogAgent 日志服务栈与 Zoker/ZokerAgent/ZokerImpl 服务分发栈,自有 solution.zoker.xml 生成) |
@@ -79,7 +81,10 @@ long result = zeze.newProcedure(() -> {
 ```bat
 gradlew.bat build              :: 构建所有模块
 gradlew.bat :ZezeJava:copyJar  :: 把框架 jar 及依赖同步到 ZezeJava/lib
+gradlew.bat :Dbh2:copyJar      :: 把 Dbh2、框架和运行时依赖同步到 ../projects/Dbh2/lib
 ```
+
+使用 `DatabaseType="Dbh2"` 的应用在本构建内添加 `runtimeOnly project(':Dbh2')`。源码直接使用 Dbh2 类时改用 `implementation project(':Dbh2')`。详见 [Dbh2 接入说明](../docs/src/content/docs/database/dbh2.md)。
 
 ## 运行测试
 
@@ -91,10 +96,14 @@ gradlew.bat :ZezeJavaTest:regressionTest   :: 单独运行 Fast 中的 Regressio
 gradlew.bat :ZezeJavaTest:allFastTest      :: 完整自包含测试(@Fast 标注)
 gradlew.bat :ZezeJavaTest:integrationTest  :: 完整集成功能测试（包含 Extra，自动启动进程内服务）
 gradlew.bat :ZezeJavaTest:bench            :: 吞吐基准(打印 M/s 观察,不含功能断言)
+gradlew.bat :Dbh2:allFastTest             :: Dbh2 完整 Fast
+gradlew.bat :Dbh2:integrationTest         :: Dbh2 集成测试，自建组网
+gradlew.bat :Dbh2:bench                   :: Dbh2 事务吞吐基准
 ```
 
+- 本目录的 `test.bat` 和 `test_soak.sh` 只运行 `:ZezeJavaTest`。Dbh2 专项测试使用 [projects/Dbh2](../projects/Dbh2) 下的同名脚本。
 - 默认测试任务使用本地环境。真实 JDBC 数据库契约通过 `jdbcTest` 显式运行。
-- **无需手工启动服务**。`integrationTest` 在测试 JVM 内按需启动 ServiceManager（5001）和 GlobalCacheManagerAsyncServer（5002）。使用 Dbh2 后端时还会启动 CommitServer（7788）。已有服务会被复用，测试结束时只关闭本次启动的服务。
+- `:ZezeJavaTest:integrationTest` 在测试 JVM 内按需启动 ServiceManager（5001）和 GlobalCacheManagerAsyncServer（5002）。仅指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 Dbh2 加入测试运行时。此时测试连接已有 Dbh2 集群，并启动 CommitServer（7788）。已有服务会被复用，测试结束时只关闭本次启动的服务。
 - IDEA:打开 `ZezeJava` 目录,右键 `ZezeJavaTest/src` → "Run 'All Tests'"。
 
 ## 代码生成

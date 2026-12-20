@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<zeze ServiceManager="disable">
+	<ServiceConf Name="Zeze.Dbh2.Master.Agent">
+		<Connector HostNameOrAddress="127.0.0.1" Port="11000"/>
+	</ServiceConf>
+	<ServiceConf Name="Zeze.Raft.ProxyServer">
+		<Acceptor Ip="127.0.0.1" Port="7785"/>
+	</ServiceConf>
+</zeze>

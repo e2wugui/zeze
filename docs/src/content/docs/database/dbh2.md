@@ -8,6 +8,28 @@ sidebar:
 
 Dbh2 是 Zeze 专有的分布式 KV 数据库，基于 RocksDB 和 Raft 共识算法构建。它不支持冲突记录的并发写（由 Zeze 事务框架保护），支持并发读取。其设计目标是提供低成本、高可靠、高分布的存储系统。
 
+## Java 模块接入
+
+Dbh2 位于 `projects/Dbh2`，由 `ZezeJava/settings.gradle` 注册为 `:Dbh2`。核心 `:ZezeJava` 可以单独构建。已依赖核心的应用按需添加以下依赖。
+
+```groovy
+dependencies {
+    runtimeOnly project(':Dbh2')
+}
+```
+
+保持 `DatabaseType="Dbh2"` 和原有数据库地址。应用创建第一个 Dbh2 库时通过 Java `ServiceLoader` 加载后端。合并 JAR 时需保留 `META-INF/services/Zeze.Transaction.DatabaseProvider`。同一个应用的多个库共享一个代理管理器，由应用统一启停。
+
+直接引用 Dbh2 类的应用改用 `implementation project(':Dbh2')`。原先调用 `Application.getDbh2AgentManager()` 或 `tryNewDbh2AgentManager()` 的代码可从已配置的库获取管理器，例如 `((Zeze.Dbh2.Database)app.getDatabase("")).getAgentManager()`。
+
+在 `ZezeJava` 目录运行 `gradlew.bat :Dbh2:copyJar`，将 Dbh2、核心和运行时依赖打包到 `projects/Dbh2/lib`。手动组网、压测和清库脚本及配套 XML 位于 `projects/Dbh2/test/`。运行其中的 `allServer.bat` 和 `client.bat` 可启动本地集群和压测客户端。独立部署时将上述 JAR 一并复制到启动脚本同级的 `lib/`。
+
+协议定义在 `projects/Dbh2/solution.dbh2.xml`。仓库根目录的 `gen_use_publish.bat` 会将协议和 Bean 生成到该模块的 `Gen/`，将抽象类生成到 `src/main/java/`。
+
+专项测试在 `projects/Dbh2/src/test/`，会在本机启动所需节点。在 `projects/Dbh2` 目录运行 `test.bat` 可依次执行快速测试、集成测试和事务吞吐基准。运行 `bash test_soak.sh 1 10` 可连续执行 10 轮，汇总保存在该目录的 `soak-<日期>-<时分>/master.log`。
+
+也可从 `ZezeJava` 目录按需运行 `gradlew.bat :Dbh2:allFastTest :Dbh2:integrationTest` 或 `gradlew.bat :Dbh2:bench`。`ZezeJava` 目录的两个测试脚本只运行通用框架测试。
+
 ## 主要特性
 
 - 一个 Dbh2 集群支持多个 Database，每个 Database 包含多张表

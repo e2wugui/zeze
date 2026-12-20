@@ -4,7 +4,6 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import java.util.HashSet;
 import Zeze.Config;
-import Zeze.Dbh2.Dbh2AgentManager;
 import Zeze.Services.GlobalCacheManagerAsyncServer;
 import Zeze.Services.ServiceManagerServer;
 import Zeze.Util.Task;
@@ -38,7 +37,7 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 	public static final int SERVICE_MANAGER_PORT = 5001;
 	public static final int GLOBAL_CACHE_MANAGER_PORT = 5002;
 	// Dbh2远程提交模式的CommitServer端口：与ZezeJavaTest/zeze.xml的Zeze.Dbh2.Commit
-	// Acceptor一致（TestDatabaseConfigTest漂移守卫校验）。test/Dbh2部署集同款惯例。
+	// Acceptor一致（TestDatabaseConfigTest漂移守卫校验）。与 projects/Dbh2/test 的部署配置相同。
 	public static final int DBH2_COMMIT_SERVER_PORT = 7788;
 
 	private static final Logger logger = LogManager.getLogger(TestEnvLauncherListener.class);
@@ -58,8 +57,7 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 	// Dbh2远程提交模式的进程内CommitServer（仅zeze.test.database=Dbh2时启动）：
 	// 协调端点常驻，被中断的2pc由其自治恢复；本地CommitRocks落cwd跨车道持久，
 	// 后继车道/批次start时redoTimer重放前任未决事务——跨生命周期自愈。
-	private static @Nullable Dbh2AgentManager dbh2CommitServer;
-	private static boolean dbh2CommitServerStarted;
+	private static @Nullable AutoCloseable dbh2CommitServer;
 	private static boolean envStarted;
 
 	@Override
@@ -112,9 +110,9 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 			// 超时→桶键锁死→后来者撞键红，soak两批次实锤）。端口被占即复用外部实例（同SM惯例）。
 			if ("Dbh2".equals(System.getProperty("zeze.test.database"))
 					&& !TestEnv.portReachable("127.0.0.1", DBH2_COMMIT_SERVER_PORT)) {
-				dbh2CommitServer = new Dbh2AgentManager(null);
-				dbh2CommitServer.start();
-				dbh2CommitServerStarted = true;
+				// 只有选用 Dbh2 的测试运行时才装载该模块。
+				dbh2CommitServer = Class.forName("Zeze.Dbh2.CommitServer").asSubclass(AutoCloseable.class)
+						.getConstructor().newInstance();
 			}
 		} catch (Exception e) {
 			throw new IllegalStateException("启动测试环境失败，请检查 SM(5001)、GCM(5002)"
@@ -124,14 +122,14 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 
 	@Override
 	public void launcherSessionClosed(LauncherSession session) {
-		if (dbh2CommitServerStarted) {
-			dbh2CommitServerStarted = false;
+		if (dbh2CommitServer != null) {
+			var server = dbh2CommitServer;
+			dbh2CommitServer = null;
 			try {
-				Objects.requireNonNull(dbh2CommitServer).stop();
+				server.close();
 			} catch (Exception e) {
 				logger.error("close Dbh2CommitServer failed", e);
 			}
-			dbh2CommitServer = null;
 		}
 		if (globalCacheManagerStarted) {
 			globalCacheManagerStarted = false;

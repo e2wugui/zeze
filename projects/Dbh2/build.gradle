@@ -1,0 +1,100 @@
+plugins {
+    id 'java-library'
+}
+
+sourceSets.main.java.srcDir 'Gen'
+
+dependencies {
+    api project(':ZezeJava')
+    compileOnly 'org.jspecify:jspecify:1.0.0'
+    compileOnly 'org.apache.logging.log4j:log4j-api:2.26.1'
+    compileOnly 'org.apache.logging.log4j:log4j-core:2.26.0'
+    // 运行时由 ZezeJava 按平台提供 RocksDB JNI。
+    compileOnly 'org.rocksdb:rocksdbjni:10.10.1.1'
+
+    testImplementation project(':TestSupport')
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:6.1.3'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params:6.1.3'
+    testImplementation 'org.mockito:mockito-subclass:5.14.2'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:6.1.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
+}
+
+configurations.testCompileOnly.extendsFrom configurations.compileOnly
+
+// Dbh2 部署目录包含本模块、ZezeJava 和运行时依赖。
+tasks.register('copyJar', Sync) {
+    from tasks.named('jar')
+    from configurations.runtimeClasspath
+    into 'lib'
+}
+
+// Config.load 读取工作目录里的 XML。测试运行状态（包括 Raft 请求水位）独立于构建产物。
+def testRuntimeDir = file('.zeze-test-runtime')
+def prepareTestRuntime = tasks.register('prepareTestRuntime', Copy) {
+    from('src/test/resources') { include '*.xml' }
+    into testRuntimeDir
+    doNotTrackState('测试进程维护运行目录中的持久状态')
+}
+
+tasks.withType(Test).configureEach {
+    dependsOn prepareTestRuntime
+    workingDir = testRuntimeDir
+    inputs.files(fileTree('src/test/resources') { include '*.xml' })
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    maxHeapSize = '2g'
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
+}
+
+def configureFast = {
+    systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
+    systemProperty 'junit.jupiter.execution.parallel.mode.classes.default', 'concurrent'
+    systemProperty 'junit.jupiter.execution.parallel.mode.default', 'same_thread'
+}
+
+tasks.named('test', Test, configureFast).configure {
+    useJUnitPlatform { includeTags 'fast & !regression & !extra' }
+}
+tasks.register('regressionTest', Test, configureFast).configure {
+    group = 'verification'
+    useJUnitPlatform { includeTags 'fast & regression & !extra' }
+}
+def allFastTest = tasks.register('allFastTest', Test, configureFast)
+allFastTest.configure {
+    group = 'verification'
+    useJUnitPlatform { includeTags 'fast & !extra' }
+}
+tasks.named('check') {
+    setDependsOn(getDependsOn().findAll { dependency ->
+        !(dependency instanceof NamedDomainObjectProvider && dependency.name == 'test')
+    })
+    dependsOn allFastTest
+}
+
+tasks.register('integrationTest', Test) {
+    group = 'verification'
+    useJUnitPlatform { includeTags '(!fast | extra) & !bench' }
+}
+tasks.register('bench', Test) {
+    group = 'verification'
+    useJUnitPlatform { includeTags 'bench' }
+    systemProperty 'junit.jupiter.execution.timeout.default', '3600 s'
+    if (findProperty('benchJvmExtra') != null)
+        jvmArgs findProperty('benchJvmExtra').toString().split(' ')
+}
+
+apply from: rootProject.file('gradle/jmh.gradle')
+tasks.named('jmh') {
+    dependsOn prepareTestRuntime
+    workingDir = testRuntimeDir
+}
+
+// 集成测试与基准复用本地组网端口，不能同时执行。
+def testOrder = ['test', 'regressionTest', 'allFastTest', 'integrationTest', 'bench', 'jmh']
+testOrder.eachWithIndex { taskName, index ->
+    tasks.named(taskName) { mustRunAfter testOrder.take(index) }
+}

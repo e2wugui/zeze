@@ -8,10 +8,12 @@ import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.ServiceLoader;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
@@ -25,7 +27,6 @@ import Zeze.Component.DelayRemove;
 import Zeze.Component.SafeBatch;
 import Zeze.Component.Takeover;
 import Zeze.Component.Timer;
-import Zeze.Dbh2.Dbh2AgentManager;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCacheManagerWithRaftAgent;
@@ -35,6 +36,7 @@ import Zeze.Services.ServiceManagerAgentWithRaft;
 import Zeze.Transaction.AchillesHeelDaemon;
 import Zeze.Transaction.Checkpoint;
 import Zeze.Transaction.Database;
+import Zeze.Transaction.DatabaseProvider;
 import Zeze.Transaction.DatabaseRelationalMapping;
 import Zeze.Transaction.DatabaseRocksDb;
 import Zeze.Transaction.DispatchMode;
@@ -75,6 +77,7 @@ public final class Application extends ReentrantLock {
 	private final String projectName;
 	private final Config conf;
 	private final HashMap<String, Database> databases = new LinkedHashMap<>();
+	private final EnumMap<Config.DbType, DatabaseProvider> databaseProviders = new EnumMap<>(Config.DbType.class);
 	private final @Nullable DatabaseRocksDb localDatabase;
 	private @Nullable FileMutex localDatabaseMutex;
 	private final ArrayList<Database> databasesInUse = new ArrayList<>(); // 仅记录本实例成功取得的启动登记。
@@ -109,8 +112,6 @@ public final class Application extends ReentrantLock {
 	private volatile StartState startState = StartState.eUninitialized;
 	public @Nullable RedirectBase redirect;
 
-	private @Nullable Dbh2AgentManager dbh2AgentManager;
-
 	private @Nullable AppBase appBase;
 	private @Nullable ProviderApp providerApp;
 
@@ -127,14 +128,15 @@ public final class Application extends ReentrantLock {
 		return procedureLockWatcher;
 	}
 
-	public @Nullable Dbh2AgentManager getDbh2AgentManager() {
-		return dbh2AgentManager;
-	}
-
-	public Dbh2AgentManager tryNewDbh2AgentManager() throws Exception {
-		if (dbh2AgentManager == null)
-			dbh2AgentManager = new Dbh2AgentManager(conf);
-		return dbh2AgentManager;
+	DatabaseProvider getDatabaseProvider(Config.DbType type) {
+		return databaseProviders.computeIfAbsent(type, key -> {
+			for (var provider : ServiceLoader.load(DatabaseProvider.class)) {
+				if (provider.getType() == key)
+					return provider;
+			}
+			throw new IllegalStateException("DatabaseType=" + key + " requires the " + key
+					+ " module on the runtime classpath");
+		});
 	}
 
 	public Application(String solutionName) throws Exception {
@@ -189,13 +191,13 @@ public final class Application extends ReentrantLock {
 
 	private void closeConstructionResources(Throwable failure, boolean databasesCreated) {
 		if (databasesCreated) {
-			// 先逆序关闭数据库，再关闭 Dbh2 管理器和应用的服务管理器。
+			// 先逆序关闭数据库，再关闭后端共享资源和应用的服务管理器。
 			var acquired = new ArrayList<>(databases.values());
 			for (int i = acquired.size() - 1; i >= 0; --i)
 				cleanupAfterFailure(failure, acquired.get(i)::close);
 		}
-		if (dbh2AgentManager != null)
-			cleanupAfterFailure(failure, dbh2AgentManager::stop);
+		for (var provider : databaseProviders.values())
+			cleanupAfterFailure(failure, provider::stop);
 		if (serviceManager != null)
 			cleanupAfterFailure(failure, serviceManager::close);
 	}
@@ -688,9 +690,8 @@ public final class Application extends ReentrantLock {
 			}
 		}
 
-		// 配置了 Dbh2 库时，本地提交模式需启动 CommitService 监听以响应桶侧悬挂事务探测。
-		if (dbh2AgentManager != null)
-			dbh2AgentManager.start();
+		for (var provider : databaseProviders.values())
+			provider.start();
 
 		if (hasDatabase) {
 			atomicOpenDatabase();
@@ -857,10 +858,9 @@ public final class Application extends ReentrantLock {
 			}
 		}
 
-		if (dbh2AgentManager != null) {
-			stopStep("dbh2AgentManager.stop", dbh2AgentManager::stop);
-			dbh2AgentManager = null;
-		}
+		for (var provider : databaseProviders.values())
+			stopStep(provider.getType() + ".stop", provider::stop);
+		databaseProviders.clear();
 	}
 
 	// Database.close 已统一关表，这里只清理内置模块的注册索引。

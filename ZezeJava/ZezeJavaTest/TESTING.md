@@ -28,18 +28,40 @@
 `integrationTest` 串行执行 `(!fast | extra) & !bench & !jdbc`。带有 `@Fast` 和 `@Extra` 的用例仍属于集成测试。
 混合测试计划中只要有非 Fast 用例，测试 JVM 就按需启动进程内 SM/GCM。单独选中带 Fast 标签的 Extra 用例时，它沿用自包含环境。
 
-`test.bat` 与 `test_soak.sh` 依次执行 `allFastTest`、`integrationTest` 和 `bench`。下面两条命令分别运行 Dbh2 和 RocketMQ 专项。
+两个模块各有独立入口，依次执行本模块的 `allFastTest`、`integrationTest` 和 `bench`。以下命令从仓库根目录运行。
+
+| 测试范围 | Windows 单轮 | Bash 浸泡示例 | 浸泡日志目录 |
+| --- | --- | --- | --- |
+| `:ZezeJavaTest` | `.\ZezeJava\test.bat` | `bash ZezeJava/test_soak.sh 1 10` | `soak-<日期>-<时分>/` |
+| `:Dbh2` | `.\projects\Dbh2\test.bat` | `bash projects/Dbh2/test_soak.sh 1 10` | `projects/Dbh2/soak-<日期>-<时分>/` |
+
+浸泡脚本的两个参数是起始轮和结束轮，默认从第 1 轮跑到第 10 轮。每轮仅清理和汇总对应模块的测试 XML。设置 `SOAK_EXTRA_ARGS=-PzezeTestDatabase=Dbh2` 只会切换通用测试的数据库，Dbh2 专项测试仍需单独运行。
+
+Dbh2 专项测试和事务基准在 `projects/Dbh2/src/test`。Gradle 将组网 XML 复制到 `projects/Dbh2/.zeze-test-runtime/`，测试自建 Master、Manager 和提交服务。测试报告位于 `projects/Dbh2/build/reports/tests/<任务名>/`。直接运行以下任务可覆盖 Dbh2 全部专项用例，包括位于 Raft 和 Transaction 包的测试。
 
 ```powershell
-.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*.Dbh2.*"
-.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*.RocketMQ.*"
+.\gradlew.bat :Dbh2:allFastTest
+.\gradlew.bat :Dbh2:integrationTest
+.\gradlew.bat :Dbh2:bench
 ```
+
+Dbh2 同样提供 `:Dbh2:test` 和 `:Dbh2:regressionTest` 两个 Fast 子集。测量 Dbh2 生成 Bean 的 `nested` 和 `twoChildren` 复制开销时，运行 `.\gradlew.bat :Dbh2:jmh -PjmhFilter=Dbh2GeneratedBeanCopyBench`。
+
+RocketMQ 专项使用 `.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*.RocketMQ.*"`。
 
 `bench` 运行 `@Bench` 场景吞吐基准，`benchCore`、`benchCorePlatform` 和 `benchGame` 提供专项入口，`jmh` 运行 JMH 微基准。
 
 # 测试数据库选择
 
-默认使用测试 XML 中的 Memory 配置。需要让共享测试应用改用 JDBC 数据库时，在 `ZezeJava` 目录运行，例如：
+默认使用测试 XML 中的 Memory 配置。`:ZezeJavaTest` 编译时不依赖 Dbh2，只有指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 `:Dbh2` 加入测试运行时。连接已有 Dbh2 集群时，在 `ZezeJava` 目录运行以下命令。
+
+```powershell
+.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*TestDatabaseSelection" -PzezeTestDatabase=Dbh2
+```
+
+Master 地址取自 `ZezeJavaTest/zeze.xml` 的 Dbh2 配置，无需传入 URL。测试环境会启动或复用本机 7788 端口的 CommitServer。绕过 Gradle 直接启动测试 JVM 时，需将 Dbh2 JAR 加入运行时类路径并传入 `-Dzeze.test.database=Dbh2`。
+
+需要让共享测试应用改用 JDBC 数据库时，可运行以下命令。
 
 ```powershell
 .\gradlew.bat :ZezeJavaTest:integrationTest --tests "*TestOnline" -PzezeTestDatabase=MySql '-PzezeTestDatabaseUrl=jdbc:mysql://localhost:3306/devtest?user=dev&password=...'

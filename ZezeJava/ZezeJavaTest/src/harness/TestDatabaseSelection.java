@@ -11,6 +11,7 @@ import Zeze.Transaction.DatabaseSqlServer;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 可带 -PzezeTestDatabase 运行：普通生产入口必须忽略测试属性，不连接所选 JDBC 后端。 */
 public class TestDatabaseSelection {
@@ -29,6 +30,7 @@ public class TestDatabaseSelection {
 	public void plainApplicationUsesConfiguredMemoryBackend() throws Exception {
 		var app = new Application("TestDatabaseSelection", config());
 		try {
+			app.start();
 			assertInstanceOf(DatabaseMemory.class, app.getDatabase(""));
 		} finally {
 			app.stop();
@@ -41,16 +43,21 @@ public class TestDatabaseSelection {
 		var config = config();
 		var app = new Application("TestDatabaseSelection", TestDatabaseConfig.apply(config));
 		try {
+			app.start();
 			var expectedClass = switch (backend) {
 				case "MySql" -> DatabaseMySql.class;
 				case "PostgreSQL" -> DatabasePostgreSQL.class;
 				case "SqlServer" -> DatabaseSqlServer.class;
 				case "RocksDb" -> DatabaseRocksDb.class;
 				case "MongoDb" -> DatabaseMongoDb.class;
-				case "Dbh2" -> Zeze.Dbh2.Database.class;
+				case "Dbh2" -> Class.forName("Zeze.Dbh2.Database");
 				default -> DatabaseMemory.class;
 			};
 			assertInstanceOf(expectedClass, app.getDatabase(""));
+			if ("Dbh2".equals(backend)
+					&& !"off".equalsIgnoreCase(System.getProperty(TestEnvLauncherListener.ENV_OFF_PROPERTY)))
+				assertTrue(TestEnv.portReachable("127.0.0.1", TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT),
+						"Dbh2 远程提交服务未启动");
 		} finally {
 			app.stop();
 		}

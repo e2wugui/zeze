@@ -21,6 +21,7 @@ forkRuntime.configure { extendsFrom configurations.forkLibraries }
 
 dependencies {
     forkLibraries project(':ZezeJava')
+    forkLibraries project(':TestSupport')
     forkLibraries 'org.junit.jupiter:junit-jupiter-engine'
     forkLibraries 'org.junit.platform:junit-platform-launcher'
     forkLibraries 'org.apache.logging.log4j:log4j-slf4j2-impl'
@@ -30,6 +31,9 @@ dependencies {
 
 dependencies {
     implementation project(":ZezeJava")
+    testImplementation project(':TestSupport')
+    if (providers.gradleProperty('zezeTestDatabase').orNull == 'Dbh2')
+        testRuntimeOnly project(':Dbh2')
     implementation project(":ZezexJava:client")
     implementation project(":ZezexJava:linkd")
     implementation project(":ZezexJava:server")
@@ -46,7 +50,6 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter-api:6.1.3'
     testImplementation 'org.junit.jupiter:junit-jupiter-params:6.1.3'
 
-    // Dbh2 并发查询回归：测试侧代理 Bucket，在实际读取前控制交错。
     // 子类代理+资源中配置的ReflectionMemberAccessor，均不需要动态加载Java agent。
     testImplementation 'org.mockito:mockito-subclass:5.14.2'
 
@@ -65,7 +68,7 @@ dependencies {
     // TestEnvLauncherListener（ServiceLoader 注册）编译/运行都需要 launcher api
     testImplementation 'org.junit.platform:junit-platform-launcher:6.1.3'
 
-    // 测试代码直接使用 org.rocksdb（Dbh2、MQ、Benchmark 等）；
+    // 测试代码直接使用 org.rocksdb（MQ、Benchmark 等）；
     // 运行时的平台 jar（win64/linux64/osx）由 ZezeJava 的 runtimeOnly 传递。
     testCompileOnly 'org.rocksdb:rocksdbjni:10.10.1.1'
 
@@ -360,47 +363,12 @@ tasks.register('benchGame', Test) {
 }
 
 // JMH 微基准源集：编译依赖 test 源集输出（demo/Gen 生成的 bean 与表）+ test 编译类路径。
-// 手动源集而非 me.champeau.jmh 插件：gradle 9.7 兼容性未验证，且仓库镜像源不含 gradle 插件门户。
-// 源码放 src-jmh：test 源集 srcDirs=['src'] 递归包含子目录，放 src/ 下会被 test 编译误收。
-sourceSets {
-    jmh {
-        java.srcDir 'src-jmh'
-        java.exclude 'generated/**' // IDE 注解处理器输出，Gradle 会生成自己的基准入口。
-        compileClasspath += sourceSets.test.output + sourceSets.test.compileClasspath
-        runtimeClasspath += sourceSets.test.output + sourceSets.test.runtimeClasspath
-    }
-}
-
-dependencies {
-    jmhImplementation 'org.openjdk.jmh:jmh-core:1.37'
-    jmhAnnotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
-}
-
-// gradle jmh：JMH 微基准（src/jmh）。参数透传（均有默认）：
-//   -PjmhFilter=正则（默认 .*） -PjmhFork=1 -PjmhWi=5 -PjmhI=5 -PjmhW=1s -PjmhR=1s -PbenchTag=adhoc
-// JSON 结果写 bench-results/jmh-<benchTag>.json（一次运行一个文件，JMH 自身格式）。
-tasks.register('jmh', JavaExec) {
-    group = 'verification'
-    description = 'JMH 微基准（src/jmh，JSON 留档）。'
+apply from: rootProject.file('gradle/jmh.gradle')
+// test 源集递归包含 src，JMH 源码单独放在 src-jmh。
+sourceSets.jmh.java.srcDir 'src-jmh'
+tasks.named('jmh') {
     dependsOn prepareTestRuntime
     workingDir = testRuntimeDir
-    mainClass = 'org.openjdk.jmh.Main'
-    classpath = sourceSets.jmh.runtimeClasspath
-    def tag = findProperty('benchTag') ?: 'adhoc'
-    args (findProperty('jmhFilter') ?: '.*'),
-            '-f', findProperty('jmhFork') ?: '1',
-            '-wi', findProperty('jmhWi') ?: '5',
-            '-i', findProperty('jmhI') ?: '5',
-            '-w', findProperty('jmhW') ?: '1s',
-            '-r', findProperty('jmhR') ?: '1s',
-            '-foe', 'true',
-            '-rf', 'json',
-            '-rff', "${projectDir}/bench-results/jmh-${tag}.json"
-    if (findProperty('jmhJvmArgsAppend') != null)
-        args '-jvmArgsAppend', findProperty('jmhJvmArgsAppend')
-    if (findProperty('jmhExtraArgs') != null)
-        args findProperty('jmhExtraArgs').toString().split(' ') as List
-    jvmArgs '-Xms2g', '-Xmx2g'
 }
 
 // 测试运行残留收尾清理：finalizedBy 在测试 JVM 退出后运行（Windows 下被打开的文件删不掉，

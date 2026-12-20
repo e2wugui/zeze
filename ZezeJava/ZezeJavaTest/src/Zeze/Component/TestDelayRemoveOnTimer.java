@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
  * 钉死调度线程且GC停摆。修复：非0告警并退出本轮，由固定延迟调度下个周期重试。</li>
  * </ul>
  * 注：文件放在 src/Zeze/Component/ 但声明 package Zeze.Component——需要访问 onTimer 的
- * 包内测试缝（与 src/MQ 的TestMQSingleDirectEnqueue、src/Zeze/Dbh2/Master 下同包测试先例一致）。
+ * 包内测试缝（与 src/MQ 的 TestMQSingleDirectEnqueue 同包测试先例一致）。
  */
 @Fast
 public class TestDelayRemoveOnTimer {

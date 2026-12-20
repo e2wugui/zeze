@@ -456,7 +456,7 @@ public final class Config {
 					throw new IllegalStateException("RocksDb Can Not Work With GlobalCacheManager.");
 				yield new DatabaseRocksDb(zeze, conf);
 			}
-			case Dbh2 -> new Zeze.Dbh2.Database(zeze, zeze.tryNewDbh2AgentManager(), conf);
+			case Dbh2 -> zeze.getDatabaseProvider(conf.databaseType).createDatabase(zeze, conf);
 			case Redis -> new Zeze.Transaction.DatabaseRedis(zeze, conf);
 			case PostgreSQL -> new DatabasePostgreSQL(zeze, conf);
 			case MongoDb -> new DatabaseMongoDb(zeze, conf);

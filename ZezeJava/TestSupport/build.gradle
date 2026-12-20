@@ -1,0 +1,7 @@
+// 两个测试工程共用的标签、端口探测和测试配置。生产 JAR 不依赖本模块。
+dependencies {
+    compileOnly project(':ZezeJava')
+    compileOnly 'org.junit.jupiter:junit-jupiter-api:6.1.3'
+    compileOnly 'org.apache.logging.log4j:log4j-api:2.26.1'
+    compileOnly 'org.jspecify:jspecify:1.0.0'
+}

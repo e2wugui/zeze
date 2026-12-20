@@ -2,8 +2,6 @@ package Benchmark;
 
 import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Collections.Queue.BQueue;
-import Zeze.Builtin.Dbh2.BPrepareBatch;
-import Zeze.Builtin.Dbh2.Master.BEndSplit;
 import Zeze.Builtin.Timer.BSimpleTimer;
 import Zeze.Builtin.Timer.BTimer;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -19,8 +17,6 @@ import org.openjdk.jmh.annotations.State;
 @OutputTimeUnit(TimeUnit.SECONDS)
 public class GeneratedBeanCopyBench {
 	private final BQueue queue = new BQueue();
-	private final BPrepareBatch batch = new BPrepareBatch();
-	private final BEndSplit split = new BEndSplit();
 	private final BTimer timer = new BTimer();
 
 	public GeneratedBeanCopyBench() {
@@ -30,16 +26,6 @@ public class GeneratedBeanCopyBench {
 	@Benchmark
 	public BQueue keys() {
 		return queue.copy();
-	}
-
-	@Benchmark
-	public BPrepareBatch nested() {
-		return batch.copy();
-	}
-
-	@Benchmark
-	public BEndSplit twoChildren() {
-		return split.copy();
 	}
 
 	@Benchmark

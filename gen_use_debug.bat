@@ -18,6 +18,11 @@ echo -------- Gen ZezeJava\ZezeJava\solution.zeze.xml ...
 Gen.exe solution.zeze.xml
 cd ..\..
 
+cd projects\Dbh2
+echo -------- Gen projects\Dbh2\solution.dbh2.xml ...
+Gen.exe solution.dbh2.xml
+cd ..\..
+
 cd ZezeJava\ZezeJavaTest
 echo -------- Gen ZezeJava\ZezeJavaTest\solution.xml ...
 Gen.exe solution.xml

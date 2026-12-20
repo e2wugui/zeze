@@ -13,6 +13,7 @@ import Zeze.Raft.RocksRaft.TestFlushRetryApply.BListBean;
 import Zeze.Raft.RocksRaft.Transaction;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.LongConcurrentHashMap;
+import harness.RaftTestConfig;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -27,25 +28,12 @@ final class RaftHeadlessSupport {
 	private RaftHeadlessSupport() {
 	}
 
-	// raftName与节点端口由号段桌id派生（30000+id）：本族号段7750-7781对应端口37750-37782，
-	// 已核无其他测试占用；3节点=port、port+1、port+2。@Fast类并行的唯一性走
-	// FastServerIds桌，不再共用固定字面量。
 	static String raftName(int serverId) {
-		return "127.0.0.1:" + (30000 + serverId);
+		return RaftTestConfig.raftName(serverId);
 	}
 
-	/** 显式DbHome的3节点配置（Name与端口由serverId派生，见{@link #raftName(int)}）。 */
 	static RaftConfig newRaftConfig(int serverId, String dbHome) {
-		var name = raftName(serverId);
-		var port = 30000 + serverId;
-		return RaftConfig.loadFromString("""
-				<?xml version="1.0" encoding="utf-8"?>
-				<raft Name="%s" DbHome="%s">
-					<node Host="127.0.0.1" Port="%d"/>
-					<node Host="127.0.0.1" Port="%d"/>
-					<node Host="127.0.0.1" Port="%d"/>
-				</raft>
-				""".formatted(name, dbHome, port, port + 1, port + 2));
+		return RaftTestConfig.newRaftConfig(serverId, dbHome);
 	}
 
 	/**

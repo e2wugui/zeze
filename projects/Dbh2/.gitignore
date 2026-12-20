@@ -1,0 +1,10 @@
+.gradle/
+build/
+out/
+lib/
+.idea/
+.zeze-test-runtime/
+bench-results/
+/test/CommitRocks*/
+/test/manager*/
+/test/master/

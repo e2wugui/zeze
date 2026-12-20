@@ -10,7 +10,6 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.TreeMap;
-import Zeze.Builtin.Dbh2.BPrepareBatch;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Vector2;
@@ -150,36 +149,6 @@ public class TestFullValueDecode {
 		assertEquals(0, removed.getInt_1());
 		assertEquals(0, reused.getBean12().getLong2());
 		assertEquals(empty, reused);
-	}
-
-	@Test
-	public void omittedBatchResetsCollectionsInPlace() {
-		var key = new Binary(new byte[]{1});
-		var value = new Binary(new byte[]{2});
-		var bean = new BPrepareBatch();
-		var data = new BPrepareBatch.Data();
-		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(bean).Copy());
-		assertArrayEquals(LEGACY_EMPTY_VALUE, ByteBuffer.encode(data).Copy());
-
-		var batch = bean.getBatch();
-		var batchData = data.getBatch();
-		batch.getPuts().put(key, value);
-		batch.getDeletes().add(key);
-		batch.setTid(99);
-		batchData.getPuts().put(key, value);
-		batchData.getDeletes().add(key);
-		batchData.setTid(99);
-		bean.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
-		data.decode(ByteBuffer.Wrap(LEGACY_EMPTY_VALUE));
-
-		assertSame(batch, bean.getBatch());
-		assertSame(batchData, data.getBatch());
-		assertTrue(batch.getPuts().isEmpty());
-		assertTrue(batch.getDeletes().isEmpty());
-		assertEquals(0, batch.getTid());
-		assertTrue(batchData.getPuts().isEmpty());
-		assertTrue(batchData.getDeletes().isEmpty());
-		assertEquals(0, batchData.getTid());
 	}
 
 	@Test

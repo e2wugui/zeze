@@ -20,6 +20,8 @@ Dbh2 是 Zeze **自研的分布式数据库抽象层**，内置**分桶（Bucket
 
 ## 配置
 
+在 ZezeJava 多模块构建中，已依赖核心的应用需添加 `runtimeOnly project(':Dbh2')`。直接引用 `Zeze.Dbh2` 或 `Zeze.Builtin.Dbh2` 类时使用 `implementation project(':Dbh2')`。
+
 ```xml
 <DatabaseConf Name="default"
               DatabaseType="Dbh2"

@@ -1,0 +1,3 @@
+/gradlew text eol=lf
+/test_soak.sh text eol=lf
+/gradle/test-soak.sh text eol=lf
