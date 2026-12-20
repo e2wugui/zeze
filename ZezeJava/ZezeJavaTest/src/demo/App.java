@@ -148,6 +148,10 @@ public class App extends Zeze.AppBase {
 		stopModules(); // 关闭模块，卸载配置什么的。
 		Objects.requireNonNull(Objects.requireNonNull(providerApp).providerImplement).stop();
 		if (Zeze != null) {
+			var rocketMQProducer = RocketMQProducer;
+			// 事务回查需要访问 tSent，先停生产者，再由应用完成最终检查点并关表。
+			if (rocketMQProducer != null)
+				rocketMQProducer.stop();
 			getZeze().stop(); // 关闭数据库
 			if (null != BoolListModule) {
 				BoolListModule.UnRegister();
@@ -161,8 +165,8 @@ public class App extends Zeze.AppBase {
 				BagModule.UnRegisterZezeTables(Zeze);
 				BagModule = null;
 			}
-			if (null != RocketMQProducer) {
-				RocketMQProducer.stop();
+			if (rocketMQProducer != null) {
+				rocketMQProducer.UnRegisterZezeTables(Zeze);
 				RocketMQProducer = null;
 			}
 		}
