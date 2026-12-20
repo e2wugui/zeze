@@ -23,7 +23,6 @@ import org.rocksdb.BackupEngineOptions;
  * 快照失败路径的checkpoint目录清理回归：Dbh2StateMachine.snapshot先建checkpoint_&lt;ts&gt;目录
  * 再backup/zip/commitSnapshot，任一步失败时该目录必须被删除（try-finally）。目录名含时间戳
  * 不复用，失败遗留无任何回收路径，持续故障（备份盘满/IO错误）下随失败次数无界累积直至打满数据盘。
- * 故障注入：backup路径被同名普通文件占据，RocksDB 的 BackupEngineOptions 拒绝该路径。
  * 故障注入：backup 路径被同名普通文件占据，BackupEngineOptions 在打开备份引擎前拒绝该路径。
  * 拓扑：单桶raft三节点端口19260-19262（对齐TestGAC02PrefixWalkPositioning），空桶即可
  * （checkpoint与backup不依赖数据量）。
@@ -72,8 +71,6 @@ public class TestSnapshotFailureCleansCheckpointDir {
 			Files.writeString(backupPath, "occupied");
 			Assertions.assertTrue(Files.isRegularFile(backupPath));
 
-			var failure = Assertions.assertThrows(IllegalArgumentException.class,
-					() -> node.getStateMachine().snapshot(tempDir.resolve("snapshot.zip").toString()),
 			var snapshot = tempDir.resolve("snapshot.zip");
 			var failure = Assertions.assertThrows(IllegalArgumentException.class,
 					() -> node.getStateMachine().snapshot(snapshot.toString()),
