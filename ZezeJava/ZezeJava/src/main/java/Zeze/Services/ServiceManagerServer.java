@@ -97,8 +97,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 				for (var it = observers.iterator(); it.moveToNext(); ) {
 					long observer = it.value();
 					try {
-						//noinspection DataFlowIssue
-						if (set.Send(serviceManager.server.GetSocket(observer)))
+						if (set.Send(serviceManager.findLiveSocket(observer)))
 							continue;
 					} catch (Throwable ignored) {
 					}
@@ -189,8 +188,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			for (var it = simple.iterator(); it.moveToNext(); ) {
 				var itVersion = it.value().getVersion();
 				if (itVersion == 0 || itVersion == info.getVersion()) {
-					//noinspection DataFlowIssue
-					var peer = serviceManager.server.GetSocket(it.key());
+					var peer = serviceManager.findLiveSocket(it.key());
 					if (peer != null) {
 						var notify = result.computeIfAbsent(peer, __ -> new EditService());
 						if (isAdd)
@@ -262,8 +260,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 				keepAliveTimerTask = TaskSpec.ofAction(() -> {
 					AsyncSocket s = null;
 					try {
-						//noinspection DataFlowIssue
-						s = serviceManager.server.GetSocket(sessionId);
+						s = serviceManager.findLiveSocket(sessionId);
 						if (s == null)
 							return; // 会话已关闭/已被清理，KeepAlive 无事可做
 						var r = new KeepAlive();
@@ -340,10 +337,15 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 
 	private final ReentrantLock editLock = new ReentrantLock(); // 整个edit使用一把锁。不并发了。
 
+	// 停机不会排空已派发的协议和定时回调。只读一次 server，避免判活后再次读到 null。
+	private @Nullable AsyncSocket findLiveSocket(long sessionId) {
+		var srv = server;
+		return closed || srv == null ? null : srv.GetSocket(sessionId);
+	}
+
 	// 必须在 editLock 内调用：与 OnSocketClose 先摘除 socketMap 再持锁清理构成全序，防止迟到协议复活死会话状态
 	private boolean isSenderAlive(AsyncSocket sender) {
-		//noinspection DataFlowIssue
-		return server.GetSocket(sender.getSessionId()) == sender;
+		return findLiveSocket(sender.getSessionId()) == sender;
 	}
 
 	private static void sendNotifies(HashMap<AsyncSocket, EditService> notifies) {

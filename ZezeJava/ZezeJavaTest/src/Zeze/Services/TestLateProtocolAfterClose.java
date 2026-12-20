@@ -12,7 +12,9 @@ import Zeze.Net.Service;
 import Zeze.Services.ServiceManager.Agent;
 import Zeze.Services.ServiceManager.BEditService;
 import Zeze.Services.ServiceManager.BServiceInfo;
+import Zeze.Services.ServiceManager.BSubscribeInfo;
 import Zeze.Services.ServiceManager.EditService;
+import Zeze.Services.ServiceManager.Subscribe;
 import Zeze.Services.ServiceManagerServer;
 import Zeze.Util.Task;
 import harness.Fast;
@@ -50,6 +52,12 @@ public class TestLateProtocolAfterClose {
 			arg.getAdd().add(new BServiceInfo("LateGhost", "7", 0, "127.0.0.1", 1234));
 			var late = new EditService(arg);
 			late.setSender(serverSide);
+			// 保留停机前已解码的请求和处理器，确定性模拟 oneByOne 队列在 stop 后才执行。
+			var subscribe = new Subscribe();
+			subscribe.Argument.subs.add(new BSubscribeInfo("LateSubscribe", 0));
+			subscribe.setSender(serverSide);
+			var handler = server.findProtocolFactoryHandle(Subscribe.TypeId_);
+			Assertions.assertNotNull(handler);
 
 			// 关闭服务端socket：OnSocketClose清理（此刻session.registers为空）——
 			// 等价于“报文已解码入队、close先于池任务执行”的交错后态。
@@ -66,6 +74,11 @@ public class TestLateProtocolAfterClose {
 			var serviceStates = (ConcurrentHashMap<String, ?>)field(sm, "serviceStates");
 			Assertions.assertFalse(serviceStates.containsKey("LateGhost"),
 					"迟到EditService不得在会话清理后落盘死注册");
+
+			sm.stop();
+			Assertions.assertEquals(0, subscribe.handle(server, handler));
+			Assertions.assertEquals(ServiceManagerWithRaft.ErrorNotLogin, subscribe.getResultCode());
+			Assertions.assertFalse(serviceStates.containsKey("LateSubscribe"), "停机后不得创建订阅状态");
 		} finally {
 			if (agent != null)
 				agent.stop();
