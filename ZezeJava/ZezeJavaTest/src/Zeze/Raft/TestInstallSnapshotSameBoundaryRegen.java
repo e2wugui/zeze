@@ -134,7 +134,6 @@ public class TestInstallSnapshotSameBoundaryRegen {
 			assertArrayEquals(shortSnap, sm.loadedBytes,
 					"重装后 snapshot.dat 必须与新短快照字节完全一致，不得残留/混拼旧内容");
 		} finally {
-			raft.getLogSequence().close();
 			raft.shutdown();
 		}
 	}

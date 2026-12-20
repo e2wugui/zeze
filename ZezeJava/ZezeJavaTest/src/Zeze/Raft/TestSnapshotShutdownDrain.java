@@ -34,6 +34,40 @@ public class TestSnapshotShutdownDrain {
 	}
 
 	@Test
+	void logCloseCannotBypassQueuedTrim(@TempDir Path home) throws Exception {
+		var raft = createRaft(home, new StateMachine() {
+			@Override public SnapshotResult snapshot(String path) { return new SnapshotResult(); }
+			@Override public void loadSnapshot(String path) { }
+		});
+		try {
+			var seq = raft.getLogSequence();
+			var start = LogSequence.class.getDeclaredMethod("startRemoveLogOnlyBefore", long.class);
+			start.setAccessible(true);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (seq.removeLogBeforeFuture != null) {
+				assertTrue(System.nanoTime() < deadline, "启动裁剪未退出");
+				Thread.sleep(1);
+			}
+			// 持锁投递一次真实裁剪，确保它在提前关库时尚未取得迭代器。
+			TaskCompletionSource<Boolean> trim;
+			raft.lock();
+			try {
+				start.invoke(seq, 0L);
+				trim = requireNonNull(seq.removeLogBeforeFuture);
+				assertFalse(trim.isDone());
+				assertThrows(IllegalStateException.class, seq::close);
+				assertNotNull(seq.readLog(0));
+			} finally {
+				raft.unlock();
+			}
+			assertTrue(trim.get(5, TimeUnit.SECONDS), "裁剪应读到索引 0 的哨兵");
+		} finally {
+			raft.shutdown();
+		}
+		assertNull(raft.getLogSequence().readLog(0));
+	}
+
+	@Test
 	void shutdownWaitsForRunningSnapshotBeforeClosingLogs(@TempDir Path home) throws Exception {
 		verifyShutdownDrain(home, false);
 	}

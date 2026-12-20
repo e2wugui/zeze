@@ -113,18 +113,14 @@ public class TestInstallSnapshotPerChunkRpc {
 	}
 
 	@AfterEach
-	public void tearDown() {
+	public void tearDown() throws Exception {
 		if (raft != null) {
 			try {
 				if (st != null && st.getFile() != null && st.getFile().getFD().valid())
 					st.getFile().close();
 			} catch (Exception ignore) {
 			}
-			try {
-				raft.getLogSequence().close();
-				raft.shutdown();
-			} catch (Exception ignore) {
-			}
+			raft.shutdown();
 		}
 		LogSequence.deleteDirectory(new java.io.File(dbHome)); // best-effort
 	}

@@ -54,13 +54,8 @@ public class TestCancelReceiveSnapshottingCleanup {
 	public void tearDown() throws Exception {
 		if (file != null && file.getFD().valid())
 			file.close();
-		if (raft != null) {
-			try {
-				raft.getLogSequence().close();
-				raft.shutdown();
-			} catch (Exception ignore) {
-			}
-		}
+		if (raft != null)
+			raft.shutdown();
 		LogSequence.deleteDirectory(new File(dbHome)); // best-effort
 	}
 

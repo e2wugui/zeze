@@ -67,14 +67,12 @@ public class TestRaftConfigNotMutated {
 
 	@AfterEach
 	public void tearDown() throws Exception {
-		for (var raft : new @Nullable Raft[]{raftA, raftB}) {
-			if (raft != null) {
-				try {
-					raft.getLogSequence().close();
-					raft.shutdown();
-				} catch (Exception ignore) {
-				}
-			}
+		try {
+			if (raftA != null)
+				raftA.shutdown();
+		} finally {
+			if (raftB != null)
+				raftB.shutdown();
 		}
 		LogSequence.deleteDirectory(new File(dirA)); // best-effort
 		LogSequence.deleteDirectory(new File(dirB));

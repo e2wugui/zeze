@@ -293,11 +293,13 @@ public class LogSequence {
 		}
 	}
 
-	private RocksIterator newLogsIterator() {
+	private @Nullable RocksIterator newLogsIterator() {
 		raft.lock();
 		try {
-			//noinspection DataFlowIssue
-			return logs.iterator();
+			// 任务入队后可能开始停机，fatalKill 不等待后台裁剪。
+			if (raft.isShutdown || !logsAvailable)
+				return null;
+			return Objects.requireNonNull(logs).iterator();
 		} finally {
 			raft.unlock();
 		}
@@ -319,6 +321,8 @@ public class LogSequence {
 			boolean reachedBoundary = false;
 			try {
 				try (var it = newLogsIterator()) {
+					if (it == null)
+						return;
 					it.seekToFirst();
 					while (logsAvailable && !raft.isShutdown && RocksDatabase.isValidOrThrow(it)) {
 						// 这里只需要log的Index，直接从key里面获取了。
@@ -532,7 +536,9 @@ public class LogSequence {
 	}
 
 	void close() throws Exception {
-		// 必须在 Raft.isShutdown 置位（true）之后调用。
+		// 正常停机由 Raft.shutdown 排空快照、日志裁剪和 apply 后关库。
+		if (!raft.isShutdown)
+			throw new IllegalStateException("Use Raft.shutdown() before closing the log sequence");
 		cancelPendingAppendLogFutures();
 
 		raft.lock();

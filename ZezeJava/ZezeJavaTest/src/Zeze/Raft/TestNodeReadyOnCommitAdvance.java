@@ -1,7 +1,5 @@
 package Zeze.Raft;
 
-import static java.util.Objects.requireNonNull;
-
 import org.jspecify.annotations.Nullable;
 
 import java.io.File;
@@ -71,8 +69,8 @@ public class TestNodeReadyOnCommitAdvance {
 
 	@AfterEach
 	public void tearDown() throws Exception {
-		requireNonNull(raft).getLogSequence().close();
-		raft.shutdown();
+		if (raft != null)
+			raft.shutdown();
 		LogSequence.deleteDirectory(new File(dbHome)); // best-effort
 	}
 

@@ -67,13 +67,8 @@ public class TestServerNonRaftRpcProtocol {
 
 	@AfterEach
 	public void tearDown() throws Exception {
-		if (raft != null) {
-			try {
-				raft.getLogSequence().close();
-				raft.shutdown();
-			} catch (Exception ignore) {
-			}
-		}
+		if (raft != null)
+			raft.shutdown();
 		LogSequence.deleteDirectory(new File(dbHome)); // best-effort
 	}
 
