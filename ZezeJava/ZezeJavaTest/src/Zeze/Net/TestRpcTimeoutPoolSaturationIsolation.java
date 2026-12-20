@@ -14,6 +14,7 @@ import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskSpec;
 import Zeze.Util.ThreadFactoryWithName;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
  *    （默认 Service.dispatchRpcResponse 仍按 factoryHandle.Mode 决定最终业务回调落池）。
  */
 @Fast
+@Regression
 @ForkedJvm(timeoutSeconds = 120) // 计入并发测试时子 JVM 的启动耗时，队列和 RPC 的响应时限由用例单独校验。
 @NullMarked
 public class TestRpcTimeoutPoolSaturationIsolation {

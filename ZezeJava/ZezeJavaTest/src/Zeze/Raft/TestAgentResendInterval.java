@@ -6,6 +6,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 
 import harness.Fast;
+import harness.Regression;
 import org.junit.jupiter.api.Test;
 
 import Zeze.Config;
@@ -45,6 +46,7 @@ public class TestAgentResendInterval {
 
 	// 默认配置（AppendEntriesTimeout=2000）下，pending 中长超时 rpc 必须在
 	// 常见 rpc 超时（5000ms）之前被重发——sendTime 在观测窗口内被 resend 任务更新。
+	@Regression
 	@Test
 	public void testResendBeforeCommonRpcTimeoutAndExpireShortRequest() throws Exception {
 		Task.tryInitThreadPool();

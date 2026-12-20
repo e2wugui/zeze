@@ -32,6 +32,7 @@ import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 
 /**
@@ -48,6 +49,7 @@ import harness.ForkedJvm;
  * 再用同一张表按实际行数填满上限。
  */
 @Fast
+@Regression
 @ForkedJvm
 public class TestRaftUniqueNamesLimit {
 

@@ -31,6 +31,7 @@ import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import Zeze.Util.TimerFuture;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 
 /**
@@ -120,6 +121,7 @@ public class TestTimerFutureCancelHangWarn {
 		boolean check();
 	}
 
+	@Regression
 	@Test
 	@Timeout(30)
 	public void testCancelBlockedWarnsDualStacksThenStillJoins() throws Exception {

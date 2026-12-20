@@ -6,7 +6,7 @@ import java.security.MessageDigest
 gradle.projectsEvaluated {
     def project = gradle.rootProject.project(':ZezeJavaTest')
     def dest = new File(gradle.rootProject.rootDir, 'formal/cache-coherence/build')
-    project.tasks.named('test', Test).configure { task ->
+    project.tasks.named('allFastTest', Test).configure { task ->
         outputs.upToDateWhen { false }
         def cases = Collections.synchronizedList([])
         doFirst {

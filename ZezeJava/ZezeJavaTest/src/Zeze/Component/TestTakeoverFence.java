@@ -9,6 +9,7 @@ import Zeze.Transaction.TableX;
 import Zeze.Util.ShutdownHook;
 import Zeze.Util.TaskSpec;
 import harness.Fast;
+import harness.Regression;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
  * 墓碑复活场景应正常完成，也隔离到子JVM，防止误判fence时杀掉JUnit worker。
  */
 @Fast
+@Regression
 @Timeout(45)
 public class TestTakeoverFence {
 

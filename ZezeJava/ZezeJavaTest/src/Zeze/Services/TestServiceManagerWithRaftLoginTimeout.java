@@ -23,6 +23,7 @@ import Zeze.Services.ServiceManagerAgentWithRaft;
 import Zeze.Services.ServiceManager.BSubscribeInfo;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 
 /**
  * S1-4：SM-raft Agent waitLoginReady 的 login 超时必须是活超时。
@@ -125,6 +126,7 @@ public class TestServiceManagerWithRaftLoginTimeout {
 		}
 	}
 
+	@Regression
 	@Test
 	@Timeout(60)
 	public void testReplacedFutureKeepWaitingUntilDeadline() throws Exception {

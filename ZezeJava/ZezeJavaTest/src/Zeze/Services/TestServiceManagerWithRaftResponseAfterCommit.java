@@ -43,6 +43,7 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 
 /**
@@ -377,6 +378,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 		}
 	}
 
+	@Regression
 	@Test
 	@Timeout(180)
 	public void testResponseAfterCommit() throws Exception {

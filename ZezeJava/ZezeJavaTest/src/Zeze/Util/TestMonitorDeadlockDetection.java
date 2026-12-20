@@ -3,6 +3,7 @@ package Zeze.Util;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ForkedJvm(timeoutSeconds = 30)
 public class TestMonitorDeadlockDetection {
 	/** 平台线程 synchronized 死锁回归：findDeadlockedThreads 原路径不受修复影响。 */
+	@Regression
 	@Test
 	public void testPlatformSynchronizedDeadlockStillDetected() throws Exception {
 		var o1 = new Object();

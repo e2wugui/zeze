@@ -14,12 +14,14 @@ import Zeze.Builtin.ServiceManagerWithRaft.Login;
 import Zeze.Builtin.ServiceManagerWithRaft.UnSubscribe;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 @Fast
+@Regression
 @ForkedJvm
 public class TestServiceManagerRaftSessionOwnership {
 

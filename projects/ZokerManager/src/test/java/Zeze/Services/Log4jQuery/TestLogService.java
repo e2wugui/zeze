@@ -18,7 +18,7 @@ public class TestLogService {
 		Task.tryInitThreadPool();
 
 		var configXml = "server.xml";
-		// 自包含改造（2026-10-13 随迁）：原等待真实 ServiceManager 订阅推送（依赖 extraTest 车道的
+		// 自包含改造（2026-10-13 随迁）：原等待真实 ServiceManager 订阅推送（依赖原共享测试环境的
 		// 进程内 SM 环境），ZokerManager 自有构建无该环境。两侧 disable SM（createServiceManager
 		// 返回 null，start 的 SM 分支跳过）后手工 applyOnChanged 模拟推送（对齐
 		// TestLog4jAllViewNoReachableServer 的自包含接线）；地址取 server.xml 中

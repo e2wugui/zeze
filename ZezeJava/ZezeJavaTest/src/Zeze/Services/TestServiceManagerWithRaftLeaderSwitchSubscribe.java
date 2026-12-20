@@ -26,6 +26,7 @@ import Zeze.Services.ServiceManagerWithRaft;
 import Zeze.Config;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
@@ -45,6 +46,7 @@ import org.junit.jupiter.api.Timeout;
  * 基建对齐 TestServiceManagerWithRaftEditRollback（3节点进程内raft）。
  */
 @Fast
+@Regression
 @ForkedJvm
 public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 

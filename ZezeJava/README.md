@@ -83,15 +83,17 @@ gradlew.bat :ZezeJava:copyJar  :: 把框架 jar 及依赖同步到 ZezeJava/lib
 
 ## 运行测试
 
-测试在 `ZezeJavaTest`,三条车道,均在 `ZezeJava` 目录下运行:
+在 `ZezeJava` 目录下运行以下命令。日常开发用 `test`，提交前用 `allFastTest` 一次覆盖两个自包含子集。Gradle 的 `check` 和 `build` 保留完整 Fast 验证。详见[测试说明](ZezeJavaTest/TESTING.md)。
 
 ```bat
-gradlew.bat :ZezeJavaTest:test             :: 快速自包含测试(@Fast 标注),约 7s
-gradlew.bat :ZezeJavaTest:integrationTest  :: 全量功能测试(自动进程内启动服务,无需手工准备)
+gradlew.bat :ZezeJavaTest:test             :: 日常自包含测试
+gradlew.bat :ZezeJavaTest:regressionTest   :: 单独运行 Fast 中的 Regression 回归场景
+gradlew.bat :ZezeJavaTest:allFastTest      :: 完整自包含测试(@Fast 标注)
+gradlew.bat :ZezeJavaTest:integrationTest  :: 完整集成功能测试（包含 Extra，自动启动进程内服务）
 gradlew.bat :ZezeJavaTest:bench            :: 吞吐基准(打印 M/s 观察,不含功能断言)
 ```
 
-- **不需要准备 MySQL/MongoDB/TiKV/RocketMQ 等任何外部依赖**:相关测试会自动跳过。
+- 默认测试任务使用本地环境。真实 JDBC 数据库契约通过 `jdbcTest` 显式运行。
 - **无需手工启动服务**。`integrationTest` 在测试 JVM 内按需启动 ServiceManager（5001）和 GlobalCacheManagerAsyncServer（5002）。使用 Dbh2 后端时还会启动 CommitServer（7788）。已有服务会被复用，测试结束时只关闭本次启动的服务。
 - IDEA:打开 `ZezeJava` 目录,右键 `ZezeJavaTest/src` → "Run 'All Tests'"。
 

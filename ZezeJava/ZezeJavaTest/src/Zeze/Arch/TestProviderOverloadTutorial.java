@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import harness.Fast;
+import harness.Regression;
 
 /**
  * Arch.ProviderOverload 的单元测试（不组网）。
@@ -50,6 +51,7 @@ public class TestProviderOverloadTutorial {
 		}
 	}
 
+	@Regression
 	@Test
 	public void testProbeDetectsOverloadAndRecovers() throws Exception {
 		var po = new ProviderOverload();

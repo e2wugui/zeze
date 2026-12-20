@@ -37,6 +37,7 @@ import Zeze.Services.HandshakeClient;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 
 /**
@@ -63,6 +64,7 @@ import harness.ForkedJvm;
  * 5. 再次release必须能完成而不是忙自旋。由外层事务的过期任期触发第二次提交失败。
  */
 @Fast
+@Regression
 @Order(4)
 @ForkedJvm
 public class TestGlobalCacheManagerRaftReleaseRemovedReset {

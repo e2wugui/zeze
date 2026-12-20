@@ -26,12 +26,12 @@ import org.junit.platform.launcher.TestPlan;
  * <ul>
  * <li>懒启动：会话开启时不启动（此时还不知道要跑哪些测试），注册 TestExecutionListener，
  *     等测试计划就绪（testPlanExecutionStarted，先于任何用例执行）后按标签决定——
- *     计划内存在非 fast 标签的测试才启动环境；纯 @Fast 计划（如 IDEA 单独运行单元测试）零环境开销；</li>
+ *     混合计划中非 fast 用例触发环境启动，环境供同一计划使用；纯 @Fast 计划（含 Fast + Extra 专项）零环境开销；</li>
  * <li>启动 ServiceManager(5001) 和 GlobalCacheManagerAsyncServer(5002)，Dbh2 远程提交模式另启 CommitServer(7788)。</li>
  * <li>端口已被占用（比如已有外部启动的同端口服务在跑）时不启动、直接复用，会话结束时也不负责关闭；</li>
  * <li>仅关闭自己启动的服务；同一 JVM 内多次执行测试计划只启动一次；</li>
  * <li>@Bench 的 A/B/C 事务场景同样依赖 SM/Global（见 build.gradle bench 任务），故免环境只认 fast 标签；</li>
- * <li>gradle test（@Fast 自包含测试）由 build.gradle 设 -Dzeze.test.env=off 显式跳过；
+ * <li>Gradle 的三个 Fast 任务由 build.gradle 设置 -Dzeze.test.env=off；
  *     懒启动机制下该属性退化为强制逃生门（设了就永不启动，与计划内容无关）。</li>
  * </ul>
  */

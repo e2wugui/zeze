@@ -18,6 +18,7 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Order;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Timeout;
 
 /** Management requests must proceed, but edits must wait for the pending removal. */
 @Fast
+@Regression
 @Order(1)
 @ForkedJvm
 @Timeout(150)

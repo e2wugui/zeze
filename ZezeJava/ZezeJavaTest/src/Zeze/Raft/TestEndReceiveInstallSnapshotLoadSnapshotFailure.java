@@ -10,6 +10,7 @@ import Zeze.Net.Binary;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 import harness.ForkedJvmExtension;
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 再由父测试校验目标日志、回调和halt，不能在致命退出后继续断言异常返回。
  */
 @Fast
+@Regression
 @ForkedJvm(timeoutSeconds = 45)
 public class TestEndReceiveInstallSnapshotLoadSnapshotFailure {
 	private static final String raftName = "127.0.0.1:17660";

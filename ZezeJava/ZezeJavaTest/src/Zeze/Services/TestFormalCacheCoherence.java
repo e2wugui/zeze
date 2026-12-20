@@ -28,6 +28,7 @@ import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import demo.Module1.tflush;
 import harness.Fast;
+import harness.Regression;
 import harness.FastServerIds;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -314,6 +315,7 @@ public class TestFormalCacheCoherence {
 		}
 	}
 
+	@Regression
 	@Test
 	@org.junit.jupiter.api.DisplayName("限制见证：模拟卡住的 checkpoint 可能超过 GCM 回收余量")
 	public void testCheckpointBeforeHaltExceedsGlobalReclaimMargin() throws Exception {
@@ -353,6 +355,7 @@ public class TestFormalCacheCoherence {
 		System.out.println("S6_HALT_BUDGET_WITNESS margin=" + margin + " haltGrace=" + deadline);
 	}
 
+	@Regression
 	@Test
 	@org.junit.jupiter.api.DisplayName("限制见证：停用 watchdog 后重登不能隔离过期 Modify")
 	public void testExpiredWatchdogRecoveryHasNoAutomaticPermissionFence() throws Exception {

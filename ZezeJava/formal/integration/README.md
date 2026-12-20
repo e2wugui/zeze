@@ -7,7 +7,7 @@
 ```powershell
 python ZezeJava/formal/integration/check.py --java 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13+9\bin\java.exe'
 $env:JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-21.0.13+9'
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& .\ZezeJava\formal\run-gradle.ps1 -GradleArgs @('-I', 'formal/integration/validation.gradle', ':ZezeJavaTest:test', '--tests', '*TestSharedCacheCommitHandoff', '--tests', '*TestGlobalFatalSaveWindow', '--console=plain')"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& .\ZezeJava\formal\run-gradle.ps1 -GradleArgs @('-I', 'formal/integration/validation.gradle', ':ZezeJavaTest:allFastTest', '--tests', '*TestSharedCacheCommitHandoff', '--tests', '*TestGlobalFatalSaveWindow', '--console=plain')"
 ```
 
 TLC使用共用固定版本，单worker、seed1、fp0。正常项需退出0并输出完整成功；负对照/见证需退出12并违反指定不变量。超时或其他错误失败退出。日志、生成配置、Java XML/HTML及检查摘要均在 `build/` 本地生成，不纳入版本控制。

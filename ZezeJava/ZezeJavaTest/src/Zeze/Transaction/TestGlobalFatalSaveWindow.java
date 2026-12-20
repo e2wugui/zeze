@@ -20,6 +20,7 @@ import Zeze.Net.TcpSocket;
 import Zeze.Services.GlobalCacheManagerAsyncServer;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.FastServerIds;
 import harness.ForkedJvmExtension;
 import harness.proc.Procs;
@@ -285,8 +286,11 @@ public class TestGlobalFatalSaveWindow {
 		assertTrue(timing.contains("observedExit=1240"));
 	}
 
+	@Regression
 	@Test void nonReleaseFatalActuallySavesBeforeHalt() throws Exception { child("fatal", true); }
+	@Regression
 	@Test void releaseTimeoutStillHasAProtectedSavingWindow() throws Exception { child("release", true); }
+	@Regression
 	@Test void permanentlyBlockedSavingStillExitsBeforeReclaim() throws Exception { child("blocked", false); }
 
 	@Test void temporaryBackendFailureRetriesThenHandoffCannotReplayOldValue() throws Exception {

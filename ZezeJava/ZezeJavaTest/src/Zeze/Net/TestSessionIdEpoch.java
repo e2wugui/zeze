@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import Zeze.Net.Service;
 import harness.Fast;
+import harness.Regression;
 
 /**
  * FND7-19（R3迁移后）：默认sessionId发号流原从1起号，跨JVM/leader代必撞。修复：
@@ -69,6 +70,7 @@ public class TestSessionIdEpoch {
 		}
 	}
 
+	@Regression
 	@Test
 	public void freshJvmDoesNotRestartAtTheSameId(@TempDir Path root) throws Exception {
 		Assertions.assertNotEquals(firstInFreshJvm(root.resolve("a")), firstInFreshJvm(root.resolve("b")));

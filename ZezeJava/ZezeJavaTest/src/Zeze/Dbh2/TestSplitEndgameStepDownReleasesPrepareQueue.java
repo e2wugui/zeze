@@ -30,6 +30,7 @@ import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
 import Zeze.Util.TaskOneByOneByKey;
 import harness.Fast;
+import harness.Regression;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -126,6 +127,7 @@ public class TestSplitEndgameStepDownReleasesPrepareQueue {
 		return meta;
 	}
 
+	@Regression
 	@Test
 	void testStepDownAndRecoverSplittingReleasePrepareQueue(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();

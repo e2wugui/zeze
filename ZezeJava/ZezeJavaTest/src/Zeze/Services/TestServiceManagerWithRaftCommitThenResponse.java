@@ -47,6 +47,7 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 
 /**
@@ -64,6 +65,7 @@ import harness.ForkedJvm;
  * ServiceManagerAgentWithRaft 登录重试风暴与 SMServer 单线程化 dispatch 锁叠加会活锁）。
  */
 @Fast
+@Regression
 @ForkedJvm(timeoutSeconds = 390)
 public class TestServiceManagerWithRaftCommitThenResponse {
 

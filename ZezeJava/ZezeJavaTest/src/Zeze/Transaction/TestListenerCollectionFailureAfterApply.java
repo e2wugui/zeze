@@ -15,6 +15,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
 import Zeze.Transaction.Logs.LogLong;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvmExtension;
 import harness.FastServerIds;
 import harness.proc.Procs;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 @Fast
 public class TestListenerCollectionFailureAfterApply {
+	@Regression
 	@Test
 	void assertionAfterApplyUsesFatalSave(@TempDir Path directory) throws Exception {
 		var output = directory.resolve("listener-collection.log");

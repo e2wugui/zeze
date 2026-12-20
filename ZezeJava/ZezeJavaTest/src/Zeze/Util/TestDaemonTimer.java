@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Timeout;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 
 /**
  * DaemonTimer（FND7-17/18"守护停机三件套"的组件化）行为钉板：
@@ -260,6 +261,7 @@ public class TestDaemonTimer {
 		}
 	}
 
+	@Regression
 	@Test
 	@Timeout(30)
 	public void testStopEscapedRoundDoesNotOccupyChain() throws Exception {

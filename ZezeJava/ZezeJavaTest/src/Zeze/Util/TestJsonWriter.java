@@ -1,6 +1,7 @@
 package Zeze.Util;
 
 import harness.Fast;
+import harness.Regression;
 import java.util.SplittableRandom;
 import Zeze.Util.JsonReader;
 import Zeze.Util.JsonWriter;
@@ -10,7 +11,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 
 @SuppressWarnings("JavaPrintToLogpoint")
 @Fast
-// 方法级并发：两个使用局部随机源或固定输入的测试（自包含）与实例字段的 testAll 互不接触，无竞态
+// 方法级并发：使用局部随机源或固定输入的测试（自包含）与实例字段的 testAll 互不接触，无竞态
 @Execution(ExecutionMode.CONCURRENT)
 public class TestJsonWriter {
 	final JsonWriter jw = new JsonWriter();
@@ -118,6 +119,19 @@ public class TestJsonWriter {
 	}
 
 	@Test
+	public void testDoubleExponentBoundaries() {
+		var jw = JsonWriter.local();
+		for (long e = 0; e < 2048; e++) {
+			long bits = e << 52;
+			checkBits(jw, bits);
+			checkBits(jw, bits | 1);
+			checkBits(jw, bits | Long.MIN_VALUE);
+			checkBits(jw, bits | 0x000f_ffff_ffff_ffffL);
+		}
+	}
+
+	@Regression
+	@Test
 	public void testDoubleRange() {
 		final JsonWriter jw = JsonWriter.local();
 		double d = 0.01;
@@ -133,13 +147,6 @@ public class TestJsonWriter {
 					throw new AssertionError("testDoubleRange[" + j + "," + i + "]: " + f + " != " + f2 + ", " + s);
 			}
 		}
-		for (long e = 0; e < 2048; e++) {
-			long bits = e << 52;
-			checkBits(jw, bits);
-			checkBits(jw, bits | 1);
-			checkBits(jw, bits | Long.MIN_VALUE);
-			checkBits(jw, bits | 0x000f_ffff_ffff_ffffL);
-		}
 		for (int i = 0; i < 100_000; i++)
 			checkBits(jw, (long)i * 10);
 	}
@@ -154,6 +161,7 @@ public class TestJsonWriter {
 			throw new AssertionError("bits=" + Long.toHexString(bits) + ", value=" + value + ", text=" + text);
 	}
 
+	@Regression
 	@Test
 	public void testDoubleRandom() {
 		final JsonWriter jw = JsonWriter.local();

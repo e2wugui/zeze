@@ -4,6 +4,39 @@
 
 *.zeze.pal 和 autokeys 保存跨次运行的发号状态，不能随构建清空。首次切换已有环境时先停止相关进程，将原工作目录的水位和发号库一起迁入空的运行目录，避免覆盖已有状态。同一检出内的测试任务共享工作目录和端口，请勿同时启动多个 Gradle 测试进程。
 
+# 自包含测试
+
+在 `ZezeJava` 目录下选择一个任务。三个任务使用相同的 Fast 环境、并行度和断言设置。
+
+| 命令 | 范围 |
+| --- | --- |
+| `.\gradlew.bat :ZezeJavaTest:test` | 日常反馈，`fast & !regression & !extra` |
+| `.\gradlew.bat :ZezeJavaTest:regressionTest` | Fast 回归，`fast & regression & !extra` |
+| `.\gradlew.bat :ZezeJavaTest:allFastTest` | 完整 Fast，`fast & !extra`，在一个测试 JVM 内执行两个子集 |
+
+保留 `@Fast`，对需要真实故障恢复、跨进程退出或重启、长时间自然超时、容量及并发压力的场景加 `@Regression`。
+混合测试类优先标记方法，让普通契约断言继续在 `test` 中执行。涉及这些场景的改动应直接运行 `allFastTest`。
+例如，JsonWriter 的全部指数边界、哈希容器的扩容与清空复用、Raft 正常增量恢复及跨节点快照去重留在日常测试。
+浮点位模式的大规模扫描、哈希容器的十万步随机对照、损坏库恢复和旧快照迁移放入回归测试。
+仅为隔离全局状态而使用子 JVM 的测试仍可留在日常测试。分层时保留原始压力规模和断言，并核对两层清单互斥、合并后与完整 Fast 一致。
+
+报告分别保存在 `ZezeJavaTest/build/reports/tests/<任务名>/`。单独运行两个子集会启动两次测试 JVM。
+`check` 和 `build` 通过 `allFastTest` 保留完整 Fast 覆盖。
+
+# 集成测试与基准
+
+`integrationTest` 串行执行 `(!fast | extra) & !bench & !jdbc`。带有 `@Fast` 和 `@Extra` 的用例仍属于集成测试。
+混合测试计划中只要有非 Fast 用例，测试 JVM 就按需启动进程内 SM/GCM。单独选中带 Fast 标签的 Extra 用例时，它沿用自包含环境。
+
+`test.bat` 与 `test_soak.sh` 依次执行 `allFastTest`、`integrationTest` 和 `bench`。下面两条命令分别运行 Dbh2 和 RocketMQ 专项。
+
+```powershell
+.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*.Dbh2.*"
+.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*.RocketMQ.*"
+```
+
+`bench` 运行 `@Bench` 场景吞吐基准，`benchCore`、`benchCorePlatform` 和 `benchGame` 提供专项入口，`jmh` 运行 JMH 微基准。
+
 # 测试数据库选择
 
 默认使用测试 XML 中的 Memory 配置。需要让共享测试应用改用 JDBC 数据库时，在 `ZezeJava` 目录运行，例如：
@@ -56,12 +89,12 @@ SQL Server 的存储过程调用占位符检查保留为 `@Fast` 测试，由默
 
 也可在测试 XML 中直接配置持久后端。生产 `Producer.start()` 始终拒绝把事务回查表 `tSent` 放在 Memory 库；真实启动的测试须遵守同一约束。
 
-不连接 broker 的 RocketMQ 回归通过 `extraTest --tests "*.RocketMQ.*"` 执行：仅构造包装器的测试继续使用隔离 Memory 桶；启动校验的正向用例由测试工程提供临时 RocksDB，并用 SDK 客户端替身验证校验通过后到达客户端启动边界。
+不连接 broker 的 RocketMQ 回归通过 `integrationTest --tests "*.RocketMQ.*"` 执行：仅构造包装器的测试继续使用隔离 Memory 桶；启动校验的正向用例由测试工程提供临时 RocksDB，并用 SDK 客户端替身验证校验通过后到达客户端启动边界。
 
 ## Takeover 致命退出
 
 ```powershell
-.\gradlew.bat :ZezeJavaTest:test --tests "*TestTakeover*" --tests "*TestTimerTakeoverVersion"
+.\gradlew.bat :ZezeJavaTest:allFastTest --tests "*TestTakeover*" --tests "*TestTimerTakeoverVersion"
 .\gradlew.bat :ZezeJavaTest:integrationTest --tests "*TestTakeoverTimerDemoApp"
 ```
 
@@ -74,9 +107,9 @@ SQL Server 的存储过程调用占位符检查保留为 `@Fast` 测试，由默
 ## Raft 致命退出与 SM/GCM 测试
 
 ```powershell
-.\gradlew.bat :ZezeJavaTest:test --tests "*TestEndReceiveInstallSnapshot*" --tests "*TestLeaderApplyFatalKill" --tests "*TestInstallSnapshotDelayedOwner"
-.\gradlew.bat :ZezeJavaTest:test --tests "*TestServiceManagerWithRaft*" --tests "*TestGlobalCacheManagerRaft*" --tests "*TestRaftUniqueNamesLimit" --tests "*TestSmRaftCleanupNotifyAfterCommit" --tests "*TestServiceManagerRaftSessionOwnership" --tests "*TestServiceManagerUnsubscribeOrdering"
-.\gradlew.bat :ZezeJavaTest:extraTest --tests "*TestRecoveredAppliedPrefixProtection"
+.\gradlew.bat :ZezeJavaTest:allFastTest --tests "*TestEndReceiveInstallSnapshot*" --tests "*TestLeaderApplyFatalKill" --tests "*TestInstallSnapshotDelayedOwner"
+.\gradlew.bat :ZezeJavaTest:allFastTest --tests "*TestServiceManagerWithRaft*" --tests "*TestGlobalCacheManagerRaft*" --tests "*TestRaftUniqueNamesLimit" --tests "*TestSmRaftCleanupNotifyAfterCommit" --tests "*TestServiceManagerRaftSessionOwnership" --tests "*TestServiceManagerUnsubscribeOrdering"
+.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*TestRecoveredAppliedPrefixProtection"
 ```
 
 原先替换 Raft 致命动作的测试现使用测试工程的 `@ForkedJvm`。父 JUnit 只负责启动、检查结果和回收子进程；每个测试方法及其原有 `BeforeAll/BeforeEach/AfterEach/AfterAll` 在独立子 JVM 中运行。工作目录、测试 XML 副本、数据库和临时文件位于 `build/forked-tests/` 下，成功后清理，失败时保留日志和数据。正常场景要求目标方法和完整生命周期通过且退出码为 0，任何意外 halt 都会使父测试失败。

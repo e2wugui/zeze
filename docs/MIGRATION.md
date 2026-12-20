@@ -253,7 +253,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 ## 9. 测试工程（参考 ZezeJavaTest 的项目）
 
 - ZezeJavaTest 已从 JUnit3/4 迁移到 **JUnit 6（Jupiter）**：`@Before→@BeforeEach`、`Assert→Assertions`、JUnit3 命名约定的 `public void testXxx()` 在 Jupiter 下不会自动运行，需补 `@Test`。
-- 测试三车道：`gradlew test`（仅 @Fast，类级并行）/ `integrationTest`（排除 fast/bench）/ `bench`（仅 @Bench）。
+- `gradlew test` 运行日常自包含测试，`regressionTest` 单独运行 Fast 回归，`allFastTest` 用一个 JVM 运行以前由 `test` 执行的完整 Fast。`check` 和 `build` 保留完整 Fast 覆盖。`integrationTest` 包括 `@Extra`。其余任务见 [测试说明](../ZezeJava/ZezeJavaTest/TESTING.md)。
 - 测试 JVM 内由 TestEnvLauncherListener 自动启动 ServiceManager/GlobalCacheManager，不再需要手工 bat；test_all.bat 已删除。
 - 测试后端可用 `-PzezeTestDatabase=MySql|PostgreSQL|RocksDb|MongoDb` 重定向（默认 Memory）。
 

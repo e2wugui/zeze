@@ -8,6 +8,7 @@ import Zeze.Services.ServiceManager.AbstractAgent;
 import Zeze.Services.ServiceManager.BSubscribeInfo;
 import Zeze.Util.Action1;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Order;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Timeout;
 @Order(3)
 @ForkedJvm
 public class TestServiceManagerRaftUnsubscribeOrdering {
+	@Regression
 	@Test
 	@Timeout(240)
 	void raftUnsubscribePreservesRejectedAndNewerSubscriptions() throws Exception {

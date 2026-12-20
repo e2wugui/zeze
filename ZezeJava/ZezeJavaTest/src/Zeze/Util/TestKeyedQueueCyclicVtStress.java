@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import harness.Fast;
+import harness.Regression;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -150,6 +151,7 @@ public class TestKeyedQueueCyclicVtStress {
 	}
 
 	@Fast
+	@Regression
 	@Test
 	public void cyclicBarrierUnderVtPerTaskExecutorCompletesAllCycles() throws Exception {
 		for (int iter = 0; iter < Iterations; iter++) {
@@ -160,6 +162,7 @@ public class TestKeyedQueueCyclicVtStress {
 	}
 
 	@Fast
+	@Regression
 	@Test
 	public void cyclicBarrierUnderVtPerTaskExecutorWithPressureCompletesAllCycles() throws Exception {
 		for (int iter = 0; iter < Iterations; iter++) {

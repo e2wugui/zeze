@@ -17,12 +17,13 @@ import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.rocksdb.BackupEngineOptions;
 
 /**
  * 快照失败路径的checkpoint目录清理回归：Dbh2StateMachine.snapshot先建checkpoint_&lt;ts&gt;目录
  * 再backup/zip/commitSnapshot，任一步失败时该目录必须被删除（try-finally）。目录名含时间戳
  * 不复用，失败遗留无任何回收路径，持续故障（备份盘满/IO错误）下随失败次数无界累积直至打满数据盘。
- * 故障注入：backup路径被同名普通文件占据 → RocksDatabase.backup(BackupEngine.open)必然失败。
+ * 故障注入：backup路径被同名普通文件占据，RocksDB 的 BackupEngineOptions 拒绝该路径。
  * 拓扑：单桶raft三节点端口19260-19262（对齐TestGAC02PrefixWalkPositioning），空桶即可
  * （checkpoint与backup不依赖数据量）。
  */
@@ -70,11 +71,14 @@ public class TestSnapshotFailureCleansCheckpointDir {
 			Files.writeString(backupPath, "occupied");
 			Assertions.assertTrue(Files.isRegularFile(backupPath));
 
-			var failure = Assertions.assertThrows(org.rocksdb.RocksDBException.class,
+			var failure = Assertions.assertThrows(IllegalArgumentException.class,
 					() -> node.getStateMachine().snapshot(tempDir.resolve("snapshot.zip").toString()),
 					"backup目录被文件占据时snapshot必须失败");
 
 			// snapshot 先完成 checkpoint，再将其传入 backup。拒绝 checkpoint 自身失败造成的空绿。
+			Assertions.assertTrue(java.util.Arrays.stream(failure.getStackTrace()).anyMatch(frame ->
+					frame.getClassName().equals(BackupEngineOptions.class.getName())
+							&& frame.getMethodName().equals("<init>")), failure::toString);
 			Assertions.assertTrue(java.util.Arrays.stream(failure.getStackTrace()).anyMatch(frame ->
 					frame.getClassName().equals(RocksDatabase.class.getName()) && frame.getMethodName().equals("backup")),
 					failure::toString);

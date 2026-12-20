@@ -2,6 +2,7 @@ package Zeze.Util;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import harness.Fast;
+import harness.Regression;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
@@ -202,7 +203,55 @@ public class TestContainers {
 	}
 
 	@Test
+	public void hashContainersMatchJdkAcrossResizeAndClear() {
+		var ints = new IntHashSet();
+		var longs = new LongHashSet();
+		var intMap = new IntHashMap<Integer>();
+		var longMap = new LongHashMap<Long>();
+		var keys = new HashSet<Integer>();
+		var longKeys = new HashSet<Long>();
+		var values = new HashMap<Integer, Integer>();
+		var longValues = new HashMap<Long, Long>();
+		// Exercise zero, duplicate insert, overwrite, removal and reuse after clear.
+		for (int round = 0; round < 2; round++) {
+			for (int i = 0; i < 2 * KEY_RANGE; i++) {
+				int k = i % KEY_RANGE;
+				assertEquals(keys.add(k), ints.add(k));
+				assertEquals(longKeys.add((long)k), longs.add(k));
+				assertEquals(values.put(k, i), intMap.put(k, i));
+				assertEquals(longValues.put((long)k, (long)i), longMap.put(k, (long)i));
+			}
+			checkSet(ints, keys);
+			checkSet(longs, longKeys);
+			checkMap(intMap, values);
+			checkMap(longMap, longValues);
+			for (int k = 0; k < KEY_RANGE; k += 2) {
+				assertEquals(keys.remove(k), ints.remove(k));
+				assertEquals(longKeys.remove((long)k), longs.remove(k));
+				assertEquals(values.remove(k), intMap.remove(k));
+				assertEquals(longValues.remove((long)k), longMap.remove(k));
+			}
+			checkSet(ints, keys);
+			checkSet(longs, longKeys);
+			checkMap(intMap, values);
+			checkMap(longMap, longValues);
+			ints.clear();
+			longs.clear();
+			intMap.clear();
+			longMap.clear();
+			keys.clear();
+			longKeys.clear();
+			values.clear();
+			longValues.clear();
+			checkSet(ints, keys);
+			checkSet(longs, longKeys);
+			checkMap(intMap, values);
+			checkMap(longMap, longValues);
+		}
+	}
 
+	@Regression
+	@Test
 	public void testIntHashSet() {
 		var r = new SplittableRandom(0x5eed);
 		var s1 = new IntHashSet();
@@ -225,8 +274,8 @@ public class TestContainers {
 		}
 	}
 
+	@Regression
 	@Test
-
 	public void testLongHashSet() {
 		var r = new SplittableRandom(0x5eed);
 		var s1 = new LongHashSet();
@@ -249,8 +298,8 @@ public class TestContainers {
 		}
 	}
 
+	@Regression
 	@Test
-
 	public void testIntHashMap() {
 		var r = new SplittableRandom(0x5eed);
 		var m1 = new IntHashMap<Integer>();
@@ -272,8 +321,8 @@ public class TestContainers {
 		}
 	}
 
+	@Regression
 	@Test
-
 	public void testLongHashMap() {
 		var r = new SplittableRandom(0x5eed);
 		var m1 = new LongHashMap<Long>();

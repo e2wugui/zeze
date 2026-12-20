@@ -1,6 +1,7 @@
 package Zeze.Component;
 
 import harness.Fast;
+import harness.Regression;
 import java.net.InetSocketAddress;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -72,6 +73,7 @@ public class TestThreadingTryLockTimeoutCompensate {
 
 	// 主路径：客户端rpc超时后必须补发unlock，且按未获锁（false）继续。
 	// 修复前：超时以CompletionException呈现且无补偿，服务端已授予的锁无限期悬挂。
+	@Regression
 	@Test
 	public void testTryLockTimeoutSendsCompensatingUnlock() throws Exception {
 		Task.tryInitThreadPool();

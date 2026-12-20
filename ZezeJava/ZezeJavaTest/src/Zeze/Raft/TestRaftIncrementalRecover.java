@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import harness.Fast;
+import harness.Regression;
 import harness.FastServerIds;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -109,6 +110,7 @@ public class TestRaftIncrementalRecover {
 		}
 	}
 
+	@Regression
 	@Test
 	public void testNoWatermarkFallsBackToFullRecover() throws Exception {
 		// 无apply、无水位行（升级后首次重启/旧格式库的等价形态）：必须返回false走全量恢复。
@@ -171,6 +173,7 @@ public class TestRaftIncrementalRecover {
 		}
 	}
 
+	@Regression
 	@Test
 	public void testCorruptLocalDatabaseRestoresCommittedSnapshot() throws Exception {
 		saveSnapshotAndApplySuffix(null);
@@ -181,6 +184,7 @@ public class TestRaftIncrementalRecover {
 		assertEquals(Collections.nCopies(9, 1000L), delays);
 	}
 
+	@Regression
 	@Test
 	public void testMalformedWatermarkRestoresCommittedSnapshot() throws Exception {
 		saveSnapshotAndApplySuffix(table -> table.put(new byte[]{0}, new byte[]{127}));

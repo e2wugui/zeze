@@ -9,6 +9,7 @@ import static java.util.Objects.requireNonNull;
 import java.io.File;
 
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 import harness.ForkedJvmExtension;
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 修复后执行完整fatalKill并halt子JVM，由父测试核对回调和退出状态。
  */
 @Fast
+@Regression
 @ForkedJvm(timeoutSeconds = 45)
 public class TestLeaderApplyFatalKill {
 	private static final String raftName = "127.0.0.1:17690";

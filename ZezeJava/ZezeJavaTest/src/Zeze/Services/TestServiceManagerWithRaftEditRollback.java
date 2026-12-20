@@ -16,6 +16,7 @@ import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import harness.Fast;
 import harness.ForkedJvm;
+import harness.Regression;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Timeout;
  * 分别验证原任期内断连重试和换主后对账清除残留会话。
  */
 @Fast
+@Regression
 @Order(3)
 @ForkedJvm
 public class TestServiceManagerWithRaftEditRollback {

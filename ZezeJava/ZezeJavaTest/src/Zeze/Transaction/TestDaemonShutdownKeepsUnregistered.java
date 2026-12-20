@@ -15,6 +15,7 @@ import Zeze.Services.Daemon;
 import Zeze.Util.Reflect;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.jspecify.annotations.Nullable;
@@ -90,6 +91,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 		@Override public void keepAlive() { }
 	}
 
+	@Regression
 	@Test
 	@Timeout(12)
 	public void reportsActualActivityAndKeepsTheWholeProtectedBudget() throws Exception {
@@ -311,6 +313,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 		}
 	}
 
+	@Regression
 	@Test
 	@Timeout(12)
 	public void delayedReleaseDoesNotEvictAfterActivityRecovers() throws Exception {

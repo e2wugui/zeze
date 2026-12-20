@@ -1,6 +1,7 @@
 package Zeze.Util;
 
 import harness.Fast;
+import harness.Regression;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assertions;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestFastLock {
+	@Regression
 	@Test
 	public void testFastLock() throws Exception {
 		final int threadCount = 20;

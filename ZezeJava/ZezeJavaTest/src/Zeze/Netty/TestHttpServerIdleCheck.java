@@ -20,6 +20,7 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import io.netty.channel.Channel;
 import io.netty.channel.socket.SocketChannel;
 import org.junit.jupiter.api.AfterAll;
@@ -158,6 +159,7 @@ public class TestHttpServerIdleCheck {
 
 	// 行为守卫：跨四轮真实空闲检查持续收流（超过read=2/write=3的关闭阈值全程无响应写出），
 	// 期间真实调度器每秒检查——持续活跃的连接不得被误杀，请求最终正常完成并得到200。
+	@Regression
 	@Test
 	public void testActiveSlowUploadNotKilled() throws Exception {
 		try (var sock = new Socket("127.0.0.1", uploadPort)) {
@@ -196,6 +198,7 @@ public class TestHttpServerIdleCheck {
 
 	// HTTP/2 服务端单向持续写流（每500ms写一个小块持续4秒，超过read=2/write=3超时阈值，
 	// 期间客户端不发入站帧且未达窗口更新阈值）：H2ActivityMarker.write须更新写活跃标记，不得误杀。
+	@Regression
 	@Test
 	public void testH2ActiveStreamWriteNotKilled() throws Exception {
 		try (var client = new H2TestClient()) {

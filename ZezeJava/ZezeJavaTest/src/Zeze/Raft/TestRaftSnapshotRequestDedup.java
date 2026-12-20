@@ -16,6 +16,7 @@ import Zeze.Raft.RocksRaft.TestFlushRetryApply.BListBean;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.FastServerIds;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -137,6 +138,7 @@ public class TestRaftSnapshotRequestDedup {
 		}
 	}
 
+	@Regression
 	@Test
 	public void testLegacySnapshotMigratesAllRequestsAndPreservesCurrentResult() throws Exception {
 		try (var source = newRocks(SOURCE_ID, dbHome.resolve("source"));
@@ -168,6 +170,7 @@ public class TestRaftSnapshotRequestDedup {
 		}
 	}
 
+	@Regression
 	@Test
 	public void testLocalLegacyTableMigratesDuringIncrementalRecoveryAndExpires() throws Exception {
 		var home = dbHome.resolve("local");

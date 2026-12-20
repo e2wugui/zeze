@@ -28,6 +28,7 @@ import Zeze.Services.ServiceManagerAgentWithRaft;
 import Zeze.Services.ServiceManagerWithRaft;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 
 /**
@@ -40,6 +41,7 @@ import harness.ForkedJvm;
  * 进程内 3 节点 raft 集群 + 两个客户端：Dead(serverId=1) 断线，Watcher(serverId=2) 观察。
  */
 @Fast
+@Regression
 @ForkedJvm
 @Order(4)
 public class TestServiceManagerWithRaftSuspect {

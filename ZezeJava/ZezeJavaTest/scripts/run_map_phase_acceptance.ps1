@@ -163,10 +163,10 @@ try {
     switch ($Stage) {
         'Functional' {
             Invoke-LoggedGradle -TaskArguments @(
-                ':ZezeJavaTest:test'
+                ':ZezeJavaTest:allFastTest'
                 '--rerun'
             )
-            Copy-ValidationXml -TaskName test
+            Copy-ValidationXml -TaskName allFastTest
             Invoke-LoggedGradle -TaskArguments @(
                 ':ZezeJavaTest:integrationTest'
                 '--rerun'

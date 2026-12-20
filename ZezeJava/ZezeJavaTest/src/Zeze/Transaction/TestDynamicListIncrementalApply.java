@@ -19,6 +19,7 @@ import dynamicred.Demo.Line;
 import dynamicred.Demo.Order;
 import dynamicred.Demo.Quantity;
 import harness.Fast;
+import harness.Regression;
 import harness.FastServerIds;
 import harness.ForkedJvmExtension;
 import harness.proc.Procs;
@@ -88,6 +89,7 @@ public class TestDynamicListIncrementalApply {
 		runProbe(dir, Probe.class);
 	}
 
+	@Regression
 	@Test
 	public void restoresRuntimeTypeInSeparateProcess(@TempDir Path dir) throws Exception {
 		runProbe(dir, RuntimeTypeProbe.class, "write");

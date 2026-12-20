@@ -43,6 +43,7 @@ import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import harness.ForkedJvm;
 
 /**
@@ -60,6 +61,7 @@ import harness.ForkedJvm;
  * 而不是永久park（修复前daemon路径即在此冻结、守护停摆）。
  */
 @Fast
+@Regression
 @ForkedJvm(timeoutSeconds = 390)
 public class TestGlobalCacheManagerRaftAcquirePendingReset {
 

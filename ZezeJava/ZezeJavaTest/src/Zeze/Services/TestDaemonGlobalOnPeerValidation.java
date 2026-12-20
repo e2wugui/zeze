@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Serialize.ByteBuffer;
 import harness.Fast;
+import harness.Regression;
 import harness.proc.Procs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -160,6 +161,7 @@ public class TestDaemonGlobalOnPeerValidation {
 		}
 	}
 
+	@Regression
 	@Test
 	@Timeout(15)
 	public void watchdogReleasesAndKillsWhenReportsStopAdvancing() throws Exception {

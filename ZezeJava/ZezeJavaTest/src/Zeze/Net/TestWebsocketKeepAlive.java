@@ -1,6 +1,7 @@
 package Zeze.Net;
 
 import harness.Fast;
+import harness.Regression;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.URI;
@@ -118,6 +119,7 @@ public class TestWebsocketKeepAlive {
 
 	// 端到端：静默的Websocket服务端连接（对端连上后不发任何数据）必须在KeepRecvTimeout后被
 	// checkKeepAlive回收。修复前instanceof TcpSocket过滤把它排除在外，死链永不回收。
+	@Regression
 	@Test
 	public void testIdleServerWebsocketRecycled() throws Exception {
 		Task.tryInitThreadPool();

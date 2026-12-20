@@ -8,7 +8,7 @@ FORMAL = Path(__file__).resolve().parents[1]
 REPO = FORMAL.parents[1]
 OUT = FORMAL / 'integration/build/java'
 SELECTION = {
-    'test': (
+    'allFastTest': (
         'TestAchillesHeelDaemonReleaseRange', 'TestCommitPathSalvage',
         'TestDaemonDestroySubprocessIdempotent', 'TestDaemonDiagnosticDeadline',
         'TestDaemonShutdownKeepsUnregistered', 'TestFastAdmissionGuard',

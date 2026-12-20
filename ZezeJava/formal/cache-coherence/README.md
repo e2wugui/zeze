@@ -7,7 +7,7 @@
 ```powershell
 $env:JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-21.0.13+9'
 python ZezeJava/formal/cache-coherence/check.py
-& .\ZezeJava\formal\run-gradle.ps1 -GradleArgs @(':ZezeJavaTest:test','--tests','*TestFormalCacheCoherence','--console=plain','--no-configuration-cache','--init-script','formal/cache-coherence/capture-java.gradle')
+& .\ZezeJava\formal\run-gradle.ps1 -GradleArgs @(':ZezeJavaTest:allFastTest','--tests','*TestFormalCacheCoherence','--console=plain','--no-configuration-cache','--init-script','formal/cache-coherence/capture-java.gradle')
 python ZezeJava/formal/cache-coherence/archive-java.py
 ```
 
