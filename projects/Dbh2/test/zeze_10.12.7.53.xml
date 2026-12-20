@@ -5,7 +5,7 @@
 	CheckpointPeriod="60000" ServerId="0" CheckpointMode="Table" CheckpointFlushMode="SingleThread" CheckpointModeTableFlushConcurrent="4"
 	ServiceManager="disable"
 	>
-	<DatabaseConf Name="" DatabaseType="Memory" DatabaseUrl10999
+	<DatabaseConf Name="" DatabaseType="Memory" DatabaseUrl=""/>
 	<ServiceConf Name="Zeze.Dbh2.Master">
 		<Acceptor Ip="10.12.7.155" Port="10999"/>
 	</ServiceConf>
