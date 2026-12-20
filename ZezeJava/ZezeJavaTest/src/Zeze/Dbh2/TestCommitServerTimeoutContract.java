@@ -8,8 +8,6 @@ import harness.Extra;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -28,18 +26,8 @@ import Zeze.Builtin.Dbh2.PrepareBatch;
 import Zeze.Builtin.Dbh2.UndoBatch;
 import Zeze.Config;
 import Zeze.Net.Acceptor;
-import Zeze.Net.ProtocolHandle;
-import Zeze.Net.Rpc;
 import Zeze.Net.ServiceConf;
 import Zeze.Raft.RaftRpc;
-import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.AutoKey;
-import Zeze.Services.ServiceManager.BAllocateIdArgument;
-import Zeze.Services.ServiceManager.BAllocateIdResult;
-import Zeze.Services.ServiceManager.BEditService;
-import Zeze.Services.ServiceManager.BServerLoad;
-import Zeze.Services.ServiceManager.BSubscribeArgument;
-import Zeze.Services.ServiceManager.BUnSubscribeArgument;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskCompletionSourceX;
@@ -62,68 +50,6 @@ import Zeze.Util.TaskCompletionSourceX;
 @Extra
 public class TestCommitServerTimeoutContract {
 	private static final String COMMIT_ROCKS_HOME_PROPERTY = "Dbh2CommitRocksHome";
-
-	/** 发号可用的最小AbstractAgent（allocate本地递增，tid确定从1起，形态对齐既有桩）。 */
-	private static final class SequencedTidStubAgent extends AbstractAgent {
-		private long next = 1;
-
-		private SequencedTidStubAgent() {
-			config = new Config();
-		}
-
-		@Override
-		protected void allocate(AutoKey autoKey, int pool) {
-			setCurrentAndCount(autoKey, next, pool);
-			next += pool;
-		}
-
-		@Override
-		protected boolean allocateAsync(String globalName, int allocCount,
-										ProtocolHandle<Rpc<BAllocateIdArgument, BAllocateIdResult>> callback) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void start() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void waitReady() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void editService(BEditService arg) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public CompletableFuture<List<SubscribeState>> subscribeServicesAsync(
-				BSubscribeArgument info) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void unSubscribeService(BUnSubscribeArgument arg) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean setServerLoad(BServerLoad load) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public Zeze.Component.Threading getThreading() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void close() {
-			throw new UnsupportedOperationException();
-		}
-	}
 
 	// 不可达端口（假agent不产生任何真实网络请求，仅作agents表键）。
 	private static final String RAFT_STUB = """
@@ -198,8 +124,8 @@ public class TestCommitServerTimeoutContract {
 
 	/** 重定向路径会触发startRefreshMasterTable（真实MasterAgent网络等待），测试桩必须挡掉。 */
 	private static final class StubManager extends Dbh2AgentManager {
-		StubManager(AbstractAgent serviceAgent, Config config, int serverId) throws Exception {
-			super(serviceAgent, config, serverId);
+		StubManager(Config config, int serverId) throws Exception {
+			super(Dbh2AgentStubSupport.sequencedAgent(), config, serverId);
 		}
 
 		@Override
@@ -240,7 +166,7 @@ public class TestCommitServerTimeoutContract {
 		var priorHome = System.getProperty(COMMIT_ROCKS_HOME_PROPERTY);
 		System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, home.toString());
 		try {
-			return new StubManager(new SequencedTidStubAgent(), localCommitConfig(), serverId);
+			return new StubManager(localCommitConfig(), serverId);
 		} finally {
 			if (null != priorHome)
 				System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, priorHome);
@@ -426,7 +352,7 @@ public class TestCommitServerTimeoutContract {
 					<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:1"/>
 				</zeze>
 				""");
-		var manager = new Dbh2AgentManager(new SequencedTidStubAgent(), Config.load(xml.toString()));
+		var manager = new Dbh2AgentManager(Dbh2AgentStubSupport.sequencedAgent(), Config.load(xml.toString()));
 		// 反射换成捕获桩：记录远程分支实际传入的Commit rpc超时。
 		var capturing = new CapturingCommitAgent();
 		Field field = Dbh2AgentManager.class.getDeclaredField("commitAgent");

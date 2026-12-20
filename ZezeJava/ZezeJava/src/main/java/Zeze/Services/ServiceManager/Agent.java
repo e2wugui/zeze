@@ -14,6 +14,7 @@ import Zeze.Net.Service.ProtocolFactoryHandle;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
+import Zeze.Util.AutoKey;
 import Zeze.Util.OutInt;
 import Zeze.Util.OutObject;
 import Zeze.Util.Task;
@@ -172,7 +173,7 @@ public final class Agent extends AbstractAgent {
 	}
 
 	@Override
-	protected void allocate(AutoKey autoKey, int pool) {
+	public void allocate(AutoKey autoKey, int pool) {
 		if (pool < 1)
 			throw new IllegalArgumentException();
 		var r = new AllocateId();

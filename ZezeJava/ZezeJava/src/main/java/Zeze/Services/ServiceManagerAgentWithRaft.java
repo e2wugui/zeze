@@ -21,7 +21,6 @@ import Zeze.Net.Rpc;
 import Zeze.Net.RpcTimeoutException;
 import Zeze.Raft.Agent;
 import Zeze.Raft.RaftConfig;
-import Zeze.Services.ServiceManager.AutoKey;
 import Zeze.Services.ServiceManager.BAllocateIdArgument;
 import Zeze.Services.ServiceManager.BAllocateIdResult;
 import Zeze.Services.ServiceManager.BEditService;
@@ -32,6 +31,7 @@ import Zeze.Services.ServiceManager.BSubscribeInfo;
 import Zeze.Services.ServiceManager.BUnSubscribeArgument;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
+import Zeze.Util.AutoKey;
 import Zeze.Util.DispatchModeAnnotation;
 import Zeze.Util.Task;
 import Zeze.Util.TaskCompletionSource;
@@ -217,7 +217,7 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 	}
 
 	@Override
-	protected void allocate(AutoKey autoKey, int pool) {
+	public void allocate(AutoKey autoKey, int pool) {
 		if (pool < 1)
 			throw new IllegalArgumentException();
 		var r = new AllocateId();
@@ -226,7 +226,7 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 		raftClient.sendForWait(r).await();
 		// 显式检查返回码：失败应答携带的是服务端回滚前数据，不可使用
 		checkResultCode(r);
-		setCurrentAndCount(autoKey, r.Result.getStartId(), r.Result.getCount());
+		autoKey.setCurrentAndCount(r.Result.getStartId(), r.Result.getCount());
 	}
 
 	/**

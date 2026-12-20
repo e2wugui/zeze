@@ -10,13 +10,13 @@ import Zeze.Component.Threading;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
 import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.AutoKey;
 import Zeze.Services.ServiceManager.BAllocateIdArgument;
 import Zeze.Services.ServiceManager.BAllocateIdResult;
 import Zeze.Services.ServiceManager.BEditService;
 import Zeze.Services.ServiceManager.BServerLoad;
 import Zeze.Services.ServiceManager.BSubscribeArgument;
 import Zeze.Services.ServiceManager.BUnSubscribeArgument;
+import Zeze.Util.AutoKey;
 import harness.Fast;
 
 /**
@@ -45,7 +45,7 @@ public class TestTidCacheFutureTcpSelfHeal {
 	/** allocateAsync恒返回false：future立即异常完成（毒化），全程无需网络。 */
 	private static final class NoSendAgent extends AbstractAgent {
 		@Override
-		protected void allocate(AutoKey autoKey, int pool) {
+		public void allocate(AutoKey autoKey, int pool) {
 			throw new UnsupportedOperationException();
 		}
 

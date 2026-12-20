@@ -5,8 +5,6 @@ import static java.util.Objects.requireNonNull;
 import harness.Extra;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.Dbh2.BBatchTid;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
@@ -16,18 +14,8 @@ import Zeze.Builtin.Dbh2.Commit.BTransactionState;
 import Zeze.Builtin.Dbh2.PrepareBatch;
 import Zeze.Builtin.Dbh2.UndoBatch;
 import Zeze.Config;
-import Zeze.Net.ProtocolHandle;
-import Zeze.Net.Rpc;
 import Zeze.Net.RpcTimeoutException;
 import Zeze.Raft.RaftRpc;
-import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.AutoKey;
-import Zeze.Services.ServiceManager.BAllocateIdArgument;
-import Zeze.Services.ServiceManager.BAllocateIdResult;
-import Zeze.Services.ServiceManager.BEditService;
-import Zeze.Services.ServiceManager.BServerLoad;
-import Zeze.Services.ServiceManager.BSubscribeArgument;
-import Zeze.Services.ServiceManager.BUnSubscribeArgument;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskCompletionSourceX;
@@ -39,68 +27,6 @@ import org.junit.jupiter.api.io.TempDir;
 @Extra
 public class TestPrepareRollbackRetainsReplay {
 	private static final String COMMIT_ROCKS_HOME_PROPERTY = "Dbh2CommitRocksHome";
-
-	/** 发号可用的最小AbstractAgent（allocate本地递增，形态对齐TestAllocateTid128NoLockHold桩）。 */
-	private static final class SequencedTidStubAgent extends AbstractAgent {
-		private long next = 1;
-
-		private SequencedTidStubAgent() {
-			config = new Config();
-		}
-
-		@Override
-		protected void allocate(AutoKey autoKey, int pool) {
-			setCurrentAndCount(autoKey, next, pool);
-			next += pool;
-		}
-
-		@Override
-		protected boolean allocateAsync(String globalName, int allocCount,
-										ProtocolHandle<Rpc<BAllocateIdArgument, BAllocateIdResult>> callback) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void start() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void waitReady() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void editService(BEditService arg) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public CompletableFuture<List<SubscribeState>> subscribeServicesAsync(
-				BSubscribeArgument info) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void unSubscribeService(BUnSubscribeArgument arg) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean setServerLoad(BServerLoad load) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public Zeze.Component.Threading getThreading() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void close() {
-			throw new UnsupportedOperationException();
-		}
-	}
 
 	// 均为不可达端口（假agent不产生任何真实网络请求，仅作agents表键）。
 	private static final String RAFT_REACHABLE = """
@@ -194,7 +120,7 @@ public class TestPrepareRollbackRetainsReplay {
 		System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, tempDir.resolve("CommitRocks").toString());
 		final Dbh2AgentManager manager;
 		try {
-			manager = new Dbh2AgentManager(new SequencedTidStubAgent(), new Config(), 833);
+			manager = new Dbh2AgentManager(Dbh2AgentStubSupport.sequencedAgent(), new Config(), 833);
 		} finally {
 			if (null != priorHome)
 				System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, priorHome);

@@ -12,6 +12,7 @@ import Zeze.Component.Threading;
 import Zeze.Config;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
+import Zeze.Util.AutoKey;
 import Zeze.Util.Task;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
@@ -66,7 +67,7 @@ public class TestServiceReplay {
 		@Override public void close() { replay.close(); }
 		@Override public void start() { }
 		@Override public void waitReady() { }
-		@Override protected void allocate(AutoKey key, int pool) { throw new UnsupportedOperationException(); }
+		@Override public void allocate(AutoKey key, int pool) { throw new UnsupportedOperationException(); }
 		@Override protected boolean allocateAsync(String name, int count,
 				ProtocolHandle<Rpc<BAllocateIdArgument, BAllocateIdResult>> callback) {
 			throw new UnsupportedOperationException();

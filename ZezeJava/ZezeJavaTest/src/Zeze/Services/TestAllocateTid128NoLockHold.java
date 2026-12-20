@@ -17,7 +17,6 @@ import Zeze.Config;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
 import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.AutoKey;
 import Zeze.Services.ServiceManager.BAllocateIdArgument;
 import Zeze.Services.ServiceManager.BAllocateIdResult;
 import Zeze.Services.ServiceManager.BEditService;
@@ -26,6 +25,7 @@ import Zeze.Services.ServiceManager.BSubscribeArgument;
 import Zeze.Services.ServiceManager.BUnSubscribeArgument;
 import Zeze.Services.ServiceManager.Id128UdpClient;
 import Zeze.Services.ServiceManager.Id128UdpServer;
+import Zeze.Util.AutoKey;
 import harness.Fast;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -108,7 +108,7 @@ public class TestAllocateTid128NoLockHold {
 		}
 
 		@Override
-		protected void allocate(AutoKey autoKey, int pool) {
+		public void allocate(AutoKey autoKey, int pool) {
 			throw new UnsupportedOperationException();
 		}
 

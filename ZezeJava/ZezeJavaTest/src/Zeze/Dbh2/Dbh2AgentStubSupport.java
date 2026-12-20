@@ -2,81 +2,25 @@ package Zeze.Dbh2;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import Zeze.Component.Threading;
-import Zeze.Config;
-import Zeze.Net.ProtocolHandle;
-import Zeze.Net.Rpc;
-import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.AutoKey;
-import Zeze.Services.ServiceManager.BAllocateIdArgument;
-import Zeze.Services.ServiceManager.BAllocateIdResult;
-import Zeze.Services.ServiceManager.BEditService;
-import Zeze.Services.ServiceManager.BServerLoad;
-import Zeze.Services.ServiceManager.BSubscribeArgument;
-import Zeze.Services.ServiceManager.BUnSubscribeArgument;
+import java.util.concurrent.atomic.AtomicLong;
+import Zeze.Util.AutoKey;
+import Zeze.Util.IAutoKeyAgent;
 
-/**
- * FND19 GA-D0x测试共享桩：Dbh2AgentManager构造所需的最小AbstractAgent，
- * 与远程提交模式的最小配置文件（形态对齐Zeze.Services.NullTid128Agent先例）。
- */
+/** Dbh2 测试共用的发号代理和远程提交配置。 */
 final class Dbh2AgentStubSupport {
 	private Dbh2AgentStubSupport() {
 	}
 
-	/** 不联网的AbstractAgent桩：Dbh2AgentManager构造只调用getAutoKey（本地map操作，可达）。 */
-	static final class NullServiceAgent extends AbstractAgent {
+	static final class NullServiceAgent implements IAutoKeyAgent {
 		@Override
-		protected void allocate(AutoKey autoKey, int pool) {
+		public void allocate(AutoKey autoKey, int pool) {
 			throw new UnsupportedOperationException();
 		}
+	}
 
-		@Override
-		protected boolean allocateAsync(String globalName, int allocCount,
-										ProtocolHandle<Rpc<BAllocateIdArgument, BAllocateIdResult>> callback) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void start() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void waitReady() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void editService(BEditService arg) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public CompletableFuture<List<SubscribeState>> subscribeServicesAsync(BSubscribeArgument info) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void unSubscribeService(BUnSubscribeArgument arg) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean setServerLoad(BServerLoad load) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public Threading getThreading() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void close() {
-			throw new UnsupportedOperationException();
-		}
+	static IAutoKeyAgent sequencedAgent() {
+		var next = new AtomicLong(1);
+		return (key, pool) -> key.setCurrentAndCount(next.getAndAdd(pool), pool);
 	}
 
 	/**

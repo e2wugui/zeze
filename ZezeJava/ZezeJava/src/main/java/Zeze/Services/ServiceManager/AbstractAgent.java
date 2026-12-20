@@ -17,6 +17,8 @@ import Zeze.Net.Rpc;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Action1;
 import Zeze.Util.Action0;
+import Zeze.Util.AutoKey;
+import Zeze.Util.IAutoKeyAgent;
 import Zeze.Util.Task;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskSpec;
@@ -32,7 +34,7 @@ import Zeze.Services.ServiceManager.Id128UdpClient.FutureNode;
  * 服务管理器客户端抽象基类：管理服务订阅状态与增量回调、断线重连重放、
  * Suspect/TakeoverDone 通知以及 AutoKey/TidCache/Tid128Cache 号段分配。
  */
-public abstract class AbstractAgent extends ReentrantLock implements Closeable {
+public abstract class AbstractAgent extends ReentrantLock implements Closeable, IAutoKeyAgent {
 	static final Logger logger = LogManager.getLogger(AbstractAgent.class);
 
 	// key 为 ServiceName；每个 Agent 对同一服务只保留一个订阅。
@@ -213,8 +215,6 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable {
 			}
 		}
 	}
-
-	protected abstract void allocate(AutoKey autoKey, int pool);
 
 	public @Nullable TaskCompletionSource<TidCache> getLastTidCacheFuture() {
 		return lastTidCacheFuture;
@@ -571,15 +571,12 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable {
 
 	public abstract void unSubscribeService(BUnSubscribeArgument arg);
 
+	@Override
 	public AutoKey getAutoKey(String name) {
 		return autoKeys.computeIfAbsent(name, k -> new AutoKey(k, this));
 	}
 
 	public abstract boolean setServerLoad(BServerLoad load);
-
-	protected static void setCurrentAndCount(AutoKey autoKey, long current, int count) {
-		autoKey.setCurrentAndCount(current, count);
-	}
 
 	public abstract @Nullable Threading getThreading();
 }

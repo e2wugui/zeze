@@ -1,6 +1,7 @@
 package Zeze.Services.ServiceManager;
 
 import org.jspecify.annotations.Nullable;
+import Zeze.Util.AutoKey;
 import Zeze.Util.FastLock;
 import Zeze.Util.Id128;
 
@@ -9,7 +10,7 @@ import Zeze.Util.Id128;
  */
 public class Tid128Cache extends FastLock {
 	public static final int ALLOCATE_COUNT_MIN = 16;
-	public static final int ALLOCATE_COUNT_MAX = 1024 * 1024;
+	public static final int ALLOCATE_COUNT_MAX = AutoKey.ALLOCATE_COUNT_MAX;
 
 	private final String name;
 	private final @Nullable AbstractAgent agent;

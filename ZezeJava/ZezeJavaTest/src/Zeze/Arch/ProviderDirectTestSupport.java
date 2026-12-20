@@ -7,11 +7,11 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Services.ServiceManager.AbstractAgent;
 import Zeze.Services.ServiceManager.Agent;
-import Zeze.Services.ServiceManager.AutoKey;
 import Zeze.Services.ServiceManager.BEditService;
 import Zeze.Services.ServiceManager.BServerLoad;
 import Zeze.Services.ServiceManager.BUnSubscribeArgument;
 import Zeze.Component.Threading;
+import Zeze.Util.AutoKey;
 
 /**
  * ProviderDirectService单测公共脚手架：disable模式构造Application（不建真实SM、
@@ -38,7 +38,7 @@ final class ProviderDirectTestSupport {
 	/** 全no-op的AbstractAgent：仅提供getSubscribeStates的登记能力。 */
 	static class FakeAgent extends AbstractAgent {
 		@Override
-		protected void allocate(AutoKey autoKey, int pool) {
+		public void allocate(AutoKey autoKey, int pool) {
 		}
 
 		@Override

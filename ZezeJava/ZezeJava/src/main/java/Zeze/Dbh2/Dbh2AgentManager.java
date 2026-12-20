@@ -22,12 +22,12 @@ import Zeze.Net.ServiceConf;
 import Zeze.Net.TcpSocket;
 import Zeze.Raft.ProxyAgent;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.AutoKey;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableWalkHandleRaw;
 import Zeze.Transaction.TableWalkKeyRaw;
 import Zeze.Util.Action2;
+import Zeze.Util.AutoKey;
+import Zeze.Util.IAutoKeyAgent;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.OutObject;
 import Zeze.Util.ShutdownHook;
@@ -63,7 +63,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private @Nullable Future<?> refreshMasterTableTask;
 	// stop 后置位且不可复位；后台刷新任务体持管理器锁与 stop 互斥
 	private volatile boolean stopped;
-	private final AbstractAgent serviceManager;
+	private final IAutoKeyAgent serviceManager;
 	private final AutoKey tidAutoKey;
 
 	public void startRefreshMasterTable(String masterName, String databaseName, String tableName) {
@@ -100,15 +100,15 @@ public class Dbh2AgentManager extends ReentrantLock {
 		return dbh2Config;
 	}
 
-	public AbstractAgent getServiceManager() {
+	public IAutoKeyAgent getServiceManager() {
 		return serviceManager;
 	}
 
-	public Dbh2AgentManager(AbstractAgent serviceManager, @Nullable Config config) throws Exception {
+	public Dbh2AgentManager(IAutoKeyAgent serviceManager, @Nullable Config config) throws Exception {
 		this(serviceManager, config, -1);
 	}
 
-	public Dbh2AgentManager(AbstractAgent serviceManager, @Nullable Config config, int serverId) throws Exception {
+	public Dbh2AgentManager(IAutoKeyAgent serviceManager, @Nullable Config config, int serverId) throws Exception {
 		if (null == config)
 			config = Config.load();
 		this.serviceManager = serviceManager;
