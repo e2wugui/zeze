@@ -96,7 +96,7 @@ public class ProviderOverload extends ReentrantLock implements AutoCloseable {
 		}
 
 		@Override
-		public void close() {
+		public synchronized void close() {
 			stopped = true;
 		}
 
@@ -115,7 +115,10 @@ public class ProviderOverload extends ReentrantLock implements AutoCloseable {
 			return BLoad.eOverload;
 		}
 
-		private void detecting() {
+		// 延迟回调可能晚于 close。与关闭串行化检查和投递，避免返回后调用方已停池仍有旧探针提交。
+		private synchronized void detecting() {
+			if (stopped)
+				return;
 			var startTime = System.nanoTime() & ~3L;
 			overload.updateAndGet(previous -> (previous & 3) | startTime); // 保留低2位保存的上次负载状态
 

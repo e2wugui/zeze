@@ -3,6 +3,7 @@ package Zeze.Arch;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 import Zeze.Arch.ProviderOverload;
@@ -48,6 +49,29 @@ public class TestProviderOverloadTutorial {
 		} finally {
 			po.close();
 			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	public void closedMonitorDoesNotSubmitDelayedProbeAfterReregister() throws Exception {
+		var caller = Thread.currentThread();
+		try (var pool = new ScheduledThreadPoolExecutor(1) {
+			@Override
+			public void execute(Runnable command) {
+				Assertions.assertNotSame(caller, Thread.currentThread(), "旧探针不能向重新注册的池投递");
+				super.execute(command);
+			}
+		}; var po = new ProviderOverload()) {
+			Assertions.assertTrue(po.register(pool, tinyThresholdConfig()));
+			// 捕获首次注册的监控，确定性重放已排队但在 close 后才开始的回调。
+			var field = ProviderOverload.class.getDeclaredField("threadPools");
+			field.setAccessible(true);
+			var oldMonitor = ((java.util.List<?>)field.get(po)).getFirst();
+			var detect = oldMonitor.getClass().getDeclaredMethod("detecting");
+			detect.setAccessible(true);
+			po.close();
+			Assertions.assertTrue(po.register(pool, tinyThresholdConfig()));
+			detect.invoke(oldMonitor);
 		}
 	}
 
