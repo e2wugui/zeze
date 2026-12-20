@@ -15,10 +15,9 @@ import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestFastLock {
-	@Regression
 	private static void stopWorkers(ExecutorService pool) throws InterruptedException {
 		pool.shutdownNow();
-		Assertions.assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS), "FastLock ¹¤×÷Ïß³ÌÎ´ÍË³ö");
+		Assertions.assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS), "FastLock å·¥ä½œçº¿ç¨‹æœªé€€å‡º");
 	}
 
 	@Test
@@ -37,11 +36,11 @@ public class TestFastLock {
 						lock.unlock();
 					}
 				});
-				// ÏÈÈ·ÈÏµÈ´ıÕßÒÑÔÚ AQS ÖĞÅÅ¶Ó£¬ÔÙÊÍ·ÅËø£¬²»ÒÀÀµµ÷¶ÈÆ÷ÔÚÁÙ½çÇøÄÚÇĞ»»Ïß³Ì¡£
+				// å…ˆç¡®è®¤ç­‰å¾…è€…å·²åœ¨ AQS ä¸­æ’é˜Ÿï¼Œå†é‡Šæ”¾é”ï¼Œä¸ä¾èµ–è°ƒåº¦å™¨åœ¨ä¸´ç•ŒåŒºå†…åˆ‡æ¢çº¿ç¨‹ã€‚
 				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 				while (!lock.hasQueuedThreads() && !waiter.isDone() && System.nanoTime() < deadline)
 					Thread.sleep(1);
-				Assertions.assertTrue(lock.hasQueuedThreads(), "³ÖËøÆÚ¼äµÈ´ıÕßÓ¦µ±Èë¶Ó");
+				Assertions.assertTrue(lock.hasQueuedThreads(), "æŒé”æœŸé—´ç­‰å¾…è€…åº”å½“å…¥é˜Ÿ");
 				Assertions.assertFalse(waiter.isDone());
 			} finally {
 				lock.unlock();
@@ -51,6 +50,7 @@ public class TestFastLock {
 		}
 	}
 
+	@Regression
 	@Test
 	public void testFastLock() throws Exception {
 		final int threadCount = 20;
@@ -62,7 +62,7 @@ public class TestFastLock {
 		var start = new CountDownLatch(1);
 		var pool = Executors.newFixedThreadPool(threadCount, Thread.ofPlatform().daemon().factory());
 		var jobs = new ArrayList<Future<?>>(threadCount);
-		// ÇåÀíÒì³£ÓÉ try-with-resources ¸½¼Óµ½Ô­Ê¼Ê§°Ü£¬±£Áô¹¤×÷Ïß³ÌÒì³£»òµÈ´ı³¬Ê±¡£
+		// æ¸…ç†å¼‚å¸¸ç”± try-with-resources é™„åŠ åˆ°åŸå§‹å¤±è´¥ï¼Œä¿ç•™å·¥ä½œçº¿ç¨‹å¼‚å¸¸æˆ–ç­‰å¾…è¶…æ—¶ã€‚
 		try (AutoCloseable cleanup = () -> {
 			for (var job : jobs)
 				job.cancel(true);
