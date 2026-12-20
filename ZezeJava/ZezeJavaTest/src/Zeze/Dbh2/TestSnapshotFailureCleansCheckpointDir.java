@@ -24,6 +24,7 @@ import org.rocksdb.BackupEngineOptions;
  * 再backup/zip/commitSnapshot，任一步失败时该目录必须被删除（try-finally）。目录名含时间戳
  * 不复用，失败遗留无任何回收路径，持续故障（备份盘满/IO错误）下随失败次数无界累积直至打满数据盘。
  * 故障注入：backup路径被同名普通文件占据，RocksDB 的 BackupEngineOptions 拒绝该路径。
+ * 故障注入：backup 路径被同名普通文件占据，BackupEngineOptions 在打开备份引擎前拒绝该路径。
  * 拓扑：单桶raft三节点端口19260-19262（对齐TestGAC02PrefixWalkPositioning），空桶即可
  * （checkpoint与backup不依赖数据量）。
  */
@@ -73,6 +74,9 @@ public class TestSnapshotFailureCleansCheckpointDir {
 
 			var failure = Assertions.assertThrows(IllegalArgumentException.class,
 					() -> node.getStateMachine().snapshot(tempDir.resolve("snapshot.zip").toString()),
+			var snapshot = tempDir.resolve("snapshot.zip");
+			var failure = Assertions.assertThrows(IllegalArgumentException.class,
+					() -> node.getStateMachine().snapshot(snapshot.toString()),
 					"backup目录被文件占据时snapshot必须失败");
 
 			// snapshot 先完成 checkpoint，再将其传入 backup。拒绝 checkpoint 自身失败造成的空绿。
@@ -83,6 +87,7 @@ public class TestSnapshotFailureCleansCheckpointDir {
 					frame.getClassName().equals(RocksDatabase.class.getName()) && frame.getMethodName().equals("backup")),
 					failure::toString);
 			Assertions.assertEquals("occupied", Files.readString(backupPath));
+			Assertions.assertTrue(Files.notExists(snapshot), "备份失败不得生成快照文件");
 
 			// 失败离开路径也必须清理本次checkpoint目录（bug时遗留checkpoint_<ts>，无界累积）。
 			Assertions.assertEquals(0, countCheckpointDirs(dbHome),
