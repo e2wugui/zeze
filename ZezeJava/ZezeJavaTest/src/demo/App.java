@@ -111,9 +111,8 @@ public class App extends Zeze.AppBase {
 
 		System.setProperty(Daemon.propertyNameClearInUse, "true");
 		started = true;
-		// 测试本地事务性能需要容量大一点
+		// 普通性能测试需要大缓存。显式配置的表保留自己的容量和倍率。
 		adjustTableConf(config.getDefaultTableConf());
-		adjustTableConf(config.getTableConfMap().get("demo_Module1_Table1"));
 
 		createZeze(harness.TestDatabaseConfig.apply(config));
 		createService();
