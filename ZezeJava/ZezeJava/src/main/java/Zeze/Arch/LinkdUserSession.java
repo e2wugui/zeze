@@ -231,8 +231,11 @@ public class LinkdUserSession {
 		if (authed && !bindProviders.isEmpty()) {
 			var linkBroken = new LinkBroken(new BLinkBroken.Data(
 					account, sessionId, BLinkBroken.REASON_PEER_CLOSED, userState));
-			for (var provider : bindProviders)
-				provider.Send(linkBroken);
+			for (var provider : bindProviders) {
+				// Provider 可能已关闭但尚未移出 socketMap，反向索引仍须在上面清理。
+				if (!provider.isClosed())
+					provider.Send(linkBroken);
+			}
 		}
 	}
 }

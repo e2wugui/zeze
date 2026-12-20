@@ -66,13 +66,8 @@ public class TestLinkdUnauthedCloseCleansBinds {
 		}
 
 		@Override
-		public boolean isClosed() {
-			return false;
-		}
-
-		@Override
 		protected void doClose(@Nullable Throwable ex, boolean gracefully) {
-	}
+		}
 
 		@Override
 		public boolean Send(byte [] bytes, int offset, int length) {
@@ -131,6 +126,28 @@ public class TestLinkdUnauthedCloseCleansBinds {
 		Assertions.assertNull(s.tryGetProvider(2));
 		Assertions.assertFalse(containsModuleLinkSid(providerSession, 2, linkSocket.getSessionId()),
 				"authed关闭清理行为不变");
+	}
+
+	@Test
+	public void closedProviderStillIndexedIsCleanedWithoutNotification() throws Exception {
+		Task.tryInitThreadPool();
+		var service = new TestProviderService("TestClosedProvider");
+		var provider = new LinkdProviderSession(0);
+		var socket = new StubSocket(provider);
+		service.register(socket);
+		var link = new StubSocket(null);
+		var session = new LinkdUserSession(link.getSessionId());
+		session.setAuthed();
+		session.bind(service, link, List.of(2), socket);
+		Assertions.assertTrue(containsModuleLinkSid(provider, 2, link.getSessionId()));
+		socket.close();
+		Assertions.assertSame(socket, service.GetSocket(socket.getSessionId()));
+
+		session.onClose(service);
+
+		Assertions.assertTrue(socket.broken.isEmpty());
+		Assertions.assertNull(session.tryGetProvider(2));
+		Assertions.assertFalse(containsModuleLinkSid(provider, 2, link.getSessionId()));
 	}
 
 	// removeLinkSession在集合空时连map条目一起删：null视为"不含"。

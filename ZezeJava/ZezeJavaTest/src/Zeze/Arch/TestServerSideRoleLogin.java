@@ -17,6 +17,7 @@ import Zeze.Builtin.LinkdBase.ReportError;
 import Zeze.Builtin.Provider.BKick;
 import Zeze.Builtin.Provider.Dispatch;
 import Zeze.Builtin.Provider.Kick;
+import Zeze.Builtin.Provider.LinkBroken;
 import Zeze.Builtin.Provider.SetUserState;
 import Zeze.Config;
 import Zeze.Game.LinkBrokenArgument;
@@ -353,6 +354,50 @@ public class TestServerSideRoleLogin {
 				return Procedure.Success;
 			});
 			assertEquals(0, online.getLocalCount());
+		}
+	}
+
+	@Test
+	void lostLinkBrokenConvergesThroughPeriodicLinkChecks() throws Exception {
+		try (var env = new Env()) {
+			long roleId = 110;
+			var gateway = env.gateway("link");
+			var client = gateway.connectClient();
+			var online = env.namedOnline;
+			assertEquals(Procedure.Success, online.login(gateway.session(client), roleId));
+			env.exchange();
+
+			client.close();
+			assertTrue(gateway.linkdSide.frames.removeIf(frame -> typeId(frame) == LinkBroken.TypeId_));
+			var loginVersion = online.getLoginVersion(roleId);
+			assertNotNull(loginVersion);
+			env.run(() -> {
+				assertEquals(Online.eLogined, online.getState(roleId));
+				return Procedure.Success;
+			});
+
+			// Game.Online.verifyLocal 枚举已落库的本地登录记录。
+			env.zeze.checkpointRun();
+			online.setLocalActiveTimeout(250);
+			online.setLocalCheckPeriod(25);
+			online.start();
+			try {
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				do {
+					env.exchange();
+				} while (!env.delayedLogout.await(10, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline);
+			} finally {
+				online.stop();
+			}
+
+			assertEquals(0, env.delayedLogout.getCount());
+			assertEquals(0, env.committedLinkBroken.get());
+			env.run(() -> {
+				assertEquals(Online.eOffline, online.getState(roleId));
+				assertEquals(loginVersion, online.getLogoutVersion(roleId));
+				assertNull(online.getLocalLoginVersion(roleId));
+				return Procedure.Success;
+			});
 		}
 	}
 

@@ -542,20 +542,29 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 	}
 
 	public boolean submitAction(Action0 callback) {
-		if (isClosed()) {
+		return submitAction(callback, true);
+	}
+
+	private boolean submitAction(Action0 callback, boolean logClosed) {
+		var wakeup = runIfOpen(() -> {
+			//noinspection DataFlowIssue
+			operates.offer(callback);
+			return addInterestOps(SelectionKey.OP_WRITE);
+		});
+		if (wakeup != null) {
+			if (wakeup)
+				selector.wakeup();
+			return true;
+		}
+		if (logClosed) {
 			var c = closeDetail;
 			if (c < SEND_CLOSE_DETAIL_MAX) {
 				closeDetailHandle.compareAndSet(this, (byte)c, (byte)(c + 1));
 				logger.error("submitAction to closed socket: {}", this, new Exception("only for stack trace"));
 			} else
 				logger.error("submitAction to closed socket: {}", this);
-			return false;
 		}
-		//noinspection DataFlowIssue
-		operates.offer(callback);
-		if (addInterestOps(SelectionKey.OP_WRITE))
-			selector.wakeup();
-		return true;
+		return false;
 	}
 
 	// 返回是否实际修改过,需要后续wakeup
@@ -579,11 +588,13 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 	}
 
 	/**
-	 * 可能直接加到发送缓冲区，返回true则bytes不能再修改了。
+	 * 返回 true 表示发送已入队，bytes 不能再修改。连接已关闭或发送被拒绝时返回 false。
 	 */
 	@Override
 	public boolean Send(byte [] bytes, int offset, int length) {
 		ByteBuffer.VerifyArrayIndex(bytes, offset, length);
+		if (isClosed())
+			return false;
 
 		var newSize = (long)outputBufferSizeHandle.getAndAdd(this, (long)length) + length;
 		try {
@@ -605,7 +616,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 				} else
 					//noinspection DataFlowIssue
 					outputBuffer.put(bytes, offset, length);
-			})) {
+			}, false)) {
 				setActiveSendTime();
 				return true;
 			}
