@@ -104,6 +104,9 @@ public class SimpleApp extends AppBase {
 			providerApp.providerService.stop();
 			providerApp = null;
 		}
+		// 最终 checkpoint 仍需访问 Rank 的 storage，反注册必须放在它之后。
+		if (zeze != null)
+			zeze.stop();
 		if (rank != null) {
 			rank.UnRegister();
 			rank = null;
@@ -112,9 +115,6 @@ public class SimpleApp extends AppBase {
 //			bag.UnRegister();
 //			bag = null;
 //		}
-		if (zeze != null) {
-			zeze.stop();
-			zeze = null;
-		}
+		zeze = null;
 	}
 }
