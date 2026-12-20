@@ -1,8 +1,8 @@
 package Zeze.Services;
 
 import static java.util.Objects.requireNonNull;
+import static Zeze.Services.SmPendingLogScenario.await;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.ServiceManagerWithRaft.BServerState;
@@ -10,6 +10,8 @@ import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
+import Zeze.Raft.CommitNotice;
+import Zeze.Raft.PausedFollowers;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import harness.Fast;
@@ -21,7 +23,7 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * 失去多数派后，Agent 的失败注销不得误删本地注册，失败注册不得进入重放集合。
- * 在同一故障窗口断开另一条无注册的会话，验证清理失败后会重试，恢复复制后两条会话均清除。
+ * 分别验证原任期内断连重试和换主后对账清除残留会话。
  */
 @Fast
 @Order(3)
@@ -65,8 +67,12 @@ public class TestServiceManagerWithRaftEditRollback {
 		Zeze.Util.Task.tryInitThreadPool();
 		RaftClusterWait.prepareSmSelectors();
 		try (var cluster = new SmRaftTestCluster(RaftTestPorts.EDIT_ROLLBACK)) {
+			cluster.stopPeriodicReconciliation();
 			var nodes = cluster.nodes();
-			RaftClusterWait.awaitLeader(nodes);
+			int leaderIndex = RaftClusterWait.awaitLeader(nodes);
+			var leader = nodes.get(leaderIndex);
+			var raft = requireNonNull(leader.getRaft());
+			long term = raft.getLogSequence().getTerm();
 			var config = Config.load();
 			var sm = requireNonNull(config.getServiceManagerConf());
 			sm.setRaftXml(cluster.configFile.toString());
@@ -79,25 +85,17 @@ public class TestServiceManagerWithRaftEditRollback {
 				agent.registerService(serviceA);
 				Assertions.assertTrue(registersOf(agent).containsKey(serviceA), "前置：注册成功");
 				var socket = requireNonNull(cluster.login(DISCONNECTED).socket);
-				var leader = nodes.stream().filter(Rocks::isLeader).findFirst().orElseThrow();
 				Assertions.assertEquals(cluster.leaderPort(), requireNonNull(socket.getRemoteInet()).getPort());
-				var stopped = new ArrayList<Rocks>();
-				try (var probe = new SmSessionCloseProbe(leader, DISCONNECTED)) {
-					for (var node : nodes) {
-						if (node != leader) {
-							requireNonNull(node.getRaft()).getServer().stop();
-							stopped.add(node);
-						}
-					}
+
+				try (var probe = new SmSessionCloseProbe(leader, DISCONNECTED);
+						var ignored = new PausedFollowers(nodes, leader)) {
 					assertEditRollback(agent, serviceA, leader, socket, probe);
-				} finally {
-					Assertions.assertAll(stopped.stream().map(node ->
-							(org.junit.jupiter.api.function.Executable)() -> restart(node)));
 				}
 			} finally {
 				agent.close();
 			}
-			waitSessionsCleaned(nodes);
+			waitSessionsCleaned(nodes, leaderIndex);
+			Assertions.assertEquals(term, raft.getLogSequence().getTerm(), "快速重试必须在原任期内完成");
 		}
 	}
 
@@ -139,6 +137,52 @@ public class TestServiceManagerWithRaftEditRollback {
 		}
 	}
 
+	@Test
+	@Timeout(200)
+	public void newLeaderReconcilesDisconnectedSessionAndRegistration() throws Exception {
+		RaftClusterWait.prepareSmSelectors();
+		try (var cluster = new SmRaftTestCluster(RaftTestPorts.EDIT_ROLLBACK)) {
+			cluster.stopPeriodicReconciliation();
+			var nodes = cluster.nodes();
+			var old = nodes.get(RaftClusterWait.awaitLeader(nodes));
+			var peer = cluster.login(AGENT);
+			var add = new Edit();
+			add.Argument.getAdd().add(new BServiceInfo("EditRollback.A", "31", 0, "127.0.0.1", 1231));
+			Assertions.assertEquals(0, peer.call(add));
+
+			// 阻止旧 Leader 在停网时抢先清理。普通 Peer 不会自动重登接管会话。
+			var server = cluster.leaderServer();
+			server.lock();
+			try {
+				requireNonNull(old.getRaft()).getServer().stop();
+				try {
+					RaftClusterWait.awaitLeader(nodes.stream().filter(n -> n != old).toList());
+				} finally {
+					restart(old);
+				}
+				int next = RaftClusterWait.awaitLeader(nodes);
+				var leader = nodes.get(next);
+				Assertions.assertNotSame(old, leader);
+				var progress = new CommitNotice();
+				await(() -> {
+					nodes.forEach(progress::send);
+					return RaftClusterWait.converged(nodes, next);
+				}, 30_000, "对账前所有节点应在新 Leader 下追平日志");
+				Assertions.assertTrue(hasSession(leader), "对账前新 Leader 应保留断连会话");
+				Assertions.assertTrue(hasRegistration(leader), "对账前新 Leader 应保留注册");
+
+				var reconcile = ServiceManagerWithRaft.class.getDeclaredMethod("reconcileSessions");
+				reconcile.setAccessible(true);
+				reconcile.invoke(cluster.leaderServer());
+				Assertions.assertFalse(hasSession(leader), "对账应提交会话删除");
+				Assertions.assertFalse(hasRegistration(leader), "对账应提交注册删除");
+				waitSessionsCleaned(nodes, next);
+			} finally {
+				server.unlock();
+			}
+		}
+	}
+
 	private static void restart(Rocks node) throws Exception {
 		for (int attempt = 1; ; attempt++) {
 			try {
@@ -152,49 +196,40 @@ public class TestServiceManagerWithRaftEditRollback {
 		}
 	}
 
-	/** 恢复后所有节点均追平日志，持久会话和注册均清理；超时或读失败必须使回归失败。 */
-	private static void waitSessionsCleaned(List<Rocks> nodes) throws Exception {
-		var progress = new Zeze.Raft.CommitNotice();
-		long deadline = System.currentTimeMillis() + 120_000;
-		while (System.currentTimeMillis() < deadline) {
+	private static void waitSessionsCleaned(List<Rocks> nodes, int leader) throws Exception {
+		var progress = new CommitNotice();
+		await(() -> {
 			nodes.forEach(progress::send);
-			var found = new boolean[]{false};
-			boolean caughtUp = true;
-			long expectedIndex = -1;
-			for (var node : nodes) {
-				var raft = requireNonNull(node.getRaft());
-				raft.lock();
-				try {
-					Assertions.assertFalse(raft.isShutdown, "恢复后节点必须保持运行");
-					var sequence = raft.getLogSequence();
-					var lastIndex = sequence.getLastIndex();
-					caughtUp &= sequence.getLastApplied() == lastIndex;
-					if (expectedIndex < 0)
-						expectedIndex = lastIndex;
-					else
-						caughtUp &= expectedIndex == lastIndex;
-				} finally {
-					raft.unlock();
-				}
-				requireNonNull(node.<String, BSession>getTableTemplate("tSession")).openTable().walk((name, v) -> {
-					if (AGENT.equals(name) || DISCONNECTED.equals(name))
+			if (!RaftClusterWait.converged(nodes, leader))
+				return false;
+			for (var node : nodes)
+				if (hasSession(node) || hasRegistration(node))
+					return false;
+			return true;
+		}, 30_000, "三个节点应追平日志并清理本测试会话及其注册");
+	}
+
+	private static boolean hasSession(Rocks node) throws Exception {
+		var found = new boolean[1];
+		requireNonNull(node.<String, BSession>getTableTemplate("tSession")).openTable().walk((name, v) -> {
+			found[0] = AGENT.equals(name) || DISCONNECTED.equals(name);
+			return !found[0];
+		});
+		return found[0];
+	}
+
+	private static boolean hasRegistration(Rocks node) throws Exception {
+		var found = new boolean[1];
+		requireNonNull(node.<String, BServerState>getTableTemplate("tServerState")).openTable().walk((name, state) -> {
+			for (var version : state.getServiceInfosVersion().values())
+				for (var info : version.getServiceInfos().values())
+					if (AGENT.equals(info.getSessionName())) {
 						found[0] = true;
-					return true;
-				});
-				requireNonNull(node.<String, BServerState>getTableTemplate("tServerState")).openTable().walk((name, state) -> {
-					for (var version : state.getServiceInfosVersion().values())
-						for (var info : version.getServiceInfos().values())
-							if (AGENT.equals(info.getSessionName()))
-								found[0] = true;
-					return true;
-				});
-			}
-			if (caughtUp && !found[0] && nodes.stream().anyMatch(Rocks::isLeader))
-				return;
-			//noinspection BusyWait
-			Thread.sleep(50);
-		}
-		Assertions.fail("恢复多数派后，三个节点应追平日志并清理本测试会话及其注册");
+						return false;
+					}
+			return true;
+		});
+		return found[0];
 	}
 
 	@SuppressWarnings("unchecked")

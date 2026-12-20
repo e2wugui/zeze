@@ -93,6 +93,14 @@ final class SmRaftTestCluster implements AutoCloseable {
 		throw new IllegalStateException("no ready leader");
 	}
 
+	// 由测试单独验证断连重试或主动触发对账，禁止后台扫描代替被测路径。
+	void stopPeriodicReconciliation() throws ReflectiveOperationException {
+		var field = ServiceManagerWithRaft.class.getDeclaredField("reconcileDaemon");
+		field.setAccessible(true);
+		for (var server : servers)
+			((Zeze.Util.DaemonTimer)field.get(server)).stop();
+	}
+
 	List<Rocks> nodes() {
 		return List.copyOf(rocks);
 	}
