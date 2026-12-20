@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.DispatchMode;
+import Zeze.Transaction.Bean;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.Procedure;
@@ -120,11 +121,16 @@ public class HttpExchange {
 	private @Nullable EmptyBean responseHeadersBean; // 仅事务内修改header时分配独立objectId，this守护
 
 	private final class HeadersLog implements TransactionLog {
-		private final EmptyBean owner;
+		private final long logKey;
 
 		@Override
-		public EmptyBean getBelong() {
-			return owner;
+		public @Nullable Bean getBelong() {
+			return null; // 响应头只参与保存点和提交，不属于任何表记录。
+		}
+
+		@Override
+		public long getLogKey() {
+			return logKey;
 		}
 
 		@Override
@@ -140,7 +146,7 @@ public class HttpExchange {
 		@Nullable ChannelFuture closeFuture;
 
 		HeadersLog(ArrayList<Object> headers, @Nullable String sessionCookie) {
-			owner = Objects.requireNonNull(responseHeadersBean);
+			logKey = Objects.requireNonNull(responseHeadersBean).objectId();
 			this.headers = headers;
 			this.sessionCookie = sessionCookie;
 		}
