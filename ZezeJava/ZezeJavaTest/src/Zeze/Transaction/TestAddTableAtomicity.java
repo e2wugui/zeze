@@ -171,5 +171,10 @@ public class TestAddTableAtomicity {
 		assertSame(ok, app.getTable("Z1F3Ok"));
 		Assertions.assertEquals("Z1F3Ok", TableKey.tables.get(401));
 		Assertions.assertSame(app.getDatabase(""), db);
+		assertThrows(IllegalStateException.class, () -> db.removeTable(ok));
+		assertSame(ok, db.getTable(ok.getName()));
+		app.removeTable("", ok); // 尚未打开，允许撤回注册。
+		assertNull(app.getTable(ok.getId()));
+		assertNull(db.getTable(ok.getName()));
 	}
 }

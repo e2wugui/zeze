@@ -103,6 +103,10 @@ public abstract class Table {
 
 	abstract @Nullable Storage<?, ?> getStorage();
 
+	public final boolean isOpen() {
+		return getStorage() != null;
+	}
+
 	public abstract boolean isNew();
 
 	public abstract Bean newValue();

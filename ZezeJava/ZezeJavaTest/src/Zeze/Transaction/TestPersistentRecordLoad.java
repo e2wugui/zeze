@@ -62,6 +62,42 @@ public class TestPersistentRecordLoad {
 	}
 
 	@Test
+	public void rejectedRemovalPreservesRegistrationAndFinalCheckpoint() throws Exception {
+		startApp(false);
+		var application = requireNonNull(app);
+		var values = requireNonNull(table);
+		try {
+			var db = application.getDatabase("");
+			var value = new Value();
+			value.value = 42;
+			Assertions.assertEquals(Procedure.Success, application.newProcedure(() -> {
+				values.put(1L, value);
+				return Procedure.Success;
+			}, "writeBeforeRemoval").call());
+			Assertions.assertNull(values.selectFromDatabase(1L));
+			Assertions.assertThrows(IllegalStateException.class, () -> application.removeTable("", values));
+			Assertions.assertThrows(IllegalStateException.class, () -> db.removeTable(values));
+			application.removeTable("", new Values()); // 同 ID 不同对象不能移除原表。
+			Assertions.assertSame(values, application.getTable(values.getId()));
+			Assertions.assertSame(values, application.getTable(values.getName()));
+			Assertions.assertSame(values, db.getTable(values.getName()));
+			Assertions.assertEquals(42, requireNonNull(values.selectCopy(1L)).value);
+		} finally {
+			application.stop();
+		}
+		application.removeTable("", values);
+		Assertions.assertNull(application.getTable(values.getId()));
+		Assertions.assertFalse(values.isOpen());
+
+		startApp(false);
+		try {
+			Assertions.assertEquals(42, requireNonNull(requireNonNull(table).selectFromDatabase(1L)).value);
+		} finally {
+			requireNonNull(app).stop();
+		}
+	}
+
+	@Test
 	public void readsAndDeletesOnlyUseTheConfiguredDatabase() throws Exception {
 		startApp(true);
 		var application = requireNonNull(app);

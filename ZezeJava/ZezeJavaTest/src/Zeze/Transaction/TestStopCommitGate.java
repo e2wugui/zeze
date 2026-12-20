@@ -9,8 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -182,6 +184,8 @@ public class TestStopCommitGate {
 
 	@Test
 	public void testStopWaitsForCommitPermitAndRejectsOldFlushReference() throws Exception {
+		var table = new TestPersistentRecordLoad.Values();
+		app.openDynamicTable("", table);
 		var checkpoint = app.getCheckpoint();
 		assertTrue(requireNonNull(checkpoint).tryBeginCommit());
 		var stopped = new CountDownLatch(1);
@@ -204,6 +208,12 @@ public class TestStopCommitGate {
 				Thread.yield();
 			}
 			assertEquals(1, stopped.getCount(), "终检点必须等待已有提交使用权释放");
+			assertNull(app.getCheckpoint());
+			// stop 正持有 Application 锁等本线程释放提交许可，卸表必须立即拒绝。
+			assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+				assertThrows(IllegalStateException.class, () -> app.removeTable("", table));
+			});
+			assertTrue(table.isOpen(), "撤销 checkpoint 入口后仍须保留终检点需要的表");
 		} finally {
 			checkpoint.endCommit();
 			stopThread.join(10_000);

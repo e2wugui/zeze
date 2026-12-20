@@ -12,6 +12,7 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Util.TaskSpec;
 import demo.Bean1;
+import demo.Module1.Table3;
 import demo.Module1.tMemorySize;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -31,6 +32,7 @@ public class TestMemoryTableSize {
 		conf.setServiceManager("disable");
 		conf.setServerId(SERVER_ID);
 		conf.setCheckpointMode(mode);
+		conf.setCheckpointPeriod(3_600_000);
 		conf.setDefaultTableConf(new Config.TableConf());
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseUrl("memsize_" + conf.getServerId());
@@ -122,13 +124,46 @@ public class TestMemoryTableSize {
 
 			verifyReloadAfterEviction(app, table);
 
-			app.removeTable("", dynamic);
-			Assertions.assertNull(database.getTable(dynamic.getName()));
-			Assertions.assertNull(app.getTable(dynamic.getId()));
+			Assertions.assertThrows(IllegalStateException.class, () -> app.removeTable("", dynamic));
+			Assertions.assertSame(dynamic, database.getTable(dynamic.getName()));
+			Assertions.assertSame(dynamic, app.getTable(dynamic.getId()));
 		} finally {
 			app.stop();
 		}
 		Assertions.assertFalse(Files.exists(directory));
+	}
+
+	@Test
+	public void dynamicMemoryTableStaysOpenForMixedCheckpoint() throws Exception {
+		var app = newApp(CheckpointMode.Table);
+		var persistent = new Table3();
+		app.addTable("", persistent);
+		app.start();
+		try {
+			var memory = new TableDynamic<>(app, "MemoryTableMixedCheckpoint", new tMemorySize());
+			Assertions.assertTrue(memory.isMemory());
+			Assertions.assertFalse(persistent.isMemory());
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				memory.put(1L, newBean(11));
+				persistent.getOrAdd(1L).setInt_1(22);
+				return Procedure.Success;
+			}, "memory.mixed.commit").call());
+			var local = Objects.requireNonNull(Objects.requireNonNull(memory.getCache()).get(1L));
+			var other = Objects.requireNonNull(Objects.requireNonNull(persistent.getCache()).get(1L));
+			Assertions.assertTrue(local.getDirty());
+			Assertions.assertTrue(other.getDirty());
+			Assertions.assertSame(local.getRelativeRecordSet(), other.getRelativeRecordSet());
+			Assertions.assertThrows(IllegalStateException.class, () -> app.removeTable("", memory));
+			Assertions.assertSame(memory, app.getTable(memory.getId()));
+			Assertions.assertSame(memory, memory.getDatabase().getTable(memory.getName()));
+			app.checkpointRun();
+			Assertions.assertFalse(local.getDirty());
+			Assertions.assertFalse(other.getDirty());
+			Assertions.assertEquals(11, memory.selectFromDatabase(1L).getV1());
+			Assertions.assertEquals(22, persistent.selectFromDatabase(1L).getInt_1());
+		} finally {
+			app.stop();
+		}
 	}
 
 	private static void verifyReloadAfterEviction(Application app, tMemorySize table) throws Exception {

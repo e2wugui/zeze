@@ -90,7 +90,12 @@ public abstract class Database extends ReentrantLock {
 			throw new IllegalStateException("duplicate table=" + table.getName());
 	}
 
+	/** 仅供 Application 摘除注册索引后调用，包括动态开表失败的回滚。 */
 	public final void removeTable(Zeze.Transaction.Table table) {
+		if (tables.get(table.getName()) != table)
+			return;
+		if (zeze != null && zeze.getTable(table.getId()) == table)
+			throw new IllegalStateException("Use Application.removeTable for registered table " + table.getName());
 		var storage = table.getStorage();
 		if (storage != null)
 			storages.remove(storage);

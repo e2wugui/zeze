@@ -338,12 +338,37 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
+	/**
+	 * 反注册尚未打开或已关闭的表。内存表也能和持久化表共享脏记录集，统一由 Application 在最终检查点后关闭，
+	 * 模块应在 stop() 返回后再反注册。重复反注册或传入同 ID 的其他实例无效。
+	 */
 	public void removeTable(String dbName, Table table) {
-		var db = databaseForTable(dbName, table);
-		if (tables.remove(table.getId(), table)) {
+		// stop 持锁等待在飞提交，提交线程不能在此反过来等待 stop。
+		if (tables.get(table.getId()) != table)
+			return;
+		checkTableRemoval(table);
+		lock();
+		try {
+			if (tables.get(table.getId()) != table)
+				return;
+			checkTableRemoval(table); // 与 start/openDynamicTable 串行后复查。
+			var db = databaseForTable(dbName, table);
+			// 停机时 Database.close 已经清空库内索引。
+			if (startState != StartState.eStopping && startState != StartState.eStopped
+					&& db.getTable(table.getName()) != table)
+				throw new IllegalArgumentException("wrong database for table=" + table.getName());
+			tables.remove(table.getId(), table);
 			tableNameMap.remove(table.getName(), table);
 			db.removeTable(table);
+		} finally {
+			unlock();
 		}
+	}
+
+	private static void checkTableRemoval(Table table) {
+		if (table.isOpen())
+			throw new IllegalStateException("Cannot unregister open table " + table.getName()
+					+ " before Application.stop() completes");
 	}
 
 	public @Nullable Table getTable(int id) {
@@ -614,6 +639,7 @@ public final class Application extends ReentrantLock {
 
 			stopUnderLock();
 
+			unregisterBuiltinTables();
 			startState = StartState.eStopped;
 		} finally {
 			unlock();
@@ -813,20 +839,6 @@ public final class Application extends ReentrantLock {
 		if (serviceManager != null)
 			stopStep("serviceManager.close", serviceManager::close);
 
-		if (queueModule != null) {
-			var qm = queueModule;
-			stopStep("queueModule.UnRegisterZezeTables", () -> qm.UnRegisterZezeTables(this));
-			queueModule = null;
-		}
-		if (autoKey != null) {
-			stopStep("autoKey.UnRegister", autoKey::UnRegister);
-			autoKey = null;
-		}
-		if (takeover != null) {
-			var tk = Objects.requireNonNull(takeover);
-			stopStep("takeover.UnRegisterZezeTables", () -> tk.UnRegisterZezeTables(this));
-			takeover = null;
-		}
 		clearOwnedDatabaseRegistrations();
 
 		try {
@@ -848,6 +860,24 @@ public final class Application extends ReentrantLock {
 		if (dbh2AgentManager != null) {
 			stopStep("dbh2AgentManager.stop", dbh2AgentManager::stop);
 			dbh2AgentManager = null;
+		}
+	}
+
+	// Database.close 已统一关表，这里只清理内置模块的注册索引。
+	private void unregisterBuiltinTables() {
+		if (queueModule != null) {
+			var qm = queueModule;
+			stopStep("queueModule.UnRegisterZezeTables", () -> qm.UnRegisterZezeTables(this));
+			queueModule = null;
+		}
+		if (autoKey != null) {
+			stopStep("autoKey.UnRegister", autoKey::UnRegister);
+			autoKey = null;
+		}
+		if (takeover != null) {
+			var tk = Objects.requireNonNull(takeover);
+			stopStep("takeover.UnRegisterZezeTables", () -> tk.UnRegisterZezeTables(this));
+			takeover = null;
 		}
 	}
 
