@@ -8,14 +8,14 @@ import Zeze.Config;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
 import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.BAllocateIdArgument;
-import Zeze.Services.ServiceManager.BAllocateIdResult;
 import Zeze.Services.ServiceManager.BEditService;
 import Zeze.Services.ServiceManager.BServerLoad;
 import Zeze.Services.ServiceManager.BSubscribeArgument;
 import Zeze.Services.ServiceManager.BUnSubscribeArgument;
 import Zeze.Services.ServiceManager.Id128UdpClient;
 import Zeze.Util.AutoKey;
+import Zeze.Util.BAllocateIdArgument;
+import Zeze.Util.BAllocateIdResult;
 
 /** 只实现被测路径需要的行为，其余入口不可用。 */
 final class Tid128TestAgent extends AbstractAgent {

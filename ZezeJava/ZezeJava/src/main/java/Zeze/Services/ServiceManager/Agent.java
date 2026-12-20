@@ -14,7 +14,10 @@ import Zeze.Net.Service.ProtocolFactoryHandle;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
+import Zeze.Util.AllocateId;
 import Zeze.Util.AutoKey;
+import Zeze.Util.BAllocateIdArgument;
+import Zeze.Util.BAllocateIdResult;
 import Zeze.Util.OutInt;
 import Zeze.Util.OutObject;
 import Zeze.Util.Task;
@@ -223,7 +226,6 @@ public final class Agent extends AbstractAgent {
 
 	private long processKeepAlive(KeepAlive r) {
 		if (onKeepAlive != null)
-			//noinspection DataFlowIssue
 			Task.getCriticalThreadPool().execute(onKeepAlive);
 		r.SendResultCode(KeepAlive.Success);
 		return Procedure.Success;
@@ -232,7 +234,6 @@ public final class Agent extends AbstractAgent {
 	private long processSetServerLoad(SetServerLoad setServerLoad) {
 		loads.put(setServerLoad.Argument.getName(), setServerLoad.Argument);
 		if (onSetServerLoad != null) {
-			//noinspection DataFlowIssue
 			Task.getCriticalThreadPool().execute(() -> {
 				try {
 					if (onSetServerLoad != null) {
@@ -284,8 +285,7 @@ public final class Agent extends AbstractAgent {
 				UnSubscribe::new, null, TransactionLevel.None, DispatchMode.Direct));
 		client.AddFactoryHandle(KeepAlive.TypeId_, new ProtocolFactoryHandle<>(
 				KeepAlive::new, this::processKeepAlive, TransactionLevel.None, DispatchMode.Direct));
-		client.AddFactoryHandle(AllocateId.TypeId_, new ProtocolFactoryHandle<>(
-				AllocateId::new, null, TransactionLevel.None, DispatchMode.Direct));
+		AllocateId.registerClient(client);
 		client.AddFactoryHandle(SetServerLoad.TypeId_, new ProtocolFactoryHandle<>(
 				SetServerLoad::new, this::processSetServerLoad, TransactionLevel.None, DispatchMode.Direct));
 		client.AddFactoryHandle(Suspect.TypeId_, new ProtocolFactoryHandle<>(

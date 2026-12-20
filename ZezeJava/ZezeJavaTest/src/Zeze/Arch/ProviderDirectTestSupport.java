@@ -44,8 +44,8 @@ final class ProviderDirectTestSupport {
 		@Override
 		protected boolean allocateAsync(String globalName, int allocCount,
 										Zeze.Net.ProtocolHandle<
-												Zeze.Net.Rpc<Zeze.Services.ServiceManager.BAllocateIdArgument,
-														Zeze.Services.ServiceManager.BAllocateIdResult>> callback) {
+												Zeze.Net.Rpc<Zeze.Util.BAllocateIdArgument,
+														Zeze.Util.BAllocateIdResult>> callback) {
 			return false;
 		}
 

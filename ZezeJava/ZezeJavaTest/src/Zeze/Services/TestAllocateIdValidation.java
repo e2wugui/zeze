@@ -16,13 +16,11 @@ import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Services.HandshakeClient;
 import Zeze.Services.ServiceManager.Agent;
-import Zeze.Services.ServiceManager.AllocateId;
-import Zeze.Services.ServiceManager.Id128UdpServer;
-import Zeze.Services.ServiceManager.Tid128Cache;
 import Zeze.Services.ServiceManagerServer;
-import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
-import Zeze.Transaction.TransactionLevel;
+import Zeze.Util.AllocateId;
+import Zeze.Util.AutoKey;
+import Zeze.Util.AutoKeyServer;
 import Zeze.Util.Task;
 import harness.Fast;
 import harness.FastServerIds;
@@ -64,8 +62,7 @@ public class TestAllocateIdValidation {
 	private static final class Client extends HandshakeClient {
 		Client(String name) {
 			super(name, new Zeze.Config());
-			AddFactoryHandle(AllocateId.TypeId_, new ProtocolFactoryHandle<>(
-					AllocateId::new, null, TransactionLevel.None, DispatchMode.Direct));
+			AllocateId.registerClient(this);
 		}
 
 		AsyncSocket connect() throws Exception {
@@ -118,7 +115,7 @@ public class TestAllocateIdValidation {
 			var first = key.next();
 			Assertions.assertTrue(first > 0);
 			// 连续耗尽两个最大号段，换段后仍不能越界或重复。
-			for (int i = 1; i <= 2 * Tid128Cache.ALLOCATE_COUNT_MAX; i++)
+			for (int i = 1; i <= 2 * AutoKey.ALLOCATE_COUNT_MAX; i++)
 				Assertions.assertEquals(first + i, key.next());
 		}
 	}
@@ -132,7 +129,7 @@ public class TestAllocateIdValidation {
 			Assertions.assertEquals(Procedure.ErrorRequestId, alloc(sock, "allocvalid-count0", 0).getResultCode(),
 					"count=0必须拒绝");
 			Assertions.assertEquals(Procedure.ErrorRequestId,
-					alloc(sock, "allocvalid-countmax", Tid128Cache.ALLOCATE_COUNT_MAX + 1).getResultCode(),
+					alloc(sock, "allocvalid-countmax", AutoKey.ALLOCATE_COUNT_MAX + 1).getResultCode(),
 					"count超上限必须拒绝");
 			Assertions.assertEquals(Procedure.ErrorRequestId,
 					alloc(sock, "x".repeat(129), 1).getResultCode(), "name超128字节必须拒绝");
@@ -152,7 +149,7 @@ public class TestAllocateIdValidation {
 		var client = new Client("UnitTest.AllocateIdValidation.ClientB");
 		try {
 			var sock = client.connect();
-			var max = Id128UdpServer.MAX_UNIQUE_NAMES;
+			var max = AutoKeyServer.MAX_UNIQUE_NAMES;
 
 			// 填满上限：MAX个不同name全部成功，记录各自首次区间起点。
 			var firstStart = new HashMap<String, Long>();

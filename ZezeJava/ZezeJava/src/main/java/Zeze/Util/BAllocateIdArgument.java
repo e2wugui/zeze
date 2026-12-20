@@ -1,20 +1,21 @@
-package Zeze.Services.ServiceManager;
+package Zeze.Util;
 
+import org.jspecify.annotations.Nullable;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 
-/** AllocateId应答bean：号段起始long与数量。 */
-public final class BAllocateIdResult implements Serializable {
-	private long startId;
+/** AllocateId请求bean：全局名与申请数量。 */
+public final class BAllocateIdArgument implements Serializable {
+	private @Nullable String name;
 	private int count;
 
-	public long getStartId() {
-		return startId;
+	public @Nullable String getName() {
+		return name;
 	}
 
-	public void setStartId(long value) {
-		startId = value;
+	public void setName(@Nullable String value) {
+		name = value;
 	}
 
 	public int getCount() {
@@ -27,13 +28,13 @@ public final class BAllocateIdResult implements Serializable {
 
 	@Override
 	public void decode(IByteBuffer bb) {
-		startId = bb.ReadLong();
+		name = bb.ReadString();
 		count = bb.ReadInt();
 	}
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		bb.WriteLong(startId);
+		bb.WriteString(name);
 		bb.WriteInt(count);
 	}
 
@@ -51,6 +52,6 @@ public final class BAllocateIdResult implements Serializable {
 
 	@Override
 	public String toString() {
-		return "BAllocateIdResult{'" + "',startId=" + startId + ",count=" + count + '}';
+		return "BAllocateIdArgument{name='" + name + "',count=" + count + '}';
 	}
 }

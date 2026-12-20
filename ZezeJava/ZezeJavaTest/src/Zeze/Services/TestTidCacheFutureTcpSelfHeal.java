@@ -10,13 +10,13 @@ import Zeze.Component.Threading;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
 import Zeze.Services.ServiceManager.AbstractAgent;
-import Zeze.Services.ServiceManager.BAllocateIdArgument;
-import Zeze.Services.ServiceManager.BAllocateIdResult;
 import Zeze.Services.ServiceManager.BEditService;
 import Zeze.Services.ServiceManager.BServerLoad;
 import Zeze.Services.ServiceManager.BSubscribeArgument;
 import Zeze.Services.ServiceManager.BUnSubscribeArgument;
 import Zeze.Util.AutoKey;
+import Zeze.Util.BAllocateIdArgument;
+import Zeze.Util.BAllocateIdResult;
 import harness.Fast;
 
 /**

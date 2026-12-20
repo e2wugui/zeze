@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Component.ThreadingServer;
 import Zeze.Config;
@@ -27,6 +26,7 @@ import Zeze.Services.ServiceManager.*;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
+import Zeze.Util.AutoKeyServer;
 import Zeze.Util.ConcurrentHashSet;
 import Zeze.Util.FastLock;
 import Zeze.Util.LongHashMap;
@@ -43,7 +43,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.jspecify.annotations.Nullable;
-import org.rocksdb.RocksDBException;
 import org.w3c.dom.Element;
 import static Zeze.Util.Args.requireInt;
 import static Zeze.Util.Args.requireValue;
@@ -129,8 +128,6 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 	private @Nullable NetServer server;
 	private final AsyncSocket serverSocket;
 	private final RocksDatabase autoKeysDb;
-	private final RocksDatabase.Table autoKeyTable;
-	private final ConcurrentHashMap<String, AutoKey> autoKeys = new ConcurrentHashMap<>();
 	private final Id128UdpServer id128Server;
 
 	public static final class Conf implements Config.ICustomize {
@@ -825,8 +822,6 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 				UnSubscribe::new, this::processUnSubscribe, TransactionLevel.None, DispatchMode.Critical));
 			localServer.AddFactoryHandle(KeepAlive.TypeId_, new Service.ProtocolFactoryHandle<>(
 				KeepAlive::new, null, TransactionLevel.None, DispatchMode.Direct));
-			localServer.AddFactoryHandle(AllocateId.TypeId_, new Service.ProtocolFactoryHandle<>(
-				AllocateId::new, this::processAllocateId, TransactionLevel.None, DispatchMode.Direct));
 			localServer.AddFactoryHandle(SetServerLoad.TypeId_, new Service.ProtocolFactoryHandle<>(
 				SetServerLoad::new, this::processSetLoad, TransactionLevel.None, DispatchMode.Critical));
 			localServer.AddFactoryHandle(Identify.TypeId_, new Service.ProtocolFactoryHandle<>(
@@ -837,14 +832,13 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			localThreading.RegisterProtocols(localServer);
 
 			localDb = new RocksDatabase(Path.of(this.conf.dbHome, autokeys).toString());
-			var localAutoKeyTable = localDb.getOrAddTable("autokey");
+			new AutoKeyServer(localDb).register(localServer);
 			var id128Table = localDb.getOrAddTable("id128");
 
 			// 在 newServerSocket 开放监听前发布网络回调依赖的字段，避免首包到达时读到 null
 			server = localServer;
 			threading = localThreading;
 			autoKeysDb = localDb;
-			autoKeyTable = localAutoKeyTable;
 
 			// 允许配置多个acceptor，如果有冲突，通过日志查看。
 			localSocket = localServer.newServerSocket(ipaddress, port,
@@ -890,114 +884,6 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			}
 			throw e;
 		}
-	}
-
-	private static final class AutoKey extends FastLock {
-		private final ServiceManagerServer sms;
-		private final byte [] key;
-		private final AtomicLong current = new AtomicLong();
-		private volatile long max; // 当前可分配的上限(不含)
-
-		public AutoKey(String name, ServiceManagerServer sms) {
-			this.sms = sms;
-			var nameBytes = name.getBytes(StandardCharsets.UTF_8);
-			var bb = ByteBuffer.Allocate(ByteBuffer.WriteUIntSize(nameBytes.length) + nameBytes.length);
-			bb.WriteBytes(nameBytes);
-			key = bb.Bytes;
-			try {
-				var value = sms.autoKeyTable.get(key);
-				current.set(max = (value != null ? ByteBuffer.Wrap(value).ReadLong() : 1)); // 默认从1开始
-			} catch (RocksDBException e) {
-				throw Task.forceThrow(e);
-			}
-		}
-
-		// 须在持锁且确认仍在册后调用，保证与满员逐出（tryLock）互斥，避免重号
-		public void allocateLocked(AllocateId rpc, int count) {
-			var c = current.get();
-			if (c + count > max) {
-				var m = max + count * 10L;
-				var bb = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(m));
-				bb.WriteLong(m);
-				try {
-					sms.autoKeyTable.put(key, bb.Bytes);
-				} catch (RocksDBException e) {
-					throw Task.forceThrow(e);
-				}
-				max = m; // 确保数据库记下了再更新max
-			}
-			current.set(c + count);
-			rpc.Result.setStartId(c);
-			rpc.Result.setCount(count);
-		}
-	}
-
-	private long processAllocateId(AllocateId r) {
-		var name = r.Argument.getName();
-		var count = r.Argument.getCount();
-		// 校验分配数量与 name 长度上限，防止恶意大 count 烧号或超长 name 膨胀存储
-		if (count < 1 || count > Tid128Cache.ALLOCATE_COUNT_MAX) {
-			warnAllocateIdRejected("invalid count=" + count);
-			r.SendResultCode(Procedure.ErrorRequestId);
-			return Procedure.Success;
-		}
-		//noinspection DataFlowIssue
-		if (name.getBytes(StandardCharsets.UTF_8).length > 128) {
-			warnAllocateIdRejected("name too long: chars=" + name.length());
-			r.SendResultCode(Procedure.ErrorRequestId);
-			return Procedure.Success;
-		}
-		// 唯一名满员时逐出闲置条目腾位（RocksDB 高水位保留，重建不会重号）
-		if (!autoKeys.containsKey(name) && autoKeys.size() >= Id128UdpServer.MAX_UNIQUE_NAMES
-			&& !evictIdleAutoKey()) {
-			warnAllocateIdRejected("unique names exceeded " + Id128UdpServer.MAX_UNIQUE_NAMES);
-			r.SendResultCode(Procedure.ErrorRequestId);
-			return Procedure.Success;
-		}
-		for (; ; ) {
-			var autoKey = autoKeys.computeIfAbsent(name, key -> new AutoKey(key, this));
-			autoKey.lock();
-			if (autoKeys.get(name) == autoKey) { // 持锁且在册，阻止并发逐出
-				try {
-					autoKey.allocateLocked(r, count);
-				} finally {
-					autoKey.unlock();
-				}
-				break;
-			}
-			autoKey.unlock(); // 已被逐出，重新获取
-		}
-		r.SendResult();
-		return 0;
-	}
-
-	// 逐出未持锁的闲置 AutoKey 条目腾位；RocksDB 持久高水位保留，重建安全
-	private boolean evictIdleAutoKey() {
-		for (var e : autoKeys.entrySet()) {
-			var autoKey = e.getValue();
-			if (autoKey.tryLock()) {
-				try {
-					if (autoKeys.remove(e.getKey(), autoKey))
-						return true;
-				} finally {
-					autoKey.unlock();
-				}
-			}
-		}
-		return false;
-	}
-
-	// 拒绝告警限频（每 60 秒至多一条）
-	private volatile long lastAllocateIdRejectLogMs;
-
-	private void warnAllocateIdRejected(String reason) {
-		var now = System.currentTimeMillis();
-		var last = lastAllocateIdRejectLogMs;
-		if (now - last < 60_000)
-			return;
-		lastAllocateIdRejectLogMs = now;
-		logger.error("AllocateId rejected (possible attack or misbehaving client), cached names={}: {}",
-			autoKeys.size(), reason);
 	}
 
 	public void stop() throws Exception {

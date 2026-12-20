@@ -1,7 +1,7 @@
 // auto-generated @formatter:off
 package Zeze.Builtin.ServiceManagerWithRaft;
 
-public class AllocateId extends Zeze.Raft.RaftRpc<Zeze.Services.ServiceManager.BAllocateIdArgument, Zeze.Services.ServiceManager.BAllocateIdResult> {
+public class AllocateId extends Zeze.Raft.RaftRpc<Zeze.Util.BAllocateIdArgument, Zeze.Util.BAllocateIdResult> {
     public static final int ModuleId_ = 11022;
     public static final int ProtocolId_ = -776297405; // 3518669891
     public static final long TypeId_ = Zeze.Net.Protocol.makeTypeId(ModuleId_, ProtocolId_); // 47342648206403
@@ -23,12 +23,12 @@ public class AllocateId extends Zeze.Raft.RaftRpc<Zeze.Services.ServiceManager.B
     }
 
     public AllocateId() {
-        Argument = new Zeze.Services.ServiceManager.BAllocateIdArgument();
-        Result = new Zeze.Services.ServiceManager.BAllocateIdResult();
+        Argument = new Zeze.Util.BAllocateIdArgument();
+        Result = new Zeze.Util.BAllocateIdResult();
     }
 
-    public AllocateId(Zeze.Services.ServiceManager.BAllocateIdArgument arg) {
+    public AllocateId(Zeze.Util.BAllocateIdArgument arg) {
         Argument = arg;
-        Result = new Zeze.Services.ServiceManager.BAllocateIdResult();
+        Result = new Zeze.Util.BAllocateIdResult();
     }
 }

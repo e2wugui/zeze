@@ -13,6 +13,8 @@ import Zeze.Config;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
 import Zeze.Util.AutoKey;
+import Zeze.Util.BAllocateIdArgument;
+import Zeze.Util.BAllocateIdResult;
 import Zeze.Util.Task;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;

@@ -4,8 +4,8 @@
 	<external bean="Zeze.Arch.Beans.BSend"/>
 	<external bean="Zeze.Arch.Beans.BSendResult"/>
 
-	<external bean="Zeze.Services.ServiceManager.BAllocateIdArgument"/>
-	<external bean="Zeze.Services.ServiceManager.BAllocateIdResult"/>
+	<external bean="Zeze.Util.BAllocateIdArgument"/>
+	<external bean="Zeze.Util.BAllocateIdResult"/>
 	<external bean="Zeze.Services.ServiceManager.BOfflineNotify"/>
 	<external bean="Zeze.Services.ServiceManager.BServerLoad"/>
 	<external bean="Zeze.Services.ServiceManager.BServiceInfo"/>
@@ -1139,7 +1139,7 @@
 
 			<rpc name="Login" argument="BLogin" base="Zeze.Raft.RaftRpc" handle="server"/>
 
-			<rpc name="AllocateId" argument="Zeze.Services.ServiceManager.BAllocateIdArgument" result="Zeze.Services.ServiceManager.BAllocateIdResult" base="Zeze.Raft.RaftRpc" handle="server"/>
+			<rpc name="AllocateId" argument="Zeze.Util.BAllocateIdArgument" result="Zeze.Util.BAllocateIdResult" base="Zeze.Raft.RaftRpc" handle="server"/>
 			<rpc name="KeepAlive" base="Zeze.Raft.RaftRpc" handle="client"/>
 			<rpc name="OfflineNotify" argument="Zeze.Services.ServiceManager.BOfflineNotify" base="Zeze.Raft.RaftRpc" handle="client"/>
 			<rpc name="OfflineRegister" argument="Zeze.Services.ServiceManager.BOfflineNotify" base="Zeze.Raft.RaftRpc" handle="server"/>

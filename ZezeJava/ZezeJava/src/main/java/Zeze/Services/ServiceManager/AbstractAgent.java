@@ -18,6 +18,8 @@ import Zeze.Transaction.Procedure;
 import Zeze.Util.Action1;
 import Zeze.Util.Action0;
 import Zeze.Util.AutoKey;
+import Zeze.Util.BAllocateIdArgument;
+import Zeze.Util.BAllocateIdResult;
 import Zeze.Util.IAutoKeyAgent;
 import Zeze.Util.Task;
 import Zeze.Util.TaskCompletionSource;

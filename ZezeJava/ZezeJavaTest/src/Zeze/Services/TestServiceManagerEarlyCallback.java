@@ -16,9 +16,7 @@ import org.junit.jupiter.api.Timeout;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Services.HandshakeClient;
-import Zeze.Services.ServiceManager.AllocateId;
-import Zeze.Transaction.DispatchMode;
-import Zeze.Transaction.TransactionLevel;
+import Zeze.Util.AllocateId;
 import Zeze.Util.Task;
 import harness.Fast;
 
@@ -59,8 +57,7 @@ public class TestServiceManagerEarlyCallback {
 	private static final class Client extends HandshakeClient {
 		Client(String name) {
 			super(name, new Zeze.Config());
-			AddFactoryHandle(AllocateId.TypeId_, new ProtocolFactoryHandle<>(
-					AllocateId::new, null, TransactionLevel.None, DispatchMode.Direct));
+			AllocateId.registerClient(this);
 		}
 	}
 
