@@ -120,7 +120,7 @@ public class TestPrepareRollbackRetainsReplay {
 		System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, tempDir.resolve("CommitRocks").toString());
 		final Dbh2AgentManager manager;
 		try {
-			manager = new Dbh2AgentManager(Dbh2AgentStubSupport.sequencedAgent(), new Config(), 833);
+			manager = new Dbh2AgentStubSupport.SequencedManager(new Config(), 833);
 		} finally {
 			if (null != priorHome)
 				System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, priorHome);

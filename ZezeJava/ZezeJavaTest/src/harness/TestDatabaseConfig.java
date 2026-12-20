@@ -115,7 +115,6 @@ public final class TestDatabaseConfig {
 			// 须已启动；master直连url的ip:port，不经SM发现），不接受-P url。
 			// 不动druidConf；不摘Global（createDatabase的Dbh2分支无硬闸，可与GCM共存）；
 			// databaseName不触碰（共享库持久语义对齐JDBC/MongoDb批次）。
-			// 应用需要ServiceManager（Dbh2AgentManager的tidAutoKey）；多App测试沿用keepOriginal豁免。
 			// 远程提交模式：2pc协调端点为环境内CommitServer（TestEnvLauncherListener按需启动或
 			// 复用外部，见COMMIT_SERVER_ADDRESS），app自身无CommitService与CommitRocks——被中断
 			// 的2pc由CommitServer自治恢复，桶侧悬挂事务探测有稳定目标（本地提交模式下app从不启动
@@ -123,9 +122,6 @@ public final class TestDatabaseConfig {
 			if (url != null && !url.isBlank())
 				throw new IllegalStateException("zeze.test.database=Dbh2 不接受 zeze.test.database.url"
 						+ "：连接串以 ZezeJavaTest/zeze.xml 的 Dbh2 DatabaseConf 为准");
-			if ("disable".equals(config.getServiceManager()))
-				throw new IllegalStateException("zeze.test.database=Dbh2 需要 ServiceManager（tidAutoKey分配），"
-						+ "当前配置为 disable；多App测试请用 keepOriginal 豁免");
 			var dbh2Url = dbh2UrlFromZezeXml(Path.of("zeze.xml"));
 			for (var db : databases) {
 				db.setDatabaseType(Config.DbType.Dbh2);

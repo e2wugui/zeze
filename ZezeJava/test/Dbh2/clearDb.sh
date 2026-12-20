@@ -1,8 +1,8 @@
 #!/bin/bash
 
-cd `dirname $0`
+cd -- "$(dirname -- "$0")" || exit 1
 
-rm -rf CommitRocks
+rm -rf CommitRocks CommitRocks0
 rm -rf log
 rm -rf manager0
 rm -rf manager1

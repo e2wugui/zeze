@@ -3,24 +3,56 @@ package Zeze.Dbh2;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicLong;
-import Zeze.Util.AutoKey;
-import Zeze.Util.IAutoKeyAgent;
+import Zeze.Config;
+import Zeze.Dbh2.Master.Master;
+import Zeze.Net.Service;
+import Zeze.Net.TcpSocket;
+import static java.util.Objects.requireNonNull;
 
 /** Dbh2 测试共用的发号代理和远程提交配置。 */
 final class Dbh2AgentStubSupport {
 	private Dbh2AgentStubSupport() {
 	}
 
-	static final class NullServiceAgent implements IAutoKeyAgent {
+	static class SequencedManager extends Dbh2AgentManager {
+		private final AtomicLong next = new AtomicLong(1);
+
+		SequencedManager(Config config, int serverId) throws Exception {
+			super(config, serverId);
+		}
+
 		@Override
-		public void allocate(AutoKey autoKey, int pool) {
-			throw new UnsupportedOperationException();
+		long nextTransactionId(String masterName) {
+			return next.getAndIncrement();
 		}
 	}
 
-	static IAutoKeyAgent sequencedAgent() {
-		var next = new AtomicLong(1);
-		return (key, pool) -> key.setCurrentAndCount(next.getAndAdd(pool), pool);
+	static final class LocalMaster implements AutoCloseable {
+		private final Master master;
+		private final Service service = new Service("Dbh2Test.Master");
+		final String name;
+
+		LocalMaster(Path home) throws Exception {
+			master = new Master(home.toString(), new Config());
+			try {
+				master.RegisterProtocols(service);
+				service.start();
+				var listener = (TcpSocket)service.newServerSocket("127.0.0.1", 0, null);
+				name = "127.0.0.1_" + requireNonNull(listener.getLocalInet()).getPort();
+			} catch (Throwable e) {
+				close();
+				throw e;
+			}
+		}
+
+		@Override
+		public void close() throws Exception {
+			try {
+				service.stop();
+			} finally {
+				master.close();
+			}
+		}
 	}
 
 	/**

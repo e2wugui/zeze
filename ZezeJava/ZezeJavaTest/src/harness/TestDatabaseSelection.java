@@ -39,14 +39,6 @@ public class TestDatabaseSelection {
 	public void preparedApplicationUsesSelectedBackend() throws Exception {
 		var backend = System.getProperty("zeze.test.database", "Memory");
 		var config = config();
-		if ("Dbh2".equals(backend)) {
-			// Dbh2需要ServiceManager（tidAutoKey分配）：对齐zeze.xml的SM agent配置
-			//（127.0.0.1:5001，IT车道由TestEnvLauncherListener自动启动）。
-			config.setServiceManager("");
-			var smConf = new Zeze.Net.ServiceConf();
-			smConf.tryGetOrAddConnector("127.0.0.1", 5001, true, null);
-			config.getServiceConfMap().put("Zeze.Services.ServiceManager.Agent", smConf);
-		}
 		var app = new Application("TestDatabaseSelection", TestDatabaseConfig.apply(config));
 		try {
 			var expectedClass = switch (backend) {

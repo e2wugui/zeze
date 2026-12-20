@@ -50,7 +50,7 @@ public class TestCommitServerFailFast {
 		var config = new Config();
 		config.setDbh2LocalCommit(false);
 		var ex = Assertions.assertThrows(RuntimeException.class,
-				() -> new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(), config));
+				() -> new Dbh2AgentManager(config));
 		Assertions.assertTrue(ex.getMessage().contains("CommitServerAddress"),
 				"报错必须指明缺少CommitServerAddress配置: " + ex.getMessage());
 	}
@@ -59,7 +59,7 @@ public class TestCommitServerFailFast {
 	public void testConfiguredDirectConnect(@TempDir Path tempDir) throws Exception {
 		// 配置直连：choiceCommitServer返回配置的host:port（bug时抛UnsupportedOperationException）。
 		var config = Config.load(writeConfig(tempDir, "127.0.0.1:12345").toString());
-		var manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(), config);
+		var manager = new Dbh2AgentManager(config);
 		try {
 			Assertions.assertEquals("127.0.0.1", manager.getDbh2Config().getCommitServerHost());
 			Assertions.assertEquals(12345, manager.getDbh2Config().getCommitServerPort());
@@ -76,7 +76,7 @@ public class TestCommitServerFailFast {
 		// 地址缺端口：Dbh2Config解析期报格式错误。
 		var config = Config.load(writeConfig(tempDir, "noPortHere").toString());
 		var ex = Assertions.assertThrows(RuntimeException.class,
-				() -> new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(), config));
+				() -> new Dbh2AgentManager(config));
 		Assertions.assertTrue(ex.getMessage().contains("host:port"),
 				"报错必须指明host:port格式: " + ex.getMessage());
 	}

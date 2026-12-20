@@ -49,6 +49,10 @@ public class Commit extends AbstractCommit {
 
 	@Override
 	protected long ProcessCommitRequest(Zeze.Builtin.Dbh2.Commit.Commit r) throws Exception {
+		if (r.Argument.getDatas().isEmpty()) {
+			r.SendResult();
+			return 0;
+		}
 		//noinspection DataFlowIssue
 		var query = rocks.getManager().commitServiceAcceptor();
 		// 串行完成 decide 与 deliver 后再应答，使正常提交返回即可读；deliver 失败仍应答 0，由 redoTimer 兜底重发

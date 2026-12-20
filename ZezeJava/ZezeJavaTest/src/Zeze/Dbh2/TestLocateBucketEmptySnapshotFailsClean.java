@@ -70,8 +70,7 @@ public class TestLocateBucketEmptySnapshotFailsClean {
 	}
 
 	private static Dbh2AgentManager newManager(Path tempDir) throws Exception {
-		return new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()));
+		return new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()));
 	}
 
 	private static void assertNotReady(org.junit.jupiter.api.function.Executable action) {

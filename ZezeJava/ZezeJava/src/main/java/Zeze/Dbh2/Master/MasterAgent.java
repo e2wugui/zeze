@@ -25,6 +25,9 @@ import Zeze.Net.ProtocolHandle;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Action0;
 import Zeze.Util.Action3;
+import Zeze.Util.AllocateId;
+import Zeze.Util.AutoKey;
+import Zeze.Util.IAutoKeyAgent;
 import Zeze.Util.OutObject;
 import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
@@ -33,7 +36,7 @@ import org.apache.logging.log4j.Logger;
 /**
  * Dbh2 客户端访问 Master 服务的代理，封装建库建表、迁移结算与负载上报 RPC。
  */
-public class MasterAgent extends AbstractMasterAgent {
+public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	private static final Logger logger = LogManager.getLogger(MasterAgent.class);
 	public static final String eServiceName = "Zeze.Dbh2.Master.Agent";
 	private final Service service;
@@ -41,17 +44,26 @@ public class MasterAgent extends AbstractMasterAgent {
 	private @Nullable ProtocolHandle<DestroyBucket> destroyBucketHandle;
 
 	public MasterAgent(Config config) {
-		service = new Service(config);
-		RegisterProtocols(service);
+		this(config, null, null, new Service(config));
 	}
 
 	// manager 侧构造器：注册 Master→Manager 方向的 CreateBucket/DestroyBucket 处理器（纯客户端传 null 按 NotImplement 拒绝）
-	public MasterAgent(Config config, ProtocolHandle<CreateBucket> handle,
-					   ProtocolHandle<DestroyBucket> destroyHandle, Service service) {
+	public MasterAgent(Config config, @Nullable ProtocolHandle<CreateBucket> handle,
+					   @Nullable ProtocolHandle<DestroyBucket> destroyHandle, Service service) {
 		this.service = service;
 		this.createBucketHandle = handle;
 		this.destroyBucketHandle = destroyHandle;
 		RegisterProtocols(this.service);
+		AllocateId.registerClient(service);
+	}
+
+	@Override
+	public void allocate(AutoKey autoKey, int pool) {
+		var rpc = new AllocateId();
+		rpc.Argument.setName(autoKey.getName());
+		rpc.Argument.setCount(pool);
+		rpc.SendAndWaitCheckResultCode(service.GetSocket());
+		autoKey.setCurrentAndCount(rpc.Result.getStartId(), rpc.Result.getCount());
 	}
 
 	public Service getService() {

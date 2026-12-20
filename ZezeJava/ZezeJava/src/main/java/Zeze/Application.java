@@ -133,7 +133,7 @@ public final class Application extends ReentrantLock {
 
 	public Dbh2AgentManager tryNewDbh2AgentManager() throws Exception {
 		if (dbh2AgentManager == null)
-			dbh2AgentManager = new Dbh2AgentManager(Objects.requireNonNull(serviceManager), conf);
+			dbh2AgentManager = new Dbh2AgentManager(conf);
 		return dbh2AgentManager;
 	}
 
@@ -166,7 +166,7 @@ public final class Application extends ReentrantLock {
 
 		Task.tryInitThreadPool(this.getConfig(), null, null); // 如需定制线程池，须在创建 Application 前初始化。
 
-		serviceManager = createServiceManager(conf, projectName); // Dbh2 建库依赖 serviceManager，须先初始化。
+		serviceManager = createServiceManager(conf, projectName);
 		boolean databasesCreated = false;
 		try {
 			conf.createDatabase(this, databases);
@@ -189,7 +189,7 @@ public final class Application extends ReentrantLock {
 
 	private void closeConstructionResources(Throwable failure, boolean databasesCreated) {
 		if (databasesCreated) {
-			// 保留取得顺序，先拆卸后取得的库，再关闭它们依赖的Dbh2管理器和SM。
+			// 先逆序关闭数据库，再关闭 Dbh2 管理器和应用的服务管理器。
 			var acquired = new ArrayList<>(databases.values());
 			for (int i = acquired.size() - 1; i >= 0; --i)
 				cleanupAfterFailure(failure, acquired.get(i)::close);

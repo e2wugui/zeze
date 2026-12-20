@@ -20,8 +20,7 @@ public class TestIdleReclaimCancellation {
 	private static void checkCancellation(Path home, boolean ownManagerLock) throws Exception {
 		Task.tryInitThreadPool();
 		// Remote mode creates neither a local CommitRocks database nor a network listener.
-		var manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(home).toString()));
+		var manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(home).toString()));
 		var reclaim = Dbh2AgentManager.class.getDeclaredMethod("reclaimIdleAgents");
 		reclaim.setAccessible(true);
 		var entered = new CountDownLatch(1);

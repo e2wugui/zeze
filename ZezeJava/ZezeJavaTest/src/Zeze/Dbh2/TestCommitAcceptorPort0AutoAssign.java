@@ -42,8 +42,7 @@ public class TestCommitAcceptorPort0AutoAssign {
 		var prior = System.getProperty(COMMIT_ROCKS_HOME_PROPERTY);
 		System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, home.toString());
 		try {
-			return new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-					Config.load(configXml.toString()), serverId);
+			return new Dbh2AgentManager(Config.load(configXml.toString()), serverId);
 		} finally {
 			if (null != prior)
 				System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, prior);

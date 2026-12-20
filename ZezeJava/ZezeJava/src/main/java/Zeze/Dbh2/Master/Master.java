@@ -14,9 +14,11 @@ import Zeze.Config;
 import Zeze.Dbh2.Dbh2Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Binary;
+import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseMySql;
+import Zeze.Util.AutoKeyServer;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.OutObject;
 import Zeze.Util.PropertiesHelper;
@@ -54,6 +56,7 @@ public class Master extends AbstractMaster {
 
 	private final ArrayList<Manager> managers = new ArrayList<>();
 	private final RocksDatabase masterDb;
+	private final AutoKeyServer autoKeyServer;
 	private final RocksDatabase.Table seedTable;
 	private final RocksDatabase.Table zezeInstanceTable;
 	private final RocksDatabase.Table zezeDataTable;
@@ -78,6 +81,8 @@ public class Master extends AbstractMaster {
 		zezeConfig.parseCustomize(dbh2Config);
 		masterDb = new RocksDatabase(Path.of(home, MasterDbName).toString(),
 				RocksDatabase.DbType.eOptimisticTransactionDb);
+		// 事务号段交付后即可能被桶持久化，Master 掉电后也不能重复分配。
+		autoKeyServer = new AutoKeyServer(masterDb.getOrAddTable("autokey"), RocksDatabase.getSyncWriteOptions());
 		seedTable = masterDb.getOrAddTable("seed");
 		zezeInstanceTable = masterDb.getOrAddTable("instance");
 		zezeDataTable = masterDb.getOrAddTable("data");
@@ -93,6 +98,12 @@ public class Master extends AbstractMaster {
 				databases.computeIfAbsent(db.getName(), dbName -> new MasterDatabase(this, dbName));
 			}
 		}
+	}
+
+	@Override
+	public void RegisterProtocols(Service service) {
+		super.RegisterProtocols(service);
+		autoKeyServer.register(service);
 	}
 
 	private void scanSplittingAges() {

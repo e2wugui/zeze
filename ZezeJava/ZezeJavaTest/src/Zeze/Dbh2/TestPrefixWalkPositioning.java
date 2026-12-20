@@ -39,8 +39,7 @@ import org.junit.jupiter.api.io.TempDir;
  * 前缀key上，首个循环即判定桶尾，多前缀共存桶（Dbh2PrefixTable的既定场景）的目标前缀记录
  * 被静默跳过；desc分页空起点游标=裸4字节prefix，seekForPrev落在前缀区间下方，恒返回空。
  * 拓扑：单桶[Empty,Empty)端口19210-19212，数据=prefix(id1)×2、prefix(id2)×3、prefix(id3)×1。
- * 形态：进程内raft桶（对齐TestDbh2MultiBucketWalk）+NullServiceAgent/远程提交配置
- * （对齐TestFnd19GAD04，@Fast车道无外部ServiceManager依赖）。
+ * 使用进程内 Raft 桶和远程提交配置，无需外部服务。
  */
 @Fast
 @Extra
@@ -143,8 +142,7 @@ public class TestPrefixWalkPositioning {
 					}
 				}
 			};
-			manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-					Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()), 830) {
+			manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()), 830) {
 				@Override
 				public MasterAgent openDatabase(String masterName, String databaseName) {
 					return stubMaster;

@@ -3,6 +3,9 @@ package Zeze.Dbh2;
 import static java.util.Objects.requireNonNull;
 
 import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
+import Zeze.Config;
+import Zeze.Net.Acceptor;
+import Zeze.Net.ServiceConf;
 import Zeze.Serialize.ByteBuffer;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -10,18 +13,57 @@ import org.junit.jupiter.api.Test;
 // 测试整体结构(Dbh2Manager,Master,Agent)。只保留功能路径：环境拓扑(raft/bucket多manager)+数据正确性断言。
 // 吞吐负载部分见 Benchmark.BenchDbh2FullTransaction（@Bench，进 bench 车道）。环境拓扑由 Dbh2TestEnv 脚手架提供。
 public class Dbh2FullTest {
+	private static BPrepareBatches.Data batchesOf(Database.Dbh2Transaction transaction) throws ReflectiveOperationException {
+		var batchesField = Database.Dbh2Transaction.class.getDeclaredField("batches");
+		batchesField.setAccessible(true);
+		return (BPrepareBatches.Data)batchesField.get(transaction);
+	}
+
 	// 只prepare的故障场景属于测试；经反射取得现有协调者和事务批次，不暴露生产调试入口。
 	private static void prepareWithoutCommit(Dbh2AgentManager manager, Database.Dbh2Transaction transaction)
 			throws ReflectiveOperationException {
-		var batchesField = Database.Dbh2Transaction.class.getDeclaredField("batches");
-		batchesField.setAccessible(true);
-		var batches = (BPrepareBatches.Data)batchesField.get(transaction);
+		var batches = batchesOf(transaction);
 		var commitField = Dbh2AgentManager.class.getDeclaredField("commit");
 		commitField.setAccessible(true);
 		var commit = (Commit)requireNonNull(commitField.get(manager), "requires local commit mode");
 		var query = manager.commitServiceAcceptor();
 		commit.getRocks().prepare(query.getKey(), query.getValue(), CommitRocks.buildTransactionState(batches),
 				batches, null);
+	}
+
+	@Test
+	public void remoteCoordinatorObtainsIdsWithoutOpeningDatabase() throws Exception {
+		var env = new Dbh2TestEnv();
+		env.prepareNewEnvironment();
+		try {
+			var config = new Config();
+			config.setServiceManager("disable");
+			var service = new ServiceConf();
+			service.addAcceptor(new Acceptor(0, "127.0.0.1"));
+			config.getServiceConfMap().put("Zeze.Dbh2.Commit", service);
+			var coordinator = new Dbh2AgentManager(config, 102);
+			try {
+				coordinator.start();
+				var endpoint = coordinator.commitServiceAcceptor();
+				var table = env.tables.getFirst();
+				var key = ByteBuffer.Wrap(new byte[]{9});
+				var client = new CommitAgent();
+				try (var tx = (Database.Dbh2Transaction)requireNonNull(env.database).beginTransaction()) {
+					client.startAndWaitConnectionReady();
+					table.replace(tx, key, env.value);
+					client.commit(endpoint.getKey(), endpoint.getValue(), batchesOf(tx), 60_000);
+				} finally {
+					client.stop();
+				}
+				Assertions.assertEquals(env.value, table.find(key));
+				Assertions.assertEquals(2, coordinator.nextTransactionId());
+				Assertions.assertTrue(requireNonNull(env.dbh2AgentManager).nextTransactionId() > 2);
+			} finally {
+				coordinator.stop();
+			}
+		} finally {
+			env.stopAll();
+		}
 	}
 
 	@Test

@@ -1,7 +1,5 @@
 package Zeze.Dbh2;
 
-import Zeze.Application;
-import Zeze.Config;
 import Zeze.Util.Task;
 
 /**
@@ -10,11 +8,7 @@ import Zeze.Util.Task;
 public class CommitServer {
 	public static void main(String[] args) throws Exception {
 		Task.tryInitThreadPool();
-		var serviceManager = Application.createServiceManager(Config.load(), "Dbh2ServiceManager");
-		assert serviceManager != null;
-		serviceManager.start();
-		serviceManager.waitReady();
-		var dbh2AgentManager = new Dbh2AgentManager(serviceManager, null);
+		var dbh2AgentManager = new Dbh2AgentManager(null);
 		dbh2AgentManager.start();
 		synchronized (Thread.currentThread()) {
 			Thread.currentThread().wait();

@@ -223,14 +223,15 @@ public class TestDatabaseConfigTest {
 	}
 
 	@Test
-	public void dbh2SelectionRejectsUrlAndDisabledServiceManager() {
+	public void dbh2SelectionRejectsUrlAndAllowsDisabledServiceManager() {
 		var config = config();
 		assertThrows(IllegalStateException.class,
 				() -> TestDatabaseConfig.apply(config, "Dbh2", "dbh2://127.0.0.1:1/other"));
 		assertSharedMemory(config);
 		config.setServiceManager("disable");
-		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.apply(config, "Dbh2", null));
-		assertSharedMemory(config);
+		assertSame(config, TestDatabaseConfig.apply(config, "Dbh2", null));
+		assertEquals("disable", config.getServiceManager());
+		assertEquals(Config.DbType.Dbh2, config.getDatabaseConfMap().get("shared").getDatabaseType());
 	}
 
 	@Test

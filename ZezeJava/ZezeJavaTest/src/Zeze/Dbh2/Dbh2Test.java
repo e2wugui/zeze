@@ -5,7 +5,6 @@ import static java.util.Objects.requireNonNull;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import Zeze.Application;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
 import Zeze.Config;
@@ -90,9 +89,7 @@ public class Dbh2Test {
 						<node Host="127.0.0.1" Port="19005"/>
 					</raft>
 					""", database, tempDir);
-			var serviceManager = requireNonNull(Application.createServiceManager(Config.load(), "Dbh2ServiceManager"))) {
-			serviceManager.start();
-			serviceManager.waitReady();
+			var master = new Dbh2AgentStubSupport.LocalMaster(tempDir.resolve("master"))) {
 			// CommitRocks home 重定向到临时目录（默认会落在cwd下CommitRocks{serverId}）。
 			var previous = System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocks").toString());
 			try {
@@ -104,7 +101,7 @@ public class Dbh2Test {
 				var commitConf = new ServiceConf();
 				commitConf.addAcceptor(new Acceptor(7791, "127.0.0.1"));
 				managerConfig.getServiceConfMap().put("Zeze.Dbh2.Commit", commitConf);
-				var dbh2AgentManager = new Dbh2AgentManager(serviceManager, managerConfig, 101);
+				var dbh2AgentManager = new Dbh2AgentManager(managerConfig, 101);
 				try {
 					final var db = "database";
 					final var tb1 = "table1";
@@ -130,6 +127,7 @@ public class Dbh2Test {
 					var value = new Binary(new byte[]{1});
 
 					dbh2AgentManager.start();
+					dbh2AgentManager.openMasterAgent(master.name);
 					{
 						var batch = new BPrepareBatch.Data("", db, tb1, null);
 						batch.getBatch().getPuts().put(key, value);

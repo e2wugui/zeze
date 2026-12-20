@@ -27,7 +27,6 @@ import Zeze.Transaction.TableWalkHandleRaw;
 import Zeze.Transaction.TableWalkKeyRaw;
 import Zeze.Util.Action2;
 import Zeze.Util.AutoKey;
-import Zeze.Util.IAutoKeyAgent;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.OutObject;
 import Zeze.Util.ShutdownHook;
@@ -42,12 +41,20 @@ import org.jspecify.annotations.Nullable;
  */
 public class Dbh2AgentManager extends ReentrantLock {
 	private static final Logger logger = LogManager.getLogger(Dbh2AgentManager.class);
-	// 多master支持
-	private final ConcurrentHashMap<String, MasterAgent> masterAgent = new ConcurrentHashMap<>();
+	// 提交记录只以 tid 为键，一个协调器只能使用同一个 Master 的号段。
+	private record MasterConnection(String name, MasterAgent agent, AutoKey tids) {
+		MasterAgent requireAgent(String masterName) {
+			if (!name.equals(masterName))
+				throw new IllegalStateException("Dbh2 Master already bound to " + name + ", requested " + masterName);
+			return agent;
+		}
+	}
+
+	private volatile @Nullable MasterConnection master;
 	// master->database->tableBuckets
 	private final ConcurrentHashMap<String, ConcurrentHashMap<String, ConcurrentHashMap<String, MasterTable.Data>>>
 		buckets = new ConcurrentHashMap<>();
-	// agent 不同 master 也装在一起。
+	// 各桶的 Raft 代理。
 	private final ConcurrentHashMap<String, Dbh2Agent> agents = new ConcurrentHashMap<>();
 	// 记录各桶 agent 最近活跃时间，供周期任务回收不在主表缓存中且超期闲置的死桶重定向 agent
 	private final ConcurrentHashMap<String, Long> agentActiveTimes = new ConcurrentHashMap<>();
@@ -63,8 +70,6 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private @Nullable Future<?> refreshMasterTableTask;
 	// stop 后置位且不可复位；后台刷新任务体持管理器锁与 stop 互斥
 	private volatile boolean stopped;
-	private final IAutoKeyAgent serviceManager;
-	private final AutoKey tidAutoKey;
 
 	public void startRefreshMasterTable(String masterName, String databaseName, String tableName) {
 		lock();
@@ -100,19 +105,13 @@ public class Dbh2AgentManager extends ReentrantLock {
 		return dbh2Config;
 	}
 
-	public IAutoKeyAgent getServiceManager() {
-		return serviceManager;
+	public Dbh2AgentManager(@Nullable Config config) throws Exception {
+		this(config, -1);
 	}
 
-	public Dbh2AgentManager(IAutoKeyAgent serviceManager, @Nullable Config config) throws Exception {
-		this(serviceManager, config, -1);
-	}
-
-	public Dbh2AgentManager(IAutoKeyAgent serviceManager, @Nullable Config config, int serverId) throws Exception {
+	public Dbh2AgentManager(@Nullable Config config, int serverId) throws Exception {
 		if (null == config)
 			config = Config.load();
-		this.serviceManager = serviceManager;
-		this.tidAutoKey = serviceManager.getAutoKey("Dbh2.AutoKey." + config.getName());
 
 		config.parseCustomize(dbh2Config);
 		if (serverId != -1) // 为了测试能指定一个不一样的serverId用来连续运行测试。
@@ -132,8 +131,17 @@ public class Dbh2AgentManager extends ReentrantLock {
 		proxyAgent = new ProxyAgent(dbh2Config.getRpcTimeout());
 	}
 
+	long nextTransactionId(String masterName) {
+		// 独立 CommitServer 不开业务库，第一次提交时才获得 Master 地址。
+		openMasterAgent(masterName);
+		return nextTransactionId();
+	}
+
 	public long nextTransactionId() {
-		return tidAutoKey.next();
+		var connection = master;
+		if (connection == null || stopped)
+			throw new IllegalStateException("Dbh2 Master is not open");
+		return connection.tids().next();
 	}
 
 	public KVNotNull<String, Integer> commitServiceAcceptor() {
@@ -157,6 +165,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 	}
 
 	public void commit(BPrepareBatches.Data batches) {
+		if (batches.getDatas().isEmpty())
+			return;
 		if (config.isDbh2LocalCommit()) {
 			var query = commitServiceAcceptor();
 			//noinspection DataFlowIssue
@@ -206,9 +216,10 @@ public class Dbh2AgentManager extends ReentrantLock {
 				if (null != reclaim)
 					reclaim.cancel(false);
 				idleReclaimTask = null;
-				for (var ma : masterAgent.values()) {
+				var connection = master;
+				if (connection != null) {
 					try {
-						ma.stop();
+						connection.agent().stop();
 					} catch (Exception e) {
 						if (null == first)
 							first = e;
@@ -243,7 +254,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 					}
 				}
 			} finally {
-				masterAgent.clear();
+				master = null;
 				agents.clear();
 				agentActiveTimes.clear();
 				buckets.clear();
@@ -258,22 +269,20 @@ public class Dbh2AgentManager extends ReentrantLock {
 	}
 
 	public MasterAgent openMasterAgent(String masterName) {
-		var m = masterAgent.get(masterName);
-		if (null != m)
-			return m;
-		// 锁外建连避免持锁阻塞，构造前后各检查一次 stopped 防止 stop 后泄漏新连接
-		lock();
-		try {
-			if (stopped)
-				throw new IllegalStateException("Dbh2AgentManager stopped.");
-		} finally {
-			unlock();
-		}
+		if (stopped)
+			throw new IllegalStateException("Dbh2AgentManager stopped.");
+		var connection = master;
+		if (connection != null)
+			return connection.requireAgent(masterName);
+		// 锁外建连，发布前复查 stopped 和并发建连的结果。
 		var config1 = new Config();
 		var serviceConf = new ServiceConf();
-		var ipPort = masterName.split("_");
+		int separator = masterName.lastIndexOf('_');
+		if (separator <= 0)
+			throw new IllegalArgumentException("Invalid Dbh2 Master: " + masterName);
 		config1.getServiceConfMap().put(MasterAgent.eServiceName, serviceConf);
-		serviceConf.tryGetOrAddConnector(ipPort[0], Integer.parseInt(ipPort[1]), true, null);
+		serviceConf.tryGetOrAddConnector(masterName.substring(0, separator),
+				Integer.parseInt(masterName.substring(separator + 1)), true, null);
 		var newAgent = new MasterAgent(config1);
 		newAgent.startAndWaitConnectionReady();
 		lock();
@@ -282,11 +291,12 @@ public class Dbh2AgentManager extends ReentrantLock {
 				newAgent.stop();
 				throw new IllegalStateException("Dbh2AgentManager stopped.");
 			}
-			var old = masterAgent.putIfAbsent(masterName, newAgent);
-			if (null != old) {
+			connection = master;
+			if (connection != null) {
 				newAgent.stop();
-				return old;
+				return connection.requireAgent(masterName);
 			}
+			master = new MasterConnection(masterName, newAgent, newAgent.getAutoKey("Dbh2.TransactionId"));
 			return newAgent;
 		} finally {
 			unlock();

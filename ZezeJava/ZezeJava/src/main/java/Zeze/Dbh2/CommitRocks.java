@@ -225,7 +225,15 @@ public class CommitRocks {
 
 	public long prepare(String queryHost, int queryPort, BTransactionState.Data state, BPrepareBatches.Data batches,
 						byte @Nullable [] tidEncoded) {
-		var tid = manager.nextTransactionId();
+		var participants = batches.getDatas().values().iterator();
+		if (!participants.hasNext())
+			throw new IllegalArgumentException("Dbh2 prepare requires at least one bucket");
+		var masterName = participants.next().getMaster();
+		while (participants.hasNext()) {
+			if (!masterName.equals(participants.next().getMaster()))
+				throw new IllegalArgumentException("Dbh2 transaction spans multiple Masters");
+		}
+		var tid = manager.nextTransactionId(masterName);
 		var tidBytes = null != tidEncoded ? tidEncoded : new byte[8];
 		ByteBuffer.longBeHandler.set(tidBytes, 0, tid);
 		// 桶侧也按单调钟计龄。协调者墙钟回拨不得延长 prepare 决策窗口。

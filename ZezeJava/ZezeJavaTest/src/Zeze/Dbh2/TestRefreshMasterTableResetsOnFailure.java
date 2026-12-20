@@ -5,7 +5,6 @@ import org.jspecify.annotations.Nullable;
 import harness.Extra;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import Zeze.Config;
 import Zeze.Dbh2.Master.MasterAgent;
@@ -56,13 +55,6 @@ public class TestRefreshMasterTableResetsOnFailure {
 		}
 	}
 
-	@SuppressWarnings("unchecked")
-	private static ConcurrentHashMap<String, MasterAgent> getMasterAgentMap(Dbh2AgentManager manager) throws Exception {
-		Field field = Dbh2AgentManager.class.getDeclaredField("masterAgent");
-		field.setAccessible(true);
-		return (ConcurrentHashMap<String, MasterAgent>)field.get(manager);
-	}
-
 	private static @Nullable Future<?> getRefreshTask(Dbh2AgentManager manager) throws Exception {
 		Field field = Dbh2AgentManager.class.getDeclaredField("refreshMasterTableTask");
 		field.setAccessible(true);
@@ -93,11 +85,14 @@ public class TestRefreshMasterTableResetsOnFailure {
 		Zeze.Util.Task.tryInitThreadPool(); // scheduleNow任务需要任务线程池
 		// 远程提交模式配置：Dbh2AgentManager构造不创建本地Commit/CommitRocks（无磁盘副作用）。
 		var config = Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString());
-		var manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(), config, 880);
+		var stub = new ScriptedMasterAgent(1); // 首次reload失败，第二次成功
+		var manager = new Dbh2AgentManager(config, 880) {
+			@Override
+			public MasterAgent openMasterAgent(String masterName) {
+				return stub;
+			}
+		};
 		try {
-			var stub = new ScriptedMasterAgent(1); // 首次reload失败，第二次成功
-			getMasterAgentMap(manager).put("127.0.0.1_1", stub);
-
 			refresh(manager);
 			Assertions.assertEquals(1, stub.getBucketsCalls.get());
 			refresh(manager);

@@ -29,8 +29,7 @@ public class TestTransactionKeepsLastKeyOperation {
 		private final Bucket bucket;
 
 		LocalApplyManager(Path tempDir, Bucket bucket) throws Exception {
-			super(new Dbh2AgentStubSupport.NullServiceAgent(),
-					Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()));
+			super(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()));
 			this.bucket = bucket;
 		}
 

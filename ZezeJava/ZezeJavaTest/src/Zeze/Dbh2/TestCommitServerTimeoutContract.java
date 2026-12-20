@@ -123,9 +123,9 @@ public class TestCommitServerTimeoutContract {
 	}
 
 	/** 重定向路径会触发startRefreshMasterTable（真实MasterAgent网络等待），测试桩必须挡掉。 */
-	private static final class StubManager extends Dbh2AgentManager {
+	private static final class StubManager extends Dbh2AgentStubSupport.SequencedManager {
 		StubManager(Config config, int serverId) throws Exception {
-			super(Dbh2AgentStubSupport.sequencedAgent(), config, serverId);
+			super(config, serverId);
 		}
 
 		@Override
@@ -352,7 +352,7 @@ public class TestCommitServerTimeoutContract {
 					<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:1"/>
 				</zeze>
 				""");
-		var manager = new Dbh2AgentManager(Dbh2AgentStubSupport.sequencedAgent(), Config.load(xml.toString()));
+		var manager = new Dbh2AgentManager(Config.load(xml.toString()));
 		// 反射换成捕获桩：记录远程分支实际传入的Commit rpc超时。
 		var capturing = new CapturingCommitAgent();
 		Field field = Dbh2AgentManager.class.getDeclaredField("commitAgent");

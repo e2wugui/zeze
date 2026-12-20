@@ -20,7 +20,11 @@ Dbh2 是 Zeze 专有的分布式 KV 数据库，基于 RocksDB 和 Raft 共识�
 
 ### Master
 
-Master 知道所有数据库、所有表、所有桶的分布情况。提供表创建和桶信息查询功能。
+Master 维护数据库、表和桶的分布信息，提供建表、桶查询和事务 ID 分配服务。
+
+一个 Dbh2 集群使用一个 Master。所有应用和独立 CommitServer 通过 `MasterAgent` 向该 Master 申请 `Dbh2.TransactionId` 号段，本地逐个发放。新库从 1 开始，Master 在 `__master__` 的 `autokey` 表中同步持久化预留上限。重启后可能跳号。Dbh2 自身无需启动 ServiceManager。
+
+**切换到 Master 发号时使用空库。** 旧库作废。停掉应用和 Dbh2 各进程后，一并清理旧 Master、各 Manager 的桶数据和各协调器的 `CommitRocks<serverId>`。正常重启需保留这些目录，单独清空 Master 会导致事务 ID 重用。
 
 ### Dbh2Manager
 
@@ -41,6 +45,8 @@ Master 知道所有数据库、所有表、所有桶的分布情况。提供表�
 ```
 
 单实例语义：事务的 commitPoint/commitIndex 集中在该 CommitServer 的 `CommitRocks` 库中，多实例部署时事务状态分散在不同服务器上、没有统一的 redo 视角，因此本配置只支持一个 CommitServer 实例（换地址需修改配置并重启应用）。
+
+本地提交复用开库时的 Master 连接。独立 CommitServer 从首个非空提交批次取得 Master 地址并建立连接。所有客户端的 `DatabaseUrl` 应使用相同的 Master 主机名和端口，且 CommitServer 必须能直连该地址。协调器会拒绝混用多个 Master 的提交。
 
 本地提交模式（`Dbh2LocalCommit="true"`，默认）下，提交协调内嵌在应用进程中：`Application.start()` 随启动拉起 `Dbh2AgentManager`，其 Commit 服务监听 `Zeze.Dbh2.Commit` Acceptor——这个地址就是桶端悬挂事务回查（探测）端点，随事务 prepare 发布给各桶并持久化，必须真实可连。`Port="0"` 时自动分配唯一端口（适用多应用同机同配置部署，如 Simulate 多 App），实际端口在绑定后发布。
 
@@ -121,11 +127,8 @@ Java Dbh2 将一条 Raft 日志的业务数据、事务 blob/墓碑、桶元数�
     CheckpointPeriod="60000" ServerId="0"
     CheckpointMode="Table" CheckpointFlushMode="SingleThread"
     CheckpointModeTableFlushConcurrent="4"
-    ServiceManager="">
+    ServiceManager="disable">
     <DatabaseConf Name="" DatabaseType="Memory" DatabaseUrl=""/>
-    <ServiceConf Name="Zeze.Services.ServiceManager.Agent">
-        <Connector HostNameOrAddress="127.0.0.1" Port="5001"/>
-    </ServiceConf>
     <ServiceConf Name="Zeze.Dbh2.Master">
         <Acceptor Ip="127.0.0.1" Port="10999"/>
     </ServiceConf>

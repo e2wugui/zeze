@@ -92,8 +92,7 @@ public class TestWalkPageRedirectLimit {
 	public void testConsecutiveRefusedBeyondLimitThrowsWithContext(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
 		var agent = new RefusedAgent();
-		var manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString())) {
+		var manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString())) {
 			@Override
 			public Dbh2Agent openBucket(String raftString) {
 				return agent; // 陈旧表的raftConfig统一路由到恒拒桩桶

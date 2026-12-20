@@ -73,8 +73,7 @@ public class TestCreateTableRetryWhitelist {
 
 	private static Dbh2AgentManager manager(Path dir, int serverId, MasterAgent master) throws Exception {
 		Task.tryInitThreadPool();
-		return new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-				Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(dir).toString()), serverId) {
+		return new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(dir).toString()), serverId) {
 			@Override
 			public MasterAgent openDatabase(String masterName, String databaseName) {
 				return master;

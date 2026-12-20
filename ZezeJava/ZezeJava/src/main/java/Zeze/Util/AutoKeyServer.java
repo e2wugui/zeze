@@ -10,6 +10,7 @@ import Zeze.Transaction.TransactionLevel;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rocksdb.RocksDBException;
+import org.rocksdb.WriteOptions;
 
 /**
  * 将持久化号段分配嵌入已有网络服务。在监听前调用 {@code new AutoKeyServer(db).register(service)}。
@@ -20,6 +21,7 @@ public final class AutoKeyServer {
 	public static final int MAX_UNIQUE_NAMES = 1024;
 
 	private final RocksDatabase.Table table;
+	private final WriteOptions writeOptions;
 	private final ConcurrentHashMap<String, Counter> counters = new ConcurrentHashMap<>();
 	private volatile long lastRejectLogMs;
 
@@ -28,7 +30,13 @@ public final class AutoKeyServer {
 	}
 
 	public AutoKeyServer(RocksDatabase.Table table) {
+		this(table, RocksDatabase.getDefaultWriteOptions());
+	}
+
+	/** 写选项由宿主持有，生命周期须覆盖所有号段分配。 */
+	public AutoKeyServer(RocksDatabase.Table table, WriteOptions writeOptions) {
 		this.table = table;
+		this.writeOptions = writeOptions;
 	}
 
 	public void register(Service service) {
@@ -61,7 +69,7 @@ public final class AutoKeyServer {
 				var nextMax = max + count * 10L;
 				var bb = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(nextMax));
 				bb.WriteLong(nextMax);
-				table.put(key, bb.Bytes);
+				table.put(writeOptions, key, bb.Bytes);
 				max = nextMax;
 			}
 			current = start + count;

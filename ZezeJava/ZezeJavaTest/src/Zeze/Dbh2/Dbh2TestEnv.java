@@ -8,14 +8,12 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import Zeze.Application;
 import Zeze.Config;
 import Zeze.Dbh2.Database;
 import Zeze.Dbh2.Dbh2AgentManager;
 import Zeze.Dbh2.Dbh2Manager;
 import Zeze.Raft.LogSequence;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.ServiceManager.AbstractAgent;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Database.AbstractKVTable;
 import Zeze.Util.Task;
@@ -39,8 +37,6 @@ public final class Dbh2TestEnv {
 	public @Nullable Database database;
 	public final ArrayList<AbstractKVTable> tables = new ArrayList<>();
 	public final ByteBuffer value = ByteBuffer.Wrap(new byte[]{1, 2, 3, 4});
-
-	private @Nullable AbstractAgent serviceManager;
 	private @Nullable String priorBucketPortId;
 	private boolean bucketPortIdTouched;
 	private @Nullable String priorCommitRocksHome;
@@ -70,10 +66,6 @@ public final class Dbh2TestEnv {
 		priorCommitRocksHome = System.getProperty(COMMIT_ROCKS_HOME_PROPERTY);
 		System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, requireNonNull(tempHome).resolve("CommitRocks").toString());
 		master = new Zeze.Dbh2.Master.Main(tempHome.resolve("master").toString(), "zeze.xml");
-		serviceManager = Application.createServiceManager(Config.load(), "Dbh2ServiceManager");
-		assert serviceManager != null;
-		serviceManager.start();
-		serviceManager.waitReady();
 
 		// 进程内Commit服务端口与部署集/环境CommitServer(7788)解耦：zeze.test.database=Dbh2时
 		// TestEnvLauncherListener常驻一个CommitServer在7788，本env的本地提交绑定独立端口才不冲突
@@ -87,7 +79,7 @@ public final class Dbh2TestEnv {
 				return false;
 			});
 		}
-		dbh2AgentManager = new Dbh2AgentManager(serviceManager, envConfig, 100);
+		dbh2AgentManager = new Dbh2AgentManager(envConfig, 100);
 		try {
 			master.start();
 			for (int i = 0; i < 3; ++i)
@@ -124,7 +116,6 @@ public final class Dbh2TestEnv {
 				database.close();
 			if (dbh2AgentManager != null)
 				dbh2AgentManager.stop();
-			// serviceManager 保持拆分前行为：不停止（拆分前两个用例的 finally 均不停它）。
 		} finally {
 			// 还原 JVM 全局状态：bucket 起始端口属性恢复为启动前的值（启动前没有则清除）。
 			if (bucketPortIdTouched) {
@@ -148,7 +139,6 @@ public final class Dbh2TestEnv {
 			master = null;
 			dbh2AgentManager = null;
 			database = null;
-			serviceManager = null;
 			// stop全部完成后句柄已释放，尽力删除临时home；失败（Windows句柄延迟）时残留在系统临时目录，不影响cwd。
 			if (tempHome != null) {
 				LogSequence.deleteDirectory(tempHome.toFile());

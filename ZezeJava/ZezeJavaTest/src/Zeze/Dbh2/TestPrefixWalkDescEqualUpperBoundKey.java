@@ -129,8 +129,7 @@ public class TestPrefixWalkDescEqualUpperBoundKey {
 		var agent = new Dbh2Agent(RAFT);
 		Dbh2AgentManager manager = null;
 		try {
-			manager = new Dbh2AgentManager(new Dbh2AgentStubSupport.NullServiceAgent(),
-					Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()), 831);
+			manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()), 831);
 
 			setBucketMeta(agent, db, table, Binary.Empty, Binary.Empty);
 			put(agent, db, table, List.of(

@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
-import Zeze.Application;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
 import Zeze.Dbh2.Dbh2Agent;
@@ -122,13 +121,9 @@ public class TestDbh2MultiBucketWalk {
 		var nodesB = startBucket(database, RAFT_B, tempDir);
 		var agentA = new Dbh2Agent(RAFT_A);
 		var agentB = new Dbh2Agent(RAFT_B);
-		var serviceManager = Application.createServiceManager(Zeze.Config.load(), "Dbh2ServiceManager");
-		assert serviceManager != null;
-		serviceManager.start();
-		serviceManager.waitReady();
 		// CommitRocks home 重定向到临时目录（默认会落在cwd下CommitRocks{serverId}）。
 		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocks").toString());
-		var manager = new Dbh2AgentManager(serviceManager, null, 103);
+		var manager = new Dbh2AgentManager(null, 103);
 		try {
 			var db = "database";
 			var table = "table1";
