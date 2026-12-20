@@ -89,7 +89,7 @@ public class TestProducerPlainSendRejectsEnvTransaction {
 
 	@AfterEach
 	public void tearDown() throws Exception {
-		producer.stop(); // stop 自带 tSent 反注册（成对收口）
+		producer.stop();
 		app.stop();
 	}
 

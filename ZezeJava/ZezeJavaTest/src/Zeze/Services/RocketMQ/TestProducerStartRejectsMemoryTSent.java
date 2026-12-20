@@ -162,6 +162,8 @@ public class TestProducerStartRejectsMemoryTSent {
 				return 0L;
 			}, "TestProducerStartRejectsMemoryTSent.walkAnchor").call();
 			assertEquals(0L, rc, "预插 tSent 行必须成功");
+			// 生产者先停，已提交的行仍须能通过应用的 checkpoint 落库。
+			producer.stop();
 			requireNonNull(app.getCheckpoint()).runOnce(); // 提交记录 flush 到 storage（walk 的数据面）
 			var keys = new ArrayList<String>();
 			var visited = new ArrayList<String>();

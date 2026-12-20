@@ -33,7 +33,7 @@ import org.jspecify.annotations.Nullable;
  * RocketMQ 事务消息生产者：将本地 Zeze 过程与半消息 COMMIT/ROLLBACK 绑定，并维护事务回查表 tSent。
  * 契约：同一 producerGroup 全集群单活实例部署（避免回查路由到无本地 tSent 行的实例）；
  * tSent 须落在持久数据库（{@link #start()} 拒绝 Memory 库），并定期清理过期行；
- * 构造期向 Application 注册 tSent，{@link #stop()} 排空回查线程池后反注册。
+ * 构造期向 Application 注册 tSent，应用启动后由 Application 在最终 checkpoint 后关表。
  */
 public class Producer extends AbstractProducer implements TransactionListener {
 	private static final Logger logger = LogManager.getLogger(Producer.class);
@@ -115,7 +115,8 @@ public class Producer extends AbstractProducer implements TransactionListener {
 	}
 
 	/**
-	 * 幂等停止生产者：取消清理任务、排空回查线程池、关闭客户端、反注册 tSent 并递减活实例计数。
+	 * 幂等停止生产者，取消清理任务、排空回查线程池、关闭客户端并递减活实例计数。
+	 * 应用尚未启动时立即反注册 tSent，已打开的表保留到应用停机。
 	 * 若在同一 Application 上重建 Producer，须在 {@link Application#start()} 前构造。
 	 */
 	public void stop() {
@@ -136,7 +137,10 @@ public class Producer extends AbstractProducer implements TransactionListener {
 		producer.shutdown();
 		// 无论反注册是否异常都继续递减活实例计数
 		try {
-			UnRegisterZezeTables(zeze);
+			// 最终 checkpoint 和在飞 flush 仍可能访问 tSent，只在应用启动前或停机后撤销注册。
+			var state = zeze.getStartState();
+			if (state == Application.StartState.eUninitialized || state == Application.StartState.eStopped)
+				UnRegisterZezeTables(zeze);
 		} catch (Throwable t) {
 			logger.error("RocketMQ.Producer stop UnRegisterZezeTables fail. producerGroup={}", producer.getProducerGroup(), t);
 		}
