@@ -162,7 +162,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 	}
 
 	@Override
-	public void applyDelta(IByteBuffer bb) {
+	protected void applyDeltaImpl(IByteBuffer bb) {
 		map = MapDelta.applyBeans(bb, map, meta, this, rootInfo);
 	}
 

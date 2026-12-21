@@ -108,7 +108,7 @@ public final class CollOne<V extends Bean> extends Collection {
 	}
 
 	@Override
-	public void applyDelta(IByteBuffer bb) {
+	protected void applyDeltaImpl(IByteBuffer bb) {
 		int tag = bb.ReadByte();
 		switch (tag) {
 		case 0:

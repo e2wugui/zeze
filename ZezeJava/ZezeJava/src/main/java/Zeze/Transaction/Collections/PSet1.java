@@ -119,7 +119,7 @@ public class PSet1<V> extends PSet<V> {
 	}
 
 	@Override
-	public void applyDelta(IByteBuffer bb) {
+	protected void applyDeltaImpl(IByteBuffer bb) {
 		var codec = meta.valueCodec;
 		var tmp = set;
 		int field = 0;

@@ -114,7 +114,7 @@ public class PMap1<K, V> extends PMap<K, V> {
 	}
 
 	@Override
-	public void applyDelta(IByteBuffer bb) {
+	protected void applyDeltaImpl(IByteBuffer bb) {
 		map = MapDelta.applyValues(bb, map, meta, meta.valueCodec);
 	}
 

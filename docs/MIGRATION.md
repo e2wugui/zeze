@@ -170,7 +170,9 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 
 动态 JSON 默认先写 `typeId`，再写 `bean` 或 `data`，仍可读取内容在前的旧 JSON。按原始文本比较或签名的调用方需注意输出顺序变化。工厂无法识别的非零编号会抛出 `IllegalStateException`，请先更新对应的类型映射。重复的编号或内容字段会抛出 `IllegalArgumentException`。
 
-手写 `Bean` 子类若参与增量回放，需覆写 `applyDeltaField(int varId, int tag, IByteBuffer bb)`（未知字段交由 `super.applyDeltaField` 返回 `false`，由 `Bean.applyDelta` 自动跳过）。
+`Bean.applyDelta` 的两个公开入口均为 `final`，仅允许回放到非受管对象。对受管对象直接回放会在读取增量前抛出 `IllegalStateException`。如需在副本上回放，先在可读事务中调用 `copy()`。
+
+手写普通 `Bean` 子类覆写 `applyDeltaField(int varId, int tag, IByteBuffer bb)`（未知字段交由 `super.applyDeltaField` 返回 `false`，由 `Bean.applyDelta` 自动跳过）。使用专用增量格式的子类需将原有的 `applyDelta(IByteBuffer bb)` 覆写迁移到 `protected void applyDeltaImpl(IByteBuffer bb)` 并重新编译。
 已删除 `Log.isFramedDelta()` 和 `Bean.applyFramedDelta()`。手写 Bean 和 BeanKey 按 BEAN 写出的完整值必须遵守标准 Tag、继承分隔符和结束符规则，确保已知解码和通用跳过消费相同范围。动态完整值使用 DYNAMIC。
 未知业务字段可跳过，未知操作、非法结构和缺失目标会中断回放。失败时副本可能已部分修改，应丢弃并重新同步。
 `DynamicBean` 的编辑增量携带目标 `expectedSpecialTypeId`，状态分歧时抛出 `IllegalStateException`。

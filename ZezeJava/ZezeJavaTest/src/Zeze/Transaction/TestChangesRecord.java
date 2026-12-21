@@ -105,6 +105,26 @@ public class TestChangesRecord {
 	}
 
 	@Test
+	public void directDeltaRejectsManagedTargetsBeforeReading() {
+		var value = new BValue();
+		var targets = new Bean[]{value, value.getList9(), value.getMap11(), value.getSet10(), value.getDynamic14()};
+		Map2TestSupport.attach(value);
+		for (var target : targets) {
+			assertTrue(target.isManaged());
+			var input = ByteBuffer.Allocate();
+			if (target == value)
+				rootLog(7).encode(input);
+			else
+				input.WriteByte(0); // 合法的空增量也必须经过受管检查。
+			int start = input.getReadIndex();
+			assertThrows(IllegalStateException.class, () -> target.applyDelta(input));
+			assertEquals(start, input.getReadIndex());
+			assertThrows(IllegalStateException.class, () -> target.applyDelta(0x10 | ByteBuffer.BEAN, input));
+			assertEquals(start, input.getReadIndex());
+		}
+	}
+
+	@Test
 	public void staleRootsDoNotReplaceTheCurrentPutOrEdit() throws Exception {
 		var app = Map2TestSupport.newApp("changesRecordRoots");
 		try {

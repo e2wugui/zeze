@@ -235,10 +235,17 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	}
 
 	/**
-	 * 从增量字节流原地复现字段变更；遇到未知字段按 wire tag 跳过。
+	 * 仅对非受管 Bean 从增量字节流原地复现字段变更；遇到未知字段按 wire tag 跳过。
 	 * 失败时目标对象可能处于部分修改状态，调用方不应继续复用该对象。
 	 */
-	public void applyDelta(IByteBuffer bb) {
+	public final void applyDelta(IByteBuffer bb) {
+		if (isManaged())
+			throw new IllegalStateException("cannot apply delta to a managed bean: " + getClass().getName());
+		applyDeltaImpl(bb);
+	}
+
+	/** 在非受管目标上读取增量。普通 Bean 只需覆写 applyDeltaField，专用增量格式覆写此方法。 */
+	protected void applyDeltaImpl(IByteBuffer bb) {
 		int varId = 0;
 		for (int tag; (tag = bb.ReadByte()) != 0; ) {
 			int delta = bb.ReadTagSize(tag);

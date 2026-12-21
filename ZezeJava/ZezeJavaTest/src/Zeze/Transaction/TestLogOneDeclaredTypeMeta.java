@@ -96,7 +96,6 @@ public class TestLogOneDeclaredTypeMeta {
 		log.encode(bb);
 
 		var follower = new CollOne<>(new BeanBase(), BeanBase::new);
-		follower.initRootInfo(newRootInfo(), new BeanBase());
 		follower.applyDelta(bb);
 		Assertions.assertTrue(bb.isEmpty());
 		Assertions.assertEquals(42, follower.getValue().x);
@@ -122,7 +121,6 @@ public class TestLogOneDeclaredTypeMeta {
 		var followerSub = new BeanSub();
 		followerSub.x = 10;
 		var follower = new CollOne<>((BeanBase)followerSub, BeanBase::new);
-		follower.initRootInfo(newRootInfo(), new BeanBase());
 		follower.applyDelta(bb);
 		Assertions.assertTrue(bb.isEmpty());
 		Assertions.assertSame(followerSub, follower.getValue(),

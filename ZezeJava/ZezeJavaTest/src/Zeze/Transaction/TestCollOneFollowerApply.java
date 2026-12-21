@@ -8,12 +8,15 @@ import harness.Fast;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestCollOneFollowerApply {
 	@Test
-	public void testApplyDeltaInitRootInfo() {
+	public void testAttachAfterDetachedReplacement() {
 		var record = new Record(null) {
 			@Override
 			public Table getTable() {
@@ -42,8 +45,6 @@ public class TestCollOneFollowerApply {
 		var parent = new BLoad();
 		var collOne = new CollOne<>(new BLoad(), BLoad::new);
 		var rootInfo = new Record.RootInfo(record, new TableKey(1, "TestCollOneFollowerApply"));
-		collOne.initRootInfo(rootInfo, parent);
-		assertTrue(collOne.isManaged());
 
 		var newValue = new BLoad();
 		newValue.setOnline(77);
@@ -53,7 +54,17 @@ public class TestCollOneFollowerApply {
 		collOne.applyDelta(bb);
 
 		assertTrue(bb.isEmpty());
-		assertTrue(collOne.getValue().isManaged());
+		assertFalse(collOne.getValue().isManaged());
+		collOne.initRootInfo(rootInfo, parent);
+		var installed = collOne.getValue();
+		assertTrue(installed.isManaged());
+		assertSame(collOne, installed.parent());
+
+		var replacement = ByteBuffer.Allocate();
+		log.encode(replacement);
+		assertThrows(IllegalStateException.class, () -> collOne.applyDelta(replacement));
+		assertEquals(0, replacement.getReadIndex());
+		assertSame(installed, collOne.getValue());
 		assertEquals(77, collOne.getValue().getOnline());
 	}
 }

@@ -161,10 +161,8 @@ public class TestStaleBeanChangedFilter {
 		var log = (LogOne<BValue>)collOne.createLogBean(null);
 		assertTrue(log.addChild(collOne, newBeanLog(staleInner, 9)));
 
-		var followerParent = new BValue();
 		var followerInner = new BValue();
 		var followerCollOne = new CollOne<>(followerInner, BValue::new);
-		followerCollOne.initRootInfo(new Record.RootInfo(newStubRecord(), new TableKey(1, "StaleBeanCollOneFollower")), followerParent);
 		followerCollOne.applyDelta(encodeThenWrap(log));
 		assertSame(followerInner, followerCollOne.getValue(), "陈旧增量不得替换follower当前bean");
 		assertEquals(0, followerInner.getLong2(), "follower当前内部bean不得被陈旧字段日志污染");

@@ -129,7 +129,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	}
 
 	@Override
-	public void applyDelta(IByteBuffer bb) {
+	protected void applyDeltaImpl(IByteBuffer bb) {
 		map = (org.pcollections.PSortedMap<K, V>)MapDelta.applyValues(bb, map, meta, meta.valueCodec);
 	}
 

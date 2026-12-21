@@ -232,7 +232,7 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 	}
 
 	@Override
-	public void applyDelta(IByteBuffer bb) {
+	protected void applyDeltaImpl(IByteBuffer bb) {
 		int tag = bb.ReadByte();
 		switch (tag) {
 		case 0:
