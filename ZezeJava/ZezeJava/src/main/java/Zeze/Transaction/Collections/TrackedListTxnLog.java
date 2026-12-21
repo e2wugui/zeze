@@ -5,6 +5,13 @@ import java.util.Collection;
 
 /** 持有有序结构增量的 List 事务状态，由 List1 与 List2 共用。 */
 class TrackedListTxnLog<V> extends ListTxnLog<V> {
+	// 单次写入通常仅产生一条操作，批量写入按需预扩容。
+	protected final ArrayList<ListOp<V>> operations = new ArrayList<>(1);
+
+	TrackedListTxnLog(PList<V> source, org.pcollections.PVector<V> value) {
+		super(source, value);
+	}
+
 	@Override
 	public TrackedListTxnLog<V> beginSavepoint() {
 		return new TrackedListTxnLog<>(source, getValue());
@@ -13,13 +20,6 @@ class TrackedListTxnLog<V> extends ListTxnLog<V> {
 	@Override
 	public final boolean hasDelta() {
 		return true;
-	}
-
-	// 单次写入通常仅产生一条操作，批量写入按需预扩容。
-	protected final ArrayList<ListOp<V>> operations = new ArrayList<>(1);
-
-	TrackedListTxnLog(PList<V> source, org.pcollections.PVector<V> value) {
-		super(source, value);
 	}
 
 	public ArrayList<ListOp<V>> getOperations() {

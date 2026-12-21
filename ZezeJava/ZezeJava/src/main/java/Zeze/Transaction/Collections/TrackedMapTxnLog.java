@@ -7,6 +7,14 @@ import org.jspecify.annotations.Nullable;
 
 /** Map 事务结构增量：共享增删、保存点与合并规则，普通值按 equals、Bean 按对象身份判断变化。 */
 public class TrackedMapTxnLog<K, V> extends MapTxnLog<K, V> {
+
+	/** 结构增量：value 非 null 为替换项，null 为删除标记，单槽位天然保持互斥。 */
+	private @Nullable HashMap<K, @Nullable V> modified;
+
+	protected TrackedMapTxnLog(PMap<K, V> source, org.pcollections.PMap<K, V> value) {
+		super(source, value);
+	}
+
 	@Override
 	public TrackedMapTxnLog<K, V> beginSavepoint() {
 		return new TrackedMapTxnLog<>(source, getValue());
@@ -15,13 +23,6 @@ public class TrackedMapTxnLog<K, V> extends MapTxnLog<K, V> {
 	@Override
 	public final boolean hasDelta() {
 		return true;
-	}
-
-	/** 结构增量：value 非 null 为替换项，null 为删除标记，单槽位天然保持互斥。 */
-	private @Nullable HashMap<K, @Nullable V> modified;
-
-	protected TrackedMapTxnLog(PMap<K, V> source, org.pcollections.PMap<K, V> value) {
-		super(source, value);
 	}
 
 	public @Nullable HashMap<K, @Nullable V> getModified() {

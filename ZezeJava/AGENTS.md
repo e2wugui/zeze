@@ -2,7 +2,7 @@
 
 - 不要自动更新 `BENCHMARK.md`；基准跑法与结论以它为准。
 - 测试使用 JDK 21。在 ZezeJava 目录运行 [测试任务](ZezeJavaTest/TESTING.md)。
-  - `gradlew.bat :ZezeJavaTest:test` 运行日常自包含测试。
+  - 日常修改默认只运行 `gradlew.bat :ZezeJavaTest:test`，以缩短验证时间。
   - `gradlew.bat :ZezeJavaTest:regressionTest` 单独运行 Fast 回归。
   - `gradlew.bat :ZezeJavaTest:allFastTest` 在同一 JVM 内运行完整 Fast，也是 `check` 和 `build` 的测试覆盖。
   - `gradlew.bat :ZezeJavaTest:integrationTest` 串行运行集成功能测试，包含 `@Extra`，按需启动进程内服务。
