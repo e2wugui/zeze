@@ -13,12 +13,12 @@ import org.jspecify.annotations.Nullable;
 import org.pcollections.PMap;
 
 /** 四种 Map 共用线格式。始终在原持久化映射上增删，保留有序映射的比较器和等价键语义。 */
-final class MapDelta {
+final class MapDeltaCodec {
 	private static final int REMOVED = 1;
 	private static final int REPLACED = 2;
 	private static final int CHANGED = 3; // 仅 Map2 和 SortedMap2
 
-	private MapDelta() {
+	private MapDeltaCodec() {
 	}
 
 	static <K, V> void encodeValues(ByteBuffer bb, Meta2<K, V> meta, CodecFuncs<V> codec,

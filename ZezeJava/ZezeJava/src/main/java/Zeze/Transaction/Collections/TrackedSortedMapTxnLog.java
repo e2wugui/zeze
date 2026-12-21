@@ -1,46 +1,15 @@
 package Zeze.Transaction.Collections;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.Map;
 import java.util.TreeMap;
 
-import Zeze.Transaction.Bean;
+import org.jspecify.annotations.Nullable;
 
-/** 有序 Map 事务结构增量：记账使用源 Map 的比较器，值变化语义由具体家族提供。 */
-public abstract class LogSortedMapDelta<K extends Comparable<K>, V> extends LogSortedMap<K, V> {
-	/** SortedMap1 的值按 equals 判断变化；不持有编解码元数据。 */
-	static final class Map1<K extends Comparable<K>, V> extends LogSortedMapDelta<K, V> {
-		Map1(PSortedMap<K, V> source, org.pcollections.PSortedMap<K, V> value) {
-			super(source, value);
-		}
-
-		@Override
-		protected boolean isValueChanged(@Nullable V oldValue, V newValue) {
-			return !java.util.Objects.equals(oldValue, newValue);
-		}
-
-		@Override
-		public Map1<K, V> beginSavepoint() {
-			return new Map1<>(source, getValue());
-		}
-	}
-
-	/** SortedMap2 的 Bean 值按对象身份判断变化；不持有编解码元数据。 */
-	static final class Map2<K extends Comparable<K>, V extends Bean> extends LogSortedMapDelta<K, V> {
-		Map2(PSortedMap<K, V> source, org.pcollections.PSortedMap<K, V> value) {
-			super(source, value);
-		}
-
-		@Override
-		protected boolean isValueChanged(@Nullable V oldValue, V newValue) {
-			return oldValue != newValue;
-		}
-
-		@Override
-		public Map2<K, V> beginSavepoint() {
-			return new Map2<>(source, getValue());
-		}
+/** 有序 Map 事务结构增量：记账使用源 Map 的比较器，普通值按 equals、Bean 按对象身份判断变化。 */
+public class TrackedSortedMapTxnLog<K extends Comparable<K>, V> extends SortedMapTxnLog<K, V> {
+	@Override
+	public TrackedSortedMapTxnLog<K, V> beginSavepoint() {
+		return new TrackedSortedMapTxnLog<>(source, getValue());
 	}
 
 	@Override
@@ -51,7 +20,7 @@ public abstract class LogSortedMapDelta<K extends Comparable<K>, V> extends LogS
 	/** 结构增量：value 非 null 为替换项，null 为删除标记；沿用源 Map 比较器折叠等价键。 */
 	private @Nullable Map<K, @Nullable V> modified;
 
-	protected LogSortedMapDelta(PSortedMap<K, V> source, org.pcollections.PSortedMap<K, V> value) {
+	protected TrackedSortedMapTxnLog(PSortedMap<K, V> source, org.pcollections.PSortedMap<K, V> value) {
 		super(source, value);
 	}
 
@@ -109,17 +78,19 @@ public abstract class LogSortedMapDelta<K extends Comparable<K>, V> extends LogS
 	}
 
 	@Override
-	protected void mergeFrom(LogCollection<?> child) {
+	protected void mergeFrom(CollectionTxnLog<?> child) {
 		super.mergeFrom(child);
 		//noinspection unchecked
-		var another = (LogSortedMapDelta<K, V>)child;
+		var another = (TrackedSortedMapTxnLog<K, V>)child;
 		mergeChangeNote(another);
 	}
 
-	private void mergeChangeNote(LogSortedMapDelta<K, V> another) {
+	private void mergeChangeNote(TrackedSortedMapTxnLog<K, V> another) {
 		if (another.modified != null)
 			modifiedForWrite().putAll(another.modified);
 	}
 
-	protected abstract boolean isValueChanged(@Nullable V oldValue, V newValue);
+	protected boolean isValueChanged(@Nullable V oldValue, V newValue) {
+		return !java.util.Objects.equals(oldValue, newValue);
+	}
 }

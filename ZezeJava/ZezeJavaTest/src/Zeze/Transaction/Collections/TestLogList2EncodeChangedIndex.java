@@ -116,7 +116,7 @@ public class TestLogList2EncodeChangedIndex {
 	public void testAddedBeanChangeIsCarriedByStructuralOperation() {
 		var list = new PList2<BValue>(BValue.class);
 		var added = new BValue();
-		var delta = new LogList2Delta<BValue>(list, list.getList());
+		var delta = new TrackedBeanListTxnLog<BValue>(list, list.getList());
 		delta.add(added);
 		delta.commit();
 		var log = (LogList2<BValue>)list.createLogBean(delta);
@@ -145,10 +145,10 @@ public class TestLogList2EncodeChangedIndex {
 		Assertions.assertArrayEquals(new byte[]{0}, bb.Copy());
 	}
 
-	private static LogList2Delta<BValue> nestedClear(BValue stale, BValue... subsequent) {
+	private static TrackedBeanListTxnLog<BValue> nestedClear(BValue stale, BValue... subsequent) {
 		var list = new PList2<BValue>(BValue.class);
 		Map2TestSupport.attach(list);
-		var delta = new LogList2Delta<BValue>(list, list.getList());
+		var delta = new TrackedBeanListTxnLog<BValue>(list, list.getList());
 		delta.add(stale);
 		var savepoint = new Savepoint();
 		savepoint.putLog(delta);
@@ -167,7 +167,7 @@ public class TestLogList2EncodeChangedIndex {
 		Assertions.assertTrue(added == null || added.isEmpty(),
 			"子保存点CLEAR后不得保留父保存点的新增身份");
 		Assertions.assertEquals(1, delta.getOpLogs().size());
-		Assertions.assertEquals(LogList1.OpLog.OP_CLEAR, delta.getOpLogs().getFirst().op);
+		Assertions.assertEquals(ListOp.OP_CLEAR, delta.getOpLogs().getFirst().op);
 	}
 
 	@Test
@@ -181,8 +181,8 @@ public class TestLogList2EncodeChangedIndex {
 		Assertions.assertTrue(added.contains(surviving), "CLEAR后新增身份必须保留");
 		Assertions.assertEquals(1, added.size());
 		Assertions.assertEquals(2, delta.getOpLogs().size());
-		Assertions.assertEquals(LogList1.OpLog.OP_CLEAR, delta.getOpLogs().get(0).op);
-		Assertions.assertEquals(LogList1.OpLog.OP_ADD, delta.getOpLogs().get(1).op);
+		Assertions.assertEquals(ListOp.OP_CLEAR, delta.getOpLogs().get(0).op);
+		Assertions.assertEquals(ListOp.OP_ADD, delta.getOpLogs().get(1).op);
 		Assertions.assertSame(surviving, delta.getOpLogs().get(1).value);
 	}
 }

@@ -6,10 +6,10 @@ import java.util.Collection;
 import Zeze.Collections.Persistents;
 
 /** 持久化 List 的事务状态，不承担编解码职责。 */
-public class LogList<V> extends LogCollection<PList<V>> {
+public class ListTxnLog<V> extends CollectionTxnLog<PList<V>> {
 	private org.pcollections.PVector<V> value;
 
-	protected LogList(PList<V> source, org.pcollections.PVector<V> value) {
+	protected ListTxnLog(PList<V> source, org.pcollections.PVector<V> value) {
 		super(source);
 		this.value = value;
 	}
@@ -20,8 +20,8 @@ public class LogList<V> extends LogCollection<PList<V>> {
 	}
 
 	@Override
-	public LogList<V> beginSavepoint() {
-		return new LogList<>(source, getValue());
+	public ListTxnLog<V> beginSavepoint() {
+		return new ListTxnLog<>(source, getValue());
 	}
 
 	public final org.pcollections.PVector<V> getValue() {
@@ -33,9 +33,9 @@ public class LogList<V> extends LogCollection<PList<V>> {
 	}
 
 	@Override
-	protected void mergeFrom(LogCollection<?> child) {
+	protected void mergeFrom(CollectionTxnLog<?> child) {
 		//noinspection unchecked
-		value = ((LogList<V>)child).value;
+		value = ((ListTxnLog<V>)child).value;
 	}
 
 	@Override

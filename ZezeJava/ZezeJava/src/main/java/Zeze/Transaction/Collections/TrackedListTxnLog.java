@@ -1,23 +1,13 @@
 package Zeze.Transaction.Collections;
 
 import java.util.ArrayList;
-
-import Zeze.Transaction.Collections.LogList1.OpLog;
-
 import java.util.Collection;
 
 /** 持有有序结构增量的 List 事务状态，由 List1 与 List2 共用。 */
-abstract class LogListDelta<V> extends LogList<V> {
-	/** List1 的有序结构增量。 */
-	static final class List1<V> extends LogListDelta<V> {
-		List1(PList<V> source, org.pcollections.PVector<V> value) {
-			super(source, value);
-		}
-
-		@Override
-		public List1<V> beginSavepoint() {
-			return new List1<>(source, getValue());
-		}
+class TrackedListTxnLog<V> extends ListTxnLog<V> {
+	@Override
+	public TrackedListTxnLog<V> beginSavepoint() {
+		return new TrackedListTxnLog<>(source, getValue());
 	}
 
 	@Override
@@ -26,13 +16,13 @@ abstract class LogListDelta<V> extends LogList<V> {
 	}
 
 	// 单次写入通常仅产生一条操作，批量写入按需预扩容。
-	protected final ArrayList<OpLog<V>> opLogs = new ArrayList<>(1);
+	protected final ArrayList<ListOp<V>> opLogs = new ArrayList<>(1);
 
-	LogListDelta(PList<V> source, org.pcollections.PVector<V> value) {
+	TrackedListTxnLog(PList<V> source, org.pcollections.PVector<V> value) {
 		super(source, value);
 	}
 
-	public ArrayList<OpLog<V>> getOpLogs() {
+	public ArrayList<ListOp<V>> getOpLogs() {
 		return opLogs;
 	}
 
@@ -40,7 +30,7 @@ abstract class LogListDelta<V> extends LogList<V> {
 	public boolean add(V item) {
 		int index = getValue().size();
 		super.add(item);
-		opLogs.add(new OpLog<>(OpLog.OP_ADD, index, item));
+		opLogs.add(new ListOp<>(ListOp.OP_ADD, index, item));
 		return true;
 	}
 
@@ -58,49 +48,49 @@ abstract class LogListDelta<V> extends LogList<V> {
 	}
 
 	protected void noteAppend(int index, V item) {
-		opLogs.add(new OpLog<>(OpLog.OP_ADD, index, item));
+		opLogs.add(new ListOp<>(ListOp.OP_ADD, index, item));
 	}
 
 	@Override
 	public void clear() {
 		super.clear();
 		opLogs.clear();
-		opLogs.add(new OpLog<>(OpLog.OP_CLEAR, 0, null));
+		opLogs.add(new ListOp<>(ListOp.OP_CLEAR, 0, null));
 	}
 
 	@Override
 	public void add(int index, V item) {
 		super.add(index, item);
-		opLogs.add(new OpLog<>(OpLog.OP_ADD, index, item));
+		opLogs.add(new ListOp<>(ListOp.OP_ADD, index, item));
 	}
 
 	@Override
 	public V set(int index, V item) {
 		V old = super.set(index, item);
-		opLogs.add(new OpLog<>(OpLog.OP_MODIFY, index, item));
+		opLogs.add(new ListOp<>(ListOp.OP_MODIFY, index, item));
 		return old;
 	}
 
 	@Override
 	public V remove(int index) {
 		V old = super.remove(index);
-		opLogs.add(new OpLog<>(OpLog.OP_REMOVE, index, null));
+		opLogs.add(new ListOp<>(ListOp.OP_REMOVE, index, null));
 		return old;
 	}
 
-	private void merge(LogListDelta<V> from) {
+	private void merge(TrackedListTxnLog<V> from) {
 		if (!from.opLogs.isEmpty()) {
-			if (from.opLogs.getFirst().op == OpLog.OP_CLEAR)
+			if (from.opLogs.getFirst().op == ListOp.OP_CLEAR)
 				opLogs.clear();
 			opLogs.addAll(from.opLogs);
 		}
 	}
 
 	@Override
-	protected void mergeFrom(LogCollection<?> child) {
+	protected void mergeFrom(CollectionTxnLog<?> child) {
 		super.mergeFrom(child);
 		//noinspection unchecked
-		merge((LogListDelta<V>)child);
+		merge((TrackedListTxnLog<V>)child);
 	}
 
 }

@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 import Zeze.Collections.Persistents;
 
 /**
- * 事务 Map 基类：基于 pcollections 持久化映射的 Map 视图，托管下的修改经 LogMap 记账。
+ * 事务 Map 基类：基于 pcollections 持久化映射的 Map 视图，托管下的修改经 MapTxnLog 记账。
  * 迭代采用创建时刻快照语义，不因容器后续修改抛 CME；仅迭代器 {@code remove()} 做身份 fail-fast 校验。
  */
 public abstract class PMap<K, V> extends Collection implements Map<K, V>, Iterable<Map.Entry<K, V>> {
@@ -55,7 +55,7 @@ public abstract class PMap<K, V> extends Collection implements Map<K, V>, Iterab
 			if (log == null)
 				return map;
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)log;
+			var mapLog = (MapTxnLog<K, V>)log;
 			return mapLog.getValue();
 		}
 		return map;

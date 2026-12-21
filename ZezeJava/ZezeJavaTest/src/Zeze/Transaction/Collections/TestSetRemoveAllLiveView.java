@@ -22,7 +22,7 @@ public class TestSetRemoveAllLiveView {
 		var source = new PSet1<>(meta);
 		source.addAll(Set.of(1, 2));
 		var follower = source.copy();
-		var delta = (LogSet1Delta<Integer>)source.createLog(ChangeCaptureMode.DELTA);
+		var delta = (TrackedSetTxnLog<Integer>)source.createLog(ChangeCaptureMode.DELTA);
 		var view = new AbstractCollection<Integer>() {
 			@Override
 			public Iterator<Integer> iterator() {

@@ -16,7 +16,7 @@ import org.pcollections.PVector;
  * pcollections 替代评估基准（List 篇）：pcollections(TreePVector 指尖树) vs Vavr(Vector 位图trie)
  * vs kotlinx(PersistentList/PersistentVector)。
  *
- * 模拟 Zeze 事务写模式（LogList1：每次写产生一个新版本，旧版本不驻留），场景对齐其 OpLog 路径：
+ * 模拟 Zeze 事务写模式（TrackedListTxnLog：每次写产生一个新版本，旧版本不驻留），场景对齐其 ListOp 路径：
  * <ul>
  *   <li>build：尾部逐条追加（decode/装载路径，对应 add 不断 append）；</li>
  *   <li>append：尾部追加（LogList1.add(item) → plus(item)）；</li>

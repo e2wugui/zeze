@@ -8,36 +8,34 @@ import java.util.List;
 import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.Collections.LogList1.OpLog;
 import Zeze.Transaction.Log;
 import Zeze.Util.IdentityHashSet;
 import Zeze.Util.OutInt;
 import org.jspecify.annotations.Nullable;
 
-/** PList2 的变更日志：记录 OpLog 序列与 changed（元素 Bean 的原位修改日志及最终下标）。 */
+/** PList2 的变更日志：记录 ListOp 序列与 changed（元素 Bean 的原位修改日志及最终下标）。 */
 public class LogList2<V extends Bean> extends LogBean {
 	protected final List2Meta<V> meta;
-	private @Nullable ArrayList<OpLog<V>> opLogs;
+	private @Nullable ArrayList<ListOp<V>> opLogs;
 	private @Nullable HashMap<LogBean, OutInt> changed;
 	private @Nullable IdentityHashSet<V> addSet;
 	private @Nullable IdentityHashMap<Bean, Integer> indices;
 
 	public LogList2(int varId, @Nullable Bean source, List2Meta<V> meta,
-					@Nullable ArrayList<OpLog<V>> operations, @Nullable IdentityHashSet<V> added) {
+					@Nullable ArrayList<ListOp<V>> operations, @Nullable IdentityHashSet<V> added) {
 		super(varId, source);
 		this.meta = meta;
 		opLogs = operations;
 		addSet = added;
 	}
 
-	public final ArrayList<OpLog<V>> getOpLogs() {
+	public final ArrayList<ListOp<V>> getOpLogs() {
 		var operations = opLogs;
 		return operations != null ? operations : (opLogs = new ArrayList<>());
 	}
 
-	final List<OpLog<V>> operationsForRead() {
+	final List<ListOp<V>> operationsForRead() {
 		return opLogs != null ? opLogs : Collections.emptyList();
 	}
 
@@ -52,19 +50,7 @@ public class LogList2<V extends Bean> extends LogBean {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		var operations = opLogs;
-		int last = operations == null ? 0
-				: LogList1.encodeOperations(bb, operations, meta.valueEncodeType, (out, v) -> v.encode(out));
-		var edits = changesForRead();
-		if (!edits.isEmpty()) {
-			bb.WriteTag(last, 3, IByteBuffer.MAP);
-			bb.WriteMapType(edits.size(), IByteBuffer.INTEGER, IByteBuffer.BEAN);
-			for (var e : edits.entrySet()) {
-				bb.WriteInt(e.getValue().value);
-				e.getKey().encode(bb);
-			}
-		}
-		bb.WriteByte(0);
+		ListDeltaCodec.encodeBeans(bb, operationsForRead(), meta.valueEncodeType, changesForRead());
 	}
 
 	@Override

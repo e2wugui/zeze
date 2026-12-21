@@ -8,7 +8,7 @@ import java.util.Set;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogCollection;
+import Zeze.Transaction.Collections.CollectionTxnLog;
 import Zeze.Util.LongHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -217,7 +217,7 @@ public final class Changes {
 
 	/** 事务日志只保存提交状态；消费筛选和日志树构建统一在这里完成。 */
 	void collect(TransactionLog log) {
-		if (log instanceof LogCollection<?> collection) {
+		if (log instanceof CollectionTxnLog<?> collection) {
 			var source = collection.getSourceBean();
 			if (isInterested(source)) {
 				if (collection.hasDelta())

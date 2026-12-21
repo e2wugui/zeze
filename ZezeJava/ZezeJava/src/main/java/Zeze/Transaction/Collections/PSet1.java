@@ -5,7 +5,6 @@ import java.util.Collection;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
@@ -34,7 +33,7 @@ public class PSet1<V> extends PSet<V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var setLog = (LogSet<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var setLog = (SetTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return setLog.add(item);
 		}
 		var newSet = set.plus(item);
@@ -48,7 +47,7 @@ public class PSet1<V> extends PSet<V> {
 	public boolean remove(Object item) {
 		if (isManaged()) {
 			//noinspection unchecked
-			var setLog = (LogSet<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var setLog = (SetTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return setLog.remove((V)item);
 		}
@@ -73,7 +72,7 @@ public class PSet1<V> extends PSet<V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var setLog = (LogSet<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var setLog = (SetTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return setLog.addAll(c);
 		}
 		// MapPSet.plusAll 恒创建新包装，逐项 plus 才能准确判断是否有实际变更。
@@ -92,7 +91,7 @@ public class PSet1<V> extends PSet<V> {
 			return false;
 		if (isManaged()) {
 			//noinspection unchecked
-			var setLog = (LogSet<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var setLog = (SetTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return setLog.removeAll((Collection<? extends V>)c);
 		}
@@ -112,7 +111,7 @@ public class PSet1<V> extends PSet<V> {
 			return;
 		if (isManaged()) {
 			//noinspection unchecked
-			var setLog = (LogSet<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var setLog = (SetTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			setLog.clear();
 		} else
 			set = Persistents.set();
@@ -120,26 +119,14 @@ public class PSet1<V> extends PSet<V> {
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		var codec = meta.valueCodec;
-		var tmp = set;
-		int field = 0;
-		for (int tag; (tag = bb.ReadByte()) != 0; ) {
-			field = Delta.field(field, tag);
-			if (field > 2)
-				throw new IllegalStateException("unknown set delta field " + field);
-			for (int n = Delta.listSize(bb, tag, codec.encodeType); n > 0; n--) {
-				V value = codec.decoder.apply(bb);
-				tmp = field == 1 ? tmp.plus(value) : tmp.minus(value);
-			}
-		}
-		set = tmp;
+		set = SetDeltaCodec.apply(bb, set, meta.valueCodec);
 	}
 
 	public void assign(PSet1<V> pset) {
 		var items = pset.getSet();
 		if (isManaged()) {
 			//noinspection unchecked
-			var setLog = (LogSet<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var setLog = (SetTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			setLog.clear();
 			setLog.addAll(items);
 		} else
@@ -180,8 +167,8 @@ public class PSet1<V> extends PSet<V> {
 
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
-		return mode == ChangeCaptureMode.NONE ? new LogSet<>(this, set)
-			: new LogSet1Delta<>(this, set);
+		return mode == ChangeCaptureMode.NONE ? new SetTxnLog<>(this, set)
+			: new TrackedSetTxnLog<>(this, set);
 	}
 
 	@Override
@@ -189,7 +176,7 @@ public class PSet1<V> extends PSet<V> {
 		if (finalLog == null)
 			return new LogSet1<>(variableId(), this, meta, null);
 		//noinspection unchecked
-		var delta = (LogSet1Delta<V>)finalLog;
+		var delta = (TrackedSetTxnLog<V>)finalLog;
 		return new LogSet1<>(variableId(), this, meta, delta.getModified());
 	}
 }

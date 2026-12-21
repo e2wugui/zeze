@@ -10,12 +10,7 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogSortedMap2;
-import Zeze.Transaction.Collections.LogSortedMapDelta;
-import Zeze.Transaction.Collections.Map2DeltaTestSupport;
-import Zeze.Transaction.Collections.PSortedMap1;
-import Zeze.Transaction.Collections.PSortedMap2;
+import Zeze.Transaction.Collections.*;
 import demo.Module1.BValue;
 import demo.ModuleGTable.Bean1;
 import harness.Fast;
@@ -39,7 +34,7 @@ public class TestSortedMapEquivalentKeysReplay {
 	@SuppressWarnings("unchecked")
 	public void removalWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
+		var log = (TrackedSortedMapTxnLog<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.0"), 10);
 		assertEquals(10, log.remove(new BigDecimal("1.00")));
 		log.commit();
@@ -56,7 +51,7 @@ public class TestSortedMapEquivalentKeysReplay {
 	@SuppressWarnings("unchecked")
 	public void latestReplacementWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
+		var log = (TrackedSortedMapTxnLog<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.00"), 10);
 		assertEquals(10, log.put(new BigDecimal("1.0"), 20));
 		log.commit();
@@ -76,7 +71,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
 		leader.put(new BigDecimal("1.0"), 10);
 		var follower = leader.copy();
-		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
+		var log = (TrackedSortedMapTxnLog<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		assertEquals(10, log.remove(new BigDecimal("1.00")));
 		log.put(new BigDecimal("1.000"), 20);
 		log.commit();
@@ -92,12 +87,12 @@ public class TestSortedMapEquivalentKeysReplay {
 	@SuppressWarnings("unchecked")
 	public void nestedRemovalWithEquivalentDecimalKeySurvivesReplay() {
 		var leader = new PSortedMap1<BigDecimal, Integer>(BigDecimal.class, Integer.class);
-		var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
+		var log = (TrackedSortedMapTxnLog<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 		log.put(new BigDecimal("1.0"), 10);
 		Map2TestSupport.attach(leader);
 		var savepoint = new Savepoint();
 		savepoint.putLog(log);
-		var nested = (LogSortedMapDelta<BigDecimal, Integer>)log.beginSavepoint();
+		var nested = (TrackedSortedMapTxnLog<BigDecimal, Integer>)log.beginSavepoint();
 		assertEquals(10, nested.remove(new BigDecimal("1.00")));
 		nested.endSavepoint(savepoint);
 		log.commit();
@@ -178,7 +173,7 @@ public class TestSortedMapEquivalentKeysReplay {
 			leader.put(new BigDecimal("1"), 10);
 			var follower = leader.copy();
 			@SuppressWarnings("unchecked")
-			var log = (LogSortedMapDelta<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
+			var log = (TrackedSortedMapTxnLog<BigDecimal, Integer>)leader.createLog(ChangeCaptureMode.DELTA);
 			if (priorReplacement)
 				log.put(new BigDecimal("1.000"), 20);
 			var input = new LinkedHashMap<BigDecimal, Integer>();
@@ -212,7 +207,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		assertSame(String.CASE_INSENSITIVE_ORDER, valueCopy.comparator());
 		assertEquals(1, valueCopy.get("ALPHA"));
 		@SuppressWarnings("unchecked")
-		var log = (LogSortedMapDelta<String, Integer>)values.createLog(ChangeCaptureMode.DELTA);
+		var log = (TrackedSortedMapTxnLog<String, Integer>)values.createLog(ChangeCaptureMode.DELTA);
 		log.clear();
 		assertSame(String.CASE_INSENSITIVE_ORDER, log.getValue().comparator());
 		log.put("Beta", 2);
@@ -253,7 +248,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		assertEquals(1, beans.size());
 	}
 
-	private static ByteBuffer encode(Zeze.Transaction.Collections.LogCollection<?> state) {
+	private static ByteBuffer encode(CollectionTxnLog<?> state) {
 		return encode(state.getSourceBean().createLogBean(state));
 	}
 

@@ -51,8 +51,8 @@ public class TestListAppendLiveView {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static <V> LogList<V> appendLiveView(PList<V> source) {
-		var delta = (LogList<V>)source.createLog(ChangeCaptureMode.DELTA);
+	private static <V> ListTxnLog<V> appendLiveView(PList<V> source) {
+		var delta = (ListTxnLog<V>)source.createLog(ChangeCaptureMode.DELTA);
 		var view = new AbstractCollection<V>() {
 			@Override
 			public Iterator<V> iterator() {

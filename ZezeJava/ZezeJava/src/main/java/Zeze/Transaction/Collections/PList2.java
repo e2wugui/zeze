@@ -9,7 +9,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.Record;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
@@ -50,7 +49,7 @@ public class PList2<V extends Bean> extends PList<V> {
 		if (isManaged()) {
 			// 先校验写权限，避免失败时把输入留在受管状态。
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			item.initRootInfoWithRedo(rootInfo, this);
 			return listLog.add(item);
 		}
@@ -62,7 +61,7 @@ public class PList2<V extends Bean> extends PList<V> {
 	public boolean remove(Object item) {
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return listLog.remove((V)item);
 		}
@@ -79,7 +78,7 @@ public class PList2<V extends Bean> extends PList<V> {
 			return;
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			listLog.clear();
 		} else
 			list = Persistents.vector();
@@ -97,7 +96,7 @@ public class PList2<V extends Bean> extends PList<V> {
 			if (index < 0 || index >= cur.size())
 				throw new IndexOutOfBoundsException("index: " + index + ", size: " + cur.size());
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			item.initRootInfoWithRedo(rootInfo, this);
 			return listLog.set(index, item);
 		}
@@ -118,7 +117,7 @@ public class PList2<V extends Bean> extends PList<V> {
 			if (index < 0 || index > cur.size())
 				throw new IndexOutOfBoundsException("index: " + index + ", size: " + cur.size());
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			item.initRootInfoWithRedo(rootInfo, this);
 			listLog.add(index, item);
 		} else
@@ -129,7 +128,7 @@ public class PList2<V extends Bean> extends PList<V> {
 	public V remove(int index) {
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return listLog.remove(index);
 		}
 		V old = list.get(index);
@@ -154,7 +153,7 @@ public class PList2<V extends Bean> extends PList<V> {
 				// 已受管项在挂接阶段由 initRootInfoWithRedo 拒绝并中止事务。
 			}
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			for (V v : items)
 				v.initRootInfoWithRedo(rootInfo, this);
 			return listLog.addAll(items);
@@ -174,7 +173,7 @@ public class PList2<V extends Bean> extends PList<V> {
 			return false;
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return listLog.removeAll((Collection<? extends V>)c);
 		}
@@ -207,7 +206,7 @@ public class PList2<V extends Bean> extends PList<V> {
 				tmpList.add(newV);
 			}
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			int i = 0;
 			for (V v : origin) {
 				V newV = tmpList.get(i++);
@@ -236,7 +235,7 @@ public class PList2<V extends Bean> extends PList<V> {
 		tmpList.sort(c);
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			listLog.clear();
 			listLog.addAll(tmpList);
 		} else
@@ -245,7 +244,7 @@ public class PList2<V extends Bean> extends PList<V> {
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		applyListDelta(bb, meta.valueEncodeType);
+		list = ListDeltaCodec.apply(bb, this, meta.valueEncodeType);
 	}
 
 	@Override
@@ -258,9 +257,7 @@ public class PList2<V extends Bean> extends PList<V> {
 
 	@Override
 	protected void applyChanged(PVector<V> items, int tag, IByteBuffer bb) {
-		// 原位修改使用结构操作结束后的最终下标。
-		for (int n = Delta.mapSize(bb, tag, IByteBuffer.INTEGER, IByteBuffer.BEAN); n > 0; n--)
-			items.get(readIndex(bb)).applyDelta(bb);
+		ListDeltaCodec.applyChanged(items, tag, bb);
 	}
 
 	@Override
@@ -344,8 +341,8 @@ public class PList2<V extends Bean> extends PList<V> {
 
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
-		return mode == ChangeCaptureMode.NONE ? new LogList<>(this, list)
-			: new LogList2Delta<>(this, list);
+		return mode == ChangeCaptureMode.NONE ? new ListTxnLog<>(this, list)
+			: new TrackedBeanListTxnLog<>(this, list);
 	}
 
 	@Override
@@ -353,7 +350,7 @@ public class PList2<V extends Bean> extends PList<V> {
 		if (finalLog == null)
 			return new LogList2<>(variableId(), this, meta, null, null);
 		//noinspection unchecked
-		var delta = (LogList2Delta<V>)finalLog;
+		var delta = (TrackedBeanListTxnLog<V>)finalLog;
 		return new LogList2<>(variableId(), this, meta, delta.getOpLogs(), delta.addedIdentities());
 	}
 }

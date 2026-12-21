@@ -1,12 +1,9 @@
 package Zeze.Transaction.Collections;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
@@ -53,7 +50,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return mapLog.put(key, value);
 		}
 		var exist = map.get(key);
@@ -77,7 +74,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			mapLog.putAll(m);
 		} else
 			map = map.plusAll(m);
@@ -87,7 +84,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	public @Nullable V remove(Object key) {
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return mapLog.remove((K)key);
 		}
@@ -103,7 +100,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 		V v = item.getValue();
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return mapLog.remove(k, v);
 		}
 		V exist = map.get(k);
@@ -120,7 +117,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 			return;
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			mapLog.clear();
 		} else {
 			var comparator = map.comparator();
@@ -130,14 +127,14 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		map = (org.pcollections.PSortedMap<K, V>)MapDelta.applyValues(bb, map, meta, meta.valueCodec);
+		map = (org.pcollections.PSortedMap<K, V>)MapDeltaCodec.applyValues(bb, map, meta, meta.valueCodec);
 	}
 
 	public void assign(PSortedMap1<K, V> pmap) {
 		var items = pmap.getMap();
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			mapLog.clear();
 			mapLog.putAll(items);
 		} else
@@ -177,8 +174,8 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
-		return mode == ChangeCaptureMode.NONE ? new LogSortedMap<>(this, map)
-			: new LogSortedMapDelta.Map1<>(this, map);
+		return mode == ChangeCaptureMode.NONE ? new SortedMapTxnLog<>(this, map)
+			: new TrackedSortedMapTxnLog<>(this, map);
 	}
 
 	@Override
@@ -186,7 +183,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 		if (finalLog == null)
 			return new LogSortedMap1<>(variableId(), this, map.comparator(), meta, null);
 		//noinspection unchecked
-		var delta = (LogSortedMapDelta.Map1<K, V>)finalLog;
+		var delta = (TrackedSortedMapTxnLog<K, V>)finalLog;
 		return new LogSortedMap1<>(variableId(), this, map.comparator(), meta, delta.getModified());
 	}
 }

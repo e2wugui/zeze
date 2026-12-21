@@ -5,8 +5,10 @@ import java.util.ArrayList;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
-import Zeze.Transaction.Collections.LogList1.OpLog;
 import Zeze.Transaction.EmptyBean;
+import Zeze.Transaction.Map2TestSupport;
+import Zeze.Util.OutInt;
+import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -116,15 +118,15 @@ public class TestListLogStructure {
 	public void adjacentRunsPreserveOrderAndListenerOperations() {
 		var log = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
 		var ops = log.getOpLogs();
-		ops.add(new OpLog<>(OpLog.OP_ADD, 0, 0));
-		ops.add(new OpLog<>(OpLog.OP_ADD, 0, 1));
-		ops.add(new OpLog<>(OpLog.OP_ADD, 1, 2));
-		ops.add(new OpLog<>(OpLog.OP_MODIFY, 0, 3));
-		ops.add(new OpLog<>(OpLog.OP_MODIFY, 1, 4));
-		ops.add(new OpLog<>(OpLog.OP_MODIFY, 0, 5));
-		ops.add(new OpLog<>(OpLog.OP_MODIFY, 2, 6));
-		ops.add(new OpLog<>(OpLog.OP_REMOVE, 1, null));
-		ops.add(new OpLog<>(OpLog.OP_REMOVE, 1, null));
+		ops.add(new ListOp<>(ListOp.OP_ADD, 0, 0));
+		ops.add(new ListOp<>(ListOp.OP_ADD, 0, 1));
+		ops.add(new ListOp<>(ListOp.OP_ADD, 1, 2));
+		ops.add(new ListOp<>(ListOp.OP_MODIFY, 0, 3));
+		ops.add(new ListOp<>(ListOp.OP_MODIFY, 1, 4));
+		ops.add(new ListOp<>(ListOp.OP_MODIFY, 0, 5));
+		ops.add(new ListOp<>(ListOp.OP_MODIFY, 2, 6));
+		ops.add(new ListOp<>(ListOp.OP_REMOVE, 1, null));
+		ops.add(new ListOp<>(ListOp.OP_REMOVE, 1, null));
 		var original = java.util.List.copyOf(ops);
 		var bytes = ByteBuffer.Allocate();
 		log.encode(bytes);
@@ -148,13 +150,13 @@ public class TestListLogStructure {
 
 	@Test
 	public void valueOperationsRejectMissingValues() {
-		for (int op : new int[]{OpLog.OP_ADD, OpLog.OP_MODIFY}) {
+		for (int op : new int[]{ListOp.OP_ADD, ListOp.OP_MODIFY}) {
 			var scalarLog = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
-			scalarLog.getOpLogs().add(new OpLog<>(op, 0, null));
+			scalarLog.getOpLogs().add(new ListOp<>(op, 0, null));
 			Assertions.assertThrows(IllegalStateException.class, () -> scalarLog.encode(ByteBuffer.Allocate()));
 
 			var beanLog = new LogList2<>(0, null, List2Meta.get(EmptyBean.class), null, null);
-			beanLog.getOpLogs().add(new OpLog<>(op, 0, null));
+			beanLog.getOpLogs().add(new ListOp<>(op, 0, null));
 			Assertions.assertThrows(IllegalStateException.class, () -> beanLog.encode(ByteBuffer.Allocate()));
 		}
 	}
@@ -162,15 +164,15 @@ public class TestListLogStructure {
 	@Test
 	public void clearThenMixedOperationsReplay() {
 		var scalar = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
-		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_CLEAR, 0, null));
-		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_ADD, 0, 11));
-		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_MODIFY, 0, 22));
-		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_ADD, 1, 33));
-		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_REMOVE, 0, null));
-		scalar.getOpLogs().add(new OpLog<>(OpLog.OP_ADD, 0, 44));
+		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_CLEAR, 0, null));
+		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 0, 11));
+		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_MODIFY, 0, 22));
+		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 1, 33));
+		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_REMOVE, 0, null));
+		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 0, 44));
 		var beans = new LogList2<>(0, null, List2Meta.get(EmptyBean.class), null, null);
 		for (var operation : scalar.getOpLogs())
-			beans.getOpLogs().add(new OpLog<EmptyBean>(operation.op, operation.index,
+			beans.getOpLogs().add(new ListOp<EmptyBean>(operation.op, operation.index,
 					operation.value != null ? new EmptyBean() : null));
 		for (boolean nio : new boolean[]{false, true}) {
 			var bytes = ByteBuffer.Allocate();
@@ -190,6 +192,45 @@ public class TestListLogStructure {
 			beanList.applyDelta(input);
 			Assertions.assertTrue(input.isEmpty());
 			Assertions.assertEquals(2, beanList.size());
+		}
+	}
+
+	@Test
+	public void batchedInsertThenEditUsesFinalIndex() {
+		var log = new LogList2<>(0, null, List2Meta.get(BValue.class), null, null);
+		var first = new BValue();
+		var second = new BValue();
+		first.setInt_1(1);
+		second.setInt_1(2);
+		log.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 0, first));
+		log.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 1, second));
+		var original = java.util.List.copyOf(log.getOpLogs());
+		var edit = new LogBean(0, null);
+		edit.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 7));
+		log.getChanged().put(edit, new OutInt(2));
+
+		var expected = ByteBuffer.Allocate();
+		expected.Append(new byte[]{0x24, 0x16, 0x10, 0, 0x44, 0x26}); // ADD(0, [first, second])
+		first.encode(expected);
+		second.encode(expected);
+		expected.Append(new byte[]{0, 0x15, 6, 1, 2, 0x10, 7, 0, 0}); // changed[2]
+		var bytes = ByteBuffer.Allocate();
+		log.encode(bytes);
+		Assertions.assertArrayEquals(expected.Copy(), bytes.Copy());
+		Assertions.assertEquals(original, log.getOpLogs());
+		bytes.WriteByte(42);
+		for (boolean nio : new boolean[]{false, true}) {
+			var target = new PList2<>(BValue.class);
+			var existing = new BValue();
+			target.add(existing);
+			var in = input(bytes, nio);
+			target.applyDelta(in);
+			Assertions.assertEquals(1, target.get(0).getInt_1());
+			Assertions.assertEquals(2, target.get(1).getInt_1());
+			Assertions.assertSame(existing, target.get(2));
+			Assertions.assertEquals(7, existing.getInt_1());
+			Assertions.assertEquals(42, in.ReadByte());
+			Assertions.assertTrue(in.isEmpty());
 		}
 	}
 }

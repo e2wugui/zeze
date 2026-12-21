@@ -1,12 +1,10 @@
 package Zeze.Transaction.Collections;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
@@ -41,7 +39,7 @@ public class PMap1<K, V> extends PMap<K, V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return mapLog.put(key, value);
 		}
 		var exist = map.get(key);
@@ -64,7 +62,7 @@ public class PMap1<K, V> extends PMap<K, V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			mapLog.putAll(m);
 		} else
 			map = map.plusAll(m);
@@ -74,7 +72,7 @@ public class PMap1<K, V> extends PMap<K, V> {
 	public @Nullable V remove(Object key) {
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return mapLog.remove((K)key);
 		}
@@ -90,7 +88,7 @@ public class PMap1<K, V> extends PMap<K, V> {
 		V v = item.getValue();
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return mapLog.remove(k, v);
 		}
 		V exist = map.get(k);
@@ -107,7 +105,7 @@ public class PMap1<K, V> extends PMap<K, V> {
 			return;
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			mapLog.clear();
 		} else
 			map = Persistents.map();
@@ -115,14 +113,14 @@ public class PMap1<K, V> extends PMap<K, V> {
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		map = MapDelta.applyValues(bb, map, meta, meta.valueCodec);
+		map = MapDeltaCodec.applyValues(bb, map, meta, meta.valueCodec);
 	}
 
 	public void assign(PMap1<K, V> pmap) {
 		var items = pmap.getMap();
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			mapLog.clear();
 			mapLog.putAll(items);
 		} else
@@ -166,8 +164,8 @@ public class PMap1<K, V> extends PMap<K, V> {
 
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
-		return mode == ChangeCaptureMode.NONE ? new LogMap<>(this, map)
-			: new LogMapDelta.Map1<>(this, map);
+		return mode == ChangeCaptureMode.NONE ? new MapTxnLog<>(this, map)
+			: new TrackedMapTxnLog<>(this, map);
 	}
 
 	@Override
@@ -175,7 +173,7 @@ public class PMap1<K, V> extends PMap<K, V> {
 		if (finalLog == null)
 			return new LogMap1<>(variableId(), this, meta, null);
 		//noinspection unchecked
-		var delta = (LogMapDelta.Map1<K, V>)finalLog;
+		var delta = (TrackedMapTxnLog<K, V>)finalLog;
 		return new LogMap1<>(variableId(), this, meta, delta.getModified());
 	}
 }

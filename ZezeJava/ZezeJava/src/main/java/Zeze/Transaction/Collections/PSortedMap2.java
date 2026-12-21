@@ -1,6 +1,5 @@
 package Zeze.Transaction.Collections;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -10,7 +9,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.Record;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
@@ -80,7 +78,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		if (isManaged()) {
 			// 先取写权限再挂接，避免拒绝路径污染输入 Bean 归属。
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			value.initRootInfoWithRedo(rootInfo, this);
 			value.mapKey(key);
 			assert parent() != null;
@@ -115,7 +113,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		if (isManaged()) {
 			assert parent() != null;
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			for (var e : m.entrySet()) {
 				K k = e.getKey();
 				V v = e.getValue();
@@ -138,7 +136,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		if (isManaged()) {
 			assert parent() != null;
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return mapLog.remove((K)key);
 		}
@@ -155,7 +153,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		if (isManaged()) {
 			assert parent() != null;
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return mapLog.remove(k, v);
 		}
 		V exist = map.get(k);
@@ -173,7 +171,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		if (isManaged()) {
 			assert parent() != null;
 			//noinspection unchecked
-			var mapLog = (LogSortedMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			mapLog.clear();
 		} else {
 			var comparator = map.comparator();
@@ -183,7 +181,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		map = (org.pcollections.PSortedMap<K, V>)MapDelta.applyBeans(bb, map, meta, this, rootInfo);
+		map = (org.pcollections.PSortedMap<K, V>)MapDeltaCodec.applyBeans(bb, map, meta, this, rootInfo);
 	}
 
 	@Override
@@ -278,8 +276,8 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
-		return mode == ChangeCaptureMode.NONE ? new LogSortedMap<>(this, map)
-			: new LogSortedMapDelta.Map2<>(this, map);
+		return mode == ChangeCaptureMode.NONE ? new SortedMapTxnLog<>(this, map)
+			: new TrackedBeanSortedMapTxnLog<>(this, map);
 	}
 
 	@Override
@@ -287,7 +285,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		if (finalLog == null)
 			return new LogSortedMap2<>(variableId(), this, map.comparator(), meta, null);
 		//noinspection unchecked
-		var delta = (LogSortedMapDelta.Map2<K, V>)finalLog;
+		var delta = (TrackedBeanSortedMapTxnLog<K, V>)finalLog;
 		return new LogSortedMap2<>(variableId(), this, map.comparator(), meta, delta.getModified());
 	}
 }

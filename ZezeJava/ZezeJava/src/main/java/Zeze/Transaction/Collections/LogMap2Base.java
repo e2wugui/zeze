@@ -82,7 +82,7 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		MapDelta.encodeBeans(bb, meta, modifiedForRead(), changedForRead());
+		MapDeltaCodec.encodeBeans(bb, meta, modifiedForRead(), changedForRead());
 	}
 
 	private static Bean requireSourceValue(LogBean child) {

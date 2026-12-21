@@ -4,11 +4,11 @@ import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
-/** 持久化 SortedMap 的事务状态，供追踪与非追踪事务共用。 */
-public class LogSortedMap<K extends Comparable<K>, V> extends LogCollection<PSortedMap<K, V>> {
-	private org.pcollections.PSortedMap<K, V> value;
+/** 持久化 Map 的事务状态，供追踪与非追踪事务共用。 */
+public class MapTxnLog<K, V> extends CollectionTxnLog<PMap<K, V>> {
+	private org.pcollections.PMap<K, V> value;
 
-	protected LogSortedMap(PSortedMap<K, V> source, org.pcollections.PSortedMap<K, V> value) {
+	protected MapTxnLog(PMap<K, V> source, org.pcollections.PMap<K, V> value) {
 		super(source);
 		this.value = value;
 	}
@@ -19,11 +19,11 @@ public class LogSortedMap<K extends Comparable<K>, V> extends LogCollection<PSor
 	}
 
 	@Override
-	public LogSortedMap<K, V> beginSavepoint() {
-		return new LogSortedMap<>(source, getValue());
+	public MapTxnLog<K, V> beginSavepoint() {
+		return new MapTxnLog<>(source, getValue());
 	}
 
-	public final org.pcollections.PSortedMap<K, V> getValue() {
+	public final org.pcollections.PMap<K, V> getValue() {
 		return value;
 	}
 
@@ -59,14 +59,13 @@ public class LogSortedMap<K extends Comparable<K>, V> extends LogCollection<PSor
 	}
 
 	public void clear() {
-		var comparator = value.comparator();
-		value = comparator != null ? org.pcollections.TreePMap.empty(comparator) : org.pcollections.Empty.sortedMap();
+		value = Zeze.Collections.Persistents.map();
 	}
 
 	@Override
-	protected void mergeFrom(LogCollection<?> child) {
+	protected void mergeFrom(CollectionTxnLog<?> child) {
 		//noinspection unchecked
-		value = ((LogSortedMap<K, V>)child).value;
+		value = ((MapTxnLog<K, V>)child).value;
 	}
 
 	@Override

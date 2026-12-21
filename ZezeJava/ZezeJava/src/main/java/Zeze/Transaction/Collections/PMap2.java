@@ -1,6 +1,5 @@
 package Zeze.Transaction.Collections;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -10,7 +9,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.Record;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
@@ -69,7 +67,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		if (isManaged()) {
 			// 先取写权限再挂接，避免拒绝路径污染输入 Bean 归属。
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			value.initRootInfoWithRedo(rootInfo, this);
 			value.mapKey(key);
 			return mapLog.put(key, value);
@@ -102,7 +100,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		}
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			for (var e : m.entrySet()) {
 				K k = e.getKey();
 				V v = e.getValue();
@@ -122,7 +120,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 	public @Nullable V remove(Object key) {
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return mapLog.remove((K)key);
 		}
@@ -138,7 +136,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		V v = item.getValue();
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return mapLog.remove(k, v);
 		}
 		V exist = map.get(k);
@@ -155,7 +153,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 			return;
 		if (isManaged()) {
 			//noinspection unchecked
-			var mapLog = (LogMap<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			mapLog.clear();
 		} else
 			map = Persistents.map();
@@ -163,7 +161,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		map = MapDelta.applyBeans(bb, map, meta, this, rootInfo);
+		map = MapDeltaCodec.applyBeans(bb, map, meta, this, rootInfo);
 	}
 
 	@Override
@@ -267,8 +265,8 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
-		return mode == ChangeCaptureMode.NONE ? new LogMap<>(this, map)
-			: new LogMapDelta.Map2<>(this, map);
+		return mode == ChangeCaptureMode.NONE ? new MapTxnLog<>(this, map)
+			: new TrackedBeanMapTxnLog<>(this, map);
 	}
 
 	@Override
@@ -276,7 +274,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		if (finalLog == null)
 			return new LogMap2<>(variableId(), this, meta, null);
 		//noinspection unchecked
-		var delta = (LogMapDelta.Map2<K, V>)finalLog;
+		var delta = (TrackedBeanMapTxnLog<K, V>)finalLog;
 		return new LogMap2<>(variableId(), this, meta, delta.getModified());
 	}
 }

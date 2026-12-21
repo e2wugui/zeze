@@ -7,10 +7,10 @@ import java.util.HashMap;
 import org.jspecify.annotations.Nullable;
 
 /** PSet1 的事务增量状态：modified 中 {@link LogSet1#PRESENT} 表示加入，null 表示删除。 */
-final class LogSet1Delta<V> extends LogSet<V> {
+final class TrackedSetTxnLog<V> extends SetTxnLog<V> {
 	private @Nullable HashMap<V, @Nullable Object> modified;
 
-	LogSet1Delta(PSet<V> source, org.pcollections.PSet<V> value) {
+	TrackedSetTxnLog(PSet<V> source, org.pcollections.PSet<V> value) {
 		super(source, value);
 	}
 
@@ -81,16 +81,16 @@ final class LogSet1Delta<V> extends LogSet<V> {
 		super.clear();
 	}
 
-	private void merge(LogSet1Delta<V> from) {
+	private void merge(TrackedSetTxnLog<V> from) {
 		if (from.modified != null && !from.modified.isEmpty())
 			modifiedForWrite(from.modified.size()).putAll(from.modified);
 	}
 
 	@Override
-	protected void mergeFrom(LogCollection<?> child) {
+	protected void mergeFrom(CollectionTxnLog<?> child) {
 		super.mergeFrom(child);
 		//noinspection unchecked
-		merge((LogSet1Delta<V>)child);
+		merge((TrackedSetTxnLog<V>)child);
 	}
 
 	@Override
@@ -99,7 +99,7 @@ final class LogSet1Delta<V> extends LogSet<V> {
 	}
 
 	@Override
-	public LogSet1Delta<V> beginSavepoint() {
-		return new LogSet1Delta<>(source, getValue());
+	public TrackedSetTxnLog<V> beginSavepoint() {
+		return new TrackedSetTxnLog<>(source, getValue());
 	}
 }

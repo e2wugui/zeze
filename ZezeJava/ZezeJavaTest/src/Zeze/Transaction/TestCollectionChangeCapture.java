@@ -19,8 +19,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
 import Zeze.Transaction.Collections.Collection;
-import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogCollection;
+import Zeze.Transaction.Collections.CollectionTxnLog;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.tflush;
@@ -77,7 +76,7 @@ public class TestCollectionChangeCapture {
 	private static void verifyCapture(BValue root, boolean capture) {
 		var txn = transaction();
 		for (var source : collections(root)) {
-			var log = (LogCollection<?>)txn.getLog(source.changeLogKey());
+			var log = (CollectionTxnLog<?>)txn.getLog(source.changeLogKey());
 			assertNotNull(log);
 			assertEquals(capture, log.hasDelta(), source.getClass().getSimpleName());
 		}

@@ -7,7 +7,6 @@ import java.util.function.UnaryOperator;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
@@ -36,7 +35,7 @@ public class PList1<V> extends PList<V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return listLog.add(item);
 		}
 		list = list.plus(item);
@@ -47,7 +46,7 @@ public class PList1<V> extends PList<V> {
 	public boolean remove(Object item) {
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return listLog.remove((V)item);
 		}
@@ -64,7 +63,7 @@ public class PList1<V> extends PList<V> {
 			return;
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			listLog.clear();
 		} else
 			list = Persistents.vector();
@@ -78,7 +77,7 @@ public class PList1<V> extends PList<V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return listLog.set(index, item);
 		}
 		var old = list.get(index);
@@ -94,7 +93,7 @@ public class PList1<V> extends PList<V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			listLog.add(index, item);
 		} else
 			list = list.plus(index, item);
@@ -104,7 +103,7 @@ public class PList1<V> extends PList<V> {
 	public V remove(int index) {
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return listLog.remove(index);
 		}
 		V old = list.get(index);
@@ -126,7 +125,7 @@ public class PList1<V> extends PList<V> {
 
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			return listLog.addAll(items);
 		}
 		list = list.plusAll(items);
@@ -139,7 +138,7 @@ public class PList1<V> extends PList<V> {
 			return false;
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			//noinspection unchecked
 			return listLog.removeAll((Collection<V>)c);
 		}
@@ -169,7 +168,7 @@ public class PList1<V> extends PList<V> {
 		}
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			listLog.clear();
 			listLog.addAll(tmpList);
 		} else
@@ -184,7 +183,7 @@ public class PList1<V> extends PList<V> {
 		tmpList.sort(c);
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			listLog.clear();
 			listLog.addAll(tmpList);
 		} else
@@ -193,7 +192,7 @@ public class PList1<V> extends PList<V> {
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		applyListDelta(bb, meta.valueCodec.encodeType);
+		list = ListDeltaCodec.apply(bb, this, meta.valueCodec.encodeType);
 	}
 
 	@Override
@@ -205,7 +204,7 @@ public class PList1<V> extends PList<V> {
 		var items = plist.getList();
 		if (isManaged()) {
 			//noinspection unchecked
-			var listLog = (LogList<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			listLog.clear();
 			listLog.addAll(items);
 		} else
@@ -246,8 +245,8 @@ public class PList1<V> extends PList<V> {
 
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
-		return mode == ChangeCaptureMode.NONE ? new LogList<>(this, list)
-			: new LogListDelta.List1<>(this, list);
+		return mode == ChangeCaptureMode.NONE ? new ListTxnLog<>(this, list)
+			: new TrackedListTxnLog<>(this, list);
 	}
 
 	@Override
@@ -255,7 +254,7 @@ public class PList1<V> extends PList<V> {
 		if (finalLog == null)
 			return new LogList1<>(variableId(), this, meta, null);
 		//noinspection unchecked
-		var delta = (LogListDelta.List1<V>)finalLog;
+		var delta = (TrackedListTxnLog<V>)finalLog;
 		return new LogList1<>(variableId(), this, meta, delta.getOpLogs());
 	}
 }

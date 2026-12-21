@@ -27,15 +27,17 @@
 | [CollOne](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogOne.java) | 1 完整 BEAN 替换，2 增量 BEAN 编辑。两者互斥，空操作仅写结束符 |
 | [DynamicBean](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/LogDynamic.java) | 1 DYNAMIC 含新 specialTypeId 和完整值，2 DYNAMIC 含预期 specialTypeId 和子增量。互斥，空操作同上 |
 | [List1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogList1.java)、[List2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogList2.java) | 1 清空，2 有序结构操作，3 按最终下标原位编辑（仅 List2） |
-| [Set1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogSet1.java) | 1 新增、2 删除，均为 `LIST<T>` |
-| [Map1、SortedMap1、Map2、SortedMap2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/MapDelta.java) | 1 删除 `LIST<K>`，2 新增或替换 `MAP<K,V>`，3 原位编辑 `MAP<K,BEAN>`。仅 Map2 和 SortedMap2 接受字段 3 |
+| [Set1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/SetDeltaCodec.java) | 1 新增、2 删除，均为 `LIST<T>` |
+| [Map1、SortedMap1、Map2、SortedMap2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/MapDeltaCodec.java) | 1 删除 `LIST<K>`，2 新增或替换 `MAP<K,V>`，3 原位编辑 `MAP<K,BEAN>`。仅 Map2 和 SortedMap2 接受字段 3 |
 | GTable | 外层复用 Map2。行的 [BeanMap1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/GTable/BeanMap1.java) 和 [BeanMap2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/GTable/BeanMap2.java) 通过手写的 `applyDeltaField` 回放内层 Map。即使单元格是动态值，完整行的类型仍然是 BEAN |
 
 [标量日志](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Logs) 和 [ApplyDelta](../Gen/Gen/java/ApplyDelta.cs) 的标量分支无需改变。bool、byte、short、int、long 用 INTEGER，float、double 和各向量沿用各自类型，Quaternion 用 VECTOR4，BeanKey 用 BEAN。String、Binary 和按字符串写入的 Decimal 用 BYTES。集合元素可参考 [SerializeHelper.CodecFuncs](../ZezeJava/ZezeJava/src/main/java/Zeze/Serialize/SerializeHelper.java)。索引和删除数量作为 INTEGER 应按有符号整数写入，不能照搬裸 `WriteUInt`。显式写出 0 索引和操作所需的默认值，避免与缺失字段混淆。
 
+集合事务状态使用 `*TxnLog`，采集变更时使用 `Tracked*TxnLog`，Bean 元素或值使用 `TrackedBean*TxnLog`。监听器继续接收 `LogList1`、`LogMap2` 等变更日志。原 `LogList1.OpLog` 已提取为同包的 `ListOp`，读取操作序列仍使用 `getOpLogs()`。
+
 ## ListDelta 定稿
 
-List1 与 List2 共用以下线格式。两个 BEAN 都是逻辑结构，编码时直接写入目标 ByteBuffer，无需创建 Operation 对象。字段编号固定，Tag 差值沿用常规压缩规则。省略未使用的字段，按编号升序编码，每个 BEAN 以 0 结束。
+List1 与 List2 由 [ListDeltaCodec](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/ListDeltaCodec.java) 统一编码和回放。操作字段号与监听器的 `ListOp` 操作码分别定义。两个 BEAN 都是逻辑结构，编码时直接写入目标 ByteBuffer，无需创建 Operation 对象。字段编号固定，Tag 差值沿用常规压缩规则。省略未使用的字段，按编号升序编码，每个 BEAN 以 0 结束。
 
 ```text
 ListDelta<T> (BEAN)
@@ -52,7 +54,7 @@ Operation<T> (BEAN)
     6  count        INTEGER
 ```
 
-[LogListDelta.clear 和 merge](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogListDelta.java) 已清除 CLEAR 之前的操作，故可将开头的 CLEAR 提取为 clear=true。接收端依次执行清空、结构操作和原位编辑。changed 的键是结构操作完成后的最终下标，值是对应元素的增量。完整动态元素用 DYNAMIC，动态编辑用 BEAN。
+[TrackedListTxnLog.clear 和 merge](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/TrackedListTxnLog.java) 已清除 CLEAR 之前的操作，故可将开头的 CLEAR 提取为 clear=true。接收端依次执行清空、结构操作和原位编辑。changed 的键是结构操作完成后的最终下标，值是对应元素的增量。完整动态元素用 DYNAMIC，动态编辑用 BEAN。
 
 每个 Operation 必须恰有一个索引字段。下表列出全部合法组合，不另写操作码。
 
@@ -62,7 +64,7 @@ Operation<T> (BEAN)
 | 替换 | 2 + 4 | 下标依次加一时用 2 + 5，按顺序替换 |
 | 删除 | 3 | 下标相同时用 3 + 6，在同一位置连续删除 |
 
-保持现有 OpLog、Savepoint 和 ChangeListener 视图。仅编码时合并相邻同类操作，禁止跨操作重排。预扫操作码和下标得到合并后的 LIST 元素数，再顺序写入，值只编码一次。接收端单遍回放。索引为 0、值为默认值也必须显式编码。校验字段类型、互斥和必填组合、非空批量值、正删除数和下标范围。未知业务字段可整体跳过，已识别的增量内遇到未知操作应中止回放。
+保持现有 ListOp、Savepoint 和 ChangeListener 视图。仅编码时合并相邻同类操作，禁止跨操作重排。预扫操作码和下标得到合并后的 LIST 元素数，再顺序写入，值只编码一次。接收端单遍回放。索引为 0、值为默认值也必须显式编码。校验字段类型、互斥和必填组合、非空批量值、正删除数和下标范围。未知业务字段可整体跳过，已识别的增量内遇到未知操作应中止回放。
 
 ### 设计阶段的手工字节流实验
 

@@ -1,18 +1,16 @@
 package Zeze.Transaction.Collections;
 
-import Zeze.Transaction.Collections.LogList1.OpLog;
-
 import Zeze.Transaction.Bean;
 import Zeze.Util.IdentityHashSet;
 import org.jspecify.annotations.Nullable;
 import org.pcollections.PVector;
 
 /** PList2 的事务增量状态：记录有序结构操作及已以完整值新增的 Bean 身份。 */
-final class LogList2Delta<V extends Bean> extends LogListDelta<V> {
+final class TrackedBeanListTxnLog<V extends Bean> extends TrackedListTxnLog<V> {
 
 	private @Nullable IdentityHashSet<V> addSet;
 
-	LogList2Delta(PList<V> source, PVector<V> value) {
+	TrackedBeanListTxnLog(PList<V> source, PVector<V> value) {
 		super(source, value);
 	}
 
@@ -67,9 +65,9 @@ final class LogList2Delta<V extends Bean> extends LogListDelta<V> {
 		return old;
 	}
 
-	private void merge(LogList2Delta<V> from) {
+	private void merge(TrackedBeanListTxnLog<V> from) {
 		if (!from.opLogs.isEmpty()) {
-			if (from.opLogs.getFirst().op == OpLog.OP_CLEAR) {
+			if (from.opLogs.getFirst().op == ListOp.OP_CLEAR) {
 				opLogs.clear();
 				addSet = null;
 			}
@@ -84,9 +82,9 @@ final class LogList2Delta<V extends Bean> extends LogListDelta<V> {
 	}
 
 	@Override
-	protected void mergeFrom(LogCollection<?> child) {
+	protected void mergeFrom(CollectionTxnLog<?> child) {
 		//noinspection unchecked
-		var c = (LogList2Delta<V>)child;
+		var c = (TrackedBeanListTxnLog<V>)child;
 		setValue(c.getValue());
 		merge(c);
 	}
@@ -96,7 +94,7 @@ final class LogList2Delta<V extends Bean> extends LogListDelta<V> {
 	}
 
 	@Override
-	public LogList2Delta<V> beginSavepoint() {
-		return new LogList2Delta<>(source, getValue());
+	public TrackedBeanListTxnLog<V> beginSavepoint() {
+		return new TrackedBeanListTxnLog<>(source, getValue());
 	}
 }

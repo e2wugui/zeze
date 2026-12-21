@@ -5,10 +5,10 @@ import java.util.Collection;
 import Zeze.Collections.Persistents;
 
 /** 持久化 Set 的事务状态，不承担编解码职责。 */
-public class LogSet<V> extends LogCollection<PSet<V>> {
+public class SetTxnLog<V> extends CollectionTxnLog<PSet<V>> {
 	private org.pcollections.PSet<V> value;
 
-	protected LogSet(PSet<V> source, org.pcollections.PSet<V> value) {
+	protected SetTxnLog(PSet<V> source, org.pcollections.PSet<V> value) {
 		super(source);
 		this.value = value;
 	}
@@ -19,8 +19,8 @@ public class LogSet<V> extends LogCollection<PSet<V>> {
 	}
 
 	@Override
-	public LogSet<V> beginSavepoint() {
-		return new LogSet<>(source, getValue());
+	public SetTxnLog<V> beginSavepoint() {
+		return new SetTxnLog<>(source, getValue());
 	}
 
 	public final org.pcollections.PSet<V> getValue() {
@@ -32,9 +32,9 @@ public class LogSet<V> extends LogCollection<PSet<V>> {
 	}
 
 	@Override
-	protected void mergeFrom(LogCollection<?> child) {
+	protected void mergeFrom(CollectionTxnLog<?> child) {
 		//noinspection unchecked
-		value = ((LogSet<V>)child).value;
+		value = ((SetTxnLog<V>)child).value;
 	}
 
 	@Override

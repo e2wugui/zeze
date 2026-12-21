@@ -29,6 +29,6 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogBean {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		MapDelta.encodeValues(bb, meta, meta.valueCodec, modified);
+		MapDeltaCodec.encodeValues(bb, meta, meta.valueCodec, modified);
 	}
 }

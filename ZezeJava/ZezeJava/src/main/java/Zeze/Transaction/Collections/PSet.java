@@ -11,7 +11,7 @@ import Zeze.Transaction.Transaction;
 import org.jspecify.annotations.Nullable;
 import Zeze.Collections.Persistents;
 
-/** 事务 Set 基类：基于 pcollections 持久化集合的 Set 视图，托管下的修改经 LogSet 记账。 */
+/** 事务 Set 基类：基于 pcollections 持久化集合的 Set 视图，托管下的修改经 SetTxnLog 记账。 */
 public abstract class PSet<V> extends Collection implements Set<V> {
 	org.pcollections.PSet<V> set = Persistents.set();
 
@@ -34,7 +34,7 @@ public abstract class PSet<V> extends Collection implements Set<V> {
 			if (log == null)
 				return set;
 			@SuppressWarnings("unchecked")
-			var setLog = (LogSet<V>)log;
+			var setLog = (SetTxnLog<V>)log;
 			return setLog.getValue();
 		}
 		return set;

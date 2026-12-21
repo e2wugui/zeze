@@ -1,6 +1,6 @@
 package Zeze.Transaction;
 
-import Zeze.Transaction.Collections.LogMapDelta;
+import Zeze.Transaction.Collections.TrackedMapTxnLog;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -74,7 +74,7 @@ public class TestGTableMap2ChangeLifecycle {
 		Map2TestSupport.attach(outer);
 		var row = requireNonNull(outer.get(1L));
 		var inner = row.getPMap1();
-		var innerLog = (LogMapDelta<String, Integer>)inner.createLog(ChangeCaptureMode.DELTA);
+		var innerLog = (TrackedMapTxnLog<String, Integer>)inner.createLog(ChangeCaptureMode.DELTA);
 		innerLog.put("column", 42);
 		innerLog.commit();
 		var finalSavepoint = new Savepoint();
