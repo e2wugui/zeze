@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
  *     混合计划中非 fast 用例触发环境启动，环境供同一计划使用；纯 @Fast 计划（含 Fast + Extra 专项）零环境开销；</li>
  * <li>启动 ServiceManager(5001)、GlobalCacheManagerAsyncServer(5002) 及所选数据库扩展的配套服务。</li>
  * <li>端口已被占用（比如已有外部启动的同端口服务在跑）时不启动、直接复用，会话结束时也不负责关闭；</li>
- * <li>仅关闭自己启动的服务；同一 JVM 内多次执行测试计划只启动一次；</li>
+ * <li>按启动逆序关闭本次会话的资源，让应用在数据库和基础服务仍可用时完成最终检查点。</li>
  * <li>@Bench 的 A/B/C 事务场景同样依赖 SM/Global（见 build.gradle bench 任务），故免环境只认 fast 标签；</li>
  * <li>Gradle 的三个 Fast 任务由 build.gradle 设置 -Dzeze.test.env=off；
  *     懒启动机制下该属性退化为强制逃生门（设了就永不启动，与计划内容无关）。</li>
@@ -49,6 +49,12 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 
 	private static final ArrayDeque<AutoCloseable> resources = new ArrayDeque<>();
 	private static boolean envStarted;
+
+	/** 跨用例共享的应用注册到当前测试会话。直跑应用时仍由自己的 JVM 退出钩子收尾。 */
+	public static synchronized void closeWithSession(AutoCloseable application) {
+		if (envStarted)
+			resources.push(application);
+	}
 
 	@Override
 	public void launcherSessionOpened(LauncherSession session) {

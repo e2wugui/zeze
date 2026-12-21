@@ -136,6 +136,8 @@ public class App extends Zeze.AppBase {
 
 		providerApp.startLast(ProviderModuleBinds.load(""), modules);
 		ShutdownHook.add(this, this::Stop);
+		if (this == Instance)
+			harness.TestEnvLauncherListener.closeWithSession(this::Stop);
 	}
 
 	public void Stop() throws Exception {
