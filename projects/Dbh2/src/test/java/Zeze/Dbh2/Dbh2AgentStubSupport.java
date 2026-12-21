@@ -56,7 +56,7 @@ final class Dbh2AgentStubSupport {
 	}
 
 	/**
-	 * 远程提交模式（Dbh2LocalCommit=false + CommitServerAddress直连）的最小配置文件。
+	 * 远程提交模式（Dbh2Config.LocalCommit=false + CommitServerAddress直连）的最小配置文件。
 	 * 该模式下Dbh2AgentManager构造不创建本地Commit/CommitRocks（省去CommitRocksHome系统属性
 	 * 与磁盘副作用，@Fast车道无全局状态竞争）；本组测试不触碰提交路径，地址用不可达值即可。
 	 */
@@ -64,8 +64,8 @@ final class Dbh2AgentStubSupport {
 		var xml = tempDir.resolve("remote-commit.xml");
 		Files.writeString(xml, """
 				<?xml version="1.0" encoding="utf-8"?>
-				<zeze Dbh2LocalCommit="false">
-					<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:1"/>
+				<zeze>
+					<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="127.0.0.1:1"/>
 				</zeze>
 				""");
 		return xml;

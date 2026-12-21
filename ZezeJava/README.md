@@ -103,7 +103,7 @@ gradlew.bat :Dbh2:bench                   :: Dbh2 事务吞吐基准
 
 - 本目录的 `test.bat` 和 `test_soak.sh` 只运行 `:ZezeJavaTest`。Dbh2 专项测试使用 [projects/Dbh2](../projects/Dbh2) 下的同名脚本。
 - 默认测试任务使用本地环境。真实 JDBC 数据库契约通过 `jdbcTest` 显式运行。
-- `:ZezeJavaTest:integrationTest` 在测试 JVM 内按需启动 ServiceManager（5001）和 GlobalCacheManagerAsyncServer（5002）。仅指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 Dbh2 加入测试运行时。此时测试连接已有 Dbh2 集群，并启动 CommitServer（7788）。已有服务会被复用，测试结束时只关闭本次启动的服务。
+- `:ZezeJavaTest:integrationTest` 在测试 JVM 内按需启动 ServiceManager（5001）和 GlobalCacheManagerAsyncServer（5002）。仅指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 Dbh2 加入测试运行时。测试应用按 [dbh2.xml](ZezeJavaTest/dbh2.xml) 连接已有集群，默认使用测试环境启动或复用的 CommitServer（7788）。测试结束时只关闭本次启动的服务。
 - IDEA:打开 `ZezeJava` 目录,右键 `ZezeJavaTest/src` → "Run 'All Tests'"。
 
 ## 代码生成

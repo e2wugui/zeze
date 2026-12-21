@@ -89,6 +89,13 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 		return false;
 	}
 
+	// 本地提交和自备远程服务均无需测试环境占用 7788。
+	static boolean usesTestCommitServer(Config client) {
+		var section = client.getCustomizes().get("Dbh2Config");
+		return section != null && "false".equalsIgnoreCase(section.getAttribute("LocalCommit"))
+				&& ("127.0.0.1:" + DBH2_COMMIT_SERVER_PORT).equals(section.getAttribute("CommitServerAddress"));
+	}
+
 	private static synchronized void startEnv() {
 		if (envStarted)
 			return;
@@ -105,10 +112,9 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 				globalCacheManager.start(null, GLOBAL_CACHE_MANAGER_PORT, null);
 				globalCacheManagerStarted = true;
 			}
-			// Dbh2远程提交模式（-PzezeTestDatabase=Dbh2）：CommitServer加入环境——重定向app的
-			// 2pc协调端点（本地提交模式下app从不启动manager，7788无人监听，悬挂事务探测永远
-			// 超时→桶键锁死→后来者撞键红，soak两批次实锤）。端口被占即复用外部实例（同SM惯例）。
+			// 客户端由 dbh2.xml 决定提交方式。独立的 CommitServer 从 zeze.xml 读取监听地址。
 			if ("Dbh2".equals(System.getProperty("zeze.test.database"))
+					&& usesTestCommitServer(Config.load(TestDatabaseConfig.DBH2_XML))
 					&& !TestEnv.portReachable("127.0.0.1", DBH2_COMMIT_SERVER_PORT)) {
 				// 只有选用 Dbh2 的测试运行时才装载该模块。
 				dbh2CommitServer = Class.forName("Zeze.Dbh2.CommitServer").asSubclass(AutoCloseable.class)

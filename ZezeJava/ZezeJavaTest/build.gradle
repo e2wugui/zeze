@@ -1,5 +1,7 @@
 apply from: '../ZezeJava/build.gradle'
 
+def testDatabase = providers.gradleProperty('zezeTestDatabase').orNull
+
 // Fast 框架子进程只用 Memory/RocksDB 和框架网络协议。沿用 test 的依赖版本与
 // runtime 变体，由 Gradle 解析传递依赖，不按 jar 文件名过滤 worker 类路径。
 def workerRuntime = configurations.testRuntimeClasspath
@@ -32,7 +34,7 @@ dependencies {
 dependencies {
     implementation project(":ZezeJava")
     testImplementation project(':TestSupport')
-    if (providers.gradleProperty('zezeTestDatabase').orNull == 'Dbh2')
+    if (testDatabase == 'Dbh2')
         testRuntimeOnly project(':Dbh2')
     implementation project(":ZezexJava:client")
     implementation project(":ZezexJava:linkd")
@@ -157,10 +159,15 @@ tasks.register('copyTestLib', Sync) {
 
 // 与模块同级，保留 ../formal 和源码检查的相对路径。持久发号水位不能随 clean 重置。
 def testRuntimeDir = rootProject.file('.zeze-test-runtime')
+def runtimeConfig = fileTree(projectDir) {
+    include '*.xml', 'web/**'
+    if (testDatabase != 'Dbh2')
+        exclude 'dbh2.xml'
+}
 def prepareTestRuntime = tasks.register('prepareTestRuntime', Copy) {
-    from(projectDir) {
-        include '*.xml', 'web/**'
-    }
+    from runtimeConfig
+    if (testDatabase == 'Dbh2')
+        inputs.file('dbh2.xml') // 缺失时报错，避免读取上次运行留下的文件。
     into testRuntimeDir
     // 只覆盖输入。目标目录还包含运行时数据库，不能使用 Sync 或快照整个目录。
     doNotTrackState('测试 JVM 在这个目录维护独立持久状态')
@@ -418,19 +425,17 @@ tasks.withType(Test).configureEach {
     dependsOn prepareTestRuntime
     workingDir = testRuntimeDir
     systemProperty 'zeze.test.projectDir', projectDir.absolutePath
-    inputs.files(fileTree(projectDir) { include '*.xml', 'web/**' }).withPropertyName('runtimeConfig')
+    inputs.files(runtimeConfig).withPropertyName('runtimeConfig')
     finalizedBy cleanTestResidue
     // 测试后端选择（harness.TestDatabaseConfig，创建 Application 前应用）：-PzezeTestDatabase=MySql
     // -PzezeTestDatabaseUrl="jdbc:mysql://localhost:3306/devtest?user=...&password=..."；
     // -PzezeTestDatabase=RocksDb（每库自动独立目录，不接受url，连Global配置一起摘）；
     // -PzezeTestDatabase=MongoDb -PzezeTestDatabaseUrl="mongodb://127.0.0.1:27017/?replicaSet=rs0"
     // （连接串必填，库默认zeze_mongodb，与GCM可共存）；
-    // -PzezeTestDatabase=Dbh2（连接串唯一来源ZezeJavaTest/zeze.xml的Dbh2 DatabaseConf——外部dbh2服务器
-    // 须已启动、master直连不经SM发现；本地提交CommitRocks{serverId}目录锁同RocksDb多App约束）。多App测试经
-    // TestDatabaseConfig.keepOriginal 豁免（RocksDb目录锁不支持同进程多App，保持原后端）。
+    // -PzezeTestDatabase=Dbh2（从 dbh2.xml 读取 Master 地址和客户端提交配置，连接已有集群）。
     // 缺席=默认Memory；独立Memory桶与其他后端不切换，Memory语义测试不调用该助手。
-    if (findProperty('zezeTestDatabase') != null) {
-        systemProperty 'zeze.test.database', findProperty('zezeTestDatabase')
+    if (testDatabase != null) {
+        systemProperty 'zeze.test.database', testDatabase
         if (findProperty('zezeTestDatabaseUrl') != null)
             systemProperty 'zeze.test.database.url', findProperty('zezeTestDatabaseUrl')
     }

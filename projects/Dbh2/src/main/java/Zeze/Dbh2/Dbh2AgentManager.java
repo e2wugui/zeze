@@ -63,7 +63,6 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private volatile @Nullable Future<?> idleReclaimTask;
 
 	private final ProxyAgent proxyAgent;
-	private final Config config;
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private @Nullable Commit commit;
 	private @Nullable CommitAgent commitAgent;
@@ -116,17 +115,12 @@ public class Dbh2AgentManager extends ReentrantLock {
 		config.parseCustomize(dbh2Config);
 		if (serverId != -1) // 为了测试能指定一个不一样的serverId用来连续运行测试。
 			config.setServerId(serverId);
-		this.config = config;
-		if (config.isDbh2LocalCommit()) {
-			if (null == commit) {
-				commit = new Commit(this, config);
-			}
+		if (dbh2Config.isLocalCommit()) {
+			commit = new Commit(this, config);
 		} else {
-			if (null == dbh2Config.getCommitServerHost())
-				throw new RuntimeException("Dbh2LocalCommit=false but Dbh2Config CommitServerAddress not configured.");
-			if (null == commitAgent) {
-				commitAgent = new CommitAgent();
-			}
+			if (dbh2Config.getCommitServerHost() == null)
+				throw new IllegalArgumentException("Dbh2Config LocalCommit=false requires CommitServerAddress");
+			commitAgent = new CommitAgent();
 		}
 		proxyAgent = new ProxyAgent(dbh2Config.getRpcTimeout());
 	}
@@ -167,7 +161,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 	public void commit(BPrepareBatches.Data batches) {
 		if (batches.getDatas().isEmpty())
 			return;
-		if (config.isDbh2LocalCommit()) {
+		if (dbh2Config.isLocalCommit()) {
 			var query = commitServiceAcceptor();
 			//noinspection DataFlowIssue
 			commit.getRocks().commit(query.getKey(), query.getValue(), batches);
@@ -182,7 +176,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 	// Dbh2Agent 嵌入服务器需要初始化；
 	// CommitServer 独立服务器需要初始化；
 	public void start() throws Exception {
-		if (config.isDbh2LocalCommit()) {
+		if (dbh2Config.isLocalCommit()) {
 			//noinspection DataFlowIssue
 			commit.start();
 			logger.info("Dbh2 local commit query endpoint: {}", commitServiceAcceptor());

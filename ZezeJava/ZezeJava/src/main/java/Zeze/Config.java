@@ -99,7 +99,6 @@ public final class Config {
 	private int delayRemoveDays = 7; // a week
 
 	private int offlineTimerLimit = 200;
-	private boolean dbh2LocalCommit = true;
 	private int providerThreshold = 2000;
 	private int providerOverload = 4000;
 
@@ -280,14 +279,6 @@ public final class Config {
 
 	public void setCheckpointModeTableFlushSetCount(int value) {
 		checkpointModeTableFlushSetCount = value;
-	}
-
-	public boolean isDbh2LocalCommit() {
-		return dbh2LocalCommit;
-	}
-
-	public void setDbh2LocalCommit(boolean value) {
-		dbh2LocalCommit = value;
 	}
 
 	public CheckpointMode getCheckpointMode() {
@@ -749,10 +740,6 @@ public final class Config {
 			offlineTimerLimit = Integer.parseInt(attr);
 
 		serviceManager = self.getAttribute("ServiceManager").trim();
-
-		attr = self.getAttribute("Dbh2LocalCommit");
-		if (!attr.isBlank())
-			dbh2LocalCommit = Boolean.parseBoolean(attr);
 
 		attr = self.getAttribute("ProviderThreshold");
 		if (!attr.isBlank())

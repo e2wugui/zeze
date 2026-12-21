@@ -39,7 +39,7 @@ Dbh2 是 Zeze **自研的分布式数据库抽象层**，内置**分桶（Bucket
 | `Dbh2` | 数据库实例，对外提供 `Database` 接口 |
 | `Dbh2Manager` | 管理**桶（Bucket）**的生命周期与分布（管桶，不是管多个 Dbh2 实例） |
 | `Master` | 桶的主节点，负责读写与 Raft 复制 |
-| `Commit` | 提交事务，`Dbh2LocalCommit` 用于本地提交配置 |
+| `Commit` | 提交事务，`Dbh2Config.LocalCommit` 选择提交模式 |
 | `Bucket` | 分桶，按 key 顺序范围分段的数据分片 |
 
 ## 分桶（Bucket）机制
@@ -65,9 +65,9 @@ Dbh2 是 Zeze **自研的分布式数据库抽象层**，内置**分桶（Bucket
 
 Raft 实现细节参见 [./svc-raft.md](./svc-raft.md)。
 
-## Dbh2LocalCommit 配置
+## Dbh2Config.LocalCommit 配置
 
-`Dbh2LocalCommit` 用于本地提交事务的配置，确保本地与远程数据的一致性。
+`<CustomizeConf Name="Dbh2Config"/>` 的 `LocalCommit` 默认为 `true`，由客户端进程协调提交。设置为 `false` 时，须在同一元素中设置 `CommitServerAddress` 指向独立的提交服务。
 
 ## 适用场景
 

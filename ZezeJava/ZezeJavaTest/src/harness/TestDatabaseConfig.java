@@ -16,15 +16,10 @@ import org.jspecify.annotations.Nullable;
  * Memory 语义测试直接使用 Config，不调用本助手；不要依赖 setter 调用历史区分配置。
  * RocksDb 目标为每个数据库生成独立目录（最贴近 Memory 的不共享状态语义），不接受 url；
  * 多 App 测试用 keepOriginal 豁免——RocksDb 目录锁不支持同进程多 App。
- * Dbh2 目标连接外部已启动的服务器，连接串唯一来源是 ZezeJavaTest/zeze.xml（详见dbh2UrlFromZezeXml）；
- * 本地提交CommitRocks{serverId}目录锁同 RocksDb 多 App 约束，沿用 keepOriginal 豁免。
+ * Dbh2 仅在被选中时从 dbh2.xml 读取测试客户端配置，提交服务仍使用自己的 zeze.xml。
  */
 public final class TestDatabaseConfig {
-
-	/** 远程提交模式的CommitServer直连地址：与TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT及
-	 * ZezeJavaTest/zeze.xml的Zeze.Dbh2.Commit Acceptor一致（自测漂移守卫校验三处同源）。 */
-	static final String COMMIT_SERVER_ADDRESS =
-			"127.0.0.1:" + TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT;
+	static final String DBH2_XML = "dbh2.xml";
 
 	private TestDatabaseConfig() {
 	}
@@ -74,6 +69,10 @@ public final class TestDatabaseConfig {
 	}
 
 	static Config apply(Config config, @Nullable String backend, @Nullable String url) {
+		return apply(config, backend, url, DBH2_XML);
+	}
+
+	static Config apply(Config config, @Nullable String backend, @Nullable String url, String dbh2Xml) {
 		if (backend == null || isExempt(config, backend))
 			return config;
 		var databases = config.getDatabaseConfMap().values().stream()
@@ -111,25 +110,26 @@ public final class TestDatabaseConfig {
 			return config;
 		}
 		if (Config.DbType.Dbh2.name().equals(backend)) {
-			// Dbh2非JDBC：连接串唯一来源是ZezeJavaTest/zeze.xml的Dbh2 DatabaseConf（外部dbh2服务器
-			// 须已启动；master直连url的ip:port，不经SM发现），不接受-P url。
-			// 不动druidConf；不摘Global（createDatabase的Dbh2分支无硬闸，可与GCM共存）；
-			// databaseName不触碰（共享库持久语义对齐JDBC/MongoDb批次）。
-			// 远程提交模式：2pc协调端点为环境内CommitServer（TestEnvLauncherListener按需启动或
-			// 复用外部，见COMMIT_SERVER_ADDRESS），app自身无CommitService与CommitRocks——被中断
-			// 的2pc由CommitServer自治恢复，桶侧悬挂事务探测有稳定目标（本地提交模式下app从不启动
-			// manager，探测端点无人监听→事务锁死桶键→后来者撞键红，soak两批次实锤）。
 			if (url != null && !url.isBlank())
-				throw new IllegalStateException("zeze.test.database=Dbh2 不接受 zeze.test.database.url"
-						+ "：连接串以 ZezeJavaTest/zeze.xml 的 Dbh2 DatabaseConf 为准");
-			var dbh2Url = dbh2UrlFromZezeXml(Path.of("zeze.xml"));
+				throw new IllegalStateException("zeze.test.database=Dbh2 不接受 zeze.test.database.url，"
+						+ "请在 " + dbh2Xml + " 中设置 DatabaseUrl");
+			var client = Config.load(dbh2Xml);
+			var source = client.getDatabaseConfMap().get("");
+			// Config.load 在文件不存在或没有 DatabaseConf 时会补一个 Memory 库。
+			if (source == null || source.getDatabaseType() != Config.DbType.Dbh2)
+				throw new IllegalStateException(dbh2Xml + " 必须配置默认 Dbh2 数据库");
+			var dbh2Url = source.getDatabaseUrl();
+			if (!dbh2Url.startsWith("dbh2://"))
+				throw new IllegalStateException(dbh2Xml + " 的 DatabaseUrl 需要 dbh2:// 前缀");
+
+			// 只切换共享库的类型和地址，保留原库名、事务选项及应用的其他配置。
 			for (var db : databases) {
 				db.setDatabaseType(Config.DbType.Dbh2);
 				db.setDatabaseUrl(dbh2Url);
 			}
-			config.setDbh2LocalCommit(false);
-			config.getCustomizes().putIfAbsent("Dbh2Config",
-					dbh2CommitServerConf(COMMIT_SERVER_ADDRESS));
+			var customize = client.getCustomizes().get("Dbh2Config");
+			if (customize != null)
+				config.getCustomizes().put("Dbh2Config", customize);
 			return config;
 		}
 		for (var db : databases) {
@@ -149,48 +149,6 @@ public final class TestDatabaseConfig {
 			return Files.createTempDirectory(root, "db_").toString();
 		} catch (IOException e) {
 			throw new IllegalStateException("create rocksdb test directory failed", e);
-		}
-	}
-
-	/**
-	 * 从测试配置zeze.xml提取Dbh2连接串（外部dbh2服务器的唯一事实来源）。
-	 * 条目位于注释块内亦有效（按原文正则匹配，不经XML解析器）：zeze.xml的注释块是"可用后端示例菜单"，
-	 * Dbh2行即当前部署的连接事实。
-	 */
-	static String dbh2UrlFromZezeXml(Path zezeXml) {
-		String text;
-		try {
-			text = Files.readString(zezeXml);
-		} catch (IOException e) {
-			throw new IllegalStateException("读取 " + zezeXml + " 失败：Dbh2连接串取自该文件", e);
-		}
-		var elementPattern = java.util.regex.Pattern.compile("<DatabaseConf\\b[^>]*>");
-		var urlPattern = java.util.regex.Pattern.compile("DatabaseUrl=\"([^\"]*)\"");
-		for (var elementMatcher = elementPattern.matcher(text); elementMatcher.find(); ) {
-			var element = elementMatcher.group();
-			if (!element.contains("DatabaseType=\"Dbh2\""))
-				continue;
-			var urlMatcher = urlPattern.matcher(element);
-			if (!urlMatcher.find())
-				throw new IllegalStateException(zezeXml + " 的 Dbh2 DatabaseConf 缺少 DatabaseUrl");
-			var value = urlMatcher.group(1);
-			if (!value.startsWith("dbh2://"))
-				throw new IllegalStateException(zezeXml + " 的 Dbh2 DatabaseUrl 需要 dbh2:// 前缀，当前: " + value);
-			return value;
-		}
-		throw new IllegalStateException(zezeXml + " 中未找到 DatabaseType=\"Dbh2\" 的 DatabaseConf（含DatabaseUrl）");
-	}
-
-	/** 合成Dbh2Config的CustomizeConf元素（CommitServerAddress），经getCustomizes注入，
-	 * Dbh2AgentManager构造期parseCustomize消费；配置文件中已有同名条目时不覆盖（putIfAbsent）。 */
-	private static org.w3c.dom.Element dbh2CommitServerConf(String address) {
-		try {
-			var xml = "<CustomizeConf Name=\"Dbh2Config\" CommitServerAddress=\"" + address + "\"/>";
-			var builder = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
-			var doc = builder.parse(new java.io.ByteArrayInputStream(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-			return doc.getDocumentElement();
-		} catch (Exception e) {
-			throw new IllegalStateException("create Dbh2Config CustomizeConf element failed", e);
 		}
 	}
 

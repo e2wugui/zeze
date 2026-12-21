@@ -189,7 +189,7 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 - **`CheckpointPeriod` 必须 >0**（2.0.2，`31356d535`）：`<=0` 启动即抛 `IllegalStateException`（此前单核 100% 忙转）。各环境 zeze.xml 逐份检查。
 - **`FastRedoWhenConflict` 缺省统一 false**（2.0.2，`2f40e963a`）：此前"有 zeze.xml 但未写该属性"隐式为 true；依赖旧行为的部署需显式写 `FastRedoWhenConflict="true"`。
 - **`ServerVersion` 属性删除**（2.0.4）：SM Identify 上报、Takeover 梯队判据改用 `appVersion` 高 16 位，确保正确填写应用主版本。
-- **Dbh2：`Dbh2LocalCommit="false"` 时必须配 `CommitServerAddress`**（2.0.3），否则构造期 fail-fast。
+- **Dbh2 客户端提交模式已迁入 `Dbh2Config`**。删除 `<zeze>` 根节点上的 `Dbh2LocalCommit`。远程提交的客户端须在 `<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="127.0.0.1:7788"/>` 中填写实际服务地址。旧属性已不再读取，未设置 `LocalCommit` 时默认为本地提交。
 - **`HotWorkingDir` / `HotDistributeDir` 属性删除**（2.1.0-SNAPSHOT）：`Config` 已移除相关字段与 getter/setter，zeze.xml 中可清理旧属性；solution.xml 中残留的 `hot` / `HotSrcDir` 属性将被 `Gen.exe` 静默忽略。
 
 新增可选项（按需）：`Config.EnableGlobalFastFail`（2.0.0，默认 false）、`zeze.collections.backend=pcollections|kt|ktt|myktt`（2.0.4 起，默认 2.0.5 起为 myktt；启动时定型）、旧版 Onz 协调决策 sync WAL 开关（2.0.6 默认开，组件移除后不再适用）。

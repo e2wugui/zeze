@@ -348,8 +348,8 @@ public class TestCommitServerTimeoutContract {
 		var xml = tempDir.resolve("remoteCommit.xml");
 		Files.writeString(xml, """
 				<?xml version="1.0" encoding="utf-8"?>
-				<zeze Dbh2LocalCommit="false">
-					<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:1"/>
+				<zeze>
+					<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="127.0.0.1:1"/>
 				</zeze>
 				""");
 		var manager = new Dbh2AgentManager(Config.load(xml.toString()));

@@ -159,10 +159,13 @@ Arch.Provider忙碌定义。即测试任务延迟了3000ms以后就会把服务�
 Arch.Provider熔断定义。即测试任务延迟了5000ms以后就会把服务器定义为熔断。
 这个会最终报告给linkd，禁止linkd的派发任务过来。
 
-* Dbh2LocalCommit = true
+## Dbh2 客户端提交模式
 
-Dbh2客户端使用的提交模式。Dbh2LocalCommit为true表示使用嵌入到本地进程
-的提交模式，false表示使用进程外独立的提交服务。
+Dbh2 默认在本地进程协调提交。需要独立提交服务时，在客户端配置中添加以下定制节。
+
+```xml
+<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="127.0.0.1:7788"/>
+```
 
 ## DatabaseConf
 ### 必要配置

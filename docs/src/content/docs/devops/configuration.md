@@ -35,7 +35,6 @@ Zeze 的配置通过 XML 文件（默认 `zeze.xml`）管理。除非特殊说�
     DelayRemoveHourEnd="7"
     DelayRemoveDays="7"
     OfflineTimerLimit="200"
-    Dbh2LocalCommit="true"
     ProviderThreshold="2000"
     ProviderOverload="4000"
     ProcedureStatisticsReportPeriod="60000"
@@ -230,6 +229,7 @@ Arch Provider 负载控制。任务延迟超过 Threshold（默认 2000ms）标�
 
 <!-- Dbh2 -->
 <DatabaseConf DatabaseType="Dbh2" DatabaseUrl="dbh2://127.0.0.1:10999/dbh2_unittest"/>
+<CustomizeConf Name="Dbh2Config" LocalCommit="true"/>
 ```
 
 #### DatabaseName

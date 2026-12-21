@@ -1,5 +1,7 @@
 package harness;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
 import Zeze.Config;
@@ -9,6 +11,7 @@ import Zeze.Transaction.DatabasePostgreSQL;
 import Zeze.Transaction.DatabaseSqlServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -182,76 +185,100 @@ public class TestDatabaseConfigTest {
 		}
 	}
 
+	private static String dbh2Client(Path dir) throws Exception {
+		return Files.writeString(dir.resolve("client.xml"), """
+				<zeze ServerId="123">
+					<DatabaseConf Name="" DatabaseType="Dbh2" DatabaseUrl="dbh2://localhost:12345/test"/>
+					<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="localhost:12346" RpcTimeout="1000"/>
+				</zeze>
+				""").toString();
+	}
+
 	@Test
-	public void dbh2SelectionAppliesUrlFromZezeXml() {
+	public void dbh2SelectionAppliesClientConfiguration(@TempDir Path dir) throws Exception {
 		var config = config();
+		config.setServerId(42);
 		config.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
 		var other = new Config.DatabaseConf();
 		other.setName("other");
 		config.getDatabaseConfMap().put("other", other);
-		assertSame(config, TestDatabaseConfig.apply(config, "Dbh2", null));
+		assertSame(config, TestDatabaseConfig.apply(config, "Dbh2", null, dbh2Client(dir)));
 		assertEquals(java.util.Set.of("shared", "other"), config.getDatabaseConfMap().keySet());
 		for (var db : config.getDatabaseConfMap().values()) {
 			assertEquals(Config.DbType.Dbh2, db.getDatabaseType());
-			// 漂移守卫：连接串唯一来源是ZezeJavaTest/zeze.xml，改xml须同步本断言。
-			assertEquals("dbh2://127.0.0.1:10999/dbh2_unittest", db.getDatabaseUrl());
-			assertNull(db.getDruidConf(), "Dbh2不动连接池配置");
+			assertEquals("dbh2://localhost:12345/test", db.getDatabaseUrl());
+			assertNull(db.getDruidConf());
 		}
-		// 远程提交模式：协调端点为环境内CommitServer，app无本地CommitService。
-		assertFalse(config.isDbh2LocalCommit());
 		var customize = config.getCustomizes().get("Dbh2Config");
 		assertNotNull(customize);
-		assertEquals(TestDatabaseConfig.COMMIT_SERVER_ADDRESS, customize.getAttribute("CommitServerAddress"));
-		// databaseName不被重定向触碰：fixture预置的保持预置值，未预置的保持DatabaseConf默认。
+		assertEquals("false", customize.getAttribute("LocalCommit"));
+		assertEquals("localhost:12346", customize.getAttribute("CommitServerAddress"));
+		assertEquals("1000", customize.getAttribute("RpcTimeout"));
+		assertEquals(42, config.getServerId());
 		assertEquals("test_database", config.getDatabaseConfMap().get("shared").getDatabaseName());
-		assertEquals("127.0.0.1", config.getGlobalCacheManagerHostNameOrAddress(),
-				"Dbh2与GCM无互斥硬闸，Global保持（区别于RocksDb分支）");
-		// 已选后端不重复切换（对齐JDBC路径的空集早退语义）。
+		assertEquals("127.0.0.1", config.getGlobalCacheManagerHostNameOrAddress());
 		assertSame(config, TestDatabaseConfig.apply(config, "unsupported", null));
 	}
 
 	@Test
-	public void dbh2CommitServerAddressMatchesZezeXmlAcceptor() throws Exception {
-		// 三处同源漂移守卫：harness注入地址 == listener端口常量 == zeze.xml的Zeze.Dbh2.Commit Acceptor。
-		var text = java.nio.file.Files.readString(java.nio.file.Path.of("zeze.xml"));
-		var m = java.util.regex.Pattern.compile(
-				"<ServiceConf Name=\"Zeze\\.Dbh2\\.Commit\">\\s*<Acceptor Ip=\"([^\"]*)\" Port=\"(\\d+)\"\\s*/>")
-				.matcher(text);
-		assertTrue(m.find(), "zeze.xml须有Zeze.Dbh2.Commit的Acceptor（环境CommitServer绑定与app连接的事实来源）");
-		assertEquals(m.group(1) + ":" + m.group(2), TestDatabaseConfig.COMMIT_SERVER_ADDRESS);
-		assertEquals(7788, TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT);
+	public void commitServerKeepsItsOwnConfiguration() {
+		var server = Config.load();
+		assertFalse(server.getCustomizes().containsKey("Dbh2Config"));
+		assertFalse(TestEnvLauncherListener.usesTestCommitServer(server));
+		var service = server.getServiceConf("Zeze.Dbh2.Commit");
+		assertNotNull(service);
+		assertEquals(1, service.acceptorCount());
+		service.forEachAcceptor(a -> {
+			assertEquals("127.0.0.1", a.getIp());
+			assertEquals(TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT, a.getPort());
+		});
 	}
 
 	@Test
-	public void dbh2SelectionRejectsUrlAndAllowsDisabledServiceManager() {
+	public void testCommitServerOnlyStartsForItsRemoteClients(@TempDir Path dir) throws Exception {
+		var client = Config.load(dbh2Client(dir));
+		assertFalse(TestEnvLauncherListener.usesTestCommitServer(client));
+		var section = client.getCustomizes().get("Dbh2Config");
+		section.setAttribute("CommitServerAddress", "127.0.0.1:" + TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT);
+		assertTrue(TestEnvLauncherListener.usesTestCommitServer(client));
+		section.setAttribute("LocalCommit", "true");
+		assertFalse(TestEnvLauncherListener.usesTestCommitServer(client));
+		section.removeAttribute("LocalCommit");
+		assertFalse(TestEnvLauncherListener.usesTestCommitServer(client));
+	}
+
+	@Test
+	public void dbh2SelectionRejectsUrlAndAllowsDisabledServiceManager(@TempDir Path dir) throws Exception {
 		var config = config();
 		assertThrows(IllegalStateException.class,
 				() -> TestDatabaseConfig.apply(config, "Dbh2", "dbh2://127.0.0.1:1/other"));
 		assertSharedMemory(config);
 		config.setServiceManager("disable");
-		assertSame(config, TestDatabaseConfig.apply(config, "Dbh2", null));
+		assertSame(config, TestDatabaseConfig.apply(config, "Dbh2", null, dbh2Client(dir)));
 		assertEquals("disable", config.getServiceManager());
 		assertEquals(Config.DbType.Dbh2, config.getDatabaseConfMap().get("shared").getDatabaseType());
 	}
 
 	@Test
-	public void dbh2UrlParserExtractsFromCommentAndFailsCleanly(
-			@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-		var empty = java.nio.file.Files.writeString(dir.resolve("empty.xml"), "<zeze/>");
-		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(empty));
-		// 条目在注释块内亦有效（按原文匹配）：zeze.xml现状即此形态。
-		var commented = java.nio.file.Files.writeString(dir.resolve("commented.xml"),
-				"<!--\n<DatabaseConf Name=\"\" DatabaseType=\"Dbh2\""
-						+ " DatabaseUrl=\"dbh2://127.0.0.1:10999/dbh2_unittest\"/>\n-->");
-		assertEquals("dbh2://127.0.0.1:10999/dbh2_unittest", TestDatabaseConfig.dbh2UrlFromZezeXml(commented));
-		// 非Dbh2条目不被误选。
-		var memoryOnly = java.nio.file.Files.writeString(dir.resolve("memory.xml"),
-				"<DatabaseConf Name=\"\" DatabaseType=\"Memory\" DatabaseUrl=\"\"/>");
-		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(memoryOnly));
-		// 前缀错误立即失败。
-		var badPrefix = java.nio.file.Files.writeString(dir.resolve("bad.xml"),
-				"<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"http://127.0.0.1:10999/x\"/>");
-		assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.dbh2UrlFromZezeXml(badPrefix));
+	public void dbh2ConfigurationIsOnlyReadForSelectedSharedDatabases(@TempDir Path dir) throws Exception {
+		var file = dir.resolve("missing.xml");
+		var config = config();
+		assertSame(config, TestDatabaseConfig.apply(config, null, null, file.toString()));
+		assertSharedMemory(config);
+		var exempt = TestDatabaseConfig.keepOriginal(config());
+		assertSame(exempt, TestDatabaseConfig.apply(exempt, "Dbh2", null, file.toString()));
+		assertSharedMemory(exempt);
+		assertThrows(IllegalStateException.class,
+				() -> TestDatabaseConfig.apply(config, "Dbh2", null, file.toString()));
+		for (var element : List.of(
+				"<!-- <DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"dbh2://localhost:12345/test\"/> -->",
+				"<DatabaseConf DatabaseType=\"Memory\"/>",
+				"<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"http://localhost:12345/test\"/>")) {
+			Files.writeString(file, "<zeze>" + element + "</zeze>");
+			assertThrows(IllegalStateException.class,
+					() -> TestDatabaseConfig.apply(config, "Dbh2", null, file.toString()));
+			assertSharedMemory(config);
+		}
 	}
 
 	@Test
@@ -269,7 +296,7 @@ public class TestDatabaseConfigTest {
 	 * 会使"未选择=豁免true"类断言翻红（六后端soak首验@Dbh2/@MySQL/@PG/@Mongo四批实锤，
 	 * RocksDb/Memory批ambient∈豁免集恰好为真——环境耦合红仅现于特定后端）。 */
 	@Test
-	public void conditionalKeepOriginalExemptsOnlyListedBackends() {
+	public void conditionalKeepOriginalExemptsOnlyListedBackends(@TempDir Path dir) throws Exception {
 		// 未选择后端（Memory形态）：豁免。
 		var config = config();
 		TestDatabaseConfig.keepOriginal(config, Config.DbType.RocksDb);
@@ -284,10 +311,10 @@ public class TestDatabaseConfigTest {
 		// 所选∉集合：放行重定向（Memory空url库被切换）。
 		var dbh2 = config();
 		TestDatabaseConfig.keepOriginal(dbh2, Config.DbType.RocksDb);
-		var applied = TestDatabaseConfig.apply(dbh2, "Dbh2", null);
+		var applied = TestDatabaseConfig.apply(dbh2, "Dbh2", null, dbh2Client(dir));
 		assertSame(dbh2, applied);
 		assertEquals(Config.DbType.Dbh2, dbh2.getDatabaseConfMap().get("shared").getDatabaseType());
-		assertEquals("dbh2://127.0.0.1:10999/dbh2_unittest", dbh2.getDatabaseConfMap().get("shared").getDatabaseUrl());
+		assertEquals("dbh2://localhost:12345/test", dbh2.getDatabaseConfMap().get("shared").getDatabaseUrl());
 	}
 
 	@ParameterizedTest

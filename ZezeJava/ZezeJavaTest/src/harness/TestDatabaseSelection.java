@@ -55,6 +55,7 @@ public class TestDatabaseSelection {
 			};
 			assertInstanceOf(expectedClass, app.getDatabase(""));
 			if ("Dbh2".equals(backend)
+					&& TestEnvLauncherListener.usesTestCommitServer(config)
 					&& !"off".equalsIgnoreCase(System.getProperty(TestEnvLauncherListener.ENV_OFF_PROPERTY)))
 				assertTrue(TestEnv.portReachable("127.0.0.1", TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT),
 						"Dbh2 远程提交服务未启动");

@@ -58,11 +58,11 @@ Master 维护数据库、表和桶的分布信息，提供建表、桶查询和�
 
 ### CommitServer
 
-可选的事务提交服务，将 Dbh2Agent 的事务提交功能移到独立进程处理，减轻应用端负担（应用进程崩溃不再丢失协调状态）。配置直连已实现：应用端配置 `Dbh2LocalCommit="false"` 并在 `Dbh2Config` 定制节配置 `CommitServerAddress`，客户端（`choiceCommitServer`）直连该地址提交事务；未配置时 `Dbh2AgentManager` 构造期即报配置错误（fail-fast），不会等到第一次提交才失败。
+应用可将事务提交交给独立的 CommitServer。在客户端的 `Dbh2Config` 定制节设置 `LocalCommit="false"` 和 `CommitServerAddress`。远程模式下缺少地址会在构造 `Dbh2AgentManager` 时立即报错。CommitServer 自身保留默认的本地提交模式。
 
 ```xml
-<zeze ... Dbh2LocalCommit="false">
-    <CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:7788"/>
+<zeze>
+    <CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="127.0.0.1:7788"/>
 </zeze>
 ```
 
@@ -70,7 +70,7 @@ Master 维护数据库、表和桶的分布信息，提供建表、桶查询和�
 
 本地提交复用开库时的 Master 连接。独立 CommitServer 从首个非空提交批次取得 Master 地址并建立连接。所有客户端的 `DatabaseUrl` 应使用相同的 Master 主机名和端口，且 CommitServer 必须能直连该地址。协调器会拒绝混用多个 Master 的提交。
 
-本地提交模式（`Dbh2LocalCommit="true"`，默认）下，提交协调内嵌在应用进程中：`Application.start()` 随启动拉起 `Dbh2AgentManager`，其 Commit 服务监听 `Zeze.Dbh2.Commit` Acceptor——这个地址就是桶端悬挂事务回查（探测）端点，随事务 prepare 发布给各桶并持久化，必须真实可连。`Port="0"` 时自动分配唯一端口（适用多应用同机同配置部署，如 Simulate 多 App），实际端口在绑定后发布。
+本地提交模式（`LocalCommit="true"`，默认）下，应用进程内的 `Dbh2AgentManager` 随 `Application.start()` 启动。其 Commit 服务监听 `Zeze.Dbh2.Commit` Acceptor，桶在 prepare 阶段持久化此地址并用它回查悬挂事务，因此该地址必须可达。`Port="0"` 时自动分配端口，绑定后发布实际端口，适用于同机多应用部署。
 
 ## Bucket 分桶机制
 

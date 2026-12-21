@@ -14,7 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * FND19 GA-D03回归：远程提交模式配置直连（拍板方案B）。
- * Dbh2LocalCommit=false时必须显式配置Dbh2Config的CommitServerAddress（单实例），
+ * Dbh2Config.LocalCommit=false时必须显式配置CommitServerAddress（单实例），
  * 未配置在Dbh2AgentManager构造期fail-fast（bug时构造成功，第一次commit走
  * choiceCommitServer抛UnsupportedOperationException，应用事务全部失败）；
  * choiceCommitServer改为返回配置直连地址。钉住三件事：
@@ -29,8 +29,8 @@ public class TestCommitServerFailFast {
 		var xml = tempDir.resolve("commitServerFailFast.xml");
 		Files.writeString(xml, """
 				<?xml version="1.0" encoding="utf-8"?>
-				<zeze Dbh2LocalCommit="false">
-					<CustomizeConf Name="Dbh2Config" CommitServerAddress="%s"/>
+				<zeze>
+					<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="%s"/>
 				</zeze>
 				""".formatted(address));
 		return xml;
@@ -45,11 +45,27 @@ public class TestCommitServerFailFast {
 	}
 
 	@Test
-	public void testUnconfiguredFailsFastAtConstruction() {
-		// 远程提交模式但未配置CommitServerAddress：构造期必须报配置错误。
-		var config = new Config();
-		config.setDbh2LocalCommit(false);
-		var ex = Assertions.assertThrows(RuntimeException.class,
+	public void localCommitIsDefault(@TempDir Path tempDir) throws Exception {
+		var dbh2 = new Dbh2Config();
+		Assertions.assertTrue(dbh2.isLocalCommit());
+		var xml = Files.writeString(tempDir.resolve("local.xml"), """
+				<zeze>
+					<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:12345"/>
+				</zeze>
+				""");
+		Config.load(xml.toString()).parseCustomize(dbh2);
+		Assertions.assertTrue(dbh2.isLocalCommit());
+	}
+
+	@Test
+	public void testUnconfiguredFailsFastAtConstruction(@TempDir Path tempDir) throws Exception {
+		var xml = Files.writeString(tempDir.resolve("missingAddress.xml"), """
+				<zeze>
+					<CustomizeConf Name="Dbh2Config" LocalCommit="false"/>
+				</zeze>
+				""");
+		var config = Config.load(xml.toString());
+		var ex = Assertions.assertThrows(IllegalArgumentException.class,
 				() -> new Dbh2AgentManager(config));
 		Assertions.assertTrue(ex.getMessage().contains("CommitServerAddress"),
 				"报错必须指明缺少CommitServerAddress配置: " + ex.getMessage());
@@ -61,6 +77,7 @@ public class TestCommitServerFailFast {
 		var config = Config.load(writeConfig(tempDir, "127.0.0.1:12345").toString());
 		var manager = new Dbh2AgentManager(config);
 		try {
+			Assertions.assertFalse(manager.getDbh2Config().isLocalCommit());
 			Assertions.assertEquals("127.0.0.1", manager.getDbh2Config().getCommitServerHost());
 			Assertions.assertEquals(12345, manager.getDbh2Config().getCommitServerPort());
 			var choice = choiceCommitServer(manager);
