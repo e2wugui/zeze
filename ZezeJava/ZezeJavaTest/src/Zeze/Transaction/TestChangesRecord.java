@@ -1,6 +1,7 @@
 package Zeze.Transaction;
 
 import static java.util.Objects.requireNonNull;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -22,10 +23,11 @@ import org.junit.jupiter.api.Test;
 public class TestChangesRecord {
 	private static ByteBuffer edit(@Nullable LogBean root) {
 		var bb = ByteBuffer.Allocate();
-		bb.WriteUInt(Changes.Record.Edit);
-		bb.WriteUInt(root != null ? 1 : 0);
+		bb.WriteByte(Changes.Record.Edit);
 		if (root != null)
 			root.encode(bb);
+		else
+			bb.WriteByte(0);
 		return bb;
 	}
 
@@ -55,7 +57,7 @@ public class TestChangesRecord {
 		var value = new BValue();
 		value.setInt_1(3);
 		var put = ByteBuffer.Allocate();
-		put.WriteUInt(Changes.Record.Put);
+		put.WriteByte(Changes.Record.Put);
 		value.encode(put);
 		var current = table.applyChange(null, put);
 		assertTrue(put.isEmpty());
@@ -72,9 +74,23 @@ public class TestChangesRecord {
 		assertEquals(7, current.getInt_1());
 
 		var remove = ByteBuffer.Allocate();
-		remove.WriteUInt(Changes.Record.Remove);
+		remove.WriteByte(Changes.Record.Remove);
 		assertNull(table.applyChange(current, remove));
 		assertTrue(remove.isEmpty());
+	}
+
+	@Test
+	public void consecutiveEditsStopAtTheirOwnTerminator() {
+		var table = new tflush();
+		var target = new BValue();
+		var input = ByteBuffer.Wrap(new byte[]{2, 0, 2, 0x10, 7, 0, 0});
+		assertSame(target, table.applyChange(target, input));
+		assertEquals(2, input.ReadIndex);
+		assertSame(target, table.applyChange(target, input));
+		assertEquals(7, target.getInt_1());
+		assertEquals(6, input.ReadIndex);
+		assertNull(table.applyChange(target, input));
+		assertTrue(input.isEmpty());
 	}
 
 	@Test
@@ -83,18 +99,16 @@ public class TestChangesRecord {
 		var previous = new BValue();
 		previous.setInt_1(73);
 
-		var malformedEdit = ByteBuffer.Allocate();
-		malformedEdit.WriteUInt(Changes.Record.Edit);
-		malformedEdit.WriteUInt(2);
-		assertThrows(IllegalArgumentException.class, () -> table.applyChange(previous, malformedEdit));
+		var malformedEdit = ByteBuffer.Wrap(new byte[]{Changes.Record.Edit});
+		assertThrows(IllegalStateException.class, () -> table.applyChange(previous, malformedEdit));
 		assertEquals(73, previous.getInt_1());
 
 		assertThrows(IllegalStateException.class, () -> table.applyChange(previous, ByteBuffer.Allocate()));
 		assertEquals(73, previous.getInt_1());
 
-		var unknownChange = ByteBuffer.Allocate();
-		unknownChange.WriteUInt(Changes.Record.Edit + 1);
+		var unknownChange = ByteBuffer.Wrap(new byte[]{(byte)0x80, Changes.Record.Remove});
 		assertThrows(IllegalArgumentException.class, () -> table.applyChange(previous, unknownChange));
+		assertEquals(1, unknownChange.ReadIndex);
 		assertEquals(73, previous.getInt_1());
 
 		assertThrows(IllegalStateException.class, () -> table.applyChange(null, edit(rootLog(1))));
@@ -147,6 +161,7 @@ public class TestChangesRecord {
 					assertEquals(30, requireNonNull(applied).getInt_1());
 				} else {
 					assertEquals(Changes.Record.Edit, record.getState());
+					assertArrayEquals(new byte[]{2, 0x10, 40, 0}, encoded.Copy());
 					assertSame(fresh, requireNonNull(record.getLogBean()).getThis());
 					var follower = new BValue();
 					follower.setInt_1(30);

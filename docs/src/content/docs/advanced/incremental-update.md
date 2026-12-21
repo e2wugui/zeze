@@ -43,6 +43,8 @@ else
 切换前用旧端消费完存量记录，或从同一位置的完整快照重建副本，再接入新流。完整 Bean 序列化及
 Changes.Record 的 Remove、Put、Edit 语义保持不变。
 
+记录状态固定占一个字节。Remove（`00`）无载荷，Put（`01`）后接完整值，Edit（`02`）后直接写根增量。原先的根日志数量已删除，空 Edit 只写 `02 00`。含根日志数量的旧增量流不能与新流混用。
+
 发送端按字段号递增直接向目标缓冲区写原生 Tag 和载荷，以 0 结束。标量和 BeanKey 采用各自的原生类型，
 String、Binary、Decimal 仍使用 BYTES。集合、CollOne、DynamicBean 的增量统一为 BEAN。
 完整动态值使用 DYNAMIC。动态编辑携带预期类型号，目标类型不一致时抛出异常。

@@ -146,8 +146,9 @@ public final class Changes {
 			}
 		}
 
+		/** 单字节状态后，Put 写完整值，Edit 写根增量（空增量仅写结束符），Remove 无载荷。 */
 		public void encode(ByteBuffer bb) {
-			bb.WriteUInt(state);
+			bb.WriteByte(state);
 			switch (state) {
 			case Remove:
 				break;
@@ -157,9 +158,10 @@ public final class Changes {
 				break;
 			case Edit:
 				var root = logBean;
-				bb.WriteUInt(root != null ? 1 : 0);
 				if (root != null)
 					root.encode(bb);
+				else
+					bb.WriteByte(0);
 				break;
 			}
 		}
@@ -172,7 +174,7 @@ public final class Changes {
 		public static @Nullable Bean apply(Table table, @Nullable Bean previous, IByteBuffer bb) {
 			Objects.requireNonNull(table, "table");
 			Objects.requireNonNull(bb, "bb");
-			int state = bb.ReadUInt();
+			int state = bb.ReadByte() & 0xff;
 			switch (state) {
 			case Remove:
 				return null;
@@ -185,11 +187,7 @@ public final class Changes {
 					throw new IllegalStateException("cannot apply an edit to a missing record: " + table.getName());
 				if (previous.isManaged())
 					throw new IllegalArgumentException("apply requires a detached bean: " + table.getName());
-				int count = bb.ReadUInt();
-				if (count == 1)
-					previous.applyDelta(bb);
-				else if (count != 0)
-					throw new IllegalArgumentException("record edit requires zero or one root log: " + count);
+				previous.applyDelta(bb);
 				return previous;
 			default:
 				throw new IllegalArgumentException("unknown record change state: " + state);

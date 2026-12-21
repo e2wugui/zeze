@@ -223,7 +223,7 @@ public class TestStreamingDeltaApply {
 		putValue.setInt_1(10);
 		putValue.setString3("hello");
 		var putBytes = ByteBuffer.Allocate(128);
-		putBytes.WriteUInt(Changes.Record.Put);
+		putBytes.WriteByte(Changes.Record.Put);
 		putValue.encode(putBytes);
 
 		var applied = table.applyChange(null, ByteBuffer.Wrap(putBytes.Copy()));
@@ -235,8 +235,7 @@ public class TestStreamingDeltaApply {
 		var editLog = new LogBean(0, applied);
 		editLog.getVariablesOrNew().put(1, new LogInt(applied, 1, null, 20));
 		var editBytes = ByteBuffer.Allocate(128);
-		editBytes.WriteUInt(Changes.Record.Edit);
-		editBytes.WriteUInt(1);
+		editBytes.WriteByte(Changes.Record.Edit);
 		editLog.encode(editBytes);
 
 		var edited = table.applyChange(applied, ByteBuffer.Wrap(editBytes.Copy()));
@@ -244,10 +243,10 @@ public class TestStreamingDeltaApply {
 		assertEquals(20, applied.getInt_1());
 		assertEquals("hello", applied.getString3());
 
-		// Empty Edit (count == 0) leaves previous untouched
+		// Empty Edit contains only the root terminator after the state.
 		var emptyEditBytes = ByteBuffer.Allocate(16);
-		emptyEditBytes.WriteUInt(Changes.Record.Edit);
-		emptyEditBytes.WriteUInt(0);
+		emptyEditBytes.WriteByte(Changes.Record.Edit);
+		emptyEditBytes.WriteByte(0);
 		assertSame(applied, table.applyChange(applied, ByteBuffer.Wrap(emptyEditBytes.Copy())));
 		assertEquals(20, applied.getInt_1());
 
@@ -256,7 +255,7 @@ public class TestStreamingDeltaApply {
 
 		// Remove
 		var removeBytes = ByteBuffer.Allocate(16);
-		removeBytes.WriteUInt(Changes.Record.Remove);
+		removeBytes.WriteByte(Changes.Record.Remove);
 		assertNull(table.applyChange(applied, ByteBuffer.Wrap(removeBytes.Copy())));
 	}
 }

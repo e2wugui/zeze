@@ -10,7 +10,9 @@
 
 ## 编码与回放边界
 
-[Changes.Record](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Changes.java) 保留 Remove、Put 和 Edit 的外层语义。Edit 直接写根日志。[LogBean.encodeChild](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogBean.java) 按字段号递增写子项原生 Tag，然后直接调用子项 encode。原来的每层缓冲区分配和 WriteBytes 复制均已移除。多业务字段的排序、事务日志收集和监听器视图仍保留。
+[Changes.Record](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Changes.java) 以单字节状态开头。Remove（`00`）无载荷，Put（`01`）后接完整值，Edit（`02`）后直接写根增量，不写根日志数量。空 Edit 为 `02 00`，其中第二个字节是根增量结束符。字段 1 修改为整数 7 的 Edit 为 `02 10 07 00`。每次回放消费一条记录。
+
+[LogBean.encodeChild](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogBean.java) 按字段号递增写子项原生 Tag，然后直接调用子项 encode。原来的每层缓冲区分配和 WriteBytes 复制均已移除。多业务字段的排序、事务日志收集和监听器视图仍保留。
 
 [Bean.applyDelta](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Bean.java) 拒绝零字段号差值和累加溢出。生成的 applyDeltaField 将复合字段交给 `child.applyDelta(tag, bb)` 校验 BEAN 类型，再就地回放。未知业务字段通过 [IByteBuffer.SkipUnknownField](../ZezeJava/ZezeJava/src/main/java/Zeze/Serialize/IByteBuffer.java) 递归跳过，保留 `MAX_SKIP_UNKNOWN_FIELD_DEPTH = 100`。LIST 带元素类型和数量，MAP 带键值类型和数量，DYNAMIC 为有符号 long 和 BEAN。扩展字段号、LIST 长度和 MAP 数量在窄化为 int 前检查溢出。
 
