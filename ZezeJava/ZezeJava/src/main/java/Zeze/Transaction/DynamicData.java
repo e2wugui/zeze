@@ -4,10 +4,9 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
-/** DynamicBean 的纯数据形态：按 typeId 持有可替换的内部 Data，用于快照与序列化。 */
+/** DynamicBean 的纯数据形态：只保存实际值，特殊类型编号由字段映射计算。 */
 public abstract class DynamicData extends Data {
 	protected Data data = EmptyBean.Data.instance;
-	protected long typeId = EmptyBean.Data.TYPEID;
 
 	/** 生成的字段包装类以自身作为 T，共享 copy 的协变返回实现。 */
 	public abstract static class Typed<T extends DynamicData> extends DynamicData {
@@ -26,30 +25,25 @@ public abstract class DynamicData extends Data {
 	}
 
 	public void setData(@Nullable Data data) {
-		if (data instanceof DynamicData dynamic)
-			data = dynamic.data;
-		else if (data == null)
-			data = EmptyBean.Data.instance;
-		setDataWithSpecialTypeId(specialTypeId(data), data);
+		var value = data != null ? unwrap(data) : EmptyBean.Data.instance;
+		specialTypeId(value); // 在替换前校验目标字段允许的类型。
+		this.data = value;
 	}
 
-	private void setDataWithSpecialTypeId(long specialTypeId, Data data) {
-		if (data instanceof DynamicData) // 不允许嵌套放入DynamicData,否则序列化会输出错误的数据流
-			data = ((DynamicData)data).data;
-		typeId = specialTypeId;
-		this.data = data;
+	private static Data unwrap(Data value) {
+		return value instanceof DynamicData dynamic ? dynamic.data : value;
 	}
 
 	public long getTypeId() {
-		return typeId;
+		return specialTypeId(data);
 	}
 
 	@Override
 	public long typeId() {
-		return typeId;
+		return getTypeId();
 	}
 
-	/** 仅映射非空业务值，返回非零编号。 */
+	/** 仅映射非空业务值，返回非零编号。映射必须稳定且无副作用。 */
 	protected abstract long toTypeId(Data data);
 
 	/** 仅接收非零编号，未知编号可返回 null。 */
@@ -78,7 +72,7 @@ public abstract class DynamicData extends Data {
 		var data = createValue(typeId);
 		if (data == null)
 			throw new IllegalStateException("incompatible DynamicData typeId=" + typeId);
-		setDataWithSpecialTypeId(typeId, data);
+		this.data = unwrap(data);
 		return data;
 	}
 
@@ -101,13 +95,12 @@ public abstract class DynamicData extends Data {
 	}
 
 	public boolean isEmpty() {
-		return typeId == EmptyBean.Data.TYPEID && data.getClass() == EmptyBean.Data.class;
+		return data == EmptyBean.Data.instance;
 	}
 
 	@Override
 	public void reset() {
 		data = EmptyBean.Data.instance;
-		typeId = EmptyBean.Data.TYPEID;
 	}
 
 	@Override
@@ -119,8 +112,9 @@ public abstract class DynamicData extends Data {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		bb.WriteLong(typeId);
-		data.encode(bb);
+		var value = data;
+		bb.WriteLong(specialTypeId(value));
+		value.encode(bb);
 	}
 
 	@Override
@@ -128,14 +122,13 @@ public abstract class DynamicData extends Data {
 		var newTypeId = bb.ReadLong();
 		var newData = createValue(newTypeId);
 		if (newData == null) {
-			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD) {
-				newTypeId = EmptyBean.Data.TYPEID;
+			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD)
 				newData = EmptyBean.Data.instance;
-			} else
+			else
 				throw new IllegalStateException("incompatible DynamicData typeId=" + newTypeId);
 		}
 		newData.decode(bb);
-		setDataWithSpecialTypeId(newTypeId, newData);
+		data = unwrap(newData);
 	}
 
 	@Override
@@ -150,7 +143,8 @@ public abstract class DynamicData extends Data {
 
 	@Override
 	public int hashCode() {
-		return Long.hashCode(typeId) ^ data.hashCode();
+		var value = data;
+		return Long.hashCode(specialTypeId(value)) ^ value.hashCode();
 	}
 
 	@Override
@@ -160,6 +154,8 @@ public abstract class DynamicData extends Data {
 		if (o == null || getClass() != o.getClass())
 			return false;
 		var that = (DynamicData)o;
-		return typeId == that.typeId && data.equals(that.data);
+		var left = data;
+		var right = that.data;
+		return specialTypeId(left) == that.specialTypeId(right) && left.equals(right);
 	}
 }

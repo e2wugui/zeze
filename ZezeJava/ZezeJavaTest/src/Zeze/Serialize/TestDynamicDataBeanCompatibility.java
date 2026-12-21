@@ -5,6 +5,7 @@ import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.DynamicData;
 import Zeze.Transaction.EmptyBean;
+import Zeze.Util.Json;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Key;
@@ -22,6 +23,48 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestDynamicDataBeanCompatibility {
+	private static final class AliasData extends DynamicData {
+		@Override
+		protected long toTypeId(Data value) {
+			assertInstanceOf(BSimple.Data.class, value);
+			return 2;
+		}
+
+		@Override
+		protected @Nullable Data toData(long id) {
+			return id == 2 || id == 123456 ? new BSimple.Data() : null;
+		}
+	}
+
+	@Test
+	public void aliasesUseFieldIdForBinaryJsonCopyAndEquality() {
+		var canonical = new AliasData();
+		var simple = new BSimple.Data();
+		simple.setInt_1(42);
+		canonical.setData(simple);
+
+		var bytes = ByteBuffer.Allocate();
+		bytes.WriteLong(123456);
+		simple.encode(bytes);
+		var decoded = new AliasData();
+		decoded.decode(bytes);
+		assertTrue(bytes.isEmpty());
+		assertEquals(2, decoded.typeId());
+		assertEquals(canonical, decoded);
+		assertEquals(canonical.hashCode(), decoded.hashCode());
+		assertEquals(canonical, decoded.copy());
+		var output = ByteBuffer.Allocate();
+		decoded.encode(output);
+		assertEquals(2, output.ReadLong());
+
+		for (var text : new String[]{"{typeId:123456,data:{int_1:42}}", "{data:{int_1:42},typeId:123456}"}) {
+			var target = new AliasData();
+			Json.parse(text, target);
+			assertEquals(canonical, target);
+			assertTrue(Json.toCompactString(target).startsWith("{\"typeId\":2,\"data\":"));
+		}
+	}
+
 	@Test
 	public void generatedCopiesPreserveFieldTypesAndOwnTheirPayloads() {
 		var bean = new BValue.DynamicBean_dynamic14();
@@ -55,6 +98,7 @@ public class TestDynamicDataBeanCompatibility {
 		assertEquals(7, source.getTypeId());
 		assertEquals(8, target.getTypeId());
 		assertSame(payload, target.getData());
+		assertNotEquals(source, target);
 
 		var encoded = ByteBuffer.Allocate();
 		target.encode(encoded);

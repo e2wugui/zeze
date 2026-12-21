@@ -6,7 +6,10 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Map.Entry;
+import Zeze.Transaction.Bean;
+import Zeze.Transaction.Data;
 import Zeze.Transaction.DynamicBean;
+import Zeze.Transaction.DynamicData;
 import org.jspecify.annotations.Nullable;
 import static Zeze.Util.Json.*;
 
@@ -586,8 +589,8 @@ public final class JsonWriter {
 			tabs++;
 			boolean prettyFormat = (flags & FLAG_PRETTY_FORMAT) != 0;
 			boolean writeNull = (flags & FLAG_WRITE_NULL) != 0;
-			var dynamic = obj instanceof DynamicBean d ? d : null;
-			var payload = dynamic != null ? dynamic.getBean() : null;
+			Object payload = obj instanceof DynamicBean bean ? bean.getBean()
+					: obj instanceof DynamicData data ? data.getData() : null;
 			for (FieldMeta fieldMeta : classMeta.fieldMetas) {
 				Object subObj = null;
 				int type = fieldMeta.type;
@@ -649,9 +652,10 @@ public final class JsonWriter {
 					write(unsafe.getInt(obj, offset));
 					break;
 				case TYPE_DYNAMIC_ID:
-					assert dynamic != null && payload != null;
+					assert payload != null;
 					ensure(21);
-					write(dynamic.specialTypeId(payload));
+					write(obj instanceof DynamicBean bean ? bean.specialTypeId((Bean)payload)
+							: ((DynamicData)obj).specialTypeId((Data)payload));
 					break;
 				case TYPE_LONG:
 					ensure(21);

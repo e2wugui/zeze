@@ -45,6 +45,8 @@ v2.0.0 是主断点（JDK、依赖、API 家族、线格式），v2.0.x 各版�
 
 生成类的 `toTypeId`、`toBean(long)` 和 `toData(long)` 改为 `protected`。外部调用方用 `specialTypeId(value)` 获取字段编号，用 `createValue(id)` 创建值而不替换当前内容（未知编号可能返回 null）。需要立即替换时用 `newBean(id)` 或 `newData(id)`。无参的 Bean 和 Data 转换方法不变。
 
+`DynamicData` 已删除受保护的 `typeId` 字段。手写子类改用 `getTypeId()` 读取编号，通过 `setData(value)` 或 `newData(id)` 替换内容并重新编译。两种动态包装类都按当前字段映射计算编号。旧编号别名仍可由工厂接受，二进制和 JSON 写回时使用规范编号，升级前请确认接收方能识别它。JSON 中的 `typeId` 是虚拟字段，字段过滤器可按传入的基类和字段名识别它。
+
 ## 2. 环境与依赖
 
 **JDK**：构建与运行最低 21。Maven 消费口径从 11 升到 21（`2f88f5871`）；Gradle 工具链 v1.6.3 起本就要求 21，Gradle 消费者无额外动作。

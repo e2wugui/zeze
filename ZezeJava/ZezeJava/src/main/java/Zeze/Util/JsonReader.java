@@ -683,13 +683,12 @@ public final class JsonReader {
 					unsafe.putInt(obj, offset, parseInt());
 					break;
 				case TYPE_DYNAMIC_ID:
+					if (payload != null)
+						throw new IllegalArgumentException("duplicate dynamic typeId");
+					payload = createDynamicValue(obj, parseLong());
+					break;
 				case TYPE_LONG:
-					if (type == TYPE_DYNAMIC_ID || dynamic != null && fm == dynamic.typeId()) {
-						if (payload != null)
-							throw new IllegalArgumentException("duplicate dynamic typeId");
-						payload = createDynamicValue(obj, parseLong());
-					} else
-						unsafe.putLong(obj, offset, parseLong());
+					unsafe.putLong(obj, offset, parseLong());
 					break;
 				case TYPE_FLOAT:
 					unsafe.putFloat(obj, offset, (float)parseDouble());

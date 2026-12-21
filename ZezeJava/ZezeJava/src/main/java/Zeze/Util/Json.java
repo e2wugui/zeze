@@ -117,11 +117,11 @@ public final class Json implements Cloneable {
 	}
 
 	// 仅提供 fieldNameFilter 所需的反射描述，不创建实例。
-	private static final class DynamicBeanJson {
+	private static final class DynamicJson {
 		long typeId;
 	}
 
-	record DynamicFields(@Nullable FieldMeta typeId, @Nullable FieldMeta payload) {
+	record DynamicFields(@Nullable FieldMeta payload) {
 	}
 
 	public static final class ClassMeta<T> {
@@ -292,9 +292,11 @@ public final class Json implements Cloneable {
 			ctor = getDefCtor(klass);
 			BiFunction<Class<?>, Field, @Nullable String> fieldNameFilter = json.fieldNameFilter;
 			FieldMeta virtualId = null;
-			if (DynamicBean.class.isAssignableFrom(klass)) {
-				var field = Objects.requireNonNull(getDeclaredField(DynamicBeanJson.class, "typeId"));
-				var name = fieldNameFilter != null ? fieldNameFilter.apply(DynamicBean.class, field) : field.getName();
+			Class<?> dynamicBase = DynamicBean.class.isAssignableFrom(klass) ? DynamicBean.class
+					: DynamicData.class.isAssignableFrom(klass) ? DynamicData.class : null;
+			if (dynamicBase != null) {
+				var field = Objects.requireNonNull(getDeclaredField(DynamicJson.class, "typeId"));
+				var name = fieldNameFilter != null ? fieldNameFilter.apply(dynamicBase, field) : field.getName();
 				if (name != null)
 					virtualId = new FieldMeta(TYPE_DYNAMIC_ID, -1, name, long.class, null, null, field);
 			}
@@ -384,34 +386,18 @@ public final class Json implements Cloneable {
 					put(j++, new FieldMeta(type, (int)offset, fn, fieldClass, fieldCtor, keyReader, field));
 				}
 			}
-			if (DynamicBean.class.isAssignableFrom(klass))
-				dynamicFields = initDynamicFields(DynamicBean.class, "bean");
-			else if (DynamicData.class.isAssignableFrom(klass))
-				dynamicFields = initDynamicFields(DynamicData.class, "data");
-			else
-				dynamicFields = null;
+			dynamicFields = dynamicBase != null ? initDynamicFields(dynamicBase) : null;
 			if (dynamicFields != null)
 				parser = JsonReader::parseDynamic;
 		}
 
-		private DynamicFields initDynamicFields(Class<?> base, String payloadName) {
-			FieldMeta typeId = null;
-			FieldMeta payload = null;
-			for (int i = 0; i < fieldMetas.length; i++) {
-				FieldMeta fm = fieldMetas[i];
-				if (fm.type != TYPE_DYNAMIC_ID && fm.field.getDeclaringClass() != base)
-					continue;
-				// fieldNameFilter 可重命名或过滤字段，按原始 Java 字段名识别。
-				String name = fm.field.getName();
-				if (name.equals("typeId")) {
-					typeId = fm;
-					// 编号优先写出，读取时可直接创建内容对象。
-					fieldMetas[i] = fieldMetas[0];
-					fieldMetas[0] = fm;
-				} else if (name.equals(payloadName))
-					payload = fm;
-			}
-			return new DynamicFields(typeId, payload);
+		private DynamicFields initDynamicFields(Class<?> base) {
+			String payloadName = base == DynamicBean.class ? "bean" : "data";
+			// fieldNameFilter 可重命名或过滤字段，按原始 Java 字段名识别。
+			for (var fm : fieldMetas)
+				if (fm.field.getDeclaringClass() == base && fm.field.getName().equals(payloadName))
+					return new DynamicFields(fm);
+			return new DynamicFields(null);
 		}
 
 		public static int getType(Class<?> klass) {
