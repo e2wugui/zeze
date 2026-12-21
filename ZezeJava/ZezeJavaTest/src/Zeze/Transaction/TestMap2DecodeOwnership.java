@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestMap2DecodeOwnership {
-	private static byte[] encode(Log log) {
+	private static byte[] encode(Change log) {
 		var buffer = ByteBuffer.Allocate();
 		log.encode(buffer);
 		return buffer.Copy();

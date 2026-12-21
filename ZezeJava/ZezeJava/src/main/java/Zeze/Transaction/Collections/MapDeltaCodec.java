@@ -28,7 +28,7 @@ final class MapDeltaCodec {
 	}
 
 	static <K, V extends Bean> void encodeBeans(ByteBuffer bb, BeanValueMapMeta<K, V> meta,
-			Map<K, @Nullable V> modified, Map<K, LogBean> edits) {
+			Map<K, @Nullable V> modified, Map<K, BeanChange> edits) {
 		int last = encodeModified(bb, meta, meta.valueEncodeType, (out, value) -> value.encode(out), modified);
 		if (!edits.isEmpty()) {
 			bb.WriteTag(last, CHANGED, IByteBuffer.MAP);

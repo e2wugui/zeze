@@ -7,20 +7,20 @@ import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.Log;
+import Zeze.Transaction.Change;
 import org.jspecify.annotations.Nullable;
 
 /** Map2 消费日志的共用载荷；具体家族只决定容器、键顺序和最终源值的定位。 */
-abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> extends LogBean {
+abstract class Map2ChangeBase<K, V extends Bean, M extends BeanValueMapMeta<K, V>> extends BeanChange {
 	final M meta;
 	/**
 	 * 结构增量单容器：value 非 null 为替换项，null 为删除标记。
 	 * 与 changedWithKey（原位修改）互斥由 addChild 单查找保证（替换/删除直接吸收键槽）。
 	 */
 	private @Nullable Map<K, @Nullable V> modified;
-	private @Nullable Map<K, LogBean> changedWithKey;
+	private @Nullable Map<K, BeanChange> changedWithKey;
 
-	LogMap2Base(int varId, @Nullable Bean self, M meta, @Nullable Map<K, @Nullable V> modified) {
+	Map2ChangeBase(int varId, @Nullable Bean self, M meta, @Nullable Map<K, @Nullable V> modified) {
 		super(varId, self);
 		this.meta = meta;
 		this.modified = modified;
@@ -35,7 +35,7 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 		return values != null ? values : (modified = newMap());
 	}
 
-	public Map<K, LogBean> getChangedWithKey() {
+	public Map<K, BeanChange> getChangedWithKey() {
 		var edits = changedWithKey;
 		return edits != null ? edits : (changedWithKey = newMap());
 	}
@@ -45,7 +45,7 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 		return modified != null ? modified : Collections.emptyMap();
 	}
 
-	final Map<K, LogBean> changedForRead() {
+	final Map<K, BeanChange> changedForRead() {
 		return changedWithKey != null ? changedWithKey : Collections.emptyMap();
 	}
 
@@ -85,7 +85,7 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 		MapDeltaCodec.encodeBeans(bb, meta, modifiedForRead(), changedForRead());
 	}
 
-	private static Bean requireSourceValue(LogBean child) {
+	private static Bean requireSourceValue(BeanChange child) {
 		var item = child.getThis();
 		if (item == null)
 			throw new IllegalStateException("map change requires a source Bean");
@@ -93,8 +93,8 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 	}
 
 	@Override
-	public boolean addChild(Bean source, Log vlog) {
-		var child = (LogBean)vlog;
+	public boolean addChild(Bean source, Change vlog) {
+		var child = (BeanChange)vlog;
 		var item = requireSourceValue(child);
 		var mapKey = item.mapKey();
 		if (mapKey == null)

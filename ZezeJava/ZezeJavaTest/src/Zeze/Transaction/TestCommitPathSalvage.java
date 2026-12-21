@@ -281,7 +281,7 @@ public class TestCommitPathSalvage {
 		public long value;
 
 		@Override
-		public Zeze.Transaction.Collections.LogBean createLogBean(@Nullable TransactionLog log) {
+		public Zeze.Transaction.Collections.BeanChange createChange(@Nullable TransactionLog log) {
 			collectFailures.incrementAndGet();
 			throw new IllegalStateException("simulated post-apply collect failure");
 		}

@@ -12,7 +12,7 @@
 
 [Changes.Record](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Changes.java) 以单字节状态开头。Remove（`00`）无载荷，Put（`01`）后接完整值，Edit（`02`）后直接写根增量，不写根日志数量。空 Edit 为 `02 00`，其中第二个字节是根增量结束符。字段 1 修改为整数 7 的 Edit 为 `02 10 07 00`。每次回放消费一条记录。
 
-[LogBean.encodeChild](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogBean.java) 按字段号递增写子项原生 Tag，然后直接调用子项 encode。原来的每层缓冲区分配和 WriteBytes 复制均已移除。多业务字段的排序、事务日志收集和监听器视图仍保留。
+[BeanChange.encodeChild](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/BeanChange.java) 按字段号递增写子项原生 Tag，然后直接调用子项 encode。原来的每层缓冲区分配和 WriteBytes 复制均已移除。多业务字段的排序、事务日志收集和监听器视图仍保留。
 
 [Bean.applyDelta](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Bean.java) 拒绝零字段号差值和累加溢出。生成的 applyDeltaField 将复合字段交给 `child.applyDelta(tag, bb)` 校验 BEAN 类型，再就地回放。未知业务字段通过 [IByteBuffer.SkipUnknownField](../ZezeJava/ZezeJava/src/main/java/Zeze/Serialize/IByteBuffer.java) 递归跳过，保留 `MAX_SKIP_UNKNOWN_FIELD_DEPTH = 100`。LIST 带元素类型和数量，MAP 带键值类型和数量，DYNAMIC 为有符号 long 和 BEAN。扩展字段号、LIST 长度和 MAP 数量在窄化为 int 前检查溢出。
 
@@ -26,14 +26,14 @@
 | --- | --- |
 | [CollOne](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogOne.java) | 1 完整 BEAN 替换，2 增量 BEAN 编辑。两者互斥，空操作仅写结束符 |
 | [DynamicBean](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/LogDynamic.java) | 1 DYNAMIC 含新 specialTypeId 和完整值，2 DYNAMIC 含预期 specialTypeId 和子增量。互斥，空操作同上 |
-| [List1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogList1.java)、[List2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogList2.java) | 1 清空，2 有序结构操作，3 按最终下标原位编辑（仅 List2） |
+| [List1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/List1Change.java)、[List2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/List2Change.java) | 1 清空，2 有序结构操作，3 按最终下标原位编辑（仅 List2） |
 | [Set1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/SetDeltaCodec.java) | 1 新增、2 删除，均为 `LIST<T>` |
 | [Map1、SortedMap1、Map2、SortedMap2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/MapDeltaCodec.java) | 1 删除 `LIST<K>`，2 新增或替换 `MAP<K,V>`，3 原位编辑 `MAP<K,BEAN>`。仅 Map2 和 SortedMap2 接受字段 3 |
 | GTable | 外层复用 Map2。行的 [BeanMap1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/GTable/BeanMap1.java) 和 [BeanMap2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/GTable/BeanMap2.java) 通过手写的 `applyDeltaField` 回放内层 Map。即使单元格是动态值，完整行的类型仍然是 BEAN |
 
 [标量日志](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Logs) 和 [ApplyDelta](../Gen/Gen/java/ApplyDelta.cs) 的标量分支无需改变。bool、byte、short、int、long 用 INTEGER，float、double 和各向量沿用各自类型，Quaternion 用 VECTOR4，BeanKey 用 BEAN。String、Binary 和按字符串写入的 Decimal 用 BYTES。集合元素可参考 [SerializeHelper.CodecFuncs](../ZezeJava/ZezeJava/src/main/java/Zeze/Serialize/SerializeHelper.java)。索引和删除数量作为 INTEGER 应按有符号整数写入，不能照搬裸 `WriteUInt`。显式写出 0 索引和操作所需的默认值，避免与缺失字段混淆。
 
-集合事务状态使用 `*TxnLog`，采集变更时使用 `Tracked*TxnLog`，Bean 元素或值使用 `TrackedBean*TxnLog`。监听器继续接收 `LogList1`、`LogMap2` 等变更日志。原 `LogList1.OpLog` 已提取为同包的 `ListOp`，读取操作序列仍使用 `getOpLogs()`。
+集合事务状态使用 `*TxnLog`，采集变更时使用 `Tracked*TxnLog`，Bean 元素或值使用 `TrackedBean*TxnLog`。监听器接收 `List1Change`、`Map2Change` 等变更日志。列表通过 `getOperations()` 返回原始 `ListOp` 序列，批量合并只发生在编码时。
 
 ## ListDelta 定稿
 
@@ -87,7 +87,7 @@ JDK 21 手工构造根 Bean 的字段 1，字节数包含该字段的 Tag 和根
 
 ## 运行库实测
 
-用 JDK 21.0.13 分别编译基线和新实现。临时 Java 探针构造相同的发送端日志，调用真实 LogBean.encode 和目标 Bean.applyDelta。根字段号为 1，整数值为 7，Map 键为 1，动态类型号为 1。List 的 ADD 从空列表追加，零散 MODIFY 的下标为 0、2、4 等。复用预分配的 32 KiB 缓冲区，字节数含根字段 Tag 和结束符，不含 Changes.Record 头。回放复用目标，ADD 的计时含清空列表。
+用 JDK 21.0.13 分别编译基线和新实现。临时 Java 探针构造相同的发送端日志，调用真实 BeanChange.encode 和目标 Bean.applyDelta。根字段号为 1，整数值为 7，Map 键为 1，动态类型号为 1。List 的 ADD 从空列表追加，零散 MODIFY 的下标为 0、2、4 等。复用预分配的 32 KiB 缓冲区，字节数含根字段 Tag 和结束符，不含 Changes.Record 头。回放复用目标，ADD 的计时含清空列表。
 
 每版用 3 个独立 JVM（堆 512 MiB），交替运行。每个场景分别预热 15 轮、测量 7 轮，取轮次中位数再取 JVM 间中位数。分配量由 ThreadMXBean 获取当前线程分配字节数。各列均为基线 → 新版，每次操作对应整条增量。
 

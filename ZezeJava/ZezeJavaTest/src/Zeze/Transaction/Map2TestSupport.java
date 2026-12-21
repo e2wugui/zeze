@@ -8,9 +8,9 @@ import java.util.Set;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.BeanChange;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
 import Zeze.Transaction.Logs.LogInt;
@@ -47,13 +47,13 @@ public final class Map2TestSupport {
 		return new LogLong(new EmptyBean(), id, LONG_VH, value);
 	}
 
-	public static ByteBuffer encode(Log log) {
+	public static ByteBuffer encode(Change log) {
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);
 		return bb;
 	}
 
-	public static void apply(Bean target, Log log) {
+	public static void apply(Bean target, Change log) {
 		var bb = encode(log);
 		target.applyDelta(bb);
 		if (!bb.isEmpty())
@@ -76,12 +76,12 @@ public final class Map2TestSupport {
 		return new Changes(listeners, savepoint);
 	}
 
-	public static <K, V extends Bean> LogMap2<K, V> wireLog(PMap2<K, V> map) {
-		return new LogMap2<>(map.variableId(), null, map.getMeta(), null);
+	public static <K, V extends Bean> Map2Change<K, V> wireLog(PMap2<K, V> map) {
+		return new Map2Change<>(map.variableId(), null, map.getMeta(), null);
 	}
 
-	public static <K extends Comparable<K>, V extends Bean> LogSortedMap2<K, V> wireLog(PSortedMap2<K, V> map) {
-		return new LogSortedMap2<>(map.variableId(), null, map.comparator(), map.getMeta(), null);
+	public static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> wireLog(PSortedMap2<K, V> map) {
+		return new SortedMap2Change<>(map.variableId(), null, map.comparator(), map.getMeta(), null);
 	}
 
 	static Application newApp(String name) throws Exception {
@@ -136,9 +136,9 @@ public final class Map2TestSupport {
 		}
 	}
 
-	static LogBean collect(Bean map, LogBean childChange) {
+	static BeanChange collect(Bean map, BeanChange childChange) {
 		attach(map);
-		var payload = map.createLogBean(null);
+		var payload = map.createChange(null);
 		payload.addChild(map, childChange);
 		return payload;
 	}

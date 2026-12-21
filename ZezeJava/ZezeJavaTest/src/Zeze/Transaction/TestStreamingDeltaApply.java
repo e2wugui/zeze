@@ -4,7 +4,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
 import Zeze.Serialize.Vector2;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Logs.LogInt;
 import Zeze.Transaction.Logs.LogLong;
 import Zeze.Transaction.Logs.LogString;
@@ -115,7 +115,7 @@ public class TestStreamingDeltaApply {
 		var deltaPayload = ByteBuffer.Allocate(64);
 		deltaPayload.WriteTag(0, 2, IByteBuffer.DYNAMIC);
 		deltaPayload.WriteLong(BValue.DynamicTypeId_Dynamic14_demo_Bean1);
-		var editLog = new LogBean(0, sourceBean);
+		var editLog = new BeanChange(0, sourceBean);
 		editLog.getVariablesOrNew().put(1, new LogInt(sourceBean, 1, null, 888));
 		editLog.encode(deltaPayload);
 		deltaPayload.WriteByte(0);
@@ -196,14 +196,14 @@ public class TestStreamingDeltaApply {
 	@Test
 	public void beanInheritanceForwardsApplyDeltaFieldToSuperclass() {
 		var child = new ChildBean();
-		var logBean = new LogBean(0, child);
-		logBean.getVariablesOrNew().put(1, new LogInt(child, 1, null, 11));
-		logBean.getVariablesOrNew().put(3, new LogString(child, 3, null, "child"));
-		logBean.getVariablesOrNew().put(2, new LogLong(child, 2, null, 22L)); // 乱序插入验证编码排序
-		logBean.getVariablesOrNew().put(9, new LogInt(child, 9, null, 99)); // 未知字段
+		var beanChange = new BeanChange(0, child);
+		beanChange.getVariablesOrNew().put(1, new LogInt(child, 1, null, 11));
+		beanChange.getVariablesOrNew().put(3, new LogString(child, 3, null, "child"));
+		beanChange.getVariablesOrNew().put(2, new LogLong(child, 2, null, 22L)); // 乱序插入验证编码排序
+		beanChange.getVariablesOrNew().put(9, new LogInt(child, 9, null, 99)); // 未知字段
 
 		var out = ByteBuffer.Allocate(128);
-		logBean.encode(out);
+		beanChange.encode(out);
 
 		var follower = new ChildBean();
 		var in = ByteBuffer.Wrap(out.Copy());
@@ -232,7 +232,7 @@ public class TestStreamingDeltaApply {
 		assertEquals("hello", applied.getString3());
 
 		// Edit (in-place mutation)
-		var editLog = new LogBean(0, applied);
+		var editLog = new BeanChange(0, applied);
 		editLog.getVariablesOrNew().put(1, new LogInt(applied, 1, null, 20));
 		var editBytes = ByteBuffer.Allocate(128);
 		editBytes.WriteByte(Changes.Record.Edit);

@@ -96,7 +96,7 @@ Transaction.whileCommit(() -> {
 
 ### 3. 自定义日志等需要直接操作事务内部的高级功能
 
-如果你要写自定义日志（通过继承 `Zeze.Transaction.Log`），需要遵守一条硬规则：**`commit()` 必须成功，否则会触发 `halt`（停服）**。这是因为提交阶段已经无法再回滚重做，任何失败都被视为不可恢复。`commit()` 里通常只做纯内存的、确定能成功的操作（比如把数据交换进数据结构），绝不放可能失败的逻辑。
+如果你要写自定义日志（通过实现 `Zeze.Transaction.TransactionLog`），需要遵守一条硬规则：**`commit()` 必须成功，否则会触发 `halt`（停服）**。这是因为提交阶段已经无法再回滚重做，任何失败都被视为不可恢复。`commit()` 里通常只做纯内存的、确定能成功的操作（比如把数据交换进数据结构），绝不放可能失败的逻辑。
 
 > 事务机制本身的细节（乐观锁如何加锁、重做上限、`whileCommit`/`whileRollback` 的完整语义），可以参考 [transaction](../reference/transaction.md)；线程模型与上述高级场景的深入说明，参考 [advanced-threads](../reference/advanced-threads.md)；与第三方系统交互的注意事项，参考 [third-party-interactions](../reference/third-party-interactions.md)。
 

@@ -17,10 +17,10 @@ import Zeze.Serialize.ByteBuffer;
 import harness.FastServerIds;
 
 import Zeze.Transaction.Changes;
-import Zeze.Transaction.Collections.LogMap1;
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSet1;
-import Zeze.Transaction.Log;
+import Zeze.Transaction.Collections.Map1Change;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.Set1Change;
+import Zeze.Transaction.Change;
 import demo.Module1.BSimple;
 import demo.Module2.BValue;
 import org.junit.jupiter.api.AfterEach;
@@ -327,7 +327,7 @@ public class TestChangeListener {
 					break;
 				case Changes.Record.Edit:
 					var delta = ByteBuffer.Allocate();
-					requireNonNull(record.getLogBean()).encode(delta);
+					requireNonNull(record.getBeanChange()).encode(delta);
 					requireNonNull(follower).applyDelta(delta);
 					Assertions.assertTrue(delta.isEmpty());
 					break;
@@ -375,7 +375,7 @@ public class TestChangeListener {
 					var.OnChanged(key, requireNonNull(r.getValue()));
 				break;
 			case Changes.Record.Edit:
-				var logbean = r.getLogBean();
+				var logbean = r.getBeanChange();
 				for (var e : Vars.entrySet()) {
 					//noinspection DataFlowIssue
 					var vlog = logbean.getVariables().get(e.getKey());
@@ -390,7 +390,7 @@ public class TestChangeListener {
 	interface VarListener {
 		void OnChanged(Object key, Bean value);
 
-		void OnChanged(Object key, Log log, Changes.Record record);
+		void OnChanged(Object key, Change log, Changes.Record record);
 
 		void OnRemoved(Object key);
 	}
@@ -437,9 +437,9 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			@SuppressWarnings("unchecked")
-			var noteMap1 = (LogMap1<Long, Long>)note;
+			var noteMap1 = (Map1Change<Long, Long>)note;
 
 			for (var a : noteMap1.getModified().entrySet()) {
 				if (a.getValue() != null)
@@ -484,7 +484,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getDynamic14();
 		}
 
@@ -515,7 +515,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getByte13();
 		}
 
@@ -550,7 +550,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getBean12().copy();
 		}
 
@@ -601,9 +601,9 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			@SuppressWarnings("unchecked")
-			var noteMap2 = (LogMap2<Long, BValue>)note;
+			var noteMap2 = (Map2Change<Long, BValue>)note;
 			noteMap2.forEachUpsert((changedKey, changedValue) -> requireNonNull(newValue).put(changedKey, changedValue));
 			noteMap2.forEachRemoved(r -> requireNonNull(newValue).remove(r));
 		}
@@ -653,9 +653,9 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			@SuppressWarnings("unchecked")
-			var noteSet = (LogSet1<Integer>)note;
+			var noteSet = (Set1Change<Integer>)note;
 			for (var a : noteSet.getModified().entrySet()) {
 				if (a.getValue() != null)
 					requireNonNull(newValue).add(a.getKey());
@@ -704,7 +704,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = new ArrayList<>();
 			for (var e : requireNonNull(((demo.Module1.BValue)record.getValue())).getList9()) {
 				newValue.add(e.copy());
@@ -738,7 +738,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getBytes8();
 		}
 
@@ -769,7 +769,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getDouble7();
 		}
 
@@ -800,7 +800,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getFloat6();
 		}
 
@@ -831,7 +831,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getShort5();
 		}
 
@@ -862,7 +862,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).isBool4();
 		}
 
@@ -894,7 +894,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getString3();
 		}
 
@@ -925,7 +925,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getLong2();
 		}
 
@@ -956,7 +956,7 @@ public class TestChangeListener {
 		}
 
 		@Override
-		public final void OnChanged(Object key, Log note, Changes.Record record) {
+		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			newValue = requireNonNull(((demo.Module1.BValue)record.getValue())).getInt_1();
 		}
 

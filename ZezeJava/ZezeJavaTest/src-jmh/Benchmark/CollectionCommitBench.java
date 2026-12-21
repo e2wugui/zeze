@@ -178,7 +178,7 @@ public class CollectionCommitBench {
 			return;
 		try {
 			var root = (BValue)record.getValue();
-			if (root == null || record.getVariableLog(variableId) == null || value(root) != expected)
+			if (root == null || record.getVariableChange(variableId) == null || value(root) != expected)
 				throw new IllegalStateException("incomplete collection notification");
 			listenerSink = value(root);
 			++notifications;

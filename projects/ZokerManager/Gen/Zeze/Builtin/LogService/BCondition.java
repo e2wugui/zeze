@@ -401,21 +401,15 @@ public final class BCondition extends Zeze.Transaction.Bean implements BConditio
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _BeginTime = _v_.longValue(); break;
-                case 2: _EndTime = _v_.longValue(); break;
-                case 3: _Words.followerApply(_v_); break;
-                case 4: _ContainsType = _v_.intValue(); break;
-                case 5: _Pattern = _v_.stringValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _BeginTime = _o_.ReadLong(_t_); return true;
+        case 2: _EndTime = _o_.ReadLong(_t_); return true;
+        case 3: _Words.applyDelta(_t_, _o_); return true;
+        case 4: _ContainsType = _o_.ReadInt(_t_); return true;
+        case 5: _Pattern = _o_.ReadString(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 

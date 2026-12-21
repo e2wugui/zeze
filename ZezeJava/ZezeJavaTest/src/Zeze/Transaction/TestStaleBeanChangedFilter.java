@@ -2,10 +2,10 @@ package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
-import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogMap2;
+import Zeze.Transaction.Collections.BeanChange;
+import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.Collections.LogOne;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
 import demo.Module1.BValue;
@@ -24,9 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 用户持有陈旧引用继续修改是合法调用序列；旧实现只有 key 级过滤
  * （replaced/removed/存在性），仍可能放行错误的值身份，
  * follower 侧被应用到覆盖后的新值上，主从静默分歧。
- * 修复：收集阶段要求 child.getThis()==source.map.get(k)（LogMap2/LogSortedMap2），
- * LogDynamic.addChild 要求 logBean.getThis()==当前内部bean。
- * 对照组：LogList2 历来就有身份过滤（v==bean 逐位搜索），本修复对齐家族语义。
+ * 修复：收集阶段要求 child.getThis()==source.map.get(k)（Map2Change/SortedMap2Change），
+ * LogDynamic.addChild 要求 beanChange.getThis()==当前内部bean。
+ * 对照组：List2Change 历来就有身份过滤（v==bean 逐位搜索），本修复对齐家族语义。
  * <p>
  * 纯单元：不起应用/网络，为 Map2 构造合法源关系并真实 collect 陈旧字段日志，
  * Dynamic 同样经 addChild 收集，再走 encode→decode→followerApply
@@ -35,21 +35,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestStaleBeanChangedFilter {
 	// varId=2 是 BValue.long2；伪造"更早事务装入的bean的字段日志"。
-	private static LogBean newBeanLog(BValue bean, long long2) {
-		var logBean = new LogBean(0, bean);
+	private static BeanChange newBeanLog(BValue bean, long long2) {
+		var beanChange = new BeanChange(0, bean);
 		var varLog = Map2TestSupport.longLog(2, long2);
-		logBean.getVariablesOrNew().put(2, varLog);
-		return logBean;
+		beanChange.getVariablesOrNew().put(2, varLog);
+		return beanChange;
 	}
 
-	private static ByteBuffer encodeThenWrap(Log log) {
+	private static ByteBuffer encodeThenWrap(Change log) {
 		var bb = ByteBuffer.Allocate(256);
 		log.encode(bb);
 		return ByteBuffer.Wrap(bb.Bytes, bb.ReadIndex, bb.size());
 	}
 
 	private static <M extends Bean & java.util.Map<String, BValue>> void assertFollower(
-			M follower, Log stale, Log live) {
+			M follower, Change stale, Change live) {
 		var value = new BValue();
 		follower.put("k", value);
 		Map2TestSupport.apply(follower, stale);
@@ -69,11 +69,11 @@ public class TestStaleBeanChangedFilter {
 		var map = new PMap2<String, BValue>(String.class, BValue.class);
 		map.put("k", current);
 		@SuppressWarnings("unchecked")
-		var log = (LogMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(stale, 9));
+		var log = (Map2Change<String, BValue>)Map2TestSupport.collect(map, newBeanLog(stale, 9));
 
 		assertTrue(log.getChangedWithKey().isEmpty(), "陈旧引用的changed必须被身份校验过滤");
 		@SuppressWarnings("unchecked")
-		var live = (LogMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(current, 7));
+		var live = (Map2Change<String, BValue>)Map2TestSupport.collect(map, newBeanLog(current, 7));
 		assertTrue(live.getChangedWithKey().containsKey("k"), "当前值的changed不得误杀");
 		assertFollower(new PMap2<>(String.class, BValue.class), log, live);
 	}
@@ -86,11 +86,11 @@ public class TestStaleBeanChangedFilter {
 		var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
 		map.put("k", current);
 		@SuppressWarnings("unchecked")
-		var log = (LogSortedMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(stale, 9));
+		var log = (SortedMap2Change<String, BValue>)Map2TestSupport.collect(map, newBeanLog(stale, 9));
 
 		assertTrue(log.getChangedWithKey().isEmpty(), "陈旧引用的changed必须被身份校验过滤");
 		@SuppressWarnings("unchecked")
-		var live = (LogSortedMap2<String, BValue>)Map2TestSupport.collect(map, newBeanLog(current, 7));
+		var live = (SortedMap2Change<String, BValue>)Map2TestSupport.collect(map, newBeanLog(current, 7));
 		assertTrue(live.getChangedWithKey().containsKey("k"), "当前值的changed不得误杀");
 		assertFollower(new PSortedMap2<>(String.class, BValue.class), log, live);
 	}
@@ -130,9 +130,9 @@ public class TestStaleBeanChangedFilter {
 		var staleInner = new BValue(); // 更早事务 setBean 装入的旧内部bean
 		var currentInner = new BValue(); // 本事务前 setBean 替换上的新内部bean
 		dyn.bean = currentInner;
-		var log = new LogDynamic(dyn, 14, dyn); // 本事务未 setBean：value==null，logBean 分支
+		var log = new LogDynamic(dyn, 14, dyn); // 本事务未 setBean：value==null，beanChange 分支
 		log.addChild(dyn, newBeanLog(staleInner, 9)); // txn3：陈旧引用的修改被collect
-		assertNull(log.logBean, "陈旧内部bean的字段日志必须在收集阶段过滤");
+		assertNull(log.beanChange, "陈旧内部bean的字段日志必须在收集阶段过滤");
 
 		var followerInner = new BValue();
 		var followerDyn = new TestDynamic14();
@@ -140,10 +140,10 @@ public class TestStaleBeanChangedFilter {
 		followerDyn.applyDelta(encodeThenWrap(log));
 		assertEquals(0, followerInner.getLong2(), "follower当前内部bean不得被陈旧字段日志污染");
 
-		// 正控：当前内部bean自身的logBean保留并正常应用。
+		// 正控：当前内部bean自身的beanChange保留并正常应用。
 		var live = new LogDynamic(dyn, 14, dyn);
 		live.addChild(dyn, newBeanLog(currentInner, 7));
-		assertNotNull(live.logBean, "当前内部bean的logBean不得误杀");
+		assertNotNull(live.beanChange, "当前内部bean的beanChange不得误杀");
 		followerDyn.applyDelta(encodeThenWrap(live));
 		assertEquals(7, followerInner.getLong2());
 	}
@@ -156,9 +156,9 @@ public class TestStaleBeanChangedFilter {
 		var collOne = new CollOne<>(currentInner, BValue::new);
 		collOne.initRootInfo(new Record.RootInfo(newStubRecord(), new TableKey(1, "StaleBeanCollOne")), parent);
 
-		// 仅修改陈旧引用：createLogBean(null) 产生增量节点，addChild 必须过滤非当前实例。
+		// 仅修改陈旧引用：createChange(null) 产生增量节点，addChild 必须过滤非当前实例。
 		@SuppressWarnings("unchecked")
-		var log = (LogOne<BValue>)collOne.createLogBean(null);
+		var log = (LogOne<BValue>)collOne.createChange(null);
 		assertTrue(log.addChild(collOne, newBeanLog(staleInner, 9)));
 
 		var followerInner = new BValue();
@@ -167,7 +167,7 @@ public class TestStaleBeanChangedFilter {
 		assertSame(followerInner, followerCollOne.getValue(), "陈旧增量不得替换follower当前bean");
 		assertEquals(0, followerInner.getLong2(), "follower当前内部bean不得被陈旧字段日志污染");
 
-		// 正控（且同节点先遇陈旧引用后遇当前引用）：陈旧引用不得占坑，当前内部bean的logBean必须保留并原位应用。
+		// 正控（且同节点先遇陈旧引用后遇当前引用）：陈旧引用不得占坑，当前内部bean的beanChange必须保留并原位应用。
 		assertTrue(log.addChild(collOne, newBeanLog(currentInner, 7)));
 		followerCollOne.applyDelta(encodeThenWrap(log));
 		assertSame(followerInner, followerCollOne.getValue(), "原位增量应保持follower当前bean身份");

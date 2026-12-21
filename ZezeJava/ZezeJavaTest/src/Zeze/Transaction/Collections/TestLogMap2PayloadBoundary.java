@@ -13,7 +13,7 @@ public class TestLogMap2PayloadBoundary {
 	@Test
 	public void sourcePayloadCannotCommitOrBeginSavepoint() {
 		var meta = Map2Meta.get(Long.class, BValue.class);
-		var leader = new LogMap2<Long, BValue>(0, null, meta, null);
+		var leader = new Map2Change<Long, BValue>(0, null, meta, null);
 		var v1 = new BValue();
 		v1.mapKey(1L);
 		v1.setInt_1(73);

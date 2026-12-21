@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Logs.LogDecimal;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -51,7 +51,7 @@ public class TestLogDecimalPrecision {
 
 	private static BigDecimal roundTrip(BigDecimal origin) {
 		var source = new DecimalBean();
-		var root = new LogBean(0, source);
+		var root = new BeanChange(0, source);
 		root.getVariablesOrNew().put(1, new LogDecimal(source, 1, DecimalBean.VH, origin));
 		var encoded = ByteBuffer.Allocate();
 		root.encode(encoded);

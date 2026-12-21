@@ -250,11 +250,11 @@ public class PList1<V> extends PList<V> {
 	}
 
 	@Override
-	public LogBean createLogBean(@Nullable TransactionLog finalLog) {
+	public BeanChange createChange(@Nullable TransactionLog finalLog) {
 		if (finalLog == null)
-			return new LogList1<>(variableId(), this, meta, null);
+			return new List1Change<>(variableId(), this, meta, null);
 		//noinspection unchecked
 		var delta = (TrackedListTxnLog<V>)finalLog;
-		return new LogList1<>(variableId(), this, meta, delta.getOpLogs());
+		return new List1Change<>(variableId(), this, meta, delta.getOperations());
 	}
 }

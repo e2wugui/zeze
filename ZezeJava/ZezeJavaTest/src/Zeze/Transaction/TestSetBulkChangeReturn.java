@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * FND7-08：PSet1/LogSet1的addAll/removeAll用批量plusAll/minusAll的same-instance
+ * FND7-08：PSet1/Set1Change的addAll/removeAll用批量plusAll/minusAll的same-instance
  * 判定"是否变化"，但pcollections的MapPSet批量操作恒新建包装——无变化也恒返回true、
  * 恒把c全量记入added/removed日志，违反Collection契约"发生了变化才返回true"。
  * 修复：逐项plus/minus判定（单项无变化返回同一实例），无变化时不记账不返回true。
@@ -42,7 +42,7 @@ public class TestSetBulkChangeReturn {
 
 	@Test
 	public void testManagedAddAllNoChangeReturnsFalse() throws Exception {
-		// 托管路径（LogSet1）：无变化时返回false且added/removed日志不膨胀。
+		// 托管路径（Set1Change）：无变化时返回false且added/removed日志不膨胀。
 		var app = Map2TestSupport.newApp("TestSetBulkChangeReturn");
 		try {
 			var table = (demo.Module1.tflush)java.util.Objects.requireNonNull(app.getTable("demo_Module1_tflush"));

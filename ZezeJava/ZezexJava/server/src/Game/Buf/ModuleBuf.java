@@ -4,7 +4,7 @@ import java.util.Objects;
 import Zeze.Game.OnlineSpec;
 import Zeze.Transaction.*;
 import Game.*;
-import Zeze.Transaction.Collections.LogMap2;
+import Zeze.Transaction.Collections.Map2Change;
 
 public class ModuleBuf extends AbstractModule {
 	@Override
@@ -45,7 +45,7 @@ public class ModuleBuf extends AbstractModule {
 			case Changes.Record.Edit:
 				// 增量变化，通知变更。
 				@SuppressWarnings("unchecked")
-				var notemap2 = (LogMap2<Integer, BBuf>)c.getVariableLog(tbufs.VAR_Bufs);
+				var notemap2 = (Map2Change<Integer, BBuf>)c.getVariableChange(tbufs.VAR_Bufs);
 				if (null != notemap2) {
 					SChanged changed2 = new SChanged();
 					changed2.Argument.setChangeTag(BBufChanged.ChangeTagNormalChanged);

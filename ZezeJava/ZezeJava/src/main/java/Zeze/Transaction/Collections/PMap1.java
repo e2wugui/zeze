@@ -169,11 +169,11 @@ public class PMap1<K, V> extends PMap<K, V> {
 	}
 
 	@Override
-	public LogBean createLogBean(@Nullable TransactionLog finalLog) {
+	public BeanChange createChange(@Nullable TransactionLog finalLog) {
 		if (finalLog == null)
-			return new LogMap1<>(variableId(), this, meta, null);
+			return new Map1Change<>(variableId(), this, meta, null);
 		//noinspection unchecked
 		var delta = (TrackedMapTxnLog<K, V>)finalLog;
-		return new LogMap1<>(variableId(), this, meta, delta.getModified());
+		return new Map1Change<>(variableId(), this, meta, delta.getModified());
 	}
 }

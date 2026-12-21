@@ -7,7 +7,7 @@ import org.pcollections.Empty;
 import org.pcollections.TreePMap;
 
 /**
- * LogMap1/LogSortedMap1.remove(K,V) 空值防御对齐回归（20261020-06）：
+ * Map1Change/SortedMap1Change.remove(K,V) 空值防御对齐回归（20261020-06）：
  * 托管路径旧形态 value.equals(old) 对 null 值 NPE，非托管分支（PMap1/PMap2/PSortedMap1/2
  * 的 exist!=null && exist.equals(v)）同输入安静返回 false——同输入两分支行为对齐为 false。
  */

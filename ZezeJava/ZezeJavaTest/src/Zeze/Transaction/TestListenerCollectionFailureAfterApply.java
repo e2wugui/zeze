@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Logs.LogLong;
 import harness.Fast;
 import harness.Regression;
@@ -99,7 +99,7 @@ public class TestListenerCollectionFailureAfterApply {
 		}
 
 		@Override
-		public LogBean createLogBean(@Nullable TransactionLog finalLog) {
+		public BeanChange createChange(@Nullable TransactionLog finalLog) {
 			if (value == 10) {
 				System.out.println("APPLIED_BEFORE_COLLECTION");
 				System.out.flush();

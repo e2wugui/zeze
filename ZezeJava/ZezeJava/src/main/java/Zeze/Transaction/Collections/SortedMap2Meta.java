@@ -24,13 +24,13 @@ public final class SortedMap2Meta<K extends Comparable<K>, V extends Bean> exten
 			Class<K> keyClass, Class<V> valueClass) {
 		var keyType = Reflect.boxedClass(keyClass);
 		var map = metas.computeIfAbsent(keyType, kc -> {
-			checkNonBeanKey("PSortedMap2 (LogSortedMap2)", kc);
+			checkNonBeanKey("PSortedMap2 (SortedMap2Change)", kc);
 			return new ConcurrentHashMap<>();
 		});
 		var meta = map.get(valueClass);
 		if (meta == null) {
 			meta = map.computeIfAbsent(valueClass, ignored -> {
-				Meta1.checkConcreteBeanValue("PSortedMap2 (LogSortedMap2)", valueClass);
+				Meta1.checkConcreteBeanValue("PSortedMap2 (SortedMap2Change)", valueClass);
 				return new SortedMap2Meta<>(keyType, valueClass);
 			});
 		}
@@ -42,8 +42,8 @@ public final class SortedMap2Meta<K extends Comparable<K>, V extends Bean> exten
 			Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor) {
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
-		checkNonBeanKey("PSortedMap2 (LogSortedMap2)", keyType);
-		Meta1.rejectDynamicBeanBase("PSortedMap2 (LogSortedMap2)", valueClass);
+		checkNonBeanKey("PSortedMap2 (SortedMap2Change)", keyType);
+		Meta1.rejectDynamicBeanBase("PSortedMap2 (SortedMap2Change)", valueClass);
 		return new SortedMap2Meta<>(keyType, valueClass, valueCtor);
 	}
 }

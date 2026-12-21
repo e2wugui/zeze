@@ -22,13 +22,13 @@ public final class SortedMap1Meta<K extends Comparable<K>, V> extends Meta2<K, V
 		var keyType = Reflect.boxedClass(keyClass);
 		var valueType = Reflect.boxedClass(valueClass);
 		var map = metas.computeIfAbsent(keyType, kc -> {
-			checkNonBeanKey("PSortedMap1 (LogSortedMap1)", kc);
+			checkNonBeanKey("PSortedMap1 (SortedMap1Change)", kc);
 			return new ConcurrentHashMap<>();
 		});
 		var meta = map.get(valueType);
 		if (meta == null) {
 			meta = map.computeIfAbsent(valueType, ignored -> {
-				checkNonBeanValue1("PSortedMap1 (LogSortedMap1)", "use PSortedMap2", valueType);
+				checkNonBeanValue1("PSortedMap1 (SortedMap1Change)", "use PSortedMap2", valueType);
 				return new SortedMap1Meta<>(keyType, valueType);
 			});
 		}

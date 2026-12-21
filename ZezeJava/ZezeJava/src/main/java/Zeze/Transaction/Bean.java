@@ -7,7 +7,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Util.KV;
 import Zeze.Util.Reflect;
 import Zeze.Util.Str;
@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 import Zeze.Transaction.Record.RootInfo;
 
 /**
- * 受管数据 Bean 基类：承载 objectId、rootInfo/parent 受管关系与修改日志（Log），
+ * 受管数据 Bean 基类：承载 objectId、rootInfo/parent 受管关系与字段变更（Change），
  * 是表格记录与事务化集合元素的数据基元。
  * <p>按 BEAN 写出的完整值（含手写实现）须按字段号递增写标准 Tag，继承层以 1 分隔，末尾写 0。
  * decode 与 {@link IByteBuffer#SkipUnknownField(int) SkipUnknownField(BEAN)} 须消费相同范围。
@@ -272,8 +272,8 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	/**
 	 * 基于最终保存点日志创建变更消费节点；null 表示无结构日志，借用的 Bean 与集合笔记仅在提交持锁期间有效。
 	 */
-	public LogBean createLogBean(@Nullable TransactionLog finalLog) {
-		return new LogBean(variableId, this);
+	public BeanChange createChange(@Nullable TransactionLog finalLog) {
+		return new BeanChange(variableId, this);
 	}
 
 	// 表记录数据版本号，供子类覆写。

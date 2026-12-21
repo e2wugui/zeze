@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * FND7-05：PSortedMap1/PSortedMap2构造器未拒绝Bean key（PMap1/PSet1判例姊妹）。
- * 排序map本体TreePMap按compareTo定序没问题，但日志簿记LogSortedMap1.replaced/removed
+ * 排序map本体TreePMap按compareTo定序没问题，但日志簿记SortedMap1Change.replaced/removed
  * 是HashMap/HashSet——Bean值语义equals配身份hashCode，等值bean落不同桶静默漏命中：
  * mergeChangeNote漏合并，encode按身份哈希迭代序写出重复条目，follower解码plusAll的
  * 终值依赖迭代序，可致静默主从分歧。修复：构造器对Bean key类型显式拒绝。

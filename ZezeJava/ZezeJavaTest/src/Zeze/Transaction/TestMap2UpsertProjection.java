@@ -17,7 +17,7 @@ import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.Map2DeltaTestSupport;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
@@ -33,14 +33,14 @@ public class TestMap2UpsertProjection {
 		return bean;
 	}
 
-	private static LogBean fieldChange(BValue bean) {
-		var log = new LogBean(0, bean);
+	private static BeanChange fieldChange(BValue bean) {
+		var log = new BeanChange(0, bean);
 		var field = Map2TestSupport.longLog(2, bean.getLong2());
 		log.getVariablesOrNew().put(2, field);
 		return log;
 	}
 
-	private static byte[] encode(Log log) {
+	private static byte[] encode(Change log) {
 		var out = ByteBuffer.Allocate();
 		log.encode(out);
 		return out.Copy();
@@ -162,7 +162,7 @@ public class TestMap2UpsertProjection {
 		var source = new PMap2<Integer, BValue>(Integer.class, BValue.class);
 		var payload = Map2DeltaTestSupport.map(source, delta -> {});
 
-		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new LogBean(0, null)));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(0, null)));
 		assertThrows(IllegalStateException.class, () -> payload.addChild(source, fieldChange(bean(7))));
 		assertTrue(payload.getChangedWithKey().isEmpty());
 	}
@@ -177,7 +177,7 @@ public class TestMap2UpsertProjection {
 		var actions = new AtomicInteger();
 		payload.forEachUpsert((key, value) -> actions.incrementAndGet());
 		assertEquals(2, actions.get());
-		payload.getChangedWithKey().put(3, new LogBean(0, null));
+		payload.getChangedWithKey().put(3, new BeanChange(0, null));
 		actions.set(0);
 		assertThrows(IllegalStateException.class, () -> payload.forEachUpsert((key, value) -> actions.incrementAndGet()));
 		assertEquals(0, actions.get());
@@ -193,7 +193,7 @@ public class TestMap2UpsertProjection {
 		var actions = new AtomicInteger();
 		payload.forEachUpsert((key, value) -> actions.incrementAndGet());
 		assertEquals(2, actions.get());
-		payload.getChangedWithKey().put(3, new LogBean(0, null));
+		payload.getChangedWithKey().put(3, new BeanChange(0, null));
 		actions.set(0);
 		assertThrows(IllegalStateException.class, () -> payload.forEachUpsert((key, value) -> actions.incrementAndGet()));
 		assertEquals(0, actions.get());

@@ -7,7 +7,7 @@ import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.CheckpointMode;
-import Zeze.Transaction.Collections.LogMap2;
+import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Table;
 import demo.ModuleGTable.Bean1;
@@ -158,7 +158,7 @@ public class GTableCommitBench {
 			return;
 		try {
 			if (!Long.valueOf(1).equals(key) || record.getState() != Changes.Record.Edit
-				|| !(record.getVariableLog(1) instanceof LogMap2<?, ?>))
+				|| !(record.getVariableChange(1) instanceof Map2Change<?, ?>))
 				throw new IllegalStateException("expected one edited GTable root");
 			var source = record.getValue();
 			//noinspection DataFlowIssue

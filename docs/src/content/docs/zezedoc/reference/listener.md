@@ -34,7 +34,7 @@ public interface ChangeListener {
 | 状态 | 值 | 说明 | 附加方法 |
 |------|----|------|----------|
 | `Put` | 1 | 插入或整个替换 | `getValue()` 取新值 |
-| `Edit` | 2 | 增量修改，日志描述哪些字段变化 | `getVariableLog(id)` 等 |
+| `Edit` | 2 | 增量修改，日志描述哪些字段变化 | `getVariableChange(id)` 等 |
 | `Remove` | 0 | 删除 | |
 
 ```java
@@ -57,23 +57,23 @@ ChangeListener listener = (key, r) -> {
 
 ## 增量日志结构（Edit 时）
 
-`Edit` 状态下 `Changes.Record` 携带增量日志，通过 `getVariableLog(variableId)` 取得：
+`Edit` 状态下 `Changes.Record` 携带增量日志，通过 `getVariableChange(variableId)` 取得。回调期间只读访问，需要留存时应立即复制所需值。
 
 | 日志类型 | 适用容器 | 说明 |
 |----------|----------|------|
-| `LogBean` | Bean | Bean 修改，Variables 映射 `variableId -> Log` |
-| `LogList1` | List | List 增量 |
-| `LogList2` | List | List 增量（含项内 Bean 变更） |
-| `LogMap1` | Map | Map 替换（`Replaced`）/ 删除（`Removed`） |
-| `LogMap2` | Map | Map 替换 / 删除（项内 `Changed`） |
-| `LogSet1` | Set | Set 新增（`Added`）/ 删除（`Removed`） |
+| `BeanChange` | Bean | Bean 修改，Variables 映射 `variableId -> Change` |
+| `List1Change` | List | List 增量 |
+| `List2Change` | List | List 增量（含项内 Bean 变更） |
+| `Map1Change` | Map | Map 替换（`Replaced`）/ 删除（`Removed`） |
+| `Map2Change` | Map | Map 替换 / 删除（项内 `Changed`） |
+| `Set1Change` | Set | Set 新增（`Added`）/ 删除（`Removed`） |
 | 简单类型日志 | 基本类型字段 | 含新值（`Value`） |
 
 ```java
 case Changes.Record.Edit:
     // 取某字段的增量日志
-    LogBean log = (LogBean) r.getVariableLog(VARIABLE_ID_ITEMS);
-    // 根据 log 类型处理...
+    Change change = r.getVariableChange(VARIABLE_ID_ITEMS);
+    // 未变更时为 null，按字段的具体类型读取。
     break;
 ```
 

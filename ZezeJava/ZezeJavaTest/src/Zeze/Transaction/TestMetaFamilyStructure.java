@@ -7,13 +7,13 @@ import java.util.Set;
 
 import Zeze.Transaction.Collections.List1Meta;
 import Zeze.Transaction.Collections.List2Meta;
-import Zeze.Transaction.Collections.LogList1;
-import Zeze.Transaction.Collections.LogList2;
-import Zeze.Transaction.Collections.LogMap1;
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSet1;
-import Zeze.Transaction.Collections.LogSortedMap1;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.List1Change;
+import Zeze.Transaction.Collections.List2Change;
+import Zeze.Transaction.Collections.Map1Change;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.Set1Change;
+import Zeze.Transaction.Collections.SortedMap1Change;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Collections.Map1Meta;
 import Zeze.Transaction.Collections.Map2Meta;
 import Zeze.Transaction.Collections.Meta1;
@@ -75,13 +75,13 @@ public class TestMetaFamilyStructure {
 
 	@Test
 	public void testLogCtorsTakeTheirOwnMeta() {
-		assertLogMeta(LogList1.class, List1Meta.class);
-		assertLogMeta(LogList2.class, List2Meta.class);
-		assertLogMeta(LogSet1.class, Set1Meta.class);
-		assertLogMeta(LogMap1.class, Map1Meta.class);
-		assertLogMeta(LogMap2.class, Map2Meta.class);
-		assertLogMeta(LogSortedMap1.class, SortedMap1Meta.class);
-		assertLogMeta(LogSortedMap2.class, SortedMap2Meta.class);
+		assertLogMeta(List1Change.class, List1Meta.class);
+		assertLogMeta(List2Change.class, List2Meta.class);
+		assertLogMeta(Set1Change.class, Set1Meta.class);
+		assertLogMeta(Map1Change.class, Map1Meta.class);
+		assertLogMeta(Map2Change.class, Map2Meta.class);
+		assertLogMeta(SortedMap1Change.class, SortedMap1Meta.class);
+		assertLogMeta(SortedMap2Change.class, SortedMap2Meta.class);
 	}
 
 	@Test

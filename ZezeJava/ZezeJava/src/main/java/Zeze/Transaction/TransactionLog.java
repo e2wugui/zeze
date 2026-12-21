@@ -4,7 +4,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 保存点持有的本地事务日志接口：集合日志仅用于本地提交不直接上树，
- * 原子字段日志同时实现 Log 作为完整变更载荷，Changes 统一采集可消费载荷。
+ * 原子字段日志同时实现 Change 作为完整变更载荷，Changes 统一采集可消费载荷。
  */
 public interface TransactionLog {
 	@Nullable Bean getBelong();

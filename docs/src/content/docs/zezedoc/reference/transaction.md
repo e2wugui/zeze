@@ -252,25 +252,7 @@ public void compute(OutObject<Integer> out) {
 
 ## 自定义日志
 
-自定义事务日志用于追踪非 Bean 数据的修改。继承 `Zeze.Transaction.Log`：
-
-| 方法 | 说明 |
-|------|------|
-| `commit()` | 提交时调用，**必须成功**否则 halt |
-| `category` | 日志类别，返回 `eUser` / `eSpecial` |
-
-通过 `Transaction.getLog` / `putLog` 注册。
-
-```java
-class MyLog extends Zeze.Transaction.Log {
-    @Override
-    public void commit() {
-        // 必须成功，失败会 halt
-    }
-    @Override
-    public int category() { return eUser; }
-}
-```
+自定义事务日志实现 `Zeze.Transaction.TransactionLog`，提供 `getBelong()`、`getVariableId()` 和 `commit()`。默认日志键由所属 Bean 的 objectId 和字段编号相加得到。默认保存点复用同一对象，写入时应替换日志。若需原位修改，须自行处理保存点隔离与合并。提交阶段的 `commit()` 必须成功。通过 `Transaction.getLog` 和 `putLog` 读写事务日志。
 
 ## 调度模式（@DispatchMode）
 

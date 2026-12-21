@@ -34,7 +34,7 @@ final class ListDeltaCodec {
 		bb.WriteByte(0);
 	}
 
-	static <V extends Bean> void encodeBeans(ByteBuffer bb, List<ListOp<V>> ops, int type, Map<LogBean, OutInt> edits) {
+	static <V extends Bean> void encodeBeans(ByteBuffer bb, List<ListOp<V>> ops, int type, Map<BeanChange, OutInt> edits) {
 		int last = encodeOperations(bb, ops, type, (out, value) -> value.encode(out));
 		if (!edits.isEmpty()) {
 			bb.WriteTag(last, CHANGED, IByteBuffer.MAP);

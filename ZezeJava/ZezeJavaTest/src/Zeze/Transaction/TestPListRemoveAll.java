@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * FND4-08：removeAll 违反 java.util.List 契约——原实现逐元素 remove(v)（indexOf 首个出现），
- * 列表含重复元素时 [x,x].removeAll(Set.of(x)) 结果为 [x]（应为 []）。托管路径（LogList1）与
- * 非托管路径（minusAll）行为一致地错，重放端按 opLogs 忠实重放——三方契约对齐修正：
+ * 列表含重复元素时 [x,x].removeAll(Set.of(x)) 结果为 [x]（应为 []）。托管路径（List1Change）与
+ * 非托管路径（minusAll）行为一致地错，重放端按 operations 忠实重放——三方契约对齐修正：
  * 删除 c 中每个元素在列表里的全部出现。本测试覆盖非托管路径（纯单元）；
  * 托管侧同一算法（降序索引删全部命中，opLog 词表不变、序列可重放），以定向核查覆盖。
  */
@@ -63,7 +63,7 @@ public class TestPListRemoveAll {
 	@Test
 	public void testPList2RemoveAllDuplicates() {
 		// FND5-05：PList2非托管路径曾保留minusAll（逐元素删首个出现），与托管路径
-		//（LogList2继承LogList1修复版）行为分叉——[x,x].removeAll(Set.of(x))残留[x]。
+		//（List2Change继承List1Change修复版）行为分叉——[x,x].removeAll(Set.of(x))残留[x]。
 		// bean的equals为值语义，onLine区分实例：两个onLine=0的BLoad互为重复元素。
 		var list = new PList2<>(BLoad.class);
 		var keep = new BLoad();

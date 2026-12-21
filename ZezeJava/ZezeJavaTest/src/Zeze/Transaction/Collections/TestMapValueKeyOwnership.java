@@ -56,8 +56,8 @@ public class TestMapValueKeyOwnership {
     }
 
     private static void verifyChangeKey(Bean map, Value value) {
-        var log = (LogMap2Base<?, ?, ?>)map.createLogBean(null);
-        var child = new LogBean(0, value);
+        var log = (Map2ChangeBase<?, ?, ?>)map.createChange(null);
+        var child = new BeanChange(0, value);
         log.addChild(map, child);
         assertEquals(Set.of(1), log.getChangedWithKey().keySet());
         assertSame(child, log.getChangedWithKey().get(1));

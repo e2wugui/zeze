@@ -13,8 +13,6 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
     private int _Limit;
     private boolean _Reset;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.LogService.BCondition> _Condition;
-    private static final Zeze.Transaction.Collections.LogOneMeta<Zeze.Builtin.LogService.BCondition> meta1_Condition
-            = Zeze.Transaction.Collections.LogOneMeta.get(Zeze.Builtin.LogService.BCondition.class);
 
     private static final java.lang.invoke.VarHandle vh_Id;
     private static final java.lang.invoke.VarHandle vh_Limit;
@@ -106,7 +104,7 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
 
     @SuppressWarnings("deprecation")
     public BSearch() {
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), meta1_Condition);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
         _Condition.variableId(4);
     }
 
@@ -115,7 +113,7 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
         _Id = _Id_;
         _Limit = _Limit_;
         _Reset = _Reset_;
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), meta1_Condition);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
         _Condition.variableId(4);
     }
 
@@ -158,15 +156,23 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BSearch(BSearch _o_) {
+        setId(_o_.getId());
+        setLimit(_o_.getLimit());
+        setReset(_o_.isReset());
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(_o_._Condition.getValue().copy(), Zeze.Builtin.LogService.BCondition::new);
+        _Condition.variableId(4);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BSearch copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BSearch copy() {
-        var _c_ = new BSearch();
-        _c_.assign(this);
-        return _c_;
+        return new BSearch(this);
     }
 
     public static void swap(BSearch _a_, BSearch _b_) {
@@ -332,20 +338,14 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Id = _v_.longValue(); break;
-                case 2: _Limit = _v_.intValue(); break;
-                case 3: _Reset = _v_.booleanValue(); break;
-                case 4: _Condition.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Id = _o_.ReadLong(_t_); return true;
+        case 2: _Limit = _o_.ReadInt(_t_); return true;
+        case 3: _Reset = _o_.ReadBool(_t_); return true;
+        case 4: _Condition.applyDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 

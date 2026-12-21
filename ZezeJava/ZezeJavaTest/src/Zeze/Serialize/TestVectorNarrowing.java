@@ -175,30 +175,36 @@ public class TestVectorNarrowing {
 		}
 	}
 
+	private static ByteBuffer encode(Zeze.Transaction.Change change) {
+		var bb = ByteBuffer.Allocate();
+		change.encode(bb);
+		return bb;
+	}
+
 	@Test
 	public void testLogVectorNarrowingReturnsExactType() {
 		var bean = new EmptyBean();
 		var logV3 = new LogVector3(bean, 1, vh("v3", Vector3.class), new Vector3(1.5f, 2.5f, 3.5f));
-		assertExactVector2(logV3.vector2Value(), 1.5f, 2.5f);
-		assertExactVector2Int(logV3.vector2IntValue(), 1, 2);
+		assertExactVector2(encode(logV3).ReadVector2(logV3.wireType()), 1.5f, 2.5f);
+		assertExactVector2Int(encode(logV3).ReadVector2Int(logV3.wireType()), 1, 2);
 
 		var logV3Zero = new LogVector3(bean, 1, vh("v3", Vector3.class), new Vector3(0, 0, 9.0f));
-		assertTrue(logV3Zero.vector2Value().isZero());
-		assertTrue(logV3Zero.vector2IntValue().isZero());
+		assertTrue(encode(logV3Zero).ReadVector2(logV3Zero.wireType()).isZero());
+		assertTrue(encode(logV3Zero).ReadVector2Int(logV3Zero.wireType()).isZero());
 
 		var logV3i = new LogVector3Int(bean, 2, vh("v3i", Vector3Int.class), new Vector3Int(4, 5, 6));
-		assertExactVector2(logV3i.vector2Value(), 4.0f, 5.0f);
-		assertExactVector2Int(logV3i.vector2IntValue(), 4, 5);
+		assertExactVector2(encode(logV3i).ReadVector2(logV3i.wireType()), 4.0f, 5.0f);
+		assertExactVector2Int(encode(logV3i).ReadVector2Int(logV3i.wireType()), 4, 5);
 
 		var logV4 = new LogVector4(bean, 3, vh("v4", Vector4.class), new Vector4(1.0f, 2.0f, 3.0f, 4.0f));
-		assertExactVector2(logV4.vector2Value(), 1.0f, 2.0f);
-		assertExactVector2Int(logV4.vector2IntValue(), 1, 2);
-		assertExactVector3(logV4.vector3Value(), 1.0f, 2.0f, 3.0f);
+		assertExactVector2(encode(logV4).ReadVector2(logV4.wireType()), 1.0f, 2.0f);
+		assertExactVector2Int(encode(logV4).ReadVector2Int(logV4.wireType()), 1, 2);
+		assertExactVector3(encode(logV4).ReadVector3(logV4.wireType()), 1.0f, 2.0f, 3.0f);
 
 		var logQ = new LogQuaternion(bean, 4, vh("q", Quaternion.class), new Quaternion(1.0f, 2.0f, 3.0f, 4.0f));
-		assertExactVector2(logQ.vector2Value(), 1.0f, 2.0f);
-		assertExactVector2Int(logQ.vector2IntValue(), 1, 2);
-		assertExactVector3(logQ.vector3Value(), 1.0f, 2.0f, 3.0f);
-		assertExactVector4(logQ.vector4Value(), 1.0f, 2.0f, 3.0f, 4.0f);
+		assertExactVector2(encode(logQ).ReadVector2(logQ.wireType()), 1.0f, 2.0f);
+		assertExactVector2Int(encode(logQ).ReadVector2Int(logQ.wireType()), 1, 2);
+		assertExactVector3(encode(logQ).ReadVector3(logQ.wireType()), 1.0f, 2.0f, 3.0f);
+		assertExactVector4(encode(logQ).ReadVector4(logQ.wireType()), 1.0f, 2.0f, 3.0f, 4.0f);
 	}
 }

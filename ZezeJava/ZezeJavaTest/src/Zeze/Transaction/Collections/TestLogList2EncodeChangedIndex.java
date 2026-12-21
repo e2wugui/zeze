@@ -12,7 +12,7 @@ import Zeze.Transaction.Map2TestSupport;
 import Zeze.Transaction.Savepoint;
 
 /**
- * LogList2.addChild 的 changed 过滤：对每个 changed bean 按身份在最终列表中定位
+ * List2Change.addChild 的 changed 过滤：对每个 changed bean 按身份在最终列表中定位
  * 下标，不在列表（或本轮add）的剔除。定位语义回归钉：身份定位、重复元素取
  * 首个出现位置（对齐原线性扫的break语义）、死bean剔除——下标预建优化
  * （IdentityHashMap一遍）不得改变这些语义。
@@ -21,14 +21,14 @@ import Zeze.Transaction.Savepoint;
 public class TestLogList2EncodeChangedIndex {
 
 	@SuppressWarnings("DataFlowIssue") // 此encode夹具只使用value/changed，不访问meta。
-	private static LogList2<BValue> newLog(List<BValue> finalList) {
+	private static List2Change<BValue> newLog(List<BValue> finalList) {
 		// belong/self/meta仅为encode之外的场景服务，encode只读ctor传入的最终列表
 		var list = new PList2<BValue>(BValue.class);
 		list.addAll(finalList);
-		return (LogList2<BValue>)list.createLogBean(null);
+		return (List2Change<BValue>)list.createChange(null);
 	}
 
-	private static void assertReplay(LogList2<BValue> log, int... expected) {
+	private static void assertReplay(List2Change<BValue> log, int... expected) {
 		var follower = new PList2<BValue>(BValue.class);
 		for (int ignored : expected)
 			follower.add(new BValue());
@@ -44,7 +44,7 @@ public class TestLogList2EncodeChangedIndex {
 		var b = new BValue();
 		var c = new BValue();
 		var log = newLog(List.of(a, b, c));
-		var vlogB = new LogBean(0, b);
+		var vlogB = new BeanChange(0, b);
 		vlogB.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getThis(), vlogB);
 		assertReplay(log, 0, 17, 0);
@@ -59,7 +59,7 @@ public class TestLogList2EncodeChangedIndex {
 		var log = newLog(List.of(value));
 		var source = log.getThis();
 		Assertions.assertNotNull(source);
-		var child = new LogBean(0, value);
+		var child = new BeanChange(0, value);
 		child.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 7));
 		Assertions.assertTrue(log.addChild(source, child));
 		child.getVariablesOrNew().put(2, Map2TestSupport.longLog(2, 11));
@@ -79,7 +79,7 @@ public class TestLogList2EncodeChangedIndex {
 		var a = new BValue();
 		var other = new BValue();
 		var log = newLog(List.of(a, other, a)); // 同一引用出现两次
-		var vlogA = new LogBean(0, a);
+		var vlogA = new BeanChange(0, a);
 		vlogA.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getThis(), vlogA);
 		assertReplay(log, 17, 0, 0);
@@ -93,7 +93,7 @@ public class TestLogList2EncodeChangedIndex {
 		var a = new BValue();
 		var dead = new BValue(); // 不在最终列表
 		var log = newLog(List.of(a));
-		var vlogDead = new LogBean(0, dead);
+		var vlogDead = new BeanChange(0, dead);
 		vlogDead.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getThis(), vlogDead);
 		assertReplay(log, 0);
@@ -104,8 +104,8 @@ public class TestLogList2EncodeChangedIndex {
 	@Test
 	public void testNullAndDifferentBeanTypeAreRemoved() {
 		var log = newLog(List.of(new BValue()));
-		log.addChild(log.getThis(), new LogBean(0, null));
-		log.addChild(log.getThis(), new LogBean(0, new EmptyBean()));
+		log.addChild(log.getThis(), new BeanChange(0, null));
+		log.addChild(log.getThis(), new BeanChange(0, new EmptyBean()));
 
 		assertReplay(log, 0);
 
@@ -119,8 +119,8 @@ public class TestLogList2EncodeChangedIndex {
 		var delta = new TrackedBeanListTxnLog<BValue>(list, list.getList());
 		delta.add(added);
 		delta.commit();
-		var log = (LogList2<BValue>)list.createLogBean(delta);
-		log.addChild(log.getThis(), new LogBean(0, added));
+		var log = (List2Change<BValue>)list.createChange(delta);
+		log.addChild(log.getThis(), new BeanChange(0, added));
 
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);
@@ -166,8 +166,8 @@ public class TestLogList2EncodeChangedIndex {
 		var added = delta.addedIdentities();
 		Assertions.assertTrue(added == null || added.isEmpty(),
 			"子保存点CLEAR后不得保留父保存点的新增身份");
-		Assertions.assertEquals(1, delta.getOpLogs().size());
-		Assertions.assertEquals(ListOp.OP_CLEAR, delta.getOpLogs().getFirst().op);
+		Assertions.assertEquals(1, delta.getOperations().size());
+		Assertions.assertEquals(ListOp.OP_CLEAR, delta.getOperations().getFirst().op);
 	}
 
 	@Test
@@ -180,9 +180,9 @@ public class TestLogList2EncodeChangedIndex {
 		Assertions.assertFalse(added.contains(stale), "CLEAR前新增身份不得残留");
 		Assertions.assertTrue(added.contains(surviving), "CLEAR后新增身份必须保留");
 		Assertions.assertEquals(1, added.size());
-		Assertions.assertEquals(2, delta.getOpLogs().size());
-		Assertions.assertEquals(ListOp.OP_CLEAR, delta.getOpLogs().get(0).op);
-		Assertions.assertEquals(ListOp.OP_ADD, delta.getOpLogs().get(1).op);
-		Assertions.assertSame(surviving, delta.getOpLogs().get(1).value);
+		Assertions.assertEquals(2, delta.getOperations().size());
+		Assertions.assertEquals(ListOp.OP_CLEAR, delta.getOperations().get(0).op);
+		Assertions.assertEquals(ListOp.OP_ADD, delta.getOperations().get(1).op);
+		Assertions.assertSame(surviving, delta.getOperations().get(1).value);
 	}
 }

@@ -7,30 +7,30 @@ import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
 /** PList1 的变更日志载荷：借用最终有序操作序列用于监听与同步编码。 */
-public class LogList1<V> extends LogBean {
+public class List1Change<V> extends BeanChange {
 	protected final List1Meta<V> meta;
-	protected final ArrayList<ListOp<V>> opLogs;
+	protected final ArrayList<ListOp<V>> operations;
 
-	public LogList1(int varId, @Nullable Bean source, List1Meta<V> meta, @Nullable ArrayList<ListOp<V>> operations) {
+	public List1Change(int varId, @Nullable Bean source, List1Meta<V> meta, @Nullable ArrayList<ListOp<V>> operations) {
 		super(varId, source);
 		this.meta = meta;
-		opLogs = operations != null ? operations : new ArrayList<>();
+		this.operations = operations != null ? operations : new ArrayList<>();
 	}
 
-	public final ArrayList<ListOp<V>> getOpLogs() {
-		return opLogs;
+	public final ArrayList<ListOp<V>> getOperations() {
+		return operations;
 	}
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		ListDeltaCodec.encodeValues(bb, opLogs, meta.valueCodec);
+		ListDeltaCodec.encodeValues(bb, operations, meta.valueCodec);
 	}
 
 	@Override
 	public String toString() {
 		var sb = new StringBuilder();
-		sb.append(" opLogs:");
-		ByteBuffer.BuildSortedString(sb, opLogs);
+		sb.append(" operations:");
+		ByteBuffer.BuildSortedString(sb, operations);
 		return sb.toString();
 	}
 }

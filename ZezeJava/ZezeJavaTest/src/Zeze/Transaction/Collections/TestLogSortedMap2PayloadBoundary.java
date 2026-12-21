@@ -13,7 +13,7 @@ public class TestLogSortedMap2PayloadBoundary {
 	@Test
 	public void sourcePayloadCannotCommitOrBeginSavepoint() {
 		var meta = SortedMap2Meta.get(Long.class, BValue.class);
-		var leader = new LogSortedMap2<Long, BValue>(0, null, null, meta, null);
+		var leader = new SortedMap2Change<Long, BValue>(0, null, null, meta, null);
 		var v1 = new BValue();
 		v1.mapKey(1L);
 		v1.setInt_1(73);

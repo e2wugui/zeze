@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestMapDeltaLayout {
-	private static void checkEncoding(byte[] expected, LogBean log) {
+	private static void checkEncoding(byte[] expected, BeanChange log) {
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);
 		assertArrayEquals(expected, bb.Copy());
@@ -26,8 +26,8 @@ public class TestMapDeltaLayout {
 
 	@Test
 	public void scalarMapsShareRemovalAndReplacementTags() {
-		var plain = new LogMap1<>(1, null, Map1Meta.get(Integer.class, Integer.class), null);
-		var sorted = new LogSortedMap1<>(1, null, null, SortedMap1Meta.get(Integer.class, Integer.class), null);
+		var plain = new Map1Change<>(1, null, Map1Meta.get(Integer.class, Integer.class), null);
+		var sorted = new SortedMap1Change<>(1, null, null, SortedMap1Meta.get(Integer.class, Integer.class), null);
 		byte[] mixed = {0x14, 0x10, 1, 0x15, 0, 1, 2, 7, 0};
 		for (var changes : List.of(plain.getModified(), sorted.getModified())) {
 			changes.put(1, null);
@@ -59,8 +59,8 @@ public class TestMapDeltaLayout {
 
 	@Test
 	public void beanMapsShareStructureThenEditInPlace() {
-		var plain = new LogMap2<>(1, null, Map2Meta.get(Integer.class, BValue.class), null);
-		var sorted = new LogSortedMap2<>(1, null, null, SortedMap2Meta.get(Integer.class, BValue.class), null);
+		var plain = new Map2Change<>(1, null, Map2Meta.get(Integer.class, BValue.class), null);
+		var sorted = new SortedMap2Change<>(1, null, null, SortedMap2Meta.get(Integer.class, BValue.class), null);
 		var value = new BValue();
 		value.setInt_1(7);
 		var expected = ByteBuffer.Allocate();
@@ -68,7 +68,7 @@ public class TestMapDeltaLayout {
 		value.encode(expected);
 		expected.Append(new byte[]{0x15, 6, 1, 3, 0x10, 8, 0, 0});
 		var mixed = expected.Copy();
-		var edit = new LogBean(0, null);
+		var edit = new BeanChange(0, null);
 		edit.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 8));
 		for (var log : List.of(plain, sorted)) {
 			log.getModified().put(1, null);

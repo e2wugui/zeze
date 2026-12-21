@@ -14,8 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
 import demo.Module1.BSimple;
@@ -32,7 +32,7 @@ public class TestMap2ChangeLifecycle {
 		return result;
 	}
 
-	private static ByteBuffer encode(Log log) {
+	private static ByteBuffer encode(Change log) {
 		var out = ByteBuffer.Allocate();
 		log.encode(out);
 		return ByteBuffer.Wrap(out.Copy());
@@ -56,8 +56,8 @@ public class TestMap2ChangeLifecycle {
 				if (!active.get())
 					return;
 				try {
-					var map = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
-					var sorted = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
+					var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
+					var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
 					if (phase.get() == 1) {
 						assertEquals(Set.of(2L, 3L), map.getModified().keySet());
 						assertEquals(Set.of(2, 3), sorted.getModified().keySet());
@@ -101,8 +101,8 @@ public class TestMap2ChangeLifecycle {
 				var root = table.getOrAdd(1L);
 				root.getMap41().put(2L, bean(20));
 				root.getSortedmap2().put(2, bean(20));
-				assertFalse(Transaction.getCurrent().getLog(root.objectId() + tflush.VAR_map41) instanceof LogMap2<?, ?>);
-				assertFalse(Transaction.getCurrent().getLog(root.objectId() + tflush.VAR_sortedmap2) instanceof LogSortedMap2<?, ?>);
+				assertFalse(Transaction.getCurrent().getLog(root.objectId() + tflush.VAR_map41) instanceof Map2Change<?, ?>);
+				assertFalse(Transaction.getCurrent().getLog(root.objectId() + tflush.VAR_sortedmap2) instanceof SortedMap2Change<?, ?>);
 				assertEquals(Procedure.Success, app.newProcedure(() -> {
 					root.getMap41().put(3L, bean(30));
 					root.getSortedmap2().put(3, bean(30));
@@ -225,10 +225,10 @@ public class TestMap2ChangeLifecycle {
 			if (structureFirst)
 				changes.collect(delta);
 			changes.collect(field);
-			var canonical = changes.getOrCreateLogBean(map);
+			var canonical = changes.getOrCreateChange(map);
 			changes.collect(delta);
-			assertSame(canonical, changes.getOrCreateLogBean(map));
-			var rootLog = changes.getOrCreateLogBean(root);
+			assertSame(canonical, changes.getOrCreateChange(map));
+			var rootLog = changes.getOrCreateChange(root);
 			assertSame(canonical, requireNonNull(rootLog.getVariables()).get(variableId));
 			var encoded = encode(canonical).Copy();
 			var input = ByteBuffer.Wrap(encoded);
@@ -269,8 +269,8 @@ public class TestMap2ChangeLifecycle {
 				try {
 					assertEquals(Changes.Record.Edit, record.getState());
 					var root = (BValue)requireNonNull(record.getValue(), "even filtered stale edits must retain the source record");
-					var map = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
-					var sorted = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
+					var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
+					var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
 					assertTrue(map.getModified().isEmpty());
 					assertTrue(map.getChangedWithKey().isEmpty());
 					assertTrue(sorted.getModified().isEmpty());

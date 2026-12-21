@@ -14,10 +14,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogList2;
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.BeanChange;
+import Zeze.Transaction.Collections.List2Change;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import demo.Bean1;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
@@ -54,8 +54,8 @@ public class TestMap2ListenerApply {
                     completedListeners.incrementAndGet();
                     return;
                 }
-                var map = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
-                var sorted = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
+                var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
+                var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
                 assertEquals(Set.of(1L), map.getChangedWithKey().keySet());
                 assertEquals(Set.of(3L, 2L), map.getModified().keySet());
                 assertNull(map.getModified().get(2L), "removed 键以 null tombstone 表示");
@@ -70,10 +70,10 @@ public class TestMap2ListenerApply {
                 assertEquals(Map.of(1, 7, 3, 31), sortedUpserts);
 
                 // The unconverted List2 family is nested beneath a converted Map2 consumption node.
-                var recursive = (LogMap2<Long, BValue>)requireNonNull(record.getVariableLog(tflush.VAR_map42Recursive));
+                var recursive = (Map2Change<Long, BValue>)requireNonNull(record.getVariableChange(tflush.VAR_map42Recursive));
                 assertTrue(recursive.getModified().isEmpty());
-                LogBean nestedLog = requireNonNull(recursive.getChangedWithKey().get(42L));
-                assertTrue(requireNonNull(requireNonNull(nestedLog.getVariables()).get(9)) instanceof LogList2<?>);
+                BeanChange nestedLog = requireNonNull(recursive.getChangedWithKey().get(42L));
+                assertTrue(requireNonNull(requireNonNull(nestedLog.getVariables()).get(9)) instanceof List2Change<?>);
                 var reencodedRecord = ByteBuffer.Allocate();
                 record.encode(reencodedRecord);
                 assertArrayEquals(capturedBytes, reencodedRecord.Copy(), "listener views must not change the captured wire tree");

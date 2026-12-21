@@ -9,8 +9,8 @@ import java.util.HashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
 import demo.Module1.BSimple;
@@ -27,7 +27,7 @@ public class TestMergeChangedAfterEncode {
 		return bean;
 	}
 
-	private static ByteBuffer encode(Log log) {
+	private static ByteBuffer encode(Change log) {
 		var out = ByteBuffer.Allocate();
 		log.encode(out);
 		return ByteBuffer.Wrap(out.Copy());
@@ -52,8 +52,8 @@ public class TestMergeChangedAfterEncode {
 			table.getChangeListenerMap().addListener((key, record) -> {
 				if (record.getState() == Changes.Record.Put)
 					return;
-				var mapLog = (LogMap2<Long, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_map41));
-				var sortedLog = (LogSortedMap2<Integer, BSimple>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2));
+				var mapLog = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
+				var sortedLog = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
 				var mapValues = new HashMap<Long, BSimple>();
 				var sortedValues = new HashMap<Integer, BSimple>();
 				byte[] initialMap;

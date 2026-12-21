@@ -13,8 +13,8 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.CheckpointMode;
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Table;
 import org.jspecify.annotations.NullMarked;
@@ -243,12 +243,12 @@ public class MapBeanCommitBench {
 
 	private static MethodHandle resolveListenerUpserts(boolean mapFamily) throws ReflectiveOperationException {
 		var lookup = MethodHandles.lookup();
-		var logClass = mapFamily ? LogMap2.class : LogSortedMap2.class;
+		var logClass = mapFamily ? Map2Change.class : SortedMap2Change.class;
 		try {
 			var upserts = lookup.findVirtual(logClass, "forEachUpsert",
 					MethodType.methodType(void.class, BiConsumer.class));
-			var getLog = lookup.findVirtual(Changes.Record.class, "getVariableLog",
-					MethodType.methodType(Zeze.Transaction.Log.class, int.class));
+			var getLog = lookup.findVirtual(Changes.Record.class, "getVariableChange",
+					MethodType.methodType(Zeze.Transaction.Change.class, int.class));
 			return MethodHandles.collectArguments(upserts, 0,
 					getLog.asType(MethodType.methodType(logClass, Changes.Record.class, int.class)));
 		} catch (NoSuchMethodException beforeLogProjection) {
@@ -259,7 +259,7 @@ public class MapBeanCommitBench {
 				mapFamily ? "forEachMap2Upsert" : "forEachSortedMap2Upsert",
 				MethodType.methodType(void.class, int.class, BiConsumer.class));
 		} catch (NoSuchMethodException beforePhaseSplit) {
-			var merge = lookup.findVirtual(mapFamily ? LogMap2.class : LogSortedMap2.class,
+			var merge = lookup.findVirtual(mapFamily ? Map2Change.class : SortedMap2Change.class,
 				"mergeChangedToReplaced", MethodType.methodType(void.class));
 			return lookup.findStatic(MapBeanCommitBench.class,
 				mapFamily ? "oldMapUpserts" : "oldSortedMapUpserts",
@@ -271,7 +271,7 @@ public class MapBeanCommitBench {
 	@SuppressWarnings("unchecked")
 	private static void oldMapUpserts(MethodHandle merge, Changes.Record record, int variableId,
 									  BiConsumer<Integer, Bean> consumer) throws Throwable {
-		var log = (LogMap2<Integer, Bean>)Objects.requireNonNull(record.getVariableLog(variableId));
+		var log = (Map2Change<Integer, Bean>)Objects.requireNonNull(record.getVariableChange(variableId));
 		merge.invokeExact(log);
 		log.getModified().forEach((k, v) -> {
 			if (v != null)
@@ -282,7 +282,7 @@ public class MapBeanCommitBench {
 	@SuppressWarnings("unchecked")
 	private static void oldSortedMapUpserts(MethodHandle merge, Changes.Record record, int variableId,
 											BiConsumer<Integer, Bean> consumer) throws Throwable {
-		var log = (LogSortedMap2<Integer, Bean>)Objects.requireNonNull(record.getVariableLog(variableId));
+		var log = (SortedMap2Change<Integer, Bean>)Objects.requireNonNull(record.getVariableChange(variableId));
 		merge.invokeExact(log);
 		log.getModified().forEach((k, v) -> {
 			if (v != null)

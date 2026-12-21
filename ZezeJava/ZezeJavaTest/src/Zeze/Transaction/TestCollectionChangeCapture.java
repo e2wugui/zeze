@@ -20,6 +20,7 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
 import Zeze.Transaction.Collections.Collection;
 import Zeze.Transaction.Collections.CollectionTxnLog;
+import Zeze.Transaction.Logs.LogInt;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.tflush;
@@ -78,6 +79,7 @@ public class TestCollectionChangeCapture {
 		for (var source : collections(root)) {
 			var log = (CollectionTxnLog<?>)txn.getLog(source.changeLogKey());
 			assertNotNull(log);
+			assertFalse(log instanceof Change);
 			assertEquals(capture, log.hasDelta(), source.getClass().getSimpleName());
 		}
 	}
@@ -111,13 +113,18 @@ public class TestCollectionChangeCapture {
 		var app = Map2TestSupport.newApp("randomRecordReplay");
 		try {
 			var table = table(app);
+			var written = new AtomicReference<TransactionLog>();
 			var before = new AtomicReference<BValue>();
 			var payload = new AtomicReference<byte[]>();
 			table.getChangeListenerMap().addListener((key, record) -> {
 				var out = ByteBuffer.Allocate();
 				record.encode(out);
 				if (record.getState() == Changes.Record.Edit) {
-					var log = java.util.Objects.requireNonNull(record.getLogBean());
+					var log = java.util.Objects.requireNonNull(record.getBeanChange());
+					assertFalse(log instanceof TransactionLog);
+					var field = assertInstanceOf(LogInt.class, record.getVariableChange(1));
+					assertSame(written.getAndSet(null), field);
+					assertEquals(before.get().getInt_1() + 1, field.value);
 					TestNativeDeltaBoundaries.checkDelta(log, input -> before.get().copy().applyDelta(input));
 				}
 				payload.set(out.Copy());
@@ -137,6 +144,7 @@ public class TestCollectionChangeCapture {
 					var root = existing(table);
 					before.set(root.copy());
 					root.setInt_1(step);
+					written.set(transaction().getLog(root.objectId() + 1));
 					root.getMap15().put(1L, (long)step);
 					root.getSortedmap1().put(1, step);
 					var list = root.getList30();
@@ -229,7 +237,7 @@ public class TestCollectionChangeCapture {
 						if (record.getState() != Changes.Record.Edit)
 							return;
 						var bb = ByteBuffer.Allocate();
-						var log = record.getLogBean();
+						var log = record.getBeanChange();
 						assertNotNull(log);
 						log.encode(bb);
 						follower.applyDelta(bb);
@@ -312,7 +320,7 @@ public class TestCollectionChangeCapture {
 					if (record.getState() == Changes.Record.Put)
 						return;
 					var bb = ByteBuffer.Allocate();
-					var log = record.getLogBean();
+					var log = record.getBeanChange();
 					assertNotNull(log);
 					log.encode(bb);
 					follower.applyDelta(bb);
@@ -395,8 +403,8 @@ public class TestCollectionChangeCapture {
 			table.getChangeListenerMap().addListener((key, record) -> {
 				if (record.getState() == Changes.Record.Put)
 					return;
-				assertNotNull(record.getVariableLog(tflush.VAR_int_1));
-				assertNull(record.getVariableLog(Bean.OBJECT_ID_STEP - 1));
+				assertNotNull(record.getVariableChange(tflush.VAR_int_1));
+				assertNull(record.getVariableChange(Bean.OBJECT_ID_STEP - 1));
 				callbacks.incrementAndGet();
 			});
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
@@ -477,7 +485,7 @@ public class TestCollectionChangeCapture {
 			var callbacks = new AtomicInteger();
 			ChangeListener listener = (key, record) -> {
 				var bb = ByteBuffer.Allocate();
-				var log = record.getLogBean();
+				var log = record.getBeanChange();
 				assertNotNull(log);
 				log.encode(bb);
 				var follower = new BValue();
@@ -683,7 +691,7 @@ public class TestCollectionChangeCapture {
 						return; // 初始化记录，后续 Edit 才需要重放。
 					assertEquals(Changes.Record.Edit, record.getState());
 					var bb = ByteBuffer.Allocate();
-					var log = record.getLogBean();
+					var log = record.getBeanChange();
 					assertNotNull(log);
 					log.encode(bb);
 					var follower = new BValue();

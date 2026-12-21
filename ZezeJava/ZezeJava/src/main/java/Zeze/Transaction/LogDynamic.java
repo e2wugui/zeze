@@ -4,17 +4,17 @@ import java.util.Objects;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import org.jspecify.annotations.Nullable;
 
 /** DynamicBean 的事务日志与增量编码载荷。 */
-public class LogDynamic extends LogBean implements TransactionLog {
+public class LogDynamic extends BeanChange implements TransactionLog {
 	static final int REPLACE_TAG = (1 << IByteBuffer.TAG_SHIFT) | IByteBuffer.DYNAMIC;
 	static final int EDIT_TAG = (2 << IByteBuffer.TAG_SHIFT) | IByteBuffer.DYNAMIC;
 
 	private final Bean belong;
 	@Nullable Bean value;
-	@Nullable LogBean logBean;
+	@Nullable BeanChange beanChange;
 
 	public LogDynamic(Bean belong, int varId, Bean self) {
 		super(varId, Objects.requireNonNull(self));
@@ -34,8 +34,8 @@ public class LogDynamic extends LogBean implements TransactionLog {
 		return value;
 	}
 
-	public @Nullable LogBean getLogBean() {
-		return logBean;
+	public @Nullable BeanChange getBeanChange() {
+		return beanChange;
 	}
 
 	/** Savepoint 存储键，与 DynamicBean 读写查找键一致（集合元素形态走 dynamicLogKey 避免碰撞）。 */
@@ -63,12 +63,12 @@ public class LogDynamic extends LogBean implements TransactionLog {
 	}
 
 	@Override
-	public boolean addChild(Bean recent, Log vlog) {
-		if (logBean == null) {
-			var child = (LogBean)vlog;
+	public boolean addChild(Bean recent, Change vlog) {
+		if (beanChange == null) {
+			var child = (BeanChange)vlog;
 			if (child.getThis() != ((DynamicBean)recent).bean)
 				return true;
-			logBean = child;
+			beanChange = child;
 			return true;
 		}
 		return false;
@@ -92,12 +92,12 @@ public class LogDynamic extends LogBean implements TransactionLog {
 			bb.WriteByte(REPLACE_TAG);
 			bb.WriteLong(getSpecialTypeId());
 			value.encode(bb);
-		} else if (logBean != null) {
+		} else if (beanChange != null) {
 			var self = (DynamicBean)Objects.requireNonNull(getThis());
 			bb.WriteByte(EDIT_TAG);
 			// 编辑针对收集时的子对象，宿主此时可能已经被替换。
-			bb.WriteLong(self.specialTypeId(Objects.requireNonNull(logBean.getThis())));
-			logBean.encode(bb);
+			bb.WriteLong(self.specialTypeId(Objects.requireNonNull(beanChange.getThis())));
+			beanChange.encode(bb);
 		}
 		bb.WriteByte(0);
 	}

@@ -3,10 +3,10 @@ package Zeze.Transaction;
 import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogList2;
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.BeanChange;
+import Zeze.Transaction.Collections.List2Change;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Collections.PList2;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
@@ -23,9 +23,9 @@ public class TestMapBeanLogRoundTrip {
 	private static final class Fixture {
 		private final Bean container;
 		private final Map<String, BValue> map;
-		private final LogBean log;
+		private final BeanChange log;
 
-		Fixture(Bean container, Map<String, BValue> map, LogBean log) {
+		Fixture(Bean container, Map<String, BValue> map, BeanChange log) {
 			this.container = container;
 			this.map = map;
 			this.log = log;
@@ -44,9 +44,9 @@ public class TestMapBeanLogRoundTrip {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static Map<String, LogBean> index(LogBean log) {
-		return log instanceof LogMap2<?, ?> ? ((LogMap2<String, BValue>)log).getChangedWithKey()
-			: ((LogSortedMap2<String, BValue>)log).getChangedWithKey();
+	private static Map<String, BeanChange> index(BeanChange log) {
+		return log instanceof Map2Change<?, ?> ? ((Map2Change<String, BValue>)log).getChangedWithKey()
+			: ((SortedMap2Change<String, BValue>)log).getChangedWithKey();
 	}
 
 	private static void change(Fixture fixture, String key, long value) {
@@ -55,14 +55,14 @@ public class TestMapBeanLogRoundTrip {
 		index(fixture.log).put(key, beanLog(bean, value));
 	}
 
-	private static LogBean beanLog(BValue bean, long value) {
-		var beanLog = new LogBean(0, bean);
+	private static BeanChange beanLog(BValue bean, long value) {
+		var beanLog = new BeanChange(0, bean);
 		var fieldLog = Map2TestSupport.longLog(2, value);
 		beanLog.getVariablesOrNew().put(2, fieldLog);
 		return beanLog;
 	}
 
-	private static ByteBuffer encode(Log log) {
+	private static ByteBuffer encode(Change log) {
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);
 		return ByteBuffer.Wrap(bb.Copy());
@@ -112,8 +112,8 @@ public class TestMapBeanLogRoundTrip {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static LogList2<BValue> listLog(PList2<BValue> list) {
-		return (LogList2<BValue>)list.createLogBean(null);
+	private static List2Change<BValue> listLog(PList2<BValue> list) {
+		return (List2Change<BValue>)list.createChange(null);
 	}
 
 	@Test

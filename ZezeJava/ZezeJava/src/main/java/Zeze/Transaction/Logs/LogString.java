@@ -1,36 +1,23 @@
 package Zeze.Transaction.Logs;
 
 import java.lang.invoke.VarHandle;
-import java.math.BigDecimal;
 
-import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.Log;
-import Zeze.Transaction.TransactionLog;
 
 /** String 字段事务日志与增量编码载荷（支持暂存 JSON 对象）。 */
-public class LogString extends Log implements TransactionLog {
-	private final Bean belong;
-	private final VarHandle vh;
-	private Object value;
+public final class LogString extends FieldLog {
+	private final Object value;
 
 	public LogString(Bean belong, int varId, VarHandle vh, Object value) {
-		super(varId);
-		this.belong = belong;
-		this.vh = vh;
+		super(belong, varId, vh);
 		this.value = value;
 	}
 
 	@Override
-	public final Bean getBelong() {
-		return belong;
-	}
-
-	@Override
 	public void commit() {
-		vh.set(belong, stringValue());
+		vh.set(getBelong(), stringValue());
 	}
 
 	@Override
@@ -40,7 +27,7 @@ public class LogString extends Log implements TransactionLog {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		bb.WriteString(value.toString());
+		bb.WriteString(stringValue());
 	}
 
 	@Override
@@ -48,23 +35,13 @@ public class LogString extends Log implements TransactionLog {
 		return String.valueOf(value);
 	}
 
-	@Override
-	public Binary binaryValue() {
-		return new Binary(value.toString());
-	}
-
-	@Override
+	/** 普通 getter、提交和增量编码均读取当前文本。 */
 	public String stringValue() {
 		return value.toString();
 	}
 
+	/** JSON 属性访问器需要复用事务中暂存的对象。 */
 	public Object getValue() {
 		return value;
-	}
-
-	@Override
-	public BigDecimal decimalValue() {
-		// 不指定 MathContext，避免 DECIMAL128 静默截断超过 34 位的有效数字。
-		return new BigDecimal(value.toString());
 	}
 }

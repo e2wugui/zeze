@@ -24,7 +24,7 @@ public class TestListAppendLiveView {
 		var delta = appendLiveView(source);
 
 		var bb = ByteBuffer.Allocate();
-		source.createLogBean(delta).encode(bb);
+		source.createChange(delta).encode(bb);
 		follower.applyDelta(bb);
 		assertEquals(List.of(1, 1), source);
 		assertEquals(source, follower);
@@ -41,7 +41,7 @@ public class TestListAppendLiveView {
 		follower.add(value.copy());
 		var delta = appendLiveView(source);
 
-		var payload = (LogList2<BValue>)source.createLogBean(delta);
+		var payload = (List2Change<BValue>)source.createChange(delta);
 		var bb = ByteBuffer.Allocate();
 		payload.encode(bb);
 		follower.applyDelta(bb);

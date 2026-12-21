@@ -10,9 +10,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.Transaction.Collections.LogMap1;
-import Zeze.Transaction.Collections.LogSet1;
-import Zeze.Transaction.Collections.LogSortedMap1;
+import Zeze.Transaction.Collections.Map1Change;
+import Zeze.Transaction.Collections.Set1Change;
+import Zeze.Transaction.Collections.SortedMap1Change;
 import harness.Fast;
 import demo.Module1.tflush;
 import org.junit.jupiter.api.Assertions;
@@ -20,9 +20,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * kimi-audit01 T-25回归：批量操作部分命中时把未变化元素也记入增量（幻影增量）。
- * LogSet1.addAll/removeAll先正确判定"是否真有变化"，但只要一项变化就把c全量记入
+ * Set1Change.addAll/removeAll先正确判定"是否真有变化"，但只要一项变化就把c全量记入
  * added/removed（set={a}时addAll([a,b])的a、removeAll([a,x])的x都是幻影）；
- * LogMap1/LogSortedMap1.putAll同构（值未变的键全量记入replaced）；单项put等值新实例也不能记入。
+ * Map1Change/SortedMap1Change.putAll同构（值未变的键全量记入replaced）；单项put等值新实例也不能记入。
  * commit写回与followerApply幂等不受影响，但幻影增量进入Changes通知链，
  * 按增量驱动的下游监听器（推送、索引维护）会产生错误动作。
  * 测试：部分命中的批量操作及等值单项put后，日志增量必须只含真实变化。
@@ -40,10 +40,10 @@ public class TestSetMapPartialChangePhantomDelta {
 			table.getChangeListenerMap().addListener((key, record) -> {
 				if (record.getState() != Changes.Record.Edit)
 					return;
-				var log = (LogSet1<Integer>)requireNonNull(record.getVariableLog(tflush.VAR_set10));
+				var log = (Set1Change<Integer>)requireNonNull(record.getVariableChange(tflush.VAR_set10));
 				assertEquals(Set.of(1, 2), log.getModified().keySet());
 				Assertions.assertNull(log.getModified().get(1));
-				Assertions.assertSame(LogSet1.PRESENT, log.getModified().get(2));
+				Assertions.assertSame(Set1Change.PRESENT, log.getModified().get(2));
 				completed.incrementAndGet();
 			});
 			// 第一事务：提交{1}（其日志随事务结束，第二事务的日志从零开始）
@@ -61,13 +61,13 @@ public class TestSetMapPartialChangePhantomDelta {
 
 				// set={1}：addAll([1,2])中1已存在——真实新增只有2
 				Assertions.assertTrue(set.addAll(List.of(1, 2)));
-				var log = (LogSet1<Integer>)set.createLogBean(Transaction.getCurrent().getLog(logKey));
+				var log = (Set1Change<Integer>)set.createChange(Transaction.getCurrent().getLog(logKey));
 				Assertions.assertEquals(Set.of(2), requireNonNull(log).getModified().keySet(), "部分命中addAll的added不得含已存在元素（幻影add）");
-				Assertions.assertSame(LogSet1.PRESENT, log.getModified().get(2), "新增项以 PRESENT 哑值表示");
+				Assertions.assertSame(Set1Change.PRESENT, log.getModified().get(2), "新增项以 PRESENT 哑值表示");
 
 				// set={1,2}：removeAll([1,9])中9不存在——真实移除只有1
 				Assertions.assertTrue(set.removeAll(List.of(1, 9)));
-				log = (LogSet1<Integer>)set.createLogBean(Transaction.getCurrent().getLog(logKey));
+				log = (Set1Change<Integer>)set.createChange(Transaction.getCurrent().getLog(logKey));
 				var removedKeys = new HashSet<Integer>();
 				log.getModified().forEach((k, v) -> {
 					if (v == null)
@@ -95,8 +95,8 @@ public class TestSetMapPartialChangePhantomDelta {
 			table.getChangeListenerMap().addListener((key, record) -> {
 				if (record.getState() != Changes.Record.Edit)
 					return;
-				var log = (LogMap1<Integer, Integer>)requireNonNull(record.getVariableLog(tflush.VAR_map40));
-				var sorted = (LogSortedMap1<Integer, Integer>)requireNonNull(record.getVariableLog(tflush.VAR_sortedmap1));
+				var log = (Map1Change<Integer, Integer>)requireNonNull(record.getVariableChange(tflush.VAR_map40));
+				var sorted = (SortedMap1Change<Integer, Integer>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap1));
 				assertEquals(Map.of(2, 200), log.getModified());
 				assertEquals(Map.of(3, 300), sorted.getModified());
 				completed.incrementAndGet();
@@ -120,14 +120,14 @@ public class TestSetMapPartialChangePhantomDelta {
 				var equal = new Integer(1000);
 				Assertions.assertNotSame(map.get(10), equal);
 				map.put(10, equal);
-				var log = (LogMap1<Integer, Integer>)map.createLogBean(Transaction.getCurrent().getLog(mapLogKey));
+				var log = (Map1Change<Integer, Integer>)map.createChange(Transaction.getCurrent().getLog(mapLogKey));
 				Assertions.assertFalse(requireNonNull(log).getModified().containsKey(10),
 						"put等值新实例不得留下幻影增量");
 
 				// {1:100}上putAll({1:100, 2:200})：键1值未变——真实变化只有键2
 				map.putAll(Map.of(1, 100, 2, 200));
 				// 每个消费载荷只借用创建时的最终增量，不要求之前的空投影追踪后续写入。
-				log = (LogMap1<Integer, Integer>)map.createLogBean(Transaction.getCurrent().getLog(mapLogKey));
+				log = (Map1Change<Integer, Integer>)map.createChange(Transaction.getCurrent().getLog(mapLogKey));
 				Assertions.assertEquals(Map.of(2, 200), log.getModified(),
 						"部分变化putAll的modified不得含值未变的键（幻影增量）");
 
@@ -136,13 +136,13 @@ public class TestSetMapPartialChangePhantomDelta {
 				var sortedEqual = new Integer(1000);
 				Assertions.assertNotSame(smap.get(10), sortedEqual);
 				smap.put(10, sortedEqual);
-				var slog = (LogSortedMap1<Integer, Integer>)smap.createLogBean(Transaction.getCurrent().getLog(smapLogKey));
+				var slog = (SortedMap1Change<Integer, Integer>)smap.createChange(Transaction.getCurrent().getLog(smapLogKey));
 				Assertions.assertFalse(requireNonNull(slog).getModified().containsKey(10),
-						"LogSortedMap1.put同构：等值新实例不得留下幻影增量");
+						"SortedMap1Change.put同构：等值新实例不得留下幻影增量");
 				smap.putAll(Map.of(1, 100, 3, 300));
-				slog = (LogSortedMap1<Integer, Integer>)smap.createLogBean(Transaction.getCurrent().getLog(smapLogKey));
+				slog = (SortedMap1Change<Integer, Integer>)smap.createChange(Transaction.getCurrent().getLog(smapLogKey));
 				Assertions.assertEquals(Map.of(3, 300), slog.getModified(),
-						"LogSortedMap1.putAll同构：modified不得含值未变的键");
+						"SortedMap1Change.putAll同构：modified不得含值未变的键");
 				return Procedure.Success;
 			}, "T25.MapDelta").call();
 			Assertions.assertEquals(Procedure.Success, result, "事务必须成功");

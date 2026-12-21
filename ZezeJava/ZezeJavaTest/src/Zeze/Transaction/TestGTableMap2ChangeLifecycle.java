@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogMap2;
+import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.GTable.BeanMap1;
 import Zeze.Transaction.GTable.BeanMap2;
 import Zeze.Transaction.GTable.GTable1;
@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 /** Exercise the actual source collection chain through a GTable row and its inner map. */
 @Fast
 public class TestGTableMap2ChangeLifecycle {
-	private static byte[] encode(Log log) {
+	private static byte[] encode(Change log) {
 		var out = ByteBuffer.Allocate();
 		log.encode(out);
 		return out.Copy();
@@ -40,11 +40,11 @@ public class TestGTableMap2ChangeLifecycle {
 		Map2TestSupport.attach(outer);
 		var changes = Map2TestSupport.changes(outer, new Savepoint());
 		changes.collect(sourceValue, Map2TestSupport.intLog(2, 7));
-		var outerLog = (LogMap2<Long, BeanMap2<String, BItem, BItemReadOnly>>)changes.getOrCreateLogBean(outer);
+		var outerLog = (Map2Change<Long, BeanMap2<String, BItem, BItemReadOnly>>)changes.getOrCreateChange(outer);
 		var rowLog = requireNonNull(outerLog.getChangedWithKey().get(1L));
-		var innerLog = (LogMap2<String, BItem>)requireNonNull(requireNonNull(rowLog.getVariables()).get(1));
-		assertSame(outerLog, changes.getOrCreateLogBean(outer));
-		assertSame(innerLog, changes.getOrCreateLogBean(requireNonNull(outer.get(1L)).getPMap2()));
+		var innerLog = (Map2Change<String, BItem>)requireNonNull(requireNonNull(rowLog.getVariables()).get(1));
+		assertSame(outerLog, changes.getOrCreateChange(outer));
+		assertSame(innerLog, changes.getOrCreateChange(requireNonNull(outer.get(1L)).getPMap2()));
 		assertEquals(1, innerLog.getChangedWithKey().size());
 		assertTrue(outerLog.getModified().isEmpty());
 		assertTrue(innerLog.getModified().isEmpty());
@@ -81,7 +81,7 @@ public class TestGTableMap2ChangeLifecycle {
 		finalSavepoint.putLog(innerLog);
 		var changes = Map2TestSupport.changes(outer, finalSavepoint);
 		changes.collect(innerLog);
-		var outerLog = (LogMap2<Long, BeanMap1<String, Integer>>)changes.getOrCreateLogBean(outer);
+		var outerLog = (Map2Change<Long, BeanMap1<String, Integer>>)changes.getOrCreateChange(outer);
 		assertEquals(1, outerLog.getChangedWithKey().size());
 		assertTrue(outerLog.getModified().isEmpty());
 		var input = ByteBuffer.Wrap(encode(outerLog));

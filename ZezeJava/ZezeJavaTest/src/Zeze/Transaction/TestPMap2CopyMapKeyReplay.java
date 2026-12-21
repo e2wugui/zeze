@@ -3,8 +3,8 @@ package Zeze.Transaction;
 import static java.util.Objects.requireNonNull;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
-import Zeze.Transaction.Collections.LogMap2;
+import Zeze.Transaction.Collections.BeanChange;
+import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.Collections.PMap2;
 import demo.Module1.BValue;
 import harness.Fast;
@@ -30,11 +30,11 @@ public class TestPMap2CopyMapKeyReplay {
 		value.setLong2(7);
 		assertEquals(3, original.getLong2(), "复制值的原位修改不得改变源记录");
 
-		var change = new LogBean(0, value);
+		var change = new BeanChange(0, value);
 		var field = Map2TestSupport.longLog(2, 7);
 		change.getVariablesOrNew().put(2, field);
 		@SuppressWarnings("unchecked")
-		var log = (LogMap2<String, BValue>)Map2TestSupport.collect(copy, change);
+		var log = (Map2Change<String, BValue>)Map2TestSupport.collect(copy, change);
 		var encoded = ByteBuffer.Allocate();
 		log.encode(encoded);
 		assertEquals(1, log.getChangedWithKey().size(), "copy后changed不可因缺失mapKey而被过滤");

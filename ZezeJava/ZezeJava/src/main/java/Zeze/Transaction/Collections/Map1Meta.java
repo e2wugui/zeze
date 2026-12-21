@@ -21,13 +21,13 @@ public final class Map1Meta<K, V> extends Meta2<K, V> {
 		var keyType = Reflect.boxedClass(keyClass);
 		var valueType = Reflect.boxedClass(valueClass);
 		var map = metas.computeIfAbsent(keyType, kc -> {
-			checkNonBeanKey("PMap1/GTable1 (LogMap1)", kc);
+			checkNonBeanKey("PMap1/GTable1 (Map1Change)", kc);
 			return new ConcurrentHashMap<>();
 		});
 		var meta = map.get(valueType);
 		if (meta == null) {
 			meta = map.computeIfAbsent(valueType, ignored -> {
-				checkNonBeanValue1("PMap1/GTable1 (LogMap1)", "use PMap2/GTable2", valueType);
+				checkNonBeanValue1("PMap1/GTable1 (Map1Change)", "use PMap2/GTable2", valueType);
 				return new Map1Meta<>(keyType, valueType);
 			});
 		}

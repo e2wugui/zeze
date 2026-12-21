@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
  * FND5-44同族（复审）：Bean是值语义equals但身份hashCode（可变bean不覆写hashCode防
  * 哈希漂移），哈希容器对bean元素静默漏命中——PSet1的去重/remove/removeAll失真。
  * 修复：构造时对Bean值类型显式拒绝（变静默错为显式失败）。框架无PSet2，bean集合
- * 属设计不支持（LogList2用IdentityHashSet+身份比较是既有约定）。
+ * 属设计不支持（List2Change用IdentityHashSet+身份比较是既有约定）。
  */
 @Fast
 public class TestPSet1BeanRejected {

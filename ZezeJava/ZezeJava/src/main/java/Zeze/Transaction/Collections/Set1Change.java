@@ -7,14 +7,14 @@ import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
 /** PSet1 的变更日志载荷：借用最终增量集合用于监听与同步编码。 */
-public class LogSet1<V> extends LogBean {
+public class Set1Change<V> extends BeanChange {
 	/** 加入项的哑值：非 null（PRESENT）表示加入，null 表示删除。 */
 	public static final Object PRESENT = new Object();
 
 	protected final Set1Meta<V> meta;
 	private @Nullable HashMap<V, @Nullable Object> modified;
 
-	public LogSet1(int varId, @Nullable Bean source, Set1Meta<V> meta, @Nullable HashMap<V, @Nullable Object> modified) {
+	public Set1Change(int varId, @Nullable Bean source, Set1Meta<V> meta, @Nullable HashMap<V, @Nullable Object> modified) {
 		super(varId, source);
 		this.meta = meta;
 		this.modified = modified;

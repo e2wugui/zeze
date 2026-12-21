@@ -179,11 +179,11 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	}
 
 	@Override
-	public LogBean createLogBean(@Nullable TransactionLog finalLog) {
+	public BeanChange createChange(@Nullable TransactionLog finalLog) {
 		if (finalLog == null)
-			return new LogSortedMap1<>(variableId(), this, map.comparator(), meta, null);
+			return new SortedMap1Change<>(variableId(), this, map.comparator(), meta, null);
 		//noinspection unchecked
 		var delta = (TrackedSortedMapTxnLog<K, V>)finalLog;
-		return new LogSortedMap1<>(variableId(), this, map.comparator(), meta, delta.getModified());
+		return new SortedMap1Change<>(variableId(), this, map.comparator(), meta, delta.getModified());
 	}
 }

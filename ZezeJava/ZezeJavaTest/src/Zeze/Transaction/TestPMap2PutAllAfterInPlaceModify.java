@@ -5,8 +5,8 @@ import static java.util.Objects.requireNonNull;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.Transaction.Collections.LogMap2;
-import Zeze.Transaction.Collections.LogSortedMap2;
+import Zeze.Transaction.Collections.Map2Change;
+import Zeze.Transaction.Collections.SortedMap2Change;
 import demo.Module1.BSimple;
 import demo.Module1.tflush;
 import harness.Fast;
@@ -42,8 +42,8 @@ public class TestPMap2PutAllAfterInPlaceModify {
 				var follower = new demo.Module1.BValue();
 				follower.getMap41().put(1L, bean(5));
 				follower.getSortedmap2().put(1, bean(5));
-				Map2TestSupport.apply(follower.getMap41(), requireNonNull(record.getVariableLog(tflush.VAR_map41)));
-				Map2TestSupport.apply(follower.getSortedmap2(), requireNonNull(record.getVariableLog(tflush.VAR_sortedmap2)));
+				Map2TestSupport.apply(follower.getMap41(), requireNonNull(record.getVariableChange(tflush.VAR_map41)));
+				Map2TestSupport.apply(follower.getSortedmap2(), requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2)));
 				Assertions.assertEquals(42, requireNonNull(follower.getMap41().get(1L)).getInt_1());
 				Assertions.assertEquals(42, requireNonNull(follower.getSortedmap2().get(1)).getInt_1());
 				completed.incrementAndGet();
@@ -68,7 +68,7 @@ public class TestPMap2PutAllAfterInPlaceModify {
 					else
 						map.put(1L, fresh);
 
-					var log = (LogMap2<Long, BSimple>)map.createLogBean(Transaction.getCurrent().getLog(logKey));
+					var log = (Map2Change<Long, BSimple>)map.createChange(Transaction.getCurrent().getLog(logKey));
 					Assertions.assertTrue(requireNonNull(log).getModified().containsKey(1L),
 							"PMap2：原位修改后put/putAll等值新实例，该键必须记入modified"
 									+ "（值等过滤与changed身份过滤叠加会整体丢增量）");
@@ -85,7 +85,7 @@ public class TestPMap2PutAllAfterInPlaceModify {
 					else
 						smap.put(1, sFresh);
 
-					var sLog = (LogSortedMap2<Integer, BSimple>)smap.createLogBean(Transaction.getCurrent().getLog(sLogKey));
+					var sLog = (SortedMap2Change<Integer, BSimple>)smap.createChange(Transaction.getCurrent().getLog(sLogKey));
 					Assertions.assertTrue(requireNonNull(sLog).getModified().containsKey(1),
 							"PSortedMap2：原位修改后put/putAll等值新实例，该键必须记入modified");
 					Assertions.assertSame(sFresh, sLog.getModified().get(1));

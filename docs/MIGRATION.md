@@ -195,7 +195,14 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 已删除 `Log.isFramedDelta()` 和 `Bean.applyFramedDelta()`。手写 Bean 和 BeanKey 按 BEAN 写出的完整值必须遵守标准 Tag、继承分隔符和结束符规则，确保已知解码和通用跳过消费相同范围。动态完整值使用 DYNAMIC。
 未知业务字段可跳过，未知操作、非法结构和缺失目标会中断回放。失败时副本可能已部分修改，应丢弃并重新同步。
 `DynamicBean` 的编辑增量携带目标 `expectedSpecialTypeId`，状态分歧时抛出 `IllegalStateException`。
-进程内 `ChangeListener` 读取 `Changes.Record.getVariableLog(varId)` 与 `LogMap2.forEachUpsert`/`forEachRemoved` 的内存视图保持兼容。
+### 进程内变更 API 迁移
+
+本次 Java API 调整需要重新编译调用方。完整 Bean、持久化和上述原生 Tag 增量格式均不变。
+
+- 自定义事务日志实现 `TransactionLog`。监听器读取 `Change`，仅在同步回调中只读使用借用对象。
+- `Changes.Record` 的 `getVariableLog`、`getLogBean`、`getLogBeans` 分别改为 `getVariableChange`、`getBeanChange`、`getBeanChanges`。节点工厂改为 `createChange` 和 `getOrCreateChange`。
+- `LogBean` 改为 `BeanChange`。List、Map、SortedMap、Set 同样使用 Change 后缀，例如 `Map2Change.forEachUpsert` 和 `List2Change.getOperations()`（原 `getOpLogs()`）。
+- 删除 `Zeze.Transaction.Log`、`getTypeName()` 和通用值转换。用 `if (record.getVariableChange(id) instanceof LogInt field)` 判断后读取 `field.value`。字符串用 `LogString.stringValue()`，JSON 访问器用 `getValue()` 获取暂存对象。跨类型读取交给接收端 `IByteBuffer` 和 `applyDelta`。
 
 ### 3.4 Java 动态字段的类型编号
 
@@ -256,7 +263,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 8. **持久化容器 decode 负长度抛 ISE**（2.0.0，`4227d73a6`）：损坏数据显式报错而非静默清空——升级后若启动报 ISE，说明此前已有静默损坏数据。
 9. **集合持久化后端三代演进**（pcollections→ktt→myktt，2.0.4–2.0.5）：磁盘序列化格式不变，无需数据动作；`zeze.collections.backend` 可回退。
 10. **Onz BFlushReady 新增 Participant 字段**（2.0.3，`3f004c282`）：该兼容性说明仅适用于仍含 Onz 的旧版。
-11. **增量记录（`Changes.Record` / `LogBean`）线格式不兼容**（2.1.4-SNAPSHOT）。复合增量改为原生 BEAN，旧的长度外帧和日志类型号均已删除。状态固定占一个字节，Edit 直接写根增量，删除根日志数量，空 Edit 为 `02 00`。Map1 和 SortedMap1 的增量字段号与 Map2 和 SortedMap2 对齐，1 删除、2 新增或替换。仅后两者允许字段 3 原位编辑。标准完整 Bean 格式及 Remove、Put、Edit 外层语义不变。切换前请用旧端消费完存量增量或从完整快照重建副本。通过 `ChangeListener` 跨进程传输增量的发送端与接收端须同步升级并重生成代码。
+11. **增量记录（`Changes.Record` / `BeanChange`）线格式不兼容**（2.1.4-SNAPSHOT）。复合增量改为原生 BEAN，旧的长度外帧和日志类型号均已删除。状态固定占一个字节，Edit 直接写根增量，删除根日志数量，空 Edit 为 `02 00`。Map1 和 SortedMap1 的增量字段号与 Map2 和 SortedMap2 对齐，1 删除、2 新增或替换。仅后两者允许字段 3 原位编辑。标准完整 Bean 格式及 Remove、Put、Edit 外层语义不变。切换前请用旧端消费完存量增量或从完整快照重建副本。通过 `ChangeListener` 跨进程传输增量的发送端与接收端须同步升级并重生成代码。
 12. zeze.xml / solution.xml 格式无破坏性变化；solution 新能力（sortedmap、External.Depends、simplecs）为增量，旧定义兼容。
 
 ## 8. 推荐升级步骤

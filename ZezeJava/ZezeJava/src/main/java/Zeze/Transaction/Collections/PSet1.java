@@ -172,11 +172,11 @@ public class PSet1<V> extends PSet<V> {
 	}
 
 	@Override
-	public LogBean createLogBean(@Nullable TransactionLog finalLog) {
+	public BeanChange createChange(@Nullable TransactionLog finalLog) {
 		if (finalLog == null)
-			return new LogSet1<>(variableId(), this, meta, null);
+			return new Set1Change<>(variableId(), this, meta, null);
 		//noinspection unchecked
 		var delta = (TrackedSetTxnLog<V>)finalLog;
-		return new LogSet1<>(variableId(), this, meta, delta.getModified());
+		return new Set1Change<>(variableId(), this, meta, delta.getModified());
 	}
 }

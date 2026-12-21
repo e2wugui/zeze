@@ -14,8 +14,6 @@ public final class BBrowse extends Zeze.Transaction.Bean implements BBrowseReadO
     private float _OffsetFactor;
     private boolean _Reset;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.LogService.BCondition> _Condition;
-    private static final Zeze.Transaction.Collections.LogOneMeta<Zeze.Builtin.LogService.BCondition> meta1_Condition
-            = Zeze.Transaction.Collections.LogOneMeta.get(Zeze.Builtin.LogService.BCondition.class);
 
     private static final java.lang.invoke.VarHandle vh_Id;
     private static final java.lang.invoke.VarHandle vh_Limit;
@@ -129,7 +127,7 @@ public final class BBrowse extends Zeze.Transaction.Bean implements BBrowseReadO
 
     @SuppressWarnings("deprecation")
     public BBrowse() {
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), meta1_Condition);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
         _Condition.variableId(5);
     }
 
@@ -139,7 +137,7 @@ public final class BBrowse extends Zeze.Transaction.Bean implements BBrowseReadO
         _Limit = _Limit_;
         _OffsetFactor = _OffsetFactor_;
         _Reset = _Reset_;
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), meta1_Condition);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
         _Condition.variableId(5);
     }
 
@@ -185,15 +183,24 @@ public final class BBrowse extends Zeze.Transaction.Bean implements BBrowseReadO
         _unknown_ = _o_._unknown_;
     }
 
+    @SuppressWarnings("deprecation")
+    private BBrowse(BBrowse _o_) {
+        setId(_o_.getId());
+        setLimit(_o_.getLimit());
+        setOffsetFactor(_o_.getOffsetFactor());
+        setReset(_o_.isReset());
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(_o_._Condition.getValue().copy(), Zeze.Builtin.LogService.BCondition::new);
+        _Condition.variableId(5);
+        _unknown_ = _o_._unknown_;
+    }
+
     public BBrowse copyIfManaged() {
         return isManaged() ? copy() : this;
     }
 
     @Override
     public BBrowse copy() {
-        var _c_ = new BBrowse();
-        _c_.assign(this);
-        return _c_;
+        return new BBrowse(this);
     }
 
     public static void swap(BBrowse _a_, BBrowse _b_) {
@@ -374,21 +381,15 @@ public final class BBrowse extends Zeze.Transaction.Bean implements BBrowseReadO
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Id = _v_.longValue(); break;
-                case 2: _Limit = _v_.intValue(); break;
-                case 3: _OffsetFactor = _v_.floatValue(); break;
-                case 4: _Reset = _v_.booleanValue(); break;
-                case 5: _Condition.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Id = _o_.ReadLong(_t_); return true;
+        case 2: _Limit = _o_.ReadInt(_t_); return true;
+        case 3: _OffsetFactor = _o_.ReadFloat(_t_); return true;
+        case 4: _Reset = _o_.ReadBool(_t_); return true;
+        case 5: _Condition.applyDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 

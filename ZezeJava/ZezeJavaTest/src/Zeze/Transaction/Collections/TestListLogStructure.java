@@ -80,7 +80,7 @@ public class TestListLogStructure {
 				bytes.WriteMapType(1, IByteBuffer.INTEGER, IByteBuffer.BEAN);
 				bytes.WriteLong(index);
 				int boundary = bytes.getWriteIndex();
-				new LogBean(0, null).encode(bytes);
+				new BeanChange(0, null).encode(bytes);
 				var input = input(bytes, nio);
 				Assertions.assertThrows(IllegalStateException.class, () -> apply(true, input));
 				Assertions.assertEquals(boundary, input.getReadIndex());
@@ -116,8 +116,8 @@ public class TestListLogStructure {
 
 	@Test
 	public void adjacentRunsPreserveOrderAndListenerOperations() {
-		var log = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
-		var ops = log.getOpLogs();
+		var log = new List1Change<>(0, null, List1Meta.get(Integer.class), null);
+		var ops = log.getOperations();
 		ops.add(new ListOp<>(ListOp.OP_ADD, 0, 0));
 		ops.add(new ListOp<>(ListOp.OP_ADD, 0, 1));
 		ops.add(new ListOp<>(ListOp.OP_ADD, 1, 2));
@@ -151,28 +151,28 @@ public class TestListLogStructure {
 	@Test
 	public void valueOperationsRejectMissingValues() {
 		for (int op : new int[]{ListOp.OP_ADD, ListOp.OP_MODIFY}) {
-			var scalarLog = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
-			scalarLog.getOpLogs().add(new ListOp<>(op, 0, null));
+			var scalarLog = new List1Change<>(0, null, List1Meta.get(Integer.class), null);
+			scalarLog.getOperations().add(new ListOp<>(op, 0, null));
 			Assertions.assertThrows(IllegalStateException.class, () -> scalarLog.encode(ByteBuffer.Allocate()));
 
-			var beanLog = new LogList2<>(0, null, List2Meta.get(EmptyBean.class), null, null);
-			beanLog.getOpLogs().add(new ListOp<>(op, 0, null));
+			var beanLog = new List2Change<>(0, null, List2Meta.get(EmptyBean.class), null, null);
+			beanLog.getOperations().add(new ListOp<>(op, 0, null));
 			Assertions.assertThrows(IllegalStateException.class, () -> beanLog.encode(ByteBuffer.Allocate()));
 		}
 	}
 
 	@Test
 	public void clearThenMixedOperationsReplay() {
-		var scalar = new LogList1<>(0, null, List1Meta.get(Integer.class), null);
-		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_CLEAR, 0, null));
-		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 0, 11));
-		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_MODIFY, 0, 22));
-		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 1, 33));
-		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_REMOVE, 0, null));
-		scalar.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 0, 44));
-		var beans = new LogList2<>(0, null, List2Meta.get(EmptyBean.class), null, null);
-		for (var operation : scalar.getOpLogs())
-			beans.getOpLogs().add(new ListOp<EmptyBean>(operation.op, operation.index,
+		var scalar = new List1Change<>(0, null, List1Meta.get(Integer.class), null);
+		scalar.getOperations().add(new ListOp<>(ListOp.OP_CLEAR, 0, null));
+		scalar.getOperations().add(new ListOp<>(ListOp.OP_ADD, 0, 11));
+		scalar.getOperations().add(new ListOp<>(ListOp.OP_MODIFY, 0, 22));
+		scalar.getOperations().add(new ListOp<>(ListOp.OP_ADD, 1, 33));
+		scalar.getOperations().add(new ListOp<>(ListOp.OP_REMOVE, 0, null));
+		scalar.getOperations().add(new ListOp<>(ListOp.OP_ADD, 0, 44));
+		var beans = new List2Change<>(0, null, List2Meta.get(EmptyBean.class), null, null);
+		for (var operation : scalar.getOperations())
+			beans.getOperations().add(new ListOp<EmptyBean>(operation.op, operation.index,
 					operation.value != null ? new EmptyBean() : null));
 		for (boolean nio : new boolean[]{false, true}) {
 			var bytes = ByteBuffer.Allocate();
@@ -197,15 +197,15 @@ public class TestListLogStructure {
 
 	@Test
 	public void batchedInsertThenEditUsesFinalIndex() {
-		var log = new LogList2<>(0, null, List2Meta.get(BValue.class), null, null);
+		var log = new List2Change<>(0, null, List2Meta.get(BValue.class), null, null);
 		var first = new BValue();
 		var second = new BValue();
 		first.setInt_1(1);
 		second.setInt_1(2);
-		log.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 0, first));
-		log.getOpLogs().add(new ListOp<>(ListOp.OP_ADD, 1, second));
-		var original = java.util.List.copyOf(log.getOpLogs());
-		var edit = new LogBean(0, null);
+		log.getOperations().add(new ListOp<>(ListOp.OP_ADD, 0, first));
+		log.getOperations().add(new ListOp<>(ListOp.OP_ADD, 1, second));
+		var original = java.util.List.copyOf(log.getOperations());
+		var edit = new BeanChange(0, null);
 		edit.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 7));
 		log.getChanged().put(edit, new OutInt(2));
 
@@ -217,7 +217,7 @@ public class TestListLogStructure {
 		var bytes = ByteBuffer.Allocate();
 		log.encode(bytes);
 		Assertions.assertArrayEquals(expected.Copy(), bytes.Copy());
-		Assertions.assertEquals(original, log.getOpLogs());
+		Assertions.assertEquals(original, log.getOperations());
 		bytes.WriteByte(42);
 		for (boolean nio : new boolean[]{false, true}) {
 			var target = new PList2<>(BValue.class);

@@ -3,19 +3,19 @@ package Zeze.Transaction.Collections;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.Log;
+import Zeze.Transaction.Change;
 import Zeze.Transaction.Savepoint;
 import Zeze.Transaction.TransactionLog;
 import org.jspecify.annotations.Nullable;
 
 /** CollOne 的事务日志与增量编码载荷。 */
-public class LogOne<V extends Bean> extends LogBean implements TransactionLog {
+public class LogOne<V extends Bean> extends BeanChange implements TransactionLog {
 	static final int REPLACE_TAG = (1 << IByteBuffer.TAG_SHIFT) | IByteBuffer.BEAN;
 	static final int EDIT_TAG = (2 << IByteBuffer.TAG_SHIFT) | IByteBuffer.BEAN;
 
 	private final Bean belong;
 	@Nullable V value;
-	@Nullable LogBean logBean;
+	@Nullable BeanChange beanChange;
 
 	public LogOne(Bean belong, int varId, Bean self, @Nullable V value) {
 		super(varId, self);
@@ -37,8 +37,8 @@ public class LogOne<V extends Bean> extends LogBean implements TransactionLog {
 		return value;
 	}
 
-	public @Nullable LogBean getLogBean() {
-		return logBean;
+	public @Nullable BeanChange getBeanChange() {
+		return beanChange;
 	}
 
 	public void setValue(V value) {
@@ -59,12 +59,12 @@ public class LogOne<V extends Bean> extends LogBean implements TransactionLog {
 	}
 
 	@Override
-	public boolean addChild(Bean recent, Log vlog) {
-		if (logBean == null) {
-			var child = (LogBean)vlog;
+	public boolean addChild(Bean recent, Change vlog) {
+		if (beanChange == null) {
+			var child = (BeanChange)vlog;
 			if (child.getThis() != ((CollOne<?>)recent).value)
 				return true;
-			logBean = child;
+			beanChange = child;
 			return true;
 		}
 		return false;
@@ -82,15 +82,15 @@ public class LogOne<V extends Bean> extends LogBean implements TransactionLog {
 		if (value != null) {
 			bb.WriteByte(REPLACE_TAG);
 			value.encode(bb);
-		} else if (logBean != null) {
+		} else if (beanChange != null) {
 			bb.WriteByte(EDIT_TAG);
-			logBean.encode(bb);
+			beanChange.encode(bb);
 		}
 		bb.WriteByte(0);
 	}
 
 	@Override
 	public String toString() {
-		return value != null ? value.toString() : "LogOne(logBean=" + logBean + ")";
+		return value != null ? value.toString() : "LogOne(beanChange=" + beanChange + ")";
 	}
 }

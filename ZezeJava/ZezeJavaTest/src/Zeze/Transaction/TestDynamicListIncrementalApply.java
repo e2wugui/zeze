@@ -13,7 +13,7 @@ import Zeze.Arch.Online;
 import Zeze.Builtin.Online.BAny;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import dynamicred.Demo.Amount;
 import dynamicred.Demo.Line;
 import dynamicred.Demo.Order;
@@ -70,7 +70,7 @@ public class TestDynamicListIncrementalApply {
 		source.setBean(order);
 		var inner = new LogDynamic(order, 7, order.getDirectQuantity());
 		inner.setValue(new Quantity(52));
-		var edit = new LogBean(0, order);
+		var edit = new BeanChange(0, order);
 		edit.addChild(order, inner);
 		var outer = new LogDynamic(new HandwrittenHost(), 1, source);
 		outer.addChild(source, edit);

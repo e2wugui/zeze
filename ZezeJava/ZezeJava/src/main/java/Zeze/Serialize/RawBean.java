@@ -3,7 +3,6 @@ package Zeze.Serialize;
 import java.util.ArrayList;
 import Zeze.Net.Binary;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.Log;
 import Zeze.Transaction.VariableMeta;
 import org.jspecify.annotations.Nullable;
 

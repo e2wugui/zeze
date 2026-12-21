@@ -114,11 +114,6 @@ public final class BCloseFileResult extends Zeze.Transaction.Bean implements BCl
         return _o_ instanceof BCloseFileResult;
     }
 
-    @SuppressWarnings("unchecked")
-    @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-    }
-
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
     }

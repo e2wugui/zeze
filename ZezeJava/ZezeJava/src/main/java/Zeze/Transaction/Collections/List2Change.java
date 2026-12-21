@@ -9,41 +9,40 @@ import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.Log;
+import Zeze.Transaction.Change;
 import Zeze.Util.IdentityHashSet;
 import Zeze.Util.OutInt;
 import org.jspecify.annotations.Nullable;
 
 /** PList2 的变更日志：记录 ListOp 序列与 changed（元素 Bean 的原位修改日志及最终下标）。 */
-public class LogList2<V extends Bean> extends LogBean {
+public class List2Change<V extends Bean> extends BeanChange {
 	protected final List2Meta<V> meta;
-	private @Nullable ArrayList<ListOp<V>> opLogs;
-	private @Nullable HashMap<LogBean, OutInt> changed;
+	private @Nullable ArrayList<ListOp<V>> operations;
+	private @Nullable HashMap<BeanChange, OutInt> changed;
 	private @Nullable IdentityHashSet<V> addSet;
 	private @Nullable IdentityHashMap<Bean, Integer> indices;
 
-	public LogList2(int varId, @Nullable Bean source, List2Meta<V> meta,
+	public List2Change(int varId, @Nullable Bean source, List2Meta<V> meta,
 					@Nullable ArrayList<ListOp<V>> operations, @Nullable IdentityHashSet<V> added) {
 		super(varId, source);
 		this.meta = meta;
-		opLogs = operations;
+		this.operations = operations;
 		addSet = added;
 	}
 
-	public final ArrayList<ListOp<V>> getOpLogs() {
-		var operations = opLogs;
-		return operations != null ? operations : (opLogs = new ArrayList<>());
+	public final ArrayList<ListOp<V>> getOperations() {
+		return operations != null ? operations : (operations = new ArrayList<>());
 	}
 
 	final List<ListOp<V>> operationsForRead() {
-		return opLogs != null ? opLogs : Collections.emptyList();
+		return operations != null ? operations : Collections.emptyList();
 	}
 
-	final Map<LogBean, OutInt> changesForRead() {
+	final Map<BeanChange, OutInt> changesForRead() {
 		return changed != null ? changed : Collections.emptyMap();
 	}
 
-	public final HashMap<LogBean, OutInt> getChanged() {
+	public final HashMap<BeanChange, OutInt> getChanged() {
 		var edits = changed;
 		return edits != null ? edits : (changed = new HashMap<>());
 	}
@@ -54,8 +53,8 @@ public class LogList2<V extends Bean> extends LogBean {
 	}
 
 	@Override
-	public boolean addChild(Bean source, Log vlog) {
-		var child = (LogBean)vlog;
+	public boolean addChild(Bean source, Change vlog) {
+		var child = (BeanChange)vlog;
 		var item = child.getThis();
 		if (item == null || addSet != null && addSet.contains(item)) return true;
 		if (changed != null && changed.containsKey(child)) return false;
@@ -73,7 +72,7 @@ public class LogList2<V extends Bean> extends LogBean {
 	@Override
 	public String toString() {
 		var sb = new StringBuilder();
-		sb.append(" opLogs:");
+		sb.append(" operations:");
 		ByteBuffer.BuildSortedString(sb, operationsForRead());
 		sb.append(" changed:");
 		ByteBuffer.BuildSortedString(sb, changesForRead());

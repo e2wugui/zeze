@@ -40,7 +40,7 @@ public class TestSetRemoveAllLiveView {
 		delta.commit();
 
 		var bb = ByteBuffer.Allocate();
-		source.createLogBean(delta).encode(bb);
+		source.createChange(delta).encode(bb);
 		follower.applyDelta(bb);
 		assertTrue(source.isEmpty());
 		assertEquals(source, follower);

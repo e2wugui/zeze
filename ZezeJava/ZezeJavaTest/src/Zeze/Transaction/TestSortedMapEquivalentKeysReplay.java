@@ -147,11 +147,11 @@ public class TestSortedMapEquivalentKeysReplay {
 		PSortedMap2<K, BValue> leader, PSortedMap2<K, BValue> follower, K equivalentKey) {
 		var value = leader.get(equivalentKey);
 		requireNonNull(value).setLong2(7);
-		var change = new LogBean(0, value);
+		var change = new BeanChange(0, value);
 		var field = Map2TestSupport.longLog(2, 7);
 		change.getVariablesOrNew().put(2, field);
 		@SuppressWarnings("unchecked")
-		var log = (LogSortedMap2<K, BValue>)Map2TestSupport.collect(leader, change);
+		var log = (SortedMap2Change<K, BValue>)Map2TestSupport.collect(leader, change);
 		assertEquals(1, log.getChangedWithKey().size());
 		assertSame(change, log.getChangedWithKey().get(equivalentKey),
 			"原位修改索引须使用底层映射的键等价关系");
@@ -249,10 +249,10 @@ public class TestSortedMapEquivalentKeysReplay {
 	}
 
 	private static ByteBuffer encode(CollectionTxnLog<?> state) {
-		return encode(state.getSourceBean().createLogBean(state));
+		return encode(state.getSourceBean().createChange(state));
 	}
 
-	private static ByteBuffer encode(Log log) {
+	private static ByteBuffer encode(Change log) {
 		var buffer = ByteBuffer.Allocate();
 		log.encode(buffer);
 		return ByteBuffer.Wrap(buffer.Copy());

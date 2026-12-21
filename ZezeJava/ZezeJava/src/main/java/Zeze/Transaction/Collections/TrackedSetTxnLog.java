@@ -6,7 +6,7 @@ import java.util.HashMap;
 
 import org.jspecify.annotations.Nullable;
 
-/** PSet1 的事务增量状态：modified 中 {@link LogSet1#PRESENT} 表示加入，null 表示删除。 */
+/** PSet1 的事务增量状态：modified 中 {@link Set1Change#PRESENT} 表示加入，null 表示删除。 */
 final class TrackedSetTxnLog<V> extends SetTxnLog<V> {
 	private @Nullable HashMap<V, @Nullable Object> modified;
 
@@ -26,7 +26,7 @@ final class TrackedSetTxnLog<V> extends SetTxnLog<V> {
 	public boolean add(V item) {
 		if (!super.add(item))
 			return false;
-		modifiedForWrite(1).put(item, LogSet1.PRESENT);
+		modifiedForWrite(1).put(item, Set1Change.PRESENT);
 		return true;
 	}
 
@@ -38,7 +38,7 @@ final class TrackedSetTxnLog<V> extends SetTxnLog<V> {
 		var m = modifiedForWrite(c.size());
 		for (V item : c)
 			if (!old.contains(item))
-				m.put(item, LogSet1.PRESENT);
+				m.put(item, Set1Change.PRESENT);
 		return true;
 	}
 

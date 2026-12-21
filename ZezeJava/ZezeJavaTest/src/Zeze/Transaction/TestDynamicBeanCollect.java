@@ -15,7 +15,7 @@ import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.ChangeListener;
-import Zeze.Transaction.Log;
+import Zeze.Transaction.Change;
 import Zeze.Transaction.LogDynamic;
 import Zeze.Transaction.Procedure;
 import java.util.IdentityHashMap;
@@ -41,8 +41,8 @@ public class TestDynamicBeanCollect {
 
 	/** 捕获listener视图里dynamic14与bean12(CollOne)的变量日志。 */
 	private static final class Collector implements ChangeListener {
-		private @Nullable Log dynamicLog;
-		private @Nullable Log bean12Log;
+		private @Nullable Change dynamicLog;
+		private @Nullable Change bean12Log;
 
 		void reset() {
 			dynamicLog = null;
@@ -52,8 +52,8 @@ public class TestDynamicBeanCollect {
 		@Override
 		public void OnChanged(Object key, Changes.Record r) {
 			if (r.getState() == Changes.Record.Edit) {
-				var logBean = r.getLogBean();
-				var variables = logBean != null ? logBean.getVariables() : null;
+				var beanChange = r.getBeanChange();
+				var variables = beanChange != null ? beanChange.getVariables() : null;
 				if (variables != null) {
 					var d = variables.get(Table1.VAR_dynamic14);
 					if (d != null)
@@ -120,7 +120,7 @@ public class TestDynamicBeanCollect {
 				return Procedure.Success;
 			}, "TestDynamicBeanCollect.ModifyFieldOnly").call());
 
-			// 无setBean时仍走logBean分支（增量字段日志），typeId不变
+			// 无setBean时仍走beanChange分支（增量字段日志），typeId不变
 			var bb = ByteBuffer.Allocate();
 			Assertions.assertNotNull(collector.dynamicLog);
 			collector.dynamicLog.encode(bb);
@@ -169,7 +169,7 @@ public class TestDynamicBeanCollect {
 	}
 
 	/** 编码->流式applyDelta，模拟follower/增量消费者视角。 */
-	private static void assertFollowerHasSetBean(Log dynamicLog) {
+	private static void assertFollowerHasSetBean(Change dynamicLog) {
 		Assertions.assertNotNull(dynamicLog, "listener未收到dynamic14的修改日志");
 		Assertions.assertInstanceOf(LogDynamic.class, dynamicLog);
 		var bb = ByteBuffer.Allocate();

@@ -7,7 +7,7 @@ import Zeze.Arch.ProviderUserSession;
 import Zeze.Game.OnlineSpec;
 import Zeze.Transaction.*;
 import Game.*;
-import Zeze.Transaction.Collections.LogMap2;
+import Zeze.Transaction.Collections.Map2Change;
 
 public final class ModuleEquip extends AbstractModule {
 	public void Start(App app) {
@@ -40,7 +40,7 @@ public final class ModuleEquip extends AbstractModule {
 			case Changes.Record.Edit:
 				// 增量变化，通知变更。
 				@SuppressWarnings("unchecked")
-				var notemap2 = (LogMap2<Integer, BItem>)c.getVariableLog(tequip.VAR_Items);
+				var notemap2 = (Map2Change<Integer, BItem>)c.getVariableChange(tequip.VAR_Items);
 				if (null != notemap2) {
 					SEquipement changed2 = new SEquipement();
 					changed2.Argument.setChangeTag(BChangedResult.ChangeTagNormalChanged);

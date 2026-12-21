@@ -6,25 +6,31 @@ import java.util.Comparator;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.Log;
+import Zeze.Transaction.Change;
 import Zeze.Util.IntHashMap;
 import org.jspecify.annotations.Nullable;
 
-/** Bean 自身的日志：聚合各成员变量的子日志，按 variableId 索引，随事务收集向上传递。 */
-public class LogBean extends Log {
+/** Bean 的最终变更，聚合各成员变量的变更，按 variableId 索引，随事务收集向上传递。 */
+public class BeanChange implements Change {
+	private final int variableId;
 	private final @Nullable Bean self;
-	private @Nullable IntHashMap<Log> variables;
+	private @Nullable IntHashMap<Change> variables;
 
-	public LogBean(int varId, @Nullable Bean self) {
-		super(varId);
+	public BeanChange(int varId, @Nullable Bean self) {
+		variableId = varId;
 		this.self = self;
 	}
 
-	public final @Nullable IntHashMap<Log> getVariables() {
+	@Override
+	public final int getVariableId() {
+		return variableId;
+	}
+
+	public final @Nullable IntHashMap<Change> getVariables() {
 		return variables;
 	}
 
-	public final IntHashMap<Log> getVariablesOrNew() {
+	public final IntHashMap<Change> getVariablesOrNew() {
 		var variables = this.variables;
 		if (variables == null)
 			this.variables = variables = new IntHashMap<>();
@@ -50,22 +56,22 @@ public class LogBean extends Log {
 				it.moveToNext();
 				encodeChild(bb, 0, it.value());
 			} else {
-				var logs = new Log[size];
+				var changes = new Change[size];
 				int idx = 0;
 				for (var it = vars.iterator(); it.moveToNext(); )
-					logs[idx++] = it.value();
-				Arrays.sort(logs, Comparator.comparingInt(Log::getVariableId));
+					changes[idx++] = it.value();
+				Arrays.sort(changes, Comparator.comparingInt(Change::getVariableId));
 				int lastVarId = 0;
-				for (var log : logs)
-					lastVarId = encodeChild(bb, lastVarId, log);
+				for (var change : changes)
+					lastVarId = encodeChild(bb, lastVarId, change);
 			}
 		}
 		bb.WriteByte(0);
 	}
 
-	private static int encodeChild(ByteBuffer bb, int lastVarId, Log log) {
-		lastVarId = bb.WriteTag(lastVarId, log.getVariableId(), log.wireType());
-		log.encode(bb);
+	private static int encodeChild(ByteBuffer bb, int lastVarId, Change change) {
+		lastVarId = bb.WriteTag(lastVarId, change.getVariableId(), change.wireType());
+		change.encode(bb);
 		return lastVarId;
 	}
 
@@ -77,7 +83,7 @@ public class LogBean extends Log {
 	}
 
 	/** 返回是否需将当前节点挂接到父节点，不向上遍历。 */
-	public boolean addChild(Bean source, Log child) {
+	public boolean addChild(Bean source, Change child) {
 		return getVariablesOrNew().putIfAbsent(child.getVariableId(), child) == null;
 	}
 

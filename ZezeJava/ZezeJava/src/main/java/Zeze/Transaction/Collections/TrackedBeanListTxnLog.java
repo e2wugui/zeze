@@ -66,12 +66,12 @@ final class TrackedBeanListTxnLog<V extends Bean> extends TrackedListTxnLog<V> {
 	}
 
 	private void merge(TrackedBeanListTxnLog<V> from) {
-		if (!from.opLogs.isEmpty()) {
-			if (from.opLogs.getFirst().op == ListOp.OP_CLEAR) {
-				opLogs.clear();
+		if (!from.operations.isEmpty()) {
+			if (from.operations.getFirst().op == ListOp.OP_CLEAR) {
+				operations.clear();
 				addSet = null;
 			}
-			opLogs.addAll(from.opLogs);
+			operations.addAll(from.operations);
 			if (from.addSet != null) {
 				if (addSet == null)
 					addSet = from.addSet;

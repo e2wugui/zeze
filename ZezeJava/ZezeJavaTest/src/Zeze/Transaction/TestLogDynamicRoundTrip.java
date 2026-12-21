@@ -1,7 +1,7 @@
 package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import harness.Fast;
@@ -42,7 +42,7 @@ public class TestLogDynamicRoundTrip {
 		dynamic.setBean(inner);
 		dynamic.initRootInfo(newRootInfo(), parent);
 		var log = new LogDynamic(parent, 14, dynamic);
-		var innerLog = new LogBean(0, inner);
+		var innerLog = new BeanChange(0, inner);
 		innerLog.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 77));
 		log.addChild(dynamic, innerLog);
 		// 即使宿主在延迟编码前已换成其他类型，编辑仍应标记原对象的编号。
@@ -119,7 +119,7 @@ public class TestLogDynamicRoundTrip {
 		assertThrows(IllegalStateException.class, () -> dynamic.setBean(value));
 		assertTrue(dynamic.isEmpty());
 		assertFalse(value.isManaged());
-		assertThrows(IllegalStateException.class, () -> dynamic.createLogBean(null));
+		assertThrows(IllegalStateException.class, () -> dynamic.createChange(null));
 	}
 
 	@Test
@@ -140,7 +140,7 @@ public class TestLogDynamicRoundTrip {
 		}
 	}
 
-	private static byte[] encode(Log log) {
+	private static byte[] encode(Change log) {
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);
 		return bb.getBytes(0, bb.size());

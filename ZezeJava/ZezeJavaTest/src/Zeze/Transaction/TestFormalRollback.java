@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Transaction.Logs.FieldLog;
 import Zeze.Transaction.Logs.LogInt;
 import Zeze.Transaction.Logs.LogLong;
 import demo.Module1.BValue;
@@ -251,6 +252,24 @@ public class TestFormalRollback {
 		return (VarHandle)field.get(null);
 	}
 
+	private record PausingFieldLog(FieldLog field, Runnable afterCommit) implements TransactionLog {
+		@Override
+		public Bean getBelong() {
+			return field.getBelong();
+		}
+
+		@Override
+		public int getVariableId() {
+			return field.getVariableId();
+		}
+
+		@Override
+		public void commit() {
+			field.commit();
+			afterCommit.run();
+		}
+	}
+
 	// Commit must never throw: a failed scheduling condition is checked after publication.
 	private static void pauseFirst(AtomicInteger count, CountDownLatch published,
 			CountDownLatch release, AtomicInteger timingFailures) {
@@ -279,20 +298,9 @@ public class TestFormalRollback {
 			var writer = workers.submit(() -> env.app.newProcedure(() -> {
 				var b = env.table.getOrAdd(1L);
 				var tx = Transaction.getCurrent();
-				tx.putLog(new LogInt(b, 1, fieldHandle("vh_int_1"), 1) {
-					@Override
-					public void commit() {
-						super.commit();
-						pauseFirst(count, first, release, timingFailures);
-					}
-				});
-				tx.putLog(new LogLong(b, 2, fieldHandle("vh_long2"), 1) {
-					@Override
-					public void commit() {
-						super.commit();
-						pauseFirst(count, first, release, timingFailures);
-					}
-				});
+				Runnable pause = () -> pauseFirst(count, first, release, timingFailures);
+				tx.putLog(new PausingFieldLog(new LogInt(b, 1, fieldHandle("vh_int_1"), 1), pause));
+				tx.putLog(new PausingFieldLog(new LogLong(b, 2, fieldHandle("vh_long2"), 1), pause));
 				return Procedure.Success;
 			}, "FormalRollback.PublishFields").call());
 			await(first);

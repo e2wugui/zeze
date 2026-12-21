@@ -16,21 +16,21 @@ class TrackedListTxnLog<V> extends ListTxnLog<V> {
 	}
 
 	// 单次写入通常仅产生一条操作，批量写入按需预扩容。
-	protected final ArrayList<ListOp<V>> opLogs = new ArrayList<>(1);
+	protected final ArrayList<ListOp<V>> operations = new ArrayList<>(1);
 
 	TrackedListTxnLog(PList<V> source, org.pcollections.PVector<V> value) {
 		super(source, value);
 	}
 
-	public ArrayList<ListOp<V>> getOpLogs() {
-		return opLogs;
+	public ArrayList<ListOp<V>> getOperations() {
+		return operations;
 	}
 
 	@Override
 	public boolean add(V item) {
 		int index = getValue().size();
 		super.add(item);
-		opLogs.add(new ListOp<>(ListOp.OP_ADD, index, item));
+		operations.add(new ListOp<>(ListOp.OP_ADD, index, item));
 		return true;
 	}
 
@@ -40,7 +40,7 @@ class TrackedListTxnLog<V> extends ListTxnLog<V> {
 		if (!super.addAll(items))
 			return false;
 		var list = getValue();
-		opLogs.ensureCapacity(opLogs.size() + list.size() - index);
+		operations.ensureCapacity(operations.size() + list.size() - index);
 		// 输入可以是列表的实时视图，增量应以实际追加的区间为准。
 		for (var it = list.listIterator(index); it.hasNext(); ++index)
 			noteAppend(index, it.next());
@@ -48,41 +48,41 @@ class TrackedListTxnLog<V> extends ListTxnLog<V> {
 	}
 
 	protected void noteAppend(int index, V item) {
-		opLogs.add(new ListOp<>(ListOp.OP_ADD, index, item));
+		operations.add(new ListOp<>(ListOp.OP_ADD, index, item));
 	}
 
 	@Override
 	public void clear() {
 		super.clear();
-		opLogs.clear();
-		opLogs.add(new ListOp<>(ListOp.OP_CLEAR, 0, null));
+		operations.clear();
+		operations.add(new ListOp<>(ListOp.OP_CLEAR, 0, null));
 	}
 
 	@Override
 	public void add(int index, V item) {
 		super.add(index, item);
-		opLogs.add(new ListOp<>(ListOp.OP_ADD, index, item));
+		operations.add(new ListOp<>(ListOp.OP_ADD, index, item));
 	}
 
 	@Override
 	public V set(int index, V item) {
 		V old = super.set(index, item);
-		opLogs.add(new ListOp<>(ListOp.OP_MODIFY, index, item));
+		operations.add(new ListOp<>(ListOp.OP_MODIFY, index, item));
 		return old;
 	}
 
 	@Override
 	public V remove(int index) {
 		V old = super.remove(index);
-		opLogs.add(new ListOp<>(ListOp.OP_REMOVE, index, null));
+		operations.add(new ListOp<>(ListOp.OP_REMOVE, index, null));
 		return old;
 	}
 
 	private void merge(TrackedListTxnLog<V> from) {
-		if (!from.opLogs.isEmpty()) {
-			if (from.opLogs.getFirst().op == ListOp.OP_CLEAR)
-				opLogs.clear();
-			opLogs.addAll(from.opLogs);
+		if (!from.operations.isEmpty()) {
+			if (from.operations.getFirst().op == ListOp.OP_CLEAR)
+				operations.clear();
+			operations.addAll(from.operations);
 		}
 	}
 

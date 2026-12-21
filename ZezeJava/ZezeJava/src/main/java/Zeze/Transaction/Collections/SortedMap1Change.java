@@ -9,13 +9,13 @@ import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
 /** PSortedMap1 变更日志载荷：用于同进程监听与增量编码。 */
-public class LogSortedMap1<K extends Comparable<K>, V> extends LogBean {
+public class SortedMap1Change<K extends Comparable<K>, V> extends BeanChange {
 	protected final SortedMap1Meta<K, V> meta;
 	private final @Nullable Comparator<? super K> comparator;
 	/** 结构增量：value 非 null 为替换项，null 为删除标记；沿用源比较器折叠等价键。 */
 	private @Nullable Map<K, @Nullable V> modified;
 
-	public LogSortedMap1(int varId, @Nullable Bean source, @Nullable Comparator<? super K> comparator,
+	public SortedMap1Change(int varId, @Nullable Bean source, @Nullable Comparator<? super K> comparator,
 						 SortedMap1Meta<K, V> meta, @Nullable Map<K, @Nullable V> modified) {
 		super(varId, source);
 		this.meta = meta;

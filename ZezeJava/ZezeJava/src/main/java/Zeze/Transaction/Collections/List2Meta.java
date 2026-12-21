@@ -21,7 +21,7 @@ public final class List2Meta<V extends Bean> extends Meta1<V> {
 	public static <V extends Bean> List2Meta<V> get(Class<V> valueClass) {
 		//noinspection unchecked
 		return (List2Meta<V>)metas.computeIfAbsent(valueClass, vc -> {
-			checkConcreteBeanValue("PList2 (LogList2)", vc);
+			checkConcreteBeanValue("PList2 (List2Change)", vc);
 			return new List2Meta<>(vc);
 		});
 	}

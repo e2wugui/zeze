@@ -42,13 +42,13 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 														 Class<V> valueClass) {
 		var keyType = Reflect.boxedClass(keyClass);
 		var map = metas.computeIfAbsent(keyType, kc -> {
-			checkNonBeanKey("PMap2/GTable2 (LogMap2)", kc);
+			checkNonBeanKey("PMap2/GTable2 (Map2Change)", kc);
 			return new ConcurrentHashMap<>();
 		});
 		var meta = map.get(valueClass);
 		if (meta == null) {
 			meta = map.computeIfAbsent(valueClass, ignored -> {
-				Meta1.checkConcreteBeanValue("PMap2/GTable2 (LogMap2)", valueClass);
+				Meta1.checkConcreteBeanValue("PMap2/GTable2 (Map2Change)", valueClass);
 				return new Map2Meta<>(keyType, valueClass);
 			});
 		}
@@ -62,8 +62,8 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 															Supplier<V> valueCtor) {
 		Objects.requireNonNull(valueCtor, "valueCtor");
 		var keyType = Reflect.boxedClass(keyClass);
-		checkNonBeanKey("PMap2/GTable2 (LogMap2)", keyType);
-		Meta1.rejectDynamicBeanBase("PMap2/GTable2 (LogMap2)", valueClass);
+		checkNonBeanKey("PMap2/GTable2 (Map2Change)", keyType);
+		Meta1.rejectDynamicBeanBase("PMap2/GTable2 (Map2Change)", valueClass);
 		return new Map2Meta<>(keyType, valueClass, valueCtor, null);
 	}
 

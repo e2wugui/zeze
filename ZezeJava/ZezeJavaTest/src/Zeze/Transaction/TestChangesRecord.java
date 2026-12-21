@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import demo.Module1.BValue;
 import demo.Module1.tflush;
 import harness.Fast;
@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestChangesRecord {
-	private static ByteBuffer edit(@Nullable LogBean root) {
+	private static ByteBuffer edit(@Nullable BeanChange root) {
 		var bb = ByteBuffer.Allocate();
 		bb.WriteByte(Changes.Record.Edit);
 		if (root != null)
@@ -31,8 +31,8 @@ public class TestChangesRecord {
 		return bb;
 	}
 
-	private static LogBean rootLog(int value) {
-		var root = new LogBean(0, null);
+	private static BeanChange rootLog(int value) {
+		var root = new BeanChange(0, null);
 		root.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, value));
 		return root;
 	}
@@ -155,14 +155,14 @@ public class TestChangesRecord {
 				assertSame(fresh, record.getValue());
 				if (phase.get() == 1) {
 					assertEquals(Changes.Record.Put, record.getState());
-					assertNull(record.getLogBean());
+					assertNull(record.getBeanChange());
 					var applied = table.applyChange(null, encoded);
 					assertTrue(encoded.isEmpty());
 					assertEquals(30, requireNonNull(applied).getInt_1());
 				} else {
 					assertEquals(Changes.Record.Edit, record.getState());
 					assertArrayEquals(new byte[]{2, 0x10, 40, 0}, encoded.Copy());
-					assertSame(fresh, requireNonNull(record.getLogBean()).getThis());
+					assertSame(fresh, requireNonNull(record.getBeanChange()).getThis());
 					var follower = new BValue();
 					follower.setInt_1(30);
 					assertSame(follower, table.applyChange(follower, encoded));

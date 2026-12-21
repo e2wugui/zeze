@@ -1272,7 +1272,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 * @param specialName special name, use table.Name if null.
 	 * @param key         Object Key From ChangeListener
 	 * @param r           Changes.Record From ChangeListener
-	 * @return ByteBuffer Encoded Change Log
+	 * @return 编码后的记录变更
 	 */
 	public ByteBuffer encodeChangeListenerWithSpecialName(@Nullable String specialName, Object key,
 														  Changes.Record r) {

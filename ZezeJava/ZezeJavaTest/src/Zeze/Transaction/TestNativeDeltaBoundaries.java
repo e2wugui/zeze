@@ -10,7 +10,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.LogOne;
 import Zeze.Transaction.Collections.PList2;
 import Zeze.Transaction.Collections.PMap2;
@@ -53,7 +53,7 @@ public class TestNativeDeltaBoundaries {
 		}
 	}
 
-	static void checkDelta(Log log, Consumer<IByteBuffer> apply) {
+	static void checkDelta(Change log, Consumer<IByteBuffer> apply) {
 		assertEquals(IByteBuffer.BEAN, log.wireType());
 		boundary(log.wireType(), log::encode, apply);
 	}
@@ -138,7 +138,7 @@ public class TestNativeDeltaBoundaries {
 		});
 		var edit = new LogOne<BeanBase>(owner, 1, one, null);
 		checkDelta(edit, in -> new CollOne<>(new BeanBase(), BeanBase::new).applyDelta(in));
-		var child = new LogBean(0, bean);
+		var child = new BeanChange(0, bean);
 		child.addChild(bean, Map2TestSupport.intLog(1, 12));
 		edit.addChild(one, child);
 		checkDelta(edit, in -> {
@@ -161,7 +161,7 @@ public class TestNativeDeltaBoundaries {
 
 		dynamic.setBean(new demo.Bean1(7));
 		var change = new LogDynamic(owner, 14, dynamic);
-		var editChild = new LogBean(0, dynamic.getBean());
+		var editChild = new BeanChange(0, dynamic.getBean());
 		editChild.addChild(dynamic.getBean(), Map2TestSupport.intLog(1, 12));
 		change.addChild(dynamic, editChild);
 		checkDelta(change, in -> {
@@ -284,7 +284,7 @@ public class TestNativeDeltaBoundaries {
 		Map2TestSupport.attach(source);
 		var changes = Map2TestSupport.changes(source, new Savepoint());
 		changes.collect(leaf, Map2TestSupport.intLog(1, 7));
-		checkDelta(changes.getOrCreateLogBean(source), in -> {
+		checkDelta(changes.getOrCreateChange(source), in -> {
 			var target = new PMap2<>(Integer.class, Bucket.class);
 			var first = new BValue();
 			target.getOrAdd(1).items.add(first);

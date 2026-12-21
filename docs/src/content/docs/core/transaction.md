@@ -129,13 +129,13 @@ online.sendResponseWhileCommit(account, clientId, rpc);
 
 ```java
 // 获取日志，不存在则通过工厂创建
-Log log = Transaction.getCurrent().logGetOrAdd(logKey, MyLog::new);
+TransactionLog log = Transaction.getCurrent().logGetOrAdd(logKey, MyLog::new);
 
 // 放入日志
 Transaction.getCurrent().putLog(myLog);
 ```
 
-自定义日志需要继承 `Zeze.Transaction.Log` 并实现 `commit()` 方法。**注意**：`commit()` 必须成功，否则程序会终止运行（`halt`）。自定义日志的 `category()` 应返回 `Log.Category.eUser` 或 `Log.Category.eSpecial`。
+自定义事务日志实现 `Zeze.Transaction.TransactionLog`，提供 `getBelong()`、`getVariableId()` 和 `commit()`。默认日志键由所属 Bean 的 objectId 和字段编号相加得到。默认保存点复用同一对象，写入时应替换日志。若需原位修改，须自行处理保存点隔离与合并。提交阶段的 `commit()` 必须成功。
 
 ## 存储过程返回值
 

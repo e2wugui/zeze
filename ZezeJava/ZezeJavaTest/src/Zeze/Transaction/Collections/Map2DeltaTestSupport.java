@@ -18,7 +18,7 @@ public final class Map2DeltaTestSupport {
 		new SortedMapTxnLog<>(source, value).commit();
 	}
 
-	public static <K, V extends Bean> LogMap2<K, V> map(
+	public static <K, V extends Bean> Map2Change<K, V> map(
 		PMap2<K, V> map, Consumer<MapTxnLog<K, V>> edit) {
 		Map2TestSupport.attach(map);
 		var transaction = Transaction.create(new Locks());
@@ -28,13 +28,13 @@ public final class Map2DeltaTestSupport {
 			transaction.putLog(delta);
 			edit.accept(delta);
 			delta.commit();
-			return (LogMap2<K, V>)map.createLogBean(delta);
+			return (Map2Change<K, V>)map.createChange(delta);
 		} finally {
 			Transaction.destroy();
 		}
 	}
 
-	public static <K extends Comparable<K>, V extends Bean> LogSortedMap2<K, V> sorted(
+	public static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> sorted(
 		PSortedMap2<K, V> map, Consumer<SortedMapTxnLog<K, V>> edit) {
 		Map2TestSupport.attach(map);
 		var transaction = Transaction.create(new Locks());
@@ -44,7 +44,7 @@ public final class Map2DeltaTestSupport {
 			transaction.putLog(delta);
 			edit.accept(delta);
 			delta.commit();
-			return (LogSortedMap2<K, V>)map.createLogBean(delta);
+			return (SortedMap2Change<K, V>)map.createChange(delta);
 		} finally {
 			Transaction.destroy();
 		}

@@ -249,7 +249,7 @@ public class TestBeanKeyFieldDecode {
 		return HexFormat.of().parseHex(bytes);
 	}
 
-	private static byte[] encodeLog(Log log) {
+	private static byte[] encodeLog(Change log) {
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);
 		return bb.Copy();

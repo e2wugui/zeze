@@ -259,7 +259,7 @@ bagModule.getTable().getChangeListenerMap().addListener((key, r) -> {
             online.sendWhileCommit(roleId, new SBagSync(bagName, fullBag.toData()));
             break;
         case Changes.Record.Edit:
-            // 增量：可用 getVariableLog 取 Items 的变更
+            // 增量：可用 getVariableChange 取 Items 的变更
             break;
         case Changes.Record.Remove:
             // 背包被删除

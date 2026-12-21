@@ -13,8 +13,8 @@ import org.junit.jupiter.api.function.Executable;
 
 /**
  * R3-T复审C2：GTable1/GTable2构造器对Bean行/列键的报错前置显式化。工厂层（Meta2.
- * checkNonBeanKey）已拦截，但报错深在getFactory内部且为"LogMap2/LogMap1"家族名——不点名
- * GTable也不指明行/列维度（GTable1行键还会误报LogMap2）。显式检查在构造器前置报错点名
+ * checkNonBeanKey）已拦截，但报错深在getFactory内部且为"Map2Change/Map1Change"家族名——不点名
+ * GTable也不指明行/列维度（GTable1行键还会误报Map2Change）。显式检查在构造器前置报错点名
  * 维度并指引BeanKey；异常类型不变（IllegalArgumentException）。schema合法键只有内建类型
  * 与BeanKey（生成器IsKeyable约束），Bean维度仅手写可触发。
  */

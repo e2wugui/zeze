@@ -14,8 +14,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.LogMap1;
-import Zeze.Transaction.Collections.LogMap2;
+import Zeze.Transaction.Collections.Map1Change;
+import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.GTable.BeanMap1;
 import Zeze.Transaction.GTable.BeanMap2;
 import demo.ModuleGTable.BValue2;
@@ -68,12 +68,12 @@ public class TestGTableTransactionReplay {
             scalarTable.getChangeListenerMap().addListener((key, record) -> {
                 if (record.getState() == Changes.Record.Put)
                     return;
-                var outer = (LogMap2<Integer, BeanMap1<Integer, Integer>>)requireNonNull(record.getVariableLog(tGTable.VAR_gTable));
+                var outer = (Map2Change<Integer, BeanMap1<Integer, Integer>>)requireNonNull(record.getVariableChange(tGTable.VAR_gTable));
                 assertEquals(Set.of(3, 2), outer.getModified().keySet());
                 assertNull(outer.getModified().get(2), "removed 行以 null tombstone 表示");
                 assertEquals(Set.of(1), outer.getChangedWithKey().keySet());
                 var rowChange = requireNonNull(outer.getChangedWithKey().get(1));
-                var inner = (LogMap1<Integer, Integer>)requireNonNull(requireNonNull(rowChange.getVariables()).get(1));
+                var inner = (Map1Change<Integer, Integer>)requireNonNull(requireNonNull(rowChange.getVariables()).get(1));
                 assertEquals(Set.of(11, 13, 12), inner.getModified().keySet());
                 assertNull(inner.getModified().get(12));
                 var target = requireNonNull(scalarFollower.get());
@@ -90,12 +90,12 @@ public class TestGTableTransactionReplay {
             beanTable.getChangeListenerMap().addListener((key, record) -> {
                 if (record.getState() == Changes.Record.Put)
                     return;
-                var outer = (LogMap2<Integer, BeanMap2<Integer, Bean1, Bean1ReadOnly>>)requireNonNull(record.getVariableLog(tGTable2.VAR_gTable));
+                var outer = (Map2Change<Integer, BeanMap2<Integer, Bean1, Bean1ReadOnly>>)requireNonNull(record.getVariableChange(tGTable2.VAR_gTable));
                 assertEquals(Set.of(3, 2), outer.getModified().keySet());
                 assertNull(outer.getModified().get(2), "removed 行以 null tombstone 表示");
                 assertEquals(Set.of(1), outer.getChangedWithKey().keySet());
                 var rowChange = requireNonNull(outer.getChangedWithKey().get(1));
-                var inner = (LogMap2<Integer, Bean1>)requireNonNull(requireNonNull(rowChange.getVariables()).get(1));
+                var inner = (Map2Change<Integer, Bean1>)requireNonNull(requireNonNull(rowChange.getVariables()).get(1));
                 assertEquals(Set.of(13, 12), inner.getModified().keySet());
                 assertNull(inner.getModified().get(12));
                 assertEquals(Set.of(11), inner.getChangedWithKey().keySet());

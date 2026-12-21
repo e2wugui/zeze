@@ -8,7 +8,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
 import Zeze.Transaction.EmptyBean;
-import Zeze.Transaction.Log;
+import Zeze.Transaction.Change;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestLogPayloadCounts {
 
-	private record Family(String name, int[] sections, Consumer<IByteBuffer> applier, Supplier<Log> emptyLog) {
+	private record Family(String name, int[] sections, Consumer<IByteBuffer> applier, Supplier<Change> emptyLog) {
 	}
 
 	private static List<Family> families() {
@@ -35,19 +35,19 @@ public class TestLogPayloadCounts {
 		var sorted2Meta = SortedMap2Meta.get(Integer.class, EmptyBean.class);
 		return List.of(
 				new Family("list values", new int[]{0x24f6}, input -> new PList1<>(list1Meta).applyDelta(input),
-						() -> new PList1<>(list1Meta).createLogBean(null)),
+						() -> new PList1<>(list1Meta).createChange(null)),
 				new Family("list beans", new int[]{0x24f6, 0x3506}, input -> new PList2<>(list2Meta).applyDelta(input),
-						() -> new PList2<>(list2Meta).createLogBean(null)),
+						() -> new PList2<>(list2Meta).createChange(null)),
 				new Family("map values", new int[]{0x14f0, 0x2500}, input -> new PMap1<>(map1Meta).applyDelta(input),
-						() -> new PMap1<>(map1Meta).createLogBean(null)),
+						() -> new PMap1<>(map1Meta).createChange(null)),
 				new Family("map beans", new int[]{0x14f0, 0x2506, 0x3506}, input -> new PMap2<>(map2Meta).applyDelta(input),
-						() -> new PMap2<>(map2Meta).createLogBean(null)),
+						() -> new PMap2<>(map2Meta).createChange(null)),
 				new Family("set", new int[]{0x14f0, 0x24f0}, input -> new PSet1<>(set1Meta).applyDelta(input),
-						() -> new PSet1<>(set1Meta).createLogBean(null)),
+						() -> new PSet1<>(set1Meta).createChange(null)),
 				new Family("sorted values", new int[]{0x14f0, 0x2500}, input -> new PSortedMap1<>(sorted1Meta).applyDelta(input),
-						() -> new PSortedMap1<>(sorted1Meta).createLogBean(null)),
+						() -> new PSortedMap1<>(sorted1Meta).createChange(null)),
 				new Family("sorted beans", new int[]{0x14f0, 0x2506, 0x3506}, input -> new PSortedMap2<>(sorted2Meta).applyDelta(input),
-						() -> new PSortedMap2<>(sorted2Meta).createLogBean(null)));
+						() -> new PSortedMap2<>(sorted2Meta).createChange(null)));
 	}
 
 	@Test
@@ -76,7 +76,7 @@ public class TestLogPayloadCounts {
 	@Test
 	public void emptyPayloadsOnlyWriteBeanEnd() {
 		var emptyBeanOut = ByteBuffer.Allocate();
-		new LogBean(0, null).encode(emptyBeanOut);
+		new BeanChange(0, null).encode(emptyBeanOut);
 		assertArrayEquals(new byte[]{0}, emptyBeanOut.Copy(), "bean");
 		var beanIn = ByteBuffer.Wrap(emptyBeanOut.Copy());
 		new EmptyBean().applyDelta(beanIn);

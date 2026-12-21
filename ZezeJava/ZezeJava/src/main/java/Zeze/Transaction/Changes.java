@@ -7,7 +7,7 @@ import java.util.Set;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Collections.LogBean;
+import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.CollectionTxnLog;
 import Zeze.Util.LongHashMap;
 import org.apache.logging.log4j.LogManager;
@@ -15,14 +15,14 @@ import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 事务提交的变更收集器：汇总日志树与记录级变更（Put/Remove/Edit），
+ * 事务提交的变更收集器：汇总变更树与记录级变更（Put/Remove/Edit），
  * 用于通知 ChangeListener 与序列化传输。
  */
 public final class Changes {
 	private static final Logger logger = LogManager.getLogger(Changes.class);
 
 	// 按需分配（无字段日志的整条 Put 不分配），getBeans 保证返回非空。
-	private @Nullable LongHashMap<LogBean> beans; // 收集日志时记录所有 Bean 修改，key 为 Bean.objectId
+	private @Nullable LongHashMap<BeanChange> beans; // 收集日志时记录所有 Bean 修改，key 为 Bean.objectId
 	private final HashMap<TableKey, Record> records = new HashMap<>(); // 收集记录级修改，用于监听通知与序列化传输
 	private final IdentityHashMap<Table, Set<ChangeListener>> listeners;
 	private final Savepoint finalSavepoint;
@@ -49,7 +49,7 @@ public final class Changes {
 		return snapshot != null ? new Changes(snapshot, t.lastSavepoint()) : null;
 	}
 
-	public LongHashMap<LogBean> getBeans() {
+	public LongHashMap<BeanChange> getBeans() {
 		var b = beans;
 		return b != null ? b : (beans = new LongHashMap<>());
 	}
@@ -59,7 +59,7 @@ public final class Changes {
 	}
 
 	/** 只创建并缓存节点，向上挂接由 collect 完成；与保存点日志迭代次序无关。 */
-	LogBean getOrCreateLogBean(Bean source) {
+	BeanChange getOrCreateChange(Bean source) {
 		var nodes = getBeans();
 		long id = source.objectId();
 		var existing = nodes.get(id);
@@ -67,7 +67,7 @@ public final class Changes {
 			return existing;
 		long key = source.changeLogKey();
 		var finalLog = key != 0 ? finalSavepoint.getLog(key) : null;
-		var created = source.createLogBean(finalLog);
+		var created = source.createChange(finalLog);
 		nodes.put(id, created);
 		return created;
 	}
@@ -78,10 +78,10 @@ public final class Changes {
 		public static final int Edit = 2;
 
 		private final Table table;
-		// 最终 Edit 只对应当前记录值的一棵根日志；空编辑保留 null。
-		private @Nullable LogBean logBean;
-		// 所有的日志修改树，key is Record.Value。不会被序列化。
-		private @Nullable IdentityHashMap<Bean, LogBean> logBeans;
+		// 最终 Edit 只对应当前记录值的一棵根变更；空编辑保留 null。
+		private @Nullable BeanChange beanChange;
+		// 所有变更树，key is Record.Value。不会被序列化。
+		private @Nullable IdentityHashMap<Bean, BeanChange> beanChanges;
 		private @Nullable Bean value;
 		private int state;
 		private boolean incomplete;
@@ -90,24 +90,24 @@ public final class Changes {
 			this.table = table;
 		}
 
-		public @Nullable LogBean getLogBean() {
-			return logBean;
+		public @Nullable BeanChange getBeanChange() {
+			return beanChange;
 		}
 
-		public @Nullable Log getVariableLog(int variableId) {
-			var logBean = getLogBean();
-			if (logBean != null) {
-				var variables = logBean.getVariables();
+		public @Nullable Change getVariableChange(int variableId) {
+			var beanChange = getBeanChange();
+			if (beanChange != null) {
+				var variables = beanChange.getVariables();
 				if (variables != null)
 					return variables.get(variableId);
 			}
 			return null;
 		}
 
-		public IdentityHashMap<Bean, LogBean> getLogBeans() {
-			var roots = logBeans;
+		public IdentityHashMap<Bean, BeanChange> getBeanChanges() {
+			var roots = beanChanges;
 			// 仍按身份保留所有旧根，最终收集时筛选当前值。
-			return roots != null ? roots : (logBeans = new IdentityHashMap<>());
+			return roots != null ? roots : (beanChanges = new IdentityHashMap<>());
 		}
 
 		public @Nullable Bean getValue() {
@@ -123,7 +123,7 @@ public final class Changes {
 		}
 
 		public void collect(RecordAccessed ar) {
-			logBean = null;
+			beanChange = null;
 			value = null;
 			if (ar.committedPutLog != null) { // put or remove
 				var put = ar.committedPutLog.getValue();
@@ -138,11 +138,11 @@ public final class Changes {
 			}
 
 			state = Edit;
-			var roots = logBeans;
+			var roots = beanChanges;
 			var root = roots != null ? roots.get(ar.atomicTupleRecord.strongRef()) : null;
 			if (root != null) {
 				value = ar.atomicTupleRecord.strongRef(); // old
-				logBean = root; // edit
+				beanChange = root; // edit
 			}
 		}
 
@@ -157,7 +157,7 @@ public final class Changes {
 				value.encode(bb);
 				break;
 			case Edit:
-				var root = logBean;
+				var root = beanChange;
 				if (root != null)
 					root.encode(bb);
 				else
@@ -198,10 +198,10 @@ public final class Changes {
 		public String toString() {
 			var sb = new StringBuilder();
 			sb.append("State=").append(state).append(" PutValue=").append(value);
-			sb.append("\nLog=").append(logBean);
-			sb.append("\nAllLog=");
-			if (logBeans != null)
-				ByteBuffer.BuildSortedString(sb, logBeans.values());
+			sb.append("\nChange=").append(beanChange);
+			sb.append("\nAllChanges=");
+			if (beanChanges != null)
+				ByteBuffer.BuildSortedString(sb, beanChanges.values());
 			return sb.toString();
 		}
 	}
@@ -215,38 +215,38 @@ public final class Changes {
 		return listeners.containsKey(record.getTable());
 	}
 
-	/** 事务日志只保存提交状态；消费筛选和日志树构建统一在这里完成。 */
+	/** 事务日志可同时作为字段变更；消费筛选和变更树构建统一在这里完成。 */
 	void collect(TransactionLog log) {
 		if (log instanceof CollectionTxnLog<?> collection) {
 			var source = collection.getSourceBean();
 			if (isInterested(source)) {
 				if (collection.hasDelta())
-					attach(source, getOrCreateLogBean(source));
+					attach(source, getOrCreateChange(source));
 				else
 					getOrCreateRecord(source).incomplete = true;
 			}
-		} else if (log instanceof Log payload) {
+		} else if (log instanceof Change change) {
 			var source = log.getBelong();
 			if (source != null && source.isManaged())
-				collect(source, payload);
+				collect(source, change);
 		}
 	}
 
-	void collect(Bean source, Log child) {
+	void collect(Bean source, Change child) {
 		if (!isInterested(source))
 			return;
-		var node = getOrCreateLogBean(source);
+		var node = getOrCreateChange(source);
 		if (node.addChild(source, child))
 			attach(source, node);
 	}
 
-	private void attach(Bean source, LogBean node) {
+	private void attach(Bean source, BeanChange node) {
 		var parent = source.parent();
 		if (parent != null) {
 			collect(parent, node);
 			return;
 		}
-		getOrCreateRecord(source).getLogBeans().put(source, node);
+		getOrCreateRecord(source).getBeanChanges().put(source, node);
 	}
 
 	private Record getOrCreateRecord(Bean source) {
@@ -294,13 +294,13 @@ public final class Changes {
 					}
 				}
 			}
-			// 通知后释放临时日志节点引用。
-			if (v.logBeans != null)
-				v.logBeans.clear();
+			// 通知后释放临时变更节点引用。
+			if (v.beanChanges != null)
+				v.beanChanges.clear();
 		}
 	}
 
 	void finishCollect() {
-		if (beans != null) beans.foreachValue(LogBean::finishCollect);
+		if (beans != null) beans.foreachValue(BeanChange::finishCollect);
 	}
 }
