@@ -1,7 +1,6 @@
 package harness;
 
-import java.util.Objects;
-import org.jspecify.annotations.Nullable;
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import Zeze.Config;
 import Zeze.Services.GlobalCacheManagerAsyncServer;
@@ -14,6 +13,7 @@ import org.junit.platform.launcher.LauncherSessionListener;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 在测试 JVM 内按需启动基础服务。通过 ServiceLoader 自动注册
@@ -24,7 +24,7 @@ import org.junit.platform.launcher.TestPlan;
  * <li>懒启动：会话开启时不启动（此时还不知道要跑哪些测试），注册 TestExecutionListener，
  *     等测试计划就绪（testPlanExecutionStarted，先于任何用例执行）后按标签决定——
  *     混合计划中非 fast 用例触发环境启动，环境供同一计划使用；纯 @Fast 计划（含 Fast + Extra 专项）零环境开销；</li>
- * <li>启动 ServiceManager(5001) 和 GlobalCacheManagerAsyncServer(5002)，Dbh2 远程提交模式另启 CommitServer(7788)。</li>
+ * <li>启动 ServiceManager(5001)、GlobalCacheManagerAsyncServer(5002) 及所选数据库扩展的配套服务。</li>
  * <li>端口已被占用（比如已有外部启动的同端口服务在跑）时不启动、直接复用，会话结束时也不负责关闭；</li>
  * <li>仅关闭自己启动的服务；同一 JVM 内多次执行测试计划只启动一次；</li>
  * <li>@Bench 的 A/B/C 事务场景同样依赖 SM/Global（见 build.gradle bench 任务），故免环境只认 fast 标签；</li>
@@ -36,28 +36,18 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 	public static final String ENV_OFF_PROPERTY = "zeze.test.env";
 	public static final int SERVICE_MANAGER_PORT = 5001;
 	public static final int GLOBAL_CACHE_MANAGER_PORT = 5002;
-	// Dbh2远程提交模式的CommitServer端口：与ZezeJavaTest/zeze.xml的Zeze.Dbh2.Commit
-	// Acceptor一致（TestDatabaseConfigTest漂移守卫校验）。与 projects/Dbh2/test 的部署配置相同。
-	public static final int DBH2_COMMIT_SERVER_PORT = 7788;
-
 	private static final Logger logger = LogManager.getLogger(TestEnvLauncherListener.class);
 
 	private static @Nullable ServiceManagerServer serviceManager;
 
 	// 主SM实例访问器：测试用它做"Identify已在SM侧生效"的确定性同步（轮询会话identifyServerId，
 	// 对齐TestTakeoverIdentifySuspect的修法）——WaitReady只等TCP连接不够（30轮压测实证）。
-	// 复用外部SM形态（5001被占，本listener未自启）返回null：调用方（TestTakeoverTimerDemoApp
-	// .awaitIdentifyEffect）以assumeTrue跳过（2026-11-12 soak@dbh2复用外部SM批，原requireNonNull
-	// 在访问器内即抛NPE，跳过逻辑够不着）。
+	// 复用外部 SM 时返回 null，TestTakeoverTimerDemoApp.awaitIdentifyEffect 通过 assumeTrue 跳过。
 	public static @Nullable ServiceManagerServer serviceManager() {
 		return serviceManager;
 	}
-	private static @Nullable GlobalCacheManagerAsyncServer globalCacheManager;
-	private static boolean globalCacheManagerStarted;
-	// Dbh2远程提交模式的进程内CommitServer（仅zeze.test.database=Dbh2时启动）：
-	// 协调端点常驻，被中断的2pc由其自治恢复；本地CommitRocks落cwd跨车道持久，
-	// 后继车道/批次start时redoTimer重放前任未决事务——跨生命周期自愈。
-	private static @Nullable AutoCloseable dbh2CommitServer;
+
+	private static final ArrayDeque<AutoCloseable> resources = new ArrayDeque<>();
 	private static boolean envStarted;
 
 	@Override
@@ -67,7 +57,7 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 		session.getLauncher().registerTestExecutionListeners(new TestExecutionListener() {
 			@Override
 			public void testPlanExecutionStarted(TestPlan testPlan) {
-				if (!envStarted && hasNonFastTest(testPlan))
+				if (hasNonFastTest(testPlan))
 					startEnv();
 			}
 		});
@@ -89,71 +79,50 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 		return false;
 	}
 
-	// 本地提交和自备远程服务均无需测试环境占用 7788。
-	static boolean usesTestCommitServer(Config client) {
-		var section = client.getCustomizes().get("Dbh2Config");
-		return section != null && "false".equalsIgnoreCase(section.getAttribute("LocalCommit"))
-				&& ("127.0.0.1:" + DBH2_COMMIT_SERVER_PORT).equals(section.getAttribute("CommitServerAddress"));
-	}
-
 	private static synchronized void startEnv() {
 		if (envStarted)
 			return;
-		envStarted = true;
 		try {
 			Task.tryInitThreadPool();
 			if (!TestEnv.portReachable("127.0.0.1", SERVICE_MANAGER_PORT)) {
 				// 与 ServiceManagerServer.main 无参默认一致（Conf 由构造函数内部 parseCustomize，无需在此解析）
 				var config = Config.load();
 				serviceManager = new ServiceManagerServer(null, SERVICE_MANAGER_PORT, config);
+				resources.push(serviceManager);
 			}
 			if (!TestEnv.portReachable("127.0.0.1", GLOBAL_CACHE_MANAGER_PORT)) {
-				globalCacheManager = new GlobalCacheManagerAsyncServer();
-				globalCacheManager.start(null, GLOBAL_CACHE_MANAGER_PORT, null);
-				globalCacheManagerStarted = true;
+				var gcm = new GlobalCacheManagerAsyncServer();
+				gcm.start(null, GLOBAL_CACHE_MANAGER_PORT, null);
+				resources.push(gcm::stop);
 			}
-			// 客户端由 dbh2.xml 决定提交方式。独立的 CommitServer 从 zeze.xml 读取监听地址。
-			if ("Dbh2".equals(System.getProperty("zeze.test.database"))
-					&& usesTestCommitServer(Config.load(TestDatabaseConfig.DBH2_XML))
-					&& !TestEnv.portReachable("127.0.0.1", DBH2_COMMIT_SERVER_PORT)) {
-				// 只有选用 Dbh2 的测试运行时才装载该模块。
-				dbh2CommitServer = Class.forName("Zeze.Dbh2.CommitServer").asSubclass(AutoCloseable.class)
-						.getConstructor().newInstance();
+			var provider = TestDatabaseConfig.extension(System.getProperty("zeze.test.database"));
+			if (provider != null) {
+				var environment = provider.startEnvironment();
+				if (environment != null)
+					resources.push(environment);
 			}
+			envStarted = true;
 		} catch (Exception e) {
-			throw new IllegalStateException("启动测试环境失败，请检查 SM(5001)、GCM(5002)"
-					+ " 及启用 Dbh2 时的 CommitServer(7788) 端口", e);
+			stopEnv();
+			throw new IllegalStateException("启动测试环境失败，请检查 SM(5001)、GCM(5002) 和测试数据库配置", e);
 		}
 	}
 
 	@Override
 	public void launcherSessionClosed(LauncherSession session) {
-		if (dbh2CommitServer != null) {
-			var server = dbh2CommitServer;
-			dbh2CommitServer = null;
+		stopEnv();
+	}
+
+	private static synchronized void stopEnv() {
+		envStarted = false;
+		while (!resources.isEmpty()) {
+			var resource = resources.pop();
 			try {
-				server.close();
+				resource.close();
 			} catch (Exception e) {
-				logger.error("close Dbh2CommitServer failed", e);
+				logger.error("close test resource {} failed", resource, e);
 			}
 		}
-		if (globalCacheManagerStarted) {
-			globalCacheManagerStarted = false;
-			try {
-				Objects.requireNonNull(globalCacheManager).stop();
-			} catch (Exception e) {
-				logger.error("close GlobalCacheManagerAsyncServer failed", e);
-			}
-			globalCacheManager = null;
-		}
-		if (serviceManager != null) {
-			var sm = serviceManager;
-			serviceManager = null;
-			try {
-				sm.close();
-			} catch (Exception e) {
-				logger.error("close ServiceManagerServer failed", e);
-			}
-		}
+		serviceManager = null;
 	}
 }

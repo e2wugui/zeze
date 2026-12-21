@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <zeze>
+	<!-- 通用测试的客户端配置。使用本机 7788 端口时由测试扩展启动或复用 CommitServer。 -->
 	<DatabaseConf Name="" DatabaseType="Dbh2" DatabaseUrl="dbh2://127.0.0.1:10999/dbh2_unittest"/>
 	<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="127.0.0.1:7788"/>
 </zeze>

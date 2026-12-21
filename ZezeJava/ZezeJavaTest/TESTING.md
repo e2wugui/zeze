@@ -1,6 +1,6 @@
 # Gradle 测试工作目录
 
-从 ZezeJava 目录运行 Gradle。测试及 JMH 使用同级的 .zeze-test-runtime/，每次复制 ZezeJavaTest 的根目录 XML 和 web/，其中 dbh2.xml 仅在指定 Dbh2 时复制。运行日志在 .zeze-test-runtime/log/，子进程失败现场仍在 ZezeJavaTest/build/forked-tests/，基准报告仍在 ZezeJavaTest/bench-results/。IDE 直跑需自行设置工作目录。
+从 ZezeJava 目录运行 Gradle。测试及 JMH 使用同级的 .zeze-test-runtime/，每次复制 ZezeJavaTest 的根目录 XML 和 web/。运行日志在 .zeze-test-runtime/log/，子进程失败现场仍在 ZezeJavaTest/build/forked-tests/，基准报告仍在 ZezeJavaTest/bench-results/。IDE 直跑需自行设置工作目录。
 
 *.zeze.pal 和 autokeys 保存跨次运行的发号状态，不能随构建清空。首次切换已有环境时先停止相关进程，将原工作目录的水位和发号库一起迁入空的运行目录，避免覆盖已有状态。同一检出内的测试任务共享工作目录和端口，请勿同时启动多个 Gradle 测试进程。
 
@@ -26,7 +26,7 @@
 # 集成测试与基准
 
 `integrationTest` 串行执行 `(!fast | extra) & !bench & !jdbc`。带有 `@Fast` 和 `@Extra` 的用例仍属于集成测试。
-混合测试计划中只要有非 Fast 用例，测试 JVM 就按需启动进程内 SM/GCM。单独选中带 Fast 标签的 Extra 用例时，它沿用自包含环境。
+混合测试计划中只要有非 Fast 用例，测试 JVM 就按需启动进程内 SM/GCM 和所选数据库的配套服务。单独选中带 Fast 标签的 Extra 用例时，它沿用自包含环境。
 
 两个模块各有独立入口，依次执行本模块的 `allFastTest`、`integrationTest` 和 `bench`。以下命令从仓库根目录运行。
 
@@ -53,15 +53,17 @@ RocketMQ 专项使用 `.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*.Ro
 
 # 测试数据库选择
 
-默认使用测试 XML 中的 Memory 配置。`:ZezeJavaTest` 编译时不依赖 Dbh2，只有指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 `:Dbh2` 加入测试运行时。连接已有 Dbh2 集群时，在 `ZezeJava` 目录运行以下命令。
+默认使用测试 XML 中的 Memory 配置。`:ZezeJavaTest` 编译时不依赖 Dbh2，只有指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 `:Dbh2` 和它的测试扩展加入测试运行时。连接已有 Dbh2 集群时，在 `ZezeJava` 目录运行以下命令。
 
 ```powershell
 .\gradlew.bat :ZezeJavaTest:integrationTest --tests "*TestDatabaseSelection" -PzezeTestDatabase=Dbh2
 ```
 
-仅在选用 Dbh2 时，测试应用才从 [dbh2.xml](dbh2.xml) 读取默认库的 Master 地址和 `Dbh2Config`。请直接修改这个文件，勿传入 `-PzezeTestDatabaseUrl`。
+选用 Dbh2 时，测试框架通过 `ServiceLoader` 加载 `TestSupport` 中 [TestDatabaseProvider](../TestSupport/src/main/java/harness/TestDatabaseProvider.java) 的实现。扩展从类路径读取 [dbh2.xml](../../projects/Dbh2/src/testFixtures/resources/Zeze/Dbh2/dbh2.xml)。要调整 Master 地址或 `Dbh2Config`，请修改这份资源。工作目录中的同名文件不会生效，Dbh2 也不接受 `-PzezeTestDatabaseUrl`。
 
-随附的客户端配置使用 `LocalCommit="false"` 和 `CommitServerAddress="127.0.0.1:7788"`。测试环境会启动或复用该地址的 CommitServer。服务端读取 `zeze.xml`，保留默认的本地提交模式。改为其他地址时，请自行提供对应的 CommitServer。绕过 Gradle 直接启动测试 JVM 时，需将 Dbh2 JAR 加入运行时类路径，在工作目录提供这两个 XML 并传入 `-Dzeze.test.database=Dbh2`。
+随附的客户端配置使用 `LocalCommit="false"` 和 `CommitServerAddress="127.0.0.1:7788"`。测试环境启用时，扩展使用独立配置启动本机 CommitServer，已有服务则直接复用。会话结束只关闭本次启动的服务。改为其他地址时，请自行提供对应的 CommitServer。改用 `LocalCommit="true"` 时，每个测试应用使用独立的动态监听端口。
+
+直接启动测试 JVM 时，可先运行 `gradlew.bat :ZezeJavaTest:copyTestLib -PzezeTestDatabase=Dbh2` 准备依赖。运行时类路径需包含 Dbh2 主 JAR 和 `-test-fixtures.jar`，并传入 `-Dzeze.test.database=Dbh2`。
 
 需要让共享测试应用改用 JDBC 数据库时，可运行以下命令。
 

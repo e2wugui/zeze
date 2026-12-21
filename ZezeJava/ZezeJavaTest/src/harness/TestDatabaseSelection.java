@@ -11,7 +11,6 @@ import Zeze.Transaction.DatabaseSqlServer;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 可带 -PzezeTestDatabase 运行：普通生产入口必须忽略测试属性，不连接所选 JDBC 后端。 */
 public class TestDatabaseSelection {
@@ -19,8 +18,7 @@ public class TestDatabaseSelection {
 		var config = new Config();
 		config.setNoDatabase(true);
 		config.setServiceManager("disable");
-		// 独占号段（FastServerIds统一登记）：zeze_cache_<id>与dbh2本地提交目录CommitRocks<id>
-		// 与demo.App(serverId=0)分离——后者在IT车道泄漏存活时持有CommitRocks0目录锁。
+		// 与使用默认 serverId 的 demo.App 分离，避免共享本地持久化目录。
 		config.setServerId(FastServerIds.TEST_DATABASE_SELECTION);
 		config.getDatabaseConfMap().put("", new Config.DatabaseConf());
 		return config;
@@ -44,21 +42,21 @@ public class TestDatabaseSelection {
 		var app = new Application("TestDatabaseSelection", TestDatabaseConfig.apply(config));
 		try {
 			app.start();
+			var provider = TestDatabaseConfig.extension(backend);
+			if (provider != null) {
+				provider.verify(app.getDatabase(""),
+						!"off".equalsIgnoreCase(System.getProperty(TestEnvLauncherListener.ENV_OFF_PROPERTY)));
+				return;
+			}
 			var expectedClass = switch (backend) {
 				case "MySql" -> DatabaseMySql.class;
 				case "PostgreSQL" -> DatabasePostgreSQL.class;
 				case "SqlServer" -> DatabaseSqlServer.class;
 				case "RocksDb" -> DatabaseRocksDb.class;
 				case "MongoDb" -> DatabaseMongoDb.class;
-				case "Dbh2" -> Class.forName("Zeze.Dbh2.Database");
 				default -> DatabaseMemory.class;
 			};
 			assertInstanceOf(expectedClass, app.getDatabase(""));
-			if ("Dbh2".equals(backend)
-					&& TestEnvLauncherListener.usesTestCommitServer(config)
-					&& !"off".equalsIgnoreCase(System.getProperty(TestEnvLauncherListener.ENV_OFF_PROPERTY)))
-				assertTrue(TestEnv.portReachable("127.0.0.1", TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT),
-						"Dbh2 远程提交服务未启动");
 		} finally {
 			app.stop();
 		}

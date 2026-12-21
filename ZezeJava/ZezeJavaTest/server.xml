@@ -34,10 +34,6 @@ AutoKeyLocalStep: 自增长步长。server 实例数量上限。
 		<Acceptor Ip="" Port="20001"/>
 	</ServiceConf>
 
-	<ServiceConf Name="Zeze.Dbh2.Commit">
-		<Acceptor Ip="127.0.0.1" Port="7789"/>
-	</ServiceConf>
-
 	<CustomizeConf Name="LogServiceConf">
 		<LogConf LogActive="zeze.log" logDir="log"/>
 		<LogConf LogActive="zeze_error.log" logDir="log"/>

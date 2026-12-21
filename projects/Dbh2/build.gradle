@@ -1,5 +1,6 @@
 plugins {
     id 'java-library'
+    id 'java-test-fixtures'
 }
 
 sourceSets.main.java.srcDir 'Gen'
@@ -11,6 +12,10 @@ dependencies {
     compileOnly 'org.apache.logging.log4j:log4j-core:2.26.0'
     // 运行时由 ZezeJava 按平台提供 RocksDB JNI。
     compileOnly 'org.rocksdb:rocksdbjni:10.10.1.1'
+
+    // 通用测试按需加载的后端扩展，单独打包，不进入生产 JAR 和部署目录。
+    testFixturesImplementation project(':TestSupport')
+    testFixturesCompileOnly 'org.jspecify:jspecify:1.0.0'
 
     testImplementation project(':TestSupport')
     testImplementation 'org.junit.jupiter:junit-jupiter-api:6.1.3'

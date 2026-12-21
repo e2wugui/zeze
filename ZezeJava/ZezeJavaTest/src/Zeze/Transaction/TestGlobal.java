@@ -67,13 +67,9 @@ public class TestGlobal {
 		config1.setServerId(1);
 		var config2 = Config.load("zeze.xml");
 		config2.setServerId(2);
-		var commitService = config2.getServiceConf("Zeze.Dbh2.Commit");
-		if (commitService != null)
-			commitService.forEachAcceptor(a -> a.setPort(a.getPort() + config2.getServerId()));
 		config1.getServiceConfMap().remove("TestServer");
 		config2.getServiceConfMap().remove("TestServer");
-		// 双App：仅RocksDb豁免（独立目录破坏共享集群语义+目录锁，且其重定向强制摘Global——本类测的
-		// 正是Global语义）；MySQL/PG/MongoDb/Dbh2共享库=多App集群生产拓扑，放行重定向。
+		// 两个应用需要共享数据库并保留 Global。RocksDb 使用独立目录且会关闭 Global，因此只豁免它。
 		harness.TestDatabaseConfig.keepOriginal(config1, Zeze.Config.DbType.RocksDb);
 		harness.TestDatabaseConfig.keepOriginal(config2, Zeze.Config.DbType.RocksDb);
 

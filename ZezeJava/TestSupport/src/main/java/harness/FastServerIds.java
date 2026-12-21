@@ -216,6 +216,7 @@ public final class FastServerIds {
 	public static final int TEST_CHECKPOINT_STOP_WAKEUP = seg("TestCheckpointStopWakeup", 8093, 1);
 	public static final int TEST_RECORD_VERSION_VISIBILITY = seg("TestRecordVersionVisibility", 8094, 1);
 	public static final int TEST_SELECT_COPY_GO_BACK_PROPAGATION = seg("TestSelectCopyGoBackPropagation", 8095, 1);
+	public static final int TEST_DBH2_PROVIDER = seg("TestDbh2Provider", 8096, 1);
 	public static final int TEST_REDO_SHRINK_HOLD_LOCKS_RELEASE = seg("TestRedoShrinkHoldLocksRelease", 8097, 1);
 	public static final int TEST_RELATIONAL_TABLE_WALK_GUARDS = seg("TestRelationalTableWalkGuardsAndStreaming", 8098, 1);
 	public static final int TEST_CHASHMAP_COMMIT_SIZE_SNAPSHOT = seg("TestCHashMapCommitSizeSnapshot", 8100, 3);

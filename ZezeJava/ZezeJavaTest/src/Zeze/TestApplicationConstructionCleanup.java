@@ -23,28 +23,6 @@ public class TestApplicationConstructionCleanup {
 	}
 
 	@Test
-	void missingOptionalBackendNamesTheRequiredModule() throws Exception {
-		var conf = new Config();
-		conf.setNoDatabase(true);
-		conf.setServiceManager("disable");
-		var app = new Application("MissingBackend", conf);
-		var thread = Thread.currentThread();
-		var loader = thread.getContextClassLoader();
-		try {
-			app.start();
-			var db = new Config.DatabaseConf();
-			db.setDatabaseType(Config.DbType.Dbh2);
-			// 测试进程本身带有 Dbh2，限制本次 ServiceLoader 查找只能看到 JDK 模块。
-			thread.setContextClassLoader(ClassLoader.getPlatformClassLoader());
-			var failure = assertThrows(IllegalStateException.class, () -> Config.createDatabase(app, db));
-			assertTrue(failure.getMessage().contains("DatabaseType=Dbh2"));
-		} finally {
-			thread.setContextClassLoader(loader);
-			app.stop();
-		}
-	}
-
-	@Test
 	void laterComponentFailureReleasesDatabaseDirectory() throws Exception {
 		var conf = config();
 		var dbConf = new Config.DatabaseConf();

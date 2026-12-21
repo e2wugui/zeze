@@ -35,7 +35,7 @@ dependencies {
     implementation project(":ZezeJava")
     testImplementation project(':TestSupport')
     if (testDatabase == 'Dbh2')
-        testRuntimeOnly project(':Dbh2')
+        testRuntimeOnly testFixtures(project(':Dbh2'))
     implementation project(":ZezexJava:client")
     implementation project(":ZezexJava:linkd")
     implementation project(":ZezexJava:server")
@@ -161,13 +161,9 @@ tasks.register('copyTestLib', Sync) {
 def testRuntimeDir = rootProject.file('.zeze-test-runtime')
 def runtimeConfig = fileTree(projectDir) {
     include '*.xml', 'web/**'
-    if (testDatabase != 'Dbh2')
-        exclude 'dbh2.xml'
 }
 def prepareTestRuntime = tasks.register('prepareTestRuntime', Copy) {
     from runtimeConfig
-    if (testDatabase == 'Dbh2')
-        inputs.file('dbh2.xml') // 缺失时报错，避免读取上次运行留下的文件。
     into testRuntimeDir
     // 只覆盖输入。目标目录还包含运行时数据库，不能使用 Sync 或快照整个目录。
     doNotTrackState('测试 JVM 在这个目录维护独立持久状态')
@@ -432,7 +428,7 @@ tasks.withType(Test).configureEach {
     // -PzezeTestDatabase=RocksDb（每库自动独立目录，不接受url，连Global配置一起摘）；
     // -PzezeTestDatabase=MongoDb -PzezeTestDatabaseUrl="mongodb://127.0.0.1:27017/?replicaSet=rs0"
     // （连接串必填，库默认zeze_mongodb，与GCM可共存）；
-    // -PzezeTestDatabase=Dbh2（从 dbh2.xml 读取 Master 地址和客户端提交配置，连接已有集群）。
+    // 其他后端由对应模块的测试扩展提供配置与配套服务。
     // 缺席=默认Memory；独立Memory桶与其他后端不切换，Memory语义测试不调用该助手。
     if (testDatabase != null) {
         systemProperty 'zeze.test.database', testDatabase

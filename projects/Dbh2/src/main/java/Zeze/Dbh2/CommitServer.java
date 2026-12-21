@@ -1,6 +1,8 @@
 package Zeze.Dbh2;
 
+import Zeze.Config;
 import Zeze.Util.Task;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Dbh2 Commit 服务。构造时启动，可在进程内使用，也可通过 main 单独运行。
@@ -9,8 +11,12 @@ public class CommitServer implements AutoCloseable {
 	private final Dbh2AgentManager manager;
 
 	public CommitServer() throws Exception {
+		this(null);
+	}
+
+	CommitServer(@Nullable Config config) throws Exception {
 		Task.tryInitThreadPool();
-		manager = new Dbh2AgentManager(null);
+		manager = new Dbh2AgentManager(config);
 		try {
 			manager.start();
 		} catch (Throwable failure) {

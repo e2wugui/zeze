@@ -38,10 +38,6 @@
 	<ServiceConf Name="Zeze.Raft.ProxyServer">
 		<Acceptor Ip="127.0.0.1" Port="0"/>
 	</ServiceConf>
-	<!-- 进程内 CommitServer 的监听地址。Dbh2 客户端单独读取 dbh2.xml。 -->
-	<ServiceConf Name="Zeze.Dbh2.Commit">
-		<Acceptor Ip="127.0.0.1" Port="7788"/>
-	</ServiceConf>
 	<ServiceConf Name="Zeze.MQ.Master.Agent">
 		<Connector HostNameOrAddress="127.0.0.1" Port="26000"/>
 	</ServiceConf>

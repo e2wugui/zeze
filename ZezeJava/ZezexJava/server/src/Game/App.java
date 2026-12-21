@@ -108,7 +108,10 @@ public final class App extends Zeze.AppBase {
 		}
 		var commitService = config.getServiceConf("Zeze.Dbh2.Commit");
 		if (commitService != null) {
-			commitService.forEachAcceptor(a -> a.setPort(a.getPort() + config.getServerId()));
+			commitService.forEachAcceptor(a -> {
+				if (a.getPort() != 0) // 端口 0 由系统动态分配。
+					a.setPort(a.getPort() + config.getServerId());
+			});
 		}
 		if (providerDirectPort != -1) {
 			final int port = providerDirectPort;

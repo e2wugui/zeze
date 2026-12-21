@@ -16,18 +16,14 @@ import org.jspecify.annotations.Nullable;
  * Memory 语义测试直接使用 Config，不调用本助手；不要依赖 setter 调用历史区分配置。
  * RocksDb 目标为每个数据库生成独立目录（最贴近 Memory 的不共享状态语义），不接受 url；
  * 多 App 测试用 keepOriginal 豁免——RocksDb 目录锁不支持同进程多 App。
- * Dbh2 仅在被选中时从 dbh2.xml 读取测试客户端配置，提交服务仍使用自己的 zeze.xml。
+ * 其他可选数据库由对应模块提供 TestDatabaseProvider。
  */
 public final class TestDatabaseConfig {
-	static final String DBH2_XML = "dbh2.xml";
-
 	private TestDatabaseConfig() {
 	}
 
-	/** 豁免重定向的Config登记：弱引用跟随Config生命周期，不阻碍回收。
-	 * 值=豁免后端集合：空集=无条件豁免（兼容形态）；非空=仅当所选后端∈集合时豁免
-	 * （如Infinite.Simulate仅RocksDb豁免——MySQL/PG/MongoDb/Dbh2共享库正是多App集群
-	 * 的生产拓扑，放行重定向）。 */
+	/** 弱引用跟随 Config 生命周期。空集表示无条件豁免，非空集合只豁免指定后端。
+	 * 例如 Infinite.Simulate 只豁免 RocksDb，让多应用可以重定向到共享数据库。 */
 	private static final WeakHashMap<Config, Set<Config.DbType>> keepOriginals = new WeakHashMap<>();
 
 	/** 多App测试豁免后端重定向（无条件形态）：RocksDb 等后端不支持同进程多 App（目录锁），登记后保持原配置。 */
@@ -68,11 +64,18 @@ public final class TestDatabaseConfig {
 		return apply(config, System.getProperty("zeze.test.database"), System.getProperty("zeze.test.database.url"));
 	}
 
-	static Config apply(Config config, @Nullable String backend, @Nullable String url) {
-		return apply(config, backend, url, DBH2_XML);
+	// 内置后端无需发现或实例化可选扩展。
+	static @Nullable TestDatabaseProvider extension(@Nullable String backend) {
+		if (backend == null || backend.equals("Memory") || backend.equals("RocksDb") || backend.equals("MongoDb"))
+			return null;
+		for (var jdbc : JdbcTestBackend.values()) {
+			if (jdbc.name().equals(backend))
+				return null;
+		}
+		return TestDatabaseProvider.load(backend);
 	}
 
-	static Config apply(Config config, @Nullable String backend, @Nullable String url, String dbh2Xml) {
+	static Config apply(Config config, @Nullable String backend, @Nullable String url) {
 		if (backend == null || isExempt(config, backend))
 			return config;
 		var databases = config.getDatabaseConfMap().values().stream()
@@ -109,27 +112,9 @@ public final class TestDatabaseConfig {
 			}
 			return config;
 		}
-		if (Config.DbType.Dbh2.name().equals(backend)) {
-			if (url != null && !url.isBlank())
-				throw new IllegalStateException("zeze.test.database=Dbh2 不接受 zeze.test.database.url，"
-						+ "请在 " + dbh2Xml + " 中设置 DatabaseUrl");
-			var client = Config.load(dbh2Xml);
-			var source = client.getDatabaseConfMap().get("");
-			// Config.load 在文件不存在或没有 DatabaseConf 时会补一个 Memory 库。
-			if (source == null || source.getDatabaseType() != Config.DbType.Dbh2)
-				throw new IllegalStateException(dbh2Xml + " 必须配置默认 Dbh2 数据库");
-			var dbh2Url = source.getDatabaseUrl();
-			if (!dbh2Url.startsWith("dbh2://"))
-				throw new IllegalStateException(dbh2Xml + " 的 DatabaseUrl 需要 dbh2:// 前缀");
-
-			// 只切换共享库的类型和地址，保留原库名、事务选项及应用的其他配置。
-			for (var db : databases) {
-				db.setDatabaseType(Config.DbType.Dbh2);
-				db.setDatabaseUrl(dbh2Url);
-			}
-			var customize = client.getCustomizes().get("Dbh2Config");
-			if (customize != null)
-				config.getCustomizes().put("Dbh2Config", customize);
+		var provider = extension(backend);
+		if (provider != null) {
+			provider.configure(config, databases, url);
 			return config;
 		}
 		for (var db : databases) {

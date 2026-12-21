@@ -30,6 +30,8 @@ dependencies {
 
 也可从 `ZezeJava` 目录按需运行 `gradlew.bat :Dbh2:allFastTest :Dbh2:integrationTest` 或 `gradlew.bat :Dbh2:bench`。`ZezeJava` 目录的两个测试脚本只运行通用框架测试。
 
+要让通用框架测试连接已有 Dbh2 集群，请运行 `gradlew.bat :ZezeJavaTest:integrationTest -PzezeTestDatabase=Dbh2`。此时测试框架通过 `TestSupport` 的 `harness.TestDatabaseProvider` 接口加载 Dbh2 测试扩展。客户端配置位于 `projects/Dbh2/src/testFixtures/resources/Zeze/Dbh2/dbh2.xml`，随测试扩展单独打包。默认使用本机 7788 端口的 CommitServer，扩展只关闭由它启动的实例。
+
 ## 主要特性
 
 - 一个 Dbh2 集群支持多个 Database，每个 Database 包含多张表

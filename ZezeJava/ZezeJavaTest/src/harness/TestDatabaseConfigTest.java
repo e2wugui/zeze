@@ -1,7 +1,5 @@
 package harness;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
 import Zeze.Config;
@@ -11,7 +9,6 @@ import Zeze.Transaction.DatabasePostgreSQL;
 import Zeze.Transaction.DatabaseSqlServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -185,118 +182,27 @@ public class TestDatabaseConfigTest {
 		}
 	}
 
-	private static String dbh2Client(Path dir) throws Exception {
-		return Files.writeString(dir.resolve("client.xml"), """
-				<zeze ServerId="123">
-					<DatabaseConf Name="" DatabaseType="Dbh2" DatabaseUrl="dbh2://localhost:12345/test"/>
-					<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="localhost:12346" RpcTimeout="1000"/>
-				</zeze>
-				""").toString();
-	}
-
-	@Test
-	public void dbh2SelectionAppliesClientConfiguration(@TempDir Path dir) throws Exception {
-		var config = config();
-		config.setServerId(42);
-		config.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
-		var other = new Config.DatabaseConf();
-		other.setName("other");
-		config.getDatabaseConfMap().put("other", other);
-		assertSame(config, TestDatabaseConfig.apply(config, "Dbh2", null, dbh2Client(dir)));
-		assertEquals(java.util.Set.of("shared", "other"), config.getDatabaseConfMap().keySet());
-		for (var db : config.getDatabaseConfMap().values()) {
-			assertEquals(Config.DbType.Dbh2, db.getDatabaseType());
-			assertEquals("dbh2://localhost:12345/test", db.getDatabaseUrl());
-			assertNull(db.getDruidConf());
-		}
-		var customize = config.getCustomizes().get("Dbh2Config");
-		assertNotNull(customize);
-		assertEquals("false", customize.getAttribute("LocalCommit"));
-		assertEquals("localhost:12346", customize.getAttribute("CommitServerAddress"));
-		assertEquals("1000", customize.getAttribute("RpcTimeout"));
-		assertEquals(42, config.getServerId());
-		assertEquals("test_database", config.getDatabaseConfMap().get("shared").getDatabaseName());
-		assertEquals("127.0.0.1", config.getGlobalCacheManagerHostNameOrAddress());
-		assertSame(config, TestDatabaseConfig.apply(config, "unsupported", null));
-	}
-
-	@Test
-	public void commitServerKeepsItsOwnConfiguration() {
-		var server = Config.load();
-		assertFalse(server.getCustomizes().containsKey("Dbh2Config"));
-		assertFalse(TestEnvLauncherListener.usesTestCommitServer(server));
-		var service = server.getServiceConf("Zeze.Dbh2.Commit");
-		assertNotNull(service);
-		assertEquals(1, service.acceptorCount());
-		service.forEachAcceptor(a -> {
-			assertEquals("127.0.0.1", a.getIp());
-			assertEquals(TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT, a.getPort());
-		});
-	}
-
-	@Test
-	public void testCommitServerOnlyStartsForItsRemoteClients(@TempDir Path dir) throws Exception {
-		var client = Config.load(dbh2Client(dir));
-		assertFalse(TestEnvLauncherListener.usesTestCommitServer(client));
-		var section = client.getCustomizes().get("Dbh2Config");
-		section.setAttribute("CommitServerAddress", "127.0.0.1:" + TestEnvLauncherListener.DBH2_COMMIT_SERVER_PORT);
-		assertTrue(TestEnvLauncherListener.usesTestCommitServer(client));
-		section.setAttribute("LocalCommit", "true");
-		assertFalse(TestEnvLauncherListener.usesTestCommitServer(client));
-		section.removeAttribute("LocalCommit");
-		assertFalse(TestEnvLauncherListener.usesTestCommitServer(client));
-	}
-
-	@Test
-	public void dbh2SelectionRejectsUrlAndAllowsDisabledServiceManager(@TempDir Path dir) throws Exception {
-		var config = config();
-		assertThrows(IllegalStateException.class,
-				() -> TestDatabaseConfig.apply(config, "Dbh2", "dbh2://127.0.0.1:1/other"));
-		assertSharedMemory(config);
-		config.setServiceManager("disable");
-		assertSame(config, TestDatabaseConfig.apply(config, "Dbh2", null, dbh2Client(dir)));
-		assertEquals("disable", config.getServiceManager());
-		assertEquals(Config.DbType.Dbh2, config.getDatabaseConfMap().get("shared").getDatabaseType());
-	}
-
-	@Test
-	public void dbh2ConfigurationIsOnlyReadForSelectedSharedDatabases(@TempDir Path dir) throws Exception {
-		var file = dir.resolve("missing.xml");
-		var config = config();
-		assertSame(config, TestDatabaseConfig.apply(config, null, null, file.toString()));
-		assertSharedMemory(config);
-		var exempt = TestDatabaseConfig.keepOriginal(config());
-		assertSame(exempt, TestDatabaseConfig.apply(exempt, "Dbh2", null, file.toString()));
-		assertSharedMemory(exempt);
-		assertThrows(IllegalStateException.class,
-				() -> TestDatabaseConfig.apply(config, "Dbh2", null, file.toString()));
-		for (var element : List.of(
-				"<!-- <DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"dbh2://localhost:12345/test\"/> -->",
-				"<DatabaseConf DatabaseType=\"Memory\"/>",
-				"<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"http://localhost:12345/test\"/>")) {
-			Files.writeString(file, "<zeze>" + element + "</zeze>");
-			assertThrows(IllegalStateException.class,
-					() -> TestDatabaseConfig.apply(config, "Dbh2", null, file.toString()));
-			assertSharedMemory(config);
-		}
-	}
-
 	@Test
 	public void keepOriginalExemptsRedirect() {
 		var config = config();
 		assertSame(config, TestDatabaseConfig.keepOriginal(config));
 		assertSame(config, TestDatabaseConfig.apply(config, "MySql", "jdbc:mysql://localhost/test"));
 		assertSame(config, TestDatabaseConfig.apply(config, "RocksDb", null));
+		assertSame(config, TestDatabaseConfig.apply(config, "unavailable", null));
 		assertSharedMemory(config);
 	}
 
-	/** 条件豁免（Infinite.Simulate形态：仅RocksDb豁免，MySQL/PG/MongoDb/Dbh2共享库
-	 * 正是多App集群的生产拓扑放行重定向）。只用显式backend实参断言apply行为——
-	 * keepOriginal重载的返回值取环境属性（zeze.test.database），重定向批下ambient≠null
-	 * 会使"未选择=豁免true"类断言翻红（六后端soak首验@Dbh2/@MySQL/@PG/@Mongo四批实锤，
-	 * RocksDb/Memory批ambient∈豁免集恰好为真——环境耦合红仅现于特定后端）。 */
 	@Test
-	public void conditionalKeepOriginalExemptsOnlyListedBackends(@TempDir Path dir) throws Exception {
+	public void builtInBackendsDoNotRequireAnExtension() {
+		assertNull(TestDatabaseConfig.extension(null));
+		for (var name : List.of("Memory", "RocksDb", "MongoDb", "MySql", "PostgreSQL", "SqlServer"))
+			assertNull(TestDatabaseConfig.extension(name));
+		var failure = assertThrows(IllegalStateException.class, () -> TestDatabaseConfig.extension("unavailable"));
+		assertTrue(failure.getMessage().contains("unavailable"));
+	}
+
+	@Test
+	public void conditionalKeepOriginalExemptsOnlyListedBackends() {
 		// 未选择后端（Memory形态）：豁免。
 		var config = config();
 		TestDatabaseConfig.keepOriginal(config, Config.DbType.RocksDb);
@@ -309,12 +215,12 @@ public class TestDatabaseConfigTest {
 		assertSharedMemory(rocks);
 
 		// 所选∉集合：放行重定向（Memory空url库被切换）。
-		var dbh2 = config();
-		TestDatabaseConfig.keepOriginal(dbh2, Config.DbType.RocksDb);
-		var applied = TestDatabaseConfig.apply(dbh2, "Dbh2", null, dbh2Client(dir));
-		assertSame(dbh2, applied);
-		assertEquals(Config.DbType.Dbh2, dbh2.getDatabaseConfMap().get("shared").getDatabaseType());
-		assertEquals("dbh2://localhost:12345/test", dbh2.getDatabaseConfMap().get("shared").getDatabaseUrl());
+		var shared = config();
+		TestDatabaseConfig.keepOriginal(shared, Config.DbType.RocksDb);
+		var url = "mongodb://localhost:27017/test";
+		assertSame(shared, TestDatabaseConfig.apply(shared, "MongoDb", url));
+		assertEquals(Config.DbType.MongoDb, shared.getDatabaseConfMap().get("shared").getDatabaseType());
+		assertEquals(url, shared.getDatabaseConfMap().get("shared").getDatabaseUrl());
 	}
 
 	@ParameterizedTest
