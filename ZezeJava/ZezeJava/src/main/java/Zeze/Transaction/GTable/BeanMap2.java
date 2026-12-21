@@ -7,7 +7,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Collections.Map2Meta;
-import Zeze.Transaction.DynamicBean;
 import org.jspecify.annotations.Nullable;
 
 /** {@link GTable2} 的行容器 Bean，封装列键到受管 Bean 单元格的事务 {@code PMap2}。 */
@@ -170,16 +169,16 @@ public final class BeanMap2<C, V extends Bean, VReadOnly> extends Bean implement
 			var _x_ = pMap2;
 			_x_.clear();
 			if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
-				int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
-				int valueType = _t_ & ByteBuffer.TAG_MASK;
+				int header = _o_.ReadByte() & 0xff;
+				int keyType = header >> ByteBuffer.TAG_SHIFT;
+				int valueType = header & ByteBuffer.TAG_MASK;
+				if (valueType != meta.valueEncodeType)
+					throw new IllegalStateException("unexpected GTable value type=" + valueType
+							+ ", expected=" + meta.valueEncodeType);
 				for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
-					var _k_ = meta.keyDecoderWithType.apply(_o_, _s_);
+					var _k_ = meta.keyDecoderWithType.apply(_o_, keyType);
 					var _v_ = pMap2.createValue();
-					if (_v_ instanceof DynamicBean dynamicValue && valueType == ByteBuffer.DYNAMIC)
-						_o_.ReadDynamic(dynamicValue, _t_);
-					else
-						// 兼容旧版动态行：虽使用 BEAN 标签，但流中仍写入了动态类型 ID。
-						_o_.ReadBean(_v_, _t_);
+					_v_.decode(_o_);
 					_x_.put(_k_, _v_);
 				}
 			} else

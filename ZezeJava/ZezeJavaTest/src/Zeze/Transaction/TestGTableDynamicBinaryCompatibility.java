@@ -6,11 +6,13 @@ import java.util.HexFormat;
 
 import Zeze.Serialize.ByteBuffer;
 import demo.ModuleGTable.BValue;
+import demo.ModuleGTable.BValue2;
 import demo.ModuleGTable.Bean1;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
@@ -62,12 +64,22 @@ public class TestGTableDynamicBinaryCompatibility {
 	}
 
 	@Test
-	public void legacyBeanTaggedDynamicRowRemainsReadable() {
+	public void dynamicRowRejectsLegacyBeanTagBeforeReadingEntries() {
 		// MAP<int, BEAN>, key 2, dynamic type -7194090735740848088, intVar 47.
 		var input = ByteBuffer.Wrap(HexFormat.of().parseHex("15060102801c2974977e3cf828102f0000"));
 		var row = new BValue().getGTable3().getPMap2().createValue();
-		row.decode(input);
-		assertTrue(input.isEmpty());
-		assertEquals(47, ((Bean1)requireNonNull(row.get(2)).getBean()).getIntVar());
+		assertThrows(IllegalStateException.class, () -> row.decode(input));
+		assertEquals(2, input.ReadIndex);
+	}
+
+	@Test
+	public void beanRowRejectsDynamicTagEvenForEmptyMap() {
+		var input = ByteBuffer.Allocate();
+		input.WriteTag(0, 1, ByteBuffer.MAP);
+		input.WriteMapType(0, ByteBuffer.INTEGER, ByteBuffer.DYNAMIC);
+		input.WriteByte(0);
+		var row = new BValue2().getGTable().getPMap2().createValue();
+		assertThrows(IllegalStateException.class, () -> row.decode(input));
+		assertEquals(2, input.ReadIndex);
 	}
 }
