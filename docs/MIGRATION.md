@@ -256,7 +256,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 8. **持久化容器 decode 负长度抛 ISE**（2.0.0，`4227d73a6`）：损坏数据显式报错而非静默清空——升级后若启动报 ISE，说明此前已有静默损坏数据。
 9. **集合持久化后端三代演进**（pcollections→ktt→myktt，2.0.4–2.0.5）：磁盘序列化格式不变，无需数据动作；`zeze.collections.backend` 可回退。
 10. **Onz BFlushReady 新增 Participant 字段**（2.0.3，`3f004c282`）：该兼容性说明仅适用于仍含 Onz 的旧版。
-11. **增量记录（`Changes.Record` / `LogBean`）线格式不兼容**（2.1.4-SNAPSHOT）。复合增量改为原生 BEAN，旧的长度外帧和日志类型号均已删除。状态固定占一个字节，Edit 直接写根增量，删除根日志数量，空 Edit 为 `02 00`。标准完整 Bean 格式及 Remove、Put、Edit 外层语义不变。切换前请用旧端消费完存量增量或从完整快照重建副本。通过 `ChangeListener` 跨进程传输增量的发送端与接收端须同步升级并重生成代码。
+11. **增量记录（`Changes.Record` / `LogBean`）线格式不兼容**（2.1.4-SNAPSHOT）。复合增量改为原生 BEAN，旧的长度外帧和日志类型号均已删除。状态固定占一个字节，Edit 直接写根增量，删除根日志数量，空 Edit 为 `02 00`。Map1 和 SortedMap1 的增量字段号与 Map2 和 SortedMap2 对齐，1 删除、2 新增或替换。仅后两者允许字段 3 原位编辑。标准完整 Bean 格式及 Remove、Put、Edit 外层语义不变。切换前请用旧端消费完存量增量或从完整快照重建副本。通过 `ChangeListener` 跨进程传输增量的发送端与接收端须同步升级并重生成代码。
 12. zeze.xml / solution.xml 格式无破坏性变化；solution 新能力（sortedmap、External.Depends、simplecs）为增量，旧定义兼容。
 
 ## 8. 推荐升级步骤

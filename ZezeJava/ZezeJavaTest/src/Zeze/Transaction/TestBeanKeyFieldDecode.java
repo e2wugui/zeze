@@ -155,7 +155,7 @@ public class TestBeanKeyFieldDecode {
 		assertEquals(42, collection.get(key));
 		assertArrayEquals(legacyCollection, ByteBuffer.encode(collection).Copy());
 
-		var mapDelta = hex("15600123036b6579002a00");
+		var mapDelta = hex("25600123036b6579002a00");
 		var mapTarget = new PMap1<>(meta);
 		mapTarget.applyDelta(ByteBuffer.Wrap(mapDelta));
 		assertEquals(Map.of(key, 42), new HashMap<>(mapTarget));

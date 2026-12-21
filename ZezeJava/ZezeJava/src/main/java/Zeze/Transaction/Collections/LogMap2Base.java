@@ -6,7 +6,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Log;
 import org.jspecify.annotations.Nullable;
@@ -83,42 +82,7 @@ abstract class LogMap2Base<K, V extends Bean, M extends BeanValueMapMeta<K, V>> 
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		// 先编结构变更（removed、replaced），后编原位修改（changedWithKey），供接收端单遍流式应用。
-		var m = modifiedForRead();
-		var keyEncoder = meta.keyEncoder;
-		int replacedCount = 0;
-		for (var e : m.entrySet())
-			if (e.getValue() != null)
-				replacedCount++;
-		int last = 0;
-		if (replacedCount != m.size()) {
-			last = bb.WriteTag(0, 1, IByteBuffer.LIST);
-			bb.WriteListType(m.size() - replacedCount, meta.keyEncodeType);
-			for (var e : m.entrySet())
-				if (e.getValue() == null)
-					keyEncoder.accept(bb, e.getKey());
-		}
-		if (replacedCount != 0) {
-			last = bb.WriteTag(last, 2, IByteBuffer.MAP);
-			bb.WriteMapType(replacedCount, meta.keyEncodeType, meta.valueEncodeType);
-			for (var e : m.entrySet()) {
-				var v = e.getValue();
-				if (v != null) {
-					keyEncoder.accept(bb, e.getKey());
-					v.encode(bb);
-				}
-			}
-		}
-		var edits = changedForRead();
-		if (!edits.isEmpty()) {
-			bb.WriteTag(last, 3, IByteBuffer.MAP);
-			bb.WriteMapType(edits.size(), meta.keyEncodeType, IByteBuffer.BEAN);
-			for (var e : edits.entrySet()) {
-				keyEncoder.accept(bb, e.getKey());
-				e.getValue().encode(bb);
-			}
-		}
-		bb.WriteByte(0);
+		MapDelta.encodeBeans(bb, meta, modifiedForRead(), changedForRead());
 	}
 
 	private static Bean requireSourceValue(LogBean child) {

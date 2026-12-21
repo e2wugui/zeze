@@ -28,8 +28,7 @@
 | [DynamicBean](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/LogDynamic.java) | 1 DYNAMIC 含新 specialTypeId 和完整值，2 DYNAMIC 含预期 specialTypeId 和子增量。互斥，空操作同上 |
 | [List1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogList1.java)、[List2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogList2.java) | 1 清空，2 有序结构操作，3 按最终下标原位编辑（仅 List2） |
 | [Set1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogSet1.java) | 1 新增、2 删除，均为 `LIST<T>` |
-| [Map1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogMap1.java)、[SortedMap1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogSortedMap1.java) | 1 写入 `MAP<K,V>`，2 删除 `LIST<K>` |
-| [Map2、SortedMap2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/LogMap2Base.java) | 1 删除 `LIST<K>`，2 替换 `MAP<K,V>`，3 原位编辑 `MAP<K,BEAN>` |
+| [Map1、SortedMap1、Map2、SortedMap2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Collections/MapDelta.java) | 1 删除 `LIST<K>`，2 新增或替换 `MAP<K,V>`，3 原位编辑 `MAP<K,BEAN>`。仅 Map2 和 SortedMap2 接受字段 3 |
 | GTable | 外层复用 Map2。行的 [BeanMap1](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/GTable/BeanMap1.java) 和 [BeanMap2](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/GTable/BeanMap2.java) 通过手写的 `applyDeltaField` 回放内层 Map。即使单元格是动态值，完整行的类型仍然是 BEAN |
 
 [标量日志](../ZezeJava/ZezeJava/src/main/java/Zeze/Transaction/Logs) 和 [ApplyDelta](../Gen/Gen/java/ApplyDelta.cs) 的标量分支无需改变。bool、byte、short、int、long 用 INTEGER，float、double 和各向量沿用各自类型，Quaternion 用 VECTOR4，BeanKey 用 BEAN。String、Binary 和按字符串写入的 Decimal 用 BYTES。集合元素可参考 [SerializeHelper.CodecFuncs](../ZezeJava/ZezeJava/src/main/java/Zeze/Serialize/SerializeHelper.java)。索引和删除数量作为 INTEGER 应按有符号整数写入，不能照搬裸 `WriteUInt`。显式写出 0 索引和操作所需的默认值，避免与缺失字段混淆。
