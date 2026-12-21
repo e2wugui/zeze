@@ -1,0 +1,4 @@
+// 仅在 ZezeJavaTest 选用 Dbh2 时加载，测试扩展会一并引入 Dbh2 主 JAR。
+dependencies {
+    testRuntimeOnly testFixtures(project(':Dbh2'))
+}

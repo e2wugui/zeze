@@ -2,6 +2,11 @@ apply from: '../ZezeJava/build.gradle'
 
 def testDatabase = providers.gradleProperty('zezeTestDatabase').orNull
 
+// 可选数据库由同名 Gradle 子项目提供测试运行时依赖。
+def databaseScript = testDatabase ? findProject(":${testDatabase}")?.file('test-database.gradle') : null
+if (databaseScript?.isFile())
+    apply from: databaseScript
+
 // Fast 框架子进程只用 Memory/RocksDB 和框架网络协议。沿用 test 的依赖版本与
 // runtime 变体，由 Gradle 解析传递依赖，不按 jar 文件名过滤 worker 类路径。
 def workerRuntime = configurations.testRuntimeClasspath
@@ -34,8 +39,6 @@ dependencies {
 dependencies {
     implementation project(":ZezeJava")
     testImplementation project(':TestSupport')
-    if (testDatabase == 'Dbh2')
-        testRuntimeOnly testFixtures(project(':Dbh2'))
     implementation project(":ZezexJava:client")
     implementation project(":ZezexJava:linkd")
     implementation project(":ZezexJava:server")

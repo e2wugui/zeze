@@ -61,7 +61,9 @@ RocketMQ 专项使用 `.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*.Ro
 .\gradlew.bat :ZezeJavaTest:integrationTest --tests "*TestDatabaseSelection" -PzezeTestDatabase=Dbh2
 ```
 
-选用 Dbh2 时，测试框架通过 `ServiceLoader` 加载 `TestSupport` 中 [TestDatabaseProvider](../TestSupport/src/main/java/harness/TestDatabaseProvider.java) 的实现。扩展从类路径读取 [dbh2.xml](../../projects/Dbh2/src/testFixtures/resources/Zeze/Dbh2/dbh2.xml)。要调整 Master 地址或 `Dbh2Config`，请修改这份资源。工作目录中的同名文件不会生效，Dbh2 也不接受 `-PzezeTestDatabaseUrl`。
+可选数据库在与 `zezeTestDatabase` 同名的 Gradle 子项目中提供 `test-database.gradle`。选用 Dbh2 时，`:ZezeJavaTest` 应用 [Dbh2 的依赖脚本](../../projects/Dbh2/test-database.gradle)，测试 JVM 再通过 `ServiceLoader` 加载 `TestSupport` 中 [TestDatabaseProvider](../TestSupport/src/main/java/harness/TestDatabaseProvider.java) 的实现。
+
+Dbh2 扩展从类路径读取 [dbh2.xml](../../projects/Dbh2/src/testFixtures/resources/Zeze/Dbh2/dbh2.xml)。要调整 Master 地址或 `Dbh2Config`，请修改这份资源。工作目录中的同名文件不会生效，Dbh2 也不接受 `-PzezeTestDatabaseUrl`。
 
 随附的客户端配置使用 `LocalCommit="false"` 和 `CommitServerAddress="127.0.0.1:7788"`。测试环境启用时，扩展使用独立配置启动本机 CommitServer，已有服务则直接复用。会话结束只关闭本次启动的服务。改为其他地址时，请自行提供对应的 CommitServer。改用 `LocalCommit="true"` 时，每个测试应用使用独立的动态监听端口。
 
