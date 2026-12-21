@@ -8,9 +8,6 @@ import org.jspecify.annotations.Nullable;
 
 /** PSet1 的变更日志载荷：借用最终增量集合用于监听与同步编码。 */
 public class Set1Change<V> extends BeanChange {
-	/** 加入项的哑值：非 null（PRESENT）表示加入，null 表示删除。 */
-	public static final Object PRESENT = new Object();
-
 	protected final Set1Meta<V> meta;
 	private @Nullable HashMap<V, @Nullable Object> modified;
 
@@ -20,6 +17,7 @@ public class Set1Change<V> extends BeanChange {
 		this.modified = modified;
 	}
 
+	/** 变更项的值非 null 表示加入，null 表示删除。 */
 	public final HashMap<V, @Nullable Object> getModified() {
 		return modified != null ? modified : (modified = new HashMap<>());
 	}

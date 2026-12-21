@@ -76,11 +76,11 @@ public final class Map2TestSupport {
 		return new Changes(listeners, savepoint);
 	}
 
-	public static <K, V extends Bean> Map2Change<K, V> wireLog(PMap2<K, V> map) {
+	public static <K, V extends Bean> Map2Change<K, V> wireChange(PMap2<K, V> map) {
 		return new Map2Change<>(map.variableId(), null, map.getMeta(), null);
 	}
 
-	public static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> wireLog(PSortedMap2<K, V> map) {
+	public static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> wireChange(PSortedMap2<K, V> map) {
 		return new SortedMap2Change<>(map.variableId(), null, map.comparator(), map.getMeta(), null);
 	}
 

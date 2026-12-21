@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 @Fast
-public class TestListLogStructure {
+public class TestListDeltaStructure {
 	private static IByteBuffer input(ByteBuffer bytes, boolean nio) {
 		return nio ? NioByteBuffer.Wrap(java.nio.ByteBuffer.wrap(bytes.Copy())) : ByteBuffer.Wrap(bytes.Copy());
 	}

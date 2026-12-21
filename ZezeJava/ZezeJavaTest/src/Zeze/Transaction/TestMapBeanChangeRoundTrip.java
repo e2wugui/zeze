@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 @Fast
-public class TestMapBeanLogRoundTrip {
+public class TestMapBeanChangeRoundTrip {
 	private static final class Fixture {
 		private final Bean container;
 		private final Map<String, BValue> map;
@@ -36,11 +36,11 @@ public class TestMapBeanLogRoundTrip {
 		if (sorted) {
 			var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
 			map.put(key, new BValue());
-			return new Fixture(map, map, Map2TestSupport.wireLog(map));
+			return new Fixture(map, map, Map2TestSupport.wireChange(map));
 		}
 		var map = new PMap2<String, BValue>(String.class, BValue.class);
 		map.put(key, new BValue());
-		return new Fixture(map, map, Map2TestSupport.wireLog(map));
+		return new Fixture(map, map, Map2TestSupport.wireChange(map));
 	}
 
 	@SuppressWarnings("unchecked")

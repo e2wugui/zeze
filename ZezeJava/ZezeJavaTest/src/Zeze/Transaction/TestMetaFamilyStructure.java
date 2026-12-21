@@ -53,9 +53,9 @@ public class TestMetaFamilyStructure {
 		}
 	}
 
-	private static void assertLogMeta(Class<?> logType, Class<?> metaType) {
-		var constructors = logType.getConstructors();
-		Assertions.assertTrue(constructors.length > 0, logType::getName);
+	private static void assertChangeMeta(Class<?> changeType, Class<?> metaType) {
+		var constructors = changeType.getConstructors();
+		Assertions.assertTrue(constructors.length > 0, changeType::getName);
 		for (var ctor : constructors)
 			Assertions.assertTrue(Arrays.asList(ctor.getParameterTypes()).contains(metaType), ctor::toString);
 	}
@@ -74,14 +74,14 @@ public class TestMetaFamilyStructure {
 	}
 
 	@Test
-	public void testLogCtorsTakeTheirOwnMeta() {
-		assertLogMeta(List1Change.class, List1Meta.class);
-		assertLogMeta(List2Change.class, List2Meta.class);
-		assertLogMeta(Set1Change.class, Set1Meta.class);
-		assertLogMeta(Map1Change.class, Map1Meta.class);
-		assertLogMeta(Map2Change.class, Map2Meta.class);
-		assertLogMeta(SortedMap1Change.class, SortedMap1Meta.class);
-		assertLogMeta(SortedMap2Change.class, SortedMap2Meta.class);
+	public void testChangeConstructorsTakeTheirOwnMeta() {
+		assertChangeMeta(List1Change.class, List1Meta.class);
+		assertChangeMeta(List2Change.class, List2Meta.class);
+		assertChangeMeta(Set1Change.class, Set1Meta.class);
+		assertChangeMeta(Map1Change.class, Map1Meta.class);
+		assertChangeMeta(Map2Change.class, Map2Meta.class);
+		assertChangeMeta(SortedMap1Change.class, SortedMap1Meta.class);
+		assertChangeMeta(SortedMap2Change.class, SortedMap2Meta.class);
 	}
 
 	@Test

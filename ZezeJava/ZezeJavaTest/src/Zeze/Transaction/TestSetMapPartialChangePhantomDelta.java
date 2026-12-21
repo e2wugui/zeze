@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
  * Set1Change.addAll/removeAll先正确判定"是否真有变化"，但只要一项变化就把c全量记入
  * added/removed（set={a}时addAll([a,b])的a、removeAll([a,x])的x都是幻影）；
  * Map1Change/SortedMap1Change.putAll同构（值未变的键全量记入replaced）；单项put等值新实例也不能记入。
- * commit写回与followerApply幂等不受影响，但幻影增量进入Changes通知链，
+ * commit写回与applyDelta幂等不受影响，但幻影增量进入Changes通知链，
  * 按增量驱动的下游监听器（推送、索引维护）会产生错误动作。
  * 测试：部分命中的批量操作及等值单项put后，日志增量必须只含真实变化。
  */
@@ -43,7 +43,7 @@ public class TestSetMapPartialChangePhantomDelta {
 				var log = (Set1Change<Integer>)requireNonNull(record.getVariableChange(tflush.VAR_set10));
 				assertEquals(Set.of(1, 2), log.getModified().keySet());
 				Assertions.assertNull(log.getModified().get(1));
-				Assertions.assertSame(Set1Change.PRESENT, log.getModified().get(2));
+				Assertions.assertNotNull(log.getModified().get(2));
 				completed.incrementAndGet();
 			});
 			// 第一事务：提交{1}（其日志随事务结束，第二事务的日志从零开始）
@@ -63,7 +63,7 @@ public class TestSetMapPartialChangePhantomDelta {
 				Assertions.assertTrue(set.addAll(List.of(1, 2)));
 				var log = (Set1Change<Integer>)set.createChange(Transaction.getCurrent().getLog(logKey));
 				Assertions.assertEquals(Set.of(2), requireNonNull(log).getModified().keySet(), "部分命中addAll的added不得含已存在元素（幻影add）");
-				Assertions.assertSame(Set1Change.PRESENT, log.getModified().get(2), "新增项以 PRESENT 哑值表示");
+				Assertions.assertNotNull(log.getModified().get(2), "新增项的标记应非空");
 
 				// set={1,2}：removeAll([1,9])中9不存在——真实移除只有1
 				Assertions.assertTrue(set.removeAll(List.of(1, 9)));

@@ -26,7 +26,7 @@ import java.util.function.Supplier;
  * <p>钉住的是 Zeze 事务集合写路径依赖的隐式契约（换内核不得漂移）：
  * <ul>
  *   <li><b>no-op 引用恒等</b>：写同值/删不存在/加已存在/批量全 no-op 返回同一实例
- *       （PList1.minus、PSet1.add/remove、LogMap1.plusAll 的 {@code !=} 判定依赖）；</li>
+ *       （PList1.minus、PSet1.add/remove、MapTxnLog.putAll 的 {@code !=} 判定依赖）；</li>
  *   <li><b>越界时机</b>：plus(int)/with/minus(int) 非法下标按 JDK 时机抛 IOOBE，
  *       持久化语义无部分修改；</li>
  *   <li><b>内容与 JDK 契约</b>：equals/hashCode/迭代与 ArrayList/HashMap/HashSet 模型逐 op 对账。</li>
@@ -192,7 +192,7 @@ public class TestPersistentsBackendsContract {
 
 		// 同实例 put：跳过（身份守卫，强于基线的纯优化）
 		Assertions.assertSame(m, m.plus(5, values.get(5)), "put 同实例须返回同一实例");
-		// 相等异实例：真实入核——PMap2/LogMap2 是可变 bean 值、按身份判等，不得按 equals 短路
+		// 相等异实例：真实入核——PMap2 是可变 bean 值、按身份判等，不得按 equals 短路
 		Assertions.assertNotSame(m, m.plus(5, new String("v5")), "put 相等异实例须新实例（对齐基线）");
 		Assertions.assertEquals(100, m.size());
 		Assertions.assertSame(m, m.minus(-1), "删不存在 key 须返回同一实例");

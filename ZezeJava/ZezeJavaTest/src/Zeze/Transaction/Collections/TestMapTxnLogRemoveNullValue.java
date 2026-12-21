@@ -6,16 +6,12 @@ import org.junit.jupiter.api.Test;
 import org.pcollections.Empty;
 import org.pcollections.TreePMap;
 
-/**
- * Map1Change/SortedMap1Change.remove(K,V) 空值防御对齐回归（20261020-06）：
- * 托管路径旧形态 value.equals(old) 对 null 值 NPE，非托管分支（PMap1/PMap2/PSortedMap1/2
- * 的 exist!=null && exist.equals(v)）同输入安静返回 false——同输入两分支行为对齐为 false。
- */
+/** Map 和 SortedMap 事务日志按键值对删除时，null 值应返回 false。 */
 @Fast
-public class TestLogMapRemoveEntryNullValue {
+public class TestMapTxnLogRemoveNullValue {
 
 	@Test
-	public void testLogMap1RemoveNullValue() {
+	public void testMapRemoveNullValue() {
 		var meta = Map1Meta.get(Long.class, Long.class);
 		var log = new TrackedMapTxnLog<Long, Long>(new PMap1<>(meta), Empty.map());
 		log.put(1L, 1L);
@@ -26,7 +22,7 @@ public class TestLogMapRemoveEntryNullValue {
 	}
 
 	@Test
-	public void testLogSortedMap1RemoveNullValue() {
+	public void testSortedMapRemoveNullValue() {
 		var meta = SortedMap1Meta.get(Long.class, Long.class);
 		var log = new TrackedSortedMapTxnLog<Long, Long>(new PSortedMap1<>(meta), TreePMap.empty());
 		log.put(1L, 1L);

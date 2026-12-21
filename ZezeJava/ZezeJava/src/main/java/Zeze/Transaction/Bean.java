@@ -87,7 +87,7 @@ public abstract non-sealed class Bean implements TypedSerializable {
 		this.rootInfo = rootInfo;
 		this.parent = parent;
 		Transaction.whileRedo(this);
-		if (rootInfo != null) // followerApply 等非受管场景 rootInfo 为 null，子 bean 保持非受管即可
+		if (rootInfo != null) // applyDelta 等非受管场景 rootInfo 为 null，子 bean 保持非受管即可
 			initChildrenRootInfoWithRedo(rootInfo);
 	}
 

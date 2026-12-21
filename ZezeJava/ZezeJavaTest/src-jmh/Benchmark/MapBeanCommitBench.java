@@ -1,10 +1,6 @@
 package Benchmark;
 
-import java.util.Objects;
 import java.util.concurrent.TimeUnit;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.util.function.BiConsumer;
 
 import Zeze.Application;
@@ -77,11 +73,10 @@ public class MapBeanCommitBench {
 	private int expectedValue;
 	private boolean consuming;
 	private @Nullable Throwable listenerFailure;
-	private MethodHandle listenerUpserts;
 	private int listenerVariableId;
 	private int listenerDeltaCount;
 	private long listenerDeltaSum;
-	private final BiConsumer<Integer, Bean> consumeUpsert = (key, item) -> {
+	private final BiConsumer<Object, Bean> consumeUpsert = (key, item) -> {
 		++listenerDeltaCount;
 		listenerDeltaSum += mapFamily ? ((demo.Game.BItem)item).getCount()
 			: ((demo.Module1.BSimple)item).getInt_1();
@@ -105,10 +100,7 @@ public class MapBeanCommitBench {
 		withListener = consumers.equals("LISTENER") || consumers.equals("ENCODE_AND_LISTENER");
 		if (!withEncoding && !withListener && !consumers.equals("NONE"))
 			throw new IllegalArgumentException(consumers);
-		if (withListener) {
-			listenerUpserts = resolveListenerUpserts(mapFamily);
-			listenerVariableId = mapFamily ? demo.Game.tRole.VAR_Bag : demo.Module1.Table1.VAR_sortedmap2;
-		}
+		listenerVariableId = mapFamily ? demo.Game.tRole.VAR_Bag : demo.Module1.Table1.VAR_sortedmap2;
 
 		var conf = new Config();
 		conf.setServerId(Integer.getInteger("mapBeanBench.serverId", 10992));
@@ -229,7 +221,13 @@ public class MapBeanCommitBench {
 		try {
 			listenerDeltaCount = 0;
 			listenerDeltaSum = 0;
-			listenerUpserts.invokeExact(record, listenerVariableId, consumeUpsert);
+			var change = record.getVariableChange(listenerVariableId);
+			if (mapFamily && change instanceof Map2Change<?, ?> map)
+				map.forEachUpsert(consumeUpsert);
+			else if (!mapFamily && change instanceof SortedMap2Change<?, ?> sortedMap)
+				sortedMap.forEachUpsert(consumeUpsert);
+			else
+				throw new IllegalStateException("Missing or unexpected change for " + family);
 			if (listenerDeltaCount != changeCount || listenerDeltaSum != (long)changeCount * expectedValue)
 				throw new IllegalStateException("listener delta: count=" + listenerDeltaCount
 					+ ", sum=" + listenerDeltaSum);
@@ -239,55 +237,6 @@ public class MapBeanCommitBench {
 			// Production notification catches exceptions; surface failures to the benchmark caller as well.
 			listenerFailure = ex;
 		}
-	}
-
-	private static MethodHandle resolveListenerUpserts(boolean mapFamily) throws ReflectiveOperationException {
-		var lookup = MethodHandles.lookup();
-		var logClass = mapFamily ? Map2Change.class : SortedMap2Change.class;
-		try {
-			var upserts = lookup.findVirtual(logClass, "forEachUpsert",
-					MethodType.methodType(void.class, BiConsumer.class));
-			var getLog = lookup.findVirtual(Changes.Record.class, "getVariableChange",
-					MethodType.methodType(Zeze.Transaction.Change.class, int.class));
-			return MethodHandles.collectArguments(upserts, 0,
-					getLog.asType(MethodType.methodType(logClass, Changes.Record.class, int.class)));
-		} catch (NoSuchMethodException beforeLogProjection) {
-			// Retain the production entry points of frozen baseline runtimes for A/B comparisons.
-		}
-		try {
-			return lookup.findVirtual(Changes.Record.class,
-				mapFamily ? "forEachMap2Upsert" : "forEachSortedMap2Upsert",
-				MethodType.methodType(void.class, int.class, BiConsumer.class));
-		} catch (NoSuchMethodException beforePhaseSplit) {
-			var merge = lookup.findVirtual(mapFamily ? Map2Change.class : SortedMap2Change.class,
-				"mergeChangedToReplaced", MethodType.methodType(void.class));
-			return lookup.findStatic(MapBeanCommitBench.class,
-				mapFamily ? "oldMapUpserts" : "oldSortedMapUpserts",
-				MethodType.methodType(void.class, MethodHandle.class, Changes.Record.class,
-					int.class, BiConsumer.class)).bindTo(merge);
-		}
-	}
-
-	@SuppressWarnings("unchecked")
-	private static void oldMapUpserts(MethodHandle merge, Changes.Record record, int variableId,
-									  BiConsumer<Integer, Bean> consumer) throws Throwable {
-		var log = (Map2Change<Integer, Bean>)Objects.requireNonNull(record.getVariableChange(variableId));
-		merge.invokeExact(log);
-		log.getModified().forEach((k, v) -> {
-			if (v != null)
-				consumer.accept(k, v);
-		});
-	}
-
-	@SuppressWarnings("unchecked")
-	private static void oldSortedMapUpserts(MethodHandle merge, Changes.Record record, int variableId,
-											BiConsumer<Integer, Bean> consumer) throws Throwable {
-		var log = (SortedMap2Change<Integer, Bean>)Objects.requireNonNull(record.getVariableChange(variableId));
-		merge.invokeExact(log);
-		log.getModified().forEach((k, v) -> {
-			if (v != null)
-				consumer.accept(k, v);
-		});
 	}
 
 	private void verifyConsumers() {

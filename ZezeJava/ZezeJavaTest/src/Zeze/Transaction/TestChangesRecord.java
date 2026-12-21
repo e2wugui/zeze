@@ -31,7 +31,7 @@ public class TestChangesRecord {
 		return bb;
 	}
 
-	private static BeanChange rootLog(int value) {
+	private static BeanChange rootChange(int value) {
 		var root = new BeanChange(0, null);
 		root.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, value));
 		return root;
@@ -41,7 +41,7 @@ public class TestChangesRecord {
 	public void emptyAndSingleRootEditsApplyInPlace() {
 		var table = new tflush();
 		for (boolean hasRoot : new boolean[]{false, true}) {
-			var input = edit(hasRoot ? rootLog(7) : null);
+			var input = edit(hasRoot ? rootChange(7) : null);
 			var target = new BValue();
 			((Bean)target).version(12);
 			assertSame(target, table.applyChange(target, input));
@@ -63,7 +63,7 @@ public class TestChangesRecord {
 		assertTrue(put.isEmpty());
 		assertEquals(3, requireNonNull(current).getInt_1());
 
-		var editInput = edit(rootLog(7));
+		var editInput = edit(rootChange(7));
 		assertSame(current, table.applyChange(current, editInput));
 		assertTrue(editInput.isEmpty());
 		assertEquals(7, current.getInt_1());
@@ -111,11 +111,11 @@ public class TestChangesRecord {
 		assertEquals(1, unknownChange.ReadIndex);
 		assertEquals(73, previous.getInt_1());
 
-		assertThrows(IllegalStateException.class, () -> table.applyChange(null, edit(rootLog(1))));
+		assertThrows(IllegalStateException.class, () -> table.applyChange(null, edit(rootChange(1))));
 
 		var managed = new BValue();
 		Map2TestSupport.attach(managed);
-		assertThrows(IllegalArgumentException.class, () -> table.applyChange(managed, edit(rootLog(1))));
+		assertThrows(IllegalArgumentException.class, () -> table.applyChange(managed, edit(rootChange(1))));
 	}
 
 	@Test
@@ -127,7 +127,7 @@ public class TestChangesRecord {
 			assertTrue(target.isManaged());
 			var input = ByteBuffer.Allocate();
 			if (target == value)
-				rootLog(7).encode(input);
+				rootChange(7).encode(input);
 			else
 				input.WriteByte(0); // 合法的空增量也必须经过受管检查。
 			int start = input.getReadIndex();

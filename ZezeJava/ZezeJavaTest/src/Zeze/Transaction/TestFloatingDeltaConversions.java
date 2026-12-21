@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @Fast
-public class TestFloatingLogConversions {
+public class TestFloatingDeltaConversions {
 	@SuppressWarnings("unused")
 	private static final class Holder {
 		float f;

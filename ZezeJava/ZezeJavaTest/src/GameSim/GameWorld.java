@@ -304,7 +304,7 @@ public final class GameWorld {
 	}
 
 	// ===== 系统批量补偿：每测量窗口一次，bulkRewardPlayers 名玩家各一笔单事务 putAll 批量入库 =====
-	// 持久化容器后端对照的批量写负载（LogMap1/2.putAll → 底层 plusAll 单发，kt 循环/ktt builder
+	// 持久化容器后端对照的批量写负载（MapTxnLog.putAll → 底层 plusAll 单发，kt 循环/ktt builder
 	// 的分岔点）；物品注入走影子账本（同 mailFanout 的 whileCommit 口径），槽位 WarehouseSlotBase+
 	// 逐窗口递增，背包随之增长形成大容器档（常规 op 只碰 0..BagSlots-1，互不干扰）。
 

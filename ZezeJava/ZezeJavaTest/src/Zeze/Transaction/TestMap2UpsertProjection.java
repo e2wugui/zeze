@@ -201,7 +201,7 @@ public class TestMap2UpsertProjection {
 
 	@Test
 	public void unboundMixedMapPayloadRejectsProjectionBeforeAnyAction() {
-		var unbound = Map2TestSupport.wireLog(new PMap2<Integer, BValue>(Integer.class, BValue.class));
+		var unbound = Map2TestSupport.wireChange(new PMap2<Integer, BValue>(Integer.class, BValue.class));
 		unbound.getModified().put(1, bean(10));
 		unbound.getChangedWithKey().put(2, fieldChange(bean(7)));
 		var actions = new AtomicInteger();
@@ -211,7 +211,7 @@ public class TestMap2UpsertProjection {
 
 	@Test
 	public void unboundMixedSortedPayloadRejectsProjectionBeforeAnyAction() {
-		var unbound = Map2TestSupport.wireLog(new PSortedMap2<Integer, BValue>(Integer.class, BValue.class));
+		var unbound = Map2TestSupport.wireChange(new PSortedMap2<Integer, BValue>(Integer.class, BValue.class));
 		unbound.getModified().put(1, bean(10));
 		unbound.getChangedWithKey().put(2, fieldChange(bean(7)));
 		var actions = new AtomicInteger();

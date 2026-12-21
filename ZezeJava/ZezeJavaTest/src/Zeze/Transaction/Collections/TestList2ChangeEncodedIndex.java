@@ -18,7 +18,7 @@ import Zeze.Transaction.Savepoint;
  * （IdentityHashMap一遍）不得改变这些语义。
  */
 @Fast
-public class TestLogList2EncodeChangedIndex {
+public class TestList2ChangeEncodedIndex {
 
 	@SuppressWarnings("DataFlowIssue") // 此encode夹具只使用value/changed，不访问meta。
 	private static List2Change<BValue> newLog(List<BValue> finalList) {

@@ -416,7 +416,7 @@ public class BenchPersistentSortedMapCompare {
 	}
 
 	/**
-	 * no-op 引用恒等：Zeze 依赖 "无变更操作返回原实例"（如 LogSortedMap1.putAll）廉价检测无变化。
+	 * no-op 引用恒等：Zeze 依赖 "无变更操作返回原实例"（如 SortedMapTxnLog.putAll）廉价检测无变化。
 	 * pcollections 有此行为；其余库观察确认。
 	 */
 	private void noOpIdentity() {

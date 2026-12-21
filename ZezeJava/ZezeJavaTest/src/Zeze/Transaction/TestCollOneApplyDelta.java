@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
-public class TestCollOneFollowerApply {
+public class TestCollOneApplyDelta {
 	@Test
 	public void testAttachAfterDetachedReplacement() {
 		var record = new Record(null) {
@@ -44,7 +44,7 @@ public class TestCollOneFollowerApply {
 
 		var parent = new BLoad();
 		var collOne = new CollOne<>(new BLoad(), BLoad::new);
-		var rootInfo = new Record.RootInfo(record, new TableKey(1, "TestCollOneFollowerApply"));
+		var rootInfo = new Record.RootInfo(record, new TableKey(1, "TestCollOneApplyDelta"));
 
 		var newValue = new BLoad();
 		newValue.setOnline(77);

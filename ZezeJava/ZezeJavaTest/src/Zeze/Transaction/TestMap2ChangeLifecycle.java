@@ -228,8 +228,8 @@ public class TestMap2ChangeLifecycle {
 			var canonical = changes.getOrCreateChange(map);
 			changes.collect(delta);
 			assertSame(canonical, changes.getOrCreateChange(map));
-			var rootLog = changes.getOrCreateChange(root);
-			assertSame(canonical, requireNonNull(rootLog.getVariables()).get(variableId));
+			var rootChange = changes.getOrCreateChange(root);
+			assertSame(canonical, requireNonNull(rootChange.getVariables()).get(variableId));
 			var encoded = encode(canonical).Copy();
 			var input = ByteBuffer.Wrap(encoded);
 			if (variableId == tflush.VAR_map41) {

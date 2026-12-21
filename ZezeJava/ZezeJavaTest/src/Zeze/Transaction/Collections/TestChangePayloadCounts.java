@@ -20,9 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
-public class TestLogPayloadCounts {
+public class TestChangePayloadCounts {
 
-	private record Family(String name, int[] sections, Consumer<IByteBuffer> applier, Supplier<Change> emptyLog) {
+	private record Family(String name, int[] sections, Consumer<IByteBuffer> applier, Supplier<Change> emptyChange) {
 	}
 
 	private static List<Family> families() {
@@ -85,7 +85,7 @@ public class TestLogPayloadCounts {
 		for (var family : families()) {
 			var bytes = new byte[]{0};
 			var output = ByteBuffer.Allocate();
-			family.emptyLog.get().encode(output);
+			family.emptyChange.get().encode(output);
 			assertArrayEquals(bytes, output.Copy(), family.name);
 			var input = ByteBuffer.Wrap(bytes);
 			family.applier.accept(input);

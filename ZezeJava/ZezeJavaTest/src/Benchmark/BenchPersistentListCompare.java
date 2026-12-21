@@ -19,14 +19,14 @@ import org.pcollections.PVector;
  * 模拟 Zeze 事务写模式（TrackedListTxnLog：每次写产生一个新版本，旧版本不驻留），场景对齐其 ListOp 路径：
  * <ul>
  *   <li>build：尾部逐条追加（decode/装载路径，对应 add 不断 append）；</li>
- *   <li>append：尾部追加（LogList1.add(item) → plus(item)）；</li>
- *   <li>insertMiddle：中部插入（LogList1.add(index, item) → plus(index, item)）；</li>
- *   <li>set：按下标改写（LogList1.set → with(index, item)）；</li>
- *   <li>removeMiddle：按下标中部删除（LogList1.remove(index) → minus(index)，一般情形，
+ *   <li>append：尾部追加（ListTxnLog.add(item) → plus(item)）；</li>
+ *   <li>insertMiddle：中部插入（ListTxnLog.add(index, item) → plus(index, item)）；</li>
+ *   <li>set：按下标改写（ListTxnLog.set → with(index, item)）；</li>
+ *   <li>removeMiddle：按下标中部删除（ListTxnLog.remove(index) → minus(index)，一般情形，
  *       Zeze 是先 indexOf 再 remove，故省略 indexOf 扫描只测 remove 本身）；</li>
  *   <li>get：按下标随机读；iterate：整表遍历（ns/op 为每元素）；</li>
  *   <li>footprint：JOL 深度大小（含 Integer 装箱，各库等量）；</li>
- *   <li>no-op 引用恒等：LogList1.addAll 依赖 plusAll(空集合)返回原实例来检测无变更。</li>
+ *   <li>no-op 引用恒等：ListTxnLog.addAll 依赖 plusAll(空集合)返回原实例来检测无变更。</li>
  * </ul>
  * 附带 java.util.ArrayList 作可变原地写的下界参考（无版本化语义，仅供参考）。
  *
@@ -62,7 +62,7 @@ public class BenchPersistentListCompare {
 		/** 场景隔离用副本：持久化库 O(1) 返回自身（版本不可变），ArrayList 真实拷贝。 */
 		Object copy(Object list);
 
-		/** no-op 检查：追加空集合（LogList1.addAll 依赖返回原实例）。 */
+		/** no-op 检查：追加空集合（ListTxnLog.addAll 依赖返回原实例）。 */
 		Object addAllEmpty(Object list);
 	}
 
@@ -347,7 +347,7 @@ public class BenchPersistentListCompare {
 				list = lib.append(list, i);
 			report(lib, "build", N, System.nanoTime() - t0, allocated() - a0);
 
-			// append：尾部追加（LogList1.add 路径）
+			// append：尾部追加（ListTxnLog.add 路径）
 			list = lib.copy(base);
 			for (int i = 0; i < OPS; i++) // 预热
 				list = lib.append(list, i);
@@ -373,7 +373,7 @@ public class BenchPersistentListCompare {
 			if (lib.size(list) != N + OPS)
 				throw new AssertionError(lib.name() + " insertMiddle size=" + lib.size(list));
 
-			// set：按下标改写（LogList1.set 路径）
+			// set：按下标改写（ListTxnLog.set 路径）
 			list = lib.copy(base);
 			for (int i = 0; i < OPS; i++) // 预热
 				list = lib.set(list, (i * 31 + 7) % N, i);
@@ -435,7 +435,7 @@ public class BenchPersistentListCompare {
 	}
 
 	/**
-	 * no-op 引用恒等：Zeze 的 LogList1.addAll 依赖 plusAll(空集合)返回原实例廉价检测无变化；
+	 * no-op 引用恒等：Zeze 的 ListTxnLog.addAll 依赖 plusAll(空集合)返回原实例廉价检测无变化；
 	 * set(同值) 不被 Zeze 依赖，仅作观察。
 	 */
 	private void noOpIdentity() {

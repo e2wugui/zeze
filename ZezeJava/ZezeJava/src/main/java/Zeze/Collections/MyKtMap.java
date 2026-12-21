@@ -61,7 +61,7 @@ public final class MyKtMap<K, V extends @Nullable Object> extends AbstractMap<K,
 
 	@Override
 	public PMap<K, V> plus(K key, V value) {
-		// 按引用身份判等（不用 equals）：PMap2/LogMap2 依赖可变 bean 实例身份追踪变更，不同实例须入核。
+		// 按引用身份判等（不用 equals）：PMap2 依赖可变 bean 实例身份追踪变更，不同实例须入核。
 		if (kt.get(key) == value && (value != null || kt.containsKey(key)))
 			return this;
 		return new MyKtMap<>(kt.putting(key, value));

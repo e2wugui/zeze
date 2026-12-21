@@ -6,14 +6,14 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import Zeze.Serialize.ByteBuffer;
 
-/** Canonical source Map2 payloads cannot be used as transaction write intents. */
+/** Sorted Map2 has the same payload/write-intent boundary as unordered Map2. */
 @Fast
-public class TestLogMap2PayloadBoundary {
+public class TestSortedMap2ChangePayloadBoundary {
 
 	@Test
 	public void sourcePayloadCannotCommitOrBeginSavepoint() {
-		var meta = Map2Meta.get(Long.class, BValue.class);
-		var leader = new Map2Change<Long, BValue>(0, null, meta, null);
+		var meta = SortedMap2Meta.get(Long.class, BValue.class);
+		var leader = new SortedMap2Change<Long, BValue>(0, null, null, meta, null);
 		var v1 = new BValue();
 		v1.mapKey(1L);
 		v1.setInt_1(73);
@@ -21,7 +21,7 @@ public class TestLogMap2PayloadBoundary {
 		var bb = ByteBuffer.Allocate();
 		leader.encode(bb);
 
-		var follower = new PMap2<>(meta);
+		var follower = new PSortedMap2<>(meta);
 		follower.applyDelta(bb);
 		Assertions.assertTrue(bb.isEmpty());
 		Assertions.assertEquals(1, follower.size());

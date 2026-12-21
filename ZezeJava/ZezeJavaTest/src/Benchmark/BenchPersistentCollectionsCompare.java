@@ -13,13 +13,13 @@ import org.pcollections.PMap;
 /**
  * pcollections 替代评估基准：pcollections(HashTreePMap) vs Vavr(HAMT) vs kotlinx(CHAMP)。
  *
- * 模拟 Zeze 事务写模式（LogMap1.put：每次写产生一个新版本，旧版本不驻留，即无多版本并存），
+ * 模拟 Zeze 事务写模式（MapTxnLog.put：每次写产生一个新版本，旧版本不驻留，即无多版本并存），
  * 对比：
  * <ul>
  *   <li>写吞吐与每次写分配字节（GC 压力）：build / overwrite(覆盖已有key) / addNew(新增key) / remove；</li>
  *   <li>读吞吐：get；</li>
  *   <li>稳态内存：JOL 深度大小（含 Integer 装箱对象，各库等量，公平）；</li>
- *   <li>no-op 引用恒等语义：Zeze 依赖 newMap != oldMap 检测无变更（如 LogMap1.putAll、PSet1.add），</li>
+ *   <li>no-op 引用恒等语义：Zeze 依赖 newMap != oldMap 检测无变更（如 MapTxnLog.putAll、PSet1.add），</li>
  * </ul>
  * 附带 java.util.HashMap 作可变原地写的下界参考（无版本化语义，不可比写场景，仅供参考）。
  *
@@ -270,7 +270,7 @@ public class BenchPersistentCollectionsCompare {
 				map = lib.put(map, i, i);
 			report(lib, "build", N, System.nanoTime() - t0, allocated() - a0);
 
-			// overwrite：覆盖已有 key（LogMap1.put 典型路径）
+			// overwrite：覆盖已有 key（MapTxnLog.put 典型路径）
 			map = lib.copy(base);
 			for (int i = 0; i < OPS; i++) // 预热
 				map = lib.put(map, (i * 31 + 7) % N, i);
@@ -331,7 +331,7 @@ public class BenchPersistentCollectionsCompare {
 	}
 
 	/**
-	 * no-op 引用恒等：Zeze 的 LogMap1.putAll / LogList1.addAll / PSet1.add 依赖
+	 * no-op 引用恒等：Zeze 的 MapTxnLog.putAll / ListTxnLog.addAll / PSet1.add 依赖
 	 * "无变更操作返回原实例"来廉价检测无变化。pcollections 有此行为；其余库观察确认。
 	 */
 	private void noOpIdentity() {

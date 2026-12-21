@@ -89,7 +89,7 @@ public class TestNativeDeltaBoundaries {
 				copy.decode(in);
 				assertEquals(n, ((MDynBean)requireNonNull(copy.get(key)).getBean()).v);
 			});
-			var replace = Map2TestSupport.wireLog(outer);
+			var replace = Map2TestSupport.wireChange(outer);
 			replace.getModified().put(2, row);
 			checkDelta(replace, in -> {
 				var target = new PMap2<>(outer.getMeta());
