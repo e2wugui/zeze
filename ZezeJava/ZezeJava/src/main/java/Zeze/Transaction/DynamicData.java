@@ -30,7 +30,7 @@ public abstract class DynamicData extends Data {
 			data = dynamic.data;
 		else if (data == null)
 			data = EmptyBean.Data.instance;
-		setDataWithSpecialTypeId(toTypeId(data), data);
+		setDataWithSpecialTypeId(specialTypeId(data), data);
 	}
 
 	private void setDataWithSpecialTypeId(long specialTypeId, Data data) {
@@ -49,20 +49,35 @@ public abstract class DynamicData extends Data {
 		return typeId;
 	}
 
-	public abstract long toTypeId(Data data);
+	/** 仅映射非空业务值，返回非零编号。 */
+	protected abstract long toTypeId(Data data);
 
-	// 未知 typeId 时返回 null（生成侧工厂兜底），调用方须判空或走 newData 的兜底路径。
-	public abstract @Nullable Data toData(long typeId);
+	/** 仅接收非零编号，未知编号可返回 null。 */
+	protected abstract @Nullable Data toData(long typeId);
+
+	public final long specialTypeId(Data value) {
+		if (value == EmptyBean.Data.instance)
+			return EmptyBean.Data.TYPEID;
+		long id = toTypeId(value);
+		if (id == EmptyBean.Data.TYPEID)
+			throw new IllegalArgumentException("typeId 0 is reserved for EmptyBean.Data");
+		return id;
+	}
+
+	/** 按字段编号创建值，不替换当前对象。 */
+	public final @Nullable Data createValue(long typeId) {
+		if (typeId == EmptyBean.Data.TYPEID)
+			return EmptyBean.Data.instance;
+		var value = toData(typeId);
+		if (value == EmptyBean.Data.instance)
+			throw new IllegalStateException("nonzero typeId mapped to EmptyBean.Data: " + typeId);
+		return value;
+	}
 
 	public Data newData(long typeId) {
-		var data = toData(typeId);
-		if (data == null) {
-			if (typeId == EmptyBean.Data.TYPEID)
-				data = EmptyBean.Data.instance;
-			else
-				throw new IllegalStateException("incompatible DynamicData typeId=" + typeId);
-		} else if (typeId == EmptyBean.Data.TYPEID && !(data instanceof EmptyBean.Data))
-			typeId = toTypeId(data); // 再确认一下真正的typeId
+		var data = createValue(typeId);
+		if (data == null)
+			throw new IllegalStateException("incompatible DynamicData typeId=" + typeId);
 		setDataWithSpecialTypeId(typeId, data);
 		return data;
 	}
@@ -111,15 +126,14 @@ public abstract class DynamicData extends Data {
 	@Override
 	public void decode(IByteBuffer bb) {
 		var newTypeId = bb.ReadLong();
-		var newData = toData(newTypeId);
+		var newData = createValue(newTypeId);
 		if (newData == null) {
-			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD || newTypeId == EmptyBean.Data.TYPEID) {
+			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD) {
 				newTypeId = EmptyBean.Data.TYPEID;
 				newData = EmptyBean.Data.instance;
 			} else
 				throw new IllegalStateException("incompatible DynamicData typeId=" + newTypeId);
-		} else if (newTypeId == EmptyBean.Data.TYPEID && !(newData instanceof EmptyBean.Data))
-			newTypeId = toTypeId(newData); // 再确认一下真正的typeId
+		}
 		newData.decode(bb);
 		setDataWithSpecialTypeId(newTypeId, newData);
 	}

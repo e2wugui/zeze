@@ -33,10 +33,8 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == -6995089347718168392L)
                 return -6995089347718168392L; // Zeze.Builtin.Timer.BCronTimer
             if (_t_ == 1832177636612857692L)
@@ -45,13 +43,11 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == -6995089347718168392L)
                 return new Zeze.Builtin.Timer.BCronTimer();
             if (_t_ == 1832177636612857692L)
                 return new Zeze.Builtin.Timer.BSimpleTimer();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }

@@ -26,12 +26,12 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Arch.Online.getSpecialTypeIdFromBean(_b_);
         }
 
         @Override
-        public Zeze.Transaction.Bean toBean(long _t_) {
+        protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Arch.Online.createBeanFromSpecialTypeId(_t_);
         }
     }

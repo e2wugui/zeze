@@ -27,12 +27,12 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Game.Rank.getSpecialTypeIdFromBean(_b_);
         }
 
         @Override
-        public Zeze.Transaction.Bean toBean(long _t_) {
+        protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Game.Rank.createBeanFromSpecialTypeId(_t_);
         }
     }

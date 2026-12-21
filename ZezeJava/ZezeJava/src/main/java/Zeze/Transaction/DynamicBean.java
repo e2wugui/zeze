@@ -41,11 +41,11 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 		bean = value;
 	}
 
-	/** 字段级编码映射必须稳定、无副作用，且与 toBean 对合法编号互逆。 */
-	public abstract long toTypeId(Bean bean);
+	/** 仅映射非空业务值，返回非零编号。映射必须稳定且无副作用。 */
+	protected abstract long toTypeId(Bean bean);
 
-	// 未知 typeId 时返回 null（生成侧工厂兜底），调用方须判空或走 newBean 的兜底路径。
-	public abstract @Nullable Bean toBean(long typeId);
+	/** 仅接收非零编号，未知编号可返回 null。 */
+	protected abstract @Nullable Bean toBean(long typeId);
 
 	@Override
 	public Bean getBean() {
@@ -63,7 +63,7 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 		if (bean == null)
 			bean = new EmptyBean();
 		bean = unwrap(bean);
-		toTypeId(bean); // 在挂接和写日志前校验字段允许的类型。
+		specialTypeId(bean); // 在挂接和写日志前校验字段允许的类型。
 		replace(bean);
 	}
 
@@ -101,7 +101,12 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 
 	/** 对已读取的字段值编码，构造和 reset 的空占位值无需调用手写业务映射。 */
 	public final long specialTypeId(Bean value) {
-		return value.getClass() == EmptyBean.class ? EmptyBean.TYPEID : toTypeId(value);
+		if (value.getClass() == EmptyBean.class)
+			return EmptyBean.TYPEID;
+		long id = toTypeId(value);
+		if (id == EmptyBean.TYPEID)
+			throw new IllegalArgumentException("typeId 0 is reserved for EmptyBean");
+		return id;
 	}
 
 	long dynamicLogKey() {
@@ -125,21 +130,20 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 		return getTypeId();
 	}
 
-	private @Nullable Bean createValue(long typeId) {
+	/** 按字段编号创建值，不替换当前对象。 */
+	public final @Nullable Bean createValue(long typeId) {
+		if (typeId == EmptyBean.TYPEID)
+			return new EmptyBean();
 		var value = toBean(typeId);
-		if (typeId == EmptyBean.TYPEID && value != null && !(value instanceof EmptyBean))
-			toTypeId(value); // 旧 BEAN 载荷没有类型号，仍须立即校验工厂选出的默认类型。
+		if (value != null && value.getClass() == EmptyBean.class)
+			throw new IllegalStateException("nonzero typeId mapped to EmptyBean: " + typeId);
 		return value;
 	}
 
 	public Bean newBean(long typeId) {
 		var bean = createValue(typeId);
-		if (bean == null) {
-			if (typeId == EmptyBean.TYPEID)
-				bean = new EmptyBean();
-			else
-				throw new IllegalStateException("incompatible DynamicBean typeId=" + typeId);
-		}
+		if (bean == null)
+			throw new IllegalStateException("incompatible DynamicBean typeId=" + typeId);
 		replace(unwrap(bean));
 		return bean;
 	}
@@ -192,7 +196,7 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 		var newTypeId = bb.ReadLong();
 		var newBean = createValue(newTypeId);
 		if (newBean == null) {
-			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD || newTypeId == EmptyBean.TYPEID) {
+			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD) {
 				newBean = new EmptyBean();
 			} else
 				throw new IllegalStateException("incompatible DynamicBean typeId=" + newTypeId);
@@ -239,9 +243,7 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 			return;
 		case LogDynamic.REPLACE_TAG: {
 			long newTypeId = bb.ReadLong();
-			var newBean = toBean(newTypeId);
-			if (newBean == null && newTypeId == EmptyBean.TYPEID)
-				newBean = new EmptyBean();
+			var newBean = createValue(newTypeId);
 			if (newBean == null)
 				throw new IllegalStateException("unknown dynamic value typeId=" + newTypeId);
 			newBean = unwrap(newBean);

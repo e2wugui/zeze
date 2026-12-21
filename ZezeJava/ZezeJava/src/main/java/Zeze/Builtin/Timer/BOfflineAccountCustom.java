@@ -32,12 +32,12 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
         }
 
         @Override
-        public Zeze.Transaction.Bean toBean(long _t_) {
+        protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
         }
     }

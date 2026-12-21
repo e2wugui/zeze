@@ -26,21 +26,17 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 5587247785002748608L)
                 return 7L; // dynamicred.Demo.Amount
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Line:Amounts:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Amount();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }

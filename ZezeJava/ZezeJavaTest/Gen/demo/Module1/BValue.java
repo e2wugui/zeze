@@ -56,10 +56,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == -410057899348847631L)
                 return 1L; // demo.Bean1
             if (_t_ == 4513771153805810055L)
@@ -70,15 +68,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 1L)
                 return new demo.Bean1();
             if (_t_ == 2L)
                 return new demo.Module1.BSimple();
             if (_t_ == 3L)
                 return new demo.Module1.BItem();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
 
@@ -121,12 +117,12 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_b_);
         }
 
         @Override
-        public Zeze.Transaction.Bean toBean(long _t_) {
+        protected Zeze.Transaction.Bean toBean(long _t_) {
             return demo.Module1.ModuleModule1.createBeanFromSpecialTypeId(_t_);
         }
 
@@ -163,21 +159,17 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 4513771153805810055L)
                 return 4513771153805810055L; // demo.Module1.BSimple
             throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:map26:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 4513771153805810055L)
                 return new demo.Module1.BSimple();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
 
@@ -211,21 +203,17 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 4513771153805810055L)
                 return 4513771153805810055L; // demo.Module1.BSimple
             throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic27:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 4513771153805810055L)
                 return new demo.Module1.BSimple();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
 
@@ -311,21 +299,17 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 4513771153805810055L)
                 return 4513771153805810055L; // demo.Module1.BSimple
             throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:list43:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 4513771153805810055L)
                 return new demo.Module1.BSimple();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
 
@@ -3889,10 +3873,8 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         public static final long DynamicTypeId_Dynamic14_demo_Module1_BItem = 3L;
 
         @Override
-        public long toTypeId(Zeze.Transaction.Data _d_) {
+        protected long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
-            if (_typeId_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.TYPEID;
             if (_typeId_ == -410057899348847631L)
                 return 1L; // demo.Bean1
             if (_typeId_ == 4513771153805810055L)
@@ -3903,15 +3885,13 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Data toData(long _t_) {
+        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
             if (_t_ == 1L)
                 return new demo.Bean1.Data();
             if (_t_ == 2L)
                 return new demo.Module1.BSimple.Data();
             if (_t_ == 3L)
                 return new demo.Module1.BItem.Data();
-            if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.instance;
             return null;
         }
 
@@ -3935,12 +3915,12 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
 
     public static final class DynamicData_dynamic23 extends Zeze.Transaction.DynamicData.Typed<DynamicData_dynamic23> {
         @Override
-        public long toTypeId(Zeze.Transaction.Data _d_) {
+        protected long toTypeId(Zeze.Transaction.Data _d_) {
             return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_d_);
         }
 
         @Override
-        public Zeze.Transaction.Data toData(long _t_) {
+        protected Zeze.Transaction.Data toData(long _t_) {
             return demo.Module1.ModuleModule1.createDataFromSpecialTypeId(_t_);
         }
 
@@ -3958,21 +3938,17 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
 
     public static final class DynamicData_map26 extends Zeze.Transaction.DynamicData.Typed<DynamicData_map26> {
         @Override
-        public long toTypeId(Zeze.Transaction.Data _d_) {
+        protected long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
-            if (_typeId_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.TYPEID;
             if (_typeId_ == 4513771153805810055L)
                 return 4513771153805810055L; // demo.Module1.BSimple
             throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:map26:" + _typeId_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Data toData(long _t_) {
+        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
             if (_t_ == 4513771153805810055L)
                 return new demo.Module1.BSimple.Data();
-            if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.instance;
             return null;
         }
 
@@ -3990,21 +3966,17 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
 
         @Override
-        public long toTypeId(Zeze.Transaction.Data _d_) {
+        protected long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
-            if (_typeId_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.TYPEID;
             if (_typeId_ == 4513771153805810055L)
                 return 4513771153805810055L; // demo.Module1.BSimple
             throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic27:" + _typeId_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Data toData(long _t_) {
+        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
             if (_t_ == 4513771153805810055L)
                 return new demo.Module1.BSimple.Data();
-            if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.instance;
             return null;
         }
 
@@ -4035,21 +4007,17 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
 
     public static final class DynamicData_list43 extends Zeze.Transaction.DynamicData.Typed<DynamicData_list43> {
         @Override
-        public long toTypeId(Zeze.Transaction.Data _d_) {
+        protected long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
-            if (_typeId_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.TYPEID;
             if (_typeId_ == 4513771153805810055L)
                 return 4513771153805810055L; // demo.Module1.BSimple
             throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:list43:" + _typeId_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Data toData(long _t_) {
+        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
             if (_t_ == 4513771153805810055L)
                 return new demo.Module1.BSimple.Data();
-            if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.instance;
             return null;
         }
 

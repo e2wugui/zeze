@@ -27,12 +27,12 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Component.Timer.getOnlineSpecialTypeIdFromBean(_b_);
         }
 
         @Override
-        public Zeze.Transaction.Bean toBean(long _t_) {
+        protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Component.Timer.createOnlineBeanFromSpecialTypeId(_t_);
         }
     }

@@ -27,12 +27,12 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Collections.Queue.getSpecialTypeIdFromBean(_b_);
         }
 
         @Override
-        public Zeze.Transaction.Bean toBean(long _t_) {
+        protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Collections.Queue.createBeanFromSpecialTypeId(_t_);
         }
     }

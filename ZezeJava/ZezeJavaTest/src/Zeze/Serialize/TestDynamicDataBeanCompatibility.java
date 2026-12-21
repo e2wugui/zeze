@@ -65,6 +65,25 @@ public class TestDynamicDataBeanCompatibility {
 	}
 
 	@Test
+	public void zeroUsesEmptyDataWithoutCallingBusinessMappings() {
+		var target = new TestDynamicData(7);
+		target.newData(7);
+		target.setData(null);
+		assertSame(EmptyBean.Data.instance, target.getData());
+		assertSame(EmptyBean.Data.instance, target.newData(0));
+		var bytes = ByteBuffer.Allocate();
+		target.encode(bytes);
+		target.newData(7);
+		target.decode(bytes);
+		assertTrue(bytes.isEmpty());
+		assertSame(EmptyBean.Data.instance, target.getData());
+		assertEquals(0, target.getTypeId());
+		var invalid = new TestDynamicData(0);
+		assertThrows(IllegalArgumentException.class, () -> invalid.setData(new ValueData()));
+		assertTrue(invalid.isEmpty());
+	}
+
+	@Test
 	public void dynamicTargetsRejectBeanTagWithoutReplacingPayload() {
 		var target = new BValue.DynamicBean_dynamic14();
 		var original = new BSimple();
@@ -142,11 +161,13 @@ public class TestDynamicDataBeanCompatibility {
 
 		@Override
 		public long toTypeId(Data data) {
-			return data instanceof ValueData ? payloadType : EmptyBean.TYPEID;
+			assertInstanceOf(ValueData.class, data);
+			return payloadType;
 		}
 
 		@Override
 		public @Nullable Data toData(long typeId) {
+			assertNotEquals(0, typeId);
 			return typeId == payloadType ? new ValueData() : null;
 		}
 	}

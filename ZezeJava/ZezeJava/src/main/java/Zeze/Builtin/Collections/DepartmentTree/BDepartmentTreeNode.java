@@ -32,12 +32,12 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Collections.DepartmentTree.getSpecialTypeIdFromBean(_b_);
         }
 
         @Override
-        public Zeze.Transaction.Bean toBean(long _t_) {
+        protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Collections.DepartmentTree.createBeanFromSpecialTypeId(_t_);
         }
     }
@@ -62,12 +62,12 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             return Zeze.Collections.DepartmentTree.getSpecialTypeIdFromBean(_b_);
         }
 
         @Override
-        public Zeze.Transaction.Bean toBean(long _t_) {
+        protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Collections.DepartmentTree.createBeanFromSpecialTypeId(_t_);
         }
     }

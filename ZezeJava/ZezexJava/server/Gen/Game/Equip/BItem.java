@@ -34,10 +34,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == -6414823809446200925L)
                 return -6414823809446200925L; // Game.Item.BHorseExtra
             if (_t_ == -5635260117858385112L)
@@ -48,15 +46,13 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == -6414823809446200925L)
                 return new Game.Item.BHorseExtra();
             if (_t_ == -5635260117858385112L)
                 return new Game.Item.BFoodExtra();
             if (_t_ == 1076067654005167423L)
                 return new Game.Equip.BEquipExtra();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }

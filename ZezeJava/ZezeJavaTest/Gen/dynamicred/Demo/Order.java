@@ -26,21 +26,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 5587247785002748608L)
                 return 7L; // dynamicred.Demo.Amount
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:Amounts:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Amount();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -65,21 +61,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 4144526925789372221L)
                 return 7L; // dynamicred.Demo.Quantity
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:Quantities:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Quantity();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -104,21 +96,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 5260758296393585156L)
                 return 11L; // dynamicred.Demo.Line
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:Lines:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 11L)
                 return new dynamicred.Demo.Line();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -143,21 +131,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 5587247785002748608L)
                 return 7L; // dynamicred.Demo.Amount
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:AmountGrid:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Amount();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -182,21 +166,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 4144526925789372221L)
                 return 7L; // dynamicred.Demo.Quantity
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:QuantityGrid:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Quantity();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -223,21 +203,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 5587247785002748608L)
                 return 7L; // dynamicred.Demo.Amount
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:DirectAmount:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Amount();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -261,21 +237,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 4144526925789372221L)
                 return 7L; // dynamicred.Demo.Quantity
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:DirectQuantity:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Quantity();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -297,21 +269,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 4144526925789372221L)
                 return 7L; // dynamicred.Demo.Quantity
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:QuantityMap:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Quantity();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -336,21 +304,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 5587247785002748608L)
                 return 7L; // dynamicred.Demo.Amount
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:AmountSorted:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Amount();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -375,21 +339,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 4144526925789372221L)
                 return 7L; // dynamicred.Demo.Quantity
             throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:QuantityGridSource:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7L)
                 return new dynamicred.Demo.Quantity();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }

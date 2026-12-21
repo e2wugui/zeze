@@ -32,10 +32,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == -410057899348847631L)
                 return 1L; // demo.Bean1
             if (_t_ == 4513771153805810055L)
@@ -46,15 +44,13 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 1L)
                 return new demo.Bean1();
             if (_t_ == 2L)
                 return new demo.Module1.BSimple();
             if (_t_ == 3L)
                 return new demo.Module1.BFood();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
 
@@ -320,10 +316,8 @@ public static final class Data extends Zeze.Transaction.Data {
         public static final long DynamicTypeId_Subclass_demo_Module1_BFood = 3L;
 
         @Override
-        public long toTypeId(Zeze.Transaction.Data _d_) {
+        protected long toTypeId(Zeze.Transaction.Data _d_) {
             var _typeId_ = _d_.typeId();
-            if (_typeId_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.TYPEID;
             if (_typeId_ == -410057899348847631L)
                 return 1L; // demo.Bean1
             if (_typeId_ == 4513771153805810055L)
@@ -334,15 +328,13 @@ public static final class Data extends Zeze.Transaction.Data {
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Data toData(long _t_) {
+        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
             if (_t_ == 1L)
                 return new demo.Bean1.Data();
             if (_t_ == 2L)
                 return new demo.Module1.BSimple.Data();
             if (_t_ == 3L)
                 return new demo.Module1.BFood.Data();
-            if (_t_ == Zeze.Transaction.EmptyBean.Data.TYPEID)
-                return Zeze.Transaction.EmptyBean.Data.instance;
             return null;
         }
 

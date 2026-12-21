@@ -83,12 +83,14 @@ public class TestDynamicBeanEncoding {
 
 		@Override
 		public long toTypeId(Bean value) {
+			assertNotEquals(EmptyBean.class, value.getClass());
 			return value instanceof BSimple ? 2 : value.typeId();
 		}
 
 		@Override
 		public @Nullable Bean toBean(long id) {
-			return id == 0 || id == 2 || id == 123456 ? new BSimple() : null;
+			assertNotEquals(0, id);
+			return id == 2 || id == 123456 ? new BSimple() : null;
 		}
 
 		@Override
@@ -98,11 +100,8 @@ public class TestDynamicBeanEncoding {
 	}
 
 	@Test
-	public void defaultFactoryAndReadAliasesUseCanonicalId() {
+	public void readAliasesUseCanonicalId() {
 		var field = new Alias();
-		assertInstanceOf(BSimple.class, field.newBean(0));
-		assertFalse(field.isEmpty());
-		assertEquals(2, field.getTypeId());
 		var input = ByteBuffer.Allocate();
 		input.WriteLong(123456);
 		input.WriteByte(0);
@@ -114,16 +113,38 @@ public class TestDynamicBeanEncoding {
 	}
 
 	@Test
-	public void rejectsInvalidDefaultFactoryBeforeReplacement() {
+	public void zeroBypassesBusinessMappingsAcrossAllReaders() {
+		var field = new Alias();
+		field.setBean(null);
+		var empty = field.getBean();
+		assertNotSame(empty, field.newBean(0));
+		assertTrue(field.isEmpty());
+		check(field, "0000", 0, "{}");
+		field.newBean(2);
+		var input = ByteBuffer.Wrap(new byte[]{LogDynamic.REPLACE_TAG, 0, 0, 0});
+		field.applyDelta(input);
+		assertTrue(input.isEmpty());
+		assertTrue(field.isEmpty());
+		assertEquals(0, field.getTypeId());
+	}
+
+	@Test
+	public void rejectsReservedMappingsBeforeReplacement() {
 		var field = new Alias() {
 			@Override
 			public long toTypeId(Bean value) {
-				throw new IllegalArgumentException("unsupported default");
+				return 0;
+			}
+
+			@Override
+			public Bean toBean(long id) {
+				return new EmptyBean();
 			}
 		};
-		assertThrows(IllegalArgumentException.class, () -> field.newBean(0));
-		assertThrows(IllegalArgumentException.class, () -> field.decode(ByteBuffer.Wrap(new byte[]{0, 0})));
-		assertTrue(field.isEmpty());
+		var old = field.getBean();
+		assertThrows(IllegalArgumentException.class, () -> field.setBean(new BSimple()));
+		assertThrows(IllegalStateException.class, () -> field.newBean(2));
+		assertSame(old, field.getBean());
 	}
 
 	@Test

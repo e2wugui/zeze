@@ -32,21 +32,17 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == 7506982410669108623L)
                 return 7506982410669108623L; // Game.Buf.BBufExtra
             throw new UnsupportedOperationException("Unknown Bean! dynamic@Game.Buf.BBuf:Extra:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == 7506982410669108623L)
                 return new Game.Buf.BBufExtra();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }

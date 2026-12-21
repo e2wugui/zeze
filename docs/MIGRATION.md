@@ -27,6 +27,7 @@ v2.0.0 是主断点（JDK、依赖、API 家族、线格式），v2.0.x 各版�
 | 增量回放改为目标 Bean 驱动流式 `applyDelta`（移除 `LogRegistry`） | 2.1.4-SNAPSHOT | API、线格式（需重生成） | §3.3、§7 |
 | GTable 动态单元格只接受 `DYNAMIC` 值类型 | 本次升级 | 旧数据读取 | [动态行迁移](#gtable-dynamic-row) |
 | Java 完整值解码取消 `BEAN` 和 `DYNAMIC` 双向隐式转换 | 本次升级 | 字段类型变更 | [字段类型迁移](#bean-dynamic-tags) |
+| Java 动态编号 0 保留给空值，字段映射方法改为 protected | 本次升级 | API、重生成 | [动态空值迁移](#dynamic-empty-id) |
 
 升级时请按目标版本核对下列事项。
 
@@ -37,6 +38,12 @@ v2.0.0 是主断点（JDK、依赖、API 家族、线格式），v2.0.x 各版�
 <a id="bean-dynamic-tags"></a>
 
 **Java 字段类型迁移**　普通 Bean、Data 和 BeanKey 的完整值使用 `BEAN`，DynamicBean 和 DynamicData 的完整值使用 `DYNAMIC`。类型不匹配时默认抛出异常，不再跳过动态编号或用编号 0 选择默认类型。需要转换的旧数据应按原类型读取，显式选择目标类型并重新编码。动态字段的增量操作仍使用 `BEAN` 外层标记。
+
+<a id="dynamic-empty-id"></a>
+
+**Java 动态空值迁移**　请使用配套生成器重新生成并编译调用方。编号 0 由基类直接创建独立的 `EmptyBean` 或返回 `EmptyBean.Data.instance`。手写工厂只处理非零编号，业务值不得映射到 0，非零编号也不得返回空占位对象。若旧工厂用 0 表示业务类型，须先用旧代码读取并改写为非零编号。
+
+生成类的 `toTypeId`、`toBean(long)` 和 `toData(long)` 改为 `protected`。外部调用方用 `specialTypeId(value)` 获取字段编号，用 `createValue(id)` 创建值而不替换当前内容（未知编号可能返回 null）。需要立即替换时用 `newBean(id)` 或 `newData(id)`。无参的 Bean 和 Data 转换方法不变。
 
 ## 2. 环境与依赖
 

@@ -34,21 +34,17 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == -7194090735740848088L)
                 return -7194090735740848088L; // demo.ModuleGTable.Bean1
             throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.ModuleGTable.BValue:gTable3:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == -7194090735740848088L)
                 return new demo.ModuleGTable.Bean1();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
@@ -73,21 +69,17 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         }
 
         @Override
-        public long toTypeId(Zeze.Transaction.Bean _b_) {
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
             var _t_ = _b_.typeId();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return Zeze.Transaction.EmptyBean.TYPEID;
             if (_t_ == -7194090735740848088L)
                 return -7194090735740848088L; // demo.ModuleGTable.Bean1
             throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.ModuleGTable.BValue:gTable4:" + _t_);
         }
 
         @Override
-        public Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
             if (_t_ == -7194090735740848088L)
                 return new demo.ModuleGTable.Bean1();
-            if (_t_ == Zeze.Transaction.EmptyBean.TYPEID)
-                return new Zeze.Transaction.EmptyBean();
             return null;
         }
     }
