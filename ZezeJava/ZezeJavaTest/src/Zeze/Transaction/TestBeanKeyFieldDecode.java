@@ -55,15 +55,22 @@ public class TestBeanKeyFieldDecode {
 	}
 
 	@Test
-	public void keyFactoryConsumesOnlyTheLegacyTaggedBody() {
+	public void keyFactoryConsumesOnlyTheBeanBody() {
 		var wire = ByteBuffer.Allocate();
-		wire.WriteLong(12345);
 		wire.Append(hex("23036b657900"));
 		wire.WriteByte(90);
-		assertEquals(new Key((short)0, "key"), wire.ReadBeanKey(ByteBuffer.DYNAMIC, Key.class, Key::readFrom, Key::new));
+		assertEquals(new Key((short)0, "key"), wire.ReadBeanKey(ByteBuffer.BEAN, Key.class, Key::readFrom, Key::new));
 		assertEquals(90, wire.ReadByte());
+	}
 
-		var invalid = ByteBuffer.Wrap(new byte[]{0});
+	@Test
+	public void keyFactoryRejectsIncompatibleTagsBeforeReadingPayload() {
+		var invalid = ByteBuffer.Allocate();
+		invalid.WriteLong(12345);
+		invalid.Append(hex("23036b657900"));
+		assertThrows(IllegalStateException.class,
+				() -> invalid.ReadBeanKey(ByteBuffer.DYNAMIC, Key.class, Key::readFrom, Key::new));
+		assertEquals(0, invalid.ReadIndex);
 		assertThrows(IllegalStateException.class,
 				() -> invalid.ReadBeanKey(ByteBuffer.INTEGER, Key.class, Key::readFrom, Key::new));
 		assertEquals(0, invalid.ReadIndex);

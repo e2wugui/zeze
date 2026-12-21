@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
@@ -43,12 +44,12 @@ public class TestDynamicDataBeanCompatibility {
 
 	@Test
 	public void assigningAnotherWrapperUsesTheDestinationPayloadType() {
-		var source = new TestDynamicData(false);
+		var source = new TestDynamicData(7);
 		var payload = new ValueData();
 		payload.value = 42;
 		source.setData(payload);
 
-		var target = new TestDynamicData(false, 8);
+		var target = new TestDynamicData(8);
 		target.setData(source);
 
 		assertEquals(7, source.getTypeId());
@@ -57,32 +58,41 @@ public class TestDynamicDataBeanCompatibility {
 
 		var encoded = ByteBuffer.Allocate();
 		target.encode(encoded);
-		var decoded = new TestDynamicData(false, 8);
+		var decoded = new TestDynamicData(8);
 		decoded.decode(encoded);
 		assertEquals(42, assertInstanceOf(ValueData.class, decoded.getData()).value);
 		assertTrue(encoded.isEmpty());
 	}
 
-
 	@Test
-	public void compatibleBeanInstallsItsDecodedDataAndActualType() {
-		var target = new TestDynamicData(true);
-		target.newData(7);
-		var input = encodedValue();
-		assertSame(target, input.ReadDynamic(target, ByteBuffer.BEAN));
-		assertEquals(7, target.getTypeId());
-		assertEquals(42, assertInstanceOf(ValueData.class, target.getData()).value);
-		assertTrue(input.isEmpty());
+	public void dynamicTargetsRejectBeanTagWithoutReplacingPayload() {
+		var target = new BValue.DynamicBean_dynamic14();
+		var original = new BSimple();
+		target.setBean(original);
+		var data = target.toData();
+		var originalData = data.getData();
+		var input = ByteBuffer.Allocate();
+		new BSimple().encode(input);
+
+		assertThrows(IllegalStateException.class, () -> input.ReadDynamic(target, ByteBuffer.BEAN));
+		assertEquals(0, input.ReadIndex);
+		assertSame(original, target.getBean());
+		assertThrows(IllegalStateException.class, () -> input.ReadDynamic(data, ByteBuffer.BEAN));
+		assertEquals(0, input.ReadIndex);
+		assertSame(originalData, data.getData());
 	}
 
 	@Test
-	public void absentCompatibilityFactoryUsesTheNormalEmptyFallback() {
-		var target = new TestDynamicData(false);
-		target.newData(7);
-		var input = encodedValue();
-		input.ReadDynamic(target, ByteBuffer.BEAN);
-		assertTrue(target.isEmpty());
-		assertTrue(input.isEmpty());
+	public void beanTargetsRejectDynamicTagBeforeReadingTypeId() {
+		var dynamic = new BValue.DynamicBean_dynamic14();
+		dynamic.setBean(new BSimple());
+		var input = ByteBuffer.Allocate();
+		dynamic.encode(input);
+
+		assertThrows(IllegalStateException.class, () -> input.ReadBean(new BSimple(), ByteBuffer.DYNAMIC));
+		assertEquals(0, input.ReadIndex);
+		assertThrows(IllegalStateException.class, () -> input.ReadBean(new BSimple.Data(), ByteBuffer.DYNAMIC));
+		assertEquals(0, input.ReadIndex);
 	}
 
 	@Test
@@ -123,24 +133,10 @@ public class TestDynamicDataBeanCompatibility {
 		assertEquals(77, assertInstanceOf(BSimple.class, targetHost.getMap26().get(key).getBean()).getInt_1());
 	}
 
-	private static ByteBuffer encodedValue() {
-		var input = ByteBuffer.Allocate();
-		input.WriteTag(0, 1, ByteBuffer.INTEGER);
-		input.WriteInt(42);
-		input.WriteByte(0);
-		return input;
-	}
-
 	private static final class TestDynamicData extends DynamicData {
-		private final boolean compatible;
 		private final long payloadType;
 
-		private TestDynamicData(boolean compatible) {
-			this(compatible, 7);
-		}
-
-		private TestDynamicData(boolean compatible, long payloadType) {
-			this.compatible = compatible;
+		private TestDynamicData(long payloadType) {
 			this.payloadType = payloadType;
 		}
 
@@ -151,7 +147,7 @@ public class TestDynamicDataBeanCompatibility {
 
 		@Override
 		public @Nullable Data toData(long typeId) {
-			return typeId == payloadType || (compatible && typeId == 0) ? new ValueData() : null;
+			return typeId == payloadType ? new ValueData() : null;
 		}
 	}
 

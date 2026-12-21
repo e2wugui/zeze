@@ -26,12 +26,17 @@ v2.0.0 是主断点（JDK、依赖、API 家族、线格式），v2.0.x 各版�
 | 移除跨集群 Onz、Saga 编排和相关协议 | 2.1.3-SNAPSHOT | API、配置、线格式和旧事务处置 | [§10](#onz-removal) |
 | 增量回放改为目标 Bean 驱动流式 `applyDelta`（移除 `LogRegistry`） | 2.1.4-SNAPSHOT | API、线格式（需重生成） | §3.3、§7 |
 | GTable 动态单元格只接受 `DYNAMIC` 值类型 | 本次升级 | 旧数据读取 | [动态行迁移](#gtable-dynamic-row) |
+| Java 完整值解码取消 `BEAN` 和 `DYNAMIC` 双向隐式转换 | 本次升级 | 字段类型变更 | [字段类型迁移](#bean-dynamic-tags) |
 
 升级时请按目标版本核对下列事项。
 
 <a id="gtable-dynamic-row"></a>
 
 **GTable 动态行迁移**　v2.0.2 将动态单元格的类型误写为 `BEAN`，载荷中仍包含动态类型编号。新版按行校验内层 Map 的值类型，拒绝该格式。若有这类存量数据，升级前请先用 v2.0.3 读取并重新编码写回所有受影响的记录。仅升级运行库不会重写已有数据。普通 Bean 单元格和外层行包装仍使用 `BEAN`。
+
+<a id="bean-dynamic-tags"></a>
+
+**Java 字段类型迁移**　普通 Bean、Data 和 BeanKey 的完整值使用 `BEAN`，DynamicBean 和 DynamicData 的完整值使用 `DYNAMIC`。类型不匹配时默认抛出异常，不再跳过动态编号或用编号 0 选择默认类型。需要转换的旧数据应按原类型读取，显式选择目标类型并重新编码。动态字段的增量操作仍使用 `BEAN` 外层标记。
 
 ## 2. 环境与依赖
 

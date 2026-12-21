@@ -618,65 +618,36 @@ public interface IByteBuffer {
 	}
 
 	default <T extends Serializable> T ReadBean(T bean, int tag) {
-		if (readBeanTag(tag, bean.getClass()))
+		if ((tag & TAG_MASK) == BEAN)
 			bean.decode(this);
+		else
+			SkipUnknownFieldOrThrow(tag, bean.getClass().getName());
 		return bean;
 	}
 
-	/** 从带 tag 的字段读取 BeanKey，兼容旧版标记为 dynamic 的字段。 */
+	/** 从 BEAN 字段构造新键。 */
 	default <T extends BeanKey> T ReadBeanKey(int tag, Class<?> keyClass, Function<IByteBuffer, T> reader,
 											 Supplier<? extends T> defaultKey) {
-		return readBeanTag(tag, keyClass) ? reader.apply(this) : defaultKey.get();
-	}
-
-	private boolean readBeanTag(int tag, Class<?> beanClass) {
-		int type = tag & TAG_MASK;
-		if (type == BEAN)
-			return true;
-		if (type == DYNAMIC) {
-			SkipLong();
-			return true;
-		}
-		if (IGNORE_INCOMPATIBLE_FIELD) {
-			SkipUnknownField(tag);
-			return false;
-		}
-		throw new IllegalStateException("can not ReadBean(" + beanClass.getName() + ") for type=" + type
-				+ " at " + getReadIndex() + '/' + getWriteIndex());
+		if ((tag & TAG_MASK) == BEAN)
+			return reader.apply(this);
+		SkipUnknownFieldOrThrow(tag, keyClass.getName());
+		return defaultKey.get();
 	}
 
 	default DynamicBean ReadDynamic(DynamicBean dynBean, int tag) {
-		int type = tag & TAG_MASK;
-		if (type == DYNAMIC)
+		if ((tag & TAG_MASK) == DYNAMIC)
 			dynBean.decode(this);
-		else if (type == BEAN)
-			dynBean.newBean(0).decode(this);
-		else if (IGNORE_INCOMPATIBLE_FIELD)
-			SkipUnknownField(tag);
-		else {
-			throw new IllegalStateException("can not ReadDynamic for type=" + type
-					+ " at " + getReadIndex() + '/' + getWriteIndex());
-		}
+		else
+			SkipUnknownFieldOrThrow(tag, "DynamicBean");
 		return dynBean;
 	}
 
 	default DynamicData ReadDynamic(DynamicData dynBean, int tag) {
-		int type = tag & TAG_MASK;
-		if (type == DYNAMIC) {
+		if ((tag & TAG_MASK) == DYNAMIC)
 			dynBean.decode(this);
-			return dynBean;
-		}
-		if (type == BEAN) {
-			// newData 同时安装载荷、确认实际 typeId 并处理空类型兜底；toData 仅创建临时值。
-			dynBean.newData(0).decode(this);
-			return dynBean;
-		}
-		if (IGNORE_INCOMPATIBLE_FIELD) {
-			SkipUnknownField(tag);
-			return dynBean;
-		}
-		throw new IllegalStateException("can not ReadDynamic for type=" + type
-				+ " at " + getReadIndex() + '/' + getWriteIndex());
+		else
+			SkipUnknownFieldOrThrow(tag, "DynamicData");
+		return dynBean;
 	}
 
 	default void SkipUnknownFieldOrThrow(int tag, String curType) {
