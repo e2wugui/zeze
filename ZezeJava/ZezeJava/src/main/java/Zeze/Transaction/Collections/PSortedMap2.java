@@ -14,7 +14,6 @@ import Zeze.Transaction.Record;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
-import Zeze.Util.Task;
 import org.jspecify.annotations.Nullable;
 import org.pcollections.Empty;
 import org.pcollections.TreePMap;
@@ -247,16 +246,11 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 	public void decode(IByteBuffer bb) {
 		clear();
 		var decoder = meta.keyDecoder;
-		try {
-			for (int i = bb.ReadUIntPositive(); i > 0; i--) {
-				K k = decoder.apply(bb);
-				//noinspection unchecked
-				V v = (V)meta.valueFactory.invoke();
-				v.decode(bb);
-				put(k, v);
-			}
-		} catch (Throwable e) { // MethodHandle.invoke
-			throw Task.forceThrow(e);
+		for (int i = bb.ReadUIntPositive(); i > 0; i--) {
+			K k = decoder.apply(bb);
+			V v = meta.createValue();
+			v.decode(bb);
+			put(k, v);
 		}
 	}
 

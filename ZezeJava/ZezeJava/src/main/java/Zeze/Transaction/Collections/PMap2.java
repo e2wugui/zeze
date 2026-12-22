@@ -14,7 +14,6 @@ import Zeze.Transaction.Record;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
-import Zeze.Util.Task;
 
 import org.jspecify.annotations.Nullable;
 import Zeze.Collections.Persistents;
@@ -233,18 +232,13 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		int n = bb.ReadUIntPositive();
 		if (n == 0)
 			return;
-		// 暂存后一次性批量写入，try 仅包裹 valueFactory.invoke。
+		// 暂存后一次性批量写入。
 		var m = new HashMap<K, V>(((initialDecodeCapacity(n) + 2) / 3) * 4);
-		try {
-			for (int i = n; i > 0; i--) {
-				K k = decoder.apply(bb);
-				//noinspection unchecked
-				V v = (V)meta.valueFactory.invoke();
-				v.decode(bb);
-				m.put(k, v);
-			}
-		} catch (Throwable e) { // MethodHandle.invoke
-			throw Task.forceThrow(e);
+		for (int i = n; i > 0; i--) {
+			K k = decoder.apply(bb);
+			V v = meta.createValue();
+			v.decode(bb);
+			m.put(k, v);
 		}
 		putAll(m);
 	}

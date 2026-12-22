@@ -14,7 +14,6 @@ import Zeze.Transaction.Record;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
-import Zeze.Util.Task;
 
 import org.jspecify.annotations.Nullable;
 import org.pcollections.PVector;
@@ -33,12 +32,7 @@ public class PList2<V extends Bean> extends PList<V> {
 	}
 
 	public V createValue() {
-		try {
-			//noinspection unchecked
-			return (V)meta.valueFactory.invoke();
-		} catch (Throwable e) { // MethodHandle.invoke
-			throw Task.forceThrow(e);
-		}
+		return meta.createValue();
 	}
 
 	@Override
@@ -310,17 +304,12 @@ public class PList2<V extends Bean> extends PList<V> {
 		int n = bb.ReadUIntPositive();
 		if (n == 0)
 			return;
-		// 暂存后一次性批量写入，try 仅包裹 valueFactory.invoke。
+		// 暂存后一次性批量写入。
 		var items = new ArrayList<V>(initialDecodeCapacity(n));
-		try {
-			for (int i = n; i > 0; i--) {
-				//noinspection unchecked
-				V v = (V)meta.valueFactory.invoke();
-				v.decode(bb);
-				items.add(v);
-			}
-		} catch (Throwable e) { // MethodHandle.invoke
-			throw Task.forceThrow(e);
+		for (int i = n; i > 0; i--) {
+			V v = meta.createValue();
+			v.decode(bb);
+			items.add(v);
 		}
 		addAll(items);
 	}
