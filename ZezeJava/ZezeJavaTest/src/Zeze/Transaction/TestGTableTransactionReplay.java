@@ -71,13 +71,13 @@ public class TestGTableTransactionReplay {
                 if (record.getState() == Changes.Record.Put)
                     return;
                 var outer = (Map2Change<Integer, BeanMap1<Integer, Integer>>)requireNonNull(record.getVariableChange(tGTable.VAR_gTable));
-                assertEquals(Set.of(3, 2), ChangeFixture.modified(outer).keySet());
-                assertNull(ChangeFixture.modified(outer).get(2), "removed 行以 null tombstone 表示");
-                assertEquals(Set.of(1), ChangeFixture.changed(outer).keySet());
-                var rowChange = requireNonNull(ChangeFixture.changed(outer).get(1));
+                assertEquals(Set.of(3, 2), ChangeFixture.modifiedSnapshot(outer).keySet());
+                assertNull(ChangeFixture.modifiedSnapshot(outer).get(2), "removed 行以 null tombstone 表示");
+                assertEquals(Set.of(1), ChangeFixture.changedSnapshot(outer).keySet());
+                var rowChange = requireNonNull(ChangeFixture.changedSnapshot(outer).get(1));
                 var inner = (Map1Change<Integer, Integer>)requireNonNull(rowChange.getVariableChange(1));
-                assertEquals(Set.of(11, 13, 12), ChangeFixture.modified(inner).keySet());
-                assertNull(ChangeFixture.modified(inner).get(12));
+                assertEquals(Set.of(11, 13, 12), ChangeFixture.modifiedSnapshot(inner).keySet());
+                assertNull(ChangeFixture.modifiedSnapshot(inner).get(12));
                 var target = requireNonNull(scalarFollower.get());
                 var oldRow = target.getGTable().getPMap2().get(1);
                 applyRecord(scalarTable, target, record);
@@ -93,14 +93,14 @@ public class TestGTableTransactionReplay {
                 if (record.getState() == Changes.Record.Put)
                     return;
                 var outer = (Map2Change<Integer, BeanMap2<Integer, Bean1, Bean1ReadOnly>>)requireNonNull(record.getVariableChange(tGTable2.VAR_gTable));
-                assertEquals(Set.of(3, 2), ChangeFixture.modified(outer).keySet());
-                assertNull(ChangeFixture.modified(outer).get(2), "removed 行以 null tombstone 表示");
-                assertEquals(Set.of(1), ChangeFixture.changed(outer).keySet());
-                var rowChange = requireNonNull(ChangeFixture.changed(outer).get(1));
+                assertEquals(Set.of(3, 2), ChangeFixture.modifiedSnapshot(outer).keySet());
+                assertNull(ChangeFixture.modifiedSnapshot(outer).get(2), "removed 行以 null tombstone 表示");
+                assertEquals(Set.of(1), ChangeFixture.changedSnapshot(outer).keySet());
+                var rowChange = requireNonNull(ChangeFixture.changedSnapshot(outer).get(1));
                 var inner = (Map2Change<Integer, Bean1>)requireNonNull(rowChange.getVariableChange(1));
-                assertEquals(Set.of(13, 12), ChangeFixture.modified(inner).keySet());
-                assertNull(ChangeFixture.modified(inner).get(12));
-                assertEquals(Set.of(11), ChangeFixture.changed(inner).keySet());
+                assertEquals(Set.of(13, 12), ChangeFixture.modifiedSnapshot(inner).keySet());
+                assertNull(ChangeFixture.modifiedSnapshot(inner).get(12));
+                assertEquals(Set.of(11), ChangeFixture.changedSnapshot(inner).keySet());
                 var target = requireNonNull(beanFollower.get());
                 var oldRow = target.getGTable().getPMap2().get(1);
                 var oldCell = requireNonNull(target.getGTable().get(1, 11));

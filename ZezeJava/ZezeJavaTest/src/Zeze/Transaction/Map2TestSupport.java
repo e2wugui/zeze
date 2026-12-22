@@ -8,10 +8,6 @@ import java.util.Set;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.Map2Change;
-import Zeze.Transaction.Collections.SortedMap2Change;
-import Zeze.Transaction.Collections.PMap2;
-import Zeze.Transaction.Collections.PSortedMap2;
 import Zeze.Transaction.Logs.LogInt;
 import Zeze.Transaction.Logs.LogLong;
 import demo.Module1.tflush;
@@ -73,14 +69,6 @@ public final class Map2TestSupport {
 		var record = java.util.Objects.requireNonNull(info.record());
 		listeners.put(record.getTable(), Set.of());
 		return new Changes(listeners, savepoint);
-	}
-
-	public static <K, V extends Bean> Map2Change<K, V> wireChange(PMap2<K, V> map) {
-		return new Map2Change<>(map.variableId(), null, map.getMeta(), new java.util.HashMap<>());
-	}
-
-	public static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> wireChange(PSortedMap2<K, V> map) {
-		return new SortedMap2Change<>(map.variableId(), null, map.comparator(), map.getMeta(), new java.util.TreeMap<>(map.comparator()));
 	}
 
 	static Application newApp(String name) throws Exception {

@@ -61,22 +61,22 @@ public class TestMap2ChangeLifecycle {
 					var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
 					var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
 					if (phase.get() == 1) {
-						assertEquals(Set.of(2L, 3L), ChangeFixture.modified(map).keySet());
-						assertEquals(Set.of(2, 3), ChangeFixture.modified(sorted).keySet());
-						assertTrue(ChangeFixture.changed(map).isEmpty());
-						assertTrue(ChangeFixture.changed(sorted).isEmpty());
+						assertEquals(Set.of(2L, 3L), ChangeFixture.modifiedSnapshot(map).keySet());
+						assertEquals(Set.of(2, 3), ChangeFixture.modifiedSnapshot(sorted).keySet());
+						assertTrue(ChangeFixture.changedSnapshot(map).isEmpty());
+						assertTrue(ChangeFixture.changedSnapshot(sorted).isEmpty());
 					} else if (phase.get() == 2) {
-						assertTrue(ChangeFixture.modified(map).isEmpty());
-						assertTrue(ChangeFixture.modified(sorted).isEmpty());
-						assertEquals(Set.of(1L), ChangeFixture.changed(map).keySet());
-						assertEquals(Set.of(1), ChangeFixture.changed(sorted).keySet());
+						assertTrue(ChangeFixture.modifiedSnapshot(map).isEmpty());
+						assertTrue(ChangeFixture.modifiedSnapshot(sorted).isEmpty());
+						assertEquals(Set.of(1L), ChangeFixture.changedSnapshot(map).keySet());
+						assertEquals(Set.of(1), ChangeFixture.changedSnapshot(sorted).keySet());
 					} else {
-						assertEquals(Set.of(1L, 5L, 2L), ChangeFixture.modified(map).keySet());
-						assertEquals(Set.of(1, 5, 2), ChangeFixture.modified(sorted).keySet());
-						assertNull(ChangeFixture.modified(map).get(2L), "removed 键以 null tombstone 表示");
-						assertNull(ChangeFixture.modified(sorted).get(2));
-						assertTrue(ChangeFixture.changed(map).isEmpty(), "modified覆盖的键和陈旧值不得再产生字段增量");
-						assertTrue(ChangeFixture.changed(sorted).isEmpty());
+						assertEquals(Set.of(1L, 5L, 2L), ChangeFixture.modifiedSnapshot(map).keySet());
+						assertEquals(Set.of(1, 5, 2), ChangeFixture.modifiedSnapshot(sorted).keySet());
+						assertNull(ChangeFixture.modifiedSnapshot(map).get(2L), "removed 键以 null tombstone 表示");
+						assertNull(ChangeFixture.modifiedSnapshot(sorted).get(2));
+						assertTrue(ChangeFixture.changedSnapshot(map).isEmpty(), "modified覆盖的键和陈旧值不得再产生字段增量");
+						assertTrue(ChangeFixture.changedSnapshot(sorted).isEmpty());
 					}
 					Map2TestSupport.apply(mapFollower, map);
 					Map2TestSupport.apply(sortedFollower, sorted);
@@ -273,10 +273,10 @@ public class TestMap2ChangeLifecycle {
 					var root = (BValue)requireNonNull(record.getValue(), "even filtered stale edits must retain the source record");
 					var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
 					var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
-					assertTrue(ChangeFixture.modified(map).isEmpty());
-					assertTrue(ChangeFixture.changed(map).isEmpty());
-					assertTrue(ChangeFixture.modified(sorted).isEmpty());
-					assertTrue(ChangeFixture.changed(sorted).isEmpty());
+					assertTrue(ChangeFixture.modifiedSnapshot(map).isEmpty());
+					assertTrue(ChangeFixture.changedSnapshot(map).isEmpty());
+					assertTrue(ChangeFixture.modifiedSnapshot(sorted).isEmpty());
+					assertTrue(ChangeFixture.changedSnapshot(sorted).isEmpty());
 					assertEquals(9, requireNonNull(root.getMap41().get(1L)).getInt_1());
 					assertEquals(9, requireNonNull(root.getSortedmap2().get(1)).getInt_1());
 					var projected = new AtomicInteger();

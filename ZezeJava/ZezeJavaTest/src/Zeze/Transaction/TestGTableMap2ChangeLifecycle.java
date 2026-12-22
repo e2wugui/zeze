@@ -43,13 +43,13 @@ public class TestGTableMap2ChangeLifecycle {
 		var changes = Map2TestSupport.changes(outer, new Savepoint());
 		changes.collect(sourceValue, Map2TestSupport.intLog(2, 7));
 		var outerLog = (Map2Change<Long, BeanMap2<String, BItem, BItemReadOnly>>)changes.getOrCreateChange(outer);
-		var rowLog = requireNonNull(ChangeFixture.changed(outerLog).get(1L));
+		var rowLog = requireNonNull(ChangeFixture.changedSnapshot(outerLog).get(1L));
 		var innerLog = (Map2Change<String, BItem>)requireNonNull(rowLog.getVariableChange(1));
 		assertSame(outerLog, changes.getOrCreateChange(outer));
 		assertSame(innerLog, changes.getOrCreateChange(requireNonNull(outer.get(1L)).getPMap2()));
-		assertEquals(1, ChangeFixture.changed(innerLog).size());
-		assertTrue(ChangeFixture.modified(outerLog).isEmpty());
-		assertTrue(ChangeFixture.modified(innerLog).isEmpty());
+		assertEquals(1, ChangeFixture.changedSnapshot(innerLog).size());
+		assertTrue(ChangeFixture.modifiedSnapshot(outerLog).isEmpty());
+		assertTrue(ChangeFixture.modifiedSnapshot(innerLog).isEmpty());
 		var encoded = encode(outerLog);
 		assertArrayEquals(encoded, encode(outerLog));
 
@@ -84,8 +84,8 @@ public class TestGTableMap2ChangeLifecycle {
 		var changes = Map2TestSupport.changes(outer, finalSavepoint);
 		changes.collect(innerLog);
 		var outerLog = (Map2Change<Long, BeanMap1<String, Integer>>)changes.getOrCreateChange(outer);
-		assertEquals(1, ChangeFixture.changed(outerLog).size());
-		assertTrue(ChangeFixture.modified(outerLog).isEmpty());
+		assertEquals(1, ChangeFixture.changedSnapshot(outerLog).size());
+		assertTrue(ChangeFixture.modifiedSnapshot(outerLog).isEmpty());
 		var input = ByteBuffer.Wrap(encode(outerLog));
 		var follower = new GTable1<Long, String, Integer>(factory);
 		follower.put(1L, "column", 5);

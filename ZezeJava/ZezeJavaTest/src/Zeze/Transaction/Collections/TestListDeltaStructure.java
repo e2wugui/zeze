@@ -9,7 +9,6 @@ import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.ChangeTestSupport;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Map2TestSupport;
-import Zeze.Util.OutInt;
 import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -216,7 +215,7 @@ public class TestListDeltaStructure {
 		var original = java.util.List.copyOf(logOps);
 		var edit = new BeanChange(0, null);
 		ChangeTestSupport.addField(edit, Map2TestSupport.intLog(1, 7));
-		log.changedForWrite().put(edit, new OutInt(2));
+		ChangeFixture.writableEdits(log).put(edit, 2);
 
 		var expected = ByteBuffer.Allocate();
 		expected.Append(new byte[]{0x24, 0x16, 0x10, 0, 0x44, 0x26}); // ADD(0, [first, second])

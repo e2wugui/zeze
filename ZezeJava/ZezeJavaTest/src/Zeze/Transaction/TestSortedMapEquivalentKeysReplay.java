@@ -115,7 +115,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		leader.put(new BigDecimal("1.0"), bean);
 		var log = Map2DeltaTestSupport.sorted(leader,
 			delta -> assertEquals(bean, delta.remove(new BigDecimal("1.00"))));
-		assertTrue(ChangeFixture.modified(log).containsKey(new BigDecimal("1.000")), "tombstone 键等价（比较器折叠）必须命中");
+		assertTrue(ChangeFixture.modifiedSnapshot(log).containsKey(new BigDecimal("1.000")), "tombstone 键等价（比较器折叠）必须命中");
 
 		var input = encode(log);
 		var follower = new PSortedMap2<BigDecimal, Bean1>(BigDecimal.class, Bean1.class);
@@ -154,8 +154,8 @@ public class TestSortedMapEquivalentKeysReplay {
 		ChangeTestSupport.addField(change, field);
 		@SuppressWarnings("unchecked")
 		var log = (SortedMap2Change<K, BValue>)Map2TestSupport.collect(leader, change);
-		assertEquals(1, ChangeFixture.changed(log).size());
-		assertSame(change, ChangeFixture.changed(log).get(equivalentKey),
+		assertEquals(1, ChangeFixture.changedSnapshot(log).size());
+		assertSame(change, ChangeFixture.changedSnapshot(log).get(equivalentKey),
 			"原位修改索引须使用底层映射的键等价关系");
 
 		var followerValue = follower.get(equivalentKey);
@@ -165,7 +165,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		assertSame(followerValue, follower.get(equivalentKey), "回放须原位编辑已有 Bean");
 		assertEquals(value.getLong2(), requireNonNull(followerValue).getLong2());
 		assertEquals(1, follower.size());
-		assertTrue(ChangeFixture.modified(log).isEmpty(), "原位编辑的编码不得改变为完整替换");
+		assertTrue(ChangeFixture.modifiedSnapshot(log).isEmpty(), "原位编辑的编码不得改变为完整替换");
 	}
 
 	@Test

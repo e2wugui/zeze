@@ -57,12 +57,12 @@ public class TestMap2ListenerApply {
                 }
                 var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
                 var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
-                assertEquals(Set.of(1L), ChangeFixture.changed(map).keySet());
-                assertEquals(Set.of(3L, 2L), ChangeFixture.modified(map).keySet());
-                assertNull(ChangeFixture.modified(map).get(2L), "removed 键以 null tombstone 表示");
-                assertEquals(Set.of(1), ChangeFixture.changed(sorted).keySet());
-                assertEquals(Set.of(3, 2), ChangeFixture.modified(sorted).keySet());
-                assertNull(ChangeFixture.modified(sorted).get(2));
+                assertEquals(Set.of(1L), ChangeFixture.changedSnapshot(map).keySet());
+                assertEquals(Set.of(3L, 2L), ChangeFixture.modifiedSnapshot(map).keySet());
+                assertNull(ChangeFixture.modifiedSnapshot(map).get(2L), "removed 键以 null tombstone 表示");
+                assertEquals(Set.of(1), ChangeFixture.changedSnapshot(sorted).keySet());
+                assertEquals(Set.of(3, 2), ChangeFixture.modifiedSnapshot(sorted).keySet());
+                assertNull(ChangeFixture.modifiedSnapshot(sorted).get(2));
                 var upserts = new HashMap<Long, Integer>();
                 map.forEachModified((k, v) -> upserts.put(k, v.getInt_1()), upserts::remove);
                 map.forEachChanged((k, v, child) -> upserts.put(k, v.getInt_1()));
@@ -74,8 +74,8 @@ public class TestMap2ListenerApply {
 
                 // The unconverted List2 family is nested beneath a converted Map2 consumption node.
                 var recursive = (Map2Change<Long, BValue>)requireNonNull(record.getVariableChange(tflush.VAR_map42Recursive));
-                assertTrue(ChangeFixture.modified(recursive).isEmpty());
-                BeanChange nestedLog = requireNonNull(ChangeFixture.changed(recursive).get(42L));
+                assertTrue(ChangeFixture.modifiedSnapshot(recursive).isEmpty());
+                BeanChange nestedLog = requireNonNull(ChangeFixture.changedSnapshot(recursive).get(42L));
                 assertTrue(requireNonNull(nestedLog.getVariableChange(9)) instanceof List2Change<?>);
                 var reencodedRecord = ByteBuffer.Allocate();
                 record.encode(reencodedRecord);

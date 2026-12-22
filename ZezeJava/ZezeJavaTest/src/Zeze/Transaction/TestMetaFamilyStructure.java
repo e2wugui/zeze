@@ -54,7 +54,8 @@ public class TestMetaFamilyStructure {
 	}
 
 	private static void assertChangeMeta(Class<?> changeType, Class<?> metaType) {
-		var constructors = changeType.getConstructors();
+		Assertions.assertEquals(0, changeType.getConstructors().length, changeType::getName);
+		var constructors = changeType.getDeclaredConstructors();
 		Assertions.assertTrue(constructors.length > 0, changeType::getName);
 		for (var ctor : constructors)
 			Assertions.assertTrue(Arrays.asList(ctor.getParameterTypes()).contains(metaType), ctor::toString);
@@ -74,7 +75,7 @@ public class TestMetaFamilyStructure {
 	}
 
 	@Test
-	public void testChangeConstructorsTakeTheirOwnMeta() {
+	public void testChangeConstructorsAreInternalAndTakeTheirOwnMeta() {
 		assertChangeMeta(List1Change.class, List1Meta.class);
 		assertChangeMeta(List2Change.class, List2Meta.class);
 		assertChangeMeta(Set1Change.class, Set1Meta.class);

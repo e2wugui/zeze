@@ -72,10 +72,10 @@ public class TestStaleBeanChangedFilter {
 		@SuppressWarnings("unchecked")
 		var log = (Map2Change<String, BValue>)Map2TestSupport.collect(map, newBeanChange(stale, 9));
 
-		assertTrue(ChangeFixture.changed(log).isEmpty(), "陈旧引用的changed必须被身份校验过滤");
+		assertTrue(ChangeFixture.changedSnapshot(log).isEmpty(), "陈旧引用的changed必须被身份校验过滤");
 		@SuppressWarnings("unchecked")
 		var live = (Map2Change<String, BValue>)Map2TestSupport.collect(map, newBeanChange(current, 7));
-		assertTrue(ChangeFixture.changed(live).containsKey("k"), "当前值的changed不得误杀");
+		assertTrue(ChangeFixture.changedSnapshot(live).containsKey("k"), "当前值的changed不得误杀");
 		assertFollower(new PMap2<>(String.class, BValue.class), log, live);
 	}
 
@@ -89,10 +89,10 @@ public class TestStaleBeanChangedFilter {
 		@SuppressWarnings("unchecked")
 		var log = (SortedMap2Change<String, BValue>)Map2TestSupport.collect(map, newBeanChange(stale, 9));
 
-		assertTrue(ChangeFixture.changed(log).isEmpty(), "陈旧引用的changed必须被身份校验过滤");
+		assertTrue(ChangeFixture.changedSnapshot(log).isEmpty(), "陈旧引用的changed必须被身份校验过滤");
 		@SuppressWarnings("unchecked")
 		var live = (SortedMap2Change<String, BValue>)Map2TestSupport.collect(map, newBeanChange(current, 7));
-		assertTrue(ChangeFixture.changed(live).containsKey("k"), "当前值的changed不得误杀");
+		assertTrue(ChangeFixture.changedSnapshot(live).containsKey("k"), "当前值的changed不得误杀");
 		assertFollower(new PSortedMap2<>(String.class, BValue.class), log, live);
 	}
 

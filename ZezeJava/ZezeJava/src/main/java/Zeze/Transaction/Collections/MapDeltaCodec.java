@@ -3,6 +3,7 @@ package Zeze.Transaction.Collections;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -20,6 +21,18 @@ final class MapDeltaCodec {
 	private static final int CHANGED = 3; // 仅 Map2 和 SortedMap2
 
 	private MapDeltaCodec() {
+	}
+
+	static <K, V> void forEachModified(@Nullable Map<K, @Nullable V> modified,
+			BiConsumer<? super K, ? super V> upsert, Consumer<? super K> remove) {
+		if (modified != null) {
+			modified.forEach((key, value) -> {
+				if (value != null)
+					upsert.accept(key, value);
+				else
+					remove.accept(key);
+			});
+		}
 	}
 
 	static <K, V> void encodeValues(ByteBuffer bb, Meta2<K, V> meta, CodecFuncs<V> codec,

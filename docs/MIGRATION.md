@@ -202,6 +202,7 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 - 自定义事务日志实现 `TransactionLog`。监听器读取 `Change`，仅在同步回调中只读使用借用对象。
 - `Changes.Record.getVariableLog` 和 `getLogBean` 改为 `getVariableChange` 和 `getBeanChange`。候选根索引只在收集期间使用，删除 `getLogBeans` / `getBeanChanges`。节点工厂改为 `createChange` 和 `getOrCreateChange`。
 - `LogBean` 改为 `Zeze.Transaction.BeanChange`，从 Collections 包迁出。`getThis()` 改为 `getSource()`，返回借用的源 Bean，可能为 `null`。用 `getVariableChange(id)`、`getVariableCount()` 和 `forEachVariable(action)` 查询直接字段。
+- List、Map、SortedMap 和 Set 的集合变更类构造函数改为包级可见。原先直接传入可变容器构造变更的外部代码需要迁移并重新编译。业务代码从监听器读取实际变更，框架通过集合的 `createChange` 构造变更，仓库内跨包测试通过 `ChangeFixture` 构造特殊载荷。
 - List、Map、SortedMap、Set 采用 Change 后缀。List 用 `getOperationCount()` 和 `getOperation(i)` 读取原始操作。List2 用 `forEachChanged((child, index) -> ...)` 读取原位编辑。
 - Map 和 SortedMap 用 `forEachModified(put, remove)` 读取结构变更，Set 用 `forEachModified(add, remove)`。Map2 和 SortedMap2 另用 `forEachChanged((key, value, child) -> ...)` 读取原位编辑的键、最终值和子变更。两个入口的键互斥，需要同步所有最终值时分别遍历两者。
 - 删除 `Zeze.Transaction.Log`、`getTypeName()` 和通用值转换。用 `if (record.getVariableChange(id) instanceof LogInt field)` 判断后读取 `field.value`。字符串用 `LogString.stringValue()`，JSON 访问器用 `getValue()` 获取暂存对象。跨类型读取交给接收端 `IByteBuffer` 和 `applyDelta`。

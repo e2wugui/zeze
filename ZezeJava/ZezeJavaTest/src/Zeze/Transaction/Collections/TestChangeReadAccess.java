@@ -34,6 +34,17 @@ public class TestChangeReadAccess {
 	}
 
 	@Test
+	public void sortedSnapshotPreservesKeyEquivalenceAndIsIndependent() {
+		var values = new java.util.TreeMap<String, Integer>(String.CASE_INSENSITIVE_ORDER);
+		values.put("Key", 1);
+		var change = new SortedMap1Change<>(1, null, SortedMap1Meta.get(String.class, Integer.class), values);
+		var snapshot = ChangeFixture.modifiedSnapshot(change);
+		assertEquals(1, snapshot.get("KEY"));
+		snapshot.clear();
+		assertEquals(1, values.size());
+	}
+
+	@Test
 	public void emptyReadsLeaveEncodingUnchanged() {
 		var root = new BeanChange(0, null);
 		var list = new List2Change<>(1, null, List2Meta.get(EmptyBean.class), null, null);

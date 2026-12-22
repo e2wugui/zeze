@@ -38,8 +38,8 @@ public class TestPMap2CopyMapKeyReplay {
 		var log = (Map2Change<String, BValue>)Map2TestSupport.collect(copy, change);
 		var encoded = ByteBuffer.Allocate();
 		log.encode(encoded);
-		assertEquals(1, ChangeFixture.changed(log).size(), "copy后changed不可因缺失mapKey而被过滤");
-		assertSame(change, ChangeFixture.changed(log).get("original-key"));
+		assertEquals(1, ChangeFixture.changedSnapshot(log).size(), "copy后changed不可因缺失mapKey而被过滤");
+		assertSame(change, ChangeFixture.changedSnapshot(log).get("original-key"));
 
 		var follower = source.copy();
 		var followerValue = follower.get("original-key");

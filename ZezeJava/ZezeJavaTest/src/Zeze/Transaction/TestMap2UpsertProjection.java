@@ -83,8 +83,8 @@ public class TestMap2UpsertProjection {
 		assertEquals(Set.of(1, 2), values.keySet());
 		assertSame(changed, values.get(1));
 		assertSame(replacement, values.get(2));
-		assertTrue(ChangeFixture.modified(payload).containsKey(3));
-		assertNull(ChangeFixture.modified(payload).get(3), "removed 键以 null tombstone 表示");
+		assertTrue(ChangeFixture.modifiedSnapshot(payload).containsKey(3));
+		assertNull(ChangeFixture.modifiedSnapshot(payload).get(3), "removed 键以 null tombstone 表示");
 		assertArrayEquals(before, encode(payload));
 	}
 
@@ -104,8 +104,8 @@ public class TestMap2UpsertProjection {
 		assertSame(changedValue, values.get(1));
 		assertSame(replacement, values.get(10));
 		assertArrayEquals(before, encode(payload));
-		assertEquals(1, ChangeFixture.modified(payload).size());
-		assertEquals(1, ChangeFixture.changed(payload).size());
+		assertEquals(1, ChangeFixture.modifiedSnapshot(payload).size());
+		assertEquals(1, ChangeFixture.changedSnapshot(payload).size());
 	}
 
 	@Test
@@ -145,10 +145,10 @@ public class TestMap2UpsertProjection {
 		assertEquals(1, calls.get());
 		assertEquals(Map.of(1, 1L, 2, 2L, 3, 3L, 4, 4L, 5, 5L), values);
 		// 投影不保证联合顺序；各底层容器仍保留源比较器（modified 为 TreeMap：整体键序即比较器序）。
-		assertEquals(List.of(6, 5, 3, 1), new ArrayList<>(ChangeFixture.modified(payload).keySet()));
-		assertEquals(List.of(4, 2), new ArrayList<>(ChangeFixture.changed(payload).keySet()));
-		assertTrue(ChangeFixture.modified(payload).containsKey(6));
-		assertNull(ChangeFixture.modified(payload).get(6));
+		assertEquals(List.of(6, 5, 3, 1), new ArrayList<>(ChangeFixture.modifiedSnapshot(payload).keySet()));
+		assertEquals(List.of(4, 2), new ArrayList<>(ChangeFixture.changedSnapshot(payload).keySet()));
+		assertTrue(ChangeFixture.modifiedSnapshot(payload).containsKey(6));
+		assertNull(ChangeFixture.modifiedSnapshot(payload).get(6));
 		assertArrayEquals(before, encode(payload));
 	}
 
@@ -179,8 +179,8 @@ public class TestMap2UpsertProjection {
 		assertEquals(2, values.size());
 		assertSame(replacement, values.get("ALPHA"));
 		assertSame(changed, values.get("BRAVO"));
-		assertTrue(ChangeFixture.modified(payload).containsKey("CHARLIE"), "tombstone 键等价（比较器折叠）必须命中");
-		assertEquals(1, ChangeFixture.changed(payload).size());
+		assertTrue(ChangeFixture.modifiedSnapshot(payload).containsKey("CHARLIE"), "tombstone 键等价（比较器折叠）必须命中");
+		assertEquals(1, ChangeFixture.changedSnapshot(payload).size());
 		assertArrayEquals(before, encode(payload));
 	}
 
@@ -191,7 +191,7 @@ public class TestMap2UpsertProjection {
 
 		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, new BeanChange(0, null)));
 		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, fieldChange(bean(7))));
-		assertTrue(ChangeFixture.changed(payload).isEmpty());
+		assertTrue(ChangeFixture.changedSnapshot(payload).isEmpty());
 	}
 
 	@Test
@@ -239,7 +239,7 @@ public class TestMap2UpsertProjection {
 		var source = new PMap2<Integer, BValue>(Integer.class, BValue.class);
 		var item = bean(7);
 		source.put(1, item);
-		var payload = Map2TestSupport.wireChange(source);
+		var payload = ChangeFixture.wireChange(source);
 		var edit = fieldChange(item);
 		assertTrue(ChangeTestSupport.attach(payload, source, edit));
 		source.put(1, bean(9));
@@ -257,7 +257,7 @@ public class TestMap2UpsertProjection {
 		var source = new PSortedMap2<Integer, BValue>(Integer.class, BValue.class);
 		var item = bean(7);
 		source.put(1, item);
-		var payload = Map2TestSupport.wireChange(source);
+		var payload = ChangeFixture.wireChange(source);
 		var edit = fieldChange(item);
 		assertTrue(ChangeTestSupport.attach(payload, source, edit));
 		source.remove(1);

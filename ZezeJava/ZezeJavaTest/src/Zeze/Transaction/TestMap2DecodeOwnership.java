@@ -64,13 +64,13 @@ public class TestMap2DecodeOwnership {
 			delta.remove("deleted");
 			delta.put("replacement", replacement);
 		});
-		var borrowedModified = ChangeFixture.modified(payload);
+		var borrowedModified = ChangeFixture.borrowedModified(payload);
 		var bytes = encode(payload);
 
 		assertReplay(bytes, () -> new PMap2<>(String.class, BValue.class));
 
 		assertSame(map, payload.getSource());
-		assertSame(borrowedModified, ChangeFixture.modified(payload));
+		assertSame(borrowedModified, ChangeFixture.borrowedModified(payload));
 		assertEquals(Set.of("replacement", "deleted"), borrowedModified.keySet());
 		assertSame(replacement, borrowedModified.get("replacement"));
 		assertNull(borrowedModified.get("deleted"));
@@ -86,13 +86,13 @@ public class TestMap2DecodeOwnership {
 			delta.remove("deleted");
 			delta.put("replacement", replacement);
 		});
-		var borrowedModified = ChangeFixture.modified(payload);
+		var borrowedModified = ChangeFixture.borrowedModified(payload);
 		var bytes = encode(payload);
 
 		assertReplay(bytes, () -> new PSortedMap2<>(String.class, BValue.class));
 
 		assertSame(map, payload.getSource());
-		assertSame(borrowedModified, ChangeFixture.modified(payload));
+		assertSame(borrowedModified, ChangeFixture.borrowedModified(payload));
 		assertEquals(Set.of("replacement", "deleted"), borrowedModified.keySet());
 		assertSame(replacement, borrowedModified.get("replacement"));
 		assertNull(borrowedModified.get("deleted"));

@@ -13,19 +13,18 @@ import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.Change;
 import Zeze.Util.IdentityHashSet;
-import Zeze.Util.OutInt;
 import org.jspecify.annotations.Nullable;
 
 /** PList2 的变更日志：记录 ListOp 序列与 changed（元素 Bean 的原位修改日志及最终下标）。 */
 public final class List2Change<V extends Bean> extends BeanChange {
 	private final List2Meta<V> meta;
 	private final @Nullable ArrayList<ListOp<V>> operations;
-	private @Nullable HashMap<BeanChange, OutInt> changed;
+	private @Nullable HashMap<BeanChange, Integer> changed;
 	private @Nullable IdentityHashSet<V> addSet;
 	private @Nullable IdentityHashMap<Bean, Integer> indices;
 
-	public List2Change(int varId, @Nullable Bean source, List2Meta<V> meta,
-					@Nullable ArrayList<ListOp<V>> operations, @Nullable IdentityHashSet<V> added) {
+	List2Change(int varId, @Nullable Bean source, List2Meta<V> meta,
+				@Nullable ArrayList<ListOp<V>> operations, @Nullable IdentityHashSet<V> added) {
 		super(varId, source);
 		this.meta = meta;
 		this.operations = operations;
@@ -47,18 +46,18 @@ public final class List2Change<V extends Bean> extends BeanChange {
 	/** 按子变更和最终下标遍历原位编辑，顺序未定义。 */
 	public void forEachChanged(ObjIntConsumer<? super BeanChange> action) {
 		if (changed != null)
-			changed.forEach((child, index) -> action.accept(child, index.value));
+			changed.forEach((child, index) -> action.accept(child, index));
 	}
 
 	private List<ListOp<V>> operationsForRead() {
 		return operations != null ? operations : Collections.emptyList();
 	}
 
-	private Map<BeanChange, OutInt> changesForRead() {
+	private Map<BeanChange, Integer> changesForRead() {
 		return changed != null ? changed : Collections.emptyMap();
 	}
 
-	HashMap<BeanChange, OutInt> changedForWrite() {
+	HashMap<BeanChange, Integer> changedForWrite() {
 		var edits = changed;
 		return edits != null ? edits : (changed = new HashMap<>());
 	}
@@ -81,7 +80,7 @@ public final class List2Change<V extends Bean> extends BeanChange {
 		}
 		var index = indices.get(item);
 		if (index == null) return true;
-		changedForWrite().put(child, new OutInt(index));
+		changedForWrite().put(child, index);
 		return true;
 	}
 

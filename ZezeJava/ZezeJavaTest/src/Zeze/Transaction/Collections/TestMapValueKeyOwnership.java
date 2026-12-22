@@ -60,7 +60,7 @@ public class TestMapValueKeyOwnership {
         var log = (Map2ChangeBase<?, ?, ?>)map.createChange(null);
         var child = new BeanChange(0, value);
         log.addChild(map, child);
-        var changed = ChangeFixture.changedSnapshot(log);
+        var changed = ChangeFixture.copyChanged(log);
         assertEquals(Set.of(1), changed.keySet());
         assertSame(child, changed.get(1));
     }

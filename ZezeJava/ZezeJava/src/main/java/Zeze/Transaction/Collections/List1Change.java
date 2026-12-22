@@ -14,7 +14,7 @@ public final class List1Change<V> extends BeanChange {
 	private final List1Meta<V> meta;
 	private final List<ListOp<V>> operations;
 
-	public List1Change(int varId, @Nullable Bean source, List1Meta<V> meta, @Nullable ArrayList<ListOp<V>> operations) {
+	List1Change(int varId, @Nullable Bean source, List1Meta<V> meta, @Nullable ArrayList<ListOp<V>> operations) {
 		super(varId, source);
 		this.meta = meta;
 		this.operations = operations != null ? operations : Collections.emptyList();

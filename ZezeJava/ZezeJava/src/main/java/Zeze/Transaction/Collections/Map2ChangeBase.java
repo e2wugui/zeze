@@ -36,14 +36,7 @@ abstract class Map2ChangeBase<K, V extends Bean, M extends BeanValueMapMeta<K, V
 
 	/** 一次遍历结构变更。新增或完整替换调用 upsert，删除调用 remove。 */
 	public final void forEachModified(BiConsumer<? super K, ? super V> upsert, Consumer<? super K> remove) {
-		if (modified != null) {
-			modified.forEach((key, value) -> {
-				if (value != null)
-					upsert.accept(key, value);
-				else
-					remove.accept(key);
-			});
-		}
+		MapDeltaCodec.forEachModified(modified, upsert, remove);
 	}
 
 	/** 仅遍历原位编辑，依次提供键、借用的最终值和子变更。回调抛出异常时立即停止并原样传递。 */

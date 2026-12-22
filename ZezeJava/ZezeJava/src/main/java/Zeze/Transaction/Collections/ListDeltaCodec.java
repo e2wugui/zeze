@@ -10,7 +10,6 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper.CodecFuncs;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanChange;
-import Zeze.Util.OutInt;
 import org.pcollections.PVector;
 
 /** List1 和 List2 共用的增量协议。仅编码时合并连续操作，监听器仍可读取原操作序列。 */
@@ -35,13 +34,13 @@ final class ListDeltaCodec {
 		bb.WriteByte(0);
 	}
 
-	static <V extends Bean> void encodeBeans(ByteBuffer bb, List<ListOp<V>> ops, int type, Map<BeanChange, OutInt> edits) {
+	static <V extends Bean> void encodeBeans(ByteBuffer bb, List<ListOp<V>> ops, int type, Map<BeanChange, Integer> edits) {
 		int last = encodeOperations(bb, ops, type, (out, value) -> value.encode(out));
 		if (!edits.isEmpty()) {
 			bb.WriteTag(last, CHANGED, IByteBuffer.MAP);
 			bb.WriteMapType(edits.size(), IByteBuffer.INTEGER, IByteBuffer.BEAN);
 			for (var e : edits.entrySet()) {
-				bb.WriteInt(e.getValue().value);
+				bb.WriteInt(e.getValue());
 				e.getKey().encode(bb);
 			}
 		}

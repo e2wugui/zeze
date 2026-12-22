@@ -13,7 +13,7 @@ public final class Set1Change<V> extends BeanChange {
 	private final Set1Meta<V> meta;
 	private final @Nullable HashMap<V, @Nullable Object> modified;
 
-	public Set1Change(int varId, @Nullable Bean source, Set1Meta<V> meta, @Nullable HashMap<V, @Nullable Object> modified) {
+	Set1Change(int varId, @Nullable Bean source, Set1Meta<V> meta, @Nullable HashMap<V, @Nullable Object> modified) {
 		super(varId, source);
 		this.meta = meta;
 		this.modified = modified;

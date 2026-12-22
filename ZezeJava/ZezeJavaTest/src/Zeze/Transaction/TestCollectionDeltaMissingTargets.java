@@ -13,7 +13,6 @@ import Zeze.Builtin.Provider.BLoad;
 import Zeze.Transaction.Collections.List2Change;
 import Zeze.Transaction.Collections.PList2;
 import Zeze.Transaction.Collections.PMap2;
-import Zeze.Util.OutInt;
 import demo.Module1.BValue;
 
 @Fast
@@ -33,7 +32,7 @@ public class TestCollectionDeltaMissingTargets {
 		// 回放时若编辑下标越界，应抛出异常并保持列表原状。
 		@SuppressWarnings("unchecked")
 		var oobChange = (List2Change<BLoad>)plist.createChange(null);
-		ChangeFixture.edits(oobChange).put(new BeanChange(0, null), new OutInt(plist.size())); // ==size，越上界
+		ChangeFixture.writableEdits(oobChange).put(new BeanChange(0, null), plist.size()); // ==size，越上界
 		var oob = Map2TestSupport.encode(oobChange);
 		assertThrows(IndexOutOfBoundsException.class, () -> plist.applyDelta(oob));
 		assertEquals(2, plist.size());
@@ -44,10 +43,8 @@ public class TestCollectionDeltaMissingTargets {
 
 		// 同一条增量内operations先于changed应用，changed抛出时整个应用中止：tmp不提交回list
 		//（列表不变），不存在"越界changed只跳过自己、operations仍生效"的部分应用。
-		@SuppressWarnings("unchecked")
-		var mixedChange = new List2Change<>(0, plist, Zeze.Transaction.Collections.List2Meta.get(BLoad.class),
-				new java.util.ArrayList<>(Zeze.Transaction.Collections.List2TestSupport.<BLoad>clearOperation()), null);
-		ChangeFixture.edits(mixedChange).put(new BeanChange(0, null), new OutInt(99));
+		var mixedChange = ChangeFixture.clearChange(plist);
+		ChangeFixture.writableEdits(mixedChange).put(new BeanChange(0, null), 99);
 		var mixed = Map2TestSupport.encode(mixedChange);
 		assertThrows(IndexOutOfBoundsException.class, () -> plist.applyDelta(mixed));
 		assertEquals(2, plist.size());

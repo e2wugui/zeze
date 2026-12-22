@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 public final class SortedMap2Change<K extends Comparable<K>, V extends Bean> extends Map2ChangeBase<K, V, SortedMap2Meta<K, V>> {
 	private final @Nullable Comparator<? super K> comparator;
 
-	public SortedMap2Change(int varId, @Nullable Bean self,
+	SortedMap2Change(int varId, @Nullable Bean self,
 			@Nullable Comparator<? super K> comparator, SortedMap2Meta<K, V> meta, @Nullable Map<K, @Nullable V> modified) {
 		super(varId, self, meta, modified);
 		this.comparator = comparator;
