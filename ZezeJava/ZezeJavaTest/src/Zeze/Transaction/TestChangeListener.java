@@ -378,7 +378,7 @@ public class TestChangeListener {
 				var logbean = r.getBeanChange();
 				for (var e : Vars.entrySet()) {
 					//noinspection DataFlowIssue
-					var vlog = logbean.getVariables().get(e.getKey());
+					var vlog = logbean.getVariableChange(e.getKey());
 					if (vlog != null)
 						e.getValue().OnChanged(key, vlog, r);
 				}
@@ -441,12 +441,7 @@ public class TestChangeListener {
 			@SuppressWarnings("unchecked")
 			var noteMap1 = (Map1Change<Long, Long>)note;
 
-			for (var a : noteMap1.getModified().entrySet()) {
-				if (a.getValue() != null)
-					requireNonNull(newValue).put(a.getKey(), a.getValue());
-				else
-					requireNonNull(newValue).remove(a.getKey());
-			}
+			noteMap1.forEachModified(requireNonNull(newValue)::put, requireNonNull(newValue)::remove);
 		}
 
 		@Override
@@ -604,8 +599,9 @@ public class TestChangeListener {
 		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			@SuppressWarnings("unchecked")
 			var noteMap2 = (Map2Change<Long, BValue>)note;
-			noteMap2.forEachUpsert((changedKey, changedValue) -> requireNonNull(newValue).put(changedKey, changedValue));
-			noteMap2.forEachRemoved(r -> requireNonNull(newValue).remove(r));
+			var target = requireNonNull(newValue);
+			noteMap2.forEachModified(target::put, target::remove);
+			noteMap2.forEachChanged((k, value, child) -> target.put(k, value));
 		}
 
 		@Override
@@ -656,12 +652,7 @@ public class TestChangeListener {
 		public final void OnChanged(Object key, Change note, Changes.Record record) {
 			@SuppressWarnings("unchecked")
 			var noteSet = (Set1Change<Integer>)note;
-			for (var a : noteSet.getModified().entrySet()) {
-				if (a.getValue() != null)
-					requireNonNull(newValue).add(a.getKey());
-				else
-					requireNonNull(newValue).remove(a.getKey());
-			}
+			noteSet.forEachModified(requireNonNull(newValue)::add, requireNonNull(newValue)::remove);
 		}
 
 		@Override

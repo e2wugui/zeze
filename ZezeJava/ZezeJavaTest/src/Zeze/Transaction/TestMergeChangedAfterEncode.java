@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,28 +61,34 @@ public class TestMergeChangedAfterEncode {
 				byte[] initialMap;
 				byte[] initialSorted;
 				if (viewFirst) {
-					mapLog.forEachUpsert(mapValues::put);
-					sortedLog.forEachUpsert(sortedValues::put);
+					mapLog.forEachModified(mapValues::put, mapValues::remove);
+					mapLog.forEachChanged((k, v, child) -> mapValues.put(k, v));
+					sortedLog.forEachModified(sortedValues::put, sortedValues::remove);
+					sortedLog.forEachChanged((k, v, child) -> sortedValues.put(k, v));
 					initialMap = encode(mapLog).Copy();
 					initialSorted = encode(sortedLog).Copy();
 				} else {
 					initialMap = encode(mapLog).Copy();
 					initialSorted = encode(sortedLog).Copy();
-					mapLog.forEachUpsert(mapValues::put);
-					sortedLog.forEachUpsert(sortedValues::put);
+					mapLog.forEachModified(mapValues::put, mapValues::remove);
+					mapLog.forEachChanged((k, v, child) -> mapValues.put(k, v));
+					sortedLog.forEachModified(sortedValues::put, sortedValues::remove);
+					sortedLog.forEachChanged((k, v, child) -> sortedValues.put(k, v));
 				}
 				assertEquals(42, requireNonNull(mapValues.get(1L)).getInt_1());
 				assertEquals(42, requireNonNull(sortedValues.get(1)).getInt_1());
 				mapValues.clear();
 				sortedValues.clear();
-				mapLog.forEachUpsert(mapValues::put);
-				sortedLog.forEachUpsert(sortedValues::put);
+				mapLog.forEachModified(mapValues::put, mapValues::remove);
+				mapLog.forEachChanged((k, v, child) -> mapValues.put(k, v));
+				sortedLog.forEachModified(sortedValues::put, sortedValues::remove);
+				sortedLog.forEachChanged((k, v, child) -> sortedValues.put(k, v));
 				assertEquals(42, requireNonNull(mapValues.get(1L)).getInt_1());
 				assertEquals(42, requireNonNull(sortedValues.get(1)).getInt_1());
-				assertTrue(mapLog.getModified().isEmpty(), "view must not materialize edits into the wire modification set");
-				assertTrue(sortedLog.getModified().isEmpty());
-				assertEquals(1, mapLog.getChangedWithKey().size());
-				assertEquals(1, sortedLog.getChangedWithKey().size());
+				assertTrue(ChangeFixture.modified(mapLog).isEmpty(), "view must not materialize edits into the wire modification set");
+				assertTrue(ChangeFixture.modified(sortedLog).isEmpty());
+				assertEquals(1, ChangeFixture.changed(mapLog).size());
+				assertEquals(1, ChangeFixture.changed(sortedLog).size());
 				assertArrayEquals(initialMap, encode(mapLog).Copy());
 				assertArrayEquals(initialSorted, encode(sortedLog).Copy());
 

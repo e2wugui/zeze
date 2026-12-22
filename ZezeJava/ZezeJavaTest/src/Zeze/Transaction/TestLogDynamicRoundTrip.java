@@ -1,7 +1,6 @@
 package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import harness.Fast;
@@ -43,8 +42,8 @@ public class TestLogDynamicRoundTrip {
 		dynamic.initRootInfo(newRootInfo(), parent);
 		var log = new LogDynamic(parent, 14, dynamic);
 		var innerLog = new BeanChange(0, inner);
-		innerLog.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 77));
-		log.addChild(dynamic, innerLog);
+		ChangeTestSupport.addField(innerLog, Map2TestSupport.intLog(1, 77));
+		ChangeTestSupport.attach(log, dynamic, innerLog);
 		// 即使宿主在延迟编码前已换成其他类型，编辑仍应标记原对象的编号。
 		var replacement = new LogDynamic(parent, 14, dynamic);
 		replacement.setValue(new BSimple());

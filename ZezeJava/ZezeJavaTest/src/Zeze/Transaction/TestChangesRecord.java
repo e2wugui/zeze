@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import demo.Module1.BValue;
 import demo.Module1.tflush;
 import harness.Fast;
@@ -33,7 +32,7 @@ public class TestChangesRecord {
 
 	private static BeanChange rootChange(int value) {
 		var root = new BeanChange(0, null);
-		root.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, value));
+		ChangeTestSupport.addField(root, Map2TestSupport.intLog(1, value));
 		return root;
 	}
 
@@ -162,7 +161,7 @@ public class TestChangesRecord {
 				} else {
 					assertEquals(Changes.Record.Edit, record.getState());
 					assertArrayEquals(new byte[]{2, 0x10, 40, 0}, encoded.Copy());
-					assertSame(fresh, requireNonNull(record.getBeanChange()).getThis());
+					assertSame(fresh, requireNonNull(record.getBeanChange()).getSource());
 					var follower = new BValue();
 					follower.setInt_1(30);
 					assertSame(follower, table.applyChange(follower, encoded));

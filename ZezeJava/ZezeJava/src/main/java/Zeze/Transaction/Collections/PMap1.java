@@ -5,6 +5,7 @@ import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;

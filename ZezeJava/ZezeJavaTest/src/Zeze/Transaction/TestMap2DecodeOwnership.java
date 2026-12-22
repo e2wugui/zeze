@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -62,13 +64,13 @@ public class TestMap2DecodeOwnership {
 			delta.remove("deleted");
 			delta.put("replacement", replacement);
 		});
-		var borrowedModified = payload.getModified();
+		var borrowedModified = ChangeFixture.modified(payload);
 		var bytes = encode(payload);
 
 		assertReplay(bytes, () -> new PMap2<>(String.class, BValue.class));
 
-		assertSame(map, payload.getThis());
-		assertSame(borrowedModified, payload.getModified());
+		assertSame(map, payload.getSource());
+		assertSame(borrowedModified, ChangeFixture.modified(payload));
 		assertEquals(Set.of("replacement", "deleted"), borrowedModified.keySet());
 		assertSame(replacement, borrowedModified.get("replacement"));
 		assertNull(borrowedModified.get("deleted"));
@@ -84,13 +86,13 @@ public class TestMap2DecodeOwnership {
 			delta.remove("deleted");
 			delta.put("replacement", replacement);
 		});
-		var borrowedModified = payload.getModified();
+		var borrowedModified = ChangeFixture.modified(payload);
 		var bytes = encode(payload);
 
 		assertReplay(bytes, () -> new PSortedMap2<>(String.class, BValue.class));
 
-		assertSame(map, payload.getThis());
-		assertSame(borrowedModified, payload.getModified());
+		assertSame(map, payload.getSource());
+		assertSame(borrowedModified, ChangeFixture.modified(payload));
 		assertEquals(Set.of("replacement", "deleted"), borrowedModified.keySet());
 		assertSame(replacement, borrowedModified.get("replacement"));
 		assertNull(borrowedModified.get("deleted"));

@@ -3,7 +3,6 @@ package Zeze.Transaction;
 import java.lang.invoke.MethodHandles;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Logs.LogInt;
 import Zeze.Transaction.Logs.LogString;
 import com.alibaba.fastjson2.JSONObject;

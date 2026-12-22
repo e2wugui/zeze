@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -10,7 +12,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.LogOne;
 import Zeze.Transaction.Collections.PList2;
 import Zeze.Transaction.Collections.PMap2;
@@ -90,7 +91,7 @@ public class TestNativeDeltaBoundaries {
 				assertEquals(n, ((MDynBean)requireNonNull(copy.get(key)).getBean()).v);
 			});
 			var replace = Map2TestSupport.wireChange(outer);
-			replace.getModified().put(2, row);
+			ChangeFixture.modified(replace).put(2, row);
 			checkDelta(replace, in -> {
 				var target = new PMap2<>(outer.getMeta());
 				target.applyDelta(in);
@@ -139,8 +140,8 @@ public class TestNativeDeltaBoundaries {
 		var edit = new LogOne<BeanBase>(owner, 1, one, null);
 		checkDelta(edit, in -> new CollOne<>(new BeanBase(), BeanBase::new).applyDelta(in));
 		var child = new BeanChange(0, bean);
-		child.addChild(bean, Map2TestSupport.intLog(1, 12));
-		edit.addChild(one, child);
+		ChangeTestSupport.attach(child, bean, Map2TestSupport.intLog(1, 12));
+		ChangeTestSupport.attach(edit, one, child);
 		checkDelta(edit, in -> {
 			var target = new CollOne<>(new BeanBase(), BeanBase::new);
 			var original = target.getValue();
@@ -162,8 +163,8 @@ public class TestNativeDeltaBoundaries {
 		dynamic.setBean(new demo.Bean1(7));
 		var change = new LogDynamic(owner, 14, dynamic);
 		var editChild = new BeanChange(0, dynamic.getBean());
-		editChild.addChild(dynamic.getBean(), Map2TestSupport.intLog(1, 12));
-		change.addChild(dynamic, editChild);
+		ChangeTestSupport.attach(editChild, dynamic.getBean(), Map2TestSupport.intLog(1, 12));
+		ChangeTestSupport.attach(change, dynamic, editChild);
 		checkDelta(change, in -> {
 			var target = new BValue.DynamicBean_dynamic14();
 			var original = new demo.Bean1(7);

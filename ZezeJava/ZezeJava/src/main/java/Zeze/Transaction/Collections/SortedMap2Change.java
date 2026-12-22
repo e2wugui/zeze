@@ -8,7 +8,7 @@ import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
 /** PSortedMap2 的消费日志：结构变化与最终仍在容器中的值 Bean 原位修改。 */
-public class SortedMap2Change<K extends Comparable<K>, V extends Bean> extends Map2ChangeBase<K, V, SortedMap2Meta<K, V>> {
+public final class SortedMap2Change<K extends Comparable<K>, V extends Bean> extends Map2ChangeBase<K, V, SortedMap2Meta<K, V>> {
 	private final @Nullable Comparator<? super K> comparator;
 
 	public SortedMap2Change(int varId, @Nullable Bean self,
@@ -17,7 +17,7 @@ public class SortedMap2Change<K extends Comparable<K>, V extends Bean> extends M
 		this.comparator = comparator;
 	}
 
-	public final @Nullable Comparator<? super K> comparator() {
+	public @Nullable Comparator<? super K> comparator() {
 		return comparator;
 	}
 

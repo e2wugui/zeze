@@ -7,6 +7,8 @@ import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.BeanChange;
+import Zeze.Transaction.ChangeTestSupport;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Map2TestSupport;
 import Zeze.Transaction.Savepoint;
@@ -19,6 +21,15 @@ import Zeze.Transaction.Savepoint;
  */
 @Fast
 public class TestList2ChangeEncodedIndex {
+	private static int indexOf(List2Change<?> log, BeanChange expected) {
+		var result = new java.util.concurrent.atomic.AtomicInteger(-1);
+		log.forEachChanged((child, index) -> {
+			if (child == expected)
+				result.set(index);
+		});
+		return result.get();
+	}
+
 
 	@SuppressWarnings("DataFlowIssue") // 此encode夹具只使用value/changed，不访问meta。
 	private static List2Change<BValue> newLog(List<BValue> finalList) {
@@ -45,24 +56,24 @@ public class TestList2ChangeEncodedIndex {
 		var c = new BValue();
 		var log = newLog(List.of(a, b, c));
 		var vlogB = new BeanChange(0, b);
-		vlogB.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
-		log.addChild(log.getThis(), vlogB);
+		ChangeTestSupport.addField(vlogB, Map2TestSupport.intLog(1, 17));
+		log.addChild(log.getSource(), vlogB);
 		assertReplay(log, 0, 17, 0);
 
-		Assertions.assertEquals(1, log.getChanged().size());
-		Assertions.assertEquals(1, log.getChanged().get(vlogB).value, "按身份定位到下标1");
+		Assertions.assertEquals(1, log.getChangedCount());
+		Assertions.assertEquals(1, indexOf(log, vlogB), "按身份定位到下标1");
 	}
 
 	@Test
 	public void testRepeatedChildRetainsAllFieldChanges() {
 		var value = new BValue();
 		var log = newLog(List.of(value));
-		var source = log.getThis();
+		var source = log.getSource();
 		Assertions.assertNotNull(source);
 		var child = new BeanChange(0, value);
-		child.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 7));
+		ChangeTestSupport.addField(child, Map2TestSupport.intLog(1, 7));
 		Assertions.assertTrue(log.addChild(source, child));
-		child.getVariablesOrNew().put(2, Map2TestSupport.longLog(2, 11));
+		ChangeTestSupport.addField(child, Map2TestSupport.longLog(2, 11));
 		Assertions.assertFalse(log.addChild(source, child));
 		var encoded = ByteBuffer.Allocate();
 		log.encode(encoded);
@@ -80,11 +91,11 @@ public class TestList2ChangeEncodedIndex {
 		var other = new BValue();
 		var log = newLog(List.of(a, other, a)); // 同一引用出现两次
 		var vlogA = new BeanChange(0, a);
-		vlogA.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
-		log.addChild(log.getThis(), vlogA);
+		ChangeTestSupport.addField(vlogA, Map2TestSupport.intLog(1, 17));
+		log.addChild(log.getSource(), vlogA);
 		assertReplay(log, 17, 0, 0);
 
-		Assertions.assertEquals(0, log.getChanged().get(vlogA).value,
+		Assertions.assertEquals(0, indexOf(log, vlogA),
 			"重复元素取首个出现位置（对齐原线性扫break语义）");
 	}
 
@@ -94,22 +105,22 @@ public class TestList2ChangeEncodedIndex {
 		var dead = new BValue(); // 不在最终列表
 		var log = newLog(List.of(a));
 		var vlogDead = new BeanChange(0, dead);
-		vlogDead.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 17));
-		log.addChild(log.getThis(), vlogDead);
+		ChangeTestSupport.addField(vlogDead, Map2TestSupport.intLog(1, 17));
+		log.addChild(log.getSource(), vlogDead);
 		assertReplay(log, 0);
 
-		Assertions.assertEquals(0, log.getChanged().size(), "身份不在最终列表的changed条目必须剔除");
+		Assertions.assertEquals(0, log.getChangedCount(), "身份不在最终列表的changed条目必须剔除");
 	}
 
 	@Test
 	public void testNullAndDifferentBeanTypeAreRemoved() {
 		var log = newLog(List.of(new BValue()));
-		log.addChild(log.getThis(), new BeanChange(0, null));
-		log.addChild(log.getThis(), new BeanChange(0, new EmptyBean()));
+		log.addChild(log.getSource(), new BeanChange(0, null));
+		log.addChild(log.getSource(), new BeanChange(0, new EmptyBean()));
 
 		assertReplay(log, 0);
 
-		Assertions.assertTrue(log.getChanged().isEmpty());
+		Assertions.assertTrue(log.getChangedCount() == 0);
 	}
 
 	@Test
@@ -120,12 +131,12 @@ public class TestList2ChangeEncodedIndex {
 		delta.add(added);
 		delta.commit();
 		var log = (List2Change<BValue>)list.createChange(delta);
-		log.addChild(log.getThis(), new BeanChange(0, added));
+		log.addChild(log.getSource(), new BeanChange(0, added));
 
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);
 
-		Assertions.assertTrue(log.getChanged().isEmpty());
+		Assertions.assertTrue(log.getChangedCount() == 0);
 		Assertions.assertEquals(0x24, bb.ReadByte()); // operations
 		Assertions.assertEquals(0x16, bb.ReadByte()); // LIST<BEAN>(1)
 		Assertions.assertEquals(0x10, bb.ReadByte()); // addIndex

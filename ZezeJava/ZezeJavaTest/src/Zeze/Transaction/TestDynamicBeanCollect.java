@@ -53,12 +53,11 @@ public class TestDynamicBeanCollect {
 		public void OnChanged(Object key, Changes.Record r) {
 			if (r.getState() == Changes.Record.Edit) {
 				var beanChange = r.getBeanChange();
-				var variables = beanChange != null ? beanChange.getVariables() : null;
-				if (variables != null) {
-					var d = variables.get(Table1.VAR_dynamic14);
+				if (beanChange != null) {
+					var d = beanChange.getVariableChange(Table1.VAR_dynamic14);
 					if (d != null)
 						dynamicLog = d;
-					var b = variables.get(Table1.VAR_bean12);
+					var b = beanChange.getVariableChange(Table1.VAR_bean12);
 					if (b != null)
 						bean12Log = b;
 				}
@@ -198,6 +197,6 @@ public class TestDynamicBeanCollect {
 		changes.collect(fieldFirst ? inner : replace);
 		changes.collect(fieldFirst ? replace : inner);
 		var root = requireNonNull(changes.getBeans().get(requireNonNull(replace.getBelong()).objectId()));
-		assertFollowerHasSetBean(requireNonNull(requireNonNull(root.getVariables()).get(Table1.VAR_dynamic14)));
+		assertFollowerHasSetBean(requireNonNull(root.getVariableChange(Table1.VAR_dynamic14)));
 	}
 }

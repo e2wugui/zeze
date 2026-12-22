@@ -1,24 +1,23 @@
-package Zeze.Transaction.Collections;
+package Zeze.Transaction;
 
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Bean;
-import Zeze.Transaction.Change;
 import Zeze.Util.IntHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** Bean 的最终变更，聚合各成员变量的变更，按 variableId 索引，随事务收集向上传递。 */
 public class BeanChange implements Change {
 	private final int variableId;
-	private final @Nullable Bean self;
+	private final @Nullable Bean source;
 	private @Nullable IntHashMap<Change> variables;
 
-	public BeanChange(int varId, @Nullable Bean self) {
+	public BeanChange(int varId, @Nullable Bean source) {
 		variableId = varId;
-		this.self = self;
+		this.source = source;
 	}
 
 	@Override
@@ -26,19 +25,22 @@ public class BeanChange implements Change {
 		return variableId;
 	}
 
-	public final @Nullable IntHashMap<Change> getVariables() {
-		return variables;
+	public final @Nullable Change getVariableChange(int variableId) {
+		return variables != null ? variables.get(variableId) : null;
 	}
 
-	public final IntHashMap<Change> getVariablesOrNew() {
-		var variables = this.variables;
-		if (variables == null)
-			this.variables = variables = new IntHashMap<>();
-		return variables;
+	public final int getVariableCount() {
+		return variables != null ? variables.size() : 0;
 	}
 
-	public final @Nullable Bean getThis() {
-		return self;
+	/** 只遍历直接字段，顺序未定义。 */
+	public final void forEachVariable(Consumer<? super Change> action) {
+		if (variables != null)
+			variables.foreachValue(action);
+	}
+
+	public final @Nullable Bean getSource() {
+		return source;
 	}
 
 	@Override
@@ -83,11 +85,14 @@ public class BeanChange implements Change {
 	}
 
 	/** 返回是否需将当前节点挂接到父节点，不向上遍历。 */
-	public boolean addChild(Bean source, Change child) {
-		return getVariablesOrNew().putIfAbsent(child.getVariableId(), child) == null;
+	protected boolean addChild(Bean source, Change child) {
+		var vars = variables;
+		if (vars == null)
+			variables = vars = new IntHashMap<>();
+		return vars.putIfAbsent(child.getVariableId(), child) == null;
 	}
 
 	/** 整棵日志树收集完成后释放临时构建索引。 */
-	public void finishCollect() {
+	protected void finishCollect() {
 	}
 }

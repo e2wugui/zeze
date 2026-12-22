@@ -57,11 +57,11 @@ ChangeListener 的触发时机在事务 **finalCommit** 阶段——事务已提
 
 | 日志类型 | 说明 |
 |---|---|
-| `BeanChange` | Bean 的修改日志，包含 `Variables` 映射（variableId -> Change） |
-| `List1Change` / `List2Change` | 列表操作日志，List2 还包含列表项的 Bean 变更 |
-| `Map1Change` | Map 的替换和删除日志：`Replaced`、`Removed` |
-| `Map2Change` | Map 的替换、删除和项内变更：`Replaced`、`Removed`、`Changed` |
-| `Set1Change` | Set 的新增和删除：`Added`、`Removed` |
+| `BeanChange` | 用 `getVariableChange(id)` 查询直接字段，或用 `forEachVariable` 遍历 |
+| `List1Change` / `List2Change` | 用 `getOperationCount()` 和 `getOperation(i)` 读取原始操作，List2 的 `forEachChanged` 提供子变更和最终下标 |
+| `Map1Change` / `SortedMap1Change` | `forEachModified(put, remove)` 一次遍历新增、替换和删除 |
+| `Map2Change` / `SortedMap2Change` | `forEachModified` 处理结构变更，`forEachChanged` 提供原位编辑的键、最终值和子变更，两组键互斥 |
+| `Set1Change` | `forEachModified(add, remove)` 一次遍历加入和删除 |
 | 简单类型日志 | 如 int、long 等，包含新值 `Value` |
 
 ## 完整示例
@@ -82,9 +82,10 @@ public class ItemsChangeListener implements ChangeListener {
             // 增量变化，仅发送修改的部分
             var noteMap = (Map2Change<Integer, BItem>) r.getVariableChange(BRole.VAR_Items);
             if (noteMap != null) {
-                // upsert=新增/替换/原位修改的完整值；removed=本次删除的键
-                noteMap.forEachUpsert((k, v) -> sendItemToClient(roleId, k, v));
-                noteMap.forEachRemoved(k -> sendItemRemoveToClient(roleId, k));
+                // 先处理结构变更，再同步原位编辑后的完整值
+                noteMap.forEachModified((k, v) -> sendItemToClient(roleId, k, v),
+                        k -> sendItemRemoveToClient(roleId, k));
+                noteMap.forEachChanged((k, v, child) -> sendItemToClient(roleId, k, v));
             }
             break;
         case Changes.Record.Remove:

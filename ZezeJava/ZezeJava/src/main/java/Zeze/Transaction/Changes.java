@@ -7,7 +7,6 @@ import java.util.Set;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.CollectionTxnLog;
 import Zeze.Util.LongHashMap;
 import org.apache.logging.log4j.LogManager;
@@ -49,12 +48,12 @@ public final class Changes {
 		return snapshot != null ? new Changes(snapshot, t.lastSavepoint()) : null;
 	}
 
-	public LongHashMap<BeanChange> getBeans() {
+	LongHashMap<BeanChange> getBeans() {
 		var b = beans;
 		return b != null ? b : (beans = new LongHashMap<>());
 	}
 
-	public HashMap<TableKey, Record> getRecords() {
+	HashMap<TableKey, Record> getRecords() {
 		return records;
 	}
 
@@ -86,7 +85,7 @@ public final class Changes {
 		private int state;
 		private boolean incomplete;
 
-		public Record(Table table) {
+		private Record(Table table) {
 			this.table = table;
 		}
 
@@ -95,19 +94,14 @@ public final class Changes {
 		}
 
 		public @Nullable Change getVariableChange(int variableId) {
-			var beanChange = getBeanChange();
-			if (beanChange != null) {
-				var variables = beanChange.getVariables();
-				if (variables != null)
-					return variables.get(variableId);
-			}
-			return null;
+			return beanChange != null ? beanChange.getVariableChange(variableId) : null;
 		}
 
-		public IdentityHashMap<Bean, BeanChange> getBeanChanges() {
-			var roots = beanChanges;
+		private void addRoot(Bean source, BeanChange node) {
 			// 仍按身份保留所有旧根，最终收集时筛选当前值。
-			return roots != null ? roots : (beanChanges = new IdentityHashMap<>());
+			if (beanChanges == null)
+				beanChanges = new IdentityHashMap<>();
+			beanChanges.put(source, node);
 		}
 
 		public @Nullable Bean getValue() {
@@ -122,7 +116,7 @@ public final class Changes {
 			return table;
 		}
 
-		public void collect(RecordAccessed ar) {
+		private void collect(RecordAccessed ar) {
 			beanChange = null;
 			value = null;
 			if (ar.committedPutLog != null) { // put or remove
@@ -246,7 +240,7 @@ public final class Changes {
 			collect(parent, node);
 			return;
 		}
-		getOrCreateRecord(source).getBeanChanges().put(source, node);
+		getOrCreateRecord(source).addRoot(source, node);
 	}
 
 	private Record getOrCreateRecord(Bean source) {
@@ -280,7 +274,7 @@ public final class Changes {
 		return sb.toString();
 	}
 
-	public void notifyListener() {
+	void notifyListener() {
 		for (var e : records.entrySet()) {
 			var v = e.getValue();
 			var callbacks = listeners.get(v.table);

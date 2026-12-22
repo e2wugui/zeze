@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import static java.util.Objects.requireNonNull;
 
 import java.util.Map;
@@ -69,10 +71,10 @@ public class TestPMap2PutAllAfterInPlaceModify {
 						map.put(1L, fresh);
 
 					var log = (Map2Change<Long, BSimple>)map.createChange(Transaction.getCurrent().getLog(logKey));
-					Assertions.assertTrue(requireNonNull(log).getModified().containsKey(1L),
+					Assertions.assertTrue(ChangeFixture.modified(requireNonNull(log)).containsKey(1L),
 							"PMap2：原位修改后put/putAll等值新实例，该键必须记入modified"
 									+ "（值等过滤与changed身份过滤叠加会整体丢增量）");
-					Assertions.assertSame(fresh, log.getModified().get(1L), "记账携带新实例完整值");
+					Assertions.assertSame(fresh, ChangeFixture.modified(log).get(1L), "记账携带新实例完整值");
 
 					// PSortedMap2同构路径
 					var smap = table.getOrAdd(id).getSortedmap2();
@@ -86,9 +88,9 @@ public class TestPMap2PutAllAfterInPlaceModify {
 						smap.put(1, sFresh);
 
 					var sLog = (SortedMap2Change<Integer, BSimple>)smap.createChange(Transaction.getCurrent().getLog(sLogKey));
-					Assertions.assertTrue(requireNonNull(sLog).getModified().containsKey(1),
+					Assertions.assertTrue(ChangeFixture.modified(requireNonNull(sLog)).containsKey(1),
 							"PSortedMap2：原位修改后put/putAll等值新实例，该键必须记入modified");
-					Assertions.assertSame(sFresh, sLog.getModified().get(1));
+					Assertions.assertSame(sFresh, ChangeFixture.modified(sLog).get(1));
 					return Procedure.Success;
 				}, "delta").call());
 

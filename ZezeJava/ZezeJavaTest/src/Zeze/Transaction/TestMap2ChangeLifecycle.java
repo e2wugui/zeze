@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,22 +61,22 @@ public class TestMap2ChangeLifecycle {
 					var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
 					var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
 					if (phase.get() == 1) {
-						assertEquals(Set.of(2L, 3L), map.getModified().keySet());
-						assertEquals(Set.of(2, 3), sorted.getModified().keySet());
-						assertTrue(map.getChangedWithKey().isEmpty());
-						assertTrue(sorted.getChangedWithKey().isEmpty());
+						assertEquals(Set.of(2L, 3L), ChangeFixture.modified(map).keySet());
+						assertEquals(Set.of(2, 3), ChangeFixture.modified(sorted).keySet());
+						assertTrue(ChangeFixture.changed(map).isEmpty());
+						assertTrue(ChangeFixture.changed(sorted).isEmpty());
 					} else if (phase.get() == 2) {
-						assertTrue(map.getModified().isEmpty());
-						assertTrue(sorted.getModified().isEmpty());
-						assertEquals(Set.of(1L), map.getChangedWithKey().keySet());
-						assertEquals(Set.of(1), sorted.getChangedWithKey().keySet());
+						assertTrue(ChangeFixture.modified(map).isEmpty());
+						assertTrue(ChangeFixture.modified(sorted).isEmpty());
+						assertEquals(Set.of(1L), ChangeFixture.changed(map).keySet());
+						assertEquals(Set.of(1), ChangeFixture.changed(sorted).keySet());
 					} else {
-						assertEquals(Set.of(1L, 5L, 2L), map.getModified().keySet());
-						assertEquals(Set.of(1, 5, 2), sorted.getModified().keySet());
-						assertNull(map.getModified().get(2L), "removed 键以 null tombstone 表示");
-						assertNull(sorted.getModified().get(2));
-						assertTrue(map.getChangedWithKey().isEmpty(), "modified覆盖的键和陈旧值不得再产生字段增量");
-						assertTrue(sorted.getChangedWithKey().isEmpty());
+						assertEquals(Set.of(1L, 5L, 2L), ChangeFixture.modified(map).keySet());
+						assertEquals(Set.of(1, 5, 2), ChangeFixture.modified(sorted).keySet());
+						assertNull(ChangeFixture.modified(map).get(2L), "removed 键以 null tombstone 表示");
+						assertNull(ChangeFixture.modified(sorted).get(2));
+						assertTrue(ChangeFixture.changed(map).isEmpty(), "modified覆盖的键和陈旧值不得再产生字段增量");
+						assertTrue(ChangeFixture.changed(sorted).isEmpty());
 					}
 					Map2TestSupport.apply(mapFollower, map);
 					Map2TestSupport.apply(sortedFollower, sorted);
@@ -101,8 +103,8 @@ public class TestMap2ChangeLifecycle {
 				var root = table.getOrAdd(1L);
 				root.getMap41().put(2L, bean(20));
 				root.getSortedmap2().put(2, bean(20));
-				assertFalse(Transaction.getCurrent().getLog(root.objectId() + tflush.VAR_map41) instanceof Map2Change<?, ?>);
-				assertFalse(Transaction.getCurrent().getLog(root.objectId() + tflush.VAR_sortedmap2) instanceof SortedMap2Change<?, ?>);
+				assertFalse(Transaction.getCurrent().getLog(root.objectId() + tflush.VAR_map41) instanceof Change);
+				assertFalse(Transaction.getCurrent().getLog(root.objectId() + tflush.VAR_sortedmap2) instanceof Change);
 				assertEquals(Procedure.Success, app.newProcedure(() -> {
 					root.getMap41().put(3L, bean(30));
 					root.getSortedmap2().put(3, bean(30));
@@ -229,7 +231,7 @@ public class TestMap2ChangeLifecycle {
 			changes.collect(delta);
 			assertSame(canonical, changes.getOrCreateChange(map));
 			var rootChange = changes.getOrCreateChange(root);
-			assertSame(canonical, requireNonNull(rootChange.getVariables()).get(variableId));
+			assertSame(canonical, rootChange.getVariableChange(variableId));
 			var encoded = encode(canonical).Copy();
 			var input = ByteBuffer.Wrap(encoded);
 			if (variableId == tflush.VAR_map41) {
@@ -271,15 +273,17 @@ public class TestMap2ChangeLifecycle {
 					var root = (BValue)requireNonNull(record.getValue(), "even filtered stale edits must retain the source record");
 					var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
 					var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
-					assertTrue(map.getModified().isEmpty());
-					assertTrue(map.getChangedWithKey().isEmpty());
-					assertTrue(sorted.getModified().isEmpty());
-					assertTrue(sorted.getChangedWithKey().isEmpty());
+					assertTrue(ChangeFixture.modified(map).isEmpty());
+					assertTrue(ChangeFixture.changed(map).isEmpty());
+					assertTrue(ChangeFixture.modified(sorted).isEmpty());
+					assertTrue(ChangeFixture.changed(sorted).isEmpty());
 					assertEquals(9, requireNonNull(root.getMap41().get(1L)).getInt_1());
 					assertEquals(9, requireNonNull(root.getSortedmap2().get(1)).getInt_1());
 					var projected = new AtomicInteger();
-					map.forEachUpsert((k, v) -> projected.incrementAndGet());
-					sorted.forEachUpsert((k, v) -> projected.incrementAndGet());
+					map.forEachModified((k, v) -> projected.incrementAndGet(), k -> projected.incrementAndGet());
+					map.forEachChanged((k, v, child) -> projected.incrementAndGet());
+					sorted.forEachModified((k, v) -> projected.incrementAndGet(), k -> projected.incrementAndGet());
+					sorted.forEachChanged((k, v, child) -> projected.incrementAndGet());
 					assertEquals(0, projected.get());
 					var follower = new PMap2<Long, BSimple>(Long.class, BSimple.class);
 					var sortedFollower = new PSortedMap2<Integer, BSimple>(Integer.class, BSimple.class);

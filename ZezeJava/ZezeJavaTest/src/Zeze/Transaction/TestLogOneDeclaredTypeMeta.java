@@ -3,7 +3,6 @@ package Zeze.Transaction;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.LogOne;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -113,8 +112,8 @@ public class TestLogOneDeclaredTypeMeta {
 		@SuppressWarnings("unchecked")
 		var log = (LogOne<BeanBase>)collOne.createChange(null);
 		var childLog = new BeanChange(0, sub);
-		childLog.getVariablesOrNew().put(1, Map2TestSupport.intLog(1, 99));
-		Assertions.assertTrue(log.addChild(collOne, childLog));
+		ChangeTestSupport.addField(childLog, Map2TestSupport.intLog(1, 99));
+		Assertions.assertTrue(ChangeTestSupport.attach(log, collOne, childLog));
 
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);

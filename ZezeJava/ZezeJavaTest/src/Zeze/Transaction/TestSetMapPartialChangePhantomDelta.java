@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import static java.util.Objects.requireNonNull;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -41,9 +43,9 @@ public class TestSetMapPartialChangePhantomDelta {
 				if (record.getState() != Changes.Record.Edit)
 					return;
 				var log = (Set1Change<Integer>)requireNonNull(record.getVariableChange(tflush.VAR_set10));
-				assertEquals(Set.of(1, 2), log.getModified().keySet());
-				Assertions.assertNull(log.getModified().get(1));
-				Assertions.assertNotNull(log.getModified().get(2));
+				assertEquals(Set.of(1, 2), ChangeFixture.modified(log).keySet());
+				Assertions.assertNull(ChangeFixture.modified(log).get(1));
+				Assertions.assertNotNull(ChangeFixture.modified(log).get(2));
 				completed.incrementAndGet();
 			});
 			// 第一事务：提交{1}（其日志随事务结束，第二事务的日志从零开始）
@@ -62,19 +64,16 @@ public class TestSetMapPartialChangePhantomDelta {
 				// set={1}：addAll([1,2])中1已存在——真实新增只有2
 				Assertions.assertTrue(set.addAll(List.of(1, 2)));
 				var log = (Set1Change<Integer>)set.createChange(Transaction.getCurrent().getLog(logKey));
-				Assertions.assertEquals(Set.of(2), requireNonNull(log).getModified().keySet(), "部分命中addAll的added不得含已存在元素（幻影add）");
-				Assertions.assertNotNull(log.getModified().get(2), "新增项的标记应非空");
+				Assertions.assertEquals(Set.of(2), ChangeFixture.modified(requireNonNull(log)).keySet(), "部分命中addAll的added不得含已存在元素（幻影add）");
+				Assertions.assertNotNull(ChangeFixture.modified(log).get(2), "新增项的标记应非空");
 
 				// set={1,2}：removeAll([1,9])中9不存在——真实移除只有1
 				Assertions.assertTrue(set.removeAll(List.of(1, 9)));
 				log = (Set1Change<Integer>)set.createChange(Transaction.getCurrent().getLog(logKey));
 				var removedKeys = new HashSet<Integer>();
-				log.getModified().forEach((k, v) -> {
-					if (v == null)
-						removedKeys.add(k);
-				});
+				log.forEachModified(item -> { }, removedKeys::add);
 				Assertions.assertEquals(Set.of(1), removedKeys, "部分命中removeAll的removed不得含不存在元素（幻影remove）");
-				Assertions.assertNull(log.getModified().get(1), "移除项以 null tombstone 表示");
+				Assertions.assertNull(ChangeFixture.modified(log).get(1), "移除项以 null tombstone 表示");
 				return Procedure.Success;
 			}, "T25.SetDelta").call();
 			Assertions.assertEquals(Procedure.Success, result, "事务必须成功");
@@ -97,8 +96,8 @@ public class TestSetMapPartialChangePhantomDelta {
 					return;
 				var log = (Map1Change<Integer, Integer>)requireNonNull(record.getVariableChange(tflush.VAR_map40));
 				var sorted = (SortedMap1Change<Integer, Integer>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap1));
-				assertEquals(Map.of(2, 200), log.getModified());
-				assertEquals(Map.of(3, 300), sorted.getModified());
+				assertEquals(Map.of(2, 200), ChangeFixture.modified(log));
+				assertEquals(Map.of(3, 300), ChangeFixture.modified(sorted));
 				completed.incrementAndGet();
 			});
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
@@ -121,14 +120,14 @@ public class TestSetMapPartialChangePhantomDelta {
 				Assertions.assertNotSame(map.get(10), equal);
 				map.put(10, equal);
 				var log = (Map1Change<Integer, Integer>)map.createChange(Transaction.getCurrent().getLog(mapLogKey));
-				Assertions.assertFalse(requireNonNull(log).getModified().containsKey(10),
+				Assertions.assertFalse(ChangeFixture.modified(requireNonNull(log)).containsKey(10),
 						"put等值新实例不得留下幻影增量");
 
 				// {1:100}上putAll({1:100, 2:200})：键1值未变——真实变化只有键2
 				map.putAll(Map.of(1, 100, 2, 200));
 				// 每个消费载荷只借用创建时的最终增量，不要求之前的空投影追踪后续写入。
 				log = (Map1Change<Integer, Integer>)map.createChange(Transaction.getCurrent().getLog(mapLogKey));
-				Assertions.assertEquals(Map.of(2, 200), log.getModified(),
+				Assertions.assertEquals(Map.of(2, 200), ChangeFixture.modified(log),
 						"部分变化putAll的modified不得含值未变的键（幻影增量）");
 
 				var smap = table.getOrAdd(7083L).getSortedmap1();
@@ -137,11 +136,11 @@ public class TestSetMapPartialChangePhantomDelta {
 				Assertions.assertNotSame(smap.get(10), sortedEqual);
 				smap.put(10, sortedEqual);
 				var slog = (SortedMap1Change<Integer, Integer>)smap.createChange(Transaction.getCurrent().getLog(smapLogKey));
-				Assertions.assertFalse(requireNonNull(slog).getModified().containsKey(10),
+				Assertions.assertFalse(ChangeFixture.modified(requireNonNull(slog)).containsKey(10),
 						"SortedMap1Change.put同构：等值新实例不得留下幻影增量");
 				smap.putAll(Map.of(1, 100, 3, 300));
 				slog = (SortedMap1Change<Integer, Integer>)smap.createChange(Transaction.getCurrent().getLog(smapLogKey));
-				Assertions.assertEquals(Map.of(3, 300), slog.getModified(),
+				Assertions.assertEquals(Map.of(3, 300), ChangeFixture.modified(slog),
 						"SortedMap1Change.putAll同构：modified不得含值未变的键");
 				return Procedure.Success;
 			}, "T25.MapDelta").call();

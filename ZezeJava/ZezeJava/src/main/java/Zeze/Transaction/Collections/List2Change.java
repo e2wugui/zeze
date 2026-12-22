@@ -6,18 +6,20 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ObjIntConsumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.Change;
 import Zeze.Util.IdentityHashSet;
 import Zeze.Util.OutInt;
 import org.jspecify.annotations.Nullable;
 
 /** PList2 的变更日志：记录 ListOp 序列与 changed（元素 Bean 的原位修改日志及最终下标）。 */
-public class List2Change<V extends Bean> extends BeanChange {
-	protected final List2Meta<V> meta;
-	private @Nullable ArrayList<ListOp<V>> operations;
+public final class List2Change<V extends Bean> extends BeanChange {
+	private final List2Meta<V> meta;
+	private final @Nullable ArrayList<ListOp<V>> operations;
 	private @Nullable HashMap<BeanChange, OutInt> changed;
 	private @Nullable IdentityHashSet<V> addSet;
 	private @Nullable IdentityHashMap<Bean, Integer> indices;
@@ -30,19 +32,33 @@ public class List2Change<V extends Bean> extends BeanChange {
 		addSet = added;
 	}
 
-	public final ArrayList<ListOp<V>> getOperations() {
-		return operations != null ? operations : (operations = new ArrayList<>());
+	public int getOperationCount() {
+		return operations != null ? operations.size() : 0;
 	}
 
-	final List<ListOp<V>> operationsForRead() {
+	public ListOp<V> getOperation(int index) {
+		return operationsForRead().get(index);
+	}
+
+	public int getChangedCount() {
+		return changed != null ? changed.size() : 0;
+	}
+
+	/** 按子变更和最终下标遍历原位编辑，顺序未定义。 */
+	public void forEachChanged(ObjIntConsumer<? super BeanChange> action) {
+		if (changed != null)
+			changed.forEach((child, index) -> action.accept(child, index.value));
+	}
+
+	private List<ListOp<V>> operationsForRead() {
 		return operations != null ? operations : Collections.emptyList();
 	}
 
-	final Map<BeanChange, OutInt> changesForRead() {
+	private Map<BeanChange, OutInt> changesForRead() {
 		return changed != null ? changed : Collections.emptyMap();
 	}
 
-	public final HashMap<BeanChange, OutInt> getChanged() {
+	HashMap<BeanChange, OutInt> changedForWrite() {
 		var edits = changed;
 		return edits != null ? edits : (changed = new HashMap<>());
 	}
@@ -53,9 +69,9 @@ public class List2Change<V extends Bean> extends BeanChange {
 	}
 
 	@Override
-	public boolean addChild(Bean source, Change vlog) {
+	protected boolean addChild(Bean source, Change vlog) {
 		var child = (BeanChange)vlog;
-		var item = child.getThis();
+		var item = child.getSource();
 		if (item == null || addSet != null && addSet.contains(item)) return true;
 		if (changed != null && changed.containsKey(child)) return false;
 		if (indices == null) {
@@ -65,7 +81,7 @@ public class List2Change<V extends Bean> extends BeanChange {
 		}
 		var index = indices.get(item);
 		if (index == null) return true;
-		getChanged().put(child, new OutInt(index));
+		changedForWrite().put(child, new OutInt(index));
 		return true;
 	}
 
@@ -80,7 +96,7 @@ public class List2Change<V extends Bean> extends BeanChange {
 	}
 
 	@Override
-	public void finishCollect() {
+	protected void finishCollect() {
 		indices = null;
 		addSet = null;
 	}

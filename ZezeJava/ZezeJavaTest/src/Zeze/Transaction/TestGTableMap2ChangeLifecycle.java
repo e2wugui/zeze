@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import Zeze.Transaction.Collections.TrackedMapTxnLog;
 
 import static java.util.Objects.requireNonNull;
@@ -41,13 +43,13 @@ public class TestGTableMap2ChangeLifecycle {
 		var changes = Map2TestSupport.changes(outer, new Savepoint());
 		changes.collect(sourceValue, Map2TestSupport.intLog(2, 7));
 		var outerLog = (Map2Change<Long, BeanMap2<String, BItem, BItemReadOnly>>)changes.getOrCreateChange(outer);
-		var rowLog = requireNonNull(outerLog.getChangedWithKey().get(1L));
-		var innerLog = (Map2Change<String, BItem>)requireNonNull(requireNonNull(rowLog.getVariables()).get(1));
+		var rowLog = requireNonNull(ChangeFixture.changed(outerLog).get(1L));
+		var innerLog = (Map2Change<String, BItem>)requireNonNull(rowLog.getVariableChange(1));
 		assertSame(outerLog, changes.getOrCreateChange(outer));
 		assertSame(innerLog, changes.getOrCreateChange(requireNonNull(outer.get(1L)).getPMap2()));
-		assertEquals(1, innerLog.getChangedWithKey().size());
-		assertTrue(outerLog.getModified().isEmpty());
-		assertTrue(innerLog.getModified().isEmpty());
+		assertEquals(1, ChangeFixture.changed(innerLog).size());
+		assertTrue(ChangeFixture.modified(outerLog).isEmpty());
+		assertTrue(ChangeFixture.modified(innerLog).isEmpty());
 		var encoded = encode(outerLog);
 		assertArrayEquals(encoded, encode(outerLog));
 
@@ -82,8 +84,8 @@ public class TestGTableMap2ChangeLifecycle {
 		var changes = Map2TestSupport.changes(outer, finalSavepoint);
 		changes.collect(innerLog);
 		var outerLog = (Map2Change<Long, BeanMap1<String, Integer>>)changes.getOrCreateChange(outer);
-		assertEquals(1, outerLog.getChangedWithKey().size());
-		assertTrue(outerLog.getModified().isEmpty());
+		assertEquals(1, ChangeFixture.changed(outerLog).size());
+		assertTrue(ChangeFixture.modified(outerLog).isEmpty());
 		var input = ByteBuffer.Wrap(encode(outerLog));
 		var follower = new GTable1<Long, String, Integer>(factory);
 		follower.put(1L, "column", 5);

@@ -44,8 +44,9 @@ public final class ModuleEquip extends AbstractModule {
 				if (null != notemap2) {
 					SEquipement changed2 = new SEquipement();
 					changed2.Argument.setChangeTag(BChangedResult.ChangeTagNormalChanged);
-					notemap2.forEachUpsert(changed2.Argument.getItemsReplace()::put);
-					notemap2.forEachRemoved(changed2.Argument.getItemsRemove()::add);
+					var replacements = changed2.Argument.getItemsReplace();
+					notemap2.forEachModified(replacements::put, changed2.Argument.getItemsRemove()::add);
+					notemap2.forEachChanged((k, value, child) -> replacements.put(k, value));
 					OnlineSpec.ofReliableNotify(Objects.requireNonNull(Game.App.Instance.getProvider().getOnline()), (Long)key, getName()).send(changed2);
 				}
 				break;

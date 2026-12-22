@@ -8,6 +8,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper.CodecFuncs;
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.Record.RootInfo;
 import org.jspecify.annotations.Nullable;
 import org.pcollections.PMap;

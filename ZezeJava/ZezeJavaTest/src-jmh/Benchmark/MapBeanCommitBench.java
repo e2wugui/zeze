@@ -6,13 +6,15 @@ import java.util.function.BiConsumer;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Changes;
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.BeanChange;
+import Zeze.Transaction.Changes;
 import Zeze.Transaction.CheckpointMode;
 import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Table;
+import Zeze.Util.Action3;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -81,6 +83,7 @@ public class MapBeanCommitBench {
 		listenerDeltaSum += mapFamily ? ((demo.Game.BItem)item).getCount()
 			: ((demo.Module1.BSimple)item).getInt_1();
 	};
+	private final Action3<Object, Bean, BeanChange> consumeEdit = (key, value, child) -> consumeUpsert.accept(key, value);
 
 	@Setup(Level.Trial)
 	public void setup() throws Exception {
@@ -222,11 +225,13 @@ public class MapBeanCommitBench {
 			listenerDeltaCount = 0;
 			listenerDeltaSum = 0;
 			var change = record.getVariableChange(listenerVariableId);
-			if (mapFamily && change instanceof Map2Change<?, ?> map)
-				map.forEachUpsert(consumeUpsert);
-			else if (!mapFamily && change instanceof SortedMap2Change<?, ?> sortedMap)
-				sortedMap.forEachUpsert(consumeUpsert);
-			else
+			if (mapFamily && change instanceof Map2Change<?, ?> map) {
+				map.forEachModified(consumeUpsert, ignored -> { });
+				map.forEachChanged(consumeEdit);
+			} else if (!mapFamily && change instanceof SortedMap2Change<?, ?> sortedMap) {
+				sortedMap.forEachModified(consumeUpsert, ignored -> { });
+				sortedMap.forEachChanged(consumeEdit);
+			} else
 				throw new IllegalStateException("Missing or unexpected change for " + family);
 			if (listenerDeltaCount != changeCount || listenerDeltaSum != (long)changeCount * expectedValue)
 				throw new IllegalStateException("listener delta: count=" + listenerDeltaCount

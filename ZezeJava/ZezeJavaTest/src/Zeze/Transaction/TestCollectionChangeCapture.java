@@ -116,6 +116,21 @@ public class TestCollectionChangeCapture {
 			var written = new AtomicReference<TransactionLog>();
 			var before = new AtomicReference<BValue>();
 			var payload = new AtomicReference<byte[]>();
+			var secondPayload = new AtomicReference<byte[]>();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				if (record.getState() != Changes.Record.Edit)
+					return;
+				var root = java.util.Objects.requireNonNull(record.getBeanChange());
+				var count = new AtomicInteger();
+				root.forEachVariable(field -> {
+					assertSame(field, record.getVariableChange(field.getVariableId()));
+					count.incrementAndGet();
+				});
+				assertEquals(root.getVariableCount(), count.get());
+				var out = ByteBuffer.Allocate();
+				record.encode(out);
+				secondPayload.set(out.Copy());
+			});
 			table.getChangeListenerMap().addListener((key, record) -> {
 				var out = ByteBuffer.Allocate();
 				record.encode(out);
@@ -193,6 +208,7 @@ public class TestCollectionChangeCapture {
 				}, "snapshot").call());
 				var bytes = payload.get();
 				assertNotNull(bytes);
+				assertArrayEquals(bytes, secondPayload.getAndSet(null));
 				for (var input : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)}) {
 					var target = before.get().copy();
 					assertSame(target, table.applyChange(target, input));

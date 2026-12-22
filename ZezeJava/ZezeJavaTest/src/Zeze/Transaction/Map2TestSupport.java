@@ -8,7 +8,6 @@ import java.util.Set;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.Collections.SortedMap2Change;
 import Zeze.Transaction.Collections.PMap2;
@@ -77,11 +76,11 @@ public final class Map2TestSupport {
 	}
 
 	public static <K, V extends Bean> Map2Change<K, V> wireChange(PMap2<K, V> map) {
-		return new Map2Change<>(map.variableId(), null, map.getMeta(), null);
+		return new Map2Change<>(map.variableId(), null, map.getMeta(), new java.util.HashMap<>());
 	}
 
 	public static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> wireChange(PSortedMap2<K, V> map) {
-		return new SortedMap2Change<>(map.variableId(), null, map.comparator(), map.getMeta(), null);
+		return new SortedMap2Change<>(map.variableId(), null, map.comparator(), map.getMeta(), new java.util.TreeMap<>(map.comparator()));
 	}
 
 	static Application newApp(String name) throws Exception {

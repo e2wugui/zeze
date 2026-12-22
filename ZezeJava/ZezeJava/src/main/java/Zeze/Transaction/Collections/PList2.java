@@ -8,6 +8,7 @@ import java.util.function.UnaryOperator;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.Record;
 import Zeze.Transaction.Transaction;

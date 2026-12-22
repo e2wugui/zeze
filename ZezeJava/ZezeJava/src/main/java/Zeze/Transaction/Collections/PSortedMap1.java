@@ -4,6 +4,7 @@ import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
@@ -181,9 +182,9 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	@Override
 	public BeanChange createChange(@Nullable TransactionLog finalLog) {
 		if (finalLog == null)
-			return new SortedMap1Change<>(variableId(), this, map.comparator(), meta, null);
+			return new SortedMap1Change<>(variableId(), this, meta, null);
 		//noinspection unchecked
 		var delta = (TrackedSortedMapTxnLog<K, V>)finalLog;
-		return new SortedMap1Change<>(variableId(), this, map.comparator(), meta, delta.getModified());
+		return new SortedMap1Change<>(variableId(), this, meta, delta.getModified());
 	}
 }

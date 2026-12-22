@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Change;
 import harness.Fast;

@@ -5,6 +5,7 @@ import java.util.Set;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Record;
 import Zeze.Transaction.TableKey;
@@ -59,8 +60,9 @@ public class TestMapValueKeyOwnership {
         var log = (Map2ChangeBase<?, ?, ?>)map.createChange(null);
         var child = new BeanChange(0, value);
         log.addChild(map, child);
-        assertEquals(Set.of(1), log.getChangedWithKey().keySet());
-        assertSame(child, log.getChangedWithKey().get(1));
+        var changed = ChangeFixture.changedSnapshot(log);
+        assertEquals(Set.of(1), changed.keySet());
+        assertSame(child, changed.get(1));
     }
 
     private static <M extends Bean & Map<Integer, Value>> void checkAlias(M map, M alias) {

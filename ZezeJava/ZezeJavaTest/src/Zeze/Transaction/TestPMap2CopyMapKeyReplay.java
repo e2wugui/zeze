@@ -1,9 +1,10 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import static java.util.Objects.requireNonNull;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.Collections.PMap2;
 import demo.Module1.BValue;
@@ -32,13 +33,13 @@ public class TestPMap2CopyMapKeyReplay {
 
 		var change = new BeanChange(0, value);
 		var field = Map2TestSupport.longLog(2, 7);
-		change.getVariablesOrNew().put(2, field);
+		ChangeTestSupport.addField(change, field);
 		@SuppressWarnings("unchecked")
 		var log = (Map2Change<String, BValue>)Map2TestSupport.collect(copy, change);
 		var encoded = ByteBuffer.Allocate();
 		log.encode(encoded);
-		assertEquals(1, log.getChangedWithKey().size(), "copy后changed不可因缺失mapKey而被过滤");
-		assertSame(change, log.getChangedWithKey().get("original-key"));
+		assertEquals(1, ChangeFixture.changed(log).size(), "copy后changed不可因缺失mapKey而被过滤");
+		assertSame(change, ChangeFixture.changed(log).get("original-key"));
 
 		var follower = source.copy();
 		var followerValue = follower.get("original-key");

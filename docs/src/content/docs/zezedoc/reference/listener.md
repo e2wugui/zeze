@@ -61,12 +61,11 @@ ChangeListener listener = (key, r) -> {
 
 | 日志类型 | 适用容器 | 说明 |
 |----------|----------|------|
-| `BeanChange` | Bean | Bean 修改，Variables 映射 `variableId -> Change` |
-| `List1Change` | List | List 增量 |
-| `List2Change` | List | List 增量（含项内 Bean 变更） |
-| `Map1Change` | Map | Map 替换（`Replaced`）/ 删除（`Removed`） |
-| `Map2Change` | Map | Map 替换 / 删除（项内 `Changed`） |
-| `Set1Change` | Set | Set 新增（`Added`）/ 删除（`Removed`） |
+| `BeanChange` | Bean | 用 `getVariableChange(id)` 查询直接字段，或用 `forEachVariable` 遍历 |
+| `List1Change` / `List2Change` | List | 用 `getOperationCount()` 和 `getOperation(i)` 读取原始操作，List2 的 `forEachChanged` 提供子变更和最终下标 |
+| `Map1Change` / `SortedMap1Change` | Map | `forEachModified(put, remove)` 一次遍历新增、替换和删除 |
+| `Map2Change` / `SortedMap2Change` | Map | `forEachModified` 处理结构变更，`forEachChanged` 提供原位编辑的键、最终值和子变更，两组键互斥 |
+| `Set1Change` | Set | `forEachModified(add, remove)` 一次遍历加入和删除 |
 | 简单类型日志 | 基本类型字段 | 含新值（`Value`） |
 
 ```java

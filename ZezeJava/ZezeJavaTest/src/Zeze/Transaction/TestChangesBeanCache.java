@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-import Zeze.Transaction.Collections.BeanChange;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 

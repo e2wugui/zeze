@@ -12,7 +12,6 @@ import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Logs.LogLong;
 import harness.Fast;
 import harness.Regression;

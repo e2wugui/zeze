@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -17,7 +18,7 @@ import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
+import Zeze.Transaction.Collections.ChangeFixture;
 import Zeze.Transaction.Collections.Map2DeltaTestSupport;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Collections.PSortedMap2;
@@ -36,7 +37,7 @@ public class TestMap2UpsertProjection {
 	private static BeanChange fieldChange(BValue bean) {
 		var log = new BeanChange(0, bean);
 		var field = Map2TestSupport.longLog(2, bean.getLong2());
-		log.getVariablesOrNew().put(2, field);
+		ChangeTestSupport.addField(log, field);
 		return log;
 	}
 
@@ -60,18 +61,30 @@ public class TestMap2UpsertProjection {
 			delta.put(2, replacement);
 			delta.remove(3);
 		});
-		payload.addChild(source, fieldChange(changed));
-		payload.addChild(source, fieldChange(changed));
-		payload.addChild(source, fieldChange(oldReplacement));
-		payload.addChild(source, fieldChange(removed));
+		ChangeTestSupport.attach(payload, source, fieldChange(changed));
+		ChangeTestSupport.attach(payload, source, fieldChange(changed));
+		ChangeTestSupport.attach(payload, source, fieldChange(oldReplacement));
+		ChangeTestSupport.attach(payload, source, fieldChange(removed));
 		var before = encode(payload);
 		var values = new HashMap<Integer, BValue>();
-		payload.forEachUpsert((key, value) -> assertNull(values.put(key, value), "each key must be delivered once"));
+		var removedKeys = new ArrayList<Integer>();
+		payload.forEachModified(values::put, removedKeys::add);
+		assertEquals(Map.of(2, replacement), values);
+		assertEquals(List.of(3), removedKeys);
+		var edits = new HashMap<Integer, BeanChange>();
+		payload.forEachChanged((key, value, child) -> {
+			assertSame(changed, value);
+			assertSame(value, child.getSource());
+			assertNull(edits.put(key, child));
+			assertNull(values.put(key, value));
+		});
+		assertEquals(Set.of(1), edits.keySet());
+		assertSame(changed, edits.get(1).getSource());
 		assertEquals(Set.of(1, 2), values.keySet());
 		assertSame(changed, values.get(1));
 		assertSame(replacement, values.get(2));
-		assertTrue(payload.getModified().containsKey(3));
-		assertNull(payload.getModified().get(3), "removed 键以 null tombstone 表示");
+		assertTrue(ChangeFixture.modified(payload).containsKey(3));
+		assertNull(ChangeFixture.modified(payload).get(3), "removed 键以 null tombstone 表示");
 		assertArrayEquals(before, encode(payload));
 	}
 
@@ -82,16 +95,17 @@ public class TestMap2UpsertProjection {
 		source.put(1, changedValue);
 		var replacement = bean(10);
 		var payload = Map2DeltaTestSupport.sorted(source, delta -> delta.put(10, replacement));
-		payload.addChild(source, fieldChange(changedValue));
+		ChangeTestSupport.attach(payload, source, fieldChange(changedValue));
 		var before = encode(payload);
 		var values = new HashMap<Integer, BValue>();
-		payload.forEachUpsert((key, value) -> assertNull(values.put(key, value), "each key must be delivered once"));
+		payload.forEachModified((key, value) -> assertNull(values.put(key, value), "each key must be delivered once"), values::remove);
+		payload.forEachChanged((key, value, child) -> assertNull(values.put(key, value), "each key must be delivered once"));
 		assertEquals(Set.of(1, 10), values.keySet());
 		assertSame(changedValue, values.get(1));
 		assertSame(replacement, values.get(10));
 		assertArrayEquals(before, encode(payload));
-		assertEquals(1, payload.getModified().size());
-		assertEquals(1, payload.getChangedWithKey().size());
+		assertEquals(1, ChangeFixture.modified(payload).size());
+		assertEquals(1, ChangeFixture.changed(payload).size());
 	}
 
 	@Test
@@ -110,19 +124,31 @@ public class TestMap2UpsertProjection {
 			delta.put(5, bean(5));
 			delta.remove(6);
 		});
-		payload.addChild(source, fieldChange(second));
-		payload.addChild(source, fieldChange(fourth));
+		ChangeTestSupport.attach(payload, source, fieldChange(second));
+		ChangeTestSupport.attach(payload, source, fieldChange(fourth));
 		var before = encode(payload);
 		var values = new HashMap<Integer, Long>();
-		payload.forEachUpsert((key, value) -> {
-			assertNull(values.put(key, value.getLong2()), "each key must be delivered once");
+		payload.forEachModified((key, value) -> assertNull(values.put(key, value.getLong2())), values::remove);
+		var editKeys = new ArrayList<Integer>();
+		payload.forEachChanged((key, value, child) -> {
+			assertSame(value, child.getSource());
+			assertNull(values.put(key, value.getLong2()));
+			editKeys.add(key);
 		});
+		assertEquals(List.of(4, 2), editKeys);
+		var failure = new Exception("stop traversal");
+		var calls = new AtomicInteger();
+		assertSame(failure, assertThrows(Exception.class, () -> payload.forEachChanged((key, value, child) -> {
+			calls.incrementAndGet();
+			throw failure;
+		})));
+		assertEquals(1, calls.get());
 		assertEquals(Map.of(1, 1L, 2, 2L, 3, 3L, 4, 4L, 5, 5L), values);
 		// 投影不保证联合顺序；各底层容器仍保留源比较器（modified 为 TreeMap：整体键序即比较器序）。
-		assertEquals(List.of(6, 5, 3, 1), new ArrayList<>(payload.getModified().keySet()));
-		assertEquals(List.of(4, 2), new ArrayList<>(payload.getChangedWithKey().keySet()));
-		assertTrue(payload.getModified().containsKey(6));
-		assertNull(payload.getModified().get(6));
+		assertEquals(List.of(6, 5, 3, 1), new ArrayList<>(ChangeFixture.modified(payload).keySet()));
+		assertEquals(List.of(4, 2), new ArrayList<>(ChangeFixture.changed(payload).keySet()));
+		assertTrue(ChangeFixture.modified(payload).containsKey(6));
+		assertNull(ChangeFixture.modified(payload).get(6));
 		assertArrayEquals(before, encode(payload));
 	}
 
@@ -142,18 +168,19 @@ public class TestMap2UpsertProjection {
 			delta.put("aLPHa", replacement);
 			delta.remove("cHARLie");
 		});
-		payload.addChild(source, fieldChange(changed));
-		payload.addChild(source, fieldChange(changed));
-		payload.addChild(source, fieldChange(oldReplacement));
-		payload.addChild(source, fieldChange(removed));
+		ChangeTestSupport.attach(payload, source, fieldChange(changed));
+		ChangeTestSupport.attach(payload, source, fieldChange(changed));
+		ChangeTestSupport.attach(payload, source, fieldChange(oldReplacement));
+		ChangeTestSupport.attach(payload, source, fieldChange(removed));
 		var before = encode(payload);
 		var values = new TreeMap<String, BValue>(String.CASE_INSENSITIVE_ORDER);
-		payload.forEachUpsert((key, value) -> assertNull(values.put(key, value), "equivalent keys must be delivered once"));
+		payload.forEachModified((key, value) -> assertNull(values.put(key, value), "equivalent keys must be delivered once"), values::remove);
+		payload.forEachChanged((key, value, child) -> assertNull(values.put(key, value), "equivalent keys must be delivered once"));
 		assertEquals(2, values.size());
 		assertSame(replacement, values.get("ALPHA"));
 		assertSame(changed, values.get("BRAVO"));
-		assertTrue(payload.getModified().containsKey("CHARLIE"), "tombstone 键等价（比较器折叠）必须命中");
-		assertEquals(1, payload.getChangedWithKey().size());
+		assertTrue(ChangeFixture.modified(payload).containsKey("CHARLIE"), "tombstone 键等价（比较器折叠）必须命中");
+		assertEquals(1, ChangeFixture.changed(payload).size());
 		assertArrayEquals(before, encode(payload));
 	}
 
@@ -162,60 +189,84 @@ public class TestMap2UpsertProjection {
 		var source = new PMap2<Integer, BValue>(Integer.class, BValue.class);
 		var payload = Map2DeltaTestSupport.map(source, delta -> {});
 
-		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(0, null)));
-		assertThrows(IllegalStateException.class, () -> payload.addChild(source, fieldChange(bean(7))));
-		assertTrue(payload.getChangedWithKey().isEmpty());
+		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, fieldChange(bean(7))));
+		assertTrue(ChangeFixture.changed(payload).isEmpty());
 	}
 
 	@Test
-	public void mutableSourceMapRejectsInvalidEditsBeforeAnyAction() {
+	public void collectionRejectsInvalidMapEditsWithoutChangingPayload() {
 		var source = new PMap2<Integer, BValue>(Integer.class, BValue.class);
 		var changedValue = bean(7);
 		source.put(2, changedValue);
 		var payload = Map2DeltaTestSupport.map(source, delta -> delta.put(1, bean(10)));
-		payload.addChild(source, fieldChange(changedValue));
-		var actions = new AtomicInteger();
-		payload.forEachUpsert((key, value) -> actions.incrementAndGet());
-		assertEquals(2, actions.get());
-		payload.getChangedWithKey().put(3, new BeanChange(0, null));
-		actions.set(0);
-		assertThrows(IllegalStateException.class, () -> payload.forEachUpsert((key, value) -> actions.incrementAndGet()));
-		assertEquals(0, actions.get());
+		ChangeTestSupport.attach(payload, source, fieldChange(changedValue));
+		var before = encode(payload);
+		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, fieldChange(bean(9))));
+		assertArrayEquals(before, encode(payload));
+		var values = new HashMap<Integer, Long>();
+		payload.forEachModified((key, value) -> values.put(key, value.getLong2()), key -> fail());
+		payload.forEachChanged((key, value, child) -> {
+			assertSame(changedValue, value);
+			assertNull(values.put(key, value.getLong2()));
+		});
+		assertEquals(Map.of(1, 10L, 2, 7L), values);
 	}
 
 	@Test
-	public void mutableSourceSortedMapRejectsInvalidEditsBeforeAnyAction() {
+	public void collectionRejectsInvalidSortedMapEditsWithoutChangingPayload() {
 		var source = new PSortedMap2<Integer, BValue>(Integer.class, BValue.class);
 		var changedValue = bean(7);
 		source.put(2, changedValue);
 		var payload = Map2DeltaTestSupport.sorted(source, delta -> delta.put(1, bean(10)));
-		payload.addChild(source, fieldChange(changedValue));
-		var actions = new AtomicInteger();
-		payload.forEachUpsert((key, value) -> actions.incrementAndGet());
-		assertEquals(2, actions.get());
-		payload.getChangedWithKey().put(3, new BeanChange(0, null));
-		actions.set(0);
-		assertThrows(IllegalStateException.class, () -> payload.forEachUpsert((key, value) -> actions.incrementAndGet()));
-		assertEquals(0, actions.get());
+		ChangeTestSupport.attach(payload, source, fieldChange(changedValue));
+		var before = encode(payload);
+		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, fieldChange(bean(9))));
+		assertArrayEquals(before, encode(payload));
+		var values = new HashMap<Integer, Long>();
+		payload.forEachModified((key, value) -> values.put(key, value.getLong2()), key -> fail());
+		payload.forEachChanged((key, value, child) -> {
+			assertSame(changedValue, value);
+			assertNull(values.put(key, value.getLong2()));
+		});
+		assertEquals(Map.of(1, 10L, 2, 7L), values);
 	}
 
 	@Test
-	public void unboundMixedMapPayloadRejectsProjectionBeforeAnyAction() {
-		var unbound = Map2TestSupport.wireChange(new PMap2<Integer, BValue>(Integer.class, BValue.class));
-		unbound.getModified().put(1, bean(10));
-		unbound.getChangedWithKey().put(2, fieldChange(bean(7)));
-		var actions = new AtomicInteger();
-		assertThrows(IllegalStateException.class, () -> unbound.forEachUpsert((key, value) -> actions.incrementAndGet()));
-		assertEquals(0, actions.get(), "a complete replacement must not leak out before rejection of an unbound payload");
+	public void mapEditsRetainCollectedValueAfterSourceReplacement() {
+		var source = new PMap2<Integer, BValue>(Integer.class, BValue.class);
+		var item = bean(7);
+		source.put(1, item);
+		var payload = Map2TestSupport.wireChange(source);
+		var edit = fieldChange(item);
+		assertTrue(ChangeTestSupport.attach(payload, source, edit));
+		source.put(1, bean(9));
+		var seen = new ArrayList<Integer>();
+		payload.forEachChanged((key, value, child) -> {
+			assertSame(item, value);
+			assertSame(edit, child);
+			seen.add(key);
+		});
+		assertEquals(List.of(1), seen);
 	}
 
 	@Test
-	public void unboundMixedSortedPayloadRejectsProjectionBeforeAnyAction() {
-		var unbound = Map2TestSupport.wireChange(new PSortedMap2<Integer, BValue>(Integer.class, BValue.class));
-		unbound.getModified().put(1, bean(10));
-		unbound.getChangedWithKey().put(2, fieldChange(bean(7)));
-		var actions = new AtomicInteger();
-		assertThrows(IllegalStateException.class, () -> unbound.forEachUpsert((key, value) -> actions.incrementAndGet()));
-		assertEquals(0, actions.get());
+	public void sortedMapEditsRetainCollectedValueAfterSourceRemoval() {
+		var source = new PSortedMap2<Integer, BValue>(Integer.class, BValue.class);
+		var item = bean(7);
+		source.put(1, item);
+		var payload = Map2TestSupport.wireChange(source);
+		var edit = fieldChange(item);
+		assertTrue(ChangeTestSupport.attach(payload, source, edit));
+		source.remove(1);
+		var seen = new ArrayList<Integer>();
+		payload.forEachChanged((key, value, child) -> {
+			assertSame(item, value);
+			assertSame(edit, child);
+			seen.add(key);
+		});
+		assertEquals(List.of(1), seen);
 	}
 }

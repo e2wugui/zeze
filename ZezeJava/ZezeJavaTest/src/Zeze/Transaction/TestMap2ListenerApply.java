@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import Zeze.Transaction.Collections.ChangeFixture;
+
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,7 +16,6 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Transaction.Collections.List2Change;
 import Zeze.Transaction.Collections.Map2Change;
 import Zeze.Transaction.Collections.SortedMap2Change;
@@ -56,24 +57,26 @@ public class TestMap2ListenerApply {
                 }
                 var map = (Map2Change<Long, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_map41));
                 var sorted = (SortedMap2Change<Integer, BSimple>)requireNonNull(record.getVariableChange(tflush.VAR_sortedmap2));
-                assertEquals(Set.of(1L), map.getChangedWithKey().keySet());
-                assertEquals(Set.of(3L, 2L), map.getModified().keySet());
-                assertNull(map.getModified().get(2L), "removed 键以 null tombstone 表示");
-                assertEquals(Set.of(1), sorted.getChangedWithKey().keySet());
-                assertEquals(Set.of(3, 2), sorted.getModified().keySet());
-                assertNull(sorted.getModified().get(2));
+                assertEquals(Set.of(1L), ChangeFixture.changed(map).keySet());
+                assertEquals(Set.of(3L, 2L), ChangeFixture.modified(map).keySet());
+                assertNull(ChangeFixture.modified(map).get(2L), "removed 键以 null tombstone 表示");
+                assertEquals(Set.of(1), ChangeFixture.changed(sorted).keySet());
+                assertEquals(Set.of(3, 2), ChangeFixture.modified(sorted).keySet());
+                assertNull(ChangeFixture.modified(sorted).get(2));
                 var upserts = new HashMap<Long, Integer>();
-                map.forEachUpsert((k, v) -> upserts.put(k, v.getInt_1()));
+                map.forEachModified((k, v) -> upserts.put(k, v.getInt_1()), upserts::remove);
+                map.forEachChanged((k, v, child) -> upserts.put(k, v.getInt_1()));
                 assertEquals(Map.of(1L, 7, 3L, 31), upserts);
                 var sortedUpserts = new HashMap<Integer, Integer>();
-                sorted.forEachUpsert((k, v) -> sortedUpserts.put(k, v.getInt_1()));
+                sorted.forEachModified((k, v) -> sortedUpserts.put(k, v.getInt_1()), sortedUpserts::remove);
+                sorted.forEachChanged((k, v, child) -> sortedUpserts.put(k, v.getInt_1()));
                 assertEquals(Map.of(1, 7, 3, 31), sortedUpserts);
 
                 // The unconverted List2 family is nested beneath a converted Map2 consumption node.
                 var recursive = (Map2Change<Long, BValue>)requireNonNull(record.getVariableChange(tflush.VAR_map42Recursive));
-                assertTrue(recursive.getModified().isEmpty());
-                BeanChange nestedLog = requireNonNull(recursive.getChangedWithKey().get(42L));
-                assertTrue(requireNonNull(requireNonNull(nestedLog.getVariables()).get(9)) instanceof List2Change<?>);
+                assertTrue(ChangeFixture.modified(recursive).isEmpty());
+                BeanChange nestedLog = requireNonNull(ChangeFixture.changed(recursive).get(42L));
+                assertTrue(requireNonNull(nestedLog.getVariableChange(9)) instanceof List2Change<?>);
                 var reencodedRecord = ByteBuffer.Allocate();
                 record.encode(reencodedRecord);
                 assertArrayEquals(capturedBytes, reencodedRecord.Copy(), "listener views must not change the captured wire tree");

@@ -7,7 +7,6 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Collections.BeanChange;
 import Zeze.Util.KV;
 import Zeze.Util.Reflect;
 import Zeze.Util.Str;

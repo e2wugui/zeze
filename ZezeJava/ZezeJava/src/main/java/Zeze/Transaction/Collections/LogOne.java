@@ -3,8 +3,8 @@ package Zeze.Transaction.Collections;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.Change;
-import Zeze.Transaction.Savepoint;
 import Zeze.Transaction.TransactionLog;
 import org.jspecify.annotations.Nullable;
 
@@ -41,28 +41,23 @@ public class LogOne<V extends Bean> extends BeanChange implements TransactionLog
 		return beanChange;
 	}
 
-	public void setValue(V value) {
+	void setValue(V value) {
 		this.value = value;
 	}
 
 	@Override
 	public TransactionLog beginSavepoint() {
-		var self = getThis();
+		var self = getSource();
 		assert self != null;
 		assert value != null;
 		return new LogOne<>(getBelong(), getVariableId(), self, value);
 	}
 
 	@Override
-	public void endSavepoint(Savepoint currentSp) {
-		currentSp.putLog(this);
-	}
-
-	@Override
-	public boolean addChild(Bean recent, Change vlog) {
+	protected boolean addChild(Bean recent, Change vlog) {
 		if (beanChange == null) {
 			var child = (BeanChange)vlog;
-			if (child.getThis() != ((CollOne<?>)recent).value)
+			if (child.getSource() != ((CollOne<?>)recent).value)
 				return true;
 			beanChange = child;
 			return true;
@@ -74,7 +69,7 @@ public class LogOne<V extends Bean> extends BeanChange implements TransactionLog
 	public void commit() {
 		if (value != null)
 			//noinspection DataFlowIssue,unchecked
-			((CollOne<V>)getThis()).value = value;
+			((CollOne<V>)getSource()).value = value;
 	}
 
 	@Override

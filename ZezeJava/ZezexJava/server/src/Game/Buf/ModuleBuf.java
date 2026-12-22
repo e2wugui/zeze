@@ -49,8 +49,9 @@ public class ModuleBuf extends AbstractModule {
 				if (null != notemap2) {
 					SChanged changed2 = new SChanged();
 					changed2.Argument.setChangeTag(BBufChanged.ChangeTagNormalChanged);
-					notemap2.forEachUpsert(changed2.Argument.getReplace()::put);
-					notemap2.forEachRemoved(changed2.Argument.getRemove()::add);
+					var replacements = changed2.Argument.getReplace();
+					notemap2.forEachModified(replacements::put, changed2.Argument.getRemove()::add);
+					notemap2.forEachChanged((k, value, child) -> replacements.put(k, value));
 					OnlineSpec.ofReliableNotify(Objects.requireNonNull(Game.App.getInstance().getProvider().getOnline()), (Long)key, getName()).send(changed2);
 				}
 				break;
