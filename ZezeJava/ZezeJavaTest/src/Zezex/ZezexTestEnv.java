@@ -57,6 +57,14 @@ public final class ZezexTestEnv {
 		prepareNewEnvironment(clientCount, linkCount, serverCount, 40);
 	}
 
+	private static Config loadConfig(String file, int serverCount) {
+		var config = Config.load(file);
+		// 多个游戏服必须共享 Online 路由表，RocksDb 的独立目录无法提供共享存储。
+		if (serverCount > 1)
+			harness.TestDatabaseConfig.keepOriginal(config, Config.DbType.RocksDb);
+		return harness.TestDatabaseConfig.apply(config);
+	}
+
 	// serverIdBase：server 的 serverId 起点（provider 端口不受影响，仍从 20000 起排），默认 40；TestOnline 等旧组网用 50。
 	public void prepareNewEnvironment(int clientCount, int linkCount, int serverCount, int serverIdBase) throws Exception {
 		clients.clear();
@@ -83,10 +91,10 @@ public final class ZezexTestEnv {
 
 		try {
 			for (int i = 0; i < linkCount; ++i)
-				links.get(i).Start(harness.TestDatabaseConfig.apply(Config.load("linkd.xml")),
+				links.get(i).Start(loadConfig("linkd.xml", serverCount),
 						-(i + 1), 12000 + i, 15000 + i);
 			for (int i = 0; i < serverCount; ++i)
-				servers.get(i).Start(harness.TestDatabaseConfig.apply(Config.load("server.xml")),
+				servers.get(i).Start(loadConfig("server.xml", serverCount),
 						serverIdBase + i, 20000 + i);
 			for (var link : links)
 				harness.TestEnv.waitServerRegisteredRange(link.getZeze(), serverIdBase, serverCount); // 等所有provider注册可见（替代盲等1秒）
