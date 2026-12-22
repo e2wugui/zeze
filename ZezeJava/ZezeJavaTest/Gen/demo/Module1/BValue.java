@@ -1059,16 +1059,22 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 44, vh_jsonObject, _v_));
     }
 
+    /** 可写 JSON 仅在当前保存点内使用。进入或退出嵌套事务后请重新获取，勿跨保存点传递子对象。 */
     public com.alibaba.fastjson2.JSONObject getJsonObject_JSON_OBJECT() {
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
         var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 44);
-        if (null == log || log.getValue() instanceof String) {
+        com.alibaba.fastjson2.JSONObject _j_;
+        if (log == null || log.getValue() instanceof String) {
             var _v_ = null == log ? _jsonObject : log.stringValue();
-            var _j_ = _v_.isEmpty() ? new com.alibaba.fastjson2.JSONObject() : com.alibaba.fastjson2.JSON.parseObject(_v_);
-            _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 44, vh_jsonObject, _j_));
-            return _j_;
+            _j_ = _v_.isEmpty() ? new com.alibaba.fastjson2.JSONObject() : com.alibaba.fastjson2.JSON.parseObject(_v_);
+        } else {
+            _j_ = (com.alibaba.fastjson2.JSONObject)log.getValue();
+            if (!_t_.isLogSharedWithParent(log))
+                return _j_;
+            _j_ = com.alibaba.fastjson2.JSON.copy(_j_, com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls);
         }
-        return (com.alibaba.fastjson2.JSONObject)log.getValue();
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 44, vh_jsonObject, _j_));
+        return _j_;
     }
 
     @Override
@@ -1093,16 +1099,22 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 45, vh_jsonArray, _v_));
     }
 
+    /** 可写 JSON 仅在当前保存点内使用。进入或退出嵌套事务后请重新获取，勿跨保存点传递子对象。 */
     public com.alibaba.fastjson2.JSONArray getJsonArray_JSON_ARRAY() {
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
         var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 45);
-        if (null == log || log.getValue() instanceof String) {
+        com.alibaba.fastjson2.JSONArray _j_;
+        if (log == null || log.getValue() instanceof String) {
             var _v_ = null == log ? _jsonArray : log.stringValue();
-            var _j_ = _v_.isEmpty() ? new com.alibaba.fastjson2.JSONArray() : com.alibaba.fastjson2.JSON.parseArray(_v_);
-            _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 45, vh_jsonArray, _j_));
-            return _j_;
+            _j_ = _v_.isEmpty() ? new com.alibaba.fastjson2.JSONArray() : com.alibaba.fastjson2.JSON.parseArray(_v_);
+        } else {
+            _j_ = (com.alibaba.fastjson2.JSONArray)log.getValue();
+            if (!_t_.isLogSharedWithParent(log))
+                return _j_;
+            _j_ = com.alibaba.fastjson2.JSON.copy(_j_, com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls);
         }
-        return (com.alibaba.fastjson2.JSONArray)log.getValue();
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 45, vh_jsonArray, _j_));
+        return _j_;
     }
 
     @Override

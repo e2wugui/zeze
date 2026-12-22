@@ -226,6 +226,12 @@ variable 的 `type` 属性支持以下类型：
 <variable id="45" name="jsonArray" type="string" value="JSON_ARRAY"/>
 ```
 
+Java 的 `getJsonObject_JSON_OBJECT()` 和 `getJsonArray_JSON_ARRAY()` 返回当前保存点的可写对象，修改随事务自动提交。只需要文本时，使用普通字符串 getter，如 `getJsonObject()`。
+
+子事务第一次通过可写 getter 访问父保存点暂存的 JSON 时会复制对象，后续访问复用当前副本。子事务回滚会丢弃副本，成功则把修改合并给父事务。
+
+**进入或退出嵌套事务后，重新通过 Bean 获取 JSON。** 不要跨保存点传递或继续修改已取得的对象、数组及其子对象。直接修改外层引用会绕过保存点隔离，子事务成功后外层旧引用也可能失效。
+
 ### javaType 集合特化
 
 对于 Java 平台，可通过 `javaType` 属性指定更高效的集合实现：

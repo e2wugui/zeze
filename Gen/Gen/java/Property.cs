@@ -202,16 +202,22 @@ namespace Zeze.Gen.java
             if (type.getJsonType() != JsonType.None)
             {
                 var parseName = type.getJsonType() == JsonType.JSON_OBJECT ? "Object" : "Array";
+                sw.WriteLine(prefix + "/** 可写 JSON 仅在当前保存点内使用。进入或退出嵌套事务后请重新获取，勿跨保存点传递子对象。 */");
                 sw.WriteLine(prefix + $"public {type.getJsonTypeClass()} get{var.NameUpper1}_{type.getJsonType().ToString()}() {{");
                 sw.WriteLine(prefix + $"    var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);");
                 sw.WriteLine(prefix + "    var log = (" + LogName.GetName(type) + ")_t_.getLog(objectId() + " + var.Id + ");");
-                sw.WriteLine(prefix + $"    if (null == log || log.getValue() instanceof String) {{");
+                sw.WriteLine(prefix + $"    {type.getJsonTypeClass()} _j_;");
+                sw.WriteLine(prefix + "    if (log == null || log.getValue() instanceof String) {");
                 sw.WriteLine(prefix + $"        var _v_ = null == log ? {var.NamePrivate} : log.stringValue();");
-                sw.WriteLine(prefix + $"        var _j_ = _v_.isEmpty() ? new {type.getJsonTypeClass()}() : com.alibaba.fastjson2.JSON.parse{parseName}(_v_);");
-                sw.WriteLine(prefix + $"        _t_.putLog(new {LogName.GetName(type)}(this, {var.Id}, vh_{var.Name}, _j_));");
-                sw.WriteLine(prefix + $"        return _j_;");
-                sw.WriteLine(prefix + $"    }}");
-                sw.WriteLine(prefix + $"    return ({type.getJsonTypeClass()})log.getValue();");
+                sw.WriteLine(prefix + $"        _j_ = _v_.isEmpty() ? new {type.getJsonTypeClass()}() : com.alibaba.fastjson2.JSON.parse{parseName}(_v_);");
+                sw.WriteLine(prefix + "    } else {");
+                sw.WriteLine(prefix + $"        _j_ = ({type.getJsonTypeClass()})log.getValue();");
+                sw.WriteLine(prefix + "        if (!_t_.isLogSharedWithParent(log))");
+                sw.WriteLine(prefix + "            return _j_;");
+                sw.WriteLine(prefix + "        _j_ = com.alibaba.fastjson2.JSON.copy(_j_, com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls);");
+                sw.WriteLine(prefix + "    }");
+                sw.WriteLine(prefix + $"    _t_.putLog(new {LogName.GetName(type)}(this, {var.Id}, vh_{var.Name}, _j_));");
+                sw.WriteLine(prefix + "    return _j_;");
                 sw.WriteLine(prefix + $"}}");
                 sw.WriteLine();
             }

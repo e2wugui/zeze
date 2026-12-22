@@ -232,6 +232,14 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 
 ## 6. 行为与语义变化
 
+### Java JSON 字段与嵌套事务
+
+使用 `value="JSON_OBJECT"` 或 `value="JSON_ARRAY"` 的项目需同步升级 Java 框架和生成器，并重新生成 Bean。旧 getter 在嵌套事务中可能直接修改父保存点的 JSON，导致回滚后仍然保留修改。新 getter 在首次取得共享对象的可写引用时使用 Fastjson2 的 `JSON.copy` 和 `WriteNulls` 复制，数据库和增量流仍按原有字符串格式写入。
+
+在每个保存点内通过 Bean 获取可写 JSON。跨嵌套事务调用时传 Bean，返回后重新获取 JSON，包括内部数组和子对象。直接使用外层传入的可变引用会绕过复制。
+
+### 其他行为变化
+
 升级后行为不同但无需改代码的点，按影响排序：
 
 - **`HasManagedException` → Abort**（2.0.4，`277e6e501`）：向事务重复挂接已受管 bean 从"可捕获继续"改为整体中止事务（perform 返回 -8）。catch 该异常后继续提交的写法失效——改为避免重复挂接或接受整体回滚。

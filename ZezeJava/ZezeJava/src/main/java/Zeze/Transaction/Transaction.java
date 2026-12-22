@@ -227,6 +227,16 @@ public final class Transaction {
 		return saveSize > 0 ? savepoints.get(saveSize - 1).getLog(key) : null;
 	}
 
+	/**
+	 * 传入当前保存点刚从 getLog 取得的日志。若直接父保存点仍持有同一实例，
+	 * 返回可变值前应先复制并用 putLog 替换当前日志。
+	 */
+	public boolean isLogSharedWithParent(TransactionLog log) {
+		verifyRunning();
+		int size = savepoints.size();
+		return size > 1 && savepoints.get(size - 2).getLog(log.getLogKey()) == log;
+	}
+
 	public void putLog(TransactionLog log) {
 		verifyRunning();
 		savepoints.getLast().putLog(log);
