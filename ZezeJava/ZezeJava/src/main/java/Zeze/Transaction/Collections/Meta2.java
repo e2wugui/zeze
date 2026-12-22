@@ -6,7 +6,6 @@ import java.util.function.Function;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
-import Zeze.Transaction.DynamicBean;
 
 /**
  * 键值集合的公共元数据，保存键值类型和键编解码器。
@@ -32,44 +31,5 @@ public sealed abstract class Meta2<K, V> permits Map1Meta, SortedMap1Meta, BeanV
 		keyEncoder = keyCodec.encoder;
 		keyDecoder = keyCodec.decoder;
 		keyDecoderWithType = keyCodec.decoderWithType;
-	}
-
-	// 为 variables() 推导 schema 类型名，命名与生成器的 Variable.GetTypeFullName 一致。
-	public static String schemaTypeName(Class<?> cls) {
-		if (cls == Boolean.class || cls == boolean.class)
-			return "bool";
-		if (cls == Byte.class || cls == byte.class)
-			return "byte";
-		if (cls == Short.class || cls == short.class)
-			return "short";
-		if (cls == Integer.class || cls == int.class)
-			return "int";
-		if (cls == Long.class || cls == long.class)
-			return "long";
-		if (cls == Float.class || cls == float.class)
-			return "float";
-		if (cls == Double.class || cls == double.class)
-			return "double";
-		if (cls == String.class)
-			return "string";
-		if (cls == Zeze.Net.Binary.class)
-			return "binary";
-		if (cls == java.math.BigDecimal.class)
-			return "decimal";
-		if (DynamicBean.class.isAssignableFrom(cls))
-			return "dynamic";
-		if (cls == Zeze.Serialize.Vector2.class)
-			return "vector2";
-		if (cls == Zeze.Serialize.Vector2Int.class)
-			return "vector2int";
-		if (cls == Zeze.Serialize.Vector3.class)
-			return "vector3";
-		if (cls == Zeze.Serialize.Vector3Int.class)
-			return "vector3int";
-		if (cls == Zeze.Serialize.Vector4.class)
-			return "vector4";
-		if (cls == Zeze.Serialize.Quaternion.class)
-			return "quaternion";
-		return cls.getName();
 	}
 }

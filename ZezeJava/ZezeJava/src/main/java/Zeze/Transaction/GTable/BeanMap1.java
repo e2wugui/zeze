@@ -289,8 +289,8 @@ public class BeanMap1<C, V> extends Bean implements Map<C, V>, BeanMap1ReadOnly<
 		var _v_ = super.variables();
 		var meta = pMap1.getMeta();
 		_v_.add(new Zeze.Transaction.VariableMeta(1, "Map1", "map",
-				Zeze.Transaction.Collections.Meta2.schemaTypeName(meta.keyClass),
-				Zeze.Transaction.Collections.Meta2.schemaTypeName(meta.valueClass)));
+				Zeze.Transaction.VariableMeta.schemaTypeName(meta.keyClass),
+				Zeze.Transaction.VariableMeta.schemaTypeName(meta.valueClass)));
 		return _v_;
 	}
 }

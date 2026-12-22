@@ -309,8 +309,8 @@ public final class BeanMap2<C, V extends Bean, VReadOnly> extends Bean implement
 		var _v_ = super.variables();
 		var meta = pMap2.getMeta();
 		_v_.add(new Zeze.Transaction.VariableMeta(1, "Map2", "map",
-				Zeze.Transaction.Collections.Meta2.schemaTypeName(meta.keyClass),
-				Zeze.Transaction.Collections.Meta2.schemaTypeName(meta.valueClass)));
+				Zeze.Transaction.VariableMeta.schemaTypeName(meta.keyClass),
+				Zeze.Transaction.VariableMeta.schemaTypeName(meta.valueClass)));
 		return _v_;
 	}
 }
