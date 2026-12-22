@@ -116,8 +116,8 @@ public final class RelativeRecordSet extends ReentrantLock {
 		return waited;
 	}
 
-	static void tryUpdateAndCheckpoint(Transaction trans, Procedure procedure,
-									   Runnable commit, @Nullable Changes changes) {
+	static @Nullable Changes tryUpdateAndCheckpoint(Transaction trans, Procedure procedure,
+													Runnable commit, @Nullable Changes changes) {
 		var checkpoint = procedure.getZeze().getCheckpoint();
 		// 停机后所有模式（含空事务）统一拒绝提交。
 		if (checkpoint == null)
@@ -144,14 +144,16 @@ public final class RelativeRecordSet extends ReentrantLock {
 						Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush fail again, accept loss", ex2);
 						throw ex;
 					}
-					if (!collected)
-						changes.discardRecords(); // 补刷后正常返回，丢弃未完成采集的变更。
+					if (!collected) {
+						Checkpoint.logger.fatal("Immediately collect changes fail, salvage flush success, data saved, listener notification dropped", ex);
+						return null;
+					}
 					Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush success, data saved", ex);
 				}
 			} finally {
 				checkpoint.endCommit();
 			}
-			return;
+			return changes;
 		}
 
 		default:
@@ -180,7 +182,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 		// 记录锁保证纯读稳定。未登记的脏记录仍须编组，供后续检查点落库。
 		if (ReadFastPath && !hasDirtyWrite && !hasUnregisteredDirty) {
 			commitWithoutRecordSet(checkpoint, procedure, commit);
-			return;
+			return changes;
 		}
 
 		var all = new TreeMap<Long, RelativeRecordSet>();
@@ -227,6 +229,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 		} finally {
 			locked.forEach(ReentrantLock::unlock);
 		}
+		return changes;
 	}
 
 	/** 免关联集合锁的提交仍须取得使用权，不能绕过停机闸门。 */

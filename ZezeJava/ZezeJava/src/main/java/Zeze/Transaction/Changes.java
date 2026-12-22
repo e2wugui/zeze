@@ -52,10 +52,6 @@ public final class Changes {
 		return nodes != null ? nodes : (beanChanges = new LongHashMap<>());
 	}
 
-	void discardRecords() {
-		records.clear();
-	}
-
 	/** 只创建并缓存节点，向上挂接由 collect 完成；与保存点日志迭代次序无关。 */
 	BeanChange getOrCreateBeanChange(Bean source) {
 		var nodes = getOrCreateBeanChanges();

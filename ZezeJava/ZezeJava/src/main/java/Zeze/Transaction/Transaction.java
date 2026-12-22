@@ -582,7 +582,7 @@ public final class Transaction {
 		// 最终提交的数据应用阶段不可回滚，失败须终止进程。
 		proc.getZeze().getProcedureLockWatcher().doWatch(proc, accessedRecords);
 		var lastSp = savepoints.getLast();
-		RelativeRecordSet.tryUpdateAndCheckpoint(this, proc, () -> {
+		changes = RelativeRecordSet.tryUpdateAndCheckpoint(this, proc, () -> {
 			try {
 				lastSp.mergeCommitActions(actions);
 				lastSp.commit();
