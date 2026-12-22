@@ -27,9 +27,15 @@ public class TestListenerCollectionFailureAfterApply {
 	@Regression
 	@Test
 	void assertionAfterApplyUsesFatalSave(@TempDir Path directory) throws Exception {
-		var output = directory.resolve("listener-collection.log");
+		int serverId = FastServerIds.takeoverPoolNext();
+		for (var mode : CheckpointMode.values())
+			checkFatalSave(directory, serverId, mode);
+	}
+
+	private static void checkFatalSave(Path directory, int serverId, CheckpointMode mode) throws Exception {
+		var output = directory.resolve("listener-collection-" + mode + ".log");
 		var args = Procs.shortLivedJavaArgs("-ea", "-cp", ForkedJvmExtension.frameworkClasspath(Probe.class),
-				Probe.class.getName(), Integer.toString(FastServerIds.takeoverPoolNext()));
+				Probe.class.getName(), Integer.toString(serverId), mode.name());
 		args.addFirst(Procs.JAVAW);
 		var child = new ProcessBuilder(args)
 				.redirectErrorStream(true).redirectOutput(output.toFile()).start();
@@ -38,7 +44,8 @@ public class TestListenerCollectionFailureAfterApply {
 			var log = Files.readString(output);
 			ForkedJvmExtension.checkLinkage(log);
 			assertTrue(log.contains("APPLIED_BEFORE_COLLECTION"), log);
-			assertTrue(log.indexOf("FATAL_SAVE_ENCODE") > log.indexOf("APPLIED_BEFORE_COLLECTION"), log);
+			String marker = mode == CheckpointMode.Table ? "FATAL_SAVE_ENCODE" : "IMMEDIATE_FLUSH_ENCODE";
+			assertTrue(log.indexOf(marker) > log.indexOf("APPLIED_BEFORE_COLLECTION"), log);
 			assertFalse(log.contains("COMMIT_RETURNED"), log);
 			var expected = System.getProperty("os.name").startsWith("Windows") ? 543543 : 543543 & 255;
 			assertEquals(expected, child.exitValue(), log);
@@ -52,13 +59,13 @@ public class TestListenerCollectionFailureAfterApply {
 		public static void main(String[] args) throws Exception {
 			var conf = new Config();
 			conf.setServerId(Integer.parseInt(args[0]));
-			conf.setCheckpointMode(CheckpointMode.Table);
+			conf.setCheckpointMode(CheckpointMode.valueOf(args[1]));
 			conf.setCheckpointPeriod(3_600_000);
 			conf.setServiceManager("disable");
 			conf.setTakeoverMode("off");
 			conf.setDefaultTableConf(new Config.TableConf());
 			var db = new Config.DatabaseConf();
-			db.setDatabaseUrl("listener_collection_failure_" + conf.getServerId());
+			db.setDatabaseUrl("listener_collection_failure_" + conf.getServerId() + "_" + args[1]);
 			conf.getDatabaseConfMap().put("", db);
 			var app = new Application("ListenerCollectionFailure", conf);
 			app.start();
@@ -90,9 +97,9 @@ public class TestListenerCollectionFailureAfterApply {
 		@Override
 		public void encode(ByteBuffer bb) {
 			super.encode(bb);
-			// 只见证失败事务的脏记录进入致命保存，不声称 EmptyBean 持久化了 value。
-			if (app.isFatalStopping() && value == 10) {
-				System.out.println("FATAL_SAVE_ENCODE");
+			// Table 在致命保存时编码，Immediately 在传播 Error 前同步补刷。
+			if (value == 10) {
+				System.out.println(app.isFatalStopping() ? "FATAL_SAVE_ENCODE" : "IMMEDIATE_FLUSH_ENCODE");
 				System.out.flush();
 			}
 		}

@@ -19,18 +19,7 @@ import Zeze.Config;
 import Zeze.Util.FuncLong;
 
 /**
- * FND8-18 回归：提交路径"修改已应用（commit.run完成）但未登记进任何落库通道"的窗口。
- * Table模式：收集/编码（afterApply）或needFlushNow的
- * checkpoint.flush 抛出时，原代码直接向上传播，mergedSet不进relativeRecordSetMap，
- * perform的halt兜底checkpointRun只遍历map——已应用数据连同_merge_并入的存量脏集
- * 一并丢失（Immediately模式则连理论通道都没有）。
- * 修复：Table路径catch中先把mergedSet注册进map（锁仍由本线程持有，注册并发安全）
- * 再重抛，交给后台checkpoint重试；Immediately路径趁记录锁未释放做一次受控补刷，
- * 补刷成功则fatal记原异常后吞掉继续。
- * 测试分别覆盖：收集失败注册（01）、needFlushNow落库失败注册（02）、连续失败下
- * 存量脏集随mergedSet得救（03，修复前首战失败产生孤儿脏集、二战合并后仍未注册，
- * 两笔数据全丢）、Immediately补刷成功吞异常继续（04，修复前finalCommit重抛直接
- * halt(543543)进程，测试JVM当场死亡）。
+ * 数据应用后，采集异常只丢弃通知。刷盘失败时 Table 登记脏集后重抛，Immediately 同步补刷。
  */
 @Fast
 public class TestCommitPathSalvage {
@@ -92,7 +81,7 @@ public class TestCommitPathSalvage {
 	 * 手工构造与 perform 到达 finalCommit 时等价的事务状态（accessedRecords 携带 PutLog
 	 * 且置 dirty），commit 运行等价 Savepoint.commit + Record1.commit 的应用效果。
 	 * failCollect：让监听器变更收集在业务数据应用后抛异常。
-	 * 这样异常在测试线程可控地重抛出来（经 perform 则直接 halt 进程，无法在测试内断言）。
+	 * 手工驱动允许直接检查采集结果和刷盘失败的重抛。
 	 */
 	private void runManualCommit(long key, long value, boolean failCollect) throws Exception {
 		runManualCommit(key, value, failCollect, false);
@@ -130,14 +119,18 @@ public class TestCommitPathSalvage {
 						record.commit(ar); // finalCommit 的应用效果：setSoftValue + 置脏
 				}
 			};
-			RelativeRecordSet.tryUpdateAndCheckpoint(trans, proc, commit, Changes.createIfNeeded(trans));
+			var changes = RelativeRecordSet.tryUpdateAndCheckpoint(trans, proc, commit, Changes.createIfNeeded(trans));
+			if (failCollect)
+				Assertions.assertNull(changes);
+			else
+				Assertions.assertNotNull(changes);
 		} finally {
 			Transaction.destroy();
 		}
 	}
 
 	@Test
-	public void testImmediatelySalvageSavesDataAfterCollectionFailure() throws Exception {
+	public void testImmediatelyFlushesAfterCollectionFailure() throws Exception {
 		try {
 			startApp(CheckpointMode.Immediately, "capture_fail", null);
 			runManualCommit(1L, 20L, true);
@@ -146,6 +139,40 @@ public class TestCommitPathSalvage {
 		} finally {
 			if (app != null)
 				stopApp();
+		}
+	}
+
+	@Test
+	public void collectionFailureDropsWholeBatchAndKeepsCommitActions() throws Exception {
+		var field = java.lang.invoke.MethodHandles.lookup().findVarHandle(EncodeFailBean.class, "value", long.class);
+		for (var mode : CheckpointMode.values()) {
+			try {
+				startApp(mode, "drop_batch_" + mode, null);
+				var currentApp = requireNonNull(app);
+				var currentTable = requireNonNull(table);
+				var notifications = new AtomicInteger();
+				var commits = new AtomicInteger();
+				currentTable.getChangeListenerMap().addListener((key, record) -> notifications.incrementAndGet());
+				Assertions.assertEquals(Procedure.Success, currentApp.newProcedure(() -> {
+					var row = currentTable.getOrAdd(1L);
+					row.failOnFinish = true;
+					Transaction.getCurrentVerifyWrite(row).putLog(new Zeze.Transaction.Logs.LogLong(row, 1, field, 20L));
+					currentTable.put(2L, new EncodeFailBean());
+					Transaction.whileCommit(commits::incrementAndGet);
+					return Procedure.Success;
+				}, "Salvage.DropBatch").call());
+				Assertions.assertEquals(1, EncodeFailBean.collectFailures.get());
+				Assertions.assertEquals(0, notifications.get());
+				Assertions.assertEquals(1, commits.get());
+				requireNonNull(currentApp.getCheckpoint()).runOnce();
+				Assertions.assertEquals(Long.valueOf(20L), dbValue(1L));
+				Assertions.assertEquals(Long.valueOf(0L), dbValue(2L));
+				putValue(3L, 30L);
+				Assertions.assertEquals(1, notifications.get());
+			} finally {
+				if (app != null)
+					stopApp();
+			}
 		}
 	}
 
@@ -164,7 +191,7 @@ public class TestCommitPathSalvage {
 		}
 	}
 
-	/** Table普通路径：collectChanges失败时mergedSet必须先注册进map再重抛，后台checkpoint可重试落库。 */
+	/** Table 普通路径仍按原计划登记脏集。 */
 	@Test
 	public void test01TablePathCollectFailRegistersRrs() throws Exception {
 		try {
@@ -174,13 +201,12 @@ public class TestCommitPathSalvage {
 			Assertions.assertEquals(Long.valueOf(10L), dbValue(1L));
 			Assertions.assertTrue(requireNonNull(app.getCheckpoint()).relativeRecordSetMap.isEmpty());
 
-			var ex = Assertions.assertThrows(Exception.class, () -> runManualCommit(1L, 20L, true),
-					"收集失败必须重抛（perform仍走halt，语义不变）");
-			Assertions.assertTrue(ex.getMessage().contains("post-apply"), "重抛的必须是原始异常");
+			runManualCommit(1L, 20L, true);
+			Assertions.assertEquals(1, EncodeFailBean.collectFailures.get());
 			Assertions.assertFalse(requireNonNull(requireNonNull(app).getCheckpoint()).relativeRecordSetMap.isEmpty(),
-					"修复点：重抛前mergedSet必须注册进relativeRecordSetMap（修复前map为空，已应用数据无任何落库通道）");
+					"采集失败仍须登记脏集");
 
-			requireNonNull(app.getCheckpoint()).runOnce(); // 模拟perform halt分支的checkpointRun()/后台重试
+			requireNonNull(app.getCheckpoint()).runOnce();
 			Assertions.assertEquals(Long.valueOf(20L), dbValue(1L), "已应用数据必须经注册的rrs重试落库");
 			Assertions.assertTrue(requireNonNull(app.getCheckpoint()).relativeRecordSetMap.isEmpty(), "flush后map清空");
 		} finally {
@@ -231,9 +257,9 @@ public class TestCommitPathSalvage {
 			requireNonNull(requireNonNull(app).getCheckpoint()).runOnce();
 			Assertions.assertEquals(Long.valueOf(10L), dbValue(1L));
 
-			Assertions.assertThrows(IllegalStateException.class, () -> runManualCommit(1L, 20L, true, true));
+			runManualCommit(1L, 20L, true, true);
 			Assertions.assertNull(dbValue(2L));
-			Assertions.assertThrows(IllegalStateException.class, () -> runManualCommit(1L, 30L, true));
+			runManualCommit(1L, 30L, true);
 			Assertions.assertEquals(2, EncodeFailBean.collectFailures.get());
 			Assertions.assertFalse(requireNonNull(requireNonNull(app).getCheckpoint()).relativeRecordSetMap.isEmpty(),
 					"每笔失败的mergedSet都必须已注册（含第一笔留下的存量脏集）");
@@ -279,9 +305,20 @@ public class TestCommitPathSalvage {
 		public static final AtomicInteger encodeFailOnce = new AtomicInteger();
 
 		public long value;
+		private boolean failOnFinish;
 
 		@Override
 		public Zeze.Transaction.BeanChange createChange(@Nullable TransactionLog log) {
+			if (failOnFinish) {
+				// 此时两条记录都已收集，验证不会把半成品交给监听器。
+				return new BeanChange(variableId(), this) {
+					@Override
+					protected void finishCollect() {
+						collectFailures.incrementAndGet();
+						throw new IllegalStateException("simulated finishCollect failure");
+					}
+				};
+			}
 			collectFailures.incrementAndGet();
 			throw new IllegalStateException("simulated post-apply collect failure");
 		}

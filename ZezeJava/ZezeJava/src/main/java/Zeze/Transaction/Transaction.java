@@ -25,6 +25,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Transaction {
 	private static final Logger logger = LogManager.getLogger(Transaction.class);
+	private static final ZezeCounter.LongCounter changeCollectionFailures =
+			ZezeCounter.instance.allocCounter("ChangeCollectionFailures");
 
 	// Abort 日志按秒限频并累计次数，避免环境异常时刷屏。
 	private static final LongAdder abortWarnCount = new LongAdder();
@@ -387,8 +389,7 @@ public final class Transaction {
 										finalRollback(procedure);
 										return Procedure.Closed;
 									} catch (Throwable ex) {
-										// 只有终局回调的断言可以传播给调用方。变更收集发生在数据应用后、
-											// Completed 前，失败仍须进入致命保存路径。
+										// 只有终局回调的断言可以传播给调用方。采集阶段的 Error 仍须致命保存。
 										if (state == TransactionState.Completed && ex instanceof AssertionError assertion)
 											throw assertion;
 										logger.fatal("finalCommit exception:", ex);
@@ -562,8 +563,23 @@ public final class Transaction {
 		triggerActions(procedure);
 	}
 
+	/** 数据已应用。采集异常时整批丢弃通知，调用方仍须完成刷盘或脏集登记。 */
+	@Nullable Changes tryCollectChanges(@Nullable Changes changes, Procedure procedure) {
+		if (changes == null)
+			return null;
+		try {
+			collectChanges(changes);
+			return changes;
+		} catch (RuntimeException ex) {
+			changeCollectionFailures.increment();
+			logger.error("Change collection failed after apply, dropping all notifications for {}",
+					procedure.getActionName(), ex);
+			return null;
+		}
+	}
+
 	/** 监听器的变更采集，必须在 PutLog.commit 填充 committedPutLog 后执行。 */
-	void collectChanges(Changes changes) {
+	private void collectChanges(Changes changes) {
 		var lastSp = savepoints.getLast();
 		var it = lastSp.logIterator();
 		if (it != null) {

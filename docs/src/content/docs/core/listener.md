@@ -27,6 +27,8 @@ public interface ChangeListener {
 
 ## 注册与移除
 
+所有监听器都应在业务事务开始前注册。运行期间新增监听器可能错过集合修改。框架检测到集合增量不完整时，会跳过该记录的 Edit 通知并限频告警。Put、Remove 和其他记录仍可正常通知。
+
 每张表内置一个 **ChangeListenerMap**，用于管理该表的监听器集合：
 
 ```java
@@ -50,6 +52,8 @@ ChangeListener 的触发时机在事务 **finalCommit** 阶段——事务已提
 - **非事务上下文**：在事务外直接修改数据时，不会触发 ChangeListener。ChangeListener 严格绑定于事务提交流程。
 
 如果需要在监听器中执行后续逻辑（如网络推送），可以在 `OnChanged` 中直接进行，框架会捕获回调中的异常并记录日志，不会影响其他监听器或事务状态。
+
+若数据应用后的变更采集抛出 `RuntimeException`，框架会丢弃该事务的全部监听通知，记录错误并递增 `ChangeCollectionFailures`。事务继续按原策略落库，正常提交后仍会执行 `whileCommit`。依赖连续增量的消费者需要在发现通知缺失后重新获取完整快照。采集阶段的 `Error` 仍走致命保存路径。
 
 ## 变更日志结构
 

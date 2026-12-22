@@ -132,8 +132,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 				commit.run();
 				boolean collected = false;
 				try {
-					if (changes != null)
-						trans.collectChanges(changes);
+					changes = trans.tryCollectChanges(changes, procedure);
 					collected = true;
 					checkpoint.flush(trans);
 				} catch (Throwable ex) {
@@ -144,10 +143,8 @@ public final class RelativeRecordSet extends ReentrantLock {
 						Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush fail again, accept loss", ex2);
 						throw ex;
 					}
-					if (!collected) {
-						Checkpoint.logger.fatal("Immediately collect changes fail, salvage flush success, data saved, listener notification dropped", ex);
-						return null;
-					}
+					if (!collected)
+						throw ex; // 采集阶段的 Error 补刷后仍进入致命保存路径。
 					Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush success, data saved", ex);
 				}
 			} finally {
@@ -202,8 +199,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 					var mergedSet = _merge_(locked, trans, allRead);
 					commit.run(); // 必须在锁获得并且合并完集合以后才提交修改。
 					try {
-						if (changes != null)
-							trans.collectChanges(changes);
+						changes = trans.tryCollectChanges(changes, procedure);
 
 						if (needFlushNow) {
 							if (mergedSet.recordSet != null)
