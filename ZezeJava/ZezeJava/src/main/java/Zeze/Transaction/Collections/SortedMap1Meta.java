@@ -1,14 +1,12 @@
 package Zeze.Transaction.Collections;
 
-import java.util.concurrent.ConcurrentHashMap;
-
 import Zeze.Serialize.SerializeHelper;
-import Zeze.Util.Reflect;
 
 /** PSortedMap1 的元数据，键有序，按值编解码。 */
 public final class SortedMap1Meta<K extends Comparable<K>, V> extends Meta2<K, V> {
-	private static final ConcurrentHashMap<Class<?>, ConcurrentHashMap<Class<?>, SortedMap1Meta<?, ?>>> metas
-		= new ConcurrentHashMap<>();
+	private static final String FAMILY = "PSortedMap1 (SortedMap1Change)";
+	private static final MapMetaCache<SortedMap1Meta<?, ?>> metas = new MapMetaCache<>(FAMILY, true,
+			SortedMap1Meta::newChecked);
 
 	final SerializeHelper.CodecFuncs<V> valueCodec;
 
@@ -17,22 +15,16 @@ public final class SortedMap1Meta<K extends Comparable<K>, V> extends Meta2<K, V
 		valueCodec = SerializeHelper.createCodec(valueClass);
 	}
 
+	private static <K extends Comparable<K>, V> SortedMap1Meta<K, V> newChecked(
+			Class<?> keyType, Class<?> valueType) {
+		MetaRules.checkNonBeanValue(FAMILY, "in-place modifications never managed, silently lost, use PSortedMap2", valueType);
+		//noinspection unchecked
+		return new SortedMap1Meta<>((Class<K>)keyType, (Class<V>)valueType);
+	}
+
 	public static <K extends Comparable<K>, V> SortedMap1Meta<K, V> get(
 			Class<K> keyClass, Class<V> valueClass) {
-		var keyType = Reflect.boxedClass(keyClass);
-		var valueType = Reflect.boxedClass(valueClass);
-		var map = metas.computeIfAbsent(keyType, kc -> {
-			checkNonBeanKey("PSortedMap1 (SortedMap1Change)", kc);
-			return new ConcurrentHashMap<>();
-		});
-		var meta = map.get(valueType);
-		if (meta == null) {
-			meta = map.computeIfAbsent(valueType, ignored -> {
-				checkNonBeanValue1("PSortedMap1 (SortedMap1Change)", "use PSortedMap2", valueType);
-				return new SortedMap1Meta<>(keyType, valueType);
-			});
-		}
 		//noinspection unchecked
-		return (SortedMap1Meta<K, V>)meta;
+		return (SortedMap1Meta<K, V>)metas.get(keyClass, valueClass);
 	}
 }

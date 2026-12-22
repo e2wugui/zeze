@@ -1,10 +1,10 @@
 package Zeze.Transaction.Collections;
 
-import java.lang.reflect.Modifier;
+import java.lang.invoke.MethodHandle;
+import java.util.function.Supplier;
 
-import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Bean;
-import Zeze.Transaction.DynamicBean;
+import Zeze.Util.Reflect;
+import Zeze.Util.Task;
 
 /**
  * 单值集合的公共元数据。
@@ -17,29 +17,16 @@ public sealed abstract class Meta1<V> permits List1Meta, List2Meta, Set1Meta {
 	Meta1() {
 	}
 
-	// 写入缓存前拒绝 Bean 值，拒绝原因由各家族提供。
-	static void checkNonBeanValue(String family, String reason, Class<?> valueClass) {
-		if (Bean.class.isAssignableFrom(valueClass))
-			throw new IllegalArgumentException(
-				family + " does not support Bean value type " + reason + ": " + valueClass.getName());
-	}
-
-	static int beanEncodeType(Class<? extends Bean> valueClass) {
-		return DynamicBean.class.isAssignableFrom(valueClass) ? IByteBuffer.DYNAMIC : IByteBuffer.BEAN;
-	}
-
-	// 动态集合必须使用具体的 DynamicBean 子类，禁止传抽象基类 DynamicBean.class。
-	static void rejectDynamicBeanBase(String family, Class<?> valueClass) {
-		if (valueClass == DynamicBean.class)
-			throw new IllegalArgumentException(
-				family + " requires a concrete DynamicBean subclass: " + valueClass.getName());
-	}
-
-	// 默认构造器工厂须接收具体类，避免落入反射偷抛受检异常或缓存不可实例化的构造器。
-	static void checkConcreteBeanValue(String family, Class<?> valueClass) {
-		rejectDynamicBeanBase(family, valueClass);
-		if (Modifier.isAbstract(valueClass.getModifiers()))
-			throw new IllegalArgumentException(
-				family + " requires a concrete Bean class: " + valueClass.getName());
+	// 默认构造器句柄只在创建工厂时包装一次，之后按 Supplier 调用。
+	static <T> Supplier<T> defaultValueFactory(Class<T> valueClass) {
+		MethodHandle ctor = Reflect.getDefaultConstructor(valueClass);
+		return () -> {
+			try {
+				//noinspection unchecked
+				return (T)ctor.invoke();
+			} catch (Throwable e) {
+				throw Task.forceThrow(e);
+			}
+		};
 	}
 }

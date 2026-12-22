@@ -6,7 +6,6 @@ import java.util.function.Function;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
-import Zeze.Transaction.Bean;
 import Zeze.Transaction.DynamicBean;
 
 /**
@@ -33,22 +32,6 @@ public sealed abstract class Meta2<K, V> permits Map1Meta, SortedMap1Meta, BeanV
 		keyEncoder = keyCodec.encoder;
 		keyDecoder = keyCodec.decoder;
 		keyDecoderWithType = keyCodec.decoderWithType;
-	}
-
-	// Bean 的 equals 与 hashCode 语义不一致，会破坏键查找。须在写入缓存前拒绝。
-	static void checkNonBeanKey(String family, Class<?> keyClass) {
-		if (Bean.class.isAssignableFrom(keyClass))
-			throw new IllegalArgumentException(
-				family + " does not support Bean key type (equals-without-hashCode misbehaves in hash map), use BeanKey: "
-					+ keyClass.getName());
-	}
-
-	// 1 系不跟踪 Bean 的原位修改，须在写入缓存前拒绝。
-	static void checkNonBeanValue1(String family, String advice, Class<?> valueClass) {
-		if (Bean.class.isAssignableFrom(valueClass))
-			throw new IllegalArgumentException(
-				family + " does not support Bean value type (in-place modifications never managed, silently lost), "
-					+ advice + ": " + valueClass.getName());
 	}
 
 	// 为 variables() 推导 schema 类型名，命名与生成器的 Variable.GetTypeFullName 一致。

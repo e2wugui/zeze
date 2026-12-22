@@ -19,8 +19,8 @@ public final class List1Meta<V> extends Meta1<V> {
 		var valueType = Reflect.boxedClass(valueClass);
 		//noinspection unchecked
 		return (List1Meta<V>)metas.computeIfAbsent(valueType, vc -> {
-			checkNonBeanValue("PList1 (List1Change)",
-					"(in-place modifications never managed, silently lost), use PList2", vc);
+			MetaRules.checkNonBeanValue("PList1 (List1Change)",
+					"in-place modifications never managed, silently lost, use PList2", vc);
 			return new List1Meta<>(vc);
 		});
 	}

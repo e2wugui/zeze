@@ -19,8 +19,8 @@ public final class Set1Meta<V> extends Meta1<V> {
 		var valueType = Reflect.boxedClass(valueClass);
 		//noinspection unchecked
 		return (Set1Meta<V>)metas.computeIfAbsent(valueType, vc -> {
-			checkNonBeanValue("PSet1 (Set1Change)",
-				"(equals-without-hashCode misbehaves in hash set; Bean set unsupported by design)", vc);
+			MetaRules.checkNonBeanValue("PSet1 (Set1Change)",
+				"equals-without-hashCode misbehaves in hash set; Bean set unsupported by design", vc);
 			return new Set1Meta<>(vc);
 		});
 	}
