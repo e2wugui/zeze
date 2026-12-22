@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -19,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Changes {
 	private static final Logger logger = LogManager.getLogger(Changes.class);
+	private static final AtomicLong lastIncompleteWarning = new AtomicLong();
 
 	private @Nullable LongHashMap<BeanChange> beanChanges; // 收集日志时记录所有 Bean 修改，key 为 Bean.objectId
 	private final HashMap<TableKey, Record> records = new HashMap<>(); // 收集记录级修改，用于监听通知与序列化传输
@@ -53,7 +55,7 @@ public final class Changes {
 	}
 
 	/** 只创建并缓存节点，向上挂接由 collect 完成；与保存点日志迭代次序无关。 */
-	BeanChange getOrCreateBeanChange(Bean source) {
+	@Nullable BeanChange getOrCreateBeanChange(Bean source) {
 		var nodes = getOrCreateBeanChanges();
 		long id = source.objectId();
 		var existing = nodes.get(id);
@@ -61,6 +63,11 @@ public final class Changes {
 			return existing;
 		long key = source.changeLogKey();
 		var finalLog = key != 0 ? finalSavepoint.getLog(key) : null;
+		// 子 Bean 的字段日志可能先于集合日志到达。两条路径都必须在创建节点前检查。
+		if (finalLog instanceof CollectionTxnLog<?> collection && !collection.hasDelta()) {
+			getOrCreateRecord(source).hasIncompleteDelta = true;
+			return null;
+		}
 		var created = source.createChange(finalLog);
 		nodes.put(id, created);
 		return created;
@@ -81,13 +88,9 @@ public final class Changes {
 			var source = collection.getSourceBean();
 			if (!isInterested(source))
 				return;
-			if (!collection.hasDelta()) {
-				getOrCreateRecord(source).hasIncompleteDelta = true;
-				return;
-			}
 			var node = getOrCreateBeanChange(source);
 			var parent = source.parent();
-			if (parent != null)
+			if (node != null && parent != null)
 				attach(parent, node);
 		} else if (log instanceof Change change) {
 			var source = log.getBelong();
@@ -100,7 +103,7 @@ public final class Changes {
 	private void attach(Bean source, Change child) {
 		while (true) {
 			var node = getOrCreateBeanChange(source);
-			if (!node.addChild(source, child))
+			if (node == null || !node.addChild(source, child))
 				return;
 			var parent = source.parent();
 			if (parent == null)
@@ -137,6 +140,11 @@ public final class Changes {
 		}
 		if (r.hasIncompleteDelta) {
 			records.remove(tKey);
+			long last = lastIncompleteWarning.get();
+			long now = System.currentTimeMillis();
+			if (now - last >= 1000 && lastIncompleteWarning.compareAndSet(last, now))
+				logger.warn("Skipping Edit for table {} due to incomplete collection delta. "
+						+ "Register listeners before business transactions start (rate-limited 1/s)", table.getName());
 			return;
 		}
 

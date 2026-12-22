@@ -603,6 +603,10 @@ public class TestCollectionChangeCapture {
 					var first = existing(table);
 					write(first, 7);
 					verifyCapture(first, false);
+					// 子字段沿父链挂接时也会遇到未采集增量的集合。
+					java.util.Objects.requireNonNull(first.getMap41().get(1L)).setInt_1(8);
+					java.util.Objects.requireNonNull(first.getSortedmap2().get(1)).setInt_1(8);
+					first.getList9().get(0).setV1(8);
 					firstWriteCompleted.countDown();
 					registration.get(30, TimeUnit.SECONDS);
 					var second = table.getOrAdd(2L);
@@ -647,6 +651,7 @@ public class TestCollectionChangeCapture {
 					var root = existing(table);
 					write(root, 7);
 					verifyCapture(root, false);
+					java.util.Objects.requireNonNull(root.getMap41().get(1L)).setInt_1(8);
 					firstWriteCompleted.countDown();
 					registration.get(30, TimeUnit.SECONDS);
 					var replacement = new BValue();
