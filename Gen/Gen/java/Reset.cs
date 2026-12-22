@@ -159,7 +159,7 @@ namespace Zeze.Gen.java
         {
             string value = var.Initial;
             if (value.Length == 0)
-                value = "java.match.BigDecimal.ZERO";
+                value = "java.math.BigDecimal.ZERO";
             if (isData)
                 sw.WriteLine(prefix + var.NamePrivate + " = " + value + ";");
             else
