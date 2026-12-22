@@ -2,6 +2,7 @@ package Zeze.Component;
 
 import static java.util.Objects.requireNonNull;
 
+import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Procedure;
 import demo.App;
@@ -23,10 +24,18 @@ public class TestAutoKey {
 	public void restartResumesAtReservedWatermark() throws Exception {
 		var app = App.getInstance();
 		app.Stop();
+		Config.DatabaseConf database = null;
 		long watermark = -1;
 		for (int round = 0; round < 3; round++) {
 			try {
-				app.Start();
+				var config = Config.load();
+				// 重启要重建网络服务，但 RocksDb 必须重新打开首轮分配的目录。
+				if (database != null && database.getDatabaseType() == Config.DbType.RocksDb) {
+					config.getDatabaseConfMap().put("", database);
+					config.setGlobalCacheManagerHostNameOrAddress(null);
+				}
+				app.Start(config);
+				database = config.getDatabaseConfMap().get("");
 				var zeze = requireNonNull(app.Zeze);
 				var serverId = zeze.getConfig().getServerId();
 				var key = zeze.getAutoKey("test1");
