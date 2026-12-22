@@ -20,8 +20,7 @@ import org.jspecify.annotations.Nullable;
 public final class Changes {
 	private static final Logger logger = LogManager.getLogger(Changes.class);
 
-	// 按需分配（无字段日志的整条 Put 不分配），getBeans 保证返回非空。
-	private @Nullable LongHashMap<BeanChange> beans; // 收集日志时记录所有 Bean 修改，key 为 Bean.objectId
+	private @Nullable LongHashMap<BeanChange> beanChanges; // 收集日志时记录所有 Bean 修改，key 为 Bean.objectId
 	private final HashMap<TableKey, Record> records = new HashMap<>(); // 收集记录级修改，用于监听通知与序列化传输
 	private final IdentityHashMap<Table, Set<ChangeListener>> listeners;
 	private final Savepoint finalSavepoint;
@@ -48,18 +47,18 @@ public final class Changes {
 		return snapshot != null ? new Changes(snapshot, t.lastSavepoint()) : null;
 	}
 
-	LongHashMap<BeanChange> getBeans() {
-		var b = beans;
-		return b != null ? b : (beans = new LongHashMap<>());
+	LongHashMap<BeanChange> getOrCreateBeanChanges() {
+		var nodes = beanChanges;
+		return nodes != null ? nodes : (beanChanges = new LongHashMap<>());
 	}
 
-	HashMap<TableKey, Record> getRecords() {
-		return records;
+	void discardRecords() {
+		records.clear();
 	}
 
 	/** 只创建并缓存节点，向上挂接由 collect 完成；与保存点日志迭代次序无关。 */
-	BeanChange getOrCreateChange(Bean source) {
-		var nodes = getBeans();
+	BeanChange getOrCreateBeanChange(Bean source) {
+		var nodes = getOrCreateBeanChanges();
 		long id = source.objectId();
 		var existing = nodes.get(id);
 		if (existing != null)
@@ -69,6 +68,117 @@ public final class Changes {
 		var created = source.createChange(finalLog);
 		nodes.put(id, created);
 		return created;
+	}
+
+	private boolean isInterested(Bean source) {
+		var root = source.rootInfo;
+		if (root == null)
+			return false;
+		var record = root.record();
+		assert record != null;
+		return listeners.containsKey(record.getTable());
+	}
+
+	/** 事务日志可同时作为字段变更；消费筛选和变更树构建统一在这里完成。 */
+	void collect(TransactionLog log) {
+		if (log instanceof CollectionTxnLog<?> collection) {
+			var source = collection.getSourceBean();
+			if (!isInterested(source))
+				return;
+			if (!collection.hasDelta()) {
+				getOrCreateRecord(source).hasIncompleteDelta = true;
+				return;
+			}
+			var node = getOrCreateBeanChange(source);
+			var parent = source.parent();
+			if (parent != null)
+				attach(parent, node);
+		} else if (log instanceof Change change) {
+			var source = log.getBelong();
+			if (source != null && isInterested(source))
+				attach(source, change);
+		}
+	}
+
+	// 受管父链属于同一条记录，入口已按表筛选监听器。
+	private void attach(Bean source, Change child) {
+		while (true) {
+			var node = getOrCreateBeanChange(source);
+			if (!node.addChild(source, child))
+				return;
+			var parent = source.parent();
+			if (parent == null)
+				return;
+			source = parent;
+			child = node;
+		}
+	}
+
+	private Record getOrCreateRecord(Bean source) {
+		var root = source.rootInfo;
+		assert root != null;
+		var sourceRecord = root.record();
+		assert sourceRecord != null;
+		return getOrCreateRecord(root.tableKey(), sourceRecord.getTable());
+	}
+
+	private Record getOrCreateRecord(TableKey key, Table table) {
+		return records.computeIfAbsent(key, k -> new Record(table));
+	}
+
+	void collectRecord(TableKey tKey, RecordAccessed ar) {
+		var table = ar.atomicTupleRecord.record().getTable();
+		if (!listeners.containsKey(table))
+			return;
+
+		var r = getOrCreateRecord(tKey, table);
+		Bean source = ar.atomicTupleRecord.strongRef();
+		if (ar.committedPutLog != null) {
+			var put = ar.committedPutLog.getValue();
+			r.state = put != null ? Record.Put : Record.Remove;
+			r.value = put != null ? put : source;
+			return;
+		}
+		if (r.hasIncompleteDelta) {
+			records.remove(tKey);
+			return;
+		}
+
+		// 只按当前根实例查找，旧根的修改不能进入本次 Edit。未命中时保留空编辑。
+		r.state = Record.Edit;
+		if (source != null && beanChanges != null) {
+			r.beanChange = beanChanges.get(source.objectId());
+			if (r.beanChange != null)
+				r.value = source;
+		}
+	}
+
+	@Override
+	public String toString() {
+		var sb = new StringBuilder();
+		ByteBuffer.BuildString(sb, records);
+		return sb.toString();
+	}
+
+	void notifyListener() {
+		for (var e : records.entrySet()) {
+			var v = e.getValue();
+			var callbacks = listeners.get(v.table);
+			if (callbacks != null) {
+				var k = e.getKey();
+				for (var l : callbacks) {
+					try {
+						l.OnChanged(k.getKey(), v);
+					} catch (Throwable ex) { // logger.error
+						logger.error("NotifyListener exception:", ex);
+					}
+				}
+			}
+		}
+	}
+
+	void finishCollect() {
+		if (beanChanges != null) beanChanges.foreachValue(BeanChange::finishCollect);
 	}
 
 	public static final class Record {
@@ -81,7 +191,7 @@ public final class Changes {
 		private @Nullable BeanChange beanChange;
 		private @Nullable Bean value;
 		private int state;
-		private boolean incomplete;
+		private boolean hasIncompleteDelta; // 集合增量不完整时跳过 Edit，Put 和 Remove 仍可通知。
 
 		private Record(Table table) {
 			this.table = table;
@@ -162,110 +272,4 @@ public final class Changes {
 		}
 	}
 
-	private boolean isInterested(Bean source) {
-		var root = source.rootInfo;
-		if (root == null)
-			return false;
-		var record = root.record();
-		assert record != null;
-		return listeners.containsKey(record.getTable());
-	}
-
-	/** 事务日志可同时作为字段变更；消费筛选和变更树构建统一在这里完成。 */
-	void collect(TransactionLog log) {
-		if (log instanceof CollectionTxnLog<?> collection) {
-			var source = collection.getSourceBean();
-			if (isInterested(source)) {
-				if (collection.hasDelta())
-					attach(source, getOrCreateChange(source));
-				else
-					getOrCreateRecord(source).incomplete = true;
-			}
-		} else if (log instanceof Change change) {
-			var source = log.getBelong();
-			if (source != null && source.isManaged())
-				collect(source, change);
-		}
-	}
-
-	void collect(Bean source, Change child) {
-		if (!isInterested(source))
-			return;
-		var node = getOrCreateChange(source);
-		if (node.addChild(source, child))
-			attach(source, node);
-	}
-
-	private void attach(Bean source, BeanChange node) {
-		var parent = source.parent();
-		if (parent != null)
-			collect(parent, node);
-	}
-
-	private Record getOrCreateRecord(Bean source) {
-		var root = source.rootInfo;
-		assert root != null;
-		var sourceRecord = root.record();
-		assert sourceRecord != null;
-		return getOrCreateRecord(root.tableKey(), sourceRecord.getTable());
-	}
-
-	private Record getOrCreateRecord(TableKey key, Table table) {
-		return records.computeIfAbsent(key, k -> new Record(table));
-	}
-
-	void collectRecord(TableKey tKey, RecordAccessed ar) {
-		var table = ar.atomicTupleRecord.record().getTable();
-		if (!listeners.containsKey(table))
-			return;
-
-		var r = getOrCreateRecord(tKey, table);
-		Bean source = ar.atomicTupleRecord.strongRef();
-		if (ar.committedPutLog != null) {
-			var put = ar.committedPutLog.getValue();
-			r.state = put != null ? Record.Put : Record.Remove;
-			r.value = put != null ? put : source;
-			return;
-		}
-		if (r.incomplete) {
-			records.remove(tKey);
-			return;
-		}
-
-		// 只按当前根实例查找，旧根的修改不能进入本次 Edit。未命中时保留空编辑。
-		r.state = Record.Edit;
-		if (source != null && beans != null) {
-			r.beanChange = beans.get(source.objectId());
-			if (r.beanChange != null)
-				r.value = source;
-		}
-	}
-
-	@Override
-	public String toString() {
-		var sb = new StringBuilder();
-		ByteBuffer.BuildString(sb, records);
-		return sb.toString();
-	}
-
-	void notifyListener() {
-		for (var e : records.entrySet()) {
-			var v = e.getValue();
-			var callbacks = listeners.get(v.table);
-			if (callbacks != null) {
-				var k = e.getKey();
-				for (var l : callbacks) {
-					try {
-						l.OnChanged(k.getKey(), v);
-					} catch (Throwable ex) { // logger.error
-						logger.error("NotifyListener exception:", ex);
-					}
-				}
-			}
-		}
-	}
-
-	void finishCollect() {
-		if (beans != null) beans.foreachValue(BeanChange::finishCollect);
-	}
 }

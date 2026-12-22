@@ -145,7 +145,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 						throw ex;
 					}
 					if (!collected)
-						changes.getRecords().clear(); // 补刷后正常返回，丢弃未完成采集的变更。
+						changes.discardRecords(); // 补刷后正常返回，丢弃未完成采集的变更。
 					Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush success, data saved", ex);
 				}
 			} finally {

@@ -227,10 +227,10 @@ public class TestMap2ChangeLifecycle {
 			if (structureFirst)
 				changes.collect(delta);
 			changes.collect(field);
-			var canonical = changes.getOrCreateChange(map);
+			var canonical = changes.getOrCreateBeanChange(map);
 			changes.collect(delta);
-			assertSame(canonical, changes.getOrCreateChange(map));
-			var rootChange = changes.getOrCreateChange(root);
+			assertSame(canonical, changes.getOrCreateBeanChange(map));
+			var rootChange = changes.getOrCreateBeanChange(root);
 			assertSame(canonical, rootChange.getVariableChange(variableId));
 			var encoded = encode(canonical).Copy();
 			var input = ByteBuffer.Wrap(encoded);

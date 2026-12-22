@@ -196,7 +196,7 @@ public class TestDynamicBeanCollect {
 		var changes = new Changes(listeners, savepoint);
 		changes.collect(fieldFirst ? inner : replace);
 		changes.collect(fieldFirst ? replace : inner);
-		var root = requireNonNull(changes.getBeans().get(requireNonNull(replace.getBelong()).objectId()));
+		var root = requireNonNull(changes.getOrCreateBeanChanges().get(requireNonNull(replace.getBelong()).objectId()));
 		assertFollowerHasSetBean(requireNonNull(root.getVariableChange(Table1.VAR_dynamic14)));
 	}
 }

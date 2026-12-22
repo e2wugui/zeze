@@ -35,7 +35,11 @@ public final class Map2TestSupport {
 	}
 
 	public static LogInt intLog(int id, int value) {
-		return new LogInt(new EmptyBean(), id, INT_VH, value);
+		return intLog(new EmptyBean(), id, value);
+	}
+
+	static LogInt intLog(Bean belong, int id, int value) {
+		return new LogInt(belong, id, INT_VH, value);
 	}
 
 	public static LogLong longLog(int id, long value) {
