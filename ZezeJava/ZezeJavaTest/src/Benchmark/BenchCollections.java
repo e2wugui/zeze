@@ -20,9 +20,13 @@ public class BenchCollections {
 	public static void testInit() throws Exception {
 		App.Instance.Start();
 		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-			Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			// 持久库可能保留 Infinite.Simulate 写入的同一行，在计时前重置基准使用的集合。
+			var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			record.getList9().clear();
+			record.getMap15().clear();
+			record.getSet10().clear();
+			record.getSortedmap1().clear();
 			return 0;
-
 		}, "createRecordAndLoad").call());
 	}
 
