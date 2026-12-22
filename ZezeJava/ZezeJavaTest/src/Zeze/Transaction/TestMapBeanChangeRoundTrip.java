@@ -97,14 +97,16 @@ public class TestMapBeanChangeRoundTrip {
 
 	@SuppressWarnings("unchecked")
 	private static List2Change<BValue> listLog(PList2<BValue> list) {
-		return (List2Change<BValue>)list.createChange(null);
+		var log = list.createChange(null);
+		ChangeTestSupport.attach(log, list, beanLog(list.get(0), 7));
+		log.finishCollect();
+		return (List2Change<BValue>)log;
 	}
 
 	@Test
 	public void inPlaceListDeltaPreservesExistingBeanInstance() {
 		var source = list();
 		var sourceLog = listLog(source);
-		ChangeTestSupport.attach(sourceLog, source, beanLog(source.get(0), 7));
 		var follower = list();
 		var oldBean = follower.get(0);
 		Map2TestSupport.apply(follower, sourceLog);
@@ -116,7 +118,6 @@ public class TestMapBeanChangeRoundTrip {
 	public void canonicalListEncodingDoesNotReconsultTheSourceList() {
 		var source = list();
 		var sourceLog = listLog(source);
-		ChangeTestSupport.attach(sourceLog, source, beanLog(source.get(0), 7));
 		var before = encode(sourceLog).Copy();
 		assertEquals(1, sourceLog.getChangedCount());
 		var replacement = new BValue();

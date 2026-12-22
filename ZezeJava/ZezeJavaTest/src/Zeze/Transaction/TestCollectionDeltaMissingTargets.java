@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import Zeze.Builtin.Provider.BLoad;
-import Zeze.Transaction.Collections.List2Change;
 import Zeze.Transaction.Collections.PList2;
 import Zeze.Transaction.Collections.PMap2;
 import demo.Module1.BValue;
@@ -30,10 +29,7 @@ public class TestCollectionDeltaMissingTargets {
 		assertEquals(2, plist.size());
 
 		// 回放时若编辑下标越界，应抛出异常并保持列表原状。
-		@SuppressWarnings("unchecked")
-		var oobChange = (List2Change<BLoad>)plist.createChange(null);
-		ChangeFixture.writableEdits(oobChange).put(new BeanChange(0, null), plist.size()); // ==size，越上界
-		var oob = Map2TestSupport.encode(oobChange);
+		var oob = ChangeFixture.invalidListEdit(plist, false, plist.size());
 		assertThrows(IndexOutOfBoundsException.class, () -> plist.applyDelta(oob));
 		assertEquals(2, plist.size());
 		assertSame(first, plist.get(0));
@@ -43,9 +39,7 @@ public class TestCollectionDeltaMissingTargets {
 
 		// 同一条增量内operations先于changed应用，changed抛出时整个应用中止：tmp不提交回list
 		//（列表不变），不存在"越界changed只跳过自己、operations仍生效"的部分应用。
-		var mixedChange = ChangeFixture.clearChange(plist);
-		ChangeFixture.writableEdits(mixedChange).put(new BeanChange(0, null), 99);
-		var mixed = Map2TestSupport.encode(mixedChange);
+		var mixed = ChangeFixture.invalidListEdit(plist, true, 99);
 		assertThrows(IndexOutOfBoundsException.class, () -> plist.applyDelta(mixed));
 		assertEquals(2, plist.size());
 		assertSame(first, plist.get(0));

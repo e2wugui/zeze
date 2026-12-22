@@ -13,12 +13,7 @@ import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Map2TestSupport;
 import Zeze.Transaction.Savepoint;
 
-/**
- * List2Change.addChild 的 changed 过滤：对每个 changed bean 按身份在最终列表中定位
- * 下标，不在列表（或本轮add）的剔除。定位语义回归钉：身份定位、重复元素取
- * 首个出现位置（对齐原线性扫的break语义）、死bean剔除——下标预建优化
- * （IdentityHashMap一遍）不得改变这些语义。
- */
+/** 收集结束时按元素身份解析下标，丢弃陈旧引用，重复引用取首个下标。 */
 @Fast
 public class TestList2ChangeEncodedIndex {
 	private static int indexOf(List2Change<?> log, BeanChange expected) {
@@ -31,9 +26,7 @@ public class TestList2ChangeEncodedIndex {
 	}
 
 
-	@SuppressWarnings("DataFlowIssue") // 此encode夹具只使用value/changed，不访问meta。
 	private static List2Change<BValue> newLog(List<BValue> finalList) {
-		// belong/self/meta仅为encode之外的场景服务，encode只读ctor传入的最终列表
 		var list = new PList2<BValue>(BValue.class);
 		list.addAll(finalList);
 		return (List2Change<BValue>)list.createChange(null);
@@ -58,6 +51,7 @@ public class TestList2ChangeEncodedIndex {
 		var vlogB = new BeanChange(0, b);
 		ChangeTestSupport.addField(vlogB, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogB);
+		log.finishCollect();
 		assertReplay(log, 0, 17, 0);
 
 		Assertions.assertEquals(1, log.getChangedCount());
@@ -75,6 +69,7 @@ public class TestList2ChangeEncodedIndex {
 		Assertions.assertTrue(log.addChild(source, child));
 		ChangeTestSupport.addField(child, Map2TestSupport.longLog(2, 11));
 		Assertions.assertFalse(log.addChild(source, child));
+		log.finishCollect();
 		var encoded = ByteBuffer.Allocate();
 		log.encode(encoded);
 		var follower = new PList2<BValue>(BValue.class);
@@ -93,10 +88,46 @@ public class TestList2ChangeEncodedIndex {
 		var vlogA = new BeanChange(0, a);
 		ChangeTestSupport.addField(vlogA, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogA);
+		log.finishCollect();
 		assertReplay(log, 17, 0, 0);
 
 		Assertions.assertEquals(0, indexOf(log, vlogA),
 			"重复元素取首个出现位置（对齐原线性扫break语义）");
+	}
+
+	@Test
+	public void equalChangesRemainDistinctAndStaleEntriesAreDiscarded() {
+		class EqualChange extends BeanChange {
+			EqualChange(BValue source) {
+				super(0, source);
+			}
+
+			@Override
+			public boolean equals(Object other) {
+				return other instanceof EqualChange;
+			}
+
+			@Override
+			public int hashCode() {
+				return 1;
+			}
+		}
+		var a = new BValue();
+		var b = new BValue();
+		var log = newLog(List.of(a, a, b, new BValue()));
+		var first = new EqualChange(a);
+		var last = new EqualChange(b);
+		ChangeTestSupport.addField(first, Map2TestSupport.intLog(1, 3));
+		ChangeTestSupport.addField(last, Map2TestSupport.intLog(1, 5));
+		var source = java.util.Objects.requireNonNull(log.getSource());
+		Assertions.assertTrue(log.addChild(source, last));
+		Assertions.assertTrue(log.addChild(source, new EqualChange(new BValue())));
+		Assertions.assertTrue(log.addChild(source, first));
+		log.finishCollect();
+		Assertions.assertEquals(2, log.getChangedCount());
+		Assertions.assertEquals(0, indexOf(log, first));
+		Assertions.assertEquals(2, indexOf(log, last));
+		assertReplay(log, 3, 0, 5, 0);
 	}
 
 	@Test
@@ -107,6 +138,7 @@ public class TestList2ChangeEncodedIndex {
 		var vlogDead = new BeanChange(0, dead);
 		ChangeTestSupport.addField(vlogDead, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogDead);
+		log.finishCollect();
 		assertReplay(log, 0);
 
 		Assertions.assertEquals(0, log.getChangedCount(), "身份不在最终列表的changed条目必须剔除");
@@ -117,6 +149,7 @@ public class TestList2ChangeEncodedIndex {
 		var log = newLog(List.of(new BValue()));
 		log.addChild(log.getSource(), new BeanChange(0, null));
 		log.addChild(log.getSource(), new BeanChange(0, new EmptyBean()));
+		log.finishCollect();
 
 		assertReplay(log, 0);
 
@@ -132,6 +165,7 @@ public class TestList2ChangeEncodedIndex {
 		delta.commit();
 		var log = (List2Change<BValue>)list.createChange(delta);
 		log.addChild(log.getSource(), new BeanChange(0, added));
+		log.finishCollect();
 
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);

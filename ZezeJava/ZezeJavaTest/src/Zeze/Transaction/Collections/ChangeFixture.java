@@ -1,11 +1,12 @@
 package Zeze.Transaction.Collections;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanChange;
 import org.jspecify.annotations.Nullable;
@@ -29,9 +30,13 @@ public final class ChangeFixture {
 		return new Map2Change<>(map.variableId(), null, map.getMeta(), values);
 	}
 
-	public static <V extends Bean> List2Change<V> clearChange(PList2<V> list) {
-		return new List2Change<>(list.variableId(), list, list.meta,
-				new ArrayList<>(List2TestSupport.<V>clearOperation()), null);
+	/** 直接编码越界下标，正常收集不会产生这样的载荷。 */
+	public static <V extends Bean> ByteBuffer invalidListEdit(PList2<V> list, boolean clear, int index) {
+		var bb = ByteBuffer.Allocate();
+		List<ListOp<V>> ops = clear ? List2TestSupport.clearOperation() : List.of();
+		ListDeltaCodec.encodeBeans(bb, ops, list.meta.valueEncodeType,
+				new BeanChange[]{new BeanChange(0, null)}, new int[]{index});
+		return bb;
 	}
 
 	public static <K, V extends Bean> Map<K, @Nullable V> modifiedSnapshot(Map2Change<K, V> change) {
@@ -66,11 +71,6 @@ public final class ChangeFixture {
 		var result = change.<BeanChange>newMap();
 		change.forEachChanged((key, value, child) -> result.put(key, child));
 		return result;
-	}
-
-	/** 编码边界测试可写入无效下标，直接修改载荷。 */
-	public static Map<BeanChange, Integer> writableEdits(List2Change<?> change) {
-		return change.changedForWrite();
 	}
 
 	public static <K, V> Map<K, @Nullable V> modifiedSnapshot(Map1Change<K, V> change) {

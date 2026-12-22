@@ -205,7 +205,8 @@ public class TestListDeltaStructure {
 	@Test
 	public void batchedInsertThenEditUsesFinalIndex() {
 		var logOps = new ArrayList<ListOp<BValue>>();
-		var log = new List2Change<>(0, null, List2Meta.get(BValue.class), logOps, null);
+		var source = new PList2<>(BValue.class);
+		var log = new List2Change<>(0, source, List2Meta.get(BValue.class), logOps, null);
 		var first = new BValue();
 		var second = new BValue();
 		first.setInt_1(1);
@@ -213,9 +214,12 @@ public class TestListDeltaStructure {
 		logOps.add(new ListOp<>(ListOp.OP_ADD, 0, first));
 		logOps.add(new ListOp<>(ListOp.OP_ADD, 1, second));
 		var original = java.util.List.copyOf(logOps);
-		var edit = new BeanChange(0, null);
+		var existingValue = new BValue();
+		source.addAll(java.util.List.of(first, second, existingValue));
+		var edit = new BeanChange(0, existingValue);
 		ChangeTestSupport.addField(edit, Map2TestSupport.intLog(1, 7));
-		ChangeFixture.writableEdits(log).put(edit, 2);
+		log.addChild(source, edit);
+		log.finishCollect();
 
 		var expected = ByteBuffer.Allocate();
 		expected.Append(new byte[]{0x24, 0x16, 0x10, 0, 0x44, 0x26}); // ADD(0, [first, second])

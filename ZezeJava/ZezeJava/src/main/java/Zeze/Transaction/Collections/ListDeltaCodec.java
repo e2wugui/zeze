@@ -1,7 +1,6 @@
 package Zeze.Transaction.Collections;
 
 import java.util.List;
-import java.util.Map;
 import java.util.function.BiConsumer;
 
 import Zeze.Collections.Persistents;
@@ -34,14 +33,15 @@ final class ListDeltaCodec {
 		bb.WriteByte(0);
 	}
 
-	static <V extends Bean> void encodeBeans(ByteBuffer bb, List<ListOp<V>> ops, int type, Map<BeanChange, Integer> edits) {
+	static <V extends Bean> void encodeBeans(ByteBuffer bb, List<ListOp<V>> ops, int type,
+			BeanChange[] edits, int[] indices) {
 		int last = encodeOperations(bb, ops, type, (out, value) -> value.encode(out));
-		if (!edits.isEmpty()) {
+		if (edits.length != 0) {
 			bb.WriteTag(last, CHANGED, IByteBuffer.MAP);
-			bb.WriteMapType(edits.size(), IByteBuffer.INTEGER, IByteBuffer.BEAN);
-			for (var e : edits.entrySet()) {
-				bb.WriteInt(e.getValue());
-				e.getKey().encode(bb);
+			bb.WriteMapType(edits.length, IByteBuffer.INTEGER, IByteBuffer.BEAN);
+			for (int i = 0; i < edits.length; i++) {
+				bb.WriteInt(indices[i]);
+				edits[i].encode(bb);
 			}
 		}
 		bb.WriteByte(0);

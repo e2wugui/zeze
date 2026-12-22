@@ -284,6 +284,7 @@ public class TestNativeDeltaBoundaries {
 		Map2TestSupport.attach(source);
 		var changes = Map2TestSupport.changes(source, new Savepoint());
 		changes.collect(leaf, Map2TestSupport.intLog(1, 7));
+		changes.finishCollect();
 		checkDelta(changes.getOrCreateChange(source), in -> {
 			var target = new PMap2<>(Integer.class, Bucket.class);
 			var first = new BValue();
