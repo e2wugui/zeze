@@ -144,6 +144,7 @@ public class TestChangesRecord {
 			var table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
 			var old = new AtomicReference<BValue>();
 			var fresh = new BValue();
+			var other = new BValue();
 			var phase = new AtomicInteger();
 			var callbacks = new AtomicInteger();
 			table.getChangeListenerMap().addListener((key, record) -> {
@@ -151,14 +152,15 @@ public class TestChangesRecord {
 					return;
 				var encoded = ByteBuffer.Allocate();
 				record.encode(encoded);
-				assertSame(fresh, record.getValue());
 				if (phase.get() == 1) {
+					assertSame(fresh, record.getValue());
 					assertEquals(Changes.Record.Put, record.getState());
 					assertNull(record.getBeanChange());
 					var applied = table.applyChange(null, encoded);
 					assertTrue(encoded.isEmpty());
 					assertEquals(30, requireNonNull(applied).getInt_1());
-				} else {
+				} else if (phase.get() == 2) {
+					assertSame(fresh, record.getValue());
 					assertEquals(Changes.Record.Edit, record.getState());
 					assertArrayEquals(new byte[]{2, 0x10, 40, 0}, encoded.Copy());
 					assertSame(fresh, requireNonNull(record.getBeanChange()).getSource());
@@ -167,6 +169,17 @@ public class TestChangesRecord {
 					assertSame(follower, table.applyChange(follower, encoded));
 					assertTrue(encoded.isEmpty());
 					assertEquals(40, follower.getInt_1());
+				} else if (Long.valueOf(1L).equals(key)) {
+					assertEquals(Changes.Record.Edit, record.getState());
+					assertNull(record.getBeanChange());
+					assertNull(record.getValue());
+					assertArrayEquals(new byte[]{2, 0}, encoded.Copy());
+				} else {
+					assertEquals(2L, key);
+					assertEquals(Changes.Record.Edit, record.getState());
+					assertSame(other, record.getValue());
+					assertSame(other, requireNonNull(record.getBeanChange()).getSource());
+					assertArrayEquals(new byte[]{2, 0x10, 50, 0}, encoded.Copy());
 				}
 				callbacks.incrementAndGet();
 			});
@@ -174,6 +187,7 @@ public class TestChangesRecord {
 				var value = table.getOrAdd(1L);
 				value.setInt_1(1);
 				old.set(value);
+				table.put(2L, other);
 				return Procedure.Success;
 			}, "seed").call());
 			phase.set(1);
@@ -193,6 +207,15 @@ public class TestChangesRecord {
 				return Procedure.Success;
 			}, "editCurrentAndStaleRoots").call());
 			assertEquals(2, callbacks.get());
+			phase.set(3);
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				assertSame(fresh, table.get(1L));
+				requireNonNull(old.get()).setInt_1(100);
+				assertSame(other, table.get(2L));
+				other.setInt_1(50);
+				return Procedure.Success;
+			}, "editStaleRootAndAnotherRecord").call());
+			assertEquals(4, callbacks.get());
 		} finally {
 			app.stop();
 		}

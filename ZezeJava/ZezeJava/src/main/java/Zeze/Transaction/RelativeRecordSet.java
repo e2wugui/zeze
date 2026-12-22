@@ -117,7 +117,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 	}
 
 	static void tryUpdateAndCheckpoint(Transaction trans, Procedure procedure,
-									   Runnable commit, @Nullable Changes changes) throws Exception {
+									   Runnable commit, @Nullable Changes changes) {
 		var checkpoint = procedure.getZeze().getCheckpoint();
 		// 停机后所有模式（含空事务）统一拒绝提交。
 		if (checkpoint == null)
@@ -144,7 +144,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 						Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush fail again, accept loss", ex2);
 						throw ex;
 					}
-					if (!collected && changes != null)
+					if (!collected)
 						changes.getRecords().clear(); // 补刷后正常返回，丢弃未完成采集的变更。
 					Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush success, data saved", ex);
 				}
@@ -565,7 +565,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 	}
 
 	static void flushWhenReduce(Record r, Checkpoint checkpoint) {
-		var rrs = r.getRelativeRecordSet();
+		RelativeRecordSet rrs = r.getRelativeRecordSet();
 		while (rrs != null) {
 			r.enterFairLock(); // 用来保护State的查看。
 			try {

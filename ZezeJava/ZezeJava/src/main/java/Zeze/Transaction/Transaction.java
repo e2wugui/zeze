@@ -570,14 +570,15 @@ public final class Transaction {
 			while (it.moveToNext())
 				changes.collect(it.value());
 		}
-		for (var ar : accessedRecords.values()) {
+		for (var entry : accessedRecords.entrySet()) {
+			var ar = entry.getValue();
 			if (ar.dirty)
-				changes.collectRecord(ar);
+				changes.collectRecord(entry.getKey(), ar);
 		}
 		changes.finishCollect();
 	}
 
-	private void finalCommit(Procedure proc, @Nullable Changes changes) throws Exception {
+	private void finalCommit(Procedure proc, @Nullable Changes changes) {
 		// 最终提交的数据应用阶段不可回滚，失败须终止进程。
 		proc.getZeze().getProcedureLockWatcher().doWatch(proc, accessedRecords);
 		var lastSp = savepoints.getLast();

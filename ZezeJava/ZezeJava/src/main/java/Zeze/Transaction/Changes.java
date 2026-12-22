@@ -79,8 +79,6 @@ public final class Changes {
 		private final Table table;
 		// 最终 Edit 只对应当前记录值的一棵根变更；空编辑保留 null。
 		private @Nullable BeanChange beanChange;
-		// 所有变更树，key is Record.Value。不会被序列化。
-		private @Nullable IdentityHashMap<Bean, BeanChange> beanChanges;
 		private @Nullable Bean value;
 		private int state;
 		private boolean incomplete;
@@ -97,13 +95,6 @@ public final class Changes {
 			return beanChange != null ? beanChange.getVariableChange(variableId) : null;
 		}
 
-		private void addRoot(Bean source, BeanChange node) {
-			// 仍按身份保留所有旧根，最终收集时筛选当前值。
-			if (beanChanges == null)
-				beanChanges = new IdentityHashMap<>();
-			beanChanges.put(source, node);
-		}
-
 		public @Nullable Bean getValue() {
 			return value;
 		}
@@ -114,30 +105,6 @@ public final class Changes {
 
 		public Table getTable() {
 			return table;
-		}
-
-		private void collect(RecordAccessed ar) {
-			beanChange = null;
-			value = null;
-			if (ar.committedPutLog != null) { // put or remove
-				var put = ar.committedPutLog.getValue();
-				if (put != null) {
-					value = put; // put
-					state = Put;
-				} else {
-					value = ar.atomicTupleRecord.strongRef(); // old
-					state = Remove;
-				}
-				return;
-			}
-
-			state = Edit;
-			var roots = beanChanges;
-			var root = roots != null ? roots.get(ar.atomicTupleRecord.strongRef()) : null;
-			if (root != null) {
-				value = ar.atomicTupleRecord.strongRef(); // old
-				beanChange = root; // edit
-			}
 		}
 
 		/** 单字节状态后，Put 写完整值，Edit 写根增量（空增量仅写结束符），Remove 无载荷。 */
@@ -190,13 +157,8 @@ public final class Changes {
 
 		@Override
 		public String toString() {
-			var sb = new StringBuilder();
-			sb.append("State=").append(state).append(" PutValue=").append(value);
-			sb.append("\nChange=").append(beanChange);
-			sb.append("\nAllChanges=");
-			if (beanChanges != null)
-				ByteBuffer.BuildSortedString(sb, beanChanges.values());
-			return sb.toString();
+			return "State=" + state + " PutValue=" + value +
+				"\nChange=" + beanChange;
 		}
 	}
 
@@ -236,11 +198,8 @@ public final class Changes {
 
 	private void attach(Bean source, BeanChange node) {
 		var parent = source.parent();
-		if (parent != null) {
+		if (parent != null)
 			collect(parent, node);
-			return;
-		}
-		getOrCreateRecord(source).addRoot(source, node);
 	}
 
 	private Record getOrCreateRecord(Bean source) {
@@ -255,16 +214,31 @@ public final class Changes {
 		return records.computeIfAbsent(key, k -> new Record(table));
 	}
 
-	void collectRecord(RecordAccessed ar) {
+	void collectRecord(TableKey tKey, RecordAccessed ar) {
 		var table = ar.atomicTupleRecord.record().getTable();
 		if (!listeners.containsKey(table))
 			return;
 
-		var tKey = ar.tableKey();
 		var r = getOrCreateRecord(tKey, table);
-		r.collect(ar);
-		if (r.state == Record.Edit && r.incomplete)
+		Bean source = ar.atomicTupleRecord.strongRef();
+		if (ar.committedPutLog != null) {
+			var put = ar.committedPutLog.getValue();
+			r.state = put != null ? Record.Put : Record.Remove;
+			r.value = put != null ? put : source;
+			return;
+		}
+		if (r.incomplete) {
 			records.remove(tKey);
+			return;
+		}
+
+		// 只按当前根实例查找，旧根的修改不能进入本次 Edit。未命中时保留空编辑。
+		r.state = Record.Edit;
+		if (source != null && beans != null) {
+			r.beanChange = beans.get(source.objectId());
+			if (r.beanChange != null)
+				r.value = source;
+		}
 	}
 
 	@Override
@@ -288,9 +262,6 @@ public final class Changes {
 					}
 				}
 			}
-			// 通知后释放临时变更节点引用。
-			if (v.beanChanges != null)
-				v.beanChanges.clear();
 		}
 	}
 
