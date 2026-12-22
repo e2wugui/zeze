@@ -80,7 +80,7 @@ Gen.exe -BeautifulVariableId solution.xml              :: 仅整理 XML 变量 i
 | `ts` / `cxx+ts` | `ts.Maker` | TypeScript |
 | `java` | `java.Maker` | Java |
 | `conf+cs` | `confcs.Maker` | C# 序列化的**可独立发布**版本，不依赖 Zeze 库；Bean 代码简洁，目前用于 Unity 配置 |
-| `conf+cs+net` | `cs.Maker.MakeConfCsNet` | 在 `conf+cs` 基础上增加**网络 + 日志增量同步**，同样可独立发布、不依赖 Zeze 库 |
+| `conf+cs+net` | `cs.Maker.MakeConfCsNet` | 在 `conf+cs` 基础上增加**网络 + ApplyDelta 增量回放**，同样可独立发布、不依赖 Zeze 库 |
 | `python` | `python.Maker` | Python |
 | ~~`cs`~~ | （分支已注释） | 普通 project 的 C# 输出走 conf 系列（`conf+cs` / `conf+cs+net`） |
 

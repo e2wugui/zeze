@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Reflection;
 using Zeze.Transaction;
-using Zeze.Transaction.Collections;
 
 namespace Zeze.Util
 {
@@ -59,24 +58,6 @@ namespace Zeze.Util
         {
             if (type.IsGenericType)
             {
-                var def = type.GetGenericTypeDefinition();
-
-                // Zeze.Transaction.Logs
-                if (def == typeof(Log<>))
-                    return $"Zeze.Transaction.Log<{GetStableName(type.GenericTypeArguments[0])}>";
-                if (def == typeof(LogMap1<,>))
-                    return $"Zeze.Transaction.Collections.LogMap1<{GetStableName(type.GenericTypeArguments[0])}, {GetStableName(type.GenericTypeArguments[1])}>";
-                if (def == typeof(LogMap2<,>))
-                    return $"Zeze.Transaction.Collections.LogMap2<{GetStableName(type.GenericTypeArguments[0])}, {GetStableName(type.GenericTypeArguments[1])}>";
-                if (def == typeof(LogSet1<>))
-                    return $"Zeze.Transaction.Collections.LogSet1<{GetStableName(type.GenericTypeArguments[0])}>";
-                if (def == typeof(LogList1<>))
-                    return $"Zeze.Transaction.Collections.LogList1<{GetStableName(type.GenericTypeArguments[0])}>";
-                if (def == typeof(LogList2<>))
-                    return $"Zeze.Transaction.Collections.LogList2<{GetStableName(type.GenericTypeArguments[0])}>";
-                if (def == typeof(LogOne<>))
-                    return $"Zeze.Transaction.Collections.LogOne<{GetStableName(type.GenericTypeArguments[0])}>";
-
                 throw new Exception($"Unsupported Generic Type {type.FullName}");
             }
 
@@ -102,9 +83,6 @@ namespace Zeze.Util
                 return "binary";
             if (type == typeof(string))
                 return "string";
-
-            if (type == typeof(LogConfDynamic))
-                return "Zeze.Transaction.LogDynamic";
 
             if (typeof(Serialize.Serializable).IsAssignableFrom(type))
                 return type.FullName;

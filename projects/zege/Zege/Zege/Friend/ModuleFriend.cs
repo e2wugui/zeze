@@ -103,9 +103,9 @@ namespace Zege.Friend
         [DispatchMode(Mode = DispatchMode.UIThread)]
         protected override Task<long> ProcessFriendNodeLogBeanNotify(Protocol p)
         {
-            // FollowerApply，可以全客户端只有一个协议。
-            // 这里把好友相关的两个表的FollowerApply定义到一起。
-            // 如果其他模块还需要FollowerApply，可以使用这个协议，也可以自己定义一个新的。
+            // ApplyChange，可以全客户端只有一个协议。
+            // 这里把好友相关的两个表的ApplyChange定义到一起。
+            // 如果其他模块还需要ApplyChange，可以使用这个协议，也可以自己定义一个新的。
             // 是否使用同一个协议，看服务器通知的时候new哪一个协议。
 
             var r = p as FriendNodeLogBeanNotify;
@@ -114,7 +114,7 @@ namespace Zege.Friend
             var table = GetFriendNodes(tableName);
             var key = new BLinkedMapNodeKey();
             key.Decode(bb.ReadByteBuffer());
-            table.FollowerApply(key, bb);
+            table.ApplyChange(key, bb);
             return Task.FromResult(ResultCode.Success);
         }
 

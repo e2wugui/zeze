@@ -97,6 +97,23 @@ namespace Zeze.Builtin.LoginQueue
             }
         }
 
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
+        {
+            switch (_i_)
+            {
+            case 1:
+                Token = _o_.ReadBinary(_t_);
+                return true;
+            case 2:
+                LinkIp = _o_.ReadString(_t_);
+                return true;
+            case 3:
+                LinkPort = _o_.ReadInt(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
+            }
+        }
+
         public override void ClearParameters()
         {
             Token = Zeze.Net.Binary.Empty;

@@ -2,7 +2,6 @@
 using Zege.Friend;
 using Zeze.Builtin.Collections.LinkedMap;
 using Zeze.Serialize;
-using Zeze.Transaction.Collections;
 using Zeze.Transaction;
 using Zeze.Util;
 using System.Collections.ObjectModel;
@@ -122,14 +121,13 @@ namespace Zege.Notify
             var _ = bb.ReadString(); // Read TableName. Skip.
             var key = new BLinkedMapNodeKey();
             key.Decode(bb.ReadByteBuffer());
-            FollowerApply(key, bb);
+            ApplyChange(key, bb);
             return Task.FromResult(ResultCode.Success);
         }
 
-        public void FollowerApply(BLinkedMapNodeKey key, ByteBuffer bb)
+        public void ApplyChange(BLinkedMapNodeKey key, ByteBuffer bb)
         {
-            int state;
-            state = bb.ReadInt();
+            int state = bb.ReadByte();
             switch (state)
             {
                 case ChangesRecord.Remove:
@@ -158,19 +156,19 @@ namespace Zege.Notify
 
                 case ChangesRecord.Edit:
                     {
-                        var logBean = new HashSet<LogBean>();
-                        bb.Decode(logBean);
-                        var it = logBean.GetEnumerator();
-                        if (it.MoveNext())
+                        var indexOf = IndexOf(key.NodeId);
+                        if (indexOf < 0)
                         {
-                            var indexOf = IndexOf(key.NodeId);
-                            if (indexOf < 0)
-                                return;
-                            Nodes[indexOf].Node.FollowerApply(it.Current);
-                            UpdateItemsSource(UpdateType.Update, Nodes[indexOf]);
+                            // This page has not been loaded. Consume exactly one root delta.
+                            bb.SkipUnknownField(ByteBuffer.BEAN);
+                            return;
                         }
+                        Nodes[indexOf].Node.ApplyDelta(bb);
+                        UpdateItemsSource(UpdateType.Update, Nodes[indexOf]);
                     }
                     break;
+                default:
+                    throw new System.InvalidOperationException("Unknown record change state " + state);
             }
         }
 

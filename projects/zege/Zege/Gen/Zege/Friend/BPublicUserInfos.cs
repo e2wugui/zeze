@@ -84,7 +84,7 @@ namespace Zege.Friend
                 if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP)
                 {
                     int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
-                    for (int _n_ = _o_.ReadUInt(); _n_ > 0; _n_--)
+                    for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--)
                     {
                         var _k_ = _o_.ReadString(_s_);
                         var _v_ = _o_.ReadBean(new Zege.Friend.BPublicUserInfo(), _t_);
@@ -102,16 +102,14 @@ namespace Zege.Friend
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Zeze.Transaction.Collections.CollApply.ApplyMap2(Infos, vlog); break;
-                }
+            case 1:
+                Zeze.Transaction.Collections.MapDeltaCodec.Apply(_o_, _t_, Infos, ByteBuffer.BYTES, _b_ => _b_.ReadString(ByteBuffer.BYTES), ByteBuffer.BEAN, _b_ => _b_.ReadBean(new Zege.Friend.BPublicUserInfo(), ByteBuffer.BEAN), Zeze.Transaction.Collections.Delta.EditBean);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

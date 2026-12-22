@@ -110,6 +110,26 @@ namespace Zeze.Builtin.LoginQueue
             }
         }
 
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
+        {
+            switch (_i_)
+            {
+            case 1:
+                SerialId = _o_.ReadLong(_t_);
+                return true;
+            case 2:
+                ServerId = _o_.ReadInt(_t_);
+                return true;
+            case 3:
+                ExpireTime = _o_.ReadLong(_t_);
+                return true;
+            case 4:
+                LinkServerId = _o_.ReadInt(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
+            }
+        }
+
         public override void ClearParameters()
         {
             SerialId = 0;

@@ -7,13 +7,13 @@ namespace Zeze.Gen.confcs
     {
         readonly Bean bean;
         readonly Project project;
-        readonly bool followerApply;
+        readonly bool applyDelta;
 
-        public BeanFormatter(Project prj, Bean bean, bool followerApply = false)
+        public BeanFormatter(Project prj, Bean bean, bool applyDelta = false)
         {
             this.project = prj;
             this.bean = bean;
-            this.followerApply = followerApply;
+            this.applyDelta = applyDelta;
         }
 
         public void Make(string baseDir)
@@ -94,8 +94,8 @@ namespace Zeze.Gen.confcs
             if (false == string.IsNullOrEmpty(macro))
                 sw.WriteLine($"#endif // {macro}");
             cs.Decode.Make(bean, sw, "        ");
-            if (followerApply)
-                FollowerApply.Make(bean, sw, "        ");
+            if (applyDelta)
+                ApplyDelta.Make(bean, sw, "        ");
 
             cs.ClearParameters.Make(bean, sw, "        ");
         }

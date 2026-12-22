@@ -140,19 +140,23 @@ namespace Zege.Friend
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Zeze.Transaction.Collections.CollApply.ApplySet1(Members, vlog); break;
-                    case 2: RsaPublicKey = ((Zeze.Transaction.Log<Zeze.Net.Binary>)vlog).Value; break;
-                    case 3: RandomData = ((Zeze.Transaction.Log<Zeze.Net.Binary>)vlog).Value; break;
-                    case 4: Signed = ((Zeze.Transaction.Log<Zeze.Net.Binary>)vlog).Value; break;
-                }
+            case 1:
+                Zeze.Transaction.Collections.SetDeltaCodec.Apply(_o_, _t_, Members, ByteBuffer.BYTES, _b_ => _b_.ReadString(ByteBuffer.BYTES));
+                return true;
+            case 2:
+                RsaPublicKey = _o_.ReadBinary(_t_);
+                return true;
+            case 3:
+                RandomData = _o_.ReadBinary(_t_);
+                return true;
+            case 4:
+                Signed = _o_.ReadBinary(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

@@ -29,7 +29,6 @@ namespace Zeze.Gen
 
         private XmlElement Self;
         private XmlElement ModuleStartSelf;
-        private XmlElement FollowerApplyTablesSelf;
 
         public string BuiltinNG { get; set; }
         public bool BuiltinNotGen => BuiltinNG.Equals("true");
@@ -136,8 +135,7 @@ namespace Zeze.Gen
                         // Make 的时候解析。
                         break;
                     case "FollowerApplyTables":
-                        FollowerApplyTablesSelf = e;
-                        // Make conf+cs+net 的时候解析。
+                        Console.Error.WriteLine("FollowerApplyTables is obsolete. Declare required beans with <bean ref=.../>.");
                         break;
                     default:
                         throw new Exception("unknown element name: " + e.Name);
@@ -357,14 +355,14 @@ namespace Zeze.Gen
             }
         }
 
-        private static void ValidateFollowerFieldIds(HashSet<Types.Type> depends)
+        protected static void ValidateDeltaFieldIds(IEnumerable<Bean> beans)
         {
-            foreach (var type in depends)
+            foreach (var bean in beans)
             {
-                if (type is not Bean bean || bean.BaseBean == null)
+                if (bean.BaseBean == null)
                     continue;
 
-                // LogBean keys all field edits by variableId, including fields declared in a base bean.
+                // Delta dispatches all field edits by variableId, including fields declared in a base bean.
                 var fields = new Dictionary<int, string>();
                 for (var declaring = bean; declaring != null; declaring = declaring.BaseBean)
                 {
@@ -375,7 +373,7 @@ namespace Zeze.Gen
                         var field = $"{declaring.FullName}.{variable.Name}";
                         if (!fields.TryAdd(variable.Id, field))
                             throw new InvalidOperationException(
-                                $"FollowerApply field id {variable.Id} is shared by {fields[variable.Id]} and {field}.");
+                                $"Delta field id {variable.Id} is shared by {fields[variable.Id]} and {field}.");
                     }
                 }
             }
@@ -418,32 +416,13 @@ namespace Zeze.Gen
                     break;
                 case "conf+cs+net":
                     {
-                        var dependsFollowerApplyTables = new HashSet<Types.Type>();
-                        if (FollowerApplyTablesSelf != null)
-                        {
-                            string parent = Program.Debug ? "Project(" + Name + ')' : null;
-                            var followerApplyTables = Program.Refs(FollowerApplyTablesSelf, "table", "name");
-                            foreach (var tFullName in followerApplyTables)
-                            {
-                                var table = Program.GetNamedObject<Table>(tFullName);
-                                table.Depends(dependsFollowerApplyTables, parent);
-                            }
-                            var refBeans = Program.Refs(FollowerApplyTablesSelf, "bean", "ref");
-                            foreach (var refBean in refBeans)
-                            {
-                                var bean = Program.GetNamedObject<Bean>(refBean);
-                                bean.Depends(dependsFollowerApplyTables, parent);
-                            }
-                            IncludeBeanBases(dependsFollowerApplyTables, parent);
-                            ValidateFollowerFieldIds(dependsFollowerApplyTables);
-                        }
-
+                        ValidateDeltaFieldIds(AllBeans.Values);
                         // 警告，confcs.Maker为了简化，没有生成Gen目录，而是直接放到ProjectName下，这样和需要实现的代码混在一起，
                         // 会导致自己实现代码被删除，所以不能直接使用confcs.Maker。
                         // 这个platform有网络协议以及模块。需要重新写一份MakeConfCsNet，
                         // 选择需要生成的内容以及重新定义生成目录。
 
-                        new cs.Maker(this).MakeConfCsNet(dependsFollowerApplyTables);
+                        new cs.Maker(this).MakeConfCsNet();
                     }
                     break;
                 case "python":

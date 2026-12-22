@@ -1,116 +1,135 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using ConfCsDynamicLogs;
+using System.Linq;
+using System.Globalization;
 using ConfCsDynamicLogs.Demo;
 using Zeze.Serialize;
 using Zeze.Transaction;
-using Zeze.Transaction.Collections;
 using Zeze.Util;
 
-FollowerApplyTables.RegisterLog();
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
 var table = new Orders();
-Apply(0);
-Check(table.Value is DerivedOrder, "put derived order");
-Apply(1);
-Check(table.Value.Amounts.Count == 0 && table.Value.Quantities.Count == 1
-    && table.Value.Quantities[0] is Quantity { Value: 42 }, "dynamic list add");
-Apply(2);
-Check(table.Value.DirectQuantity is Quantity { Value: 84 }, "dynamic field replacement");
-Apply(3);
-Check(table.Value.QuantityMap[3] is Quantity { Value: 21 }
-    && table.Value.AmountSorted[5] is Amount { Value: 63 }, "dynamic map replacements");
-Apply(4);
-Check(table.Value.Quantities[0] is Quantity { Value: 43 }, "nested dynamic list edit");
-Apply(5);
-Check(table.Value.DirectQuantity == null, "empty dynamic field replacement");
-var originalDetail = table.Value.Detail;
-Apply(9);
-Check(ReferenceEquals(table.Value.Detail, originalDetail) && originalDetail.Revision == 1
-    && originalDetail.Payload is Quantity { Value: 64 }, "dynamic replacement inside LogOne child edit");
-Apply(10);
-Check(ReferenceEquals(table.Value.Detail, originalDetail)
-    && originalDetail.Payload is Quantity { Value: 65 }, "dynamic value edit inside LogOne child edit");
-Apply(6);
-Check(!ReferenceEquals(table.Value.Detail, originalDetail) && table.Value.Detail.Revision == 1
-    && table.Value.Detail.Payload is Quantity { Value: 64 }, "committed nested replacement");
-Apply(7);
-Check(table.Value.Detail.Payload is Quantity { Value: 65 }, "committed nested edit");
-Apply(8);
-Check(table.Value.Detail.Revision == 2 && table.Value.Detail.Payload is Quantity { Value: 90 },
-    "committed whole LogOne replacement");
-var mixed = ReadRoot(9);
-mixed.Variables.Add(11, new Log<int> { VariableId = 11, Value = 12 });
-table.Value.FollowerApply(mixed);
-Check(table.Value.LocalRevision == 12 && table.Value.Detail.Payload is Quantity { Value: 64 },
-    "derived and inherited fields in the same edit");
-
-CheckWrappedEdits((wrapper, log) =>
+for (int i = 0; i < 44; i++)
 {
-    var list = new List<WrappedQuantity> { wrapper };
-    var delta = new LogList2<WrappedQuantity>();
-    delta.Changed.Add(log, new LogList2<WrappedQuantity>.OutInt { Value = 0 });
-    CollApply.ApplyList2(list, delta);
-    return list[0];
-});
-CheckWrappedEdits((wrapper, log) =>
-{
-    var map = new Dictionary<int, WrappedQuantity> { [1] = wrapper };
-    var delta = new LogMap2<int, WrappedQuantity>();
-    delta.ChangedWithKey.Add(1, log);
-    CollApply.ApplyMap2(map, delta);
-    return map[1];
-});
-CheckWrappedEdits((wrapper, log) =>
-{
-    var map = new SortedDictionary<int, WrappedQuantity> { [1] = wrapper };
-    var delta = new LogSortedMap2<int, WrappedQuantity>();
-    delta.ChangedWithKey.Add(1, log);
-    CollApply.ApplyMap2(map, delta);
-    return map[1];
-});
-var taggedPayload = ByteBuffer.Allocate();
-taggedPayload.WriteBool(false);
-taggedPayload.WriteBool(true);
-taggedPayload.WriteByte(0);
-var scalarChild = new LogBean();
-scalarChild.Variables.Add(2, new Log<int> { VariableId = 2, Value = 3 });
-scalarChild.Encode(taggedPayload);
-var taggedLog = new LogOne<Detail>();
-taggedLog.Decode(ByteBuffer.Wrap(taggedPayload.Copy()));
-var encoded = ByteBuffer.Allocate();
-taggedLog.Encode(encoded);
-Check(encoded.Copy().AsSpan().SequenceEqual(taggedPayload.Copy()), "C# LogOne child tag round trip");
-Console.WriteLine("Java Changes.Record -> C# Decode -> FollowerApply passed");
-
-void CheckWrappedEdits(Func<WrappedQuantity, LogBean, WrappedQuantity> apply)
-{
-    var wrapper = new WrappedQuantity();
-    var replacement = (LogBean)((LogOne<Detail>)ReadRoot(9).Variables[10]).LogBean.Variables[1];
-    Check(ReferenceEquals(apply(wrapper, replacement), wrapper) && wrapper.Bean is Quantity { Value: 64 },
-        "wrapped dynamic replacement");
-    var edit = (LogBean)((LogOne<Detail>)ReadRoot(10).Variables[10]).LogBean.Variables[1];
-    Check(ReferenceEquals(apply(wrapper, edit), wrapper) && wrapper.Bean is Quantity { Value: 65 },
-        "wrapped dynamic edit");
+    var old = table.Value;
+    var detail = old?.Detail;
+    var payload = detail?.Payload;
+    var quantity = old?.Quantities.FirstOrDefault();
+    var line = old?.Lines.LastOrDefault();
+    var item = old?.Items.GetValueOrDefault(1);
+    var bb = ByteBuffer.Wrap(File.ReadAllBytes(Path.Combine(args[0], i + ".bin")));
+    ChangesRecord.Apply(bb, name => name == "orders" ? table : throw new Exception(name));
+    Check(bb.Size == 0, "unread delta " + i);
+    var current = table.Value;
+    var snapshot = ByteBuffer.Wrap(File.ReadAllBytes(Path.Combine(args[0], i + ".snapshot")));
+    if (i == 43)
+    {
+        Check(current == null && snapshot.Size == 0, "remove");
+        break;
+    }
+    var expected = new Order();
+    expected.Decode(snapshot);
+    Check(snapshot.Size == 0, "unread snapshot " + i);
+    Check(current != null && (i == 0 || ReferenceEquals(old, current)), "record identity " + i);
+    Check(current.Numbers.SequenceEqual(expected.Numbers) && current.Labels.SetEquals(expected.Labels)
+        && current.Prices.OrderBy(p => p.Key).SequenceEqual(expected.Prices.OrderBy(p => p.Key))
+        && current.Sorted.SequenceEqual(expected.Sorted)
+        && current.Lines.Select(q => q.Value).SequenceEqual(expected.Lines.Select(q => q.Value))
+        && current.Items.Count == expected.Items.Count && current.Items.All(p => expected.Items[p.Key].Value == p.Value.Value)
+        && current.Ordered.Count == expected.Ordered.Count && current.Ordered.All(p => expected.Ordered[p.Key].Value == p.Value.Value)
+        && (current.Codes ?? Array.Empty<byte>()).SequenceEqual(expected.Codes ?? Array.Empty<byte>())
+        && (current.Weights ?? Array.Empty<float>()).SequenceEqual(expected.Weights ?? Array.Empty<float>())
+        && current.Total == expected.Total && current.Note == expected.Note
+        && current.Detail.Revision == expected.Detail.Revision
+        && Number(current.Detail.Payload) == Number(expected.Detail.Payload)
+        && Number(current.DirectQuantity) == Number(expected.DirectQuantity)
+        && current.Amounts.Count == 0 && current.Quantities.Select(Number).SequenceEqual(expected.Quantities.Select(Number))
+        && current.QuantityMap.Count == expected.QuantityMap.Count
+        && current.QuantityMap.All(p => Number(p.Value) == Number(expected.QuantityMap[p.Key]))
+        && current.AmountSorted.Count == expected.AmountSorted.Count
+        && current.AmountSorted.All(p => ((Amount)p.Value).Value == ((Amount)expected.AmountSorted[p.Key]).Value),
+        "snapshot mismatch " + i);
+    switch (i)
+    {
+        case 4: Check(ReferenceEquals(quantity, current.Quantities[0]), "dynamic edit identity"); break;
+        case 5: Check(current.DirectQuantity == null, "dynamic reset"); break;
+        case 6: Check(ReferenceEquals(detail, current.Detail), "nested edit identity"); break;
+        case 7: Check(ReferenceEquals(payload, current.Detail.Payload), "nested dynamic identity"); break;
+        case 8: Check(!ReferenceEquals(detail, current.Detail), "whole bean replacement"); break;
+        case 9:
+            Check(current.Enabled && current.ByteValue == 255 && current.ShortValue == -300
+                && current.Units == 123456 && current.Serial == long.MinValue
+                && current.Ratio == 0.25f && current.Weight == -0.125
+                && current.DataBytes.Equals(expected.DataBytes) && current.ProductKey.Number == 91
+                && current.Point.y == 2 && current.Position.z == 3 && current.Color.w == 4
+                && current.Rotation.w == 4 && current.Cell.x == -1 && current.GridPoint.y == -2,
+                "scalar, key and vector fields");
+            break;
+        case 10:
+            Check(ReferenceEquals(line, current.Lines[0]) && ReferenceEquals(item, current.Items[1]),
+                "final list index and map identity");
+            Check(current.QuantityMap[3] == null && !ReferenceEquals(quantity, current.Quantities[0]),
+                "dynamic collection replacement");
+            break;
+    }
 }
 
-LogBean ReadRoot(int index)
-{
-    var bb = ByteBuffer.Wrap(File.ReadAllBytes(Path.Combine(args[0], index + ".bin")));
-    Check(bb.ReadString() == "orders", "change table");
-    table.DecodeKey(bb.ReadByteBuffer());
-    Check(bb.ReadUInt() == ChangesRecord.Edit && bb.ReadUInt() == 1, "single root edit");
-    var root = new LogBean();
-    root.Decode(bb);
-    Check(bb.Size == 0, "unread root edit bytes");
-    return root;
-}
+static int? Number(ConfBean bean) => ((Quantity)bean)?.Value;
 
-void Apply(int index)
+var derived = new DerivedOrder();
+var mixed = ByteBuffer.Allocate();
+mixed.WriteTag(0, 10, ByteBuffer.BEAN);
+mixed.WriteTag(0, 2, ByteBuffer.BEAN);
+mixed.WriteTag(0, 2, ByteBuffer.INTEGER);
+mixed.WriteInt(5);
+mixed.WriteByte(0);
+mixed.WriteByte(0);
+mixed.WriteTag(10, 11, ByteBuffer.INTEGER);
+mixed.WriteInt(7);
+mixed.WriteByte(0);
+derived.ApplyDelta(mixed);
+Check(mixed.Size == 0 && derived.Detail.Revision == 5 && derived.LocalRevision == 7, "inherited fields");
+derived.ClearParameters();
+Check(derived.Detail.Revision == 0 && derived.LocalRevision == 0, "clear inherited and local fields");
+
+var reusable = new Order { DirectQuantity = new Quantity { Value = 9 } };
+reusable.ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x76, 0x17, 0, 0, 0, 0 }));
+Check(reusable.DirectQuantity == null, "dynamic reset before reuse");
+reusable.ClearParameters();
+reusable.DirectQuantity = new Quantity { Value = 7 };
+reusable.ClearParameters();
+Check(reusable.DirectQuantity == null, "clear populated dynamic field");
+
+var stream = ByteBuffer.Wrap(new byte[] { 2, 0, 2, 0x36, 0x17, 7, 0x10, 9, 0, 0, 0, 0 });
+Check(ReferenceEquals(derived, ChangesRecord.Apply(derived, stream, () => new DerivedOrder())), "empty edit");
+derived = ChangesRecord.Apply(derived, stream, () => new DerivedOrder());
+Check(ChangesRecord.Apply(derived, stream, () => new DerivedOrder()) == null && stream.Size == 0,
+    "unknown nested field and consecutive records");
+
+var wrapper = new WrappedQuantity();
+wrapper.ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x17, 7, 0x10, 9, 0, 0 }));
+var wrapped = wrapper.Bean;
+wrapper.ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x27, 7, 0x10, 8, 0, 0 }));
+Check(ReferenceEquals(wrapped, wrapper.Bean) && Number(wrapped) == 8, "wrapped dynamic edit");
+Reject(() => wrapper.ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x27, 6, 0, 0 })));
+Reject(() => ChangesRecord.Apply<Order>(null, ByteBuffer.Wrap(new byte[] { 2, 0 }), () => new Order()));
+Reject(() => ChangesRecord.Apply(new Order(), ByteBuffer.Wrap(new byte[] { 3 }), () => new Order()));
+Reject(() => new Order().ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x76, 0x17, 8, 0, 0, 0 })));
+Reject(() => new Order().ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x70, 1, 0 })));
+Reject(() => new Order().ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x16, 0x46, 0, 0, 0 })));
+Reject(() => new Order().ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x86, 0x35, 6, 1, 4, 0, 0, 0 })));
+Reject(() => new Order().ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x03, 0, 0 })));
+Reject(() => new Order().ApplyDelta(ByteBuffer.Wrap(new byte[] { 0xf0, 0xf0, 0xff, 0xff, 0xff, 0xff })));
+Reject(() => new Order().ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x76, 0x17, 7 })));
+Console.WriteLine("44 Java changes, snapshots and C# delta boundary checks passed");
+
+static void Reject(Action action)
 {
-    var bb = ByteBuffer.Wrap(File.ReadAllBytes(Path.Combine(args[0], index + ".bin")));
-    ChangesRecord.FollowerApply(bb, name => name == "orders" ? table : throw new Exception(name));
-    Check(bb.Size == 0, "unread bytes in change " + index);
+    try { action(); }
+    catch (InvalidOperationException) { return; }
+    catch (Exception e) when (e.Message.StartsWith("EnsureRead ")) { return; }
+    throw new Exception("Expected invalid delta to fail");
 }
 
 static void Check(bool condition, string message)

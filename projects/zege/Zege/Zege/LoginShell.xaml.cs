@@ -13,7 +13,6 @@ namespace Zege
         {
             InitializeComponent();
             LoggingConfiguration();
-            FollowerApplyTables.RegisterLog();
 
             App.OnError = DisplayAlertAsync;
         }

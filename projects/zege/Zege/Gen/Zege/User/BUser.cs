@@ -328,30 +328,56 @@ namespace Zege.User
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Account = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 2: Type = ((Zeze.Transaction.Log<int>)vlog).Value; break;
-                    case 3: CreateTime = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                    case 4: Nick = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 20: LastCertIndex = ((Zeze.Transaction.Log<int>)vlog).Value; break;
-                    case 21: Cert = ((Zeze.Transaction.Log<Zeze.Net.Binary>)vlog).Value; break;
-                    case 22: State = ((Zeze.Transaction.Log<int>)vlog).Value; break;
-                    case 23: PrepareTime = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                    case 24: PrepareRandomData = ((Zeze.Transaction.Log<Zeze.Net.Binary>)vlog).Value; break;
-                    case 30: RealFlags = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                    case 31: RealName = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 32: IdentityCard = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 33: Phone = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 34: Zeze.Transaction.Collections.CollApply.ApplyList1(BankCard, vlog); break;
-                    case 35: FaceToFace = ((Zeze.Transaction.Log<bool>)vlog).Value; break;
-                }
+            case 1:
+                Account = _o_.ReadString(_t_);
+                return true;
+            case 2:
+                Type = _o_.ReadInt(_t_);
+                return true;
+            case 3:
+                CreateTime = _o_.ReadLong(_t_);
+                return true;
+            case 4:
+                Nick = _o_.ReadString(_t_);
+                return true;
+            case 20:
+                LastCertIndex = _o_.ReadInt(_t_);
+                return true;
+            case 21:
+                Cert = _o_.ReadBinary(_t_);
+                return true;
+            case 22:
+                State = _o_.ReadInt(_t_);
+                return true;
+            case 23:
+                PrepareTime = _o_.ReadLong(_t_);
+                return true;
+            case 24:
+                PrepareRandomData = _o_.ReadBinary(_t_);
+                return true;
+            case 30:
+                RealFlags = _o_.ReadLong(_t_);
+                return true;
+            case 31:
+                RealName = _o_.ReadString(_t_);
+                return true;
+            case 32:
+                IdentityCard = _o_.ReadString(_t_);
+                return true;
+            case 33:
+                Phone = _o_.ReadString(_t_);
+                return true;
+            case 34:
+                Zeze.Transaction.Collections.ListDeltaCodec.Apply(_o_, _t_, BankCard, ByteBuffer.BYTES, _b_ => _b_.ReadString(ByteBuffer.BYTES));
+                return true;
+            case 35:
+                FaceToFace = _o_.ReadBool(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

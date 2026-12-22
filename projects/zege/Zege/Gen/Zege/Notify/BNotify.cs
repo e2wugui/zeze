@@ -138,7 +138,7 @@ namespace Zege.Notify
                 if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP)
                 {
                     int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
-                    for (int _n_ = _o_.ReadUInt(); _n_ > 0; _n_--)
+                    for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--)
                     {
                         var _k_ = _o_.ReadString(_s_);
                         var _v_ = _o_.ReadString(_t_);
@@ -166,20 +166,26 @@ namespace Zege.Notify
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Title = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 2: Type = ((Zeze.Transaction.Log<int>)vlog).Value; break;
-                    case 3: Zeze.Transaction.Collections.CollApply.ApplyMap1(Properties, vlog); break;
-                    case 4: Data = ((Zeze.Transaction.Log<Zeze.Net.Binary>)vlog).Value; break;
-                    case 5: Expire = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                }
+            case 1:
+                Title = _o_.ReadString(_t_);
+                return true;
+            case 2:
+                Type = _o_.ReadInt(_t_);
+                return true;
+            case 3:
+                Zeze.Transaction.Collections.MapDeltaCodec.Apply(_o_, _t_, Properties, ByteBuffer.BYTES, _b_ => _b_.ReadString(ByteBuffer.BYTES), ByteBuffer.BYTES, _b_ => _b_.ReadString(ByteBuffer.BYTES));
+                return true;
+            case 4:
+                Data = _o_.ReadBinary(_t_);
+                return true;
+            case 5:
+                Expire = _o_.ReadLong(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

@@ -172,7 +172,7 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 
 - 使用配套的新版 `Gen.exe` 重新生成相关表、Bean 和 BeanKey，并与 Java 运行库一起升级。
 - **线格式变更**。字段按编号递增写原生 Tag，以 0 结束。集合、CollOne、DynamicBean 的增量统一使用 BEAN，删除了复合增量的 BYTES 长度外帧和日志 typeId。String、Binary、Decimal 仍使用原生 BYTES。
-- **同步切换**。先停止产生旧格式记录，使用旧端排空待回放记录，或以一致的完整快照和对应偏移重建副本。再同时切换收发端和生成代码。没有新旧格式双读。详见[增量协议和实测](DELTA_NATIVE_TAGS.md)。
+- **同步切换**。先停止产生旧格式记录，使用旧端排空待回放记录，或以一致的完整快照和对应偏移重建副本。再同时切换收发端和生成代码。没有新旧格式双读。
 - 已移除 `Zeze.History.Helper`、`LogRegistry`、`LogRegistration`、`LogMeta`、`BeanKeyMeta`、`LogOneMeta`、`LogOneValue`、`LogDynamicValue` 以及全部 `Log*Value` 基类（合并回对应 `Log*` 类），同时移除生成的 `registerLogs` 和 `followerApply` 方法。
 
 | 旧调用 | 新调用 |
@@ -195,6 +195,28 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 已删除 `Log.isFramedDelta()` 和 `Bean.applyFramedDelta()`。手写 Bean 和 BeanKey 按 BEAN 写出的完整值必须遵守标准 Tag、继承分隔符和结束符规则，确保已知解码和通用跳过消费相同范围。动态完整值使用 DYNAMIC。
 未知业务字段可跳过，未知操作、非法结构和缺失目标会中断回放。失败时副本可能已部分修改，应丢弃并重新同步。
 `DynamicBean` 的编辑增量携带目标 `expectedSpecialTypeId`，状态分歧时抛出 `IllegalStateException`。
+
+### C# 客户端增量回放（conf+cs+net）
+
+Java 发送端、C# 运行库和生成代码须配套升级。切换前用旧版本排空增量，或重新获取完整快照。新客户端不双读旧日志格式。
+
+1. 移除 XML 的 `<FollowerApplyTables>` 和启动时的 `FollowerApplyTables.RegisterLog()`。生成器对旧配置给出警告。仅靠原注册配置引用的类型应显式声明 `<bean ref="..."/>`。用新版 Gen 重新生成项目和组件，清理旧的 `FollowerApplyTables.cs`。
+2. 使用 `confcs.csproj` 或同步运行库源码，删除原 `Log`、`LogBean`、`LogConfDynamic`、集合日志及 `CollApply`。手写 Bean 覆写 `ApplyDeltaField`，未知字段交给基类。父子类的非瞬态字段编号须互不冲突。
+3. 选择与当前读取位置匹配的入口。一次调用只消费一条变更。
+
+| 输入起点 | 调用 |
+|---|---|
+| 表名、带长度的 Key、记录 | `ChangesRecord.Apply(bb, getTable)` |
+| 已读表名与 Key，下一字节为记录状态 | `ChangesRecord.Apply(table, key, bb)` |
+| 业务自行管理缓存，下一字节为记录状态 | `value = ChangesRecord.Apply(value, bb, () => new BValue())` |
+| 已读 Edit 状态，下一字节为根字段 Tag | `value.ApplyDelta(bb)` |
+
+Remove 返回 null，Put 完整解码后替换，Edit 原位修改已有对象。空 Edit 仍须消费结束符。缺少 Edit 目标、动态类型不匹配或操作非法时终止回放。流式回放失败时对象可能已经部分修改，须丢弃副本并重新同步。对于明确未加载的分页记录，可在读完 Edit 状态后调用 `bb.SkipUnknownField(ByteBuffer.BEAN)` 消费整个根增量。
+
+动态值使用各字段自己的特殊编号映射，0 对应空值。生成字段和集合元素用 null 表示空，手写 `ConfDynamicBean` 使用 `ConfEmptyBean`。完整值的 BEAN 与 DYNAMIC 不再隐式互读。`conf+cs+net` 的 `array[byte]` 按 Java List 编码，二进制块使用 `binary`。Java BigDecimal 须限制在 C# decimal 可精确表示的范围内。
+
+在 JDK 21 和 .NET 10 环境运行 `confcs/tests/confcs-dynamic-logs/run.ps1`，可用 Java 实际提交的记录和完整快照验证 C# 回放。
+
 ### 进程内变更 API 迁移
 
 本次 Java API 调整需要重新编译调用方。完整 Bean、持久化和上述原生 Tag 增量格式均不变。

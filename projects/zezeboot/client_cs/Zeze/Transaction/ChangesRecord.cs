@@ -1,64 +1,56 @@
 ﻿using System;
-using System.Collections.Generic;
 using Zeze.Serialize;
-using Zeze.Transaction.Collections;
+using Zeze.Util;
 
 namespace Zeze.Transaction
 {
-    /// <summary>
-    /// 这个类描述了增量更新的Changes.Record的解码和FollowerApply过程。
-    /// 编码参见Table.ChangeListenerEncodeWithTableName。
-    /// 客户端数据存储通常更加灵活，而且需要更新UI，所以这个代码用处不大。
-    /// 【建议】客户端的解码和FollowerApply参考这个代码完全自己实现一份。
-    /// </summary>
-    public class ChangesRecord
+    /// <summary>读取 Java Changes.Record。Edit 原位回放，失败后须丢弃副本并重新同步。</summary>
+    public static class ChangesRecord
     {
         public const int Remove = 0;
         public const int Put = 1;
         public const int Edit = 2;
 
-        public int State { get; set; }
-        public Util.ConfBean Value { get; set; }
-        public ISet<LogBean> LogBean { get; } = new HashSet<LogBean>();
-
-        // 解码辅助方法，
-        // 这是c#客户端版本，其他版本可以参考这个自己实现。
-        // 这个类用于 conf+cs+net，需要以拷贝源码的方式发布。
-
-        public static void FollowerApply(ByteBuffer bb, Func<string, ChangesTable> GetTable)
+        public static void Apply(ByteBuffer bb, Func<string, ChangesTable> getTable)
         {
-            var tableName = bb.ReadString();
-            var table = GetTable(tableName);
-            var key = table.DecodeKey(bb.ReadByteBuffer());
-            new ChangesRecord().FollowerApply(table, key, bb);
+            var table = getTable(bb.ReadString());
+            var keyBytes = bb.ReadByteBuffer();
+            var key = table.DecodeKey(keyBytes);
+            if (keyBytes.Size != 0)
+                throw new InvalidOperationException("Unconsumed record key bytes");
+            Apply(table, key, bb);
         }
 
-        private void FollowerApply(ChangesTable table, object key, ByteBuffer bb)
+        public static void Apply(ChangesTable table, object key, ByteBuffer bb)
         {
-            State = bb.ReadInt();
-            switch (State)
+            int state = bb.ReadByte();
+            var result = ApplyValue(state, state == Edit ? table.Get(key) : null, bb, table.NewValueBean);
+            if (state == Put)
+                table.Put(key, result);
+            else if (state == Remove)
+                table.Remove(key);
+        }
+
+        public static T Apply<T>(T previous, ByteBuffer bb, Func<T> newValue) where T : ConfBean
+            => ApplyValue(bb.ReadByte(), previous, bb, newValue);
+
+        private static T ApplyValue<T>(int state, T previous, ByteBuffer bb, Func<T> newValue) where T : ConfBean
+        {
+            switch (state)
             {
                 case Remove:
-                    table.Remove(key);
-                    break;
-
+                    return null;
                 case Put:
-                    Value = table.NewValueBean();
-                    Value.Decode(bb);
-                    table.Put(key, Value);
-                    break;
-
+                    var value = newValue();
+                    value.Decode(bb);
+                    return value;
                 case Edit:
-                    bb.Decode(LogBean);
-                    using (var it = LogBean.GetEnumerator())
-                    {
-                        if (it.MoveNext())
-                        {
-                            var existBean = table.Get(key);
-                            existBean?.FollowerApply(it.Current);
-                        }
-                    }
-                    break;
+                    if (previous == null)
+                        throw new InvalidOperationException("Cannot edit a missing record");
+                    previous.ApplyDelta(bb);
+                    return previous;
+                default:
+                    throw new InvalidOperationException("Unknown record change state " + state);
             }
         }
     }
@@ -66,9 +58,9 @@ namespace Zeze.Transaction
     public interface ChangesTable
     {
         object DecodeKey(ByteBuffer bb);
-        Util.ConfBean NewValueBean();
-        Util.ConfBean Get(object key);
-        void Put(object key, Util.ConfBean value);
+        ConfBean NewValueBean();
+        ConfBean Get(object key);
+        void Put(object key, ConfBean value);
         void Remove(object key);
     }
 }

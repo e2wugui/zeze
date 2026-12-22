@@ -4,7 +4,6 @@ using Zeze.Builtin.Collections.LinkedMap;
 using Zeze.Net;
 using Zeze.Serialize;
 using Zeze.Transaction;
-using Zeze.Transaction.Collections;
 
 namespace Zege.Friend
 {
@@ -38,10 +37,9 @@ namespace Zege.Friend
             FirstItemSource = firstItemSource;
         }
 
-        public void FollowerApply(BLinkedMapNodeKey key, ByteBuffer bb)
+        public void ApplyChange(BLinkedMapNodeKey key, ByteBuffer bb)
         {
-            int state;
-            state = bb.ReadInt();
+            int state = bb.ReadByte();
             switch (state)
             {
                 case ChangesRecord.Remove:
@@ -70,19 +68,19 @@ namespace Zege.Friend
 
                 case ChangesRecord.Edit:
                     {
-                        var logBean = new HashSet<LogBean>();
-                        bb.Decode(logBean);
-                        var it = logBean.GetEnumerator();
-                        if (it.MoveNext())
+                        var indexOf = IndexOf(key.NodeId);
+                        if (indexOf < 0)
                         {
-                            var indexOf = IndexOf(key.NodeId);
-                            if (indexOf < 0)
-                                return;
-                            Nodes[indexOf].Node.FollowerApply(it.Current);
-                            UpdateItemsSource(UpdateType.Update, Nodes[indexOf]);
+                            // This page has not been loaded. Consume exactly one root delta.
+                            bb.SkipUnknownField(ByteBuffer.BEAN);
+                            return;
                         }
+                        Nodes[indexOf].Node.ApplyDelta(bb);
+                        UpdateItemsSource(UpdateType.Update, Nodes[indexOf]);
                     }
                     break;
+                default:
+                    throw new System.InvalidOperationException("Unknown record change state " + state);
             }
         }
 

@@ -9,6 +9,8 @@ namespace Zeze.Gen.cs
         {
             sw.WriteLine(prefix + "public override void ClearParameters()");
             sw.WriteLine(prefix + "{");
+            if (bean.BaseBean != null && Project.MakingInstance.Platform.StartsWith("conf+cs"))
+                sw.WriteLine(prefix + "    base.ClearParameters();");
             foreach (Variable var in bean.VariablesIdOrder)
             {
                 ClearParameters e = new ClearParameters(var, sw, prefix + "    ");
@@ -123,7 +125,10 @@ namespace Zeze.Gen.cs
 
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine($"{prefix}{variable.NameUpper1}.ClearParameters();");
+            if (Project.MakingInstance.Platform.StartsWith("conf+cs"))
+                sw.WriteLine($"{prefix}{variable.NameUpper1} = null;");
+            else
+                sw.WriteLine($"{prefix}{variable.NameUpper1}.ClearParameters();");
         }
 
         public void InitialVector(string def)

@@ -138,19 +138,23 @@ namespace Zege.Message
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Zeze.Transaction.Collections.CollApply.ApplyList1(Addresses, vlog); break;
-                    case 2: ServerSee = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 3: Protocol = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 4: Port = ((Zeze.Transaction.Log<int>)vlog).Value; break;
-                }
+            case 1:
+                Zeze.Transaction.Collections.ListDeltaCodec.Apply(_o_, _t_, Addresses, ByteBuffer.BYTES, _b_ => _b_.ReadString(ByteBuffer.BYTES));
+                return true;
+            case 2:
+                ServerSee = _o_.ReadString(_t_);
+                return true;
+            case 3:
+                Protocol = _o_.ReadString(_t_);
+                return true;
+            case 4:
+                Port = _o_.ReadInt(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

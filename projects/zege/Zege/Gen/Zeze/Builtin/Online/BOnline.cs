@@ -190,22 +190,32 @@ namespace Zeze.Builtin.Online
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Link = ((Zeze.Transaction.Log<Zeze.Builtin.Online.BLink>)vlog).Value; break;
-                    case 2: LoginVersion = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                    case 3: Zeze.Transaction.Collections.CollApply.ApplySet1(ReliableNotifyMark, vlog); break;
-                    case 4: ReliableNotifyIndex = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                    case 5: ReliableNotifyConfirmIndex = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                    case 6: ServerId = ((Zeze.Transaction.Log<int>)vlog).Value; break;
-                    case 7: LogoutVersion = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                }
+            case 1:
+                Link = _o_.ReadBean(new Zeze.Builtin.Online.BLink(), _t_);
+                return true;
+            case 2:
+                LoginVersion = _o_.ReadLong(_t_);
+                return true;
+            case 3:
+                Zeze.Transaction.Collections.SetDeltaCodec.Apply(_o_, _t_, ReliableNotifyMark, ByteBuffer.BYTES, _b_ => _b_.ReadString(ByteBuffer.BYTES));
+                return true;
+            case 4:
+                ReliableNotifyIndex = _o_.ReadLong(_t_);
+                return true;
+            case 5:
+                ReliableNotifyConfirmIndex = _o_.ReadLong(_t_);
+                return true;
+            case 6:
+                ServerId = _o_.ReadInt(_t_);
+                return true;
+            case 7:
+                LogoutVersion = _o_.ReadLong(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

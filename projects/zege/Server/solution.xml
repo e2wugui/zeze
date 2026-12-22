@@ -479,7 +479,7 @@
 			<variable id="5" name="Expire"        type="long"/> 到期时间，默认 0， 表示永久。
 		</bean>
 
-		<!-- LogBean.FollowerApply -->
+		<!-- Changes.Record Delta -->
 		<bean name="BNotifyNodeLogBean">
 			<variable id="1" name="ChangeLog" type="binary"/>
 		</bean>
@@ -553,11 +553,6 @@
 			<module ref="User"/>
 			<module ref="Notify"/>
 		</service>
-		<FollowerApplyTables>
-			<table name="Zeze.Builtin.Collections.LinkedMap.tLinkedMapNodes"/>
-			<bean ref="Zege.Notify.BNotify"/>
-			<bean ref="Zege.Friend.BFriend"/>
-		</FollowerApplyTables>
 	</project>
 
 </solution>

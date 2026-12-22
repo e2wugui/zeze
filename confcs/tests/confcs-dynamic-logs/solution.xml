@@ -1,5 +1,8 @@
 <solution name="ConfCsDynamicLogs" ModuleIdAllowRanges="1">
     <module name="Demo" id="1">
+        <beankey name="ItemKey">
+            <variable id="1" name="number" type="int"/>
+        </beankey>
         <bean name="Amount">
             <variable id="1" name="value" type="int"/>
         </bean>
@@ -29,6 +32,32 @@
                 <value bean="Amount:7"/>
             </variable>
             <variable id="10" name="detail" type="Detail"/>
+            <variable id="12" name="numbers" type="list[int]"/>
+            <variable id="13" name="labels" type="set[int]"/>
+            <variable id="14" name="prices" type="map[int,long]"/>
+            <variable id="15" name="sorted" type="sortedmap[int,int]"/>
+            <variable id="16" name="lines" type="list[Quantity]"/>
+            <variable id="17" name="items" type="map[int,Quantity]"/>
+            <variable id="18" name="ordered" type="sortedmap[int,Quantity]"/>
+            <variable id="19" name="total" type="decimal"/>
+            <variable id="20" name="note" type="string"/>
+            <variable id="21" name="enabled" type="bool"/>
+            <variable id="22" name="byteValue" type="byte"/>
+            <variable id="23" name="shortValue" type="short"/>
+            <variable id="24" name="units" type="int"/>
+            <variable id="25" name="serial" type="long"/>
+            <variable id="26" name="ratio" type="float"/>
+            <variable id="27" name="weight" type="double"/>
+            <variable id="28" name="dataBytes" type="binary"/>
+            <variable id="29" name="productKey" type="ItemKey"/>
+            <variable id="30" name="point" type="vector2"/>
+            <variable id="31" name="position" type="vector3"/>
+            <variable id="32" name="color" type="vector4"/>
+            <variable id="33" name="rotation" type="quaternion"/>
+            <variable id="34" name="cell" type="vector2int"/>
+            <variable id="35" name="gridPoint" type="vector3int"/>
+            <variable id="36" name="codes" type="array[byte]"/>
+            <variable id="37" name="weights" type="array[float]"/>
         </bean>
         <bean name="DerivedOrder" base="Order">
             <variable id="11" name="localRevision" type="int"/>
@@ -39,8 +68,5 @@
     </project>
     <project name="Client" GenDir="obj/csharp" SrcDir="obj/csharp-src" platform="conf+cs+net">
         <bean ref="ConfCsDynamicLogs.Demo.DerivedOrder"/>
-        <FollowerApplyTables>
-            <bean ref="ConfCsDynamicLogs.Demo.DerivedOrder"/>
-        </FollowerApplyTables>
     </project>
 </solution>

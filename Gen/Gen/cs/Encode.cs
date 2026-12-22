@@ -228,6 +228,9 @@ namespace Zeze.Gen.cs
                 case TypeBinary:
                     sw.WriteLine(prefix + bufname + ".WriteBinary(" + varName + ");");
                     break;
+                case TypeDecimal:
+                    sw.WriteLine(prefix + bufname + ".WriteString(" + varName + ".ToString(System.Globalization.CultureInfo.InvariantCulture));");
+                    break;
                 case TypeString:
                     sw.WriteLine(prefix + bufname + ".WriteString(" + varName + ");");
                     break;
@@ -264,7 +267,7 @@ namespace Zeze.Gen.cs
             if (id <= 0)
                 throw new Exception("invalid variable.id");
             Types.Type vt = type.ValueType;
-            if (type is TypeArray && vt is TypeByte)
+            if (type is TypeArray && vt is TypeByte && Project.MakingInstance.Platform != "conf+cs+net")
             {
                 sw.WriteLine(prefix + "var _x_ = " + varname + ';');
                 sw.WriteLine(prefix + "if (_x_ != null && _x_.Length != 0)");
@@ -417,14 +420,12 @@ namespace Zeze.Gen.cs
                     sw.WriteLine($"{prefix}if (_x_ != null)");
                     sw.WriteLine($"{prefix}{{");
                     sw.WriteLine($"{prefix}    _i_ = {bufname}.WriteTag(_i_, {id}, {TypeTagName.GetName(type)});");
-                    sw.WriteLine($"{prefix}    {bufname}.WriteLong(GetSpecialTypeIdFromBean_{id}(_x_));");
-                    sw.WriteLine($"{prefix}    _x_.Encode({bufname});");
+                    sw.WriteLine($"{prefix}    {bufname}.WriteDynamicValue(_x_, GetSpecialTypeIdFromBean_{id});");
                     sw.WriteLine($"{prefix}}}");
                 }
                 else
                 {
-                    sw.WriteLine($"{prefix}{bufname}.WriteLong(GetSpecialTypeIdFromBean_{parentId}({varname}));");
-                    sw.WriteLine($"{prefix}{varname}.Encode({bufname});");
+                    sw.WriteLine($"{prefix}{bufname}.WriteDynamicValue({varname}, GetSpecialTypeIdFromBean_{parentId});");
                 }
             }
             else if (id > 0)
@@ -596,15 +597,15 @@ namespace Zeze.Gen.cs
         {
             if (id > 0)
             {
-                sw.WriteLine(prefix + "int _x_ = " + varname + ';');
+                sw.WriteLine(prefix + "decimal _x_ = " + varname + ';');
                 sw.WriteLine(prefix + "if (_x_ != 0)");
                 sw.WriteLine(prefix + "{");
                 sw.WriteLine(prefix + "    _i_ = " + bufname + ".WriteTag(_i_, " + id + ", " + TypeTagName.GetName(type) + ");");
-                sw.WriteLine(prefix + "    " + bufname + ".WriteString(_x_.ToString());");
+                sw.WriteLine(prefix + "    " + bufname + ".WriteString(_x_.ToString(System.Globalization.CultureInfo.InvariantCulture));");
                 sw.WriteLine(prefix + "}");
             }
             else
-                sw.WriteLine(prefix + bufname + ".WriteString(" + varname + ".ToString());");
+                sw.WriteLine(prefix + bufname + ".WriteString(" + varname + ".ToString(System.Globalization.CultureInfo.InvariantCulture));");
         }
 
         public void Visit(TypeGTable type)

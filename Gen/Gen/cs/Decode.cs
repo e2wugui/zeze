@@ -253,10 +253,14 @@ namespace Zeze.Gen.cs
                 sw.WriteLine(prefix + $"{varname} = {bufname}.ReadString();");
         }
 
-        string DecodeElement(Types.Type type, string typeVar)
+        string DecodeElement(Types.Type type, string typeVar) => ReadElement(type, typeVar, bufname);
+
+        internal static string ReadElement(Types.Type type, string typeVar, string bufname)
         {
             switch (type)
             {
+                case TypeDecimal:
+                    return $"decimal.Parse({bufname}.ReadString({typeVar}), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture)";
                 case TypeBool:
                     return bufname + ".ReadBool(" + typeVar + ')';
                 case TypeByte:
@@ -336,7 +340,7 @@ namespace Zeze.Gen.cs
             if (id <= 0)
                 throw new Exception("invalid variable.id");
             Types.Type vt = type.ValueType;
-            if (type is TypeArray && vt is TypeByte)
+            if (type is TypeArray && vt is TypeByte && Project.MakingInstance.Platform != "conf+cs+net")
             {
                 sw.WriteLine(prefix + "if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.BYTES)");
                 sw.WriteLine(prefix + $"    {varname} = {bufname}.ReadBytes();");
@@ -395,56 +399,21 @@ namespace Zeze.Gen.cs
             DecodeCollection(type);
         }
 
-        public void Visit(TypeMap type)
-        {
-            if (id <= 0)
-                throw new Exception("invalid variable.id");
-            Types.Type kt = type.KeyType;
-            Types.Type vt = type.ValueType;
-            sw.WriteLine(prefix + "var _x_ = " + varname + ';');
-            sw.WriteLine(prefix + "_x_.Clear();");
-            sw.WriteLine(prefix + "if ((_t_ & ByteBuffer.TAG_MASK) == " + TypeTagName.GetName(type) + ")");
-            sw.WriteLine(prefix + "{");
-            sw.WriteLine(prefix + "    int _s_ = (_t_ = " + bufname + ".ReadByte()) >> ByteBuffer.TAG_SHIFT;");
-            sw.WriteLine(prefix + "    for (int _n_ = " + bufname + ".ReadUInt(); _n_ > 0; _n_--)");
-            sw.WriteLine(prefix + "    {");
-            if (IsOldStyleEncodeDecodeType(kt))
-            {
-                kt.Accept(new Define("_k_", sw, prefix + "        "));
-                kt.Accept(new Decode("_k_", 0, bufname, sw, prefix + "        ", varUpperName1, "_s_"));
-            }
-            else
-            {
-                sw.WriteLine(prefix + "        var _k_ = " + DecodeElement(kt, "_s_") + ';');
-            }
-            if (IsOldStyleEncodeDecodeType(vt))
-            {
-                vt.Accept(new Define("_v_", sw, prefix + "        "));
-                vt.Accept(new Decode("_v_", 0, bufname, sw, prefix + "        ", varUpperName1, "_t_"));
-            }
-            else
-            {
-                sw.WriteLine(prefix + "        var _v_ = " + DecodeElement(vt, "_t_") + ';');
-            }
-            sw.WriteLine($"{prefix}        _x_.Add(_k_, _v_);");
-            sw.WriteLine(prefix + "    }");
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine(prefix + "else");
-            sw.WriteLine(prefix + "    " + bufname + ".SkipUnknownFieldOrThrow(_t_, \"Map\");");
-        }
+        public void Visit(TypeMap type) => DecodeMap(type.KeyType, type.ValueType);
 
-        public void Visit(TypeSortedMap type)
+        public void Visit(TypeSortedMap type) => DecodeMap(type.KeyType, type.ValueType);
+
+        void DecodeMap(Types.Type kt, Types.Type vt)
         {
             if (id <= 0)
                 throw new Exception("invalid variable.id");
-            Types.Type kt = type.KeyType;
-            Types.Type vt = type.ValueType;
             sw.WriteLine(prefix + "var _x_ = " + varname + ';');
             sw.WriteLine(prefix + "_x_.Clear();");
-            sw.WriteLine(prefix + "if ((_t_ & ByteBuffer.TAG_MASK) == " + TypeTagName.GetName(type) + ")");
+            sw.WriteLine(prefix + "if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP)");
             sw.WriteLine(prefix + "{");
             sw.WriteLine(prefix + "    int _s_ = (_t_ = " + bufname + ".ReadByte()) >> ByteBuffer.TAG_SHIFT;");
-            sw.WriteLine(prefix + "    for (int _n_ = " + bufname + ".ReadUInt(); _n_ > 0; _n_--)");
+            var readSize = Project.MakingInstance.Platform.StartsWith("conf+cs") ? "ReadUIntPositive" : "ReadUInt";
+            sw.WriteLine($"{prefix}    for (int _n_ = {bufname}.{readSize}(); _n_ > 0; _n_--)");
             sw.WriteLine(prefix + "    {");
             if (IsOldStyleEncodeDecodeType(kt))
             {
@@ -491,15 +460,7 @@ namespace Zeze.Gen.cs
         {
             if (Project.MakingInstance.Platform.StartsWith("conf+cs"))
             {
-                var tmpName = id > 0 ? "_x_" : "_y_";
-                sw.WriteLine($"{prefix}if (({typeVarName} & ByteBuffer.TAG_MASK) == ByteBuffer.DYNAMIC)");
-                sw.WriteLine($"{prefix}{{");
-                sw.WriteLine($"{prefix}    var {tmpName} = CreateBeanFromSpecialTypeId_{type.Variable.Id}({bufname}.ReadLong());");
-                sw.WriteLine($"{prefix}    {tmpName}.Decode({bufname});");
-                sw.WriteLine($"{prefix}    {varname} = {tmpName};");
-                sw.WriteLine($"{prefix}}}");
-                sw.WriteLine($"{prefix}else");
-                sw.WriteLine($"{prefix}    {bufname}.SkipUnknownFieldOrThrow(_t_, \"DynamicBean\");");
+                sw.WriteLine($"{prefix}{varname} = {bufname}.ReadDynamicValue({typeVarName}, CreateBeanFromSpecialTypeId_{type.Variable.Id});");
             }
             else if (id > 0)
                 sw.WriteLine(prefix + bufname + ".ReadDynamic(" + varname + ", _t_);");
@@ -593,7 +554,7 @@ namespace Zeze.Gen.cs
 
         public void Visit(TypeDecimal type)
         {
-            sw.WriteLine($"{prefix}{varname} = decimal.Parse({bufname}.ReadString());");
+            sw.WriteLine($"{prefix}{varname} = {ReadElement(type, typeVarName, bufname)};");
         }
 
         public void Visit(TypeGTable type)

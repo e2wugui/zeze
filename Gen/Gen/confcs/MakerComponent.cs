@@ -44,7 +44,7 @@ namespace Zeze.Gen.confcs
                 if (bean.IsRocks)
                     new rrcs.BeanFormatter(bean).Make(genDir);
                 else
-                    new BeanFormatter(Project, bean).Make(genDir);
+                    new BeanFormatter(Project, bean, applyDelta: true).Make(genDir);
             }
             foreach (Types.BeanKey beanKey in Project.AllBeanKeys.Values)
                 new cs.BeanKeyFormatter(beanKey).Make(genDir);

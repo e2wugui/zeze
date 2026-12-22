@@ -97,18 +97,20 @@ namespace Zege.Friend
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Group = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 2: DepartmentId = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                    case 3: Name = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                }
+            case 1:
+                Group = _o_.ReadString(_t_);
+                return true;
+            case 2:
+                DepartmentId = _o_.ReadLong(_t_);
+                return true;
+            case 3:
+                Name = _o_.ReadString(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

@@ -66,8 +66,7 @@ namespace Zeze.Builtin.Collections.LinkedMap
                 if (_x_ != null)
                 {
                     _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.DYNAMIC);
-                    _o_.WriteLong(GetSpecialTypeIdFromBean_2(_x_));
-                    _x_.Encode(_o_);
+                    _o_.WriteDynamicValue(_x_, GetSpecialTypeIdFromBean_2);
                 }
             }
             _o_.WriteByte(0);
@@ -84,14 +83,7 @@ namespace Zeze.Builtin.Collections.LinkedMap
             }
             if (_i_ == 2)
             {
-                if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.DYNAMIC)
-                {
-                    var _x_ = CreateBeanFromSpecialTypeId_2(_o_.ReadLong());
-                    _x_.Decode(_o_);
-                    Value = _x_;
-                }
-                else
-                    _o_.SkipUnknownFieldOrThrow(_t_, "DynamicBean");
+                Value = _o_.ReadDynamicValue(_t_, CreateBeanFromSpecialTypeId_2);
                 _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
             }
             while (_t_ != 0)
@@ -101,24 +93,24 @@ namespace Zeze.Builtin.Collections.LinkedMap
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Id = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 2: Value = Zeze.Transaction.Collections.CollApply.ApplyDynamic(Value, vlog); break;
-                }
+            case 1:
+                Id = _o_.ReadString(_t_);
+                return true;
+            case 2:
+                Value = Zeze.Transaction.Collections.Delta.ApplyDynamic(_o_, _t_, Value, GetSpecialTypeIdFromBean_2, CreateBeanFromSpecialTypeId_2);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 
         public override void ClearParameters()
         {
             Id = "";
-            Value.ClearParameters();
+            Value = null;
         }
     }
 }

@@ -163,22 +163,32 @@ namespace Zege.Message
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Type = ((Zeze.Transaction.Log<int>)vlog).Value; break;
-                    case 2: SecureKeyIndex = ((Zeze.Transaction.Log<int>)vlog).Value; break;
-                    case 3: SecureMessage = ((Zeze.Transaction.Log<Zeze.Net.Binary>)vlog).Value; break;
-                    case 4: From = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 5: Group = ((Zeze.Transaction.Log<string>)vlog).Value; break;
-                    case 6: DepartmentId = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                    case 7: MessageId = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                }
+            case 1:
+                Type = _o_.ReadInt(_t_);
+                return true;
+            case 2:
+                SecureKeyIndex = _o_.ReadInt(_t_);
+                return true;
+            case 3:
+                SecureMessage = _o_.ReadBinary(_t_);
+                return true;
+            case 4:
+                From = _o_.ReadString(_t_);
+                return true;
+            case 5:
+                Group = _o_.ReadString(_t_);
+                return true;
+            case 6:
+                DepartmentId = _o_.ReadLong(_t_);
+                return true;
+            case 7:
+                MessageId = _o_.ReadLong(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

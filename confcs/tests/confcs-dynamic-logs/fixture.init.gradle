@@ -3,7 +3,7 @@ gradle.projectsEvaluated {
     def fixture = gradle.rootProject.file('../confcs/tests/confcs-dynamic-logs')
     def compile = core.tasks.register('compileConfCsChangesFixture', JavaCompile) {
         source core.fileTree(new File(fixture, 'obj/java')) { include '**/*.java' }
-        source new File(fixture, 'WriteChanges.java'), new File(fixture, 'LogOneFixture.java')
+        source new File(fixture, 'WriteChanges.java')
         classpath = core.sourceSets.main.runtimeClasspath
         destinationDirectory = new File(fixture, 'obj/classes')
         javaCompiler = core.tasks.compileJava.javaCompiler

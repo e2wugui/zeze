@@ -98,17 +98,17 @@ namespace Zege.Friend
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: NodeKey = ((Zeze.Transaction.Log<Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeKey>)vlog).Value; break;
-                    case 2: Zeze.Transaction.Collections.CollApply.ApplyOne<Zeze.Builtin.Collections.LinkedMap.BLinkedMapNode>(ref Node, vlog); break;
-                }
+            case 1:
+                NodeKey = _o_.ReadBean(new Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeKey(), _t_);
+                return true;
+            case 2:
+                Node = Zeze.Transaction.Collections.Delta.ApplyOne(_o_, _t_, Node, () => new Zeze.Builtin.Collections.LinkedMap.BLinkedMapNode());
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

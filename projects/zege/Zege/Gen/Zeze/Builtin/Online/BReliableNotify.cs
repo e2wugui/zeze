@@ -106,17 +106,17 @@ namespace Zeze.Builtin.Online
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
+        protected override bool ApplyDeltaField(int _i_, int _t_, ByteBuffer _o_)
         {
-            var blog = (Zeze.Transaction.Collections.LogBean)log;
-            foreach (var vlog in blog.Variables.Values)
+            switch (_i_)
             {
-                switch (vlog.VariableId)
-                {
-                    case 1: Zeze.Transaction.Collections.CollApply.ApplyList1(Notifies, vlog); break;
-                    case 2: ReliableNotifyIndex = ((Zeze.Transaction.Log<long>)vlog).Value; break;
-                }
+            case 1:
+                Zeze.Transaction.Collections.ListDeltaCodec.Apply(_o_, _t_, Notifies, ByteBuffer.BYTES, _b_ => _b_.ReadBinary(ByteBuffer.BYTES));
+                return true;
+            case 2:
+                ReliableNotifyIndex = _o_.ReadLong(_t_);
+                return true;
+            default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
 

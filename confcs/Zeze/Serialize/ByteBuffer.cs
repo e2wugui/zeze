@@ -213,7 +213,7 @@ namespace Zeze.Serialize
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void EnsureRead(int size)
         {
-            if (ReadIndex + size > WriteIndex)
+            if (size < 0 || size > WriteIndex - ReadIndex)
                 throw new Exception("EnsureRead " + ReadIndex + '+' + size + " > " + WriteIndex);
         }
 
@@ -359,6 +359,14 @@ namespace Zeze.Serialize
         public int ReadUInt()
         {
             return (int)ReadULong();
+        }
+
+        public int ReadUIntPositive()
+        {
+            long value = ReadULong();
+            if (value < 0 || value > int.MaxValue)
+                throw new InvalidOperationException("Invalid unsigned size " + value);
+            return (int)value;
         }
 
         public void SkipUInt()
@@ -1031,11 +1039,9 @@ namespace Zeze.Serialize
 
         public string ReadString()
         {
-            int n = ReadUInt();
+            int n = ReadUIntPositive();
             if (n == 0)
                 return "";
-            if (n < 0)
-                throw new Exception("invalid length for ReadString: " + n + " at " + ReadIndex + '/' + WriteIndex);
             EnsureRead(n);
             string x = Encoding.UTF8.GetString(Bytes, ReadIndex, n);
             ReadIndex += n;
@@ -1093,11 +1099,9 @@ namespace Zeze.Serialize
 
         public byte[] ReadBytes()
         {
-            int n = ReadUInt();
+            int n = ReadUIntPositive();
             if (n == 0)
                 return Array.Empty<byte>();
-            if (n < 0)
-                throw new Exception("invalid length for ReadBytes: " + n + " at " + ReadIndex + '/' + WriteIndex);
             EnsureRead(n);
             byte[] x = new byte[n];
             Buffer.BlockCopy(Bytes, ReadIndex, x, 0, n);
@@ -1115,9 +1119,7 @@ namespace Zeze.Serialize
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void SkipBytes()
         {
-            int n = ReadUInt();
-            if (n < 0)
-                throw new Exception("invalid length for SkipBytes: " + n + " at " + ReadIndex + '/' + WriteIndex);
+            int n = ReadUIntPositive();
             Skip(n);
         }
 
@@ -1137,9 +1139,7 @@ namespace Zeze.Serialize
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ByteBuffer ReadByteBuffer()
         {
-            int n = ReadUInt();
-            if (n < 0)
-                throw new Exception("invalid length for ReadByteBuffer: " + n + " at " + ReadIndex + '/' + WriteIndex);
+            int n = ReadUIntPositive();
             EnsureRead(n);
             int cur = ReadIndex;
             ReadIndex = cur + n;
@@ -1354,7 +1354,7 @@ namespace Zeze.Serialize
         public int ReadTagSize(int tagByte)
         {
             int deltaId = (tagByte & ID_MASK) >> TAG_SHIFT;
-            return deltaId < 0xf ? deltaId : 0xf + ReadUInt();
+            return deltaId < 0xf ? deltaId : checked(0xf + ReadUIntPositive());
         }
 
         public bool ReadBool(int tag)
@@ -1711,11 +1711,6 @@ namespace Zeze.Serialize
             int type = tag & TAG_MASK;
             if (type == BEAN)
                 bean.Decode(this);
-            else if (type == DYNAMIC)
-            {
-                SkipLong();
-                bean.Decode(this);
-            }
             else if (IGNORE_INCOMPATIBLE_FIELD)
                 SkipUnknownField(tag);
             else
@@ -1726,6 +1721,38 @@ namespace Zeze.Serialize
             return bean;
         }
 
+        public T ReadDynamicValue<T>(int tag, Func<long, T> create) where T : ConfBean
+        {
+            if ((tag & TAG_MASK) != DYNAMIC)
+                throw new InvalidOperationException("Expected DYNAMIC value");
+            long id = ReadLong();
+            if (id == 0)
+            {
+                SkipUnknownField(BEAN);
+                return null;
+            }
+            T value = create(id);
+            if (value == null || value is ConfEmptyBean)
+                throw new InvalidOperationException("Unknown dynamic type " + id);
+            value.Decode(this);
+            return value;
+        }
+
+        public void WriteDynamicValue<T>(T value, Func<T, long> getId) where T : ConfBean
+        {
+            if (value == null || value is ConfEmptyBean)
+            {
+                WriteLong(0);
+                WriteByte(0);
+                return;
+            }
+            long id = getId(value);
+            if (id == 0)
+                throw new InvalidOperationException("Dynamic type 0 is reserved for empty values");
+            WriteLong(id);
+            value.Encode(this);
+        }
+
         public ConfDynamicBean ReadDynamic(ConfDynamicBean dynBean, int tag)
         {
             int type = tag & TAG_MASK;
@@ -1733,15 +1760,6 @@ namespace Zeze.Serialize
             {
                 dynBean.Decode(this);
                 return dynBean;
-            }
-            if (type == BEAN)
-            {
-                var bean = dynBean.CreateBeanFromSpecialTypeId(0);
-                if (bean != null)
-                {
-                    bean.Decode(this);
-                    return dynBean;
-                }
             }
             if (IGNORE_INCOMPATIBLE_FIELD)
             {
@@ -1779,8 +1797,12 @@ namespace Zeze.Serialize
             }
         }
 
-        public void SkipUnknownField(int tag)
+        public void SkipUnknownField(int tag) => SkipUnknownFieldAtDepth(tag, 0);
+
+        private void SkipUnknownFieldAtDepth(int tag, int depth)
         {
+            if (depth > 128)
+                throw new InvalidOperationException("Unknown field nesting exceeds 128");
             int type = tag & TAG_MASK;
             switch (type)
             {
@@ -1816,11 +1838,16 @@ namespace Zeze.Serialize
                     return;
                 case LIST:
                     int t = ReadByte();
-                    SkipUnknownField(t, ReadTagSize(t));
+                    for (int n = ReadTagSize(t); n > 0; n--)
+                        SkipUnknownFieldAtDepth(t | 0x10, depth + 1);
                     return;
                 case MAP:
                     t = ReadByte();
-                    SkipUnknownField(t >> TAG_SHIFT, t, ReadUInt());
+                    for (int n = ReadUIntPositive(); n > 0; n--)
+                    {
+                        SkipUnknownFieldAtDepth((t >> TAG_SHIFT) | 0x10, depth + 1);
+                        SkipUnknownFieldAtDepth(t | 0x10, depth + 1);
+                    }
                     return;
                 case DYNAMIC:
                     SkipLong();
@@ -1829,8 +1856,8 @@ namespace Zeze.Serialize
                     while ((t = ReadByte()) != 0)
                     {
                         if ((t & ID_MASK) == 0xf0)
-                            SkipUInt();
-                        SkipUnknownField(t);
+                            ReadTagSize(t);
+                        SkipUnknownFieldAtDepth(t, depth + 1);
                     }
                     return;
                 default:

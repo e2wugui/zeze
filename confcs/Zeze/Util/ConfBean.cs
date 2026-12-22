@@ -1,7 +1,6 @@
 using System;
 using System.Text;
 using Zeze.Serialize;
-using Zeze.Transaction;
 using Zeze.Transaction.Collections;
 
 namespace Zeze.Util
@@ -45,9 +44,31 @@ namespace Zeze.Util
             sb.Append(new string(' ', level)).Append("{}").Append(Environment.NewLine);
         }
 
-        public virtual void FollowerApply(Log log)
+        /// <summary>原位回放一条增量。失败时可能已部分修改，须丢弃副本并重新同步。</summary>
+        public void ApplyDelta(ByteBuffer bb) => ApplyDeltaImpl(bb);
+
+        public void ApplyDelta(int tag, ByteBuffer bb)
         {
+            if ((tag & ByteBuffer.TAG_MASK) != ByteBuffer.BEAN)
+                throw new InvalidOperationException("Expected BEAN delta");
+            ApplyDelta(bb);
         }
+
+        protected virtual void ApplyDeltaImpl(ByteBuffer bb)
+        {
+            int id = 0;
+            for (int tag; (tag = bb.ReadByte()) != 0;)
+            {
+                int delta = bb.ReadTagSize(tag);
+                if (delta <= 0 || delta > int.MaxValue - id)
+                    throw new InvalidOperationException("Invalid delta field after " + id);
+                id += delta;
+                if (!ApplyDeltaField(id, tag, bb))
+                    bb.SkipUnknownField(tag);
+            }
+        }
+
+        protected virtual bool ApplyDeltaField(int id, int tag, ByteBuffer bb) => false;
 
         public virtual void ClearParameters()
         {
@@ -64,7 +85,7 @@ namespace Zeze.Util
 
         public override void Decode(ByteBuffer bb)
         {
-            bb.ReadByte();
+            bb.SkipUnknownField(ByteBuffer.BEAN);
         }
 
         public override void Encode(ByteBuffer bb)
@@ -89,7 +110,6 @@ namespace Zeze.Util
 
     public class ConfDynamicBean : ConfBean
     {
-        private long _TypeId;
         private ConfBean _Bean;
 
         public readonly Func<ConfBean, long> GetSpecialTypeIdFromBean;
@@ -98,13 +118,12 @@ namespace Zeze.Util
         public ConfDynamicBean(int variableId, Func<ConfBean, long> get, Func<long, ConfBean> create) : base(variableId)
         {
             _Bean = ConfEmptyBean.Instance;
-            _TypeId = ConfEmptyBean.TYPEID;
 
             GetSpecialTypeIdFromBean = get;
             CreateBeanFromSpecialTypeId = create;
         }
 
-        public override long TypeId => _TypeId;
+        public override long TypeId => IsEmpty() ? 0 : SpecialTypeId(_Bean);
 
         public ConfBean Bean
         {
@@ -114,14 +133,15 @@ namespace Zeze.Util
                 if (value == null)
                     throw new ArgumentNullException(nameof(value));
 
-                _TypeId = GetSpecialTypeIdFromBean(value);
+                if (!(value is ConfEmptyBean))
+                    SpecialTypeId(value);
                 _Bean = value;
             }
         }
 
         public bool IsEmpty()
         {
-            return _TypeId == ConfEmptyBean.TYPEID && _Bean.GetType() == typeof(ConfEmptyBean);
+            return _Bean is ConfEmptyBean;
         }
 
         public void Assign(ConfDynamicBean other)
@@ -129,42 +149,24 @@ namespace Zeze.Util
             Bean = other.Bean.Copy();
         }
 
-        private void SetBeanWithSpecialTypeId(long specialTypeId, ConfBean bean)
+        private long SpecialTypeId(ConfBean bean)
         {
-            _TypeId = specialTypeId;
-            _Bean = bean;
+            long id = GetSpecialTypeIdFromBean(bean);
+            return id != 0 ? id : throw new InvalidOperationException("Dynamic type 0 is reserved");
         }
 
-        public override void Encode(ByteBuffer bb)
-        {
-            bb.WriteLong(TypeId);
-            Bean.Encode(bb);
-        }
+        public override void Encode(ByteBuffer bb) => bb.WriteDynamicValue(_Bean, SpecialTypeId);
 
         public override void Decode(ByteBuffer bb)
         {
-            // 由于可能在事务中执行，这里仅修改Bean
-            // TypeId 在 Bean 提交时才修改，但是要在事务中读到最新值，参见 TypeId 的 getter 实现。
-            long typeId = bb.ReadLong();
-            ConfBean real = CreateBeanFromSpecialTypeId(typeId);
-            if (real != null)
-            {
-                real.Decode(bb);
-                SetBeanWithSpecialTypeId(typeId, real);
-            }
-            else
-            {
-                bb.SkipUnknownField(ByteBuffer.BEAN);
-                SetBeanWithSpecialTypeId(ConfEmptyBean.TYPEID, ConfEmptyBean.Instance);
-            }
+            _Bean = bb.ReadDynamicValue(ByteBuffer.DYNAMIC, CreateBeanFromSpecialTypeId) ?? ConfEmptyBean.Instance;
         }
 
         public override ConfBean Copy()
         {
             return new ConfDynamicBean(VariableId, GetSpecialTypeIdFromBean, CreateBeanFromSpecialTypeId)
             {
-                _Bean = Bean.Copy(),
-                _TypeId = TypeId
+                _Bean = Bean.Copy()
             };
         }
 
@@ -173,62 +175,15 @@ namespace Zeze.Util
             return Bean.NegativeCheck();
         }
 
-        public override void FollowerApply(Log log)
+        protected override void ApplyDeltaImpl(ByteBuffer bb)
         {
-            var dLog = (LogConfDynamic)log;
-            if (dLog.HasValue)
-            {
-                // 内部Bean整个被替换。
-                _TypeId = dLog.SpecialTypeId;
-                _Bean = dLog.Value ?? ConfEmptyBean.Instance;
-            }
-            else if (dLog.LogBean != null) // 安全写法，不检查应该是没问题的？
-            {
-                // 内部Bean发生了改变。
-                _Bean.FollowerApply(dLog.LogBean);
-            }
+            _Bean = Delta.EditDynamic(IsEmpty() ? null : _Bean, bb, SpecialTypeId,
+                CreateBeanFromSpecialTypeId) ?? ConfEmptyBean.Instance;
         }
 
         public override void ClearParameters()
         {
             Bean.ClearParameters();
-        }
-    }
-
-    // see Zeze.Transaction.Bean.cs::LogDynamic
-    public class LogConfDynamic : LogBean
-    {
-        public new static readonly string StableName = Reflect.GetStableName(typeof(LogConfDynamic));
-        public new static readonly int TypeId_ = FixedHash.Hash32(StableName);
-
-        public override int TypeId => TypeId_;
-
-        public bool HasValue { get; private set; }
-        public long SpecialTypeId { get; private set; }
-        public ConfBean Value { get; private set; }
-        public LogBean LogBean { get; private set; }
-
-        public override void Encode(ByteBuffer bb)
-        {
-            throw new NotImplementedException();
-        }
-
-        public override void Decode(ByteBuffer bb)
-        {
-            HasValue = bb.ReadBool();
-            Value = null;
-            SpecialTypeId = ConfEmptyBean.TYPEID;
-            LogBean = null;
-            if (HasValue)
-            {
-                Value = DynamicField.ReadReplacement(bb, out var specialTypeId);
-                SpecialTypeId = specialTypeId;
-            }
-            else if (bb.ReadBool())
-            {
-                LogBean = new LogBean();
-                LogBean.Decode(bb);
-            }
         }
     }
 }

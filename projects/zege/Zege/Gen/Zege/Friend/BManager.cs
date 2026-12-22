@@ -50,11 +50,6 @@ namespace Zege.Friend
             }
         }
 
-
-        public override void FollowerApply(Zeze.Transaction.Log log)
-        {
-        }
-
         public override void ClearParameters()
         {
         }
