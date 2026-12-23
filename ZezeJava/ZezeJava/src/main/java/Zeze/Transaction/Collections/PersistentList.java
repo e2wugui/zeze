@@ -30,7 +30,12 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.RandomAccess;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
+
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.Encodable;
 
 /**
  * 不可变 32 叉持久化向量：叶节点宽 32 且非空时持有非空尾数组，更新共享未修改节点。
@@ -188,6 +193,107 @@ public final class PersistentList<E> extends AbstractList<E> implements RandomAc
 	@Override
 	public Iterator<E> iterator() {
 		return size <= WIDTH ? new BufferIterator<>(tail) : new ImmutableIterator();
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public void forEach(Consumer<? super E> action) {
+		int n = size;
+		if (n == 0)
+			return;
+		var r = root;
+		var t = tail;
+		if (r == null) {
+			for (int i = 0; i < n; i++)
+				action.accept((E)t[i]);
+			return;
+		}
+		forEachInRoot(r, rootShift, action);
+		int tailSize = n - rootSize(n);
+		for (int i = 0; i < tailSize; i++)
+			action.accept((E)t[i]);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <E> void forEachInRoot(Object[] node, int shift, Consumer<? super E> action) {
+		if (shift == 0) {
+			for (int i = 0; i < WIDTH; i++)
+				action.accept((E)node[i]);
+			return;
+		}
+		int nextShift = shift - BITS;
+		for (int i = 0; i < WIDTH; i++) {
+			var child = (Object[])node[i];
+			if (child == null)
+				break;
+			forEachInRoot(child, nextShift, action);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	public <C> void forEach(C ctx, BiConsumer<C, ? super E> action) {
+		int n = size;
+		if (n == 0)
+			return;
+		var r = root;
+		var t = tail;
+		if (r == null) {
+			for (int i = 0; i < n; i++)
+				action.accept(ctx, (E)t[i]);
+			return;
+		}
+		forEachInRoot(r, rootShift, ctx, action);
+		int tailSize = n - rootSize(n);
+		for (int i = 0; i < tailSize; i++)
+			action.accept(ctx, (E)t[i]);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <E, C> void forEachInRoot(Object[] node, int shift, C ctx, BiConsumer<C, ? super E> action) {
+		if (shift == 0) {
+			for (int i = 0; i < WIDTH; i++)
+				action.accept(ctx, (E)node[i]);
+			return;
+		}
+		int nextShift = shift - BITS;
+		for (int i = 0; i < WIDTH; i++) {
+			var child = (Object[])node[i];
+			if (child == null)
+				break;
+			forEachInRoot(child, nextShift, ctx, action);
+		}
+	}
+
+	public static void encodeElements(PersistentList<? extends Encodable> list, ByteBuffer bb) {
+		int n = list.size;
+		if (n == 0)
+			return;
+		var r = list.root;
+		var t = list.tail;
+		if (r == null) {
+			for (int i = 0; i < n; i++)
+				((Encodable)t[i]).encode(bb);
+			return;
+		}
+		encodeInRoot(r, list.rootShift, bb);
+		int tailSize = n - rootSize(n);
+		for (int i = 0; i < tailSize; i++)
+			((Encodable)t[i]).encode(bb);
+	}
+
+	private static void encodeInRoot(Object[] node, int shift, ByteBuffer bb) {
+		if (shift == 0) {
+			for (int i = 0; i < WIDTH; i++)
+				((Encodable)node[i]).encode(bb);
+			return;
+		}
+		int nextShift = shift - BITS;
+		for (int i = 0; i < WIDTH; i++) {
+			var child = (Object[])node[i];
+			if (child == null)
+				break;
+			encodeInRoot(child, nextShift, bb);
+		}
 	}
 
 	@Override

@@ -190,15 +190,8 @@ public class CollList2<V extends Bean> extends CollList<V> {
 	@Override
 	public void encode(ByteBuffer bb) {
 		var tmp = getList();
-		int n = tmp.size();
-		bb.WriteUInt(n);
-		if (tmp instanceof java.util.RandomAccess) {
-			for (int i = 0; i < n; i++)
-				tmp.get(i).encode(bb);
-		} else {
-			for (var e : tmp)
-				e.encode(bb);
-		}
+		bb.WriteUInt(tmp.size());
+		Persistents.encodeList(tmp, bb);
 	}
 
 	@Override

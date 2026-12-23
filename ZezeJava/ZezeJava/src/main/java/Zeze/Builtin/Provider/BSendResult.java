@@ -142,16 +142,7 @@ public final class BSendResult extends Zeze.Transaction.Bean implements BSendRes
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteLong(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteLong(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteLong);
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

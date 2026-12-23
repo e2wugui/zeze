@@ -4,6 +4,7 @@ import java.util.Objects;
 
 import java.util.ConcurrentModificationException;
 import java.util.Iterator;
+import java.util.function.Consumer;
 import Zeze.Serialize.ByteBuffer;
 import org.pcollections.PVector;
 
@@ -105,5 +106,10 @@ public abstract class CollList<V> extends Collection implements Iterable<V> {
 		var sb = new StringBuilder();
 		ByteBuffer.BuildString(sb, getList());
 		return sb.toString();
+	}
+
+	@Override
+	public void forEach(Consumer<? super V> action) {
+		getList().forEach(action);
 	}
 }

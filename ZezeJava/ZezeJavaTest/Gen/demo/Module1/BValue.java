@@ -2301,16 +2301,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 9, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _v_.encode(_o_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _v_.encode(_o_);
-                    }
-                }
+                Zeze.Collections.Persistents.encodeList(_x_, _o_);
             }
         }
         {
@@ -2439,16 +2430,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 24, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.VECTOR2INT);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteVector2Int(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteVector2Int(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteVector2Int);
             }
         }
         {
@@ -2498,16 +2480,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 29, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.FLOAT);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteFloat(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteFloat(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteFloat);
             }
         }
         {
@@ -2516,16 +2489,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 30, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteLong(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteLong(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteInt);
             }
         }
         {
@@ -2534,16 +2498,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 31, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteLong(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteLong(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteLong);
             }
         }
         {
@@ -2552,16 +2507,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 32, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.FLOAT);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteFloat(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteFloat(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteFloat);
             }
         }
         {
@@ -2570,16 +2516,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 33, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.VECTOR2);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteVector2(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteVector2(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteVector2);
             }
         }
         {
@@ -2588,16 +2525,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 34, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.VECTOR3);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteVector3(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteVector3(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteVector3);
             }
         }
         {
@@ -2606,16 +2534,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 35, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.VECTOR4);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteVector4(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteVector4(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteVector4);
             }
         }
         {
@@ -2624,16 +2543,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 36, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.VECTOR2INT);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteVector2Int(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteVector2Int(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteVector2Int);
             }
         }
         {
@@ -2642,16 +2552,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 37, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.VECTOR3INT);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteVector3Int(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteVector3Int(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteVector3Int);
             }
         }
         {
@@ -2718,16 +2619,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 43, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.DYNAMIC);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _v_.encode(_o_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _v_.encode(_o_);
-                    }
-                }
+                Zeze.Collections.Persistents.encodeList(_x_, _o_);
             }
         }
         {
@@ -2796,16 +2688,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 99, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _o_.WriteLong(_v_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _o_.WriteLong(_v_);
-                    }
-                }
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteLong);
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

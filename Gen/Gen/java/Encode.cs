@@ -336,6 +336,63 @@ namespace Zeze.Gen.java
             }
         }
 
+        void EncodeListElements(Type vt, string linePrefix)
+        {
+            switch (vt)
+            {
+                case Bean:
+                case BeanKey:
+                case TypeDynamic:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.encodeList(_x_, " + bufname + ");");
+                    break;
+                case TypeBool:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteBool);");
+                    break;
+                case TypeByte:
+                case TypeShort:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", (_b_, _v_) -> _b_.WriteLong(_v_));");
+                    break;
+                case TypeInt:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteInt);");
+                    break;
+                case TypeLong:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteLong);");
+                    break;
+                case TypeFloat:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteFloat);");
+                    break;
+                case TypeDouble:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteDouble);");
+                    break;
+                case TypeBinary:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteBinary);");
+                    break;
+                case TypeString:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteString);");
+                    break;
+                case TypeVector2:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteVector2);");
+                    break;
+                case TypeVector2Int:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteVector2Int);");
+                    break;
+                case TypeVector3:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteVector3);");
+                    break;
+                case TypeVector3Int:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteVector3Int);");
+                    break;
+                case TypeVector4:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteVector4);");
+                    break;
+                case TypeQuaternion:
+                    sw.WriteLine(linePrefix + "Zeze.Collections.Persistents.forEach(_x_, " + bufname + ", ByteBuffer::WriteQuaternion);");
+                    break;
+                default:
+                    throw new Exception("invalid collection element type: " + vt);
+            }
+        }
+
         public void Visit(TypeList type)
         {
             if (id <= 0)
@@ -346,22 +403,7 @@ namespace Zeze.Gen.java
             sw.WriteLine(prefix + "if (_n_ != 0) {");
             sw.WriteLine(prefix + "    _i_ = " + bufname + ".WriteTag(_i_, " + id + ", " + TypeTagName.GetName(type) + ");");
             sw.WriteLine(prefix + "    " + bufname + ".WriteListType(_n_, " + TypeTagName.GetName(vt) + ");");
-            sw.WriteLine(prefix + "    if (_x_ instanceof java.util.RandomAccess) {");
-            sw.WriteLine(prefix + "        for (int _j_ = 0; _j_ < _n_; _j_++) {");
-            sw.WriteLine(prefix + "            var _v_ = _x_.get(_j_);");
-            if (Decode.IsOldStyleEncodeDecodeType(vt))
-                vt.Accept(new Encode(null, "_v_", 0, bufname, sw, prefix + "            ", isData));
-            else
-                EncodeElement(vt, prefix + "            ", "_v_");
-            sw.WriteLine(prefix + "        }");
-            sw.WriteLine(prefix + "    } else {");
-            sw.WriteLine(prefix + "        for (var _v_ : _x_) {");
-            if (Decode.IsOldStyleEncodeDecodeType(vt))
-                vt.Accept(new Encode(null, "_v_", 0, bufname, sw, prefix + "            ", isData));
-            else
-                EncodeElement(vt, prefix + "            ", "_v_");
-            sw.WriteLine(prefix + "        }");
-            sw.WriteLine(prefix + "    }");
+            EncodeListElements(vt, prefix + "    ");
             sw.WriteLine(prefix + "}");
         }
 

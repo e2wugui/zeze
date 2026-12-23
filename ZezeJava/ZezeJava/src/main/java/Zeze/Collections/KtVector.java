@@ -4,6 +4,7 @@ import java.util.AbstractList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.RandomAccess;
+import java.util.function.Consumer;
 import kotlinx.collections.immutable.ExtensionsKt;
 import kotlinx.collections.immutable.PersistentList;
 
@@ -45,6 +46,12 @@ public final class KtVector<E> extends AbstractList<E> implements PVector<E>, Ra
 	@Override
 	public Iterator<E> iterator() {
 		return kt.iterator();
+	}
+
+	@Override
+	public void forEach(Consumer<? super E> action) {
+		for (int i = 0, n = kt.size(); i < n; i++)
+			action.accept(kt.get(i));
 	}
 
 	// ===== 持久化写 =====

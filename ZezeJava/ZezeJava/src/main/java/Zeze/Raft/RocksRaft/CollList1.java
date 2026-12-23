@@ -160,16 +160,8 @@ public class CollList1<V> extends CollList<V> {
 	@Override
 	public void encode(ByteBuffer bb) {
 		var tmp = getList();
-		int n = tmp.size();
-		bb.WriteUInt(n);
-		var encoder = valueCodecFuncs.encoder;
-		if (tmp instanceof java.util.RandomAccess) {
-			for (int i = 0; i < n; i++)
-				encoder.accept(bb, tmp.get(i));
-		} else {
-			for (var e : tmp)
-				encoder.accept(bb, e);
-		}
+		bb.WriteUInt(tmp.size());
+		Persistents.forEach(tmp, bb, valueCodecFuncs.encoder);
 	}
 
 	@Override

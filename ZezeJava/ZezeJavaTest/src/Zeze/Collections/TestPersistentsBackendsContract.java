@@ -1,5 +1,7 @@
 package Zeze.Collections;
 
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.Encodable;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -321,6 +323,108 @@ public class TestPersistentsBackendsContract {
 		Assertions.assertInstanceOf(RandomAccess.class, KtVector.empty());
 		Assertions.assertFalse(Empty.vector() instanceof RandomAccess,
 				"pcollections TreePVector 不应声明 RandomAccess，避免编码退化为 O(N log N)");
+	}
+
+	@ParameterizedTest
+	@MethodSource("vectorBackends")
+	public void testVectorForEachAndEncodeListContract(String name, Supplier<PVector<Integer>> factory) {
+		int[] sizes = {0, 1, 31, 32, 33, 64, 65, 1024, 1025, 1057};
+		for (int n : sizes) {
+			var expected = new ArrayList<Integer>(n);
+			PVector<Integer> plusVec = factory.get();
+			for (int i = 0; i < n; i++) {
+				expected.add(i);
+				plusVec = plusVec.plus(i);
+			}
+			assertVectorTraversal(name + "/plus/n=" + n, expected, plusVec);
+
+			// 走 builder 批量路径，数组长度可能为 WIDTH + 1（含 ownership 令牌）
+			var bulkState = Persistents.BULK;
+			try {
+				Persistents.BULK = true;
+				PVector<Integer> bulkVec = factory.get().plusAll(expected);
+				assertVectorTraversal(name + "/plusAll/n=" + n, expected, bulkVec);
+			} finally {
+				Persistents.BULK = bulkState;
+			}
+		}
+
+		// 从 1057 逐级删除缩容回 65, 33, 32, 1, 0
+		var shrinkExpected = new ArrayList<Integer>(1057);
+		for (int i = 0; i < 1057; i++)
+			shrinkExpected.add(i);
+		var bulkState = Persistents.BULK;
+		PVector<Integer> shrinkVec;
+		try {
+			Persistents.BULK = true;
+			shrinkVec = factory.get().plusAll(shrinkExpected);
+		} finally {
+			Persistents.BULK = bulkState;
+		}
+		for (int target : new int[]{65, 33, 32, 1, 0}) {
+			while (shrinkExpected.size() > target) {
+				int idx = shrinkExpected.size() - 1;
+				shrinkExpected.remove(idx);
+				shrinkVec = shrinkVec.minus(idx);
+			}
+			assertVectorTraversal(name + "/shrink/n=" + target, shrinkExpected, shrinkVec);
+		}
+
+		// Encodable 块编码契约（覆盖 0, 1, 31, 32, 33, 64, 65, 1024, 1025, 1057）
+		for (int n : sizes) {
+			PVector<EncodableInt> vec = encodableFactory(name);
+			var bulk = Persistents.BULK;
+			var items = new ArrayList<EncodableInt>(n);
+			var expectedBuf = ByteBuffer.Allocate(n * 5 + 4);
+			for (int i = 0; i < n; i++) {
+				var item = new EncodableInt(i * 3 - 7);
+				items.add(item);
+				item.encode(expectedBuf);
+			}
+			try {
+				Persistents.BULK = true;
+				vec = vec.plusAll(items);
+			} finally {
+				Persistents.BULK = bulk;
+			}
+			var actualBuf = ByteBuffer.Allocate(n * 5 + 4);
+			Persistents.encodeList(vec, actualBuf);
+			Assertions.assertArrayEquals(expectedBuf.Copy(), actualBuf.Copy(),
+					name + "/encodeList/n=" + n);
+		}
+	}
+
+	private static List<org.junit.jupiter.params.provider.Arguments> vectorBackends() {
+		return List.of(
+				org.junit.jupiter.params.provider.Arguments.of("myktt", (Supplier<PVector<Integer>>)MyKtVector::empty),
+				org.junit.jupiter.params.provider.Arguments.of("ktt", (Supplier<PVector<Integer>>)KtVector::empty),
+				org.junit.jupiter.params.provider.Arguments.of("pcollections", (Supplier<PVector<Integer>>)Empty::vector)
+		);
+	}
+
+	private static PVector<EncodableInt> encodableFactory(String name) {
+		return switch (name) {
+			case "myktt" -> MyKtVector.empty();
+			case "ktt" -> KtVector.empty();
+			default -> Empty.vector();
+		};
+	}
+
+	private record EncodableInt(int value) implements Encodable {
+		@Override
+		public void encode(ByteBuffer bb) {
+			bb.WriteInt(value);
+		}
+	}
+
+	private static void assertVectorTraversal(String label, List<Integer> expected, PVector<Integer> vec) {
+		var fromForEach = new ArrayList<Integer>(expected.size());
+		vec.forEach(fromForEach::add);
+		Assertions.assertEquals(expected, fromForEach, label + " forEach");
+
+		var fromCtxForEach = new ArrayList<Integer>(expected.size());
+		Persistents.forEach(vec, fromCtxForEach, ArrayList::add);
+		Assertions.assertEquals(expected, fromCtxForEach, label + " Persistents.forEach");
 	}
 
 	@ParameterizedTest

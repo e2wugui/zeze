@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestCollectionEncodeSnapshot {
 	@ParameterizedTest
-	@ValueSource(ints = {0, 5, 100})
+	@ValueSource(ints = {0, 5, 100, 1057})
 	public void testUnmanagedRoundTripAndDataByteParity(int count) {
 		var src = new BValue();
 		populate(src, count);

@@ -293,15 +293,8 @@ public class PList2<V extends Bean> extends PList<V> {
 	@Override
 	public void encode(ByteBuffer bb) {
 		var tmp = getList();
-		int n = tmp.size();
-		bb.WriteUInt(n);
-		if (tmp instanceof java.util.RandomAccess) {
-			for (int i = 0; i < n; i++)
-				tmp.get(i).encode(bb);
-		} else {
-			for (V v : tmp)
-				v.encode(bb);
-		}
+		bb.WriteUInt(tmp.size());
+		Persistents.encodeList(tmp, bb);
 	}
 
 	@Override

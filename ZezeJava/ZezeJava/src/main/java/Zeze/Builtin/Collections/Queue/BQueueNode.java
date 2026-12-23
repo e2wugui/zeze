@@ -224,16 +224,7 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                if (_x_ instanceof java.util.RandomAccess) {
-                    for (int _j_ = 0; _j_ < _n_; _j_++) {
-                        var _v_ = _x_.get(_j_);
-                        _v_.encode(_o_);
-                    }
-                } else {
-                    for (var _v_ : _x_) {
-                        _v_.encode(_o_);
-                    }
-                }
+                Zeze.Collections.Persistents.encodeList(_x_, _o_);
             }
         }
         {

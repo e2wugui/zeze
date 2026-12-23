@@ -5,6 +5,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.NoSuchElementException;
+import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -269,6 +270,11 @@ public abstract class PList<V> extends Collection implements List<V> {
 	@Override
 	public int hashCode() {
 		return getList().hashCode();
+	}
+
+	@Override
+	public void forEach(Consumer<? super V> action) {
+		getList().forEach(action);
 	}
 
 	@Override

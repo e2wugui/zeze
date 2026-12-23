@@ -4,9 +4,13 @@ import java.util.AbstractList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.RandomAccess;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import org.pcollections.PVector;
 
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.Encodable;
 import Zeze.Transaction.Collections.PersistentList;
 
 /**
@@ -45,6 +49,20 @@ public final class MyKtVector<E> extends AbstractList<E> implements PVector<E>, 
 	@Override
 	public Iterator<E> iterator() {
 		return kt.iterator();
+	}
+
+	@Override
+	public void forEach(Consumer<? super E> action) {
+		kt.forEach(action);
+	}
+
+	public <C> void forEach(C ctx, BiConsumer<C, ? super E> action) {
+		kt.forEach(ctx, action);
+	}
+
+	@SuppressWarnings("unchecked")
+	void encodeElements(ByteBuffer bb) {
+		PersistentList.encodeElements((PersistentList<? extends Encodable>)kt, bb);
 	}
 
 	// ===== 持久化写 =====

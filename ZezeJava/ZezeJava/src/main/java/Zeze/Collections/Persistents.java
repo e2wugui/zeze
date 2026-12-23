@@ -1,9 +1,15 @@
 package Zeze.Collections;
 
+import java.util.RandomAccess;
+import java.util.function.BiConsumer;
+
 import org.pcollections.Empty;
 import org.pcollections.PMap;
 import org.pcollections.PSet;
 import org.pcollections.PVector;
+
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.Encodable;
 
 /**
  * 持久化不可变容器后端工厂（统一对外暴露 pcollections 接口）。
@@ -47,5 +53,29 @@ public final class Persistents {
 
 	public static <E> PSet<E> set() {
 		return USE_MYKT ? MyKtSet.<E>empty() : USE_KT ? KtSet.<E>empty() : Empty.set();
+	}
+
+	public static <E, C> void forEach(PVector<E> list, C ctx, BiConsumer<C, ? super E> action) {
+		if (list instanceof MyKtVector<E> v) {
+			v.forEach(ctx, action);
+		} else if (list instanceof RandomAccess) {
+			for (int i = 0, n = list.size(); i < n; i++)
+				action.accept(ctx, list.get(i));
+		} else {
+			for (var e : list)
+				action.accept(ctx, e);
+		}
+	}
+
+	public static void encodeList(PVector<? extends Encodable> list, ByteBuffer bb) {
+		if (list instanceof MyKtVector<? extends Encodable> v) {
+			v.encodeElements(bb);
+		} else if (list instanceof RandomAccess) {
+			for (int i = 0, n = list.size(); i < n; i++)
+				list.get(i).encode(bb);
+		} else {
+			for (var e : list)
+				e.encode(bb);
+		}
 	}
 }
