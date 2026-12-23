@@ -30,16 +30,16 @@ public final class BServerLoad implements Serializable {
 		bb.WriteBinary(param);
 	}
 
-	private static int _PRE_ALLOC_SIZE_ = 16;
+	private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
 	@Override
 	public int preAllocSize() {
-		return _PRE_ALLOC_SIZE_;
+		return _PRE_ALLOC_SIZE_.get(param.size());
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		_PRE_ALLOC_SIZE_ = size;
+		_PRE_ALLOC_SIZE_.record(size, param.size());
 	}
 
 	@Override

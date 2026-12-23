@@ -449,13 +449,7 @@ public final class GenModule extends ReentrantLock {
 					sbHandles.appendLine("                if (_result_ == null)");
 					sbHandles.appendLine("                    return Zeze.Net.Binary.Empty;");
 					sbHandles.appendLine("                var _r_ = ({})_result_;", m.resultTypeName);
-					sbHandles.appendLine("                int _s_ = Zeze.Serialize.ByteBuffer.clampPreAllocSize(_r_.preAllocSize());");
-					sbHandles.appendLine("                var _b_ = Zeze.Serialize.ByteBuffer.Allocate(_s_);");
-					sbHandles.appendLine("                _r_.encode(_b_);");
-					sbHandles.appendLine("                int _t_ = _b_.WriteIndex;");
-					sbHandles.appendLine("                if (Zeze.Serialize.ByteBuffer.shouldUpdatePreAllocSize(_s_, _t_))");
-					sbHandles.appendLine("                    _r_.preAllocSize(_t_);");
-					sbHandles.appendLine("                return new Zeze.Net.Binary(_b_);");
+					sbHandles.appendLine("                return new Zeze.Net.Binary(Zeze.Serialize.ByteBuffer.encode(_r_));");
 					sbHandles.appendLine("            }, {}));", version);
 				} else if (!m.resultFields.isEmpty()) {
 					sbHandles.appendLine("            }, _result_ -> {");

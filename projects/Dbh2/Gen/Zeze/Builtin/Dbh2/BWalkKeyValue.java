@@ -154,17 +154,16 @@ public final class BWalkKeyValue extends Zeze.Transaction.Bean implements BWalkK
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, (long)getKey().size() + getValue().size());
+        return _PRE_ALLOC_SIZE_.get((long)getKey().size() + getValue().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        long _k_ = (long)getKey().size() + getValue().size();
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));
+        _PRE_ALLOC_SIZE_.record(_s_, (long)getKey().size() + getValue().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -384,13 +383,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, (long)_Key.size() + _Value.size());
+        return _PRE_ALLOC_SIZE_.get((long)_Key.size() + _Value.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        long _k_ = (long)_Key.size() + _Value.size();
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));
+        _PRE_ALLOC_SIZE_.record(_s_, (long)_Key.size() + _Value.size());
     }
 
     @Override

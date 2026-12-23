@@ -163,16 +163,16 @@ public final class BTableKey extends Zeze.Transaction.Bean implements BTableKeyR
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getEncodedKey().size());
+        return _PRE_ALLOC_SIZE_.get(getEncodedKey().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getEncodedKey().size());
+        _PRE_ALLOC_SIZE_.record(_s_, getEncodedKey().size());
     }
 
     private byte @Nullable [] _unknown_;

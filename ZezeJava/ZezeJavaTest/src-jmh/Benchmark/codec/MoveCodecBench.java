@@ -41,8 +41,6 @@ public class MoveCodecBench {
 
 		zezeBean = CodecFixtures.buildZezeMoveBean(raw);
 		zezeData = CodecFixtures.buildZezeMoveData(raw);
-		zezeBean.preAllocSize(16);
-		zezeData.preAllocSize(16);
 
 		var bb = ByteBuffer.encode(zezeData);
 		zezeExactSize = bb.WriteIndex;

@@ -138,36 +138,34 @@ public abstract class Protocol<TArgument extends Serializable> implements Serial
 		Argument.decode(bb);
 	}
 
+	private int protocolHeaderSize() {
+		return resultCode == 0 ? 1 : 1 + ByteBuffer.WriteLongSize(resultCode);
+	}
+
 	@Override
 	public int preAllocSize() {
-		return 10 + Argument.preAllocSize(); // [1]familyClass + [9]resultCode
+		return ByteBuffer.clampPreAllocSize((long)protocolHeaderSize() + Argument.preAllocSize());
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		Argument.preAllocSize(size - 1); // [1]familyClass
+		Argument.preAllocSize(size - protocolHeaderSize());
 	}
 
 	public final ByteBuffer encode() {
-		int preAllocSize = preAllocSize();
-		var bb = ByteBuffer.Allocate(ByteBuffer.clampPreAllocSize(HEADER_SIZE + (long)preAllocSize));
-		encodeWithHead(bb, preAllocSize);
+		var bb = ByteBuffer.Allocate(ByteBuffer.clampPreAllocSize(HEADER_SIZE + (long)preAllocSize()));
+		encodeWithHead(bb);
 		return bb;
 	}
 
 	public final void encodeWithHead(ByteBuffer bb) {
-		encodeWithHead(bb, preAllocSize());
-	}
-
-	private void encodeWithHead(ByteBuffer bb, int preAllocSize) {
 		bb.WriteInt4s(getModuleId(), getProtocolId());
 		int saveSize = bb.BeginWriteWithSize4();
 		encode(bb);
 		bb.EndWriteWithSize4(saveSize);
 
 		int size = bb.size() - saveSize - 4;
-		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, size))
-			preAllocSize(size);
+		preAllocSize(size);
 	}
 
 	public boolean Send(@Nullable AsyncSocket so) {

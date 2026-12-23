@@ -74,16 +74,16 @@ public class BSend implements Serializable {
 		sb.append(Str.indent(level)).append('}');
 	}
 
-	private static int _PRE_ALLOC_SIZE_ = 16;
+	private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
 	@Override
 	public int preAllocSize() {
-		return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, _protocolWholeData.size());
+		return _PRE_ALLOC_SIZE_.get(_protocolWholeData.size());
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		_PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, size - _protocolWholeData.size());
+		_PRE_ALLOC_SIZE_.record(size, _protocolWholeData.size());
 	}
 
 	@SuppressWarnings("UnusedAssignment")

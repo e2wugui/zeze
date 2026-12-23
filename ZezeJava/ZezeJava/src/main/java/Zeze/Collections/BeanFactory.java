@@ -425,8 +425,7 @@ public final class BeanFactory {
 		int oldIndex = bb.WriteIndex;
 		s.encode(bb);
 		int size = bb.WriteIndex - oldIndex;
-		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, size))
-			s.preAllocSize(size);
+		s.preAllocSize(size);
 		return bb;
 	}
 
@@ -436,8 +435,7 @@ public final class BeanFactory {
 		bb.WriteLong8(s.typeId());
 		s.encode(bb);
 		int size = bb.WriteIndex - 8;
-		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, size))
-			s.preAllocSize(size);
+		s.preAllocSize(size);
 		return new Binary(bb);
 	}
 

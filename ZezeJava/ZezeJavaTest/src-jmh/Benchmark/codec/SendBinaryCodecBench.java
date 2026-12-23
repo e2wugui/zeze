@@ -43,7 +43,6 @@ public class SendBinaryCodecBench {
 		expectedChecksum = CodecFixtures.checksumSend(raw);
 
 		zeze = CodecFixtures.buildZezeSend(raw);
-		zeze.preAllocSize(16);
 
 		var bb = ByteBuffer.encode(zeze);
 		zezeExactSize = bb.WriteIndex;

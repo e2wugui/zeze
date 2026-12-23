@@ -29,16 +29,18 @@ public class BGlobalKeyState implements Serializable {
 		(tid != null ? tid : Id128.Zero).encodeRaw(bb);
 	}
 
-	private static int _PRE_ALLOC_SIZE_ = 16;
+	private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
 	@Override
 	public int preAllocSize() {
-		return _PRE_ALLOC_SIZE_;
+		var k = globalKey;
+		return _PRE_ALLOC_SIZE_.get(k != null ? k.size() : 0);
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		_PRE_ALLOC_SIZE_ = size;
+		var k = globalKey;
+		_PRE_ALLOC_SIZE_.record(size, k != null ? k.size() : 0);
 	}
 
 	@Override

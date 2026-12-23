@@ -304,17 +304,16 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, (long)getExclusiveStartKey().size() + getPrefix().size() + getExpectedKeyFirst().size() + getExpectedKeyLast().size());
+        return _PRE_ALLOC_SIZE_.get((long)getExclusiveStartKey().size() + getPrefix().size() + getExpectedKeyFirst().size() + getExpectedKeyLast().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        long _k_ = (long)getExclusiveStartKey().size() + getPrefix().size() + getExpectedKeyFirst().size() + getExpectedKeyLast().size();
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));
+        _PRE_ALLOC_SIZE_.record(_s_, (long)getExclusiveStartKey().size() + getPrefix().size() + getExpectedKeyFirst().size() + getExpectedKeyLast().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -717,13 +716,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, (long)_ExclusiveStartKey.size() + _Prefix.size() + _ExpectedKeyFirst.size() + _ExpectedKeyLast.size());
+        return _PRE_ALLOC_SIZE_.get((long)_ExclusiveStartKey.size() + _Prefix.size() + _ExpectedKeyFirst.size() + _ExpectedKeyLast.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        long _k_ = (long)_ExclusiveStartKey.size() + _Prefix.size() + _ExpectedKeyFirst.size() + _ExpectedKeyLast.size();
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));
+        _PRE_ALLOC_SIZE_.record(_s_, (long)_ExclusiveStartKey.size() + _Prefix.size() + _ExpectedKeyFirst.size() + _ExpectedKeyLast.size());
     }
 
     @Override

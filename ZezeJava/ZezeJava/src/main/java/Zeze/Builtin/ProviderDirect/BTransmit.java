@@ -251,16 +251,16 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getParameter().size());
+        return _PRE_ALLOC_SIZE_.get(getParameter().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getParameter().size());
+        _PRE_ALLOC_SIZE_.record(_s_, getParameter().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -637,12 +637,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, _Parameter.size());
+        return _PRE_ALLOC_SIZE_.get(_Parameter.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - _Parameter.size());
+        _PRE_ALLOC_SIZE_.record(_s_, _Parameter.size());
     }
 
     @Override

@@ -18,11 +18,11 @@ namespace Zeze.Gen.java
         string Getter => var != null ? isData ? var.NamePrivate : var.Getter : varname;
         string NamePrivate => var != null ? var.NamePrivate : varname;
 
-        static void WritePreAllocMethods(System.Collections.Generic.List<Variable> vars, StreamWriter sw, string prefix, bool isData, bool defineField)
+        public static void WritePreAllocMethods(System.Collections.Generic.List<Variable> vars, StreamWriter sw, string prefix, bool isData, bool defineField)
         {
             if (defineField)
             {
-                sw.WriteLine(prefix + "private static int _PRE_ALLOC_SIZE_ = 16;");
+                sw.WriteLine(prefix + "private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();");
                 sw.WriteLine();
             }
             var binaryVars = new System.Collections.Generic.List<Variable>();
@@ -31,41 +31,27 @@ namespace Zeze.Gen.java
                 if (!v.Transient && v.VariableType is TypeBinary)
                     binaryVars.Add(v);
             }
+            string knownExpr = null;
+            if (binaryVars.Count == 1)
+                knownExpr = (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
+            else if (binaryVars.Count > 1)
+            {
+                knownExpr = "(long)" + (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
+                for (int i = 1; i < binaryVars.Count; i++)
+                    knownExpr += " + " + (isData ? binaryVars[i].NamePrivate : binaryVars[i].Getter) + ".size()";
+            }
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public int preAllocSize() {");
-            if (binaryVars.Count == 0)
-                sw.WriteLine(prefix + "    return _PRE_ALLOC_SIZE_ & ByteBuffer.PRE_ALLOC_SIZE_MASK;");
-            else if (binaryVars.Count == 1)
-            {
-                string expr = (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
-                sw.WriteLine(prefix + "    return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, " + expr + ");");
-            }
-            else
-            {
-                string sumExpr = "(long)" + (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
-                for (int i = 1; i < binaryVars.Count; i++)
-                    sumExpr += " + " + (isData ? binaryVars[i].NamePrivate : binaryVars[i].Getter) + ".size()";
-                sw.WriteLine(prefix + "    return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, " + sumExpr + ");");
-            }
+            sw.WriteLine(prefix + (knownExpr == null
+                ? "    return _PRE_ALLOC_SIZE_.get();"
+                : "    return _PRE_ALLOC_SIZE_.get(" + knownExpr + ");"));
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public void preAllocSize(int _s_) {");
-            if (binaryVars.Count == 0)
-                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_);");
-            else if (binaryVars.Count == 1)
-            {
-                string expr = (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
-                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - " + expr + ");");
-            }
-            else
-            {
-                string sumExpr = "(long)" + (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
-                for (int i = 1; i < binaryVars.Count; i++)
-                    sumExpr += " + " + (isData ? binaryVars[i].NamePrivate : binaryVars[i].Getter) + ".size()";
-                sw.WriteLine(prefix + "    long _k_ = " + sumExpr + ";");
-                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));");
-            }
+            sw.WriteLine(prefix + (knownExpr == null
+                ? "    _PRE_ALLOC_SIZE_.record(_s_);"
+                : "    _PRE_ALLOC_SIZE_.record(_s_, " + knownExpr + ");"));
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
         }

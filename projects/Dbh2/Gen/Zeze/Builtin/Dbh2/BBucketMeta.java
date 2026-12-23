@@ -289,17 +289,16 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, (long)getKeyFirst().size() + getKeyLast().size());
+        return _PRE_ALLOC_SIZE_.get((long)getKeyFirst().size() + getKeyLast().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        long _k_ = (long)getKeyFirst().size() + getKeyLast().size();
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));
+        _PRE_ALLOC_SIZE_.record(_s_, (long)getKeyFirst().size() + getKeyLast().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -718,13 +717,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, (long)_KeyFirst.size() + _KeyLast.size());
+        return _PRE_ALLOC_SIZE_.get((long)_KeyFirst.size() + _KeyLast.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        long _k_ = (long)_KeyFirst.size() + _KeyLast.size();
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));
+        _PRE_ALLOC_SIZE_.record(_s_, (long)_KeyFirst.size() + _KeyLast.size());
     }
 
     @Override

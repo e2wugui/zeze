@@ -484,15 +484,24 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 			Result.decode(bb);
 	}
 
+	private int rpcHeaderSize() {
+		return (resultCode == 0 ? 1 : 1 + ByteBuffer.WriteLongSize(resultCode))
+				+ ByteBuffer.WriteLongSize(sessionId);
+	}
+
 	@Override
 	public int preAllocSize() {
-		return 1 + 9 + 9 + (isRequest ? Argument.preAllocSize() : Result.preAllocSize());
+		int bodySize = isRequest ? Argument.preAllocSize()
+				: (resultEncoded != null ? resultEncoded.size() : Result.preAllocSize());
+		return ByteBuffer.clampPreAllocSize((long)rpcHeaderSize() + bodySize);
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		// 扣最小头部字节，保留一定余量吸收变长字段抖动以减少扩容。
-		(isRequest ? Argument : Result).preAllocSize(size - 1 - 1 - 1);
+		if (isRequest)
+			Argument.preAllocSize(size - rpcHeaderSize());
+		else if (resultEncoded == null)
+			Result.preAllocSize(size - rpcHeaderSize());
 	}
 
 	@Override

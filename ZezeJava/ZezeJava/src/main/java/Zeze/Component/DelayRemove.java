@@ -92,11 +92,7 @@ public class DelayRemove extends AbstractDelayRemove {
 		var bJob = new BJob();
 		var jobId = jobIdAutoKey.nextString();
 		bJob.setJobHandleName(handleName);
-		var preAllocSize = ByteBuffer.clampPreAllocSize(state.preAllocSize());
-		var bb = ByteBuffer.Allocate(preAllocSize);
-		state.encode(bb);
-		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, bb.WriteIndex))
-			state.preAllocSize(bb.WriteIndex);
+		var bb = ByteBuffer.encode(state);
 		bJob.setJobState(new Binary(bb));
 		var jobs = _tJobs.getOrAdd(zeze.getConfig().getServerId());
 		jobs.getJobs().put(jobId, bJob);

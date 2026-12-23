@@ -15,45 +15,7 @@ namespace Zeze.Gen.rrjava
 
         public static void Make(Bean bean, StreamWriter sw, string prefix)
         {
-            sw.WriteLine(prefix + "private static int _PRE_ALLOC_SIZE_ = 16;");
-            sw.WriteLine();
-            var binaryVars = new System.Collections.Generic.List<Variable>();
-            foreach (Variable v in bean.VariablesIdOrder)
-            {
-                if (!v.Transient && v.VariableType is TypeBinary)
-                    binaryVars.Add(v);
-            }
-            sw.WriteLine(prefix + "@Override");
-            sw.WriteLine(prefix + "public int preAllocSize() {");
-            if (binaryVars.Count == 0)
-                sw.WriteLine(prefix + "    return _PRE_ALLOC_SIZE_ & ByteBuffer.PRE_ALLOC_SIZE_MASK;");
-            else if (binaryVars.Count == 1)
-                sw.WriteLine(prefix + "    return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, " + binaryVars[0].Getter + ".size());");
-            else
-            {
-                string sumExpr = "(long)" + binaryVars[0].Getter + ".size()";
-                for (int i = 1; i < binaryVars.Count; i++)
-                    sumExpr += " + " + binaryVars[i].Getter + ".size()";
-                sw.WriteLine(prefix + "    return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, " + sumExpr + ");");
-            }
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
-            sw.WriteLine(prefix + "@Override");
-            sw.WriteLine(prefix + "public void preAllocSize(int size) {");
-            if (binaryVars.Count == 0)
-                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, size);");
-            else if (binaryVars.Count == 1)
-                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, size - " + binaryVars[0].Getter + ".size());");
-            else
-            {
-                string sumExpr = "(long)" + binaryVars[0].Getter + ".size()";
-                for (int i = 1; i < binaryVars.Count; i++)
-                    sumExpr += " + " + binaryVars[i].Getter + ".size()";
-                sw.WriteLine(prefix + "    long _k_ = " + sumExpr + ";");
-                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(size - _k_, 0L));");
-            }
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
+            java.Encode.WritePreAllocMethods(bean.VariablesIdOrder, sw, prefix, false, true);
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public void encode(ByteBuffer _o_) {");
             if (bean.VariablesIdOrder.Count > 0)

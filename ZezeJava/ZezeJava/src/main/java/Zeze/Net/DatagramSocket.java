@@ -81,13 +81,8 @@ public class DatagramSocket extends ReentrantLock implements SelectorHandle, Clo
 	}
 
 	public boolean sendTo(SocketAddress peer, Serializable p) throws IOException {
-		int preAllocSize = ByteBuffer.clampPreAllocSize(p.preAllocSize());
-		var bb = ByteBuffer.Allocate(preAllocSize);
-		p.encode(bb);
-		int size = bb.WriteIndex;
-		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, size))
-			p.preAllocSize(size);
-		return sendTo(peer, java.nio.ByteBuffer.wrap(bb.Bytes, 0, size));
+		var bb = ByteBuffer.encode(p);
+		return sendTo(peer, java.nio.ByteBuffer.wrap(bb.Bytes, 0, bb.WriteIndex));
 	}
 
 	// 须在锁内调用：与 close() 互斥，已关闭时拒绝新建会话。

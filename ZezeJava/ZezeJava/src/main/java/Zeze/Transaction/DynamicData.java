@@ -133,12 +133,14 @@ public abstract class DynamicData extends Data {
 
 	@Override
 	public int preAllocSize() {
-		return 9 + data.preAllocSize(); // [9]typeId
+		var value = data;
+		return ByteBuffer.clampPreAllocSize((long)ByteBuffer.WriteLongSize(specialTypeId(value)) + value.preAllocSize());
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		data.preAllocSize(size - 1); // [1]typeId
+		var value = data;
+		value.preAllocSize(size - ByteBuffer.WriteLongSize(specialTypeId(value)));
 	}
 
 	@Override

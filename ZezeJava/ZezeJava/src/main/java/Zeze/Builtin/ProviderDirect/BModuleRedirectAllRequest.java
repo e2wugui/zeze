@@ -363,16 +363,16 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getParams().size());
+        return _PRE_ALLOC_SIZE_.get(getParams().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getParams().size());
+        _PRE_ALLOC_SIZE_.record(_s_, getParams().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -885,12 +885,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, _Params.size());
+        return _PRE_ALLOC_SIZE_.get(_Params.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - _Params.size());
+        _PRE_ALLOC_SIZE_.record(_s_, _Params.size());
     }
 
     @Override

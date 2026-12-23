@@ -63,8 +63,6 @@ public class SendMixedCodecBench {
 				maxPayload = sizes[i];
 		}
 
-		// 重置 BSend 静态水位
-		zezeRing[0].preAllocSize(16);
 		if ("BURST_THEN_100B".equals(distribution)) {
 			// 模拟突发一个 64KB 大包污染静态 _PRE_ALLOC_SIZE_，随后流量全部恢复为 100B 小包
 			var burst = CodecFixtures.buildZezeSend(CodecFixtures.createSend(65536, 999));

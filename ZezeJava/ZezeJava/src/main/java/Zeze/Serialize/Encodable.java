@@ -10,6 +10,7 @@ public interface Encodable {
 		return 16;
 	}
 
+	/** 编码后由框架调用的尺寸反馈钩子；实现方应自行保持稳态零写入。 */
 	default void preAllocSize(int size) {
 	}
 

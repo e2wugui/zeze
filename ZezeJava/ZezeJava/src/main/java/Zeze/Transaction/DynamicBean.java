@@ -206,12 +206,14 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 
 	@Override
 	public int preAllocSize() {
-		return 9 + getBean().preAllocSize(); // [9]typeId
+		var value = getBean();
+		return ByteBuffer.clampPreAllocSize((long)ByteBuffer.WriteLongSize(specialTypeId(value)) + value.preAllocSize());
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		getBean().preAllocSize(size - 1); // [1]typeId
+		var value = getBean();
+		value.preAllocSize(size - ByteBuffer.WriteLongSize(specialTypeId(value)));
 	}
 
 	@Override

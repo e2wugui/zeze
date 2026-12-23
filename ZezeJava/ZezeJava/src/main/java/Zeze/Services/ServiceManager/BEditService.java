@@ -57,16 +57,16 @@ public class BEditService implements Serializable {
 		}
 	}
 
-	private static int _PRE_ALLOC_SIZE_ = 64;
+	private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize(64);
 
 	@Override
 	public int preAllocSize() {
-		return _PRE_ALLOC_SIZE_;
+		return _PRE_ALLOC_SIZE_.get();
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		_PRE_ALLOC_SIZE_ = size;
+		_PRE_ALLOC_SIZE_.record(size);
 	}
 
 	@Override

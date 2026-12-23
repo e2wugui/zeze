@@ -104,16 +104,16 @@ public final class BNotify extends Zeze.Transaction.Bean implements BNotifyReadO
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getFullEncodedProtocol().size());
+        return _PRE_ALLOC_SIZE_.get(getFullEncodedProtocol().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getFullEncodedProtocol().size());
+        _PRE_ALLOC_SIZE_.record(_s_, getFullEncodedProtocol().size());
     }
 
     private byte @Nullable [] _unknown_;

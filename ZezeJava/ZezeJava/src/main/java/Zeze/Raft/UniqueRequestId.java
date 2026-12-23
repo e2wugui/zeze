@@ -28,6 +28,12 @@ public class UniqueRequestId implements Serializable {
 	}
 
 	@Override
+	public int preAllocSize() {
+		int bn = ByteBuffer.utf8Size(clientId);
+		return ByteBuffer.WriteUIntSize(bn) + bn + ByteBuffer.WriteLongSize(requestId);
+	}
+
+	@Override
 	public final void encode(ByteBuffer bb) {
 		bb.WriteString(clientId);
 		bb.WriteLong(requestId);
