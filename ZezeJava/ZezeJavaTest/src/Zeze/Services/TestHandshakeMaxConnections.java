@@ -3,7 +3,6 @@ package Zeze.Services;
 import static java.util.Objects.requireNonNull;
 
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.file.Path;
@@ -13,6 +12,7 @@ import Zeze.Net.TcpSocket;
 import Zeze.Services.Handshake.Constant;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.LoopbackAcceptor;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.Test;
@@ -32,12 +32,6 @@ public class TestHandshakeMaxConnections {
 		var field = ServiceConf.class.getDeclaredField("maxConnections");
 		field.setAccessible(true);
 		field.setInt(conf, value);
-	}
-
-	private static int allocPort() throws Exception {
-		try (var ss = new ServerSocket(0)) {
-			return ss.getLocalPort();
-		}
 	}
 
 	// 断言连接被服务端关闭：EOF(-1) 或 connection reset；
@@ -139,12 +133,13 @@ public class TestHandshakeMaxConnections {
 		setMaxConnections(sconf, 1);
 		conf.getServiceConfMap().put("TokenServer", sconf);
 
-		var port = allocPort();
+		var listener = new LoopbackAcceptor();
+		sconf.addAcceptor(listener);
 		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
 		try {
-			var tokenServer = new Token().start(conf, null, port);
+			var tokenServer = new Token().start(conf, null, 0);
 			try {
-				assertCapacity(requireNonNull(tokenServer.getService()), port, 1);
+				assertCapacity(requireNonNull(tokenServer.getService()), listener.boundPort(), 1);
 			} finally {
 				tokenServer.stop();
 				tokenServer.closeDb();
