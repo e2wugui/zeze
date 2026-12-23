@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<solution name="codecbench" ModuleIdAllowRanges="1-10">
+	<module name="zeze" id="1">
+		<bean name="BMove" UseData="true">
+			<variable id="1" name="roleId" type="long"/>
+			<variable id="2" name="x" type="int" AllowNegative="true"/>
+			<variable id="3" name="y" type="int" AllowNegative="true"/>
+			<variable id="4" name="z" type="int" AllowNegative="true"/>
+			<variable id="5" name="direction" type="int"/>
+			<variable id="6" name="speed" type="int"/>
+			<variable id="7" name="timestamp" type="long"/>
+		</bean>
+
+		<bean name="BAttribute" UseData="true">
+			<variable id="1" name="type" type="int"/>
+			<variable id="2" name="value" type="long" AllowNegative="true"/>
+		</bean>
+
+		<bean name="BItem" UseData="true">
+			<variable id="1" name="id" type="long"/>
+			<variable id="2" name="templateId" type="int"/>
+			<variable id="3" name="count" type="int"/>
+			<variable id="4" name="attributes" type="list" value="BAttribute"/>
+		</bean>
+
+		<bean name="BSkill" UseData="true">
+			<variable id="1" name="id" type="int"/>
+			<variable id="2" name="level" type="int"/>
+			<variable id="3" name="cooldownEnd" type="long"/>
+		</bean>
+
+		<bean name="BEquipment" UseData="true">
+			<variable id="1" name="slot" type="int"/>
+			<variable id="2" name="itemId" type="long"/>
+			<variable id="3" name="templateId" type="int"/>
+			<variable id="4" name="enhanceLevel" type="int"/>
+		</bean>
+
+		<bean name="BPlayerData" UseData="true">
+			<variable id="1" name="roleId" type="long"/>
+			<variable id="2" name="name" type="string"/>
+			<variable id="3" name="items" type="list" value="BItem"/>
+			<variable id="4" name="skills" type="list" value="BSkill"/>
+			<variable id="5" name="equips" type="list" value="BEquipment"/>
+		</bean>
+	</module>
+
+	<!-- Gen.exe 会删除 GenDir 中所有非生成文件，因此必须独占 src-jmh-gen；App.java 输出到 gitignored build/tmp。 -->
+	<project name="CodecBench" GenDir="../../src-jmh-gen" SrcDir="../../build/tmp/codec-zeze-src" platform="java" GenTables="">
+		<bean ref="codecbench.zeze.BMove"/>
+		<bean ref="codecbench.zeze.BAttribute"/>
+		<bean ref="codecbench.zeze.BItem"/>
+		<bean ref="codecbench.zeze.BSkill"/>
+		<bean ref="codecbench.zeze.BEquipment"/>
+		<bean ref="codecbench.zeze.BPlayerData"/>
+	</project>
+</solution>

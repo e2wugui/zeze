@@ -1,0 +1,52 @@
+namespace codecbench.fb;
+
+table Move {
+  role_id: long;
+  x: int;
+  y: int;
+  z: int;
+  direction: int;
+  speed: int;
+  timestamp: long;
+}
+
+table Send {
+  link_sids: [long];
+  protocol_type: long;
+  protocol_whole_data: [ubyte];
+}
+
+table Attribute {
+  type: int;
+  value: long;
+}
+
+table Item {
+  id: long;
+  template_id: int;
+  count: int;
+  attributes: [Attribute];
+}
+
+table Skill {
+  id: int;
+  level: int;
+  cooldown_end: long;
+}
+
+table Equipment {
+  slot: int;
+  item_id: long;
+  template_id: int;
+  enhance_level: int;
+}
+
+table PlayerData {
+  role_id: long;
+  name: string;
+  items: [Item];
+  skills: [Skill];
+  equips: [Equipment];
+}
+
+root_type PlayerData;

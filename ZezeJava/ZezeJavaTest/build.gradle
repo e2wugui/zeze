@@ -370,11 +370,38 @@ tasks.register('benchGame', Test) {
 
 // JMH 微基准源集：编译依赖 test 源集输出（demo/Gen 生成的 bean 与表）+ test 编译类路径。
 apply from: rootProject.file('gradle/jmh.gradle')
-// test 源集递归包含 src，JMH 源码单独放在 src-jmh。
+// test 源集递归包含 src，JMH 源码单独放在 src-jmh；Gen.exe 独占生成目录放在 src-jmh-gen（避免清理 src-jmh）。
 sourceSets.jmh.java.srcDir 'src-jmh'
+sourceSets.jmh.java.srcDir 'src-jmh-gen'
+dependencies {
+    jmhImplementation 'com.google.protobuf:protobuf-java:4.30.2'
+    jmhImplementation 'com.google.flatbuffers:flatbuffers-java:25.2.10'
+}
+// test 传递引入 mysql-connector-j -> protobuf-java:3.25.1，过滤掉避免与 JMH 显式声明的 4.30.2 双 jar 冲突。
+sourceSets.jmh.compileClasspath = configurations.jmhCompileClasspath +
+        sourceSets.test.output +
+        sourceSets.test.compileClasspath.filter { !it.name.startsWith('protobuf-java-') }
+sourceSets.jmh.runtimeClasspath = sourceSets.jmh.output +
+        configurations.jmhRuntimeClasspath +
+        sourceSets.test.output +
+        sourceSets.test.runtimeClasspath.filter { !it.name.startsWith('protobuf-java-') }
 tasks.named('jmh') {
     dependsOn prepareTestRuntime
     workingDir = testRuntimeDir
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+def codecBenchReportDir = file('bench-results')
+def codecWireSizesFile = file('bench-results/codec-wire-sizes.json')
+tasks.register('verifyCodecBench', JavaExec) {
+    group = 'verification'
+    description = '校验跨框架序列化基准（版本、单 jar、精确长度预计算、往返校验和）并输出 wire size JSON。'
+    mainClass = 'Benchmark.codec.CodecBenchVerifyMain'
+    classpath = sourceSets.jmh.runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    args codecWireSizesFile.absolutePath
+    doFirst { codecBenchReportDir.mkdirs() }
+    jvmArgs '-ea', '-Xms1g', '-Xmx1g'
 }
 
 // 测试运行残留收尾清理：finalizedBy 在测试 JVM 退出后运行（Windows 下被打开的文件删不掉，

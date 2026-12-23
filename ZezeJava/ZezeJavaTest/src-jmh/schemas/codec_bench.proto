@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package codecbench.proto;
+
+option java_multiple_files = true;
+option java_package = "codecbench.proto";
+
+message Move {
+  int64 role_id = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+  sint32 z = 4;
+  int32 direction = 5;
+  int32 speed = 6;
+  int64 timestamp = 7;
+}
+
+message Send {
+  repeated int64 link_sids = 1;
+  int64 protocol_type = 2;
+  bytes protocol_whole_data = 3;
+}
+
+message Attribute {
+  int32 type = 1;
+  int64 value = 2;
+}
+
+message Item {
+  int64 id = 1;
+  int32 template_id = 2;
+  int32 count = 3;
+  repeated Attribute attributes = 4;
+}
+
+message Skill {
+  int32 id = 1;
+  int32 level = 2;
+  int64 cooldown_end = 3;
+}
+
+message Equipment {
+  int32 slot = 1;
+  int64 item_id = 2;
+  int32 template_id = 3;
+  int32 enhance_level = 4;
+}
+
+message PlayerData {
+  int64 role_id = 1;
+  string name = 2;
+  repeated Item items = 3;
+  repeated Skill skills = 4;
+  repeated Equipment equips = 5;
+}
