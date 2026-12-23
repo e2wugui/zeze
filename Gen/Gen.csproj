@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+
     <!-- NativeAOT 发布为原生单文件可执行程序；仅在 dotnet publish 时生效，不影响普通 build/debug -->
     <PublishAot>true</PublishAot>
     <!-- 并行生成时多线程同时大量分配（拼字符串），开启 Server GC 让每个 CPU 核有独立堆，避免单堆分配竞争导致并行退化。 -->
@@ -26,6 +27,8 @@
     <EmbeddedResource Include="templates\ModuleRoot.scriban-txt" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 覆盖 SDK 内置 KnownILCompilerPack 的版本（修复 ILCompiler 10.0.5 的 NU1903 漏洞告警，PublishAot 由 SDK 隐式引用） -->
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.16" />
     <PackageReference Include="Mvp.Xml" Version="3.2.0" />
     <PackageReference Include="Scriban" Version="7.2.5" />
   </ItemGroup>
