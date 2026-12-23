@@ -157,16 +157,35 @@ public final class Record<K> {
 		timestamp = getNextTimestamp(); // 必须在 setValue 之后更新，防止新事务读到新时间戳与旧值。
 	}
 
+	static final int MAX_RETAINED_FLUSH_BUFFER_BYTES = 64 * 1024;
+
 	public void flush(RocksDatabase.Batch batch) throws RocksDBException {
-		var keyBB = ByteBuffer.Allocate();
-		keyEncodeFunc.accept(keyBB, Objects.requireNonNull(getKey()));
-		var value = this.value;
-		if (value != null) {
-			ByteBuffer valueBB = ByteBuffer.encode(value);
-			//noinspection DataFlowIssue
-			getTable().getRocksTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
-		} else
-			//noinspection DataFlowIssue
-			getTable().getRocksTable().delete(batch, keyBB.Bytes, keyBB.WriteIndex);
+		flush(batch, ByteBuffer.Allocate(), ByteBuffer.Allocate(0));
+	}
+
+	void flush(RocksDatabase.Batch batch, ByteBuffer keyBB, ByteBuffer valueBB) throws RocksDBException {
+		try {
+			keyBB.Reset();
+			keyEncodeFunc.accept(keyBB, Objects.requireNonNull(getKey()));
+			var value = this.value;
+			if (value != null) {
+				int preAlloc = ByteBuffer.clampPreAllocSize(value.preAllocSize());
+				if (preAlloc > 0 && valueBB.Bytes.length < preAlloc)
+					valueBB.wraps(new byte[preAlloc], 0);
+				else
+					valueBB.Reset();
+				value.encode(valueBB);
+				value.preAllocSize(valueBB.WriteIndex);
+				//noinspection DataFlowIssue
+				getTable().getRocksTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
+			} else
+				//noinspection DataFlowIssue
+				getTable().getRocksTable().delete(batch, keyBB.Bytes, keyBB.WriteIndex);
+		} finally {
+			if (keyBB.capacity() > MAX_RETAINED_FLUSH_BUFFER_BYTES)
+				keyBB.FreeInternalBuffer();
+			if (valueBB.capacity() > MAX_RETAINED_FLUSH_BUFFER_BYTES)
+				valueBB.FreeInternalBuffer();
+		}
 	}
 }

@@ -147,13 +147,14 @@ public final class Rocks extends StateMachine implements Closeable {
 		return true;
 	}
 
-	private void putAppliedWatermark(RocksDatabase.Batch batch, RaftLog raftLog) throws RocksDBException {
-		var value = ByteBuffer.Allocate(16);
-		value.WriteLong(raftLog.getIndex());
-		value.WriteLong(raftLog.getTerm());
+	private void putAppliedWatermark(RocksDatabase.Batch batch, RaftLog raftLog, ByteBuffer valueBB)
+			throws RocksDBException {
+		valueBB.Reset();
+		valueBB.WriteLong(raftLog.getIndex());
+		valueBB.WriteLong(raftLog.getTerm());
 		//noinspection DataFlowIssue
 		appliedWatermarkTable.put(batch, appliedWatermarkKey, 0, appliedWatermarkKey.length,
-				value.Bytes, 0, value.WriteIndex);
+				valueBB.Bytes, 0, valueBB.WriteIndex);
 	}
 
 	// unique 终态存根按天分表的公共前缀（不依赖节点名以兼容 InstallSnapshot），与业务数据同批提交。
@@ -199,14 +200,22 @@ public final class Rocks extends StateMachine implements Closeable {
 		}
 	}
 
-	private void putUniqueAppliedStub(RocksDatabase.Batch batch, RaftLog raftLog) throws RocksDBException {
-		var key = ByteBuffer.Allocate(32);
-		//noinspection DataFlowIssue
-		raftLog.getLog().getUnique().encode(key);
-		var value = ByteBuffer.Allocate(32);
-		new UniqueRequestState(raftLog, true).encode(value);
-		Objects.requireNonNull(storage).getOrAddTable(uniqueAppliedTableName(raftLog.getLog().getCreateTime()))
-				.put(batch, key.Bytes, 0, key.WriteIndex, value.Bytes, 0, value.WriteIndex);
+	private void putUniqueAppliedStub(RocksDatabase.Batch batch, RaftLog raftLog, ByteBuffer keyBB, ByteBuffer valueBB)
+			throws RocksDBException {
+		try {
+			keyBB.Reset();
+			//noinspection DataFlowIssue
+			raftLog.getLog().getUnique().encode(keyBB);
+			valueBB.Reset();
+			new UniqueRequestState(raftLog, true).encode(valueBB);
+			Objects.requireNonNull(storage).getOrAddTable(uniqueAppliedTableName(raftLog.getLog().getCreateTime()))
+					.put(batch, keyBB.Bytes, 0, keyBB.WriteIndex, valueBB.Bytes, 0, valueBB.WriteIndex);
+		} finally {
+			if (keyBB.capacity() > Record.MAX_RETAINED_FLUSH_BUFFER_BYTES)
+				keyBB.FreeInternalBuffer();
+			if (valueBB.capacity() > Record.MAX_RETAINED_FLUSH_BUFFER_BYTES)
+				valueBB.FreeInternalBuffer();
+		}
 	}
 
 	/** 终态存根查询（LogSequence.tryGetRequestState双读的状态机侧）。表不存在返回null。 */
@@ -509,24 +518,24 @@ public final class Rocks extends StateMachine implements Closeable {
 			//noinspection DataFlowIssue
 			try (var batch = storage.borrowBatch()) {
 				batch.clear();
+				var keyBB = ByteBuffer.Allocate(32);
+				var valueBB = ByteBuffer.Allocate(0);
 				for (var r : rs)
-					r.flush(batch);
-				var key = ByteBuffer.Allocate(5);
-				var value = ByteBuffer.Allocate(9);
+					r.flush(batch, keyBB, valueBB);
 				for (var it = changes.getAtomicLongs().iterator(); it.moveToNext(); ) {
-					key.WriteIndex = 0;
-					key.WriteUInt(it.key());
-					value.WriteIndex = 0;
-					value.WriteLong(it.value());
-					Objects.requireNonNull(atomicLongsTable).put(batch, key.CopyIf(), value.CopyIf());
+					keyBB.Reset();
+					keyBB.WriteUInt(it.key());
+					valueBB.Reset();
+					valueBB.WriteLong(it.value());
+					Objects.requireNonNull(atomicLongsTable).put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
 					if (followerApply)
 						atomicLongSet(it.key(), it.value());
 				}
 				if (raftLog != null) {
 					//noinspection DataFlowIssue
 					if (raftLog.getLog().getUnique().getRequestId() > 0)
-						putUniqueAppliedStub(batch, raftLog);
-					putAppliedWatermark(batch, raftLog);
+						putUniqueAppliedStub(batch, raftLog, keyBB, valueBB);
+					putAppliedWatermark(batch, raftLog, valueBB);
 				}
 				if (batch.getCount() > 0)
 					batch.commit(writeOptions);

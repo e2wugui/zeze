@@ -187,17 +187,17 @@ public class DatabaseRocksDb extends Database {
 			return wb;
 		}
 
-		void put(byte [] key, byte [] value, RocksDatabase.Table table) {
+		void put(ByteBuffer key, ByteBuffer value, RocksDatabase.Table table) {
 			try {
-				table.put(getBatch(), key, value);
+				table.put(getBatch(), key.Bytes, key.ReadIndex, key.size(), value.Bytes, value.ReadIndex, value.size());
 			} catch (RocksDBException e) {
 				throw Task.forceThrow(e);
 			}
 		}
 
-		void remove(byte [] key, RocksDatabase.Table table) {
+		void remove(ByteBuffer key, RocksDatabase.Table table) {
 			try {
-				table.delete(getBatch(), key);
+				table.delete(getBatch(), key.Bytes, key.ReadIndex, key.size());
 			} catch (RocksDBException e) {
 				throw Task.forceThrow(e);
 			}
@@ -324,7 +324,7 @@ public class DatabaseRocksDb extends Database {
 
 		@Override
 		public void remove(Transaction txn, ByteBuffer key) {
-			((RocksDbTrans)txn).remove(key.CopyIf(), table);
+			((RocksDbTrans)txn).remove(key, table);
 		}
 
 		@Override
@@ -334,7 +334,7 @@ public class DatabaseRocksDb extends Database {
 		}
 
 		private void put(Transaction txn, ByteBuffer key, ByteBuffer value) {
-			((RocksDbTrans)txn).put(key.CopyIf(), value.CopyIf(), table);
+			((RocksDbTrans)txn).put(key, value, table);
 		}
 
 		@Override
