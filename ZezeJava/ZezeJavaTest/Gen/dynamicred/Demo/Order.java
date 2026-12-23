@@ -745,75 +745,81 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;
         int _i_ = 0;
         {
-            var _x_ = _Amounts;
+            var _x_ = _Amounts.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.DYNAMIC);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _v_.encode(_o_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _v_.encode(_o_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = _Quantities;
+            var _x_ = _Quantities.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.DYNAMIC);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _v_.encode(_o_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _v_.encode(_o_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = _Lines;
+            var _x_ = _Lines.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.DYNAMIC);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _v_.encode(_o_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _v_.encode(_o_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = _AmountGrid;
-            int _n_ = _x_.getPMap2().size();
+            var _x_ = _AmountGrid.getPMap2().getMap();
+            int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                for (var _e_ : _x_.getPMap2().entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         {
-            var _x_ = _QuantityGrid;
-            int _n_ = _x_.getPMap2().size();
+            var _x_ = _QuantityGrid.getPMap2().getMap();
+            int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                for (var _e_ : _x_.getPMap2().entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         {
@@ -831,22 +837,19 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             }
         }
         {
-            var _x_ = _QuantityMap;
+            var _x_ = _QuantityMap.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.DYNAMIC);
-                for (var _e_ : _x_.entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         {
-            var _x_ = _AmountSorted;
+            var _x_ = _AmountSorted.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 9, ByteBuffer.MAP);
@@ -854,25 +857,19 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 for (var _e_ : _x_.entrySet()) {
                     _o_.WriteLong(_e_.getKey());
                     _e_.getValue().encode(_o_);
-                    _n_--;
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = _QuantityGridSource;
-            int _n_ = _x_.getPMap2().size();
+            var _x_ = _QuantityGridSource.getPMap2().getMap();
+            int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 10, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                for (var _e_ : _x_.getPMap2().entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

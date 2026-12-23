@@ -152,10 +152,10 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 		var tmp = getMap();
 		bb.WriteUInt(tmp.size());
 		var encoder = keyCodecFuncs.encoder;
-		for (var e : tmp.entrySet()) {
-			encoder.accept(bb, e.getKey());
-			e.getValue().encode(bb);
-		}
+		tmp.forEach((k, v) -> {
+			encoder.accept(bb, k);
+			v.encode(bb);
+		});
 	}
 
 	@Override

@@ -129,8 +129,7 @@ public class CollSet1<V> extends CollSet<V> {
 		var tmp = getSet();
 		bb.WriteUInt(tmp.size());
 		var encoder = valueCodecFuncs.encoder;
-		for (var e : tmp)
-			encoder.accept(bb, e);
+		tmp.forEach(e -> encoder.accept(bb, e));
 	}
 
 	@Override

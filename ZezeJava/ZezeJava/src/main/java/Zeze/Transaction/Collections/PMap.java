@@ -6,6 +6,7 @@ import java.util.ConcurrentModificationException;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.TransactionLog;
@@ -188,6 +189,11 @@ public abstract class PMap<K, V> extends Collection implements Map<K, V>, Iterab
 	@Override
 	public Iterator<Map.Entry<K, V>> iterator() {
 		return entrySet().iterator();
+	}
+
+	@Override
+	public void forEach(BiConsumer<? super K, ? super V> action) {
+		getMap().forEach(action);
 	}
 
 	@Override

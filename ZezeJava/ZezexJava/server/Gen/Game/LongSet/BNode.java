@@ -207,18 +207,15 @@ public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly 
             }
         }
         {
-            var _x_ = _Set;
+            var _x_ = _Set.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.BEAN, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _e_.getKey().encode(_o_);
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _k_.encode(_o_);
+                    _v_.encode(_o_);
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

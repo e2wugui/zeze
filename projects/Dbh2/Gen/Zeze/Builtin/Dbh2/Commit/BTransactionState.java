@@ -187,17 +187,21 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
             }
         }
         {
-            var _x_ = _Buckets;
+            var _x_ = _Buckets.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BYTES);
-                for (var _v_ : _x_) {
-                    _o_.WriteString(_v_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _o_.WriteString(_v_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _o_.WriteString(_v_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

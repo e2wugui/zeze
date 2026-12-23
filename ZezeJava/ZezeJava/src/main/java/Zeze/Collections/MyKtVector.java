@@ -3,6 +3,7 @@ package Zeze.Collections;
 import java.util.AbstractList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.RandomAccess;
 
 import org.pcollections.PVector;
 
@@ -12,7 +13,7 @@ import Zeze.Transaction.Collections.PersistentList;
  * 基于自移植 {@link PersistentList}（32 扇出 trie）的 {@link PVector} 实现，经 {@link Persistents#vector()} 构建。
  * 契约与 {@link KtVector} 一致：无变化删除返回同一实例；不支持 {@link #subList(int, int)}。
  */
-public final class MyKtVector<E> extends AbstractList<E> implements PVector<E> {
+public final class MyKtVector<E> extends AbstractList<E> implements PVector<E>, RandomAccess {
 	private final PersistentList<E> kt;
 
 	private MyKtVector(PersistentList<E> kt) {

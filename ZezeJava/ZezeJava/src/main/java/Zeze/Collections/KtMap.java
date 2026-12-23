@@ -4,6 +4,7 @@ import java.util.AbstractMap;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import kotlinx.collections.immutable.ExtensionsKt;
 import kotlinx.collections.immutable.PersistentMap;
 
@@ -55,6 +56,11 @@ public final class KtMap<K, V extends @Nullable Object> extends AbstractMap<K, V
 	@Override
 	public Set<Entry<K, V>> entrySet() {
 		return kt.getEntries();
+	}
+
+	@Override
+	public void forEach(BiConsumer<? super K, ? super V> action) {
+		kt.forEach(action);
 	}
 
 	// ===== 持久化写 =====

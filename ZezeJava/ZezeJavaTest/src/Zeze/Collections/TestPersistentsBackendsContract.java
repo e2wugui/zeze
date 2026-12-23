@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.RandomAccess;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -303,6 +304,85 @@ public class TestPersistentsBackendsContract {
 			ref = ref.plus(i);
 		Assertions.assertEquals(ref, ref.plus(5));
 		Assertions.assertEquals(ref, ref.minus(-1));
+	}
+
+	// ===== RandomAccess 与 forEach（含哈希碰撞叶节点） =====
+
+	private record CollidingKey(int id) {
+		@Override
+		public int hashCode() {
+			return 42;
+		}
+	}
+
+	@org.junit.jupiter.api.Test
+	public void testVectorRandomAccessContract() {
+		Assertions.assertInstanceOf(RandomAccess.class, MyKtVector.empty());
+		Assertions.assertInstanceOf(RandomAccess.class, KtVector.empty());
+		Assertions.assertFalse(Empty.vector() instanceof RandomAccess,
+				"pcollections TreePVector 不应声明 RandomAccess，避免编码退化为 O(N log N)");
+	}
+
+	@ParameterizedTest
+	@MethodSource("families")
+	public void testMapForEachMatchesEntrySet(Families f) {
+		for (int n : new int[]{0, 5, 100}) {
+			PMap<Integer, String> m = f.map().get();
+			var expected = new HashMap<Integer, String>();
+			for (int i = 0; i < n; i++) {
+				m = m.plus(i, "v" + i);
+				expected.put(i, "v" + i);
+			}
+			var fromForEach = new HashMap<Integer, String>();
+			m.forEach(fromForEach::put);
+			Assertions.assertEquals(expected, fromForEach, "forEach 内容须与 entrySet 一致, n=" + n);
+			var target = m;
+			Assertions.assertThrows(NullPointerException.class, () -> target.forEach(null));
+		}
+
+		// 强制哈希碰撞，覆盖 CHAMP/HAMT 冲突叶节点分支
+		PMap<CollidingKey, String> collided = f.name().equals("myktt") ? MyKtMap.empty() : KtMap.empty();
+		var expectedCollided = new HashMap<CollidingKey, String>();
+		for (int i = 0; i < 8; i++) {
+			var k = new CollidingKey(i);
+			collided = collided.plus(k, "c" + i);
+			expectedCollided.put(k, "c" + i);
+		}
+		var actualCollided = new HashMap<CollidingKey, String>();
+		collided.forEach(actualCollided::put);
+		Assertions.assertEquals(expectedCollided, actualCollided, "冲突叶节点 forEach 内容须一致");
+		Assertions.assertEquals(new HashMap<>(collided), actualCollided);
+	}
+
+	@ParameterizedTest
+	@MethodSource("families")
+	public void testSetForEachMatchesIterator(Families f) {
+		for (int n : new int[]{0, 5, 100}) {
+			PSet<Integer> s = f.set().get();
+			var expected = new HashSet<Integer>();
+			for (int i = 0; i < n; i++) {
+				s = s.plus(i);
+				expected.add(i);
+			}
+			var fromForEach = new HashSet<Integer>();
+			s.forEach(fromForEach::add);
+			Assertions.assertEquals(expected, fromForEach, "forEach 内容须与 iterator 一致, n=" + n);
+			var target = s;
+			Assertions.assertThrows(NullPointerException.class, () -> target.forEach(null));
+		}
+
+		// 强制哈希碰撞，覆盖冲突叶节点分支
+		PSet<CollidingKey> collided = f.name().equals("myktt") ? MyKtSet.empty() : KtSet.empty();
+		var expectedCollided = new HashSet<CollidingKey>();
+		for (int i = 0; i < 8; i++) {
+			var k = new CollidingKey(i);
+			collided = collided.plus(k);
+			expectedCollided.add(k);
+		}
+		var actualCollided = new HashSet<CollidingKey>();
+		collided.forEach(actualCollided::add);
+		Assertions.assertEquals(expectedCollided, actualCollided, "冲突叶节点 forEach 内容须一致");
+		Assertions.assertEquals(new HashSet<>(collided), actualCollided);
 	}
 
 	// ===== 断言工具 =====

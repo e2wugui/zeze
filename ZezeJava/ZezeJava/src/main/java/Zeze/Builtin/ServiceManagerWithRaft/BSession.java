@@ -149,33 +149,27 @@ public final class BSession extends Zeze.Raft.RocksRaft.Bean {
             }
         }
         {
-            var _x_ = getRegisters();
+            var _x_ = getRegisters().getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.BEAN, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _e_.getKey().encode(_o_);
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _k_.encode(_o_);
+                    _v_.encode(_o_);
+                });
             }
         }
         {
-            var _x_ = getSubscribes();
+            var _x_ = getSubscribes().getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.BYTES, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _o_.WriteString(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteString(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         _o_.WriteByte(0);

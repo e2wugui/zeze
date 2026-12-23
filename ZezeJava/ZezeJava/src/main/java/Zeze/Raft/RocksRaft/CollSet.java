@@ -17,7 +17,7 @@ public abstract class CollSet<V> extends Collection implements Iterable<V> {
 
 	public abstract void clear();
 
-	protected final org.pcollections.PSet<V> getSet() {
+	public final org.pcollections.PSet<V> getSet() {
 		if (isManaged()) {
 			var t = Transaction.getCurrent();
 			if (t == null)

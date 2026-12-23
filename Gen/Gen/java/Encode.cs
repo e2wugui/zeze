@@ -336,36 +336,52 @@ namespace Zeze.Gen.java
             }
         }
 
-        void EncodeCollection(TypeCollection type)
+        public void Visit(TypeList type)
         {
             if (id <= 0)
                 throw new Exception("invalid variable.id");
             Type vt = type.ValueType;
-            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ';');
+            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ".getList();");
             sw.WriteLine(prefix + "int _n_ = _x_.size();");
             sw.WriteLine(prefix + "if (_n_ != 0) {");
             sw.WriteLine(prefix + "    _i_ = " + bufname + ".WriteTag(_i_, " + id + ", " + TypeTagName.GetName(type) + ");");
             sw.WriteLine(prefix + "    " + bufname + ".WriteListType(_n_, " + TypeTagName.GetName(vt) + ");");
-            sw.WriteLine(prefix + "    for (var _v_ : _x_) {");
+            sw.WriteLine(prefix + "    if (_x_ instanceof java.util.RandomAccess) {");
+            sw.WriteLine(prefix + "        for (int _j_ = 0; _j_ < _n_; _j_++) {");
+            sw.WriteLine(prefix + "            var _v_ = _x_.get(_j_);");
             if (Decode.IsOldStyleEncodeDecodeType(vt))
-                vt.Accept(new Encode(null, "_v_", 0, bufname, sw, prefix + "        ", isData));
+                vt.Accept(new Encode(null, "_v_", 0, bufname, sw, prefix + "            ", isData));
             else
-                EncodeElement(vt, prefix + "        ", "_v_");
-            sw.WriteLine(prefix + "        _n_--;");
+                EncodeElement(vt, prefix + "            ", "_v_");
+            sw.WriteLine(prefix + "        }");
+            sw.WriteLine(prefix + "    } else {");
+            sw.WriteLine(prefix + "        for (var _v_ : _x_) {");
+            if (Decode.IsOldStyleEncodeDecodeType(vt))
+                vt.Accept(new Encode(null, "_v_", 0, bufname, sw, prefix + "            ", isData));
+            else
+                EncodeElement(vt, prefix + "            ", "_v_");
+            sw.WriteLine(prefix + "        }");
             sw.WriteLine(prefix + "    }");
-            sw.WriteLine(prefix + "    if (_n_ != 0)");
-            sw.WriteLine(prefix + "        throw new java.util.ConcurrentModificationException(String.valueOf(_n_));");
             sw.WriteLine(prefix + "}");
-        }
-
-        public void Visit(TypeList type)
-        {
-            EncodeCollection(type);
         }
 
         public void Visit(TypeSet type)
         {
-            EncodeCollection(type);
+            if (id <= 0)
+                throw new Exception("invalid variable.id");
+            Type vt = type.ValueType;
+            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ".getSet();");
+            sw.WriteLine(prefix + "int _n_ = _x_.size();");
+            sw.WriteLine(prefix + "if (_n_ != 0) {");
+            sw.WriteLine(prefix + "    _i_ = " + bufname + ".WriteTag(_i_, " + id + ", " + TypeTagName.GetName(type) + ");");
+            sw.WriteLine(prefix + "    " + bufname + ".WriteListType(_n_, " + TypeTagName.GetName(vt) + ");");
+            sw.WriteLine(prefix + "    _x_.forEach(_v_ -> {");
+            if (Decode.IsOldStyleEncodeDecodeType(vt))
+                vt.Accept(new Encode(null, "_v_", 0, bufname, sw, prefix + "        ", isData));
+            else
+                EncodeElement(vt, prefix + "        ", "_v_");
+            sw.WriteLine(prefix + "    });");
+            sw.WriteLine(prefix + "}");
         }
 
         public void Visit(TypeMap type)
@@ -374,24 +390,21 @@ namespace Zeze.Gen.java
                 throw new Exception("invalid variable.id");
             Type kt = type.KeyType;
             Type vt = type.ValueType;
-            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ';');
+            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ".getMap();");
             sw.WriteLine(prefix + "int _n_ = _x_.size();");
             sw.WriteLine(prefix + "if (_n_ != 0) {");
             sw.WriteLine(prefix + "    _i_ = " + bufname + ".WriteTag(_i_, " + id + ", " + TypeTagName.GetName(type) + ");");
             sw.WriteLine(prefix + "    " + bufname + ".WriteMapType(_n_, " + TypeTagName.GetName(kt) + ", " + TypeTagName.GetName(vt) + ");");
-            sw.WriteLine(prefix + "    for (var _e_ : _x_.entrySet()) {");
+            sw.WriteLine(prefix + "    _x_.forEach((_k_, _v_) -> {");
             if (Decode.IsOldStyleEncodeDecodeType(kt))
-                kt.Accept(new Encode(null, "_e_.getKey()", 0, bufname, sw, prefix + "        ", isData));
+                kt.Accept(new Encode(null, "_k_", 0, bufname, sw, prefix + "        ", isData));
             else
-                EncodeElement(kt, prefix + "        ", "_e_.getKey()");
+                EncodeElement(kt, prefix + "        ", "_k_");
             if (Decode.IsOldStyleEncodeDecodeType(vt))
-                vt.Accept(new Encode(null, "_e_.getValue()", 0, bufname, sw, prefix + "        ", isData));
+                vt.Accept(new Encode(null, "_v_", 0, bufname, sw, prefix + "        ", isData));
             else
-                EncodeElement(vt, prefix + "        ", "_e_.getValue()");
-            sw.WriteLine(prefix + "        _n_--;");
-            sw.WriteLine(prefix + "    }");
-            sw.WriteLine(prefix + "    if (_n_ != 0)");
-            sw.WriteLine(prefix + "        throw new java.util.ConcurrentModificationException(String.valueOf(_n_));");
+                EncodeElement(vt, prefix + "        ", "_v_");
+            sw.WriteLine(prefix + "    });");
             sw.WriteLine(prefix + "}");
         }
 
@@ -401,7 +414,7 @@ namespace Zeze.Gen.java
                 throw new Exception("invalid variable.id");
             Type kt = type.KeyType;
             Type vt = type.ValueType;
-            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ';');
+            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ".getMap();");
             sw.WriteLine(prefix + "int _n_ = _x_.size();");
             sw.WriteLine(prefix + "if (_n_ != 0) {");
             sw.WriteLine(prefix + "    _i_ = " + bufname + ".WriteTag(_i_, " + id + ", " + TypeTagName.GetName(type) + ");");
@@ -415,10 +428,7 @@ namespace Zeze.Gen.java
                 vt.Accept(new Encode(null, "_e_.getValue()", 0, bufname, sw, prefix + "        ", isData));
             else
                 EncodeElement(vt, prefix + "        ", "_e_.getValue()");
-            sw.WriteLine(prefix + "        _n_--;");
             sw.WriteLine(prefix + "    }");
-            sw.WriteLine(prefix + "    if (_n_ != 0)");
-            sw.WriteLine(prefix + "        throw new java.util.ConcurrentModificationException(String.valueOf(_n_));");
             sw.WriteLine(prefix + "}");
         }
 
@@ -535,21 +545,18 @@ namespace Zeze.Gen.java
             if (id <= 0)
                 throw new Exception("invalid variable.id");
             Type kt = type.RowKeyType;
-            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ';');
-            sw.WriteLine(prefix + "int _n_ = _x_.getPMap2().size();");
+            sw.WriteLine(prefix + "var _x_ = " + NamePrivate + ".getPMap2().getMap();");
+            sw.WriteLine(prefix + "int _n_ = _x_.size();");
             sw.WriteLine(prefix + "if (_n_ != 0) {");
             sw.WriteLine(prefix + "    _i_ = " + bufname + ".WriteTag(_i_, " + id + ", " + TypeTagName.GetName(type) + ");");
             sw.WriteLine(prefix + "    " + bufname + ".WriteMapType(_n_, " + TypeTagName.GetName(kt) + ", ByteBuffer.BEAN);");
-            sw.WriteLine(prefix + "    for (var _e_ : _x_.getPMap2().entrySet()) {");
+            sw.WriteLine(prefix + "    _x_.forEach((_k_, _v_) -> {");
             if (Decode.IsOldStyleEncodeDecodeType(kt))
-                kt.Accept(new Encode(null, "_e_.getKey()", 0, bufname, sw, prefix + "        ", isData));
+                kt.Accept(new Encode(null, "_k_", 0, bufname, sw, prefix + "        ", isData));
             else
-                EncodeElement(kt, prefix + "        ", "_e_.getKey()");
-            sw.WriteLine(prefix + "        _e_.getValue().encode(_o_);"); // Zeze.Transaction.GTable.BeanMapN
-            sw.WriteLine(prefix + "        _n_--;");
-            sw.WriteLine(prefix + "    }");
-            sw.WriteLine(prefix + "    if (_n_ != 0)");
-            sw.WriteLine(prefix + "        throw new java.util.ConcurrentModificationException(String.valueOf(_n_));");
+                EncodeElement(kt, prefix + "        ", "_k_");
+            sw.WriteLine(prefix + "        _v_.encode(_o_);"); // Zeze.Transaction.GTable.BeanMapN
+            sw.WriteLine(prefix + "    });");
             sw.WriteLine(prefix + "}");
         }
     }

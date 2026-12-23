@@ -341,18 +341,15 @@ public final class BModuleRedirectAllResult extends Zeze.Transaction.Bean implem
             }
         }
         {
-            var _x_ = _Hashes;
+            var _x_ = _Hashes.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

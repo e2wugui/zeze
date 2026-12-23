@@ -146,9 +146,7 @@ public class PSet1<V> extends PSet<V> {
 		var tmp = getSet();
 		bb.WriteUInt(tmp.size());
 		var encoder = meta.valueCodec.encoder;
-		for (V e : tmp) {
-			encoder.accept(bb, e);
-		}
+		tmp.forEach(e -> encoder.accept(bb, e));
 	}
 
 	@Override

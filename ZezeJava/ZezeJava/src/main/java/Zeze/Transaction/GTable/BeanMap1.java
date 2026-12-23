@@ -136,18 +136,15 @@ public class BeanMap1<C, V> extends Bean implements Map<C, V>, BeanMap1ReadOnly<
 		int _i_ = 0;
 		{
 			var meta = pMap1.getMeta();
-			var _x_ = pMap1;
+			var _x_ = pMap1.getMap();
 			int _n_ = _x_.size();
 			if (_n_ != 0) {
 				_i_ = _o_.WriteTag(_i_, 1, ByteBuffer.MAP);
 				_o_.WriteMapType(_n_, meta.keyEncodeType, meta.valueCodec.encodeType);
-				for (var _e_ : _x_.entrySet()) {
-					meta.keyEncoder.accept(_o_, _e_.getKey());
-					meta.valueCodec.encoder.accept(_o_, _e_.getValue());
-					_n_--;
-				}
-				if (_n_ != 0)
-					throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+				_x_.forEach((_k_, _v_) -> {
+					meta.keyEncoder.accept(_o_, _k_);
+					meta.valueCodec.encoder.accept(_o_, _v_);
+				});
 			}
 		}
 		_o_.writeAllUnknownFields(_i_, _ui_, _u_);

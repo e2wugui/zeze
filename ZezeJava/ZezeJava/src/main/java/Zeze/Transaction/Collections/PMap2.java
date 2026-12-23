@@ -219,10 +219,10 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		var tmp = getMap();
 		bb.WriteUInt(tmp.size());
 		var encoder = meta.keyEncoder;
-		for (var e : tmp.entrySet()) {
-			encoder.accept(bb, e.getKey());
-			e.getValue().encode(bb);
-		}
+		tmp.forEach((k, v) -> {
+			encoder.accept(bb, k);
+			v.encode(bb);
+		});
 	}
 
 	@Override

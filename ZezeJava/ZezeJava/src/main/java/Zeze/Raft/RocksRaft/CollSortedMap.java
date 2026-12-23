@@ -36,7 +36,7 @@ public abstract class CollSortedMap<K extends Comparable<K>, V> extends Collecti
 		return getMap().entrySet();
 	}
 
-	protected final PSortedMap<K, V> getMap() {
+	public final PSortedMap<K, V> getMap() {
 		if (isManaged()) {
 			var t = Transaction.getCurrent();
 			if (t == null)

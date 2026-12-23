@@ -3,6 +3,7 @@ package Zeze.Transaction.Collections;
 import java.util.ConcurrentModificationException;
 import java.util.Iterator;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.TransactionLog;
@@ -113,6 +114,11 @@ public abstract class PSet<V> extends Collection implements Set<V> {
 	@Override
 	public int hashCode() {
 		return getSet().hashCode();
+	}
+
+	@Override
+	public void forEach(Consumer<? super V> action) {
+		getSet().forEach(action);
 	}
 
 	@Override

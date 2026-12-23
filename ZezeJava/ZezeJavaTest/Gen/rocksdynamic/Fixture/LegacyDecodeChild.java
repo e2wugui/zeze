@@ -266,17 +266,21 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
             _ui_ = _u_.readUnknownIndex();
         }
         {
-            var _x_ = _Entries;
+            var _x_ = _Entries.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                for (var _v_ : _x_) {
-                    _o_.WriteLong(_v_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _o_.WriteLong(_v_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _o_.WriteLong(_v_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {

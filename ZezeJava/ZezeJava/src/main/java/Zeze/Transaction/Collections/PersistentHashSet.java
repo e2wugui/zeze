@@ -27,6 +27,7 @@ import java.util.Collection;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * 不可变 32 叉哈希前缀树集合：单一位图索引混合元素/子节点缓冲区，全哈希冲突退化为平铺叶节点。
@@ -64,6 +65,12 @@ public final class PersistentHashSet<E> extends AbstractSet<E> {
 	@Override
 	public Iterator<E> iterator() {
 		return new SetIterator<>(root);
+	}
+
+	@Override
+	public void forEach(Consumer<? super E> action) {
+		Objects.requireNonNull(action);
+		root.forEach(action);
 	}
 
 	public Builder<E> builder() {
@@ -369,6 +376,16 @@ public final class PersistentHashSet<E> extends AbstractSet<E> {
 				return cell(i, node.buffer[0], owner);
 			}
 			return cell(i, node, owner);
+		}
+
+		@SuppressWarnings("unchecked")
+		private <E> void forEach(Consumer<? super E> action) {
+			for (var cell : buffer) {
+				if (cell instanceof Node child)
+					child.forEach(action);
+				else
+					action.accept((E)cell);
+			}
 		}
 	}
 

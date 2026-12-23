@@ -141,10 +141,10 @@ public class PMap1<K, V> extends PMap<K, V> {
 		bb.WriteUInt(tmp.size());
 		var keyEncoder = meta.keyEncoder;
 		var valueEncoder = meta.valueCodec.encoder;
-		for (var e : tmp.entrySet()) {
-			keyEncoder.accept(bb, e.getKey());
-			valueEncoder.accept(bb, e.getValue());
-		}
+		tmp.forEach((k, v) -> {
+			keyEncoder.accept(bb, k);
+			valueEncoder.accept(bb, v);
+		});
 	}
 
 	@Override

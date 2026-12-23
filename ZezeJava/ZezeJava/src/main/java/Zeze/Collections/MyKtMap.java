@@ -4,6 +4,7 @@ import java.util.AbstractMap;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import org.jspecify.annotations.Nullable;
 import org.pcollections.PMap;
@@ -55,6 +56,11 @@ public final class MyKtMap<K, V extends @Nullable Object> extends AbstractMap<K,
 	@Override
 	public Set<Entry<K, V>> entrySet() {
 		return kt.entrySet();
+	}
+
+	@Override
+	public void forEach(BiConsumer<? super K, ? super V> action) {
+		kt.forEach(action);
 	}
 
 	// ===== 持久化写 =====

@@ -31,7 +31,7 @@ public abstract class CollMap<K, V> extends Collection implements Iterable<Map.E
 		return getMap().entrySet();
 	}
 
-	protected final org.pcollections.PMap<K, V> getMap() {
+	public final org.pcollections.PMap<K, V> getMap() {
 		if (isManaged()) {
 			var t = Transaction.getCurrent();
 			if (t == null)

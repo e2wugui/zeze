@@ -137,17 +137,14 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
             }
         }
         {
-            var _x_ = getShare();
+            var _x_ = getShare().getSet();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                for (var _v_ : _x_) {
+                _x_.forEach(_v_ -> {
                     _o_.WriteLong(_v_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                });
             }
         }
         _o_.WriteByte(0);

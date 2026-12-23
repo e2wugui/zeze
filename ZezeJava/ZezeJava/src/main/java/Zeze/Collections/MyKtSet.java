@@ -3,6 +3,7 @@ package Zeze.Collections;
 import java.util.AbstractSet;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.function.Consumer;
 
 import org.pcollections.PSet;
 
@@ -44,6 +45,11 @@ public final class MyKtSet<E> extends AbstractSet<E> implements PSet<E> {
 	@Override
 	public Iterator<E> iterator() {
 		return kt.iterator();
+	}
+
+	@Override
+	public void forEach(Consumer<? super E> action) {
+		kt.forEach(action);
 	}
 
 	// ===== 持久化写 =====

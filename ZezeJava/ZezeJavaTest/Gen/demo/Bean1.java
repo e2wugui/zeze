@@ -204,18 +204,15 @@ public final class Bean1 extends Zeze.Transaction.Bean implements Bean1ReadOnly 
             }
         }
         {
-            var _x_ = _V2;
+            var _x_ = _V2.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.INTEGER);
-                for (var _e_ : _x_.entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _o_.WriteLong(_e_.getValue());
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _o_.WriteLong(_v_);
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

@@ -321,45 +321,57 @@ public final class BPlayerData extends Zeze.Transaction.Bean implements BPlayerD
             }
         }
         {
-            var _x_ = _items;
+            var _x_ = _items.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _v_.encode(_o_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _v_.encode(_o_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = _skills;
+            var _x_ = _skills.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _v_.encode(_o_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _v_.encode(_o_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = _equips;
+            var _x_ = _equips.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _v_.encode(_o_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _v_.encode(_o_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

@@ -25,7 +25,7 @@ public abstract class CollList<V> extends Collection implements Iterable<V> {
 
 	public abstract V remove(int index);
 
-	protected final PVector<V> getList() {
+	public final PVector<V> getList() {
 		if (isManaged()) {
 			var t = Transaction.getCurrent();
 			if (t == null)

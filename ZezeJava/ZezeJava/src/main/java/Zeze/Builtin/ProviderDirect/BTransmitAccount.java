@@ -301,17 +301,14 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
             }
         }
         {
-            var _x_ = _Targets;
+            var _x_ = _Targets.getSet();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                for (var _v_ : _x_) {
+                _x_.forEach(_v_ -> {
                     _v_.encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                });
             }
         }
         {

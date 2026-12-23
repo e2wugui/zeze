@@ -148,7 +148,7 @@ public final class Nested extends Zeze.Raft.RocksRaft.Bean {
             }
         }
         {
-            var _x_ = getSortedNumbers();
+            var _x_ = getSortedNumbers().getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.MAP);
@@ -156,10 +156,7 @@ public final class Nested extends Zeze.Raft.RocksRaft.Bean {
                 for (var _e_ : _x_.entrySet()) {
                     _o_.WriteLong(_e_.getKey());
                     _o_.WriteLong(_e_.getValue());
-                    _n_--;
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         _o_.WriteByte(0);

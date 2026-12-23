@@ -139,50 +139,55 @@ public final class CustomPayload extends Zeze.Raft.RocksRaft.Bean {
     public void encode(ByteBuffer _o_) {
         int _i_ = 0;
         {
-            var _x_ = getEntries();
+            var _x_ = getEntries().getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                for (var _v_ : _x_) {
-                    _o_.WriteLong(_v_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _o_.WriteLong(_v_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _o_.WriteLong(_v_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = getList();
+            var _x_ = getList().getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _v_.encode(_o_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _v_.encode(_o_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = getMap();
+            var _x_ = getMap().getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         {
-            var _x_ = getSortedMap();
+            var _x_ = getSortedMap().getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.MAP);
@@ -190,10 +195,7 @@ public final class CustomPayload extends Zeze.Raft.RocksRaft.Bean {
                 for (var _e_ : _x_.entrySet()) {
                     _o_.WriteLong(_e_.getKey());
                     _e_.getValue().encode(_o_);
-                    _n_--;
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         _o_.WriteByte(0);

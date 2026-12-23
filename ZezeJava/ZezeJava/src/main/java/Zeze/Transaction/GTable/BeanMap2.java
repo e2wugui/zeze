@@ -141,18 +141,15 @@ public final class BeanMap2<C, V extends Bean, VReadOnly> extends Bean implement
 		int _i_ = 0;
 		{
 			var meta = pMap2.getMeta();
-			var _x_ = pMap2;
+			var _x_ = pMap2.getMap();
 			int _n_ = _x_.size();
 			if (_n_ != 0) {
 				_i_ = _o_.WriteTag(_i_, 1, ByteBuffer.MAP);
 				_o_.WriteMapType(_n_, meta.keyEncodeType, meta.valueEncodeType);
-				for (var _e_ : _x_.entrySet()) {
-					meta.keyEncoder.accept(_o_, _e_.getKey());
-					_e_.getValue().encode(_o_);
-					_n_--;
-				}
-				if (_n_ != 0)
-					throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+				_x_.forEach((_k_, _v_) -> {
+					meta.keyEncoder.accept(_o_, _k_);
+					_v_.encode(_o_);
+				});
 			}
 		}
 		_o_.writeAllUnknownFields(_i_, _ui_, _u_);

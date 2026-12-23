@@ -87,17 +87,14 @@ public final class BLoadObservers extends Zeze.Raft.RocksRaft.Bean {
     public void encode(ByteBuffer _o_) {
         int _i_ = 0;
         {
-            var _x_ = getObservers();
+            var _x_ = getObservers().getSet();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BYTES);
-                for (var _v_ : _x_) {
+                _x_.forEach(_v_ -> {
                     _o_.WriteString(_v_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                });
             }
         }
         _o_.WriteByte(0);

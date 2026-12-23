@@ -258,47 +258,45 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
                 _i_ = _j_;
         }
         {
-            var _x_ = _positions;
+            var _x_ = _positions.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.BEAN, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _e_.getKey().encode(_o_);
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _k_.encode(_o_);
+                    _v_.encode(_o_);
+                });
             }
         }
         {
-            var _x_ = _history;
+            var _x_ = _history.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
+                if (_x_ instanceof java.util.RandomAccess) {
+                    for (int _j_ = 0; _j_ < _n_; _j_++) {
+                        var _v_ = _x_.get(_j_);
+                        _v_.encode(_o_);
+                    }
+                } else {
+                    for (var _v_ : _x_) {
+                        _v_.encode(_o_);
+                    }
                 }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
         {
-            var _x_ = _cells;
-            int _n_ = _x_.getPMap2().size();
+            var _x_ = _cells.getPMap2().getMap();
+            int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.BEAN, ByteBuffer.BEAN);
-                for (var _e_ : _x_.getPMap2().entrySet()) {
-                    _e_.getKey().encode(_o_);
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _k_.encode(_o_);
+                    _v_.encode(_o_);
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);

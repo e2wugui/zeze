@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 /**
  * 不可变 32 叉哈希前缀树（HAMT）：节点前端存键值对，尾端按位图逆序存子节点，32 位哈希冲突退化为平铺叶节点。
@@ -74,6 +75,12 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> {
 	@Override
 	public boolean containsValue(Object value) {
 		return root.containsValue(value);
+	}
+
+	@Override
+	public void forEach(BiConsumer<? super K, ? super V> action) {
+		Objects.requireNonNull(action);
+		root.forEach(action);
 	}
 
 	public Builder<K, V> builder() {
@@ -382,6 +389,16 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> {
 					return true;
 			}
 			return false;
+		}
+
+		@SuppressWarnings("unchecked")
+		private <K, V> void forEach(BiConsumer<? super K, ? super V> action) {
+			// 冲突叶无位图，整个缓冲区均为键值对。
+			int dataSize = nodeMap == 0 ? buffer.length : Integer.bitCount(dataMap) * 2;
+			for (int i = 0; i < dataSize; i += 2)
+				action.accept((K)buffer[i], (V)buffer[i + 1]);
+			for (int i = dataSize; i < buffer.length; i++)
+				child(i).forEach(action);
 		}
 
 		private Node editable(Object owner) {
