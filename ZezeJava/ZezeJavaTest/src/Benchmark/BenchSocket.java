@@ -2,12 +2,12 @@ package Benchmark;
 
 import java.util.Objects;
 import harness.Bench;
+import harness.LoopbackAcceptor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import Zeze.Builtin.Provider.Send;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Binary;
 import Zeze.Net.BufferCodec;
@@ -677,14 +677,13 @@ public class BenchSocket {
 		// create server
 		var serverConfig = new Config();
 		var server = new ServerService("benchServer", serverConfig);
-		server.getConfig().addAcceptor(new Acceptor(9797, "127.0.0.1"));
+		var listener = new LoopbackAcceptor();
+		server.getConfig().addAcceptor(listener);
 		server.getConfig().getHandshakeOptions().setEncryptType(encrypt ? Constant.eEncryptTypeAesNoSecureIp : 0);
 
 		// create client and connector
 		var clientConfig = new Config();
 		var client = new ClientService("benchClient", clientConfig);
-		var connector = new Connector("127.0.0.1", 9797);
-		client.getConfig().addConnector(connector);
 		int maxOutputBufferSize = 100 * 1024 * 1024;
 		client.getSocketOptions().setOutputBufferMaxSize(maxOutputBufferSize);
 		maxOutputBufferSize -= 1024;
@@ -702,8 +701,10 @@ public class BenchSocket {
 		}
 
 		server.start();
-		client.start();
 		try {
+			var connector = new Connector(listener.getIp(), listener.boundPort());
+			client.getConfig().addConnector(connector);
+			client.start();
 			connector.WaitReady();
 			var socket = connector.getSocket();
 
