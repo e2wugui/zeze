@@ -10,11 +10,12 @@ import ClientGame.Login.GetRoleList;
 import Zeze.Builtin.Game.Online.Logout;
 import Zeze.Builtin.LoginQueue.BLoginToken;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.Connector;
 import Zeze.Net.ServiceConf;
 import Zeze.Services.LoginQueue;
 import Zeze.Transaction.DatabaseMemory;
 import Zezex.Linkd.Auth;
+import harness.LoopbackAcceptor;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.Assertions;
@@ -39,6 +40,7 @@ public final class ZezexTestEnv {
 	public final ArrayList<Game.App> servers = new ArrayList<>();
 
 	private @Nullable LoginQueue loginQueue;
+	private int loginQueuePort;
 	private boolean dirty; // 类级共享用法：上一方法失败时置位，下一方法据此整体重建环境
 
 	public boolean isDirty() {
@@ -57,8 +59,12 @@ public final class ZezexTestEnv {
 		prepareNewEnvironment(clientCount, linkCount, serverCount, 40);
 	}
 
-	private static Config loadConfig(String file, int serverCount) {
+	private static Config loadConfig(String file, int serverCount, int agentPort) {
 		var config = Config.load(file);
+		var agent = Objects.requireNonNull(config.getServiceConf("LoginQueueAgent"));
+		var original = Objects.requireNonNull(agent.findConnector("127.0.0.1", 5021));
+		agent.removeConnector(original);
+		agent.addConnector(new Connector("127.0.0.1", agentPort, original.isAutoReconnect()));
 		// 多个游戏服必须共享 Online 路由表，RocksDb 的独立目录无法提供共享存储。
 		if (serverCount > 1)
 			harness.TestDatabaseConfig.keepOriginal(config, Config.DbType.RocksDb);
@@ -78,9 +84,6 @@ public final class ZezexTestEnv {
 		// integrationTest 串行执行无并发库使用者（先例：Infinite.Simulate 循环 clear）。
 		DatabaseMemory.clear();
 
-		loginQueue = new LoginQueue(loginQueueConfig(), 100, false);
-		loginQueue.start();
-
 		// 客户端实例由 startClients 统一创建（调用前 clients 已 clear），此处不再预创建，
 		// 否则 bench 的 250 客户端会翻倍成 500：多出的 250 个幽灵客户端并发抢占 LoginQueue 的
 		// accept backlog 与 token，真实客户端等不到 token 卡死在 onLinkConnectedFuture.get()。
@@ -90,11 +93,17 @@ public final class ZezexTestEnv {
 			servers.add(new Game.App());
 
 		try {
+			var clientListener = new LoopbackAcceptor();
+			var agentListener = new LoopbackAcceptor();
+			loginQueue = new LoginQueue(loginQueueConfig(clientListener, agentListener), 100, false);
+			loginQueue.start();
+			loginQueuePort = clientListener.boundPort();
+			int agentPort = agentListener.boundPort();
 			for (int i = 0; i < linkCount; ++i)
-				links.get(i).Start(loadConfig("linkd.xml", serverCount),
+				links.get(i).Start(loadConfig("linkd.xml", serverCount, agentPort),
 						-(i + 1), 12000 + i, 15000 + i);
 			for (int i = 0; i < serverCount; ++i)
-				servers.get(i).Start(loadConfig("server.xml", serverCount),
+				servers.get(i).Start(loadConfig("server.xml", serverCount, agentPort),
 						serverIdBase + i, 20000 + i);
 			for (var link : links)
 				harness.TestEnv.waitServerRegisteredRange(link.getZeze(), serverIdBase, serverCount); // 等所有provider注册可见（替代盲等1秒）
@@ -135,24 +144,11 @@ public final class ZezexTestEnv {
 		}
 	}
 
-	// 代码构造 LoginQueue 配置，不依赖 loginQueue.xml；5020 需与 ClientGame.App 硬编码的
-	// loginQueueClient.connect("127.0.0.1", 5020) 保持一致。
-	// <zeze>
-	//	<!-- LoginQueue 给登录用户开放的端口 -->
-	//	<ServiceConf Name="LoginQueue">
-	//		<Acceptor Ip="127.0.0.1" Port="5020"/>
-	//	</ServiceConf>
-	//
-	//	<!-- LoginQueue 给内部服务开放的端口 -->
-	//	<ServiceConf Name="LoginQueueServer">
-	//		<Acceptor Ip="127.0.0.1" Port="5021"/>
-	//	</ServiceConf>
-	// </zeze>
-	private static Config loginQueueConfig() {
+	private static Config loginQueueConfig(LoopbackAcceptor clientListener, LoopbackAcceptor agentListener) {
 		var queueConf = new ServiceConf();
-		queueConf.addAcceptor(new Acceptor(5020, "127.0.0.1"));
+		queueConf.addAcceptor(clientListener);
 		var serverConf = new ServiceConf();
-		serverConf.addAcceptor(new Acceptor(5021, "127.0.0.1"));
+		serverConf.addAcceptor(agentListener);
 		var config = new Config();
 		config.getServiceConfMap().put("LoginQueue", queueConf);
 		config.getServiceConfMap().put("LoginQueueServer", serverConf);
@@ -167,7 +163,7 @@ public final class ZezexTestEnv {
 
 	private void startClients(int clientCount, ClientStartMode mode) {
 		for (int i = 0; i < clientCount; ++i)
-			clients.add(new ClientGame.App());
+			clients.add(new ClientGame.App(loginQueuePort));
 		var clientsSize = new AtomicInteger(clients.size());
 
 		java.util.stream.IntStream.range(0, clients.size()).parallel().forEach(i -> {
@@ -229,7 +225,6 @@ public final class ZezexTestEnv {
 				}
 			}
 		} finally {
-			// 无论如何都要释放 5020/5021 端口，否则会毒化后续使用 LoginQueue 的测试
 			if (loginQueue != null) {
 				loginQueue.stop();
 				loginQueue = null;

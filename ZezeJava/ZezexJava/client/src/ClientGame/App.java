@@ -17,6 +17,15 @@ public class App extends Zeze.AppBase {
     public @Nullable Connector Connector;
     public LoginQueueClient loginQueueClient = new LoginQueueClient();
     public @Nullable TaskCompletionSource<BLoginToken.Data> onLinkConnectedFuture;
+    private final int loginQueuePort;
+
+    public App() {
+        this(5020);
+    }
+
+    public App(int loginQueuePort) {
+        this.loginQueuePort = loginQueuePort;
+    }
 
     public void Start(String ip, int port) throws Exception {
         var config = Config.load("client.xml");
@@ -39,7 +48,7 @@ public class App extends Zeze.AppBase {
             Connector.WaitReady();
             Objects.requireNonNull(onLinkConnectedFuture).setResult(loginToken);
         });
-        loginQueueClient.connect("127.0.0.1", 5020);
+        loginQueueClient.connect("127.0.0.1", loginQueuePort);
     }
 
     public void Start2(String wsUrl) throws Exception {
@@ -63,7 +72,7 @@ public class App extends Zeze.AppBase {
             Connector.WaitReady();
             Objects.requireNonNull(onLinkConnectedFuture).setResult(loginToken);
         });
-        loginQueueClient.connect("127.0.0.1", 5020);
+        loginQueueClient.connect("127.0.0.1", loginQueuePort);
     }
 
     public void Stop() throws Exception {
