@@ -191,12 +191,13 @@ public final class BSaveDataWithSameVersion extends Zeze.Transaction.Bean implem
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, (long)getKey().size() + getData().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        long _k_ = (long)getKey().size() + getData().size();
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));
     }
 
     private byte @Nullable [] _unknown_;
@@ -460,12 +461,13 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, (long)_Key.size() + _Data.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        long _k_ = (long)_Key.size() + _Data.size();
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));
     }
 
     @Override

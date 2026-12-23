@@ -186,12 +186,12 @@ public final class BPubTopic extends Zeze.Transaction.Bean implements BPubTopicR
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getContent().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getContent().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -442,12 +442,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, _content.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - _content.size());
     }
 
     @Override

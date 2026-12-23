@@ -186,12 +186,12 @@ public final class BLinkInfo extends Zeze.Transaction.Bean implements BLinkInfoR
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getExtra().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getExtra().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -449,12 +449,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, _Extra.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - _Extra.size());
     }
 
     @Override

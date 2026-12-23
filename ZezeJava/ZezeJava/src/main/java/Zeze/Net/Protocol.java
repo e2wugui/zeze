@@ -150,19 +150,23 @@ public abstract class Protocol<TArgument extends Serializable> implements Serial
 
 	public final ByteBuffer encode() {
 		int preAllocSize = preAllocSize();
-		var bb = ByteBuffer.Allocate(Math.min(HEADER_SIZE + preAllocSize, 65536));
-		encodeWithHead(bb);
+		var bb = ByteBuffer.Allocate(ByteBuffer.clampPreAllocSize(HEADER_SIZE + (long)preAllocSize));
+		encodeWithHead(bb, preAllocSize);
 		return bb;
 	}
 
 	public final void encodeWithHead(ByteBuffer bb) {
+		encodeWithHead(bb, preAllocSize());
+	}
+
+	private void encodeWithHead(ByteBuffer bb, int preAllocSize) {
 		bb.WriteInt4s(getModuleId(), getProtocolId());
 		int saveSize = bb.BeginWriteWithSize4();
 		encode(bb);
 		bb.EndWriteWithSize4(saveSize);
 
 		int size = bb.size() - saveSize - 4;
-		if (size > preAllocSize())
+		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, size))
 			preAllocSize(size);
 	}
 

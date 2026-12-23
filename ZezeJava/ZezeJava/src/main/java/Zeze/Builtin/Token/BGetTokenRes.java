@@ -214,12 +214,12 @@ public final class BGetTokenRes extends Zeze.Transaction.Bean implements BGetTok
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getContext().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getContext().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -511,12 +511,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, _context.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - _context.size());
     }
 
     @Override

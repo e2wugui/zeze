@@ -1187,16 +1187,55 @@ public class ByteBuffer implements IByteBuffer, Comparable<ByteBuffer> {
 			throw new IllegalArgumentException(offset + " + " + length + " > " + bytesLen);
 	}
 
+	/** 历史静态预分配水位的上下界与状态位（低 31 位为容量，最高位为下降确认标志）。 */
+	public static final int PRE_ALLOC_SIZE_MIN = 16;
+	public static final int PRE_ALLOC_SIZE_MAX = 1 << 20;
+	public static final int PRE_ALLOC_SIZE_MASK = 0x7fff_ffff;
+	private static final int PRE_ALLOC_DECREASE_PENDING = 0x8000_0000;
+
+	public static int clampPreAllocSize(long size) {
+		if (size <= 0)
+			return 0;
+		return size >= 0x4000_0000 ? 0x4000_0000 : (int)size;
+	}
+
+	public static int addPreAllocSize(int state, long knownBytes) {
+		return clampPreAllocSize((state & PRE_ALLOC_SIZE_MASK) + knownBytes);
+	}
+
+	public static boolean shouldUpdatePreAllocSize(int preAllocSize, int actualSize) {
+		return actualSize > preAllocSize || (preAllocSize > 64 && actualSize < (preAllocSize >>> 2));
+	}
+
+	public static int updatePreAllocSize(int state, int actualSize) {
+		int cur = state & PRE_ALLOC_SIZE_MASK;
+		if (cur < PRE_ALLOC_SIZE_MIN)
+			cur = PRE_ALLOC_SIZE_MIN;
+		if (actualSize > cur) {
+			int limit = cur <= (PRE_ALLOC_SIZE_MAX >>> 2) ? Math.max(cur << 2, 64) : PRE_ALLOC_SIZE_MAX;
+			int next = Math.min(actualSize, limit);
+			return Math.min(next, PRE_ALLOC_SIZE_MAX);
+		}
+		if (cur > 64 && actualSize < (cur >>> 2)) {
+			if (state >= 0)
+				return cur | PRE_ALLOC_DECREASE_PENDING;
+			int next = Math.max(cur >>> 1, Math.max(actualSize, PRE_ALLOC_SIZE_MIN));
+			return Math.min(next, PRE_ALLOC_SIZE_MAX);
+		}
+		return state < 0 ? cur : state;
+	}
+
 	public static ByteBuffer encode(Serializable sa) {
 		return encode((Encodable)sa);
 	}
 
 	public static ByteBuffer encode(Encodable sa) {
-		int preAllocSize = sa.preAllocSize();
-		ByteBuffer bb = Allocate(Math.min(preAllocSize, 65536));
+		int preAllocSize = clampPreAllocSize(sa.preAllocSize());
+		ByteBuffer bb = Allocate(preAllocSize);
 		sa.encode(bb);
-		if (preAllocSize < bb.WriteIndex)
-			sa.preAllocSize(bb.WriteIndex);
+		int size = bb.WriteIndex;
+		if (shouldUpdatePreAllocSize(preAllocSize, size))
+			sa.preAllocSize(size);
 		return bb;
 	}
 

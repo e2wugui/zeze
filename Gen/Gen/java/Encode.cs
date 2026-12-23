@@ -18,20 +18,61 @@ namespace Zeze.Gen.java
         string Getter => var != null ? isData ? var.NamePrivate : var.Getter : varname;
         string NamePrivate => var != null ? var.NamePrivate : varname;
 
-        public static void Make(Bean bean, StreamWriter sw, string prefix, bool withUnknown)
+        static void WritePreAllocMethods(System.Collections.Generic.List<Variable> vars, StreamWriter sw, string prefix, bool isData, bool defineField)
         {
-            sw.WriteLine(prefix + "private static int _PRE_ALLOC_SIZE_ = 16;");
-            sw.WriteLine();
+            if (defineField)
+            {
+                sw.WriteLine(prefix + "private static int _PRE_ALLOC_SIZE_ = 16;");
+                sw.WriteLine();
+            }
+            var binaryVars = new System.Collections.Generic.List<Variable>();
+            foreach (Variable v in vars)
+            {
+                if (!v.Transient && v.VariableType is TypeBinary)
+                    binaryVars.Add(v);
+            }
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public int preAllocSize() {");
-            sw.WriteLine(prefix + "    return _PRE_ALLOC_SIZE_;");
+            if (binaryVars.Count == 0)
+                sw.WriteLine(prefix + "    return _PRE_ALLOC_SIZE_ & ByteBuffer.PRE_ALLOC_SIZE_MASK;");
+            else if (binaryVars.Count == 1)
+            {
+                string expr = (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
+                sw.WriteLine(prefix + "    return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, " + expr + ");");
+            }
+            else
+            {
+                string sumExpr = "(long)" + (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
+                for (int i = 1; i < binaryVars.Count; i++)
+                    sumExpr += " + " + (isData ? binaryVars[i].NamePrivate : binaryVars[i].Getter) + ".size()";
+                sw.WriteLine(prefix + "    return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, " + sumExpr + ");");
+            }
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public void preAllocSize(int _s_) {");
-            sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = _s_;");
+            if (binaryVars.Count == 0)
+                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_);");
+            else if (binaryVars.Count == 1)
+            {
+                string expr = (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
+                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - " + expr + ");");
+            }
+            else
+            {
+                string sumExpr = "(long)" + (isData ? binaryVars[0].NamePrivate : binaryVars[0].Getter) + ".size()";
+                for (int i = 1; i < binaryVars.Count; i++)
+                    sumExpr += " + " + (isData ? binaryVars[i].NamePrivate : binaryVars[i].Getter) + ".size()";
+                sw.WriteLine(prefix + "    long _k_ = " + sumExpr + ";");
+                sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, (int)Math.max(_s_ - _k_, 0L));");
+            }
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
+        }
+
+        public static void Make(Bean bean, StreamWriter sw, string prefix, bool withUnknown)
+        {
+            WritePreAllocMethods(bean.VariablesIdOrder, sw, prefix, false, true);
             if (withUnknown)
             {
                 // 数组引用可空须写成 byte @Nullable []（前缀写法会注解到基元元素上）。
@@ -98,18 +139,7 @@ namespace Zeze.Gen.java
 
         public static void Make(BeanKey bean, StreamWriter sw, string prefix)
         {
-            sw.WriteLine(prefix + "private static int _PRE_ALLOC_SIZE_ = 16;");
-            sw.WriteLine();
-            sw.WriteLine(prefix + "@Override");
-            sw.WriteLine(prefix + "public int preAllocSize() {");
-            sw.WriteLine(prefix + "    return _PRE_ALLOC_SIZE_;");
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
-            sw.WriteLine(prefix + "@Override");
-            sw.WriteLine(prefix + "public void preAllocSize(int _s_) {");
-            sw.WriteLine(prefix + "    _PRE_ALLOC_SIZE_ = _s_;");
-            sw.WriteLine(prefix + "}");
-            sw.WriteLine();
+            WritePreAllocMethods(bean.VariablesIdOrder, sw, prefix, true, true);
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public void encode(ByteBuffer _o_) {");
             if (bean.VariablesIdOrder.Count > 0)

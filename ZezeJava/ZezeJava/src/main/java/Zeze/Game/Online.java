@@ -1570,11 +1570,7 @@ public class Online extends AbstractOnline {
 			throw new UnsupportedOperationException("Unknown Action Name: " + actionName);
 		ByteBuffer bb;
 		if (parameter != null) {
-			int preSize = parameter.preAllocSize();
-			bb = ByteBuffer.Allocate(Math.min(preSize, 65536));
-			parameter.encode(bb);
-			if (bb.WriteIndex > preSize)
-				parameter.preAllocSize(bb.WriteIndex);
+			bb = ByteBuffer.encode(parameter);
 		} else
 			bb = null;
 		// 发送协议请求在另外的事务中执行。

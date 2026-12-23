@@ -162,14 +162,9 @@ public final class Record<K> {
 		keyEncodeFunc.accept(keyBB, Objects.requireNonNull(getKey()));
 		var value = this.value;
 		if (value != null) {
-			int preAllocSize = value.preAllocSize();
-			ByteBuffer valueBB = ByteBuffer.Allocate(Math.min(preAllocSize, 65536));
-			value.encode(valueBB);
-			int size = valueBB.WriteIndex;
-			if (size > preAllocSize)
-				value.preAllocSize(size);
+			ByteBuffer valueBB = ByteBuffer.encode(value);
 			//noinspection DataFlowIssue
-			getTable().getRocksTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, size);
+			getTable().getRocksTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
 		} else
 			//noinspection DataFlowIssue
 			getTable().getRocksTable().delete(batch, keyBB.Bytes, keyBB.WriteIndex);

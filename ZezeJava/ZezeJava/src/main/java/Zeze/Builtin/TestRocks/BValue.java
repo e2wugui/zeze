@@ -341,12 +341,12 @@ public final class BValue extends Zeze.Raft.RocksRaft.Bean {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getBinary().size());
     }
 
     @Override
     public void preAllocSize(int size) {
-        _PRE_ALLOC_SIZE_ = size;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, size - getBinary().size());
     }
 
     @Override

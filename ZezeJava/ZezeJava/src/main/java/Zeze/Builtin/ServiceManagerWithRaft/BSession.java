@@ -130,12 +130,12 @@ public final class BSession extends Zeze.Raft.RocksRaft.Bean {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_ & ByteBuffer.PRE_ALLOC_SIZE_MASK;
     }
 
     @Override
     public void preAllocSize(int size) {
-        _PRE_ALLOC_SIZE_ = size;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, size);
     }
 
     @Override

@@ -99,12 +99,12 @@ public final class BJobs extends Zeze.Transaction.Bean implements BJobsReadOnly 
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_ & ByteBuffer.PRE_ALLOC_SIZE_MASK;
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_);
     }
 
     private byte @Nullable [] _unknown_;

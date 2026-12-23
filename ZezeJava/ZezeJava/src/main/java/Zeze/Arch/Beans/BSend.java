@@ -78,12 +78,12 @@ public class BSend implements Serializable {
 
 	@Override
 	public int preAllocSize() {
-		return _PRE_ALLOC_SIZE_;
+		return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, _protocolWholeData.size());
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		_PRE_ALLOC_SIZE_ = size;
+		_PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, size - _protocolWholeData.size());
 	}
 
 	@SuppressWarnings("UnusedAssignment")

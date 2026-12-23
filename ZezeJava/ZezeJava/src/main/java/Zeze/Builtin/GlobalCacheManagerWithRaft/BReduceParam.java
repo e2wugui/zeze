@@ -176,12 +176,12 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getGlobalKey().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getGlobalKey().size());
     }
 
     private byte @Nullable [] _unknown_;

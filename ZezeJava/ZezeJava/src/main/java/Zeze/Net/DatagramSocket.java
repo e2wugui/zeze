@@ -81,11 +81,11 @@ public class DatagramSocket extends ReentrantLock implements SelectorHandle, Clo
 	}
 
 	public boolean sendTo(SocketAddress peer, Serializable p) throws IOException {
-		int preAllocSize = p.preAllocSize();
-		var bb = ByteBuffer.Allocate(Math.min(preAllocSize, 65536));
+		int preAllocSize = ByteBuffer.clampPreAllocSize(p.preAllocSize());
+		var bb = ByteBuffer.Allocate(preAllocSize);
 		p.encode(bb);
 		int size = bb.WriteIndex;
-		if (size > preAllocSize)
+		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, size))
 			p.preAllocSize(size);
 		return sendTo(peer, java.nio.ByteBuffer.wrap(bb.Bytes, 0, size));
 	}

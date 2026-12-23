@@ -108,12 +108,12 @@ public final class BNotify extends Zeze.Transaction.Bean implements BNotifyReadO
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getFullEncodedProtocol().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, _s_ - getFullEncodedProtocol().size());
     }
 
     private byte @Nullable [] _unknown_;

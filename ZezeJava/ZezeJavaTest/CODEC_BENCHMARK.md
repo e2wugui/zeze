@@ -111,3 +111,15 @@ python ZezeJavaTest/scripts/summarize_codec_jmh.py `
 | 日期 / 提交 | 改动简述 | `OCCASIONAL_64KB` B/op (放大) | `BURST_THEN_100B` B/op (放大) | `FIXED_128KB` B/op (放大) | `PlayerData:LARGE` `encodeBean` B/op | `Move` ns/op 回归 |
 |---|---|---:|---:|---:|---:|---|
 | 2026-12-23 / `9545a8aa2` | 基线（1-fork） | 65,707.6 (343.23×) | 65,576.3 (520.45×) | 327,737 (2.50×) | 220,743 | 基线 |
+| 2026-12-23 / 工作区 | `Binary` 载荷剥离 + 单 `int` 轻量 Infinispan 自适应预分配（上限 1 MB）+ 去 64 KB 硬截断 | **233.4 (1.22×)** | **168.0 (1.33×)** | **131,144.8 (1.00×)** | **146,382.8 (1.20×)** | **无回归**（3-fork `buildEncodeData` 95.4 ns / `buildEncodeBean` 119.6 ns） |
+
+> 注：本轮 `MoveCodecBench` 为 3-fork 正式复测（`jmh-codec-move-prealloc-3f.json`）；`SendMixedCodecBench`、`PlayerDataCodecBench` 为 1-fork 快速复测（`-wi 2 -i 3 -w 200ms -r 200ms -prof gc`），其中 `PlayerData:LARGE` `encodeZezeDataDefault` 同步降至 `122,278.8 B/op (1.00×)`、`204,412.7 ns/op`；`SendMixed` 的 `PERIODIC_64KB_1_IN_10` 为 `6,712.1 B/op (1.01×)`、`ALTERNATING_100B_64KB` 为 `32,888.3 B/op (1.00×)`。
+
+### 普通 Bean 策略对比（`PreAllocPolicyBench`，不含 `Binary`，1-fork `-w 150ms -r 150ms -prof gc`）
+
+| 分布 | 线程 | `policyA_Max64K` (旧) | `policyC_Adaptive` (本次) | `policyF_Fixed64` | `policyF_Fixed256` |
+|---|---:|---:|---:|---:|---:|
+| `STABLE_SMALL_32B` | 1t / 4t | 17.9 / 28.6 ns, 72 B | 19.6 / 37.9 ns, **72 B** | 21.2 / 36.9 ns, 104 B | 57.5 / 114.8 ns, 296 B |
+| `OCCASIONAL_64KB_1_IN_1000` | 1t / 4t | 13,337 / 18,604 ns, 65,577 B | **56.2 / 86.9 ns, 235 B** | 34.4 / 51.0 ns, 170 B | 80.3 / 113.9 ns, 362 B |
+| `ALTERNATING_32B_64KB` | 1t / 4t | 15,077 / 15,400 ns, 65,577 B | 20,220 / 16,465 ns, 73,773 B | 7,305 / 7,026 ns, 32,880 B | 7,763 / 7,310 ns, 33,072 B |
+| `STABLE_LARGE_128KB` | 1t / 4t | 47,676 / 43,995 ns, 196,666 B | **27,261 / 31,419 ns, 131,113 B** | 29,275 / 28,476 ns, 131,193 B | 27,420 / 29,331 ns, 131,385 B |

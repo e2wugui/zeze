@@ -415,27 +415,28 @@ public final class BeanFactory {
 	}
 
 	public static ByteBuffer toByteBuffer(TypedSerializable s, @Nullable ByteBuffer bb) {
-		int preAllocSize = s.preAllocSize();
+		int preAllocSize = ByteBuffer.clampPreAllocSize(s.preAllocSize());
+		int alloc = ByteBuffer.clampPreAllocSize(8L + preAllocSize);
 		if (bb == null)
-			bb = ByteBuffer.Allocate(Math.min(8 + preAllocSize, 65536));
+			bb = ByteBuffer.Allocate(alloc);
 		else
-			bb.EnsureWrite(Math.min(8 + preAllocSize, 65536));
+			bb.EnsureWrite(alloc);
 		bb.WriteLong8(s.typeId());
 		int oldIndex = bb.WriteIndex;
 		s.encode(bb);
 		int size = bb.WriteIndex - oldIndex;
-		if (size > preAllocSize)
+		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, size))
 			s.preAllocSize(size);
 		return bb;
 	}
 
 	public static Binary toBinary(TypedSerializable s) {
-		int preAllocSize = s.preAllocSize();
-		var bb = ByteBuffer.Allocate(Math.min(8 + preAllocSize, 65536));
+		int preAllocSize = ByteBuffer.clampPreAllocSize(s.preAllocSize());
+		var bb = ByteBuffer.Allocate(ByteBuffer.clampPreAllocSize(8L + preAllocSize));
 		bb.WriteLong8(s.typeId());
 		s.encode(bb);
 		int size = bb.WriteIndex - 8;
-		if (size > preAllocSize)
+		if (ByteBuffer.shouldUpdatePreAllocSize(preAllocSize, size))
 			s.preAllocSize(size);
 		return new Binary(bb);
 	}

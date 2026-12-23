@@ -273,12 +273,12 @@ public final class BServiceInfoRocks extends Zeze.Raft.RocksRaft.Bean {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return ByteBuffer.addPreAllocSize(_PRE_ALLOC_SIZE_, getExtraInfo().size());
     }
 
     @Override
     public void preAllocSize(int size) {
-        _PRE_ALLOC_SIZE_ = size;
+        _PRE_ALLOC_SIZE_ = ByteBuffer.updatePreAllocSize(_PRE_ALLOC_SIZE_, size - getExtraInfo().size());
     }
 
     @Override
