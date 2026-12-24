@@ -382,7 +382,9 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BBind.Data _o_) {
         if (_o_ == this)
             return;
-        Zeze.Transaction.Data.copyMap(_o_._modules, _modules);
+        _modules.clear();
+        if (!_o_._modules.isEmpty())
+            _o_._modules.forEach((_k_, _v_) -> _modules.put(_k_, _v_.copy()));
         _linkSids.clear();
         _linkSids.addAll(_o_._linkSids);
     }

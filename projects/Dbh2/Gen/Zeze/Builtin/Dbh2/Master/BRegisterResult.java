@@ -275,7 +275,10 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BRegisterResult.Data _o_) {
         if (_o_ == this)
             return;
-        Zeze.Transaction.Data.copyList(_o_._Dbh2Configs, _Dbh2Configs);
+        _Dbh2Configs.clear();
+        _Dbh2Configs.ensureCapacity(_o_._Dbh2Configs.size());
+        for (int _i_ = 0, _n_ = _o_._Dbh2Configs.size(); _i_ < _n_; _i_++)
+            _Dbh2Configs.add(_o_._Dbh2Configs.get(_i_).copy());
     }
 
     @Override

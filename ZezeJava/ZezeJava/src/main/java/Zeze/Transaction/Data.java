@@ -1,8 +1,5 @@
 package Zeze.Transaction;
 
-import java.util.ArrayList;
-import java.util.Map;
-
 import Zeze.Util.Str;
 import Zeze.Util.Task;
 
@@ -21,24 +18,6 @@ public abstract non-sealed class Data implements TypedSerializable, Cloneable {
 	public abstract void reset(); // 重置Data的所有字段
 
 	public abstract Data copy();
-
-	@SuppressWarnings("unchecked")
-	public static <D extends Data> void copyList(ArrayList<D> src, ArrayList<D> dst) {
-		dst.clear();
-		int n = src.size();
-		if (n == 0)
-			return;
-		dst.ensureCapacity(n);
-		for (int i = 0; i < n; i++)
-			dst.add((D)src.get(i).copy());
-	}
-
-	@SuppressWarnings("unchecked")
-	public static <K, D extends Data> void copyMap(Map<K, D> src, Map<K, D> dst) {
-		dst.clear();
-		if (!src.isEmpty())
-			src.forEach((k, v) -> dst.put(k, (D)v.copy()));
-	}
 
 	public void buildString(StringBuilder sb, int level) {
 		sb.append(Str.indent(level)).append('{').append(this).append('}');

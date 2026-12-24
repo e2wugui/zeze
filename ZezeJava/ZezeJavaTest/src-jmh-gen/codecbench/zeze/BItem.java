@@ -482,7 +482,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _id = _o_._id;
         _templateId = _o_._templateId;
         _count = _o_._count;
-        Zeze.Transaction.Data.copyList(_o_._attributes, _attributes);
+        _attributes.clear();
+        _attributes.ensureCapacity(_o_._attributes.size());
+        for (int _i_ = 0, _n_ = _o_._attributes.size(); _i_ < _n_; _i_++)
+            _attributes.add(_o_._attributes.get(_i_).copy());
     }
 
     @Override

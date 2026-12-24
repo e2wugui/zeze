@@ -603,9 +603,18 @@ public static final class Data extends Zeze.Transaction.Data {
             return;
         _roleId = _o_._roleId;
         _name = _o_._name;
-        Zeze.Transaction.Data.copyList(_o_._items, _items);
-        Zeze.Transaction.Data.copyList(_o_._skills, _skills);
-        Zeze.Transaction.Data.copyList(_o_._equips, _equips);
+        _items.clear();
+        _items.ensureCapacity(_o_._items.size());
+        for (int _i_ = 0, _n_ = _o_._items.size(); _i_ < _n_; _i_++)
+            _items.add(_o_._items.get(_i_).copy());
+        _skills.clear();
+        _skills.ensureCapacity(_o_._skills.size());
+        for (int _i_ = 0, _n_ = _o_._skills.size(); _i_ < _n_; _i_++)
+            _skills.add(_o_._skills.get(_i_).copy());
+        _equips.clear();
+        _equips.ensureCapacity(_o_._equips.size());
+        for (int _i_ = 0, _n_ = _o_._equips.size(); _i_ < _n_; _i_++)
+            _equips.add(_o_._equips.get(_i_).copy());
     }
 
     @Override

@@ -192,7 +192,12 @@ namespace Zeze.Gen.java
                     break;
                 case Mode.DataFromData:
                     if (type.ValueType.IsNormalBean)
-                        sw.WriteLine($"{prefix}Zeze.Transaction.Data.copyList(_o_.{var.NamePrivate}, {var.NamePrivate});");
+                    {
+                        sw.WriteLine(prefix + var.NamePrivate + ".clear();");
+                        sw.WriteLine($"{prefix}{var.NamePrivate}.ensureCapacity(_o_.{var.NamePrivate}.size());");
+                        sw.WriteLine($"{prefix}for (int _i_ = 0, _n_ = _o_.{var.NamePrivate}.size(); _i_ < _n_; _i_++)");
+                        sw.WriteLine($"{prefix}    {var.NamePrivate}.add(_o_.{var.NamePrivate}.get(_i_).copy());");
+                    }
                     else
                     {
                         sw.WriteLine(prefix + var.NamePrivate + ".clear();");
@@ -308,7 +313,11 @@ namespace Zeze.Gen.java
                             sw.WriteLine($"{prefix}_o_.{var.NamePrivate}.foreach((_k_, _v_) -> {var.NamePrivate}.put(_k_, _v_.copy()));");
                         }
                         else
-                            sw.WriteLine($"{prefix}Zeze.Transaction.Data.copyMap(_o_.{var.NamePrivate}, {var.NamePrivate});");
+                        {
+                            sw.WriteLine(prefix + var.NamePrivate + ".clear();");
+                            sw.WriteLine($"{prefix}if (!_o_.{var.NamePrivate}.isEmpty())");
+                            sw.WriteLine($"{prefix}    _o_.{var.NamePrivate}.forEach((_k_, _v_) -> {var.NamePrivate}.put(_k_, _v_.copy()));");
+                        }
                     }
                     else
                     {

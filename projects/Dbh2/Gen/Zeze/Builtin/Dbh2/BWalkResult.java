@@ -407,7 +407,10 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BWalkResult.Data _o_) {
         if (_o_ == this)
             return;
-        Zeze.Transaction.Data.copyList(_o_._KeyValues, _KeyValues);
+        _KeyValues.clear();
+        _KeyValues.ensureCapacity(_o_._KeyValues.size());
+        for (int _i_ = 0, _n_ = _o_._KeyValues.size(); _i_ < _n_; _i_++)
+            _KeyValues.add(_o_._KeyValues.get(_i_).copy());
         _BucketEnd = _o_._BucketEnd;
         _BucketRefuse = _o_._BucketRefuse;
     }

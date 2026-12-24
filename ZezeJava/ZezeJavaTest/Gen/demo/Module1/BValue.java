@@ -4689,16 +4689,23 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _float6 = _o_._float6;
         _double7 = _o_._double7;
         _bytes8 = _o_._bytes8;
-        Zeze.Transaction.Data.copyList(_o_._list9, _list9);
+        _list9.clear();
+        _list9.ensureCapacity(_o_._list9.size());
+        for (int _i_ = 0, _n_ = _o_._list9.size(); _i_ < _n_; _i_++)
+            _list9.add(_o_._list9.get(_i_).copy());
         _set10.clear();
         _set10.addAll(_o_._set10);
-        Zeze.Transaction.Data.copyMap(_o_._map11, _map11);
+        _map11.clear();
+        if (!_o_._map11.isEmpty())
+            _o_._map11.forEach((_k_, _v_) -> _map11.put(_k_, _v_.copy()));
         _bean12.assign(_o_._bean12);
         _byte13 = _o_._byte13;
         _dynamic14.assign(_o_._dynamic14);
         _map15.clear();
         _map15.putAll(_o_._map15);
-        Zeze.Transaction.Data.copyMap(_o_._map16, _map16);
+        _map16.clear();
+        if (!_o_._map16.isEmpty())
+            _o_._map16.forEach((_k_, _v_) -> _map16.put(_k_, _v_.copy()));
         _vector2 = _o_._vector2;
         _vector2Int = _o_._vector2Int;
         _vector3 = _o_._vector3;
@@ -4708,8 +4715,12 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _dynamic23.assign(_o_._dynamic23);
         _listVector2Int.clear();
         _listVector2Int.addAll(_o_._listVector2Int);
-        Zeze.Transaction.Data.copyMap(_o_._map25, _map25);
-        Zeze.Transaction.Data.copyMap(_o_._map26, _map26);
+        _map25.clear();
+        if (!_o_._map25.isEmpty())
+            _o_._map25.forEach((_k_, _v_) -> _map25.put(_k_, _v_.copy()));
+        _map26.clear();
+        if (!_o_._map26.isEmpty())
+            _o_._map26.forEach((_k_, _v_) -> _map26.put(_k_, _v_.copy()));
         _dynamic27.assign(_o_._dynamic27);
         _key28 = _o_._key28;
         _array29.clear();
@@ -4739,14 +4750,21 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _map41.clear();
         _map41.ensureCapacity(_o_._map41.size());
         _o_._map41.foreach((_k_, _v_) -> _map41.put(_k_, _v_.copy()));
-        Zeze.Transaction.Data.copyMap(_o_._map42Recursive, _map42Recursive);
-        Zeze.Transaction.Data.copyList(_o_._list43, _list43);
+        _map42Recursive.clear();
+        if (!_o_._map42Recursive.isEmpty())
+            _o_._map42Recursive.forEach((_k_, _v_) -> _map42Recursive.put(_k_, _v_.copy()));
+        _list43.clear();
+        _list43.ensureCapacity(_o_._list43.size());
+        for (int _i_ = 0, _n_ = _o_._list43.size(); _i_ < _n_; _i_++)
+            _list43.add(_o_._list43.get(_i_).copy());
         _jsonObject = _o_._jsonObject;
         _jsonArray = _o_._jsonArray;
         _relationalMappingAlter = _o_._relationalMappingAlter;
         _sortedmap1.clear();
         _sortedmap1.putAll(_o_._sortedmap1);
-        Zeze.Transaction.Data.copyMap(_o_._sortedmap2, _sortedmap2);
+        _sortedmap2.clear();
+        if (!_o_._sortedmap2.isEmpty())
+            _o_._sortedmap2.forEach((_k_, _v_) -> _sortedmap2.put(_k_, _v_.copy()));
         _version = _o_._version;
         _LongList.clear();
         _LongList.addAll(_o_._LongList);

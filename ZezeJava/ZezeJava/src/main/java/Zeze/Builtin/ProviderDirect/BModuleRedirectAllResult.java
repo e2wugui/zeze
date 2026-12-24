@@ -622,7 +622,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceProvider = _o_._SourceProvider;
         _MethodFullName = _o_._MethodFullName;
         _SessionId = _o_._SessionId;
-        Zeze.Transaction.Data.copyMap(_o_._Hashes, _Hashes);
+        _Hashes.clear();
+        if (!_o_._Hashes.isEmpty())
+            _o_._Hashes.forEach((_k_, _v_) -> _Hashes.put(_k_, _v_.copy()));
     }
 
     @Override

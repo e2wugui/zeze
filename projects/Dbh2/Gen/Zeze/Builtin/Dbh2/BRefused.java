@@ -292,7 +292,9 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BRefused.Data _o_) {
         if (_o_ == this)
             return;
-        Zeze.Transaction.Data.copyMap(_o_._Refused, _Refused);
+        _Refused.clear();
+        if (!_o_._Refused.isEmpty())
+            _o_._Refused.forEach((_k_, _v_) -> _Refused.put(_k_, _v_.copy()));
     }
 
     @Override
