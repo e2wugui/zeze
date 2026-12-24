@@ -214,6 +214,8 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
     }
 
     public void assign(BOfflineRoleCustom _o_) {
+        if (_o_ == this)
+            return;
         setTimerName(_o_.getTimerName());
         setRoleId(_o_.getRoleId());
         setLoginVersion(_o_.getLoginVersion());

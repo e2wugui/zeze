@@ -247,6 +247,8 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
     }
 
     public void assign(BTimer _o_) {
+        if (_o_ == this)
+            return;
         setTimerName(_o_.getTimerName());
         setHandleName(_o_.getHandleName());
         _TimerObj.assign(_o_._TimerObj);

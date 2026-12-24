@@ -84,6 +84,8 @@ public final class BFighter extends Zeze.Transaction.Bean implements BFighterRea
     }
 
     public void assign(BFighter _o_) {
+        if (_o_ == this)
+            return;
         setAttack(_o_.getAttack());
         setDefence(_o_.getDefence());
         _unknown_ = _o_._unknown_;

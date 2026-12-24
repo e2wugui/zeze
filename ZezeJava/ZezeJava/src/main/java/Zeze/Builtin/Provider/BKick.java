@@ -170,6 +170,8 @@ public final class BKick extends Zeze.Transaction.Bean implements BKickReadOnly 
     }
 
     public void assign(BKick _o_) {
+        if (_o_ == this)
+            return;
         setLinksid(_o_.getLinksid());
         setCode(_o_.getCode());
         setDesc(_o_.getDesc());
@@ -475,6 +477,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BKick.Data _o_) {
+        if (_o_ == this)
+            return;
         _linksid = _o_._linksid;
         _code = _o_._code;
         _desc = _o_._desc;

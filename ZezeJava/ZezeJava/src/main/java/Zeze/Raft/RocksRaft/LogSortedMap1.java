@@ -7,6 +7,8 @@ import java.util.TreeMap;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
+import org.pcollections.Empty;
+import org.pcollections.TreePMap;
 
 /**
  * 与 LogMap1 完全对应，只是继承自 LogSortedMap，value 使用 PSortedMap。
@@ -53,6 +55,14 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogSortedMap<K, V
 		modified.put(key, value);
 	}
 
+	public final void putAll(Map<? extends K, ? extends V> items) {
+		if (items.isEmpty())
+			return;
+		//noinspection DataFlowIssue
+		setValue(getValue().plusAll(items));
+		items.forEach(modified::put);
+	}
+
 	public final void remove(K key) {
 		//noinspection DataFlowIssue
 		setValue(getValue().minus(key));
@@ -61,8 +71,13 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogSortedMap<K, V
 
 	public final void clear() {
 		//noinspection DataFlowIssue
-		for (var key : getValue().keySet())
-			remove(key);
+		var cur = getValue();
+		//noinspection DataFlowIssue
+		if (cur.isEmpty())
+			return;
+		cur.forEach((k, v) -> modified.put(k, null));
+		var comp = cur.comparator();
+		setValue(comp != null ? TreePMap.empty(comp) : Empty.sortedMap());
 	}
 
 	@Override

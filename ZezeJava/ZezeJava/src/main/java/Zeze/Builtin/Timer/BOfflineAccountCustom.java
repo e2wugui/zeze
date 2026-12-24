@@ -218,6 +218,8 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
     }
 
     public void assign(BOfflineAccountCustom _o_) {
+        if (_o_ == this)
+            return;
         setTimerName(_o_.getTimerName());
         setAccount(_o_.getAccount());
         setClientId(_o_.getClientId());

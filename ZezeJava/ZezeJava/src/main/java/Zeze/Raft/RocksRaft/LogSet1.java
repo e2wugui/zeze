@@ -1,7 +1,7 @@
 package Zeze.Raft.RocksRaft;
 
+import java.util.Collection;
 import java.util.HashMap;
-import java.util.Objects;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
@@ -47,6 +47,26 @@ public class LogSet1<V> extends LogSet<V> {
 		return false;
 	}
 
+	public final void addAll(Collection<? extends V> items) {
+		if (items.isEmpty())
+			return;
+		//noinspection DataFlowIssue
+		var cur = getValue();
+		//noinspection DataFlowIssue
+		var next = cur.plusAll(items);
+		if (next != cur) {
+			if (cur.isEmpty())
+				items.forEach(e -> modified.put(e, PRESENT));
+			else {
+				items.forEach(e -> {
+					if (!cur.contains(e))
+						modified.put(e, PRESENT);
+				});
+			}
+			setValue(next);
+		}
+	}
+
 	public final boolean remove(V item) {
 		//noinspection DataFlowIssue
 		var newSet = getValue().minus(item);
@@ -59,8 +79,8 @@ public class LogSet1<V> extends LogSet<V> {
 	}
 
 	public final void clear() {
-		for (var e : Objects.requireNonNull(getValue()))
-			remove(e);
+		//noinspection DataFlowIssue
+		getValue().forEach(e -> modified.put(e, null));
 		setValue(Persistents.set());
 	}
 

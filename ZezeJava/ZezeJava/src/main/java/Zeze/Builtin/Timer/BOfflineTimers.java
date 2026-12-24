@@ -36,6 +36,8 @@ public final class BOfflineTimers extends Zeze.Transaction.Bean implements BOffl
     }
 
     public void assign(BOfflineTimers _o_) {
+        if (_o_ == this)
+            return;
         _OfflineTimers.assign(_o_._OfflineTimers);
         _unknown_ = _o_._unknown_;
     }

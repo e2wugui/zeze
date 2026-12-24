@@ -104,12 +104,13 @@ public final class Bean1 extends Zeze.Transaction.Bean implements Bean1ReadOnly 
 
     public void assign(Bean1.Data _o_) {
         setV1(_o_._V1);
-        _V2.clear();
-        _V2.putAll(_o_._V2);
+        _V2.assignData(_o_._V2);
         _unknown_ = null;
     }
 
     public void assign(Bean1 _o_) {
+        if (_o_ == this)
+            return;
         setV1(_o_.getV1());
         _V2.assign(_o_._V2);
         _unknown_ = _o_._unknown_;
@@ -378,10 +379,12 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(Bean1 _o_) {
         _V1 = _o_.getV1();
         _V2.clear();
-        _V2.putAll(_o_._V2);
+        _o_._V2.forEach(_V2::put);
     }
 
     public void assign(Bean1.Data _o_) {
+        if (_o_ == this)
+            return;
         _V1 = _o_._V1;
         _V2.clear();
         _V2.putAll(_o_._V2);

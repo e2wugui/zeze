@@ -164,6 +164,8 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
     }
 
     public void assign(BOnline _o_) {
+        if (_o_ == this)
+            return;
         setServerId(_o_.getServerId());
         _ReliableNotifyMark.assign(_o_._ReliableNotifyMark);
         setReliableNotifyConfirmIndex(_o_.getReliableNotifyConfirmIndex());

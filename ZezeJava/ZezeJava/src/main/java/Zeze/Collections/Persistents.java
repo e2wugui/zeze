@@ -1,7 +1,16 @@
 package Zeze.Collections;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.RandomAccess;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 import org.pcollections.Empty;
 import org.pcollections.PMap;
@@ -77,5 +86,94 @@ public final class Persistents {
 			for (var e : list)
 				e.encode(bb);
 		}
+	}
+
+	public static <E> void copyTo(PVector<E> list, ArrayList<? super E> dst) {
+		if (list.isEmpty())
+			return;
+		dst.ensureCapacity(dst.size() + list.size());
+		forEach(list, dst, ArrayList::add);
+	}
+
+	public static <E, R> PVector<R> mapVector(PVector<E> list, Function<? super E, ? extends R> mapper) {
+		if (list.isEmpty())
+			return vector();
+		if (list instanceof MyKtVector<E> v)
+			return v.map(mapper);
+		var tmp = new ArrayList<R>(list.size());
+		if (list instanceof RandomAccess) {
+			for (int i = 0, n = list.size(); i < n; i++)
+				tmp.add(mapper.apply(list.get(i)));
+		} else {
+			for (var e : list)
+				tmp.add(mapper.apply(e));
+		}
+		return Persistents.<R>vector().plusAll(tmp);
+	}
+
+	public static <T, R> PVector<R> mapList(List<T> src, Function<? super T, ? extends R> mapper) {
+		if (src.isEmpty())
+			return vector();
+		if (USE_MYKT)
+			return MyKtVector.fromList(src, mapper);
+		var tmp = new ArrayList<R>(src.size());
+		if (src instanceof RandomAccess) {
+			for (int i = 0, n = src.size(); i < n; i++)
+				tmp.add(mapper.apply(src.get(i)));
+		} else {
+			for (var item : src)
+				tmp.add(mapper.apply(item));
+		}
+		return Persistents.<R>vector().plusAll(tmp);
+	}
+
+	public static <E> PVector<E> buildVector(int sizeHint, Consumer<Collection<E>> filler) {
+		if (sizeHint == 0)
+			return vector();
+		if (USE_MYKT)
+			return MyKtVector.build(filler);
+		var tmp = new ArrayList<E>(sizeHint);
+		filler.accept(tmp);
+		return Persistents.<E>vector().plusAll(tmp);
+	}
+
+	public static <K, V> PMap<K, V> buildMap(int sizeHint, Consumer<Map<K, V>> filler) {
+		if (sizeHint == 0)
+			return map();
+		if (USE_MYKT)
+			return MyKtMap.build(filler);
+		var tmp = HashMap.<K, V>newHashMap(sizeHint);
+		filler.accept(tmp);
+		return Persistents.<K, V>map().plusAll(tmp);
+	}
+
+	public static <E> PSet<E> buildSet(int sizeHint, Consumer<Collection<E>> filler) {
+		if (sizeHint == 0)
+			return set();
+		if (USE_MYKT)
+			return MyKtSet.build(filler);
+		var tmp = HashSet.<E>newHashSet(sizeHint);
+		filler.accept(tmp);
+		return Persistents.<E>set().plusAll(tmp);
+	}
+
+	public static <K, V, R> PMap<K, R> mapMapValues(PMap<K, V> map, BiFunction<? super K, ? super V, ? extends R> mapper) {
+		if (map.isEmpty())
+			return map();
+		if (map instanceof MyKtMap<K, V> m)
+			return m.mapValues(mapper);
+		var tmp = HashMap.<K, R>newHashMap(map.size());
+		map.forEach((k, v) -> tmp.put(k, mapper.apply(k, v)));
+		return Persistents.<K, R>map().plusAll(tmp);
+	}
+
+	public static <K, T, R> PMap<K, R> mapMap(Map<K, T> src, BiFunction<? super K, ? super T, ? extends R> mapper) {
+		if (src.isEmpty())
+			return map();
+		if (USE_MYKT)
+			return MyKtMap.fromMap(src, mapper);
+		var tmp = HashMap.<K, R>newHashMap(src.size());
+		src.forEach((k, v) -> tmp.put(k, mapper.apply(k, v)));
+		return Persistents.<K, R>map().plusAll(tmp);
 	}
 }

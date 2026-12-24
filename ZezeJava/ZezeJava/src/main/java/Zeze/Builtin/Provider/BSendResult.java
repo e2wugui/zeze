@@ -47,12 +47,13 @@ public final class BSendResult extends Zeze.Transaction.Bean implements BSendRes
     }
 
     public void assign(BSendResult.Data _o_) {
-        _ErrorLinkSids.clear();
-        _ErrorLinkSids.addAll(_o_._ErrorLinkSids);
+        _ErrorLinkSids.assignData(_o_._ErrorLinkSids);
         _unknown_ = null;
     }
 
     public void assign(BSendResult _o_) {
+        if (_o_ == this)
+            return;
         _ErrorLinkSids.assign(_o_._ErrorLinkSids);
         _unknown_ = _o_._unknown_;
     }
@@ -275,10 +276,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BSendResult _o_) {
         _ErrorLinkSids.clear();
-        _ErrorLinkSids.addAll(_o_._ErrorLinkSids);
+        Zeze.Collections.Persistents.copyTo(_o_._ErrorLinkSids.getList(), _ErrorLinkSids);
     }
 
     public void assign(BSendResult.Data _o_) {
+        if (_o_ == this)
+            return;
         _ErrorLinkSids.clear();
         _ErrorLinkSids.addAll(_o_._ErrorLinkSids);
     }

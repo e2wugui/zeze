@@ -47,19 +47,14 @@ public final class BRegisterResult extends Zeze.Transaction.Bean implements BReg
     }
 
     public void assign(BRegisterResult.Data _o_) {
-        _Dbh2Configs.clear();
-        for (var _e_ : _o_._Dbh2Configs) {
-            var _v_ = new Zeze.Builtin.Dbh2.Master.BDbh2Config();
-            _v_.assign(_e_);
-            _Dbh2Configs.add(_v_);
-        }
+        _Dbh2Configs.assignData(_o_._Dbh2Configs);
         _unknown_ = null;
     }
 
     public void assign(BRegisterResult _o_) {
-        _Dbh2Configs.clear();
-        for (var _e_ : _o_._Dbh2Configs)
-            _Dbh2Configs.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        _Dbh2Configs.assign(_o_._Dbh2Configs);
         _unknown_ = _o_._unknown_;
     }
 
@@ -274,17 +269,13 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BRegisterResult _o_) {
         _Dbh2Configs.clear();
-        for (var _e_ : _o_._Dbh2Configs) {
-            var _v_ = new Zeze.Builtin.Dbh2.Master.BDbh2Config.Data();
-            _v_.assign(_e_);
-            _Dbh2Configs.add(_v_);
-        }
+        _o_._Dbh2Configs.toDataList(_Dbh2Configs);
     }
 
     public void assign(BRegisterResult.Data _o_) {
-        _Dbh2Configs.clear();
-        for (var _e_ : _o_._Dbh2Configs)
-            _Dbh2Configs.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        Zeze.Transaction.Data.copyList(_o_._Dbh2Configs, _Dbh2Configs);
     }
 
     @Override

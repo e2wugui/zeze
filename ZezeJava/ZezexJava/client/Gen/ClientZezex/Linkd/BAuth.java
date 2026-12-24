@@ -153,6 +153,8 @@ public final class BAuth extends Zeze.Transaction.Bean implements BAuthReadOnly 
     }
 
     public void assign(BAuth _o_) {
+        if (_o_ == this)
+            return;
         setAccount(_o_.getAccount());
         setToken(_o_.getToken());
         setAppVersion(_o_.getAppVersion());

@@ -239,6 +239,8 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
     }
 
     public void assign(BQueue _o_) {
+        if (_o_ == this)
+            return;
         setHeadNodeId(_o_.getHeadNodeId());
         setTailNodeId(_o_.getTailNodeId());
         setCount(_o_.getCount());

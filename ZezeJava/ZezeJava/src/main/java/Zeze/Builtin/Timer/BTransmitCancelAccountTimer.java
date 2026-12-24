@@ -148,6 +148,8 @@ public final class BTransmitCancelAccountTimer extends Zeze.Transaction.Bean imp
     }
 
     public void assign(BTransmitCancelAccountTimer _o_) {
+        if (_o_ == this)
+            return;
         setTimerId(_o_.getTimerId());
         setAccount(_o_.getAccount());
         setClientId(_o_.getClientId());

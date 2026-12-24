@@ -89,6 +89,8 @@ public final class BAcquireParam extends Zeze.Transaction.Bean implements BAcqui
     }
 
     public void assign(BAcquireParam _o_) {
+        if (_o_ == this)
+            return;
         setGlobalKey(_o_.getGlobalKey());
         setState(_o_.getState());
         _unknown_ = _o_._unknown_;

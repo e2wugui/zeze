@@ -93,13 +93,13 @@ public final class KtMap<K, V extends @Nullable Object> extends AbstractMap<K, V
 			return n == kt ? this : new KtMap<>(n);
 		}
 		var b = kt.builder();
-		boolean changed = false;
-		for (var e : m.entrySet()) {
+		boolean[] changed = {false};
+		m.forEach((k, v) -> {
 			int oldSize = b.size();
-			var old = b.put(e.getKey(), e.getValue());
-			changed |= old != e.getValue() || b.size() != oldSize; // 身份或映射存在性发生变化
-		}
-		return changed ? new KtMap<>(b.build()) : this;
+			var old = b.put(k, v);
+			changed[0] |= old != v || b.size() != oldSize; // 身份或映射存在性发生变化
+		});
+		return changed[0] ? new KtMap<>(b.build()) : this;
 	}
 
 	@Override

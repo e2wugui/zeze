@@ -100,6 +100,8 @@ public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly 
     }
 
     public void assign(BNode _o_) {
+        if (_o_ == this)
+            return;
         setPrevNodeId(_o_.getPrevNodeId());
         setNextNodeId(_o_.getNextNodeId());
         _Set.assign(_o_._Set);

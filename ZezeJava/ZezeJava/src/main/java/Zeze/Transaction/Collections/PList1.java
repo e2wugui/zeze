@@ -3,6 +3,7 @@ package Zeze.Transaction.Collections;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 import Zeze.Serialize.ByteBuffer;
@@ -13,6 +14,7 @@ import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
 
 import org.jspecify.annotations.Nullable;
+import org.pcollections.PVector;
 import Zeze.Collections.Persistents;
 
 /** 事务 List（1系）：不可变值按值拷贝记账，不支持 Bean 值。 */
@@ -118,11 +120,7 @@ public class PList1<V> extends PList<V> {
 			return false;
 		if (items instanceof PList1)
 			items = ((PList1<? extends V>)items).getList(); // 捕获不可变快照
-		for (V v : items) {
-			//noinspection ConstantValue
-			if (v == null)
-				throw new IllegalArgumentException("null item");
-		}
+		checkNoNulls(items);
 
 		if (isManaged()) {
 			//noinspection unchecked
@@ -201,15 +199,46 @@ public class PList1<V> extends PList<V> {
 		return meta.valueCodec.decoder.apply(bb);
 	}
 
-	public void assign(PList1<V> plist) {
-		var items = plist.getList();
+	private void assignSnapshot(PVector<V> items) {
+		if (items.isEmpty()) {
+			clear();
+			return;
+		}
 		if (isManaged()) {
 			//noinspection unchecked
 			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			listLog.clear();
+			if (!listLog.getValue().isEmpty())
+				listLog.clear();
 			listLog.addAll(items);
 		} else
 			list = items;
+	}
+
+	public void assign(PList1<V> plist) {
+		if (this == plist)
+			return;
+		assignSnapshot(plist.getList());
+	}
+
+	/** 原子替换内容：先校验整批输入再写入，避免失败清空原值及受管态双重日志查找。 */
+	public void assignData(Collection<? extends V> items) {
+		if (items.isEmpty()) {
+			clear();
+			return;
+		}
+		checkNoNulls(items);
+		assignSnapshot(Persistents.<V>vector().plusAll(items));
+	}
+
+	/** 通过单趟 builder 构造快照并原子替换，供 IntList/LongList 等特化容器复用。 */
+	public void assignData(int sizeHint, Consumer<Collection<V>> filler) {
+		if (sizeHint == 0) {
+			clear();
+			return;
+		}
+		var copied = Persistents.buildVector(sizeHint, filler);
+		checkNoNulls(copied);
+		assignSnapshot(copied);
 	}
 
 	@Override

@@ -280,8 +280,7 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
     public void assign(BModuleRedirectAllRequest.Data _o_) {
         setModuleId(_o_._ModuleId);
         setHashCodeConcurrentLevel(_o_._HashCodeConcurrentLevel);
-        _HashCodes.clear();
-        _HashCodes.addAll(_o_._HashCodes);
+        _HashCodes.assignData(_o_._HashCodes);
         setSourceProvider(_o_._SourceProvider);
         setSessionId(_o_._SessionId);
         setMethodFullName(_o_._MethodFullName);
@@ -292,6 +291,8 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
     }
 
     public void assign(BModuleRedirectAllRequest _o_) {
+        if (_o_ == this)
+            return;
         setModuleId(_o_.getModuleId());
         setHashCodeConcurrentLevel(_o_.getHashCodeConcurrentLevel());
         _HashCodes.assign(_o_._HashCodes);
@@ -798,7 +799,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _ModuleId = _o_.getModuleId();
         _HashCodeConcurrentLevel = _o_.getHashCodeConcurrentLevel();
         _HashCodes.clear();
-        _HashCodes.addAll(_o_._HashCodes);
+        _o_._HashCodes.forEach(_HashCodes::add);
         _SourceProvider = _o_.getSourceProvider();
         _SessionId = _o_.getSessionId();
         _MethodFullName = _o_.getMethodFullName();
@@ -808,6 +809,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BModuleRedirectAllRequest.Data _o_) {
+        if (_o_ == this)
+            return;
         _ModuleId = _o_._ModuleId;
         _HashCodeConcurrentLevel = _o_._HashCodeConcurrentLevel;
         _HashCodes.clear();

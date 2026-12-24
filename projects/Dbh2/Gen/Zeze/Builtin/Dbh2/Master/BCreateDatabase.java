@@ -80,6 +80,8 @@ public final class BCreateDatabase extends Zeze.Transaction.Bean implements BCre
     }
 
     public void assign(BCreateDatabase _o_) {
+        if (_o_ == this)
+            return;
         setDatabase(_o_.getDatabase());
         _unknown_ = _o_._unknown_;
     }
@@ -266,6 +268,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BCreateDatabase.Data _o_) {
+        if (_o_ == this)
+            return;
         _Database = _o_._Database;
     }
 

@@ -173,10 +173,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     }
 
     public void assign(BBatch.Data _o_) {
-        _Puts.clear();
-        _Puts.putAll(_o_._Puts);
-        _Deletes.clear();
-        _Deletes.addAll(_o_._Deletes);
+        _Puts.assignData(_o_._Puts);
+        _Deletes.assignData(_o_._Deletes);
         setQueryIp(_o_._QueryIp);
         setQueryPort(_o_._QueryPort);
         setTid(_o_._Tid);
@@ -184,6 +182,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     }
 
     public void assign(BBatch _o_) {
+        if (_o_ == this)
+            return;
         _Puts.assign(_o_._Puts);
         _Deletes.assign(_o_._Deletes);
         setQueryIp(_o_.getQueryIp());
@@ -575,15 +575,17 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BBatch _o_) {
         _Puts.clear();
-        _Puts.putAll(_o_._Puts);
+        _o_._Puts.forEach(_Puts::put);
         _Deletes.clear();
-        _Deletes.addAll(_o_._Deletes);
+        _o_._Deletes.forEach(_Deletes::add);
         _QueryIp = _o_.getQueryIp();
         _QueryPort = _o_.getQueryPort();
         _Tid = _o_.getTid();
     }
 
     public void assign(BBatch.Data _o_) {
+        if (_o_ == this)
+            return;
         _Puts.clear();
         _Puts.putAll(_o_._Puts);
         _Deletes.clear();

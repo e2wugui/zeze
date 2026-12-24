@@ -69,6 +69,8 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
     }
 
     public void assign(BAny _o_) {
+        if (_o_ == this)
+            return;
         _Any.assign(_o_._Any);
         _unknown_ = _o_._unknown_;
     }

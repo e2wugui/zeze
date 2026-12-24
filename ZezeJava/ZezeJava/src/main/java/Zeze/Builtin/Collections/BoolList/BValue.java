@@ -233,6 +233,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     }
 
     public void assign(BValue _o_) {
+        if (_o_ == this)
+            return;
         setItem0(_o_.getItem0());
         setItem1(_o_.getItem1());
         setItem2(_o_.getItem2());

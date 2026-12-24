@@ -59,6 +59,8 @@ public final class BUnequipement extends Zeze.Transaction.Bean implements BUnequ
     }
 
     public void assign(BUnequipement _o_) {
+        if (_o_ == this)
+            return;
         setEquipPos(_o_.getEquipPos());
         _unknown_ = _o_._unknown_;
     }

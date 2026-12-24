@@ -58,6 +58,8 @@ public final class BNodeId extends Zeze.Transaction.Bean implements BNodeIdReadO
     }
 
     public void assign(BNodeId _o_) {
+        if (_o_ == this)
+            return;
         setNodeId(_o_.getNodeId());
         _unknown_ = _o_._unknown_;
     }

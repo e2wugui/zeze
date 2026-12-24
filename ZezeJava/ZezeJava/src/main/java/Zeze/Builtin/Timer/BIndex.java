@@ -134,6 +134,8 @@ public final class BIndex extends Zeze.Transaction.Bean implements BIndexReadOnl
     }
 
     public void assign(BIndex _o_) {
+        if (_o_ == this)
+            return;
         setServerId(_o_.getServerId());
         setNodeId(_o_.getNodeId());
         setSerialId(_o_.getSerialId());

@@ -127,6 +127,8 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
     }
 
     public void assign(BSkill _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         setLevel(_o_.getLevel());
         setCooldownEnd(_o_.getCooldownEnd());
@@ -381,6 +383,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSkill.Data _o_) {
+        if (_o_ == this)
+            return;
         _id = _o_._id;
         _level = _o_._level;
         _cooldownEnd = _o_._cooldownEnd;

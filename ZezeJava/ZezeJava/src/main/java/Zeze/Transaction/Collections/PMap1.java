@@ -2,6 +2,7 @@ package Zeze.Transaction.Collections;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -54,12 +55,12 @@ public class PMap1<K, V> extends PMap<K, V> {
 			return;
 		if (m instanceof PMap1)
 			m = ((PMap1<? extends K, ? extends V>)m).getMap(); // 捕获不可变快照
-		for (var e : m.entrySet()) {
-			if (e.getKey() == null)
+		m.forEach((k, v) -> {
+			if (k == null)
 				throw new IllegalArgumentException("null key");
-			if (e.getValue() == null)
+			if (v == null)
 				throw new IllegalArgumentException("null value");
-		}
+		});
 
 		if (isManaged()) {
 			//noinspection unchecked
@@ -117,15 +118,56 @@ public class PMap1<K, V> extends PMap<K, V> {
 		map = MapDeltaCodec.applyValues(bb, map, meta, meta.valueCodec);
 	}
 
-	public void assign(PMap1<K, V> pmap) {
-		var items = pmap.getMap();
+	private void assignSnapshot(org.pcollections.PMap<K, V> items) {
+		if (items.isEmpty()) {
+			clear();
+			return;
+		}
 		if (isManaged()) {
 			//noinspection unchecked
 			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			mapLog.clear();
+			if (!mapLog.getValue().isEmpty())
+				mapLog.clear();
 			mapLog.putAll(items);
 		} else
 			map = items;
+	}
+
+	public void assign(PMap1<K, V> pmap) {
+		if (this == pmap)
+			return;
+		assignSnapshot(pmap.getMap());
+	}
+
+	/** 原子替换内容：先校验整批输入再写入，避免失败清空原值及受管态双重日志查找。 */
+	public void assignData(Map<? extends K, ? extends V> dataMap) {
+		if (dataMap.isEmpty()) {
+			clear();
+			return;
+		}
+		dataMap.forEach((k, v) -> {
+			if (k == null)
+				throw new IllegalArgumentException("null key");
+			if (v == null)
+				throw new IllegalArgumentException("null value");
+		});
+		assignSnapshot(Persistents.<K, V>map().plusAll(dataMap));
+	}
+
+	/** 通过单趟 builder 构造快照并原子替换，供 IntHashMap/LongHashMap 等特化容器复用。 */
+	public void assignData(int sizeHint, Consumer<Map<K, V>> filler) {
+		if (sizeHint == 0) {
+			clear();
+			return;
+		}
+		var copied = Persistents.buildMap(sizeHint, filler);
+		copied.forEach((k, v) -> {
+			if (k == null)
+				throw new IllegalArgumentException("null key");
+			if (v == null)
+				throw new IllegalArgumentException("null value");
+		});
+		assignSnapshot(copied);
 	}
 
 	@Override

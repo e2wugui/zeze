@@ -63,6 +63,8 @@ public final class BCreateRole extends Zeze.Transaction.Bean implements BCreateR
     }
 
     public void assign(BCreateRole _o_) {
+        if (_o_ == this)
+            return;
         setName(_o_.getName());
         _unknown_ = _o_._unknown_;
     }

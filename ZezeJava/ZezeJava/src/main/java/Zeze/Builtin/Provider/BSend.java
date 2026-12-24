@@ -118,14 +118,15 @@ public class BSend extends Zeze.Transaction.Bean implements BSendReadOnly {
     }
 
     public void assign(BSend.Data _o_) {
-        _linkSids.clear();
-        _linkSids.addAll(_o_._linkSids);
+        _linkSids.assignData(_o_._linkSids);
         setProtocolType(_o_._protocolType);
         setProtocolWholeData(_o_._protocolWholeData);
         _unknown_ = null;
     }
 
     public void assign(BSend _o_) {
+        if (_o_ == this)
+            return;
         _linkSids.assign(_o_._linkSids);
         setProtocolType(_o_.getProtocolType());
         setProtocolWholeData(_o_.getProtocolWholeData());
@@ -420,12 +421,14 @@ public static class Data extends Zeze.Transaction.Data {
 
     public void assign(BSend _o_) {
         _linkSids.clear();
-        _linkSids.addAll(_o_._linkSids);
+        Zeze.Collections.Persistents.copyTo(_o_._linkSids.getList(), _linkSids);
         _protocolType = _o_.getProtocolType();
         _protocolWholeData = _o_.getProtocolWholeData();
     }
 
     public void assign(BSend.Data _o_) {
+        if (_o_ == this)
+            return;
         _linkSids.clear();
         _linkSids.addAll(_o_._linkSids);
         _protocolType = _o_._protocolType;

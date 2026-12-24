@@ -111,6 +111,8 @@ public final class BCreateTable extends Zeze.Transaction.Bean implements BCreate
     }
 
     public void assign(BCreateTable _o_) {
+        if (_o_ == this)
+            return;
         setDatabase(_o_.getDatabase());
         setTable(_o_.getTable());
         _unknown_ = _o_._unknown_;
@@ -336,6 +338,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BCreateTable.Data _o_) {
+        if (_o_ == this)
+            return;
         _Database = _o_._Database;
         _Table = _o_._Table;
     }

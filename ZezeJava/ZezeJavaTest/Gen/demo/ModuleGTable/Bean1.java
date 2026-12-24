@@ -70,6 +70,8 @@ public final class Bean1 extends Zeze.Transaction.Bean implements Bean1ReadOnly 
     }
 
     public void assign(Bean1 _o_) {
+        if (_o_ == this)
+            return;
         setIntVar(_o_.getIntVar());
         _unknown_ = _o_._unknown_;
     }

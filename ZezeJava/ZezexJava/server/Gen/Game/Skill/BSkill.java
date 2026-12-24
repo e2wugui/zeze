@@ -128,6 +128,8 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
     }
 
     public void assign(BSkill _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         _Extra.assign(_o_._Extra);
         _unknown_ = _o_._unknown_;

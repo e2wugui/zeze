@@ -107,6 +107,8 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
     }
 
     public void assign(BMutex _o_) {
+        if (_o_ == this)
+            return;
         setLockName(_o_.getLockName());
         setTimeoutMs(_o_.getTimeoutMs());
         _unknown_ = _o_._unknown_;
@@ -349,6 +351,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BMutex.Data _o_) {
+        if (_o_ == this)
+            return;
         _LockName = _o_._LockName;
         _TimeoutMs = _o_._TimeoutMs;
     }

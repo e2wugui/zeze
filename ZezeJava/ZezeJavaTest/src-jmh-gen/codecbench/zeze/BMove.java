@@ -231,6 +231,8 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
     }
 
     public void assign(BMove _o_) {
+        if (_o_ == this)
+            return;
         setRoleId(_o_.getRoleId());
         setX(_o_.getX());
         setY(_o_.getY());
@@ -615,6 +617,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BMove.Data _o_) {
+        if (_o_ == this)
+            return;
         _roleId = _o_._roleId;
         _x = _o_._x;
         _y = _o_._y;

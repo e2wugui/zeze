@@ -70,6 +70,8 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
     }
 
     public void assign(BOnlineCustom _o_) {
+        if (_o_ == this)
+            return;
         _CustomData.assign(_o_._CustomData);
         _unknown_ = _o_._unknown_;
     }

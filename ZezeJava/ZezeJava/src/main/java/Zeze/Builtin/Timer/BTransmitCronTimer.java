@@ -197,6 +197,8 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
     }
 
     public void assign(BTransmitCronTimer _o_) {
+        if (_o_ == this)
+            return;
         setTimerId(_o_.getTimerId());
         _CronTimer.assign(_o_._CronTimer);
         setHandleClass(_o_.getHandleClass());

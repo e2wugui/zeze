@@ -75,6 +75,8 @@ public final class BSaveDataWithSameVersionResult extends Zeze.Transaction.Bean 
     }
 
     public void assign(BSaveDataWithSameVersionResult _o_) {
+        if (_o_ == this)
+            return;
         setVersion(_o_.getVersion());
         _unknown_ = _o_._unknown_;
     }
@@ -261,6 +263,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSaveDataWithSameVersionResult.Data _o_) {
+        if (_o_ == this)
+            return;
         _Version = _o_._Version;
     }
 

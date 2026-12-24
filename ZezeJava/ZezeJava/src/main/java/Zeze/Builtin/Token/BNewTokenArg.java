@@ -106,6 +106,8 @@ public final class BNewTokenArg extends Zeze.Transaction.Bean implements BNewTok
     }
 
     public void assign(BNewTokenArg _o_) {
+        if (_o_ == this)
+            return;
         setContext(_o_.getContext());
         setTtl(_o_.getTtl());
         _unknown_ = _o_._unknown_;
@@ -332,6 +334,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BNewTokenArg.Data _o_) {
+        if (_o_ == this)
+            return;
         _context = _o_._context;
         _ttl = _o_._ttl;
     }

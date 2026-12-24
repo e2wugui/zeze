@@ -59,6 +59,8 @@ public final class BBeanResult extends Zeze.Transaction.Bean implements BBeanRes
     }
 
     public void assign(BBeanResult _o_) {
+        if (_o_ == this)
+            return;
         setInti(_o_.getInti());
         _unknown_ = _o_._unknown_;
     }

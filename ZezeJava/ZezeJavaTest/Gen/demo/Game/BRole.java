@@ -283,24 +283,20 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
     }
 
     public void assign(BRole _o_) {
+        if (_o_ == this)
+            return;
         setLevel(_o_.getLevel());
         setExp(_o_.getExp());
         setMoney(_o_.getMoney());
         setHp(_o_.getHp());
         setDamageTotal(_o_.getDamageTotal());
-        _Bag.clear();
-        for (var _e_ : _o_._Bag.entrySet())
-            _Bag.put(_e_.getKey(), _e_.getValue().copy());
-        _Equip.clear();
-        for (var _e_ : _o_._Equip.entrySet())
-            _Equip.put(_e_.getKey(), _e_.getValue().copy());
+        _Bag.assign(_o_._Bag);
+        _Equip.assign(_o_._Equip);
         _Friends.assign(_o_._Friends);
         _Tracks.assign(_o_._Tracks);
         _QuestLog.assign(_o_._QuestLog);
         _GiftLog.assign(_o_._GiftLog);
-        _Warehouse.clear();
-        for (var _e_ : _o_._Warehouse)
-            _Warehouse.add(_e_.copy());
+        _Warehouse.assign(_o_._Warehouse);
         _unknown_ = _o_._unknown_;
     }
 

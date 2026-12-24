@@ -133,6 +133,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     }
 
     public void assign(BItem _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         setNumber(_o_.getNumber());
         _Item.assign(_o_._Item);

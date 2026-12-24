@@ -58,6 +58,8 @@ public final class BTaskId extends Zeze.Transaction.Bean implements BTaskIdReadO
     }
 
     public void assign(BTaskId _o_) {
+        if (_o_ == this)
+            return;
         setTaskId(_o_.getTaskId());
         _unknown_ = _o_._unknown_;
     }

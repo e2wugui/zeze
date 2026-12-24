@@ -110,6 +110,8 @@ public final class BClearInUse extends Zeze.Transaction.Bean implements BClearIn
     }
 
     public void assign(BClearInUse _o_) {
+        if (_o_ == this)
+            return;
         setLocalId(_o_.getLocalId());
         setGlobal(_o_.getGlobal());
         _unknown_ = _o_._unknown_;
@@ -339,6 +341,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BClearInUse.Data _o_) {
+        if (_o_ == this)
+            return;
         _LocalId = _o_._LocalId;
         _Global = _o_._Global;
     }

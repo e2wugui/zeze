@@ -106,6 +106,8 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
     }
 
     public void assign(BGetResult _o_) {
+        if (_o_ == this)
+            return;
         setNull(_o_.isNull());
         setValue(_o_.getValue());
         _unknown_ = _o_._unknown_;
@@ -325,6 +327,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BGetResult.Data _o_) {
+        if (_o_ == this)
+            return;
         _Null = _o_._Null;
         _Value = _o_._Value;
     }

@@ -79,6 +79,8 @@ public final class BRemoved2 extends Zeze.Transaction.Bean implements BRemoved2R
     }
 
     public void assign(BRemoved2 _o_) {
+        if (_o_ == this)
+            return;
         setInt_1(_o_.getInt_1());
         _unknown_ = _o_._unknown_;
     }
@@ -277,6 +279,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BRemoved2.Data _o_) {
+        if (_o_ == this)
+            return;
         _int_1 = _o_._int_1;
     }
 

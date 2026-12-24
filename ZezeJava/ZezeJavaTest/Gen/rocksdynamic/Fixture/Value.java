@@ -242,15 +242,9 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
             return;
         _Amount.assign(other.getAmount());
         _Quantity.assign(other.getQuantity());
-        _Amounts.clear();
-        for (var e : other._Amounts)
-            _Amounts.add(e.copy());
-        _Quantities.clear();
-        for (var e : other._Quantities.entrySet())
-            _Quantities.put(e.getKey(), e.getValue().copy());
-        _SortedAmounts.clear();
-        for (var e : other._SortedAmounts.entrySet())
-            _SortedAmounts.put(e.getKey(), e.getValue().copy());
+        _Amounts.assign(other._Amounts);
+        _Quantities.assign(other._Quantities);
+        _SortedAmounts.assign(other._SortedAmounts);
         _Nested.assign(other._Nested);
         _Scratch.assign(other.getScratch());
         _Custom.assign(other.getCustom());

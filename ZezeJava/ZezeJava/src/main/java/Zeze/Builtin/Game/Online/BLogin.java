@@ -89,6 +89,8 @@ public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnl
     }
 
     public void assign(BLogin _o_) {
+        if (_o_ == this)
+            return;
         setRoleId(_o_.getRoleId());
         setOnlineSetName(_o_.getOnlineSetName());
         _unknown_ = _o_._unknown_;

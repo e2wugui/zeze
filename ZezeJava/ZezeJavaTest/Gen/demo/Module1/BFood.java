@@ -120,6 +120,8 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
     }
 
     public void assign(BFood _o_) {
+        if (_o_ == this)
+            return;
         _Subclass.assign(_o_._Subclass);
         _unknown_ = _o_._unknown_;
     }
@@ -376,6 +378,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BFood.Data _o_) {
+        if (_o_ == this)
+            return;
         _Subclass.assign(_o_._Subclass);
     }
 

@@ -58,6 +58,8 @@ public final class BAutoKey extends Zeze.Transaction.Bean implements BAutoKeyRea
     }
 
     public void assign(BAutoKey _o_) {
+        if (_o_ == this)
+            return;
         setNextId(_o_.getNextId());
         _unknown_ = _o_._unknown_;
     }

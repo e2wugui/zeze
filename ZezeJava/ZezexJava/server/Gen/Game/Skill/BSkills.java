@@ -35,9 +35,9 @@ public final class BSkills extends Zeze.Transaction.Bean implements BSkillsReadO
     }
 
     public void assign(BSkills _o_) {
-        _Skills.clear();
-        for (var _e_ : _o_._Skills.entrySet())
-            _Skills.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Skills.assign(_o_._Skills);
         _unknown_ = _o_._unknown_;
     }
 

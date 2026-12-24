@@ -118,6 +118,8 @@ public final class BModuleRedirectAllHash extends Zeze.Transaction.Bean implemen
     }
 
     public void assign(BModuleRedirectAllHash _o_) {
+        if (_o_ == this)
+            return;
         setReturnCode(_o_.getReturnCode());
         setParams(_o_.getParams());
         _unknown_ = _o_._unknown_;
@@ -344,6 +346,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BModuleRedirectAllHash.Data _o_) {
+        if (_o_ == this)
+            return;
         _ReturnCode = _o_._ReturnCode;
         _Params = _o_._Params;
     }

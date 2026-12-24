@@ -98,9 +98,9 @@ public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChan
     }
 
     public void assign(BBufChanged _o_) {
-        _Replace.clear();
-        for (var _e_ : _o_._Replace.entrySet())
-            _Replace.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Replace.assign(_o_._Replace);
         _Remove.assign(_o_._Remove);
         setChangeTag(_o_.getChangeTag());
         _unknown_ = _o_._unknown_;

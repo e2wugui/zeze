@@ -179,6 +179,8 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
     }
 
     public void assign(BBuf _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         setAttachTime(_o_.getAttachTime());
         setContinueTime(_o_.getContinueTime());

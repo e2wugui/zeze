@@ -147,6 +147,8 @@ public final class BModuleRedirectArgument extends Zeze.Transaction.Data {
     }
 
     public void assign(BModuleRedirectArgument _o_) {
+        if (_o_ == this)
+            return;
         _ModuleId = _o_._ModuleId;
         _HashCode = _o_._HashCode;
         _RedirectType = _o_._RedirectType;

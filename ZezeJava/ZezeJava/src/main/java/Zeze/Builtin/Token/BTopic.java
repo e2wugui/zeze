@@ -80,6 +80,8 @@ public final class BTopic extends Zeze.Transaction.Bean implements BTopicReadOnl
     }
 
     public void assign(BTopic _o_) {
+        if (_o_ == this)
+            return;
         setTopic(_o_.getTopic());
         _unknown_ = _o_._unknown_;
     }
@@ -266,6 +268,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BTopic.Data _o_) {
+        if (_o_ == this)
+            return;
         _topic = _o_._topic;
     }
 

@@ -142,6 +142,8 @@ public final class BSaveDataWithSameVersion extends Zeze.Transaction.Bean implem
     }
 
     public void assign(BSaveDataWithSameVersion _o_) {
+        if (_o_ == this)
+            return;
         setKey(_o_.getKey());
         setData(_o_.getData());
         setVersion(_o_.getVersion());
@@ -413,6 +415,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSaveDataWithSameVersion.Data _o_) {
+        if (_o_ == this)
+            return;
         _Key = _o_._Key;
         _Data = _o_._Data;
         _Version = _o_._Version;

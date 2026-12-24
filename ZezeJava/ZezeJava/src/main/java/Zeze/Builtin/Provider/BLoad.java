@@ -183,6 +183,8 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
     }
 
     public void assign(BLoad _o_) {
+        if (_o_ == this)
+            return;
         setOnline(_o_.getOnline());
         setProposeMaxOnline(_o_.getProposeMaxOnline());
         setOnlineNew(_o_.getOnlineNew());
@@ -509,6 +511,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BLoad.Data _o_) {
+        if (_o_ == this)
+            return;
         _Online = _o_._Online;
         _ProposeMaxOnline = _o_._ProposeMaxOnline;
         _OnlineNew = _o_._OnlineNew;

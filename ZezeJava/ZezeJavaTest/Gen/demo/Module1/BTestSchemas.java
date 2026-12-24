@@ -83,6 +83,8 @@ public final class BTestSchemas extends Zeze.Transaction.Bean implements BTestSc
     }
 
     public void assign(BTestSchemas _o_) {
+        if (_o_ == this)
+            return;
         setVar1(_o_.getVar1());
         setVar2(_o_.getVar2());
         _unknown_ = _o_._unknown_;

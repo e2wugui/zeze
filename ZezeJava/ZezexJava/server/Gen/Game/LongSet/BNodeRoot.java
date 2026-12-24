@@ -83,6 +83,8 @@ public final class BNodeRoot extends Zeze.Transaction.Bean implements BNodeRootR
     }
 
     public void assign(BNodeRoot _o_) {
+        if (_o_ == this)
+            return;
         setHeadNodeId(_o_.getHeadNodeId());
         setTailNodeId(_o_.getTailNodeId());
         _unknown_ = _o_._unknown_;

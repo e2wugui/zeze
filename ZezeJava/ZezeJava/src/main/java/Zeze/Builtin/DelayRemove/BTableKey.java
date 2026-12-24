@@ -118,6 +118,8 @@ public final class BTableKey extends Zeze.Transaction.Bean implements BTableKeyR
     }
 
     public void assign(BTableKey _o_) {
+        if (_o_ == this)
+            return;
         setTableName(_o_.getTableName());
         setEncodedKey(_o_.getEncodedKey());
         setEnqueueTime(_o_.getEnqueueTime());

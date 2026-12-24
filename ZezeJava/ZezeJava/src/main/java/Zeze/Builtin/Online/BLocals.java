@@ -35,9 +35,9 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
     }
 
     public void assign(BLocals _o_) {
-        _Logins.clear();
-        for (var _e_ : _o_._Logins.entrySet())
-            _Logins.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Logins.assign(_o_._Logins);
         _unknown_ = _o_._unknown_;
     }
 

@@ -2,6 +2,7 @@ package Zeze.Transaction.Collections;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -65,11 +66,11 @@ public class PSet1<V> extends PSet<V> {
 			return false;
 		if (c instanceof PSet1)
 			c = ((PSet1<? extends V>)c).getSet(); // 捕获不可变快照
-		for (V v : c) {
+		c.forEach(v -> {
 			//noinspection ConstantValue
 			if (v == null)
 				throw new IllegalArgumentException("null item");
-		}
+		});
 
 		if (isManaged()) {
 			//noinspection unchecked
@@ -123,15 +124,46 @@ public class PSet1<V> extends PSet<V> {
 		set = SetDeltaCodec.apply(bb, set, meta.valueCodec);
 	}
 
-	public void assign(PSet1<V> pset) {
-		var items = pset.getSet();
+	private void assignSnapshot(org.pcollections.PSet<V> items) {
+		if (items.isEmpty()) {
+			clear();
+			return;
+		}
 		if (isManaged()) {
 			//noinspection unchecked
 			var setLog = (SetTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			setLog.clear();
+			if (!setLog.getValue().isEmpty())
+				setLog.clear();
 			setLog.addAll(items);
 		} else
 			set = items;
+	}
+
+	public void assign(PSet1<V> pset) {
+		if (this == pset)
+			return;
+		assignSnapshot(pset.getSet());
+	}
+
+	/** 原子替换内容：先校验整批输入再写入，避免失败清空原值及受管态双重日志查找。 */
+	public void assignData(Collection<? extends V> items) {
+		if (items.isEmpty()) {
+			clear();
+			return;
+		}
+		items.forEach(PList::checkNotNull);
+		assignSnapshot(Persistents.<V>set().plusAll(items));
+	}
+
+	/** 通过单趟 builder 构造快照并原子替换，供 IntHashSet/LongHashSet 等特化容器复用。 */
+	public void assignData(int sizeHint, Consumer<Collection<V>> filler) {
+		if (sizeHint == 0) {
+			clear();
+			return;
+		}
+		var copied = Persistents.buildSet(sizeHint, filler);
+		copied.forEach(PList::checkNotNull);
+		assignSnapshot(copied);
 	}
 
 	@Override

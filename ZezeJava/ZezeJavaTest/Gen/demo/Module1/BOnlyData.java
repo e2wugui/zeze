@@ -45,6 +45,8 @@ public final class BOnlyData extends Zeze.Transaction.Data {
     }
 
     public void assign(BOnlyData _o_) {
+        if (_o_ == this)
+            return;
         _s = _o_._s;
     }
 

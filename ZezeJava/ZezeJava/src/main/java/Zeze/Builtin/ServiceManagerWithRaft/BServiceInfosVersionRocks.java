@@ -36,9 +36,7 @@ public final class BServiceInfosVersionRocks extends Zeze.Raft.RocksRaft.Bean {
     public void assign(BServiceInfosVersionRocks other) {
         if (other == this)
             return;
-        _ServiceInfos.clear();
-        for (var e : other._ServiceInfos.entrySet())
-            _ServiceInfos.put(e.getKey(), e.getValue().copy());
+        _ServiceInfos.assign(other._ServiceInfos);
     }
 
     public BServiceInfosVersionRocks copyIfManaged() {

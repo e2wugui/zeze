@@ -106,6 +106,8 @@ public final class BGetDataWithVersionResult extends Zeze.Transaction.Bean imple
     }
 
     public void assign(BGetDataWithVersionResult _o_) {
+        if (_o_ == this)
+            return;
         setData(_o_.getData());
         setVersion(_o_.getVersion());
         _unknown_ = _o_._unknown_;
@@ -332,6 +334,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BGetDataWithVersionResult.Data _o_) {
+        if (_o_ == this)
+            return;
         _Data = _o_._Data;
         _Version = _o_._Version;
     }

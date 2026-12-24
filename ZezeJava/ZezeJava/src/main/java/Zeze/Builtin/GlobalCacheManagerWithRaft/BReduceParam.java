@@ -119,6 +119,8 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
     }
 
     public void assign(BReduceParam _o_) {
+        if (_o_ == this)
+            return;
         setGlobalKey(_o_.getGlobalKey());
         setState(_o_.getState());
         setReduceTid(_o_.getReduceTid());

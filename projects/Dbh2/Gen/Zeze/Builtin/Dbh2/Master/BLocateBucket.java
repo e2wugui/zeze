@@ -148,6 +148,8 @@ public final class BLocateBucket extends Zeze.Transaction.Bean implements BLocat
     }
 
     public void assign(BLocateBucket _o_) {
+        if (_o_ == this)
+            return;
         setDatabase(_o_.getDatabase());
         setTable(_o_.getTable());
         setKey(_o_.getKey());
@@ -419,6 +421,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BLocateBucket.Data _o_) {
+        if (_o_ == this)
+            return;
         _Database = _o_._Database;
         _Table = _o_._Table;
         _Key = _o_._Key;

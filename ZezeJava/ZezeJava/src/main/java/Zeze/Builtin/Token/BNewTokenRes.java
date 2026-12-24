@@ -80,6 +80,8 @@ public final class BNewTokenRes extends Zeze.Transaction.Bean implements BNewTok
     }
 
     public void assign(BNewTokenRes _o_) {
+        if (_o_ == this)
+            return;
         setToken(_o_.getToken());
         _unknown_ = _o_._unknown_;
     }
@@ -266,6 +268,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BNewTokenRes.Data _o_) {
+        if (_o_ == this)
+            return;
         _token = _o_._token;
     }
 

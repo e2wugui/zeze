@@ -197,6 +197,8 @@ public final class BTransmitSimpleTimer extends Zeze.Transaction.Bean implements
     }
 
     public void assign(BTransmitSimpleTimer _o_) {
+        if (_o_ == this)
+            return;
         setTimerId(_o_.getTimerId());
         _SimpleTimer.assign(_o_._SimpleTimer);
         setHandleClass(_o_.getHandleClass());

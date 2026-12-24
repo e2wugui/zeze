@@ -269,6 +269,8 @@ public final class BCronTimer extends Zeze.Transaction.Bean implements BCronTime
     }
 
     public void assign(BCronTimer _o_) {
+        if (_o_ == this)
+            return;
         setCronExpression(_o_.getCronExpression());
         setNextExpectedTime(_o_.getNextExpectedTime());
         setExpectedTime(_o_.getExpectedTime());

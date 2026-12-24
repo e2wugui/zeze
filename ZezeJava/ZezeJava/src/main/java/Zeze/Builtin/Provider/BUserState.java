@@ -142,6 +142,8 @@ public final class BUserState extends Zeze.Transaction.Bean implements BUserStat
     }
 
     public void assign(BUserState _o_) {
+        if (_o_ == this)
+            return;
         setContext(_o_.getContext());
         setContextx(_o_.getContextx());
         setOnlineSetName(_o_.getOnlineSetName());
@@ -407,6 +409,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BUserState.Data _o_) {
+        if (_o_ == this)
+            return;
         _context = _o_._context;
         _contextx = _o_._contextx;
         _onlineSetName = _o_._onlineSetName;

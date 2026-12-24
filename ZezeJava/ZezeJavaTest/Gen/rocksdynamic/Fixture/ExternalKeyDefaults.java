@@ -81,6 +81,8 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
     }
 
     public void assign(ExternalKeyDefaults _o_) {
+        if (_o_ == this)
+            return;
         setKeyValue(_o_.getKeyValue());
         _unknown_ = _o_._unknown_;
     }
@@ -279,6 +281,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(ExternalKeyDefaults.Data _o_) {
+        if (_o_ == this)
+            return;
         _KeyValue = _o_._KeyValue;
     }
 

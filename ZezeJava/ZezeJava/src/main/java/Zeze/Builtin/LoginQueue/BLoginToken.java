@@ -137,6 +137,8 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
     }
 
     public void assign(BLoginToken _o_) {
+        if (_o_ == this)
+            return;
         setToken(_o_.getToken());
         setLinkIp(_o_.getLinkIp());
         setLinkPort(_o_.getLinkPort());
@@ -402,6 +404,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BLoginToken.Data _o_) {
+        if (_o_ == this)
+            return;
         _Token = _o_._Token;
         _LinkIp = _o_._LinkIp;
         _LinkPort = _o_._LinkPort;

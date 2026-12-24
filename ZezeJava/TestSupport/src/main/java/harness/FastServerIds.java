@@ -229,6 +229,7 @@ public final class FastServerIds {
 	public static final int TEST_OPEN_CS_QUEUE_NO_RECURSIVE_UPDATE = seg("TestOpenCsQueueNoRecursiveUpdate", 8160, 1);
 	public static final int TEST_GENERATED_BEAN_COPY = seg("TestGeneratedBeanCopy", 8133, 1);
 	public static final int TEST_CACHE_THRASHING = seg("TestCacheThrashing", 8134, 1);
+	public static final int TEST_COLLECTION_ASSIGN_COPY_TO_DATA = seg("TestCollectionAssignCopyToData", 8135, 1);
 
 	private FastServerIds() {
 	}

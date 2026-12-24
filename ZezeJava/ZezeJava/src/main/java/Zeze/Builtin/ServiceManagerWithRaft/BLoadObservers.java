@@ -24,9 +24,7 @@ public final class BLoadObservers extends Zeze.Raft.RocksRaft.Bean {
     public void assign(BLoadObservers other) {
         if (other == this)
             return;
-        _Observers.clear();
-        for (var e : other._Observers)
-            _Observers.add(e);
+        _Observers.assign(other._Observers);
     }
 
     public BLoadObservers copyIfManaged() {

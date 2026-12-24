@@ -250,18 +250,10 @@ public final class BValue extends Zeze.Raft.RocksRaft.Bean {
         setDouble(other.getDouble());
         setString(other.getString());
         setBinary(other.getBinary());
-        _SetInt.clear();
-        for (var e : other._SetInt)
-            _SetInt.add(e);
-        _SetBeankey.clear();
-        for (var e : other._SetBeankey)
-            _SetBeankey.add(e);
-        _MapInt.clear();
-        for (var e : other._MapInt.entrySet())
-            _MapInt.put(e.getKey(), e.getValue());
-        _MapBean.clear();
-        for (var e : other._MapBean.entrySet())
-            _MapBean.put(e.getKey(), e.getValue().copy());
+        _SetInt.assign(other._SetInt);
+        _SetBeankey.assign(other._SetBeankey);
+        _MapInt.assign(other._MapInt);
+        _MapBean.assign(other._MapBean);
         setBeankey(other.getBeankey());
     }
 

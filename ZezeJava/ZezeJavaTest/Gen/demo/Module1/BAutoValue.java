@@ -114,6 +114,8 @@ public final class BAutoValue extends Zeze.Transaction.Bean implements BAutoValu
     }
 
     public void assign(BAutoValue _o_) {
+        if (_o_ == this)
+            return;
         setCurrent(_o_.getCurrent());
         setName(_o_.getName());
         setLocalId(_o_.getLocalId());

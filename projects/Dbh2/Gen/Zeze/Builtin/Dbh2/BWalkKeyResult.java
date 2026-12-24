@@ -113,14 +113,15 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
     }
 
     public void assign(BWalkKeyResult.Data _o_) {
-        _Keys.clear();
-        _Keys.addAll(_o_._Keys);
+        _Keys.assignData(_o_._Keys);
         setBucketEnd(_o_._BucketEnd);
         setBucketRefuse(_o_._BucketRefuse);
         _unknown_ = null;
     }
 
     public void assign(BWalkKeyResult _o_) {
+        if (_o_ == this)
+            return;
         _Keys.assign(_o_._Keys);
         setBucketEnd(_o_.isBucketEnd());
         setBucketRefuse(_o_.isBucketRefuse());
@@ -396,12 +397,14 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BWalkKeyResult _o_) {
         _Keys.clear();
-        _Keys.addAll(_o_._Keys);
+        Zeze.Collections.Persistents.copyTo(_o_._Keys.getList(), _Keys);
         _BucketEnd = _o_.isBucketEnd();
         _BucketRefuse = _o_.isBucketRefuse();
     }
 
     public void assign(BWalkKeyResult.Data _o_) {
+        if (_o_ == this)
+            return;
         _Keys.clear();
         _Keys.addAll(_o_._Keys);
         _BucketEnd = _o_._BucketEnd;

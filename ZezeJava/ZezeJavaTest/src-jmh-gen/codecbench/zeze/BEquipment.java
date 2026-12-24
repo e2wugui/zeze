@@ -153,6 +153,8 @@ public final class BEquipment extends Zeze.Transaction.Bean implements BEquipmen
     }
 
     public void assign(BEquipment _o_) {
+        if (_o_ == this)
+            return;
         setSlot(_o_.getSlot());
         setItemId(_o_.getItemId());
         setTemplateId(_o_.getTemplateId());
@@ -441,6 +443,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BEquipment.Data _o_) {
+        if (_o_ == this)
+            return;
         _slot = _o_._slot;
         _itemId = _o_._itemId;
         _templateId = _o_._templateId;

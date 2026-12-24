@@ -76,9 +76,9 @@ public final class BRoles extends Zeze.Transaction.Bean implements BRolesReadOnl
     }
 
     public void assign(BRoles _o_) {
-        _RoleList.clear();
-        for (var _e_ : _o_._RoleList)
-            _RoleList.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        _RoleList.assign(_o_._RoleList);
         setLastLoginRoleId(_o_.getLastLoginRoleId());
         _unknown_ = _o_._unknown_;
     }

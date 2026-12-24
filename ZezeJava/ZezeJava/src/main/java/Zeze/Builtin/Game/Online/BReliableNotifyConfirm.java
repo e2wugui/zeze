@@ -83,6 +83,8 @@ public final class BReliableNotifyConfirm extends Zeze.Transaction.Bean implemen
     }
 
     public void assign(BReliableNotifyConfirm _o_) {
+        if (_o_ == this)
+            return;
         setReliableNotifyConfirmIndex(_o_.getReliableNotifyConfirmIndex());
         setSync(_o_.isSync());
         _unknown_ = _o_._unknown_;

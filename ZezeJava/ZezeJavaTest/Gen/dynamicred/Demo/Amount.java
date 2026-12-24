@@ -58,6 +58,8 @@ public final class Amount extends Zeze.Transaction.Bean implements AmountReadOnl
     }
 
     public void assign(Amount _o_) {
+        if (_o_ == this)
+            return;
         setAmount(_o_.getAmount());
         _unknown_ = _o_._unknown_;
     }

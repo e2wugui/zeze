@@ -101,6 +101,8 @@ public final class BKeepAlive extends Zeze.Transaction.Bean implements BKeepAliv
     }
 
     public void assign(BKeepAlive _o_) {
+        if (_o_ == this)
+            return;
         setServerId(_o_.getServerId());
         setAppSerialId(_o_.getAppSerialId());
         _unknown_ = _o_._unknown_;
@@ -321,6 +323,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BKeepAlive.Data _o_) {
+        if (_o_ == this)
+            return;
         _ServerId = _o_._ServerId;
         _AppSerialId = _o_._AppSerialId;
     }

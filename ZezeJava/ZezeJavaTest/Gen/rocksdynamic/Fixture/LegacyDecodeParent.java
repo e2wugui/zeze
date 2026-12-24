@@ -56,6 +56,8 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
     }
 
     public void assign(LegacyDecodeParent _o_) {
+        if (_o_ == this)
+            return;
         _Child.assign(_o_._Child);
         _unknown_ = _o_._unknown_;
     }
@@ -269,6 +271,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(LegacyDecodeParent.Data _o_) {
+        if (_o_ == this)
+            return;
         _Child.assign(_o_._Child);
     }
 

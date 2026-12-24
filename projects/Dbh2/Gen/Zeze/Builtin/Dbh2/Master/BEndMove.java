@@ -56,6 +56,8 @@ public final class BEndMove extends Zeze.Transaction.Bean implements BEndMoveRea
     }
 
     public void assign(BEndMove _o_) {
+        if (_o_ == this)
+            return;
         _To.assign(_o_._To);
         _unknown_ = _o_._unknown_;
     }
@@ -262,6 +264,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BEndMove.Data _o_) {
+        if (_o_ == this)
+            return;
         _To.assign(_o_._To);
     }
 

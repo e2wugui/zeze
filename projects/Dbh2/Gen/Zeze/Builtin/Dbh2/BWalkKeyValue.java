@@ -111,6 +111,8 @@ public final class BWalkKeyValue extends Zeze.Transaction.Bean implements BWalkK
     }
 
     public void assign(BWalkKeyValue _o_) {
+        if (_o_ == this)
+            return;
         setKey(_o_.getKey());
         setValue(_o_.getValue());
         _unknown_ = _o_._unknown_;
@@ -338,6 +340,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BWalkKeyValue.Data _o_) {
+        if (_o_ == this)
+            return;
         _Key = _o_._Key;
         _Value = _o_._Value;
     }

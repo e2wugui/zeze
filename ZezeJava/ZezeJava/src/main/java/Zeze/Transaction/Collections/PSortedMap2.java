@@ -231,6 +231,26 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		putAll(copy);
 	}
 
+	/** 从 Data 映射构造全部元素后整体替换，保持失败原子性。 */
+	public <D extends Data> void assignData(Map<K, D> dataMap) {
+		if (dataMap.isEmpty()) {
+			clear();
+			return;
+		}
+		var copied = new LinkedHashMap<K, V>(((dataMap.size() + 2) / 3) * 4);
+		dataMap.forEach((k, d) -> {
+			if (k == null)
+				throw new IllegalArgumentException("null key");
+			if (d == null)
+				throw new IllegalArgumentException("null value");
+			var v = createValue();
+			v.assign(d);
+			copied.put(k, v);
+		});
+		clear();
+		putAll(copied);
+	}
+
 	@Override
 	public void encode(ByteBuffer bb) {
 		var tmp = getMap();

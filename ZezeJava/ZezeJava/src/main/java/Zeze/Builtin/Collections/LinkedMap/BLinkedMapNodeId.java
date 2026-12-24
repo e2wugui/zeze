@@ -83,6 +83,8 @@ public final class BLinkedMapNodeId extends Zeze.Transaction.Bean implements BLi
     }
 
     public void assign(BLinkedMapNodeId _o_) {
+        if (_o_ == this)
+            return;
         setNodeId(_o_.getNodeId());
         setSerialNo(_o_.getSerialNo());
         _unknown_ = _o_._unknown_;

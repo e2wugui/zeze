@@ -153,6 +153,8 @@ public final class BToken extends Zeze.Transaction.Bean implements BTokenReadOnl
     }
 
     public void assign(BToken _o_) {
+        if (_o_ == this)
+            return;
         setSerialId(_o_.getSerialId());
         setServerId(_o_.getServerId());
         setExpireTime(_o_.getExpireTime());
@@ -441,6 +443,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BToken.Data _o_) {
+        if (_o_ == this)
+            return;
         _SerialId = _o_._SerialId;
         _ServerId = _o_._ServerId;
         _ExpireTime = _o_._ExpireTime;

@@ -5,6 +5,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.NoSuchElementException;
+import java.util.RandomAccess;
 import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
@@ -54,6 +55,23 @@ public abstract class PList<V> extends Collection implements List<V> {
 	@Override
 	public boolean retainAll(java.util.Collection<?> c) {
 		throw new UnsupportedOperationException();
+	}
+
+	static void checkNotNull(@Nullable Object v) {
+		if (v == null)
+			throw new IllegalArgumentException("null item");
+	}
+
+	static <V> void checkNoNulls(java.util.Collection<? extends V> items) {
+		if (items instanceof PVector<? extends V> vec) {
+			vec.forEach(PList::checkNotNull);
+		} else if (items instanceof List<? extends V> list && list instanceof RandomAccess) {
+			for (int i = 0, n = list.size(); i < n; i++)
+				checkNotNull(list.get(i));
+		} else {
+			for (V v : items)
+				checkNotNull(v);
+		}
 	}
 
 	public final PVector<V> getList() {

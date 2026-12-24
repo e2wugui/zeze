@@ -124,6 +124,31 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 	protected void initChildrenRootInfo(Record.@Nullable RootInfo root) {
 	}
 
+	public void assign(CollSortedMap1<K, V> other) {
+		if (this == other)
+			return;
+		var items = other.getMap();
+		if (items.isEmpty()) {
+			if (size() != 0)
+				clear();
+			return;
+		}
+		if (isManaged()) {
+			//noinspection unchecked,DataFlowIssue
+			var mapLog = (LogSortedMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+					parent().objectId() + variableId(), this::createLogBean);
+			var cur = mapLog.getValue();
+			if (cur != null && !cur.isEmpty())
+				mapLog.clear();
+			mapLog.putAll(items);
+		} else if (Objects.equals(map.comparator(), items.comparator())) {
+			map = items;
+		} else {
+			var empty = map.minusAll(map.keySet());
+			map = empty.plusAll(items);
+		}
+	}
+
 	@Override
 	public CollSortedMap1<K, V> copy() {
 		var copy = new CollSortedMap1<>(logTypeId, keyCodecFuncs, valueCodecFuncs);

@@ -63,6 +63,8 @@ public final class B67 extends Zeze.Transaction.Bean implements B67ReadOnly {
     }
 
     public void assign(B67 _o_) {
+        if (_o_ == this)
+            return;
         setName(_o_.getName());
         _unknown_ = _o_._unknown_;
     }

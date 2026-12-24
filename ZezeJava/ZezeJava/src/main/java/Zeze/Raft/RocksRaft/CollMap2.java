@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Objects;
 
+import Zeze.Collections.Persistents;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.HasManagedException;
@@ -136,8 +137,39 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 
 	@Override
 	protected void initChildrenRootInfo(Record.@Nullable RootInfo root) {
-		for (var v : map.values())
-			v.initRootInfo(root, this);
+		if (map.isEmpty())
+			return;
+		map.forEach((k, v) -> v.initRootInfo(root, this));
+	}
+
+	@SuppressWarnings("unchecked")
+	public void assign(CollMap2<K, V> other) {
+		if (this == other)
+			return;
+		var copied = Persistents.mapMapValues(other.getMap(), (k, v) -> {
+			var c = (V)v.copy();
+			valueFactory.checkValue(c);
+			if (c.isManaged())
+				throw new HasManagedException();
+			c.mapKey(k);
+			return c;
+		});
+		if (copied.isEmpty()) {
+			if (size() != 0)
+				clear();
+			return;
+		}
+		if (isManaged()) {
+			//noinspection DataFlowIssue
+			var mapLog = (LogMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+					parent().objectId() + variableId(), this::createLogBean);
+			copied.forEach((k, v) -> v.initRootInfo(rootInfo(), this));
+			var cur = mapLog.getValue();
+			if (cur != null && !cur.isEmpty())
+				mapLog.clear();
+			mapLog.putAll(copied);
+		} else
+			map = copied;
 	}
 
 	@Override

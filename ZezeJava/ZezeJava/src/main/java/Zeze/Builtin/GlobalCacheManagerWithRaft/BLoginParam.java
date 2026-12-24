@@ -108,6 +108,8 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
     }
 
     public void assign(BLoginParam _o_) {
+        if (_o_ == this)
+            return;
         setServerId(_o_.getServerId());
         setGlobalCacheManagerHashIndex(_o_.getGlobalCacheManagerHashIndex());
         setDebugMode(_o_.isDebugMode());

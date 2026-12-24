@@ -76,6 +76,8 @@ public final class BEndSplit extends Zeze.Transaction.Bean implements BEndSplitR
     }
 
     public void assign(BEndSplit _o_) {
+        if (_o_ == this)
+            return;
         _From.assign(_o_._From);
         _To.assign(_o_._To);
         _unknown_ = _o_._unknown_;
@@ -332,6 +334,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BEndSplit.Data _o_) {
+        if (_o_ == this)
+            return;
         _From.assign(_o_._From);
         _To.assign(_o_._To);
     }

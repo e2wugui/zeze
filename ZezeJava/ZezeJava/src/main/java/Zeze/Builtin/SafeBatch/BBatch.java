@@ -256,6 +256,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     }
 
     public void assign(BBatch _o_) {
+        if (_o_ == this)
+            return;
         setAppInstanceId(_o_.getAppInstanceId());
         setTableName(_o_.getTableName());
         setRecordKey(_o_.getRecordKey());
@@ -673,6 +675,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BBatch.Data _o_) {
+        if (_o_ == this)
+            return;
         _AppInstanceId = _o_._AppInstanceId;
         _TableName = _o_._TableName;
         _RecordKey = _o_._RecordKey;

@@ -35,9 +35,9 @@ public final class BMap2Bean1 extends Zeze.Transaction.Bean implements BMap2Bean
     }
 
     public void assign(BMap2Bean1 _o_) {
-        _map2.clear();
-        for (var _e_ : _o_._map2.entrySet())
-            _map2.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _map2.assign(_o_._map2);
         _unknown_ = _o_._unknown_;
     }
 

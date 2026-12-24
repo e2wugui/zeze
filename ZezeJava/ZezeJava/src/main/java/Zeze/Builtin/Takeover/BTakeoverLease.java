@@ -83,6 +83,8 @@ public final class BTakeoverLease extends Zeze.Transaction.Bean implements BTake
     }
 
     public void assign(BTakeoverLease _o_) {
+        if (_o_ == this)
+            return;
         setEpoch(_o_.getEpoch());
         setExpireAt(_o_.getExpireAt());
         _unknown_ = _o_._unknown_;

@@ -83,6 +83,8 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
     }
 
     public void assign(BSession _o_) {
+        if (_o_ == this)
+            return;
         setLastActive(_o_.getLastActive());
         setRoomId(_o_.getRoomId());
         _unknown_ = _o_._unknown_;

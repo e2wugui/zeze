@@ -62,12 +62,8 @@ public final class BSession extends Zeze.Raft.RocksRaft.Bean {
         if (other == this)
             return;
         setSessionId(other.getSessionId());
-        _Registers.clear();
-        for (var e : other._Registers.entrySet())
-            _Registers.put(e.getKey(), e.getValue().copy());
-        _Subscribes.clear();
-        for (var e : other._Subscribes.entrySet())
-            _Subscribes.put(e.getKey(), e.getValue().copy());
+        _Registers.assign(other._Registers);
+        _Subscribes.assign(other._Subscribes);
     }
 
     public BSession copyIfManaged() {

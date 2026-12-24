@@ -132,14 +132,46 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	}
 
 	public void assign(PSortedMap1<K, V> pmap) {
+		if (this == pmap)
+			return;
 		var items = pmap.getMap();
+		if (items.isEmpty()) {
+			clear();
+			return;
+		}
 		if (isManaged()) {
 			//noinspection unchecked
 			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			mapLog.clear();
+			if (!mapLog.getValue().isEmpty())
+				mapLog.clear();
 			mapLog.putAll(items);
 		} else
 			map = items;
+	}
+
+	/** 原子替换内容：先校验整批输入再写入，避免失败清空原值及受管态双重日志查找。 */
+	public void assignData(Map<? extends K, ? extends V> dataMap) {
+		if (dataMap.isEmpty()) {
+			clear();
+			return;
+		}
+		dataMap.forEach((k, v) -> {
+			if (k == null)
+				throw new IllegalArgumentException("null key");
+			if (v == null)
+				throw new IllegalArgumentException("null value");
+		});
+		if (isManaged()) {
+			//noinspection unchecked
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			if (!mapLog.getValue().isEmpty())
+				mapLog.clear();
+			mapLog.putAll(dataMap);
+		} else {
+			var comparator = map.comparator();
+			org.pcollections.PSortedMap<K, V> empty = comparator != null ? TreePMap.empty(comparator) : Empty.sortedMap();
+			map = empty.plusAll(dataMap);
+		}
 	}
 
 	@Override

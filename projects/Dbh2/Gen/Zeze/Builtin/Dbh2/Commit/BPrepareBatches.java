@@ -47,19 +47,14 @@ public final class BPrepareBatches extends Zeze.Transaction.Bean implements BPre
     }
 
     public void assign(BPrepareBatches.Data _o_) {
-        _Datas.clear();
-        for (var _e_ : _o_._Datas.entrySet()) {
-            var _v_ = new Zeze.Builtin.Dbh2.BPrepareBatch();
-            _v_.assign(_e_.getValue());
-            _Datas.put(_e_.getKey(), _v_);
-        }
+        _Datas.assignData(_o_._Datas);
         _unknown_ = null;
     }
 
     public void assign(BPrepareBatches _o_) {
-        _Datas.clear();
-        for (var _e_ : _o_._Datas.entrySet())
-            _Datas.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Datas.assign(_o_._Datas);
         _unknown_ = _o_._unknown_;
     }
 
@@ -291,17 +286,13 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BPrepareBatches _o_) {
         _Datas.clear();
-        for (var _e_ : _o_._Datas.entrySet()) {
-            var _v_ = new Zeze.Builtin.Dbh2.BPrepareBatch.Data();
-            _v_.assign(_e_.getValue());
-            _Datas.put(_e_.getKey(), _v_);
-        }
+        _o_._Datas.toDataMap(_Datas);
     }
 
     public void assign(BPrepareBatches.Data _o_) {
-        _Datas.clear();
-        for (var _e_ : _o_._Datas.entrySet())
-            _Datas.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        Zeze.Transaction.Data.copyMap(_o_._Datas, _Datas);
     }
 
     @Override

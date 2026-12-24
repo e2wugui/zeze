@@ -88,6 +88,8 @@ public final class BReLogin extends Zeze.Transaction.Bean implements BReLoginRea
     }
 
     public void assign(BReLogin _o_) {
+        if (_o_ == this)
+            return;
         setClientId(_o_.getClientId());
         setReliableNotifyConfirmIndex(_o_.getReliableNotifyConfirmIndex());
         _unknown_ = _o_._unknown_;

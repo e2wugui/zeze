@@ -58,6 +58,8 @@ public final class BHorseExtra extends Zeze.Transaction.Bean implements BHorseEx
     }
 
     public void assign(BHorseExtra _o_) {
+        if (_o_ == this)
+            return;
         setSpeed(_o_.getSpeed());
         _unknown_ = _o_._unknown_;
     }

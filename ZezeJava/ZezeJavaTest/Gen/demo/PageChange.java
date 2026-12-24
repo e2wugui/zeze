@@ -118,6 +118,8 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
     }
 
     public void assign(PageChange _o_) {
+        if (_o_ == this)
+            return;
         setCursor(_o_.getCursor());
         _positions.assign(_o_._positions);
         _history.assign(_o_._history);

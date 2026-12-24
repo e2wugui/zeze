@@ -185,14 +185,15 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
     public void assign(BTransmitAccount.Data _o_) {
         setActionName(_o_._ActionName);
         setParameter(_o_._Parameter);
-        _Targets.clear();
-        _Targets.addAll(_o_._Targets);
+        _Targets.assignData(_o_._Targets);
         setSenderAccount(_o_._SenderAccount);
         setSenderClientId(_o_._SenderClientId);
         _unknown_ = null;
     }
 
     public void assign(BTransmitAccount _o_) {
+        if (_o_ == this)
+            return;
         setActionName(_o_.getActionName());
         setParameter(_o_.getParameter());
         _Targets.assign(_o_._Targets);
@@ -565,12 +566,14 @@ public static final class Data extends Zeze.Transaction.Data {
         _ActionName = _o_.getActionName();
         _Parameter = _o_.getParameter();
         _Targets.clear();
-        _Targets.addAll(_o_._Targets);
+        _o_._Targets.forEach(_Targets::add);
         _SenderAccount = _o_.getSenderAccount();
         _SenderClientId = _o_.getSenderClientId();
     }
 
     public void assign(BTransmitAccount.Data _o_) {
+        if (_o_ == this)
+            return;
         _ActionName = _o_._ActionName;
         _Parameter = _o_._Parameter;
         _Targets.clear();

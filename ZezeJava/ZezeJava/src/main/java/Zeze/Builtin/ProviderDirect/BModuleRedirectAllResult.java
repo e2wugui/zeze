@@ -197,24 +197,19 @@ public final class BModuleRedirectAllResult extends Zeze.Transaction.Bean implem
         setSourceProvider(_o_._SourceProvider);
         setMethodFullName(_o_._MethodFullName);
         setSessionId(_o_._SessionId);
-        _Hashes.clear();
-        for (var _e_ : _o_._Hashes.entrySet()) {
-            var _v_ = new Zeze.Builtin.ProviderDirect.BModuleRedirectAllHash();
-            _v_.assign(_e_.getValue());
-            _Hashes.put(_e_.getKey(), _v_);
-        }
+        _Hashes.assignData(_o_._Hashes);
         _unknown_ = null;
     }
 
     public void assign(BModuleRedirectAllResult _o_) {
+        if (_o_ == this)
+            return;
         setModuleId(_o_.getModuleId());
         setServerId(_o_.getServerId());
         setSourceProvider(_o_.getSourceProvider());
         setMethodFullName(_o_.getMethodFullName());
         setSessionId(_o_.getSessionId());
-        _Hashes.clear();
-        for (var _e_ : _o_._Hashes.entrySet())
-            _Hashes.put(_e_.getKey(), _e_.getValue().copy());
+        _Hashes.assign(_o_._Hashes);
         _unknown_ = _o_._unknown_;
     }
 
@@ -616,22 +611,18 @@ public static final class Data extends Zeze.Transaction.Data {
         _MethodFullName = _o_.getMethodFullName();
         _SessionId = _o_.getSessionId();
         _Hashes.clear();
-        for (var _e_ : _o_._Hashes.entrySet()) {
-            var _v_ = new Zeze.Builtin.ProviderDirect.BModuleRedirectAllHash.Data();
-            _v_.assign(_e_.getValue());
-            _Hashes.put(_e_.getKey(), _v_);
-        }
+        _o_._Hashes.toDataMap(_Hashes);
     }
 
     public void assign(BModuleRedirectAllResult.Data _o_) {
+        if (_o_ == this)
+            return;
         _ModuleId = _o_._ModuleId;
         _ServerId = _o_._ServerId;
         _SourceProvider = _o_._SourceProvider;
         _MethodFullName = _o_._MethodFullName;
         _SessionId = _o_._SessionId;
-        _Hashes.clear();
-        for (var _e_ : _o_._Hashes.entrySet())
-            _Hashes.put(_e_.getKey(), _e_.getValue().copy());
+        Zeze.Transaction.Data.copyMap(_o_._Hashes, _Hashes);
     }
 
     @Override

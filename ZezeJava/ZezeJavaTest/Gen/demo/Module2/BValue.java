@@ -119,14 +119,14 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     public void assign(BValue.Data _o_) {
         setS(_o_._s);
-        _plist.clear();
-        _plist.addAll(_o_._plist);
-        _psortedmap.clear();
-        _psortedmap.putAll(_o_._psortedmap);
+        _plist.assignData(_o_._plist);
+        _psortedmap.assignData(_o_._psortedmap);
         _unknown_ = null;
     }
 
     public void assign(BValue _o_) {
+        if (_o_ == this)
+            return;
         setS(_o_.getS());
         _plist.assign(_o_._plist);
         _psortedmap.assign(_o_._psortedmap);
@@ -455,12 +455,14 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BValue _o_) {
         _s = _o_.getS();
         _plist.clear();
-        _plist.addAll(_o_._plist);
+        Zeze.Collections.Persistents.copyTo(_o_._plist.getList(), _plist);
         _psortedmap.clear();
-        _psortedmap.putAll(_o_._psortedmap);
+        _psortedmap.putAll(_o_._psortedmap.getMap());
     }
 
     public void assign(BValue.Data _o_) {
+        if (_o_ == this)
+            return;
         _s = _o_._s;
         _plist.clear();
         _plist.addAll(_o_._plist);

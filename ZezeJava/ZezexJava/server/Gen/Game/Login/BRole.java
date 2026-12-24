@@ -88,6 +88,8 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
     }
 
     public void assign(BRole _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         setName(_o_.getName());
         _unknown_ = _o_._unknown_;

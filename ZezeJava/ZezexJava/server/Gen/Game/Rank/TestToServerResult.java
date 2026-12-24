@@ -108,6 +108,8 @@ public final class TestToServerResult extends Zeze.Transaction.Bean implements T
     }
 
     public void assign(TestToServerResult _o_) {
+        if (_o_ == this)
+            return;
         setResultCode(_o_.getResultCode());
         setOut(_o_.getOut());
         setServerId(_o_.getServerId());

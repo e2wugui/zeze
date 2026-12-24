@@ -63,6 +63,8 @@ public final class BNotify extends Zeze.Transaction.Bean implements BNotifyReadO
     }
 
     public void assign(BNotify _o_) {
+        if (_o_ == this)
+            return;
         setFullEncodedProtocol(_o_.getFullEncodedProtocol());
         _unknown_ = _o_._unknown_;
     }

@@ -117,6 +117,27 @@ public class CollSet1<V> extends CollSet<V> {
 	protected void initChildrenRootInfo(Record.@Nullable RootInfo root) {
 	}
 
+	public void assign(CollSet1<V> other) {
+		if (this == other)
+			return;
+		var items = other.getSet();
+		if (items.isEmpty()) {
+			if (size() != 0)
+				clear();
+			return;
+		}
+		if (isManaged()) {
+			//noinspection unchecked,DataFlowIssue
+			var setLog = (LogSet1<V>)Transaction.getCurrent().logGetOrAdd(
+					parent().objectId() + variableId(), this::createLogBean);
+			var cur = setLog.getValue();
+			if (cur != null && !cur.isEmpty())
+				setLog.clear();
+			setLog.addAll(items);
+		} else
+			set = items;
+	}
+
 	@Override
 	public CollSet1<V> copy() {
 		var copy = new CollSet1<>(logTypeId, valueCodecFuncs);

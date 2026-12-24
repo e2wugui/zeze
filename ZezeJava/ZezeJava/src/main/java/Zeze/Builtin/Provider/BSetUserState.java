@@ -97,6 +97,8 @@ public final class BSetUserState extends Zeze.Transaction.Bean implements BSetUs
     }
 
     public void assign(BSetUserState _o_) {
+        if (_o_ == this)
+            return;
         setLinkSid(_o_.getLinkSid());
         _userState.assign(_o_._userState);
         _unknown_ = _o_._unknown_;
@@ -345,6 +347,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSetUserState.Data _o_) {
+        if (_o_ == this)
+            return;
         _linkSid = _o_._linkSid;
         _userState.assign(_o_._userState);
     }

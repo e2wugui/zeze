@@ -52,9 +52,7 @@ public final class Amount extends Zeze.Raft.RocksRaft.Bean {
         if (other == this)
             return;
         setNumber(other.getNumber());
-        _Entries.clear();
-        for (var e : other._Entries)
-            _Entries.add(e);
+        _Entries.assign(other._Entries);
     }
 
     public Amount copyIfManaged() {

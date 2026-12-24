@@ -63,6 +63,8 @@ public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnl
     }
 
     public void assign(BLogin _o_) {
+        if (_o_ == this)
+            return;
         setSessionName(_o_.getSessionName());
         _unknown_ = _o_._unknown_;
     }

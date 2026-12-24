@@ -88,12 +88,13 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
 
     public void assign(BSplitPut.Data _o_) {
         setFromTransaction(_o_._fromTransaction);
-        _Puts.clear();
-        _Puts.putAll(_o_._Puts);
+        _Puts.assignData(_o_._Puts);
         _unknown_ = null;
     }
 
     public void assign(BSplitPut _o_) {
+        if (_o_ == this)
+            return;
         setFromTransaction(_o_.isFromTransaction());
         _Puts.assign(_o_._Puts);
         _unknown_ = _o_._unknown_;
@@ -347,10 +348,12 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BSplitPut _o_) {
         _fromTransaction = _o_.isFromTransaction();
         _Puts.clear();
-        _Puts.putAll(_o_._Puts);
+        _o_._Puts.forEach(_Puts::put);
     }
 
     public void assign(BSplitPut.Data _o_) {
+        if (_o_ == this)
+            return;
         _fromTransaction = _o_._fromTransaction;
         _Puts.clear();
         _Puts.putAll(_o_._Puts);

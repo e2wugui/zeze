@@ -58,6 +58,8 @@ public final class BReportLogin extends Zeze.Transaction.Bean implements BReport
     }
 
     public void assign(BReportLogin _o_) {
+        if (_o_ == this)
+            return;
         setRoleId(_o_.getRoleId());
         _unknown_ = _o_._unknown_;
     }

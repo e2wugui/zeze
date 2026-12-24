@@ -88,12 +88,13 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
 
     public void assign(BTransactionState.Data _o_) {
         setState(_o_._State);
-        _Buckets.clear();
-        _Buckets.addAll(_o_._Buckets);
+        _Buckets.assignData(_o_._Buckets);
         _unknown_ = null;
     }
 
     public void assign(BTransactionState _o_) {
+        if (_o_ == this)
+            return;
         setState(_o_.getState());
         _Buckets.assign(_o_._Buckets);
         _unknown_ = _o_._unknown_;
@@ -346,10 +347,12 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BTransactionState _o_) {
         _State = _o_.getState();
         _Buckets.clear();
-        _Buckets.addAll(_o_._Buckets);
+        Zeze.Collections.Persistents.copyTo(_o_._Buckets.getList(), _Buckets);
     }
 
     public void assign(BTransactionState.Data _o_) {
+        if (_o_ == this)
+            return;
         _State = _o_._State;
         _Buckets.clear();
         _Buckets.addAll(_o_._Buckets);

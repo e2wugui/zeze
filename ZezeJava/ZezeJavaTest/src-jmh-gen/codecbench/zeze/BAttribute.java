@@ -101,6 +101,8 @@ public final class BAttribute extends Zeze.Transaction.Bean implements BAttribut
     }
 
     public void assign(BAttribute _o_) {
+        if (_o_ == this)
+            return;
         setType(_o_.getType());
         setValue(_o_.getValue());
         _unknown_ = _o_._unknown_;
@@ -319,6 +321,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BAttribute.Data _o_) {
+        if (_o_ == this)
+            return;
         _type = _o_._type;
         _value = _o_._value;
     }

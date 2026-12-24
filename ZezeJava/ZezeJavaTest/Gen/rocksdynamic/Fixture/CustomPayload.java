@@ -44,18 +44,10 @@ public final class CustomPayload extends Zeze.Raft.RocksRaft.Bean {
     public void assign(CustomPayload other) {
         if (other == this)
             return;
-        _Entries.clear();
-        for (var e : other._Entries)
-            _Entries.add(e);
-        _List.clear();
-        for (var e : other._List)
-            _List.add(e.copy());
-        _Map.clear();
-        for (var e : other._Map.entrySet())
-            _Map.put(e.getKey(), e.getValue().copy());
-        _SortedMap.clear();
-        for (var e : other._SortedMap.entrySet())
-            _SortedMap.put(e.getKey(), e.getValue().copy());
+        _Entries.assign(other._Entries);
+        _List.assign(other._List);
+        _Map.assign(other._Map);
+        _SortedMap.assign(other._SortedMap);
     }
 
     public CustomPayload copyIfManaged() {

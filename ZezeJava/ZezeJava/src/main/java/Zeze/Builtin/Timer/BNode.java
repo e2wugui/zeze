@@ -101,11 +101,11 @@ public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly 
     }
 
     public void assign(BNode _o_) {
+        if (_o_ == this)
+            return;
         setPrevNodeId(_o_.getPrevNodeId());
         setNextNodeId(_o_.getNextNodeId());
-        _Timers.clear();
-        for (var _e_ : _o_._Timers.entrySet())
-            _Timers.put(_e_.getKey(), _e_.getValue().copy());
+        _Timers.assign(_o_._Timers);
         _unknown_ = _o_._unknown_;
     }
 

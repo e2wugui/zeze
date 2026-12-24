@@ -137,6 +137,8 @@ public final class BPubTopic extends Zeze.Transaction.Bean implements BPubTopicR
     }
 
     public void assign(BPubTopic _o_) {
+        if (_o_ == this)
+            return;
         setTopic(_o_.getTopic());
         setContent(_o_.getContent());
         setBroadcast(_o_.isBroadcast());
@@ -395,6 +397,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BPubTopic.Data _o_) {
+        if (_o_ == this)
+            return;
         _topic = _o_._topic;
         _content = _o_._content;
         _broadcast = _o_._broadcast;

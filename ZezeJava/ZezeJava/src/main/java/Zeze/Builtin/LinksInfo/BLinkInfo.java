@@ -137,6 +137,8 @@ public final class BLinkInfo extends Zeze.Transaction.Bean implements BLinkInfoR
     }
 
     public void assign(BLinkInfo _o_) {
+        if (_o_ == this)
+            return;
         setIp(_o_.getIp());
         setPort(_o_.getPort());
         setExtra(_o_.getExtra());
@@ -402,6 +404,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BLinkInfo.Data _o_) {
+        if (_o_ == this)
+            return;
         _Ip = _o_._Ip;
         _Port = _o_._Port;
         _Extra = _o_._Extra;

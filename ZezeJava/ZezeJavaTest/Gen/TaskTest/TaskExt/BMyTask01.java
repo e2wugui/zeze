@@ -84,6 +84,8 @@ public final class BMyTask01 extends Zeze.Transaction.Bean implements BMyTask01R
     }
 
     public void assign(BMyTask01 _o_) {
+        if (_o_ == this)
+            return;
         setPlaceholder(_o_.getPlaceholder());
         setTaskNum(_o_.getTaskNum());
         _unknown_ = _o_._unknown_;

@@ -75,6 +75,8 @@ public final class BCount extends Zeze.Transaction.Bean implements BCountReadOnl
     }
 
     public void assign(BCount _o_) {
+        if (_o_ == this)
+            return;
         setCount(_o_.getCount());
         _unknown_ = _o_._unknown_;
     }
@@ -261,6 +263,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BCount.Data _o_) {
+        if (_o_ == this)
+            return;
         _Count = _o_._Count;
     }
 

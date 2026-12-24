@@ -176,8 +176,41 @@ public class CollList2<V extends Bean> extends CollList<V> {
 
 	@Override
 	protected void initChildrenRootInfo(Record.@Nullable RootInfo root) {
-		for (var v : list)
-			v.initRootInfo(root, this);
+		if (list.isEmpty())
+			return;
+		if (rootInfo() == root)
+			Persistents.forEach(list, this, (self, v) -> v.initRootInfo(self.rootInfo(), self));
+		else
+			list.forEach(v -> v.initRootInfo(root, this));
+	}
+
+	@SuppressWarnings("unchecked")
+	public void assign(CollList2<V> other) {
+		if (this == other)
+			return;
+		var copied = Persistents.mapVector(other.getList(), v -> {
+			var c = (V)v.copy();
+			valueFactory.checkValue(c);
+			if (c.isManaged())
+				throw new HasManagedException();
+			return c;
+		});
+		if (copied.isEmpty()) {
+			if (!isEmpty())
+				clear();
+			return;
+		}
+		if (isManaged()) {
+			//noinspection DataFlowIssue
+			var listLog = (LogList2<V>)Transaction.getCurrent().logGetOrAdd(
+					parent().objectId() + variableId(), this::createLogBean);
+			Persistents.forEach(copied, this, (self, v) -> v.initRootInfo(self.rootInfo(), self));
+			var cur = listLog.getValue();
+			if (cur != null && !cur.isEmpty())
+				listLog.clear();
+			listLog.addAll(copied);
+		} else
+			list = copied;
 	}
 
 	@Override

@@ -64,9 +64,7 @@ public final class LegacyRocksDecodeChild extends Zeze.Raft.RocksRaft.Bean {
             return;
         setNumber(other.getNumber());
         setScratch(other.getScratch());
-        _Entries.clear();
-        for (var e : other._Entries)
-            _Entries.add(e);
+        _Entries.assign(other._Entries);
     }
 
     public LegacyRocksDecodeChild copyIfManaged() {

@@ -4,7 +4,11 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Objects;
+
+import org.pcollections.Empty;
+import org.pcollections.TreePMap;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -138,8 +142,45 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 
 	@Override
 	protected void initChildrenRootInfo(Record.@Nullable RootInfo root) {
-		for (var v : map.values())
-			v.initRootInfo(root, this);
+		if (map.isEmpty())
+			return;
+		map.forEach((k, v) -> v.initRootInfo(root, this));
+	}
+
+	@SuppressWarnings("unchecked")
+	public void assign(CollSortedMap2<K, V> other) {
+		if (this == other)
+			return;
+		var src = other.getMap();
+		if (src.isEmpty()) {
+			if (size() != 0)
+				clear();
+			return;
+		}
+		var copied = new LinkedHashMap<K, V>(((src.size() + 2) / 3) * 4);
+		for (var e : src.entrySet()) {
+			var k = e.getKey();
+			var c = (V)e.getValue().copy();
+			valueFactory.checkValue(c);
+			if (c.isManaged())
+				throw new HasManagedException();
+			c.mapKey(k);
+			copied.put(k, c);
+		}
+		if (isManaged()) {
+			//noinspection DataFlowIssue
+			var mapLog = (LogSortedMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+					parent().objectId() + variableId(), this::createLogBean);
+			copied.forEach((k, v) -> v.initRootInfo(rootInfo(), this));
+			var cur = mapLog.getValue();
+			if (cur != null && !cur.isEmpty())
+				mapLog.clear();
+			mapLog.putAll(copied);
+		} else {
+			var comparator = map.comparator();
+			org.pcollections.PSortedMap<K, V> empty = comparator != null ? TreePMap.empty(comparator) : Empty.sortedMap();
+			map = empty.plusAll(copied);
+		}
 	}
 
 	@Override

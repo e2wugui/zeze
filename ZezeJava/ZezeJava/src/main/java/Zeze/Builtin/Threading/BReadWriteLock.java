@@ -133,6 +133,8 @@ public final class BReadWriteLock extends Zeze.Transaction.Bean implements BRead
     }
 
     public void assign(BReadWriteLock _o_) {
+        if (_o_ == this)
+            return;
         setLockName(_o_.getLockName());
         setOperateType(_o_.getOperateType());
         setTimeoutMs(_o_.getTimeoutMs());
@@ -410,6 +412,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BReadWriteLock.Data _o_) {
+        if (_o_ == this)
+            return;
         _LockName = _o_._LockName;
         _OperateType = _o_._OperateType;
         _TimeoutMs = _o_._TimeoutMs;

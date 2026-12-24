@@ -142,6 +142,8 @@ public final class BReportError extends Zeze.Transaction.Bean implements BReport
     }
 
     public void assign(BReportError _o_) {
+        if (_o_ == this)
+            return;
         setFrom(_o_.getFrom());
         setCode(_o_.getCode());
         setDesc(_o_.getDesc());
@@ -411,6 +413,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BReportError.Data _o_) {
+        if (_o_ == this)
+            return;
         _from = _o_._from;
         _code = _o_._code;
         _desc = _o_._desc;

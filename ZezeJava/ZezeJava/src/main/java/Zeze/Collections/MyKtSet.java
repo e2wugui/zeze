@@ -24,6 +24,12 @@ public final class MyKtSet<E> extends AbstractSet<E> implements PSet<E> {
 		return new MyKtSet<>(PersistentHashSet.empty());
 	}
 
+	static <E> MyKtSet<E> build(Consumer<Collection<E>> filler) {
+		var b = PersistentHashSet.<E>empty().builder();
+		filler.accept(b);
+		return new MyKtSet<>(b.build());
+	}
+
 	// ===== 读 =====
 
 	@Override
@@ -70,6 +76,10 @@ public final class MyKtSet<E> extends AbstractSet<E> implements PSet<E> {
 	public PSet<E> plusAll(Collection<? extends E> c) {
 		if (c.isEmpty())
 			return this;
+		if (kt.isEmpty() && c instanceof MyKtSet<?> other) {
+			//noinspection unchecked
+			return (MyKtSet<E>)other;
+		}
 		if (!Persistents.BULK) {
 			var n = kt;
 			for (var e : c)

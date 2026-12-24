@@ -101,6 +101,8 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
     }
 
     public void assign(BLinkedMapNodeValue _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         _Value.assign(_o_._Value);
         _unknown_ = _o_._unknown_;

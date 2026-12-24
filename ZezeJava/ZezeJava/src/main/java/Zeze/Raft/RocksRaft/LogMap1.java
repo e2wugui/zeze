@@ -3,6 +3,7 @@ package Zeze.Raft.RocksRaft;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -54,6 +55,14 @@ public class LogMap1<K, V> extends LogMap<K, V> {
 		modified.put(key, value);
 	}
 
+	public final void putAll(Map<? extends K, ? extends V> items) {
+		if (items.isEmpty())
+			return;
+		//noinspection DataFlowIssue
+		setValue(getValue().plusAll(items));
+		items.forEach(modified::put);
+	}
+
 	public final void remove(K key) {
 		//noinspection DataFlowIssue
 		setValue(getValue().minus(key));
@@ -62,8 +71,7 @@ public class LogMap1<K, V> extends LogMap<K, V> {
 
 	public final void clear() {
 		//noinspection DataFlowIssue
-		for (var key : getValue().keySet())
-			remove(key);
+		getValue().forEach((k, v) -> modified.put(k, null));
 		setValue(Zeze.Collections.Persistents.map());
 	}
 

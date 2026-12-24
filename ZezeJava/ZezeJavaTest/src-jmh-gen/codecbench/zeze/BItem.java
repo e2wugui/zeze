@@ -140,22 +140,17 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         setId(_o_._id);
         setTemplateId(_o_._templateId);
         setCount(_o_._count);
-        _attributes.clear();
-        for (var _e_ : _o_._attributes) {
-            var _v_ = new codecbench.zeze.BAttribute();
-            _v_.assign(_e_);
-            _attributes.add(_v_);
-        }
+        _attributes.assignData(_o_._attributes);
         _unknown_ = null;
     }
 
     public void assign(BItem _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         setTemplateId(_o_.getTemplateId());
         setCount(_o_.getCount());
-        _attributes.clear();
-        for (var _e_ : _o_._attributes)
-            _attributes.add(_e_.copy());
+        _attributes.assign(_o_._attributes);
         _unknown_ = _o_._unknown_;
     }
 
@@ -478,20 +473,16 @@ public static final class Data extends Zeze.Transaction.Data {
         _templateId = _o_.getTemplateId();
         _count = _o_.getCount();
         _attributes.clear();
-        for (var _e_ : _o_._attributes) {
-            var _v_ = new codecbench.zeze.BAttribute.Data();
-            _v_.assign(_e_);
-            _attributes.add(_v_);
-        }
+        _o_._attributes.toDataList(_attributes);
     }
 
     public void assign(BItem.Data _o_) {
+        if (_o_ == this)
+            return;
         _id = _o_._id;
         _templateId = _o_._templateId;
         _count = _o_._count;
-        _attributes.clear();
-        for (var _e_ : _o_._attributes)
-            _attributes.add(_e_.copy());
+        Zeze.Transaction.Data.copyList(_o_._attributes, _attributes);
     }
 
     @Override

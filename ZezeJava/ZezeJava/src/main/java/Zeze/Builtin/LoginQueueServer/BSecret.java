@@ -111,6 +111,8 @@ public final class BSecret extends Zeze.Transaction.Bean implements BSecretReadO
     }
 
     public void assign(BSecret _o_) {
+        if (_o_ == this)
+            return;
         setSecretKey(_o_.getSecretKey());
         setSecretIv(_o_.getSecretIv());
         _unknown_ = _o_._unknown_;
@@ -338,6 +340,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSecret.Data _o_) {
+        if (_o_ == this)
+            return;
         _SecretKey = _o_._SecretKey;
         _SecretIv = _o_._SecretIv;
     }

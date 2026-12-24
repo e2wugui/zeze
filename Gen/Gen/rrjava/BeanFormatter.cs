@@ -83,7 +83,7 @@ namespace Zeze.Gen.rrjava
 
             Property.Make(bean, sw, "    ");
             Construct.Make(bean, sw, "    ");
-            Assign.Make(bean, sw, "    ");
+            java.Assign.MakeRocks(bean, sw, "    ");
 
             // Copy
             sw.WriteLine("    public " + bean.Name + " copyIfManaged() {");

@@ -32,6 +32,10 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		return new Map2Meta<>((Class<K>)keyType, (Class<V>)valueType);
 	}
 
+	boolean hasValueValidator() {
+		return valueValidator != null;
+	}
+
 	void checkValue(V value) {
 		if (valueValidator != null)
 			valueValidator.accept(value);

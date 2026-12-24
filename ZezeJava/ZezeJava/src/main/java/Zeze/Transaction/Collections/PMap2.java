@@ -3,6 +3,7 @@ package Zeze.Transaction.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import Zeze.Serialize.ByteBuffer;
@@ -90,28 +91,26 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 			m = new LinkedHashMap<>(m); // 按输入顺序固定惰性视图的键值引用，供挂接、写入和增量记录共用。
 
 		// 整批通过校验后再写 mapKey 或挂接 Bean。已受管项由 initRootInfoWithRedo 拒绝并中止事务。
-		for (var e : m.entrySet()) {
-			if (e.getKey() == null)
+		m.forEach((k, value) -> {
+			if (k == null)
 				throw new IllegalArgumentException("null key");
-			var value = e.getValue();
 			if (value == null)
 				throw new IllegalArgumentException("null value");
 			meta.checkValue(value);
-		}
+		});
 		if (isManaged()) {
 			//noinspection unchecked
 			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			for (var e : m.entrySet()) {
-				K k = e.getKey();
-				V v = e.getValue();
+			m.forEach((k, v) -> {
 				v.initRootInfoWithRedo(rootInfo, this);
 				v.mapKey(k);
-			}
+			});
 			mapLog.putAll(m);
 		} else {
-			for (var e : m.entrySet())
-				if (!e.getValue().isManaged())
-					e.getValue().mapKey(e.getKey());
+			m.forEach((k, v) -> {
+				if (!v.isManaged())
+					v.mapKey(k);
+			});
 			map = map.plusAll(m);
 		}
 	}
@@ -166,21 +165,60 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 
 	@Override
 	protected void initChildrenRootInfo(Record.RootInfo root) {
-		for (var e : map.entrySet()) {
-			var value = e.getValue();
+		if (map.isEmpty())
+			return;
+		map.forEach((k, value) -> {
 			value.initRootInfo(root, this);
 			// 挂接前可能经过多个未受管容器，定位键以最终取得所有权的容器为准。
-			value.mapKey(e.getKey());
-		}
+			value.mapKey(k);
+		});
 	}
 
 	@Override
 	protected void initChildrenRootInfoWithRedo(Record.RootInfo root) {
-		for (var e : map.entrySet()) {
-			var value = e.getValue();
+		if (map.isEmpty())
+			return;
+		map.forEach((k, value) -> {
 			value.initRootInfoWithRedo(root, this);
-			value.mapKey(e.getKey());
+			value.mapKey(k);
+		});
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <K, V extends Bean> V copyEntryNoValidate(K k, V v) {
+		var value = (V)v.copy();
+		// mapKey 属瞬态容器定位信息，不由 Bean.copy 复制，须重新绑定。
+		value.mapKey(k);
+		return value;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <K, V extends Bean> org.pcollections.PMap<K, V> copyEntries(
+			org.pcollections.PMap<K, V> source, Map2Meta<K, V> targetMeta) {
+		if (!targetMeta.hasValueValidator())
+			return Persistents.mapMapValues(source, PMap2::copyEntryNoValidate);
+		return Persistents.mapMapValues(source, (k, v) -> {
+			var value = (V)v.copy();
+			targetMeta.checkValue(value);
+			value.mapKey(k);
+			return value;
+		});
+	}
+
+	private void assignCopied(org.pcollections.PMap<K, V> copied) {
+		if (copied.isEmpty()) {
+			clear();
+			return;
 		}
+		if (isManaged()) {
+			//noinspection unchecked
+			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			copied.forEach((k, v) -> v.initRootInfoWithRedo(rootInfo, this));
+			if (!mapLog.getValue().isEmpty())
+				mapLog.clear();
+			mapLog.putAll(copied);
+		} else
+			map = copied;
 	}
 
 	@Override
@@ -191,16 +229,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 	private PMap2<K, V> copy(Map2Meta<K, V> targetMeta) {
 		// 深拷贝值，避免副本继续引用原记录的受管 Bean。
 		var copy = new PMap2<>(targetMeta);
-		var newMap = Persistents.<K, V>map();
-		for (var e : getMap().entrySet()) {
-			//noinspection unchecked
-			var value = (V)e.getValue().copy();
-			targetMeta.checkValue(value);
-			// mapKey 属瞬态容器定位信息，不由 Bean.copy 复制，须重新绑定。
-			value.mapKey(e.getKey());
-			newMap = newMap.plus(e.getKey(), value);
-		}
-		copy.map = newMap;
+		copy.map = copyEntries(getMap(), targetMeta);
 		return copy;
 	}
 
@@ -209,9 +238,45 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		if (this == pmap)
 			return; // 避免自赋值先 clear 导致原内容丢失
 		// 使用目标映射校验和复制，成功后才清空。
-		var copy = pmap.copy(meta);
-		clear();
-		putAll(copy);
+		assignCopied(copyEntries(pmap.getMap(), meta));
+	}
+
+	/** 从 Data 映射单趟构造元素并整体替换，避免逐条 put 与 SimpleImmutableEntry 分配。 */
+	public <D extends Data> void assignData(Map<K, D> dataMap) {
+		if (dataMap.isEmpty()) {
+			clear();
+			return;
+		}
+		var copied = Persistents.mapMap(dataMap, (k, d) -> {
+			if (k == null)
+				throw new IllegalArgumentException("null key");
+			if (d == null)
+				throw new IllegalArgumentException("null value");
+			var v = createValue();
+			v.assign(d);
+			meta.checkValue(v);
+			v.mapKey(k);
+			return v;
+		});
+		assignCopied(copied);
+	}
+
+	/** 通过单趟 builder 构造元素映射并整体替换，供 IntHashMap/LongHashMap 等特化容器复用。 */
+	public void assignData(int sizeHint, Consumer<Map<K, V>> filler) {
+		if (sizeHint == 0) {
+			clear();
+			return;
+		}
+		var copied = Persistents.buildMap(sizeHint, filler);
+		copied.forEach((k, v) -> {
+			if (k == null)
+				throw new IllegalArgumentException("null key");
+			if (v == null)
+				throw new IllegalArgumentException("null value");
+			meta.checkValue(v);
+			v.mapKey(k);
+		});
+		assignCopied(copied);
 	}
 
 	@Override

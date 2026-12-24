@@ -511,25 +511,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     }
 
     public void assign(Order _o_) {
-        _Amounts.clear();
-        for (var _e_ : _o_._Amounts)
-            _Amounts.add(_e_.copy());
-        _Quantities.clear();
-        for (var _e_ : _o_._Quantities)
-            _Quantities.add(_e_.copy());
-        _Lines.clear();
-        for (var _e_ : _o_._Lines)
-            _Lines.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        _Amounts.assign(_o_._Amounts);
+        _Quantities.assign(_o_._Quantities);
+        _Lines.assign(_o_._Lines);
         _AmountGrid.assign(_o_._AmountGrid);
         _QuantityGrid.assign(_o_._QuantityGrid);
         _DirectAmount.assign(_o_._DirectAmount);
         _DirectQuantity.assign(_o_._DirectQuantity);
-        _QuantityMap.clear();
-        for (var _e_ : _o_._QuantityMap.entrySet())
-            _QuantityMap.put(_e_.getKey(), _e_.getValue().copy());
-        _AmountSorted.clear();
-        for (var _e_ : _o_._AmountSorted.entrySet())
-            _AmountSorted.put(_e_.getKey(), _e_.getValue().copy());
+        _QuantityMap.assign(_o_._QuantityMap);
+        _AmountSorted.assign(_o_._AmountSorted);
         _QuantityGridSource.assign(_o_._QuantityGridSource);
         _unknown_ = _o_._unknown_;
     }
@@ -538,19 +530,13 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     private Order(Order _o_) {
         _Amounts = new Zeze.Transaction.Collections.PList2<>(meta1_Amounts);
         _Amounts.variableId(1);
-        _Amounts.clear();
-        for (var _e_ : _o_._Amounts)
-            _Amounts.add(_e_.copy());
+        _Amounts.assign(_o_._Amounts);
         _Quantities = new Zeze.Transaction.Collections.PList2<>(meta1_Quantities);
         _Quantities.variableId(2);
-        _Quantities.clear();
-        for (var _e_ : _o_._Quantities)
-            _Quantities.add(_e_.copy());
+        _Quantities.assign(_o_._Quantities);
         _Lines = new Zeze.Transaction.Collections.PList2<>(meta1_Lines);
         _Lines.variableId(3);
-        _Lines.clear();
-        for (var _e_ : _o_._Lines)
-            _Lines.add(_e_.copy());
+        _Lines.assign(_o_._Lines);
         _AmountGrid = new Zeze.Transaction.GTable.GTable2<>(factory_AmountGrid);
         _AmountGrid.variableId(4);
         _AmountGrid.assign(_o_._AmountGrid);
@@ -561,14 +547,10 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         _DirectQuantity = _o_._DirectQuantity.copy();
         _QuantityMap = new Zeze.Transaction.Collections.PMap2<>(meta2_QuantityMap);
         _QuantityMap.variableId(8);
-        _QuantityMap.clear();
-        for (var _e_ : _o_._QuantityMap.entrySet())
-            _QuantityMap.put(_e_.getKey(), _e_.getValue().copy());
+        _QuantityMap.assign(_o_._QuantityMap);
         _AmountSorted = new Zeze.Transaction.Collections.PSortedMap2<>(meta2_AmountSorted);
         _AmountSorted.variableId(9);
-        _AmountSorted.clear();
-        for (var _e_ : _o_._AmountSorted.entrySet())
-            _AmountSorted.put(_e_.getKey(), _e_.getValue().copy());
+        _AmountSorted.assign(_o_._AmountSorted);
         _QuantityGridSource = new Zeze.Transaction.GTable.GTable2<>(factory_QuantityGridSource);
         _QuantityGridSource.variableId(10);
         _QuantityGridSource.assign(_o_._QuantityGridSource);

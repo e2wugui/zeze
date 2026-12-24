@@ -122,6 +122,8 @@ public final class BModule extends Zeze.Transaction.Bean implements BModuleReadO
     }
 
     public void assign(BModule _o_) {
+        if (_o_ == this)
+            return;
         setChoiceType(_o_.getChoiceType());
         setDynamic(_o_.isDynamic());
         _unknown_ = _o_._unknown_;
@@ -349,6 +351,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BModule.Data _o_) {
+        if (_o_ == this)
+            return;
         _ChoiceType = _o_._ChoiceType;
         _Dynamic = _o_._Dynamic;
     }

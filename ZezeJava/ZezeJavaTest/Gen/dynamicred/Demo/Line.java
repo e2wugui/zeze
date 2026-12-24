@@ -66,9 +66,9 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
     }
 
     public void assign(Line _o_) {
-        _Amounts.clear();
-        for (var _e_ : _o_._Amounts)
-            _Amounts.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        _Amounts.assign(_o_._Amounts);
         _unknown_ = _o_._unknown_;
     }
 

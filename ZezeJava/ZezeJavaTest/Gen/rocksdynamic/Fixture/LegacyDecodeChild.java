@@ -147,13 +147,14 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
     public void assign(LegacyDecodeChild.Data _o_) {
         setNumber(_o_._Number);
         setScratch(_o_._Scratch);
-        _Entries.clear();
-        _Entries.addAll(_o_._Entries);
+        _Entries.assignData(_o_._Entries);
         setKeyValue(_o_._KeyValue);
         _unknown_ = null;
     }
 
     public void assign(LegacyDecodeChild _o_) {
+        if (_o_ == this)
+            return;
         setNumber(_o_.getNumber());
         setScratch(_o_.getScratch());
         _Entries.assign(_o_._Entries);
@@ -497,11 +498,13 @@ public static final class Data extends Zeze.Transaction.Data {
         _Number = _o_.getNumber();
         _Scratch = _o_.getScratch();
         _Entries.clear();
-        _Entries.addAll(_o_._Entries);
+        Zeze.Collections.Persistents.copyTo(_o_._Entries.getList(), _Entries);
         _KeyValue = _o_.getKeyValue();
     }
 
     public void assign(LegacyDecodeChild.Data _o_) {
+        if (_o_ == this)
+            return;
         _Number = _o_._Number;
         _Scratch = _o_._Scratch;
         _Entries.clear();

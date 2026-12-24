@@ -65,9 +65,7 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
             return;
         setAcquireStatePending(other.getAcquireStatePending());
         setModify(other.getModify());
-        _Share.clear();
-        for (var e : other._Share)
-            _Share.add(e);
+        _Share.assign(other._Share);
     }
 
     public BCacheState copyIfManaged() {

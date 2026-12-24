@@ -83,6 +83,8 @@ public final class BTransactionMessageResult extends Zeze.Transaction.Bean imple
     }
 
     public void assign(BTransactionMessageResult _o_) {
+        if (_o_ == this)
+            return;
         setResult(_o_.isResult());
         setTimestamp(_o_.getTimestamp());
         _unknown_ = _o_._unknown_;

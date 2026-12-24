@@ -5,6 +5,8 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 
 import org.jspecify.annotations.Nullable;
 import org.pcollections.PMap;
@@ -63,6 +65,22 @@ public final class MyKtMap<K, V extends @Nullable Object> extends AbstractMap<K,
 		kt.forEach(action);
 	}
 
+	<R> MyKtMap<K, R> mapValues(BiFunction<? super K, ? super V, ? extends R> mapper) {
+		return new MyKtMap<>(kt.mapValues(mapper));
+	}
+
+	static <K, T, R> MyKtMap<K, R> fromMap(Map<K, T> src, BiFunction<? super K, ? super T, ? extends R> mapper) {
+		var b = PersistentHashMap.<K, R>empty().builder();
+		src.forEach((k, v) -> b.put(k, mapper.apply(k, v)));
+		return new MyKtMap<>(b.build());
+	}
+
+	static <K, V> MyKtMap<K, V> build(Consumer<Map<K, V>> filler) {
+		var b = PersistentHashMap.<K, V>empty().builder();
+		filler.accept(b);
+		return new MyKtMap<>(b.build());
+	}
+
 	// ===== 持久化写 =====
 
 	@Override
@@ -83,6 +101,10 @@ public final class MyKtMap<K, V extends @Nullable Object> extends AbstractMap<K,
 	public PMap<K, V> plusAll(Map<? extends K, ? extends V> m) {
 		if (m.isEmpty())
 			return this;
+		if (kt.isEmpty() && m instanceof MyKtMap<?, ?> other) {
+			//noinspection unchecked
+			return (MyKtMap<K, V>)other;
+		}
 		if (!Persistents.BULK) {
 			var n = kt;
 			for (var e : m.entrySet()) {
@@ -93,13 +115,13 @@ public final class MyKtMap<K, V extends @Nullable Object> extends AbstractMap<K,
 			return n == kt ? this : new MyKtMap<>(n);
 		}
 		var b = kt.builder();
-		boolean changed = false;
-		for (var e : m.entrySet()) {
-			int oldSize = b.size();
-			var old = b.put(e.getKey(), e.getValue());
-			changed |= old != e.getValue() || b.size() != oldSize; // 身份或映射存在性发生变化
-		}
-		return changed ? new MyKtMap<>(b.build()) : this;
+		if (m instanceof MyKtMap<?, ?> other) {
+			//noinspection unchecked
+			b.putAll((PersistentHashMap<? extends K, ? extends V>)other.kt);
+		} else
+			m.forEach(b::put);
+		var built = b.build();
+		return built == kt ? this : new MyKtMap<>(built);
 	}
 
 	@Override

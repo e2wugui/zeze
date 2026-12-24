@@ -32,6 +32,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 
 /**
  * 不可变 32 叉哈希前缀树（HAMT）：节点前端存键值对，尾端按位图逆序存子节点，32 位哈希冲突退化为平铺叶节点。
@@ -81,6 +82,12 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> {
 	public void forEach(BiConsumer<? super K, ? super V> action) {
 		Objects.requireNonNull(action);
 		root.forEach(action);
+	}
+
+	public <R> PersistentHashMap<K, R> mapValues(BiFunction<? super K, ? super V, ? extends R> mapper) {
+		if (size == 0)
+			return empty();
+		return new PersistentHashMap<>(root.mapValues(mapper), size);
 	}
 
 	public Builder<K, V> builder() {
@@ -271,8 +278,7 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> {
 				}
 				return;
 			}
-			for (var e : map.entrySet())
-				put(e.getKey(), e.getValue());
+			map.forEach(this::put);
 		}
 
 		@Override
@@ -399,6 +405,22 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> {
 				action.accept((K)buffer[i], (V)buffer[i + 1]);
 			for (int i = dataSize; i < buffer.length; i++)
 				child(i).forEach(action);
+		}
+
+		@SuppressWarnings("unchecked")
+		private <K, V, R> Node mapValues(BiFunction<? super K, ? super V, ? extends R> mapper) {
+			int len = buffer.length;
+			var newBuffer = new Object[len];
+			// 冲突叶无位图，整个缓冲区均为键值对。
+			int dataSize = nodeMap == 0 ? len : Integer.bitCount(dataMap) * 2;
+			for (int i = 0; i < dataSize; i += 2) {
+				var k = (K)buffer[i];
+				newBuffer[i] = k;
+				newBuffer[i + 1] = mapper.apply(k, (V)buffer[i + 1]);
+			}
+			for (int i = dataSize; i < len; i++)
+				newBuffer[i] = child(i).mapValues(mapper);
+			return new Node(dataMap, nodeMap, newBuffer, null);
 		}
 
 		private Node editable(Object owner) {

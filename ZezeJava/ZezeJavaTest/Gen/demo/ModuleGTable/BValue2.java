@@ -35,6 +35,8 @@ public final class BValue2 extends Zeze.Transaction.Bean implements BValue2ReadO
     }
 
     public void assign(BValue2 _o_) {
+        if (_o_ == this)
+            return;
         _gTable.assign(_o_._gTable);
         _unknown_ = _o_._unknown_;
     }

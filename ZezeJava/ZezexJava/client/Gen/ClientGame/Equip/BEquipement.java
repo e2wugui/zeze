@@ -59,6 +59,8 @@ public final class BEquipement extends Zeze.Transaction.Bean implements BEquipem
     }
 
     public void assign(BEquipement _o_) {
+        if (_o_ == this)
+            return;
         setBagPos(_o_.getBagPos());
         _unknown_ = _o_._unknown_;
     }

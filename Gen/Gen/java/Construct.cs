@@ -99,7 +99,7 @@ namespace Zeze.Gen.java
                     // 集合及只读视图仍按原方式初始化，赋值沿用事务可见的 getter 和原深拷贝规则。
                     if (!type.IsImmutable)
                         type.Accept(new Construct(sw, v, inner, bean.Name, name));
-                    type.Accept(new Assign(v, sw, inner, false));
+                    type.Accept(new Assign(v, sw, inner, Assign.Mode.BeanFromBean));
                 }
             }
             if (withUnknown)

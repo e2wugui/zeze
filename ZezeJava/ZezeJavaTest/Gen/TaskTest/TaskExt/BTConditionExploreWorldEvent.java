@@ -58,6 +58,8 @@ public final class BTConditionExploreWorldEvent extends Zeze.Transaction.Bean im
     }
 
     public void assign(BTConditionExploreWorldEvent _o_) {
+        if (_o_ == this)
+            return;
         setExploreRate(_o_.getExploreRate());
         _unknown_ = _o_._unknown_;
     }

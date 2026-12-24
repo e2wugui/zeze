@@ -82,6 +82,8 @@ public final class BGetDataWithVersion extends Zeze.Transaction.Bean implements 
     }
 
     public void assign(BGetDataWithVersion _o_) {
+        if (_o_ == this)
+            return;
         setKey(_o_.getKey());
         _unknown_ = _o_._unknown_;
     }
@@ -271,6 +273,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BGetDataWithVersion.Data _o_) {
+        if (_o_ == this)
+            return;
         _Key = _o_._Key;
     }
 

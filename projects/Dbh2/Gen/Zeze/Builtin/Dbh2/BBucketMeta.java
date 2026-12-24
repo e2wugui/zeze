@@ -217,12 +217,13 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         setKeyFirst(_o_._KeyFirst);
         setKeyLast(_o_._KeyLast);
         setRaftConfig(_o_._RaftConfig);
-        _Host2Raft.clear();
-        _Host2Raft.putAll(_o_._Host2Raft);
+        _Host2Raft.assignData(_o_._Host2Raft);
         _unknown_ = null;
     }
 
     public void assign(BBucketMeta _o_) {
+        if (_o_ == this)
+            return;
         setDatabaseName(_o_.getDatabaseName());
         setTableName(_o_.getTableName());
         setKeyFirst(_o_.getKeyFirst());
@@ -641,10 +642,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _KeyLast = _o_.getKeyLast();
         _RaftConfig = _o_.getRaftConfig();
         _Host2Raft.clear();
-        _Host2Raft.putAll(_o_._Host2Raft);
+        _o_._Host2Raft.forEach(_Host2Raft::put);
     }
 
     public void assign(BBucketMeta.Data _o_) {
+        if (_o_ == this)
+            return;
         _DatabaseName = _o_._DatabaseName;
         _TableName = _o_._TableName;
         _KeyFirst = _o_._KeyFirst;

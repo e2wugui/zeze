@@ -156,6 +156,8 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
     }
 
     public void assign(BLinkBroken _o_) {
+        if (_o_ == this)
+            return;
         setAccount(_o_.getAccount());
         setLinkSid(_o_.getLinkSid());
         setReason(_o_.getReason());
@@ -481,6 +483,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BLinkBroken.Data _o_) {
+        if (_o_ == this)
+            return;
         _account = _o_._account;
         _linkSid = _o_._linkSid;
         _reason = _o_._reason;

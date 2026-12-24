@@ -154,6 +154,8 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
     }
 
     public void assign(BServerLoad _o_) {
+        if (_o_ == this)
+            return;
         setServerId(_o_.getServerId());
         setServiceIp(_o_.getServiceIp());
         setServicePort(_o_.getServicePort());
@@ -479,6 +481,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BServerLoad.Data _o_) {
+        if (_o_ == this)
+            return;
         _ServerId = _o_._ServerId;
         _ServiceIp = _o_._ServiceIp;
         _ServicePort = _o_._ServicePort;

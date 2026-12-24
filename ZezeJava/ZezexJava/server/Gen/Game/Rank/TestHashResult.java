@@ -337,6 +337,8 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
     }
 
     public void assign(TestHashResult _o_) {
+        if (_o_ == this)
+            return;
         setHash(_o_.getHash());
         setOut(_o_.getOut());
         setServerId(_o_.getServerId());

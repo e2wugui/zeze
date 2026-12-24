@@ -138,6 +138,8 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
     }
 
     public void assign(BMove _o_) {
+        if (_o_ == this)
+            return;
         setBagName(_o_.getBagName());
         setPositionFrom(_o_.getPositionFrom());
         setPositionTo(_o_.getPositionTo());

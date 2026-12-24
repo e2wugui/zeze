@@ -108,10 +108,10 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
     }
 
     public void assign(BQueueNode _o_) {
+        if (_o_ == this)
+            return;
         setNextNodeId(_o_.getNextNodeId());
-        _Values.clear();
-        for (var _e_ : _o_._Values)
-            _Values.add(_e_.copy());
+        _Values.assign(_o_._Values);
         setNextNodeKey(_o_.getNextNodeKey());
         _unknown_ = _o_._unknown_;
     }
@@ -121,9 +121,7 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
         setNextNodeId(_o_.getNextNodeId());
         _Values = new Zeze.Transaction.Collections.PList2<>(meta1_Values);
         _Values.variableId(2);
-        _Values.clear();
-        for (var _e_ : _o_._Values)
-            _Values.add(_e_.copy());
+        _Values.assign(_o_._Values);
         setNextNodeKey(_o_.getNextNodeKey());
         _unknown_ = _o_._unknown_;
     }

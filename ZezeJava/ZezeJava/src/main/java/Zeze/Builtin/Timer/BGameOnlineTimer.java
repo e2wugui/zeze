@@ -187,6 +187,8 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
     }
 
     public void assign(BGameOnlineTimer _o_) {
+        if (_o_ == this)
+            return;
         setRoleId(_o_.getRoleId());
         _TimerObj.assign(_o_._TimerObj);
         setLoginVersion(_o_.getLoginVersion());

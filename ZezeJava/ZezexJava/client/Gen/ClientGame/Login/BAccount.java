@@ -76,6 +76,8 @@ public final class BAccount extends Zeze.Transaction.Bean implements BAccountRea
     }
 
     public void assign(BAccount _o_) {
+        if (_o_ == this)
+            return;
         _Roles.assign(_o_._Roles);
         setLastLoginRoleId(_o_.getLastLoginRoleId());
         _unknown_ = _o_._unknown_;

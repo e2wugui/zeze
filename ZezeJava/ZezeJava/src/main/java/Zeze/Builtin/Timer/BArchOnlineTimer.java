@@ -222,6 +222,8 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
     }
 
     public void assign(BArchOnlineTimer _o_) {
+        if (_o_ == this)
+            return;
         setAccount(_o_.getAccount());
         setClientId(_o_.getClientId());
         _TimerObj.assign(_o_._TimerObj);

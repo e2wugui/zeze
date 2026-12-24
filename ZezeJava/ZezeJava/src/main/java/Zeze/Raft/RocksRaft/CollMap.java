@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import Zeze.Serialize.ByteBuffer;
 
 /**
@@ -72,6 +73,10 @@ public abstract class CollMap<K, V> extends Collection implements Iterable<Map.E
 	@Override
 	public Iterator<Map.Entry<K, V>> iterator() {
 		return getMap().entrySet().iterator();
+	}
+
+	public void forEach(BiConsumer<? super K, ? super V> action) {
+		getMap().forEach(action);
 	}
 
 	@Override

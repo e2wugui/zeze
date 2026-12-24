@@ -35,9 +35,9 @@ public final class BJobs extends Zeze.Transaction.Bean implements BJobsReadOnly 
     }
 
     public void assign(BJobs _o_) {
-        _Jobs.clear();
-        for (var _e_ : _o_._Jobs.entrySet())
-            _Jobs.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Jobs.assign(_o_._Jobs);
         _unknown_ = _o_._unknown_;
     }
 

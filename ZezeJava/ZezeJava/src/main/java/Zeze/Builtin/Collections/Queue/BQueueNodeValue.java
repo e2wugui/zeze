@@ -96,6 +96,8 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
     }
 
     public void assign(BQueueNodeValue _o_) {
+        if (_o_ == this)
+            return;
         setTimestamp(_o_.getTimestamp());
         _Value.assign(_o_._Value);
         _unknown_ = _o_._unknown_;

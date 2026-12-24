@@ -133,6 +133,8 @@ public final class BSemaphore extends Zeze.Transaction.Bean implements BSemaphor
     }
 
     public void assign(BSemaphore _o_) {
+        if (_o_ == this)
+            return;
         setLockName(_o_.getLockName());
         setPermits(_o_.getPermits());
         setTimeoutMs(_o_.getTimeoutMs());
@@ -410,6 +412,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSemaphore.Data _o_) {
+        if (_o_ == this)
+            return;
         _LockName = _o_._LockName;
         _Permits = _o_._Permits;
         _TimeoutMs = _o_._TimeoutMs;

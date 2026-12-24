@@ -107,10 +107,10 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
     }
 
     public void assign(BLocal _o_) {
+        if (_o_ == this)
+            return;
         setLoginVersion(_o_.getLoginVersion());
-        _Datas.clear();
-        for (var _e_ : _o_._Datas.entrySet())
-            _Datas.put(_e_.getKey(), _e_.getValue().copy());
+        _Datas.assign(_o_._Datas);
         setLink(_o_.getLink());
         _unknown_ = _o_._unknown_;
     }
@@ -120,9 +120,7 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
         setLoginVersion(_o_.getLoginVersion());
         _Datas = new Zeze.Transaction.Collections.PMap2<>(meta2_Datas);
         _Datas.variableId(2);
-        _Datas.clear();
-        for (var _e_ : _o_._Datas.entrySet())
-            _Datas.put(_e_.getKey(), _e_.getValue().copy());
+        _Datas.assign(_o_._Datas);
         setLink(_o_.getLink());
         _unknown_ = _o_._unknown_;
     }

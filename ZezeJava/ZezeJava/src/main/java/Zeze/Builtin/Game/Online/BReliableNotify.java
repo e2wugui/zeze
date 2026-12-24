@@ -76,6 +76,8 @@ public final class BReliableNotify extends Zeze.Transaction.Bean implements BRel
     }
 
     public void assign(BReliableNotify _o_) {
+        if (_o_ == this)
+            return;
         _Notifies.assign(_o_._Notifies);
         setReliableNotifyIndex(_o_.getReliableNotifyIndex());
         _unknown_ = _o_._unknown_;

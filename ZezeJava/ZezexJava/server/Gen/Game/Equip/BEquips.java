@@ -35,9 +35,9 @@ public final class BEquips extends Zeze.Transaction.Bean implements BEquipsReadO
     }
 
     public void assign(BEquips _o_) {
-        _Items.clear();
-        for (var _e_ : _o_._Items.entrySet())
-            _Items.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Items.assign(_o_._Items);
         _unknown_ = _o_._unknown_;
     }
 

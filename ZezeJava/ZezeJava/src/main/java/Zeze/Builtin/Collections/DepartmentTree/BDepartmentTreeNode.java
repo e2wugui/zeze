@@ -188,12 +188,12 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
     }
 
     public void assign(BDepartmentTreeNode _o_) {
+        if (_o_ == this)
+            return;
         setParentDepartment(_o_.getParentDepartment());
         _Children.assign(_o_._Children);
         setName(_o_.getName());
-        _Managers.clear();
-        for (var _e_ : _o_._Managers.entrySet())
-            _Managers.put(_e_.getKey(), _e_.getValue().copy());
+        _Managers.assign(_o_._Managers);
         _Data.assign(_o_._Data);
         _unknown_ = _o_._unknown_;
     }
@@ -207,9 +207,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         setName(_o_.getName());
         _Managers = new Zeze.Transaction.Collections.PMap2<>(meta2_Managers);
         _Managers.variableId(4);
-        _Managers.clear();
-        for (var _e_ : _o_._Managers.entrySet())
-            _Managers.put(_e_.getKey(), _e_.getValue().copy());
+        _Managers.assign(_o_._Managers);
         _Data = _o_._Data.copy();
         _unknown_ = _o_._unknown_;
     }

@@ -75,6 +75,8 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
     }
 
     public void assign(BLoad _o_) {
+        if (_o_ == this)
+            return;
         setLoad(_o_.getLoad());
         _unknown_ = _o_._unknown_;
     }
@@ -254,6 +256,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BLoad.Data _o_) {
+        if (_o_ == this)
+            return;
         _Load = _o_._Load;
     }
 

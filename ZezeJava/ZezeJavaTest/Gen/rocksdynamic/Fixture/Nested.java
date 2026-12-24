@@ -72,9 +72,7 @@ public final class Nested extends Zeze.Raft.RocksRaft.Bean {
         if (other == this)
             return;
         _Payload.assign(other.getPayload());
-        _SortedNumbers.clear();
-        for (var e : other._SortedNumbers.entrySet())
-            _SortedNumbers.put(e.getKey(), e.getValue());
+        _SortedNumbers.assign(other._SortedNumbers);
         setScratchNumber(other.getScratchNumber());
     }
 

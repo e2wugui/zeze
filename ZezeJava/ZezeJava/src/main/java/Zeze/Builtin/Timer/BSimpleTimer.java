@@ -314,6 +314,8 @@ public final class BSimpleTimer extends Zeze.Transaction.Bean implements BSimple
     }
 
     public void assign(BSimpleTimer _o_) {
+        if (_o_ == this)
+            return;
         setDelay(_o_.getDelay());
         setPeriod(_o_.getPeriod());
         setRemainTimes(_o_.getRemainTimes());

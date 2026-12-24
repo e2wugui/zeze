@@ -150,6 +150,27 @@ public class CollList1<V> extends CollList<V> {
 	protected void initChildrenRootInfo(Record.@Nullable RootInfo root) {
 	}
 
+	public void assign(CollList1<V> other) {
+		if (this == other)
+			return;
+		var items = other.getList();
+		if (items.isEmpty()) {
+			if (!isEmpty())
+				clear();
+			return;
+		}
+		if (isManaged()) {
+			//noinspection unchecked,DataFlowIssue
+			var listLog = (LogList1<V>)Transaction.getCurrent().logGetOrAdd(
+					parent().objectId() + variableId(), this::createLogBean);
+			var cur = listLog.getValue();
+			if (cur != null && !cur.isEmpty())
+				listLog.clear();
+			listLog.addAll(items);
+		} else
+			list = items;
+	}
+
 	@Override
 	public CollList1<V> copy() {
 		var copy = new CollList1<>(logTypeId, valueCodecFuncs);

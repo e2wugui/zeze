@@ -58,6 +58,8 @@ public final class Quantity extends Zeze.Transaction.Bean implements QuantityRea
     }
 
     public void assign(Quantity _o_) {
+        if (_o_ == this)
+            return;
         setQuantity(_o_.getQuantity());
         _unknown_ = _o_._unknown_;
     }

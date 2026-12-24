@@ -139,6 +139,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     }
 
     public void assign(BItem _o_) {
+        if (_o_ == this)
+            return;
         _Subclass.assign(_o_._Subclass);
         _unknown_ = _o_._unknown_;
     }
@@ -408,6 +410,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BItem.Data _o_) {
+        if (_o_ == this)
+            return;
         _Subclass.assign(_o_._Subclass);
     }
 

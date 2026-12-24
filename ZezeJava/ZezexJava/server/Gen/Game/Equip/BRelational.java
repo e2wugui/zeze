@@ -58,6 +58,8 @@ public final class BRelational extends Zeze.Transaction.Bean implements BRelatio
     }
 
     public void assign(BRelational _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         _unknown_ = _o_._unknown_;
     }

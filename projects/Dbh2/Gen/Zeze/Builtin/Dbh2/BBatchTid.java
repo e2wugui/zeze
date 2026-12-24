@@ -75,6 +75,8 @@ public final class BBatchTid extends Zeze.Transaction.Bean implements BBatchTidR
     }
 
     public void assign(BBatchTid _o_) {
+        if (_o_ == this)
+            return;
         setTid(_o_.getTid());
         _unknown_ = _o_._unknown_;
     }
@@ -261,6 +263,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BBatchTid.Data _o_) {
+        if (_o_ == this)
+            return;
         _Tid = _o_._Tid;
     }
 

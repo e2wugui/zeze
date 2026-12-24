@@ -82,6 +82,8 @@ public final class BModuleRedirectResult extends Zeze.Transaction.Data {
     }
 
     public void assign(BModuleRedirectResult _o_) {
+        if (_o_ == this)
+            return;
         _ModuleId = _o_._ModuleId;
         _ServerId = _o_._ServerId;
         _Params = _o_._Params;

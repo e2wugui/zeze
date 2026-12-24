@@ -3,6 +3,7 @@ package Zeze.Raft.RocksRaft;
 import java.util.Objects;
 
 import java.util.Iterator;
+import java.util.function.Consumer;
 import Zeze.Serialize.ByteBuffer;
 
 /**
@@ -44,6 +45,11 @@ public abstract class CollSet<V> extends Collection implements Iterable<V> {
 	@Override
 	public Iterator<V> iterator() {
 		return getSet().iterator();
+	}
+
+	@Override
+	public void forEach(Consumer<? super V> action) {
+		getSet().forEach(action);
 	}
 
 	@Override

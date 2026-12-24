@@ -123,6 +123,27 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 	protected void initChildrenRootInfo(Record.@Nullable RootInfo root) {
 	}
 
+	public void assign(CollMap1<K, V> other) {
+		if (this == other)
+			return;
+		var items = other.getMap();
+		if (items.isEmpty()) {
+			if (size() != 0)
+				clear();
+			return;
+		}
+		if (isManaged()) {
+			//noinspection unchecked,DataFlowIssue
+			var mapLog = (LogMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+					parent().objectId() + variableId(), this::createLogBean);
+			var cur = mapLog.getValue();
+			if (cur != null && !cur.isEmpty())
+				mapLog.clear();
+			mapLog.putAll(items);
+		} else
+			map = items;
+	}
+
 	@Override
 	public CollMap1<K, V> copy() {
 		var copy = new CollMap1<>(logTypeId, keyCodecFuncs, valueCodecFuncs);

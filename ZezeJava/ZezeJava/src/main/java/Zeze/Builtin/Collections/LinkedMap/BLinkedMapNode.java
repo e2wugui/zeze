@@ -101,11 +101,11 @@ public final class BLinkedMapNode extends Zeze.Transaction.Bean implements BLink
     }
 
     public void assign(BLinkedMapNode _o_) {
+        if (_o_ == this)
+            return;
         setPrevNodeId(_o_.getPrevNodeId());
         setNextNodeId(_o_.getNextNodeId());
-        _Values.clear();
-        for (var _e_ : _o_._Values)
-            _Values.add(_e_.copy());
+        _Values.assign(_o_._Values);
         _unknown_ = _o_._unknown_;
     }
 

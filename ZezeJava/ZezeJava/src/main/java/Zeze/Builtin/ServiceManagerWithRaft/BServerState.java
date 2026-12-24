@@ -89,12 +89,8 @@ public final class BServerState extends Zeze.Raft.RocksRaft.Bean {
         if (other == this)
             return;
         setServiceName(other.getServiceName());
-        _ServiceInfosVersion.clear();
-        for (var e : other._ServiceInfosVersion.entrySet())
-            _ServiceInfosVersion.put(e.getKey(), e.getValue().copy());
-        _Simple.clear();
-        for (var e : other._Simple.entrySet())
-            _Simple.put(e.getKey(), e.getValue().copy());
+        _ServiceInfosVersion.assign(other._ServiceInfosVersion);
+        _Simple.assign(other._Simple);
         setSerialId(other.getSerialId());
     }
 

@@ -35,9 +35,9 @@ public final class BRankList extends Zeze.Transaction.Bean implements BRankListR
     }
 
     public void assign(BRankList _o_) {
-        _RankList.clear();
-        for (var _e_ : _o_._RankList)
-            _RankList.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        _RankList.assign(_o_._RankList);
         _unknown_ = _o_._unknown_;
     }
 

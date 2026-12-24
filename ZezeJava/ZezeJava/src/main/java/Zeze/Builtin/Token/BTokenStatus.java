@@ -158,6 +158,8 @@ public final class BTokenStatus extends Zeze.Transaction.Bean implements BTokenS
     }
 
     public void assign(BTokenStatus _o_) {
+        if (_o_ == this)
+            return;
         setNewCount(_o_.getNewCount());
         setCurCount(_o_.getCurCount());
         setConnectCount(_o_.getConnectCount());
@@ -451,6 +453,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BTokenStatus.Data _o_) {
+        if (_o_ == this)
+            return;
         _newCount = _o_._newCount;
         _curCount = _o_._curCount;
         _connectCount = _o_._connectCount;

@@ -100,6 +100,8 @@ public final class BSessionValue extends Zeze.Transaction.Bean implements BSessi
     }
 
     public void assign(BSessionValue _o_) {
+        if (_o_ == this)
+            return;
         setCreateTime(_o_.getCreateTime());
         setExpireTime(_o_.getExpireTime());
         _Properties.assign(_o_._Properties);

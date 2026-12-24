@@ -96,6 +96,8 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
     }
 
     public void assign(BRankValue _o_) {
+        if (_o_ == this)
+            return;
         setRoleId(_o_.getRoleId());
         _Dynamic.assign(_o_._Dynamic);
         _unknown_ = _o_._unknown_;

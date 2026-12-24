@@ -132,6 +132,8 @@ public final class BProviderInfo extends Zeze.Transaction.Bean implements BProvi
     }
 
     public void assign(BProviderInfo _o_) {
+        if (_o_ == this)
+            return;
         setIp(_o_.getIp());
         setPort(_o_.getPort());
         setServerId(_o_.getServerId());
@@ -391,6 +393,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BProviderInfo.Data _o_) {
+        if (_o_ == this)
+            return;
         _Ip = _o_._Ip;
         _Port = _o_._Port;
         _ServerId = _o_._ServerId;

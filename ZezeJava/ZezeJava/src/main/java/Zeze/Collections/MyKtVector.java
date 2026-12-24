@@ -3,9 +3,11 @@ package Zeze.Collections;
 import java.util.AbstractList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.List;
 import java.util.RandomAccess;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import org.pcollections.PVector;
 
@@ -60,6 +62,20 @@ public final class MyKtVector<E> extends AbstractList<E> implements PVector<E>, 
 		kt.forEach(ctx, action);
 	}
 
+	<R> MyKtVector<R> map(Function<? super E, ? extends R> mapper) {
+		return new MyKtVector<>(kt.map(mapper));
+	}
+
+	static <T, R> MyKtVector<R> fromList(List<T> src, Function<? super T, ? extends R> mapper) {
+		return new MyKtVector<>(PersistentList.fromList(src, mapper));
+	}
+
+	static <E> MyKtVector<E> build(Consumer<Collection<E>> filler) {
+		var b = PersistentList.<E>empty().builder();
+		filler.accept(b);
+		return new MyKtVector<>(b.build());
+	}
+
 	@SuppressWarnings("unchecked")
 	void encodeElements(ByteBuffer bb) {
 		PersistentList.encodeElements((PersistentList<? extends Encodable>)kt, bb);
@@ -97,6 +113,17 @@ public final class MyKtVector<E> extends AbstractList<E> implements PVector<E>, 
 	public PVector<E> plusAll(Collection<? extends E> c) {
 		if (c.isEmpty())
 			return this;
+		if (c instanceof MyKtVector<? extends E> other) {
+			if (kt.isEmpty()) {
+				//noinspection unchecked
+				return (MyKtVector<E>)other;
+			}
+			if (Persistents.BULK) {
+				var b = kt.builder();
+				b.addAll(other.kt);
+				return new MyKtVector<>(b.build());
+			}
+		}
 		if (!Persistents.BULK) {
 			var n = kt;
 			for (var e : c)

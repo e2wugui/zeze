@@ -132,6 +132,8 @@ public final class BRegister extends Zeze.Transaction.Bean implements BRegisterR
     }
 
     public void assign(BRegister _o_) {
+        if (_o_ == this)
+            return;
         setDbh2RaftAcceptorName(_o_.getDbh2RaftAcceptorName());
         setPort(_o_.getPort());
         setBucketCount(_o_.getBucketCount());
@@ -391,6 +393,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BRegister.Data _o_) {
+        if (_o_ == this)
+            return;
         _Dbh2RaftAcceptorName = _o_._Dbh2RaftAcceptorName;
         _Port = _o_._Port;
         _BucketCount = _o_._BucketCount;

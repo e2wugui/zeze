@@ -163,6 +163,8 @@ public final class BGetTokenRes extends Zeze.Transaction.Bean implements BGetTok
     }
 
     public void assign(BGetTokenRes _o_) {
+        if (_o_ == this)
+            return;
         setContext(_o_.getContext());
         setCount(_o_.getCount());
         setTime(_o_.getTime());
@@ -462,6 +464,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BGetTokenRes.Data _o_) {
+        if (_o_ == this)
+            return;
         _context = _o_._context;
         _count = _o_._count;
         _time = _o_._time;

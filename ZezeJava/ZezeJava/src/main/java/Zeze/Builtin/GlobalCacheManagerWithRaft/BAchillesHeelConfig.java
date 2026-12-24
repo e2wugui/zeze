@@ -108,6 +108,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
     }
 
     public void assign(BAchillesHeelConfig _o_) {
+        if (_o_ == this)
+            return;
         setMaxNetPing(_o_.getMaxNetPing());
         setServerProcessTime(_o_.getServerProcessTime());
         setServerReleaseTimeout(_o_.getServerReleaseTimeout());

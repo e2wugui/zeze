@@ -145,6 +145,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     }
 
     public void assign(BValue _o_) {
+        if (_o_ == this)
+            return;
         _gTable.assign(_o_._gTable);
         _gTable2.assign(_o_._gTable2);
         _gTable3.assign(_o_._gTable3);

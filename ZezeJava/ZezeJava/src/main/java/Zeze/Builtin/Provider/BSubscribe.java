@@ -47,19 +47,14 @@ public final class BSubscribe extends Zeze.Transaction.Bean implements BSubscrib
     }
 
     public void assign(BSubscribe.Data _o_) {
-        _modules.clear();
-        for (var _e_ : _o_._modules.entrySet()) {
-            var _v_ = new Zeze.Builtin.Provider.BModule();
-            _v_.assign(_e_.getValue());
-            _modules.put(_e_.getKey(), _v_);
-        }
+        _modules.assignData(_o_._modules);
         _unknown_ = null;
     }
 
     public void assign(BSubscribe _o_) {
-        _modules.clear();
-        for (var _e_ : _o_._modules.entrySet())
-            _modules.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _modules.assign(_o_._modules);
         _unknown_ = _o_._unknown_;
     }
 
@@ -291,17 +286,13 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BSubscribe _o_) {
         _modules.clear();
-        for (var _e_ : _o_._modules.entrySet()) {
-            var _v_ = new Zeze.Builtin.Provider.BModule.Data();
-            _v_.assign(_e_.getValue());
-            _modules.put(_e_.getKey(), _v_);
-        }
+        _o_._modules.toDataMap(_modules);
     }
 
     public void assign(BSubscribe.Data _o_) {
-        _modules.clear();
-        for (var _e_ : _o_._modules.entrySet())
-            _modules.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        Zeze.Transaction.Data.copyMap(_o_._modules, _modules);
     }
 
     @Override

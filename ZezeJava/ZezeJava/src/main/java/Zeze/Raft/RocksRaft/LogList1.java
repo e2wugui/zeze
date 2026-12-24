@@ -6,6 +6,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
+import java.util.RandomAccess;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
@@ -69,13 +71,20 @@ public class LogList1<V> extends LogList<V> {
 
 	public boolean addAll(Collection<? extends V> items) {
 		//noinspection DataFlowIssue
-		int addIndex = getValue().size();
-		var list = getValue().plusAll(items);
-		if (list == getValue())
+		var cur = getValue();
+		//noinspection DataFlowIssue
+		int addIndex = cur.size();
+		var list = cur.plusAll(items);
+		if (list == cur)
 			return false;
 		setValue(list);
-		for (var item : items) {
-			opLogs.add(new OpLog<>(OpLog.OP_ADD, addIndex++, item));
+		opLogs.ensureCapacity(opLogs.size() + items.size());
+		if (items instanceof List<? extends V> src && src instanceof RandomAccess) {
+			for (int i = 0, n = src.size(); i < n; i++)
+				opLogs.add(new OpLog<>(OpLog.OP_ADD, addIndex++, src.get(i)));
+		} else {
+			for (var item : items)
+				opLogs.add(new OpLog<>(OpLog.OP_ADD, addIndex++, item));
 		}
 		return true;
 	}

@@ -45,10 +45,7 @@ public class TrackedMapTxnLog<K, V> extends MapTxnLog<K, V> {
 		var newMap = getValue();
 		if (newMap != old) {
 			// 仅记录值实际变化的键，避免无变更项触发监听；判定语义由各子类覆写。
-			for (var e : m.entrySet()) {
-				K k = e.getKey();
-				noteReplacement(k, e.getValue(), old.get(k));
-			}
+			m.forEach((k, v) -> noteReplacement(k, v, old.get(k)));
 		}
 	}
 
@@ -73,8 +70,7 @@ public class TrackedMapTxnLog<K, V> extends MapTxnLog<K, V> {
 	}
 
 	public void clear() {
-		for (var ks : getValue().keySet())
-			modifiedForWrite().put(ks, null);
+		getValue().forEach((k, v) -> modifiedForWrite().put(k, null));
 		super.clear();
 	}
 

@@ -47,19 +47,14 @@ public final class BRefused extends Zeze.Transaction.Bean implements BRefusedRea
     }
 
     public void assign(BRefused.Data _o_) {
-        _Refused.clear();
-        for (var _e_ : _o_._Refused.entrySet()) {
-            var _v_ = new Zeze.Builtin.Dbh2.BBatch();
-            _v_.assign(_e_.getValue());
-            _Refused.put(_e_.getKey(), _v_);
-        }
+        _Refused.assignData(_o_._Refused);
         _unknown_ = null;
     }
 
     public void assign(BRefused _o_) {
-        _Refused.clear();
-        for (var _e_ : _o_._Refused.entrySet())
-            _Refused.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Refused.assign(_o_._Refused);
         _unknown_ = _o_._unknown_;
     }
 
@@ -291,17 +286,13 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BRefused _o_) {
         _Refused.clear();
-        for (var _e_ : _o_._Refused.entrySet()) {
-            var _v_ = new Zeze.Builtin.Dbh2.BBatch.Data();
-            _v_.assign(_e_.getValue());
-            _Refused.put(_e_.getKey(), _v_);
-        }
+        _o_._Refused.toDataMap(_Refused);
     }
 
     public void assign(BRefused.Data _o_) {
-        _Refused.clear();
-        for (var _e_ : _o_._Refused.entrySet())
-            _Refused.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        Zeze.Transaction.Data.copyMap(_o_._Refused, _Refused);
     }
 
     @Override

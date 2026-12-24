@@ -158,6 +158,8 @@ public final class BBroadcast extends Zeze.Transaction.Bean implements BBroadcas
     }
 
     public void assign(BBroadcast _o_) {
+        if (_o_ == this)
+            return;
         setProtocolType(_o_.getProtocolType());
         setProtocolWholeData(_o_.getProtocolWholeData());
         setTime(_o_.getTime());
@@ -450,6 +452,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BBroadcast.Data _o_) {
+        if (_o_ == this)
+            return;
         _protocolType = _o_._protocolType;
         _protocolWholeData = _o_._protocolWholeData;
         _time = _o_._time;

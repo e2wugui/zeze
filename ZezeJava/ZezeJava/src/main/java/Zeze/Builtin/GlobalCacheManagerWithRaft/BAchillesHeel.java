@@ -113,6 +113,8 @@ public final class BAchillesHeel extends Zeze.Transaction.Bean implements BAchil
     }
 
     public void assign(BAchillesHeel _o_) {
+        if (_o_ == this)
+            return;
         setServerId(_o_.getServerId());
         setSecureKey(_o_.getSecureKey());
         setGlobalCacheManagerHashIndex(_o_.getGlobalCacheManagerHashIndex());

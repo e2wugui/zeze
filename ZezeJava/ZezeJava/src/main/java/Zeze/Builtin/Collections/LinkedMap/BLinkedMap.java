@@ -158,6 +158,8 @@ public final class BLinkedMap extends Zeze.Transaction.Bean implements BLinkedMa
     }
 
     public void assign(BLinkedMap _o_) {
+        if (_o_ == this)
+            return;
         setHeadNodeId(_o_.getHeadNodeId());
         setTailNodeId(_o_.getTailNodeId());
         setCount(_o_.getCount());

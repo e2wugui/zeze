@@ -183,6 +183,8 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
     }
 
     public void assign(BOnlineShared _o_) {
+        if (_o_ == this)
+            return;
         setAccount(_o_.getAccount());
         setLink(_o_.getLink());
         setLoginVersion(_o_.getLoginVersion());

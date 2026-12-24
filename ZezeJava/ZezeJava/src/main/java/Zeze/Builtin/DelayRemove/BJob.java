@@ -105,6 +105,8 @@ public final class BJob extends Zeze.Transaction.Bean implements BJobReadOnly {
     }
 
     public void assign(BJob _o_) {
+        if (_o_ == this)
+            return;
         setJobHandleName(_o_.getJobHandleName());
         setJobState(_o_.getJobState());
         _unknown_ = _o_._unknown_;

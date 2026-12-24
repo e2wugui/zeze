@@ -66,21 +66,15 @@ public final class BBind extends Zeze.Transaction.Bean implements BBindReadOnly 
     }
 
     public void assign(BBind.Data _o_) {
-        _modules.clear();
-        for (var _e_ : _o_._modules.entrySet()) {
-            var _v_ = new Zeze.Builtin.Provider.BModule();
-            _v_.assign(_e_.getValue());
-            _modules.put(_e_.getKey(), _v_);
-        }
-        _linkSids.clear();
-        _linkSids.addAll(_o_._linkSids);
+        _modules.assignData(_o_._modules);
+        _linkSids.assignData(_o_._linkSids);
         _unknown_ = null;
     }
 
     public void assign(BBind _o_) {
-        _modules.clear();
-        for (var _e_ : _o_._modules.entrySet())
-            _modules.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _modules.assign(_o_._modules);
         _linkSids.assign(_o_._linkSids);
         _unknown_ = _o_._unknown_;
     }
@@ -380,19 +374,15 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BBind _o_) {
         _modules.clear();
-        for (var _e_ : _o_._modules.entrySet()) {
-            var _v_ = new Zeze.Builtin.Provider.BModule.Data();
-            _v_.assign(_e_.getValue());
-            _modules.put(_e_.getKey(), _v_);
-        }
+        _o_._modules.toDataMap(_modules);
         _linkSids.clear();
-        _linkSids.addAll(_o_._linkSids);
+        _o_._linkSids.forEach(_linkSids::add);
     }
 
     public void assign(BBind.Data _o_) {
-        _modules.clear();
-        for (var _e_ : _o_._modules.entrySet())
-            _modules.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        Zeze.Transaction.Data.copyMap(_o_._modules, _modules);
         _linkSids.clear();
         _linkSids.addAll(_o_._linkSids);
     }

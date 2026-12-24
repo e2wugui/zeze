@@ -144,6 +144,8 @@ public final class BDelayLogoutCustom extends Zeze.Transaction.Bean implements B
     }
 
     public void assign(BDelayLogoutCustom _o_) {
+        if (_o_ == this)
+            return;
         setRoleId(_o_.getRoleId());
         setLoginVersion(_o_.getLoginVersion());
         setOnlineSetName(_o_.getOnlineSetName());

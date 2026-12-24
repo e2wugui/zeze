@@ -257,6 +257,8 @@ public final class BDispatch extends Zeze.Transaction.Bean implements BDispatchR
     }
 
     public void assign(BDispatch _o_) {
+        if (_o_ == this)
+            return;
         setLinkSid(_o_.getLinkSid());
         setAccount(_o_.getAccount());
         setProtocolType(_o_.getProtocolType());
@@ -675,6 +677,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BDispatch.Data _o_) {
+        if (_o_ == this)
+            return;
         _linkSid = _o_._linkSid;
         _account = _o_._account;
         _protocolType = _o_._protocolType;

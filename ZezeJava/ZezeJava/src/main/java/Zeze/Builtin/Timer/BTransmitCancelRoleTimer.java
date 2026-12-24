@@ -113,6 +113,8 @@ public final class BTransmitCancelRoleTimer extends Zeze.Transaction.Bean implem
     }
 
     public void assign(BTransmitCancelRoleTimer _o_) {
+        if (_o_ == this)
+            return;
         setTimerId(_o_.getTimerId());
         setRoleId(_o_.getRoleId());
         setLoginVersion(_o_.getLoginVersion());

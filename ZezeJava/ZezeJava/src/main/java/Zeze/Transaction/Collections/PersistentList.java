@@ -32,6 +32,7 @@ import java.util.Objects;
 import java.util.RandomAccess;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import Zeze.Serialize.ByteBuffer;
@@ -262,6 +263,72 @@ public final class PersistentList<E> extends AbstractList<E> implements RandomAc
 				break;
 			forEachInRoot(child, nextShift, ctx, action);
 		}
+	}
+
+	@SuppressWarnings("unchecked")
+	public <R> PersistentList<R> map(Function<? super E, ? extends R> mapper) {
+		int n = size;
+		if (n == 0)
+			return empty();
+		var r = root;
+		var t = tail;
+		if (r == null) {
+			var newTail = new Object[n];
+			for (int i = 0; i < n; i++)
+				newTail[i] = mapper.apply((E)t[i]);
+			return new PersistentList<>(null, newTail, n, 0);
+		}
+		var newRoot = mapRoot(r, rootShift, mapper);
+		int tailSize = n - rootSize(n);
+		var newTail = new Object[tailSize];
+		for (int i = 0; i < tailSize; i++)
+			newTail[i] = mapper.apply((E)t[i]);
+		return new PersistentList<>(newRoot, newTail, n, rootShift);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <E, R> Object[] mapRoot(Object[] node, int shift, Function<? super E, ? extends R> mapper) {
+		var result = new Object[WIDTH];
+		if (shift == 0) {
+			for (int i = 0; i < WIDTH; i++)
+				result[i] = mapper.apply((E)node[i]);
+			return result;
+		}
+		int nextShift = shift - BITS;
+		for (int i = 0; i < WIDTH; i++) {
+			var child = (Object[])node[i];
+			if (child == null)
+				break;
+			result[i] = mapRoot(child, nextShift, mapper);
+		}
+		return result;
+	}
+
+	public static <T, R> PersistentList<R> fromList(List<T> src, Function<? super T, ? extends R> mapper) {
+		int n = src.size();
+		if (n == 0)
+			return empty();
+		if (n <= WIDTH) {
+			var arr = new Object[n];
+			if (src instanceof RandomAccess) {
+				for (int i = 0; i < n; i++)
+					arr[i] = mapper.apply(src.get(i));
+			} else {
+				int i = 0;
+				for (var item : src)
+					arr[i++] = mapper.apply(item);
+			}
+			return new PersistentList<>(null, arr, n, 0);
+		}
+		var b = PersistentList.<R>empty().builder();
+		if (src instanceof RandomAccess) {
+			for (int i = 0; i < n; i++)
+				b.add(mapper.apply(src.get(i)));
+		} else {
+			for (var item : src)
+				b.add(mapper.apply(item));
+		}
+		return b.build();
 	}
 
 	public static void encodeElements(PersistentList<? extends Encodable> list, ByteBuffer bb) {

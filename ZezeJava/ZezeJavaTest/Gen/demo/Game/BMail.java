@@ -126,11 +126,11 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
     }
 
     public void assign(BMail _o_) {
+        if (_o_ == this)
+            return;
         setFrom(_o_.getFrom());
         setMoney(_o_.getMoney());
-        _Items.clear();
-        for (var _e_ : _o_._Items.entrySet())
-            _Items.put(_e_.getKey(), _e_.getValue().copy());
+        _Items.assign(_o_._Items);
         setClaimed(_o_.isClaimed());
         _unknown_ = _o_._unknown_;
     }

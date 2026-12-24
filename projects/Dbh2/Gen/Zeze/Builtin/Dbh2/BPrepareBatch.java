@@ -176,6 +176,8 @@ public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepa
     }
 
     public void assign(BPrepareBatch _o_) {
+        if (_o_ == this)
+            return;
         setMaster(_o_.getMaster());
         setDatabase(_o_.getDatabase());
         setTable(_o_.getTable());
@@ -511,6 +513,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BPrepareBatch.Data _o_) {
+        if (_o_ == this)
+            return;
         _Master = _o_._Master;
         _Database = _o_._Database;
         _Table = _o_._Table;

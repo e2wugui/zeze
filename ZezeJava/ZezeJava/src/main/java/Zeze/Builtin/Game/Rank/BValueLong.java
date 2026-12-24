@@ -58,6 +58,8 @@ public final class BValueLong extends Zeze.Transaction.Bean implements BValueLon
     }
 
     public void assign(BValueLong _o_) {
+        if (_o_ == this)
+            return;
         setValue(_o_.getValue());
         _unknown_ = _o_._unknown_;
     }

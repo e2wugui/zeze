@@ -58,6 +58,8 @@ public final class BFoodExtra extends Zeze.Transaction.Bean implements BFoodExtr
     }
 
     public void assign(BFoodExtra _o_) {
+        if (_o_ == this)
+            return;
         setAmmount(_o_.getAmmount());
         _unknown_ = _o_._unknown_;
     }

@@ -489,6 +489,103 @@ public class TestPersistentsBackendsContract {
 		Assertions.assertEquals(new HashSet<>(collided), actualCollided);
 	}
 
+	@ParameterizedTest
+	@MethodSource("families")
+	public void testMapVectorAndCopyToAndFromList(Families f) {
+		for (int n : new int[]{0, 1, 31, 32, 33, 1024, 1057}) {
+			PVector<Integer> vec = f.vector().get();
+			var src = new ArrayList<Integer>(n);
+			for (int i = 0; i < n; i++) {
+				vec = vec.plus(i);
+				src.add(i);
+			}
+			var expected = new ArrayList<Integer>(n);
+			for (int i = 0; i < n; i++)
+				expected.add(i * 2 + 1);
+
+			var copied = new ArrayList<Integer>();
+			Persistents.copyTo(vec, copied);
+			Assertions.assertEquals(src, copied, "copyTo n=" + n);
+
+			Assertions.assertEquals(expected, Persistents.mapVector(vec, v -> v * 2 + 1),
+					"Persistents.mapVector n=" + n);
+			Assertions.assertEquals(expected, Persistents.mapList(src, v -> v * 2 + 1),
+					"Persistents.mapList n=" + n);
+			var linked = new java.util.LinkedList<>(src);
+			Assertions.assertEquals(expected, Persistents.mapList(linked, v -> v * 2 + 1),
+					"Persistents.mapList(LinkedList) n=" + n);
+
+			if (f.name().equals("myktt")) {
+				var myVec = (MyKtVector<Integer>)vec;
+				Assertions.assertEquals(expected, myVec.map(v -> v * 2 + 1), "MyKtVector.map n=" + n);
+				Assertions.assertEquals(expected, MyKtVector.fromList(src, v -> v * 2 + 1), "MyKtVector.fromList n=" + n);
+				if (n > 0) {
+					Assertions.assertSame(myVec, MyKtVector.<Integer>empty().plusAll(myVec),
+							"空 MyKtVector.plusAll(MyKtVector) 须零拷贝返回原快照 n=" + n);
+				}
+			}
+		}
+	}
+
+	@ParameterizedTest
+	@MethodSource("families")
+	public void testMapValuesAndFromMapAndEmptyPlusAll(Families f) {
+		for (int n : new int[]{0, 1, 16, 100}) {
+			PMap<Integer, String> m = f.map().get();
+			var src = new HashMap<Integer, String>();
+			var expected = new HashMap<Integer, Integer>();
+			for (int i = 0; i < n; i++) {
+				var val = "v" + i;
+				m = m.plus(i, val);
+				src.put(i, val);
+				expected.put(i, val.length() + i);
+			}
+			Assertions.assertEquals(expected, Persistents.mapMapValues(m, (k, v) -> v.length() + k),
+					"Persistents.mapMapValues n=" + n);
+			Assertions.assertEquals(expected, Persistents.mapMap(src, (k, v) -> v.length() + k),
+					"Persistents.mapMap n=" + n);
+			if (f.name().equals("myktt")) {
+				var myMap = (MyKtMap<Integer, String>)m;
+				Assertions.assertEquals(expected, myMap.mapValues((k, v) -> v.length() + k),
+						"MyKtMap.mapValues n=" + n);
+				Assertions.assertEquals(expected, MyKtMap.fromMap(src, (k, v) -> v.length() + k),
+						"MyKtMap.fromMap n=" + n);
+				if (n > 0) {
+					Assertions.assertSame(myMap, MyKtMap.<Integer, String>empty().plusAll(myMap),
+							"空 MyKtMap.plusAll(MyKtMap) 须零拷贝返回原快照 n=" + n);
+				}
+				var bulkState = Persistents.BULK;
+				try {
+					Persistents.BULK = true;
+					Assertions.assertSame(myMap, myMap.plusAll(src),
+							"MyKtMap.plusAll 全同实例(BULK)须返回自身 n=" + n);
+					Assertions.assertSame(myMap, myMap.plusAll(myMap),
+							"MyKtMap.plusAll 自身(BULK)须返回自身 n=" + n);
+				} finally {
+					Persistents.BULK = bulkState;
+				}
+			}
+		}
+
+		// 强制哈希碰撞，验证 MyKtMap.mapValues 覆盖冲突叶分支
+		if (f.name().equals("myktt")) {
+			MyKtMap<CollidingKey, String> collided = MyKtMap.empty();
+			var expectedCollided = new HashMap<CollidingKey, String>();
+			for (int i = 0; i < 8; i++) {
+				var k = new CollidingKey(i);
+				collided = (MyKtMap<CollidingKey, String>)collided.plus(k, "c" + i);
+				expectedCollided.put(k, "c" + i + ":" + i);
+			}
+			var mapped = collided.mapValues((k, v) -> v + ":" + k.id);
+			Assertions.assertEquals(expectedCollided, mapped, "冲突叶 MyKtMap.mapValues 须一致");
+
+			MyKtSet<Integer> emptySet = MyKtSet.empty();
+			MyKtSet<Integer> nonEmptySet = (MyKtSet<Integer>)emptySet.plus(1).plus(2);
+			Assertions.assertSame(nonEmptySet, emptySet.plusAll(nonEmptySet),
+					"空 MyKtSet.plusAll(MyKtSet) 须零拷贝返回原快照");
+		}
+	}
+
 	// ===== 断言工具 =====
 
 	private static void assertVectorEquals(List<Integer> model, PVector<Integer> v) {

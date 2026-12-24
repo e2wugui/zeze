@@ -175,6 +175,8 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
     }
 
     public void assign(BTimer _o_) {
+        if (_o_ == this)
+            return;
         setTimerId(_o_.getTimerId());
         setName(_o_.getName());
         setDelay(_o_.getDelay());

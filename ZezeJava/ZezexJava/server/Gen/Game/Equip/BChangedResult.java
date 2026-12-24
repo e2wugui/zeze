@@ -98,9 +98,9 @@ public final class BChangedResult extends Zeze.Transaction.Bean implements BChan
     }
 
     public void assign(BChangedResult _o_) {
-        _ItemsReplace.clear();
-        for (var _e_ : _o_._ItemsReplace.entrySet())
-            _ItemsReplace.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _ItemsReplace.assign(_o_._ItemsReplace);
         _ItemsRemove.assign(_o_._ItemsRemove);
         setChangeTag(_o_.getChangeTag());
         _unknown_ = _o_._unknown_;

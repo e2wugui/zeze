@@ -2,15 +2,19 @@ package Zeze.Transaction;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.RandomAccess;
 import java.util.concurrent.atomic.AtomicLong;
 
+import Zeze.Collections.Persistents;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Util.KV;
 import Zeze.Util.Reflect;
 import Zeze.Util.Str;
 import org.jspecify.annotations.Nullable;
+import org.pcollections.PVector;
 import Zeze.Transaction.Record.RootInfo;
 
 /**
@@ -134,29 +138,38 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	@SuppressWarnings("unchecked")
 	public static <B extends Bean, D extends Data> void toBeanList(Collection<D> fromDataList,
 																   Collection<B> toBeanList) {
-		for (var data : fromDataList)
-			toBeanList.add((B)data.toBean());
+		if (fromDataList instanceof List<D> list && list instanceof RandomAccess) {
+			for (int i = 0, n = list.size(); i < n; i++)
+				toBeanList.add((B)list.get(i).toBean());
+		} else {
+			for (var data : fromDataList)
+				toBeanList.add((B)data.toBean());
+		}
 	}
 
 	@SuppressWarnings("unchecked")
 	public static <B extends Bean, D extends Data> void toDataList(Collection<B> fromBeanList,
 																   Collection<D> toDataList) {
-		for (var bean : fromBeanList)
-			toDataList.add((D)bean.toData());
+		if (toDataList instanceof ArrayList<D> arr)
+			arr.ensureCapacity(arr.size() + fromBeanList.size());
+		if (fromBeanList instanceof PVector<B> vec) {
+			Persistents.forEach(vec, toDataList, (dst, bean) -> dst.add((D)bean.toData()));
+		} else {
+			for (var bean : fromBeanList)
+				toDataList.add((D)bean.toData());
+		}
 	}
 
 	@SuppressWarnings("unchecked")
 	public static <K, B extends Bean, D extends Data> void toBeanMap(Map<K, D> fromDataMap,
 																	 Map<K, B> toBeanMap) {
-		for (var e : fromDataMap.entrySet())
-			toBeanMap.put(e.getKey(), (B)e.getValue().toBean());
+		fromDataMap.forEach((k, v) -> toBeanMap.put(k, (B)v.toBean()));
 	}
 
 	@SuppressWarnings("unchecked")
 	public static <K, B extends Bean, D extends Data> void toDataMap(Map<K, B> fromBeanMap,
 																	 Map<K, D> toDataMap) {
-		for (var e : fromBeanMap.entrySet())
-			toDataMap.put(e.getKey(), (D)e.getValue().toData());
+		fromBeanMap.forEach((k, v) -> toDataMap.put(k, (D)v.toData()));
 	}
 
 	public void buildString(StringBuilder sb, int level) {

@@ -251,6 +251,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
     }
 
     public void assign(BWalk _o_) {
+        if (_o_ == this)
+            return;
         setExclusiveStartKey(_o_.getExclusiveStartKey());
         setProposeLimit(_o_.getProposeLimit());
         setDesc(_o_.isDesc());
@@ -661,6 +663,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BWalk.Data _o_) {
+        if (_o_ == this)
+            return;
         _ExclusiveStartKey = _o_._ExclusiveStartKey;
         _ProposeLimit = _o_._ProposeLimit;
         _Desc = _o_._Desc;

@@ -83,6 +83,8 @@ public final class BEquipExtra extends Zeze.Transaction.Bean implements BEquipEx
     }
 
     public void assign(BEquipExtra _o_) {
+        if (_o_ == this)
+            return;
         setAttack(_o_.getAttack());
         setDefence(_o_.getDefence());
         _unknown_ = _o_._unknown_;

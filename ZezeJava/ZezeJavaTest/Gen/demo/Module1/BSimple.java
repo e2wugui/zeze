@@ -166,6 +166,8 @@ public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadO
     }
 
     public void assign(BSimple _o_) {
+        if (_o_ == this)
+            return;
         setInt_1(_o_.getInt_1());
         setLong2(_o_.getLong2());
         setString3(_o_.getString3());
@@ -502,6 +504,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSimple.Data _o_) {
+        if (_o_ == this)
+            return;
         _int_1 = _o_._int_1;
         _long2 = _o_._long2;
         _string3 = _o_._string3;

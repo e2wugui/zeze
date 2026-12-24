@@ -106,6 +106,8 @@ public final class BGetTokenArg extends Zeze.Transaction.Bean implements BGetTok
     }
 
     public void assign(BGetTokenArg _o_) {
+        if (_o_ == this)
+            return;
         setToken(_o_.getToken());
         setMaxCount(_o_.getMaxCount());
         _unknown_ = _o_._unknown_;
@@ -331,6 +333,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BGetTokenArg.Data _o_) {
+        if (_o_ == this)
+            return;
         _token = _o_._token;
         _maxCount = _o_._maxCount;
     }

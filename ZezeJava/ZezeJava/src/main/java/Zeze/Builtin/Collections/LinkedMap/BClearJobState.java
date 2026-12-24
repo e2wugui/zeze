@@ -88,6 +88,8 @@ public final class BClearJobState extends Zeze.Transaction.Bean implements BClea
     }
 
     public void assign(BClearJobState _o_) {
+        if (_o_ == this)
+            return;
         setHeadNodeId(_o_.getHeadNodeId());
         setLinkedMapName(_o_.getLinkedMapName());
         _unknown_ = _o_._unknown_;

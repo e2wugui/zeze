@@ -2,6 +2,7 @@ package Zeze.Transaction.Collections;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.RandomAccess;
 
 /** 持有有序结构增量的 List 事务状态，由 List1 与 List2 共用。 */
 class TrackedListTxnLog<V> extends ListTxnLog<V> {
@@ -42,8 +43,13 @@ class TrackedListTxnLog<V> extends ListTxnLog<V> {
 		var list = getValue();
 		operations.ensureCapacity(operations.size() + list.size() - index);
 		// 输入可以是列表的实时视图，增量应以实际追加的区间为准。
-		for (var it = list.listIterator(index); it.hasNext(); ++index)
-			noteAppend(index, it.next());
+		if (list instanceof RandomAccess) {
+			for (int n = list.size(); index < n; ++index)
+				noteAppend(index, list.get(index));
+		} else {
+			for (var it = list.listIterator(index); it.hasNext(); ++index)
+				noteAppend(index, it.next());
+		}
 		return true;
 	}
 

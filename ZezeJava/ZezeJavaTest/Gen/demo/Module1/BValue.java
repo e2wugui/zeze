@@ -1437,33 +1437,16 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         setFloat6(_o_._float6);
         setDouble7(_o_._double7);
         setBytes8(_o_._bytes8);
-        _list9.clear();
-        for (var _e_ : _o_._list9) {
-            var _v_ = new demo.Bean1();
-            _v_.assign(_e_);
-            _list9.add(_v_);
-        }
-        _set10.clear();
-        _set10.addAll(_o_._set10);
-        _map11.clear();
-        for (var _e_ : _o_._map11.entrySet()) {
-            var _v_ = new demo.Module2.BValue();
-            _v_.assign(_e_.getValue());
-            _map11.put(_e_.getKey(), _v_);
-        }
+        _list9.assignData(_o_._list9);
+        _set10.assignData(_o_._set10);
+        _map11.assignData(_o_._map11);
         var _d__bean12 = new demo.Module1.BSimple();
         _d__bean12.assign(_o_._bean12);
         _bean12.setValue(_d__bean12);
         setByte13(_o_._byte13);
         _dynamic14.assign(_o_._dynamic14);
-        _map15.clear();
-        _map15.putAll(_o_._map15);
-        _map16.clear();
-        for (var _e_ : _o_._map16.entrySet()) {
-            var _v_ = new demo.Module1.BSimple();
-            _v_.assign(_e_.getValue());
-            _map16.put(_e_.getKey(), _v_);
-        }
+        _map15.assignData(_o_._map15);
+        _map16.assignData(_o_._map16);
         setVector2(_o_._vector2);
         setVector2Int(_o_._vector2Int);
         setVector3(_o_._vector3);
@@ -1471,82 +1454,43 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         setVector4(_o_._vector4);
         setQuaternion(_o_._quaternion);
         _dynamic23.assign(_o_._dynamic23);
-        _listVector2Int.clear();
-        _listVector2Int.addAll(_o_._listVector2Int);
-        _map25.clear();
-        for (var _e_ : _o_._map25.entrySet()) {
-            var _v_ = new demo.Module1.BSimple();
-            _v_.assign(_e_.getValue());
-            _map25.put(_e_.getKey(), _v_);
-        }
-        _map26.clear();
-        for (var _e_ : _o_._map26.entrySet()) {
-            var _v_ = new demo.Module1.BValue.DynamicBean_map26();
-            _v_.assign(_e_.getValue());
-            _map26.put(_e_.getKey(), _v_);
-        }
+        _listVector2Int.assignData(_o_._listVector2Int);
+        _map25.assignData(_o_._map25);
+        _map26.assignData(_o_._map26);
         _dynamic27.assign(_o_._dynamic27);
         setKey28(_o_._key28);
-        _array29.clear();
-        _array29.addAll(_o_._array29);
-        _list30.clear();
-        _o_._list30.addAllTo(_list30);
-        _list31.clear();
-        _o_._list31.addAllTo(_list31);
-        _list32.clear();
-        _o_._list32.addAllTo(_list32);
-        _list33.clear();
-        _o_._list33.addAllToVector(_list33);
-        _list34.clear();
-        _o_._list34.addAllToVector(_list34);
-        _list35.clear();
-        _o_._list35.addAllToVector(_list35);
-        _list36.clear();
-        _o_._list36.addAllToVector(_list36);
-        _list37.clear();
-        _o_._list37.addAllToVector(_list37);
-        _set38.clear();
-        _o_._set38.addAllTo(_set38);
-        _set39.clear();
-        _o_._set39.addAllTo(_set39);
-        _map40.clear();
-        _o_._map40.putAllTo(_map40);
-        _map41.clear();
-        _o_._map41.foreach((k, v) -> {
+        _array29.assignData(_o_._array29);
+        _list30.assignData(_o_._list30.size(), _o_._list30::addAllTo);
+        _list31.assignData(_o_._list31.size(), _o_._list31::addAllTo);
+        _list32.assignData(_o_._list32.size(), _o_._list32::addAllTo);
+        _list33.assignData(_o_._list33.vectorSize(), _o_._list33::addAllToVector);
+        _list34.assignData(_o_._list34.vectorSize(), _o_._list34::addAllToVector);
+        _list35.assignData(_o_._list35.vectorSize(), _o_._list35::addAllToVector);
+        _list36.assignData(_o_._list36.vectorSize(), _o_._list36::addAllToVector);
+        _list37.assignData(_o_._list37.vectorSize(), _o_._list37::addAllToVector);
+        _set38.assignData(_o_._set38.size(), _o_._set38::addAllTo);
+        _set39.assignData(_o_._set39.size(), _o_._set39::addAllTo);
+        _map40.assignData(_o_._map40.size(), _o_._map40::putAllTo);
+        _map41.assignData(_o_._map41.size(), _dst_ -> _o_._map41.foreach((_k_, _d_) -> {
             var _v_ = new demo.Module1.BSimple();
-            _v_.assign(v);
-            _map41.put(k, _v_);
-        });
-        _map42Recursive.clear();
-        for (var _e_ : _o_._map42Recursive.entrySet()) {
-            var _v_ = new demo.Module1.BValue();
-            _v_.assign(_e_.getValue());
-            _map42Recursive.put(_e_.getKey(), _v_);
-        }
-        _list43.clear();
-        for (var _e_ : _o_._list43) {
-            var _v_ = new demo.Module1.BValue.DynamicBean_list43();
-            _v_.assign(_e_);
-            _list43.add(_v_);
-        }
+            _v_.assign(_d_);
+            _dst_.put(_k_, _v_);
+        }));
+        _map42Recursive.assignData(_o_._map42Recursive);
+        _list43.assignData(_o_._list43);
         setJsonObject(_o_._jsonObject);
         setJsonArray(_o_._jsonArray);
         setRelationalMappingAlter(_o_._relationalMappingAlter);
-        _sortedmap1.clear();
-        _sortedmap1.putAll(_o_._sortedmap1);
-        _sortedmap2.clear();
-        for (var _e_ : _o_._sortedmap2.entrySet()) {
-            var _v_ = new demo.Module1.BSimple();
-            _v_.assign(_e_.getValue());
-            _sortedmap2.put(_e_.getKey(), _v_);
-        }
+        _sortedmap1.assignData(_o_._sortedmap1);
+        _sortedmap2.assignData(_o_._sortedmap2);
         setVersion(_o_._version);
-        _LongList.clear();
-        _LongList.addAll(_o_._LongList);
+        _LongList.assignData(_o_._LongList);
         _unknown_ = null;
     }
 
     public void assign(BValue _o_) {
+        if (_o_ == this)
+            return;
         setInt_1(_o_.getInt_1());
         setLong2(_o_.getLong2());
         setString3(_o_.getString3());
@@ -1555,20 +1499,14 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         setFloat6(_o_.getFloat6());
         setDouble7(_o_.getDouble7());
         setBytes8(_o_.getBytes8());
-        _list9.clear();
-        for (var _e_ : _o_._list9)
-            _list9.add(_e_.copy());
+        _list9.assign(_o_._list9);
         _set10.assign(_o_._set10);
-        _map11.clear();
-        for (var _e_ : _o_._map11.entrySet())
-            _map11.put(_e_.getKey(), _e_.getValue().copy());
+        _map11.assign(_o_._map11);
         _bean12.assign(_o_._bean12);
         setByte13(_o_.getByte13());
         _dynamic14.assign(_o_._dynamic14);
         _map15.assign(_o_._map15);
-        _map16.clear();
-        for (var _e_ : _o_._map16.entrySet())
-            _map16.put(_e_.getKey(), _e_.getValue().copy());
+        _map16.assign(_o_._map16);
         setVector2(_o_.getVector2());
         setVector2Int(_o_.getVector2Int());
         setVector3(_o_.getVector3());
@@ -1577,12 +1515,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         setQuaternion(_o_.getQuaternion());
         _dynamic23.assign(_o_._dynamic23);
         _listVector2Int.assign(_o_._listVector2Int);
-        _map25.clear();
-        for (var _e_ : _o_._map25.entrySet())
-            _map25.put(_e_.getKey(), _e_.getValue().copy());
-        _map26.clear();
-        for (var _e_ : _o_._map26.entrySet())
-            _map26.put(_e_.getKey(), _e_.getValue().copy());
+        _map25.assign(_o_._map25);
+        _map26.assign(_o_._map26);
         _dynamic27.assign(_o_._dynamic27);
         setKey28(_o_.getKey28());
         _array29.assign(_o_._array29);
@@ -1597,22 +1531,14 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _set38.assign(_o_._set38);
         _set39.assign(_o_._set39);
         _map40.assign(_o_._map40);
-        _map41.clear();
-        for (var _e_ : _o_._map41.entrySet())
-            _map41.put(_e_.getKey(), _e_.getValue().copy());
-        _map42Recursive.clear();
-        for (var _e_ : _o_._map42Recursive.entrySet())
-            _map42Recursive.put(_e_.getKey(), _e_.getValue().copy());
-        _list43.clear();
-        for (var _e_ : _o_._list43)
-            _list43.add(_e_.copy());
+        _map41.assign(_o_._map41);
+        _map42Recursive.assign(_o_._map42Recursive);
+        _list43.assign(_o_._list43);
         setJsonObject(_o_.getJsonObject());
         setJsonArray(_o_.getJsonArray());
         setRelationalMappingAlter(_o_.getRelationalMappingAlter());
         _sortedmap1.assign(_o_._sortedmap1);
-        _sortedmap2.clear();
-        for (var _e_ : _o_._sortedmap2.entrySet())
-            _sortedmap2.put(_e_.getKey(), _e_.getValue().copy());
+        _sortedmap2.assign(_o_._sortedmap2);
         setVersion(_o_.getVersion());
         _LongList.assign(_o_._LongList);
         _unknown_ = _o_._unknown_;
@@ -1630,17 +1556,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         setBytes8(_o_.getBytes8());
         _list9 = new Zeze.Transaction.Collections.PList2<>(meta1_list9);
         _list9.variableId(9);
-        _list9.clear();
-        for (var _e_ : _o_._list9)
-            _list9.add(_e_.copy());
+        _list9.assign(_o_._list9);
         _set10 = new Zeze.Transaction.Collections.PSet1<>(meta1_set10);
         _set10.variableId(10);
         _set10.assign(_o_._set10);
         _map11 = new Zeze.Transaction.Collections.PMap2<>(meta2_map11);
         _map11.variableId(11);
-        _map11.clear();
-        for (var _e_ : _o_._map11.entrySet())
-            _map11.put(_e_.getKey(), _e_.getValue().copy());
+        _map11.assign(_o_._map11);
         _bean12 = new Zeze.Transaction.Collections.CollOne<>(_o_._bean12.getValue().copy(), demo.Module1.BSimple::new);
         _bean12.variableId(12);
         setByte13(_o_.getByte13());
@@ -1650,9 +1572,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _map15.assign(_o_._map15);
         _map16 = new Zeze.Transaction.Collections.PMap2<>(meta2_map16);
         _map16.variableId(16);
-        _map16.clear();
-        for (var _e_ : _o_._map16.entrySet())
-            _map16.put(_e_.getKey(), _e_.getValue().copy());
+        _map16.assign(_o_._map16);
         setVector2(_o_.getVector2());
         setVector2Int(_o_.getVector2Int());
         setVector3(_o_.getVector3());
@@ -1665,14 +1585,10 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _listVector2Int.assign(_o_._listVector2Int);
         _map25 = new Zeze.Transaction.Collections.PMap2<>(meta2_map25);
         _map25.variableId(25);
-        _map25.clear();
-        for (var _e_ : _o_._map25.entrySet())
-            _map25.put(_e_.getKey(), _e_.getValue().copy());
+        _map25.assign(_o_._map25);
         _map26 = new Zeze.Transaction.Collections.PMap2<>(meta2_map26);
         _map26.variableId(26);
-        _map26.clear();
-        for (var _e_ : _o_._map26.entrySet())
-            _map26.put(_e_.getKey(), _e_.getValue().copy());
+        _map26.assign(_o_._map26);
         _dynamic27 = _o_._dynamic27.copy();
         setKey28(_o_.getKey28());
         _array29 = new Zeze.Transaction.Collections.PList1<>(meta1_array29);
@@ -1713,19 +1629,13 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _map40.assign(_o_._map40);
         _map41 = new Zeze.Transaction.Collections.PMap2<>(meta2_map41);
         _map41.variableId(41);
-        _map41.clear();
-        for (var _e_ : _o_._map41.entrySet())
-            _map41.put(_e_.getKey(), _e_.getValue().copy());
+        _map41.assign(_o_._map41);
         _map42Recursive = new Zeze.Transaction.Collections.PMap2<>(meta2_map42Recursive);
         _map42Recursive.variableId(42);
-        _map42Recursive.clear();
-        for (var _e_ : _o_._map42Recursive.entrySet())
-            _map42Recursive.put(_e_.getKey(), _e_.getValue().copy());
+        _map42Recursive.assign(_o_._map42Recursive);
         _list43 = new Zeze.Transaction.Collections.PList2<>(meta1_list43);
         _list43.variableId(43);
-        _list43.clear();
-        for (var _e_ : _o_._list43)
-            _list43.add(_e_.copy());
+        _list43.assign(_o_._list43);
         setJsonObject(_o_.getJsonObject());
         setJsonArray(_o_.getJsonArray());
         setRelationalMappingAlter(_o_.getRelationalMappingAlter());
@@ -1734,9 +1644,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _sortedmap1.assign(_o_._sortedmap1);
         _sortedmap2 = new Zeze.Transaction.Collections.PSortedMap2<>(meta2_sortedmap2);
         _sortedmap2.variableId(48);
-        _sortedmap2.clear();
-        for (var _e_ : _o_._sortedmap2.entrySet())
-            _sortedmap2.put(_e_.getKey(), _e_.getValue().copy());
+        _sortedmap2.assign(_o_._sortedmap2);
         setVersion(_o_.getVersion());
         _LongList = new Zeze.Transaction.Collections.PList1<>(meta1_LongList);
         _LongList.variableId(99);
@@ -4697,30 +4605,18 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _double7 = _o_.getDouble7();
         _bytes8 = _o_.getBytes8();
         _list9.clear();
-        for (var _e_ : _o_._list9) {
-            var _v_ = new demo.Bean1.Data();
-            _v_.assign(_e_);
-            _list9.add(_v_);
-        }
+        _o_._list9.toDataList(_list9);
         _set10.clear();
-        _set10.addAll(_o_._set10);
+        _o_._set10.forEach(_set10::add);
         _map11.clear();
-        for (var _e_ : _o_._map11.entrySet()) {
-            var _v_ = new demo.Module2.BValue.Data();
-            _v_.assign(_e_.getValue());
-            _map11.put(_e_.getKey(), _v_);
-        }
+        _o_._map11.toDataMap(_map11);
         _bean12.assign(_o_._bean12.getValue());
         _byte13 = _o_.getByte13();
         _dynamic14.assign(_o_._dynamic14);
         _map15.clear();
-        _map15.putAll(_o_._map15);
+        _o_._map15.forEach(_map15::put);
         _map16.clear();
-        for (var _e_ : _o_._map16.entrySet()) {
-            var _v_ = new demo.Module1.BSimple.Data();
-            _v_.assign(_e_.getValue());
-            _map16.put(_e_.getKey(), _v_);
-        }
+        _o_._map16.toDataMap(_map16);
         _vector2 = _o_.getVector2();
         _vector2Int = _o_.getVector2Int();
         _vector3 = _o_.getVector3();
@@ -4729,80 +4625,62 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _quaternion = _o_.getQuaternion();
         _dynamic23.assign(_o_._dynamic23);
         _listVector2Int.clear();
-        _listVector2Int.addAll(_o_._listVector2Int);
+        Zeze.Collections.Persistents.copyTo(_o_._listVector2Int.getList(), _listVector2Int);
         _map25.clear();
-        for (var _e_ : _o_._map25.entrySet()) {
-            var _v_ = new demo.Module1.BSimple.Data();
-            _v_.assign(_e_.getValue());
-            _map25.put(_e_.getKey(), _v_);
-        }
+        _o_._map25.toDataMap(_map25);
         _map26.clear();
-        for (var _e_ : _o_._map26.entrySet()) {
-            var _v_ = new DynamicData_map26();
-            _v_.assign(_e_.getValue());
-            _map26.put(_e_.getKey(), _v_);
-        }
+        _o_._map26.toDataMap(_map26);
         _dynamic27.assign(_o_._dynamic27);
         _key28 = _o_.getKey28();
         _array29.clear();
-        _array29.addAll(_o_._array29);
+        Zeze.Collections.Persistents.copyTo(_o_._array29.getList(), _array29);
         _list30.clear();
-        _list30.addAll(_o_._list30);
+        _list30.addAll(_o_._list30.getList());
         _list31.clear();
-        _list31.addAll(_o_._list31);
+        _list31.addAll(_o_._list31.getList());
         _list32.clear();
-        _list32.addAll(_o_._list32);
+        _list32.addAll(_o_._list32.getList());
         _list33.clear();
-        _list33.addAllVector(_o_._list33);
+        _list33.addAllVector(_o_._list33.getList());
         _list34.clear();
-        _list34.addAllVector(_o_._list34);
+        _list34.addAllVector(_o_._list34.getList());
         _list35.clear();
-        _list35.addAllVector(_o_._list35);
+        _list35.addAllVector(_o_._list35.getList());
         _list36.clear();
-        _list36.addAllVector(_o_._list36);
+        _list36.addAllVector(_o_._list36.getList());
         _list37.clear();
-        _list37.addAllVector(_o_._list37);
+        _list37.addAllVector(_o_._list37.getList());
         _set38.clear();
-        _set38.addAll(_o_._set38);
+        _set38.ensureCapacity(_o_._set38.size());
+        _o_._set38.forEach(_set38::add);
         _set39.clear();
-        _set39.addAll(_o_._set39);
+        _set39.ensureCapacity(_o_._set39.size());
+        _o_._set39.forEach(_set39::add);
         _map40.clear();
-        _map40.putAll(_o_._map40);
+        _map40.ensureCapacity(_o_._map40.size());
+        _o_._map40.forEach(_map40::put);
         _map41.clear();
-        for (var _e_ : _o_._map41.entrySet()) {
-            var _v_ = new demo.Module1.BSimple.Data();
-            _v_.assign(_e_.getValue());
-            _map41.put(_e_.getKey(), _v_);
-        }
+        _map41.ensureCapacity(_o_._map41.size());
+        _o_._map41.forEach((_k_, _v_) -> _map41.put(_k_, _v_.toData()));
         _map42Recursive.clear();
-        for (var _e_ : _o_._map42Recursive.entrySet()) {
-            var _v_ = new demo.Module1.BValue.Data();
-            _v_.assign(_e_.getValue());
-            _map42Recursive.put(_e_.getKey(), _v_);
-        }
+        _o_._map42Recursive.toDataMap(_map42Recursive);
         _list43.clear();
-        for (var _e_ : _o_._list43) {
-            var _v_ = new DynamicData_list43();
-            _v_.assign(_e_);
-            _list43.add(_v_);
-        }
+        _o_._list43.toDataList(_list43);
         _jsonObject = _o_.getJsonObject();
         _jsonArray = _o_.getJsonArray();
         _relationalMappingAlter = _o_.getRelationalMappingAlter();
         _sortedmap1.clear();
-        _sortedmap1.putAll(_o_._sortedmap1);
+        _sortedmap1.putAll(_o_._sortedmap1.getMap());
         _sortedmap2.clear();
-        for (var _e_ : _o_._sortedmap2.entrySet()) {
-            var _v_ = new demo.Module1.BSimple.Data();
-            _v_.assign(_e_.getValue());
-            _sortedmap2.put(_e_.getKey(), _v_);
-        }
+        _o_._sortedmap2.toDataMap(_sortedmap2);
         _version = _o_.getVersion();
         _LongList.clear();
-        _LongList.addAll(_o_._LongList);
+        Zeze.Collections.Persistents.copyTo(_o_._LongList.getList(), _LongList);
     }
 
     public void assign(BValue.Data _o_) {
+        if (_o_ == this)
+            return;
         _int_1 = _o_._int_1;
         _long2 = _o_._long2;
         _string3 = _o_._string3;
@@ -4811,22 +4689,16 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _float6 = _o_._float6;
         _double7 = _o_._double7;
         _bytes8 = _o_._bytes8;
-        _list9.clear();
-        for (var _e_ : _o_._list9)
-            _list9.add(_e_.copy());
+        Zeze.Transaction.Data.copyList(_o_._list9, _list9);
         _set10.clear();
         _set10.addAll(_o_._set10);
-        _map11.clear();
-        for (var _e_ : _o_._map11.entrySet())
-            _map11.put(_e_.getKey(), _e_.getValue().copy());
+        Zeze.Transaction.Data.copyMap(_o_._map11, _map11);
         _bean12.assign(_o_._bean12);
         _byte13 = _o_._byte13;
         _dynamic14.assign(_o_._dynamic14);
         _map15.clear();
         _map15.putAll(_o_._map15);
-        _map16.clear();
-        for (var _e_ : _o_._map16.entrySet())
-            _map16.put(_e_.getKey(), _e_.getValue().copy());
+        Zeze.Transaction.Data.copyMap(_o_._map16, _map16);
         _vector2 = _o_._vector2;
         _vector2Int = _o_._vector2Int;
         _vector3 = _o_._vector3;
@@ -4836,12 +4708,8 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _dynamic23.assign(_o_._dynamic23);
         _listVector2Int.clear();
         _listVector2Int.addAll(_o_._listVector2Int);
-        _map25.clear();
-        for (var _e_ : _o_._map25.entrySet())
-            _map25.put(_e_.getKey(), _e_.getValue().copy());
-        _map26.clear();
-        for (var _e_ : _o_._map26.entrySet())
-            _map26.put(_e_.getKey(), _e_.getValue().copy());
+        Zeze.Transaction.Data.copyMap(_o_._map25, _map25);
+        Zeze.Transaction.Data.copyMap(_o_._map26, _map26);
         _dynamic27.assign(_o_._dynamic27);
         _key28 = _o_._key28;
         _array29.clear();
@@ -4869,21 +4737,16 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _map40.clear();
         _map40.putAll(_o_._map40);
         _map41.clear();
-        _o_._map41.foreach((k, v) -> _map41.put(k, v.copy()));
-        _map42Recursive.clear();
-        for (var _e_ : _o_._map42Recursive.entrySet())
-            _map42Recursive.put(_e_.getKey(), _e_.getValue().copy());
-        _list43.clear();
-        for (var _e_ : _o_._list43)
-            _list43.add(_e_.copy());
+        _map41.ensureCapacity(_o_._map41.size());
+        _o_._map41.foreach((_k_, _v_) -> _map41.put(_k_, _v_.copy()));
+        Zeze.Transaction.Data.copyMap(_o_._map42Recursive, _map42Recursive);
+        Zeze.Transaction.Data.copyList(_o_._list43, _list43);
         _jsonObject = _o_._jsonObject;
         _jsonArray = _o_._jsonArray;
         _relationalMappingAlter = _o_._relationalMappingAlter;
         _sortedmap1.clear();
         _sortedmap1.putAll(_o_._sortedmap1);
-        _sortedmap2.clear();
-        for (var _e_ : _o_._sortedmap2.entrySet())
-            _sortedmap2.put(_e_.getKey(), _e_.getValue().copy());
+        Zeze.Transaction.Data.copyMap(_o_._sortedmap2, _sortedmap2);
         _version = _o_._version;
         _LongList.clear();
         _LongList.addAll(_o_._LongList);

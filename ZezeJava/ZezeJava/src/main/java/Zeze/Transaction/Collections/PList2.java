@@ -3,6 +3,8 @@ package Zeze.Transaction.Collections;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.List;
+import java.util.RandomAccess;
 import java.util.function.UnaryOperator;
 
 import Zeze.Serialize.ByteBuffer;
@@ -139,24 +141,21 @@ public class PList2<V extends Bean> extends PList<V> {
 			items = ((PList2<? extends V>)items).getList(); // 捕获不可变快照
 		else
 			items = new ArrayList<>(items); // 惰性视图每次遍历可能产生新 Bean，校验、挂接和写入须使用同一实例。
+		checkNoNulls(items);
 		if (isManaged()) {
 			// 先校验整批输入，避免中途失败时留下已挂接的 Bean。
-			for (V v : items) {
-				//noinspection ConstantValue
-				if (v == null)
-					throw new IllegalArgumentException("null item");
-				// 已受管项在挂接阶段由 initRootInfoWithRedo 拒绝并中止事务。
-			}
 			//noinspection unchecked
 			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			for (V v : items)
-				v.initRootInfoWithRedo(rootInfo, this);
+			if (items instanceof PVector<? extends V> vec) {
+				Persistents.forEach(vec, this, (self, v) -> v.initRootInfoWithRedo(self.rootInfo, self));
+			} else if (items instanceof List<? extends V> src && src instanceof RandomAccess) {
+				for (int i = 0, n = src.size(); i < n; i++)
+					src.get(i).initRootInfoWithRedo(rootInfo, this);
+			} else {
+				for (V v : items)
+					v.initRootInfoWithRedo(rootInfo, this);
+			}
 			return listLog.addAll(items);
-		}
-		for (V v : items) {
-			//noinspection ConstantValue
-			if (v == null)
-				throw new IllegalArgumentException("null item");
 		}
 		list = list.plusAll(items);
 		return true;
@@ -257,26 +256,50 @@ public class PList2<V extends Bean> extends PList<V> {
 
 	@Override
 	protected void initChildrenRootInfo(Record.RootInfo root) {
-		for (V v : list)
-			v.initRootInfo(root, this);
+		if (list.isEmpty())
+			return;
+		if (rootInfo == root)
+			Persistents.forEach(list, this, (self, v) -> v.initRootInfo(self.rootInfo, self));
+		else
+			list.forEach(v -> v.initRootInfo(root, this));
 	}
 
 	@Override
 	protected void initChildrenRootInfoWithRedo(Record.RootInfo root) {
-		for (V v : list)
-			v.initRootInfoWithRedo(root, this);
+		if (list.isEmpty())
+			return;
+		if (rootInfo == root)
+			Persistents.forEach(list, this, (self, v) -> v.initRootInfoWithRedo(self.rootInfo, self));
+		else
+			list.forEach(v -> v.initRootInfoWithRedo(root, this));
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <V extends Bean> PVector<V> copyElements(PVector<V> source) {
+		return Persistents.mapVector(source, v -> (V)v.copy());
+	}
+
+	private void assignCopied(PVector<V> copied) {
+		if (copied.isEmpty()) {
+			clear();
+			return;
+		}
+		if (isManaged()) {
+			//noinspection unchecked
+			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			Persistents.forEach(copied, this, (self, v) -> v.initRootInfoWithRedo(self.rootInfo, self));
+			if (!listLog.getValue().isEmpty())
+				listLog.clear();
+			listLog.addAll(copied);
+		} else
+			list = copied;
 	}
 
 	@Override
 	public PList2<V> copy() {
 		// 深拷贝值，避免副本继续引用原记录的受管 Bean。
 		var copy = new PList2<>(meta);
-		var newList = Persistents.<V>vector();
-		for (var v : getList()) {
-			//noinspection unchecked
-			newList = newList.plus((V)v.copy());
-		}
-		copy.list = newList;
+		copy.list = copyElements(getList());
 		return copy;
 	}
 
@@ -285,9 +308,24 @@ public class PList2<V extends Bean> extends PList<V> {
 		if (this == plist)
 			return; // 避免自赋值先 clear 导致原内容丢失
 		// 先拷贝全部元素，成功后才清空。
-		var copy = plist.copy();
-		clear();
-		addAll(copy);
+		assignCopied(copyElements(plist.getList()));
+	}
+
+	/** 从 Data 列表单趟构造元素并整体替换，避免逐条 add 与中间列表。 */
+	public <D extends Data> void assignData(List<D> dataList) {
+		if (dataList.isEmpty()) {
+			clear();
+			return;
+		}
+		var copied = Persistents.mapList(dataList, d -> {
+			//noinspection ConstantValue
+			if (d == null)
+				throw new IllegalArgumentException("null item");
+			var v = createValue();
+			v.assign(d);
+			return v;
+		});
+		assignCopied(copied);
 	}
 
 	@Override

@@ -58,6 +58,8 @@ public final class BEnterWorldDone extends Zeze.Transaction.Bean implements BEnt
     }
 
     public void assign(BEnterWorldDone _o_) {
+        if (_o_ == this)
+            return;
         setMapInstanceId(_o_.getMapInstanceId());
         _unknown_ = _o_._unknown_;
     }

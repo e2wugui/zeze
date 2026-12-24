@@ -113,21 +113,16 @@ public final class BWalkResult extends Zeze.Transaction.Bean implements BWalkRes
     }
 
     public void assign(BWalkResult.Data _o_) {
-        _KeyValues.clear();
-        for (var _e_ : _o_._KeyValues) {
-            var _v_ = new Zeze.Builtin.Dbh2.BWalkKeyValue();
-            _v_.assign(_e_);
-            _KeyValues.add(_v_);
-        }
+        _KeyValues.assignData(_o_._KeyValues);
         setBucketEnd(_o_._BucketEnd);
         setBucketRefuse(_o_._BucketRefuse);
         _unknown_ = null;
     }
 
     public void assign(BWalkResult _o_) {
-        _KeyValues.clear();
-        for (var _e_ : _o_._KeyValues)
-            _KeyValues.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        _KeyValues.assign(_o_._KeyValues);
         setBucketEnd(_o_.isBucketEnd());
         setBucketRefuse(_o_.isBucketRefuse());
         _unknown_ = _o_._unknown_;
@@ -404,19 +399,15 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BWalkResult _o_) {
         _KeyValues.clear();
-        for (var _e_ : _o_._KeyValues) {
-            var _v_ = new Zeze.Builtin.Dbh2.BWalkKeyValue.Data();
-            _v_.assign(_e_);
-            _KeyValues.add(_v_);
-        }
+        _o_._KeyValues.toDataList(_KeyValues);
         _BucketEnd = _o_.isBucketEnd();
         _BucketRefuse = _o_.isBucketRefuse();
     }
 
     public void assign(BWalkResult.Data _o_) {
-        _KeyValues.clear();
-        for (var _e_ : _o_._KeyValues)
-            _KeyValues.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        Zeze.Transaction.Data.copyList(_o_._KeyValues, _KeyValues);
         _BucketEnd = _o_._BucketEnd;
         _BucketRefuse = _o_._BucketRefuse;
     }

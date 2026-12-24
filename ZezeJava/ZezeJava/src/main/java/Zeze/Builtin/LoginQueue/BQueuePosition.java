@@ -75,6 +75,8 @@ public final class BQueuePosition extends Zeze.Transaction.Bean implements BQueu
     }
 
     public void assign(BQueuePosition _o_) {
+        if (_o_ == this)
+            return;
         setQueuePosition(_o_.getQueuePosition());
         _unknown_ = _o_._unknown_;
     }
@@ -261,6 +263,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BQueuePosition.Data _o_) {
+        if (_o_ == this)
+            return;
         _QueuePosition = _o_._QueuePosition;
     }
 

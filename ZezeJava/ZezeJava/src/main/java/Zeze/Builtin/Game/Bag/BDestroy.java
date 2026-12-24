@@ -88,6 +88,8 @@ public final class BDestroy extends Zeze.Transaction.Bean implements BDestroyRea
     }
 
     public void assign(BDestroy _o_) {
+        if (_o_ == this)
+            return;
         setBagName(_o_.getBagName());
         setPosition(_o_.getPosition());
         _unknown_ = _o_._unknown_;

@@ -179,8 +179,7 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
 
     public void assign(BTransmit.Data _o_) {
         setActionName(_o_._ActionName);
-        _Roles.clear();
-        _Roles.addAll(_o_._Roles);
+        _Roles.assignData(_o_._Roles);
         setSender(_o_._Sender);
         setParameter(_o_._Parameter);
         setOnlineSetName(_o_._OnlineSetName);
@@ -188,6 +187,8 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
     }
 
     public void assign(BTransmit _o_) {
+        if (_o_ == this)
+            return;
         setActionName(_o_.getActionName());
         _Roles.assign(_o_._Roles);
         setSender(_o_.getSender());
@@ -561,13 +562,15 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BTransmit _o_) {
         _ActionName = _o_.getActionName();
         _Roles.clear();
-        _Roles.addAll(_o_._Roles);
+        _o_._Roles.forEach(_Roles::add);
         _Sender = _o_.getSender();
         _Parameter = _o_.getParameter();
         _OnlineSetName = _o_.getOnlineSetName();
     }
 
     public void assign(BTransmit.Data _o_) {
+        if (_o_ == this)
+            return;
         _ActionName = _o_._ActionName;
         _Roles.clear();
         _Roles.addAll(_o_._Roles);

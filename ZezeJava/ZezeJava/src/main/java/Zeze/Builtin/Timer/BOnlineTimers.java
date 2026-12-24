@@ -36,9 +36,9 @@ public final class BOnlineTimers extends Zeze.Transaction.Bean implements BOnlin
     }
 
     public void assign(BOnlineTimers _o_) {
-        _TimerIds.clear();
-        for (var _e_ : _o_._TimerIds.entrySet())
-            _TimerIds.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _TimerIds.assign(_o_._TimerIds);
         _unknown_ = _o_._unknown_;
     }
 

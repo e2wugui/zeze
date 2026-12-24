@@ -168,6 +168,8 @@ public final class BQueueTask extends Zeze.Transaction.Bean implements BQueueTas
     }
 
     public void assign(BQueueTask _o_) {
+        if (_o_ == this)
+            return;
         setQueueName(_o_.getQueueName());
         setTaskType(_o_.getTaskType());
         setTaskId(_o_.getTaskId());

@@ -155,39 +155,20 @@ public final class BPlayerData extends Zeze.Transaction.Bean implements BPlayerD
     public void assign(BPlayerData.Data _o_) {
         setRoleId(_o_._roleId);
         setName(_o_._name);
-        _items.clear();
-        for (var _e_ : _o_._items) {
-            var _v_ = new codecbench.zeze.BItem();
-            _v_.assign(_e_);
-            _items.add(_v_);
-        }
-        _skills.clear();
-        for (var _e_ : _o_._skills) {
-            var _v_ = new codecbench.zeze.BSkill();
-            _v_.assign(_e_);
-            _skills.add(_v_);
-        }
-        _equips.clear();
-        for (var _e_ : _o_._equips) {
-            var _v_ = new codecbench.zeze.BEquipment();
-            _v_.assign(_e_);
-            _equips.add(_v_);
-        }
+        _items.assignData(_o_._items);
+        _skills.assignData(_o_._skills);
+        _equips.assignData(_o_._equips);
         _unknown_ = null;
     }
 
     public void assign(BPlayerData _o_) {
+        if (_o_ == this)
+            return;
         setRoleId(_o_.getRoleId());
         setName(_o_.getName());
-        _items.clear();
-        for (var _e_ : _o_._items)
-            _items.add(_e_.copy());
-        _skills.clear();
-        for (var _e_ : _o_._skills)
-            _skills.add(_e_.copy());
-        _equips.clear();
-        for (var _e_ : _o_._equips)
-            _equips.add(_e_.copy());
+        _items.assign(_o_._items);
+        _skills.assign(_o_._skills);
+        _equips.assign(_o_._equips);
         _unknown_ = _o_._unknown_;
     }
 
@@ -610,37 +591,21 @@ public static final class Data extends Zeze.Transaction.Data {
         _roleId = _o_.getRoleId();
         _name = _o_.getName();
         _items.clear();
-        for (var _e_ : _o_._items) {
-            var _v_ = new codecbench.zeze.BItem.Data();
-            _v_.assign(_e_);
-            _items.add(_v_);
-        }
+        _o_._items.toDataList(_items);
         _skills.clear();
-        for (var _e_ : _o_._skills) {
-            var _v_ = new codecbench.zeze.BSkill.Data();
-            _v_.assign(_e_);
-            _skills.add(_v_);
-        }
+        _o_._skills.toDataList(_skills);
         _equips.clear();
-        for (var _e_ : _o_._equips) {
-            var _v_ = new codecbench.zeze.BEquipment.Data();
-            _v_.assign(_e_);
-            _equips.add(_v_);
-        }
+        _o_._equips.toDataList(_equips);
     }
 
     public void assign(BPlayerData.Data _o_) {
+        if (_o_ == this)
+            return;
         _roleId = _o_._roleId;
         _name = _o_._name;
-        _items.clear();
-        for (var _e_ : _o_._items)
-            _items.add(_e_.copy());
-        _skills.clear();
-        for (var _e_ : _o_._skills)
-            _skills.add(_e_.copy());
-        _equips.clear();
-        for (var _e_ : _o_._equips)
-            _equips.add(_e_.copy());
+        Zeze.Transaction.Data.copyList(_o_._items, _items);
+        Zeze.Transaction.Data.copyList(_o_._skills, _skills);
+        Zeze.Transaction.Data.copyList(_o_._equips, _equips);
     }
 
     @Override

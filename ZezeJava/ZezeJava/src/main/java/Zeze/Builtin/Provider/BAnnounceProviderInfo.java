@@ -221,6 +221,8 @@ public final class BAnnounceProviderInfo extends Zeze.Transaction.Bean implement
     }
 
     public void assign(BAnnounceProviderInfo _o_) {
+        if (_o_ == this)
+            return;
         setServiceNamePrefix(_o_.getServiceNamePrefix());
         setServiceIdentity(_o_.getServiceIdentity());
         setProviderDirectIp(_o_.getProviderDirectIp());
@@ -591,6 +593,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BAnnounceProviderInfo.Data _o_) {
+        if (_o_ == this)
+            return;
         _ServiceNamePrefix = _o_._ServiceNamePrefix;
         _ServiceIdentity = _o_._ServiceIdentity;
         _ProviderDirectIp = _o_._ProviderDirectIp;
