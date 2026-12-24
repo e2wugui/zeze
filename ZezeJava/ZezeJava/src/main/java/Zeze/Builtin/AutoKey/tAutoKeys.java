@@ -36,9 +36,13 @@ public final class tAutoKeys extends TableX<Zeze.Builtin.AutoKey.BSeedKey, Zeze.
 
     @Override
     public ByteBuffer encodeKey(Zeze.Builtin.AutoKey.BSeedKey _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
+    }
+
+    @Override
+    protected void checkCustomKeyLength(String _t_, Zeze.Builtin.AutoKey.BSeedKey _k_) {
+        if (13L + 3L * _k_.getKeyName().length() > Zeze.Transaction.Database.eMaxKeyLength)
+            super.checkCustomKeyLength(_t_, _k_);
     }
 
     @Override

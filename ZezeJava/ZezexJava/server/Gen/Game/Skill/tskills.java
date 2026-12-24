@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tskills extends TableX<Long, Game.Skill.BSkills>
         implements TableReadOnly<Long, Game.Skill.BSkills, Game.Skill.BSkillsReadOnly> {
     public tskills() {
-        super(-1442053111, "Game_Skill_tskills");
+        super(-1442053111, "Game_Skill_tskills", null, fixedKeyCheckMode(9));
     }
 
     public tskills(String _s_) {
-        super(-1442053111, "Game_Skill_tskills", _s_);
+        super(-1442053111, "Game_Skill_tskills", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tskills extends TableX<Long, Game.Skill.BSkills>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

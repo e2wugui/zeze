@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class TableImportant extends TableX<Long, demo.Module1.BValue>
         implements TableReadOnly<Long, demo.Module1.BValue, demo.Module1.BValueReadOnly> {
     public TableImportant() {
-        super(-1952630050, "demo_Module1_TableImportant");
+        super(-1952630050, "demo_Module1_TableImportant", null, fixedKeyCheckMode(9));
     }
 
     public TableImportant(String _s_) {
-        super(-1952630050, "demo_Module1_TableImportant", _s_);
+        super(-1952630050, "demo_Module1_TableImportant", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -87,9 +87,7 @@ public final class TableImportant extends TableX<Long, demo.Module1.BValue>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

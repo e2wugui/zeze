@@ -37,9 +37,13 @@ public final class tValueIdToNodeId extends TableX<Zeze.Builtin.Collections.Link
 
     @Override
     public ByteBuffer encodeKey(Zeze.Builtin.Collections.LinkedMap.BLinkedMapKey _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
+    }
+
+    @Override
+    protected void checkCustomKeyLength(String _t_, Zeze.Builtin.Collections.LinkedMap.BLinkedMapKey _k_) {
+        if (13L + 3L * _k_.getName().length() + 3L * _k_.getValueId().length() > Zeze.Transaction.Database.eMaxKeyLength)
+            super.checkCustomKeyLength(_t_, _k_);
     }
 
     @Override

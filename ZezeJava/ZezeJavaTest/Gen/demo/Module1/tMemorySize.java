@@ -11,11 +11,11 @@ import demo.Bean1ReadOnly;
 public final class tMemorySize extends TableX<Long, demo.Bean1>
         implements TableReadOnly<Long, demo.Bean1, demo.Bean1ReadOnly> {
     public tMemorySize() {
-        super(1133765191, "demo_Module1_tMemorySize");
+        super(1133765191, "demo_Module1_tMemorySize", null, fixedKeyCheckMode(9));
     }
 
     public tMemorySize(String _s_) {
-        super(1133765191, "demo_Module1_tMemorySize", _s_);
+        super(1133765191, "demo_Module1_tMemorySize", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -45,9 +45,7 @@ public final class tMemorySize extends TableX<Long, demo.Bean1>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

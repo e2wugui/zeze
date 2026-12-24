@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tSent extends TableX<String, Zeze.Builtin.RocketMQ.Producer.BTransactionMessageResult>
         implements TableReadOnly<String, Zeze.Builtin.RocketMQ.Producer.BTransactionMessageResult, Zeze.Builtin.RocketMQ.Producer.BTransactionMessageResultReadOnly> {
     public tSent() {
-        super(1695098005, "Zeze_Builtin_RocketMQ_Producer_tSent");
+        super(1695098005, "Zeze_Builtin_RocketMQ_Producer_tSent", null, KEY_CHECK_STRING);
     }
 
     public tSent(String _s_) {
-        super(1695098005, "Zeze_Builtin_RocketMQ_Producer_tSent", _s_);
+        super(1695098005, "Zeze_Builtin_RocketMQ_Producer_tSent", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -39,9 +39,7 @@ public final class tSent extends TableX<String, Zeze.Builtin.RocketMQ.Producer.B
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

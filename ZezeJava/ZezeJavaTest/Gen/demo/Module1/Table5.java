@@ -11,11 +11,11 @@ import demo.Module2.BValueReadOnly;
 public final class Table5 extends TableX<Long, demo.Module2.BValue>
         implements TableReadOnly<Long, demo.Module2.BValue, demo.Module2.BValueReadOnly> {
     public Table5() {
-        super(-1155541794, "demo_Module1_Table5");
+        super(-1155541794, "demo_Module1_Table5", null, fixedKeyCheckMode(9));
     }
 
     public Table5(String _s_) {
-        super(-1155541794, "demo_Module1_Table5", _s_);
+        super(-1155541794, "demo_Module1_Table5", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -41,9 +41,7 @@ public final class Table5 extends TableX<Long, demo.Module2.BValue>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

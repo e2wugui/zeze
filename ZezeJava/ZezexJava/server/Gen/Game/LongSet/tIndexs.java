@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tIndexs extends TableX<String, Game.LongSet.BNodeId>
         implements TableReadOnly<String, Game.LongSet.BNodeId, Game.LongSet.BNodeIdReadOnly> {
     public tIndexs() {
-        super(-262442665, "Game_LongSet_tIndexs");
+        super(-262442665, "Game_LongSet_tIndexs", null, KEY_CHECK_STRING);
     }
 
     public tIndexs(String _s_) {
-        super(-262442665, "Game_LongSet_tIndexs", _s_);
+        super(-262442665, "Game_LongSet_tIndexs", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -39,9 +39,7 @@ public final class tIndexs extends TableX<String, Game.LongSet.BNodeId>
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

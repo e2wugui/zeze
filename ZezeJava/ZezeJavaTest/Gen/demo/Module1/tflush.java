@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tflush extends TableX<Long, demo.Module1.BValue>
         implements TableReadOnly<Long, demo.Module1.BValue, demo.Module1.BValueReadOnly> {
     public tflush() {
-        super(-2038019403, "demo_Module1_tflush");
+        super(-2038019403, "demo_Module1_tflush", null, fixedKeyCheckMode(9));
     }
 
     public tflush(String _s_) {
-        super(-2038019403, "demo_Module1_tflush", _s_);
+        super(-2038019403, "demo_Module1_tflush", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -87,9 +87,7 @@ public final class tflush extends TableX<Long, demo.Module1.BValue>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

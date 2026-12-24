@@ -1111,7 +1111,123 @@ public class ByteBuffer implements IByteBuffer, Comparable<ByteBuffer> {
 			WriteByte(0);
 			return;
 		}
+		writeStringWithUtf8Size(str, utf8Size(str));
+	}
+
+	/** 精确预分配编码单个 boolean。 */
+	public static ByteBuffer encodeBool(boolean b) {
+		return Wrap(new byte[]{(byte)(b ? 1 : 0)});
+	}
+
+	/** 精确预分配编码单个 int（单次分支，避免 WriteLongSize + WriteLong 重复判断）。 */
+	public static ByteBuffer encodeInt(int v) {
+		return encodeLong(v);
+	}
+
+	/** 精确预分配编码单个 long（单次分支，避免 WriteLongSize + WriteLong 重复判断）。 */
+	public static ByteBuffer encodeLong(long v) {
+		if (v >= 0) {
+			if (v < 0x40) // 00xx xxxx
+				return Wrap(new byte[]{(byte)v});
+			if (v < 0x2000) // 010x xxxx +1B
+				return Wrap(new byte[]{(byte)((v >> 8) + 0x40), (byte)v});
+			if (v < 0x10_0000) // 0110 xxxx +2B
+				return Wrap(new byte[]{(byte)((v >> 16) + 0x60), (byte)(v >> 8), (byte)v});
+			if (v < 0x800_0000) { // 0111 0xxx +3B
+				byte[] bytes = new byte[4];
+				intBeHandler.set(bytes, 0, (int)v + 0x7000_0000);
+				return Wrap(bytes);
+			}
+			if (v < 0x4_0000_0000L) { // 0111 10xx +4B
+				byte[] bytes = new byte[5];
+				bytes[0] = (byte)((v >> 32) + 0x78);
+				intBeHandler.set(bytes, 1, (int)v);
+				return Wrap(bytes);
+			}
+			if (v < 0x200_0000_0000L) { // 0111 110x +5B
+				byte[] bytes = new byte[6];
+				bytes[0] = (byte)((v >> 40) + 0x7c);
+				bytes[1] = (byte)(v >> 32);
+				intBeHandler.set(bytes, 2, (int)v);
+				return Wrap(bytes);
+			}
+			if (v < 0x1_0000_0000_0000L) { // 0111 1110 +6B
+				byte[] bytes = new byte[7];
+				bytes[0] = 0x7e;
+				bytes[1] = (byte)(v >> 40);
+				bytes[2] = (byte)(v >> 32);
+				intBeHandler.set(bytes, 3, (int)v);
+				return Wrap(bytes);
+			}
+			if (v < 0x80_0000_0000_0000L) { // 0111 1111 0 +7B
+				byte[] bytes = new byte[8];
+				longBeHandler.set(bytes, 0, v + 0x7f00_0000_0000_0000L);
+				return Wrap(bytes);
+			}
+			// 0111 1111 1 +8B
+			byte[] bytes = new byte[9];
+			bytes[0] = 0x7f;
+			longBeHandler.set(bytes, 1, v + 0x8000_0000_0000_0000L);
+			return Wrap(bytes);
+		}
+		if (v >= -0x40) // 11xx xxxx
+			return Wrap(new byte[]{(byte)v});
+		if (v >= -0x2000) // 101x xxxx +1B
+			return Wrap(new byte[]{(byte)((v >> 8) - 0x40), (byte)v});
+		if (v >= -0x10_0000) // 1001 xxxx +2B
+			return Wrap(new byte[]{(byte)((v >> 16) - 0x60), (byte)(v >> 8), (byte)v});
+		if (v >= -0x800_0000) { // 1000 1xxx +3B
+			byte[] bytes = new byte[4];
+			intBeHandler.set(bytes, 0, (int)v - 0x7000_0000);
+			return Wrap(bytes);
+		}
+		if (v >= -0x4_0000_0000L) { // 1000 01xx +4B
+			byte[] bytes = new byte[5];
+			bytes[0] = (byte)((v >> 32) - 0x78);
+			intBeHandler.set(bytes, 1, (int)v);
+			return Wrap(bytes);
+		}
+		if (v >= -0x200_0000_0000L) { // 1000 001x +5B
+			byte[] bytes = new byte[6];
+			bytes[0] = (byte)((v >> 40) - 0x7c);
+			bytes[1] = (byte)(v >> 32);
+			intBeHandler.set(bytes, 2, (int)v);
+			return Wrap(bytes);
+		}
+		if (v >= -0x1_0000_0000_0000L) { // 1000 0001 +6B
+			byte[] bytes = new byte[7];
+			bytes[0] = (byte)0x81;
+			bytes[1] = (byte)(v >> 40);
+			bytes[2] = (byte)(v >> 32);
+			intBeHandler.set(bytes, 3, (int)v);
+			return Wrap(bytes);
+		}
+		if (v >= -0x80_0000_0000_0000L) { // 1000 0000 1 +7B
+			byte[] bytes = new byte[8];
+			longBeHandler.set(bytes, 0, v - 0x7f00_0000_0000_0000L);
+			return Wrap(bytes);
+		}
+		// 1000 0000 0 +8B
+		byte[] bytes = new byte[9];
+		bytes[0] = (byte)0x80;
+		longBeHandler.set(bytes, 1, v - 0x8000_0000_0000_0000L);
+		return Wrap(bytes);
+	}
+
+	/** 精确预分配编码单个字符串，避免小缓冲区扩容拷贝。 */
+	public static ByteBuffer encodeString(@Nullable String str) {
+		if (str == null || str.isEmpty()) {
+			ByteBuffer bb = Allocate(1);
+			bb.WriteByte(0);
+			return bb;
+		}
 		int bn = utf8Size(str);
+		ByteBuffer bb = Allocate(Math.addExact(WriteUIntSize(bn), bn));
+		bb.writeStringWithUtf8Size(str, bn);
+		return bb;
+	}
+
+	private void writeStringWithUtf8Size(String str, int bn) {
 		WriteUInt(bn);
 		EnsureWrite(bn);
 		byte[] buf = Bytes;
@@ -1176,6 +1292,14 @@ public class ByteBuffer implements IByteBuffer, Comparable<ByteBuffer> {
 
 	public void WriteBinary(Binary binary) {
 		binary.encode(this);
+	}
+
+	/** 精确预分配编码单个 Binary，避免小缓冲区扩容拷贝。 */
+	public static ByteBuffer encodeBinary(Binary binary) {
+		int n = binary.size();
+		ByteBuffer bb = Allocate(Math.addExact(WriteUIntSize(n), n));
+		binary.encode(bb);
+		return bb;
 	}
 
 	@Override

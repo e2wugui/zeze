@@ -91,9 +91,13 @@ public final class Table2 extends TableX<demo.Module1.Key, demo.Module1.BValue>
 
     @Override
     public ByteBuffer encodeKey(demo.Module1.Key _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
+    }
+
+    @Override
+    protected void checkCustomKeyLength(String _t_, demo.Module1.Key _k_) {
+        if (11L + 3L * _k_.getStr().length() > Zeze.Transaction.Database.eMaxKeyLength)
+            super.checkCustomKeyLength(_t_, _k_);
     }
 
     @Override

@@ -11,11 +11,11 @@ import demo.Bean1ReadOnly;
 public final class tAutoKeyRandom extends TableX<Zeze.Net.Binary, demo.Bean1>
         implements TableReadOnly<Zeze.Net.Binary, demo.Bean1, demo.Bean1ReadOnly> {
     public tAutoKeyRandom() {
-        super(447337544, "demo_Module1_tAutoKeyRandom");
+        super(447337544, "demo_Module1_tAutoKeyRandom", null, KEY_CHECK_BINARY);
     }
 
     public tAutoKeyRandom(String _s_) {
-        super(447337544, "demo_Module1_tAutoKeyRandom", _s_);
+        super(447337544, "demo_Module1_tAutoKeyRandom", _s_, KEY_CHECK_BINARY);
     }
 
     @Override
@@ -47,9 +47,7 @@ public final class tAutoKeyRandom extends TableX<Zeze.Net.Binary, demo.Bean1>
 
     @Override
     public ByteBuffer encodeKey(Zeze.Net.Binary _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteBinary(_v_);
-        return _os_;
+        return ByteBuffer.encodeBinary(_v_);
     }
 
     @Override

@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 
 import Zeze.Application;
 import Zeze.Config.DatabaseConf;
+import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
@@ -33,14 +34,36 @@ public abstract class Database extends ReentrantLock {
 	// KV 表统一 key 长度上限（取 SqlServer 聚集索引键限制 900 字节），便于表跨后端迁移。
 	public static final int eMaxKeyLength = 900;
 
+	// 由 eMaxKeyLength 推导的快速放行阈值：String 每 UTF-16 char 最多 3 UTF-8 字节。
+	private static final int eMaxFastStringKeyChars = (eMaxKeyLength - ByteBuffer.WriteUIntSize(eMaxKeyLength)) / 3;
+	private static final int eMaxFastBinaryKeyBytes = eMaxKeyLength - ByteBuffer.WriteUIntSize(eMaxKeyLength);
+
 	// 遍历游标（exclusiveStartKey）的长度上限，放行存量超长键并拦截异常游标。
 	public static final int eMaxLegacyKeyLength = 2712;
 
 	// 在 TableX 读写入口及后端 replace 兜底检查，超限在事务提交前拒绝。
 	protected static void checkKvKeyLength(String tableName, ByteBuffer key) {
-		if (key.size() > eMaxKeyLength)
+		checkKvKeyLength(tableName, key.size());
+	}
+
+	static void checkKvKeyLength(String tableName, long keyLength) {
+		if (keyLength > eMaxKeyLength)
 			throw new IllegalArgumentException(
-				"key too large for kv table '" + tableName + "': " + key.size() + " > " + eMaxKeyLength);
+				"key too large for kv table '" + tableName + "': " + keyLength + " > " + eMaxKeyLength);
+	}
+
+	static void checkKvStringKeyLength(String tableName, String key) {
+		if (key.length() <= eMaxFastStringKeyChars)
+			return;
+		int utf8Len = ByteBuffer.utf8Size(key);
+		checkKvKeyLength(tableName, ByteBuffer.WriteUIntSize(utf8Len) + (long)utf8Len);
+	}
+
+	static void checkKvBinaryKeyLength(String tableName, Binary key) {
+		int size = key.size();
+		if (size <= eMaxFastBinaryKeyBytes)
+			return;
+		checkKvKeyLength(tableName, ByteBuffer.WriteUIntSize(size) + (long)size);
 	}
 
 	// 游标长度护栏，放行存量上限内的键。

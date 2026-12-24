@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tbufs extends TableX<Long, Game.Buf.BBufs>
         implements TableReadOnly<Long, Game.Buf.BBufs, Game.Buf.BBufsReadOnly> {
     public tbufs() {
-        super(1844149833, "Game_Buf_tbufs");
+        super(1844149833, "Game_Buf_tbufs", null, fixedKeyCheckMode(9));
     }
 
     public tbufs(String _s_) {
-        super(1844149833, "Game_Buf_tbufs", _s_);
+        super(1844149833, "Game_Buf_tbufs", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tbufs extends TableX<Long, Game.Buf.BBufs>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

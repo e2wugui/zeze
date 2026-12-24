@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tQueueLastTaskId extends TableX<String, Zeze.Builtin.RedoQueue.BTaskId>
         implements TableReadOnly<String, Zeze.Builtin.RedoQueue.BTaskId, Zeze.Builtin.RedoQueue.BTaskIdReadOnly> {
     public tQueueLastTaskId() {
-        super(-1495051256, "Zeze_Builtin_RedoQueue_tQueueLastTaskId");
+        super(-1495051256, "Zeze_Builtin_RedoQueue_tQueueLastTaskId", null, KEY_CHECK_STRING);
     }
 
     public tQueueLastTaskId(String _s_) {
-        super(-1495051256, "Zeze_Builtin_RedoQueue_tQueueLastTaskId", _s_);
+        super(-1495051256, "Zeze_Builtin_RedoQueue_tQueueLastTaskId", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tQueueLastTaskId extends TableX<String, Zeze.Builtin.RedoQueu
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

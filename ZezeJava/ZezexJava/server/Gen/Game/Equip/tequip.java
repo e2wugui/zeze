@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tequip extends TableX<Long, Game.Equip.BEquips>
         implements TableReadOnly<Long, Game.Equip.BEquips, Game.Equip.BEquipsReadOnly> {
     public tequip() {
-        super(264042677, "Game_Equip_tequip");
+        super(264042677, "Game_Equip_tequip", null, fixedKeyCheckMode(9));
     }
 
     public tequip(String _s_) {
-        super(264042677, "Game_Equip_tequip", _s_);
+        super(264042677, "Game_Equip_tequip", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tequip extends TableX<Long, Game.Equip.BEquips>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

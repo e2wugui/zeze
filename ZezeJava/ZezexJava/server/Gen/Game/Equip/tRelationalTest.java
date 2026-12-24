@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tRelationalTest extends TableX<Long, Game.Equip.BRelational>
         implements TableReadOnly<Long, Game.Equip.BRelational, Game.Equip.BRelationalReadOnly> {
     public tRelationalTest() {
-        super(1462248996, "Game_Equip_tRelationalTest");
+        super(1462248996, "Game_Equip_tRelationalTest", null, fixedKeyCheckMode(9));
     }
 
     public tRelationalTest(String _s_) {
-        super(1462248996, "Game_Equip_tRelationalTest", _s_);
+        super(1462248996, "Game_Equip_tRelationalTest", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -43,9 +43,7 @@ public final class tRelationalTest extends TableX<Long, Game.Equip.BRelational>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

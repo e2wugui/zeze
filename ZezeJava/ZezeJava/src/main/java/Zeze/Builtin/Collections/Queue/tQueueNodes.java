@@ -38,9 +38,13 @@ public final class tQueueNodes extends TableX<Zeze.Builtin.Collections.Queue.BQu
 
     @Override
     public ByteBuffer encodeKey(Zeze.Builtin.Collections.Queue.BQueueNodeKey _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
+    }
+
+    @Override
+    protected void checkCustomKeyLength(String _t_, Zeze.Builtin.Collections.Queue.BQueueNodeKey _k_) {
+        if (17L + 3L * _k_.getName().length() > Zeze.Transaction.Database.eMaxKeyLength)
+            super.checkCustomKeyLength(_t_, _k_);
     }
 
     @Override

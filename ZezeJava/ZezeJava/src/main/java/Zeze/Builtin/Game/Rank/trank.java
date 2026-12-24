@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class trank extends TableX<Zeze.Builtin.Game.Rank.BConcurrentKey, Zeze.Builtin.Game.Rank.BRankList>
         implements TableReadOnly<Zeze.Builtin.Game.Rank.BConcurrentKey, Zeze.Builtin.Game.Rank.BRankList, Zeze.Builtin.Game.Rank.BRankListReadOnly> {
     public trank() {
-        super(-2043108039, "Zeze_Builtin_Game_Rank_trank");
+        super(-2043108039, "Zeze_Builtin_Game_Rank_trank", null, fixedKeyCheckMode(35));
     }
 
     public trank(String _s_) {
-        super(-2043108039, "Zeze_Builtin_Game_Rank_trank", _s_);
+        super(-2043108039, "Zeze_Builtin_Game_Rank_trank", _s_, fixedKeyCheckMode(35));
     }
 
     @Override
@@ -36,9 +36,7 @@ public final class trank extends TableX<Zeze.Builtin.Game.Rank.BConcurrentKey, Z
 
     @Override
     public ByteBuffer encodeKey(Zeze.Builtin.Game.Rank.BConcurrentKey _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
     }
 
     @Override

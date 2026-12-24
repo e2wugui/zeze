@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tNodeRoot extends TableX<Integer, Game.Timer.BNodeRoot>
         implements TableReadOnly<Integer, Game.Timer.BNodeRoot, Game.Timer.BNodeRootReadOnly> {
     public tNodeRoot() {
-        super(-514040774, "Game_Timer_tNodeRoot");
+        super(-514040774, "Game_Timer_tNodeRoot", null, fixedKeyCheckMode(5));
     }
 
     public tNodeRoot(String _s_) {
-        super(-514040774, "Game_Timer_tNodeRoot", _s_);
+        super(-514040774, "Game_Timer_tNodeRoot", _s_, fixedKeyCheckMode(5));
     }
 
     @Override
@@ -41,9 +41,7 @@ public final class tNodeRoot extends TableX<Integer, Game.Timer.BNodeRoot>
 
     @Override
     public ByteBuffer encodeKey(Integer _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteInt(_v_);
-        return _os_;
+        return ByteBuffer.encodeInt(_v_);
     }
 
     @Override

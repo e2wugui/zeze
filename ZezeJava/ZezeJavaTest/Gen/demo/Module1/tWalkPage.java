@@ -11,11 +11,11 @@ import demo.Bean1ReadOnly;
 public final class tWalkPage extends TableX<Integer, demo.Bean1>
         implements TableReadOnly<Integer, demo.Bean1, demo.Bean1ReadOnly> {
     public tWalkPage() {
-        super(705996042, "demo_Module1_tWalkPage");
+        super(705996042, "demo_Module1_tWalkPage", null, fixedKeyCheckMode(5));
     }
 
     public tWalkPage(String _s_) {
-        super(705996042, "demo_Module1_tWalkPage", _s_);
+        super(705996042, "demo_Module1_tWalkPage", _s_, fixedKeyCheckMode(5));
     }
 
     @Override
@@ -45,9 +45,7 @@ public final class tWalkPage extends TableX<Integer, demo.Bean1>
 
     @Override
     public ByteBuffer encodeKey(Integer _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteInt(_v_);
-        return _os_;
+        return ByteBuffer.encodeInt(_v_);
     }
 
     @Override

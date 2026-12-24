@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tSession extends TableX<String, Zeze.Builtin.HttpSession.BSessionValue>
         implements TableReadOnly<String, Zeze.Builtin.HttpSession.BSessionValue, Zeze.Builtin.HttpSession.BSessionValueReadOnly> {
     public tSession() {
-        super(223888315, "Zeze_Builtin_HttpSession_tSession");
+        super(223888315, "Zeze_Builtin_HttpSession_tSession", null, KEY_CHECK_STRING);
     }
 
     public tSession(String _s_) {
-        super(223888315, "Zeze_Builtin_HttpSession_tSession", _s_);
+        super(223888315, "Zeze_Builtin_HttpSession_tSession", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -41,9 +41,7 @@ public final class tSession extends TableX<String, Zeze.Builtin.HttpSession.BSes
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

@@ -39,16 +39,35 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	private static final Logger logger = LogManager.getLogger(TableX.class);
 	private static final boolean isTraceEnabled = logger.isTraceEnabled();
 
+	protected static final int KEY_CHECK_CUSTOM = 0;
+	protected static final int KEY_CHECK_SAFE = 1;
+	protected static final int KEY_CHECK_STRING = 2;
+	protected static final int KEY_CHECK_BINARY = 3;
+
+	protected static int fixedKeyCheckMode(long maxEncodedBytes) {
+		return maxEncodedBytes <= Database.eMaxKeyLength ? KEY_CHECK_SAFE : KEY_CHECK_CUSTOM;
+	}
+
+	private final int keyCheckMode;
 	private @Nullable AutoKey autoKey;
 	private volatile @Nullable TableCache<K, V> cache;
 	private volatile @Nullable Storage<K, V> storage;
 
 	public TableX(int id, String name) {
-		super(id, name);
+		this(id, name, null, KEY_CHECK_CUSTOM);
 	}
 
 	public TableX(int id, String name, @Nullable String suffix) {
+		this(id, name, suffix, KEY_CHECK_CUSTOM);
+	}
+
+	protected TableX(int id, String name, @Nullable String suffix, int keyCheckMode) {
 		super(id, name, suffix);
+		this.keyCheckMode = keyCheckMode;
+	}
+
+	final int getKeyCheckMode() {
+		return keyCheckMode;
 	}
 
 	public @Nullable TableCache<K, V> getCache() {
@@ -147,8 +166,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		r.enterFairLock(); // 对同一个记录，不允许重入。
 	}
 
-	private AtomicTupleRecord<K, V> load(K key) {
-		var tkey = new TableKey(getId(), key);
+	private AtomicTupleRecord<K, V> load(TableKey tkey, K key) {
 		while (true) {
 			var r = requireCache().getOrAdd(key, () -> new Record1<>(this, key, null));
 			enterFairLockInOrder(r, tkey);
@@ -442,7 +460,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		Zeze.Util.Task.runInDbIoPool(() -> requireCache().getDataMap().entrySet().parallelStream().forEach((e) -> {
 			var k = e.getKey();
 			var v = e.getValue();
-			if (Objects.requireNonNull(globalAgent).getGlobalCacheManagerHashIndex(encodeGlobalKey(k)) == GlobalCacheManagerHashIndex) {
+			if (globalAgent.getGlobalCacheManagerHashIndex(encodeGlobalKey(k)) == GlobalCacheManagerHashIndex) {
 				var lockey = locks.get(new TableKey(getId(), k));
 				if (lockey.tryEnterWriteLock(0)) {
 					try {
@@ -497,30 +515,68 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 	// 读入口在冷路径检查键长，写入口在顶部检查（防 remove 后同事务写回）；remove/walk 不检查以支持清理存量超长键。
 	final void checkKeyLength(K key) {
-		Database.checkKvKeyLength(getName(), encodeKey(key));
+		checkKeyLength(getName(), key);
 	}
 
-	public final @Nullable V get(K key) {
+	final void checkKeyLength(String tableName, K key) {
+		switch (keyCheckMode) {
+			case KEY_CHECK_SAFE -> {
+			}
+			case KEY_CHECK_STRING -> Database.checkKvStringKeyLength(tableName, (String)key);
+			case KEY_CHECK_BINARY -> Database.checkKvBinaryKeyLength(tableName, (Binary)key);
+			default -> checkCustomKeyLength(tableName, key);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	final void checkObjectKeyLength(Object key) {
+		checkKeyLength(getName(), (K)key);
+	}
+
+	/**
+	 * 自定义表或含变长字段 BeanKey 的键长检查钩子；仅在 {@link #KEY_CHECK_CUSTOM} 下被调用。
+	 * 显式传入 {@code tableName} 以便模板动态表报错显示自身表名。
+	 */
+	protected void checkCustomKeyLength(String tableName, K key) {
+		Database.checkKvKeyLength(tableName, encodeKey(key));
+	}
+
+	private Transaction requireTransaction() {
 		var currentT = Transaction.getCurrent();
 		if (currentT == null)
 			throw new IllegalStateException("no current transaction. table=" + getName());
-		//noinspection ConstantValue
+		return currentT;
+	}
+
+	private static void requireKey(@Nullable Object key) {
 		if (key == null)
 			throw new IllegalArgumentException("key is null");
+	}
+
+	private static void requireValue(@Nullable Object value) {
+		if (value == null)
+			throw new IllegalArgumentException("value is null");
+	}
+
+	private RecordAccessed loadAndRecord(Transaction currentT, TableKey tkey, K key) {
+		var r = load(tkey, key);
+		var cr = new RecordAccessed(r);
+		currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr);
+		return cr;
+	}
+
+	@SuppressWarnings("unchecked")
+	public final @Nullable V get(K key) {
+		var currentT = requireTransaction();
+		requireKey(key);
 
 		var tkey = new TableKey(getId(), key);
 		var cr = currentT.getRecordAccessed(tkey);
-		if (cr != null) {
-			@SuppressWarnings("unchecked")
-			var r = (V)cr.newestValue();
-			return r;
-		}
+		if (cr != null)
+			return (V)cr.newestValue();
 
 		checkKeyLength(key);
-		var r = load(key);
-		var v = r.strongRef();
-		currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), new RecordAccessed(r));
-		return v;
+		return (V)loadAndRecord(currentT, tkey, key).atomicTupleRecord.strongRef();
 	}
 
 	public final boolean contains(K key) {
@@ -531,37 +587,25 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		return getOrAdd(key, null);
 	}
 
+	@SuppressWarnings("unchecked")
 	public final V getOrAdd(K key, @Nullable OutObject<Boolean> isAdd) {
-		var currentT = Transaction.getCurrent();
-		if (currentT == null)
-			throw new IllegalStateException("no current transaction. table=" + getName());
-		//noinspection ConstantValue
-		if (key == null)
-			throw new IllegalArgumentException("key is null");
+		var currentT = requireTransaction();
+		requireKey(key);
 
 		checkKeyLength(key);
 		var tkey = new TableKey(getId(), key);
 		var cr = currentT.getRecordAccessed(tkey);
+		V existing;
 		if (cr != null) {
-			@SuppressWarnings("unchecked")
-			V crv = (V)cr.newestValue();
-			if (crv != null) {
-				if (isAdd != null)
-					isAdd.value = false;
-				return crv;
-			}
-			// add
+			existing = (V)cr.newestValue();
 		} else {
-			var r = load(key);
-			cr = new RecordAccessed(r);
-			var v = r.strongRef();
-			currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr);
-			if (v != null) {
-				if (isAdd != null)
-					isAdd.value = false;
-				return v;
-			}
-			// add
+			cr = loadAndRecord(currentT, tkey, key);
+			existing = (V)cr.atomicTupleRecord.strongRef();
+		}
+		if (existing != null) {
+			if (isAdd != null)
+				isAdd.value = false;
+			return existing;
 		}
 		if (isAdd != null)
 			isAdd.value = true;
@@ -572,20 +616,21 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	}
 
 	public final boolean tryAdd(K key, V value) {
-		//noinspection ConstantValue
-		if (value == null)
-			throw new IllegalArgumentException("value is null");
+		var currentT = requireTransaction();
+		requireKey(key);
+		requireValue(value);
 		checkKeyLength(key);
-		if (get(key) != null)
-			return false;
-
-		var currentT = Transaction.getCurrent();
-		if (currentT == null)
-			throw new IllegalStateException("no current transaction. table=" + getName());
 
 		var tkey = new TableKey(getId(), key);
 		var cr = currentT.getRecordAccessed(tkey);
-		//noinspection DataFlowIssue
+		if (cr != null) {
+			if (cr.newestValue() != null)
+				return false;
+		} else {
+			cr = loadAndRecord(currentT, tkey, key);
+			if (cr.atomicTupleRecord.strongRef() != null)
+				return false;
+		}
 		value.initRootInfoWithRedo(cr.atomicTupleRecord.record().createRootInfoIfNeed(tkey), null);
 		cr.put(currentT, value);
 		return true;
@@ -599,24 +644,15 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	}
 
 	public final void put(K key, V value) {
-		var currentT = Transaction.getCurrent();
-		if (currentT == null)
-			throw new IllegalStateException("no current transaction. table=" + getName());
-		//noinspection ConstantValue
-		if (key == null)
-			throw new IllegalArgumentException("key is null");
-		//noinspection ConstantValue
-		if (value == null)
-			throw new IllegalArgumentException("value is null");
+		var currentT = requireTransaction();
+		requireKey(key);
+		requireValue(value);
 
 		checkKeyLength(key);
 		var tkey = new TableKey(getId(), key);
 		var cr = currentT.getRecordAccessed(tkey);
-		if (cr == null) {
-			var r = load(key);
-			cr = new RecordAccessed(r);
-			currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr);
-		}
+		if (cr == null)
+			cr = loadAndRecord(currentT, tkey, key);
 		value.initRootInfoWithRedo(cr.atomicTupleRecord.record().createRootInfoIfNeed(tkey), null);
 		cr.put(currentT, value);
 	}
@@ -629,23 +665,13 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 	// 逻辑几乎和Put一样，故意保持独立实现。
 	public final void remove(K key) {
-		var currentT = Transaction.getCurrent();
-		if (currentT == null)
-			throw new IllegalStateException("no current transaction. table=" + getName());
-		//noinspection ConstantValue
-		if (key == null)
-			throw new IllegalArgumentException("key is null");
+		var currentT = requireTransaction();
+		requireKey(key);
 
 		var tkey = new TableKey(getId(), key);
 		var cr = currentT.getRecordAccessed(tkey);
-		if (cr != null) {
-			cr.put(currentT, null);
-			return;
-		}
-
-		var r = load(key);
-		cr = new RecordAccessed(r);
-		currentT.addRecordAccessed(r.record().createRootInfoIfNeed(tkey), cr);
+		if (cr == null)
+			cr = loadAndRecord(currentT, tkey, key);
 		cr.put(currentT, null);
 	}
 
@@ -1113,9 +1139,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 */
 	@SuppressWarnings("unchecked")
 	public final @Nullable V selectCopy(K key) {
-		//noinspection ConstantValue
-		if (key == null)
-			throw new IllegalArgumentException("key is null");
+		requireKey(key);
 		checkKeyLength(key);
 		var tkey = new TableKey(getId(), key);
 		var currentT = Transaction.getCurrent();
@@ -1146,7 +1170,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						r.exitFairLock();
 					}
 				}
-				v = load(key).strongRef();
+				v = load(tkey, key).strongRef();
 				if (v == null)
 					return null;
 				if (lockey == null)
@@ -1190,9 +1214,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 */
 	@SuppressWarnings("unchecked")
 	public final @Nullable V selectDirty(K key, int cacheTTL) {
-		//noinspection ConstantValue
-		if (key == null)
-			throw new IllegalArgumentException("key is null");
+		requireKey(key);
 		checkKeyLength(key);
 		var tkey = new TableKey(getId(), key);
 		var currentT = Transaction.getCurrent();
@@ -1255,6 +1277,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		var st = storage;
 		if (st == null)
 			throw new IllegalStateException("no database");
+		requireKey(key);
 		checkKeyLength(key);
 		return st.find(key);
 	}

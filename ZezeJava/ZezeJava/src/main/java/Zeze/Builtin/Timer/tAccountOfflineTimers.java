@@ -37,9 +37,13 @@ public final class tAccountOfflineTimers extends TableX<Zeze.Builtin.Timer.BAcco
 
     @Override
     public ByteBuffer encodeKey(Zeze.Builtin.Timer.BAccountClientId _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
+    }
+
+    @Override
+    protected void checkCustomKeyLength(String _t_, Zeze.Builtin.Timer.BAccountClientId _k_) {
+        if (13L + 3L * _k_.getAccount().length() + 3L * _k_.getClientId().length() > Zeze.Transaction.Database.eMaxKeyLength)
+            super.checkCustomKeyLength(_t_, _k_);
     }
 
     @Override

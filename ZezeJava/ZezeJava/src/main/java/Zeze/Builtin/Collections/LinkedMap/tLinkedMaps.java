@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tLinkedMaps extends TableX<String, Zeze.Builtin.Collections.LinkedMap.BLinkedMap>
         implements TableReadOnly<String, Zeze.Builtin.Collections.LinkedMap.BLinkedMap, Zeze.Builtin.Collections.LinkedMap.BLinkedMapReadOnly> {
     public tLinkedMaps() {
-        super(-72689413, "Zeze_Builtin_Collections_LinkedMap_tLinkedMaps");
+        super(-72689413, "Zeze_Builtin_Collections_LinkedMap_tLinkedMaps", null, KEY_CHECK_STRING);
     }
 
     public tLinkedMaps(String _s_) {
-        super(-72689413, "Zeze_Builtin_Collections_LinkedMap_tLinkedMaps", _s_);
+        super(-72689413, "Zeze_Builtin_Collections_LinkedMap_tLinkedMaps", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -43,9 +43,7 @@ public final class tLinkedMaps extends TableX<String, Zeze.Builtin.Collections.L
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

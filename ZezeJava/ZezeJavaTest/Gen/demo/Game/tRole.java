@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tRole extends TableX<Long, demo.Game.BRole>
         implements TableReadOnly<Long, demo.Game.BRole, demo.Game.BRoleReadOnly> {
     public tRole() {
-        super(-346746253, "demo_Game_tRole");
+        super(-346746253, "demo_Game_tRole", null, fixedKeyCheckMode(9));
     }
 
     public tRole(String _s_) {
-        super(-346746253, "demo_Game_tRole", _s_);
+        super(-346746253, "demo_Game_tRole", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -49,9 +49,7 @@ public final class tRole extends TableX<Long, demo.Game.BRole>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

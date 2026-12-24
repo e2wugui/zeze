@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tDepartment extends TableX<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentRoot>
         implements TableReadOnly<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentRoot, Zeze.Builtin.Collections.DepartmentTree.BDepartmentRootReadOnly> {
     public tDepartment() {
-        super(-1108948075, "Zeze_Builtin_Collections_DepartmentTree_tDepartment");
+        super(-1108948075, "Zeze_Builtin_Collections_DepartmentTree_tDepartment", null, KEY_CHECK_STRING);
     }
 
     public tDepartment(String _s_) {
-        super(-1108948075, "Zeze_Builtin_Collections_DepartmentTree_tDepartment", _s_);
+        super(-1108948075, "Zeze_Builtin_Collections_DepartmentTree_tDepartment", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -43,9 +43,7 @@ public final class tDepartment extends TableX<String, Zeze.Builtin.Collections.D
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

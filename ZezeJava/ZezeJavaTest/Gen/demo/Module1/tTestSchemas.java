@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tTestSchemas extends TableX<Long, demo.Module1.BTestSchemas>
         implements TableReadOnly<Long, demo.Module1.BTestSchemas, demo.Module1.BTestSchemasReadOnly> {
     public tTestSchemas() {
-        super(1639309574, "demo_Module1_tTestSchemas");
+        super(1639309574, "demo_Module1_tTestSchemas", null, fixedKeyCheckMode(9));
     }
 
     public tTestSchemas(String _s_) {
-        super(1639309574, "demo_Module1_tTestSchemas", _s_);
+        super(1639309574, "demo_Module1_tTestSchemas", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -39,9 +39,7 @@ public final class tTestSchemas extends TableX<Long, demo.Module1.BTestSchemas>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

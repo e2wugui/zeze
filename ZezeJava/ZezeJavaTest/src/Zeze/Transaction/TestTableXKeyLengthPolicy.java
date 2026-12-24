@@ -4,7 +4,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import Zeze.Application;
+import Zeze.Builtin.Collections.DepartmentTree.tDepartment;
 import Zeze.Builtin.RedoQueue.BTaskId;
+import Zeze.Builtin.Timer.BAccountClientId;
+import Zeze.Builtin.Timer.tAccountOfflineTimers;
 import Zeze.Config;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
@@ -139,6 +142,92 @@ public class TestTableXKeyLengthPolicy {
 				return 0L;
 			}, "TestTableXKeyLengthPolicy.rewrite").call());
 			assertNotNull(reWrite[0]);
+
+			// tryAdd(null, v) 在事务内应抛 IllegalArgumentException("key is null") 而非 NPE。
+			var nullKeyRejected = new IllegalArgumentException[1];
+			assertEquals(0L, app.newProcedure((FuncLong)() -> {
+				try {
+					//noinspection DataFlowIssue
+					table.tryAdd(null, new BTaskId());
+				} catch (IllegalArgumentException e) {
+					nullKeyRejected[0] = e;
+				}
+				return 0L;
+			}, "TestTableXKeyLengthPolicy.tryAddNullKey").call());
+			assertNotNull(nullKeyRejected[0]);
+			assertEquals("key is null", nullKeyRejected[0].getMessage());
+
+			// 模板构造的 TableDynamic 委托模板 checkKeyLength 时，异常消息须显示动态表名。
+			var tplTable = new tAccountOfflineTimers();
+			var dynName = "TestTableXKeyLengthPolicy_dyn_acct";
+			var dynTable = new TableDynamic<>(app, dynName, tplTable);
+			var raw = ByteBuffer.Allocate();
+			raw.WriteTag(0, 1, ByteBuffer.BYTES);
+			raw.WriteString("a".repeat(450));
+			raw.WriteTag(1, 2, ByteBuffer.BYTES);
+			raw.WriteString("b".repeat(450));
+			raw.WriteByte(0);
+			var expectedSize = raw.size();
+			var overlongKey = BAccountClientId.readFrom(raw);
+			var dynRejected = new IllegalArgumentException[1];
+			assertEquals(0L, app.newProcedure((FuncLong)() -> {
+				try {
+					dynTable.get(overlongKey);
+				} catch (IllegalArgumentException e) {
+					dynRejected[0] = e;
+				}
+				return 0L;
+			}, "TestTableXKeyLengthPolicy.dynTemplate").call());
+			assertNotNull(dynRejected[0]);
+			var dynMsg = dynRejected[0].getMessage();
+			assertTrue(dynMsg.contains(dynName), dynMsg);
+			assertFalse(dynMsg.contains(tplTable.getName()), dynMsg);
+			assertTrue(dynMsg.contains(String.valueOf(expectedSize)), dynMsg);
+
+			// String 模板 TableDynamic 应直接继承 KEY_CHECK_STRING 模式，且超长报错显示动态表名。
+			var strTpl = new tDepartment();
+			var dynStrName = "TestTableXKeyLengthPolicy_dyn_dept";
+			var dynStrTable = new TableDynamic<>(app, dynStrName, strTpl);
+			assertEquals(TableX.KEY_CHECK_STRING, dynStrTable.getKeyCheckMode());
+			var dynStrRejected = new IllegalArgumentException[1];
+			assertEquals(0L, app.newProcedure((FuncLong)() -> {
+				try {
+					dynStrTable.get("a".repeat(899));
+				} catch (IllegalArgumentException e) {
+					dynStrRejected[0] = e;
+				}
+				return 0L;
+			}, "TestTableXKeyLengthPolicy.dynStrTemplate").call());
+			assertNotNull(dynStrRejected[0]);
+			var dynStrMsg = dynStrRejected[0].getMessage();
+			assertTrue(dynStrMsg.contains(dynStrName), dynStrMsg);
+			assertFalse(dynStrMsg.contains(strTpl.getName()), dynStrMsg);
+			assertTrue(dynStrMsg.contains("901"), dynStrMsg);
+
+			// selectFromDatabase(null) 应抛 IllegalArgumentException("key is null")。
+			//noinspection DataFlowIssue
+			var selectNullEx = assertThrows(IllegalArgumentException.class, () -> table.selectFromDatabase(null));
+			assertEquals("key is null", selectNullEx.getMessage());
+
+			// 同事务 remove 后再 tryAdd：合法键成功写入，超长键仍被拦截。
+			var reTryAdd = new IllegalArgumentException[1];
+			assertEquals(0L, app.newProcedure((FuncLong)() -> {
+				table.remove(tooLong);
+				try {
+					table.tryAdd(tooLong, new BTaskId());
+				} catch (IllegalArgumentException e) {
+					reTryAdd[0] = e;
+				}
+				table.remove(maxKey);
+				var reAdded = new BTaskId();
+				reAdded.setTaskId(99);
+				assertTrue(table.tryAdd(maxKey, reAdded));
+				assertFalse(table.tryAdd(maxKey, new BTaskId()));
+				assertEquals(99L, requireNonNull(table.get(maxKey)).getTaskId());
+				return 0L;
+			}, "TestTableXKeyLengthPolicy.removeThenTryAdd").call());
+			assertNotNull(reTryAdd[0]);
+			assertEquals(99L, requireNonNull(table.selectFromDatabase(maxKey)).getTaskId());
 
 			// 删除 900 键收尾全流程。
 			assertEquals(0L, app.newProcedure((FuncLong)() -> {

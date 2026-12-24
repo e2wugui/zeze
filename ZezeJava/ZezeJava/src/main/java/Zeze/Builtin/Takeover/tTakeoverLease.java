@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tTakeoverLease extends TableX<Integer, Zeze.Builtin.Takeover.BTakeoverLease>
         implements TableReadOnly<Integer, Zeze.Builtin.Takeover.BTakeoverLease, Zeze.Builtin.Takeover.BTakeoverLeaseReadOnly> {
     public tTakeoverLease() {
-        super(1920559310, "Zeze_Builtin_Takeover_tTakeoverLease");
+        super(1920559310, "Zeze_Builtin_Takeover_tTakeoverLease", null, fixedKeyCheckMode(5));
     }
 
     public tTakeoverLease(String _s_) {
-        super(1920559310, "Zeze_Builtin_Takeover_tTakeoverLease", _s_);
+        super(1920559310, "Zeze_Builtin_Takeover_tTakeoverLease", _s_, fixedKeyCheckMode(5));
     }
 
     @Override
@@ -40,9 +40,7 @@ public final class tTakeoverLease extends TableX<Integer, Zeze.Builtin.Takeover.
 
     @Override
     public ByteBuffer encodeKey(Integer _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteInt(_v_);
-        return _os_;
+        return ByteBuffer.encodeInt(_v_);
     }
 
     @Override

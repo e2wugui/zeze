@@ -37,9 +37,13 @@ public final class tbag extends TableX<Zeze.Builtin.Game.Bag.BBagKey, Zeze.Built
 
     @Override
     public ByteBuffer encodeKey(Zeze.Builtin.Game.Bag.BBagKey _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
+    }
+
+    @Override
+    protected void checkCustomKeyLength(String _t_, Zeze.Builtin.Game.Bag.BBagKey _k_) {
+        if (17L + 3L * _k_.getBagName().length() > Zeze.Transaction.Database.eMaxKeyLength)
+            super.checkCustomKeyLength(_t_, _k_);
     }
 
     @Override

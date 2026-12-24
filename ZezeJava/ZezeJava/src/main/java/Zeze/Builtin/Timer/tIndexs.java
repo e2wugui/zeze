@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tIndexs extends TableX<String, Zeze.Builtin.Timer.BIndex>
         implements TableReadOnly<String, Zeze.Builtin.Timer.BIndex, Zeze.Builtin.Timer.BIndexReadOnly> {
     public tIndexs() {
-        super(833718, "Zeze_Builtin_Timer_tIndexs");
+        super(833718, "Zeze_Builtin_Timer_tIndexs", null, KEY_CHECK_STRING);
     }
 
     public tIndexs(String _s_) {
-        super(833718, "Zeze_Builtin_Timer_tIndexs", _s_);
+        super(833718, "Zeze_Builtin_Timer_tIndexs", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -42,9 +42,7 @@ public final class tIndexs extends TableX<String, Zeze.Builtin.Timer.BIndex>
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

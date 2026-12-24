@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tOnline extends TableX<Long, Zeze.Builtin.Game.Online.BOnline>
         implements TableReadOnly<Long, Zeze.Builtin.Game.Online.BOnline, Zeze.Builtin.Game.Online.BOnlineReadOnly> {
     public tOnline() {
-        super(-1094649995, "Zeze_Builtin_Game_Online_tOnline");
+        super(-1094649995, "Zeze_Builtin_Game_Online_tOnline", null, fixedKeyCheckMode(9));
     }
 
     public tOnline(String _s_) {
-        super(-1094649995, "Zeze_Builtin_Game_Online_tOnline", _s_);
+        super(-1094649995, "Zeze_Builtin_Game_Online_tOnline", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -43,9 +43,7 @@ public final class tOnline extends TableX<Long, Zeze.Builtin.Game.Online.BOnline
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

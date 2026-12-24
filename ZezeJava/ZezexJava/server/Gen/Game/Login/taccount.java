@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class taccount extends TableX<String, Game.Login.BAccount>
         implements TableReadOnly<String, Game.Login.BAccount, Game.Login.BAccountReadOnly> {
     public taccount() {
-        super(-177404977, "Game_Login_taccount");
+        super(-177404977, "Game_Login_taccount", null, KEY_CHECK_STRING);
     }
 
     public taccount(String _s_) {
-        super(-177404977, "Game_Login_taccount", _s_);
+        super(-177404977, "Game_Login_taccount", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -39,9 +39,7 @@ public final class taccount extends TableX<String, Game.Login.BAccount>
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

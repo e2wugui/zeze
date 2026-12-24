@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tAccountTimers extends TableX<String, Zeze.Builtin.Timer.BArchOnlineTimer>
         implements TableReadOnly<String, Zeze.Builtin.Timer.BArchOnlineTimer, Zeze.Builtin.Timer.BArchOnlineTimerReadOnly> {
     public tAccountTimers() {
-        super(1803422289, "Zeze_Builtin_Timer_tAccountTimers");
+        super(1803422289, "Zeze_Builtin_Timer_tAccountTimers", null, KEY_CHECK_STRING);
     }
 
     public tAccountTimers(String _s_) {
-        super(1803422289, "Zeze_Builtin_Timer_tAccountTimers", _s_);
+        super(1803422289, "Zeze_Builtin_Timer_tAccountTimers", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -48,9 +48,7 @@ public final class tAccountTimers extends TableX<String, Zeze.Builtin.Timer.BArc
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

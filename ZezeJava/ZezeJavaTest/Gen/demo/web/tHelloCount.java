@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tHelloCount extends TableX<Long, demo.web.BCount>
         implements TableReadOnly<Long, demo.web.BCount, demo.web.BCountReadOnly> {
     public tHelloCount() {
-        super(-968344573, "demo_web_tHelloCount");
+        super(-968344573, "demo_web_tHelloCount", null, fixedKeyCheckMode(9));
     }
 
     public tHelloCount(String _s_) {
-        super(-968344573, "demo_web_tHelloCount", _s_);
+        super(-968344573, "demo_web_tHelloCount", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tHelloCount extends TableX<Long, demo.web.BCount>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

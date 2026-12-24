@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tCollectionWorkload extends TableX<Long, demo.Module1.BValue>
         implements TableReadOnly<Long, demo.Module1.BValue, demo.Module1.BValueReadOnly> {
     public tCollectionWorkload() {
-        super(-1479586917, "demo_Module1_tCollectionWorkload");
+        super(-1479586917, "demo_Module1_tCollectionWorkload", null, fixedKeyCheckMode(9));
     }
 
     public tCollectionWorkload(String _s_) {
-        super(-1479586917, "demo_Module1_tCollectionWorkload", _s_);
+        super(-1479586917, "demo_Module1_tCollectionWorkload", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -87,9 +87,7 @@ public final class tCollectionWorkload extends TableX<Long, demo.Module1.BValue>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

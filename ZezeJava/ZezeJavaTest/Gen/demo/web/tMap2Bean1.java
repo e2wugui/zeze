@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tMap2Bean1 extends TableX<Long, demo.web.BMap2Bean1>
         implements TableReadOnly<Long, demo.web.BMap2Bean1, demo.web.BMap2Bean1ReadOnly> {
     public tMap2Bean1() {
-        super(-855147520, "demo_web_tMap2Bean1");
+        super(-855147520, "demo_web_tMap2Bean1", null, fixedKeyCheckMode(9));
     }
 
     public tMap2Bean1(String _s_) {
-        super(-855147520, "demo_web_tMap2Bean1", _s_);
+        super(-855147520, "demo_web_tMap2Bean1", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tMap2Bean1 extends TableX<Long, demo.web.BMap2Bean1>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

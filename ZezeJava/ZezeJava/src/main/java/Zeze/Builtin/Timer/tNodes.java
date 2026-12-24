@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tNodes extends TableX<Long, Zeze.Builtin.Timer.BNode>
         implements TableReadOnly<Long, Zeze.Builtin.Timer.BNode, Zeze.Builtin.Timer.BNodeReadOnly> {
     public tNodes() {
-        super(453698467, "Zeze_Builtin_Timer_tNodes");
+        super(453698467, "Zeze_Builtin_Timer_tNodes", null, fixedKeyCheckMode(9));
     }
 
     public tNodes(String _s_) {
-        super(453698467, "Zeze_Builtin_Timer_tNodes", _s_);
+        super(453698467, "Zeze_Builtin_Timer_tNodes", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -41,9 +41,7 @@ public final class tNodes extends TableX<Long, Zeze.Builtin.Timer.BNode>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

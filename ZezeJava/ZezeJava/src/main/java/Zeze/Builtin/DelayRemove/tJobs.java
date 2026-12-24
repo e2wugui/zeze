@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tJobs extends TableX<Integer, Zeze.Builtin.DelayRemove.BJobs>
         implements TableReadOnly<Integer, Zeze.Builtin.DelayRemove.BJobs, Zeze.Builtin.DelayRemove.BJobsReadOnly> {
     public tJobs() {
-        super(-582299608, "Zeze_Builtin_DelayRemove_tJobs");
+        super(-582299608, "Zeze_Builtin_DelayRemove_tJobs", null, fixedKeyCheckMode(5));
     }
 
     public tJobs(String _s_) {
-        super(-582299608, "Zeze_Builtin_DelayRemove_tJobs", _s_);
+        super(-582299608, "Zeze_Builtin_DelayRemove_tJobs", _s_, fixedKeyCheckMode(5));
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tJobs extends TableX<Integer, Zeze.Builtin.DelayRemove.BJobs>
 
     @Override
     public ByteBuffer encodeKey(Integer _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteInt(_v_);
-        return _os_;
+        return ByteBuffer.encodeInt(_v_);
     }
 
     @Override

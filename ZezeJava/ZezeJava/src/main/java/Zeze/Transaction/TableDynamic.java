@@ -2,6 +2,7 @@ package Zeze.Transaction;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import Zeze.Application;
 import Zeze.Serialize.SQLStatement;
@@ -14,6 +15,7 @@ import org.jspecify.annotations.Nullable;
  */
 public class TableDynamic<K extends Comparable<K>, V extends Bean> extends TableX<K, V> {
 	private final Function<K, ByteBuffer> keyEncoder;
+	private final @Nullable BiConsumer<String, K> keyLengthChecker;
 	private final Function<ByteBuffer, K> keyDecoder;
 	private final Factory<V> valueFactory;
 	private final boolean isAutoKey;
@@ -25,6 +27,8 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 	public TableDynamic(Application zeze, String tableName, TableX<K, V> template) {
 		this(zeze, tableName,
 				template::encodeKey,
+				template.getKeyCheckMode(),
+				template.getKeyCheckMode() == KEY_CHECK_CUSTOM ? template::checkCustomKeyLength : null,
 				template::decodeKey,
 				template::newValue,
 				template.isAutoKey(),
@@ -47,16 +51,20 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 						Factory<V> valueFactory, boolean isAutoKey, @Nullable String tplTableName,
 						Class<? extends Comparable<?>> keyClass,
 						Class<? extends Bean> valueClass) {
-		this(zeze, tableName, keyEncoder, keyDecoder, valueFactory, isAutoKey, false, tplTableName, keyClass, valueClass);
+		this(zeze, tableName, keyEncoder, KEY_CHECK_CUSTOM, null, keyDecoder, valueFactory, isAutoKey, false, tplTableName, keyClass, valueClass);
 	}
 
 	private TableDynamic(Application zeze, String tableName,
-						 Function<K, ByteBuffer> keyEncoder, Function<ByteBuffer, K> keyDecoder,
+						 Function<K, ByteBuffer> keyEncoder,
+						 int keyCheckMode,
+						 @Nullable BiConsumer<String, K> keyLengthChecker,
+						 Function<ByteBuffer, K> keyDecoder,
 						 Factory<V> valueFactory, boolean isAutoKey, boolean memory, @Nullable String tplTableName,
 						 Class<? extends Comparable<?>> keyClass, Class<? extends Bean> valueClass) {
-		super(Bean.hash32(tableName), tableName);
+		super(Bean.hash32(tableName), tableName, null, keyCheckMode);
 
 		this.keyEncoder = keyEncoder;
+		this.keyLengthChecker = keyLengthChecker;
 		this.keyDecoder = keyDecoder;
 		this.valueFactory = valueFactory;
 		this.isAutoKey = isAutoKey;
@@ -87,6 +95,14 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 	@Override
 	public ByteBuffer encodeKey(K key) {
 		return keyEncoder.apply(key);
+	}
+
+	@Override
+	protected void checkCustomKeyLength(String tableName, K key) {
+		if (keyLengthChecker != null)
+			keyLengthChecker.accept(tableName, key);
+		else
+			super.checkCustomKeyLength(tableName, key);
 	}
 
 	@Override

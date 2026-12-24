@@ -43,9 +43,13 @@ public final class tBoolList extends TableX<Zeze.Builtin.Collections.BoolList.BK
 
     @Override
     public ByteBuffer encodeKey(Zeze.Builtin.Collections.BoolList.BKey _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
+    }
+
+    @Override
+    protected void checkCustomKeyLength(String _t_, Zeze.Builtin.Collections.BoolList.BKey _k_) {
+        if (13L + 3L * _k_.getName().length() > Zeze.Transaction.Database.eMaxKeyLength)
+            super.checkCustomKeyLength(_t_, _k_);
     }
 
     @Override

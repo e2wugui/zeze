@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tSession extends TableX<Long, demo.Game.BSession>
         implements TableReadOnly<Long, demo.Game.BSession, demo.Game.BSessionReadOnly> {
     public tSession() {
-        super(-1482752374, "demo_Game_tSession");
+        super(-1482752374, "demo_Game_tSession", null, fixedKeyCheckMode(9));
     }
 
     public tSession(String _s_) {
-        super(-1482752374, "demo_Game_tSession", _s_);
+        super(-1482752374, "demo_Game_tSession", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -44,9 +44,7 @@ public final class tSession extends TableX<Long, demo.Game.BSession>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

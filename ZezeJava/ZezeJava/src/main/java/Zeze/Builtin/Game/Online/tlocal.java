@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tlocal extends TableX<Long, Zeze.Builtin.Game.Online.BLocal>
         implements TableReadOnly<Long, Zeze.Builtin.Game.Online.BLocal, Zeze.Builtin.Game.Online.BLocalReadOnly> {
     public tlocal() {
-        super(-1657900798, "Zeze_Builtin_Game_Online_tlocal");
+        super(-1657900798, "Zeze_Builtin_Game_Online_tlocal", null, fixedKeyCheckMode(9));
     }
 
     public tlocal(String _s_) {
-        super(-1657900798, "Zeze_Builtin_Game_Online_tlocal", _s_);
+        super(-1657900798, "Zeze_Builtin_Game_Online_tlocal", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -41,9 +41,7 @@ public final class tlocal extends TableX<Long, Zeze.Builtin.Game.Online.BLocal>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

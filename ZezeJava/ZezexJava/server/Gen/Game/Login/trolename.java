@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class trolename extends TableX<String, Game.Login.BRoleId>
         implements TableReadOnly<String, Game.Login.BRoleId, Game.Login.BRoleIdReadOnly> {
     public trolename() {
-        super(1359458819, "Game_Login_trolename");
+        super(1359458819, "Game_Login_trolename", null, KEY_CHECK_STRING);
     }
 
     public trolename(String _s_) {
-        super(1359458819, "Game_Login_trolename", _s_);
+        super(1359458819, "Game_Login_trolename", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -39,9 +39,7 @@ public final class trolename extends TableX<String, Game.Login.BRoleId>
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

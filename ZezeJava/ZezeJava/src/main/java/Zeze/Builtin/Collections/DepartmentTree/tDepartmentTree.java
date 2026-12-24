@@ -40,9 +40,13 @@ public final class tDepartmentTree extends TableX<Zeze.Builtin.Collections.Depar
 
     @Override
     public ByteBuffer encodeKey(Zeze.Builtin.Collections.DepartmentTree.BDepartmentKey _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
+    }
+
+    @Override
+    protected void checkCustomKeyLength(String _t_, Zeze.Builtin.Collections.DepartmentTree.BDepartmentKey _k_) {
+        if (17L + 3L * _k_.getOwner().length() > Zeze.Transaction.Database.eMaxKeyLength)
+            super.checkCustomKeyLength(_t_, _k_);
     }
 
     @Override

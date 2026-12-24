@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tQueues extends TableX<String, Zeze.Builtin.Collections.Queue.BQueue>
         implements TableReadOnly<String, Zeze.Builtin.Collections.Queue.BQueue, Zeze.Builtin.Collections.Queue.BQueueReadOnly> {
     public tQueues() {
-        super(1005923355, "Zeze_Builtin_Collections_Queue_tQueues");
+        super(1005923355, "Zeze_Builtin_Collections_Queue_tQueues", null, KEY_CHECK_STRING);
     }
 
     public tQueues(String _s_) {
-        super(1005923355, "Zeze_Builtin_Collections_Queue_tQueues", _s_);
+        super(1005923355, "Zeze_Builtin_Collections_Queue_tQueues", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -45,9 +45,7 @@ public final class tQueues extends TableX<String, Zeze.Builtin.Collections.Queue
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

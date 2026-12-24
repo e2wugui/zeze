@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tMail extends TableX<Long, demo.Game.BMail>
         implements TableReadOnly<Long, demo.Game.BMail, demo.Game.BMailReadOnly> {
     public tMail() {
-        super(232302076, "demo_Game_tMail");
+        super(232302076, "demo_Game_tMail", null, fixedKeyCheckMode(9));
     }
 
     public tMail(String _s_) {
-        super(232302076, "demo_Game_tMail", _s_);
+        super(232302076, "demo_Game_tMail", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -41,9 +41,7 @@ public final class tMail extends TableX<Long, demo.Game.BMail>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

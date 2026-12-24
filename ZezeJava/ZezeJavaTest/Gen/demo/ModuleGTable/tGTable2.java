@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class tGTable2 extends TableX<Long, demo.ModuleGTable.BValue2>
         implements TableReadOnly<Long, demo.ModuleGTable.BValue2, demo.ModuleGTable.BValue2ReadOnly> {
     public tGTable2() {
-        super(-515193034, "demo_ModuleGTable_tGTable2");
+        super(-515193034, "demo_ModuleGTable_tGTable2", null, fixedKeyCheckMode(9));
     }
 
     public tGTable2(String _s_) {
-        super(-515193034, "demo_ModuleGTable_tGTable2", _s_);
+        super(-515193034, "demo_ModuleGTable_tGTable2", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tGTable2 extends TableX<Long, demo.ModuleGTable.BValue2>
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

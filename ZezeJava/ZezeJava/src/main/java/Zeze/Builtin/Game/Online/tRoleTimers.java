@@ -12,11 +12,11 @@ import Zeze.Builtin.Timer.BGameOnlineTimerReadOnly;
 public final class tRoleTimers extends TableX<String, Zeze.Builtin.Timer.BGameOnlineTimer>
         implements TableReadOnly<String, Zeze.Builtin.Timer.BGameOnlineTimer, Zeze.Builtin.Timer.BGameOnlineTimerReadOnly> {
     public tRoleTimers() {
-        super(1198700620, "Zeze_Builtin_Game_Online_tRoleTimers");
+        super(1198700620, "Zeze_Builtin_Game_Online_tRoleTimers", null, KEY_CHECK_STRING);
     }
 
     public tRoleTimers(String _s_) {
-        super(1198700620, "Zeze_Builtin_Game_Online_tRoleTimers", _s_);
+        super(1198700620, "Zeze_Builtin_Game_Online_tRoleTimers", _s_, KEY_CHECK_STRING);
     }
 
     @Override
@@ -48,9 +48,7 @@ public final class tRoleTimers extends TableX<String, Zeze.Builtin.Timer.BGameOn
 
     @Override
     public ByteBuffer encodeKey(String _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _os_.WriteString(_v_);
-        return _os_;
+        return ByteBuffer.encodeString(_v_);
     }
 
     @Override

@@ -11,11 +11,11 @@ import org.jspecify.annotations.Nullable;
 public final class tfighters extends TableX<Game.Fight.BFighterId, Game.Fight.BFighter>
         implements TableReadOnly<Game.Fight.BFighterId, Game.Fight.BFighter, Game.Fight.BFighterReadOnly> {
     public tfighters() {
-        super(-2068280414, "Game_Fight_tfighters");
+        super(-2068280414, "Game_Fight_tfighters", null, fixedKeyCheckMode(17));
     }
 
     public tfighters(String _s_) {
-        super(-2068280414, "Game_Fight_tfighters", _s_);
+        super(-2068280414, "Game_Fight_tfighters", _s_, fixedKeyCheckMode(17));
     }
 
     @Override
@@ -38,9 +38,7 @@ public final class tfighters extends TableX<Game.Fight.BFighterId, Game.Fight.BF
 
     @Override
     public ByteBuffer encodeKey(Game.Fight.BFighterId _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
     }
 
     @Override
