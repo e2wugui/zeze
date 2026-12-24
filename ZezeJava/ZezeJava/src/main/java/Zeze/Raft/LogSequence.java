@@ -825,8 +825,8 @@ public class LogSequence {
 		saveLog(log, null);
 	}
 
-	// 支持传入 WriteBatch，与 unique 存根原子提交。
-	void saveLog(RaftLog log, RocksDatabase.@Nullable Batch batch) throws RocksDBException {
+	// 支持传入 WriteBatch，与 unique 存根原子提交，并返回编码缓冲供调用方按需复用。
+	ByteBuffer saveLog(RaftLog log, RocksDatabase.@Nullable Batch batch) throws RocksDBException {
 		var key = ByteBuffer.Allocate(9);
 		key.WriteLong(log.getIndex());
 		var value = log.encode();
@@ -841,6 +841,7 @@ public class LogSequence {
 			//noinspection DataFlowIssue
 			logger.debug("{}-{} RequestId={} Index={} Count={}", raft.getName(), raft.isLeader(),
 					log.getLog().getUnique().getRequestId(), log.getIndex(), getTestStateMachineCount());
+		return value;
 	}
 
 	private void saveLogRaw(long index, Binary rawValue, RocksDatabase.@Nullable Batch batch) throws RocksDBException {
@@ -863,6 +864,11 @@ public class LogSequence {
 		key.WriteLong(index);
 		var logs = this.logs;
 		return logs != null ? logs.get(RocksDatabase.getDefaultReadOptions(), key.Bytes, 0, key.WriteIndex) : null;
+	}
+
+	private @Nullable RaftLog readLogHeader(long index) throws RocksDBException {
+		var value = readLogBytes(index);
+		return value != null ? RaftLog.decodeTermIndex(value) : null;
 	}
 
 	@Nullable RaftLog readLog(long index) throws RocksDBException {
@@ -1229,13 +1235,13 @@ public class LogSequence {
 				if (lastApplied >= index) {
 					if (expectTerm < 0)
 						return LogFate.Applied;
-					var log = readLog(index);
+					var log = readLogHeader(index);
 					if (log != null && log.getTerm() == expectTerm)
 						return LogFate.Applied;
 					// 任期不匹配表示已被覆盖；null 表示已被快照压实，保守按未决处理。
 					return log == null ? LogFate.Undetermined : LogFate.Removed;
 				}
-				if (readLog(index) == null)
+				if (readLogBytes(index) == null)
 					return LogFate.Removed; // 已截断或丢弃
 			} catch (RocksDBException e) {
 				return LogFate.Undetermined; // 读取失败（如 db 已关闭），不再等待
@@ -1273,13 +1279,14 @@ public class LogSequence {
 				throw new RaftRetryException("term changed: expected=" + expectedTerm + ", actual=" + term);
 
 			var raftLog = new RaftLog(term, lastIndex + 1, log);
+			Binary encodedLog;
 			// unique 存根与日志合入同一 WriteBatch 原子提交，避免中间失败残留孤儿存根或复用 (term, index)。
 			//noinspection DataFlowIssue
 			try (var batch = database.borrowBatch()) {
 				//noinspection DataFlowIssue
 				if (raftLog.getLog().getUnique().getRequestId() > 0)
 					openUniqueRequests(raftLog.getLog().getCreateTime()).save(raftLog, batch);
-				saveLog(raftLog, batch);
+				encodedLog = new Binary(saveLog(raftLog, batch));
 				batch.commit(writeOptions);
 			}
 
@@ -1293,7 +1300,8 @@ public class LogSequence {
 			}
 			lastIndex = raftLog.getIndex();
 			// 广播中途异常不回滚 lastIndex，避免复用同一 (term, index) 写不同内容破坏日志匹配不变式。
-			raft.getServer().getConfig().ForEachConnector(c -> trySendAppendEntries((Server.ConnectorEx)c, null));
+			raft.getServer().getConfig().ForEachConnector(
+					c -> trySendAppendEntries((Server.ConnectorEx)c, null, lastIndex, encodedLog));
 			var result = new AppendLogResult();
 			result.term = term;
 			result.index = lastIndex;
@@ -1420,7 +1428,7 @@ public class LogSequence {
 					return InstallSnapshot.ResultCodeFinalizingConflict;
 				}
 				// 本地已存在同 index 且同 term 的日志：保留后续日志并按快照边界重置状态机。
-				var last = readLog(r.Argument.getLastIncludedIndex());
+				var last = readLogHeader(r.Argument.getLastIncludedIndex());
 				if (last != null && last.getTerm() == r.Argument.getLastIncludedTerm()) {
 					logger.warn("Exist Local Log. Do It Like A Local Snapshot!");
 					commitSnapshotNow(entry.path, r.Argument.getLastIncludedIndex());
@@ -1617,6 +1625,11 @@ public class LogSequence {
 	}
 
 	void trySendAppendEntries(Server.ConnectorEx connector, @Nullable AppendEntries pending) throws Exception {
+		trySendAppendEntries(connector, pending, -1, null);
+	}
+
+	private void trySendAppendEntries(Server.ConnectorEx connector, @Nullable AppendEntries pending,
+			long hintedIndex, @Nullable Binary hintedEntry) throws Exception {
 		connector.setAppendLogActiveTime(System.currentTimeMillis());
 		if (connector.getPending() != pending)
 			return;
@@ -1644,12 +1657,33 @@ public class LogSequence {
 			return;
 		}
 
-		var nextLog = readLog(connector.getNextIndex());
-		if (nextLog == null)
-			return;
-		var prevLog = readLog(nextLog.getIndex() - 1);
+		long nextIndex = connector.getNextIndex();
+		Binary nextEntry;
+		if (hintedEntry != null && nextIndex == hintedIndex) {
+			// appendLog 同锁内直传刚落盘的只读编码，免去各 follower 重复回读 RocksDB 与解码头部。
+			nextEntry = hintedEntry;
+		} else {
+			var nextBytes = readLogBytes(nextIndex);
+			if (nextBytes == null)
+				return;
+			var nextHeader = RaftLog.decodeTermIndex(nextBytes);
+			if (nextHeader.getIndex() != nextIndex) {
+				logger.fatal("{} trySendAppendEntries log header index({}) != key({})",
+						raft.getName(), nextHeader.getIndex(), nextIndex, new Exception());
+				raft.fatalKill();
+				return;
+			}
+			nextEntry = new Binary(nextBytes);
+		}
+		var prevLog = readLogHeader(nextIndex - 1);
 		if (prevLog == null)
 			return;
+		if (prevLog.getIndex() != nextIndex - 1) {
+			logger.fatal("{} trySendAppendEntries prevLog header index({}) != key({})",
+					raft.getName(), prevLog.getIndex(), nextIndex - 1, new Exception());
+			raft.fatalKill();
+			return;
+		}
 
 		var request = new AppendEntries();
 		request.Argument.setTerm(term);
@@ -1659,16 +1693,33 @@ public class LogSequence {
 		request.Argument.setPrevLogIndex(prevLog.getIndex());
 		request.Argument.setPrevLogTerm(prevLog.getTerm());
 
-		// 限制单次复制打包的日志条数
+		// 限制单次复制打包的日志条数，直接复用 RocksDB 原始字节避免重复编解码。
 		int maxCount = raft.getRaftConfig().getMaxAppendEntriesCount();
-		RaftLog lastCopyLog = nextLog;
-		for (var copyLog = nextLog;
-			 maxCount > 0 && copyLog != null && copyLog.getIndex() <= lastIndex;
-			 copyLog = readLog(copyLog.getIndex() + 1), --maxCount) {
-			lastCopyLog = copyLog;
-			request.Argument.getEntries().add(new Binary(copyLog.encode()));
+		long lastCopyIndex = nextIndex;
+		if (maxCount > 0) {
+			request.Argument.getEntries().add(nextEntry);
+			int copied = 1;
+			for (long index = nextIndex + 1; copied < maxCount && index <= lastIndex; index++, copied++) {
+				if (hintedEntry != null && index == hintedIndex) {
+					request.Argument.getEntries().add(hintedEntry);
+					lastCopyIndex = index;
+					continue;
+				}
+				var bytes = readLogBytes(index);
+				if (bytes == null)
+					break;
+				var header = RaftLog.decodeTermIndex(bytes);
+				if (header.getIndex() != index) {
+					logger.fatal("{} trySendAppendEntries log header index({}) != key({})",
+							raft.getName(), header.getIndex(), index, new Exception());
+					raft.fatalKill();
+					return;
+				}
+				request.Argument.getEntries().add(new Binary(bytes));
+				lastCopyIndex = index;
+			}
 		}
-		request.Argument.setLastEntryIndex(lastCopyLog.getIndex());
+		request.Argument.setLastEntryIndex(lastCopyIndex);
 		// 只有发送成功的请求才占用单飞槽位。
 		if (request.Send(socket, p -> processAppendEntriesResult(connector, p),
 				raft.getRaftConfig().getAppendEntriesTimeout()))
@@ -1741,7 +1792,7 @@ public class LogSequence {
 		raft.setLeaderId(r.Argument.getLeaderId());
 
 		// 心跳（空 entries）统一走 prevLog 校验与 commitIndex 推进。
-		var prevLog = readLog(r.Argument.getPrevLogIndex());
+		var prevLog = readLogHeader(r.Argument.getPrevLogIndex());
 		if (prevLog == null || prevLog.getTerm() != r.Argument.getPrevLogTerm()) {
 			// prevLog 不匹配：返回快速定位的 nextIndex。
 			r.Result.setNextIndex(r.Argument.getPrevLogIndex() > lastIndex ? lastIndex + 1 : 0);
@@ -1781,7 +1832,7 @@ public class LogSequence {
 				continue; // 快照以前的日志忽略
 
 			if (copyLog.getIndex() <= lastIndex) {
-				var conflictCheck = readLog(copyLog.getIndex());
+				var conflictCheck = readLogHeader(copyLog.getIndex());
 				if (conflictCheck != null && conflictCheck.getTerm() == copyLog.getTerm())
 					continue;
 
