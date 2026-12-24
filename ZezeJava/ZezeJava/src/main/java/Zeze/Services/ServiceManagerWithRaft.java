@@ -75,8 +75,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 
 		try {
 			RegisterRocksTables(rocks);
-			//noinspection DataFlowIssue
-			RegisterProtocols(rocks.getRaft().getServer());
+			RegisterProtocols(rocks.requireRaft().getServer());
 
 			//noinspection DataFlowIssue
 			tableAutoKey = rocks.<String, BAutoKey>getTableTemplate("tAutoKey").openTable();
@@ -330,8 +329,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 
 			if (conf.keepAlivePeriod > 0) {
 				keepAliveTimerTask = TaskSpec.ofAction(() -> {
-					//noinspection DataFlowIssue
-					var s = rocks.getRaft().getServer().GetSocket(sessionId);
+					var s = rocks.requireRaft().getServer().GetSocket(sessionId);
 					if (s == null)
 						return;
 					try {
@@ -710,8 +708,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		for (var observer : observers) {
 			try {
 				var session = tableSession.get(observer);
-				//noinspection DataFlowIssue
-				if (null != session && set.Send(rocks.getRaft().getServer().GetSocket(session.getSessionId())))
+				if (null != session && set.Send(rocks.requireRaft().getServer().GetSocket(session.getSessionId())))
 					continue;
 			} catch (Throwable ignored) {
 			}
@@ -787,8 +784,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 
 	private boolean isSenderAlive(@Nullable AsyncSocket sender) {
 		// 调用者持 SM 锁且已经通过 closed 门禁；close 的锁屏障之前 Raft 仍然有效。
-		//noinspection DataFlowIssue
-		return sender != null && rocks.getRaft().getServer().GetSocket(sender.getSessionId()) == sender;
+		return sender != null && rocks.requireRaft().getServer().GetSocket(sender.getSessionId()) == sender;
 	}
 
 	private @Nullable Session notLogin(Zeze.Net.Rpc<?, ?> r) {
@@ -920,8 +916,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 				var session = tableSession.get(sessionName);
 				if (null == session)
 					continue;
-				//noinspection DataFlowIssue
-				var peer = rocks.getRaft().getServer().GetSocket(session.getSessionId());
+				var peer = rocks.requireRaft().getServer().GetSocket(session.getSessionId());
 				if (null == peer)
 					continue;
 

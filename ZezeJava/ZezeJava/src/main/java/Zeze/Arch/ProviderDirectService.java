@@ -36,7 +36,10 @@ public class ProviderDirectService extends HandshakeBoth {
 	protected @Nullable ProviderApp providerApp;
 
 	protected final ProviderApp requireProviderApp() {
-		return Objects.requireNonNull(providerApp, "provider is not attached to an application");
+		var app = providerApp;
+		if (app == null)
+			throw new IllegalStateException("provider is not attached to an application");
+		return app;
 	}
 	public final ConcurrentHashMap<String, ProviderSession> providerByLoadName = new ConcurrentHashMap<>();
 	public final LongConcurrentHashMap<ProviderSession> providerByServerId = new LongConcurrentHashMap<>();
@@ -49,8 +52,7 @@ public class ProviderDirectService extends HandshakeBoth {
 	public void removeServer(BServiceInfo pm) {
 		lock();
 		try {
-			//noinspection DataFlowIssue
-			var ss = requireProviderApp().zeze.getServiceManager().getSubscribeStates().get(pm.getServiceName());
+			var ss = requireProviderApp().zeze.requireServiceManager().getSubscribeStates().get(pm.getServiceName());
 			if (null != ss) {
 				var connName = pm.getPassiveIp() + "_" + pm.getPassivePort();
 				var conn = getConfig().findConnector(connName);
@@ -98,10 +100,10 @@ public class ProviderDirectService extends HandshakeBoth {
 			if (pm.getServiceIdentity().startsWith("@")) // from linkd
 				return;
 			var serverId = Integer.parseInt(pm.getServiceIdentity());
-			//noinspection DataFlowIssue
-			if (serverId < getZeze().getConfig().getServerId())
+			var selfServerId = requireZeze().getConfig().getServerId();
+			if (serverId < selfServerId)
 				return;
-			if (serverId == getZeze().getConfig().getServerId()) {
+			if (serverId == selfServerId) {
 				setRelativeServiceReady(newSession(serverId), requireProviderApp().directIp, requireProviderApp().directPort);
 				return;
 			}
@@ -199,9 +201,8 @@ public class ProviderDirectService extends HandshakeBoth {
 		try {
 			var ps = providerByServerId.get(serverId);
 			var socket = ps != null ? GetSocket(ps.getSessionId()) : null;
-			//noinspection DataFlowIssue
 			boolean local = ps != null && ps.getSessionId() == 0
-				&& serverId == getZeze().getConfig().getServerId();
+				&& serverId == requireZeze().getConfig().getServerId();
 			if (!local && (socket == null || socket.isClosed())) {
 				//noinspection DataFlowIssue
 				serverReadyEvents.computeIfAbsent(serverId, __ -> new ConcurrentHashSet<>()).add(callback);
@@ -247,8 +248,7 @@ public class ProviderDirectService extends HandshakeBoth {
 				if (old == ps)
 					return;
 				// 同 loadName 接管：先更新映射再异步关闭旧连接。
-				//noinspection DataFlowIssue
-				if (ps.getServerId() != getZeze().getConfig().getServerId())
+				if (ps.getServerId() != requireZeze().getConfig().getServerId())
 					logger.warn("setRelativeServiceReady: supersede old session {} with new {} for {}",
 							old, ps, ps.getServerLoadName());
 				providerByLoadName.put(ps.getServerLoadName(), ps);
@@ -262,12 +262,12 @@ public class ProviderDirectService extends HandshakeBoth {
 			providerByServerId.put(ps.getServerId(), ps);
 
 			// 需要把所有符合当前连接目标的Provider相关的服务信息都更新到当前连接的状态。
-			//noinspection DataFlowIssue
-			for (var ss : getZeze().getServiceManager().getSubscribeStates().values()) {
+			var zeze = requireZeze();
+			for (var ss : zeze.requireServiceManager().getSubscribeStates().values()) {
 				var prefix = requireProviderApp().serverServiceNamePrefix;
 				if (ss.getServiceName().startsWith(prefix)) {
 					// direct 会话不携带 appVersion，统一按本机主版本查询。
-					var infos = ss.getServiceInfos(getZeze().getConfig().getAppMainVersion());
+					var infos = ss.getServiceInfos(zeze.getConfig().getAppMainVersion());
 					if (infos == null)
 						continue;
 					var mid = Integer.parseInt(ss.getServiceName().substring(prefix.length()));
@@ -299,8 +299,7 @@ public class ProviderDirectService extends HandshakeBoth {
 
 	private void setReady(String serviceName, BServiceInfo server, ProviderSession ps,
 						  int mid, BModule.Data m) {
-		//noinspection DataFlowIssue
-		var ss = requireProviderApp().zeze.getServiceManager().getSubscribeStates().get(serviceName);
+		var ss = requireProviderApp().zeze.requireServiceManager().getSubscribeStates().get(serviceName);
 		if (null != ss) {
 			var pms = new ProviderModuleState(ps.getSessionId(), mid, m.getChoiceType(), m.isDynamic());
 			ps.getOrAddServiceReadyState(serviceName).put(server.getServiceIdentity(), pms);
@@ -317,8 +316,7 @@ public class ProviderDirectService extends HandshakeBoth {
 			if (ps != null) {
 				ps.directClosed = true;
 				for (var service : ps.ServiceReadyStates.entrySet()) {
-					//noinspection DataFlowIssue
-					var subs = getZeze().getServiceManager().getSubscribeStates().get(service.getKey());
+					var subs = requireZeze().requireServiceManager().getSubscribeStates().get(service.getKey());
 					if (subs == null)
 						continue; // 服务已取消订阅
 					for (var stateEntry : service.getValue().entrySet()) {

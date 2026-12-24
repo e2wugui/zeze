@@ -84,8 +84,7 @@ public class RedirectBase {
 	}
 
 	public @Nullable AsyncSocket choiceHash(IModule module, int hash, int dataConcurrentLevel) {
-		//noinspection DataFlowIssue
-		var subscribes = providerApp.zeze.getServiceManager().getSubscribeStates();
+		var subscribes = providerApp.zeze.requireServiceManager().getSubscribeStates();
 		var serviceName = ProviderDistribute.makeServiceName(providerApp.serverServiceNamePrefix, module.getId());
 
 		var servers = subscribes.get(serviceName);
@@ -174,8 +173,7 @@ public class RedirectBase {
 		var serviceName = ProviderDistribute.makeServiceName(arg.getServiceNamePrefix(), arg.getModuleId());
 		//noinspection DataFlowIssue
 		var consistent = providerApp.distribute.getConsistentHash(serviceName);
-		//noinspection DataFlowIssue
-		var providers = providerApp.zeze.getServiceManager().getSubscribeStates().get(serviceName);
+		var providers = providerApp.zeze.requireServiceManager().getSubscribeStates().get(serviceName);
 		var localServiceIdentity = String.valueOf(providerApp.zeze.getConfig().getServerId());
 		for (int i = 0; i < arg.getHashCodeConcurrentLevel(); ++i) {
 			if (providers == null) {

@@ -356,7 +356,7 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	public void publishService(String serviceName) {
 		if (zeze == null)
 			throw new IllegalStateException("without zeze env. use another publishService method with your special agent");
-		publishService(serviceName, 0, Objects.requireNonNull(zeze.getServiceManager()));
+		publishService(serviceName, 0, zeze.requireServiceManager());
 	}
 
 	/**

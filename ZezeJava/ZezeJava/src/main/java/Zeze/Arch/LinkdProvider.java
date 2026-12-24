@@ -50,7 +50,10 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	protected @Nullable LinkdApp linkdApp;
 
 	protected final LinkdApp requireLinkdApp() {
-		return Objects.requireNonNull(linkdApp, "linkd service is not attached to an application");
+		var app = linkdApp;
+		if (app == null)
+			throw new IllegalStateException("linkd service is not attached to an application");
+		return app;
 	}
 	protected @Nullable ProviderDistributeVersion distributes;
 
@@ -155,8 +158,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 		if (distribute == null)
 			return false;
 		var serviceName = ProviderDistribute.makeServiceName(serverServiceNamePrefix, moduleId);
-		//noinspection DataFlowIssue
-		var providers = distribute.zeze.getServiceManager().getSubscribeStates().get(serviceName);
+		var providers = distribute.zeze.requireServiceManager().getSubscribeStates().get(serviceName);
 		return providers != null && distribute.choiceHash(providers, hash, provider);
 	}
 
@@ -165,8 +167,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	}
 
 	public @Nullable ProviderModuleState getProviderModuleState(int moduleId) {
-		//noinspection DataFlowIssue
-		var providers = distributes.zeze.getServiceManager().getSubscribeStates().get(makeServiceName(moduleId));
+		var providers = distributes.zeze.requireServiceManager().getSubscribeStates().get(makeServiceName(moduleId));
 		return providers != null ? (ProviderModuleState)providers.getSubscribeInfo().getLocalState() : null;
 	}
 
@@ -180,8 +181,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 		var distribute = distributes.selectDistribute(clientVersion >>> 48);
 		if (distribute == null)
 			return 1;
-		//noinspection DataFlowIssue
-		var providers = distribute.zeze.getServiceManager().getSubscribeStates().get(makeServiceName(moduleId));
+		var providers = distribute.zeze.requireServiceManager().getSubscribeStates().get(makeServiceName(moduleId));
 		if (providers == null)
 			return 2;
 		var linkSession = (LinkdUserSession)link.getUserState();
@@ -381,8 +381,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 			var state = new ProviderModuleState(session.getSessionId(), moduleId, module.getChoiceType(), module.isDynamic());
 			var serviceName = ProviderDistribute.makeServiceName(info.getServiceNamePrefix(), moduleId);
 			// 阻塞订阅留在锁外。不同连接的会话锁互相独立，发布须与同 serverId 的接管互斥。
-			//noinspection DataFlowIssue
-			var subscription = distributes.zeze.getServiceManager().subscribeService(new BSubscribeInfo(serviceName, 0, state));
+			var subscription = distributes.zeze.requireServiceManager().subscribeService(new BSubscribeInfo(serviceName, 0, state));
 			synchronized (session.moduleBindsMonitor) {
 				if (sender.isClosed() || session.getInfo() != info)
 					return;
@@ -413,8 +412,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 				providerSession.getStaticBinds().remove(moduleId);
 			//noinspection DataFlowIssue
 			var serviceName = ProviderDistribute.makeServiceName(providerInfo.getServiceNamePrefix(), moduleId);
-			//noinspection DataFlowIssue
-			var volatileProviders = distributes.zeze.getServiceManager().getSubscribeStates().get(serviceName);
+			var volatileProviders = distributes.zeze.requireServiceManager().getSubscribeStates().get(serviceName);
 			if (volatileProviders != null) {
 				// UnBind 不删除 provider-list（由 ServiceManager 通告更新），仅按 sessionId 条件移除本连接的 localState。
 				volatileProviders.getLocalStates().computeIfPresent(providerInfo.getServiceIdentity(), (k, v) ->

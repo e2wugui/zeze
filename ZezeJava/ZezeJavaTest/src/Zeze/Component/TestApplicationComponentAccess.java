@@ -27,16 +27,16 @@ public class TestApplicationComponentAccess {
 
 	private static void assertAllUnavailable(Application app) {
 		assertTimerComponentsUnavailable(app);
-		Assertions.assertThrows(NullPointerException.class, app::getQueueModule);
-		Assertions.assertThrows(NullPointerException.class, app::getDelayRemove);
-		Assertions.assertThrows(NullPointerException.class, app::getTakeover);
+		Assertions.assertThrows(IllegalStateException.class, app::getQueueModule);
+		Assertions.assertThrows(IllegalStateException.class, app::getDelayRemove);
+		Assertions.assertThrows(IllegalStateException.class, app::getTakeover);
 		Assertions.assertNull(app.getTakeoverOrNull());
 		Assertions.assertThrows(NullPointerException.class, () -> app.getAutoKey("ids"));
 	}
 
 	private static void assertTimerComponentsUnavailable(Application app) {
-		Assertions.assertThrows(NullPointerException.class, app::getTimer);
-		Assertions.assertThrows(NullPointerException.class, app::getSafeBatch);
+		Assertions.assertThrows(IllegalStateException.class, app::getTimer);
+		Assertions.assertThrows(IllegalStateException.class, app::getSafeBatch);
 		Assertions.assertNull(app.getTimerOrNull());
 		Assertions.assertNull(app.getSafeBatchOrNull());
 	}

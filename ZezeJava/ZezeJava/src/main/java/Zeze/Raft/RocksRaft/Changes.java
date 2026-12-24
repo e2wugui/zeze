@@ -224,7 +224,7 @@ public final class Changes extends Zeze.Raft.Log {
 		if (holder.isLeaderRequest()) {
 			if (Rocks.isDebugEnabled)
 				//noinspection DataFlowIssue
-				Rocks.logger.debug("{} LeaderApply", rocks.getRaft().getName());
+				Rocks.logger.debug("{} LeaderApply", rocks.requireRaft().getName());
 			//noinspection DataFlowIssue
 			transaction.leaderApply(this, holder);
 		} else {

@@ -9,7 +9,6 @@ import java.net.ServerSocket;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Objects;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicLong;
@@ -184,6 +183,13 @@ public class Service extends ReentrantLock {
 
 	public final @Nullable Application getZeze() {
 		return zeze;
+	}
+
+	public final Application requireZeze() {
+		var app = zeze;
+		if (app == null)
+			throw new IllegalStateException("service has no application");
+		return app;
 	}
 
 	public SocketOptions getSocketOptions() {
@@ -552,7 +558,7 @@ public class Service extends ReentrantLock {
 		// 但为了更具适应性，就是有人重载了下面的dispatchProtocol，然后没有处理事务，直接派发到这里，
 		// 这里还是处理了存储过程的创建。但这里处理的存储过程没有redo时重置协议参数的能力。
 		if (!noProcedure && factoryHandle.Level != TransactionLevel.None) {
-			TaskSpec.ofProcedure(Objects.requireNonNull(zeze, "service has no application").newProcedure(() -> responseHandle.handle(rpc),
+			TaskSpec.ofProcedure(requireZeze().newProcedure(() -> responseHandle.handle(rpc),
 					rpc.getClass().getName() + ":Response", factoryHandle.Level))
 					.dispatchMode(factoryHandle.Mode).runNow();
 		} else
@@ -598,7 +604,7 @@ public class Service extends ReentrantLock {
 		// 这里还是处理了存储过程的创建。但这里处理的存储过程没有redo时重置协议参数的能力。
 		if (!noProcedure && factoryHandle.Level != TransactionLevel.None) {
 			var protocolClassName = p.getClass().getName();
-			var proc = Objects.requireNonNull(zeze, "service has no application").newProcedure(() -> p.handle(this, factoryHandle), protocolClassName, factoryHandle.Level);
+			var proc = requireZeze().newProcedure(() -> p.handle(this, factoryHandle), protocolClassName, factoryHandle.Level);
 			TaskSpec.ofProcedure(proc, p, (__, code) -> p.trySendResultCode(code))
 					.dispatchMode(factoryHandle.Mode).runNow();
 		} else {
@@ -632,7 +638,7 @@ public class Service extends ReentrantLock {
 				outProtocol.value = p;
 				return p.handle(this, factoryHandle);
 			};
-			var app = Objects.requireNonNull(zeze, "service has no application");
+			var app = requireZeze();
 			var proc = app.newProcedure(action, protocolClassName, factoryHandle.Level);
 			// p == null 说明 decodeProtocol 抛异常，直接关闭连接以对齐非事务分支的断连语义。
 			TaskSpec.ofProcedureOut(proc, outProtocol, (p, code) -> {

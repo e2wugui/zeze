@@ -167,7 +167,7 @@ public final class Rocks extends StateMachine implements Closeable {
 
 	// 开库及快照恢复时，将旧节点前缀的终态存根表迁移到公共命名空间。
 	private void migrateUniqueAppliedTables() throws RocksDBException {
-		//noinspection DataFlowIssue
+		var storage = requireStorage();
 		for (var tableName : new ArrayList<>(storage.getTableMap().keySet())) {
 			if (tableName.startsWith(uniqueAppliedTablePrefix + ".unique."))
 				continue;
@@ -178,7 +178,7 @@ public final class Rocks extends StateMachine implements Closeable {
 			if (date == null)
 				continue;
 			var source = storage.getTableMap().get(tableName);
-			var target = Objects.requireNonNull(storage).getOrAddTable(uniqueAppliedTableName(date.getTime()));
+			var target = storage.getOrAddTable(uniqueAppliedTableName(date.getTime()));
 			try (var it = source.iterator(); var batch = storage.borrowBatch()) {
 				batch.clear();
 				for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
@@ -208,7 +208,7 @@ public final class Rocks extends StateMachine implements Closeable {
 			raftLog.getLog().getUnique().encode(keyBB);
 			valueBB.Reset();
 			new UniqueRequestState(raftLog, true).encode(valueBB);
-			Objects.requireNonNull(storage).getOrAddTable(uniqueAppliedTableName(raftLog.getLog().getCreateTime()))
+			requireStorage().getOrAddTable(uniqueAppliedTableName(raftLog.getLog().getCreateTime()))
 					.put(batch, keyBB.Bytes, 0, keyBB.WriteIndex, valueBB.Bytes, 0, valueBB.WriteIndex);
 		} finally {
 			if (keyBB.capacity() > Record.MAX_RETAINED_FLUSH_BUFFER_BYTES)
@@ -221,8 +221,7 @@ public final class Rocks extends StateMachine implements Closeable {
 	/** 终态存根查询（LogSequence.tryGetRequestState双读的状态机侧）。表不存在返回null。 */
 	@Override
 	public @Nullable UniqueRequestState getUniqueAppliedStub(IRaftRpc raftRpc) throws RocksDBException {
-		//noinspection DataFlowIssue
-		var table = storage.getTableMap().get(uniqueAppliedTableName(raftRpc.getCreateTime())); // 只读查询不建CF
+		var table = requireStorage().getTableMap().get(uniqueAppliedTableName(raftRpc.getCreateTime())); // 只读查询不建CF
 		if (table == null)
 			return null;
 		var key = ByteBuffer.Allocate(32);
@@ -238,7 +237,7 @@ public final class Rocks extends StateMachine implements Closeable {
 	// 按日期分桶 TTL 清理过期的终态存根表。
 	@Override
 	public void removeExpiredUniqueStubTables(long expired) throws Exception {
-		//noinspection DataFlowIssue
+		var storage = requireStorage();
 		for (var tableName : storage.getTableMap().keySet()) {
 			var date = LogSequence.parseUniqueRequestDate(uniqueAppliedTablePrefix, tableName);
 			if (date == null || date.getTime() >= expired)
@@ -355,11 +354,11 @@ public final class Rocks extends StateMachine implements Closeable {
 		addFactory(Changes.TypeId_, () -> new Changes(this));
 
 		// 这个赋值是不必要的，new Raft(...)内部会赋值。
-		setRaft(new Raft(this, raftName, raftConfig, config, "Zeze.Raft.Server", serverFactory, taskOneByOne));
+		var raft = new Raft(this, raftName, raftConfig, config, "Zeze.Raft.Server", serverFactory, taskOneByOne);
+		setRaft(raft);
 		// 写选项与 LogSequence 同源（RaftConfig.SyncWrite），仅在构造完成后的 flush 路径使用。
-		writeOptions = getRaft().getLogSequence().getWriteOptions();
-		//noinspection DataFlowIssue
-		getRaft().addAtFatalKill(() -> {
+		writeOptions = raft.getLogSequence().getWriteOptions();
+		raft.addAtFatalKill(() -> {
 			if (storage != null)
 				storage.close();
 		});
@@ -377,7 +376,7 @@ public final class Rocks extends StateMachine implements Closeable {
 	}
 
 	private void openDb() throws RocksDBException {
-		var dbName = Paths.get(Objects.requireNonNull(getDbHome()), "statemachine").toString();
+		var dbName = Paths.get(requireDbHome(), "statemachine").toString();
 
 		// DirectOperates 依赖 Db，所以只能在这里打开。
 		storage = new RocksDatabase(dbName, RocksDatabase.DbType.eRocksDb, openBackoff);
@@ -394,8 +393,7 @@ public final class Rocks extends StateMachine implements Closeable {
 	}
 
 	public RocksDatabase.Table openTable(String name) throws RocksDBException {
-		//noinspection DataFlowIssue
-		return storage.getOrAddTable(name);
+		return requireStorage().getOrAddTable(name);
 	}
 
 	public ConcurrentHashMap<String, TableTemplate<?, ? extends Bean>> getTableTemplates() {
@@ -414,14 +412,24 @@ public final class Rocks extends StateMachine implements Closeable {
 		return storage;
 	}
 
+	public RocksDatabase requireStorage() {
+		var s = storage;
+		if (s == null)
+			throw new IllegalStateException("Rocks storage is not initialized");
+		return s;
+	}
+
 	public @Nullable String getDbHome() {
-		//noinspection DataFlowIssue
-		return getRaft().getRaftConfig().getDbHome();
+		var r = getRaft();
+		return r != null ? r.getRaftConfig().getDbHome() : null;
+	}
+
+	public String requireDbHome() {
+		return requireRaft().getRaftConfig().requireDbHome();
 	}
 
 	public boolean isLeader() {
-		//noinspection DataFlowIssue
-		return getRaft().isLeader();
+		return requireRaft().isLeader();
 	}
 
 	@SuppressWarnings("unchecked")
@@ -445,8 +453,8 @@ public final class Rocks extends StateMachine implements Closeable {
 	}
 
 	public void updateAtomicLongs(IntHashMap<Long> to) {
-		//noinspection DataFlowIssue
-		getRaft().lock();
+		var raft = requireRaft();
+		raft.lock();
 		try {
 			for (var it = atomicLongs.entryIterator(); it.moveToNext(); ) {
 				int index = (int)it.key();
@@ -461,7 +469,7 @@ public final class Rocks extends StateMachine implements Closeable {
 				}
 			}
 		} finally {
-			getRaft().unlock();
+			raft.unlock();
 		}
 	}
 
@@ -505,18 +513,17 @@ public final class Rocks extends StateMachine implements Closeable {
 			throw e;
 		} catch (Throwable e) {
 			// 非 flush 异常表示状态机分歧，直接 fatalKill 防止同条目无限重试卡死 lastApplied。
-			//noinspection DataFlowIssue
+			var raft = requireRaft();
 			Rocks.logger.fatal("{} followerApply divergence, fatalKill. logIndex={} term={}",
-					getRaft().getName(), holder.getIndex(), holder.getTerm(), e);
-			getRaft().fatalKill();
+					raft.getName(), holder.getIndex(), holder.getTerm(), e);
+			raft.fatalKill();
 		}
 	}
 
 	// raftLog 非 null 时，将业务数据、unique 终态存根与应用完成水位写入同一 WriteBatch 原子提交。
 	public void flush(Iterable<Record<?>> rs, Changes changes, boolean followerApply, @Nullable RaftLog raftLog) {
 		try {
-			//noinspection DataFlowIssue
-			try (var batch = storage.borrowBatch()) {
+			try (var batch = requireStorage().borrowBatch()) {
 				batch.clear();
 				var keyBB = ByteBuffer.Allocate(32);
 				var valueBB = ByteBuffer.Allocate(0);
@@ -551,13 +558,13 @@ public final class Rocks extends StateMachine implements Closeable {
 	 * 若水位行不存在则回退到 lastApplied（存在未完成的 pendingFlush 时返回 {@code null} 推迟快照）。
 	 */
 	public @Nullable String checkpoint(SnapshotResult result) throws RocksDBException {
-		return RocksCheckpoint.create(Objects.requireNonNull(getRaft()), result, () -> !pendingFlushApplies.isEmpty(),
-				() -> Objects.requireNonNull(storage).newCheckpoint());
+		return RocksCheckpoint.create(requireRaft(), result, () -> !pendingFlushApplies.isEmpty(),
+				() -> requireStorage().newCheckpoint());
 	}
 
 	public void restore(String backupDir) throws RocksDBException {
-		//noinspection DataFlowIssue
-		getRaft().lock();
+		var raft = requireRaft();
+		raft.lock();
 		try {
 			resetTransientState();
 			if (storage != null) {
@@ -565,7 +572,7 @@ public final class Rocks extends StateMachine implements Closeable {
 				storage = null;
 			}
 
-			var dbName = Paths.get(Objects.requireNonNull(getDbHome()), "statemachine").toString();
+			var dbName = Paths.get(requireDbHome(), "statemachine").toString();
 			try (var restoreOptions = new RestoreOptions(false);
 				 var backupOptions = new BackupEngineOptions(backupDir);
 				 var backup = BackupEngine.open(Env.getDefault(), backupOptions)) {
@@ -574,7 +581,7 @@ public final class Rocks extends StateMachine implements Closeable {
 
 			openDb();
 		} finally {
-			getRaft().unlock();
+			raft.unlock();
 		}
 	}
 
@@ -631,7 +638,8 @@ public final class Rocks extends StateMachine implements Closeable {
 
 	@Override
 	public SnapshotResult snapshot(String path) throws RocksDBException, IOException {
-		RocksCheckpoint.sweep(Objects.requireNonNull(getDbHome()));
+		var dbHome = requireDbHome();
+		RocksCheckpoint.sweep(dbHome);
 		long t0 = System.nanoTime();
 		SnapshotResult result = new SnapshotResult();
 		var cpHome = checkpoint(result);
@@ -641,7 +649,7 @@ public final class Rocks extends StateMachine implements Closeable {
 		}
 
 		long t1 = System.nanoTime();
-		var backupDir = Paths.get(Objects.requireNonNull(getDbHome()), "backup").toString();
+		var backupDir = Paths.get(dbHome, "backup").toString();
 		var backupFile = new File(backupDir);
 		if (!backupFile.isDirectory() && !backupFile.mkdirs())
 			logger.error("create backup directory failed: {}", backupDir);
@@ -658,8 +666,7 @@ public final class Rocks extends StateMachine implements Closeable {
 		createZipFromDirectory(backupDir, path);
 
 		long t3 = System.nanoTime();
-		//noinspection DataFlowIssue
-		getRaft().getLogSequence().commitSnapshot(path, result.lastIncludedIndex);
+		requireRaft().getLogSequence().commitSnapshot(path, result.lastIncludedIndex);
 
 		result.success = true;
 		result.checkPointNanoTime = t1 - t0;
@@ -671,7 +678,7 @@ public final class Rocks extends StateMachine implements Closeable {
 
 	@Override
 	public void loadSnapshot(String path) throws RocksDBException, IOException {
-		var backupDir = Paths.get(Objects.requireNonNull(getDbHome()), "backup").toString();
+		var backupDir = Paths.get(requireDbHome(), "backup").toString();
 		var backupFile = new File(backupDir);
 		// 总是从已提交快照全量解压恢复，避免复用可能超前于 firstIndex 的旧 backupDir 导致日志双重应用。
 		LogSequence.deletedDirectoryAndCheck(backupFile, 100);
@@ -685,12 +692,12 @@ public final class Rocks extends StateMachine implements Closeable {
 	 */
 	@Override
 	public void recover(@Nullable String snapshotFile) throws Exception {
+		var raft = requireRaft();
 		try {
 			// 仅本次成功创建的空目录可直接作为无快照重放的起点。已有目录（包括损坏库）
 			// 或创建失败仍走水位检查和完整恢复，避免把缺失 CURRENT 误判成空库。
 			if (storage == null && snapshotFile == null
-					&& Paths.get(Objects.requireNonNull(getDbHome()), "statemachine").toFile().mkdir()) {
-				var raft = Objects.requireNonNull(getRaft());
+					&& Paths.get(requireDbHome(), "statemachine").toFile().mkdir()) {
 				raft.lock();
 				try {
 					resetTransientState();
@@ -702,14 +709,12 @@ public final class Rocks extends StateMachine implements Closeable {
 			}
 			if (storage == null)
 				openDb();
-			//noinspection DataFlowIssue
-			if (getRaft().getLogSequence().tryRecoverFromWatermark())
+			if (raft.getLogSequence().tryRecoverFromWatermark())
 				return;
 		} catch (RocksDBException | IllegalStateException e) {
 			// 损坏的本地库或水位不能阻止从已提交快照重建状态机。
-			//noinspection DataFlowIssue
 			logger.warn("{} incremental recover failed, restore committed snapshot: {}",
-					getRaft().getName(), snapshotFile, e);
+					raft.getName(), snapshotFile, e);
 		}
 		super.recover(snapshotFile);
 	}
@@ -719,8 +724,8 @@ public final class Rocks extends StateMachine implements Closeable {
 	 */
 	@Override
 	public void reset() {
-		//noinspection DataFlowIssue
-		getRaft().lock();
+		var raft = requireRaft();
+		raft.lock();
 		try {
 			resetTransientState();
 			if (storage != null) {
@@ -728,12 +733,12 @@ public final class Rocks extends StateMachine implements Closeable {
 				storage = null;
 			}
 			LogSequence.deletedDirectoryAndCheck(
-					Paths.get(Objects.requireNonNull(getDbHome()), "statemachine").toFile(), 100);
+					Paths.get(requireDbHome(), "statemachine").toFile(), 100);
 			openDb();
 		} catch (RocksDBException e) {
 			throw Task.forceThrow(e);
 		} finally {
-			getRaft().unlock();
+			raft.unlock();
 		}
 	}
 

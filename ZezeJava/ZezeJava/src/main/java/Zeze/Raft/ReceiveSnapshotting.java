@@ -147,7 +147,7 @@ final class ReceiveSnapshotting {
 					return null;
 				}
 				// 唯一文件名；若跨重启序号碰撞，下方 offset==0 会截断重写。
-				var path = Paths.get(Objects.requireNonNull(raft.getRaftConfig().getDbHome()), LogSequence.snapshotFileName
+				var path = Paths.get(raft.getRaftConfig().requireDbHome(), LogSequence.snapshotFileName
 						+ ".installing." + index + "." + installFileSeq.incrementAndGet());
 				entry = new Entry(path, new RandomAccessFile(path.toFile(), "rw"),
 						r.Argument.getTerm(), Objects.requireNonNull(r.Argument.getLeaderId()), System.currentTimeMillis());

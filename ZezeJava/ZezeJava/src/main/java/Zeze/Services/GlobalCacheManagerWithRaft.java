@@ -119,8 +119,7 @@ public class GlobalCacheManagerWithRaft
 		rocks = new Rocks(raftName, RocksMode.Pessimism, raftConf, config);
 
 		RegisterRocksTables(rocks);
-		//noinspection DataFlowIssue
-		RegisterProtocols(rocks.getRaft().getServer());
+		RegisterProtocols(rocks.requireRaft().getServer());
 
 		var globalTemplate = rocks.<Binary, BCacheState>getTableTemplate("Global");
 		//noinspection DataFlowIssue
@@ -915,8 +914,7 @@ public class GlobalCacheManagerWithRaft
 			session.setActiveTime(System.currentTimeMillis());
 			session.setDebugMode(rpc.Argument.isDebugMode());
 			generation = session.generation;
-			//noinspection DataFlowIssue
-			term = rocks.getRaft().getLogSequence().getTerm();
+			term = rocks.requireRaft().getLogSequence().getTerm();
 			serverAcquiredTemplate.openTable(session.serverId).walkKey(key -> {
 				releaseKeys.add(key);
 				return true;
@@ -936,7 +934,7 @@ public class GlobalCacheManagerWithRaft
 		rpc.Result.setServerReleaseTimeout(gcmConfig.serverReleaseTimeout);
 
 		rpc.SendResultCode(0);
-		logger.info("Login {} {}.", rocks.getRaft().getName(), rpc.getSender());
+		logger.info("Login {} {}.", rocks.requireRaft().getName(), rpc.getSender());
 		return 0;
 	}
 
@@ -951,8 +949,7 @@ public class GlobalCacheManagerWithRaft
 		session.setActiveTime(System.currentTimeMillis());
 		session.setDebugMode(rpc.Argument.isDebugMode());
 		rpc.SendResultCode(0);
-		//noinspection DataFlowIssue
-		logger.info("ReLogin {} {}.", rocks.getRaft().getName(), rpc.getSender());
+		logger.info("ReLogin {} {}.", rocks.requireRaft().getName(), rpc.getSender());
 		return 0;
 	}
 
@@ -1205,8 +1202,7 @@ public class GlobalCacheManagerWithRaft
 			try {
 				if (System.currentTimeMillis() - lastErrorTime < globalRaft.achillesHeelConfig.globalForbidPeriod)
 					return false;
-				//noinspection DataFlowIssue
-				AsyncSocket peer = globalRaft.getRocks().getRaft().getServer().GetSocket(sessionId);
+				AsyncSocket peer = globalRaft.getRocks().requireRaft().getServer().GetSocket(sessionId);
 				if (peer != null) {
 					reduce = new Reduce();
 					reduce.setResultCode(fresh);
@@ -1239,8 +1235,7 @@ public class GlobalCacheManagerWithRaft
 			try {
 				if (System.currentTimeMillis() - lastErrorTime < globalRaft.achillesHeelConfig.globalForbidPeriod)
 					return null;
-				//noinspection DataFlowIssue
-				AsyncSocket peer = globalRaft.getRocks().getRaft().getServer().GetSocket(sessionId);
+				AsyncSocket peer = globalRaft.getRocks().requireRaft().getServer().GetSocket(sessionId);
 				if (peer != null) {
 					reduce = new Reduce();
 					reduce.setResultCode(fresh);

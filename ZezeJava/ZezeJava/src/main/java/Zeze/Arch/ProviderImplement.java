@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import java.util.concurrent.atomic.LongAdder;
 import Zeze.Arch.Beans.BSend;
 import Zeze.Builtin.Provider.AnnounceLinkInfo;
@@ -43,7 +41,10 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 	protected @Nullable ProviderApp providerApp;
 
 	protected final ProviderApp requireProviderApp() {
-		return Objects.requireNonNull(providerApp, "provider is not attached to an application");
+		var app = providerApp;
+		if (app == null)
+			throw new IllegalStateException("provider is not attached to an application");
+		return app;
 	}
 	private volatile int controlKick = BKick.eControlClose;
 	private final LongAdder busyParseFailures = new LongAdder();
@@ -67,7 +68,7 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 	 */
 	public void registerModulesAndSubscribeLinkd() {
 		var app = requireProviderApp();
-		var sm = app.zeze.getServiceManager();
+		var sm = app.zeze.requireServiceManager();
 		var identity = String.valueOf(app.zeze.getConfig().getServerId());
 		var appMainVersion = app.zeze.getConfig().getAppMainVersion();
 		var edit = new BEditService();
@@ -88,7 +89,6 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 			app.unlock();
 		}
 		sub.subs.add(new BSubscribeInfo(app.linkdServiceName, 0)); // link 服务没有使用版本号。
-		//noinspection DataFlowIssue
 		sm.editService(edit);
 		sm.subscribeServices(sub);
 	}

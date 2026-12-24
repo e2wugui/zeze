@@ -235,7 +235,7 @@ public class LogSequence {
 	}
 
 	private File @Nullable [] listDbHomeFiles() {
-		return new File(Objects.requireNonNull(raft.getRaftConfig().getDbHome())).listFiles();
+		return new File(raft.getRaftConfig().requireDbHome()).listFiles();
 	}
 
 	// 解析代际快照文件名 snapshot.dat.<index>，非快照或格式非法返回 null。
@@ -580,7 +580,7 @@ public class LogSequence {
 		this.sharedDatabase = database != null;
 		this.database = database;
 		if (this.database == null)
-			this.database = new RocksDatabase(Paths.get(Objects.requireNonNull(raft.getRaftConfig().getDbHome()), "db").toString());
+			this.database = new RocksDatabase(Paths.get(raft.getRaftConfig().requireDbHome(), "db").toString());
 
 		this.rafts = this.database.getOrAddTable(raft.getName() + ".rafts");
 		{
@@ -1327,12 +1327,12 @@ public class LogSequence {
 	}
 
 	public String getSnapshotFullName() {
-		return Paths.get(Objects.requireNonNull(raft.getRaftConfig().getDbHome()), snapshotFileName).toString();
+		return Paths.get(raft.getRaftConfig().requireDbHome(), snapshotFileName).toString();
 	}
 
 	// 代际快照文件：写入后不可变，只整体删除。
 	public Path genSnapshotPath(long lastIncludedIndex) {
-		return Paths.get(Objects.requireNonNull(raft.getRaftConfig().getDbHome()), snapshotFileName + "." + lastIncludedIndex);
+		return Paths.get(raft.getRaftConfig().requireDbHome(), snapshotFileName + "." + lastIncludedIndex);
 	}
 
 	// 已提交快照=firstIndex指认的gen文件；无快照时返回legacy名（不存在）。

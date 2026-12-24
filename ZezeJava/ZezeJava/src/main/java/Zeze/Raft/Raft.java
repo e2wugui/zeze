@@ -85,7 +85,7 @@ public final class Raft {
 	}
 
 	public String getName() {
-		return Objects.requireNonNull(raftConfig.getName());
+		return raftConfig.requireName();
 	}
 
 	public @Nullable String getLeaderId() {
@@ -356,7 +356,7 @@ public final class Raft {
 
 		this.taskOneByOne = taskOneByOne;
 		// userTaskOneByOneKey 沿用原始配置名。
-		userTaskOneByOneKey = "Zeze.Raft.UserTaskOneByOneKey." + raftConf.getName();
+		userTaskOneByOneKey = "Zeze.Raft.UserTaskOneByOneKey." + raftConf.requireName();
 		sm.setRaft(this);
 		stateMachine = sm;
 
@@ -379,7 +379,7 @@ public final class Raft {
 		Server.createAcceptor(server, raftConf);
 		Server.createConnector(server, raftConf);
 
-		Files.createDirectories(Paths.get(Objects.requireNonNull(raftConfig.getDbHome())));
+		Files.createDirectories(Paths.get(raftConfig.requireDbHome()));
 
 		logSequence = new LogSequence(this, database);
 

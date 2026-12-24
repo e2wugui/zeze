@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import java.net.ServerSocket;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -36,7 +34,10 @@ public class LinkdService extends HandshakeServer {
 	protected @Nullable LinkdApp linkdApp;
 
 	protected final LinkdApp requireLinkdApp() {
-		return Objects.requireNonNull(linkdApp, "linkd service is not attached to an application");
+		var app = linkdApp;
+		if (app == null)
+			throw new IllegalStateException("linkd service is not attached to an application");
+		return app;
 	}
 	protected volatile long curSendSpeed; // bytes/sec
 	private final AtomicLong loginTimes = new AtomicLong();

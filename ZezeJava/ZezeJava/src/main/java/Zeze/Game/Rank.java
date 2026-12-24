@@ -143,8 +143,7 @@ public class Rank extends AbstractRank {
 		var name = ProviderDistribute.makeServiceName(serviceNamePrefix, getId());
 		var zeze = app.requireZeze();
 		var identity = String.valueOf(zeze.getConfig().getServerId());
-		//noinspection DataFlowIssue
-		zeze.getServiceManager().registerService(new BServiceInfo(
+		zeze.requireServiceManager().registerService(new BServiceInfo(
 				name, identity, zeze.getConfig().getAppMainVersion(), providerDirectIp, providerDirectPort));
 	}
 

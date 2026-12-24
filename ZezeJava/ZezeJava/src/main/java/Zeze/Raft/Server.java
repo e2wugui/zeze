@@ -149,18 +149,19 @@ public class Server extends HandshakeBoth {
 	}
 
 	public static void createConnector(Service service, RaftConfig raftConf) {
+		var selfName = raftConf.requireName();
 		for (var node : raftConf.getNodes().values()) {
-			//noinspection DataFlowIssue
-			if (raftConf.getName().equals(node.getName()))
+			if (selfName.equals(node.getName()))
 				continue; // 跳过自身
 			service.getConfig().addConnector(new ConnectorEx(node.getHost(), node.getPort()));
 		}
 	}
 
 	public static void createAcceptor(Service service, RaftConfig raftConf) {
-		var node = raftConf.getNodes().get(raftConf.getName());
+		var selfName = raftConf.requireName();
+		var node = raftConf.getNodes().get(selfName);
 		if (node == null)
-			throw new IllegalStateException("Raft.Name=" + raftConf.getName() + " Not In Node");
+			throw new IllegalStateException("Raft.Name=" + selfName + " Not In Node");
 		service.getConfig().addAcceptor(new Acceptor(node.getPort(), node.getHost()));
 	}
 

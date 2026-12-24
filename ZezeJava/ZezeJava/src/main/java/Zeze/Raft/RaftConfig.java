@@ -1,7 +1,5 @@
 package Zeze.Raft;
 
-import java.util.Objects;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -97,6 +95,13 @@ public final class RaftConfig {
 		return name;
 	}
 
+	public String requireName() {
+		var n = name;
+		if (n == null)
+			throw new IllegalStateException("RaftConfig name is not set");
+		return n;
+	}
+
 	void setName(String value) {
 		name = value.replace(":", "_");
 	}
@@ -105,7 +110,7 @@ public final class RaftConfig {
 	 * raft 所在服务器的ip地址，从name中提取。
 	 */
 	public String getHostIp() {
-		var name = Objects.requireNonNull(this.name);
+		var name = requireName();
 		var p = name.indexOf('_');
 		if (p < 0)
 			return name;
@@ -116,7 +121,7 @@ public final class RaftConfig {
 	 * raft 所在服务器的端口，从name中提取。
 	 */
 	public int getHostPort() {
-		var name = Objects.requireNonNull(this.name);
+		var name = requireName();
 		var p = name.indexOf('_');
 		if (p < 0)
 			throw new RuntimeException("port not found.");
@@ -134,6 +139,13 @@ public final class RaftConfig {
 
 	public @Nullable String getDbHome() {
 		return dbHome;
+	}
+
+	public String requireDbHome() {
+		var home = dbHome;
+		if (home == null)
+			throw new IllegalStateException("RaftConfig dbHome is not set");
+		return home;
 	}
 
 	public void setDbHome(String value) {
@@ -271,8 +283,7 @@ public final class RaftConfig {
 		copy.uniqueRequestExpiredDays = uniqueRequestExpiredDays;
 		if (raftName != null && !raftName.isEmpty()) {
 			// DbHome 与 Name 一致时视为未单独配置，随 raftName 联动更新。
-			//noinspection DataFlowIssue
-			if (Objects.requireNonNull(copy.dbHome).equals(copy.name.replace(':', '_')))
+			if (copy.requireDbHome().equals(copy.requireName().replace(':', '_')))
 				copy.dbHome = raftName.replace(':', '_');
 			copy.setName(raftName);
 		}

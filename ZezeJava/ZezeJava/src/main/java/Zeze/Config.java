@@ -507,8 +507,7 @@ public final class Config {
 	public void clearInUse(HashMap<String, Database> databases) {
 		// 不close：实例所有权在调用方（Application.stop的db.close步骤自会关）。
 		for (var db : databases.values())
-			//noinspection DataFlowIssue
-			db.getDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
+			db.requireDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
 	}
 
 	public void clearInUseAndIAmSureAppStopped(Application zeze) throws Exception {
@@ -524,8 +523,7 @@ public final class Config {
 		try {
 			for (var db : created.values()) {
 				try {
-					//noinspection DataFlowIssue
-					db.getDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
+					db.requireDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
 				} catch (Throwable e) { // logger.error
 					logger.error("clearInUse '{}' exception, continue", db.getDatabaseUrl(), e);
 				}
@@ -570,8 +568,7 @@ public final class Config {
 		if (defDbConf.databaseType == DbType.MySql) {
 			var db = new DatabaseMySql(null, defDbConf);
 			try {
-				//noinspection DataFlowIssue
-				db.getDirectOperates().unlock();
+				db.requireDirectOperates().unlock();
 			} finally {
 				db.close();
 			}

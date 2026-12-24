@@ -25,6 +25,13 @@ public abstract class StateMachine extends ReentrantLock {
 		return raft;
 	}
 
+	public Raft requireRaft() {
+		var r = raft;
+		if (r == null)
+			throw new IllegalStateException("StateMachine raft is not initialized");
+		return r;
+	}
+
 	protected void setRaft(@Nullable Raft value) {
 		raft = value;
 	}
@@ -40,8 +47,7 @@ public abstract class StateMachine extends ReentrantLock {
 		if (factory != null)
 			return factory.get();
 		logger.fatal("Unknown Log: {}", logTypeId, new Exception());
-		//noinspection DataFlowIssue
-		raft.fatalKill();
+		requireRaft().fatalKill();
 		return null;
 	}
 

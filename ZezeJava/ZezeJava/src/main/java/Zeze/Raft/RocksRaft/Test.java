@@ -428,8 +428,7 @@ public final class Test {
 
 	// 等待新 leader 将全部已提交日志应用到 RocksDB，避免只读查询读到滞后状态。
 	private static void waitLeaderCatchUp(Rocks leader) throws InterruptedException {
-		//noinspection DataFlowIssue
-		var logSequence = leader.getRaft().getLogSequence();
+		var logSequence = leader.requireRaft().getLogSequence();
 		while (logSequence.getLastApplied() < logSequence.getLastIndex())
 			//noinspection BusyWait
 			Thread.sleep(100);
@@ -450,17 +449,13 @@ public final class Test {
 			for (var rr : rocksList)
 				rr.registerTableTemplate("tRocksRaft", Integer.class, Bean1.class);
 
-			//noinspection DataFlowIssue
-			rocks1.getRaft().getServer().start();
-			//noinspection DataFlowIssue
-			rocks2.getRaft().getServer().start();
-			//noinspection DataFlowIssue
-			rocks3.getRaft().getServer().start();
+			rocks1.requireRaft().getServer().start();
+			rocks2.requireRaft().getServer().start();
+			rocks3.requireRaft().getServer().start();
 
 			var leader = getLeader(rocksList, null);
 			runLeader(leader);
-			//noinspection DataFlowIssue
-			leader.getRaft().getServer().stop();
+			leader.requireRaft().getServer().stop();
 
 			// 只简单验证一下最新的数据。
 			var newLeader = getLeader(rocksList, leader);

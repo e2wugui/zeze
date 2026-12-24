@@ -141,6 +141,13 @@ public abstract class Database extends ReentrantLock {
 		return directOperates;
 	}
 
+	public final Operates requireDirectOperates() {
+		var ops = directOperates;
+		if (ops == null)
+			throw new IllegalStateException("Database directOperates is not initialized: " + databaseUrl);
+		return ops;
+	}
+
 	protected final void setDirectOperates(Operates value) {
 		directOperates = value;
 	}

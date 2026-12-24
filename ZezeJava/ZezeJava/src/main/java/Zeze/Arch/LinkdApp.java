@@ -68,10 +68,9 @@ public class LinkdApp {
 		this.linkdProvider.distributes = new ProviderDistributeVersion(zeze, loadConfig, linkdProviderService);
 		this.linkdProvider.RegisterProtocols(this.linkdProviderService);
 
-		//noinspection DataFlowIssue
-		this.zeze.getServiceManager().setOnChanged(this::applyOnChanged);
+		this.zeze.requireServiceManager().setOnChanged(this::applyOnChanged);
 
-		this.zeze.getServiceManager().setOnSetServerLoad(serverLoad -> {
+		this.zeze.requireServiceManager().setOnSetServerLoad(serverLoad -> {
 			var ps = this.linkdProviderService.providerSessions.get(serverLoad.getName());
 			if (ps != null) {
 				var bb = ByteBuffer.Wrap(serverLoad.param);
@@ -126,8 +125,7 @@ public class LinkdApp {
 		var edit = new BEditService();
 		// linkService 总是使用版本0，不开启AppVersion.
 		edit.getAdd().add(new BServiceInfo(linkdServiceName, identity, 0, providerIp, providerPort, new Binary(bb)));
-		//noinspection DataFlowIssue
-		zeze.getServiceManager().editService(edit);
+		zeze.requireServiceManager().editService(edit);
 
 		// 启动load服务和LoginQueueAgent网络服务。
 		// LinkdApp没有stop，不停止这两个服务。

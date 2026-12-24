@@ -33,7 +33,10 @@ public class LinkdProviderService extends HandshakeServer {
 	protected @Nullable LinkdApp linkdApp;
 
 	protected final LinkdApp requireLinkdApp() {
-		return Objects.requireNonNull(linkdApp, "linkd service is not attached to an application");
+		var app = linkdApp;
+		if (app == null)
+			throw new IllegalStateException("linkd service is not attached to an application");
+		return app;
 	}
 	protected final ConcurrentHashMap<String, ProviderSession> providerSessions = new ConcurrentHashMap<>();
 	protected @Nullable FileOutputStream dumpFile;

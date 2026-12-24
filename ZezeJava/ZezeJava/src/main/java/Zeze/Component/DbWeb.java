@@ -49,7 +49,10 @@ public class DbWeb extends AbstractDbWeb {
 	private final String token;
 
 	private Application requireZeze() {
-		return Objects.requireNonNull(zeze, "DbWeb has not been initialized");
+		var app = zeze;
+		if (app == null)
+			throw new IllegalStateException("DbWeb has not been initialized");
+		return app;
 	}
 
 	public DbWeb() {

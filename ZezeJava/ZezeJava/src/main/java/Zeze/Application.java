@@ -263,6 +263,13 @@ public final class Application extends ReentrantLock {
 		return serviceManager;
 	}
 
+	public AbstractAgent requireServiceManager() {
+		var sm = serviceManager;
+		if (sm == null)
+			throw new IllegalStateException("Application ServiceManager is not initialized");
+		return sm;
+	}
+
 	// 未启用 GCM 时返回 null。
 	public @Nullable IGlobalAgent getGlobalAgent() {
 		return globalAgent;
@@ -405,7 +412,10 @@ public final class Application extends ReentrantLock {
 	}
 
 	public Timer getTimer() {
-		return Objects.requireNonNull(timer, "Application Timer is not initialized or has been removed");
+		var t = timer;
+		if (t == null)
+			throw new IllegalStateException("Application Timer is not initialized or has been removed");
+		return t;
 	}
 
 	public @Nullable Timer getTimerOrNull() {
@@ -413,7 +423,10 @@ public final class Application extends ReentrantLock {
 	}
 
 	public SafeBatch getSafeBatch() {
-		return Objects.requireNonNull(safeBatch, "Application SafeBatch is not initialized or has been removed");
+		var sb = safeBatch;
+		if (sb == null)
+			throw new IllegalStateException("Application SafeBatch is not initialized or has been removed");
+		return sb;
 	}
 
 	public @Nullable SafeBatch getSafeBatchOrNull() {
@@ -421,16 +434,25 @@ public final class Application extends ReentrantLock {
 	}
 
 	public Zeze.Collections.Queue.Module getQueueModule() {
-		return Objects.requireNonNull(queueModule, "Application QueueModule is not initialized or has been removed");
+		var qm = queueModule;
+		if (qm == null)
+			throw new IllegalStateException("Application QueueModule is not initialized or has been removed");
+		return qm;
 	}
 
 
 	public DelayRemove getDelayRemove() {
-		return Objects.requireNonNull(delayRemove, "Application DelayRemove is not initialized or has been removed");
+		var dr = delayRemove;
+		if (dr == null)
+			throw new IllegalStateException("Application DelayRemove is not initialized or has been removed");
+		return dr;
 	}
 
 	public Takeover getTakeover() {
-		return Objects.requireNonNull(takeover, "Application Takeover is not initialized or has been removed");
+		var tk = takeover;
+		if (tk == null)
+			throw new IllegalStateException("Application Takeover is not initialized or has been removed");
+		return tk;
 	}
 
 	public @Nullable Takeover getTakeoverOrNull() {
@@ -464,8 +486,7 @@ public final class Application extends ReentrantLock {
 			var keyOfSchemas = ByteBuffer.Allocate(32);
 			var serverId = conf.getServerId();
 			keyOfSchemas.WriteString("zeze.Schemas.V4." + serverId);
-			//noinspection DataFlowIssue
-			var dataVersion = defaultDb.getDirectOperates().getDataWithVersion(keyOfSchemas);
+			var dataVersion = defaultDb.requireDirectOperates().getDataWithVersion(keyOfSchemas);
 			if (dataVersion != null && dataVersion.data != null) {
 				schemasPrevious = new Schemas();
 				try {
@@ -500,8 +521,7 @@ public final class Application extends ReentrantLock {
 		var serverId = conf.getServerId();
 		keyOfSchemas.WriteString("zeze.Schemas.V4." + serverId);
 		while (true) {
-			//noinspection DataFlowIssue
-			var dataVersion = defaultDb.getDirectOperates().getDataWithVersion(keyOfSchemas);
+			var dataVersion = defaultDb.requireDirectOperates().getDataWithVersion(keyOfSchemas);
 			long version = 0;
 			if (dataVersion != null && dataVersion.data != null) {
 				schemasPrevious = new Schemas();
@@ -522,7 +542,7 @@ public final class Application extends ReentrantLock {
 			}
 			var newData = ByteBuffer.Allocate(1024);
 			schemas.encode(newData);
-			var versionRc = defaultDb.getDirectOperates().saveDataWithSameVersion(keyOfSchemas, newData, version);
+			var versionRc = defaultDb.requireDirectOperates().saveDataWithSameVersion(keyOfSchemas, newData, version);
 			if (versionRc == null || versionRc.getValue())
 				break;
 		}
@@ -531,8 +551,7 @@ public final class Application extends ReentrantLock {
 	private void atomicOpenDatabase() throws Exception {
 		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
 		while (true) {
-			//noinspection DataFlowIssue
-			if (!defaultDb.getDirectOperates().tryLock()) {
+			if (!defaultDb.requireDirectOperates().tryLock()) {
 				logger.info("lock default database fail. sleep and try again...");
 				//noinspection BusyWait
 				Thread.sleep(1000);
@@ -561,7 +580,7 @@ public final class Application extends ReentrantLock {
 
 				publishSchemas();
 			} finally {
-				defaultDb.getDirectOperates().unlock();
+				defaultDb.requireDirectOperates().unlock();
 			}
 			break;
 		}
@@ -666,8 +685,7 @@ public final class Application extends ReentrantLock {
 			}
 
 			for (var db : databases.values()) {
-				//noinspection DataFlowIssue
-				db.getDirectOperates().setInUse(serverId, conf.getGlobalCacheManagerHostNameOrAddress());
+				db.requireDirectOperates().setInUse(serverId, conf.getGlobalCacheManagerHostNameOrAddress());
 				databasesInUse.add(db);
 			}
 			addShutdownHook();
@@ -717,9 +735,9 @@ public final class Application extends ReentrantLock {
 			}
 
 			deadlockBreaker = new DeadlockBreaker(this);
-			checkpoint = new Checkpoint(this, conf.getCheckpointMode(), databases.values(), serverId);
-			//noinspection DataFlowIssue
-			checkpoint.start(conf.getCheckpointPeriod());
+			var cp = new Checkpoint(this, conf.getCheckpointMode(), databases.values(), serverId);
+			checkpoint = cp;
+			cp.start(conf.getCheckpointPeriod());
 
 			// 守护线程须在 checkpoint 就绪后启动。
 			if (achillesHeelDaemon != null) {
@@ -737,17 +755,18 @@ public final class Application extends ReentrantLock {
 			}
 
 			// 启动返回前完成租约 claim，依赖已建立的 Checkpoint；后续组件通过 addScope 注册。
-			if (takeover != null) {
-				//noinspection DataFlowIssue
-				takeover.start();
+			var tk = takeover;
+			if (tk != null) {
+				tk.start();
 				// 会话断开时 SM 广播 Suspect，触发故障接管。
-				if (serviceManager != null)
-					//noinspection DataFlowIssue
-					serviceManager.setOnSuspect(deadServerId -> takeover.tryTransfer(deadServerId));
+				var sm = serviceManager;
+				if (sm != null)
+					sm.setOnSuspect(deadServerId -> tk.tryTransfer(deadServerId));
 			}
 
-			//noinspection DataFlowIssue
-			delayRemove.start();
+			var dr = delayRemove;
+			if (dr != null)
+				dr.start();
 			if (timer != null)
 				timer.loadCustomClassAnd();
 			if (deadlockBreaker != null)
@@ -779,9 +798,9 @@ public final class Application extends ReentrantLock {
 		ShutdownHook.remove(this);
 		logger.info("Stop ServerId={}", conf.getServerId());
 
-		if (takeover != null) // 早期释放：正常关闭刷新租约宽限期，一个TTL后可被接管（缩容；数据库尚未关闭）。
-			//noinspection DataFlowIssue
-			stopStep("takeover.release", takeover::release);
+		var tk = takeover;
+		if (tk != null) // 早期释放：正常关闭刷新租约宽限期，一个TTL后可被接管（缩容；数据库尚未关闭）。
+			stopStep("takeover.release", tk::release);
 
 		if (achillesHeelDaemon != null) {
 			stopStep("achillesHeelDaemon.stopAndJoin", achillesHeelDaemon::stopAndJoin);
@@ -808,9 +827,9 @@ public final class Application extends ReentrantLock {
 		if (globalAgent != null && checkpoint != null)
 			stopStep("checkpointRun before close commit gate", this::checkpointRun);
 
-		if (checkpoint != null) {
+		var cp = checkpoint;
+		if (cp != null) {
 			// 先撤销入口，再由 stopAndJoin 关闸排空提交，避免终检点遗漏迟到的脏集。
-			var cp = Objects.requireNonNull(checkpoint);
 			checkpoint = null;
 			stopStep("checkpoint.stopAndJoin", () -> {
 				try {
@@ -878,8 +897,8 @@ public final class Application extends ReentrantLock {
 			stopStep("autoKey.UnRegister", autoKey::UnRegister);
 			autoKey = null;
 		}
-		if (takeover != null) {
-			var tk = Objects.requireNonNull(takeover);
+		var tk = takeover;
+		if (tk != null) {
 			stopStep("takeover.UnRegisterZezeTables", () -> tk.UnRegisterZezeTables(this));
 			takeover = null;
 		}
@@ -903,8 +922,7 @@ public final class Application extends ReentrantLock {
 		for (int i = databasesInUse.size() - 1; i >= 0; --i) {
 			var database = databasesInUse.get(i);
 			stopStep("clearInUse '" + database.getConf().getName() + '\'', () -> {
-				//noinspection DataFlowIssue
-				database.getDirectOperates().clearInUse(
+				database.requireDirectOperates().clearInUse(
 					conf.getServerId(), conf.getGlobalCacheManagerHostNameOrAddress());
 			});
 		}
@@ -997,7 +1015,8 @@ public final class Application extends ReentrantLock {
 	}
 
 	public void checkpointRunThread() {
-		if (checkpoint == null)
+		var cp = checkpoint;
+		if (cp == null)
 			return;
 		lock();
 		try {
@@ -1005,8 +1024,7 @@ public final class Application extends ReentrantLock {
 			// 任务可能在 submit 返回前完成，不能由任务清空字段。
 			// 持 Application 锁检查 Future 是否完成，判断是否可提交下一轮。
 			if (startState == StartState.eStarted && (f == null || f.isDone()))
-				//noinspection DataFlowIssue
-				checkpointFuture = TaskSpec.ofAction(checkpoint::runOnce)
+				checkpointFuture = TaskSpec.ofAction(cp::runOnce)
 					.name("CheckpointRunThread").submitNow();
 		} finally {
 			unlock();

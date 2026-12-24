@@ -260,10 +260,10 @@ public final class Transaction {
 			throw e;
 		} catch (Throwable e) {
 			// 非 flush 异常表示状态机分歧，对齐 followerApply 直接 fatalKill，防止同条目反复重抛卡死 lastApplied。
-			//noinspection DataFlowIssue
+			var raft = rocks.requireRaft();
 			logger.fatal("{} leaderApply divergence, fatalKill. logIndex={} term={}",
-					rocks.getRaft().getName(), holder.getIndex(), holder.getTerm(), e);
-			rocks.getRaft().fatalKill();
+					raft.getName(), holder.getIndex(), holder.getTerm(), e);
+			raft.fatalKill();
 		}
 	}
 
@@ -364,8 +364,7 @@ public final class Transaction {
 			//noinspection DataFlowIssue
 			procedure.getRocks().updateAtomicLongs(changes.getAtomicLongs());
 			var resultBean = null != procedure.uniqueRequest ? procedure.uniqueRequest.getResultBean() : null;
-			//noinspection DataFlowIssue
-			procedure.getRocks().getRaft().appendLog(changes, resultBean, procedure.getExpectedTerm());
+			procedure.getRocks().requireRaft().appendLog(changes, resultBean, procedure.getExpectedTerm());
 		}
 
 		_trigger_commit_actions_(procedure, sp);

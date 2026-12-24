@@ -39,7 +39,10 @@ public class ProviderService extends HandshakeClient {
 	protected @Nullable ProviderApp providerApp;
 
 	protected final ProviderApp requireProviderApp() {
-		return Objects.requireNonNull(providerApp, "provider is not attached to an application");
+		var app = providerApp;
+		if (app == null)
+			throw new IllegalStateException("provider is not attached to an application");
+		return app;
 	}
 	private final ConcurrentHashMap<String, Connector> links = new ConcurrentHashMap<>();
 	private volatile Connector [] linkConnectors = new Connector[0];
@@ -206,8 +209,7 @@ public class ProviderService extends HandshakeClient {
 
 		var announce = new AnnounceProviderInfo();
 		announce.Argument.setServiceNamePrefix(requireProviderApp().serverServiceNamePrefix);
-		//noinspection DataFlowIssue
-		announce.Argument.setServiceIdentity(String.valueOf(getZeze().getConfig().getServerId()));
+		announce.Argument.setServiceIdentity(String.valueOf(requireZeze().getConfig().getServerId()));
 		announce.Argument.setProviderDirectIp(Objects.requireNonNull(requireProviderApp().directIp));
 		announce.Argument.setProviderDirectPort(requireProviderApp().directPort);
 		announce.Argument.setAppVersion(requireProviderApp().zeze.getConfig().getAppVersion());

@@ -4,7 +4,6 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -74,7 +73,7 @@ public final class RocksCheckpoint {
 
 	static @Nullable String create(Raft raft, StateMachine.SnapshotResult result, BooleanSupplier hasPendingFlush,
 								  Writer writer, boolean windows, Delay delay) throws RocksDBException {
-		var home = Objects.requireNonNull(raft.getRaftConfig().getDbHome());
+		var home = raft.getRaftConfig().requireDbHome();
 		@Nullable RocksDBException first = null;
 		for (int attempt = 0; ; attempt++) {
 			var dir = nextDirectory(home);

@@ -30,7 +30,10 @@ public class ProviderDirect extends AbstractProviderDirect {
 	protected @Nullable ProviderApp providerApp;
 
 	protected final ProviderApp requireProviderApp() {
-		return Objects.requireNonNull(providerApp, "provider is not attached to an application");
+		var app = providerApp;
+		if (app == null)
+			throw new IllegalStateException("provider is not attached to an application");
+		return app;
 	}
 
 	@Override

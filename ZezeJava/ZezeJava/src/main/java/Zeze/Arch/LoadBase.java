@@ -173,8 +173,7 @@ public abstract class LoadBase {
 		loadServer.port = getServicePort();
 		loadServer.param = new Binary(bb);
 
-		//noinspection DataFlowIssue
-		this.zeze.getServiceManager().setServerLoad(loadServer);
+		this.zeze.requireServiceManager().setServerLoad(loadServer);
 
 		// 向LoginQueueServer报告load。
 		var agent = loginQueueAgent;

@@ -91,8 +91,7 @@ public class ProviderApp extends ReentrantLock {
 
 		this.providerImplement.RegisterProtocols(providerService);
 
-		//noinspection DataFlowIssue
-		this.zeze.getServiceManager().setOnSetServerLoad((serverLoad) -> {
+		this.zeze.requireServiceManager().setOnSetServerLoad((serverLoad) -> {
 			var ps = providerDirectService.providerByLoadName.get(serverLoad.getName());
 			if (ps != null) {
 				var load = new BLoad();
@@ -103,8 +102,7 @@ public class ProviderApp extends ReentrantLock {
 
 		this.distribute = new ProviderDistribute(zeze, loadConfig, toOtherProviderService,
 				zeze.getConfig().getAppVersion());
-		//noinspection DataFlowIssue
-		this.zeze.getServiceManager().setOnChanged(this::applyOnChanged);
+		this.zeze.requireServiceManager().setOnChanged(this::applyOnChanged);
 		this.providerDirect.RegisterProtocols(providerDirectService);
 	}
 

@@ -702,7 +702,7 @@ public class Test {
 
 		public void addCountAndWait(Test.AddCount req) {
 			req.Result.count = count;
-			Objects.requireNonNull(getRaft()).appendLog(new AddCount(req), req.Result);
+			requireRaft().appendLog(new AddCount(req), req.Result);
 		}
 
 		public static final class AddCount extends Log {

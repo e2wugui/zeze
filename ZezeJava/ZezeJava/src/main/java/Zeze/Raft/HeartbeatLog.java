@@ -33,8 +33,7 @@ final class HeartbeatLog extends Log {
 		switch (operate) {
 		case SetLeaderReadyEvent:
 			// 重放历史日志时也会触发，setLeaderReady 内部校验 leaderWaitReadyTerm/Index 过滤旧心跳。
-			//noinspection DataFlowIssue
-			stateMachine.getRaft().setLeaderReady(holder);
+			stateMachine.requireRaft().setLeaderReady(holder);
 			break;
 		}
 	}
