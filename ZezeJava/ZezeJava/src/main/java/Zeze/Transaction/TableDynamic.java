@@ -73,7 +73,6 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 		this.valueClass = valueClass;
 
 		configName = tplTableName != null ? tplTableName : tableName;
-		//noinspection DataFlowIssue
 		zeze.openDynamicTable(zeze.getConfig().getTableConf(configName).getDatabaseName(), this);
 	}
 

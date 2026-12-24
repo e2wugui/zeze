@@ -871,8 +871,7 @@ public final class Token extends AbstractToken {
 			r.SendResultCode(-1);
 			return Procedure.Success;
 		}
-		//noinspection DataFlowIssue
-		var remoteAddr = r.getSender().getRemoteAddress();
+		var remoteAddr = r.requireSender().getRemoteAddress();
 		String token;
 		var created = new OutObject<>(false);
 		//noinspection DataFlowIssue
@@ -1004,8 +1003,7 @@ public final class Token extends AbstractToken {
 
 	@Override
 	protected long ProcessSubTopicRequest(SubTopic r) {
-		//noinspection DataFlowIssue
-		var session = ((TokenServer.Session)r.getSender().getUserState());
+		var session = ((TokenServer.Session)r.requireSender().getUserState());
 		if (session == null) {
 			r.SendResultCode(-1);
 			return Procedure.Success;
@@ -1021,8 +1019,7 @@ public final class Token extends AbstractToken {
 
 	@Override
 	protected long ProcessUnsubTopicRequest(UnsubTopic r) {
-		//noinspection DataFlowIssue
-		var session = ((TokenServer.Session)r.getSender().getUserState());
+		var session = ((TokenServer.Session)r.requireSender().getUserState());
 		if (session == null) {
 			r.SendResultCode(-1);
 			return Procedure.Success;

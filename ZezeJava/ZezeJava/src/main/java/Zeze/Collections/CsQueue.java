@@ -1,6 +1,5 @@
 package Zeze.Collections;
 
-import java.util.Objects;
 
 import Zeze.Builtin.Collections.Queue.BQueueNode;
 import Zeze.Builtin.Collections.Queue.BQueueNodeKey;
@@ -61,7 +60,7 @@ public class CsQueue<V extends Bean> {
 
 			// splice 单向链表，新接管的数据拼到开头。
 			var dstName = name + "@" + module.zeze.getConfig().getServerId();
-			var dstRoot = Objects.requireNonNull(Queue.compatible(module._tQueues.getOrAdd(dstName), dstName));
+			var dstRoot = Queue.compatible(module._tQueues.getOrAdd(dstName), dstName);
 			var srcTailNodeKey = src.getTailNodeKey();
 			var srcTail = Queue.compatible(srcTailNodeKey, module._tQueueNodes.get(srcTailNodeKey));
 			if (null == srcTail)
@@ -116,7 +115,7 @@ public class CsQueue<V extends Bean> {
 
 			// prepare splice
 			var dstName = name + "@" + module.zeze.getConfig().getServerId();
-			var dstRoot = Objects.requireNonNull(Queue.compatible(module._tQueues.getOrAdd(dstName), dstName));
+			var dstRoot = Queue.compatible(module._tQueues.getOrAdd(dstName), dstName);
 			var srcTailNodeKey = src.getTailNodeKey();
 			var srcTail = Queue.compatible(srcTailNodeKey, module._tQueueNodes.get(srcTailNodeKey));
 

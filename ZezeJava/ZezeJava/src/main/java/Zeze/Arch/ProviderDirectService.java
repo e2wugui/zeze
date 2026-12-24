@@ -79,7 +79,7 @@ public class ProviderDirectService extends HandshakeBoth {
 			var connName = pm.getPassiveIp() + "_" + pm.getPassivePort();
 			var ps = providerByLoadName.get(connName);
 			if (ps != null) {
-				var prefix = Objects.requireNonNull(requireProviderApp().serverServiceNamePrefix);
+				var prefix = requireProviderApp().serverServiceNamePrefix;
 				var mid = Integer.parseInt(pm.getServiceName().substring(prefix.length()));
 				// 锁序：PDS 锁 -> providerApp 锁，仅锁内读取 modules，setReady 放锁外。
 				BModule.Data m;
@@ -264,7 +264,7 @@ public class ProviderDirectService extends HandshakeBoth {
 			// 需要把所有符合当前连接目标的Provider相关的服务信息都更新到当前连接的状态。
 			//noinspection DataFlowIssue
 			for (var ss : getZeze().getServiceManager().getSubscribeStates().values()) {
-				var prefix = Objects.requireNonNull(requireProviderApp().serverServiceNamePrefix);
+				var prefix = requireProviderApp().serverServiceNamePrefix;
 				if (ss.getServiceName().startsWith(prefix)) {
 					// direct 会话不携带 appVersion，统一按本机主版本查询。
 					var infos = ss.getServiceInfos(getZeze().getConfig().getAppMainVersion());

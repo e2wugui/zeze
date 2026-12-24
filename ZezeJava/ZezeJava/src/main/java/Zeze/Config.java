@@ -82,7 +82,8 @@ public final class Config {
 	// GCM Login/ReLogin 的 RPC 超时（毫秒）；实例较多时服务端逐 key release 可能耗时较长。
 	private int globalCacheManagerLoginTimeout = 5000;
 	private final ConcurrentHashMap<String, TableConf> tableConfMap = new ConcurrentHashMap<>();
-	private @Nullable TableConf defaultTableConf;
+	private TableConf defaultTableConf = new TableConf();
+	private boolean defaultTableConfParsed;
 	private boolean allowReadWhenRecordNotAccessed = true;
 	private boolean allowSchemasReuseVariableIdWithSameType = true;
 	private boolean fastRedoWhenConflict = false;
@@ -357,12 +358,13 @@ public final class Config {
 		return tableConfMap;
 	}
 
-	public @Nullable TableConf getDefaultTableConf() {
+	public TableConf getDefaultTableConf() {
 		return defaultTableConf;
 	}
 
 	public void setDefaultTableConf(@Nullable TableConf value) {
-		defaultTableConf = value;
+		if (value != null)
+			defaultTableConf = value;
 	}
 
 	public boolean getAllowReadWhenRecordNotAccessed() {
@@ -427,9 +429,9 @@ public final class Config {
 			c.parse(self);
 	}
 
-	public @Nullable TableConf getTableConf(String name) {
+	public TableConf getTableConf(String name) {
 		var tableConf = getTableConfMap().get(name);
-		return tableConf != null ? tableConf : getDefaultTableConf();
+		return tableConf != null ? tableConf : defaultTableConf;
 	}
 
 	public ConcurrentHashMap<String, DatabaseConf> getDatabaseConfMap() {
@@ -561,7 +563,6 @@ public final class Config {
 	}
 
 	public void clearOpenDatabaseFlag() {
-		//noinspection DataFlowIssue
 		var databaseName = getDefaultTableConf().getDatabaseName();
 		var defDbConf = getDatabaseConfMap().get(databaseName);
 		if (defDbConf == null)
@@ -619,8 +620,6 @@ public final class Config {
 				throw Task.forceThrow(ex);
 			}
 		}
-		if (getDefaultTableConf() == null)
-			setDefaultTableConf(new TableConf());
 		if (getDatabaseConfMap().isEmpty()) { // add default databaseConf.
 			if (getDatabaseConfMap().putIfAbsent("", new DatabaseConf()) != null)
 				throw new IllegalStateException("Concurrent Add Default Database.");
@@ -1231,9 +1230,10 @@ public final class Config {
 			if (!getName().isEmpty()) {
 				if (conf.getTableConfMap().putIfAbsent(getName(), this) != null)
 					throw new IllegalStateException("Duplicate Table '" + getName() + "'");
-			} else if (conf.getDefaultTableConf() == null)
-				conf.setDefaultTableConf(this);
-			else
+			} else if (!conf.defaultTableConfParsed) {
+				conf.defaultTableConf = this;
+				conf.defaultTableConfParsed = true;
+			} else
 				throw new IllegalStateException("too many DefaultTableConf.");
 		}
 	}

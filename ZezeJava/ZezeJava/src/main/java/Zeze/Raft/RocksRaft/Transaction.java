@@ -41,6 +41,13 @@ public final class Transaction {
 		return threadLocal.get();
 	}
 
+	public static Transaction requireCurrent() {
+		var t = getCurrent();
+		if (t == null)
+			throw new IllegalStateException("not in transaction");
+		return t;
+	}
+
 	public static final class RecordAccessed extends Bean {
 		private final Record<?> origin;
 		private final long timestamp;

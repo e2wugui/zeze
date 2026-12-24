@@ -251,8 +251,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 						if (closed)
 							return Zeze.Transaction.Procedure.RaftRetry;
 						if (logger.isDebugEnabled()) {
-							//noinspection DataFlowIssue
-							var netSession = (Session)p.getSender().getUserState();
+							var netSession = (Session)p.requireSender().getUserState();
 							var ssName = null != netSession ? netSession.name : "";
 							logger.debug("dispatchRaftRequest: {}@{}{}", p.getClass().getName(), ssName, p);
 						}
@@ -544,8 +543,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 	// 仅更新内存 Session 字段，不写 Raft 表；换主后客户端重连会自动重发 Identify
 	@Override
 	protected long ProcessIdentifyRequest(Identify r) {
-		//noinspection DataFlowIssue
-		var netSession = (Session)r.getSender().getUserState();
+		var netSession = (Session)r.requireSender().getUserState();
 		if (netSession != null) {
 			netSession.identifyServerId = r.Argument.serverId;
 			netSession.identifyVersion = r.Argument.version;
@@ -1059,8 +1057,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		state.getSimple().put(ssName, toRocks(subInfo));
 		r.Result.map.put(state.getServiceName(), new BServiceInfosVersion(subInfo.getVersion(), state));
 
-		//noinspection DataFlowIssue
-		var netSession = (Session)r.getSender().getUserState();
+		var netSession = (Session)r.requireSender().getUserState();
 		for (var versions : state.getServiceInfosVersion().values())
 			for (var info : versions.getServiceInfos().values())
 				//noinspection DataFlowIssue

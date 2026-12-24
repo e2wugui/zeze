@@ -37,7 +37,7 @@ public class ProviderUserSession {
 
 	public @Nullable ProviderService getService() {
 		//noinspection DataFlowIssue
-		return (ProviderService)dispatch.getSender().getService();
+		return (ProviderService)dispatch.requireSender().getService();
 	}
 
 	public String getAccount() {

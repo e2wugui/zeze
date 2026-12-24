@@ -600,7 +600,7 @@ public final class Json implements Cloneable {
 	// 重入保护：外层解析/序列化进行中时嵌套调用静态入口改用独立实例，避免覆盖 ThreadLocal 状态
 	private static JsonReader acquireLocalReader() {
 		JsonReader jr = JsonReader.local();
-		return jr.buf() != null ? new JsonReader() : jr;
+		return jr.busy() ? new JsonReader() : jr;
 	}
 
 	private static JsonWriter acquireLocalWriter() {

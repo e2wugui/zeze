@@ -345,8 +345,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		//noinspection DataFlowIssue
 		session.lock();
 		try {
-			//noinspection DataFlowIssue
-			if (!session.tryBindSocket(rpc.getSender(), rpc.Argument.globalCacheManagerHashIndex, true)) {
+			if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, true)) {
 				rpc.SendResultCode(LoginBindSocketFail);
 				return 0;
 			}
@@ -372,8 +371,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	private long processReLogin(ReLogin rpc) {
 		logger.info("ProcessReLogin: {} RequestId={} {}", rpc.getSender(), rpc.getSessionId(), rpc.Argument);
 		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder(this));
-		//noinspection DataFlowIssue
-		if (!session.tryBindSocket(rpc.getSender(), rpc.Argument.globalCacheManagerHashIndex, false)) {
+		if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, false)) {
 			rpc.SendResultCode(ReLoginBindSocketFail);
 			return 0;
 		}
@@ -385,8 +383,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	private long processNormalClose(NormalClose rpc) {
 		logger.info("ProcessNormalClose: {} RequestId={}", rpc.getSender(), rpc.getSessionId());
-		//noinspection DataFlowIssue
-		var session = (CacheHolder)rpc.getSender().getUserState();
+		var session = (CacheHolder)rpc.requireSender().getUserState();
 		if (session == null) {
 			logger.warn("ProcessNormalClose: {} RequestId={} result={}",
 					rpc.getSender(), rpc.getSessionId(), AcquireNotLogin);
@@ -421,8 +418,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	}
 
 	private static long processKeepAliveRequest(KeepAlive rpc) {
-		//noinspection DataFlowIssue
-		var userState = rpc.getSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
+		var userState = rpc.requireSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
 		if (userState == null) {
 			rpc.SendResultCode(AcquireNotLogin);
 			return 0;
@@ -440,8 +436,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		rpc.Result.globalKey = rpc.Argument.globalKey;
 		rpc.Result.state = acquireState; // default success
 
-		//noinspection DataFlowIssue
-		var userState = rpc.getSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
+		var userState = rpc.requireSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
 		if (userState == null) {
 			rpc.Result.state = StateInvalid;
 			rpc.SendResultCode(AcquireNotLogin);
@@ -592,8 +587,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	private void releaseAsync(Acquire rpc) {
 		// 入口一次捕获 sender，避免延续阶段因 kick 清空 userState 触发 NPE
-		//noinspection DataFlowIssue
-		var sender = (CacheHolder)rpc.getSender().getUserState();
+		var sender = (CacheHolder)rpc.requireSender().getUserState();
 		if (sender == null) { // 与processAcquireRequest的检查之间有kick竞争窗口
 			rpc.Result.state = StateInvalid;
 			rpc.SendResultCode(AcquireNotLogin);
@@ -719,8 +713,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	private void acquireShareAsync(Acquire rpc, ConcurrentHashMap<Binary, CacheState> operationGlobal) {
 		// 入口一次捕获 sender，避免延续阶段因 kick 清空 userState 触发 NPE
-		//noinspection DataFlowIssue
-		var sender = (CacheHolder)rpc.getSender().getUserState();
+		var sender = (CacheHolder)rpc.requireSender().getUserState();
 		if (sender == null) { // 与processAcquireRequest的检查之间有kick竞争窗口
 			rpc.Result.state = StateInvalid;
 			rpc.SendResultCode(AcquireNotLogin);
@@ -927,8 +920,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	private void acquireModifyAsync(Acquire rpc, ConcurrentHashMap<Binary, CacheState> operationGlobal) {
 		// 入口一次捕获 sender，避免延续阶段因 kick 清空 userState 触发 NPE
-		//noinspection DataFlowIssue
-		var sender = (CacheHolder)rpc.getSender().getUserState();
+		var sender = (CacheHolder)rpc.requireSender().getUserState();
 		if (sender == null) { // 与processAcquireRequest的检查之间有kick竞争窗口
 			rpc.Result.state = StateInvalid;
 			rpc.SendResultCode(AcquireNotLogin);

@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.RandomAccess;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -86,7 +85,7 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	// 加入受管容器即登记 rootInfo；仅 redo 路径重置所有权，终局回滚不解除（复用须重建或 copy）。
 	public final void initRootInfoWithRedo(@Nullable RootInfo rootInfo, @Nullable Bean parent) {
 		if (isManaged())
-			Objects.requireNonNull(Transaction.getCurrent()).throwAbort("hasManaged", new HasManagedException());
+			Transaction.requireCurrent().throwAbort("hasManaged", new HasManagedException());
 		this.rootInfo = rootInfo;
 		this.parent = parent;
 		Transaction.whileRedo(this);
@@ -96,7 +95,7 @@ public abstract non-sealed class Bean implements TypedSerializable {
 
 	public final void initRootInfo(@Nullable RootInfo rootInfo, @Nullable Bean parent) {
 		if (isManaged())
-			Objects.requireNonNull(Transaction.getCurrent()).throwAbort("hasManaged", new HasManagedException());
+			Transaction.requireCurrent().throwAbort("hasManaged", new HasManagedException());
 		this.rootInfo = rootInfo;
 		this.parent = parent;
 		if (rootInfo != null) // 同上

@@ -54,8 +54,8 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 			// 先挂接再设 mapKey，避免 initRootInfo 失败时污染 bean 的 mapKey。
 			value.initRootInfo(rootInfo(), this);
 			value.mapKey(key);
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogSortedMap2<K, V>)Objects.requireNonNull(Transaction.getCurrent()).logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogSortedMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.put(key, value);
 		} else {
@@ -69,8 +69,8 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 	@Override
 	public void remove(K key) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogSortedMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogSortedMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.remove(key);
 		} else
@@ -80,8 +80,8 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 	@Override
 	public void clear() {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogSortedMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogSortedMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.clear();
 		} else
@@ -168,8 +168,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 			copied.put(k, c);
 		}
 		if (isManaged()) {
-			//noinspection DataFlowIssue
-			var mapLog = (LogSortedMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+			var mapLog = (LogSortedMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			copied.forEach((k, v) -> v.initRootInfo(rootInfo(), this));
 			var cur = mapLog.getValue();

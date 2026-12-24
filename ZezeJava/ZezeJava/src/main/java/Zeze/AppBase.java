@@ -13,6 +13,13 @@ import org.jspecify.annotations.Nullable;
 public abstract class AppBase extends ReentrantLock {
 	public abstract @Nullable Application getZeze();
 
+	public final Application requireZeze() {
+		var app = getZeze();
+		if (app == null)
+			throw new IllegalStateException("AppBase Zeze is not initialized");
+		return app;
+	}
+
 	/** 运行时装载/生成redirect子类并实例化；构建期源码生成走GenModule.generateRedirectSources。 */
 	public IModule [] createRedirectModules(Class<?> [] moduleClasses) {
 		return GenModule.instance.createRedirectModules(this, moduleClasses);

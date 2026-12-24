@@ -31,8 +31,7 @@ public class CollList1<V> extends CollList<V> {
 	public boolean add(V item) {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var listLog = (LogList1<V>)Transaction.getCurrent().logGetOrAdd(
+			var listLog = (LogList1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			listLog.add(item);
 		} else
@@ -44,8 +43,7 @@ public class CollList1<V> extends CollList<V> {
 	public boolean remove(V item) {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var listLog = (LogList1<V>)Transaction.getCurrent().logGetOrAdd(
+			var listLog = (LogList1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			return listLog.remove(item);
 		}
@@ -60,8 +58,7 @@ public class CollList1<V> extends CollList<V> {
 	public void clear() {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var listLog = (LogList1<V>)Transaction.getCurrent().logGetOrAdd(
+			var listLog = (LogList1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			listLog.clear();
 		} else
@@ -72,8 +69,7 @@ public class CollList1<V> extends CollList<V> {
 	public V set(int index, V item) {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var listLog = (LogList1<V>)Transaction.getCurrent().logGetOrAdd(
+			var listLog = (LogList1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			return listLog.set(index, item);
 		}
@@ -86,8 +82,7 @@ public class CollList1<V> extends CollList<V> {
 	public void add(int index, V item) {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var listLog = (LogList1<V>)Transaction.getCurrent().logGetOrAdd(
+			var listLog = (LogList1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			listLog.add(index, item);
 		} else
@@ -98,8 +93,7 @@ public class CollList1<V> extends CollList<V> {
 	public V remove(int index) {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var listLog = (LogList1<V>)Transaction.getCurrent().logGetOrAdd(
+			var listLog = (LogList1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			return listLog.remove(index);
 		}
@@ -160,8 +154,8 @@ public class CollList1<V> extends CollList<V> {
 			return;
 		}
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var listLog = (LogList1<V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var listLog = (LogList1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			var cur = listLog.getValue();
 			if (cur != null && !cur.isEmpty())

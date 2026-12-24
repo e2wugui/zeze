@@ -1,7 +1,5 @@
 package Zeze.Util;
 
-import java.util.Objects;
-
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -102,7 +100,9 @@ public final class JsonReader {
 		return s;
 	}
 
-	private byte @Nullable [] buf; // only support utf-8 encoding
+	private static final byte[] EMPTY_BUF = new byte[0];
+
+	private byte[] buf = EMPTY_BUF; // only support utf-8 encoding
 	private int pos;
 	private char @Nullable [] tmp; // for parseString & parseStringNoQuot
 	private int depth; // current container nesting depth
@@ -121,14 +121,25 @@ public final class JsonReader {
 	}
 
 	public JsonReader reset() {
-		buf = null;
+		buf = EMPTY_BUF;
 		pos = 0;
 		tmp = null;
 		depth = 0;
 		return this;
 	}
 
-	public byte @Nullable [] buf() {
+	boolean busy() {
+		return buf != EMPTY_BUF;
+	}
+
+	private byte[] requireBuf() {
+		var b = buf;
+		if (b == EMPTY_BUF)
+			throw new IllegalStateException("JSON input is not set");
+		return b;
+	}
+
+	public byte[] buf() {
 		return buf;
 	}
 
@@ -198,20 +209,17 @@ public final class JsonReader {
 
 	public JsonReader trySkipBom() {
 		int p = pos;
-		//noinspection DataFlowIssue
 		if (p + 2 < buf.length && buf[p] == (byte)0xef && buf[p + 1] == (byte)0xbb && buf[p + 2] == (byte)0xbf)
 			pos = p + 3;
 		return this;
 	}
 
 	public boolean end() {
-		//noinspection DataFlowIssue
 		return end(buf.length);
 	}
 
 	public boolean end(int len) {
 		for (int b; pos < len; pos++)
-			//noinspection DataFlowIssue
 			if ((b = buf[pos] & 0xff) > ' ') {
 				if (b != '/')
 					return false;
@@ -239,7 +247,6 @@ public final class JsonReader {
 
 	public int next() {
 		for (int b; ; pos++) {
-			//noinspection DataFlowIssue
 			if (pos >= buf.length)
 				return 0; // 输入耗尽返回 NUL 哨兵（实字节 0x00 已被视为空白跳过，不会碰撞）
 			if ((b = buf[pos] & 0xff) > ' ') {
@@ -252,7 +259,6 @@ public final class JsonReader {
 
 	public int skipNext() {
 		for (int b; ; ) {
-			//noinspection DataFlowIssue
 			if (++pos >= buf.length)
 				return 0; // 输入耗尽返回 NUL 哨兵
 			if ((b = buf[pos] & 0xff) > ' ') {
@@ -265,7 +271,6 @@ public final class JsonReader {
 
 	public int skipVar(int e) { // ']' or '}'
 		for (int b, c; ; ) {
-			//noinspection DataFlowIssue
 			if (pos >= buf.length)
 				return e; // 输入耗尽按遇到闭合定界符宽容收尾
 			if ((b = buf[pos]) == ',' || b == '\n')
@@ -311,7 +316,6 @@ public final class JsonReader {
 	}
 
 	private void skipComment() {
-		//noinspection DataFlowIssue
 		if (pos + 1 >= buf.length)
 			return;
 		if (buf[++pos] == '*') {
@@ -336,7 +340,6 @@ public final class JsonReader {
 
 	// U+2028/U+2029 的 UTF-8 编码（E2 80 A8/A9）
 	private boolean isUnicodeLineSeparator(int p, int limit) {
-		//noinspection DataFlowIssue
 		return p + 2 < limit && (buf[p] & 0xff) == 0xE2
 			&& (buf[p + 1] & 0xff) == 0x80
 			&& (((buf[p + 2] & 0xff) == 0xA8) || ((buf[p + 2] & 0xff) == 0xA9));
@@ -353,7 +356,7 @@ public final class JsonReader {
 	}
 
 	public void skipQuot(int e) {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = requireBuf();
 		for (int b; pos < buffer.length && (b = buffer[pos++]) != e; )
 			if (b == '\\')
 				pos++;
@@ -1079,7 +1082,7 @@ public final class JsonReader {
 	}
 
 	int parseKeyHash(int e) {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		pos++; // 跳过开引号
 		if (pos >= buffer.length)
 			return 0;
@@ -1147,7 +1150,6 @@ public final class JsonReader {
 		int h = 0;
 		for (; ; ) {
 			if (b == '\\') {
-				//noinspection DataFlowIssue
 				if (pos + 1 >= buf.length)
 					return h;
 				int c = buf[++pos];
@@ -1197,7 +1199,6 @@ public final class JsonReader {
 				continue;
 			} else
 				h = h * m + b;
-			//noinspection DataFlowIssue
 			if (pos + 1 >= buf.length)
 				return h;
 			if (((((b = buf[++pos]) & 0xff) - ' ' - 1) ^ (':' - ' ' - 1)) <= 0) // (b & 0xff) <= ' ' || b == ':'
@@ -1209,7 +1210,7 @@ public final class JsonReader {
 
 	/** 哈希命中后的键内容逐字节校验（解码语义与 parseKeyHash 一致，无转义走快路径）。 */
 	boolean keyEquals(int begin, int end, byte[] name) {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		int p, b, c;
 		for (p = begin; p < end; p++)
 			if (buffer[p] == '\\')
@@ -1284,7 +1285,7 @@ public final class JsonReader {
 	}
 
 	public static Boolean parseBooleanKey(JsonReader jr, int b) {
-		final byte[] buffer = Objects.requireNonNull(jr.buf, "JSON input is not set");
+		final byte[] buffer = jr.requireBuf();
 		boolean v;
 		if (b == '"' || b == '\'') {
 			if (++jr.pos >= buffer.length)
@@ -1389,7 +1390,7 @@ public final class JsonReader {
 	}
 
 	public byte @Nullable [] parseByteString() {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		int p = pos, b, e = buffer[p];
 		if (e != '"' && e != '\'')
 			return null;
@@ -1486,7 +1487,7 @@ public final class JsonReader {
 	}
 
 	public String parseString(boolean intern) {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		int p = pos, b = buffer[p];
 		if (b != '"' && b != '\'') {
 			final int begin = p;
@@ -1513,7 +1514,7 @@ public final class JsonReader {
 
 	// 无引号值慢路径：反斜杠按字面量处理，整段纯 UTF-8 一次解码
 	private String parseStringUnquotedSlow(int begin) {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		int b, p;
 		for (p = begin; p < buffer.length; p++) {
 			b = buffer[p];
@@ -1531,7 +1532,7 @@ public final class JsonReader {
 	}
 
 	public String parseString(int e, boolean intern) {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		int p = pos, b;
 		final int begin = ++p;
 		for (; ; p++) {
@@ -1565,7 +1566,7 @@ public final class JsonReader {
 	}
 
 	public String parseStringNoQuot() {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		int p = pos, b;
 		final int begin = p;
 		for (; ; p++) {
@@ -1594,7 +1595,7 @@ public final class JsonReader {
 
 	// 含转义字符串的慢路径解码：[begin, end) 按纯 UTF-8 分段解码，单独处理 '\' 转义（残缺 \\u 按字面量收尾）。
 	private String decodeStringSlow(int begin, int end) {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		char[] t = tmp;
 		if (t == null || t.length < end - begin)
 			tmp = t = new char[end - begin];
@@ -1639,7 +1640,7 @@ public final class JsonReader {
 
 	/** 解码 [begin, end) 的纯 UTF-8 段写入 t[n..]，非法字节按单字节 LATIN1 容忍，返回写入后下标。 */
 	private int decodeUtf8(char[] t, int n, int begin, int end) {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		int p = begin;
 		while (p < end) {
 			int b = buffer[p] & 0xff;
@@ -1707,7 +1708,7 @@ public final class JsonReader {
 	}
 
 	public int parseInt() {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		final int startPos = pos;
 		double d = 0;
 		int p = pos, i = 0, n = 0, expFrac = 0, exp = 0, useDouble = 0, b, c;
@@ -1852,7 +1853,7 @@ public final class JsonReader {
 	}
 
 	public long parseLong() {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		final int startPos = pos;
 		double d = 0;
 		long i = 0;
@@ -1998,7 +1999,7 @@ public final class JsonReader {
 	}
 
 	public double parseDouble() {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		final int startPos = pos;
 		double d = 0;
 		long i = 0;
@@ -2144,7 +2145,7 @@ public final class JsonReader {
 	}
 
 	public Object parseNumber() {
-		final byte[] buffer = Objects.requireNonNull(buf, "JSON input is not set");
+		final byte[] buffer = buf;
 		final int startPos = pos;
 		double d = 0;
 		long i = 0;

@@ -741,7 +741,6 @@ public class Schemas implements Serializable {
 			var table = app.getTable(name);
 			if (table != null && table.isMemory())
 				continue; // Memory 表的本地库在兼容性检查之前已重建。
-			//noinspection DataFlowIssue
 			var db = app.getDatabase(app.getConfig().getTableConf(name).getDatabaseName());
 			db.renameTable(name, "zeze_backup_" + name + "_" + rename.getValue().version);
 		}

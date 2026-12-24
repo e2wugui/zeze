@@ -82,7 +82,7 @@ public abstract class Table {
 		return conf;
 	}
 
-	final void setTableConf(Config.@Nullable TableConf value) {
+	final void setTableConf(Config.TableConf value) {
 		tableConf = value;
 	}
 

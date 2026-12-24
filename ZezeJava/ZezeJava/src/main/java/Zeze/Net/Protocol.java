@@ -46,6 +46,13 @@ public abstract class Protocol<TArgument extends Serializable> implements Serial
 		return sender;
 	}
 
+	public AsyncSocket requireSender() {
+		var s = sender;
+		if (s == null)
+			throw new IllegalStateException("protocol sender is not set");
+		return s;
+	}
+
 	public void setSender(@Nullable AsyncSocket sender) {
 		this.sender = sender;
 	}

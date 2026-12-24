@@ -1,6 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
 
 import java.io.File;
 import java.util.List;
@@ -52,7 +51,7 @@ public final class Test {
 
 		public void setI(int value) {
 			if (isManaged())
-				Objects.requireNonNull(Transaction.getCurrent()).putLog(new LogInt(this, 1, value));
+				Transaction.requireCurrent().putLog(new LogInt(this, 1, value));
 			else
 				_i = value;
 		}
@@ -76,7 +75,7 @@ public final class Test {
 
 		public void setL(long value) {
 			if (isManaged())
-				Objects.requireNonNull(Transaction.getCurrent()).putLog(new LogLong(this, 2, value));
+				Transaction.requireCurrent().putLog(new LogLong(this, 2, value));
 			else
 				_l = value;
 		}
@@ -205,7 +204,7 @@ public final class Test {
 
 		public void setI(int value) {
 			if (isManaged())
-				Objects.requireNonNull(Transaction.getCurrent()).putLog(new LogInt(this, 1, value));
+				Transaction.requireCurrent().putLog(new LogInt(this, 1, value));
 			else
 				_i = value;
 		}
@@ -260,10 +259,9 @@ public final class Test {
 		rocks.newProcedure(() -> {
 			table.remove(1);
 
-			Objects.requireNonNull(Transaction.getCurrent()).runWhileCommit(() ->
+			Transaction.requireCurrent().runWhileCommit(() ->
 			{
-				//noinspection DataFlowIssue
-				var c = Transaction.getCurrent().getChanges();
+				var c = Transaction.requireCurrent().getChanges();
 				//noinspection DataFlowIssue
 				SimpleAssert.isTrue(c.getBeans().size() == 1);
 				SimpleAssert.isTrue(c.getRecords().size() == 1);
@@ -300,9 +298,8 @@ public final class Test {
 	}
 
 	private static void verifyChanges(@Nullable String expected) {
-		Objects.requireNonNull(Transaction.getCurrent()).runWhileCommit(() -> {
-			//noinspection DataFlowIssue
-			var Changes = Transaction.getCurrent().getChanges();
+		Transaction.requireCurrent().runWhileCommit(() -> {
+			var Changes = Transaction.requireCurrent().getChanges();
 			var sb = new StringBuilder();
 			//noinspection DataFlowIssue
 			ByteBuffer.BuildString(sb, Changes.getRecords());

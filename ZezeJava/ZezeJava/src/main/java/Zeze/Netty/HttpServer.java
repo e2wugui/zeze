@@ -181,7 +181,6 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 		if (httpSession != null)
 			return;
 		httpSession = new HttpSession(zeze);
-		//noinspection DataFlowIssue
 		var dbName = zeze.getConfig().getTableConf(httpSession.tSession().getName()).getDatabaseName();
 		if (zeze.isStart())
 			zeze.openDynamicTable(dbName, httpSession.tSession());

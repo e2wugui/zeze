@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.util.Objects;
 import java.io.Closeable;
 import java.util.Collection;
 import java.net.InetAddress;
@@ -234,7 +233,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			r.Result.map.put(serviceName, new BServiceInfosVersion(subInfo.getVersion(), this));
 			for (var versions : serviceInfos.values()) {
 				for (var info : versions.values())
-					serviceManager.addLoadObserver(info.getPassiveIp(), info.getPassivePort(), Objects.requireNonNull(r.getSender()));
+					serviceManager.addLoadObserver(info.getPassiveIp(), info.getPassivePort(), r.requireSender());
 			}
 		}
 	}
@@ -472,8 +471,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			if (!isLegalServiceIdentity(info.getServiceIdentity()))
 				return Procedure.ErrorRequestId;
 		var finalAdds = finalRegistrations(add);
-		//noinspection DataFlowIssue
-		var session = (Session)r.getSender().getUserState();
+		var session = (Session)r.requireSender().getUserState();
 		var notifies = new HashMap<AsyncSocket, EditService>();
 		// 原子的完成所有编辑的修改和通知。
 		editLock.lock();
@@ -551,8 +549,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 
 	private long processSubscribe(Subscribe r) {
 		logger.info("{}: Subscribe {}", r.getSender(), r.Argument);
-		//noinspection DataFlowIssue
-		var session = (Session)r.getSender().getUserState();
+		var session = (Session)r.requireSender().getUserState();
 
 		if (r.Argument.subs.size() > SVC_EDIT_BATCH_MAX) {
 			warnSvcRejected("subscribe batch exceeded " + SVC_EDIT_BATCH_MAX + ": " + r.Argument.subs.size());
@@ -604,8 +601,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 
 	private long processUnSubscribe(UnSubscribe r) {
 		logger.info("{}: UnSubscribe {}", r.getSender(), r.Argument);
-		//noinspection DataFlowIssue
-		var session = (Session)r.getSender().getUserState();
+		var session = (Session)r.requireSender().getUserState();
 
 		editLock.lock();
 		try {
@@ -634,7 +630,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 		editLock.lock();
 		try {
 			// 判活与会话清理串行。上报本身没有观察者，也不保存历史负载。
-			if (!isSenderAlive(Objects.requireNonNull(setServerLoad.getSender())))
+			if (!isSenderAlive(setServerLoad.requireSender()))
 				return 0;
 			var observers = loads.get(setServerLoad.Argument.getName());
 			if (observers != null)
@@ -648,8 +644,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 	// 只写session上一个int（Direct派发内完成、无锁、无取消语义）。
 	@SuppressWarnings("MethodMayBeStatic")
 	private long processIdentify(Identify r) {
-		//noinspection DataFlowIssue
-		var session = (Session)r.getSender().getUserState();
+		var session = (Session)r.requireSender().getUserState();
 		if (session != null) {
 			session.identifyServerId = r.Argument.serverId;
 			session.identifyVersion = r.Argument.version;
@@ -944,7 +939,7 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			} else {
 				TaskSpec.ofFunc(() -> p.handle(this, factoryHandle), p, (__, code) -> p.trySendResultCode(code))
 					.dispatchMode(factoryHandle.Mode)
-					.executeOneByOne(Objects.requireNonNull(p.getSender()), oneByOneByKey);
+					.executeOneByOne(p.requireSender(), oneByOneByKey);
 			}
 			// 不支持事务，由于这里直接OneByOne执行，所以下面两个方法就不重载了。
 		}

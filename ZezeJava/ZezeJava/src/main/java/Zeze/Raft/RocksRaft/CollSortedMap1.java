@@ -37,8 +37,8 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 	@Override
 	public void add(K key, V value) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogSortedMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogSortedMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.add(key, value);
 		} else
@@ -48,8 +48,8 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 	@Override
 	public void put(K key, V value) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogSortedMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogSortedMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.put(key, value);
 		} else
@@ -59,8 +59,8 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 	@Override
 	public void remove(K key) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogSortedMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogSortedMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.remove(key);
 		} else
@@ -70,8 +70,8 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 	@Override
 	public void clear() {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogSortedMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogSortedMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.clear();
 		} else
@@ -134,8 +134,8 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 			return;
 		}
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogSortedMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogSortedMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			var cur = mapLog.getValue();
 			if (cur != null && !cur.isEmpty())

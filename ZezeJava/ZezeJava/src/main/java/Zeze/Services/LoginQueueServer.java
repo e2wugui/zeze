@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.util.Objects;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -189,7 +188,7 @@ public class LoginQueueServer extends AbstractLoginQueueServer {
 	protected long ProcessReportProviderLoad(Zeze.Builtin.LoginQueueServer.ReportProviderLoad r) throws Exception {
 		editLock.lock();
 		try {
-			if (!isSenderAlive(Objects.requireNonNull(r.getSender()))) // 迟到上报，会话已清理——拒绝防死服务器复活
+			if (!isSenderAlive(r.requireSender())) // 迟到上报，会话已清理——拒绝防死服务器复活
 				return 0;
 			r.getSender().setUserState(providers);
 			providers.put(r.getSender(), r.Argument);
@@ -205,7 +204,7 @@ public class LoginQueueServer extends AbstractLoginQueueServer {
 	protected long ProcessReportLinkLoad(Zeze.Builtin.LoginQueueServer.ReportLinkLoad r) throws Exception {
 		editLock.lock();
 		try {
-			if (!isSenderAlive(Objects.requireNonNull(r.getSender()))) // 同上
+			if (!isSenderAlive(r.requireSender())) // 同上
 				return 0;
 			r.getSender().setUserState(links);
 			links.put(r.getSender(), r.Argument);

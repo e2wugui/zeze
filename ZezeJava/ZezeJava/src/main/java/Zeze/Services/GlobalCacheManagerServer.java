@@ -345,7 +345,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		//noinspection DataFlowIssue
 		session.lock();
 		try {
-			if (!session.tryBindSocket(Objects.requireNonNull(rpc.getSender()), rpc.Argument.globalCacheManagerHashIndex, true)) {
+			if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, true)) {
 				rpc.SendResultCode(LoginBindSocketFail);
 				return 0;
 			}
@@ -371,7 +371,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		logger.info("ProcessReLogin: {} RequestId={} {}", rpc.getSender(), rpc.getSessionId(), rpc.Argument);
 		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder());
 		//noinspection DataFlowIssue
-		if (!session.tryBindSocket(Objects.requireNonNull(rpc.getSender()), rpc.Argument.globalCacheManagerHashIndex, false)) {
+		if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, false)) {
 			rpc.SendResultCode(ReLoginBindSocketFail);
 			return 0;
 		}
@@ -383,8 +383,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 	private long processNormalClose(NormalClose rpc) throws Exception {
 		logger.info("ProcessNormalClose: {} RequestId={}", rpc.getSender(), rpc.getSessionId());
-		//noinspection DataFlowIssue
-		var session = (CacheHolder)rpc.getSender().getUserState();
+		var session = (CacheHolder)rpc.requireSender().getUserState();
 		if (session == null) {
 			logger.warn("ProcessNormalClose: {} RequestId={} result={}", rpc.getSender(), rpc.getSessionId(), AcquireNotLogin);
 			rpc.SendResultCode(AcquireNotLogin);
@@ -415,8 +414,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	}
 
 	private static long processKeepAliveRequest(KeepAlive rpc) {
-		//noinspection DataFlowIssue
-		var userState = rpc.getSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
+		var userState = rpc.requireSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
 		if (userState == null) {
 			rpc.SendResultCode(AcquireNotLogin);
 			return 0;
@@ -434,8 +432,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		rpc.Result.globalKey = rpc.Argument.globalKey;
 		rpc.Result.state = acquireState; // default success
 
-		//noinspection DataFlowIssue
-		var userState = rpc.getSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
+		var userState = rpc.requireSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
 		if (userState == null) {
 			rpc.Result.state = StateInvalid;
 			rpc.SendResultCode(AcquireNotLogin);

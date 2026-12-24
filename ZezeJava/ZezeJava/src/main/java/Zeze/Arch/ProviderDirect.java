@@ -251,8 +251,7 @@ public class ProviderDirect extends AbstractProviderDirect {
 
 	@Override
 	protected long ProcessAnnounceProviderInfoRequest(AnnounceProviderInfo r) {
-		//noinspection DataFlowIssue
-		var ps = (ProviderSession)r.getSender().getUserState();
+		var ps = (ProviderSession)r.requireSender().getUserState();
 		Objects.requireNonNull(ps).serverId = r.Argument.getServerId();
 		//noinspection DataFlowIssue
 		requireProviderApp().providerDirectService.setRelativeServiceReady(ps, r.Argument.getIp(), r.Argument.getPort());

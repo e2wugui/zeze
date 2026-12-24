@@ -99,7 +99,6 @@ public class Producer extends AbstractProducer implements TransactionListener {
 
 	public void start() throws MQClientException {
 		// 按配置校验 tSent 所在数据库非 Memory，避免重启丢失回查记录
-		//noinspection DataFlowIssue
 		var dbConf = zeze.getConfig().getDatabaseConfMap()
 			.get(zeze.getConfig().getTableConf(_tSent.getName()).getDatabaseName());
 		if (dbConf != null && dbConf.getDatabaseType() == Config.DbType.Memory)

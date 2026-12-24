@@ -293,8 +293,7 @@ public class LinkdService extends HandshakeServer {
 		} catch (Exception ex) {
 			p.trySendResultCode(Procedure.Exception);
 			logger.error("{} exception:", p.getClass().getName(), ex);
-			//noinspection DataFlowIssue
-			p.getSender().close(ex, true); // link 在异常时关闭连接。
+			p.requireSender().close(ex, true); // link 在异常时关闭连接。
 		}
 	}
 

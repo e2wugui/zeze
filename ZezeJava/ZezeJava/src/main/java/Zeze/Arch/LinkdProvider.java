@@ -345,7 +345,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	public long ProcessBindRequest(Bind rpc) {
 		var bind = rpc.Argument;
 		if (bind.getLinkSids().isEmpty()) {
-			subscribeModules(Objects.requireNonNull(rpc.getSender()), bind.getModules(), false);
+			subscribeModules(rpc.requireSender(), bind.getModules(), false);
 		} else {
 			// 动态绑定
 			for (var linkSid : bind.getLinkSids()) {
@@ -354,7 +354,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 					var linkSession = (LinkdUserSession)link.getUserState();
 					if (linkSession == null)
 						continue;
-					Objects.requireNonNull(linkSession).bind(requireLinkdApp().linkdProviderService, link, bind.getModules().keySet(), Objects.requireNonNull(rpc.getSender()));
+					Objects.requireNonNull(linkSession).bind(requireLinkdApp().linkdProviderService, link, bind.getModules().keySet(), rpc.requireSender());
 					logger.info("dynamic bind: account={}, moduleIds={}, provider={}", linkSession.account,
 							bind.getModules().keySet(), rpc.getSender().getRemoteAddress());
 				}
@@ -366,7 +366,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 
 	@Override
 	protected long ProcessSubscribeRequest(Subscribe rpc) {
-		subscribeModules(Objects.requireNonNull(rpc.getSender()), rpc.Argument.getModules(), true);
+		subscribeModules(rpc.requireSender(), rpc.Argument.getModules(), true);
 		rpc.SendResult();
 		return Procedure.Success;
 	}
@@ -426,7 +426,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	@Override
 	protected long ProcessUnBindRequest(UnBind rpc) {
 		if (rpc.Argument.getLinkSids().isEmpty())
-			unBindModules(Objects.requireNonNull(rpc.getSender()), rpc.Argument.getModules().keySet());
+			unBindModules(rpc.requireSender(), rpc.Argument.getModules().keySet());
 		else {
 			// 动态绑定
 			for (var linkSid : rpc.Argument.getLinkSids()) {
@@ -436,7 +436,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 					if (linkSession == null)
 						continue;
 					linkSession.unbind(requireLinkdApp().linkdProviderService,
-							link, rpc.Argument.getModules().keySet(), Objects.requireNonNull(rpc.getSender()));
+							link, rpc.Argument.getModules().keySet(), rpc.requireSender());
 				}
 			}
 		}
@@ -563,7 +563,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 		}
 		//noinspection DataFlowIssue
 		var providerVersion = protocol.Argument.isOnlySameVersion()
-			? ((ProviderSession)protocol.getSender().getUserState()).appVersion
+			? ((ProviderSession)protocol.requireSender().getUserState()).appVersion
 				: 0L;
 		requireLinkdApp().linkdService.foreach(socket -> {
 			// auth 通过就允许发送广播。
@@ -616,7 +616,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	@Override
 	protected long ProcessAnnounceProviderInfo(AnnounceProviderInfo protocol) {
 		var arg = protocol.Argument;
-		var sender = Objects.requireNonNull(protocol.getSender());
+		var sender = protocol.requireSender();
 		if (!AsyncSocket.ENABLE_PROTOCOL_LOG) {
 			logger.info("AnnounceProviderInfo[{}]: name={}, id={}, ip={}, port={}, ver={}, disableChoice={}",
 					sender.getSessionId(),
@@ -657,8 +657,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	@SuppressWarnings("RedundantThrows")
 	@Override
 	protected long ProcessSetDisableChoiceRequest(Zeze.Builtin.Provider.SetDisableChoice r) throws Exception {
-		//noinspection DataFlowIssue
-		var session = (LinkdProviderSession)r.getSender().getUserState();
+		var session = (LinkdProviderSession)r.requireSender().getUserState();
 		//noinspection DataFlowIssue
 		session.setDisableChoice(r.Argument.isDisableChoice());
 		r.SendResultCode(0);

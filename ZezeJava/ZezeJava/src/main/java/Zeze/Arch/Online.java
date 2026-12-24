@@ -119,7 +119,7 @@ public class Online extends AbstractOnline {
 	private final AtomicBoolean logoutDelayConfigWarned = new AtomicBoolean();
 
 	protected Online(AppBase app) {
-		var zeze = Objects.requireNonNull(app.getZeze());
+		var zeze = app.requireZeze();
 
 		loginEvents = new EventDispatcher("Online.Login");
 		reloginEvents = new EventDispatcher("Online.Relogin");
@@ -1684,8 +1684,7 @@ public class Online extends AbstractOnline {
 			var setUserState = new SetUserState();
 			setUserState.Argument.setLinkSid(session.getLinkSid());
 			setUserState.Argument.getUserState().setContext(clientId);
-			//noinspection DataFlowIssue
-			rpc.getSender().Send(setUserState); // 直接使用link连接。
+			rpc.requireSender().Send(setUserState); // 直接使用link连接。
 		});
 
 		if (!relogin) {
@@ -1742,8 +1741,7 @@ public class Online extends AbstractOnline {
 		Transaction.whileCommit(() -> {
 			var setUserState = new SetUserState();
 			setUserState.Argument.setLinkSid(session.getLinkSid());
-			//noinspection DataFlowIssue
-			rpc.getSender().Send(setUserState); // 直接使用link连接。
+			rpc.requireSender().Send(setUserState); // 直接使用link连接。
 		});
 		session.respond(rpc);
 		// 在 OnLinkBroken 时处理。可以同时处理网络异常的情况。

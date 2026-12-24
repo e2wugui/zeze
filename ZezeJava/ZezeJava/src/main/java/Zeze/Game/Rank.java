@@ -1,6 +1,5 @@
 package Zeze.Game;
 
-import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 
@@ -116,9 +115,9 @@ public class Rank extends AbstractRank {
 	public void Initialize(AppBase app) {
 		if (app != this.app)
 			throw new IllegalArgumentException();
-		RegisterZezeTables(Objects.requireNonNull(app.getZeze()));
-		//noinspection DataFlowIssue
-		RegisterProtocols(app.getZeze().redirect.providerApp.providerService);
+		var zeze = app.requireZeze();
+		RegisterZezeTables(zeze);
+		RegisterProtocols(zeze.requireRedirect().providerApp.providerService);
 	}
 
 	public static void register(Class<? extends TypedSerializable> cls) {
@@ -135,18 +134,18 @@ public class Rank extends AbstractRank {
 
 	@Override
 	public void UnRegister() {
-		//noinspection DataFlowIssue
-		UnRegisterProtocols(app.getZeze().redirect.providerApp.providerService);
-		UnRegisterZezeTables(Objects.requireNonNull(app.getZeze()));
+		var zeze = app.requireZeze();
+		UnRegisterProtocols(zeze.requireRedirect().providerApp.providerService);
+		UnRegisterZezeTables(zeze);
 	}
 
 	public void Start(String serviceNamePrefix, String providerDirectIp, int providerDirectPort) {
 		var name = ProviderDistribute.makeServiceName(serviceNamePrefix, getId());
+		var zeze = app.requireZeze();
+		var identity = String.valueOf(zeze.getConfig().getServerId());
 		//noinspection DataFlowIssue
-		var identity = String.valueOf(app.getZeze().getConfig().getServerId());
-		//noinspection DataFlowIssue
-		app.getZeze().getServiceManager().registerService(new BServiceInfo(
-				name, identity, app.getZeze().getConfig().getAppMainVersion(), providerDirectIp, providerDirectPort));
+		zeze.getServiceManager().registerService(new BServiceInfo(
+				name, identity, zeze.getConfig().getAppMainVersion(), providerDirectIp, providerDirectPort));
 	}
 
 	public static BConcurrentKey newRankKey(int rankType, int timeType) {

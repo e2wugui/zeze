@@ -49,8 +49,8 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 			// 先挂接再设 mapKey，避免 initRootInfo 失败时污染 bean 的 mapKey。
 			value.initRootInfo(rootInfo(), this);
 			value.mapKey(key);
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.put(key, value);
 		} else {
@@ -64,8 +64,8 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 	@Override
 	public void remove(K key) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.remove(key);
 		} else
@@ -75,8 +75,8 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 	@Override
 	public void clear() {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.clear();
 		} else
@@ -160,8 +160,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 			return;
 		}
 		if (isManaged()) {
-			//noinspection DataFlowIssue
-			var mapLog = (LogMap2<K, V>)Transaction.getCurrent().logGetOrAdd(
+			var mapLog = (LogMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			copied.forEach((k, v) -> v.initRootInfo(rootInfo(), this));
 			var cur = mapLog.getValue();

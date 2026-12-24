@@ -195,7 +195,7 @@ public final class Changes extends Zeze.Raft.Log {
 			if (belong instanceof Collection) {
 				// 容器使用共享的日志。需要先去查询，没有的话才创建。
 				//noinspection DataFlowIssue
-				logBean = (LogBean)Objects.requireNonNull(Transaction.getCurrent()).getLog(
+				logBean = (LogBean)Transaction.requireCurrent().getLog(
 					belong.parent().objectId() + belong.variableId());
 			}
 			if (logBean == null)

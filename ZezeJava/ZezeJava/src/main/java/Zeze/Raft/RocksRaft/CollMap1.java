@@ -36,8 +36,8 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 	@Override
 	public void add(K key, V value) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.add(key, value);
 		} else
@@ -47,8 +47,8 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 	@Override
 	public void put(K key, V value) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.put(key, value);
 		} else
@@ -58,8 +58,8 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 	@Override
 	public void remove(K key) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.remove(key);
 		} else
@@ -69,8 +69,8 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 	@Override
 	public void clear() {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			mapLog.clear();
 		} else
@@ -133,8 +133,8 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 			return;
 		}
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var mapLog = (LogMap1<K, V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var mapLog = (LogMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			var cur = mapLog.getValue();
 			if (cur != null && !cur.isEmpty())

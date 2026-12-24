@@ -57,6 +57,13 @@ public final class Transaction {
 		return t != null && t.created ? t : null;
 	}
 
+	public static Transaction requireCurrent() {
+		var t = getCurrent();
+		if (t == null)
+			throw new IllegalStateException("not in transaction");
+		return t;
+	}
+
 	public static @Nullable Transaction getCurrentVerifyRead(Bean bean) {
 		// 读操作不做验证。
 		return getCurrent();

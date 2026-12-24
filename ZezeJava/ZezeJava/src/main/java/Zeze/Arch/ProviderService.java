@@ -205,7 +205,7 @@ public class ProviderService extends HandshakeClient {
 		so.setUserState(newSession(so));
 
 		var announce = new AnnounceProviderInfo();
-		announce.Argument.setServiceNamePrefix(Objects.requireNonNull(requireProviderApp().serverServiceNamePrefix));
+		announce.Argument.setServiceNamePrefix(requireProviderApp().serverServiceNamePrefix);
 		//noinspection DataFlowIssue
 		announce.Argument.setServiceIdentity(String.valueOf(getZeze().getConfig().getServerId()));
 		announce.Argument.setProviderDirectIp(Objects.requireNonNull(requireProviderApp().directIp));

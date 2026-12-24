@@ -31,8 +31,7 @@ public class CollSet1<V> extends CollSet<V> {
 	public boolean add(V item) {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var setLog = (LogSet1<V>)Transaction.getCurrent().logGetOrAdd(
+			var setLog = (LogSet1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			return setLog.add(item);
 		}
@@ -47,8 +46,7 @@ public class CollSet1<V> extends CollSet<V> {
 	public boolean remove(V item) {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var setLog = (LogSet1<V>)Transaction.getCurrent().logGetOrAdd(
+			var setLog = (LogSet1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			return setLog.remove(item);
 		}
@@ -63,8 +61,7 @@ public class CollSet1<V> extends CollSet<V> {
 	public void clear() {
 		if (isManaged()) {
 			@SuppressWarnings("unchecked")
-			//noinspection DataFlowIssue
-			var setLog = (LogSet1<V>)Transaction.getCurrent().logGetOrAdd(
+			var setLog = (LogSet1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			setLog.clear();
 		} else
@@ -127,8 +124,8 @@ public class CollSet1<V> extends CollSet<V> {
 			return;
 		}
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var setLog = (LogSet1<V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var setLog = (LogSet1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			var cur = setLog.getValue();
 			if (cur != null && !cur.isEmpty())

@@ -55,7 +55,7 @@ public final class DynamicBean extends Bean {
 
 	private void set(long type, @Nullable Bean value) {
 		if (isManaged()) {
-			var txn = Objects.requireNonNull(Transaction.getCurrent());
+			var txn = Transaction.requireCurrent();
 			attach(value, rootInfo());
 			var log = new LogDynamic(field);
 			log.setBelong(this);

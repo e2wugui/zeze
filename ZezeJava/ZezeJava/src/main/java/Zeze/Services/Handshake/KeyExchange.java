@@ -183,7 +183,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 				}
 				byte[] serverIv = Arrays.copyOfRange(serverIvKey, 0, 16);
 				byte[] serverKey = Arrays.copyOfRange(serverIvKey, 16, 32);
-				Objects.requireNonNull(((TcpSocket)r.getSender())).setOutputSecurityCodec((__, outBuf) -> new Encrypt2(outBuf, serverKey, serverIv));
+				((TcpSocket)r.requireSender()).setOutputSecurityCodec((__, outBuf) -> new Encrypt2(outBuf, serverKey, serverIv));
 
 				byte[] clientIv = Arrays.copyOfRange(Objects.requireNonNull(clientIvKey), 0, 16);
 				byte[] clientKey = Arrays.copyOfRange(clientIvKey, 16, 32);
@@ -191,8 +191,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 				return 0;
 			} catch (Throwable ex) {
 				// 密钥交换异常可能已切换部分编解码器，直接断连
-				//noinspection DataFlowIssue
-				r.getSender().close(ex);
+				r.requireSender().close(ex);
 				return Res.ErrorDecryptFailed;
 			}
 		});
@@ -206,8 +205,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 				var clientPubKey = stripLeadingZeros(Objects.requireNonNull(Argument.clientPubKey));
 				if (clientPubKey.length == 0 || !clientPubKeyAcceptor.test(clientPubKey)) {
 					trySendResultCode(Res.ErrorUnknownClientPubKey);
-					//noinspection DataFlowIssue
-					getSender().closeGracefully();
+					requireSender().closeGracefully();
 					return 0;
 				}
 			}
@@ -227,7 +225,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 			byte[] serverIvKey = genIvKey();
 			byte[] serverIv = Arrays.copyOfRange(serverIvKey, 0, 16);
 			byte[] serverKey = Arrays.copyOfRange(serverIvKey, 16, 32);
-			Objects.requireNonNull(((TcpSocket)getSender())).setInputSecurityCodec((__, inBuf) -> new Decrypt2(inBuf, serverKey, serverIv));
+			((TcpSocket)requireSender()).setInputSecurityCodec((__, inBuf) -> new Decrypt2(inBuf, serverKey, serverIv));
 
 			//noinspection DataFlowIssue
 			if (Argument.clientPubKey.length > 0) {
@@ -244,8 +242,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 			((TcpSocket)getSender()).setOutputSecurityCodec((__, outBuf) -> new Encrypt2(outBuf, clientKey, clientIv));
 			return 0;
 		} catch (Throwable ex) { // 握手错误必须断连，防止半开或滥用私钥解密
-			//noinspection DataFlowIssue
-			getSender().close(ex);
+			requireSender().close(ex);
 			return 0;
 		}
 	}

@@ -1,6 +1,5 @@
 package Zeze.Game;
 
-import java.util.Objects;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -43,8 +42,7 @@ public class ProviderWithOnline extends ProviderImplement {
 	@Override
 	protected long ProcessLinkBroken(LinkBroken p) throws Exception {
 		if (!AsyncSocket.ENABLE_PROTOCOL_LOG)
-			//noinspection DataFlowIssue
-			logger.info("LinkBroken[{}]: {}", p.getSender().getSessionId(), AsyncSocket.toStr(p.Argument));
+			logger.info("LinkBroken[{}]: {}", p.requireSender().getSessionId(), AsyncSocket.toStr(p.Argument));
 		// 目前仅需设置online状态。
 		var online = this.online;
 		// context 在角色模式下为 roleId，混合装配下账号模式为非数字 clientId，解析失败则跳过。
@@ -53,7 +51,7 @@ public class ProviderWithOnline extends ProviderImplement {
 			var onlineSet = online.getOnline(p.Argument.getUserState().getOnlineSetName());
 			if (null != onlineSet)
 				return onlineSet.linkBroken(p.Argument.getAccount(), roleId,
-						ProviderService.getLinkName(Objects.requireNonNull(p.getSender())), p.Argument.getLinkSid());
+						ProviderService.getLinkName(p.requireSender()), p.Argument.getLinkSid());
 		}
 		return Procedure.Success;
 	}
@@ -90,8 +88,7 @@ public class ProviderWithOnline extends ProviderImplement {
 			// 【以后考虑改造定义方式】
 			// 即，OnlineSet的Load不独立报告，会单独定义但被综合以后，由默认Load统一报告。
 			load = new ProviderLoadWithOnline(online);
-			//noinspection DataFlowIssue
-			var config = app.getZeze().getConfig();
+			var config = app.requireZeze().getConfig();
 			load.getOverload().register(Task.getThreadPool(), config);
 		} finally {
 			unlock();

@@ -174,9 +174,8 @@ public class Online extends AbstractOnline {
 
 	// load redirect 使用这个构造函数。
 	protected Online(AppBase app) {
-		//noinspection DataFlowIssue
-		super("", app.getZeze().getConfig());
-		var zeze = app.getZeze();
+		super("", app.requireZeze().getConfig());
+		var zeze = app.requireZeze();
 		loginEvents = new EventDispatcher("Online.Login");
 		reloginEvents = new EventDispatcher("Online.Relogin");
 		logoutEvents = new EventDispatcher("Online.Logout");
@@ -192,16 +191,14 @@ public class Online extends AbstractOnline {
 
 	// 创建新的OnlineSet使用这个构造函数。独立OnlineSet不装载redirect子类。
 	private Online(AppBase app, String name) {
-		//noinspection DataFlowIssue
-		super(name, app.getZeze().getConfig());
+		super(name, app.requireZeze().getConfig());
 		loginEvents = new EventDispatcher("Online.Login");
 		reloginEvents = new EventDispatcher("Online.Relogin");
 		logoutEvents = new EventDispatcher("Online.Logout");
 		localRemoveEvents = new EventDispatcher("Online.Local.Remove");
 		linkBrokenEvents = new EventDispatcher("Online.LinkBroken");
 
-		//noinspection DataFlowIssue
-		providerApp = app.getZeze().redirect.providerApp;
+		providerApp = app.requireZeze().requireRedirect().providerApp;
 		RegisterZezeTables(providerApp.zeze);
 		timerRole = new TimerRole(this);
 	}
@@ -1928,8 +1925,7 @@ public class Online extends AbstractOnline {
 		if (Transaction.getCurrent() != null)
 			throw new IllegalStateException("Login/ReLogin must run outside a transaction");
 		if (!AsyncSocket.ENABLE_PROTOCOL_LOG)
-			//noinspection DataFlowIssue
-			logger.info("Login[{}]: {}", rpc.getSender().getSessionId(), AsyncSocket.toStr(rpc.Argument));
+			logger.info("Login[{}]: {}", rpc.requireSender().getSessionId(), AsyncSocket.toStr(rpc.Argument));
 		var onlineSet = getOnline(rpc.Argument.getOnlineSetName());
 		if (onlineSet == null) {
 			var session = ProviderUserSession.get(rpc);
@@ -2070,8 +2066,7 @@ public class Online extends AbstractOnline {
 		if (Transaction.getCurrent() != null)
 			throw new IllegalStateException("Login/ReLogin must run outside a transaction");
 		if (!AsyncSocket.ENABLE_PROTOCOL_LOG)
-			//noinspection DataFlowIssue
-			logger.info("ReLogin[{}]: {}", rpc.getSender().getSessionId(), AsyncSocket.toStr(rpc.Argument));
+			logger.info("ReLogin[{}]: {}", rpc.requireSender().getSessionId(), AsyncSocket.toStr(rpc.Argument));
 		var onlineSet = getOnline(rpc.Argument.getOnlineSetName());
 		if (onlineSet == null) {
 			var session = ProviderUserSession.get(rpc);
@@ -2090,8 +2085,7 @@ public class Online extends AbstractOnline {
 	@Override
 	protected long ProcessLogoutRequest(Logout rpc) throws Exception {
 		if (!AsyncSocket.ENABLE_PROTOCOL_LOG)
-			//noinspection DataFlowIssue
-			logger.info("Logout[{}]: {}", rpc.getSender().getSessionId(), AsyncSocket.toStr(rpc.Argument));
+			logger.info("Logout[{}]: {}", rpc.requireSender().getSessionId(), AsyncSocket.toStr(rpc.Argument));
 		var session = ProviderUserSession.get(rpc);
 		var onlineSet = getOnline(session.getOnlineSetName());
 		return onlineSet != null ? onlineSet.ProcessLogoutRequestOnlineSet(rpc) : 0; // skip logout error

@@ -2,7 +2,6 @@ package Zeze.Arch;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Application;
@@ -24,12 +23,12 @@ public class ProviderApp extends ReentrantLock {
 
 	public final @Nullable ProviderImplement providerImplement;
 	public final ProviderService providerService;
-	public final @Nullable String serverServiceNamePrefix;
+	public final String serverServiceNamePrefix;
 
 	public final @Nullable ProviderDirect providerDirect;
 	public final @Nullable ProviderDirectService providerDirectService;
 
-	public final @Nullable String linkdServiceName;
+	public final String linkdServiceName;
 
 	// 这两个参数可以自动设置，但不够可靠，生产环境最好手动设置。
 	public final @Nullable String directIp;
@@ -114,7 +113,7 @@ public class ProviderApp extends ReentrantLock {
 		for (var r : edit.getRemove()) {
 			if (r.getServiceName().equals(linkdServiceName))
 				refresh |= providerService.applyRemove(r);
-			else if (r.getServiceName().startsWith(Objects.requireNonNull(serverServiceNamePrefix))) {
+			else if (r.getServiceName().startsWith(serverServiceNamePrefix)) {
 				//noinspection DataFlowIssue
 				providerDirectService.removeServer(r);
 				//noinspection DataFlowIssue
@@ -124,7 +123,7 @@ public class ProviderApp extends ReentrantLock {
 		for (var p : edit.getAdd()) {
 			if (p.getServiceName().equals(linkdServiceName))
 				refresh |= providerService.applyPut(p);
-			else if (p.getServiceName().startsWith(Objects.requireNonNull(serverServiceNamePrefix))) {
+			else if (p.getServiceName().startsWith(serverServiceNamePrefix)) {
 				//noinspection DataFlowIssue
 				providerDirectService.addServer(p);
 				//noinspection DataFlowIssue
@@ -144,10 +143,10 @@ public class ProviderApp extends ReentrantLock {
 		this.zeze.redirect = new RedirectBase(this);
 		this.providerImplement = null;
 		this.providerService = new ProviderService("fakeProviderService", this.zeze);
-		this.serverServiceNamePrefix = null;
+		this.serverServiceNamePrefix = "";
 		this.providerDirect = null;
 		this.providerDirectService = null;
-		this.linkdServiceName = null;
+		this.linkdServiceName = "";
 		this.directIp = null;
 		this.distribute = null;
 	}

@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.util.Objects;
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.concurrent.Future;
@@ -132,15 +131,14 @@ public class HandshakeBase extends Service {
 	private long processCHandshakeDone(CHandshakeDone p) {
 		try {
 			// 握手完成是连接生命周期的一次转移；重复通知不能重建业务会话或重复绑定。
-			if (Objects.requireNonNull(p.getSender()).isHandshakeDone())
+			if (p.requireSender().isHandshakeDone())
 				return 0L;
-			//noinspection DataFlowIssue
-			(((TcpSocket)p.getSender())).verifySecurity();
-			OnHandshakeDone(p.getSender());
+			var sender = p.requireSender();
+			((TcpSocket)sender).verifySecurity();
+			OnHandshakeDone(sender);
 			return 0L;
 		} catch (Throwable ex) { // 这是普通协议，而Service.Dispatch可能会被重载成忽略协议处理错误，但是这个握手错误不能忽略。
-			//noinspection DataFlowIssue
-			p.getSender().close(ex);
+			p.requireSender().close(ex);
 			return 0L;
 		}
 	}
@@ -187,8 +185,7 @@ public class HandshakeBase extends Service {
 				BigInteger data = new BigInteger(p.Argument.encryptParam);
 				BigInteger rand = Helper.makeDHRandom();
 				byte[] material = Helper.computeDHKey(group, data, rand).toByteArray();
-				//noinspection DataFlowIssue
-				var localInet = (((TcpSocket)p.getSender())).getLocalInet();
+				var localInet = ((TcpSocket)p.requireSender()).getLocalInet();
 				byte[] key = getConfig().getHandshakeOptions().getSecureIp() != null
 						? getConfig().getHandshakeOptions().getSecureIp()
 						: (localInet != null ? localInet.getAddress().getAddress() : ByteBuffer.Empty);
@@ -242,8 +239,7 @@ public class HandshakeBase extends Service {
 
 			return 0L;
 		} catch (Throwable ex) { // 这是普通协议，而Service.Dispatch可能会被重载成忽略协议处理错误，但是这个握手错误不能忽略。
-			//noinspection DataFlowIssue
-			p.getSender().close(ex);
+			p.requireSender().close(ex);
 			return 0L;
 		}
 	}
@@ -274,14 +270,14 @@ public class HandshakeBase extends Service {
 			if (serverEncryptType != Constant.eEncryptTypeDisable
 					|| p.Argument.compressS2c != Constant.eCompressTypeDisable
 					|| p.Argument.compressC2s != Constant.eCompressTypeDisable) {
-				startHandshake(p.Argument, Objects.requireNonNull(p.getSender()));
+				startHandshake(p.Argument, p.requireSender());
 			} else {
-				CHandshakeDone.instance.Send(p.getSender());
-				OnHandshakeDone(Objects.requireNonNull(p.getSender()));
+				var sender = p.requireSender();
+				CHandshakeDone.instance.Send(sender);
+				OnHandshakeDone(sender);
 			}
 		} catch (Throwable ex) { // 这是普通协议，而Service.Dispatch可能会被重载成忽略协议处理错误，但是这个握手错误不能忽略。
-			//noinspection DataFlowIssue
-			p.getSender().close(ex);
+			p.requireSender().close(ex);
 		}
 		return 0L;
 	}
@@ -289,8 +285,7 @@ public class HandshakeBase extends Service {
 	private long processSHandshake(SHandshake p) {
 		Context ctx = null;
 		try {
-			//noinspection DataFlowIssue
-			ctx = dhContext.remove(p.getSender().getSessionId());
+			ctx = dhContext.remove(p.requireSender().getSessionId());
 			if (ctx != null) {
 				// 协商一致性检查：SHandshake回显的加密类型必须与CHandshake请求的一致，否则握手可能已被篡改，拒绝。
 				if (p.Argument.encryptType != ctx.encryptType)
@@ -328,14 +323,14 @@ public class HandshakeBase extends Service {
 				}
 				((TcpSocket)p.getSender()).setOutputSecurityCodec(p.Argument.encryptType, outputKey, p.Argument.compressC2s);
 				((TcpSocket)p.getSender()).setInputSecurityCodec(p.Argument.encryptType, inputKey, p.Argument.compressS2c);
-				CHandshakeDone.instance.Send(p.getSender());
-				((TcpSocket)Objects.requireNonNull(p.getSender())).submitAction(() -> OnHandshakeDone(Objects.requireNonNull(p.getSender()))); // 须在设置输入输出安全编解码器之后调用
+				var sender = p.requireSender();
+				CHandshakeDone.instance.Send(sender);
+				((TcpSocket)sender).submitAction(() -> OnHandshakeDone(sender)); // 须在设置输入输出安全编解码器之后调用
 				return 0;
 			}
 			p.getSender().close(new IllegalStateException("handshake lost context."));
 		} catch (Throwable ex) { // 这是普通协议，而Service.Dispatch可能会被重载成忽略协议处理错误，但是这个握手错误不能忽略。
-			//noinspection DataFlowIssue
-			p.getSender().close(ex);
+			p.requireSender().close(ex);
 		} finally {
 			if (null != ctx && null != ctx.timeoutTask)
 				ctx.timeoutTask.cancel(false);

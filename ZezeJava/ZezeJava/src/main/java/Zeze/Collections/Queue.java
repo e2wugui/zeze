@@ -1,6 +1,5 @@
 package Zeze.Collections;
 
-import java.util.Objects;
 
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.Collections.Queue.BQueue;
@@ -13,6 +12,7 @@ import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TypedSerializable;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -98,10 +98,12 @@ public class Queue<V extends Bean> {
 		return name;
 	}
 
+	@Contract("null -> null; !null -> !null")
 	private @Nullable BQueue compatible(@Nullable BQueue root) {
 		return compatible(root, name);
 	}
 
+	@Contract("null, _ -> null; !null, _ -> !null")
 	static @Nullable BQueue compatible(@Nullable BQueue root, String name) {
 		if (null == root)
 			return null;
@@ -118,6 +120,7 @@ public class Queue<V extends Bean> {
 		return root;
 	}
 
+	@Contract("null, _ -> null; !null, _ -> !null")
 	static @Nullable BQueue compatibleDirty(@Nullable BQueue root, String name) {
 		if (null == root)
 			return null;
@@ -130,6 +133,7 @@ public class Queue<V extends Bean> {
 		return root;
 	}
 
+	@Contract("_, null -> null; _, !null -> !null")
 	static @Nullable BQueueNode compatible(BQueueNodeKey key, @Nullable BQueueNode node) {
 		if (node == null)
 			return null;
@@ -140,6 +144,7 @@ public class Queue<V extends Bean> {
 		return node;
 	}
 
+	@Contract("_, null -> null; _, !null -> !null")
 	static @Nullable BQueueNode compatibleDirty(BQueueNodeKey key, @Nullable BQueueNode node) {
 		if (node == null)
 			return null;
@@ -156,7 +161,7 @@ public class Queue<V extends Bean> {
 	}
 
 	BQueue getOrAddRoot() {
-		return Objects.requireNonNull(compatible(module._tQueues.getOrAdd(name)));
+		return compatible(module._tQueues.getOrAdd(name));
 	}
 
 	private @Nullable BQueueNode getNode(BQueueNodeKey key) {

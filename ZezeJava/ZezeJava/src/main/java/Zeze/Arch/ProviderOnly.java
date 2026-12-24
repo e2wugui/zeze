@@ -1,6 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
 
 import Zeze.AppBase;
 import Zeze.Builtin.Provider.LinkBroken;
@@ -24,8 +23,9 @@ public class ProviderOnly extends ProviderImplement {
 	}
 
 	public void create(AppBase app) {
-		load = new ProviderLoadOnly(Objects.requireNonNull(app.getZeze()));
-		var config = app.getZeze().getConfig();
+		var zeze = app.requireZeze();
+		load = new ProviderLoadOnly(zeze);
+		var config = zeze.getConfig();
 		load.getOverload().register(Task.getThreadPool(), config);
 	}
 

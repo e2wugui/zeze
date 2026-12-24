@@ -277,8 +277,7 @@ public class GlobalCacheManagerWithRaft
 		var acquireState = rpc.Argument.getState();
 		if (ENABLE_PERF)
 			perf.onAcquireBegin(rpc, acquireState);
-		//noinspection DataFlowIssue
-		var sender = (CacheHolder)rpc.getSender().getUserState();
+		var sender = (CacheHolder)rpc.requireSender().getUserState();
 		if (sender != null)
 			sender.setActiveTime(System.currentTimeMillis());
 		rpc.Result.setGlobalKey(rpc.Argument.getGlobalKey());
@@ -363,7 +362,7 @@ public class GlobalCacheManagerWithRaft
 		rpc.setResultCode(0);
 
 		while (true) {
-			var lockey = Objects.requireNonNull(Transaction.getCurrent()).addPessimismLock(locks.get(globalTableKey));
+			var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(globalTableKey));
 
 			BCacheState cs = globalStates.getOrAdd(globalTableKey);
 			if (cs.getAcquireStatePending() == StateRemoved)
@@ -525,7 +524,7 @@ public class GlobalCacheManagerWithRaft
 		rpc.setResultCode(0);
 
 		while (true) {
-			var lockey = Objects.requireNonNull(Transaction.getCurrent()).addPessimismLock(locks.get(globalTableKey));
+			var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(globalTableKey));
 
 			BCacheState cs = globalStates.getOrAdd(globalTableKey);
 			if (cs.getAcquireStatePending() == StateRemoved)
@@ -832,7 +831,7 @@ public class GlobalCacheManagerWithRaft
 	private int release(CacheHolder sender, Binary gkey, boolean noWait, long generation, long term)
 			throws InterruptedException {
 		while (true) {
-			var lockey = Objects.requireNonNull(Transaction.getCurrent()).addPessimismLock(locks.get(gkey));
+			var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(gkey));
 
 			BCacheState cs = globalStates.getOrAdd(gkey);
 			if (cs.getAcquireStatePending() == StateRemoved)
@@ -909,7 +908,7 @@ public class GlobalCacheManagerWithRaft
 		//noinspection DataFlowIssue
 		session.lock();
 		try {
-				if (!session.tryBindSocket(Objects.requireNonNull(rpc.getSender()), rpc.Argument.getGlobalCacheManagerHashIndex(), true)) {
+				if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.getGlobalCacheManagerHashIndex(), true)) {
 				rpc.SendResultCode(LoginBindSocketFail);
 				return 0;
 			}
@@ -945,7 +944,7 @@ public class GlobalCacheManagerWithRaft
 	protected long ProcessReLoginRequest(ReLogin rpc) {
 		var session = sessions.computeIfAbsent(rpc.Argument.getServerId(), serverId -> new CacheHolder(this, (int)serverId));
 		//noinspection DataFlowIssue
-		if (!session.tryBindSocket(Objects.requireNonNull(rpc.getSender()), rpc.Argument.getGlobalCacheManagerHashIndex())) {
+		if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.getGlobalCacheManagerHashIndex())) {
 			rpc.SendResultCode(ReLoginBindSocketFail);
 			return 0;
 		}
@@ -959,8 +958,7 @@ public class GlobalCacheManagerWithRaft
 
 	@Override
 	protected long ProcessNormalCloseRequest(NormalClose rpc) throws Exception {
-		//noinspection DataFlowIssue
-		Object userState = rpc.getSender().getUserState();
+		Object userState = rpc.requireSender().getUserState();
 		if (!(userState instanceof CacheHolder session)) {
 			rpc.SendResultCode(AcquireNotLogin);
 			return 0; // not login
@@ -1047,8 +1045,7 @@ public class GlobalCacheManagerWithRaft
 
 	@Override
 	protected long ProcessKeepAliveRequest(KeepAlive rpc) {
-		//noinspection DataFlowIssue
-		var sender = (CacheHolder)rpc.getSender().getUserState();
+		var sender = (CacheHolder)rpc.requireSender().getUserState();
 		if (null == sender) {
 			rpc.SendResultCode(AcquireNotLogin);
 			return 0;

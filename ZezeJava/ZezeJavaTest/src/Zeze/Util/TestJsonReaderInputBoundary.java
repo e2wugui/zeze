@@ -12,7 +12,7 @@ public class TestJsonReaderInputBoundary {
 	@Test
 	public void testSkipQuotRejectsMissingInputBeforeAdvancing() {
 		var reader = new JsonReader().pos(7);
-		assertThrows(NullPointerException.class, () -> reader.skipQuot('"'));
+		assertThrows(IllegalStateException.class, () -> reader.skipQuot('"'));
 		assertEquals(7, reader.pos());
 	}
 
@@ -20,7 +20,7 @@ public class TestJsonReaderInputBoundary {
 	public void testBooleanKeyRejectsMissingInputBeforeAdvancing() {
 		for (var quote : new int[]{'"', '\''}) {
 			var reader = new JsonReader().pos(7);
-			assertThrows(NullPointerException.class, () -> JsonReader.parseBooleanKey(reader, quote));
+			assertThrows(IllegalStateException.class, () -> JsonReader.parseBooleanKey(reader, quote));
 			assertEquals(7, reader.pos());
 		}
 	}

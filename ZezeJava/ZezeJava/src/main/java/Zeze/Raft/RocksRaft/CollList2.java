@@ -36,8 +36,8 @@ public class CollList2<V extends Bean> extends CollList<V> {
 		valueFactory.checkValue(item);
 		if (isManaged()) {
 			item.initRootInfo(rootInfo(), this);
-			//noinspection unchecked,DataFlowIssue
-			var listLog = (LogList2<V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var listLog = (LogList2<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			listLog.add(item);
 		} else {
@@ -51,8 +51,8 @@ public class CollList2<V extends Bean> extends CollList<V> {
 	@Override
 	public boolean remove(V item) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var listLog = (LogList2<V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var listLog = (LogList2<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			return listLog.remove(item);
 		}
@@ -66,8 +66,8 @@ public class CollList2<V extends Bean> extends CollList<V> {
 	@Override
 	public void clear() {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var listLog = (LogList2<V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var listLog = (LogList2<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			listLog.clear();
 		} else
@@ -83,8 +83,8 @@ public class CollList2<V extends Bean> extends CollList<V> {
 			if (index < 0 || index >= cur.size())
 				throw new IndexOutOfBoundsException("index: " + index + ", size: " + cur.size());
 			item.initRootInfo(rootInfo(), this);
-			//noinspection unchecked,DataFlowIssue
-			var listLog = (LogList2<V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var listLog = (LogList2<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			return listLog.set(index, item);
 		}
@@ -104,8 +104,8 @@ public class CollList2<V extends Bean> extends CollList<V> {
 			if (index < 0 || index > cur.size())
 				throw new IndexOutOfBoundsException("index: " + index + ", size: " + cur.size());
 			item.initRootInfo(rootInfo(), this);
-			//noinspection unchecked,DataFlowIssue
-			var listLog = (LogList2<V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var listLog = (LogList2<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			listLog.add(index, item);
 		} else {
@@ -118,8 +118,8 @@ public class CollList2<V extends Bean> extends CollList<V> {
 	@Override
 	public V remove(int index) {
 		if (isManaged()) {
-			//noinspection unchecked,DataFlowIssue
-			var listLog = (LogList2<V>)Transaction.getCurrent().logGetOrAdd(
+			//noinspection unchecked
+			var listLog = (LogList2<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			return listLog.remove(index);
 		}
@@ -201,8 +201,7 @@ public class CollList2<V extends Bean> extends CollList<V> {
 			return;
 		}
 		if (isManaged()) {
-			//noinspection DataFlowIssue
-			var listLog = (LogList2<V>)Transaction.getCurrent().logGetOrAdd(
+			var listLog = (LogList2<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			Persistents.forEach(copied, this, (self, v) -> v.initRootInfo(self.rootInfo(), self));
 			var cur = listLog.getValue();

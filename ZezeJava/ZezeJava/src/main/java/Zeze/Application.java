@@ -112,6 +112,13 @@ public final class Application extends ReentrantLock {
 	private volatile StartState startState = StartState.eUninitialized;
 	public @Nullable RedirectBase redirect;
 
+	public RedirectBase requireRedirect() {
+		var r = redirect;
+		if (r == null)
+			throw new IllegalStateException("Application redirect is not initialized");
+		return r;
+	}
+
 	private @Nullable AppBase appBase;
 	private @Nullable ProviderApp providerApp;
 
@@ -450,7 +457,6 @@ public final class Application extends ReentrantLock {
 
 	// 检查数据库元数据兼容性，暂不发布新元数据。
 	void schemasCompatible() throws Exception {
-		//noinspection DataFlowIssue
 		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
 		if (schemas != null) {
 			schemas.compile();
@@ -489,7 +495,6 @@ public final class Application extends ReentrantLock {
 			return;
 		if (schemasPrevious != null && schemas.getAppVersion() < schemasPrevious.getAppVersion())
 			return;
-		//noinspection DataFlowIssue
 		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
 		var keyOfSchemas = ByteBuffer.Allocate(32);
 		var serverId = conf.getServerId();
@@ -524,7 +529,6 @@ public final class Application extends ReentrantLock {
 	}
 
 	private void atomicOpenDatabase() throws Exception {
-		//noinspection DataFlowIssue
 		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
 		while (true) {
 			//noinspection DataFlowIssue

@@ -87,7 +87,7 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 		} finally {
 			app.unlock();
 		}
-		sub.subs.add(new BSubscribeInfo(Objects.requireNonNull(app.linkdServiceName), 0)); // link 服务没有使用版本号。
+		sub.subs.add(new BSubscribeInfo(app.linkdServiceName, 0)); // link 服务没有使用版本号。
 		//noinspection DataFlowIssue
 		sm.editService(edit);
 		sm.subscribeServices(sub);
@@ -283,9 +283,8 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 	@Override
 	protected long ProcessAnnounceLinkInfo(AnnounceLinkInfo protocol) {
 		if (!AsyncSocket.ENABLE_PROTOCOL_LOG) {
-			//noinspection DataFlowIssue
 			logger.info("AnnounceLinkInfo[{}]: {}",
-				protocol.getSender().getSessionId(), AsyncSocket.toStr(protocol.Argument));
+				protocol.requireSender().getSessionId(), AsyncSocket.toStr(protocol.Argument));
 		}
 		return Procedure.Success;
 	}
