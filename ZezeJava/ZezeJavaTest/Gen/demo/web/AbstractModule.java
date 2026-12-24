@@ -46,8 +46,8 @@ public abstract class AbstractModule implements Zeze.IModule {
         // register protocol factory and handles
         // register table
         if (App.Zeze != null) {
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tHelloCount.getName())).getDatabaseName(), _tHelloCount);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName())).getDatabaseName(), _tMap2Bean1);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tHelloCount.getName()).getDatabaseName(), _tHelloCount);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName()).getDatabaseName(), _tMap2Bean1);
         }
         // register servlet
         var _reflect = new Zeze.Util.Reflect(getClass());
@@ -61,8 +61,8 @@ public abstract class AbstractModule implements Zeze.IModule {
     public void UnRegister() {
         // unregister protocol factory and handles
         // unregister table
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tHelloCount.getName())).getDatabaseName(), _tHelloCount);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName())).getDatabaseName(), _tMap2Bean1);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tHelloCount.getName()).getDatabaseName(), _tHelloCount);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName()).getDatabaseName(), _tMap2Bean1);
         // unregister servlet
         App.getHttpServer().removeHandler("/demo/web/hellocount");
     }

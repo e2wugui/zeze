@@ -199,18 +199,18 @@ public abstract class AbstractModule implements Zeze.IModule {
         }
         // register table
         if (App.Zeze != null) {
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_Table1.getName())).getDatabaseName(), _Table1);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_Table2.getName())).getDatabaseName(), _Table2);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_Table3.getName())).getDatabaseName(), _Table3);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_Table5.getName())).getDatabaseName(), _Table5);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_TableImportant.getName())).getDatabaseName(), _TableImportant);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutokey.getName())).getDatabaseName(), _tAutokey);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutoKeyRandom.getName())).getDatabaseName(), _tAutoKeyRandom);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tCollectionWorkload.getName())).getDatabaseName(), _tCollectionWorkload);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tflush.getName())).getDatabaseName(), _tflush);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMemorySize.getName())).getDatabaseName(), _tMemorySize);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tTestSchemas.getName())).getDatabaseName(), _tTestSchemas);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tWalkPage.getName())).getDatabaseName(), _tWalkPage);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_Table1.getName()).getDatabaseName(), _Table1);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_Table2.getName()).getDatabaseName(), _Table2);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_Table3.getName()).getDatabaseName(), _Table3);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_Table5.getName()).getDatabaseName(), _Table5);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_TableImportant.getName()).getDatabaseName(), _TableImportant);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tAutokey.getName()).getDatabaseName(), _tAutokey);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tAutoKeyRandom.getName()).getDatabaseName(), _tAutoKeyRandom);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tCollectionWorkload.getName()).getDatabaseName(), _tCollectionWorkload);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tflush.getName()).getDatabaseName(), _tflush);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMemorySize.getName()).getDatabaseName(), _tMemorySize);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tTestSchemas.getName()).getDatabaseName(), _tTestSchemas);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tWalkPage.getName()).getDatabaseName(), _tWalkPage);
         }
         // register servlet
     }
@@ -229,18 +229,18 @@ public abstract class AbstractModule implements Zeze.IModule {
         App.TestServer.getFactorys().remove(7938190671L);
         App.TestServer.getFactorys().remove(7336162357L);
         // unregister table
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_Table1.getName())).getDatabaseName(), _Table1);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_Table2.getName())).getDatabaseName(), _Table2);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_Table3.getName())).getDatabaseName(), _Table3);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_Table5.getName())).getDatabaseName(), _Table5);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_TableImportant.getName())).getDatabaseName(), _TableImportant);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutokey.getName())).getDatabaseName(), _tAutokey);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tAutoKeyRandom.getName())).getDatabaseName(), _tAutoKeyRandom);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tCollectionWorkload.getName())).getDatabaseName(), _tCollectionWorkload);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tflush.getName())).getDatabaseName(), _tflush);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMemorySize.getName())).getDatabaseName(), _tMemorySize);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tTestSchemas.getName())).getDatabaseName(), _tTestSchemas);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tWalkPage.getName())).getDatabaseName(), _tWalkPage);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_Table1.getName()).getDatabaseName(), _Table1);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_Table2.getName()).getDatabaseName(), _Table2);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_Table3.getName()).getDatabaseName(), _Table3);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_Table5.getName()).getDatabaseName(), _Table5);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_TableImportant.getName()).getDatabaseName(), _TableImportant);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tAutokey.getName()).getDatabaseName(), _tAutokey);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tAutoKeyRandom.getName()).getDatabaseName(), _tAutoKeyRandom);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tCollectionWorkload.getName()).getDatabaseName(), _tCollectionWorkload);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tflush.getName()).getDatabaseName(), _tflush);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tMemorySize.getName()).getDatabaseName(), _tMemorySize);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tTestSchemas.getName()).getDatabaseName(), _tTestSchemas);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tWalkPage.getName()).getDatabaseName(), _tWalkPage);
         // unregister servlet
     }
 }

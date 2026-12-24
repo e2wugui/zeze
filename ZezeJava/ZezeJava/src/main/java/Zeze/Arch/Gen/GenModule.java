@@ -343,7 +343,7 @@ public final class GenModule extends ReentrantLock {
 				else
 					sb.appendLine("{}_a_.setNoOneByOne(true);", prefix);
 				sb.appendLine("{}_a_.setMethodFullName(\"{}:{}\");", prefix, moduleFullName, m.method.getName());
-				sb.appendLine("{}_a_.setServiceNamePrefix(java.util.Objects.requireNonNull(_redirect_.providerApp.serverServiceNamePrefix));", prefix);
+				sb.appendLine("{}_a_.setServiceNamePrefix(_redirect_.providerApp.serverServiceNamePrefix);", prefix);
 				int version = m.annotation instanceof RedirectHash
 					? ((RedirectHash)m.annotation).version()
 					: ((RedirectToServer)m.annotation).version();
@@ -423,7 +423,7 @@ public final class GenModule extends ReentrantLock {
 				sb.appendLine();
 
 				// Handles
-				sbHandles.appendLine("        java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(_app_.getZeze()).redirect).handles.put(\"{}:{}\", new Zeze.Arch.RedirectHandle(", moduleFullName, m.method.getName());
+				sbHandles.appendLine("        _redirect_.handles.put(\"{}:{}\", new Zeze.Arch.RedirectHandle(", moduleFullName, m.method.getName());
 				sbHandles.appendLine("            Zeze.Transaction.TransactionLevel.{}, (_hash_, _params_) -> {", m.transactionLevel);
 				boolean genLocal = false;
 				for (int i = 0; i < m.inputParameters.size(); ++i) {
@@ -474,7 +474,7 @@ public final class GenModule extends ReentrantLock {
 			sb.appendLine("        super(_app_);");
 		} else
 			sb.appendLine("    public {}(Zeze.AppBase _app_) {", genClassName);
-		sb.appendLine("        _redirect_ = java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(_app_.getZeze()).redirect);");
+		sb.appendLine("        _redirect_ = _app_.requireZeze().requireRedirect();");
 		sb.appendLine();
 		sb.append(sbHandles.toString());
 		sb.appendLine("    }");
@@ -579,7 +579,7 @@ public final class GenModule extends ReentrantLock {
 		sb.appendLine("        _a_.setModuleId({});", moduleId);
 		sb.appendLine("        _a_.setHashCodeConcurrentLevel({});", m.hashOrServerIdParameter.getName());
 		sb.appendLine("        _a_.setMethodFullName(\"{}:{}\");", moduleFullName, m.method.getName());
-		sb.appendLine("        _a_.setServiceNamePrefix(java.util.Objects.requireNonNull(_redirect_.providerApp.serverServiceNamePrefix));");
+		sb.appendLine("        _a_.setServiceNamePrefix(_redirect_.providerApp.serverServiceNamePrefix);");
 		sb.appendLine("        _a_.setSessionId(_redirect_.providerApp.providerDirectService.addManualContextWithTimeout(_c_, {}));", ((RedirectAll)m.annotation).timeout());
 		int version = ((RedirectAll)m.annotation).version();
 		if (version != 0)
@@ -597,7 +597,7 @@ public final class GenModule extends ReentrantLock {
 		sb.appendLine();
 
 		// handles
-		sbHandles.appendLine("        java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(_app_.getZeze()).redirect).handles.put(\"{}:{}\", new Zeze.Arch.RedirectHandle(", moduleFullName, m.method.getName());
+		sbHandles.appendLine("        _redirect_.handles.put(\"{}:{}\", new Zeze.Arch.RedirectHandle(", moduleFullName, m.method.getName());
 		sbHandles.appendLine("            Zeze.Transaction.TransactionLevel.{}, (_hash_, _params_) -> {", m.transactionLevel);
 		if (!m.inputParameters.isEmpty()) {
 			sbHandles.appendLine("                var _b_ = _params_.Wrap();");

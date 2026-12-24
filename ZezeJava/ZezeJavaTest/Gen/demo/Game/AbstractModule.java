@@ -54,9 +54,9 @@ public abstract class AbstractModule implements Zeze.IModule {
         // register protocol factory and handles
         // register table
         if (App.Zeze != null) {
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMail.getName())).getDatabaseName(), _tMail);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tRole.getName())).getDatabaseName(), _tRole);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tSession.getName())).getDatabaseName(), _tSession);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMail.getName()).getDatabaseName(), _tMail);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRole.getName()).getDatabaseName(), _tRole);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tSession.getName()).getDatabaseName(), _tSession);
         }
         // register servlet
     }
@@ -65,9 +65,9 @@ public abstract class AbstractModule implements Zeze.IModule {
     public void UnRegister() {
         // unregister protocol factory and handles
         // unregister table
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tMail.getName())).getDatabaseName(), _tMail);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tRole.getName())).getDatabaseName(), _tRole);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tSession.getName())).getDatabaseName(), _tSession);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tMail.getName()).getDatabaseName(), _tMail);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tRole.getName()).getDatabaseName(), _tRole);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tSession.getName()).getDatabaseName(), _tSession);
         // unregister servlet
     }
 }

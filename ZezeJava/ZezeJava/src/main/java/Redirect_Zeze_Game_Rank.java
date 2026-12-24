@@ -23,7 +23,7 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank {
             _a_.setHashCode(hash);
             _a_.setKey(Long.hashCode(_t_.getSessionId()));
             _a_.setMethodFullName("Zeze.Game.Rank:removeRank");
-            _a_.setServiceNamePrefix(java.util.Objects.requireNonNull(_redirect_.providerApp.serverServiceNamePrefix));
+            _a_.setServiceNamePrefix(_redirect_.providerApp.serverServiceNamePrefix);
             var _b_ = Zeze.Serialize.ByteBuffer.Allocate();
             var _m_ = 0L;
             _b_.WriteULong(_m_);
@@ -77,7 +77,7 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank {
             _a_.setHashCode(hash);
             _a_.setKey(Long.hashCode(_t_.getSessionId()));
             _a_.setMethodFullName("Zeze.Game.Rank:updateRank");
-            _a_.setServiceNamePrefix(java.util.Objects.requireNonNull(_redirect_.providerApp.serverServiceNamePrefix));
+            _a_.setServiceNamePrefix(_redirect_.providerApp.serverServiceNamePrefix);
             var _b_ = Zeze.Serialize.ByteBuffer.Allocate();
             var _m_ = 0L;
             _b_.WriteULong(_m_);
@@ -119,9 +119,9 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank {
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
     public Redirect_Zeze_Game_Rank(Zeze.AppBase _app_) {
         super(_app_);
-        _redirect_ = java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(_app_.getZeze()).redirect);
+        _redirect_ = _app_.requireZeze().requireRedirect();
 
-        java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(_app_.getZeze()).redirect).handles.put("Zeze.Game.Rank:removeRank", new Zeze.Arch.RedirectHandle(
+        _redirect_.handles.put("Zeze.Game.Rank:removeRank", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.Serializable, (_hash_, _params_) -> {
                 Zeze.Builtin.Game.Rank.BConcurrentKey keyHint;
                 long roleId;
@@ -137,7 +137,7 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank {
                     roleId = 0;
                 return super.removeRank(_hash_, keyHint, roleId);
             }, null, 0));
-        java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(_app_.getZeze()).redirect).handles.put("Zeze.Game.Rank:updateRank", new Zeze.Arch.RedirectHandle(
+        _redirect_.handles.put("Zeze.Game.Rank:updateRank", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.Serializable, (_hash_, _params_) -> {
                 Zeze.Builtin.Game.Rank.BConcurrentKey keyHint;
                 long roleId;

@@ -44,8 +44,8 @@ public abstract class AbstractModule implements Zeze.IModule {
         // register protocol factory and handles
         // register table
         if (App.Zeze != null) {
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tGTable.getName())).getDatabaseName(), _tGTable);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tGTable2.getName())).getDatabaseName(), _tGTable2);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGTable.getName()).getDatabaseName(), _tGTable);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGTable2.getName()).getDatabaseName(), _tGTable2);
         }
         // register servlet
     }
@@ -54,8 +54,8 @@ public abstract class AbstractModule implements Zeze.IModule {
     public void UnRegister() {
         // unregister protocol factory and handles
         // unregister table
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tGTable.getName())).getDatabaseName(), _tGTable);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tGTable2.getName())).getDatabaseName(), _tGTable2);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tGTable.getName()).getDatabaseName(), _tGTable);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tGTable2.getName()).getDatabaseName(), _tGTable2);
         // unregister servlet
     }
 }

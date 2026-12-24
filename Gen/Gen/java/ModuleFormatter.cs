@@ -373,7 +373,7 @@ namespace Zeze.Gen.java
                         sw.WriteLine($"{indent}if ({zezeVar} != null) {{");
                         indent += "    ";
                     }
-                    sw.WriteLine($"{indent}{zezeVar}.addTable(java.util.Objects.requireNonNull({zezeVar}.getConfig().getTableConf(_{table.Name}.getName())).getDatabaseName(), _{table.Name});");
+                    sw.WriteLine($"{indent}{zezeVar}.addTable({zezeVar}.getConfig().getTableConf(_{table.Name}.getName()).getDatabaseName(), _{table.Name});");
                 }
             }
             if (!first)
@@ -410,7 +410,7 @@ namespace Zeze.Gen.java
             {
                 if (project.GenTables.Contains(table.Gen) && table.IsRocks == false)
                 {
-                    sw.WriteLine($"        {zezeVar}.removeTable(java.util.Objects.requireNonNull({zezeVar}.getConfig().getTableConf(_{table.Name}.getName())).getDatabaseName(), _{table.Name});");
+                    sw.WriteLine($"        {zezeVar}.removeTable({zezeVar}.getConfig().getTableConf(_{table.Name}.getName()).getDatabaseName(), _{table.Name});");
                 }
             }
         }

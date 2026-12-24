@@ -78,8 +78,8 @@ public abstract class AbstractModule implements Zeze.IModule {
         }
         // register table
         if (App.Zeze != null) {
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tequip.getName())).getDatabaseName(), _tequip);
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tRelationalTest.getName())).getDatabaseName(), _tRelationalTest);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tequip.getName()).getDatabaseName(), _tequip);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRelationalTest.getName()).getDatabaseName(), _tRelationalTest);
         }
         // register servlet
     }
@@ -91,8 +91,8 @@ public abstract class AbstractModule implements Zeze.IModule {
         App.Server.getFactorys().remove(30979741226L);
         App.Server.getFactorys().remove(32195435014L);
         // unregister table
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tequip.getName())).getDatabaseName(), _tequip);
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tRelationalTest.getName())).getDatabaseName(), _tRelationalTest);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tequip.getName()).getDatabaseName(), _tequip);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tRelationalTest.getName()).getDatabaseName(), _tRelationalTest);
         // unregister servlet
     }
 }

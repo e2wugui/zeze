@@ -156,6 +156,8 @@ public class TestRedirectNullability {
 		assertTrue(type.isAnnotationPresent(org.jspecify.annotations.NullMarked.class));
 		var method = type.getDeclaredMethod("redirectRemoveLocal", int.class, long.class, String.class);
 		assertTrue(method.getAnnotatedParameterTypes()[2].isAnnotationPresent(Nullable.class));
-		assertTrue(source.contains("setServiceNamePrefix(java.util.Objects.requireNonNull("));
+		assertTrue(source.contains("setServiceNamePrefix(_redirect_.providerApp.serverServiceNamePrefix)"));
+		assertTrue(source.contains("_redirect_ = _app_.requireZeze().requireRedirect()"));
+		assertFalse(source.contains("requireNonNull"));
 	}
 }

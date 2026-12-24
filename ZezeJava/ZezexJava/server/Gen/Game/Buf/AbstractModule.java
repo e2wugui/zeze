@@ -38,7 +38,7 @@ public abstract class AbstractModule implements Zeze.IModule {
         // register protocol factory and handles
         // register table
         if (App.Zeze != null) {
-            App.Zeze.addTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tbufs.getName())).getDatabaseName(), _tbufs);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tbufs.getName()).getDatabaseName(), _tbufs);
         }
         // register servlet
     }
@@ -47,7 +47,7 @@ public abstract class AbstractModule implements Zeze.IModule {
     public void UnRegister() {
         // unregister protocol factory and handles
         // unregister table
-        App.Zeze.removeTable(java.util.Objects.requireNonNull(App.Zeze.getConfig().getTableConf(_tbufs.getName())).getDatabaseName(), _tbufs);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tbufs.getName()).getDatabaseName(), _tbufs);
         // unregister servlet
     }
 }

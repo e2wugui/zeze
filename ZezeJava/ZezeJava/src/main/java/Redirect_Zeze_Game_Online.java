@@ -23,7 +23,7 @@ public class Redirect_Zeze_Game_Online extends Zeze.Game.Online {
         _a_.setHashCode(serverId);
         _a_.setKey(Long.hashCode(_t_.getSessionId()));
         _a_.setMethodFullName("Zeze.Game.Online:redirectRemoveLocal");
-        _a_.setServiceNamePrefix(java.util.Objects.requireNonNull(_redirect_.providerApp.serverServiceNamePrefix));
+        _a_.setServiceNamePrefix(_redirect_.providerApp.serverServiceNamePrefix);
         var _b_ = Zeze.Serialize.ByteBuffer.Allocate();
         var _m_ = 0L;
         if (instanceName == null)
@@ -41,9 +41,9 @@ public class Redirect_Zeze_Game_Online extends Zeze.Game.Online {
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
     public Redirect_Zeze_Game_Online(Zeze.AppBase _app_) {
         super(_app_);
-        _redirect_ = java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(_app_.getZeze()).redirect);
+        _redirect_ = _app_.requireZeze().requireRedirect();
 
-        java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(_app_.getZeze()).redirect).handles.put("Zeze.Game.Online:redirectRemoveLocal", new Zeze.Arch.RedirectHandle(
+        _redirect_.handles.put("Zeze.Game.Online:redirectRemoveLocal", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.None, (_hash_, _params_) -> {
                 long roleId;
                 String instanceName;
