@@ -103,7 +103,13 @@ public class OnlineSpec {
 		var o = resolveOnline(); // 此刻解析并固定（commit 回调里上下文已变，不能晚解析）
 		var typeId = p.getTypeId();
 		tryLog(typeId, p, o);
-		send0(typeId, new Binary(p.encode()), o);
+		var t = Transaction.getCurrent();
+		if (t != null && t.isRunning()) {
+			// 事务内保持提交前快照编码，避免后续修改或脱离事务上下文读取受管 Bean
+			send0(typeId, new Binary(p.encode()), o);
+			return;
+		}
+		target.send(o, p, quietWhenAbsent);
 	}
 
 	public void send(long typeId, Binary fullEncodedProtocol) {
@@ -127,9 +133,8 @@ public class OnlineSpec {
 		if (target.isEmpty())
 			return 0; // 空目标不编码
 		var o = resolveOnline();
-		var typeId = p.getTypeId();
-		tryLog(typeId, p, o);
-		return target.send(o, typeId, new Binary(p.encode()), quietWhenAbsent);
+		tryLog(p.getTypeId(), p, o);
+		return target.send(o, p, quietWhenAbsent);
 	}
 
 	/** 同 {@link #sendNow(Protocol)}，载荷为已编码协议（typeId + 全编码字节）。 */

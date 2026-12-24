@@ -550,6 +550,349 @@ public class TestByteBuffer {
 	}
 
 	@Test
+	public void testWriteWithSizeBoundaries() {
+		int[] lengths = {0, 1, 127, 128, 16383, 16384, 0x1f_ffff, 0x20_0000};
+		int[] estimates = {0, 128, 16384, 0x20_0000, 0x1000_0000};
+		for (int len : lengths) {
+			byte[] payload = new byte[len];
+			for (int i = 0; i < len; i++)
+				payload[i] = (byte)(i * 31 + 7);
+
+			var expected = ByteBuffer.Allocate(len + 16);
+			expected.WriteByte((byte)0x5a);
+			expected.WriteBytes(payload, 0, len);
+			expected.WriteByte((byte)0x3c);
+			byte[] expectedBytes = expected.Copy();
+
+			for (int est : estimates) {
+				// 大载荷只跑全档预估一次，足够覆盖 1..5 字节所有缩/平/扩组合
+				var bb = ByteBuffer.Allocate();
+				bb.WriteByte((byte)0x5a);
+				long token = est == 0 ? bb.BeginWriteWithSize() : bb.BeginWriteWithSize(est);
+				if (len > 0)
+					bb.Append(payload, 0, len);
+				int written = bb.EndWriteWithSize(token);
+				bb.WriteByte((byte)0x3c);
+
+				assertEquals(len, written, "len=" + len + ", est=" + est);
+				assertArrayEquals(expectedBytes, bb.Copy(), "len=" + len + ", est=" + est);
+
+				assertEquals((byte)0x5a, bb.ReadByte());
+				assertArrayEquals(payload, bb.ReadBytes());
+				assertEquals((byte)0x3c, bb.ReadByte());
+				assertTrue(bb.isEmpty());
+
+				var skipView = ByteBuffer.Wrap(expectedBytes);
+				assertEquals((byte)0x5a, skipView.ReadByte());
+				skipView.SkipBytes();
+				assertEquals((byte)0x3c, skipView.ReadByte());
+				assertTrue(skipView.isEmpty());
+			}
+		}
+
+		// 逐点校验 1..5 字节宽度边界（含 5 字节档 0x1000_0000 / 0x4000_0000 / Integer.MAX_VALUE）与 WriteUInt 字节完全一致
+		int[] uintSamples = {
+				0, 1, 0x7f, 0x80, 0x3fff, 0x4000,
+				0x1f_ffff, 0x20_0000, 0x0fff_ffff, 0x1000_0000, 0x4000_0000, Integer.MAX_VALUE
+		};
+		for (int v : uintSamples) {
+			var expected = ByteBuffer.Allocate(8);
+			expected.WriteUInt(v);
+			int w = ByteBuffer.WriteUIntSize(v);
+			byte[] buf = new byte[w + 2];
+			ByteBuffer.writeUIntAt(buf, 1, v, w);
+			assertArrayEquals(expected.Copy(), ByteBuffer.Copy(buf, 1, w), "v=" + v);
+			assertEquals(v, ByteBuffer.Wrap(buf, 1, w).ReadUInt(), "v=" + v);
+		}
+	}
+
+	@Test
+	public void testWriteWithSizeGrowAndCompact() {
+		byte[] payload255 = new byte[255];
+		for (int i = 0; i < payload255.length; i++)
+			payload255[i] = (byte)(i + 13);
+
+		// 1) ReadIndex == 0 且恰好填满 256B 容量边界：reserved=1, payload=255 -> diff=+1 触发合并扩容右移
+		var exactFull = ByteBuffer.Allocate(256);
+		long tok1 = exactFull.BeginWriteWithSize(0);
+		exactFull.Append(payload255, 0, payload255.length);
+		assertEquals(256, exactFull.WriteIndex);
+		assertEquals(256, exactFull.capacity());
+		assertEquals(255, exactFull.EndWriteWithSize(tok1));
+		assertEquals(0, exactFull.ReadIndex);
+		assertEquals(2 + 255, exactFull.WriteIndex);
+		assertArrayEquals(payload255, exactFull.ReadBytes());
+		assertTrue(exactFull.isEmpty());
+
+		// 2) ReadIndex > 0 且前置有未读数据、尾端填满容量边界：diff=+1 触发合并压缩扩容与右移
+		var compactGrow = ByteBuffer.Allocate(256);
+		compactGrow.Append(new byte[10], 0, 10);
+		compactGrow.ReadIndex = 6; // 前置保留 4 字节未读前缀 (saveSize = 4)
+		compactGrow.Bytes[6] = 0x11;
+		compactGrow.Bytes[7] = 0x22;
+		compactGrow.Bytes[8] = 0x33;
+		compactGrow.Bytes[9] = 0x44;
+		byte[] payload245 = new byte[245];
+		for (int i = 0; i < payload245.length; i++)
+			payload245[i] = (byte)(255 - i);
+		long tok2 = compactGrow.BeginWriteWithSize(0); // WriteIndex = 11
+		compactGrow.Append(payload245, 0, payload245.length); // WriteIndex = 256 == capacity
+		assertEquals(256, compactGrow.WriteIndex);
+		assertEquals(245, compactGrow.EndWriteWithSize(tok2));
+		assertEquals(0, compactGrow.ReadIndex);
+		assertEquals(4 + 2 + 245, compactGrow.WriteIndex);
+		assertEquals(0x11, compactGrow.ReadByte());
+		assertEquals(0x22, compactGrow.ReadByte());
+		assertEquals(0x33, compactGrow.ReadByte());
+		assertEquals(0x44, compactGrow.ReadByte());
+		assertArrayEquals(payload245, compactGrow.ReadBytes());
+		assertTrue(compactGrow.isEmpty());
+
+		// 3) ReadIndex > 0 且空间充裕：diff=+1 走原地右移分支，保留原 ReadIndex
+		var inPlace = ByteBuffer.Allocate(512);
+		inPlace.WriteInt4(0x12345678);
+		inPlace.ReadIndex = 2;
+		long tok3 = inPlace.BeginWriteWithSize(0);
+		inPlace.Append(payload255, 0, payload255.length);
+		assertEquals(255, inPlace.EndWriteWithSize(tok3));
+		assertEquals(2, inPlace.ReadIndex);
+		assertEquals(0x34, inPlace.ReadByte());
+		assertEquals(0x12, inPlace.ReadByte());
+		assertArrayEquals(payload255, inPlace.ReadBytes());
+		assertTrue(inPlace.isEmpty());
+
+		// 4) 编码中途触发 growCapacity + Compact（ReadIndex 从非 0 归 0），再分别走扩/平/缩回填
+		for (int est : new int[]{0, 200, 20000}) {
+			var midCompact = ByteBuffer.Allocate(32);
+			midCompact.Append(new byte[16], 0, 16);
+			midCompact.ReadIndex = 12; // saveSize = 4
+			midCompact.Bytes[12] = 0x7a;
+			midCompact.Bytes[13] = 0x7b;
+			midCompact.Bytes[14] = 0x7c;
+			midCompact.Bytes[15] = 0x7d;
+			long tok = midCompact.BeginWriteWithSize(est);
+			midCompact.Append(payload255, 0, payload255.length); // 必触发扩容并压缩 ReadIndex -> 0
+			assertEquals(0, midCompact.ReadIndex);
+			assertEquals(255, midCompact.EndWriteWithSize(tok));
+			assertEquals(0x7a, midCompact.ReadByte());
+			assertEquals(0x7b, midCompact.ReadByte());
+			assertEquals(0x7c, midCompact.ReadByte());
+			assertEquals(0x7d, midCompact.ReadByte());
+			assertArrayEquals(payload255, midCompact.ReadBytes());
+			assertTrue(midCompact.isEmpty());
+		}
+	}
+
+	@Test
+	public void testWriteWithSizeNested() {
+		byte[] bigPayload = new byte[300];
+		for (int i = 0; i < bigPayload.length; i++)
+			bigPayload[i] = (byte)(i ^ 0x55);
+		byte[] smallPayload = {1, 2, 3, 4, 5};
+
+		// 构造参照流（外层 -> 中层 -> 内层）
+		var refInner = ByteBuffer.Allocate();
+		refInner.WriteBytes(smallPayload);
+		var refMid = ByteBuffer.Allocate();
+		refMid.WriteInt(42);
+		refMid.WriteByteBuffer(refInner);
+		refMid.WriteBytes(bigPayload);
+		var refOuter = ByteBuffer.Allocate();
+		refOuter.WriteByte((byte)0x01);
+		refOuter.WriteByteBuffer(refMid);
+		refOuter.WriteByte((byte)0x02);
+		byte[] expected = refOuter.Copy();
+
+		// 覆盖外扩内缩、外缩内扩、外平内扩等组合，并带初始 ReadIndex > 0
+		int[][] estCombos = {
+				{0, 20000, 0},
+				{20000, 0, 20000},
+				{350, 0, 200},
+				{0, 0, 0},
+				{0x1000_0000, 0x20_0000, 16384},
+		};
+		for (int[] est : estCombos) {
+			var bb = ByteBuffer.Allocate(16);
+			bb.WriteInt4(0xdeadbeef);
+			bb.ReadIndex = 4; // 非零 ReadIndex，编码过程会触发多次扩容压缩
+			bb.WriteByte((byte)0x01);
+			long outerTok = bb.BeginWriteWithSize(est[0]);
+			bb.WriteInt(42);
+			long midTok = bb.BeginWriteWithSize(est[1]);
+			long innerTok = bb.BeginWriteWithSize(est[2]);
+			bb.Append(smallPayload, 0, smallPayload.length);
+			assertEquals(smallPayload.length, bb.EndWriteWithSize(innerTok));
+			int midLen = bb.EndWriteWithSize(midTok);
+			assertEquals(refInner.size(), midLen);
+			bb.WriteBytes(bigPayload);
+			int outerLen = bb.EndWriteWithSize(outerTok);
+			assertEquals(refMid.size(), outerLen);
+			bb.WriteByte((byte)0x02);
+
+			assertArrayEquals(expected, bb.Copy());
+
+			assertEquals((byte)0x01, bb.ReadByte());
+			var midView = bb.ReadByteBuffer();
+			assertEquals(42, midView.ReadInt());
+			var innerView = midView.ReadByteBuffer();
+			assertArrayEquals(smallPayload, innerView.ReadBytes());
+			assertTrue(innerView.isEmpty());
+			assertArrayEquals(bigPayload, midView.ReadBytes());
+			assertTrue(midView.isEmpty());
+			assertEquals((byte)0x02, bb.ReadByte());
+			assertTrue(bb.isEmpty());
+		}
+	}
+
+	@Test
+	public void testWriteEncodableAndExceptionRollback() {
+		// 1) 与 WriteByteBuffer(ByteBuffer.encode(bean)) 逐字节一致
+		var simple = new BSimple(7, 123456789L, "hello-zeze-".repeat(20));
+		var ref = ByteBuffer.Allocate();
+		ref.WriteByte((byte)9);
+		ref.WriteByteBuffer(ByteBuffer.encode(simple));
+		ref.WriteByte((byte)10);
+
+		var actual = ByteBuffer.Allocate();
+		actual.WriteByte((byte)9);
+		int encodedLen = actual.WriteEncodable(simple);
+		actual.WriteByte((byte)10);
+
+		assertArrayEquals(ref.Copy(), actual.Copy());
+		assertEquals((byte)9, actual.ReadByte());
+		var slice = actual.ReadByteBuffer();
+		assertEquals(encodedLen, slice.size());
+		var decoded = new BSimple();
+		decoded.decode(slice);
+		assertEquals(simple, decoded);
+		assertEquals((byte)10, actual.ReadByte());
+		assertTrue(actual.isEmpty());
+
+		// 2) preAllocSize 反馈闭环 + 负数 preAllocSize 保护
+		int[] feedback = {-1};
+		int[] preAlloc = {-100}; // 非法负预估应被安全夹紧到 0（预留 1 字节）
+		Encodable custom = new Encodable() {
+			@Override
+			public void encode(ByteBuffer bb) {
+				bb.Append(new byte[300], 0, 300);
+			}
+
+			@Override
+			public int preAllocSize() {
+				return preAlloc[0];
+			}
+
+			@Override
+			public void preAllocSize(int size) {
+				feedback[0] = size;
+				preAlloc[0] = size;
+			}
+		};
+		var bb = ByteBuffer.Allocate();
+		assertEquals(300, bb.WriteEncodable(custom));
+		assertEquals(300, feedback[0]);
+		assertEquals(300, bb.ReadBytes().length);
+		assertTrue(bb.isEmpty());
+		// 第二次编码使用更新后的 preAllocSize=300（直接预留 2 字节）
+		bb.Reset();
+		assertEquals(300, bb.WriteEncodable(custom));
+		assertEquals(300, bb.ReadBytes().length);
+
+		// 3) 编码中途触发扩容压缩后抛异常：自动回滚且不污染 preAllocSize
+		int[] failFeedbackCalls = {0};
+		Encodable failing = new Encodable() {
+			@Override
+			public void encode(ByteBuffer o) {
+				o.Append(new byte[200], 0, 200); // 触发扩容并压缩 ReadIndex -> 0
+				throw new IllegalStateException("encode boom");
+			}
+
+			@Override
+			public int preAllocSize() {
+				return 16;
+			}
+
+			@Override
+			public void preAllocSize(int size) {
+				failFeedbackCalls[0]++;
+			}
+		};
+		var guarded = ByteBuffer.Allocate(32);
+		guarded.Append(new byte[]{1, 2, 3, 4, 5, 6}, 0, 6);
+		guarded.ReadIndex = 2; // 逻辑内容为 {3, 4, 5, 6}
+		byte[] beforeFail = guarded.Copy();
+		var ex = assertThrows(IllegalStateException.class, () -> guarded.WriteEncodable(failing));
+		assertEquals("encode boom", ex.getMessage());
+		assertArrayEquals(beforeFail, guarded.Copy());
+		assertEquals(0, failFeedbackCalls[0]);
+
+		// 4) 恶意编码器在抛异常前 Reset 缓冲：不得被回滚逻辑抛出二次异常掩盖原始异常
+		Encodable resetting = o -> {
+			o.Reset();
+			throw new IllegalArgumentException("root cause");
+		};
+		var resetBuf = ByteBuffer.Allocate();
+		resetBuf.WriteInt4(0x11223344);
+		var rootEx = assertThrows(IllegalArgumentException.class, () -> resetBuf.WriteEncodable(resetting));
+		assertEquals("root cause", rootEx.getMessage());
+	}
+
+	@Test
+	public void testWriteWithSizeBoundsAndCancel() {
+		var bb = ByteBuffer.Allocate(32);
+		bb.WriteInt4(0x11223344);
+		bb.ReadIndex = 2;
+		byte[] baseline = bb.Copy();
+
+		// 负预估直接拒绝对外无副作用
+		assertThrows(IllegalArgumentException.class, () -> bb.BeginWriteWithSize(-1));
+		assertThrows(IllegalArgumentException.class, () -> bb.BeginWriteWithSize(Integer.MIN_VALUE));
+		assertArrayEquals(baseline, bb.Copy());
+
+		// 非法索引状态拒绝 Begin
+		var bad = ByteBuffer.Allocate(16);
+		bad.ReadIndex = 4;
+		bad.WriteIndex = 2;
+		assertThrows(IllegalStateException.class, bad::BeginWriteWithSize);
+
+		// EndWriteWithSize 拒绝非法 reserved (0 / 6)、负 saveSize、越界 saveSize 且不破坏数据
+		long tok = bb.BeginWriteWithSize(200); // reserved = 2
+		bb.WriteByte((byte)7);
+		byte[] midState = bb.Copy();
+		assertThrows(IllegalStateException.class, () -> bb.EndWriteWithSize(0L)); // reserved = 0
+		assertThrows(IllegalStateException.class, () -> bb.EndWriteWithSize((6L << 32) | 2L)); // reserved = 6
+		assertThrows(IllegalStateException.class, () -> bb.EndWriteWithSize((2L << 32) | (-1 & 0xffff_ffffL)));
+		assertThrows(IllegalStateException.class, () -> bb.EndWriteWithSize((2L << 32) | (bb.size() - 1)));
+		assertArrayEquals(midState, bb.Copy());
+
+		// CancelWriteWithSize 校验非法令牌
+		assertThrows(IllegalStateException.class, () -> bb.CancelWriteWithSize(0L));
+		assertThrows(IllegalStateException.class, () -> bb.CancelWriteWithSize((6L << 32) | 2L));
+		assertThrows(IllegalStateException.class, () -> bb.CancelWriteWithSize((2L << 32) | (-1 & 0xffff_ffffL)));
+		assertThrows(IllegalStateException.class, () -> bb.CancelWriteWithSize((2L << 32) | (bb.size() + 1)));
+		assertArrayEquals(midState, bb.Copy());
+
+		// TryCancelWriteWithSize 非法令牌静默返回 false 且不破坏缓冲
+		assertFalse(bb.TryCancelWriteWithSize(0L));
+		assertFalse(bb.TryCancelWriteWithSize((6L << 32) | 2L));
+		assertFalse(bb.TryCancelWriteWithSize((2L << 32) | (-1 & 0xffff_ffffL)));
+		assertFalse(bb.TryCancelWriteWithSize((2L << 32) | (bb.size() + 1)));
+		assertArrayEquals(midState, bb.Copy());
+
+		// 中途扩容压缩后再 CancelWriteWithSize，仍能精确恢复到 baseline
+		bb.Append(new byte[128], 0, 128);
+		assertEquals(0, bb.ReadIndex);
+		bb.CancelWriteWithSize(tok);
+		assertArrayEquals(baseline, bb.Copy());
+
+		// TryCancelWriteWithSize 正常返回 true 并恢复到 baseline
+		long tok2 = bb.BeginWriteWithSize(0);
+		bb.Append(new byte[64], 0, 64);
+		assertTrue(bb.TryCancelWriteWithSize(tok2));
+		assertArrayEquals(baseline, bb.Copy());
+	}
+
+	@Test
 	public void testWriteStringLoneSurrogate() {
 		// FND-Z1-5：未配对代理（lone surrogate）无法编码为合法UTF-8。
 		// 修复前WriteString把它按普通BMP字符写出CESU-8式的0xED 0xA0-0xBF ..字节（非法UTF-8，

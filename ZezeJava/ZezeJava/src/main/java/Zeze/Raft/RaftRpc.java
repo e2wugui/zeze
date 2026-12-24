@@ -101,6 +101,21 @@ public abstract class RaftRpc<TArgument extends Serializable, TResult extends Se
 	public ByteBuffer encodeRequest() {
 		long reqCode = getRequestResultCode();
 		var bb = ByteBuffer.Allocate(ByteBuffer.clampPreAllocSize(HEADER_SIZE + (long)raftHeaderSize(reqCode) + Argument.preAllocSize()));
+		encodeRequestWithHead(bb, reqCode);
+		return bb;
+	}
+
+	/** 只读请求方向原地编码（含协议头），供外层缓冲直接嵌套写入以省去临时缓冲与整包拷贝。 */
+	public void encodeRequestWithHead(ByteBuffer bb) {
+		encodeRequestWithHead(bb, getRequestResultCode());
+	}
+
+	/** 估算请求方向完整协议（含协议头）的预分配字节数。 */
+	public int requestPreAllocSize() {
+		return ByteBuffer.clampPreAllocSize(HEADER_SIZE + (long)raftHeaderSize(getRequestResultCode()) + Argument.preAllocSize());
+	}
+
+	private void encodeRequestWithHead(ByteBuffer bb, long reqCode) {
 		bb.WriteInt4s(getModuleId(), getProtocolId());
 		int saveSize = bb.BeginWriteWithSize4();
 		if (reqCode == 0)
@@ -112,11 +127,10 @@ public abstract class RaftRpc<TArgument extends Serializable, TResult extends Se
 		bb.WriteLong(getSessionId());
 		unique.encode(bb);
 		bb.WriteLong(createTime);
-		int argStart = bb.WriteIndex;
+		int argStart = bb.size();
 		Argument.encode(bb);
-		Argument.preAllocSize(bb.WriteIndex - argStart);
+		Argument.preAllocSize(bb.size() - argStart);
 		bb.EndWriteWithSize4(saveSize);
-		return bb;
 	}
 
 	@Override

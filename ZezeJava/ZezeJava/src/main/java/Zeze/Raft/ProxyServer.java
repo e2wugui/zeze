@@ -130,37 +130,41 @@ public class ProxyServer extends Service {
 		if (null != proxyServer) {
 			var proxyArgument = new ProxyArgument(raftName, rpc);
 			var proxyRpc = new ProxyRequest(proxyArgument);
-			return proxyRpc.Send(sender, (proxyRpcThis) -> {
-				if (proxyRpc.getResultCode() == 0) {
-					var outFh = new OutObject<ProtocolFactoryHandle<?>>();
-					var resultRpc = (Rpc<?, ?>)Protocol.decode(
-							localService::findProtocolFactoryHandle,
-							ByteBuffer.Wrap(proxyRpc.Result.getData()),
-							outFh);
-					if (null != resultRpc) {
-						if (null != rpc.getResponseHandle()) {
-							@SuppressWarnings("rawtypes")
-							var originHandle = (ProtocolHandle)rpc.getResponseHandle();
-							localService.dispatchRpcResponse(resultRpc, originHandle, Objects.requireNonNull(outFh.value));
-						} else if (rpc.getFuture() != null) {
-							// 无 responseHandle 时按 future 路径回填 ResultCode 与 Result。
-							rpc.setResultCode(resultRpc.getResultCode());
-							//noinspection rawtypes,UnnecessaryLocalVariable
-							Rpc rawRpc = rpc, rawResultRpc = resultRpc;
-							rawRpc.Result = rawResultRpc.Result;
-							rpc.getFuture().setRawResult(rpc);
+			try {
+				return proxyRpc.Send(sender, (proxyRpcThis) -> {
+					if (proxyRpc.getResultCode() == 0) {
+						var outFh = new OutObject<ProtocolFactoryHandle<?>>();
+						var resultRpc = (Rpc<?, ?>)Protocol.decode(
+								localService::findProtocolFactoryHandle,
+								ByteBuffer.Wrap(proxyRpc.Result.getData()),
+								outFh);
+						if (null != resultRpc) {
+							if (null != rpc.getResponseHandle()) {
+								@SuppressWarnings("rawtypes")
+								var originHandle = (ProtocolHandle)rpc.getResponseHandle();
+								localService.dispatchRpcResponse(resultRpc, originHandle, Objects.requireNonNull(outFh.value));
+							} else if (rpc.getFuture() != null) {
+								// 无 responseHandle 时按 future 路径回填 ResultCode 与 Result。
+								rpc.setResultCode(resultRpc.getResultCode());
+								//noinspection rawtypes,UnnecessaryLocalVariable
+								Rpc rawRpc = rpc, rawResultRpc = resultRpc;
+								rawRpc.Result = rawResultRpc.Result;
+								rpc.getFuture().setRawResult(rpc);
+							}
+							// 既无 responseHandle 也无 future 时调用方忽略应答（如 trySendLeaderIs）。
+						} else {
+							logger.error("Server ProxyRequest({}) resultRpc decode not found.", proxyArgument.getRaftName());
 						}
-						// 既无 responseHandle 也无 future 时调用方忽略应答（如 trySendLeaderIs）。
+						// todo error handle
 					} else {
-						logger.error("Server ProxyRequest({}) resultRpc decode not found.", proxyArgument.getRaftName());
+						// todo error handle
+						logger.error("Server ProxyRequest error={}", IModule.getErrorCode(proxyRpc.getResultCode()));
 					}
-					// todo error handle
-				} else {
-					// todo error handle
-					logger.error("Server ProxyRequest error={}", IModule.getErrorCode(proxyRpc.getResultCode()));
-				}
-				return 0;
-			}, proxyServer.rpcTimeout);
+					return 0;
+				}, proxyServer.rpcTimeout);
+			} finally {
+				proxyArgument.clearDirectRpc();
+			}
 		}
 
 		// 未启用代理时直接发送（忽略应答）。

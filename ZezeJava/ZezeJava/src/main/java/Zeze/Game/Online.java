@@ -904,7 +904,14 @@ public class Online extends AbstractOnline {
 		rpc.setIsTimeout(false);
 		rpc.setRequest(true);
 		rpc.schedule(service, sessionId, timeoutMs);
-		var sent = sendDirect(roleId, rpc.getTypeId(), new Binary(rpc.encode()), quietWhenAbsent);
+		boolean sent;
+		try {
+			sent = sendDirect(roleId, rpc, quietWhenAbsent);
+		} catch (Throwable t) {
+			if (service.removeRpcContext(sessionId, rpc) && rpc.getFuture() != null)
+				rpc.getFuture().setException(t);
+			throw t;
+		}
 		if (!sent) {
 			if (!service.removeRpcContext(sessionId, rpc))
 				return true; // 已被并发应答或断连路径消费
@@ -1082,7 +1089,7 @@ public class Online extends AbstractOnline {
 	 * 直接通过Link链接发送Send协议。
 	 */
 	public boolean send(AsyncSocket link, Map<Long, Long> contexts, Send send) {
-		return 0 == send.sendCallbackBrokenTimeout(Objects.requireNonNull(link.getConnector()),
+		return 0 == ProviderService.sendCallbackBrokenTimeout(Objects.requireNonNull(link.getConnector()), send,
 			rpc -> triggerLinkBroken(
 				ProviderService.getLinkName(link),
 				send.isTimeout() ? send.Argument.getLinkSids() : send.Result.getErrorLinkSids(),
@@ -1109,11 +1116,12 @@ public class Online extends AbstractOnline {
 		}
 		if (AsyncSocket.ENABLE_PROTOCOL_LOG && AsyncSocket.canLogProtocol(p.getTypeId()))
 			AsyncSocket.log("Send", roleId != null ? roleId : 0, p);
-		var pdata = new Binary(p.encode());
-		ZezeCounter.instance.addSendSize(p.getTypeId(), pdata.size()); // 内层协议在包装点归因
-		var send = new Send(new BSend(p.getTypeId(), pdata));
+		var send = new Send(new BSend(p));
 		send.Argument.getLinkSids().add(linkSid);
-		return send(link, roleId != null ? Map.of(linkSid, roleId) : Map.of(), send);
+		var sent = send(link, roleId != null ? Map.of(linkSid, roleId) : Map.of(), send);
+		if (sent)
+			ProviderService.recordSendSize(send.Argument);
+		return sent;
 	}
 
 	public static final class LinkRoles {
@@ -1127,6 +1135,12 @@ public class Online extends AbstractOnline {
 			this.linkName = linkName;
 			this.linkSocket = linkSocket;
 			send = new Send(new BSend(typeId, fullEncodedProtocol));
+		}
+
+		LinkRoles(String linkName, @Nullable AsyncSocket linkSocket) {
+			this.linkName = linkName;
+			this.linkSocket = linkSocket;
+			send = new Send(new BSend());
 		}
 	}
 
@@ -1163,9 +1177,68 @@ public class Online extends AbstractOnline {
 		return Protocol.makeTypeId(moduleId, protocolId);
 	}
 
+	private static long logTypeId(long typeId, @Nullable Binary fullEncodedProtocol) {
+		return fullEncodedProtocol != null && fullEncodedProtocol.size() >= 8 ? getTypeId(fullEncodedProtocol) : typeId;
+	}
+
+	private int flushGroups(HashMap<String, LinkRoles> groups, @Nullable Protocol<?> protocol) {
+		Binary sharedBinary = null;
+		if (protocol != null && groups.size() > 1) {
+			int liveLinks = 0;
+			for (var group : groups.values()) {
+				if (group.linkSocket != null && ++liveLinks > 1) {
+					sharedBinary = new Binary(protocol.encode());
+					break;
+				}
+			}
+		}
+
+		int sendCount = 0;
+		for (var group : groups.values()) {
+			if (group.linkSocket == null) {
+				processErrorSids(group.send.Argument.getLinkSids(), group);
+				continue; // link miss process done
+			}
+			if (protocol != null) {
+				if (sharedBinary != null) {
+					group.send.Argument.setProtocolType(protocol.getTypeId());
+					group.send.Argument.setProtocolWholeData(sharedBinary);
+				} else {
+					group.send.Argument.setDirectProtocol(protocol);
+				}
+			}
+
+			group.roleIds.foreach(this::setLocalActiveTimeIfPresent);
+			if (0 == ProviderService.sendCallbackBrokenTimeout(
+				Objects.requireNonNull(group.linkSocket.getConnector()),
+				group.send,
+				rpc -> {
+				var send = group.send;
+				var errorSids = send.isTimeout() ? send.Argument.getLinkSids() : send.Result.getErrorLinkSids();
+				processErrorSids(errorSids, group);
+				return Procedure.Success;
+			})) {
+				sendCount++;
+				ProviderService.recordSendSize(group.send.Argument);
+			}
+		}
+		return sendCount;
+	}
+
 	// 可在事务外执行
 	public int sendDirect(Iterable<Long> roleIds, long typeId, Binary fullEncodedProtocol,
 						  boolean quietWhenAbsent) {
+		return sendDirect0(roleIds, typeId, fullEncodedProtocol, null, quietWhenAbsent);
+	}
+
+	// 可在事务外执行：按实际活跃 Link 数动态分流（0 跳过编码、1 原地嵌套编码、>=2 预编码复用）
+	public int sendDirect(Iterable<Long> roleIds, Protocol<?> p, boolean quietWhenAbsent) {
+		return sendDirect0(roleIds, p.getTypeId(), null, p, quietWhenAbsent);
+	}
+
+	private int sendDirect0(Iterable<Long> roleIds, long typeId,
+							@Nullable Binary fullEncodedProtocol, @Nullable Protocol<?> protocol,
+							boolean quietWhenAbsent) {
 		var roleIdSet = new LongHashSet();
 		for (var roleId : roleIds)
 			roleIdSet.add(roleId); // 去重
@@ -1179,7 +1252,7 @@ public class Online extends AbstractOnline {
 			if (onlineShared == null) {
 				if (!quietWhenAbsent) {
 					logger.info("sendDirects({}): not found roleId={} in _tonline",
-							getTypeId(fullEncodedProtocol), roleId);
+							logTypeId(typeId, fullEncodedProtocol), roleId);
 				}
 				continue;
 			}
@@ -1188,7 +1261,7 @@ public class Online extends AbstractOnline {
 			if (state != eLogined) {
 				if (!quietWhenAbsent) {
 					logger.debug("sendDirects({}): state={} != eLogined for roleId={}",
-							getTypeId(fullEncodedProtocol), state, roleId);
+							logTypeId(typeId, fullEncodedProtocol), state, roleId);
 				}
 				continue;
 			}
@@ -1197,40 +1270,35 @@ public class Online extends AbstractOnline {
 			var group = groups.get(linkName);
 			if (group == null) {
 				var linkSocket = getLinkSocket(links, linkName, roleId); // maybe null
-				groups.put(linkName, group = new LinkRoles(linkName, linkSocket, typeId, fullEncodedProtocol));
+				group = fullEncodedProtocol != null
+						? new LinkRoles(linkName, linkSocket, typeId, fullEncodedProtocol)
+						: new LinkRoles(linkName, linkSocket);
+				groups.put(linkName, group);
 			}
 			group.send.Argument.getLinkSids().add(link.getLinkSid());
 			group.roleIds.add(roleId);
 		}
-
-		int sendCount = 0;
-		for (var group : groups.values()) {
-			if (group.linkSocket == null) {
-				processErrorSids(group.send.Argument.getLinkSids(), group);
-				continue; // link miss process done
-			}
-
-			group.roleIds.foreach(this::setLocalActiveTimeIfPresent);
-			if (0 == group.send.sendCallbackBrokenTimeout(
-				Objects.requireNonNull(group.linkSocket.getConnector()),
-				rpc -> {
-				var send = group.send;
-				var errorSids = send.isTimeout() ? send.Argument.getLinkSids() : send.Result.getErrorLinkSids();
-				processErrorSids(errorSids, group);
-				return Procedure.Success;
-			}))
-				sendCount++;
-		}
-		return sendCount;
+		return flushGroups(groups, protocol);
 	}
 
 	// 可在事务外执行
 	public boolean sendDirect(long roleId, long typeId, Binary fullEncodedProtocol, boolean quietWhenAbsent) {
+		return sendDirect0(roleId, typeId, fullEncodedProtocol, null, quietWhenAbsent);
+	}
+
+	// 可在事务外执行：单角色单 Link 直接嵌套编码
+	public boolean sendDirect(long roleId, Protocol<?> p, boolean quietWhenAbsent) {
+		return sendDirect0(roleId, p.getTypeId(), null, p, quietWhenAbsent);
+	}
+
+	private boolean sendDirect0(long roleId, long typeId,
+								@Nullable Binary fullEncodedProtocol, @Nullable Protocol<?> protocol,
+								boolean quietWhenAbsent) {
 		var onlineShared = _tOnlineShared.selectDirty(roleId);
 		if (onlineShared == null) {
 			if (!quietWhenAbsent) {
 				logger.info("sendDirect({}): not found roleId={} in _tonline",
-						getTypeId(fullEncodedProtocol), roleId);
+						logTypeId(typeId, fullEncodedProtocol), roleId);
 			}
 			return false;
 		}
@@ -1239,7 +1307,7 @@ public class Online extends AbstractOnline {
 		if (state != eLogined) {
 			if (!quietWhenAbsent) {
 				logger.debug("sendDirect({}): state={} != eLogined for roleId={}",
-						getTypeId(fullEncodedProtocol), state, roleId);
+						logTypeId(typeId, fullEncodedProtocol), state, roleId);
 			}
 			return false;
 		}
@@ -1247,7 +1315,7 @@ public class Online extends AbstractOnline {
 		var connector = providerApp.providerService.getLinks().get(linkName);
 		if (connector == null) {
 			logger.warn("sendDirect({}): not found connector for linkName={} roleId={}",
-					getTypeId(fullEncodedProtocol), linkName, roleId);
+					logTypeId(typeId, fullEncodedProtocol), linkName, roleId);
 			// link miss
 			TaskSpec.ofProcedure(providerApp.zeze.newProcedure(() -> {
 				var rc = onSendError("", roleId, linkName, link.getLinkSid());
@@ -1260,7 +1328,7 @@ public class Online extends AbstractOnline {
 		}
 		if (!connector.isHandshakeDone()) {
 			logger.warn("sendDirect({}): not isHandshakeDone for linkName={} roleId={}",
-					getTypeId(fullEncodedProtocol), linkName, roleId);
+					logTypeId(typeId, fullEncodedProtocol), linkName, roleId);
 			// link miss
 			TaskSpec.ofProcedure(providerApp.zeze.newProcedure(() -> {
 				var rc = onSendError("", roleId, linkName, link.getLinkSid());
@@ -1275,7 +1343,7 @@ public class Online extends AbstractOnline {
 		var linkSocket = connector.getSocket();
 		if (linkSocket == null) {
 			logger.warn("sendDirect({}): closed connector for linkName={} roleId={}",
-					getTypeId(fullEncodedProtocol), linkName, roleId);
+					logTypeId(typeId, fullEncodedProtocol), linkName, roleId);
 			// link miss
 			TaskSpec.ofProcedure(providerApp.zeze.newProcedure(() -> {
 				var rc = onSendError("", roleId, linkName, link.getLinkSid());
@@ -1286,11 +1354,14 @@ public class Online extends AbstractOnline {
 			}, "Online.triggerLinkBroken0_c")).run();
 			return false;
 		}
-		var send = new Send(new BSend(typeId, fullEncodedProtocol));
+		var send = protocol != null
+				? new Send(new BSend(protocol))
+				: new Send(new BSend(typeId, Objects.requireNonNull(fullEncodedProtocol)));
 		send.Argument.getLinkSids().add(link.getLinkSid());
 		setLocalActiveTimeIfPresent(roleId);
-		return 0 == send.sendCallbackBrokenTimeout(
+		boolean sent = 0 == ProviderService.sendCallbackBrokenTimeout(
 			connector,
+			send,
 			rpc -> {
 			if (send.isTimeout() || !send.Result.getErrorLinkSids().isEmpty()) {
 				var linkSid = send.Argument.getLinkSids().get(0);
@@ -1303,6 +1374,9 @@ public class Online extends AbstractOnline {
 			}
 			return Procedure.Success;
 		});
+		if (sent)
+			ProviderService.recordSendSize(send.Argument);
+		return sent;
 	}
 
 	public void addReliableNotifyMark(long roleId, String listenerName) {
@@ -1403,7 +1477,7 @@ public class Online extends AbstractOnline {
 			Transaction.whileCommit(() -> {
 				if (AsyncSocket.ENABLE_PROTOCOL_LOG && AsyncSocket.canLogProtocol(typeId))
 					AsyncSocket.log("Send", roleId + ":" + listenerName, notify);
-				sendDirect(roleId, notify.getTypeId(), new Binary(notify.encode()), quietWhenAbsent);
+				sendDirect(roleId, notify, quietWhenAbsent);
 			});
 			return Procedure.Success;
 		}, "Online.sendReliableNotify." + listenerName)).executeOneByOne(listenerName);
@@ -1723,7 +1797,7 @@ public class Online extends AbstractOnline {
 					if (rc != 0)
 						logger.error("verifyLocal batch failed: onlineSet={}, rc={}, roleIds={}",
 								getOnlineSetName(), rc, roleIds);
-					sendDirect(roleIds, CheckLinkSession.TypeId_, new Binary(new CheckLinkSession().encode()), true);
+					sendDirect(roleIds, new CheckLinkSession(), true);
 				} catch (Exception e) {
 					logger.error("", e);
 				}

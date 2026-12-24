@@ -1,5 +1,6 @@
 /.zeze-test-runtime/
 .gradle/
+.openidea/
 127.0.0.1_*/
 binlog/
 build/

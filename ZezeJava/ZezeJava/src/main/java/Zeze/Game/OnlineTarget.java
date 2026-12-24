@@ -4,14 +4,22 @@ import java.util.Collection;
 import java.util.Set;
 
 import Zeze.Net.Binary;
+import Zeze.Net.Protocol;
 
 /**
- * 在线发送目标：负责将已编码协议立即投递到指定目标（事务时机由 {@link OnlineSpec} 控制）。
+ * 在线发送目标：负责将协议立即投递到指定目标（事务时机由 {@link OnlineSpec} 控制）。
  */
 sealed interface OnlineTarget {
 
-	/** 立即投递协议到本目标，返回发送数（空目标返回 0，AllRoles 恒返回 -1）。 */
+	/** 立即投递已编码协议到本目标，返回发送数（空目标返回 0，AllRoles 恒返回 -1）。 */
 	int send(Online online, long typeId, Binary data, boolean quietWhenAbsent);
+
+	/**
+	 * 立即投递未编码协议到本目标：单 Link 目标原地嵌套编码，跨多 Link 或持久化目标退回一次预编码复用。
+	 */
+	default int send(Online online, Protocol<?> p, boolean quietWhenAbsent) {
+		return send(online, p.getTypeId(), new Binary(p.encode()), quietWhenAbsent);
+	}
 
 	/** 返回用于日志输出的投递目标描述。 */
 	String describe(Online online);
@@ -31,11 +39,25 @@ sealed interface OnlineTarget {
 		return online.sendDirect(roleIds, typeId, data, quietWhenAbsent);
 	}
 
+	static int dispatch(Online online, Collection<Long> roleIds, Protocol<?> p, boolean quietWhenAbsent) {
+		var size = roleIds.size();
+		if (size == 0)
+			return 0;
+		if (size == 1)
+			return online.sendDirect(roleIds.iterator().next(), p, quietWhenAbsent) ? 1 : 0;
+		return online.sendDirect(roleIds, p, quietWhenAbsent);
+	}
+
 	/** 单个角色。 */
 	record Role(long roleId) implements OnlineTarget {
 		@Override
 		public int send(Online online, long typeId, Binary data, boolean quietWhenAbsent) {
 			return online.sendDirect(roleId, typeId, data, quietWhenAbsent) ? 1 : 0;
+		}
+
+		@Override
+		public int send(Online online, Protocol<?> p, boolean quietWhenAbsent) {
+			return online.sendDirect(roleId, p, quietWhenAbsent) ? 1 : 0;
 		}
 
 		@Override
@@ -53,6 +75,11 @@ sealed interface OnlineTarget {
 		@Override
 		public int send(Online online, long typeId, Binary data, boolean quietWhenAbsent) {
 			return dispatch(online, roleIds, typeId, data, quietWhenAbsent);
+		}
+
+		@Override
+		public int send(Online online, Protocol<?> p, boolean quietWhenAbsent) {
+			return dispatch(online, roleIds, p, quietWhenAbsent);
 		}
 
 		@Override

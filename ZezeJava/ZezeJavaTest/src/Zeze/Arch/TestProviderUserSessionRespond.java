@@ -7,6 +7,7 @@ import Zeze.Builtin.Online.Login;
 import Zeze.Builtin.Online.SReliableNotify;
 import Zeze.Builtin.Provider.Dispatch;
 import Zeze.Net.Binary;
+import Zeze.Net.Protocol;
 import Zeze.Net.Rpc;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
@@ -37,6 +38,12 @@ public class TestProviderUserSessionRespond {
 
 		ProbeSession(Dispatch dispatch) {
 			super(dispatch);
+		}
+
+		@Override
+		protected boolean sendAccounted(Protocol<?> p) {
+			accounted++;
+			return true;
 		}
 
 		@Override

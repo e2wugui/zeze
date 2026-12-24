@@ -5,15 +5,23 @@ import java.util.Set;
 
 import Zeze.Builtin.ProviderDirect.BLoginKey;
 import Zeze.Net.Binary;
+import Zeze.Net.Protocol;
 
 /**
  * 在线发送目的地（包私有实现细节，OnlineSpec 的唯一变化点）。
- * 每种目的地只负责一件事：把编码好的协议投递到自己（立即语义；事务时机由 OnlineSpec 决定）。
+ * 每种目的地只负责一件事：把协议投递到自己（立即语义；事务时机由 OnlineSpec 决定）。
  */
 sealed interface OnlineTarget {
 
 	/** 把编码好的协议投递到本目标，立即执行。返回发送数（OnlineSpec.sendNow 透传给调用方；空目标 0）。 */
 	int send(Online online, long typeId, Binary data, boolean quietWhenAbsent);
+
+	/**
+	 * 立即投递未编码协议到本目标：单 Link 目标原地嵌套编码，跨多 Link 或持久化目标退回一次预编码复用。
+	 */
+	default int send(Online online, Protocol<?> p, boolean quietWhenAbsent) {
+		return send(online, p.getTypeId(), new Binary(p.encode()), quietWhenAbsent);
+	}
 
 	/** 协议日志标识。Arch 无 OnlineSet 概念，不需要 online 参数。 */
 	String describe();
@@ -40,6 +48,17 @@ sealed interface OnlineTarget {
 		return online.sendDirect(logins, typeId, data, quietWhenAbsent);
 	}
 
+	static int dispatchLogins(Online online, Set<BLoginKey> logins, Protocol<?> p, boolean quietWhenAbsent) {
+		var size = logins.size();
+		if (size == 0)
+			return 0;
+		if (size == 1) {
+			var login = logins.iterator().next();
+			return online.sendDirect(login.getAccount(), login.getClientId(), p, quietWhenAbsent) ? 1 : 0;
+		}
+		return online.sendDirect(logins, p, quietWhenAbsent);
+	}
+
 	/**
 	 * 0/1/N 分派：账号维度，全包唯一一份。
 	 * 前置条件同 dispatchLogins（Accounts 规范构造器保证不可变快照）。
@@ -54,11 +73,25 @@ sealed interface OnlineTarget {
 		return online.sendAccountsDirect(accounts, typeId, data, quietWhenAbsent);
 	}
 
+	static int dispatchAccounts(Online online, Collection<String> accounts, Protocol<?> p, boolean quietWhenAbsent) {
+		var size = accounts.size();
+		if (size == 0)
+			return 0;
+		if (size == 1)
+			return online.sendAccountDirect(accounts.iterator().next(), p, quietWhenAbsent);
+		return online.sendAccountsDirect(accounts, p, quietWhenAbsent);
+	}
+
 	/** 单个登录端点。 */
 	record Login(String account, String clientId) implements OnlineTarget {
 		@Override
 		public int send(Online online, long typeId, Binary data, boolean quietWhenAbsent) {
 			return online.sendDirect(account, clientId, typeId, data, quietWhenAbsent) ? 1 : 0;
+		}
+
+		@Override
+		public int send(Online online, Protocol<?> p, boolean quietWhenAbsent) {
+			return online.sendDirect(account, clientId, p, quietWhenAbsent) ? 1 : 0;
 		}
 
 		@Override
@@ -81,6 +114,11 @@ sealed interface OnlineTarget {
 		@Override
 		public int send(Online online, long typeId, Binary data, boolean quietWhenAbsent) {
 			return dispatchLogins(online, logins, typeId, data, quietWhenAbsent);
+		}
+
+		@Override
+		public int send(Online online, Protocol<?> p, boolean quietWhenAbsent) {
+			return dispatchLogins(online, logins, p, quietWhenAbsent);
 		}
 
 		@Override
@@ -107,6 +145,11 @@ sealed interface OnlineTarget {
 		}
 
 		@Override
+		public int send(Online online, Protocol<?> p, boolean quietWhenAbsent) {
+			return online.sendAccountDirect(account, p, quietWhenAbsent);
+		}
+
+		@Override
 		public String describe() {
 			return account;
 		}
@@ -121,6 +164,11 @@ sealed interface OnlineTarget {
 		@Override
 		public int send(Online online, long typeId, Binary data, boolean quietWhenAbsent) {
 			return dispatchAccounts(online, accounts, typeId, data, quietWhenAbsent);
+		}
+
+		@Override
+		public int send(Online online, Protocol<?> p, boolean quietWhenAbsent) {
+			return dispatchAccounts(online, accounts, p, quietWhenAbsent);
 		}
 
 		@Override

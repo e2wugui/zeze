@@ -153,39 +153,43 @@ public class ProxyAgent extends Service {
 				var proxyArgument = new ProxyArgument(leader.getName(), rpc);
 				var proxyRpc = new ProxyRequest(proxyArgument);
 				// 复用外层已获取的 leaderSocket，避免循环发送时重复查找。
-				return proxyRpc.Send(leaderSocket, (proxyRpcThis) -> {
-					if (proxyRpc.getResultCode() == 0) {
-						var outFh = new OutObject<Service.ProtocolFactoryHandle<?>>();
-						//noinspection DataFlowIssue
-						var resultRpc = (Rpc<?, ?>)Protocol.decode(
-								localService::findProtocolFactoryHandle,
-								ByteBuffer.Wrap(proxyRpc.Result.getData()),
-								outFh);
-						if (null != resultRpc) {
-							if (null != rpc.getResponseHandle()) {
-								@SuppressWarnings("rawtypes")
-								var originHandle = (ProtocolHandle)rpc.getResponseHandle();
-								localService.dispatchRpcResponse(resultRpc, originHandle, Objects.requireNonNull(outFh.value));
-							} else if (rpc.getFuture() != null){
-								// 将 ResultCode 与 Result 拷回原始 rpc 后再完成 future，保留语义码。
-								rpc.setResultCode(resultRpc.getResultCode());
-								//noinspection UnnecessaryLocalVariable,rawtypes
-								Rpc rawRpc = rpc, rawResultRpc = resultRpc;
-								rawRpc.Result = rawResultRpc.Result;
-								rpc.getFuture().setRawResult(rpc);
+				try {
+					return proxyRpc.Send(leaderSocket, (proxyRpcThis) -> {
+						if (proxyRpc.getResultCode() == 0) {
+							var outFh = new OutObject<Service.ProtocolFactoryHandle<?>>();
+							//noinspection DataFlowIssue
+							var resultRpc = (Rpc<?, ?>)Protocol.decode(
+									localService::findProtocolFactoryHandle,
+									ByteBuffer.Wrap(proxyRpc.Result.getData()),
+									outFh);
+							if (null != resultRpc) {
+								if (null != rpc.getResponseHandle()) {
+									@SuppressWarnings("rawtypes")
+									var originHandle = (ProtocolHandle)rpc.getResponseHandle();
+									localService.dispatchRpcResponse(resultRpc, originHandle, Objects.requireNonNull(outFh.value));
+								} else if (rpc.getFuture() != null){
+									// 将 ResultCode 与 Result 拷回原始 rpc 后再完成 future，保留语义码。
+									rpc.setResultCode(resultRpc.getResultCode());
+									//noinspection UnnecessaryLocalVariable,rawtypes
+									Rpc rawRpc = rpc, rawResultRpc = resultRpc;
+									rawRpc.Result = rawResultRpc.Result;
+									rpc.getFuture().setRawResult(rpc);
+								}
+							} else {
+								logger.error("Agent ProxyRequest({}) resultRpc not found.", proxyArgument.getRaftName());
 							}
 						} else {
-							logger.error("Agent ProxyRequest({}) resultRpc not found.", proxyArgument.getRaftName());
+							if (Procedure.Timeout != proxyRpc.getResultCode())
+								logger.error("Agent ProxyRequest({}) error={}",
+										proxyArgument.getRaftName(), IModule.getErrorCode(proxyRpc.getResultCode()));
+							else
+								logger.info("Agent ProxyRequest({}) timeout.", proxyArgument.getRaftName());
 						}
-					} else {
-						if (Procedure.Timeout != proxyRpc.getResultCode())
-							logger.error("Agent ProxyRequest({}) error={}",
-									proxyArgument.getRaftName(), IModule.getErrorCode(proxyRpc.getResultCode()));
-						else
-							logger.info("Agent ProxyRequest({}) timeout.", proxyArgument.getRaftName());
-					}
-					return 0;
-				}, proxyAgent.rpcTimeout);
+						return 0;
+					}, proxyAgent.rpcTimeout);
+				} finally {
+					proxyArgument.clearDirectRpc();
+				}
 			}
 			return false;
 		}

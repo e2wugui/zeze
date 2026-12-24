@@ -172,6 +172,127 @@ public class ByteBuffer implements IByteBuffer, Comparable<ByteBuffer> {
 		intLeHandler.set(Bytes, oldWriteIndex, WriteIndex - oldWriteIndex - 4);
 	}
 
+	/**
+	 * 开始写入变长 {@link #WriteUInt(int)} 长度前缀的载荷块（默认按 0 预估，预留 1 字节，覆盖 0..127 字节载荷）。
+	 * 需与 {@link #EndWriteWithSize(long)}（或异常时 {@link #CancelWriteWithSize(long)}）配对，
+	 * 产出字节流与 {@link #WriteBytes(byte[], int, int)} / {@link #WriteByteBuffer(ByteBuffer)} 完全一致。
+	 */
+	public long BeginWriteWithSize() {
+		return BeginWriteWithSize(0);
+	}
+
+	/**
+	 * 开始写入变长 {@link #WriteUInt(int)} 长度前缀的载荷块：按 {@code estimatedSize} 预留 1..5 字节前缀空间。
+	 * 仅确保预留前缀本身可写，不替载荷预分配容量；编码期间允许扩容压缩（相对 {@code ReadIndex} 定位），
+	 * 但不得手动修改 {@code ReadIndex}。
+	 */
+	public long BeginWriteWithSize(int estimatedSize) {
+		if (estimatedSize < 0)
+			throw new IllegalArgumentException("BeginWriteWithSize estimatedSize=" + estimatedSize);
+		int saveSize = size();
+		if (saveSize < 0) {
+			throw new IllegalStateException("BeginWriteWithSize invalid indices at "
+					+ ReadIndex + '/' + WriteIndex);
+		}
+		int reserved = WriteUIntSize(estimatedSize);
+		EnsureWrite(reserved);
+		WriteIndex += reserved;
+		return ((long)reserved << 32) | (saveSize & 0xffff_ffffL);
+	}
+
+	/**
+	 * 结束 {@link #BeginWriteWithSize(int)} 对应的变长长度前缀写入，回填最短规范 {@link #WriteUInt(int)} 长度并返回实际载荷字节数。
+	 * 仅在实际前缀宽度与预留宽度不一致时平移载荷；扩容边界合并为一次分配与拷贝。
+	 */
+	public int EndWriteWithSize(long token) {
+		int saveSize = (int)token;
+		int reserved = (int)(token >>> 32);
+		int curSize = size();
+		if (reserved < 1 || reserved > 5 || saveSize < 0 || curSize < reserved || saveSize > curSize - reserved) {
+			throw new IllegalStateException("EndWriteWithSize saveSize=" + saveSize + ", reserved=" + reserved
+					+ " at " + ReadIndex + '/' + WriteIndex);
+		}
+		int payloadLen = curSize - saveSize - reserved;
+		int actualWidth = WriteUIntSize(payloadLen);
+		int diff = actualWidth - reserved;
+		if (diff == 0) {
+			writeUIntAt(Bytes, ReadIndex + saveSize, payloadLen, actualWidth);
+		} else if (diff < 0) {
+			byte[] bytes = Bytes;
+			int start = ReadIndex + saveSize;
+			if (payloadLen > 0)
+				System.arraycopy(bytes, start + reserved, bytes, start + actualWidth, payloadLen);
+			WriteIndex += diff;
+			writeUIntAt(bytes, start, payloadLen, actualWidth);
+		} else {
+			int newWriteIndex = WriteIndex + diff;
+			byte[] bytes = Bytes;
+			if (newWriteIndex >= 0 && newWriteIndex <= bytes.length) {
+				int start = ReadIndex + saveSize;
+				System.arraycopy(bytes, start + reserved, bytes, start + actualWidth, payloadLen);
+				WriteIndex = newWriteIndex;
+				writeUIntAt(bytes, start, payloadLen, actualWidth);
+			} else {
+				// 空间不足（或 WriteIndex + diff 溢出）：合并压缩扩容与载荷右移，避免双拷贝；
+				// needSize 按压缩后所需总长计算，溢出或超过 1GiB 由 toPower2 统一抛异常且不改原状态。
+				int needSize = curSize + diff;
+				byte[] newBytes = new byte[toPower2(needSize)];
+				int readIndex = ReadIndex;
+				if (saveSize > 0)
+					System.arraycopy(bytes, readIndex, newBytes, 0, saveSize);
+				System.arraycopy(bytes, readIndex + saveSize + reserved, newBytes, saveSize + actualWidth, payloadLen);
+				writeUIntAt(newBytes, saveSize, payloadLen, actualWidth);
+				Bytes = newBytes;
+				ReadIndex = 0;
+				WriteIndex = needSize;
+			}
+		}
+		return payloadLen;
+	}
+
+	/** 放弃 {@link #BeginWriteWithSize(int)} 开启的写入，将 {@code WriteIndex} 恢复到对应的逻辑起点。 */
+	public void CancelWriteWithSize(long token) {
+		if (!TryCancelWriteWithSize(token)) {
+			throw new IllegalStateException("CancelWriteWithSize saveSize=" + (int)token
+					+ ", reserved=" + (int)(token >>> 32) + " at " + ReadIndex + '/' + WriteIndex);
+		}
+	}
+
+	/**
+	 * 供 {@code catch} 块使用的非抛异常回滚版本：若令牌合法且当前缓冲仍包含该逻辑起点，则恢复 {@code WriteIndex} 并返回 {@code true}；
+	 * 否则返回 {@code false}，避免二次异常掩盖原始异常。
+	 */
+	public boolean TryCancelWriteWithSize(long token) {
+		int saveSize = (int)token;
+		int reserved = (int)(token >>> 32);
+		if (reserved < 1 || reserved > 5 || saveSize < 0 || saveSize > size())
+			return false;
+		WriteIndex = ReadIndex + saveSize;
+		return true;
+	}
+
+	// 按已知规范宽度 width (1..5) 原地写入非负 UInt，字节表示与 WriteUInt 完全一致。
+	static void writeUIntAt(byte[] bytes, int pos, int v, int width) {
+		switch (width) {
+		case 1 -> bytes[pos] = (byte)v;
+		case 2 -> {
+			bytes[pos] = (byte)((v >>> 8) + 0x80);
+			bytes[pos + 1] = (byte)v;
+		}
+		case 3 -> {
+			bytes[pos] = (byte)((v >>> 16) + 0xc0);
+			bytes[pos + 1] = (byte)(v >>> 8);
+			bytes[pos + 2] = (byte)v;
+		}
+		case 4 -> intBeHandler.set(bytes, pos, v + 0xe000_0000);
+		case 5 -> {
+			bytes[pos] = (byte)0xf0;
+			intBeHandler.set(bytes, pos + 1, v);
+		}
+		default -> throw new IllegalStateException("writeUIntAt invalid width=" + width);
+		}
+	}
+
 	public static int ToInt(byte [] bytes, int offset) {
 		return (int)intLeHandler.get(bytes, offset);
 	}
@@ -1097,6 +1218,25 @@ public class ByteBuffer implements IByteBuffer, Comparable<ByteBuffer> {
 
 	public void WriteByteBuffer(ByteBuffer bb) {
 		WriteBytes(bb.Bytes, bb.ReadIndex, bb.size());
+	}
+
+	/**
+	 * 将 {@link Encodable} 以变长 {@link #WriteUInt(int)} 长度前缀直接编码到当前缓冲，返回实际载荷字节数。
+	 * 编码前按 {@link Encodable#preAllocSize()} 预留前缀宽度，编码成功后回写实测尺寸，异常时自动回滚写入位置。
+	 */
+	public int WriteEncodable(Encodable sa) {
+		int est = clampPreAllocSize(sa.preAllocSize());
+		long token = BeginWriteWithSize(est);
+		int size;
+		try {
+			sa.encode(this);
+			size = EndWriteWithSize(token);
+		} catch (Throwable t) {
+			TryCancelWriteWithSize(token);
+			throw t;
+		}
+		sa.preAllocSize(size);
+		return size;
 	}
 
 	public void WriteJavaObject(java.io.Serializable obj) {

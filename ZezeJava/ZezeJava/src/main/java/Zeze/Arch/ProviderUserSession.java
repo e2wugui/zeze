@@ -14,7 +14,6 @@ import Zeze.Net.Rpc;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Transaction;
 import Zeze.Util.Task;
-import Zeze.Util.ZezeCounter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -101,7 +100,7 @@ public class ProviderUserSession {
 	public void respondNow(Protocol<?> p) {
 		p.setRequest(false);
 		protocolLogSend(p);
-		sendAccounted(p.getTypeId(), new Binary(p.encode()));
+		sendAccounted(p);
 	}
 
 	/** 事务回滚时发送。要求当前存在运行中的事务。 */
@@ -117,23 +116,36 @@ public class ProviderUserSession {
 	protected void sendFireAndForgetReal(Rpc<?, ?> rpc) {
 		rpc.setRequest(false);
 		protocolLogSend(rpc);
-		var pdata = new Binary(rpc.encode());
-		ZezeCounter.instance.addSendSize(rpc.getTypeId(), pdata.size()); // 内层协议在包装点归因
-		var send = new Send(new BSend(rpc.getTypeId(), pdata));
-		send.Argument.getLinkSids().add(getLinkSid());
-
-		var link = getLink();
-		if (link != null && !link.isClosed()) {
-			send.Send(link);
+		var link = resolveActiveLink();
+		if (link == null)
 			return;
+		var send = new Send(new BSend(rpc));
+		send.Argument.getLinkSids().add(getLinkSid());
+		boolean sent;
+		try {
+			sent = send.Send(link);
+		} finally {
+			send.Argument.clearDirectProtocol();
 		}
+		if (sent)
+			ProviderService.recordSendSize(send.Argument);
+	}
+
+	private @Nullable AsyncSocket resolveActiveLink() {
+		var link = getLink();
+		if (link != null && !link.isClosed())
+			return link;
 		// 可能发生了重连，尝试再次查找发送。网络断开以后，linkSid已经不可靠。
 		//noinspection DataFlowIssue
 		var connector = getService().getLinks().get(getLinkName());
 		if (connector != null && connector.isHandshakeDone()) {
-			dispatch.setSender(link = connector.getSocket());
-			send.Send(link);
+			link = connector.getSocket();
+			if (link != null) {
+				dispatch.setSender(link);
+				return link;
+			}
 		}
+		return null;
 	}
 
 	/** @deprecated 使用 {@link #respondFireAndForget(Rpc)} 替代（语义不变：事务感知 + 绕过 Online 失败记账）。 */
@@ -185,22 +197,33 @@ public class ProviderUserSession {
 		return send.Send(link);
 	}
 
+	protected boolean sendAccounted(Protocol<?> p) {
+		var link = resolveActiveLink();
+		if (link == null)
+			return false;
+		var send = new Send(new BSend(p));
+		send.Argument.getLinkSids().add(getLinkSid());
+		boolean sent;
+		try {
+			sent = sendOnline(link, send);
+		} finally {
+			send.Argument.clearDirectProtocol();
+		}
+		if (sent)
+			ProviderService.recordSendSize(send.Argument);
+		return sent;
+	}
+
 	protected boolean sendAccounted(long typeId, Binary fullEncodedProtocol) {
-		ZezeCounter.instance.addSendSize(typeId, fullEncodedProtocol.size()); // 内层协议在包装点归因
+		var link = resolveActiveLink();
+		if (link == null)
+			return false;
 		var send = new Send(new BSend(typeId, fullEncodedProtocol));
 		send.Argument.getLinkSids().add(getLinkSid());
-
-		var link = getLink();
-		if (link != null && !link.isClosed())
-			return sendOnline(link, send);
-		// 可能发生了重连，尝试再次查找发送。网络断开以后，linkSid已经不可靠。
-		//noinspection DataFlowIssue
-		var connector = getService().getLinks().get(getLinkName());
-		if (connector != null && connector.isHandshakeDone()) {
-			dispatch.setSender(link = connector.getSocket());
-			return sendOnline(link, send);
-		}
-		return false;
+		boolean sent = sendOnline(link, send);
+		if (sent)
+			ProviderService.recordSendSize(send.Argument);
+		return sent;
 	}
 
 	/** @deprecated 使用 {@link #respondNow(Protocol)}（内部自行编码）或 respond 家族替代。 */
@@ -242,7 +265,7 @@ public class ProviderUserSession {
 	public void sendResponse(Protocol<?> p) {
 		p.setRequest(false);
 		protocolLogSend(p);
-		sendResponse(p.getTypeId(), new Binary(p.encode()));
+		sendAccounted(p);
 	}
 
 	/** @deprecated 使用 {@link #respond(Protocol)} 替代（事务感知：无事务时立即发送，不再要求事务存在）。 */

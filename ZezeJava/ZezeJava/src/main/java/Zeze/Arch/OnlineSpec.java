@@ -95,7 +95,13 @@ public class OnlineSpec {
 			return; // 空目标不编码
 		var typeId = p.getTypeId();
 		tryLog(typeId, p);
-		send0(typeId, new Binary(p.encode()));
+		var t = Transaction.getCurrent();
+		if (t != null && t.isRunning()) {
+			// 事务内保持提交前快照编码，避免后续修改或脱离事务上下文读取受管 Bean
+			send0(typeId, new Binary(p.encode()));
+			return;
+		}
+		target.send(online, p, quietWhenAbsent);
 	}
 
 	public void send(long typeId, Binary fullEncodedProtocol) {
@@ -119,9 +125,8 @@ public class OnlineSpec {
 	public int sendNow(Protocol<?> p) {
 		if (target.isEmpty())
 			return 0; // 空目标不编码
-		var typeId = p.getTypeId();
-		tryLog(typeId, p);
-		return target.send(online, typeId, new Binary(p.encode()), quietWhenAbsent);
+		tryLog(p.getTypeId(), p);
+		return target.send(online, p, quietWhenAbsent);
 	}
 
 	/** 同 {@link #sendNow(Protocol)}，载荷为已编码协议（typeId + 全编码字节）。 */

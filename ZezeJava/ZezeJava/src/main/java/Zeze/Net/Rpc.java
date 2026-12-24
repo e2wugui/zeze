@@ -239,16 +239,16 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 				break;
 		}
 
-		// 先挂超时再编码/发送，避免编码或传输层抛异常导致上下文失去超时兜底。
+		// 先挂超时再编码/发送，避免传输层异常失去兜底；编码或发送同步抛异常时立即回收上下文并取消超时。
 		try {
 			schedule(service, sessionId, millisecondsTimeout);
+			if (super.Send(so))
+				return true;
 		} catch (Throwable e) {
 			if (service.removeRpcContext(sessionId, this) && waitFuture != null)
 				waitFuture.setException(e);
 			throw e;
 		}
-		if (super.Send(so))
-			return true;
 
 		// 发送失败删除上下文；若已被并发移除（已处理）则返回 true。
 		return !service.removeRpcContext(sessionId, this);

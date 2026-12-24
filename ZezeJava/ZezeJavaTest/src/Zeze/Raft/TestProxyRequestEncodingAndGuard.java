@@ -106,6 +106,12 @@ public class TestProxyRequestEncodingAndGuard {
 		freshRpc.setResultCode(Procedure.Timeout);
 
 		var freshArg = new ProxyArgument("node-1", freshRpc);
+		var directFreshReq = new ProxyRequest(freshArg);
+		directFreshReq.setSessionId(9L);
+		var preEncodedFreshReq = new ProxyRequest(new ProxyArgument("node-1", new Binary(freshRpc.encodeRequest())));
+		preEncodedFreshReq.setSessionId(9L);
+		assertArrayEquals(preEncodedFreshReq.encode().Copy(), directFreshReq.encode().Copy(),
+				"冻结请求态下 ProxyRequest 嵌套编码必须与预编码 Binary 逐字节一致");
 		var decodedFresh = (Login)Protocol.decode(TestProxyRequestEncodingAndGuard::loginFactory,
 				ByteBuffer.Wrap(freshArg.getRpcBinary()), new OutObject<>());
 		assertNotNull(decodedFresh);

@@ -3,8 +3,6 @@ package Zeze.Net;
 import harness.Fast;
 import java.net.SocketAddress;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Protocol;
 import Zeze.Net.Rpc;
@@ -22,11 +20,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * FND8-51回归：Rpc.Send在addRpcContext之后、schedule之前，编码/传输异常
- * 直接逃逸——上下文既不清理也无超时兜底（超时定时器从未注册），rpcContexts条目永久泄漏、
- * responseHandle回调永不触发，违背"上下文必须有超时兜底"的设计契约。
- * 修复后：schedule前移到发送之前（对齐Online.sendOnlineRpc先例）——异常路径同样有
- * 超时回收与Timeout回调；false路径双参remove与超时定时器互斥恰好一次。
+ * 验证 Rpc.Send / SendForWait 在 encode() 阶段抛异常时立即回收 rpcContext 并取消超时定时器，
+ * 不滞留上下文也不误触发 Timeout 回调；false 路径行为保持不变（双参 remove 与定时器互斥）。
  */
 @Fast
 public class TestRpcEncodeExceptionCleanup {
@@ -103,27 +98,12 @@ public class TestRpcEncodeExceptionCleanup {
 		}
 	}
 
-	private static void await(String what, int timeoutMillis, java.util.function.BooleanSupplier cond)
-			throws InterruptedException {
-		long deadline = System.currentTimeMillis() + timeoutMillis;
-		while (!cond.getAsBoolean()) {
-			Assertions.assertTrue(System.currentTimeMillis() < deadline, "timeout waiting: " + what);
-			//noinspection BusyWait
-			Thread.sleep(5);
-		}
-	}
-
-	private static final class HandleResult {
-		final CountDownLatch latch = new CountDownLatch(1);
-		final AtomicLong code = new AtomicLong(Long.MIN_VALUE);
-	}
-
-	// Send：编码异常逃逸后上下文必须有超时兜底——Timeout回调触发且上下文回收
+	// Send / SendForWait：编码异常字节未发出，应立即清理上下文并撤销超时任务，不误触发 Timeout 回调
 	@Test
-	public void testSendEncodeExceptionHasTimeoutFallback() throws Exception {
+	public void testSendEncodeExceptionCleansContextImmediately() throws Exception {
 		Zeze.Util.Task.tryInitThreadPool();
 		var service = new Service("rpc-encode.a");
-		var handleResult = new HandleResult();
+		var callbacks = new CountDownLatch(1);
 		service.AddFactoryHandle(EncodeFailRpc.TypeId_, new Service.ProtocolFactoryHandle<>(EncodeFailRpc::new,
 				r -> Procedure.Success, TransactionLevel.None, DispatchMode.Direct));
 		try {
@@ -131,16 +111,21 @@ public class TestRpcEncodeExceptionCleanup {
 			var rpc = new EncodeFailRpc();
 			Assertions.assertThrows(IllegalStateException.class,
 					() -> rpc.Send(stub, r -> {
-						handleResult.code.set(r.getResultCode());
-						handleResult.latch.countDown();
+						callbacks.countDown();
 						return 0;
 					}, 200), "编码异常必须照常同步抛给直接调用方");
 
-			// 修复前：schedule不可达——上下文永驻、回调永不触发；修复后：200ms超时兜底
-			Assertions.assertTrue(handleResult.latch.await(10, TimeUnit.SECONDS),
-					"编码异常路径的超时兜底必须派发responseHandle回调");
-			Assertions.assertEquals(Procedure.Timeout, handleResult.code.get(), "晚到通知为Timeout码");
-			await("context cleaned by timeout", 10_000, () -> service.getRpcContextsToSender(stub).isEmpty());
+			Assertions.assertTrue(service.getRpcContextsToSender(stub).isEmpty(), "编码异常必须立即清理 rpcContext");
+			Assertions.assertNull(rpc.getTimeoutTask(), "编码异常必须同步撤销超时任务");
+			Assertions.assertEquals(1, callbacks.getCount(), "编码异常不得误触发 Timeout 回调");
+
+			var waitRpc = new EncodeFailRpc();
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> waitRpc.SendForWait(stub, 200), "SendForWait 编码异常必须同步抛出");
+			Assertions.assertTrue(service.getRpcContextsToSender(stub).isEmpty(), "SendForWait 编码异常必须立即清理 rpcContext");
+			Assertions.assertNull(waitRpc.getTimeoutTask(), "SendForWait 编码异常必须同步撤销超时任务");
+			Assertions.assertTrue(java.util.Objects.requireNonNull(waitRpc.getFuture()).isCompletedExceptionally(),
+					"SendForWait 编码异常应将 future 标记为异常完成");
 		} finally {
 			service.stop();
 		}

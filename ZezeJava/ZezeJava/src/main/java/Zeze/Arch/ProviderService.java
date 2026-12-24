@@ -6,9 +6,12 @@ import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
+import Zeze.Arch.Beans.BSend;
+import Zeze.Arch.Beans.BSendResult;
 import Zeze.Builtin.Provider.AnnounceProviderInfo;
 import Zeze.Builtin.Provider.Bind;
 import Zeze.Builtin.Provider.Dispatch;
+import Zeze.Builtin.Provider.Send;
 import Zeze.Builtin.Provider.SetDisableChoice;
 import Zeze.Builtin.Provider.Subscribe;
 import Zeze.Net.AsyncSocket;
@@ -22,6 +25,7 @@ import Zeze.Util.OutObject;
 import Zeze.Util.Task;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskSpec;
+import Zeze.Util.ZezeCounter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -269,5 +273,22 @@ public class ProviderService extends HandshakeClient {
 					.executeOneByOne(d.Argument.getAccount());
 		} else
 			super.dispatchProtocol(p, factoryHandle);
+	}
+
+	/** 发送 Send RPC 并在返回前释放 BSend 持有的待编码协议引用，避免驻留 rpcContexts 期间钉住业务对象树。 */
+	public static long sendCallbackBrokenTimeout(Connector connector, Send send,
+												 ProtocolHandle<Rpc<BSend, BSendResult>> responseHandle) {
+		try {
+			return send.sendCallbackBrokenTimeout(connector, responseHandle);
+		} finally {
+			send.Argument.clearDirectProtocol();
+		}
+	}
+
+	/** 内层协议在包装点按实际编码字节数归因（兼容预编码 Binary 与原地直写两种模式）。 */
+	public static void recordSendSize(BSend arg) {
+		int encodedSize = arg.getEncodedProtocolSize();
+		if (encodedSize > 0)
+			ZezeCounter.instance.addSendSize(arg.getProtocolType(), encodedSize);
 	}
 }
