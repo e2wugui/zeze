@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft.Log1;
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 import Zeze.Raft.RocksRaft.Bean;
@@ -16,7 +14,7 @@ import Zeze.Serialize.Vector2;
 public class LogVector2 extends Log {
 	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<vector2>");
 
-	public @Nullable Vector2 value;
+	public Vector2 value = Vector2.ZERO;
 
 	public LogVector2() {
 		super(TYPE_ID);
@@ -31,7 +29,7 @@ public class LogVector2 extends Log {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		bb.WriteVector2(Objects.requireNonNull(value));
+		bb.WriteVector2(value);
 	}
 
 	@Override

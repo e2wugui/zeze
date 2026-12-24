@@ -1,7 +1,6 @@
 package Zeze.Raft;
 
 import java.util.Objects;
-import org.jspecify.annotations.Nullable;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -12,7 +11,7 @@ import Zeze.Transaction.Bean;
  */
 final class BLeaderIsArgument extends Bean {
 	private long term;
-	private @Nullable String leaderId;
+	private String leaderId = "";
 	private boolean isLeader;
 
 	public long getTerm() {
@@ -23,11 +22,11 @@ final class BLeaderIsArgument extends Bean {
 		term = value;
 	}
 
-	public @Nullable String getLeaderId() {
+	public String getLeaderId() {
 		return leaderId;
 	}
 
-	public void setLeaderId(@Nullable String value) {
+	public void setLeaderId(String value) {
 		leaderId = value;
 	}
 

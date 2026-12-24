@@ -3,7 +3,6 @@ package Zeze.Raft.RocksRaft;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.HashMap;
 import java.util.function.Supplier;
 import Zeze.Net.Protocol;
@@ -252,7 +251,7 @@ public final class Transaction {
 	}
 
 	public void leaderApply(Changes changes, RaftLog holder) {
-		var rocks = Objects.requireNonNull(changes.getRocks());
+		var rocks = changes.getRocks();
 		try {
 			leaderApplyInternal(changes, holder, rocks);
 		} catch (Rocks.FlushException e) {
@@ -324,11 +323,12 @@ public final class Transaction {
 			if (it != null) {
 				while (it.moveToNext()) {
 					var log = it.value();
+					var belong = log.getBelong();
 					// 无 belong 的特殊日志不关联 Record，直接跳过。
-					if (log.getBelong() == null)
+					if (belong == null)
 						continue;
 
-					TableKey tkey = log.getBelong().tableKey();
+					TableKey tkey = belong.requireTableKey();
 					var record = accessedRecords.get(tkey);
 					if (record != null) {
 						record.setDirty(true);
@@ -341,17 +341,21 @@ public final class Transaction {
 
 	private void _final_commit_(Procedure procedure) {
 		Savepoint sp = lastSavepoint("_final_commit_");
-		changes = new Changes(procedure.getRocks(), this, procedure.uniqueRequest);
+		var rocks = procedure.getRocks();
+		if (rocks == null)
+			throw new IllegalStateException("RocksRaft Procedure rocks is not initialized");
+		changes = new Changes(rocks, this, procedure.uniqueRequest);
 		var it = sp.logIterator();
 		if (it != null) {
 			while (it.moveToNext()) {
 				var log = it.value();
+				var belong = log.getBelong();
 				// 没有 belong 的日志是特殊测试用途，直接忽略。
-				if (log.getBelong() == null)
+				if (belong == null)
 					continue;
 
 				// 向上归集日志树，belong 为 null 表示已到达 record 根节点。
-				changes.collect(Objects.requireNonNull(log.getBelong()), log);
+				changes.collect(belong, log);
 			}
 		}
 
@@ -361,10 +365,9 @@ public final class Transaction {
 		}
 
 		if (!changes.getRecords().isEmpty()) {
-			//noinspection DataFlowIssue
-			procedure.getRocks().updateAtomicLongs(changes.getAtomicLongs());
+			rocks.updateAtomicLongs(changes.getAtomicLongs());
 			var resultBean = null != procedure.uniqueRequest ? procedure.uniqueRequest.getResultBean() : null;
-			procedure.getRocks().requireRaft().appendLog(changes, resultBean, procedure.getExpectedTerm());
+			rocks.requireRaft().appendLog(changes, resultBean, procedure.getExpectedTerm());
 		}
 
 		_trigger_commit_actions_(procedure, sp);

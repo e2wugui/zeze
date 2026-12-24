@@ -1,7 +1,5 @@
 package Zeze.Raft;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.ArrayList;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
@@ -13,7 +11,7 @@ import Zeze.Transaction.Bean;
  */
 final class BAppendEntriesArgument extends Bean {
 	private long term;
-	private @Nullable String leaderId;
+	private String leaderId = "";
 	private long prevLogIndex;
 	private long prevLogTerm;
 	private final ArrayList<Binary> entries = new ArrayList<>();
@@ -30,7 +28,7 @@ final class BAppendEntriesArgument extends Bean {
 		term = value;
 	}
 
-	public @Nullable String getLeaderId() {
+	public String getLeaderId() {
 		return leaderId;
 	}
 

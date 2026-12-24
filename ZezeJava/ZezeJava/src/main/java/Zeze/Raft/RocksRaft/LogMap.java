@@ -16,6 +16,13 @@ public abstract class LogMap<K, V> extends LogBean {
 		return value;
 	}
 
+	final org.pcollections.PMap<K, V> requireValue() {
+		var v = value;
+		if (v == null)
+			throw new IllegalStateException("LogMap value is not initialized");
+		return v;
+	}
+
 	public final void setValue(org.pcollections.@Nullable PMap<K, V> value) {
 		this.value = value;
 	}

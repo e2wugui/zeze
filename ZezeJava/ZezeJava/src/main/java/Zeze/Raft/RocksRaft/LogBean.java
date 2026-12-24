@@ -42,6 +42,13 @@ public class LogBean extends Log {
 		return self;
 	}
 
+	Bean requireThis() {
+		var s = self;
+		if (s == null)
+			throw new IllegalStateException("RocksRaft LogBean self is not initialized");
+		return s;
+	}
+
 	public final void setThis(@Nullable Bean value) {
 		self = value;
 	}

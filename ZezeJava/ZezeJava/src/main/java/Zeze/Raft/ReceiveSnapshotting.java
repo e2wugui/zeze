@@ -1,7 +1,5 @@
 package Zeze.Raft;
 
-import java.util.Objects;
-
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
@@ -150,7 +148,7 @@ final class ReceiveSnapshotting {
 				var path = Paths.get(raft.getRaftConfig().requireDbHome(), LogSequence.snapshotFileName
 						+ ".installing." + index + "." + installFileSeq.incrementAndGet());
 				entry = new Entry(path, new RandomAccessFile(path.toFile(), "rw"),
-						r.Argument.getTerm(), Objects.requireNonNull(r.Argument.getLeaderId()), System.currentTimeMillis());
+						r.Argument.getTerm(), r.Argument.getLeaderId(), System.currentTimeMillis());
 				entries.put(index, entry);
 			}
 			entry.lastActiveTime = System.currentTimeMillis();
@@ -172,12 +170,10 @@ final class ReceiveSnapshotting {
 
 			if (r.Argument.getOffset() == fileLength) {
 				// 顺序追加写入数据块
-				//noinspection DataFlowIssue
 				r.Argument.getData().writeToFile(outputFileStream);
 			} else {
 				// 重叠块按 append-only 忽略已落盘前缀并回报当前长度；
 				// done 块末尾与当前长度不一致则按冲突拒绝，避免提交半截文件。
-				//noinspection DataFlowIssue
 				if (r.Argument.getDone()
 						&& r.Argument.getOffset() + r.Argument.getData().size() != fileLength) {
 					r.SendResultCode(InstallSnapshot.ResultCodeFinalizingConflict);

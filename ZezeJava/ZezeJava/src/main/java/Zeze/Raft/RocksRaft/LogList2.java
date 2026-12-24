@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
-
 import java.lang.invoke.MethodHandle;
 import java.util.Collection;
 import java.util.HashMap;
@@ -146,7 +144,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 				var e = it.next();
 				var logBean = e.getKey();
 				// 按对象身份（v == bean）查找下标，避免自定义 equals 造成错位或误留已删 bean。
-				var bean = logBean.getThis();
+				var bean = logBean.requireThis();
 				int idxExist = 0;
 				for (var v : curList) {
 					if (v == bean)
@@ -154,7 +152,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 					idxExist++;
 				}
 				// 剔除已移出列表或已在 opLogs 中携带最终状态的条目，防止 follower 侧双重应用。
-				if (idxExist >= curList.size() || addSet != null && addSet.contains(Objects.requireNonNull(bean)))
+				if (idxExist >= curList.size() || addSet != null && addSet.contains(bean))
 					it.remove();
 				else
 					e.getValue().value = idxExist;
@@ -173,8 +171,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 			if (opLog.op < OpLog.OP_CLEAR) {
 				bb.WriteUInt(opLog.index);
 				if (opLog.op < OpLog.OP_REMOVE)
-					//noinspection DataFlowIssue
-					opLog.value.encode(bb);
+					opLog.requireValue().encode(bb);
 			}
 		}
 	}

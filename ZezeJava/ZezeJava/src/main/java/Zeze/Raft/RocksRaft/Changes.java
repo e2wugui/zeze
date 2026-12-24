@@ -1,6 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
@@ -21,7 +20,7 @@ import Zeze.Util.LongHashMap;
  * 序列化后在 follower 侧重放应用。
  */
 public final class Changes extends Zeze.Raft.Log {
-	private final @Nullable Rocks rocks;
+	private final Rocks rocks;
 	private final LongHashMap<LogBean> beans = new LongHashMap<>(); // 收集日志时记录所有 Bean 修改，键为 Bean.objectId
 	private final HashMap<TableKey, Record> records = new HashMap<>(); // 收集待序列化传输的记录修改
 	private final IntHashMap<Long> atomicLongs = new IntHashMap<>();
@@ -33,18 +32,18 @@ public final class Changes extends Zeze.Raft.Log {
 		return TypeId_;
 	}
 
-	public Changes(@Nullable Rocks r) {
+	public Changes(Rocks r) {
 		super(null);
 		rocks = r;
 	}
 
-	public Changes(@Nullable Rocks r, Transaction t, @Nullable IRaftRpc req) {
+	public Changes(Rocks r, @Nullable Transaction t, @Nullable IRaftRpc req) {
 		super(req);
 		rocks = r;
 		transaction = t;
 	}
 
-	public @Nullable Rocks getRocks() {
+	public Rocks getRocks() {
 		return rocks;
 	}
 
@@ -66,7 +65,7 @@ public final class Changes extends Zeze.Raft.Log {
 		public static final int Edit = 2;
 
 		private int tableTemplateId;
-		private @Nullable String tableTemplateName;
+		private String tableTemplateName = "";
 		private int state;
 		private @Nullable Bean putValue;
 		private final Set<LogBean> logBean = new HashSet<>();
@@ -78,7 +77,7 @@ public final class Changes extends Zeze.Raft.Log {
 			tableTemplateId = value;
 		}
 
-		public @Nullable String getTableTemplateName() {
+		public String getTableTemplateName() {
 			return tableTemplateName;
 		}
 
@@ -94,6 +93,13 @@ public final class Changes extends Zeze.Raft.Log {
 			return putValue;
 		}
 
+		Table<?, ?> requireTable() {
+			var t = table;
+			if (t == null)
+				throw new IllegalStateException("Changes.Record table is not initialized");
+			return t;
+		}
+
 		public Set<LogBean> getLogBean() {
 			return logBean;
 		}
@@ -103,11 +109,11 @@ public final class Changes extends Zeze.Raft.Log {
 		}
 
 		public void setTableByName(Changes changes, String templateName) {
-			//noinspection DataFlowIssue
-			var tableTpl = changes.rocks.getTableTemplate(templateName);
+			var rocks = changes.rocks;
+			var tableTpl = rocks.getTableTemplate(templateName);
 			if (tableTpl == null) {
 				var names = new StringBuilder();
-				for (String name : changes.rocks.getTableTemplates().keySet())
+				for (String name : rocks.getTableTemplates().keySet())
 					names.append(' ').append(name);
 				throw new IllegalStateException("unknown table template: " + templateName + ", available:" + names);
 			}
@@ -133,8 +139,10 @@ public final class Changes extends Zeze.Raft.Log {
 			case Remove:
 				break;
 			case Put:
-				//noinspection DataFlowIssue
-				putValue.encode(bb);
+				var v = putValue;
+				if (v == null)
+					throw new IllegalStateException("Changes.Record putValue is null for Put state");
+				v.encode(bb);
 				break;
 			case Edit:
 				bb.encode(logBean);
@@ -151,9 +159,9 @@ public final class Changes extends Zeze.Raft.Log {
 			case Remove:
 				break;
 			case Put:
-				//noinspection DataFlowIssue
-				putValue = table.newValue();
-				putValue.decode(bb);
+				var v = requireTable().newValue();
+				v.decode(bb);
+				putValue = v;
 				break;
 			case Edit:
 				bb.decode(logBean, LogBean::new);
@@ -177,14 +185,18 @@ public final class Changes extends Zeze.Raft.Log {
 		Bean belong = log.getBelong();
 		if (belong == null) {
 			// 记录可能存在多个修改日志树，收集阶段全部保留，提交时再筛选。
-			var r = records.get(recent.tableKey());
+			var tkey = recent.requireTableKey();
+			var r = records.get(tkey);
 			if (r == null) {
 				r = new Record();
-				//noinspection DataFlowIssue
-				var table = Objects.requireNonNull(recent.rootInfo().record().getTable());
+				var root = recent.rootInfo();
+				var rec = root != null ? root.record() : null;
+				if (rec == null)
+					throw new IllegalStateException("Changes.collect missing record on rootInfo for " + tkey);
+				var table = rec.requireTable();
 				r.setTableTemplateId(table.getTemplateId());
 				r.setTableTemplateName(table.getTemplateName());
-				records.put(Objects.requireNonNull(recent.tableKey()), r);
+				records.put(tkey, r);
 			}
 			r.getLogBeans().put(recent, (LogBean)log);
 			return;
@@ -194,9 +206,8 @@ public final class Changes extends Zeze.Raft.Log {
 		if (logBean == null) {
 			if (belong instanceof Collection) {
 				// 容器使用共享的日志。需要先去查询，没有的话才创建。
-				//noinspection DataFlowIssue
 				logBean = (LogBean)Transaction.requireCurrent().getLog(
-					belong.parent().objectId() + belong.variableId());
+					belong.requireParent().objectId() + belong.variableId());
 			}
 			if (logBean == null)
 				logBean = belong.createLogBean();
@@ -206,14 +217,14 @@ public final class Changes extends Zeze.Raft.Log {
 	}
 
 	public void collectRecord(Transaction.RecordAccessed ar) {
-		var tkey = ar.tableKey();
+		var tkey = ar.requireTableKey();
 		var r = records.get(tkey);
 		if (r == null) {
 			r = new Record();
-			var table = Objects.requireNonNull(ar.getOrigin().getTable());
+			var table = ar.getOrigin().requireTable();
 			r.setTableTemplateId(table.getTemplateId());
 			r.setTableTemplateName(table.getTemplateName());
-			records.put(Objects.requireNonNull(tkey), r);
+			records.put(tkey, r);
 		}
 
 		r.collect(ar);
@@ -223,12 +234,12 @@ public final class Changes extends Zeze.Raft.Log {
 	public void apply(RaftLog holder, StateMachine stateMachine) {
 		if (holder.isLeaderRequest()) {
 			if (Rocks.isDebugEnabled)
-				//noinspection DataFlowIssue
 				Rocks.logger.debug("{} LeaderApply", rocks.requireRaft().getName());
-			//noinspection DataFlowIssue
-			transaction.leaderApply(this, holder);
+			var tx = transaction;
+			if (tx == null)
+				throw new IllegalStateException("Changes transaction is not initialized");
+			tx.leaderApply(this, holder);
 		} else {
-			//noinspection DataFlowIssue
 			rocks.followerApply(this, holder);
 		}
 	}
@@ -239,15 +250,17 @@ public final class Changes extends Zeze.Raft.Log {
 		super.encode(bb);
 		bb.WriteUInt(records.size());
 		for (var r : records.entrySet()) {
-			bb.WriteUInt(r.getValue().tableTemplateId);
-			bb.WriteString(r.getValue().getTableTemplateName());
+			var record = r.getValue();
+			var templateName = record.getTableTemplateName();
+			bb.WriteUInt(record.tableTemplateId);
+			bb.WriteString(templateName);
 
-			r.getValue().setTableByName(this, Objects.requireNonNull(r.getValue().getTableTemplateName()));
+			record.setTableByName(this, templateName);
 			bb.WriteString(r.getKey().name);
-			//noinspection unchecked,DataFlowIssue
-			((Table<Object, Bean>)r.getValue().table).encodeKey(bb, Objects.requireNonNull(r.getKey().key));
+			//noinspection unchecked
+			((Table<Object, Bean>)record.requireTable()).encodeKey(bb, r.getKey().key);
 
-			r.getValue().encode(bb);
+			record.encode(bb);
 		}
 		bb.WriteUInt(atomicLongs.size());
 		for (var it = atomicLongs.iterator(); it.moveToNext(); ) {
@@ -265,20 +278,18 @@ public final class Changes extends Zeze.Raft.Log {
 		atomicLongs.clear();
 		transaction = null;
 		for (int i = bb.ReadUInt(); i > 0; i--) {
-			var tkey = new TableKey();
 			var r = new Record();
 
 			r.setTableTemplateId(bb.ReadUInt());
 			r.setTableTemplateName(bb.ReadString());
 
-			tkey.name = bb.ReadString();
+			var name = bb.ReadString();
 			r.setTableByName(this, r.getTableTemplateName());
-			//noinspection DataFlowIssue
-			tkey.key = r.table.decodeKey(bb);
+			var key = r.requireTable().decodeKey(bb);
 
 			r.decode(bb);
 
-			records.put(Objects.requireNonNull(tkey), r);
+			records.put(new TableKey(name, key), r);
 		}
 
 		for (int i = bb.ReadUInt(); i > 0; i--) {

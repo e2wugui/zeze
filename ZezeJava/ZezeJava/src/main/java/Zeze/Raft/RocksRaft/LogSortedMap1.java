@@ -40,9 +40,15 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogSortedMap<K, V
 		return modified;
 	}
 
+	final SerializeHelper.CodecFuncs<V> requireValueCodecFuncs() {
+		var codec = valueCodecFuncs;
+		if (codec == null)
+			throw new IllegalStateException("LogSortedMap1 valueCodecFuncs is not initialized");
+		return codec;
+	}
+
 	public final @Nullable V get(K key) {
-		//noinspection DataFlowIssue
-		return getValue().get(key);
+		return requireValue().get(key);
 	}
 
 	public final void add(K key, V value) {
@@ -50,29 +56,24 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogSortedMap<K, V
 	}
 
 	public final void put(K key, V value) {
-		//noinspection DataFlowIssue
-		setValue(getValue().plus(key, value));
+		setValue(requireValue().plus(key, value));
 		modified.put(key, value);
 	}
 
 	public final void putAll(Map<? extends K, ? extends V> items) {
 		if (items.isEmpty())
 			return;
-		//noinspection DataFlowIssue
-		setValue(getValue().plusAll(items));
+		setValue(requireValue().plusAll(items));
 		items.forEach(modified::put);
 	}
 
 	public final void remove(K key) {
-		//noinspection DataFlowIssue
-		setValue(getValue().minus(key));
+		setValue(requireValue().minus(key));
 		modified.put(key, null);
 	}
 
 	public final void clear() {
-		//noinspection DataFlowIssue
-		var cur = getValue();
-		//noinspection DataFlowIssue
+		var cur = requireValue();
 		if (cur.isEmpty())
 			return;
 		cur.forEach((k, v) -> modified.put(k, null));
@@ -83,8 +84,7 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogSortedMap<K, V
 	@Override
 	public void encode(ByteBuffer bb) {
 		var keyEncoder = keyCodecFuncs.encoder;
-		//noinspection DataFlowIssue
-		var valueEncoder = valueCodecFuncs.encoder;
+		var valueEncoder = requireValueCodecFuncs().encoder;
 		// 按 put / remove 两段分别带长度前缀编码，保持既有线格式。
 		int puttedCount = 0;
 		for (var e : modified.entrySet())
@@ -109,8 +109,7 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogSortedMap<K, V
 	public void decode(IByteBuffer bb) {
 		modified.clear();
 		var keyDecoder = keyCodecFuncs.decoder;
-		//noinspection DataFlowIssue
-		var valueDecoder = valueCodecFuncs.decoder;
+		var valueDecoder = requireValueCodecFuncs().decoder;
 		for (int i = bb.ReadUInt(); i > 0; --i)
 			modified.put(keyDecoder.apply(bb), valueDecoder.apply(bb));
 

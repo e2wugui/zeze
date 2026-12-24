@@ -14,7 +14,7 @@ import Zeze.Serialize.IByteBuffer;
 public class LogDecimal extends Log {
 	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<decimal>");
 
-	public @Nullable BigDecimal value;
+	public BigDecimal value = BigDecimal.ZERO;
 
 	public LogDecimal() {
 		super(TYPE_ID);
@@ -29,7 +29,6 @@ public class LogDecimal extends Log {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		//noinspection DataFlowIssue
 		bb.WriteString(value.toString());
 	}
 

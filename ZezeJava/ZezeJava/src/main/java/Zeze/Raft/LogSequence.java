@@ -1,7 +1,5 @@
 package Zeze.Raft;
 
-import java.util.Objects;
-
 import java.io.File;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -147,16 +145,39 @@ public class LogSequence {
 		return nodeReady;
 	}
 
+	private Table requireLogs() {
+		var t = logs;
+		if (t == null)
+			throw new IllegalStateException("LogSequence logs table is not initialized or closed");
+		return t;
+	}
+
+	private RocksDatabase requireDatabase() {
+		var db = database;
+		if (db == null)
+			throw new IllegalStateException("LogSequence database is not initialized or closed");
+		return db;
+	}
+
+	private Table requireRafts() {
+		var t = rafts;
+		if (t == null)
+			throw new IllegalStateException("LogSequence rafts table is not initialized or closed");
+		return t;
+	}
+
 	// 初始化会写入 index=0 哨兵日志，快照后也会保留 lastApplied 日志，正常情况下非空。
 	public RaftLog lastAppliedLogTermIndex() throws RocksDBException {
-		return RaftLog.decodeTermIndex(Objects.requireNonNull(readLogBytes(lastApplied)));
+		var bytes = readLogBytes(lastApplied);
+		if (bytes == null)
+			throw new IllegalStateException("missing lastApplied log at index=" + lastApplied);
+		return RaftLog.decodeTermIndex(bytes);
 	}
 
 	private void saveFirstIndex(long newFirstIndex) throws RocksDBException {
 		var firstIndexValue = ByteBuffer.Allocate(9);
 		firstIndexValue.WriteLong(newFirstIndex);
-		//noinspection DataFlowIssue
-		rafts.put(writeOptions, raftsFirstIndexKey, 0, raftsFirstIndexKey.length,
+		requireRafts().put(writeOptions, raftsFirstIndexKey, 0, raftsFirstIndexKey.length,
 				firstIndexValue.Bytes, 0, firstIndexValue.WriteIndex);
 		firstIndex = newFirstIndex;
 	}
@@ -299,7 +320,7 @@ public class LogSequence {
 			// 任务入队后可能开始停机，fatalKill 不等待后台裁剪。
 			if (raft.isShutdown || !logsAvailable)
 				return null;
-			return Objects.requireNonNull(logs).iterator();
+			return requireLogs().iterator();
 		} finally {
 			raft.unlock();
 		}
@@ -332,8 +353,7 @@ public class LogSequence {
 						}
 
 						var key = it.key();
-						//noinspection DataFlowIssue
-						logs.delete(writeOptions, key);
+						requireLogs().delete(writeOptions, key);
 
 						// 删除快照前的日志时不删唯一请求存根（快照建立时刻稍前的请求仍需唯一保证），存根自行过期清理。
 						// 注意：完全崩溃换新机后仍有小概率无法判断唯一，较好的做法是从工作节点复制unique/作为初始数据。
@@ -377,8 +397,7 @@ public class LogSequence {
 
 		public UniqueRequestSet(String tableName) {
 			try {
-				//noinspection DataFlowIssue
-				table = database.getOrAddTable(tableName);
+				table = requireDatabase().getOrAddTable(tableName);
 			} catch (RocksDBException e) {
 				throw Task.forceThrow(e);
 			}
@@ -392,13 +411,13 @@ public class LogSequence {
 		// 查重读（默认ReadOptions）仍在组装期执行，与单写形态语义一致。
 		private void put(RaftLog log, boolean isApply, RocksDatabase.@Nullable Batch batch) throws RocksDBException {
 			var key = ByteBuffer.Allocate(32);
-			//noinspection DataFlowIssue
-			log.getLog().getUnique().encode(key);
+			var unique = log.requireLog().getUnique();
+			unique.encode(key);
 
 			// 先读取并检查状态，减少写操作。
 			var existBytes = table.get(RocksDatabase.getDefaultReadOptions(), key.Bytes, 0, key.WriteIndex);
 			if (!isApply && existBytes != null)
-				throw new RaftRetryException("Duplicate Request Found = " + log.getLog().getUnique());
+				throw new RaftRetryException("Duplicate Request Found = " + unique);
 
 			if (existBytes != null) {
 				var existState = new UniqueRequestState();
@@ -433,8 +452,7 @@ public class LogSequence {
 
 		public void remove(RaftLog log, RocksDatabase.@Nullable Batch batch) throws RocksDBException {
 			var key = ByteBuffer.Allocate(32);
-			//noinspection DataFlowIssue
-			log.getLog().getUnique().encode(key);
+			log.requireLog().getUnique().encode(key);
 			if (batch != null)
 				table.delete(batch, key.Bytes, 0, key.WriteIndex);
 			else
@@ -513,8 +531,8 @@ public class LogSequence {
 		// unique表名实际是 <raftName>.unique.<yyyy>.<M>.<d>（see makeUniqueRequestTableName），
 		// 必须按本raft的名字过滤；多raft共享同一database时，database里还有其他raft的表，
 		// 只能清理本raft的（其他raft由自己的清理任务负责）。
-		//noinspection DataFlowIssue
-		for (var tableName : database.getTableMap().keySet()) {
+		var db = requireDatabase();
+		for (var tableName : db.getTableMap().keySet()) {
 			var date = parseUniqueRequestDate(raft.getName(), tableName);
 			if (date == null || date.getTime() >= expired)
 				continue;
@@ -522,7 +540,7 @@ public class LogSequence {
 			if (null != opened)
 				opened.table.drop(); // 包含opened.close。
 			else
-				database.getOrAddTable(tableName).drop();
+				db.getOrAddTable(tableName).drop();
 		}
 
 		// 状态机库的终态存根随快照走，按相同日期分桶规则清理。
@@ -749,8 +767,7 @@ public class LogSequence {
 
 		var value = ByteBuffer.Allocate(1);
 		value.WriteBool(true);
-		//noinspection DataFlowIssue
-		rafts.put(writeOptions, raftsNodeReadyKey, 0, raftsNodeReadyKey.length, value.Bytes, 0, value.WriteIndex);
+		requireRafts().put(writeOptions, raftsNodeReadyKey, 0, raftsNodeReadyKey.length, value.Bytes, 0, value.WriteIndex);
 	}
 
 	/**
@@ -830,28 +847,27 @@ public class LogSequence {
 		var key = ByteBuffer.Allocate(9);
 		key.WriteLong(log.getIndex());
 		var value = log.encode();
+		var logsTable = requireLogs();
 		if (batch != null)
-			//noinspection DataFlowIssue
-			logs.put(batch, key.Bytes, 0, key.WriteIndex, value.Bytes, 0, value.WriteIndex);
+			logsTable.put(batch, key.Bytes, 0, key.WriteIndex, value.Bytes, 0, value.WriteIndex);
 		else
-			//noinspection DataFlowIssue
-			logs.put(writeOptions, key.Bytes, 0, key.WriteIndex, value.Bytes, 0, value.WriteIndex);
+			logsTable.put(writeOptions, key.Bytes, 0, key.WriteIndex, value.Bytes, 0, value.WriteIndex);
 
 		if (isDebugEnabled)
-			//noinspection DataFlowIssue
 			logger.debug("{}-{} RequestId={} Index={} Count={}", raft.getName(), raft.isLeader(),
-					log.getLog().getUnique().getRequestId(), log.getIndex(), getTestStateMachineCount());
+					log.requireLog().getUnique().getRequestId(), log.getIndex(), getTestStateMachineCount());
 		return value;
 	}
 
 	private void saveLogRaw(long index, Binary rawValue, RocksDatabase.@Nullable Batch batch) throws RocksDBException {
 		var key = ByteBuffer.Allocate(9);
 		key.WriteLong(index);
+		var logsTable = requireLogs();
 		if (batch != null)
-			Objects.requireNonNull(logs).put(batch, key.Bytes, 0, key.WriteIndex,
+			logsTable.put(batch, key.Bytes, 0, key.WriteIndex,
 					rawValue.bytesUnsafe(), rawValue.getOffset(), rawValue.size());
 		else
-			Objects.requireNonNull(logs).put(writeOptions, key.Bytes, 0, key.WriteIndex,
+			logsTable.put(writeOptions, key.Bytes, 0, key.WriteIndex,
 					rawValue.bytesUnsafe(), rawValue.getOffset(), rawValue.size());
 
 		if (isDebugEnabled)
@@ -923,11 +939,10 @@ public class LogSequence {
 			var voteForValue = ByteBuffer.Allocate(1);
 			voteForValue.WriteString("");
 			// 任期推进与清空投票须原子持久化，成功后再更新内存状态。
-			//noinspection DataFlowIssue
-			try (var batch = database.borrowBatch()) {
-				//noinspection DataFlowIssue
-				rafts.put(batch, raftsTermKey, 0, raftsTermKey.length, termValue.Bytes, 0, termValue.WriteIndex);
-				rafts.put(batch, raftsVoteForKey, 0, raftsVoteForKey.length,
+			var raftsTable = requireRafts();
+			try (var batch = requireDatabase().borrowBatch()) {
+				raftsTable.put(batch, raftsTermKey, 0, raftsTermKey.length, termValue.Bytes, 0, termValue.WriteIndex);
+				raftsTable.put(batch, raftsVoteForKey, 0, raftsVoteForKey.length,
 						voteForValue.Bytes, 0, voteForValue.WriteIndex);
 				batch.commit(writeOptions);
 			}
@@ -951,8 +966,7 @@ public class LogSequence {
 		if (!this.voteFor.equals(voteFor)) {
 			var voteForValue = ByteBuffer.Allocate(5 + voteFor.length());
 			voteForValue.WriteString(voteFor);
-			//noinspection DataFlowIssue
-			rafts.put(writeOptions, raftsVoteForKey, 0, raftsVoteForKey.length,
+			requireRafts().put(writeOptions, raftsVoteForKey, 0, raftsVoteForKey.length,
 					voteForValue.Bytes, 0, voteForValue.WriteIndex);
 			this.voteFor = voteFor;
 		}
@@ -995,10 +1009,11 @@ public class LogSequence {
 				return;
 			}
 
-			applyFuture = new TaskCompletionSource<>();
+			var future = new TaskCompletionSource<Boolean>();
+			applyFuture = future;
 			Raft.executeImportantTask(() -> {
 				try {
-					Objects.requireNonNull(applyFuture).setResult(TaskSpec.ofFunc(this::backgroundApply).name("BackgroundApply").call() == 0);
+					future.setResult(TaskSpec.ofFunc(this::backgroundApply).name("BackgroundApply").call() == 0);
 				} finally {
 					applyFuture = null; // 允许后续再次启动后台 apply
 				}
@@ -1050,10 +1065,10 @@ public class LogSequence {
 				throw e;
 			}
 			// 支持原子应用的状态机已同批提交存根；其他状态机沿用日志库路径。
-			//noinspection DataFlowIssue
-			if (!raft.getStateMachine().hasAtomicAppliedState() && raftLog.getLog().getUnique().getRequestId() > 0) {
+			var innerLog = raftLog.requireLog();
+			if (!raft.getStateMachine().hasAtomicAppliedState() && innerLog.getUnique().getRequestId() > 0) {
 				try {
-					openUniqueRequests(raftLog.getLog().getCreateTime()).apply(raftLog);
+					openUniqueRequests(innerLog.getCreateTime()).apply(raftLog);
 				} catch (RocksDBException e) {
 					// 保留原始 leader 请求及其回调，以支持重试 apply。
 					if (raftLog.isLeaderRequest() && leaderAppendLogs.putIfAbsent(raftLog.getIndex(), raftLog) != null) {
@@ -1065,10 +1080,9 @@ public class LogSequence {
 			}
 			lastApplied = raftLog.getIndex();
 			if (isDebugEnabled && lastIndex - lastApplied < 10) {
-				//noinspection DataFlowIssue
 				logger.debug("{}-{} {} RequestId={} LastIndex={} LastApplied={} Count={}",
 						raft.getName(), raft.isLeader(), raft.getRaftConfig().getDbHome(),
-						raftLog.getLog().getUnique().getRequestId(), lastIndex, lastApplied,
+						innerLog.getUnique().getRequestId(), lastIndex, lastApplied,
 						getTestStateMachineCount());
 			}
 			raftLog.invokeCallback();
@@ -1083,7 +1097,7 @@ public class LogSequence {
 				lastSnapshotIndex = lastApplied;
 				var bb = ByteBuffer.Allocate();
 				bb.WriteLong(lastSnapshotIndex);
-				Objects.requireNonNull(rafts).put(writeOptions,
+				requireRafts().put(writeOptions,
 						lastSnapshotIndexKey, 0, lastSnapshotIndexKey.length,
 						bb.Bytes, bb.ReadIndex, bb.size());
 				TaskSpec.ofAction(this::snapshot).name("Snapshot").run();
@@ -1281,11 +1295,10 @@ public class LogSequence {
 			var raftLog = new RaftLog(term, lastIndex + 1, log);
 			Binary encodedLog;
 			// unique 存根与日志合入同一 WriteBatch 原子提交，避免中间失败残留孤儿存根或复用 (term, index)。
-			//noinspection DataFlowIssue
-			try (var batch = database.borrowBatch()) {
-				//noinspection DataFlowIssue
-				if (raftLog.getLog().getUnique().getRequestId() > 0)
-					openUniqueRequests(raftLog.getLog().getCreateTime()).save(raftLog, batch);
+			var innerLog = raftLog.requireLog();
+			try (var batch = requireDatabase().borrowBatch()) {
+				if (innerLog.getUnique().getRequestId() > 0)
+					openUniqueRequests(innerLog.getCreateTime()).save(raftLog, batch);
 				encodedLog = new Binary(saveLog(raftLog, batch));
 				batch.commit(writeOptions);
 			}
@@ -1436,7 +1449,10 @@ public class LogSequence {
 					lastIndex = Math.max(lastIndex, r.Argument.getLastIncludedIndex());
 					commitIndex = firstIndex;
 					lastApplied = firstIndex;
-					setVoteFor(Objects.requireNonNull(raft.getLeaderId()));
+					var leaderId = raft.getLeaderId();
+					if (leaderId == null)
+						throw new IllegalStateException("LeaderId is not set during InstallSnapshot finalize");
+					setVoteFor(leaderId);
 					long t = System.nanoTime();
 					try {
 						raft.getStateMachine().loadSnapshot(getCommittedSnapshotFile());
@@ -1471,7 +1487,10 @@ public class LogSequence {
 				// 从已提交快照重建状态机
 				long t = System.nanoTime();
 				try {
-					setVoteFor(Objects.requireNonNull(raft.getLeaderId()));
+					var leaderId = raft.getLeaderId();
+					if (leaderId == null)
+						throw new IllegalStateException("LeaderId is not set during InstallSnapshot finalize");
+					setVoteFor(leaderId);
 					raft.getStateMachine().loadSnapshot(getCommittedSnapshotFile());
 				} catch (Throwable e) {
 					// 日志已清空且 firstIndex 已推进，装载失败无原地恢复路径，fatalKill 由重启自愈。
@@ -1499,16 +1518,17 @@ public class LogSequence {
 	// 持 Raft 锁。文件先就位，批前中断仍可重放旧日志，批后中断则按新指针加载快照。
 	private void replaceLogWithSnapshot(Path path, RaftLog boundary) throws IOException, RocksDBException {
 		long index = boundary.getIndex();
-		//noinspection DataFlowIssue
-		try (var batch = database.borrowBatch()) {
+		var logsTable = requireLogs();
+		var raftsTable = requireRafts();
+		try (var batch = requireDatabase().borrowBatch()) {
 			// 非负 WriteLong 键的首字节均小于 0x80，deleteRange 不含右端点。
-			batch.getWriteBatch().deleteRange(logs.getCfHandle(), ByteBuffer.Empty, new byte[]{(byte)0x80});
+			batch.getWriteBatch().deleteRange(logsTable.getCfHandle(), ByteBuffer.Empty, new byte[]{(byte)0x80});
 			saveLog(boundary, batch);
 			for (var stub : collectUncommittedUniqueRequests())
 				openUniqueRequests(stub.getKey()).removeIfNotApplied(stub.getValue(), batch);
 			var value = ByteBuffer.Allocate(9);
 			value.WriteLong(index);
-			rafts.put(batch, raftsFirstIndexKey, 0, raftsFirstIndexKey.length, value.Bytes, 0, value.WriteIndex);
+			raftsTable.put(batch, raftsFirstIndexKey, 0, raftsFirstIndexKey.length, value.Bytes, 0, value.WriteIndex);
 			publishGenCandidate(path, index);
 			batch.commit(writeOptions);
 		}
@@ -1518,8 +1538,7 @@ public class LogSequence {
 		var uncommitted = new ArrayList<Map.Entry<Long, UniqueRequestId>>();
 		var startKey = ByteBuffer.Allocate(9);
 		startKey.WriteLong(lastApplied + 1);
-		//noinspection DataFlowIssue
-		try (var it = logs.iterator()) {
+		try (var it = requireLogs().iterator()) {
 			for (it.seek(startKey.CopyIf()); RocksDatabase.isValidOrThrow(it); it.next()) {
 				var index = ByteBuffer.Wrap(it.key()).ReadLong();
 				if (index <= lastApplied)
@@ -1727,7 +1746,10 @@ public class LogSequence {
 	}
 
 	public RaftLog lastRaftLogTermIndex() throws RocksDBException {
-		return RaftLog.decodeTermIndex(Objects.requireNonNull(readLogBytes(lastIndex)));
+		var bytes = readLogBytes(lastIndex);
+		if (bytes == null)
+			throw new IllegalStateException("missing lastIndex log at index=" + lastIndex);
+		return RaftLog.decodeTermIndex(bytes);
 	}
 
 	private void cancelLeaderAppendLogs(long startIndex, long endIndex) throws Exception {
@@ -1745,11 +1767,10 @@ public class LogSequence {
 		if (raftLog != null) {
 			var key = ByteBuffer.Allocate(9);
 			key.WriteLong(index);
-			//noinspection DataFlowIssue
-			logs.delete(batch, key.Bytes, 0, key.WriteIndex);
-			//noinspection DataFlowIssue
-			if (raftLog.getLog().getUnique().getRequestId() > 0)
-				openUniqueRequests(raftLog.getLog().getCreateTime()).remove(raftLog, batch);
+			requireLogs().delete(batch, key.Bytes, 0, key.WriteIndex);
+			var innerLog = raftLog.requireLog();
+			if (innerLog.getUnique().getRequestId() > 0)
+				openUniqueRequests(innerLog.getCreateTime()).remove(raftLog, batch);
 		}
 	}
 
@@ -1850,8 +1871,7 @@ public class LogSequence {
 		// 提交成功后更新内存 lastIndex 并取消旧 leaderAppendLogs 回调。
 		if (truncateStart >= 0 || entryIndex < r.Argument.getEntries().size()) {
 			long appendIndex = copyLogIndex;
-			//noinspection DataFlowIssue
-			try (var batch = database.borrowBatch()) {
+			try (var batch = requireDatabase().borrowBatch()) {
 				if (truncateStart >= 0) {
 					for (long index = truncateStart; index <= lastIndex; index++)
 						removeLog(index, batch);

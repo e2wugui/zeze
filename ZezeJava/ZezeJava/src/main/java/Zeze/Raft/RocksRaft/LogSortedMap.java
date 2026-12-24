@@ -16,6 +16,13 @@ public abstract class LogSortedMap<K extends Comparable<K>, V> extends LogBean {
 		return value;
 	}
 
+	final org.pcollections.PSortedMap<K, V> requireValue() {
+		var v = value;
+		if (v == null)
+			throw new IllegalStateException("LogSortedMap value is not initialized");
+		return v;
+	}
+
 	final void setValue(org.pcollections.@Nullable PSortedMap<K, V> value) {
 		this.value = value;
 	}

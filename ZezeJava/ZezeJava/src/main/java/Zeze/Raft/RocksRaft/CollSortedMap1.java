@@ -107,7 +107,7 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		map = Objects.requireNonNull(((LogSortedMap1<K, V>)_log).getValue());
+		map = ((LogSortedMap1<K, V>)_log).requireValue();
 	}
 
 	@Override

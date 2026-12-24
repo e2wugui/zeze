@@ -37,9 +37,9 @@ public class LogSet1<V> extends LogSet<V> {
 	}
 
 	public final boolean add(V item) {
-		//noinspection DataFlowIssue
-		var newSet = getValue().plus(item);
-		if (newSet != getValue()) {
+		var cur = requireValue();
+		var newSet = cur.plus(item);
+		if (newSet != cur) {
 			modified.put(item, PRESENT);
 			setValue(newSet);
 			return true;
@@ -50,9 +50,7 @@ public class LogSet1<V> extends LogSet<V> {
 	public final void addAll(Collection<? extends V> items) {
 		if (items.isEmpty())
 			return;
-		//noinspection DataFlowIssue
-		var cur = getValue();
-		//noinspection DataFlowIssue
+		var cur = requireValue();
 		var next = cur.plusAll(items);
 		if (next != cur) {
 			if (cur.isEmpty())
@@ -68,9 +66,9 @@ public class LogSet1<V> extends LogSet<V> {
 	}
 
 	public final boolean remove(V item) {
-		//noinspection DataFlowIssue
-		var newSet = getValue().minus(item);
-		if (newSet != getValue()) {
+		var cur = requireValue();
+		var newSet = cur.minus(item);
+		if (newSet != cur) {
 			modified.put(item, null);
 			setValue(newSet);
 			return true;
@@ -79,8 +77,7 @@ public class LogSet1<V> extends LogSet<V> {
 	}
 
 	public final void clear() {
-		//noinspection DataFlowIssue
-		getValue().forEach(e -> modified.put(e, null));
+		requireValue().forEach(e -> modified.put(e, null));
 		setValue(Persistents.set());
 	}
 

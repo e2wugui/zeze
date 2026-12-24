@@ -74,12 +74,14 @@ public final class SendSnapshotting {
 		if (state == null)
 			return;
 		var c = state.getConnector();
-		//noinspection DataFlowIssue
+		if (c == null)
+			throw new IllegalStateException("InstallSnapshotState connector is not initialized");
 		logger.info("{} InstallSnapshot LastIncludedIndex={} Done={} c={}", logSequence.getRaft().getName(),
 				state.getLastIncludedIndex(), state.getDone(), c.getName());
 		// 容忍打开文件失败留下的 file==null，避免 cancelAll 抛 NPE 中断关闭流程。
-		if (state.getFile() != null)
-			state.getFile().close();
+		var file = state.getFile();
+		if (file != null)
+			file.close();
 		if (state.getDone() && state.getResultCode() == 0) {
 			c.setNextIndex(state.getLastIncludedIndex() + 1);
 
@@ -115,7 +117,8 @@ public final class SendSnapshotting {
 				end(c);
 				return;
 			}
-			if (state.getFirstLog() == null) {
+			var firstLog = state.getFirstLog();
+			if (firstLog == null) {
 				// 缺失 firstIndex 边界日志时取消本次安装，等待新快照推进后恢复。
 				logger.error("{} startInstallSnapshot: no log at firstIndex={}, cancel install. c={}",
 						logSequence.getRaft().getName(), logSequence.getFirstIndex(), c.getName());
@@ -124,8 +127,8 @@ public final class SendSnapshotting {
 			}
 			state.setTerm(logSequence.getTerm());
 			state.setLeaderId(logSequence.getRaft().getName());
-			state.setLastIncludedIndex(state.getFirstLog().getIndex());
-			state.setLastIncludedTerm(state.getFirstLog().getTerm());
+			state.setLastIncludedIndex(firstLog.getIndex());
+			state.setLastIncludedTerm(firstLog.getTerm());
 
 			logger.info("{} InstallSnapshot Start... Path={} c={}",
 					logSequence.getRaft().getName(), path, c.getName());

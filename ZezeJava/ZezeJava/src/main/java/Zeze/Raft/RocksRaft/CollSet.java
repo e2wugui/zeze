@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
-
 import java.util.Iterator;
 import java.util.function.Consumer;
 import Zeze.Serialize.ByteBuffer;
@@ -23,13 +21,12 @@ public abstract class CollSet<V> extends Collection implements Iterable<V> {
 			var t = Transaction.getCurrent();
 			if (t == null)
 				return set;
-			//noinspection DataFlowIssue
-			Log log = t.getLog(parent().objectId() + variableId());
+			Log log = t.getLog(requireParent().objectId() + variableId());
 			if (log == null)
 				return set;
 			@SuppressWarnings("unchecked")
 			var setLog = (LogSet1<V>)log;
-			return Objects.requireNonNull(setLog.getValue());
+			return setLog.requireValue();
 		}
 		return set;
 	}

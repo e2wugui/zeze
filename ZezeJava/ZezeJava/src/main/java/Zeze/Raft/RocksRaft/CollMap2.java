@@ -4,7 +4,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Objects;
 
 import Zeze.Collections.Persistents;
 import Zeze.Serialize.ByteBuffer;
@@ -122,7 +121,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		map = Objects.requireNonNull(((LogMap2<K, V>)_log).getValue());
+		map = ((LogMap2<K, V>)_log).requireValue();
 	}
 
 	@Override

@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
-
 import java.util.ConcurrentModificationException;
 import java.util.Iterator;
 import java.util.function.Consumer;
@@ -31,13 +29,12 @@ public abstract class CollList<V> extends Collection implements Iterable<V> {
 			var t = Transaction.getCurrent();
 			if (t == null)
 				return list;
-			//noinspection DataFlowIssue
-			Log log = t.getLog(parent().objectId() + variableId());
+			Log log = t.getLog(requireParent().objectId() + variableId());
 			if (log == null)
 				return list;
 			@SuppressWarnings("unchecked")
 			var listLog = (LogList<V>)log;
-			return Objects.requireNonNull(listLog.getValue());
+			return listLog.requireValue();
 		}
 		return list;
 	}

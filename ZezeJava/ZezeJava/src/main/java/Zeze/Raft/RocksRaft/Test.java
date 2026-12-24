@@ -262,7 +262,8 @@ public final class Test {
 			Transaction.requireCurrent().runWhileCommit(() ->
 			{
 				var c = Transaction.requireCurrent().getChanges();
-				//noinspection DataFlowIssue
+				if (c == null)
+					throw new IllegalStateException("changes is null");
 				SimpleAssert.isTrue(c.getBeans().size() == 1);
 				SimpleAssert.isTrue(c.getRecords().size() == 1);
 
@@ -300,8 +301,9 @@ public final class Test {
 	private static void verifyChanges(@Nullable String expected) {
 		Transaction.requireCurrent().runWhileCommit(() -> {
 			var Changes = Transaction.requireCurrent().getChanges();
+			if (Changes == null)
+				throw new IllegalStateException("changes is null");
 			var sb = new StringBuilder();
-			//noinspection DataFlowIssue
 			ByteBuffer.BuildString(sb, Changes.getRecords());
 			if (expected == null || expected.isEmpty())
 				System.out.println(sb);
@@ -362,7 +364,8 @@ public final class Test {
 		rocks.newProcedure(() -> {
 			var value = table.getOrAdd(1);
 			var edit = value.getMap2().get(14);
-			//noinspection DataFlowIssue
+			if (edit == null)
+				throw new IllegalStateException("missing Bean1 key=14");
 			edit.getBean2().setI(2222);
 			verifyChanges("""
 					{(tRocksRaft#0,1):State=2 PutValue=null
@@ -375,13 +378,15 @@ public final class Test {
 	private static void nestProcedure(Rocks rocks, Table<Integer, Bean1> table) throws Exception {
 		rocks.newProcedure(() -> {
 			var value = table.get(1);
-			//noinspection DataFlowIssue
+			if (value == null)
+				throw new IllegalStateException("missing Bean1 key=1");
 			value.getBean2().setI(3333);
 
 			rocks.newProcedure(() ->
 			{
 				var value2 = table.get(1);
-				//noinspection DataFlowIssue
+				if (value2 == null)
+					throw new IllegalStateException("missing Bean1 key=1");
 				value2.getBean2().setI(4444);
 				SimpleAssert.areEqual(4444, value2.getBean2().getI());
 				return -1L;
@@ -399,7 +404,8 @@ public final class Test {
 		rocks.newProcedure(() -> {
 			rocks.newProcedure(() -> {
 				var value = table.get(1);
-				//noinspection DataFlowIssue
+				if (value == null)
+					throw new IllegalStateException("missing Bean1 key=1");
 				value.getMap2().put(4444, new Bean1());
 				value.getMap1().put(4444, 4444);
 				value.getMap1().remove(3);
@@ -460,15 +466,18 @@ public final class Test {
 			// 只简单验证一下最新的数据。
 			var newLeader = getLeader(rocksList, leader);
 			waitLeaderCatchUp(newLeader);
-			//noinspection DataFlowIssue
-			verifyData(newLeader, newLeader.<Integer, Bean1>getTableTemplate("tRocksRaft")
-					.openTable(0), "Bean1(0 I=0 L=0 Map1={} Bean2=Bean2(I=0) Map2={})");
+			var tpl = newLeader.<Integer, Bean1>getTableTemplate("tRocksRaft");
+			if (tpl == null)
+				throw new IllegalStateException("missing table template tRocksRaft");
+			verifyData(newLeader, tpl.openTable(0), "Bean1(0 I=0 L=0 Map1={} Bean2=Bean2(I=0) Map2={})");
 		}
 	}
 
 	private static void runLeader(Rocks rocks) throws Exception {
-		//noinspection DataFlowIssue
-		var table = rocks.<Integer, Bean1>getTableTemplate("tRocksRaft").openTable(0);
+		var tpl = rocks.<Integer, Bean1>getTableTemplate("tRocksRaft");
+		if (tpl == null)
+			throw new IllegalStateException("missing table template tRocksRaft");
+		var table = tpl.openTable(0);
 		remove1(rocks, table);
 
 		putAndEdit(rocks, table);

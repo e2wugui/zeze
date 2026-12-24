@@ -2,8 +2,6 @@ package Zeze.Raft.RocksRaft;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.Objects;
-
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
@@ -119,10 +117,10 @@ public class CollList1<V> extends CollList<V> {
 		for (var opLog : log.getOpLogs()) {
 			switch (opLog.op) {
 			case LogList1.OpLog.OP_MODIFY:
-				list = list.with(opLog.index, Objects.requireNonNull(opLog.value));
+				list = list.with(opLog.index, opLog.requireValue());
 				break;
 			case LogList1.OpLog.OP_ADD:
-				list = list.plus(opLog.index, Objects.requireNonNull(opLog.value));
+				list = list.plus(opLog.index, opLog.requireValue());
 				break;
 			case LogList1.OpLog.OP_REMOVE:
 				list = list.minus(opLog.index);
@@ -137,7 +135,7 @@ public class CollList1<V> extends CollList<V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		list = Objects.requireNonNull(((LogList1<V>)_log).getValue());
+		list = ((LogList1<V>)_log).requireValue();
 	}
 
 	@Override

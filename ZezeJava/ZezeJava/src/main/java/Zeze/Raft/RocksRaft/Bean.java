@@ -36,6 +36,13 @@ public abstract class Bean implements Serializable {
 		return parent;
 	}
 
+	Bean requireParent() {
+		var p = parent;
+		if (p == null)
+			throw new IllegalStateException("RocksRaft Bean parent is not initialized");
+		return p;
+	}
+
 	public final int variableId() {
 		return variableId;
 	}
@@ -54,6 +61,13 @@ public abstract class Bean implements Serializable {
 
 	public final @Nullable TableKey tableKey() {
 		return rootInfo != null ? rootInfo.tableKey() : null;
+	}
+
+	TableKey requireTableKey() {
+		var r = rootInfo;
+		if (r == null)
+			throw new IllegalStateException("RocksRaft Bean tableKey is not initialized");
+		return r.tableKey();
 	}
 
 	public @Nullable Object mapKey() {

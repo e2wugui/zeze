@@ -3,7 +3,6 @@ package Zeze.Raft.RocksRaft;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Objects;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -107,7 +106,7 @@ public class CollSet1<V> extends CollSet<V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		set = Objects.requireNonNull(((LogSet1<V>)_log).getValue());
+		set = ((LogSet1<V>)_log).requireValue();
 	}
 
 	@Override

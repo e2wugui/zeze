@@ -1,6 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.HasManagedException;
@@ -157,7 +156,10 @@ public final class DynamicBean extends Bean {
 			if (current == null || specialTypeId != dynamic.specialTypeId)
 				throw new IllegalStateException("RocksRaft dynamic edit expected type " + dynamic.specialTypeId
 						+ ", found " + specialTypeId);
-			current.followerApply(Objects.requireNonNull(dynamic.edit));
+			var e = dynamic.edit;
+			if (e == null)
+				throw new IllegalStateException("LogDynamic edit is null");
+			current.followerApply(e);
 		}
 	}
 

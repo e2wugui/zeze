@@ -50,8 +50,10 @@ public class LogBeanKey<T extends Encodable> extends Log {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		//noinspection DataFlowIssue
-		value.encode(bb);
+		var v = value;
+		if (v == null)
+			throw new IllegalStateException("LogBeanKey value is null");
+		v.encode(bb);
 	}
 
 	@SuppressWarnings("unchecked")

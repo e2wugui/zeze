@@ -1,9 +1,5 @@
 package Zeze.Raft;
 
-import org.jspecify.annotations.Nullable;
-
-import java.util.Objects;
-
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -18,7 +14,7 @@ public class UniqueRequestState implements Serializable {
 
 	private long logIndex;
 	private boolean isApplied;
-	private @Nullable Binary rpcResult;
+	private Binary rpcResult = Binary.Empty;
 
 	public UniqueRequestState() {
 	}
@@ -26,15 +22,14 @@ public class UniqueRequestState implements Serializable {
 	public UniqueRequestState(RaftLog raftLog, boolean isApplied) {
 		logIndex = raftLog.getIndex();
 		this.isApplied = isApplied;
-		//noinspection DataFlowIssue
-		rpcResult = raftLog.getLog().getRpcResult();
+		rpcResult = raftLog.requireLog().getRpcResult();
 	}
 
 	public boolean isApplied() {
 		return isApplied;
 	}
 
-	public @Nullable Binary getRpcResult() {
+	public Binary getRpcResult() {
 		return rpcResult;
 	}
 
@@ -42,7 +37,7 @@ public class UniqueRequestState implements Serializable {
 	public final void encode(ByteBuffer bb) {
 		bb.WriteLong(logIndex);
 		bb.WriteBool(isApplied);
-		bb.WriteBinary(Objects.requireNonNull(rpcResult));
+		bb.WriteBinary(rpcResult);
 	}
 
 	@Override

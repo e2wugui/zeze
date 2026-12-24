@@ -5,7 +5,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.Objects;
 
 import org.pcollections.Empty;
 import org.pcollections.TreePMap;
@@ -127,7 +126,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		map = Objects.requireNonNull(((LogSortedMap2<K, V>)_log).getValue());
+		map = ((LogSortedMap2<K, V>)_log).requireValue();
 	}
 
 	@Override

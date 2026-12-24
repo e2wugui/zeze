@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
-
 import java.lang.invoke.MethodHandle;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
@@ -38,6 +36,13 @@ public final class Table<K, V extends Bean> {
 
 	public @Nullable ConcurrentLruLike<K, Record<K>> getLruCache() {
 		return lruCache;
+	}
+
+	private ConcurrentLruLike<K, Record<K>> requireLruCache() {
+		var lru = lruCache;
+		if (lru == null)
+			throw new IllegalStateException("Table lruCache is not initialized or closed: " + name);
+		return lru;
 	}
 
 	public Table(Rocks rocks, String templateName, int templateId, Class<K> keyClass, Class<V> valueClass, @Nullable BiPredicate<K, Record<K>> callback) {
@@ -99,8 +104,8 @@ public final class Table<K, V extends Bean> {
 				return true;
 			}
 			r.setRemoved(true);
-			//noinspection DataFlowIssue
-			return lruCache.remove(key, r); // 仅当映射仍指向本记录时删除
+			var lru = lruCache;
+			return lru != null && lru.remove(key, r); // 仅当映射仍指向本记录时删除
 		} finally {
 			r.mutex.unlock();
 		}
@@ -197,8 +202,9 @@ public final class Table<K, V extends Bean> {
 			Record<K> r = getOrLoad(key);
 			cr = new Transaction.RecordAccessed(currentT, r);
 			currentT.addRecordAccessed(r.createRootInfoIfNeed(tkey), cr);
-			if (r.getValue() != null)
-				return (V)Objects.requireNonNull(r.getValue());
+			var existing = r.getValue();
+			if (existing != null)
+				return (V)existing;
 		}
 
 		V add = newValue();
@@ -213,8 +219,9 @@ public final class Table<K, V extends Bean> {
 
 	private Record<K> getOrLoad(K key, @Nullable Bean putValue) {
 		TableKey tkey = new TableKey(name, key);
+		var lru = requireLruCache();
 		while (true) {
-			var r = Objects.requireNonNull(lruCache).getOrAdd(key, () -> {
+			var r = lru.getOrAdd(key, () -> {
 				var newR = new Record<>(keyEncodeFunc);
 				newR.setTable(this);
 				newR.setKey(key);
@@ -227,13 +234,14 @@ public final class Table<K, V extends Bean> {
 
 				if (putValue != null) {
 					r.setValue(putValue);
-					Objects.requireNonNull(r.getValue()).initRootInfo(r.createRootInfoIfNeed(tkey), null);
+					putValue.initRootInfo(r.createRootInfoIfNeed(tkey), null);
 					r.setTimestamp(Record.getNextTimestamp());
 					r.setState(Record.StateLoad);
 				} else if (r.getState() == Record.StateNew) {
-					r.setValue(storageLoad(key));
-					if (r.getValue() != null)
-						Objects.requireNonNull(r.getValue()).initRootInfo(r.createRootInfoIfNeed(tkey), null);
+					var loaded = storageLoad(key);
+					r.setValue(loaded);
+					if (loaded != null)
+						loaded.initRootInfo(r.createRootInfoIfNeed(tkey), null);
 					r.setTimestamp(Record.getNextTimestamp());
 					r.setState(Record.StateLoad);
 				}
@@ -282,7 +290,8 @@ public final class Table<K, V extends Bean> {
 		Transaction currentT = requireCurrentTransaction();
 		TableKey tkey = new TableKey(name, key);
 		var cr = currentT.getRecordAccessed(tkey);
-		//noinspection DataFlowIssue
+		if (cr == null)
+			throw new IllegalStateException("missing RecordAccessed after get: table=" + name + " key=" + key);
 		value.initRootInfo(cr.getOrigin().createRootInfoIfNeed(tkey), null);
 		cr.put(currentT, value);
 		return true;
@@ -362,10 +371,13 @@ public final class Table<K, V extends Bean> {
 
 		case Changes.Record.Edit:
 			r = getOrLoad(key);
-			// 记录缺失即状态机分歧，直接抛 NPE 由 Rocks.followerApply 统一 fatalKill。
-			for (var log : rLog.getLogBean())
-				//noinspection DataFlowIssue
-				r.getValue().followerApply(log); // 最多一个。
+			// 记录缺失即状态机分歧，直接抛异常由 Rocks.followerApply 统一 fatalKill。
+			var cur = r.getValue();
+			for (var log : rLog.getLogBean()) {
+				if (cur == null)
+					throw new IllegalStateException("missing record value for edit. table=" + name + " key=" + key);
+				cur.followerApply(log); // 最多一个。
+			}
 			break;
 
 		default:

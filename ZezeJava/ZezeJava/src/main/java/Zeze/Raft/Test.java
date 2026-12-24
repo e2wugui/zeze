@@ -161,12 +161,12 @@ public class Test {
 		}
 
 		for (var raft : rafts.values())
-			//noinspection DataFlowIssue
-			raft.raft.getServer().start();
+			raft.requireRaft().getServer().start();
 
-		agent = new Agent("Zeze.Raft.Agent.Test", raftConfigStart);
-		Agent.NetClient client = agent.getClient();
-		Objects.requireNonNull(client).AddFactoryHandle(AddCount.TypeId_, new Service.ProtocolFactoryHandle<>(AddCount::new));
+		var testAgent = new Agent("Zeze.Raft.Agent.Test", raftConfigStart);
+		agent = testAgent;
+		Agent.NetClient client = testAgent.requireClient();
+		client.AddFactoryHandle(AddCount.TypeId_, new Service.ProtocolFactoryHandle<>(AddCount::new));
 		client.AddFactoryHandle(GetCount.TypeId_, new Service.ProtocolFactoryHandle<>(GetCount::new));
 		client.start();
 
@@ -207,12 +207,18 @@ public class Test {
 		}
 	}
 
+	private Agent requireAgent() {
+		var a = agent;
+		if (a == null)
+			throw new IllegalStateException("Test agent is not initialized");
+		return a;
+	}
+
 	private long getCurrentCount() {
 		while (true) {
 			try {
 				var r = new GetCount();
-				//noinspection DataFlowIssue
-				agent.sendForWait(r).await();
+				requireAgent().sendForWait(r).await();
 				if (!r.isTimeout() && r.getResultCode() == 0)
 					return r.Result.count;
 			} catch (Exception ignored) {
@@ -277,8 +283,7 @@ public class Test {
 			try {
 				var req = new AddCount();
 				req.setTimeout(3600_000);
-				//noinspection DataFlowIssue
-				tasks.add(agent.sendForWait(req));
+				tasks.add(requireAgent().sendForWait(req));
 				requests.add(req);
 			} catch (Exception e) {
 				//发送错误不统计。
@@ -321,7 +326,7 @@ public class Test {
 	public void runTrace() throws Exception {
 		// 基本测试
 		logger.debug("基本测试");
-		Objects.requireNonNull(agent).sendForWait(new AddCount()).await();
+		requireAgent().sendForWait(new AddCount()).await();
 		expectCount.incrementAndGet();
 		checkCurrentCount("TestAddCount");
 
@@ -355,10 +360,10 @@ public class Test {
 		logger.debug("Leader节点重启网络，【选举】");
 		{
 			var leader = getLeader();
-			//noinspection DataFlowIssue
-			leader.raft.getServer().stop();
-			TaskSpec.ofAction(leader.raft.getServer()::start)
-					.schedule(leader.raft.getRaftConfig().getElectionTimeoutMax());
+			var leaderRaft = leader.requireRaft();
+			leaderRaft.getServer().stop();
+			TaskSpec.ofAction(leaderRaft.getServer()::start)
+					.schedule(leaderRaft.getRaftConfig().getElectionTimeoutMax());
 		}
 		testConcurrent("TestLeaderNodeRestartNet_NewVote", 1);
 
@@ -385,8 +390,7 @@ public class Test {
 		logger.debug("Leader节点重启");
 		{
 			var leader = getLeader();
-			//noinspection DataFlowIssue
-			var StartDelay = leader.raft.getRaftConfig().getElectionTimeoutMax();
+			var StartDelay = leader.requireRaft().getRaftConfig().getElectionTimeoutMax();
 			leader.stopRaft();
 			TaskSpec.ofAction(leader::startRaft).schedule(StartDelay);
 		}
@@ -395,8 +399,7 @@ public class Test {
 		// Snapshot & Load
 		{
 			var leader = getLeader();
-			//noinspection DataFlowIssue
-			leader.raft.getLogSequence().snapshot();
+			leader.requireRaft().getLogSequence().snapshot();
 			leader.stopRaft();
 			leader.startRaft();
 		}
@@ -432,11 +435,11 @@ public class Test {
 		failActions.add(new FailAction("RestartLeaderNetForVote", () ->
 		{
 			var leader = getLeader();
-			//noinspection DataFlowIssue
-			leader.raft.getServer().stop();
+			var leaderRaft = leader.requireRaft();
+			leaderRaft.getServer().stop();
 			// 等待触发重新选举
-			Thread.sleep(leader.raft.getRaftConfig().getElectionTimeoutMax());
-			leader.raft.getServer().start();
+			Thread.sleep(leaderRaft.getRaftConfig().getElectionTimeoutMax());
+			leaderRaft.getServer().start();
 		}));
 		failActions.add(new FailAction("RestartRaft1", () ->
 		{
@@ -465,8 +468,7 @@ public class Test {
 		failActions.add(new FailAction("RestartLeaderRaftForVote", () ->
 		{
 			var leader = getLeader();
-			//noinspection DataFlowIssue
-			var startVoteDelay = leader.raft.getRaftConfig().getElectionTimeoutMax();
+			var startVoteDelay = leader.requireRaft().getRaftConfig().getElectionTimeoutMax();
 			leader.stopRaft();
 			// 等待触发重新选举
 			Thread.sleep(startVoteDelay);
@@ -594,8 +596,8 @@ public class Test {
 	private ArrayList<TestRaft> getNodeNotLeaders() {
 		var NotLeader = new ArrayList<TestRaft>();
 		for (var raft : rafts.values()) {
-			//noinspection DataFlowIssue
-			if (!raft.raft.isLeader())
+			var r = raft.raft;
+			if (r != null && !r.isLeader())
 				NotLeader.add(raft);
 		}
 		return NotLeader;
@@ -745,8 +747,7 @@ public class Test {
 		@Override
 		public void loadSnapshot(String path) throws IOException {
 			_loadSnapshot(path);
-			//noinspection DataFlowIssue
-			logger.info("{} LoadSnapshot Count={}", getRaft().getName(), count);
+			logger.info("{} LoadSnapshot Count={}", requireRaft().getName(), count);
 		}
 
 		// 非重入，由调用者保证串行调用。
@@ -797,8 +798,22 @@ public class Test {
 			return raft;
 		}
 
+		Raft requireRaft() {
+			var r = raft;
+			if (r == null)
+				throw new IllegalStateException("TestRaft raft is not initialized: " + raftName);
+			return r;
+		}
+
 		public @Nullable TestStateMachine getStateMachine() {
 			return stateMachine;
+		}
+
+		TestStateMachine requireStateMachine() {
+			var sm = stateMachine;
+			if (sm == null)
+				throw new IllegalStateException("TestRaft stateMachine is not initialized: " + raftName);
+			return sm;
 		}
 
 		public String getRaftConfigFileName() {
@@ -910,11 +925,10 @@ public class Test {
 		}
 
 		private long processAddCount(AddCount r) {
-			//noinspection DataFlowIssue
-			if (!raft.isLeader())
+			if (!requireRaft().isLeader())
 				return Procedure.RaftRetry; // 快速失败
 
-			TestStateMachine sm = Objects.requireNonNull(stateMachine);
+			TestStateMachine sm = requireStateMachine();
 			sm.lock();
 			try {
 				sm.addCountAndWait(r);
@@ -927,13 +941,13 @@ public class Test {
 
 		@SuppressWarnings("SameReturnValue")
 		private long processGetCount(GetCount r) {
-			//noinspection DataFlowIssue
-			stateMachine.lock();
+			var sm = requireStateMachine();
+			sm.lock();
 			try {
-				r.Result.count = stateMachine.count;
+				r.Result.count = sm.count;
 				r.SendResult();
 			} finally {
-				stateMachine.unlock();
+				sm.unlock();
 			}
 			return Procedure.Success;
 		}

@@ -91,9 +91,15 @@ public final class Agent {
 		return client;
 	}
 
+	public NetClient requireClient() {
+		var c = client;
+		if (c == null)
+			throw new IllegalStateException("Agent client is not initialized");
+		return c;
+	}
+
 	public String getName() {
-		//noinspection DataFlowIssue
-		return client.getName();
+		return requireClient().getName();
 	}
 
 	public @Nullable ConnectorProxy getLeader() {
@@ -145,7 +151,8 @@ public final class Agent {
 		if (pending.putIfAbsent(rpc.getUnique().getRequestId(), rpc) != null)
 			throw new IllegalStateException("duplicate requestId rpc=" + rpc);
 		// 若并发 stop 已置位，由发送方兜底触发超时回调，与 stop 的排空经 pending.remove 互斥。
-		if (stopped) {
+		var client = this.client;
+		if (stopped || client == null) {
 			if (pending.remove(rpc.getUnique().getRequestId()) != null)
 				trigger(List.of(rpc), "AgentStopped");
 			return;
@@ -175,8 +182,10 @@ public final class Agent {
 				logger.debug("sendHandle Rpc={} RequestId={} ResultCode={} Sender={}",
 						rpc.getClass().getSimpleName(), requestId, rpc.getResultCode(), rpc.getSender());
 			}
-			//noinspection DataFlowIssue
-			return rpc.handle.applyAsLong(rpc);
+			var handle = rpc.handle;
+			if (handle == null)
+				throw new IllegalStateException("RaftRpc handle is not initialized: " + rpc.getClass().getSimpleName());
+			return handle.applyAsLong(rpc);
 		}
 		return Procedure.Success;
 	}
@@ -207,8 +216,10 @@ public final class Agent {
 				logger.debug("sendForWaitHandle Rpc={} RequestId={} ResultCode={} Sender={}",
 						rpc.getClass().getSimpleName(), requestId, rpc.getResultCode(), rpc.getSender());
 			}
-			//noinspection DataFlowIssue
-			rpc.future.setResult(rpc);
+			var future = rpc.future;
+			if (future == null)
+				throw new IllegalStateException("RaftRpc future is not initialized: " + rpc.getClass().getSimpleName());
+			future.setResult(rpc);
 		}
 		return Procedure.Success;
 	}
@@ -241,7 +252,8 @@ public final class Agent {
 		if (pending.putIfAbsent(rpc.getUnique().getRequestId(), rpc) != null)
 			throw new IllegalStateException("duplicate requestId rpc=" + rpc);
 		// 若并发 stop 已置位，立即异常完成 future 避免等待者永久挂起。
-		if (stopped) {
+		var client = this.client;
+		if (stopped || client == null) {
 			if (pending.remove(rpc.getUnique().getRequestId()) != null)
 				trigger(List.of(rpc), "AgentStopped");
 			return future;
@@ -431,7 +443,7 @@ public final class Agent {
 	}
 
 	private void initClient() {
-		var client = Objects.requireNonNull(this.client);
+		var client = requireClient();
 		if (client.getConfig().acceptorCount() != 0)
 			throw new IllegalStateException("Acceptor Found!");
 		if (client.getConfig().connectorCount() != 0)
@@ -450,13 +462,14 @@ public final class Agent {
 				client.getConfig().addConnector(new Connector(node.getHost(), node.getPort()));
 		} else {
 			proxyAgent.addAgent(this);
-			leader = proxyAgent.getLeader(raftConfig.getNodes().values().iterator().next());
-			if (leader == null)
+			var firstNode = raftConfig.getNodes().values().iterator().next();
+			var firstLeader = proxyAgent.getLeader(firstNode);
+			if (firstLeader == null)
 				throw new IllegalStateException("proxy leader not found, node not configured with proxy: "
-						+ raftConfig.getNodes().values().iterator().next().getName());
-			//noinspection DataFlowIssue
+						+ firstNode.getName());
+			leader = firstLeader;
 			logger.info("proxy first leader {} {}_{}",
-					leader.getName(), leader.getConnector().getHostNameOrAddress(), leader.getConnector().getPort());
+					firstLeader.getName(), firstLeader.getConnector().getHostNameOrAddress(), firstLeader.getConnector().getPort());
 			// 预先建立全部代理节点连接，供后续 GetLeader 首发现使用。
 			for (var node : raftConfig.getNodes().values())
 				proxyAgent.getLeader(node);
@@ -514,7 +527,7 @@ public final class Agent {
 						var g = (GetLeader)p; // 代理应答为隧道解码的新实例，需从回调参数 p 读取
 						if (g.getResultCode() == Procedure.Success) {
 							var leaderId = g.Result.getLeaderId();
-							var leaderNode = leaderId == null || leaderId.isEmpty() ? null : raftConfig.getNodes().get(leaderId);
+							var leaderNode = leaderId.isEmpty() ? null : raftConfig.getNodes().get(leaderId);
 							if (leaderNode != null) {
 								var r = new LeaderIs();
 								r.Argument.setTerm(g.Result.getTerm());
@@ -526,7 +539,7 @@ public final class Agent {
 						pending.decrementAndGet();
 						return 0;
 					});
-					ProxyAgent.send(client, proxyAgent, get, nodeProxy, socket);
+					ProxyAgent.send(requireClient(), proxyAgent, get, nodeProxy, socket);
 				}
 				var r = future.getNow(null);
 				if (r != null)
@@ -549,18 +562,22 @@ public final class Agent {
 					proxyAgent.markDiscoverNoAnswer();
 				return;
 			}
-			var newLeader = proxyAgent.getLeader(Objects.requireNonNull(raftConfig.getNodes().get(r.Argument.getLeaderId())));
+			var leaderNode = raftConfig.getNodes().get(r.Argument.getLeaderId());
+			if (leaderNode == null)
+				return;
+			var newLeader = proxyAgent.getLeader(leaderNode);
 			proxyAgent.clearDiscoverImmunity();
-			setLeader(r, newLeader);
+			if (newLeader != null)
+				setLeader(r, newLeader);
 		} catch (Throwable e) { // 首发现失败时回退至默认首节点猜测
 			logger.warn("proxy leader discover fail. name={}", getName(), e);
 		}
 	}
 
 	private @Nullable Connector getRandomConnector(@Nullable Connector except) {
-		//noinspection DataFlowIssue
-		var notMe = new ArrayList<Connector>(client.getConfig().connectorCount());
-		client.getConfig().forEachConnector(c -> {
+		var netConfig = requireClient().getConfig();
+		var notMe = new ArrayList<Connector>(netConfig.connectorCount());
+		netConfig.forEachConnector(c -> {
 			if (c != except)
 				notMe.add(c);
 		});
@@ -598,30 +615,35 @@ public final class Agent {
 			}
 		}
 
-		//noinspection DataFlowIssue
-		var node = client.getConfig().findConnector(Objects.requireNonNull(r.Argument.getLeaderId()));
+		var client = requireClient();
+		var leaderId = r.Argument.getLeaderId();
+		var node = client.getConfig().findConnector(leaderId);
 		if (node == null) {
 			// 本地缺少该 Leader 的连接器时按地址动态补充。
-			var address = r.Argument.getLeaderId().split("_");
+			var address = leaderId.split("_");
 			if (address.length != 2)
 				return 0;
 
 			OutObject<Connector> outNode = new OutObject<>();
-			if (client.getConfig().tryGetOrAddConnector(address[0], Integer.parseInt(address[1]), true, outNode))
-				//noinspection DataFlowIssue
-				outNode.value.start();
+			if (client.getConfig().tryGetOrAddConnector(address[0], Integer.parseInt(address[1]), true, outNode)) {
+				var added = outNode.value;
+				if (added == null)
+					throw new IllegalStateException("tryGetOrAddConnector returned null for " + leaderId);
+				added.start();
+			}
 			node = outNode.value;
 		} else {
 			// 代理隧道解码的 rpc 无 sender，跳过自指校验。
-			//noinspection DataFlowIssue
-			if (r.getSender() != null && !r.Argument.isLeader() && r.Argument.getLeaderId().equals(r.getSender().getConnector().getName())) {
+			var sender = r.getSender();
+			var senderConnector = sender != null ? sender.getConnector() : null;
+			if (senderConnector != null && !r.Argument.isLeader() && leaderId.equals(senderConnector.getName())) {
 				logger.warn("New Leader Is Not A Leader.");
 				// 对端声称自己是 Leader 但 isLeader 为 false，改选其他节点。
 				node = getRandomConnector(node);
 			}
 		}
 
-		if (setLeader(r, new ConnectorProxy(Objects.requireNonNull(node))))
+		if (setLeader(r, new ConnectorProxy(Objects.requireNonNull(node, "leader connector not found: " + leaderId))))
 			resend(true);
 
 		r.SendResultCode(0);
@@ -664,7 +686,6 @@ public final class Agent {
 		}
 		if (isDebugEnabled)
 			logger.debug("Found {} RaftRpc cancel", removed.size());
-		//noinspection DataFlowIssue
 		Task.getCriticalThreadPool().execute(() -> trigger(removed, "Cancel"));
 	}
 
@@ -706,7 +727,7 @@ public final class Agent {
 				if (isDebugEnabled)
 					logger.debug("ReSend {}/{} {}", pending.size(), leaderSocket, rpc);
 				rpc.setSendTime(now);
-				if (!ProxyAgent.send(client, proxyAgent, rpc, leader, leaderSocket)) {
+				if (!ProxyAgent.send(requireClient(), proxyAgent, rpc, leader, leaderSocket)) {
 					logger.info("SendRequest failed {}", rpc);
 					// 停止本轮发送，但继续回收后续已超时的请求。
 					canSend = false;
@@ -717,7 +738,6 @@ public final class Agent {
 			if (isDebugEnabled)
 				logger.debug("Found {} RaftRpc timeout", removed.size());
 			var removed0 = removed;
-			//noinspection DataFlowIssue
 			Task.getCriticalThreadPool().execute(() -> trigger(removed0));
 		}
 	}
@@ -733,12 +753,15 @@ public final class Agent {
 			r.setIsTimeout(true);
 			// 同时设置 isTimeout 与 Timeout 错误码，保证仅检查 resultCode 的回调路径也能感知超时。
 			r.setResultCode(Procedure.Timeout);
-			if (null != r.future) {
-				r.future.setException(new RpcTimeoutException(reason));
+			var future = r.future;
+			if (null != future) {
+				future.setException(new RpcTimeoutException(reason));
 			} else {
 				try {
-					//noinspection DataFlowIssue
-					r.handle.applyAsLong(r);
+					var handle = r.handle;
+					if (handle == null)
+						throw new IllegalStateException("RaftRpc handle is not initialized: " + r.getClass().getSimpleName());
+					handle.applyAsLong(r);
 				} catch (Throwable e) {
 					logger.error("", e);
 				}
@@ -756,11 +779,11 @@ public final class Agent {
 				return false;
 			}
 
-			//noinspection DataFlowIssue
+			var oldLeader = leader;
 			logger.info("proxy set leader {} {}_{}->{} {}_{}",
-					null != leader ? leader.getName() : "",
-					null != leader ? leader.getConnector().getHostNameOrAddress() : "",
-					null != leader ? leader.getConnector().getPort() : "",
+					oldLeader != null ? oldLeader.getName() : "",
+					oldLeader != null ? oldLeader.getConnector().getHostNameOrAddress() : "",
+					oldLeader != null ? oldLeader.getConnector().getPort() : "",
 					newLeader.getName(),
 					newLeader.getConnector().getHostNameOrAddress(),
 					newLeader.getConnector().getPort());
@@ -815,7 +838,6 @@ public final class Agent {
 			// Direct 优先于池化（含 dispatchProtocolToInternalThreadPool），保证显式声明串行的协议在调用线程按序执行。
 			if (factoryHandle.Mode != DispatchMode.Direct
 					&& (p.getTypeId() == LeaderIs.TypeId_ || isHandshakeProtocol(p.getTypeId()) || agent.dispatchProtocolToInternalThreadPool)) {
-				//noinspection DataFlowIssue
 				Task.getCriticalThreadPool().execute(() -> TaskSpec.ofFunc(() -> p.handle(this, factoryHandle)).name("InternalRequest").call());
 			} else
 				TaskSpec.ofFunc(() -> p.handle(this, factoryHandle), p, (__, code) -> p.trySendResultCode(code))
@@ -856,15 +878,18 @@ public final class Agent {
 				out.value = agent;
 			try {
 				var future = new TaskCompletionSource<@Nullable Connector>();
-				//noinspection DataFlowIssue
-				agent.setOnSetLeader((_agent) -> future.setResult(_agent.getLeader().getConnector()));
-				//noinspection DataFlowIssue
-				agent.getClient().start();
-				var netConfig = agent.getClient().getConfig();
+				agent.setOnSetLeader((_agent) -> {
+					var l = _agent.getLeader();
+					if (l != null)
+						future.setResult(l.getConnector());
+				});
+				var client = agent.requireClient();
+				client.start();
+				var netConfig = client.getConfig();
 				// 主动发起 GetLeader 与 onSetLeader 广播双路竞争唤醒，先到达者生效。
 				agent.getLeaderAsync((get) -> {
 					if (get.getResultCode() == 0)
-						future.setResult(netConfig.findConnector(Objects.requireNonNull(get.Result.getLeaderId())));
+						future.setResult(netConfig.findConnector(get.Result.getLeaderId()));
 					return 0;
 				});
 				if (timeoutMs <= 0) {
@@ -887,14 +912,16 @@ public final class Agent {
 
 	public static @Nullable Connector waitForLeader(Agent agent, RaftConfig raftConfig, long timeoutMs) {
 		var future = new TaskCompletionSource<@Nullable Connector>();
-		//noinspection DataFlowIssue
-		agent.setOnSetLeader((_agent) -> future.setResult(_agent.getLeader().getConnector()));
-		//noinspection DataFlowIssue
-		var netConfig = agent.getClient().getConfig();
+		agent.setOnSetLeader((_agent) -> {
+			var l = _agent.getLeader();
+			if (l != null)
+				future.setResult(l.getConnector());
+		});
+		var netConfig = agent.requireClient().getConfig();
 		// onSetLeader 与 GetLeader 双路竞争唤醒，先到达者生效。
 		agent.getLeaderAsync((get) -> {
 			if (get.getResultCode() == 0)
-				future.setResult(netConfig.findConnector(Objects.requireNonNull(get.Result.getLeaderId())));
+				future.setResult(netConfig.findConnector(get.Result.getLeaderId()));
 			return 0;
 		});
 		if (timeoutMs <= 0) {
@@ -930,8 +957,7 @@ public final class Agent {
 					+ raftConfig.getAppendEntriesTimeout();
 		}
 		var future = new TaskCompletionSource<@Nullable Connector>();
-		//noinspection DataFlowIssue
-		var netConfig = agent.getClient().getConfig();
+		var netConfig = agent.requireClient().getConfig();
 		agent.setOnSetLeader(_agent -> {
 			var current = _agent.getLeader();
 			if (current != null && !excludeNames.contains(current.getName()))
@@ -955,7 +981,7 @@ public final class Agent {
 					var g = (GetLeader)p;
 					if (!g.isTimeout() && g.getResultCode() == 0) {
 						var leaderId = g.Result.getLeaderId();
-						if (leaderId != null && !leaderId.isEmpty() && !excludeNames.contains(leaderId)) {
+						if (!leaderId.isEmpty() && !excludeNames.contains(leaderId)) {
 							var found = netConfig.findConnector(leaderId);
 							if (found != null)
 								future.setResult(found);
@@ -974,11 +1000,11 @@ public final class Agent {
 
 	public java.util.List<ConnectorProxy> getActiveSuggestMajorityConnectors() {
 		var result = new ArrayList<ConnectorProxy>();
+		var netConfig = requireClient().getConfig();
 		for (var node : raftConfig.getNodes().values()) {
 			if (!node.isSuggestMajority())
 				continue;
-			//noinspection DataFlowIssue
-			var connector = client.getConfig().findConnector(node.getName());
+			var connector = netConfig.findConnector(node.getName());
 			if (null != connector && connector.TryGetReadySocket() != null)
 				result.add(new ConnectorProxy(connector));
 		}
@@ -1006,8 +1032,10 @@ public final class Agent {
 				return null;
 
 			// 检测活跃的建议的节点数量足够，达到多数派；
-			//noinspection DataFlowIssue
-			if (agentOut.value.getActiveSuggestMajorityConnectors().size() < raftConfig.getMajorityCount())
+			var agent = agentOut.value;
+			if (agent == null)
+				return "no leader.";
+			if (agent.getActiveSuggestMajorityConnectors().size() < raftConfig.getMajorityCount())
 				return "active suggest majority count not enough.";
 			// 逐个停止非建议节点连接以平滑驱赶 Leader，避免同时停止导致最新日志无法传播。
 			while (!leaderNode.isSuggestMajority()) {
@@ -1018,7 +1046,7 @@ public final class Agent {
 				stoppeds.add(leader);
 				stoppedNames.add(leader.getName());
 				// 等待选举出不在已停止集合内的新 Leader，避免停连接后仍向旧 Leader 忙查。
-				leader = waitForLeader(agentOut.value, raftConfig, stoppedNames, 0);
+				leader = waitForLeader(agent, raftConfig, stoppedNames, 0);
 				if (null == leader)
 					return "no leader.";
 				leaderNode = raftConfig.getNodes().get(leader.getName());

@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -39,6 +37,13 @@ public class LogList1<V> extends LogList<V> {
 			this.value = value;
 		}
 
+		V requireValue() {
+			var v = value;
+			if (v == null)
+				throw new IllegalStateException("OpLog value is null for op=" + op);
+			return v;
+		}
+
 		@Override
 		public String toString() {
 			return "{" + op + ',' + index + ',' + value + '}';
@@ -59,20 +64,25 @@ public class LogList1<V> extends LogList<V> {
 		return opLogs;
 	}
 
+	final SerializeHelper.CodecFuncs<V> requireValueCodecFuncs() {
+		var codec = valueCodecFuncs;
+		if (codec == null)
+			throw new IllegalStateException("LogList1 valueCodecFuncs is not initialized");
+		return codec;
+	}
+
 	// 可变方法非 final，供 LogList2 覆写以同步维护 addSet。
 	@SuppressWarnings("ConstantConditions")
 	public void add(V item) {
 		if (item == null)
 			throw new IllegalArgumentException("null item");
-		var list = Objects.requireNonNull(getValue());
+		var list = requireValue();
 		setValue(list.plus(item));
 		opLogs.add(new OpLog<>(OpLog.OP_ADD, list.size(), item));
 	}
 
 	public boolean addAll(Collection<? extends V> items) {
-		//noinspection DataFlowIssue
-		var cur = getValue();
-		//noinspection DataFlowIssue
+		var cur = requireValue();
 		int addIndex = cur.size();
 		var list = cur.plusAll(items);
 		if (list == cur)
@@ -90,8 +100,7 @@ public class LogList1<V> extends LogList<V> {
 	}
 
 	public final boolean remove(V item) {
-		//noinspection DataFlowIssue
-		var index = getValue().indexOf(item);
+		var index = requireValue().indexOf(item);
 		if (index < 0)
 			return false;
 		remove(index);
@@ -105,13 +114,12 @@ public class LogList1<V> extends LogList<V> {
 	}
 
 	public void add(int index, V item) {
-		//noinspection DataFlowIssue
-		setValue(getValue().plus(index, item));
+		setValue(requireValue().plus(index, item));
 		opLogs.add(new OpLog<>(OpLog.OP_ADD, index, item));
 	}
 
 	public V set(int index, V item) {
-		var list = Objects.requireNonNull(getValue());
+		var list = requireValue();
 		var old = list.get(index);
 		setValue(list.with(index, item));
 		opLogs.add(new OpLog<>(OpLog.OP_MODIFY, index, item));
@@ -119,7 +127,7 @@ public class LogList1<V> extends LogList<V> {
 	}
 
 	public V remove(int index) {
-		var list = Objects.requireNonNull(getValue());
+		var list = requireValue();
 		var old = list.get(index);
 		setValue(list.minus(index));
 		opLogs.add(new OpLog<>(OpLog.OP_REMOVE, index, old));
@@ -128,23 +136,21 @@ public class LogList1<V> extends LogList<V> {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		//noinspection DataFlowIssue
-		var encoder = valueCodecFuncs.encoder;
+		var encoder = requireValueCodecFuncs().encoder;
 		bb.WriteUInt(opLogs.size());
 		for (var opLog : opLogs) {
 			bb.WriteUInt(opLog.op);
 			if (opLog.op < OpLog.OP_CLEAR) {
 				bb.WriteUInt(opLog.index);
 				if (opLog.op < OpLog.OP_REMOVE)
-					encoder.accept(bb, Objects.requireNonNull(opLog.value));
+					encoder.accept(bb, opLog.requireValue());
 			}
 		}
 	}
 
 	@Override
 	public void decode(IByteBuffer bb) {
-		//noinspection DataFlowIssue
-		var decoder = valueCodecFuncs.decoder;
+		var decoder = requireValueCodecFuncs().decoder;
 		opLogs.clear();
 		for (var logSize = bb.ReadUInt(); --logSize >= 0; ) {
 			int op = bb.ReadUInt();

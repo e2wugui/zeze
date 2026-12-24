@@ -303,11 +303,10 @@ public final class RaftConfig {
 		this.sortedNamesBinary = sortedNamesBinary;
 	}
 
-	private RaftConfig(@Nullable Document xml, @Nullable String filename, @Nullable Element self) {
+	private RaftConfig(Document xml, @Nullable String filename, Element self) {
 		xmlDocument = xml;
 		xmlFileName = filename;
 		this.self = self;
-		//noinspection DataFlowIssue
 		name = self.getAttribute("Name");
 		if (name.indexOf('_') < 0) {
 			int p = name.lastIndexOf(':');
@@ -511,16 +510,17 @@ public final class RaftConfig {
 		}
 
 		void save(Document doc, Element parent) {
-			if (self == null) {
-				self = doc.createElement("node");
-				parent.appendChild(self);
+			var e = self;
+			if (e == null) {
+				e = doc.createElement("node");
+				parent.appendChild(e);
+				self = e;
 			}
-			//noinspection DataFlowIssue
-			self.setAttribute("Host", host);
-			self.setAttribute("Port", String.valueOf(port));
-			self.setAttribute("ProxyHost", proxyHost);
-			self.setAttribute("ProxyPort", String.valueOf(proxyPort));
-			self.setAttribute("SuggestMajority", String.valueOf(suggestMajority));
+			e.setAttribute("Host", host);
+			e.setAttribute("Port", String.valueOf(port));
+			e.setAttribute("ProxyHost", proxyHost);
+			e.setAttribute("ProxyPort", String.valueOf(proxyPort));
+			e.setAttribute("SuggestMajority", String.valueOf(suggestMajority));
 		}
 
 		@Override

@@ -2,8 +2,6 @@ package Zeze.Raft;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.Objects;
-
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Application;
 import Zeze.Config;
@@ -68,12 +66,15 @@ public class ProxyServer extends Service {
 		}
 		raftRpc.setProxyRequest(r);
 
+		var fh = outFactoryHandle.value;
+		if (fh == null)
+			throw new IllegalStateException("Protocol.decode missing factoryHandle");
 		// 与 Server.dispatchProtocol 对齐：以下控制类请求无需 Leader 身份且不填 createTime，提前派发以跳过 Leader 门槛与去重校验。
 		var pTypeId = p.getTypeId();
 		if (pTypeId == GetLeader.TypeId_ || pTypeId == StartServerConnector.TypeId_ || pTypeId == StopServerConnector.TypeId_) {
-			server.dispatchRaftRequest(p, () -> TaskSpec.ofFunc(() -> p.handle(server, Objects.requireNonNull(outFactoryHandle.value)),
+			server.dispatchRaftRequest(p, () -> TaskSpec.ofFunc(() -> p.handle(server, fh),
 							p, (__, code) -> p.trySendResultCode(code)).call(),
-					p.getClass().getName(), () -> p.SendResultCode(Procedure.RaftRetry), outFactoryHandle.value.Mode);
+					p.getClass().getName(), () -> p.SendResultCode(Procedure.RaftRetry), fh.Mode);
 			return 0;
 		}
 
@@ -84,12 +85,11 @@ public class ProxyServer extends Service {
 				return 0;
 			}
 
-			//noinspection DataFlowIssue
 			server.dispatchRaftRequest(p,
-					() -> server.processRequest(p, Objects.requireNonNull(outFactoryHandle.value)),
+					() -> server.processRequest(p, fh),
 					p.getClass().getName(),
 					() -> p.SendResultCode(Procedure.RaftRetry),
-					outFactoryHandle.value.Mode);
+					fh.Mode);
 			return 0;
 		}
 
@@ -142,7 +142,10 @@ public class ProxyServer extends Service {
 							if (null != rpc.getResponseHandle()) {
 								@SuppressWarnings("rawtypes")
 								var originHandle = (ProtocolHandle)rpc.getResponseHandle();
-								localService.dispatchRpcResponse(resultRpc, originHandle, Objects.requireNonNull(outFh.value));
+								var fh = outFh.value;
+								if (fh == null)
+									throw new IllegalStateException("Protocol.decode missing factoryHandle");
+								localService.dispatchRpcResponse(resultRpc, originHandle, fh);
 							} else if (rpc.getFuture() != null) {
 								// 无 responseHandle 时按 future 路径回填 ResultCode 与 Result。
 								rpc.setResultCode(resultRpc.getResultCode());

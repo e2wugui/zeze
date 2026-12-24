@@ -16,6 +16,13 @@ public abstract class LogSet<V> extends LogBean {
 		return value;
 	}
 
+	final org.pcollections.PSet<V> requireValue() {
+		var v = value;
+		if (v == null)
+			throw new IllegalStateException("LogSet value is not initialized");
+		return v;
+	}
+
 	public final void setValue(org.pcollections.@Nullable PSet<V> value) {
 		this.value = value;
 	}

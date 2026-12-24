@@ -1,7 +1,5 @@
 package Zeze.Raft;
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.function.IntFunction;
@@ -44,6 +42,13 @@ public final class RaftLog implements Serializable {
 		return log;
 	}
 
+	public Log requireLog() {
+		var l = log;
+		if (l == null)
+			throw new IllegalStateException("RaftLog log is not initialized");
+		return l;
+	}
+
 	public @Nullable IntFunction<@Nullable Log> getLogFactory() {
 		return logFactory;
 	}
@@ -70,18 +75,23 @@ public final class RaftLog implements Serializable {
 	public void encode(ByteBuffer bb) {
 		bb.WriteLong(term);
 		bb.WriteLong(index);
-		//noinspection DataFlowIssue
-		bb.WriteInt4((int)log.typeId());
-		log.encode(bb);
+		var l = requireLog();
+		bb.WriteInt4((int)l.typeId());
+		l.encode(bb);
 	}
 
 	@Override
 	public void decode(IByteBuffer bb) {
 		term = bb.ReadLong();
 		index = bb.ReadLong();
-		log = Objects.requireNonNull(logFactory).apply(bb.ReadInt4());
-		//noinspection DataFlowIssue
-		log.decode(bb);
+		var factory = logFactory;
+		if (factory == null)
+			throw new IllegalStateException("RaftLog logFactory is not initialized");
+		var decoded = factory.apply(bb.ReadInt4());
+		if (decoded == null)
+			throw new IllegalStateException("RaftLog logFactory returned null");
+		decoded.decode(bb);
+		log = decoded;
 	}
 
 	public ByteBuffer encode() {

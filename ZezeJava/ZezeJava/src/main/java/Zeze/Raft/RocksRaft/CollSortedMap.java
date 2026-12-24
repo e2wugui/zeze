@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.Iterator;
@@ -41,13 +39,12 @@ public abstract class CollSortedMap<K extends Comparable<K>, V> extends Collecti
 			var t = Transaction.getCurrent();
 			if (t == null)
 				return map;
-			//noinspection DataFlowIssue
-			var log = t.getLog(parent().objectId() + variableId());
+			var log = t.getLog(requireParent().objectId() + variableId());
 			if (log == null)
 				return map;
 			@SuppressWarnings("unchecked")
 			var mapLog = (LogSortedMap1<K, V>)log;
-			return Objects.requireNonNull(mapLog.getValue());
+			return mapLog.requireValue();
 		}
 		return map;
 	}

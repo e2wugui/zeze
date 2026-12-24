@@ -49,8 +49,10 @@ public abstract class Log implements Serializable {
 	}
 
 	public final long getLogKey() {
-		//noinspection DataFlowIssue
-		return belong.objectId() + variableId;
+		var b = belong;
+		if (b == null)
+			throw new IllegalStateException("RocksRaft Log belong is not initialized");
+		return b.objectId() + variableId;
 	}
 
 	public void collect(Changes changes, Bean recent, Log vlog) {

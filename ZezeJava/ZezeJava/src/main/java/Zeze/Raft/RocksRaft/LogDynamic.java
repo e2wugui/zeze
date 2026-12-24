@@ -1,6 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
@@ -68,8 +67,12 @@ final class LogDynamic extends LogBean {
 			var replacement = value;
 			if (replacement != null)
 				replacement.encode(bb);
-		} else
-			Objects.requireNonNull(edit).encode(bb);
+		} else {
+			var e = edit;
+			if (e == null)
+				throw new IllegalStateException("LogDynamic edit is null");
+			e.encode(bb);
+		}
 	}
 
 	@Override

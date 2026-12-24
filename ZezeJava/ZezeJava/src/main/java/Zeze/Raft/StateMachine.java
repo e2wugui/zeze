@@ -53,8 +53,7 @@ public abstract class StateMachine extends ReentrantLock {
 
 	/** 一条日志的应用入口；持久化状态机可将业务修改与应用完成事实同批提交。调用方持有Raft锁。 */
 	public void apply(RaftLog log) throws Exception {
-		//noinspection DataFlowIssue
-		log.getLog().apply(log, this);
+		log.requireLog().apply(log, this);
 	}
 
 	/** 内部心跳可能触发leader-ready回调，原子状态机须先提交水位再触发它。 */

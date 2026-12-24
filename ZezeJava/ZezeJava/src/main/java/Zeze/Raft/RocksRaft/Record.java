@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.atomic.AtomicLong;
@@ -83,7 +81,7 @@ public final class Record<K> {
 				return;
 			}
 			setRemoved(true); // 并发 getOrLoad 经 removed 标志重试换新记录
-			lru.remove(Objects.requireNonNull(getKey()), this); // 仅当映射仍指向本记录时移除
+			lru.remove(requireKey(), this); // 仅当映射仍指向本记录时移除
 		} finally {
 			mutex.unlock();
 		}
@@ -125,12 +123,26 @@ public final class Record<K> {
 		return table;
 	}
 
+	Table<K, ?> requireTable() {
+		var t = table;
+		if (t == null)
+			throw new IllegalStateException("RocksRaft Record table is not initialized");
+		return t;
+	}
+
 	public void setTable(Table<K, ?> value) {
 		table = value;
 	}
 
 	public @Nullable K getKey() {
 		return key;
+	}
+
+	K requireKey() {
+		var k = key;
+		if (k == null)
+			throw new IllegalStateException("RocksRaft Record key is not initialized");
+		return k;
 	}
 
 	public void setKey(K value) {
@@ -166,7 +178,7 @@ public final class Record<K> {
 	void flush(RocksDatabase.Batch batch, ByteBuffer keyBB, ByteBuffer valueBB) throws RocksDBException {
 		try {
 			keyBB.Reset();
-			keyEncodeFunc.accept(keyBB, Objects.requireNonNull(getKey()));
+			keyEncodeFunc.accept(keyBB, requireKey());
 			var value = this.value;
 			if (value != null) {
 				int preAlloc = ByteBuffer.clampPreAllocSize(value.preAllocSize());
@@ -176,11 +188,9 @@ public final class Record<K> {
 					valueBB.Reset();
 				value.encode(valueBB);
 				value.preAllocSize(valueBB.WriteIndex);
-				//noinspection DataFlowIssue
-				getTable().getRocksTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
+				requireTable().getRocksTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
 			} else
-				//noinspection DataFlowIssue
-				getTable().getRocksTable().delete(batch, keyBB.Bytes, keyBB.WriteIndex);
+				requireTable().getRocksTable().delete(batch, keyBB.Bytes, keyBB.WriteIndex);
 		} finally {
 			if (keyBB.capacity() > MAX_RETAINED_FLUSH_BUFFER_BYTES)
 				keyBB.FreeInternalBuffer();

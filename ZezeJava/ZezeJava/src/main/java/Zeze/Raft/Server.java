@@ -115,8 +115,10 @@ public class Server extends HandshakeBoth {
 
 		@Override
 		public void OnSocketClose(AsyncSocket closed, @Nullable Throwable e) throws Exception {
-			//noinspection DataFlowIssue
-			Raft raft = (((Server)closed.getService())).getRaft();
+			var service = closed.getService();
+			if (service == null)
+				throw new IllegalStateException("Socket service is not initialized");
+			Raft raft = ((Server)service).getRaft();
 			Raft.executeImportantTask(() -> {
 				// 异步切线程避免 lock(socket) -> lock(Raft) 死锁。
 				raft.lock();
@@ -135,8 +137,10 @@ public class Server extends HandshakeBoth {
 		@Override
 		public void OnSocketHandshakeDone(AsyncSocket so) {
 			super.OnSocketHandshakeDone(so);
-			//noinspection DataFlowIssue
-			Raft raft = (((Server)getService())).getRaft();
+			var service = getService();
+			if (service == null)
+				throw new IllegalStateException("Connector service is not initialized");
+			Raft raft = ((Server)service).getRaft();
 			Raft.executeImportantTask(() -> TaskSpec.ofAction(() -> {
 				raft.lock();
 				try {
@@ -213,9 +217,8 @@ public class Server extends HandshakeBoth {
 				if (state != null) {
 					if (state != UniqueRequestState.NOT_FOUND) {
 						if (state.isApplied()) {
-							//noinspection DataFlowIssue
-							p.SendResultCode(Procedure.RaftApplied,
-									state.getRpcResult().size() > 0 ? state.getRpcResult() : null);
+							var rpcResult = state.getRpcResult();
+							p.SendResultCode(Procedure.RaftApplied, rpcResult.size() > 0 ? rpcResult : null);
 							return 0L;
 						}
 						p.SendResultCode(Procedure.DuplicateRequest);
@@ -308,10 +311,11 @@ public class Server extends HandshakeBoth {
 		TaskSpec.ofAction(() -> {
 			raft.lock();
 			try {
-				if (raft.isReadyLeader()) {
+				var leaderId = raft.getLeaderId();
+				if (raft.isReadyLeader() && leaderId != null) {
 					var r = new LeaderIs();
 					r.Argument.setTerm(raft.getLogSequence().getTerm());
-					r.Argument.setLeaderId(raft.getLeaderId());
+					r.Argument.setLeaderId(leaderId);
 					r.Argument.setLeader(raft.isLeader());
 					r.Send(so);
 				}

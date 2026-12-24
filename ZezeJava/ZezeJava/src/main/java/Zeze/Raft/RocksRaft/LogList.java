@@ -18,6 +18,13 @@ public abstract class LogList<V> extends LogBean {
 		return value;
 	}
 
+	final PVector<V> requireValue() {
+		var v = value;
+		if (v == null)
+			throw new IllegalStateException("LogList value is not initialized");
+		return v;
+	}
+
 	final void setValue(@Nullable PVector<V> value) {
 		this.value = value;
 	}

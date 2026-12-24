@@ -2,8 +2,6 @@ package Zeze.Raft.RocksRaft;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.Objects;
-
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Collections.Persistents;
@@ -147,14 +145,14 @@ public class CollList2<V extends Bean> extends CollList<V> {
 		for (var opLog : log.getOpLogs()) {
 			tmp = switch (opLog.op) {
 				case LogList1.OpLog.OP_MODIFY -> {
-					//noinspection DataFlowIssue
-					opLog.value.initRootInfo(rootInfo(), this);
-					yield tmp.with(opLog.index, Objects.requireNonNull(opLog.value));
+					var v = opLog.requireValue();
+					v.initRootInfo(rootInfo(), this);
+					yield tmp.with(opLog.index, v);
 				}
 				case LogList1.OpLog.OP_ADD -> {
-					//noinspection DataFlowIssue
-					opLog.value.initRootInfo(rootInfo(), this);
-					yield tmp.plus(opLog.index, Objects.requireNonNull(opLog.value));
+					var v = opLog.requireValue();
+					v.initRootInfo(rootInfo(), this);
+					yield tmp.plus(opLog.index, v);
 				}
 				case LogList1.OpLog.OP_REMOVE -> tmp.minus(opLog.index);
 				case LogList1.OpLog.OP_CLEAR -> Persistents.vector();
@@ -171,7 +169,7 @@ public class CollList2<V extends Bean> extends CollList<V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		list = Objects.requireNonNull(((LogList2<V>)_log).getValue());
+		list = ((LogList2<V>)_log).requireValue();
 	}
 
 	@Override

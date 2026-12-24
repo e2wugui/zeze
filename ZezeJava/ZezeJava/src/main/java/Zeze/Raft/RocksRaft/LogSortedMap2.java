@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashSet;
@@ -63,15 +61,16 @@ public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogS
 	@SuppressWarnings("unchecked")
 	@Override
 	public void encode(ByteBuffer bb) {
-		if (!decoded && getValue() != null) {
+		var curMap = getValue();
+		if (!decoded && curMap != null) {
 			changedWithKey.clear(); // 活日志重建最终视图，避免重复编码残留陈旧条目。
 			for (var c : changed) {
-				//noinspection DataFlowIssue
-				Object pkey = c.getThis().mapKey();
+				var target = c.requireThis();
+				Object pkey = target.mapKey();
 				// 过滤已被 modified 覆盖、已移出 map 或非当前引用的陈旧 bean，避免 follower 侧空指针或误应用到新值。
 				//noinspection SuspiciousMethodCalls
-				if (!getModified().containsKey(pkey) && c.getThis() == getValue().get(pkey))
-					changedWithKey.put((K)Objects.requireNonNull(pkey), c);
+				if (pkey != null && !getModified().containsKey(pkey) && target == curMap.get(pkey))
+					changedWithKey.put((K)pkey, c);
 			}
 		}
 		bb.WriteUInt(changedWithKey.size());

@@ -133,8 +133,7 @@ public final class Rocks extends StateMachine implements Closeable {
 
 	@Override
 	public @Nullable AppliedWatermark readAppliedWatermark() throws RocksDBException {
-		//noinspection DataFlowIssue
-		var bytes = appliedWatermarkTable.get(RocksDatabase.getDefaultReadOptions(),
+		var bytes = requireAppliedWatermarkTable().get(RocksDatabase.getDefaultReadOptions(),
 				appliedWatermarkKey, 0, appliedWatermarkKey.length);
 		if (bytes == null)
 			return null;
@@ -152,8 +151,7 @@ public final class Rocks extends StateMachine implements Closeable {
 		valueBB.Reset();
 		valueBB.WriteLong(raftLog.getIndex());
 		valueBB.WriteLong(raftLog.getTerm());
-		//noinspection DataFlowIssue
-		appliedWatermarkTable.put(batch, appliedWatermarkKey, 0, appliedWatermarkKey.length,
+		requireAppliedWatermarkTable().put(batch, appliedWatermarkKey, 0, appliedWatermarkKey.length,
 				valueBB.Bytes, 0, valueBB.WriteIndex);
 	}
 
@@ -203,12 +201,12 @@ public final class Rocks extends StateMachine implements Closeable {
 	private void putUniqueAppliedStub(RocksDatabase.Batch batch, RaftLog raftLog, ByteBuffer keyBB, ByteBuffer valueBB)
 			throws RocksDBException {
 		try {
+			var innerLog = raftLog.requireLog();
 			keyBB.Reset();
-			//noinspection DataFlowIssue
-			raftLog.getLog().getUnique().encode(keyBB);
+			innerLog.getUnique().encode(keyBB);
 			valueBB.Reset();
 			new UniqueRequestState(raftLog, true).encode(valueBB);
-			requireStorage().getOrAddTable(uniqueAppliedTableName(raftLog.getLog().getCreateTime()))
+			requireStorage().getOrAddTable(uniqueAppliedTableName(innerLog.getCreateTime()))
 					.put(batch, keyBB.Bytes, 0, keyBB.WriteIndex, valueBB.Bytes, 0, valueBB.WriteIndex);
 		} finally {
 			if (keyBB.capacity() > Record.MAX_RETAINED_FLUSH_BUFFER_BYTES)
@@ -419,6 +417,20 @@ public final class Rocks extends StateMachine implements Closeable {
 		return s;
 	}
 
+	private RocksDatabase.Table requireAtomicLongsTable() {
+		var t = atomicLongsTable;
+		if (t == null)
+			throw new IllegalStateException("Rocks atomicLongsTable is not initialized");
+		return t;
+	}
+
+	private RocksDatabase.Table requireAppliedWatermarkTable() {
+		var t = appliedWatermarkTable;
+		if (t == null)
+			throw new IllegalStateException("Rocks appliedWatermarkTable is not initialized");
+		return t;
+	}
+
 	public @Nullable String getDbHome() {
 		var r = getRaft();
 		return r != null ? r.getRaftConfig().getDbHome() : null;
@@ -448,8 +460,13 @@ public final class Rocks extends StateMachine implements Closeable {
 
 	// 应用只能递增，这个方法仅 Follower 用来更新计数器。
 	private void atomicLongSet(int index, long value) {
-		//noinspection DataFlowIssue
-		atomicLongs.computeIfAbsent(index, __ -> new AtomicLong()).set(value);
+		var counter = atomicLongs.get(index);
+		if (counter == null) {
+			var created = new AtomicLong();
+			var prev = atomicLongs.putIfAbsent(index, created);
+			counter = prev != null ? prev : created;
+		}
+		counter.set(value);
 	}
 
 	public void updateAtomicLongs(IntHashMap<Long> to) {
@@ -497,7 +514,7 @@ public final class Rocks extends StateMachine implements Closeable {
 			}
 			var rs = new ArrayList<Record<?>>();
 			for (var e : changes.getRecords().entrySet())
-				rs.add(((Table<Object, Bean>)Objects.requireNonNull(e.getValue().table)).followerApply(Objects.requireNonNull(e.getKey().key), e.getValue()));
+				rs.add(((Table<Object, Bean>)e.getValue().requireTable()).followerApply(e.getKey().key, e.getValue()));
 			try {
 				flush(rs, changes, true, holder);
 			} catch (FlushException e) {
@@ -534,13 +551,12 @@ public final class Rocks extends StateMachine implements Closeable {
 					keyBB.WriteUInt(it.key());
 					valueBB.Reset();
 					valueBB.WriteLong(it.value());
-					Objects.requireNonNull(atomicLongsTable).put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
+					requireAtomicLongsTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
 					if (followerApply)
 						atomicLongSet(it.key(), it.value());
 				}
 				if (raftLog != null) {
-					//noinspection DataFlowIssue
-					if (raftLog.getLog().getUnique().getRequestId() > 0)
+					if (raftLog.requireLog().getUnique().getRequestId() > 0)
 						putUniqueAppliedStub(batch, raftLog, keyBB, valueBB);
 					putAppliedWatermark(batch, raftLog, valueBB);
 				}

@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft.Log1;
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 import Zeze.Raft.RocksRaft.Bean;
@@ -16,7 +14,7 @@ import Zeze.Serialize.Quaternion;
 public class LogQuaternion extends Log {
 	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<quaternion>");
 
-	public @Nullable Quaternion value;
+	public Quaternion value = Quaternion.ZERO;
 
 	public LogQuaternion() {
 		super(TYPE_ID);
@@ -31,7 +29,7 @@ public class LogQuaternion extends Log {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		bb.WriteQuaternion(Objects.requireNonNull(value));
+		bb.WriteQuaternion(value);
 	}
 
 	@Override

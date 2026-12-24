@@ -14,7 +14,7 @@ import Zeze.Serialize.Vector2Int;
 public class LogVector2Int extends Log {
 	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<vector2int>");
 
-	public @Nullable Vector2Int value;
+	public Vector2Int value = Vector2Int.ZERO;
 
 	public LogVector2Int() {
 		super(TYPE_ID);
@@ -29,7 +29,6 @@ public class LogVector2Int extends Log {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		//noinspection DataFlowIssue
 		bb.WriteVector2Int(value);
 	}
 

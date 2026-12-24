@@ -1,7 +1,6 @@
 package Zeze.Raft;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Config;
 import Zeze.IModule;
@@ -55,8 +54,11 @@ public class ProxyAgent extends Service {
 			throw new RuntimeException("not a proxyable rpc.");
 
 		proxyable.setProxyRequest(r);
+		var fh = outFactoryHandle.value;
+		if (fh == null)
+			throw new IllegalStateException("Protocol.decode missing factoryHandle");
 		// 重新派发一次，有点浪费线程切换，以后再考虑优化。
-		client.dispatchProtocol(p, Objects.requireNonNull(outFactoryHandle.value));
+		client.dispatchProtocol(p, fh);
 		return 0;
 	}
 
@@ -82,11 +84,15 @@ public class ProxyAgent extends Service {
 			if (getConfig().tryGetOrAddConnector(
 					node.getProxyHost(), node.getProxyPort(),
 					true, outConnector, ConnectorEx::new)) {
-				//noinspection DataFlowIssue
-				outConnector.value.start();
+				var created = outConnector.value;
+				if (created == null)
+					throw new IllegalStateException("tryGetOrAddConnector returned null");
+				created.start();
 			}
-			//noinspection DataFlowIssue
-			return ((ConnectorEx)outConnector.value).getConnectorProxy(node.getName());
+			var connector = outConnector.value;
+			if (connector == null)
+				throw new IllegalStateException("tryGetOrAddConnector returned null");
+			return ((ConnectorEx)connector).getConnectorProxy(node.getName());
 		}
 		return null;
 	}
@@ -142,7 +148,7 @@ public class ProxyAgent extends Service {
 	 * @see ProxyServer send
 	 */
 	@SuppressWarnings("unchecked")
-	public static boolean send(@Nullable Service localService,
+	public static boolean send(Service localService,
 							   @Nullable ProxyAgent proxyAgent,
 							   RaftRpc<?, ?> rpc,
 							   Agent.@Nullable ConnectorProxy leader,
@@ -157,7 +163,6 @@ public class ProxyAgent extends Service {
 					return proxyRpc.Send(leaderSocket, (proxyRpcThis) -> {
 						if (proxyRpc.getResultCode() == 0) {
 							var outFh = new OutObject<Service.ProtocolFactoryHandle<?>>();
-							//noinspection DataFlowIssue
 							var resultRpc = (Rpc<?, ?>)Protocol.decode(
 									localService::findProtocolFactoryHandle,
 									ByteBuffer.Wrap(proxyRpc.Result.getData()),
@@ -166,7 +171,10 @@ public class ProxyAgent extends Service {
 								if (null != rpc.getResponseHandle()) {
 									@SuppressWarnings("rawtypes")
 									var originHandle = (ProtocolHandle)rpc.getResponseHandle();
-									localService.dispatchRpcResponse(resultRpc, originHandle, Objects.requireNonNull(outFh.value));
+									var fh = outFh.value;
+									if (fh == null)
+										throw new IllegalStateException("Protocol.decode missing factoryHandle");
+									localService.dispatchRpcResponse(resultRpc, originHandle, fh);
 								} else if (rpc.getFuture() != null){
 									// 将 ResultCode 与 Result 拷回原始 rpc 后再完成 future，保留语义码。
 									rpc.setResultCode(resultRpc.getResultCode());

@@ -39,6 +39,13 @@ class InstallSnapshotState {
 		return file;
 	}
 
+	RandomAccessFile requireFile() {
+		var f = file;
+		if (f == null)
+			throw new IllegalStateException("InstallSnapshotState file is not initialized");
+		return f;
+	}
+
 	public void setFile(RandomAccessFile value) {
 		file = value;
 	}
@@ -120,12 +127,12 @@ class InstallSnapshotState {
 
 			c.setAppendLogActiveTime(System.currentTimeMillis());
 
+			var snapshotFile = requireFile();
 			var buffer = new byte[32 * 1024];
 			// 循环读满缓冲区或遇到 EOF 再判定 done，避免短读导致截断块提前结束安装。
 			int rc = 0;
 			while (rc < buffer.length) {
-				//noinspection DataFlowIssue
-				int n = file.read(buffer, rc, buffer.length - rc);
+				int n = snapshotFile.read(buffer, rc, buffer.length - rc);
 				if (n < 0)
 					break; // EOF：rc 为 0 时发送 0 字节收尾块
 				rc += n;
@@ -139,9 +146,12 @@ class InstallSnapshotState {
 			pending.Argument.setData(new Binary(buffer, rc));
 			pending.Argument.setDone(rc < buffer.length);
 			offset += rc;
-			if (pending.Argument.getDone())
-				//noinspection DataFlowIssue
-				pending.Argument.setLastIncludedLog(new Binary(firstLog.encode()));
+			if (pending.Argument.getDone()) {
+				var log = firstLog;
+				if (log == null)
+					throw new IllegalStateException("InstallSnapshotState firstLog is not initialized");
+				pending.Argument.setLastIncludedLog(new Binary(log.encode()));
+			}
 
 			int timeout = ls.getRaft().getRaftConfig().getAppendEntriesTimeout();
 			resultCode = Procedure.ErrorSendFail;
@@ -187,14 +197,14 @@ class InstallSnapshotState {
 
 			// NewOffset 可能应答最后一块，须收到成功应答后才结束发送。
 			if (!done && r.Result.getOffset() >= 0) {
-				//noinspection DataFlowIssue
-				if (r.Result.getOffset() > file.length()) {
+				var snapshotFile = requireFile();
+				if (r.Result.getOffset() > snapshotFile.length()) {
 					LogSequence.logger.error("InstallSnapshot.Result.Offset Too Big. {}/{}",
-							r.Result.getOffset(), file.length());
+							r.Result.getOffset(), snapshotFile.length());
 					ls.getSendSnapshotting().end(c, this);
 					return Procedure.Success; // 中断安装
 				}
-				file.seek(offset = r.Result.getOffset());
+				snapshotFile.seek(offset = r.Result.getOffset());
 			}
 			trySend(ls, c);
 		} finally {

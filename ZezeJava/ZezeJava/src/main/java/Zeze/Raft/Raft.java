@@ -1,7 +1,5 @@
 package Zeze.Raft;
 
-import java.util.Objects;
-
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -156,7 +154,6 @@ public final class Raft {
 	}
 
 	public static void executeImportantTask(Runnable task) {
-		//noinspection DataFlowIssue
 		Task.getCriticalThreadPool().execute(task);
 	}
 
@@ -605,12 +602,15 @@ public final class Raft {
 			leaderReadyFuture.setResult(true);
 			signalAll(); // 调用方已持有 Raft 锁
 
+			var currentLeaderId = leaderId;
+			if (currentLeaderId == null)
+				throw new IllegalStateException("LeaderId is not set when leader becomes ready");
 			server.foreach(allSocket -> {
 				// 向全部已握手连接广播 LeaderIs（Raft 节点间连接收到后忽略）。
 				if (allSocket.isHandshakeDone()) {
 					var r = new LeaderIs();
 					r.Argument.setTerm(logSequence.getTerm());
-					r.Argument.setLeaderId(Objects.requireNonNull(leaderId));
+					r.Argument.setLeaderId(currentLeaderId);
 					r.Argument.setLeader(isLeader());
 					r.Send(allSocket);
 				}
@@ -662,7 +662,7 @@ public final class Raft {
 					logSequence.canVoteFor(r.Argument.getCandidateId()) && isLastLogUpToDate(r.Argument));
 
 			if (r.Result.getVoteGranted()) {
-				logSequence.setVoteFor(Objects.requireNonNull(r.Argument.getCandidateId()));
+				logSequence.setVoteFor(r.Argument.getCandidateId());
 				// 授票后给候选者完整的选举窗口；拒绝的请求不能压制本地选举。
 				long now = System.currentTimeMillis();
 				logSequence.setLeaderActiveTime(now);
@@ -999,7 +999,7 @@ public final class Raft {
 			return Procedure.Unknown;
 
 		r.Result.setTerm(getLogSequence().getTerm());
-		r.Result.setLeaderId(Objects.requireNonNull(leaderId));
+		r.Result.setLeaderId(leaderId);
 		r.Result.setLeader(isLeader());
 		r.trySendResultCode(Procedure.Success);
 		return 0;

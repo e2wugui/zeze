@@ -1,9 +1,5 @@
 package Zeze.Raft;
 
-import java.util.Objects;
-
-import org.jspecify.annotations.Nullable;
-
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -14,11 +10,11 @@ import Zeze.Transaction.Bean;
  */
 final class BInstallSnapshotArgument extends Bean {
 	private long term;
-	private @Nullable String leaderId; // Ip:Port
+	private String leaderId = ""; // Ip:Port
 	private long lastIncludedIndex;
 	private long lastIncludedTerm;
 	private long offset;
-	private @Nullable Binary data;
+	private Binary data = Binary.Empty;
 	private boolean done;
 
 	// 当Done为true时，把LastIncludedLog放到这里，Follower需要至少一个日志。
@@ -32,7 +28,7 @@ final class BInstallSnapshotArgument extends Bean {
 		term = value;
 	}
 
-	public @Nullable String getLeaderId() {
+	public String getLeaderId() {
 		return leaderId;
 	}
 
@@ -64,7 +60,7 @@ final class BInstallSnapshotArgument extends Bean {
 		offset = value;
 	}
 
-	public @Nullable Binary getData() {
+	public Binary getData() {
 		return data;
 	}
 
@@ -96,7 +92,7 @@ final class BInstallSnapshotArgument extends Bean {
 		bb.WriteLong(lastIncludedTerm);
 
 		bb.WriteLong(offset);
-		bb.WriteBinary(Objects.requireNonNull(data));
+		bb.WriteBinary(data);
 		bb.WriteBool(done);
 
 		bb.WriteBinary(lastIncludedLog);
