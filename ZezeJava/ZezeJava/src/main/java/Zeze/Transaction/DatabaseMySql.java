@@ -1317,6 +1317,79 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		}
 	}
 
+	private volatile boolean leaseFenceTableReady;
+
+	@Override
+	public void ensureLeaseFenceTable() {
+		if (leaseFenceTableReady)
+			return;
+		var ddl = "CREATE TABLE IF NOT EXISTS " + LeaseFence.TABLE_NAME + "("
+				+ "deployment_id VARCHAR(128) NOT NULL, "
+				+ "permission_epoch BIGINT NOT NULL, "
+				+ "slot_id INT NOT NULL, "
+				+ "state TINYINT NOT NULL, "
+				+ "seq BIGINT NOT NULL, "
+				+ "PRIMARY KEY (deployment_id, permission_epoch, slot_id)) ENGINE=InnoDB";
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(true);
+			try (var ps = conn.prepareStatement(ddl)) {
+				ps.executeUpdate();
+			}
+			leaseFenceTableReady = true;
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
+	@Override
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		ensureLeaseFenceTable();
+		var sql = "INSERT IGNORE INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
+				+ LeaseFence.STATE_ACTIVE + ", 0)";
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(true);
+			try (var ps = conn.prepareStatement(sql)) {
+				ps.setString(1, deploymentId);
+				ps.setLong(2, permissionEpoch);
+				ps.setInt(3, slotId);
+				ps.executeUpdate();
+			}
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
+	@Override
+	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
+		ensureLeaseFenceTable();
+		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
+				+ LeaseFence.STATE_REVOKED + ", 0) ON DUPLICATE KEY UPDATE state=" + LeaseFence.STATE_REVOKED;
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(false);
+			try (var ps = conn.prepareStatement(sql)) {
+				for (int slot = 0; slot < maxSlots; slot++) {
+					ps.setString(1, deploymentId);
+					ps.setLong(2, permissionEpoch);
+					ps.setInt(3, slot);
+					ps.addBatch();
+				}
+				ps.executeBatch();
+				conn.commit();
+			} catch (Throwable ex) {
+				try {
+					conn.rollback();
+				} catch (SQLException re) {
+					ex.addSuppressed(re);
+				}
+				throw ex;
+			}
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
 	public static long queryLong1(DruidDataSource dataSource, String sql) {
 		var timeBegin = ZezeCounter.ENABLE ? System.nanoTime() : 0;
 		try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql); var rs = ps.executeQuery()) {

@@ -47,6 +47,7 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 	private int timeoutBroken = 30_000;
 	private boolean isTimeout;
 	private boolean isRequest = true;
+	private boolean ignoreDebugTimeout;
 	protected volatile transient boolean sendResultDone;
 	private volatile transient boolean requestSent;
 
@@ -103,6 +104,15 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 		this.isTimeout = isTimeout;
 	}
 
+	public boolean isIgnoreDebugTimeout() {
+		return ignoreDebugTimeout;
+	}
+
+	/** 范式 D 租约 RPC 禁用调试模式 10 分钟超时膨胀，除非显式开启本地单步调试豁免。 */
+	public void setIgnoreDebugTimeout(boolean ignoreDebugTimeout) {
+		this.ignoreDebugTimeout = ignoreDebugTimeout;
+	}
+
 	@Override
 	public final boolean isRequest() {
 		return isRequest;
@@ -120,7 +130,7 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 
 	public void schedule(Service service, long sessionId, int millisecondsTimeout) {
 		long timeout = Math.max(millisecondsTimeout, 0);
-		if (Reflect.inDebugMode)
+		if (Reflect.inDebugMode && !ignoreDebugTimeout)
 			timeout += 10 * 60 * 1000; // 调试状态下RPC超时放宽到至少10分钟,方便调试时不容易超时
 
 		// 使用非事务感知的时间轮同步注册，避免事务回滚撤销超时兜底。

@@ -71,6 +71,10 @@ public abstract class Table {
 		return app;
 	}
 
+	final @Nullable Application getZezeOrNull() {
+		return zeze;
+	}
+
 	final void setZeze(Application value) {
 		zeze = value;
 	}

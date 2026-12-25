@@ -12,10 +12,20 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
     private int _MaxNetPing;
     private int _ServerProcessTime;
     private int _ServerReleaseTimeout;
+    private boolean _LeaseEnabled;
+    private long _PermissionEpoch;
+    private int _LeaseDurationMs;
+    private int _FenceSlotCount;
+    private String _DeploymentId;
 
     private static final java.lang.invoke.VarHandle vh_MaxNetPing;
     private static final java.lang.invoke.VarHandle vh_ServerProcessTime;
     private static final java.lang.invoke.VarHandle vh_ServerReleaseTimeout;
+    private static final java.lang.invoke.VarHandle vh_LeaseEnabled;
+    private static final java.lang.invoke.VarHandle vh_PermissionEpoch;
+    private static final java.lang.invoke.VarHandle vh_LeaseDurationMs;
+    private static final java.lang.invoke.VarHandle vh_FenceSlotCount;
+    private static final java.lang.invoke.VarHandle vh_DeploymentId;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -23,6 +33,11 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             vh_MaxNetPing = _l_.findVarHandle(BAchillesHeelConfig.class, "_MaxNetPing", int.class);
             vh_ServerProcessTime = _l_.findVarHandle(BAchillesHeelConfig.class, "_ServerProcessTime", int.class);
             vh_ServerReleaseTimeout = _l_.findVarHandle(BAchillesHeelConfig.class, "_ServerReleaseTimeout", int.class);
+            vh_LeaseEnabled = _l_.findVarHandle(BAchillesHeelConfig.class, "_LeaseEnabled", boolean.class);
+            vh_PermissionEpoch = _l_.findVarHandle(BAchillesHeelConfig.class, "_PermissionEpoch", long.class);
+            vh_LeaseDurationMs = _l_.findVarHandle(BAchillesHeelConfig.class, "_LeaseDurationMs", int.class);
+            vh_FenceSlotCount = _l_.findVarHandle(BAchillesHeelConfig.class, "_FenceSlotCount", int.class);
+            vh_DeploymentId = _l_.findVarHandle(BAchillesHeelConfig.class, "_DeploymentId", String.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -88,15 +103,125 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_ServerReleaseTimeout, _v_));
     }
 
-    @SuppressWarnings("deprecation")
-    public BAchillesHeelConfig() {
+    @Override
+    public boolean isLeaseEnabled() {
+        if (!isManaged())
+            return _LeaseEnabled;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _LeaseEnabled;
+        var log = (Zeze.Transaction.Logs.LogBool)_t_.getLog(objectId() + 4);
+        return log != null ? log.value : _LeaseEnabled;
+    }
+
+    public void setLeaseEnabled(boolean _v_) {
+        if (!isManaged()) {
+            _LeaseEnabled = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 4, vh_LeaseEnabled, _v_));
+    }
+
+    @Override
+    public long getPermissionEpoch() {
+        if (!isManaged())
+            return _PermissionEpoch;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _PermissionEpoch;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _PermissionEpoch;
+    }
+
+    public void setPermissionEpoch(long _v_) {
+        if (!isManaged()) {
+            _PermissionEpoch = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_PermissionEpoch, _v_));
+    }
+
+    @Override
+    public int getLeaseDurationMs() {
+        if (!isManaged())
+            return _LeaseDurationMs;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _LeaseDurationMs;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 6);
+        return log != null ? log.value : _LeaseDurationMs;
+    }
+
+    public void setLeaseDurationMs(int _v_) {
+        if (!isManaged()) {
+            _LeaseDurationMs = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 6, vh_LeaseDurationMs, _v_));
+    }
+
+    @Override
+    public int getFenceSlotCount() {
+        if (!isManaged())
+            return _FenceSlotCount;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _FenceSlotCount;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 7);
+        return log != null ? log.value : _FenceSlotCount;
+    }
+
+    public void setFenceSlotCount(int _v_) {
+        if (!isManaged()) {
+            _FenceSlotCount = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 7, vh_FenceSlotCount, _v_));
+    }
+
+    @Override
+    public String getDeploymentId() {
+        if (!isManaged())
+            return _DeploymentId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _DeploymentId;
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 8);
+        return log != null ? log.stringValue() : _DeploymentId;
+    }
+
+    public void setDeploymentId(String _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        if (!isManaged()) {
+            _DeploymentId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 8, vh_DeploymentId, _v_));
     }
 
     @SuppressWarnings("deprecation")
-    public BAchillesHeelConfig(int _MaxNetPing_, int _ServerProcessTime_, int _ServerReleaseTimeout_) {
+    public BAchillesHeelConfig() {
+        _DeploymentId = "";
+    }
+
+    @SuppressWarnings("deprecation")
+    public BAchillesHeelConfig(int _MaxNetPing_, int _ServerProcessTime_, int _ServerReleaseTimeout_, boolean _LeaseEnabled_, long _PermissionEpoch_, int _LeaseDurationMs_, int _FenceSlotCount_, @Nullable String _DeploymentId_) {
         _MaxNetPing = _MaxNetPing_;
         _ServerProcessTime = _ServerProcessTime_;
         _ServerReleaseTimeout = _ServerReleaseTimeout_;
+        _LeaseEnabled = _LeaseEnabled_;
+        _PermissionEpoch = _PermissionEpoch_;
+        _LeaseDurationMs = _LeaseDurationMs_;
+        _FenceSlotCount = _FenceSlotCount_;
+        if (_DeploymentId_ == null)
+            _DeploymentId_ = "";
+        _DeploymentId = _DeploymentId_;
     }
 
     @Override
@@ -104,6 +229,11 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         setMaxNetPing(0);
         setServerProcessTime(0);
         setServerReleaseTimeout(0);
+        setLeaseEnabled(false);
+        setPermissionEpoch(0);
+        setLeaseDurationMs(0);
+        setFenceSlotCount(0);
+        setDeploymentId("");
         _unknown_ = null;
     }
 
@@ -113,6 +243,11 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         setMaxNetPing(_o_.getMaxNetPing());
         setServerProcessTime(_o_.getServerProcessTime());
         setServerReleaseTimeout(_o_.getServerReleaseTimeout());
+        setLeaseEnabled(_o_.isLeaseEnabled());
+        setPermissionEpoch(_o_.getPermissionEpoch());
+        setLeaseDurationMs(_o_.getLeaseDurationMs());
+        setFenceSlotCount(_o_.getFenceSlotCount());
+        setDeploymentId(_o_.getDeploymentId());
         _unknown_ = _o_._unknown_;
     }
 
@@ -151,7 +286,12 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _s_.append("Zeze.Builtin.GlobalCacheManagerWithRaft.BAchillesHeelConfig: {\n");
         _s_.append(_i1_).append("MaxNetPing=").append(getMaxNetPing()).append(",\n");
         _s_.append(_i1_).append("ServerProcessTime=").append(getServerProcessTime()).append(",\n");
-        _s_.append(_i1_).append("ServerReleaseTimeout=").append(getServerReleaseTimeout()).append('\n');
+        _s_.append(_i1_).append("ServerReleaseTimeout=").append(getServerReleaseTimeout()).append(",\n");
+        _s_.append(_i1_).append("LeaseEnabled=").append(isLeaseEnabled()).append(",\n");
+        _s_.append(_i1_).append("PermissionEpoch=").append(getPermissionEpoch()).append(",\n");
+        _s_.append(_i1_).append("LeaseDurationMs=").append(getLeaseDurationMs()).append(",\n");
+        _s_.append(_i1_).append("FenceSlotCount=").append(getFenceSlotCount()).append(",\n");
+        _s_.append(_i1_).append("DeploymentId=").append(getDeploymentId()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -204,6 +344,41 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
                 _o_.WriteInt(_x_);
             }
         }
+        {
+            boolean _x_ = isLeaseEnabled();
+            if (_x_) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteByte(1);
+            }
+        }
+        {
+            long _x_ = getPermissionEpoch();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            int _x_ = getLeaseDurationMs();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
+        {
+            int _x_ = getFenceSlotCount();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
+        {
+            String _x_ = getDeploymentId();
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.BYTES);
+                _o_.WriteString(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -228,6 +403,31 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setServerReleaseTimeout(0);
+        if (_i_ == 4) {
+            setLeaseEnabled(_o_.ReadBool(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setLeaseEnabled(false);
+        if (_i_ == 5) {
+            setPermissionEpoch(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setPermissionEpoch(0);
+        if (_i_ == 6) {
+            setLeaseDurationMs(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setLeaseDurationMs(0);
+        if (_i_ == 7) {
+            setFenceSlotCount(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setFenceSlotCount(0);
+        if (_i_ == 8) {
+            setDeploymentId(_o_.ReadString(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setDeploymentId("");
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -246,6 +446,16 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             return false;
         if (getServerReleaseTimeout() != _b_.getServerReleaseTimeout())
             return false;
+        if (isLeaseEnabled() != _b_.isLeaseEnabled())
+            return false;
+        if (getPermissionEpoch() != _b_.getPermissionEpoch())
+            return false;
+        if (getLeaseDurationMs() != _b_.getLeaseDurationMs())
+            return false;
+        if (getFenceSlotCount() != _b_.getFenceSlotCount())
+            return false;
+        if (!getDeploymentId().equals(_b_.getDeploymentId()))
+            return false;
         return true;
     }
 
@@ -257,6 +467,12 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             return true;
         if (getServerReleaseTimeout() < 0)
             return true;
+        if (getPermissionEpoch() < 0)
+            return true;
+        if (getLeaseDurationMs() < 0)
+            return true;
+        if (getFenceSlotCount() < 0)
+            return true;
         return false;
     }
 
@@ -266,6 +482,11 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         case 1: _MaxNetPing = _o_.ReadInt(_t_); return true;
         case 2: _ServerProcessTime = _o_.ReadInt(_t_); return true;
         case 3: _ServerReleaseTimeout = _o_.ReadInt(_t_); return true;
+        case 4: _LeaseEnabled = _o_.ReadBool(_t_); return true;
+        case 5: _PermissionEpoch = _o_.ReadLong(_t_); return true;
+        case 6: _LeaseDurationMs = _o_.ReadInt(_t_); return true;
+        case 7: _FenceSlotCount = _o_.ReadInt(_t_); return true;
+        case 8: _DeploymentId = _o_.ReadString(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -276,6 +497,13 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         setMaxNetPing(_r_.getInt(_pn_ + "MaxNetPing"));
         setServerProcessTime(_r_.getInt(_pn_ + "ServerProcessTime"));
         setServerReleaseTimeout(_r_.getInt(_pn_ + "ServerReleaseTimeout"));
+        setLeaseEnabled(_r_.getBoolean(_pn_ + "LeaseEnabled"));
+        setPermissionEpoch(_r_.getLong(_pn_ + "PermissionEpoch"));
+        setLeaseDurationMs(_r_.getInt(_pn_ + "LeaseDurationMs"));
+        setFenceSlotCount(_r_.getInt(_pn_ + "FenceSlotCount"));
+        setDeploymentId(_r_.getString(_pn_ + "DeploymentId"));
+        if (getDeploymentId() == null)
+            setDeploymentId("");
     }
 
     @Override
@@ -284,6 +512,11 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _s_.appendInt(_pn_ + "MaxNetPing", getMaxNetPing());
         _s_.appendInt(_pn_ + "ServerProcessTime", getServerProcessTime());
         _s_.appendInt(_pn_ + "ServerReleaseTimeout", getServerReleaseTimeout());
+        _s_.appendBoolean(_pn_ + "LeaseEnabled", isLeaseEnabled());
+        _s_.appendLong(_pn_ + "PermissionEpoch", getPermissionEpoch());
+        _s_.appendInt(_pn_ + "LeaseDurationMs", getLeaseDurationMs());
+        _s_.appendInt(_pn_ + "FenceSlotCount", getFenceSlotCount());
+        _s_.appendString(_pn_ + "DeploymentId", getDeploymentId());
     }
 
     @Override
@@ -292,6 +525,11 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _v_.add(new Zeze.Transaction.VariableMeta(1, "MaxNetPing", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "ServerProcessTime", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "ServerReleaseTimeout", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(4, "LeaseEnabled", "bool", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "PermissionEpoch", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "LeaseDurationMs", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "FenceSlotCount", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(8, "DeploymentId", "string", "", ""));
         return _v_;
     }
 }

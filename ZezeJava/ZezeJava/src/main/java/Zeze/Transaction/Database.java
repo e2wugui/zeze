@@ -400,6 +400,45 @@ public abstract class Database extends ReentrantLock {
 		return false;
 	}
 
+	/** 是否支持范式 D 同事务框架级租约栅栏（_ZezeLeaseFence_）。 */
+	public boolean supportsLeaseFence() {
+		return false;
+	}
+
+	/** 是否为单进程独占本地存储（如 RocksDB），不参与多 GS 跨节点旧写竞争。 */
+	public boolean isLocalSingleProcess() {
+		return false;
+	}
+
+	/** 幂等初始化框架级租约栅栏表（_ZezeLeaseFence_）。 */
+	public void ensureLeaseFenceTable() {
+	}
+
+	/** 幂等激活指定槽位（仅在行不存在时写入 ACTIVE；绝不覆盖已有 REVOKED 墓碑）。 */
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		throw new UnsupportedOperationException("Lease fence not supported by " + getClass().getSimpleName());
+	}
+
+	/**
+	 * 在业务落盘事务 {@code tx} 内原子校验 {@code state == ACTIVE && seq < nextSeq} 并推进 {@code seq = nextSeq}；
+	 * 已被吊销或被更大 seq 覆盖时抛出 {@link LeaseFence.FenceRejectedException}。
+	 */
+	public void checkAndAdvanceFence(Transaction tx, String deploymentId, long permissionEpoch, int slotId, long nextSeq) {
+		throw new UnsupportedOperationException("Lease fence not supported by " + getClass().getSimpleName());
+	}
+
+	/**
+	 * D-Direct 吊销：幂等将 {@code permissionEpoch} 的全部槽位（0 .. maxSlots-1）置为 {@code REVOKED} 墓碑，
+	 * 阻塞等待在途旧写释放槽位锁并永久阻断后续滞留写与懒激活复活。
+	 */
+	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
+		throw new UnsupportedOperationException("Lease fence not supported by " + getClass().getSimpleName());
+	}
+
+	/** 后台按水位清理小于 {@code minActiveEpoch} 的历史已吊销栅栏行。 */
+	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
+	}
+
 	public interface Transaction extends AutoCloseable {
 		void commit();
 

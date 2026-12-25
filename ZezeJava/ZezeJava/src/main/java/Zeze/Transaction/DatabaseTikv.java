@@ -37,6 +37,7 @@ public class DatabaseTikv extends Database {
 	private final @Nullable RawKVClient client;
 	private final @Nullable KVClient txnClient;
 	private final boolean distTxn; // 是否启用分布式事务. 注意两种模式的数据不能互通
+	private volatile @Nullable TikvTable fenceTable;
 
 	public DatabaseTikv(Application zeze, Config.DatabaseConf conf) {
 		super(zeze, conf);
@@ -82,6 +83,137 @@ public class DatabaseTikv extends Database {
 	@Override
 	public Transaction beginTransaction() {
 		return distTxn ? new TikvDistTrans() : new TikvTrans();
+	}
+
+	@Override
+	public boolean supportsLeaseFence() {
+		return distTxn;
+	}
+
+	private TikvTable getOrCreateFenceTable() {
+		var t = fenceTable;
+		if (t != null)
+			return t;
+		lock();
+		try {
+			t = fenceTable;
+			if (t == null) {
+				t = new TikvTable(LeaseFence.TABLE_NAME);
+				fenceTable = t;
+			}
+			return t;
+		} finally {
+			unlock();
+		}
+	}
+
+	@Override
+	public void ensureLeaseFenceTable() {
+		if (!distTxn)
+			throw new UnsupportedOperationException("TiKV Raw mode does not support transactional lease fence");
+		getOrCreateFenceTable();
+	}
+
+	@Override
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		if (!distTxn)
+			throw new UnsupportedOperationException("TiKV Raw mode does not support transactional lease fence");
+		var table = getOrCreateFenceTable();
+		var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slotId);
+		var keyBs = table.prefixedKey(key);
+		var kvClient = requireTxnClient();
+		for (int attempt = 0; attempt < 16; attempt++) {
+			long startTs = session.getTimestamp().getVersion();
+			var existing = kvClient.get(keyBs, startTs);
+			if (existing != null && !existing.isEmpty())
+				return; // 已存在（ACTIVE 或 REVOKED 墓碑均保留，绝不覆盖）
+			try (var txn = new TikvDistTrans(startTs)) {
+				table.replace(txn, key, LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 0L));
+				txn.commit();
+				return;
+			} catch (Exception e) {
+				// 并发写冲突重读确认
+				if (attempt == 15)
+					throw Task.forceThrow(e);
+			}
+		}
+	}
+
+	@Override
+	public void checkAndAdvanceFence(Transaction tx, String deploymentId, long permissionEpoch, int slotId, long nextSeq) {
+		if (!distTxn)
+			throw new UnsupportedOperationException("TiKV Raw mode does not support transactional lease fence");
+		var dist = (TikvDistTrans)tx;
+		var table = getOrCreateFenceTable();
+		var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slotId);
+		var keyBs = table.prefixedKey(key);
+		// 复用当前 TikvDistTrans 的 startTs 读取栅栏快照，并将推进后的 seq 写入同一 2PC 写集触发 Percolator WriteConflict。
+		var raw = requireTxnClient().get(keyBs, dist.startTs);
+		if (raw == null || raw.isEmpty()) {
+			throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, nextSeq,
+					"tikv lease fence missing: deployment=" + deploymentId + ", epoch=" + permissionEpoch + ", slot=" + slotId);
+		}
+		var valBb = ByteBuffer.Wrap(raw.toByteArray());
+		int state = LeaseFence.decodeKvFenceState(valBb);
+		long curSeq = LeaseFence.decodeKvFenceSeq(valBb);
+		if (state != LeaseFence.STATE_ACTIVE || curSeq >= nextSeq) {
+			throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, nextSeq,
+					"tikv lease fence rejected: state=" + state + ", curSeq=" + curSeq + ", nextSeq=" + nextSeq);
+		}
+		table.replace(dist, key, LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, nextSeq));
+	}
+
+	@Override
+	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
+		if (!distTxn)
+			throw new UnsupportedOperationException("TiKV Raw mode does not support transactional lease fence");
+		var table = getOrCreateFenceTable();
+		var tombstone = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_REVOKED, Long.MAX_VALUE);
+		for (int attempt = 0; attempt < 32; attempt++) {
+			try (var txn = new TikvDistTrans()) {
+				for (int slot = 0; slot < maxSlots; slot++) {
+					var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slot);
+					table.replace(txn, key, tombstone);
+				}
+				txn.commit();
+				return;
+			} catch (Exception e) {
+				if (attempt == 31)
+					throw Task.forceThrow(e);
+			}
+		}
+	}
+
+	@Override
+	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
+		if (!distTxn)
+			return;
+		try {
+			var table = getOrCreateFenceTable();
+			var toDelete = new ArrayList<ByteBuffer>();
+			table.walk((rawKey, rawVal) -> {
+				if (rawVal.length < 9)
+					return true;
+				var valBb = ByteBuffer.Wrap(rawVal);
+				if (LeaseFence.decodeKvFenceState(valBb) != LeaseFence.STATE_REVOKED)
+					return true;
+				var keyBb = ByteBuffer.Wrap(rawKey);
+				var dep = keyBb.ReadString();
+				var epoch = keyBb.ReadLong8();
+				if (deploymentId.equals(dep) && epoch < minActiveEpoch)
+					toDelete.add(ByteBuffer.Wrap(rawKey));
+				return true;
+			});
+			if (!toDelete.isEmpty()) {
+				try (var txn = new TikvDistTrans()) {
+					for (var k : toDelete)
+						table.remove(txn, k);
+					txn.commit();
+				}
+			}
+		} catch (Exception e) {
+			logger.warn("tikv gcRevokedFences failed: deployment={}, minActiveEpoch={}", deploymentId, minActiveEpoch, e);
+		}
 	}
 
 	private RawKVClient requireClient() {
@@ -449,7 +581,16 @@ public class DatabaseTikv extends Database {
 	}
 
 	private final class TikvDistTrans implements Transaction {
+		final long startTs;
 		private @Nullable Map<ByteBuffer, byte[]> datas;
+
+		TikvDistTrans() {
+			this(session.getTimestamp().getVersion());
+		}
+
+		TikvDistTrans(long startTs) {
+			this.startTs = startTs;
+		}
 
 		private Map<ByteBuffer, byte[]> getDatas() {
 			var d = datas;
@@ -468,7 +609,7 @@ public class DatabaseTikv extends Database {
 
 		@Override
 		public void commit() {
-			commit(session.getTimestamp().getVersion());
+			commit(startTs);
 		}
 
 		// startTs 必须为当前事务独占的刚取 TSO（供 OperatesTikv 复用读快照 start_ts）。

@@ -1,23 +1,31 @@
 package Zeze.Transaction;
 
 import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Protocol;
-import Zeze.Util.TaskSpec;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Services.GcmLeaseCoordinator;
 import Zeze.Services.GlobalCacheManager.Login;
 import Zeze.Services.GlobalCacheManager.ReLogin;
-import Zeze.Util.Reflect;
+import Zeze.Services.GlobalCacheManager.Reclaim;
+import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Util.BootClock;
 import Zeze.Util.Task;
+import Zeze.Util.TaskSpec;
 import org.jspecify.annotations.Nullable;
 
-/** 与 GlobalCacheManager 的客户端连接服务：负责 Login/ReLogin 握手与 Reduce 等协议的关键派发。 */
+/**
+ * 与 GlobalCacheManager 的客户端连接服务（范式 D · gcm-direct）：
+ * 负责 Login / ReLogin / Modify-Only RECLAIM 握手与 Reduce 等协议的关键派发。
+ */
 public final class GlobalClient extends Service {
 	private static final IOException loginException = new IOException("login failed");
 	private static final IOException reloginTimeoutException = new IOException("relogin timeout");
+	private static final IOException reclaimFailedException = new IOException("reclaim failed");
 
 	private final Application zeze;
 
@@ -28,74 +36,176 @@ public final class GlobalClient extends Service {
 
 	@Override
 	public void OnHandshakeDone(AsyncSocket so) {
-		// HandshakeDone 在 login|reLogin 完成以后才设置。
-
 		if (!(so.getUserState() instanceof GlobalAgent.Agent agent))
 			throw new IllegalStateException("GlobalClient socket missing Agent userState: " + so);
-		if (agent.getLoginTimes().get() > 0) {
-			var reLogin = new ReLogin();
-			reLogin.Argument.serverId = zeze.getConfig().getServerId();
-			reLogin.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
-			// 必须携带 debugMode，否则 GCM processReLogin 会覆盖会话的调试豁免。
-			reLogin.Argument.debugMode = Reflect.inDebugMode;
-			// GCM 侧逐 key release 耗时可能超过默认 5s，使用可配登录超时。
-			reLogin.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
-			logger.debug("GlobalClient Send ReLogin: {}", reLogin.Argument);
-			reLogin.Send(so, (ThisRpc) -> {
-				if (reLogin.isTimeout()) {
-					so.close(reloginTimeoutException);
-				} else if (reLogin.getResultCode() != 0) {
-					// 清理本地已经分配的记录锁。
-					// 1. 关闭网络。
-					so.close(new IOException("GlobalAgent.ReLogin Fail code=" + reLogin.getResultCode()));
-					var connector = so.getConnector();
-					if (connector == null)
-						throw new IllegalStateException("GlobalClient socket missing connector: " + so);
-					connector.stop();
-					// 2. 开始清理，由守护线程保护，必须成功。
-					agent.startRelease(zeze, () -> {
-						// 3. 重置登录次数，下一次连接成功，会发送Login。
-						agent.getLoginTimes().getAndSet(0);
-						// 4. 开始网络连接。
-						connector.start();
-					});
-				} else {
-					logger.debug("GlobalClient Recv Login 1");
-					agent.getLoginTimes().getAndIncrement();
-					agent.setActiveTime(System.currentTimeMillis());
-					super.OnHandshakeDone(so);
-				}
-				return 0;
-			});
-		} else {
-			var login = new Login();
-			login.Argument.serverId = zeze.getConfig().getServerId();
-			login.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
-			login.Argument.debugMode = Reflect.inDebugMode;
-			login.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout()); // 同ReLogin
-			logger.debug("GlobalClient Send Login: {}", login.Argument);
-			login.Send(so, (ThisRpc) -> {
-				if (login.isTimeout() || login.getResultCode() != 0) {
-					logger.error("GlobalClient Recv Login. isTimeout={}, resultCode={}",
-							login.isTimeout(), login.getResultCode());
-					so.close(loginException);
-				} else {
-					logger.debug("GlobalClient Recv Login 2");
-					agent.setActiveTime(System.currentTimeMillis());
-					agent.getLoginTimes().getAndIncrement();
-					agent.initialize(login.Result.maxNetPing,
-							login.Result.serverProcessTime, login.Result.serverReleaseTimeout);
-					super.OnHandshakeDone(so);
-				}
-				return 0;
-			});
+
+		var leaseState = agent.getLeaseState();
+		if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED) {
+			so.close(loginException);
+			return;
 		}
+
+		boolean debugBypass = GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled();
+		if (agent.getLoginTimes().get() > 0 || leaseState == GlobalAgent.LeaseState.ACTIVE
+				|| leaseState == GlobalAgent.LeaseState.DRAINING) {
+			sendReLogin(so, agent, debugBypass);
+		} else {
+			sendLogin(so, agent, debugBypass);
+		}
+	}
+
+	private void sendLogin(AsyncSocket so, GlobalAgent.Agent agent, boolean debugBypass) {
+		var login = new Login();
+		login.Argument.serverId = zeze.getConfig().getServerId();
+		login.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
+		login.Argument.debugMode = debugBypass;
+		login.Argument.instanceId = zeze.getInstanceId();
+		login.Argument.exitedInstanceId = zeze.getExitedInstanceId();
+		login.setIgnoreDebugTimeout(true);
+		login.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
+		long sendBoot = BootClock.bootTimeNanos();
+		logger.debug("GlobalClient Send Login: {}", login.Argument);
+		login.Send(so, (ThisRpc) -> {
+			if (login.isTimeout() || login.getResultCode() != 0) {
+				logger.error("GlobalClient Recv Login. isTimeout={}, resultCode={}",
+						login.isTimeout(), login.getResultCode());
+				so.close(loginException);
+			} else {
+				logger.debug("GlobalClient Recv Login success epoch={} term={}",
+						login.Result.permissionEpoch, login.Result.gcmTerm);
+				try {
+					if (agent.onLoginSuccess(so, sendBoot, login.Result))
+						super.OnHandshakeDone(so);
+					else
+						so.close(loginException);
+				} catch (Application.LeaseHaltedError ignored) {
+					so.close(loginException);
+				}
+			}
+			return 0;
+		});
+	}
+
+	private void sendReLogin(AsyncSocket so, GlobalAgent.Agent agent, boolean debugBypass) {
+		try {
+			agent.assertLeaseValidOrHalt();
+		} catch (Application.LeaseHaltedError ignored) {
+			so.close(reloginTimeoutException);
+			return;
+		}
+		var reLogin = new ReLogin();
+		reLogin.Argument.serverId = zeze.getConfig().getServerId();
+		reLogin.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
+		reLogin.Argument.debugMode = debugBypass;
+		reLogin.Argument.instanceId = zeze.getInstanceId();
+		reLogin.Argument.permissionEpoch = agent.getPermissionEpoch();
+		reLogin.Argument.gcmTerm = agent.getGcmTerm();
+		reLogin.setIgnoreDebugTimeout(true);
+
+		int loginTimeout = zeze.getConfig().getGlobalCacheManagerLoginTimeout();
+		if (agent.isLeaseEnabled()) {
+			long remainMs = TimeUnit.NANOSECONDS.toMillis(
+					agent.getLeaseDeadlineBootNanos() - BootClock.bootTimeNanos());
+			if (remainMs <= 0) {
+				try {
+					agent.markTaintedAndHalt("Lease expired before sending ReLogin");
+				} catch (Application.LeaseHaltedError ignored) {
+				}
+				so.close(reloginTimeoutException);
+				return;
+			}
+			loginTimeout = (int)Math.min(loginTimeout, Math.max(500L, remainMs));
+		}
+		reLogin.setTimeout(loginTimeout);
+		long sendBoot = BootClock.bootTimeNanos();
+		logger.debug("GlobalClient Send ReLogin: {}", reLogin.Argument);
+		reLogin.Send(so, (ThisRpc) -> {
+			if (reLogin.isTimeout()) {
+				so.close(reloginTimeoutException);
+				return 0;
+			}
+			long rc = reLogin.getResultCode();
+			if (rc != 0) {
+				so.close(new IOException("GlobalAgent.ReLogin Fail code=" + rc));
+				if (rc == GlobalCacheManagerConst.SessionRevoked
+						|| rc == GlobalCacheManagerConst.EpochMismatch
+						|| (agent.isLeaseEnabled() && rc == GlobalCacheManagerConst.ReLoginBindSocketFail)) {
+					try {
+						agent.markTaintedAndHalt("ReLogin permanently rejected: code=" + rc);
+					} catch (Application.LeaseHaltedError ignored) {
+					}
+					return 0;
+				}
+				// 临时错误（BindConflict / GcmReclaiming / GcmNotLeader）：关闭 socket 后由 Connector 在剩余租约内退避重试。
+				logger.warn("GlobalClient ReLogin transient fail code={}, will retry within lease", rc);
+				return 0;
+			}
+
+			try {
+				if (!agent.onReLoginSuccess(so, sendBoot, reLogin.Result.gcmTerm)) {
+					so.close(reloginTimeoutException);
+					return 0;
+				}
+				if (reLogin.Result.needReclaim) {
+					// 热备 GCM 切主：先 O(1) 递增 shareGen 失效全部本地 StateShare，再上报 Modify 键集合，
+					// 直到 Reclaim 成功才调用 super.OnHandshakeDone(so) 放行新 Acquire！
+					agent.getGlobalAgent().invalidateAllShares();
+					sendReclaim(so, agent, reLogin.Result.gcmTerm);
+				} else {
+					super.OnHandshakeDone(so);
+				}
+			} catch (Application.LeaseHaltedError ignored) {
+				so.close(reloginTimeoutException);
+			}
+			return 0;
+		});
+	}
+
+	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long gcmTerm) {
+		var reclaim = new Reclaim();
+		reclaim.Argument.serverId = zeze.getConfig().getServerId();
+		reclaim.Argument.instanceId = zeze.getInstanceId();
+		reclaim.Argument.permissionEpoch = agent.getPermissionEpoch();
+		reclaim.Argument.gcmTerm = gcmTerm;
+		reclaim.Argument.modifyKeys.addAll(agent.snapshotModifyKeys());
+		reclaim.setIgnoreDebugTimeout(true);
+		reclaim.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
+		long sendBoot = BootClock.bootTimeNanos();
+		logger.info("GlobalClient Send Modify-Only RECLAIM: shard={} epoch={} term={} modifyKeys={}",
+				agent.getGlobalCacheManagerHashIndex(), agent.getPermissionEpoch(), gcmTerm,
+				reclaim.Argument.modifyKeys.size());
+		reclaim.Send(so, (ThisRpc) -> {
+			if (reclaim.isTimeout()) {
+				so.close(reclaimFailedException);
+				return 0;
+			}
+			long rc = reclaim.getResultCode();
+			if (rc == GlobalCacheManagerConst.SessionRevoked || rc == GlobalCacheManagerConst.EpochMismatch) {
+				so.close(reclaimFailedException);
+				try {
+					agent.markTaintedAndHalt("Reclaim permanently rejected: code=" + rc);
+				} catch (Application.LeaseHaltedError ignored) {
+				}
+				return 0;
+			}
+			if (rc != 0) {
+				logger.warn("GlobalClient Reclaim transient fail code={}, will retry", rc);
+				so.close(reclaimFailedException);
+				return 0;
+			}
+			try {
+				agent.renewLeaseOnConfirmedRpc(sendBoot);
+				super.OnHandshakeDone(so);
+			} catch (Application.LeaseHaltedError ignored) {
+				so.close(reclaimFailedException);
+			}
+			return 0;
+		});
 	}
 
 	@Override
 	public void dispatchProtocol(long typeId, ByteBuffer bb, ProtocolFactoryHandle<?> factoryHandle,
 								 @Nullable AsyncSocket so) throws Exception {
-		// 不支持事务
 		var p = decodeProtocol(typeId, bb, factoryHandle, so);
 		p.dispatch(this, factoryHandle);
 	}
@@ -111,10 +221,9 @@ public final class GlobalClient extends Service {
 	public <P extends Protocol<?>>
 	void dispatchRpcResponse(P rpc, ProtocolHandle<P> responseHandle,
 							 ProtocolFactoryHandle<?> factoryHandle) throws Exception {
-		// global rpc 没有异步调用，仅仅future.setResult。直接io线程调用。
 		try {
 			responseHandle.handle(rpc);
-		} catch (Throwable e) { // run handle. 必须捕捉所有异常。logger.error
+		} catch (Throwable e) {
 			logger.error("Agent.NetClient.dispatchRpcResponse", e);
 		}
 	}

@@ -10,6 +10,9 @@ import com.mongodb.MongoException;
 import com.mongodb.MongoCommandException;
 import com.mongodb.MongoNamespace;
 import com.mongodb.MongoWriteException;
+import com.mongodb.ReadConcern;
+import com.mongodb.TransactionOptions;
+import com.mongodb.WriteConcern;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
@@ -21,6 +24,8 @@ import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.RenameCollectionOptions;
 import com.mongodb.client.model.ReplaceOptions;
 import com.mongodb.client.model.Sorts;
+import com.mongodb.client.model.UpdateOptions;
+import com.mongodb.client.model.Updates;
 import org.bson.Document;
 import org.bson.types.Binary;
 import org.jspecify.annotations.Nullable;
@@ -84,6 +89,133 @@ public class DatabaseMongoDb extends Database {
 				return me.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL) || me.getCode() == 112;
 		}
 		return false;
+	}
+
+	private volatile @Nullable MongoCollection<Document> fenceCollection;
+
+	@Override
+	public boolean supportsLeaseFence() {
+		return true;
+	}
+
+	private MongoCollection<Document> getOrCreateFenceCollection() {
+		var col = fenceCollection;
+		if (col != null)
+			return col;
+		lock();
+		try {
+			col = fenceCollection;
+			if (col == null) {
+				try {
+					mongoDatabase.createCollection(LeaseFence.TABLE_NAME);
+				} catch (MongoCommandException e) {
+					if (e.getErrorCode() != 48)
+						throw e;
+				}
+				col = mongoDatabase.getCollection(LeaseFence.TABLE_NAME)
+						.withReadConcern(ReadConcern.SNAPSHOT)
+						.withWriteConcern(WriteConcern.MAJORITY);
+				fenceCollection = col;
+			}
+			return col;
+		} finally {
+			unlock();
+		}
+	}
+
+	private static String mongoFenceId(String deploymentId, long permissionEpoch, int slotId) {
+		return deploymentId + ":" + permissionEpoch + ":" + slotId;
+	}
+
+	@Override
+	public void ensureLeaseFenceTable() {
+		getOrCreateFenceCollection();
+	}
+
+	@Override
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		var col = getOrCreateFenceCollection();
+		var doc = new Document("_id", mongoFenceId(deploymentId, permissionEpoch, slotId))
+				.append("deploymentId", deploymentId)
+				.append("permissionEpoch", permissionEpoch)
+				.append("slotId", slotId)
+				.append("state", LeaseFence.STATE_ACTIVE)
+				.append("seq", 0L);
+		try {
+			col.insertOne(doc);
+		} catch (MongoWriteException e) {
+			if (e.getError().getCategory() != ErrorCategory.DUPLICATE_KEY)
+				throw e;
+		}
+	}
+
+	@Override
+	public void checkAndAdvanceFence(Transaction tx, String deploymentId, long permissionEpoch, int slotId, long nextSeq) {
+		var col = getOrCreateFenceCollection();
+		var session = ((MongoTrans)tx).getSession();
+		var filter = Filters.and(
+				Filters.eq("_id", mongoFenceId(deploymentId, permissionEpoch, slotId)),
+				Filters.eq("state", LeaseFence.STATE_ACTIVE),
+				Filters.lt("seq", nextSeq));
+		var res = col.updateOne(session, filter, Updates.set("seq", nextSeq));
+		if (res.getMatchedCount() != 1) {
+			throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, nextSeq,
+					"mongo lease fence rejected: deployment=" + deploymentId
+							+ ", epoch=" + permissionEpoch + ", slot=" + slotId + ", seq=" + nextSeq);
+		}
+	}
+
+	@Override
+	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
+		var col = getOrCreateFenceCollection();
+		var opts = new UpdateOptions().upsert(true);
+		for (int attempt = 1; attempt <= 32; attempt++) {
+			try (var session = mongoClient.startSession()) {
+				session.startTransaction(TransactionOptions.builder()
+						.readConcern(ReadConcern.SNAPSHOT)
+						.writeConcern(WriteConcern.MAJORITY)
+						.build());
+				try {
+					for (int slot = 0; slot < maxSlots; slot++) {
+						col.updateOne(session,
+								Filters.eq("_id", mongoFenceId(deploymentId, permissionEpoch, slot)),
+								Updates.combine(
+										Updates.set("state", LeaseFence.STATE_REVOKED),
+										Updates.setOnInsert("deploymentId", deploymentId),
+										Updates.setOnInsert("permissionEpoch", permissionEpoch),
+										Updates.setOnInsert("slotId", slot),
+										Updates.setOnInsert("seq", 0L)),
+								opts);
+					}
+					session.commitTransaction();
+					return;
+				} catch (Throwable ex) {
+					try {
+						session.abortTransaction();
+					} catch (Throwable ignored) {
+					}
+					if (attempt < 32 && isTransientWriteConflict(ex)) {
+						try {
+							Thread.sleep(Math.min(200L, 15L * attempt));
+						} catch (InterruptedException ie) {
+							Thread.currentThread().interrupt();
+							throw Task.forceThrow(ex);
+						}
+						continue;
+					}
+					throw ex;
+				}
+			}
+		}
+	}
+
+	@Override
+	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
+		var col = getOrCreateFenceCollection();
+		col.deleteMany(Filters.and(
+				Filters.eq("deploymentId", deploymentId),
+				Filters.lt("permissionEpoch", minActiveEpoch),
+				Filters.eq("state", LeaseFence.STATE_REVOKED)));
 	}
 
 	@Override
@@ -176,7 +308,10 @@ public class DatabaseMongoDb extends Database {
 
 		public MongoTrans(ClientSession session) {
 			this.session = session;
-			session.startTransaction();
+			session.startTransaction(TransactionOptions.builder()
+					.readConcern(ReadConcern.SNAPSHOT)
+					.writeConcern(WriteConcern.MAJORITY)
+					.build());
 		}
 
 		public ClientSession getSession() {

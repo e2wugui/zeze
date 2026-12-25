@@ -12,10 +12,16 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
     private int _ServerId;
     private int _GlobalCacheManagerHashIndex;
     private boolean _DebugMode; // 调试模式下不检查Release Timeout,方便单步调试
+    private long _InstanceId;
+    private long _ExitedInstanceId;
+    private long _PermissionEpoch;
 
     private static final java.lang.invoke.VarHandle vh_ServerId;
     private static final java.lang.invoke.VarHandle vh_GlobalCacheManagerHashIndex;
     private static final java.lang.invoke.VarHandle vh_DebugMode;
+    private static final java.lang.invoke.VarHandle vh_InstanceId;
+    private static final java.lang.invoke.VarHandle vh_ExitedInstanceId;
+    private static final java.lang.invoke.VarHandle vh_PermissionEpoch;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -23,6 +29,9 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
             vh_ServerId = _l_.findVarHandle(BLoginParam.class, "_ServerId", int.class);
             vh_GlobalCacheManagerHashIndex = _l_.findVarHandle(BLoginParam.class, "_GlobalCacheManagerHashIndex", int.class);
             vh_DebugMode = _l_.findVarHandle(BLoginParam.class, "_DebugMode", boolean.class);
+            vh_InstanceId = _l_.findVarHandle(BLoginParam.class, "_InstanceId", long.class);
+            vh_ExitedInstanceId = _l_.findVarHandle(BLoginParam.class, "_ExitedInstanceId", long.class);
+            vh_PermissionEpoch = _l_.findVarHandle(BLoginParam.class, "_PermissionEpoch", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -88,15 +97,78 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 3, vh_DebugMode, _v_));
     }
 
+    @Override
+    public long getInstanceId() {
+        if (!isManaged())
+            return _InstanceId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _InstanceId;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 4);
+        return log != null ? log.value : _InstanceId;
+    }
+
+    public void setInstanceId(long _v_) {
+        if (!isManaged()) {
+            _InstanceId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_InstanceId, _v_));
+    }
+
+    @Override
+    public long getExitedInstanceId() {
+        if (!isManaged())
+            return _ExitedInstanceId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ExitedInstanceId;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _ExitedInstanceId;
+    }
+
+    public void setExitedInstanceId(long _v_) {
+        if (!isManaged()) {
+            _ExitedInstanceId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_ExitedInstanceId, _v_));
+    }
+
+    @Override
+    public long getPermissionEpoch() {
+        if (!isManaged())
+            return _PermissionEpoch;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _PermissionEpoch;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 6);
+        return log != null ? log.value : _PermissionEpoch;
+    }
+
+    public void setPermissionEpoch(long _v_) {
+        if (!isManaged()) {
+            _PermissionEpoch = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 6, vh_PermissionEpoch, _v_));
+    }
+
     @SuppressWarnings("deprecation")
     public BLoginParam() {
     }
 
     @SuppressWarnings("deprecation")
-    public BLoginParam(int _ServerId_, int _GlobalCacheManagerHashIndex_, boolean _DebugMode_) {
+    public BLoginParam(int _ServerId_, int _GlobalCacheManagerHashIndex_, boolean _DebugMode_, long _InstanceId_, long _ExitedInstanceId_, long _PermissionEpoch_) {
         _ServerId = _ServerId_;
         _GlobalCacheManagerHashIndex = _GlobalCacheManagerHashIndex_;
         _DebugMode = _DebugMode_;
+        _InstanceId = _InstanceId_;
+        _ExitedInstanceId = _ExitedInstanceId_;
+        _PermissionEpoch = _PermissionEpoch_;
     }
 
     @Override
@@ -104,6 +176,9 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         setServerId(0);
         setGlobalCacheManagerHashIndex(0);
         setDebugMode(false);
+        setInstanceId(0);
+        setExitedInstanceId(0);
+        setPermissionEpoch(0);
         _unknown_ = null;
     }
 
@@ -113,6 +188,9 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         setServerId(_o_.getServerId());
         setGlobalCacheManagerHashIndex(_o_.getGlobalCacheManagerHashIndex());
         setDebugMode(_o_.isDebugMode());
+        setInstanceId(_o_.getInstanceId());
+        setExitedInstanceId(_o_.getExitedInstanceId());
+        setPermissionEpoch(_o_.getPermissionEpoch());
         _unknown_ = _o_._unknown_;
     }
 
@@ -151,7 +229,10 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         _s_.append("Zeze.Builtin.GlobalCacheManagerWithRaft.BLoginParam: {\n");
         _s_.append(_i1_).append("ServerId=").append(getServerId()).append(",\n");
         _s_.append(_i1_).append("GlobalCacheManagerHashIndex=").append(getGlobalCacheManagerHashIndex()).append(",\n");
-        _s_.append(_i1_).append("DebugMode=").append(isDebugMode()).append('\n');
+        _s_.append(_i1_).append("DebugMode=").append(isDebugMode()).append(",\n");
+        _s_.append(_i1_).append("InstanceId=").append(getInstanceId()).append(",\n");
+        _s_.append(_i1_).append("ExitedInstanceId=").append(getExitedInstanceId()).append(",\n");
+        _s_.append(_i1_).append("PermissionEpoch=").append(getPermissionEpoch()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -204,6 +285,27 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
                 _o_.WriteByte(1);
             }
         }
+        {
+            long _x_ = getInstanceId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = getExitedInstanceId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = getPermissionEpoch();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -228,6 +330,21 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setDebugMode(false);
+        if (_i_ == 4) {
+            setInstanceId(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setInstanceId(0);
+        if (_i_ == 5) {
+            setExitedInstanceId(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setExitedInstanceId(0);
+        if (_i_ == 6) {
+            setPermissionEpoch(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setPermissionEpoch(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -246,6 +363,12 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
             return false;
         if (isDebugMode() != _b_.isDebugMode())
             return false;
+        if (getInstanceId() != _b_.getInstanceId())
+            return false;
+        if (getExitedInstanceId() != _b_.getExitedInstanceId())
+            return false;
+        if (getPermissionEpoch() != _b_.getPermissionEpoch())
+            return false;
         return true;
     }
 
@@ -254,6 +377,12 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         if (getServerId() < 0)
             return true;
         if (getGlobalCacheManagerHashIndex() < 0)
+            return true;
+        if (getInstanceId() < 0)
+            return true;
+        if (getExitedInstanceId() < 0)
+            return true;
+        if (getPermissionEpoch() < 0)
             return true;
         return false;
     }
@@ -264,6 +393,9 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         case 1: _ServerId = _o_.ReadInt(_t_); return true;
         case 2: _GlobalCacheManagerHashIndex = _o_.ReadInt(_t_); return true;
         case 3: _DebugMode = _o_.ReadBool(_t_); return true;
+        case 4: _InstanceId = _o_.ReadLong(_t_); return true;
+        case 5: _ExitedInstanceId = _o_.ReadLong(_t_); return true;
+        case 6: _PermissionEpoch = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -274,6 +406,9 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         setServerId(_r_.getInt(_pn_ + "ServerId"));
         setGlobalCacheManagerHashIndex(_r_.getInt(_pn_ + "GlobalCacheManagerHashIndex"));
         setDebugMode(_r_.getBoolean(_pn_ + "DebugMode"));
+        setInstanceId(_r_.getLong(_pn_ + "InstanceId"));
+        setExitedInstanceId(_r_.getLong(_pn_ + "ExitedInstanceId"));
+        setPermissionEpoch(_r_.getLong(_pn_ + "PermissionEpoch"));
     }
 
     @Override
@@ -282,6 +417,9 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         _s_.appendInt(_pn_ + "ServerId", getServerId());
         _s_.appendInt(_pn_ + "GlobalCacheManagerHashIndex", getGlobalCacheManagerHashIndex());
         _s_.appendBoolean(_pn_ + "DebugMode", isDebugMode());
+        _s_.appendLong(_pn_ + "InstanceId", getInstanceId());
+        _s_.appendLong(_pn_ + "ExitedInstanceId", getExitedInstanceId());
+        _s_.appendLong(_pn_ + "PermissionEpoch", getPermissionEpoch());
     }
 
     @Override
@@ -290,6 +428,9 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         _v_.add(new Zeze.Transaction.VariableMeta(1, "ServerId", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "GlobalCacheManagerHashIndex", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "DebugMode", "bool", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(4, "InstanceId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "ExitedInstanceId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "PermissionEpoch", "long", "", ""));
         return _v_;
     }
 }

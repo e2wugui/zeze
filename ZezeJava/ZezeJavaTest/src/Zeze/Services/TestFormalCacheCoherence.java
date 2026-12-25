@@ -69,7 +69,12 @@ public class TestFormalCacheCoherence {
 			Task.tryInitThreadPool();
 			set(gcm.getGcmConfig(), "maxNetPing", 100);
 			set(gcm.getGcmConfig(), "serverProcessTime", reduceBudget - 100);
-			gcm.start(InetAddress.getLoopbackAddress(), 0, new Config());
+			var gcmConf = new Config();
+			var gcmDb = new Config.DatabaseConf();
+			gcmDb.setDatabaseType(Config.DbType.Memory);
+			gcmDb.setDatabaseUrl("formal_cache_coherence_" + id);
+			gcmConf.getDatabaseConfMap().put("", gcmDb);
+			gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConf);
 			port = ((TcpSocket)field(gcm, "serverSocket")).getLocalInet().getPort();
 		}
 
@@ -357,39 +362,42 @@ public class TestFormalCacheCoherence {
 
 	@Regression
 	@Test
-	@org.junit.jupiter.api.DisplayName("限制见证：停用 watchdog 后重登不能隔离过期 Modify")
+	@org.junit.jupiter.api.DisplayName("范式 D：停用 watchdog 超时回收后 ReLogin 永久拒绝并由数据库栅栏阻断旧写")
 	public void testExpiredWatchdogRecoveryHasNoAutomaticPermissionFence() throws Exception {
-		// Fault-injection witness, NOT a normal-operation safety assertion: stop A's
-		// watchdog to represent a process suspension beyond the global reclaim deadline.
-		// Advance only GCM's observation via its timestamp, invoke the REAL daemon, then
-		// let A resume/reconnect. This records the timing precondition the protocol needs.
+		// Paradigm D (gcm-direct): even if A's watchdog is stopped to simulate a long
+		// process suspension beyond GCM's reclaim deadline, GCM D-Direct revokes A's
+		// permissionEpoch in _ZezeLeaseFence_ before releasing keys to B. When A resumes,
+		// ReLogin is rejected with SessionRevoked (triggering immediate halt), and any
+		// zombie Checkpoint flush is rejected by the database fence preserving B's write.
 		try (var cluster = new Cluster()) {
 			var a = cluster.app();
 			var b = cluster.app();
+			var aHaltedCode = new AtomicInteger();
+			a.app.setHaltHandlerForTest(aHaltedCode::set);
 			a.write(51);
 			a.app.getAchillesHeelDaemon().stopAndJoin();
 			var holder = cluster.holder(a.app.getConfig().getServerId());
-			set(holder, "activeTime", System.currentTimeMillis() - 1_000_000L);
+			set(holder, "activeBootNanos", Zeze.Util.BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1_000));
 			var daemon = GlobalCacheManagerAsyncServer.class.getDeclaredMethod("achillesHeelDaemon");
 			daemon.setAccessible(true);
 			daemon.invoke(cluster.gcm);
-			// Wait for true asynchronous release to finish, then obtain B's real Modify.
+			// Wait for D-Direct revoke and asynchronous release to finish, then obtain B's real Modify.
 			var acquired = (java.util.Map<?, ?>)field(holder, "acquired");
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 			while (!acquired.isEmpty() && System.nanoTime() < deadline)
 				Thread.sleep(5);
 			Assertions.assertTrue(acquired.isEmpty());
 			b.write(52);
-			// Wait until A's REAL GlobalClient completes ReLogin. No permission revalidation occurs.
-			var agent = ((GlobalAgent)a.app.getGlobalAgent()).getAgents()[0];
+			b.app.checkpointRun();
+			// Wait until A's ReLogin is rejected with SessionRevoked and triggers halt.
 			deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-			while (agent.getLoginTimes().get() < 2 && System.nanoTime() < deadline)
+			while (!a.app.isHalted() && System.nanoTime() < deadline)
 				Thread.sleep(10);
-			Assertions.assertTrue(agent.getLoginTimes().get() >= 2);
-			a.write(53); // succeeds using A's stale local Modify, even with a healthy connection.
-			Assertions.assertEquals(53, a.read());
-			Assertions.assertEquals(52, b.read(), "separate real caches now accept conflicting successful transactions");
-			System.out.println("S6_PAUSE_WITNESS A=53 B=52, both successful, ReLogin=" + agent.getLoginTimes().get());
+			Assertions.assertTrue(a.app.isHalted(), "Revoked GS A must halt upon ReLogin rejection");
+			// Even if A attempts a zombie write or checkpoint, it is blocked and B's value stays 52.
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.app.checkpointRun());
+			Assertions.assertEquals(52, b.read());
+			Assertions.assertEquals(52, java.util.Objects.requireNonNull(b.table.selectFromDatabase(1L)).getInt_1());
 		}
 	}
 }

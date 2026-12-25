@@ -3,6 +3,7 @@ package Zeze.Dbh2;
 import Zeze.Builtin.Dbh2.Commit.DummyImportBean;
 import Zeze.Config;
 import Zeze.Transaction.DispatchMode;
+import Zeze.Transaction.LeaseFence;
 import Zeze.Util.DispatchModeAnnotation;
 import org.rocksdb.RocksDBException;
 import org.jspecify.annotations.Nullable;
@@ -56,7 +57,12 @@ public class Commit extends AbstractCommit {
 		//noinspection DataFlowIssue
 		var query = rocks.getManager().commitServiceAcceptor();
 		// 串行完成 decide 与 deliver 后再应答，使正常提交返回即可读；deliver 失败仍应答 0，由 redoTimer 兜底重发
-		var decision = rocks.commitDecide(query.getKey(), query.getValue(), r.Argument);
+		final CommitRocks.CommitDecision decision;
+		try {
+			decision = rocks.commitDecide(query.getKey(), query.getValue(), r.Argument);
+		} catch (LeaseFence.FenceRejectedException ex) {
+			return errorCode(eFenceRejected);
+		}
 		rocks.commitDeliver(decision);
 		r.SendResult();
 		return 0;

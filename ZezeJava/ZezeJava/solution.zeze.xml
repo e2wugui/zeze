@@ -34,8 +34,15 @@
 				<variable id="1" name="State" type="int"/>
 			</bean>
 
+			<bean name="BSessionLease" kind="rocks">
+				<variable id="1" name="PermissionEpoch" type="long"/>
+				<variable id="2" name="InstanceId" type="long"/>
+				<variable id="3" name="State" type="int"/> 1=ACTIVE, 2=REVOKED, 3=CLOSED
+			</bean>
+
 			<table name="Global" key="binary" value="BCacheState" kind="rocks" />
 			<table name="Session" key="binary" value="BAcquiredState" kind="rocks" />
+			<table name="SessionLease" key="int" value="BSessionLease" kind="rocks" />
 
 			<!-- rpc -->
 			<bean name="BAcquireParam">
@@ -53,6 +60,9 @@
 				<variable id="1" name="ServerId" type="int"/>
 				<variable id="2" name="GlobalCacheManagerHashIndex" type="int"/>
 				<variable id="3" name="DebugMode" type="bool"/> 调试模式下不检查Release Timeout,方便单步调试
+				<variable id="4" name="InstanceId" type="long"/>
+				<variable id="5" name="ExitedInstanceId" type="long"/>
+				<variable id="6" name="PermissionEpoch" type="long"/>
 			</bean>
 
 			<bean name="BAchillesHeel">
@@ -65,6 +75,11 @@
 				<variable id="1" name="MaxNetPing" type="int"/>
 				<variable id="2" name="ServerProcessTime" type="int"/>
 				<variable id="3" name="ServerReleaseTimeout" type="int"/>
+				<variable id="4" name="LeaseEnabled" type="bool"/>
+				<variable id="5" name="PermissionEpoch" type="long"/>
+				<variable id="6" name="LeaseDurationMs" type="int"/>
+				<variable id="7" name="FenceSlotCount" type="int"/>
+				<variable id="8" name="DeploymentId" type="string"/>
 			</bean>
 
 			<rpc name="Acquire" argument="BAcquireParam" result="BReduceParam" base="Zeze.Raft.RaftRpc" handle="server" />

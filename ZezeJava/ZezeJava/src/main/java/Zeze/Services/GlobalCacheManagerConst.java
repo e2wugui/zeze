@@ -50,6 +50,16 @@ public interface GlobalCacheManagerConst {
 	int CleanupErrorDisabled = 63;
 
 	int ReLoginBindSocketFail = 80;
+	/** 永久会话撤销：当前有效/待握手连接收到后 GS 必须立即 halt。 */
+	int SessionRevoked = 81;
+	/** 代次或任期不匹配：永久失效，GS 立即 halt。 */
+	int EpochMismatch = 82;
+	/** 临时连接绑定冲突：旧连接尚未清理完，租期内可重试。 */
+	int BindConflict = 83;
+	/** 热备 GCM 正在执行 Modify-Only RECLAIM 锁表重建：新 Login/Acquire 暂缓重试。 */
+	int GcmReclaiming = 84;
+	/** 当前 GCM 节点任期已被新主抢占。 */
+	int GcmNotLeader = 85;
 
 	int NormalCloseUnbindFail = 100;
 

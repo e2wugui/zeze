@@ -153,6 +153,10 @@
 			<enum name="eDuplicateTid" value="3"/>
 			<!-- meta-less桶专用错误码（GA-D01 A5/INV4，additive）：新raft在SetBucketMeta之前bucketMeta==null，Get/Walk/WalkKey/PrepareBatch显式返回本码，不以NPE面目出现 -->
 			<enum name="eBucketNotReady" value="4"/>
+			<!-- 范式 D 租约栅栏校验拒绝（已被吊销、缺失或 seq 倒退） -->
+			<enum name="eFenceRejected" value="5"/>
+			<enum name="eFenceActivateIfAbsent" value="1"/>
+			<enum name="eFenceAdvanceActive" value="2"/>
 
 			<bean name="BBucketMeta">
 				<variable id="1" name="DatabaseName" type="string"/>
@@ -189,6 +193,7 @@
 				<variable id="3" name="QueryIp" type="string"/>
 				<variable id="4" name="QueryPort" type="int"/>
 				<variable id="5" name="Tid" type="long"/>
+				<variable id="6" name="FenceGuards" type="map[binary, int]"/>
 			</bean>
 			<bean name="BPrepareBatch">
 				<variable id="1" name="Master" type="string"/> 用来纠错
@@ -242,6 +247,7 @@
 				<enum name="eCommitNotExist" value="0"/>
 				<enum name="ePreparing" value="1"/>
 				<enum name="eCommitting" value="2"/>
+				<enum name="eFenceRejected" value="5"/>
 
 				<bean name="BTransactionState">
 					<variable id="1" name="State" type="int"/>

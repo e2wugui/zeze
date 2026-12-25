@@ -19,6 +19,7 @@ public abstract class AbstractCommitAgent implements Zeze.IModule {
     public static final int eCommitNotExist = 0;
     public static final int ePreparing = 1;
     public static final int eCommitting = 2;
+    public static final int eFenceRejected = 5;
 
     public void RegisterProtocols(Zeze.Net.Service service) {
         var _reflect = new Zeze.Util.Reflect(getClass());

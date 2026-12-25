@@ -24,6 +24,34 @@ import org.tikv.txn.TwoPhaseCommitter;
 public final class TestDatabaseTikv {
 	private static final String serverAddr = "10.12.7.140:5379";
 
+	private static String tikvUrl() {
+		var configured = System.getProperty("zeze.test.tikv.url");
+		return configured != null && !configured.isBlank() ? configured : serverAddr;
+	}
+
+	@harness.Extra
+	@Test
+	public void testLeaseFenceContractDistTxn() throws Exception {
+		var conf = new Zeze.Config.DatabaseConf();
+		conf.setDatabaseType(Zeze.Config.DbType.Tikv);
+		conf.setDatabaseUrl(tikvUrl());
+		conf.setDistTxn(true);
+		conf.setDisableOperates(true);
+		var db = new DatabaseTikv(null, conf);
+		try {
+			var name = "test_tikv_fence_" + java.util.UUID.randomUUID().toString().replace("-", "");
+			var table = db.openTable(name, Bean.hash32(name));
+			try {
+				LeaseFenceDatabaseContractSupport.verifyAll(
+						db, table, LeaseFenceDatabaseContractSupport.ConcurrencyModel.OPTIMISTIC_CONFLICT);
+			} finally {
+				table.close();
+			}
+		} finally {
+			db.close();
+		}
+	}
+
 	@harness.Extra
 	@Test
 	public void testSimple() throws Exception {

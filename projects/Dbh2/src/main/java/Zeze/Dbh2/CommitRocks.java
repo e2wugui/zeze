@@ -14,6 +14,7 @@ import Zeze.IModule;
 import Zeze.Raft.RaftRpc;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.EmptyBean;
+import Zeze.Transaction.LeaseFence;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.PropertiesHelper;
@@ -183,6 +184,9 @@ public class CommitRocks {
 				retries.add(Map.entry(e.getKey(), agent.prepareBatch(r.Argument)));
 				continue;
 			}
+			if (code == agent.errorCode(AbstractDbh2.eFenceRejected))
+				throw new LeaseFence.FenceRejectedException(0L, -1, 0L,
+						"dbh2 lease fence rejected during prepare: tid=" + tid);
 			if (code != 0 && code != Procedure.RaftApplied)
 				throw new RuntimeException("prepare error=" + IModule.getErrorCode(code));
 			// 【dbh2 拒绝模式结果处理】
@@ -200,6 +204,7 @@ public class CommitRocks {
 					batch.getBatch().setTid(tid);
 					batch.getBatch().setPuts(eRefuse.getValue().getPuts());
 					batch.getBatch().setDeletes(eRefuse.getValue().getDeletes());
+					batch.getBatch().setFenceGuards(eRefuse.getValue().getFenceGuards());
 					redirects.add(Map.entry(eRefuse.getKey(), batch));
 					if (!state.getBuckets().contains(eRefuse.getKey()))
 						state.getBuckets().add(eRefuse.getKey());
@@ -261,6 +266,8 @@ public class CommitRocks {
 
 		} catch (Throwable ex) {
 			rollbackPrepare(tid, tidBytes, state, ex);
+			if (ex instanceof LeaseFence.FenceRejectedException fre)
+				throw fre;
 			throw new RuntimeException(ex);
 		}
 
@@ -296,6 +303,8 @@ public class CommitRocks {
 			saveCommitPoint(tidBytes, state, Commit.eCommitting);
 		} catch (Throwable ex) {
 			rollbackPrepare(tid, tidBytes, state, ex);
+			if (ex instanceof LeaseFence.FenceRejectedException fre)
+				throw fre;
 			throw new RuntimeException(ex);
 		}
 		return new CommitDecision(tid, tidBytes, state);

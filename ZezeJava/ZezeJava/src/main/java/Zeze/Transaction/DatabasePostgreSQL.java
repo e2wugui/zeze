@@ -1199,6 +1199,83 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		}
 	}
 
+	private volatile boolean leaseFenceTableReady;
+
+	@Override
+	public void ensureLeaseFenceTable() {
+		if (leaseFenceTableReady)
+			return;
+		var ddl = "CREATE TABLE IF NOT EXISTS " + LeaseFence.TABLE_NAME + "("
+				+ "deployment_id VARCHAR(128) NOT NULL, "
+				+ "permission_epoch BIGINT NOT NULL, "
+				+ "slot_id INTEGER NOT NULL, "
+				+ "state SMALLINT NOT NULL, "
+				+ "seq BIGINT NOT NULL, "
+				+ "PRIMARY KEY (deployment_id, permission_epoch, slot_id))";
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(true);
+			try (var ps = conn.prepareStatement(ddl)) {
+				ps.executeUpdate();
+			} catch (SQLException e) {
+				if (!isConcurrentCreateTableExists(e))
+					throw e;
+			}
+			leaseFenceTableReady = true;
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
+	@Override
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		ensureLeaseFenceTable();
+		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
+				+ LeaseFence.STATE_ACTIVE + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) DO NOTHING";
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(true);
+			try (var ps = conn.prepareStatement(sql)) {
+				ps.setString(1, deploymentId);
+				ps.setLong(2, permissionEpoch);
+				ps.setInt(3, slotId);
+				ps.executeUpdate();
+			}
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
+	@Override
+	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
+		ensureLeaseFenceTable();
+		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
+				+ LeaseFence.STATE_REVOKED + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) "
+				+ "DO UPDATE SET state=" + LeaseFence.STATE_REVOKED;
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(false);
+			try (var ps = conn.prepareStatement(sql)) {
+				for (int slot = 0; slot < maxSlots; slot++) {
+					ps.setString(1, deploymentId);
+					ps.setLong(2, permissionEpoch);
+					ps.setInt(3, slot);
+					ps.addBatch();
+				}
+				ps.executeBatch();
+				conn.commit();
+			} catch (Throwable ex) {
+				try {
+					conn.rollback();
+				} catch (SQLException re) {
+					ex.addSuppressed(re);
+				}
+				throw ex;
+			}
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
 	private long queryEstimatedSize(String name) {
 		// 与实际查询按同一 search_path、限定名和引号规则解析物理表。
 		return queryLong1(dataSource, "SELECT reltuples FROM pg_catalog.pg_class WHERE oid = pg_catalog.to_regclass(?)", name);

@@ -21,4 +21,9 @@ public interface BAchillesHeelConfigReadOnly {
     int getMaxNetPing();
     int getServerProcessTime();
     int getServerReleaseTimeout();
+    boolean isLeaseEnabled();
+    long getPermissionEpoch();
+    int getLeaseDurationMs();
+    int getFenceSlotCount();
+    String getDeploymentId();
 }

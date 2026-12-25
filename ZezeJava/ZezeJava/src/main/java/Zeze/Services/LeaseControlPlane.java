@@ -1,0 +1,98 @@
+package Zeze.Services;
+
+import java.util.List;
+import java.util.Set;
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Serialize.IByteBuffer;
+import Zeze.Serialize.Serializable;
+
+/**
+ * 范式 D 控制面抽象（C3）：持久化部署级单调 {@code nextEpoch}、各分片 {@code gcmTerm}、
+ * 活跃租约表 {@code activeLeases}、已吊销代次集合 {@code revokedEpochs} 及分片拓扑；
+ * 并负责 D-Direct 路径向所有受管业务库原子写入 {@code _ZezeLeaseFence_ = REVOKED} 墓碑。
+ * <p>
+ * 默认实现 {@link DatabaseLeaseControlPlane} 直接复用共享主业务库的框架表与全库栅栏表（零独立 Raft 运维），
+ * 后续可按需替换为外部 Raft/etcd 实现。
+ */
+public interface LeaseControlPlane {
+	/** 控制面记录的一条活跃租约。 */
+	record ActiveLeaseRecord(
+			long permissionEpoch,
+			int serverId,
+			long instanceId,
+			int shardIndex,
+			long gcmTerm) implements Serializable {
+		@Override
+		public void encode(ByteBuffer bb) {
+			bb.WriteLong(permissionEpoch);
+			bb.WriteInt(serverId);
+			bb.WriteLong8(instanceId);
+			bb.WriteInt(shardIndex);
+			bb.WriteLong(gcmTerm);
+		}
+
+		@Override
+		public void decode(IByteBuffer bb) {
+			throw new UnsupportedOperationException("use decodeRecord");
+		}
+
+		public static ActiveLeaseRecord decodeRecord(IByteBuffer bb) {
+			long epoch = bb.ReadLong();
+			int sid = bb.ReadInt();
+			long inst = bb.ReadLong8();
+			int shard = bb.ReadInt();
+			long term = bb.ReadLong();
+			return new ActiveLeaseRecord(epoch, sid, inst, shard, term);
+		}
+	}
+
+	/** GCM 启动或热备切主选举成功后从控制面取得的权威状态快照。 */
+	record LeaderSnapshot(
+			long gcmTerm,
+			String topologyHash,
+			int shardCount,
+			List<ActiveLeaseRecord> shardActiveLeases,
+			Set<Long> revokedEpochs) {
+	}
+
+	/**
+	 * 分片 GCM 启动/切主时推进 {@code gcmTerm}；若检测到分片拓扑变更（扩缩容），
+	 * 自动把旧拓扑中尚未关闭的全部旧租约（含缩容裁撤的孤儿分片）持久置为 REVOKED 并写库吊销。
+	 */
+	LeaderSnapshot electLeaderAndBumpTerm(String deploymentId, int shardIndex,
+										  String topologyHash, int shardCount, int maxSlots);
+
+	/**
+	 * 在 {@code expectedGcmTerm} 仍为本分片权威任期的前提下，原子递增部署级 {@code nextEpoch}
+	 * 并登记新的活跃租约；若任期已被新主抢占则抛出 {@link IllegalStateException}。
+	 */
+	long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGcmTerm,
+									   int serverId, long instanceId);
+
+	/**
+	 * Raft GCM 专用全局单调发号（不校验 gcmTerm，因为主从选举已由 Raft 共识保证），
+	 * 仍保持跨分片、跨重启全局单调递增并登记活跃租约。
+	 */
+	default long allocateEpochWithoutTermCheck(String deploymentId, int shardIndex, int serverId, long instanceId) {
+		return allocateEpochAndRegisterLease(deploymentId, shardIndex, getCurrentTerm(deploymentId, shardIndex),
+				serverId, instanceId);
+	}
+
+	/**
+	 * 范式 D 关键不变量：<b>先在控制面持久化将 {@code permissionEpoch} 记入 {@code revokedEpochs} 并移出活跃表，
+	 * 再向所有受管持久化业务库写入全槽位 {@code REVOKED} 墓碑</b>，全部落库成功后返回。
+	 */
+	void markLeaseRevokedAndFence(String deploymentId, long permissionEpoch, int maxSlots);
+
+	/** 正常停机 {@code NormalClose} 干净释放后从控制面活跃表移除该租约。 */
+	void markLeaseClosedCleanly(String deploymentId, long permissionEpoch);
+
+	/** 是否已在控制面登记为已吊销。 */
+	boolean isEpochRevoked(String deploymentId, long permissionEpoch);
+
+	/** 查询当前分片权威任期（用于检测双主脑裂）。 */
+	long getCurrentTerm(String deploymentId, int shardIndex);
+
+	/** 告知该控制面是否绑定了真实持久化栅栏库（用于启动前校验与测试断言）。 */
+	boolean hasPersistentFence();
+}

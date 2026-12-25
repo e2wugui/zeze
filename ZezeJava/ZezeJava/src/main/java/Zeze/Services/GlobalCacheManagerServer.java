@@ -2,6 +2,9 @@ package Zeze.Services;
 
 import java.net.InetAddress;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Condition;
@@ -24,9 +27,13 @@ import Zeze.Services.GlobalCacheManager.KeepAlive;
 import Zeze.Services.GlobalCacheManager.Login;
 import Zeze.Services.GlobalCacheManager.NormalClose;
 import Zeze.Services.GlobalCacheManager.ReLogin;
+import Zeze.Services.GlobalCacheManager.Reclaim;
 import Zeze.Services.GlobalCacheManager.Reduce;
+import Zeze.Transaction.Database;
 import Zeze.Transaction.DispatchMode;
+import Zeze.Transaction.LeaseFence;
 import Zeze.Transaction.TransactionLevel;
+import Zeze.Util.BootClock;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.Id128;
 import Zeze.Util.IdentityHashSet;
@@ -47,8 +54,10 @@ import static Zeze.Util.Args.requireInt;
 import static Zeze.Util.Args.requireValue;
 
 /**
- * 同步版全局缓存管理器服务器（单例）：管理cache-sync的全局锁所有权协商（Acquire/Reduce/Release），
- * 每个GlobalTableKey一把锁，处理线程在锁与Condition上同步等待。
+ * 同步版全局缓存管理器服务器（单例，范式 D · gcm-direct）：
+ * 管理 cache-sync 的全局锁所有权协商（Acquire/Reduce/Release），
+ * 每个 GlobalTableKey 一把 ReentrantLock，通过不可复用会话对象（SessionLease）与
+ * {@link GcmLeaseCoordinator} 提供的控制面和 D-Direct 数据库栅栏吊销保证跨进程 cache 强一致性。
  */
 public final class GlobalCacheManagerServer extends ReentrantLock implements GlobalCacheManagerConst {
 	static {
@@ -65,21 +74,41 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		return instance;
 	}
 
+	enum LeaseState {
+		ACTIVE,
+		CLOSING,
+		FROZEN,
+		RELEASED
+	}
+
 	// stop 仅停止对象而不置 null，避免在飞协议或晚到守护解引用 NPE；open 作为活/死闸门
 	private volatile @Nullable ServerService server;
 	private @Nullable AsyncSocket serverSocket;
 	private @Nullable ConcurrentHashMap<Binary, CacheState> global;
 	private final AtomicLong serialIdGenerator = new AtomicLong();
-	// 会话表：key 为 ServerId，Login/ReLogin 时按需创建且不删除（ServerId 数量有限）
+	// 活跃会话表：仅索引每个 serverId 当前 ACTIVE 的不可复用 SessionLease；旧实例冻结后移入 frozenLeases
 	private @Nullable LongConcurrentHashMap<CacheHolder> sessions;
+	private final ConcurrentHashMap<Long, CacheHolder> frozenLeases = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<Integer, ReentrantLock> serverSlotLocks = new ConcurrentHashMap<>();
 	private final GCMConfig gcmConfig = new GCMConfig();
 	private @Nullable AchillesHeelConfig achillesHeelConfig;
 	private final DaemonTimer achillesHeelDaemonTimer =
-			new DaemonTimer("GlobalCacheManager.AchillesHeelDaemon", 5000, this::achillesHeelDaemon);
-	// open 为受理新绑定的闸门；stopping 仅在实例锁内维护，防止 stop 两段之间 start() 重入
+			new DaemonTimer("GlobalCacheManager.AchillesHeelDaemon", 500, this::achillesHeelDaemon);
 	private volatile boolean open;
 	private boolean stopping;
 	private @Nullable GlobalCacheManagerPerf perf;
+
+	// 范式 D 控制面与参数（可在 start 前注入）
+	private @Nullable LeaseControlPlane configuredControlPlane;
+	private @Nullable Collection<Database> configuredFenceDatabases;
+	private String deploymentId = "";
+	private int shardIndex;
+	private int shardCount = 1;
+	private String topologySpec = "";
+	private int leaseDurationMs = AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
+	private int gcmReclaimTimeoutMs = AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS;
+	private int fenceSlotCount = LeaseFence.DEFAULT_SLOT_COUNT;
+	private volatile @Nullable GcmLeaseCoordinator leaseCoordinator;
 
 	private ServerService getServer() {
 		var server = this.server;
@@ -105,12 +134,21 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		return config;
 	}
 
+	private GcmLeaseCoordinator getLeaseCoordinator() {
+		var coord = leaseCoordinator;
+		assert coord != null;
+		return coord;
+	}
+
+	public @Nullable GcmLeaseCoordinator getLeaseCoordinatorOrNull() {
+		return leaseCoordinator;
+	}
+
 	private GlobalCacheManagerPerf getPerf() {
 		var perf = this.perf;
 		assert perf != null;
 		return perf;
 	}
-
 
 	public static final class GCMConfig implements Config.ICustomize {
 		// 设置这么大，开始使用后大概会占用700M内存；作为全局服务器足够，
@@ -120,6 +158,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		int maxNetPing = 3_000;
 		int serverProcessTime = 14_000;
 		int serverReleaseTimeout = 60_000;
+		int leaseDurationMs = AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
+		int gcmReclaimTimeoutMs = AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS;
+		int fenceSlotCount = LeaseFence.DEFAULT_SLOT_COUNT;
+		String deploymentId = "";
 
 		@Override
 		public String getName() {
@@ -141,12 +183,60 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			attr = self.getAttribute("ServerReleaseTimeout");
 			if (!attr.isEmpty())
 				serverReleaseTimeout = Integer.parseInt(attr);
+			attr = self.getAttribute("LeaseDurationMs");
+			if (!attr.isEmpty())
+				leaseDurationMs = Integer.parseInt(attr);
+			attr = self.getAttribute("GcmReclaimTimeoutMs");
+			if (!attr.isEmpty())
+				gcmReclaimTimeoutMs = Integer.parseInt(attr);
+			attr = self.getAttribute("FenceSlotCount");
+			if (!attr.isEmpty())
+				fenceSlotCount = Integer.parseInt(attr);
+			attr = self.getAttribute("DeploymentId");
+			if (!attr.isEmpty())
+				deploymentId = attr;
 		}
 	}
 
-	// 外面主动提供装载配置，需要在Load之前把这个实例注册进去。
 	public GCMConfig getGcmConfig() {
 		return gcmConfig;
+	}
+
+	public void setLeaseControlPlane(@Nullable LeaseControlPlane controlPlane) {
+		this.configuredControlPlane = controlPlane;
+	}
+
+	public void setFenceDatabases(@Nullable Collection<Database> databases) {
+		this.configuredFenceDatabases = databases;
+	}
+
+	public void setShardMeta(String deploymentId, int shardIndex, int shardCount, String topologySpec) {
+		this.deploymentId = deploymentId;
+		this.shardIndex = shardIndex;
+		this.shardCount = Math.max(1, shardCount);
+		this.topologySpec = topologySpec;
+	}
+
+	public void setLeaseTimeouts(int leaseDurationMs, int gcmReclaimTimeoutMs) {
+		this.leaseDurationMs = leaseDurationMs;
+		this.gcmReclaimTimeoutMs = gcmReclaimTimeoutMs;
+	}
+
+	public void setFenceSlotCount(int fenceSlotCount) {
+		this.fenceSlotCount = fenceSlotCount;
+	}
+
+	/** 供单测在单例重启前重置范式 D 注入配置。 */
+	public void resetLeaseConfig() {
+		configuredControlPlane = null;
+		configuredFenceDatabases = null;
+		deploymentId = "";
+		shardIndex = 0;
+		shardCount = 1;
+		topologySpec = "";
+		leaseDurationMs = AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
+		gcmReclaimTimeoutMs = AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS;
+		fenceSlotCount = LeaseFence.DEFAULT_SLOT_COUNT;
 	}
 
 	private GlobalCacheManagerServer() {
@@ -160,19 +250,30 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		lock();
 		try {
 			if (open || stopping)
-				return; // 已在运行，或stop拆除在飞
+				return;
 
 			ZezeCounter.tryInit();
 
 			if (config == null)
 				config = Config.load();
 			config.parseCustomize(this.gcmConfig);
-			// 所有请求依赖的配置须先于监听发布；Cleanup 也以非空配置作为禁用条件。
 			achillesHeelConfig = new AchillesHeelConfig(gcmConfig.maxNetPing,
 					gcmConfig.serverProcessTime, gcmConfig.serverReleaseTimeout);
 
 			sessions = new LongConcurrentHashMap<>(4096);
+			frozenLeases.clear();
 			global = new ConcurrentHashMap<>(this.gcmConfig.initialCapacity);
+
+			var effDeployId = !deploymentId.isEmpty() ? deploymentId
+					: (!gcmConfig.deploymentId.isEmpty() ? gcmConfig.deploymentId : config.getName());
+			var effTopology = !topologySpec.isEmpty() ? topologySpec : config.getGlobalCacheManagerHostNameOrAddress();
+			int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : gcmConfig.leaseDurationMs;
+			int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : gcmConfig.gcmReclaimTimeoutMs;
+			int effSlots = fenceSlotCount > 0 ? fenceSlotCount : gcmConfig.fenceSlotCount;
+			leaseCoordinator = GcmLeaseCoordinator.open(
+					config, configuredControlPlane, configuredFenceDatabases,
+					effDeployId, shardIndex, shardCount, effTopology,
+					effLeaseMs, effReclaimMs, effSlots);
 
 			server = new ServerService(config);
 
@@ -184,18 +285,17 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					Login::new, this::processLogin, TransactionLevel.None, DispatchMode.Critical));
 			getServer().AddFactoryHandle(ReLogin.TypeId_, new Service.ProtocolFactoryHandle<>(
 					ReLogin::new, this::processReLogin, TransactionLevel.None, DispatchMode.Critical));
+			getServer().AddFactoryHandle(Reclaim.TypeId_, new Service.ProtocolFactoryHandle<>(
+					Reclaim::new, this::processReclaim, TransactionLevel.None, DispatchMode.Critical));
 			getServer().AddFactoryHandle(NormalClose.TypeId_, new Service.ProtocolFactoryHandle<>(
 					NormalClose::new, this::processNormalClose, TransactionLevel.None, DispatchMode.Critical));
-			// 临时注册到这里，安全起见应该起一个新的Service，并且仅绑定到 localhost。
 			getServer().AddFactoryHandle(Cleanup.TypeId_, new Service.ProtocolFactoryHandle<>(
 					Cleanup::new, this::processCleanup, TransactionLevel.None, DispatchMode.Direct));
 			getServer().AddFactoryHandle(KeepAlive.TypeId_, new Service.ProtocolFactoryHandle<>(
-					KeepAlive::new, GlobalCacheManagerServer::processKeepAliveRequest, TransactionLevel.None, DispatchMode.Direct));
+					KeepAlive::new, this::processKeepAliveRequest, TransactionLevel.None, DispatchMode.Direct));
 
-			// 在开放端口监听前打开闸门，避免启动瞬间到达的 Login 被误拒；后续失败经 stop() 复位
 			open = true;
 			try {
-				// perf 须在 open 之后创建，确保启动失败走 stop() 时能正确关闭其周期任务
 				if (ENABLE_PERF)
 					perf = new GlobalCacheManagerPerf("", serialIdGenerator);
 				serverSocket = getServer().newServerSocket(ipaddress, port,
@@ -203,7 +303,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 				achillesHeelDaemonTimer.start();
 			} catch (RuntimeException e) {
-				// 失败时经 stop() 拆除已建资源并复位 open，清理异常不掩盖原始异常
 				try {
 					stop();
 				} catch (Throwable ex) {
@@ -216,53 +315,109 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		}
 	}
 
-	private void achillesHeelDaemon() {
-		var now = System.currentTimeMillis();
+	private ReentrantLock serverSlotLock(int serverId) {
+		return serverSlotLocks.computeIfAbsent(serverId, __ -> new ReentrantLock());
+	}
 
-		getSessions().forEach(session -> {
+	private void achillesHeelDaemon() {
+		BootClock.refreshBootOffset();
+		var coord = leaseCoordinator;
+		if (coord != null)
+			coord.tickReclaimTimeout();
+
+		long nowBoot = BootClock.bootTimeNanos();
+		var activeSessions = sessions;
+		if (activeSessions == null)
+			return;
+		activeSessions.forEach(session -> {
+			boolean expired;
 			session.lock();
 			try {
-				// 必须在锁内复查超时，防止踢掉刚在检查与加锁之间完成重连的新连接
-				if (now - session.getActiveTime() > getAchillesHeelConfig().globalDaemonTimeout && !session.debugMode) {
-					session.kick();
-					if (!session.acquired.isEmpty()) {
-						var releaseCount = 0L;
-						for (var k : session.acquired.keySet()) {
-							try {
-								release(session, k, false);
-								++releaseCount;
-							} catch (InterruptedException ex) {
-								Thread.currentThread().interrupt();
-								logger.warn("achillesHeelDaemon interrupted, abort remaining release. session={} key={}", session, k, ex);
-								return; // 本轮被中断，退出由下轮继续
-							}
-						}
-						session.setActiveTime(System.currentTimeMillis());
-						if (releaseCount > 0)
-							logger.info("AchillesHeelDaemon.Release session={} count={}", session, releaseCount);
-					}
-				}
+				expired = session.leaseState == LeaseState.ACTIVE && session.isExpired(nowBoot);
 			} finally {
 				session.unlock();
 			}
+			if (expired)
+				freezeAndRevokeLease(session, false, true);
 		});
+	}
+
+	private void freezeAndRevokeLease(CacheHolder lease, boolean hasDeathProof, boolean alreadyExpired) {
+		ArrayList<Binary> releaseKeys;
+		long fireGeneration;
+		boolean everGranted;
+		long safeReleaseBootNanos;
+		var slotLock = serverSlotLock(lease.serverId);
+		slotLock.lock();
+		try {
+			lease.lock();
+			try {
+				if (lease.leaseState != LeaseState.ACTIVE)
+					return;
+				lease.leaseState = LeaseState.FROZEN;
+				lease.kickLocked();
+				releaseKeys = new ArrayList<>(lease.acquired.keySet());
+				fireGeneration = lease.generation;
+				everGranted = lease.everGranted;
+				safeReleaseBootNanos = lease.activeBootNanos + getLeaseCoordinator().getGcmReclaimTimeoutNanos();
+			} finally {
+				lease.unlock();
+			}
+			if (getSessions().get(lease.serverId) == lease)
+				getSessions().remove(lease.serverId, lease);
+			frozenLeases.put(lease.permissionEpoch, lease);
+		} finally {
+			slotLock.unlock();
+		}
+
+		var coord = getLeaseCoordinator();
+		var operationGlobal = getGlobal();
+		if (!everGranted && releaseKeys.isEmpty()) {
+			coord.markClosedCleanlyAsync(lease.permissionEpoch);
+			finishLeaseRelease(lease, releaseKeys, fireGeneration, operationGlobal);
+			return;
+		}
+		boolean immediateReleaseAfterFence = hasDeathProof || alreadyExpired;
+		coord.revokeAndScheduleRelease(lease.permissionEpoch, immediateReleaseAfterFence, safeReleaseBootNanos, () -> {
+			finishLeaseRelease(lease, releaseKeys, fireGeneration, operationGlobal);
+			logger.info("Sync GCM lease revoked & released: serverId={}, epoch={}, keys={}",
+					lease.serverId, lease.permissionEpoch, releaseKeys.size());
+		});
+	}
+
+	private void finishLeaseRelease(CacheHolder lease, List<Binary> releaseKeys, long fireGeneration,
+									ConcurrentHashMap<Binary, CacheState> operationGlobal) {
+		for (var k : releaseKeys) {
+			try {
+				release(lease, k, false, fireGeneration, operationGlobal);
+			} catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				logger.warn("finishLeaseRelease interrupted: lease={} key={}", lease, k, ex);
+				return;
+			}
+		}
+		lease.lock();
+		try {
+			lease.leaseState = LeaseState.RELEASED;
+		} finally {
+			lease.unlock();
+		}
+		frozenLeases.remove(lease.permissionEpoch, lease);
 	}
 
 	public void stop() throws Exception {
 		lock();
 		try {
 			if (!open)
-				return; // 未启动或已在停机中
-			open = false; // 先关闸门拒绝新绑定
-			stopping = true; // 阻止停机两段之间 start() 重入
+				return;
+			open = false;
+			stopping = true;
 		} finally {
 			unlock();
 		}
-		// 锁外先停守护定时器，避免持实例锁等待持 session 锁的扫描体
 		achillesHeelDaemonTimer.stop();
 		lock();
 		try {
-			// server 与 perf 保留引用不置 null，避免晚到扫描或并发派发解引用 NPE
 			if (serverSocket != null) {
 				serverSocket.close();
 				serverSocket = null;
@@ -270,153 +425,406 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			getServer().stop();
 			if (perf != null)
 				getPerf().close();
+			if (leaseCoordinator != null) {
+				leaseCoordinator.close();
+				leaseCoordinator = null;
+			}
 		} finally {
 			stopping = false;
 			unlock();
 		}
 	}
 
-	/**
-	 * 报告错误的时候带上相关信息（包括GlobalCacheManager和LogicServer等等）
-	 * 手动Cleanup时，连接正确的服务器执行。
-	 */
 	private long processCleanup(Cleanup rpc) {
 		logger.info("ProcessCleanup: {} RequestId={} {}", rpc.getSender(), rpc.getSessionId(), rpc.Argument);
-		if (achillesHeelConfig != null) { // disable cleanup.
-			logger.warn("ProcessCleanup: {} RequestId={} result={}", rpc.getSender(), rpc.getSessionId(), CleanupErrorDisabled);
+		if (achillesHeelConfig != null) {
+			logger.warn("ProcessCleanup: {} RequestId={} result={}",
+					rpc.getSender(), rpc.getSessionId(), CleanupErrorDisabled);
 			rpc.SendResultCode(CleanupErrorDisabled);
 			return 0;
 		}
-
-		// 安全性以后加强。
 		if (!rpc.Argument.secureKey.equals("Ok! verify secure.")) {
-			logger.warn("ProcessCleanup: {} RequestId={} result={}", rpc.getSender(), rpc.getSessionId(), CleanupErrorSecureKey);
 			rpc.SendResultCode(CleanupErrorSecureKey);
 			return 0;
 		}
-
-		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder());
-		ArrayList<Binary> releaseKeys;
-		long fireGeneration;
-		session.lock();
-		try {
+		var session = getSessions().get(rpc.Argument.serverId);
+		if (session == null) {
+			rpc.SendResultCode(0);
+			return 0;
+		}
 		if (session.globalCacheManagerHashIndex != rpc.Argument.globalCacheManagerHashIndex) {
-			// 多点验证
-			logger.warn("ProcessCleanup: {} RequestId={} result={}", rpc.getSender(), rpc.getSessionId(), CleanupErrorGlobalCacheManagerHashIndex);
 			rpc.SendResultCode(CleanupErrorGlobalCacheManagerHashIndex);
 			return 0;
 		}
-
 		if (getServer().GetSocket(session.sessionId) != null) {
-			// 连接存在，禁止cleanup。
-			logger.warn("ProcessCleanup: {} RequestId={} result={}", rpc.getSender(), rpc.getSessionId(), CleanupErrorHasConnection);
 			rpc.SendResultCode(CleanupErrorHasConnection);
 			return 0;
 		}
-			releaseKeys = new ArrayList<>(session.acquired.keySet());
-			fireGeneration = session.generation;
-		} finally {
-			session.unlock();
-		}
-
-		// 还有更多的防止出错的手段吗？
-
-		// XXX verify danger
-		TaskSpec.ofAction(() -> { // delay 5 mins
-			for (var k : releaseKeys) {
-				// ConcurrentDictionary 可以在循环中删除。这样虽然效率低些，但是能处理更多情况。
-				release(session, k, false, fireGeneration);
-			}
-			rpc.SendResultCode(0);
-		}).schedule(5 * 60 * 1000);
-
-		return 0;
-	}
-
-	// 客户端契约：须收到 Login 成功应答后才发送 Acquire/Release，否则预发请求可能被旧权限回收误伤
-	private long processLogin(Login rpc) throws Exception {
-		logger.info("ProcessLogin: {} RequestId={} {}", rpc.getSender(), rpc.getSessionId(), rpc.Argument);
-		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder());
-		ArrayList<Binary> releaseKeys;
-		long fireGeneration;
-		session.lock();
-		try {
-			if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, true)) {
-				rpc.SendResultCode(LoginBindSocketFail);
-				return 0;
-			}
-			releaseKeys = new ArrayList<>(session.acquired.keySet());
-			fireGeneration = session.generation;
-			session.setActiveTime(System.currentTimeMillis());
-			session.setDebugMode(rpc.Argument.debugMode);
-		} finally {
-			session.unlock();
-		}
-		// 新登录（如逻辑服重启）：仅释放绑定时刻快照到的旧权限
-		for (var k : releaseKeys) {
-			release(session, k, false, fireGeneration);
-		}
-		rpc.Result.maxNetPing = gcmConfig.maxNetPing;
-		rpc.Result.serverProcessTime = gcmConfig.serverProcessTime;
-		rpc.Result.serverReleaseTimeout = gcmConfig.serverReleaseTimeout;
+		freezeAndRevokeLease(session, true, true);
 		rpc.SendResultCode(0);
 		return 0;
 	}
 
-	private long processReLogin(ReLogin rpc) {
-		logger.info("ProcessReLogin: {} RequestId={} {}", rpc.getSender(), rpc.getSessionId(), rpc.Argument);
-		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder());
-		if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, false)) {
-			rpc.SendResultCode(ReLoginBindSocketFail);
+	private long processLogin(Login rpc) {
+		logger.info("ProcessLogin: {} RequestId={} {}", rpc.getSender(), rpc.getSessionId(), rpc.Argument);
+		var socket = rpc.getSender();
+		if (socket == null)
+			return 0;
+		var coord = getLeaseCoordinator();
+		if (rpc.Argument.exitedInstanceId != 0)
+			coord.notifyExitedInstance(rpc.Argument.exitedInstanceId);
+		if (coord.isReclaiming()) {
+			rpc.SendResultCode(GcmReclaiming);
 			return 0;
 		}
-		session.setActiveTime(System.currentTimeMillis());
-		session.setDebugMode(rpc.Argument.debugMode);
+		Task.runInDbIoPool(() -> completeLoginAsync(rpc, socket, coord));
+		return 0;
+	}
+
+	private void completeLoginAsync(Login rpc, AsyncSocket socket, GcmLeaseCoordinator coord) {
+		try {
+			if (!open || socket.isClosed()) {
+				rpc.SendResultCode(LoginBindSocketFail);
+				return;
+			}
+			if (coord.isReclaiming()) {
+				rpc.SendResultCode(GcmReclaiming);
+				return;
+			}
+			int serverId = rpc.Argument.serverId;
+			long instanceId = rpc.Argument.instanceId;
+			long exitedInstanceId = rpc.Argument.exitedInstanceId;
+			int hashIndex = rpc.Argument.globalCacheManagerHashIndex;
+
+			long newEpoch;
+			try {
+				newEpoch = coord.allocateEpochAndRegister(serverId, instanceId);
+			} catch (IllegalStateException preempted) {
+				logger.warn("ProcessLogin rejected (term preempted): {}", preempted.getMessage());
+				rpc.SendResultCode(GcmNotLeader);
+				return;
+			}
+
+			CacheHolder toFreeze = null;
+			boolean deathProof = false;
+			boolean alreadyExpired = false;
+			long nowBoot = BootClock.bootTimeNanos();
+			CacheHolder newLease;
+			var slotLock = serverSlotLock(serverId);
+			slotLock.lock();
+			try {
+				if (!open || socket.isClosed() || socket.getUserState() != null) {
+					coord.markClosedCleanlyAsync(newEpoch);
+					rpc.SendResultCode(LoginBindSocketFail);
+					return;
+				}
+				var old = getSessions().get(serverId);
+				if (old != null) {
+					boolean oldSocketAlive;
+					old.lock();
+					try {
+						oldSocketAlive = old.sessionId != 0 && getServer().GetSocket(old.sessionId) != null;
+						alreadyExpired = old.isExpired(nowBoot);
+						boolean sameEmptyRetry = instanceId != 0 && old.instanceId == instanceId && !old.everGranted;
+						deathProof = sameEmptyRetry || (exitedInstanceId != 0 && exitedInstanceId == old.instanceId);
+						if (oldSocketAlive && !alreadyExpired && !deathProof) {
+							logger.warn("ProcessLogin rejected: serverId={} already has live socket sessionId={}",
+									serverId, old.sessionId);
+							coord.markClosedCleanlyAsync(newEpoch);
+							rpc.SendResultCode(LoginBindSocketFail);
+							return;
+						}
+					} finally {
+						old.unlock();
+					}
+					toFreeze = old;
+					getSessions().remove(serverId, old);
+				}
+				newLease = new CacheHolder(serverId, instanceId, newEpoch, coord.getGcmTerm(), hashIndex);
+				newLease.setDebugMode(rpc.Argument.debugMode);
+				if (!newLease.bindInitialSocket(socket)) {
+					coord.markClosedCleanlyAsync(newEpoch);
+					rpc.SendResultCode(LoginBindSocketFail);
+					return;
+				}
+				getSessions().put(serverId, newLease);
+			} finally {
+				slotLock.unlock();
+			}
+
+			if (toFreeze != null)
+				freezeAndRevokeLease(toFreeze, deathProof, alreadyExpired);
+
+			rpc.Result.maxNetPing = gcmConfig.maxNetPing;
+			rpc.Result.serverProcessTime = gcmConfig.serverProcessTime;
+			rpc.Result.serverReleaseTimeout = gcmConfig.serverReleaseTimeout;
+			rpc.Result.leaseEnabled = true;
+			rpc.Result.permissionEpoch = newEpoch;
+			rpc.Result.gcmTerm = coord.getGcmTerm();
+			rpc.Result.leaseDurationMs = coord.getLeaseDurationMs();
+			rpc.Result.fenceSlotCount = coord.getFenceSlotCount();
+			rpc.Result.deploymentId = coord.getDeploymentId();
+			rpc.SendResultCode(0);
+		} catch (Throwable ex) {
+			logger.error("ProcessLogin failed", ex);
+			rpc.SendResultCode(LoginBindSocketFail);
+		}
+	}
+
+	private long processReLogin(ReLogin rpc) {
+		logger.info("ProcessReLogin: {} RequestId={} {}", rpc.getSender(), rpc.getSessionId(), rpc.Argument);
+		var socket = rpc.getSender();
+		if (socket == null)
+			return 0;
+		int serverId = rpc.Argument.serverId;
+		long instanceId = rpc.Argument.instanceId;
+		long reqEpoch = rpc.Argument.permissionEpoch;
+		var coord = getLeaseCoordinator();
+		long nowBoot = BootClock.bootTimeNanos();
+
+		var slotLock = serverSlotLock(serverId);
+		CacheHolder expiredToFreeze = null;
+		slotLock.lock();
+		try {
+			if (!open || socket.getUserState() != null) {
+				rpc.SendResultCode(BindConflict);
+				return 0;
+			}
+			var active = getSessions().get(serverId);
+			if (active == null) {
+				if (coord.isReclaiming()) {
+					var pending = coord.matchPendingReclaim(serverId, instanceId, reqEpoch);
+					if (pending == null) {
+						rpc.SendResultCode(coord.isEpochRevoked(reqEpoch) ? SessionRevoked : EpochMismatch);
+						return 0;
+					}
+					var reclaimed = new CacheHolder(serverId, pending.instanceId(),
+							pending.permissionEpoch(), coord.getGcmTerm(), rpc.Argument.globalCacheManagerHashIndex);
+					reclaimed.reclaimPending = true;
+					reclaimed.setDebugMode(rpc.Argument.debugMode);
+					if (!reclaimed.bindInitialSocket(socket)) {
+						rpc.SendResultCode(BindConflict);
+						return 0;
+					}
+					getSessions().put(serverId, reclaimed);
+					rpc.Result.leaseEnabled = true;
+					rpc.Result.permissionEpoch = reclaimed.permissionEpoch;
+					rpc.Result.gcmTerm = coord.getGcmTerm();
+					rpc.Result.leaseDurationMs = coord.getLeaseDurationMs();
+					rpc.Result.needReclaim = true;
+					rpc.SendResultCode(0);
+					return 0;
+				}
+				if (reqEpoch > 0 && coord.isEpochRevoked(reqEpoch)) {
+					rpc.SendResultCode(SessionRevoked);
+					return 0;
+				}
+				rpc.SendResultCode(ReLoginBindSocketFail);
+				return 0;
+			}
+
+			active.lock();
+			try {
+				if (active.leaseState != LeaseState.ACTIVE) {
+					rpc.SendResultCode(SessionRevoked);
+					return 0;
+				}
+				if (active.isExpired(nowBoot)) {
+					expiredToFreeze = active;
+				} else if (reqEpoch > 0 && reqEpoch != active.permissionEpoch) {
+					rpc.SendResultCode(EpochMismatch);
+					return 0;
+				} else if (instanceId != 0 && active.instanceId != 0 && instanceId != active.instanceId) {
+					rpc.SendResultCode(EpochMismatch);
+					return 0;
+				} else {
+					if (!active.tryRebindSocketLocked(socket, rpc.Argument.globalCacheManagerHashIndex)) {
+						rpc.SendResultCode(BindConflict);
+						return 0;
+					}
+					active.setDebugMode(rpc.Argument.debugMode);
+					active.refreshActiveLocked(nowBoot);
+					rpc.Result.leaseEnabled = true;
+					rpc.Result.permissionEpoch = active.permissionEpoch;
+					rpc.Result.gcmTerm = active.gcmTerm;
+					rpc.Result.leaseDurationMs = coord.getLeaseDurationMs();
+					rpc.Result.needReclaim = active.reclaimPending;
+					rpc.SendResultCode(0);
+					return 0;
+				}
+			} finally {
+				active.unlock();
+			}
+		} finally {
+			slotLock.unlock();
+		}
+
+		if (expiredToFreeze != null) {
+			freezeAndRevokeLease(expiredToFreeze, false, true);
+			rpc.SendResultCode(SessionRevoked);
+		}
+		return 0;
+	}
+
+	private long processReclaim(Reclaim rpc) {
+		var socket = rpc.getSender();
+		if (socket == null)
+			return 0;
+		var userState = socket.getUserState();
+		if (!(userState instanceof CacheHolder sender)) {
+			rpc.SendResultCode(AcquireNotLogin);
+			return 0;
+		}
+		var coord = getLeaseCoordinator();
+		long nowBoot = BootClock.bootTimeNanos();
+		sender.lock();
+		try {
+			if (sender.leaseState != LeaseState.ACTIVE
+					|| sender.sessionId != socket.getSessionId()
+					|| sender.permissionEpoch != rpc.Argument.permissionEpoch
+					|| sender.gcmTerm != rpc.Argument.gcmTerm) {
+				rpc.SendResultCode(EpochMismatch);
+				return 0;
+			}
+			if (sender.isExpired(nowBoot)) {
+				rpc.SendResultCode(SessionRevoked);
+				return 0;
+			}
+			sender.refreshActiveLocked(nowBoot);
+		} finally {
+			sender.unlock();
+		}
+
+		var operationGlobal = getGlobal();
+		for (var k : rpc.Argument.modifyKeys) {
+			while (true) {
+				var cs = operationGlobal.computeIfAbsent(k, CacheState::new);
+				cs.lock();
+				try {
+					if (cs.acquireStatePending == StateRemoved)
+						continue;
+					sender.lock();
+					try {
+						if (sender.leaseState != LeaseState.ACTIVE) {
+							rpc.SendResultCode(SessionRevoked);
+							return 0;
+						}
+						cs.modify = sender;
+						cs.share.clear();
+						sender.acquired.put(cs.globalKey, StateModify);
+						sender.everGranted = true;
+					} finally {
+						sender.unlock();
+					}
+					break;
+				} finally {
+					cs.unlock();
+				}
+			}
+		}
+
+		sender.lock();
+		try {
+			if (sender.leaseState != LeaseState.ACTIVE) {
+				rpc.SendResultCode(SessionRevoked);
+				return 0;
+			}
+			sender.reclaimPending = false;
+			sender.refreshActiveLocked(BootClock.bootTimeNanos());
+		} finally {
+			sender.unlock();
+		}
+		coord.completeReclaim(sender.permissionEpoch);
 		rpc.SendResultCode(0);
 		return 0;
 	}
 
 	private long processNormalClose(NormalClose rpc) throws Exception {
 		logger.info("ProcessNormalClose: {} RequestId={}", rpc.getSender(), rpc.getSessionId());
-		var session = (CacheHolder)rpc.requireSender().getUserState();
+		var socket = rpc.getSender();
+		if (socket == null)
+			return 0;
+		var session = (CacheHolder)socket.getUserState();
 		if (session == null) {
-			logger.warn("ProcessNormalClose: {} RequestId={} result={}", rpc.getSender(), rpc.getSessionId(), AcquireNotLogin);
+			logger.warn("ProcessNormalClose: {} RequestId={} result={}",
+					rpc.getSender(), rpc.getSessionId(), AcquireNotLogin);
 			rpc.SendResultCode(AcquireNotLogin);
-			return 0; // not login
+			return 0;
 		}
-		// 解绑前在锁内快照待释放集合与世代号，避免解绑后同 serverId 新连接写入的新权限被误回收
 		ArrayList<Binary> releaseKeys;
 		long fireGeneration;
+		var slotLock = serverSlotLock(session.serverId);
+		slotLock.lock();
+		try {
+			session.lock();
+			try {
+				if (session.leaseState != LeaseState.ACTIVE || !session.tryUnBindSocketLocked(socket)) {
+					logger.warn("ProcessNormalClose: {} RequestId={} result={}",
+							rpc.getSender(), rpc.getSessionId(), NormalCloseUnbindFail);
+					rpc.SendResultCode(NormalCloseUnbindFail);
+					return 0;
+				}
+				session.leaseState = LeaseState.CLOSING;
+				releaseKeys = new ArrayList<>(session.acquired.keySet());
+				fireGeneration = session.generation;
+			} finally {
+				session.unlock();
+			}
+			if (getSessions().get(session.serverId) == session)
+				getSessions().remove(session.serverId, session);
+			frozenLeases.put(session.permissionEpoch, session);
+		} finally {
+			slotLock.unlock();
+		}
+
+		var operationGlobal = getGlobal();
+		for (var k : releaseKeys) {
+			release(session, k, false, fireGeneration, operationGlobal);
+		}
 		session.lock();
 		try {
-			releaseKeys = new ArrayList<>(session.acquired.keySet());
-			fireGeneration = session.generation;
-			if (!session.tryUnBindSocket(rpc.getSender())) {
-			logger.warn("ProcessNormalClose: {} RequestId={} result={}", rpc.getSender(), rpc.getSessionId(), NormalCloseUnbindFail);
-			rpc.SendResultCode(NormalCloseUnbindFail);
-			return 0;
-			}
+			session.leaseState = LeaseState.RELEASED;
 		} finally {
 			session.unlock();
 		}
-		// 整个释放循环共用解绑时刻的世代号，防止重绑后后续 key 绕过世代守卫误杀新所有权
-		for (var k : releaseKeys) {
-			release(session, k, false, fireGeneration);
-		}
+		frozenLeases.remove(session.permissionEpoch, session);
+		getLeaseCoordinator().markClosedCleanlyAsync(session.permissionEpoch);
 		rpc.SendResultCode(0);
 		logger.info("After NormalClose global.Count={}", getGlobal().size());
 		return 0;
 	}
 
-	private static long processKeepAliveRequest(KeepAlive rpc) {
-		var userState = rpc.requireSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
-		if (userState == null) {
+	private long processKeepAliveRequest(KeepAlive rpc) {
+		var socket = rpc.getSender();
+		if (socket == null)
+			return 0;
+		var userState = socket.getUserState();
+		if (!(userState instanceof CacheHolder sender)) {
 			rpc.SendResultCode(AcquireNotLogin);
 			return 0;
 		}
-		var sender = (CacheHolder)userState;
-		sender.setActiveTime(System.currentTimeMillis());
-		rpc.SendResult();
+		long nowBoot = BootClock.bootTimeNanos();
+		boolean expired = false;
+		sender.lock();
+		try {
+			if (sender.leaseState != LeaseState.ACTIVE || sender.sessionId != socket.getSessionId()) {
+				rpc.SendResultCode(SessionRevoked);
+				return 0;
+			}
+			if (sender.isExpired(nowBoot)) {
+				expired = true;
+			} else {
+				sender.refreshActiveLocked(nowBoot);
+				rpc.SendResult();
+				return 0;
+			}
+		} finally {
+			sender.unlock();
+		}
+		if (expired) {
+			freezeAndRevokeLease(sender, false, true);
+			rpc.SendResultCode(SessionRevoked);
+		}
 		return 0;
 	}
 
@@ -425,46 +833,67 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		if (ENABLE_PERF)
 			getPerf().onAcquireBegin(rpc, acquireState);
 		rpc.Result.globalKey = rpc.Argument.globalKey;
-		rpc.Result.state = acquireState; // default success
+		rpc.Result.state = acquireState;
 
-		var userState = rpc.requireSender().getUserState(); // 单次读取：检查与转型之间状态可能被并发清除
-		if (userState == null) {
+		var socket = rpc.getSender();
+		var userState = socket != null ? socket.getUserState() : null;
+		if (!(userState instanceof CacheHolder sender)) {
 			rpc.Result.state = StateInvalid;
 			rpc.SendResultCode(AcquireNotLogin);
+		} else if (getLeaseCoordinator().isReclaiming()) {
+			rpc.Result.state = StateInvalid;
+			rpc.SendResultCode(GcmReclaiming);
 		} else {
 			try {
-				var sender = (CacheHolder)userState;
-				sender.setActiveTime(System.currentTimeMillis());
-				switch (acquireState) {
-				case StateInvalid: // release
-						long fireGeneration;
-						sender.lock();
-						try {
-							fireGeneration = rpc.getSender().getUserState() == sender
-									&& sender.sessionId == rpc.getSender().getSessionId() ? sender.generation : -1;
-						} finally {
-							sender.unlock();
-						}
-						if (fireGeneration == -1) {
-							rpc.Result.state = StateInvalid;
-							rpc.SendResultCode(AcquireNotLogin);
+				long nowBoot = BootClock.bootTimeNanos();
+				long fireGeneration = -1;
+				boolean expired = false;
+				boolean reclaiming = false;
+				sender.lock();
+				try {
+					if (sender.leaseState == LeaseState.ACTIVE && sender.sessionId == socket.getSessionId()) {
+						if (sender.isExpired(nowBoot)) {
+							expired = true;
+						} else if (sender.reclaimPending) {
+							reclaiming = true;
 						} else {
-							rpc.Result.state = release(sender, rpc.Argument.globalKey, true, fireGeneration);
-							rpc.SendResultCode(0);
+							sender.refreshActiveLocked(nowBoot);
+							fireGeneration = sender.generation;
 						}
-					break;
-				case StateShare:
-					acquireShare(rpc, sender); //await 方法内有等待
-					break;
-				case StateModify:
-					acquireModify(rpc, sender); //await 方法内有等待
-					break;
-				default:
-					rpc.Result.state = StateInvalid;
-					rpc.SendResultCode(AcquireErrorState);
-					break;
+					}
+				} finally {
+					sender.unlock();
 				}
-			} catch (Throwable ex) { // rpc response
+
+				if (expired) {
+					freezeAndRevokeLease(sender, false, true);
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(SessionRevoked);
+				} else if (reclaiming) {
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(GcmReclaiming);
+				} else if (fireGeneration == -1) {
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(SessionRevoked);
+				} else {
+					switch (acquireState) {
+					case StateInvalid:
+						rpc.Result.state = release(sender, rpc.Argument.globalKey, true, fireGeneration, getGlobal());
+						rpc.SendResultCode(0);
+						break;
+					case StateShare:
+						acquireShare(rpc, sender);
+						break;
+					case StateModify:
+						acquireModify(rpc, sender);
+						break;
+					default:
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(AcquireErrorState);
+						break;
+					}
+				}
+			} catch (Throwable ex) {
 				logger.error("ProcessAcquireRequest", ex);
 				rpc.Result.state = StateInvalid;
 				rpc.SendResultCode(AcquireException);
@@ -475,24 +904,21 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		return 0;
 	}
 
+	@SuppressWarnings("unused")
 	private int release(CacheHolder sender, Binary _gKey, boolean noWait) throws InterruptedException {
-		// daemon（kick后锁内串行）与acquire的StateInvalid释放（rpc作用域）按各自进入时刻判定
-		return release(sender, _gKey, noWait, sender.generation);
+		return release(sender, _gKey, noWait, sender.generation, getGlobal());
 	}
 
-	private int release(CacheHolder sender, Binary _gKey, boolean noWait, long fireGeneration) throws InterruptedException {
-		// 一次操作固定所属运行域；stop/start会替换实例global，旧等待者不能重试到新map。
-		var operationGlobal = getGlobal();
+	private int release(CacheHolder sender, Binary _gKey, boolean noWait, long fireGeneration,
+						ConcurrentHashMap<Binary, CacheState> operationGlobal) throws InterruptedException {
 		while (true) {
 			CacheState cs = operationGlobal.computeIfAbsent(_gKey, CacheState::new);
 			cs.lock();
-			try { //await 等锁
-				if (cs.acquireStatePending == StateRemoved) {
-					// 这个是不可能的，因为有Release请求进来意味着肯定有拥有者(share or modify)，此时不可能进入StateRemoved。
+			try {
+				if (cs.acquireStatePending == StateRemoved)
 					continue;
-				}
 
-				var gKey = cs.globalKey; // release 应该不需要引用到同一个key，统一写成这样了。
+				var gKey = cs.globalKey;
 				while (cs.acquireStatePending != StateInvalid && cs.acquireStatePending != StateRemoved) {
 					switch (cs.acquireStatePending) {
 					case StateShare:
@@ -503,31 +929,29 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 							return cs.getSenderCacheState(sender);
 						break;
 					case StateRemoving:
-						// release 不会导致死锁，等待即可。
 						break;
 					}
-					cs.await(); //await 等通知
+					cs.await();
 				}
 				if (cs.acquireStatePending == StateRemoved)
 					continue;
-				if (sender.generation != fireGeneration) {
-					// 世代已更替，跳过旧世代释放并按实际持有状态应答
+				if (sender.generation != fireGeneration)
 					return cs.getSenderCacheState(sender);
-				}
+
 				cs.acquireStatePending = StateRemoving;
 
 				if (cs.modify == sender)
 					cs.modify = null;
-				cs.share.remove(sender); // always try remove
+				cs.share.remove(sender);
 				sender.acquired.remove(gKey);
 
 				if (cs.modify == null && cs.share.isEmpty()) {
-					// 安全的从global中删除，没有并发问题。
 					cs.acquireStatePending = StateRemoved;
 					operationGlobal.remove(gKey, cs);
-				} else
+				} else {
 					cs.acquireStatePending = StateInvalid;
-				cs.signalAll(); //notify
+				}
+				cs.signalAll();
 				return StateInvalid;
 			} finally {
 				cs.unlock();
@@ -535,14 +959,41 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		}
 	}
 
+	/** 严格按 permissionEpoch 升序加锁一组非重复会话，确保与 cs.lock 组合时无死锁。 */
+	private static List<CacheHolder> lockHoldersOrdered(Collection<CacheHolder> holders) {
+		var sorted = new ArrayList<CacheHolder>(holders.size());
+		for (var h : holders) {
+			if (h != null && !sorted.contains(h))
+				sorted.add(h);
+		}
+		sorted.sort(Comparator.comparingLong(h -> h.permissionEpoch));
+		for (var h : sorted)
+			h.lock();
+		return sorted;
+	}
+
+	private static void unlockHoldersReverse(List<CacheHolder> sorted) {
+		for (int i = sorted.size() - 1; i >= 0; i--)
+			sorted.get(i).unlock();
+	}
+
+	private static void cleanupIfEmptyLocked(ConcurrentHashMap<Binary, CacheState> operationGlobal, CacheState cs) {
+		if (cs.modify == null && cs.share.isEmpty()) {
+			cs.acquireStatePending = StateRemoved;
+			operationGlobal.remove(cs.globalKey, cs);
+		} else {
+			cs.acquireStatePending = StateInvalid;
+		}
+		cs.signalAll();
+	}
+
 	private void acquireShare(Acquire rpc, CacheHolder sender) throws InterruptedException {
 		var operationGlobal = getGlobal();
 		while (true) {
 			CacheState cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, CacheState::new);
-			// 异常逃逸时由 finally 兜底复位占住的申请位，防止该 key 永久冻结
 			var ownsPending = false;
 			cs.lock();
-			try { //await 等锁
+			try {
 				if (cs.acquireStatePending == StateRemoved)
 					continue;
 
@@ -550,13 +1001,16 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					throw new IllegalStateException("CacheState state error");
 
 				while (cs.acquireStatePending != StateInvalid && cs.acquireStatePending != StateRemoved) {
+					if (sender.leaseState != LeaseState.ACTIVE) {
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(SessionRevoked);
+						return;
+					}
 					switch (cs.acquireStatePending) {
 					case StateShare:
 						if (cs.modify == null)
 							throw new IllegalStateException("CacheState state error");
 						if (cs.modify == sender) {
-							if (isDebugEnabled)
-								logger.debug("1 {} {} {}", sender, StateShare, cs);
 							rpc.Result.state = StateInvalid;
 							rpc.SendResultCode(AcquireShareDeadLockFound);
 							return;
@@ -564,8 +1018,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						break;
 					case StateModify:
 						if (cs.modify == sender || cs.share.contains(sender)) {
-							if (isDebugEnabled)
-								logger.debug("2 {} {} {}", sender, StateShare, cs);
 							rpc.Result.state = StateInvalid;
 							rpc.SendResultCode(AcquireShareDeadLockFound);
 							return;
@@ -574,14 +1026,12 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					case StateRemoving:
 						break;
 					}
-					if (isDebugEnabled)
-						logger.debug("3 {} {} {}", sender, StateShare, cs);
-					cs.await(); //await 等通知
+					cs.await();
 					if (cs.modify != null && !cs.share.isEmpty())
 						throw new IllegalStateException("CacheState state error");
 				}
 				if (cs.acquireStatePending == StateRemoved)
-					continue; // concurrent release
+					continue;
 
 				cs.acquireStatePending = StateShare;
 				ownsPending = true;
@@ -591,27 +1041,38 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				var reduceTid = new OutObject<>(Id128.Zero);
 				if (cs.modify != null) {
 					if (cs.modify == sender) {
-						// 已经是Modify又申请，可能是sender异常关闭，
-						// 又重启连上。更新一下。应该是不需要的。
-						sender.acquired.put(gKey, StateModify);
+						long nowBoot = BootClock.bootTimeNanos();
+						boolean alive;
+						sender.lock();
+						try {
+							alive = sender.isAliveForGrantLocked(nowBoot);
+							if (alive) {
+								sender.everGranted = true;
+								sender.acquired.put(gKey, StateModify);
+							}
+						} finally {
+							sender.unlock();
+						}
 						cs.acquireStatePending = StateInvalid;
-						cs.signalAll(); // 归还申请位必须唤醒等待者
-						if (isDebugEnabled)
-							logger.debug("4 {} {} {}", sender, StateShare, cs);
+						cs.signalAll();
+						if (!alive) {
+							rpc.Result.state = StateInvalid;
+							rpc.SendResultCode(SessionRevoked);
+							return;
+						}
 						rpc.Result.state = StateModify;
 						rpc.SendResultCode(AcquireShareAlreadyIsModify);
 						return;
 					}
 
-					var reduceResultState = new OutInt(StateReduceNetError); // 默认网络错误。
-					var reduceDone = new boolean[]{false}; // 完成标志（回调锁内置位后再pulse）
-					if (cs.modify.reduce(gKey, rpc.getResultCode(), r -> { //await 方法内有等待
+					var reduceResultState = new OutInt(StateReduceNetError);
+					var reduceDone = new boolean[]{false};
+					if (cs.modify.reduce(gKey, rpc.getResultCode(), r -> {
 						if (ENABLE_PERF)
 							getPerf().onReduceEnd(r);
 						if (r.isTimeout()) {
 							reduceResultState.value = StateReduceRpcTimeout;
 						} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
-							// 错误应答的默认StateInvalid不能证明降级；明确的幂等确认码仍允许使用结果。
 							reduceResultState.value = StateReduceNetError;
 						} else {
 							reduceResultState.value = r.Result.state;
@@ -620,35 +1081,25 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						cs.lock();
 						try {
 							reduceDone[0] = true;
-							cs.signalAll(); //notify
+							cs.signalAll();
 						} finally {
 							cs.unlock();
 						}
 						return 0;
 					})) {
-						if (isDebugEnabled)
-							logger.debug("5 {} {} {}", sender, StateShare, cs);
-						// 循环复查完成谓词，防止 Condition 伪唤醒提前走失败分支
 						while (!reduceDone[0])
 							cs.await();
 					}
+
 					var oldModify = cs.modify;
 					switch (reduceResultState.value) {
 					case StateShare:
-						cs.modify = null;
-						oldModify.acquired.put(gKey, StateShare);
-						cs.share.add(oldModify); // 降级成功。
-						break;
-
 					case StateInvalid:
-						// 降到了 Invalid，此时就不需要加入 Share 了。
-						cs.modify = null;
-						oldModify.acquired.remove(gKey);
 						break;
 
 					case StateReduceErrorFreshAcquire:
 						cs.acquireStatePending = StateInvalid;
-						cs.signalAll(); //notify
+						cs.signalAll();
 						if (ENABLE_PERF)
 							getPerf().onOthers("XXX Fresh " + StateShare);
 						rpc.Result.state = StateInvalid;
@@ -656,12 +1107,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						return;
 
 					default:
-						// 包含协议返回错误的值的情况。
-						// case StateReduceRpcTimeout: // 11
-						// case StateReduceException: // 12
-						// case StateReduceNetError: // 13
 						cs.acquireStatePending = StateInvalid;
-						cs.signalAll(); //notify
+						cs.signalAll();
 						if (ENABLE_PERF)
 							getPerf().onOthers("XXX 8 " + StateShare + " " + reduceResultState.value);
 						rpc.Result.state = StateInvalid;
@@ -669,31 +1116,63 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						return;
 					}
 
-					sender.acquired.put(gKey, StateShare);
-					cs.share.add(sender);
-					cs.acquireStatePending = StateInvalid;
-					cs.signalAll(); //notify
-					if (isDebugEnabled)
-						logger.debug("6 {} {} {}", sender, StateShare, cs);
+					// 严格按 permissionEpoch 升序锁定 oldModify 与 sender，杜绝并发复活与死锁
+					long nowBoot = BootClock.bootTimeNanos();
+					var locked = lockHoldersOrdered(List.of(oldModify, sender));
+					boolean senderAlive;
+					try {
+						cs.modify = null;
+						if (reduceResultState.value == StateShare && oldModify.leaseState == LeaseState.ACTIVE) {
+							oldModify.acquired.put(gKey, StateShare);
+							cs.share.add(oldModify);
+						} else {
+							oldModify.acquired.remove(gKey);
+						}
+						senderAlive = sender.isAliveForGrantLocked(nowBoot);
+						if (senderAlive) {
+							sender.everGranted = true;
+							sender.acquired.put(gKey, StateShare);
+							cs.share.add(sender);
+						}
+					} finally {
+						unlockHoldersReverse(locked);
+					}
+					cleanupIfEmptyLocked(operationGlobal, cs);
+					if (!senderAlive) {
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(SessionRevoked);
+						return;
+					}
 					rpc.Result.reducedTid = reduceTid.value;
 					rpc.SendResultCode(0);
 					return;
 				}
 
-				sender.acquired.put(gKey, StateShare);
-				cs.share.add(sender);
-				cs.acquireStatePending = StateInvalid;
-				cs.signalAll(); //notify
-				if (isDebugEnabled)
-					logger.debug("7 {} {} {}", sender, StateShare, cs);
+				long nowBoot = BootClock.bootTimeNanos();
+				boolean senderAlive;
+				sender.lock();
+				try {
+					senderAlive = sender.isAliveForGrantLocked(nowBoot);
+					if (senderAlive) {
+						sender.everGranted = true;
+						sender.acquired.put(gKey, StateShare);
+						cs.share.add(sender);
+					}
+				} finally {
+					sender.unlock();
+				}
+				cleanupIfEmptyLocked(operationGlobal, cs);
+				if (!senderAlive) {
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(SessionRevoked);
+					return;
+				}
 				rpc.Result.reducedTid = reduceTid.value;
 				rpc.SendResultCode(0);
 				return;
 			} finally {
-				// 异常逃逸时复位本次占住的申请位并唤醒等待者；正常路径已自行复位为StateInvalid
 				if (ownsPending && (cs.acquireStatePending == StateShare || cs.acquireStatePending == StateModify)) {
-					cs.acquireStatePending = StateInvalid;
-					cs.signalAll(); //notify
+					cleanupIfEmptyLocked(operationGlobal, cs);
 				}
 				cs.unlock();
 			}
@@ -704,10 +1183,9 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		var operationGlobal = getGlobal();
 		while (true) {
 			CacheState cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, CacheState::new);
-			// 申请位占住后异常逃逸不复位会冻结key（理由同acquireShare）；finally兜底复位。
 			var ownsPending = false;
 			cs.lock();
-			try { //await 等锁
+			try {
 				if (cs.acquireStatePending == StateRemoved)
 					continue;
 
@@ -715,14 +1193,16 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					throw new IllegalStateException("CacheState state error");
 
 				while (cs.acquireStatePending != StateInvalid && cs.acquireStatePending != StateRemoved) {
+					if (sender.leaseState != LeaseState.ACTIVE) {
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(SessionRevoked);
+						return;
+					}
 					switch (cs.acquireStatePending) {
 					case StateShare:
 						if (cs.modify == null)
 							throw new IllegalStateException("CacheState state error");
-
 						if (cs.modify == sender) {
-							if (isDebugEnabled)
-								logger.debug("1 {} {} {}", sender, StateModify, cs);
 							rpc.Result.state = StateInvalid;
 							rpc.SendResultCode(AcquireModifyDeadLockFound);
 							return;
@@ -730,8 +1210,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						break;
 					case StateModify:
 						if (cs.modify == sender || cs.share.contains(sender)) {
-							if (isDebugEnabled)
-								logger.debug("2 {} {} {}", sender, StateModify, cs);
 							rpc.Result.state = StateInvalid;
 							rpc.SendResultCode(AcquireModifyDeadLockFound);
 							return;
@@ -740,14 +1218,12 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					case StateRemoving:
 						break;
 					}
-					if (isDebugEnabled)
-						logger.debug("3 {} {} {}", sender, StateModify, cs);
-					cs.await(); //await 等通知
+					cs.await();
 					if (cs.modify != null && !cs.share.isEmpty())
 						throw new IllegalStateException("CacheState state error");
 				}
 				if (cs.acquireStatePending == StateRemoved)
-					continue; // concurrent release
+					continue;
 
 				cs.acquireStatePending = StateModify;
 				ownsPending = true;
@@ -757,26 +1233,37 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				var reduceTid = new OutObject<>(Id128.Zero);
 				if (cs.modify != null) {
 					if (cs.modify == sender) {
-						if (isDebugEnabled)
-							logger.debug("4 {} {} {}", sender, StateModify, cs);
-						// 已经是Modify又申请，可能是sender异常关闭，又重启连上。
-						// 更新一下。应该是不需要的。
-						sender.acquired.put(gKey, StateModify);
+						long nowBoot = BootClock.bootTimeNanos();
+						boolean alive;
+						sender.lock();
+						try {
+							alive = sender.isAliveForGrantLocked(nowBoot);
+							if (alive) {
+								sender.everGranted = true;
+								sender.acquired.put(gKey, StateModify);
+							}
+						} finally {
+							sender.unlock();
+						}
 						cs.acquireStatePending = StateInvalid;
-						cs.signalAll(); //notify
+						cs.signalAll();
+						if (!alive) {
+							rpc.Result.state = StateInvalid;
+							rpc.SendResultCode(SessionRevoked);
+							return;
+						}
 						rpc.SendResultCode(AcquireModifyAlreadyIsModify);
 						return;
 					}
 
-					var reduceResultState = new OutInt(StateReduceNetError); // 默认网络错误。
-					var reduceDone = new boolean[]{false}; // 完成标志（回调锁内置位后再pulse）
-					if (cs.modify.reduce(gKey, rpc.getResultCode(), r -> { //await 方法内有等待
+					var reduceResultState = new OutInt(StateReduceNetError);
+					var reduceDone = new boolean[]{false};
+					if (cs.modify.reduce(gKey, rpc.getResultCode(), r -> {
 						if (ENABLE_PERF)
 							getPerf().onReduceEnd(r);
 						if (r.isTimeout()) {
 							reduceResultState.value = StateReduceRpcTimeout;
 						} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
-							// 错误应答的默认StateInvalid不能证明降级；明确的幂等确认码仍允许使用结果。
 							reduceResultState.value = StateReduceNetError;
 						} else {
 							reduceResultState.value = r.Result.state;
@@ -785,29 +1272,24 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						cs.lock();
 						try {
 							reduceDone[0] = true;
-							cs.signalAll(); //notify
+							cs.signalAll();
 						} finally {
 							cs.unlock();
 						}
 						return 0;
 					})) {
-						if (isDebugEnabled)
-							logger.debug("5 {} {} {}", sender, StateModify, cs);
-						// 同Share侧——谓词循环防伪唤醒直走失败分支。
 						while (!reduceDone[0])
-							cs.await(); //await 等通知
+							cs.await();
 					}
 
 					var oldModify = cs.modify;
 					switch (reduceResultState.value) {
 					case StateInvalid:
-						cs.modify = null;
-						oldModify.acquired.remove(gKey);
-						break; // reduce success
+						break;
 
 					case StateReduceErrorFreshAcquire:
 						cs.acquireStatePending = StateInvalid;
-						cs.signalAll(); //notify
+						cs.signalAll();
 						if (ENABLE_PERF)
 							getPerf().onOthers("XXX Fresh " + StateModify);
 						rpc.Result.state = StateInvalid;
@@ -815,11 +1297,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						return;
 
 					default:
-						// case StateReduceRpcTimeout: // 11
-						// case StateReduceException: // 12
-						// case StateReduceNetError: // 13
 						cs.acquireStatePending = StateInvalid;
-						cs.signalAll(); //notify
+						cs.signalAll();
 						if (ENABLE_PERF)
 							getPerf().onOthers("XXX 9 " + StateModify + " " + reduceResultState.value);
 						rpc.Result.state = StateInvalid;
@@ -827,13 +1306,28 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						return;
 					}
 
-					sender.acquired.put(gKey, StateModify);
-					cs.modify = sender;
-					cs.share.remove(sender);
-					cs.acquireStatePending = StateInvalid;
-					cs.signalAll(); //notify
-					if (isDebugEnabled)
-						logger.debug("6 {} {} {}", sender, StateModify, cs);
+					long nowBoot = BootClock.bootTimeNanos();
+					var locked = lockHoldersOrdered(List.of(oldModify, sender));
+					boolean senderAlive;
+					try {
+						cs.modify = null;
+						oldModify.acquired.remove(gKey);
+						senderAlive = sender.isAliveForGrantLocked(nowBoot);
+						if (senderAlive) {
+							sender.everGranted = true;
+							sender.acquired.put(gKey, StateModify);
+							cs.modify = sender;
+							cs.share.remove(sender);
+						}
+					} finally {
+						unlockHoldersReverse(locked);
+					}
+					cleanupIfEmptyLocked(operationGlobal, cs);
+					if (!senderAlive) {
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(SessionRevoked);
+						return;
+					}
 					rpc.Result.reducedTid = reduceTid.value;
 					rpc.SendResultCode(0);
 					return;
@@ -842,51 +1336,40 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				ArrayList<KVNotNull<CacheHolder, Reduce>> reducePending = new ArrayList<>();
 				IdentityHashSet<CacheHolder> reduceSucceed = new IdentityHashSet<>();
 				boolean senderIsShare = false;
-				// 先把降级请求全部发送给出去。
 				for (var it = cs.share.iterator(); it.moveToNext(); ) {
 					var c = it.value();
 					if (c == sender) {
-						// 申请者不需要降级，直接加入成功。
 						senderIsShare = true;
 						reduceSucceed.add(sender);
 						continue;
 					}
 					Reduce reduce = c.reduceWaitLater(gKey, rpc.getResultCode());
-					if (reduce == null) {
-						// 网络错误不再认为成功。整个降级失败，要中断降级。
-						// 已经发出去的降级请求要等待并处理结果。后面处理。
+					if (reduce == null)
 						break;
-					}
 					reducePending.add(KVNotNull.create(c, reduce));
 				}
 
-				// 两种情况不需要发reduce
-				// 1. share是空的, 可以直接升为Modify
-				// 2. sender是share, 而且reducePending的size是0
 				var errorFreshAcquire = new boolean[1];
-				var waitReduceDone = new boolean[]{false}; // runNow完成标志（锁内置位）
+				var waitReduceDone = new boolean[]{false};
 				if (!cs.share.isEmpty() && (!senderIsShare || !reducePending.isEmpty())) {
 					TaskSpec.ofAction(() -> {
-						// 一个个等待是否成功。WaitAll 碰到错误不知道怎么处理的，
-						// 应该也会等待所有任务结束（包括错误）。
 						var freshAcquire = false;
 						for (var reduce : reducePending) {
 							try {
 								var future = reduce.getValue().getFuture();
 								if (future == null)
 									throw new IllegalStateException("Reduce RPC future is null");
-								future.await(); //await 等RPC回复
-									if (reduce.getValue().isTimeout()
-											|| !GlobalCacheManagerConst.isReduceResultCodeSuccess(reduce.getValue().getResultCode())) {
-										reduce.getKey().setError();
-										continue;
-									}
+								future.await();
+								if (reduce.getValue().isTimeout()
+										|| !GlobalCacheManagerConst.isReduceResultCodeSuccess(reduce.getValue().getResultCode())) {
+									reduce.getKey().setError();
+									continue;
+								}
 								switch (reduce.getValue().Result.state) {
 								case StateInvalid:
 									reduceSucceed.add(reduce.getKey());
 									break;
 								case StateReduceErrorFreshAcquire:
-									// 这个错误不进入Forbid状态。
 									freshAcquire = true;
 									break;
 								default:
@@ -894,9 +1377,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 									logger.error("Reduce result state={}", reduce.getValue().Result.state);
 									break;
 								}
-							} catch (Throwable ex) { // exception to result
+							} catch (Throwable ex) {
 								reduce.getKey().setError();
-								// 等待失败不再看作成功。
 								if (Task.getRootCause(ex) instanceof RpcTimeoutException) {
 									logger.warn("Reduce Timeout {} AcquireState={} CacheState={} arg={}",
 											sender, StateModify, cs, reduce.getValue().Argument);
@@ -919,60 +1401,68 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						cs.lock();
 						try {
 							waitReduceDone[0] = true;
-							cs.signalAll(); //notify
+							cs.signalAll();
 						} finally {
 							cs.unlock();
 						}
 					}).name("GlobalCacheManager.AcquireModify.WaitReduce").runNow();
-					if (isDebugEnabled)
-						logger.debug("7 {} {} {}", sender, StateModify, cs);
-					// 循环复查完成谓词，防止 Condition 伪唤醒提前读取并发填充中的 reduceSucceed
 					while (!waitReduceDone[0])
-						cs.await(); //await 等通知
+						cs.await();
 				}
 
-				// 移除成功的。
-				for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
-					var succeed = it.value();
-					if (succeed != sender) {
-						// sender 不移除：
-						// 1. 如果申请成功，后面会更新到Modify状态。
-						// 2. 如果申请不成功，恢复 cs.Share，保持 Acquired 不变。
-						succeed.acquired.remove(gKey);
+				var toLock = new ArrayList<CacheHolder>(reduceSucceed.size() + 1);
+				toLock.add(sender);
+				for (var it = reduceSucceed.iterator(); it.moveToNext(); )
+					toLock.add(it.value());
+
+				long nowBoot = BootClock.bootTimeNanos();
+				boolean granted = false;
+				boolean senderAlive = true;
+				var locked = lockHoldersOrdered(toLock);
+				try {
+					for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
+						var succeed = it.value();
+						if (succeed != sender)
+							succeed.acquired.remove(gKey);
+						cs.share.remove(succeed);
 					}
-					cs.share.remove(succeed);
+					if (cs.share.isEmpty()) {
+						senderAlive = sender.isAliveForGrantLocked(nowBoot);
+						if (senderAlive) {
+							sender.everGranted = true;
+							sender.acquired.put(gKey, StateModify);
+							cs.modify = sender;
+							granted = true;
+						} else if (senderIsShare) {
+							cs.share.add(sender);
+						}
+					} else if (senderIsShare) {
+						cs.share.add(sender);
+					}
+				} finally {
+					unlockHoldersReverse(locked);
 				}
-				// 如果前面降级发生中断(break)，这里就不会为0。
-				if (cs.share.isEmpty()) {
-					sender.acquired.put(gKey, StateModify);
-					cs.modify = sender;
-					cs.acquireStatePending = StateInvalid;
-					cs.signalAll(); //notify
-					if (isDebugEnabled)
-						logger.debug("8 {} {} {}", sender, StateModify, cs);
+
+				cleanupIfEmptyLocked(operationGlobal, cs);
+				if (granted) {
 					rpc.Result.reducedTid = reduceTid.value;
 					rpc.SendResultCode(0);
+				} else if (!senderAlive) {
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(SessionRevoked);
 				} else {
-					// senderIsShare 在失败的时候，Acquired 没有变化，不需要更新。
-					// 失败了，要把原来是share的sender恢复。
-					if (senderIsShare)
-						cs.share.add(sender);
-					cs.acquireStatePending = StateInvalid;
-					cs.signalAll(); //notify
 					if (ENABLE_PERF)
 						getPerf().onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire[0]);
 					rpc.Result.state = StateInvalid;
 					if (errorFreshAcquire[0])
-						rpc.SendResultCode(StateReduceErrorFreshAcquire); // 这个错误不看做失败，允许发送方继续尝试。
+						rpc.SendResultCode(StateReduceErrorFreshAcquire);
 					else
 						rpc.SendResultCode(AcquireModifyFailed);
 				}
 				return;
 			} finally {
-				// 异常逃逸时复位本次占住的申请位并唤醒等待者；正常路径已自行复位为StateInvalid
 				if (ownsPending && (cs.acquireStatePending == StateShare || cs.acquireStatePending == StateModify)) {
-					cs.acquireStatePending = StateInvalid;
-					cs.signalAll(); //notify
+					cleanupIfEmptyLocked(operationGlobal, cs);
 				}
 				cs.unlock();
 			}
@@ -980,7 +1470,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	}
 
 	private static final class CacheState extends ReentrantLock {
-		final Binary globalKey; // 这里的引用同global map的key,用于给CacheHolder里的map相同的key引用
+		final Binary globalKey;
 		final IdentityHashSet<CacheHolder> share = new IdentityHashSet<>();
 		@Nullable CacheHolder modify;
 		int acquireStatePending = StateInvalid;
@@ -1015,107 +1505,122 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	}
 
 	private static final class CacheHolder extends ReentrantLock {
+		final int serverId;
+		final long instanceId;
+		final long permissionEpoch;
+		final long gcmTerm;
 		final ConcurrentHashMap<Binary, Integer> acquired = new ConcurrentHashMap<>();
 		long sessionId;
 		int globalCacheManagerHashIndex;
-		private volatile long activeTime = System.currentTimeMillis();
+		private volatile long activeBootNanos = BootClock.bootTimeNanos();
 		private volatile long lastErrorTime;
-		private boolean logined = false;
 		private volatile boolean debugMode;
-		// 世代号：kick 与重绑均在 session 锁内递增；release 进入时捕获、移除前复查，不匹配则跳过以防误杀新连接所有权
+		private volatile LeaseState leaseState = LeaseState.ACTIVE;
+		private volatile boolean everGranted;
+		private volatile boolean reclaimPending;
 		private volatile long generation;
 
-		// 与绑定共用session锁，代次递增不会丢失。
-		void kick() {
-			lock();
-			try {
-				var peer = instance.getServer().GetSocket(sessionId);
-				if (null != peer) {
-					peer.setUserState(null); // 来自这个Agent的所有请求都会失败。
-					peer.close(kickException); // 关闭连接，强制Agent重新登录。
-				}
-				sessionId = 0; // 清除网络状态。
-				//noinspection NonAtomicOperationOnVolatileField
-				++generation; // 推进世代，使在飞的旧 release 失效
-			} finally {
-				unlock();
-			}
+		CacheHolder(int serverId, long instanceId, long permissionEpoch, long gcmTerm, int hashIndex) {
+			this.serverId = serverId;
+			this.instanceId = instanceId;
+			this.permissionEpoch = permissionEpoch;
+			this.gcmTerm = gcmTerm;
+			this.globalCacheManagerHashIndex = hashIndex;
 		}
 
-		long getActiveTime() {
-			return activeTime;
+		boolean isExpired(long nowBootNanos) {
+			if (debugMode && GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled())
+				return false;
+			var coord = instance.leaseCoordinator;
+			long timeoutNanos = coord != null ? coord.getGcmReclaimTimeoutNanos()
+					: java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS);
+			return nowBootNanos - activeBootNanos > timeoutNanos;
 		}
 
-		void setActiveTime(long value) {
-			activeTime = value;
+		boolean isAliveForGrantLocked(long nowBootNanos) {
+			return leaseState == LeaseState.ACTIVE && !reclaimPending && !isExpired(nowBootNanos);
+		}
+
+		void refreshActiveLocked(long nowBootNanos) {
+			activeBootNanos = nowBootNanos;
 		}
 
 		void setDebugMode(boolean debugMode) {
 			this.debugMode = debugMode;
 		}
 
-		boolean tryBindSocket(AsyncSocket newSocket, int _GlobalCacheManagerHashIndex, boolean login) {
+		boolean bindInitialSocket(AsyncSocket newSocket) {
 			lock();
 			try {
-				// ReLogin 要求同一 serverId 已完成过 Login 绑定，用来检测 GCM 重启。
-				if (!login && !logined)
+				if (!instance.open || newSocket.getUserState() != null || leaseState != LeaseState.ACTIVE)
 					return false;
-				if (newSocket.getUserState() != null) {
-					logger.warn("TryBindSocket: already bound! newSocket.getUserState() != null, SessionId={}", newSocket.getSessionId());
-					return false; // 不允许再次绑定。Login Or ReLogin 只能发一次。
-				}
-
-				if (!instance.open)
-					return false;
-				var socket = instance.getServer().GetSocket(sessionId);
-				if (socket == null) {
-					// 旧连接已不存在或已断开
-					sessionId = newSocket.getSessionId();
-					newSocket.setUserState(this);
-					if (login)
-						logined = true;
-					globalCacheManagerHashIndex = _GlobalCacheManagerHashIndex;
-					// 锁内刷新活跃时间，避免守护线程按旧超时踢掉刚登录的新连接
-					activeTime = System.currentTimeMillis();
-					//noinspection NonAtomicOperationOnVolatileField
-					++generation; // 重绑推进新世代，使之前在飞的 release 失效
-					return true;
-				}
-				// 每个AutoKeyLocalId只允许一个实例，已经存在了以后，旧的实例上有状态，阻止新的实例登录成功。
-				logger.warn("TryBindSocket: already bound! GetSocket(SessionId={}) != null", newSocket.getSessionId());
-				return false;
-			} finally {
-				unlock();
-			}
-		}
-
-		boolean tryUnBindSocket(AsyncSocket oldSocket) {
-			lock();
-			try {
-				// 这里检查比较严格，但是这些检查应该都不会出现。
-
-				if (oldSocket.getUserState() != this)
-					return false; // not bind to this
-
-				var current = instance.getServer().GetSocket(sessionId);
-				if (current != null && current != oldSocket)
-					return false; // not same socket
-
-				sessionId = 0;
-				oldSocket.setUserState(null); // 已解绑连接的迟到请求不能使用后来重绑的Holder代次
+				sessionId = newSocket.getSessionId();
+				newSocket.setUserState(this);
+				activeBootNanos = BootClock.bootTimeNanos();
+				//noinspection NonAtomicOperationOnVolatileField
+				++generation;
 				return true;
 			} finally {
 				unlock();
 			}
 		}
 
+		boolean tryRebindSocketLocked(AsyncSocket newSocket, int hashIndex) {
+			if (!instance.open || newSocket.getUserState() != null || leaseState != LeaseState.ACTIVE)
+				return false;
+			var oldSocket = instance.getServer().GetSocket(sessionId);
+			if (oldSocket != null && oldSocket != newSocket) {
+				logger.warn("TryRebindSocket: existing live socket SessionId={}", sessionId);
+				return false;
+			}
+			sessionId = newSocket.getSessionId();
+			newSocket.setUserState(this);
+			globalCacheManagerHashIndex = hashIndex;
+			//noinspection NonAtomicOperationOnVolatileField
+			++generation;
+			return true;
+		}
+
+		void kickLocked() {
+			var peer = instance.getServer().GetSocket(sessionId);
+			if (peer != null) {
+				peer.setUserState(null);
+				peer.close(kickException);
+			}
+			sessionId = 0;
+			//noinspection NonAtomicOperationOnVolatileField
+			++generation;
+		}
+
+		boolean tryUnBindSocket(AsyncSocket oldSocket) {
+			lock();
+			try {
+				return tryUnBindSocketLocked(oldSocket);
+			} finally {
+				unlock();
+			}
+		}
+
+		boolean tryUnBindSocketLocked(AsyncSocket oldSocket) {
+			if (oldSocket.getUserState() != this)
+				return false;
+			var current = instance.getServer().GetSocket(sessionId);
+			if (current != null && current != oldSocket)
+				return false;
+			sessionId = 0;
+			oldSocket.setUserState(null);
+			return true;
+		}
+
 		@Override
 		public String toString() {
-			return String.valueOf(sessionId);
+			return "Lease(server=" + serverId + ",epoch=" + permissionEpoch + ",sid=" + sessionId + ")";
 		}
 
 		boolean reduce(Binary gkey, long fresh, ProtocolHandle<Rpc<BGlobalKeyState, BGlobalKeyState>> response) {
 			try {
+				if (leaseState != LeaseState.ACTIVE)
+					return false;
 				if (System.currentTimeMillis() - lastErrorTime < instance.getAchillesHeelConfig().globalForbidPeriod)
 					return false;
 				AsyncSocket peer = instance.getServer().GetSocket(sessionId);
@@ -1124,14 +1629,13 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					reduce.setResultCode(fresh);
 					if (ENABLE_PERF)
 						instance.getPerf().onReduceBegin(reduce);
-					if (reduce.Send(peer, response, instance.getAchillesHeelConfig().reduceTimeout)) //await 等RPC回复
+					if (reduce.Send(peer, response, instance.getAchillesHeelConfig().reduceTimeout))
 						return true;
 					if (ENABLE_PERF)
 						instance.getPerf().onReduceCancel(reduce);
 				}
 				logger.warn("Send Reduce failed. SessionId={}, peer={}, gkey={}", sessionId, peer, gkey);
 			} catch (Exception ex) {
-				// 这里的异常只应该是网络发送异常。
 				logger.error("Reduce Exception {}", gkey, ex);
 			}
 			setError();
@@ -1144,12 +1648,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				lastErrorTime = now;
 		}
 
-		/**
-		 * 返回null表示发生了网络错误，或者应用服务器已经关闭。
-		 */
 		@Nullable Reduce reduceWaitLater(Binary gkey, long fresh) {
 			Reduce reduce = null;
 			try {
+				if (leaseState != LeaseState.ACTIVE)
+					return null;
 				if (System.currentTimeMillis() - lastErrorTime < instance.getAchillesHeelConfig().globalForbidPeriod)
 					return null;
 				AsyncSocket peer = instance.getServer().GetSocket(sessionId);
@@ -1162,7 +1665,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					return reduce;
 				}
 				logger.warn("Send Reduce failed. SessionId={}, gkey={}", sessionId, gkey);
-			} catch (Throwable ex) { // 这里的异常只应该是网络发送异常。
+			} catch (Throwable ex) {
 				if (ENABLE_PERF && reduce != null)
 					instance.getPerf().onReduceCancel(reduce);
 				logger.error("ReduceWaitLater Exception {}", gkey, ex);
@@ -1180,7 +1683,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		@Override
 		public void OnSocketAccept(AsyncSocket so) throws Exception {
 			logger.info("OnSocketAccept {}", so);
-			// so.UserState 在 Login/ReLogin 的时候初始化。
 			super.OnSocketAccept(so);
 		}
 
@@ -1189,7 +1691,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			logger.info("OnSocketClose {}", so);
 			var session = (CacheHolder)so.getUserState();
 			if (session != null)
-				session.tryUnBindSocket(so); // unbind when login
+				session.tryUnBindSocket(so);
 			super.OnSocketClose(so, e);
 		}
 
@@ -1204,7 +1706,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		}
 	}
 
-	public static void main(String [] args) throws Exception {
+	public static void main(String[] args) throws Exception {
 		Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
 			//noinspection CallToPrintStackTrace
 			e.printStackTrace();

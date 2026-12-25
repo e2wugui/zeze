@@ -805,6 +805,102 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		}
 	}
 
+	private volatile boolean leaseFenceTableReady;
+
+	@Override
+	public void ensureLeaseFenceTable() {
+		if (leaseFenceTableReady)
+			return;
+		var ddl = "BEGIN TRY "
+				+ "IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='" + LeaseFence.TABLE_NAME + "' AND xtype='U') "
+				+ "CREATE TABLE " + LeaseFence.TABLE_NAME + " ("
+				+ "deployment_id VARCHAR(128) NOT NULL, "
+				+ "permission_epoch BIGINT NOT NULL, "
+				+ "slot_id INT NOT NULL, "
+				+ "state SMALLINT NOT NULL, "
+				+ "seq BIGINT NOT NULL, "
+				+ "PRIMARY KEY (deployment_id, permission_epoch, slot_id)) "
+				+ "END TRY BEGIN CATCH "
+				+ "IF ERROR_NUMBER() <> 2714 THROW "
+				+ "END CATCH";
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(true);
+			try (var ps = conn.prepareStatement(ddl)) {
+				ps.executeUpdate();
+			}
+			leaseFenceTableReady = true;
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
+	@Override
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		ensureLeaseFenceTable();
+		var sql = "BEGIN TRY "
+				+ "INSERT INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
+				+ LeaseFence.STATE_ACTIVE + ", 0) "
+				+ "END TRY BEGIN CATCH "
+				+ "IF ERROR_NUMBER() NOT IN (2627, 2601) THROW "
+				+ "END CATCH";
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(true);
+			try (var ps = conn.prepareStatement(sql)) {
+				ps.setString(1, deploymentId);
+				ps.setLong(2, permissionEpoch);
+				ps.setInt(3, slotId);
+				ps.executeUpdate();
+			}
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
+	@Override
+	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
+		ensureLeaseFenceTable();
+		var sql = "UPDATE " + LeaseFence.TABLE_NAME + " SET state=" + LeaseFence.STATE_REVOKED
+				+ " WHERE deployment_id=? AND permission_epoch=? AND slot_id=?; "
+				+ "IF @@ROWCOUNT = 0 BEGIN "
+				+ "BEGIN TRY INSERT INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
+				+ LeaseFence.STATE_REVOKED + ", 0) "
+				+ "END TRY BEGIN CATCH "
+				+ "IF ERROR_NUMBER() IN (2627, 2601) "
+				+ "UPDATE " + LeaseFence.TABLE_NAME + " SET state=" + LeaseFence.STATE_REVOKED
+				+ " WHERE deployment_id=? AND permission_epoch=? AND slot_id=? "
+				+ "ELSE THROW END CATCH END";
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(false);
+			try (var ps = conn.prepareStatement(sql)) {
+				for (int slot = 0; slot < maxSlots; slot++) {
+					ps.setString(1, deploymentId);
+					ps.setLong(2, permissionEpoch);
+					ps.setInt(3, slot);
+					ps.setString(4, deploymentId);
+					ps.setLong(5, permissionEpoch);
+					ps.setInt(6, slot);
+					ps.setString(7, deploymentId);
+					ps.setLong(8, permissionEpoch);
+					ps.setInt(9, slot);
+					ps.addBatch();
+				}
+				ps.executeBatch();
+				conn.commit();
+			} catch (Throwable ex) {
+				try {
+					conn.rollback();
+				} catch (SQLException re) {
+					ex.addSuppressed(re);
+				}
+				throw ex;
+			}
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
 	public static long queryLong1(DruidDataSource dataSource, String sql) {
 		try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql); var rs = ps.executeQuery()) {
 			return rs.next() ? rs.getLong(1) : -1;

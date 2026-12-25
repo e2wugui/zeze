@@ -116,6 +116,7 @@ public final class Storage<K extends Comparable<K>, V extends Bean> {
 		private boolean invokeCallback(K key, byte @Nullable [] bytes, @Nullable ResultSet rs) throws Exception {
 			V value = null;
 			if (mergeCache) {
+				table.assertGlobalLeaseValid();
 				var r = table.requireCache().get(key);
 				if (r != null) {
 					r.enterFairLock();
@@ -130,6 +131,7 @@ public final class Storage<K extends Comparable<K>, V extends Bean> {
 						r.exitFairLock();
 					}
 				}
+				table.assertGlobalLeaseValid();
 			}
 
 			// 解码与业务回调都在记录锁外。缓存值不可用时复用游标行，避免再次点查。

@@ -23,6 +23,7 @@ import Zeze.Raft.RaftLog;
 import Zeze.Raft.RocksCheckpoint;
 import Zeze.Raft.UniqueRequestState;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.LeaseFence;
 import Zeze.Util.Random;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.TaskSpec;
@@ -48,6 +49,8 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	private boolean publishTidRangeAfterApply;
 	private long tidRangeStart;
 	private long tidRangeEnd;
+	// 延迟释放事务锁：确保 RocksDB WriteBatch 落盘可见后才释放 Lockey，消除并发 PrepareBatch 读到提交前旧值的窗口
+	private @Nullable Dbh2Transaction closeAfterApply;
 	private final ConcurrentHashMap<Long, Dbh2Transaction> transactions = new ConcurrentHashMap<>();
 
 	// 分桶事务同步持久队列（复用 meta 列族：5+BE seq=记录，{6}=序号，{7}=水位），随桶快照与日志复制；
@@ -374,6 +377,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			requireBucket().beginApply();
 			driveSplitSyncAfterApply = triggerNoTransactionAfterApply = false;
 			publishTidRangeAfterApply = false;
+			closeAfterApply = null;
 			try {
 				// leader-ready回调可能发起分桶恢复，须等应用完成事实落盘后触发。
 				if (!heartbeat)
@@ -385,6 +389,10 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				if (publishTidRangeAfterApply)
 					//noinspection DataFlowIssue
 					getTidAllocator().setRange(tidRangeStart, tidRangeEnd);
+				if (closeAfterApply != null) {
+					closeAfterApply.close();
+					closeAfterApply = null;
+				}
 			} catch (Throwable e) {
 				// 内存已改变而批次未完成时不能继续服务或原地重试，沿用dbh2的致命apply语义。
 				logger.fatal("dbh2 apply failed at index={}", holder.getIndex(), e);
@@ -392,6 +400,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				getRaft().fatalKill();
 				throw Task.forceThrow(e);
 			} finally {
+				closeAfterApply = null;
 				requireBucket().endApply();
 			}
 		} finally {
@@ -563,12 +572,19 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		}
 	}
 
+	private boolean isFenceBucket() {
+		var b = bucket;
+		var meta = b != null ? b.getBucketMeta() : null;
+		return meta != null && LeaseFence.TABLE_NAME.equals(meta.getTableName());
+	}
+
 	private Dbh2Transaction getOrAddTransaction(BBatch.Data batch) {
+		boolean forceSerialize = !batch.getFenceGuards().isEmpty() || isFenceBucket();
 		return transactions.computeIfAbsent(batch.getTid(),
 				_tid -> {
 					try {
 						//noinspection DataFlowIssue
-						return new Dbh2Transaction(dbh2, batch);
+						return new Dbh2Transaction(dbh2, batch, forceSerialize);
 					} catch (Exception e) {
 						throw new RuntimeException(e);
 					}
@@ -596,13 +612,17 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public void commitBatch(long tid) {
-		try (var txn = transactions.remove(tid)) {
+		var txn = transactions.remove(tid);
+		boolean deferClose = txn != null && requireBucket().isApplying();
+		try {
 			counterCommitBatch.incrementAndGet();
 			committingHangWarnedTids.remove(tid);
 			if (null != txn) {
 				// 分桶中事务同步入队先于本地落盘，外层 apply 批次原子提交
 				enqueueSplitSync(txn.getBatch());
 				txn.commitBatch(requireBucket());
+				if (deferClose)
+					closeAfterApply = txn;
 			} else {
 				var pending = undonePending.remove(tid);
 				if (null != pending) {
@@ -621,12 +641,17 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
+		} finally {
+			if (txn != null && !deferClose)
+				txn.close();
 		}
 	}
 
 	/** Raft 日志 apply 入口（{@link LogUndoBatch}）：fromCoordinator=true 物理删除，false 记未确认墓碑。 */
 	public void undoBatch(long tid, boolean fromCoordinator) {
-		try (var txn = transactions.remove(tid)) {
+		var txn = transactions.remove(tid);
+		boolean deferClose = txn != null && requireBucket().isApplying();
+		try {
 			counterUndoBatch.incrementAndGet();
 			committingHangWarnedTids.remove(tid);
 			if (null != txn) {
@@ -636,6 +661,8 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					txn.markTombstoned(requireBucket());
 					undonePending.put(tid, new UndonePending(txn));
 				}
+				if (deferClose)
+					closeAfterApply = txn;
 			} else {
 				// 重复的自主撤销不视为终局确认，仅协调者确认或超窗清扫才物理删除墓碑
 				var pending = fromCoordinator ? undonePending.remove(tid) : undonePending.get(tid);
@@ -649,6 +676,9 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
+		} finally {
+			if (txn != null && !deferClose)
+				txn.close();
 		}
 	}
 

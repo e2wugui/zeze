@@ -75,14 +75,23 @@ public class Dbh2Transaction implements Closeable {
 	 * @param batch 事务批次数据
 	 */
 	public Dbh2Transaction(Dbh2 dbh2, BBatch.Data batch) throws InterruptedException {
+		this(dbh2, batch, false);
+	}
+
+	/**
+	 * 锁住输入 batch 中的所有记录；{@code forceSerialize=true} 时无视 serialize 开关强制单键互斥。
+	 */
+	public Dbh2Transaction(Dbh2 dbh2, BBatch.Data batch, boolean forceSerialize) throws InterruptedException {
 		this.batch = batch;
 		this.createTime = System.currentTimeMillis();
 
 		try {
 			for (var put : batch.getPuts().entrySet())
-				acquire(dbh2, put.getKey());
+				acquire(dbh2, put.getKey(), forceSerialize);
 			for (var del : batch.getDeletes())
-				acquire(dbh2, del);
+				acquire(dbh2, del, forceSerialize);
+			for (var guardKey : batch.getFenceGuards().keySet())
+				acquire(dbh2, guardKey, true);
 		} catch (RuntimeException | InterruptedException e) {
 			// 中途加锁失败必须释放已获取的锁，避免泄漏
 			close();
@@ -91,12 +100,12 @@ public class Dbh2Transaction implements Closeable {
 	}
 
 	// 同 batch 重复键去重且仅在加锁成功后保留在 locks 中，防止 close() 误释他事务持有的共享 Lockey
-	private void acquire(Dbh2 dbh2, Binary key) throws InterruptedException {
+	private void acquire(Dbh2 dbh2, Binary key, boolean forceSerialize) throws InterruptedException {
 		var lock = dbh2.getLocks().get(key);
 		if (null != locks.putIfAbsent(lock, lock))
 			return;
 		try {
-			lock.lock(dbh2);
+			lock.lock(dbh2, forceSerialize);
 		} catch (RuntimeException | InterruptedException e) {
 			locks.remove(lock); // 未由本事务获取，不得进入待释放集合
 			throw e;

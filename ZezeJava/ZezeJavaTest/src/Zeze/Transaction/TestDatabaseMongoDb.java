@@ -17,8 +17,13 @@ import org.junit.jupiter.api.Assertions;
 
 @NullMarked
 public class TestDatabaseMongoDb {
-	// 固定本机url；服务不在由serverReachable守卫跳过（原个人电脑主机名门已随之退役）
-	private static final String DB_URL = "mongodb://127.0.0.1:27017/?replicaSet=rs0";
+	// 可通过 -Dzeze.test.mongodb.url 指定副本集连接串；默认本机 rs0，服务不在时由 serverReachable 跳过
+	private static final String DEFAULT_DB_URL = "mongodb://127.0.0.1:27017/?replicaSet=rs0";
+
+	private static String mongoUrl() {
+		var configured = System.getProperty("zeze.test.mongodb.url");
+		return configured != null && !configured.isBlank() ? configured : DEFAULT_DB_URL;
+	}
 
 	// 守卫：mongo 服务不在（如 WSL 未启动）时 assumeTrue 跳过（报 SKIPPED），
 	// 不再弹 30s MongoTimeoutException 环境红（soak-20261116-1329 R1 实锤，mongo/pg 未启动）。
@@ -40,10 +45,11 @@ public class TestDatabaseMongoDb {
 
 	@Test
 	public final void test1() throws Exception {
-		assumeTrue(serverReachable(DB_URL), "mongodb server not running: " + DB_URL);
+		var url = mongoUrl();
+		assumeTrue(serverReachable(url), "mongodb server not running: " + url);
 		DatabaseConf databaseConf = new DatabaseConf();
 		databaseConf.setDatabaseType(DbType.MongoDb);
-		databaseConf.setDatabaseUrl(DB_URL);
+		databaseConf.setDatabaseUrl(url);
 		databaseConf.setName("mongodb");
 		var db = new DatabaseMongoDb(null, databaseConf);
 		try {
@@ -73,6 +79,29 @@ public class TestDatabaseMongoDb {
 					return true;
 				}));
 				Assertions.assertEquals(java.util.Map.of(1, 1, 2, 2), rows);
+			} finally {
+				table.drop();
+			}
+		} finally {
+			db.close();
+		}
+	}
+
+	@Test
+	public final void testLeaseFenceContract() throws Exception {
+		var url = mongoUrl();
+		assumeTrue(serverReachable(url), "mongodb server not running: " + url);
+		DatabaseConf databaseConf = new DatabaseConf();
+		databaseConf.setDatabaseType(DbType.MongoDb);
+		databaseConf.setDatabaseUrl(url);
+		databaseConf.setName("mongodb");
+		var db = new DatabaseMongoDb(null, databaseConf);
+		try {
+			var name = "test_fence_" + java.util.UUID.randomUUID().toString().replace("-", "");
+			var table = Assertions.assertInstanceOf(Database.AbstractKVTable.class, db.openTable(name, Bean.hash32(name)));
+			try {
+				LeaseFenceDatabaseContractSupport.verifyAll(
+						db, table, LeaseFenceDatabaseContractSupport.ConcurrencyModel.PESSIMISTIC_ROW_LOCK);
 			} finally {
 				table.drop();
 			}

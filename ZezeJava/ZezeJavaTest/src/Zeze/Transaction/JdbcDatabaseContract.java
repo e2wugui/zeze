@@ -144,6 +144,14 @@ abstract class JdbcDatabaseContract {
 		});
 	}
 
+	@Test
+	@Tag("jdbc")
+	@Timeout(60)
+	void leaseFenceContractAndConcurrentRevoke() throws Exception {
+		withTable((database, table) -> LeaseFenceDatabaseContractSupport.verifyAll(
+				database, table, LeaseFenceDatabaseContractSupport.ConcurrencyModel.PESSIMISTIC_ROW_LOCK));
+	}
+
 	private static void insertPair(DatabaseJdbc database, Database.AbstractKVTable table) throws Exception {
 		try (var transaction = database.beginTransaction()) {
 			table.replace(transaction, integer(1), integer(11));

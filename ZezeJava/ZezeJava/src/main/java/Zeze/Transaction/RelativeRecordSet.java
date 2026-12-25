@@ -116,6 +116,12 @@ public final class RelativeRecordSet extends ReentrantLock {
 		return waited;
 	}
 
+	private static void assertLeaseValidOrHalt(Procedure procedure) {
+		var ga = procedure.getZeze().getGlobalAgent();
+		if (ga != null)
+			ga.assertAllLeasesValidOrHalt();
+	}
+
 	static @Nullable Changes tryUpdateAndCheckpoint(Transaction trans, Procedure procedure,
 													Runnable commit, @Nullable Changes changes) {
 		var checkpoint = procedure.getZeze().getCheckpoint();
@@ -129,16 +135,21 @@ public final class RelativeRecordSet extends ReentrantLock {
 			if (!checkpoint.tryBeginCommit())
 				throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
 			try {
+				assertLeaseValidOrHalt(procedure);
 				commit.run();
 				boolean collected = false;
 				try {
 					changes = trans.tryCollectChanges(changes, procedure);
 					collected = true;
 					checkpoint.flush(trans);
+				} catch (Zeze.Application.LeaseHaltedError halted) {
+					throw halted;
 				} catch (Throwable ex) {
 					// Immediately 模式的 runOnce 不补刷，须在记录锁和提交使用权释放前同步补刷。
 					try {
 						checkpoint.flush(trans);
+					} catch (Zeze.Application.LeaseHaltedError halted) {
+						throw halted;
 					} catch (Throwable ex2) {
 						Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush fail again, accept loss", ex2);
 						throw ex;
@@ -196,6 +207,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 				if (!checkpoint.tryBeginCommit())
 					throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
 				try {
+					assertLeaseValidOrHalt(procedure);
 					var mergedSet = _merge_(locked, trans, allRead);
 					commit.run(); // 必须在锁获得并且合并完集合以后才提交修改。
 					try {
@@ -233,6 +245,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 		if (!checkpoint.tryBeginCommit())
 			throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
 		try {
+			assertLeaseValidOrHalt(procedure);
 			commit.run();
 		} finally {
 			checkpoint.endCommit();
@@ -495,6 +508,8 @@ public final class RelativeRecordSet extends ReentrantLock {
 			for (var rrs : checkpoint.relativeRecordSetMap) {
 				try {
 					flush(checkpoint, rrs);
+				} catch (Zeze.Application.LeaseHaltedError halted) {
+					throw halted;
 				} catch (Throwable ex) {
 					Checkpoint.logger.error("flushWhenCheckpoint(SingleThread) flush fail, keep for next checkpoint", ex);
 				}
@@ -506,6 +521,8 @@ public final class RelativeRecordSet extends ReentrantLock {
 			Zeze.Util.Task.runInDbIoPool(() -> checkpoint.relativeRecordSetMap.keySet().parallelStream().forEach(rrs -> {
 				try {
 					flush(checkpoint, rrs);
+				} catch (Zeze.Application.LeaseHaltedError halted) {
+					throw halted;
 				} catch (Throwable ex) {
 					// lambda内必须捕获：逃逸会取消parallelStream尚未启动的任务并传播出去。
 					Checkpoint.logger.error("flushWhenCheckpoint(MultiThread) flush fail, keep for next checkpoint", ex);
@@ -519,6 +536,8 @@ public final class RelativeRecordSet extends ReentrantLock {
 				if (flushSet.add(rrs)) {
 					try {
 						flushSet.flush();
+					} catch (Zeze.Application.LeaseHaltedError halted) {
+						throw halted;
 					} catch (Throwable ex) {
 						Checkpoint.logger.error("flushWhenCheckpoint(SingleThreadMerge) FlushSet flush fail, keep for next checkpoint", ex);
 						// 换新批次，避免后续集合反复加入已满的失败批次；失败成员留待下轮重试。
@@ -538,6 +557,8 @@ public final class RelativeRecordSet extends ReentrantLock {
 				if (fs.add(rrs)) {
 					try {
 						fs.flush();
+					} catch (Zeze.Application.LeaseHaltedError halted) {
+						throw halted;
 					} catch (Throwable ex) {
 						Checkpoint.logger.error("flushWhenCheckpoint(MultiThreadMerge) FlushSet flush fail, keep for next checkpoint", ex);
 						// 为本线程后续集合换新批次，失败成员留待下轮重试。
@@ -557,6 +578,8 @@ public final class RelativeRecordSet extends ReentrantLock {
 			return;
 		try {
 			flushSet.flush();
+		} catch (Zeze.Application.LeaseHaltedError halted) {
+			throw halted;
 		} catch (Throwable ex) {
 			Checkpoint.logger.error("flushWhenCheckpoint flushTail fail, keep for next checkpoint", ex);
 		}

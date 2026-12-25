@@ -1,0 +1,176 @@
+package Zeze.Dbh2;
+
+import java.net.ServerSocket;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import Zeze.Builtin.Dbh2.BBucketMeta;
+import Zeze.Builtin.Dbh2.BPrepareBatch;
+import Zeze.Net.Binary;
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.LeaseFence;
+import Zeze.Util.RocksDatabase;
+import Zeze.Util.Task;
+import Zeze.Util.TaskOneByOneByKey;
+import harness.Fast;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Dbh2 桶级范式 D 租约栅栏（_ZezeLeaseFence_）原子前提校验测试：
+ * <ul>
+ *     <li>{@code eFenceActivateIfAbsent} 缺失时写入 ACTIVE(0)，已存在 ACTIVE(seq>0) 或 REVOKED 墓碑时不覆写；</li>
+ *     <li>{@code eFenceAdvanceActive} 校验 ACTIVE 且 curSeq &lt; nextSeq，违规返回 {@code eFenceRejected} 并释放键锁；</li>
+ *     <li>在途 PrepareBatch 持有 Lockey 直至 CommitBatch 落盘完成，期间并发吊销冲突，提交后立即阻断后续旧写。</li>
+ * </ul>
+ */
+@Fast
+@Timeout(60)
+public class TestDbh2LeaseFenceBucketGuard {
+	private static int[] allocatePorts(int count) throws Exception {
+		var sockets = new ArrayList<ServerSocket>(count);
+		try {
+			var ports = new int[count];
+			for (int i = 0; i < count; ++i) {
+				var ss = new ServerSocket(0);
+				sockets.add(ss);
+				ports[i] = ss.getLocalPort();
+			}
+			return ports;
+		} finally {
+			for (var ss : sockets)
+				ss.close();
+		}
+	}
+
+	private static String buildRaftConfig(int[] ports) {
+		return """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="%d"/>
+					<node Host="127.0.0.1" Port="%d"/>
+					<node Host="127.0.0.1" Port="%d"/>
+				</raft>
+				""".formatted(ports[0], ports[1], ports[2]);
+	}
+
+	private static Binary fenceKey(String dep, long epoch, int slot) {
+		var bb = LeaseFence.encodeKvFenceKey(dep, epoch, slot);
+		return new Binary(bb.Bytes, bb.ReadIndex, bb.size());
+	}
+
+	private static Binary fenceVal(int state, long seq) {
+		var bb = LeaseFence.encodeKvFenceValue(state, seq);
+		return new Binary(bb.Bytes, bb.ReadIndex, bb.size());
+	}
+
+	private static long prepareAndCommit(Dbh2Agent agent, long tid, Binary key, Binary val, int guardMode) {
+		var req = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+		req.getBatch().setTid(tid);
+		req.getBatch().getPuts().put(key, val);
+		if (guardMode != 0)
+			req.getBatch().getFenceGuards().put(key, guardMode);
+		var pf = agent.prepareBatch(req);
+		pf.await();
+		long rc = pf.get().getResultCode();
+		if (rc != 0)
+			return rc;
+		var cf = agent.commitBatch(tid);
+		cf.await();
+		Assertions.assertEquals(0, cf.get().getResultCode());
+		return 0;
+	}
+
+	@Test
+	void testFenceActivateAdvanceRevokeAndTombstonePreservation(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftConfig = buildRaftConfig(allocatePorts(3));
+		var database = new RocksDatabase(tempDir.resolve("fence_bucket").toString());
+		var taskOneByOne = new TaskOneByOneByKey();
+		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
+		var agent = new Dbh2Agent(raftConfig);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
+			var meta = new BBucketMeta.Data();
+			meta.setDatabaseName("db");
+			meta.setTableName(LeaseFence.TABLE_NAME);
+			meta.setRaftConfig("");
+			meta.setKeyFirst(Binary.Empty);
+			meta.setKeyLast(Binary.Empty);
+			agent.setBucketMeta(meta);
+
+			long rejectedCode = agent.errorCode(AbstractDbh2.eFenceRejected);
+			long tid = 1;
+
+			// 1. 未激活槽位执行 advance 必须被 eFenceRejected 拒绝
+			var k0 = fenceKey("dep-a", 10L, 0);
+			Assertions.assertEquals(rejectedCode,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 1L), AbstractDbh2.eFenceAdvanceActive));
+
+			// 2. 激活槽位 -> 严格单调推进 seq=1, seq=2 -> 拒绝倒退/重复 seq=2, seq=1
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 0L), AbstractDbh2.eFenceActivateIfAbsent));
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 1L), AbstractDbh2.eFenceAdvanceActive));
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 2L), AbstractDbh2.eFenceAdvanceActive));
+			Assertions.assertEquals(rejectedCode,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 2L), AbstractDbh2.eFenceAdvanceActive));
+			Assertions.assertEquals(rejectedCode,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 1L), AbstractDbh2.eFenceAdvanceActive));
+
+			// 3. 重复 activate 不得重置 seq=2 回 0
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 0L), AbstractDbh2.eFenceActivateIfAbsent));
+			var stored0 = agent.get("db", LeaseFence.TABLE_NAME, k0);
+			Assertions.assertTrue(stored0.getKey());
+			Assertions.assertNotNull(stored0.getValue());
+			Assertions.assertEquals(LeaseFence.STATE_ACTIVE, LeaseFence.decodeKvFenceState(stored0.getValue()));
+			Assertions.assertEquals(2L, LeaseFence.decodeKvFenceSeq(stored0.getValue()));
+
+			// 4. 在途 PrepareBatch 持有 Lockey：并发吊销必须冲突，提交后吊销成功并永久阻断后续 advance
+			var inFlightReq = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			long inFlightTid = tid++;
+			inFlightReq.getBatch().setTid(inFlightTid);
+			inFlightReq.getBatch().getPuts().put(k0, fenceVal(LeaseFence.STATE_ACTIVE, 3L));
+			inFlightReq.getBatch().getFenceGuards().put(k0, AbstractDbh2.eFenceAdvanceActive);
+			var inFlightFuture = agent.prepareBatch(inFlightReq);
+			inFlightFuture.await();
+			Assertions.assertEquals(0, inFlightFuture.get().getResultCode());
+
+			// 吊销尝试在 Lockey 被占期间必然失败（lock timeout -> 非 0）
+			var revokeWhileInFlight = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			revokeWhileInFlight.getBatch().setTid(tid++);
+			revokeWhileInFlight.getBatch().getPuts().put(k0, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE));
+			var rf1 = agent.prepareBatch(revokeWhileInFlight);
+			rf1.await();
+			Assertions.assertNotEquals(0, rf1.get().getResultCode());
+
+			// 结束在途事务，随后吊销成功
+			var cf = agent.commitBatch(inFlightTid);
+			cf.await();
+			Assertions.assertEquals(0, cf.get().getResultCode());
+
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE), 0));
+			Assertions.assertEquals(rejectedCode,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 4L), AbstractDbh2.eFenceAdvanceActive));
+
+			// 5. 先吊销后激活（墓碑保护）：未激活槽位 k1 先写 REVOKED，后续 activate 不得复活
+			var k1 = fenceKey("dep-a", 10L, 1);
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k1, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE), 0));
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k1, fenceVal(LeaseFence.STATE_ACTIVE, 0L), AbstractDbh2.eFenceActivateIfAbsent));
+			var stored1 = agent.get("db", LeaseFence.TABLE_NAME, k1);
+			Assertions.assertTrue(stored1.getKey());
+			Assertions.assertNotNull(stored1.getValue());
+			Assertions.assertEquals(LeaseFence.STATE_REVOKED, LeaseFence.decodeKvFenceState(stored1.getValue()));
+			Assertions.assertEquals(rejectedCode,
+					prepareAndCommit(agent, tid++, k1, fenceVal(LeaseFence.STATE_ACTIVE, 1L), AbstractDbh2.eFenceAdvanceActive));
+		} finally {
+			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
+		}
+	}
+}

@@ -4,9 +4,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
@@ -413,10 +415,15 @@ public final class Checkpoint {
 				default:
 					break;
 				}
+			} catch (Application.LeaseHaltedError halted) {
+				logger.warn("Checkpoint thread stopping after lease halt: {}", halted.getMessage());
+				return;
 			} catch (Throwable ex) {
 				logger.error("Run Exception", ex);
 			}
 		}
+		if (zeze.isHalted())
+			return;
 		logger.info("final checkpoint start.");
 		//noinspection SwitchStatementWithTooFewBranches
 		switch (mode) {
@@ -469,35 +476,83 @@ public final class Checkpoint {
 		}
 	}
 
+	private static final int MAX_TRANSIENT_FLUSH_ATTEMPTS = 4;
+	private static final int MAX_FENCE_COMMIT_RETRIES = 3;
+
 	private void flushInternal(Iterable<Record> rs) {
 		FlushBatch batch = null;
+		GlobalAgentBase[] fencedAgents = null;
+		LeaseFence.SlotToken[] borrowedTokens = null;
+		int borrowedCount = 0;
 		try {
 			// 快照只编码一次，每次落库重试使用新事务重放整批。
 			var databases = new LinkedHashSet<Database>();
+			var fenceDatabases = new ArrayList<Database>();
+			var ga = zeze.getGlobalAgent();
+			if (ga != null && !ga.isAnyLeaseEnabled())
+				ga = null;
+			HashSet<Integer> involvedShardSet = null;
 			batch = acquireFlushBatch(rs);
 			for (var r : rs) {
 				var storage = r.getTable().getStorage();
-				if (storage != null)
-					databases.add(storage.getDatabaseTable().getDatabase());
+				if (storage != null) {
+					var db = storage.getDatabaseTable().getDatabase();
+					if (databases.add(db) && db.supportsLeaseFence())
+						fenceDatabases.add(db);
+				}
+				if (ga != null && r.getDirty() && !r.getTable().isMemory()) {
+					var tableX = (TableX<?, ?>)r.getTable();
+					int shardIdx = ga.getGlobalCacheManagerHashIndex(tableX.encodeGlobalKeyFromObject(r.getObjectKey()));
+					if (involvedShardSet == null)
+						involvedShardSet = new HashSet<>(4);
+					involvedShardSet.add(shardIdx);
+				}
 				batch.add(r);
 			}
 			batch.encode();
 
-			// 仅在全部事务回滚成功且后端判定为暂时性写冲突时重试。
-			// writeTo 按键 replace/remove，重放整批幂等。
+			if (ga != null && !fenceDatabases.isEmpty() && involvedShardSet != null && !involvedShardSet.isEmpty()) {
+				ga.assertAllLeasesValidOrHalt();
+				List<Integer> sortedShards = new ArrayList<>(involvedShardSet);
+				Collections.sort(sortedShards);
+				int n = sortedShards.size();
+				fencedAgents = new GlobalAgentBase[n];
+				borrowedTokens = new LeaseFence.SlotToken[n];
+				for (int i = 0; i < n; i++) {
+					var agent = ga.getAgent(sortedShards.get(i));
+					fencedAgents[i] = agent;
+					borrowedTokens[i] = agent.requireSlotTokenPool().acquire();
+					borrowedCount = i + 1;
+				}
+				// 在刷盘事务外懒激活每个 (db, slotId)，消除 MySQL RR Gap Lock 死锁。
+				for (var db : fenceDatabases) {
+					for (int i = 0; i < n; i++) {
+						var token = borrowedTokens[i];
+						if (!token.isActivated(db)) {
+							db.activateFenceSlot(fencedAgents[i].getDeploymentId(),
+									fencedAgents[i].getPermissionEpoch(), token.slotId);
+							token.markActivated(db);
+						}
+					}
+				}
+				flushWithLeaseFence(ga, batch, databases, fenceDatabases, fencedAgents, borrowedTokens);
+				return;
+			}
+
+			// 未启用范式 D 租约栅栏（单机无 GCM 或纯本地库）：保持既有刷盘逻辑。
 			for (int attempt = 1; ; attempt++) {
 				var dts = new IdentityHashMap<Database, Database.Transaction>();
 				try {
 					for (var database : databases)
 						dts.put(database, database.beginTransaction());
 					batch.writeTo(dts);
-					// 逐库 commit 不保证跨库原子；内存脏集仅能在进程存活时重刷，重启不保证恢复。
-					// 需要原子提交的数据应放在同一库，或使用外部协调者。
 					for (var t : dts.values())
 						t.commit();
-					// Immediately 和 Table 模式均在全部保存成功后清脏。
 					batch.markClean();
 					return;
+				} catch (Application.LeaseHaltedError halted) {
+					rollbackAllQuietly(dts);
+					throw halted;
 				} catch (Throwable e) {
 					if (rollbackAllQuietly(dts)
 							&& attempt < MAX_TRANSIENT_FLUSH_ATTEMPTS
@@ -517,6 +572,8 @@ public final class Checkpoint {
 					}
 				}
 			}
+		} catch (Application.LeaseHaltedError halted) {
+			throw halted;
 		} catch (Throwable e) {
 			// 诊断信息组装失败不能覆盖原始 flush 异常。
 			String tableNames;
@@ -528,12 +585,114 @@ public final class Checkpoint {
 			}
 			throw new RuntimeException(tableNames, e);
 		} finally {
+			for (int i = borrowedCount - 1; i >= 0; i--) {
+				if (fencedAgents != null && borrowedTokens != null)
+					fencedAgents[i].requireSlotTokenPool().release(borrowedTokens[i]);
+			}
 			if (batch != null)
 				releaseFlushBatch(batch);
 		}
 	}
 
-	private static final int MAX_TRANSIENT_FLUSH_ATTEMPTS = 4;
+	/**
+	 * 范式 D（gcm-direct）带动态槽位栅栏的刷盘：
+	 * <ul>
+	 *     <li>每个支持栅栏的库在同一业务事务中先执行 {@code UPDATE _ZezeLeaseFence_ SET seq=? WHERE ... AND state=1 AND seq<?}；</li>
+	 *     <li>遇到 {@link LeaseFence.FenceRejectedException} 立即 {@code TAINTED_HALT} 终结僵尸进程；</li>
+	 *     <li>单库提交进入 {@code commitEntered} 后若发生不确定异常，持有 {@code rrs.lock/lockey} 与同一 {@code slotId} 原位递增 {@code seq+1} 重试；</li>
+	 *     <li>多库提交进入 {@code commitEntered} 后发生异常直接 {@code TAINTED_HALT}，严禁重放已提交库。</li>
+	 * </ul>
+	 */
+	private void flushWithLeaseFence(IGlobalAgent ga,
+									 FlushBatch batch,
+									 LinkedHashSet<Database> databases,
+									 ArrayList<Database> fenceDatabases,
+									 GlobalAgentBase[] fencedAgents,
+									 LeaseFence.SlotToken[] tokens) {
+		int shardCount = fencedAgents.length;
+		long[] seqs = new long[shardCount];
+		for (int i = 0; i < shardCount; i++)
+			seqs[i] = tokens[i].nextSeq();
+
+		int uncertainCommitRetries = 0;
+		for (int attempt = 1; ; attempt++) {
+			ga.assertAllLeasesValidOrHalt();
+			boolean commitEntered = false;
+			var dts = new IdentityHashMap<Database, Database.Transaction>();
+			try {
+				for (var database : databases)
+					dts.put(database, database.beginTransaction());
+				for (var db : fenceDatabases) {
+					var dt = dts.get(db);
+					if (dt == null)
+						throw new IllegalStateException("missing transaction for fence database: " + db.getDatabaseUrl());
+					for (int i = 0; i < shardCount; i++) {
+						db.checkAndAdvanceFence(dt,
+								fencedAgents[i].getDeploymentId(),
+								fencedAgents[i].getPermissionEpoch(),
+								tokens[i].slotId,
+								seqs[i]);
+					}
+				}
+				batch.writeTo(dts);
+				commitEntered = true;
+				for (var t : dts.values())
+					t.commit();
+				batch.markClean();
+				return;
+			} catch (Application.LeaseHaltedError halted) {
+				rollbackAllQuietly(dts);
+				throw halted;
+			} catch (Throwable e) {
+				if (e instanceof LeaseFence.FenceRejectedException
+						|| Task.getRootCause(e) instanceof LeaseFence.FenceRejectedException) {
+					rollbackAllQuietly(dts);
+					ga.markAllTaintedAndHalt("Database lease fence rejected checkpoint flush: " + e.getMessage());
+					throw e;
+				}
+				if (!commitEntered) {
+					if (rollbackAllQuietly(dts)
+							&& attempt < MAX_TRANSIENT_FLUSH_ATTEMPTS
+							&& isTransientWriteConflict(databases, e)) {
+						for (int i = 0; i < shardCount; i++)
+							seqs[i] = tokens[i].nextSeq();
+						logger.warn("checkpoint fenced flush attempt {} transient write conflict, retrying", attempt, e);
+						sleepBeforeRetry(attempt);
+						continue;
+					}
+					throw e;
+				}
+				// commitEntered == true：提交结果不确定。
+				rollbackAllQuietly(dts);
+				if (databases.size() == 1 && fenceDatabases.size() == 1) {
+					if (uncertainCommitRetries < MAX_FENCE_COMMIT_RETRIES) {
+						uncertainCommitRetries++;
+						ga.assertAllLeasesValidOrHalt();
+						// 持原 rrs.lock/lockey 与同一 slotId 推进 seq+1 原位重试，压制迟到旧包并自愈瞬态断链。
+						for (int i = 0; i < shardCount; i++)
+							seqs[i] = tokens[i].nextSeq();
+						logger.warn("single-DB uncertain commit on fence slot, retrying in-place with seq+1 ({}/{})",
+								uncertainCommitRetries, MAX_FENCE_COMMIT_RETRIES, e);
+						sleepBeforeRetry(uncertainCommitRetries);
+						continue;
+					}
+					ga.markAllTaintedAndHalt("single-DB uncertain commit exhausted fence retries: " + e);
+					throw e;
+				}
+				// 跨多库已进入提交阶段：绝不重放已提交库，立即熔断。
+				ga.markAllTaintedAndHalt("multi-DB commit failed after commitEntered: " + e);
+				throw e;
+			} finally {
+				for (var t : dts.values()) {
+					try {
+						t.close();
+					} catch (Throwable e) {
+						logger.error("Flush close Exception transaction={}", t, e);
+					}
+				}
+			}
+		}
+	}
 
 	/** 任一事务回滚失败则返回 false，状态未知时禁止重放。 */
 	private static boolean rollbackAllQuietly(IdentityHashMap<Database, Database.Transaction> dts) {

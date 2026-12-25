@@ -1,10 +1,9 @@
 package Zeze.Services.GlobalCacheManager;
 
 import Zeze.Net.Rpc;
-import Zeze.Transaction.EmptyBean;
 
-/** ReLogin协议：断线重连后重新绑定会话（须在Login成功之后）。 */
-public class ReLogin extends Rpc<BLoginParam, EmptyBean> {
+/** ReLogin 协议：短断线重连或热备 GCM 切主后重新绑定会话并触发可选 Modify-Only RECLAIM。 */
+public class ReLogin extends Rpc<BLoginParam, BReLoginResult> {
 	public static final int ProtocolId_ = Zeze.Transaction.Bean.hash32(ReLogin.class.getName()); // 1197409195
 	public static final long TypeId_ = ProtocolId_ & 0xffff_ffffL; // 1197409195
 
@@ -24,6 +23,6 @@ public class ReLogin extends Rpc<BLoginParam, EmptyBean> {
 
 	public ReLogin() {
 		Argument = new BLoginParam();
-		Result = EmptyBean.instance;
+		Result = new BReLoginResult();
 	}
 }

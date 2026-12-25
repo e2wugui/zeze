@@ -303,7 +303,8 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 		if (record.isFreshAcquire())
 			return false;
 
-		if (record.getState() != StateInvalid) {
+		int prevState = record.getState();
+		if (prevState != StateInvalid) {
 			record.setState(StateInvalid); // 先改本地状态，避免 VerifyGlobalRecordState 误报
 			try {
 				// sync/raft 版 GlobalServer 需同步等待以保证 lockey 顺序，此处记录同步 acquire 耗时。
@@ -311,6 +312,11 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 				record.acquire(StateInvalid, false, false);
 				if (evictBegin != 0)
 					evictAcquireObserver.observe(System.nanoTime() - evictBegin);
+				if (prevState == Zeze.Services.GlobalCacheManagerConst.StateModify) {
+					var ga = table.getZeze().getGlobalAgent();
+					if (ga != null)
+						ga.onModifyReleased(table.encodeGlobalKey(p.getKey()));
+				}
 			} catch (Throwable e) { // logger.error
 				logger.debug("Acquire({}:{}) exception:", record.getTable().getName(), record.getObjectKey(), e);
 				// 服务端可能已置 StateInvalid，本地保持 Invalid 保证安全。

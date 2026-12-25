@@ -223,6 +223,53 @@ public abstract class DatabaseJdbc extends Database {
 		}
 	}
 
+	private static final String SQL_CHECK_AND_ADVANCE_FENCE =
+			"UPDATE " + LeaseFence.TABLE_NAME
+					+ " SET seq=? WHERE deployment_id=? AND permission_epoch=? AND slot_id=? AND state="
+					+ LeaseFence.STATE_ACTIVE + " AND seq<?";
+	private static final String SQL_GC_REVOKED_FENCES =
+			"DELETE FROM " + LeaseFence.TABLE_NAME
+					+ " WHERE deployment_id=? AND permission_epoch<? AND state=" + LeaseFence.STATE_REVOKED;
+
+	@Override
+	public boolean supportsLeaseFence() {
+		return true;
+	}
+
+	@Override
+	public void checkAndAdvanceFence(Transaction tx, String deploymentId, long permissionEpoch, int slotId, long nextSeq) {
+		var conn = ((JdbcTrans)tx).conn;
+		try (var ps = conn.prepareStatement(SQL_CHECK_AND_ADVANCE_FENCE)) {
+			ps.setLong(1, nextSeq);
+			ps.setString(2, deploymentId);
+			ps.setLong(3, permissionEpoch);
+			ps.setInt(4, slotId);
+			ps.setLong(5, nextSeq);
+			int updated = ps.executeUpdate();
+			if (updated != 1) {
+				throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, nextSeq,
+						"jdbc lease fence rejected (updated=" + updated + "): deployment=" + deploymentId
+								+ ", epoch=" + permissionEpoch + ", slot=" + slotId + ", seq=" + nextSeq);
+			}
+		} catch (SQLException e) {
+			throw Task.forceThrow(e);
+		}
+	}
+
+	@Override
+	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
+		try (var conn = dataSource.getConnection()) {
+			conn.setAutoCommit(true);
+			try (var ps = conn.prepareStatement(SQL_GC_REVOKED_FENCES)) {
+				ps.setString(1, deploymentId);
+				ps.setLong(2, minActiveEpoch);
+				ps.executeUpdate();
+			}
+		} catch (SQLException e) {
+			logger.warn("gcRevokedFences failed: deployment={}, minActiveEpoch={}", deploymentId, minActiveEpoch, e);
+		}
+	}
+
 	public static class JdbcTrans implements Transaction {
 		final Connection conn;
 

@@ -143,6 +143,11 @@ public class DatabaseRocksDb extends Database {
 		return new RocksDbTrans();
 	}
 
+	@Override
+	public boolean isLocalSingleProcess() {
+		return true;
+	}
+
 	public static @Nullable Runnable verifyAction;
 
 	// 多表原子查询。

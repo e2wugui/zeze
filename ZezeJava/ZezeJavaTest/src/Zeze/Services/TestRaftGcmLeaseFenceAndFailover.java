@@ -1,0 +1,307 @@
+package Zeze.Services;
+
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import Zeze.Application;
+import Zeze.Config;
+import Zeze.Net.Selectors;
+import Zeze.Raft.RaftConfig;
+import Zeze.Transaction.CheckpointMode;
+import Zeze.Transaction.Procedure;
+import Zeze.Util.BootClock;
+import Zeze.Util.LongConcurrentHashMap;
+import Zeze.Util.Task;
+import demo.Module1.BValue;
+import demo.Module1.tflush;
+import harness.Fast;
+import harness.FastServerIds;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Raft GCM（GlobalCacheManagerWithRaft + GlobalCacheManagerWithRaftAgent）范式 D（gcm-direct）端到端测试：
+ * <ol>
+ *     <li>3 节点 Raft GCM 与双 GS 共享业务库，正常写入、跨服 Modify/Share 交接与 _ZezeLeaseFence_ 刷盘；</li>
+ *     <li>模拟 Raft Leader 崩溃切主：新 Leader 从 Rocks SessionLease 表无损恢复活跃租约，健康 GS 自动 ReLogin 不 halt 且保留 Modify 锁；</li>
+ *     <li>模拟 GS 挂起超时：新 Leader 守护先执行 D-Direct 写库 _ZezeLeaseFence_ = REVOKED 墓碑再放权，僵尸 Checkpoint 必被阻断并 halt，不覆盖新主数据；</li>
+ *     <li>Raft Agent 读租约过期后立即在缓存读、selectCopy、selectDirty、walkMemory 全部熔断。</li>
+ * </ol>
+ */
+@Fast
+@Timeout(180)
+public class TestRaftGcmLeaseFenceAndFailover {
+	private static final AtomicInteger nextId = new AtomicInteger(FastServerIds.TEST_RAFT_GCM_LEASE_FENCE_AND_FAILOVER);
+
+	private static Object readField(Object obj, String name) throws Exception {
+		Field f = obj.getClass().getDeclaredField(name);
+		f.setAccessible(true);
+		return Objects.requireNonNull(f.get(obj));
+	}
+
+	private static void writeField(Object obj, String name, Object value) throws Exception {
+		Field f = obj.getClass().getDeclaredField(name);
+		f.setAccessible(true);
+		f.set(obj, value);
+	}
+
+	private static String buildRaftXml(String raftName, int[] ports) {
+		var sb = new StringBuilder();
+		sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+		sb.append("<raft Name=\"").append(raftName).append("\">\n");
+		for (int port : ports) {
+			sb.append("  <node Host=\"127.0.0.1\" Port=\"").append(port).append("\"/>\n");
+		}
+		sb.append("</raft>\n");
+		return sb.toString();
+	}
+
+	private static Config gcmConfigWithMemoryDb(String dbUrl) {
+		var cfg = new Config();
+		var db = new Config.DatabaseConf();
+		db.setDatabaseType(Config.DbType.Memory);
+		db.setDatabaseUrl(dbUrl);
+		cfg.getDatabaseConfMap().put("", db);
+		return cfg;
+	}
+
+	private static GlobalCacheManagerWithRaft waitLeader(ArrayList<GlobalCacheManagerWithRaft> nodes,
+														 boolean[] closed) throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		while (System.nanoTime() < deadline) {
+			for (int i = 0; i < nodes.size(); i++) {
+				if (closed[i])
+					continue;
+				var raft = nodes.get(i).getRocks().getRaft();
+				if (raft != null && raft.isLeader()) {
+					var leadership = (GlobalCacheManagerWithRaft.Leadership)readFieldOrNull(nodes.get(i), "leadership");
+					if (leadership != null && leadership.term() == raft.getLogSequence().getTerm())
+						return nodes.get(i);
+				}
+			}
+			Thread.sleep(50);
+		}
+		throw new AssertionError("Raft GCM cluster did not elect a ready leader in time");
+	}
+
+	private static Object readFieldOrNull(Object obj, String name) throws Exception {
+		Field f = obj.getClass().getDeclaredField(name);
+		f.setAccessible(true);
+		return f.get(obj);
+	}
+
+	private static final class RaftGsNode implements AutoCloseable {
+		final Application app;
+		final tflush table = new tflush();
+		final AtomicInteger haltCode = new AtomicInteger();
+
+		RaftGsNode(int serverId, Path raftXml, String dbUrl) throws Exception {
+			var conf = new Config();
+			conf.setServerId(serverId);
+			conf.setServiceManager("disable");
+			conf.setDefaultTableConf(new Config.TableConf());
+			conf.setCheckpointMode(CheckpointMode.Table);
+			conf.setCheckpointPeriod(3_600_000);
+			conf.setGlobalCacheManagerHostNameOrAddress(raftXml.toAbsolutePath().toString());
+			var db = new Config.DatabaseConf();
+			db.setDatabaseType(Config.DbType.Memory);
+			db.setDatabaseUrl(dbUrl);
+			conf.getDatabaseConfMap().put("", db);
+			app = new Application("RaftGcmLeaseGs" + serverId, conf);
+			app.setHaltHandlerForTest(haltCode::set);
+			app.setSchemas(new demo.Schemas());
+			app.addTable("", table);
+			app.start();
+		}
+
+		GlobalCacheManagerWithRaftAgent raftGcmAgent() {
+			return (GlobalCacheManagerWithRaftAgent)Objects.requireNonNull(app.getGlobalAgent());
+		}
+
+		GlobalCacheManagerWithRaftAgent.RaftAgent agent() {
+			return raftGcmAgent().getAgents()[0];
+		}
+
+		void write(long key, int val) {
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				table.getOrAdd(key).setInt_1(val);
+				return Procedure.Success;
+			}, "RaftWrite." + key).call());
+		}
+
+		int read(long key) {
+			var out = new AtomicInteger(-1);
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				var v = table.get(key);
+				out.set(v != null ? v.getInt_1() : -1);
+				return Procedure.Success;
+			}, "RaftRead." + key).call());
+			return out.get();
+		}
+
+		int stored(long key) {
+			BValue v = table.selectFromDatabase(key);
+			return v != null ? v.getInt_1() : -1;
+		}
+
+		@Override
+		public void close() throws Exception {
+			app.stop();
+		}
+	}
+
+	@Test
+	public void testRaftGcmFailoverZombieFenceAndReadLeaseExpiry(@TempDir Path root) throws Exception {
+		Task.tryInitThreadPool();
+		int cpuCount = Runtime.getRuntime().availableProcessors();
+		if (Selectors.getInstance().getCount() < cpuCount)
+			Selectors.getInstance().add(cpuCount - Selectors.getInstance().getCount());
+
+		int baseId = nextId.getAndAdd(2);
+		String dbUrl = "raft_gcm_lease_fence_" + baseId;
+		String depId = "dep-raft-" + baseId;
+		int[] ports = RaftTestPorts.GCM_LEASE_FENCE.freePorts();
+		String raftXmlStr = buildRaftXml("raft_gcm_lease_" + baseId, ports);
+		Path raftXmlFile = root.resolve("global.raft.xml");
+		Files.writeString(raftXmlFile, raftXmlStr);
+
+		var nodes = new ArrayList<GlobalCacheManagerWithRaft>(3);
+		var closed = new boolean[3];
+		try {
+			for (int i = 0; i < 3; i++) {
+				var raftConf = RaftConfig.loadFromString(raftXmlStr);
+				String nodeName = null;
+				for (var n : raftConf.getNodes().values()) {
+					if (n.getPort() == ports[i])
+						nodeName = n.getName();
+				}
+				Objects.requireNonNull(nodeName);
+				raftConf.setDbHome(root.resolve("raft-node-" + i).toString());
+				nodes.add(new GlobalCacheManagerWithRaft(
+						nodeName, raftConf, gcmConfigWithMemoryDb(dbUrl),
+						null, null, depId, 0, 1, 30_000, 35_000, 64));
+			}
+
+			var leader1 = waitLeader(nodes, closed);
+			int leader1Idx = nodes.indexOf(leader1);
+
+			try (var a = new RaftGsNode(baseId, raftXmlFile, dbUrl);
+				 var b = new RaftGsNode(baseId + 1, raftXmlFile, dbUrl)) {
+				// 1. 验证范式 D 租约已生效且分配了全局单调 epoch
+				Assertions.assertTrue(a.agent().isLeaseEnabled());
+				Assertions.assertTrue(b.agent().isLeaseEnabled());
+				long epochA = a.agent().getPermissionEpoch();
+				long epochB = b.agent().getPermissionEpoch();
+				Assertions.assertTrue(epochA > 0 && epochB > 0 && epochA != epochB);
+
+				// 正常写入 + 跨服交接（触发带 _ZezeLeaseFence_ 槽位栅栏的刷盘）
+				a.write(1L, 100);
+				Assertions.assertEquals(100, b.read(1L));
+				Assertions.assertEquals(100, b.stored(1L));
+
+				// A 再次写入 150（未刷盘，持有 Modify）
+				a.write(1L, 150);
+
+				// 2. 模拟 Raft Leader 崩溃切主：关闭当前 Leader，剩余 2 节点选出新 Leader
+				long loginsBeforeA = a.agent().getLoginTimes().get();
+				long loginsBeforeB = b.agent().getLoginTimes().get();
+				leader1.close();
+				closed[leader1Idx] = true;
+
+				var leader2 = waitLeader(nodes, closed);
+				Assertions.assertNotSame(leader1, leader2);
+
+				// 等待 A 与 B 自动 ReLogin 到新 Leader（保留相同 permissionEpoch，绝不 halt）
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+				while ((a.agent().getLoginTimes().get() <= loginsBeforeA
+						|| b.agent().getLoginTimes().get() <= loginsBeforeB)
+						&& System.nanoTime() < deadline) {
+					Thread.sleep(50);
+				}
+				Assertions.assertFalse(a.app.isHalted(), "Healthy GS A must survive Raft leader failover");
+				Assertions.assertFalse(b.app.isHalted(), "Healthy GS B must survive Raft leader failover");
+				Assertions.assertEquals(epochA, a.agent().getPermissionEpoch(), "Raft failover must preserve epochA");
+				Assertions.assertEquals(epochB, b.agent().getPermissionEpoch(), "Raft failover must preserve epochB");
+
+				// 切主后新 Leader 完整保留了 A 的 Modify 锁：B 读 key=1 会触发对 A 的 Reduce，刷出 150
+				Assertions.assertEquals(150, b.read(1L));
+				Assertions.assertEquals(150, b.stored(1L));
+
+				// 3. 模拟 A 挂起超时 -> 新 Leader D-Direct 吊销 A -> B 接管写 300 -> A 僵尸 Checkpoint 必被拦死
+				a.write(1L, 200); // A 内存脏未刷盘
+				Objects.requireNonNull(a.app.getAchillesHeelDaemon()).stopAndJoin();
+
+				var sessions2 = (LongConcurrentHashMap<?>)readField(leader2, "sessions");
+				var holderA = Objects.requireNonNull(sessions2.get(baseId));
+				writeField(holderA, "activeBootNanos", BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(120));
+				long curTerm = Objects.requireNonNull(leader2.getRocks().getRaft()).getLogSequence().getTerm();
+				writeField(leader2, "leadership", new GlobalCacheManagerWithRaft.Leadership(
+						curTerm, BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(120)));
+
+				var daemonMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod("achillesHeelDaemon");
+				daemonMethod.setAccessible(true);
+				daemonMethod.invoke(leader2);
+
+				// 校验新 Leader 已将 epochA D-Direct 吊销并从 sessions 摘除
+				Assertions.assertTrue(leader2.getLeaseCoordinator().isEpochRevoked(epochA),
+						"Raft leader must D-Direct revoke expired epochA");
+				Assertions.assertNull(sessions2.get(baseId));
+
+				// B 安全接管写 300 并刷盘
+				b.write(1L, 300);
+				b.app.checkpointRun();
+				Assertions.assertEquals(300, b.stored(1L));
+
+				// A 苏醒后尝试僵尸 Checkpoint：必撞 _ZezeLeaseFence_ 墓碑触发 halt，且 B 的 300 完好无损
+				Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.app.checkpointRun());
+				Assertions.assertTrue(a.app.isHalted(), "Zombie GS A must halt when DB fence rejects flush");
+				Assertions.assertEquals(300, b.stored(1L), "B's value 300 must not be overwritten by zombie A");
+
+				// 4. 验证 Raft Agent 本地 30s 读租约过期熔断所有读旁路
+				Objects.requireNonNull(b.app.getAchillesHeelDaemon()).stopAndJoin();
+				var gaB = b.raftGcmAgent();
+				var agentB = b.agent();
+				long expired = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1);
+				writeField(agentB, "leaseDeadlineBootNanos", expired);
+				writeField(gaB, "minLeaseDeadlineBootNanos", expired);
+
+				Assertions.assertThrows(Application.LeaseHaltedError.class, () -> b.read(1L));
+				Assertions.assertTrue(b.app.isHalted());
+
+				resetHaltAndExpire(b, gaB, agentB, expired);
+				Assertions.assertThrows(Application.LeaseHaltedError.class, () -> b.table.selectCopy(1L));
+
+				resetHaltAndExpire(b, gaB, agentB, expired);
+				Assertions.assertThrows(Application.LeaseHaltedError.class, () -> b.table.selectDirty(1L));
+
+				resetHaltAndExpire(b, gaB, agentB, expired);
+				Assertions.assertThrows(Application.LeaseHaltedError.class, () -> b.table.walkMemory((k, v) -> true));
+			}
+		} finally {
+			for (int i = 0; i < nodes.size(); i++) {
+				if (!closed[i]) {
+					try {
+						nodes.get(i).close();
+					} catch (Throwable ignored) {
+					}
+				}
+			}
+		}
+	}
+
+	private static void resetHaltAndExpire(RaftGsNode node, GlobalCacheManagerWithRaftAgent ga,
+										   GlobalCacheManagerWithRaftAgent.RaftAgent agent, long deadline) throws Exception {
+		node.app.setHaltHandlerForTest(node.haltCode::set);
+		writeField(node.app, "fatalStopping", false);
+		writeField(ga, "anyTainted", false);
+		writeField(agent, "leaseState", Zeze.Transaction.GlobalAgent.LeaseState.ACTIVE);
+		writeField(agent, "leaseDeadlineBootNanos", deadline);
+		writeField(ga, "minLeaseDeadlineBootNanos", deadline);
+	}
+}

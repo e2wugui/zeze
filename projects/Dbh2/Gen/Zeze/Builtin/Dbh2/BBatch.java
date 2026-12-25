@@ -20,6 +20,9 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     private String _QueryIp;
     private int _QueryPort;
     private long _Tid;
+    private final Zeze.Transaction.Collections.PMap1<Zeze.Net.Binary, Integer> _FenceGuards;
+    private static final Zeze.Transaction.Collections.Map1Meta<Zeze.Net.Binary, Integer> meta2_FenceGuards
+            = Zeze.Transaction.Collections.Map1Meta.get(Zeze.Net.Binary.class, Integer.class);
 
     private transient @Nullable Object __zeze_map_key__;
 
@@ -128,6 +131,15 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_Tid, _v_));
     }
 
+    public Zeze.Transaction.Collections.PMap1<Zeze.Net.Binary, Integer> getFenceGuards() {
+        return _FenceGuards;
+    }
+
+    @Override
+    public Zeze.Transaction.Collections.PMap1ReadOnly<Zeze.Net.Binary, Integer> getFenceGuardsReadOnly() {
+        return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_FenceGuards);
+    }
+
     @SuppressWarnings("deprecation")
     public BBatch() {
         _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
@@ -135,6 +147,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _Deletes = new Zeze.Transaction.Collections.PSet1<>(meta1_Deletes);
         _Deletes.variableId(2);
         _QueryIp = "";
+        _FenceGuards = new Zeze.Transaction.Collections.PMap1<>(meta2_FenceGuards);
+        _FenceGuards.variableId(6);
     }
 
     @SuppressWarnings("deprecation")
@@ -148,6 +162,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _QueryIp = _QueryIp_;
         _QueryPort = _QueryPort_;
         _Tid = _Tid_;
+        _FenceGuards = new Zeze.Transaction.Collections.PMap1<>(meta2_FenceGuards);
+        _FenceGuards.variableId(6);
     }
 
     @Override
@@ -157,6 +173,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         setQueryIp("");
         setQueryPort(0);
         setTid(0);
+        _FenceGuards.clear();
         _unknown_ = null;
     }
 
@@ -178,6 +195,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         setQueryIp(_o_._QueryIp);
         setQueryPort(_o_._QueryPort);
         setTid(_o_._Tid);
+        _FenceGuards.assignData(_o_._FenceGuards);
         _unknown_ = null;
     }
 
@@ -189,6 +207,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         setQueryIp(_o_.getQueryIp());
         setQueryPort(_o_.getQueryPort());
         setTid(_o_.getTid());
+        _FenceGuards.assign(_o_._FenceGuards);
         _unknown_ = _o_._unknown_;
     }
 
@@ -257,7 +276,22 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _s_.append("},\n");
         _s_.append(_i1_).append("QueryIp=").append(getQueryIp()).append(",\n");
         _s_.append(_i1_).append("QueryPort=").append(getQueryPort()).append(",\n");
-        _s_.append(_i1_).append("Tid=").append(getTid()).append('\n');
+        _s_.append(_i1_).append("Tid=").append(getTid()).append(",\n");
+        _s_.append(_i1_).append("FenceGuards={");
+        if (!_FenceGuards.isEmpty()) {
+            _s_.append('\n');
+            int _n_ = 0;
+            for (var _e_ : _FenceGuards.entrySet()) {
+                if (++_n_ > 1000) {
+                    _s_.append(_i2_).append("...[").append(_FenceGuards.size()).append("]\n");
+                    break;
+                }
+                _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
+                _s_.append(_i2_).append("Value=").append(_e_.getValue()).append(",\n");
+            }
+            _s_.append(_i1_);
+        }
+        _s_.append("}\n");
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -333,6 +367,18 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
                 _o_.WriteLong(_x_);
             }
         }
+        {
+            var _x_ = _FenceGuards.getMap();
+            int _n_ = _x_.size();
+            if (_n_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.MAP);
+                _o_.WriteMapType(_n_, ByteBuffer.BYTES, ByteBuffer.INTEGER);
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteBinary(_k_);
+                    _o_.WriteLong(_v_);
+                });
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -383,6 +429,21 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setTid(0);
+        if (_i_ == 6) {
+            var _x_ = _FenceGuards;
+            _x_.clear();
+            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+                int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+                for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
+                    var _k_ = _o_.ReadBinary(_s_);
+                    var _v_ = _o_.ReadInt(_t_);
+                    _x_.put(_k_, _v_);
+                }
+            } else
+                _o_.SkipUnknownFieldOrThrow(_t_, "Map");
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _FenceGuards.clear();
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -405,6 +466,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
             return false;
         if (getTid() != _b_.getTid())
             return false;
+        if (!_FenceGuards.equals(_b_._FenceGuards))
+            return false;
         return true;
     }
 
@@ -412,12 +475,14 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     protected void initChildrenRootInfo(Zeze.Transaction.Record.RootInfo _r_) {
         _Puts.initRootInfo(_r_, this);
         _Deletes.initRootInfo(_r_, this);
+        _FenceGuards.initRootInfo(_r_, this);
     }
 
     @Override
     protected void initChildrenRootInfoWithRedo(Zeze.Transaction.Record.RootInfo _r_) {
         _Puts.initRootInfoWithRedo(_r_, this);
         _Deletes.initRootInfoWithRedo(_r_, this);
+        _FenceGuards.initRootInfoWithRedo(_r_, this);
     }
 
     @Override
@@ -426,6 +491,10 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
             return true;
         if (getTid() < 0)
             return true;
+        for (var _v_ : _FenceGuards.values()) {
+            if (_v_ < 0)
+                return true;
+        }
         return false;
     }
 
@@ -437,6 +506,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         case 3: _QueryIp = _o_.ReadString(_t_); return true;
         case 4: _QueryPort = _o_.ReadInt(_t_); return true;
         case 5: _Tid = _o_.ReadLong(_t_); return true;
+        case 6: _FenceGuards.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -451,6 +521,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
             setQueryIp("");
         setQueryPort(_r_.getInt(_pn_ + "QueryPort"));
         setTid(_r_.getLong(_pn_ + "Tid"));
+        Zeze.Serialize.Helper.decodeJsonMap(this, "FenceGuards", _FenceGuards, _r_.getString(_pn_ + "FenceGuards"));
     }
 
     @Override
@@ -461,6 +532,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _s_.appendString(_pn_ + "QueryIp", getQueryIp());
         _s_.appendInt(_pn_ + "QueryPort", getQueryPort());
         _s_.appendLong(_pn_ + "Tid", getTid());
+        _s_.appendString(_pn_ + "FenceGuards", Zeze.Serialize.Helper.encodeJson(_FenceGuards));
     }
 
     @Override
@@ -471,6 +543,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _v_.add(new Zeze.Transaction.VariableMeta(3, "QueryIp", "string", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(4, "QueryPort", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(5, "Tid", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "FenceGuards", "map", "binary", "int"));
         return _v_;
     }
 
@@ -483,6 +556,7 @@ public static final class Data extends Zeze.Transaction.Data {
     private String _QueryIp;
     private int _QueryPort;
     private long _Tid;
+    private java.util.HashMap<Zeze.Net.Binary, Integer> _FenceGuards;
 
     public java.util.HashMap<Zeze.Net.Binary, Zeze.Net.Binary> getPuts() {
         return _Puts;
@@ -530,15 +604,26 @@ public static final class Data extends Zeze.Transaction.Data {
         _Tid = _v_;
     }
 
+    public java.util.HashMap<Zeze.Net.Binary, Integer> getFenceGuards() {
+        return _FenceGuards;
+    }
+
+    public void setFenceGuards(java.util.HashMap<Zeze.Net.Binary, Integer> _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        _FenceGuards = _v_;
+    }
+
     @SuppressWarnings("deprecation")
     public Data() {
         _Puts = new java.util.HashMap<>();
         _Deletes = new java.util.HashSet<>();
         _QueryIp = "";
+        _FenceGuards = new java.util.HashMap<>();
     }
 
     @SuppressWarnings("deprecation")
-    public Data(java.util.@Nullable HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts_, java.util.@Nullable HashSet<Zeze.Net.Binary> _Deletes_, @Nullable String _QueryIp_, int _QueryPort_, long _Tid_) {
+    public Data(java.util.@Nullable HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts_, java.util.@Nullable HashSet<Zeze.Net.Binary> _Deletes_, @Nullable String _QueryIp_, int _QueryPort_, long _Tid_, java.util.@Nullable HashMap<Zeze.Net.Binary, Integer> _FenceGuards_) {
         if (_Puts_ == null)
             _Puts_ = new java.util.HashMap<>();
         _Puts = _Puts_;
@@ -550,6 +635,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _QueryIp = _QueryIp_;
         _QueryPort = _QueryPort_;
         _Tid = _Tid_;
+        if (_FenceGuards_ == null)
+            _FenceGuards_ = new java.util.HashMap<>();
+        _FenceGuards = _FenceGuards_;
     }
 
     @Override
@@ -559,6 +647,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _QueryIp = "";
         _QueryPort = 0;
         _Tid = 0;
+        _FenceGuards.clear();
     }
 
     @Override
@@ -581,6 +670,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _QueryIp = _o_.getQueryIp();
         _QueryPort = _o_.getQueryPort();
         _Tid = _o_.getTid();
+        _FenceGuards.clear();
+        _o_._FenceGuards.forEach(_FenceGuards::put);
     }
 
     public void assign(BBatch.Data _o_) {
@@ -593,6 +684,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _QueryIp = _o_._QueryIp;
         _QueryPort = _o_._QueryPort;
         _Tid = _o_._Tid;
+        _FenceGuards.clear();
+        _FenceGuards.putAll(_o_._FenceGuards);
     }
 
     @Override
@@ -661,7 +754,22 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append("},\n");
         _s_.append(_i1_).append("QueryIp=").append(_QueryIp).append(",\n");
         _s_.append(_i1_).append("QueryPort=").append(_QueryPort).append(",\n");
-        _s_.append(_i1_).append("Tid=").append(_Tid).append('\n');
+        _s_.append(_i1_).append("Tid=").append(_Tid).append(",\n");
+        _s_.append(_i1_).append("FenceGuards={");
+        if (!_FenceGuards.isEmpty()) {
+            _s_.append('\n');
+            int _n_ = 0;
+            for (var _e_ : _FenceGuards.entrySet()) {
+                if (++_n_ > 1000) {
+                    _s_.append(_i2_).append("...[").append(_FenceGuards.size()).append("]\n");
+                    break;
+                }
+                _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
+                _s_.append(_i2_).append("Value=").append(_e_.getValue()).append(",\n");
+            }
+            _s_.append(_i1_);
+        }
+        _s_.append("}\n");
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -728,6 +836,21 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteLong(_x_);
             }
         }
+        {
+            var _x_ = _FenceGuards;
+            int _n_ = _x_.size();
+            if (_n_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.MAP);
+                _o_.WriteMapType(_n_, ByteBuffer.BYTES, ByteBuffer.INTEGER);
+                for (var _e_ : _x_.entrySet()) {
+                    _o_.WriteBinary(_e_.getKey());
+                    _o_.WriteLong(_e_.getValue());
+                    _n_--;
+                }
+                if (_n_ != 0)
+                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -776,6 +899,21 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Tid = 0;
+        if (_i_ == 6) {
+            var _x_ = _FenceGuards;
+            _x_.clear();
+            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+                int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+                for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
+                    var _k_ = _o_.ReadBinary(_s_);
+                    var _v_ = _o_.ReadInt(_t_);
+                    _x_.put(_k_, _v_);
+                }
+            } else
+                _o_.SkipUnknownFieldOrThrow(_t_, "Map");
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _FenceGuards.clear();
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -799,6 +937,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_QueryPort != _b_._QueryPort)
             return false;
         if (_Tid != _b_._Tid)
+            return false;
+        if (!_FenceGuards.equals(_b_._FenceGuards))
             return false;
         return true;
     }

@@ -70,6 +70,7 @@ public final class Record1<K extends Comparable<K>, V extends Bean> extends Reco
 	}
 
 	@Nullable V loadValue() {
+		table.assertGlobalLeaseValid();
 		@SuppressWarnings("unchecked")
 		var v = (V)getSoftValue();
 		if (v == null && !isValueMissing()) {
@@ -83,6 +84,7 @@ public final class Record1<K extends Comparable<K>, V extends Bean> extends Reco
 				v.initRootInfo(createRootInfoIfNeed(new TableKey(table.getId(), key)), null);
 			setSoftValue(v);
 		}
+		table.assertGlobalLeaseValid();
 		return v;
 	}
 

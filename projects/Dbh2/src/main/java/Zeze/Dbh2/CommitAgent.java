@@ -11,6 +11,7 @@ import Zeze.Config;
 import Zeze.IModule;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
+import Zeze.Transaction.LeaseFence;
 import Zeze.Util.OutObject;
 
 /**
@@ -73,6 +74,8 @@ public class CommitAgent extends AbstractCommitAgent {
 		var r = new Commit();
 		r.Argument = batches;
 		r.SendForWait(connect(host, port), rpcTimeout).await();
+		if (r.getResultCode() == errorCode(eFenceRejected))
+			throw new LeaseFence.FenceRejectedException(0L, -1, 0L, "dbh2 commit server rejected lease fence");
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("commit error=" + IModule.getErrorCode(r.getResultCode()));
 	}

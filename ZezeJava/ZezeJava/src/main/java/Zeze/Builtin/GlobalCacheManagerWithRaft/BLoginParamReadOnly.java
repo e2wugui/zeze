@@ -21,4 +21,7 @@ public interface BLoginParamReadOnly {
     int getServerId();
     int getGlobalCacheManagerHashIndex();
     boolean isDebugMode();
+    long getInstanceId();
+    long getExitedInstanceId();
+    long getPermissionEpoch();
 }

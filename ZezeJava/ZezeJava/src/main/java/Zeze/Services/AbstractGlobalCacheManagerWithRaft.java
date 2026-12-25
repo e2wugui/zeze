@@ -94,6 +94,7 @@ public abstract class AbstractGlobalCacheManagerWithRaft implements Zeze.IModule
     public static void RegisterRocksTables(Zeze.Raft.RocksRaft.Rocks rocks) {
         rocks.registerTableTemplate("Global", Zeze.Net.Binary.class, Zeze.Builtin.GlobalCacheManagerWithRaft.BCacheState.class);
         rocks.registerTableTemplate("Session", Zeze.Net.Binary.class, Zeze.Builtin.GlobalCacheManagerWithRaft.BAcquiredState.class);
+        rocks.registerTableTemplate("SessionLease", int.class, Zeze.Builtin.GlobalCacheManagerWithRaft.BSessionLease.class);
         Zeze.Raft.RocksRaft.Rocks.registerLog(() -> new Zeze.Raft.RocksRaft.LogSet1<>(Integer.class));
     }
 

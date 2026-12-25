@@ -8,43 +8,36 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 全局缓存管理代理接口：封装对 GlobalCacheManager 集群的 acquire/reduce 权限协调，
- * 管理多 agent 并提供停机拆除与 Releaser 等待。
+ * 管理多 agent 并提供停机拆除、Releaser 等待与范式 D 读租约/shareGen 校验。
  */
 public interface IGlobalAgent {
-	record AcquireResult(long resultCode, int resultState, @Nullable Id128 reducedTid) {
-			private static final AcquireResult [] successResults = new AcquireResult[4];
+	record AcquireResult(long resultCode, int resultState, @Nullable Id128 reducedTid, int shareGen) {
+		private static final AcquireResult[] successResults = new AcquireResult[4];
 
-			static {
-				for (int i = 0; i < successResults.length; i++)
-					successResults[i] = new AcquireResult(0, i, null);
-			}
+		static {
+			for (int i = 0; i < successResults.length; i++)
+				successResults[i] = new AcquireResult(0, i, null, 0);
+		}
 
-			public static AcquireResult getSuccessResult(int state) {
-				if (state < 0 || state >= successResults.length)
-					throw new IllegalArgumentException("state=" + state + " not in [0," + successResults.length + ")");
-				return successResults[state];
-			}
+		public AcquireResult(long resultCode, int resultState, @Nullable Id128 reducedTid) {
+			this(resultCode, resultState, reducedTid, 0);
+		}
 
-			/** 协商已完成。调用方还需核对返回的权限是否满足本次请求。 */
-			public boolean isSuccess() {
-				return resultCode == 0
-						|| (resultState == GlobalCacheManagerConst.StateModify
-						&& (resultCode == GlobalCacheManagerConst.AcquireShareAlreadyIsModify
-						|| resultCode == GlobalCacheManagerConst.AcquireModifyAlreadyIsModify));
-			}
+		public static AcquireResult getSuccessResult(int state) {
+			if (state < 0 || state >= successResults.length)
+				throw new IllegalArgumentException("state=" + state + " not in [0," + successResults.length + ")");
+			return successResults[state];
+		}
 
+		/** 协商已完成。调用方还需核对返回的权限是否满足本次请求。 */
+		public boolean isSuccess() {
+			return resultCode == 0
+					|| (resultState == GlobalCacheManagerConst.StateModify
+					&& (resultCode == GlobalCacheManagerConst.AcquireShareAlreadyIsModify
+					|| resultCode == GlobalCacheManagerConst.AcquireModifyAlreadyIsModify));
+		}
 	}
 
-	/**
-	 * 向 GCM 协商记录权限。
-	 *
-	 * <p>调用方通过 {@link AcquireResult#isSuccess()} 判断协商是否完成，并检查
-	 * resultState 是否满足请求。已持有 Modify 权限的应答保留协议原码。
-	 * {@link GlobalCacheManagerConst#AcquireShareFailed}/
-	 * {@link GlobalCacheManagerConst#AcquireModifyFailed} 为协商失败（实现方转为
-	 * throwAbort，不会以返回码形态到达调用方）；其余失败码保留原值供诊断。
-	 * reducedTid 非空表示结果与该事务号的 reduce 相关，不适用为 null。
-	 */
 	@Contract("_, _, _, false -> !null")
 	@Nullable AcquireResult acquire(Binary gkey, int state, boolean fresh, boolean noWait);
 
@@ -61,5 +54,47 @@ public interface IGlobalAgent {
 	default void awaitReleaser(long timeoutMillis) {
 		for (var i = 0; i < getAgentCount(); ++i)
 			getAgent(i).awaitReleaser(timeoutMillis);
+	}
+
+	/** 范式 D 热路径读租约门禁（~2ns，无锁）；过期或已污染时立即 halt。 */
+	default void assertAllLeasesValidOrHalt() {
+	}
+
+	/** 是否已启用范式 D 租约栅栏。 */
+	default boolean isAnyLeaseEnabled() {
+		return false;
+	}
+
+	/** 是否有任一分片租约进入 TAINTED_HALT。 */
+	default boolean isAnyLeaseTainted() {
+		return false;
+	}
+
+	/** 返回全部活跃/排空分片中最早的租约截止单调时间（纳秒）；无活跃租约返回 Long.MAX_VALUE。 */
+	default long getMinLeaseDeadlineBootNanos() {
+		return Long.MAX_VALUE;
+	}
+
+	/** 当前全局 StateShare 世代号（热备切主 RECLAIM 时递增，O(1) 使全部旧 Share 缓存失效）。 */
+	default int getShareGen() {
+		return 0;
+	}
+
+	/** 登记本进程获得的 Modify 锁键（用于热备切主 Modify-Only RECLAIM 重建）。 */
+	default void onModifyAcquired(Binary gkey) {
+	}
+
+	/** 释放本进程不再持有的 Modify 锁键（仅在 Record 离开 StateModify 且清脏后调用）。 */
+	default void onModifyReleased(Binary gkey) {
+	}
+
+	/** 停机排空阶段前将活跃租约转为 DRAINING（仍保持心跳与过期熔断）。 */
+	default void beginDraining() {
+	}
+
+	/** 将全部活跃分片租约标记为 TAINTED_HALT 并立即熔断进程。 */
+	default void markAllTaintedAndHalt(String reason) {
+		if (getAgentCount() > 0)
+			getAgent(0).markTaintedAndHalt(reason);
 	}
 }

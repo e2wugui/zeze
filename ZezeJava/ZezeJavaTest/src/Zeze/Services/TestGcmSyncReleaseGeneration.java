@@ -232,15 +232,23 @@ public class TestGcmSyncReleaseGeneration {
 		}
 		Assertions.assertFalse(futureNc.isDone());
 
-		// 4. S复活：新连接ReLogin重绑（世代+1，此后本循环的release全部过期）——不重新Acquire：
-		// ReLogin保留的所有权即被测对象（重新Acquire会先撞DeadLock检查21，不可达）
+		// 4. 范式 D：NormalClose 已将旧会话切为 CLOSING 并移出 sessions（不可复用会话对象）：
+		// (a) 试图用 ReLogin 复活关闭中的旧会话必须被拒绝；
+		// (b) 新实例发起全新 Login 获得独立的新 CacheHolder + 新 permissionEpoch，旧 NormalClose 释放循环
+		//     与新实例完全物理隔离，绝不会误杀新实例获取的所有权！
 		clientS2 = new RawClient("UnitTest.GcmSyncRelease.S2");
 		var socketS2 = clientS2.connect();
 		var relogin = new ReLogin();
 		relogin.Argument.serverId = SERVER_ID_S;
 		relogin.Argument.globalCacheManagerHashIndex = 0;
 		Assertions.assertTrue(relogin.SendForWait(socketS2, 10_000).await(10_000), "relogin await");
-		Assertions.assertEquals(0, relogin.getResultCode(), "relogin resultCode（无释放屏障）");
+		Assertions.assertNotEquals(0, relogin.getResultCode(), "NormalClose 中的旧会话不可被 ReLogin 复活");
+
+		var key3 = new Binary("UnitTest.GcmSync.K3".getBytes(StandardCharsets.UTF_8));
+		login(socketS2, SERVER_ID_S);
+		var holderS2 = sessionOf(SERVER_ID_S);
+		Assertions.assertNotSame(holderS, holderS2, "新 Login 必须分配全新不可复用 SessionLease");
+		acquireModify(socketS2, key3);
 
 		for (var reduce : java.util.List.of(reduce1, reduce2)) {
 			reduce.Result.globalKey = reduce.Argument.globalKey;
@@ -254,15 +262,16 @@ public class TestGcmSyncReleaseGeneration {
 		Assertions.assertTrue(futureNc.await(30_000), "NormalClose释放循环必须完成");
 		Assertions.assertEquals(0, normalClose.getResultCode());
 
-		// 6. 核心断言：重绑会话保留的K1/K2所有权均不得被延迟release撤销
+		// 6. 核心断言：旧会话 K1/K2 彻底释放干净，且新实例 holderS2 的 K3 所有权毫发无损
 		var acquiredField = holderS.getClass().getDeclaredField("acquired");
 		acquiredField.setAccessible(true);
 		@SuppressWarnings("unchecked")
-		var acquired = (ConcurrentHashMap<Binary, Integer>)acquiredField.get(holderS);
-		Assertions.assertEquals(GlobalCacheManagerConst.StateModify, acquired.get(KEY1), "重绑后保留的K1所有权不得被延迟release撤销");
-		Assertions.assertEquals(GlobalCacheManagerConst.StateModify, acquired.get(KEY2), "重绑后保留的K2所有权不得被延迟release撤销（循环级世代，R1-I01）");
-		Assertions.assertSame(csK1AtSetup, cacheStateOf(KEY1), "K1仍有持有者，CacheState不得被移除重建");
-		Assertions.assertSame(csK2AtSetup, cacheStateOf(KEY2), "K2仍有持有者，CacheState不得被移除重建");
+		var oldAcquired = (ConcurrentHashMap<Binary, Integer>)acquiredField.get(holderS);
+		Assertions.assertTrue(oldAcquired.isEmpty(), "旧 NormalClose 会话的 K1/K2 必须全部释放干净");
+		@SuppressWarnings("unchecked")
+		var newAcquired = (ConcurrentHashMap<Binary, Integer>)acquiredField.get(holderS2);
+		Assertions.assertEquals(GlobalCacheManagerConst.StateModify, newAcquired.get(key3),
+				"旧 NormalClose 延迟释放循环绝不得误杀新实例的所有权");
 		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY1), "K1 pending复位");
 		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY2), "K2 pending复位");
 	}

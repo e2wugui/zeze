@@ -77,6 +77,14 @@ public class TestGlobalFatalSaveWindow {
 		var delegate = target.getDatabase();
 		class WitnessDb extends Database {
 			WitnessDb() { super(null, new Config.DatabaseConf()); }
+			@Override public boolean supportsLeaseFence() { return delegate.supportsLeaseFence(); }
+			@Override public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+				delegate.activateFenceSlot(deploymentId, permissionEpoch, slotId);
+			}
+			@Override public void checkAndAdvanceFence(Database.Transaction tx, String deploymentId,
+													   long permissionEpoch, int slotId, long nextSeq) {
+				delegate.checkAndAdvanceFence(((Tx)tx).inner, deploymentId, permissionEpoch, slotId, nextSeq);
+			}
 			final class Tx implements Database.Transaction {
 				final Database.Transaction inner = delegate.beginTransaction();
 				@Override public void commit() {
@@ -163,6 +171,14 @@ public class TestGlobalFatalSaveWindow {
 		long offset = agent.getFatalSaveDeadline() - agent.getActiveTime();
 		agent.setActiveTime(System.currentTimeMillis() + window - offset);
 		if (release) {
+			// release 用例验证 GlobalAgentBase 旧/Raft Releaser 路径的固定保存窗口契约。
+			var ga = (GlobalAgent)Objects.requireNonNull(n.app.getGlobalAgent());
+			var leaseEnabledField = GlobalAgent.Agent.class.getDeclaredField("leaseEnabled");
+			leaseEnabledField.setAccessible(true);
+			leaseEnabledField.setBoolean(agent, false);
+			var anyLeaseField = GlobalAgent.class.getDeclaredField("anyLeaseEnabled");
+			anyLeaseField.setAccessible(true);
+			anyLeaseField.setBoolean(ga, false);
 			// Keep the real Releaser waiting on Lockey while the final checkpoint saves the committed value.
 			var key = n.app.getLocks().get(new TableKey(n.table.getId(), 1L));
 			key.enterWriteLock();
@@ -172,6 +188,16 @@ public class TestGlobalFatalSaveWindow {
 			long deadline = agent.getFatalSaveDeadline();
 			agent.setActiveTime(System.currentTimeMillis());
 			assertEquals(deadline, agent.getFatalSaveDeadline(), "late heartbeat must not renew stuck release");
+		} else {
+			// 范式 D：同步对齐单调租约截止时间到本次测试窗口。
+			var ga = (GlobalAgent)Objects.requireNonNull(n.app.getGlobalAgent());
+			long bootDeadline = Zeze.Util.BootClock.bootTimeNanos() + TimeUnit.MILLISECONDS.toNanos(window);
+			var deadlineField = GlobalAgent.Agent.class.getDeclaredField("leaseDeadlineBootNanos");
+			deadlineField.setAccessible(true);
+			deadlineField.setLong(agent, bootDeadline);
+			var minDeadlineField = GlobalAgent.class.getDeclaredField("minLeaseDeadlineBootNanos");
+			minDeadlineField.setAccessible(true);
+			minDeadlineField.setLong(ga, bootDeadline);
 		}
 		Files.writeString(Path.of("ready"), Long.toString(agent.getFatalSaveDeadline()));
 		System.out.println("saveStarted=" + System.currentTimeMillis());

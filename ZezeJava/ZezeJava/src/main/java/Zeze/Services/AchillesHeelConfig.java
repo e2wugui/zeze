@@ -10,6 +10,16 @@ public class AchillesHeelConfig {
 	// Zeze.Services.GlobalCacheManagerWithRaft由于使用Raft，网络由Raft管理。没有明确使用这个设置，但是默认也是1000ms。
 	// 所以如果raft.agent的网络配置的重连时间太长，那相当于只要网络断开，最后都会引起Release操作，而没有尝试重连。不会造成致命问题。
 	public static final int reconnectTimer = 1000;
+	/** 范式 D 默认本地单调读租约时长（30 秒）。 */
+	public static final int DEFAULT_LEASE_DURATION_MS = 30_000;
+	/** 范式 D 外部 Daemon 强杀兜底阈值（33 秒）。 */
+	public static final int DEFAULT_LEASE_KILL_MS = 33_000;
+	/** 范式 D GCM 最早超时回收阈值（35 秒，严格大于 30s 读租约 + 33s 强杀余量）。 */
+	public static final int DEFAULT_GCM_LEASE_RECLAIM_MS = 35_000;
+	/** 范式 D 失联软保护阈值（10 秒，提前触发 Checkpoint 压低 RPO）。 */
+	public static final int DEFAULT_SOFT_PROTECT_IDLE_MS = 10_000;
+	/** 范式 D 短心跳周期（3 秒）。 */
+	public static final int DEFAULT_LEASE_KEEP_ALIVE_IDLE_MS = 3_000;
 
 	// 心跳保活
 	public final int serverKeepAliveIdleTimeout;

@@ -37,6 +37,7 @@ public class Connector extends ReentrantLock {
 	// 仅锁内读写：start()/stop()/关闭自动重连时递增，使已派发未执行的旧重连任务失效。
 	private long epoch;
 	private int maxReconnectDelay = 8000; // 毫秒
+	private int initialReconnectDelay = 1000; // 毫秒
 	private int reConnectDelay;
 	private long brokenTime = System.currentTimeMillis();
 
@@ -106,6 +107,14 @@ public class Connector extends ReentrantLock {
 
 	public final void setMaxReconnectDelay(int value) {
 		maxReconnectDelay = Math.max(value, 1000);
+	}
+
+	public final int getInitialReconnectDelay() {
+		return initialReconnectDelay;
+	}
+
+	public final void setInitialReconnectDelay(int value) {
+		initialReconnectDelay = Math.max(value, 50);
 	}
 
 	public final String getHostNameOrAddress() {
@@ -230,7 +239,7 @@ public class Connector extends ReentrantLock {
 		try {
 			if (!isAutoReconnect || socket != null || reconnectTask != null)
 				return;
-			reConnectDelay = reConnectDelay > 0 ? Math.min(reConnectDelay * 2, maxReconnectDelay) : 1000;
+			reConnectDelay = reConnectDelay > 0 ? Math.min(reConnectDelay * 2, maxReconnectDelay) : initialReconnectDelay;
 			final long gen = epoch;
 			reconnectTask = TaskSpec.ofAction(() -> startIfFresh(gen)).scheduleNow(reConnectDelay);
 		} finally {

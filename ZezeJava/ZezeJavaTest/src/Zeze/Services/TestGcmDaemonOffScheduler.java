@@ -81,7 +81,7 @@ public class TestGcmDaemonOffScheduler {
 		var timer = daemonTimer();
 		var period = DaemonTimer.class.getDeclaredField("periodMs");
 		period.setAccessible(true);
-		Assertions.assertEquals(5000L, period.getLong(timer));
+		Assertions.assertEquals(500L, period.getLong(timer));
 		timer.setPeriodMs(250);
 		gcm.start(null, PORT, null);
 	}
@@ -94,7 +94,7 @@ public class TestGcmDaemonOffScheduler {
 			try {
 				gcm.stop();
 			} finally {
-				daemonTimer().setPeriodMs(5000);
+				daemonTimer().setPeriodMs(500);
 			}
 		}
 	}
@@ -110,10 +110,10 @@ public class TestGcmDaemonOffScheduler {
 	}
 
 	private static void staleSession(ReentrantLock holder) throws Exception {
-		var setActiveTime = holder.getClass().getDeclaredMethod("setActiveTime", long.class);
-		setActiveTime.setAccessible(true);
-		// 远早于globalDaemonTimeout（默认约75s），守护tick必然判定超时
-		setActiveTime.invoke(holder, System.currentTimeMillis() - 10_000_000L);
+		var f = holder.getClass().getDeclaredField("activeBootNanos");
+		f.setAccessible(true);
+		// 远早于范式 D 服务端回收超时（默认 35s），守护 tick 必然判定超时
+		f.setLong(holder, Zeze.Util.BootClock.bootTimeNanos() - java.util.concurrent.TimeUnit.SECONDS.toNanos(10_000));
 	}
 
 	private static DaemonTimer daemonTimer() throws Exception {
@@ -174,20 +174,32 @@ public class TestGcmDaemonOffScheduler {
 		Assertions.assertTrue(waitUntil(() -> !scanRunning(), 10_000), "扫描必须结束");
 		Assertions.assertTrue(waitUntil(() -> holderSessionId(holder) == 0L, 10_000), "kick必须清零sessionId");
 
-		// 3. 第二轮仍由真实tick驱动（组件化后tick入口不可外部直调，非阻塞钉板在组件级
-		//    TestDaemonTimer覆盖：守护体线程名命中调度池即红、stop等待在飞一轮）
-		holder.lock();
+		// 3. 范式 D 不可复用会话在被踢后已冻结移出 sessions；重新登录新会话验证第二轮真实 tick 仍正常驱动
+		var clientA2 = new RawClient("UnitTest.GcmOffScheduler.A2");
 		try {
-			staleSession(holder);
-			Assertions.assertTrue(waitUntil(holder::hasQueuedThreads, 12_000),
-					"新一轮tick必须在12s内驱动扫描");
-			Assertions.assertTrue(scanRunning(), "扫描在飞标志必须置位");
-		} finally {
-			holder.unlock();
-		}
+			var socketA2 = clientA2.connect();
+			var login2 = new Login();
+			login2.Argument.serverId = SERVER_ID_A;
+			login2.Argument.globalCacheManagerHashIndex = 0;
+			Assertions.assertTrue(login2.SendForWait(socketA2, 10_000).await(10_000), "login2 await");
+			Assertions.assertEquals(0, login2.getResultCode(), "login2 resultCode");
+			var holder2 = sessionHolder(SERVER_ID_A);
+			Assertions.assertNotSame(holder, holder2, "范式 D 新登录必须创建全新不可复用会话对象");
+			holder2.lock();
+			try {
+				staleSession(holder2);
+				Assertions.assertTrue(waitUntil(holder2::hasQueuedThreads, 12_000),
+						"新一轮tick必须在12s内驱动扫描");
+				Assertions.assertTrue(scanRunning(), "扫描在飞标志必须置位");
+			} finally {
+				holder2.unlock();
+			}
 
-		// 4. 放行后扫描完成kick，会话状态被清理
-		Assertions.assertTrue(waitUntil(() -> !scanRunning(), 10_000), "扫描必须结束");
-		Assertions.assertEquals(0L, holderSessionId(holder), "kick必须清零sessionId");
+			// 4. 放行后扫描完成kick，会话状态被清理
+			Assertions.assertTrue(waitUntil(() -> !scanRunning(), 10_000), "扫描必须结束");
+			Assertions.assertEquals(0L, holderSessionId(holder2), "kick必须清零sessionId");
+		} finally {
+			clientA2.stop();
+		}
 	}
 }

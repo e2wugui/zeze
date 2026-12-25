@@ -4,22 +4,32 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 
-/** Login/ReLogin参数bean：serverId、GCM分片序号与调试模式。 */
+/** Login/ReLogin 参数 bean：serverId、分片序号、调试标记及范式 D 实例与代次身份。 */
 public class BLoginParam implements Serializable {
 	public int serverId;
 
 	// GlobalCacheManager 本身没有编号。
 	// 启用多个进程，使用 GlobalTableKey.GetHashCode() 分配负载后，报告错误需要这个来识别哪个进程。
-	// 当然识别还可以根据 ServerService 绑定的ip和port。
-	// 给每个实例加配置不容易维护。
 	public int globalCacheManagerHashIndex;
-	public boolean debugMode; // 调试模式下不检查Release Timeout,方便单步调试
+	public boolean debugMode;
+	/** GS 进程本次启动生成的唯一非零 64 位物理实例 ID。 */
+	public long instanceId;
+	/** 可选：由外部 Daemon 在确认上一代子进程退出 OS 后注入的死亡证明实例 ID（0 表示无）。 */
+	public long exitedInstanceId;
+	/** ReLogin 携带当前有效授权代次；Login 为 0。 */
+	public long permissionEpoch;
+	/** ReLogin 携带上次绑定的 GCM 任期号；Login 为 0。 */
+	public long gcmTerm;
 
 	@Override
 	public void decode(IByteBuffer bb) {
 		serverId = bb.ReadInt();
 		globalCacheManagerHashIndex = bb.ReadInt();
 		debugMode = bb.ReadBool();
+		instanceId = bb.ReadLong8();
+		exitedInstanceId = bb.ReadLong8();
+		permissionEpoch = bb.ReadLong();
+		gcmTerm = bb.ReadLong();
 	}
 
 	@Override
@@ -27,16 +37,25 @@ public class BLoginParam implements Serializable {
 		bb.WriteInt(serverId);
 		bb.WriteInt(globalCacheManagerHashIndex);
 		bb.WriteBool(debugMode);
+		bb.WriteLong8(instanceId);
+		bb.WriteLong8(exitedInstanceId);
+		bb.WriteLong(permissionEpoch);
+		bb.WriteLong(gcmTerm);
 	}
 
 	@Override
 	public int preAllocSize() {
-		return 5 + 5 + 1;
+		return 5 + 5 + 1 + 8 + 8 + 9 + 9;
 	}
 
 	@Override
 	public String toString() {
-		return "BLoginParam{serverId=" + serverId + ",globalCacheManagerHashIndex=" + globalCacheManagerHashIndex
-				+ ",debugMode=" + debugMode + '}';
+		return "BLoginParam{serverId=" + serverId
+				+ ",globalCacheManagerHashIndex=" + globalCacheManagerHashIndex
+				+ ",debugMode=" + debugMode
+				+ ",instanceId=" + instanceId
+				+ ",exitedInstanceId=" + exitedInstanceId
+				+ ",permissionEpoch=" + permissionEpoch
+				+ ",gcmTerm=" + gcmTerm + '}';
 	}
 }

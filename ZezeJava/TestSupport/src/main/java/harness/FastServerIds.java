@@ -231,6 +231,8 @@ public final class FastServerIds {
 	public static final int TEST_CACHE_THRASHING = seg("TestCacheThrashing", 8134, 1);
 	public static final int TEST_COLLECTION_ASSIGN_COPY_TO_DATA = seg("TestCollectionAssignCopyToData", 8135, 1);
 	public static final int TEST_NESTED_PROTOCOL_ENCODE = seg("TestNestedProtocolEncode", 8136, 2);
+	public static final int TEST_GCM_LEASE_FENCE_AND_FAILOVER = seg("TestGcmLeaseFenceAndFailover", 8170, 30);
+	public static final int TEST_RAFT_GCM_LEASE_FENCE_AND_FAILOVER = seg("TestRaftGcmLeaseFenceAndFailover", 8200, 10);
 
 	private FastServerIds() {
 	}

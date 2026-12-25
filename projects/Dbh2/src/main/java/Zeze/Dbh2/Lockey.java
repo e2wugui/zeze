@@ -30,7 +30,12 @@ public class Lockey implements Zeze.Util.Lockey<Lockey>{
 	}
 
 	public void lock(Dbh2 dbh2) throws InterruptedException {
-		if (dbh2.getDbh2Config().isSerialize()) {
+		lock(dbh2, false);
+	}
+
+	/** force=true 时无视 serialize 配置强制互斥（供 _ZezeLeaseFence_ 原子栅栏使用）。 */
+	public void lock(Dbh2 dbh2, boolean force) throws InterruptedException {
+		if (force || dbh2.getDbh2Config().isSerialize()) {
 			//noinspection DataFlowIssue
 			if (!semaphore.tryAcquire(0, TimeUnit.NANOSECONDS))
 				throw new RuntimeException("lock timeout");

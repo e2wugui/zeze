@@ -3,7 +3,7 @@ package Zeze.Services;
 // 32400–32539，避开 DualStackPortAllocator 的 32200–32399 和系统临时端口。
 enum RaftTestPorts {
 	OWNERSHIP(32400), UNSUBSCRIBE(32420), PENDING_LOG(32440), EDIT_ROLLBACK(32460),
-	GCM_ACQUIRE(32500), GCM_RELEASE(32520);
+	GCM_LEASE_FENCE(32480), GCM_ACQUIRE(32500), GCM_RELEASE(32520);
 
 	private final int first;
 

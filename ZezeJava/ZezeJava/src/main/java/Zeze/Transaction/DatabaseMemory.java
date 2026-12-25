@@ -23,6 +23,12 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 	// 删除哨兵：必须为独立实例，避免与 0 字节编码值（ByteBuffer.Empty）别名碰撞。
 	private static final byte [] removed = new byte[0];
 	private static final HashMap<String, HashMap<String, TableData>> databaseTables = new HashMap<>();
+	// 范式 D 内存栅栏存储：按 DatabaseUrl 分区，与业务表共用静态写锁实现 100% 原子同事务互斥。
+	private record FenceRow(int state, long seq) {
+	}
+	private record FenceKey(String deploymentId, long permissionEpoch, int slotId) {
+	}
+	private static final HashMap<String, HashMap<FenceKey, FenceRow>> fenceTables = new HashMap<>();
 	private static final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 
 	private record TableData(TreeMap<ByteBuffer, byte[]> rows, @Nullable String renamedFrom) {
@@ -40,6 +46,7 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 					table.rows.clear();
 			// KV 表清了而 Operates 数据不清会在测试间残留版本前像，clear 一并清理。
 			dataWithVersions.clear();
+			fenceTables.clear();
 		} finally {
 			lock.writeLock().unlock();
 		}
@@ -131,26 +138,105 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 		}
 	}
 
+	@Override
+	public boolean supportsLeaseFence() {
+		return true;
+	}
+
+	@Override
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		lock.writeLock().lock();
+		try {
+			var fences = fenceTables.computeIfAbsent(getDatabaseUrl(), __ -> new HashMap<>());
+			fences.putIfAbsent(new FenceKey(deploymentId, permissionEpoch, slotId), new FenceRow(LeaseFence.STATE_ACTIVE, 0L));
+		} finally {
+			lock.writeLock().unlock();
+		}
+	}
+
+	@Override
+	public void checkAndAdvanceFence(Transaction tx, String deploymentId, long permissionEpoch, int slotId, long nextSeq) {
+		((MemTrans)tx).addFenceCheck(new FenceKey(deploymentId, permissionEpoch, slotId), nextSeq);
+	}
+
+	@Override
+	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
+		lock.writeLock().lock();
+		try {
+			var fences = fenceTables.computeIfAbsent(getDatabaseUrl(), __ -> new HashMap<>());
+			for (int slot = 0; slot < maxSlots; slot++) {
+				var key = new FenceKey(deploymentId, permissionEpoch, slot);
+				var existing = fences.get(key);
+				long seq = existing != null ? existing.seq() : 0L;
+				fences.put(key, new FenceRow(LeaseFence.STATE_REVOKED, seq));
+			}
+		} finally {
+			lock.writeLock().unlock();
+		}
+	}
+
+	@Override
+	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
+		lock.writeLock().lock();
+		try {
+			var fences = fenceTables.get(getDatabaseUrl());
+			if (fences != null) {
+				fences.entrySet().removeIf(e -> e.getKey().deploymentId().equals(deploymentId)
+						&& e.getKey().permissionEpoch() < minActiveEpoch
+						&& e.getValue().state() == LeaseFence.STATE_REVOKED);
+			}
+		} finally {
+			lock.writeLock().unlock();
+		}
+	}
+
 	private record TableBatch(@Nullable TableData expectedTable, HashMap<ByteBuffer, byte[]> writes) {
+	}
+
+	private record PendingFenceCheck(FenceKey key, long nextSeq) {
 	}
 
 	public final class MemTrans implements Transaction {
 		private final HashMap<String, TableBatch> batch = new HashMap<>();
+		private @Nullable ArrayList<PendingFenceCheck> fenceChecks;
+
+		void addFenceCheck(FenceKey key, long nextSeq) {
+			if (fenceChecks == null)
+				fenceChecks = new ArrayList<>(2);
+			fenceChecks.add(new PendingFenceCheck(key, nextSeq));
+		}
 
 		@Override
 		public void commit() {
-			if (batch.isEmpty())
+			if (batch.isEmpty() && (fenceChecks == null || fenceChecks.isEmpty()))
 				return;
 			int n = 0;
 			// 整个db同步。
 			lock.writeLock().lock();
 			try {
+				// 原子校验并推进全部栅栏（先全校验再推进，避免部分推进）
+				if (fenceChecks != null && !fenceChecks.isEmpty()) {
+					var fences = fenceTables.get(getDatabaseUrl());
+					for (var check : fenceChecks) {
+						var row = fences != null ? fences.get(check.key()) : null;
+						if (row == null || row.state() != LeaseFence.STATE_ACTIVE || row.seq() >= check.nextSeq()) {
+							throw new LeaseFence.FenceRejectedException(
+									check.key().permissionEpoch(), check.key().slotId(), check.nextSeq(),
+									"memory lease fence rejected: key=" + check.key() + ", row=" + row);
+						}
+					}
+				}
 				var tables = databaseTables.get(getDatabaseUrl());
 				// 校验整批后才创建缺失表或写入行，避免误写换代的表或部分提交。
 				for (var entry : batch.entrySet()) {
 					var current = tables != null ? tables.get(entry.getKey()) : null;
 					if (entry.getValue().expectedTable() != current)
 						throw new IllegalStateException("memory table handle is no longer current: " + entry.getKey());
+				}
+				if (fenceChecks != null && !fenceChecks.isEmpty()) {
+					var fences = fenceTables.computeIfAbsent(getDatabaseUrl(), __ -> new HashMap<>());
+					for (var check : fenceChecks)
+						fences.put(check.key(), new FenceRow(LeaseFence.STATE_ACTIVE, check.nextSeq()));
 				}
 				if (tables == null) {
 					tables = new HashMap<>();
@@ -173,6 +259,8 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 					}
 				}
 				batch.clear();
+				if (fenceChecks != null)
+					fenceChecks.clear();
 			} finally {
 				lock.writeLock().unlock();
 				if (n >= 10000)
@@ -183,11 +271,15 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 		@Override
 		public void rollback() {
 			batch.clear();
+			if (fenceChecks != null)
+				fenceChecks.clear();
 		}
 
 		@Override
 		public void close() {
 			batch.clear();
+			if (fenceChecks != null)
+				fenceChecks.clear();
 		}
 
 		// 批次及提交后的表都会持有这些字节，调用方可以继续复用自己的缓冲区。

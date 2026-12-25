@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -17,8 +18,11 @@ import java.util.ServiceLoader;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.IntConsumer;
 
 import Zeze.Arch.ProviderApp;
 import Zeze.Arch.RedirectBase;
@@ -49,6 +53,7 @@ import Zeze.Transaction.Table;
 import Zeze.Transaction.TableKey;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Action0;
+import Zeze.Util.BootClock;
 import Zeze.Util.DeadlockBreaker;
 import Zeze.Util.FileMutex;
 import Zeze.Util.FuncLong;
@@ -73,9 +78,32 @@ public final class Application extends ReentrantLock {
 
 	// 终检点后等待在飞flush归零/被中断时重join检查点线程的上限，超时告警继续关库。
 	private static final long CHECKPOINT_DRAIN_TIMEOUT_MILLIS = 30_000;
+	private static final SecureRandom instanceIdRandom = new SecureRandom();
+
+	/**
+	 * 仅在单测通过 {@link #setHaltHandlerForTest(IntConsumer)} 拦截 {@code Runtime.halt} 时抛出，
+	 * 保证被拦截的 halt 路径与生产 {@code Runtime.getRuntime().halt()} 一样立即中止后续执行。
+	 */
+	public static final class LeaseHaltedError extends Error {
+		private final int exitCode;
+
+		public LeaseHaltedError(int exitCode, String message) {
+			super(message);
+			this.exitCode = exitCode;
+		}
+
+		public int getExitCode() {
+			return exitCode;
+		}
+	}
 
 	private final String projectName;
 	private final Config conf;
+	private final long instanceId;
+	private final long exitedInstanceId;
+	private volatile IntConsumer haltHandler = Runtime.getRuntime()::halt;
+	private volatile boolean customHaltHandler;
+	private final AtomicBoolean halted = new AtomicBoolean();
 	private final HashMap<String, Database> databases = new LinkedHashMap<>();
 	private final EnumMap<Config.DbType, DatabaseProvider> databaseProviders = new EnumMap<>(Config.DbType.class);
 	private final @Nullable DatabaseRocksDb localDatabase;
@@ -171,6 +199,14 @@ public final class Application extends ReentrantLock {
 		conf = config != null ? config : Config.load();
 		if (conf.getServerId() > 0x3FFF) // 16383 encoded size = 2 bytes
 			throw new IllegalStateException("serverId too big. > 16383.");
+		long propInstanceId = Long.getLong(Daemon.propertyNameInstanceId, 0L);
+		if (propInstanceId == 0L) {
+			do
+				propInstanceId = instanceIdRandom.nextLong();
+			while (propInstanceId == 0L);
+		}
+		this.instanceId = propInstanceId;
+		this.exitedInstanceId = Long.getLong(Daemon.propertyNameExitedInstanceId, 0L);
 		procedureLockWatcher = new ProcedureLockWatcher(this);
 
 		Task.tryInitThreadPool(this.getConfig(), null, null); // 如需定制线程池，须在创建 Application 前初始化。
@@ -298,6 +334,59 @@ public final class Application extends ReentrantLock {
 
 	public String getProjectName() {
 		return projectName;
+	}
+
+	/** 进程实例唯一标识（优先沿用 Daemon 注入值，否则由密码学随机数生成非 0 64-bit 值）。 */
+	public long getInstanceId() {
+		return instanceId;
+	}
+
+	/** 外部 Daemon 确认已退出的上一代子进程实例标识（死亡证明；非 Daemon 重启为 0）。 */
+	public long getExitedInstanceId() {
+		return exitedInstanceId;
+	}
+
+	/** 仅供同 JVM 对抗测试拦截 Runtime.halt；传 null 恢复默认 JVM halt。 */
+	public void setHaltHandlerForTest(@Nullable IntConsumer handler) {
+		if (handler == null) {
+			customHaltHandler = false;
+			haltHandler = Runtime.getRuntime()::halt;
+			halted.set(false);
+		} else {
+			halted.set(false);
+			haltHandler = handler;
+			customHaltHandler = true;
+		}
+	}
+
+	public boolean isHalted() {
+		return halted.get();
+	}
+
+	/**
+	 * 范式 D 不可逆立即熔断：生产环境直接 {@link Runtime#halt(int)}；
+	 * 测试环境回调已注册拦截器并抛出 {@link LeaseHaltedError} 阻止调用方继续执行。
+	 */
+	public void haltNow(int exitCode, String reason) {
+		fatalStopping = true;
+		if (halted.compareAndSet(false, true)) {
+			try {
+				logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
+						conf.getServerId(), instanceId, exitCode, reason);
+			} catch (Throwable ignored) {
+			}
+			if (!customHaltHandler) {
+				try {
+					LogManager.shutdown();
+				} catch (Throwable ignored) {
+				}
+				Runtime.getRuntime().halt(exitCode);
+			} else {
+				haltHandler.accept(exitCode);
+			}
+		}
+		if (customHaltHandler)
+			throw new LeaseHaltedError(exitCode, reason);
 	}
 
 	public @Nullable AchillesHeelDaemon getAchillesHeelDaemon() {
@@ -722,26 +811,40 @@ public final class Application extends ReentrantLock {
 
 			var hosts = Str.trim(conf.getGlobalCacheManagerHostNameOrAddress().split(";"));
 			if (hosts.length > 0) {
-				var isRaft = hosts[0].endsWith(".xml");
-				if (!isRaft) {
-					var impl = new GlobalAgent(this, hosts, conf.getGlobalCacheManagerPort());
-					globalAgent = impl;
-					achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
-					impl.start();
-				} else {
-					var impl = new GlobalCacheManagerWithRaftAgent(this, hosts);
-					globalAgent = impl;
-					achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
-					impl.start();
+				// 范式 D 多 GS 强校验（覆盖异步、同步与 Raft GCM）：禁止无数据库栅栏能力的远端存储（如 TiKV Raw 模式）
+				for (var db : databases.values()) {
+					if (!db.isLocalSingleProcess() && !db.supportsLeaseFence()) {
+						throw new IllegalStateException(
+								"Database does not support Paradigm-D lease fence under multi-GS GCM: "
+										+ db.getDatabaseUrl());
+					}
 				}
 			}
 
+			// Checkpoint 与 DeadlockBreaker 先于 GCM 连接就绪，确保早期分片立即可受 AchillesHeelDaemon 守护。
 			deadlockBreaker = new DeadlockBreaker(this);
 			var cp = new Checkpoint(this, conf.getCheckpointMode(), databases.values(), serverId);
 			checkpoint = cp;
 			cp.start(conf.getCheckpointPeriod());
 
-			// 守护线程须在 checkpoint 就绪后启动。
+			if (hosts.length > 0) {
+				var isRaft = hosts[0].endsWith(".xml");
+				if (!isRaft) {
+					var impl = new GlobalAgent(this, hosts, conf.getGlobalCacheManagerPort());
+					globalAgent = impl;
+					achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
+					achillesHeelDaemon.startThreadDaemonEarly();
+					impl.start();
+				} else {
+					var impl = new GlobalCacheManagerWithRaftAgent(this, hosts);
+					globalAgent = impl;
+					achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
+					achillesHeelDaemon.startThreadDaemonEarly();
+					impl.start();
+				}
+			}
+
+			// 外部监管确认（ProcessDaemon）及兜底启动。
 			if (achillesHeelDaemon != null) {
 				try {
 					achillesHeelDaemon.start();
@@ -804,14 +907,8 @@ public final class Application extends ReentrantLock {
 		if (tk != null) // 早期释放：正常关闭刷新租约宽限期，一个TTL后可被接管（缩容；数据库尚未关闭）。
 			stopStep("takeover.release", tk::release);
 
-		if (achillesHeelDaemon != null) {
-			stopStep("achillesHeelDaemon.stopAndJoin", achillesHeelDaemon::stopAndJoin);
-			achillesHeelDaemon = null;
-		}
-
-		// 先停止事务生产组件并等待在途任务，再关提交闸门、完成终检点，最后撤销 GCM 权限。
-		// 组件停机事务仍可能需要 GCM；关闸后到达的提交返回 Closed。
-		// 最终 flush 必须先于 NormalClose，否则旧脏值可能覆盖其他进程接管后的新值。
+		// 先停止事务生产组件并等待在途任务，再进入 DRAINING 关提交闸门、完成终检点，最后撤销 GCM 权限。
+		// 整个排空与终检点期间 AchillesHeelDaemon 保持存活，确保若停机挂起超过租约仍会立即熔断！
 		if (delayRemove != null) {
 			stopStep("delayRemove.stop", delayRemove::stop);
 			delayRemove = null;
@@ -825,6 +922,9 @@ public final class Application extends ReentrantLock {
 			stopStep("timer.stop", timer::stop);
 			timer = null;
 		}
+
+		if (globalAgent != null)
+			stopStep("globalAgent.beginDraining", globalAgent::beginDraining);
 
 		if (globalAgent != null && checkpoint != null)
 			stopStep("checkpointRun before close commit gate", this::checkpointRun);
@@ -860,6 +960,12 @@ public final class Application extends ReentrantLock {
 			// Releaser 线程由 GCM 触发，关库前也需有界等待其 flush 结束。
 			stopStep("globalAgent.awaitReleaser", () -> ga.awaitReleaser(CHECKPOINT_DRAIN_TIMEOUT_MILLIS));
 			globalAgent = null;
+		}
+
+		// 确认 NormalClose 交权完成（RELEASED）后再停止守护线程。
+		if (achillesHeelDaemon != null) {
+			stopStep("achillesHeelDaemon.stopAndJoin", achillesHeelDaemon::stopAndJoin);
+			achillesHeelDaemon = null;
 		}
 
 		if (serviceManager != null)
@@ -964,14 +1070,24 @@ public final class Application extends ReentrantLock {
 		long remaining = HALT_DEADLINE_MS;
 		var global = zeze.getGlobalAgent();
 		if (global != null) {
-			long now = System.currentTimeMillis();
-			for (int i = 0; i < global.getAgentCount(); i++)
-				remaining = Math.min(remaining, global.getAgent(i).getFatalSaveDeadline() - now);
+			if (global.isAnyLeaseEnabled()) {
+				if (global.isAnyLeaseTainted()) {
+					zeze.haltNow(exitCode, "haltAfterCheckpoint lease already tainted");
+					return;
+				}
+				long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(
+						global.getMinLeaseDeadlineBootNanos() - BootClock.bootTimeNanos());
+				remaining = Math.min(remaining, leaseRemainMs);
+			} else {
+				long now = System.currentTimeMillis();
+				for (int i = 0; i < global.getAgentCount(); i++)
+					remaining = Math.min(remaining, global.getAgent(i).getFatalSaveDeadline() - now);
+			}
 		}
 		zeze.fatalStopping = true;
 		// 权限已过期时不得继续保存。
 		if (remaining <= 0) {
-			Runtime.getRuntime().halt(exitCode);
+			zeze.haltNow(exitCode, "haltAfterCheckpoint deadline/lease expired");
 			return;
 		}
 		haltWithDeadline(remaining, () -> {
@@ -979,10 +1095,11 @@ public final class Application extends ReentrantLock {
 			if (cp != null)
 				cp.saveBeforeFatalExit();
 			try {
-				LogManager.shutdown();
+				if (!zeze.customHaltHandler)
+					LogManager.shutdown();
 			} catch (Throwable ignored) {
 			}
-		}, () -> Runtime.getRuntime().halt(exitCode));
+		}, () -> zeze.haltNow(exitCode, "haltAfterCheckpoint completed/timeout"));
 	}
 
 	/** 最终保存上限，包含在现有权限释放预算内。 */

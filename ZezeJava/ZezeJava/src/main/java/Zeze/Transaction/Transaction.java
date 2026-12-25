@@ -379,6 +379,8 @@ public final class Transaction {
 							CheckResult lockResult;
 							try {
 								lockResult = lockAndCheck(procedure);
+							} catch (Zeze.Application.LeaseHaltedError halted) {
+								throw halted;
 							} catch (Throwable lcEx) {
 								if (state != TransactionState.Running)
 									throw lcEx; // 由外层按 Abort/Redo 状态处理。
@@ -395,6 +397,8 @@ public final class Transaction {
 									} catch (RejectWhileStopping e) {
 										finalRollback(procedure);
 										return Procedure.Closed;
+									} catch (Zeze.Application.LeaseHaltedError halted) {
+										throw halted;
 									} catch (Throwable ex) {
 										// 只有终局回调的断言可以传播给调用方。采集阶段的 Error 仍须致命保存。
 										if (state == TransactionState.Completed && ex instanceof AssertionError assertion)
@@ -434,6 +438,8 @@ public final class Transaction {
 								procedure, checkResult, redoInfoCount.sumThenReset());
 						}
 						triggerRedoActions();
+					} catch (Zeze.Application.LeaseHaltedError halted) {
+						throw halted;
 					} catch (Throwable e) {
 						// 业务异常已由 Procedure.call 处理；此处接收重做、断言和内部错误。
 						lastRoundException = e;
@@ -601,47 +607,66 @@ public final class Transaction {
 		changes.finishCollect();
 	}
 
+	private static void assertLeaseValidOrHalt(Procedure procedure) {
+		var ga = procedure.getZeze().getGlobalAgent();
+		if (ga != null)
+			ga.assertAllLeasesValidOrHalt();
+	}
+
 	private void finalCommit(Procedure proc, @Nullable Changes changes) {
 		// 最终提交的数据应用阶段不可回滚，失败须终止进程。
 		proc.getZeze().getProcedureLockWatcher().doWatch(proc, accessedRecords);
-		var lastSp = savepoints.getLast();
-		changes = RelativeRecordSet.tryUpdateAndCheckpoint(this, proc, () -> {
-			try {
-				lastSp.mergeCommitActions(actions);
-				lastSp.commit();
-				for (var v : accessedRecords.values()) {
-					v.atomicTupleRecord.record().setNotFresh();
-					if (v.dirty)
-						v.atomicTupleRecord.record().commit(v);
-				}
-			} catch (Throwable e) {
-				logger.fatal("finalCommit({}) exception:", proc, e);
-				LogManager.shutdown();
-				Runtime.getRuntime().halt(54321);
-			}
-		}, changes);
-
-		// 监听器仅可读取回调记录，不能访问其他表或再次启动事务。
-		state = TransactionState.Completed;
-
+		var checkpoint = proc.getZeze().getCheckpoint();
+		if (checkpoint == null || !checkpoint.tryBeginCommit())
+			throw new RejectWhileStopping("commit rejected while stopping: " + proc.getActionName());
 		try {
-			if (null != logActions) {
-				// 日志动作失败不能阻止监听通知和提交回调。
-				for (var act : logActions) {
-					try {
-						act.run();
-					} catch (Throwable e) {
-						logger.error("finalCommit({}) logAction exception:", proc, e);
+			var lastSp = savepoints.getLast();
+			changes = RelativeRecordSet.tryUpdateAndCheckpoint(this, proc, () -> {
+				try {
+					lastSp.mergeCommitActions(actions);
+					lastSp.commit();
+					for (var v : accessedRecords.values()) {
+						v.atomicTupleRecord.record().setNotFresh();
+						if (v.dirty)
+							v.atomicTupleRecord.record().commit(v);
+					}
+				} catch (Zeze.Application.LeaseHaltedError halted) {
+					throw halted;
+				} catch (Throwable e) {
+					logger.fatal("finalCommit({}) exception:", proc, e);
+					proc.getZeze().haltNow(54321, "finalCommit apply failed: " + e);
+				}
+			}, changes);
+
+			// 监听器仅可读取回调记录，不能访问其他表或再次启动事务。
+			state = TransactionState.Completed;
+
+			// 释放 whileCommit / 监听器副作用前最后校验读租约（仍在 commitState 使用权内，停机排空会等待其结束）。
+			assertLeaseValidOrHalt(proc);
+
+			try {
+				if (null != logActions) {
+					// 日志动作失败不能阻止监听通知和提交回调。
+					for (var act : logActions) {
+						try {
+							act.run();
+						} catch (Throwable e) {
+							logger.error("finalCommit({}) logAction exception:", proc, e);
+						}
 					}
 				}
+				if (changes != null)
+					changes.notifyListener();
+				triggerCommitActions(proc);
+			} catch (AssertionError ex) {
+				throw ex;
+			} catch (Zeze.Application.LeaseHaltedError halted) {
+				throw halted;
+			} catch (Throwable ex) {
+				logger.error("finalCommit({}) exception:", proc, ex);
 			}
-			if (changes != null)
-				changes.notifyListener();
-			triggerCommitActions(proc);
-		} catch (AssertionError ex) {
-			throw ex;
-		} catch (Throwable ex) {
-			logger.error("finalCommit({}) exception:", proc, ex);
+		} finally {
+			checkpoint.endCommit();
 		}
 	}
 
@@ -653,6 +678,8 @@ public final class Transaction {
 			sp.mergeRollbackActions(actions);
 		savepoints.clear(); // 回滚回调读取时应看到原值。
 		state = TransactionState.Completed;
+		// 事务回滚或异常退出返回调用方前校验读租约，防止挂起恢复后外泄过期缓存读值。
+		assertLeaseValidOrHalt(procedure);
 		try {
 			if (null != logActions) {
 				// 日志动作失败不能阻止后续日志和回滚回调。
@@ -667,6 +694,8 @@ public final class Transaction {
 			triggerRollbackActions(procedure);
 		} catch (AssertionError ex) {
 			throw ex;
+		} catch (Zeze.Application.LeaseHaltedError halted) {
+			throw halted;
 		} catch (Throwable ex) {
 			logger.error("finalRollback({}) exception:", procedure, ex);
 		}
@@ -727,6 +756,20 @@ public final class Transaction {
 	}
 
 	private static CheckResult _check_under_fair_lock_(boolean writeLock, RecordAccessed e, Record rec) {
+		var table = rec.getTable();
+		IGlobalAgent ga = null;
+		if (!table.isMemory()) {
+			var app = table.getZezeOrNull();
+			ga = app != null ? app.getGlobalAgent() : null;
+			if (ga != null)
+				ga.assertAllLeasesValidOrHalt();
+		}
+		if (rec.getState() == GlobalCacheManagerConst.StateShare
+				&& ga != null && ga.isAnyLeaseEnabled() && rec.getShareGen() != ga.getShareGen()) {
+			// 切主 RECLAIM 使旧 StateShare 失效，释放锁并重走 Acquire。
+			rec.setState(GlobalCacheManagerConst.StateInvalid);
+			return CheckResult.RedoAndReleaseLock;
+		}
 		if (writeLock) {
 			switch (rec.getState()) {
 			case GlobalCacheManagerConst.StateRemoved:
@@ -743,6 +786,8 @@ public final class Transaction {
 			case GlobalCacheManagerConst.StateShare:
 				// 并发提升可能等待本机 Reduce；GCM 检出死锁后需释放本地锁再重试。
 				var acquire = rec.acquire(GlobalCacheManagerConst.StateModify, rec.isFresh(), false);
+				if (ga != null)
+					ga.assertAllLeasesValidOrHalt();
 				if (!acquire.isSuccess() || acquire.resultState() != GlobalCacheManagerConst.StateModify) {
 					rec.setNotFresh(); // 抢失败不再新鲜。
 					logger.debug("Acquire Failed. Maybe DeadLock Found: record={}, time={}, resultCode={}",
@@ -837,6 +882,7 @@ public final class Transaction {
 		if (allRead && level == TransactionLevel.AllowDirtyWhenAllRead) {
 			if (!holdLocks.isEmpty())
 				_unlock_start_(0, holdLocks.size());
+			assertLeaseValidOrHalt(procedure);
 			return CheckResult.Success;
 		}
 

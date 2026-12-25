@@ -29,6 +29,7 @@ import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RaftLog;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.DispatchMode;
+import Zeze.Transaction.LeaseFence;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Action0;
 import Zeze.Util.Action2;
@@ -331,6 +332,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 		var refused = r.Result;
 		var splitHistory = bucket.getSplitMetaHistory();
+		var fenceGuards = r.Argument.getBatch().getFenceGuards();
 		for (var e : r.Argument.getBatch().getPuts().entrySet()) {
 			var key = e.getKey();
 			var value = e.getValue();
@@ -342,6 +344,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 				var batches = refused.getRefused().computeIfAbsent(locate.getRaftConfig(), (__) -> new BBatch.Data());
 				batches.getPuts().put(key, value);
+				var guardMode = fenceGuards.get(key);
+				if (guardMode != null)
+					batches.getFenceGuards().put(key, guardMode);
 			}
 		}
 		for (var del : r.Argument.getBatch().getDeletes()) {
@@ -358,14 +363,44 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 		// 移除拒绝的数据。
 		for (var e : refused.getRefused().values()) {
-			for (var p : e.getPuts().entrySet())
+			for (var p : e.getPuts().entrySet()) {
 				r.Argument.getBatch().getPuts().remove(p.getKey());
+				fenceGuards.remove(p.getKey());
+			}
 			for (var d : e.getDeletes())
 				r.Argument.getBatch().getDeletes().remove(d);
 		}
 
-		var txn = new Dbh2Transaction(this, r.Argument.getBatch());
+		boolean forceSerialize = LeaseFence.TABLE_NAME.equals(r.Argument.getTable()) || !fenceGuards.isEmpty();
+		var txn = new Dbh2Transaction(this, r.Argument.getBatch(), forceSerialize);
 		try {
+			// 持 Lockey 原子校验范式 D 租约栅栏前提（激活仅在缺失时写入；推进要求 ACTIVE 且 curSeq < nextSeq）
+			if (!fenceGuards.isEmpty()) {
+				var puts = r.Argument.getBatch().getPuts();
+				for (var ge : fenceGuards.entrySet()) {
+					var key = ge.getKey();
+					int mode = ge.getValue();
+					var cur = bucket.get(key);
+					boolean exists = cur != null && cur.size() > 0;
+					if (mode == eFenceActivateIfAbsent) {
+						if (exists)
+							puts.remove(key); // 保留已有 ACTIVE 行或 REVOKED 墓碑，绝不覆写
+					} else if (mode == eFenceAdvanceActive) {
+						var putVal = puts.get(key);
+						if (!exists || cur.size() < 9 || putVal == null || putVal.size() < 9)
+							return errorCode(eFenceRejected);
+						var curBb = ByteBuffer.Wrap(cur);
+						int curState = LeaseFence.decodeKvFenceState(curBb);
+						long curSeq = LeaseFence.decodeKvFenceSeq(curBb);
+						long nextSeq = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
+						if (curState != LeaseFence.STATE_ACTIVE || curSeq >= nextSeq)
+							return errorCode(eFenceRejected);
+					} else {
+						return errorCode(eFenceRejected);
+					}
+				}
+			}
+
 			if (null != stateMachine.getTransactions().putIfAbsent(tid, txn))
 				return errorCode(eDuplicateTid);
 

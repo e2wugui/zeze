@@ -16,8 +16,13 @@ public final class Dbh2Provider implements DatabaseProvider {
 
 	@Override
 	public Database createDatabase(Application app, Config.DatabaseConf conf) throws Exception {
+		return createDatabase(app, app.getConfig(), conf);
+	}
+
+	@Override
+	public Database createDatabase(@Nullable Application app, Config config, Config.DatabaseConf conf) throws Exception {
 		if (manager == null)
-			manager = new Dbh2AgentManager(app.getConfig());
+			manager = new Dbh2AgentManager(config);
 		return new Database(app, manager, conf);
 	}
 

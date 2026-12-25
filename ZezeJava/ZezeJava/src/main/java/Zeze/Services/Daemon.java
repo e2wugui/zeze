@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 public class Daemon {
 	public static final String propertyNamePort = "Zeze.ProcessDaemon.Port";
 	public static final String propertyNameInstanceId = "Zeze.ProcessDaemon.InstanceId";
+	public static final String propertyNameExitedInstanceId = "Zeze.ProcessDaemon.ExitedInstanceId";
 	public static final String propertyNameClearInUse = "Zeze.Database.ClearInUse";
 	private static final Logger logger = LogManager.getLogger(Daemon.class);
 
@@ -64,11 +65,14 @@ public class Daemon {
 		try {
 			var restart = false;
 			var instanceIds = new SecureRandom();
+			long exitedInstanceId = 0L;
 			while (true) {
 				var command = new ArrayList<String>();
 				Collections.addAll(command, args);
 				if (restart)
 					command.add(1, "-D" + propertyNameClearInUse + "=true");
+				if (exitedInstanceId != 0L)
+					command.add(1, "-D" + propertyNameExitedInstanceId + "=" + exitedInstanceId);
 				command.add(1, "-D" + propertyNamePort + "=" + udpSocket.getLocalPort());
 
 				do
@@ -84,6 +88,8 @@ public class Daemon {
 				var exitCode = mainRun();
 				// Monitor 是非 daemon 线程，正常退出也须停止。
 				joinMonitors();
+				// 此时子进程已通过 waitFor 确认退出，记录为下次重启的死亡证明。
+				exitedInstanceId = childInstanceId;
 				if (exitCode == 0)
 					break;
 				logger.warn("Subprocess Restart! ExitCode={}", exitCode);

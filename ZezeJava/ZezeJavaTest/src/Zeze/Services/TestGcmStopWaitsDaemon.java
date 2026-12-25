@@ -99,7 +99,7 @@ public class TestGcmStopWaitsDaemon {
 			try {
 				gcm.stop();
 			} finally {
-				timer().setPeriodMs(5000);
+				timer().setPeriodMs(500);
 			}
 		}
 	}
@@ -121,10 +121,9 @@ public class TestGcmStopWaitsDaemon {
 	}
 
 	private static void staleSession(ReentrantLock holder) throws Exception {
-		var setActiveTime = holder.getClass().getDeclaredMethod("setActiveTime", long.class);
-		setActiveTime.setAccessible(true);
-		// 远早于globalDaemonTimeout（默认约75s），守护tick必然判定超时
-		setActiveTime.invoke(holder, System.currentTimeMillis() - 10_000_000L);
+		var f = holder.getClass().getDeclaredField("activeBootNanos");
+		f.setAccessible(true);
+		f.setLong(holder, Zeze.Util.BootClock.bootTimeNanos() - java.util.concurrent.TimeUnit.SECONDS.toNanos(10_000));
 	}
 
 	private static long holderSessionId(ReentrantLock holder) throws Exception {

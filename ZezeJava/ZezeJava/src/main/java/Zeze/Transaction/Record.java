@@ -36,6 +36,8 @@ public abstract class Record extends ReentrantLock {
 	private volatile SoftReference<@Nullable Bean> softValue;
 	private volatile RelativeRecordSet relativeRecordSet = new RelativeRecordSet();
 	private volatile int state = GlobalCacheManagerConst.StateInvalid;
+	// 范式 D StateShare 世代号（仅 4 字节）：切主 RECLAIM 时全局 shareGen 递增，O(1) 使旧 Share 缓存失效。
+	private volatile int shareGen;
 
 	// too many try
 	private boolean fresh;
@@ -124,6 +126,14 @@ public abstract class Record extends ReentrantLock {
 
 	final void setState(int value) {
 		state = value;
+	}
+
+	final int getShareGen() {
+		return shareGen;
+	}
+
+	final void setShareGen(int value) {
+		shareGen = value;
 	}
 
 	final boolean isFresh() {
