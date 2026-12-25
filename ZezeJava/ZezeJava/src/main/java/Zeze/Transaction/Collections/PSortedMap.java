@@ -29,8 +29,7 @@ public abstract class PSortedMap<K extends Comparable<K>, V> extends Collection 
 			var txn = Transaction.getCurrentVerifyRead(this);
 			if (txn == null)
 				return map;
-			//noinspection DataFlowIssue
-			TransactionLog log = txn.getLog(parent().objectId() + variableId());
+			TransactionLog log = txn.getLog(requireParent().objectId() + variableId());
 			if (log == null)
 				return map;
 			@SuppressWarnings("unchecked")

@@ -1,6 +1,5 @@
 package Zeze.Netty;
 
-import java.util.Objects;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -60,8 +59,10 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 
 	@Override
 	default void onBeginStream(HttpExchange x, long from, long to, long size) throws Exception {
-		assert x.request != null;
-		if (HttpPostRequestDecoder.isMultipart(Objects.requireNonNull(x.request)))
+		var req = x.request;
+		if (req == null)
+			throw new IllegalStateException("http request is null");
+		if (HttpPostRequestDecoder.isMultipart(req))
 			HttpMultipartHandle.super.onBeginStream(x, from, to, size);
 		else {
 			var fileNameKey = getFileNameQueryKey();

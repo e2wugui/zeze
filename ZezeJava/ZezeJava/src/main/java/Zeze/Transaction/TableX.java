@@ -1,7 +1,5 @@
 package Zeze.Transaction;
 
-import java.util.Objects;
-
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -194,7 +192,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				}
 
 				var acquire = r.acquire(StateShare, false, false);
-				//noinspection DataFlowIssue
 				var acquiredState = acquire.resultState();
 				if (!acquire.isSuccess() || (acquiredState != StateShare && acquiredState != StateModify)) {
 					r.setState(StateInvalid);
@@ -688,8 +685,14 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 		setTableConf(app.getConfig().getTableConf(getConfigName()));
 		cache = new TableCache<>(app, this);
-		//noinspection DataFlowIssue
-		relationalTable = isRelationalMapping() ? getZeze().getSchemas().newRelationalTable(getZeze(), this) : null;
+		if (isRelationalMapping()) {
+			var schemas = app.getSchemas();
+			if (schemas == null)
+				throw new IllegalStateException("Application schemas not initialized for relational table: " + getName());
+			relationalTable = schemas.newRelationalTable(app, this);
+		} else {
+			relationalTable = null;
+		}
 		var openedStorage = new Storage<>(this, database, getName());
 		storage = openedStorage;
 		return openedStorage;

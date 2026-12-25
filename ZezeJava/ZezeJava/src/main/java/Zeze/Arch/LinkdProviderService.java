@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -56,7 +54,10 @@ public class LinkdProviderService extends HandshakeServer {
 			if (dumpClosed)
 				return;
 			if (dumpFile == null) {
-				dumpFile = new FileOutputStream(Objects.requireNonNull(dumpFilename));
+				var file = dumpFilename;
+				if (file == null)
+					throw new IllegalStateException("dumpProviderInput system property is not set");
+				dumpFile = new FileOutputStream(file);
 				dumpSocket = s;
 			}
 			if (dumpSocket == s)

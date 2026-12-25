@@ -578,8 +578,10 @@ public class Service extends ReentrantLock {
 	public Protocol<?> decodeProtocol(long typeId, ByteBuffer bb,
 											   ProtocolFactoryHandle<?> factoryHandle,
 											   @Nullable AsyncSocket so, boolean needLog) {
-		//noinspection DataFlowIssue
-		var p = factoryHandle.Factory.create();
+		var factory = factoryHandle.Factory;
+		if (factory == null)
+			throw new IllegalStateException("protocol factory is not set for typeId=" + typeId);
+		var p = factory.create();
 		p.decode(bb);
 		// 不强制协议完整解码（不检查bb是否读完），方便应用设计兼容协议。
 		p.setSender(so);
@@ -783,7 +785,6 @@ public class Service extends ReentrantLock {
 	public final LongHashMap<Rpc<?, ?>> getRpcContexts(Predicate<Rpc<?, ?>> filter) {
 		var result = new LongHashMap<Rpc<?, ?>>(Math.max(rpcContexts.size(), 1024)); // 初始容量先别定太大,可能只过滤出一小部分
 		for (var it = rpcContexts.entryIterator(); it.moveToNext(); ) {
-			//noinspection DataFlowIssue
 			var rpc = it.value();
 			if (filter.test(rpc))
 				result.put(it.key(), rpc);
@@ -1050,7 +1051,10 @@ public class Service extends ReentrantLock {
 	public void connect(String hostNameOrAddress, int port, boolean autoReconnect) {
 		var out = new OutObject<Connector>();
 		config.tryGetOrAddConnector(hostNameOrAddress, port, autoReconnect, out);
-		//noinspection DataFlowIssue
-		out.value.start();
+		var connector = out.value;
+		if (connector == null)
+			throw new IllegalStateException("tryGetOrAddConnector did not return connector for "
+					+ hostNameOrAddress + ":" + port);
+		connector.start();
 	}
 }

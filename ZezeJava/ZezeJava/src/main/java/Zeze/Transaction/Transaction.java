@@ -688,17 +688,20 @@ public final class Transaction {
 
 	public void verifyRecordForWrite(Bean bean) {
 		var ri = bean.rootInfo;
-		//noinspection DataFlowIssue
-		if (ri.record().getState() == GlobalCacheManagerConst.StateRemoved)
-			throwRedo(ri.tableKey().getId(), "Redo: StateRemoved: " + bean.tableKey());
-		//noinspection DataFlowIssue
-		var ra = getRecordAccessed(bean.tableKey());
+		if (ri == null)
+			throw new IllegalStateException("VerifyRecordAccessed: unmanaged bean: " + bean.getClass().getName());
+		var riRecord = ri.record();
+		if (riRecord == null)
+			throw new IllegalStateException("VerifyRecordAccessed: rootInfo missing record: " + ri.tableKey());
+		if (riRecord.getState() == GlobalCacheManagerConst.StateRemoved)
+			throwRedo(ri.tableKey().getId(), "Redo: StateRemoved: " + ri.tableKey());
+		var ra = getRecordAccessed(ri.tableKey());
 		if (ra == null)
-			throw new IllegalStateException("VerifyRecordAccessed: Record Not Control Under Current Transaction: " + bean.tableKey());
+			throw new IllegalStateException("VerifyRecordAccessed: Record Not Control Under Current Transaction: " + ri.tableKey());
 		var atr = ra.atomicTupleRecord;
 		var r = atr.record();
-		if (ri.record() != r)
-			throw new IllegalStateException("VerifyRecordAccessed: Record Reloaded: " + bean.tableKey());
+		if (riRecord != r)
+			throw new IllegalStateException("VerifyRecordAccessed: Record Reloaded: " + ri.tableKey());
 		// 提交后监听器只读，时间戳已更新，无需重做检查。
 		var t = r.getTable();
 		if (t.getZeze().getConfig().getFastRedoWhenConflict()
@@ -740,7 +743,6 @@ public final class Transaction {
 			case GlobalCacheManagerConst.StateShare:
 				// 并发提升可能等待本机 Reduce；GCM 检出死锁后需释放本地锁再重试。
 				var acquire = rec.acquire(GlobalCacheManagerConst.StateModify, rec.isFresh(), false);
-				//noinspection DataFlowIssue
 				if (!acquire.isSuccess() || acquire.resultState() != GlobalCacheManagerConst.StateModify) {
 					rec.setNotFresh(); // 抢失败不再新鲜。
 					logger.debug("Acquire Failed. Maybe DeadLock Found: record={}, time={}, resultCode={}",

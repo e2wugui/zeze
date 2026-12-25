@@ -11,7 +11,6 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -152,7 +151,10 @@ public class Test {
 			return;
 		}
 
-		var xmlFile = Paths.get(Objects.requireNonNull(raftConfigStart.getXmlFileName()));
+		var xmlFileName = raftConfigStart.getXmlFileName();
+		if (xmlFileName == null)
+			throw new IllegalStateException("RaftConfig xmlFileName is not set");
+		var xmlFile = Paths.get(xmlFileName);
 		for (var node : raftConfigStart.getNodes().values()) {
 			// 每个节点使用独立的配置文件副本
 			var confPath = Files.createTempFile("", ".xml");

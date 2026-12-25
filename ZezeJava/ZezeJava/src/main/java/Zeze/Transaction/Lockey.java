@@ -46,11 +46,19 @@ public final class Lockey implements Zeze.Util.Lockey<Lockey> {
 		return this;
 	}
 
+	private ReentrantReadWriteLock requireRwLock() {
+		var lock = rwLock;
+		if (lock == null)
+			throw new IllegalStateException("Lockey not allocated: " + tableKey);
+		return lock;
+	}
+
 	public void enterReadLock() {
-		//noinspection DataFlowIssue
-		readLockCounter.increment();
-		//noinspection DataFlowIssue
-		var readLock = rwLock.readLock();
+		var counter = readLockCounter;
+		if (counter == null)
+			throw new IllegalStateException("Lockey not allocated: " + tableKey);
+		counter.increment();
+		var readLock = requireRwLock().readLock();
 		if (readLock.tryLock())
 			return;
 		try (var ignored = Profiler.begin("LockeyWaitReadLock", tableKey)) {
@@ -59,16 +67,18 @@ public final class Lockey implements Zeze.Util.Lockey<Lockey> {
 	}
 
 	public void exitReadLock() {
-		//noinspection DataFlowIssue
-		rwLock.readLock().unlock();
+		requireRwLock().readLock().unlock();
 	}
 
 	public void enterWriteLock() {
-		//noinspection DataFlowIssue
-		if (!rwLock.isWriteLockedByCurrentThread()) // 第一次才计数
-			//noinspection DataFlowIssue
-			writeLockCounter.increment();
-		var writeLock = rwLock.writeLock();
+		var lock = requireRwLock();
+		if (!lock.isWriteLockedByCurrentThread()) { // 第一次才计数
+			var counter = writeLockCounter;
+			if (counter == null)
+				throw new IllegalStateException("Lockey not allocated: " + tableKey);
+			counter.increment();
+		}
+		var writeLock = lock.writeLock();
 		if (writeLock.tryLock())
 			return;
 		try (var ignored = Profiler.begin("LockeyWaitWriteLock", tableKey)) {
@@ -77,16 +87,16 @@ public final class Lockey implements Zeze.Util.Lockey<Lockey> {
 	}
 
 	public void exitWriteLock() {
-		//noinspection DataFlowIssue
-		rwLock.writeLock().unlock();
+		requireRwLock().writeLock().unlock();
 	}
 
 	public boolean tryEnterReadLock(int millisecondsTimeout) {
-		//noinspection DataFlowIssue
-		tryReadLockCounter.increment();
+		var counter = tryReadLockCounter;
+		if (counter == null)
+			throw new IllegalStateException("Lockey not allocated: " + tableKey);
+		counter.increment();
 		try {
-			//noinspection DataFlowIssue
-			var readLock = rwLock.readLock();
+			var readLock = requireRwLock().readLock();
 			if (millisecondsTimeout > 0)
 				return readLock.tryLock(millisecondsTimeout, TimeUnit.MILLISECONDS);
 			return readLock.tryLock();
@@ -96,12 +106,15 @@ public final class Lockey implements Zeze.Util.Lockey<Lockey> {
 	}
 
 	public boolean tryEnterWriteLock(int millisecondsTimeout) {
-		//noinspection DataFlowIssue
-		if (!rwLock.isWriteLockedByCurrentThread()) // 第一次才计数，失败了也计数。
-			//noinspection DataFlowIssue
-			tryWriteLockCounter.increment();
+		var lock = requireRwLock();
+		if (!lock.isWriteLockedByCurrentThread()) { // 第一次才计数，失败了也计数。
+			var counter = tryWriteLockCounter;
+			if (counter == null)
+				throw new IllegalStateException("Lockey not allocated: " + tableKey);
+			counter.increment();
+		}
 		try {
-			var writeLock = rwLock.writeLock();
+			var writeLock = lock.writeLock();
 			if (millisecondsTimeout > 0)
 				return writeLock.tryLock(millisecondsTimeout, TimeUnit.MILLISECONDS);
 			return writeLock.tryLock();
@@ -111,8 +124,7 @@ public final class Lockey implements Zeze.Util.Lockey<Lockey> {
 	}
 
 	public boolean isWriteLockHeld() {
-		//noinspection DataFlowIssue
-		return rwLock.isWriteLockedByCurrentThread();
+		return requireRwLock().isWriteLockedByCurrentThread();
 	}
 
 	/**
@@ -135,11 +147,11 @@ public final class Lockey implements Zeze.Util.Lockey<Lockey> {
 	 * 释放当前持有的单一形态锁（与 enterLock 配对）；仅支持单持读或写，锁升级路径须自行配对释放。
 	 */
 	public void exitLock() {
-		//noinspection DataFlowIssue
-		if (rwLock.isWriteLockedByCurrentThread()) {
-			rwLock.writeLock().unlock();
+		var lock = requireRwLock();
+		if (lock.isWriteLockedByCurrentThread()) {
+			lock.writeLock().unlock();
 		} else {
-			rwLock.readLock().unlock();
+			lock.readLock().unlock();
 		}
 		// 重入次数由调用方配对管理，此处按单一持有形态释放一次。
 	}

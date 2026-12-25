@@ -1,8 +1,5 @@
 package Zeze.Arch;
 
-import org.jspecify.annotations.Nullable;
-
-
 import Zeze.Application;
 
 /**
@@ -12,6 +9,13 @@ public class ProviderLoadOnly extends LoadBase {
 
 	public ProviderLoadOnly(Application zeze) {
 		super(zeze);
+	}
+
+	private ProviderApp requireProviderApp() {
+		var app = getZeze().getProviderApp();
+		if (app == null)
+			throw new IllegalStateException("zeze ProviderApp is not initialized");
+		return app;
 	}
 
 	@Override
@@ -26,19 +30,16 @@ public class ProviderLoadOnly extends LoadBase {
 
 	@Override
 	public LoadConfig getLoadConfig() {
-		//noinspection DataFlowIssue
-		return getZeze().getProviderApp().distribute.loadConfig;
+		return requireProviderApp().requireDistribute().loadConfig;
 	}
 
 	@Override
-	public @Nullable String getServiceIp() {
-		//noinspection DataFlowIssue
-		return getZeze().getProviderApp().directIp;
+	public String getServiceIp() {
+		return requireProviderApp().directIp;
 	}
 
 	@Override
 	public int getServicePort() {
-		//noinspection DataFlowIssue
-		return getZeze().getProviderApp().directPort;
+		return requireProviderApp().directPort;
 	}
 }

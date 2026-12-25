@@ -42,7 +42,7 @@ public class TestAtomicWriteSourceGuard {
 			"Zeze/Util/FileBin.java: new RandomAccessFile(canonicalFile, \"rw\")", // 断点续传
 			"Zeze/Util/FileBin.java: new FileOutputStream(openRandFile.getFD())",
 			"Zeze/Arch/LinkdProvider.java: new FileOutputStream(dumpFilename)", // 诊断 dump
-			"Zeze/Arch/LinkdProviderService.java: new FileOutputStream(Objects.requireNonNull(dumpFilename))",
+			"Zeze/Arch/LinkdProviderService.java: new FileOutputStream(file)",
 			"Zeze/Util/DumpRocksDb.java: new FileOutputStream(outputTxtFile)",
 			"Zeze/Util/ClassReloader.java: new FileOutputStream(agentJar)" // attach 临时 jar
 	);

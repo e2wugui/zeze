@@ -94,8 +94,7 @@ abstract class TimerOnlineBase<I> {
 	}
 
 	final String newAutoTimerId() {
-		//noinspection DataFlowIssue
-		return '@' + timer().timerIdAutoKey.nextString();
+		return '@' + timer().requireTimerIdAutoKey().nextString();
 	}
 
 	// ///////////////////////////////////////////////////////////////
@@ -130,8 +129,7 @@ abstract class TimerOnlineBase<I> {
 			throw new IllegalStateException("not online " + identityString(id) + ", " + timerId);
 		}
 
-		//noinspection DataFlowIssue
-		insertOnlineTimer(timerId, newOnlineTimer(id, localVersion, timer().timerSerialId.nextId(), simpleTimer));
+		insertOnlineTimer(timerId, newOnlineTimer(id, localVersion, timer().requireTimerSerialId().nextId(), simpleTimer));
 		logger.debug("add online simple timer: timerId={}, {} handle={}",
 				timerId, identityString(id), handleClass.getName());
 
@@ -175,8 +173,7 @@ abstract class TimerOnlineBase<I> {
 			throw new IllegalStateException("not online " + identityString(id) + ", " + timerId);
 		}
 
-		//noinspection DataFlowIssue
-		insertOnlineTimer(timerId, newOnlineTimer(id, localVersion, timer().timerSerialId.nextId(), cronTimer));
+		insertOnlineTimer(timerId, newOnlineTimer(id, localVersion, timer().requireTimerSerialId().nextId(), cronTimer));
 		logger.debug("add online cron timer: timerId={}, {} handle={}",
 				timerId, identityString(id), handleClass.getName());
 
@@ -328,8 +325,10 @@ abstract class TimerOnlineBase<I> {
 	// 安装到ThreadPool与触发
 	private void scheduleOnlineSimple(String timerId, long delay, TimerHandle handle,
 									  @Nullable String oneByOneKey) {
-		//noinspection DataFlowIssue
-		var timerSerialId = getOnlineTimer(timerId).getSerialId();
+		var onlineTimer = getOnlineTimer(timerId);
+		if (onlineTimer == null)
+			throw new IllegalStateException("online timer not found: " + timerId);
+		var timerSerialId = onlineTimer.getSerialId();
 		Transaction.whileCommit(() -> timer().installFuture(timerId, delay, false,
 				TaskSpec.ofAction(() -> Timer.dispatchFire(oneByOneKey,
 						() -> fireOnlineSimple(timerId, timerSerialId, handle)))));
@@ -348,8 +347,10 @@ abstract class TimerOnlineBase<I> {
 	// 再次调度 cron 定时器，真正安装到ThreadPool中。
 	private void scheduleOnlineCronNext(String timerId, long delay, TimerHandle handle,
 										@Nullable String oneByOneKey) {
-		//noinspection DataFlowIssue
-		var timerSerialId = getOnlineTimer(timerId).getSerialId();
+		var onlineTimer = getOnlineTimer(timerId);
+		if (onlineTimer == null)
+			throw new IllegalStateException("online timer not found: " + timerId);
+		var timerSerialId = onlineTimer.getSerialId();
 		Transaction.whileCommit(() -> timer().installFuture(timerId, delay, false,
 				TaskSpec.ofAction(() -> Timer.dispatchFire(oneByOneKey,
 						() -> fireOnlineCron(timerId, timerSerialId, handle)))));

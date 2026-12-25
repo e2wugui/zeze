@@ -1,7 +1,5 @@
 package Zeze.Util;
 
-import java.util.Objects;
-
 import java.util.concurrent.Delayed;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledFuture;
@@ -98,9 +96,16 @@ public class TimerFuture<V extends @Nullable Object> extends ReentrantLock imple
 		}
 	}
 
+	private ScheduledFuture<V> requireFuture() {
+		var f = future;
+		if (f == null)
+			throw new IllegalStateException("timer is not scheduled");
+		return f;
+	}
+
 	@Override
 	public long getDelay(TimeUnit unit) {
-		return Objects.requireNonNull(future, "timer is not scheduled").getDelay(unit);
+		return requireFuture().getDelay(unit);
 	}
 
 	@Override
@@ -108,8 +113,8 @@ public class TimerFuture<V extends @Nullable Object> extends ReentrantLock imple
 		if (o == this)
 			return 0;
 		if (o instanceof TimerFuture<?> timer)
-			o = Objects.requireNonNull(timer.future, "timer is not scheduled");
-		return Objects.requireNonNull(future, "timer is not scheduled").compareTo(o);
+			o = timer.requireFuture();
+		return requireFuture().compareTo(o);
 	}
 
 	@Override
@@ -120,17 +125,17 @@ public class TimerFuture<V extends @Nullable Object> extends ReentrantLock imple
 
 	@Override
 	public boolean isDone() {
-		return Objects.requireNonNull(future, "timer is not scheduled").isDone();
+		return requireFuture().isDone();
 	}
 
 	@Override
 	public V get() throws InterruptedException, ExecutionException {
-		return Objects.requireNonNull(future, "timer is not scheduled").get();
+		return requireFuture().get();
 	}
 
 	@Override
 	public V get(long timeout, TimeUnit unit)
 			throws InterruptedException, ExecutionException, TimeoutException {
-		return Objects.requireNonNull(future, "timer is not scheduled").get(timeout, unit);
+		return requireFuture().get(timeout, unit);
 	}
 }

@@ -295,7 +295,9 @@ public final class Json implements Cloneable {
 			Class<?> dynamicBase = DynamicBean.class.isAssignableFrom(klass) ? DynamicBean.class
 					: DynamicData.class.isAssignableFrom(klass) ? DynamicData.class : null;
 			if (dynamicBase != null) {
-				var field = Objects.requireNonNull(getDeclaredField(DynamicJson.class, "typeId"));
+				var field = getDeclaredField(DynamicJson.class, "typeId");
+				if (field == null)
+					throw new IllegalStateException("DynamicJson.typeId field not found");
 				var name = fieldNameFilter != null ? fieldNameFilter.apply(dynamicBase, field) : field.getName();
 				if (name != null)
 					virtualId = new FieldMeta(TYPE_DYNAMIC_ID, -1, name, long.class, null, null, field);
@@ -511,15 +513,22 @@ public final class Json implements Cloneable {
 			getDeclaredFields0MH = ensureNotNull(lookup.unreflect(setAccessible(
 					Class.class.getDeclaredMethod("getDeclaredFields0", boolean.class))));
 			Class<?> jdkUnsafeClass = Class.forName("jdk.internal.misc.Unsafe");
+			Field jdkUnsafeField = getDeclaredField(jdkUnsafeClass, "theUnsafe");
+			if (jdkUnsafeField == null)
+				throw new IllegalStateException("jdk.internal.misc.Unsafe.theUnsafe field not found");
 			objectFieldOffsetMH = lookup.unreflect(Json.setAccessible(jdkUnsafeClass.getMethod(
-					"objectFieldOffset", Field.class))).bindTo(setAccessible(Objects.requireNonNull(
-					getDeclaredField(jdkUnsafeClass, "theUnsafe"))).get(null));
+					"objectFieldOffset", Field.class))).bindTo(setAccessible(jdkUnsafeField).get(null));
 			// JDK21唯一形态：compact strings——String.value为byte[]，coder 0=LATIN1。
-			Field valueField = Objects.requireNonNull(getDeclaredField(String.class, "value"));
+			Field valueField = getDeclaredField(String.class, "value");
+			if (valueField == null)
+				throw new IllegalStateException("String.value field not found");
 			if (valueField.getType() != byte[].class)
 				throw new UnsupportedOperationException("requires compact strings: " + System.getProperty("java.version"));
 			STRING_VALUE_OFFSET = objectFieldOffset(valueField);
-			STRING_CODE_OFFSET = objectFieldOffset(Objects.requireNonNull(getDeclaredField(String.class, "coder")));
+			Field coderField = getDeclaredField(String.class, "coder");
+			if (coderField == null)
+				throw new IllegalStateException("String.coder field not found");
+			STRING_CODE_OFFSET = objectFieldOffset(coderField);
 			stringCtorMH = ensureNotNull(lookup.unreflectConstructor(setAccessible(
 					String.class.getDeclaredConstructor(byte[].class, byte.class))));
 		} catch (ReflectiveOperationException e) {

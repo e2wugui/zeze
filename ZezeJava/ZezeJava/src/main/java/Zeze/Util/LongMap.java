@@ -29,7 +29,7 @@ public interface LongMap<V extends @Nullable Object> extends Iterable<V> {
 
 	boolean replace(long key, V oldValue, V newValue);
 
-	@Nullable V computeIfAbsent(long key, LongFunction<? extends @Nullable V> mappingFunction);
+	V computeIfAbsent(long key, LongFunction<? extends V> mappingFunction);
 
 	/** 移除指定 key 的映射，返回原先关联的值（不存在时返回 {@code null}）。 */
 	@Nullable V remove(long key);

@@ -67,9 +67,13 @@ public class LogOne<V extends Bean> extends BeanChange implements TransactionLog
 
 	@Override
 	public void commit() {
-		if (value != null)
-			//noinspection DataFlowIssue,unchecked
-			((CollOne<V>)getSource()).value = value;
+		if (value != null) {
+			var source = getSource();
+			if (!(source instanceof CollOne<?>))
+				throw new IllegalStateException("LogOne source must be CollOne: " + source);
+			//noinspection unchecked
+			((CollOne<V>)source).value = value;
+		}
 	}
 
 	@Override

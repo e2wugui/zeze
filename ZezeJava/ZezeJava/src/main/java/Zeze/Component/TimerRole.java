@@ -637,8 +637,8 @@ public class TimerRole extends TimerOnlineBase<Long> {
 
 		@Override
 		public void onTimer(TimerContext context) throws Exception {
-			var offlineCustom = (BOfflineRoleCustom)context.customData;
-			//noinspection DataFlowIssue
+			if (!(context.customData instanceof BOfflineRoleCustom offlineCustom))
+				throw new IllegalStateException("OfflineHandle customData is not BOfflineRoleCustom");
 			var roleId = offlineCustom.getRoleId();
 			var onlineSetName = offlineCustom.getOnlineSetName();
 			// 检查版本号，不正确的登录版本号表示过期的timer，取消掉即可。
@@ -652,8 +652,8 @@ public class TimerRole extends TimerOnlineBase<Long> {
 			} else {
 				var timerId = offlineCustom.getTimerName();
 				timer.cancel(timerId);
-				//noinspection DataFlowIssue
-				var providerImpl = timer.getZeze().getProviderApp().providerImplement;
+				var providerApp = timer.getZeze().getProviderApp();
+				var providerImpl = providerApp != null ? providerApp.providerImplement : null;
 				var online = providerImpl instanceof ProviderWithOnline
 						? ((ProviderWithOnline)providerImpl).getOnline(onlineSetName)
 						: timer.getDefaultOnline();

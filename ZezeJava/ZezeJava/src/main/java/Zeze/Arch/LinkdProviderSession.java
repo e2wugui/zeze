@@ -65,8 +65,12 @@ public class LinkdProviderSession extends ProviderSession {
 		try {
 			if (linkSessionsClosed)
 				return false;
-			//noinspection DataFlowIssue
-			linkSessionIds.computeIfAbsent(moduleId, __ -> new LongHashSet()).add(linkSessionId);
+			var set = linkSessionIds.get(moduleId);
+			if (set == null) {
+				set = new LongHashSet();
+				linkSessionIds.put(moduleId, set);
+			}
+			set.add(linkSessionId);
 			return true;
 		} finally {
 			linkSessionIdsLock.unlock();

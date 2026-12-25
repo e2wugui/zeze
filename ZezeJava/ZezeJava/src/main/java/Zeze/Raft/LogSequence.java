@@ -802,7 +802,6 @@ public class LogSequence {
 	}
 
 	private UniqueRequestSet openUniqueRequests(long time) {
-		//noinspection DataFlowIssue
 		return uniqueRequestSets.computeIfAbsent(toUniqueRequestKey(new Date(time)),
 				k -> new UniqueRequestSet(makeUniqueRequestTableName(raft.getName(), k)));
 	}

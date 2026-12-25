@@ -278,8 +278,10 @@ public class IdentityHashSet<T> implements Cloneable {
 		}
 
 		public T value() {
-			//noinspection DataFlowIssue
-			return keyTable[idx];
+			var k = keyTable[idx];
+			if (k == null)
+				throw new IllegalStateException("iterator is not positioned on an element");
+			return k;
 		}
 	}
 

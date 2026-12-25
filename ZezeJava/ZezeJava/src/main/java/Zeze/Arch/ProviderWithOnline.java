@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import Zeze.AppBase;
 import Zeze.Builtin.Provider.LinkBroken;
 import Zeze.Transaction.Procedure;
@@ -28,7 +26,10 @@ public class ProviderWithOnline extends ProviderImplement {
 	protected long ProcessLinkBroken(LinkBroken p) throws Exception {
 		// 目前仅需设置online状态。
 		if (!p.Argument.getUserState().getContext().isEmpty()) {
-			return Objects.requireNonNull(online).linkBroken(p.Argument.getAccount(), p.Argument.getUserState().getContext(),
+			var o = online;
+			if (o == null)
+				throw new IllegalStateException("ProviderWithOnline online is not initialized");
+			return o.linkBroken(p.Argument.getAccount(), p.Argument.getUserState().getContext(),
 					ProviderService.getLinkName(p.requireSender()), p.Argument.getLinkSid());
 		}
 		return Procedure.Success;
@@ -43,10 +44,14 @@ public class ProviderWithOnline extends ProviderImplement {
 	}
 
 	public void start() {
-		//noinspection DataFlowIssue
-		load.start();
-		//noinspection DataFlowIssue
-		online.start();
+		var l = load;
+		if (l == null)
+			throw new IllegalStateException("ProviderWithOnline load is not initialized");
+		var o = online;
+		if (o == null)
+			throw new IllegalStateException("ProviderWithOnline online is not initialized");
+		l.start();
+		o.start();
 	}
 
 	@Override

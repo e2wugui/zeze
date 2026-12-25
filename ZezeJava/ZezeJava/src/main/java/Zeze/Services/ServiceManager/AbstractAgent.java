@@ -1,6 +1,5 @@
 package Zeze.Services.ServiceManager;
 
-import java.util.Objects;
 import java.io.Closeable;
 import java.util.Iterator;
 import java.util.Map;
@@ -70,7 +69,10 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable, 
 	}
 
 	public Config getConfig() {
-		return Objects.requireNonNull(config);
+		var c = config;
+		if (c == null)
+			throw new IllegalStateException("Agent config is not initialized");
+		return c;
 	}
 
 	/**
@@ -113,10 +115,10 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable, 
 		var on = onSuspect;
 		if (on == null)
 			return;
-		//noinspection DataFlowIssue
-		if (config.getAppMainVersion() < version) {
+		var cfg = getConfig();
+		if (cfg.getAppMainVersion() < version) {
 			logger.debug("Suspect ignored: myVersion={} < deadVersion={} serverId={}",
-					config.getAppMainVersion(), version, serverId);
+					cfg.getAppMainVersion(), version, serverId);
 			return;
 		}
 		try {
@@ -319,8 +321,7 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable, 
 	public Id128UdpClient.FutureNode getUsableTid128CacheFuture(String globalName) {
 		var future = getLastTid128CacheFuture(globalName);
 		if (future == null || future.isCompletedExceptionally())
-			//noinspection DataFlowIssue
-			return allocateTid128CacheFuture(globalName, config.getDefaultTid128AllocCount());
+			return allocateTid128CacheFuture(globalName, getConfig().getDefaultTid128AllocCount());
 		return future;
 	}
 

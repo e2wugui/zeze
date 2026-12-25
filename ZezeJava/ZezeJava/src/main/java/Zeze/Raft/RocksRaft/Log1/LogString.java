@@ -14,13 +14,13 @@ import Zeze.Serialize.IByteBuffer;
 public class LogString extends Log {
 	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<string>");
 
-	public @Nullable String value;
+	public String value = "";
 
 	public LogString() {
 		super(TYPE_ID);
 	}
 
-	public LogString(@Nullable Bean belong, int varId, @Nullable String value) {
+	public LogString(@Nullable Bean belong, int varId, String value) {
 		this();
 		setBelong(belong);
 		setVariableId(varId);

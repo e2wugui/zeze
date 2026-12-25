@@ -1,6 +1,5 @@
 package Zeze.Services.ServiceManager;
 
-import java.util.Objects;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -15,7 +14,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.FuncLong;
 import Zeze.Util.LongConcurrentHashMap;
-import Zeze.Util.OutObject;
 import Zeze.Util.TaskCompletionSource;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -83,12 +81,12 @@ public class Id128UdpClient {
 			return stopped;
 		}
 		// 多次请求的allocateCount不一样,只记住第一次的.
-		var outFuture = new OutObject<FutureNode>();
+		var outFuture = new @Nullable FutureNode[1];
 		currentFuture.compute(globalName, (key, value) -> {
 			var current = value;
 			if (current == null)
 				current = new FutureNode(allocateCount);
-			outFuture.value = current; // 后面可能删除,所以需要用这个返回.
+			outFuture[0] = current; // 后面可能删除,所以需要用这个返回.
 			if (current.pending.incrementAndGet() < eSendImmediatelyGuard)
 				return current;
 
@@ -124,7 +122,10 @@ public class Id128UdpClient {
 			// 3.删除
 			return null;
 		});
-		return Objects.requireNonNull(outFuture.value);
+		var result = outFuture[0];
+		if (result == null)
+			throw new IllegalStateException("allocateFuture did not produce a FutureNode");
+		return result;
 	}
 
 	public void stop() throws Exception {
@@ -142,8 +143,12 @@ public class Id128UdpClient {
 		for (var futureNode : tailFuture.values())
 			completeIfPending(futureNode, stopped);
 		tailFuture.clear();
-		for (var eIt = pendingRpc.entryIterator(); eIt.moveToNext(); )
-			completeIfPending(Objects.requireNonNull(eIt.value().getFutureNode()), stopped);
+		for (var eIt = pendingRpc.entryIterator(); eIt.moveToNext(); ) {
+			var futureNode = eIt.value().getFutureNode();
+			if (futureNode == null)
+				throw new IllegalStateException("pending AllocateId128 missing futureNode");
+			completeIfPending(futureNode, stopped);
+		}
 		pendingRpc.clear();
 	}
 
@@ -184,8 +189,9 @@ public class Id128UdpClient {
 		var context = pendingRpc.remove(r.getSessionId());
 		if (context != null) {
 			var futureNode = context.getFutureNode();
+			if (futureNode == null)
+				throw new IllegalStateException("pending AllocateId128 missing futureNode");
 			// 判断是否已经设置过结果.迟到或乱序的rpc.
-			//noinspection DataFlowIssue
 			if (futureNode.pending.get() > 0) {
 				var futureContext = futureNode;
 				// 响应rpc只解码Result,Argument保持默认空值,所以这里只能用请求对象的name.
@@ -266,7 +272,8 @@ public class Id128UdpClient {
 
 				// 仅使本请求超时；其前驱仍可能由各自响应完成。扫描结束后统一摘除已完成节点。
 				var futureNode = r.getFutureNode();
-				//noinspection DataFlowIssue
+				if (futureNode == null)
+					throw new IllegalStateException("pending AllocateId128 missing futureNode");
 				if (futureNode.pending.get() > 0) {
 					futureNode.setException(new TimeoutException());
 					futureNode.pending.set(0); // 标记已设置结果

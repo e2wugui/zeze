@@ -1,7 +1,5 @@
 package Zeze.Transaction;
 
-import java.util.Objects;
-
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -86,15 +84,27 @@ public class DatabaseTikv extends Database {
 		return distTxn ? new TikvDistTrans() : new TikvTrans();
 	}
 
+	private RawKVClient requireClient() {
+		var c = client;
+		if (c == null)
+			throw new IllegalStateException("TiKV raw client not initialized (distTxn=true): " + getDatabaseUrl());
+		return c;
+	}
+
+	private KVClient requireTxnClient() {
+		var c = txnClient;
+		if (c == null)
+			throw new IllegalStateException("TiKV txn client not initialized (distTxn=false): " + getDatabaseUrl());
+		return c;
+	}
+
 	@Override
 	public void close() {
 		try {
 			if (distTxn)
-				//noinspection DataFlowIssue
-				txnClient.close();
+				requireTxnClient().close();
 			else
-				//noinspection DataFlowIssue
-				client.close();
+				requireClient().close();
 		} catch (Exception e) {
 			logger.error("", e);
 		}
@@ -129,8 +139,8 @@ public class DatabaseTikv extends Database {
 		private KV<Long, Boolean> saveDataWithSameVersionRaw(
 				ByteBuffer key, ByteBuffer data, long version) {
 			var keyBs = table.prefixedKey(key);
-			@SuppressWarnings("DataFlowIssue")
-			var oldValue = client.get(keyBs);
+			var rawClient = requireClient();
+			var oldValue = rawClient.get(keyBs);
 			var oldRaw = oldValue.isEmpty() || oldValue.get().isEmpty() ? null : oldValue.get();
 			if (oldRaw != null) {
 				var oldDv = new DataWithVersion();
@@ -146,7 +156,7 @@ public class DatabaseTikv extends Database {
 			dv.encode(bb);
 			var newBs = ByteString.copyFrom(bb.Bytes, bb.ReadIndex, bb.size());
 			try {
-				Objects.requireNonNull(client).compareAndSet(keyBs, Optional.ofNullable(oldRaw), newBs);
+				rawClient.compareAndSet(keyBs, Optional.ofNullable(oldRaw), newBs);
 			} catch (RawCASConflictException e) {
 				return KV.create(version, false);
 			}
@@ -158,8 +168,8 @@ public class DatabaseTikv extends Database {
 				ByteBuffer key, ByteBuffer data, long version) {
 			var keyBs = table.prefixedKey(key);
 			var startTs = session.getTimestamp().getVersion();
-			@SuppressWarnings("DataFlowIssue")
-			var oldRead = txnClient.get(keyBs, startTs);
+			var kvClient = requireTxnClient();
+			var oldRead = kvClient.get(keyBs, startTs);
 			var oldRaw = oldRead == null || oldRead.isEmpty() ? null : oldRead;
 			if (oldRaw != null) {
 				var oldDv = new DataWithVersion();
@@ -179,7 +189,7 @@ public class DatabaseTikv extends Database {
 			} catch (Exception e) {
 				// 失败后现取 TSO 重读：版本已变说明并发 CAS 输家（返回 false 重试），未变则重抛原始异常。
 				try {
-					var current = txnClient.get(keyBs, session.getTimestamp().getVersion());
+					var current = kvClient.get(keyBs, session.getTimestamp().getVersion());
 					var curDv = new DataWithVersion();
 					if (current != null && !current.isEmpty()) {
 						curDv.decode(ByteBuffer.Wrap(current.toByteArray()));
@@ -249,13 +259,13 @@ public class DatabaseTikv extends Database {
 		public @Nullable ByteBuffer find(ByteBuffer key) {
 			if (distTxn) {
 				// 现取 TSO 快照以读取其他进程最新已提交数据；distTxn 空值表示删除标记。
-				ByteString value = Objects.requireNonNull(txnClient).get(addKeyPrefixBS(key), session.getTimestamp().getVersion());
+				ByteString value = requireTxnClient().get(addKeyPrefixBS(key), session.getTimestamp().getVersion());
 				if (value == null)
 					return null;
 				return value.isEmpty() ? null : ByteBuffer.Wrap(value.toByteArray());
 			}
 			// raw 模式 0 字节值是合法数据，仅键不存在时返回 null。
-			var result = Objects.requireNonNull(client).get(addKeyPrefixBS(key));
+			var result = requireClient().get(addKeyPrefixBS(key));
 			return result.isEmpty() ? null : ByteBuffer.Wrap(result.get().toByteArray());
 		}
 
@@ -290,8 +300,7 @@ public class DatabaseTikv extends Database {
 				it = new ConcreteScanIterator(config, session.getRegionStoreClientBuilder(), startKey, endKey,
 						session.getTimestamp().getVersion());
 			else
-				//noinspection DataFlowIssue
-				it = client.scan0(startKey, endKey);
+				it = requireClient().scan0(startKey, endKey);
 			while (it.hasNext()) {
 				var kv = it.next();
 				var value = kv.getValue();
@@ -315,8 +324,7 @@ public class DatabaseTikv extends Database {
 				it = new ConcreteScanIterator(config, session.getRegionStoreClientBuilder(), startKey, endKey,
 						session.getTimestamp().getVersion());
 			else
-				//noinspection DataFlowIssue
-				it = client.scan0(startKey, endKey);
+				it = requireClient().scan0(startKey, endKey);
 			while (it.hasNext()) {
 				var kv = it.next();
 				if (distTxn && kv.getValue().isEmpty()) // distTxn空值=删除标记；raw的0字节值是合法数据
@@ -417,14 +425,12 @@ public class DatabaseTikv extends Database {
 		@Override
 		public void commit() {
 			if (datas != null && !datas.isEmpty()) {
-				//noinspection ConstantConditions
-				client.batchPut(datas);
+				requireClient().batchPut(datas);
 				datas.clear();
 			}
 			if (deleteKeys != null && !deleteKeys.isEmpty()) {
 				// raw 模式 batchPut 与 batchDelete 为两次独立 RPC（无跨操作原子性），强原子需求应使用 distTxn。
-				//noinspection ConstantConditions
-				client.batchDelete(deleteKeys);
+				requireClient().batchDelete(deleteKeys);
 				deleteKeys.clear();
 			}
 		}

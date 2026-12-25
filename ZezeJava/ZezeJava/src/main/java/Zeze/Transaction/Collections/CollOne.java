@@ -35,10 +35,10 @@ public final class CollOne<V extends Bean> extends Collection {
 		if (txn == null)
 			return value;
 
-		//noinspection unchecked,DataFlowIssue
-		var log = (LogOne<V>)txn.getLog(parent().objectId() + variableId());
-		//noinspection DataFlowIssue
-		return log != null ? log.value : value;
+		//noinspection unchecked
+		var log = (LogOne<V>)txn.getLog(requireParent().objectId() + variableId());
+		var next = log != null ? log.value : null;
+		return next != null ? next : value;
 	}
 
 	public void setValue(V value) {
@@ -48,9 +48,9 @@ public final class CollOne<V extends Bean> extends Collection {
 
 		if (isManaged()) {
 			// 先取写权限再挂接，避免拒绝路径污染输入 Bean 归属。
-			//noinspection unchecked,DataFlowIssue
+			//noinspection unchecked
 			var log = (LogOne<V>)Transaction.getCurrentVerifyWrite(this)
-				.logGetOrAdd(parent().objectId() + variableId(), () -> createLog(ChangeCaptureMode.DELTA));
+				.logGetOrAdd(requireParent().objectId() + variableId(), () -> createLog(ChangeCaptureMode.DELTA));
 			value.initRootInfoWithRedo(rootInfo, this);
 			log.setValue(value);
 		} else
@@ -79,8 +79,7 @@ public final class CollOne<V extends Bean> extends Collection {
 
 	@Override
 	public BeanChange createChange(@Nullable TransactionLog finalLog) {
-		//noinspection DataFlowIssue
-		return finalLog != null ? (LogOne<?>)finalLog : new LogOne<>(parent(), variableId(), this);
+		return finalLog != null ? (LogOne<?>)finalLog : new LogOne<>(requireParent(), variableId(), this);
 	}
 
 	@Override
@@ -115,7 +114,9 @@ public final class CollOne<V extends Bean> extends Collection {
 		case 0:
 			return;
 		case LogOne.REPLACE_TAG: {
-			V next = Objects.requireNonNull(valueFactory.get(), "CollOne valueFactory returned null");
+			V next = valueFactory.get();
+			if (next == null)
+				throw new IllegalStateException("CollOne valueFactory returned null");
 			next.decode(bb);
 			next.initRootInfo(rootInfo, this);
 			value = next;
@@ -154,7 +155,6 @@ public final class CollOne<V extends Bean> extends Collection {
 
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
-		//noinspection DataFlowIssue
-		return new LogOne<>(parent(), variableId(), this, value);
+		return new LogOne<>(requireParent(), variableId(), this, value);
 	}
 }

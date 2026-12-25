@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import java.util.Map;
 import Zeze.Arch.Beans.BSend;
 import Zeze.Builtin.Provider.Dispatch;
@@ -36,8 +34,14 @@ public class ProviderUserSession {
 	}
 
 	public @Nullable ProviderService getService() {
-		//noinspection DataFlowIssue
 		return (ProviderService)dispatch.requireSender().getService();
+	}
+
+	private ProviderService requireService() {
+		var service = getService();
+		if (service == null)
+			throw new IllegalStateException("dispatch sender has no ProviderService");
+		return service;
 	}
 
 	public String getAccount() {
@@ -80,7 +84,10 @@ public class ProviderUserSession {
 	}
 
 	public String getLinkName() {
-		return ProviderService.getLinkName(Objects.requireNonNull(getLink()));
+		var link = getLink();
+		if (link == null)
+			throw new IllegalStateException("dispatch has no link sender");
+		return ProviderService.getLinkName(link);
 	}
 
 	public @Nullable AsyncSocket getLink() {
@@ -136,8 +143,7 @@ public class ProviderUserSession {
 		if (link != null && !link.isClosed())
 			return link;
 		// 可能发生了重连，尝试再次查找发送。网络断开以后，linkSid已经不可靠。
-		//noinspection DataFlowIssue
-		var connector = getService().getLinks().get(getLinkName());
+		var connector = requireService().getLinks().get(getLinkName());
 		if (connector != null && connector.isHandshakeDone()) {
 			link = connector.getSocket();
 			if (link != null) {
@@ -168,16 +174,15 @@ public class ProviderUserSession {
 		sendResponse(Protocol.makeTypeId(moduleId, protocolId), fullEncodedProtocol);
 	}
 
-	protected boolean sendOnline(@Nullable AsyncSocket link, Send send) {
-		//noinspection DataFlowIssue
-		var providerImpl = getService().requireProviderApp().providerImplement;
+	protected boolean sendOnline(AsyncSocket link, Send send) {
+		var providerImpl = requireService().requireProviderApp().providerImplement;
 		if (providerImpl instanceof Zeze.Game.ProviderWithOnline gameProvider) {
 			var roleId = getRoleId();
 			if (roleId != null) {
 				var name = dispatch.Argument.getOnlineSetName();
 				var online = gameProvider.getOnline(name);
 				if (online != null)
-					return Objects.requireNonNull(online).send(Objects.requireNonNull(link), Map.of(getLinkSid(), roleId), send);
+					return online.send(link, Map.of(getLinkSid(), roleId), send);
 				logger.error("unknown onlineSetName: {}", name);
 			}
 			// 没有登录的会话不需要转给Online处理。转给Online是为了处理发送失败的结果。
@@ -188,8 +193,11 @@ public class ProviderUserSession {
 			var online = archProvider.getOnline();
 			var context = getContext();
 			var loginKey = new BLoginKey(getAccount(), context);
-			if (!context.isEmpty())
-				return Objects.requireNonNull(online).send(Objects.requireNonNull(link), Map.of(getLinkSid(), loginKey), send);
+			if (!context.isEmpty()) {
+				if (online == null)
+					throw new IllegalStateException("ProviderWithOnline online is not initialized");
+				return online.send(link, Map.of(getLinkSid(), loginKey), send);
+			}
 			// 没有登录的会话不需要转给Online处理。转给Online是为了处理发送失败的结果。
 			// 这种情况下，忽略发送结果。
 			return send.Send(link);

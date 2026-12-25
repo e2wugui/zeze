@@ -183,8 +183,8 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 			localDispatch.set(p);
 			int psize = arg.getProtocolData().size();
 			var session = newSession(p);
-			//noinspection DataFlowIssue
-			var zeze = sender.getService().getZeze();
+			var service = sender != null ? sender.getService() : null;
+			var zeze = service != null ? service.getZeze() : null;
 			var txn = Transaction.getCurrent();
 			if (txn == null && zeze != null && factoryHandle.Level != TransactionLevel.None) {
 				var outProtocol = new OutObject<Protocol<?>>();
@@ -193,8 +193,10 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 				var procName = factoryHandle.Class.getName()
 						+ ((header & FamilyClass.FamilyClassMask) == FamilyClass.Response ? ":Response" : "");
 				var r = TaskSpec.ofProcedureOut(zeze.newProcedure(() -> { // 创建存储过程并且在当前线程中调用。
-						//noinspection DataFlowIssue
-						var p3 = factoryHandle.Factory.create();
+						var factory = factoryHandle.Factory;
+						if (factory == null)
+							throw new IllegalStateException("ProtocolFactoryHandle.Factory is null: " + typeId);
+						var p3 = factory.create();
 						p3.decode(ByteBuffer.Wrap(arg.getProtocolData()));
 						p3.setSender(sender);
 						p3.setUserState(session);
@@ -226,8 +228,10 @@ public abstract class ProviderImplement extends AbstractProviderImplement {
 				return r;
 			}
 
-			//noinspection DataFlowIssue
-			p2 = factoryHandle.Factory.create();
+			var factory = factoryHandle.Factory;
+			if (factory == null)
+				throw new IllegalStateException("ProtocolFactoryHandle.Factory is null: " + typeId);
+			p2 = factory.create();
 			p2.decode(ByteBuffer.Wrap(arg.getProtocolData()));
 			p2.setSender(sender);
 			p2.setUserState(session);

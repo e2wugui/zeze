@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.Random;
+import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
 import Zeze.Transaction.IGlobalAgent.AcquireResult;
 
@@ -154,6 +155,7 @@ public abstract class Record extends ReentrantLock {
 
 	public abstract void setDirty();
 
+	@Contract("_, _, false -> !null")
 	public abstract @Nullable AcquireResult acquire(int state, boolean fresh, boolean noWait);
 
 	public abstract void commit(RecordAccessed accessed);

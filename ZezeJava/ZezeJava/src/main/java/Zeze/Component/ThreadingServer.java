@@ -262,16 +262,15 @@ public class ThreadingServer extends AbstractThreadingServer {
 		var threads = simulateThreadsByServerId.computeIfAbsent(p.Argument.getServerId(), SimulateThreads::new);
 		lock();
 		try {
-			if (null == threads.lastAppSerial) {
+			var last = threads.lastAppSerial;
+			if (null == last) {
 				threads.lastAppSerial = p.Argument;
 				threads.activeTime = System.currentTimeMillis();
 				return 0;
 			}
-			//noinspection DataFlowIssue
-			if (threads.lastAppSerial.getAppSerialId() != p.Argument.getAppSerialId()) {
+			if (last.getAppSerialId() != p.Argument.getAppSerialId()) {
 				// 仅更大 appSerialId 的新实例接管并释放旧资源，忽略迟到的旧实例心跳
-				//noinspection DataFlowIssue
-				if (p.Argument.getAppSerialId() > threads.lastAppSerial.getAppSerialId()) {
+				if (p.Argument.getAppSerialId() > last.getAppSerialId()) {
 					threads.release();
 					threads.lastAppSerial = p.Argument;
 					threads.activeTime = System.currentTimeMillis();

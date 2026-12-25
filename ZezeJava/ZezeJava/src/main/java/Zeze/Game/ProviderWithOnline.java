@@ -98,10 +98,14 @@ public class ProviderWithOnline extends ProviderImplement {
 	public void start() {
 		lock();
 		try {
-			//noinspection DataFlowIssue
-			load.start();
-			//noinspection DataFlowIssue
-			online.start();
+			var l = load;
+			if (l == null)
+				throw new IllegalStateException("ProviderWithOnline load is not initialized");
+			var o = online;
+			if (o == null)
+				throw new IllegalStateException("ProviderWithOnline online is not initialized");
+			l.start();
+			o.start();
 		} finally {
 			unlock();
 		}

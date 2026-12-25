@@ -32,8 +32,7 @@ public final class Savepoint {
 		var logs = this.logs;
 		if (logs != null) {
 			var newLogs = new LongHashMap<>(logs);
-			//noinspection DataFlowIssue
-			newLogs.foreachUpdate((__, v) -> v.beginSavepoint());
+			newLogs.foreachUpdate((__, v) -> v != null ? v.beginSavepoint() : null);
 			sp.logs = newLogs;
 		}
 		return sp;

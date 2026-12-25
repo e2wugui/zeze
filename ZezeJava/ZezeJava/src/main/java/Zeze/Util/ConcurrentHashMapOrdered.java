@@ -113,7 +113,9 @@ public class ConcurrentHashMapOrdered<K, V> implements Iterable<V> {
 			if (!hasNext())
 				throw new NoSuchElementException();
 
-			V next = Objects.requireNonNull(value);
+			V next = value;
+			if (next == null)
+				throw new IllegalStateException("iterator value is null");
 			value = null;
 			return next;
 		}

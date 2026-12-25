@@ -95,7 +95,7 @@ public final class RaftConfig {
 		return name;
 	}
 
-	public String requireName() {
+	String requireName() {
 		var n = name;
 		if (n == null)
 			throw new IllegalStateException("RaftConfig name is not set");

@@ -202,18 +202,19 @@ public class Cache {
 		try {
 			if (closed)
 				throw new IllegalStateException("cache is closed: " + name);
-			if (todayDays != nowDays) {
+			var file = todayFile;
+			if (todayDays != nowDays || file == null) {
 				// 追加模式打开当天清单，避免同日重启截断已登记条目。
-				var oldFile = todayFile;
-				todayFile = new FileOutputStream(Paths.get(name, "days_" + nowDays + ".b64").toFile(), true);
+				var oldFile = file;
+				file = new FileOutputStream(Paths.get(name, "days_" + nowDays + ".b64").toFile(), true);
+				todayFile = file;
 				todayDays = nowDays;
 				if (oldFile != null)
 					oldFile.close();
 			}
 			// 新文件显式标记编码版本；旧 days_N 清单继续按原格式读取。
 			String encoded = Base64.getEncoder().encodeToString(id.getBytes(StandardCharsets.UTF_8));
-			//noinspection DataFlowIssue
-			todayFile.write((encoded + "\n").getBytes(StandardCharsets.US_ASCII));
+			file.write((encoded + "\n").getBytes(StandardCharsets.US_ASCII));
 		} finally {
 			resourceLock.unlock();
 		}

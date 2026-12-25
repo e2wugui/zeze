@@ -1,7 +1,5 @@
 package Zeze.Net;
 
-import java.util.Objects;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -25,7 +23,10 @@ import org.jspecify.annotations.Nullable;
 public class DatagramSession extends AsyncSocket {
 	@Override
 	public Service getService() {
-		return Objects.requireNonNull(super.getService());
+		var svc = super.getService();
+		if (svc == null)
+			throw new IllegalStateException("DatagramSession has no service");
+		return svc;
 	}
 
 	private static final Logger logger = LogManager.getLogger(DatagramSession.class);

@@ -19,25 +19,27 @@ public final class GlobalClient extends Service {
 	private static final IOException loginException = new IOException("login failed");
 	private static final IOException reloginTimeoutException = new IOException("relogin timeout");
 
+	private final Application zeze;
+
 	public GlobalClient(GlobalAgent agent, @Nullable Application zeze) {
 		super(agent.getZeze().getProjectName() + ".GlobalClient", zeze);
+		this.zeze = agent.getZeze();
 	}
 
 	@Override
 	public void OnHandshakeDone(AsyncSocket so) {
 		// HandshakeDone 在 login|reLogin 完成以后才设置。
 
-		var agent = (GlobalAgent.Agent)so.getUserState();
-		//noinspection DataFlowIssue
+		if (!(so.getUserState() instanceof GlobalAgent.Agent agent))
+			throw new IllegalStateException("GlobalClient socket missing Agent userState: " + so);
 		if (agent.getLoginTimes().get() > 0) {
 			var reLogin = new ReLogin();
-			//noinspection DataFlowIssue
-			reLogin.Argument.serverId = getZeze().getConfig().getServerId();
+			reLogin.Argument.serverId = zeze.getConfig().getServerId();
 			reLogin.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
 			// 必须携带 debugMode，否则 GCM processReLogin 会覆盖会话的调试豁免。
 			reLogin.Argument.debugMode = Reflect.inDebugMode;
 			// GCM 侧逐 key release 耗时可能超过默认 5s，使用可配登录超时。
-			reLogin.setTimeout(getZeze().getConfig().getGlobalCacheManagerLoginTimeout());
+			reLogin.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
 			logger.debug("GlobalClient Send ReLogin: {}", reLogin.Argument);
 			reLogin.Send(so, (ThisRpc) -> {
 				if (reLogin.isTimeout()) {
@@ -46,15 +48,16 @@ public final class GlobalClient extends Service {
 					// 清理本地已经分配的记录锁。
 					// 1. 关闭网络。
 					so.close(new IOException("GlobalAgent.ReLogin Fail code=" + reLogin.getResultCode()));
-					//noinspection DataFlowIssue
-					so.getConnector().stop();
+					var connector = so.getConnector();
+					if (connector == null)
+						throw new IllegalStateException("GlobalClient socket missing connector: " + so);
+					connector.stop();
 					// 2. 开始清理，由守护线程保护，必须成功。
-					agent.startRelease(getZeze(), () -> {
+					agent.startRelease(zeze, () -> {
 						// 3. 重置登录次数，下一次连接成功，会发送Login。
 						agent.getLoginTimes().getAndSet(0);
 						// 4. 开始网络连接。
-						//noinspection DataFlowIssue
-						so.getConnector().start();
+						connector.start();
 					});
 				} else {
 					logger.debug("GlobalClient Recv Login 1");
@@ -66,11 +69,10 @@ public final class GlobalClient extends Service {
 			});
 		} else {
 			var login = new Login();
-			//noinspection DataFlowIssue
-			login.Argument.serverId = getZeze().getConfig().getServerId();
+			login.Argument.serverId = zeze.getConfig().getServerId();
 			login.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
 			login.Argument.debugMode = Reflect.inDebugMode;
-			login.setTimeout(getZeze().getConfig().getGlobalCacheManagerLoginTimeout()); // 同ReLogin
+			login.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout()); // 同ReLogin
 			logger.debug("GlobalClient Send Login: {}", login.Argument);
 			login.Send(so, (ThisRpc) -> {
 				if (login.isTimeout() || login.getResultCode() != 0) {
@@ -102,7 +104,6 @@ public final class GlobalClient extends Service {
 	public void dispatchProtocol(Protocol<?> p,
 								 ProtocolFactoryHandle<?> factoryHandle) throws Exception {
 		// Reduce 很重要。必须得到执行，不能使用默认线程池(Task.Run),防止饥饿。
-		//noinspection DataFlowIssue
 		Task.getCriticalThreadPool().execute(() -> TaskSpec.ofFunc(() -> p.handle(this, factoryHandle), p).call());
 	}
 

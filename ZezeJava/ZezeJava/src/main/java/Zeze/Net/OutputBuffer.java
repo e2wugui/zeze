@@ -73,7 +73,7 @@ public final class OutputBuffer implements Codec, Closeable {
 				if (length == 0)
 					return;
 				offset += count;
-				tail = pushAndAllocTail();
+				tail = pushAndAllocTail(tail);
 			}
 		}
 	}
@@ -83,16 +83,14 @@ public final class OutputBuffer implements Codec, Closeable {
 		if (tail == null)
 			this.tail = tail = allocator.alloc();
 		else if (tail.remaining() <= 0)
-			tail = pushAndAllocTail();
+			tail = pushAndAllocTail(tail);
 		tail.put(b);
 		size++;
 	}
 
-	private ByteBuffer pushAndAllocTail() {
-		var tail = this.tail;
+	private ByteBuffer pushAndAllocTail(ByteBuffer tail) {
 		// 先分配新缓冲，避免分配失败时旧 tail 已切到读模式或所有权不清。
 		var next = allocator.alloc();
-		//noinspection DataFlowIssue
 		tail.limit(tail.position());
 		tail.position(tailPos);
 		buffers.addLast(tail);

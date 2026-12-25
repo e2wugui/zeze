@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Objects;
 import java.util.concurrent.Future;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -107,12 +106,15 @@ public class Daemon {
 	}
 
 	private static int mainRun() {
+		var socket = udpSocket;
+		if (socket == null)
+			throw new IllegalStateException("Daemon udpSocket is not initialized");
 		while (true) {
 			try {
 				// 轮询：等待Global配置以及等待子进程退出。
 				Command cmd = null;
 				try {
-					cmd = receiveCommand(Objects.requireNonNull(udpSocket));
+					cmd = receiveCommand(socket);
 				} catch (SocketTimeoutException ex) {
 					// 超时后检查子进程状态。
 				} catch (Throwable ex) {
@@ -120,7 +122,7 @@ public class Daemon {
 					logger.error("Daemon.receiveCommand bad packet", ex);
 				}
 				if (cmd instanceof ServerCommand serverCommand)
-					handleServerCommand(serverCommand, Objects.requireNonNull(udpSocket));
+					handleServerCommand(serverCommand, socket);
 				// Monitor 可能已销毁并清空子进程引用，返回非零以触发重启。
 				var subprocess = Daemon.subprocess;
 				if (subprocess == null || subprocess.waitFor(0, TimeUnit.MILLISECONDS))
@@ -136,23 +138,25 @@ public class Daemon {
 	private static void handleServerCommand(ServerCommand cmd, DatagramSocket socket) throws InterruptedException {
 		if (cmd.instanceId == 0 || cmd.instanceId != childInstanceId)
 			return;
-		var peer = Objects.requireNonNull(cmd.peer);
+		var peer = cmd.peer;
+		if (peer == null)
+			throw new IllegalStateException("Daemon command peer is null: " + cmd.command());
 		var monitor = monitors.get(cmd.serverId);
 		if (cmd instanceof Register reg) {
 			if (reg.globalCount <= 0 || reg.globalCount > 1024) {
-				reply(socket, reg, 2);
+				reply(socket, peer, reg, 2);
 				return;
 			}
 			if (monitor == null) {
-				monitor = new Monitor(reg);
+				monitor = new Monitor(reg, peer, socket);
 				monitors.put(reg.serverId, monitor);
 				monitor.start();
 			} else if (!monitor.peerSocketAddress.equals(peer) || reg.globalCount != monitor.slots.length()) {
-				reply(socket, reg, 1);
+				reply(socket, peer, reg, 1);
 				return;
 			}
 			// 重发注册只补应答，不能清空现有状态或恢复已注销的监管。
-			reply(socket, reg, 0);
+			reply(socket, peer, reg, 0);
 			return;
 		}
 
@@ -160,7 +164,7 @@ public class Daemon {
 		if (monitor == null || !monitor.peerSocketAddress.equals(peer))
 			return;
 		if (cmd instanceof Unregister) {
-			reply(socket, cmd, monitor.unregister() ? 0 : 1);
+			reply(socket, peer, cmd, monitor.unregister() ? 0 : 1);
 			return;
 		}
 		if (monitor.unregistered)
@@ -168,11 +172,11 @@ public class Daemon {
 
 		if (cmd instanceof GlobalOn on) {
 			if (!monitor.validIndex(on.globalIndex) || on.activeTime <= 0) {
-				reply(socket, on, 2);
+				reply(socket, peer, on, 2);
 				return;
 			}
 			monitor.configure(on);
-			reply(socket, on, 0);
+			reply(socket, peer, on, 0);
 		} else if (cmd instanceof ActiveTime report) {
 			if (monitor.validIndex(report.globalIndex))
 				monitor.report(report);
@@ -182,9 +186,9 @@ public class Daemon {
 		}
 	}
 
-	private static void reply(DatagramSocket socket, ServerCommand request, int code) {
+	private static void reply(DatagramSocket socket, SocketAddress peer, ServerCommand request, int code) {
 		try {
-			sendCommand(socket, Objects.requireNonNull(request.peer),
+			sendCommand(socket, peer,
 					new CommonResult(request.reliableSerialNo, request.instanceId, code));
 		} catch (IOException e) {
 			// 请求会重发，单次应答失败不影响守护循环。
@@ -336,7 +340,7 @@ public class Daemon {
 				pendingsLock.lock();
 				try {
 					if (timer == null) {
-						timer = TaskSpec.ofAction(() -> {
+						var scheduled = TaskSpec.ofAction(() -> {
 							var now = System.currentTimeMillis();
 							for (var it = pendings.entryIterator(); it.moveToNext(); ) {
 								var pending = it.value();
@@ -351,8 +355,8 @@ public class Daemon {
 								}
 							}
 						}).schedulePeriodNow(1000, 1000);
-						//noinspection DataFlowIssue
-						ShutdownHook.add(() -> timer.cancel(false));
+						timer = scheduled;
+						ShutdownHook.add(() -> scheduled.cancel(false));
 					}
 				} finally {
 					pendingsLock.unlock();
@@ -424,6 +428,7 @@ public class Daemon {
 		}
 
 		private final SocketAddress peerSocketAddress;
+		private final DatagramSocket socket;
 		private final long instanceId;
 		private final AtomicReferenceArray<@Nullable Slot> slots;
 		private volatile boolean unregistered;
@@ -431,8 +436,9 @@ public class Daemon {
 		private final CountDownLatch stopped = new CountDownLatch(1);
 		private boolean expiring; // 在 Monitor 锁下与注销决定强杀先后。
 
-		public Monitor(Register reg) {
-			peerSocketAddress = Objects.requireNonNull(reg.peer);
+		public Monitor(Register reg, SocketAddress peer, DatagramSocket socket) {
+			peerSocketAddress = peer;
+			this.socket = socket;
 			instanceId = reg.instanceId;
 			slots = new AtomicReferenceArray<>(reg.globalCount);
 		}
@@ -499,7 +505,7 @@ public class Daemon {
 							logger.info("sendCommand Release-{} {} - {} > {}", i, now, slot.activeTime,
 									slot.config.serverDaemonTimeout);
 							try {
-								sendCommand(Objects.requireNonNull(udpSocket), peerSocketAddress,
+								sendCommand(socket, peerSocketAddress,
 										new Release(instanceId, i));
 							} catch (IOException e) {
 								logger.warn("sendCommand Release-{} failed, skip this round.", i, e);

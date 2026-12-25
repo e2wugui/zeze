@@ -5,6 +5,7 @@ import java.util.HashMap;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
+import org.jspecify.annotations.Nullable;
 
 import Zeze.Collections.Persistents;
 
@@ -20,7 +21,7 @@ public class LogSet1<V> extends LogSet<V> {
 
 	protected final SerializeHelper.CodecFuncs<V> valueCodecFuncs;
 
-	private final HashMap<V, Object> modified = new HashMap<>();
+	private final HashMap<V, @Nullable Object> modified = new HashMap<>();
 
 	public LogSet1(Class<V> valueClass) {
 		super(Zeze.Transaction.Bean.hashLog(logTypeIdHead, valueClass));
@@ -32,7 +33,7 @@ public class LogSet1<V> extends LogSet<V> {
 		this.valueCodecFuncs = valueCodecFuncs;
 	}
 
-	public final HashMap<V, Object> getModified() {
+	public final HashMap<V, @Nullable Object> getModified() {
 		return modified;
 	}
 

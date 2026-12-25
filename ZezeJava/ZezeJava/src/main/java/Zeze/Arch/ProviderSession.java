@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.Provider.BLoad;
 import Zeze.Util.Str;
@@ -16,7 +14,7 @@ public class ProviderSession {
 
 	protected volatile int serverId;
 	protected volatile long sessionId;
-	protected volatile @Nullable String serverLoadIp = "";
+	protected volatile String serverLoadIp = "";
 	protected volatile long appVersion;
 	protected volatile int serverLoadPort;
 	protected volatile boolean disableChoice = false;

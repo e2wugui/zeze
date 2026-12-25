@@ -30,8 +30,10 @@ public class ProviderOnly extends ProviderImplement {
 	}
 
 	public void start() {
-		//noinspection DataFlowIssue
-		load.start();
+		var l = load;
+		if (l == null)
+			throw new IllegalStateException("ProviderOnly is not created");
+		l.start();
 	}
 
 	@Override

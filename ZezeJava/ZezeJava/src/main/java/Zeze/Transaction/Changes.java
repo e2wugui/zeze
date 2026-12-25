@@ -228,8 +228,10 @@ public final class Changes {
 			case Remove:
 				break;
 			case Put:
-				//noinspection DataFlowIssue
-				value.encode(bb);
+				var putValue = value;
+				if (putValue == null)
+					throw new IllegalStateException("Put record change missing value: " + table.getName());
+				putValue.encode(bb);
 				break;
 			case Edit:
 				var root = beanChange;

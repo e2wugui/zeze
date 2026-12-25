@@ -77,14 +77,10 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			RegisterRocksTables(rocks);
 			RegisterProtocols(rocks.requireRaft().getServer());
 
-			//noinspection DataFlowIssue
-			tableAutoKey = rocks.<String, BAutoKey>getTableTemplate("tAutoKey").openTable();
-			//noinspection DataFlowIssue
-			tableSession = rocks.<String, BSession>getTableTemplate("tSession").openTable();
-			//noinspection DataFlowIssue
-			tableLoadObservers = rocks.<String, BLoadObservers>getTableTemplate("tLoadObservers").openTable();
-			//noinspection DataFlowIssue
-			tableServerState = rocks.<String, BServerState>getTableTemplate("tServerState").openTable();
+			tableAutoKey = this.<String, BAutoKey>requireTableTemplate("tAutoKey").openTable();
+			tableSession = this.<String, BSession>requireTableTemplate("tSession").openTable();
+			tableLoadObservers = this.<String, BLoadObservers>requireTableTemplate("tLoadObservers").openTable();
+			tableServerState = this.<String, BServerState>requireTableTemplate("tServerState").openTable();
 			// 处理器可能在start返回前运行，依赖表必须先全部就绪。
 			rocks.getRaft().getServer().start();
 
@@ -113,13 +109,19 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		cancelSuspectTiers();
 	}
 
+	private <K, V extends Zeze.Raft.RocksRaft.Bean> Zeze.Raft.RocksRaft.TableTemplate<K, V> requireTableTemplate(String name) {
+		var t = rocks.<K, V>getTableTemplate(name);
+		if (t == null)
+			throw new IllegalStateException("Table template '" + name + "' not registered");
+		return t;
+	}
+
 	/** 调用方全程持SM锁；只有已应用完整日志前缀，才能基于当前状态生成下一条增量。 */
 	private Procedure newProcedure(FuncLong action) {
 		var procedure = rocks.newProcedure(action);
 		procedure.setFunc(() -> {
 			// Leader 尚未应用完整日志前缀时返回 RaftRetry，防止基于旧缓存生成与迟到日志冲突的增量
-			var raft = rocks.getRaft();
-			//noinspection DataFlowIssue
+			var raft = rocks.requireRaft();
 			raft.lock();
 			try {
 				var sequence = raft.getLogSequence();
@@ -143,8 +145,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			// closed 检查与 rocks 访问同在 SM 锁内，与 close() 锁屏障互斥
 			if (closed)
 				return;
-			//noinspection DataFlowIssue
-			if (!raft.isWorkingLeader())
+			if (raft == null || !raft.isWorkingLeader())
 				return;
 			var server = raft.getServer();
 			record DeadSession(String name, long sessionId) {
@@ -416,11 +417,9 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		var count = r.Argument.getCount();
 		var name = r.Argument.getName();
 		// 校验分配数量与 name 长度上限，防止恶意大 count 或超长 key 放大 Raft 持久状态
-		//noinspection DataFlowIssue
-		if (count < 1 || count > Tid128Cache.ALLOCATE_COUNT_MAX
+		if (name == null || count < 1 || count > Tid128Cache.ALLOCATE_COUNT_MAX
 			|| name.getBytes(StandardCharsets.UTF_8).length > 128) {
-			//noinspection DataFlowIssue
-			warnAllocateIdRejected("invalid count=" + count + " name.chars=" + name.length());
+			warnAllocateIdRejected("invalid count=" + count + " name.chars=" + (name != null ? name.length() : -1));
 			return Zeze.Transaction.Procedure.ErrorRequestId;
 		}
 		// tAutoKey 存已交付游标不可删行逐出（删行会重号），超唯一名上限直接拒绝
@@ -605,9 +604,11 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			return;
 		var tier = new SuspectTier(deadVersion, deadVersion);
 		var old = suspectTiers.put(deadServerId, tier);
-		if (old != null && old.timer != null)
-			//noinspection DataFlowIssue
-			old.timer.cancel(false); // 死者反复闪断：新周期覆盖旧升档链
+		if (old != null) {
+			var oldTimer = old.timer;
+			if (oldTimer != null)
+				oldTimer.cancel(false); // 死者反复闪断：新周期覆盖旧升档链
+		}
 		if (closed) {
 			suspectTiers.remove(deadServerId, tier);
 			return;
@@ -667,9 +668,11 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 	@Override
 	protected long ProcessTakeoverDoneRequest(TakeoverDone r) {
 		var tier = suspectTiers.remove(r.Argument.deadServerId);
-		if (tier != null && tier.timer != null)
-			//noinspection DataFlowIssue
-			tier.timer.cancel(false);
+		if (tier != null) {
+			var timer = tier.timer;
+			if (timer != null)
+				timer.cancel(false);
+		}
 		logger.info("TakeoverDone serverId={} taker={} version={} tier={}",
 				r.Argument.deadServerId, r.Argument.takerServerId, r.Argument.takerVersion,
 				tier == null ? -1 : tier.tierVersion);
@@ -691,8 +694,8 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			warnSvcRejected("setLoad ip over size");
 			return Zeze.Transaction.Procedure.ErrorRequestId;
 		}
-		var netSession = requireSession(r);
-		if (netSession == null)
+		var activeSession = requireSession(r);
+		if (activeSession == null)
 			return 0; // 未Login已应答ErrorNotLogin
 		var loadObservers = tableLoadObservers.get(r.Argument.ip + "_" + r.Argument.port);
 		if (loadObservers == null) {
@@ -770,16 +773,19 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 	// 本模块局部取-21。
 	public static final long ErrorSessionName = -21;
 
+	private record ActiveSession(Session net, BSession row) {
+	}
+
 	/**
 	 * 会话名前置条件还必须验证连接归属：同名新连接 Login 后旧连接仍有 Session，
 	 * 但它不能再修改新连接的注册/订阅。与 cleanupSessionRow 使用同一持久 sessionId 契约。
 	 */
-	private @Nullable Session requireSession(Zeze.Net.Rpc<?, ?> r) {
+	private @Nullable ActiveSession requireSession(Zeze.Net.Rpc<?, ?> r) {
 		var sender = r.getSender();
 		if (sender == null || !isSenderAlive(sender) || !(sender.getUserState() instanceof Session netSession))
 			return notLogin(r);
 		var row = tableSession.get(netSession.name);
-		return row != null && row.getSessionId() == sender.getSessionId() ? netSession : notLogin(r);
+		return row != null && row.getSessionId() == sender.getSessionId() ? new ActiveSession(netSession, row) : notLogin(r);
 	}
 
 	private boolean isSenderAlive(@Nullable AsyncSocket sender) {
@@ -787,7 +793,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		return sender != null && rocks.requireRaft().getServer().GetSocket(sender.getSessionId()) == sender;
 	}
 
-	private @Nullable Session notLogin(Zeze.Net.Rpc<?, ?> r) {
+	private @Nullable ActiveSession notLogin(Zeze.Net.Rpc<?, ?> r) {
 		r.SendResultCode(ErrorNotLogin);
 		return null;
 	}
@@ -801,8 +807,8 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		for (var info : r.Argument.getRemove())
 			if (!isLegalServiceIdentity(info.getServiceIdentity()))
 				return Zeze.Transaction.Procedure.ErrorRequestId;
-		var netSession = requireSession(r);
-		if (netSession == null)
+		var activeSession = requireSession(r);
+		if (activeSession == null)
 			return 0; // 未Login已应答ErrorNotLogin
 		var notifies = new HashMap<AsyncSocket, Edit>();
 
@@ -821,7 +827,8 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			}
 		}
 		var finalAdds = ServiceManagerServer.finalRegistrations(r.Argument.getAdd());
-		var sessionRow = tableSession.get(netSession.name);
+		var sessionRow = activeSession.row();
+		var sessionName = activeSession.net().name;
 		var finalRegisters = new HashSet<>(sessionRow.getRegisters().keys());
 		var removeKeys = new HashSet<BServiceInfoKeyRocks>();
 		for (var info : r.Argument.getRemove()) {
@@ -838,7 +845,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			warnSvcRejected("session registers exceeded " + SVC_PER_SESSION_MAX);
 			return Zeze.Transaction.Procedure.ErrorRequestId;
 		}
-		var evictions = planUniqueServiceNames(requestedNames, removeKeys, netSession.name);
+		var evictions = planUniqueServiceNames(requestedNames, removeKeys, sessionName);
 		if (evictions == null)
 			return Zeze.Transaction.Procedure.ErrorRequestId;
 
@@ -846,10 +853,8 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		for (var unReg : r.Argument.getRemove()) {
 			var state = tableServerState.get(unReg.getServiceName());
 			if (state != null)
-				removeAndCollectNotifyAllVersions(state, unReg.getServiceIdentity(), netSession.name, notifies);
-			var session = tableSession.get(netSession.name);
-			//noinspection DataFlowIssue
-			session.getRegisters().remove(toRocksKey(unReg)); // ignore remove failed
+				removeAndCollectNotifyAllVersions(state, unReg.getServiceIdentity(), sessionName, notifies);
+			sessionRow.getRegisters().remove(toRocksKey(unReg)); // ignore remove failed
 		}
 
 		for (var name : evictions)
@@ -857,14 +862,12 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 
 		// step 2: add
 		for (var reg : finalAdds) {
-			var session = tableSession.get(netSession.name);
 			// 允许重复登录，断线重连Agent不好原子实现重发。
-			//noinspection DataFlowIssue
-			session.getRegisters().put(toRocksKey(reg), toRocks(reg, netSession.name));
+			sessionRow.getRegisters().put(toRocksKey(reg), toRocks(reg, sessionName));
 			var state = tableServerState.getOrAdd(reg.getServiceName());
 			if (!state.getServiceName().equals(reg.getServiceName()))
 				state.setServiceName(reg.getServiceName());
-			addAndCollectNotify(state, reg, netSession.name, notifies);
+			addAndCollectNotify(state, reg, sessionName, notifies);
 		}
 
 		// 应答与增量通知须在 Raft 提交成功后发出，避免回滚后客户端与订阅者视图不一致
@@ -932,16 +935,17 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 	@Override
 	protected long ProcessSubscribeRequest(Subscribe r) {
 		logger.info("{}: Subscribe {}", r.getSender(), r.Argument);
-		var netSession = requireSession(r);
-		if (netSession == null)
+		var activeSession = requireSession(r);
+		if (activeSession == null)
 			return 0; // 未Login已应答ErrorNotLogin
 		// 每会话订阅数+serviceName长度+全局唯一名上限（对齐Edit面）。
 		if (r.Argument.subs.size() > SVC_EDIT_BATCH_MAX) {
 			warnSvcRejected("subscribe batch exceeded " + SVC_EDIT_BATCH_MAX);
 			return Zeze.Transaction.Procedure.ErrorRequestId;
 		}
-		//noinspection DataFlowIssue
-		var finalSubscriptions = new HashSet<>(tableSession.get(netSession.name).getSubscribes().keys());
+		var session = activeSession.row();
+		var sessionName = activeSession.net().name;
+		var finalSubscriptions = new HashSet<>(session.getSubscribes().keys());
 		var requestedNames = new HashSet<String>();
 		for (var info : r.Argument.subs) {
 			if (isOverUtf8Bytes(info.getServiceName(), SVC_NAME_MAX_BYTES)) {
@@ -955,19 +959,17 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			warnSvcRejected("session subscribes exceeded " + SVC_PER_SESSION_MAX);
 			return Zeze.Transaction.Procedure.ErrorRequestId;
 		}
-		var evictions = planUniqueServiceNames(requestedNames, Set.of(), netSession.name);
+		var evictions = planUniqueServiceNames(requestedNames, Set.of(), sessionName);
 		if (evictions == null)
 			return Zeze.Transaction.Procedure.ErrorRequestId;
 		for (var name : evictions)
 			tableServerState.remove(name);
-		var session = tableSession.get(netSession.name);
 		for (var info : r.Argument.subs) {
-			//noinspection DataFlowIssue
 			session.getSubscribes().put(info.getServiceName(), toRocks(info));
 			var state = tableServerState.getOrAdd(info.getServiceName());
 			if (!state.getServiceName().equals(info.getServiceName()))
 				state.setServiceName(info.getServiceName());
-			subscribeAndCollect(state, r, info, netSession.name);
+			subscribeAndCollect(state, r, info, sessionName);
 		}
 		// 须在 Raft 提交成功后应答，避免回滚后客户端误以为订阅已生效
 		var t = Zeze.Raft.RocksRaft.Transaction.getCurrent();
@@ -1015,16 +1017,16 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 	@Override
 	protected long ProcessUnSubscribeRequest(UnSubscribe r) {
 		logger.info("{}: UnSubscribe {}", r.getSender(), r.Argument);
-		var netSession = requireSession(r);
-		if (netSession == null)
+		var activeSession = requireSession(r);
+		if (activeSession == null)
 			return 0; // 未Login已应答ErrorNotLogin
-		var session = tableSession.get(netSession.name);
+		var session = activeSession.row();
+		var sessionName = activeSession.net().name;
 		for (var serviceName : r.Argument.serviceNames) {
-			//noinspection DataFlowIssue
 			var sub = session.getSubscribes().get(serviceName);
 			session.getSubscribes().remove(serviceName);
 			if (sub != null) {
-				unSubscribeNow(netSession.name, serviceName);
+				unSubscribeNow(sessionName, serviceName);
 			}
 		}
 		// 须在 Raft 提交成功后应答，避免回滚后客户端误以为退订已生效
@@ -1052,10 +1054,8 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		state.getSimple().put(ssName, toRocks(subInfo));
 		r.Result.map.put(state.getServiceName(), new BServiceInfosVersion(subInfo.getVersion(), state));
 
-		var netSession = (Session)r.requireSender().getUserState();
 		for (var versions : state.getServiceInfosVersion().values())
 			for (var info : versions.getServiceInfos().values())
-				//noinspection DataFlowIssue
-				addLoadObserver(info.getPassiveIp(), info.getPassivePort(), netSession.name);
+				addLoadObserver(info.getPassiveIp(), info.getPassivePort(), ssName);
 	}
 }

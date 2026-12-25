@@ -9,7 +9,6 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Supplier;
 import Zeze.Application;
 import Zeze.Config.DatabaseConf;
@@ -691,7 +690,9 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			var table = getDatabase().getTable(name);
 			if (table == null)
 				throw new IllegalStateException("not found table: " + name);
-			var r = Objects.requireNonNull(table.getRelationalTable());
+			var r = table.getRelationalTable();
+			if (r == null)
+				throw new IllegalStateException("relational table metadata missing: " + name);
 			if (r.add.isEmpty() && r.remove.isEmpty() && r.change.isEmpty()) {
 				// 元数据无差分时仍与物理列对账，补齐物理缺失列。
 				try {
@@ -713,8 +714,12 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				var physical = getPhysicalColumns();
 				r.add.removeIf(c -> physical.contains(c.name.toLowerCase(java.util.Locale.ROOT)));
 				r.remove.removeIf(c -> !physical.contains(c.name.toLowerCase(java.util.Locale.ROOT)));
-				//noinspection DataFlowIssue
-				r.change.removeIf(c -> !physical.contains(c.change.name.toLowerCase(java.util.Locale.ROOT)));
+				r.change.removeIf(c -> {
+					var prev = c.change;
+					if (prev == null)
+						throw new IllegalStateException("changed column missing previous metadata: " + name + "." + c.name);
+					return !physical.contains(prev.name.toLowerCase(java.util.Locale.ROOT));
+				});
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
 			}
@@ -748,14 +753,16 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				else
 					sb.append(", ");
 				// 先改类型
-				//noinspection DataFlowIssue
-				sb.append(" ALTER COLUMN ").append(c.change.name).append(" TYPE ").append(c.sqlType);
+				var prev = c.change;
+				if (prev == null)
+					throw new IllegalStateException("changed column missing previous metadata: " + name + "." + c.name);
+				sb.append(" ALTER COLUMN ").append(prev.name).append(" TYPE ").append(c.sqlType);
 				// 再rename（mysql可以一起修改）
-				if (!c.change.name.equals(c.name)) {
+				if (!prev.name.equals(c.name)) {
 					var rename = new StringBuilder();
 					renames.add(rename);
 					rename.append("ALTER TABLE ").append(name)
-							.append(" RENAME COLUMN ").append(c.change.name).append(" TO ").append(c.name);
+							.append(" RENAME COLUMN ").append(prev.name).append(" TO ").append(c.name);
 				}
 			}
 			// 需要独立语句。
@@ -785,15 +792,17 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 					}
 				}
 				// 主键列序未变且已有主键时不重建，避免整表重写；缺失主键时补建以支持 ON CONFLICT upsert。
-				//noinspection DataFlowIssue
-				if (pkName == null || !r.currentKeyColumns.equals(r.previousKeyColumns)) {
+				var currentKeyColumns = r.currentKeyColumns;
+				if (currentKeyColumns == null)
+					throw new IllegalStateException("currentKeyColumns missing: " + name);
+				if (pkName == null || !currentKeyColumns.equals(r.previousKeyColumns)) {
 					if (pkName != null) {
 						try (var stDropPk = conn.prepareStatement("ALTER TABLE " + name + " DROP CONSTRAINT " + pkName)) {
 							stDropPk.executeUpdate();
 						}
 					} else
 						logger.warn("tryAlter {}: no primary key constraint found, will add one", name);
-					var sqlMakePk = "ALTER TABLE " + name + " ADD PRIMARY KEY (" + r.currentKeyColumns + ")";
+					var sqlMakePk = "ALTER TABLE " + name + " ADD PRIMARY KEY (" + currentKeyColumns + ")";
 					logger.info("tryAlter {}", sqlMakePk);
 					try (var stMakePk = conn.prepareStatement(sqlMakePk)) {
 						stMakePk.executeUpdate();

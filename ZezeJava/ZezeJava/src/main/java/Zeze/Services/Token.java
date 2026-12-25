@@ -46,7 +46,6 @@ import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.ConcurrentHashSet;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.FastLock;
-import Zeze.Util.OutObject;
 import Zeze.Util.PropertiesHelper;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.ShutdownHook;
@@ -201,14 +200,19 @@ public final class Token extends AbstractToken {
 			}
 		}
 
+		private Connector requireConnector() {
+			var c = connector;
+			if (c == null)
+				throw new IllegalStateException("TokenClient not started");
+			return c;
+		}
+
 		public void waitReady() {
-			//noinspection DataFlowIssue
-			connector.WaitReady();
+			requireConnector().WaitReady();
 		}
 
 		public @Nullable AsyncSocket getSocket() {
-			//noinspection DataFlowIssue
-			return connector.getSocket();
+			return requireConnector().getSocket();
 		}
 
 		// 沿用 HandshakeClient 双边握手语义：推迟到对端 SHandshake0 完成握手后再重放 SubTopic，避免明文撞服务端门禁
@@ -216,68 +220,57 @@ public final class Token extends AbstractToken {
 		public void OnHandshakeDone(AsyncSocket so) throws Exception {
 			super.OnHandshakeDone(so);
 			for (var topic : subTopics)
-				//noinspection DataFlowIssue
-				new SubTopic(new BTopic.Data(topic)).Send(connector.getSocket());
+				new SubTopic(new BTopic.Data(topic)).Send(requireConnector().getSocket());
 		}
 
 		public TaskCompletionSource<BNewTokenRes.Data> newToken(@Nullable Binary context, long ttl) {
-			//noinspection DataFlowIssue
-			return new NewToken(new BNewTokenArg.Data(context, ttl)).SendForWait(connector.getSocket());
+			return new NewToken(new BNewTokenArg.Data(context, ttl)).SendForWait(requireConnector().getSocket());
 		}
 
 		public boolean newToken(@Nullable Binary context, long ttl,
 								ProtocolHandle<Rpc<BNewTokenArg.Data, BNewTokenRes.Data>> handler) {
-			//noinspection DataFlowIssue
-			return new NewToken(new BNewTokenArg.Data(context, ttl)).Send(connector.getSocket(), handler);
+			return new NewToken(new BNewTokenArg.Data(context, ttl)).Send(requireConnector().getSocket(), handler);
 		}
 
 		public TaskCompletionSource<BGetTokenRes.Data> getToken(String token, long maxCount) {
-			//noinspection DataFlowIssue
-			return new GetToken(new BGetTokenArg.Data(token, maxCount)).SendForWait(connector.getSocket());
+			return new GetToken(new BGetTokenArg.Data(token, maxCount)).SendForWait(requireConnector().getSocket());
 		}
 
 		public boolean getToken(String token, long maxCount,
 								ProtocolHandle<Rpc<BGetTokenArg.Data, BGetTokenRes.Data>> handler) {
-			//noinspection DataFlowIssue
-			return new GetToken(new BGetTokenArg.Data(token, maxCount)).Send(connector.getSocket(), handler);
+			return new GetToken(new BGetTokenArg.Data(token, maxCount)).Send(requireConnector().getSocket(), handler);
 		}
 
 		public TaskCompletionSource<EmptyBean.Data> subTopic(String topic) {
 			subTopics.add(topic);
-			//noinspection DataFlowIssue
-			return new SubTopic(new BTopic.Data(topic)).SendForWait(connector.getSocket());
+			return new SubTopic(new BTopic.Data(topic)).SendForWait(requireConnector().getSocket());
 		}
 
 		public boolean subTopic(String topic,
 								ProtocolHandle<Rpc<BTopic.Data, EmptyBean.Data>> handler) {
 			subTopics.add(topic);
-			//noinspection DataFlowIssue
-			return new SubTopic(new BTopic.Data(topic)).Send(connector.getSocket(), handler);
+			return new SubTopic(new BTopic.Data(topic)).Send(requireConnector().getSocket(), handler);
 		}
 
 		public TaskCompletionSource<EmptyBean.Data> unsubTopic(String topic) {
 			subTopics.remove(topic);
-			//noinspection DataFlowIssue
-			return new UnsubTopic(new BTopic.Data(topic)).SendForWait(connector.getSocket());
+			return new UnsubTopic(new BTopic.Data(topic)).SendForWait(requireConnector().getSocket());
 		}
 
 		public boolean unsubTopic(String topic,
 								  ProtocolHandle<Rpc<BTopic.Data, EmptyBean.Data>> handler) {
 			subTopics.remove(topic);
-			//noinspection DataFlowIssue
-			return new UnsubTopic(new BTopic.Data(topic)).Send(connector.getSocket(), handler);
+			return new UnsubTopic(new BTopic.Data(topic)).Send(requireConnector().getSocket(), handler);
 		}
 
 		public TaskCompletionSource<EmptyBean.Data> pubTopic(String topic, @Nullable Binary content,
 																	  boolean broadcast) {
-			//noinspection DataFlowIssue
-			return new PubTopic(new BPubTopic.Data(topic, content, broadcast)).SendForWait(connector.getSocket());
+			return new PubTopic(new BPubTopic.Data(topic, content, broadcast)).SendForWait(requireConnector().getSocket());
 		}
 
 		public boolean pubTopic(String topic, @Nullable Binary content, boolean broadcast,
 								ProtocolHandle<Rpc<BPubTopic.Data, EmptyBean.Data>> handler) {
-			//noinspection DataFlowIssue
-			return new PubTopic(new BPubTopic.Data(topic, content, broadcast)).Send(connector.getSocket(), handler);
+			return new PubTopic(new BPubTopic.Data(topic, content, broadcast)).Send(requireConnector().getSocket(), handler);
 		}
 
 		protected long ProcessNotifyTopic(NotifyTopic p) {
@@ -524,8 +517,9 @@ public final class Token extends AbstractToken {
 				var state = (TokenState)(stateBufCount == 0 ? refQueue.remove() : refQueue.poll());
 				if (state == null) {
 					for (int i = 0; i < stateBufCount; i++) {
-						//noinspection DataFlowIssue
-						moveToDB(stateBuf[i], bb, true);
+						var buffered = stateBuf[i];
+						if (buffered != null)
+							moveToDB(buffered, bb, true);
 						stateBuf[i] = null;
 					}
 					stateBufCount = 0;
@@ -567,7 +561,8 @@ public final class Token extends AbstractToken {
 				return this;
 
 			stopping = false;
-			rocksdb = new RocksDatabase(PropertiesHelper.getString("token.rocksdb", "token_db"));
+			var db = new RocksDatabase(PropertiesHelper.getString("token.rocksdb", "token_db"));
+			rocksdb = db;
 
 			tokenRefCleanerLock.lock();
 			try {
@@ -584,8 +579,7 @@ public final class Token extends AbstractToken {
 			ZezeCounter.tryInit();
 
 			try {
-				//noinspection DataFlowIssue
-				tokenMapTable = rocksdb.getOrAddTable("tokenMap");
+				tokenMapTable = db.getOrAddTable("tokenMap");
 				service = new TokenServer(conf != null ? conf : new Config().loadAndParse());
 				RegisterProtocols(service);
 				var sc = service.getConfig();
@@ -873,8 +867,7 @@ public final class Token extends AbstractToken {
 		}
 		var remoteAddr = r.requireSender().getRemoteAddress();
 		String token;
-		var created = new OutObject<>(false);
-		//noinspection DataFlowIssue
+		var created = new boolean[1];
 		do {
 			token = genToken();
 			// 这里严格来说应该再检查一下数据库里有没有这个token,但考虑到token含有秒时间戳,在tokenMap的软引用存活期不应该小于1秒
@@ -882,14 +875,14 @@ public final class Token extends AbstractToken {
 				var now = System.currentTimeMillis();
 				if (now > Long.MAX_VALUE - ttl)
 					return null;
-				created.value = true;
+				created[0] = true;
 				return new TokenState(this, t, remoteAddr, arg.getContext(), now, now + ttl);
 			});
 			if (state == null) {
 				r.SendResultCode(-1);
 				return Procedure.Success;
 			}
-		} while (!created.value);
+		} while (!created[0]);
 		newCounter.increment();
 		r.Result.setToken(token);
 		r.SendResultCode(0);

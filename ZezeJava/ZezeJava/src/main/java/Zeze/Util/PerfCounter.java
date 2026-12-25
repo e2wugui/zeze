@@ -100,7 +100,6 @@ public final class PerfCounter extends FastLock implements ZezeCounter {
 		public LongAdder getOrAddResult(long resultCode) {
 			if (!codeCap.accept(resultCode))
 				return DISCARDED_RESULT;
-			//noinspection DataFlowIssue
 			return resultMap.computeIfAbsent(resultCode, __ -> new LongAdder());
 		}
 
@@ -108,7 +107,6 @@ public final class PerfCounter extends FastLock implements ZezeCounter {
 			var sb = new StringBuilder();
 			sb.append(name).append(':').append(succRatio).append('%');
 			for (var it = (last ? resultMapLast : resultMap).entryIterator(); it.moveToNext(); ) {
-				//noinspection DataFlowIssue
 				sb.append(", ").append(it.key()).append(':').append(it.value().sum());
 			}
 			return sb.toString();
@@ -433,7 +431,6 @@ public final class PerfCounter extends FastLock implements ZezeCounter {
 	}
 
 	public TableInfo getOrAddTableInfo(long tableId) {
-		//noinspection DataFlowIssue
 		return tableInfoMap.computeIfAbsent(tableId, k -> {
 			var tableName = TableKey.tables.get(k);
 			return new TableInfo(tableName != null ? tableName : String.valueOf(k));
@@ -501,7 +498,6 @@ public final class PerfCounter extends FastLock implements ZezeCounter {
 			procedureTotalMap.clear(); // 单调累计随代际清零重开
 			// tableInfoMap 就地清零，保留外部长期缓存的计数句柄
 			for (var it = tableInfoMap.entryIterator(); it.moveToNext(); ) {
-				//noinspection DataFlowIssue
 				it.value().reset();
 			}
 			// info() 的慢路径同样持有此锁，旧条目与新 clearSerial 不会被组装成同一个 Bound。
@@ -584,7 +580,6 @@ public final class PerfCounter extends FastLock implements ZezeCounter {
 			var pList = new ArrayList<ProtocolInfo>(protocolInfoMap.size());
 			for (var it = protocolInfoMap.entryIterator(); it.moveToNext(); ) {
 				var pi = it.value();
-				//noinspection DataFlowIssue
 				pi.lastProcCount = pi.procCount.sumThenReset();
 				pi.lastSendCount = pi.sendCount.sumThenReset();
 				if ((pi.lastProcCount | pi.lastSendCount) == 0) {
@@ -641,7 +636,6 @@ public final class PerfCounter extends FastLock implements ZezeCounter {
 				var succCount = 0L;
 				var results = new LinkedHashMap<Long, Long>();
 				for (var it2 = pi.resultMapLast.entryIterator(); it2.moveToNext(); ) {
-					//noinspection DataFlowIssue
 					var v = it2.value().sum();
 					results.put(it2.key(), v);
 					totalCount += v;

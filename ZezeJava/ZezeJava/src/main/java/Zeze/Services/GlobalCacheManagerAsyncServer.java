@@ -42,7 +42,6 @@ import Zeze.Util.IdentityHashSet;
 import Zeze.Util.InlineAsyncLock;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.LongConcurrentHashMap;
-import Zeze.Util.OutObject;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import Zeze.Util.ThreadFactoryWithName;
@@ -287,7 +286,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 
 		// 安全性以后加强。
-		//noinspection DataFlowIssue
 		if (!rpc.Argument.secureKey.equals("Ok! verify secure.")) {
 			logger.warn("ProcessCleanup: {} RequestId={} result={}",
 					rpc.getSender(), rpc.getSessionId(), CleanupErrorSecureKey);
@@ -298,7 +296,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder(this));
 		ArrayList<Binary> releaseKeys;
 		long fireGeneration;
-		//noinspection DataFlowIssue
 		session.lock();
 		try {
 		if (session.globalCacheManagerHashIndex != rpc.Argument.globalCacheManagerHashIndex) {
@@ -342,7 +339,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder(this));
 		ArrayList<Binary> releaseKeys;
 		long fireGeneration;
-		//noinspection DataFlowIssue
 		session.lock();
 		try {
 			if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, true)) {
@@ -619,7 +615,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	private void releaseAsync(Acquire rpc, CacheHolder sender, long fireGeneration,
 			ConcurrentHashMap<Binary, CacheState> operationGlobal) {
-		//noinspection DataFlowIssue
 		var cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, this::newCacheState);
 		var state = new Object() {
 			int stage;
@@ -721,7 +716,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				getPerf().onAcquireEnd(rpc, StateShare);
 			return;
 		}
-		//noinspection DataFlowIssue
 		var cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, this::newCacheState);
 		var state = new Object() {
 			int stage;
@@ -928,7 +922,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				getPerf().onAcquireEnd(rpc, StateModify);
 			return;
 		}
-		//noinspection DataFlowIssue
 		var cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, this::newCacheState);
 		var state = new Object() {
 			int stage;
@@ -1119,7 +1112,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				}
 				boolean senderIsShare = senderIsShareTmp;
 
-				var errorFreshAcquire = new OutObject<>(Boolean.FALSE);
+				var errorFreshAcquire = new boolean[1];
 				Action0 lastStage = () -> {
 					// 移除成功的。
 					for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
@@ -1150,10 +1143,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						cs.acquireStatePending = StateInvalid;
 						cs.lock.notifyAllWait();
 						if (ENABLE_PERF)
-							getPerf().onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire.value);
+							getPerf().onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire[0]);
 						rpc.Result.state = StateInvalid;
-						//noinspection DataFlowIssue
-						if (errorFreshAcquire.value)
+						if (errorFreshAcquire[0])
 							rpc.SendResultCode(StateReduceErrorFreshAcquire); // 这个错误不看做失败，允许发送方继续尝试。
 						else
 							rpc.SendResultCode(AcquireModifyFailed);
@@ -1199,7 +1191,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								}
 							}
 						}
-						errorFreshAcquire.value = freshAcquire;
+						errorFreshAcquire[0] = freshAcquire;
 						cs.lock.enter(lastStage);
 					});
 				} else
@@ -1221,9 +1213,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	}
 
 	private CacheState newCacheState(Binary gKey) {
-		//noinspection DataFlowIssue
-		return new CacheState(gKey, useSyncLock ? new InlineAsyncLock()
-				: new AsyncLock(lockExecutor));
+		if (useSyncLock)
+			return new CacheState(gKey, new InlineAsyncLock());
+		var ex = lockExecutor;
+		if (ex == null)
+			throw new IllegalStateException("lockExecutor has not been initialized");
+		return new CacheState(gKey, new AsyncLock(ex));
 	}
 
 	private static final class CacheState {

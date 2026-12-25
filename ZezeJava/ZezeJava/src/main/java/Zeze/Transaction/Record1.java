@@ -9,6 +9,7 @@ import Zeze.Util.Id128;
 import Zeze.Util.ZezeCounter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
 import Zeze.Transaction.IGlobalAgent.AcquireResult;
 
@@ -119,6 +120,7 @@ public final class Record1<K extends Comparable<K>, V extends Bean> extends Reco
 	}
 
 	@Override
+	@Contract("_, _, false -> !null")
 	public @Nullable AcquireResult acquire(int state, boolean fresh, boolean noWait) {
 		IGlobalAgent agent;
 		if (table.isMemory() || (agent = table.getZeze().getGlobalAgent()) == null) // 不支持内存表cache同步。

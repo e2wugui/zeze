@@ -39,7 +39,7 @@ class InstallSnapshotState {
 		return file;
 	}
 
-	RandomAccessFile requireFile() {
+	private RandomAccessFile requireFile() {
 		var f = file;
 		if (f == null)
 			throw new IllegalStateException("InstallSnapshotState file is not initialized");

@@ -31,8 +31,7 @@ public final class RecordAccessed extends Bean {
 	}
 
 	public @Nullable Bean newestValue() {
-		//noinspection ConstantConditions
-		var log = Transaction.getCurrent().getLog(objectId());
+		var log = Transaction.requireCurrent().getLog(objectId());
 		return log instanceof PutLog ? ((PutLog)log).getValue() : atomicTupleRecord.strongRef();
 	}
 

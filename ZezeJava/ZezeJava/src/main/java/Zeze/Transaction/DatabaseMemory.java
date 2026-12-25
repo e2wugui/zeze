@@ -95,9 +95,11 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 			var exist = db != null ? db.get(key) : null;
 			if (exist == null)
 				return null;
+			var existData = exist.data;
+			if (existData == null)
+				throw new IllegalStateException("DataWithVersion.data is null");
 			var copy = new DataWithVersion();
-			//noinspection DataFlowIssue
-			copy.data = ByteBuffer.Wrap(exist.data.Copy());
+			copy.data = ByteBuffer.Wrap(existData.Copy());
 			copy.version = exist.version;
 			return copy;
 		} finally {

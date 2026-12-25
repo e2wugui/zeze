@@ -1,6 +1,5 @@
 package Zeze.Netty;
 
-import java.util.Objects;
 import java.security.SecureRandom;
 import java.text.ParseException;
 import java.util.ArrayList;
@@ -65,13 +64,13 @@ public class HttpSession extends AbstractHttpSession {
 			}
 			var result = new OutObject<R>();
 			var actionError = new OutObject<RuntimeException>();
-			var exists = new OutObject<>(false);
+			var exists = new boolean[1];
 			var rc = zeze.newProcedure(() -> {
-				exists.value = false; // redo 重跑时重置 out 参数
+				exists[0] = false; // redo 重跑时重置 out 参数
 				actionError.value = null;
 				var value = _tSession.get(cookieSessionId);
 				if (value != null) {
-					exists.value = true;
+					exists[0] = true;
 					try {
 						R computed = action.apply(value);
 						result.value = computed;
@@ -88,8 +87,7 @@ public class HttpSession extends AbstractHttpSession {
 			if (rc != 0L)
 				throw new IllegalStateException("CookieSession access error="
 						+ IModule.getErrorCode(rc) + " " + cookieSessionId, actionError.value);
-			//noinspection DataFlowIssue
-			if (!exists.value)
+			if (!exists[0])
 				throw new IllegalStateException("CookieSession not exist." + cookieSessionId);
 			return result.value;
 		}
@@ -147,10 +145,10 @@ public class HttpSession extends AbstractHttpSession {
 	public CookieSession getCookieSession(HttpExchange x) throws Exception {
 		// 不缓存也不共享，请求结束即可释放。
 		var cookieSessionId = x.getCookie(ZEZE_SESSION_ID_NAME);
-		final var needSetCookie = new OutObject<>(false);
+		final var needSetCookie = new boolean[1];
 		final var sessionId = new OutObject<String>();
 		FuncLong initAction = () -> {
-			needSetCookie.value = false; // redo 重跑时重置 out 参数
+			needSetCookie[0] = false; // redo 重跑时重置 out 参数
 			var existing = cookieSessionId != null ? _tSession.get(cookieSessionId) : null;
 			// 读取可能等待锁或后端，按读取完成后的时间判断过期。
 			var now = System.currentTimeMillis();
@@ -167,7 +165,7 @@ public class HttpSession extends AbstractHttpSession {
 				id = makeSessionId();
 			} while (id.equals(cookieSessionId) || !_tSession.tryAdd(id, value));
 			sessionId.value = id;
-			needSetCookie.value = true;
+			needSetCookie[0] = true;
 			return Procedure.Success;
 		};
 		// 延迟到业务线程首次访问时执行，避免在 EventLoop 阻塞 DB 事务。
@@ -180,27 +178,34 @@ public class HttpSession extends AbstractHttpSession {
 			rc = zeze.newProcedure(initAction, "initCookieSession").call();
 		if (rc != 0L)
 			throw new RuntimeException("initCookieSession error=" + IModule.getErrorCode(rc));
-		//noinspection DataFlowIssue
-		if (needSetCookie.value) {
+		var sid = sessionId.value;
+		if (sid == null)
+			throw new IllegalStateException("initCookieSession did not assign sessionId");
+		if (needSetCookie[0]) {
 			// Netty Cookie 接口无 SameSite 属性，编码后手动追加。
-			var cookie = new DefaultCookie(ZEZE_SESSION_ID_NAME, sessionId.value);
+			var cookie = new DefaultCookie(ZEZE_SESSION_ID_NAME, sid);
 			cookie.setHttpOnly(true);
 			cookie.setMaxAge(httpSessionExpire / 1000);
 			x.setSessionCookieHeader(ServerCookieEncoder.LAX.encode(cookie) + "; SameSite=Lax");
 		}
-		return new CookieSession(Objects.requireNonNull(sessionId.value)); // value 不能记住，每次访问重新从表中读取。
+		return new CookieSession(sid); // value 不能记住，每次访问重新从表中读取。
+	}
+
+	private static Zeze.AppBase requireAppBase(Application app) {
+		var appBase = app.getAppBase();
+		if (appBase == null)
+			throw new IllegalStateException("Application has no AppBase");
+		return appBase;
 	}
 
 	public HttpSession(Application zeze) {
 		this.zeze = zeze;
-		//noinspection DataFlowIssue
-		zeze.getAppBase().addModule(this);
+		requireAppBase(zeze).addModule(this);
 	}
 
 	public void start() throws ParseException {
 		// 幂等补登模块，支持 stop 后重启时 ExpiredTimer 仍能查到本模块。
-		//noinspection DataFlowIssue
-		zeze.getAppBase().addModule(this);
+		requireAppBase(zeze).addModule(this);
 		// 全局唯一命名定时器（忽略重复注册），scheduleNamed 为表操作需在短 Procedure 内执行。
 		var rc = zeze.newProcedure(() -> {
 			zeze.getTimer().scheduleNamed(GlobalHttpSessionExpiredTimer,
@@ -213,8 +218,7 @@ public class HttpSession extends AbstractHttpSession {
 	}
 
 	public void stop() {
-		//noinspection DataFlowIssue
-		zeze.getAppBase().removeModule(this);
+		requireAppBase(zeze).removeModule(this);
 	}
 
 	Zeze.Builtin.HttpSession.tSession tSession() {
@@ -225,8 +229,7 @@ public class HttpSession extends AbstractHttpSession {
 		@Override
 		public void onTimer(TimerContext context) throws Exception {
 			// AppBase.addModule 按短名 ModuleName 登记。
-			//noinspection DataFlowIssue
-			var httpSession = (HttpSession)context.timer.zeze.getAppBase().getModules().get(HttpSession.ModuleName);
+			var httpSession = (HttpSession)requireAppBase(context.timer.zeze).getModules().get(HttpSession.ModuleName);
 			if (null != httpSession) {
 				var now = System.currentTimeMillis();
 				var batch = new RemoveBatch(httpSession.tSession(), now);

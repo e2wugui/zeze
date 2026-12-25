@@ -31,10 +31,31 @@ public class ProviderApp extends ReentrantLock {
 	public final String linkdServiceName;
 
 	// 这两个参数可以自动设置，但不够可靠，生产环境最好手动设置。
-	public final @Nullable String directIp;
+	public final String directIp;
 	public int directPort;
 
 	public final @Nullable ProviderDistribute distribute;
+
+	ProviderImplement requireProviderImplement() {
+		var impl = providerImplement;
+		if (impl == null)
+			throw new IllegalStateException("ProviderApp is created without providerImplement");
+		return impl;
+	}
+
+	ProviderDirectService requireProviderDirectService() {
+		var service = providerDirectService;
+		if (service == null)
+			throw new IllegalStateException("ProviderApp is created without providerDirectService");
+		return service;
+	}
+
+	ProviderDistribute requireDistribute() {
+		var dist = distribute;
+		if (dist == null)
+			throw new IllegalStateException("ProviderApp is created without distribute");
+		return dist;
+	}
 
 	// 三个非线程安全 map 的读写统一在 providerApp 锁（this）下进行。
 	public final IntHashMap<BModule.Data> staticBinds = new IntHashMap<>();
@@ -112,20 +133,16 @@ public class ProviderApp extends ReentrantLock {
 			if (r.getServiceName().equals(linkdServiceName))
 				refresh |= providerService.applyRemove(r);
 			else if (r.getServiceName().startsWith(serverServiceNamePrefix)) {
-				//noinspection DataFlowIssue
-				providerDirectService.removeServer(r);
-				//noinspection DataFlowIssue
-				distribute.removeServer(r);
+				requireProviderDirectService().removeServer(r);
+				requireDistribute().removeServer(r);
 			}
 		}
 		for (var p : edit.getAdd()) {
 			if (p.getServiceName().equals(linkdServiceName))
 				refresh |= providerService.applyPut(p);
 			else if (p.getServiceName().startsWith(serverServiceNamePrefix)) {
-				//noinspection DataFlowIssue
-				providerDirectService.addServer(p);
-				//noinspection DataFlowIssue
-				distribute.addServer(p);
+				requireProviderDirectService().addServer(p);
+				requireDistribute().addServer(p);
 			}
 		}
 		if (refresh)
@@ -145,7 +162,7 @@ public class ProviderApp extends ReentrantLock {
 		this.providerDirect = null;
 		this.providerDirectService = null;
 		this.linkdServiceName = "";
-		this.directIp = null;
+		this.directIp = "";
 		this.distribute = null;
 	}
 
@@ -195,8 +212,7 @@ public class ProviderApp extends ReentrantLock {
 			} finally {
 				unlock();
 			}
-			//noinspection DataFlowIssue
-			providerImplement.registerModulesAndSubscribeLinkd();
+			requireProviderImplement().registerModulesAndSubscribeLinkd();
 		} catch (Throwable e) {
 			registration.set(RegistrationState.eNew);
 			throw e;
@@ -207,11 +223,16 @@ public class ProviderApp extends ReentrantLock {
 		// 这些启动步骤可能在事务中等待 selector 收发 GCM 请求，不能持有 ProviderApp 锁。
 		zeze.getTimer().start();
 		zeze.getSafeBatch().start();
-		//noinspection DataFlowIssue
-		zeze.getAppBase().startLastModules();
-		if (providerImplement instanceof ProviderWithOnline provider)
-			//noinspection DataFlowIssue
-			provider.getOnline().startAfter();
+		var appBase = zeze.getAppBase();
+		if (appBase == null)
+			throw new IllegalStateException("zeze AppBase is not initialized");
+		appBase.startLastModules();
+		if (providerImplement instanceof ProviderWithOnline provider) {
+			var online = provider.getOnline();
+			if (online == null)
+				throw new IllegalStateException("ProviderWithOnline online is not initialized");
+			online.startAfter();
+		}
 
 		// 就绪发布和首次通知与 setDisableChoiceFromLinks 串行，避免覆盖运行期的选择开关。
 		lock();
@@ -226,8 +247,7 @@ public class ProviderApp extends ReentrantLock {
 	}
 
 	private void startLoginQueueAgent() throws Exception {
-		//noinspection DataFlowIssue
-		var load = providerImplement.getLoad();
+		var load = requireProviderImplement().getLoad();
 		if (load == null)
 			return;
 		var agent = load.ensureLoginQueueAgent();

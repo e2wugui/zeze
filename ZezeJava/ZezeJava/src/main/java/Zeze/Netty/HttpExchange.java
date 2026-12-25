@@ -145,15 +145,15 @@ public class HttpExchange {
 		@Nullable Integer closeMethod;
 		@Nullable ChannelFuture closeFuture;
 
-		HeadersLog(ArrayList<Object> headers, @Nullable String sessionCookie) {
-			logKey = Objects.requireNonNull(responseHeadersBean).objectId();
+		HeadersLog(long logKey, ArrayList<Object> headers, @Nullable String sessionCookie) {
+			this.logKey = logKey;
 			this.headers = headers;
 			this.sessionCookie = sessionCookie;
 		}
 
 		@Override
 		public TransactionLog beginSavepoint() {
-			var copy = new HeadersLog(new ArrayList<>(headers), sessionCookie);
+			var copy = new HeadersLog(logKey, new ArrayList<>(headers), sessionCookie);
 			copy.response = response;
 			copy.deferredAction = deferredAction;
 			copy.closeMethod = closeMethod;
@@ -177,7 +177,8 @@ public class HttpExchange {
 			responseHeadersBean = new EmptyBean();
 		var log = (HeadersLog)t.getLog(responseHeadersBean.objectId());
 		if (log == null) {
-			log = new HeadersLog(resHeaders != null ? new ArrayList<>(resHeaders) : new ArrayList<>(), sessionCookieHeader);
+			log = new HeadersLog(responseHeadersBean.objectId(),
+					resHeaders != null ? new ArrayList<>(resHeaders) : new ArrayList<>(), sessionCookieHeader);
 			t.putLog(log);
 			// 只登记一次。保存点commit发布最终Log，回调统一先写最终响应、再兑现关闭意图。
 			t.runWhileCommit(this::publishTransactionalOutput);
@@ -272,8 +273,8 @@ public class HttpExchange {
 		try {
 			synchronized (this) {
 				// 事务 redo 时需按当前事务视图复核会话行是否存在。
-				//noinspection DataFlowIssue
-				if (cookieSession == null || t != null && t.isRunning() && !cookieSession.existsInCurrentTransaction()) {
+				var currentCs = cookieSession;
+				if (currentCs == null || t != null && t.isRunning() && !currentCs.existsInCurrentTransaction()) {
 					cookieSession = httpSession.getCookieSession(this);
 					if (t != null && t.isRunning()) {
 						var initialized = cookieSession;
@@ -756,17 +757,23 @@ public class HttpExchange {
 		return c;
 	}
 
-	@SuppressWarnings("DataFlowIssue")
 	protected void fireBeginStream(HttpRequest req) {
-		if (handler == null)
+		var h = handler;
+		if (h == null)
 			return;
+		var beginHandle = h.BeginStreamHandle;
+		if (beginHandle == null)
+			throw new IllegalStateException("BeginStreamHandle is not set");
 		var r = HttpFileService.parseRange(req, HttpHeaderNames.CONTENT_RANGE);
-		if (!server.noProcedure && handler.Level != TransactionLevel.None) {
-			var p = server.zeze.newProcedure(() -> {
-				handler.BeginStreamHandle.onBeginStream(this, r[0], r[1], r[2]);
+		if (!server.noProcedure && h.Level != TransactionLevel.None) {
+			var zeze = server.zeze;
+			if (zeze == null)
+				throw new IllegalStateException("HttpServer has no Application for transactional handler");
+			var p = zeze.newProcedure(() -> {
+				beginHandle.onBeginStream(this, r[0], r[1], r[2]);
 				return Procedure.Success;
 			}, "fireBeginStream");
-			if (handler.Mode == DispatchMode.Direct)
+			if (h.Mode == DispatchMode.Direct)
 				TaskSpec.ofProcedure(p).call();
 			else {
 				retainStreamTask();
@@ -777,35 +784,38 @@ public class HttpExchange {
 						releaseStreamTask();
 					}
 				}).name(p.getActionName()).onCancel(this::releaseStreamTask)
-						.dispatchMode(handler.Mode).executeOneByOne(context.channel().id(), server.task11Executor);
+						.dispatchMode(h.Mode).executeOneByOne(context.channel().id(), server.task11Executor);
 			}
-		} else if (handler.Mode == DispatchMode.Direct) {
-			TaskSpec.ofAction(() -> handler.BeginStreamHandle.onBeginStream(this, r[0], r[1], r[2]))
+		} else if (h.Mode == DispatchMode.Direct) {
+			TaskSpec.ofAction(() -> beginHandle.onBeginStream(this, r[0], r[1], r[2]))
 					.name("fireBeginStream").call();
 		} else {
 			retainStreamTask();
 			TaskSpec.ofAction(() -> {
 				try {
-					handler.BeginStreamHandle.onBeginStream(this, r[0], r[1], r[2]);
+					beginHandle.onBeginStream(this, r[0], r[1], r[2]);
 				} finally {
 					releaseStreamTask();
 				}
-			}).name("fireBeginStream").dispatchMode(handler.Mode).onCancel(this::releaseStreamTask)
+			}).name("fireBeginStream").dispatchMode(h.Mode).onCancel(this::releaseStreamTask)
 					.executeOneByOne(context.channel().id(), server.task11Executor);
 		}
 	}
 
 	protected void fireStreamContentHandle(HttpContent c) {
-		var handle = handler != null ? handler.StreamContentHandle : null;
-		if (handle == null)
+		var h = handler;
+		var handle = h != null ? h.StreamContentHandle : null;
+		if (h == null || handle == null)
 			return;
-		if (!server.noProcedure && handler.Level != TransactionLevel.None) {
-			//noinspection DataFlowIssue
-			var p = server.zeze.newProcedure(() -> {
+		if (!server.noProcedure && h.Level != TransactionLevel.None) {
+			var zeze = server.zeze;
+			if (zeze == null)
+				throw new IllegalStateException("HttpServer has no Application for transactional handler");
+			var p = zeze.newProcedure(() -> {
 				handle.onStreamContent(this, c);
 				return Procedure.Success;
 			}, "fireStreamContentHandle");
-			if (handler.Mode == DispatchMode.Direct)
+			if (h.Mode == DispatchMode.Direct)
 				TaskSpec.ofProcedure(p).call();
 			else {
 				// shutdown 丢弃未运行任务时由 onCancel 补偿释放 retain 的池化 content。
@@ -1329,25 +1339,28 @@ public class HttpExchange {
 	}
 
 	protected void fireWebSocket(WebSocketFrame frame) {
-		if (handler == null || !inStreamMode)
+		var h = handler;
+		if (h == null || !inStreamMode)
 			return;
 		// 在 EventLoop 上认领对端 Close，避免异步派发期间再排入重复帧或断连时补发 1006。
 		if (frame instanceof CloseWebSocketFrame)
 			inStreamMode = false;
-		if (!server.noProcedure && handler.Level != TransactionLevel.None) {
-			//noinspection DataFlowIssue
-			var p = server.zeze.newProcedure(() -> {
+		if (!server.noProcedure && h.Level != TransactionLevel.None) {
+			var zeze = server.zeze;
+			if (zeze == null)
+				throw new IllegalStateException("HttpServer has no Application for transactional handler");
+			var p = zeze.newProcedure(() -> {
 				fireWebSocket0(frame);
 				return Procedure.Success;
 			}, "fireWebSocket");
-			if (handler.Mode == DispatchMode.Direct)
+			if (h.Mode == DispatchMode.Direct)
 				TaskSpec.ofProcedure(p).call();
 			else
-				dispatchWebSocketFrame(frame, handler.Mode, p);
-		} else if (handler.Mode == DispatchMode.Direct) {
+				dispatchWebSocketFrame(frame, h.Mode, p);
+		} else if (h.Mode == DispatchMode.Direct) {
 			TaskSpec.ofAction(() -> fireWebSocket0(frame)).name("fireWebSocket").call();
 		} else
-			dispatchWebSocketFrame(frame, handler.Mode, null);
+			dispatchWebSocketFrame(frame, h.Mode, null);
 	}
 
 	private void dispatchWebSocketFrame(WebSocketFrame frame, DispatchMode mode, @Nullable Procedure procedure) {
@@ -1408,19 +1421,25 @@ public class HttpExchange {
 	// 检查 WebSocket 分片消息累计大小是否超过 MaxContentLength；超限回 1009 并关连接，返回 false。
 	protected boolean checkWebSocketContentSize(WebSocketFrame frame) {
 		var t = Transaction.getCurrent();
-		if (t != null && t.isRunning())
-			return Objects.requireNonNull(t.resolveOnce(frame, 0, __ -> checkWebSocketContentSizeOnce(frame)));
+		if (t != null && t.isRunning()) {
+			var allowed = t.resolveOnce(frame, 0, __ -> checkWebSocketContentSizeOnce(frame));
+			if (allowed == null)
+				throw new IllegalStateException("resolveOnce returned null for WebSocket frame size check");
+			return allowed;
+		}
 		return checkWebSocketContentSizeOnce(frame);
 	}
 
 	private boolean checkWebSocketContentSizeOnce(WebSocketFrame frame) {
+		var h = handler;
+		if (h == null)
+			throw new IllegalStateException("HttpHandler is not set");
 		if (!(frame instanceof ContinuationWebSocketFrame))
 			webSocketContentTotal = 0;
 		webSocketContentTotal += frame.content().readableBytes();
-		//noinspection DataFlowIssue
-		if (webSocketContentTotal > handler.MaxContentLength) {
+		if (webSocketContentTotal > h.MaxContentLength) {
 			Netty.logger.error("websocket message size = {} > {} from {}",
-					webSocketContentTotal, handler.MaxContentLength, context.channel().remoteAddress());
+					webSocketContentTotal, h.MaxContentLength, context.channel().remoteAddress());
 			webSocketContentTotal = 0;
 			closeConnectionOnFlush(sendWebSocket(
 					new CloseWebSocketFrame(WebSocketCloseStatus.MESSAGE_TOO_BIG, "message too big")));

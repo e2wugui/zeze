@@ -1,7 +1,5 @@
 package Zeze.Transaction;
 
-import java.util.Objects;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -61,7 +59,9 @@ public class DatabaseDynamoDb extends Database {
 	}
 
 	private static AmazonDynamoDB createClient(Config.DatabaseConf conf) {
-		var dynamoConf = Objects.requireNonNull(conf.getDynamoConf());
+		var dynamoConf = conf.getDynamoConf();
+		if (dynamoConf == null)
+			throw new IllegalStateException("dynamoConf is not configured: " + conf.getDatabaseUrl());
 		return AmazonDynamoDBClientBuilder.standard()
 				.withRegion(dynamoConf.region)
 				.enableEndpointDiscovery()

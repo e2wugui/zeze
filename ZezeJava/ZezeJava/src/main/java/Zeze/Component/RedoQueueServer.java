@@ -14,9 +14,11 @@ import Zeze.Util.LongConcurrentHashMap;
  */
 public class RedoQueueServer extends AbstractRedoQueueServer {
 	private final ConcurrentHashMap<String, LongConcurrentHashMap<Predicate<Binary>>> handles = new ConcurrentHashMap<>();
+	private final Application zeze;
 	private final Server server;
 
 	public RedoQueueServer(Application zeze) {
+		this.zeze = zeze;
 		server = new Server(zeze);
 		RegisterProtocols(server);
 		RegisterZezeTables(zeze);
@@ -25,7 +27,7 @@ public class RedoQueueServer extends AbstractRedoQueueServer {
 	@Override
 	public void UnRegister() {
 		UnRegisterProtocols(server);
-		UnRegisterZezeTables(java.util.Objects.requireNonNull(server.getZeze()));
+		UnRegisterZezeTables(zeze);
 	}
 
 	public void start() throws Exception {

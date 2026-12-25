@@ -1,7 +1,6 @@
 package Zeze.Net;
 
 import java.net.InetSocketAddress;
-import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
 import org.w3c.dom.Element;
@@ -80,13 +79,15 @@ public class Acceptor extends ReentrantLock {
 	}
 
 	public final void start() {
-		Objects.requireNonNull(service, "Acceptor of '" + getName() + "' Service == null, 请先 SetService");
 		lock();
 		try {
+			var svc = service;
+			if (svc == null)
+				throw new IllegalStateException("Acceptor of '" + getName() + "' Service == null, 请先 SetService");
 			if (socket == null) {
 				socket = ip.isEmpty()
-						? getService().newServerSocket(new InetSocketAddress(port), this)
-						: getService().newServerSocket(ip, port, this);
+						? svc.newServerSocket(new InetSocketAddress(port), this)
+						: svc.newServerSocket(ip, port, this);
 			}
 		} finally {
 			unlock();

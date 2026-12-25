@@ -12,7 +12,6 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -124,7 +123,9 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		synchronized (this) {
 			ds = killControlDataSource;
 			if (ds == null) {
-				var dc = Objects.requireNonNull(getConf().getDruidConf());
+				var dc = getConf().getDruidConf();
+				if (dc == null)
+					throw new IllegalStateException("druidConf is not configured: " + getConf().getDatabaseUrl());
 				var control = new DruidDataSource();
 				control.setUrl(getConf().getDatabaseUrl());
 				control.setDriverClassName(dc.driverClassName);
@@ -729,7 +730,9 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var table = getDatabase().getTable(name);
 			if (table == null)
 				throw new IllegalStateException("not found table: " + name);
-			var r = Objects.requireNonNull(table.getRelationalTable());
+			var r = table.getRelationalTable();
+			if (r == null)
+				throw new IllegalStateException("relational table metadata missing: " + name);
 			assert r.currentKeyColumns != null;
 			keyColumns = r.currentKeyColumns;
 			var sql = r.createTableSql();
@@ -868,7 +871,9 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var table = getDatabase().getTable(name);
 			if (table == null)
 				throw new IllegalStateException("not found table: " + name);
-			var r = Objects.requireNonNull(table.getRelationalTable());
+			var r = table.getRelationalTable();
+			if (r == null)
+				throw new IllegalStateException("relational table metadata missing: " + name);
 			if (r.add.isEmpty() && r.remove.isEmpty() && r.change.isEmpty()) {
 				// 元数据无差分时仍与物理列对账，补齐物理缺失列。
 				try {
@@ -890,8 +895,12 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				var physical = getPhysicalColumns();
 				r.add.removeIf(c -> physical.contains(c.name));
 				r.remove.removeIf(c -> !physical.contains(c.name));
-				//noinspection DataFlowIssue
-				r.change.removeIf(c -> !physical.contains(c.change.name));
+				r.change.removeIf(c -> {
+					var prev = c.change;
+					if (prev == null)
+						throw new IllegalStateException("changed column missing previous metadata: " + name + "." + c.name);
+					return !physical.contains(prev.name);
+				});
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
 			}
@@ -922,14 +931,18 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 					first = false;
 				else
 					sb.append(", ");
-				//noinspection DataFlowIssue
-				sb.append(" CHANGE COLUMN ").append(c.change.name).append(' ')
+				var prev = c.change;
+				if (prev == null)
+					throw new IllegalStateException("changed column missing previous metadata: " + name + "." + c.name);
+				sb.append(" CHANGE COLUMN ").append(prev.name).append(' ')
 						.append(c.name).append(' ').append(c.sqlType);
 			}
 			// 主键列序未变时不重建主键，避免 InnoDB 整表拷贝。
-			//noinspection DataFlowIssue
-			if (!r.currentKeyColumns.equals(r.previousKeyColumns))
-				sb.append(", DROP PRIMARY KEY, ADD PRIMARY KEY (").append(r.currentKeyColumns).append(')');
+			var currentKeyColumns = r.currentKeyColumns;
+			if (currentKeyColumns == null)
+				throw new IllegalStateException("currentKeyColumns missing: " + name);
+			if (!currentKeyColumns.equals(r.previousKeyColumns))
+				sb.append(", DROP PRIMARY KEY, ADD PRIMARY KEY (").append(currentKeyColumns).append(')');
 			var sql = sb.toString();
 			logger.info("tryAlter {} {}", table.getName(), sql);
 

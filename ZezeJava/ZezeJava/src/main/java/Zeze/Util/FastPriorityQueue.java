@@ -1,7 +1,5 @@
 package Zeze.Util;
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
@@ -64,13 +62,20 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 		cascadeUp(node);
 	}
 
+	private T nodeAt(@Nullable T[] nodes, int index) {
+		var node = nodes[index];
+		if (node == null)
+			throw new IllegalStateException("priority queue slot " + index + " is null");
+		return node;
+	}
+
 	private void cascadeUp(final T node) {
 		int i = node.getQueueIndex();
 		if (i <= 0)
 			return;
 		@Nullable T[] nodes = this.nodes;
 		int parent = (i - 1) >> 1;
-		T parentNode = Objects.requireNonNull(nodes[parent]);
+		T parentNode = nodeAt(nodes, parent);
 		if (!node.hasHigherPriority(parentNode))
 			return;
 
@@ -82,7 +87,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 			if (parent == 0)
 				break;
 			parent = (parent - 1) >> 1;
-			parentNode = Objects.requireNonNull(nodes[parent]);
+			parentNode = nodeAt(nodes, parent);
 		} while (node.hasHigherPriority(parentNode));
 
 		node.setQueueIndex(i);
@@ -99,8 +104,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 
 		@Nullable T[] nodes = this.nodes;
 		int childRightIndex = childLeftIndex + 1;
-		T childLeft = nodes[childLeftIndex];
-		//noinspection DataFlowIssue
+		T childLeft = nodeAt(nodes, childLeftIndex);
 		if (childLeft.hasHigherPriority(node)) {
 			if (childRightIndex >= numNodes) {
 				node.setQueueIndex(childLeftIndex);
@@ -110,7 +114,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 				return;
 			}
 
-			T childRight = Objects.requireNonNull(nodes[childRightIndex]);
+			T childRight = nodeAt(nodes, childRightIndex);
 			if (childLeft.hasHigherPriority(childRight)) {
 				childLeft.setQueueIndex(finalQueueIndex);
 				nodes[finalQueueIndex] = childLeft;
@@ -123,8 +127,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 		} else if (childRightIndex >= numNodes)
 			return;
 		else {
-			T childRight = nodes[childRightIndex];
-			//noinspection DataFlowIssue
+			T childRight = nodeAt(nodes, childRightIndex);
 			if (childRight.hasHigherPriority(node)) {
 				childRight.setQueueIndex(finalQueueIndex);
 				nodes[finalQueueIndex] = childRight;
@@ -143,8 +146,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 			}
 
 			childRightIndex = childLeftIndex + 1;
-			childLeft = nodes[childLeftIndex];
-			//noinspection DataFlowIssue
+			childLeft = nodeAt(nodes, childLeftIndex);
 			if (childLeft.hasHigherPriority(node)) {
 				if (childRightIndex >= numNodes) {
 					node.setQueueIndex(childLeftIndex);
@@ -154,7 +156,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 					break;
 				}
 
-				T childRight = Objects.requireNonNull(nodes[childRightIndex]);
+				T childRight = nodeAt(nodes, childRightIndex);
 				if (childLeft.hasHigherPriority(childRight)) {
 					childLeft.setQueueIndex(finalQueueIndex);
 					nodes[finalQueueIndex] = childLeft;
@@ -169,8 +171,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 				nodes[finalQueueIndex] = node;
 				break;
 			} else {
-				T childRight = nodes[childRightIndex];
-				//noinspection DataFlowIssue
+				T childRight = nodeAt(nodes, childRightIndex);
 				if (childRight.hasHigherPriority(node)) {
 					childRight.setQueueIndex(finalQueueIndex);
 					nodes[finalQueueIndex] = childRight;
@@ -187,14 +188,13 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 	/** 移除并返回队头节点（队列为空时行为未定义），O(log n)。 */
 	public T dequeue() {
 		@Nullable T[] nodes = this.nodes;
-		T returnMe = Objects.requireNonNull(nodes[0]);
+		T returnMe = nodeAt(nodes, 0);
 		int numNodes = this.numNodes;
 		this.numNodes = --numNodes;
 		if (numNodes == 0)
 			nodes[0] = null;
 		else {
-			T formerLastNode = nodes[numNodes];
-			//noinspection DataFlowIssue
+			T formerLastNode = nodeAt(nodes, numNodes);
 			formerLastNode.setQueueIndex(0);
 			nodes[0] = formerLastNode;
 			nodes[numNodes] = null;
@@ -230,7 +230,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 
 	private void onNodeUpdated(T node) {
 		int parentIndex = (node.getQueueIndex() - 1) >> 1;
-		if (parentIndex >= 0 && node.hasHigherPriority(Objects.requireNonNull(nodes[parentIndex])))
+		if (parentIndex >= 0 && node.hasHigherPriority(nodeAt(nodes, parentIndex)))
 			cascadeUp(node);
 		else
 			cascadeDown(node);
@@ -245,7 +245,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 		if (i == numNodes)
 			nodes[numNodes] = null;
 		else {
-			T formerLastNode = Objects.requireNonNull(nodes[numNodes]);
+			T formerLastNode = nodeAt(nodes, numNodes);
 			nodes[i] = formerLastNode;
 			formerLastNode.setQueueIndex(i);
 			nodes[numNodes] = null;
@@ -268,7 +268,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 			public T next() {
 				if (!hasNext())
 					throw new NoSuchElementException();
-				return Objects.requireNonNull(nodes[i++]);
+				return nodeAt(nodes, i++);
 			}
 		};
 	}
@@ -278,18 +278,21 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 		@Nullable T[] nodes = this.nodes;
 		int n = nodes.length;
 		for (int i = 0; i < n; i++) {
-			if (nodes[i] != null) {
+			var node = nodes[i];
+			if (node != null) {
 				int childLeftIndex = (i << 1) + 1;
-				//noinspection DataFlowIssue
-				if (childLeftIndex < n && nodes[childLeftIndex] != null &&
-						nodes[childLeftIndex].hasHigherPriority(nodes[i]))
-					return false;
+				if (childLeftIndex < n) {
+					var left = nodes[childLeftIndex];
+					if (left != null && left.hasHigherPriority(node))
+						return false;
+				}
 
 				int childRightIndex = childLeftIndex + 1;
-				//noinspection DataFlowIssue
-				if (childRightIndex < n && nodes[childRightIndex] != null &&
-						nodes[childRightIndex].hasHigherPriority(nodes[i]))
-					return false;
+				if (childRightIndex < n) {
+					var right = nodes[childRightIndex];
+					if (right != null && right.hasHigherPriority(node))
+						return false;
+				}
 			}
 		}
 		return true;

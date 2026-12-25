@@ -64,7 +64,7 @@ public class LogList1<V> extends LogList<V> {
 		return opLogs;
 	}
 
-	final SerializeHelper.CodecFuncs<V> requireValueCodecFuncs() {
+	private SerializeHelper.CodecFuncs<V> requireValueCodecFuncs() {
 		var codec = valueCodecFuncs;
 		if (codec == null)
 			throw new IllegalStateException("LogList1 valueCodecFuncs is not initialized");

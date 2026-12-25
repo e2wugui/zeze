@@ -25,8 +25,14 @@ public class LogDynamic extends BeanChange implements TransactionLog {
 		return belong;
 	}
 
+	private DynamicBean requireSourceBean() {
+		if (!(getSource() instanceof DynamicBean self))
+			throw new IllegalStateException("LogDynamic source must be DynamicBean: " + getSource());
+		return self;
+	}
+
 	public long getSpecialTypeId() {
-		return value != null ? ((DynamicBean)Objects.requireNonNull(getSource())).specialTypeId(value) : 0;
+		return value != null ? requireSourceBean().specialTypeId(value) : 0;
 	}
 
 	public @Nullable Bean getValue() {
@@ -48,9 +54,7 @@ public class LogDynamic extends BeanChange implements TransactionLog {
 
 	@Override
 	public TransactionLog beginSavepoint() {
-		var self = getSource();
-		assert self != null;
-		var dup = new LogDynamic(getBelong(), getVariableId(), self);
+		var dup = new LogDynamic(getBelong(), getVariableId(), requireSourceBean());
 		dup.value = value;
 		return dup;
 	}
@@ -76,7 +80,7 @@ public class LogDynamic extends BeanChange implements TransactionLog {
 	@Override
 	public void commit() {
 		if (value != null) {
-			var self = (DynamicBean)Objects.requireNonNull(getSource());
+			var self = requireSourceBean();
 			self.bean = value;
 		}
 	}
@@ -92,10 +96,13 @@ public class LogDynamic extends BeanChange implements TransactionLog {
 			bb.WriteLong(getSpecialTypeId());
 			value.encode(bb);
 		} else if (beanChange != null) {
-			var self = (DynamicBean)Objects.requireNonNull(getSource());
+			var self = requireSourceBean();
+			var childSource = beanChange.getSource();
+			if (childSource == null)
+				throw new IllegalStateException("LogDynamic beanChange missing source");
 			bb.WriteByte(EDIT_TAG);
 			// 编辑针对收集时的子对象，宿主此时可能已经被替换。
-			bb.WriteLong(self.specialTypeId(Objects.requireNonNull(beanChange.getSource())));
+			bb.WriteLong(self.specialTypeId(childSource));
 			beanChange.encode(bb);
 		}
 		bb.WriteByte(0);

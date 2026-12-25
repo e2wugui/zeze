@@ -1,7 +1,5 @@
 package Zeze.Util;
 
-import java.util.Objects;
-
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.File;
@@ -133,7 +131,10 @@ public final class ClassReloader {
 				//noinspection ResultOfMethodCallIgnored
 				agentJar.delete();
 		}
-		return Objects.requireNonNull(inst);
+		var instrumentation = inst;
+		if (instrumentation == null)
+			throw new IllegalStateException("Instrumentation is not initialized");
+		return instrumentation;
 	}
 
 	/** 从class数据里获取完整类名 */

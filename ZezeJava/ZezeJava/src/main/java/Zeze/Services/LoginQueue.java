@@ -296,8 +296,10 @@ public class LoginQueue extends AbstractLoginQueue {
 	boolean tryOnAccept(AsyncSocket so) throws Exception {
 		if (so.isClosed())
 			return false;
-		//noinspection DataFlowIssue
-		var maxConnections = so.getService().getConfig().getMaxConnections();
+		var s = so.getService();
+		if (s == null)
+			throw new IllegalStateException("socket has no service");
+		var maxConnections = s.getConfig().getMaxConnections();
 		if (queuedCount.get() < maxConnections) {
 			allocateLock.lock();
 			try {

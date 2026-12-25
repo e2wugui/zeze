@@ -619,8 +619,8 @@ public class TimerAccount extends TimerOnlineBase<BAccountClientId> {
 
 		@Override
 		public void onTimer(TimerContext context) throws Exception {
-			var offlineCustom = (BOfflineAccountCustom)context.customData;
-			//noinspection DataFlowIssue
+			if (!(context.customData instanceof BOfflineAccountCustom offlineCustom))
+				throw new IllegalStateException("OfflineHandle customData is not BOfflineAccountCustom");
 			var account = offlineCustom.getAccount();
 			var clientId = offlineCustom.getClientId();
 			// 检查版本号，不正确的登录版本号表示过期的timer，取消掉即可。

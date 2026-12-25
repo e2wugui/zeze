@@ -103,9 +103,11 @@ public abstract class AsyncSocket {
 
 	// close 收尾通知服务销毁会话；回调异常仅记日志不外抛。
 	protected final void fireOnSocketDisposed() {
+		var svc = service;
+		if (svc == null)
+			return;
 		try {
-			//noinspection DataFlowIssue
-			getService().OnSocketDisposed(this);
+			svc.OnSocketDisposed(this);
 		} catch (Exception e) {
 			logger.error("Service.OnSocketDisposed exception:", e);
 		}

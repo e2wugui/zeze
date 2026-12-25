@@ -32,7 +32,9 @@ public abstract class DatabaseJdbc extends Database {
 	public DatabaseJdbc(@Nullable Application zeze, DatabaseConf conf) {
 		super(zeze, conf);
 
-		var dc = Objects.requireNonNull(conf.getDruidConf());
+		var dc = conf.getDruidConf();
+		if (dc == null)
+			throw new IllegalStateException("druidConf is not configured: " + conf.getDatabaseUrl());
 		var ds = dataSource;
 
 		// 数据库连接的URL: jdbc:mysql://localhost:3306/dbname?user=root&password=xxxx&useSSL=false&serverTimezone=UTC

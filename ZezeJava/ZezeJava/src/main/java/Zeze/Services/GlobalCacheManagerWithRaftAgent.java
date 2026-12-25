@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.util.Objects;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Application;
@@ -71,9 +70,12 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 	public final void start() throws Exception {
 		lock();
 		try {
-			for (var agent : agents)
-				//noinspection DataFlowIssue
-				agent.getRaftClient().getClient().start();
+			for (var agent : agents) {
+				var client = agent.getRaftClient().getClient();
+				if (client == null)
+					throw new IllegalStateException("RaftClient NetClient is not initialized");
+				client.start();
+			}
 
 			for (var agent : agents)
 				agent.waitLoginSuccess();
@@ -293,12 +295,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 
 		@Override
-		@SuppressWarnings("ConstantConditions") // 保留对登录 Future 快照的防御检查。
 		protected void cancelPending() {
-			var tmp = loginFuture;
-			if (null != tmp) {
-				tmp.cancel(true);
-			}
+			loginFuture.cancel(true);
 			raftClient.cancelPending();
 		}
 
@@ -315,13 +313,18 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		public RaftAgent(GlobalCacheManagerWithRaftAgent global, Application zeze,
 						 int _GlobalCacheManagerHashIndex, @Nullable RaftConfig raftConf) throws Exception {
 			super(zeze);
+			if (raftConf == null)
+				throw new IllegalArgumentException("raftConf must not be null");
 			globalCacheManagerWithRaftAgent = global;
 			super.globalCacheManagerHashIndex = _GlobalCacheManagerHashIndex;
-			raftClient = new Agent("global.raft", zeze, Objects.requireNonNull(raftConf), Agent.NetClient::new);
+			raftClient = new Agent("global.raft", zeze, raftConf, Agent.NetClient::new);
 			raftClient.setOnSetLeader(this::raftOnSetLeader);
 			// Reduce 处理会等待本地锁，必须派发到工作线程池执行
 			raftClient.dispatchProtocolToInternalThreadPool = true;
-			getGlobalCacheManagerWithRaftAgent().RegisterProtocols(Objects.requireNonNull(raftClient.getClient()));
+			var client = raftClient.getClient();
+			if (client == null)
+				throw new IllegalStateException("RaftClient NetClient is not initialized");
+			getGlobalCacheManagerWithRaftAgent().RegisterProtocols(client);
 		}
 
 		public final GlobalCacheManagerWithRaftAgent getGlobalCacheManagerWithRaftAgent() {

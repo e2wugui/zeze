@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import Zeze.Builtin.ProviderDirect.AnnounceProviderInfo;
 import Zeze.Builtin.ProviderDirect.BModuleRedirectAllHash;
 import Zeze.Builtin.ProviderDirect.ModuleRedirect;
@@ -42,8 +40,7 @@ public class ProviderDirect extends AbstractProviderDirect {
 		var rpcArg = rpc.Argument;
 		rpc.Result.setModuleId(rpcArg.getModuleId());
 		rpc.Result.setServerId(zeze.getConfig().getServerId());
-		//noinspection DataFlowIssue
-		var handle = zeze.redirect.handles.get(rpcArg.getMethodFullName());
+		var handle = zeze.requireRedirect().handles.get(rpcArg.getMethodFullName());
 		if (handle == null) {
 			rpc.SendResultCode(ModuleRedirect.ResultCodeMethodFullNameNotFound);
 			return Procedure.LogicError;
@@ -115,8 +112,7 @@ public class ProviderDirect extends AbstractProviderDirect {
 	// 本地派发可能异步执行，调用方发送后不得再修改协议及其内容。
 	private void sendResult(@Nullable AsyncSocket sender, Protocol<?> p) throws Exception {
 		if (sender == null) {
-			var service = Objects.requireNonNull(requireProviderApp().providerDirectService);
-			service.dispatchProtocol(p);
+			requireProviderApp().requireProviderDirectService().dispatchProtocol(p);
 			return;
 		}
 		p.Send(sender);
@@ -171,8 +167,7 @@ public class ProviderDirect extends AbstractProviderDirect {
 		var res = newResult(p);
 		var resArg = res.Argument;
 
-		//noinspection DataFlowIssue
-		var handle = requireProviderApp().zeze.redirect.handles.get(pa.getMethodFullName());
+		var handle = requireProviderApp().zeze.requireRedirect().handles.get(pa.getMethodFullName());
 		int rc = handle == null ? ModuleRedirect.ResultCodeMethodFullNameNotFound
 				: handle.version != pa.getVersion() ? ModuleRedirect.ResultCodeHandleVersion
 				: ModuleRedirect.ResultCodeSuccess;
@@ -235,7 +230,7 @@ public class ProviderDirect extends AbstractProviderDirect {
 
 	@Override
 	protected long ProcessModuleRedirectAllResult(ModuleRedirectAllResult protocol) {
-		var ctx = Objects.requireNonNull(requireProviderApp().providerDirectService).
+		var ctx = requireProviderApp().requireProviderDirectService().
 				<RedirectAllContext<?>>tryGetManualContext(protocol.Argument.getSessionId());
 		if (ctx != null)
 			ctx.processResult(protocol);
@@ -255,9 +250,10 @@ public class ProviderDirect extends AbstractProviderDirect {
 	@Override
 	protected long ProcessAnnounceProviderInfoRequest(AnnounceProviderInfo r) {
 		var ps = (ProviderSession)r.requireSender().getUserState();
-		Objects.requireNonNull(ps).serverId = r.Argument.getServerId();
-		//noinspection DataFlowIssue
-		requireProviderApp().providerDirectService.setRelativeServiceReady(ps, r.Argument.getIp(), r.Argument.getPort());
+		if (ps == null)
+			throw new IllegalStateException("provider socket has no ProviderSession");
+		ps.serverId = r.Argument.getServerId();
+		requireProviderApp().requireProviderDirectService().setRelativeServiceReady(ps, r.Argument.getIp(), r.Argument.getPort());
 		r.SendResult();
 		return Procedure.Success;
 	}

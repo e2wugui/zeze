@@ -256,10 +256,11 @@ public class Connector extends ReentrantLock {
 	public void start() {
 		lock();
 		try {
-			if (service == null)
+			var svc = service;
+			if (svc == null)
 				throw new IllegalStateException("Connector '" + getName() + "' start() before SetService()");
 			epoch++;
-			startInternal();
+			startInternal(svc);
 		} finally {
 			unlock();
 		}
@@ -269,15 +270,16 @@ public class Connector extends ReentrantLock {
 	private void startIfFresh(long gen) {
 		lock();
 		try {
-			if (gen != epoch || socket != null)
+			var svc = service;
+			if (gen != epoch || socket != null || svc == null)
 				return;
-			startInternal();
+			startInternal(svc);
 		} finally {
 			unlock();
 		}
 	}
 
-	private void startInternal() {
+	private void startInternal(Service svc) {
 		// always try cancel reconnect task
 		if (reconnectTask != null) {
 			reconnectTask.cancel(false);
@@ -287,10 +289,9 @@ public class Connector extends ReentrantLock {
 			return;
 		try {
 			// socket 构造非阻塞（DNS/connect 异步执行），锁内同步发布以便 stop() 可立即关闭。
-			//noinspection DataFlowIssue
 			socket = null == url || url.isBlank()
-					? getService().newClientSocket(hostNameOrAddress, port, userState, this)
-					: getService().newWebsocketClient(url, userState, this);
+					? svc.newClientSocket(hostNameOrAddress, port, userState, this)
+					: svc.newWebsocketClient(url, userState, this);
 		} catch (Exception e) {
 			tryReconnect();
 			throw e;
@@ -311,19 +312,19 @@ public class Connector extends ReentrantLock {
 				reconnectTask.cancel(false);
 				reconnectTask = null;
 			}
-			if (socket == null)
+			var current = socket;
+			if (current == null)
 				return; // not start or has stopped.
 			if (e == null)
 				e = new IOException("Connector Stopped: " + getName());
 			futureSocket.setException(e); // try set
 			futureSocket = new TaskCompletionSource<>(); // prepare future to next connect.
 			isConnected = false;
-			as = socket;
+			as = current;
 			socket = null; // 阻止递归。
 		} finally {
 			unlock();
 		}
-		//noinspection DataFlowIssue
 		as.close(e);
 	}
 }

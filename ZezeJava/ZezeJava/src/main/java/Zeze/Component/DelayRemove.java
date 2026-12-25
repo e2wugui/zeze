@@ -12,7 +12,6 @@ import Zeze.Transaction.Bean;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableX;
 import Zeze.Transaction.Transaction;
-import Zeze.Util.OutObject;
 import Zeze.Util.Random;
 import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
@@ -170,12 +169,12 @@ public class DelayRemove extends AbstractDelayRemove {
 		if (days < 7)
 			days = 7; // 至少保留7天。
 		long diffMills = (long)days * 24 * 3600 * 1000;
-		var removing = new OutObject<>(true);
-		while (java.util.Objects.requireNonNull(removing.value)) {
+		var removing = new boolean[]{true};
+		while (removing[0]) {
 			var rc = zeze.newProcedure(() -> {
 				var node = queue.peekNode(); // 先 peek 检查到期再 pollNode，未到期不出队
 				if (node == null) {
-					removing.value = false;
+					removing[0] = false;
 					return 0;
 				}
 
@@ -183,7 +182,7 @@ public class DelayRemove extends AbstractDelayRemove {
 				if (!node.getValues().isEmpty()) {
 					var first = (BTableKey)node.getValues().getFirst().getValue().getBean();
 					if (diffMills > System.currentTimeMillis() - first.getEnqueueTime()) {
-						removing.value = false;
+						removing[0] = false;
 						return 0;
 					}
 				}
@@ -199,7 +198,7 @@ public class DelayRemove extends AbstractDelayRemove {
 					if (null != table)
 						table.removeEncodedKey(tableKey.getEncodedKey());
 				}
-				removing.value = diffMills < System.currentTimeMillis() - maxTime;
+				removing[0] = diffMills < System.currentTimeMillis() - maxTime;
 				return 0;
 			}, "DelayRemove.delayRemoveProcedure").call();
 			if (rc != Procedure.Success) {

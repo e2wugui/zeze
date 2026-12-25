@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import java.util.concurrent.Future;
 import org.jspecify.annotations.Nullable;
 import Zeze.Application;
@@ -46,9 +44,13 @@ public abstract class LoadBase {
 
 	/** 获取或按需创建 LoginQueueAgent（已存在则复用，未配置 "LoginQueueAgent" 服务节时返回 null）。 */
 	public final synchronized @Nullable LoginQueueAgent ensureLoginQueueAgent() {
-		if (loginQueueAgent == null && zeze.getConfig().getServiceConf("LoginQueueAgent") != null)
+		if (loginQueueAgent == null && zeze.getConfig().getServiceConf("LoginQueueAgent") != null) {
+			var ip = getServiceIp();
+			if (ip == null)
+				throw new IllegalStateException("service ip is not initialized");
 			setLoginQueueAgent(new LoginQueueAgent(zeze.getConfig(), zeze.getConfig().getServerId(),
-					Objects.requireNonNull(getServiceIp()), getServicePort()));
+					ip, getServicePort()));
+		}
 		return loginQueueAgent;
 	}
 

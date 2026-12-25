@@ -93,13 +93,12 @@ public class LinkdApp {
 	}
 
 	void applyOnChanged(BEditService edit) {
+		var distributes = linkdProvider.requireDistributes();
 		for (var r : edit.getRemove()) {
-			//noinspection DataFlowIssue
-			linkdProvider.distributes.removeServer(r);
+			distributes.removeServer(r);
 		}
 		for (var p : edit.getAdd()) {
-			//noinspection DataFlowIssue
-			linkdProvider.distributes.addServer(p);
+			distributes.addServer(p);
 		}
 	}
 
@@ -129,10 +128,13 @@ public class LinkdApp {
 
 		// 启动load服务和LoginQueueAgent网络服务。
 		// LinkdApp没有stop，不停止这两个服务。
-		if (null != linkdLoad) {
-			//noinspection DataFlowIssue
-			linkdLoad.getLoginQueueAgent().start();
-			linkdLoad.start();
+		var load = linkdLoad;
+		if (null != load) {
+			var agent = load.getLoginQueueAgent();
+			if (agent == null)
+				throw new IllegalStateException("LinkdLoad LoginQueueAgent is not initialized");
+			agent.start();
+			load.start();
 		}
 	}
 

@@ -2,7 +2,6 @@ package Zeze.Transaction;
 
 import java.util.ArrayList;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Future;
@@ -115,7 +114,12 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 	public final Record1<K, V> getOrAdd(K key, Factory<Record1<K, V>> valueFactory) {
 		var result = dataMap.get(key);
 		if (result == null)
-			result = dataMap.computeIfAbsent(key, k -> Objects.requireNonNull(valueFactory.create()));
+			result = dataMap.computeIfAbsent(key, k -> {
+				var created = valueFactory.create();
+				if (created == null)
+					throw new IllegalStateException("TableCache valueFactory returned null");
+				return created;
+			});
 
 		// 首次登记也在工厂返回、主映射发布之后进行，避免写回已退役的热点块。
 		if (result.getLruNode() != lruHot) {

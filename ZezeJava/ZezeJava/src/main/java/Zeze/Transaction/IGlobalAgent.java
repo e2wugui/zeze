@@ -3,6 +3,7 @@ package Zeze.Transaction;
 import Zeze.Net.Binary;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.Id128;
+import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -44,6 +45,7 @@ public interface IGlobalAgent {
 	 * throwAbort，不会以返回码形态到达调用方）；其余失败码保留原值供诊断。
 	 * reducedTid 非空表示结果与该事务号的 reduce 相关，不适用为 null。
 	 */
+	@Contract("_, _, _, false -> !null")
 	@Nullable AcquireResult acquire(Binary gkey, int state, boolean fresh, boolean noWait);
 
 	int getGlobalCacheManagerHashIndex(Binary gkey);

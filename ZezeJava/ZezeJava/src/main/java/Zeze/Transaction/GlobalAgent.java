@@ -1,7 +1,5 @@
 package Zeze.Transaction;
 
-import java.util.Objects;
-
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Application;
@@ -230,7 +228,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	public int processReduceRequest(Reduce rpc) {
 		switch (rpc.Argument.state) {
 		case GlobalCacheManagerConst.StateInvalid: {
-			var bb = ByteBuffer.Wrap(Objects.requireNonNull(rpc.Argument.globalKey));
+			var bb = ByteBuffer.Wrap(rpc.Argument.globalKey);
 			var tableId = bb.ReadInt4();
 			var table1 = zeze.getTable(tableId);
 			if (table1 == null) {
@@ -245,7 +243,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			break;
 		}
 		case GlobalCacheManagerConst.StateShare: {
-			var bb = ByteBuffer.Wrap(Objects.requireNonNull(rpc.Argument.globalKey));
+			var bb = ByteBuffer.Wrap(rpc.Argument.globalKey);
 			var tableId = bb.ReadInt4();
 			var table = zeze.getTable(tableId);
 			if (table == null) {

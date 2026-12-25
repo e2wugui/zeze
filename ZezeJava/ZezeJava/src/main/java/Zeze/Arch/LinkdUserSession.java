@@ -121,18 +121,19 @@ public class LinkdUserSession {
 				logger.warn("bind after closed: account={}, link session={}", account, sessionId);
 				return;
 			}
+			if (linkdProviderService == null)
+				throw new IllegalArgumentException("linkdProviderService is null");
+			if (link == null)
+				throw new IllegalArgumentException("link socket is null");
 			for (var moduleId : moduleIds) {
 				var ps = (LinkdProviderSession)provider.getUserState();
 				// 先在 provider 反向索引准入再写 binds，与 onProviderClose 保持全序。
-				//noinspection DataFlowIssue
 				if (ps != null && !ps.tryAddLinkSession(moduleId, link.getSessionId()))
 					continue;
 				var exist = binds.get(moduleId);
 				if (exist != null && exist.longValue() != providerSessionId.longValue()) {
-					//noinspection DataFlowIssue
 					var s = linkdProviderService.GetSocket(exist);
 					if (s != null && s.getUserState() instanceof LinkdProviderSession oldSession)
-						//noinspection DataFlowIssue
 						oldSession.removeLinkSession(moduleId, link.getSessionId());
 					logger.warn("bind: replace provider moduleId={}, account={}, from={}, to={}",
 							moduleId, account, s != null ? s.getRemoteAddress() : null, provider.getRemoteAddress());
@@ -144,22 +145,22 @@ public class LinkdUserSession {
 		}
 	}
 
-	public void unbind(@Nullable LinkdProviderService linkdProviderService, @Nullable AsyncSocket link,
+	public void unbind(LinkdProviderService linkdProviderService, AsyncSocket link,
 					   int moduleId, AsyncSocket provider) {
 		unbind(linkdProviderService, link, moduleId, provider, false);
 	}
 
-	public void unbind(@Nullable LinkdProviderService linkdProviderService, @Nullable AsyncSocket link,
+	public void unbind(LinkdProviderService linkdProviderService, AsyncSocket link,
 					   int moduleId, AsyncSocket provider, boolean isOnProviderClose) {
 		unbind(linkdProviderService, link, List.of(moduleId), provider, isOnProviderClose);
 	}
 
-	public void unbind(@Nullable LinkdProviderService linkdProviderService, @Nullable AsyncSocket link,
+	public void unbind(LinkdProviderService linkdProviderService, AsyncSocket link,
 					   Iterable<Integer> moduleIds, AsyncSocket provider) {
 		unbind(linkdProviderService, link, moduleIds, provider, false);
 	}
 
-	public void unbind(@Nullable LinkdProviderService linkdProviderService, @Nullable AsyncSocket link,
+	public void unbind(LinkdProviderService linkdProviderService, AsyncSocket link,
 					   Iterable<Integer> moduleIds, AsyncSocket provider, boolean isOnProviderClose) {
 		int removeCount = 0;
 		int leftCount;
@@ -175,11 +176,9 @@ public class LinkdUserSession {
 						if (!isOnProviderClose) {
 							var ps = (LinkdProviderSession)provider.getUserState();
 							if (ps != null)
-								//noinspection DataFlowIssue
 								ps.removeLinkSession(moduleId, link.getSessionId());
 						}
 					} else {
-						//noinspection DataFlowIssue
 						var s = linkdProviderService.GetSocket(exist);
 						logger.warn("unbind not owner: moduleId={}, owner={}, sender={}", moduleId,
 								s != null ? s.getRemoteAddress() : null, provider.getRemoteAddress());
@@ -211,7 +210,8 @@ public class LinkdUserSession {
 		// 需要在锁外执行，因为如果 ProviderSocket 和 LinkdSocket 同时关闭。都需要去清理自己和对方，可能导致死锁。
 		var bindProviders = new HashSet<AsyncSocket>();
 		for (var it = bindsSwap.iterator(); it.moveToNext(); ) {
-			//noinspection DataFlowIssue
+			if (linkdProviderService == null)
+				throw new IllegalArgumentException("linkdProviderService is null");
 			var provider = linkdProviderService.GetSocket(it.value());
 			if (provider == null) {
 				logger.warn("bind provider miss: account={}, moduleId={}, providerSessionId={}",

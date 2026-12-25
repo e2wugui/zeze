@@ -14,7 +14,6 @@ import java.nio.channels.SelectionKey;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.util.Arrays;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -139,9 +138,35 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 		return sa instanceof InetSocketAddress ? (InetSocketAddress)sa : null;
 	}
 
+	private ConcurrentLinkedQueue<Action0> requireOperates() {
+		var q = operates;
+		if (q == null)
+			throw new IllegalStateException("TcpSocket is a server listener socket without operates queue");
+		return q;
+	}
+
+	private BufferCodec requireInputBuffer() {
+		var buf = inputBuffer;
+		if (buf == null)
+			throw new IllegalStateException("TcpSocket is a server listener socket without inputBuffer");
+		return buf;
+	}
+
+	private OutputBuffer requireOutputBuffer() {
+		var buf = outputBuffer;
+		if (buf == null)
+			throw new IllegalStateException("TcpSocket is a server listener socket without outputBuffer");
+		return buf;
+	}
+
+	private static byte[] requireEncryptParam(byte @Nullable [] encryptParam, int encryptType) {
+		if (encryptParam == null)
+			throw new IllegalArgumentException("encryptParam is required for encryptType=" + encryptType);
+		return encryptParam;
+	}
+
 	public int getOperateSize() {
-		//noinspection DataFlowIssue
-		return operates.size();
+		return requireOperates().size();
 	}
 
 	public long getOutputBufferSize() {
@@ -428,8 +453,9 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 			if (securityCodecReinstalled((byte)1))
 				return;
 			// 开启压缩时挂载 InputLimitCodec 流式限制解压输出，防压缩放大耗尽内存。
+			var inBuf = requireInputBuffer();
 			Codec chain = compressType == Constant.eCompressTypeDisable
-					? Objects.requireNonNull(inputBuffer) : new InputLimitCodec(this, Objects.requireNonNull(inputBuffer));
+					? inBuf : new InputLimitCodec(this, inBuf);
 			try {
 				switch (compressType) {
 				case Constant.eCompressTypeDisable:
@@ -449,20 +475,19 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 					break;
 				case Constant.eEncryptTypeAesNoSecureIp:
 				case Constant.eEncryptTypeAes:
-					//noinspection DataFlowIssue
-					var keyMd5 = Digest.md5(encryptParam);
+					var keyMd5 = Digest.md5(requireEncryptParam(encryptParam, encryptType));
 					chain = new Decrypt2(chain, keyMd5, keyMd5);
 					break;
 				case Constant.eEncryptTypeRsaAes:
-					//noinspection DataFlowIssue
-					chain = new Decrypt2(chain, Arrays.copyOfRange(encryptParam, 16, 32), encryptParam);
+					var rsaParam = requireEncryptParam(encryptParam, encryptType);
+					chain = new Decrypt2(chain, Arrays.copyOfRange(rsaParam, 16, 32), rsaParam);
 					break;
 				// 新增加密算法支持这里加case
 				default:
 					throw new UnsupportedOperationException("SetInputSecurityCodec: unknown encryptType=" + encryptType);
 				}
 			} catch (Throwable e) {
-				if (chain != inputBuffer) {
+				if (chain != inBuf) {
 					try {
 						chain.close();
 					} catch (Throwable closeEx) {
@@ -484,7 +509,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 		submitAction(() -> { // 进selector线程调用
 			if (securityCodecReinstalled((byte)1))
 				return;
-			inputCodecChain = creator.apply(this, Objects.requireNonNull(inputBuffer));
+			inputCodecChain = creator.apply(this, requireInputBuffer());
 			securityCodecInstalled((byte)1);
 			logger.info("setInputSecurityCodec: {} class={}", this, inputCodecChain.getClass().getName());
 		});
@@ -494,19 +519,18 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 		submitAction(() -> { // 进selector线程调用
 			if (securityCodecReinstalled((byte)2))
 				return;
-			Codec chain = outputBuffer;
+			Codec chain = requireOutputBuffer();
 			switch (encryptType) {
 			case Constant.eEncryptTypeDisable:
 				break;
 			case Constant.eEncryptTypeAesNoSecureIp:
 			case Constant.eEncryptTypeAes:
-				//noinspection DataFlowIssue
-				var keyMd5 = Digest.md5(encryptParam);
+				var keyMd5 = Digest.md5(requireEncryptParam(encryptParam, encryptType));
 				chain = new Encrypt2(chain, keyMd5, keyMd5);
 				break;
 			case Constant.eEncryptTypeRsaAes:
-				//noinspection DataFlowIssue
-				chain = new Encrypt2(chain, Arrays.copyOfRange(encryptParam, 16, 32), encryptParam);
+				var rsaParam = requireEncryptParam(encryptParam, encryptType);
+				chain = new Encrypt2(chain, Arrays.copyOfRange(rsaParam, 16, 32), rsaParam);
 				break;
 			// 新增加密算法支持这里加case
 			default:
@@ -516,10 +540,10 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 			case Constant.eCompressTypeDisable:
 				break;
 			case Constant.eCompressTypeMppc:
-				chain = new Compress(Objects.requireNonNull(chain));
+				chain = new Compress(chain);
 				break;
 			case Constant.eCompressTypeZstd:
-				chain = new CompressZstd(Objects.requireNonNull(chain));
+				chain = new CompressZstd(chain);
 				break;
 			// 新增压缩算法支持这里加case
 			default:
@@ -535,7 +559,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 		submitAction(() -> { // 进selector线程调用
 			if (securityCodecReinstalled((byte)2))
 				return;
-			outputCodecChain = creator.apply(this, Objects.requireNonNull(outputBuffer));
+			outputCodecChain = creator.apply(this, requireOutputBuffer());
 			securityCodecInstalled((byte)2);
 			logger.info("setOutputSecurityCodec: {} class={}", this, outputCodecChain.getClass().getName());
 		});
@@ -547,8 +571,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 
 	private boolean submitAction(Action0 callback, boolean logClosed) {
 		var wakeup = runIfOpen(() -> {
-			//noinspection DataFlowIssue
-			operates.offer(callback);
+			requireOperates().offer(callback);
 			return addInterestOps(SelectionKey.OP_WRITE);
 		});
 		if (wakeup != null) {
@@ -603,19 +626,18 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 				return false;
 			}
 			if (submitAction(() -> { // 进selector线程调用
+				var outBuf = requireOutputBuffer();
 				var codec = outputCodecChain;
 				if (codec != null) {
 					sendRawSize += length;
 					// 压缩加密等 codec 链操作。
-					//noinspection DataFlowIssue
-					int oldSize = outputBuffer.size();
+					int oldSize = outBuf.size();
 					codec.update(bytes, offset, length);
-					int deltaLen = outputBuffer.size() - oldSize - length;
+					int deltaLen = outBuf.size() - oldSize - length;
 					if (deltaLen != 0)
 						outputBufferSizeHandle.getAndAdd(this, (long)deltaLen);
 				} else
-					//noinspection DataFlowIssue
-					outputBuffer.put(bytes, offset, length);
+					outBuf.put(bytes, offset, length);
 			}, false)) {
 				setActiveSendTime();
 				return true;
@@ -639,8 +661,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 				setActiveRecvTime();
 				recvSize += bytesTransferred;
 				readAgain = bytesTransferred == buffer.limit();
-				//noinspection DataFlowIssue
-				ByteBuffer codecBuf = inputBuffer.getBuffer(); // codec对buffer的引用一定是不可变的
+				ByteBuffer codecBuf = requireInputBuffer().getBuffer(); // codec对buffer的引用一定是不可变的
 				Codec codec = inputCodecChain;
 				if (codec != null) {
 					// 解密解压处理，处理结果直接加入 inputCodecBuffer。
@@ -752,17 +773,17 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 		sendCount++;
 		int blockSize = selector.getSelectors().getBbPoolBlockSize();
 		long byteBudget = (long)blockSize * 2;
-		//noinspection DataFlowIssue
-		int bufSize = outputBuffer.size();
+		var outBuf = requireOutputBuffer();
+		var ops = requireOperates();
+		int bufSize = outBuf.size();
 		int operateCount = 0;
 		long written = 0;
 		while (operateCount < MAX_OPERATES_PER_WRITE && written < byteBudget) {
-			//noinspection DataFlowIssue
 			for (Action0 op; operateCount < MAX_OPERATES_PER_WRITE && bufSize < byteBudget
-					&& (op = operates.poll()) != null; ) {
+					&& (op = ops.poll()) != null; ) {
 				operateCount++;
 				op.run();
-				bufSize = outputBuffer.size();
+				bufSize = outBuf.size();
 			}
 			var flushed = true;
 			var codec = outputCodecChain;
@@ -772,7 +793,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 				// 这使得某些Chain算法比如Zstd能大块的工作，具有更高的效率。
 				if (bufSize < blockSize) {
 					codec.flush();
-					int newBufSize = outputBuffer.size();
+					int newBufSize = outBuf.size();
 					int deltaLen = newBufSize - bufSize;
 					if (deltaLen != 0) {
 						bufSize = newBufSize;
@@ -783,7 +804,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 			}
 
 			if (bufSize > 0) {
-				var rc = outputBuffer.writeTo(sc);
+				var rc = outBuf.writeTo(sc);
 				if (rc < 0) {
 					close(); // 很罕见的正常关闭, 不设置异常, 其实write抛异常的可能性更大
 					return;
@@ -791,7 +812,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 				sendSize += rc;
 				written += rc;
 				outputBufferSizeHandle.getAndAdd(this, -rc);
-				bufSize = outputBuffer.size();
+				bufSize = outBuf.size();
 				if (bufSize > 0) {
 					// 有数据正在发送，此时可以安全退出执行，写完以后Selector会再次触发doWrite。
 					// add write event，里面判断了事件没有变化时不做操作，严格来说，再次注册事件是不需要的。
@@ -801,11 +822,10 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 			}
 			// 时间窗口
 			// 必须和把Operate加入队列同步！否则可能会出现，刚加入操作没有被处理，但是OP_WRITE又被Remove的问题。
-			//noinspection DataFlowIssue
-			if (operates.isEmpty() && flushed) { // 此时bufSize=0,下次循环会触发flush
+			if (ops.isEmpty() && flushed) { // 此时bufSize=0,下次循环会触发flush
 				// 真的没有等待处理的操作了，去掉事件，返回。以后新的操作在下一次doWrite时处理。
 				removeInterestOps(SelectionKey.OP_WRITE);
-				if (operates.isEmpty()) { // 再判断一次,避免跟submitAction的并发竞争问题
+				if (ops.isEmpty()) { // 再判断一次,避免跟submitAction的并发竞争问题
 					if (closePending)
 						realClose();
 					return;

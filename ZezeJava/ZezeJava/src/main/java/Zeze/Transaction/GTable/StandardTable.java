@@ -217,15 +217,20 @@ class StandardTable<R, C, V> extends AbstractTable<R, C, V> {
         rowEntry = rowIterator.next();
         columnIterator = rowEntry.getValue().entrySet().iterator();
       }
-      Utils.requireNonNull(rowEntry);
+      var entry = rowEntry;
+      if (entry == null)
+        throw new IllegalStateException("rowEntry not initialized");
       Entry<C, V> columnEntry = columnIterator.next();
-      return Utils.immutableCell(rowEntry.getKey(), columnEntry.getKey(), columnEntry.getValue());
+      return Utils.immutableCell(entry.getKey(), columnEntry.getKey(), columnEntry.getValue());
     }
 
     @Override
     public void remove() {
       columnIterator.remove();
-      if (Utils.requireNonNull(rowEntry).getValue().isEmpty()) {
+      var entry = rowEntry;
+      if (entry == null)
+        throw new IllegalStateException("no calls to next() since the last call to remove()");
+      if (entry.getValue().isEmpty()) {
         rowIterator.remove();
         rowEntry = null;
       }
@@ -773,7 +778,7 @@ class StandardTable<R, C, V> extends AbstractTable<R, C, V> {
     @Override
     @Nullable
     public Map<C, V> get(@Nullable Object key) {
-      return containsRow(key) ? row((R) Utils.requireNonNull(key)) : null;
+      return key != null && containsRow(key) ? row((R) key) : null;
     }
 
     @Override
@@ -833,7 +838,7 @@ class StandardTable<R, C, V> extends AbstractTable<R, C, V> {
     @Override
     @Nullable
     public Map<R, V> get(@Nullable Object key) {
-      return containsColumn(key) ? column((C) Utils.requireNonNull(key)) : null;
+      return key != null && containsColumn(key) ? column((C) key) : null;
     }
 
     @Override
@@ -877,7 +882,8 @@ class StandardTable<R, C, V> extends AbstractTable<R, C, V> {
       public boolean contains(@Nullable Object obj) {
         if (obj instanceof Entry<?, ?> entry) {
 			if (containsColumn(entry.getKey())) {
-            return Utils.requireNonNull(get(entry.getKey())).equals(entry.getValue());
+            var column = get(entry.getKey());
+            return column != null && column.equals(entry.getValue());
           }
         }
         return false;

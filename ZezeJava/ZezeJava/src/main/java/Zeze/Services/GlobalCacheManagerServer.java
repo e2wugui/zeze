@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.util.Objects;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
@@ -290,7 +289,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		}
 
 		// 安全性以后加强。
-		//noinspection DataFlowIssue
 		if (!rpc.Argument.secureKey.equals("Ok! verify secure.")) {
 			logger.warn("ProcessCleanup: {} RequestId={} result={}", rpc.getSender(), rpc.getSessionId(), CleanupErrorSecureKey);
 			rpc.SendResultCode(CleanupErrorSecureKey);
@@ -300,7 +298,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder());
 		ArrayList<Binary> releaseKeys;
 		long fireGeneration;
-		//noinspection DataFlowIssue
 		session.lock();
 		try {
 		if (session.globalCacheManagerHashIndex != rpc.Argument.globalCacheManagerHashIndex) {
@@ -342,7 +339,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder());
 		ArrayList<Binary> releaseKeys;
 		long fireGeneration;
-		//noinspection DataFlowIssue
 		session.lock();
 		try {
 			if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, true)) {
@@ -370,7 +366,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	private long processReLogin(ReLogin rpc) {
 		logger.info("ProcessReLogin: {} RequestId={} {}", rpc.getSender(), rpc.getSessionId(), rpc.Argument);
 		var session = getSessions().computeIfAbsent(rpc.Argument.serverId, __ -> new CacheHolder());
-		//noinspection DataFlowIssue
 		if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.globalCacheManagerHashIndex, false)) {
 			rpc.SendResultCode(ReLoginBindSocketFail);
 			return 0;
@@ -454,7 +449,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 							rpc.Result.state = StateInvalid;
 							rpc.SendResultCode(AcquireNotLogin);
 						} else {
-							rpc.Result.state = release(sender, Objects.requireNonNull(rpc.Argument.globalKey), true, fireGeneration);
+							rpc.Result.state = release(sender, rpc.Argument.globalKey, true, fireGeneration);
 							rpc.SendResultCode(0);
 						}
 					break;
@@ -543,7 +538,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	private void acquireShare(Acquire rpc, CacheHolder sender) throws InterruptedException {
 		var operationGlobal = getGlobal();
 		while (true) {
-			CacheState cs = operationGlobal.computeIfAbsent(Objects.requireNonNull(rpc.Argument.globalKey), CacheState::new);
+			CacheState cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, CacheState::new);
 			// 异常逃逸时由 finally 兜底复位占住的申请位，防止该 key 永久冻结
 			var ownsPending = false;
 			cs.lock();
@@ -568,7 +563,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						}
 						break;
 					case StateModify:
-						if (cs.modify == Objects.requireNonNull(sender) || cs.share.contains(sender)) {
+						if (cs.modify == sender || cs.share.contains(sender)) {
 							if (isDebugEnabled)
 								logger.debug("2 {} {} {}", sender, StateShare, cs);
 							rpc.Result.state = StateInvalid;
@@ -685,7 +680,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					return;
 				}
 
-				//noinspection DataFlowIssue
 				sender.acquired.put(gKey, StateShare);
 				cs.share.add(sender);
 				cs.acquireStatePending = StateInvalid;
@@ -709,7 +703,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	private void acquireModify(Acquire rpc, CacheHolder sender) throws InterruptedException {
 		var operationGlobal = getGlobal();
 		while (true) {
-			CacheState cs = operationGlobal.computeIfAbsent(Objects.requireNonNull(rpc.Argument.globalKey), CacheState::new);
+			CacheState cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, CacheState::new);
 			// 申请位占住后异常逃逸不复位会冻结key（理由同acquireShare）；finally兜底复位。
 			var ownsPending = false;
 			cs.lock();
@@ -735,7 +729,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						}
 						break;
 					case StateModify:
-						if (cs.modify == Objects.requireNonNull(sender) || cs.share.contains(sender)) {
+						if (cs.modify == sender || cs.share.contains(sender)) {
 							if (isDebugEnabled)
 								logger.debug("2 {} {} {}", sender, StateModify, cs);
 							rpc.Result.state = StateInvalid;
@@ -869,7 +863,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				// 两种情况不需要发reduce
 				// 1. share是空的, 可以直接升为Modify
 				// 2. sender是share, 而且reducePending的size是0
-				var errorFreshAcquire = new OutObject<>(Boolean.FALSE);
+				var errorFreshAcquire = new boolean[1];
 				var waitReduceDone = new boolean[]{false}; // runNow完成标志（锁内置位）
 				if (!cs.share.isEmpty() && (!senderIsShare || !reducePending.isEmpty())) {
 					TaskSpec.ofAction(() -> {
@@ -878,8 +872,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						var freshAcquire = false;
 						for (var reduce : reducePending) {
 							try {
-								//noinspection DataFlowIssue
-								reduce.getValue().getFuture().await(); //await 等RPC回复
+								var future = reduce.getValue().getFuture();
+								if (future == null)
+									throw new IllegalStateException("Reduce RPC future is null");
+								future.await(); //await 等RPC回复
 									if (reduce.getValue().isTimeout()
 											|| !GlobalCacheManagerConst.isReduceResultCodeSuccess(reduce.getValue().getResultCode())) {
 										reduce.getKey().setError();
@@ -919,7 +915,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 								}
 							}
 						}
-						errorFreshAcquire.value = freshAcquire;
+						errorFreshAcquire[0] = freshAcquire;
 						cs.lock();
 						try {
 							waitReduceDone[0] = true;
@@ -948,7 +944,6 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				}
 				// 如果前面降级发生中断(break)，这里就不会为0。
 				if (cs.share.isEmpty()) {
-					//noinspection DataFlowIssue
 					sender.acquired.put(gKey, StateModify);
 					cs.modify = sender;
 					cs.acquireStatePending = StateInvalid;
@@ -965,10 +960,9 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					cs.acquireStatePending = StateInvalid;
 					cs.signalAll(); //notify
 					if (ENABLE_PERF)
-						getPerf().onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire.value);
+						getPerf().onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire[0]);
 					rpc.Result.state = StateInvalid;
-					//noinspection DataFlowIssue
-					if (errorFreshAcquire.value)
+					if (errorFreshAcquire[0])
 						rpc.SendResultCode(StateReduceErrorFreshAcquire); // 这个错误不看做失败，允许发送方继续尝试。
 					else
 						rpc.SendResultCode(AcquireModifyFailed);

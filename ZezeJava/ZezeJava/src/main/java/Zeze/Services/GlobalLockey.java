@@ -28,14 +28,27 @@ public final class GlobalLockey implements Comparable<GlobalLockey>, PessimismLo
 		return globalKey;
 	}
 
+	private Lock requireLock() {
+		var l = lock;
+		if (l == null)
+			throw new IllegalStateException("GlobalLockey not allocated");
+		return l;
+	}
+
+	private Condition requireCond() {
+		var c = cond;
+		if (c == null)
+			throw new IllegalStateException("GlobalLockey not allocated");
+		return c;
+	}
+
 	@Override
 	public void lock() {
 		enter();
 	}
 
 	public boolean tryLock() {
-		//noinspection DataFlowIssue
-		return lock.tryLock();
+		return requireLock().tryLock();
 	}
 
 	@Override
@@ -44,28 +57,23 @@ public final class GlobalLockey implements Comparable<GlobalLockey>, PessimismLo
 	}
 
 	public void enter() {
-		//noinspection DataFlowIssue
-		lock.lock();
+		requireLock().lock();
 	}
 
 	public void await() throws InterruptedException {
-		//noinspection DataFlowIssue
-		cond.await();
+		requireCond().await();
 	}
 
 	public void pulse() {
-		//noinspection DataFlowIssue
-		cond.signal();
+		requireCond().signal();
 	}
 
 	public void pulseAll() {
-		//noinspection DataFlowIssue
-		cond.signalAll();
+		requireCond().signalAll();
 	}
 
 	public void exit() {
-		//noinspection DataFlowIssue
-		lock.unlock();
+		requireLock().unlock();
 	}
 
 	GlobalLockey alloc() {

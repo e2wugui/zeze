@@ -138,7 +138,7 @@ public final class Record<K> {
 		return key;
 	}
 
-	K requireKey() {
+	private K requireKey() {
 		var k = key;
 		if (k == null)
 			throw new IllegalStateException("RocksRaft Record key is not initialized");
@@ -177,6 +177,7 @@ public final class Record<K> {
 
 	void flush(RocksDatabase.Batch batch, ByteBuffer keyBB, ByteBuffer valueBB) throws RocksDBException {
 		try {
+			var t = requireTable();
 			keyBB.Reset();
 			keyEncodeFunc.accept(keyBB, requireKey());
 			var value = this.value;
@@ -188,9 +189,9 @@ public final class Record<K> {
 					valueBB.Reset();
 				value.encode(valueBB);
 				value.preAllocSize(valueBB.WriteIndex);
-				requireTable().getRocksTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
+				t.getRocksTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
 			} else
-				requireTable().getRocksTable().delete(batch, keyBB.Bytes, keyBB.WriteIndex);
+				t.getRocksTable().delete(batch, keyBB.Bytes, keyBB.WriteIndex);
 		} finally {
 			if (keyBB.capacity() > MAX_RETAINED_FLUSH_BUFFER_BYTES)
 				keyBB.FreeInternalBuffer();

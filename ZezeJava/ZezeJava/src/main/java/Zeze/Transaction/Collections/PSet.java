@@ -30,8 +30,7 @@ public abstract class PSet<V> extends Collection implements Set<V> {
 			var txn = Transaction.getCurrentVerifyRead(this);
 			if (txn == null)
 				return set;
-			//noinspection DataFlowIssue
-			TransactionLog log = txn.getLog(parent().objectId() + variableId());
+			TransactionLog log = txn.getLog(requireParent().objectId() + variableId());
 			if (log == null)
 				return set;
 			@SuppressWarnings("unchecked")

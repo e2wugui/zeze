@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.util.Objects;
 import java.io.Closeable;
 import java.util.ArrayList;
 import java.util.concurrent.TimeUnit;
@@ -36,8 +35,8 @@ import Zeze.Util.Id128;
 import Zeze.Util.IdentityHashSet;
 import Zeze.Util.KV;
 import Zeze.Util.LongConcurrentHashMap;
+import Zeze.Util.OutInt;
 import Zeze.Util.OutLong;
-import Zeze.Util.OutObject;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import Zeze.Util.ZezeCounter;
@@ -122,13 +121,17 @@ public class GlobalCacheManagerWithRaft
 		RegisterProtocols(rocks.requireRaft().getServer());
 
 		var globalTemplate = rocks.<Binary, BCacheState>getTableTemplate("Global");
-		//noinspection DataFlowIssue
+		if (globalTemplate == null)
+			throw new IllegalStateException("Table template 'Global' not registered");
 		globalTemplate.setLruTryRemoveCallback(this::globalLruTryRemove);
 		globalStates = globalTemplate.openTable(0);
-		serverAcquiredTemplate = Objects.requireNonNull(rocks.getTableTemplate("Session"));
+		var sessionTemplate = rocks.<Binary, BAcquiredState>getTableTemplate("Session");
+		if (sessionTemplate == null)
+			throw new IllegalStateException("Table template 'Session' not registered");
+		serverAcquiredTemplate = sessionTemplate;
 
 		// 须在 server.start() 前注册：就任主节点时即刻从 storage 重建内存 sessions 视图（回调运行在 Raft apply 路径，必须快且不抛异常）
-		var raft = Objects.requireNonNull(rocks.getRaft());
+		var raft = rocks.requireRaft();
 		raft.setOnLeaderReady(() -> {
 			leadership = new Leadership(raft.getLogSequence().getTerm(), System.nanoTime());
 			try {
@@ -345,8 +348,9 @@ public class GlobalCacheManagerWithRaft
 			// 记录从Cache中清除后，可以再次从RocksDb中装载。
 			var cs = (BCacheState)r.getValue(); // null when record removed
 			if (cs == null || cs.getAcquireStatePending() == StateInvalid) {
-				//noinspection DataFlowIssue
-				globalStates.getLruCache().remove(key);
+				var lru = globalStates.getLruCache();
+				if (lru != null)
+					lru.remove(key);
 				return true;
 			}
 			return false;
@@ -376,7 +380,6 @@ public class GlobalCacheManagerWithRaft
 					if (cs.getModify() == -1)
 						throw new IllegalStateException("CacheState state error");
 
-					//noinspection DataFlowIssue
 					if (cs.getModify() == sender.serverId) {
 						if (isDebugEnabled)
 							logger.debug("1 {} {} {}", sender, StateShare, cs);
@@ -385,7 +388,6 @@ public class GlobalCacheManagerWithRaft
 					}
 					break;
 				case StateModify:
-					//noinspection DataFlowIssue
 					if (cs.getModify() == sender.serverId || cs.getShare().Contains(sender.serverId)) {
 						if (isDebugEnabled)
 							logger.debug("2 {} {} {}", sender, StateShare, cs);
@@ -408,16 +410,15 @@ public class GlobalCacheManagerWithRaft
 
 			cs.setAcquireStatePending(StateShare);
 			// AcquireStatePending 为瞬态字段无事务日志，注册回滚动作复位并在释放悲观锁前唤醒等待者
-			Transaction.getCurrent().runWhileRollback(() -> {
+			Transaction.requireCurrent().runWhileRollback(() -> {
 				if (cs.getAcquireStatePending() == StateShare) {
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 				}
 			});
 			serialId.getAndIncrement();
-			//noinspection DataFlowIssue
 			var SenderAcquired = serverAcquiredTemplate.openTable(sender.serverId);
-			var reduceTid = new OutObject<>(Id128.Zero);
+			var reduceTid = new Id128[]{Id128.Zero};
 			if (cs.getModify() != -1) {
 				if (cs.getModify() == sender.serverId) {
 					// 已经是Modify又申请，可能是sender异常关闭，
@@ -432,7 +433,7 @@ public class GlobalCacheManagerWithRaft
 					return 0; // 可以忽略的错误，数据有改变，需要提交事务。
 				}
 
-				var reduceResultState = new OutObject<>(StateReduceNetError); // 默认网络错误。
+				var reduceResultState = new OutInt(StateReduceNetError); // 默认网络错误。
 				var reduceDone = new boolean[]{false}; // 完成标志（回调锁内置位后再pulse）
 				if (CacheHolder.reduce(sessions, cs.getModify(), globalTableKey, fresh, r -> {
 					if (ENABLE_PERF)
@@ -444,7 +445,7 @@ public class GlobalCacheManagerWithRaft
 						reduceResultState.value = StateReduceNetError;
 					} else {
 						reduceResultState.value = r.Result.getState();
-						reduceTid.value = r.Result.getReduceTid();
+						reduceTid[0] = r.Result.getReduceTid();
 					}
 					lockey.enter();
 					try {
@@ -463,7 +464,7 @@ public class GlobalCacheManagerWithRaft
 				}
 
 				var ModifyAcquired = serverAcquiredTemplate.openTable(cs.getModify());
-				switch (Objects.requireNonNull(reduceResultState.value)) {
+				switch (reduceResultState.value) {
 				case StateShare:
 					ModifyAcquired.put(globalTableKey, newAcquiredState(StateShare));
 					cs.getShare().add(cs.getModify()); // 降级成功。
@@ -502,7 +503,7 @@ public class GlobalCacheManagerWithRaft
 				if (isDebugEnabled)
 					logger.debug("6 {} {} {}", sender, StateShare, cs);
 				lockey.pulseAll();
-				rpc.Result.setReduceTid(Objects.requireNonNull(reduceTid.value));
+				rpc.Result.setReduceTid(reduceTid[0]);
 				return 0; // 成功也会自动发送结果.
 			}
 
@@ -512,7 +513,7 @@ public class GlobalCacheManagerWithRaft
 			if (isDebugEnabled)
 				logger.debug("7 {} {} {}", sender, StateShare, cs);
 			lockey.pulseAll();
-			rpc.Result.setReduceTid(Objects.requireNonNull(reduceTid.value));
+			rpc.Result.setReduceTid(reduceTid[0]);
 			return 0; // 成功也会自动发送结果.
 		}
 	}
@@ -539,7 +540,6 @@ public class GlobalCacheManagerWithRaft
 						logger.error("cs state must be modify");
 						throw new IllegalStateException("CacheState state error");
 					}
-					//noinspection DataFlowIssue
 					if (cs.getModify() == sender.serverId) {
 						if (isDebugEnabled)
 							logger.debug("1 {} {} {}", sender, StateModify, cs);
@@ -548,7 +548,6 @@ public class GlobalCacheManagerWithRaft
 					}
 					break;
 				case StateModify:
-					//noinspection DataFlowIssue
 					if (cs.getModify() == sender.serverId || cs.getShare().Contains(sender.serverId)) {
 						if (isDebugEnabled)
 							logger.debug("2 {} {} {}", sender, StateModify, cs);
@@ -570,16 +569,15 @@ public class GlobalCacheManagerWithRaft
 
 			cs.setAcquireStatePending(StateModify);
 			// AcquireStatePending 为瞬态字段无事务日志，注册回滚动作复位并唤醒等待者
-			Transaction.getCurrent().runWhileRollback(() -> {
+			Transaction.requireCurrent().runWhileRollback(() -> {
 				if (cs.getAcquireStatePending() == StateModify) {
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 				}
 			});
 			serialId.getAndIncrement();
-			//noinspection DataFlowIssue
 			var SenderAcquired = serverAcquiredTemplate.openTable(sender.serverId);
-			var reduceTid = new OutObject<>(Id128.Zero);
+			var reduceTid = new Id128[]{Id128.Zero};
 			if (cs.getModify() != -1) {
 				if (cs.getModify() == sender.serverId) {
 					// 已经是Modify又申请，可能是sender异常关闭，又重启连上。
@@ -593,7 +591,7 @@ public class GlobalCacheManagerWithRaft
 					return 0; // 可以忽略的错误，数据有改变，需要提交事务。
 				}
 
-				var reduceResultState = new OutObject<>(StateReduceNetError); // 默认网络错误。
+				var reduceResultState = new OutInt(StateReduceNetError); // 默认网络错误。
 				var reduceDone = new boolean[]{false}; // 完成标志（回调锁内置位后再pulse）
 				if (CacheHolder.reduce(sessions, cs.getModify(), globalTableKey, fresh, r -> {
 					if (ENABLE_PERF)
@@ -605,7 +603,7 @@ public class GlobalCacheManagerWithRaft
 						reduceResultState.value = StateReduceNetError;
 					} else {
 						reduceResultState.value = r.Result.getState();
-						reduceTid.value = r.Result.getReduceTid();
+						reduceTid[0] = r.Result.getReduceTid();
 					}
 					lockey.enter();
 					try {
@@ -624,7 +622,7 @@ public class GlobalCacheManagerWithRaft
 				}
 
 				var ModifyAcquired = serverAcquiredTemplate.openTable(cs.getModify());
-				switch (Objects.requireNonNull(reduceResultState.value)) {
+				switch (reduceResultState.value) {
 				case StateInvalid:
 					ModifyAcquired.remove(globalTableKey);
 					break; // reduce success
@@ -657,7 +655,7 @@ public class GlobalCacheManagerWithRaft
 
 				if (isDebugEnabled)
 					logger.debug("6 {} {} {}", sender, StateModify, cs);
-				rpc.Result.setReduceTid(Objects.requireNonNull(reduceTid.value));
+				rpc.Result.setReduceTid(reduceTid[0]);
 				return 0;
 			}
 
@@ -683,7 +681,7 @@ public class GlobalCacheManagerWithRaft
 			// 两种情况不需要发reduce
 			// 1. share是空的, 可以直接升为Modify
 			// 2. sender是share, 而且reducePending的size是0
-			var errorFreshAcquire = new OutObject<>(Boolean.FALSE);
+			var errorFreshAcquire = new boolean[1];
 			if (cs.getShare().size() != 0 && (!senderIsShare || !reducePending.isEmpty())) {
 				TaskSpec.ofAction(() -> {
 					// 一个个等待是否成功。WaitAll 碰到错误不知道怎么处理的，
@@ -693,8 +691,10 @@ public class GlobalCacheManagerWithRaft
 						CacheHolder session = kv.getKey();
 						Reduce reduce = kv.getValue();
 						try {
-							//noinspection DataFlowIssue
-							reduce.getFuture().await();
+							var future = reduce.getFuture();
+							if (future == null)
+								throw new IllegalStateException("Reduce RPC future is null");
+							future.await();
 								if (reduce.isTimeout()
 										|| !GlobalCacheManagerConst.isReduceResultCodeSuccess(reduce.getResultCode())) {
 									session.setError();
@@ -740,7 +740,7 @@ public class GlobalCacheManagerWithRaft
 					}
 					lockey.enter();
 					try {
-						errorFreshAcquire.value = freshAcquire;
+						errorFreshAcquire[0] = freshAcquire;
 						waitReduceDone[0] = true;
 						lockey.pulseAll();
 					} finally {
@@ -776,13 +776,13 @@ public class GlobalCacheManagerWithRaft
 
 				cs.setAcquireStatePending(StateInvalid);
 				if (ENABLE_PERF)
-					perf.onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire.value);
+					perf.onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire[0]);
 				rpc.Result.setState(StateInvalid);
 				lockey.pulseAll();
-				rpc.setResultCode(Objects.requireNonNull(errorFreshAcquire.value)
+				rpc.setResultCode(errorFreshAcquire[0]
 						? StateReduceErrorFreshAcquire  // 这个错误码导致Server-RedoAndReleaseLock
 						: AcquireModifyFailed); // 这个错误码导致Server事务失败。
-				rpc.Result.setReduceTid(Objects.requireNonNull(reduceTid.value));
+				rpc.Result.setReduceTid(reduceTid[0]);
 				return 0; // 可能存在部分reduce成功，需要提交事务。
 			}
 
@@ -792,7 +792,7 @@ public class GlobalCacheManagerWithRaft
 			if (isDebugEnabled)
 				logger.debug("8 {} {} {}", sender, StateModify, cs);
 			lockey.pulseAll();
-			rpc.Result.setReduceTid(Objects.requireNonNull(reduceTid.value));
+			rpc.Result.setReduceTid(reduceTid[0]);
 			return 0; // 成功也会自动发送结果.
 		}
 	}
@@ -860,7 +860,7 @@ public class GlobalCacheManagerWithRaft
 				return getSenderCacheState(cs, sender);
 			cs.setAcquireStatePending(StateRemoving);
 			// StateRemoving 为瞬态字段无事务日志，回滚时复位并唤醒等待者
-			Transaction.getCurrent().runWhileRollback(() -> {
+			Transaction.requireCurrent().runWhileRollback(() -> {
 				if (cs.getAcquireStatePending() == StateRemoving) {
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
@@ -877,7 +877,7 @@ public class GlobalCacheManagerWithRaft
 				cs.setAcquireStatePending(StateRemoved);
 				globalStates.remove(gkey);
 				// remove 走 Raft 提交，失败回滚时复位瞬态 StateRemoved，防止后续访问忙自旋或无法逐出缓存
-				Transaction.getCurrent().runWhileRollback(() -> {
+				Transaction.requireCurrent().runWhileRollback(() -> {
 					if (cs.getAcquireStatePending() == StateRemoved) {
 						cs.setAcquireStatePending(StateInvalid);
 						lockey.pulseAll();
@@ -904,7 +904,6 @@ public class GlobalCacheManagerWithRaft
 		var releaseKeys = new ArrayList<Binary>();
 		long generation;
 		long term;
-		//noinspection DataFlowIssue
 		session.lock();
 		try {
 				if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.getGlobalCacheManagerHashIndex(), true)) {
@@ -941,7 +940,6 @@ public class GlobalCacheManagerWithRaft
 	@Override
 	protected long ProcessReLoginRequest(ReLogin rpc) {
 		var session = sessions.computeIfAbsent(rpc.Argument.getServerId(), serverId -> new CacheHolder(this, (int)serverId));
-		//noinspection DataFlowIssue
 		if (!session.tryBindSocket(rpc.requireSender(), rpc.Argument.getGlobalCacheManagerHashIndex())) {
 			rpc.SendResultCode(ReLoginBindSocketFail);
 			return 0;

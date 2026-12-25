@@ -40,7 +40,7 @@ public class LogMap1<K, V> extends LogMap<K, V> {
 		return modified;
 	}
 
-	final SerializeHelper.CodecFuncs<V> requireValueCodecFuncs() {
+	private SerializeHelper.CodecFuncs<V> requireValueCodecFuncs() {
 		var codec = valueCodecFuncs;
 		if (codec == null)
 			throw new IllegalStateException("LogMap1 valueCodecFuncs is not initialized");

@@ -169,8 +169,8 @@ final class RedirectAllFutureImpl<R extends RedirectResult> extends FastLock imp
 	}
 
 	private static @Nullable Application getTransactionalApp(RedirectAllContext<?> ctx) {
-		//noinspection DataFlowIssue
-		var zeze = ctx.getService().getZeze();
+		var service = ctx.getService();
+		var zeze = service != null ? service.getZeze() : null;
 		return zeze != null && !zeze.isNoDatabase() ? zeze : null;
 	}
 
@@ -239,9 +239,8 @@ final class RedirectAllFutureImpl<R extends RedirectResult> extends FastLock imp
 		var onA = (Action1<RedirectAllContext<R>>)ON_ALL_DONE.getAndSet(this, null);
 		try {
 			if (onA != null) {
-				//noinspection DataFlowIssue
-				var zeze = ctx.getService().getZeze();
-				if (zeze != null && !zeze.isNoDatabase()) {
+				var zeze = getTransactionalApp(ctx);
+				if (zeze != null) {
 					zeze.newProcedure(() -> {
 						onA.run(ctx);
 						return Procedure.Success;
@@ -280,9 +279,8 @@ final class RedirectAllFutureImpl<R extends RedirectResult> extends FastLock imp
 		// 持 ctx 锁遍历 hashResults，避免与并发写入竞争，锁序保持 ctx -> future。
 		c.lock();
 		try {
-			//noinspection DataFlowIssue
-			var zeze = c.getService().getZeze();
-			if (zeze != null && !zeze.isNoDatabase()) {
+			var zeze = getTransactionalApp(c);
+			if (zeze != null) {
 				var c1 = c;
 				zeze.newProcedure(() -> {
 					onAllDone.run(c1);

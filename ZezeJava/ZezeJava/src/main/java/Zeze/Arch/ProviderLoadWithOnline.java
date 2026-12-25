@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import org.jspecify.annotations.Nullable;
-
 /**
  * 带在线表的 Provider 负载上报实现：在线数与登录次数取自 Online。
  */
@@ -25,12 +23,11 @@ public class ProviderLoadWithOnline extends LoadBase {
 
 	@Override
 	public LoadConfig getLoadConfig() {
-		//noinspection DataFlowIssue
-		return online.providerApp.distribute.loadConfig;
+		return online.providerApp.requireDistribute().loadConfig;
 	}
 
 	@Override
-	public @Nullable String getServiceIp() {
+	public String getServiceIp() {
 		return online.providerApp.directIp;
 	}
 

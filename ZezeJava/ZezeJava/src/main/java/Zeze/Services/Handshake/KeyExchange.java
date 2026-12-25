@@ -1,6 +1,5 @@
 package Zeze.Services.Handshake;
 
-import java.util.Objects;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.file.Files;
@@ -47,9 +46,9 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 
 	public static final class Arg implements Serializable {
 		public int version; // 版本. 目前只定义初始版本:0, 即固定使用RSA-2048(exponent固定为65537)作为非对称加密,AES-128(CFB模式)作为对称加密
-		public byte @Nullable [] clientPubKey; // 本地客户端公钥. RSA公钥中的N(modulus)以大端序列化成byte数组(最高位的字节不能为0). 作为回程密钥(服务器key)的加密目标；仅当服务器经addHandler重载注册了可信公钥校验时才构成身份认证，否则服务器不校验它(任何自造公钥都能建立会话)。可以为空(不使用公钥模式,回程密钥与客户端key异或后返回)
-		public byte @Nullable [] serverPubKeyMd5; // 对方服务器公钥的MD5. 如上方法序列化后再做MD5, 用于对方选取所用的私钥
-		public byte @Nullable [] encIvKey; // 随机生成对称加密的iv和key各16字节拼接成32字节,以"RSA/ECB/PKCS1Padding"模式加密
+		public byte[] clientPubKey = ByteBuffer.Empty; // 本地客户端公钥. RSA公钥中的N(modulus)以大端序列化成byte数组(最高位的字节不能为0). 作为回程密钥(服务器key)的加密目标；仅当服务器经addHandler重载注册了可信公钥校验时才构成身份认证，否则服务器不校验它(任何自造公钥都能建立会话)。可以为空(不使用公钥模式,回程密钥与客户端key异或后返回)
+		public byte[] serverPubKeyMd5 = ByteBuffer.Empty; // 对方服务器公钥的MD5. 如上方法序列化后再做MD5, 用于对方选取所用的私钥
+		public byte[] encIvKey = ByteBuffer.Empty; // 随机生成对称加密的iv和key各16字节拼接成32字节,以"RSA/ECB/PKCS1Padding"模式加密
 
 		@Override
 		public int preAllocSize() {
@@ -59,9 +58,9 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 		@Override
 		public void encode(ByteBuffer bb) {
 			bb.WriteInt(version);
-			bb.WriteBytes(clientPubKey != null ? clientPubKey : ByteBuffer.Empty);
-			bb.WriteBytes(serverPubKeyMd5 != null ? serverPubKeyMd5 : ByteBuffer.Empty);
-			bb.WriteBytes(encIvKey != null ? encIvKey : ByteBuffer.Empty);
+			bb.WriteBytes(clientPubKey);
+			bb.WriteBytes(serverPubKeyMd5);
+			bb.WriteBytes(encIvKey);
 		}
 
 		@Override
@@ -82,7 +81,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 		public static final int ErrorDecryptFailed = 3; // 解密encIvKey失败
 
 		public int version; // 版本. 同Arg的version
-		public byte @Nullable [] encIvKey; // 如果clientPubKey为空,表示双方随机生成的对称加密的iv和key的异或结果; 否则类似Arg中的encIvKey,给客户端加密发送服务器随机生成的iv和key
+		public byte[] encIvKey = ByteBuffer.Empty; // 如果clientPubKey为空,表示双方随机生成的对称加密的iv和key的异或结果; 否则类似Arg中的encIvKey,给客户端加密发送服务器随机生成的iv和key
 
 		@Override
 		public int preAllocSize() {
@@ -92,7 +91,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 		@Override
 		public void encode(ByteBuffer bb) {
 			bb.WriteInt(version);
-			bb.WriteBytes(encIvKey != null ? encIvKey : ByteBuffer.Empty);
+			bb.WriteBytes(encIvKey);
 		}
 
 		@Override
@@ -117,7 +116,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 
 	public KeyExchange(byte [] serverPubKey, byte @Nullable [] clientPubKey) {
 		this();
-		Argument.clientPubKey = clientPubKey;
+		Argument.clientPubKey = clientPubKey != null ? clientPubKey : ByteBuffer.Empty;
 		Argument.serverPubKeyMd5 = getPubKeyMd5(serverPubKey);
 		Argument.encIvKey = encryptRsa(serverPubKey, clientIvKey = genIvKey());
 	}
@@ -159,8 +158,11 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 	}
 
 	public boolean send(AsyncSocket so, @Nullable PrivateKey clientPriKey) {
-		if ((Argument.clientPubKey == null) != (clientPriKey == null)) // 客户端公私钥必须同时提供
+		if ((Argument.clientPubKey.length == 0) != (clientPriKey == null)) // 客户端公私钥必须同时提供
 			throw new IllegalArgumentException();
+		var localClientIvKey = clientIvKey;
+		if (localClientIvKey == null)
+			throw new IllegalStateException("KeyExchange clientIvKey not initialized");
 		return Send(so, r -> {
 			try {
 				if (r.getResultCode() != 0)
@@ -168,25 +170,23 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 				byte[] serverIvKey;
 				int serverIvKeyLen;
 				if (clientPriKey != null) {
-					serverIvKey = Cert.decryptRsa(clientPriKey, Objects.requireNonNull(Result.encIvKey));
+					serverIvKey = Cert.decryptRsa(clientPriKey, Result.encIvKey);
 					if (serverIvKey.length != 32)
 						throw new IllegalStateException("invalid serverIvKey length = " + serverIvKey.length);
 				} else {
 					serverIvKey = Result.encIvKey;
-					//noinspection DataFlowIssue
 					serverIvKeyLen = serverIvKey.length;
 					if (serverIvKeyLen != 32)
 						throw new IllegalStateException("invalid serverIvKey length = " + serverIvKeyLen);
 					for (int i = 0; i < 32; i++)
-						//noinspection DataFlowIssue
-						serverIvKey[i] ^= clientIvKey[i];
+						serverIvKey[i] ^= localClientIvKey[i];
 				}
 				byte[] serverIv = Arrays.copyOfRange(serverIvKey, 0, 16);
 				byte[] serverKey = Arrays.copyOfRange(serverIvKey, 16, 32);
 				((TcpSocket)r.requireSender()).setOutputSecurityCodec((__, outBuf) -> new Encrypt2(outBuf, serverKey, serverIv));
 
-				byte[] clientIv = Arrays.copyOfRange(Objects.requireNonNull(clientIvKey), 0, 16);
-				byte[] clientKey = Arrays.copyOfRange(clientIvKey, 16, 32);
+				byte[] clientIv = Arrays.copyOfRange(localClientIvKey, 0, 16);
+				byte[] clientKey = Arrays.copyOfRange(localClientIvKey, 16, 32);
 				((TcpSocket)r.getSender()).setInputSecurityCodec((__, inBuf) -> new Decrypt2(inBuf, clientKey, clientIv));
 				return 0;
 			} catch (Throwable ex) {
@@ -202,7 +202,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 		try {
 			// 先校验客户端公钥再变更连接状态，失败时优雅关闭以确保错误码先刷出
 			if (clientPubKeyAcceptor != null) {
-				var clientPubKey = stripLeadingZeros(Objects.requireNonNull(Argument.clientPubKey));
+				var clientPubKey = stripLeadingZeros(Argument.clientPubKey);
 				if (clientPubKey.length == 0 || !clientPubKeyAcceptor.test(clientPubKey)) {
 					trySendResultCode(Res.ErrorUnknownClientPubKey);
 					requireSender().closeGracefully();
@@ -215,7 +215,7 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 			}
 			byte[] clientIvKey;
 			try {
-				clientIvKey = Cert.decryptRsa(priKey, Objects.requireNonNull(Argument.encIvKey));
+				clientIvKey = Cert.decryptRsa(priKey, Argument.encIvKey);
 			} catch (GeneralSecurityException e) {
 				throw Task.forceThrow(e);
 			}
@@ -227,7 +227,6 @@ public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 			byte[] serverKey = Arrays.copyOfRange(serverIvKey, 16, 32);
 			((TcpSocket)requireSender()).setInputSecurityCodec((__, inBuf) -> new Decrypt2(inBuf, serverKey, serverIv));
 
-			//noinspection DataFlowIssue
 			if (Argument.clientPubKey.length > 0) {
 				Result.encIvKey = encryptRsa(Argument.clientPubKey, serverIvKey);
 			} else {

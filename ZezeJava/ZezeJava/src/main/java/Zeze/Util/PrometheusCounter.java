@@ -406,7 +406,6 @@ public class PrometheusCounter implements ZezeCounter {
 				return c;
 			// result_code基数封顶：超出上限归入other，防业务错误码撑爆series
 			if (codeCap.accept(resultCode))
-				//noinspection DataFlowIssue
 				return completedByCode.computeIfAbsent(resultCode, code -> newCompleted(String.valueOf(code)));
 			var o = otherCompleted;
 			if (o == null)

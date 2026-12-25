@@ -1,7 +1,5 @@
 package Zeze.Net;
 
-import java.util.Objects;
-
 import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Netty.HttpExchange;
@@ -34,9 +32,18 @@ public class WebsocketHandle implements HttpWebSocketHandle {
 	}
 
 	public synchronized void start() {
-		if (null == httpServer)
-			//noinspection DataFlowIssue
-			httpServer = getService().getZeze().getAppBase().getHttpServer();
+		if (null == httpServer) {
+			var svc = service;
+			if (svc == null)
+				throw new IllegalStateException("WebsocketHandle service is not set");
+			var app = svc.getZeze();
+			if (app == null)
+				throw new IllegalStateException("WebsocketHandle service has no application");
+			var appBase = app.getAppBase();
+			if (appBase == null)
+				throw new IllegalStateException("WebsocketHandle application has no AppBase");
+			httpServer = appBase.getHttpServer();
+		}
 		if (null == httpServer)
 			throw new IllegalStateException("httpServer not found.");
 		var handler = new HttpHandler(TransactionLevel.None, DispatchMode.Direct, this);
@@ -55,11 +62,14 @@ public class WebsocketHandle implements HttpWebSocketHandle {
 
 	@Override
 	public void onOpen(HttpExchange x) throws Exception {
-		var websocket = new Websocket(x, Objects.requireNonNull(getService()));
+		var svc = service;
+		if (svc == null)
+			throw new IllegalStateException("WebsocketHandle service is not set");
+		var websocket = new Websocket(x, svc);
 		if (null != websockets.putIfAbsent(x, websocket))
 			throw new IllegalStateException("duplicate onOpen for a HttpExchange.");
 		try {
-			getService().tryAccept(websocket);
+			svc.tryAccept(websocket);
 		} catch (IllegalStateException e) { // too many connections
 			websocket.close(e);
 		}

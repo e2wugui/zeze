@@ -1,7 +1,5 @@
 package Zeze.Net;
 
-import java.util.Objects;
-
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -118,14 +116,21 @@ public class Selectors extends ReentrantLock {
 	}
 
 	public int getCount() {
-		return Objects.requireNonNull(selectorList, "selectors are closed").length;
+		var list = selectorList;
+		if (list == null)
+			throw new IllegalStateException("selectors are closed");
+		return list.length;
 	}
 
 	public long getSelectCount() {
+		var list = selectorList;
+		if (list == null)
+			throw new IllegalStateException("selectors are closed");
 		long count = 0;
-		for (var selector : Objects.requireNonNull(selectorList, "selectors are closed"))
-			//noinspection DataFlowIssue
-			count += selector.getSelectCount();
+		for (var selector : list) {
+			if (selector != null)
+				count += selector.getSelectCount();
+		}
 		return count;
 	}
 
@@ -151,9 +156,9 @@ public class Selectors extends ReentrantLock {
 			var batchStart = i;
 			try {
 				for (; i < n; i++) {
-					tmp[i] = new Selector(this, name + '-' + i);
-					//noinspection DataFlowIssue
-					tmp[i].start();
+					var s = new Selector(this, name + '-' + i);
+					tmp[i] = s;
+					s.start();
 				}
 			} catch (IOException e) {
 				// 本批已启动的 Selector 尚未发布到 selectorList，失败时需先关闭防线程泄漏。
@@ -178,12 +183,14 @@ public class Selectors extends ReentrantLock {
 
 		long count = choiceCount.getAndIncrement();
 		int index = (int)Long.remainderUnsigned(count, tmp.length);
-		return Objects.requireNonNull(tmp[index]);
+		var s = tmp[index];
+		if (s == null)
+			throw new IllegalStateException("selector slot " + index + " is null");
+		return s;
 	}
 
 	public void close() {
 		if (Thread.currentThread() instanceof Selector current && current.getSelectors() == this) {
-			//noinspection DataFlowIssue
 			Task.getCriticalThreadPool().execute(this::close);
 			return;
 		}
@@ -202,14 +209,14 @@ public class Selectors extends ReentrantLock {
 		}
 		// dispose回调可能访问Selectors，等待线程终止时不能持有管理器锁。
 		if (tmp != null) {
-			for (Selector s : tmp)
-				//noinspection DataFlowIssue
-				s.close();
+			for (Selector s : tmp) {
+				if (s != null)
+					s.close();
+			}
 			lock();
 			try {
 				for (Selector s : tmp) {
-					//noinspection DataFlowIssue
-					if (s.isAlive())
+					if (s != null && s.isAlive())
 						return;
 				}
 				if (closingSelectors == tmp)

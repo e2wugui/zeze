@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.util.Objects;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -48,6 +47,8 @@ import org.jspecify.annotations.Nullable;
 public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWithRaft {
 	private static final Logger logger = LogManager.getLogger(ServiceManagerAgentWithRaft.class);
 	private final Agent raftClient;
+	private final Config agentConfig;
+	private final Config.ServiceManagerConf smConf;
 	private volatile boolean closed;
 	private volatile TaskCompletionSource<Boolean> loginFuture = new TaskCompletionSource<>();
 	// 断线或换主重连后重放已注册服务，恢复服务端可能被 onClose 清理的状态
@@ -66,12 +67,17 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 					"(session name must be unique per server). " +
 					"Configure <ServiceManagerConf sessionName=\"...\"/> or set it via setSessionName().");
 		super.config = config;
+		this.agentConfig = config;
+		this.smConf = smConf;
 
-		var raftConf = RaftConfig.load(config.getServiceManagerConf().getRaftXml());
+		var raftConf = RaftConfig.load(smConf.getRaftXml());
 		raftClient = new Agent("servicemanager.raft", raftConf, config);
 		raftClient.setOnSetLeader(this::raftOnSetLeader);
 		raftClient.dispatchProtocolToInternalThreadPool = true;
-		RegisterProtocols(Objects.requireNonNull(raftClient.getClient()));
+		var client = raftClient.getClient();
+		if (client == null)
+			throw new IllegalStateException("RaftClient NetClient is not initialized");
+		RegisterProtocols(client);
 	}
 
 	private void raftOnSetLeader(Agent agent) {
@@ -82,8 +88,7 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 		if (future == null)
 			return;
 		var login = new Login();
-		//noinspection DataFlowIssue
-		login.Argument.setSessionName(config.getServiceManagerConf().getSessionName());
+		login.Argument.setSessionName(smConf.getSessionName());
 
 		agent.send(login, p -> {
 			if (closed)
@@ -111,9 +116,8 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 		// 先上报 Identify 让服务端记录 serverId，便于断线时广播 Suspect 提示
 		try {
 			var identify = new Identify();
-			//noinspection DataFlowIssue
-			identify.Argument.serverId = config.getServerId();
-			identify.Argument.version = config.getAppMainVersion();
+			identify.Argument.serverId = agentConfig.getServerId();
+			identify.Argument.version = agentConfig.getAppMainVersion();
 			raftClient.send(identify, __ -> 0L);
 		} catch (Throwable ex) {
 			logger.error("OnLoginSuccess.Identify", ex);
@@ -133,9 +137,9 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 	/// /////////////////////////////////////////////////////////////////////
 	@Override
 	protected long ProcessKeepAliveRequest(KeepAlive r) {
-		if (onKeepAlive != null)
-			//noinspection DataFlowIssue
-			Task.getCriticalThreadPool().execute(onKeepAlive);
+		var on = onKeepAlive;
+		if (on != null)
+			Task.getCriticalThreadPool().execute(on);
 		r.SendResult();
 		return Procedure.Success;
 	}
@@ -154,9 +158,8 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 		try {
 			var done = new Zeze.Builtin.ServiceManagerWithRaft.TakeoverDone();
 			done.Argument.deadServerId = deadServerId;
-			//noinspection DataFlowIssue
-			done.Argument.takerServerId = config.getServerId();
-			done.Argument.takerVersion = config.getAppMainVersion();
+			done.Argument.takerServerId = agentConfig.getServerId();
+			done.Argument.takerVersion = agentConfig.getAppMainVersion();
 			raftClient.send(done, __ -> 0L);
 		} catch (Throwable ex) {
 			logger.debug("sendTakeoverDone", ex);
@@ -182,7 +185,6 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 	protected long ProcessSetServerLoadRequest(SetServerLoad r) {
 		loads.put(r.Argument.getName(), r.Argument);
 		if (onSetServerLoad != null) {
-			//noinspection DataFlowIssue
 			Task.getCriticalThreadPool().execute(() -> {
 				try {
 					var onSetLoad = onSetServerLoad;
@@ -239,8 +241,7 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 	}
 
 	private void waitLoginReady() {
-		//noinspection DataFlowIssue
-		var deadline = System.currentTimeMillis() + super.config.getServiceManagerConf().getLoginTimeout();
+		var deadline = System.currentTimeMillis() + smConf.getLoginTimeout();
 		for (; ; ) {
 			if (closed)
 				throw new IllegalStateException("ServiceManagerAgentWithRaft closed");
@@ -391,8 +392,10 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 
 	@Override
 	public void start() throws Exception {
-		//noinspection DataFlowIssue
-		raftClient.getClient().start();
+		var client = raftClient.getClient();
+		if (client == null)
+			throw new IllegalStateException("RaftClient NetClient is not initialized");
+		client.start();
 	}
 
 	@Override

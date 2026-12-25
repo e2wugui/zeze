@@ -410,18 +410,11 @@ public final class Rocks extends StateMachine implements Closeable {
 		return storage;
 	}
 
-	public RocksDatabase requireStorage() {
+	private RocksDatabase requireStorage() {
 		var s = storage;
 		if (s == null)
 			throw new IllegalStateException("Rocks storage is not initialized");
 		return s;
-	}
-
-	private RocksDatabase.Table requireAtomicLongsTable() {
-		var t = atomicLongsTable;
-		if (t == null)
-			throw new IllegalStateException("Rocks atomicLongsTable is not initialized");
-		return t;
 	}
 
 	private RocksDatabase.Table requireAppliedWatermarkTable() {
@@ -436,7 +429,7 @@ public final class Rocks extends StateMachine implements Closeable {
 		return r != null ? r.getRaftConfig().getDbHome() : null;
 	}
 
-	public String requireDbHome() {
+	private String requireDbHome() {
 		return requireRaft().getRaftConfig().requireDbHome();
 	}
 
@@ -546,14 +539,20 @@ public final class Rocks extends StateMachine implements Closeable {
 				var valueBB = ByteBuffer.Allocate(0);
 				for (var r : rs)
 					r.flush(batch, keyBB, valueBB);
-				for (var it = changes.getAtomicLongs().iterator(); it.moveToNext(); ) {
-					keyBB.Reset();
-					keyBB.WriteUInt(it.key());
-					valueBB.Reset();
-					valueBB.WriteLong(it.value());
-					requireAtomicLongsTable().put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
-					if (followerApply)
-						atomicLongSet(it.key(), it.value());
+				var atomicLongsIt = changes.getAtomicLongs().iterator();
+				if (atomicLongsIt.moveToNext()) {
+					var atomicLongs = atomicLongsTable;
+					if (atomicLongs == null)
+						throw new IllegalStateException("Rocks atomicLongsTable is not initialized");
+					do {
+						keyBB.Reset();
+						keyBB.WriteUInt(atomicLongsIt.key());
+						valueBB.Reset();
+						valueBB.WriteLong(atomicLongsIt.value());
+						atomicLongs.put(batch, keyBB.Bytes, keyBB.WriteIndex, valueBB.Bytes, valueBB.WriteIndex);
+						if (followerApply)
+							atomicLongSet(atomicLongsIt.key(), atomicLongsIt.value());
+					} while (atomicLongsIt.moveToNext());
 				}
 				if (raftLog != null) {
 					if (raftLog.requireLog().getUnique().getRequestId() > 0)

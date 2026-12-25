@@ -2,7 +2,6 @@ package Zeze.Util;
 
 import java.util.Calendar;
 import java.util.Collection;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -148,7 +147,10 @@ public final class Task {
 
 
 	public static ExecutorService getThreadPool() {
-		return Objects.requireNonNull(threadPoolDefault, "Task default thread pool is not initialized or has been shut down");
+		var pool = threadPoolDefault;
+		if (pool == null)
+			throw new IllegalStateException("Task default thread pool is not initialized or has been shut down");
+		return pool;
 	}
 
 	public static @Nullable ExecutorService getThreadPoolOrNull() {
@@ -156,15 +158,24 @@ public final class Task {
 	}
 
 	public static ScheduledExecutorService getScheduledThreadPool() {
-		return Objects.requireNonNull(threadPoolScheduled, "Task scheduled thread pool is not initialized or has been shut down");
+		var pool = threadPoolScheduled;
+		if (pool == null)
+			throw new IllegalStateException("Task scheduled thread pool is not initialized or has been shut down");
+		return pool;
 	}
 
 	public static ExecutorService getCriticalThreadPool() {
-		return Objects.requireNonNull(threadPoolCritical, "Task critical thread pool is not initialized or has been shut down");
+		var pool = threadPoolCritical;
+		if (pool == null)
+			throw new IllegalStateException("Task critical thread pool is not initialized or has been shut down");
+		return pool;
 	}
 
 	public static ForkJoinPool getDbIoPool() {
-		return Objects.requireNonNull(threadPoolDbIo, "Task dbIo thread pool is not initialized or has been shut down");
+		var pool = threadPoolDbIo;
+		if (pool == null)
+			throw new IllegalStateException("Task dbIo thread pool is not initialized or has been shut down");
+		return pool;
 	}
 
 	// 在数据库 IO 并行池中执行阻塞型并行流终端操作，避免占用 ForkJoinPool.commonPool
@@ -357,7 +368,8 @@ public final class Task {
 
 	public static TimeoutManager getTimeoutManager() {
 		var t = timeoutManager;
-		Objects.requireNonNull(t);
+		if (t == null)
+			throw new IllegalStateException("Task timeout manager is not initialized or has been shut down");
 		return t;
 	}
 

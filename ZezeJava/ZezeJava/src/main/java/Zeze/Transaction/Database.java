@@ -4,7 +4,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
@@ -413,7 +412,10 @@ public abstract class Database extends ReentrantLock {
 
 		@Override
 		public void encode(ByteBuffer bb) {
-			bb.WriteByteBuffer(Objects.requireNonNull(data));
+			var d = data;
+			if (d == null)
+				throw new IllegalStateException("DataWithVersion.data is null");
+			bb.WriteByteBuffer(d);
 			bb.WriteLong(version);
 		}
 

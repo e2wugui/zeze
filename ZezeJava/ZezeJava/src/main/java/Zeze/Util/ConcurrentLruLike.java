@@ -196,9 +196,8 @@ public class ConcurrentLruLike<K, V> {
 	public final V getOrAdd(K key, Factory<V> factory) {
 		var lruItem = dataMap.get(key);
 		if (lruItem == null) { // slow-path
-			lruItem = dataMap.computeIfAbsent(key, k -> {
-				return new LruItem<>(Objects.requireNonNull(factory.create()), null);
-			});
+			lruItem = dataMap.computeIfAbsent(key, k ->
+					new LruItem<>(Objects.requireNonNull(factory.create(), "factory returned null"), null));
 		}
 		if (lruItem.lruNode != this.lruHot)
 			adjustLru(key, lruItem);

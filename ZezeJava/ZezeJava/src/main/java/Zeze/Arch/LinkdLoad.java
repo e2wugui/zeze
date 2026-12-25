@@ -41,8 +41,7 @@ public class LinkdLoad extends LoadBase {
 
 	@Override
 	public LoadConfig getLoadConfig() {
-		//noinspection DataFlowIssue
-		return linkdApp.linkdProvider.distributes.loadConfig;
+		return linkdApp.linkdProvider.requireDistributes().loadConfig;
 	}
 
 	@Override

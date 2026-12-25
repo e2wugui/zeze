@@ -1,6 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.ProviderDirect.BModuleRedirectAllHash;
 import Zeze.Builtin.ProviderDirect.ModuleRedirect;
@@ -48,15 +47,15 @@ public class RedirectBase {
 			}
 			return null; // is Local
 		}
-		//noinspection DataFlowIssue
-		var ps = providerApp.providerDirectService.providerByServerId.get(serverId);
+		var directService = providerApp.requireProviderDirectService();
+		var ps = directService.providerByServerId.get(serverId);
 		if (ps == null) {
 			if (!providerApp.isStartLast()) {
 				throw new IllegalStateException("choiceServer: not after startLast for module="
 						+ module.getFullName() + ", serverId=" + serverId);
 			}
-			providerApp.providerDirectService.waitDirectServerReady(serverId, 120_000);
-			ps = providerApp.providerDirectService.providerByServerId.get(serverId);
+			directService.waitDirectServerReady(serverId, 120_000);
+			ps = directService.providerByServerId.get(serverId);
 			if (ps == null) {
 				if (orOtherServer)
 					return choiceHash(module, serverId, 1);
@@ -64,15 +63,15 @@ public class RedirectBase {
 						"choiceServer: not found session for serverId=" + serverId);
 			}
 		}
-		var socket = providerApp.providerDirectService.GetSocket(ps.getSessionId());
+		var socket = directService.GetSocket(ps.getSessionId());
 		if (socket == null || socket.isClosed()) {
 			if (!providerApp.isStartLast()) {
 				throw new IllegalStateException("choiceServer: not after startLast for module="
 						+ module.getFullName() + ", serverId=" + serverId);
 			}
-			providerApp.providerDirectService.waitDirectServerReady(serverId, 120_000);
-			ps = providerApp.providerDirectService.providerByServerId.get(serverId);
-			socket = ps != null ? providerApp.providerDirectService.GetSocket(ps.getSessionId()) : null;
+			directService.waitDirectServerReady(serverId, 120_000);
+			ps = directService.providerByServerId.get(serverId);
+			socket = ps != null ? directService.GetSocket(ps.getSessionId()) : null;
 			if (socket == null || socket.isClosed()) {
 				if (orOtherServer)
 					return choiceHash(module, serverId, 1);
@@ -93,8 +92,7 @@ public class RedirectBase {
 					"choiceHash: not found service for serviceName=" + serviceName);
 		}
 
-		//noinspection DataFlowIssue
-		var serviceInfo = providerApp.distribute.choiceHash(servers, hash, dataConcurrentLevel);
+		var serviceInfo = providerApp.requireDistribute().choiceHash(servers, hash, dataConcurrentLevel);
 		if (serviceInfo == null) {
 			throw new RedirectException(RedirectException.SERVER_NOT_FOUND,
 					"choiceHash: not found server for serviceName=" + serviceName + ", hash=" + hash
@@ -105,9 +103,8 @@ public class RedirectBase {
 			return null;
 
 		AsyncSocket socket;
-		var service = providerApp.providerDirectService;
+		var service = providerApp.requireProviderDirectService();
 		var ps = (ProviderModuleState)servers.getLocalStates().get(serviceInfo.getServiceIdentity());
-		//noinspection DataFlowIssue
 		if (ps != null && (socket = service.GetSocket(ps.sessionId)) != null && !socket.isClosed())
 			return socket;
 
@@ -119,7 +116,6 @@ public class RedirectBase {
 					var e = servers.getNextStateEntry();
 					if (e == null)
 						break;
-					//noinspection DataFlowIssue
 					socket = service.GetSocket(((ProviderModuleState)e.getValue()).sessionId);
 					if (socket != null && !socket.isClosed())
 						return socket;
@@ -162,17 +158,17 @@ public class RedirectBase {
 																	   RedirectAllContext<T> ctx) {
 		var future = ctx.getFuture();
 		var arg = req.Argument;
+		var directService = providerApp.requireProviderDirectService();
 		if (arg.getHashCodeConcurrentLevel() <= 0) {
-			//noinspection DataFlowIssue
-			providerApp.providerDirectService.tryRemoveManualContext(arg.getSessionId());
+			directService.tryRemoveManualContext(arg.getSessionId());
 			return future;
 		}
 
 		var transmits = new LongHashMap<ModuleRedirectAllRequest>(); // <sessionId, request>
 		var miss = new ModuleRedirectAllResult();
 		var serviceName = ProviderDistribute.makeServiceName(arg.getServiceNamePrefix(), arg.getModuleId());
-		//noinspection DataFlowIssue
-		var consistent = providerApp.distribute.getConsistentHash(serviceName);
+		var distribute = providerApp.requireDistribute();
+		var consistent = distribute.getConsistentHash(serviceName);
 		var providers = providerApp.zeze.requireServiceManager().getSubscribeStates().get(serviceName);
 		var localServiceIdentity = String.valueOf(providerApp.zeze.getConfig().getServerId());
 		for (int i = 0; i < arg.getHashCodeConcurrentLevel(); ++i) {
@@ -180,7 +176,7 @@ public class RedirectBase {
 				addMiss(miss, i, Procedure.ProviderNotExist);
 				continue;
 			}
-			var target = providerApp.distribute.choiceDataIndex(providers, consistent, i,
+			var target = distribute.choiceDataIndex(providers, consistent, i,
 					arg.getHashCodeConcurrentLevel());
 			if (target == null) {
 				addMiss(miss, i, Procedure.ProviderNotExist);
@@ -202,17 +198,17 @@ public class RedirectBase {
 		for (var it = transmits.iterator(); it.moveToNext(); ) {
 			var sessionId = it.key();
 			var request = it.value();
-			//noinspection DataFlowIssue
-			var socket = providerApp.providerDirectService.GetSocket(sessionId);
+			var socket = directService.GetSocket(sessionId);
 			if (socket == null || !request.Send(socket)) {
 				if (sessionId == 0) { // loop-back. sessionId=0应该不可能是有效的socket session,代表自己
 					try {
-						var service = providerApp.providerDirectService;
+						var factoryHandle = directService.findProtocolFactoryHandle(request.getTypeId());
+						if (factoryHandle == null)
+							throw new IllegalStateException("missing factoryHandle for typeId=" + request.getTypeId());
 						// 为了完整支持事务重置传入的协议，这里需要编码一次。
 						var bb = ByteBuffer.Allocate(32);
 						request.encode(bb);
-						Objects.requireNonNull(service).dispatchProtocol(request.getTypeId(), bb,
-								Objects.requireNonNull(service.findProtocolFactoryHandle(request.getTypeId())), null);
+						directService.dispatchProtocol(request.getTypeId(), bb, factoryHandle, null);
 					} catch (Exception e) {
 						logger.error("", e);
 					}
@@ -234,11 +230,12 @@ public class RedirectBase {
 			miss.Argument.setServerId(0); // 在这里没法知道逻辑服务器id，错误报告就不提供这个了。
 			miss.setResultCode(ModuleRedirect.ResultCodeLinkdNoProvider);
 			try {
-				var service = providerApp.providerDirectService;
+				var factoryHandle = directService.findProtocolFactoryHandle(miss.getTypeId());
+				if (factoryHandle == null)
+					throw new IllegalStateException("missing factoryHandle for typeId=" + miss.getTypeId());
 				var bb = ByteBuffer.Allocate(32);
 				miss.encode(bb);
-				Objects.requireNonNull(service).dispatchProtocol(miss.getTypeId(), bb,
-						Objects.requireNonNull(service.findProtocolFactoryHandle(miss.getTypeId())), null);
+				directService.dispatchProtocol(miss.getTypeId(), bb, factoryHandle, null);
 			} catch (Exception e) {
 				logger.error("", e);
 			}
@@ -283,15 +280,22 @@ public class RedirectBase {
 				candidate.value = null;
 				failure.value = null;
 				try {
-					candidate.value = Objects.requireNonNull(func.call());
+					var called = func.call();
+					if (called == null)
+						throw new IllegalStateException("redirect loop-back returned null future");
+					candidate.value = called;
 				} catch (Throwable e) {
 					failure.value = e;
 					throw Task.forceThrow(e);
 				}
 				return Procedure.Success;
 			}, actionName, level).call();
-			if (rc == Procedure.Success)
-				Objects.requireNonNull(candidate.value).onSuccess(future::setResult).onFail(future::setException);
+			var resultFuture = candidate.value;
+			if (rc == Procedure.Success && resultFuture != null)
+				resultFuture.onSuccess(future::setResult).onFail(future::setException);
+			else if (rc == Procedure.Success)
+				future.setException(new RedirectException(RedirectException.LOCAL_EXECUTION,
+						"redirect loop-back returned null future"));
 			else
 				future.setException(failure.value != null ? failure.value
 						: new RedirectException(RedirectException.LOCAL_EXECUTION,

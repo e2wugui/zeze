@@ -1,7 +1,5 @@
 package Zeze.Transaction;
 
-import java.util.Objects;
-
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -161,8 +159,8 @@ public class DatabaseRocksDb extends Database {
 			for (var tks : tableKeys.entrySet()) {
 				var tableName = tks.getKey();
 				var table = getTable(tableName);
-				//noinspection DataFlowIssue
-				var rocksTable = table != null ? (Database.AbstractKVTable)table.getStorage().getDatabaseTable() : null;
+				var storage = table != null ? table.getStorage() : null;
+				var rocksTable = storage != null ? (Database.AbstractKVTable)storage.getDatabaseTable() : null;
 				if (rocksTable != null) {
 					for (var key : tks.getValue()) {
 						var value = rocksTable.find(key);
@@ -259,7 +257,10 @@ public class DatabaseRocksDb extends Database {
 	public Table openTable(String name, int id) {
 		var isNew = new OutObject<Boolean>();
 		var table = getOrAddTable(name, isNew);
-		return new TableRocksDb(table, Objects.requireNonNull(isNew.value));
+		Boolean created = isNew.value;
+		if (created == null)
+			throw new IllegalStateException("RocksDatabase.getOrAddTable did not report isNew: " + name);
+		return new TableRocksDb(table, created);
 	}
 
 	@Override

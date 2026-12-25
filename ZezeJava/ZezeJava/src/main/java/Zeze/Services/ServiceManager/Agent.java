@@ -190,9 +190,9 @@ public final class Agent extends AbstractAgent {
 		// 先上报 Identify，供 SM 断线时广播 Suspect 提示。
 		try {
 			var identify = new Identify();
-			//noinspection DataFlowIssue
-			identify.Argument.serverId = config.getServerId();
-			identify.Argument.version = config.getAppMainVersion();
+			var cfg = getConfig();
+			identify.Argument.serverId = cfg.getServerId();
+			identify.Argument.version = cfg.getAppMainVersion();
 			identify.Send(client.getSocket());
 		} catch (Throwable ex) {
 			logger.debug("OnConnected.Identify", ex);
@@ -257,9 +257,9 @@ public final class Agent extends AbstractAgent {
 		try {
 			var done = new TakeoverDone();
 			done.Argument.deadServerId = deadServerId;
-			//noinspection DataFlowIssue
-			done.Argument.takerServerId = config.getServerId();
-			done.Argument.takerVersion = config.getAppMainVersion();
+			var cfg = getConfig();
+			done.Argument.takerServerId = cfg.getServerId();
+			done.Argument.takerVersion = cfg.getAppMainVersion();
 			done.Send(client.getSocket());
 		} catch (Throwable ex) {
 			logger.debug("sendTakeoverDone", ex);

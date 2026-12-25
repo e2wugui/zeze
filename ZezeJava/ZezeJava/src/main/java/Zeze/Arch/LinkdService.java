@@ -196,7 +196,8 @@ public class LinkdService extends HandshakeServer {
 				return tryReportError(linkSession, moduleId, dispatch);
 
 			var ps = (LinkdProviderSession)socket.getUserState();
-			//noinspection DataFlowIssue
+			if (ps == null)
+				return tryReportError(linkSession, moduleId, dispatch);
 			if (ps.load.getOverload() == BLoad.eOverload) {
 				// 过载时会直接拒绝请求以及报告错误。
 				reportError(dispatch);
@@ -240,7 +241,8 @@ public class LinkdService extends HandshakeServer {
 				return 101;
 
 			var ps = (LinkdProviderSession)providerSocket.getUserState();
-			//noinspection DataFlowIssue
+			if (ps == null)
+				return 101;
 			if (ps.load.getOverload() == BLoad.eOverload) {
 				// 过载时会直接拒绝请求以及报告错误。
 				reportError(dispatch);

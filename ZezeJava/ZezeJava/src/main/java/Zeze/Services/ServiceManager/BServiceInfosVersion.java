@@ -95,8 +95,10 @@ public class BServiceInfosVersion implements Serializable {
 	}
 
 	public BServiceInfos getOrAddInfos(long version) {
-		//noinspection DataFlowIssue
-		return infosVersion.computeIfAbsent(version, (key) -> new BServiceInfos());
+		var infos = infosVersion.computeIfAbsent(version, (key) -> new BServiceInfos());
+		if (infos == null)
+			throw new IllegalStateException("BServiceInfosVersion.computeIfAbsent returned null");
+		return infos;
 	}
 
 	public LongHashMap<BServiceInfos>.Iterator getInfosIterator() {

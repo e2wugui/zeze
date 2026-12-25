@@ -53,7 +53,6 @@ public class ExporterNginxHttp implements IExporter {
 			if (!versionBucketEmptyWarned) {
 				var buckets = new StringBuilder();
 				for (var it = all.getInfosIterator(); it.moveToNext(); ) {
-					//noinspection DataFlowIssue
 					if (!it.value().getSortedIdentities().isEmpty()) {
 						if (!buckets.isEmpty())
 							buckets.append(',');

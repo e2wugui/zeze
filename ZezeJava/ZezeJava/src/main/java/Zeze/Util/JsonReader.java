@@ -1082,7 +1082,7 @@ public final class JsonReader {
 	}
 
 	int parseKeyHash(int e) {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		pos++; // 跳过开引号
 		if (pos >= buffer.length)
 			return 0;
@@ -1210,7 +1210,7 @@ public final class JsonReader {
 
 	/** 哈希命中后的键内容逐字节校验（解码语义与 parseKeyHash 一致，无转义走快路径）。 */
 	boolean keyEquals(int begin, int end, byte[] name) {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		int p, b, c;
 		for (p = begin; p < end; p++)
 			if (buffer[p] == '\\')
@@ -1390,7 +1390,7 @@ public final class JsonReader {
 	}
 
 	public byte @Nullable [] parseByteString() {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		int p = pos, b, e = buffer[p];
 		if (e != '"' && e != '\'')
 			return null;
@@ -1487,7 +1487,7 @@ public final class JsonReader {
 	}
 
 	public String parseString(boolean intern) {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		int p = pos, b = buffer[p];
 		if (b != '"' && b != '\'') {
 			final int begin = p;
@@ -1514,7 +1514,7 @@ public final class JsonReader {
 
 	// 无引号值慢路径：反斜杠按字面量处理，整段纯 UTF-8 一次解码
 	private String parseStringUnquotedSlow(int begin) {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		int b, p;
 		for (p = begin; p < buffer.length; p++) {
 			b = buffer[p];
@@ -1532,7 +1532,7 @@ public final class JsonReader {
 	}
 
 	public String parseString(int e, boolean intern) {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		int p = pos, b;
 		final int begin = ++p;
 		for (; ; p++) {
@@ -1566,7 +1566,7 @@ public final class JsonReader {
 	}
 
 	public String parseStringNoQuot() {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		int p = pos, b;
 		final int begin = p;
 		for (; ; p++) {
@@ -1595,7 +1595,7 @@ public final class JsonReader {
 
 	// 含转义字符串的慢路径解码：[begin, end) 按纯 UTF-8 分段解码，单独处理 '\' 转义（残缺 \\u 按字面量收尾）。
 	private String decodeStringSlow(int begin, int end) {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		char[] t = tmp;
 		if (t == null || t.length < end - begin)
 			tmp = t = new char[end - begin];
@@ -1640,7 +1640,7 @@ public final class JsonReader {
 
 	/** 解码 [begin, end) 的纯 UTF-8 段写入 t[n..]，非法字节按单字节 LATIN1 容忍，返回写入后下标。 */
 	private int decodeUtf8(char[] t, int n, int begin, int end) {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		int p = begin;
 		while (p < end) {
 			int b = buffer[p] & 0xff;
@@ -1708,7 +1708,7 @@ public final class JsonReader {
 	}
 
 	public int parseInt() {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		final int startPos = pos;
 		double d = 0;
 		int p = pos, i = 0, n = 0, expFrac = 0, exp = 0, useDouble = 0, b, c;
@@ -1853,7 +1853,7 @@ public final class JsonReader {
 	}
 
 	public long parseLong() {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		final int startPos = pos;
 		double d = 0;
 		long i = 0;
@@ -1999,7 +1999,7 @@ public final class JsonReader {
 	}
 
 	public double parseDouble() {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		final int startPos = pos;
 		double d = 0;
 		long i = 0;
@@ -2145,7 +2145,7 @@ public final class JsonReader {
 	}
 
 	public Object parseNumber() {
-		final byte[] buffer = buf;
+		final byte[] buffer = requireBuf();
 		final int startPos = pos;
 		double d = 0;
 		long i = 0;

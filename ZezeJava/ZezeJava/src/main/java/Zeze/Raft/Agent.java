@@ -1,7 +1,5 @@
 package Zeze.Raft;
 
-import java.util.Objects;
-
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -91,7 +89,7 @@ public final class Agent {
 		return client;
 	}
 
-	public NetClient requireClient() {
+	NetClient requireClient() {
 		var c = client;
 		if (c == null)
 			throw new IllegalStateException("Agent client is not initialized");
@@ -643,7 +641,9 @@ public final class Agent {
 			}
 		}
 
-		if (setLeader(r, new ConnectorProxy(Objects.requireNonNull(node, "leader connector not found: " + leaderId))))
+		if (node == null)
+			throw new IllegalStateException("leader connector not found: " + leaderId);
+		if (setLeader(r, new ConnectorProxy(node)))
 			resend(true);
 
 		r.SendResultCode(0);

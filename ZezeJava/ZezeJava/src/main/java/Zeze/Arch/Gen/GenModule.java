@@ -2,8 +2,6 @@ package Zeze.Arch.Gen;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.Objects;
-
 import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -245,7 +243,9 @@ public final class GenModule extends ReentrantLock {
 			var p = pending[i];
 			if (p == null)
 				continue;
-			var cls = Objects.requireNonNull(compiled.get(p.genClassName));
+			var cls = compiled.get(p.genClassName);
+			if (cls == null)
+				throw new IllegalStateException("compiled redirect class missing: " + p.genClassName);
 			genClassMap.put(p.genClassName, cls);
 			genClasses[i] = cls;
 		}
@@ -381,10 +381,13 @@ public final class GenModule extends ReentrantLock {
 						sb.appendLine("{}    if (_rpc_.Result.isNullParam())", prefix);
 						sb.appendLine("{}        _r_ = null;", prefix);
 						sb.appendLine("{}    else {", prefix);
-						if (BeanKey.class.isAssignableFrom(Objects.requireNonNull(m.resultClass))) {
+						var resultClass = m.resultClass;
+						if (resultClass == null)
+							throw new IllegalStateException("redirect result class missing: " + m.method.getName());
+						if (BeanKey.class.isAssignableFrom(resultClass)) {
 							sb.appendLine("{}        _r_ = {}.readFrom(_rpc_.Result.getParams().Wrap());",
-									prefix, Gen.instance.getTypeName(m.resultClass));
-						} else if (Serializable.class.isAssignableFrom(m.resultClass)) {
+									prefix, Gen.instance.getTypeName(resultClass));
+						} else if (Serializable.class.isAssignableFrom(resultClass)) {
 							sb.appendLine("{}        _r_ = new {}();", prefix, genericPat.matcher(m.resultTypeName).replaceAll("<>"));
 							sb.appendLine("{}        _r_.decode(_rpc_.Result.getParams().Wrap());", prefix);
 						} else {
@@ -444,7 +447,7 @@ public final class GenModule extends ReentrantLock {
 						sbHandles.appendLine("                //noinspection CodeBlock2Expr");
 					sbHandles.appendLine("                return super.{}(_hash_{}{});", methodNameHash, sep, normalCall);
 				}
-				if (m.resultType != null && Gen.isZezeValue(Objects.requireNonNull(m.resultClass))) {
+				if (m.resultType != null && m.resultClass != null && Gen.isZezeValue(m.resultClass)) {
 					sbHandles.appendLine("            }, _result_ -> {");
 					sbHandles.appendLine("                if (_result_ == null)");
 					sbHandles.appendLine("                    return Zeze.Net.Binary.Empty;");

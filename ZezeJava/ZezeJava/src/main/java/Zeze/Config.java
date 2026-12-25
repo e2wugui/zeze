@@ -362,9 +362,8 @@ public final class Config {
 		return defaultTableConf;
 	}
 
-	public void setDefaultTableConf(@Nullable TableConf value) {
-		if (value != null)
-			defaultTableConf = value;
+	public void setDefaultTableConf(TableConf value) {
+		defaultTableConf = value;
 	}
 
 	public boolean getAllowReadWhenRecordNotAccessed() {
@@ -463,12 +462,11 @@ public final class Config {
 		// 任一库构造失败时关闭已建库，避免句柄或目录锁泄漏。
 		try {
 			for (var db : getDatabaseConfMap().values()) {
-				if (hasDatabase) {
+				if (localRoot != null) {
 					if (localName.equals(db.name))
 						throw new IllegalStateException("reserved database name=" + localName);
 					if (db.databaseType == DbType.RocksDb) {
 						var dir = new File(db.databaseUrl.split("\\?", 2)[0]).getCanonicalFile().toPath();
-						//noinspection DataFlowIssue
 						if (dir.startsWith(localRoot) && dir.getNameCount() > localRoot.getNameCount()
 								&& dir.getName(localRoot.getNameCount()).toString().matches("(?i)zeze_local_[0-9]+"))
 							throw new IllegalStateException("reserved database directory=" + dir);

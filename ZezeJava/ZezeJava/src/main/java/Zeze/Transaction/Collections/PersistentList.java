@@ -37,6 +37,7 @@ import java.util.function.Predicate;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Encodable;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 不可变 32 叉持久化向量：叶节点宽 32 且非空时持有非空尾数组，更新共享未修改节点。
@@ -725,9 +726,10 @@ public final class PersistentList<E> extends AbstractList<E> implements RandomAc
 			}
 			var carry = new Ref(null);
 			var newRoot = pullLastBuffer(root, shift, rootSize, carry);
+			if (newRoot == null)
+				throw new IllegalStateException("PersistentList root collapsed unexpectedly");
 			tail = (Object[])carry.value;
 			size = rootSize;
-			//noinspection DataFlowIssue
 			if (newRoot[1] == null) {
 				this.root = (Object[])newRoot[0];
 				rootShift = shift - BITS;
@@ -737,7 +739,7 @@ public final class PersistentList<E> extends AbstractList<E> implements RandomAc
 			}
 		}
 
-		private Object[] pullLastBuffer(Object[] root, int shift, int rootSize, Ref carry) {
+		private @Nullable Object[] pullLastBuffer(Object[] root, int shift, int rootSize, Ref carry) {
 			int index = segment(rootSize - 1, shift);
 			Object[] child;
 			if (shift == BITS) {
@@ -814,7 +816,6 @@ public final class PersistentList<E> extends AbstractList<E> implements RandomAc
 			if (isEmpty() || elements.isEmpty())
 				return false;
 			if (elements == this) {
-				//noinspection DataFlowIssue
 				clear();
 				return true;
 			}

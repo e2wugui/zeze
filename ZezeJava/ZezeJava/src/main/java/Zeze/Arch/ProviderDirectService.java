@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import java.net.ServerSocket;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Application;
@@ -110,11 +108,13 @@ public class ProviderDirectService extends HandshakeBoth {
 			var out = new OutObject<Connector>();
 			if (getConfig().tryGetOrAddConnector(pm.getPassiveIp(), pm.getPassivePort(), true, out)) {
 				// 新建的Connector。开始连接。
+				var conn = out.value;
+				if (conn == null)
+					throw new IllegalStateException("tryGetOrAddConnector returned true with null connector");
 				var template = newSession(serverId);
 				template.timeCounter.close(); // Connector只保存稳定身份模板，不持有活跃连接的周期计数。
-				//noinspection DataFlowIssue
-				out.value.userState = template;
-				out.value.start();
+				conn.userState = template;
+				conn.start();
 			}
 		} finally {
 			unlock();
@@ -140,7 +140,8 @@ public class ProviderDirectService extends HandshakeBoth {
 		if (so.getConnector() != null) {
 			// 为每条连接新建会话，Connector 模板不充当可变会话。
 			var template = (ProviderSession)so.getUserState();
-			//noinspection DataFlowIssue
+			if (template == null)
+				throw new IllegalStateException("connector socket has no ProviderSession template");
 			var session = newSession(template.getServerId());
 			session.sessionId = so.getSessionId();
 			so.setUserState(session);
@@ -170,10 +171,12 @@ public class ProviderDirectService extends HandshakeBoth {
 		if (c != null) {
 			// 主动连接。
 			var ps = (ProviderSession)so.getUserState();
-			setRelativeServiceReady(Objects.requireNonNull(ps), c.getHostNameOrAddress(), c.getPort());
+			if (ps == null)
+				throw new IllegalStateException("connector socket has no ProviderSession");
+			setRelativeServiceReady(ps, c.getHostNameOrAddress(), c.getPort());
 
 			var r = new AnnounceProviderInfo();
-			r.Argument.setIp(Objects.requireNonNull(requireProviderApp().directIp));
+			r.Argument.setIp(requireProviderApp().directIp);
 			r.Argument.setPort(requireProviderApp().directPort);
 			r.Argument.setServerId(requireProviderApp().zeze.getConfig().getServerId());
 			r.Send(so, (_r) -> 0L); // skip result
@@ -191,7 +194,6 @@ public class ProviderDirectService extends HandshakeBoth {
 			waitDirectServerReady(serverId, callback);
 			future.await(timeout);
 		} finally {
-			//noinspection DataFlowIssue
 			serverReadyEvents.computeIfAbsent(serverId, __ -> new ConcurrentHashSet<>()).remove(callback);
 		}
 	}
@@ -204,7 +206,6 @@ public class ProviderDirectService extends HandshakeBoth {
 			boolean local = ps != null && ps.getSessionId() == 0
 				&& serverId == requireZeze().getConfig().getServerId();
 			if (!local && (socket == null || socket.isClosed())) {
-				//noinspection DataFlowIssue
 				serverReadyEvents.computeIfAbsent(serverId, __ -> new ConcurrentHashSet<>()).add(callback);
 				return;
 			}
@@ -224,7 +225,6 @@ public class ProviderDirectService extends HandshakeBoth {
 	// under lock
 	private void notifyServerReady(int serverId) {
 		var watchers = serverReadyEvents.computeIfAbsent(serverId, __ -> new ConcurrentHashSet<>());
-		//noinspection DataFlowIssue
 		for (var w : watchers) {
 			try {
 				w.run();
@@ -235,7 +235,7 @@ public class ProviderDirectService extends HandshakeBoth {
 		watchers.clear();
 	}
 
-	void setRelativeServiceReady(ProviderSession ps, @Nullable String ip, int port) {
+	void setRelativeServiceReady(ProviderSession ps, String ip, int port) {
 		lock();
 		try {
 			if (ps.directClosed)

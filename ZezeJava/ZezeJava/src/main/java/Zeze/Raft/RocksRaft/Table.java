@@ -38,13 +38,6 @@ public final class Table<K, V extends Bean> {
 		return lruCache;
 	}
 
-	private ConcurrentLruLike<K, Record<K>> requireLruCache() {
-		var lru = lruCache;
-		if (lru == null)
-			throw new IllegalStateException("Table lruCache is not initialized or closed: " + name);
-		return lru;
-	}
-
 	public Table(Rocks rocks, String templateName, int templateId, Class<K> keyClass, Class<V> valueClass, @Nullable BiPredicate<K, Record<K>> callback) {
 		this.rocks = rocks;
 		this.templateName = templateName;
@@ -219,7 +212,9 @@ public final class Table<K, V extends Bean> {
 
 	private Record<K> getOrLoad(K key, @Nullable Bean putValue) {
 		TableKey tkey = new TableKey(name, key);
-		var lru = requireLruCache();
+		var lru = lruCache;
+		if (lru == null)
+			throw new IllegalStateException("Table lruCache is not initialized or closed: " + name);
 		while (true) {
 			var r = lru.getOrAdd(key, () -> {
 				var newR = new Record<>(keyEncodeFunc);

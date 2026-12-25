@@ -40,9 +40,12 @@ public class ProcedureLockWatcher {
 
 	private static void log(Procedure p, TreeMap<TableKey, RecordAccessed> recordAccessed) {
 		var tableIdCount = new IntHashMap<OutInt>();
-		for (var tableKey : recordAccessed.keySet())
-			//noinspection DataFlowIssue
-			tableIdCount.computeIfAbsent(tableKey.getId(), __ -> new OutInt()).value++;
+		for (var tableKey : recordAccessed.keySet()) {
+			var count = tableIdCount.computeIfAbsent(tableKey.getId(), __ -> new OutInt());
+			if (count == null)
+				throw new IllegalStateException("tableIdCount failed to allocate counter");
+			count.value++;
+		}
 		var sb = new StringBuilder(64).append(p.getActionName()).append(": ");
 		for (var it = tableIdCount.iterator(); it.moveToNext(); )
 			sb.append(TableKey.tables.get(it.key())).append('=').append(it.value().value).append(',');

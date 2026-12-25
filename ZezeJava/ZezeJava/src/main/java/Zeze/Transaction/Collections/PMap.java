@@ -51,8 +51,7 @@ public abstract class PMap<K, V> extends Collection implements Map<K, V>, Iterab
 			var txn = Transaction.getCurrentVerifyRead(this);
 			if (txn == null)
 				return map;
-			//noinspection DataFlowIssue
-			TransactionLog log = txn.getLog(parent().objectId() + variableId());
+			TransactionLog log = txn.getLog(requireParent().objectId() + variableId());
 			if (log == null)
 				return map;
 			//noinspection unchecked

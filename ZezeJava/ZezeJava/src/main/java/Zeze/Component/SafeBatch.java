@@ -1,7 +1,5 @@
 package Zeze.Component;
 
-import java.util.Objects;
-
 import Zeze.Application;
 import Zeze.Builtin.SafeBatch.BBatch;
 import Zeze.Builtin.SafeBatch.BBatchReadOnly;
@@ -240,6 +238,13 @@ public class SafeBatch extends AbstractSafeBatch {
 		}
 	}
 
+	private static TableX<?, ?> requireTable(Application zeze, String tableName) {
+		var table = zeze.getTable(tableName);
+		if (table == null)
+			throw new IllegalStateException("table not found: " + tableName);
+		return (TableX<?, ?>)table;
+	}
+
 	private class TableBatchWorker<TK extends Comparable<TK>, TV extends Bean> extends Worker implements TableWalkHandle<TK, TV> {
 		private final WalkTableJobHandle<TK, TV> jobHandle;
 		private final TableX<TK, TV> typedTable;
@@ -248,7 +253,7 @@ public class SafeBatch extends AbstractSafeBatch {
 
 		@SuppressWarnings("unchecked")
 		public TableBatchWorker(String timerId, WalkTableJobHandle<TK, TV> jobHandle, BBatch.Data batch) {
-			super((TableX<?, ?>)Objects.requireNonNull(zeze.getTable(batch.getTableName())), batch.getProposeLimit(), timerId);
+			super(requireTable(zeze, batch.getTableName()), batch.getProposeLimit(), timerId);
 			this.typedTable = (TableX<TK, TV>)table;
 			this.batch = batch;
 			this.jobHandle = jobHandle;
@@ -275,13 +280,13 @@ public class SafeBatch extends AbstractSafeBatch {
 
 		@Override
 		public void run() throws Exception {
-			while (null == futureSelf) {
+			Future<?> future;
+			while ((future = futureSelf) == null) {
 				// busy wait, see _startWorker...setFuture
 				Thread.onSpinWait();
 			}
 			// isDone 不必要。
-			//noinspection DataFlowIssue
-			while (!futureSelf.isCancelled() && !futureSelf.isDone()) {
+			while (!future.isCancelled() && !future.isDone()) {
 				lastKey = typedTable.walkDatabase(lastKey, batch.getProposeLimit(), this);
 				if (null == lastKey) {
 					stopBatch(timerId);
@@ -368,7 +373,10 @@ public class SafeBatch extends AbstractSafeBatch {
 				return 0;
 			}, "SafeBatchStart").call())
 				throw new RuntimeException("SafeBatchStart _saveAndStart return non zero.");
-			return Objects.requireNonNull(jobId.value);
+			var id = jobId.value;
+			if (id == null)
+				throw new IllegalStateException("SafeBatchStart did not produce a jobId");
+			return id;
 		}
 
 		var batch = new BBatch();
@@ -392,7 +400,7 @@ public class SafeBatch extends AbstractSafeBatch {
 		private @Nullable MK lastKey;
 
 		public SortedMapWorker(String timerId, WalkSortedMapJobHandle<MK, MV> jobHandle, BBatch.Data batch) {
-			super((TableX<?, ?>)Objects.requireNonNull(zeze.getTable(batch.getTableName())), batch.getProposeLimit(), timerId);
+			super(requireTable(zeze, batch.getTableName()), batch.getProposeLimit(), timerId);
 			this.jobHandle = jobHandle;
 			this.batch = batch;
 			var lastKeyBin = batch.getLastKey();
@@ -421,12 +429,12 @@ public class SafeBatch extends AbstractSafeBatch {
 
 		@Override
 		public void run() throws Exception {
-			while (null == futureSelf) {
+			Future<?> future;
+			while ((future = futureSelf) == null) {
 				// busy wait, see _startWorker...setFuture
 				Thread.onSpinWait();
 			}
-			//noinspection DataFlowIssue
-			while (!futureSelf.isCancelled() && !futureSelf.isDone()) {
+			while (!future.isCancelled() && !future.isDone()) {
 				var tail = jobHandle.getSortedMapOutTransaction(table, ByteBuffer.Wrap(batch.getRecordKey()));
 				if (null == tail) {
 					// 记录不存在（或已被删除）：无工作可推进，停批并清理——
@@ -465,7 +473,7 @@ public class SafeBatch extends AbstractSafeBatch {
 		private int next;
 
 		public ListWorker(String timerId, WalkListJobHandle<E> jobHandle, BBatch.Data batch) {
-			super((TableX<?, ?>)Objects.requireNonNull(zeze.getTable(batch.getTableName())), batch.getProposeLimit(), timerId);
+			super(requireTable(zeze, batch.getTableName()), batch.getProposeLimit(), timerId);
 			this.jobHandle = jobHandle;
 			var lastKeyBin = batch.getLastKey();
 			next = lastKeyBin.size() != 0 ? ByteBuffer.Wrap(lastKeyBin).ReadInt() : 0;
@@ -492,12 +500,12 @@ public class SafeBatch extends AbstractSafeBatch {
 
 		@Override
 		public void run() throws Exception {
-			while (null == futureSelf) {
+			Future<?> future;
+			while ((future = futureSelf) == null) {
 				// busy wait, see _startWorker...setFuture
 				Thread.onSpinWait();
 			}
-			//noinspection DataFlowIssue
-			while (!futureSelf.isCancelled() && !futureSelf.isDone()) {
+			while (!future.isCancelled() && !future.isDone()) {
 				var list = jobHandle.getListOutTransaction(table, ByteBuffer.Wrap(batch.getRecordKey()));
 				if (null == list) {
 					// 记录不存在（或已被删除）：无工作可推进，停批并清理——

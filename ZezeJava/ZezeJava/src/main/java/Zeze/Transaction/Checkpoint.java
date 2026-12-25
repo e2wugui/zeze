@@ -7,7 +7,6 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
-import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
@@ -98,12 +97,23 @@ public final class Checkpoint {
 				if (!record.getDirty())
 					continue;
 				var table = record.getTable();
-				var storage = Objects.requireNonNull(table.getStorage(), "flush storage not open");
+				var storage = table.getStorage();
+				if (storage == null)
+					throw new IllegalStateException("flush storage not open: " + table.getName());
 				var databaseTable = storage.getDatabaseTable();
-				var transaction = Objects.requireNonNull(transactions.get(databaseTable.getDatabase()),
-					"unprepared snapshot transaction");
+				var transaction = transactions.get(databaseTable.getDatabase());
+				if (transaction == null)
+					throw new IllegalStateException("unprepared snapshot transaction: " + databaseTable.getDatabase().getDatabaseUrl());
 				var sqlKey = sqlKeys[index];
-				Object key = sqlKey != null ? sqlKey : Objects.requireNonNull(keys[index], "flush key not encoded");
+				Object key;
+				if (sqlKey != null) {
+					key = sqlKey;
+				} else {
+					var binaryKey = keys[index];
+					if (binaryKey == null)
+						throw new IllegalStateException("flush key not encoded: " + table.getName());
+					key = binaryKey;
+				}
 				Object value = sqlKey != null ? sqlValues[index] : values[index];
 				if (value != null)
 					databaseTable.replace(transaction, key, value);

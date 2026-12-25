@@ -471,17 +471,17 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			if (!isLegalServiceIdentity(info.getServiceIdentity()))
 				return Procedure.ErrorRequestId;
 		var finalAdds = finalRegistrations(add);
-		var session = (Session)r.requireSender().getUserState();
+		var sender = r.requireSender();
+		var session = (Session)sender.getUserState();
 		var notifies = new HashMap<AsyncSocket, EditService>();
 		// 原子的完成所有编辑的修改和通知。
 		editLock.lock();
 		try {
-			if (!isSenderAlive(r.getSender())) { // 迟到协议，会话已清理——拒绝防死注册复活
+			if (session == null || !isSenderAlive(sender)) { // 迟到协议，会话已清理——拒绝防死注册复活
 				r.SendResultCode(ServiceManagerWithRaft.ErrorNotLogin);
 				return Procedure.Success;
 			}
 			var finalRegisters = new HashSet<BServiceInfo>();
-			//noinspection DataFlowIssue
 			for (var info : session.registers)
 				finalRegisters.add(info);
 			remove.forEach(finalRegisters::remove);
@@ -548,8 +548,9 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 	}
 
 	private long processSubscribe(Subscribe r) {
-		logger.info("{}: Subscribe {}", r.getSender(), r.Argument);
-		var session = (Session)r.requireSender().getUserState();
+		var sender = r.requireSender();
+		logger.info("{}: Subscribe {}", sender, r.Argument);
+		var session = (Session)sender.getUserState();
 
 		if (r.Argument.subs.size() > SVC_EDIT_BATCH_MAX) {
 			warnSvcRejected("subscribe batch exceeded " + SVC_EDIT_BATCH_MAX + ": " + r.Argument.subs.size());
@@ -562,11 +563,10 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			}
 		editLock.lock();
 		try {
-			if (!isSenderAlive(r.getSender())) { // 迟到协议，会话已清理——拒绝防死订阅残留
+			if (session == null || !isSenderAlive(sender)) { // 迟到协议，会话已清理——拒绝防死订阅残留
 				r.SendResultCode(ServiceManagerWithRaft.ErrorNotLogin);
 				return Procedure.Success;
 			}
-			//noinspection DataFlowIssue
 			var finalSubscriptions = new HashSet<>(session.subscribes.keySet());
 			var requestedNames = new HashSet<String>();
 			for (var sub : r.Argument.subs) {
@@ -600,17 +600,17 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 	}
 
 	private long processUnSubscribe(UnSubscribe r) {
-		logger.info("{}: UnSubscribe {}", r.getSender(), r.Argument);
-		var session = (Session)r.requireSender().getUserState();
+		var sender = r.requireSender();
+		logger.info("{}: UnSubscribe {}", sender, r.Argument);
+		var session = (Session)sender.getUserState();
 
 		editLock.lock();
 		try {
-			if (!isSenderAlive(r.getSender())) { // 迟到协议，会话已清理——拒绝防死退订写脏状态
+			if (session == null || !isSenderAlive(sender)) { // 迟到协议，会话已清理——拒绝防死退订写脏状态
 				r.SendResultCode(ServiceManagerWithRaft.ErrorNotLogin);
 				return Procedure.Success;
 			}
 			for (var serviceName : r.Argument.serviceNames) {
-				//noinspection DataFlowIssue
 				session.subscribes.remove(serviceName); // continue if not exist
 				unSubscribeNow(session.sessionId, serviceName);
 			}
@@ -698,9 +698,11 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 			return;
 		var tier = new SuspectTier(deadVersion, deadVersion);
 		var old = suspectTiers.put(deadServerId, tier);
-		if (old != null && old.timer != null)
-			//noinspection DataFlowIssue
-			old.timer.cancel(false); // 死者反复闪断：新周期覆盖旧升档链
+		if (old != null) {
+			var oldTimer = old.timer;
+			if (oldTimer != null)
+				oldTimer.cancel(false); // 死者反复闪断：新周期覆盖旧升档链
+		}
 		if (closed) {
 			suspectTiers.remove(deadServerId, tier);
 			return;
@@ -770,9 +772,11 @@ public final class ServiceManagerServer extends ReentrantLock implements Closeab
 	@SuppressWarnings("MethodMayBeStatic")
 	private long processTakeoverDone(TakeoverDone r) {
 		var tier = suspectTiers.remove(r.Argument.deadServerId);
-		if (tier != null && tier.timer != null)
-			//noinspection DataFlowIssue
-			tier.timer.cancel(false);
+		if (tier != null) {
+			var timer = tier.timer;
+			if (timer != null)
+				timer.cancel(false);
+		}
 		logger.info("TakeoverDone serverId={} taker={} version={} tier={}",
 				r.Argument.deadServerId, r.Argument.takerServerId, r.Argument.takerVersion,
 				tier == null ? -1 : tier.tierVersion);

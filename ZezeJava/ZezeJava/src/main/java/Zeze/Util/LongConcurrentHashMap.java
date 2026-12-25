@@ -273,13 +273,13 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 
 	// 注意这个computeIfAbsent并不等同于ConcurrentHashMap里的,mappingFunction有小概率无效执行,不适用于有非托管资源分配
 	@Override
-	public @Nullable V computeIfAbsent(long key, LongFunction<? extends @Nullable V> mappingFunction) {
+	public V computeIfAbsent(long key, LongFunction<? extends V> mappingFunction) {
 		V value = get(key);
 		if (value != null)
 			return value;
 		value = mappingFunction.apply(key);
 		if (value == null)
-			return get(key);
+			throw new NullPointerException("mappingFunction returned null for key " + key);
 		V oldValue = putIfAbsent(key, value);
 		return oldValue != null ? oldValue : value;
 	}
@@ -479,8 +479,9 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 			probe ^= probe << 13; // xorshift
 			probe ^= probe >>> 17;
 			probe ^= probe << 5;
-			//noinspection DataFlowIssue
-			tlProb.get().probe = probe;
+			var p = tlProb.get();
+			if (p != null)
+				p.probe = probe;
 			return probe;
 		}
 	}
@@ -626,12 +627,10 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 							hn = lastRun;
 							ln = null;
 						}
-						for (Node<V> p = f; p != lastRun; p = p.next) {
-							// lastRun 是此链上的非空节点；p 在抵达 lastRun 前不会为 null。
-						//noinspection DataFlowIssue
-						long pk = p.key;
+						for (Node<V> p = f; p != null && p != lastRun; p = p.next) {
+							long pk = p.key;
 							V pv = p.val;
-							if ((spread(p.key) & n) == 0)
+							if ((spread(pk) & n) == 0)
 								ln = new Node<>(pk, pv, ln);
 							else
 								hn = new Node<>(pk, pv, hn);
@@ -915,7 +914,9 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 
 		@Override
 		public long key() {
-			//noinspection DataFlowIssue
+			var node = this.node;
+			if (node == null)
+				throw new IllegalStateException("iterator is not positioned on an entry");
 			return node.key;
 		}
 

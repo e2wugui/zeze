@@ -67,7 +67,6 @@ public class Timer extends AbstractTimer implements TimerScope {
 		try {
 			return beanFactory.createBeanFromSpecialTypeId(typeId);
 		} catch (Exception e) {
-			//noinspection DataFlowIssue
 			if (exceptCounter.computeIfAbsent(typeId, __ -> new AtomicLong()).getAndIncrement() < 10)
 				logger.error("createBeanFromSpecialTypeId({}) exception:", typeId, e);
 			return new RawBean(typeId);
@@ -82,7 +81,6 @@ public class Timer extends AbstractTimer implements TimerScope {
 		try {
 			return beanFactory.createBeanFromSpecialTypeId(typeId);
 		} catch (Exception e) {
-			//noinspection DataFlowIssue
 			if (exceptCounter.computeIfAbsent(typeId, __ -> new AtomicLong()).getAndIncrement() < 10)
 				logger.error("createOnlineBeanFromSpecialTypeId({}) exception:", typeId, e);
 			return new RawBean(typeId);
@@ -93,6 +91,27 @@ public class Timer extends AbstractTimer implements TimerScope {
 	private @Nullable AutoKey nodeIdAutoKey;
 	@Nullable AutoKey timerIdAutoKey;
 	@Nullable AutoKey timerSerialId;
+
+	final AutoKey requireNodeIdAutoKey() {
+		var key = nodeIdAutoKey;
+		if (key == null)
+			throw new IllegalStateException("timer nodeIdAutoKey is not initialized");
+		return key;
+	}
+
+	final AutoKey requireTimerIdAutoKey() {
+		var key = timerIdAutoKey;
+		if (key == null)
+			throw new IllegalStateException("timer timerIdAutoKey is not initialized");
+		return key;
+	}
+
+	final AutoKey requireTimerSerialId() {
+		var key = timerSerialId;
+		if (key == null)
+			throw new IllegalStateException("timer timerSerialId is not initialized");
+		return key;
+	}
 
 	// 在这台服务器进程内调度的所有Timer。key是timerId，value是ThreadPool.schedule的返回值。
 	final ConcurrentHashMap<String, Future<?>> timerFutures = new ConcurrentHashMap<>();
@@ -111,7 +130,10 @@ public class Timer extends AbstractTimer implements TimerScope {
 	private @Nullable Online defaultOnline;
 
 	public Application getZeze() {
-		return Objects.requireNonNull(zeze, "timer application is not initialized");
+		var app = zeze;
+		if (app == null)
+			throw new IllegalStateException("timer application is not initialized");
+		return app;
 	}
 
 	public static Timer create(AppBase app) {
@@ -171,9 +193,12 @@ public class Timer extends AbstractTimer implements TimerScope {
 		ProviderImplement impl;
 		//noinspection ConstantValue
 		if (providerApp != null && (impl = providerApp.providerImplement) != null) {
-			if (impl instanceof Zeze.Arch.ProviderWithOnline p)
-				timerAccount = new TimerAccount(Objects.requireNonNull(p.getOnline()));
-			else if (impl instanceof Zeze.Game.ProviderWithOnline p)
+			if (impl instanceof Zeze.Arch.ProviderWithOnline p) {
+				var online = p.getOnline();
+				if (online == null)
+					throw new IllegalStateException("ProviderWithOnline online is not initialized");
+				timerAccount = new TimerAccount(online);
+			} else if (impl instanceof Zeze.Game.ProviderWithOnline p)
 				defaultOnline = p.getOnline();
 		}
 	}
@@ -390,8 +415,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 	// 直接传递BSimpleTimer（由SimpleTimerSpec.build()生成）。暂时不开放了。
 	private String schedule(BSimpleTimer simpleTimer,
 	                                 Class<? extends TimerHandle> handleClass, @Nullable Bean customData) {
-		//noinspection DataFlowIssue
-		var timeId = '@' + timerIdAutoKey.nextString();
+		var timeId = '@' + requireTimerIdAutoKey().nextString();
 		schedule(timeId, simpleTimer, handleClass, customData);
 		return timeId;
 	}
@@ -407,10 +431,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 			root.setVersion(appVer);
 		var nodeId = root.getHeadNodeId();
 		if (nodeId == 0) // 如果整个双链表是空的
-			//noinspection DataFlowIssue
-			nodeId = nodeIdAutoKey.nextId();
-		for (; ; //noinspection DataFlowIssue
-			 nodeId = nodeIdAutoKey.nextId()) {
+			nodeId = requireNodeIdAutoKey().nextId();
+		for (; ; nodeId = requireNodeIdAutoKey().nextId()) {
 			var node = _tNodes.getOrAdd(nodeId);
 			if (node.getNextNodeId() == 0 || node.getPrevNodeId() == 0) { // 如果节点是新创建的
 				var headNodeId = root.getHeadNodeId();
@@ -435,8 +457,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 			}
 
 			if (node.getTimers().size() < CountPerNode) {
-				//noinspection DataFlowIssue
-				var serialId = timerSerialId.nextId();
+				var serialId = requireTimerSerialId().nextId();
 				_tIndexs.insert(timerId, new BIndex(serverId, nodeId, serialId, appVer));
 
 				var timer = new BTimer(timerId, handleClass.getName(), 0);
@@ -593,8 +614,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 	// 直接传递BCronTimer（由CronTimerSpec.build()生成）。暂时不开放了。
 	private String schedule(BCronTimer cronTimer,
 	                                 Class<? extends TimerHandle> handleClass, @Nullable Bean customData) {
-		//noinspection DataFlowIssue
-		var timerId = '@' + timerIdAutoKey.nextString();
+		var timerId = '@' + requireTimerIdAutoKey().nextString();
 		schedule(timerId, cronTimer, handleClass, customData);
 		return timerId;
 	}
@@ -610,10 +630,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 			root.setVersion(appVer);
 		var nodeId = root.getHeadNodeId();
 		if (nodeId == 0) // 如果整个双链表是空的
-			//noinspection DataFlowIssue
-			nodeId = nodeIdAutoKey.nextId();
-		for (; ; //noinspection DataFlowIssue
-			 nodeId = nodeIdAutoKey.nextId()) {
+			nodeId = requireNodeIdAutoKey().nextId();
+		for (; ; nodeId = requireNodeIdAutoKey().nextId()) {
 			var node = _tNodes.getOrAdd(nodeId);
 			if (node.getNextNodeId() == 0 || node.getPrevNodeId() == 0) { // 如果节点是新创建的
 				var headNodeId = root.getHeadNodeId();
@@ -638,8 +656,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 			}
 
 			if (node.getTimers().size() < CountPerNode) {
-				//noinspection DataFlowIssue
-				var serialId = timerSerialId.nextId();
+				var serialId = requireTimerSerialId().nextId();
 				_tIndexs.insert(timerId, new BIndex(serverId, nodeId, serialId, appVer));
 
 				var timer = new BTimer(timerId, handleClass.getName(), 0);

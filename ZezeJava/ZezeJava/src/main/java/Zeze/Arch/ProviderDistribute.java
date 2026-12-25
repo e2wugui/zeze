@@ -59,7 +59,7 @@ public class ProviderDistribute extends ReentrantLock {
 			consistentHash.remove(s);
 	}
 
-	public static String makeServiceName(@Nullable String serviceNamePrefix, int moduleId) {
+	public static String makeServiceName(String serviceNamePrefix, int moduleId) {
 		return serviceNamePrefix + moduleId;
 	}
 
@@ -85,8 +85,7 @@ public class ProviderDistribute extends ReentrantLock {
 			if (providerSocket == null)
 				return null;
 			var ps = (ProviderSession)providerSocket.getUserState();
-			//noinspection DataFlowIssue
-			if (ps.load.getOverload() == BLoad.eOverload)
+			if (ps == null || ps.load.getOverload() == BLoad.eOverload)
 				return null;
 		}
 		return serviceInfo;
@@ -207,7 +206,6 @@ public class ProviderDistribute extends ReentrantLock {
 		// 新的provider在后面，从后面开始搜索。后面的可能是新的provider。
 		for (int i = list.size() - 1; i >= 0; --i) {
 			var serviceInfo = list.get(i);
-			//noinspection DataFlowIssue
 			var providerModuleState = (ProviderModuleState)providers.getLocalStates().get(
 					serviceInfo.getServiceIdentity());
 			if (providerModuleState == null) {
@@ -269,7 +267,6 @@ public class ProviderDistribute extends ReentrantLock {
 			for (int i = 0; i < list.size(); ++i, feedFullOneByOneIndex.incrementAndGet()) {
 				var index = Integer.remainderUnsigned(feedFullOneByOneIndex.get(), list.size()); // current
 				var serviceInfo = list.get(index);
-				//noinspection DataFlowIssue
 				var providerModuleState = (ProviderModuleState)providers.getLocalStates().get(
 						serviceInfo.getServiceIdentity());
 				if (providerModuleState == null)

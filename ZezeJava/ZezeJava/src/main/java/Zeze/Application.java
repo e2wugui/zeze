@@ -407,8 +407,10 @@ public final class Application extends ReentrantLock {
 	}
 
 	public AutoKey getAutoKey(String name) {
-		//noinspection DataFlowIssue
-		return autoKey.getOrAdd(name);
+		var ak = autoKey;
+		if (ak == null)
+			throw new IllegalStateException("Application AutoKey is not initialized");
+		return ak.getOrAdd(name);
 	}
 
 	public Timer getTimer() {

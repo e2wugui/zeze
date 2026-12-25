@@ -134,6 +134,6 @@ public class TestLogOneDeclaredTypeMeta {
 
 		Assertions.assertDoesNotThrow(() -> new LogOne<>(null, 0, collOne, new BeanBase()));
 		var unbound = new LogOne<>(parent, 0, null, new BeanBase());
-		Assertions.assertThrows(NullPointerException.class, unbound::commit);
+		Assertions.assertThrows(IllegalStateException.class, unbound::commit);
 	}
 }

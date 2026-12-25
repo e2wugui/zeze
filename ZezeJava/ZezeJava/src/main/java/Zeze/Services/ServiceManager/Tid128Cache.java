@@ -73,7 +73,9 @@ public class Tid128Cache extends FastLock {
 			unlock();
 		}
 		// 号段耗尽时同步申请新段。
-		//noinspection DataFlowIssue
-		return getAgent().allocateTid128CacheFuture(name, getAgent().config.getDefaultTid128AllocCount()).getNonNull().next();
+		var a = agent;
+		if (a == null)
+			throw new IllegalStateException("Tid128Cache '" + name + "' exhausted without an agent");
+		return a.allocateTid128CacheFuture(name, a.getConfig().getDefaultTid128AllocCount()).getNonNull().next();
 	}
 }

@@ -83,8 +83,8 @@ public final class RedirectAllContext<R extends RedirectResult> extends Service.
 					result.setResultCode(resultCode);
 					if (hashResults.putIfAbsent(hash, result) == null) { // 不可能回复相同hash的多个结果,忽略掉后面的好了
 						resultCount = hashResults.size();
-						//noinspection DataFlowIssue
-						future.result(this, result);
+						if (future != null)
+							future.result(this, result);
 					}
 				} else {
 					//noinspection DataFlowIssue
@@ -92,9 +92,11 @@ public final class RedirectAllContext<R extends RedirectResult> extends Service.
 					resultCount = hashResults.size();
 				}
 			}
-			if (hashResults.size() >= concurrentLevel)
-				//noinspection DataFlowIssue
-				getService().tryRemoveManualContext(getSessionId());
+			if (hashResults.size() >= concurrentLevel) {
+				var service = getService();
+				if (service != null)
+					service.tryRemoveManualContext(getSessionId());
+			}
 		} finally {
 			unlock();
 		}

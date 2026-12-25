@@ -6,7 +6,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -182,8 +181,7 @@ public class Online extends AbstractOnline {
 		localRemoveEvents = new EventDispatcher("Online.Local.Remove");
 		linkBrokenEvents = new EventDispatcher("Online.LinkBroken");
 
-		//noinspection DataFlowIssue
-		providerApp = zeze.redirect.providerApp;
+		providerApp = zeze.requireRedirect().providerApp;
 		RegisterProtocols(providerApp.providerService);
 		RegisterZezeTables(providerApp.zeze);
 		timerRole = new TimerRole(this);
@@ -221,7 +219,10 @@ public class Online extends AbstractOnline {
 	}
 
 	public ProviderWithOnline getProviderWithOnline() {
-		return (ProviderWithOnline)Objects.requireNonNull(providerApp.providerImplement);
+		var impl = providerApp.providerImplement;
+		if (impl == null)
+			throw new IllegalStateException("ProviderApp is created without providerImplement");
+		return (ProviderWithOnline)impl;
 	}
 
 	public @Nullable Online getOnline(@Nullable String name) {
@@ -1086,7 +1087,10 @@ public class Online extends AbstractOnline {
 	 * 直接通过Link链接发送Send协议。
 	 */
 	public boolean send(AsyncSocket link, Map<Long, Long> contexts, Send send) {
-		return 0 == ProviderService.sendCallbackBrokenTimeout(Objects.requireNonNull(link.getConnector()), send,
+		var connector = link.getConnector();
+		if (connector == null)
+			throw new IllegalStateException("link socket has no connector");
+		return 0 == ProviderService.sendCallbackBrokenTimeout(connector, send,
 			rpc -> triggerLinkBroken(
 				ProviderService.getLinkName(link),
 				send.isTimeout() ? send.Argument.getLinkSids() : send.Result.getErrorLinkSids(),
@@ -1206,8 +1210,11 @@ public class Online extends AbstractOnline {
 			}
 
 			group.roleIds.foreach(this::setLocalActiveTimeIfPresent);
+			var connector = group.linkSocket.getConnector();
+			if (connector == null)
+				throw new IllegalStateException("link socket has no connector");
 			if (0 == ProviderService.sendCallbackBrokenTimeout(
-				Objects.requireNonNull(group.linkSocket.getConnector()),
+				connector,
 				group.send,
 				rpc -> {
 				var send = group.send;
@@ -1351,9 +1358,13 @@ public class Online extends AbstractOnline {
 			}, "Online.triggerLinkBroken0_c")).run();
 			return false;
 		}
-		var send = protocol != null
-				? new Send(new BSend(protocol))
-				: new Send(new BSend(typeId, Objects.requireNonNull(fullEncodedProtocol)));
+		Send send;
+		if (protocol != null)
+			send = new Send(new BSend(protocol));
+		else if (fullEncodedProtocol != null)
+			send = new Send(new BSend(typeId, fullEncodedProtocol));
+		else
+			throw new IllegalArgumentException("either protocol or fullEncodedProtocol must be non-null");
 		send.Argument.getLinkSids().add(link.getLinkSid());
 		setLocalActiveTimeIfPresent(roleId);
 		boolean sent = 0 == ProviderService.sendCallbackBrokenTimeout(
@@ -1604,8 +1615,10 @@ public class Online extends AbstractOnline {
 			transmit.Argument.setOnlineSetName(multiInstanceName);
 			if (parameter != null)
 				transmit.Argument.setParameter(parameter);
-			//noinspection DataFlowIssue
-			var ps = providerApp.providerDirectService.providerByServerId.get(group.serverId);
+			var directService = providerApp.providerDirectService;
+			if (directService == null)
+				throw new IllegalStateException("ProviderApp is created without providerDirectService");
+			var ps = directService.providerByServerId.get(group.serverId);
 			if (ps == null) {
 				logger.warn("transmitEmbed: provider direct route missing, degrade to local. serverId={}, action={}, roles={}",
 						group.serverId, actionName, group.roles);
@@ -1614,7 +1627,7 @@ public class Online extends AbstractOnline {
 				groupLocal.roles.addAll(group.roles);
 				continue;
 			}
-			var socket = providerApp.providerDirectService.GetSocket(ps.getSessionId());
+			var socket = directService.GetSocket(ps.getSessionId());
 			if (socket == null) {
 				logger.warn("transmitEmbed: provider direct socket not ready, degrade to local. serverId={}, action={}, roles={}",
 						group.serverId, actionName, group.roles);
@@ -1850,9 +1863,11 @@ public class Online extends AbstractOnline {
 	}
 
 	private void tryRedirectRemoveLocal(String instanceName, int serverId, long roleId) {
-		//noinspection DataFlowIssue
+		var directService = providerApp.providerDirectService;
+		if (directService == null)
+			throw new IllegalStateException("ProviderApp is created without providerDirectService");
 		if (providerApp.zeze.getConfig().getServerId() != serverId
-				&& providerApp.providerDirectService.providerByServerId.containsKey(serverId)) {
+				&& directService.providerByServerId.containsKey(serverId)) {
 			var defaultOnline = getProviderWithOnline().getOnline();
 			if (defaultOnline != null)
 				defaultOnline.redirectRemoveLocal(serverId, roleId, instanceName);
@@ -2013,11 +2028,12 @@ public class Online extends AbstractOnline {
 		}
 
 		// 开始登录流程，先准备本服 _tlocal 与 link-state。
-		var isAdd = new OutObject<>(false);
-		var local = _tlocal.getOrAdd(roleId, isAdd);
+		var isAdd = new boolean[1];
+		var isAddOut = new OutObject<>(false);
+		var local = _tlocal.getOrAdd(roleId, isAddOut);
+		isAdd[0] = Boolean.TRUE.equals(isAddOut.value);
 		Transaction.whileCommit(() -> putLocalActiveTime(roleId));
-		//noinspection DataFlowIssue
-		if (isAdd.value)
+		if (isAdd[0])
 			Transaction.whileCommit(verifyLocalCount::incrementAndGet);
 		var loginVersion = onlineShared.getLoginVersion() + 1;
 		local.setLoginVersion(loginVersion);

@@ -1,6 +1,5 @@
 package Zeze.Util;
 
-import java.util.Objects;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -86,8 +85,9 @@ public class TaskOneByOneQueue extends ReentrantLock {
 		@Override
 		public void run() {
 			for (processedCount = 0; processedCount < count; ) {
-				//noinspection DataFlowIssue
-				var task = Objects.requireNonNull(tasks[processedCount]);
+				var task = tasks[processedCount];
+				if (task == null)
+					throw new IllegalStateException("batch task slot " + processedCount + " is null");
 				tasks[processedCount++] = null; // gc, 下标索引转换成count。
 				if (!task.process(this))
 					return; // 任务调度终端，当前任务以后完成的时候会触发runNext;
@@ -299,9 +299,12 @@ public class TaskOneByOneQueue extends ReentrantLock {
 			oldQueue = queue;
 			queue = new ArrayDeque<>();
 			int keep = Math.min(batch.count, oldQueue.size());
-			for (int i = 0; i < keep; i++)
-				//noinspection DataFlowIssue
-				queue.addLast(oldQueue.pollFirst());
+			for (int i = 0; i < keep; i++) {
+				var item = oldQueue.pollFirst();
+				if (item == null)
+					throw new IllegalStateException("queue size changed unexpectedly");
+				queue.addLast(item);
+			}
 			if (oldQueue.isEmpty())
 				return;
 			pendingCancelCount++; // 摘出队列的补偿也计入 waitComplete 等待范围

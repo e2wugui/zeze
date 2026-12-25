@@ -382,9 +382,11 @@ public final class RelativeRecordSet extends ReentrantLock {
 			all.remove(rrs.id);
 			if (mergeTo == deleted) {
 				// 旧集合已落库，须重新获取记录的当前集合；deleted 后 recordSet 不变，可在锁外读取。
+				var rs = rrs.recordSet;
+				if (rs == null)
+					throw new IllegalStateException("deleted RelativeRecordSet missing recordSet: " + rrs.id);
 				for (var r : transAccessRecords) {
-					//noinspection DataFlowIssue
-					if (rrs.recordSet.contains(r)) {
+					if (rs.contains(r)) {
 						var volatileTmp = r.getRelativeRecordSet();
 						all.putIfAbsent(volatileTmp.id, volatileTmp);
 					}
@@ -432,8 +434,10 @@ public final class RelativeRecordSet extends ReentrantLock {
 				for (var rrs : sortedRrs.values()) {
 					lockWaited += lockFlush(rrs);
 					locks.add(rrs);
-					//noinspection DataFlowIssue
-					nr += rrs.recordSet.size();
+					var rs = rrs.recordSet;
+					if (rs == null)
+						throw new IllegalStateException("flush RelativeRecordSet missing recordSet: " + rrs.id);
+					nr += rs.size();
 				}
 				if (lockWaited > FlushLockWaitWarnNanos)
 					Checkpoint.logger.warn(

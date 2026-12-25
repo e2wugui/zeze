@@ -197,7 +197,6 @@ public class Selector extends Thread implements ByteBufferAllocator {
 
 	public void close() {
 		if (Thread.currentThread() == this) {
-			//noinspection DataFlowIssue
 			Task.getCriticalThreadPool().execute(this::close);
 			return;
 		}

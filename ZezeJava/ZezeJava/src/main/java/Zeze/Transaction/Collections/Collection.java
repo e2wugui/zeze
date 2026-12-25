@@ -15,6 +15,13 @@ public abstract class Collection extends Bean {
 	/** 仅在事务日志缓存未命中时调用；嵌套保存点沿用该采集模式。 */
 	public abstract TransactionLog createLog(ChangeCaptureMode mode);
 
+	final Bean requireParent() {
+		var owner = parent();
+		if (owner == null)
+			throw new IllegalStateException("Collection has no parent: " + getClass().getName());
+		return owner;
+	}
+
 	@Override
 	public long changeLogKey() {
 		var owner = parent();

@@ -31,7 +31,7 @@ public class TestApplicationComponentAccess {
 		Assertions.assertThrows(IllegalStateException.class, app::getDelayRemove);
 		Assertions.assertThrows(IllegalStateException.class, app::getTakeover);
 		Assertions.assertNull(app.getTakeoverOrNull());
-		Assertions.assertThrows(NullPointerException.class, () -> app.getAutoKey("ids"));
+		Assertions.assertThrows(IllegalStateException.class, () -> app.getAutoKey("ids"));
 	}
 
 	private static void assertTimerComponentsUnavailable(Application app) {

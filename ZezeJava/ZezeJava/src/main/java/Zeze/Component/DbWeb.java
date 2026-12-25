@@ -142,7 +142,10 @@ public class DbWeb extends AbstractDbWeb {
 
 	@Override
 	protected void OnServletIndex(HttpExchange x) {
-		x.sendHtml(HttpResponseStatus.OK, Objects.requireNonNull(indexHtml));
+		var html = indexHtml;
+		if (html == null)
+			throw new IllegalStateException("DbWebIndex.html is not loaded");
+		x.sendHtml(HttpResponseStatus.OK, html);
 	}
 
 	@Override
@@ -158,21 +161,22 @@ public class DbWeb extends AbstractDbWeb {
 	}
 
 	private static Object parseKey(TableX<?, ?> table, String key) {
-		Object k;
 		var keyType = table.getKeyClass();
 		if (keyType == Long.class)
-			k = Long.parseLong(key);
-		else if (keyType == Integer.class)
-			k = Integer.parseInt(key);
-		else if (keyType == String.class)
-			k = key;
-		else if (keyType == Binary.class)
-			k = new Binary(key);
-		else if (Encodable.class.isAssignableFrom(keyType)) // BeanKey
-			k = Json.parse(key, keyType);
-		else
-			throw new IllegalStateException("ERROR: unsupported key of " + keyType + " for table " + table.getName());
-		return Objects.requireNonNull(k);
+			return Long.parseLong(key);
+		if (keyType == Integer.class)
+			return Integer.parseInt(key);
+		if (keyType == String.class)
+			return key;
+		if (keyType == Binary.class)
+			return new Binary(key);
+		if (Encodable.class.isAssignableFrom(keyType)) { // BeanKey
+			var parsed = Json.parse(key, keyType);
+			if (parsed == null)
+				throw new IllegalArgumentException("parse key failed for table " + table.getName() + ": " + key);
+			return parsed;
+		}
+		throw new IllegalStateException("ERROR: unsupported key of " + keyType + " for table " + table.getName());
 	}
 
 	@SuppressWarnings("unchecked")
@@ -269,7 +273,6 @@ public class DbWeb extends AbstractDbWeb {
 			String value = x.contentString();
 			Objects.requireNonNull(tableName, "tableName");
 			Objects.requireNonNull(key, "key");
-			Objects.requireNonNull(value, "value");
 			var table = (TableX<?, ?>)requireZeze().getTable(tableName);
 			if (table == null) {
 				x.sendPlainText(HttpResponseStatus.OK, "not found table: \"" + tableName + '"');

@@ -468,8 +468,10 @@ public class Rank extends AbstractRank {
 
 		// 判断是否在版内，并且得到排名位置。
 		var position = 0;
-		//noinspection DataFlowIssue
-		for (var r : total.getTableValue().getRankListReadOnly()) {
+		var tableValue = total.getTableValue();
+		if (tableValue == null)
+			throw new IllegalStateException("RankTotal tableValue is not initialized");
+		for (var r : tableValue.getRankListReadOnly()) {
 			position++;
 			if (r.getRoleId() == roleId) {
 				return position;
@@ -485,8 +487,13 @@ public class Rank extends AbstractRank {
 		if (pos > 0)
 			return pos;
 
-		//noinspection DataFlowIssue
-		var list = total.value.getTableValue().getRankListReadOnly();
+		var rankTotal = total.value;
+		if (rankTotal == null)
+			throw new IllegalStateException("getRankPosition did not populate out RankTotal");
+		var tableValue = rankTotal.getTableValue();
+		if (tableValue == null)
+			throw new IllegalStateException("RankTotal tableValue is not initialized");
+		var list = tableValue.getRankListReadOnly();
 		if (list.isEmpty())
 			return totalUser; // 空榜按排在所有人之后处理
 		var bean = list.get(list.size() - 1).getDynamicReadOnly().getBean();

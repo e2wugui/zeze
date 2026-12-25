@@ -1,7 +1,5 @@
 package Zeze.Netty;
 
-import java.util.Objects;
-
 import io.netty.handler.codec.http.HttpContent;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.multipart.Attribute;
@@ -60,8 +58,10 @@ public interface HttpMultipartHandle extends HttpBeginStreamHandle, HttpStreamCo
 	}
 
 	default InterfaceHttpPostRequestDecoder newDecoder(HttpExchange x) {
-		assert x.request != null;
-		return new HttpPostMultipartRequestDecoder(getHttpDataFactory(x), Objects.requireNonNull(x.request));
+		var req = x.request;
+		if (req == null)
+			throw new IllegalStateException("http request is null");
+		return new HttpPostMultipartRequestDecoder(getHttpDataFactory(x), req);
 	}
 
 	default @Nullable InterfaceHttpPostRequestDecoder getDecoder(HttpExchange x) {

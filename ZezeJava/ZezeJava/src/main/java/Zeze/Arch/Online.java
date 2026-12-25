@@ -6,7 +6,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -126,8 +125,7 @@ public class Online extends AbstractOnline {
 		logoutEvents = new EventDispatcher("Online.Logout");
 		localRemoveEvents = new EventDispatcher("Online.Local.Remove");
 
-		//noinspection DataFlowIssue
-		providerApp = zeze.redirect.providerApp;
+		providerApp = zeze.requireRedirect().providerApp;
 		RegisterProtocols(providerApp.providerService);
 		RegisterZezeTables(providerApp.zeze);
 	}
@@ -733,7 +731,10 @@ public class Online extends AbstractOnline {
 	}
 
 	public boolean send(AsyncSocket to, Map<Long, BLoginKey> contexts, Send send) {
-		return 0 == ProviderService.sendCallbackBrokenTimeout(Objects.requireNonNull(to.getConnector()), send,
+		var connector = to.getConnector();
+		if (connector == null)
+			throw new IllegalStateException("link socket has no connector");
+		return 0 == ProviderService.sendCallbackBrokenTimeout(connector, send,
 			rpc -> triggerLinkBroken(
 				ProviderService.getLinkName(to),
 				send.isTimeout() ? send.Argument.getLinkSids() : send.Result.getErrorLinkSids(),
@@ -872,8 +873,11 @@ public class Online extends AbstractOnline {
 				}
 			}
 
+			var connector = group.linkSocket.getConnector();
+			if (connector == null)
+				throw new IllegalStateException("link socket has no connector");
 			if (0 == ProviderService.sendCallbackBrokenTimeout(
-				Objects.requireNonNull(group.linkSocket.getConnector()),
+				connector,
 				group.send,
 				rpc -> {
 				var send = group.send;
@@ -1020,9 +1024,13 @@ public class Online extends AbstractOnline {
 			}, "Online.triggerLinkBroken1")).run();
 			return false;
 		}
-		Send send = protocol != null
-				? new Send(new BSend(protocol))
-				: new Send(new BSend(typeId, Objects.requireNonNull(fullEncodedProtocol)));
+		Send send;
+		if (protocol != null)
+			send = new Send(new BSend(protocol));
+		else if (fullEncodedProtocol != null)
+			send = new Send(new BSend(typeId, fullEncodedProtocol));
+		else
+			throw new IllegalArgumentException("either protocol or fullEncodedProtocol must be non-null");
 		send.Argument.getLinkSids().add(link.getLinkSid());
 		boolean sent = 0 == ProviderService.sendCallbackBrokenTimeout(
 			connector,
@@ -1381,15 +1389,15 @@ public class Online extends AbstractOnline {
 			if (parameter != null)
 				transmit.Argument.setParameter(parameter);
 
-			//noinspection DataFlowIssue
-			var ps = providerApp.providerDirectService.providerByServerId.get(group.serverId);
+			var directService = providerApp.requireProviderDirectService();
+			var ps = directService.providerByServerId.get(group.serverId);
 			if (ps == null) {
 				if (groupLocal == null)
 					groupLocal = new RoleOnServer();
 				groupLocal.addAll(group.accounts);
 				continue;
 			}
-			var socket = providerApp.providerDirectService.GetSocket(ps.sessionId);
+			var socket = directService.GetSocket(ps.sessionId);
 			if (socket == null) {
 				if (groupLocal == null)
 					groupLocal = new RoleOnServer();
@@ -1574,9 +1582,8 @@ public class Online extends AbstractOnline {
 	}
 
 	private void tryRedirectRemoveLocal(int serverId, String account) {
-		//noinspection DataFlowIssue
 		if (providerApp.zeze.getConfig().getServerId() != serverId
-				&& providerApp.providerDirectService.providerByServerId.containsKey(serverId))
+				&& providerApp.requireProviderDirectService().providerByServerId.containsKey(serverId))
 			redirectRemoveLocal(serverId, account);
 	}
 

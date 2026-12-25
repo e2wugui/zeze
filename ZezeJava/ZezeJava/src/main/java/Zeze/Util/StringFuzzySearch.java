@@ -33,24 +33,38 @@ public final class StringFuzzySearch {
 		strSet.put(s, sid);
 		final var v = ((long)(0xfff / n) << 48) + sid;
 		for (int i = 0; i < n; i++)
-			//noinspection DataFlowIssue
-			index1.computeIfAbsent(s.charAt(i), __ -> new LongList()).add(v);
+			getOrAddList(index1, s.charAt(i)).add(v);
 		for (int i = 1, j = s.charAt(0); i < n; i++)
-			//noinspection DataFlowIssue
-			index2.computeIfAbsent(j = (j << 16) + s.charAt(i), __ -> new LongList()).add(v);
+			getOrAddList(index2, j = (j << 16) + s.charAt(i)).add(v);
 		if (n >= 3) {
 			var k = ((long)s.charAt(0) << 16) + s.charAt(1);
 			for (int i = 2; i < n; i++)
-				//noinspection DataFlowIssue
-				index3.computeIfAbsent(k = ((k << 16) + s.charAt(i)) & 0xffff_ffff_ffffL, __ -> new LongList()).add(v);
+				getOrAddList(index3, k = ((k << 16) + s.charAt(i)) & 0xffff_ffff_ffffL).add(v);
 			if (n >= 4) {
 				k = ((long)s.charAt(0) << 32) + ((long)s.charAt(1) << 16) + s.charAt(2);
 				for (int i = 3; i < n; i++)
-					//noinspection DataFlowIssue
-					index4.computeIfAbsent(k = (k << 16) + s.charAt(i), __ -> new LongList()).add(v);
+					getOrAddList(index4, k = (k << 16) + s.charAt(i)).add(v);
 			}
 		}
 		return true;
+	}
+
+	private static LongList getOrAddList(IntHashMap<LongList> index, int key) {
+		var list = index.get(key);
+		if (list == null) {
+			list = new LongList();
+			index.put(key, list);
+		}
+		return list;
+	}
+
+	private static LongList getOrAddList(LongHashMap<LongList> index, long key) {
+		var list = index.get(key);
+		if (list == null) {
+			list = new LongList();
+			index.put(key, list);
+		}
+		return list;
 	}
 
 	// 修改,需要加写锁
@@ -63,15 +77,18 @@ public final class StringFuzzySearch {
 		final int n = s.length();
 		final var v = ((long)(0xfff / n) << 48) + sid;
 		for (int i = 0; i < n; i++) {
-			final var list = index1.get(s.charAt(i));
-			//noinspection DataFlowIssue
+			final var k = s.charAt(i);
+			final var list = index1.get(k);
+			if (list == null)
+				throw new IllegalStateException("Missing index1 list for char key: " + (int)k);
 			list.removeAndExchangeLast(list.indexOf(v));
 			if (list.isEmpty())
-				index1.remove(s.charAt(i));
+				index1.remove(k);
 		}
 		for (int i = 1, j = s.charAt(0); i < n; i++) {
 			final var list = index2.get(j = (j << 16) + s.charAt(i));
-			//noinspection DataFlowIssue
+			if (list == null)
+				throw new IllegalStateException("Missing index2 list for key: " + j);
 			list.removeAndExchangeLast(list.indexOf(v));
 			if (list.isEmpty())
 				index2.remove(j);
@@ -80,7 +97,8 @@ public final class StringFuzzySearch {
 			var k = ((long)s.charAt(0) << 16) + s.charAt(1);
 			for (int i = 2; i < n; i++) {
 				final var list = index3.get(k = ((k << 16) + s.charAt(i)) & 0xffff_ffff_ffffL);
-				//noinspection DataFlowIssue
+				if (list == null)
+					throw new IllegalStateException("Missing index3 list for key: " + k);
 				list.removeAndExchangeLast(list.indexOf(v));
 				if (list.isEmpty())
 					index3.remove(k);
@@ -89,7 +107,8 @@ public final class StringFuzzySearch {
 				k = ((long)s.charAt(0) << 32) + ((long)s.charAt(1) << 16) + s.charAt(2);
 				for (int i = 3; i < n; i++) {
 					final var list = index4.get(k = (k << 16) + s.charAt(i));
-					//noinspection DataFlowIssue
+					if (list == null)
+						throw new IllegalStateException("Missing index4 list for key: " + k);
 					list.removeAndExchangeLast(list.indexOf(v));
 					if (list.isEmpty())
 						index4.remove(k);
@@ -137,8 +156,11 @@ public final class StringFuzzySearch {
 		Arrays.sort(is);
 		for (i = 0; i < max && --e >= 0; i++) {
 			final var v = is[e] ^ Long.MIN_VALUE;
-			//noinspection DataFlowIssue
-			res[i] = strMap.get(v & 0xffff_ffff_ffffL);
+			final var id = v & 0xffff_ffff_ffffL;
+			final var str = strMap.get(id);
+			if (str == null)
+				throw new IllegalStateException("Missing string for id: " + id);
+			res[i] = str;
 			if (DEBUG)
 				System.out.format("%5d %s\n", v >>> 48, res[i]);
 		}
@@ -149,8 +171,12 @@ public final class StringFuzzySearch {
 		if (list != null) {
 			for (int i = 0, n = list.size(); i < n; i++) {
 				final var k = list.get(i);
-				//noinspection DataFlowIssue
-				m.computeIfAbsent(k, __ -> new OutLong()).value += (long)(int)(k >>> 48) * f;
+				var score = m.get(k);
+				if (score == null) {
+					score = new OutLong();
+					m.put(k, score);
+				}
+				score.value += (long)(int)(k >>> 48) * f;
 			}
 		}
 	}

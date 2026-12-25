@@ -40,7 +40,7 @@ public class LogSortedMap1<K extends Comparable<K>, V> extends LogSortedMap<K, V
 		return modified;
 	}
 
-	final SerializeHelper.CodecFuncs<V> requireValueCodecFuncs() {
+	private SerializeHelper.CodecFuncs<V> requireValueCodecFuncs() {
 		var codec = valueCodecFuncs;
 		if (codec == null)
 			throw new IllegalStateException("LogSortedMap1 valueCodecFuncs is not initialized");

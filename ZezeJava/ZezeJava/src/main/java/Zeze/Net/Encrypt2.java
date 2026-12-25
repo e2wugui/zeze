@@ -83,13 +83,19 @@ public final class Encrypt2 implements Codec {
 		}
 	}
 
+	private Codec requireSink() {
+		var s = sink;
+		if (s == null)
+			throw new IllegalStateException("Encrypt2 sink is not set; call reset() first");
+		return s;
+	}
+
 	@Override
 	public void update(byte c) throws CodecException {
 		out[writeIndex++] ^= c;
 		if (writeIndex == BLOCK_SIZE) {
 			writeIndex = 0;
-			//noinspection DataFlowIssue
-			sink.update(out, sinkIndex, BLOCK_SIZE - sinkIndex);
+			requireSink().update(out, sinkIndex, BLOCK_SIZE - sinkIndex);
 			sinkIndex = 0;
 			try {
 				mhCryptEncrypt.invoke(aesCrypt, out, 0, out, 0);
@@ -110,8 +116,7 @@ public final class Encrypt2 implements Codec {
 					out[wi++] ^= data[off++];
 					if (wi == BLOCK_SIZE) {
 						wi = 0;
-						//noinspection DataFlowIssue
-						sink.update(out, sinkIndex, BLOCK_SIZE - sinkIndex);
+						requireSink().update(out, sinkIndex, BLOCK_SIZE - sinkIndex);
 						sinkIndex = 0;
 						mhCryptEncrypt.invoke(aesCrypt, out, 0, out, 0);
 						break;
@@ -122,8 +127,7 @@ public final class Encrypt2 implements Codec {
 				for (int i = 0; i < BLOCK_SIZE; i++)
 					out[wi + i] ^= data[off + i];
 				off += BLOCK_SIZE;
-				//noinspection DataFlowIssue
-				sink.update(out, 0, BLOCK_SIZE);
+				requireSink().update(out, 0, BLOCK_SIZE);
 				mhCryptEncrypt.invoke(aesCrypt, out, 0, out, 0);
 			}
 			while (off < end)
@@ -138,13 +142,12 @@ public final class Encrypt2 implements Codec {
 
 	@Override
 	public void flush() throws CodecException {
+		var s = requireSink();
 		if (sinkIndex < writeIndex) {
-			//noinspection DataFlowIssue
-			sink.update(out, sinkIndex, writeIndex - sinkIndex);
+			s.update(out, sinkIndex, writeIndex - sinkIndex);
 			sinkIndex = writeIndex;
 		}
-		//noinspection DataFlowIssue
-		sink.flush();
+		s.flush();
 	}
 
 	@Override

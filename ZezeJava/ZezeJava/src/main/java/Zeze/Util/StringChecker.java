@@ -1,7 +1,5 @@
 package Zeze.Util;
 
-import java.util.Objects;
-
 import java.io.BufferedReader;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -70,6 +68,13 @@ public final class StringChecker {
 			});
 		}
 
+		private Trie requireFail() {
+			var f = fail;
+			if (f == null)
+				throw new IllegalStateException("trie fail pointer is not initialized");
+			return f;
+		}
+
 		boolean contains(String str) {
 			Trie trie = this;
 			for (int i = 0, n = str.length(); i < n; ) {
@@ -79,13 +84,13 @@ public final class StringChecker {
 						i++;
 						continue;
 					}
-					trie = Objects.requireNonNull(trie.fail);
+					trie = trie.requireFail();
 					continue;
 				}
 				if (next.end)
 					return true;
 				// 沿 fail 链检查后缀输出，避免漏检作为长词真后缀的短词
-				for (Trie t = Objects.requireNonNull(next.fail); ; t = Objects.requireNonNull(t.fail)) {
+				for (Trie t = next.requireFail(); ; t = t.requireFail()) {
 					if (t.end)
 						return true;
 					if (t == t.fail) // 到达根节点
@@ -111,14 +116,14 @@ public final class StringChecker {
 							chars[iLast++] = replaceChar;
 						while (iLast < eLast);
 						replaced = true;
-						trie = Objects.requireNonNull(trie.fail);
+						trie = trie.requireFail();
 						continue;
 					}
 					if (trie == this) {
 						i++;
 						continue;
 					}
-					trie = Objects.requireNonNull(trie.fail);
+					trie = trie.requireFail();
 					continue;
 				}
 				if (next.end && next.isEmpty()) {
@@ -137,7 +142,7 @@ public final class StringChecker {
 					for (int j = start; j <= i; j++)
 						chars[j] = replaceChar;
 					replaced = true;
-					trie = Objects.requireNonNull(next.fail);
+					trie = next.requireFail();
 					i++;
 					continue;
 				}
@@ -146,7 +151,7 @@ public final class StringChecker {
 				if (next.end)
 					wordLen = next.deep;
 				else {
-					for (Trie t = Objects.requireNonNull(next.fail); ; t = Objects.requireNonNull(t.fail)) {
+					for (Trie t = next.requireFail(); ; t = t.requireFail()) {
 						if (t.end) {
 							wordLen = t.deep;
 							break;

@@ -8,7 +8,6 @@ import java.lang.annotation.Target;
 import java.lang.invoke.LambdaMetafactory;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Modifier;
-import java.util.Objects;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Reflect;
@@ -114,7 +113,9 @@ public final class Http {
 				var mt = MethodType.methodType(void.class, HttpExchange.class);
 				var callSite = LambdaMetafactory.metafactory(lookup, "onEndStream",
 						MethodType.methodType(HttpEndStreamHandle.class), mt, lookup.unreflect(method), mt);
-				handler = Objects.requireNonNull((HttpEndStreamHandle)callSite.getTarget().invokeExact());
+				handler = (HttpEndStreamHandle)callSite.getTarget().invokeExact();
+				if (handler == null)
+					throw new IllegalStateException("LambdaMetafactory returned null handler for " + method);
 			} catch (Throwable e) { // rethrow
 				throw Task.forceThrow(e);
 			}

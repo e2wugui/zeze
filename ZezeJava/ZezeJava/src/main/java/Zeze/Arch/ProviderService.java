@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -62,8 +60,10 @@ public class ProviderService extends HandshakeClient {
 	 * 使用 Connector 配置得到名字，只要保证配置一样。
 	 */
 	public static String getLinkName(AsyncSocket sender) {
-		//noinspection DataFlowIssue
-		return sender.getConnector().getName();
+		var connector = sender.getConnector();
+		if (connector == null)
+			throw new IllegalStateException("link socket has no connector");
+		return connector.getName();
 	}
 
 	public static String getLinkName(BServiceInfo serviceInfo) {
@@ -89,21 +89,23 @@ public class ProviderService extends HandshakeClient {
 
 	public boolean applyPut(BServiceInfo link) {
 		var linkName = getLinkName(link);
-		var isNew = new OutObject<>(false);
+		var isNew = new boolean[1];
 		links.computeIfAbsent(linkName, __ -> {
 			var outC = new OutObject<Connector>();
 			if (getConfig().tryGetOrAddConnector(link.getPassiveIp(), link.getPassivePort(), true, outC)) {
+				var connector = outC.value;
+				if (connector == null)
+					throw new IllegalStateException("tryGetOrAddConnector returned true with null connector");
 				try {
-					//noinspection DataFlowIssue
-					outC.value.start();
-					isNew.value = true;
+					connector.start();
+					isNew[0] = true;
 				} catch (Exception e) {
 					throw Task.forceThrow(e);
 				}
 			}
 			return outC.value;
 		});
-		return Objects.requireNonNull(isNew.value);
+		return isNew[0];
 	}
 
 	public boolean applyRemove(BServiceInfo link) {
@@ -210,7 +212,7 @@ public class ProviderService extends HandshakeClient {
 		var announce = new AnnounceProviderInfo();
 		announce.Argument.setServiceNamePrefix(requireProviderApp().serverServiceNamePrefix);
 		announce.Argument.setServiceIdentity(String.valueOf(requireZeze().getConfig().getServerId()));
-		announce.Argument.setProviderDirectIp(Objects.requireNonNull(requireProviderApp().directIp));
+		announce.Argument.setProviderDirectIp(requireProviderApp().directIp);
 		announce.Argument.setProviderDirectPort(requireProviderApp().directPort);
 		announce.Argument.setAppVersion(requireProviderApp().zeze.getConfig().getAppVersion());
 		announce.Argument.setDisableChoice(!requireProviderApp().isOnlineReady() || requireProviderApp().isUserDisableChoice());
@@ -268,8 +270,10 @@ public class ProviderService extends HandshakeClient {
 	public void dispatchProtocol(Protocol<?> p, ProtocolFactoryHandle<?> factoryHandle)
 			throws Exception {
 		if (p instanceof Dispatch d) {
-			//noinspection DataFlowIssue
-			TaskSpec.ofFunc(() -> ((ProtocolHandle<Protocol<?>>)factoryHandle.Handle).handle(p), p,
+			var handle = (ProtocolHandle<Protocol<?>>)factoryHandle.Handle;
+			if (handle == null)
+				throw new IllegalStateException("ProtocolFactoryHandle.Handle is null for Dispatch");
+			TaskSpec.ofFunc(() -> handle.handle(p), p,
 							(__, code) -> p.trySendResultCode(code))
 					.dispatchMode(factoryHandle.Mode)
 					.executeOneByOne(d.Argument.getAccount());

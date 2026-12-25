@@ -1,7 +1,5 @@
 package Zeze.Component;
 
-import java.util.Objects;
-
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.Future;
@@ -37,6 +35,13 @@ public class RedoQueue extends HandshakeClient {
 	private @Nullable RocksDatabase db;
 	private @Nullable Table tableLastDoneTaskId;
 	private @Nullable Table tableTaskQueue;
+
+	private Table requireTableTaskQueue() {
+		var table = tableTaskQueue;
+		if (table == null)
+			throw new IllegalStateException("RedoQueue is not started");
+		return table;
+	}
 	private long lastTaskId;
 	private long lastDoneTaskId;
 	private final byte[] lastDoneTaskIdKey = "LastDoneTaskId".getBytes(StandardCharsets.UTF_8);
@@ -128,8 +133,7 @@ public class RedoQueue extends HandshakeClient {
 			task.encode(value);
 
 			// 保存完整的rpc请求，重新发送的时候不用再次打包。
-			//noinspection DataFlowIssue
-			tableTaskQueue.put(key.Bytes, 0, key.WriteIndex, value.Bytes, 0, value.WriteIndex);
+			requireTableTaskQueue().put(key.Bytes, 0, key.WriteIndex, value.Bytes, 0, value.WriteIndex);
 			lastTaskId = newTaskId;
 			tryStartSendNextTask(task, null);
 		} catch (RocksDBException e) {
@@ -149,7 +153,7 @@ public class RedoQueue extends HandshakeClient {
 		first.WriteLong(0);
 		var end = ByteBuffer.Allocate(9);
 		end.WriteLong(doneTaskId + 1);
-		Objects.requireNonNull(tableTaskQueue).deleteRange(Arrays.copyOf(first.Bytes, first.WriteIndex),
+		requireTableTaskQueue().deleteRange(Arrays.copyOf(first.Bytes, first.WriteIndex),
 				Arrays.copyOf(end.Bytes, end.WriteIndex));
 	}
 
@@ -201,8 +205,10 @@ public class RedoQueue extends HandshakeClient {
 		var value = ByteBuffer.Allocate(9);
 		value.WriteLong(taskId);
 		// 完成水位先落盘，删除失败可重放本次应答；内存仅在两步均完成后发布。
-		//noinspection DataFlowIssue
-		tableLastDoneTaskId.put(lastDoneTaskIdKey, 0, lastDoneTaskIdKey.length, value.Bytes, 0, value.WriteIndex);
+		var doneTable = tableLastDoneTaskId;
+		if (doneTable == null)
+			throw new IllegalStateException("RedoQueue is not started");
+		doneTable.put(lastDoneTaskIdKey, 0, lastDoneTaskIdKey.length, value.Bytes, 0, value.WriteIndex);
 		deleteDoneTasks(taskId);
 		lastDoneTaskId = taskId;
 	}

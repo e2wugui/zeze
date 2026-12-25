@@ -216,6 +216,8 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 			throw new IllegalStateException("Rpc already sent (sessionId=" + sessionId
 					+ "); create a new instance to retry: " + this);
 		Service service = so.getService();
+		if (service == null)
+			throw new IllegalStateException("socket has no service");
 
 		this.responseHandle = responseHandle;
 		if (waitFuture != null)
@@ -227,7 +229,6 @@ public abstract class Rpc<TArgument extends Serializable, TResult extends Serial
 
 		// 发号在生命周期锁外执行；登记与连接置死互斥，确保销毁回调看到的请求字段已初始化。
 		while (true) {
-			//noinspection DataFlowIssue
 			long sid = service.nextSessionId();
 			var registered = so.runIfOpen(() -> {
 				sessionId = sid;

@@ -85,10 +85,10 @@ public class TestTaskShutdown {
 		assertPoolsAvailable();
 		Task.shutdown(200);
 		Assertions.assertNull(Task.getThreadPoolOrNull());
-		Assertions.assertThrows(NullPointerException.class, Task::getThreadPool);
-		Assertions.assertThrows(NullPointerException.class, Task::getScheduledThreadPool);
-		Assertions.assertThrows(NullPointerException.class, Task::getCriticalThreadPool);
-		Assertions.assertThrows(NullPointerException.class, Task::getDbIoPool);
+		Assertions.assertThrows(IllegalStateException.class, Task::getThreadPool);
+		Assertions.assertThrows(IllegalStateException.class, Task::getScheduledThreadPool);
+		Assertions.assertThrows(IllegalStateException.class, Task::getCriticalThreadPool);
+		Assertions.assertThrows(IllegalStateException.class, Task::getDbIoPool);
 		// 此后三池为 null（等价于"从未初始化"和"已停机"两种状态），重复停机必须幂等（原来此处 NPE）
 		Task.shutdown(200);
 		Task.shutdownNow(200);

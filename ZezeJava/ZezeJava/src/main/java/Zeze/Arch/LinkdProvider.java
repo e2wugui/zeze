@@ -1,7 +1,5 @@
 package Zeze.Arch;
 
-import java.util.Objects;
-
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Map;
@@ -57,6 +55,13 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	}
 	protected @Nullable ProviderDistributeVersion distributes;
 
+	final ProviderDistributeVersion requireDistributes() {
+		var d = distributes;
+		if (d == null)
+			throw new IllegalStateException("linkd distributes is not initialized");
+		return d;
+	}
+
 	// 用于客户端选择Provider，只支持一种Provider。如果要支持多种，需要客户端增加参数。
 	// 内部的ModuleRedirect ModuleRedirectAll Transmit都携带了ServiceNamePrefix参数，所以，
 	// 内部的Provider可以支持完全不同的solution，不过这个仅仅保留给未来扩展用，
@@ -81,10 +86,10 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	/**
 	 * @return 错误码. 0表示成功; [1,999]表示错误
 	 */
-	public int choiceProvider(@Nullable AsyncSocket link, int moduleId, Predicate<AsyncSocket> onSend) {
-		//noinspection DataFlowIssue
+	public int choiceProvider(AsyncSocket link, int moduleId, Predicate<AsyncSocket> onSend) {
 		var userSession = (LinkdUserSession)link.getUserState();
-		//noinspection DataFlowIssue
+		if (userSession == null)
+			throw new IllegalStateException("link socket has no LinkdUserSession");
 		var providerSessionId = userSession.tryGetProvider(moduleId);
 		if (providerSessionId != null) {
 			var socket = requireLinkdApp().linkdProviderService.GetSocket(providerSessionId);
@@ -140,12 +145,16 @@ public class LinkdProvider extends AbstractLinkdProvider {
 		var providerSocket = serverId2ProviderSocket.get(token.getServerId());
 		if (null == providerSocket)
 			return 3;
+		if (link == null)
+			throw new IllegalArgumentException("link socket is null");
 		var providerSession = (LinkdProviderSession)providerSocket.getUserState();
-		//noinspection DataFlowIssue
 		var linkSession = (LinkdUserSession)link.getUserState();
-		//noinspection DataFlowIssue
+		if (providerSession == null)
+			throw new IllegalStateException("provider socket has no LinkdProviderSession");
+		if (linkSession == null)
+			throw new IllegalStateException("link socket has no LinkdUserSession");
 		var staticBinds = providerSession.getStaticBinds();
-		Objects.requireNonNull(linkSession).bind(requireLinkdApp().linkdProviderService, link, staticBinds.keySet(), providerSocket);
+		linkSession.bind(requireLinkdApp().linkdProviderService, link, staticBinds.keySet(), providerSocket);
 		logger.info("static bind: account={}, moduleIds.size={}, provider={}",
 				linkSession.account, staticBinds.size(), providerSocket.getRemoteAddress());
 		return 0;
@@ -153,8 +162,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 
 	public boolean choiceHashWithoutBind(int moduleId, long clientVersion, int hash, OutLong provider) {
 		provider.value = 0L;
-		//noinspection DataFlowIssue
-		var distribute = distributes.selectDistribute(clientVersion >>> 48);
+		var distribute = requireDistributes().selectDistribute(clientVersion >>> 48);
 		if (distribute == null)
 			return false;
 		var serviceName = ProviderDistribute.makeServiceName(serverServiceNamePrefix, moduleId);
@@ -167,7 +175,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	}
 
 	public @Nullable ProviderModuleState getProviderModuleState(int moduleId) {
-		var providers = distributes.zeze.requireServiceManager().getSubscribeStates().get(makeServiceName(moduleId));
+		var providers = requireDistributes().zeze.requireServiceManager().getSubscribeStates().get(makeServiceName(moduleId));
 		return providers != null ? (ProviderModuleState)providers.getSubscribeInfo().getLocalState() : null;
 	}
 
@@ -177,14 +185,15 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	public int choiceProviderAndBind(int moduleId, long clientVersion, AsyncSocket link,
 									 OutLong provider) {
 		provider.value = 0L;
-		//noinspection DataFlowIssue
-		var distribute = distributes.selectDistribute(clientVersion >>> 48);
+		var distribute = requireDistributes().selectDistribute(clientVersion >>> 48);
 		if (distribute == null)
 			return 1;
 		var providers = distribute.zeze.requireServiceManager().getSubscribeStates().get(makeServiceName(moduleId));
 		if (providers == null)
 			return 2;
 		var linkSession = (LinkdUserSession)link.getUserState();
+		if (linkSession == null)
+			throw new IllegalStateException("link socket has no LinkdUserSession");
 
 		// 这里保存的 ProviderModuleState 是该moduleId的第一个bind请求去订阅时记录下来的，
 		// 这里仅使用里面的ChoiceType和ConfigType。这两个参数对于相同的moduleId都是一样的。
@@ -193,13 +202,12 @@ public class LinkdProvider extends AbstractLinkdProvider {
 		assert providerModuleState != null;
 		switch (providerModuleState.choiceType) {
 		case BModule.ChoiceTypeHashAccount:
-			//noinspection DataFlowIssue
-			if (!distribute.choiceHash(providers, Bean.hash32(Objects.requireNonNull(linkSession.getAccount())), provider))
+			var account = linkSession.getAccount();
+			if (account == null || !distribute.choiceHash(providers, Bean.hash32(account), provider))
 				return 11;
 			break; // bind static later
 
 		case BModule.ChoiceTypeHashRoleId:
-			//noinspection DataFlowIssue
 			var roleId = linkSession.getRoleId();
 			if (roleId == null || !distribute.choiceHash(providers, ByteBuffer.calc_hashnr(roleId), provider))
 				return 21;
@@ -234,10 +242,10 @@ public class LinkdProvider extends AbstractLinkdProvider {
 		// 这里不判断null，如果失败让这次选择失败，否则选中了，又没有Bind以后更不好处理。
 		var providerSocket = requireLinkdApp().linkdProviderService.GetSocket(provider.value);
 		ProviderSession ps;
-		//noinspection DataFlowIssue
 		if (providerSocket == null
 				|| providerSocket.isClosed()
-				|| (ps = (ProviderSession)providerSocket.getUserState()).isDisableChoice()
+				|| (ps = (ProviderSession)providerSocket.getUserState()) == null
+				|| ps.isDisableChoice()
 				|| !ProviderDistribute.checkAppVersion(ps.appVersion, clientVersion)) {
 			// 版本不匹配，继续尝试查找。
 			providerSocket = null; // clear first.
@@ -256,8 +264,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 					}
 
 					ps = (ProviderSession)providerSocket.getUserState();
-					//noinspection DataFlowIssue
-					if (!ps.isDisableChoice()
+					if (ps != null && !ps.isDisableChoice()
 							&& ProviderDistribute.checkAppVersion(ps.appVersion, clientVersion)) {
 						provider.value = sessionId;
 						break;
@@ -275,8 +282,11 @@ public class LinkdProvider extends AbstractLinkdProvider {
 		// 但是不会主动注册到linkUserSession，每次都需要重新查找。
 		// 动态模块需要主动bind/unbind。
 		if (!providerModuleState.dynamic) {
-			var staticBinds = ((LinkdProviderSession)providerSocket.getUserState()).getStaticBinds();
-			Objects.requireNonNull(linkSession).bind(requireLinkdApp().linkdProviderService, link, staticBinds.keySet(), providerSocket);
+			var providerSession = (LinkdProviderSession)providerSocket.getUserState();
+			if (providerSession == null)
+				throw new IllegalStateException("provider socket has no LinkdProviderSession");
+			var staticBinds = providerSession.getStaticBinds();
+			linkSession.bind(requireLinkdApp().linkdProviderService, link, staticBinds.keySet(), providerSocket);
 			logger.info("static bind: account={}, moduleIds.size={}, provider={}, configType={}, choiceType={}," +
 							" clientVersion={}",
 					linkSession.account, staticBinds.size(), providerSocket.getRemoteAddress(),
@@ -354,9 +364,10 @@ public class LinkdProvider extends AbstractLinkdProvider {
 					var linkSession = (LinkdUserSession)link.getUserState();
 					if (linkSession == null)
 						continue;
-					Objects.requireNonNull(linkSession).bind(requireLinkdApp().linkdProviderService, link, bind.getModules().keySet(), rpc.requireSender());
+					var sender = rpc.requireSender();
+					linkSession.bind(requireLinkdApp().linkdProviderService, link, bind.getModules().keySet(), sender);
 					logger.info("dynamic bind: account={}, moduleIds={}, provider={}", linkSession.account,
-							bind.getModules().keySet(), rpc.getSender().getRemoteAddress());
+							bind.getModules().keySet(), sender.getRemoteAddress());
 				}
 			}
 		}
@@ -372,8 +383,12 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	}
 
 	private void subscribeModules(AsyncSocket sender, Map<Integer, BModule.Data> modules, boolean dynamic) {
-		var session = Objects.requireNonNull((LinkdProviderSession)sender.getUserState());
-		var info = Objects.requireNonNull(session.getInfo(), "provider must announce before subscribing");
+		var session = (LinkdProviderSession)sender.getUserState();
+		if (session == null)
+			throw new IllegalStateException("provider socket has no LinkdProviderSession");
+		var info = session.getInfo();
+		if (info == null)
+			throw new IllegalStateException("provider must announce before subscribing");
 		var bindings = dynamic ? session.getDynamicSubscribes() : session.getStaticBinds();
 		for (var e : modules.entrySet()) {
 			var moduleId = e.getKey();
@@ -381,7 +396,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 			var state = new ProviderModuleState(session.getSessionId(), moduleId, module.getChoiceType(), module.isDynamic());
 			var serviceName = ProviderDistribute.makeServiceName(info.getServiceNamePrefix(), moduleId);
 			// 阻塞订阅留在锁外。不同连接的会话锁互相独立，发布须与同 serverId 的接管互斥。
-			var subscription = distributes.zeze.requireServiceManager().subscribeService(new BSubscribeInfo(serviceName, 0, state));
+			var subscription = requireDistributes().zeze.requireServiceManager().subscribeService(new BSubscribeInfo(serviceName, 0, state));
 			synchronized (session.moduleBindsMonitor) {
 				if (sender.isClosed() || session.getInfo() != info)
 					return;
@@ -405,14 +420,16 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	private void unBindModules(AsyncSocket provider, Iterable<Integer> modules,
 							   boolean isOnProviderClose) {
 		var providerSession = (LinkdProviderSession)provider.getUserState();
-		//noinspection DataFlowIssue
+		if (providerSession == null)
+			throw new IllegalStateException("provider socket has no LinkdProviderSession");
 		var providerInfo = providerSession.getInfo();
 		for (var moduleId : modules) {
 			if (!isOnProviderClose)
 				providerSession.getStaticBinds().remove(moduleId);
-			//noinspection DataFlowIssue
+			if (providerInfo == null)
+				continue;
 			var serviceName = ProviderDistribute.makeServiceName(providerInfo.getServiceNamePrefix(), moduleId);
-			var volatileProviders = distributes.zeze.requireServiceManager().getSubscribeStates().get(serviceName);
+			var volatileProviders = requireDistributes().zeze.requireServiceManager().getSubscribeStates().get(serviceName);
 			if (volatileProviders != null) {
 				// UnBind 不删除 provider-list（由 ServiceManager 通告更新），仅按 sessionId 条件移除本连接的 localState。
 				volatileProviders.getLocalStates().computeIfPresent(providerInfo.getServiceIdentity(), (k, v) ->
@@ -559,18 +576,22 @@ public class LinkdProvider extends AbstractLinkdProvider {
 			bb.ReadIndex += Protocol.HEADER_SIZE;
 			AsyncSocket.log("Broc", requireLinkdApp().linkdService.getSocketCount(), protocol.Argument.getProtocolType(), bb);
 		}
-		//noinspection DataFlowIssue
-		var providerVersion = protocol.Argument.isOnlySameVersion()
-			? ((ProviderSession)protocol.requireSender().getUserState()).appVersion
-				: 0L;
+		long providerVersion = 0L;
+		if (protocol.Argument.isOnlySameVersion()) {
+			var ps = (ProviderSession)protocol.requireSender().getUserState();
+			if (ps == null)
+				throw new IllegalStateException("provider socket has no ProviderSession");
+			providerVersion = ps.appVersion;
+		}
+		var finalProviderVersion = providerVersion;
 		requireLinkdApp().linkdService.foreach(socket -> {
 			// auth 通过就允许发送广播。
 			// 如果要实现 role.login 才允许，Provider 增加 SetLogin 协议给内部server调用。
 			// 这些广播一般是重要通告，只要登录客户端就允许收到，然后进入世界的时候才显示。这样处理就不用这个状态了。
 			var linkSession = (LinkdUserSession)socket.getUserState();
 			if (linkSession != null && linkSession.isAuthed() && !linkSession.getUserState().getContext().isEmpty() &&
-					(providerVersion == 0 ||
-							ProviderDistribute.checkAppVersion(providerVersion, linkSession.getClientAppVersion()))) {
+					(finalProviderVersion == 0 ||
+							ProviderDistribute.checkAppVersion(finalProviderVersion, linkSession.getClientAppVersion()))) {
 				if (socket.Send(pdata)) // 仅发送成功时计数。
 					countSendStream(pdata);
 				if (enableDump)
@@ -622,7 +643,9 @@ public class LinkdProvider extends AbstractLinkdProvider {
 					arg.getProviderDirectPort(), Str.toVersionStr(arg.getAppVersion()), arg.isDisableChoice());
 		}
 
-		var session = Objects.requireNonNull((LinkdProviderSession)sender.getUserState());
+		var session = (LinkdProviderSession)sender.getUserState();
+		if (session == null)
+			throw new IllegalStateException("provider socket has no LinkdProviderSession");
 		@Nullable AsyncSocket old;
 		int serverId;
 		synchronized (session.moduleBindsMonitor) {
@@ -656,7 +679,8 @@ public class LinkdProvider extends AbstractLinkdProvider {
 	@Override
 	protected long ProcessSetDisableChoiceRequest(Zeze.Builtin.Provider.SetDisableChoice r) throws Exception {
 		var session = (LinkdProviderSession)r.requireSender().getUserState();
-		//noinspection DataFlowIssue
+		if (session == null)
+			throw new IllegalStateException("provider socket has no LinkdProviderSession");
 		session.setDisableChoice(r.Argument.isDisableChoice());
 		r.SendResultCode(0);
 		return 0;
