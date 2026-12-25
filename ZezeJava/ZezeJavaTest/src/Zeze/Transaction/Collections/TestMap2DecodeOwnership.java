@@ -1,6 +1,7 @@
-package Zeze.Transaction;
+package Zeze.Transaction.Collections;
 
-import Zeze.Transaction.Collections.ChangeFixture;
+import Zeze.Transaction.Bean;
+import Zeze.Transaction.Change;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,9 +14,6 @@ import java.util.Arrays;
 import java.util.Set;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.Map2DeltaTestSupport;
-import Zeze.Transaction.Collections.PMap2;
-import Zeze.Transaction.Collections.PSortedMap2;
 import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
@@ -60,7 +58,7 @@ public class TestMap2DecodeOwnership {
 		var map = new PMap2<String, BValue>(String.class, BValue.class);
 		map.put("deleted", bean(3));
 		var replacement = bean(7);
-		var payload = Map2DeltaTestSupport.map(map, delta -> {
+		var payload = ChangeFixture.mapDelta(map, delta -> {
 			delta.remove("deleted");
 			delta.put("replacement", replacement);
 		});
@@ -82,7 +80,7 @@ public class TestMap2DecodeOwnership {
 		var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
 		map.put("deleted", bean(3));
 		var replacement = bean(7);
-		var payload = Map2DeltaTestSupport.sorted(map, delta -> {
+		var payload = ChangeFixture.sortedDelta(map, delta -> {
 			delta.remove("deleted");
 			delta.put("replacement", replacement);
 		});

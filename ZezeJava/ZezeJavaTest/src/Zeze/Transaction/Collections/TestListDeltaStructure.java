@@ -6,7 +6,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
 import Zeze.Transaction.BeanChange;
-import Zeze.Transaction.ChangeTestSupport;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Map2TestSupport;
 import demo.Module1.BValue;
@@ -217,7 +216,7 @@ public class TestListDeltaStructure {
 		var existingValue = new BValue();
 		source.addAll(java.util.List.of(first, second, existingValue));
 		var edit = new BeanChange(0, existingValue);
-		ChangeTestSupport.addField(edit, Map2TestSupport.intLog(1, 7));
+		Map2TestSupport.addField(edit, Map2TestSupport.intLog(1, 7));
 		log.addChild(source, edit);
 		log.finishCollect();
 

@@ -32,7 +32,7 @@ public class TestChangesRecord {
 
 	private static BeanChange rootChange(int value) {
 		var root = new BeanChange(0, null);
-		ChangeTestSupport.addField(root, Map2TestSupport.intLog(1, value));
+		root.addChild(EmptyBean.instance, Map2TestSupport.intLog(1, value));
 		return root;
 	}
 

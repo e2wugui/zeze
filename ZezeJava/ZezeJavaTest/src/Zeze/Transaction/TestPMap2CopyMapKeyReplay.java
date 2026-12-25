@@ -33,7 +33,7 @@ public class TestPMap2CopyMapKeyReplay {
 
 		var change = new BeanChange(0, value);
 		var field = Map2TestSupport.longLog(2, 7);
-		ChangeTestSupport.addField(change, field);
+		change.addChild(EmptyBean.instance, field);
 		@SuppressWarnings("unchecked")
 		var log = (Map2Change<String, BValue>)Map2TestSupport.collect(copy, change);
 		var encoded = ByteBuffer.Allocate();

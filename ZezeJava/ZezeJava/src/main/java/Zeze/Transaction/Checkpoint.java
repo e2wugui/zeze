@@ -323,6 +323,9 @@ public final class Checkpoint {
 	/**
 	 * 关库前有界等待在途 flush 归零，超时返回 false。
 	 * 中断不提前返回，退出时恢复标志。
+	 *
+	 * @apiNote 框架内部停机专用入口，业务代码禁止直接调用；调用后会不可逆关闭 flush 入口（{@code acceptingFlushes = false}），
+	 * 导致后续所有 flush 永久抛异常。
 	 */
 	public boolean waitNoActiveFlush(long timeoutMillis) {
 		var deadline = System.nanoTime() + timeoutMillis * 1_000_000L;
@@ -351,6 +354,9 @@ public final class Checkpoint {
 	/**
 	 * 致命退出前停止接收提交，等待已获准提交完成，再重试刷脏。
 	 * 调用方必须先启动独立 halt watchdog，为锁等待和保存重试提供截止时间。
+	 *
+	 * @apiNote 框架内部致命退出专用入口，业务代码禁止直接调用；调用后不可逆停止提交并进入无限重试刷脏循环，
+	 * 必须由外部独立 halt watchdog 兜底终止。
 	 */
 	public void saveBeforeFatalExit() {
 		stopAcceptingCommitsAndWait();

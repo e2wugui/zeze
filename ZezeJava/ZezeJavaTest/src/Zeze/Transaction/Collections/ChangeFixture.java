@@ -5,10 +5,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanChange;
+import Zeze.Transaction.ChangeCaptureMode;
+import Zeze.Transaction.Locks;
+import Zeze.Transaction.Map2TestSupport;
+import Zeze.Transaction.Transaction;
 import org.jspecify.annotations.Nullable;
 
 /** 编码边界测试需要构造不完整的增量，所有权测试需要检查实际借用的容器。 */
@@ -83,6 +88,46 @@ public final class ChangeFixture {
 		var result = new TreeMap<K, @Nullable V>(change.comparator());
 		change.forEachModified(result::put, key -> result.put(key, null));
 		return result;
+	}
+
+	static <K, V extends Bean> Map2Change<K, V> mapDelta(
+			PMap2<K, V> map, Consumer<MapTxnLog<K, V>> edit) {
+		Map2TestSupport.attach(map);
+		var transaction = Transaction.create(new Locks());
+		transaction.begin();
+		try {
+			var delta = new TrackedBeanMapTxnLog<K, V>(map, map.getMap());
+			transaction.putLog(delta);
+			edit.accept(delta);
+			delta.commit();
+			return (Map2Change<K, V>)map.createChange(delta);
+		} finally {
+			Transaction.destroy();
+		}
+	}
+
+	static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> sortedDelta(
+			PSortedMap2<K, V> map, Consumer<SortedMapTxnLog<K, V>> edit) {
+		Map2TestSupport.attach(map);
+		var transaction = Transaction.create(new Locks());
+		transaction.begin();
+		try {
+			var delta = new TrackedBeanSortedMapTxnLog<K, V>(map, map.getMap());
+			transaction.putLog(delta);
+			edit.accept(delta);
+			delta.commit();
+			return (SortedMap2Change<K, V>)map.createChange(delta);
+		} finally {
+			Transaction.destroy();
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	public static <K, V> CollectionTxnLog<PMap<K, V>> putMap1Delta(PMap1<K, V> map, K key, V value) {
+		var log = (TrackedMapTxnLog<K, V>)map.createLog(ChangeCaptureMode.DELTA);
+		log.put(key, value);
+		log.commit();
+		return log;
 	}
 
 	public static <V> Map<V, @Nullable Boolean> modifiedSnapshot(Set1Change<V> change) {

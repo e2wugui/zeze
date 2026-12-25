@@ -37,7 +37,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			("Zeze.AtomicOpenDatabase.Flag." + 5284111301429717881L).getBytes(StandardCharsets.UTF_8);
 
 	// 三个 Operates 存储过程 SQL 文本的 SHA-256 版本戳行 key，戳一致时跳过重建。
-	public static final byte[] keyOfOperatesProceduresStamp =
+	static final byte[] keyOfOperatesProceduresStamp =
 			("Zeze.OperatesMySql.Procedures.Stamp." + 7362541089214536742L).getBytes(StandardCharsets.UTF_8);
 
 	// 全表流式 walk 期间临时调大会话 net_write_timeout，防止慢回调期间服务端断连，结束后恢复默认。

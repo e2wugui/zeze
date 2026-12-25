@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.BeanChange;
-import Zeze.Transaction.ChangeTestSupport;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Map2TestSupport;
 import Zeze.Transaction.Savepoint;
@@ -49,7 +48,7 @@ public class TestList2ChangeEncodedIndex {
 		var c = new BValue();
 		var log = newLog(List.of(a, b, c));
 		var vlogB = new BeanChange(0, b);
-		ChangeTestSupport.addField(vlogB, Map2TestSupport.intLog(1, 17));
+		Map2TestSupport.addField(vlogB, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogB);
 		log.finishCollect();
 		assertReplay(log, 0, 17, 0);
@@ -65,9 +64,9 @@ public class TestList2ChangeEncodedIndex {
 		var source = log.getSource();
 		Assertions.assertNotNull(source);
 		var child = new BeanChange(0, value);
-		ChangeTestSupport.addField(child, Map2TestSupport.intLog(1, 7));
+		Map2TestSupport.addField(child, Map2TestSupport.intLog(1, 7));
 		Assertions.assertTrue(log.addChild(source, child));
-		ChangeTestSupport.addField(child, Map2TestSupport.longLog(2, 11));
+		Map2TestSupport.addField(child, Map2TestSupport.longLog(2, 11));
 		Assertions.assertFalse(log.addChild(source, child));
 		log.finishCollect();
 		var encoded = ByteBuffer.Allocate();
@@ -86,7 +85,7 @@ public class TestList2ChangeEncodedIndex {
 		var other = new BValue();
 		var log = newLog(List.of(a, other, a)); // 同一引用出现两次
 		var vlogA = new BeanChange(0, a);
-		ChangeTestSupport.addField(vlogA, Map2TestSupport.intLog(1, 17));
+		Map2TestSupport.addField(vlogA, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogA);
 		log.finishCollect();
 		assertReplay(log, 17, 0, 0);
@@ -117,8 +116,8 @@ public class TestList2ChangeEncodedIndex {
 		var log = newLog(List.of(a, a, b, new BValue()));
 		var first = new EqualChange(a);
 		var last = new EqualChange(b);
-		ChangeTestSupport.addField(first, Map2TestSupport.intLog(1, 3));
-		ChangeTestSupport.addField(last, Map2TestSupport.intLog(1, 5));
+		Map2TestSupport.addField(first, Map2TestSupport.intLog(1, 3));
+		Map2TestSupport.addField(last, Map2TestSupport.intLog(1, 5));
 		var source = java.util.Objects.requireNonNull(log.getSource());
 		Assertions.assertTrue(log.addChild(source, last));
 		Assertions.assertTrue(log.addChild(source, new EqualChange(new BValue())));
@@ -136,7 +135,7 @@ public class TestList2ChangeEncodedIndex {
 		var dead = new BValue(); // 不在最终列表
 		var log = newLog(List.of(a));
 		var vlogDead = new BeanChange(0, dead);
-		ChangeTestSupport.addField(vlogDead, Map2TestSupport.intLog(1, 17));
+		Map2TestSupport.addField(vlogDead, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogDead);
 		log.finishCollect();
 		assertReplay(log, 0);

@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class DatabaseSqlServer extends DatabaseJdbc {
 	// 与 DatabaseMySql.keyOfLock 相同的固定 flag id（各后端库独立存储，仅保持字节一致）。
-	public static final byte[] keyOfLock =
+	private static final byte[] keyOfLock =
 			("Zeze.AtomicOpenDatabase.Flag." + 5284111301429717881L).getBytes(StandardCharsets.UTF_8);
 
 	private static final String saveDataWithSameVersionCall = "{CALL _ZezeSaveDataWithSameVersion_(?, ?, ?, ?)}";

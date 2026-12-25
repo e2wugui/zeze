@@ -6,7 +6,7 @@ import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /** 有序 Map 事务结构增量：记账使用源 Map 的比较器，普通值按 equals、Bean 按对象身份判断变化。 */
-public class TrackedSortedMapTxnLog<K extends Comparable<K>, V> extends SortedMapTxnLog<K, V> {
+class TrackedSortedMapTxnLog<K extends Comparable<K>, V> extends SortedMapTxnLog<K, V> {
 	/** 结构增量：value 非 null 为替换项，null 为删除标记；沿用源 Map 比较器折叠等价键。 */
 	private @Nullable Map<K, @Nullable V> modified;
 

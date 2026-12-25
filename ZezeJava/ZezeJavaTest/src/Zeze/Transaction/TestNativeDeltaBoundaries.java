@@ -139,8 +139,8 @@ public class TestNativeDeltaBoundaries {
 		var edit = new LogOne<BeanBase>(owner, 1, one, null);
 		checkDelta(edit, in -> new CollOne<>(new BeanBase(), BeanBase::new).applyDelta(in));
 		var child = new BeanChange(0, bean);
-		ChangeTestSupport.attach(child, bean, Map2TestSupport.intLog(1, 12));
-		ChangeTestSupport.attach(edit, one, child);
+		child.addChild(bean, Map2TestSupport.intLog(1, 12));
+		((BeanChange)edit).addChild(one, child);
 		checkDelta(edit, in -> {
 			var target = new CollOne<>(new BeanBase(), BeanBase::new);
 			var original = target.getValue();
@@ -162,8 +162,8 @@ public class TestNativeDeltaBoundaries {
 		dynamic.setBean(new demo.Bean1(7));
 		var change = new LogDynamic(owner, 14, dynamic);
 		var editChild = new BeanChange(0, dynamic.getBean());
-		ChangeTestSupport.attach(editChild, dynamic.getBean(), Map2TestSupport.intLog(1, 12));
-		ChangeTestSupport.attach(change, dynamic, editChild);
+		editChild.addChild(dynamic.getBean(), Map2TestSupport.intLog(1, 12));
+		change.addChild(dynamic, editChild);
 		checkDelta(change, in -> {
 			var target = new BValue.DynamicBean_dynamic14();
 			var original = new demo.Bean1(7);

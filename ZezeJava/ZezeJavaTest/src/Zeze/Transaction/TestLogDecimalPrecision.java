@@ -51,7 +51,7 @@ public class TestLogDecimalPrecision {
 	private static BigDecimal roundTrip(BigDecimal origin) {
 		var source = new DecimalBean();
 		var root = new BeanChange(0, source);
-		ChangeTestSupport.addField(root, new LogDecimal(source, 1, DecimalBean.VH, origin));
+		root.addChild(EmptyBean.instance, new LogDecimal(source, 1, DecimalBean.VH, origin));
 		var encoded = ByteBuffer.Allocate();
 		root.encode(encoded);
 		var target = new DecimalBean();

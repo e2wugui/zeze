@@ -112,8 +112,8 @@ public class TestLogOneDeclaredTypeMeta {
 		@SuppressWarnings("unchecked")
 		var log = (LogOne<BeanBase>)collOne.createChange(null);
 		var childLog = new BeanChange(0, sub);
-		ChangeTestSupport.addField(childLog, Map2TestSupport.intLog(1, 99));
-		Assertions.assertTrue(ChangeTestSupport.attach(log, collOne, childLog));
+		childLog.addChild(EmptyBean.instance, Map2TestSupport.intLog(1, 99));
+		Assertions.assertTrue(((BeanChange)log).addChild(collOne, childLog));
 
 		var bb = ByteBuffer.Allocate();
 		log.encode(bb);

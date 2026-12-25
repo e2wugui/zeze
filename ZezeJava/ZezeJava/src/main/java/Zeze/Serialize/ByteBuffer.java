@@ -1454,7 +1454,7 @@ public class ByteBuffer implements IByteBuffer, Comparable<ByteBuffer> {
 	/**
 	 * 单 int 轻量 Infinispan 风格自适应预分配水位：
 	 * 低 31 位为容量（[MIN, MAX]），最高位为连续下降确认标志；
-	 * 限幅 4 倍增长、连续两次 < 1/4 降半，稳态区间零写入。
+	 * 限幅 4 倍增长、连续两次 小于 1/4 降半，稳态区间零写入。
 	 */
 	public static final class PreAllocSize {
 		public static final int MIN = 16;
@@ -1493,7 +1493,7 @@ public class ByteBuffer implements IByteBuffer, Comparable<ByteBuffer> {
 		}
 
 		/** 供单测/基准显式重置水位；业务编码路径请使用 {@link #record}。 */
-		public void reset(int initialSize) {
+		void reset(int initialSize) {
 			this.state = Math.clamp(initialSize, MIN, MAX);
 		}
 

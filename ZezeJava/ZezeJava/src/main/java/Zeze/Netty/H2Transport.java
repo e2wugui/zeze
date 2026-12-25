@@ -24,17 +24,13 @@ import io.netty.handler.stream.ChunkedWriteHandler;
  * HTTP/2 传输栈工厂：在管线层通过 {@link Http2FrameCodec}、{@link Http2MultiplexHandler} 与
  * {@link Http2StreamFrameToHttpObjectCodec} 将每个 stream 适配为独立子 channel，复用 HttpServer/HttpExchange。
  */
-public final class H2Transport {
+final class H2Transport {
 	private H2Transport() {
 	}
 
 	public static final long MaxConcurrentStreams = 128;
 	public static final int MaxFrameSize = 1 << 16; // 64KB
 	public static final long MaxHeaderListSize = 1 << 20; // 1MB
-
-	public static ChannelHandler createMultiplex(HttpServer server) {
-		return new Http2MultiplexHandler(createStreamInitializer(server));
-	}
 
 	public static Http2FrameCodec createFrameCodec() {
 		var settings = new Http2Settings()

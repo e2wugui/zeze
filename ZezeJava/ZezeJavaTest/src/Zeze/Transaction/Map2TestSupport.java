@@ -127,7 +127,11 @@ public final class Map2TestSupport {
 		}
 	}
 
-	static BeanChange collect(Bean map, BeanChange childChange) {
+	public static void addField(BeanChange parent, Change field) {
+		parent.addChild(EmptyBean.instance, field);
+	}
+
+	public static BeanChange collect(Bean map, BeanChange childChange) {
 		attach(map);
 		var payload = map.createChange(null);
 		payload.addChild(map, childChange);

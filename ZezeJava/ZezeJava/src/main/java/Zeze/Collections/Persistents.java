@@ -40,7 +40,7 @@ public final class Persistents {
 	static final boolean USE_MYKT = "myktt".equals(BACKEND);
 
 	/** 批量操作是否使用 builder（volatile 以便测试切换）。 */
-	public static volatile boolean BULK = "ktt".equals(BACKEND) || USE_MYKT;
+	static volatile boolean BULK = "ktt".equals(BACKEND) || USE_MYKT;
 
 	private Persistents() {
 	}

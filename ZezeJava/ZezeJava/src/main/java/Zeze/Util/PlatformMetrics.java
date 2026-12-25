@@ -7,11 +7,11 @@ import com.sun.management.OperatingSystemMXBean;
 
 /** JVM进程与系统平台指标：CPU、直接内存（java.nio.Bits反射）、物理内存/交换区。 */
 public final class PlatformMetrics {
-	public static final OperatingSystemMXBean osBean = (OperatingSystemMXBean)ManagementFactory.getOperatingSystemMXBean();
-	public static final Field fMaxDirectMemory; // long
-	public static final AtomicLong reservedDirectMemory;
-	public static final AtomicLong totalDirectCapacity;
-	public static final AtomicLong directCount;
+	static final OperatingSystemMXBean osBean = (OperatingSystemMXBean)ManagementFactory.getOperatingSystemMXBean();
+	private static final Field fMaxDirectMemory; // long
+	private static final AtomicLong reservedDirectMemory;
+	private static final AtomicLong totalDirectCapacity;
+	private static final AtomicLong directCount;
 
 	static {
 		try {

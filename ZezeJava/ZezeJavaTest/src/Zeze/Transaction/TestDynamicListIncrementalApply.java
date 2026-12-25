@@ -70,9 +70,9 @@ public class TestDynamicListIncrementalApply {
 		var inner = new LogDynamic(order, 7, order.getDirectQuantity());
 		inner.setValue(new Quantity(52));
 		var edit = new BeanChange(0, order);
-		ChangeTestSupport.attach(edit, order, inner);
+		edit.addChild(order, inner);
 		var outer = new LogDynamic(new HandwrittenHost(), 1, source);
-		ChangeTestSupport.attach(outer, source, edit);
+		outer.addChild(source, edit);
 		var input = ByteBuffer.Allocate();
 		outer.encode(input);
 		var target = new HandwrittenHost.OrderDynamic();

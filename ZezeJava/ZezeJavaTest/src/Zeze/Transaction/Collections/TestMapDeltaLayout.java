@@ -8,7 +8,6 @@ import java.util.Map;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanChange;
-import Zeze.Transaction.ChangeTestSupport;
 import Zeze.Transaction.Map2TestSupport;
 import demo.Module1.BValue;
 import harness.Fast;
@@ -92,7 +91,7 @@ public class TestMapDeltaLayout {
 		item.setInt_1(8);
 		source.put(3, item);
 		var edit = new BeanChange(0, item);
-		ChangeTestSupport.addField(edit, Map2TestSupport.intLog(1, 8));
+		Map2TestSupport.addField(edit, Map2TestSupport.intLog(1, 8));
 		assertTrue(log.addChild(source, edit));
 		checkEncoding(expected, log);
 	}

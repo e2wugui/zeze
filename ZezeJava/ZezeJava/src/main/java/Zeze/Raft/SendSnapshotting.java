@@ -16,7 +16,7 @@ import org.apache.logging.log4j.Logger;
  * 会话存续期间拦截该 connector 的心跳与日志复制；断线、换主、完成或异常均经 end 收口。
  * 在 LogSequence 构造期初始化，须延迟经 logSequence 访问运行期状态。
  */
-public final class SendSnapshotting {
+final class SendSnapshotting {
 	private static final Logger logger = LogManager.getLogger(SendSnapshotting.class);
 
 	private final LogSequence logSequence;

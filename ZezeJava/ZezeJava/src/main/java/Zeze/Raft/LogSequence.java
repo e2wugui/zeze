@@ -1332,7 +1332,7 @@ public class LogSequence {
 			raft.signalAll(); // 唤醒停机排空等待者
 	}
 
-	public SendSnapshotting getSendSnapshotting() {
+	SendSnapshotting getSendSnapshotting() {
 		return sendSnapshotting;
 	}
 

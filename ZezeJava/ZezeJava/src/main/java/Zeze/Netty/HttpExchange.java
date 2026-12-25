@@ -230,17 +230,21 @@ public class HttpExchange {
 	protected @Nullable String path;
 	protected volatile @SuppressWarnings("unused") int detached; // 0:not detached; 1:detached; 2:detached and closed
 	// end-stream 任务在途期间禁止 close 抢先释放 request/content，由任务 finally 或 onCancel 接管终态释放。
-	protected volatile boolean endStreamTaskPending;
+	volatile boolean endStreamTaskPending;
+
+	protected final boolean isEndStreamTaskPending() {
+		return endStreamTaskPending;
+	}
 	// 在途的流式 begin/content 和 WebSocket 帧任务计数（this 守护），归零前禁止终态释放。
 	private int streamTasks;
 	private boolean cancelledUploadCleanup; // 由 this 守护，最后一个流任务退出后接管上传资源。
 	protected boolean willCloseConnection; // true表示close时会关闭连接
 	protected boolean inStreamMode; // 是否在流/WebSocket模式过程中
-	protected volatile boolean streamAborted; // 流模式在收到LastHttpContent前被中止（超限/断连/超时/畸形帧）
+	private volatile boolean streamAborted; // 流模式在收到LastHttpContent前被中止（超限/断连/超时/畸形帧）
 	protected boolean isWebSocketTextContent;
-	protected long streamContentTotal; // 流模式累计收到的请求body字节数,server.maxUploadSize总量上限检查用
+	private long streamContentTotal; // 流模式累计收到的请求body字节数,server.maxUploadSize总量上限检查用
 	// WebSocket 分片消息累计字节数（按 channel.id 串行访问，首帧重置、续帧累加、终帧清零）。
-	protected long webSocketContentTotal;
+	private long webSocketContentTotal;
 	// 主动关闭和收到对端 Close 共用首次写入的回执。事务内发送只在提交时登记。
 	private volatile @Nullable ChannelFuture webSocketClose;
 
@@ -1292,7 +1296,7 @@ public class HttpExchange {
 		}
 	}
 
-	protected void fireAbortStreamHandle() {
+	private void fireAbortStreamHandle() {
 		var h = handler;
 		if (h == null)
 			return;
@@ -1399,7 +1403,7 @@ public class HttpExchange {
 	}
 
 	// WebSocket 的 onOpen/onClose 按 handler.Mode 与 onContent 同队列（channel.id）串行派发。
-	protected void fireWebSocketNotify(String name, Action0 notify) {
+	private void fireWebSocketNotify(String name, Action0 notify) {
 		var h = handler;
 		if (h == null)
 			throw new IllegalStateException("HttpHandler is not set");
@@ -1422,7 +1426,7 @@ public class HttpExchange {
 	}
 
 	// 检查 WebSocket 分片消息累计大小是否超过 MaxContentLength；超限回 1009 并关连接，返回 false。
-	protected boolean checkWebSocketContentSize(WebSocketFrame frame) {
+	boolean checkWebSocketContentSize(WebSocketFrame frame) {
 		var t = Transaction.getCurrent();
 		if (t != null && t.isRunning()) {
 			var allowed = t.resolveOnce(frame, 0, __ -> checkWebSocketContentSizeOnce(frame));

@@ -36,14 +36,14 @@ public class TestMapBeanChangeRoundTrip {
 		var bean = fixture.map.get(key);
 		bean.setLong2(value);
 		var log = fixture.container.createChange(null);
-		assertTrue(ChangeTestSupport.attach(log, fixture.container, beanLog(bean, value)));
+		assertTrue(log.addChild(fixture.container, beanLog(bean, value)));
 		return log;
 	}
 
 	private static BeanChange beanLog(BValue bean, long value) {
 		var beanLog = new BeanChange(0, bean);
 		var fieldLog = Map2TestSupport.longLog(2, value);
-		ChangeTestSupport.addField(beanLog, fieldLog);
+		beanLog.addChild(EmptyBean.instance, fieldLog);
 		return beanLog;
 	}
 
@@ -98,7 +98,7 @@ public class TestMapBeanChangeRoundTrip {
 	@SuppressWarnings("unchecked")
 	private static List2Change<BValue> listLog(PList2<BValue> list) {
 		var log = list.createChange(null);
-		ChangeTestSupport.attach(log, list, beanLog(list.get(0), 7));
+		log.addChild(list, beanLog(list.get(0), 7));
 		log.finishCollect();
 		return (List2Change<BValue>)log;
 	}

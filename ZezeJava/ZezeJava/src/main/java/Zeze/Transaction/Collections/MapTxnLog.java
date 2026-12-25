@@ -5,7 +5,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /** 持久化 Map 的事务状态，供追踪与非追踪事务共用。 */
-public class MapTxnLog<K, V> extends CollectionTxnLog<PMap<K, V>> {
+class MapTxnLog<K, V> extends CollectionTxnLog<PMap<K, V>> {
 	private org.pcollections.PMap<K, V> value;
 
 	protected MapTxnLog(PMap<K, V> source, org.pcollections.PMap<K, V> value) {

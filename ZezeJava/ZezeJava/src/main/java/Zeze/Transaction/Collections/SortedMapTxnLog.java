@@ -5,7 +5,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /** 持久化 SortedMap 的事务状态，供追踪与非追踪事务共用。 */
-public class SortedMapTxnLog<K extends Comparable<K>, V> extends CollectionTxnLog<PSortedMap<K, V>> {
+class SortedMapTxnLog<K extends Comparable<K>, V> extends CollectionTxnLog<PSortedMap<K, V>> {
 	private org.pcollections.PSortedMap<K, V> value;
 
 	protected SortedMapTxnLog(PSortedMap<K, V> source, org.pcollections.PSortedMap<K, V> value) {

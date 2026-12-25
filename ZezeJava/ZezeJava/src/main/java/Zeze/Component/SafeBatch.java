@@ -394,7 +394,7 @@ public class SafeBatch extends AbstractSafeBatch {
 		return timerId;
 	}
 
-	public class SortedMapWorker<MK, MV> extends Worker {
+	private class SortedMapWorker<MK, MV> extends Worker {
 		private final WalkSortedMapJobHandle<MK, MV> jobHandle;
 		private final BBatch.Data batch;
 		private @Nullable MK lastKey;
@@ -467,7 +467,7 @@ public class SafeBatch extends AbstractSafeBatch {
 		}
 	}
 
-	public class ListWorker<E> extends Worker {
+	private class ListWorker<E> extends Worker {
 		private final WalkListJobHandle<E> jobHandle;
 		private final BBatch.Data batch;
 		private int next;

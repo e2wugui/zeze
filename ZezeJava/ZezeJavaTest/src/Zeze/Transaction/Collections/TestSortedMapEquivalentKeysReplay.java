@@ -1,6 +1,10 @@
-package Zeze.Transaction;
+package Zeze.Transaction.Collections;
 
-import Zeze.Transaction.Collections.ChangeFixture;
+import Zeze.Transaction.BeanChange;
+import Zeze.Transaction.Change;
+import Zeze.Transaction.ChangeCaptureMode;
+import Zeze.Transaction.Map2TestSupport;
+import Zeze.Transaction.Savepoint;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -12,7 +16,6 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.*;
 import demo.Module1.BValue;
 import demo.ModuleGTable.Bean1;
 import harness.Fast;
@@ -22,13 +25,13 @@ import org.junit.jupiter.api.Test;
 public class TestSortedMapEquivalentKeysReplay {
 	private static PSortedMap2<String, BValue> newCaseInsensitiveBeanMap() {
 		var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
-		Map2DeltaTestSupport.initSortedMap(map, org.pcollections.TreePMap.empty(String.CASE_INSENSITIVE_ORDER));
+		new SortedMapTxnLog<>(map, org.pcollections.TreePMap.empty(String.CASE_INSENSITIVE_ORDER)).commit();
 		return map;
 	}
 
 	private static PSortedMap1<String, Integer> newCaseInsensitiveValueMap() {
 		var map = new PSortedMap1<String, Integer>(String.class, Integer.class);
-		Map2DeltaTestSupport.initSortedMap(map, org.pcollections.TreePMap.empty(String.CASE_INSENSITIVE_ORDER));
+		new SortedMapTxnLog<>(map, org.pcollections.TreePMap.empty(String.CASE_INSENSITIVE_ORDER)).commit();
 		return map;
 	}
 
@@ -113,7 +116,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		var bean = new Bean1();
 		bean.setIntVar(10);
 		leader.put(new BigDecimal("1.0"), bean);
-		var log = Map2DeltaTestSupport.sorted(leader,
+		var log = ChangeFixture.sortedDelta(leader,
 			delta -> assertEquals(bean, delta.remove(new BigDecimal("1.00"))));
 		assertTrue(ChangeFixture.modifiedSnapshot(log).containsKey(new BigDecimal("1.000")), "tombstone 键等价（比较器折叠）必须命中");
 
@@ -151,7 +154,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		requireNonNull(value).setLong2(7);
 		var change = new BeanChange(0, value);
 		var field = Map2TestSupport.longLog(2, 7);
-		ChangeTestSupport.addField(change, field);
+		Map2TestSupport.addField(change, field);
 		@SuppressWarnings("unchecked")
 		var log = (SortedMap2Change<K, BValue>)Map2TestSupport.collect(leader, change);
 		assertEquals(1, ChangeFixture.changedSnapshot(log).size());

@@ -1063,6 +1063,9 @@ public final class Application extends ReentrantLock {
 	/**
 	 * 在现有 GCM 权限预算内停止提交、排空并重试保存；watchdog 须先于锁与 I/O 启动。
 	 * 截止时间固定，不随心跳续期；不发送 NormalClose，由 Reduce 或 GCM 超时回收权限。
+	 *
+	 * @apiNote 框架内部致命退出专用入口，业务代码禁止直接调用；调用后不可逆置 {@code fatalStopping=true}
+	 * 并最终直接调用 {@link Runtime#halt(int)}（跳过 JVM shutdown hook）。
 	 */
 	public static void haltAfterCheckpoint(Application zeze, int exitCode) {
 		long remaining = HALT_DEADLINE_MS;

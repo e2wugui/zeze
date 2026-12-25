@@ -39,7 +39,7 @@ public class TestStaleBeanChangedFilter {
 	private static BeanChange newBeanChange(BValue bean, long long2) {
 		var beanChange = new BeanChange(0, bean);
 		var varLog = Map2TestSupport.longLog(2, long2);
-		ChangeTestSupport.addField(beanChange, varLog);
+		beanChange.addChild(EmptyBean.instance, varLog);
 		return beanChange;
 	}
 
@@ -132,7 +132,7 @@ public class TestStaleBeanChangedFilter {
 		var currentInner = new BValue(); // 本事务前 setBean 替换上的新内部bean
 		dyn.bean = currentInner;
 		var log = new LogDynamic(dyn, 14, dyn); // 本事务未 setBean：value==null，beanChange 分支
-		ChangeTestSupport.attach(log, dyn, newBeanChange(staleInner, 9)); // txn3：陈旧引用的修改被collect
+		log.addChild(dyn, newBeanChange(staleInner, 9)); // txn3：陈旧引用的修改被collect
 		assertNull(log.beanChange, "陈旧内部bean的字段日志必须在收集阶段过滤");
 
 		var followerInner = new BValue();
@@ -143,7 +143,7 @@ public class TestStaleBeanChangedFilter {
 
 		// 正控：当前内部bean自身的beanChange保留并正常应用。
 		var live = new LogDynamic(dyn, 14, dyn);
-		ChangeTestSupport.attach(live, dyn, newBeanChange(currentInner, 7));
+		live.addChild(dyn, newBeanChange(currentInner, 7));
 		assertNotNull(live.beanChange, "当前内部bean的beanChange不得误杀");
 		followerDyn.applyDelta(encodeThenWrap(live));
 		assertEquals(7, followerInner.getLong2());
@@ -160,7 +160,7 @@ public class TestStaleBeanChangedFilter {
 		// 仅修改陈旧引用：createChange(null) 产生增量节点，addChild 必须过滤非当前实例。
 		@SuppressWarnings("unchecked")
 		var log = (LogOne<BValue>)collOne.createChange(null);
-		assertTrue(ChangeTestSupport.attach(log, collOne, newBeanChange(staleInner, 9)));
+		assertTrue(((BeanChange)log).addChild(collOne, newBeanChange(staleInner, 9)));
 
 		var followerInner = new BValue();
 		var followerCollOne = new CollOne<>(followerInner, BValue::new);
@@ -169,7 +169,7 @@ public class TestStaleBeanChangedFilter {
 		assertEquals(0, followerInner.getLong2(), "follower当前内部bean不得被陈旧字段日志污染");
 
 		// 正控（且同节点先遇陈旧引用后遇当前引用）：陈旧引用不得占坑，当前内部bean的beanChange必须保留并原位应用。
-		assertTrue(ChangeTestSupport.attach(log, collOne, newBeanChange(currentInner, 7)));
+		assertTrue(((BeanChange)log).addChild(collOne, newBeanChange(currentInner, 7)));
 		followerCollOne.applyDelta(encodeThenWrap(log));
 		assertSame(followerInner, followerCollOne.getValue(), "原位增量应保持follower当前bean身份");
 		assertEquals(7, followerInner.getLong2());

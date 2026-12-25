@@ -10,7 +10,7 @@ import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /** 每Service的网络收发统计周期日志（select/recv/send速率与发送缓冲积压）。 */
-public final class ServiceStatisticLog implements Action0 {
+final class ServiceStatisticLog implements Action0 {
 	private static final Logger logger = LogManager.getLogger("StatLog");
 	private final Service service;
 	private @Nullable ScheduledFuture<?> statisticLogFuture;

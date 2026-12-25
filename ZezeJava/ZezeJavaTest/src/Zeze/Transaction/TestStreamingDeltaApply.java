@@ -115,7 +115,7 @@ public class TestStreamingDeltaApply {
 		deltaPayload.WriteTag(0, 2, IByteBuffer.DYNAMIC);
 		deltaPayload.WriteLong(BValue.DynamicTypeId_Dynamic14_demo_Bean1);
 		var editLog = new BeanChange(0, sourceBean);
-		ChangeTestSupport.addField(editLog, new LogInt(sourceBean, 1, null, 888));
+		editLog.addChild(EmptyBean.instance, new LogInt(sourceBean, 1, null, 888));
 		editLog.encode(deltaPayload);
 		deltaPayload.WriteByte(0);
 		byte[] bytes = deltaPayload.Copy();
@@ -196,10 +196,10 @@ public class TestStreamingDeltaApply {
 	public void beanInheritanceForwardsApplyDeltaFieldToSuperclass() {
 		var child = new ChildBean();
 		var beanChange = new BeanChange(0, child);
-		ChangeTestSupport.addField(beanChange, new LogInt(child, 1, null, 11));
-		ChangeTestSupport.addField(beanChange, new LogString(child, 3, null, "child"));
-		ChangeTestSupport.addField(beanChange, new LogLong(child, 2, null, 22L)); // 乱序插入验证编码排序
-		ChangeTestSupport.addField(beanChange, new LogInt(child, 9, null, 99)); // 未知字段
+		beanChange.addChild(EmptyBean.instance, new LogInt(child, 1, null, 11));
+		beanChange.addChild(EmptyBean.instance, new LogString(child, 3, null, "child"));
+		beanChange.addChild(EmptyBean.instance, new LogLong(child, 2, null, 22L)); // 乱序插入验证编码排序
+		beanChange.addChild(EmptyBean.instance, new LogInt(child, 9, null, 99)); // 未知字段
 
 		var out = ByteBuffer.Allocate(128);
 		beanChange.encode(out);
@@ -232,7 +232,7 @@ public class TestStreamingDeltaApply {
 
 		// Edit (in-place mutation)
 		var editLog = new BeanChange(0, applied);
-		ChangeTestSupport.addField(editLog, new LogInt(applied, 1, null, 20));
+		editLog.addChild(EmptyBean.instance, new LogInt(applied, 1, null, 20));
 		var editBytes = ByteBuffer.Allocate(128);
 		editBytes.WriteByte(Changes.Record.Edit);
 		editLog.encode(editBytes);

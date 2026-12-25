@@ -52,7 +52,7 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable, 
 	// SM 定时发送 KeepAlive 并等待结果，应用可在此执行健康检测（如测试事务）。
 	protected @Nullable Runnable onKeepAlive;
 	// SM Suspect 提示回调，参数为疑似失效节点的 serverId。
-	protected volatile @Nullable Action1<Integer> onSuspect;
+	private volatile @Nullable Action1<Integer> onSuspect;
 	private volatile @Nullable TaskCompletionSource<TidCache> lastTidCacheFuture;
 	// 按 globalName 缓存最近一次 tid128 分配 future，避免多名字号段混用。
 	private final ConcurrentHashMap<String, Id128UdpClient.FutureNode> tid128CacheFutures = new ConcurrentHashMap<>();
@@ -100,10 +100,6 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable, 
 
 	public void setOnKeepAlive(@Nullable Runnable value) {
 		onKeepAlive = value;
-	}
-
-	public @Nullable Action1<Integer> getOnSuspect() {
-		return onSuspect;
 	}
 
 	public void setOnSuspect(@Nullable Action1<Integer> value) {

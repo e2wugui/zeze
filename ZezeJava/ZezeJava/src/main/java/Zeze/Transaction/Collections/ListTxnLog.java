@@ -6,7 +6,7 @@ import java.util.Collection;
 import Zeze.Collections.Persistents;
 
 /** 持久化 List 的事务状态，不承担编解码职责。 */
-public class ListTxnLog<V> extends CollectionTxnLog<PList<V>> {
+class ListTxnLog<V> extends CollectionTxnLog<PList<V>> {
 	private org.pcollections.PVector<V> value;
 
 	protected ListTxnLog(PList<V> source, org.pcollections.PVector<V> value) {

@@ -103,10 +103,10 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	protected final ConcurrentHashSet<Channel> channels = new ConcurrentHashSet<>();
 	protected final ConcurrentHashMap<ChannelId, HttpExchange> exchanges = new ConcurrentHashMap<>();
 	protected volatile TaskOneByOneByKey task11Executor = new TaskOneByOneByKey(); // close 时关闭，重启时按需重建
-	protected boolean task11ExecutorDown; // 仅在 thisLock 内读写
-	protected volatile boolean shutdown; // 停机标志：置位后新请求直接返回 503 并关闭连接
+	private boolean task11ExecutorDown; // 仅在 thisLock 内读写
+	private volatile boolean shutdown; // 停机标志：置位后新请求直接返回 503 并关闭连接
 	protected int writePendingLimit = 64 * 1024; // 写缓冲高水位(字节)，越过触发背压日志，持续拥塞由写空闲超时关闭
-	protected int maxUploadSize = 256 * 1024 * 1024; // 流模式上传的请求 body 总量限制(字节)，超过返回 413 并断开连接
+	private int maxUploadSize = 256 * 1024 * 1024; // 流模式上传的请求 body 总量限制(字节)，超过返回 413 并断开连接
 	protected int checkIdleInterval = 5; // 检查超时的间隔(秒),只有以下两个超时时间都满足才会触发超时关闭,start之后修改无效
 	protected int readIdleTimeout = 30; // 服务端无接收的超时时间(秒)
 	protected int writeIdleTimeout = 60; // 服务端无发送的超时时间(秒)
@@ -418,7 +418,7 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 		}
 	}
 
-	protected void checkTimeout0(Channel channel) {
+	void checkTimeout0(Channel channel) {
 		var idleTimeAttr = channel.attr(idleTimeKey);
 		var idleTimeObj = idleTimeAttr.get();
 		int idleTime = idleTimeObj != null ? idleTimeObj : 0;
@@ -697,7 +697,7 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 			prev.close(HttpExchange.CLOSE_ON_FLUSH, cf);
 	}
 
-	protected void onDecodeFailure(ChannelHandlerContext ctx, HttpObject obj) {
+	private void onDecodeFailure(ChannelHandlerContext ctx, HttpObject obj) {
 		Netty.logger.error("http decode failure from {}: {}", ctx.channel().remoteAddress(), obj.decoderResult().cause());
 		rejectAndClose(ctx, HttpResponseStatus.BAD_REQUEST);
 	}

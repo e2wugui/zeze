@@ -5,7 +5,7 @@ import java.util.Collection;
 import Zeze.Collections.Persistents;
 
 /** 持久化 Set 的事务状态，不承担编解码职责。 */
-public class SetTxnLog<V> extends CollectionTxnLog<PSet<V>> {
+class SetTxnLog<V> extends CollectionTxnLog<PSet<V>> {
 	private org.pcollections.PSet<V> value;
 
 	protected SetTxnLog(PSet<V> source, org.pcollections.PSet<V> value) {

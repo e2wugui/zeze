@@ -94,7 +94,7 @@ public class TestHttpTransactionBoundary {
 		}
 
 		boolean pending() {
-			return endStreamTaskPending;
+			return isEndStreamTaskPending();
 		}
 
 		ArrayList<String> cookieHeaders() {

@@ -1,4 +1,8 @@
-package Zeze.Transaction;
+package Zeze.Transaction.Collections;
+
+import Zeze.Transaction.BeanChange;
+import Zeze.Transaction.Change;
+import Zeze.Transaction.Map2TestSupport;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,10 +22,6 @@ import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Collections.ChangeFixture;
-import Zeze.Transaction.Collections.Map2DeltaTestSupport;
-import Zeze.Transaction.Collections.PMap2;
-import Zeze.Transaction.Collections.PSortedMap2;
 import demo.Module1.BValue;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
@@ -37,7 +37,7 @@ public class TestMap2UpsertProjection {
 	private static BeanChange fieldChange(BValue bean) {
 		var log = new BeanChange(0, bean);
 		var field = Map2TestSupport.longLog(2, bean.getLong2());
-		ChangeTestSupport.addField(log, field);
+		Map2TestSupport.addField(log, field);
 		return log;
 	}
 
@@ -57,14 +57,14 @@ public class TestMap2UpsertProjection {
 		source.put(1, changed);
 		source.put(2, oldReplacement);
 		source.put(3, removed);
-		var payload = Map2DeltaTestSupport.map(source, delta -> {
+		var payload = ChangeFixture.mapDelta(source, delta -> {
 			delta.put(2, replacement);
 			delta.remove(3);
 		});
-		ChangeTestSupport.attach(payload, source, fieldChange(changed));
-		ChangeTestSupport.attach(payload, source, fieldChange(changed));
-		ChangeTestSupport.attach(payload, source, fieldChange(oldReplacement));
-		ChangeTestSupport.attach(payload, source, fieldChange(removed));
+		payload.addChild(source, fieldChange(changed));
+		payload.addChild(source, fieldChange(changed));
+		payload.addChild(source, fieldChange(oldReplacement));
+		payload.addChild(source, fieldChange(removed));
 		var before = encode(payload);
 		var values = new HashMap<Integer, BValue>();
 		var removedKeys = new ArrayList<Integer>();
@@ -94,8 +94,8 @@ public class TestMap2UpsertProjection {
 		var changedValue = bean(7);
 		source.put(1, changedValue);
 		var replacement = bean(10);
-		var payload = Map2DeltaTestSupport.sorted(source, delta -> delta.put(10, replacement));
-		ChangeTestSupport.attach(payload, source, fieldChange(changedValue));
+		var payload = ChangeFixture.sortedDelta(source, delta -> delta.put(10, replacement));
+		payload.addChild(source, fieldChange(changedValue));
 		var before = encode(payload);
 		var values = new HashMap<Integer, BValue>();
 		payload.forEachModified((key, value) -> assertNull(values.put(key, value), "each key must be delivered once"), values::remove);
@@ -111,21 +111,20 @@ public class TestMap2UpsertProjection {
 	@Test
 	public void sortedProjectionKeepsCompleteValuesAndContainerComparator() {
 		var source = new PSortedMap2<Integer, BValue>(Integer.class, BValue.class);
-		Map2DeltaTestSupport.initSortedMap(source,
-				org.pcollections.TreePMap.empty(Comparator.reverseOrder()));
+		new SortedMapTxnLog<>(source, org.pcollections.TreePMap.empty(Comparator.reverseOrder())).commit();
 		var second = bean(2);
 		var fourth = bean(4);
 		source.put(2, second);
 		source.put(4, fourth);
 		source.put(6, bean(6));
-		var payload = Map2DeltaTestSupport.sorted(source, delta -> {
+		var payload = ChangeFixture.sortedDelta(source, delta -> {
 			delta.put(1, bean(1));
 			delta.put(3, bean(3));
 			delta.put(5, bean(5));
 			delta.remove(6);
 		});
-		ChangeTestSupport.attach(payload, source, fieldChange(second));
-		ChangeTestSupport.attach(payload, source, fieldChange(fourth));
+		payload.addChild(source, fieldChange(second));
+		payload.addChild(source, fieldChange(fourth));
 		var before = encode(payload);
 		var values = new HashMap<Integer, Long>();
 		payload.forEachModified((key, value) -> assertNull(values.put(key, value.getLong2())), values::remove);
@@ -155,8 +154,7 @@ public class TestMap2UpsertProjection {
 	@Test
 	public void sortedProjectionKeepsComparatorKeyEquivalenceWhenFilteringUpdates() {
 		var source = new PSortedMap2<String, BValue>(String.class, BValue.class);
-		Map2DeltaTestSupport.initSortedMap(source,
-				org.pcollections.TreePMap.empty(String.CASE_INSENSITIVE_ORDER));
+		new SortedMapTxnLog<>(source, org.pcollections.TreePMap.empty(String.CASE_INSENSITIVE_ORDER)).commit();
 		var oldReplacement = bean(1);
 		var changed = bean(2);
 		var removed = bean(3);
@@ -164,14 +162,14 @@ public class TestMap2UpsertProjection {
 		source.put("Alpha", oldReplacement);
 		source.put("Bravo", changed);
 		source.put("Charlie", removed);
-		var payload = Map2DeltaTestSupport.sorted(source, delta -> {
+		var payload = ChangeFixture.sortedDelta(source, delta -> {
 			delta.put("aLPHa", replacement);
 			delta.remove("cHARLie");
 		});
-		ChangeTestSupport.attach(payload, source, fieldChange(changed));
-		ChangeTestSupport.attach(payload, source, fieldChange(changed));
-		ChangeTestSupport.attach(payload, source, fieldChange(oldReplacement));
-		ChangeTestSupport.attach(payload, source, fieldChange(removed));
+		payload.addChild(source, fieldChange(changed));
+		payload.addChild(source, fieldChange(changed));
+		payload.addChild(source, fieldChange(oldReplacement));
+		payload.addChild(source, fieldChange(removed));
 		var before = encode(payload);
 		var values = new TreeMap<String, BValue>(String.CASE_INSENSITIVE_ORDER);
 		payload.forEachModified((key, value) -> assertNull(values.put(key, value), "equivalent keys must be delivered once"), values::remove);
@@ -187,10 +185,10 @@ public class TestMap2UpsertProjection {
 	@Test
 	public void collectionRequiresSourceBeanAndKey() {
 		var source = new PMap2<Integer, BValue>(Integer.class, BValue.class);
-		var payload = Map2DeltaTestSupport.map(source, delta -> {});
+		var payload = ChangeFixture.mapDelta(source, delta -> {});
 
-		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, new BeanChange(0, null)));
-		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, fieldChange(bean(7))));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, fieldChange(bean(7))));
 		assertTrue(ChangeFixture.changedSnapshot(payload).isEmpty());
 	}
 
@@ -199,11 +197,11 @@ public class TestMap2UpsertProjection {
 		var source = new PMap2<Integer, BValue>(Integer.class, BValue.class);
 		var changedValue = bean(7);
 		source.put(2, changedValue);
-		var payload = Map2DeltaTestSupport.map(source, delta -> delta.put(1, bean(10)));
-		ChangeTestSupport.attach(payload, source, fieldChange(changedValue));
+		var payload = ChangeFixture.mapDelta(source, delta -> delta.put(1, bean(10)));
+		payload.addChild(source, fieldChange(changedValue));
 		var before = encode(payload);
-		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, new BeanChange(0, null)));
-		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, fieldChange(bean(9))));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, fieldChange(bean(9))));
 		assertArrayEquals(before, encode(payload));
 		var values = new HashMap<Integer, Long>();
 		payload.forEachModified((key, value) -> values.put(key, value.getLong2()), key -> fail());
@@ -219,11 +217,11 @@ public class TestMap2UpsertProjection {
 		var source = new PSortedMap2<Integer, BValue>(Integer.class, BValue.class);
 		var changedValue = bean(7);
 		source.put(2, changedValue);
-		var payload = Map2DeltaTestSupport.sorted(source, delta -> delta.put(1, bean(10)));
-		ChangeTestSupport.attach(payload, source, fieldChange(changedValue));
+		var payload = ChangeFixture.sortedDelta(source, delta -> delta.put(1, bean(10)));
+		payload.addChild(source, fieldChange(changedValue));
 		var before = encode(payload);
-		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, new BeanChange(0, null)));
-		assertThrows(IllegalStateException.class, () -> ChangeTestSupport.attach(payload, source, fieldChange(bean(9))));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, fieldChange(bean(9))));
 		assertArrayEquals(before, encode(payload));
 		var values = new HashMap<Integer, Long>();
 		payload.forEachModified((key, value) -> values.put(key, value.getLong2()), key -> fail());
@@ -241,7 +239,7 @@ public class TestMap2UpsertProjection {
 		source.put(1, item);
 		var payload = ChangeFixture.wireChange(source);
 		var edit = fieldChange(item);
-		assertTrue(ChangeTestSupport.attach(payload, source, edit));
+		assertTrue(payload.addChild(source, edit));
 		source.put(1, bean(9));
 		var seen = new ArrayList<Integer>();
 		payload.forEachChanged((key, value, child) -> {
@@ -259,7 +257,7 @@ public class TestMap2UpsertProjection {
 		source.put(1, item);
 		var payload = ChangeFixture.wireChange(source);
 		var edit = fieldChange(item);
-		assertTrue(ChangeTestSupport.attach(payload, source, edit));
+		assertTrue(payload.addChild(source, edit));
 		source.remove(1);
 		var seen = new ArrayList<Integer>();
 		payload.forEachChanged((key, value, child) -> {

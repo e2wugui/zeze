@@ -14,9 +14,9 @@ import org.pcollections.PVector;
 public abstract class LogList<V> extends LogBean {
 	private PVector<V> value = Persistents.vector();
 	private boolean liveValue; // true 表示 value 已绑定活容器视图（区别于未 setValue 或刚 decode）。
-	protected final ArrayList<OpLog<V>> opLogs = new ArrayList<>();
+	final ArrayList<OpLog<V>> opLogs = new ArrayList<>();
 
-	protected static final class OpLog<V> {
+	static final class OpLog<V> {
 		static final int OP_MODIFY = 0;
 		static final int OP_ADD = 1;
 		static final int OP_REMOVE = 2;
@@ -71,11 +71,11 @@ public abstract class LogList<V> extends LogBean {
 		liveValue = src.liveValue;
 	}
 
-	protected final ArrayList<OpLog<V>> getOpLogs() {
+	final ArrayList<OpLog<V>> getOpLogs() {
 		return opLogs;
 	}
 
-	protected final void mergeOpLogs(LogList<V> from) {
+	final void mergeOpLogs(LogList<V> from) {
 		if (!from.opLogs.isEmpty()) {
 			if (from.opLogs.getFirst().op == OpLog.OP_CLEAR)
 				opLogs.clear();
