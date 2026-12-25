@@ -120,9 +120,18 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		return requireStorage();
 	}
 
+	private static final ZezeCounter.LongObserver StorageGetObserver =
+		ZezeCounter.instance.getRunTimeObserver("Table.storageGet");
+
 	final @Nullable V findInStorage(K key) {
 		ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.STORAGE_GET).increment();
-		return requireStorage().find(key);
+		var timeBegin = ZezeCounter.ENABLE ? System.nanoTime() : 0;
+		try {
+			return requireStorage().find(key);
+		} finally {
+			if (timeBegin != 0)
+				StorageGetObserver.observe(System.nanoTime() - timeBegin);
+		}
 	}
 
 	public @Nullable Supplier<ArrayList<TableX<K, V>>> getSimulateTables; // only for temp debug

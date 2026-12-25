@@ -69,6 +69,9 @@ public final class Checkpoint {
 		}
 
 		void encode() {
+			long dirtyCount = 0;
+			long flushBytes = 0;
+			boolean observe = ZezeCounter.ENABLE;
 			for (int index = 0, size = records.size(); index < size; index++) {
 				var record = records.get(index);
 				if (record.getDirty()) {
@@ -79,17 +82,32 @@ public final class Checkpoint {
 					if (relational) {
 						if (value != null)
 							table.checkObjectKeyLength(key);
-						sqlKeys[index] = table.encodeSqlKey(key);
-						sqlValues[index] = TableX.encodeSqlValue(value);
+						var sqlKey = table.encodeSqlKey(key);
+						var sqlVal = TableX.encodeSqlValue(value);
+						sqlKeys[index] = sqlKey;
+						sqlValues[index] = sqlVal;
+						if (observe) {
+							++dirtyCount;
+							flushBytes += sqlKey.getSql().length() + (sqlVal != null ? sqlVal.getSql().length() : 0);
+						}
 					} else {
 						var binaryKey = table.encodeKey(key);
 						// 写入时校验二进制键长度。删除时允许清理存量超长键。
 						if (value != null)
 							Database.checkKvKeyLength(table.getName(), binaryKey);
+						var encodedVal = TableX.encodeValue(value);
 						keys[index] = binaryKey;
-						values[index] = TableX.encodeValue(value);
+						values[index] = encodedVal;
+						if (observe) {
+							++dirtyCount;
+							flushBytes += binaryKey.size() + (encodedVal != null ? encodedVal.size() : 0);
+						}
 					}
 				}
+			}
+			if (observe && dirtyCount > 0) {
+				FlushRecordsCounter.inc(dirtyCount);
+				FlushBytesCounter.inc(flushBytes);
 			}
 		}
 
@@ -400,6 +418,12 @@ public final class Checkpoint {
 	// 复用统计句柄，代际重绑由观察者内部处理。
 	private static final ZezeCounter.LongObserver RunOnceObserver =
 		ZezeCounter.instance.getRunTimeObserver("Checkpoint.runOnce");
+	private static final ZezeCounter.LongObserver PeriodicObserver =
+		ZezeCounter.instance.getRunTimeObserver("Checkpoint.periodic");
+	private static final ZezeCounter.LongCounter FlushRecordsCounter =
+		ZezeCounter.instance.allocCounter("Checkpoint.flushRecords");
+	private static final ZezeCounter.LongCounter FlushBytesCounter =
+		ZezeCounter.instance.allocCounter("Checkpoint.flushBytes");
 
 	private void run() {
 		while (isRunning) {
@@ -419,7 +443,10 @@ public final class Checkpoint {
 				//noinspection SwitchStatementWithTooFewBranches
 				switch (mode) {
 				case Table:
+					var timeBegin = ZezeCounter.ENABLE ? System.nanoTime() : 0;
 					RelativeRecordSet.flushWhenCheckpoint(this);
+					if (timeBegin != 0)
+						PeriodicObserver.observe(System.nanoTime() - timeBegin);
 					break;
 
 				default:
