@@ -22,7 +22,7 @@ public class TimeThrottleQueue implements TimeThrottle {
 	private long bandwidth;
 	private final ReentrantLock mutex = new ReentrantLock();
 
-	public record Packet(long timestamp, int size) {
+	private record Packet(long timestamp, int size) {
 	}
 
 	/**

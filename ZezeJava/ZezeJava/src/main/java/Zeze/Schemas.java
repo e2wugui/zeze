@@ -938,8 +938,12 @@ public class Schemas implements Serializable {
 		public final String tableName;
 		public final ArrayList<Column> current;
 		public final String currentKeyColumns;
-		public @Nullable String previousKeyColumns; // 旧key列序（主键未变时不重建，避免InnoDB整表拷贝）
+		private @Nullable String previousKeyColumns; // 旧key列序（主键未变时不重建，避免InnoDB整表拷贝）
 		public final ArrayList<Column> previous = new ArrayList<>();
+
+		public @Nullable String getPreviousKeyColumns() {
+			return previousKeyColumns;
+		}
 
 		// diff 结果
 		public final ArrayList<Column> change = new ArrayList<>();

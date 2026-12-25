@@ -43,7 +43,7 @@ public class LinkedMap<V extends Bean> {
 		public final Zeze.Application zeze;
 		public static final String eClearJobHandleName = "Zeze.Collections.LinkedMap.Clear";
 		// delayClearJob 每事务批量清理的节点数。
-		public static final int clearJobBatchNodes = 16;
+		private static final int clearJobBatchNodes = 16;
 		private static final int concurrentBuckets = 128;
 		// 公共名字禁止'@'，内部桶名以非空业务名字开头，所以该元数据名字不能与业务根/桶冲突。
 		private static final String concurrentLayoutPrefix = "@CHashMap.Layout/";

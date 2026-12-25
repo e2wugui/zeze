@@ -42,7 +42,7 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 	}
 
 	/** 安全释放已从 attr 取走的上传缓冲（null 容忍，异常记日志；同一实例不可重复调用）。 */
-	static void releaseFileUpload(@Nullable MixedFileUpload fileUpload) {
+	private static void releaseFileUpload(@Nullable MixedFileUpload fileUpload) {
 		if (fileUpload == null)
 			return;
 		try {

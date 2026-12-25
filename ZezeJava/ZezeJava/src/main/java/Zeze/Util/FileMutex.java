@@ -20,6 +20,9 @@ public final class FileMutex implements AutoCloseable {
 	private @Nullable RandomAccessFile lockFile;
 	private @Nullable FileLock fileLock;
 
+	private FileMutex() {
+	}
+
 	/**
 	 * 获取文件排它锁；同 JVM 冲突、跨进程占用或 IO 异常均抛 {@link IllegalStateException}。
 	 *

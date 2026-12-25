@@ -17,7 +17,7 @@ public class LogSet1<V> extends LogSet<V> {
 	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogSet1<");
 
 	/** 加入项的哑值（同 HashSet 底层 HashMap 的 PRESENT 惯例）：set 无值语义，value 槽只作判别位。 */
-	public static final Object PRESENT = new Object();
+	private static final Object PRESENT = new Object();
 
 	protected final SerializeHelper.CodecFuncs<V> valueCodecFuncs;
 

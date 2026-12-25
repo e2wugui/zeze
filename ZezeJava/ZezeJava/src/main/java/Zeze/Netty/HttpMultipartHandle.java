@@ -74,7 +74,7 @@ public interface HttpMultipartHandle extends HttpBeginStreamHandle, HttpStreamCo
 	}
 
 	/** 安全销毁已从 attr 取走的解码器（null 容忍，异常记日志；Netty destroy 非幂等，不可重复调用）。 */
-	static void destroyDecoder(@Nullable InterfaceHttpPostRequestDecoder decoder) {
+	private static void destroyDecoder(@Nullable InterfaceHttpPostRequestDecoder decoder) {
 		if (decoder == null)
 			return;
 		try {

@@ -793,7 +793,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 					}
 				}
 				// 主键列序未变且已有主键时不重建，避免整表重写；缺失主键时补建以支持 ON CONFLICT upsert。
-				if (pkName == null || !r.currentKeyColumns.equals(r.previousKeyColumns)) {
+				if (pkName == null || !r.currentKeyColumns.equals(r.getPreviousKeyColumns())) {
 					if (pkName != null) {
 						try (var stDropPk = conn.prepareStatement("ALTER TABLE " + name + " DROP CONSTRAINT " + pkName)) {
 							stDropPk.executeUpdate();

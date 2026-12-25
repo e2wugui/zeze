@@ -937,7 +937,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 						.append(c.name).append(' ').append(c.sqlType);
 			}
 			// 主键列序未变时不重建主键，避免 InnoDB 整表拷贝。
-			if (!r.currentKeyColumns.equals(r.previousKeyColumns))
+			if (!r.currentKeyColumns.equals(r.getPreviousKeyColumns()))
 				sb.append(", DROP PRIMARY KEY, ADD PRIMARY KEY (").append(r.currentKeyColumns).append(')');
 			var sql = sb.toString();
 			logger.info("tryAlter {} {}", table.getName(), sql);

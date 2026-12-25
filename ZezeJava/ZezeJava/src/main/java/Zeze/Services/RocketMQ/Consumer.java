@@ -55,7 +55,7 @@ public class Consumer {
 	/**
 	 * 将业务处理器包装为并发监听器：每条消息同步在 Zeze 过程中执行，结果码 0 映射 CONSUME_SUCCESS，失败或异常映射 RECONSUME_LATER。
 	 */
-	public MessageListenerConcurrently wrapTransactional(Func1<MessageExt, Long> handler) {
+	private MessageListenerConcurrently wrapTransactional(Func1<MessageExt, Long> handler) {
 		return (msgs, context) -> {
 			for (var msg : msgs) {
 				var rc = TaskSpec.ofProcedure(
