@@ -1,5 +1,5 @@
-local old_version = "2.1.4"
-local new_version = "2.1.5-SNAPSHOT"
+local old_version = "2.1.5-SNAPSHOT"
+local new_version = "2.1.5"
 
 local files = {
 	{ 1, "build.gradle" },
