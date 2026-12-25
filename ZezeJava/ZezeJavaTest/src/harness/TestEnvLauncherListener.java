@@ -85,6 +85,15 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 		return false;
 	}
 
+	static Config prepareGcmConfig(Config config, @Nullable String backend, @Nullable String url) {
+		// 未选后端、显式 Memory 或与 GCM 互斥的 RocksDb（豁免 RocksDb 的多 App 测试沿用 Memory("") 与 GCM 协作）
+		// 均保持默认 Memory 配置，不为 GCM 生成无用临时 RocksDb 目录。
+		if (backend == null || Config.DbType.Memory.name().equals(backend)
+				|| Config.DbType.RocksDb.name().equals(backend))
+			return config;
+		return TestDatabaseConfig.apply(config, backend, url);
+	}
+
 	private static synchronized void startEnv() {
 		if (envStarted)
 			return;
@@ -96,16 +105,20 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 				serviceManager = new ServiceManagerServer(null, SERVICE_MANAGER_PORT, config);
 				resources.push(serviceManager);
 			}
-			if (!TestEnv.portReachable("127.0.0.1", GLOBAL_CACHE_MANAGER_PORT)) {
-				var gcm = new GlobalCacheManagerAsyncServer();
-				gcm.start(null, GLOBAL_CACHE_MANAGER_PORT, null);
-				resources.push(gcm::stop);
-			}
-			var provider = TestDatabaseConfig.extension(System.getProperty("zeze.test.database"));
+			// 先启动数据库扩展配套服务（如 Dbh2 CommitServer），再启动同库 GCM；
+			// LIFO 关闭顺序也确保 GCM 先停、数据库配套服务后停。
+			var backend = System.getProperty("zeze.test.database");
+			var provider = TestDatabaseConfig.extension(backend);
 			if (provider != null) {
 				var environment = provider.startEnvironment();
 				if (environment != null)
 					resources.push(environment);
+			}
+			if (!TestEnv.portReachable("127.0.0.1", GLOBAL_CACHE_MANAGER_PORT)) {
+				var gcm = new GlobalCacheManagerAsyncServer();
+				var gcmConfig = prepareGcmConfig(Config.load(), backend, System.getProperty("zeze.test.database.url"));
+				gcm.start(null, GLOBAL_CACHE_MANAGER_PORT, gcmConfig);
+				resources.push(gcm::stop);
 			}
 			envStarted = true;
 		} catch (Exception e) {

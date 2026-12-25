@@ -285,4 +285,38 @@ public class TestDatabaseConfigTest {
 			database.close();
 		}
 	}
+
+	@Test
+	void launcherGcmConfigFollowsSharedBackendExceptRocksDb() {
+		// 默认 Memory / 未设置保持 Memory("")
+		var memCfg = config();
+		assertSame(memCfg, TestEnvLauncherListener.prepareGcmConfig(memCfg, null, null));
+		assertSharedMemory(memCfg);
+
+		var explicitMem = config();
+		assertSame(explicitMem, TestEnvLauncherListener.prepareGcmConfig(explicitMem, "Memory", null));
+		assertSharedMemory(explicitMem);
+
+		// RocksDb 与 GCM 互斥：GCM 保持默认 Memory("")，供豁免 RocksDb 的多 App 用例协作
+		var rocksCfg = config();
+		assertSame(rocksCfg, TestEnvLauncherListener.prepareGcmConfig(rocksCfg, "RocksDb", null));
+		assertSharedMemory(rocksCfg);
+
+		// JDBC 与 MongoDb：GCM 切换到与测试应用一致的后端与 URL
+		for (var backend : BACKENDS) {
+			var jdbcCfg = config();
+			assertSame(jdbcCfg, TestEnvLauncherListener.prepareGcmConfig(jdbcCfg, backend.name(), backend.url()));
+			var db = jdbcCfg.getDatabaseConfMap().get("shared");
+			assertEquals(backend.type(), db.getDatabaseType());
+			assertEquals(backend.url(), db.getDatabaseUrl());
+			assertNotNull(db.getDruidConf());
+		}
+
+		var mongoUrl = "mongodb://127.0.0.1:27017/?replicaSet=rs0";
+		var mongoCfg = config();
+		assertSame(mongoCfg, TestEnvLauncherListener.prepareGcmConfig(mongoCfg, "MongoDb", mongoUrl));
+		var mongoDb = mongoCfg.getDatabaseConfMap().get("shared");
+		assertEquals(Config.DbType.MongoDb, mongoDb.getDatabaseType());
+		assertEquals(mongoUrl, mongoDb.getDatabaseUrl());
+	}
 }
