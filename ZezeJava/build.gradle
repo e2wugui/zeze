@@ -1,6 +1,6 @@
 allprojects {
     group = 'com.zezeno'
-    version = '2.1.5'
+    version = '2.1.6-SNAPSHOT'
     apply plugin: 'java'
     apply plugin: 'idea'
 
