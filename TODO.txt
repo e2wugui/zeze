@@ -11,9 +11,5 @@ ProviderOverload // todo 虚拟线程需要想其他办法检测。比如还是�
 	载体线程池大小	getPoolSize()	调度器当前已启动的载体线程数量。
 	QueueDepthRatio= getQueuedVirtualThreadCount() / getParallelism() < 1 健康； < 2 承压； > 2 告警；
 
-History tid 分配方案，目前是锁内一次一个的分配，性能不行。
 DatabaseTikv.OperatesTikv
 DatabaseDynamoDb 还需测试。
-
-Dbh2 & test all 出现了：tid重复；prepare timeout等提交失败。【好像解决了，留观】
-
