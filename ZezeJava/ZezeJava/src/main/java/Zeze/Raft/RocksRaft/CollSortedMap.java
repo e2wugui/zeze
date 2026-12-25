@@ -43,8 +43,8 @@ public abstract class CollSortedMap<K extends Comparable<K>, V> extends Collecti
 			if (log == null)
 				return map;
 			@SuppressWarnings("unchecked")
-			var mapLog = (LogSortedMap1<K, V>)log;
-			return mapLog.requireValue();
+			var mapLog = (LogSortedMap<K, V>)log;
+			return mapLog.getValue();
 		}
 		return map;
 	}

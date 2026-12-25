@@ -116,16 +116,16 @@ public class CollList1<V> extends CollList<V> {
 		var log = (LogList1<V>)_log;
 		for (var opLog : log.getOpLogs()) {
 			switch (opLog.op) {
-			case LogList1.OpLog.OP_MODIFY:
+			case LogList.OpLog.OP_MODIFY:
 				list = list.with(opLog.index, opLog.requireValue());
 				break;
-			case LogList1.OpLog.OP_ADD:
+			case LogList.OpLog.OP_ADD:
 				list = list.plus(opLog.index, opLog.requireValue());
 				break;
-			case LogList1.OpLog.OP_REMOVE:
+			case LogList.OpLog.OP_REMOVE:
 				list = list.minus(opLog.index);
 				break;
-			case LogList1.OpLog.OP_CLEAR:
+			case LogList.OpLog.OP_CLEAR:
 				list = Persistents.vector();
 				break;
 			}
@@ -135,7 +135,7 @@ public class CollList1<V> extends CollList<V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		list = ((LogList1<V>)_log).requireValue();
+		list = ((LogList1<V>)_log).getValue();
 	}
 
 	@Override
@@ -155,8 +155,7 @@ public class CollList1<V> extends CollList<V> {
 			//noinspection unchecked
 			var listLog = (LogList1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
-			var cur = listLog.getValue();
-			if (cur != null && !cur.isEmpty())
+			if (!listLog.getValue().isEmpty())
 				listLog.clear();
 			listLog.addAll(items);
 		} else

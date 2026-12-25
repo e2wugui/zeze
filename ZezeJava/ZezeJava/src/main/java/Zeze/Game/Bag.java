@@ -334,14 +334,12 @@ public class Bag {
 		}
 
 		@Override
-		@SuppressWarnings("ConstantConditions")
 		public void UnRegister() {
-			if (null != providerApp) {
-				UnRegisterProtocols(providerApp.providerService);
+			var pa = providerApp;
+			if (pa != null) {
+				UnRegisterProtocols(pa.providerService);
 			}
-			if (null != zeze) {
-				UnRegisterZezeTables(zeze);
-			}
+			UnRegisterZezeTables(zeze);
 		}
 
 		// 用于数据测试，测试不支持协议。

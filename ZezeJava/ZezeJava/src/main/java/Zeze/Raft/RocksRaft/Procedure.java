@@ -17,7 +17,7 @@ import org.apache.logging.log4j.Logger;
 public class Procedure {
 	private static final Logger logger = LogManager.getLogger(Procedure.class);
 
-	private @Nullable Rocks rocks;
+	private final Rocks rocks;
 	private @Nullable FuncLong func;
 	private long expectedTerm = -1;
 
@@ -33,20 +33,18 @@ public class Procedure {
 			autoResponse.setResultCode(code);
 	}
 
-	public Procedure() {
+	/** 用于继承方式实现 Procedure。 */
+	public Procedure(Rocks rocks) {
+		this(rocks, null);
 	}
 
-	public Procedure(Rocks rocks, FuncLong func) {
+	public Procedure(Rocks rocks, @Nullable FuncLong func) {
 		this.rocks = rocks;
 		this.func = func;
 	}
 
-	public final @Nullable Rocks getRocks() {
+	public final Rocks getRocks() {
 		return rocks;
-	}
-
-	public final void setRocks(Rocks value) {
-		rocks = value;
 	}
 
 	public final @Nullable FuncLong getFunc() {

@@ -95,7 +95,7 @@ public final class WeakHashSet<K> {
 	}
 
 	/** 查找并返回集合中已存的等值元素（非线程安全），不存在则返回 null。 */
-	@SuppressWarnings({"unchecked", "ConstantConditions"})
+	@SuppressWarnings("ConstantConditions") // 公开边界拒绝 null 元素并抛 NPE
 	public @Nullable K get(final K k) {
 		if (k == null)
 			throw new NullPointerException();
@@ -128,7 +128,7 @@ public final class WeakHashSet<K> {
 	 *
 	 * @return 新加入的元素，或已存在的等值旧元素
 	 */
-	@SuppressWarnings({"unchecked", "ConstantConditions"})
+	@SuppressWarnings("ConstantConditions") // 公开边界拒绝 null 元素并抛 NPE
 	public K add(final K k) {
 		if (k == null)
 			throw new NullPointerException();

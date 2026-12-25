@@ -107,7 +107,7 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		map = ((LogSortedMap1<K, V>)_log).requireValue();
+		map = ((LogSortedMap1<K, V>)_log).getValue();
 	}
 
 	@Override
@@ -137,8 +137,7 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 			//noinspection unchecked
 			var mapLog = (LogSortedMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
-			var cur = mapLog.getValue();
-			if (cur != null && !cur.isEmpty())
+			if (!mapLog.getValue().isEmpty())
 				mapLog.clear();
 			mapLog.putAll(items);
 		} else if (Objects.equals(map.comparator(), items.comparator())) {

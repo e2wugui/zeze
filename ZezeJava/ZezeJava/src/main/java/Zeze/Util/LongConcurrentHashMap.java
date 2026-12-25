@@ -80,13 +80,12 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 			nextTable = tab;
 		}
 
-		@SuppressWarnings("ConstantConditions")
-	@Nullable Node<V> find(int h, long k) {
+		@Nullable Node<V> find(int h, long k) {
 			// 循环推进，避免连续转发导致深层递归
 			for (@Nullable Node<V>[] tab = nextTable; ; ) {
 				Node<V> e;
 				int n;
-				if (tab == null || (n = tab.length) == 0 || (e = tabAt(tab, h & (n - 1))) == null)
+				if ((n = tab.length) == 0 || (e = tabAt(tab, h & (n - 1))) == null)
 					return null;
 				for (; ; ) {
 					if (e.val == null) { // MOVED
@@ -201,7 +200,7 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 	}
 
 	@Override
-	@SuppressWarnings("ConstantConditions")
+	@SuppressWarnings("ConstantConditions") // 公开集合边界拒绝 null value 并抛 NPE
 	public boolean containsValue(V value) {
 		if (value == null)
 			throw new NullPointerException();
@@ -224,7 +223,7 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 	}
 
 	/** put 与 putIfAbsent 的公共实现。 */
-	@SuppressWarnings("ConstantConditions")
+	@SuppressWarnings("ConstantConditions") // 公开集合边界拒绝 null value 并抛 NPE
 	private @Nullable V putVal(long key, V value, boolean onlyIfAbsent) {
 		if (value == null)
 			throw new NullPointerException();
@@ -392,19 +391,17 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 	}
 
 	@Override
-	@SuppressWarnings("ConstantConditions")
 	public @Nullable V putIfAbsent(long key, V value) {
 		return putVal(key, value, true);
 	}
 
 	@Override
-	@SuppressWarnings("ConstantConditions")
-	public boolean remove(long key, Object value) {
+	public boolean remove(long key, @Nullable Object value) {
 		return value != null && replaceNode(key, null, value) != null;
 	}
 
 	@Override
-	@SuppressWarnings("ConstantConditions")
+	@SuppressWarnings("ConstantConditions") // 公开集合边界拒绝 null 参数并抛 NPE
 	public boolean replace(long key, V oldValue, V newValue) {
 		if (oldValue == null || newValue == null)
 			throw new NullPointerException();
@@ -412,7 +409,7 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 	}
 
 	@Override
-	@SuppressWarnings("ConstantConditions")
+	@SuppressWarnings("ConstantConditions") // 公开集合边界拒绝 null value 并抛 NPE
 	public @Nullable V replace(long key, V value) {
 		if (value == null)
 			throw new NullPointerException();
@@ -516,7 +513,6 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 				int rs = resizeStamp(n);
 				int resizeBase = rs << RESIZE_STAMP_SHIFT;
 				if (sc < 0) {
-					//noinspection ConstantConditions
 					// sizeCtl 高位为代际、低位为参与者：边界必须比较完整编码。
 					if ((sc >>> RESIZE_STAMP_SHIFT) != rs || sc == resizeBase + 1
 							|| sc == resizeBase + MAX_RESIZERS || (nt = nextTable) == null || transferIndex <= 0)
@@ -531,15 +527,14 @@ public final class LongConcurrentHashMap<V> implements LongMap<V> {
 	}
 
 	/** 若正在扩容则协助迁移桶节点。 */
-	@SuppressWarnings("ConstantConditions")
-	private @Nullable Node<V> @Nullable [] helpTransfer(@Nullable Node<V> @Nullable [] tab, Node<V> f) {
+	private @Nullable Node<V> @Nullable [] helpTransfer(@Nullable Node<V>[] tab, Node<V> f) {
 		@Nullable Node<V>[] nextTab;
 		int sc;
-		if (tab != null && f.val == null && (nextTab = ((ForwardingNode<V>)f).nextTable) != null) { // MOVED
+		if (f.val == null) { // MOVED
+			nextTab = ((ForwardingNode<V>)f).nextTable;
 			int rs = resizeStamp(tab.length);
 			int resizeBase = rs << RESIZE_STAMP_SHIFT;
 			while (nextTab == nextTable && table == tab && (sc = sizeCtl) < 0) {
-				//noinspection ConstantConditions
 				if ((sc >>> RESIZE_STAMP_SHIFT) != rs || sc == resizeBase + 1
 						|| sc == resizeBase + MAX_RESIZERS || transferIndex <= 0)
 					break;

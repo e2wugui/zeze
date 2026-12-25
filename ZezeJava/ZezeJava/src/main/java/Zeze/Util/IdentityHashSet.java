@@ -118,8 +118,7 @@ public class IdentityHashSet<T> implements Cloneable {
 		}
 	}
 
-	@SuppressWarnings("ConstantConditions")
-	public void addAll(Collection<? extends T> c) {
+	public void addAll(Collection<? extends @Nullable T> c) {
 		for (T k : c)
 			if (k != null)
 				add(k);

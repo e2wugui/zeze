@@ -599,7 +599,8 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			if (table == null)
 				throw new IllegalStateException("not found table: " + name);
 			var r = table.getRelationalTable();
-			assert r != null && r.currentKeyColumns != null;
+			if (r == null)
+				throw new IllegalStateException("relational table metadata missing: " + name);
 			keyColumns = r.currentKeyColumns;
 			var sql = r.createTableSql();
 			try (var conn = dataSource.getConnection()) {
@@ -792,17 +793,14 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 					}
 				}
 				// 主键列序未变且已有主键时不重建，避免整表重写；缺失主键时补建以支持 ON CONFLICT upsert。
-				var currentKeyColumns = r.currentKeyColumns;
-				if (currentKeyColumns == null)
-					throw new IllegalStateException("currentKeyColumns missing: " + name);
-				if (pkName == null || !currentKeyColumns.equals(r.previousKeyColumns)) {
+				if (pkName == null || !r.currentKeyColumns.equals(r.previousKeyColumns)) {
 					if (pkName != null) {
 						try (var stDropPk = conn.prepareStatement("ALTER TABLE " + name + " DROP CONSTRAINT " + pkName)) {
 							stDropPk.executeUpdate();
 						}
 					} else
 						logger.warn("tryAlter {}: no primary key constraint found, will add one", name);
-					var sqlMakePk = "ALTER TABLE " + name + " ADD PRIMARY KEY (" + currentKeyColumns + ")";
+					var sqlMakePk = "ALTER TABLE " + name + " ADD PRIMARY KEY (" + r.currentKeyColumns + ")";
 					logger.info("tryAlter {}", sqlMakePk);
 					try (var stMakePk = conn.prepareStatement(sqlMakePk)) {
 						stMakePk.executeUpdate();

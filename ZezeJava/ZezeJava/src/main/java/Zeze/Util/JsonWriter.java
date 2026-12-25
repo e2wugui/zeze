@@ -116,11 +116,10 @@ public final class JsonWriter {
 		Block next; // always non-null
 	}
 
-	private static final ThreadLocal<JsonWriter> localWriters = ensureNotNull(
-			ThreadLocal.withInitial(JsonWriter::new));
+	private static final ThreadLocal<JsonWriter> localWriters = ThreadLocal.withInitial(JsonWriter::new);
 
 	public static JsonWriter local() {
-		return ensureNotNull(localWriters.get());
+		return localWriters.get();
 	}
 
 	public static void removeLocal() {
@@ -128,8 +127,15 @@ public final class JsonWriter {
 	}
 
 	private final BlockAllocator allocator;
-	private @Nullable Block tail; // the last block of circular linked list; head = ensureNotNull(tail).next
-	private byte[] buf; // ensureNotNull(tail).buf
+	private @Nullable Block tail; // the last block of circular linked list; null after free()
+	private byte[] buf; // tail.buf
+
+	private Block requireTail() {
+		var t = tail;
+		if (t == null)
+			throw new IllegalStateException("JsonWriter has been freed");
+		return t;
+	}
 	private int pos; // current pos of buf
 	private int size; // sum of len in all blocks except tail
 	private int flags = 0x10_0000; // (depth=16) << 16
@@ -242,9 +248,9 @@ public final class JsonWriter {
 	}
 
 	public JsonWriter clear() { // leave the empty head block
-		Block head = ensureNotNull(ensureNotNull(tail).next);
+		Block head = requireTail().next;
 		for (Block block = head.next; block != head; block = block.next)
-			allocator.free(ensureNotNull(block));
+			allocator.free(block);
 		tail = head;
 		head.next = head;
 		buf = head.buf;
@@ -259,12 +265,12 @@ public final class JsonWriter {
 	 * 本类线程封闭，须在所属线程调用；释放后勿再对本实例调用 clear/toString 等遍历方法。
 	 */
 	public JsonWriter free() {
-		for (Block block = ensureNotNull(tail).next; ; block = block.next) {
-			allocator.free(ensureNotNull(block));
-			if (block == tail)
+		Block t = requireTail();
+		for (Block block = t.next; ; block = block.next) {
+			allocator.free(block);
+			if (block == t)
 				break;
 		}
-		//noinspection ConstantConditions
 		tail = null;
 		buf = EMPTY;
 		pos = 0;
@@ -281,9 +287,10 @@ public final class JsonWriter {
 	}
 
 	public int charSize() {
+		Block t = requireTail();
 		int len = 0;
-		ensureNotNull(tail).len = pos;
-		for (Block block = ensureNotNull(tail).next; ; block = block.next) {
+		t.len = pos;
+		for (Block block = t.next; ; block = block.next) {
 			byte[] buffer = block.buf;
 			for (int i = 0, n = block.len; i < n; len++) {
 				int b = buffer[i];
@@ -296,19 +303,20 @@ public final class JsonWriter {
 				} else
 					i += 2;
 			}
-			if (block == tail)
+			if (block == t)
 				return len;
 		}
 	}
 
 	public boolean hasWideChar() {
-		ensureNotNull(tail).len = pos;
-		for (Block block = ensureNotNull(tail).next; ; block = block.next) {
+		Block t = requireTail();
+		t.len = pos;
+		for (Block block = t.next; ; block = block.next) {
 			byte[] buffer = block.buf;
 			for (int i = 0, n = block.len; i < n; i++)
 				if (buffer[i] < 0)
 					return true;
-			if (block == tail)
+			if (block == t)
 				return false;
 		}
 	}
@@ -316,11 +324,11 @@ public final class JsonWriter {
 	@SuppressWarnings({"null", "unused"})
 	void appendBlock(int len) {
 		Block block = allocator.alloc(len);
-		//noinspection ConstantConditions
-		if (tail != null) {
-			block.next = ensureNotNull(tail).next;
-			ensureNotNull(tail).next = block;
-			ensureNotNull(tail).len = pos;
+		Block t = tail;
+		if (t != null) {
+			block.next = t.next;
+			t.next = block;
+			t.len = pos;
 			size += pos;
 			pos = 0;
 		} else
@@ -699,31 +707,33 @@ public final class JsonWriter {
 	}
 
 	public byte[] toBytes() {
-		Block block = ensureNotNull(tail).next;
-		if (block == tail)
+		Block t = requireTail();
+		Block block = t.next;
+		if (block == t)
 			return Arrays.copyOf(buf, pos);
-		ensureNotNull(tail).len = pos;
+		t.len = pos;
 		int p = 0;
 		for (; ; block = block.next) {
 			p += block.len;
-			if (block == tail)
+			if (block == t)
 				break;
 		}
 		byte[] res = new byte[p];
 		p = 0;
-		for (block = ensureNotNull(tail).next; ; block = block.next) {
+		for (block = t.next; ; block = block.next) {
 			System.arraycopy(block.buf, 0, res, p, block.len);
 			p += block.len;
-			if (block == tail)
+			if (block == t)
 				return res;
 		}
 	}
 
 	public char[] toChars() {
+		Block t = requireTail();
 		char[] res = new char[charSize()];
 		int p = 0;
-		ensureNotNull(tail).len = pos;
-		for (Block block = ensureNotNull(tail).next; ; block = block.next) {
+		t.len = pos;
+		for (Block block = t.next; ; block = block.next) {
 			byte[] buffer = block.buf;
 			for (int i = 0, n = block.len; i < n; ) {
 				int b = buffer[i];
@@ -747,16 +757,17 @@ public final class JsonWriter {
 					i += 2;
 				}
 			}
-			if (block == tail)
+			if (block == t)
 				return res;
 		}
 	}
 
 	@Override
 	public String toString() {
+		Block t = requireTail();
 		byte[] b;
 		int i, n;
-		if (tail == ensureNotNull(tail).next) {
+		if (t == t.next) {
 			b = buf;
 			n = pos;
 		} else {

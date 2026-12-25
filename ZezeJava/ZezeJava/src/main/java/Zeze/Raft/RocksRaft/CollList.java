@@ -34,7 +34,7 @@ public abstract class CollList<V> extends Collection implements Iterable<V> {
 				return list;
 			@SuppressWarnings("unchecked")
 			var listLog = (LogList<V>)log;
-			return listLog.requireValue();
+			return listLog.getValue();
 		}
 		return list;
 	}

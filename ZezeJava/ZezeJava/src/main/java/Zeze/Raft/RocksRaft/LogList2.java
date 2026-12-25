@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Serialize.SerializeHelper;
 import Zeze.Util.IdentityHashSet;
 import Zeze.Util.OutInt;
 import org.jspecify.annotations.Nullable;
@@ -14,21 +13,20 @@ import org.jspecify.annotations.Nullable;
  * 管理 Bean 的 List 容器增量日志：结构操作记 OpLog，值 bean 的字段修改记 changed，
  * encode 侧按 addSet 身份过滤冗余条目。
  */
-public class LogList2<V extends Bean> extends LogList1<V> {
+public class LogList2<V extends Bean> extends LogList<V> {
 	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogList2<");
 
 	private final HashMap<LogBean, OutInt> changed = new HashMap<>(); // 收集阶段记录值 bean 的字段修改日志
 	// 本日志结构操作携带的 bean 身份集合：这些 bean 已由 opLogs 编码最终状态，encode 时据此剔除冗余 changed。
 	private @Nullable IdentityHashSet<V> addSet;
 	private final BeanValueFactory<V> valueFactory;
-	private boolean decoded; // 解码后的下标来自日志流，不再按内存对象身份重算。
 
 	static int typeId(Class<?> valueClass) {
 		return Zeze.Transaction.Bean.hashLog(logTypeIdHead, valueClass);
 	}
 
 	public LogList2(Class<V> valueClass) {
-		super(typeId(valueClass), SerializeHelper.createCodec(valueClass));
+		super(typeId(valueClass));
 		valueFactory = BeanValueFactory.of(valueClass);
 	}
 
@@ -37,7 +35,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 	}
 
 	LogList2(int typeId, BeanValueFactory<V> valueFactory) {
-		super(typeId, null);
+		super(typeId);
 		this.valueFactory = valueFactory;
 	}
 
@@ -105,7 +103,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 		dup.setThis(getThis());
 		dup.setBelong(getBelong());
 		dup.setVariableId(getVariableId());
-		dup.setValue(getValue());
+		dup.copyValueFrom(this);
 		return dup;
 	}
 
@@ -115,7 +113,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 		if (log != null) {
 			@SuppressWarnings("unchecked")
 			var currentLog = (LogList2<V>)log;
-			currentLog.setValue(this.getValue());
+			currentLog.copyValueFrom(this);
 			currentLog.merge(this);
 		} else
 			currentSp.putLog(this);
@@ -124,9 +122,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 	// savepoint 合并时同步传递 addSet，保证 encode 侧身份过滤完整。
 	private void merge(LogList2<V> from) {
 		if (!from.opLogs.isEmpty()) {
-			if (from.opLogs.getFirst().op == OpLog.OP_CLEAR)
-				opLogs.clear();
-			opLogs.addAll(from.opLogs);
+			mergeOpLogs(from);
 			if (from.addSet != null) {
 				if (addSet == null)
 					addSet = from.addSet;
@@ -138,8 +134,8 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		var curList = getValue();
-		if (!decoded && curList != null) {
+		if (hasLiveValue()) {
+			var curList = getValue();
 			for (var it = changed.entrySet().iterator(); it.hasNext(); ) {
 				var e = it.next();
 				var logBean = e.getKey();
@@ -164,7 +160,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 			bb.WriteUInt(e.getValue().value);
 		}
 
-		// opLogs 手工编码（不走 super.encode）：value 是 Bean，用 bean.encode 而非 codec。
+		// opLogs 中 value 是 Bean，用 bean.encode 而非 codec。
 		bb.WriteUInt(opLogs.size());
 		for (var opLog : opLogs) {
 			bb.WriteUInt(opLog.op);
@@ -178,6 +174,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 
 	@Override
 	public void decode(IByteBuffer bb) {
+		clearLiveValue();
 		addSet = null;
 		changed.clear();
 		for (int i = bb.ReadUInt(); i > 0; i--) {
@@ -186,7 +183,7 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 			changed.put(value, new OutInt(index));
 		}
 
-		// opLogs 手工解码（不走 super.decode）：value 是 Bean，经 valueFactory 构造后 decode。
+		// opLogs 中 value 是 Bean，经 valueFactory 构造后 decode。
 		opLogs.clear();
 		for (var logSize = bb.ReadUInt(); --logSize >= 0; ) {
 			int op = bb.ReadUInt();
@@ -196,7 +193,6 @@ public class LogList2<V extends Bean> extends LogList1<V> {
 				value = valueFactory.read(bb);
 			opLogs.add(new OpLog<>(op, index, value));
 		}
-		decoded = true;
 	}
 
 	@Override

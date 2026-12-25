@@ -799,7 +799,6 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 	}
 
 	@Override
-	@SuppressWarnings("ConstantConditions") // 保留非空 extraInfo 契约之外的防御判断。
 	protected long ProcessEditRequest(Edit r) {
 		for (var info : r.Argument.getAdd())
 			if (!isLegalServiceIdentity(info.getServiceIdentity()))
@@ -821,7 +820,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			if (isOverUtf8Bytes(info.getServiceName(), SVC_NAME_MAX_BYTES)
 				|| isOverUtf8Bytes(info.getServiceIdentity(), SVC_IDENTITY_MAX_BYTES)
 				|| isOverUtf8Bytes(info.getPassiveIp(), SVC_IP_MAX_BYTES)
-				|| (info.getExtraInfo() != null && info.getExtraInfo().size() > SVC_EXTRA_MAX_BYTES)) {
+				|| info.getExtraInfo().size() > SVC_EXTRA_MAX_BYTES) {
 				warnSvcRejected("edit field over size: " + info.getServiceName());
 				return Zeze.Transaction.Procedure.ErrorRequestId;
 			}

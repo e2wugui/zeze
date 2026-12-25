@@ -105,7 +105,7 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		map = ((LogMap1<K, V>)_log).requireValue();
+		map = ((LogMap1<K, V>)_log).getValue();
 	}
 
 	@Override
@@ -135,8 +135,7 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 			//noinspection unchecked
 			var mapLog = (LogMap1<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
-			var cur = mapLog.getValue();
-			if (cur != null && !cur.isEmpty())
+			if (!mapLog.getValue().isEmpty())
 				mapLog.clear();
 			mapLog.putAll(items);
 		} else

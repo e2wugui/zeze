@@ -11,25 +11,24 @@ import org.jspecify.annotations.Nullable;
  * 管理 Bean 的 Map 容器增量日志：结构操作记 modified（非null=put、null=remove），值 bean 的字段修改记 changedWithKey，
  * encode 侧按最终 map 现值过滤陈旧条目。
  */
-public class LogMap2<K, V extends Bean> extends LogMap1<K, V> {
+public class LogMap2<K, V extends Bean> extends LogMap<K, V> {
 	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogMap2<");
 
 	private final HashSet<LogBean> changed = new HashSet<>(); // 收集阶段记录值 bean 的字段修改日志
 	private final HashMap<K, LogBean> changedWithKey = new HashMap<>(); // 按 key 索引的字段修改日志，用于编解码与 followerApply
 	private final BeanValueFactory<V> valueFactory;
-	private boolean decoded; // 解码日志已包含完整索引，不再按源 map 重建。
 
 	static int typeId(Class<?> keyClass, Class<?> valueClass) {
 		return Zeze.Transaction.Bean.hashLog(logTypeIdHead, keyClass, valueClass);
 	}
 
 	public LogMap2(Class<K> keyClass, Class<V> valueClass) {
-		super(typeId(keyClass, valueClass), keyClass, valueClass);
+		super(typeId(keyClass, valueClass), SerializeHelper.createCodec(keyClass));
 		valueFactory = BeanValueFactory.of(valueClass);
 	}
 
 	LogMap2(int typeId, SerializeHelper.CodecFuncs<K> keyCodecFuncs, BeanValueFactory<V> valueFactory) {
-		super(typeId, keyCodecFuncs, null);
+		super(typeId, keyCodecFuncs);
 		this.valueFactory = valueFactory;
 	}
 
@@ -52,16 +51,16 @@ public class LogMap2<K, V extends Bean> extends LogMap1<K, V> {
 		dup.setThis(getThis());
 		dup.setBelong(getBelong());
 		dup.setVariableId(getVariableId());
-		dup.setValue(getValue());
+		dup.copyValueFrom(this);
 		return dup;
 	}
 
 	@SuppressWarnings("unchecked")
 	@Override
 	public void encode(ByteBuffer bb) {
-		var curMap = getValue();
-		if (!decoded && curMap != null) {
-			changedWithKey.clear(); // 活日志重建最终视图；解码日志保留已解码的 changedWithKey。
+		if (hasLiveValue()) {
+			var curMap = getValue();
+			changedWithKey.clear(); // 活日志重建最终视图；解码或未绑定活值的日志保留已有 changedWithKey。
 			for (var c : changed) {
 				var target = c.requireThis();
 				Object pkey = target.mapKey();
@@ -100,6 +99,7 @@ public class LogMap2<K, V extends Bean> extends LogMap1<K, V> {
 
 	@Override
 	public void decode(IByteBuffer bb) {
+		clearLiveValue();
 		changed.clear();
 		changedWithKey.clear();
 		var keyDecoder = keyCodecFuncs.decoder;
@@ -109,7 +109,7 @@ public class LogMap2<K, V extends Bean> extends LogMap1<K, V> {
 			changedWithKey.put(key, value);
 		}
 
-		// modified 手工解码（不走 super.decode）：put 项的 value 是 Bean，经 valueFactory 构造后 decode。
+		// modified 中 put 项的 value 是 Bean，经 valueFactory 构造后 decode。
 		var modified = getModified();
 		modified.clear();
 		for (int i = bb.ReadUInt(); i > 0; i--) {
@@ -118,7 +118,6 @@ public class LogMap2<K, V extends Bean> extends LogMap1<K, V> {
 		}
 		for (int i = bb.ReadUInt(); i > 0; i--)
 			modified.put(keyDecoder.apply(bb), null);
-		decoded = true;
 	}
 
 	@Override

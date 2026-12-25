@@ -25,8 +25,8 @@ public abstract class CollSet<V> extends Collection implements Iterable<V> {
 			if (log == null)
 				return set;
 			@SuppressWarnings("unchecked")
-			var setLog = (LogSet1<V>)log;
-			return setLog.requireValue();
+			var setLog = (LogSet<V>)log;
+			return setLog.getValue();
 		}
 		return set;
 	}

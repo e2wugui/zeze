@@ -194,7 +194,10 @@ public final class Json implements Cloneable {
 			Creator<?> keyCtor = getDefCtor(keyClass);
 			return (jr, b) -> {
 				String keyStr = JsonReader.parseStringKey(jr, b);
-				return ensureNotNull(new JsonReader().buf(keyStr).parse(json, keyCtor.create()));
+				Object parsed = new JsonReader().buf(keyStr).parse(json, keyCtor.create());
+				if (parsed == null)
+					throw new IllegalStateException("null parsed map key for " + where);
+				return parsed;
 			};
 		}
 
@@ -328,7 +331,7 @@ public final class Json implements Cloneable {
 					String fn = fieldNameFilter != null ? fieldNameFilter.apply(c, field) : fieldName;
 					if (fn == null)
 						continue;
-					Class<?> fieldClass = ensureNotNull(field.getType());
+					Class<?> fieldClass = field.getType();
 					Creator<?> fieldCtor = null;
 					KeyReader keyReader = null;
 					Integer v = typeMap.get(fieldClass);
@@ -365,7 +368,7 @@ public final class Json implements Cloneable {
 							fieldCtor = getDefCtor(TreeMap.class);
 						Type[] subTypes = getMapSubClasses(field.getGenericType());
 						if (subTypes != null) {
-							v = typeMap.get(fieldClass = ensureNotNull((Class<?>)subTypes[1]));
+							v = typeMap.get(fieldClass = (Class<?>)subTypes[1]);
 							type = TYPE_MAP_FLAG + (v != null ? v & 0xf : TYPE_CUSTOM);
 							keyReader = getKeyReaderOrFallback(json, (Class<?>)subTypes[0],
 									"field: " + fieldName + " in " + klass.getName());
@@ -497,7 +500,10 @@ public final class Json implements Cloneable {
 		try {
 			Field theUnsafeField = Unsafe.class.getDeclaredField("theUnsafe");
 			theUnsafeField.setAccessible(true);
-			unsafe = ensureNotNull((Unsafe)theUnsafeField.get(null));
+			Unsafe u = (Unsafe)theUnsafeField.get(null);
+			if (u == null)
+				throw new IllegalStateException("sun.misc.Unsafe.theUnsafe is null");
+			unsafe = u;
 			for (long i = 8; ; i++) {
 				if (unsafe.getBoolean(theUnsafeField, i)) {
 					theUnsafeField.setAccessible(false);
@@ -510,8 +516,8 @@ public final class Json implements Cloneable {
 				if (i == 32) // should be enough
 					throw new UnsupportedOperationException(System.getProperty("java.version"));
 			}
-			getDeclaredFields0MH = ensureNotNull(lookup.unreflect(setAccessible(
-					Class.class.getDeclaredMethod("getDeclaredFields0", boolean.class))));
+			getDeclaredFields0MH = lookup.unreflect(setAccessible(
+					Class.class.getDeclaredMethod("getDeclaredFields0", boolean.class)));
 			Class<?> jdkUnsafeClass = Class.forName("jdk.internal.misc.Unsafe");
 			Field jdkUnsafeField = getDeclaredField(jdkUnsafeClass, "theUnsafe");
 			if (jdkUnsafeField == null)
@@ -529,8 +535,8 @@ public final class Json implements Cloneable {
 			if (coderField == null)
 				throw new IllegalStateException("String.coder field not found");
 			STRING_CODE_OFFSET = objectFieldOffset(coderField);
-			stringCtorMH = ensureNotNull(lookup.unreflectConstructor(setAccessible(
-					String.class.getDeclaredConstructor(byte[].class, byte.class))));
+			stringCtorMH = lookup.unreflectConstructor(setAccessible(
+					String.class.getDeclaredConstructor(byte[].class, byte.class)));
 		} catch (ReflectiveOperationException e) {
 			throw new ExceptionInInitializerError(e);
 		}
@@ -1321,8 +1327,11 @@ public final class Json implements Cloneable {
 			for (int b = reader.skipNext(); b != '}'; b = reader.skipVar('}')) {
 				long k = JsonReader.parseLongKey(reader, b);
 				reader.skipColon();
+				Object v = reader.parseNested(valueMeta);
+				if (v == null)
+					throw new NullPointerException("null value in LongConcurrentHashMap for key " + k);
 				@SuppressWarnings({"unchecked", "unused"})
-				Object __ = obj.put(k, ensureNotNull(reader.parseNested(valueMeta)));
+				Object __ = obj.put(k, v);
 			}
 			reader.skip(1);
 			return obj;

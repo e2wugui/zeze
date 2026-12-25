@@ -954,11 +954,9 @@ public class LogSequence {
 		return term == this.term ? SetTermResult.Same : SetTermResult.Older;
 	}
 
-	// 保留从存储加载 voteFor 时的防御性判空检查
-	@SuppressWarnings("ConstantConditions")
 	public boolean canVoteFor(@Nullable String voteFor) {
 		String thisVoteFor = this.voteFor;
-		return thisVoteFor == null || thisVoteFor.isEmpty() || thisVoteFor.equals(voteFor);
+		return thisVoteFor.isEmpty() || thisVoteFor.equals(voteFor);
 	}
 
 	public void setVoteFor(String voteFor) throws RocksDBException {

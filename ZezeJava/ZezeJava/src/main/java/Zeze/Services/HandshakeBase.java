@@ -163,11 +163,11 @@ public class HandshakeBase extends Service {
 		return Constant.eCompressTypeMppc; // 跟客户端选择的不兼容,就强制以MPPC作为兜底的压缩,客户端如果还不支持就无法继续通信了
 	}
 
-	@SuppressWarnings("ConstantConditions") // 保留对解密实现返回值的防御检查。
 	private long processCHandshake(CHandshake p) {
 		try {
+			var sender = (TcpSocket)p.requireSender();
 			// 拒绝已加密连接上的重复握手，防止重装编解码链泄漏旧资源
-			if (p.getSender() instanceof TcpSocket tcp && tcp.isSecurity())
+			if (sender.isSecurity())
 				throw new IllegalStateException("re-handshake on secured connection");
 
 			// 校验客户端上报的加密类型与服务端配置一致，防止降级篡改
@@ -185,11 +185,11 @@ public class HandshakeBase extends Service {
 				BigInteger data = new BigInteger(p.Argument.encryptParam);
 				BigInteger rand = Helper.makeDHRandom();
 				byte[] material = Helper.computeDHKey(group, data, rand).toByteArray();
-				var localInet = ((TcpSocket)p.requireSender()).getLocalInet();
+				var localInet = sender.getLocalInet();
 				byte[] key = getConfig().getHandshakeOptions().getSecureIp() != null
 						? getConfig().getHandshakeOptions().getSecureIp()
 						: (localInet != null ? localInet.getAddress().getAddress() : ByteBuffer.Empty);
-				logger.debug("{} localIp={}", p.getSender().getSessionId(), Arrays.toString(key));
+				logger.debug("{} localIp={}", sender.getSessionId(), Arrays.toString(key));
 				int half = material.length / 2;
 
 				inputKey = Digest.hmacMd5(key, material, 0, half);
@@ -213,24 +213,22 @@ public class HandshakeBase extends Service {
 				if (rsaPriKey == null)
 					throw new IllegalStateException("need RsaPriKeyFile in ServiceConf");
 				inputKey = Cert.decryptRsa(rsaPriKey, p.Argument.encryptParam);
-				if (inputKey == null || inputKey.length != 64) {
-					throw new IllegalStateException("invalid secret length = "
-							+ (inputKey != null ? inputKey.length : -1));
-				}
+				if (inputKey.length != 64)
+					throw new IllegalStateException("invalid secret length = " + inputKey.length);
 				outputKey = Arrays.copyOfRange(inputKey, 32, 64);
 				break;
 			}
 			var s2c = serverCompressS2c(p.Argument.compressS2c);
 			var c2s = serverCompressC2s(p.Argument.compressC2s);
-			((TcpSocket)p.getSender()).setInputSecurityCodec(p.Argument.encryptType, inputKey, c2s);
+			sender.setInputSecurityCodec(p.Argument.encryptType, inputKey, c2s);
 
 			var sHandshake = new SHandshake();
 			sHandshake.Argument.encryptParam = response;
 			sHandshake.Argument.compressS2c = s2c;
 			sHandshake.Argument.compressC2s = c2s;
 			sHandshake.Argument.encryptType = p.Argument.encryptType;
-			sHandshake.Send(p.getSender());
-			((TcpSocket)p.getSender()).setOutputSecurityCodec(p.Argument.encryptType, outputKey, s2c);
+			sHandshake.Send(sender);
+			sender.setOutputSecurityCodec(p.Argument.encryptType, outputKey, s2c);
 
 			// 为了防止服务器在Handshake以后马上发送数据，
 			// 导致未加密数据和加密数据一起到达Client，这种情况很难处理。

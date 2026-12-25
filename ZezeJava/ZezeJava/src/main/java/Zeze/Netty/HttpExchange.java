@@ -645,6 +645,9 @@ public class HttpExchange {
 					return;
 				}
 				if (context.pipeline().<@Nullable WebSocketServerProtocolHandler>get(WebSocketServerProtocolHandler.class) == null) {
+					var wsHandle = handler.WebSocketHandle;
+					if (wsHandle == null)
+						throw new IllegalStateException("WebSocketHandle is not set");
 					context.pipeline().addLast(new WebSocketServerProtocolHandler(WebSocketServerProtocolConfig.newBuilder()
 							.websocketPath(path).decoderConfig(WebSocketDecoderConfig.newBuilder().withUTF8Validator(false)
 									.maxFramePayloadLength(handler.MaxContentLength).build()).build()));
@@ -653,9 +656,8 @@ public class HttpExchange {
 						@Override
 						public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
 							if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
-								//noinspection ConstantConditions
 								fireWebSocketNotify("fireWebSocketOpen",
-										() -> handler.WebSocketHandle.onOpen(HttpExchange.this));
+										() -> wsHandle.onOpen(HttpExchange.this));
 							}
 							super.userEventTriggered(ctx, evt);
 						}
@@ -757,6 +759,13 @@ public class HttpExchange {
 		return c;
 	}
 
+	private Zeze.Application requireZeze() {
+		var zeze = server.zeze;
+		if (zeze == null)
+			throw new IllegalStateException("HttpServer has no Application for transactional handler");
+		return zeze;
+	}
+
 	protected void fireBeginStream(HttpRequest req) {
 		var h = handler;
 		if (h == null)
@@ -766,10 +775,7 @@ public class HttpExchange {
 			throw new IllegalStateException("BeginStreamHandle is not set");
 		var r = HttpFileService.parseRange(req, HttpHeaderNames.CONTENT_RANGE);
 		if (!server.noProcedure && h.Level != TransactionLevel.None) {
-			var zeze = server.zeze;
-			if (zeze == null)
-				throw new IllegalStateException("HttpServer has no Application for transactional handler");
-			var p = zeze.newProcedure(() -> {
+			var p = requireZeze().newProcedure(() -> {
 				beginHandle.onBeginStream(this, r[0], r[1], r[2]);
 				return Procedure.Success;
 			}, "fireBeginStream");
@@ -808,10 +814,7 @@ public class HttpExchange {
 		if (h == null || handle == null)
 			return;
 		if (!server.noProcedure && h.Level != TransactionLevel.None) {
-			var zeze = server.zeze;
-			if (zeze == null)
-				throw new IllegalStateException("HttpServer has no Application for transactional handler");
-			var p = zeze.newProcedure(() -> {
+			var p = requireZeze().newProcedure(() -> {
 				handle.onStreamContent(this, c);
 				return Procedure.Success;
 			}, "fireStreamContentHandle");
@@ -1052,21 +1055,20 @@ public class HttpExchange {
 	}
 
 	// 仅 EventLoop 调用：按到达序直写、挂起或拒绝迟到写。
-	@SuppressWarnings("ConstantConditions")
 	private void writeResponse0(Object msg, boolean flush, ChannelPromise promise) {
 		var seq = responseSequencer;
 		if (seq == null) {
 			submit(msg, promise, flush);
 			return;
 		}
-		if (responseOrderId < seq.writingOrderId) {
-				Netty.logger.warn("late response write after exchange finished: {}", context.channel().remoteAddress());
+		var e = responseEntry;
+		if (responseOrderId < seq.writingOrderId || e == null) {
+			Netty.logger.warn("late response write after exchange finished: {}", context.channel().remoteAddress());
 			promise.tryFailure(new ClosedChannelException());
 			releaseResponseMessage(msg);
 			return;
-			}
+		}
 		if (responseOrderId > seq.writingOrderId) {
-			var e = responseEntry;
 			if (e.finished) {
 				Netty.logger.warn("late response write after exchange finished: {}", context.channel().remoteAddress());
 				promise.tryFailure(new ClosedChannelException());
@@ -1082,7 +1084,7 @@ public class HttpExchange {
 			}
 			return;
 		}
-		responseEntry.started = true; // 先于 submit 置位，供编码器出站检查确认
+		e.started = true; // 先于 submit 置位，供编码器出站检查确认
 		submit(msg, promise, flush);
 	}
 
@@ -1249,16 +1251,18 @@ public class HttpExchange {
 		HttpFileUploadHandle.releaseChannelFileUpload(this);
 	}
 
-	@SuppressWarnings("ConstantConditions")
 	protected void fireEndStreamHandle() {
-		if (!server.noProcedure && handler.Level != TransactionLevel.None) {
-			var p = server.zeze.newProcedure(() -> {
-				var handle = handler.EndStreamHandle;
+		var h = handler;
+		if (h == null)
+			return;
+		if (!server.noProcedure && h.Level != TransactionLevel.None) {
+			var p = requireZeze().newProcedure(() -> {
+				var handle = h.EndStreamHandle;
 				if (handle != null)
 					handle.onEndStream(this);
 				return Procedure.Success;
 			}, "fireEndStreamHandle");
-			if (handler.Mode == DispatchMode.Direct) {
+			if (h.Mode == DispatchMode.Direct) {
 				try {
 					TaskSpec.ofFunc(() -> callEndStreamProcedure(p)).name(p.getActionName()).call();
 				} finally {
@@ -1275,35 +1279,35 @@ public class HttpExchange {
 							close(null);
 						finishTerminalTask();
 					}
-				}).name(p.getActionName()).dispatchMode(handler.Mode).onCancel(this::onTerminalTaskCancel)
+				}).name(p.getActionName()).dispatchMode(h.Mode).onCancel(this::onTerminalTaskCancel)
 						.executeOneByOne(context.channel().id(), server.task11Executor);
 			}
-		} else if (handler.Mode == DispatchMode.Direct) {
+		} else if (h.Mode == DispatchMode.Direct) {
 			TaskSpec.ofAction(this::invokeEndStream).name("fireEndStreamHandle").call();
 		} else {
 			endStreamTaskPending = true;
 			TaskSpec.ofAction(this::invokeEndStream)
-					.name("fireEndStreamHandle").dispatchMode(handler.Mode).onCancel(this::onTerminalTaskCancel)
+					.name("fireEndStreamHandle").dispatchMode(h.Mode).onCancel(this::onTerminalTaskCancel)
 					.executeOneByOne(context.channel().id(), server.task11Executor);
 		}
 	}
 
-	@SuppressWarnings("ConstantConditions")
 	protected void fireAbortStreamHandle() {
-		if (handler == null)
+		var h = handler;
+		if (h == null)
 			return;
-		var handle = handler.AbortStreamHandle;
+		var handle = h.AbortStreamHandle;
 		if (handle == null) {
 			// 未注册独立中止回调时回退调用 onEndStream（此时 isStreamAborted 为 true）以便释放资源。
 			fireEndStreamHandle();
 			return;
 		}
-		if (!server.noProcedure && handler.Level != TransactionLevel.None) {
-			var p = server.zeze.newProcedure(() -> {
+		if (!server.noProcedure && h.Level != TransactionLevel.None) {
+			var p = requireZeze().newProcedure(() -> {
 				handle.onAbortStream(this);
 				return Procedure.Success;
 			}, "fireAbortStreamHandle");
-			if (handler.Mode == DispatchMode.Direct) {
+			if (h.Mode == DispatchMode.Direct) {
 				TaskSpec.ofProcedure(p).call();
 			} else {
 				endStreamTaskPending = true;
@@ -1313,10 +1317,10 @@ public class HttpExchange {
 					} finally {
 						finishTerminalTask();
 					}
-				}).name(p.getActionName()).dispatchMode(handler.Mode).onCancel(this::onTerminalTaskCancel)
+				}).name(p.getActionName()).dispatchMode(h.Mode).onCancel(this::onTerminalTaskCancel)
 						.executeOneByOne(context.channel().id(), server.task11Executor);
 			}
-		} else if (handler.Mode == DispatchMode.Direct) {
+		} else if (h.Mode == DispatchMode.Direct) {
 			TaskSpec.ofAction(() -> handle.onAbortStream(this)).name("fireAbortStreamHandle").call();
 		} else {
 			endStreamTaskPending = true;
@@ -1326,7 +1330,7 @@ public class HttpExchange {
 				} finally {
 					finishTerminalTask();
 				}
-			}).name("fireAbortStreamHandle").dispatchMode(handler.Mode).onCancel(this::onTerminalTaskCancel)
+			}).name("fireAbortStreamHandle").dispatchMode(h.Mode).onCancel(this::onTerminalTaskCancel)
 					.executeOneByOne(context.channel().id(), server.task11Executor);
 		}
 	}
@@ -1346,10 +1350,7 @@ public class HttpExchange {
 		if (frame instanceof CloseWebSocketFrame)
 			inStreamMode = false;
 		if (!server.noProcedure && h.Level != TransactionLevel.None) {
-			var zeze = server.zeze;
-			if (zeze == null)
-				throw new IllegalStateException("HttpServer has no Application for transactional handler");
-			var p = zeze.newProcedure(() -> {
+			var p = requireZeze().newProcedure(() -> {
 				fireWebSocket0(frame);
 				return Procedure.Success;
 			}, "fireWebSocket");
@@ -1398,22 +1399,24 @@ public class HttpExchange {
 	}
 
 	// WebSocket 的 onOpen/onClose 按 handler.Mode 与 onContent 同队列（channel.id）串行派发。
-	@SuppressWarnings("ConstantConditions")
 	protected void fireWebSocketNotify(String name, Action0 notify) {
-		if (!server.noProcedure && handler.Level != TransactionLevel.None) {
-			var p = server.zeze.newProcedure(() -> {
+		var h = handler;
+		if (h == null)
+			throw new IllegalStateException("HttpHandler is not set");
+		if (!server.noProcedure && h.Level != TransactionLevel.None) {
+			var p = requireZeze().newProcedure(() -> {
 				notify.run();
 				return Procedure.Success;
 			}, name);
-			if (handler.Mode == DispatchMode.Direct)
+			if (h.Mode == DispatchMode.Direct)
 				TaskSpec.ofProcedure(p).call();
 			else
 				TaskSpec.ofProcedure(p)
-						.dispatchMode(handler.Mode).executeOneByOne(context.channel().id(), server.task11Executor);
-		} else if (handler.Mode == DispatchMode.Direct) {
+						.dispatchMode(h.Mode).executeOneByOne(context.channel().id(), server.task11Executor);
+		} else if (h.Mode == DispatchMode.Direct) {
 			TaskSpec.ofAction(notify).name(name).call();
 		} else {
-			TaskSpec.ofAction(notify).name(name).dispatchMode(handler.Mode)
+			TaskSpec.ofAction(notify).name(name).dispatchMode(h.Mode)
 					.executeOneByOne(context.channel().id(), server.task11Executor);
 		}
 	}
@@ -1450,22 +1453,25 @@ public class HttpExchange {
 		return true;
 	}
 
-	@SuppressWarnings("ConstantConditions")
 	protected void fireWebSocket0(WebSocketFrame frame) throws Exception {
+		var h = handler;
+		var wsHandle = h != null ? h.WebSocketHandle : null;
+		if (wsHandle == null)
+			throw new IllegalStateException("WebSocketHandle is not set");
 		switch (frame) {
 		case BinaryWebSocketFrame ignored -> {
 			isWebSocketTextContent = false;
 			if (checkWebSocketContentSize(frame))
-				handler.WebSocketHandle.onContent(this, frame.content(), false, frame.isFinalFragment());
+				wsHandle.onContent(this, frame.content(), false, frame.isFinalFragment());
 		}
 		case TextWebSocketFrame ignored -> {
 			isWebSocketTextContent = true;
 			if (checkWebSocketContentSize(frame))
-				handler.WebSocketHandle.onContent(this, frame.content(), true, frame.isFinalFragment());
+				wsHandle.onContent(this, frame.content(), true, frame.isFinalFragment());
 		}
 		case ContinuationWebSocketFrame ignored -> {
 			if (checkWebSocketContentSize(frame))
-				handler.WebSocketHandle.onContent(this, frame.content(), isWebSocketTextContent, frame.isFinalFragment());
+				wsHandle.onContent(this, frame.content(), isWebSocketTextContent, frame.isFinalFragment());
 		}
 		case CloseWebSocketFrame closeFrame -> {
 			int status = closeFrame.statusCode();
@@ -1475,13 +1481,13 @@ public class HttpExchange {
 			retainStreamTask();
 			try {
 				closeConnectionOnFlush(sendWebSocket(closeFrame.retainedDuplicate()));
-				handler.WebSocketHandle.onClose(this, status, reason);
+				wsHandle.onClose(this, status, reason);
 			} finally {
 				releaseStreamTask();
 			}
 		}
-		case PingWebSocketFrame ignored -> handler.WebSocketHandle.onPing(this, frame.content());
-		case PongWebSocketFrame ignored -> handler.WebSocketHandle.onPong(this, frame.content());
+		case PingWebSocketFrame ignored -> wsHandle.onPing(this, frame.content());
+		case PongWebSocketFrame ignored -> wsHandle.onPong(this, frame.content());
 		default -> {
 			Netty.logger.error("unknown websocket message type = {} from {}",
 					frame.getClass().getName(), context.channel().remoteAddress());
@@ -1494,9 +1500,10 @@ public class HttpExchange {
 		try {
 			if (inStreamMode) {
 				inStreamMode = false;
-				if (handler != null && handler.isWebSocketMode()) {
-					//noinspection ConstantConditions
-					fireWebSocketNotify("fireWebSocketClose", () -> handler.WebSocketHandle.onClose(
+				var h = handler;
+				var wsHandle = h != null ? h.WebSocketHandle : null;
+				if (wsHandle != null) {
+					fireWebSocketNotify("fireWebSocketClose", () -> wsHandle.onClose(
 							this, WebSocketCloseStatus.ABNORMAL_CLOSURE.code(), ""));
 				} else {
 					streamAborted = true;

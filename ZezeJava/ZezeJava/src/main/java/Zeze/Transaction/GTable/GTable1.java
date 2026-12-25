@@ -13,15 +13,13 @@ import Zeze.Util.Json;
 import Zeze.Util.Reflect;
 import org.jspecify.annotations.Nullable;
 
-import static Zeze.Util.Json.ensureNotNull;
-
 /** 按值记录变更的事务二维表，外层 PMap2 保存 BeanMap1 行。行键和列键按引用保存，须不可变。 */
 @SuppressWarnings("unchecked")
 public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 	public static final class Factory<R, C, V> implements Supplier<Map<C, V>> {
 		private final Map2Meta<R, BeanMap1<C, V>> pmapMeta;
 		private final Map1Meta<C, V> bmapMeta;
-		private final Json.FieldMeta fm1;
+		private final Json.KeyReader rowKeyParser;
 		private final Json.FieldMeta fm2;
 
 		private Factory(Map2Meta<R, BeanMap1<C, V>> pmapMeta, Map1Meta<C, V> bmapMeta) {
@@ -30,9 +28,7 @@ public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 			// 工厂发布前一次性初始化两层 JSON 元数据。
 			try {
 				var dummyField = GTable1.class.getDeclaredField("pMap2");
-				fm1 = new Json.FieldMeta(0x3c, 0, "PMap2", BeanMap1.class, this::get,
-					Json.ClassMeta.getKeyReaderOrFallback(Json.instance, pmapMeta.keyClass, "GTable1 row key"),
-					dummyField);
+				rowKeyParser = Json.ClassMeta.getKeyReaderOrFallback(Json.instance, pmapMeta.keyClass, "GTable1 row key");
 				// 自定义值按实际类型选择 JSON 解析器。
 				fm2 = new Json.FieldMeta(0x30 + Json.ClassMeta.getType(bmapMeta.valueClass),
 					0, "BeanMap1", bmapMeta.valueClass,
@@ -68,13 +64,12 @@ public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 			if (reader.next() != '{')
 				return obj;
 			var factory = (Factory<?, ?, ?>)obj.factory;
-			var fm1 = factory.fm1;
 			var fm2 = factory.fm2;
-			var keyParser = ensureNotNull(fm1.keyParser);
+			var keyParser = factory.rowKeyParser;
 			for (int b = reader.skipNext(); b != '}'; b = reader.skipVar('}')) {
 				var k = keyParser.parse(reader, b);
 				if (reader.skipColon() == '{') {
-					var map = (BeanMap1<Object, Object>)ensureNotNull(fm1.ctor).create();
+					var map = (BeanMap1<Object, Object>)factory.get();
 					reader.parseMap0(map, classMeta, fm2);
 					if (!map.isEmpty())
 						obj.pMap2.put(k, map);

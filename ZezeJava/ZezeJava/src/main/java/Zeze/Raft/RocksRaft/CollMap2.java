@@ -121,7 +121,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		map = ((LogMap2<K, V>)_log).requireValue();
+		map = ((LogMap2<K, V>)_log).getValue();
 	}
 
 	@Override
@@ -162,8 +162,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 			var mapLog = (LogMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			copied.forEach((k, v) -> v.initRootInfo(rootInfo(), this));
-			var cur = mapLog.getValue();
-			if (cur != null && !cur.isEmpty())
+			if (!mapLog.getValue().isEmpty())
 				mapLog.clear();
 			mapLog.putAll(copied);
 		} else

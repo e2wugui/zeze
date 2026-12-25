@@ -13,15 +13,13 @@ import Zeze.Util.Json;
 import Zeze.Util.Reflect;
 import org.jspecify.annotations.Nullable;
 
-import static Zeze.Util.Json.ensureNotNull;
-
 /** 保存受管 Bean 值的事务二维表，外层 PMap2 保存 BeanMap2 行。行键和列键按引用保存，须不可变。 */
 @SuppressWarnings("unchecked")
 public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C, V> {
 	public static final class Factory<R, C, V extends Bean, VReadOnly> implements Supplier<Map<C, V>> {
 		private final Map2Meta<R, BeanMap2<C, V, VReadOnly>> pmapMeta;
 		private final Map2Meta<C, V> bmapMeta;
-		private final Json.FieldMeta fm1;
+		private final Json.KeyReader rowKeyParser;
 		private final Json.FieldMeta fm2;
 
 		private Factory(Map2Meta<R, BeanMap2<C, V, VReadOnly>> pmapMeta, Map2Meta<C, V> bmapMeta) {
@@ -30,9 +28,7 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 			// 工厂发布前一次性初始化两层 JSON 元数据。
 			try {
 				var dummyField = GTable2.class.getDeclaredField("pMap2");
-				fm1 = new Json.FieldMeta(0x3c, 0, "PMap2", BeanMap2.class, this::get,
-					Json.ClassMeta.getKeyReaderOrFallback(Json.instance, pmapMeta.keyClass, "GTable2 row key"),
-					dummyField);
+				rowKeyParser = Json.ClassMeta.getKeyReaderOrFallback(Json.instance, pmapMeta.keyClass, "GTable2 row key");
 				fm2 = new Json.FieldMeta(0x3c, 0, "BeanMap2", bmapMeta.valueClass,
 					Json.ClassMeta.getDefCtor(bmapMeta.valueClass),
 					Json.ClassMeta.getKeyReaderOrFallback(Json.instance, bmapMeta.keyClass, "GTable2 column key"),
@@ -66,14 +62,13 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 			if (reader.next() != '{')
 				return obj;
 			var factory = (Factory<?, ?, ?, ?>)obj.factory;
-			var fm1 = factory.fm1;
 			var fm2 = factory.fm2;
-			var keyParser = ensureNotNull(fm1.keyParser);
+			var keyParser = factory.rowKeyParser;
 			for (int b = reader.skipNext(); b != '}'; b = reader.skipVar('}')) {
 				var k = keyParser.parse(reader, b);
 				if (reader.skipColon() == '{') {
 					//noinspection rawtypes
-					var map = (BeanMap2)ensureNotNull(fm1.ctor).create();
+					var map = (BeanMap2)factory.get();
 					reader.parseMap0(map, classMeta, fm2);
 					if (!map.isEmpty())
 						obj.pMap2.put(k, map);

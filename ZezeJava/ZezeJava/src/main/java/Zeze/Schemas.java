@@ -56,8 +56,10 @@ public class Schemas implements Serializable {
 
 		@Override
 		public int hashCode() {
-			//noinspection DataFlowIssue
-			return previous.name.hashCode() * 31 + current.name.hashCode();
+			var prev = previous;
+			var cur = current;
+			return Objects.hashCode(prev != null ? prev.name : null) * 31
+					+ Objects.hashCode(cur != null ? cur.name : null);
 		}
 
 		@Override
@@ -87,10 +89,16 @@ public class Schemas implements Serializable {
 		}
 
 		public void update() {
+			var b = bean;
+			if (b == null) {
+				if (updates.isEmpty() && updateVariables.isEmpty())
+					return;
+				throw new IllegalStateException("CheckResult bean is not set");
+			}
 			for (var update : updates)
-				update.accept(Objects.requireNonNull(bean));
+				update.accept(b);
 			for (var update : updateVariables)
-				update.accept(Objects.requireNonNull(bean));
+				update.accept(b);
 		}
 	}
 
@@ -372,6 +380,13 @@ public class Schemas implements Serializable {
 			type = s.compile(typeName, keyName, valueName);
 		}
 
+		private Type requireType() {
+			var t = type;
+			if (t == null)
+				throw new IllegalStateException("Schemas.Variable type is not compiled: " + name + " (" + typeName + ")");
+			return t;
+		}
+
 		public boolean isCompatible(String parent, Variable other, Context context) {
 			boolean res = true;
 			// dynamic 兼容检查。
@@ -395,20 +410,20 @@ public class Schemas implements Serializable {
 				}
 			}
 
-			return Objects.requireNonNull(type).isCompatible(parent + '.' + name, other.type, context, bean -> {
+			return requireType().isCompatible(parent + '.' + name, other.type, context, bean -> {
 				typeName = bean.name;
 				type = bean;
 			}, bean -> {
-				//noinspection DataFlowIssue
-				keyName = type.keyName;
-				valueName = type.valueName;
+				var t = requireType();
+				keyName = t.keyName;
+				valueName = t.valueName;
 			}) && res;
 		}
 
 		public final void update() {
-			//noinspection DataFlowIssue
-			keyName = type.keyName;
-			valueName = type.valueName;
+			var t = requireType();
+			keyName = t.keyName;
+			valueName = t.valueName;
 		}
 	}
 
@@ -479,12 +494,14 @@ public class Schemas implements Serializable {
 
 			boolean res = true;
 
+			var config = context.getConfig();
+			if (config == null)
+				throw new IllegalStateException("Schemas.Context config is not set");
 			// 先检查是不是反悔
 			for (var vOldDeleted : beanOther.deletedVars.values()) {
 				var vThis = variables.get(vOldDeleted.id);
 				if (vThis != null) {
-					//noinspection DataFlowIssue
-					if (context.getConfig().getAllowSchemasReuseVariableIdWithSameType()
+					if (config.getAllowSchemasReuseVariableIdWithSameType()
 							&& vThis.isCompatible(getName(), vOldDeleted, context)) {
 						// 反悔
 						logger.info("Regret Success. Variable={}.{}", getName(), vThis.name);
@@ -587,8 +604,7 @@ public class Schemas implements Serializable {
 				var value = e.getValue();
 				varNames.add(value.name);
 				varIds.add(value.id);
-				//noinspection DataFlowIssue
-				value.type.buildRelationalColumns(isKey, value, varNames, varIds, columns, mapping);
+				value.requireType().buildRelationalColumns(isKey, value, varNames, varIds, columns, mapping);
 				varIds.removeLast();
 				varNames.removeLast();
 			}
@@ -596,9 +612,9 @@ public class Schemas implements Serializable {
 	}
 
 	public static class Table implements Serializable {
-		public @Nullable String name; // FullName, sample: demo_Module1_Table1
-		public @Nullable String keyName;
-		public @Nullable String valueName;
+		public String name = ""; // FullName, sample: demo_Module1_Table1
+		public String keyName = "";
+		public String valueName = "";
 		public int version;
 		public transient @Nullable Type keyType;
 		public transient @Nullable Type valueType;
@@ -635,18 +651,31 @@ public class Schemas implements Serializable {
 			bb.WriteInt(version);
 		}
 
+		private Type requireKeyType() {
+			var t = keyType;
+			if (t == null)
+				throw new IllegalStateException("Schemas.Table keyType is not compiled: " + name);
+			return t;
+		}
+
+		private Type requireValueType() {
+			var t = valueType;
+			if (t == null)
+				throw new IllegalStateException("Schemas.Table valueType is not compiled: " + name);
+			return t;
+		}
+
 		public boolean isCompatible(Table other, Context context) {
-			//noinspection DataFlowIssue
 			if (!name.equals(other.name)) {
 				logger.error("table name is not matched: {} -> {}", other.name, name);
 				return false;
 			}
 
-			boolean res = Objects.requireNonNull(keyType).isCompatible(Objects.requireNonNull(name), other.keyType, context, bean -> {
+			boolean res = requireKeyType().isCompatible(name, other.keyType, context, bean -> {
 				keyName = bean.name;
 				keyType = bean;
 			}, null);
-			return Objects.requireNonNull(valueType).isCompatible(Objects.requireNonNull(name), other.valueType, context, bean -> {
+			return requireValueType().isCompatible(name, other.valueType, context, bean -> {
 				valueName = bean.name;
 				valueType = bean;
 			}, null) && res;
@@ -663,20 +692,20 @@ public class Schemas implements Serializable {
 		public String buildRelationalColumns(ArrayList<Column> columns, DatabaseRelationalMapping mapping) {
 			String keyColumns;
 
+			var keyT = requireKeyType();
 			// 构造一个虚拟变量。Column需要用到。
 			var varKey = new Variable();
 			varKey.name = "__key";
 			varKey.id = 1; // 这里用"1"，因为关系表Table(Key,Value)，需要加一级虚拟Bean，只要保证这一级varId不重复即可，见后面的"2"。
-			//noinspection DataFlowIssue
-			varKey.typeName = keyType.name;
-			varKey.type = keyType;
-			if (keyType instanceof Bean) {
+			varKey.typeName = keyT.name;
+			varKey.type = keyT;
+			if (keyT instanceof Bean) {
 				// 肯定是BeanKey。
 				var varNames = new ArrayList<String>();
 				varNames.add(varKey.name);
 				var varIds = new ArrayList<Integer>();
 				varIds.add(varKey.id);
-				keyType.buildRelationalColumns(true, varKey, varNames, varIds, columns, mapping);
+				keyT.buildRelationalColumns(true, varKey, varNames, varIds, columns, mapping);
 				columns.sort(new ColumnComparator());
 				var sb = new StringBuilder();
 				for (var column : columns) {
@@ -688,14 +717,13 @@ public class Schemas implements Serializable {
 			} else {
 				keyColumns = varKey.name;
 				var varIds = new int[]{varKey.id};
-				columns.add(new Column(varKey.name, varIds, varKey, keyType.toSqlType(true, mapping)));
+				columns.add(new Column(varKey.name, varIds, varKey, keyT.toSqlType(true, mapping)));
 			}
 			var varNames = new ArrayList<String>();
 			var varIds = new ArrayList<Integer>();
 			varIds.add(2); // 这里用"2"，因为关系表Table(Key,Value)，需要加一级虚拟Bean，只要保证这一级varId不重复即可，见上面的"1"。
 			// 【注意】valueType 肯定是Bean，下面调用的参数”Variable varKey“并不会被用到，这里用它是为了避免@NotNull警告。
-			//noinspection DataFlowIssue
-			valueType.buildRelationalColumns(false, varKey, varNames, varIds, columns, mapping);
+			requireValueType().buildRelationalColumns(false, varKey, varNames, varIds, columns, mapping);
 
 			// 构建好就排序，不能再diff的时候排序，有可能diff不会被调用。
 			var comparator = new ColumnComparator();
@@ -737,7 +765,7 @@ public class Schemas implements Serializable {
 		// 备份必须等全部兼容检查通过后执行，成功后才能更新模式上下文。
 		// 中断后重启的重跑由各后端 renameTable 的幂等性兜底。
 		for (var rename : renames) {
-			var name = Objects.requireNonNull(rename.getKey().name);
+			var name = rename.getKey().name;
 			var table = app.getTable(name);
 			if (table != null && table.isMemory())
 				continue; // Memory 表的本地库在兼容性检查之前已重建。
@@ -773,7 +801,6 @@ public class Schemas implements Serializable {
 					throw new IllegalStateException("table version less than current version");
 				// 版本发生了变更：一般意味着不兼容修改，此时renameTable。延迟到检查全部通过后执行。
 				if (table.version > otherTable.version) {
-					//noinspection DataFlowIssue
 					if (!table.name.equals(otherTable.name))
 						throw new IllegalStateException(Str.format("table name is not matched {} -> {}", table.name, otherTable.name));
 					if (renames != null)
@@ -805,7 +832,7 @@ public class Schemas implements Serializable {
 		for (int count = readCount(bb); count > 0; --count) {
 			var table = new Table();
 			table.decode(bb);
-			if (tables.put(Objects.requireNonNull(table.name), table) != null)
+			if (tables.put(table.name, table) != null)
 				throw new IllegalStateException("duplicate table=" + table.name);
 		}
 		for (int count = readCount(bb); count > 0; --count) {
@@ -869,7 +896,7 @@ public class Schemas implements Serializable {
 	}
 
 	public void addTable(Table table) {
-		if (tables.putIfAbsent(Objects.requireNonNull(table.name), table) != null)
+		if (tables.putIfAbsent(table.name, table) != null)
 			throw new IllegalStateException("AddTable duplicate=" + table.name);
 	}
 
@@ -895,8 +922,7 @@ public class Schemas implements Serializable {
 			this.name = name;
 			this.varIds = varIds;
 			this.variableId = variable.id;
-			//noinspection DataFlowIssue
-			this.variableTypeName = variable.type.name;
+			this.variableTypeName = variable.requireType().name;
 			this.sqlType = sqlType;
 		}
 	}
@@ -910,8 +936,8 @@ public class Schemas implements Serializable {
 
 	public static class RelationalTable {
 		public final String tableName;
-		public final ArrayList<Column> current = new ArrayList<>();
-		public @Nullable String currentKeyColumns;
+		public final ArrayList<Column> current;
+		public final String currentKeyColumns;
 		public @Nullable String previousKeyColumns; // 旧key列序（主键未变时不重建，避免InnoDB整表拷贝）
 		public final ArrayList<Column> previous = new ArrayList<>();
 
@@ -929,7 +955,13 @@ public class Schemas implements Serializable {
 		}
 
 		public RelationalTable(String name) {
+			this(name, new ArrayList<>(), "");
+		}
+
+		public RelationalTable(String name, ArrayList<Column> current, String currentKeyColumns) {
 			tableName = name;
+			this.current = current;
+			this.currentKeyColumns = currentKeyColumns;
 		}
 
 		public String createTableSql() {
@@ -1029,8 +1061,9 @@ public class Schemas implements Serializable {
 	}
 
 	public static RelationalTable newRelationalTable(DatabaseRelationalMapping mapping, Table cur, @Nullable Table other) {
-		var relational = new RelationalTable(Objects.requireNonNull(cur.name));
-		relational.currentKeyColumns = cur.buildRelationalColumns(relational.current, mapping);
+		var current = new ArrayList<Column>();
+		var currentKeyColumns = cur.buildRelationalColumns(current, mapping);
+		var relational = new RelationalTable(cur.name, current, currentKeyColumns);
 
 		// 若存在旧表定义，则构建旧列并计算表结构变更差异。
 		logger.info("current.columns={}", relational.current);
@@ -1046,6 +1079,8 @@ public class Schemas implements Serializable {
 	public @Nullable RelationalTable newRelationalTable(Application zeze , Zeze.Transaction.Table table) {
 		if (table.getDatabase() instanceof DatabaseRelationalMapping mapping) {
 			var cur = tables.get(table.getName());
+			if (cur == null)
+				throw new IllegalStateException("schema table not found: " + table.getName());
 			var previous = zeze.getSchemasPrevious();
 			var other = previous != null ? previous.tables.get(table.getName()) : null;
 			return newRelationalTable(mapping, cur, other);

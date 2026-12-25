@@ -163,9 +163,9 @@ public class TestGTableJsonFactoryInit {
 
 	@Test
 	public void testFieldsAreFinalLockingInSafePublication() throws Exception {
-		// 机制锁定：fm1/fm2为final（构造期赋值+CHM安全发布=观察者不可能见到部分初始化）。
+		// 机制锁定：rowKeyParser/fm2为final（构造期赋值+CHM安全发布=观察者不可能见到部分初始化）。
 		for (var c : List.of(GTable1.Factory.class, GTable2.Factory.class))
-			for (var name : List.of("fm1", "fm2"))
+			for (var name : List.of("rowKeyParser", "fm2"))
 				Assertions.assertTrue(Modifier.isFinal(c.getDeclaredField(name).getModifiers()),
 						c.getSimpleName() + '.' + name + "必须为final（构造期构建）");
 	}

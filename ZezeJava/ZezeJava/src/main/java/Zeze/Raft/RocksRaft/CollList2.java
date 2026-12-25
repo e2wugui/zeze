@@ -144,18 +144,18 @@ public class CollList2<V extends Bean> extends CollList<V> {
 		var tmp = list;
 		for (var opLog : log.getOpLogs()) {
 			tmp = switch (opLog.op) {
-				case LogList1.OpLog.OP_MODIFY -> {
+				case LogList.OpLog.OP_MODIFY -> {
 					var v = opLog.requireValue();
 					v.initRootInfo(rootInfo(), this);
 					yield tmp.with(opLog.index, v);
 				}
-				case LogList1.OpLog.OP_ADD -> {
+				case LogList.OpLog.OP_ADD -> {
 					var v = opLog.requireValue();
 					v.initRootInfo(rootInfo(), this);
 					yield tmp.plus(opLog.index, v);
 				}
-				case LogList1.OpLog.OP_REMOVE -> tmp.minus(opLog.index);
-				case LogList1.OpLog.OP_CLEAR -> Persistents.vector();
+				case LogList.OpLog.OP_REMOVE -> tmp.minus(opLog.index);
+				case LogList.OpLog.OP_CLEAR -> Persistents.vector();
 				default -> tmp;
 			};
 		}
@@ -169,7 +169,7 @@ public class CollList2<V extends Bean> extends CollList<V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		list = ((LogList2<V>)_log).requireValue();
+		list = ((LogList2<V>)_log).getValue();
 	}
 
 	@Override
@@ -202,8 +202,7 @@ public class CollList2<V extends Bean> extends CollList<V> {
 			var listLog = (LogList2<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			Persistents.forEach(copied, this, (self, v) -> v.initRootInfo(self.rootInfo(), self));
-			var cur = listLog.getValue();
-			if (cur != null && !cur.isEmpty())
+			if (!listLog.getValue().isEmpty())
 				listLog.clear();
 			listLog.addAll(copied);
 		} else

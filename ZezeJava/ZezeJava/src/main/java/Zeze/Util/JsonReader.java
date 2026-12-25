@@ -60,13 +60,12 @@ public final class JsonReader {
 		1e302, 1e303, 1e304, 1e305, 1e306, 1e307, 1e308
 	};
 
-	private static final ThreadLocal<JsonReader> localReaders = ensureNotNull(
-		ThreadLocal.withInitial(JsonReader::new));
+	private static final ThreadLocal<JsonReader> localReaders = ThreadLocal.withInitial(JsonReader::new);
 	private static @Nullable String @Nullable [] poolStrs;
 	private static int poolSize = 1024;
 
 	public static JsonReader local() {
-		return ensureNotNull(localReaders.get());
+		return localReaders.get();
 	}
 
 	public static void removeLocal() {
@@ -828,7 +827,7 @@ public final class JsonReader {
 							Creator<?> ctor = fm.ctor;
 							if (ctor != null) {
 								@SuppressWarnings("unchecked")
-								Collection<@Nullable Object> c2 = ensureNotNull((Collection<@Nullable Object>)ctor.create());
+								Collection<@Nullable Object> c2 = (Collection<@Nullable Object>)ctor.create();
 								unsafe.putObject(obj, offset, c = c2);
 							} else {
 								ClassMeta<?> cm = classMeta.json.getClassMeta(fm.klass);
@@ -860,7 +859,7 @@ public final class JsonReader {
 							Creator<?> ctor = fm.ctor;
 							if (ctor != null) {
 								@SuppressWarnings("unchecked")
-								Map<Object, @Nullable Object> m2 = ensureNotNull((Map<Object, @Nullable Object>)ctor.create());
+								Map<Object, @Nullable Object> m2 = (Map<Object, @Nullable Object>)ctor.create();
 								unsafe.putObject(obj, offset, m = m2);
 							} else {
 								ClassMeta<?> cm = classMeta.json.getClassMeta(fm.klass);
@@ -983,7 +982,9 @@ public final class JsonReader {
 		depth++;
 		try {
 			int b = skipNext();
-			KeyReader keyParser = ensureNotNull(fm.keyParser);
+			KeyReader keyParser = fm.keyParser;
+			if (keyParser == null)
+				throw new IllegalStateException("missing keyParser for map field: " + fm.getName());
 			switch (fm.type & 0xf) {
 			case TYPE_BOOLEAN:
 				for (; b != '}'; b = skipVar('}')) {

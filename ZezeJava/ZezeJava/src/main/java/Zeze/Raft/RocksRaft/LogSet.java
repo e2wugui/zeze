@@ -1,29 +1,23 @@
 package Zeze.Raft.RocksRaft;
 
-import org.jspecify.annotations.Nullable;
+import Zeze.Collections.Persistents;
+import org.pcollections.PSet;
 
 /**
  * Set 容器日志基类：在 LogBean 之上携带容器的当前值（PSet）。
  */
 public abstract class LogSet<V> extends LogBean {
-	private org.pcollections.@Nullable PSet<V> value;
+	private PSet<V> value = Persistents.set();
 
 	public LogSet(int typeId) {
 		super(typeId);
 	}
 
-	public final org.pcollections.@Nullable PSet<V> getValue() {
+	public final PSet<V> getValue() {
 		return value;
 	}
 
-	final org.pcollections.PSet<V> requireValue() {
-		var v = value;
-		if (v == null)
-			throw new IllegalStateException("LogSet value is not initialized");
-		return v;
-	}
-
-	public final void setValue(org.pcollections.@Nullable PSet<V> value) {
+	public final void setValue(PSet<V> value) {
 		this.value = value;
 	}
 

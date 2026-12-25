@@ -136,9 +136,7 @@ public final class Transaction {
 	private @Nullable Changes changes;
 	private @Nullable List<Action0> lastRollbackActions;
 
-	void bindRocks(@Nullable Rocks instance) {
-		if (instance == null)
-			return;
+	void bindRocks(Rocks instance) {
 		if (rocks != null && rocks != instance)
 			throw new IllegalStateException("RocksRaft transaction cannot span multiple Rocks instances");
 		rocks = instance;
@@ -342,8 +340,6 @@ public final class Transaction {
 	private void _final_commit_(Procedure procedure) {
 		Savepoint sp = lastSavepoint("_final_commit_");
 		var rocks = procedure.getRocks();
-		if (rocks == null)
-			throw new IllegalStateException("RocksRaft Procedure rocks is not initialized");
 		changes = new Changes(rocks, this, procedure.uniqueRequest);
 		var it = sp.logIterator();
 		if (it != null) {

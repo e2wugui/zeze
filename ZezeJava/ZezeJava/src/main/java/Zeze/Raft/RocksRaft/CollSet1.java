@@ -106,7 +106,7 @@ public class CollSet1<V> extends CollSet<V> {
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		set = ((LogSet1<V>)_log).requireValue();
+		set = ((LogSet1<V>)_log).getValue();
 	}
 
 	@Override
@@ -126,8 +126,7 @@ public class CollSet1<V> extends CollSet<V> {
 			//noinspection unchecked
 			var setLog = (LogSet1<V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
-			var cur = setLog.getValue();
-			if (cur != null && !cur.isEmpty())
+			if (!setLog.getValue().isEmpty())
 				setLog.clear();
 			setLog.addAll(items);
 		} else

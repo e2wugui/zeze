@@ -39,8 +39,8 @@ public abstract class CollMap<K, V> extends Collection implements Iterable<Map.E
 			if (log == null)
 				return map;
 			@SuppressWarnings("unchecked")
-			var mapLog = (LogMap1<K, V>)log;
-			return mapLog.requireValue();
+			var mapLog = (LogMap<K, V>)log;
+			return mapLog.getValue();
 		}
 		return map;
 	}

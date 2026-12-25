@@ -226,9 +226,8 @@ final class MethodOverride {
 				: "Zeze.Builtin.ProviderDirect.ModuleRedirect.RedirectTypeWithHash";
 	}
 
-	@SuppressWarnings("ConstantConditions")
 	String getConcurrentLevelSource() {
 		var source = ((RedirectHash)annotation).ConcurrentLevelSource();
-		return source != null && !source.isBlank() ? source : "0";
+		return !source.isBlank() ? source : "0";
 	}
 }

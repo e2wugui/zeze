@@ -40,7 +40,6 @@ public final class FileMutex implements AutoCloseable {
 			throw new IllegalStateException("acquire " + lockPath.getAbsolutePath() + " failed: "
 					+ ownerDesc, e);
 		}
-		//noinspection ConstantConditions
 		if (lock.fileLock == null) {
 			lock.closeLockFileQuietly();
 			throw new IllegalStateException(ownerDesc + " lock held by another process: "

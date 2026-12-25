@@ -78,11 +78,6 @@ public class Utils {
 		return (int) value;
 	}
 
-	public static <T> T requireNonNull(@Nullable T obj) {
-		if (obj == null)
-			throw new NullPointerException();
-		return obj;
-	}
 	// Guava 的空数组迭代器哨兵也走此强制转换；不能把它改成运行时非空检查。
 	@SuppressWarnings("DataFlowIssue")
 	static <T> T uncheckedCastNullableTToT(@Nullable T t) {

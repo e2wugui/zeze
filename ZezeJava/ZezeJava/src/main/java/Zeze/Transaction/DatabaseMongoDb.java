@@ -232,7 +232,6 @@ public class DatabaseMongoDb extends Database {
 		}
 
 		@Override
-		@SuppressWarnings("ConstantConditions")
 		public @Nullable ByteBuffer find(ByteBuffer key) {
 			if (dropped)
 				return null;
@@ -242,10 +241,9 @@ public class DatabaseMongoDb extends Database {
 			if (doc == null)
 				return null;
 			var valueBinary = doc.get("value", Binary.class);
-			var result = valueBinary != null ? valueBinary.getData() : null;
-			if (result == null)
+			if (valueBinary == null)
 				return null;
-			return ByteBuffer.Wrap(result);
+			return ByteBuffer.Wrap(valueBinary.getData());
 		}
 
 		@Override

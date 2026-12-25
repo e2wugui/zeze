@@ -126,7 +126,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 	@SuppressWarnings("unchecked")
 	@Override
 	public void leaderApplyNoRecursive(Log _log) {
-		map = ((LogSortedMap2<K, V>)_log).requireValue();
+		map = ((LogSortedMap2<K, V>)_log).getValue();
 	}
 
 	@Override
@@ -170,8 +170,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 			var mapLog = (LogSortedMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
 			copied.forEach((k, v) -> v.initRootInfo(rootInfo(), this));
-			var cur = mapLog.getValue();
-			if (cur != null && !cur.isEmpty())
+			if (!mapLog.getValue().isEmpty())
 				mapLog.clear();
 			mapLog.putAll(copied);
 		} else {

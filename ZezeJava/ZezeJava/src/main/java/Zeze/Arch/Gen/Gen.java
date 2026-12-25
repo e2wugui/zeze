@@ -551,7 +551,7 @@ final class Gen {
 		throw new UnsupportedOperationException("unsupported param type: " + type.getName());
 	}
 
-	@SuppressWarnings({"SameParameterValue", "ConstantConditions"})
+	@SuppressWarnings("SameParameterValue")
 	private static boolean isNonNullParameter(AnnotatedElement element) {
 		if (!(element instanceof Parameter parameter))
 			return false;
@@ -560,8 +560,8 @@ final class Gen {
 			return false;
 		if (type.isAnnotationPresent(NonNull.class))
 			return true;
-		AnnotatedElement scope = parameter.getDeclaringExecutable();
-		while (true) {
+		@Nullable AnnotatedElement scope = parameter.getDeclaringExecutable();
+		while (scope != null) {
 			if (scope.isAnnotationPresent(NullUnmarked.class))
 				return false;
 			if (scope.isAnnotationPresent(NullMarked.class))
@@ -574,6 +574,7 @@ final class Gen {
 			} else
 				return false;
 		}
+		return false;
 	}
 
 	void genEncode(StringBuilderCs sb, String prefix, String bbName, String mName,
@@ -637,7 +638,6 @@ final class Gen {
 		}
 	}
 
-	@SuppressWarnings("ConstantConditions")
 	void genDecode(StringBuilderCs sb, String prefix, String bbName, String mName, String fieldPrefix,
 	               List<? extends AnnotatedElement> elements) throws Exception {
 		if (elements.isEmpty())
@@ -669,7 +669,10 @@ final class Gen {
 				sb.appendLine("{}if (({} & 0x{}L) == 0) {", prefix, mName, Long.toHexString(1L << i));
 				genDecode(sb, prefix1, bbName, cls, type, name, isField);
 				sb.appendLine("{}} else", prefix);
-				serializers.get(cls).assignDef.run(sb, prefix1, name);
+				var serializer = serializers.get(cls);
+				if (serializer == null)
+					throw new IllegalStateException("unsupported primitive type: " + cls.getName());
+				serializer.assignDef.run(sb, prefix1, name);
 			} else {
 				sb.appendLine("{}if (({} & 0x{}L) == 0) {", prefix, mName, Long.toHexString(1L << i));
 				genDecode(sb, prefix1, bbName, cls, type, name, isField);

@@ -1,7 +1,5 @@
 package Zeze.Raft.RocksRaft;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -9,29 +7,29 @@ import java.util.TreeMap;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
+import org.jspecify.annotations.Nullable;
 
 /**
- * 与 LogMap2 完全对应，只是继承自 LogSortedMap1，value 使用 PSortedMap。
+ * 与 LogMap2 完全对应，只是继承自 LogSortedMap，value 使用 PSortedMap。
  */
-public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogSortedMap1<K, V> {
+public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogSortedMap<K, V> {
 	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogSortedMap2<");
 
 	private final Set<LogBean> changed = new HashSet<>(); // 收集阶段记录值 bean 的字段修改日志
 	private final Map<K, LogBean> changedWithKey = new TreeMap<>(); // 按 key 索引的字段修改日志，用于编解码与 followerApply
 	private final BeanValueFactory<V> valueFactory;
-	private boolean decoded; // 解码日志已包含完整索引，不再按源 map 重建。
 
 	static int typeId(Class<?> keyClass, Class<?> valueClass) {
 		return Zeze.Transaction.Bean.hashLog(logTypeIdHead, keyClass, valueClass);
 	}
 
 	public LogSortedMap2(Class<K> keyClass, Class<V> valueClass) {
-		super(typeId(keyClass, valueClass), keyClass, valueClass);
+		super(typeId(keyClass, valueClass), SerializeHelper.createCodec(keyClass));
 		valueFactory = BeanValueFactory.of(valueClass);
 	}
 
 	LogSortedMap2(int typeId, SerializeHelper.CodecFuncs<K> keyCodecFuncs, BeanValueFactory<V> valueFactory) {
-		super(typeId, keyCodecFuncs, null);
+		super(typeId, keyCodecFuncs);
 		this.valueFactory = valueFactory;
 	}
 
@@ -54,15 +52,15 @@ public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogS
 		dup.setThis(getThis());
 		dup.setBelong(getBelong());
 		dup.setVariableId(getVariableId());
-		dup.setValue(getValue());
+		dup.copyValueFrom(this);
 		return dup;
 	}
 
 	@SuppressWarnings("unchecked")
 	@Override
 	public void encode(ByteBuffer bb) {
-		var curMap = getValue();
-		if (!decoded && curMap != null) {
+		if (hasLiveValue()) {
+			var curMap = getValue();
 			changedWithKey.clear(); // 活日志重建最终视图，避免重复编码残留陈旧条目。
 			for (var c : changed) {
 				var target = c.requireThis();
@@ -102,6 +100,7 @@ public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogS
 
 	@Override
 	public void decode(IByteBuffer bb) {
+		clearLiveValue();
 		changed.clear();
 		changedWithKey.clear();
 		var keyDecoder = keyCodecFuncs.decoder;
@@ -111,7 +110,7 @@ public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogS
 			changedWithKey.put(key, value);
 		}
 
-		// modified 手工解码（不走 super.decode）：put 项的 value 是 Bean，经 valueFactory 构造后 decode。
+		// modified 中 put 项的 value 是 Bean，经 valueFactory 构造后 decode。
 		var modified = getModified();
 		modified.clear();
 		for (int i = bb.ReadUInt(); i > 0; i--) {
@@ -120,7 +119,6 @@ public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogS
 		}
 		for (int i = bb.ReadUInt(); i > 0; i--)
 			modified.put(keyDecoder.apply(bb), null);
-		decoded = true;
 	}
 
 	@Override

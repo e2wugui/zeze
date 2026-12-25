@@ -733,7 +733,6 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var r = table.getRelationalTable();
 			if (r == null)
 				throw new IllegalStateException("relational table metadata missing: " + name);
-			assert r.currentKeyColumns != null;
 			keyColumns = r.currentKeyColumns;
 			var sql = r.createTableSql();
 			// Schemas 仅为主键中的 string 分量选择 getKeyStringType()，普通 string 值列为 TEXT。
@@ -938,11 +937,8 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 						.append(c.name).append(' ').append(c.sqlType);
 			}
 			// 主键列序未变时不重建主键，避免 InnoDB 整表拷贝。
-			var currentKeyColumns = r.currentKeyColumns;
-			if (currentKeyColumns == null)
-				throw new IllegalStateException("currentKeyColumns missing: " + name);
-			if (!currentKeyColumns.equals(r.previousKeyColumns))
-				sb.append(", DROP PRIMARY KEY, ADD PRIMARY KEY (").append(currentKeyColumns).append(')');
+			if (!r.currentKeyColumns.equals(r.previousKeyColumns))
+				sb.append(", DROP PRIMARY KEY, ADD PRIMARY KEY (").append(r.currentKeyColumns).append(')');
 			var sql = sb.toString();
 			logger.info("tryAlter {} {}", table.getName(), sql);
 

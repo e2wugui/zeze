@@ -548,7 +548,6 @@ public class Test {
 		}
 	}
 
-	@SuppressWarnings("ConstantConditions") // 保留故障注入测试中的防御性空检查
 	private void randomTriggerFailActions() throws Exception {
 		while (running) {
 			var fa = failActions.get(Random.getInstance().nextInt(failActions.size()));
@@ -567,9 +566,10 @@ public class Test {
 					System.out.println("___________________________________________");
 					System.out.println("___________________________________________");
 					for (var raft : rafts.values()) {
-						if (raft.raft != null && raft.raft.getLogSequence() != null) {
-							raft.raft.isShutdown = true;
-							raft.raft.getLogSequence().close();
+						var r = raft.raft;
+						if (r != null) {
+							r.isShutdown = true;
+							r.getLogSequence().close();
 						}
 					}
 					System.exit(-1);
@@ -754,27 +754,26 @@ public class Test {
 
 		// 非重入，由调用者保证串行调用。
 		@Override
-		@SuppressWarnings("ConstantConditions") // 保留故障注入测试中的防御性空检查
 		public SnapshotResult snapshot(String path) throws IOException, RocksDBException {
 			SnapshotResult result = new SnapshotResult();
-			getRaft().lock();
+			var raft = requireRaft();
+			raft.lock();
 			try {
-				if (getRaft().getLogSequence() != null) {
-					var lastAppliedLog = getRaft().getLogSequence().lastAppliedLogTermIndex();
-					if (lastAppliedLog != null) {
-						result.lastIncludedIndex = lastAppliedLog.getIndex();
-						result.lastIncludedTerm = lastAppliedLog.getTerm();
-						var bb = ByteBuffer.Allocate();
-						logger.info("{} Snapshot Count={}", getRaft().getName(), count);
-						bb.WriteLong(count);
+				var logSeq = raft.getLogSequence();
+				var lastAppliedLog = logSeq.lastAppliedLogTermIndex();
+				if (lastAppliedLog != null) {
+					result.lastIncludedIndex = lastAppliedLog.getIndex();
+					result.lastIncludedTerm = lastAppliedLog.getTerm();
+					var bb = ByteBuffer.Allocate();
+					logger.info("{} Snapshot Count={}", raft.getName(), count);
+					bb.WriteLong(count);
 					AtomicOutputFile.writeAtomically(Paths.get(path),
 							file -> file.write(bb.Bytes, bb.ReadIndex, bb.size()));
-						getRaft().getLogSequence().commitSnapshot(path, result.lastIncludedIndex);
-						result.success = true;
-					}
+					logSeq.commitSnapshot(path, result.lastIncludedIndex);
+					result.success = true;
 				}
 			} finally {
-				getRaft().unlock();
+				raft.unlock();
 			}
 			return result;
 		}

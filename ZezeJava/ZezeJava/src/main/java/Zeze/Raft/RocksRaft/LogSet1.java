@@ -38,7 +38,7 @@ public class LogSet1<V> extends LogSet<V> {
 	}
 
 	public final boolean add(V item) {
-		var cur = requireValue();
+		var cur = getValue();
 		var newSet = cur.plus(item);
 		if (newSet != cur) {
 			modified.put(item, PRESENT);
@@ -51,7 +51,7 @@ public class LogSet1<V> extends LogSet<V> {
 	public final void addAll(Collection<? extends V> items) {
 		if (items.isEmpty())
 			return;
-		var cur = requireValue();
+		var cur = getValue();
 		var next = cur.plusAll(items);
 		if (next != cur) {
 			if (cur.isEmpty())
@@ -67,7 +67,7 @@ public class LogSet1<V> extends LogSet<V> {
 	}
 
 	public final boolean remove(V item) {
-		var cur = requireValue();
+		var cur = getValue();
 		var newSet = cur.minus(item);
 		if (newSet != cur) {
 			modified.put(item, null);
@@ -78,7 +78,7 @@ public class LogSet1<V> extends LogSet<V> {
 	}
 
 	public final void clear() {
-		requireValue().forEach(e -> modified.put(e, null));
+		getValue().forEach(e -> modified.put(e, null));
 		setValue(Persistents.set());
 	}
 
