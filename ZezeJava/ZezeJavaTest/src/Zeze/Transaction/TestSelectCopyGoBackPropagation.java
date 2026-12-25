@@ -174,10 +174,8 @@ public class TestSelectCopyGoBackPropagation {
 		try {
 			var globalAgent = new GlobalAgent(app, new String[]{"127.0.0.1"}, 0);
 			var agent = globalAgent.getAgents()[0];
-			var releaserField = GlobalAgentBase.class.getDeclaredField("releaser");
-			releaserField.setAccessible(true);
 
-			var releasingErr = new AtomicReference<@Nullable Throwable>();
+			var connectErr = new AtomicReference<@Nullable Throwable>();
 			var fastFailErr = new AtomicReference<@Nullable Throwable>();
 
 			var rc = app.newProcedure(() -> {
@@ -186,40 +184,32 @@ public class TestSelectCopyGoBackPropagation {
 					Assertions.assertNotNull(current);
 					Assertions.assertTrue(current.isCompleted(), "whileCommit 中事务应处于 Completed 状态");
 
-					// 1. agent.isReleasing() 分支：Completed 事务必须直接抛出 GoBackZeze，而非调 throwAbort 抛 State Is Not Running
-					try {
-						var releaserCtor = GlobalAgentBase.Releaser.class
-								.getDeclaredConstructor(Application.class, int.class, long.class);
-						releaserCtor.setAccessible(true);
-						releaserField.set(agent, releaserCtor.newInstance(app, 0, Long.MAX_VALUE));
-						globalAgent.acquire(table.encodeGlobalKey(99L), GlobalCacheManagerConst.StateShare, false, false);
-					} catch (Throwable t) {
-						releasingErr.set(t);
-					} finally {
-						try {
-							releaserField.set(agent, null);
-						} catch (IllegalAccessException e) {
-							releasingErr.set(e);
-						}
-					}
-
-					// 2. Agent.verifyFastFail -> throwException：Completed 事务必须抛出业务 IllegalStateException，而非 Abort: State Is Not Running
+					// 1. Agent.verifyFastFail -> throwException：Completed 事务必须抛出业务 IllegalStateException，而非 Abort: State Is Not Running
 					try {
 						agent.setFastFail();
 						agent.verifyFastFail();
 					} catch (Throwable t) {
 						fastFailErr.set(t);
 					}
+
+					// 2. Agent.connect 失败：Completed 事务必须抛出业务 IllegalStateException，而非调 throwAbort 抛 State Is Not Running
+					try {
+						globalAgent.acquire(table.encodeGlobalKey(99L), GlobalCacheManagerConst.StateShare, false, false);
+					} catch (Throwable t) {
+						connectErr.set(t);
+					}
 				});
 				return Procedure.Success;
 			}, "completedWhileCommit").call();
 
 			Assertions.assertEquals(Procedure.Success, rc);
-			Assertions.assertInstanceOf(GoBackZeze.class, releasingErr.get(),
-					"Completed 事务遇到 releasing 应抛 GoBackZeze，实际=" + releasingErr.get());
 			var ff = fastFailErr.get();
 			Assertions.assertInstanceOf(IllegalStateException.class, ff);
 			Assertions.assertTrue(Objects.requireNonNull(ff).getMessage().contains("FastErrorPeriod"), ff::getMessage);
+			var ce = connectErr.get();
+			Assertions.assertInstanceOf(IllegalStateException.class, ce,
+					"Completed 事务遇到 connect/fastFail 应抛业务 IllegalStateException，实际=" + ce);
+			Assertions.assertFalse(Objects.requireNonNull(ce).getMessage().contains("State Is Not Running"), ce::getMessage);
 		} finally {
 			app.stop();
 		}

@@ -333,10 +333,6 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		@Override
-		protected void cancelPending() {
-		}
-
-		@Override
 		public void keepAlive() {
 			assertLeaseValidOrHalt();
 			var so = connector.TryGetReadySocket();
@@ -446,19 +442,6 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				if (closedCleanly)
 					markReleased();
 			}
-		}
-
-		@Override
-		public void startRelease(Application zeze, @Nullable Runnable endAction) {
-			if (leaseEnabled) {
-				// 范式 D 严禁走旧 Releaser，直接熔断由 DB 栅栏接管。
-				markTaintedAndHalt("Legacy startRelease forbidden under Paradigm-D lease");
-				return;
-			}
-			super.startRelease(zeze, endAction);
-			var socket = connector.TryGetReadySocket();
-			if (socket != null)
-				socket.close();
 		}
 	}
 
@@ -625,13 +608,6 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	public @Nullable AcquireResult acquire(Binary gkey, int state, boolean fresh, boolean noWait) {
 		assertAllLeasesValidOrHalt();
 		var agent = agents[getGlobalCacheManagerHashIndex(gkey)];
-		if (agent.isReleasing()) {
-			agent.setFastFail();
-			var trans = Transaction.getCurrent();
-			if (trans == null || trans.isCompleted())
-				throw new GoBackZeze("Acquire In Releasing");
-			trans.throwAbort("Acquire In Releasing", null);
-		}
 		if (getZeze().getConfig().getEnableGlobalFastFail())
 			agent.verifyFastFail();
 		var socket = agent.connect();

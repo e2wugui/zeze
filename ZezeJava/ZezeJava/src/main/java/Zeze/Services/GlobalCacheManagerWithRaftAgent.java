@@ -280,13 +280,6 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 	public @Nullable AcquireResult acquire(Binary gkey, int state, boolean fresh, boolean noWait) {
 		assertAllLeasesValidOrHalt();
 		var agent = agents[getGlobalCacheManagerHashIndex(gkey)];
-		if (agent.isReleasing()) {
-			agent.setFastFail();
-			var trans = Transaction.getCurrent();
-			if (trans == null)
-				throw new GoBackZeze("Acquire In Releasing");
-			trans.throwAbort("Acquire In Releasing", null);
-		}
 		if (getZeze().getConfig().getEnableGlobalFastFail())
 			agent.verifyFastFail();
 		try {
@@ -587,12 +580,6 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 
 		@Override
-		protected void cancelPending() {
-			loginFuture.cancel(true);
-			raftClient.cancelPending();
-		}
-
-		@Override
 		public void keepAlive() {
 			assertLeaseValidOrHalt();
 			long sendBoot = BootClock.bootTimeNanos();
@@ -615,15 +602,6 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				}
 				return 0;
 			});
-		}
-
-		@Override
-		public void startRelease(Application zeze, @Nullable Runnable endAction) {
-			if (leaseEnabled) {
-				markTaintedAndHalt("Legacy startRelease forbidden under Raft Paradigm-D lease");
-				return;
-			}
-			super.startRelease(zeze, endAction);
 		}
 
 		public RaftAgent(GlobalCacheManagerWithRaftAgent global, Application zeze,

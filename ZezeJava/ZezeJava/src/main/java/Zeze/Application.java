@@ -957,8 +957,6 @@ public final class Application extends ReentrantLock {
 		if (globalAgent != null) {
 			var ga = globalAgent;
 			stopStep("globalAgent.stop", ga::stop);
-			// Releaser 线程由 GCM 触发，关库前也需有界等待其 flush 结束。
-			stopStep("globalAgent.awaitReleaser", () -> ga.awaitReleaser(CHECKPOINT_DRAIN_TIMEOUT_MILLIS));
 			globalAgent = null;
 		}
 
@@ -1070,18 +1068,14 @@ public final class Application extends ReentrantLock {
 		long remaining = HALT_DEADLINE_MS;
 		var global = zeze.getGlobalAgent();
 		if (global != null) {
+			if (global.isAnyLeaseTainted()) {
+				zeze.haltNow(exitCode, "haltAfterCheckpoint lease already tainted");
+				return;
+			}
 			if (global.isAnyLeaseEnabled()) {
-				if (global.isAnyLeaseTainted()) {
-					zeze.haltNow(exitCode, "haltAfterCheckpoint lease already tainted");
-					return;
-				}
 				long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(
 						global.getMinLeaseDeadlineBootNanos() - BootClock.bootTimeNanos());
 				remaining = Math.min(remaining, leaseRemainMs);
-			} else {
-				long now = System.currentTimeMillis();
-				for (int i = 0; i < global.getAgentCount(); i++)
-					remaining = Math.min(remaining, global.getAgent(i).getFatalSaveDeadline() - now);
 			}
 		}
 		zeze.fatalStopping = true;

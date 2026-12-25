@@ -131,8 +131,6 @@ public abstract class Table {
 
 	public abstract void reduceInvalid(Reduce rpc, ByteBuffer bbKey);
 
-	abstract void reduceInvalidAllLocalOnly(int GlobalCacheManagerHashIndex);
-
 	public abstract void removeEncodedKey(Binary encodedKey);
 
 	public boolean isRelationalMapping() {

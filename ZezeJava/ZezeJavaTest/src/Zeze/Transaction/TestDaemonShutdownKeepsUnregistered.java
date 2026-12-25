@@ -12,13 +12,12 @@ import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Services.Daemon;
-import Zeze.Util.Reflect;
+import Zeze.Util.BootClock;
 import Zeze.Util.Task;
 import harness.Fast;
 import harness.Regression;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.jspecify.annotations.Nullable;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
@@ -87,7 +86,6 @@ public class TestDaemonShutdownKeepsUnregistered {
 			super(app);
 		}
 
-		@Override protected void cancelPending() { }
 		@Override public void keepAlive() { }
 	}
 
@@ -97,7 +95,6 @@ public class TestDaemonShutdownKeepsUnregistered {
 	public void reportsActualActivityAndKeepsTheWholeProtectedBudget() throws Exception {
 		var app = app("ProcessDaemonActivity");
 		var agent = new GlobalAgentBase(app) {
-			@Override protected void cancelPending() { }
 			@Override public void keepAlive() { }
 		};
 		try (var peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
@@ -142,8 +139,14 @@ public class TestDaemonShutdownKeepsUnregistered {
 		var finishKeepAlive = new CountDownLatch(1);
 		var check = new java.util.concurrent.CompletableFuture<Boolean>();
 		var app = app("ProcessDaemonUnregister");
+		long leaseDurNs = TimeUnit.SECONDS.toNanos(30);
+		long staleSend = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(5);
 		var agent = new GlobalAgentBase(app) {
-			@Override protected void cancelPending() { }
+			@Override public boolean isLeaseEnabled() { return true; }
+			@Override public boolean isLeaseActiveOrDraining() { return true; }
+			@Override public long getLeaseDeadlineBootNanos() { return BootClock.bootTimeNanos() + leaseDurNs; }
+			@Override public long getLastConfirmedSendBootNanos() { return staleSend; }
+			@Override public long getLeaseDurationNanos() { return leaseDurNs; }
 
 			@Override
 			public void keepAlive() {
@@ -187,11 +190,20 @@ public class TestDaemonShutdownKeepsUnregistered {
 	public void reportsBothShardsWhileLocalCheckWaitsForAgentLock() throws Exception {
 		var app = app("ProcessDaemonReportIsolation");
 		var entersCheck = new CountDownLatch(1);
+		long leaseDurNs = TimeUnit.SECONDS.toNanos(30);
+		long staleSend = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(5);
 		var first = new Agent(app) {
+			@Override public boolean isLeaseEnabled() { return true; }
+			@Override public boolean isLeaseActiveOrDraining() { return true; }
+			@Override public long getLeaseDeadlineBootNanos() { return BootClock.bootTimeNanos() + leaseDurNs; }
+			@Override public long getLastConfirmedSendBootNanos() { return staleSend; }
+			@Override public long getLeaseDurationNanos() { return leaseDurNs; }
+
 			@Override
-			public CheckReleaseResult checkReleaseTimeout(long now, int timeout) {
+			public void keepAlive() {
 				entersCheck.countDown();
-				return super.checkReleaseTimeout(now, timeout);
+				lock();
+				unlock();
 			}
 		};
 		var second = new Agent(app);
@@ -317,20 +329,38 @@ public class TestDaemonShutdownKeepsUnregistered {
 	@Test
 	@Timeout(12)
 	public void delayedReleaseDoesNotEvictAfterActivityRecovers() throws Exception {
-		org.junit.jupiter.api.Assumptions.assumeFalse(Reflect.inDebugMode);
 		var app = app("ProcessDaemonDelayedRelease");
-		var released = new CountDownLatch(1);
+		var halted = new CountDownLatch(1);
 		var checks = new java.util.concurrent.atomic.AtomicInteger();
+		long leaseDurNs = TimeUnit.SECONDS.toNanos(30);
+		var deadlineRef = new java.util.concurrent.atomic.AtomicLong(BootClock.bootTimeNanos() + leaseDurNs);
 		var agent = new Agent(app) {
+			@Override public boolean isLeaseEnabled() { return true; }
+
 			@Override
-			public CheckReleaseResult checkReleaseTimeout(long now, int timeout) {
+			public boolean isLeaseActiveOrDraining() {
 				checks.incrementAndGet();
-				return super.checkReleaseTimeout(now, timeout);
+				return true;
 			}
 
 			@Override
-			public void startRelease(Application app, @Nullable Runnable endAction) {
-				released.countDown();
+			public long getLeaseDeadlineBootNanos() {
+				return deadlineRef.get();
+			}
+
+			@Override
+			public long getLastConfirmedSendBootNanos() {
+				return BootClock.bootTimeNanos();
+			}
+
+			@Override
+			public long getLeaseDurationNanos() {
+				return leaseDurNs;
+			}
+
+			@Override
+			public void markTaintedAndHalt(String reason) {
+				halted.countDown();
 			}
 		};
 		try (var peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
@@ -348,9 +378,9 @@ public class TestDaemonShutdownKeepsUnregistered {
 				while (checks.get() < target && System.nanoTime() - deadline < 0)
 					Thread.sleep(10);
 				assertTrue(checks.get() >= target, "活动更新后未完成巡检");
-				assertEquals(1L, released.getCount(), "迟到的 Release 不得释放已恢复的分片");
-				agent.setActiveTime(System.currentTimeMillis() - agent.getConfig().serverDaemonTimeout - 1);
-				assertTrue(released.await(2, TimeUnit.SECONDS), "真实的本地超时仍须触发释放");
+				assertEquals(1L, halted.getCount(), "迟到的 Release 不得驱逐/熔断租约仍有效的分片");
+				deadlineRef.set(BootClock.bootTimeNanos() - 1);
+				assertTrue(halted.await(2, TimeUnit.SECONDS), "真实的单调租约到期仍须触发 halt");
 				stop(peer, daemon, executor);
 			} finally {
 				daemon.stopAndJoin();

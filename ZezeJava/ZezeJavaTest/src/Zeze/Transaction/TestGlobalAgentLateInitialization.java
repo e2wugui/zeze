@@ -16,10 +16,6 @@ public class TestGlobalAgentLateInitialization {
 		var app = new Application("GlobalAgentLateInitialization", config);
 		var agent = new GlobalAgentBase(app) {
 			@Override
-			protected void cancelPending() {
-			}
-
-			@Override
 			public void keepAlive() {
 			}
 		};

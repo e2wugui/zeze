@@ -26,10 +26,6 @@ public class TestGlobalAgentSetActiveTimeNoDaemon {
 
 		var agentBase = new GlobalAgentBase(app) {
 			@Override
-			protected void cancelPending() {
-			}
-
-			@Override
 			public void keepAlive() {
 			}
 		};

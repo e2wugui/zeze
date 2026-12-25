@@ -65,10 +65,6 @@ public class TestAddTableAtomicity {
 		}
 
 		@Override
-		void reduceInvalidAllLocalOnly(int globalCacheManagerHashIndex) {
-		}
-
-		@Override
 		public void removeEncodedKey(Zeze.Net.Binary encodedKey) {
 		}
 

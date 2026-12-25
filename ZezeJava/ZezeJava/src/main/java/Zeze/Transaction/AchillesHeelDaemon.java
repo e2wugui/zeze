@@ -15,17 +15,14 @@ import Zeze.Services.Daemon;
 import Zeze.Services.Daemon.GlobalOn;
 import Zeze.Services.GcmLeaseCoordinator;
 import Zeze.Util.BootClock;
-import Zeze.Util.Reflect;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Server 与 GlobalCacheManager 失联时的记录锁安全守护：
- * <ul>
- *     <li>范式 D 分片：基于 {@link BootClock} 单调时钟精确唤醒，保活（3s）、10s 软保护主动 Checkpoint、30s 到期立即 {@code haltNow}；</li>
- *     <li>旧/Raft 分片：保持传统 Releaser + 致命保存出口兼容。</li>
- * </ul>
+ * Server 与 GlobalCacheManager 失联时的记录锁安全守护（范式 D · gcm-direct）：
+ * 基于 {@link BootClock} 单调时钟精确唤醒，负责心跳保活（3s）、10s 软保护主动 Checkpoint，
+ * 以及 30s 读租约到期立即 {@code haltNow}。
  */
 public class AchillesHeelDaemon {
 	private static final Logger logger = LogManager.getLogger(AchillesHeelDaemon.class);
@@ -334,25 +331,7 @@ public class AchillesHeelDaemon {
 					long nextWake = nowBoot + TimeUnit.MILLISECONDS.toNanos(200);
 					for (int i = 0; i < agents.length && running; i++) {
 						try {
-							var agent = agents[i];
-							if (agent.isLeaseEnabled()) {
-								nextWake = Math.min(nextWake, tickLeaseAgent(agent, i, nowBoot));
-								continue;
-							}
-							var config = agent.getConfig();
-							var rr = agent.checkReleaseTimeout(System.currentTimeMillis(), config.serverReleaseTimeout);
-							if (rr == GlobalAgentBase.CheckReleaseResult.Timeout)
-								haltOnReleaseTimeout(i);
-
-							var idle = System.currentTimeMillis() - agent.getActiveTime();
-							if (idle > config.serverDaemonTimeout && !Reflect.inDebugMode
-									&& rr != GlobalAgentBase.CheckReleaseResult.Releasing) {
-								logger.warn("ProcessDaemon startRelease globalIndex={}, idle={} > serverDaemonTimeout={}",
-										i, idle, config.serverDaemonTimeout);
-								agent.startRelease(zeze, null);
-							}
-							if (idle > config.serverKeepAliveIdleTimeout)
-								agent.keepAlive();
+							nextWake = Math.min(nextWake, tickLeaseAgent(agents[i], i, nowBoot));
 						} catch (Application.LeaseHaltedError halted) {
 							running = false;
 							return;
@@ -374,11 +353,6 @@ public class AchillesHeelDaemon {
 
 		private void haltAfterCheckpoint(int exitCode) {
 			Application.haltAfterCheckpoint(zeze, exitCode);
-		}
-
-		private void haltOnReleaseTimeout(int globalIndex) {
-			logger.fatal("ProcessDaemon.AchillesHeelDaemon global release timeout. index={}", globalIndex);
-			haltAfterCheckpoint(123123);
 		}
 
 		private boolean unregister() {
@@ -443,36 +417,9 @@ public class AchillesHeelDaemon {
 				BootClock.refreshBootOffset();
 				long nowBoot = BootClock.bootTimeNanos();
 				long nextWake = nowBoot + TimeUnit.MILLISECONDS.toNanos(250);
-				var nowMillis = System.currentTimeMillis();
 				for (int i = 0; i < agents.length && running; i++) {
 					try {
-						var agent = agents[i];
-						if (agent.isLeaseEnabled()) {
-							nextWake = Math.min(nextWake, tickLeaseAgent(agent, i, nowBoot));
-							continue;
-						}
-						var config = agent.getConfig();
-						var rr = agent.checkReleaseTimeout(nowMillis, config.serverReleaseTimeout);
-						if (rr == GlobalAgentBase.CheckReleaseResult.Timeout) {
-							logger.fatal("global release timeout. index={}", i);
-							Application.haltAfterCheckpoint(zeze, 123123);
-						}
-
-						var idle = nowMillis - agent.getActiveTime();
-						if (idle > config.serverDaemonTimeout && !Reflect.inDebugMode) {
-							if (rr != GlobalAgentBase.CheckReleaseResult.Releasing) {
-								logger.warn("startRelease ServerDaemonTimeout={}", config.serverDaemonTimeout);
-								agent.startRelease(zeze, null);
-							}
-						}
-
-						if (idle > config.serverKeepAliveIdleTimeout) {
-							try {
-								agent.keepAlive();
-							} catch (Throwable ex) {
-								logger.error("AchillesHeelDaemon keepAlive exception. index={}", i, ex);
-							}
-						}
+						nextWake = Math.min(nextWake, tickLeaseAgent(agents[i], i, nowBoot));
 					} catch (Application.LeaseHaltedError halted) {
 						running = false;
 						return;

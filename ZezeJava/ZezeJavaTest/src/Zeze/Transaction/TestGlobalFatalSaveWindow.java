@@ -128,7 +128,6 @@ public class TestGlobalFatalSaveWindow {
 		var r = Objects.requireNonNull(Objects.requireNonNull(n.table.getCache()).get(1L));
 		var v = (TestFormalCheckpoint.Value)Objects.requireNonNull(r.getDirtyValue());
 		boolean blocked = args[0].equals("blocked");
-		boolean release = args[0].equals("release");
 		if (blocked)
 			v.afterEncode = () -> {
 				markEncoding();
@@ -141,17 +140,12 @@ public class TestGlobalFatalSaveWindow {
 				assertEquals(Procedure.Closed, n.app.newProcedure(() -> {
 					n.table.put(1L, new TestFormalCheckpoint.Value(99)); return 0;
 				}, "fatal.rejected").call());
-				// release 用例覆盖一次超过旧窗口（实际仅 3 秒）的慢保存。
 				try {
 					markEncoding();
-					if (release)
-						Thread.sleep(3300);
-					else {
-						long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SAVE_WINDOW_MS);
-						while (!Files.exists(Path.of("resume"))) {
-							assertTrue(System.nanoTime() - deadline < 0, "parent did not release encoder");
-							Thread.sleep(10);
-						}
+					long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SAVE_WINDOW_MS);
+					while (!Files.exists(Path.of("resume"))) {
+						assertTrue(System.nanoTime() - deadline < 0, "parent did not release encoder");
+						Thread.sleep(10);
 					}
 				} catch (InterruptedException e) {
 					throw new AssertionError(e);
@@ -165,41 +159,18 @@ public class TestGlobalFatalSaveWindow {
 			};
 		}
 		var agent = n.agent();
-		var cfg = agent.getConfig();
-		// 用真实截止时间反推 activeTime，避免安全余量变化再次压缩测试预算。
 		long window = blocked ? BLOCKED_WINDOW_MS : SAVE_WINDOW_MS;
-		long offset = agent.getFatalSaveDeadline() - agent.getActiveTime();
-		agent.setActiveTime(System.currentTimeMillis() + window - offset);
-		if (release) {
-			// release 用例验证 GlobalAgentBase 旧/Raft Releaser 路径的固定保存窗口契约。
-			var ga = (GlobalAgent)Objects.requireNonNull(n.app.getGlobalAgent());
-			var leaseEnabledField = GlobalAgent.Agent.class.getDeclaredField("leaseEnabled");
-			leaseEnabledField.setAccessible(true);
-			leaseEnabledField.setBoolean(agent, false);
-			var anyLeaseField = GlobalAgent.class.getDeclaredField("anyLeaseEnabled");
-			anyLeaseField.setAccessible(true);
-			anyLeaseField.setBoolean(ga, false);
-			// Keep the real Releaser waiting on Lockey while the final checkpoint saves the committed value.
-			var key = n.app.getLocks().get(new TableKey(n.table.getId(), 1L));
-			key.enterWriteLock();
-			agent.startRelease(n.app, null);
-			assertEquals(GlobalAgentBase.CheckReleaseResult.Timeout,
-					agent.checkReleaseTimeout(System.currentTimeMillis(), cfg.serverReleaseTimeout));
-			long deadline = agent.getFatalSaveDeadline();
-			agent.setActiveTime(System.currentTimeMillis());
-			assertEquals(deadline, agent.getFatalSaveDeadline(), "late heartbeat must not renew stuck release");
-		} else {
-			// 范式 D：同步对齐单调租约截止时间到本次测试窗口。
-			var ga = (GlobalAgent)Objects.requireNonNull(n.app.getGlobalAgent());
-			long bootDeadline = Zeze.Util.BootClock.bootTimeNanos() + TimeUnit.MILLISECONDS.toNanos(window);
-			var deadlineField = GlobalAgent.Agent.class.getDeclaredField("leaseDeadlineBootNanos");
-			deadlineField.setAccessible(true);
-			deadlineField.setLong(agent, bootDeadline);
-			var minDeadlineField = GlobalAgent.class.getDeclaredField("minLeaseDeadlineBootNanos");
-			minDeadlineField.setAccessible(true);
-			minDeadlineField.setLong(ga, bootDeadline);
-		}
-		Files.writeString(Path.of("ready"), Long.toString(agent.getFatalSaveDeadline()));
+		// 范式 D：同步对齐单调租约截止时间到本次测试窗口。
+		var ga = (GlobalAgent)Objects.requireNonNull(n.app.getGlobalAgent());
+		long bootDeadline = Zeze.Util.BootClock.bootTimeNanos() + TimeUnit.MILLISECONDS.toNanos(window);
+		long wallDeadline = System.currentTimeMillis() + window;
+		var deadlineField = GlobalAgent.Agent.class.getDeclaredField("leaseDeadlineBootNanos");
+		deadlineField.setAccessible(true);
+		deadlineField.setLong(agent, bootDeadline);
+		var minDeadlineField = GlobalAgent.class.getDeclaredField("minLeaseDeadlineBootNanos");
+		minDeadlineField.setAccessible(true);
+		minDeadlineField.setLong(ga, bootDeadline);
+		Files.writeString(Path.of("ready"), Long.toString(wallDeadline));
 		System.out.println("saveStarted=" + System.currentTimeMillis());
 		Application.haltAfterCheckpoint(n.app, 73);
 	}
@@ -314,8 +285,6 @@ public class TestGlobalFatalSaveWindow {
 
 	@Regression
 	@Test void nonReleaseFatalActuallySavesBeforeHalt() throws Exception { child("fatal", true); }
-	@Regression
-	@Test void releaseTimeoutStillHasAProtectedSavingWindow() throws Exception { child("release", true); }
 	@Regression
 	@Test void permanentlyBlockedSavingStillExitsBeforeReclaim() throws Exception { child("blocked", false); }
 

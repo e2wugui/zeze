@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 全局缓存管理代理接口：封装对 GlobalCacheManager 集群的 acquire/reduce 权限协调，
- * 管理多 agent 并提供停机拆除、Releaser 等待与范式 D 读租约/shareGen 校验。
+ * 管理多 agent 并提供停机拆除与范式 D 读租约/shareGen 校验。
  */
 public interface IGlobalAgent {
 	record AcquireResult(long resultCode, int resultState, @Nullable Id128 reducedTid, int shareGen) {
@@ -49,12 +49,6 @@ public interface IGlobalAgent {
 
 	/** 停机拆除：尽力关闭各 agent（单个失败只记日志继续），可重入。 */
 	void stop() throws Exception;
-
-	/** 停机关库前逐个有界等待活跃 Releaser 退出。 */
-	default void awaitReleaser(long timeoutMillis) {
-		for (var i = 0; i < getAgentCount(); ++i)
-			getAgent(i).awaitReleaser(timeoutMillis);
-	}
 
 	/** 范式 D 热路径读租约门禁（~2ns，无锁）；过期或已污染时立即 halt。 */
 	default void assertAllLeasesValidOrHalt() {
