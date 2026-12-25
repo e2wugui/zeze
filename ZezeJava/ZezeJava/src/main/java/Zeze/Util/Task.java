@@ -178,7 +178,7 @@ public final class Task {
 		return pool;
 	}
 
-	// 在数据库 IO 并行池中执行阻塞型并行流终端操作，避免占用 ForkJoinPool.commonPool
+	// 在数据库 IO 并行池中同步执行阻塞型并行流终端操作（等待完成后返回），避免占用 ForkJoinPool.commonPool
 	public static void runInDbIoPool(Action0 action) {
 		var pool = threadPoolDbIo;
 		if (pool == null)
@@ -194,6 +194,20 @@ public final class Task {
 		} catch (java.util.concurrent.ExecutionException e) {
 			throw Task.forceThrow(e.getCause() != null ? e.getCause() : e);
 		}
+	}
+
+	// 异步非阻塞投递数据库 IO 任务到 dbIoPool（不阻塞调用线程，供 NIO Selector/守护线程卸载 DB 操作使用）
+	public static void executeInDbIoPool(Action0 action) {
+		var pool = threadPoolDbIo;
+		if (pool == null)
+			throw new IllegalStateException("Task thread pools not initialized or shut down: dbIo pool is null");
+		pool.execute(() -> {
+			try {
+				action.run();
+			} catch (Throwable e) {
+				logger.error("executeInDbIoPool uncaught exception", e);
+			}
+		});
 	}
 
 	/**

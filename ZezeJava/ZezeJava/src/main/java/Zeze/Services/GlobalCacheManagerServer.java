@@ -497,7 +497,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			rpc.SendResultCode(GcmReclaiming);
 			return 0;
 		}
-		Task.runInDbIoPool(() -> completeLoginAsync(rpc, socket, coord));
+		Task.executeInDbIoPool(() -> completeLoginAsync(rpc, socket, coord));
 		return 0;
 	}
 
@@ -743,7 +743,14 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 		if (needAsyncRevokeCheck) {
 			long fallback = asyncFallbackCode;
-			Task.runInDbIoPool(() -> rpc.SendResultCode(coord.isEpochRevoked(reqEpoch) ? SessionRevoked : fallback));
+			Task.executeInDbIoPool(() -> {
+				try {
+					rpc.SendResultCode(coord.isEpochRevoked(reqEpoch) ? SessionRevoked : fallback);
+				} catch (Throwable ex) {
+					logger.warn("ProcessReLogin async revoke check failed for epoch={}", reqEpoch, ex);
+					rpc.SendResultCode(fallback);
+				}
+			});
 			return 0;
 		}
 		if (expiredToFreeze != null) {

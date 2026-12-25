@@ -1,6 +1,8 @@
 package Zeze.Transaction;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +20,8 @@ import org.jspecify.annotations.Nullable;
  * （Table.isMemory() 表示应用本地表，由本地 RocksDB 承载。）
  */
 public final class DatabaseMemory extends Database implements Database.Operates {
+	// 范式 D 控制面持久化键前缀（与 DatabaseLeaseControlPlane.controlKey 对齐）。
+	private static final byte[] LEASE_CONTROL_KEY_PREFIX = "Zeze.LeaseControlPlane.".getBytes(StandardCharsets.UTF_8);
 	// 按 DatabaseUrl 分区，避免同进程多 Memory 库实例互相串扰 schemas 版本记录。
 	private static final HashMap<String, HashMap<ByteBuffer, DataWithVersion>> dataWithVersions = new HashMap<>();
 	// 删除哨兵：必须为独立实例，避免与 0 字节编码值（ByteBuffer.Empty）别名碰撞。
@@ -38,15 +42,24 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 
 	}
 
+	private static boolean isLeaseControlPlaneKey(ByteBuffer key) {
+		int prefixLen = LEASE_CONTROL_KEY_PREFIX.length;
+		return key.size() >= prefixLen && Arrays.equals(
+				key.Bytes, key.ReadIndex, key.ReadIndex + prefixLen,
+				LEASE_CONTROL_KEY_PREFIX, 0, prefixLen);
+	}
+
 	public static void clear() {
 		lock.writeLock().lock();
 		try {
 			for (var db : databaseTables.values())
 				for (var table : db.values())
 					table.rows.clear();
-			// KV 表清了而 Operates 数据不清会在测试间残留版本前像，clear 一并清理。
-			dataWithVersions.clear();
-			fenceTables.clear();
+			// KV 表清了而 Operates 数据不清会在测试间残留版本前像，clear 一并清理；
+			// 但保留范式 D 控制面键与 fenceTables：它们归属同 JVM 存活的 GCM 与常驻 Application
+			// （例如 integrationTest 中跨用例存活的 demo.App），对齐真实 DB 清理业务表不破坏租约控制面的语义。
+			for (var db : dataWithVersions.values())
+				db.keySet().removeIf(key -> !isLeaseControlPlaneKey(key));
 		} finally {
 			lock.writeLock().unlock();
 		}

@@ -464,8 +464,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			rpc.SendResultCode(GcmReclaiming);
 			return 0;
 		}
-		// 严禁在 NIO Selector 线程中做 DB 控制面发号写盘：卸载到 dbIoPool 执行。
-		Task.runInDbIoPool(() -> completeLoginAsync(rpc, socket, coord));
+		// 严禁在 NIO Selector 线程中做 DB 控制面发号写盘：异步卸载到 dbIoPool 执行。
+		Task.executeInDbIoPool(() -> completeLoginAsync(rpc, socket, coord));
 		return 0;
 	}
 
@@ -705,7 +705,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 		if (needAsyncRevokeCheck) {
 			long fallback = asyncFallbackCode;
-			Task.runInDbIoPool(() -> {
+			Task.executeInDbIoPool(() -> {
 				try {
 					rpc.SendResultCode(coord.isEpochRevoked(reqEpoch) ? SessionRevoked : fallback);
 				} catch (Throwable ex) {

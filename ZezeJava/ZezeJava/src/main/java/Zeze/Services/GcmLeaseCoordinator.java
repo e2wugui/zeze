@@ -409,7 +409,7 @@ public final class GcmLeaseCoordinator {
 				long ep = rec.permissionEpoch();
 				if (!inFlightExitedRevokes.add(ep))
 					continue;
-				Task.runInDbIoPool(() -> {
+				Task.executeInDbIoPool(() -> {
 					try {
 						if (closed.get())
 							return;
@@ -443,7 +443,7 @@ public final class GcmLeaseCoordinator {
 		long nowBoot = BootClock.bootTimeNanos();
 		if (nowBoot >= nextFenceGcBootNanos && runningFenceGc.compareAndSet(false, true)) {
 			nextFenceGcBootNanos = nowBoot + TimeUnit.MINUTES.toNanos(1);
-			Task.runInDbIoPool(() -> {
+			Task.executeInDbIoPool(() -> {
 				try {
 					if (!closed.get())
 						controlPlane.gcRevokedFences(deploymentId);
@@ -465,7 +465,7 @@ public final class GcmLeaseCoordinator {
 		if (!finishingReclaim.compareAndSet(false, true))
 			return;
 		var expired = new ArrayList<>(pendingReclaimByEpoch.values());
-		Task.runInDbIoPool(() -> {
+		Task.executeInDbIoPool(() -> {
 			try {
 				for (var rec : expired) {
 					if (closed.get())
@@ -500,7 +500,7 @@ public final class GcmLeaseCoordinator {
 		if (permissionEpoch <= 0)
 			return;
 		pendingReclaimByEpoch.remove(permissionEpoch);
-		Task.runInDbIoPool(() -> {
+		Task.executeInDbIoPool(() -> {
 			try {
 				controlPlane.markLeaseClosedCleanly(deploymentId, permissionEpoch);
 			} catch (Throwable ex) {
@@ -524,7 +524,7 @@ public final class GcmLeaseCoordinator {
 										 Runnable onSafeToRelease) {
 		localRevokedEpochs.add(permissionEpoch);
 		pendingReclaimByEpoch.remove(permissionEpoch);
-		Task.runInDbIoPool(() -> {
+		Task.executeInDbIoPool(() -> {
 			if (closed.get())
 				return;
 			try {

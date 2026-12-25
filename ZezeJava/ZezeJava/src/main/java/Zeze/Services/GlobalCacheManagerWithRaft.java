@@ -511,7 +511,7 @@ public class GlobalCacheManagerWithRaft
 					var raft = rocks.getRaft();
 					if (raft != null && raft.isLeader()) {
 						long term = raft.getLogSequence().getTerm();
-						Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(sender, term, true));
+						Task.executeInDbIoPool(() -> revokeAndReleaseExpiredSession(sender, term, true));
 					}
 					rpc.Result.setState(StateInvalid);
 					rpc.SendResultCode(SessionRevoked);
@@ -1353,7 +1353,7 @@ public class GlobalCacheManagerWithRaft
 		if (expiredToRevoke != null) {
 			long term = raft.getLogSequence().getTerm();
 			var target = expiredToRevoke;
-			Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(target, term, true));
+			Task.executeInDbIoPool(() -> revokeAndReleaseExpiredSession(target, term, true));
 			rpc.SendResultCode(SessionRevoked);
 		}
 		return 0;
@@ -1481,7 +1481,7 @@ public class GlobalCacheManagerWithRaft
 			var raft = rocks.getRaft();
 			if (raft != null && raft.isLeader()) {
 				long term = raft.getLogSequence().getTerm();
-				Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(sender, term, true));
+				Task.executeInDbIoPool(() -> revokeAndReleaseExpiredSession(sender, term, true));
 			}
 			rpc.SendResultCode(SessionRevoked);
 		}

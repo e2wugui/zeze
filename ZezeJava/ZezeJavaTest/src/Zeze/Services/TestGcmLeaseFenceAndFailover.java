@@ -606,6 +606,40 @@ public class TestGcmLeaseFenceAndFailover {
 		}
 	}
 
+	private static int startOnNonEphemeralPort(GlobalCacheManagerAsyncServer gcm, Config config) throws Exception {
+		Throwable lastErr = null;
+		for (int port = 38100; port < 38200; port++) {
+			try {
+				gcm.start(InetAddress.getLoopbackAddress(), port, config);
+				return port;
+			} catch (Throwable ex) {
+				lastErr = ex;
+				gcm.stop();
+			}
+		}
+		throw new IllegalStateException("No free port in [38100, 38200)", lastErr);
+	}
+
+	private static GlobalCacheManagerAsyncServer startRebindWithRetry(String depId, int port, String dbUrl)
+			throws Exception {
+		Throwable lastErr = null;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (System.nanoTime() < deadline) {
+			var gcm = new GlobalCacheManagerAsyncServer();
+			gcm.setShardMeta(depId, 0, 1, "127.0.0.1");
+			gcm.setLeaseTimeouts(4_000, 5_000);
+			try {
+				gcm.start(InetAddress.getLoopbackAddress(), port, gcmConfigWithMemoryDb(dbUrl));
+				return gcm;
+			} catch (Throwable ex) {
+				lastErr = ex;
+				gcm.stop();
+				Thread.sleep(25);
+			}
+		}
+		throw new IllegalStateException("Failed to rebind standby GCM on port " + port, lastErr);
+	}
+
 	private static void resetHaltAndExpire(Node node, GlobalAgent ga, GlobalAgent.Agent agent, long deadline) throws Exception {
 		node.app.setHaltHandlerForTest(node.haltExitCode::set);
 		writeField(node.app, "fatalStopping", false);
@@ -626,8 +660,8 @@ public class TestGcmLeaseFenceAndFailover {
 		gcm1.setShardMeta(depId, 0, 1, "127.0.0.1");
 		// 严格遵守心跳 < 读租约(4s) < GCM 回收/RECLAIM 超时(5s) 的范式 D 不变式
 		gcm1.setLeaseTimeouts(4_000, 5_000);
-		gcm1.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
-		int port = portOf(gcm1);
+		// 热备重绑复用同一端口：选用非 OS 临时端口段 [38100, 38999] 避免停机瞬间被并行测试出站连接抢占。
+		int port = startOnNonEphemeralPort(gcm1, gcmConfigWithMemoryDb(dbUrl));
 
 		GlobalCacheManagerAsyncServer gcm2 = null;
 		try (var a = new Node(baseId, port, dbUrl);
@@ -651,10 +685,7 @@ public class TestGcmLeaseFenceAndFailover {
 			// 模拟 GCM1 崩溃停机，立即在同一端口拉起热备 GCM2（共享同一业务库控制面）
 			gcm1.stop();
 
-			gcm2 = new GlobalCacheManagerAsyncServer();
-			gcm2.setShardMeta(depId, 0, 1, "127.0.0.1");
-			gcm2.setLeaseTimeouts(4_000, 5_000);
-			gcm2.start(InetAddress.getLoopbackAddress(), port, gcmConfigWithMemoryDb(dbUrl));
+			gcm2 = startRebindWithRetry(depId, port, dbUrl);
 
 			var coord2 = Objects.requireNonNull(gcm2.getLeaseCoordinatorOrNull());
 			Assertions.assertTrue(coord2.getGcmTerm() > oldTermA, "Standby GCM2 must advance gcmTerm");

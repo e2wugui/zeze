@@ -4,6 +4,7 @@ import org.jspecify.annotations.NullMarked;
 
 import static java.util.Objects.requireNonNull;
 
+import java.nio.charset.StandardCharsets;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import harness.FastServerIds;
@@ -82,15 +83,25 @@ public class TestDatabaseMemoryOperatesPartition {
 	}
 
 	@Test
-	public void testClearAlsoCleansOperatesData() {
+	public void testClearAlsoCleansOperatesData() throws Exception {
 		var key = newBb("zeze.Schemas.V4.0");
+		var controlKey = ByteBuffer.Wrap("Zeze.LeaseControlPlane.v1.clear-preserve-test".getBytes(StandardCharsets.UTF_8));
 		var db = newMemoryDb(FastServerIds.URL_MEM_OPERATES_PARTITION_CLEAR);
 		try {
 			Assertions.assertTrue(db.saveDataWithSameVersion(key, newBb("x"), 0).getValue());
+			Assertions.assertTrue(db.saveDataWithSameVersion(controlKey, newBb("ctrl"), 0).getValue());
+			db.activateFenceSlot("clear-preserve-test", 77L, 0);
 			Assertions.assertNotNull(db.getDataWithVersion(key));
+			Assertions.assertNotNull(db.getDataWithVersion(controlKey));
 			DatabaseMemory.clear();
-			// clear() 原本只清 KV 表，Operates 版本记录残留会让下个测试读到脏前像。
+			// clear() 清空业务表与普通 Operates（如 schemas），避免测试间残留脏前像；
+			// 但保留同 JVM 存活 GCM/Application 依赖的租约控制面键与活跃围栏行。
 			Assertions.assertNull(db.getDataWithVersion(key));
+			Assertions.assertNotNull(db.getDataWithVersion(controlKey));
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, "clear-preserve-test", 77L, 0, 1L);
+				tx.commit();
+			}
 		} finally {
 			db.close();
 			DatabaseMemory.clear();
