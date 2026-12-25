@@ -364,29 +364,46 @@ public final class Application extends ReentrantLock {
 	}
 
 	/**
-	 * 范式 D 不可逆立即熔断：生产环境直接 {@link Runtime#halt(int)}；
+	 * 范式 D 不可逆立即熔断：生产环境直接 {@link Runtime#halt(int)}（永不正常返回，并发线程全部阻断）；
 	 * 测试环境回调已注册拦截器并抛出 {@link LeaseHaltedError} 阻止调用方继续执行。
 	 */
 	public void haltNow(int exitCode, String reason) {
 		fatalStopping = true;
 		if (halted.compareAndSet(false, true)) {
-			try {
-				logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
-						conf.getServerId(), instanceId, exitCode, reason);
-			} catch (Throwable ignored) {
-			}
 			if (!customHaltHandler) {
+				// 兜底硬杀看门狗：防止日志刷盘阻塞磁盘/锁导致 Runtime.halt 被无限推迟。
+				var watchdog = Thread.ofPlatform().daemon(true).name("HaltNowWatchdog").unstarted(() -> {
+					try {
+						Thread.sleep(200);
+					} catch (InterruptedException ignored) {
+					}
+					Runtime.getRuntime().halt(exitCode);
+				});
+				watchdog.start();
+				try {
+					logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
+							conf.getServerId(), instanceId, exitCode, reason);
+				} catch (Throwable ignored) {
+				}
 				try {
 					LogManager.shutdown();
 				} catch (Throwable ignored) {
 				}
 				Runtime.getRuntime().halt(exitCode);
 			} else {
+				try {
+					logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
+							conf.getServerId(), instanceId, exitCode, reason);
+				} catch (Throwable ignored) {
+				}
 				haltHandler.accept(exitCode);
 			}
 		}
 		if (customHaltHandler)
 			throw new LeaseHaltedError(exitCode, reason);
+		// 生产环境下败者线程绝不允许正常返回越过门禁，挂起直至胜者/看门狗终止进程。
+		for (; ; )
+			java.util.concurrent.locks.LockSupport.park();
 	}
 
 	public @Nullable AchillesHeelDaemon getAchillesHeelDaemon() {
@@ -969,7 +986,10 @@ public final class Application extends ReentrantLock {
 		if (serviceManager != null)
 			stopStep("serviceManager.close", serviceManager::close);
 
-		clearOwnedDatabaseRegistrations();
+		if (!isHalted())
+			clearOwnedDatabaseRegistrations();
+		else
+			databasesInUse.clear();
 
 		try {
 			for (var e : databases.entrySet()) {
@@ -1091,11 +1111,6 @@ public final class Application extends ReentrantLock {
 			var cp = zeze.getCheckpoint();
 			if (cp != null)
 				cp.saveBeforeFatalExit();
-			try {
-				if (!zeze.customHaltHandler)
-					LogManager.shutdown();
-			} catch (Throwable ignored) {
-			}
 		}, () -> zeze.haltNow(exitCode, "haltAfterCheckpoint completed/timeout"));
 	}
 

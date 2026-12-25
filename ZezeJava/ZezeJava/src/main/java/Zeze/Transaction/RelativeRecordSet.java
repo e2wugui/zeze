@@ -122,6 +122,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 			ga.assertAllLeasesValidOrHalt();
 	}
 
+	/** 调用方 {@link Transaction#finalCommit} 已持有 {@code checkpoint.tryBeginCommit()} 提交使用权。 */
 	static @Nullable Changes tryUpdateAndCheckpoint(Transaction trans, Procedure procedure,
 													Runnable commit, @Nullable Changes changes) {
 		var checkpoint = procedure.getZeze().getCheckpoint();
@@ -131,35 +132,29 @@ public final class RelativeRecordSet extends ReentrantLock {
 		//noinspection SwitchStatementWithTooFewBranches
 		switch (procedure.getZeze().getConfig().getCheckpointMode()) {
 		case Immediately: {
-			// 空事务也须经过 flush，提交使用权覆盖整个同步落库过程。
-			if (!checkpoint.tryBeginCommit())
-				throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
+			// 空事务也须经过 flush，调用方已持有提交使用权覆盖整个同步落库过程。
+			assertLeaseValidOrHalt(procedure);
+			commit.run();
+			boolean collected = false;
 			try {
-				assertLeaseValidOrHalt(procedure);
-				commit.run();
-				boolean collected = false;
+				changes = trans.tryCollectChanges(changes, procedure);
+				collected = true;
+				checkpoint.flush(trans);
+			} catch (Zeze.Application.LeaseHaltedError halted) {
+				throw halted;
+			} catch (Throwable ex) {
+				// Immediately 模式的 runOnce 不补刷，须在记录锁和提交使用权释放前同步补刷。
 				try {
-					changes = trans.tryCollectChanges(changes, procedure);
-					collected = true;
 					checkpoint.flush(trans);
 				} catch (Zeze.Application.LeaseHaltedError halted) {
 					throw halted;
-				} catch (Throwable ex) {
-					// Immediately 模式的 runOnce 不补刷，须在记录锁和提交使用权释放前同步补刷。
-					try {
-						checkpoint.flush(trans);
-					} catch (Zeze.Application.LeaseHaltedError halted) {
-						throw halted;
-					} catch (Throwable ex2) {
-						Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush fail again, accept loss", ex2);
-						throw ex;
-					}
-					if (!collected)
-						throw ex; // 采集阶段的 Error 补刷后仍进入致命保存路径。
-					Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush success, data saved", ex);
+				} catch (Throwable ex2) {
+					Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush fail again, accept loss", ex2);
+					throw ex;
 				}
-			} finally {
-				checkpoint.endCommit();
+				if (!collected)
+					throw ex; // 采集阶段的 Error 补刷后仍进入致命保存路径。
+				Checkpoint.logger.fatal("Immediately commit flush fail, salvage flush success, data saved", ex);
 			}
 			return changes;
 		}
@@ -189,7 +184,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 
 		// 记录锁保证纯读稳定。未登记的脏记录仍须编组，供后续检查点落库。
 		if (ReadFastPath && !hasDirtyWrite && !hasUnregisteredDirty) {
-			commitWithoutRecordSet(checkpoint, procedure, commit);
+			commitWithoutRecordSet(procedure, commit);
 			return changes;
 		}
 
@@ -203,36 +198,29 @@ public final class RelativeRecordSet extends ReentrantLock {
 		try {
 			_lock_(locked, all, transAccessRecords);
 			if (!locked.isEmpty()) {
-				// 非空集合才需提交使用权；获取不阻塞，停机侧不持 RRS 锁等待，不形成锁序环。
-				if (!checkpoint.tryBeginCommit())
-					throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
+				assertLeaseValidOrHalt(procedure);
+				var mergedSet = _merge_(locked, trans, allRead);
+				commit.run(); // 必须在锁获得并且合并完集合以后才提交修改。
 				try {
-					assertLeaseValidOrHalt(procedure);
-					var mergedSet = _merge_(locked, trans, allRead);
-					commit.run(); // 必须在锁获得并且合并完集合以后才提交修改。
-					try {
-						changes = trans.tryCollectChanges(changes, procedure);
+					changes = trans.tryCollectChanges(changes, procedure);
 
-						if (needFlushNow) {
-							if (mergedSet.recordSet != null)
-								checkpoint.flush(mergedSet);
-							mergedSet.delete();
-						} else if (mergedSet.recordSet != null) {
-							// 无需立即落库，登记后交给周期检查点。
-							checkpoint.relativeRecordSetMap.add(mergedSet);
-						}
-					} catch (Throwable ex) {
-						// 修改已应用，重抛前须登记合并后的脏集，供后台或致命退出前的检查点重试。
+					if (needFlushNow) {
 						if (mergedSet.recordSet != null)
-							checkpoint.relativeRecordSetMap.add(mergedSet);
-						throw ex;
+							checkpoint.flush(mergedSet);
+						mergedSet.delete();
+					} else if (mergedSet.recordSet != null) {
+						// 无需立即落库，登记后交给周期检查点。
+						checkpoint.relativeRecordSetMap.add(mergedSet);
 					}
-				} finally {
-					checkpoint.endCommit();
+				} catch (Throwable ex) {
+					// 修改已应用，重抛前须登记合并后的脏集，供后台或致命退出前的检查点重试。
+					if (mergedSet.recordSet != null)
+						checkpoint.relativeRecordSetMap.add(mergedSet);
+					throw ex;
 				}
 			} else {
 				// 本次事务没有访问任何数据，也要执行提交，否则 whileCommit 回调会丢失。
-				commitWithoutRecordSet(checkpoint, procedure, commit);
+				commitWithoutRecordSet(procedure, commit);
 			}
 		} finally {
 			locked.forEach(ReentrantLock::unlock);
@@ -240,16 +228,10 @@ public final class RelativeRecordSet extends ReentrantLock {
 		return changes;
 	}
 
-	/** 免关联集合锁的提交仍须取得使用权，不能绕过停机闸门。 */
-	private static void commitWithoutRecordSet(Checkpoint checkpoint, Procedure procedure, Runnable commit) {
-		if (!checkpoint.tryBeginCommit())
-			throw new Transaction.RejectWhileStopping("commit rejected while stopping: " + procedure.getActionName());
-		try {
-			assertLeaseValidOrHalt(procedure);
-			commit.run();
-		} finally {
-			checkpoint.endCommit();
-		}
+	/** 免关联集合锁的提交；调用方已持有提交使用权。 */
+	private static void commitWithoutRecordSet(Procedure procedure, Runnable commit) {
+		assertLeaseValidOrHalt(procedure);
+		commit.run();
 	}
 
 	private static void verify(TreeMap<String, ArrayList<Object>> group,

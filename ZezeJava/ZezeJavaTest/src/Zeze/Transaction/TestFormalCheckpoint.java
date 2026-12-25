@@ -224,6 +224,15 @@ public class TestFormalCheckpoint {
 			@Override public void close() throws Exception { inner.close(); closed = true; }
 		}
 		@Override public Database.Transaction beginTransaction() { return new Tx(); }
+		@Override public boolean isLocalSingleProcess() { return delegate.isLocalSingleProcess(); }
+		@Override public boolean supportsLeaseFence() { return delegate.supportsLeaseFence(); }
+		@Override public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+			delegate.activateFenceSlot(deploymentId, permissionEpoch, slotId);
+		}
+		@Override public void checkAndAdvanceFence(Database.Transaction tx, String deploymentId,
+												   long permissionEpoch, int slotId, long nextSeq) {
+			delegate.checkAndAdvanceFence(((Tx)tx).inner, deploymentId, permissionEpoch, slotId, nextSeq);
+		}
 		@Override public boolean isTransientWriteConflict(Throwable e) {
 			return e instanceof IllegalStateException && e.getMessage().equals("formal transient conflict");
 		}

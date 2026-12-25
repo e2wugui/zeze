@@ -70,15 +70,16 @@ public final class Record1<K extends Comparable<K>, V extends Bean> extends Reco
 	}
 
 	@Nullable V loadValue() {
-		table.assertGlobalLeaseValid();
 		@SuppressWarnings("unchecked")
 		var v = (V)getSoftValue();
 		if (v == null && !isValueMissing()) {
 			// 清脏可能并发发生，脏值快照优先于 Storage。
 			@SuppressWarnings("unchecked")
 			var dirtyValue = (V)getDirtyValue();
-			if (dirtyValue != null || getDirty())
+			if (dirtyValue != null || getDirty()) {
+				table.assertGlobalLeaseValid();
 				return dirtyValue;
+			}
 			v = table.findInStorage(key);
 			if (v != null)
 				v.initRootInfo(createRootInfoIfNeed(new TableKey(table.getId(), key)), null);

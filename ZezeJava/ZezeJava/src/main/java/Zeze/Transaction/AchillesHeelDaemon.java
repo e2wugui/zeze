@@ -29,9 +29,11 @@ public class AchillesHeelDaemon {
 
 	private final Application zeze;
 	private final GlobalAgentBase[] agents;
+	private final long[] lastKeepAliveAttemptBoot;
 	private final @Nullable ThreadDaemon td;
 	private final @Nullable ProcessDaemon pd;
 	private final AtomicBoolean tdStarted = new AtomicBoolean();
+	private final AtomicBoolean pdStarted = new AtomicBoolean();
 
 	record Peer(int port, long instanceId) {
 		static @Nullable Peer fromProperties() {
@@ -52,6 +54,7 @@ public class AchillesHeelDaemon {
 	AchillesHeelDaemon(Application zeze, GlobalAgentBase[] agents, @Nullable Peer peer) throws IOException {
 		this.zeze = zeze;
 		this.agents = agents.clone();
+		this.lastKeepAliveAttemptBoot = new long[this.agents.length];
 		if (peer != null) {
 			pd = new ProcessDaemon(peer.port(), peer.instanceId());
 			td = null;
@@ -66,13 +69,17 @@ public class AchillesHeelDaemon {
 	public void startThreadDaemonEarly() {
 		if (td != null && tdStarted.compareAndSet(false, true))
 			td.start();
+		if (pd != null && pdStarted.compareAndSet(false, true))
+			pd.start();
 	}
 
 	public void start() throws IOException, InterruptedException {
-		startThreadDaemonEarly();
+		if (td != null && tdStarted.compareAndSet(false, true))
+			td.start();
 		if (pd != null) {
 			pd.awaitReady();
-			pd.start();
+			if (pdStarted.compareAndSet(false, true))
+				pd.start();
 		}
 	}
 
@@ -111,11 +118,14 @@ public class AchillesHeelDaemon {
 		long lastSend = agent.getLastConfirmedSendBootNanos();
 		long idleNanos = nowBoot - lastSend;
 
-		// 心跳周期：默认 3s，若测试缩短租约则按租约 1/10 自适应（下限 100ms）
+		// 心跳周期：默认 3s，若测试缩短租约则按租约 1/10 自适应（下限 100ms），并对重发做节流避免 50ms 风暴
 		long keepAliveIdleNanos = Math.min(
 				TimeUnit.MILLISECONDS.toNanos(AchillesHeelConfig.DEFAULT_LEASE_KEEP_ALIVE_IDLE_MS),
 				Math.max(TimeUnit.MILLISECONDS.toNanos(100), durNanos / 10));
-		if (idleNanos >= keepAliveIdleNanos) {
+		long retrySpacingNanos = Math.min(TimeUnit.SECONDS.toNanos(1), Math.max(TimeUnit.MILLISECONDS.toNanos(50), keepAliveIdleNanos / 2));
+		long lastAttempt = lastKeepAliveAttemptBoot[index];
+		if (idleNanos >= keepAliveIdleNanos && (lastAttempt == 0L || nowBoot - lastAttempt >= retrySpacingNanos)) {
+			lastKeepAliveAttemptBoot[index] = nowBoot;
 			try {
 				agent.keepAlive();
 			} catch (Application.LeaseHaltedError halted) {
@@ -135,7 +145,7 @@ public class AchillesHeelDaemon {
 			zeze.checkpointRunThread();
 		}
 
-		long nextKeepAlive = lastSend + keepAliveIdleNanos;
+		long nextKeepAlive = Math.max(lastSend + keepAliveIdleNanos, lastKeepAliveAttemptBoot[index] + retrySpacingNanos);
 		long nextWake = Math.min(deadline, Math.max(nowBoot + TimeUnit.MILLISECONDS.toNanos(50), nextKeepAlive));
 		return nextWake;
 	}
@@ -394,7 +404,7 @@ public class AchillesHeelDaemon {
 						udpSocket.close();
 					}
 				}
-				if (Thread.currentThread() != this)
+				if (pdStarted.get() && Thread.currentThread() != this)
 					join();
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();

@@ -144,7 +144,6 @@ public final class LeaseFence {
 	}
 
 	public static long decodeKvFenceSeq(ByteBuffer bb) {
-		var tmp = ByteBuffer.Wrap(bb.Bytes, bb.ReadIndex + 1, bb.size() - 1);
-		return tmp.ReadLong8();
+		return ByteBuffer.ToLong(bb.Bytes, bb.ReadIndex + 1);
 	}
 }

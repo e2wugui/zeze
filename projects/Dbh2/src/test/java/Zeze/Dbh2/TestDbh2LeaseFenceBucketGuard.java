@@ -169,6 +169,102 @@ public class TestDbh2LeaseFenceBucketGuard {
 			Assertions.assertEquals(LeaseFence.STATE_REVOKED, LeaseFence.decodeKvFenceState(stored1.getValue()));
 			Assertions.assertEquals(rejectedCode,
 					prepareAndCommit(agent, tid++, k1, fenceVal(LeaseFence.STATE_ACTIVE, 1L), AbstractDbh2.eFenceAdvanceActive));
+
+			// 6. 非协调者自主 undo(fromCoordinator=false) 对栅栏事务不得释放锁，严防墓碑复活覆盖 REVOKED
+			var k2 = fenceKey("dep-a", 10L, 2);
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k2, fenceVal(LeaseFence.STATE_ACTIVE, 0L), AbstractDbh2.eFenceActivateIfAbsent));
+			long guardedTid = tid++;
+			var guardReq = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			guardReq.getBatch().setTid(guardedTid);
+			guardReq.getBatch().getPuts().put(k2, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			guardReq.getBatch().getFenceGuards().put(k2, AbstractDbh2.eFenceAdvanceActive);
+			var gf = agent.prepareBatch(guardReq);
+			gf.await();
+			Assertions.assertEquals(0, gf.get().getResultCode());
+
+			Dbh2StateMachine leaderSm = null;
+			for (var n : nodes) {
+				if (n.getRaft().isLeader())
+					leaderSm = n.getStateMachine();
+			}
+			Assertions.assertNotNull(leaderSm);
+			// 自主 undo 必须被忽略：事务仍在 transactions 中持锁，并发吊销仍被 Lockey 互斥阻断
+			leaderSm.undoBatch(guardedTid, false);
+			Assertions.assertTrue(leaderSm.getTransactions().containsKey(guardedTid),
+					"Fence transaction must ignore non-coordinator autonomous undo");
+			var revokeBlocked = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			revokeBlocked.getBatch().setTid(tid++);
+			revokeBlocked.getBatch().getPuts().put(k2, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE));
+			var rbf = agent.prepareBatch(revokeBlocked);
+			rbf.await();
+			Assertions.assertNotEquals(0, rbf.get().getResultCode(),
+					"Lockey must remain held after ignored non-coordinator undo");
+
+			// 协调者确认终局 undo(fromCoordinator=true) 后释放锁，后续吊销成功
+			var uf = agent.undoBatch(guardedTid);
+			uf.await();
+			Assertions.assertEquals(0, uf.get().getResultCode());
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k2, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE), 0));
+		} finally {
+			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
+		}
+	}
+
+	@Test
+	void testFenceGuardForcesLockEvenWhenSerializeDisabled(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftConfig = buildRaftConfig(allocatePorts(3));
+		var database = new RocksDatabase(tempDir.resolve("fence_bucket_noser").toString());
+		var taskOneByOne = new TaskOneByOneByKey();
+		var nodes = new ArrayList<Dbh2>();
+		for (var nodeCfg : Zeze.Raft.RaftConfig.loadFromString(raftConfig).getNodes().values()) {
+			var nodeXml = raftConfig.replaceFirst("<raft ",
+					"<raft DbHome=\"" + java.util.regex.Matcher.quoteReplacement(
+							tempDir.resolve(nodeCfg.getName().replace(':', '_')).toString()) + "\" ");
+			var node = new Dbh2(null, nodeCfg.getName(), database,
+					Zeze.Raft.RaftConfig.loadFromString(nodeXml), null, taskOneByOne);
+			node.getDbh2Config().setSerialize(false);
+			nodes.add(node);
+		}
+		var agent = new Dbh2Agent(raftConfig);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
+			var meta = new BBucketMeta.Data();
+			meta.setDatabaseName("db");
+			meta.setTableName(LeaseFence.TABLE_NAME);
+			meta.setRaftConfig("");
+			meta.setKeyFirst(Binary.Empty);
+			meta.setKeyLast(Binary.Empty);
+			agent.setBucketMeta(meta);
+
+			var k0 = fenceKey("dep-noser", 20L, 0);
+			long tid = 1;
+			Assertions.assertEquals(0,
+					prepareAndCommit(agent, tid++, k0, fenceVal(LeaseFence.STATE_ACTIVE, 0L), AbstractDbh2.eFenceActivateIfAbsent));
+
+			// serialize=false 下，栅栏事务仍必须强制持 Lockey，使并发吊销互斥失败
+			long inFlightTid = tid++;
+			var req = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			req.getBatch().setTid(inFlightTid);
+			req.getBatch().getPuts().put(k0, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			req.getBatch().getFenceGuards().put(k0, AbstractDbh2.eFenceAdvanceActive);
+			var pf = agent.prepareBatch(req);
+			pf.await();
+			Assertions.assertEquals(0, pf.get().getResultCode());
+
+			var revoke = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			revoke.getBatch().setTid(tid++);
+			revoke.getBatch().getPuts().put(k0, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE));
+			var rf = agent.prepareBatch(revoke);
+			rf.await();
+			Assertions.assertNotEquals(0, rf.get().getResultCode(),
+					"Fence bucket must still force Lockey mutex even when serialize=false");
+
+			var cf = agent.commitBatch(inFlightTid);
+			cf.await();
+			Assertions.assertEquals(0, cf.get().getResultCode());
 		} finally {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
 		}

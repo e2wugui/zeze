@@ -101,12 +101,17 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 					rpc.Result.setMaxNetPing(1500);
 					rpc.Result.setServerProcessTime(10_000);
 					rpc.Result.setServerReleaseTimeout(60_000);
+					rpc.Result.setLeaseEnabled(true);
+					rpc.Result.setPermissionEpoch(1L);
+					rpc.Result.setLeaseDurationMs(30_000);
+					rpc.Result.setFenceSlotCount(64);
+					rpc.Result.setDeploymentId("test-raft-login-retry");
 					rpc.SendResultCode(0);
 					return 0L;
 				}, TransactionLevel.None, DispatchMode.Direct));
 				AddFactoryHandle(ReLogin.TypeId_, new ProtocolFactoryHandle<>(ReLogin::new, rpc -> {
 					if (reloginAttempts.incrementAndGet() == 1) {
-						rpc.SendResultCode(GlobalCacheManagerConst.ReLoginBindSocketFail);
+						rpc.SendResultCode(GlobalCacheManagerConst.BindConflict);
 						return 0L;
 					}
 					rpc.SendResultCode(0);
@@ -150,16 +155,17 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 			var raftAgent = gcmAgent.getAgents()[0];
 			Assertions.assertEquals(2, loginAttempts.get(), "Login must retry on LoginBindSocketFail");
 			Assertions.assertEquals(1L, raftAgent.getLoginTimes().get());
-			Assertions.assertEquals(Reflect.inDebugMode, observedDebugMode.get(), "Login must carry Reflect.inDebugMode");
+			Assertions.assertEquals(GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled(), observedDebugMode.get(),
+					"Login must carry GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()");
 
-			// 触发同一 Leader 新 term 的 ReLogin：首次返回 ReLoginBindSocketFail，无需再次切主即可重试成功。
+			// 触发同一 Leader 新 term 的 ReLogin：首次返回 BindConflict，无需再次切主即可重试成功。
 			var so = requireNonNull(serverSocketRef.get());
 			newLeaderIs("127.0.0.1_" + port, 2L).Send(so);
 			long deadline = System.currentTimeMillis() + 15_000;
 			while (raftAgent.getLoginTimes().get() < 2 && System.currentTimeMillis() < deadline)
 				Thread.sleep(50);
 			Assertions.assertEquals(2L, raftAgent.getLoginTimes().get(), "ReLogin must retry and succeed");
-			Assertions.assertEquals(2, reloginAttempts.get(), "ReLogin must retry on ReLoginBindSocketFail");
+			Assertions.assertEquals(2, reloginAttempts.get(), "ReLogin must retry on BindConflict");
 			raftAgent.waitLoginSuccess();
 		} finally {
 			if (gcmAgent != null)
@@ -239,8 +245,8 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 			var pendingLogin = (Login)pending.iterator().next();
 			Assertions.assertEquals(15_000, pendingLogin.getTimeout(),
 					"Login must apply GlobalCacheManagerLoginTimeout");
-			Assertions.assertEquals(Reflect.inDebugMode, pendingLogin.Argument.isDebugMode(),
-					"Login must carry Reflect.inDebugMode");
+			Assertions.assertEquals(GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled(), pendingLogin.Argument.isDebugMode(),
+					"Login must carry GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()");
 
 			var waiter = workers.submit(() -> {
 				try {

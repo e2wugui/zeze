@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongConsumer;
 import Zeze.Config;
 import Zeze.Services.LeaseControlPlane.ActiveLeaseRecord;
 import Zeze.Services.LeaseControlPlane.LeaderSnapshot;
@@ -60,12 +61,17 @@ public final class GcmLeaseCoordinator {
 	private final List<DatabaseProvider> ownedProviders;
 
 	private volatile long gcmTerm;
+	private volatile long localRevokedWatermark;
 	private volatile boolean reclaiming;
 	private volatile long reclaimDeadlineBootNanos;
+	private volatile long nextFenceGcBootNanos = BootClock.bootTimeNanos() + TimeUnit.MINUTES.toNanos(1);
+	private volatile @Nullable LongConsumer onReclaimRevoked;
 	private final ConcurrentHashMap<Long, ActiveLeaseRecord> pendingReclaimByEpoch = new ConcurrentHashMap<>();
 	private final Set<Long> localRevokedEpochs = ConcurrentHashMap.newKeySet();
+	private final Set<Long> inFlightExitedRevokes = ConcurrentHashMap.newKeySet();
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private final AtomicBoolean finishingReclaim = new AtomicBoolean();
+	private final AtomicBoolean runningFenceGc = new AtomicBoolean();
 
 	private GcmLeaseCoordinator(
 			String deploymentId,
@@ -186,13 +192,12 @@ public final class GcmLeaseCoordinator {
 			for (var dbConf : config.getDatabaseConfMap().values()) {
 				if (dbConf.getDatabaseType() == Config.DbType.RocksDb)
 					continue;
-				var db = createDatabaseForGcm(config, dbConf, providers);
+				var db = createDatabaseForGcm(config, dbConf, providers, ownedProviders);
 				if (db != null) {
 					opened.add(db);
 					owned.add(db);
 				}
 			}
-			ownedProviders.addAll(providers.values());
 			for (var provider : ownedProviders)
 				provider.start();
 
@@ -233,7 +238,8 @@ public final class GcmLeaseCoordinator {
 	private static @Nullable Database createDatabaseForGcm(
 			Config config,
 			Config.DatabaseConf dbConf,
-			EnumMap<Config.DbType, DatabaseProvider> providers) throws Exception {
+			EnumMap<Config.DbType, DatabaseProvider> providers,
+			List<DatabaseProvider> ownedProviders) throws Exception {
 		return switch (dbConf.getDatabaseType()) {
 			case Memory -> new Zeze.Transaction.DatabaseMemory(null, dbConf);
 			case MySql -> new Zeze.Transaction.DatabaseMySql(null, dbConf);
@@ -249,11 +255,17 @@ public final class GcmLeaseCoordinator {
 				yield new Zeze.Transaction.DatabaseTikv(null, dbConf);
 			}
 			case Dbh2 -> {
-				var provider = providers.computeIfAbsent(Config.DbType.Dbh2, GcmLeaseCoordinator::loadDatabaseProvider);
+				var provider = providers.computeIfAbsent(Config.DbType.Dbh2, type -> {
+					var loaded = loadDatabaseProvider(type);
+					ownedProviders.add(loaded);
+					return loaded;
+				});
 				yield provider.createDatabase(null, config, dbConf);
 			}
 			case RocksDb -> null;
-			case Redis -> null;
+			case Redis -> throw new IllegalStateException(
+					"Redis is forbidden under Paradigm-D multi-GS lease fence (no cross-slot atomic tx): "
+							+ dbConf.getDatabaseUrl());
 		};
 	}
 
@@ -270,7 +282,9 @@ public final class GcmLeaseCoordinator {
 		LeaderSnapshot snap = controlPlane.electLeaderAndBumpTerm(
 				deploymentId, shardIndex, topologyHash, shardCount, fenceSlotCount);
 		gcmTerm = snap.gcmTerm();
+		localRevokedWatermark = snap.revokedWatermark();
 		localRevokedEpochs.addAll(snap.revokedEpochs());
+		localRevokedEpochs.removeIf(ep -> ep <= localRevokedWatermark);
 		if (snap.shardActiveLeases().isEmpty()) {
 			reclaiming = false;
 			return;
@@ -281,6 +295,11 @@ public final class GcmLeaseCoordinator {
 		reclaimDeadlineBootNanos = BootClock.bootTimeNanos() + TimeUnit.MILLISECONDS.toNanos(gcmReclaimTimeoutMs);
 		logger.info("GCM shard={} term={} entered Modify-Only RECLAIM for {} active lease(s), deadline={}ms",
 				shardIndex, gcmTerm, pendingReclaimByEpoch.size(), gcmReclaimTimeoutMs);
+	}
+
+	/** 注册 RECLAIM 超时吊销回调，供 GCM 同步冻结已 ReLogin 但尚未完成 Reclaim 的旧会话。 */
+	public void setOnReclaimRevoked(@Nullable LongConsumer callback) {
+		this.onReclaimRevoked = callback;
 	}
 
 	public String getDeploymentId() {
@@ -319,10 +338,21 @@ public final class GcmLeaseCoordinator {
 		return reclaiming;
 	}
 
-	public boolean isEpochRevoked(long permissionEpoch) {
+	/** 纯本地 O(1) 判定是否已吊销（不触发 DB I/O，可安全在 NIO Selector 线程调用）。 */
+	public boolean isEpochRevokedLocal(long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return true;
-		return localRevokedEpochs.contains(permissionEpoch) || controlPlane.isEpochRevoked(deploymentId, permissionEpoch);
+		return permissionEpoch <= localRevokedWatermark || localRevokedEpochs.contains(permissionEpoch);
+	}
+
+	public boolean isEpochRevoked(long permissionEpoch) {
+		if (isEpochRevokedLocal(permissionEpoch))
+			return true;
+		if (controlPlane.isEpochRevoked(deploymentId, permissionEpoch)) {
+			localRevokedEpochs.add(permissionEpoch);
+			return true;
+		}
+		return false;
 	}
 
 	/** 分配全局单调新 epoch 并向控制面登记活跃租约。 */
@@ -369,19 +399,31 @@ public final class GcmLeaseCoordinator {
 
 	/**
 	 * 收到外部死亡证明（exitedInstanceId）时，若该已退出实例仍在 RECLAIM 待等表中，立即异步吊销并核销。
+	 * 吊销失败绝不核销（fail-closed），由 RECLAIM 超时重试路径兜底。
 	 */
 	public void notifyExitedInstance(long exitedInstanceId) {
-		if (exitedInstanceId == 0 || pendingReclaimByEpoch.isEmpty())
+		if (exitedInstanceId == 0 || pendingReclaimByEpoch.isEmpty() || closed.get())
 			return;
 		for (var rec : pendingReclaimByEpoch.values()) {
 			if (rec.instanceId() == exitedInstanceId) {
 				long ep = rec.permissionEpoch();
-				localRevokedEpochs.add(ep);
+				if (!inFlightExitedRevokes.add(ep))
+					continue;
 				Task.runInDbIoPool(() -> {
 					try {
+						if (closed.get())
+							return;
+						localRevokedEpochs.add(ep);
+						var cb = onReclaimRevoked;
+						if (cb != null)
+							cb.accept(ep);
 						revokeWithRetry(ep);
-					} finally {
 						completeReclaim(ep);
+					} catch (Throwable ex) {
+						logger.error("notifyExitedInstance revoke failed for epoch={}, keep RECLAIM pending (fail-closed)",
+								ep, ex);
+					} finally {
+						inFlightExitedRevokes.remove(ep);
 					}
 				});
 			}
@@ -389,16 +431,36 @@ public final class GcmLeaseCoordinator {
 	}
 
 	/**
-	 * 由 GCM 守护定时调用：检查 RECLAIM 门禁是否超过 35s 上限，超时则对仍未上报的失联旧会话执行 D-Direct 吊销后退出 RECLAIM。
+	 * 由 GCM 守护定时调用：
+	 * <ol>
+	 *     <li>检查 RECLAIM 门禁是否超过 35s 上限，超时则对仍未上报的失联旧会话执行 D-Direct 吊销后退出 RECLAIM；</li>
+	 *     <li>后台低频（60s）触发历史已吊销栅栏墓碑 GC，防止 {@code _ZezeLeaseFence_} 无限增长。</li>
+	 * </ol>
 	 */
 	public void tickReclaimTimeout() {
-		if (!reclaiming || closed.get())
+		if (closed.get())
+			return;
+		long nowBoot = BootClock.bootTimeNanos();
+		if (nowBoot >= nextFenceGcBootNanos && runningFenceGc.compareAndSet(false, true)) {
+			nextFenceGcBootNanos = nowBoot + TimeUnit.MINUTES.toNanos(1);
+			Task.runInDbIoPool(() -> {
+				try {
+					if (!closed.get())
+						controlPlane.gcRevokedFences(deploymentId);
+				} catch (Throwable ex) {
+					logger.warn("periodic gcRevokedFences failed for deployment={}", deploymentId, ex);
+				} finally {
+					runningFenceGc.set(false);
+				}
+			});
+		}
+		if (!reclaiming)
 			return;
 		if (pendingReclaimByEpoch.isEmpty()) {
 			reclaiming = false;
 			return;
 		}
-		if (BootClock.bootTimeNanos() < reclaimDeadlineBootNanos)
+		if (nowBoot < reclaimDeadlineBootNanos)
 			return;
 		if (!finishingReclaim.compareAndSet(false, true))
 			return;
@@ -412,6 +474,9 @@ public final class GcmLeaseCoordinator {
 					if (!pendingReclaimByEpoch.containsKey(ep))
 						continue;
 					localRevokedEpochs.add(ep);
+					var cb = onReclaimRevoked;
+					if (cb != null)
+						cb.accept(ep);
 					revokeWithRetry(ep);
 					pendingReclaimByEpoch.remove(ep);
 				}

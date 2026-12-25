@@ -188,7 +188,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 	private AtomicTupleRecord<K, V> load(TableKey tkey, K key) {
 		while (true) {
-			assertGlobalLeaseValid();
 			var r = requireCache().getOrAdd(key, () -> new Record1<>(this, key, null));
 			enterFairLockInOrder(r, tkey);
 			V strongRef = null;
@@ -204,8 +203,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				if (r.getState() == StateShare
 					|| r.getState() == StateModify) {
 					var beforeTimestamp = r.getTimestamp(); // read timestamp before read value。see Record1.Commit
-					strongRef = r.loadValue();
-					assertGlobalLeaseValid(); // 覆盖 MISSING_VALUE 负缓存等快速返回路径
+					strongRef = r.loadValue(); // 内部末尾已校验 assertGlobalLeaseValid()（含 MISSING_VALUE 负缓存）
 					if (storage != null)
 						ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.CACHE_GET).increment();
 					return new AtomicTupleRecord<>(r, strongRef, beforeTimestamp);
@@ -232,8 +230,14 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						throw new GoBackZeze(msg);
 					txn.throwRedoAndReleaseLock(getId(), msg, null);
 				}
-				if (acquiredState == StateShare)
+				if (acquiredState == StateShare) {
 					r.setShareGen(acquire.shareGen());
+					if (!isShareGenFresh(r)) {
+						// 本次 Acquire(Share) 在途期间发生了热备切主 RECLAIM，立即作废并重走 Acquire
+						r.setState(StateInvalid);
+						continue;
+					}
+				}
 				r.setState(acquiredState);
 				try {
 					verifyGlobalRecordState(key, r.getState() == StateModify);
@@ -251,6 +255,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 							strongRef = dirtyValue;
 						} else if (!r.getDirty()) {
 							strongRef = findInStorage(key);
+							assertGlobalLeaseValid();
 							if (strongRef != null)
 								strongRef.initRootInfo(r.createRootInfoIfNeed(tkey), null);
 							r.setSoftValue(strongRef);
@@ -260,8 +265,14 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						logger.trace("Load {}", r);
 					return new AtomicTupleRecord<>(r, strongRef, beforeTimestamp);
 				} catch (Throwable e) { // rethrow
-					if (!r.getDirty())
+					if (!r.getDirty()) {
+						if (acquiredState == StateModify) {
+							var ga = getZeze().getGlobalAgent();
+							if (ga != null)
+								ga.onModifyReleased(encodeGlobalKey(key));
+						}
 						requireCache().remove(key, r);
+					}
 					throw e;
 				}
 			} finally {
@@ -279,6 +290,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		if (isTraceEnabled)
 			logger.trace("reduceShare NewState={}", rpc);
 
+		var ga = getZeze().getGlobalAgent();
 		K key = decodeKey(bbKey);
 		var lockey = getZeze().getLocks().get(new TableKey(getId(), key));
 		lockey.enterWriteLock();
@@ -287,6 +299,8 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			if (isTraceEnabled)
 				logger.trace("reduceShare NewState={} {}", rpc.Argument.state, r);
 			if (r == null) {
+				if (ga != null)
+					ga.onModifyReleased(rpc.Argument.globalKey);
 				if (isTraceEnabled)
 					logger.trace("reduceShare SendResult 1 r=null");
 				rpc.Result.state = StateInvalid;
@@ -303,11 +317,15 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					return;
 				}
 				r.setNotFresh(); // 被降级不再新鲜。
-				var ga = getZeze().getGlobalAgent();
+				boolean shareGenStale = ga != null && ga.isAnyLeaseEnabled()
+						&& rpc.capturedShareGen != 0 && rpc.capturedShareGen != ga.getShareGen();
+				int targetShareGen = rpc.capturedShareGen != 0 ? rpc.capturedShareGen : (ga != null ? ga.getShareGen() : 0);
 				boolean wasModify = false;
 				switch (r.getState()) {
 				case StateRemoved: // impossible! safe only.
 				case StateInvalid:
+					if (ga != null)
+						ga.onModifyReleased(rpc.Argument.globalKey);
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsInvalid);
@@ -319,45 +337,61 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					}
 					break;
 				case StateShare:
+					if (ga != null)
+						ga.onModifyReleased(rpc.Argument.globalKey);
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsShare);
 					if (!r.getDirty()) {
-						if (isTraceEnabled)
-							logger.trace("reduceShare SendResult 3 {}", r);
-						rpc.Result.state = StateShare; // 必须最后修改结果状态，因为send in finally
+						if (shareGenStale) {
+							r.setState(StateInvalid);
+							rpc.Result.state = StateInvalid;
+						} else {
+							if (isTraceEnabled)
+								logger.trace("reduceShare SendResult 3 {}", r);
+							rpc.Result.state = StateShare; // 必须最后修改结果状态，因为send in finally
+						}
 						return;
 					}
 					break;
 				case StateModify:
 					wasModify = true;
 					if (!r.getDirty()) {
-						r.setShareGen(ga != null ? ga.getShareGen() : 0);
-						r.setState(StateShare);
+						int nextState = shareGenStale ? StateInvalid : StateShare;
+						if (nextState == StateShare)
+							r.setShareGen(targetShareGen);
+						r.setState(nextState);
 						if (ga != null)
 							ga.onModifyReleased(rpc.Argument.globalKey);
 						rpc.Result.reducedTid = r.getTid();
 						r.setTid(null);
 						if (isTraceEnabled)
 							logger.trace("reduceShare SendResult * {}", r);
-						rpc.Result.state = StateShare; // 必须最后修改结果状态，因为send in finally
+						rpc.Result.state = nextState; // 必须最后修改结果状态，因为send in finally
 						return;
 					}
 					// 有脏数据时先 flush 再降级，防止刷盘失败后残留 StateShare+dirty！
 					break;
 				}
 				flushWhenReduce(r);
+				// flush 期间也可能发生热备切主 RECLAIM，重新校验 shareGen 严防复活旧 Share
+				boolean staleAfterFlush = shareGenStale || (ga != null && ga.isAnyLeaseEnabled()
+						&& rpc.capturedShareGen != 0 && rpc.capturedShareGen != ga.getShareGen());
+				int finalState = staleAfterFlush ? StateInvalid : StateShare;
 				if (wasModify) {
-					r.setShareGen(ga != null ? ga.getShareGen() : 0);
-					r.setState(StateShare);
+					if (finalState == StateShare)
+						r.setShareGen(targetShareGen);
+					r.setState(finalState);
 					if (ga != null)
 						ga.onModifyReleased(rpc.Argument.globalKey);
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
+				} else if (finalState == StateInvalid && r.getState() == StateShare) {
+					r.setState(StateInvalid);
 				}
 				if (isTraceEnabled)
 					logger.trace("reduceShare SendResult 4 {}", r);
-				rpc.Result.state = StateShare; // 必须最后修改结果状态，因为send in finally
+				rpc.Result.state = finalState; // 必须最后修改结果状态，因为send in finally
 			} finally {
 				try {
 					rpc.SendResult(); // send in finally
@@ -394,6 +428,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		rpc.Result.globalKey = rpc.Argument.globalKey;
 		rpc.Result.state = rpc.Argument.state;
 
+		var ga = getZeze().getGlobalAgent();
 		K key = decodeKey(bbKey);
 		var lockey = getZeze().getLocks().get(new TableKey(getId(), key));
 		var timeBegin = System.nanoTime();
@@ -408,6 +443,8 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			if (isTraceEnabled)
 				logger.trace("reduceInvalid NewState={} {}", rpc.Argument.state, r);
 			if (r == null) {
+				if (ga != null)
+					ga.onModifyReleased(rpc.Argument.globalKey);
 				rpc.Result.state = StateInvalid;
 				if (isTraceEnabled)
 					logger.trace("reduceInvalid SendResult 1 r=null");
@@ -430,12 +467,12 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					return;
 				}
 				r.setNotFresh(); // 被降级不再新鲜。
-				var ga = getZeze().getGlobalAgent();
-				boolean wasModify = false;
 				boolean shouldInvalidate = false;
 				switch (r.getState()) {
 				case StateRemoved: // impossible! safe only.
 				case StateInvalid:
+					if (ga != null)
+						ga.onModifyReleased(rpc.Argument.globalKey);
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					rpc.setResultCode(GlobalCacheManagerConst.ReduceInvalidAlreadyIsInvalid);
@@ -450,6 +487,8 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					shouldInvalidate = true;
 					if (!r.getDirty()) {
 						r.setState(StateInvalid);
+						if (ga != null)
+							ga.onModifyReleased(rpc.Argument.globalKey);
 						rpc.Result.reducedTid = r.getTid();
 						r.setTid(null);
 						ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.REDUCE_INVALID).increment();
@@ -460,7 +499,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					}
 					break;
 				case StateModify:
-					wasModify = true;
 					shouldInvalidate = true;
 					if (!r.getDirty()) {
 						r.setState(StateInvalid);
@@ -480,12 +518,12 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				flushWhenReduce(r);
 				if (shouldInvalidate) {
 					r.setState(StateInvalid);
-					if (wasModify && ga != null)
-						ga.onModifyReleased(rpc.Argument.globalKey);
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.REDUCE_INVALID).increment();
 				}
+				if (ga != null)
+					ga.onModifyReleased(rpc.Argument.globalKey);
 				if (isTraceEnabled)
 					logger.trace("reduceInvalid SendResult 4 {}", r);
 				rpc.Result.state = StateInvalid; // 必须最后修改结果状态，因为send in finally
@@ -851,6 +889,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	}
 
 	private Database.AbstractKVTable requireRawTable(@Nullable ByteBuffer exclusiveStartKey) {
+		assertGlobalLeaseValid();
 		if (exclusiveStartKey != null)
 			Database.checkKvKeyLengthForLegacyAccess(getName(), exclusiveStartKey);
 		if (requireStorage().getDatabaseTable() instanceof Database.AbstractKVTable kv)
@@ -1206,7 +1245,9 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 						lockey.exitReadLock();
 					}
 				}
-				return findInStorage(key);
+				var fallback = findInStorage(key);
+				assertGlobalLeaseValid();
+				return fallback;
 			} catch (GoBackZeze e) {
 				if (currentT != null && !currentT.isCompleted() || tryCount >= 256)
 					throw e;
@@ -1307,12 +1348,15 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 * @return value
 	 */
 	public @Nullable V selectFromDatabase(K key) {
+		assertGlobalLeaseValid();
 		var st = storage;
 		if (st == null)
 			throw new IllegalStateException("no database");
 		requireKey(key);
 		checkKeyLength(key);
-		return st.find(key);
+		var v = st.find(key);
+		assertGlobalLeaseValid();
+		return v;
 	}
 
 	@Override

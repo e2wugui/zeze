@@ -441,10 +441,18 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					continue;
 				//noinspection DataFlowIssue
 				var state = commitAgent.query(t.getQueryIp(), t.getQueryPort(), tid, dbh2.getDbh2Config().getRpcTimeout());
-				if (Commit.eCommitNotExist == state.getState()
-						|| Commit.ePreparing == state.getState()) {
+				if (Commit.eCommitNotExist == state.getState()) {
 					logger.warn("timeout undo tid={} state={}", tid, state);
-					tryAppendTimerLog(new LogUndoBatch(tid), expectedTerm);
+					tryAppendTimerLog(new LogUndoBatch(tid, isFenceTransaction(t.getBatch())), expectedTerm);
+				} else if (Commit.ePreparing == state.getState()) {
+					if (isFenceTransaction(t.getBatch())) {
+						// 租约栅栏事务在协调者仍处 ePreparing 时绝不自主放锁，避免放锁后与协调者切入 eCommitting 竞态复活覆盖 REVOKED 墓碑
+						logger.warn("skip autonomous undo for fence transaction in ePreparing: tid={} age={}ms",
+								tid, t.elapsedMillis());
+					} else {
+						logger.warn("timeout undo tid={} state={}", tid, state);
+						tryAppendTimerLog(new LogUndoBatch(tid), expectedTerm);
+					}
 				} else if (Commit.eCommitting == state.getState()
 						&& t.elapsedMillis() >= dbh2.getDbh2Config().getBucketMaxTime() * CommittingHangWarnFactor
 						&& committingHangWarnedTids.add(tid)) {
@@ -578,8 +586,12 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		return meta != null && LeaseFence.TABLE_NAME.equals(meta.getTableName());
 	}
 
+	private boolean isFenceTransaction(BBatch.Data batch) {
+		return !batch.getFenceGuards().isEmpty() || isFenceBucket();
+	}
+
 	private Dbh2Transaction getOrAddTransaction(BBatch.Data batch) {
-		boolean forceSerialize = !batch.getFenceGuards().isEmpty() || isFenceBucket();
+		boolean forceSerialize = isFenceTransaction(batch);
 		return transactions.computeIfAbsent(batch.getTid(),
 				_tid -> {
 					try {
@@ -626,11 +638,16 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			} else {
 				var pending = undonePending.remove(tid);
 				if (null != pending) {
-					// 自主超时 undo 后收到迟到 LogCommitBatch，以提交为终局复活落盘并记 error
+					// 自主超时 undo 后收到迟到 LogCommitBatch，以提交为终局复活落盘并记 error；
+					// 若涉及租约栅栏桶，严禁复活覆盖已落盘的 STATE_REVOKED 墓碑或更高 seq！
 					logger.error("commitBatch resurrects tombstoned transaction (undo/commit fence conflict):"
 							+ " tid={} (undo applied first but coordinator commit-point exists)", tid);
-					enqueueSplitSync(pending.txn.getBatch());
-					pending.txn.commitBatch(requireBucket());
+					var resurrectTxn = pending.txn;
+					if (isFenceTransaction(resurrectTxn.getBatch())) {
+						resurrectTxn = filterStaleFenceResurrection(resurrectTxn);
+					}
+					enqueueSplitSync(resurrectTxn.getBatch());
+					resurrectTxn.commitBatch(requireBucket());
 				} else
 					logger.warn("commitBatch but transaction not found. tid={}"
 							+ " (duplicate delivery after commit -- normal idempotent redo, or late"
@@ -641,15 +658,59 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
+			if (requireBucket().isApplying())
+				throw Task.forceThrow(e);
 		} finally {
 			if (txn != null && !deferClose)
 				txn.close();
 		}
 	}
 
+	/** 纵深防御：迟到复活提交对栅栏键不得覆盖既有 STATE_REVOKED 墓碑或更大 seq。 */
+	private Dbh2Transaction filterStaleFenceResurrection(Dbh2Transaction original) throws RocksDBException {
+		var origBatch = original.getBatch();
+		var filtered = new BBatch.Data();
+		filtered.setTid(origBatch.getTid());
+		filtered.setQueryIp(origBatch.getQueryIp());
+		filtered.setQueryPort(origBatch.getQueryPort());
+		for (var e : origBatch.getPuts().entrySet()) {
+			var key = e.getKey();
+			var newVal = e.getValue();
+			var existing = requireBucket().get(key);
+			if (existing != null && existing.size() >= 9 && newVal.size() >= 9) {
+				var exBb = ByteBuffer.Wrap(existing);
+				var newBb = ByteBuffer.Wrap(newVal);
+				int exState = LeaseFence.decodeKvFenceState(exBb);
+				long exSeq = LeaseFence.decodeKvFenceSeq(exBb);
+				int newState = LeaseFence.decodeKvFenceState(newBb);
+				long newSeq = LeaseFence.decodeKvFenceSeq(newBb);
+				if (exState == LeaseFence.STATE_REVOKED && newState != LeaseFence.STATE_REVOKED) {
+					logger.error("Blocked fence resurrection attempting to overwrite REVOKED tombstone: tid={}",
+							origBatch.getTid());
+					continue;
+				}
+				if (exState == LeaseFence.STATE_ACTIVE && newState == LeaseFence.STATE_ACTIVE && exSeq >= newSeq) {
+					logger.error("Blocked fence resurrection attempting to regress seq ({} -> {}): tid={}",
+							exSeq, newSeq, origBatch.getTid());
+					continue;
+				}
+			}
+			filtered.getPuts().put(key, newVal);
+		}
+		for (var del : origBatch.getDeletes())
+			filtered.getDeletes().add(del);
+		return new Dbh2Transaction(filtered);
+	}
+
 	/** Raft 日志 apply 入口（{@link LogUndoBatch}）：fromCoordinator=true 物理删除，false 记未确认墓碑。 */
 	public void undoBatch(long tid, boolean fromCoordinator) {
-		var txn = transactions.remove(tid);
+		var txn = transactions.get(tid);
+		// 租约栅栏事务绝不接受非协调者确认的自主放锁（保持持锁直至协调者终局确认）
+		if (txn != null && !fromCoordinator && isFenceTransaction(txn.getBatch())) {
+			logger.warn("Ignore non-coordinator autonomous undo for fence transaction tid={}", tid);
+			return;
+		}
+		txn = transactions.remove(tid);
 		boolean deferClose = txn != null && requireBucket().isApplying();
 		try {
 			counterUndoBatch.incrementAndGet();
@@ -676,6 +737,8 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
+			if (requireBucket().isApplying())
+				throw Task.forceThrow(e);
 		} finally {
 			if (txn != null && !deferClose)
 				txn.close();

@@ -1,5 +1,6 @@
 package Zeze.Transaction;
 
+import java.util.ArrayList;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
@@ -20,12 +21,15 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.DeleteOptions;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.Indexes;
 import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.RenameCollectionOptions;
 import com.mongodb.client.model.ReplaceOptions;
 import com.mongodb.client.model.Sorts;
+import com.mongodb.client.model.UpdateOneModel;
 import com.mongodb.client.model.UpdateOptions;
 import com.mongodb.client.model.Updates;
+import com.mongodb.client.model.WriteModel;
 import org.bson.Document;
 import org.bson.types.Binary;
 import org.jspecify.annotations.Nullable;
@@ -112,9 +116,10 @@ public class DatabaseMongoDb extends Database {
 					if (e.getErrorCode() != 48)
 						throw e;
 				}
+				// ReadConcern.SNAPSHOT 由 TransactionOptions 控制，不强加到非事务点查/GC 上。
 				col = mongoDatabase.getCollection(LeaseFence.TABLE_NAME)
-						.withReadConcern(ReadConcern.SNAPSHOT)
 						.withWriteConcern(WriteConcern.MAJORITY);
+				col.createIndex(Indexes.ascending("deploymentId", "state", "permissionEpoch"));
 				fenceCollection = col;
 			}
 			return col;
@@ -165,10 +170,35 @@ public class DatabaseMongoDb extends Database {
 		}
 	}
 
+	private static boolean isRetryableMongoRevokeError(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof MongoException me) {
+				if (me.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL)
+						|| me.hasErrorLabel(MongoException.UNKNOWN_TRANSACTION_COMMIT_RESULT_LABEL)
+						|| me.getCode() == 112) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	@Override
 	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
 		var col = getOrCreateFenceCollection();
 		var opts = new UpdateOptions().upsert(true);
+		var writes = new ArrayList<WriteModel<Document>>(maxSlots);
+		for (int slot = 0; slot < maxSlots; slot++) {
+			writes.add(new UpdateOneModel<>(
+					Filters.eq("_id", mongoFenceId(deploymentId, permissionEpoch, slot)),
+					Updates.combine(
+							Updates.set("state", LeaseFence.STATE_REVOKED),
+							Updates.setOnInsert("deploymentId", deploymentId),
+							Updates.setOnInsert("permissionEpoch", permissionEpoch),
+							Updates.setOnInsert("slotId", slot),
+							Updates.setOnInsert("seq", 0L)),
+					opts));
+		}
 		for (int attempt = 1; attempt <= 32; attempt++) {
 			try (var session = mongoClient.startSession()) {
 				session.startTransaction(TransactionOptions.builder()
@@ -176,17 +206,7 @@ public class DatabaseMongoDb extends Database {
 						.writeConcern(WriteConcern.MAJORITY)
 						.build());
 				try {
-					for (int slot = 0; slot < maxSlots; slot++) {
-						col.updateOne(session,
-								Filters.eq("_id", mongoFenceId(deploymentId, permissionEpoch, slot)),
-								Updates.combine(
-										Updates.set("state", LeaseFence.STATE_REVOKED),
-										Updates.setOnInsert("deploymentId", deploymentId),
-										Updates.setOnInsert("permissionEpoch", permissionEpoch),
-										Updates.setOnInsert("slotId", slot),
-										Updates.setOnInsert("seq", 0L)),
-								opts);
-					}
+					col.bulkWrite(session, writes);
 					session.commitTransaction();
 					return;
 				} catch (Throwable ex) {
@@ -194,7 +214,7 @@ public class DatabaseMongoDb extends Database {
 						session.abortTransaction();
 					} catch (Throwable ignored) {
 					}
-					if (attempt < 32 && isTransientWriteConflict(ex)) {
+					if (attempt < 32 && isRetryableMongoRevokeError(ex)) {
 						try {
 							Thread.sleep(Math.min(200L, 15L * attempt));
 						} catch (InterruptedException ie) {
@@ -211,11 +231,15 @@ public class DatabaseMongoDb extends Database {
 
 	@Override
 	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
-		var col = getOrCreateFenceCollection();
-		col.deleteMany(Filters.and(
-				Filters.eq("deploymentId", deploymentId),
-				Filters.lt("permissionEpoch", minActiveEpoch),
-				Filters.eq("state", LeaseFence.STATE_REVOKED)));
+		try {
+			var col = getOrCreateFenceCollection();
+			col.deleteMany(Filters.and(
+					Filters.eq("deploymentId", deploymentId),
+					Filters.lt("permissionEpoch", minActiveEpoch),
+					Filters.eq("state", LeaseFence.STATE_REVOKED)));
+		} catch (Throwable e) {
+			logger.warn("mongo gcRevokedFences failed: deployment={}, minActiveEpoch={}", deploymentId, minActiveEpoch, e);
+		}
 	}
 
 	@Override

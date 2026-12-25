@@ -4,9 +4,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
@@ -39,7 +41,7 @@ public class DatabaseTikv extends Database {
 	private final boolean distTxn; // 是否启用分布式事务. 注意两种模式的数据不能互通
 	private volatile @Nullable TikvTable fenceTable;
 
-	public DatabaseTikv(Application zeze, Config.DatabaseConf conf) {
+	public DatabaseTikv(@Nullable Application zeze, Config.DatabaseConf conf) {
 		super(zeze, conf);
 		distTxn = conf.isDistTxn();
 		if (distTxn) {
@@ -90,6 +92,36 @@ public class DatabaseTikv extends Database {
 		return distTxn;
 	}
 
+	@Override
+	public boolean isTransientWriteConflict(Throwable e) {
+		if (!distTxn)
+			return false;
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			var name = t.getClass().getSimpleName();
+			if (name.contains("KeyException") || name.contains("LockException")
+					|| name.contains("WriteConflict") || name.contains("RegionException")) {
+				return true;
+			}
+			var msg = t.getMessage();
+			if (msg != null && (msg.contains("WriteConflict") || msg.contains("write conflict")
+					|| msg.contains("Key is locked") || msg.contains("Deadlock"))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void sleepBeforeTikvRetry(int attempt, Throwable cause) {
+		try {
+			long base = Math.min(200L, 10L << Math.min(attempt, 4));
+			long jitter = ThreadLocalRandom.current().nextLong(Math.max(1L, base / 2));
+			Thread.sleep(base + jitter);
+		} catch (InterruptedException ie) {
+			Thread.currentThread().interrupt();
+			throw Task.forceThrow(cause);
+		}
+	}
+
 	private TikvTable getOrCreateFenceTable() {
 		var t = fenceTable;
 		if (t != null)
@@ -132,9 +164,10 @@ public class DatabaseTikv extends Database {
 				txn.commit();
 				return;
 			} catch (Exception e) {
-				// 并发写冲突重读确认
+				// 并发写冲突退避重读确认
 				if (attempt == 15)
 					throw Task.forceThrow(e);
+				sleepBeforeTikvRetry(attempt, e);
 			}
 		}
 	}
@@ -169,7 +202,7 @@ public class DatabaseTikv extends Database {
 			throw new UnsupportedOperationException("TiKV Raw mode does not support transactional lease fence");
 		var table = getOrCreateFenceTable();
 		var tombstone = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_REVOKED, Long.MAX_VALUE);
-		for (int attempt = 0; attempt < 32; attempt++) {
+		for (int attempt = 0; attempt < 16; attempt++) {
 			try (var txn = new TikvDistTrans()) {
 				for (int slot = 0; slot < maxSlots; slot++) {
 					var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slot);
@@ -178,8 +211,26 @@ public class DatabaseTikv extends Database {
 				txn.commit();
 				return;
 			} catch (Exception e) {
-				if (attempt == 31)
-					throw Task.forceThrow(e);
+				if (attempt < 15) {
+					sleepBeforeTikvRetry(attempt, e);
+					continue;
+				}
+				// 批量事务高并发冲突时降级为逐槽位独立 2PC，保证逐个槽位确定落墓碑
+				for (int slot = 0; slot < maxSlots; slot++) {
+					var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slot);
+					for (int sa = 0; sa < 16; sa++) {
+						try (var stxn = new TikvDistTrans()) {
+							table.replace(stxn, key, tombstone);
+							stxn.commit();
+							break;
+						} catch (Exception se) {
+							if (sa == 15)
+								throw Task.forceThrow(se);
+							sleepBeforeTikvRetry(sa, se);
+						}
+					}
+				}
+				return;
 			}
 		}
 	}
@@ -204,10 +255,12 @@ public class DatabaseTikv extends Database {
 					toDelete.add(ByteBuffer.Wrap(rawKey));
 				return true;
 			});
-			if (!toDelete.isEmpty()) {
+			final int chunkSize = 256;
+			for (int i = 0; i < toDelete.size(); i += chunkSize) {
+				int end = Math.min(i + chunkSize, toDelete.size());
 				try (var txn = new TikvDistTrans()) {
-					for (var k : toDelete)
-						table.remove(txn, k);
+					for (int j = i; j < end; j++)
+						table.remove(txn, toDelete.get(j));
 					txn.commit();
 				}
 			}
@@ -595,7 +648,7 @@ public class DatabaseTikv extends Database {
 		private Map<ByteBuffer, byte[]> getDatas() {
 			var d = datas;
 			if (d == null)
-				datas = d = new HashMap<>();
+				datas = d = new LinkedHashMap<>();
 			return d;
 		}
 

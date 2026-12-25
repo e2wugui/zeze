@@ -49,17 +49,30 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	@Override
 	public LeaderSnapshot electLeaderAndBumpTerm(String deploymentId, int shardIndex,
 												 String topologyHash, int shardCount, int maxSlots) {
+		List<Long> orphansToRevoke = Collections.emptyList();
+		LeaderSnapshot snapshot;
 		lock.lock();
 		try {
 			var state = getOrCreate(deploymentId);
 			long newTerm = state.shardTerms.getOrDefault(shardIndex, 0L) + 1L;
 			state.shardTerms.put(shardIndex, newTerm);
+			var orphans = new ArrayList<Long>();
 			boolean topologyChanged = !state.topologyHash.isEmpty()
 					&& (!state.topologyHash.equals(topologyHash) || state.shardCount != shardCount);
 			if (topologyChanged) {
 				for (var ep : new ArrayList<>(state.activeLeases.keySet())) {
 					state.activeLeases.remove(ep);
 					state.revokedEpochs.add(ep);
+					orphans.add(ep);
+				}
+			} else if (shardCount > 0) {
+				for (var it = state.activeLeases.entrySet().iterator(); it.hasNext(); ) {
+					var e = it.next();
+					if (e.getValue().shardIndex() >= shardCount) {
+						it.remove();
+						state.revokedEpochs.add(e.getKey());
+						orphans.add(e.getKey());
+					}
 				}
 			}
 			state.topologyHash = topologyHash;
@@ -69,11 +82,22 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 				if (r.shardIndex() == shardIndex)
 					shardActive.add(r);
 			}
-			return new LeaderSnapshot(newTerm, state.topologyHash, state.shardCount,
-					List.copyOf(shardActive), Set.copyOf(state.revokedEpochs));
+			orphansToRevoke = orphans;
+			snapshot = new LeaderSnapshot(newTerm, state.topologyHash, state.shardCount,
+					List.copyOf(shardActive), Set.copyOf(state.revokedEpochs), 0L);
 		} finally {
 			lock.unlock();
 		}
+		if (!orphansToRevoke.isEmpty()) {
+			int slots = maxSlots > 0 ? maxSlots : LeaseFence.DEFAULT_SLOT_COUNT;
+			for (long ep : orphansToRevoke) {
+				for (var db : fenceDatabases) {
+					if (db.supportsLeaseFence())
+						db.revokeFenceEpoch(deploymentId, ep, slots);
+				}
+			}
+		}
+		return snapshot;
 	}
 
 	@Override
@@ -162,7 +186,27 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public boolean hasPersistentFence() {
-		return false;
+	public void gcRevokedFences(String deploymentId) {
+		if (fenceDatabases.isEmpty())
+			return;
+		long cutoff;
+		lock.lock();
+		try {
+			var state = deployments.get(deploymentId);
+			if (state == null)
+				return;
+			long minActive = Long.MAX_VALUE;
+			for (var ep : state.activeLeases.keySet())
+				minActive = Math.min(minActive, ep);
+			cutoff = minActive == Long.MAX_VALUE ? state.nextEpoch + 1 : minActive;
+		} finally {
+			lock.unlock();
+		}
+		if (cutoff <= 1)
+			return;
+		for (var db : fenceDatabases) {
+			if (db.supportsLeaseFence())
+				db.gcRevokedFences(deploymentId, cutoff);
+		}
 	}
 }

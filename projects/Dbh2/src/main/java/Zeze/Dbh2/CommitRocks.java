@@ -170,25 +170,45 @@ public class CommitRocks {
 			ArrayList<Map.Entry<String, TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, BRefused.Data>>>> futures)
 			throws RocksDBException {
 		var redirects = new ArrayList<Map.Entry<String, BPrepareBatch.Data>>();
-		// 瞬时拒绝码需重发新 RPC（同 tid 服务端去重）
-		var retries = new ArrayList<Map.Entry<String, TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, BRefused.Data>>>>();
+		var retrySpecs = new ArrayList<Map.Entry<String, BPrepareBatch.Data>>();
+		LeaseFence.FenceRejectedException fenceRejected = null;
+		Throwable firstError = null;
+		// 必须排空本轮全部 future，再决定抛错或发起重试/重定向，避免半途抛错遗留未完成 RPC 且确保 FenceRejectedException 优先传播
 		for (var e : futures) {
-			var r = e.getValue().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+			RaftRpc<BPrepareBatch.Data, BRefused.Data> r;
+			try {
+				r = e.getValue().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+			} catch (Throwable ex) {
+				if (firstError == null)
+					firstError = ex;
+				continue;
+			}
 			var agent = manager.openBucket(e.getKey());
 			var code = r.getResultCode();
 			if (code == agent.errorCode(AbstractDbh2.eDuplicateTid))
 				continue; // 同 tid 前次投递已受理，视为成功
+			if (code == agent.errorCode(AbstractDbh2.eFenceRejected)) {
+				if (fenceRejected == null) {
+					fenceRejected = new LeaseFence.FenceRejectedException(0L, -1, 0L,
+							"dbh2 lease fence rejected during prepare: tid=" + tid);
+				}
+				continue;
+			}
 			if (code == agent.errorCode(AbstractDbh2.eBucketNotReady) || code == Procedure.RaftRetry) {
 				logger.info("prepare retry {} code={} tid={} master={}", e.getKey(),
 						IModule.getErrorCode(code), tid, r.Argument.getMaster());
-				retries.add(Map.entry(e.getKey(), agent.prepareBatch(r.Argument)));
+				retrySpecs.add(Map.entry(e.getKey(), r.Argument));
 				continue;
 			}
-			if (code == agent.errorCode(AbstractDbh2.eFenceRejected))
-				throw new LeaseFence.FenceRejectedException(0L, -1, 0L,
-						"dbh2 lease fence rejected during prepare: tid=" + tid);
-			if (code != 0 && code != Procedure.RaftApplied)
-				throw new RuntimeException("prepare error=" + IModule.getErrorCode(code));
+			if (code != 0 && code != Procedure.RaftApplied) {
+				if (code == agent.errorCode(AbstractDbh2.eBucketNotFound)
+						|| code == agent.errorCode(AbstractDbh2.eBucketMismatch)) {
+					manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
+				}
+				if (firstError == null)
+					firstError = new RuntimeException("prepare error=" + IModule.getErrorCode(code));
+				continue;
+			}
 			// 【dbh2 拒绝模式结果处理】
 			var refused = r.Result.getRefused();
 			if (!refused.isEmpty()) {
@@ -211,12 +231,25 @@ public class CommitRocks {
 				}
 			}
 		}
-		if (!retries.isEmpty())
+		if (fenceRejected != null)
+			throw fenceRejected;
+		if (firstError != null) {
+			if (firstError instanceof RocksDBException re)
+				throw re;
+			if (firstError instanceof RuntimeException rte)
+				throw rte;
+			throw new RuntimeException(firstError);
+		}
+		var retries = new ArrayList<Map.Entry<String, TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, BRefused.Data>>>>();
+		if (!retrySpecs.isEmpty()) {
 			try {
 				Thread.sleep(200); // NotReady拒绝很快，节流重发轮次，避免空转打服务端。
 			} catch (InterruptedException ex) {
 				Thread.currentThread().interrupt();
 			}
+			for (var spec : retrySpecs)
+				retries.add(Map.entry(spec.getKey(), manager.openBucket(spec.getKey()).prepareBatch(spec.getValue())));
+		}
 		var futuresRedirect = new ArrayList<Map.Entry<String, TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, BRefused.Data>>>>();
 		if (!redirects.isEmpty()) {
 			// 先收集整轮目标并保存，再投递；任意投递失败时持久记录都能覆盖已发目标。

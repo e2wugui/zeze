@@ -808,6 +808,17 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 	private volatile boolean leaseFenceTableReady;
 
 	@Override
+	public boolean isTransientWriteConflict(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof SQLException se) {
+				if (se.getErrorCode() == 1205 || "40001".equals(se.getSQLState()))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
 	public void ensureLeaseFenceTable() {
 		if (leaseFenceTableReady)
 			return;
@@ -819,9 +830,9 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				+ "slot_id INT NOT NULL, "
 				+ "state SMALLINT NOT NULL, "
 				+ "seq BIGINT NOT NULL, "
-				+ "PRIMARY KEY (deployment_id, permission_epoch, slot_id)) "
+				+ "PRIMARY KEY (deployment_id, permission_epoch, slot_id)); "
 				+ "END TRY BEGIN CATCH "
-				+ "IF ERROR_NUMBER() <> 2714 THROW "
+				+ "IF ERROR_NUMBER() <> 2714 BEGIN ; THROW; END "
 				+ "END CATCH";
 		try (var conn = dataSource.getConnection()) {
 			conn.setAutoCommit(true);
@@ -840,64 +851,71 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		var sql = "BEGIN TRY "
 				+ "INSERT INTO " + LeaseFence.TABLE_NAME
 				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
-				+ LeaseFence.STATE_ACTIVE + ", 0) "
+				+ LeaseFence.STATE_ACTIVE + ", 0); "
 				+ "END TRY BEGIN CATCH "
-				+ "IF ERROR_NUMBER() NOT IN (2627, 2601) THROW "
+				+ "IF ERROR_NUMBER() NOT IN (2627, 2601) BEGIN ; THROW; END "
 				+ "END CATCH";
-		try (var conn = dataSource.getConnection()) {
-			conn.setAutoCommit(true);
-			try (var ps = conn.prepareStatement(sql)) {
-				ps.setString(1, deploymentId);
-				ps.setLong(2, permissionEpoch);
-				ps.setInt(3, slotId);
-				ps.executeUpdate();
+		for (int attempt = 1; attempt <= 16; attempt++) {
+			try (var conn = dataSource.getConnection()) {
+				conn.setAutoCommit(true);
+				try (var ps = conn.prepareStatement(sql)) {
+					ps.setString(1, deploymentId);
+					ps.setLong(2, permissionEpoch);
+					ps.setInt(3, slotId);
+					ps.executeUpdate();
+					return;
+				}
+			} catch (SQLException e) {
+				if (attempt < 16 && isTransientWriteConflict(e)) {
+					sleepBeforeDeadlockRetry(attempt, e);
+					continue;
+				}
+				throw Task.forceThrow(e);
 			}
-		} catch (SQLException e) {
-			throw Task.forceThrow(e);
 		}
 	}
 
 	@Override
 	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
 		ensureLeaseFenceTable();
-		var sql = "UPDATE " + LeaseFence.TABLE_NAME + " SET state=" + LeaseFence.STATE_REVOKED
-				+ " WHERE deployment_id=? AND permission_epoch=? AND slot_id=?; "
-				+ "IF @@ROWCOUNT = 0 BEGIN "
-				+ "BEGIN TRY INSERT INTO " + LeaseFence.TABLE_NAME
-				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
-				+ LeaseFence.STATE_REVOKED + ", 0) "
-				+ "END TRY BEGIN CATCH "
-				+ "IF ERROR_NUMBER() IN (2627, 2601) "
-				+ "UPDATE " + LeaseFence.TABLE_NAME + " SET state=" + LeaseFence.STATE_REVOKED
-				+ " WHERE deployment_id=? AND permission_epoch=? AND slot_id=? "
-				+ "ELSE THROW END CATCH END";
-		try (var conn = dataSource.getConnection()) {
-			conn.setAutoCommit(false);
-			try (var ps = conn.prepareStatement(sql)) {
-				for (int slot = 0; slot < maxSlots; slot++) {
-					ps.setString(1, deploymentId);
-					ps.setLong(2, permissionEpoch);
-					ps.setInt(3, slot);
-					ps.setString(4, deploymentId);
-					ps.setLong(5, permissionEpoch);
-					ps.setInt(6, slot);
-					ps.setString(7, deploymentId);
-					ps.setLong(8, permissionEpoch);
-					ps.setInt(9, slot);
-					ps.addBatch();
+		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (HOLDLOCK) AS t "
+				+ "USING (VALUES (?, ?, ?)) AS s(deployment_id, permission_epoch, slot_id) "
+				+ "ON t.deployment_id = s.deployment_id AND t.permission_epoch = s.permission_epoch AND t.slot_id = s.slot_id "
+				+ "WHEN MATCHED THEN UPDATE SET state = " + LeaseFence.STATE_REVOKED + " "
+				+ "WHEN NOT MATCHED THEN INSERT (deployment_id, permission_epoch, slot_id, state, seq) "
+				+ "VALUES (s.deployment_id, s.permission_epoch, s.slot_id, " + LeaseFence.STATE_REVOKED + ", 0);";
+		for (int attempt = 1; attempt <= 16; attempt++) {
+			try (var conn = dataSource.getConnection()) {
+				conn.setAutoCommit(false);
+				try (var ps = conn.prepareStatement(sql)) {
+					for (int slot = 0; slot < maxSlots; slot++) {
+						ps.setString(1, deploymentId);
+						ps.setLong(2, permissionEpoch);
+						ps.setInt(3, slot);
+						ps.addBatch();
+					}
+					ps.executeBatch();
+					conn.commit();
+					return;
+				} catch (Throwable ex) {
+					try {
+						conn.rollback();
+					} catch (SQLException re) {
+						ex.addSuppressed(re);
+					}
+					if (attempt < 16 && isTransientWriteConflict(ex)) {
+						sleepBeforeDeadlockRetry(attempt, ex);
+						continue;
+					}
+					throw ex;
 				}
-				ps.executeBatch();
-				conn.commit();
-			} catch (Throwable ex) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					ex.addSuppressed(re);
+			} catch (SQLException e) {
+				if (attempt < 16 && isTransientWriteConflict(e)) {
+					sleepBeforeDeadlockRetry(attempt, e);
+					continue;
 				}
-				throw ex;
+				throw Task.forceThrow(e);
 			}
-		} catch (SQLException e) {
-			throw Task.forceThrow(e);
 		}
 	}
 

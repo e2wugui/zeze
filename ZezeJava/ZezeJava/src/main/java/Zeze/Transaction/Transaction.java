@@ -458,6 +458,8 @@ public final class Transaction {
 							// 锁检查失败按内部错误退出，保留业务异常的诊断。
 							try {
 								checkResult = lockAndCheck(procedure);
+							} catch (Zeze.Application.LeaseHaltedError halted) {
+								throw halted;
 							} catch (Throwable lcEx) {
 								logger.error("perform({}) lockAndCheck exception (in exception path). run count:{}",
 									procedure, tryCount, lcEx);
@@ -554,7 +556,7 @@ public final class Transaction {
 			var action = actions.get(i);
 			try {
 				action.action.run();
-			} catch (AssertionError e) {
+			} catch (AssertionError | Zeze.Application.LeaseHaltedError e) {
 				throw e;
 			} catch (Throwable e) {
 				String typeStr = switch (action.actionType) {
@@ -650,6 +652,8 @@ public final class Transaction {
 					for (var act : logActions) {
 						try {
 							act.run();
+						} catch (AssertionError | Zeze.Application.LeaseHaltedError e) {
+							throw e;
 						} catch (Throwable e) {
 							logger.error("finalCommit({}) logAction exception:", proc, e);
 						}
@@ -686,6 +690,8 @@ public final class Transaction {
 				for (var act : logActions) {
 					try {
 						act.run();
+					} catch (AssertionError | Zeze.Application.LeaseHaltedError e) {
+						throw e;
 					} catch (Throwable e) {
 						logger.error("finalRollback({}) logAction exception:", procedure, e);
 					}

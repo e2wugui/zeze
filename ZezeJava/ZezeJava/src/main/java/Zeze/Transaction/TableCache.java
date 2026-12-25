@@ -75,12 +75,15 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 	}
 
 	public long walkKey(TableWalkKey<K> callback) throws Exception {
+		table.assertGlobalLeaseValid();
 		long cw = 0;
 		for (var k : dataMap.keySet()) {
+			table.assertGlobalLeaseValid();
 			++cw;
 			if (!callback.handle(k))
 				return callback.endWalk(cw);
 		}
+		table.assertGlobalLeaseValid();
 		return callback.endWalk(cw);
 	}
 
@@ -312,14 +315,18 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 				record.acquire(StateInvalid, false, false);
 				if (evictBegin != 0)
 					evictAcquireObserver.observe(System.nanoTime() - evictBegin);
+			} catch (Application.LeaseHaltedError halted) {
+				throw halted;
+			} catch (Throwable e) { // logger.error
+				logger.debug("Acquire({}:{}) exception:", record.getTable().getName(), record.getObjectKey(), e);
+				// 服务端可能已置 StateInvalid，本地保持 Invalid 保证安全。
+			} finally {
+				// 无论释放 RPC 是否异常，本地已放弃 StateModify 且记录即将摘除，必须清理 modifyKeys 防止 RECLAIM 复活
 				if (prevState == Zeze.Services.GlobalCacheManagerConst.StateModify) {
 					var ga = table.getZeze().getGlobalAgent();
 					if (ga != null)
 						ga.onModifyReleased(table.encodeGlobalKey(p.getKey()));
 				}
-			} catch (Throwable e) { // logger.error
-				logger.debug("Acquire({}:{}) exception:", record.getTable().getName(), record.getObjectKey(), e);
-				// 服务端可能已置 StateInvalid，本地保持 Invalid 保证安全。
 			}
 		}
 

@@ -224,6 +224,10 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						&& System.nanoTime() < deadline) {
 					Thread.sleep(50);
 				}
+				Assertions.assertTrue(a.agent().getLoginTimes().get() > loginsBeforeA,
+						"GS A must complete ReLogin to new Raft leader");
+				Assertions.assertTrue(b.agent().getLoginTimes().get() > loginsBeforeB,
+						"GS B must complete ReLogin to new Raft leader");
 				Assertions.assertFalse(a.app.isHalted(), "Healthy GS A must survive Raft leader failover");
 				Assertions.assertFalse(b.app.isHalted(), "Healthy GS B must survive Raft leader failover");
 				Assertions.assertEquals(epochA, a.agent().getPermissionEpoch(), "Raft failover must preserve epochA");
@@ -248,7 +252,12 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				daemonMethod.setAccessible(true);
 				daemonMethod.invoke(leader2);
 
-				// 校验新 Leader 已将 epochA D-Direct 吊销并从 sessions 摘除
+				// 校验新 Leader 已将 epochA D-Direct 吊销并从 sessions 摘除（兼容与后台守护定时器并发去重完成）
+				long revokeDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while ((sessions2.get(baseId) != null || !leader2.getLeaseCoordinator().isEpochRevoked(epochA))
+						&& System.nanoTime() < revokeDeadline) {
+					Thread.sleep(20);
+				}
 				Assertions.assertTrue(leader2.getLeaseCoordinator().isEpochRevoked(epochA),
 						"Raft leader must D-Direct revoke expired epochA");
 				Assertions.assertNull(sessions2.get(baseId));
@@ -258,7 +267,9 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				b.app.checkpointRun();
 				Assertions.assertEquals(300, b.stored(1L));
 
-				// A 苏醒后尝试僵尸 Checkpoint：必撞 _ZezeLeaseFence_ 墓碑触发 halt，且 B 的 300 完好无损
+				// A 苏醒后本地租约仍有效，但尝试僵尸 Checkpoint 必撞 _ZezeLeaseFence_ 墓碑触发 halt，且 B 的 300 完好无损
+				Assertions.assertTrue(a.agent().getLeaseDeadlineBootNanos() > BootClock.bootTimeNanos(),
+						"Local lease on A must still be valid so DB fence is proven to be the blocker");
 				Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.app.checkpointRun());
 				Assertions.assertTrue(a.app.isHalted(), "Zombie GS A must halt when DB fence rejects flush");
 				Assertions.assertEquals(300, b.stored(1L), "B's value 300 must not be overwritten by zombie A");

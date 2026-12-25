@@ -89,6 +89,12 @@ public class TestDbh2LeaseFenceEndToEnd {
 				tx.commit();
 			}
 			Assertions.assertEquals(bytes(444), bizTable.find(bytes(4)));
+			// 验证 epoch=100 的旧墓碑已被 GC 物理清理（可重新激活并推进 seq=1）
+			db.activateFenceSlot(dep, 100L, 0);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, dep, 100L, 0, 1L);
+				tx.commit();
+			}
 		} finally {
 			env.stopAll();
 		}

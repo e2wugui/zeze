@@ -3,6 +3,7 @@ package Zeze.Services;
 import java.io.Closeable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -92,8 +93,8 @@ public class GlobalCacheManagerWithRaft
 	private final Table<Integer, BSessionLease> sessionLeases;
 	// 活跃会话表：仅索引每个 serverId 当前 ACTIVE 的不可复用 CacheHolder
 	private final LongConcurrentHashMap<CacheHolder> sessions = new LongConcurrentHashMap<>();
-	private final ConcurrentHashMap<Long, CacheHolder> frozenLeases = new ConcurrentHashMap<>();
-	private final ConcurrentHashMap<Integer, ReentrantLock> serverSlotLocks = new ConcurrentHashMap<>();
+	private final ReentrantLock[] serverSlotLocks = new ReentrantLock[256];
+	private final Set<Long> inFlightRevokes = ConcurrentHashMap.newKeySet();
 
 	private final GlobalCacheManagerServer.GCMConfig gcmConfig = new GlobalCacheManagerServer.GCMConfig();
 	private final AchillesHeelConfig achillesHeelConfig;
@@ -147,6 +148,9 @@ public class GlobalCacheManagerWithRaft
 			int leaseDurationMs,
 			int gcmReclaimTimeoutMs,
 			int fenceSlotCount) throws Exception {
+		for (int i = 0; i < serverSlotLocks.length; i++)
+			serverSlotLocks[i] = new ReentrantLock();
+
 		if (config == null)
 			config = Config.load();
 		config.parseCustomize(this.gcmConfig);
@@ -200,10 +204,7 @@ public class GlobalCacheManagerWithRaft
 
 		ZezeCounter.tryInit();
 
-		if (ENABLE_PERF)
-			perf = new GlobalCacheManagerPerf(raftName, serialId);
-		else
-			perf = new GlobalCacheManagerPerf(raftName, serialId);
+		perf = new GlobalCacheManagerPerf(raftName, serialId);
 
 		achillesHeelDaemonTimer = new DaemonTimer("GlobalCacheManagerWithRaft.AchillesHeelDaemon", 500,
 				this::achillesHeelDaemon);
@@ -221,27 +222,35 @@ public class GlobalCacheManagerWithRaft
 	}
 
 	private ReentrantLock serverSlotLock(int serverId) {
-		return serverSlotLocks.computeIfAbsent(serverId, __ -> new ReentrantLock());
+		return serverSlotLocks[serverId & (serverSlotLocks.length - 1)];
 	}
 
 	private void achillesHeelDaemon() {
 		BootClock.refreshBootOffset();
+		var raft = rocks.getRaft();
+		if (raft == null || !raft.isLeader())
+			return;
+		long fireTerm;
+		ArrayList<CacheHolder> expiredList;
 		lock();
 		try {
-			if (closed)
+			if (closed || !raft.isLeader())
 				return;
-			achillesHeelDaemonLocked(BootClock.bootTimeNanos());
+			fireTerm = raft.getLogSequence().getTerm();
+			expiredList = collectExpiredSessionsLocked(raft, fireTerm);
 		} finally {
 			unlock();
 		}
+		if (expiredList == null)
+			return;
+		for (var session : expiredList) {
+			if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
+				return;
+			revokeAndReleaseExpiredSession(session, fireTerm, true);
+		}
 	}
 
-	private void achillesHeelDaemonLocked(long nowBoot) {
-		var raft = rocks.getRaft();
-		var leader = raft != null && raft.isLeader();
-		if (!leader)
-			return;
-		var fireTerm = raft.getLogSequence().getTerm();
+	private @Nullable ArrayList<CacheHolder> collectExpiredSessionsLocked(Zeze.Raft.Raft raft, long fireTerm) {
 		try {
 			rebuildSessionsFromStorage();
 		} catch (Throwable e) {
@@ -249,16 +258,17 @@ public class GlobalCacheManagerWithRaft
 		}
 		var currentLeadership = leadership;
 		// 新任期先给存活客户端一个完整的重连窗口，避免误回收切主前活跃会话
+		long nowBoot = BootClock.bootTimeNanos();
 		if (currentLeadership == null || !currentLeadership.reconnectWindowElapsed(fireTerm,
 				nowBoot, leaseCoordinator.getGcmReclaimTimeoutMs()))
-			return;
+			return null;
 
 		var expiredList = new ArrayList<CacheHolder>();
 		sessions.forEach(session -> {
 			session.lock();
 			try {
 				if (session.leaseState == LeaseState.ACTIVE
-						&& session.isExpired(nowBoot)
+						&& session.isExpired(BootClock.bootTimeNanos())
 						&& raft.isLeader()
 						&& raft.getLogSequence().getTerm() == fireTerm) {
 					expiredList.add(session);
@@ -267,100 +277,118 @@ public class GlobalCacheManagerWithRaft
 				session.unlock();
 			}
 		});
-
-		for (var session : expiredList) {
-			if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
-				return;
-			revokeAndReleaseExpiredSession(session, fireTerm);
-		}
+		return expiredList;
 	}
 
 	/**
 	 * 范式 D fail-closed 吊销流程：
 	 * <ol>
-	 *     <li>先将不可复用会话从 {@code sessions} 冻结摘除并断开连接；</li>
+	 *     <li>按 epoch 去重并在锁内二次校验过期条件，防止与并发 KeepAlive/ReLogin 竞态误杀；</li>
 	 *     <li>先同步执行 D-Direct {@link GcmLeaseCoordinator#revokeSync(long)} 写库墓碑；
 	 *     若写库失败直接返回（绝不放权，等待后续重试）；</li>
-	 *     <li>墓碑落库成功后，再逐键在 Raft 释放锁表并将 {@code SessionLease} 标为 {@code REVOKED}。</li>
+	 *     <li>在 {@code serverSlotLock(serverId)} 保护下完成冻结摘除、逐键 Raft 释放锁表、
+	 *     以及按 {@code expectedEpoch} 条件更新 {@code SessionLease=REVOKED}，严防与同服新 Login 交错。</li>
 	 * </ol>
 	 */
-	private void revokeAndReleaseExpiredSession(CacheHolder session, long fireTerm) {
+	private void revokeAndReleaseExpiredSession(CacheHolder session, long fireTerm, boolean requireExpired) {
 		var raft = rocks.getRaft();
-		if (raft == null || !raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
+		if (closed || raft == null || !raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
 			return;
 
-		// 1. 先执行 D-Direct 数据库墓碑吊销（在未放权前确保旧 GS 无法再落盘；fail-closed）
-		if (session.permissionEpoch > 0) {
-			try {
-				leaseCoordinator.revokeSync(session.permissionEpoch);
-			} catch (Throwable ex) {
-				logger.fatal("Raft GCM D-Direct revokeSync FAILED for serverId={} epoch={}, keep locks frozen (fail-closed)",
-						session.serverId, session.permissionEpoch, ex);
-				return;
-			}
-		}
-
-		long fireGeneration;
-		var slotLock = serverSlotLock(session.serverId);
-		slotLock.lock();
+		long epoch = session.permissionEpoch;
+		if (epoch > 0 && !inFlightRevokes.add(epoch))
+			return;
 		try {
+			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE 且满足过期条件
 			session.lock();
 			try {
 				if (session.leaseState != LeaseState.ACTIVE)
 					return;
-				session.leaseState = LeaseState.FROZEN;
-				session.kickLocked();
-				fireGeneration = session.generation;
+				if (requireExpired && !session.isExpired(BootClock.bootTimeNanos()))
+					return;
 			} finally {
 				session.unlock();
 			}
-			if (sessions.get(session.serverId) == session)
-				sessions.remove(session.serverId, session);
-			if (session.permissionEpoch > 0)
-				frozenLeases.put(session.permissionEpoch, session);
-		} finally {
-			slotLock.unlock();
-		}
 
-		var acquired = serverAcquiredTemplate.openTable(session.serverId);
-		var keysToRelease = new ArrayList<Binary>();
-		try {
-			acquired.walkKey(key -> {
-				keysToRelease.add(key);
-				return true;
-			});
-			long releaseCount = 0;
-			for (var key : keysToRelease) {
-				if (!raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
-					return;
-				var rc = release(session, key, fireGeneration, fireTerm);
-				if (rc != 0) {
-					logger.error("AchillesHeelDaemon.Release session={} rc={}", session, rc);
+			// 1. 先执行 D-Direct 数据库墓碑吊销（在未放权前确保旧 GS 无法再落盘；fail-closed）
+			if (epoch > 0) {
+				try {
+					leaseCoordinator.revokeSync(epoch);
+				} catch (Throwable ex) {
+					logger.fatal("Raft GCM D-Direct revokeSync FAILED for serverId={} epoch={}, keep locks frozen (fail-closed)",
+							session.serverId, epoch, ex);
 					return;
 				}
-				++releaseCount;
 			}
-			persistSessionLeaseState(session.serverId, session.permissionEpoch, session.instanceId,
-					LEASE_STATE_REVOKED, fireTerm);
-			session.lock();
+
+			var slotLock = serverSlotLock(session.serverId);
+			slotLock.lock();
 			try {
-				session.leaseState = LeaseState.RELEASED;
+				if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
+					return;
+				long fireGeneration;
+				session.lock();
+				try {
+					if (session.leaseState != LeaseState.ACTIVE)
+						return;
+					session.leaseState = LeaseState.FROZEN;
+					session.kickLocked();
+					fireGeneration = session.generation;
+				} finally {
+					session.unlock();
+				}
+				if (sessions.get(session.serverId) == session)
+					sessions.remove(session.serverId, session);
+
+				var acquired = serverAcquiredTemplate.openTable(session.serverId);
+				var keysToRelease = new ArrayList<Binary>();
+				try {
+					acquired.walkKey(key -> {
+						keysToRelease.add(key);
+						return true;
+					});
+					long releaseCount = 0;
+					for (var key : keysToRelease) {
+						if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
+							return;
+						var rc = release(session, key, fireGeneration, fireTerm);
+						if (rc != 0) {
+							logger.error("AchillesHeelDaemon.Release session={} rc={}", session, rc);
+							return;
+						}
+						++releaseCount;
+					}
+					persistSessionLeaseState(session.serverId, epoch, session.instanceId,
+							LEASE_STATE_REVOKED, fireTerm, epoch);
+					session.lock();
+					try {
+						session.leaseState = LeaseState.RELEASED;
+					} finally {
+						session.unlock();
+					}
+					if (releaseCount > 0)
+						logger.info("Raft GCM lease revoked & released: serverId={} epoch={} count={}",
+								session.serverId, epoch, releaseCount);
+				} catch (Throwable e) {
+					logger.error("AchillesHeelDaemon.Release {} exception", session, e);
+				}
 			} finally {
-				session.unlock();
+				slotLock.unlock();
 			}
-			if (session.permissionEpoch > 0)
-				frozenLeases.remove(session.permissionEpoch, session);
-			if (releaseCount > 0)
-				logger.info("Raft GCM lease revoked & released: serverId={} epoch={} count={}",
-						session.serverId, session.permissionEpoch, releaseCount);
-		} catch (Throwable e) {
-			logger.error("AchillesHeelDaemon.Release {} exception", session, e);
+		} finally {
+			if (epoch > 0)
+				inFlightRevokes.remove(epoch);
 		}
 	}
 
 	private long persistSessionLeaseState(int serverId, long permissionEpoch, long instanceId,
-										  int state, long expectedTerm) throws Exception {
+										  int state, long expectedTerm, long expectedExistingEpoch) throws Exception {
 		var proc = rocks.newProcedure(() -> {
+			if (expectedExistingEpoch > 0) {
+				var cur = sessionLeases.get(serverId);
+				if (cur != null && cur.getPermissionEpoch() != expectedExistingEpoch)
+					return 0L;
+			}
 			sessionLeases.put(serverId, new BSessionLease(permissionEpoch, instanceId, state));
 			return 0L;
 		});
@@ -398,9 +426,12 @@ public class GlobalCacheManagerWithRaft
 			var count = new OutInt();
 			sessionLeases.walk((serverId, lease) -> {
 				if (lease.getState() == LEASE_STATE_ACTIVE && lease.getPermissionEpoch() > 0) {
+					long ep = lease.getPermissionEpoch();
+					if (inFlightRevokes.contains(ep) || leaseCoordinator.isEpochRevoked(ep))
+						return true;
 					var existing = sessions.get(serverId);
 					if (existing == null) {
-						var restored = new CacheHolder(this, serverId, lease.getInstanceId(), lease.getPermissionEpoch());
+						var restored = new CacheHolder(this, serverId, lease.getInstanceId(), ep);
 						if (sessions.putIfAbsent(serverId, restored) == null)
 							count.value++;
 					}
@@ -424,11 +455,13 @@ public class GlobalCacheManagerWithRaft
 				continue;
 			if (sessions.get(serverId) != null)
 				continue;
-			// 仅当 SessionLease 未记录为已吊销/关闭时按旧表兜底恢复
+			// 仅当 SessionLease 未记录为已吊销/关闭且栅栏未被吊销/在途吊销时才按旧表兜底恢复
 			var lease = sessionLeases.selectDirty((int)serverId);
 			if (lease != null && lease.getState() != LEASE_STATE_ACTIVE)
 				continue;
 			long ep = lease != null ? lease.getPermissionEpoch() : 0L;
+			if (ep > 0 && (inFlightRevokes.contains(ep) || leaseCoordinator.isEpochRevoked(ep)))
+				continue;
 			long inst = lease != null ? lease.getInstanceId() : 0L;
 			if (sessions.putIfAbsent(serverId, new CacheHolder(this, (int)serverId, inst, ep)) == null)
 				++rebuilt;
@@ -454,12 +487,12 @@ public class GlobalCacheManagerWithRaft
 				rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 				result = 0;
 			} else {
-				long nowBoot = BootClock.bootTimeNanos();
 				long fireGeneration = -1;
 				boolean expired = false;
 				boolean revoked = false;
 				sender.lock();
 				try {
+					long nowBoot = BootClock.bootTimeNanos();
 					if (sender.leaseState != LeaseState.ACTIVE) {
 						revoked = true;
 					} else if (sender.sessionId != socket.getSessionId()) {
@@ -467,7 +500,7 @@ public class GlobalCacheManagerWithRaft
 					} else if (sender.isExpired(nowBoot)) {
 						expired = true;
 					} else {
-						sender.refreshActiveLocked(nowBoot);
+						// 不在 Acquire 入口提前续租：仅在授权成功后（checkAliveAndMarkGranted）刷新 activeBootNanos
 						fireGeneration = sender.generation;
 					}
 				} finally {
@@ -478,7 +511,7 @@ public class GlobalCacheManagerWithRaft
 					var raft = rocks.getRaft();
 					if (raft != null && raft.isLeader()) {
 						long term = raft.getLogSequence().getTerm();
-						Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(sender, term));
+						Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(sender, term, true));
 					}
 					rpc.Result.setState(StateInvalid);
 					rpc.SendResultCode(SessionRevoked);
@@ -491,7 +524,7 @@ public class GlobalCacheManagerWithRaft
 				}
 				if (fireGeneration == -1) {
 					rpc.Result.setState(StateInvalid);
-					rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+					rpc.SendResultCode(BindConflict);
 					return 0;
 				}
 
@@ -616,9 +649,17 @@ public class GlobalCacheManagerWithRaft
 					return 0;
 				}
 
+				int modifyServerId = cs.getModify();
+				var targetHolder = sessions.get(modifyServerId);
+				if (targetHolder == null || targetHolder.leaseState != LeaseState.ACTIVE) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return AcquireShareFailed;
+				}
 				var reduceResultState = new OutInt(StateReduceNetError);
 				var reduceDone = new boolean[]{false};
-				if (CacheHolder.reduce(sessions, cs.getModify(), globalTableKey, fresh, r -> {
+				if (targetHolder.reduce(globalTableKey, fresh, r -> {
 					if (ENABLE_PERF)
 						perf.onReduceEnd(r);
 					if (r.isTimeout()) {
@@ -642,26 +683,25 @@ public class GlobalCacheManagerWithRaft
 						lockey.await();
 				}
 
-				var ModifyAcquired = serverAcquiredTemplate.openTable(cs.getModify());
-				switch (reduceResultState.value) {
-				case StateShare:
-					ModifyAcquired.put(globalTableKey, newAcquiredState(StateShare));
-					cs.getShare().add(cs.getModify());
-					break;
+				if (cs.getModify() != modifyServerId
+						|| targetHolder.leaseState != LeaseState.ACTIVE
+						|| sessions.get(modifyServerId) != targetHolder
+						|| targetHolder.isExpired(BootClock.bootTimeNanos())) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return AcquireShareFailed;
+				}
 
-				case StateInvalid:
-					ModifyAcquired.remove(globalTableKey);
-					break;
-
-				case StateReduceErrorFreshAcquire:
+				if (reduceResultState.value == StateReduceErrorFreshAcquire) {
 					cs.setAcquireStatePending(StateInvalid);
 					if (ENABLE_PERF)
 						perf.onOthers("XXX Fresh " + StateShare);
 					rpc.Result.setState(StateInvalid);
 					lockey.pulseAll();
 					return StateReduceErrorFreshAcquire;
-
-				default:
+				}
+				if (reduceResultState.value != StateShare && reduceResultState.value != StateInvalid) {
 					cs.setAcquireStatePending(StateInvalid);
 					if (ENABLE_PERF)
 						perf.onOthers("XXX 8 " + StateShare + " " + reduceResultState.value);
@@ -671,11 +711,17 @@ public class GlobalCacheManagerWithRaft
 				}
 
 				if (!sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos())) {
-					cs.setModify(-1);
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 					rpc.Result.setState(StateInvalid);
 					return SessionRevoked;
+				}
+				var ModifyAcquired = serverAcquiredTemplate.openTable(modifyServerId);
+				if (reduceResultState.value == StateShare) {
+					ModifyAcquired.put(globalTableKey, newAcquiredState(StateShare));
+					cs.getShare().add(modifyServerId);
+				} else {
+					ModifyAcquired.remove(globalTableKey);
 				}
 				SenderAcquired.put(globalTableKey, newAcquiredState(StateShare));
 				cs.setModify(-1);
@@ -773,9 +819,17 @@ public class GlobalCacheManagerWithRaft
 					return 0;
 				}
 
+				int modifyServerId = cs.getModify();
+				var targetHolder = sessions.get(modifyServerId);
+				if (targetHolder == null || targetHolder.leaseState != LeaseState.ACTIVE) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return AcquireModifyFailed;
+				}
 				var reduceResultState = new OutInt(StateReduceNetError);
 				var reduceDone = new boolean[]{false};
-				if (CacheHolder.reduce(sessions, cs.getModify(), globalTableKey, fresh, r -> {
+				if (targetHolder.reduce(globalTableKey, fresh, r -> {
 					if (ENABLE_PERF)
 						perf.onReduceEnd(r);
 					if (r.isTimeout()) {
@@ -799,21 +853,25 @@ public class GlobalCacheManagerWithRaft
 						lockey.await();
 				}
 
-				var ModifyAcquired = serverAcquiredTemplate.openTable(cs.getModify());
-				switch (reduceResultState.value) {
-				case StateInvalid:
-					ModifyAcquired.remove(globalTableKey);
-					break;
+				if (cs.getModify() != modifyServerId
+						|| targetHolder.leaseState != LeaseState.ACTIVE
+						|| sessions.get(modifyServerId) != targetHolder
+						|| targetHolder.isExpired(BootClock.bootTimeNanos())) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return AcquireModifyFailed;
+				}
 
-				case StateReduceErrorFreshAcquire:
+				if (reduceResultState.value == StateReduceErrorFreshAcquire) {
 					cs.setAcquireStatePending(StateInvalid);
 					if (ENABLE_PERF)
 						perf.onOthers("XXX Fresh " + StateModify);
 					rpc.Result.setState(StateInvalid);
 					lockey.pulseAll();
 					return StateReduceErrorFreshAcquire;
-
-				default:
+				}
+				if (reduceResultState.value != StateInvalid) {
 					cs.setAcquireStatePending(StateInvalid);
 					if (ENABLE_PERF)
 						perf.onOthers("XXX 9 " + StateModify + " " + reduceResultState.value);
@@ -823,12 +881,13 @@ public class GlobalCacheManagerWithRaft
 				}
 
 				if (!sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos())) {
-					cs.setModify(-1);
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 					rpc.Result.setState(StateInvalid);
 					return SessionRevoked;
 				}
+				var ModifyAcquired = serverAcquiredTemplate.openTable(modifyServerId);
+				ModifyAcquired.remove(globalTableKey);
 				cs.setModify(sender.serverId);
 				cs.getShare().remove(sender.serverId);
 				SenderAcquired.put(globalTableKey, newAcquiredState(StateModify));
@@ -917,18 +976,22 @@ public class GlobalCacheManagerWithRaft
 					lockey.await();
 			}
 
+			// 仅移除仍处于 ACTIVE 且未切代的其他已降级者；严禁剥离已冻结/已替换的旧持有者或自身
 			for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
 				CacheHolder succeed = it.value();
-				if (succeed.serverId != sender.serverId) {
+				if (succeed.serverId != sender.serverId
+						&& succeed.leaseState == LeaseState.ACTIVE
+						&& sessions.get(succeed.serverId) == succeed) {
 					var KeyAcquired = serverAcquiredTemplate.openTable(succeed.serverId);
 					KeyAcquired.remove(globalTableKey);
+					cs.getShare().remove(succeed.serverId);
 				}
-				cs.getShare().remove(succeed.serverId);
 			}
 
-			if (cs.getShare().size() != 0) {
-				if (senderIsShare)
-					cs.getShare().add(sender.serverId);
+			int remainingShares = cs.getShare().size();
+			boolean onlySenderRemains = remainingShares == 0
+					|| (senderIsShare && remainingShares == 1 && cs.getShare().Contains(sender.serverId));
+			if (!onlySenderRemains) {
 				cs.setAcquireStatePending(StateInvalid);
 				if (ENABLE_PERF)
 					perf.onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire[0]);
@@ -942,13 +1005,13 @@ public class GlobalCacheManagerWithRaft
 			}
 
 			if (!sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos())) {
-				if (senderIsShare)
-					cs.getShare().add(sender.serverId);
 				cs.setAcquireStatePending(StateInvalid);
 				lockey.pulseAll();
 				rpc.Result.setState(StateInvalid);
 				return SessionRevoked;
 			}
+			if (senderIsShare)
+				cs.getShare().remove(sender.serverId);
 			SenderAcquired.put(globalTableKey, newAcquiredState(StateModify));
 			cs.setModify(sender.serverId);
 			cs.setAcquireStatePending(StateInvalid);
@@ -1103,17 +1166,16 @@ public class GlobalCacheManagerWithRaft
 			boolean oldNeedKeyRelease = false;
 			long oldFireGen = 0L;
 			if (old != null) {
-				boolean oldSocketAlive;
 				boolean alreadyExpired;
 				boolean sameEmptyRetry;
 				boolean deathProof;
 				old.lock();
 				try {
-					oldSocketAlive = old.sessionId != 0 && raft.getServer().GetSocket(old.sessionId) != null;
-					alreadyExpired = old.isExpired(nowBoot);
+					alreadyExpired = old.isExpired(BootClock.bootTimeNanos());
 					sameEmptyRetry = instanceId != 0 && old.instanceId == instanceId && !old.everGranted;
 					deathProof = sameEmptyRetry || (exitedInstanceId != 0 && exitedInstanceId == old.instanceId);
-					if (oldSocketAlive && !alreadyExpired && !deathProof) {
+					// Raft 同步按 serverId 复用 Session 表：若旧实例无死亡证明且未过 35s 回收期，绝不可 0ms 立即放权！
+					if (!alreadyExpired && !deathProof) {
 						rpc.SendResultCode(LoginBindSocketFail);
 						return 0;
 					}
@@ -1126,13 +1188,20 @@ public class GlobalCacheManagerWithRaft
 					old.unlock();
 				}
 				sessions.remove(serverId, old);
-				if (oldEpochToRevoke > 0)
-					frozenLeases.put(oldEpochToRevoke, old);
 			} else {
 				// 兜底检查 Raft 存储中是否有历史活跃租约（如刚切主尚未执行 rebuildSessionsFromStorage）
 				var storedLease = sessionLeases.selectDirty(serverId);
 				if (storedLease != null && storedLease.getState() == LEASE_STATE_ACTIVE
 						&& storedLease.getPermissionEpoch() > 0) {
+					boolean deathProof = exitedInstanceId != 0 && exitedInstanceId == storedLease.getInstanceId();
+					var curLeadership = leadership;
+					boolean windowElapsed = curLeadership != null && curLeadership.reconnectWindowElapsed(
+							term, BootClock.bootTimeNanos(), leaseCoordinator.getGcmReclaimTimeoutMs());
+					if (!deathProof && !windowElapsed
+							&& !leaseCoordinator.isEpochRevoked(storedLease.getPermissionEpoch())) {
+						rpc.SendResultCode(LoginBindSocketFail);
+						return 0;
+					}
 					oldEpochToRevoke = storedLease.getPermissionEpoch();
 				}
 			}
@@ -1165,13 +1234,11 @@ public class GlobalCacheManagerWithRaft
 				} finally {
 					old.unlock();
 				}
-				if (oldEpochToRevoke > 0)
-					frozenLeases.remove(oldEpochToRevoke, old);
 			}
 
 			// 2. 分配全局单调新 permissionEpoch 并经 Raft 持久化到 SessionLease 表
 			long newEpoch = leaseCoordinator.allocateEpochForRaft(serverId, instanceId);
-			long leaseRc = persistSessionLeaseState(serverId, newEpoch, instanceId, LEASE_STATE_ACTIVE, term);
+			long leaseRc = persistSessionLeaseState(serverId, newEpoch, instanceId, LEASE_STATE_ACTIVE, term, 0L);
 			if (leaseRc != 0) {
 				leaseCoordinator.markClosedCleanlyAsync(newEpoch);
 				rpc.SendResultCode(leaseRc);
@@ -1218,7 +1285,10 @@ public class GlobalCacheManagerWithRaft
 		int serverId = rpc.Argument.getServerId();
 		long instanceId = rpc.Argument.getInstanceId();
 		long reqEpoch = rpc.Argument.getPermissionEpoch();
-		long nowBoot = BootClock.bootTimeNanos();
+		if (reqEpoch > 0 && leaseCoordinator.isEpochRevoked(reqEpoch)) {
+			rpc.SendResultCode(SessionRevoked);
+			return 0;
+		}
 
 		var slotLock = serverSlotLock(serverId);
 		CacheHolder expiredToRevoke = null;
@@ -1229,15 +1299,15 @@ public class GlobalCacheManagerWithRaft
 				// 切主后可能尚未运行 rebuildSessionsFromStorage，按需从 Raft SessionLease 恢复
 				var stored = sessionLeases.selectDirty(serverId);
 				if (stored != null && stored.getState() == LEASE_STATE_ACTIVE && stored.getPermissionEpoch() > 0) {
+					if (leaseCoordinator.isEpochRevoked(stored.getPermissionEpoch())) {
+						rpc.SendResultCode(SessionRevoked);
+						return 0;
+					}
 					active = new CacheHolder(this, serverId, stored.getInstanceId(), stored.getPermissionEpoch());
 					sessions.put(serverId, active);
 				}
 			}
 			if (active == null) {
-				if (reqEpoch > 0 && leaseCoordinator.isEpochRevoked(reqEpoch)) {
-					rpc.SendResultCode(SessionRevoked);
-					return 0;
-				}
 				var stored = sessionLeases.selectDirty(serverId);
 				if (stored != null && stored.getState() == LEASE_STATE_REVOKED) {
 					rpc.SendResultCode(SessionRevoked);
@@ -1249,6 +1319,7 @@ public class GlobalCacheManagerWithRaft
 
 			active.lock();
 			try {
+				long nowBoot = BootClock.bootTimeNanos();
 				if (active.leaseState != LeaseState.ACTIVE) {
 					rpc.SendResultCode(SessionRevoked);
 					return 0;
@@ -1282,7 +1353,7 @@ public class GlobalCacheManagerWithRaft
 		if (expiredToRevoke != null) {
 			long term = raft.getLogSequence().getTerm();
 			var target = expiredToRevoke;
-			Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(target, term));
+			Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(target, term, true));
 			rpc.SendResultCode(SessionRevoked);
 		}
 		return 0;
@@ -1304,6 +1375,7 @@ public class GlobalCacheManagerWithRaft
 		var releaseKeys = new ArrayList<Binary>();
 		long generation;
 		long term = raft.getLogSequence().getTerm();
+		long rc;
 		var slotLock = serverSlotLock(session.serverId);
 		slotLock.lock();
 		try {
@@ -1324,26 +1396,22 @@ public class GlobalCacheManagerWithRaft
 			}
 			if (sessions.get(session.serverId) == session)
 				sessions.remove(session.serverId, session);
-			if (session.permissionEpoch > 0)
-				frozenLeases.put(session.permissionEpoch, session);
+
+			rc = releaseKeys(session, releaseKeys, generation, term);
+			if (rc == 0) {
+				persistSessionLeaseState(session.serverId, session.permissionEpoch, session.instanceId,
+						LEASE_STATE_CLOSED, term, session.permissionEpoch);
+				leaseCoordinator.markClosedCleanlyAsync(session.permissionEpoch);
+			}
+			session.lock();
+			try {
+				session.leaseState = LeaseState.RELEASED;
+			} finally {
+				session.unlock();
+			}
 		} finally {
 			slotLock.unlock();
 		}
-
-		long rc = releaseKeys(session, releaseKeys, generation, term);
-		if (rc == 0) {
-			persistSessionLeaseState(session.serverId, session.permissionEpoch, session.instanceId,
-					LEASE_STATE_CLOSED, term);
-			leaseCoordinator.markClosedCleanlyAsync(session.permissionEpoch);
-		}
-		session.lock();
-		try {
-			session.leaseState = LeaseState.RELEASED;
-		} finally {
-			session.unlock();
-		}
-		if (session.permissionEpoch > 0)
-			frozenLeases.remove(session.permissionEpoch, session);
 		rpc.SendResultCode(rc);
 		logger.info("NormalClose {} {}", raft.getName(), rpc.getSender());
 		return 0;
@@ -1374,7 +1442,7 @@ public class GlobalCacheManagerWithRaft
 			return 0;
 		}
 		long term = rocks.requireRaft().getLogSequence().getTerm();
-		revokeAndReleaseExpiredSession(session, term);
+		revokeAndReleaseExpiredSession(session, term, false);
 		rpc.SendResultCode(0);
 		return 0;
 	}
@@ -1387,12 +1455,16 @@ public class GlobalCacheManagerWithRaft
 			rpc.SendResultCode(AcquireNotLogin);
 			return 0;
 		}
-		long nowBoot = BootClock.bootTimeNanos();
 		boolean expired = false;
 		sender.lock();
 		try {
-			if (sender.leaseState != LeaseState.ACTIVE || sender.sessionId != socket.getSessionId()) {
+			long nowBoot = BootClock.bootTimeNanos();
+			if (sender.leaseState != LeaseState.ACTIVE) {
 				rpc.SendResultCode(SessionRevoked);
+				return 0;
+			}
+			if (sender.sessionId != socket.getSessionId()) {
+				rpc.SendResultCode(BindConflict);
 				return 0;
 			}
 			if (sender.isExpired(nowBoot)) {
@@ -1409,7 +1481,7 @@ public class GlobalCacheManagerWithRaft
 			var raft = rocks.getRaft();
 			if (raft != null && raft.isLeader()) {
 				long term = raft.getLogSequence().getTerm();
-				Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(sender, term));
+				Task.runInDbIoPool(() -> revokeAndReleaseExpiredSession(sender, term, true));
 			}
 			rpc.SendResultCode(SessionRevoked);
 		}
@@ -1466,6 +1538,7 @@ public class GlobalCacheManagerWithRaft
 				if (leaseState != LeaseState.ACTIVE || isExpired(nowBootNanos))
 					return false;
 				everGranted = true;
+				activeBootNanos = nowBootNanos;
 				return true;
 			} finally {
 				unlock();
@@ -1548,8 +1621,9 @@ public class GlobalCacheManagerWithRaft
 		}
 
 		void setError() {
-			long now = System.currentTimeMillis();
-			if (now - lastErrorTime > globalRaft.achillesHeelConfig.globalForbidPeriod)
+			long now = BootClock.bootTimeMillis();
+			long last = lastErrorTime;
+			if (last == 0L || now - last > globalRaft.achillesHeelConfig.globalForbidPeriod)
 				lastErrorTime = now;
 		}
 
@@ -1579,7 +1653,8 @@ public class GlobalCacheManagerWithRaft
 			try {
 				if (leaseState != LeaseState.ACTIVE)
 					return false;
-				if (System.currentTimeMillis() - lastErrorTime < globalRaft.achillesHeelConfig.globalForbidPeriod)
+				long last = lastErrorTime;
+				if (last != 0L && BootClock.bootTimeMillis() - last < globalRaft.achillesHeelConfig.globalForbidPeriod)
 					return false;
 				AsyncSocket peer = globalRaft.getRocks().requireRaft().getServer().GetSocket(sessionId);
 				if (peer != null) {
@@ -1611,7 +1686,8 @@ public class GlobalCacheManagerWithRaft
 			try {
 				if (leaseState != LeaseState.ACTIVE)
 					return null;
-				if (System.currentTimeMillis() - lastErrorTime < globalRaft.achillesHeelConfig.globalForbidPeriod)
+				long last = lastErrorTime;
+				if (last != 0L && BootClock.bootTimeMillis() - last < globalRaft.achillesHeelConfig.globalForbidPeriod)
 					return null;
 				AsyncSocket peer = globalRaft.getRocks().requireRaft().getServer().GetSocket(sessionId);
 				if (peer != null) {

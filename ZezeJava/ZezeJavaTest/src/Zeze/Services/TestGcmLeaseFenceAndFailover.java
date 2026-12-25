@@ -215,6 +215,12 @@ public class TestGcmLeaseFenceAndFailover {
 				});
 				tx.rollback();
 			}
+			// epoch 10 已被 GC 物理清理：重新激活并推进 seq=1 可成功（证明 GC 真正删除了旧墓碑行）
+			db.activateFenceSlot("dep1", 10L, 0);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, "dep1", 10L, 0, 1L);
+				tx.commit();
+			}
 		} finally {
 			db.close();
 		}
@@ -787,5 +793,187 @@ public class TestGcmLeaseFenceAndFailover {
 		// GcmLeaseCoordinator 启动路径也必须拒绝 TiKV Raw
 		Assertions.assertThrows(IllegalStateException.class, () ->
 				GcmLeaseCoordinator.open(conf, null, null, "dep-tikv", 0, 1, "127.0.0.1", 30_000, 35_000, 64));
+	}
+
+	@Test
+	public void testConcurrentFirstInsertControlPlaneNoDualLeader() throws Exception {
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl("lease_fence_cas_first_" + nextId.getAndIncrement());
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			int threads = 8;
+			var pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+			var startGate = new java.util.concurrent.CountDownLatch(1);
+			var futures = new ArrayList<java.util.concurrent.Future<Long>>(threads);
+			for (int i = 0; i < threads; i++) {
+				// 每个线程持独立 DatabaseLeaseControlPlane 实例模拟多 GCM 进程同时冷启动竞选
+				var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+				futures.add(pool.submit(() -> {
+					startGate.await();
+					return cp.electLeaderAndBumpTerm("dep-cas-race", 0, "127.0.0.1", 1, 16).gcmTerm();
+				}));
+			}
+			startGate.countDown();
+			var terms = new java.util.HashSet<Long>();
+			for (var f : futures)
+				terms.add(f.get(15, TimeUnit.SECONDS));
+			pool.shutdownNow();
+			Assertions.assertEquals(threads, terms.size(),
+					"Concurrent cold-start electLeaderAndBumpTerm must produce strictly distinct gcmTerms (no dual term=1): " + terms);
+		} finally {
+			db.close();
+		}
+	}
+
+	@Test
+	public void testSingleDbUncertainCommitPreCommitFailureOnRetryStillHalts() throws Exception {
+		Task.tryInitThreadPool();
+		int baseId = nextId.getAndAdd(1);
+		String dbUrl = "lease_fence_ever_commit_" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta("dep-ever-" + baseId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl)) {
+			a.app.checkpointRun();
+			var origStorage = Objects.requireNonNull(a.table.internalGetStorageForTestOnly("IKnownWhatIAmDoing"));
+			var origDbTable = origStorage.getDatabaseTable();
+			var origDb = origDbTable.getDatabase();
+			var beginCalls = new AtomicInteger();
+
+			class CommitThenBeginFailDb extends Database {
+				CommitThenBeginFailDb() {
+					super(a.app, origDb.getConf());
+				}
+
+				@Override
+				public boolean supportsLeaseFence() {
+					return origDb.supportsLeaseFence();
+				}
+
+				@Override
+				public void activateFenceSlot(String dep, long ep, int slot) {
+					origDb.activateFenceSlot(dep, ep, slot);
+				}
+
+				@Override
+				public void checkAndAdvanceFence(Database.Transaction tx, String dep, long ep, int slot, long seq) {
+					origDb.checkAndAdvanceFence(((WrapTx)tx).inner, dep, ep, slot, seq);
+				}
+
+				final class WrapTx implements Database.Transaction {
+					final Database.Transaction inner = origDb.beginTransaction();
+
+					@Override
+					public void commit() {
+						inner.rollback();
+						throw new RuntimeException("simulated uncertain commit on attempt 1");
+					}
+
+					@Override
+					public void rollback() {
+						inner.rollback();
+					}
+
+					@Override
+					public void close() throws Exception {
+						inner.close();
+					}
+				}
+
+				@Override
+				public Database.Transaction beginTransaction() {
+					if (beginCalls.incrementAndGet() >= 2)
+						throw new RuntimeException("simulated pre-commit failure on retry");
+					return new WrapTx();
+				}
+
+				@Override
+				public Database.Table openTable(String name, int id) {
+					return (Database.Table)Proxy.newProxyInstance(Database.Table.class.getClassLoader(),
+							new Class<?>[]{Database.Table.class}, (proxy, method, args) -> {
+								if (method.getName().equals("getDatabase"))
+									return this;
+								if (args != null && args.length > 0 && args[0] instanceof WrapTx wt)
+									args[0] = wt.inner;
+								try {
+									return method.invoke(origDbTable, args);
+								} catch (InvocationTargetException e) {
+									throw e.getCause();
+								}
+							});
+				}
+			}
+
+			var flakyDb = new CommitThenBeginFailDb();
+			var dbField = Zeze.Transaction.Table.class.getDeclaredField("database");
+			dbField.setAccessible(true);
+			dbField.set(a.table, flakyDb);
+			var storageField = TableX.class.getDeclaredField("storage");
+			storageField.setAccessible(true);
+			storageField.set(a.table, new Storage<>(a.table, flakyDb, a.table.getName()));
+
+			a.write(9L, 999);
+			// 第一次 commit 不确定后，后续重试均在 commit 前失败 -> 必须仍按 everEnteredCommit 耗尽后 TAINTED_HALT！
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.app.checkpointRun());
+			Assertions.assertTrue(a.app.isHalted(),
+					"Retry failing before commit after everEnteredCommit must TAINTED_HALT instead of silently escaping");
+			Assertions.assertTrue(beginCalls.get() >= 4, "Must exhaust uncertainCommitRetries before halting");
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	public void testReduceShareStaleShareGenDowngradesToInvalidAndAdditionalReadBypasses() throws Exception {
+		Task.tryInitThreadPool();
+		int baseId = nextId.getAndAdd(1);
+		String dbUrl = "lease_fence_reduce_gen_" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta("dep-rgen-" + baseId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl)) {
+			// 校验 BootClock 正值与单调性
+			long t1 = BootClock.bootTimeNanos();
+			BootClock.refreshBootOffset();
+			long t2 = BootClock.bootTimeNanos();
+			Assertions.assertTrue(t1 > 0L && t2 >= t1, "BootClock must be strictly positive and monotonic");
+
+			a.write(11L, 110);
+			a.app.checkpointRun();
+
+			var ga = (GlobalAgent)Objects.requireNonNull(a.app.getGlobalAgent());
+			int genBeforeReclaim = ga.getShareGen();
+			// 模拟收包时捕获旧 shareGen，随后热备切主 RECLAIM 递增了 shareGen
+			var invMethod = GlobalAgent.class.getDeclaredMethod("invalidateAllShares");
+			invMethod.setAccessible(true);
+			invMethod.invoke(ga);
+			Assertions.assertTrue(ga.getShareGen() > genBeforeReclaim);
+
+			var gkey = a.table.encodeGlobalKey(11L);
+			var reduce = new Zeze.Services.GlobalCacheManager.Reduce(gkey, GlobalCacheManagerConst.StateShare);
+			reduce.capturedShareGen = genBeforeReclaim;
+			var bb = Zeze.Serialize.ByteBuffer.Wrap(gkey);
+			bb.ReadInt4();
+			a.table.reduceShare(reduce, bb);
+			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, reduce.Result.state,
+					"Stale Reduce(StateShare) across RECLAIM must downgrade to StateInvalid instead of resurrecting StateShare");
+			var modifyKeys = (java.util.Set<?>)readField(a.agent(), "modifyKeys");
+			Assertions.assertFalse(modifyKeys.contains(gkey), "reduceShare must release modifyKeys");
+
+			// 校验新增读旁路（walkCacheKey / selectFromDatabase / walkDatabaseRaw）在租约过期后全部熔断
+			Objects.requireNonNull(a.app.getAchillesHeelDaemon()).stopAndJoin();
+			long expired = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1);
+			writeField(a.agent(), "leaseDeadlineBootNanos", expired);
+			writeField(ga, "minLeaseDeadlineBootNanos", expired);
+
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.table.walkCacheKey(k -> true));
+			resetHaltAndExpire(a, ga, a.agent(), expired);
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.table.selectFromDatabase(11L));
+			resetHaltAndExpire(a, ga, a.agent(), expired);
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.table.walkDatabaseRaw((k, v) -> true));
+		} finally {
+			gcm.stop();
+		}
 	}
 }

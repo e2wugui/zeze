@@ -156,7 +156,20 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 
 	@Override
 	public void checkAndAdvanceFence(Transaction tx, String deploymentId, long permissionEpoch, int slotId, long nextSeq) {
-		((MemTrans)tx).addFenceCheck(new FenceKey(deploymentId, permissionEpoch, slotId), nextSeq);
+		var key = new FenceKey(deploymentId, permissionEpoch, slotId);
+		// 快速前置预检（提交期在 writeLock 下再做权威原子校验与推进）
+		lock.readLock().lock();
+		try {
+			var fences = fenceTables.get(getDatabaseUrl());
+			var row = fences != null ? fences.get(key) : null;
+			if (row == null || row.state() != LeaseFence.STATE_ACTIVE || row.seq() >= nextSeq) {
+				throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, nextSeq,
+						"memory lease fence rejected (precheck): key=" + key + ", row=" + row);
+			}
+		} finally {
+			lock.readLock().unlock();
+		}
+		((MemTrans)tx).addFenceCheck(key, nextSeq);
 	}
 
 	@Override

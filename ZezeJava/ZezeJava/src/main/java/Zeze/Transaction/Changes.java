@@ -173,6 +173,8 @@ public final class Changes {
 				for (var l : callbacks) {
 					try {
 						l.OnChanged(k.getKey(), v);
+					} catch (AssertionError | Zeze.Application.LeaseHaltedError ex) {
+						throw ex;
 					} catch (Throwable ex) { // logger.error
 						logger.error("NotifyListener exception:", ex);
 					}

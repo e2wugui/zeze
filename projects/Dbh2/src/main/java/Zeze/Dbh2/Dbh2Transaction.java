@@ -86,12 +86,13 @@ public class Dbh2Transaction implements Closeable {
 		this.createTime = System.currentTimeMillis();
 
 		try {
+			// 先以 force=true 锁定全部 fenceGuards 键，确保即使 serialize=false 时同键出现在 puts 中也必定强制互斥
+			for (var guardKey : batch.getFenceGuards().keySet())
+				acquire(dbh2, guardKey, true);
 			for (var put : batch.getPuts().entrySet())
 				acquire(dbh2, put.getKey(), forceSerialize);
 			for (var del : batch.getDeletes())
 				acquire(dbh2, del, forceSerialize);
-			for (var guardKey : batch.getFenceGuards().keySet())
-				acquire(dbh2, guardKey, true);
 		} catch (RuntimeException | InterruptedException e) {
 			// 中途加锁失败必须释放已获取的锁，避免泄漏
 			close();
@@ -99,16 +100,17 @@ public class Dbh2Transaction implements Closeable {
 		}
 	}
 
-	// 同 batch 重复键去重且仅在加锁成功后保留在 locks 中，防止 close() 误释他事务持有的共享 Lockey
+	// 同 batch 重复键去重且仅在实际持锁成功后保留在 locks 中，防止 close() 误释未持锁或他事务持有的共享 Lockey
 	private void acquire(Dbh2 dbh2, Binary key, boolean forceSerialize) throws InterruptedException {
 		var lock = dbh2.getLocks().get(key);
 		if (null != locks.putIfAbsent(lock, lock))
 			return;
+		boolean acquired = false;
 		try {
-			lock.lock(dbh2, forceSerialize);
-		} catch (RuntimeException | InterruptedException e) {
-			locks.remove(lock); // 未由本事务获取，不得进入待释放集合
-			throw e;
+			acquired = lock.lock(dbh2, forceSerialize);
+		} finally {
+			if (!acquired)
+				locks.remove(lock); // 未实际持锁或抛异常，绝不进入待释放集合
 		}
 	}
 

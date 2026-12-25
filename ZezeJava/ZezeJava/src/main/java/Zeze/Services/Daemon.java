@@ -19,6 +19,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Util.Action1;
+import Zeze.Util.BootClock;
 import Zeze.Util.FastLock;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.ShutdownHook;
@@ -430,7 +431,8 @@ public class Daemon {
 	}
 
 	private static class Monitor extends Thread {
-		private record Slot(@Nullable AchillesHeelConfig config, long activeTime, long configSerial) {
+		// activeTime 保留子进程上报的墙钟时间戳用于单调前进判定；lastReportBootMs 以 BootClock 单调计时免疫 NTP 跳变
+		private record Slot(@Nullable AchillesHeelConfig config, long activeTime, long lastReportBootMs, long configSerial) {
 		}
 
 		private final SocketAddress peerSocketAddress;
@@ -453,12 +455,26 @@ public class Daemon {
 			return index >= 0 && index < slots.length();
 		}
 
+		private static long estimateBootMs(long reportedWallMs) {
+			long nowBootMs = BootClock.bootTimeMillis();
+			long elapsedMs = Math.max(0L, System.currentTimeMillis() - reportedWallMs);
+			return nowBootMs - elapsedMs;
+		}
+
 		// 只有接收循环写入，Monitor 读取配置与时间戳的一致快照。
 		public synchronized void configure(GlobalOn on) {
 			var slot = slots.get(on.globalIndex);
 			if (slot == null || on.reliableSerialNo > slot.configSerial) {
-				var activeTime = slot == null ? on.activeTime : Math.max(slot.activeTime, on.activeTime);
-				slots.set(on.globalIndex, new Slot(on.globalConfig, activeTime, on.reliableSerialNo));
+				long activeTime;
+				long bootMs;
+				if (slot == null || on.activeTime > slot.activeTime) {
+					activeTime = on.activeTime;
+					bootMs = estimateBootMs(on.activeTime);
+				} else {
+					activeTime = slot.activeTime;
+					bootMs = slot.lastReportBootMs;
+				}
+				slots.set(on.globalIndex, new Slot(on.globalConfig, activeTime, bootMs, on.reliableSerialNo));
 			}
 		}
 
@@ -466,9 +482,12 @@ public class Daemon {
 			var slot = slots.get(report.globalIndex);
 			if (slot == null) {
 				if (report.activeTime > 0)
-					slots.set(report.globalIndex, new Slot(null, report.activeTime, 0));
-			} else if (report.activeTime > slot.activeTime)
-				slots.set(report.globalIndex, new Slot(slot.config, report.activeTime, slot.configSerial));
+					slots.set(report.globalIndex, new Slot(null, report.activeTime, estimateBootMs(report.activeTime), 0));
+			} else if (report.activeTime > slot.activeTime) {
+				long nowBootMs = BootClock.bootTimeMillis();
+				long bootMs = Math.max(slot.lastReportBootMs, Math.min(nowBootMs, estimateBootMs(report.activeTime)));
+				slots.set(report.globalIndex, new Slot(slot.config, report.activeTime, bootMs, slot.configSerial));
+			}
 		}
 
 		public synchronized boolean unregister() {
@@ -479,10 +498,10 @@ public class Daemon {
 			return true;
 		}
 
-		private synchronized @Nullable Slot beginExpiration(int index, long now) {
+		private synchronized @Nullable Slot beginExpiration(int index, long nowBootMs) {
 			var slot = slots.get(index);
 			if (unregistered || slot == null || slot.config == null
-					|| now - slot.activeTime <= slot.config.serverReleaseTimeout)
+					|| nowBootMs - slot.lastReportBootMs <= slot.config.serverReleaseTimeout)
 				return null;
 			expiring = true;
 			return slot;
@@ -492,23 +511,25 @@ public class Daemon {
 		public void run() {
 			try {
 				while (stopped.getCount() != 0) {
-					var now = System.currentTimeMillis();
+					BootClock.refreshBootOffset();
+					var nowBootMs = BootClock.bootTimeMillis();
 					for (int i = 0; i < slots.length() && !unregistered; i++) {
 						var slot = slots.get(i);
 						if (slot == null || slot.config == null)
 							continue;
-						var idle = now - slot.activeTime;
+						var idle = nowBootMs - slot.lastReportBootMs;
 						if (idle > slot.config.serverReleaseTimeout) {
-							var expired = beginExpiration(i, now);
+							var expired = beginExpiration(i, nowBootMs);
 							if (expired == null || expired.config == null)
 								continue;
-							logger.info("destroySubprocess {} - {} > {}", now, expired.activeTime,
-									expired.config.serverReleaseTimeout);
+							logger.info("destroySubprocess bootIdleMs={} > {} (activeTime={})",
+									nowBootMs - expired.lastReportBootMs, expired.config.serverReleaseTimeout,
+									expired.activeTime);
 							destroySubprocess(true);
 							return;
 						}
 						if (idle > slot.config.serverDaemonTimeout) {
-							logger.info("sendCommand Release-{} {} - {} > {}", i, now, slot.activeTime,
+							logger.info("sendCommand Release-{} bootIdleMs={} > {}", i, idle,
 									slot.config.serverDaemonTimeout);
 							try {
 								sendCommand(socket, peerSocketAddress,

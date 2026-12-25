@@ -8,6 +8,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
@@ -21,38 +24,44 @@ import org.apache.logging.log4j.Logger;
  * <ul>
  *     <li>控制面元数据通过主业务库 {@link Database.Operates#saveDataWithSameVersion} 做乐观 CAS 持久化，
  *     天然兼容 Memory / MySQL / PostgreSQL / SqlServer / TiKV(distTxn) / MongoDB / Dbh2，零独立 Raft 运维；</li>
- *     <li>吊销时先持久化控制面 {@code REVOKED}，再逐库调用 {@link Database#revokeFenceEpoch} 写入全槽位墓碑；</li>
- *     <li>仅在低频控制路径（启动/切主、Login、吊销、NormalClose）访问数据库，Acquire/Reduce/KeepAlive 热路径 0 DB I/O。</li>
+ *     <li>首次建键先写入幂等空哨兵（version=0）再重读，消除各后端首插不递增版本导致的并发 CAS 丢失更新风险；</li>
+ *     <li>持久化 {@code pendingFenceRevokeEpochs} 集合：即使拓扑变更或吊销中途崩溃，新主选举时也会自动补齐全部未完成墓碑；</li>
+ *     <li>仅在低频控制路径（启动/切主、Login、吊销、NormalClose、后台 GC）访问数据库，热路径 0 DB I/O。</li>
  * </ul>
  */
 public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	private static final Logger logger = LogManager.getLogger(DatabaseLeaseControlPlane.class);
 	private static final int MAX_CAS_ATTEMPTS = 128;
-	// 控制面保留的最近已吊销代次上限（更早的通过 minRevokedWatermark 以下一概视为已吊销）
+	// 控制面保留的最近已吊销代次上限（更早的通过 revokedWatermark 以下一概视为已吊销）
 	private static final int MAX_RETAINED_REVOKED_EPOCHS = 4096;
 
 	private final Database primaryDatabase;
 	private final List<Database> fenceDatabases;
+	// 进程内每部署局部锁，消除同 JVM 多分片/多 GS 启动时的无谓 DB CAS 冲突。
+	private final ConcurrentHashMap<String, ReentrantLock> localDeploymentLocks = new ConcurrentHashMap<>();
 
 	public DatabaseLeaseControlPlane(Database primaryDatabase, Collection<Database> allDatabases) {
 		this.primaryDatabase = primaryDatabase;
+		if (!primaryDatabase.isLocalSingleProcess() && !primaryDatabase.supportsLeaseFence()) {
+			throw new IllegalStateException(
+					"Primary database does not support Paradigm-D lease fence: "
+							+ primaryDatabase.getClass().getSimpleName() + " url=" + primaryDatabase.getDatabaseUrl());
+		}
 		var list = new ArrayList<Database>();
 		for (var db : allDatabases) {
 			if (db.isLocalSingleProcess())
 				continue;
 			if (!db.supportsLeaseFence()) {
 				throw new IllegalStateException(
-						"Database backend does not support Paradigm-D lease fence (e.g. TiKV Raw): "
+						"Database backend does not support Paradigm-D lease fence (e.g. TiKV Raw / Redis): "
 								+ db.getClass().getSimpleName() + " url=" + db.getDatabaseUrl());
 			}
 			db.ensureLeaseFenceTable();
 			list.add(db);
 		}
-		if (list.isEmpty()) {
-			if (!primaryDatabase.isLocalSingleProcess() && primaryDatabase.supportsLeaseFence()) {
-				primaryDatabase.ensureLeaseFenceTable();
-				list.add(primaryDatabase);
-			}
+		if (list.isEmpty() && !primaryDatabase.isLocalSingleProcess()) {
+			primaryDatabase.ensureLeaseFenceTable();
+			list.add(primaryDatabase);
 		}
 		this.fenceDatabases = List.copyOf(list);
 	}
@@ -70,6 +79,8 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		final Map<Integer, Long> shardTerms = new HashMap<>();
 		final Map<Long, ActiveLeaseRecord> activeLeases = new HashMap<>();
 		final Set<Long> revokedEpochs = new HashSet<>();
+		// 尚未确认全部业务库写完 _ZezeLeaseFence_=REVOKED 墓碑的待落盘吊销集（崩溃恢复时自动补写）
+		final Set<Long> pendingFenceRevokeEpochs = new HashSet<>();
 
 		@Override
 		public void encode(ByteBuffer bb) {
@@ -87,6 +98,9 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 				r.encode(bb);
 			bb.WriteUInt(revokedEpochs.size());
 			for (var ep : revokedEpochs)
+				bb.WriteLong(ep);
+			bb.WriteUInt(pendingFenceRevokeEpochs.size());
+			for (var ep : pendingFenceRevokeEpochs)
 				bb.WriteLong(ep);
 		}
 
@@ -107,14 +121,24 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			int revokedCount = bb.ReadUInt();
 			for (int i = 0; i < revokedCount; i++)
 				revokedEpochs.add(bb.ReadLong());
+			if (!bb.isEmpty()) {
+				int pendingCount = bb.ReadUInt();
+				for (int i = 0; i < pendingCount; i++)
+					pendingFenceRevokeEpochs.add(bb.ReadLong());
+			}
+		}
+
+		long minActiveEpoch() {
+			long minActive = Long.MAX_VALUE;
+			for (var ep : activeLeases.keySet())
+				minActive = Math.min(minActive, ep);
+			return minActive;
 		}
 
 		void trimRevokedIfNeeded() {
 			if (revokedEpochs.size() <= MAX_RETAINED_REVOKED_EPOCHS)
 				return;
-			long minActive = Long.MAX_VALUE;
-			for (var ep : activeLeases.keySet())
-				minActive = Math.min(minActive, ep);
+			long minActive = minActiveEpoch();
 			long newWatermark = minActive == Long.MAX_VALUE ? nextEpoch : minActive - 1;
 			if (newWatermark > revokedWatermark) {
 				revokedWatermark = newWatermark;
@@ -125,7 +149,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		boolean isRevoked(long epoch) {
 			if (activeLeases.containsKey(epoch))
 				return false;
-			return epoch <= revokedWatermark || revokedEpochs.contains(epoch);
+			return epoch <= revokedWatermark || revokedEpochs.contains(epoch) || pendingFenceRevokeEpochs.contains(epoch);
 		}
 	}
 
@@ -137,24 +161,50 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	private <R> R updateControl(String deploymentId, StateMutator<R> mutator) {
 		var ops = primaryDatabase.requireDirectOperates();
 		var key = controlKey(deploymentId);
-		for (int attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
-			var existing = ops.getDataWithVersion(key);
-			var state = new ControlData();
-			long expectedVersion = 0;
-			if (existing != null && existing.data != null && !existing.data.isEmpty()) {
+		var localLock = localDeploymentLocks.computeIfAbsent(deploymentId, __ -> new ReentrantLock());
+		localLock.lock();
+		try {
+			for (int attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
+				var existing = ops.getDataWithVersion(key);
+				if (existing == null || existing.data == null || existing.data.isEmpty()) {
+					// 首次建键先写入幂等空哨兵（version=0）并立即重读：
+					// 防止各后端首插存 version=0 导致并发写入者双双命中 version=0 覆盖丢失更新（双主同 term 脑裂）。
+					var sentinel = ByteBuffer.Allocate(64);
+					new ControlData().encode(sentinel);
+					ops.saveDataWithSameVersion(key, sentinel, 0L);
+					backoffCas(attempt);
+					continue;
+				}
+				var state = new ControlData();
 				state.decode(ByteBuffer.Wrap(existing.data.CopyIf()));
-				expectedVersion = existing.version;
+				long expectedVersion = existing.version;
+				R result = mutator.mutate(state);
+				state.trimRevokedIfNeeded();
+				var encoded = ByteBuffer.Allocate(256);
+				state.encode(encoded);
+				var saved = ops.saveDataWithSameVersion(key, encoded, expectedVersion);
+				if (saved != null && Boolean.TRUE.equals(saved.getValue()))
+					return result;
+				backoffCas(attempt);
 			}
-			R result = mutator.mutate(state);
-			state.trimRevokedIfNeeded();
-			var encoded = ByteBuffer.Allocate(256);
-			state.encode(encoded);
-			var saved = ops.saveDataWithSameVersion(key, encoded, expectedVersion);
-			if (saved != null && Boolean.TRUE.equals(saved.getValue()))
-				return result;
-			Thread.yield();
+			throw new IllegalStateException("LeaseControlPlane CAS exhausted for deployment=" + deploymentId);
+		} finally {
+			localLock.unlock();
 		}
-		throw new IllegalStateException("LeaseControlPlane CAS exhausted for deployment=" + deploymentId);
+	}
+
+	private static void backoffCas(int attempt) {
+		if (attempt < 4) {
+			Thread.yield();
+			return;
+		}
+		long sleepMs = Math.min(50L, 1L << Math.min(5, attempt - 3));
+		long jitterMs = ThreadLocalRandom.current().nextLong(1L, sleepMs + 1L);
+		try {
+			Thread.sleep(jitterMs);
+		} catch (InterruptedException ie) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	private ControlData readControl(String deploymentId) {
@@ -169,21 +219,20 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	@Override
 	public LeaderSnapshot electLeaderAndBumpTerm(String deploymentId, int shardIndex,
 												 String topologyHash, int shardCount, int maxSlots) {
-		record ElectResult(LeaderSnapshot snapshot, List<Long> orphanEpochsToRevoke) {
+		record ElectResult(LeaderSnapshot snapshot, List<Long> pendingToRevoke) {
 		}
 		var res = updateControl(deploymentId, state -> {
 			long newTerm = state.shardTerms.getOrDefault(shardIndex, 0L) + 1L;
 			state.shardTerms.put(shardIndex, newTerm);
 
-			var orphans = new ArrayList<Long>();
 			boolean topologyChanged = !state.topologyHash.isEmpty()
 					&& (!state.topologyHash.equals(topologyHash) || state.shardCount != shardCount);
 			if (topologyChanged) {
-				// 扩缩容/拓扑变更：将旧拓扑下残留的所有未关闭活跃租约（含缩容裁撤的孤儿分片）一律标为 REVOKED。
+				// 扩缩容/拓扑变更：将旧拓扑下残留的所有未关闭活跃租约（含缩容裁撤的孤儿分片）一律标为 REVOKED 与待写墓碑。
 				for (var ep : new ArrayList<>(state.activeLeases.keySet())) {
 					state.activeLeases.remove(ep);
 					state.revokedEpochs.add(ep);
-					orphans.add(ep);
+					state.pendingFenceRevokeEpochs.add(ep);
 				}
 			} else if (shardCount > 0) {
 				// 防御性清理任何 shardIndex >= shardCount 的残留活跃租约
@@ -192,7 +241,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					if (e.getValue().shardIndex() >= shardCount) {
 						it.remove();
 						state.revokedEpochs.add(e.getKey());
-						orphans.add(e.getKey());
+						state.pendingFenceRevokeEpochs.add(e.getKey());
 					}
 				}
 			}
@@ -205,14 +254,21 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					shardActive.add(r);
 			}
 			var revokedCopy = Set.copyOf(state.revokedEpochs);
+			var pendingCopy = List.copyOf(state.pendingFenceRevokeEpochs);
 			return new ElectResult(
-					new LeaderSnapshot(newTerm, state.topologyHash, state.shardCount, List.copyOf(shardActive), revokedCopy),
-					orphans);
+					new LeaderSnapshot(newTerm, state.topologyHash, state.shardCount,
+							List.copyOf(shardActive), revokedCopy, state.revokedWatermark),
+					pendingCopy);
 		});
 
-		// D-Direct：将拓扑变更产生的旧活跃租约全部落库吊销墓碑
-		for (long orphanEpoch : res.orphanEpochsToRevoke()) {
-			revokeInAllFenceDatabases(deploymentId, orphanEpoch, maxSlots);
+		// D-Direct：排空所有尚未完成落库墓碑的待吊销代次（含上次拓扑变更/吊销崩溃残留）
+		if (!res.pendingToRevoke().isEmpty()) {
+			var completed = new ArrayList<Long>(res.pendingToRevoke().size());
+			for (long ep : res.pendingToRevoke()) {
+				revokeInAllFenceDatabases(deploymentId, ep, maxSlots);
+				completed.add(ep);
+			}
+			clearPendingFenceRevokes(deploymentId, completed);
 		}
 		return res.snapshot();
 	}
@@ -248,15 +304,32 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	public void markLeaseRevokedAndFence(String deploymentId, long permissionEpoch, int maxSlots) {
 		if (permissionEpoch <= 0)
 			return;
-		// 1. 先在控制面持久化 REVOKED，再写各业务库墓碑（严防切主 RECLAIM 误接纳已吊销会话）。
+		// 1. 先在控制面持久化 REVOKED + pendingFenceRevokeEpochs，再写各业务库墓碑（严防切主 RECLAIM 误接纳或崩溃漏写墓碑）。
 		updateControl(deploymentId, state -> {
 			state.activeLeases.remove(permissionEpoch);
 			if (permissionEpoch > state.revokedWatermark)
 				state.revokedEpochs.add(permissionEpoch);
+			state.pendingFenceRevokeEpochs.add(permissionEpoch);
 			return null;
 		});
 		// 2. D-Direct：向全部持久化业务库写入全槽位 REVOKED 墓碑。
 		revokeInAllFenceDatabases(deploymentId, permissionEpoch, maxSlots);
+		// 3. 全部库墓碑落盘成功后移除待补写标记。
+		clearPendingFenceRevokes(deploymentId, List.of(permissionEpoch));
+	}
+
+	private void clearPendingFenceRevokes(String deploymentId, Collection<Long> epochs) {
+		if (epochs.isEmpty())
+			return;
+		try {
+			updateControl(deploymentId, state -> {
+				state.pendingFenceRevokeEpochs.removeAll(epochs);
+				return null;
+			});
+		} catch (Throwable ex) {
+			// 墓碑已落库成功，清理待补写集合失败仅会造成下次切主幂等重写一次墓碑，不影响安全。
+			logger.warn("clearPendingFenceRevokes failed for deployment={}, epochs={}", deploymentId, epochs, ex);
+		}
 	}
 
 	private void revokeInAllFenceDatabases(String deploymentId, long permissionEpoch, int maxSlots) {
@@ -291,7 +364,18 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public boolean hasPersistentFence() {
-		return !fenceDatabases.isEmpty();
+	public void gcRevokedFences(String deploymentId) {
+		if (fenceDatabases.isEmpty())
+			return;
+		var state = readControl(deploymentId);
+		// 仅清理严格小于所有活跃租约且不在 pendingFenceRevokeEpochs 中的历史已吊销墓碑
+		long minActive = state.minActiveEpoch();
+		long cutoff = minActive == Long.MAX_VALUE ? state.nextEpoch + 1 : minActive;
+		for (long pending : state.pendingFenceRevokeEpochs)
+			cutoff = Math.min(cutoff, pending);
+		if (cutoff <= 1)
+			return;
+		for (var db : fenceDatabases)
+			db.gcRevokedFences(deploymentId, cutoff);
 	}
 }

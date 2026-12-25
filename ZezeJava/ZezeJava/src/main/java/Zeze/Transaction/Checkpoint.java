@@ -361,8 +361,12 @@ public final class Checkpoint {
 	public void saveBeforeFatalExit() {
 		stopAcceptingCommitsAndWait();
 		while (true) {
+			if (zeze.isHalted())
+				return;
 			try {
 				runOnce();
+			} catch (Application.LeaseHaltedError halted) {
+				throw halted;
 			} catch (Throwable ex) {
 				logger.error("fatal checkpoint failed, retry within protected window", ex);
 			}
@@ -491,48 +495,69 @@ public final class Checkpoint {
 		LeaseFence.SlotToken[] borrowedTokens = null;
 		int borrowedCount = 0;
 		try {
-			// 快照只编码一次，每次落库重试使用新事务重放整批。
+			// 快照只编码一次，每次落库重试使用新事务重放整批；仅收集实际脏记录对应的库，避免干净记录污染库集合。
 			var databases = new LinkedHashSet<Database>();
 			var fenceDatabases = new ArrayList<Database>();
 			var ga = zeze.getGlobalAgent();
 			if (ga != null && !ga.isAnyLeaseEnabled())
 				ga = null;
+			boolean singleShardFast = ga != null && ga.getAgentCount() == 1;
+			boolean singleShardInvolved = false;
 			HashSet<Integer> involvedShardSet = null;
 			batch = acquireFlushBatch(rs);
 			for (var r : rs) {
-				var storage = r.getTable().getStorage();
-				if (storage != null) {
-					var db = storage.getDatabaseTable().getDatabase();
-					if (databases.add(db) && db.supportsLeaseFence())
-						fenceDatabases.add(db);
-				}
-				if (ga != null && r.getDirty() && !r.getTable().isMemory()) {
-					var tableX = (TableX<?, ?>)r.getTable();
-					int shardIdx = ga.getGlobalCacheManagerHashIndex(tableX.encodeGlobalKeyFromObject(r.getObjectKey()));
-					if (involvedShardSet == null)
-						involvedShardSet = new HashSet<>(4);
-					involvedShardSet.add(shardIdx);
+				if (r.getDirty()) {
+					var storage = r.getTable().getStorage();
+					if (storage != null) {
+						var db = storage.getDatabaseTable().getDatabase();
+						if (databases.add(db) && db.supportsLeaseFence())
+							fenceDatabases.add(db);
+						if (ga != null && !r.getTable().isMemory()) {
+							if (!db.isLocalSingleProcess() && !db.supportsLeaseFence()) {
+								ga.markAllTaintedAndHalt("Non-fenced shared database in lease-enabled checkpoint flush: "
+										+ db.getDatabaseUrl());
+							}
+							if (singleShardFast) {
+								singleShardInvolved = true;
+							} else {
+								var tableX = (TableX<?, ?>)r.getTable();
+								int shardIdx = ga.getGlobalCacheManagerHashIndex(tableX.encodeGlobalKeyFromObject(r.getObjectKey()));
+								if (involvedShardSet == null)
+									involvedShardSet = new HashSet<>(4);
+								involvedShardSet.add(shardIdx);
+							}
+						}
+					}
 				}
 				batch.add(r);
 			}
+			if (databases.isEmpty())
+				return;
 			batch.encode();
 
-			if (ga != null && !fenceDatabases.isEmpty() && involvedShardSet != null && !involvedShardSet.isEmpty()) {
+			boolean hasInvolvedShards = singleShardInvolved || (involvedShardSet != null && !involvedShardSet.isEmpty());
+			if (ga != null && !fenceDatabases.isEmpty() && hasInvolvedShards) {
 				ga.assertAllLeasesValidOrHalt();
-				List<Integer> sortedShards = new ArrayList<>(involvedShardSet);
-				Collections.sort(sortedShards);
-				int n = sortedShards.size();
-				fencedAgents = new GlobalAgentBase[n];
-				borrowedTokens = new LeaseFence.SlotToken[n];
-				for (int i = 0; i < n; i++) {
-					var agent = ga.getAgent(sortedShards.get(i));
-					fencedAgents[i] = agent;
-					borrowedTokens[i] = agent.requireSlotTokenPool().acquire();
-					borrowedCount = i + 1;
+				if (singleShardFast) {
+					fencedAgents = new GlobalAgentBase[]{ga.getAgent(0)};
+					borrowedTokens = new LeaseFence.SlotToken[]{fencedAgents[0].requireSlotTokenPool().acquire()};
+					borrowedCount = 1;
+				} else {
+					List<Integer> sortedShards = new ArrayList<>(involvedShardSet);
+					Collections.sort(sortedShards);
+					int n = sortedShards.size();
+					fencedAgents = new GlobalAgentBase[n];
+					borrowedTokens = new LeaseFence.SlotToken[n];
+					for (int i = 0; i < n; i++) {
+						var agent = ga.getAgent(sortedShards.get(i));
+						fencedAgents[i] = agent;
+						borrowedTokens[i] = agent.requireSlotTokenPool().acquire();
+						borrowedCount = i + 1;
+					}
 				}
 				// 在刷盘事务外懒激活每个 (db, slotId)，消除 MySQL RR Gap Lock 死锁。
 				for (var db : fenceDatabases) {
-					for (int i = 0; i < n; i++) {
+					for (int i = 0; i < borrowedCount; i++) {
 						var token = borrowedTokens[i];
 						if (!token.isActivated(db)) {
 							db.activateFenceSlot(fencedAgents[i].getDeploymentId(),
@@ -552,8 +577,8 @@ public final class Checkpoint {
 					for (var database : databases)
 						dts.put(database, database.beginTransaction());
 					batch.writeTo(dts);
-					for (var t : dts.values())
-						t.commit();
+					for (var database : databases)
+						dts.get(database).commit();
 					batch.markClean();
 					return;
 				} catch (Application.LeaseHaltedError halted) {
@@ -620,8 +645,13 @@ public final class Checkpoint {
 		for (int i = 0; i < shardCount; i++)
 			seqs[i] = tokens[i].nextSeq();
 
+		int preCommitRetries = 0;
 		int uncertainCommitRetries = 0;
-		for (int attempt = 1; ; attempt++) {
+		// 仅当提交阶段出现非明确回滚冲突（结果不确定，可能仍在途落盘）时置 true；
+		// 一旦置 true，绝不可未推进栅栏就放弃放锁，必须原地重试至成功或 TAINTED_HALT。
+		boolean uncertainCommitOutstanding = false;
+		boolean singleFencedDb = databases.size() == 1 && fenceDatabases.size() == 1;
+		for (; ; ) {
 			ga.assertAllLeasesValidOrHalt();
 			boolean commitEntered = false;
 			var dts = new IdentityHashMap<Database, Database.Transaction>();
@@ -642,8 +672,15 @@ public final class Checkpoint {
 				}
 				batch.writeTo(dts);
 				commitEntered = true;
-				for (var t : dts.values())
-					t.commit();
+				// 确定性提交顺序：先提交带栅栏库，再提交其余库
+				for (var db : fenceDatabases)
+					dts.get(db).commit();
+				if (fenceDatabases.size() < databases.size()) {
+					for (var db : databases) {
+						if (!db.supportsLeaseFence())
+							dts.get(db).commit();
+					}
+				}
 				batch.markClean();
 				return;
 			} catch (Application.LeaseHaltedError halted) {
@@ -656,21 +693,28 @@ public final class Checkpoint {
 					ga.markAllTaintedAndHalt("Database lease fence rejected checkpoint flush: " + e.getMessage());
 					throw e;
 				}
-				if (!commitEntered) {
+				boolean definiteTransientConflict = isTransientWriteConflict(databases, e);
+				// 多库进入提交阶段一律视为部分提交风险，直接熔断；单库仅在非明确写冲突时进入不确定提交态
+				if (commitEntered && (!singleFencedDb || !definiteTransientConflict))
+					uncertainCommitOutstanding = true;
+
+				if (!uncertainCommitOutstanding) {
 					if (rollbackAllQuietly(dts)
-							&& attempt < MAX_TRANSIENT_FLUSH_ATTEMPTS
-							&& isTransientWriteConflict(databases, e)) {
+							&& preCommitRetries < MAX_TRANSIENT_FLUSH_ATTEMPTS - 1
+							&& definiteTransientConflict) {
+						preCommitRetries++;
 						for (int i = 0; i < shardCount; i++)
 							seqs[i] = tokens[i].nextSeq();
-						logger.warn("checkpoint fenced flush attempt {} transient write conflict, retrying", attempt, e);
-						sleepBeforeRetry(attempt);
+						logger.warn("checkpoint fenced flush attempt {} transient write conflict, retrying",
+								preCommitRetries, e);
+						sleepBeforeRetry(preCommitRetries);
 						continue;
 					}
 					throw e;
 				}
-				// commitEntered == true：提交结果不确定。
+				// uncertainCommitOutstanding == true：存在在途不确定提交，必须原位推进 seq+1 重试或 TAINTED_HALT
 				rollbackAllQuietly(dts);
-				if (databases.size() == 1 && fenceDatabases.size() == 1) {
+				if (singleFencedDb) {
 					if (uncertainCommitRetries < MAX_FENCE_COMMIT_RETRIES) {
 						uncertainCommitRetries++;
 						ga.assertAllLeasesValidOrHalt();

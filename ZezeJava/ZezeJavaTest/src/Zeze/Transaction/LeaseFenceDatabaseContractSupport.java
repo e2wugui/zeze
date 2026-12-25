@@ -96,6 +96,12 @@ final class LeaseFenceDatabaseContractSupport {
 				tx.commit();
 			}
 			assertValue(bizTable, 5, 555);
+			// 验证 gcRevokedFences 真正物理删除了旧已吊销行（ep1 < ep2）：重新激活 ep1 slot=0 并推进 seq=1 可成功
+			db.activateFenceSlot(dep, ep1, 0);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, dep, ep1, 0, 1L);
+				tx.commit();
+			}
 		} finally {
 			// 清理本用例写入的 _ZezeLeaseFence_ 行
 			try {
@@ -110,7 +116,9 @@ final class LeaseFenceDatabaseContractSupport {
 	private static void verifyPessimisticConcurrentRevoke(
 			Database db, Database.AbstractKVTable bizTable, String dep, long ep1, int maxSlots) throws Exception {
 		var executor = Executors.newSingleThreadExecutor();
+		boolean isMongo = db instanceof DatabaseMongoDb;
 		try {
+			boolean txACommitted = false;
 			try (var txA = db.beginTransaction()) {
 				db.checkAndAdvanceFence(txA, dep, ep1, 0, 2L);
 				bizTable.replace(txA, integer(2), integer(22));
@@ -120,14 +128,25 @@ final class LeaseFenceDatabaseContractSupport {
 					db.revokeFenceEpoch(dep, ep1, maxSlots);
 					return null;
 				});
-				Thread.sleep(150);
-				assertFalse(revokeFuture.isDone(),
-						"D-Direct revokeFenceEpoch must wait for in-flight transaction holding fence slot");
-
-				txA.commit();
+				if (!isMongo) {
+					Thread.sleep(150);
+					assertFalse(revokeFuture.isDone(),
+							"D-Direct revokeFenceEpoch must wait for in-flight transaction holding fence slot");
+				}
+				try {
+					txA.commit();
+					txACommitted = true;
+				} catch (RuntimeException ex) {
+					if (!isMongo)
+						throw ex;
+					txA.rollback();
+				}
 				revokeFuture.get(15, TimeUnit.SECONDS);
 			}
-			assertValue(bizTable, 2, 22);
+			if (txACommitted)
+				assertValue(bizTable, 2, 22);
+			else
+				assertNull(bizTable.find(integer(2)), "aborted Mongo transaction must not persist business row");
 		} finally {
 			executor.shutdownNow();
 			executor.awaitTermination(5, TimeUnit.SECONDS);

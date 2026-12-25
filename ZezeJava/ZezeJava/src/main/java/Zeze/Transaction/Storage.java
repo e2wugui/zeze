@@ -161,11 +161,16 @@ public final class Storage<K extends Comparable<K>, V extends Bean> {
 		}
 
 		long all(WalkMode mode) throws Exception {
-			return endWalk(databaseTable.walkDatabase(mode, this));
+			table.assertGlobalLeaseValid();
+			long count = databaseTable.walkDatabase(mode, this);
+			table.assertGlobalLeaseValid();
+			return endWalk(count);
 		}
 
 		@Nullable K page(WalkMode mode, @Nullable K exclusiveStartKey, int proposeLimit) throws Exception {
+			table.assertGlobalLeaseValid();
 			var page = databaseTable.walkDatabase(mode, () -> encodeStartKey(exclusiveStartKey), proposeLimit, this);
+			table.assertGlobalLeaseValid();
 			endWalk(page.limit());
 			if (relational)
 				return lastRelationKey;

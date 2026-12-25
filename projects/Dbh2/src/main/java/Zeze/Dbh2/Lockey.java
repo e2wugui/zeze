@@ -13,7 +13,7 @@ public class Lockey implements Zeze.Util.Lockey<Lockey>{
 	private final Binary key;
 	// 超时将抛出异常。
 	private @Nullable Semaphore semaphore;
-	private boolean locked = false;
+	private volatile boolean locked = false;
 
 	public Lockey(Binary key) {
 		this.key = key;
@@ -29,18 +29,20 @@ public class Lockey implements Zeze.Util.Lockey<Lockey>{
 		return this;
 	}
 
-	public void lock(Dbh2 dbh2) throws InterruptedException {
-		lock(dbh2, false);
+	public boolean lock(Dbh2 dbh2) throws InterruptedException {
+		return lock(dbh2, false);
 	}
 
-	/** force=true 时无视 serialize 配置强制互斥（供 _ZezeLeaseFence_ 原子栅栏使用）。 */
-	public void lock(Dbh2 dbh2, boolean force) throws InterruptedException {
+	/** force=true 时无视 serialize 配置强制互斥（供 _ZezeLeaseFence_ 原子栅栏使用）；返回是否实际持锁。 */
+	public boolean lock(Dbh2 dbh2, boolean force) throws InterruptedException {
 		if (force || dbh2.getDbh2Config().isSerialize()) {
 			//noinspection DataFlowIssue
 			if (!semaphore.tryAcquire(0, TimeUnit.NANOSECONDS))
 				throw new RuntimeException("lock timeout");
 			locked = true; // 只会有一个成功。
+			return true;
 		}
+		return false;
 	}
 
 	public void unlock() {

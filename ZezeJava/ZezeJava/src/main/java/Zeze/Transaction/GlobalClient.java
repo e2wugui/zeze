@@ -12,6 +12,7 @@ import Zeze.Services.GcmLeaseCoordinator;
 import Zeze.Services.GlobalCacheManager.Login;
 import Zeze.Services.GlobalCacheManager.ReLogin;
 import Zeze.Services.GlobalCacheManager.Reclaim;
+import Zeze.Services.GlobalCacheManager.Reduce;
 import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.BootClock;
 import Zeze.Util.Task;
@@ -27,10 +28,12 @@ public final class GlobalClient extends Service {
 	private static final IOException reloginTimeoutException = new IOException("relogin timeout");
 	private static final IOException reclaimFailedException = new IOException("reclaim failed");
 
+	private final GlobalAgent globalAgent;
 	private final Application zeze;
 
 	public GlobalClient(GlobalAgent agent, @Nullable Application zeze) {
 		super(agent.getZeze().getProjectName() + ".GlobalClient", zeze);
+		this.globalAgent = agent;
 		this.zeze = agent.getZeze();
 	}
 
@@ -142,13 +145,15 @@ public final class GlobalClient extends Service {
 			}
 
 			try {
-				if (!agent.onReLoginSuccess(so, sendBoot, reLogin.Result.gcmTerm)) {
+				boolean needReclaim = reLogin.Result.needReclaim;
+				// 若需要 RECLAIM，此时绝不能先延长 30s 读租约，必须等 RECLAIM 真正成功后才续期！
+				if (!agent.onReLoginSuccess(so, sendBoot, reLogin.Result.gcmTerm, !needReclaim)) {
 					so.close(reloginTimeoutException);
 					return 0;
 				}
-				if (reLogin.Result.needReclaim) {
+				if (needReclaim) {
 					// 热备 GCM 切主：先 O(1) 递增 shareGen 失效全部本地 StateShare，再上报 Modify 键集合，
-					// 直到 Reclaim 成功才调用 super.OnHandshakeDone(so) 放行新 Acquire！
+					// 直到 Reclaim 成功才续期租约并调用 super.OnHandshakeDone(so) 放行新 Acquire！
 					agent.getGlobalAgent().invalidateAllShares();
 					sendReclaim(so, agent, reLogin.Result.gcmTerm);
 				} else {
@@ -162,6 +167,26 @@ public final class GlobalClient extends Service {
 	}
 
 	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long gcmTerm) {
+		try {
+			agent.assertLeaseValidOrHalt();
+		} catch (Application.LeaseHaltedError ignored) {
+			so.close(reclaimFailedException);
+			return;
+		}
+		int reclaimTimeout = zeze.getConfig().getGlobalCacheManagerLoginTimeout();
+		if (agent.isLeaseEnabled()) {
+			long remainMs = TimeUnit.NANOSECONDS.toMillis(
+					agent.getLeaseDeadlineBootNanos() - BootClock.bootTimeNanos());
+			if (remainMs <= 0) {
+				try {
+					agent.markTaintedAndHalt("Lease expired before sending Reclaim");
+				} catch (Application.LeaseHaltedError ignored) {
+				}
+				so.close(reclaimFailedException);
+				return;
+			}
+			reclaimTimeout = (int)Math.min(reclaimTimeout, Math.max(500L, remainMs));
+		}
 		var reclaim = new Reclaim();
 		reclaim.Argument.serverId = zeze.getConfig().getServerId();
 		reclaim.Argument.instanceId = zeze.getInstanceId();
@@ -169,7 +194,7 @@ public final class GlobalClient extends Service {
 		reclaim.Argument.gcmTerm = gcmTerm;
 		reclaim.Argument.modifyKeys.addAll(agent.snapshotModifyKeys());
 		reclaim.setIgnoreDebugTimeout(true);
-		reclaim.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
+		reclaim.setTimeout(reclaimTimeout);
 		long sendBoot = BootClock.bootTimeNanos();
 		logger.info("GlobalClient Send Modify-Only RECLAIM: shard={} epoch={} term={} modifyKeys={}",
 				agent.getGlobalCacheManagerHashIndex(), agent.getPermissionEpoch(), gcmTerm,
@@ -213,6 +238,9 @@ public final class GlobalClient extends Service {
 	@Override
 	public void dispatchProtocol(Protocol<?> p,
 								 ProtocolFactoryHandle<?> factoryHandle) throws Exception {
+		// 派发前捕获 shareGen，确保 ReduceShare 能识别派发排队期间发生的热备切主 RECLAIM
+		if (p instanceof Reduce reduce)
+			reduce.capturedShareGen = globalAgent.getShareGen();
 		// Reduce 很重要。必须得到执行，不能使用默认线程池(Task.Run),防止饥饿。
 		Task.getCriticalThreadPool().execute(() -> TaskSpec.ofFunc(() -> p.handle(this, factoryHandle), p).call());
 	}

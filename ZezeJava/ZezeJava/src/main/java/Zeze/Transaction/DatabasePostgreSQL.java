@@ -1202,6 +1202,18 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 	private volatile boolean leaseFenceTableReady;
 
 	@Override
+	public boolean isTransientWriteConflict(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof SQLException se) {
+				var state = se.getSQLState();
+				if ("40P01".equals(state) || "40001".equals(state))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
 	public void ensureLeaseFenceTable() {
 		if (leaseFenceTableReady)
 			return;
@@ -1232,16 +1244,23 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
 				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
 				+ LeaseFence.STATE_ACTIVE + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) DO NOTHING";
-		try (var conn = dataSource.getConnection()) {
-			conn.setAutoCommit(true);
-			try (var ps = conn.prepareStatement(sql)) {
-				ps.setString(1, deploymentId);
-				ps.setLong(2, permissionEpoch);
-				ps.setInt(3, slotId);
-				ps.executeUpdate();
+		for (int attempt = 1; attempt <= 16; attempt++) {
+			try (var conn = dataSource.getConnection()) {
+				conn.setAutoCommit(true);
+				try (var ps = conn.prepareStatement(sql)) {
+					ps.setString(1, deploymentId);
+					ps.setLong(2, permissionEpoch);
+					ps.setInt(3, slotId);
+					ps.executeUpdate();
+					return;
+				}
+			} catch (SQLException e) {
+				if (attempt < 16 && isTransientWriteConflict(e)) {
+					sleepBeforeDeadlockRetry(attempt, e);
+					continue;
+				}
+				throw Task.forceThrow(e);
 			}
-		} catch (SQLException e) {
-			throw Task.forceThrow(e);
 		}
 	}
 
@@ -1252,27 +1271,38 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
 				+ LeaseFence.STATE_REVOKED + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) "
 				+ "DO UPDATE SET state=" + LeaseFence.STATE_REVOKED;
-		try (var conn = dataSource.getConnection()) {
-			conn.setAutoCommit(false);
-			try (var ps = conn.prepareStatement(sql)) {
-				for (int slot = 0; slot < maxSlots; slot++) {
-					ps.setString(1, deploymentId);
-					ps.setLong(2, permissionEpoch);
-					ps.setInt(3, slot);
-					ps.addBatch();
+		for (int attempt = 1; attempt <= 16; attempt++) {
+			try (var conn = dataSource.getConnection()) {
+				conn.setAutoCommit(false);
+				try (var ps = conn.prepareStatement(sql)) {
+					for (int slot = 0; slot < maxSlots; slot++) {
+						ps.setString(1, deploymentId);
+						ps.setLong(2, permissionEpoch);
+						ps.setInt(3, slot);
+						ps.addBatch();
+					}
+					ps.executeBatch();
+					conn.commit();
+					return;
+				} catch (Throwable ex) {
+					try {
+						conn.rollback();
+					} catch (SQLException re) {
+						ex.addSuppressed(re);
+					}
+					if (attempt < 16 && isTransientWriteConflict(ex)) {
+						sleepBeforeDeadlockRetry(attempt, ex);
+						continue;
+					}
+					throw ex;
 				}
-				ps.executeBatch();
-				conn.commit();
-			} catch (Throwable ex) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					ex.addSuppressed(re);
+			} catch (SQLException e) {
+				if (attempt < 16 && isTransientWriteConflict(e)) {
+					sleepBeforeDeadlockRetry(attempt, e);
+					continue;
 				}
-				throw ex;
+				throw Task.forceThrow(e);
 			}
-		} catch (SQLException e) {
-			throw Task.forceThrow(e);
 		}
 	}
 

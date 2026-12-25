@@ -166,18 +166,26 @@ public class Database extends Zeze.Transaction.Database {
 		var t = fenceTable;
 		if (t != null)
 			return t;
+		// 避免持有 Database.lock() 等待远程建表 waitReady()
+		var candidate = new Dbh2Table(LeaseFence.TABLE_NAME, false);
+		try {
+			candidate.waitReady();
+		} catch (Throwable ex) {
+			candidate.close();
+			throw ex;
+		}
 		lock();
 		try {
 			t = fenceTable;
 			if (t == null) {
-				t = new Dbh2Table(LeaseFence.TABLE_NAME, false);
-				t.waitReady();
-				fenceTable = t;
+				fenceTable = candidate;
+				return candidate;
 			}
-			return t;
 		} finally {
 			unlock();
 		}
+		candidate.close();
+		return t;
 	}
 
 	@Override
@@ -198,7 +206,8 @@ public class Database extends Zeze.Transaction.Database {
 			} catch (Exception e) {
 				if (attempt == 32)
 					throw Task.forceThrow(e);
-				sleepFenceRetry(attempt);
+				reloadFenceRoutesQuietly();
+				sleepFenceRetry(attempt, e);
 			}
 		}
 	}
@@ -226,7 +235,8 @@ public class Database extends Zeze.Transaction.Database {
 			} catch (Exception e) {
 				if (attempt == 64)
 					throw Task.forceThrow(e);
-				sleepFenceRetry(attempt);
+				reloadFenceRoutesQuietly();
+				sleepFenceRetry(attempt, e);
 			}
 		}
 	}
@@ -249,10 +259,12 @@ public class Database extends Zeze.Transaction.Database {
 					toDelete.add(ByteBuffer.Wrap(rawKey));
 				return true;
 			});
-			if (!toDelete.isEmpty()) {
+			final int chunkSize = 256;
+			for (int i = 0; i < toDelete.size(); i += chunkSize) {
+				int end = Math.min(i + chunkSize, toDelete.size());
 				try (var txn = new Dbh2Transaction()) {
-					for (var k : toDelete)
-						txn.remove(LeaseFence.TABLE_NAME, k);
+					for (int j = i; j < end; j++)
+						txn.remove(LeaseFence.TABLE_NAME, toDelete.get(j));
 					txn.commit();
 				}
 			}
@@ -261,11 +273,19 @@ public class Database extends Zeze.Transaction.Database {
 		}
 	}
 
-	private static void sleepFenceRetry(int attempt) {
+	private void reloadFenceRoutesQuietly() {
+		try {
+			dbh2AgentManager.reload(masterAgent, masterName, databaseName, LeaseFence.TABLE_NAME);
+		} catch (Throwable ignored) {
+		}
+	}
+
+	private static void sleepFenceRetry(int attempt, Throwable cause) {
 		try {
 			Thread.sleep(Math.min(200L, 15L * attempt));
 		} catch (InterruptedException ie) {
 			Thread.currentThread().interrupt();
+			throw Task.forceThrow(cause);
 		}
 	}
 
@@ -449,19 +469,15 @@ public class Database extends Zeze.Transaction.Database {
 
 		// 传入的 key/value 由内部直接引用直至提交，调用返回后不得再修改其底层数组
 		public void replace(String tableName, ByteBuffer key, ByteBuffer value) {
-			if (value.size() <= 0)
-				throw new RuntimeException("value.size <= 0.");
-			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
-			var bValue = new Binary(value.Bytes, value.ReadIndex, value.size());
-			var agent = dbh2AgentManager.locateBucket(masterAgent, masterName, databaseName, tableName, bKey);
-			var batch = batches.getDatas().computeIfAbsent(agent,
-					_agent_ -> new BPrepareBatch.Data(masterName, databaseName, tableName, null));
-			batch.getBatch().getDeletes().remove(bKey);
-			batch.getBatch().getPuts().put(bKey, bValue);
+			putInternal(tableName, key, value, 0);
 		}
 
 		/** 带服务端原子栅栏前提校验的写入（在桶持 Lockey 阶段校验）。 */
 		public void replaceGuarded(String tableName, ByteBuffer key, ByteBuffer value, int guardMode) {
+			putInternal(tableName, key, value, guardMode);
+		}
+
+		private void putInternal(String tableName, ByteBuffer key, ByteBuffer value, int guardMode) {
 			if (value.size() <= 0)
 				throw new RuntimeException("value.size <= 0.");
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
@@ -471,7 +487,10 @@ public class Database extends Zeze.Transaction.Database {
 					_agent_ -> new BPrepareBatch.Data(masterName, databaseName, tableName, null));
 			batch.getBatch().getDeletes().remove(bKey);
 			batch.getBatch().getPuts().put(bKey, bValue);
-			batch.getBatch().getFenceGuards().put(bKey, guardMode);
+			if (guardMode != 0)
+				batch.getBatch().getFenceGuards().put(bKey, guardMode);
+			else
+				batch.getBatch().getFenceGuards().remove(bKey);
 		}
 
 		public void remove(String tableName, ByteBuffer key) {
@@ -480,6 +499,7 @@ public class Database extends Zeze.Transaction.Database {
 			var batch = batches.getDatas().computeIfAbsent(agent,
 					_agent_ -> new BPrepareBatch.Data(masterName, databaseName, tableName, null));
 			batch.getBatch().getPuts().remove(bKey);
+			batch.getBatch().getFenceGuards().remove(bKey);
 			batch.getBatch().getDeletes().add(bKey);
 		}
 

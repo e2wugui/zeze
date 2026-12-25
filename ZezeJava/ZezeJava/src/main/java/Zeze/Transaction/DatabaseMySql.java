@@ -1320,11 +1320,23 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	private volatile boolean leaseFenceTableReady;
 
 	@Override
+	public boolean isTransientWriteConflict(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof SQLException se) {
+				int code = se.getErrorCode();
+				if (code == 1213 || code == 1205 || "40001".equals(se.getSQLState()))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
 	public void ensureLeaseFenceTable() {
 		if (leaseFenceTableReady)
 			return;
 		var ddl = "CREATE TABLE IF NOT EXISTS " + LeaseFence.TABLE_NAME + "("
-				+ "deployment_id VARCHAR(128) NOT NULL, "
+				+ "deployment_id VARCHAR(128) CHARACTER SET utf8mb4 COLLATE " + KEY_COLLATION + " NOT NULL, "
 				+ "permission_epoch BIGINT NOT NULL, "
 				+ "slot_id INT NOT NULL, "
 				+ "state TINYINT NOT NULL, "
@@ -1347,16 +1359,23 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		var sql = "INSERT IGNORE INTO " + LeaseFence.TABLE_NAME
 				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
 				+ LeaseFence.STATE_ACTIVE + ", 0)";
-		try (var conn = dataSource.getConnection()) {
-			conn.setAutoCommit(true);
-			try (var ps = conn.prepareStatement(sql)) {
-				ps.setString(1, deploymentId);
-				ps.setLong(2, permissionEpoch);
-				ps.setInt(3, slotId);
-				ps.executeUpdate();
+		for (int attempt = 1; attempt <= 16; attempt++) {
+			try (var conn = dataSource.getConnection()) {
+				conn.setAutoCommit(true);
+				try (var ps = conn.prepareStatement(sql)) {
+					ps.setString(1, deploymentId);
+					ps.setLong(2, permissionEpoch);
+					ps.setInt(3, slotId);
+					ps.executeUpdate();
+					return;
+				}
+			} catch (SQLException e) {
+				if (attempt < 16 && isTransientWriteConflict(e)) {
+					sleepBeforeDeadlockRetry(attempt, e);
+					continue;
+				}
+				throw Task.forceThrow(e);
 			}
-		} catch (SQLException e) {
-			throw Task.forceThrow(e);
 		}
 	}
 
@@ -1366,27 +1385,38 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
 				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
 				+ LeaseFence.STATE_REVOKED + ", 0) ON DUPLICATE KEY UPDATE state=" + LeaseFence.STATE_REVOKED;
-		try (var conn = dataSource.getConnection()) {
-			conn.setAutoCommit(false);
-			try (var ps = conn.prepareStatement(sql)) {
-				for (int slot = 0; slot < maxSlots; slot++) {
-					ps.setString(1, deploymentId);
-					ps.setLong(2, permissionEpoch);
-					ps.setInt(3, slot);
-					ps.addBatch();
+		for (int attempt = 1; attempt <= 16; attempt++) {
+			try (var conn = dataSource.getConnection()) {
+				conn.setAutoCommit(false);
+				try (var ps = conn.prepareStatement(sql)) {
+					for (int slot = 0; slot < maxSlots; slot++) {
+						ps.setString(1, deploymentId);
+						ps.setLong(2, permissionEpoch);
+						ps.setInt(3, slot);
+						ps.addBatch();
+					}
+					ps.executeBatch();
+					conn.commit();
+					return;
+				} catch (Throwable ex) {
+					try {
+						conn.rollback();
+					} catch (SQLException re) {
+						ex.addSuppressed(re);
+					}
+					if (attempt < 16 && isTransientWriteConflict(ex)) {
+						sleepBeforeDeadlockRetry(attempt, ex);
+						continue;
+					}
+					throw ex;
 				}
-				ps.executeBatch();
-				conn.commit();
-			} catch (Throwable ex) {
-				try {
-					conn.rollback();
-				} catch (SQLException re) {
-					ex.addSuppressed(re);
+			} catch (SQLException e) {
+				if (attempt < 16 && isTransientWriteConflict(e)) {
+					sleepBeforeDeadlockRetry(attempt, e);
+					continue;
 				}
-				throw ex;
+				throw Task.forceThrow(e);
 			}
-		} catch (SQLException e) {
-			throw Task.forceThrow(e);
 		}
 	}
 

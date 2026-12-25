@@ -52,7 +52,8 @@ public interface LeaseControlPlane {
 			String topologyHash,
 			int shardCount,
 			List<ActiveLeaseRecord> shardActiveLeases,
-			Set<Long> revokedEpochs) {
+			Set<Long> revokedEpochs,
+			long revokedWatermark) {
 	}
 
 	/**
@@ -93,6 +94,7 @@ public interface LeaseControlPlane {
 	/** 查询当前分片权威任期（用于检测双主脑裂）。 */
 	long getCurrentTerm(String deploymentId, int shardIndex);
 
-	/** 告知该控制面是否绑定了真实持久化栅栏库（用于启动前校验与测试断言）。 */
-	boolean hasPersistentFence();
+	/** 按活跃水位清理全部受管库中小于 {@code minActiveEpoch} 的历史已吊销栅栏墓碑。 */
+	default void gcRevokedFences(String deploymentId) {
+	}
 }

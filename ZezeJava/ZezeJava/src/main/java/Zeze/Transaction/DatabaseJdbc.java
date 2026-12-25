@@ -258,6 +258,12 @@ public abstract class DatabaseJdbc extends Database {
 
 	@Override
 	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
+		try {
+			ensureLeaseFenceTable();
+		} catch (Throwable e) {
+			logger.warn("gcRevokedFences ensureLeaseFenceTable failed: deployment={}", deploymentId, e);
+			return;
+		}
 		try (var conn = dataSource.getConnection()) {
 			conn.setAutoCommit(true);
 			try (var ps = conn.prepareStatement(SQL_GC_REVOKED_FENCES)) {
@@ -267,6 +273,15 @@ public abstract class DatabaseJdbc extends Database {
 			}
 		} catch (SQLException e) {
 			logger.warn("gcRevokedFences failed: deployment={}, minActiveEpoch={}", deploymentId, minActiveEpoch, e);
+		}
+	}
+
+	protected static void sleepBeforeDeadlockRetry(int attempt, Throwable cause) {
+		try {
+			Thread.sleep(Math.min(200L, 10L * attempt));
+		} catch (InterruptedException ie) {
+			Thread.currentThread().interrupt();
+			throw Task.forceThrow(cause);
 		}
 	}
 
