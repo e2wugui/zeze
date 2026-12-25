@@ -24,4 +24,9 @@ public interface BItemReadOnly {
     int getDef();
     int getAddHp();
     int getPrice();
+    long getUid();
+    int getQuality();
+    Zeze.Transaction.DynamicBeanReadOnly getExtraReadOnly();
+    demo.Game.BItemExtraEquipReadOnly getExtra_demo_Game_BItemExtraEquipReadOnly();
+    demo.Game.BItemExtraConsumableReadOnly getExtra_demo_Game_BItemExtraConsumableReadOnly();
 }

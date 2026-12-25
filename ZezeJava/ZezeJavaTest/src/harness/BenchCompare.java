@@ -75,6 +75,13 @@ public final class BenchCompare {
 	}
 
 	private static final List<String> OP_FIELDS = List.of("count", "tps", "mean_us", "p50_us", "p95_us", "p99_us", "max_us");
+	private static final List<String> L2_ATTR_KEYS = List.of(
+			"global.e2e_p50_us", "global.e2e_p95_us", "global.e2e_p99_us",
+			"global.dispatchWait_p95_us", "global.proc_p95_us",
+			"attr.redo_rate", "attr.cache_miss_rate", "attr.storage_get_avg_us",
+			"attr.checkpoint_rounds", "attr.checkpoint_avg_ms", "attr.checkpoint_flush_bytes",
+			"attr.cpu_us_per_txn", "attr.alloc_bytes_per_txn", "attr.gc_count", "attr.gc_time_ms",
+			"push.change_pps", "push.battle_pps", "push.total_kbps");
 	private static final Pattern OP_KEY = Pattern.compile(
 			"\"op\\.([^\".]+)\\.(?:count|tps|mean_us|p50_us|p95_us|p99_us|max_us)\"\\s*:");
 
@@ -100,6 +107,18 @@ public final class BenchCompare {
 			if (operations.isEmpty()) {
 				out.println("WARNING no operation metrics in either file; active operations cannot be assessed");
 				continue;
+			}
+			if (name.startsWith("L2_MmoGameSim")) {
+				for (var key : L2_ATTR_KEYS) {
+					Double va = opValue(ta, key);
+					Double vb = opValue(tb, key);
+					if (va == null && vb == null)
+						continue;
+					String percent = va != null && vb != null && va > 0
+							? String.format(Locale.ROOT, "%+.2f%%", 100 * (vb - va) / va) : "N/A";
+					out.printf(Locale.ROOT, "%-42s %16s -> %16s  %s%n", key,
+							formatOpValue(va, false), formatOpValue(vb, false), percent);
+				}
 			}
 			for (var operation : operations) {
 				String prefix = "op." + operation + '.';
@@ -135,7 +154,8 @@ public final class BenchCompare {
 		try (Stream<Path> files = Files.list(dir)) {
 			var names = new TreeSet<String>();
 			files.filter(Files::isRegularFile).map(p -> p.getFileName().toString())
-					.filter(n -> n.startsWith("L_MmoGameSim") && n.endsWith(".json")).forEach(names::add);
+					.filter(n -> (n.startsWith("L_MmoGameSim") || n.startsWith("L2_MmoGameSim")) && n.endsWith(".json"))
+					.forEach(names::add);
 			return names;
 		}
 	}

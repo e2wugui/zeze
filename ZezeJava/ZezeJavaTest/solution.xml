@@ -209,9 +209,27 @@
 		</bean>
 	</module>
 
-	<!-- L 场景（LMmoGameSim）MMO-lite 游戏模拟的持久世界 schema：大厅域事务落库；
-	     房间域战斗状态机在内存（GameSim 包内纯 Java），不经任何表。 -->
+	<!-- L2 场景（L2_MmoGameSim）新一代 MMO 性能准星的多表持久世界 schema（~4~8 KB/角色）：
+	     保留 BItem 字段 ID 1..6 兼容既有 GTable 单测。房间战斗状态机仍在纯内存（BattleRoom）。 -->
 	<module name="Game" id="5">
+		<bean name="BAffix">
+			<variable id="1" name="AttrId" type="int"/>
+			<variable id="2" name="Value" type="int"/>
+			<variable id="3" name="Tier" type="int"/>
+		</bean>
+		<bean name="BItemExtraEquip">
+			<variable id="1" name="EnhanceLevel" type="int"/>
+			<variable id="2" name="Durability" type="int"/>
+			<variable id="3" name="SocketCount" type="int"/>
+			<variable id="4" name="BindTag" type="string"/>
+			<variable id="5" name="Affixes" type="list[BAffix]"/>
+			<variable id="6" name="Gems" type="map[int, int]"/>
+		</bean>
+		<bean name="BItemExtraConsumable">
+			<variable id="1" name="ExpireMs" type="long"/>
+			<variable id="2" name="StackLimit" type="int"/>
+			<variable id="3" name="BatchTag" type="string"/>
+		</bean>
 		<bean name="BItem">
 			<variable id="1" name="ItemId" type="int"/>
 			<variable id="2" name="Count" type="int"/>
@@ -219,6 +237,47 @@
 			<variable id="4" name="Def" type="int"/>
 			<variable id="5" name="AddHp" type="int"/>
 			<variable id="6" name="Price" type="int"/>
+			<variable id="7" name="Uid" type="long"/>
+			<variable id="8" name="Quality" type="int"/>
+			<variable id="9" name="Extra" type="dynamic">
+				<value bean="BItemExtraEquip:1"/>
+				<value bean="BItemExtraConsumable:2"/>
+			</variable>
+		</bean>
+		<bean name="BQuestState">
+			<variable id="1" name="QuestId" type="int"/>
+			<variable id="2" name="Progress" type="int"/>
+			<variable id="3" name="Target" type="int"/>
+			<variable id="4" name="State" type="int"/>
+			<variable id="5" name="UpdateTimeMs" type="long"/>
+		</bean>
+		<bean name="BLogEntry">
+			<variable id="1" name="Seq" type="long"/>
+			<variable id="2" name="Kind" type="int"/>
+			<variable id="3" name="ActorId" type="long"/>
+			<variable id="4" name="Delta" type="long"/>
+			<variable id="5" name="TimeMs" type="long"/>
+			<variable id="6" name="Note" type="string"/>
+		</bean>
+		<bean name="BFriendInfo">
+			<variable id="1" name="FriendId" type="long"/>
+			<variable id="2" name="Intimacy" type="int"/>
+			<variable id="3" name="GroupId" type="int"/>
+			<variable id="4" name="Remark" type="string"/>
+			<variable id="5" name="AddTimeMs" type="long"/>
+		</bean>
+		<bean name="BGuildMember">
+			<variable id="1" name="RoleId" type="long"/>
+			<variable id="2" name="Position" type="int"/>
+			<variable id="3" name="Contribution" type="long"/>
+			<variable id="4" name="LastSignDay" type="int"/>
+			<variable id="5" name="JoinTimeMs" type="long"/>
+		</bean>
+		<bean name="BTimerPayload">
+			<variable id="1" name="Kind" type="int"/>
+			<variable id="2" name="TargetId" type="long"/>
+			<variable id="3" name="SubId" type="int"/>
+			<variable id="4" name="Version" type="long"/>
 		</bean>
 		<bean name="BRole">
 			<variable id="1" name="Level" type="int"/>
@@ -226,27 +285,132 @@
 			<variable id="3" name="Money" type="long"/>
 			<variable id="4" name="Hp" type="int"/>
 			<variable id="5" name="DamageTotal" type="long"/>
-			<variable id="6" name="Bag" type="map[int, BItem]"/>
-			<variable id="7" name="Equip" type="map[int, BItem]"/>
-			<variable id="8" name="Friends" type="map[long, int]"/>
-			<!-- 持久化容器 PList 内存对照负载（append-only，单事务单条尾加，cap 见 GameConfig）：
-			     3×PList1(long)（足迹/任务日志/奖励日志）+ 1×PList2(BItem)（仓库流水） -->
-			<variable id="9" name="Tracks" type="list[long]"/>
-			<variable id="10" name="QuestLog" type="list[long]"/>
-			<variable id="11" name="GiftLog" type="list[long]"/>
-			<variable id="12" name="Warehouse" type="list[BItem]"/>
+			<variable id="6" name="Name" type="string"/>
+			<variable id="7" name="Title" type="string"/>
+			<variable id="8" name="Appearance" type="string"/>
+			<variable id="9" name="GuildId" type="long"/>
+			<variable id="10" name="CombatPower" type="long"/>
+			<variable id="11" name="MapId" type="int"/>
+			<variable id="12" name="PosX" type="int"/>
+			<variable id="13" name="PosY" type="int"/>
+			<variable id="14" name="Buffs" type="map[int, long]"/>
+			<variable id="15" name="Tags" type="set[string]"/>
+			<variable id="16" name="Stats" type="map[int, int]"/>
+			<variable id="17" name="LastLoginMs" type="long"/>
+			<variable id="18" name="OnlineSeconds" type="long"/>
+		</bean>
+		<bean name="BRoleBag">
+			<variable id="1" name="Capacity" type="int"/>
+			<variable id="2" name="Bag" type="map[int, BItem]"/>
+			<variable id="3" name="Equip" type="map[int, BItem]"/>
+			<variable id="4" name="Warehouse" type="list[BItem]"/>
+			<variable id="5" name="LockedSlots" type="set[int]"/>
+			<variable id="6" name="SortVersion" type="int"/>
+		</bean>
+		<bean name="BRoleQuest">
+			<variable id="1" name="ActiveQuests" type="map[int, BQuestState]"/>
+			<variable id="2" name="CompletedQuests" type="set[int]"/>
+			<variable id="3" name="Tracks" type="list[long]"/>
+			<variable id="4" name="AuditLog" type="list[BLogEntry]"/>
+			<variable id="5" name="DailyScore" type="int"/>
+			<variable id="6" name="WorldBossContrib" type="long"/>
+		</bean>
+		<bean name="BRoleSocial">
+			<variable id="1" name="Friends" type="map[long, BFriendInfo]"/>
+			<variable id="2" name="Blocked" type="set[long]"/>
+			<variable id="3" name="RecentPartners" type="list[long]"/>
+			<variable id="4" name="MailCount" type="int"/>
+			<variable id="5" name="Signature" type="string"/>
+		</bean>
+		<bean name="BGuild">
+			<variable id="1" name="GuildId" type="long"/>
+			<variable id="2" name="Name" type="string"/>
+			<variable id="3" name="Level" type="int"/>
+			<variable id="4" name="Fund" type="long"/>
+			<variable id="5" name="Notice" type="string"/>
+			<variable id="6" name="Members" type="map[long, BGuildMember]"/>
+			<variable id="7" name="Warehouse" type="map[int, BItem]"/>
+			<variable id="8" name="RecentLogs" type="list[BLogEntry]"/>
+			<variable id="9" name="SignInCount" type="long"/>
+			<variable id="10" name="MemberSet" type="set[long]"/>
+		</bean>
+		<bean name="BAuctionOrder">
+			<variable id="1" name="OrderId" type="long"/>
+			<variable id="2" name="SellerId" type="long"/>
+			<variable id="3" name="Item" type="BItem"/>
+			<variable id="4" name="Price" type="long"/>
+			<variable id="5" name="ShardId" type="int"/>
+			<variable id="6" name="CreateTimeMs" type="long"/>
+			<variable id="7" name="ExpireTimeMs" type="long"/>
+			<variable id="8" name="Status" type="int"/>
+			<variable id="9" name="TimerId" type="string"/>
+		</bean>
+		<bean name="BAuctionShard">
+			<variable id="1" name="ShardId" type="int"/>
+			<variable id="2" name="ActiveOrders" type="map[long, long]"/>
+			<variable id="3" name="TotalListed" type="long"/>
+			<variable id="4" name="TotalSold" type="long"/>
 		</bean>
 		<bean name="BMail">
 			<variable id="1" name="From" type="long"/>
 			<variable id="2" name="Money" type="long"/>
 			<variable id="3" name="Items" type="map[int, BItem]"/>
 			<variable id="4" name="Claimed" type="bool"/>
+			<variable id="5" name="MailId" type="long"/>
+			<variable id="6" name="Title" type="string"/>
+			<variable id="7" name="CreateTimeMs" type="long"/>
 		</bean>
 		<bean name="BSession">
 			<variable id="1" name="LastActive" type="long"/>
 			<variable id="2" name="RoomId" type="int"/>
+			<variable id="3" name="ConnId" type="int"/>
+			<variable id="4" name="LoginTimeMs" type="long"/>
+			<variable id="5" name="NodeId" type="int"/>
+		</bean>
+		<bean name="BClientReq">
+			<variable id="1" name="RoleId" type="long"/>
+			<variable id="2" name="OpCode" type="int"/>
+			<variable id="3" name="WindowId" type="int"/>
+			<variable id="4" name="Arg0" type="long"/>
+			<variable id="5" name="Arg1" type="long"/>
+			<variable id="6" name="Arg2" type="long"/>
+			<variable id="7" name="Arg3" type="int"/>
+			<variable id="8" name="Arg4" type="int"/>
+			<variable id="9" name="ClientSendNanos" type="long"/>
+			<variable id="10" name="Note" type="string"/>
+		</bean>
+		<bean name="BClientRes">
+			<variable id="1" name="Code" type="long"/>
+			<variable id="2" name="Value0" type="long"/>
+			<variable id="3" name="Value1" type="int"/>
+			<variable id="4" name="DispatchWaitUs" type="long"/>
+			<variable id="5" name="ProcUs" type="long"/>
+			<variable id="6" name="RedoCount" type="int"/>
+			<variable id="7" name="ExtraBytes" type="binary"/>
+		</bean>
+		<bean name="BChangePush">
+			<variable id="1" name="RoleId" type="long"/>
+			<variable id="2" name="TableId" type="int"/>
+			<variable id="3" name="ChangeState" type="int"/>
+			<variable id="4" name="Delta" type="binary"/>
+		</bean>
+		<bean name="BBattlePush">
+			<variable id="1" name="RoomId" type="int"/>
+			<variable id="2" name="TickSeq" type="long"/>
+			<variable id="3" name="AliveMonsters" type="int"/>
+			<variable id="4" name="Hp0" type="int"/>
+			<variable id="5" name="Hp1" type="int"/>
+			<variable id="6" name="Hp2" type="int"/>
+			<variable id="7" name="Hp3" type="int"/>
+			<variable id="8" name="RoleId" type="long"/>
 		</bean>
 		<table name="tRole" key="long" value="BRole"/>
+		<table name="tRoleBag" key="long" value="BRoleBag"/>
+		<table name="tRoleQuest" key="long" value="BRoleQuest"/>
+		<table name="tRoleSocial" key="long" value="BRoleSocial"/>
+		<table name="tGuild" key="long" value="BGuild"/>
+		<table name="tAuctionOrder" key="long" value="BAuctionOrder"/>
+		<table name="tAuctionShard" key="int" value="BAuctionShard"/>
 		<table name="tMail" key="long" value="BMail"/>
 		<table name="tSession" key="long" value="BSession" memory="true"/>
 	</module>

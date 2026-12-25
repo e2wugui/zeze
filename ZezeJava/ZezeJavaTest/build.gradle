@@ -319,53 +319,64 @@ tasks.register('benchCorePlatform', Test) {
     systemProperty 'useVirtualThread', 'false'
 }
 
-// gradle benchGame：L 场景 MMO-lite 游戏模拟（@Bench + @Tag("game")）。
-// 独立 JVM 车道（虚拟线程世界不与 core 场景互扰）；时长窗口+延迟分位 JSON 留档。
-// 负载模型（2026-10-14 终版）：gameK=单玩家节奏缩放（默认 10——同一玩家事务在其虚拟线程内
-// 串行无自我并发，redo 由全局密度×共享行提交率决定，主源 rank 分片已 512 化缓解，
-// K=14 实测人均 5.09 txn/s 延迟反降）；容量以 -PgamePlayers 为主旋钮，
-// 旧 K=20/80/160 梯度容量档废弃。K 越小窗口墙钟越长（600s/K），注意 300s 护栏已放宽。
-// 旋钮：-PgamePlayers=5000 -PgameK=10 -PgameMinutes=10（游戏时间每窗口分钟）-PbenchHeap=4g。
+// gradle benchGame：L2 场景 MMO 性能准星（@Bench + @Tag("game")）。
+// 单服全栈闭环：真实 Zeze.Net 回环 TCP 连接池 + TaskOneByOneByKey 串行派发 + 可切换存储（默认 RocksDb）
+// + 离线角色池轮换 + 多表 Schema（~4~8 KB/角色）+ 混合 ChangeListener 推送 + Rank/AutoKey/LinkedMap/Queue/Timer
+// + 全栈归因面板（L2_MmoGameSim*.json）。生产口径默认关闭 -ea，默认堆 4g。
+// 旋钮：-PgameQuick=true / -PgamePreset=steady|saturation / -PgameDb=rocksdb|memory|MySql|...
+//      -PgamePlayers=5000 -PgamePoolMult=5 -PgameCacheRatio=1.6 -PgameConns=12 -PgameSessionSec=60
+//      -PgameWindowSec=60 -PgameWarmups=1 -PgameRounds=3 -PgameJfr=true -PbenchEa=true -PbenchHeap=4g
 tasks.register('benchGame', Test) {
     group = 'verification'
-    description = 'MMO-lite 游戏模拟基准（真实游戏逻辑+虚拟线程玩家+K=10节奏，负载=-PgamePlayers）。'
-    systemProperty 'junit.jupiter.execution.timeout.default', '3600 s' // K=4 窗口墙钟 150s×4轮≈10min，超 300s 护栏（2026-10-14 实证掐死）
+    description = 'L2_MmoGameSim 新一代 MMO 全栈性能准星（默认 RocksDb、5000 在线/25000 角色、关闭 -ea、堆 4g）。'
+    systemProperty 'junit.jupiter.execution.timeout.default', '3600 s'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform {
         includeTags 'bench & game'
     }
-    jvmArgs '-ea'
-    maxHeapSize = (findProperty('benchHeap') ?: '2g')
+    enableAssertions = (findProperty('benchEa')?.toString()?.equalsIgnoreCase('true') ?: false)
+    maxHeapSize = (findProperty('benchHeap') ?: '4g')
     if (findProperty('benchJvmExtra') != null)
         jvmArgs findProperty('benchJvmExtra').toString().split(' ')
     systemProperty 'bench.tag', (findProperty('benchTag') ?: 'adhoc')
-    if (findProperty('gamePlayers') != null)
-        systemProperty 'game.players', findProperty('gamePlayers')
-    if (findProperty('gameK') != null)
-        systemProperty 'game.k', findProperty('gameK')
-    if (findProperty('gameListener') != null)
-        systemProperty 'game.listener', findProperty('gameListener')
-    if (findProperty('gameSm') != null)
-        systemProperty 'game.sm', findProperty('gameSm')
-    if (findProperty('gameMinutes') != null)
-        systemProperty 'game.minutes', findProperty('gameMinutes')
-    if (findProperty('gameRounds') != null)
-        systemProperty 'game.rounds', findProperty('gameRounds')
-    if (findProperty('gameWarmups') != null)
-        systemProperty 'game.warmups', findProperty('gameWarmups')
-    if (findProperty('gameCheckpointPeriodMs') != null) // 诊断旋钮：RRS 膨胀×checkpoint 周期实验（默认 30000=基线）
-        systemProperty 'game.checkpointPeriodMs', findProperty('gameCheckpointPeriodMs')
-    // 持久化容器后端旋钮（L_MmoGameSim）：后端 pcollections|kt|ktt|myktt（默认 myktt=代码默认，pcollections 为回退杠杆）
+    systemProperty 'ZezeCounter', (findProperty('gameCounter') ?: 'GameSim.GameBenchCounter')
+    // 持久化容器后端旋钮：pcollections|kt|ktt|myktt（默认 myktt）
     systemProperty 'zeze.collections.backend', (findProperty('collBackend') ?: 'myktt')
-    if (findProperty('gameBulkRewardSlots') != null)
-        systemProperty 'game.bulkRewardSlots', findProperty('gameBulkRewardSlots')
-    if (findProperty('gameBulkRewardPlayers') != null)
-        systemProperty 'game.bulkRewardPlayers', findProperty('gameBulkRewardPlayers')
-    if (findProperty('gameColdLoadRounds') != null)
-        systemProperty 'game.coldLoadRounds', findProperty('gameColdLoadRounds')
-    if (findProperty('gamePlistWeight') != null) // PList 内存对照负载权重（0=关=基线）
-        systemProperty 'game.plistWeight', findProperty('gamePlistWeight')
+    [
+        gamePreset            : 'game.preset',
+        gameQuick             : 'game.quick',
+        gameDb                : 'game.db',
+        gameDbUrl             : 'game.dbUrl',
+        gameKeepDb            : 'game.keepDb',
+        gamePlayers           : 'game.players',
+        gamePoolMult          : 'game.poolMult',
+        gameTotalRoles        : 'game.totalRoles',
+        gameK                 : 'game.k',
+        gameWindowSec         : 'game.windowSec',
+        gameMinutes           : 'game.minutes',
+        gameRounds            : 'game.rounds',
+        gameWarmups           : 'game.warmups',
+        gameCacheRatio        : 'game.cacheRatio',
+        gameCacheHotPeriodMs  : 'game.cacheHotPeriodMs',
+        gameCacheCleanPeriodMs: 'game.cacheCleanPeriodMs',
+        gameConns             : 'game.conns',
+        gameSessionSec        : 'game.sessionSec',
+        gameGuilds            : 'game.guilds',
+        gameAuctionShards     : 'game.auctionShards',
+        gameZipfSkew          : 'game.zipfSkew',
+        gameListener          : 'game.listener',
+        gameSm                : 'game.sm',
+        gameJfr               : 'game.jfr',
+        gameSlowLogMs         : 'game.slowLogMs',
+        gameBagInitialSlots   : 'game.bagInitialSlots',
+        gameWorldBossPlayers  : 'game.worldBossPlayers',
+        gameCheckpointPeriodMs: 'game.checkpointPeriodMs',
+        gameColdLoadRounds    : 'game.coldLoadRounds',
+    ].each { prop, sysKey ->
+        if (findProperty(prop) != null)
+            systemProperty sysKey, findProperty(prop)
+    }
 }
 
 // JMH 微基准源集：编译依赖 test 源集输出（demo/Gen 生成的 bean 与表）+ test 编译类路径。

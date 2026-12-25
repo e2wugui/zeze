@@ -15,6 +15,47 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     private int _Def;
     private int _AddHp;
     private int _Price;
+    private long _Uid;
+    private int _Quality;
+    private final demo.Game.BItem.DynamicBean_Extra _Extra;
+
+    public static final long DynamicTypeId_Extra_demo_Game_BItemExtraEquip = 1L;
+
+    public static final long DynamicTypeId_Extra_demo_Game_BItemExtraConsumable = 2L;
+
+    public static final class DynamicBean_Extra extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Extra> {
+        public DynamicBean_Extra() {
+            super(9);
+        }
+
+        private DynamicBean_Extra(Zeze.Transaction.Bean value) {
+            super(9, value);
+        }
+
+        @Override
+        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
+            return new DynamicBean_Extra(value);
+        }
+
+        @Override
+        protected long toTypeId(Zeze.Transaction.Bean _b_) {
+            var _t_ = _b_.typeId();
+            if (_t_ == 8689734535489661637L)
+                return 1L; // demo.Game.BItemExtraEquip
+            if (_t_ == 2950450135948092824L)
+                return 2L; // demo.Game.BItemExtraConsumable
+            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Game.BItem:Extra:" + _t_);
+        }
+
+        @Override
+        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
+            if (_t_ == 1L)
+                return new demo.Game.BItemExtraEquip();
+            if (_t_ == 2L)
+                return new demo.Game.BItemExtraConsumable();
+            return null;
+        }
+    }
 
     private transient @Nullable Object __zeze_map_key__;
 
@@ -34,6 +75,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
     private static final java.lang.invoke.VarHandle vh_Def;
     private static final java.lang.invoke.VarHandle vh_AddHp;
     private static final java.lang.invoke.VarHandle vh_Price;
+    private static final java.lang.invoke.VarHandle vh_Uid;
+    private static final java.lang.invoke.VarHandle vh_Quality;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -44,6 +87,8 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
             vh_Def = _l_.findVarHandle(BItem.class, "_Def", int.class);
             vh_AddHp = _l_.findVarHandle(BItem.class, "_AddHp", int.class);
             vh_Price = _l_.findVarHandle(BItem.class, "_Price", int.class);
+            vh_Uid = _l_.findVarHandle(BItem.class, "_Uid", long.class);
+            vh_Quality = _l_.findVarHandle(BItem.class, "_Quality", int.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -169,18 +214,97 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 6, vh_Price, _v_));
     }
 
-    @SuppressWarnings("deprecation")
-    public BItem() {
+    @Override
+    public long getUid() {
+        if (!isManaged())
+            return _Uid;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Uid;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 7);
+        return log != null ? log.value : _Uid;
+    }
+
+    public void setUid(long _v_) {
+        if (!isManaged()) {
+            _Uid = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 7, vh_Uid, _v_));
+    }
+
+    @Override
+    public int getQuality() {
+        if (!isManaged())
+            return _Quality;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Quality;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 8);
+        return log != null ? log.value : _Quality;
+    }
+
+    public void setQuality(int _v_) {
+        if (!isManaged()) {
+            _Quality = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 8, vh_Quality, _v_));
+    }
+
+    public demo.Game.BItem.DynamicBean_Extra getExtra() {
+        return _Extra;
+    }
+
+    public demo.Game.BItemExtraEquip getExtra_demo_Game_BItemExtraEquip() {
+        return (demo.Game.BItemExtraEquip)_Extra.getBean();
+    }
+
+    public void setExtra(demo.Game.BItemExtraEquip _v_) {
+        _Extra.setBean(_v_);
+    }
+
+    public demo.Game.BItemExtraConsumable getExtra_demo_Game_BItemExtraConsumable() {
+        return (demo.Game.BItemExtraConsumable)_Extra.getBean();
+    }
+
+    public void setExtra(demo.Game.BItemExtraConsumable _v_) {
+        _Extra.setBean(_v_);
+    }
+
+    @Override
+    public Zeze.Transaction.DynamicBeanReadOnly getExtraReadOnly() {
+        return _Extra;
+    }
+
+    @Override
+    public demo.Game.BItemExtraEquipReadOnly getExtra_demo_Game_BItemExtraEquipReadOnly() {
+        return (demo.Game.BItemExtraEquip)_Extra.getBean();
+    }
+
+    @Override
+    public demo.Game.BItemExtraConsumableReadOnly getExtra_demo_Game_BItemExtraConsumableReadOnly() {
+        return (demo.Game.BItemExtraConsumable)_Extra.getBean();
     }
 
     @SuppressWarnings("deprecation")
-    public BItem(int _ItemId_, int _Count_, int _Atk_, int _Def_, int _AddHp_, int _Price_) {
+    public BItem() {
+        _Extra = new DynamicBean_Extra();
+    }
+
+    @SuppressWarnings("deprecation")
+    public BItem(int _ItemId_, int _Count_, int _Atk_, int _Def_, int _AddHp_, int _Price_, long _Uid_, int _Quality_) {
         _ItemId = _ItemId_;
         _Count = _Count_;
         _Atk = _Atk_;
         _Def = _Def_;
         _AddHp = _AddHp_;
         _Price = _Price_;
+        _Uid = _Uid_;
+        _Quality = _Quality_;
+        _Extra = new DynamicBean_Extra();
     }
 
     @Override
@@ -191,6 +315,9 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         setDef(0);
         setAddHp(0);
         setPrice(0);
+        setUid(0);
+        setQuality(0);
+        _Extra.reset();
         _unknown_ = null;
     }
 
@@ -203,6 +330,23 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         setDef(_o_.getDef());
         setAddHp(_o_.getAddHp());
         setPrice(_o_.getPrice());
+        setUid(_o_.getUid());
+        setQuality(_o_.getQuality());
+        _Extra.assign(_o_._Extra);
+        _unknown_ = _o_._unknown_;
+    }
+
+    @SuppressWarnings("deprecation")
+    private BItem(BItem _o_) {
+        setItemId(_o_.getItemId());
+        setCount(_o_.getCount());
+        setAtk(_o_.getAtk());
+        setDef(_o_.getDef());
+        setAddHp(_o_.getAddHp());
+        setPrice(_o_.getPrice());
+        setUid(_o_.getUid());
+        setQuality(_o_.getQuality());
+        _Extra = _o_._Extra.copy();
         _unknown_ = _o_._unknown_;
     }
 
@@ -212,9 +356,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
 
     @Override
     public BItem copy() {
-        var _c_ = new BItem();
-        _c_.assign(this);
-        return _c_;
+        return new BItem(this);
     }
 
     public static void swap(BItem _a_, BItem _b_) {
@@ -244,7 +386,12 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _s_.append(_i1_).append("Atk=").append(getAtk()).append(",\n");
         _s_.append(_i1_).append("Def=").append(getDef()).append(",\n");
         _s_.append(_i1_).append("AddHp=").append(getAddHp()).append(",\n");
-        _s_.append(_i1_).append("Price=").append(getPrice()).append('\n');
+        _s_.append(_i1_).append("Price=").append(getPrice()).append(",\n");
+        _s_.append(_i1_).append("Uid=").append(getUid()).append(",\n");
+        _s_.append(_i1_).append("Quality=").append(getQuality()).append(",\n");
+        _s_.append(_i1_).append("Extra=");
+        _Extra.getBean().buildString(_s_, _l_ + 8);
+        _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -318,6 +465,27 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
                 _o_.WriteInt(_x_);
             }
         }
+        {
+            long _x_ = getUid();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            int _x_ = getQuality();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
+        {
+            var _x_ = _Extra;
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 9, ByteBuffer.DYNAMIC);
+                _x_.encode(_o_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -357,6 +525,21 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setPrice(0);
+        if (_i_ == 7) {
+            setUid(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setUid(0);
+        if (_i_ == 8) {
+            setQuality(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setQuality(0);
+        if (_i_ == 9) {
+            _o_.ReadDynamic(_Extra, _t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _Extra.reset();
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -381,7 +564,23 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
             return false;
         if (getPrice() != _b_.getPrice())
             return false;
+        if (getUid() != _b_.getUid())
+            return false;
+        if (getQuality() != _b_.getQuality())
+            return false;
+        if (!_Extra.equals(_b_._Extra))
+            return false;
         return true;
+    }
+
+    @Override
+    protected void initChildrenRootInfo(Zeze.Transaction.Record.RootInfo _r_) {
+        _Extra.initRootInfo(_r_, this);
+    }
+
+    @Override
+    protected void initChildrenRootInfoWithRedo(Zeze.Transaction.Record.RootInfo _r_) {
+        _Extra.initRootInfoWithRedo(_r_, this);
     }
 
     @Override
@@ -398,6 +597,12 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
             return true;
         if (getPrice() < 0)
             return true;
+        if (getUid() < 0)
+            return true;
+        if (getQuality() < 0)
+            return true;
+        if (_Extra.negativeCheck())
+            return true;
         return false;
     }
 
@@ -410,6 +615,9 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         case 4: _Def = _o_.ReadInt(_t_); return true;
         case 5: _AddHp = _o_.ReadInt(_t_); return true;
         case 6: _Price = _o_.ReadInt(_t_); return true;
+        case 7: _Uid = _o_.ReadLong(_t_); return true;
+        case 8: _Quality = _o_.ReadInt(_t_); return true;
+        case 9: _Extra.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -423,6 +631,9 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         setDef(_r_.getInt(_pn_ + "Def"));
         setAddHp(_r_.getInt(_pn_ + "AddHp"));
         setPrice(_r_.getInt(_pn_ + "Price"));
+        setUid(_r_.getLong(_pn_ + "Uid"));
+        setQuality(_r_.getInt(_pn_ + "Quality"));
+        Zeze.Serialize.Helper.decodeJsonDynamic(_Extra, _r_.getString(_pn_ + "Extra"));
     }
 
     @Override
@@ -434,6 +645,9 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _s_.appendInt(_pn_ + "Def", getDef());
         _s_.appendInt(_pn_ + "AddHp", getAddHp());
         _s_.appendInt(_pn_ + "Price", getPrice());
+        _s_.appendLong(_pn_ + "Uid", getUid());
+        _s_.appendInt(_pn_ + "Quality", getQuality());
+        _s_.appendString(_pn_ + "Extra", Zeze.Serialize.Helper.encodeJson(_Extra));
     }
 
     @Override
@@ -445,6 +659,9 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _v_.add(new Zeze.Transaction.VariableMeta(4, "Def", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(5, "AddHp", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(6, "Price", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "Uid", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(8, "Quality", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(9, "Extra", "dynamic", "", "demo.Game.BItemExtraEquip,demo.Game.BItemExtraConsumable"));
         return _v_;
     }
 }

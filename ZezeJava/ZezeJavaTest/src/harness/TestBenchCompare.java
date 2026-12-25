@@ -105,4 +105,20 @@ public class TestBenchCompare {
 		assertFalse(output.contains("op.onlyBeforeBackend."), "different backend filenames must not be cross-paired");
 		assertFalse(output.contains("op.onlyAfterBackend."));
 	}
+
+	@Test
+	public void l2MmoGameSimFilesPairAndDisplayAttribution(@TempDir Path root) throws Exception {
+		var before = root.resolve("before");
+		var after = root.resolve("after");
+		String extraA = "\"global.e2e_p99_us\": 500,\n\"attr.cache_miss_rate\": 0.08,\n\"push.total_kbps\": 120.5,\n";
+		String extraB = "\"global.e2e_p99_us\": 400,\n\"attr.cache_miss_rate\": 0.06,\n\"push.total_kbps\": 130.0,\n";
+		fixture(before, "L2_MmoGameSim_rocksdb_steady.json", extraA + metrics("loot", 100, 300));
+		fixture(after, "L2_MmoGameSim_rocksdb_steady.json", extraB + metrics("loot", 120, 250));
+		var output = compare(before, after);
+		assertTrue(output.contains("L2_MmoGameSim_rocksdb_steady.json"));
+		metric(output, "global.e2e_p99_us");
+		metric(output, "attr.cache_miss_rate");
+		metric(output, "push.total_kbps");
+		metric(output, "op.loot.p99_us");
+	}
 }

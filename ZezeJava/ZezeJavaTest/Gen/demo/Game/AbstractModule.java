@@ -4,8 +4,8 @@ package demo.Game;
 import Zeze.Transaction.TableReadOnly;
 
 /*
-L 场景（LMmoGameSim）MMO-lite 游戏模拟的持久世界 schema：大厅域事务落库；
-	     房间域战斗状态机在内存（GameSim 包内纯 Java），不经任何表。
+L2 场景（L2_MmoGameSim）新一代 MMO 性能准星的多表持久世界 schema（~4~8 KB/角色）：
+	     保留 BItem 字段 ID 1..6 兼容既有 GTable 单测。房间战斗状态机仍在纯内存（BattleRoom）。
 */
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "RedundantSuppression", "RedundantThrows", "SameReturnValue"})
 public abstract class AbstractModule implements Zeze.IModule {
@@ -22,11 +22,29 @@ public abstract class AbstractModule implements Zeze.IModule {
     @Override public void unlock() { __thisLock.unlock(); }
     @Override public java.util.concurrent.locks.Lock getLock() { return __thisLock; }
 
+    protected final demo.Game.tAuctionOrder _tAuctionOrder;
+    protected final demo.Game.tAuctionShard _tAuctionShard;
+    protected final demo.Game.tGuild _tGuild;
     protected final demo.Game.tMail _tMail;
     protected final demo.Game.tRole _tRole;
+    protected final demo.Game.tRoleBag _tRoleBag;
+    protected final demo.Game.tRoleQuest _tRoleQuest;
+    protected final demo.Game.tRoleSocial _tRoleSocial;
     protected final demo.Game.tSession _tSession;
 
     public final demo.App App;
+
+    public TableReadOnly<Long, demo.Game.BAuctionOrder, demo.Game.BAuctionOrderReadOnly> getTAuctionOrderReadOnly() {
+        return _tAuctionOrder;
+    }
+
+    public TableReadOnly<Integer, demo.Game.BAuctionShard, demo.Game.BAuctionShardReadOnly> getTAuctionShardReadOnly() {
+        return _tAuctionShard;
+    }
+
+    public TableReadOnly<Long, demo.Game.BGuild, demo.Game.BGuildReadOnly> getTGuildReadOnly() {
+        return _tGuild;
+    }
 
     public TableReadOnly<Long, demo.Game.BMail, demo.Game.BMailReadOnly> getTMailReadOnly() {
         return _tMail;
@@ -36,13 +54,31 @@ public abstract class AbstractModule implements Zeze.IModule {
         return _tRole;
     }
 
+    public TableReadOnly<Long, demo.Game.BRoleBag, demo.Game.BRoleBagReadOnly> getTRoleBagReadOnly() {
+        return _tRoleBag;
+    }
+
+    public TableReadOnly<Long, demo.Game.BRoleQuest, demo.Game.BRoleQuestReadOnly> getTRoleQuestReadOnly() {
+        return _tRoleQuest;
+    }
+
+    public TableReadOnly<Long, demo.Game.BRoleSocial, demo.Game.BRoleSocialReadOnly> getTRoleSocialReadOnly() {
+        return _tRoleSocial;
+    }
+
     public TableReadOnly<Long, demo.Game.BSession, demo.Game.BSessionReadOnly> getTSessionReadOnly() {
         return _tSession;
     }
 
     public AbstractModule(demo.App app) {
+        _tAuctionOrder = new demo.Game.tAuctionOrder();
+        _tAuctionShard = new demo.Game.tAuctionShard();
+        _tGuild = new demo.Game.tGuild();
         _tMail = new demo.Game.tMail();
         _tRole = new demo.Game.tRole();
+        _tRoleBag = new demo.Game.tRoleBag();
+        _tRoleQuest = new demo.Game.tRoleQuest();
+        _tRoleSocial = new demo.Game.tRoleSocial();
         _tSession = new demo.Game.tSession();
         App = app;
         if (app != null)
@@ -54,8 +90,14 @@ public abstract class AbstractModule implements Zeze.IModule {
         // register protocol factory and handles
         // register table
         if (App.Zeze != null) {
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tAuctionOrder.getName()).getDatabaseName(), _tAuctionOrder);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tAuctionShard.getName()).getDatabaseName(), _tAuctionShard);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGuild.getName()).getDatabaseName(), _tGuild);
             App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMail.getName()).getDatabaseName(), _tMail);
             App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRole.getName()).getDatabaseName(), _tRole);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleBag.getName()).getDatabaseName(), _tRoleBag);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleQuest.getName()).getDatabaseName(), _tRoleQuest);
+            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleSocial.getName()).getDatabaseName(), _tRoleSocial);
             App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tSession.getName()).getDatabaseName(), _tSession);
         }
         // register servlet
@@ -65,8 +107,14 @@ public abstract class AbstractModule implements Zeze.IModule {
     public void UnRegister() {
         // unregister protocol factory and handles
         // unregister table
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tAuctionOrder.getName()).getDatabaseName(), _tAuctionOrder);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tAuctionShard.getName()).getDatabaseName(), _tAuctionShard);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tGuild.getName()).getDatabaseName(), _tGuild);
         App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tMail.getName()).getDatabaseName(), _tMail);
         App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tRole.getName()).getDatabaseName(), _tRole);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tRoleBag.getName()).getDatabaseName(), _tRoleBag);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tRoleQuest.getName()).getDatabaseName(), _tRoleQuest);
+        App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tRoleSocial.getName()).getDatabaseName(), _tRoleSocial);
         App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tSession.getName()).getDatabaseName(), _tSession);
         // unregister servlet
     }

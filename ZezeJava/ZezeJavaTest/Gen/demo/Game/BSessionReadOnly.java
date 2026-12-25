@@ -20,4 +20,7 @@ public interface BSessionReadOnly {
 
     long getLastActive();
     int getRoomId();
+    int getConnId();
+    long getLoginTimeMs();
+    int getNodeId();
 }

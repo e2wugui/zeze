@@ -34,6 +34,9 @@ public final class tSession extends TableX<Long, demo.Game.BSession>
 
     public static final int VAR_LastActive = 1;
     public static final int VAR_RoomId = 2;
+    public static final int VAR_ConnId = 3;
+    public static final int VAR_LoginTimeMs = 4;
+    public static final int VAR_NodeId = 5;
 
     @Override
     public Long decodeKey(ByteBuffer _os_) {

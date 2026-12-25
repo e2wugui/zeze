@@ -31,6 +31,9 @@ public final class tMail extends TableX<Long, demo.Game.BMail>
     public static final int VAR_Money = 2;
     public static final int VAR_Items = 3;
     public static final int VAR_Claimed = 4;
+    public static final int VAR_MailId = 5;
+    public static final int VAR_Title = 6;
+    public static final int VAR_CreateTimeMs = 7;
 
     @Override
     public Long decodeKey(ByteBuffer _os_) {

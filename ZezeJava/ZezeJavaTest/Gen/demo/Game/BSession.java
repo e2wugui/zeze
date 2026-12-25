@@ -11,15 +11,24 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
 
     private long _LastActive;
     private int _RoomId;
+    private int _ConnId;
+    private long _LoginTimeMs;
+    private int _NodeId;
 
     private static final java.lang.invoke.VarHandle vh_LastActive;
     private static final java.lang.invoke.VarHandle vh_RoomId;
+    private static final java.lang.invoke.VarHandle vh_ConnId;
+    private static final java.lang.invoke.VarHandle vh_LoginTimeMs;
+    private static final java.lang.invoke.VarHandle vh_NodeId;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
         try {
             vh_LastActive = _l_.findVarHandle(BSession.class, "_LastActive", long.class);
             vh_RoomId = _l_.findVarHandle(BSession.class, "_RoomId", int.class);
+            vh_ConnId = _l_.findVarHandle(BSession.class, "_ConnId", int.class);
+            vh_LoginTimeMs = _l_.findVarHandle(BSession.class, "_LoginTimeMs", long.class);
+            vh_NodeId = _l_.findVarHandle(BSession.class, "_NodeId", int.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -65,20 +74,86 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_RoomId, _v_));
     }
 
+    @Override
+    public int getConnId() {
+        if (!isManaged())
+            return _ConnId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ConnId;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 3);
+        return log != null ? log.value : _ConnId;
+    }
+
+    public void setConnId(int _v_) {
+        if (!isManaged()) {
+            _ConnId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_ConnId, _v_));
+    }
+
+    @Override
+    public long getLoginTimeMs() {
+        if (!isManaged())
+            return _LoginTimeMs;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _LoginTimeMs;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 4);
+        return log != null ? log.value : _LoginTimeMs;
+    }
+
+    public void setLoginTimeMs(long _v_) {
+        if (!isManaged()) {
+            _LoginTimeMs = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_LoginTimeMs, _v_));
+    }
+
+    @Override
+    public int getNodeId() {
+        if (!isManaged())
+            return _NodeId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _NodeId;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _NodeId;
+    }
+
+    public void setNodeId(int _v_) {
+        if (!isManaged()) {
+            _NodeId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 5, vh_NodeId, _v_));
+    }
+
     @SuppressWarnings("deprecation")
     public BSession() {
     }
 
     @SuppressWarnings("deprecation")
-    public BSession(long _LastActive_, int _RoomId_) {
+    public BSession(long _LastActive_, int _RoomId_, int _ConnId_, long _LoginTimeMs_, int _NodeId_) {
         _LastActive = _LastActive_;
         _RoomId = _RoomId_;
+        _ConnId = _ConnId_;
+        _LoginTimeMs = _LoginTimeMs_;
+        _NodeId = _NodeId_;
     }
 
     @Override
     public void reset() {
         setLastActive(0);
         setRoomId(0);
+        setConnId(0);
+        setLoginTimeMs(0);
+        setNodeId(0);
         _unknown_ = null;
     }
 
@@ -87,6 +162,9 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
             return;
         setLastActive(_o_.getLastActive());
         setRoomId(_o_.getRoomId());
+        setConnId(_o_.getConnId());
+        setLoginTimeMs(_o_.getLoginTimeMs());
+        setNodeId(_o_.getNodeId());
         _unknown_ = _o_._unknown_;
     }
 
@@ -124,7 +202,10 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("demo.Game.BSession: {\n");
         _s_.append(_i1_).append("LastActive=").append(getLastActive()).append(",\n");
-        _s_.append(_i1_).append("RoomId=").append(getRoomId()).append('\n');
+        _s_.append(_i1_).append("RoomId=").append(getRoomId()).append(",\n");
+        _s_.append(_i1_).append("ConnId=").append(getConnId()).append(",\n");
+        _s_.append(_i1_).append("LoginTimeMs=").append(getLoginTimeMs()).append(",\n");
+        _s_.append(_i1_).append("NodeId=").append(getNodeId()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -170,6 +251,27 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
                 _o_.WriteInt(_x_);
             }
         }
+        {
+            int _x_ = getConnId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
+        {
+            long _x_ = getLoginTimeMs();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            int _x_ = getNodeId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -189,6 +291,21 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setRoomId(0);
+        if (_i_ == 3) {
+            setConnId(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setConnId(0);
+        if (_i_ == 4) {
+            setLoginTimeMs(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setLoginTimeMs(0);
+        if (_i_ == 5) {
+            setNodeId(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setNodeId(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -205,6 +322,12 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
             return false;
         if (getRoomId() != _b_.getRoomId())
             return false;
+        if (getConnId() != _b_.getConnId())
+            return false;
+        if (getLoginTimeMs() != _b_.getLoginTimeMs())
+            return false;
+        if (getNodeId() != _b_.getNodeId())
+            return false;
         return true;
     }
 
@@ -214,6 +337,12 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
             return true;
         if (getRoomId() < 0)
             return true;
+        if (getConnId() < 0)
+            return true;
+        if (getLoginTimeMs() < 0)
+            return true;
+        if (getNodeId() < 0)
+            return true;
         return false;
     }
 
@@ -222,6 +351,9 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         switch (_i_) {
         case 1: _LastActive = _o_.ReadLong(_t_); return true;
         case 2: _RoomId = _o_.ReadInt(_t_); return true;
+        case 3: _ConnId = _o_.ReadInt(_t_); return true;
+        case 4: _LoginTimeMs = _o_.ReadLong(_t_); return true;
+        case 5: _NodeId = _o_.ReadInt(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -231,6 +363,9 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         setLastActive(_r_.getLong(_pn_ + "LastActive"));
         setRoomId(_r_.getInt(_pn_ + "RoomId"));
+        setConnId(_r_.getInt(_pn_ + "ConnId"));
+        setLoginTimeMs(_r_.getLong(_pn_ + "LoginTimeMs"));
+        setNodeId(_r_.getInt(_pn_ + "NodeId"));
     }
 
     @Override
@@ -238,6 +373,9 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendLong(_pn_ + "LastActive", getLastActive());
         _s_.appendInt(_pn_ + "RoomId", getRoomId());
+        _s_.appendInt(_pn_ + "ConnId", getConnId());
+        _s_.appendLong(_pn_ + "LoginTimeMs", getLoginTimeMs());
+        _s_.appendInt(_pn_ + "NodeId", getNodeId());
     }
 
     @Override
@@ -245,6 +383,9 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         var _v_ = super.variables();
         _v_.add(new Zeze.Transaction.VariableMeta(1, "LastActive", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "RoomId", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(3, "ConnId", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(4, "LoginTimeMs", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "NodeId", "int", "", ""));
         return _v_;
     }
 }

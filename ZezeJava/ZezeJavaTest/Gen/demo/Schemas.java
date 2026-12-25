@@ -3,8 +3,14 @@ package demo;
 
 public class Schemas extends Zeze.Schemas {
     public Schemas() {
+        addTable(new Zeze.Schemas.Table("demo_Game_tAuctionOrder", "long", "demo.Game.BAuctionOrder", 0));
+        addTable(new Zeze.Schemas.Table("demo_Game_tAuctionShard", "int", "demo.Game.BAuctionShard", 0));
+        addTable(new Zeze.Schemas.Table("demo_Game_tGuild", "long", "demo.Game.BGuild", 0));
         addTable(new Zeze.Schemas.Table("demo_Game_tMail", "long", "demo.Game.BMail", 0));
         addTable(new Zeze.Schemas.Table("demo_Game_tRole", "long", "demo.Game.BRole", 0));
+        addTable(new Zeze.Schemas.Table("demo_Game_tRoleBag", "long", "demo.Game.BRoleBag", 0));
+        addTable(new Zeze.Schemas.Table("demo_Game_tRoleQuest", "long", "demo.Game.BRoleQuest", 0));
+        addTable(new Zeze.Schemas.Table("demo_Game_tRoleSocial", "long", "demo.Game.BRoleSocial", 0));
         addTable(new Zeze.Schemas.Table("demo_Game_tSession", "long", "demo.Game.BSession", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_Table1", "long", "demo.Module1.BValue", 0));
         addTable(new Zeze.Schemas.Table("demo_Module1_Table2", "demo.Module1.Key", "demo.Module1.BValue", 0));
@@ -22,9 +28,22 @@ public class Schemas extends Zeze.Schemas {
         addTable(new Zeze.Schemas.Table("demo_ModuleGTable_tGTable2", "long", "demo.ModuleGTable.BValue2", 0));
         addTable(new Zeze.Schemas.Table("demo_web_tHelloCount", "long", "demo.web.BCount", 0));
         addTable(new Zeze.Schemas.Table("demo_web_tMap2Bean1", "long", "demo.web.BMap2Bean1", 0));
-        addBean_demo_Game_BMail();
+        addBean_demo_Game_BAuctionOrder();
         addBean_demo_Game_BItem();
+        addBean_demo_Game_BItemExtraEquip();
+        addBean_demo_Game_BAffix();
+        addBean_demo_Game_BItemExtraConsumable();
+        addBean_demo_Game_BAuctionShard();
+        addBean_demo_Game_BGuild();
+        addBean_demo_Game_BGuildMember();
+        addBean_demo_Game_BLogEntry();
+        addBean_demo_Game_BMail();
         addBean_demo_Game_BRole();
+        addBean_demo_Game_BRoleBag();
+        addBean_demo_Game_BRoleQuest();
+        addBean_demo_Game_BQuestState();
+        addBean_demo_Game_BRoleSocial();
+        addBean_demo_Game_BFriendInfo();
         addBean_demo_Game_BSession();
         addBean_demo_Module1_BValue();
         addBean_demo_Bean1();
@@ -44,36 +63,69 @@ public class Schemas extends Zeze.Schemas {
         addBean_demo_web_BMap2Bean1();
     }
 
-    private void addBean_demo_Game_BMail() {
-        var bean = new Zeze.Schemas.Bean("demo.Game.BMail", false);
+    private void addBean_demo_Game_BAuctionOrder() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BAuctionOrder", false);
         {
             var var = new Zeze.Schemas.Variable();
             var.id = 1;
-            var.name = "From";
+            var.name = "OrderId";
             var.typeName = "long";
             bean.addVariable(var);
         }
         {
             var var = new Zeze.Schemas.Variable();
             var.id = 2;
-            var.name = "Money";
+            var.name = "SellerId";
             var.typeName = "long";
             bean.addVariable(var);
         }
         {
             var var = new Zeze.Schemas.Variable();
             var.id = 3;
-            var.name = "Items";
-            var.typeName = "map";
-            var.keyName = "int";
-            var.valueName = "demo.Game.BItem";
+            var.name = "Item";
+            var.typeName = "demo.Game.BItem";
             bean.addVariable(var);
         }
         {
             var var = new Zeze.Schemas.Variable();
             var.id = 4;
-            var.name = "Claimed";
-            var.typeName = "bool";
+            var.name = "Price";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "ShardId";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 6;
+            var.name = "CreateTimeMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 7;
+            var.name = "ExpireTimeMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 8;
+            var.name = "Status";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 9;
+            var.name = "TimerId";
+            var.typeName = "string";
             bean.addVariable(var);
         }
         addBean(bean);
@@ -123,6 +175,390 @@ public class Schemas extends Zeze.Schemas {
             var.typeName = "int";
             bean.addVariable(var);
         }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 7;
+            var.name = "Uid";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 8;
+            var.name = "Quality";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 9;
+            var.name = "Extra";
+            var.typeName = "dynamic";
+            var.dynamicBeans.put(1L, "demo.Game.BItemExtraEquip");
+            var.dynamicBeans.put(2L, "demo.Game.BItemExtraConsumable");
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BItemExtraEquip() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BItemExtraEquip", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "EnhanceLevel";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Durability";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "SocketCount";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "BindTag";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "Affixes";
+            var.typeName = "list";
+            var.valueName = "demo.Game.BAffix";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 6;
+            var.name = "Gems";
+            var.typeName = "map";
+            var.keyName = "int";
+            var.valueName = "int";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BAffix() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BAffix", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "AttrId";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Value";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "Tier";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BItemExtraConsumable() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BItemExtraConsumable", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "ExpireMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "StackLimit";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "BatchTag";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BAuctionShard() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BAuctionShard", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "ShardId";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "ActiveOrders";
+            var.typeName = "map";
+            var.keyName = "long";
+            var.valueName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "TotalListed";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "TotalSold";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BGuild() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BGuild", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "GuildId";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Name";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "Level";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "Fund";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "Notice";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 6;
+            var.name = "Members";
+            var.typeName = "map";
+            var.keyName = "long";
+            var.valueName = "demo.Game.BGuildMember";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 7;
+            var.name = "Warehouse";
+            var.typeName = "map";
+            var.keyName = "int";
+            var.valueName = "demo.Game.BItem";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 8;
+            var.name = "RecentLogs";
+            var.typeName = "list";
+            var.valueName = "demo.Game.BLogEntry";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 9;
+            var.name = "SignInCount";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 10;
+            var.name = "MemberSet";
+            var.typeName = "set";
+            var.valueName = "long";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BGuildMember() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BGuildMember", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "RoleId";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Position";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "Contribution";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "LastSignDay";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "JoinTimeMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BLogEntry() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BLogEntry", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "Seq";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Kind";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "ActorId";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "Delta";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "TimeMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 6;
+            var.name = "Note";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BMail() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BMail", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "From";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Money";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "Items";
+            var.typeName = "map";
+            var.keyName = "int";
+            var.valueName = "demo.Game.BItem";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "Claimed";
+            var.typeName = "bool";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "MailId";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 6;
+            var.name = "Title";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 7;
+            var.name = "CreateTimeMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
         addBean(bean);
     }
 
@@ -166,6 +602,114 @@ public class Schemas extends Zeze.Schemas {
         {
             var var = new Zeze.Schemas.Variable();
             var.id = 6;
+            var.name = "Name";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 7;
+            var.name = "Title";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 8;
+            var.name = "Appearance";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 9;
+            var.name = "GuildId";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 10;
+            var.name = "CombatPower";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 11;
+            var.name = "MapId";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 12;
+            var.name = "PosX";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 13;
+            var.name = "PosY";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 14;
+            var.name = "Buffs";
+            var.typeName = "map";
+            var.keyName = "int";
+            var.valueName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 15;
+            var.name = "Tags";
+            var.typeName = "set";
+            var.valueName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 16;
+            var.name = "Stats";
+            var.typeName = "map";
+            var.keyName = "int";
+            var.valueName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 17;
+            var.name = "LastLoginMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 18;
+            var.name = "OnlineSeconds";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BRoleBag() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BRoleBag", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "Capacity";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
             var.name = "Bag";
             var.typeName = "map";
             var.keyName = "int";
@@ -174,7 +718,7 @@ public class Schemas extends Zeze.Schemas {
         }
         {
             var var = new Zeze.Schemas.Variable();
-            var.id = 7;
+            var.id = 3;
             var.name = "Equip";
             var.typeName = "map";
             var.keyName = "int";
@@ -183,16 +727,52 @@ public class Schemas extends Zeze.Schemas {
         }
         {
             var var = new Zeze.Schemas.Variable();
-            var.id = 8;
-            var.name = "Friends";
-            var.typeName = "map";
-            var.keyName = "long";
+            var.id = 4;
+            var.name = "Warehouse";
+            var.typeName = "list";
+            var.valueName = "demo.Game.BItem";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "LockedSlots";
+            var.typeName = "set";
             var.valueName = "int";
             bean.addVariable(var);
         }
         {
             var var = new Zeze.Schemas.Variable();
-            var.id = 9;
+            var.id = 6;
+            var.name = "SortVersion";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BRoleQuest() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BRoleQuest", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "ActiveQuests";
+            var.typeName = "map";
+            var.keyName = "int";
+            var.valueName = "demo.Game.BQuestState";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "CompletedQuests";
+            var.typeName = "set";
+            var.valueName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
             var.name = "Tracks";
             var.typeName = "list";
             var.valueName = "long";
@@ -200,26 +780,148 @@ public class Schemas extends Zeze.Schemas {
         }
         {
             var var = new Zeze.Schemas.Variable();
-            var.id = 10;
-            var.name = "QuestLog";
+            var.id = 4;
+            var.name = "AuditLog";
+            var.typeName = "list";
+            var.valueName = "demo.Game.BLogEntry";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "DailyScore";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 6;
+            var.name = "WorldBossContrib";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BQuestState() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BQuestState", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "QuestId";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Progress";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "Target";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "State";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "UpdateTimeMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BRoleSocial() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BRoleSocial", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "Friends";
+            var.typeName = "map";
+            var.keyName = "long";
+            var.valueName = "demo.Game.BFriendInfo";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Blocked";
+            var.typeName = "set";
+            var.valueName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "RecentPartners";
             var.typeName = "list";
             var.valueName = "long";
             bean.addVariable(var);
         }
         {
             var var = new Zeze.Schemas.Variable();
-            var.id = 11;
-            var.name = "GiftLog";
-            var.typeName = "list";
-            var.valueName = "long";
+            var.id = 4;
+            var.name = "MailCount";
+            var.typeName = "int";
             bean.addVariable(var);
         }
         {
             var var = new Zeze.Schemas.Variable();
-            var.id = 12;
-            var.name = "Warehouse";
-            var.typeName = "list";
-            var.valueName = "demo.Game.BItem";
+            var.id = 5;
+            var.name = "Signature";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        addBean(bean);
+    }
+
+    private void addBean_demo_Game_BFriendInfo() {
+        var bean = new Zeze.Schemas.Bean("demo.Game.BFriendInfo", false);
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 1;
+            var.name = "FriendId";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 2;
+            var.name = "Intimacy";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "GroupId";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "Remark";
+            var.typeName = "string";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "AddTimeMs";
+            var.typeName = "long";
             bean.addVariable(var);
         }
         addBean(bean);
@@ -238,6 +940,27 @@ public class Schemas extends Zeze.Schemas {
             var var = new Zeze.Schemas.Variable();
             var.id = 2;
             var.name = "RoomId";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 3;
+            var.name = "ConnId";
+            var.typeName = "int";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 4;
+            var.name = "LoginTimeMs";
+            var.typeName = "long";
+            bean.addVariable(var);
+        }
+        {
+            var var = new Zeze.Schemas.Variable();
+            var.id = 5;
+            var.name = "NodeId";
             var.typeName = "int";
             bean.addVariable(var);
         }

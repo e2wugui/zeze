@@ -32,13 +32,19 @@ public final class tRole extends TableX<Long, demo.Game.BRole>
     public static final int VAR_Money = 3;
     public static final int VAR_Hp = 4;
     public static final int VAR_DamageTotal = 5;
-    public static final int VAR_Bag = 6;
-    public static final int VAR_Equip = 7;
-    public static final int VAR_Friends = 8;
-    public static final int VAR_Tracks = 9;
-    public static final int VAR_QuestLog = 10;
-    public static final int VAR_GiftLog = 11;
-    public static final int VAR_Warehouse = 12;
+    public static final int VAR_Name = 6;
+    public static final int VAR_Title = 7;
+    public static final int VAR_Appearance = 8;
+    public static final int VAR_GuildId = 9;
+    public static final int VAR_CombatPower = 10;
+    public static final int VAR_MapId = 11;
+    public static final int VAR_PosX = 12;
+    public static final int VAR_PosY = 13;
+    public static final int VAR_Buffs = 14;
+    public static final int VAR_Tags = 15;
+    public static final int VAR_Stats = 16;
+    public static final int VAR_LastLoginMs = 17;
+    public static final int VAR_OnlineSeconds = 18;
 
     @Override
     public Long decodeKey(ByteBuffer _os_) {

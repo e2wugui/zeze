@@ -4,19 +4,17 @@ import java.util.Arrays;
 import java.util.Random;
 
 /**
- * 内存态战斗状态机（架构铁律：不经任何表、不经 Zeze）。
- *
- * <p>tick 循环纯内存计算：伤害公式 atk·rand(0.8~1.2)−def、掷骰定死 loot 参数、反击与死亡惩罚；
- * 结果只以事件投递给玩家线程，由玩家线程在自己的虚拟线程上执行结果事务
- * （单写者亲和：角色记录几乎全部由本人线程写，交易除外）。
- *
- * <p>房间 RNG 以房间序号为种子：队伍组成依赖匹配时机（涌现性），守恒不依赖战斗确定性。
+ * In-memory combat state machine (never touches tables directly).
+ * Sends lightweight {@link GameProtocol.BattlePush} sync packets over the loopback TCP pool
+ * on each combat tick, and delivers deterministic loot/death events to party members.
  */
 final class BattleRoom implements Runnable {
 	private final GameWorld world;
 	private final GameConfig cfg;
 	private final PlayerSim[] party;
+	private final long[] memberRoleIds;
 	private final Random rng;
+	private final int roomId;
 	private final int[] monsterHp = new int[GameConfig.MonsterCount];
 	private final long[] dmgSinceKill = new long[GameConfig.PartySize];
 	private long tickSeq;
@@ -25,6 +23,10 @@ final class BattleRoom implements Runnable {
 		this.world = world;
 		this.cfg = world.cfg;
 		this.party = party;
+		this.memberRoleIds = new long[party.length];
+		for (int i = 0; i < party.length; i++)
+			this.memberRoleIds[i] = party[i].activeRoleId();
+		this.roomId = seq;
 		this.rng = new Random(seq * 1_000_003L);
 	}
 
@@ -39,10 +41,10 @@ final class BattleRoom implements Runnable {
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();
 			if (!world.stopped)
-				throw new IllegalStateException("战斗线程提前中断", interrupted);
+				throw new IllegalStateException("battle room interrupted early", interrupted);
 		} finally {
-			for (var p : party)
-				p.roomDone();
+			for (int i = 0; i < party.length; i++)
+				party[i].roomDone(memberRoleIds[i]);
 		}
 	}
 
@@ -54,7 +56,6 @@ final class BattleRoom implements Runnable {
 		return n;
 	}
 
-	/** 随机选一只存活怪；全灭返回 -1 */
 	private int randomAliveMonster() {
 		int n = aliveMonsters();
 		if (n == 0)
@@ -69,38 +70,59 @@ final class BattleRoom implements Runnable {
 
 	private void tick() {
 		tickSeq++;
-		// 玩家攻击：每人打一只存活怪
 		for (int i = 0; i < party.length; i++) {
 			var p = party[i];
-			if (!p.loggedIn)
+			long roleId = memberRoleIds[i];
+			if (!p.isStillRole(roleId))
 				continue;
 			int m = randomAliveMonster();
 			if (m < 0)
 				break;
-			int atk = GameConfig.PlayerBaseAtk + p.equipAtk; // 装备加成读内存镜像
+			int atk = GameConfig.PlayerBaseAtk + p.equipAtk;
 			int dmg = Math.max(1, (int)(atk * (0.8 + rng.nextDouble() * 0.4)) - GameConfig.MonsterDef);
 			monsterHp[m] -= dmg;
 			dmgSinceKill[i] += dmg;
 			if (monsterHp[m] <= 0) {
-				// 击杀：全队 loot 事件——房间掷骰在此刻定死全部参数（伤害累计自上一次击杀）
 				for (int j = 0; j < party.length; j++) {
 					long damage = dmgSinceKill[j];
 					dmgSinceKill[j] = 0;
-					party[j].inbox.add(PlayerSim.rollLoot(rng, 8 + rng.nextInt(5), damage));
+					if (party[j].isStillRole(memberRoleIds[j]))
+						party[j].inbox.add(PlayerSim.rollLoot(rng, memberRoleIds[j], 8 + rng.nextInt(5), damage));
 				}
 			}
 		}
-		// 怪物反击（每两 tick 一次）：命中随机存活队员；死亡→半血复活+惩罚事件
 		if (tickSeq % 2 == 0) {
-			var victim = party[rng.nextInt(party.length)];
-			if (victim.loggedIn) {
+			int idx = rng.nextInt(party.length);
+			var victim = party[idx];
+			long victimRoleId = memberRoleIds[idx];
+			if (victim.isStillRole(victimRoleId)) {
 				int hp = victim.hpMirror - GameConfig.MonsterAtk;
 				if (hp <= 0) {
 					hp = GameConfig.PlayerMaxHp / 2;
-					victim.inbox.add(new PlayerSim.DeathEvent(10));
+					victim.inbox.add(new PlayerSim.DeathEvent(victimRoleId, 10));
 				}
-				victim.hpMirror = hp; // 房间线程写镜像；药水治疗由玩家线程写，交错可接受
+				victim.hpMirror = hp;
 			}
+		}
+		broadcastTick();
+	}
+
+	private void broadcastTick() {
+		int alive = aliveMonsters();
+		for (int i = 0; i < party.length; i++) {
+			long roleId = memberRoleIds[i];
+			if (!party[i].isStillRole(roleId))
+				continue;
+			var push = new GameProtocol.BattlePush();
+			push.Argument.setRoomId(roomId);
+			push.Argument.setTickSeq(tickSeq);
+			push.Argument.setAliveMonsters(alive);
+			push.Argument.setHp0(party.length > 0 ? party[0].hpMirror : 0);
+			push.Argument.setHp1(party.length > 1 ? party[1].hpMirror : 0);
+			push.Argument.setHp2(party.length > 2 ? party[2].hpMirror : 0);
+			push.Argument.setHp3(party.length > 3 ? party[3].hpMirror : 0);
+			push.Argument.setRoleId(roleId);
+			world.router.sendPush(roleId, push, false);
 		}
 	}
 }

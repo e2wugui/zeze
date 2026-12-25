@@ -22,4 +22,7 @@ public interface BMailReadOnly {
     long getMoney();
     Zeze.Transaction.Collections.PMap2ReadOnly<Integer, demo.Game.BItem, demo.Game.BItemReadOnly> getItemsReadOnly();
     boolean isClaimed();
+    long getMailId();
+    String getTitle();
+    long getCreateTimeMs();
 }

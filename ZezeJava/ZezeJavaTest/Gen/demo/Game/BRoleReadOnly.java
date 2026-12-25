@@ -23,11 +23,17 @@ public interface BRoleReadOnly {
     long getMoney();
     int getHp();
     long getDamageTotal();
-    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, demo.Game.BItem, demo.Game.BItemReadOnly> getBagReadOnly();
-    Zeze.Transaction.Collections.PMap2ReadOnly<Integer, demo.Game.BItem, demo.Game.BItemReadOnly> getEquipReadOnly();
-    Zeze.Transaction.Collections.PMap1ReadOnly<Long, Integer> getFriendsReadOnly();
-    Zeze.Transaction.Collections.PList1ReadOnly<Long> getTracksReadOnly();
-    Zeze.Transaction.Collections.PList1ReadOnly<Long> getQuestLogReadOnly();
-    Zeze.Transaction.Collections.PList1ReadOnly<Long> getGiftLogReadOnly();
-    Zeze.Transaction.Collections.PList2ReadOnly<demo.Game.BItem, demo.Game.BItemReadOnly> getWarehouseReadOnly();
+    String getName();
+    String getTitle();
+    String getAppearance();
+    long getGuildId();
+    long getCombatPower();
+    int getMapId();
+    int getPosX();
+    int getPosY();
+    Zeze.Transaction.Collections.PMap1ReadOnly<Integer, Long> getBuffsReadOnly();
+    Zeze.Transaction.Collections.PSet1ReadOnly<String> getTagsReadOnly();
+    Zeze.Transaction.Collections.PMap1ReadOnly<Integer, Integer> getStatsReadOnly();
+    long getLastLoginMs();
+    long getOnlineSeconds();
 }

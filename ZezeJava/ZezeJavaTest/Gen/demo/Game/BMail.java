@@ -16,10 +16,16 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
             = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, demo.Game.BItem.class);
 
     private boolean _Claimed;
+    private long _MailId;
+    private String _Title;
+    private long _CreateTimeMs;
 
     private static final java.lang.invoke.VarHandle vh_From;
     private static final java.lang.invoke.VarHandle vh_Money;
     private static final java.lang.invoke.VarHandle vh_Claimed;
+    private static final java.lang.invoke.VarHandle vh_MailId;
+    private static final java.lang.invoke.VarHandle vh_Title;
+    private static final java.lang.invoke.VarHandle vh_CreateTimeMs;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -27,6 +33,9 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
             vh_From = _l_.findVarHandle(BMail.class, "_From", long.class);
             vh_Money = _l_.findVarHandle(BMail.class, "_Money", long.class);
             vh_Claimed = _l_.findVarHandle(BMail.class, "_Claimed", boolean.class);
+            vh_MailId = _l_.findVarHandle(BMail.class, "_MailId", long.class);
+            vh_Title = _l_.findVarHandle(BMail.class, "_Title", String.class);
+            vh_CreateTimeMs = _l_.findVarHandle(BMail.class, "_CreateTimeMs", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -101,19 +110,87 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 4, vh_Claimed, _v_));
     }
 
+    @Override
+    public long getMailId() {
+        if (!isManaged())
+            return _MailId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _MailId;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _MailId;
+    }
+
+    public void setMailId(long _v_) {
+        if (!isManaged()) {
+            _MailId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_MailId, _v_));
+    }
+
+    @Override
+    public String getTitle() {
+        if (!isManaged())
+            return _Title;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Title;
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 6);
+        return log != null ? log.stringValue() : _Title;
+    }
+
+    public void setTitle(String _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        if (!isManaged()) {
+            _Title = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 6, vh_Title, _v_));
+    }
+
+    @Override
+    public long getCreateTimeMs() {
+        if (!isManaged())
+            return _CreateTimeMs;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _CreateTimeMs;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 7);
+        return log != null ? log.value : _CreateTimeMs;
+    }
+
+    public void setCreateTimeMs(long _v_) {
+        if (!isManaged()) {
+            _CreateTimeMs = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 7, vh_CreateTimeMs, _v_));
+    }
+
     @SuppressWarnings("deprecation")
     public BMail() {
         _Items = new Zeze.Transaction.Collections.PMap2<>(meta2_Items);
         _Items.variableId(3);
+        _Title = "";
     }
 
     @SuppressWarnings("deprecation")
-    public BMail(long _From_, long _Money_, boolean _Claimed_) {
+    public BMail(long _From_, long _Money_, boolean _Claimed_, long _MailId_, @Nullable String _Title_, long _CreateTimeMs_) {
         _From = _From_;
         _Money = _Money_;
         _Items = new Zeze.Transaction.Collections.PMap2<>(meta2_Items);
         _Items.variableId(3);
         _Claimed = _Claimed_;
+        _MailId = _MailId_;
+        if (_Title_ == null)
+            _Title_ = "";
+        _Title = _Title_;
+        _CreateTimeMs = _CreateTimeMs_;
     }
 
     @Override
@@ -122,6 +199,9 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         setMoney(0);
         _Items.clear();
         setClaimed(false);
+        setMailId(0);
+        setTitle("");
+        setCreateTimeMs(0);
         _unknown_ = null;
     }
 
@@ -132,6 +212,9 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         setMoney(_o_.getMoney());
         _Items.assign(_o_._Items);
         setClaimed(_o_.isClaimed());
+        setMailId(_o_.getMailId());
+        setTitle(_o_.getTitle());
+        setCreateTimeMs(_o_.getCreateTimeMs());
         _unknown_ = _o_._unknown_;
     }
 
@@ -188,7 +271,10 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
             _s_.append(_i1_);
         }
         _s_.append("},\n");
-        _s_.append(_i1_).append("Claimed=").append(isClaimed()).append('\n');
+        _s_.append(_i1_).append("Claimed=").append(isClaimed()).append(",\n");
+        _s_.append(_i1_).append("MailId=").append(getMailId()).append(",\n");
+        _s_.append(_i1_).append("Title=").append(getTitle()).append(",\n");
+        _s_.append(_i1_).append("CreateTimeMs=").append(getCreateTimeMs()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -253,6 +339,27 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
                 _o_.WriteByte(1);
             }
         }
+        {
+            long _x_ = getMailId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            String _x_ = getTitle();
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.BYTES);
+                _o_.WriteString(_x_);
+            }
+        }
+        {
+            long _x_ = getCreateTimeMs();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -292,6 +399,21 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setClaimed(false);
+        if (_i_ == 5) {
+            setMailId(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setMailId(0);
+        if (_i_ == 6) {
+            setTitle(_o_.ReadString(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setTitle("");
+        if (_i_ == 7) {
+            setCreateTimeMs(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setCreateTimeMs(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -311,6 +433,12 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         if (!_Items.equals(_b_._Items))
             return false;
         if (isClaimed() != _b_.isClaimed())
+            return false;
+        if (getMailId() != _b_.getMailId())
+            return false;
+        if (!getTitle().equals(_b_.getTitle()))
+            return false;
+        if (getCreateTimeMs() != _b_.getCreateTimeMs())
             return false;
         return true;
     }
@@ -335,6 +463,10 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
             if (_v_.negativeCheck())
                 return true;
         }
+        if (getMailId() < 0)
+            return true;
+        if (getCreateTimeMs() < 0)
+            return true;
         return false;
     }
 
@@ -345,6 +477,9 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         case 2: _Money = _o_.ReadLong(_t_); return true;
         case 3: _Items.applyDelta(_t_, _o_); return true;
         case 4: _Claimed = _o_.ReadBool(_t_); return true;
+        case 5: _MailId = _o_.ReadLong(_t_); return true;
+        case 6: _Title = _o_.ReadString(_t_); return true;
+        case 7: _CreateTimeMs = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -356,6 +491,11 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         setMoney(_r_.getLong(_pn_ + "Money"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "Items", _Items, _r_.getString(_pn_ + "Items"));
         setClaimed(_r_.getBoolean(_pn_ + "Claimed"));
+        setMailId(_r_.getLong(_pn_ + "MailId"));
+        setTitle(_r_.getString(_pn_ + "Title"));
+        if (getTitle() == null)
+            setTitle("");
+        setCreateTimeMs(_r_.getLong(_pn_ + "CreateTimeMs"));
     }
 
     @Override
@@ -365,6 +505,9 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         _s_.appendLong(_pn_ + "Money", getMoney());
         _s_.appendString(_pn_ + "Items", Zeze.Serialize.Helper.encodeJson(_Items));
         _s_.appendBoolean(_pn_ + "Claimed", isClaimed());
+        _s_.appendLong(_pn_ + "MailId", getMailId());
+        _s_.appendString(_pn_ + "Title", getTitle());
+        _s_.appendLong(_pn_ + "CreateTimeMs", getCreateTimeMs());
     }
 
     @Override
@@ -374,6 +517,9 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         _v_.add(new Zeze.Transaction.VariableMeta(2, "Money", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "Items", "map", "int", "demo.Game.BItem"));
         _v_.add(new Zeze.Transaction.VariableMeta(4, "Claimed", "bool", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "MailId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "Title", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "CreateTimeMs", "long", "", ""));
         return _v_;
     }
 }

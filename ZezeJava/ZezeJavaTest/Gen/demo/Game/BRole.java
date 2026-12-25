@@ -14,39 +14,44 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
     private long _Money;
     private int _Hp;
     private long _DamageTotal;
-    private final Zeze.Transaction.Collections.PMap2<Integer, demo.Game.BItem> _Bag;
-    private static final Zeze.Transaction.Collections.Map2Meta<Integer, demo.Game.BItem> meta2_Bag
-            = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, demo.Game.BItem.class);
+    private String _Name;
+    private String _Title;
+    private String _Appearance;
+    private long _GuildId;
+    private long _CombatPower;
+    private int _MapId;
+    private int _PosX;
+    private int _PosY;
+    private final Zeze.Transaction.Collections.PMap1<Integer, Long> _Buffs;
+    private static final Zeze.Transaction.Collections.Map1Meta<Integer, Long> meta2_Buffs
+            = Zeze.Transaction.Collections.Map1Meta.get(Integer.class, Long.class);
 
-    private final Zeze.Transaction.Collections.PMap2<Integer, demo.Game.BItem> _Equip;
-    private static final Zeze.Transaction.Collections.Map2Meta<Integer, demo.Game.BItem> meta2_Equip
-            = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, demo.Game.BItem.class);
+    private final Zeze.Transaction.Collections.PSet1<String> _Tags;
+    private static final Zeze.Transaction.Collections.Set1Meta<String> meta1_Tags
+            = Zeze.Transaction.Collections.Set1Meta.get(String.class);
 
-    private final Zeze.Transaction.Collections.PMap1<Long, Integer> _Friends;
-    private static final Zeze.Transaction.Collections.Map1Meta<Long, Integer> meta2_Friends
-            = Zeze.Transaction.Collections.Map1Meta.get(Long.class, Integer.class);
+    private final Zeze.Transaction.Collections.PMap1<Integer, Integer> _Stats;
+    private static final Zeze.Transaction.Collections.Map1Meta<Integer, Integer> meta2_Stats
+            = Zeze.Transaction.Collections.Map1Meta.get(Integer.class, Integer.class);
 
-    private final Zeze.Transaction.Collections.PList1<Long> _Tracks;
-    private static final Zeze.Transaction.Collections.List1Meta<Long> meta1_Tracks
-            = Zeze.Transaction.Collections.List1Meta.get(Long.class);
-
-    private final Zeze.Transaction.Collections.PList1<Long> _QuestLog;
-    private static final Zeze.Transaction.Collections.List1Meta<Long> meta1_QuestLog
-            = Zeze.Transaction.Collections.List1Meta.get(Long.class);
-
-    private final Zeze.Transaction.Collections.PList1<Long> _GiftLog;
-    private static final Zeze.Transaction.Collections.List1Meta<Long> meta1_GiftLog
-            = Zeze.Transaction.Collections.List1Meta.get(Long.class);
-
-    private final Zeze.Transaction.Collections.PList2<demo.Game.BItem> _Warehouse;
-    private static final Zeze.Transaction.Collections.List2Meta<demo.Game.BItem> meta1_Warehouse
-            = Zeze.Transaction.Collections.List2Meta.get(demo.Game.BItem.class);
+    private long _LastLoginMs;
+    private long _OnlineSeconds;
 
     private static final java.lang.invoke.VarHandle vh_Level;
     private static final java.lang.invoke.VarHandle vh_Exp;
     private static final java.lang.invoke.VarHandle vh_Money;
     private static final java.lang.invoke.VarHandle vh_Hp;
     private static final java.lang.invoke.VarHandle vh_DamageTotal;
+    private static final java.lang.invoke.VarHandle vh_Name;
+    private static final java.lang.invoke.VarHandle vh_Title;
+    private static final java.lang.invoke.VarHandle vh_Appearance;
+    private static final java.lang.invoke.VarHandle vh_GuildId;
+    private static final java.lang.invoke.VarHandle vh_CombatPower;
+    private static final java.lang.invoke.VarHandle vh_MapId;
+    private static final java.lang.invoke.VarHandle vh_PosX;
+    private static final java.lang.invoke.VarHandle vh_PosY;
+    private static final java.lang.invoke.VarHandle vh_LastLoginMs;
+    private static final java.lang.invoke.VarHandle vh_OnlineSeconds;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -56,6 +61,16 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
             vh_Money = _l_.findVarHandle(BRole.class, "_Money", long.class);
             vh_Hp = _l_.findVarHandle(BRole.class, "_Hp", int.class);
             vh_DamageTotal = _l_.findVarHandle(BRole.class, "_DamageTotal", long.class);
+            vh_Name = _l_.findVarHandle(BRole.class, "_Name", String.class);
+            vh_Title = _l_.findVarHandle(BRole.class, "_Title", String.class);
+            vh_Appearance = _l_.findVarHandle(BRole.class, "_Appearance", String.class);
+            vh_GuildId = _l_.findVarHandle(BRole.class, "_GuildId", long.class);
+            vh_CombatPower = _l_.findVarHandle(BRole.class, "_CombatPower", long.class);
+            vh_MapId = _l_.findVarHandle(BRole.class, "_MapId", int.class);
+            vh_PosX = _l_.findVarHandle(BRole.class, "_PosX", int.class);
+            vh_PosY = _l_.findVarHandle(BRole.class, "_PosY", int.class);
+            vh_LastLoginMs = _l_.findVarHandle(BRole.class, "_LastLoginMs", long.class);
+            vh_OnlineSeconds = _l_.findVarHandle(BRole.class, "_OnlineSeconds", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -161,108 +176,281 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_DamageTotal, _v_));
     }
 
-    public Zeze.Transaction.Collections.PMap2<Integer, demo.Game.BItem> getBag() {
-        return _Bag;
+    @Override
+    public String getName() {
+        if (!isManaged())
+            return _Name;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Name;
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 6);
+        return log != null ? log.stringValue() : _Name;
+    }
+
+    public void setName(String _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        if (!isManaged()) {
+            _Name = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 6, vh_Name, _v_));
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, demo.Game.BItem, demo.Game.BItemReadOnly> getBagReadOnly() {
-        return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Bag);
+    public String getTitle() {
+        if (!isManaged())
+            return _Title;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Title;
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 7);
+        return log != null ? log.stringValue() : _Title;
     }
 
-    public Zeze.Transaction.Collections.PMap2<Integer, demo.Game.BItem> getEquip() {
-        return _Equip;
-    }
-
-    @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, demo.Game.BItem, demo.Game.BItemReadOnly> getEquipReadOnly() {
-        return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Equip);
-    }
-
-    public Zeze.Transaction.Collections.PMap1<Long, Integer> getFriends() {
-        return _Friends;
-    }
-
-    @Override
-    public Zeze.Transaction.Collections.PMap1ReadOnly<Long, Integer> getFriendsReadOnly() {
-        return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Friends);
-    }
-
-    public Zeze.Transaction.Collections.PList1<Long> getTracks() {
-        return _Tracks;
+    public void setTitle(String _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        if (!isManaged()) {
+            _Title = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 7, vh_Title, _v_));
     }
 
     @Override
-    public Zeze.Transaction.Collections.PList1ReadOnly<Long> getTracksReadOnly() {
-        return new Zeze.Transaction.Collections.PList1ReadOnly<>(_Tracks);
+    public String getAppearance() {
+        if (!isManaged())
+            return _Appearance;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Appearance;
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 8);
+        return log != null ? log.stringValue() : _Appearance;
     }
 
-    public Zeze.Transaction.Collections.PList1<Long> getQuestLog() {
-        return _QuestLog;
-    }
-
-    @Override
-    public Zeze.Transaction.Collections.PList1ReadOnly<Long> getQuestLogReadOnly() {
-        return new Zeze.Transaction.Collections.PList1ReadOnly<>(_QuestLog);
-    }
-
-    public Zeze.Transaction.Collections.PList1<Long> getGiftLog() {
-        return _GiftLog;
-    }
-
-    @Override
-    public Zeze.Transaction.Collections.PList1ReadOnly<Long> getGiftLogReadOnly() {
-        return new Zeze.Transaction.Collections.PList1ReadOnly<>(_GiftLog);
-    }
-
-    public Zeze.Transaction.Collections.PList2<demo.Game.BItem> getWarehouse() {
-        return _Warehouse;
+    public void setAppearance(String _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        if (!isManaged()) {
+            _Appearance = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 8, vh_Appearance, _v_));
     }
 
     @Override
-    public Zeze.Transaction.Collections.PList2ReadOnly<demo.Game.BItem, demo.Game.BItemReadOnly> getWarehouseReadOnly() {
-        return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Warehouse);
+    public long getGuildId() {
+        if (!isManaged())
+            return _GuildId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _GuildId;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 9);
+        return log != null ? log.value : _GuildId;
+    }
+
+    public void setGuildId(long _v_) {
+        if (!isManaged()) {
+            _GuildId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 9, vh_GuildId, _v_));
+    }
+
+    @Override
+    public long getCombatPower() {
+        if (!isManaged())
+            return _CombatPower;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _CombatPower;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 10);
+        return log != null ? log.value : _CombatPower;
+    }
+
+    public void setCombatPower(long _v_) {
+        if (!isManaged()) {
+            _CombatPower = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 10, vh_CombatPower, _v_));
+    }
+
+    @Override
+    public int getMapId() {
+        if (!isManaged())
+            return _MapId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _MapId;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 11);
+        return log != null ? log.value : _MapId;
+    }
+
+    public void setMapId(int _v_) {
+        if (!isManaged()) {
+            _MapId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 11, vh_MapId, _v_));
+    }
+
+    @Override
+    public int getPosX() {
+        if (!isManaged())
+            return _PosX;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _PosX;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 12);
+        return log != null ? log.value : _PosX;
+    }
+
+    public void setPosX(int _v_) {
+        if (!isManaged()) {
+            _PosX = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 12, vh_PosX, _v_));
+    }
+
+    @Override
+    public int getPosY() {
+        if (!isManaged())
+            return _PosY;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _PosY;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 13);
+        return log != null ? log.value : _PosY;
+    }
+
+    public void setPosY(int _v_) {
+        if (!isManaged()) {
+            _PosY = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 13, vh_PosY, _v_));
+    }
+
+    public Zeze.Transaction.Collections.PMap1<Integer, Long> getBuffs() {
+        return _Buffs;
+    }
+
+    @Override
+    public Zeze.Transaction.Collections.PMap1ReadOnly<Integer, Long> getBuffsReadOnly() {
+        return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Buffs);
+    }
+
+    public Zeze.Transaction.Collections.PSet1<String> getTags() {
+        return _Tags;
+    }
+
+    @Override
+    public Zeze.Transaction.Collections.PSet1ReadOnly<String> getTagsReadOnly() {
+        return new Zeze.Transaction.Collections.PSet1ReadOnly<>(_Tags);
+    }
+
+    public Zeze.Transaction.Collections.PMap1<Integer, Integer> getStats() {
+        return _Stats;
+    }
+
+    @Override
+    public Zeze.Transaction.Collections.PMap1ReadOnly<Integer, Integer> getStatsReadOnly() {
+        return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Stats);
+    }
+
+    @Override
+    public long getLastLoginMs() {
+        if (!isManaged())
+            return _LastLoginMs;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _LastLoginMs;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 17);
+        return log != null ? log.value : _LastLoginMs;
+    }
+
+    public void setLastLoginMs(long _v_) {
+        if (!isManaged()) {
+            _LastLoginMs = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 17, vh_LastLoginMs, _v_));
+    }
+
+    @Override
+    public long getOnlineSeconds() {
+        if (!isManaged())
+            return _OnlineSeconds;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _OnlineSeconds;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 18);
+        return log != null ? log.value : _OnlineSeconds;
+    }
+
+    public void setOnlineSeconds(long _v_) {
+        if (!isManaged()) {
+            _OnlineSeconds = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 18, vh_OnlineSeconds, _v_));
     }
 
     @SuppressWarnings("deprecation")
     public BRole() {
-        _Bag = new Zeze.Transaction.Collections.PMap2<>(meta2_Bag);
-        _Bag.variableId(6);
-        _Equip = new Zeze.Transaction.Collections.PMap2<>(meta2_Equip);
-        _Equip.variableId(7);
-        _Friends = new Zeze.Transaction.Collections.PMap1<>(meta2_Friends);
-        _Friends.variableId(8);
-        _Tracks = new Zeze.Transaction.Collections.PList1<>(meta1_Tracks);
-        _Tracks.variableId(9);
-        _QuestLog = new Zeze.Transaction.Collections.PList1<>(meta1_QuestLog);
-        _QuestLog.variableId(10);
-        _GiftLog = new Zeze.Transaction.Collections.PList1<>(meta1_GiftLog);
-        _GiftLog.variableId(11);
-        _Warehouse = new Zeze.Transaction.Collections.PList2<>(meta1_Warehouse);
-        _Warehouse.variableId(12);
+        _Name = "";
+        _Title = "";
+        _Appearance = "";
+        _Buffs = new Zeze.Transaction.Collections.PMap1<>(meta2_Buffs);
+        _Buffs.variableId(14);
+        _Tags = new Zeze.Transaction.Collections.PSet1<>(meta1_Tags);
+        _Tags.variableId(15);
+        _Stats = new Zeze.Transaction.Collections.PMap1<>(meta2_Stats);
+        _Stats.variableId(16);
     }
 
     @SuppressWarnings("deprecation")
-    public BRole(int _Level_, long _Exp_, long _Money_, int _Hp_, long _DamageTotal_) {
+    public BRole(int _Level_, long _Exp_, long _Money_, int _Hp_, long _DamageTotal_, @Nullable String _Name_, @Nullable String _Title_, @Nullable String _Appearance_, long _GuildId_, long _CombatPower_, int _MapId_, int _PosX_, int _PosY_, long _LastLoginMs_, long _OnlineSeconds_) {
         _Level = _Level_;
         _Exp = _Exp_;
         _Money = _Money_;
         _Hp = _Hp_;
         _DamageTotal = _DamageTotal_;
-        _Bag = new Zeze.Transaction.Collections.PMap2<>(meta2_Bag);
-        _Bag.variableId(6);
-        _Equip = new Zeze.Transaction.Collections.PMap2<>(meta2_Equip);
-        _Equip.variableId(7);
-        _Friends = new Zeze.Transaction.Collections.PMap1<>(meta2_Friends);
-        _Friends.variableId(8);
-        _Tracks = new Zeze.Transaction.Collections.PList1<>(meta1_Tracks);
-        _Tracks.variableId(9);
-        _QuestLog = new Zeze.Transaction.Collections.PList1<>(meta1_QuestLog);
-        _QuestLog.variableId(10);
-        _GiftLog = new Zeze.Transaction.Collections.PList1<>(meta1_GiftLog);
-        _GiftLog.variableId(11);
-        _Warehouse = new Zeze.Transaction.Collections.PList2<>(meta1_Warehouse);
-        _Warehouse.variableId(12);
+        if (_Name_ == null)
+            _Name_ = "";
+        _Name = _Name_;
+        if (_Title_ == null)
+            _Title_ = "";
+        _Title = _Title_;
+        if (_Appearance_ == null)
+            _Appearance_ = "";
+        _Appearance = _Appearance_;
+        _GuildId = _GuildId_;
+        _CombatPower = _CombatPower_;
+        _MapId = _MapId_;
+        _PosX = _PosX_;
+        _PosY = _PosY_;
+        _Buffs = new Zeze.Transaction.Collections.PMap1<>(meta2_Buffs);
+        _Buffs.variableId(14);
+        _Tags = new Zeze.Transaction.Collections.PSet1<>(meta1_Tags);
+        _Tags.variableId(15);
+        _Stats = new Zeze.Transaction.Collections.PMap1<>(meta2_Stats);
+        _Stats.variableId(16);
+        _LastLoginMs = _LastLoginMs_;
+        _OnlineSeconds = _OnlineSeconds_;
     }
 
     @Override
@@ -272,13 +460,19 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         setMoney(0);
         setHp(0);
         setDamageTotal(0);
-        _Bag.clear();
-        _Equip.clear();
-        _Friends.clear();
-        _Tracks.clear();
-        _QuestLog.clear();
-        _GiftLog.clear();
-        _Warehouse.clear();
+        setName("");
+        setTitle("");
+        setAppearance("");
+        setGuildId(0);
+        setCombatPower(0);
+        setMapId(0);
+        setPosX(0);
+        setPosY(0);
+        _Buffs.clear();
+        _Tags.clear();
+        _Stats.clear();
+        setLastLoginMs(0);
+        setOnlineSeconds(0);
         _unknown_ = null;
     }
 
@@ -290,13 +484,19 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         setMoney(_o_.getMoney());
         setHp(_o_.getHp());
         setDamageTotal(_o_.getDamageTotal());
-        _Bag.assign(_o_._Bag);
-        _Equip.assign(_o_._Equip);
-        _Friends.assign(_o_._Friends);
-        _Tracks.assign(_o_._Tracks);
-        _QuestLog.assign(_o_._QuestLog);
-        _GiftLog.assign(_o_._GiftLog);
-        _Warehouse.assign(_o_._Warehouse);
+        setName(_o_.getName());
+        setTitle(_o_.getTitle());
+        setAppearance(_o_.getAppearance());
+        setGuildId(_o_.getGuildId());
+        setCombatPower(_o_.getCombatPower());
+        setMapId(_o_.getMapId());
+        setPosX(_o_.getPosX());
+        setPosY(_o_.getPosY());
+        _Buffs.assign(_o_._Buffs);
+        _Tags.assign(_o_._Tags);
+        _Stats.assign(_o_._Stats);
+        setLastLoginMs(_o_.getLastLoginMs());
+        setOnlineSeconds(_o_.getOnlineSeconds());
         _unknown_ = _o_._unknown_;
     }
 
@@ -339,47 +539,21 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _s_.append(_i1_).append("Money=").append(getMoney()).append(",\n");
         _s_.append(_i1_).append("Hp=").append(getHp()).append(",\n");
         _s_.append(_i1_).append("DamageTotal=").append(getDamageTotal()).append(",\n");
-        _s_.append(_i1_).append("Bag={");
-        if (!_Bag.isEmpty()) {
+        _s_.append(_i1_).append("Name=").append(getName()).append(",\n");
+        _s_.append(_i1_).append("Title=").append(getTitle()).append(",\n");
+        _s_.append(_i1_).append("Appearance=").append(getAppearance()).append(",\n");
+        _s_.append(_i1_).append("GuildId=").append(getGuildId()).append(",\n");
+        _s_.append(_i1_).append("CombatPower=").append(getCombatPower()).append(",\n");
+        _s_.append(_i1_).append("MapId=").append(getMapId()).append(",\n");
+        _s_.append(_i1_).append("PosX=").append(getPosX()).append(",\n");
+        _s_.append(_i1_).append("PosY=").append(getPosY()).append(",\n");
+        _s_.append(_i1_).append("Buffs={");
+        if (!_Buffs.isEmpty()) {
             _s_.append('\n');
             int _n_ = 0;
-            for (var _e_ : _Bag.entrySet()) {
+            for (var _e_ : _Buffs.entrySet()) {
                 if (++_n_ > 1000) {
-                    _s_.append(_i2_).append("...[").append(_Bag.size()).append("]\n");
-                    break;
-                }
-                _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
-                _s_.append(_i2_).append("Value=");
-                _e_.getValue().buildString(_s_, _l_ + 12);
-                _s_.append(",\n");
-            }
-            _s_.append(_i1_);
-        }
-        _s_.append("},\n");
-        _s_.append(_i1_).append("Equip={");
-        if (!_Equip.isEmpty()) {
-            _s_.append('\n');
-            int _n_ = 0;
-            for (var _e_ : _Equip.entrySet()) {
-                if (++_n_ > 1000) {
-                    _s_.append(_i2_).append("...[").append(_Equip.size()).append("]\n");
-                    break;
-                }
-                _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
-                _s_.append(_i2_).append("Value=");
-                _e_.getValue().buildString(_s_, _l_ + 12);
-                _s_.append(",\n");
-            }
-            _s_.append(_i1_);
-        }
-        _s_.append("},\n");
-        _s_.append(_i1_).append("Friends={");
-        if (!_Friends.isEmpty()) {
-            _s_.append('\n');
-            int _n_ = 0;
-            for (var _e_ : _Friends.entrySet()) {
-                if (++_n_ > 1000) {
-                    _s_.append(_i2_).append("...[").append(_Friends.size()).append("]\n");
+                    _s_.append(_i2_).append("...[").append(_Buffs.size()).append("]\n");
                     break;
                 }
                 _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
@@ -388,64 +562,37 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
             _s_.append(_i1_);
         }
         _s_.append("},\n");
-        _s_.append(_i1_).append("Tracks=[");
-        if (!_Tracks.isEmpty()) {
+        _s_.append(_i1_).append("Tags={");
+        if (!_Tags.isEmpty()) {
             _s_.append('\n');
             int _n_ = 0;
-            for (var _v_ : _Tracks) {
+            for (var _v_ : _Tags) {
                 if (++_n_ > 1000) {
-                    _s_.append(_i2_).append("...[").append(_Tracks.size()).append("]\n");
+                    _s_.append(_i2_).append("...[").append(_Tags.size()).append("]\n");
                     break;
                 }
                 _s_.append(_i2_).append("Item=").append(_v_).append(",\n");
             }
             _s_.append(_i1_);
         }
-        _s_.append("],\n");
-        _s_.append(_i1_).append("QuestLog=[");
-        if (!_QuestLog.isEmpty()) {
+        _s_.append("},\n");
+        _s_.append(_i1_).append("Stats={");
+        if (!_Stats.isEmpty()) {
             _s_.append('\n');
             int _n_ = 0;
-            for (var _v_ : _QuestLog) {
+            for (var _e_ : _Stats.entrySet()) {
                 if (++_n_ > 1000) {
-                    _s_.append(_i2_).append("...[").append(_QuestLog.size()).append("]\n");
+                    _s_.append(_i2_).append("...[").append(_Stats.size()).append("]\n");
                     break;
                 }
-                _s_.append(_i2_).append("Item=").append(_v_).append(",\n");
+                _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
+                _s_.append(_i2_).append("Value=").append(_e_.getValue()).append(",\n");
             }
             _s_.append(_i1_);
         }
-        _s_.append("],\n");
-        _s_.append(_i1_).append("GiftLog=[");
-        if (!_GiftLog.isEmpty()) {
-            _s_.append('\n');
-            int _n_ = 0;
-            for (var _v_ : _GiftLog) {
-                if (++_n_ > 1000) {
-                    _s_.append(_i2_).append("...[").append(_GiftLog.size()).append("]\n");
-                    break;
-                }
-                _s_.append(_i2_).append("Item=").append(_v_).append(",\n");
-            }
-            _s_.append(_i1_);
-        }
-        _s_.append("],\n");
-        _s_.append(_i1_).append("Warehouse=[");
-        if (!_Warehouse.isEmpty()) {
-            _s_.append('\n');
-            int _n_ = 0;
-            for (var _v_ : _Warehouse) {
-                if (++_n_ > 1000) {
-                    _s_.append(_i2_).append("...[").append(_Warehouse.size()).append("]\n");
-                    break;
-                }
-                _s_.append(_i2_).append("Item=");
-                _v_.buildString(_s_, _l_ + 12);
-                _s_.append(",\n");
-            }
-            _s_.append(_i1_);
-        }
-        _s_.append("]\n");
+        _s_.append("},\n");
+        _s_.append(_i1_).append("LastLoginMs=").append(getLastLoginMs()).append(",\n");
+        _s_.append(_i1_).append("OnlineSeconds=").append(getOnlineSeconds()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -513,34 +660,66 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
             }
         }
         {
-            var _x_ = _Bag.getMap();
-            int _n_ = _x_.size();
-            if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.MAP);
-                _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                _x_.forEach((_k_, _v_) -> {
-                    _o_.WriteLong(_k_);
-                    _v_.encode(_o_);
-                });
+            String _x_ = getName();
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.BYTES);
+                _o_.WriteString(_x_);
             }
         }
         {
-            var _x_ = _Equip.getMap();
-            int _n_ = _x_.size();
-            if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.MAP);
-                _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                _x_.forEach((_k_, _v_) -> {
-                    _o_.WriteLong(_k_);
-                    _v_.encode(_o_);
-                });
+            String _x_ = getTitle();
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.BYTES);
+                _o_.WriteString(_x_);
             }
         }
         {
-            var _x_ = _Friends.getMap();
+            String _x_ = getAppearance();
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.BYTES);
+                _o_.WriteString(_x_);
+            }
+        }
+        {
+            long _x_ = getGuildId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 9, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = getCombatPower();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 10, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            int _x_ = getMapId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 11, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
+        {
+            int _x_ = getPosX();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 12, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
+        {
+            int _x_ = getPosY();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 13, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
+        {
+            var _x_ = _Buffs.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.MAP);
+                _i_ = _o_.WriteTag(_i_, 14, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.INTEGER);
                 _x_.forEach((_k_, _v_) -> {
                     _o_.WriteLong(_k_);
@@ -549,39 +728,40 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
             }
         }
         {
-            var _x_ = _Tracks.getList();
+            var _x_ = _Tags.getSet();
             int _n_ = _x_.size();
             if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 9, ByteBuffer.LIST);
-                _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteLong);
+                _i_ = _o_.WriteTag(_i_, 15, ByteBuffer.LIST);
+                _o_.WriteListType(_n_, ByteBuffer.BYTES);
+                _x_.forEach(_v_ -> {
+                    _o_.WriteString(_v_);
+                });
             }
         }
         {
-            var _x_ = _QuestLog.getList();
+            var _x_ = _Stats.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 10, ByteBuffer.LIST);
-                _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteLong);
+                _i_ = _o_.WriteTag(_i_, 16, ByteBuffer.MAP);
+                _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.INTEGER);
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _o_.WriteLong(_v_);
+                });
             }
         }
         {
-            var _x_ = _GiftLog.getList();
-            int _n_ = _x_.size();
-            if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 11, ByteBuffer.LIST);
-                _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteLong);
+            long _x_ = getLastLoginMs();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 17, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
             }
         }
         {
-            var _x_ = _Warehouse.getList();
-            int _n_ = _x_.size();
-            if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 12, ByteBuffer.LIST);
-                _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                Zeze.Collections.Persistents.encodeList(_x_, _o_);
+            long _x_ = getOnlineSeconds();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 18, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -619,42 +799,78 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         } else
             setDamageTotal(0);
         if (_i_ == 6) {
-            var _x_ = _Bag;
-            _x_.clear();
-            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
-                int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
-                for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
-                    var _k_ = _o_.ReadInt(_s_);
-                    var _v_ = _o_.ReadBean(new demo.Game.BItem(), _t_);
-                    _x_.put(_k_, _v_);
-                }
-            } else
-                _o_.SkipUnknownFieldOrThrow(_t_, "Map");
+            setName(_o_.ReadString(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            _Bag.clear();
+            setName("");
         if (_i_ == 7) {
-            var _x_ = _Equip;
+            setTitle(_o_.ReadString(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setTitle("");
+        if (_i_ == 8) {
+            setAppearance(_o_.ReadString(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setAppearance("");
+        if (_i_ == 9) {
+            setGuildId(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setGuildId(0);
+        if (_i_ == 10) {
+            setCombatPower(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setCombatPower(0);
+        if (_i_ == 11) {
+            setMapId(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setMapId(0);
+        if (_i_ == 12) {
+            setPosX(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setPosX(0);
+        if (_i_ == 13) {
+            setPosY(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setPosY(0);
+        if (_i_ == 14) {
+            var _x_ = _Buffs;
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
                 int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
                 for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
                     var _k_ = _o_.ReadInt(_s_);
-                    var _v_ = _o_.ReadBean(new demo.Game.BItem(), _t_);
+                    var _v_ = _o_.ReadLong(_t_);
                     _x_.put(_k_, _v_);
                 }
             } else
                 _o_.SkipUnknownFieldOrThrow(_t_, "Map");
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            _Equip.clear();
-        if (_i_ == 8) {
-            var _x_ = _Friends;
+            _Buffs.clear();
+        if (_i_ == 15) {
+            var _x_ = _Tags;
+            _x_.clear();
+            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
+                for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--)
+                    _x_.add(_o_.ReadString(_t_));
+            } else
+                _o_.SkipUnknownFieldOrThrow(_t_, "Collection");
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _Tags.clear();
+        if (_i_ == 16) {
+            var _x_ = _Stats;
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
                 int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
                 for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
-                    var _k_ = _o_.ReadLong(_s_);
+                    var _k_ = _o_.ReadInt(_s_);
                     var _v_ = _o_.ReadInt(_t_);
                     _x_.put(_k_, _v_);
                 }
@@ -662,51 +878,17 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
                 _o_.SkipUnknownFieldOrThrow(_t_, "Map");
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            _Friends.clear();
-        if (_i_ == 9) {
-            var _x_ = _Tracks;
-            _x_.clear();
-            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
-                for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--)
-                    _x_.add(_o_.ReadLong(_t_));
-            } else
-                _o_.SkipUnknownFieldOrThrow(_t_, "Collection");
+            _Stats.clear();
+        if (_i_ == 17) {
+            setLastLoginMs(_o_.ReadLong(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            _Tracks.clear();
-        if (_i_ == 10) {
-            var _x_ = _QuestLog;
-            _x_.clear();
-            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
-                for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--)
-                    _x_.add(_o_.ReadLong(_t_));
-            } else
-                _o_.SkipUnknownFieldOrThrow(_t_, "Collection");
+            setLastLoginMs(0);
+        if (_i_ == 18) {
+            setOnlineSeconds(_o_.ReadLong(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            _QuestLog.clear();
-        if (_i_ == 11) {
-            var _x_ = _GiftLog;
-            _x_.clear();
-            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
-                for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--)
-                    _x_.add(_o_.ReadLong(_t_));
-            } else
-                _o_.SkipUnknownFieldOrThrow(_t_, "Collection");
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            _GiftLog.clear();
-        if (_i_ == 12) {
-            var _x_ = _Warehouse;
-            _x_.clear();
-            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
-                for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--)
-                    _x_.add(_o_.ReadBean(new demo.Game.BItem(), _t_));
-            } else
-                _o_.SkipUnknownFieldOrThrow(_t_, "Collection");
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            _Warehouse.clear();
+            setOnlineSeconds(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -729,43 +911,47 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
             return false;
         if (getDamageTotal() != _b_.getDamageTotal())
             return false;
-        if (!_Bag.equals(_b_._Bag))
+        if (!getName().equals(_b_.getName()))
             return false;
-        if (!_Equip.equals(_b_._Equip))
+        if (!getTitle().equals(_b_.getTitle()))
             return false;
-        if (!_Friends.equals(_b_._Friends))
+        if (!getAppearance().equals(_b_.getAppearance()))
             return false;
-        if (!_Tracks.equals(_b_._Tracks))
+        if (getGuildId() != _b_.getGuildId())
             return false;
-        if (!_QuestLog.equals(_b_._QuestLog))
+        if (getCombatPower() != _b_.getCombatPower())
             return false;
-        if (!_GiftLog.equals(_b_._GiftLog))
+        if (getMapId() != _b_.getMapId())
             return false;
-        if (!_Warehouse.equals(_b_._Warehouse))
+        if (getPosX() != _b_.getPosX())
+            return false;
+        if (getPosY() != _b_.getPosY())
+            return false;
+        if (!_Buffs.equals(_b_._Buffs))
+            return false;
+        if (!_Tags.equals(_b_._Tags))
+            return false;
+        if (!_Stats.equals(_b_._Stats))
+            return false;
+        if (getLastLoginMs() != _b_.getLastLoginMs())
+            return false;
+        if (getOnlineSeconds() != _b_.getOnlineSeconds())
             return false;
         return true;
     }
 
     @Override
     protected void initChildrenRootInfo(Zeze.Transaction.Record.RootInfo _r_) {
-        _Bag.initRootInfo(_r_, this);
-        _Equip.initRootInfo(_r_, this);
-        _Friends.initRootInfo(_r_, this);
-        _Tracks.initRootInfo(_r_, this);
-        _QuestLog.initRootInfo(_r_, this);
-        _GiftLog.initRootInfo(_r_, this);
-        _Warehouse.initRootInfo(_r_, this);
+        _Buffs.initRootInfo(_r_, this);
+        _Tags.initRootInfo(_r_, this);
+        _Stats.initRootInfo(_r_, this);
     }
 
     @Override
     protected void initChildrenRootInfoWithRedo(Zeze.Transaction.Record.RootInfo _r_) {
-        _Bag.initRootInfoWithRedo(_r_, this);
-        _Equip.initRootInfoWithRedo(_r_, this);
-        _Friends.initRootInfoWithRedo(_r_, this);
-        _Tracks.initRootInfoWithRedo(_r_, this);
-        _QuestLog.initRootInfoWithRedo(_r_, this);
-        _GiftLog.initRootInfoWithRedo(_r_, this);
-        _Warehouse.initRootInfoWithRedo(_r_, this);
+        _Buffs.initRootInfoWithRedo(_r_, this);
+        _Tags.initRootInfoWithRedo(_r_, this);
+        _Stats.initRootInfoWithRedo(_r_, this);
     }
 
     @Override
@@ -780,34 +966,28 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
             return true;
         if (getDamageTotal() < 0)
             return true;
-        for (var _v_ : _Bag.values()) {
-            if (_v_.negativeCheck())
-                return true;
-        }
-        for (var _v_ : _Equip.values()) {
-            if (_v_.negativeCheck())
-                return true;
-        }
-        for (var _v_ : _Friends.values()) {
+        if (getGuildId() < 0)
+            return true;
+        if (getCombatPower() < 0)
+            return true;
+        if (getMapId() < 0)
+            return true;
+        if (getPosX() < 0)
+            return true;
+        if (getPosY() < 0)
+            return true;
+        for (var _v_ : _Buffs.values()) {
             if (_v_ < 0)
                 return true;
         }
-        for (var _v_ : _Tracks) {
+        for (var _v_ : _Stats.values()) {
             if (_v_ < 0)
                 return true;
         }
-        for (var _v_ : _QuestLog) {
-            if (_v_ < 0)
-                return true;
-        }
-        for (var _v_ : _GiftLog) {
-            if (_v_ < 0)
-                return true;
-        }
-        for (var _v_ : _Warehouse) {
-            if (_v_.negativeCheck())
-                return true;
-        }
+        if (getLastLoginMs() < 0)
+            return true;
+        if (getOnlineSeconds() < 0)
+            return true;
         return false;
     }
 
@@ -819,13 +999,19 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         case 3: _Money = _o_.ReadLong(_t_); return true;
         case 4: _Hp = _o_.ReadInt(_t_); return true;
         case 5: _DamageTotal = _o_.ReadLong(_t_); return true;
-        case 6: _Bag.applyDelta(_t_, _o_); return true;
-        case 7: _Equip.applyDelta(_t_, _o_); return true;
-        case 8: _Friends.applyDelta(_t_, _o_); return true;
-        case 9: _Tracks.applyDelta(_t_, _o_); return true;
-        case 10: _QuestLog.applyDelta(_t_, _o_); return true;
-        case 11: _GiftLog.applyDelta(_t_, _o_); return true;
-        case 12: _Warehouse.applyDelta(_t_, _o_); return true;
+        case 6: _Name = _o_.ReadString(_t_); return true;
+        case 7: _Title = _o_.ReadString(_t_); return true;
+        case 8: _Appearance = _o_.ReadString(_t_); return true;
+        case 9: _GuildId = _o_.ReadLong(_t_); return true;
+        case 10: _CombatPower = _o_.ReadLong(_t_); return true;
+        case 11: _MapId = _o_.ReadInt(_t_); return true;
+        case 12: _PosX = _o_.ReadInt(_t_); return true;
+        case 13: _PosY = _o_.ReadInt(_t_); return true;
+        case 14: _Buffs.applyDelta(_t_, _o_); return true;
+        case 15: _Tags.applyDelta(_t_, _o_); return true;
+        case 16: _Stats.applyDelta(_t_, _o_); return true;
+        case 17: _LastLoginMs = _o_.ReadLong(_t_); return true;
+        case 18: _OnlineSeconds = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -838,13 +1024,25 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         setMoney(_r_.getLong(_pn_ + "Money"));
         setHp(_r_.getInt(_pn_ + "Hp"));
         setDamageTotal(_r_.getLong(_pn_ + "DamageTotal"));
-        Zeze.Serialize.Helper.decodeJsonMap(this, "Bag", _Bag, _r_.getString(_pn_ + "Bag"));
-        Zeze.Serialize.Helper.decodeJsonMap(this, "Equip", _Equip, _r_.getString(_pn_ + "Equip"));
-        Zeze.Serialize.Helper.decodeJsonMap(this, "Friends", _Friends, _r_.getString(_pn_ + "Friends"));
-        Zeze.Serialize.Helper.decodeJsonList(_Tracks, Long.class, _r_.getString(_pn_ + "Tracks"));
-        Zeze.Serialize.Helper.decodeJsonList(_QuestLog, Long.class, _r_.getString(_pn_ + "QuestLog"));
-        Zeze.Serialize.Helper.decodeJsonList(_GiftLog, Long.class, _r_.getString(_pn_ + "GiftLog"));
-        Zeze.Serialize.Helper.decodeJsonList(_Warehouse, demo.Game.BItem.class, _r_.getString(_pn_ + "Warehouse"));
+        setName(_r_.getString(_pn_ + "Name"));
+        if (getName() == null)
+            setName("");
+        setTitle(_r_.getString(_pn_ + "Title"));
+        if (getTitle() == null)
+            setTitle("");
+        setAppearance(_r_.getString(_pn_ + "Appearance"));
+        if (getAppearance() == null)
+            setAppearance("");
+        setGuildId(_r_.getLong(_pn_ + "GuildId"));
+        setCombatPower(_r_.getLong(_pn_ + "CombatPower"));
+        setMapId(_r_.getInt(_pn_ + "MapId"));
+        setPosX(_r_.getInt(_pn_ + "PosX"));
+        setPosY(_r_.getInt(_pn_ + "PosY"));
+        Zeze.Serialize.Helper.decodeJsonMap(this, "Buffs", _Buffs, _r_.getString(_pn_ + "Buffs"));
+        Zeze.Serialize.Helper.decodeJsonSet(_Tags, String.class, _r_.getString(_pn_ + "Tags"));
+        Zeze.Serialize.Helper.decodeJsonMap(this, "Stats", _Stats, _r_.getString(_pn_ + "Stats"));
+        setLastLoginMs(_r_.getLong(_pn_ + "LastLoginMs"));
+        setOnlineSeconds(_r_.getLong(_pn_ + "OnlineSeconds"));
     }
 
     @Override
@@ -855,13 +1053,19 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _s_.appendLong(_pn_ + "Money", getMoney());
         _s_.appendInt(_pn_ + "Hp", getHp());
         _s_.appendLong(_pn_ + "DamageTotal", getDamageTotal());
-        _s_.appendString(_pn_ + "Bag", Zeze.Serialize.Helper.encodeJson(_Bag));
-        _s_.appendString(_pn_ + "Equip", Zeze.Serialize.Helper.encodeJson(_Equip));
-        _s_.appendString(_pn_ + "Friends", Zeze.Serialize.Helper.encodeJson(_Friends));
-        _s_.appendString(_pn_ + "Tracks", Zeze.Serialize.Helper.encodeJson(_Tracks));
-        _s_.appendString(_pn_ + "QuestLog", Zeze.Serialize.Helper.encodeJson(_QuestLog));
-        _s_.appendString(_pn_ + "GiftLog", Zeze.Serialize.Helper.encodeJson(_GiftLog));
-        _s_.appendString(_pn_ + "Warehouse", Zeze.Serialize.Helper.encodeJson(_Warehouse));
+        _s_.appendString(_pn_ + "Name", getName());
+        _s_.appendString(_pn_ + "Title", getTitle());
+        _s_.appendString(_pn_ + "Appearance", getAppearance());
+        _s_.appendLong(_pn_ + "GuildId", getGuildId());
+        _s_.appendLong(_pn_ + "CombatPower", getCombatPower());
+        _s_.appendInt(_pn_ + "MapId", getMapId());
+        _s_.appendInt(_pn_ + "PosX", getPosX());
+        _s_.appendInt(_pn_ + "PosY", getPosY());
+        _s_.appendString(_pn_ + "Buffs", Zeze.Serialize.Helper.encodeJson(_Buffs));
+        _s_.appendString(_pn_ + "Tags", Zeze.Serialize.Helper.encodeJson(_Tags));
+        _s_.appendString(_pn_ + "Stats", Zeze.Serialize.Helper.encodeJson(_Stats));
+        _s_.appendLong(_pn_ + "LastLoginMs", getLastLoginMs());
+        _s_.appendLong(_pn_ + "OnlineSeconds", getOnlineSeconds());
     }
 
     @Override
@@ -872,13 +1076,19 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _v_.add(new Zeze.Transaction.VariableMeta(3, "Money", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(4, "Hp", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(5, "DamageTotal", "long", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(6, "Bag", "map", "int", "demo.Game.BItem"));
-        _v_.add(new Zeze.Transaction.VariableMeta(7, "Equip", "map", "int", "demo.Game.BItem"));
-        _v_.add(new Zeze.Transaction.VariableMeta(8, "Friends", "map", "long", "int"));
-        _v_.add(new Zeze.Transaction.VariableMeta(9, "Tracks", "list", "", "long"));
-        _v_.add(new Zeze.Transaction.VariableMeta(10, "QuestLog", "list", "", "long"));
-        _v_.add(new Zeze.Transaction.VariableMeta(11, "GiftLog", "list", "", "long"));
-        _v_.add(new Zeze.Transaction.VariableMeta(12, "Warehouse", "list", "", "demo.Game.BItem"));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "Name", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "Title", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(8, "Appearance", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(9, "GuildId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(10, "CombatPower", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(11, "MapId", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(12, "PosX", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(13, "PosY", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(14, "Buffs", "map", "int", "long"));
+        _v_.add(new Zeze.Transaction.VariableMeta(15, "Tags", "set", "", "string"));
+        _v_.add(new Zeze.Transaction.VariableMeta(16, "Stats", "map", "int", "int"));
+        _v_.add(new Zeze.Transaction.VariableMeta(17, "LastLoginMs", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(18, "OnlineSeconds", "long", "", ""));
         return _v_;
     }
 }
