@@ -115,7 +115,8 @@ for (const suffix of cases) {
             assert.equal(request.url.searchParams.get('t'), table);
             assert.equal(request.url.searchParams.get('k'), key);
             assert.equal(request.url.searchParams.get('token'), token);
-            assert.equal(request.url.searchParams.size, endpoint === 'WalkTable' ? 4 : 3,
+            assert.equal(request.url.searchParams.get('binaryKey'), 'hex');
+            assert.equal(request.url.searchParams.size, endpoint === 'WalkTable' ? 5 : 4,
                 'data must not inject query parameters');
             if (endpoint === 'WalkTable') assert.equal(request.url.searchParams.get('n'), '20');
             if (endpoint === 'PutRecord') {

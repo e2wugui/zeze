@@ -84,6 +84,7 @@
 
     function apiUrl(path, parameters = {}) {
         const query = new URLSearchParams(parameters);
+        if (query.has('k')) query.set('binaryKey', 'hex');
         if (accessToken) query.set('token', accessToken);
         const encoded = query.toString();
         return encoded ? `${path}?${encoded}` : path;

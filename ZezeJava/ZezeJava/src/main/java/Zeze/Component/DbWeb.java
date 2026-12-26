@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -39,6 +40,8 @@ import org.apache.logging.log4j.Logger;
 
 /**
  * 数据库管理 Web 端点：全库读/写/删/清表（token 鉴权）。
+ * Binary 键的列表、分页、读写和删除可统一传 binaryKey=hex，键格式为 hex: 后接完整十六进制。
+ * 未传此参数时继续按 UTF-8 解析输入，列表沿用原有显示格式。
  */
 public class DbWeb extends AbstractDbWeb {
 	private static final Logger logger = LogManager.getLogger(DbWeb.class);
@@ -160,7 +163,7 @@ public class DbWeb extends AbstractDbWeb {
 		}
 	}
 
-	private static Object parseKey(TableX<?, ?> table, String key) {
+	private static Object parseKey(TableX<?, ?> table, String key, @Nullable String binaryKey) {
 		var keyType = table.getKeyClass();
 		if (keyType == Long.class)
 			return Long.parseLong(key);
@@ -168,8 +171,13 @@ public class DbWeb extends AbstractDbWeb {
 			return Integer.parseInt(key);
 		if (keyType == String.class)
 			return key;
-		if (keyType == Binary.class)
-			return new Binary(key);
+		if (keyType == Binary.class) {
+			if (binaryKey == null)
+				return new Binary(key);
+			if (!binaryKey.equals("hex") || !key.startsWith("hex:"))
+				throw new IllegalArgumentException("expected binaryKey=hex and hex: key");
+			return new Binary(HexFormat.of().parseHex(key, 4, key.length()));
+		}
 		if (Encodable.class.isAssignableFrom(keyType)) { // BeanKey
 			var parsed = Json.parse(key, keyType);
 			if (parsed == null)
@@ -209,9 +217,12 @@ public class DbWeb extends AbstractDbWeb {
 			}
 			List<String> keys = new ArrayList<>();
 			// 多取一条试探，以第 count+1 条是否存在准确判断 hasMore
-			walkKey(table, key != null && !key.isEmpty() ? parseKey(table, key) : null, count + 1, k -> {
-				var ks = k instanceof Encodable ? toJsonForCompact(k) : k.toString();
-				keys.add(ks);
+			var binaryKey = qm.get("binaryKey");
+			walkKey(table, key != null && !key.isEmpty() ? parseKey(table, key, binaryKey) : null, count + 1, k -> {
+				if (k instanceof Binary b && "hex".equals(binaryKey))
+					keys.add("hex:" + HexFormat.of().formatHex(b.copyIf()));
+				else
+					keys.add(k instanceof Encodable ? toJsonForCompact(k) : k.toString());
 				return keys.size() <= count;
 			});
 
@@ -249,7 +260,7 @@ public class DbWeb extends AbstractDbWeb {
 				x.sendPlainText(HttpResponseStatus.OK, "not found table: \"" + tableName + '"');
 				return;
 			}
-			var k = parseKey(table, key);
+			var k = parseKey(table, key, qm.get("binaryKey"));
 			var v = selectDirty(table, k);
 			x.sendJson(HttpResponseStatus.OK, toJsonForView(v));
 		} catch (Exception e) {
@@ -278,7 +289,7 @@ public class DbWeb extends AbstractDbWeb {
 				x.sendPlainText(HttpResponseStatus.OK, "not found table: \"" + tableName + '"');
 				return;
 			}
-			var k = parseKey(table, key);
+			var k = parseKey(table, key, qm.get("binaryKey"));
 			var valueClass = table.getValueClass();
 			var v = Json.parse(value, valueClass);
 			if (v == null) {
@@ -312,7 +323,7 @@ public class DbWeb extends AbstractDbWeb {
 				x.sendPlainText(HttpResponseStatus.BAD_REQUEST, "not found table: \"" + tableName + '"');
 				return;
 			}
-			var k = parseKey(table, key);
+			var k = parseKey(table, key, qm.get("binaryKey"));
 			remove(table, k);
 			x.sendPlainText(HttpResponseStatus.OK, "DeleteRecord done!");
 		} catch (Exception e) {

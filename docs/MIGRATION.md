@@ -253,6 +253,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 
 - **RunClass / ReloadClass 端点强制 token 鉴权**（2.0.2，`1d2af7266`）：请求须携带 `X-Zeze-Token` 头或 `token` 查询参数，失配 403。无参构造自动生成随机 token 并打日志——使用这两个端点的运维工具必须改造取 token。
 - **DbWeb 六个数据端点强制 token**（2.0.3，`96121919c`）：ListTable/WalkTable/GetValue/PutRecord/DeleteRecord/ClearTable 失配 403 并断连；同样无参构造自动生成随机 token。已有自动化脚本需携带。
+- **DbWeb 二进制键**。升级后刷新内置页面。脚本若需回传列表中的 Binary 键，请在 WalkTable、GetValue、PutRecord 和 DeleteRecord 请求中统一指定 `binaryKey=hex`，分页游标和记录键均使用列表返回的完整字符串。例如字节 `0x41` 对应 `k=hex%3A41`，空键对应 `k=hex%3A`。未指定时仍按 UTF-8 解析输入，旧列表的显示文本不能用作二进制键。
 - LoginQueue 令牌加密密钥/IV 改 SecureRandom（2.0.1）：升级后旧签发的排队令牌失效（一次性，重新排队即可）。
 
 ## 6. 行为与语义变化

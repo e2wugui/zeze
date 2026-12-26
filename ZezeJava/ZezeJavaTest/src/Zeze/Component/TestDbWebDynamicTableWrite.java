@@ -3,13 +3,19 @@ package Zeze.Component;
 import static java.util.Objects.requireNonNull;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.Set;
 import Zeze.Application;
+import Zeze.Net.Binary;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpServer;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableDynamic;
 import Zeze.Transaction.TableX;
+import Zeze.Util.Json;
 import Zeze.Util.Task;
+import demo.Module1.tAutoKeyRandom;
 import demo.Module1.BValue;
 import demo.Module1.tCollectionWorkload;
 import harness.Fast;
@@ -33,6 +39,7 @@ public class TestDbWebDynamicTableWrite {
 		final Application app;
 		final DbWeb web = new DbWeb(TOKEN);
 		final tCollectionWorkload generated = new tCollectionWorkload();
+		final tAutoKeyRandom binary = new tAutoKeyRandom();
 		final HttpServer server;
 
 		Env() throws Exception {
@@ -40,6 +47,7 @@ public class TestDbWebDynamicTableWrite {
 			var conf = TakeoverTestEnv.newConf("off", 600_000, 600_000);
 			app = new Application("DbWebDynamicTableWrite." + conf.getServerId(), conf);
 			app.addTable("", generated);
+			app.addTable("", binary);
 			app.start();
 			web.Initialize(new TakeoverTestEnv.TestAppBase(app));
 			server = new HttpServer(app);
@@ -54,12 +62,83 @@ public class TestDbWebDynamicTableWrite {
 
 	private static final class Exchange extends HttpExchange {
 		Exchange(HttpServer server, EmbeddedChannel channel, String tableName) {
+			this(server, channel, "PutRecord?t=" + tableName + "&k=17", "{int_1:42,string3:\"from-web\"}");
+		}
+
+		Exchange(HttpServer server, EmbeddedChannel channel, String query, String body) {
 			super(server, channel.pipeline().firstContext());
-			var req = new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.POST,
-					"/Zeze/Builtin/DbWeb/PutRecord?t=" + tableName + "&k=17");
+			var req = new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.POST, "/Zeze/Builtin/DbWeb/" + query);
 			req.headers().set("X-Zeze-Token", TOKEN);
 			request = req;
-			addContent(Unpooled.copiedBuffer("{int_1:42,string3:\"from-web\"}", StandardCharsets.UTF_8));
+			addContent(Unpooled.copiedBuffer(body, StandardCharsets.UTF_8));
+		}
+	}
+
+	private static String request(Env env, String action, String query) {
+		var channel = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+		var exchange = new Exchange(env.server, channel, action + "?t=" + env.binary.getName() + "&" + query, "{V1:42}");
+		try {
+			switch (action) {
+			case "WalkTable" -> env.web.OnServletWalkTable(exchange);
+			case "GetValue" -> env.web.OnServletGetValue(exchange);
+			case "PutRecord", "DeleteRecord" -> Assertions.assertEquals(0, env.app.newProcedure(() -> {
+				if (action.equals("PutRecord"))
+					env.web.OnServletPutRecord(exchange);
+				else
+					env.web.OnServletDeleteRecord(exchange);
+				return 0;
+			}, action).call());
+			default -> throw new AssertionError(action);
+			}
+			channel.runPendingTasks();
+			FullHttpResponse response = requireNonNull(channel.readOutbound());
+			try {
+				var body = response.content().toString(StandardCharsets.UTF_8);
+				Assertions.assertEquals(HttpResponseStatus.OK, response.status(), body);
+				return body;
+			} finally {
+				response.release();
+			}
+		} finally {
+			exchange.closeConnectionNow();
+			channel.finishAndReleaseAll();
+		}
+	}
+
+	@Test
+	void binaryKeysRoundTripAcrossPagesAndWrites() throws Exception {
+		try (var env = new Env()) {
+			var a = new byte[128];
+			var b = a.clone();
+			b[64] = -1;
+			Assertions.assertEquals(0, env.app.newProcedure(() -> {
+				for (var key : Set.of(Binary.Empty, new Binary("A"), new Binary("41"), new Binary("hex:41"),
+						new Binary(a), new Binary(b)))
+					env.binary.put(key, new demo.Bean1(7));
+				return 0;
+			}, "seed").call());
+			env.app.checkpointRun();
+			var seen = new HashSet<String>();
+			var cursor = "";
+			while (true) {
+				var body = request(env, "WalkTable", "binaryKey=hex&n=1&k=" + cursor);
+				var page = requireNonNull(Json.parse(body, DbWeb.WalkTableResult.class));
+				cursor = requireNonNull(page.keys).getFirst();
+				Assertions.assertTrue(seen.add(cursor));
+				if (!page.hasMore)
+					break;
+			}
+			Assertions.assertEquals(Set.of("hex:", "hex:41", "hex:3431", "hex:6865783a3431", "hex:" + HexFormat.of().formatHex(a),
+					"hex:" + HexFormat.of().formatHex(b)), seen);
+			var key = "binaryKey=hex&k=hex%3A41";
+			request(env, "PutRecord", key);
+			Assertions.assertEquals(42, requireNonNull(Json.parse(request(env, "GetValue", key), demo.Bean1.class)).getV1());
+			Assertions.assertEquals(42, requireNonNull(env.binary.selectDirty(new Binary("A"))).getV1());
+			request(env, "DeleteRecord", key);
+			Assertions.assertEquals("null", request(env, "GetValue", key));
+			Assertions.assertNull(env.binary.selectDirty(new Binary("A")));
+			for (var legacy : Set.of("k=41", "k=hex%3A41"))
+				Assertions.assertEquals(7, requireNonNull(Json.parse(request(env, "GetValue", legacy), demo.Bean1.class)).getV1());
 		}
 	}
 
