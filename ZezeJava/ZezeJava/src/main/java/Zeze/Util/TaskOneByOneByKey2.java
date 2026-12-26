@@ -136,13 +136,17 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 			return false;
 		}
 
-		// 桶派发失败时取消屏障并解冻已到达的桶，不重抛以免掩盖原始异常
-		void cancel() {
-			synchronized (this) {
-				if (state != State.Waiting)
-					return;
+		// 必须先取消再释放派发认领，否则新提交可能在外层捕获异常之前执行失败的屏障。
+		synchronized boolean markCanceled() {
+			if (state == State.Waiting)
 				state = State.Canceled;
-			}
+			return state == State.Canceled;
+		}
+
+		// 在提交方解冻已到达的桶，不重抛以免掩盖原始异常
+		void cancel() {
+			if (!markCanceled())
+				return;
 			try {
 				reachedRunNext();
 			} catch (Throwable ex) { // logger.error
@@ -596,28 +600,12 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 	}
 
 	final class TaskOneByOne implements Runnable {
-		final class TaskBarrierProcedure extends Task {
-			private final BarrierProcedure barrier;
+		final class TaskBarrier extends Task {
+			private final Barrier barrier;
 			private final int sum;
 
-			TaskBarrierProcedure(BarrierProcedure barrier, int sum, @Nullable DispatchMode mode) {
+			TaskBarrier(Barrier barrier, int sum, @Nullable DispatchMode mode) {
 				super(barrier.getName(), mode);
-				this.barrier = barrier;
-				this.sum = sum;
-			}
-
-			@Override
-			boolean process() {
-				return barrier.reach(TaskOneByOne.this, sum);
-			}
-		}
-
-		final class TaskBarrierAction extends Task {
-			private final BarrierAction barrier;
-			private final int sum;
-
-			TaskBarrierAction(BarrierAction barrier, int sum, @Nullable DispatchMode mode) {
-				super(barrier.actionName, mode);
 				this.barrier = barrier;
 				this.sum = sum;
 			}
@@ -640,12 +628,8 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 			submit(new TaskBodyTask(body, name, mode), notEnqueued);
 		}
 
-		void executeBarrier(BarrierProcedure barrier, int sum, @Nullable DispatchMode mode) {
-			submit(new TaskBarrierProcedure(barrier, sum, mode));
-		}
-
-		void executeBarrier(BarrierAction barrier, int sum, @Nullable DispatchMode mode) {
-			submit(new TaskBarrierAction(barrier, sum, mode));
+		void executeBarrier(Barrier barrier, int sum, @Nullable DispatchMode mode) {
+			submit(new TaskBarrier(barrier, sum, mode));
 		}
 
 		private void submit(Task task) {
@@ -670,7 +654,7 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 
 			queue.offer(task);
 			if ((boolean)vhSubmitted.compareAndSet(this, false, true))
-				runNext(false);
+				runNext(false, task instanceof TaskBarrier b ? b.barrier : null);
 		}
 
 		private @Nullable Task pollTask() {
@@ -700,57 +684,85 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 		}
 
 		void runNext() {
-			runNext(true);
+			runNext(true, null);
 		}
 
-		private void runNext(boolean continuation) {
+		private void runNext(boolean continuation, @Nullable Barrier submittedBarrier) {
 			var task = peekTask();
 			if (task != null)
-				executeOrRollback(task, continuation);
+				executeOrRollback(task, continuation, submittedBarrier);
 		}
 
 		/** 派发失败时回滚 submitted 认领并重抛，保留队列任务待后续提交重新驱动。 */
-		private void executeOrRollback(Task task, boolean continuation) {
+		private void executeOrRollback(Task task, boolean continuation, @Nullable Barrier submittedBarrier) {
+			// 旧任务内联执行后切换派发模式，续轮拒绝仍会向本次初派的提交方抛出。
+			if (continuation && TaskOneByOneDispatch.currentDispatch(this) instanceof Dispatch initial)
+				submittedBarrier = initial.submittedBarrier;
 			Dispatch dispatch = null;
 			try {
 				var target = getExecutor(task.mode);
-				dispatch = new Dispatch(target, task.name);
+				dispatch = new Dispatch(target, task.name, submittedBarrier);
 				pendingDispatches.put(dispatch, target);
 				dispatch.submit(continuation);
 			} catch (Throwable e) {
-				rollbackFailedDispatch(dispatch, task.name, e);
+				rollbackFailedDispatch(dispatch, task.name, e, submittedBarrier);
 				throw e;
 			}
 		}
 
-		private void rollbackFailedDispatch(@Nullable Dispatch dispatch, String name, Throwable failure) {
-			boolean rolledBack;
-			if (dispatch == null) {
+		private void rollbackFailedDispatch(@Nullable Dispatch dispatch, String name, Throwable failure,
+											@Nullable Barrier submittedBarrier) {
+			if (dispatch == null || dispatch.revoke()) {
+				if (submittedBarrier != null)
+					submittedBarrier.markCanceled();
 				submitted = false;
-				rolledBack = true;
-			} else
-				rolledBack = dispatch.cancelBeforeRun();
-			if (rolledBack)
 				logger.warn("TaskOneByOneByKey2: dispatch rejected, rollback claim, {} pending task(s), head: [{}]",
 						queue.size(), name, failure);
+			}
 		}
 
 		// 单次派发票据，保证同一票据至多运行或回滚一次
 		private final class Dispatch extends TaskOneByOneDispatch {
 			private final String name;
+			// 队首可能是上次被拒后保留的旧任务，此处只绑定触发本次初派的屏障。
+			private final @Nullable Barrier submittedBarrier;
+			private boolean submitting;
+			private boolean releaseDeferred;
 
-			Dispatch(Executor target, String name) {
+			Dispatch(Executor target, String name, @Nullable Barrier submittedBarrier) {
 				super(TaskOneByOne.this, target);
 				this.name = name;
+				this.submittedBarrier = submittedBarrier;
 			}
 
 			@Override
 			void execute() {
+				if (submittedBarrier != null) {
+					synchronized (this) {
+						if (get() != 0)
+							return;
+						submitting = true;
+					}
+				}
+				boolean accepted = false;
 				try {
 					target.execute(this);
+					accepted = true;
 				} catch (Throwable e) {
-					rollbackFailedDispatch(this, name, e);
+					rollbackFailedDispatch(this, name, e, submittedBarrier);
 					throw e;
+				} finally {
+					if (submittedBarrier != null)
+						finishSubmission(submittedBarrier, accepted);
+				}
+			}
+
+			private synchronized void finishSubmission(Barrier barrier, boolean accepted) {
+				submitting = false;
+				if (releaseDeferred) {
+					if (!accepted)
+						barrier.markCanceled();
+					submitted = false;
 				}
 			}
 
@@ -762,11 +774,20 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 				TaskOneByOne.this.run();
 			}
 
-			boolean cancelBeforeRun() {
+			synchronized void cancelBeforeRun() {
+				if (!revoke())
+					return;
+				// 强停与 execute 并发时先作废票据，等提交结果明确后才能保留或取消屏障。
+				if (submitting)
+					releaseDeferred = true;
+				else
+					submitted = false;
+			}
+
+			private boolean revoke() {
 				if (!compareAndSet(0, 2))
 					return false;
 				pendingDispatches.remove(this);
-				submitted = false;
 				return true;
 			}
 		}
@@ -783,7 +804,7 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 				if (next == null)
 					return;
 				if (next.mode != mode) {
-					executeOrRollback(next, true);
+					executeOrRollback(next, true, null);
 					return;
 				}
 				// 必须先 poll 获取所有权再处理，避免与屏障续轮并发驱动碰撞导致重复或丢失任务
