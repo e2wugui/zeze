@@ -1,9 +1,12 @@
 package Zeze.Raft;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,10 +18,13 @@ import Zeze.Util.TaskCompletionSource;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
+import static org.mockito.Mockito.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static java.util.Objects.requireNonNull;
 
 @Fast
+@Isolated // 拒绝测试短暂替换 Task 的默认执行器。
 public class TestSnapshotShutdownDrain {
 	private static Raft createRaft(Path home, StateMachine sm) throws Exception {
 		Task.tryInitThreadPool();
@@ -31,6 +37,59 @@ public class TestSnapshotShutdownDrain {
 				</raft>
 				""".formatted(home));
 		return new Raft(sm, null, conf, new Config());
+	}
+
+	@Test
+	void rejectedTrimReleasesWaitersAndAllowsRetry(@TempDir Path home) throws Exception {
+		var raft = createRaft(home, new StateMachine() {
+			@Override public SnapshotResult snapshot(String path) { return new SnapshotResult(); }
+			@Override public void loadSnapshot(String path) { }
+		});
+		var seq = raft.getLogSequence();
+		var rejected = new AtomicReference<TaskCompletionSource<Boolean>>();
+		try {
+			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (seq.removeLogBeforeFuture != null) {
+				assertTrue(System.nanoTime() < deadline, "启动裁剪未退出");
+				Thread.onSpinWait();
+			}
+			var field = Task.class.getDeclaredField("threadPoolDefault");
+			field.setAccessible(true);
+			var original = Task.getThreadPool();
+			var submitter = Thread.currentThread();
+			var pool = mock(ExecutorService.class);
+			doAnswer(call -> {
+				var trim = seq.removeLogBeforeFuture;
+				if (Thread.currentThread() == submitter && trim != null && rejected.compareAndSet(null, trim))
+					throw new RejectedExecutionException("trim");
+				original.execute(call.getArgument(0));
+				return null;
+			}).when(pool).execute(any());
+			var candidate = Files.writeString(home.resolve("candidate"), "snapshot");
+			field.set(null, pool);
+			try {
+				assertThrows(RejectedExecutionException.class, () -> seq.commitSnapshotNow(candidate, 0));
+			} finally {
+				field.set(null, original);
+			}
+			assertEquals("snapshot", Files.readString(seq.genSnapshotPath(0)));
+			assertFalse(requireNonNull(rejected.get()).get(2, TimeUnit.SECONDS));
+			assertNull(seq.removeLogBeforeFuture);
+			TaskCompletionSource<Boolean> retry;
+			raft.lock();
+			try {
+				seq.commitSnapshotNow(Files.writeString(candidate, "snapshot"), 0);
+				retry = requireNonNull(seq.removeLogBeforeFuture);
+			} finally {
+				raft.unlock();
+			}
+			assertTrue(retry.get(5, TimeUnit.SECONDS));
+		} finally {
+			// 即使回归失败，未入队的任务也不能挂死清理。
+			if (rejected.get() != null)
+				rejected.get().setResult(false);
+			raft.shutdown();
+		}
 	}
 
 	@Test

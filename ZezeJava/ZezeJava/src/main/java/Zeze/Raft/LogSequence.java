@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipFile;
 import Zeze.Net.Binary;
 import Zeze.Net.Protocol;
@@ -337,41 +338,54 @@ public class LogSequence {
 			raft.unlock();
 		}
 
-		// 直接对 RocksDb 多线程访问，这里就不做多线程保护了。
-		TaskSpec.ofAction(() -> {
-			boolean reachedBoundary = false;
-			try {
-				try (var it = newLogsIterator()) {
-					if (it == null)
-						return;
-					it.seekToFirst();
-					while (logsAvailable && !raft.isShutdown && RocksDatabase.isValidOrThrow(it)) {
-						// 这里只需要log的Index，直接从key里面获取了。
-						if (ByteBuffer.Wrap(it.key()).ReadLong() >= index) {
-							reachedBoundary = true;
-							break;
-						}
+		var claimed = new AtomicBoolean();
+		try {
+			TaskSpec.ofAction(() -> {
+				if (claimed.compareAndSet(false, true))
+					removeLogsBefore(index, future);
+			}).name("RemoveLogBefore" + index).runNow();
+		} catch (Throwable e) {
+			// 执行器也可能在启动任务后抛错，只有未被认领的裁剪才能在此结算。
+			if (claimed.compareAndSet(false, true))
+				finishRemoveLogs(future, false);
+			throw e;
+		}
+	}
 
-						var key = it.key();
-						requireLogs().delete(writeOptions, key);
+	private void removeLogsBefore(long index, TaskCompletionSource<Boolean> future) throws RocksDBException {
+		boolean reachedBoundary = false;
+		try (var it = newLogsIterator()) {
+			if (it == null)
+				return;
+			it.seekToFirst();
+			while (logsAvailable && !raft.isShutdown && RocksDatabase.isValidOrThrow(it)) {
+				// 这里只需要log的Index，直接从key里面获取了。
+				if (ByteBuffer.Wrap(it.key()).ReadLong() >= index) {
+					reachedBoundary = true;
+					break;
+				}
 
-						// 删除快照前的日志时不删唯一请求存根（快照建立时刻稍前的请求仍需唯一保证），存根自行过期清理。
-						// 注意：完全崩溃换新机后仍有小概率无法判断唯一，较好的做法是从工作节点复制unique/作为初始数据。
-						it.next();
-					}
-				}
-			} finally {
-				// 先关闭原生迭代器并发布结果，再在 Raft 锁内按同一性置空 removeLogBeforeFuture。
-				future.setResult(reachedBoundary);
-				raft.lock();
-				try {
-					if (removeLogBeforeFuture == future)
-						removeLogBeforeFuture = null;
-				} finally {
-					raft.unlock();
-				}
+				var key = it.key();
+				requireLogs().delete(writeOptions, key);
+
+				// 删除快照前的日志时不删唯一请求存根（快照建立时刻稍前的请求仍需唯一保证），存根自行过期清理。
+				// 注意：完全崩溃换新机后仍有小概率无法判断唯一，较好的做法是从工作节点复制unique/作为初始数据。
+				it.next();
 			}
-		}).name("RemoveLogBefore" + index).run();
+		} finally {
+			finishRemoveLogs(future, reachedBoundary);
+		}
+	}
+
+	private void finishRemoveLogs(TaskCompletionSource<Boolean> future, boolean reachedBoundary) {
+		future.setResult(reachedBoundary);
+		raft.lock();
+		try {
+			if (removeLogBeforeFuture == future)
+				removeLogBeforeFuture = null;
+		} finally {
+			raft.unlock();
+		}
 	}
 
 	public long getLeaderActiveTime() {
