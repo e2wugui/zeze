@@ -112,7 +112,7 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	protected int writeIdleTimeout = 60; // 服务端无发送的超时时间(秒)
 	protected @Nullable SslContext sslCtx;
 	protected @Nullable Future<?> scheduler;
-	protected @Nullable ChannelFuture channelFuture;
+	protected volatile @Nullable ChannelFuture channelFuture;
 	protected final ReentrantLock thisLock = new ReentrantLock();
 	protected @Nullable HttpSession httpSession;
 	protected final boolean noProcedure;
@@ -254,13 +254,17 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 
 	public ChannelFuture start(Netty netty, @Nullable String host, int port) throws Exception {
 		lock();
-
+		boolean starting = false;
 		try {
-			if (httpSession != null)
-				httpSession.start();
-
+			// Future 的等待者可能先于失败监听器醒来。
+			var previous = channelFuture;
+			if (previous != null && previous.isDone() && !previous.isSuccess())
+				rollbackStart();
 			if (scheduler != null)
 				throw new IllegalStateException("already started");
+			starting = true;
+			if (httpSession != null)
+				httpSession.start();
 			if (task11ExecutorDown) {
 				task11Executor = new TaskOneByOneByKey();
 				task11ExecutorDown = false;
@@ -293,14 +297,45 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 				future = b.bind(port);
 				host = "any";
 			}
-			// 绑定成功后再启动空闲检测，避免 bind 失败残留定时任务
+			channelFuture = future;
 			scheduler = eventLoopGroup.scheduleWithFixedDelay(() -> channels.keySet().forEach(this::checkTimeout),
 				checkIdleInterval, checkIdleInterval, TimeUnit.SECONDS);
-			channelFuture = future;
+			future.addListener(result -> {
+				if (!result.isSuccess()) {
+					lock();
+					try {
+						if (channelFuture == future)
+							rollbackStart();
+					} finally {
+						unlock();
+					}
+				}
+			});
 			Netty.logger.info("startServer {} on {}:{}", getClass().getName(), host, port);
 			return future;
+		} catch (Throwable e) {
+			if (starting)
+				rollbackStart();
+			throw e;
 		} finally {
 			unlock();
+		}
+	}
+
+	private void rollbackStart() {
+		shutdown = true;
+		var failed = channelFuture;
+		channelFuture = null;
+		if (scheduler != null) {
+			scheduler.cancel(false);
+			scheduler = null;
+		}
+		try {
+			if (failed != null)
+				failed.channel().close();
+		} finally {
+			if (httpSession != null)
+				httpSession.stop();
 		}
 	}
 

@@ -1,5 +1,10 @@
 package Zeze.Netty;
 
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import io.netty.channel.ChannelFuture;
 import Zeze.Netty.HttpServer;
 import Zeze.Netty.Netty;
 import harness.Fast;
@@ -16,6 +21,46 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestHttpServerStartRollback {
+	@Test
+	public void failedBindCanBeRetriedBeforeItsListenerRuns() throws Exception {
+		Zeze.Util.Task.tryInitThreadPool();
+		try (var netty = new FixtureNetty(); var http = new HttpServer();
+				var occupied = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+			var first = http.start(netty, "127.0.0.1", occupied.getLocalPort());
+			var cleaned = new CountDownLatch(1);
+			first.addListener(ignored -> cleaned.countDown());
+			Assertions.assertTrue(cleaned.await(10, TimeUnit.SECONDS));
+			Assertions.assertFalse(first.isSuccess());
+			Assertions.assertNull(http.getChannelFuture());
+			Assertions.assertNull(http.scheduler);
+
+			var release = new CountDownLatch(1);
+			var loop = netty.getEventLoopGroup().next();
+			loop.submit(() -> release.await(10, TimeUnit.SECONDS));
+			ChannelFuture retry;
+			http.lock();
+			try {
+				var failed = http.start(netty, "127.0.0.1", occupied.getLocalPort());
+				var original = http.scheduler;
+				Assertions.assertNotNull(original);
+				release.countDown();
+				Assertions.assertTrue(failed.await(10, TimeUnit.SECONDS));
+				Assertions.assertFalse(failed.isSuccess());
+				retry = http.start(netty, "127.0.0.1", 0);
+				Assertions.assertTrue(original.isCancelled());
+			} finally {
+				release.countDown();
+				http.unlock();
+			}
+			retry.get(10, TimeUnit.SECONDS);
+			loop.submit(() -> { }).get(10, TimeUnit.SECONDS);
+			Assertions.assertSame(retry, http.getChannelFuture());
+			Assertions.assertNotNull(http.scheduler);
+			Assertions.assertFalse(http.scheduler.isDone());
+			Assertions.assertThrows(IllegalStateException.class, () -> http.start(netty, 0));
+		}
+	}
+
 	@Test
 	public void testBindSyncFailNotHalfStarted() throws Exception {
 		Zeze.Util.Task.tryInitThreadPool();
