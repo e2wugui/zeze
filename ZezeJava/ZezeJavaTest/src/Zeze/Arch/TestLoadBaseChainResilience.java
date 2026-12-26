@@ -3,6 +3,8 @@ package Zeze.Arch;
 import harness.FastServerIds;
 import java.util.List;
 import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -10,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
+import Zeze.Builtin.Provider.BLoad;
 import Zeze.Config;
 import Zeze.Util.Task;
 import harness.Fast;
@@ -185,6 +188,40 @@ public class TestLoadBaseChainResilience {
 			Assertions.assertEquals(1, load.ticks.get());
 		} finally {
 			stopAndDrain(load);
+		}
+	}
+
+	@Test
+	public void overloadProbeResumesAfterTransientRejection() throws Exception {
+		var monitor = new ProviderOverload();
+		var attempts = new AtomicInteger();
+		var previous = new AtomicInteger();
+		var recovered = new CountDownLatch(1);
+		var afterClose = new CountDownLatch(1);
+		try (var pool = new ScheduledThreadPoolExecutor(1) {
+			@Override
+			public void execute(Runnable command) {
+				int n = attempts.incrementAndGet();
+				if (n == 1)
+					throw new RejectedExecutionException("busy");
+				if (n > 2)
+					afterClose.countDown();
+				previous.set(monitor.getOverload());
+				command.run();
+				recovered.countDown();
+			}
+		}) {
+			try {
+				var config = new Config();
+				Assertions.assertTrue(monitor.register(pool, config));
+				Assertions.assertFalse(monitor.register(pool, config));
+				Assertions.assertTrue(recovered.await(7, TimeUnit.SECONDS), "活池拒绝后必须继续探测");
+				Assertions.assertEquals(BLoad.eOverload, previous.get());
+				Assertions.assertEquals(BLoad.eWorkFine, monitor.getOverload());
+			} finally {
+				monitor.close();
+			}
+			Assertions.assertFalse(afterClose.await(2500, TimeUnit.MILLISECONDS));
 		}
 	}
 

@@ -7,6 +7,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.Provider.BLoad;
@@ -123,9 +124,12 @@ public class ProviderOverload extends ReentrantLock implements AutoCloseable {
 			overload.updateAndGet(previous -> (previous & 3) | startTime); // 保留低2位保存的上次负载状态
 
 			// todo 虚拟线程需要想其他办法检测。比如还是回到任务数量上：同时执行的任务超过多少。
-			// 统一在 finally 重排探测，避免异常中断监测链。
+			// 执行器可能内联运行后再抛错，任务与拒绝路径只能有一方续排。
+			var claimed = new AtomicBoolean();
 			try {
 				threadPool.execute(() -> {
+					if (!claimed.compareAndSet(false, true))
+						return;
 					try {
 						var elapse = (System.nanoTime() - overload.get()) / 1_000_000;
 						var o = calcOverload(elapse);
@@ -137,7 +141,12 @@ public class ProviderOverload extends ReentrantLock implements AutoCloseable {
 					}
 				});
 			} catch (RuntimeException e) {
-				logger.error("overload detect submit fail, monitor chain stopped", e);
+				if (claimed.compareAndSet(false, true)) {
+					overload.set(BLoad.eOverload);
+					if (!threadPool.isShutdown())
+						startDetectDelay();
+				}
+				logger.error("overload detect submit fail", e);
 			}
 		}
 
