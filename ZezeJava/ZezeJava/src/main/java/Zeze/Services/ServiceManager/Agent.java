@@ -1,7 +1,6 @@
 package Zeze.Services.ServiceManager;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Component.Threading;
@@ -21,7 +20,6 @@ import Zeze.Util.BAllocateIdResult;
 import Zeze.Util.OutInt;
 import Zeze.Util.OutObject;
 import Zeze.Util.Task;
-import Zeze.Util.TaskCompletionSource;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -94,32 +92,16 @@ public final class Agent extends AbstractAgent {
 
 	@Override
 	public CompletableFuture<List<SubscribeState>> subscribeServicesAsync(BSubscribeArgument infos) {
+		return orderSubscription(() -> sendSubscribe(infos));
+	}
+
+	@Override
+	protected CompletableFuture<List<SubscribeState>> sendSubscribe(BSubscribeArgument infos) {
 		waitConnectorReady();
 		logger.debug("subscribeServicesAsync: {}", infos);
 		var cf = new CompletableFuture<List<SubscribeState>>();
 		if (!new Subscribe(infos).Send(client.getSocket(), r -> {
-			var rc = r.getResultCode();
-			if (rc == 0) {
-				var edits = new BEditService();
-				var states = new ArrayList<SubscribeState>(r.Argument.subs.size());
-				for (var info : r.Argument.subs) {
-					var state = subscribeStates.computeIfAbsent(info.getServiceName(), __ -> new SubscribeState(info));
-					state.updateSubscribeInfo(info); // 同名重订阅同步过滤版本，防重连重放回退
-					states.add(state);
-					var result = r.Result.map.get(info.getServiceName());
-					if (result != null)
-						state.onFirstCommit(result, edits);
-				}
-				try {
-					triggerOnChanged(edits);
-				} catch (Throwable e) {
-					logger.error("subscribeServicesAsync: triggerOnChanged exception:", e);
-				}
-				cf.complete(states);
-			} else {
-				logger.error("subscribeServicesAsync: resultCode={}", rc);
-				cf.completeExceptionally(new IllegalStateException("Subscribe resultCode=" + rc));
-			}
+			completeSubscription(r, r.getResultCode() == 0, cf);
 			return 0;
 		})) {
 			logger.error("subscribeServicesAsync: send Subscribe failed");
@@ -136,24 +118,26 @@ public final class Agent extends AbstractAgent {
 
 	@Override
 	public void unSubscribeService(BUnSubscribeArgument arg) {
-		waitConnectorReady();
-		var done = new TaskCompletionSource<Boolean>();
 		var request = new UnSubscribe(arg);
-		if (!request.Send(client.getSocket(), r -> {
-			try {
-				if (r.isTimeout())
-					throw RpcTimeoutException.getInstance();
-				// 与 Subscribe 应答同在 IO 线程按接收顺序发布；唤醒调用者后再删会误删新订阅。
-				if (r.getResultCode() == 0)
-					applyUnsubscribe(arg);
-				done.setResult(true);
-			} catch (Throwable e) {
-				done.setException(e);
-			}
-			return 0;
-		}))
-			done.setException(new IllegalStateException("Send Fail."));
-		done.await();
+		awaitUnsubscribe(() -> {
+			waitConnectorReady();
+			var done = new CompletableFuture<Boolean>();
+			if (!request.Send(client.getSocket(), r -> {
+				try {
+					if (r.isTimeout())
+						throw RpcTimeoutException.getInstance();
+					// 与 Subscribe 应答同在 IO 线程按接收顺序发布；唤醒调用者后再删会误删新订阅。
+					if (r.getResultCode() == 0)
+						applyUnsubscribe(arg);
+					done.complete(true);
+				} catch (Throwable e) {
+					done.completeExceptionally(e);
+				}
+				return 0;
+			}))
+				done.completeExceptionally(new IllegalStateException("Send Fail."));
+			return done;
+		});
 		if (request.getResultCode() != 0)
 			throw new IllegalStateException("Rpc Invalid ResultCode=" + request.getResultCode() + " " + request);
 		logger.debug("unSubscribeService: {}", arg);

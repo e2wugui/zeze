@@ -3,10 +3,15 @@ package Zeze.Services;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import Zeze.Builtin.ServiceManagerWithRaft.Subscribe;
+import Zeze.Builtin.ServiceManagerWithRaft.UnSubscribe;
 import Zeze.Config;
 import Zeze.Raft.RaftRpc;
 import Zeze.Serialize.Serializable;
+import Zeze.Services.ServiceManager.AbstractAgent;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Services.ServiceManager.BServiceInfosVersion;
 import Zeze.Services.ServiceManager.BSubscribeArgument;
@@ -66,6 +71,19 @@ public class TestRaftAppliedServiceResponses {
 			throw new AssertionError("missing request: " + type);
 		}
 
+		<T extends RaftRpc<?, ?>> T awaitPending(Class<T> type) throws Exception {
+			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			for (;;) {
+				try {
+					return pending(type);
+				} catch (AssertionError e) {
+					if (System.nanoTime() >= deadline)
+						throw e;
+					Thread.yield();
+				}
+			}
+		}
+
 		@Override
 		public void close() throws Exception {
 			try {
@@ -107,6 +125,36 @@ public class TestRaftAppliedServiceResponses {
 			respond(request, response, Procedure.RaftApplied);
 			assertTrue(future.isDone());
 			assertEquals(123, future.getNonNull().next());
+		}
+	}
+
+	@Test
+	void replaySamplesAfterPendingUnsubscribeCommits() throws Exception {
+		try (var f = new Fixture(); var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+			f.login().setResult(true);
+			var service = new BSubscribeInfo("removed", 7);
+			f.agent.getSubscribeStates().put("removed", new AbstractAgent.SubscribeState(service));
+			var removal = workers.submit(() -> f.agent.unSubscribeService("removed"));
+			var unsubscribe = f.awaitPending(UnSubscribe.class);
+			try {
+				var field = ServiceManagerAgentWithRaft.class.getDeclaredField("replay");
+				field.setAccessible(true);
+				var replay = field.get(f.agent);
+				var run = replay.getClass().getDeclaredMethod("run");
+				run.setAccessible(true);
+				run.invoke(replay);
+			} finally {
+				respond(unsubscribe, new UnSubscribe(), Procedure.RaftApplied);
+			}
+			removal.get(5, TimeUnit.SECONDS);
+			var arg = new BSubscribeArgument();
+			arg.subs.add(new BSubscribeInfo("barrier", 0));
+			var barrier = f.agent.subscribeServicesAsync(arg);
+			var request = f.awaitPending(Subscribe.class);
+			assertEquals("barrier", request.Argument.subs.getFirst().getServiceName());
+			respond(request, new Subscribe(), 0);
+			barrier.get(5, TimeUnit.SECONDS);
+			assertFalse(f.agent.getSubscribeStates().containsKey("removed"));
 		}
 	}
 

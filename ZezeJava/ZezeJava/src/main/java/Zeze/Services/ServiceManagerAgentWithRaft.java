@@ -1,6 +1,5 @@
 package Zeze.Services;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -312,33 +311,18 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 
 	@Override
 	public CompletableFuture<List<SubscribeState>> subscribeServicesAsync(BSubscribeArgument arg) {
+		return orderSubscription(() -> sendSubscribe(arg));
+	}
+
+	@Override
+	protected CompletableFuture<List<SubscribeState>> sendSubscribe(BSubscribeArgument arg) {
 		waitLoginReady();
 		logger.debug("subscribeServicesAsync: {}", arg);
 		var cf = new CompletableFuture<List<SubscribeState>>();
 		var r = new Subscribe(arg);
 		raftClient.send(r, __ -> {
 			var rc = r.getResultCode();
-			if (rc == 0 || rc == Procedure.RaftApplied) {
-				var edits = new BEditService();
-				var states = new ArrayList<SubscribeState>(r.Argument.subs.size());
-				for (var info : r.Argument.subs) {
-					var state = subscribeStates.computeIfAbsent(info.getServiceName(), ___ -> new SubscribeState(info));
-					state.updateSubscribeInfo(info); // 同名重订阅同步过滤版本，防重连重放回退
-					states.add(state);
-					var result = r.Result.map.get(info.getServiceName());
-					if (result != null)
-						state.onFirstCommit(result, edits);
-				}
-				try {
-					triggerOnChanged(edits);
-				} catch (Throwable e) {
-					logger.error("subscribeServicesAsync: triggerOnChanged exception:", e);
-				}
-				cf.complete(states);
-			} else {
-				logger.error("subscribeServicesAsync: resultCode={}", rc);
-				cf.completeExceptionally(new IllegalStateException("Subscribe resultCode=" + rc));
-			}
+			completeSubscription(r, rc == 0 || rc == Procedure.RaftApplied, cf);
 			return 0;
 		});
 		return cf;
@@ -346,24 +330,26 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 
 	@Override
 	public void unSubscribeService(BUnSubscribeArgument arg) {
-		waitLoginReady();
-		logger.debug("UnSubscribeService {}", arg);
 		var r = new UnSubscribe(arg);
-		var done = new TaskCompletionSource<Boolean>();
-		raftClient.send(r, __ -> {
-			try {
-				if (r.isTimeout())
-					throw RpcTimeoutException.getInstance();
-				// 应答在 IO 线程串行处理，先应用退订再完成等待，不能让旧调用者删除新订阅。
-				if (r.getResultCode() == 0 || r.getResultCode() == Procedure.RaftApplied)
-					applyUnsubscribe(arg);
-				done.setResult(true);
-			} catch (Throwable e) {
-				done.setException(e);
-			}
-			return 0;
+		awaitUnsubscribe(() -> {
+			waitLoginReady();
+			logger.debug("UnSubscribeService {}", arg);
+			var done = new CompletableFuture<Boolean>();
+			raftClient.send(r, __ -> {
+				try {
+					if (r.isTimeout())
+						throw RpcTimeoutException.getInstance();
+					// 应答在 IO 线程串行处理，先应用退订再完成等待，不能让旧调用者删除新订阅。
+					if (r.getResultCode() == 0 || r.getResultCode() == Procedure.RaftApplied)
+						applyUnsubscribe(arg);
+					done.complete(true);
+				} catch (Throwable e) {
+					done.completeExceptionally(e);
+				}
+				return 0;
+			});
+			return done;
 		});
-		done.await();
 		checkResultCode(r); // 维持调用者直接收到 IllegalStateException 的原有错误码契约。
 	}
 

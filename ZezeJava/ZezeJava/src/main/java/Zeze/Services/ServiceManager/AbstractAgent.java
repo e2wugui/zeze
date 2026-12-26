@@ -1,13 +1,17 @@
 package Zeze.Services.ServiceManager;
 
 import java.io.Closeable;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import Zeze.Component.Threading;
 import Zeze.Config;
 import Zeze.IModule;
@@ -149,13 +153,78 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable, 
 			subscribeStates.remove(serviceName);
 	}
 
+	// 重放采样、显式订阅和退订按应答串行。队尾独立于调用者 future，取消等待不能提前放行。
+	private final AtomicReference<CompletableFuture<Void>> subscriptionTail =
+			new AtomicReference<>(CompletableFuture.completedFuture(null));
+
+	protected final <T> CompletableFuture<T> orderSubscription(Supplier<CompletableFuture<T>> send) {
+		var next = new CompletableFuture<Void>();
+		var previous = subscriptionTail.getAndSet(next);
+		var result = new CompletableFuture<T>();
+		try {
+			// 已有请求时不能在前一个应答的 IO 线程等待重连。
+			var response = previous.isDone() ? send.get() : previous.thenComposeAsync(__ -> send.get());
+			response.whenComplete((value, error) -> {
+				next.complete(null);
+				if (error != null)
+					result.completeExceptionally(error);
+				else
+					result.complete(value);
+			});
+		} catch (Throwable e) {
+			next.complete(null);
+			throw e;
+		}
+		return result;
+	}
+
+	protected final void awaitUnsubscribe(Supplier<CompletableFuture<Boolean>> send) {
+		try {
+			orderSubscription(send).join();
+		} catch (CompletionException e) {
+			throw Task.forceThrow(e.getCause());
+		}
+	}
+
+	protected final void completeSubscription(Rpc<BSubscribeArgument, BSubscribeResult> rpc,
+	                                          boolean success, CompletableFuture<List<SubscribeState>> done) {
+		try {
+			if (!success) {
+				logger.error("subscribeServicesAsync: resultCode={}", rpc.getResultCode());
+				throw new IllegalStateException("Subscribe resultCode=" + rpc.getResultCode());
+			}
+			var edits = new BEditService();
+			var states = new ArrayList<SubscribeState>(rpc.Argument.subs.size());
+			for (var info : rpc.Argument.subs) {
+				var state = subscribeStates.computeIfAbsent(info.getServiceName(), __ -> new SubscribeState(info));
+				state.updateSubscribeInfo(info);
+				states.add(state);
+				var snapshot = rpc.Result.map.get(info.getServiceName());
+				if (snapshot != null)
+					state.onFirstCommit(snapshot, edits);
+			}
+			try {
+				triggerOnChanged(edits);
+			} catch (Throwable e) {
+				logger.error("subscribeServicesAsync: triggerOnChanged exception:", e);
+			}
+			done.complete(states);
+		} catch (Throwable e) {
+			done.completeExceptionally(e);
+		}
+	}
+
+	protected CompletableFuture<List<SubscribeState>> sendSubscribe(BSubscribeArgument arg) {
+		return subscribeServicesAsync(arg);
+	}
+
 	/** 注册确认后才重放订阅；同步/异步失败共用一条重试链，停机后拒绝迟到回调登记。 */
 	protected final class ServiceReplay implements AutoCloseable {
 		private final Action0 registerAction;
 		private final String taskName;
 		private final Level failureLevel;
 		private @Nullable Future<?> retryTask; // 由 this 保护，绝不持锁等待 RPC
-		private boolean closed; // 由 this 保护
+		private volatile boolean closed;
 
 		public ServiceReplay(Action0 registerAction, String taskName) {
 			this(registerAction, taskName, Level.WARN);
@@ -175,13 +244,16 @@ public abstract class AbstractAgent extends ReentrantLock implements Closeable, 
 				scheduleRetry();
 				return;
 			}
-			var subscriptions = new BSubscribeArgument();
-			for (var state : subscribeStates.values())
-				subscriptions.subs.add(state.getSubscribeInfo());
-			if (subscriptions.subs.isEmpty())
-				return;
 			try {
-				subscribeServicesAsync(subscriptions).whenComplete((__, e) -> {
+				orderSubscription(() -> {
+					if (closed)
+						return CompletableFuture.completedFuture(List.<SubscribeState>of());
+					var subscriptions = new BSubscribeArgument();
+					for (var state : subscribeStates.values())
+						subscriptions.subs.add(state.getSubscribeInfo());
+					return subscriptions.subs.isEmpty() ? CompletableFuture.completedFuture(List.<SubscribeState>of())
+							: sendSubscribe(subscriptions);
+				}).whenComplete((__, e) -> {
 					if (e != null)
 						subscribeFailed(e);
 				});
