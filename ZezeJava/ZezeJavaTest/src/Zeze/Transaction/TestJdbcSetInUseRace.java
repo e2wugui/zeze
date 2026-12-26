@@ -43,10 +43,14 @@ public class TestJdbcSetInUseRace {
 			other.setTransactionIsolation(mysql ? Connection.TRANSACTION_REPEATABLE_READ
 					: Connection.TRANSACTION_READ_COMMITTED);
 			long peer = scalar(probe, mysql ? "SELECT CONNECTION_ID()" : "SELECT pg_backend_pid()");
+			// MySQL 8.4 将未提交 INSERT 的隐式锁转成显式行锁时，会把行锁的 blocking_thread_id 记成发起转化的
+			// 等待线程而非持锁连接；经 blocking_engine_transaction_id 关联 data_locks（owner 持有的表级 IX 锁
+			// 恒归属 owner 线程）可稳定定位真实阻塞事务所属连接。
 			String waitQuery = mysql
 					? "SELECT count(*) FROM performance_schema.data_lock_waits w "
 						+ "JOIN performance_schema.threads t ON t.thread_id=w.requesting_thread_id "
-						+ "JOIN performance_schema.threads b ON b.thread_id=w.blocking_thread_id "
+						+ "JOIN performance_schema.data_locks bl ON bl.engine_transaction_id=w.blocking_engine_transaction_id "
+						+ "JOIN performance_schema.threads b ON b.thread_id=bl.thread_id "
 						+ "WHERE b.processlist_id=CONNECTION_ID() AND t.processlist_id=" + peer
 					: "SELECT count(*) FROM unnest(pg_blocking_pids(" + peer + ")) AS p(pid) WHERE pid=pg_backend_pid()";
 			scalar(sql, waitQuery); // 提前报告监控权限或服务器版本不匹配。
