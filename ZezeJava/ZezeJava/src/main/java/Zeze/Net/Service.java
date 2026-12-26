@@ -48,8 +48,6 @@ public class Service extends ReentrantLock {
 	// 默认共享发号流使用随机 63 位基址，避免同 JVM 多 Service 或跨代重启撞号。
 	private static final AtomicLong staticSessionIdAtomicLong = new AtomicLong(
 			(System.nanoTime() ^ new java.security.SecureRandom().nextLong()) & Long.MAX_VALUE);
-	private static final VarHandle closedRecvCountHandle, closedRecvSizeHandle;
-	private static final VarHandle closedSendCountHandle, closedSendSizeHandle, closedSendRawSizeHandle;
 	protected static final VarHandle overflowSizeHandle, overflowCountHandle;
 	protected static final IOException serviceStoppedException = new IOException("serviceStopped");
 	protected static final IOException inputClosedException = new IOException("inputClosed");
@@ -59,11 +57,6 @@ public class Service extends ReentrantLock {
 	static {
 		var lookup = MethodHandles.lookup();
 		try {
-			closedRecvCountHandle = lookup.findVarHandle(Service.class, "closedRecvCount", long.class);
-			closedRecvSizeHandle = lookup.findVarHandle(Service.class, "closedRecvSize", long.class);
-			closedSendCountHandle = lookup.findVarHandle(Service.class, "closedSendCount", long.class);
-			closedSendSizeHandle = lookup.findVarHandle(Service.class, "closedSendSize", long.class);
-			closedSendRawSizeHandle = lookup.findVarHandle(Service.class, "closedSendRawSize", long.class);
 			overflowSizeHandle = lookup.findVarHandle(Service.class, "overflowSize", long.class);
 			overflowCountHandle = lookup.findVarHandle(Service.class, "overflowCount", int.class);
 		} catch (ReflectiveOperationException e) {
@@ -81,7 +74,8 @@ public class Service extends ReentrantLock {
 	private final LongConcurrentHashMap<ProtocolFactoryHandle<? extends Protocol<?>>> factorys = new LongConcurrentHashMap<>();
 	private final LongConcurrentHashMap<Rpc<?, ?>> rpcContexts = new LongConcurrentHashMap<>();
 	private final LongConcurrentHashMap<ManualContext> manualContexts = new LongConcurrentHashMap<>();
-	private volatile long closedRecvCount, closedRecvSize, closedSendCount, closedSendSize, closedSendRawSize; // 已关闭连接的从socket接收/已发送数据/准备发送数据的次数和总字节数
+	private final Object trafficLock = new Object();
+	private long closedRecvCount, closedRecvSize, closedSendCount, closedSendSize, closedSendRawSize; // 已关闭连接的从socket接收/已发送数据/准备发送数据的次数和总字节数
 	private volatile long recvCount, recvSize, sendCount, sendSize, sendRawSize; // 当前已统计的从socket接收/已发送数据/准备发送数据的次数和总字节数
 	protected volatile long overflowSize;
 	protected volatile int overflowCount;
@@ -265,19 +259,33 @@ public class Service extends ReentrantLock {
 	}
 
 	public final void updateRecvSendSize() {
-		long rc = 0, rs = 0, sc = 0, ss = 0, sr = 0;
-		for (var socket : socketMap) {
+		// 已关闭总量与在途连接取自同一快照。可覆写的计数器访问必须在锁外执行。
+		var sockets = new ArrayList<AsyncSocket>(socketMap.size());
+		long rc, rs, sc, ss, sr;
+		synchronized (trafficLock) {
+			rc = closedRecvCount;
+			rs = closedRecvSize;
+			sc = closedSendCount;
+			ss = closedSendSize;
+			sr = closedSendRawSize;
+			for (var socket : socketMap)
+				sockets.add(socket);
+		}
+		for (var socket : sockets) {
 			rc += socket.getRecvCount();
 			rs += socket.getRecvSize();
 			sc += socket.getSendCount();
 			ss += socket.getSendSize();
 			sr += socket.getSendRawSize();
 		}
-		recvCount = closedRecvCount + rc;
-		recvSize = closedRecvSize + rs;
-		sendCount = closedSendCount + sc;
-		sendSize = closedSendSize + ss;
-		sendRawSize = closedSendRawSize + sr;
+		synchronized (trafficLock) {
+			// 多个采样者并发时，较早的快照不能倒退已公布的累计量。
+			recvCount = Math.max(recvCount, rc);
+			recvSize = Math.max(recvSize, rs);
+			sendCount = Math.max(sendCount, sc);
+			sendSize = Math.max(sendSize, ss);
+			sendRawSize = Math.max(sendRawSize, sr);
+		}
 	}
 
 	public final long getRecvCount() {
@@ -401,12 +409,27 @@ public class Service extends ReentrantLock {
 	 * @param e  caught exception, null for none.
 	 */
 	public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
-		if (socketMap.remove(so.getSessionId(), so)) {
-			closedRecvCountHandle.getAndAdd(this, so.getRecvCount());
-			closedRecvSizeHandle.getAndAdd(this, so.getRecvSize());
-			closedSendCountHandle.getAndAdd(this, so.getSendCount());
-			closedSendSizeHandle.getAndAdd(this, so.getSendSize());
-			closedSendRawSizeHandle.getAndAdd(this, so.getSendRawSize());
+		long id = so.getSessionId();
+		if (socketMap.get(id) != so)
+			return;
+		long rc = 0, rs = 0, sc = 0, ss = 0, sr = 0;
+		try {
+			rc = so.getRecvCount();
+			rs = so.getRecvSize();
+			sc = so.getSendCount();
+			ss = so.getSendSize();
+			sr = so.getSendRawSize();
+		} finally {
+			// 统计异常也不能让已关闭的连接滞留在表中。
+			synchronized (trafficLock) {
+				if (socketMap.remove(id, so)) {
+					closedRecvCount += rc;
+					closedRecvSize += rs;
+					closedSendCount += sc;
+					closedSendSize += ss;
+					closedSendRawSize += sr;
+				}
+			}
 		}
 	}
 
