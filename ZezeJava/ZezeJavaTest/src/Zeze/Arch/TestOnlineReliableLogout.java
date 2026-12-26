@@ -6,6 +6,7 @@ import java.net.SocketAddress;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Builtin.Online.BNotify;
+import Zeze.Builtin.Online.Login;
 import Zeze.Builtin.Online.Logout;
 import Zeze.Builtin.Online.ReLogin;
 import Zeze.Builtin.Online.ReliableNotifyConfirm;
@@ -33,6 +34,37 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class TestOnlineReliableLogout {
 	private static final AtomicInteger NEXT_SERVER_ID =
 			new AtomicInteger(FastServerIds.TEST_ONLINE_RELIABLE_LOGOUT);
+
+	@Test
+	public void cleanupHonorsTheBrokenLinksGracePeriod() throws Exception {
+		try (var env = new ArchOnlineTestEnv(FastServerIds.takeoverPoolNext())) {
+			var account = ArchOnlineTestEnv.ACCOUNT;
+			var client = ArchOnlineTestEnv.CLIENT_ID;
+			var login = env.attach(new Login(), env.session(1, ""));
+			login.Argument.setClientId(client);
+			assertEquals(0, env.online.ProcessLoginRequest(login));
+			env.seedLogin(1, 2, 3);
+			env.run("breakCurrentLink", () -> env.online.linkBroken(account, client, ArchOnlineTestEnv.LINK_NAME, 1));
+			env.online.setLocalActiveTimeout(-1);
+			var batch = env.online.new VerifyBatch();
+			batch.add(account);
+			batch.perform();
+			env.online.redirectRemoveLocal(1, account);
+			env.run("checkGracePeriod", () -> {
+				assertEquals(AbstractOnline.eLinkBroken, env.online.getState(account, client));
+				assertEquals(3, requireNonNull(env.online.getOrAddOnline(account).getLogins().get(client)).getReliableNotifyIndex());
+				var deadlines = requireNonNull(env.online._tlocal.get(account)).getLogoutDeadlines();
+				deadlines.put(client, 1L); // 模拟首次定时器回滚后截止时间已过。
+				return env.online.linkBroken(account, client, ArchOnlineTestEnv.LINK_NAME, 1);
+			});
+			batch.add(account);
+			batch.perform();
+			env.run("verifyFallbackLogout", () -> {
+				assertEquals(AbstractOnline.eOffline, env.online.getState(account, client));
+				return 0;
+			});
+		}
+	}
 
 	@Test
 	public void finalLogoutAllowsReloginWithResetNotificationIndex() throws Exception {

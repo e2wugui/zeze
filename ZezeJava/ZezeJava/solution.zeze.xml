@@ -918,6 +918,7 @@
 			</bean>
 			<bean name="BLocals">
 				<variable id="1" name="Logins" type="map" key="string" value="BLocal"/> key is ClientId
+				<variable id="2" name="LogoutDeadlines" type="map" key="string" value="long"/> 本地登录代际首次断链的登出截止时间，键为 ClientId
 			</bean>
 			<table name="tlocal" key="string" memory="true" value="BLocals"/>
 		</module> Online 11100

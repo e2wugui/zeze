@@ -13,6 +13,10 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
     private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Online.BLocal> meta2_Logins
             = Zeze.Transaction.Collections.Map2Meta.get(String.class, Zeze.Builtin.Online.BLocal.class);
 
+    private final Zeze.Transaction.Collections.PMap1<String, Long> _LogoutDeadlines; // 本地登录代际首次断链的登出截止时间，键为 ClientId
+    private static final Zeze.Transaction.Collections.Map1Meta<String, Long> meta2_LogoutDeadlines
+            = Zeze.Transaction.Collections.Map1Meta.get(String.class, Long.class);
+
     public Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Online.BLocal> getLogins() {
         return _Logins;
     }
@@ -22,15 +26,27 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Logins);
     }
 
+    public Zeze.Transaction.Collections.PMap1<String, Long> getLogoutDeadlines() {
+        return _LogoutDeadlines;
+    }
+
+    @Override
+    public Zeze.Transaction.Collections.PMap1ReadOnly<String, Long> getLogoutDeadlinesReadOnly() {
+        return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_LogoutDeadlines);
+    }
+
     @SuppressWarnings("deprecation")
     public BLocals() {
         _Logins = new Zeze.Transaction.Collections.PMap2<>(meta2_Logins);
         _Logins.variableId(1);
+        _LogoutDeadlines = new Zeze.Transaction.Collections.PMap1<>(meta2_LogoutDeadlines);
+        _LogoutDeadlines.variableId(2);
     }
 
     @Override
     public void reset() {
         _Logins.clear();
+        _LogoutDeadlines.clear();
         _unknown_ = null;
     }
 
@@ -38,6 +54,7 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
         if (_o_ == this)
             return;
         _Logins.assign(_o_._Logins);
+        _LogoutDeadlines.assign(_o_._LogoutDeadlines);
         _unknown_ = _o_._unknown_;
     }
 
@@ -91,6 +108,21 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
             }
             _s_.append(_i1_);
         }
+        _s_.append("},\n");
+        _s_.append(_i1_).append("LogoutDeadlines={");
+        if (!_LogoutDeadlines.isEmpty()) {
+            _s_.append('\n');
+            int _n_ = 0;
+            for (var _e_ : _LogoutDeadlines.entrySet()) {
+                if (++_n_ > 1000) {
+                    _s_.append(_i2_).append("...[").append(_LogoutDeadlines.size()).append("]\n");
+                    break;
+                }
+                _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
+                _s_.append(_i2_).append("Value=").append(_e_.getValue()).append(",\n");
+            }
+            _s_.append(_i1_);
+        }
         _s_.append("}\n");
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -135,6 +167,18 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
                 });
             }
         }
+        {
+            var _x_ = _LogoutDeadlines.getMap();
+            int _n_ = _x_.size();
+            if (_n_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.MAP);
+                _o_.WriteMapType(_n_, ByteBuffer.BYTES, ByteBuffer.INTEGER);
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteString(_k_);
+                    _o_.WriteLong(_v_);
+                });
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -159,6 +203,21 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Logins.clear();
+        if (_i_ == 2) {
+            var _x_ = _LogoutDeadlines;
+            _x_.clear();
+            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+                int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+                for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
+                    var _k_ = _o_.ReadString(_s_);
+                    var _v_ = _o_.ReadLong(_t_);
+                    _x_.put(_k_, _v_);
+                }
+            } else
+                _o_.SkipUnknownFieldOrThrow(_t_, "Map");
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _LogoutDeadlines.clear();
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -173,23 +232,31 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
         var _b_ = (BLocals)_o_;
         if (!_Logins.equals(_b_._Logins))
             return false;
+        if (!_LogoutDeadlines.equals(_b_._LogoutDeadlines))
+            return false;
         return true;
     }
 
     @Override
     protected void initChildrenRootInfo(Zeze.Transaction.Record.RootInfo _r_) {
         _Logins.initRootInfo(_r_, this);
+        _LogoutDeadlines.initRootInfo(_r_, this);
     }
 
     @Override
     protected void initChildrenRootInfoWithRedo(Zeze.Transaction.Record.RootInfo _r_) {
         _Logins.initRootInfoWithRedo(_r_, this);
+        _LogoutDeadlines.initRootInfoWithRedo(_r_, this);
     }
 
     @Override
     public boolean negativeCheck() {
         for (var _v_ : _Logins.values()) {
             if (_v_.negativeCheck())
+                return true;
+        }
+        for (var _v_ : _LogoutDeadlines.values()) {
+            if (_v_ < 0)
                 return true;
         }
         return false;
@@ -199,6 +266,7 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _Logins.applyDelta(_t_, _o_); return true;
+        case 2: _LogoutDeadlines.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -207,18 +275,21 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonMap(this, "Logins", _Logins, _r_.getString(_pn_ + "Logins"));
+        Zeze.Serialize.Helper.decodeJsonMap(this, "LogoutDeadlines", _LogoutDeadlines, _r_.getString(_pn_ + "LogoutDeadlines"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "Logins", Zeze.Serialize.Helper.encodeJson(_Logins));
+        _s_.appendString(_pn_ + "LogoutDeadlines", Zeze.Serialize.Helper.encodeJson(_LogoutDeadlines));
     }
 
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();
         _v_.add(new Zeze.Transaction.VariableMeta(1, "Logins", "map", "string", "Zeze.Builtin.Online.BLocal"));
+        _v_.add(new Zeze.Transaction.VariableMeta(2, "LogoutDeadlines", "map", "string", "long"));
         return _v_;
     }
 }

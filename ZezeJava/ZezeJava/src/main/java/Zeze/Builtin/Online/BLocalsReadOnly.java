@@ -19,4 +19,5 @@ public interface BLocalsReadOnly {
     java.util.ArrayList<Zeze.Transaction.VariableMeta> variables();
 
     Zeze.Transaction.Collections.PMap2ReadOnly<String, Zeze.Builtin.Online.BLocal, Zeze.Builtin.Online.BLocalReadOnly> getLoginsReadOnly();
+    Zeze.Transaction.Collections.PMap1ReadOnly<String, Long> getLogoutDeadlinesReadOnly();
 }

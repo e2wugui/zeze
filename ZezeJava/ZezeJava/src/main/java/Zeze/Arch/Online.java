@@ -8,7 +8,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import Zeze.AppBase;
 import Zeze.Application;
@@ -115,7 +114,6 @@ public class Online extends AbstractOnline {
 	private volatile long localActiveTimeout = 600 * 1000; // 活跃时间超时。
 	private static final long LOCAL_CHECK_PERIOD = 600 * 1000; // 检查间隔
 	private final DaemonTimer verifyLocalDaemon = new DaemonTimer("Arch.Online.verifyLocal", LOCAL_CHECK_PERIOD, this::verifyLocal);
-	private final AtomicBoolean logoutDelayConfigWarned = new AtomicBoolean();
 
 	protected Online(AppBase app) {
 		var zeze = app.requireZeze();
@@ -131,10 +129,6 @@ public class Online extends AbstractOnline {
 	}
 
 	public void start() {
-		var logoutDelay = providerApp.zeze.getConfig().getOnlineLogoutDelay();
-		if (logoutDelay >= localActiveTimeout && logoutDelayConfigWarned.compareAndSet(false, true))
-			logger.warn("OnlineLogoutDelay({}ms) >= localActiveTimeout({}ms): "
-					+ "verifyLocal可能在重连宽限窗口内提前登出，请调整两者配比。", logoutDelay, localActiveTimeout);
 		verifyLocalDaemon.start(); // 幂等：stop后重新start即重启周期检查
 		providerApp.builtinModules.put(this.getFullName(), this);
 	}
@@ -340,6 +334,7 @@ public class Online extends AbstractOnline {
 		if (bLocals == null)
 			return 0;
 		var localData = bLocals.getLogins().remove(clientId);
+		bLocals.getLogoutDeadlines().remove(clientId);
 		if (bLocals.getLogins().isEmpty()) {
 			_tlocal.remove(account); // remove first
 			Transaction.whileCommit(() -> removeLocalActiveTime(account));
@@ -532,15 +527,14 @@ public class Online extends AbstractOnline {
 
 		loginOnline.setLink(new BLink(link.getLinkName(), link.getLinkSid(), eLinkBroken));
 
+		var zeze = providerApp.zeze;
+		var delay = zeze.getConfig().getOnlineLogoutDelay();
 		if (loginOnline.getLoginVersion() != loginLocal.getLoginVersion()) {
 			var ret = removeLocalAndTrigger(account, clientId); // 本机数据已经过时，马上删除。
 			if (ret != 0)
 				return ret;
-		}
-
-		// shorter use
-		var zeze = providerApp.zeze;
-		var delay = zeze.getConfig().getOnlineLogoutDelay();
+		} else
+			local.getLogoutDeadlines().putIfAbsent(clientId, System.currentTimeMillis() + delay);
 		zeze.getTimer().schedule(TimerSpec.ofDelay(delay).times(1), DelayLogout.class,
 				new BDelayLogoutCustom(account, clientId, loginOnline.getLoginVersion(), zeze.getProjectName()));
 		return 0;
@@ -1563,7 +1557,9 @@ public class Online extends AbstractOnline {
 				if (ret != 0)
 					return ret;
 			} else if (login.getLink().getState() == eLinkBroken) {
-				// eLinkBroken 残留（如 DelayLogout 失败回滚后）在此重走 tryLogout 收敛。
+				// 首次断链的宽限期内保留会话。仅发送失败未调度登出或定时器失败时仍由清扫兜底。
+				if (local.getLogoutDeadlines().getOrDefault(clientId, 0L) > System.currentTimeMillis())
+					continue;
 				var ret = tryLogout(new BDelayLogoutCustom(account, clientId, login.getLoginVersion(),
 						providerApp.zeze.getProjectName()));
 				if (ret != 0)
@@ -1677,6 +1673,7 @@ public class Online extends AbstractOnline {
 
 		// 开始登录流程，先准备 link-state 与本服 local 记录（跨服补登出不得提前创建 _tlocal，避免误触发本服 localRemoveEvents）。
 		var local = _tlocal.getOrAdd(account);
+		local.getLogoutDeadlines().remove(clientId);
 		var loginLocal = local.getLogins().getOrAdd(clientId);
 		Transaction.whileCommit(() -> putLocalActiveTime(account));
 

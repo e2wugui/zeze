@@ -33,6 +33,7 @@ public final class tlocal extends TableX<String, Zeze.Builtin.Online.BLocals>
     }
 
     public static final int VAR_Logins = 1;
+    public static final int VAR_LogoutDeadlines = 2;
 
     @Override
     public String decodeKey(ByteBuffer _os_) {
