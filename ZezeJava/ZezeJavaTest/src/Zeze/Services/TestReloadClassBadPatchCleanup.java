@@ -41,6 +41,7 @@ public class TestReloadClassBadPatchCleanup {
 	private static @Nullable HttpServer server;
 	private static int port;
 	private static @Nullable Path reloadDir;
+	private static @Nullable ReloadClassServer reload;
 	private static final HttpClient client = HttpClient.newHttpClient();
 
 	private static final class StubApp extends Zeze.AppBase {
@@ -68,7 +69,7 @@ public class TestReloadClassBadPatchCleanup {
 		server = new HttpServer();
 		reloadDir = uploadDir.resolve("reload");
 		var app = new StubApp(server);
-		new ReloadClassServer(app, "/wt5/reload", reloadDir.toString(), "patch", TOKEN);
+		reload = new ReloadClassServer(app, "/wt5/reload", reloadDir.toString(), "patch", TOKEN);
 		var channel = server.start(netty, 0).sync().channel();
 		port = ((java.net.InetSocketAddress)channel.localAddress()).getPort();
 	}
@@ -86,6 +87,29 @@ public class TestReloadClassBadPatchCleanup {
 				.header("Content-Type", "application/octet-stream")
 				.POST(HttpRequest.BodyPublishers.ofByteArray(body))
 				.build(), HttpResponse.BodyHandlers.ofString());
+	}
+
+	@Test
+	void failedReplacementKeepsThePreviousPackageLoadable() throws Exception {
+		var dir = Files.createDirectories(requireNonNull(reloadDir));
+		var original = packageBytes(1);
+		var previous = Files.write(dir.resolve("current.zip"), original);
+		var result = post("/wt5/reload?patch=current.zip", new byte[]{1, 2, 3});
+		Assertions.assertEquals(500, result.statusCode());
+		Assertions.assertArrayEquals(original, Files.readAllBytes(previous));
+		requireNonNull(reload).start();
+		var replacement = packageBytes(2);
+		Assertions.assertEquals(200, post("/wt5/reload?patch=current.zip", replacement).statusCode());
+		Assertions.assertArrayEquals(replacement, Files.readAllBytes(previous));
+	}
+
+	private static byte[] packageBytes(int version) throws IOException {
+		var bytes = new ByteArrayOutputStream();
+		try (var zip = new ZipOutputStream(bytes)) {
+			zip.putNextEntry(new ZipEntry("version.txt"));
+			zip.write(version);
+		}
+		return bytes.toByteArray();
 	}
 
 	/** 坏补丁1：非zip文件——ZipFile构造即抛（裁决明确要求的覆盖形态）。 */

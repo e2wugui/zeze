@@ -2,6 +2,8 @@ package Zeze.Services;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -114,7 +116,7 @@ public class ReloadClassServer implements HttpFileUploadHandle {
 		return fileVarName;
 	}
 
-	public void start() throws Exception {
+	public synchronized void start() throws Exception {
 		var files = new File(uploadDir).listFiles();
 		if (null == files || files.length == 0)
 			return;
@@ -143,27 +145,37 @@ public class ReloadClassServer implements HttpFileUploadHandle {
 			x.close(x.sendPlainText(HttpResponseStatus.BAD_REQUEST, "illegal filename"));
 			return;
 		}
-		//noinspection ResultOfMethodCallIgnored
-		destFile.delete(); // 只保存一份path_all; skip result.
-		if (fileUpload.renameTo(destFile)) {
-			// 热更或解压失败时删除坏补丁并回 500，保证目录内只留可用补丁（不阻断下次启动）
-			try (var zipFile = new ZipFile(destFile)) {
-				ClassReloader.reloadClasses(zipFile);
-			} catch (Throwable e) {
-				logger.error("ReloadClassServer: hot-reload failed, delete patch file '{}'", destFile, e);
-				//noinspection ResultOfMethodCallIgnored
-				destFile.delete();
-				x.close(x.sendPlainText(HttpResponseStatus.INTERNAL_SERVER_ERROR, "hot-reload failed"));
+		try {
+			if (!publish(fileUpload, destFile)) {
+				x.close(x.sendPlainText(HttpResponseStatus.BAD_REQUEST, ""));
 				return;
 			}
-			// 维持目录内仅保留当前一份补丁，避免重启 start() 发现多份补丁失败
-			cleanupOtherPatchFiles(new File(uploadDir), destFile);
-			logger.info("ReloadClassServer: authorized hot-reload from {}, file='{}'",
-					x.channel().remoteAddress(), patchFileName);
-			x.close(x.sendPlainText(HttpResponseStatus.OK, ""));
+		} catch (Throwable e) {
+			logger.error("ReloadClassServer: hot-reload failed for '{}'", destFile, e);
+			x.close(x.sendPlainText(HttpResponseStatus.INTERNAL_SERVER_ERROR, "hot-reload failed"));
 			return;
 		}
-		x.close(x.sendPlainText(HttpResponseStatus.BAD_REQUEST, ""));
+		logger.info("ReloadClassServer: authorized hot-reload from {}, file='{}'",
+				x.channel().remoteAddress(), patchFileName);
+		x.close(x.sendPlainText(HttpResponseStatus.OK, ""));
+	}
+
+	private synchronized boolean publish(FileUpload upload, File destFile) throws Exception {
+		// 与补丁目录同卷，且暂存文件不参与 start() 扫描。
+		var dir = new File(uploadDir);
+		var staged = Files.createTempFile(dir.toPath().toRealPath().getParent(), ".reload-", ".tmp");
+		try {
+			if (!upload.renameTo(staged.toFile()))
+				return false;
+			try (var zip = new ZipFile(staged.toFile())) {
+				ClassReloader.reloadClasses(zip);
+			}
+			Files.move(staged, destFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+			cleanupOtherPatchFiles(dir, destFile);
+			return true;
+		} finally {
+			Files.deleteIfExists(staged);
+		}
 	}
 
 	/** 维持start()的"目录内唯一补丁"不变式：成功热更后清理目录内其他文件（含不同文件名的历史补丁）。 */
