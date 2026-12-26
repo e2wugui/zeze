@@ -13,6 +13,7 @@ import Zeze.Util.PlatformMetrics;
 import Zeze.Util.Task;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 /**
  * selector 事件循环线程：多路复用 IO 事件、执行排队任务并管理本地/全局 buffer 池。
@@ -29,6 +30,7 @@ public class Selector extends Thread implements ByteBufferAllocator {
 
 	private final Selectors selectors;
 	private final java.nio.channels.Selector selector;
+	private @Nullable ByteBuffer datagramReadBuffer;
 	private final ByteBuffer readBuffer; // 此线程共享的buffer,只能临时使用
 	private final AtomicInteger wakeupNotified = new AtomicInteger();
 	private final ArrayList<ByteBuffer> bbPool = new ArrayList<>(); // 当前selector的本地池,不会并发
@@ -50,6 +52,15 @@ public class Selector extends Thread implements ByteBufferAllocator {
 
 	public Selectors getSelectors() {
 		return selectors;
+	}
+
+	// DatagramChannel.receive 会静默截断，UDP 必须一次容纳整个常规数据报。
+	ByteBuffer getDatagramReadBuffer() {
+		if (readBuffer.capacity() >= 64 * 1024)
+			return readBuffer;
+		if (datagramReadBuffer == null)
+			datagramReadBuffer = ByteBuffer.allocate(64 * 1024);
+		return datagramReadBuffer;
 	}
 
 	ByteBuffer getReadBuffer() {
