@@ -1109,12 +1109,20 @@ public class Timer extends AbstractTimer implements TimerScope {
 	}
 
 	void installFuture(String timerId, long delay, boolean putIfAbsent, TaskSpec<Long> task) {
+		installFuture(timerId, delay, putIfAbsent, task, null);
+	}
+
+	private void installFuture(String timerId, long delay, boolean putIfAbsent, TaskSpec<Long> task,
+							   @Nullable SerialFire serial) {
 		Future<?> previous;
 		timerFuturesLock.lock();
 		try {
 			if (!started || (putIfAbsent && timerFutures.containsKey(timerId)))
 				return;
-			previous = timerFutures.put(timerId, task.scheduleNow(delay));
+			var next = task.scheduleNow(delay);
+			previous = timerFutures.put(timerId, next);
+			if (serial != null)
+				serial.future = next;
 		} finally {
 			timerFuturesLock.unlock();
 		}
@@ -1200,20 +1208,69 @@ public class Timer extends AbstractTimer implements TimerScope {
 			root.setTailNodeId(prevNodeId);
 	}
 
-	// fire按oneByOneKey派发：空/null直跑，非空包executeOneByOne（同key串行）。
-	// 全局族（scheduleSimple/scheduleCronNext/loadTimer）与在线族（TimerOnlineBase安装）共用。
-	static void dispatchFire(@Nullable String oneByOneKey, Runnable fire) {
-		if (oneByOneKey == null || oneByOneKey.isEmpty())
-			fire.run();
+	// 串行桶初派或续轮被拒时，队列对每个未执行任务调用一次 onCancel。
+	private final class SerialFire {
+		private final String id;
+		private final String key;
+		private final Runnable fire;
+		private @Nullable Future<?> future;
+
+		SerialFire(String id, String key, Runnable fire) {
+			this.id = id;
+			this.key = key;
+			this.fire = fire;
+		}
+
+		void dispatch() {
+			Future<?> current;
+			timerFuturesLock.lock();
+			try {
+				current = future;
+				if (!started || current == null || timerFutures.get(id) != current)
+					return;
+			} finally {
+				timerFuturesLock.unlock();
+			}
+			TaskSpec.ofAction(fire::run).onCancel(() -> retry(current)).executeOneByOne(key);
+		}
+
+		private void retry(Future<?> current) {
+			timerFuturesLock.lock();
+			try {
+				if (!started || timerFutures.get(id) != current)
+					return;
+				var next = TaskSpec.ofAction(this::dispatch).scheduleNow(1000);
+				// cancelFuture 可并发摘除，旧回调不能重新插入或覆盖同名新注册。
+				if (timerFutures.replace(id, current, next))
+					future = next;
+				else
+					next.cancel(false);
+			} finally {
+				timerFuturesLock.unlock();
+			}
+		}
+	}
+
+	void installFire(String timerId, long delay, boolean putIfAbsent, @Nullable String key, Runnable fire) {
+		if (key == null || key.isEmpty()) {
+			installFuture(timerId, delay, putIfAbsent, TaskSpec.ofAction(fire::run));
+			return;
+		}
+		var serial = new SerialFire(timerId, key, fire);
+		installFuture(timerId, delay, putIfAbsent, TaskSpec.ofAction(serial::dispatch), serial);
+	}
+
+	private void scheduleMissfire(String timerId, String key, Runnable fire) {
+		if (key.isEmpty())
+			TaskSpec.ofAction(fire::run).run();
 		else
-			TaskSpec.ofAction(fire::run).executeOneByOne(oneByOneKey);
+			Transaction.whileCommit(() -> installFire(timerId, 0, true, key, fire));
 	}
 
 	private void scheduleSimple(long timerSerialId, int serverId, String timerId, long delay,
 	                            long concurrentSerialNo, boolean putIfAbsent, @Nullable String oneByOneKey) {
-		Transaction.whileCommit(() -> installFuture(timerId, delay, putIfAbsent,
-				TaskSpec.ofAction(() -> dispatchFire(oneByOneKey,
-						() -> fireSimple(timerSerialId, serverId, timerId, concurrentSerialNo, false)))));
+		Transaction.whileCommit(() -> installFire(timerId, delay, putIfAbsent, oneByOneKey,
+				() -> fireSimple(timerSerialId, serverId, timerId, concurrentSerialNo, false)));
 	}
 
 	private void cancelFailedTimer(String timerId, long timerSerialId) {
@@ -1313,9 +1370,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 
 	private void scheduleCronNext(long timerSerialId, int serverId, String timerId, long delay,
 	                              long concurrentSerialNo, boolean putIfAbsent, @Nullable String oneByOneKey) {
-		Transaction.whileCommit(() -> installFuture(timerId, delay, putIfAbsent,
-				TaskSpec.ofAction(() -> dispatchFire(oneByOneKey,
-						() -> fireCron(timerSerialId, serverId, timerId, concurrentSerialNo, false)))));
+		Transaction.whileCommit(() -> installFire(timerId, delay, putIfAbsent, oneByOneKey,
+				() -> fireCron(timerSerialId, serverId, timerId, concurrentSerialNo, false)));
 	}
 
 	private void fireCron(long timerSerialId, int serverId, String timerId, long concurrentSerialNo,
@@ -1537,10 +1593,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 							case eMissfirePolicyRunOnce:
 							case eMissfirePolicyRunOnceOldNext: {
 								var oneByOneKey = simpleTimer.getOneByOneKey();
-								// 用事务感知的 run() 在提交后入池执行补触发，不可在 whileCommit 线程内同步跑 fire
-								TaskSpec.ofAction(() ->
-										dispatchFire(oneByOneKey, () ->
-												fireSimple(serialId, serverId, timerName, concurrentSerialNo, true))).run();
+								scheduleMissfire(timerName, oneByOneKey,
+										() -> fireSimple(serialId, serverId, timerName, concurrentSerialNo, true));
 								continue;
 							}
 
@@ -1573,10 +1627,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 							case eMissfirePolicyRunOnce:
 							case eMissfirePolicyRunOnceOldNext: {
 								var oneByOneKey = cronTimer.getOneByOneKey();
-								// 提交后入池执行补触发，不在 whileCommit 回调内同步运行
-								TaskSpec.ofAction(() ->
-										dispatchFire(oneByOneKey, () ->
-												fireCron(serialId, serverId, timerName, concurrentSerialNo, true))).run();
+								scheduleMissfire(timerName, oneByOneKey,
+										() -> fireCron(serialId, serverId, timerName, concurrentSerialNo, true));
 								continue;
 							}
 

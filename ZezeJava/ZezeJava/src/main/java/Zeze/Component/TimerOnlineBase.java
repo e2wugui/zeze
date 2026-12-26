@@ -329,9 +329,8 @@ abstract class TimerOnlineBase<I> {
 		if (onlineTimer == null)
 			throw new IllegalStateException("online timer not found: " + timerId);
 		var timerSerialId = onlineTimer.getSerialId();
-		Transaction.whileCommit(() -> timer().installFuture(timerId, delay, false,
-				TaskSpec.ofAction(() -> Timer.dispatchFire(oneByOneKey,
-						() -> fireOnlineSimple(timerId, timerSerialId, handle)))));
+		Transaction.whileCommit(() -> timer().installFire(timerId, delay, false, oneByOneKey,
+				() -> fireOnlineSimple(timerId, timerSerialId, handle)));
 	}
 
 	private void scheduleOnlineCron(String timerId, BCronTimer cron, TimerHandle handle,
@@ -351,9 +350,8 @@ abstract class TimerOnlineBase<I> {
 		if (onlineTimer == null)
 			throw new IllegalStateException("online timer not found: " + timerId);
 		var timerSerialId = onlineTimer.getSerialId();
-		Transaction.whileCommit(() -> timer().installFuture(timerId, delay, false,
-				TaskSpec.ofAction(() -> Timer.dispatchFire(oneByOneKey,
-						() -> fireOnlineCron(timerId, timerSerialId, handle)))));
+		Transaction.whileCommit(() -> timer().installFire(timerId, delay, false, oneByOneKey,
+				() -> fireOnlineCron(timerId, timerSerialId, handle)));
 	}
 
 	private void fireOnlineCron(String timerId, long timerSerialId, TimerHandle handle) {
