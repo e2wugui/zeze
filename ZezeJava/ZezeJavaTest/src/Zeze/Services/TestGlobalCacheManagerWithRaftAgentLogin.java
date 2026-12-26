@@ -5,7 +5,9 @@ import static java.util.Objects.requireNonNull;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -18,6 +20,7 @@ import Zeze.Builtin.GlobalCacheManagerWithRaft.ReLogin;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.TcpSocket;
+import Zeze.Raft.Agent;
 import Zeze.Raft.LeaderIs;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
@@ -171,6 +174,93 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 			if (gcmAgent != null)
 				gcmAgent.stop();
 			fakeServer.stop();
+		}
+	}
+
+	@Test
+	@Timeout(60)
+	public void replacedLoginCannotBindAfterItsInitialGenerationCheck(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var old = new CompletableFuture<Login>();
+		var current = new CompletableFuture<Login>();
+		var port = new AtomicInteger();
+		var server = new HandshakeServer("UnitTest.RaftLoginGeneration", new Config()) {
+			{
+				AddFactoryHandle(Login.TypeId_, new ProtocolFactoryHandle<>(Login::new, rpc -> {
+					rpc.Result.setLeaseEnabled(true);
+					rpc.Result.setPermissionEpoch(1);
+					rpc.Result.setLeaseDurationMs(30_000);
+					rpc.Result.setFenceSlotCount(64);
+					if (!old.complete(rpc))
+						current.complete(rpc);
+					return 0;
+				}, TransactionLevel.None, DispatchMode.Direct));
+				AddFactoryHandle(NormalClose.TypeId_, new ProtocolFactoryHandle<>(NormalClose::new, rpc -> {
+					rpc.SendResultCode(0);
+					return 0;
+				}, TransactionLevel.None, DispatchMode.Direct));
+				AddFactoryHandle(LeaderIs.TypeId_, new ProtocolFactoryHandle<>(LeaderIs::new, null,
+						TransactionLevel.None, DispatchMode.Direct));
+			}
+
+			@Override
+			public void OnHandshakeDone(AsyncSocket so) throws Exception {
+				super.OnHandshakeDone(so);
+				newLeaderIs("127.0.0.1_" + port.get(), 1).Send(so);
+			}
+		};
+		try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+			var listener = (TcpSocket)server.newServerSocket(new InetSocketAddress("127.0.0.1", 0), null);
+			port.set(requireNonNull(listener.getLocalInet()).getPort());
+			var xml = tempDir.resolve("generation.xml");
+			Files.writeString(xml, """
+					<raft Name="test_raft_login_generation">
+						<node Host="127.0.0.1" Port="%d"/>
+					</raft>
+					""".formatted(port.get()));
+			var app = newTestApp(harness.FastServerIds.takeoverPoolNext(), 15_000);
+			var gcm = new GlobalCacheManagerWithRaftAgent(app, new String[]{xml.toString()});
+			try {
+				var agent = gcm.getAgents()[0];
+				requireNonNull(agent.getRaftClient().getClient()).start();
+				var first = old.get(5, TimeUnit.SECONDS);
+				Future<Long> observed;
+				agent.lock();
+				try {
+					first.SendResultCode(0);
+					awaitQueued(agent, 1);
+					var change = agent.getClass().getDeclaredMethod("raftOnSetLeader", Agent.class);
+					change.setAccessible(true);
+					change.invoke(agent, agent.getRaftClient());
+					observed = threads.submit(() -> {
+						agent.lock();
+						try {
+							return agent.getLoginTimes().get();
+						} finally {
+							agent.unlock();
+						}
+					});
+					awaitQueued(agent, 2);
+				} finally {
+					agent.unlock();
+				}
+				Assertions.assertEquals(0, observed.get(5, TimeUnit.SECONDS));
+				current.get(5, TimeUnit.SECONDS).SendResultCode(0);
+				agent.waitLoginSuccess();
+				Assertions.assertEquals(1, agent.getLoginTimes().get());
+			} finally {
+				gcm.stop();
+			}
+		} finally {
+			server.stop();
+		}
+	}
+
+	private static void awaitQueued(GlobalCacheManagerWithRaftAgent.RaftAgent agent, int count) {
+		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (agent.getQueueLength() < count) {
+			Assertions.assertTrue(System.nanoTime() < deadline, "login callback did not reach the lock");
+			Thread.yield();
 		}
 	}
 

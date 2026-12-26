@@ -516,10 +516,14 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			globalCacheManagerWithRaftAgent.recomputeMinLeaseDeadline();
 		}
 
-		boolean onLoginSuccess(long sendBootNanos, BAchillesHeelConfig res) {
+		private boolean onLoginSuccess(TaskCompletionSource<Boolean> future, long sendBootNanos,
+		                               BAchillesHeelConfig res) {
 			boolean duplicateHalt = false;
 			lock();
 			try {
+				// 代际切换、关闭与首次绑定必须在同一把锁下判定。
+				if (activeClose || future != loginFuture)
+					return false;
 				if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED)
 					return false;
 				if (leaseState != GlobalAgent.LeaseState.UNBOUND) {
@@ -855,7 +859,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 						}
 					} else {
 						try {
-							if (onLoginSuccess(sendBoot, login.Result))
+							if (onLoginSuccess(future, sendBoot, login.Result))
 								future.setResult(true);
 							else
 								future.setException(new IllegalStateException("Raft Login rejected locally"));
