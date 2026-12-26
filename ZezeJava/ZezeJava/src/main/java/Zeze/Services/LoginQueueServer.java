@@ -232,13 +232,37 @@ public class LoginQueueServer extends AbstractLoginQueueServer {
         return choiceServer(providers);
     }
 
+    record Allocation(BServerLoad.Data link, int providerServerId) {
+    }
+
+    // 调用方持有 allocateLock。先选齐两端，再分别计数，不反向获取 editLock。
+    @Nullable Allocation choicePair() {
+        var provider = selectServer(providers);
+        if (provider == null)
+            return null;
+        var link = selectServer(links);
+        if (link == null)
+            return null;
+        incrementOnline(providers, provider.socket);
+        incrementOnline(links, link.socket);
+        return new Allocation(link.data, provider.data.getServerId());
+    }
+
+    private static BServerLoad.@Nullable Data choiceServer(ConcurrentHashMap<AsyncSocket, BServerLoad.Data> servers) {
+        var selected = selectServer(servers);
+        if (selected == null)
+            return null;
+        incrementOnline(servers, selected.socket);
+        return selected.data;
+    }
+
     /**
      * 根据负载选择服务器。
      * @see Zeze.Arch.ProviderDistribute::choiceLoad
      * @param servers 服务器
      * @return 返回分配的服务，null表示选择失败。
      */
-    private static BServerLoad.@Nullable Data choiceServer(ConcurrentHashMap<AsyncSocket, BServerLoad.Data> servers) {
+    private static @Nullable FreeServer selectServer(ConcurrentHashMap<AsyncSocket, BServerLoad.Data> servers) {
         var totalWeight = 0L;
         var frees = new ArrayList<FreeServer>(servers.size());
         for (var e : servers.entrySet()) {
@@ -256,10 +280,8 @@ public class LoginQueueServer extends AbstractLoginQueueServer {
         if (totalWeight > 0) {
             var randWeight = Random.getInstance().nextLong(totalWeight);
             for (var ps : frees) {
-                if (randWeight < ps.weight) {
-                    incrementOnline(servers, ps.socket);
-                    return ps.data;
-                }
+                if (randWeight < ps.weight)
+                    return ps;
                 randWeight -= ps.weight;
             }
         }

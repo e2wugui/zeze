@@ -35,6 +35,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Fast
 public class TestLoginQueueCapacity {
 	@Test
+	void missingLinkDoesNotConsumeProviderCapacity() throws Exception {
+		Task.tryInitThreadPool();
+		var config = newConfigWithMaxConnections("LoginQueuePair", 10);
+		var queue = new LoginQueue(config);
+		var service = new Service("LoginQueuePair", config);
+		try {
+			var provider = registerMockServer(queue, "providers", new Socket(service), 1);
+			var client = new Socket(service);
+			assertTrue(queue.tryOnAccept(client));
+			queue.drainQueue();
+			assertEquals(0, provider.getLoad().getOnline());
+			var link = registerMockServer(queue, "links", new Socket(service), 1);
+			queue.drainQueue();
+			assertEquals(1, client.countSent(PutLoginToken.class));
+			assertEquals(1, provider.getLoad().getOnline());
+			assertEquals(1, link.getLoad().getOnline());
+			assertEquals(0, queue.getQueuedCount());
+		} finally {
+			queue.stop();
+		}
+	}
+
+	@Test
 	void fullQueueRejectsWhileAllocationIsLockedAndReusesDrainedCapacity() throws Exception {
 		Task.tryInitThreadPool();
 		var config = newConfigWithMaxConnections("LoginQueueCapacityTest", 1);
@@ -192,7 +215,7 @@ public class TestLoginQueueCapacity {
 			assertEquals(total, queue.getQueuedCount());
 
 			// 注册高容量 link 使 drainQueue 开始分配 PutLoginToken（并 closeGracefully -> onClose）
-			registerMockLink(queue, new Socket(service), 10000);
+			registerMockServer(queue, "links", new Socket(service), 10000);
 
 			var start = new CountDownLatch(1);
 			var done = new AtomicBoolean();
@@ -375,13 +398,14 @@ public class TestLoginQueueCapacity {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static void registerMockLink(LoginQueue queue, AsyncSocket linkSocket, int capacity) throws Exception {
+	private static BServerLoad.Data registerMockServer(LoginQueue queue, String table, AsyncSocket socket,
+	                                                   int capacity) throws Exception {
 		var serverField = LoginQueue.class.getDeclaredField("server");
 		serverField.setAccessible(true);
 		var server = (LoginQueueServer)serverField.get(queue);
-		var linksField = LoginQueueServer.class.getDeclaredField("links");
-		linksField.setAccessible(true);
-		var links = (ConcurrentHashMap<AsyncSocket, BServerLoad.Data>)linksField.get(server);
+		var field = LoginQueueServer.class.getDeclaredField(table);
+		field.setAccessible(true);
+		var servers = (ConcurrentHashMap<AsyncSocket, BServerLoad.Data>)field.get(server);
 
 		var load = new BLoad.Data();
 		load.setProposeMaxOnline(capacity);
@@ -391,7 +415,8 @@ public class TestLoginQueueCapacity {
 		serverLoad.setServiceIp("127.0.0.1");
 		serverLoad.setServicePort(9000);
 		serverLoad.setLoad(load);
-		links.put(linkSocket, serverLoad);
+		servers.put(socket, serverLoad);
+		return serverLoad;
 	}
 
 	private static FutureTask<Boolean> acceptAfter(LoginQueue queue, Service service, CountDownLatch start) {

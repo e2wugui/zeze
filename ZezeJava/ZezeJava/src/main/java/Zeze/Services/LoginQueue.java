@@ -282,15 +282,11 @@ public class LoginQueue extends AbstractLoginQueue {
 		if (so.isClosed())
 			return true; // 对于关闭的目标连接，总是认为分配成功。
 
-		var provider = server.choiceProvider();
-		if (null != provider) {
-			var link = server.choiceLink();
-			if (null != link) {
-				putLoginToken(so, link, provider.getServerId());
-				return true;
-			}
-		}
-		return false;
+		var pair = server.choicePair();
+		if (pair == null)
+			return false;
+		putLoginToken(so, pair.link(), pair.providerServerId());
+		return true;
 	}
 
 	boolean tryOnAccept(AsyncSocket so) throws Exception {
