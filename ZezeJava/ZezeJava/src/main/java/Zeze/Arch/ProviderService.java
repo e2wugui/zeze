@@ -176,8 +176,14 @@ public class ProviderService extends HandshakeClient {
 	}
 
 	private void trySetLinkChoice(Connector link) {
-		if (requireProviderApp().isOnlineReady())
-			sendDisableChoiceToLink(link, requireProviderApp().isUserDisableChoice());
+		var app = requireProviderApp();
+		app.lock();
+		try {
+			if (app.isOnlineReady())
+				sendDisableChoiceToLink(link, app.isUserDisableChoice());
+		} finally {
+			app.unlock();
+		}
 	}
 
 	private static void sendDisableChoiceToLink(Connector link, boolean value) {

@@ -102,6 +102,39 @@ public class TestProviderInitDisableChoice {
 	}
 
 	@Test
+	void reconnectCannotOverrideConcurrentDisableChoice() throws Exception {
+		try (var env = new Fixture(); var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+			env.providerApp.startLast(ProviderModuleBinds.load(""), new HashMap<>());
+			var reconnect = env.replaceLinkSocket();
+			var sending = new CompletableFuture<Void>();
+			var resume = new CompletableFuture<Void>();
+			reconnect.beforeEnable = () -> {
+				sending.complete(null);
+				resume.orTimeout(10, TimeUnit.SECONDS).join();
+			};
+			var handshake = threads.submit(() -> {
+				env.providerService.OnHandshakeDone(reconnect);
+				return null;
+			});
+			try {
+				sending.get(5, TimeUnit.SECONDS);
+				var disable = threads.submit(() -> env.providerService.setDisableChoiceFromLinks(true));
+				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (!disable.isDone() && !env.providerApp.hasQueuedThreads()) {
+					assertTrue(System.nanoTime() < deadline);
+					Thread.yield();
+				}
+				resume.complete(null);
+				disable.get(5, TimeUnit.SECONDS);
+				handshake.get(5, TimeUnit.SECONDS);
+				assertEquals(List.of(false, true), reconnect.setDisableChoices);
+			} finally {
+				resume.complete(null);
+			}
+		}
+	}
+
+	@Test
 	void defaultInitDisableChoiceEnablesLinksAfterStartLast() throws Exception {
 		try (var env = new Fixture()) {
 			// 默认未调用 initDisableChoiceFromLinks：启动前禁止选择，startLast 后开启选择。
@@ -267,6 +300,7 @@ public class TestProviderInitDisableChoice {
 
 	private static final class RecordingSocket extends AsyncSocket {
 		private final Connector connector;
+		Runnable beforeEnable = () -> { };
 		final List<Bind> binds = new CopyOnWriteArrayList<>();
 		final List<Subscribe> subscriptions = new CopyOnWriteArrayList<>();
 		final List<Boolean> announces = new CopyOnWriteArrayList<>();
@@ -295,8 +329,11 @@ public class TestProviderInitDisableChoice {
 				binds.add(bind);
 			else if (protocol instanceof Subscribe sub)
 				subscriptions.add(sub);
-			else if (protocol instanceof SetDisableChoice setDisableChoice)
+			else if (protocol instanceof SetDisableChoice setDisableChoice) {
+				if (!setDisableChoice.Argument.isDisableChoice())
+					beforeEnable.run();
 				setDisableChoices.add(setDisableChoice.Argument.isDisableChoice());
+			}
 			return true;
 		}
 
