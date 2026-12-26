@@ -134,7 +134,10 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	public void assign(PSortedMap1<K, V> pmap) {
 		if (this == pmap)
 			return;
-		var items = pmap.getMap();
+		assignSnapshot(pmap.getMap());
+	}
+
+	private void assignSnapshot(org.pcollections.PSortedMap<K, V> items) {
 		if (items.isEmpty()) {
 			clear();
 			return;
@@ -155,23 +158,18 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 			clear();
 			return;
 		}
-		dataMap.forEach((k, v) -> {
+		var comparator = map.comparator();
+		org.pcollections.PSortedMap<K, V> items = comparator != null ? TreePMap.empty(comparator) : Empty.sortedMap();
+		for (var entry : dataMap.entrySet()) {
+			var k = entry.getKey();
+			var v = entry.getValue();
 			if (k == null)
 				throw new IllegalArgumentException("null key");
 			if (v == null)
 				throw new IllegalArgumentException("null value");
-		});
-		if (isManaged()) {
-			//noinspection unchecked
-			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			if (!mapLog.getValue().isEmpty())
-				mapLog.clear();
-			mapLog.putAll(dataMap);
-		} else {
-			var comparator = map.comparator();
-			org.pcollections.PSortedMap<K, V> empty = comparator != null ? TreePMap.empty(comparator) : Empty.sortedMap();
-			map = empty.plusAll(dataMap);
+			items = items.plus(k, v);
 		}
+		assignSnapshot(items);
 	}
 
 	@Override

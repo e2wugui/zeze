@@ -14,6 +14,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -672,9 +673,8 @@ public class TestCollectionChangeCapture {
 		}
 	}
 
-	@Test
-	public void temporaryMapAssignmentPreservesManagedChildReplay() throws Exception {
-		var app = Map2TestSupport.newApp("temporaryMap");
+	private static BValue replayEdit(String name, Consumer<BValue> change) throws Exception {
+		var app = Map2TestSupport.newApp(name);
 		try {
 			var table = table(app);
 			var edit = ByteBuffer.Allocate();
@@ -687,27 +687,52 @@ public class TestCollectionChangeCapture {
 				return Procedure.Success;
 			}, "seed").call());
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
-				var child = existing(table).getMap41().get(1L);
-				assertNotNull(child);
-				var temp = new BValue().getMap41();
-				var fresh = new BSimple();
-				temp.assignData(2, m -> {
-					m.put(2L, child);
-					m.put(3L, fresh);
-				});
-				assertEquals(3L, fresh.mapKey());
-				assertEquals(1L, child.mapKey());
-				child.setInt_1(9);
+				change.accept(existing(table));
 				return Procedure.Success;
-			}, "editChild").call());
+			}, name).call());
 			var replica = new BValue();
 			write(replica, 7);
 			assertSame(replica, table.applyChange(replica, edit));
-			assertEquals(Set.of(1L), replica.getMap41().keySet());
-			assertEquals(9, replica.getMap41().get(1L).getInt_1());
+			return replica;
 		} finally {
 			app.stop();
 		}
+	}
+
+	@Test
+	public void sortedAssignmentCapturesLiveViewsBeforeClear() throws Exception {
+		var expected = Map.of(2, 20, 3, 30);
+		var replica = replayEdit("sortedAssignment", root -> {
+			var sorted = root.getSortedmap1();
+			sorted.assignData(expected);
+			sorted.assignData(sorted);
+			assertEquals(expected, sorted);
+			sorted.assignData(java.util.Collections.unmodifiableMap(sorted));
+			assertEquals(expected, sorted);
+			assertThrows(IllegalArgumentException.class, () ->
+					sorted.assignData(java.util.Collections.singletonMap(4, null)));
+			assertEquals(expected, sorted);
+		});
+		assertEquals(expected, replica.getSortedmap1());
+	}
+
+	@Test
+	public void temporaryMapAssignmentPreservesManagedChildReplay() throws Exception {
+		var replica = replayEdit("temporaryMap", root -> {
+			var child = root.getMap41().get(1L);
+			assertNotNull(child);
+			var temp = new BValue().getMap41();
+			var fresh = new BSimple();
+			temp.assignData(2, m -> {
+				m.put(2L, child);
+				m.put(3L, fresh);
+			});
+			assertEquals(3L, fresh.mapKey());
+			assertEquals(1L, child.mapKey());
+			child.setInt_1(9);
+		});
+		assertEquals(Set.of(1L), replica.getMap41().keySet());
+		assertEquals(9, replica.getMap41().get(1L).getInt_1());
 	}
 
 	@Test
