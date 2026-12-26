@@ -250,19 +250,30 @@ public class TestNettyHttpServer {
 
 	@Test
 	public void testWebSocket() throws Exception {
-		checkWebSocketClose(false);
+		checkWebSocketClose(false, "/testWebSocket", "/testWebSocket");
 	}
 
 	@Test
 	public void testWebSocketDelayedDemand() throws Exception {
-		checkWebSocketClose(true);
+		checkWebSocketClose(true, "/testWebSocketDelayed", "/testWebSocketDelayed");
 	}
 
-	private static void checkWebSocketClose(boolean delayedDemand) throws Exception {
+	@Test
+	public void webSocketQueryAndEncodedPath() throws Exception {
+		checkWebSocketClose(false, "/socket", "/socket?room=1");
+		checkWebSocketClose(false, "/socket", "/%73ocket");
+	}
+
+	private static void checkWebSocketClose(boolean delayedDemand, String path, String target) throws Exception {
 		var http = requireNonNull(server);
-		var path = delayedDemand ? "/testWebSocketDelayed" : "/testWebSocket";
+		var opened = new CompletableFuture<String>();
 		var serverClosed = new CompletableFuture<Void>();
 		http.addHandler(path, TransactionLevel.None, DispatchMode.Direct, new HttpWebSocketHandle() {
+			@Override
+			public void onOpen(HttpExchange x) {
+				opened.complete(x.path());
+			}
+
 			@Override
 			public void onText(HttpExchange x, String text) {
 				x.sendWebSocket(text);
@@ -305,10 +316,12 @@ public class TestNettyHttpServer {
 				closed.completeExceptionally(ex);
 			}
 		};
-		try (var client = HttpClient.newHttpClient()) {
+		var client = HttpClient.newHttpClient();
+		try {
 			var ws = client.newWebSocketBuilder().buildAsync(
-					URI.create("ws://127.0.0.1:" + port + path), listener).get(10, TimeUnit.SECONDS);
+					URI.create("ws://127.0.0.1:" + port + target), listener).get(10, TimeUnit.SECONDS);
 			try {
+				Assertions.assertEquals(path, opened.get(10, TimeUnit.SECONDS));
 				ws.sendText("webSocketText", true).get(10, TimeUnit.SECONDS);
 				Assertions.assertEquals(WebSocket.NORMAL_CLOSURE, closed.get(10, TimeUnit.SECONDS));
 				Assertions.assertEquals("webSocketText", text.toString());
@@ -317,6 +330,7 @@ public class TestNettyHttpServer {
 				ws.abort();
 			}
 		} finally {
+			client.shutdownNow();
 			http.removeHandler(path);
 		}
 	}

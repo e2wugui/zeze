@@ -655,7 +655,7 @@ public class HttpExchange {
 					if (wsHandle == null)
 						throw new IllegalStateException("WebSocketHandle is not set");
 					context.pipeline().addLast(new WebSocketServerProtocolHandler(WebSocketServerProtocolConfig.newBuilder()
-							.websocketPath(path).decoderConfig(WebSocketDecoderConfig.newBuilder().withUTF8Validator(false)
+							.websocketPath(req.uri()).decoderConfig(WebSocketDecoderConfig.newBuilder().withUTF8Validator(false)
 									.maxFramePayloadLength(handler.MaxContentLength).build()).build()));
 					// 在管线末尾监听 HandshakeComplete 再派发 onOpen，确保 101 已写出、帧编码器已就位且先于客户端帧。
 					context.pipeline().addLast(new ChannelInboundHandlerAdapter() {
