@@ -8,6 +8,7 @@ import harness.Fast;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.ArrayList;
 import java.util.SplittableRandom;
 import java.util.concurrent.CyclicBarrier;
@@ -384,6 +385,24 @@ public class TestConcurrentLruLike {
 		Assertions.assertSame(rigged, (ConcurrentHashMap<?, ?>)queue.peek());
 		Assertions.assertSame(dataMap.get("k"), rigged.get("k"), "占坑的活条目登记不得被误摘");
 		Assertions.assertNotSame(r, rigged.get("k"), "被取代的条目不得迁移进队头");
+	}
+
+	@Test
+	public void sparseHotEntriesAreEvictedAfterCapacityReduction() throws Exception {
+		var lru = new ConcurrentLruLike<String, Object>("shrinking", 100, null, 20, 40, 1024);
+		active = lru;
+		var removed = new CountDownLatch(1);
+		lru.setTryRemoveCallback((key, value) -> {
+			if (!lru.remove(key, value))
+				return false;
+			removed.countDown();
+			return true;
+		});
+		for (int i = 0; i < 3; i++)
+			lru.getOrAdd("k" + i, Object::new);
+		lru.setCapacity(2);
+		Assertions.assertTrue(removed.await(5, TimeUnit.SECONDS), "降容后应自动轮转稀疏热点并驱逐");
+		Assertions.assertTrue(lru.walkKey(key -> true) <= 2);
 	}
 
 	@Test

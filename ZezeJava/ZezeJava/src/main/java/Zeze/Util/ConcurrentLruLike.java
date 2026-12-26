@@ -136,7 +136,7 @@ public class ConcurrentLruLike<K, V> {
 		// 周期任务随构造即刻注册（不依赖事务提交），并在 close() 中取消
 		newLruHotTimer = TaskSpec.ofAction(() -> {
 			// 访问稀疏且未超容时不轮转；超容且热点非空时强制轮转以触发驱逐
-			int cap = capacity;
+			int cap = this.capacity;
 			if (lruHot.size() > lruInitialCapacity / 2 || (cap > 0 && dataMap.size() > cap && !lruHot.isEmpty()))
 				newLruHot();
 		}).schedulePeriodNow(newLruHotPeriod, newLruHotPeriod);
