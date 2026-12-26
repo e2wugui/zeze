@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Builtin.Online.BLink;
+import Zeze.Builtin.Online.BNotify;
 import Zeze.Builtin.Online.Login;
 import Zeze.Builtin.Online.Logout;
 import Zeze.Builtin.Online.ReLogin;
@@ -311,6 +312,39 @@ public class TestOnlineLoginHandoff {
 			assertTrue(session.replies.isEmpty());
 			assertEquals(0, env.online.getLoginTimes());
 			assertActive(env, ArchOnlineTestEnv.CLIENT_ID, 1, 1);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	public void returningLoginReplacesStaleLocalOnlyAfterSuccessfulRemoval(boolean relogin) throws Exception {
+		try (var env = new ArchOnlineTestEnv(FastServerIds.takeoverPoolNext())) {
+			var account = ArchOnlineTestEnv.ACCOUNT;
+			var client = ArchOnlineTestEnv.CLIENT_ID;
+			var removes = new AtomicInteger();
+			env.online.getLocalRemoveEvents().add(EventDispatcher.Mode.RunEmbed, (sender, arg) ->
+					removes.incrementAndGet() == 1 ? LOGIN_REJECTED : Procedure.Success);
+			env.seedLogin(1, 0, 0);
+			env.run("remoteLogoutMissedLocal", () -> {
+				env.online.setLocalBean(account, client, "old", new BNotify());
+				var login = env.online.getOrAddOnline(account).getLogins().getOrAdd(client);
+				login.setLogoutVersion(1);
+				login.setLink(new BLink(ArchOnlineTestEnv.LINK_NAME, 1, AbstractOnline.eOffline));
+				return 0;
+			});
+			assertEquals(LOGIN_REJECTED, invoke(env, request(env, env.session(2, ""), relogin, client)));
+			env.run("failedRemovalRolledBack", () -> {
+				assertNotNull(env.online.getLocalBean(account, client, "old"));
+				assertEquals(AbstractOnline.eOffline, env.online.getState(account, client));
+				return 0;
+			});
+			assertEquals(0, invoke(env, request(env, env.session(3, ""), relogin, client)));
+			assertEquals(2, removes.get());
+			assertActive(env, client, 2, 3);
+			env.run("freshLocal", () -> {
+				assertNull(env.online.getLocalBean(account, client, "old"));
+				return 0;
+			});
 		}
 	}
 

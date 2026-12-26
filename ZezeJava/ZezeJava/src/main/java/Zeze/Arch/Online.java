@@ -1671,9 +1671,11 @@ public class Online extends AbstractOnline {
 			return Procedure.Success;
 		}
 
-		// 开始登录流程，先准备 link-state 与本服 local 记录（跨服补登出不得提前创建 _tlocal，避免误触发本服 localRemoveEvents）。
+		// 跨服补登出可能未通知到本服。先移除旧代际，再取可能已被删除的本地行。
+		var removeResult = removeLocalAndTrigger(account, clientId);
+		if (removeResult != 0)
+			return removeResult;
 		var local = _tlocal.getOrAdd(account);
-		local.getLogoutDeadlines().remove(clientId);
 		var loginLocal = local.getLogins().getOrAdd(clientId);
 		Transaction.whileCommit(() -> putLocalActiveTime(account));
 
