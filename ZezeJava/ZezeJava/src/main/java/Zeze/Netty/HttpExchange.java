@@ -64,6 +64,8 @@ import io.netty.handler.codec.http.multipart.DefaultHttpDataFactory;
 import io.netty.handler.codec.http.multipart.FileUpload;
 import io.netty.handler.codec.http.multipart.HttpDataFactory;
 import io.netty.handler.codec.http.multipart.HttpPostMultipartRequestDecoder;
+import io.netty.handler.codec.http.multipart.InterfaceHttpPostRequestDecoder;
+import io.netty.handler.codec.http.multipart.MixedFileUpload;
 import io.netty.handler.codec.http.multipart.MemoryAttribute;
 import io.netty.handler.codec.http.multipart.MemoryFileUpload;
 import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
@@ -1260,6 +1262,33 @@ public class HttpExchange {
 			close(null);
 		else if (detached == 2)
 			releaseTerminalFromAnyThread();
+	}
+
+	// 同连接的 Direct 请求可越过在途 Normal 请求。资源归请求所有，channel 属性仅保留观察用途。
+	volatile @Nullable MixedFileUpload fileUpload;
+	volatile @Nullable InterfaceHttpPostRequestDecoder uploadDecoder;
+
+	synchronized @Nullable MixedFileUpload replaceFileUpload(@Nullable MixedFileUpload next) {
+		var old = fileUpload;
+		fileUpload = next;
+		var attr = channel().attr(HttpFileUploadHandle.fileUploadKey);
+		if (next != null)
+			attr.set(next);
+		else if (old != null)
+			attr.compareAndSet(old, null);
+		return old;
+	}
+
+	synchronized @Nullable InterfaceHttpPostRequestDecoder replaceUploadDecoder(
+			@Nullable InterfaceHttpPostRequestDecoder next) {
+		var old = uploadDecoder;
+		uploadDecoder = next;
+		var attr = channel().attr(HttpMultipartHandle.decoderKey);
+		if (next != null)
+			attr.set(next);
+		else if (old != null)
+			attr.compareAndSet(old, null);
+		return old;
 	}
 
 	private void cleanupCancelledUpload() {

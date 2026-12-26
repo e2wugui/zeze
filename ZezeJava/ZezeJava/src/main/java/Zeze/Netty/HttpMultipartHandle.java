@@ -65,15 +65,15 @@ public interface HttpMultipartHandle extends HttpBeginStreamHandle, HttpStreamCo
 	}
 
 	default @Nullable InterfaceHttpPostRequestDecoder getDecoder(HttpExchange x) {
-		return x.channel().attr(decoderKey).get();
+		return x.uploadDecoder;
 	}
 
 	default @Nullable InterfaceHttpPostRequestDecoder getAndSetDecoder(HttpExchange x,
 																	   @Nullable InterfaceHttpPostRequestDecoder decoder) {
-		return x.channel().attr(decoderKey).getAndSet(decoder);
+		return x.replaceUploadDecoder(decoder);
 	}
 
-	/** 安全销毁已从 attr 取走的解码器（null 容忍，异常记日志；Netty destroy 非幂等，不可重复调用）。 */
+	/** 安全销毁已从请求取走的解码器（null 容忍，异常记日志；Netty destroy 非幂等，不可重复调用）。 */
 	private static void destroyDecoder(@Nullable InterfaceHttpPostRequestDecoder decoder) {
 		if (decoder == null)
 			return;
@@ -84,9 +84,9 @@ public interface HttpMultipartHandle extends HttpBeginStreamHandle, HttpStreamCo
 		}
 	}
 
-	/** 从 channel attr 取出并销毁解码器（幂等）。 */
+	/** 从请求取出并销毁解码器（幂等）。 */
 	static void destroyChannelDecoder(HttpExchange x) {
-		destroyDecoder(x.channel().attr(decoderKey).getAndSet(null));
+		destroyDecoder(x.replaceUploadDecoder(null));
 	}
 
 	@Override

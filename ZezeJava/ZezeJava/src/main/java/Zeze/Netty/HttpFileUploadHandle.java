@@ -41,7 +41,7 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 		return "upload";
 	}
 
-	/** 安全释放已从 attr 取走的上传缓冲（null 容忍，异常记日志；同一实例不可重复调用）。 */
+	/** 安全释放已从请求取走的上传缓冲（null 容忍，异常记日志；同一实例不可重复调用）。 */
 	private static void releaseFileUpload(@Nullable MixedFileUpload fileUpload) {
 		if (fileUpload == null)
 			return;
@@ -52,9 +52,9 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 		}
 	}
 
-	/** 从 channel attr 取出并释放上传缓冲（幂等）。 */
+	/** 从请求取出并释放上传缓冲（幂等）。 */
 	static void releaseChannelFileUpload(HttpExchange x) {
-		releaseFileUpload(x.channel().attr(fileUploadKey).getAndSet(null));
+		releaseFileUpload(x.replaceFileUpload(null));
 	}
 
 	@Override
@@ -69,7 +69,7 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 			var fileName = x.queryMap().get(fileNameKey);
 			if (fileName == null)
 				fileName = getDefaultFileName();
-			var oldFileUpload = x.channel().attr(fileUploadKey).getAndSet(new MixedFileUpload(fileNameKey, fileName,
+			var oldFileUpload = x.replaceFileUpload(new MixedFileUpload(fileNameKey, fileName,
 					"application/octet-stream", "binary", StandardCharsets.UTF_8,
 					// size < 0 表示未声明长度（如 chunked 上传），按无固定上限处理。
 					size >= 0 ? size : Long.MAX_VALUE, MemoryBufSize));
@@ -79,7 +79,7 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 
 	@Override
 	default void onStreamContent(HttpExchange x, HttpContent content) throws Exception {
-		var fileUpload = x.channel().attr(fileUploadKey).get();
+		var fileUpload = x.fileUpload;
 		if (fileUpload == null)
 			HttpMultipartHandle.super.onStreamContent(x, content);
 		else {
@@ -87,7 +87,7 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 				fileUpload.addContent(content.content().retain(), false);
 			} catch (IOException e) {
 				// 超过声明大小时立即释放缓冲、回 413 并断连，避免客户端悬挂。
-				HttpFileUploadHandle.releaseFileUpload(x.channel().attr(fileUploadKey).getAndSet(null));
+				releaseChannelFileUpload(x);
 				Netty.logger.error("upload size exceeds defined size from {}", x.channel().remoteAddress(), e);
 				x.closeConnectionOnFlush(x.send(HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE,
 						"text/plain; charset=utf-8", "upload too large"));
@@ -102,7 +102,7 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 			onAbortStream(x);
 			return;
 		}
-		var fileUpload = x.channel().attr(fileUploadKey).getAndSet(null);
+		var fileUpload = x.replaceFileUpload(null);
 		if (fileUpload == null)
 			HttpMultipartHandle.super.onEndStream(x);
 		else {
@@ -201,7 +201,7 @@ public interface HttpFileUploadHandle extends HttpMultipartHandle {
 
 	@Override
 	default void onAbortStream(HttpExchange x) throws Exception {
-		releaseFileUpload(x.channel().attr(fileUploadKey).getAndSet(null));
+		releaseFileUpload(x.replaceFileUpload(null));
 		HttpMultipartHandle.super.onAbortStream(x);
 	}
 }
