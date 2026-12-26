@@ -239,8 +239,40 @@ public class TestInstallSnapshotPerChunkRpc {
 		assertEquals(7, c.getNextIndex());
 	}
 
-	// 孪生：file.read/seek 的 IOException（此处用提前close制造"Stream Closed"）
-	// 不得传播且必须收口 endInstall——旧代码异常被上层吞掉后条目残留，follower永久楔死。
+	@Test
+	public void resumeIoFailureAllowsNewSessionAndIgnoresOldAck() throws Exception {
+		setupInstall(40 * 1024);
+		var state = requireNonNull(st);
+		var logs = requireNonNull(ls);
+		var connector = requireNonNull(c);
+		var sessions = logs.getSendSnapshotting();
+		long next = connector.getNextIndex();
+		long match = connector.getMatchIndex();
+		state.trySend(logs, connector);
+		requireNonNull(state.getFile()).close();
+		var ack = newAck(logs, false);
+		ack.setResultCode(InstallSnapshot.ResultCodeNewOffset);
+		ack.Result.setOffset(1024);
+		processResult(state, logs, connector, ack);
+		assertTrue(sessions.isEmpty());
+		assertFalse(state.getDone());
+		assertEquals(next, connector.getNextIndex());
+		assertEquals(match, connector.getMatchIndex());
+
+		Files.copy(Paths.get(dbHome, snapFile), Paths.get(logs.getCommittedSnapshotFile()));
+		logs.getRaft().lock();
+		try {
+			sessions.start(connector);
+			assertEquals(2, requireNonNull(socket).sendCount);
+			processResult(state, logs, connector, newAck(logs, true));
+			assertTrue(sessions.contains(connector.getName()));
+			assertEquals(next, connector.getNextIndex());
+			assertEquals(match, connector.getMatchIndex());
+		} finally {
+			logs.getRaft().unlock();
+		}
+	}
+
 	@Test
 	public void testIoExceptionEndsInstall() throws Exception {
 		setupInstall(40 * 1024);

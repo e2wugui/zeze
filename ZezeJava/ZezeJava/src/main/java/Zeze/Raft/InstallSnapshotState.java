@@ -115,6 +115,10 @@ class InstallSnapshotState {
 	}
 
 	public void trySend(LogSequence ls, Server.ConnectorEx c) throws Exception {
+		trySend(ls, c, -1);
+	}
+
+	private void trySend(LogSequence ls, Server.ConnectorEx c, long resumeOffset) throws Exception {
 		ls.getRaft().lock();
 		try {
 			if (!ls.getSendSnapshotting().isCurrent(c, this))
@@ -128,6 +132,17 @@ class InstallSnapshotState {
 			c.setAppendLogActiveTime(System.currentTimeMillis());
 
 			var snapshotFile = requireFile();
+			// 续传定位和读块共用异常清理，避免文件异常留下未结束的发送会话。
+			if (resumeOffset >= 0) {
+				long length = snapshotFile.length();
+				if (resumeOffset > length) {
+					LogSequence.logger.error("InstallSnapshot.Result.Offset Too Big. {}/{}", resumeOffset, length);
+					ls.getSendSnapshotting().end(c, this);
+					return;
+				}
+				snapshotFile.seek(resumeOffset);
+				offset = resumeOffset;
+			}
 			var buffer = new byte[32 * 1024];
 			// 循环读满缓冲区或遇到 EOF 再判定 done，避免短读导致截断块提前结束安装。
 			int rc = 0;
@@ -196,17 +211,7 @@ class InstallSnapshotState {
 			done = resultCode == Procedure.Success && r.Argument.getDone();
 
 			// NewOffset 可能应答最后一块，须收到成功应答后才结束发送。
-			if (!done && r.Result.getOffset() >= 0) {
-				var snapshotFile = requireFile();
-				if (r.Result.getOffset() > snapshotFile.length()) {
-					LogSequence.logger.error("InstallSnapshot.Result.Offset Too Big. {}/{}",
-							r.Result.getOffset(), snapshotFile.length());
-					ls.getSendSnapshotting().end(c, this);
-					return Procedure.Success; // 中断安装
-				}
-				snapshotFile.seek(offset = r.Result.getOffset());
-			}
-			trySend(ls, c);
+			trySend(ls, c, r.Result.getOffset());
 		} finally {
 			ls.getRaft().unlock();
 		}
