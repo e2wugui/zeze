@@ -1,5 +1,7 @@
 package Zeze.Component;
 
+import Zeze.Builtin.Timer.BOfflineAccountCustom;
+import Zeze.Builtin.Timer.BOfflineRoleCustom;
 import Zeze.Builtin.Timer.BTimer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.EmptyBean;
@@ -28,8 +30,14 @@ public class TimerContext {
 				 long happenTimes, long expectedTimeMills, long nextExpectedTimeMills) {
 		this.timer = timer;
 		timerId = bTimer.getTimerName();
-		timerName = bTimer.getHandleName();
+		var handle = bTimer.getHandleName();
 		customData = bTimer.getCustomData().getBean();
+		if (customData instanceof BOfflineAccountCustom account && handle.equals(TimerAccount.OfflineHandle.class.getName()))
+			timerName = account.getHandleName();
+		else if (customData instanceof BOfflineRoleCustom role && handle.equals(TimerRole.OfflineHandle.class.getName()))
+			timerName = role.getHandleName();
+		else
+			timerName = handle;
 		if (customData instanceof EmptyBean)
 			customData = null;
 		this.happenTimes = happenTimes;

@@ -32,19 +32,21 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestOfflineTimerBookkeeping {
 
-	private static volatile String entered;
+	private record Callback(String id, String name) { }
+
+	private static volatile Callback entered;
 
 	public static class NormalHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			entered = context.timerId;
+			entered = new Callback(context.timerId, context.timerName);
 		}
 	}
 
 	public static class ThrowHandle implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			entered = context.timerId;
+			entered = new Callback(context.timerId, context.timerName);
 			throw new RuntimeException("fnd872 boom");
 		}
 	}
@@ -267,7 +269,11 @@ public class TestOfflineTimerBookkeeping {
 			return 0;
 		}, id + ".schedule").call());
 		Assertions.assertTrue(await(env, () -> indexGone(env, id)), id);
-		Assertions.assertEquals(id, entered, "必须进入用户回调，不能因缺少在线组件而提前取消");
+		Assertions.assertEquals(new Callback(id, handle.getName()), entered);
+		var ordinary = new Zeze.Builtin.Timer.BTimer(id, handle.getName(), 0);
+		var data = new Zeze.Builtin.Timer.BOfflineAccountCustom(id, "acc", "client", 0, "anotherHandle");
+		ordinary.getCustomData().setBean(data);
+		Assertions.assertEquals(handle.getName(), new TimerContext(env.timer, ordinary, 1, 0, 0).timerName);
 		Assertions.assertTrue(gone.get(), "清除离线簿记 " + id);
 		Assertions.assertEquals(Procedure.Success, env.zeze.newProcedure(() -> {
 			Assertions.assertTrue(schedule.test(TimerSpec.ofDelay(60_000).times(1), NormalHandle.class));
