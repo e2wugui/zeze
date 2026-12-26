@@ -25,7 +25,7 @@ public class TestJdbcSetInUseRace {
 	@ParameterizedTest
 	@EnumSource(value = Config.DbType.class, names = {"MySql", "PostgreSQL"})
 	@Timeout(60)
-	void conflictingFirstRegistrationMustRecheckGlobal(Config.DbType backend) throws Exception {
+	void registrationMustCheckGlobalAcrossFirstInsertAndLastExit(Config.DbType backend) throws Exception {
 		var conf = TestDatabaseConfig.jdbcTestConf(backend);
 		Assumptions.assumeTrue(conf != null, "未选择 " + backend);
 		conf.setDisableOperates(true);
@@ -33,6 +33,7 @@ public class TestJdbcSetInUseRace {
 		var db = JdbcTestBackend.of(backend).create(conf);
 		var name = "race_" + UUID.randomUUID().toString().replace("-", "");
 		String data = name + "_data", instances = name + "_instances";
+		String clear = name + "_clear";
 		var ddl = (mysql ? DatabaseMySql.PROC_SET_IN_USE_SQL : DatabasePostgreSQL.PROC_SET_IN_USE_SQL)
 				.replace("_ZezeSetInUse_", name).replace("_ZezeDataWithVersion_", data)
 				.replace("_ZezeInstances_", instances);
@@ -61,6 +62,9 @@ public class TestJdbcSetInUseRace {
 						? " (id VARBINARY(64) PRIMARY KEY, data LONGBLOB, version BIGINT) ENGINE=InnoDB"
 						: " (id BYTEA PRIMARY KEY, data BYTEA, version BIGINT)"));
 				sql.execute(ddl);
+				if (!mysql)
+					sql.execute(DatabasePostgreSQL.PROC_CLEAR_IN_USE_SQL.replace("_ZezeClearInUse_", clear)
+							.replace("_ZezeDataWithVersion_", data).replace("_ZezeInstances_", instances));
 				for (boolean same : new boolean[]{false, true}) {
 					owner.setAutoCommit(false);
 					var registration = new FutureTask<>(() -> register(other, name, mysql, same));
@@ -103,7 +107,39 @@ public class TestJdbcSetInUseRace {
 					sql.execute("DELETE FROM " + instances);
 					sql.execute("DELETE FROM " + data);
 				}
+				if (!mysql) {
+					assertEquals(0, scalar(sql, "SELECT " + name + "(1, decode('01', 'hex'))"));
+					owner.setAutoCommit(false);
+					other.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+					var registration = new FutureTask<>(() -> DatabasePostgreSQL.callInUse(other, name, 2, "\1"));
+					var worker = Thread.ofVirtual().unstarted(registration);
+					try {
+						assertEquals(0, scalar(sql, "SELECT " + clear + "(1, ''::bytea)"));
+						worker.start();
+						long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+						while (scalar(sql, waitQuery) == 0) {
+							if (registration.isDone())
+								fail("末实例退出尚未提交便完成登记 " + registration.get());
+							assertTrue(System.nanoTime() < deadline);
+						}
+						owner.commit();
+						assertEquals(0, registration.get(10, TimeUnit.SECONDS));
+						assertEquals(Connection.TRANSACTION_REPEATABLE_READ, other.getTransactionIsolation());
+						assertEquals(1, scalar(sql, "SELECT count(*) FROM " + data + " WHERE id=''::bytea"));
+						assertEquals(4, scalar(sql, "SELECT " + name + "(3, decode('02', 'hex'))"));
+						assertEquals(0, scalar(sql, "SELECT " + clear + "(2, ''::bytea)"));
+						assertEquals(0, scalar(sql, "SELECT count(*) FROM " + data));
+						owner.commit();
+					} finally {
+						owner.rollback();
+						owner.setAutoCommit(true);
+						if (worker.isAlive())
+							assertTrue(worker.join(Duration.ofSeconds(16)));
+					}
+				}
 			} finally {
+				if (!mysql)
+					sql.execute("DROP FUNCTION IF EXISTS " + clear + "(integer, bytea)");
 				assertAll(() -> sql.execute((mysql ? "DROP PROCEDURE IF EXISTS " : "DROP FUNCTION IF EXISTS ")
 								+ name + (mysql ? "" : "(integer, bytea)")),
 						() -> sql.execute("DROP TABLE IF EXISTS " + instances),

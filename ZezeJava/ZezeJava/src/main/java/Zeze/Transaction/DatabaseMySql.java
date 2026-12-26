@@ -174,6 +174,8 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 			    START TRANSACTION;
 			    SET ret_value=1;
+			    -- 与清理共用稳定的版本戳行，在首次快照读之前串行化。
+			    SELECT COUNT(*) INTO row_count FROM _ZezeDataWithVersion_ WHERE id=X'%s' FOR UPDATE;
 			    IF exists (SELECT localid FROM _ZezeInstances_ WHERE localid=in_local_id) THEN
 			        SET ret_value=2;
 			        ROLLBACK;
@@ -236,7 +238,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			        COMMIT;
 			    END IF;
 			    LEAVE return_label;
-			END;""";
+			END;""".formatted(HexFormat.of().formatHex(keyOfOperatesProceduresStamp));
 
 	// 驱动异常消息可能为 null，统一做空安全子串匹配。
 	private static boolean sqlMessageContains(SQLException e, String token) {
@@ -325,6 +327,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 			    START TRANSACTION;
 			    SET ret_value=1;
+			    SELECT COUNT(*) INTO row_count FROM _ZezeDataWithVersion_ WHERE id=X'%s' FOR UPDATE;
 			    SET empty_bin = BINARY '';
 			    -- 先锁定 empty_bin 行串行化并发 clearInUse，并锁定计数 _ZezeInstances_，
 			    -- 避免最后两个实例在 REPEATABLE READ 快照读下各看到 instance_count=1 而残留 empty_bin。
@@ -340,7 +343,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			        COMMIT;
 			    END IF;
 			    LEAVE return_label;
-			END;""";
+			END;""".formatted(HexFormat.of().formatHex(keyOfOperatesProceduresStamp));
 
 	// 版本戳=三个过程体SQL文本的SHA-256（hex）。过程体任何修改都改变戳，从而触发一次DROP+CREATE。
 	static String calcOperatesProceduresStamp() {

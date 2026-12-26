@@ -273,6 +273,8 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			    row_count INTEGER;
 			BEGIN
 			    ret_value := 1;
+			    -- 登记和退出互斥，避免读取即将被末实例删除的 global。
+			    LOCK TABLE _ZezeInstances_ IN SHARE UPDATE EXCLUSIVE MODE;
 			    IF exists (SELECT 1 FROM _ZezeInstances_ WHERE localid=in_local_id) THEN
 			        ret_value := 2;
 			        RAISE EXCEPTION 'ROLLBACK';
@@ -348,6 +350,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			    row_count INTEGER;
 			BEGIN
 			    ret_value := 1;
+			    LOCK TABLE _ZezeInstances_ IN SHARE UPDATE EXCLUSIVE MODE;
 			    DELETE FROM _ZezeInstances_ WHERE localid=in_local_id;
 			    SELECT count(*) INTO instance_count FROM _ZezeInstances_;
 			    IF instance_count = 0 THEN
@@ -363,6 +366,28 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			$$;
 			""";
 
+	// 函数内部取得互斥锁后须能读取最新提交。只改变本次事务，避免影响连接池下一个借用者。
+	static int callInUse(Connection conn, String function, int localId, String global) throws SQLException {
+		conn.setAutoCommit(false);
+		try (var sql = conn.createStatement()) {
+			sql.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+			try (var ps = conn.prepareStatement("SELECT " + function + "(?,?)")) {
+				ps.setInt(1, localId);
+				ps.setBytes(2, global.getBytes(StandardCharsets.UTF_8));
+				try (var result = ps.executeQuery()) {
+					if (!result.next())
+						throw new SQLException("missing result from " + function);
+					int code = result.getInt(1);
+					conn.commit();
+					return code;
+				}
+			}
+		} catch (SQLException e) {
+			conn.rollback();
+			throw e;
+		}
+	}
+
 	private final class OperatesPostgreSQL implements Operates {
 		// 全局启动锁租期（秒），到期自动可接管。
 		private static final int LOCK_LEASE_SECONDS = 600;
@@ -371,13 +396,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		public void setInUse(int localId, String global) {
 			for (int i = 0; i < 64; ++i) {
 				try (var conn = dataSource.getConnection()) {
-					conn.setAutoCommit(true);
-					try (var ps = conn.prepareCall("{CALL _ZezeSetInUse_(?,?,?)}")) {
-						ps.setInt(1, localId); // in_local_id
-						ps.setBytes(2, global.getBytes(StandardCharsets.UTF_8)); // in_global
-						ps.registerOutParameter(3, Types.INTEGER); // ret_value
-						ps.executeUpdate();
-						switch (ps.getInt(3)) {
+					switch (callInUse(conn, "_ZezeSetInUse_", localId, global)) {
 						case 0:
 							return;
 						case 1:
@@ -394,7 +413,6 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 							throw new IllegalStateException("Instance Greater Than One But No Global");
 						default:
 							throw new IllegalStateException("Unknown Return Value");
-						}
 					}
 				} catch (SQLException e) {
 					if (!sqlMessageContains(e, "deadlock detected"))
@@ -407,14 +425,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		@Override
 		public int clearInUse(int localId, String global) {
 			try (var conn = dataSource.getConnection()) {
-				conn.setAutoCommit(true);
-				try (var ps = conn.prepareCall("{CALL _ZezeClearInUse_(?,?,?)}")) {
-					ps.setInt(1, localId); // in_local_id
-					ps.setBytes(2, global.getBytes(StandardCharsets.UTF_8)); // in_global
-					ps.registerOutParameter(3, Types.INTEGER); // ret_value
-					ps.executeUpdate();
-					return ps.getInt(3); // Clear 不报告错误，直接返回。
-				}
+				return callInUse(conn, "_ZezeClearInUse_", localId, global);
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
 			}

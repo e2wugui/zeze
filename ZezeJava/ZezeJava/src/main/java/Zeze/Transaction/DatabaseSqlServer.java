@@ -331,7 +331,8 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 						                    begin
 						                        BEGIN TRANSACTION
 						                        set @ReturnValue=1
-						                        if exists (select localid from _ZezeInstances_ where localid = @localid)
+						                        -- 登记和退出共用实例表独占锁，持有到 global 更新提交。
+						                        if exists (select localid from _ZezeInstances_ with (tablockx) where localid = @localid)
 						                        begin
 						                            set @ReturnValue=2
 						                            ROLLBACK TRANSACTION
@@ -414,7 +415,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 						begin
 							BEGIN TRANSACTION
 							set @ReturnValue=1
-							delete from _ZezeInstances_ where localid=@localid
+							delete from _ZezeInstances_ with (tablockx) where localid=@localid
 							DECLARE @InstanceCount int
 							set @InstanceCount=0
 							select @InstanceCount=count(*) from _ZezeInstances_

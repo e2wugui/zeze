@@ -327,6 +327,14 @@ public class TestMysqlOperatesProceduresStamp {
 
 	@Test
 	public void testInUseProceduresUseLockingReadsAndMatchStamp() throws Exception {
+		var stampLock = "WHERE id=X'" + java.util.HexFormat.of().formatHex(DatabaseMySql.keyOfOperatesProceduresStamp)
+				+ "' FOR UPDATE;";
+		for (var procedure : List.of(DatabaseMySql.PROC_SET_IN_USE_SQL, DatabaseMySql.PROC_CLEAR_IN_USE_SQL)) {
+			var sql = normalized(procedure);
+			int lock = sql.indexOf(stampLock);
+			Assertions.assertTrue(lock > 0 && lock < sql.indexOf("_ZezeInstances_"),
+					"必须在读取实例快照或删除实例前锁定过程版本行");
+		}
 		// _ZezeSetInUse_ 在 REPEATABLE READ 下必须对 _ZezeInstances_ 计数使用 FOR UPDATE 锁定读
 		Assertions.assertTrue(
 				normalized(DatabaseMySql.PROC_SET_IN_USE_SQL).contains(
