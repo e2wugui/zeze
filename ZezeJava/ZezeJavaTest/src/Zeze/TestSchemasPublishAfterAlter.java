@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.DatabaseMemory;
 import Zeze.Transaction.DatabaseRelationalMapping;
+import Zeze.Util.Str;
 import harness.Fast;
 import harness.FastServerIds;
 import org.junit.jupiter.api.Assertions;
@@ -56,6 +57,43 @@ public class TestSchemasPublishAfterAlter {
 				return Map.of("long", "bigint");
 			}
 		};
+	}
+
+	@Test
+	void schemaUpgradeCrossesUnsignedMajorBoundary() throws Exception {
+		var conf = new Config();
+		conf.setNoDatabase(true);
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.takeoverPoolNext());
+		conf.setDefaultTableConf(new Config.TableConf());
+		var app = new Application("UnsignedSchemaVersion", conf);
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseUrl("schemas_publish_deferred_" + conf.getServerId());
+		var db = new DatabaseMemory(null, dbConf);
+		app.getDatabases().put("", db);
+		var lower = Str.parseVersion("32767.65535.65535.65535");
+		var higher = Str.parseVersion("32768.0.0.0");
+		conf.setAppVersion(lower);
+		app.setSchemas(schemas(1));
+		app.schemasCompatible();
+		app.publishSchemas();
+
+		conf.setAppVersion(higher);
+		var incompatible = schemas(1);
+		incompatible.beans.get("PublishDeferredBean").getVariables().get(1).typeName = "string";
+		app.setSchemas(incompatible);
+		Assertions.assertThrows(IllegalStateException.class, app::schemasCompatible);
+		app.setSchemas(schemas(2));
+		app.schemasCompatible();
+		app.publishSchemas();
+
+		conf.setAppVersion(lower);
+		app.setSchemas(schemas(1));
+		app.schemasCompatible();
+		assertEquals(higher, requireNonNull(app.getSchemasPrevious()).getAppVersion());
+		app.publishSchemas();
+		app.schemasCompatible();
+		assertEquals(higher, requireNonNull(app.getSchemasPrevious()).getAppVersion());
 	}
 
 	@Test

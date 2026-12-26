@@ -604,7 +604,7 @@ public final class Application extends ReentrantLock {
 					schemasPrevious = null;
 					throw new IllegalStateException("Schemas Implement Changed? serverId=" + serverId, ex);
 				}
-				if (schemas.getAppVersion() < schemasPrevious.getAppVersion()) {
+				if (Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0) {
 					logger.info("OldAppVersion Skip.");
 					return;
 				}
@@ -622,7 +622,7 @@ public final class Application extends ReentrantLock {
 	void publishSchemas() throws Exception {
 		if (schemas == null)
 			return;
-		if (schemasPrevious != null && schemas.getAppVersion() < schemasPrevious.getAppVersion())
+		if (schemasPrevious != null && Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0)
 			return;
 		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
 		var keyOfSchemas = ByteBuffer.Allocate(32);
@@ -640,7 +640,7 @@ public final class Application extends ReentrantLock {
 					schemasPrevious = null;
 					throw new IllegalStateException("Schemas Implement Changed? serverId=" + serverId, ex);
 				}
-				if (schemas.getAppVersion() < schemasPrevious.getAppVersion()) {
+				if (Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0) {
 					logger.info("OldAppVersion Skip Publish.");
 					return;
 				}

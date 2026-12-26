@@ -427,7 +427,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 		var appVer = getZeze().getConfig().getAppVersion();
 		var root = _tNodeRoot.getOrAdd(serverId);
 		checkTimerFence(serverId, root); // 插链前fence：被接管则致命退出，不再写链
-		if (root.getVersion() < appVer)
+		if (Long.compareUnsigned(root.getVersion(), appVer) < 0)
 			root.setVersion(appVer);
 		var nodeId = root.getHeadNodeId();
 		if (nodeId == 0) // 如果整个双链表是空的
@@ -626,7 +626,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 		var appVer = getZeze().getConfig().getAppVersion();
 		var root = _tNodeRoot.getOrAdd(serverId);
 		checkTimerFence(serverId, root); // 插链前fence：被接管则致命退出，不再写链
-		if (root.getVersion() < appVer)
+		if (Long.compareUnsigned(root.getVersion(), appVer) < 0)
 			root.setVersion(appVer);
 		var nodeId = root.getHeadNodeId();
 		if (nodeId == 0) // 如果整个双链表是空的
@@ -1430,7 +1430,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 			long srcHeadNodeId, srcTailNodeId;
 			if (src == null || (srcHeadNodeId = src.getHeadNodeId()) == 0 || (srcTailNodeId = src.getTailNodeId()) == 0)
 				return 0;
-			if (src.getVersion() > getZeze().getConfig().getAppVersion())
+			if (Long.compareUnsigned(src.getVersion(), getZeze().getConfig().getAppVersion()) > 0)
 				return -1; // 高版本数据不接管，返回 veto 留给高版本进程
 			var srcHead = _tNodes.get(srcHeadNodeId);
 			var srcTail = _tNodes.get(srcTailNodeId);
@@ -1438,7 +1438,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 				throw new IllegalStateException("maybe operate before timer created.");
 
 			var root = _tNodeRoot.getOrAdd(getZeze().getConfig().getServerId());
-			root.setVersion(Math.max(root.getVersion(), src.getVersion()));
+			if (Long.compareUnsigned(root.getVersion(), src.getVersion()) < 0)
+				root.setVersion(src.getVersion());
 			var headNodeId = root.getHeadNodeId();
 			var tailNodeId = root.getTailNodeId();
 			var head = _tNodes.get(headNodeId);
@@ -1519,7 +1520,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 						orphanRemoved = true;
 						continue;
 					}
-					if (index.getVersion() > appVer) // 无法保证高版本定时器的处理,等待各模块启动后重建定时器
+					if (Long.compareUnsigned(index.getVersion(), appVer) > 0) // 无法保证高版本定时器的处理,等待各模块启动后重建定时器
 						continue;
 
 					// 须在 schedule 之前更新归属 serverId，防止断点恢复后部分条目仍保留旧 serverId

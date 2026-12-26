@@ -95,6 +95,27 @@ public class TestTimerLoadExhaustedCron {
 	}
 
 	@Test
+	void olderMajorVersionSkipsNewerTimersAcrossSignBit() throws Exception {
+		var higher = Zeze.Util.Str.parseVersion("32768");
+		app.getConfig().setAppVersion(higher);
+		timer.start();
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			timer.scheduleNamed("later", TimerSpec.ofDelay(600_000), NoopHandle.class);
+			timer.scheduleNamed("calendar", TimerTestEnv.pendingCron(), NoopHandle.class);
+			assertEquals(higher, timer._tNodeRoot.get(ServerId).getVersion());
+			return Procedure.Success;
+		}, "register").call());
+		timer.stop();
+		app.getConfig().setAppVersion(Zeze.Util.Str.parseVersion("32767"));
+		timer.start();
+		assertEquals(0, timer.timerFutures.size());
+		timer.stop();
+		app.getConfig().setAppVersion(higher);
+		timer.start();
+		assertEquals(2, timer.timerFutures.size());
+	}
+
+	@Test
 	@Timeout(60)
 	public void testExhaustedCronRowRemovedOnLoad() throws Exception {
 		timer.start();
