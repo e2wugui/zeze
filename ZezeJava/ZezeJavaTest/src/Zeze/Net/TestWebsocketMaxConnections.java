@@ -97,6 +97,70 @@ public class TestWebsocketMaxConnections {
 		};
 	}
 
+	@Test
+	public void handshakeCallbackFailureClosesRegisteredSocket() throws Exception {
+		Task.tryInitThreadPool();
+		var failure = new java.io.IOException("handshake callback failed");
+		var closed = new AtomicInteger();
+		var disposed = new AtomicInteger();
+		var received = new AtomicInteger();
+		var service = new Service("ws-handshake-failure") {
+			@Override
+			public void OnHandshakeDone(AsyncSocket socket) throws Exception {
+				throw failure;
+			}
+
+			@Override
+			public void OnSocketClose(AsyncSocket socket, @Nullable Throwable cause) throws Exception {
+				super.OnSocketClose(socket, cause);
+				closed.incrementAndGet();
+			}
+
+			@Override
+			public void OnSocketDisposed(AsyncSocket socket) throws Exception {
+				super.OnSocketDisposed(socket);
+				disposed.incrementAndGet();
+			}
+
+			@Override
+			public boolean OnSocketProcessInputBuffer(AsyncSocket socket, Zeze.Serialize.ByteBuffer input) {
+				received.incrementAndGet();
+				return true;
+			}
+		};
+		try (var netty = new FixtureNetty(); var server = new HttpServer()) {
+			var finished = new java.util.concurrent.CompletableFuture<Zeze.Netty.HttpExchange>();
+			var handle = new WebsocketHandle("/ws", server) {
+				@Override
+				public void onOpen(Zeze.Netty.HttpExchange exchange) throws Exception {
+					try {
+						super.onOpen(exchange);
+					} finally {
+						finished.complete(exchange);
+					}
+				}
+			};
+			handle.setService(service);
+			handle.start();
+			server.start(netty, 0).get(10, TimeUnit.SECONDS);
+			try (var client = new java.net.Socket("127.0.0.1", server.getPort())) {
+				client.getOutputStream().write(("GET /ws HTTP/1.1\r\nHost: localhost\r\n"
+						+ "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+						+ "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+						.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+				var exchange = finished.get(10, TimeUnit.SECONDS);
+				Assertions.assertEquals(0, service.getSocketCount());
+				Assertions.assertTrue(exchange.isClosed());
+				handle.onContent(exchange, io.netty.buffer.Unpooled.EMPTY_BUFFER, false, true);
+				Assertions.assertEquals(0, received.get());
+				Assertions.assertEquals(1, closed.get());
+				Assertions.assertEquals(1, disposed.get());
+			}
+		} finally {
+			service.stop();
+		}
+	}
+
 	// 服务端：maxConnections=1下第2条websocket升级连接必须被拒——不入socketMap、
 	// 不回调OnHandshakeDone、连接被显式关闭（修复前全部照常接受）
 	@Test

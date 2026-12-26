@@ -72,6 +72,9 @@ public class WebsocketHandle implements HttpWebSocketHandle {
 			svc.tryAccept(websocket);
 		} catch (IllegalStateException e) { // too many connections
 			websocket.close(e);
+		} catch (Exception e) {
+			websocket.close(e);
+			throw e;
 		}
 	}
 
