@@ -48,17 +48,58 @@ public class TestConnectorConnectedOwnerCheck {
 		}
 
 		@Override
-		public boolean isClosed() {
-			return false;
-		}
-
-		@Override
 		protected void doClose(@Nullable Throwable ex, boolean gracefully) {
 	}
 
 		@Override
 		public boolean Send(byte [] bytes, int offset, int length) {
 			return true;
+		}
+	}
+
+	@Test
+	public void synchronousWebsocketFailureRetriesOnce() throws Exception {
+		Task.tryInitThreadPool();
+		var connector = new Connector(true, "ws://localhost/");
+		connector.setInitialReconnectDelay(60_000);
+		var service = new Service("synchronous.failure") {
+			final StubSocket failed = new StubSocket(this);
+			final StubSocket next = new StubSocket(this);
+
+			@Override
+			public AsyncSocket newWebsocketClient(String url, @Nullable Object state, @Nullable Connector owner) {
+				if (failed.isClosed())
+					return next;
+				failed.close();
+				try {
+					requireNonNull(owner).OnSocketClose(failed, new IOException("synchronous failure"));
+				} catch (Exception e) {
+					throw new AssertionError(e);
+				}
+				return failed;
+			}
+		};
+		connector.SetService(service);
+		try {
+			connector.start();
+			Assertions.assertNull(connector.getSocket());
+			var task = Connector.class.getDeclaredField("reconnectTask");
+			task.setAccessible(true);
+			var retry = (java.util.concurrent.Future<?>)requireNonNull(task.get(connector));
+			connector.OnSocketClose(service.failed, null);
+			Assertions.assertSame(retry, task.get(connector));
+			harness.ScheduledActions.firePending(retry);
+			Assertions.assertSame(service.next, connector.getSocket());
+			connector.OnSocketClose(service.failed, null);
+			Assertions.assertSame(service.next, connector.getSocket());
+			service.next.close();
+			connector.OnSocketClose(service.next, null);
+			var pending = (java.util.concurrent.Future<?>)requireNonNull(task.get(connector));
+			connector.stop();
+			Assertions.assertTrue(pending.isCancelled());
+		} finally {
+			connector.stop();
+			service.stop();
 		}
 	}
 

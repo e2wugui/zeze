@@ -212,14 +212,17 @@ public class Connector extends ReentrantLock {
 	public void OnSocketClose(AsyncSocket closed, @Nullable Throwable e) throws Exception {
 		lock();
 		try {
-			if (socket == closed) {
-				brokenTime = System.currentTimeMillis();
-				stop(e);
-				tryReconnect();
-			}
+			if (socket == closed)
+				handleClosed(e);
 		} finally {
 			unlock();
 		}
+	}
+
+	private void handleClosed(@Nullable Throwable e) {
+		brokenTime = System.currentTimeMillis();
+		stop(e);
+		tryReconnect();
 	}
 
 	public void OnSocketConnected(AsyncSocket so) {
@@ -301,6 +304,9 @@ public class Connector extends ReentrantLock {
 			socket = null == url || url.isBlank()
 					? svc.newClientSocket(hostNameOrAddress, port, userState, this)
 					: svc.newWebsocketClient(url, userState, this);
+			// WebSocket 的完成回调可能在构造线程同步关闭，早于 socket 字段赋值。
+			if (socket.isClosed())
+				handleClosed(new IOException("socket closed during creation: " + getName()));
 		} catch (Exception e) {
 			tryReconnect();
 			throw e;
