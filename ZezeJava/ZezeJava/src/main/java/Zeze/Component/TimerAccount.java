@@ -50,6 +50,7 @@ public class TimerAccount extends TimerOnlineBase<BAccountClientId> {
 		// online timer 生命期和 Online.Local 一致。
 		online.getLocalRemoveEvents().add(EventDispatcher.Mode.RunEmbed, this::onLocalRemoveEvent);
 		online.getLoginEvents().add(EventDispatcher.Mode.RunEmbed, this::onLoginEvent);
+		online.getReloginEvents().add(EventDispatcher.Mode.RunEmbed, this::onLoginEvent);
 	}
 
 	// ///////////////////////////////////////////////////////////////

@@ -159,7 +159,7 @@ public final class FastServerIds {
 	public static final int TEST_CACHE_DIR_LOCK = seg("TestCacheDirLock", 12826, 1);
 	public static final int TEST_CREATE_DATABASE_CLOSES_ON_FAILURE = seg("TestCreateDatabaseClosesOnFailure", 12850, 1);
 
-	public static final int TEST_OFFLINE_TIMER_BOOKKEEPING = seg("TestOfflineTimerBookkeeping", 16181, 6);
+	public static final int TEST_OFFLINE_TIMER_BOOKKEEPING = seg("TestOfflineTimerBookkeeping", 16181, 7);
 	public static final int TEST_RC_PASSTHROUGH = seg("TestRcPassthrough", 16191, 6);
 	public static final int TEST_TRANSMIT_UNKNOWN_ACTION = seg("TestTransmitUnknownAction", 16201, 3);
 	public static final int TEST_LOAD_BASE_CHAIN_RESILIENCE = seg("TestLoadBaseChainResilience", 16211, 10);

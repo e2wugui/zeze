@@ -82,6 +82,7 @@ public class TestOfflineTimerBookkeeping {
 		final Application zeze;
 		final Timer timer;
 		final TimerAccount accountTimer;
+		final TestArchOnline archOnline;
 		final TimerRole roleTimer;
 		final TestGameOnline gameOnline;
 		final Zeze.Game.Online otherOnline;
@@ -107,7 +108,7 @@ public class TestOfflineTimerBookkeeping {
 
 			// 真实 Arch Online + TimerAccount。
 			// Online必须在zeze.start()之前构造：其表在start时open。
-			var archOnline = new TestArchOnline(appBase);
+			archOnline = new TestArchOnline(appBase);
 			// 先装账号，再装角色。只构造 TimerAccount 不能让真实 OfflineHandle 找到它。
 			timer = zeze.getTimer();
 			var implField = ProviderApp.class.getDeclaredField("providerImplement");
@@ -194,6 +195,34 @@ public class TestOfflineTimerBookkeeping {
 	@Test
 	public void testRoleOfflineHandleExceptionCleansBookkeeping() throws Exception {
 		checkRole("offlineTimer.roleThrow", 16112L, ThrowHandle.class);
+	}
+
+	@Test
+	public void accountReloginReleasesOfflineNameOnlyOnCommit() throws Exception {
+		String id = "offlineTimer.accountRelogin";
+		try (var env = new Env(id)) {
+			Supplier<Boolean> schedule = () -> env.accountTimer.scheduleOfflineNamed(id, "acc", "client",
+					TimerSpec.ofDelay(60_000).times(1), NormalHandle.class, null);
+			Assertions.assertEquals(Procedure.Success, env.zeze.newProcedure(() -> {
+				Assertions.assertTrue(schedule.get());
+				return Procedure.Success;
+			}, "schedule").call());
+			for (long result : new long[]{Procedure.LogicError, Procedure.Success}) {
+				Assertions.assertFalse(accountBookkeepingGone(env, "acc", "client", id));
+				Assertions.assertEquals(result, env.zeze.newProcedure(() -> {
+					Assertions.assertNotNull(env.timer.getTimerIndex(id));
+					Assertions.assertEquals(0, env.archOnline.getReloginEvents().triggerEmbed(env.archOnline,
+							new Zeze.Arch.LoginArgument("acc", "client")));
+					Assertions.assertNull(env.timer.getTimerIndex(id));
+					return result;
+				}, "relogin").call());
+			}
+			Assertions.assertTrue(accountBookkeepingGone(env, "acc", "client", id));
+			Assertions.assertEquals(Procedure.Success, env.zeze.newProcedure(() -> {
+				Assertions.assertTrue(schedule.get());
+				return Procedure.Success;
+			}, "reuseName").call());
+		}
 	}
 
 	@Test
