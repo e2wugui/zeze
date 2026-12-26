@@ -1,6 +1,7 @@
 package Zeze.Transaction;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import Zeze.Util.ZezeCounter;
 import harness.Fast;
@@ -20,6 +21,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class TestProcedureStatisticsRateWatch {
 
 	@Test
+	public void slowCallbackExtendsNextSamplingInterval() {
+		var name = getClass().getName() + "." + java.util.UUID.randomUUID();
+		var counter = ZezeCounter.instance.allocProcedureCounter(name);
+		var clock = new AtomicLong();
+		var calls = new AtomicInteger();
+		var watcher = new ProcedureStatistics.Watcher(name, 1000, () -> {
+			calls.incrementAndGet();
+			clock.addAndGet(10_000_000_000L);
+		}, clock::get);
+		for (int i = 0; i < 30_000; i++)
+			counter.end(0, 1000);
+		clock.addAndGet(30_000_000_000L);
+		watcher.check();
+		assertEquals(1, calls.get());
+		for (int i = 0; i < 32_000; i++)
+			counter.end(0, 1000);
+		clock.addAndGet(30_000_000_000L);
+		watcher.check();
+		assertEquals(1, calls.get(), "32000 次 / 40 秒未达阈值");
+		clock.addAndGet(30_000_000_000L);
+		watcher.check();
+		assertEquals(1, calls.get());
+	}
+
+	@Test
 	public void rateThresholdTriggersOnMonotonicDelta() {
 		// 默认ZezeCounter实现即PerfCounter（提供单调累计源），见类注释的知情边界。
 		assertTrue(ZezeCounter.instance instanceof Zeze.Util.PerfCounter,
@@ -28,7 +54,8 @@ public class TestProcedureStatisticsRateWatch {
 		var name = getClass().getName() + "." + java.util.UUID.randomUUID();
 		var handleRan = new AtomicInteger();
 		var counter = ZezeCounter.instance.allocProcedureCounter(name);
-		var watcher = new ProcedureStatistics.Watcher(name, 1, handleRan::incrementAndGet);
+		var clock = new AtomicLong();
+		var watcher = new ProcedureStatistics.Watcher(name, 1, handleRan::incrementAndGet, clock::get);
 
 		watcher.check(); // 基线：构造以来的增量为0，不得触发
 		assertEquals(0, handleRan.get(), "无执行不得触发");
@@ -37,8 +64,12 @@ public class TestProcedureStatisticsRateWatch {
 			counter.end(0, 1000);
 
 		watcher.check();
+		assertEquals(0, handleRan.get(), "零间隔不触发也不丢弃增量");
+		clock.addAndGet(30_000_000_000L);
+		watcher.check();
 		assertEquals(1, handleRan.get(), "达到阈值的执行速率必须触发回调（周期快照差分恒0永不触发）");
 
+		clock.addAndGet(30_000_000_000L);
 		watcher.check(); // 无新增执行：单调差分回到0，不得重复触发
 		assertEquals(1, handleRan.get(), "无新增执行不得重复触发");
 	}

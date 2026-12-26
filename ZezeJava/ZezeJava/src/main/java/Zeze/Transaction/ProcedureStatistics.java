@@ -1,5 +1,7 @@
 package Zeze.Transaction;
 
+import java.util.function.LongSupplier;
+
 import Zeze.Util.PerfCounter;
 import Zeze.Util.TaskSpec;
 import Zeze.Util.TimerFuture;
@@ -25,11 +27,19 @@ public final class ProcedureStatistics {
 		private final String procedureName;
 		private final long reach;
 		private final Runnable reachHandle;
+		private final LongSupplier nanoTime;
 		private long last;
+		private long lastNanos;
 
 		Watcher(String procedureName, long reachPerSecond, Runnable handle) {
+			this(procedureName, reachPerSecond, handle, System::nanoTime);
+		}
+
+		Watcher(String procedureName, long reachPerSecond, Runnable handle, LongSupplier nanoTime) {
+			this.nanoTime = nanoTime;
 			this.procedureName = procedureName;
 			last = getTotalCount(procedureName);
+			lastNanos = nanoTime.getAsLong();
 			reach = reachPerSecond;
 			reachHandle = handle;
 		}
@@ -43,14 +53,20 @@ public final class ProcedureStatistics {
 
 		void check() {
 			long total = getTotalCount(procedureName);
-			if ((total - last) * 1000 / CheckPeriod >= reach) {
+			long now = nanoTime.getAsLong();
+			long elapsed = now - lastNanos;
+			if (elapsed <= 0)
+				return;
+			long delta = total - last;
+			last = total;
+			lastNanos = now;
+			if (delta * 1_000_000_000.0 / elapsed >= reach) {
 				try {
 					reachHandle.run();
 				} catch (Throwable e) { // logger.error
 					ZezeCounter.logger.error("ProcedureStatistics.Watcher.check exception:", e);
 				}
 			}
-			last = total;
 		}
 	}
 }
