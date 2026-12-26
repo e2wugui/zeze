@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Application;
@@ -51,6 +52,7 @@ public class TestFormalCheckpoint {
 	}
 	static final class Values extends TableX<Long, Value> {
 		Values() { super(991970, "TestFormalCheckpoint_Values"); }
+		Values(int id, String name) { super(id, name); }
 		@Override public boolean isMemory() { return false; }
 		@Override public Class<Long> getKeyClass() { return Long.class; }
 		@Override public Class<Value> getValueClass() { return Value.class; }
@@ -67,6 +69,10 @@ public class TestFormalCheckpoint {
 	}
 	private static Application start(Path path, Values table, String mode, int offset, boolean traceChild)
 			throws Exception {
+		return start(path, table, mode, offset, traceChild, null);
+	}
+	private static Application start(Path path, Values table, String mode, int offset, boolean traceChild,
+									 @Nullable Values second) throws Exception {
 		var c = new Config();
 		c.setServerId(FastServerIds.TEST_FORMAL_CHECKPOINT + offset);
 		c.setServiceManager("disable");
@@ -90,6 +96,8 @@ public class TestFormalCheckpoint {
 		if (traceChild)
 			stage("application-constructed");
 		app.addTable("", table);
+		if (second != null)
+			app.addTable("", second);
 		if (traceChild)
 			stage("application-start-begin");
 		app.start();
@@ -197,8 +205,47 @@ public class TestFormalCheckpoint {
 		} finally { app.stop(); }
 	}
 
+	@Fast
+	@Test void reversedBatchesBorrowPoolsInTheSameOrder() throws Exception {
+		var a = new Values();
+		var b = new Values(991971, "TestFormalCheckpoint_Second");
+		var app = start(temp.resolve("pools"), a, "async", 0, false, b);
+		try (var workers = Executors.newFixedThreadPool(2)) {
+			var first = inject(a);
+			var second = inject(b);
+			first.getConf().setName("A");
+			second.getConf().setName("B");
+			var forward = List.<Record>of(put(app, a, 1, 10), put(app, b, 1, 11));
+			var reverse = List.<Record>of(put(app, b, 2, 22), put(app, a, 2, 20));
+			var checkpoint = Objects.requireNonNull(app.getCheckpoint());
+			var ready = new CountDownLatch(2);
+			var tasks = Stream.of(forward, reverse).map(batch -> workers.submit(() -> {
+				ready.countDown();
+				await(ready);
+				var order = new java.util.ArrayList<String>();
+				FaultDatabase.order.set(order);
+				try {
+					checkpoint.flush(batch);
+					return order;
+				} finally {
+					FaultDatabase.order.remove();
+				}
+			})).toList();
+			for (var task : tasks)
+				assertEquals(List.of("A", "B"), task.get(20, TimeUnit.SECONDS));
+			assertEquals(1, first.pool.availablePermits());
+			assertEquals(1, second.pool.availablePermits());
+			assertEquals(11, disk(b, 1));
+			assertEquals(20, disk(a, 2));
+		} finally {
+			app.stop();
+		}
+	}
+
 	/** Wrap only the primary storage boundary, preserving the actual RocksDB transaction. */
 	static final class FaultDatabase extends Database {
+		static final ThreadLocal<@Nullable List<String>> order = new ThreadLocal<>();
+		final Semaphore pool = new Semaphore(1);
 		final Database delegate;
 		final Database.Table target;
 		int failuresLeft;
@@ -221,9 +268,25 @@ public class TestFormalCheckpoint {
 				if (crashAt.equals("afterDb")) halt(crashAt);
 			}
 			@Override public void rollback() { inner.rollback(); rolledBack = true; }
-			@Override public void close() throws Exception { inner.close(); closed = true; }
+			@Override public void close() throws Exception {
+				inner.close();
+				closed = true;
+				if (order.get() != null)
+					pool.release();
+			}
 		}
-		@Override public Database.Transaction beginTransaction() { return new Tx(); }
+		@Override public Database.Transaction beginTransaction() {
+			var trace = order.get();
+			if (trace == null)
+				return new Tx();
+			try {
+				assertTrue(pool.tryAcquire(5, TimeUnit.SECONDS));
+			} catch (InterruptedException e) {
+				throw new AssertionError(e);
+			}
+			trace.add(getConf().getName());
+			return new Tx();
+		}
 		@Override public boolean isLocalSingleProcess() { return delegate.isLocalSingleProcess(); }
 		@Override public boolean supportsLeaseFence() { return delegate.supportsLeaseFence(); }
 		@Override public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {

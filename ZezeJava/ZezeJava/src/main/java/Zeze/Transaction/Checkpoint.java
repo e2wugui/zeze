@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -561,6 +562,13 @@ public final class Checkpoint {
 			if (databases.isEmpty())
 				return;
 			batch.encode();
+			// 多库批次可能以相反的表序进入，统一借连接顺序，写入和提交仍沿用原顺序。
+			Collection<Database> borrowOrder = databases;
+			if (databases.size() > 1) {
+				var sorted = new ArrayList<>(databases);
+				sorted.sort(Comparator.comparing(db -> db.getConf().getName()));
+				borrowOrder = sorted;
+			}
 
 			boolean hasInvolvedShards = singleShardInvolved || (involvedShardSet != null && !involvedShardSet.isEmpty());
 			if (ga != null && !fenceDatabases.isEmpty() && hasInvolvedShards) {
@@ -593,7 +601,7 @@ public final class Checkpoint {
 						}
 					}
 				}
-				flushWithLeaseFence(ga, batch, databases, fenceDatabases, fencedAgents, borrowedTokens);
+				flushWithLeaseFence(ga, batch, databases, borrowOrder, fenceDatabases, fencedAgents, borrowedTokens);
 				return;
 			}
 
@@ -601,7 +609,7 @@ public final class Checkpoint {
 			for (int attempt = 1; ; attempt++) {
 				var dts = new IdentityHashMap<Database, Database.Transaction>();
 				try {
-					for (var database : databases)
+					for (var database : borrowOrder)
 						dts.put(database, database.beginTransaction());
 					batch.writeTo(dts);
 					for (var database : databases)
@@ -664,6 +672,7 @@ public final class Checkpoint {
 	private void flushWithLeaseFence(IGlobalAgent ga,
 									 FlushBatch batch,
 									 LinkedHashSet<Database> databases,
+									 Collection<Database> borrowOrder,
 									 ArrayList<Database> fenceDatabases,
 									 GlobalAgentBase[] fencedAgents,
 									 LeaseFence.SlotToken[] tokens) {
@@ -683,7 +692,7 @@ public final class Checkpoint {
 			boolean commitEntered = false;
 			var dts = new IdentityHashMap<Database, Database.Transaction>();
 			try {
-				for (var database : databases)
+				for (var database : borrowOrder)
 					dts.put(database, database.beginTransaction());
 				for (var db : fenceDatabases) {
 					var dt = dts.get(db);
