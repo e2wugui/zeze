@@ -102,6 +102,7 @@ public final class Transaction {
 		return procedureStack;
 	}
 
+	/** 终局日志仅执行进入日志阶段前注册的动作，执行中追加的动作不会执行。 */
 	public void addLogAction(Runnable action) {
 		if (null == logActions)
 			logActions = new ArrayList<>();
@@ -647,18 +648,7 @@ public final class Transaction {
 			assertLeaseValidOrHalt(proc);
 
 			try {
-				if (null != logActions) {
-					// 日志动作失败不能阻止监听通知和提交回调。
-					for (var act : logActions) {
-						try {
-							act.run();
-						} catch (AssertionError | Zeze.Application.LeaseHaltedError e) {
-							throw e;
-						} catch (Throwable e) {
-							logger.error("finalCommit({}) logAction exception:", proc, e);
-						}
-					}
-				}
+				runLogActions(proc, "finalCommit");
 				if (changes != null)
 					changes.notifyListener();
 				triggerCommitActions(proc);
@@ -674,6 +664,20 @@ public final class Transaction {
 		}
 	}
 
+	private void runLogActions(Procedure procedure, String phase) {
+		if (logActions == null)
+			return;
+		for (int i = 0, count = logActions.size(); i < count; i++) {
+			try {
+				logActions.get(i).run();
+			} catch (AssertionError | Zeze.Application.LeaseHaltedError e) {
+				throw e;
+			} catch (Throwable e) {
+				logger.error("{}({}) logAction exception:", phase, procedure, e);
+			}
+		}
+	}
+
 	private void finalRollback(Procedure procedure) {
 		for (var ra : accessedRecords.values())
 			ra.atomicTupleRecord.record().setNotFresh();
@@ -685,18 +689,7 @@ public final class Transaction {
 		// 事务回滚或异常退出返回调用方前校验读租约，防止挂起恢复后外泄过期缓存读值。
 		assertLeaseValidOrHalt(procedure);
 		try {
-			if (null != logActions) {
-				// 日志动作失败不能阻止后续日志和回滚回调。
-				for (var act : logActions) {
-					try {
-						act.run();
-					} catch (AssertionError | Zeze.Application.LeaseHaltedError e) {
-						throw e;
-					} catch (Throwable e) {
-						logger.error("finalRollback({}) logAction exception:", procedure, e);
-					}
-				}
-			}
+			runLogActions(procedure, "finalRollback");
 			triggerRollbackActions(procedure);
 		} catch (AssertionError ex) {
 			throw ex;

@@ -5,6 +5,8 @@ import static java.util.Objects.requireNonNull;
 import org.jspecify.annotations.NullMarked;
 
 import harness.FastServerIds;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
@@ -36,6 +38,36 @@ public class TestFinalActionsIsolation {
 		dbConf.setDatabaseUrl("finalactions_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		return new Application("TestFinalActionsIsolation@" + conf.getServerId(), conf);
+	}
+
+	@Test
+	public void reentrantLogActionsDoNotInterruptFinalization() throws Exception {
+		var app = Map2TestSupport.newApp("reentrantLogActions");
+		try {
+			var table = (demo.Module1.tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
+			var events = new ArrayList<String>();
+			table.getChangeListenerMap().addListener((key, record) -> events.add("listener"));
+			for (long result : new long[]{Procedure.Success, Procedure.LogicError}) {
+				events.clear();
+				Assertions.assertEquals(result, app.newProcedure(() -> {
+					var txn = requireNonNull(Transaction.getCurrent());
+					txn.addLogAction(() -> {
+						events.add("first");
+						txn.addLogAction(() -> events.add("reentrant"));
+					});
+					txn.addLogAction(() -> events.add("second"));
+					Transaction.whileCommit(() -> events.add("commit"));
+					Transaction.whileRollback(() -> events.add("rollback"));
+					table.getOrAdd(1L).setInt_1((int)result);
+					return result;
+				}, "reentrantLog").call());
+				Assertions.assertEquals(result == Procedure.Success
+						? List.of("first", "second", "listener", "commit")
+						: List.of("first", "second", "rollback"), events);
+			}
+		} finally {
+			app.stop();
+		}
 	}
 
 	@Test
