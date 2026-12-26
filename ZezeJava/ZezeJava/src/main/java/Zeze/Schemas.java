@@ -969,10 +969,14 @@ public class Schemas implements Serializable {
 		}
 
 		public String createTableSql() {
+			return createTableSql(true);
+		}
+
+		public String createTableSql(boolean ifNotExists) {
 			if (current.isEmpty())
 				throw new IllegalStateException("no column");
 			var sb = new StringBuilder();
-			sb.append("CREATE TABLE IF NOT EXISTS ").append(tableName).append('(');
+			sb.append(ifNotExists ? "CREATE TABLE IF NOT EXISTS " : "CREATE TABLE ").append(tableName).append('(');
 			for (var c : current)
 				sb.append(c.name).append(' ').append(c.sqlType).append(',');
 			sb.append("PRIMARY KEY(");

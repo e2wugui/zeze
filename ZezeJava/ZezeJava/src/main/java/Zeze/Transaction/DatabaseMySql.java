@@ -727,9 +727,6 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 		public TableMysqlRelational(String name) {
 			this.name = name;
-			// isNew 仅用来在Schemas比较的时候可选的忽略被删除的表，这里没有跟Create原子化。
-			// create table if not exists 在表已存在时返回warning，由此检测isNew（原子性由数据库保证）。
-			isNew = true;
 			var table = getDatabase().getTable(name);
 			if (table == null)
 				throw new IllegalStateException("not found table: " + name);
@@ -737,22 +734,20 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			if (r == null)
 				throw new IllegalStateException("relational table metadata missing: " + name);
 			keyColumns = r.currentKeyColumns;
-			var sql = r.createTableSql();
 			// Schemas 仅为主键中的 string 分量选择 getKeyStringType()，普通 string 值列为 TEXT。
 			var stringKeys = r.current.stream().filter(c -> KEY_STRING_TYPE.equals(c.sqlType)).toList();
 			try (var conn = dataSource.getConnection()) {
 				if (!stringKeys.isEmpty())
 					checkStringKeyVersion(conn.getMetaData().getDatabaseProductVersion());
 				conn.setAutoCommit(true);
-				try (var ps = conn.prepareStatement(sql)) {
+				// 不依赖可关闭或本地化的警告。只有本次 CREATE 成功才允许跳过物理列核对。
+				try (var ps = conn.prepareStatement(r.createTableSql(false))) {
 					ps.executeUpdate();
-					isNew = !tableAlreadyExistsWarning(ps.getWarnings());
+					isNew = true;
 				} catch (SQLException e) {
-					if (!sqlMessageContains(e, "already exist"))
+					if (e.getErrorCode() != 1050 || !tableExists(conn, name))
 						throw e;
-					isNew = false;
 				}
-				// IF NOT EXISTS 不会更新旧列，驱动也未必返回已存在警告。动态开表同样要检查。
 				if (!stringKeys.isEmpty())
 					checkStringKeys(conn, r, stringKeys);
 			} catch (SQLException e) {

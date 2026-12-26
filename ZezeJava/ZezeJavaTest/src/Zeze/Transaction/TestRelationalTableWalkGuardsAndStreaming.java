@@ -242,6 +242,11 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		}
 	}
 
+	static Database.Table openRawJdbcTable(DatabaseJdbc db, String name) throws Exception {
+		var table = openJdbcTable(db, Bean.hash32(name), name);
+		return java.util.Objects.requireNonNull(table.getStorage()).getDatabaseTable();
+	}
+
 	private static WalkRelTable openJdbcTable(DatabaseJdbc db, int id, String name) throws Exception {
 		var conf = new Config();
 		conf.setNoDatabase(true);

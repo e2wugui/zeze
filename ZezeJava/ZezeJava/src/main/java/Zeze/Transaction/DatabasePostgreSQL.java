@@ -603,9 +603,6 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		public TablePostgreSQLRelational(String name) {
 			this.name = name; // pg 表名被统一转换成小写的了。
-			// isNew 仅用来在Schemas比较的时候可选的忽略被删除的表，这里没有跟Create原子化。
-			// create table if not exists 在表已存在时返回warning，由此检测isNew（原子性由数据库保证）。
-			isNew = true;
 			var table = getDatabase().getTable(name);
 			if (table == null)
 				throw new IllegalStateException("not found table: " + name);
@@ -613,17 +610,18 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			if (r == null)
 				throw new IllegalStateException("relational table metadata missing: " + name);
 			keyColumns = r.currentKeyColumns;
-			var sql = r.createTableSql();
 			try (var conn = dataSource.getConnection()) {
 				conn.setAutoCommit(true);
-				try (var ps = conn.prepareStatement(sql)) {
+				// 不依赖可关闭或本地化的警告。只有本次 CREATE 成功才允许跳过物理列核对。
+				try (var ps = conn.prepareStatement(r.createTableSql(false))) {
 					ps.executeUpdate();
-					isNew = !tableAlreadyExistsWarning(ps.getWarnings());
+					isNew = true;
+				} catch (SQLException e) {
+					if (!isConcurrentCreateTableExists(e) || !tableExists(conn, name))
+						throw e;
 				}
 			} catch (SQLException e) {
-				if (!isConcurrentCreateTableExists(e))
-					throw Task.forceThrow(e);
-				isNew = false;
+				throw Task.forceThrow(e);
 			}
 		}
 
