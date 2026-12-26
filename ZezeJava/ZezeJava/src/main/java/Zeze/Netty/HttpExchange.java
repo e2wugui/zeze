@@ -918,6 +918,9 @@ public class HttpExchange {
 	@Nullable ResponseSequencer responseSequencer;
 	long responseOrderId;
 	private @Nullable OrderEntry responseEntry;
+	// 在业务线程提交时记录，覆盖尚未进入 EventLoop 或仍在等待前序响应的写入。
+	private volatile boolean responseSubmitted;
+	private volatile boolean responseComplete;
 
 	// 框架直写豁免标志（如 rejectAndClose 写 400/503 后随即关连接）。
 	static final AttributeKey<@Nullable Boolean> responseOrderBypassKey = AttributeKey.valueOf("ZezeHttpResponseOrderBypass");
@@ -1006,6 +1009,10 @@ public class HttpExchange {
 			}
 			return deferFullResponse(t, response, flush, promise);
 		}
+		if (msg instanceof HttpResponse response && response.status().code() >= 200)
+			responseSubmitted = true;
+		if (responseSubmitted && msg instanceof LastHttpContent)
+			responseComplete = true;
 		var finalPromise = promise;
 		//noinspection resource
 		var loop = context.channel().eventLoop();
@@ -1220,6 +1227,16 @@ public class HttpExchange {
 			var handle = handler != null ? handler.EndStreamHandle : null;
 			if (handle != null)
 				handle.onEndStream(this);
+		} catch (Throwable e) {
+			if (!isClosed()) {
+				if (!responseSubmitted)
+					close(send500((String)null));
+				else if (!responseComplete)
+					closeConnectionNow();
+				else
+					close(null);
+			}
+			throw e;
 		} finally {
 			if (detached == 0)
 				close(null);
