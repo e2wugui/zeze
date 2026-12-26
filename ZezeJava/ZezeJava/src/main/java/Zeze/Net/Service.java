@@ -91,6 +91,7 @@ public class Service extends ReentrantLock {
 	protected volatile @Nullable Future<?> keepCheckTimer; // 无锁快路径在 Service 锁外读
 	private volatile boolean keepAliveCheckStopped; // stop 时置位以熔断保活定时器懒启动重试
 	private @Nullable ServiceStatisticLog servicePerf;
+	private int automaticStatisticPeriod;
 	// 门禁白名单：非空时未完成密钥交换的连接仅放行白名单内的协议。
 	private final LongHashSet decodeAdmissionWhitelist = new LongHashSet();
 
@@ -127,6 +128,9 @@ public class Service extends ReentrantLock {
 		if (template != null)
 			sessionIdGenerator = template;
 		logger.info("start: {}", name);
+		var stat = System.getProperty(name + ".stat");
+		if (stat != null && !stat.isBlank())
+			automaticStatisticPeriod = Integer.parseInt(stat);
 		tryStartStatisticLog();
 	}
 
@@ -146,11 +150,15 @@ public class Service extends ReentrantLock {
 	}
 
 	private void tryStartStatisticLog() {
-		var stat = System.getProperty(name + ".stat");
-		if (stat != null && !stat.isBlank()) {
-			int periodSec = Integer.parseInt(stat);
-			if (periodSec > 0)
-				startStatisticLog(periodSec);
+		lock();
+		try {
+			if (!stopped && automaticStatisticPeriod > 0 && servicePerf == null) {
+				var log = new ServiceStatisticLog(this);
+				log.startStatisticLog(automaticStatisticPeriod);
+				servicePerf = log;
+			}
+		} finally {
+			unlock();
 		}
 	}
 
@@ -312,6 +320,7 @@ public class Service extends ReentrantLock {
 		keepAliveCheckStopped = false;
 		tryStartKeepAliveCheckTimer();
 		config.start();
+		tryStartStatisticLog();
 		ZezeCounter.instance.serviceStart(this);
 	}
 
@@ -324,6 +333,7 @@ public class Service extends ReentrantLock {
 		stopped = true;
 		config.stop();
 		Future<?> keepTimer;
+		ServiceStatisticLog automaticLog = null;
 		lock();
 		try {
 			for (AsyncSocket as : socketMap)
@@ -334,12 +344,18 @@ public class Service extends ReentrantLock {
 			keepTimer = keepCheckTimer;
 			keepCheckTimer = null;
 			keepAliveCheckStopped = true;
+			if (automaticStatisticPeriod > 0) {
+				automaticLog = servicePerf;
+				servicePerf = null;
+			}
 
 			ZezeCounter.instance.serviceStop(this);
 		} finally {
 			unlock();
 		}
 		// 锁外 cancel 定时器，避免与正停在子类 OnSocketClose 的在飞心跳任务死锁。
+		if (automaticLog != null)
+			automaticLog.cancelStartStatisticLog();
 		if (keepTimer != null)
 			keepTimer.cancel(true);
 	}
@@ -954,7 +970,9 @@ public class Service extends ReentrantLock {
 		try {
 			if (servicePerf == null)
 				servicePerf = new ServiceStatisticLog(this);
-			return servicePerf.startStatisticLog(periodSec);
+			var task = servicePerf.startStatisticLog(periodSec);
+			automaticStatisticPeriod = 0;
+			return task;
 		} finally {
 			unlock();
 		}
@@ -963,6 +981,7 @@ public class Service extends ReentrantLock {
 	public boolean cancelStartStatisticLog() {
 		lock();
 		try {
+			automaticStatisticPeriod = 0;
 			return servicePerf == null || servicePerf.cancelStartStatisticLog();
 		} finally {
 			unlock();
