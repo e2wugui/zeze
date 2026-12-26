@@ -67,7 +67,7 @@ Raft 实现细节参见 [./svc-raft.md](./svc-raft.md)。
 
 ## Dbh2Config.LocalCommit 配置
 
-`<CustomizeConf Name="Dbh2Config"/>` 的 `LocalCommit` 默认为 `true`，由客户端进程协调提交。设置为 `false` 时，须在同一元素中设置 `CommitServerAddress` 指向独立的提交服务。
+`<CustomizeConf Name="Dbh2Config"/>` 的 `LocalCommit` 默认为 `false`，须在同一元素中设置 `CommitServerAddress` 指向独立的 `CommitServer` 服务（推荐用于多 GS 生产集群与范式 D 租约栅栏）。单机或测试场景如需客户端进程内协调提交，可显式设置 `LocalCommit="true"`。
 
 ## 适用场景
 

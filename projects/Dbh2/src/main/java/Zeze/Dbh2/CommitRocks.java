@@ -80,7 +80,7 @@ public class CommitRocks {
 	/** prepare 阶段在落盘 eCommitting 之前失败且已干净回滚的确定性瞬态冲突（上层可安全重试，不触发 TAINTED_HALT）。 */
 	public static final class PreCommitConflictException extends RuntimeException {
 		public PreCommitConflictException(Throwable cause) {
-			super("Dbh2 prepare rolled back cleanly before commit-point", cause);
+			super("Dbh2 prepare rolled back cleanly before commit-point: " + cause.getMessage(), cause);
 		}
 	}
 

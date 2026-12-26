@@ -156,6 +156,7 @@ public class Database extends Zeze.Transaction.Database {
 
 	private final ConcurrentHashMap<String, Dbh2Table> tables = new ConcurrentHashMap<>();
 	private volatile @Nullable Dbh2Table fenceTable;
+	private final AtomicBoolean localCommitFenceWarned = new AtomicBoolean();
 
 	@Override
 	public boolean supportsLeaseFence() {
@@ -199,6 +200,11 @@ public class Database extends Zeze.Transaction.Database {
 
 	@Override
 	public void ensureLeaseFenceTable() {
+		if (dbh2AgentManager.getDbh2Config().isLocalCommit() && localCommitFenceWarned.compareAndSet(false, true)) {
+			logger.warn("Dbh2 LeaseFence enabled with LocalCommit=true (in-process coordinator). "
+					+ "Multi-GS production deployments should use a dedicated CommitServer (LocalCommit=false) "
+					+ "so 2PC commitPoint/redo survives GS crash.");
+		}
 		getOrCreateFenceTable();
 	}
 
@@ -536,6 +542,8 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		private String locateBucketConsistent(String tableName, Binary key) {
+			if (masterAgent == null)
+				return dbh2AgentManager.locateBucket(null, masterName, databaseName, tableName, key);
 			var snapshot = tableRouteSnapshots.computeIfAbsent(tableName,
 					t -> dbh2AgentManager.getTableBucketsSnapshot(masterAgent, masterName, databaseName, t));
 			if (snapshot == null)

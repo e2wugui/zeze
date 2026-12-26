@@ -41,7 +41,7 @@ public class Dbh2FullTest {
 			var service = new ServiceConf();
 			service.addAcceptor(new Acceptor(0, "127.0.0.1"));
 			config.getServiceConfMap().put("Zeze.Dbh2.Commit", service);
-			var coordinator = new Dbh2AgentManager(config, 102);
+			var coordinator = Dbh2AgentManager.newCommitServerManager(config, 102);
 			try {
 				coordinator.start();
 				var endpoint = coordinator.commitServiceAcceptor();

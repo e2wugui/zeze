@@ -116,7 +116,7 @@ public class TestDbh2LeaseFenceEndToEnd {
 			var svc = new ServiceConf();
 			svc.addAcceptor(new Acceptor(0, "127.0.0.1"));
 			serverCfg.getServiceConfMap().put("Zeze.Dbh2.Commit", svc);
-			commitServer = new Dbh2AgentManager(serverCfg, 105);
+			commitServer = Dbh2AgentManager.newCommitServerManager(serverCfg, 105);
 			commitServer.start();
 			var endpoint = commitServer.commitServiceAcceptor();
 

@@ -34,6 +34,8 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	private static final int MAX_CAS_ATTEMPTS = 128;
 	// 控制面保留的最近已吊销代次上限（更早的通过 revokedWatermark 以下一概视为已吊销）
 	private static final int MAX_RETAINED_REVOKED_EPOCHS = 4096;
+	// 单台超长寿 GS 钉死 minActiveEpoch 超过该代次跨度时打印运维告警
+	private static final long FENCE_GC_LAG_WARN_EPOCHS = 2000L;
 
 	private final Database primaryDatabase;
 	private final List<Database> fenceDatabases;
@@ -468,7 +470,19 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		if (fenceDatabases.isEmpty())
 			return state.revokedWatermark;
 		// 仅清理严格小于所有活跃租约且不在 pendingFenceRevokeEpochs 中的历史已吊销墓碑
-		long minActive = state.minActiveEpoch();
+		ActiveLeaseRecord oldestActive = null;
+		for (var rec : state.activeLeases.values()) {
+			if (oldestActive == null || rec.permissionEpoch() < oldestActive.permissionEpoch())
+				oldestActive = rec;
+		}
+		if (oldestActive != null && state.nextEpoch - oldestActive.permissionEpoch() >= FENCE_GC_LAG_WARN_EPOCHS) {
+			logger.warn("LeaseFence GC watermark pinned by long-lived active session: deployment={} serverId={} "
+							+ "instanceId={} shard={} oldestActiveEpoch={} nextEpoch={} lagEpochs={} activeCount={}",
+					deploymentId, oldestActive.serverId(), oldestActive.instanceId(), oldestActive.shardIndex(),
+					oldestActive.permissionEpoch(), state.nextEpoch,
+					state.nextEpoch - oldestActive.permissionEpoch(), state.activeLeases.size());
+		}
+		long minActive = oldestActive != null ? oldestActive.permissionEpoch() : Long.MAX_VALUE;
 		long cutoff = minActive == Long.MAX_VALUE ? state.nextEpoch + 1 : minActive;
 		for (long pending : state.pendingFenceRevokeEpochs)
 			cutoff = Math.min(cutoff, pending);

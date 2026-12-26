@@ -45,30 +45,40 @@ public class TestCommitServerFailFast {
 	}
 
 	@Test
-	public void localCommitIsDefault(@TempDir Path tempDir) throws Exception {
+	public void remoteCommitIsDefault(@TempDir Path tempDir) throws Exception {
 		var dbh2 = new Dbh2Config();
-		Assertions.assertTrue(dbh2.isLocalCommit());
-		var xml = Files.writeString(tempDir.resolve("local.xml"), """
+		Assertions.assertFalse(dbh2.isLocalCommit());
+		var xml = Files.writeString(tempDir.resolve("remote-default.xml"), """
 				<zeze>
 					<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:12345"/>
 				</zeze>
 				""");
 		Config.load(xml.toString()).parseCustomize(dbh2);
-		Assertions.assertTrue(dbh2.isLocalCommit());
+		Assertions.assertFalse(dbh2.isLocalCommit());
+
+		var localXml = Files.writeString(tempDir.resolve("local-explicit.xml"), """
+				<zeze>
+					<CustomizeConf Name="Dbh2Config" LocalCommit="true"/>
+				</zeze>
+				""");
+		var localConf = new Dbh2Config();
+		Config.load(localXml.toString()).parseCustomize(localConf);
+		Assertions.assertTrue(localConf.isLocalCommit());
 	}
 
 	@Test
 	public void testUnconfiguredFailsFastAtConstruction(@TempDir Path tempDir) throws Exception {
-		var xml = Files.writeString(tempDir.resolve("missingAddress.xml"), """
-				<zeze>
-					<CustomizeConf Name="Dbh2Config" LocalCommit="false"/>
-				</zeze>
-				""");
-		var config = Config.load(xml.toString());
-		var ex = Assertions.assertThrows(IllegalArgumentException.class,
-				() -> new Dbh2AgentManager(config));
-		Assertions.assertTrue(ex.getMessage().contains("CommitServerAddress"),
-				"报错必须指明缺少CommitServerAddress配置: " + ex.getMessage());
+		for (var body : java.util.List.of(
+				"",
+				"<CustomizeConf Name=\"Dbh2Config\"/>",
+				"<CustomizeConf Name=\"Dbh2Config\" LocalCommit=\"false\"/>")) {
+			var xml = Files.writeString(tempDir.resolve("missingAddress.xml"), "<zeze>" + body + "</zeze>");
+			var config = Config.load(xml.toString());
+			var ex = Assertions.assertThrows(IllegalArgumentException.class,
+					() -> new Dbh2AgentManager(config));
+			Assertions.assertTrue(ex.getMessage().contains("CommitServerAddress"),
+					"报错必须指明缺少CommitServerAddress配置: " + ex.getMessage());
+		}
 	}
 
 	@Test

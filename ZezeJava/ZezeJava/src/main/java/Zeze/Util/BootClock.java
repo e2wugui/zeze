@@ -9,21 +9,30 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 含系统休眠补偿的单调时钟（等价 Linux CLOCK_BOOTTIME 语义，免疫 NTP 墙钟跳变）：
- * 以进程启动为基准偏移，返回值严格为正（从 1L 单调递增，292 年不溢出 {@link Long#MAX_VALUE}），
- * 热路径仅做一次 {@link System#nanoTime()} + 单次 volatile 读（~2ns，0 syscall）；
- * 后台低频校正线程在 Linux 上读取 {@code /proc/uptime} 捕获休眠跳过的时间并经 CAS 单调累加到偏移量。
+ * 以进程启动为基准偏移，返回值严格为正（从 1L 单调递增，292 年不溢出 {@link Long#MAX_VALUE}）；
+ * <ul>
+ *     <li>非 Linux 平台：热路径仅一次 {@link System#nanoTime()}（JIT 常量折叠消除 Linux 分支）；</li>
+ *     <li>Linux 稳态：热路径比较 {@link System#currentTimeMillis()} 与 {@link System#nanoTime()} 增量，
+ *     无跳变时 0 syscall、不读 {@code /proc/uptime}；</li>
+ *     <li>Linux 休眠恢复或墙钟跳变（差值 &gt; 100ms）：首个调用线程同步读取 {@code /proc/uptime} 校验，
+ *     若确认发生 OS 休眠则零延迟推进 {@code bootOffsetNanos}；若仅为 NTP 墙钟跳变则保持偏移不变并重置基线；</li>
+ *     <li>后台守护线程仍低频调用 {@link #refreshBootOffset()} 作为纵深兜底。</li>
+ * </ul>
  */
 public final class BootClock {
 	private static final Path LINUX_PROC_UPTIME = Path.of("/proc/uptime");
 	private static final boolean IS_LINUX = System.getProperty("os.name", "").toLowerCase().contains("linux")
 			&& Files.isReadable(LINUX_PROC_UPTIME);
 	// 单次校正阈值：避免 /proc/uptime 厘秒精度抖动误推偏移（50ms）
-	private static final long SUSPEND_DETECT_THRESHOLD_NS = 50_000_000L;
+	static final long SUSPEND_DETECT_THRESHOLD_NS = 50_000_000L;
+	// 墙钟与单调钟增量差触发同步 /proc/uptime 校验的阈值（100ms）
+	static final long WALL_DRIFT_CHECK_THRESHOLD_MS = 100L;
 
 	private static final long BASE_NANO = System.nanoTime();
-	private static final long BASE_PROC_BOOT_NS = readLinuxBootNanos();
+	private static final @Nullable LinuxBootTracker LINUX_TRACKER = IS_LINUX
+			? LinuxBootTracker.createIfAvailable(System::nanoTime, System::currentTimeMillis, BootClock::readLinuxBootNanos)
+			: null;
 
-	private static final AtomicLong bootOffsetNanos = new AtomicLong();
 	private static volatile @Nullable LongSupplier testClock;
 
 	private BootClock() {
@@ -34,7 +43,11 @@ public final class BootClock {
 		var custom = testClock;
 		if (custom != null)
 			return custom.getAsLong();
-		return (System.nanoTime() - BASE_NANO) + bootOffsetNanos.get() + 1_000_000L;
+		long mono = System.nanoTime();
+		var tracker = LINUX_TRACKER;
+		if (tracker != null)
+			return tracker.bootTimeNanos(mono, System.currentTimeMillis());
+		return (mono - BASE_NANO) + 1_000_000L;
 	}
 
 	/** 返回毫秒精度的单调前进时间戳（仅用于差值计算，不可与墙钟比较）。 */
@@ -47,20 +60,92 @@ public final class BootClock {
 	 * {@link System#nanoTime()} 推进量，若检测到系统休眠导致单调钟滞后则经 CAS 严格单调推进 {@code bootOffsetNanos}。
 	 */
 	public static void refreshBootOffset() {
-		if (!IS_LINUX || BASE_PROC_BOOT_NS < 0 || testClock != null)
+		var tracker = LINUX_TRACKER;
+		if (tracker == null || testClock != null)
 			return;
-		long procNow = readLinuxBootNanos();
-		if (procNow < 0)
-			return;
-		long procElapsed = procNow - BASE_PROC_BOOT_NS;
-		long monoElapsed = System.nanoTime() - BASE_NANO;
-		long expectedOffset = procElapsed - monoElapsed;
-		while (true) {
-			long cur = bootOffsetNanos.get();
-			if (expectedOffset - cur <= SUSPEND_DETECT_THRESHOLD_NS)
-				return;
-			if (bootOffsetNanos.compareAndSet(cur, expectedOffset))
-				return;
+		tracker.refresh(false);
+	}
+
+	/** Linux 休眠补偿状态机（包级可见，供跨平台单元测试确定性验证休眠零延迟补偿与 NTP 跳变免疫）。 */
+	static final class LinuxBootTracker {
+		private final Object refreshLock = new Object();
+		private final LongSupplier monoNanos;
+		private final LongSupplier wallMillis;
+		private final LongSupplier procBootNanos;
+		private final long baseMonoNanos;
+		private final long baseProcBootNanos;
+		private final AtomicLong bootOffsetNanos = new AtomicLong();
+		// 写入顺序严格保证：先更新 bootOffsetNanos，再更新 lastSyncMonoNanos，最后更新 lastSyncWallMillis；
+		// 读端按相反顺序先读 lastSyncWallMillis 再读 lastSyncMonoNanos，由 volatile happens-before 保证可见性。
+		private volatile long lastSyncMonoNanos;
+		private volatile long lastSyncWallMillis;
+
+		static @Nullable LinuxBootTracker createIfAvailable(LongSupplier monoNanos, LongSupplier wallMillis,
+															LongSupplier procBootNanos) {
+			long baseProc = procBootNanos.getAsLong();
+			if (baseProc < 0)
+				return null;
+			return new LinuxBootTracker(monoNanos, wallMillis, procBootNanos, baseProc);
+		}
+
+		LinuxBootTracker(LongSupplier monoNanos, LongSupplier wallMillis,
+						 LongSupplier procBootNanos, long baseProcBootNanos) {
+			this.monoNanos = monoNanos;
+			this.wallMillis = wallMillis;
+			this.procBootNanos = procBootNanos;
+			this.baseProcBootNanos = baseProcBootNanos;
+			this.baseMonoNanos = monoNanos.getAsLong();
+			this.lastSyncMonoNanos = this.baseMonoNanos;
+			this.lastSyncWallMillis = wallMillis.getAsLong();
+		}
+
+		long bootTimeNanos(long monoNow, long wallNowMs) {
+			if (hasWallDrift(monoNow, wallNowMs)) {
+				refresh(true);
+				monoNow = monoNanos.getAsLong();
+			}
+			return (monoNow - baseMonoNanos) + bootOffsetNanos.get() + 1_000_000L;
+		}
+
+		long bootTimeNanos() {
+			return bootTimeNanos(monoNanos.getAsLong(), wallMillis.getAsLong());
+		}
+
+		boolean hasWallDrift(long monoNow, long wallNowMs) {
+			long syncWall = lastSyncWallMillis;
+			long syncMono = lastSyncMonoNanos;
+			long wallElapsedMs = wallNowMs - syncWall;
+			long monoElapsedMs = (monoNow - syncMono) / 1_000_000L;
+			return Math.abs(wallElapsedMs - monoElapsedMs) > WALL_DRIFT_CHECK_THRESHOLD_MS;
+		}
+
+		void refresh(boolean onlyIfDrifted) {
+			synchronized (refreshLock) {
+				if (onlyIfDrifted && !hasWallDrift(monoNanos.getAsLong(), wallMillis.getAsLong()))
+					return;
+				long procNow = procBootNanos.getAsLong();
+				long monoNow = monoNanos.getAsLong();
+				long wallNow = wallMillis.getAsLong();
+				if (procNow >= 0) {
+					long procElapsed = procNow - baseProcBootNanos;
+					long monoElapsed = monoNow - baseMonoNanos;
+					long expectedOffset = procElapsed - monoElapsed;
+					while (true) {
+						long cur = bootOffsetNanos.get();
+						if (expectedOffset - cur <= SUSPEND_DETECT_THRESHOLD_NS)
+							break;
+						if (bootOffsetNanos.compareAndSet(cur, expectedOffset))
+							break;
+					}
+				}
+				// 无论是否检测到休眠（包括纯 NTP 墙钟跳变），都重置基线，避免后续热路径反复读 /proc/uptime
+				lastSyncMonoNanos = monoNow;
+				lastSyncWallMillis = wallNow;
+			}
+		}
+
+		long getBootOffsetNanos() {
+			return bootOffsetNanos.get();
 		}
 	}
 

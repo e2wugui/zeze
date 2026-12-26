@@ -23,14 +23,18 @@ public class Dbh2Config implements Config.ICustomize {
 	private int splitCleanCount = 200;
 	// splitting 条目超龄告警阈值，仅观测与结构判死回收门槛（超大桶拷贝可超过此阈值）
 	private long splittingAgeWarnMs = 600_000;
-	// 客户端默认在进程内协调提交，远程模式需指定 CommitServerAddress。
-	private boolean localCommit = true;
+	// 默认采用远程 CommitServer 模式（须配置 CommitServerAddress）；仅单机/测试可显式开启 LocalCommit="true"。
+	private boolean localCommit = false;
 	// 远程提交模式的单实例 CommitServer 地址（CommitServerAddress="host:port"），可空
 	private @Nullable String commitServerHost;
 	private int commitServerPort;
 
 	public boolean isLocalCommit() {
 		return localCommit;
+	}
+
+	public void setLocalCommit(boolean value) {
+		localCommit = value;
 	}
 
 	public @Nullable String getCommitServerHost() {

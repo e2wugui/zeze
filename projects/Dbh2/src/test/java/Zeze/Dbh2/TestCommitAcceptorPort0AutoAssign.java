@@ -30,6 +30,7 @@ public class TestCommitAcceptorPort0AutoAssign {
 		Files.writeString(xml, """
 				<?xml version="1.0" encoding="utf-8"?>
 				<zeze>
+					<CustomizeConf Name="Dbh2Config" LocalCommit="true"/>
 					<ServiceConf Name="Zeze.Dbh2.Commit">
 						<Acceptor Ip="127.0.0.1" Port="0"/>
 					</ServiceConf>

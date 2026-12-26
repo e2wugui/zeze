@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <zeze ServiceManager="disable">
+	<CustomizeConf Name="Dbh2Config" LocalCommit="true"/>
 	<ServiceConf Name="Zeze.Dbh2.Master">
 		<Acceptor Ip="127.0.0.1" Port="11000"/>
 	</ServiceConf>

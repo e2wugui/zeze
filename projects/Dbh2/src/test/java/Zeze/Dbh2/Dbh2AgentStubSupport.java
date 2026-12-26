@@ -18,7 +18,7 @@ final class Dbh2AgentStubSupport {
 		private final AtomicLong next = new AtomicLong(1);
 
 		SequencedManager(Config config, int serverId) throws Exception {
-			super(config, serverId);
+			super(config, serverId, true);
 		}
 
 		@Override

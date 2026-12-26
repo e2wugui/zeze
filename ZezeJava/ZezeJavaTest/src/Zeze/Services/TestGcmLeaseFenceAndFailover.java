@@ -1109,4 +1109,149 @@ public class TestGcmLeaseFenceAndFailover {
 			gcm2.stop();
 		}
 	}
+
+	@Test
+	public void testImmediatelyModeFlushesDirtyOnReduceAndHaltsDirectlyOnFinalCommitFailure() throws Exception {
+		Task.tryInitThreadPool();
+		int baseId = nextId.getAndAdd(2);
+		String dbUrl = "lease_fence_immediately_" + baseId;
+		String depId = "dep-imm-" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta(depId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl, CheckpointMode.Immediately);
+			 var b = new Node(baseId + 1, portOf(gcm), dbUrl, CheckpointMode.Immediately)) {
+			// 1. Immediately 模式正常写入直接带 _ZezeLeaseFence_ 落盘
+			a.write(1L, 100);
+			Assertions.assertEquals(100, a.stored(1L));
+
+			// 模拟 Immediately 模式下记录出现残留脏标记：被 Reduce 时 flushWhenReduce 必须真实落盘，不得静默降级丢脏
+			var cacheField = TableX.class.getDeclaredField("cache");
+			cacheField.setAccessible(true);
+			var cacheA = Objects.requireNonNull(cacheField.get(a.table));
+			var cacheGet = Zeze.Transaction.TableCache.class.getDeclaredMethod("get", Comparable.class);
+			cacheGet.setAccessible(true);
+			var recA = (Zeze.Transaction.Record)Objects.requireNonNull(cacheGet.invoke(cacheA, 1L));
+			var enterFair = Zeze.Transaction.Record.class.getDeclaredMethod("enterFairLock");
+			var exitFair = Zeze.Transaction.Record.class.getDeclaredMethod("exitFairLock");
+			var setSoftValue = Zeze.Transaction.Record.class.getDeclaredMethod("setSoftValue", Zeze.Transaction.Bean.class);
+			enterFair.setAccessible(true);
+			exitFair.setAccessible(true);
+			setSoftValue.setAccessible(true);
+			enterFair.invoke(recA);
+			try {
+				var dirtyVal = new BValue();
+				dirtyVal.setInt_1(222);
+				dirtyVal.initRootInfo(recA.createRootInfoIfNeed(new Zeze.Transaction.TableKey(a.table.getId(), 1L)), null);
+				setSoftValue.invoke(recA, dirtyVal);
+				recA.setDirty();
+			} finally {
+				exitFair.invoke(recA);
+			}
+			// B 读取 key=1 触发对 A 的 Reduce -> flushWhenReduce 必须把 222 刷入数据库
+			Assertions.assertEquals(222, b.read(1L));
+			Assertions.assertEquals(222, b.stored(1L));
+
+			// 2. Immediately 模式下 finalCommit 失败必须直接 haltNow，绝不在释放 holdLocks 后才 halt
+			var origDbTable = Objects.requireNonNull(
+					a.table.internalGetStorageForTestOnly("IKnownWhatIAmDoing")).getDatabaseTable();
+			var origDb = origDbTable.getDatabase();
+			var failAtBegin = new AtomicBoolean(true);
+			class FailingImmediatelyDb extends Database {
+				FailingImmediatelyDb() {
+					super(a.app, origDb.getConf());
+				}
+
+				@Override
+				public boolean supportsLeaseFence() {
+					return origDb.supportsLeaseFence();
+				}
+
+				@Override
+				public void activateFenceSlot(String dep, long ep, int slot) {
+					origDb.activateFenceSlot(dep, ep, slot);
+				}
+
+				@Override
+				public Transaction beginTransaction() {
+					if (failAtBegin.get())
+						throw new RuntimeException("injected Immediately beginTransaction failure");
+					var inner = origDb.beginTransaction();
+					return new Transaction() {
+						@Override
+						public void commit() {
+							inner.rollback();
+							throw new RuntimeException("injected Immediately finalCommit failure");
+						}
+
+						@Override
+						public void rollback() {
+							inner.rollback();
+						}
+
+						@Override
+						public void close() throws Exception {
+							inner.close();
+						}
+					};
+				}
+
+				@Override
+				public void checkAndAdvanceFence(Transaction tx, String deploymentId, long permissionEpoch, int slotId,
+												 long nextSeq) {
+					// no-op for wrapper tx; failure occurs at commit()
+				}
+
+				@Override
+				public Database.Table openTable(String name, int id) {
+					return (Database.Table)Proxy.newProxyInstance(Database.Table.class.getClassLoader(),
+							new Class<?>[]{Database.Table.class}, (proxy, method, args) -> {
+								if (method.getName().equals("getDatabase"))
+									return this;
+								if (method.getName().equals("replace") || method.getName().equals("remove"))
+									return null;
+								try {
+									return method.invoke(origDbTable, args);
+								} catch (InvocationTargetException e) {
+									throw e.getCause();
+								}
+							});
+				}
+			}
+
+			var failDb = new FailingImmediatelyDb();
+			var dbField = Zeze.Transaction.Table.class.getDeclaredField("database");
+			dbField.setAccessible(true);
+			dbField.set(a.table, failDb);
+			var storageField = TableX.class.getDeclaredField("storage");
+			storageField.setAccessible(true);
+			storageField.set(a.table, new Storage<>(a.table, failDb, a.table.getName()));
+
+			// 2a. beginTransaction 抛错 -> Transaction.perform 在 Immediately 模式下直接 haltNow(543543)（不释放锁）
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.app.newProcedure(() -> {
+				a.table.getOrAdd(1L).setInt_1(333);
+				return Procedure.Success;
+			}, "ImmBeginFail").call());
+			Assertions.assertTrue(a.app.isHalted(),
+					"Immediately finalCommit failure must halt immediately");
+			Assertions.assertEquals(543543, a.haltExitCode.get(),
+					"Immediately finalCommit failure must invoke haltNow(543543) directly");
+
+			// 2b. commit() 阶段不确定失败 -> Checkpoint.flush 直接 TAINTED_HALT(44002)
+			a.haltExitCode.set(0);
+			var gaA = (GlobalAgent)Objects.requireNonNull(a.app.getGlobalAgent());
+			resetHaltAndExpire(a, gaA, a.agent(), BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(30));
+			failAtBegin.set(false);
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.app.newProcedure(() -> {
+				a.table.getOrAdd(1L).setInt_1(444);
+				return Procedure.Success;
+			}, "ImmCommitFail").call());
+			Assertions.assertTrue(a.app.isHalted(),
+					"Immediately uncertain commit failure must halt immediately");
+			Assertions.assertEquals(44002, a.haltExitCode.get(),
+					"Immediately uncertain commit failure must invoke TAINTED_HALT(44002)");
+		} finally {
+			gcm.stop();
+		}
+	}
 }

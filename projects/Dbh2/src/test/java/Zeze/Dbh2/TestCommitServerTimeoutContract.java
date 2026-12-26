@@ -64,8 +64,14 @@ public class TestCommitServerTimeoutContract {
 	private static final long ROUND_DELAY_MS = 100; // 每重定向轮的受控时延
 	private static final int REFUSE_ROUNDS = 40; // 排空拒绝的上限轮数（红路径由此收敛出循环）
 
+	private static String raftHop(int hop) {
+		return RAFT_STUB.replace("19395", String.valueOf(20000 + hop * 3))
+				.replace("19396", String.valueOf(20001 + hop * 3))
+				.replace("19397", String.valueOf(20002 + hop * 3));
+	}
+
 	/**
-	 * 假agent：redirect=true时prepareBatch延迟后以"拒绝重定向回自身"完结（无限自指
+	 * 假agent：redirect=true时prepareBatch延迟后以"拒绝重定向到下一跳分桶"完结（连续多跳
 	 * 重定向链，超过REFUSE_ROUNDS轮后排空拒绝、成功完结）；false时立即成功（无拒绝）。
 	 * undoBatch立即成功；commitBatch返回受控future（默认永不完结，由测试手动放行）。
 	 */
@@ -83,7 +89,8 @@ public class TestCommitServerTimeoutContract {
 		@Override
 		public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, BRefused.Data>> prepareBatch(BPrepareBatch.Data batch) {
 			var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, BRefused.Data>>();
-			if (!redirect || prepareCalls.incrementAndGet() > REFUSE_ROUNDS)
+			int call = prepareCalls.incrementAndGet();
+			if (!redirect || call > REFUSE_ROUNDS)
 				tcs.setResult(new PrepareBatch(batch)); // 立即成功 / 排空拒绝后的终轮成功
 			else
 				Thread.ofVirtual().start(() -> {
@@ -95,7 +102,7 @@ public class TestCommitServerTimeoutContract {
 					var r = new PrepareBatch(batch);
 					var refused = new BBatch.Data();
 					refused.getPuts().putAll(batch.getBatch().getPuts());
-					r.Result.getRefused().put(RAFT_STUB, refused); // 拒绝重定向回自身
+					r.Result.getRefused().put(raftHop(call), refused); // 连续多跳重定向到新分桶
 					tcs.setResult(r);
 				});
 			return tcs;
@@ -198,6 +205,8 @@ public class TestCommitServerTimeoutContract {
 			setPrepareMaxTime(manager, 800);
 			var stub = new StubBucketAgent(true);
 			registerAgent(manager, RAFT_STUB, stub);
+			for (int hop = 1; hop <= REFUSE_ROUNDS; hop++)
+				registerAgent(manager, raftHop(hop), stub);
 			var rocks = getRocks(manager);
 
 			var state = new BTransactionState.Data();

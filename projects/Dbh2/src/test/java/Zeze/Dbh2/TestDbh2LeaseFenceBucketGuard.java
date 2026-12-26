@@ -337,4 +337,261 @@ public class TestDbh2LeaseFenceBucketGuard {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
 		}
 	}
+
+	@Test
+	void testCommitRocksDeliversBusinessBucketsBeforeFenceBuckets(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftBiz = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19410"/>
+					<node Host="127.0.0.1" Port="19411"/>
+					<node Host="127.0.0.1" Port="19412"/>
+				</raft>
+				""";
+		var raftFence = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19413"/>
+					<node Host="127.0.0.1" Port="19414"/>
+					<node Host="127.0.0.1" Port="19415"/>
+				</raft>
+				""";
+		var bizCommitSent = new java.util.concurrent.CountDownLatch(1);
+		var bizCommitGate = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+		var fenceCommitSent = new java.util.concurrent.atomic.AtomicInteger();
+
+		var bizAgent = new Dbh2Agent(raftBiz) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.PrepareBatch(batch));
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> commitBatch(
+					long tid) {
+				bizCommitSent.countDown();
+				return bizCommitGate;
+			}
+		};
+		var fenceAgent = new Dbh2Agent(raftFence) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.PrepareBatch(batch));
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> commitBatch(
+					long tid) {
+				fenceCommitSent.incrementAndGet();
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.CommitBatch());
+				return tcs;
+			}
+		};
+
+		var priorHome = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksOrdered").toString());
+		Dbh2AgentManager manager;
+		try {
+			manager = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 891);
+		} finally {
+			if (priorHome != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		try {
+			@SuppressWarnings("unchecked")
+			var agents = (java.util.concurrent.ConcurrentHashMap<String, Dbh2Agent>)readPrivateField(manager, "agents");
+			agents.put(raftBiz, bizAgent);
+			agents.put(raftFence, fenceAgent);
+
+			var commit = (Commit)readPrivateField(manager, "commit");
+			var rocks = java.util.Objects.requireNonNull(commit.getRocks());
+
+			var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+			var bizBatch = new BPrepareBatch.Data("", "db", "tRole", null);
+			bizBatch.getBatch().setFenced(true);
+			bizBatch.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+			var fenceBatch = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			fenceBatch.getBatch().setFenced(true);
+			var fk = fenceKey("dep-ord", 1L, 0);
+			fenceBatch.getBatch().getPuts().put(fk, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			fenceBatch.getBatch().getFenceGuards().put(fk, AbstractDbh2.eFenceAdvanceActive);
+			batches.getDatas().put(raftBiz, bizBatch);
+			batches.getDatas().put(raftFence, fenceBatch);
+
+			var commitErr = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+			var commitDone = new java.util.concurrent.CountDownLatch(1);
+			new Thread(() -> {
+				try {
+					rocks.commit("127.0.0.1", 1, batches);
+				} catch (Throwable ex) {
+					commitErr.set(ex);
+				} finally {
+					commitDone.countDown();
+				}
+			}, "dbh2-ordered-commit").start();
+
+			Assertions.assertTrue(bizCommitSent.await(5, java.util.concurrent.TimeUnit.SECONDS),
+					"Business bucket commitBatch must be dispatched first");
+			Thread.sleep(150);
+			Assertions.assertEquals(0, fenceCommitSent.get(),
+					"Fence bucket commitBatch MUST NOT be sent before business bucket commit finishes");
+
+			bizCommitGate.setResult(new Zeze.Builtin.Dbh2.CommitBatch());
+			Assertions.assertTrue(commitDone.await(5, java.util.concurrent.TimeUnit.SECONDS));
+			Assertions.assertNull(commitErr.get(), () -> "Ordered commit failed: " + commitErr.get());
+			Assertions.assertEquals(1, fenceCommitSent.get(),
+					"Fence bucket commitBatch must be sent after business bucket commit completes");
+		} finally {
+			manager.stop();
+		}
+	}
+
+	@Test
+	void testSplitRedirectDuplicateTidAndParticipatingTargetRejected(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftA = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19420"/>
+					<node Host="127.0.0.1" Port="19421"/>
+					<node Host="127.0.0.1" Port="19422"/>
+				</raft>
+				""";
+		var raftB = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19423"/>
+					<node Host="127.0.0.1" Port="19424"/>
+					<node Host="127.0.0.1" Port="19425"/>
+				</raft>
+				""";
+		var undoA = new java.util.concurrent.atomic.AtomicInteger();
+		var undoB = new java.util.concurrent.atomic.AtomicInteger();
+		var dupTidOnB = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+		var agentA = new Dbh2Agent(raftA) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				var rpc = new Zeze.Builtin.Dbh2.PrepareBatch(batch);
+				var redirected = new Zeze.Builtin.Dbh2.BBatch.Data();
+				redirected.getPuts().putAll(batch.getBatch().getPuts());
+				redirected.getFenceGuards().putAll(batch.getBatch().getFenceGuards());
+				rpc.Result.getRefused().put(raftB, redirected);
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				tcs.setResult(rpc);
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> undoBatch(
+					long tid) {
+				undoA.incrementAndGet();
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.UndoBatch());
+				return tcs;
+			}
+		};
+		var agentB = new Dbh2Agent(raftB) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				var rpc = new Zeze.Builtin.Dbh2.PrepareBatch(batch);
+				if (dupTidOnB.get())
+					rpc.setResultCode(errorCode(AbstractDbh2.eDuplicateTid));
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				tcs.setResult(rpc);
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> undoBatch(
+					long tid) {
+				undoB.incrementAndGet();
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.UndoBatch());
+				return tcs;
+			}
+		};
+
+		var priorHome = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksRedirect").toString());
+		Dbh2AgentManager manager;
+		try {
+			manager = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 892) {
+				@Override
+				public void startRefreshMasterTable(String masterName, String databaseName, String tableName) {
+					// stub: no master
+				}
+			};
+		} finally {
+			if (priorHome != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		try {
+			@SuppressWarnings("unchecked")
+			var agents = (java.util.concurrent.ConcurrentHashMap<String, Dbh2Agent>)readPrivateField(manager, "agents");
+			agents.put(raftA, agentA);
+			agents.put(raftB, agentB);
+
+			var commit = (Commit)readPrivateField(manager, "commit");
+			var rocks = java.util.Objects.requireNonNull(commit.getRocks());
+
+			// 场景 A：重定向批在目标桶收到 eDuplicateTid，必须失败回滚（PreCommitConflictException），绝不可静默吞掉
+			var batches1 = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+			var b1 = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			var fk = fenceKey("dep-dup", 5L, 0);
+			b1.getBatch().getPuts().put(fk, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			b1.getBatch().getFenceGuards().put(fk, AbstractDbh2.eFenceAdvanceActive);
+			batches1.getDatas().put(raftA, b1);
+			Assertions.assertThrows(CommitRocks.PreCommitConflictException.class,
+					() -> rocks.prepare("127.0.0.1", 1, CommitRocks.buildTransactionState(batches1), batches1, null));
+			Assertions.assertTrue(undoA.get() >= 1 && undoB.get() >= 1,
+					"Redirect eDuplicateTid must roll back all participating buckets");
+
+			// 场景 B：重定向目标桶已在本事务 state.getBuckets() 中，直接拒绝并回滚换新 tid
+			dupTidOnB.set(false);
+			undoA.set(0);
+			undoB.set(0);
+			var batches2 = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+			var b2a = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			b2a.getBatch().getPuts().put(fk, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			var b2b = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			b2b.getBatch().getPuts().put(fenceKey("dep-dup", 5L, 1), fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			batches2.getDatas().put(raftA, b2a);
+			batches2.getDatas().put(raftB, b2b);
+			Assertions.assertThrows(CommitRocks.PreCommitConflictException.class,
+					() -> rocks.prepare("127.0.0.1", 1, CommitRocks.buildTransactionState(batches2), batches2, null));
+			Assertions.assertTrue(undoA.get() >= 1 && undoB.get() >= 1,
+					"Redirect into already-participating bucket must fail and roll back");
+		} finally {
+			manager.stop();
+		}
+	}
+
+	private static Object readPrivateField(Object obj, String name) throws Exception {
+		Class<?> c = obj.getClass();
+		while (c != null) {
+			try {
+				var f = c.getDeclaredField(name);
+				f.setAccessible(true);
+				return f.get(obj);
+			} catch (NoSuchFieldException ignored) {
+				c = c.getSuperclass();
+			}
+		}
+		throw new NoSuchFieldException(name);
+	}
 }

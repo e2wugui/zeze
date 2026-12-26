@@ -83,20 +83,24 @@ public class TestDbh2Provider {
 
 	@Test
 	void localCommitReservesAnIndependentAcceptorForEachApplication() throws Exception {
-		for (var section : List.of("", "<CustomizeConf Name=\"Dbh2Config\" LocalCommit=\"true\"/>")) {
-			var extension = provider("<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"dbh2://localhost:12345/test\"/>"
-					+ section);
-			assertNull(extension.startEnvironment());
-			var first = new Config();
-			var second = new Config();
-			extension.configure(first, List.of(new Config.DatabaseConf()), null);
-			extension.configure(second, List.of(new Config.DatabaseConf()), null);
-			var listener = first.getServiceConf("Zeze.Dbh2.Commit");
-			assertNotNull(listener);
-			assertNotSame(listener, second.getServiceConf("Zeze.Dbh2.Commit"));
-			assertEquals(1, listener.acceptorCount());
-			listener.forEachAcceptor(a -> assertEquals(0, a.getPort()));
-		}
+		var defaultExt = provider("<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"dbh2://localhost:12345/test\"/>");
+		var defaultCfg = new Config();
+		defaultExt.configure(defaultCfg, List.of(new Config.DatabaseConf()), null);
+		assertNull(defaultCfg.getServiceConf("Zeze.Dbh2.Commit"),
+				"默认 LocalCommit=false 不应为应用分配本地 Commit Acceptor");
+
+		var extension = provider("<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"dbh2://localhost:12345/test\"/>"
+				+ "<CustomizeConf Name=\"Dbh2Config\" LocalCommit=\"true\"/>");
+		assertNull(extension.startEnvironment());
+		var first = new Config();
+		var second = new Config();
+		extension.configure(first, List.of(new Config.DatabaseConf()), null);
+		extension.configure(second, List.of(new Config.DatabaseConf()), null);
+		var listener = first.getServiceConf("Zeze.Dbh2.Commit");
+		assertNotNull(listener);
+		assertNotSame(listener, second.getServiceConf("Zeze.Dbh2.Commit"));
+		assertEquals(1, listener.acceptorCount());
+		listener.forEachAcceptor(a -> assertEquals(0, a.getPort()));
 	}
 
 	@Test

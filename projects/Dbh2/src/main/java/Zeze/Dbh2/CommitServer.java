@@ -16,7 +16,7 @@ public class CommitServer implements AutoCloseable {
 
 	CommitServer(@Nullable Config config) throws Exception {
 		Task.tryInitThreadPool();
-		manager = new Dbh2AgentManager(config);
+		manager = Dbh2AgentManager.newCommitServerManager(config, -1);
 		try {
 			manager.start();
 		} catch (Throwable failure) {

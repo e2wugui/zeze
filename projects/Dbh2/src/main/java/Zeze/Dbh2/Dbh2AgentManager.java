@@ -105,14 +105,25 @@ public class Dbh2AgentManager extends ReentrantLock {
 	}
 
 	public Dbh2AgentManager(@Nullable Config config) throws Exception {
-		this(config, -1);
+		this(config, -1, false);
 	}
 
 	public Dbh2AgentManager(@Nullable Config config, int serverId) throws Exception {
+		this(config, serverId, false);
+	}
+
+	/** 构造独立 CommitServer 协调器实例：始终以本地 Commit 服务端模式启动，不受客户端默认 LocalCommit=false 影响。 */
+	static Dbh2AgentManager newCommitServerManager(@Nullable Config config, int serverId) throws Exception {
+		return new Dbh2AgentManager(config, serverId, true);
+	}
+
+	Dbh2AgentManager(@Nullable Config config, int serverId, boolean forceLocalCommit) throws Exception {
 		if (null == config)
 			config = Config.load();
 
 		config.parseCustomize(dbh2Config);
+		if (forceLocalCommit)
+			dbh2Config.setLocalCommit(true);
 		if (serverId != -1) // 为了测试能指定一个不一样的serverId用来连续运行测试。
 			config.setServerId(serverId);
 		if (dbh2Config.isLocalCommit()) {

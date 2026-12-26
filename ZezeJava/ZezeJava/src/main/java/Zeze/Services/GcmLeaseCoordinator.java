@@ -93,6 +93,7 @@ public final class GcmLeaseCoordinator {
 	private final AtomicBoolean runningFenceGc = new AtomicBoolean();
 	private final AtomicBoolean checkingLeaderTerm = new AtomicBoolean();
 	private final AtomicBoolean retryingFailedRevokes = new AtomicBoolean();
+	private final AtomicBoolean trimmingLocalRevoked = new AtomicBoolean();
 
 	private GcmLeaseCoordinator(
 			String deploymentId,
@@ -449,8 +450,24 @@ public final class GcmLeaseCoordinator {
 	private void trimLocalRevokedCacheIfNeeded() {
 		if (localRevokedEpochs.size() <= MAX_LOCAL_REVOKED_CACHE)
 			return;
-		long wm = localRevokedWatermark;
-		localRevokedEpochs.removeIf(ep -> ep <= wm);
+		if (!trimmingLocalRevoked.compareAndSet(false, true))
+			return;
+		try {
+			long wm = localRevokedWatermark;
+			localRevokedEpochs.removeIf(ep -> ep <= wm);
+			// 若超长寿 GS 钉死水位导致本地已吊销缓存仍超上限，淘汰最老代次封死内存增长
+			// （这些更早代次已不在 sessions/activeLeases 中，且数据库墓碑尚未被 GC 清理）
+			int excess = localRevokedEpochs.size() - MAX_LOCAL_REVOKED_CACHE;
+			if (excess > 0) {
+				var sorted = new ArrayList<Long>(localRevokedEpochs);
+				sorted.sort(Long::compareTo);
+				int dropCount = Math.min(excess, sorted.size());
+				for (int i = 0; i < dropCount; i++)
+					localRevokedEpochs.remove(sorted.get(i));
+			}
+		} finally {
+			trimmingLocalRevoked.set(false);
+		}
 	}
 
 	/** 纯本地 O(1) 判定是否已吊销（不触发 DB I/O，可安全在 NIO Selector 线程调用）。 */

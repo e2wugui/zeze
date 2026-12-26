@@ -315,4 +315,131 @@ public class TestRaftGcmLeaseFenceAndFailover {
 		writeField(agent, "leaseDeadlineBootNanos", deadline);
 		writeField(ga, "minLeaseDeadlineBootNanos", deadline);
 	}
+
+	@Test
+	public void testRaftLeaderReelectionReconcilesStaleSessionAndSerializesAcquireVsClose(@TempDir Path root)
+			throws Exception {
+		Task.tryInitThreadPool();
+		int cpuCount = Runtime.getRuntime().availableProcessors();
+		if (Selectors.getInstance().getCount() < cpuCount)
+			Selectors.getInstance().add(cpuCount - Selectors.getInstance().getCount());
+
+		int baseId = nextId.getAndAdd(2);
+		String dbUrl = "raft_gcm_reelect_rw_" + baseId;
+		String depId = "dep-raft-re-" + baseId;
+		int[] ports = RaftTestPorts.GCM_LEASE_FENCE.freePorts();
+		String raftXmlStr = buildRaftXml("raft_gcm_re_" + baseId, ports);
+		Path raftXmlFile = root.resolve("global.raft.xml");
+		Files.writeString(raftXmlFile, raftXmlStr);
+
+		var nodes = new ArrayList<GlobalCacheManagerWithRaft>(3);
+		var closed = new boolean[3];
+		try {
+			for (int i = 0; i < 3; i++) {
+				var raftConf = RaftConfig.loadFromString(raftXmlStr);
+				String nodeName = null;
+				for (var n : raftConf.getNodes().values()) {
+					if (n.getPort() == ports[i])
+						nodeName = n.getName();
+				}
+				Objects.requireNonNull(nodeName);
+				raftConf.setDbHome(root.resolve("raft-re-node-" + i).toString());
+				nodes.add(new GlobalCacheManagerWithRaft(
+						nodeName, raftConf, gcmConfigWithMemoryDb(dbUrl),
+						null, null, depId, 0, 1, 30_000, 35_000, 64));
+			}
+
+			var leader = waitLeader(nodes, closed);
+			long epoch1;
+			try (var gsOld = new RaftGsNode(baseId, raftXmlFile, dbUrl)) {
+				epoch1 = gsOld.agent().getPermissionEpoch();
+				gsOld.write(1L, 100);
+				gsOld.app.checkpointRun();
+			}
+
+			// 同 serverId 以新代次 epoch2 重新登录并持有 key=1 的 Modify 锁（模拟 B 任期内已接管并推进 epoch）
+			try (var gsNew = new RaftGsNode(baseId, raftXmlFile, dbUrl)) {
+				long epoch2 = gsNew.agent().getPermissionEpoch();
+				Assertions.assertTrue(epoch2 > epoch1, "Re-login after NormalClose must allocate higher epoch");
+				gsNew.write(1L, 200);
+
+				// 1. P0-5 回归（A -> B -> A 重选）：向内存 sessions 注入上一任期遗留的陈旧 CacheHolder(ep=epoch1)，
+				//    触发新任期 reconcileSessionsOnNewLeaderTerm + rebuildSessionsFromStorage
+				@SuppressWarnings("unchecked")
+				var sessions = (LongConcurrentHashMap<Object>)readField(leader, "sessions");
+				var liveHolder = Objects.requireNonNull(sessions.get(baseId));
+				var cacheHolderClass = liveHolder.getClass();
+				var ctor = cacheHolderClass.getDeclaredConstructor(
+						GlobalCacheManagerWithRaft.class, int.class, long.class, long.class);
+				ctor.setAccessible(true);
+				var staleHolderEp1 = ctor.newInstance(leader, baseId, 111L, epoch1);
+				sessions.put(baseId, staleHolderEp1);
+
+				var reconcileMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod("reconcileSessionsOnNewLeaderTerm");
+				reconcileMethod.setAccessible(true);
+				reconcileMethod.invoke(leader);
+
+				var leaseStateField = cacheHolderClass.getDeclaredField("leaseState");
+				leaseStateField.setAccessible(true);
+				Assertions.assertEquals("FROZEN", leaseStateField.get(staleHolderEp1).toString(),
+						"Stale CacheHolder(epoch1) from prior leader term must be frozen on new term");
+				Assertions.assertNull(sessions.get(baseId),
+						"Stale CacheHolder(epoch1) must be purged from sessions before rebuild");
+
+				var rebuildMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod("rebuildSessionsFromStorage");
+				rebuildMethod.setAccessible(true);
+				rebuildMethod.invoke(leader);
+
+				var rebuiltHolder = Objects.requireNonNull(sessions.get(baseId));
+				var epochField = cacheHolderClass.getDeclaredField("permissionEpoch");
+				epochField.setAccessible(true);
+				Assertions.assertEquals(epoch2, epochField.getLong(rebuiltHolder),
+						"Rebuilt session after leader re-election must preserve active epoch2");
+
+				// 还原活 socket 绑定（模拟 gsNew ReLogin 到重选后的 leader），确认 gsNew 的 Modify 锁完好且未触发 EpochMismatch
+				sessions.put(baseId, liveHolder);
+				gsNew.write(1L, 250);
+				gsNew.app.checkpointRun();
+				Assertions.assertEquals(250, gsNew.stored(1L));
+
+				// 2. P0-6 回归：serverSessionRwLock 串行化同 serverId 的 Acquire（读锁）与 NormalClose/revoke（写锁）
+				var rwLockMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod("serverSessionRwLock", int.class);
+				rwLockMethod.setAccessible(true);
+				var rwLock = (java.util.concurrent.locks.ReentrantReadWriteLock)rwLockMethod.invoke(leader, baseId);
+				rwLock.writeLock().lock();
+				var acquireFinished = new java.util.concurrent.CountDownLatch(1);
+				var acquireError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+				Thread t = new Thread(() -> {
+					try {
+						gsNew.write(2L, 42);
+					} catch (Throwable ex) {
+						acquireError.set(ex);
+					} finally {
+						acquireFinished.countDown();
+					}
+				}, "raft-acquire-vs-rwlock");
+				t.start();
+				try {
+					// 持有写锁期间，同 serverId 的新 Acquire 必须阻塞等待，不能越过清理窗口制造孤儿锁
+					Assertions.assertFalse(acquireFinished.await(250, TimeUnit.MILLISECONDS),
+							"Acquire for serverId must block while NormalClose/revoke holds serverSessionRwLock write lock");
+				} finally {
+					rwLock.writeLock().unlock();
+				}
+				Assertions.assertTrue(acquireFinished.await(15, TimeUnit.SECONDS),
+						"Acquire must complete promptly once write lock is released");
+				Assertions.assertNull(acquireError.get(), () -> "Acquire failed: " + acquireError.get());
+				Assertions.assertEquals(42, gsNew.read(2L));
+			}
+		} finally {
+			for (int i = 0; i < nodes.size(); i++) {
+				if (!closed[i]) {
+					try {
+						nodes.get(i).close();
+					} catch (Throwable ignored) {
+					}
+				}
+			}
+		}
+	}
 }

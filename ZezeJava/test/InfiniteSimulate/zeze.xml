@@ -18,6 +18,7 @@
 	<DatabaseConf Name="" DatabaseType="Tikv" DatabaseUrl="10.12.7.140:5389"/>
 	-->
 	<DatabaseConf Name="" DatabaseType="Dbh2" DatabaseUrl="dbh2://127.0.0.1:10999/dbh2_unittest"/>
+	<CustomizeConf Name="Dbh2Config" LocalCommit="true"/>
 
 	<TableConf CacheCapacity="20000"/> <!-- 不指定名字，表示默认的 TableConf -->
 	<TableConf Name="demo_Module1_tflush" CacheCapacity="1000"/>

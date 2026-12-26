@@ -60,7 +60,7 @@ Master 维护数据库、表和桶的分布信息，提供建表、桶查询和�
 
 ### CommitServer
 
-应用可将事务提交交给独立的 CommitServer。在客户端的 `Dbh2Config` 定制节设置 `LocalCommit="false"` 和 `CommitServerAddress`。远程模式下缺少地址会在构造 `Dbh2AgentManager` 时立即报错。CommitServer 自身保留默认的本地提交模式。
+应用默认使用独立的 CommitServer 协调事务提交（`LocalCommit="false"`）。在客户端的 `Dbh2Config` 定制节配置 `CommitServerAddress`，缺少地址会在构造 `Dbh2AgentManager` 时立即报错。`CommitServer` 进程自身始终以服务端本地协调模式启动。
 
 ```xml
 <zeze>
@@ -72,7 +72,7 @@ Master 维护数据库、表和桶的分布信息，提供建表、桶查询和�
 
 本地提交复用开库时的 Master 连接。独立 CommitServer 从首个非空提交批次取得 Master 地址并建立连接。所有客户端的 `DatabaseUrl` 应使用相同的 Master 主机名和端口，且 CommitServer 必须能直连该地址。协调器会拒绝混用多个 Master 的提交。
 
-本地提交模式（`LocalCommit="true"`，默认）下，应用进程内的 `Dbh2AgentManager` 随 `Application.start()` 启动。其 Commit 服务监听 `Zeze.Dbh2.Commit` Acceptor，桶在 prepare 阶段持久化此地址并用它回查悬挂事务，因此该地址必须可达。`Port="0"` 时自动分配端口，绑定后发布实际端口，适用于同机多应用部署。
+单机/测试场景如需进程内协调提交，须显式配置 `LocalCommit="true"`。此时应用进程内的 `Dbh2AgentManager` 随 `Application.start()` 启动，其 Commit 服务监听 `Zeze.Dbh2.Commit` Acceptor，桶在 prepare 阶段持久化此地址并用它回查悬挂事务，因此该地址必须可达。`Port="0"` 时自动分配端口，绑定后发布实际端口，适用于同机多应用部署。多 GS 生产集群启用范式 D 租约栅栏时不应使用 `LocalCommit="true"`，以免 GS 崩溃丢失 2PC commitPoint/redo 能力。
 
 ## Bucket 分桶机制
 
