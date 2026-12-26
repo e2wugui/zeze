@@ -1067,6 +1067,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         if (log == null || log.getValue() instanceof String) {
             var _v_ = null == log ? _jsonObject : log.stringValue();
             _j_ = _v_.isEmpty() ? new com.alibaba.fastjson2.JSONObject() : com.alibaba.fastjson2.JSON.parseObject(_v_);
+            if (_j_ == null)
+                throw new IllegalArgumentException("Writable JSON cannot be null");
         } else {
             _j_ = (com.alibaba.fastjson2.JSONObject)log.getValue();
             if (!_t_.isLogSharedWithParent(log))
@@ -1107,6 +1109,8 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         if (log == null || log.getValue() instanceof String) {
             var _v_ = null == log ? _jsonArray : log.stringValue();
             _j_ = _v_.isEmpty() ? new com.alibaba.fastjson2.JSONArray() : com.alibaba.fastjson2.JSON.parseArray(_v_);
+            if (_j_ == null)
+                throw new IllegalArgumentException("Writable JSON cannot be null");
         } else {
             _j_ = (com.alibaba.fastjson2.JSONArray)log.getValue();
             if (!_t_.isLogSharedWithParent(log))

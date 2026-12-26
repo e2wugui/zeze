@@ -29,6 +29,36 @@ public class TestJsonSavepoint {
 	}
 
 	@Test
+	public void writableJsonRejectsTopLevelNullBeforeReplacingLog() throws Exception {
+		var app = Map2TestSupport.newApp("jsonNull");
+		try {
+			var table = (tflush)requireNonNull(app.getTable("demo_Module1_tflush"));
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				var bean = table.getOrAdd(1L);
+				bean.setJsonObject("");
+				bean.setJsonArray("");
+				assertTrue(bean.getJsonObject_JSON_OBJECT().isEmpty());
+				assertTrue(bean.getJsonArray_JSON_ARRAY().isEmpty());
+				assertEquals(Procedure.LogicError, app.newProcedure(() -> {
+					bean.setJsonObject("null");
+					bean.setJsonArray("null");
+					assertAll(
+							() -> assertThrows(IllegalArgumentException.class, bean::getJsonObject_JSON_OBJECT),
+							() -> assertThrows(IllegalArgumentException.class, bean::getJsonArray_JSON_ARRAY));
+					assertEquals("null", bean.getJsonObject());
+					assertEquals("null", bean.getJsonArray());
+					return Procedure.LogicError;
+				}, "json.rejectNull").call());
+				assertEquals("{}", bean.getJsonObject());
+				assertEquals("[]", bean.getJsonArray());
+				return Procedure.Success;
+			}, "json.rollback").call());
+		} finally {
+			app.stop();
+		}
+	}
+
+	@Test
 	public void nestedJsonEditsAreIsolatedAndReplayOnlyCommittedValues() throws Exception {
 		var app = Map2TestSupport.newApp("jsonSavepoint");
 		try {

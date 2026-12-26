@@ -210,6 +210,8 @@ namespace Zeze.Gen.java
                 sw.WriteLine(prefix + "    if (log == null || log.getValue() instanceof String) {");
                 sw.WriteLine(prefix + $"        var _v_ = null == log ? {var.NamePrivate} : log.stringValue();");
                 sw.WriteLine(prefix + $"        _j_ = _v_.isEmpty() ? new {type.getJsonTypeClass()}() : com.alibaba.fastjson2.JSON.parse{parseName}(_v_);");
+                sw.WriteLine(prefix + "        if (_j_ == null)");
+                sw.WriteLine(prefix + "            throw new IllegalArgumentException(\"Writable JSON cannot be null\");");
                 sw.WriteLine(prefix + "    } else {");
                 sw.WriteLine(prefix + $"        _j_ = ({type.getJsonTypeClass()})log.getValue();");
                 sw.WriteLine(prefix + "        if (!_t_.isLogSharedWithParent(log))");
