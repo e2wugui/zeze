@@ -172,12 +172,8 @@ public class WebsocketClient extends AsyncSocket {
 		var ws = webSocket;
 		if (ws == null || isClosed())
 			return false;
-		setActiveSendTime();
 		var bb = ByteBuffer.wrap(bytes, offset, length);
 		synchronized (sendLock) {
-			sendCount++;
-			sendSize += length;
-			sendRawSize += length;
 			var newSize = sendPendingBytes.addAndGet(length);
 			try {
 				if (!getService().checkOverflow(this, newSize, bytes, offset, length)) {
@@ -202,20 +198,24 @@ public class WebsocketClient extends AsyncSocket {
 					close(unwrap(cf.exceptionNow()));
 					return false;
 				}
-				return true;
+			} else {
+				// 有在途发送时按序挂入链尾，满足 JDK 单在途约束并保持帧序。
+				sendChain = sendChain
+					.thenCompose(ignored -> {
+						var w = webSocket;
+						return w != null ? w.sendBinary(bb, true) : CompletableFuture.completedFuture(null);
+					})
+					.handle((__, ex) -> {
+						sendPendingBytes.addAndGet(-length);
+						if (ex != null)
+							close(unwrap(ex));
+						return null;
+					});
 			}
-			// 有在途发送时按序挂入链尾，满足 JDK 单在途约束并保持帧序。
-			sendChain = sendChain
-				.thenCompose(ignored -> {
-					var w = webSocket;
-					return w != null ? w.sendBinary(bb, true) : CompletableFuture.completedFuture(null);
-				})
-				.handle((__, ex) -> {
-					sendPendingBytes.addAndGet(-length);
-					if (ex != null)
-						close(unwrap(ex));
-					return null;
-				});
+			setActiveSendTime();
+			sendCount++;
+			sendSize += length;
+			sendRawSize += length;
 			return true;
 		}
 	}

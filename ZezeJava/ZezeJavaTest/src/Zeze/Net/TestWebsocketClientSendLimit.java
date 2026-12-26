@@ -130,8 +130,16 @@ public class TestWebsocketClientSendLimit {
 				Assertions.assertTrue(so.Send(new byte[1024], 0, 1024), "在途3072<=4096，应接受");
 				// 恰达边界（4096==4096，<=语义与TcpSocket一致）同样接受
 				Assertions.assertTrue(so.Send(new byte[1024], 0, 1024), "在途恰达4096==上限，应接受");
+				var active = AsyncSocket.class.getDeclaredField("activeSendTime");
+				active.setAccessible(true);
+				active.setLong(so, 123);
 				// 第5次：在途将达5120>4096，必须拒绝（修复前恒接受，无界排队）
 				Assertions.assertFalse(so.Send(new byte[1024], 0, 1024), "在途超OutputBufferMaxSize的排队Send必须返回false");
+
+				Assertions.assertEquals(4, so.getSendCount());
+				Assertions.assertEquals(4096, so.getSendSize());
+				Assertions.assertEquals(4096, so.getSendRawSize());
+				Assertions.assertEquals(123, so.getActiveSendTime());
 
 				// 链排空（future完成，handle释放配额）后恢复
 				var p = stub.pending;

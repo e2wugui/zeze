@@ -156,6 +156,9 @@ public class TestWebsocketClientSend {
 				Assertions.assertEquals(1, service.closes);
 				Assertions.assertSame(so, service.closed);
 				Assertions.assertSame(stub.failure, service.cause);
+				Assertions.assertEquals(0, so.getSendCount());
+				Assertions.assertEquals(0, so.getSendSize());
+				Assertions.assertEquals(0, so.getSendRawSize());
 				Assertions.assertTrue(so.isClosed(), "发送失败必须触发 close（OnSocketClose 恰好一次）");
 			} finally {
 				connector.stop();
