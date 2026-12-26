@@ -1,15 +1,19 @@
 package Zeze.Component;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import Zeze.Builtin.RedoQueue.BQueueTask;
 import Zeze.Builtin.RedoQueue.BTaskId;
-import Zeze.Component.RedoQueue;
 import Zeze.Config;
+import Zeze.Net.Connector;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.RocksDatabase;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * CP1-F1 回归（P0）：排空队列重启后水位回绕。
@@ -22,9 +26,83 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestRedoQueueRestartWatermark {
+	@Test
+	public void retryAfterTailReadFailurePreservesPendingTask(@TempDir Path dir) throws Exception {
+		var name = dir.resolve("queue").toString();
+		var original = new RedoQueue(name, new Config());
+		try {
+			original.start();
+			original.add(11, new BTaskId());
+		} finally {
+			original.stop();
+		}
+		byte[] truncated = {0x7f}; // 排在任务 1 之后的截断变长键
+		try (var db = new RocksDatabase(name)) {
+			db.getOrAddTable("FamilyTaskQueue").put(truncated, new byte[0]);
+		}
+		var queue = new RedoQueue(name, new Config());
+		try {
+			var error = assertThrows(IllegalStateException.class, queue::start);
+			assertTrue(error.getMessage().contains("ensureRead"));
+			assertThrows(IllegalStateException.class, () -> queue.add(22, new BTaskId()));
+			try (var db = new RocksDatabase(name)) {
+				db.getOrAddTable("FamilyTaskQueue").delete(truncated);
+			}
+			queue.start();
+			queue.add(22, new BTaskId());
+		} finally {
+			queue.stop();
+		}
+		try (var db = new RocksDatabase(name)) {
+			var table = db.getOrAddTable("FamilyTaskQueue");
+			assertTask(table, 1, 11);
+			assertTask(table, 2, 22);
+		}
+	}
+
+	private static void assertTask(RocksDatabase.Table table, long id, int type) throws Exception {
+		var key = ByteBuffer.Allocate(9);
+		key.WriteLong(id);
+		var task = new BQueueTask();
+		task.decode(ByteBuffer.Wrap(table.get(key.Copy())));
+		assertEquals(id, task.getTaskId());
+		assertEquals(type, task.getTaskType());
+	}
 
 	@Test
-	public void testDrainedQueueRestartClampsLastTaskIdToWatermark(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+	public void retryAfterConnectorFailureRestartsService(@TempDir Path dir) throws Exception {
+		var queue = new RedoQueue(dir.resolve("queue").toString(), new Config());
+		var connector = new Connector("localhost", 0) {
+			int starts;
+			int stops;
+
+			@Override
+			public void start() {
+				if (++starts == 1)
+					throw new IllegalStateException("connector failed");
+			}
+
+			@Override
+			public void stop() {
+				stops++;
+			}
+		};
+		queue.getConfig().addConnector(connector);
+		try {
+			assertEquals("connector failed", assertThrows(IllegalStateException.class, queue::start).getMessage());
+			assertEquals(1, connector.stops);
+			assertThrows(IllegalStateException.class, () -> queue.add(11, new BTaskId()));
+			queue.start();
+			assertEquals(2, connector.starts);
+			queue.add(11, new BTaskId());
+			assertEquals(1, maxTaskKey(queue));
+		} finally {
+			queue.stop();
+		}
+	}
+
+	@Test
+	public void testDrainedQueueRestartClampsLastTaskIdToWatermark(@TempDir Path dir) throws Exception {
 		var queueName = dir.resolve("queue").toString(); // 唯一rocksdb目录
 		var config = new Config();
 		config.setServiceManager("disable");

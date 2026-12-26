@@ -55,44 +55,62 @@ public class RedoQueue extends HandshakeClient {
 		super(name, config);
 	}
 
+	// 生命周期串行化独立于队列锁，避免停服等待正在获取队列锁的保活回调。
 	@Override
-	public void start() throws Exception {
-		lock();
+	public synchronized void start() throws Exception {
+		if (db != null)
+			return;
+		// 回复、断线和超时回调都依赖本服务的协议工厂。完成水位写盘须离开 IO 线程。
+		var factory = findProtocolFactoryHandle(RunTask.TypeId_);
+		if (factory == null)
+			AddFactoryHandle(RunTask.TypeId_, new ProtocolFactoryHandle<>(RunTask::new, null,
+					TransactionLevel.None, DispatchMode.Normal));
+		else if (!RunTask.class.isAssignableFrom(factory.Class) || factory.Factory == null
+				|| factory.TypeId != RunTask.TypeId_)
+			throw new IllegalStateException("Invalid RunTask factory for " + getName());
+
+		var database = new RocksDatabase(getName());
+		boolean startingService = false;
 		try {
-			if (db != null)
-				return;
-			// 回复、断线和超时回调都依赖本服务的协议工厂。完成水位写盘须离开 IO 线程。
-			var factory = findProtocolFactoryHandle(RunTask.TypeId_);
-			if (factory == null)
-				AddFactoryHandle(RunTask.TypeId_, new ProtocolFactoryHandle<>(RunTask::new, null,
-						TransactionLevel.None, DispatchMode.Normal));
-			else if (!RunTask.class.isAssignableFrom(factory.Class) || factory.Factory == null
-					|| factory.TypeId != RunTask.TypeId_)
-				throw new IllegalStateException("Invalid RunTask factory for " + getName());
-			db = new RocksDatabase(getName());
-			tableLastDoneTaskId = db.getOrAddTable("FamilyLastDoneTaskId");
-			tableTaskQueue = db.getOrAddTable("FamilyTaskQueue");
-			try (var qit = tableTaskQueue.iterator()) {
+			var doneTable = database.getOrAddTable("FamilyLastDoneTaskId");
+			var queue = database.getOrAddTable("FamilyTaskQueue");
+			long tail = 0;
+			try (var qit = queue.iterator()) {
 				qit.seekToLast();
-				if (RocksDatabase.isValidOrThrow(qit)) {
-					var last = ByteBuffer.Wrap(qit.key());
-					lastTaskId = last.ReadLong();
-				}
+				if (RocksDatabase.isValidOrThrow(qit))
+					tail = ByteBuffer.Wrap(qit.key()).ReadLong();
 			}
-			var done = tableLastDoneTaskId.get(lastDoneTaskIdKey);
-			if (done != null)
-				lastDoneTaskId = ByteBuffer.Wrap(done).ReadLong();
-			// 排空队列重启时 tableTaskQueue 为空，须以独立持久化的完成水位为下界避免任务号回绕
-			lastTaskId = Math.max(lastTaskId, lastDoneTaskId);
-			deleteDoneTasks(); // 清理崩溃残留的已完成条目
-			super.start();
-		} finally {
-			unlock();
+			var done = doneTable.get(lastDoneTaskIdKey);
+			long watermark = done != null ? ByteBuffer.Wrap(done).ReadLong() : 0;
+			deleteDoneTasks(queue, watermark); // 清理崩溃残留的已完成条目
+
+			lock();
+			try {
+				startingService = true;
+				super.start();
+				db = database;
+				tableLastDoneTaskId = doneTable;
+				tableTaskQueue = queue;
+				lastDoneTaskId = watermark;
+				// 排空重启时队尾为空，任务号不能低于持久化的完成水位。
+				lastTaskId = Math.max(tail, watermark);
+			} finally {
+				unlock();
+			}
+		} catch (Throwable failure) {
+			try (database) {
+				if (startingService)
+					super.stop();
+			} catch (Throwable cleanup) {
+				failure.addSuppressed(cleanup);
+			}
+			throw failure;
 		}
 	}
 
 	@Override
-	public void stop() throws Exception {
+	public synchronized void stop() throws Exception {
+		var database = db;
 		lock();
 		try {
 			pending = null;
@@ -101,15 +119,14 @@ public class RedoQueue extends HandshakeClient {
 				retryTask.cancel(false);
 				retryTask = null;
 			}
-			super.stop();
-			if (db != null) {
-				db.close();
-				db = null;
-				tableLastDoneTaskId = null;
-				tableTaskQueue = null;
-			}
+			db = null;
+			tableLastDoneTaskId = null;
+			tableTaskQueue = null;
 		} finally {
 			unlock();
+		}
+		try (database) {
+			super.stop();
 		}
 	}
 
@@ -144,16 +161,12 @@ public class RedoQueue extends HandshakeClient {
 	}
 
 	// 删除已完成任务 [0, doneTaskId+1)；变长键须按 WriteIndex 截断再传入 deleteRange，避免误删前缀匹配的下一跳
-	private void deleteDoneTasks() throws RocksDBException {
-		deleteDoneTasks(lastDoneTaskId);
-	}
-
-	private void deleteDoneTasks(long doneTaskId) throws RocksDBException {
+	private static void deleteDoneTasks(Table queue, long doneTaskId) throws RocksDBException {
 		var first = ByteBuffer.Allocate(9);
 		first.WriteLong(0);
 		var end = ByteBuffer.Allocate(9);
 		end.WriteLong(doneTaskId + 1);
-		requireTableTaskQueue().deleteRange(Arrays.copyOf(first.Bytes, first.WriteIndex),
+		queue.deleteRange(Arrays.copyOf(first.Bytes, first.WriteIndex),
 				Arrays.copyOf(end.Bytes, end.WriteIndex));
 	}
 
@@ -209,7 +222,7 @@ public class RedoQueue extends HandshakeClient {
 		if (doneTable == null)
 			throw new IllegalStateException("RedoQueue is not started");
 		doneTable.put(lastDoneTaskIdKey, 0, lastDoneTaskIdKey.length, value.Bytes, 0, value.WriteIndex);
-		deleteDoneTasks(taskId);
+		deleteDoneTasks(requireTableTaskQueue(), taskId);
 		lastDoneTaskId = taskId;
 	}
 
