@@ -56,8 +56,9 @@ public final class BServiceInfos implements Serializable {
 	}
 
 	public @Nullable BServiceInfo findServiceInfo(BServiceInfo info) {
-		int index = Collections.binarySearch(sortedIdentities, info, comparer);
-		return index >= 0 ? sortedIdentities.get(index) : null;
+		var snapshot = sortedIdentities.snapshot();
+		int index = Collections.binarySearch(snapshot, info, comparer);
+		return index >= 0 ? snapshot.get(index) : null;
 	}
 
 	public @Nullable BServiceInfo findServiceInfoByIdentity(String identity) {

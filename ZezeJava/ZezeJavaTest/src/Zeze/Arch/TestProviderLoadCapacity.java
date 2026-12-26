@@ -1,23 +1,72 @@
 package Zeze.Arch;
 
 import java.util.ArrayList;
+import java.util.List;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Service;
 import Zeze.Services.ServiceManager.Agent;
 import Zeze.Services.ServiceManager.BServiceInfo;
+import Zeze.Services.ServiceManager.BServiceInfos;
 import Zeze.Services.ServiceManager.BSubscribeInfo;
+import Zeze.Util.FewModifyList;
 import Zeze.Util.OutLong;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @Fast
 public class TestProviderLoadCapacity {
+
+	@Test
+	void removingLastIdentityDuringSelectionKeepsOneSnapshot() throws Exception {
+		var config = new Config();
+		config.setNoDatabase(true);
+		config.setServiceManager("disable");
+		var app = new Application("ProviderSelectionSnapshot", config);
+		try {
+			var providers = new Agent.SubscribeState(new BSubscribeInfo("snapshot", 0));
+			var info = new BServiceInfo("snapshot", "1", 0);
+			providers.onRegister(info);
+			var bucket = providers.getServiceInfos(0);
+			var field = BServiceInfos.class.getDeclaredField("sortedIdentities");
+			field.setAccessible(true);
+			var list = new FewModifyList<BServiceInfo>() {
+				@Override
+				public BServiceInfo get(int index) {
+					clear(); // 已读取长度，按下标读取前最后一项被移除。
+					return super.get(index);
+				}
+
+				@Override
+				public List<BServiceInfo> snapshot() {
+					var snapshot = super.snapshot();
+					clear();
+					return snapshot;
+				}
+			};
+			field.set(bucket, list);
+			var distribute = new ProviderDistribute(app, new LoadConfig(), mock(Service.class), 0);
+			var selected = new OutLong();
+			list.add(info);
+			assertFalse(distribute.choiceLoad(providers, selected));
+			list.add(info);
+			assertFalse(distribute.choiceRequest(providers, selected));
+			list.add(info);
+			assertFalse(distribute.choiceFeedFullOneByOne(providers, selected));
+			list.add(info);
+			assertSame(info, bucket.findServiceInfoByServerId(1));
+			assertTrue(list.isEmpty());
+		} finally {
+			app.stop();
+		}
+	}
 
 	@Test
 	public void aggregateCapacityAboveIntRangeKeepsFullProvidersOutOfSelection() throws Exception {

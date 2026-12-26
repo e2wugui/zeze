@@ -134,7 +134,7 @@ public class ProviderDistribute extends ReentrantLock {
 		if (serviceInfos == null)
 			return false;
 
-		var list = serviceInfos.getSortedIdentities();
+		var list = serviceInfos.getSortedIdentities().snapshot();
 		var frees = new ArrayList<KVNotNull<ProviderSession, Integer>>(list.size());
 		//var all = new ArrayList<ProviderSession>(list.size());
 		long TotalWeight = 0;
@@ -197,7 +197,7 @@ public class ProviderDistribute extends ReentrantLock {
 		if (serviceInfos == null)
 			return false;
 
-		var list = serviceInfos.getSortedIdentities();
+		var list = serviceInfos.getSortedIdentities().snapshot();
 		var frees = new ArrayList<KVNotNull<ProviderSession, Long>>(list.size());
 		var all = new ArrayList<ProviderSession>(list.size());
 		long TotalWeight = 0;
@@ -262,7 +262,7 @@ public class ProviderDistribute extends ReentrantLock {
 			if (serviceInfos == null)
 				return false;
 
-			var list = serviceInfos.getSortedIdentities();
+			var list = serviceInfos.getSortedIdentities().snapshot();
 			// 最多遍历一次。循环里面 continue 时，需要递增索引。
 			for (int i = 0; i < list.size(); ++i, feedFullOneByOneIndex.incrementAndGet()) {
 				var index = Integer.remainderUnsigned(feedFullOneByOneIndex.get(), list.size()); // current
