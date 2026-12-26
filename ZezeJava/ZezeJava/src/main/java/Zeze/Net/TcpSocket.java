@@ -688,7 +688,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 					else
 						codecBuf.FreeInternalBuffer(); // 只在过大的缓冲区时释放内部bytes[], 避免频繁分配
 				} else {
-					int max = getService().getSocketOptions().getInputBufferMaxProtocolSize();
+					long max = getService().getSocketOptions().getInputBufferMaxProtocolSize();
 					// max 为最大协议体大小（不含帧头），此处残留含帧头，故允许至 HEADER_SIZE + max。
 					if (remain > Protocol.HEADER_SIZE + max)
 						throw new IllegalStateException(

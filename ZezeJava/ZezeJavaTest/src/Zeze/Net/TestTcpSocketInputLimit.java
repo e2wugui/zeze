@@ -208,6 +208,30 @@ public class TestTcpSocketInputLimit {
 		Assertions.assertEquals(max, server.receivedBodySize, "收到的body大小应恰为max");
 	}
 
+	@Test
+	public void splitHeaderAtMaximumConfiguredLimit() throws Exception {
+		var headerSeen = new CountDownLatch(1);
+		var server = new Server("SplitHeader", Constant.eCompressTypeDisable, Integer.MAX_VALUE) {
+			@Override
+			public boolean OnSocketProcessInputBuffer(AsyncSocket socket, ByteBuffer input) throws Exception {
+				var readAgain = super.OnSocketProcessInputBuffer(socket, input);
+				if (input.size() == 1)
+					headerSeen.countDown();
+				return readAgain;
+			}
+		};
+		try (var client = new Socket("127.0.0.1", startServer(server))) {
+			Assertions.assertTrue(server.codecReady.await(10, TimeUnit.SECONDS));
+			var frame = makeFrame(32);
+			var out = client.getOutputStream();
+			out.write(frame, 0, 1);
+			Assertions.assertTrue(headerSeen.await(5, TimeUnit.SECONDS));
+			out.write(frame, 1, frame.length - 1);
+			Assertions.assertTrue(server.received.await(5, TimeUnit.SECONDS), () -> "closed: " + server.closeEx);
+			Assertions.assertEquals(32, server.receivedBodySize);
+		}
+	}
+
 	// 边界回归：body=max+1（压缩开启）解压总量=HEADER_SIZE+max+1超限，InputLimitCodec 流式拒绝，
 	// 按既有断言方式验证被拒。注：直通路径完整帧一次到达时帧级检查不拦截（数据够则优先处理），
 	// 需分片到达才触发帧级"too large"，属另一检查点，故被拒用例以压缩路径的量纲检查为准。
