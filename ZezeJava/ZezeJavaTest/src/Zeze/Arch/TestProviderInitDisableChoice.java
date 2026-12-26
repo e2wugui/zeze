@@ -14,7 +14,10 @@ import java.util.function.BooleanSupplier;
 import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Builtin.Provider.AnnounceProviderInfo;
+import Zeze.Builtin.Provider.BModule;
+import Zeze.Builtin.Provider.Bind;
 import Zeze.Builtin.Provider.SetDisableChoice;
+import Zeze.Builtin.Provider.Subscribe;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
@@ -31,6 +34,37 @@ import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestProviderInitDisableChoice {
+
+	@Test
+	void earlyHandshakeWaitsForRegisteredModules() throws Exception {
+		try (var env = new Fixture()) {
+			var service = env.providerService;
+			var socket = env.linkSocket;
+			service.OnHandshakeDone(socket);
+			assertTrue(socket.binds.isEmpty());
+			assertTrue(socket.subscriptions.isEmpty());
+
+			env.providerApp.staticBinds.put(101, new BModule.Data(BModule.ChoiceTypeDefault, false));
+			env.providerApp.dynamicModules.put(102, new BModule.Data(BModule.ChoiceTypeDefault, true));
+			env.providerApp.startLast(ProviderModuleBinds.load(""), new HashMap<>());
+			var bind = socket.binds.getFirst();
+			var sub = socket.subscriptions.getFirst();
+			assertTrue(bind.Argument.getModules().containsKey(101));
+			assertTrue(sub.Argument.getModules().containsKey(102));
+			assertFalse(service.providerStaticBindCompleted.isDone());
+			assertFalse(service.providerDynamicSubscribeCompleted.isDone());
+			java.util.Objects.requireNonNull(bind.getResponseHandle()).handle(bind);
+			assertTrue(service.providerStaticBindCompleted.isDone());
+			assertFalse(service.providerDynamicSubscribeCompleted.isDone());
+			java.util.Objects.requireNonNull(sub.getResponseHandle()).handle(sub);
+			assertTrue(service.providerDynamicSubscribeCompleted.isDone());
+
+			var reconnect = env.replaceLinkSocket();
+			service.OnHandshakeDone(reconnect);
+			assertTrue(reconnect.binds.getFirst().Argument.getModules().containsKey(101));
+			assertTrue(reconnect.subscriptions.getFirst().Argument.getModules().containsKey(102));
+		}
+	}
 
 	@Test
 	void initDisableChoicePreservedAcrossStartLastAndReconnect() throws Exception {
@@ -111,6 +145,9 @@ public class TestProviderInitDisableChoice {
 			var provider = env.providerApp;
 			var binds = ProviderModuleBinds.load("");
 			var failure = new IllegalStateException("subscription failed");
+			var stale = env.linkSocket;
+			env.providerService.OnHandshakeDone(stale);
+			env.providerService.OnHandshakeDone(env.replaceLinkSocket());
 			sm.holdsLock = provider::isHeldByCurrentThread;
 			var first = threads.submit(() -> assertThrows(ExecutionException.class,
 					() -> provider.startLast(binds, new HashMap<>())));
@@ -129,7 +166,11 @@ public class TestProviderInitDisableChoice {
 			assertFalse(provider.isStartLast());
 			assertFalse(provider.isOnlineReady());
 			assertTrue(env.linkSocket.setDisableChoices.isEmpty());
+			assertTrue(env.linkSocket.binds.isEmpty());
 			provider.startLast(binds, new HashMap<>());
+			assertTrue(stale.binds.isEmpty());
+			assertEquals(1, env.linkSocket.binds.size());
+			assertEquals(1, env.linkSocket.subscriptions.size());
 			assertTrue(provider.isStartLast());
 			assertTrue(provider.isOnlineReady());
 			assertEquals(List.of(false), env.linkSocket.setDisableChoices);
@@ -226,6 +267,8 @@ public class TestProviderInitDisableChoice {
 
 	private static final class RecordingSocket extends AsyncSocket {
 		private final Connector connector;
+		final List<Bind> binds = new CopyOnWriteArrayList<>();
+		final List<Subscribe> subscriptions = new CopyOnWriteArrayList<>();
 		final List<Boolean> announces = new CopyOnWriteArrayList<>();
 		final List<Boolean> setDisableChoices = new CopyOnWriteArrayList<>();
 
@@ -248,6 +291,10 @@ public class TestProviderInitDisableChoice {
 		public boolean Send(Protocol<?> protocol) {
 			if (protocol instanceof AnnounceProviderInfo announce)
 				announces.add(announce.Argument.isDisableChoice());
+			else if (protocol instanceof Bind bind)
+				binds.add(bind);
+			else if (protocol instanceof Subscribe sub)
+				subscriptions.add(sub);
 			else if (protocol instanceof SetDisableChoice setDisableChoice)
 				setDisableChoices.add(setDisableChoice.Argument.isDisableChoice());
 			return true;

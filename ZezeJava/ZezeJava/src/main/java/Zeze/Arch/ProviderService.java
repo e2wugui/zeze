@@ -1,6 +1,7 @@
 package Zeze.Arch;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
@@ -43,6 +44,8 @@ public class ProviderService extends HandshakeClient {
 		return app;
 	}
 	private final ConcurrentHashMap<String, Connector> links = new ConcurrentHashMap<>();
+	// ProviderApp 锁保护。只保留注册成功前每个 Linkd 最新的握手。
+	private final HashMap<Connector, AsyncSocket> earlyLinks = new HashMap<>();
 	private volatile Connector [] linkConnectors = new Connector[0];
 	private final AtomicInteger linkRandomIndex = new AtomicInteger();
 
@@ -219,37 +222,56 @@ public class ProviderService extends HandshakeClient {
 
 		announce.Send(so);
 
-		// static binds
-		var bind = new Bind();
-		requireProviderApp().lock();
+		var app = requireProviderApp();
+		var connector = so.getConnector();
+		app.lock();
 		try {
-			requireProviderApp().staticBinds.foreach(bind.Argument.getModules()::put);
+			if (connector == null || connector.getSocket() != so)
+				return;
+			if (!app.isStartLast()) {
+				earlyLinks.put(connector, so);
+				return;
+			}
 		} finally {
-			requireProviderApp().unlock();
+			app.unlock();
 		}
+		sendModules(so);
+		trySetLinkChoice(connector);
+	}
+
+	void bindEarlyLinks() {
+		var app = requireProviderApp();
+		AsyncSocket[] pending;
+		app.lock();
+		try {
+			pending = earlyLinks.values().toArray(AsyncSocket[]::new);
+			earlyLinks.clear();
+		} finally {
+			app.unlock();
+		}
+		for (var so : pending) {
+			var connector = so.getConnector();
+			if (connector != null && connector.getSocket() == so && !so.isClosed())
+				sendModules(so);
+		}
+	}
+
+	private void sendModules(AsyncSocket so) {
 		var linkName = getLinkName(so);
+		var bind = new Bind();
+		requireProviderApp().staticBinds.foreach(bind.Argument.getModules()::put);
 		bind.Send(so, rpc -> {
-			// 仅在 Bind 成功时置位启动完成信号。
 			if (checkLinkdHandshakeResult(rpc, so, linkName, "Bind"))
 				providerStaticBindCompleted.setResult(true);
 			return 0;
 		});
 		var sub = new Subscribe();
-		requireProviderApp().lock();
-		try {
-			requireProviderApp().dynamicModules.foreach(sub.Argument.getModules()::put);
-		} finally {
-			requireProviderApp().unlock();
-		}
+		requireProviderApp().dynamicModules.foreach(sub.Argument.getModules()::put);
 		sub.Send(so, rpc -> {
 			if (checkLinkdHandshakeResult(rpc, so, linkName, "Subscribe"))
 				providerDynamicSubscribeCompleted.setResult(true);
 			return 0;
 		});
-
-		var c = so.getConnector();
-		if (c != null)
-			trySetLinkChoice(c);
 	}
 
 	// 检查 Bind/Subscribe 应答：超时或失败时关闭连接以触发重连重试，成功返回 true。
