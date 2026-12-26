@@ -1,5 +1,6 @@
 package Zeze;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -862,6 +863,21 @@ public class Schemas implements Serializable {
 			table.compile(this);
 		for (var bean : beans.values())
 			bean.compile(this);
+
+		// 编译完全部字段后，从实际用作键的 BeanKey 沿有效字段传递键约束。
+		var keys = new ArrayDeque<Bean>();
+		for (var bean : beans.values()) {
+			if (bean.isBeanKey && bean.keyRefCount > 0)
+				keys.add(bean);
+		}
+		while (!keys.isEmpty()) {
+			for (var field : keys.remove().variables.values()) {
+				if (field.type instanceof Bean nested && nested.isBeanKey && nested.keyRefCount == 0) {
+					nested.keyRefCount = 1;
+					keys.add(nested);
+				}
+			}
+		}
 	}
 
 	public @Nullable Type compile(@Nullable String type, String key, String value) {

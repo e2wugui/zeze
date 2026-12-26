@@ -2,7 +2,9 @@ package Zeze;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
@@ -69,6 +71,40 @@ public class TestSchemasLifecycleAndRelationalKeys {
 		var pendingResult = new Schemas.CheckResult();
 		pendingResult.addUpdate(bean -> { }, null);
 		assertThrows(IllegalStateException.class, pendingResult::update);
+	}
+
+	private static Schemas.Table nestedTable(boolean asKey, int fieldCount) {
+		var schemas = new Schemas();
+		var inner = new Schemas.Bean("Inner", true);
+		for (int i = 1; i <= fieldCount; i++) {
+			var field = new Schemas.Variable();
+			field.id = i;
+			field.name = "v" + i;
+			field.typeName = "long";
+			inner.addVariable(field);
+		}
+		schemas.addBean(inner);
+		var outer = new Schemas.Bean("Outer", asKey);
+		var nested = new Schemas.Variable();
+		nested.id = 1;
+		nested.name = "inner";
+		nested.typeName = "Inner";
+		outer.addVariable(nested);
+		schemas.addBean(outer);
+		schemas.addBean(new Schemas.Bean("Value", false));
+		var table = new Schemas.Table("nested", asKey ? "Outer" : "long", asKey ? "Value" : "Outer");
+		schemas.addTable(table);
+		schemas.compile();
+		return table;
+	}
+
+	@Test
+	public void nestedBeanKeyCanLoseFieldsOnlyWhenUsedAsValue() {
+		var context = new Schemas.Context();
+		context.setConfig(new Config());
+		assertFalse(nestedTable(true, 1).isCompatible(nestedTable(true, 2), context));
+		assertTrue(nestedTable(true, 2).isCompatible(nestedTable(true, 1), context));
+		assertTrue(nestedTable(false, 1).isCompatible(nestedTable(false, 2), context));
 	}
 
 	@Test
