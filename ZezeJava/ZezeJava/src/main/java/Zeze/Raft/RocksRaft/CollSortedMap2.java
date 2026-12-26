@@ -143,7 +143,11 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 	protected void initChildrenRootInfo(Record.@Nullable RootInfo root) {
 		if (map.isEmpty())
 			return;
-		map.forEach((k, v) -> v.initRootInfo(root, this));
+		map.forEach((k, v) -> {
+			v.initRootInfo(root, this);
+			// 未受管时临时容器可能改写定位键，挂接成功后以当前映射为准。
+			v.mapKey(k);
+		});
 	}
 
 	@SuppressWarnings("unchecked")

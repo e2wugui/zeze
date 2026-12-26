@@ -16,6 +16,60 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 @Fast
 public class TestRocksCollectionLogLifecycle {
 	@Test
+	public void attachedMapReplaysEditsAfterTemporaryRekey() {
+		var leader = new CollMap2<Integer, BValue>(Integer.class, BValue.class);
+		var temporary = new CollMap2<Integer, BValue>(Integer.class, BValue.class);
+		var follower = new CollMap2<Integer, BValue>(Integer.class, BValue.class);
+		var bean = new BValue(10);
+		leader.put(1, bean);
+		temporary.put(2, bean);
+		temporary.remove(2);
+		attachAndReplicate(leader, follower);
+		assertEquals(10, requireNonNull(follower.get(1)).value);
+
+		var edit = new LogMap2<Integer, BValue>(Integer.class, BValue.class);
+		edit.setValue(leader.map);
+		edit.getChanged().add(change(bean, 42));
+		var replay = new LogMap2<Integer, BValue>(Integer.class, BValue.class);
+		replay.decode(encode(edit));
+		bean.leaderApplyNoRecursive(new LogInt(bean, 1, 42));
+		follower.followerApply(replay);
+		assertEquals(42, requireNonNull(leader.get(1)).value);
+		assertEquals(42, requireNonNull(follower.get(1)).value);
+	}
+
+	@Test
+	public void attachedSortedMapReplaysEditsAfterTemporaryRekey() {
+		var leader = new CollSortedMap2<Integer, BValue>(Integer.class, BValue.class);
+		var temporary = new CollSortedMap2<Integer, BValue>(Integer.class, BValue.class);
+		var follower = new CollSortedMap2<Integer, BValue>(Integer.class, BValue.class);
+		var bean = new BValue(10);
+		leader.put(1, bean);
+		temporary.put(2, bean);
+		temporary.remove(2);
+		attachAndReplicate(leader, follower);
+		assertEquals(10, requireNonNull(follower.get(1)).value);
+
+		var edit = new LogSortedMap2<Integer, BValue>(Integer.class, BValue.class);
+		edit.setValue(leader.map);
+		edit.getChanged().add(change(bean, 42));
+		var replay = new LogSortedMap2<Integer, BValue>(Integer.class, BValue.class);
+		replay.decode(encode(edit));
+		bean.leaderApplyNoRecursive(new LogInt(bean, 1, 42));
+		follower.followerApply(replay);
+		assertEquals(42, requireNonNull(leader.get(1)).value);
+		assertEquals(42, requireNonNull(follower.get(1)).value);
+	}
+
+	private static void attachAndReplicate(Bean leader, Bean follower) {
+		Log.register(LogInt::new);
+		leader.initRootInfo(new Record.RootInfo(null, new TableKey("Attach", 1)), new BValue());
+		var full = ByteBuffer.Allocate();
+		leader.encode(full);
+		follower.decode(full);
+	}
+
+	@Test
 	public void beanCollectionCopiesFollowCurrentSavepointStructure() {
 		var map = new CollMap2<Integer, BValue>(Integer.class, BValue.class);
 		var list = new CollList2<BValue>(BValue.class);
