@@ -673,6 +673,44 @@ public class TestCollectionChangeCapture {
 	}
 
 	@Test
+	public void temporaryMapAssignmentPreservesManagedChildReplay() throws Exception {
+		var app = Map2TestSupport.newApp("temporaryMap");
+		try {
+			var table = table(app);
+			var edit = ByteBuffer.Allocate();
+			table.getChangeListenerMap().addListener((key, record) -> {
+				if (record.getState() == Changes.Record.Edit)
+					record.encode(edit);
+			});
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				write(table.getOrAdd(1L), 7);
+				return Procedure.Success;
+			}, "seed").call());
+			assertEquals(Procedure.Success, app.newProcedure(() -> {
+				var child = existing(table).getMap41().get(1L);
+				assertNotNull(child);
+				var temp = new BValue().getMap41();
+				var fresh = new BSimple();
+				temp.assignData(2, m -> {
+					m.put(2L, child);
+					m.put(3L, fresh);
+				});
+				assertEquals(3L, fresh.mapKey());
+				assertEquals(1L, child.mapKey());
+				child.setInt_1(9);
+				return Procedure.Success;
+			}, "editChild").call());
+			var replica = new BValue();
+			write(replica, 7);
+			assertSame(replica, table.applyChange(replica, edit));
+			assertEquals(Set.of(1L), replica.getMap41().keySet());
+			assertEquals(9, replica.getMap41().get(1L).getInt_1());
+		} finally {
+			app.stop();
+		}
+	}
+
+	@Test
 	public void existingBeanFieldEditDoesNotCreateCollectionTransactionState() throws Exception {
 		var app = Map2TestSupport.newApp("collectionFieldOnly");
 		try {

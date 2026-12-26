@@ -274,7 +274,8 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 			if (v == null)
 				throw new IllegalArgumentException("null value");
 			meta.checkValue(v);
-			v.mapKey(k);
+			if (!v.isManaged())
+				v.mapKey(k);
 		});
 		assignCopied(copied);
 	}
