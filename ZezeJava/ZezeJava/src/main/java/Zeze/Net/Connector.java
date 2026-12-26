@@ -220,7 +220,6 @@ public class Connector extends ReentrantLock {
 	}
 
 	private void handleClosed(@Nullable Throwable e) {
-		brokenTime = System.currentTimeMillis();
 		stop(e);
 		tryReconnect();
 	}
@@ -334,7 +333,11 @@ public class Connector extends ReentrantLock {
 				e = new IOException("Connector Stopped: " + getName());
 			futureSocket.setException(e); // try set
 			futureSocket = new TaskCompletionSource<>(); // prepare future to next connect.
-			isConnected = false;
+			// 同一段断线期间的重试失败不重置计时。
+			if (isConnected) {
+				brokenTime = System.currentTimeMillis();
+				isConnected = false;
+			}
 			as = current;
 			socket = null; // 阻止递归。
 		} finally {

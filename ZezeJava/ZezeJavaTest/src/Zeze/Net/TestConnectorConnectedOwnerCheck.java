@@ -58,6 +58,49 @@ public class TestConnectorConnectedOwnerCheck {
 	}
 
 	@Test
+	public void failedAttemptsPreserveContinuousBrokenPeriod() throws Exception {
+		var service = new Service("broken.period") {
+			@Override
+			public AsyncSocket newWebsocketClient(String url, @Nullable Object state, @Nullable Connector owner) {
+				return new StubSocket(this);
+			}
+		};
+		var connector = new Connector(false, "ws://localhost/");
+		connector.SetService(service);
+		var brokenTime = Connector.class.getDeclaredField("brokenTime");
+		brokenTime.setAccessible(true);
+		try {
+			brokenTime.setLong(connector, System.currentTimeMillis() - 60_000);
+			for (int i = 0; i < 2; i++) {
+				connector.start();
+				var failed = requireNonNull(connector.getSocket());
+				failed.close();
+				connector.OnSocketClose(failed, null);
+				Assertions.assertTrue(connector.checkBrokenTimeout(30_000));
+			}
+			for (boolean manual : new boolean[]{false, true}) {
+				connector.start();
+				var connected = requireNonNull(connector.getSocket());
+				connector.OnSocketConnected(connected);
+				Assertions.assertTrue(connector.isConnected());
+				brokenTime.setLong(connector, System.currentTimeMillis() - 60_000);
+				Assertions.assertFalse(connector.checkBrokenTimeout(30_000));
+				if (manual)
+					connector.stop();
+				else {
+					connected.close();
+					connector.OnSocketClose(connected, null);
+				}
+				Assertions.assertFalse(connector.isConnected());
+				Assertions.assertFalse(connector.checkBrokenTimeout(30_000));
+			}
+		} finally {
+			connector.stop();
+			service.stop();
+		}
+	}
+
+	@Test
 	public void synchronousWebsocketFailureRetriesOnce() throws Exception {
 		Task.tryInitThreadPool();
 		var connector = new Connector(true, "ws://localhost/");
