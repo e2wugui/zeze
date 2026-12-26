@@ -34,6 +34,55 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestLoginQueueCapacity {
+	static class TimedQueue extends LoginQueue {
+		long second;
+
+		TimedQueue(Config config, int limit) {
+			super(config, limit, true);
+		}
+
+		@Override
+		long currentSecond() {
+			return second;
+		}
+	}
+
+	@Test
+	void repeatedDrainAndDirectAdmissionShareTheSameSecond() throws Exception {
+		Task.tryInitThreadPool();
+		var config = newConfigWithMaxConnections("LoginQueueRate", 10);
+		var queue = new TimedQueue(config, 1);
+		var service = new Service("LoginQueueRate", config);
+		try {
+			var first = new Socket(service);
+			var second = new Socket(service);
+			assertTrue(queue.tryOnAccept(first));
+			assertTrue(queue.tryOnAccept(second));
+			registerMockServer(queue, "links", new Socket(service), 10);
+			queue.drainQueue();
+			queue.drainQueue();
+			assertEquals(1, first.countSent(PutLoginToken.class));
+			assertEquals(0, second.countSent(PutLoginToken.class));
+			assertEquals(1, queue.getQueuedCount());
+
+			queue.second++;
+			queue.drainQueue();
+			assertEquals(1, second.countSent(PutLoginToken.class));
+			var third = new Socket(service);
+			assertTrue(queue.tryOnAccept(third));
+			registerMockServer(queue, "links", new Socket(service), 10);
+			queue.drainQueue();
+			assertEquals(1, third.countSent(PutLoginToken.class));
+			assertTrue(queue.tryOnAccept(new Socket(service))); // 同秒总额增至 2，已发两枚。
+			queue.second++;
+			queue.drainQueue();
+			assertFalse(queue.tryOnAccept(new Socket(service)));
+			assertTrue(queue.tryOnAccept(new Socket(service)));
+		} finally {
+			queue.stop();
+		}
+	}
+
 	@Test
 	void missingLinkDoesNotConsumeProviderCapacity() throws Exception {
 		Task.tryInitThreadPool();
@@ -202,7 +251,7 @@ public class TestLoginQueueCapacity {
 	void concurrentOnCloseDrainQueueAndBroadcastNeverDoubleDecrementOrDropLiveSockets() throws Exception {
 		Task.tryInitThreadPool();
 		var config = newConfigWithMaxConnections("LoginQueueConcurrentDrainTest", 1000);
-		var queue = new LoginQueue(config, 40, true);
+		var queue = new TimedQueue(config, 40);
 		var service = new Service("LoginQueueConcurrentDrainTest", config);
 		try {
 			final int total = 300;
@@ -238,6 +287,7 @@ public class TestLoginQueueCapacity {
 				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
 				while ((queue.getQueuedCount() > 0 || !internalQueueOf(queue).isEmpty())
 						&& System.nanoTime() < deadline) {
+					queue.second++;
 					queue.drainQueue();
 					if (queue.getQueuedCount() < 0)
 						negativeObserved.set(true);
@@ -398,7 +448,7 @@ public class TestLoginQueueCapacity {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static BServerLoad.Data registerMockServer(LoginQueue queue, String table, AsyncSocket socket,
+	static BServerLoad.Data registerMockServer(LoginQueue queue, String table, AsyncSocket socket,
 	                                                   int capacity) throws Exception {
 		var serverField = LoginQueue.class.getDeclaredField("server");
 		serverField.setAccessible(true);
@@ -428,7 +478,7 @@ public class TestLoginQueueCapacity {
 		return task;
 	}
 
-	private static final class Socket extends AsyncSocket {
+	static final class Socket extends AsyncSocket {
 		private final @Nullable LoginQueue closeTarget;
 		final CopyOnWriteArrayList<Protocol<?>> sent = new CopyOnWriteArrayList<>();
 

@@ -52,7 +52,7 @@ Client ──连接──▶ LoginQueue ──排队──▶ 分配 LoginToken 
 | 队列空 + 限流通过 | 直接尝试分配，成功则跳过排队 |
 | 其他 | 入队等待 |
 
-> 限流通过 `TimeThrottle` 控制：`maxOnlineNew`（单服务器每秒最大新增在线）乘以 Provider 数量。
+> 直通与排队分配共享每秒额度，为 `maxOnlineNew` 乘以当前 Provider 数量。只选 Link 时按 Link 数量计算。负载上报不会重置本秒已发数量。
 
 ### 分配逻辑（allocateTimer）
 
@@ -60,7 +60,7 @@ Client ──连接──▶ LoginQueue ──排队──▶ 分配 LoginToken 
 
 | 步骤 | 说明 |
 |------|------|
-| 计算配额 | `providerSize * maxOnlineNew`，随机取一半以上 |
+| 计算配额 | 每次分配随机确定批量，受本秒剩余额度限制 |
 | 遍历队列 | 按配额逐个分配，失败则停止 |
 | 广播位置 | 每 3 次触发广播一次队列位置（最多前 10000 个） |
 

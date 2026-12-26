@@ -36,7 +36,7 @@ public class LoginQueueServer extends AbstractLoginQueueServer {
 
     private final ConcurrentHashMap<AsyncSocket, BServerLoad.Data> providers = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<AsyncSocket, BServerLoad.Data> links = new ConcurrentHashMap<>();
-    // 串行化负载登记、限流重算与断连清理，配合锁内判活防止迟到上报复活已断连条目
+    // 串行化负载登记与断连清理，配合锁内判活防止迟到上报复活已断连条目
     private final ReentrantLock editLock = new ReentrantLock();
     private final LoginQueueService service;
     private final LoginQueue loginQueue;
@@ -92,10 +92,8 @@ public class LoginQueueServer extends AbstractLoginQueueServer {
         editLock.lock();
         try {
             // 两表都幂等移除，不依赖 userState 指向，防止同连接上报过多种负载时漏清
-            if (providers.remove(so) != null)
-                loginQueue.tryResetTimeThrottle(providers.size());
-            if (links.remove(so) != null)
-                loginQueue.tryResetTimeThrottle(providers.size());
+            providers.remove(so);
+            links.remove(so);
         } finally {
             editLock.unlock();
         }
@@ -192,7 +190,6 @@ public class LoginQueueServer extends AbstractLoginQueueServer {
 				return 0;
 			r.getSender().setUserState(providers);
 			providers.put(r.getSender(), r.Argument);
-			loginQueue.tryResetTimeThrottle(providers.size());
 		} finally {
 			editLock.unlock();
 		}
@@ -208,7 +205,6 @@ public class LoginQueueServer extends AbstractLoginQueueServer {
 				return 0;
 			r.getSender().setUserState(links);
 			links.put(r.getSender(), r.Argument);
-			loginQueue.tryResetTimeThrottle(providers.size());
 		} finally {
 			editLock.unlock();
 		}

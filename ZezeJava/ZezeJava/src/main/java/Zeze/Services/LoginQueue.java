@@ -15,8 +15,6 @@ import Zeze.Net.AsyncSocket;
 import Zeze.Net.Service;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.Task;
-import Zeze.Util.TimeThrottle;
-import Zeze.Util.TimeThrottleCounter;
 import org.jspecify.annotations.Nullable;
 import static Zeze.Util.Args.requireBool;
 import static Zeze.Util.Args.requireInt;
@@ -83,8 +81,8 @@ public class LoginQueue extends AbstractLoginQueue {
 	private int broadcastCount;
 	private final int maxOnlineNew;
 	private final boolean choiceLinkOnly;
-	private volatile TimeThrottle timeThrottle;
-	private int providerSize;
+	private long allocationSecond;
+	private long allocatedInSecond;
 	private final AtomicLong serialIdSeed = new AtomicLong();
 	private final LoginQueueService service;
 
@@ -101,38 +99,24 @@ public class LoginQueue extends AbstractLoginQueue {
 		this.server = new LoginQueueServer(this, config);
 		this.service = new LoginQueueService(config);
 		RegisterProtocols(service);
-		timeThrottle = new TimeThrottleCounter(1, maxOnlineNew, maxOnlineNew);
 	}
 
-	void tryResetTimeThrottle(int providerSize) {
-		if (choiceLinkOnly)
-			providerSize = server.linkSize();
-		allocateLock.lock();
-		try {
-			if (this.providerSize != providerSize) {
-				this.providerSize = providerSize;
-				var old = timeThrottle;
-				timeThrottle = new TimeThrottleCounter(1, maxOnlineNew * providerSize, maxOnlineNew * providerSize);
-				old.close(); // 先更新引用再关闭，减小并发checkNow拿到已关闭实例的窗口
-			}
-		} finally {
-			allocateLock.unlock();
-		}
+	long currentSecond() {
+		return Math.floorDiv(System.nanoTime(), 1_000_000_000L);
+	}
+
+	private long allocationLimit() {
+		return (long)(choiceLinkOnly ? server.linkSize() : server.providerSize()) * maxOnlineNew;
 	}
 
 	public void start() throws Exception {
 		allocateLock.lock();
 		try {
-			// 重置限流器为初始状态，确保 stop 后重启不受旧实例已关闭或空载限流影响
-			var old = timeThrottle;
-			timeThrottle = new TimeThrottleCounter(1, maxOnlineNew, maxOnlineNew);
-			providerSize = 0;
+			allocatedInSecond = 0;
 			broadcastCount = 0;
-			old.close(); // 先更新引用再关闭，减小并发checkNow拿到已关闭实例的窗口
 		} finally {
 			allocateLock.unlock();
 		}
-		// 接受连接后负载上报即可重算限流。先初始化，避免覆盖已经收到的首轮负载。
 		server.getService().start();
 		service.start();
 		allocateDaemon.start();
@@ -144,7 +128,6 @@ public class LoginQueue extends AbstractLoginQueue {
 		server.getService().stop();
 		service.stop();
 		clearQueue();
-		timeThrottle.close(); // 放在 service.stop 之后，防止关闭期间 onClose 重建限流器
 	}
 
 	private void clearQueue() {
@@ -208,10 +191,10 @@ public class LoginQueue extends AbstractLoginQueue {
 		allocateLock.lock();
 		try {
 			// 每个server分配OnlineNew，随机一半以上的分配量。
-			var max = (choiceLinkOnly ? server.linkSize() : server.providerSize()) * maxOnlineNew;
+			var max = allocationLimit();
 			var half = max / 2;
 			if (half > 0)
-				max = half + Zeze.Util.Random.getInstance().nextInt(half);
+				max = half + Zeze.Util.Random.getInstance().nextLong(half);
 			var allocate = 0;
 			// 队头死节点无视配额直接清理；活跃节点原子出队，分配失败再放回队头
 			for (;;) {
@@ -258,29 +241,29 @@ public class LoginQueue extends AbstractLoginQueue {
 		token.setSerialId(serialIdSeed.incrementAndGet());
 		token.setLinkServerId(link.getServerId());
 		p.Argument.setToken(LoginQueueServer.encodeToken(server.getSecret(), token));
-		p.Send(so);
+		if (p.Send(so))
+			++allocatedInSecond;
 		so.closeGracefully();
 	}
 
-	private boolean tryAllocateLink(AsyncSocket so) throws Exception {
+	// 直通和排队分配均持有 allocateLock。负载变化只改变总额，不重置已发数量。
+	private boolean tryAllocateServer(AsyncSocket so) throws Exception {
 		if (so.isClosed())
-			return true; // 对于关闭的目标连接，总是认为分配成功。
-
-		var link = server.choiceLink();
-		if (null != link) {
+			return true;
+		var second = currentSecond();
+		if (second != allocationSecond) {
+			allocationSecond = second;
+			allocatedInSecond = 0;
+		}
+		if (allocatedInSecond >= allocationLimit())
+			return false;
+		if (choiceLinkOnly) {
+			var link = server.choiceLink();
+			if (link == null)
+				return false;
 			putLoginToken(so, link, -1);
 			return true;
 		}
-
-		return false;
-	}
-
-	private boolean tryAllocateServer(AsyncSocket so) throws Exception {
-		if (choiceLinkOnly)
-			return tryAllocateLink(so);
-
-		if (so.isClosed())
-			return true; // 对于关闭的目标连接，总是认为分配成功。
 
 		var pair = server.choicePair();
 		if (pair == null)
@@ -303,7 +286,7 @@ public class LoginQueue extends AbstractLoginQueue {
 					return false;
 				var count = queuedCount.get();
 				if (count < maxConnections) {
-					if (count == 0 && timeThrottle.checkNow(1) && tryAllocateServer(so))
+					if (count == 0 && tryAllocateServer(so))
 						return false; // 新连接已直接分配
 					var slot = new QueueSlot(so);
 					// 先增计数再发布 slot，随后复查 isClosed（Dekker 双检），保证计数不负且不泄漏
