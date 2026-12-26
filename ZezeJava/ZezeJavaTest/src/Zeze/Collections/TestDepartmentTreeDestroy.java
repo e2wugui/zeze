@@ -103,6 +103,41 @@ public class TestDepartmentTreeDestroy {
 	}
 
 	@Test
+	public void cleanupUsesDeclaredMemberTypesWithoutClassLookup() throws Exception {
+		var app = newApp();
+		try {
+			app.start();
+			var tree = requireNonNull(departmentTreeModule).open("declaredTypes", Manager.class,
+					Zeze.Transaction.EmptyBean.class, CustomMember.class, GroupData.class, DepartmentData.class);
+			run(app, "create", () -> {
+				tree.create();
+				Assertions.assertEquals(0, tree.createDepartment(0, "leaf", 10, new OutLong()));
+				return 0;
+			});
+			run(app, "deleteLeaf", () -> {
+				tree.getDepartmentMembers(1).put("member", new CustomMember());
+				Assertions.assertEquals(0, tree.deleteDepartment(1, true));
+				return 0;
+			});
+			Assertions.assertNull(tree.selectDepartmentTreeNode(1));
+			run(app, "destroyEmptyRoot", () -> {
+				tree.destroy();
+				return 0;
+			});
+			Assertions.assertNull(tree.selectRoot());
+		} finally {
+			app.stop();
+		}
+	}
+
+	public static class CustomMember extends Member {
+		@Override
+		public long typeId() {
+			return 9876543210123L;
+		}
+	}
+
+	@Test
 	public void testDestroyClearsRootGroupMembers() throws Exception {
 		// FND5-42：根级group成员map（"0@"+name）不在子部门dId空间内，destroy曾无任何路径
 		// 清理——重建同名树时旧成员全部"复活"（count非零、成员可查）。

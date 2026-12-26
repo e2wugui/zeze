@@ -89,7 +89,7 @@ public final class FastServerIds {
 
 	public static final int TEST_DEPARTMENT_TREE_MANAGER_GUARDS = seg("TestDepartmentTreeManagerGuards", 730, 1);
 	public static final int TEST_DEPARTMENT_TREE_ROOT_GUARDS = seg("TestDepartmentTreeRootGuards", 733, 1);
-	public static final int TEST_DEPARTMENT_TREE_DESTROY = seg("TestDepartmentTreeDestroy", 738, 2);
+	public static final int TEST_DEPARTMENT_TREE_DESTROY = seg("TestDepartmentTreeDestroy", 738, 3);
 
 	public static final int TEST_ALWAYS_RELEASE_LOCK_WHEN_REDO = seg("TestAlwaysReleaseLockWhenRedo", 750, 2);
 	public static final int TEST_BAG_PARTITION = seg("TestBagPartition", 760, 1);

@@ -84,8 +84,8 @@ public class DepartmentTree<
 	private final long groupDataTypeId;
 	private final long departmentDataTypeId;
 
-	private final long memberBeanTypeId;
-	private final long departmentMemberBeanTypeId;
+	private final Class<TMember> memberClass;
+	private final Class<TDepartmentMember> departmentMemberClass;
 
 	private DepartmentTree(Module module, String name,
 						   Class<TManager> managerClass,
@@ -104,8 +104,8 @@ public class DepartmentTree<
 		this.groupDataTypeId = BeanFactory.typeId(groupDataClass);
 		this.departmentDataTypeId = BeanFactory.typeId(departmentDataClass);
 
-		this.memberBeanTypeId = BeanFactory.typeId(memberClass);
-		this.departmentMemberBeanTypeId = BeanFactory.typeId(departmentMemberClass);
+		this.memberClass = memberClass;
+		this.departmentMemberClass = departmentMemberClass;
 	}
 
 	public String getName() {
@@ -208,21 +208,13 @@ public class DepartmentTree<
 		return module._tDepartmentTree.get(new BDepartmentKey(name, departmentId));
 	}
 
-	@SuppressWarnings("unchecked")
 	public LinkedMap<TDepartmentMember> getDepartmentMembers(long departmentId) {
 		if (departmentId == 0)
 			throw new IllegalArgumentException("root can not access use this method.");
-		var departmentMemberClass = (Class<TDepartmentMember>)BeanFactory.findClass(departmentMemberBeanTypeId);
-		if (null == departmentMemberClass)
-			throw new IllegalArgumentException("departmentMemberClass not found");
 		return module.linkedMaps._open(departmentId + "@" + name, departmentMemberClass, 30);
 	}
 
-	@SuppressWarnings("unchecked")
 	public LinkedMap<TMember> getGroupMembers() {
-		var memberClass = (Class<TMember>)BeanFactory.findClass(memberBeanTypeId);
-		if (null == memberClass)
-			throw new IllegalArgumentException("memberClass not found");
 		return module.linkedMaps._open("0@" + name, memberClass, 30);
 	}
 
