@@ -23,6 +23,22 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestExecuteBatchBatchEnd {
+	@Test
+	public void key2HashFailureSettlesCurrentAndRemainingKeys() {
+		var failure = new IllegalStateException("hash failed");
+		var badKey = new Object() {
+			@Override
+			public int hashCode() {
+				throw failure;
+			}
+		};
+		var queue = new TaskOneByOneByKey2(1, Runnable::run);
+		var events = new ArrayList<Object>();
+		var error = Assertions.assertThrows(IllegalStateException.class, () ->
+				queue.executeBatch(List.of("first", badKey, "last"), events::add, () -> events.add("end"), null));
+		Assertions.assertSame(failure, error);
+		Assertions.assertEquals(List.of("first", "end"), events);
+	}
 
 	/** Base版路径一：submit抛出（未入队），失败key+未尝试key核销，batchEnd不悬挂。 */
 	@Test

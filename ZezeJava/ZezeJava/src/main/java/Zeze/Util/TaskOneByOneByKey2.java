@@ -314,10 +314,12 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 		var batch = new Batch<>(keys.size(), action, batchEnd);
 		var remaining = keys.size();
 		for (var key : keys) {
-			remaining--;
 			var settle = batch.newSettle();
 			try {
-				executeCore(key.hashCode(), new TaskBody.OfAction(() -> batch.run(key, settle)), null, mode, settle);
+				// 求哈希失败时当前键尚未交给队列，仍须计入未尝试的数量。
+				int keyHash = key.hashCode();
+				remaining--;
+				executeCore(keyHash, new TaskBody.OfAction(() -> batch.run(key, settle)), null, mode, settle);
 			} catch (Throwable ex) {
 				batch.abandon(remaining);
 				throw ex;
