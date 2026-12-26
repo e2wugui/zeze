@@ -80,7 +80,7 @@ public final class TransmitOnlineSpec {
 	public void transmitNow() {
 		var o = resolveOnline();
 		verify(o);
-		o.transmit(sender, actionName, targets, parameter, processNotOnline);
+		o.transmitTask(sender, actionName, targets, parameter, processNotOnline).runNow();
 	}
 
 	/** 事务回滚时执行。 */

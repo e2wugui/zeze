@@ -1650,6 +1650,11 @@ public class Online extends AbstractOnline {
 
 	public void transmit(long sender, String actionName, Iterable<Long> roleIds,
 						 @Nullable Serializable parameter, boolean processNotOnline) {
+		transmitTask(sender, actionName, roleIds, parameter, processNotOnline).run();
+	}
+
+	TaskSpec<Long> transmitTask(long sender, String actionName, Iterable<Long> roleIds,
+						 @Nullable Serializable parameter, boolean processNotOnline) {
 		if (!transmitActions.containsKey(actionName))
 			throw new UnsupportedOperationException("Unknown Action Name: " + actionName);
 		ByteBuffer bb;
@@ -1658,10 +1663,10 @@ public class Online extends AbstractOnline {
 		} else
 			bb = null;
 		// 发送协议请求在另外的事务中执行。
-		TaskSpec.ofProcedure(providerApp.zeze.newProcedure(() -> {
+		return TaskSpec.ofProcedure(providerApp.zeze.newProcedure(() -> {
 			transmitEmbed(sender, actionName, roleIds, bb != null ? new Binary(bb) : null, processNotOnline);
 			return Procedure.Success;
-		}, "Online.transmit")).run();
+		}, "Online.transmit"));
 	}
 
 	/** @deprecated 使用 {@code OnlineSpec.ofTransmit(online, sender, actionName, roleId).transmit()} 替代，事务内自动在提交时执行。 */

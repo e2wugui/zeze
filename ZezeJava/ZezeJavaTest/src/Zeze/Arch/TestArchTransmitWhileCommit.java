@@ -5,6 +5,8 @@ import java.lang.reflect.Method;
 import java.net.SocketAddress;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.AppBase;
@@ -18,6 +20,7 @@ import Zeze.Net.Binary;
 import Zeze.Net.Service;
 import Zeze.Services.GlobalCacheManagerAsyncServer;
 import Zeze.Transaction.Procedure;
+import Zeze.Transaction.Transaction;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import Zeze.Util.TimeThrottle;
@@ -118,6 +121,23 @@ public class TestArchTransmitWhileCommit {
 		@Override
 		public @Nullable SocketAddress getRemoteAddress() {
 			return null;
+		}
+	}
+
+	@Test
+	void transmitNowSurvivesOuterRollback() throws Exception {
+		try (var env = new ArchOnlineTestEnv(FastServerIds.takeoverPoolNext())) {
+			var delivered = new CompletableFuture<String>();
+			env.online.getTransmitActions().put("route", (sender, client, account, target, parameter) -> {
+				Transaction.whileCommit(() -> delivered.complete(account));
+				return 0;
+			});
+			Assertions.assertEquals(Procedure.LogicError, env.zeze.newProcedure(() -> {
+				OnlineSpec.ofTransmit(env.online, "s", "c", "route", "deferred", "c").transmit();
+				OnlineSpec.ofTransmit(env.online, "s", "c", "route", "now", "c").transmitNow();
+				return Procedure.LogicError;
+			}, "rollbackTransmit").call());
+			Assertions.assertEquals("now", delivered.get(5, TimeUnit.SECONDS));
 		}
 	}
 

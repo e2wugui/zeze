@@ -56,7 +56,7 @@ public final class TransmitOnlineSpec {
 	/** 立即执行，不等事务提交。 */
 	public void transmitNow() {
 		verify();
-		online.transmit(senderAccount, senderClientId, actionName, targets, parameter);
+		online.transmitTask(senderAccount, senderClientId, actionName, targets, parameter).runNow();
 	}
 
 	/** 事务回滚时执行。 */

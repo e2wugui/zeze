@@ -1408,15 +1408,20 @@ public class Online extends AbstractOnline {
 
 	public void transmit(String account, String clientId, String actionName,
 	                     Collection<BLoginKey> targets, @Nullable Serializable parameter) {
+		transmitTask(account, clientId, actionName, targets, parameter).run();
+	}
+
+	TaskSpec<Long> transmitTask(String account, String clientId, String actionName,
+	                     Collection<BLoginKey> targets, @Nullable Serializable parameter) {
 		if (!transmitActions.containsKey(actionName))
 			throw new UnsupportedOperationException("Unknown Action Name: " + actionName);
 
 		var binaryParam = parameter == null ? Binary.Empty : new Binary(ByteBuffer.encode(parameter));
 		// 发送协议请求在另外的事务中执行。
-		TaskSpec.ofProcedure(providerApp.zeze.newProcedure(() -> {
+		return TaskSpec.ofProcedure(providerApp.zeze.newProcedure(() -> {
 			transmitInProcedure(account, clientId, actionName, targets, binaryParam);
 			return Procedure.Success;
-		}, "Online.transmit")).run();
+		}, "Online.transmit"));
 	}
 
 	/**

@@ -2,11 +2,14 @@ package Zeze.Game;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Online.BLink;
 import Zeze.Config;
+import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
 import harness.Fast;
 import harness.FastServerIds;
@@ -16,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 public class TestOnlineLocalTransmit {
-	@Test
-	public void localTransmitCanExcludeOfflineTargets() throws Exception {
+	private static Online newOnline() throws Exception {
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setServerId(FastServerIds.takeoverPoolNext());
@@ -37,8 +39,36 @@ public class TestOnlineLocalTransmit {
 		var online = new Online(app);
 		zeze.initialize(app);
 		zeze.start();
+		return online;
+	}
+
+	@Test
+	void transmitNowSurvivesOuterRollback() throws Exception {
+		var online = newOnline();
+		var zeze = online.providerApp.zeze;
 		try {
-			assertFalse(conf.hasGlobal());
+			var delivered = new CompletableFuture<Long>();
+			online.getTransmitActions().put("route", (sender, target, parameter) -> {
+				Transaction.whileCommit(() -> delivered.complete(target));
+				return 0;
+			});
+			assertEquals(Procedure.LogicError, zeze.newProcedure(() -> {
+				OnlineSpec.ofTransmit(online, 0, "route", 1).transmit();
+				OnlineSpec.ofTransmit(online, 0, "route", 2).transmitNow();
+				return Procedure.LogicError;
+			}, "rollbackTransmit").call());
+			assertEquals(2L, delivered.get(5, TimeUnit.SECONDS));
+		} finally {
+			zeze.stop();
+		}
+	}
+
+	@Test
+	public void localTransmitCanExcludeOfflineTargets() throws Exception {
+		var online = newOnline();
+		var zeze = online.providerApp.zeze;
+		try {
+			assertFalse(zeze.getConfig().hasGlobal());
 			assertEquals(0, zeze.newProcedure(() -> {
 				online.getOrAddOnlineShared(1).setLink(new BLink("link", 1, AbstractOnline.eLogined));
 				online.getOrAddOnlineShared(2).setLink(new BLink("link", 2, AbstractOnline.eLinkBroken));
