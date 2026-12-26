@@ -1,6 +1,7 @@
 package Zeze.Transaction;
 
 import java.net.InetAddress;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -11,6 +12,7 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.TcpSocket;
 import Zeze.Services.GlobalCacheManagerAsyncServer;
+import Zeze.Services.GlobalCacheManagerConst;
 import Zeze.Util.Task;
 import demo.Module1.BValue;
 import demo.Module1.tflush;
@@ -114,6 +116,43 @@ public class TestSharedCacheCommitHandoff {
 				try { a.close(); }
 				finally { gcm.stop(); }
 			}
+		}
+	}
+
+	@Test
+	public void staleEvictionCannotReleaseReplacementWriter() throws Exception {
+		try (var d = new Deployment()) {
+			var cache = Objects.requireNonNull(d.a.table.getCache());
+			var old = cache.getOrAdd(1L, () -> new Record1<>(d.a.table, 1L, null));
+			// 冷块扫描已选中旧记录，取锁前加载失败将其摘除，同键新记录获得写权。
+			var candidate = Map.entry(1L, old);
+			old.enterFairLock();
+			try {
+				cache.remove(1L, old);
+			} finally {
+				old.exitFairLock();
+			}
+			d.a.write(11);
+			var writer = Objects.requireNonNull(cache.get(1L));
+			Assertions.assertNotSame(old, writer);
+			Assertions.assertEquals(GlobalCacheManagerConst.StateModify, writer.getState());
+			Assertions.assertNull(d.a.stored(1L));
+			var evict = TableCache.class.getDeclaredMethod("tryRemoveRecord", Map.Entry.class);
+			evict.setAccessible(true);
+			evict.invoke(cache, candidate);
+			Assertions.assertSame(writer, cache.get(1L));
+			Assertions.assertEquals(11, d.b.read(1L), "B 必须降级 A 的新记录并读到刚提交的值");
+			Assertions.assertEquals(11, Objects.requireNonNull(d.a.stored(1L)).getInt_1());
+			d.b.write(22);
+			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, writer.getState());
+			Assertions.assertEquals(22, d.a.read(1L));
+
+			// 正常的干净共享记录仍可驱逐。
+			Assertions.assertEquals(-1, d.a.read(2L));
+			var clean = Objects.requireNonNull(cache.get(2L));
+			clean.setNotFresh();
+			Assertions.assertEquals(true, evict.invoke(cache, Map.entry(2L, clean)));
+			Assertions.assertNull(cache.get(2L));
 		}
 	}
 

@@ -294,6 +294,9 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 
 	private boolean tryRemoveRecordUnderLock(Map.Entry<K, Record1<K, V>> p) {
 		var record = p.getValue();
+		// 冷块扫描到取锁之间可能已换成同键新记录。GCM 按键释放，必须先核对实例。
+		if (dataMap.get(p.getKey()) != record || record.getState() == StateRemoved)
+			return false;
 		if (record.getDirty())
 			return false;
 
