@@ -1601,15 +1601,12 @@ public class Timer extends AbstractTimer implements TimerScope {
 							case eMissfirePolicyNothing:
 								// 重置启动时间，调度下一个（未来）间隔的时间。没有考虑对齐。
 								var period = simpleTimer.getPeriod();
-								if (period > Long.MAX_VALUE - now) {
-									cancel(serverId, timer.getTimerName(), nodeId.value, node,
-											findTimerHandleOrNull(timer.getHandleName()));
-									if (node.getTimers().isEmpty())
-										nodeUnlinked = true;
-									continue; // 下个预定时刻溢出，取消调度
+								long next = now + Math.max(0, period);
+								if (next < now || simpleTimer.getEndTime() > 0 && next > simpleTimer.getEndTime()) {
+									nodeUnlinked |= cancelOnLoad(serverId, nodeId.value, node, timer);
+									continue; // 下个预定时刻溢出或越过截止时间
 								}
-								simpleTimer.setNextExpectedTime(period > 0 ? now + period : now);
-								//TODO: 考虑nextExpectedTime超过endTime的情况要不要取消
+								simpleTimer.setNextExpectedTime(next);
 								break;
 
 							default:
@@ -1641,7 +1638,10 @@ public class Timer extends AbstractTimer implements TimerScope {
 									throw new ParseException("cron expression has no next valid time: "
 											+ cronTimer.getCronExpression(), 0);
 								}
-								//TODO: 考虑nextExpectedTime超过endTime的情况要不要取消
+								if (cronTimer.getEndTime() > 0 && cronTimer.getNextExpectedTime() > cronTimer.getEndTime()) {
+									nodeUnlinked |= cancelOnLoad(serverId, nodeId.value, node, timer);
+									continue;
+								}
 								break;
 							}
 							default:
@@ -1656,13 +1656,15 @@ public class Timer extends AbstractTimer implements TimerScope {
 					// 确定性坏数据走统一 cancel 路径，同步清理索引、节点、future 及离线簿记，不影响同节点其他定时器
 					logger.error("loadTimer: cancel exhausted/corrupted timer. nodeId={}, timerName={}, bean={}",
 							nodeId.value, timer.getTimerName(), timer.getTimerObj().getBean(), e);
-					cancel(serverId, timer.getTimerName(), nodeId.value, node,
-							findTimerHandleOrNull(timer.getHandleName()));
-					if (node.getTimers().isEmpty())
-						nodeUnlinked = true;
+					nodeUnlinked |= cancelOnLoad(serverId, nodeId.value, node, timer);
 				}
 			}
 			if (orphanRemoved && !nodeUnlinked && node.getTimers().isEmpty())
 				unlinkEmptyNode(serverId, nodeId.value, node);
 		}
+
+	private boolean cancelOnLoad(int serverId, long nodeId, BNode node, BTimer timer) {
+		cancel(serverId, timer.getTimerName(), nodeId, node, findTimerHandleOrNull(timer.getHandleName()));
+		return node.getTimers().isEmpty();
+	}
 }

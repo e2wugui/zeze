@@ -95,6 +95,45 @@ public class TestTimerLoadExhaustedCron {
 	}
 
 	@Test
+	void loadReleasesNamesBeyondEndTimeAndKeepsExactDeadline() throws Exception {
+		timer.start();
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			timer.scheduleNamed("simple", TimerSpec.ofDelay(600_000).period(600_000)
+					.missfirePolicy(AbstractTimer.eMissfirePolicyNothing), NoopHandle.class);
+			for (var id : List.of("expired", "equal"))
+				timer.scheduleNamed(id, TimerTestEnv.pendingCron()
+						.missfirePolicy(AbstractTimer.eMissfirePolicyNothing), NoopHandle.class);
+			return Procedure.Success;
+		}, "register").call());
+		timer.stop();
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			var node = requireNonNull(tNodes().get(requireNonNull(tIndexs().get("simple")).getNodeId()));
+			var timers = node.getTimers();
+			var simple = (BSimpleTimer)requireNonNull(timers.get("simple")).getTimerObj().getBean();
+			long now = System.currentTimeMillis();
+			simple.setNextExpectedTime(now - 1);
+			simple.setEndTime(now + 60_000);
+			for (var id : List.of("expired", "equal")) {
+				var cron = (BCronTimer)requireNonNull(timers.get(id)).getTimerObj().getBean();
+				cron.setEndTime(cron.getNextExpectedTime() - (id.equals("expired") ? 1 : 0));
+				cron.setNextExpectedTime(now - 1);
+			}
+			return Procedure.Success;
+		}, "simulateDowntime").call());
+		timer.start();
+		assertEquals(java.util.Set.of("equal"), timer.timerFutures.keySet());
+		assertEquals(Procedure.Success, app.newProcedure(() -> {
+			var node = requireNonNull(tNodes().get(requireNonNull(tIndexs().get("equal")).getNodeId()));
+			assertEquals(java.util.Set.of("equal"), node.getTimers().keySet());
+			for (var id : List.of("expired", "simple")) {
+				assertNull(tIndexs().get(id));
+				assertTrue(timer.scheduleNamed(id, TimerSpec.ofDelay(600_000), NoopHandle.class));
+			}
+			return Procedure.Success;
+		}, "reuseNames").call());
+	}
+
+	@Test
 	void olderMajorVersionSkipsNewerTimersAcrossSignBit() throws Exception {
 		var higher = Zeze.Util.Str.parseVersion("32768");
 		app.getConfig().setAppVersion(higher);
