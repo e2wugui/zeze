@@ -2,8 +2,14 @@ package Zeze.Component;
 
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
+import Zeze.Net.Binary;
 import Zeze.Services.Token;
+import Zeze.Util.DaemonTimer;
 import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
@@ -29,6 +35,57 @@ public class TestTokenStopClosesDb {
 			ROCKSDB_FIELD.setAccessible(true);
 		} catch (NoSuchFieldException e) {
 			throw new ExceptionInInitializerError(e);
+		}
+	}
+
+	@Test
+	void restartWaitsForBothStopsBeforeOpeningStore(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		try (var server = new TokenTestServer(tempDir); var workers = Executors.newFixedThreadPool(2)) {
+			var token = server.token;
+			var entered = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+			var cleaner = new DaemonTimer("held-cleaner", 1, () -> {
+				entered.countDown();
+				Assertions.assertTrue(release.await(20, TimeUnit.SECONDS));
+			});
+			var field = Token.class.getDeclaredField("cleanTokenMapDaemon");
+			field.setAccessible(true);
+			field.set(token, cleaner);
+			try {
+				server.start(new Zeze.Config());
+				Assertions.assertTrue(entered.await(10, TimeUnit.SECONDS));
+				var first = workers.submit(() -> {
+					token.stop();
+					return true;
+				});
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (!cleaner.isShutdown()) {
+					Assertions.assertTrue(System.nanoTime() < deadline);
+					Thread.yield();
+				}
+				var stopping = new CountDownLatch(1);
+				var restart = workers.submit(() -> {
+					stopping.countDown();
+					token.stop();
+					return server.start(new Zeze.Config());
+				});
+				Assertions.assertTrue(stopping.await(5, TimeUnit.SECONDS));
+				Assertions.assertThrows(TimeoutException.class, () -> restart.get(1, TimeUnit.SECONDS));
+				release.countDown();
+				first.get(10, TimeUnit.SECONDS);
+				var client = new Token.TokenClient(null).start("127.0.0.1", restart.get(10, TimeUnit.SECONDS));
+				try {
+					client.waitReady();
+					var context = new Binary("restart");
+					var id = client.newToken(context, 60_000).get(5, TimeUnit.SECONDS).getToken();
+					Assertions.assertEquals(context, client.getToken(id, 1).get(5, TimeUnit.SECONDS).getContext());
+				} finally {
+					client.stop();
+				}
+			} finally {
+				release.countDown();
+			}
 		}
 	}
 

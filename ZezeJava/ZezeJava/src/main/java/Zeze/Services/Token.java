@@ -15,6 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import Zeze.Builtin.Token.BGetTokenArg;
@@ -64,6 +65,8 @@ import Zeze.Util.RocksDatabase.Table;
  * Token服务：生成/核销一次性令牌（内存SoftReference缓存+RocksDB落库），附带主题订阅广播。
  */
 public final class Token extends AbstractToken {
+	// 覆盖停机释放模块锁等待守护退出的阶段，防止上一轮停机在重启后关闭新库。
+	private final ReentrantLock lifecycleLock = new ReentrantLock();
 	// 表级读写锁：运行期读写、迁移落库与分批清理持读锁并发；stop/saveDB/closeDb 持写锁排空原生句柄访问
 	private final ReentrantReadWriteLock tokenStoreLock = new ReentrantReadWriteLock();
 	// Key 级分段加载锁：仲裁冷缓存回载，防止并发 GetToken 同时回载同一 DB 副本重放核销（永不与 state.lock 嵌套）
@@ -555,6 +558,7 @@ public final class Token extends AbstractToken {
 
 	// 参数host,port优先; 如果传null/<=0则以conf为准; 如果conf也没配置则用默认值null/DEFAULT_PORT
 	public Token start(@Nullable Config conf, @Nullable String host, int port) throws Exception {
+		lifecycleLock.lock();
 		lock();
 		try {
 			if (service != null)
@@ -622,10 +626,20 @@ public final class Token extends AbstractToken {
 			}
 		} finally {
 			unlock();
+			lifecycleLock.unlock();
 		}
 	}
 
 	public void stop() throws Exception {
+		lifecycleLock.lock();
+		try {
+			stopLocked();
+		} finally {
+			lifecycleLock.unlock();
+		}
+	}
+
+	private void stopLocked() throws Exception {
 		lock();
 		try {
 			stopping = true;
