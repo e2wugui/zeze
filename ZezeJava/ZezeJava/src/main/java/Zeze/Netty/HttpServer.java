@@ -86,6 +86,7 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	public static final Charset defaultCharset = StandardCharsets.UTF_8;
 
 	protected static final int sendStackTrace = PropertiesHelper.getInt("HttpServer.sendStackTrace", 1);
+	static final AttributeKey<@Nullable Long> lastActivityKey = AttributeKey.valueOf("ZezeLastActivityNanos");
 	protected static final AttributeKey<@Nullable Integer> idleTimeKey = AttributeKey.valueOf("ZezeIdleTime");
 	protected static final AttributeKey<@Nullable Integer> outBufHashKey = AttributeKey.valueOf("ZezeOutBufHash"); // 用于判断输出buffer是否有变化
 	protected static final ZoneId zoneId = ZoneId.of("GMT");
@@ -453,15 +454,22 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 		}
 	}
 
+	static void markActivity(Channel channel) {
+		channel.attr(lastActivityKey).set(System.nanoTime());
+		channel.attr(idleTimeKey).set(null);
+	}
+
 	void checkTimeout0(Channel channel) {
-		var idleTimeAttr = channel.attr(idleTimeKey);
-		var idleTimeObj = idleTimeAttr.get();
-		int idleTime = idleTimeObj != null ? idleTimeObj : 0;
-		// 这里为了减小开销, 先只判断读超时
-		if ((idleTime += checkIdleInterval) < readIdleTimeout) {
-			idleTimeAttr.set(idleTime);
+		var lastActivity = channel.attr(lastActivityKey).get();
+		if (lastActivity == null) {
+			markActivity(channel);
 			return;
 		}
+		// 收包可能紧挨本次检查，只计算实际经过的整秒。
+		var idleTime = (int)TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - lastActivity);
+		channel.attr(idleTimeKey).set(idleTime);
+		if (idleTime < readIdleTimeout)
+			return;
 		// 判断写超时前判断写buffer的状态是否有变化,有变化则重新idle计时
 		var outBuf = channel.unsafe().outboundBuffer();
 		if (outBuf != null) {
@@ -470,11 +478,10 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 			var outBufHashAttr = channel.attr(outBufHashKey);
 			if (!Objects.equals(outBufHashAttr.get(), hash)) {
 				outBufHashAttr.set(hash);
-				idleTimeAttr.set(0);
+				markActivity(channel);
 				return;
 			}
 		}
-		idleTimeAttr.set(idleTime);
 		// 读写都超时了,主动关闭（janitor关全部在途exchange；无在途时直接关channel）
 		if (idleTime >= writeIdleTimeout && !Reflect.inDebugMode) {
 			if (!HttpExchange.closeInFlightExchanges(channel, HttpExchange.CLOSE_TIMEOUT))
@@ -656,6 +663,7 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 			p.addLast(new ChunkedWriteHandler());
 		p.addLast(this);
 		ch.config().setWriteBufferHighWaterMark(writePendingLimit);
+		markActivity(ch);
 		channels.add(ch);
 	}
 

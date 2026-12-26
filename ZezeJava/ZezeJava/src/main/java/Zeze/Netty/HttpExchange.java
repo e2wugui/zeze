@@ -633,7 +633,7 @@ public class HttpExchange {
 
 	protected void channelRead(@Nullable Object msg) {
 		var channel = context.channel();
-		channel.attr(HttpServer.idleTimeKey).set(null);
+		HttpServer.markActivity(channel);
 		if (msg instanceof HttpRequest) {
 			var req = ReferenceCountUtil.retain((HttpRequest)msg);
 			request = req;

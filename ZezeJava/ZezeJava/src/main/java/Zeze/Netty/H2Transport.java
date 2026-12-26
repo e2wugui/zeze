@@ -106,7 +106,7 @@ final class H2Transport {
 	private static final class H2ActivityMarker extends ChannelDuplexHandler {
 		@Override
 		public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-			ctx.channel().attr(HttpServer.idleTimeKey).set(null);
+			HttpServer.markActivity(ctx.channel());
 			super.channelRead(ctx, msg);
 		}
 

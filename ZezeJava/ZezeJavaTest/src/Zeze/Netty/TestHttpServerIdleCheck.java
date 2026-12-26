@@ -22,6 +22,10 @@ import Zeze.Util.Task;
 import harness.Fast;
 import harness.Regression;
 import io.netty.channel.Channel;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.http.DefaultFullHttpRequest;
+import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpVersion;
 import io.netty.channel.socket.SocketChannel;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
@@ -43,6 +47,32 @@ public class TestHttpServerIdleCheck {
 	private static int affinityPort;
 	private static @Nullable UploadServer uploadServer; // 短超时：真实调度器每秒检查
 	private static int uploadPort;
+
+	@Test
+	void recentRequestDoesNotConsumeAWholeCheckInterval() {
+		try (var server = new HttpServer()) {
+			server.setCheckIdleInterval(60);
+			server.setReadIdleTimeout(60);
+			server.setWriteIdleTimeout(60);
+			server.addHandler("/", 0, TransactionLevel.None, DispatchMode.Direct, HttpExchange::detach);
+			var channel = new EmbeddedChannel(server);
+			try {
+				channel.writeInbound(new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/"));
+				server.checkTimeout0(channel);
+				Assertions.assertTrue(channel.isActive());
+				var activity = channel.attr(HttpServer.lastActivityKey);
+				Assertions.assertNotNull(activity.get());
+				activity.set(System.nanoTime() - java.util.concurrent.TimeUnit.SECONDS.toNanos(50));
+				server.checkTimeout0(channel);
+				Assertions.assertTrue(channel.isActive());
+				activity.set(System.nanoTime() - java.util.concurrent.TimeUnit.SECONDS.toNanos(60));
+				server.checkTimeout0(channel);
+				Assertions.assertFalse(channel.isActive());
+			} finally {
+				channel.finishAndReleaseAll();
+			}
+		}
+	}
 
 	// 亲和性验证用：记录checkTimeout0实际执行的线程与accept的channel
 	public static final class AffinityServer extends HttpServer {
