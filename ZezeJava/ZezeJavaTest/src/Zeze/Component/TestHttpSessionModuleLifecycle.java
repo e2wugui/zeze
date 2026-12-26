@@ -2,7 +2,11 @@ package Zeze.Component;
 
 import static java.util.Objects.requireNonNull;
 
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import Zeze.Arch.ProviderApp;
+import Zeze.Builtin.HttpSession.tSession;
+import Zeze.Transaction.Changes;
 import Zeze.Application;
 import Zeze.Netty.HttpSession;
 import Zeze.Netty.HttpServer;
@@ -20,6 +24,42 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestHttpSessionModuleLifecycle {
+
+	@Test
+	public void dailyCleanupSurvivesRepeatedFiring() throws Exception {
+		try (var env = new TimerTestEnv("DailySessionCleanup")) {
+			var server = new HttpServer(env.app);
+			server.enableHttpSession();
+			var sessions = (tSession)requireNonNull(env.app.getTable("Zeze_Builtin_HttpSession_tSession"));
+			var removed = new LinkedBlockingQueue<Object>();
+			sessions.getChangeListenerMap().addListener((key, record) -> {
+				if (record.getState() == Changes.Record.Remove)
+					removed.add(key);
+			});
+			var session = requireNonNull(server.getHttpSession());
+			session.start();
+			var id = HttpSession.GlobalHttpSessionExpiredTimer;
+			for (var key : java.util.List.of("first", "second")) {
+				env.transaction(() -> {
+					sessions.getOrAdd(key).setExpireTime(1);
+					sessions.getOrAdd("active").setExpireTime(Long.MAX_VALUE);
+					return 0;
+				});
+				env.app.checkpointRun();
+				var pending = requireNonNull(env.timer.timerFutures.get(id));
+				TimerTestEnv.firePending(pending);
+				Assertions.assertNotNull(env.timer.timerFutures.get(id));
+				Assertions.assertNotSame(pending, env.timer.timerFutures.get(id));
+				Assertions.assertEquals(key, removed.poll(10, TimeUnit.SECONDS));
+				env.transaction(() -> {
+					Assertions.assertNull(sessions.get(key));
+					Assertions.assertNotNull(sessions.get("active"));
+					return 0;
+				});
+			}
+			session.stop();
+		}
+	}
 
 	private static Application newApp() throws Exception {
 		var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);

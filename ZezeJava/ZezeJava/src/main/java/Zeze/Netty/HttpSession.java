@@ -19,6 +19,7 @@ import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
 import Zeze.Util.FuncLong;
 import Zeze.Util.OutObject;
+import Zeze.Util.TaskSpec;
 import io.netty.handler.codec.http.cookie.DefaultCookie;
 import io.netty.handler.codec.http.cookie.ServerCookieEncoder;
 import org.jspecify.annotations.Nullable;
@@ -227,20 +228,32 @@ public class HttpSession extends AbstractHttpSession {
 
 	public static class ExpiredTimer implements TimerHandle {
 		@Override
-		public void onTimer(TimerContext context) throws Exception {
-			// AppBase.addModule 按短名 ModuleName 登记。
-			var httpSession = (HttpSession)requireAppBase(context.timer.zeze).getModules().get(HttpSession.ModuleName);
-			if (null != httpSession) {
-				var now = System.currentTimeMillis();
-				var batch = new RemoveBatch(httpSession.tSession(), now);
-				httpSession.tSession().walk((key, value) -> {
-					if (value.getExpireTime() <= now)
-						batch.add(key);
-					return true;
-				});
-				batch.tryPerform();
-			}
+		public void onTimer(TimerContext context) {
+			var module = requireAppBase(context.timer.zeze).getModules().get(ModuleName);
+			// Timer 在事务中触发，walk 需要在提交后的独立任务中执行。
+			if (module instanceof HttpSession session)
+				TaskSpec.ofAction(session::removeExpired).run();
 		}
+	}
+
+	private boolean isActive() {
+		return zeze.isStart() && requireAppBase(zeze).getModules().get(ModuleName) == this;
+	}
+
+	private void removeExpired() throws Exception {
+		if (!isActive())
+			return;
+		var now = System.currentTimeMillis();
+		var batch = new RemoveBatch(_tSession, now);
+		_tSession.walk((key, value) -> {
+			if (!isActive())
+				return false;
+			if (value.getExpireTime() <= now)
+				batch.add(key);
+			return true;
+		});
+		if (isActive())
+			batch.tryPerform();
 	}
 
 	static class RemoveBatch {
