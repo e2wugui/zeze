@@ -44,7 +44,6 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
-import Zeze.Util.ConcurrentHashSet;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.FastLock;
 import Zeze.Util.PropertiesHelper;
@@ -121,7 +120,8 @@ public final class Token extends AbstractToken {
 	public static class TokenClient extends HandshakeClient {
 		private @Nullable Connector connector;
 		private final ConcurrentHashMap<String, Consumer<NotifyTopic>> notifyTopicHandlers = new ConcurrentHashMap<>();
-		private final ConcurrentHashSet<String> subTopics = new ConcurrentHashSet<>();
+		// 集合更新与发送共用监视器，避免旧重放越过新退订。
+		private final HashSet<String> subTopics = new HashSet<>();
 
 		public TokenClient(@Nullable Config config) {
 			super("TokenClient", config);
@@ -222,8 +222,13 @@ public final class Token extends AbstractToken {
 		@Override
 		public void OnHandshakeDone(AsyncSocket so) throws Exception {
 			super.OnHandshakeDone(so);
-			for (var topic : subTopics)
-				new SubTopic(new BTopic.Data(topic)).Send(requireConnector().getSocket());
+			synchronized (subTopics) {
+				var current = connector;
+				if (current == null || current.getSocket() != so)
+					return;
+				for (var topic : subTopics)
+					new SubTopic(new BTopic.Data(topic)).Send(so);
+			}
 		}
 
 		public TaskCompletionSource<BNewTokenRes.Data> newToken(@Nullable Binary context, long ttl) {
@@ -245,25 +250,33 @@ public final class Token extends AbstractToken {
 		}
 
 		public TaskCompletionSource<EmptyBean.Data> subTopic(String topic) {
-			subTopics.add(topic);
-			return new SubTopic(new BTopic.Data(topic)).SendForWait(requireConnector().getSocket());
+			synchronized (subTopics) {
+				subTopics.add(topic);
+				return new SubTopic(new BTopic.Data(topic)).SendForWait(requireConnector().getSocket());
+			}
 		}
 
 		public boolean subTopic(String topic,
 								ProtocolHandle<Rpc<BTopic.Data, EmptyBean.Data>> handler) {
-			subTopics.add(topic);
-			return new SubTopic(new BTopic.Data(topic)).Send(requireConnector().getSocket(), handler);
+			synchronized (subTopics) {
+				subTopics.add(topic);
+				return new SubTopic(new BTopic.Data(topic)).Send(requireConnector().getSocket(), handler);
+			}
 		}
 
 		public TaskCompletionSource<EmptyBean.Data> unsubTopic(String topic) {
-			subTopics.remove(topic);
-			return new UnsubTopic(new BTopic.Data(topic)).SendForWait(requireConnector().getSocket());
+			synchronized (subTopics) {
+				subTopics.remove(topic);
+				return new UnsubTopic(new BTopic.Data(topic)).SendForWait(requireConnector().getSocket());
+			}
 		}
 
 		public boolean unsubTopic(String topic,
 								  ProtocolHandle<Rpc<BTopic.Data, EmptyBean.Data>> handler) {
-			subTopics.remove(topic);
-			return new UnsubTopic(new BTopic.Data(topic)).Send(requireConnector().getSocket(), handler);
+			synchronized (subTopics) {
+				subTopics.remove(topic);
+				return new UnsubTopic(new BTopic.Data(topic)).Send(requireConnector().getSocket(), handler);
+			}
 		}
 
 		public TaskCompletionSource<EmptyBean.Data> pubTopic(String topic, @Nullable Binary content,
