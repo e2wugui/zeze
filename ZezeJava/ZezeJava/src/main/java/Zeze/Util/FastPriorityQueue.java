@@ -220,7 +220,7 @@ public class FastPriorityQueue<T extends FastPriorityQueueNode<T>> implements It
 
 	/** 返回队头节点但不移除（空队列返回 null），O(1)。 */
 	public @Nullable T first() {
-		return nodes[0];
+		return numNodes == 0 ? null : nodes[0];
 	}
 
 	/** 节点在队列内优先级变化后必须调用此方法维护堆序，O(log n)。 */

@@ -35,6 +35,19 @@ public class TestFastPriorityQueue {
 	}
 
 	@Test
+	public void firstHandlesZeroCapacityBeforeAndAfterUse() {
+		var queue = new FastPriorityQueue<Node>(0, 8);
+		Assertions.assertNull(queue.first());
+		var node = new Node(1);
+		queue.enqueue(node);
+		Assertions.assertSame(node, queue.first());
+		Assertions.assertSame(node, queue.dequeue());
+		Assertions.assertNull(queue.first());
+		queue.resize(0);
+		Assertions.assertNull(queue.first());
+	}
+
+	@Test
 	public void test() {
 		var testCount = 10000;
 		var fq = new FastPriorityQueue<Node>(0, Integer.MAX_VALUE);
