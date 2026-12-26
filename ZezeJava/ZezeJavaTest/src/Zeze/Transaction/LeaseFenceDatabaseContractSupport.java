@@ -96,12 +96,12 @@ final class LeaseFenceDatabaseContractSupport {
 				tx.commit();
 			}
 			assertValue(bizTable, 5, 555);
-			// 验证 gcRevokedFences 真正物理删除了旧已吊销行（ep1 < ep2）：重新激活 ep1 slot=0 并推进 seq=1 可成功
-			db.activateFenceSlot(dep, ep1, 0);
-			try (var tx = db.beginTransaction()) {
-				db.checkAndAdvanceFence(tx, dep, ep1, 0, 1L);
-				tx.commit();
-			}
+			// 验证 gcRevokedFences 推进了库侧单调 floor_epoch 底线：即使 ep1 旧墓碑已被物理删除，
+			// 迟到的 activateFenceSlot(ep1) 也必须被 FenceRejectedException 硬拒绝，绝不可复活！
+			assertThrows(LeaseFence.FenceRejectedException.class, () -> db.activateFenceSlot(dep, ep1, 0),
+					"delayed activateFenceSlot below GC floor must be rejected");
+			assertFenceRejected(db, bizTable, dep, ep1, 0, 1L, 7, 77);
+			assertNull(bizTable.find(integer(7)), "below-floor epoch write must not persist");
 		} finally {
 			// 清理本用例写入的 _ZezeLeaseFence_ 行
 			try {

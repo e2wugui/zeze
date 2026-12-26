@@ -76,6 +76,8 @@ public class CommitAgent extends AbstractCommitAgent {
 		r.SendForWait(connect(host, port), rpcTimeout).await();
 		if (r.getResultCode() == errorCode(eFenceRejected))
 			throw new LeaseFence.FenceRejectedException(0L, -1, 0L, "dbh2 commit server rejected lease fence");
+		if (r.getResultCode() == errorCode(ePreCommitConflict))
+			throw new CommitRocks.PreCommitConflictException(new RuntimeException("dbh2 commit server pre-commit conflict"));
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("commit error=" + IModule.getErrorCode(r.getResultCode()));
 	}

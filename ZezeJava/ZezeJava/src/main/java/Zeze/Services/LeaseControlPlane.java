@@ -15,6 +15,13 @@ import Zeze.Serialize.Serializable;
  * 后续可按需替换为外部 Raft/etcd 实现。
  */
 public interface LeaseControlPlane {
+	/** 分片任期已被新主抢占（双主脑裂防护）。 */
+	final class TermPreemptedException extends IllegalStateException {
+		public TermPreemptedException(String message) {
+			super(message);
+		}
+	}
+
 	/** 控制面记录的一条活跃租约。 */
 	record ActiveLeaseRecord(
 			long permissionEpoch,
@@ -85,8 +92,20 @@ public interface LeaseControlPlane {
 	 */
 	void markLeaseRevokedAndFence(String deploymentId, long permissionEpoch, int maxSlots);
 
+	/** 带分片任期围栏的 D-Direct 吊销：仅当 {@code expectedGcmTerm} 仍为权威任期时才允许吊销，否则抛 {@link TermPreemptedException}。 */
+	default void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+										  long permissionEpoch, int maxSlots) {
+		markLeaseRevokedAndFence(deploymentId, permissionEpoch, maxSlots);
+	}
+
 	/** 正常停机 {@code NormalClose} 干净释放后从控制面活跃表移除该租约。 */
 	void markLeaseClosedCleanly(String deploymentId, long permissionEpoch);
+
+	/** 带分片任期围栏的干净注销：仅当 {@code expectedGcmTerm} 仍为权威任期时才允许移除。 */
+	default void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+										long permissionEpoch) {
+		markLeaseClosedCleanly(deploymentId, permissionEpoch);
+	}
 
 	/** 是否已在控制面登记为已吊销。 */
 	boolean isEpochRevoked(String deploymentId, long permissionEpoch);
@@ -94,7 +113,17 @@ public interface LeaseControlPlane {
 	/** 查询当前分片权威任期（用于检测双主脑裂）。 */
 	long getCurrentTerm(String deploymentId, int shardIndex);
 
+	/** 排空控制面残留的未完成待补写墓碑集合（供 Raft GCM 选主恢复等不走 electLeaderAndBumpTerm 的场景调用）。 */
+	default void drainPendingRevokes(String deploymentId, int maxSlots) {
+	}
+
 	/** 按活跃水位清理全部受管库中小于 {@code minActiveEpoch} 的历史已吊销栅栏墓碑。 */
 	default void gcRevokedFences(String deploymentId) {
+	}
+
+	/** 带分片任期围栏的墓碑 GC，返回当前控制面 {@code revokedWatermark}（供 GCM 同步清理本地已吊销缓存）。 */
+	default long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm) {
+		gcRevokedFences(deploymentId);
+		return 0L;
 	}
 }

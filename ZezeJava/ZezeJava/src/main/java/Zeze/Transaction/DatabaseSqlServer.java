@@ -826,7 +826,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		var ddl = "BEGIN TRY "
 				+ "IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='" + LeaseFence.TABLE_NAME + "' AND xtype='U') "
 				+ "CREATE TABLE " + LeaseFence.TABLE_NAME + " ("
-				+ "deployment_id VARCHAR(128) NOT NULL, "
+				+ "deployment_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL, "
 				+ "permission_epoch BIGINT NOT NULL, "
 				+ "slot_id INT NOT NULL, "
 				+ "state SMALLINT NOT NULL, "
@@ -847,12 +847,19 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 	}
 
 	@Override
-	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
-		ensureLeaseFenceTable();
+	protected String sqlSelectFloorForShare() {
+		return "SELECT seq FROM " + LeaseFence.TABLE_NAME + " WITH (HOLDLOCK, ROWLOCK) "
+				+ "WHERE deployment_id=? AND permission_epoch=" + LeaseFence.FLOOR_SENTINEL_EPOCH
+				+ " AND slot_id=" + LeaseFence.FLOOR_SENTINEL_SLOT_ID;
+	}
+
+	@Override
+	protected void ensureFloorSentinelRowImpl(String deploymentId) {
 		var sql = "BEGIN TRY "
 				+ "INSERT INTO " + LeaseFence.TABLE_NAME
-				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
-				+ LeaseFence.STATE_ACTIVE + ", 0); "
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, "
+				+ LeaseFence.FLOOR_SENTINEL_EPOCH + ", " + LeaseFence.FLOOR_SENTINEL_SLOT_ID + ", "
+				+ LeaseFence.STATE_FLOOR + ", 0); "
 				+ "END TRY BEGIN CATCH "
 				+ "IF ERROR_NUMBER() NOT IN (2627, 2601) BEGIN ; THROW; END "
 				+ "END CATCH";
@@ -861,8 +868,6 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					ps.setString(1, deploymentId);
-					ps.setLong(2, permissionEpoch);
-					ps.setInt(3, slotId);
 					ps.executeUpdate();
 					return;
 				}
@@ -874,6 +879,34 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				throw Task.forceThrow(e);
 			}
 		}
+	}
+
+	@Override
+	protected void advanceFloorSentinel(Connection conn, String deploymentId, long minActiveEpoch) throws SQLException {
+		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (HOLDLOCK) AS t "
+				+ "USING (VALUES (?, " + LeaseFence.FLOOR_SENTINEL_EPOCH + ", " + LeaseFence.FLOOR_SENTINEL_SLOT_ID
+				+ ", ?)) AS s(deployment_id, permission_epoch, slot_id, seq) "
+				+ "ON t.deployment_id = s.deployment_id AND t.permission_epoch = s.permission_epoch AND t.slot_id = s.slot_id "
+				+ "WHEN MATCHED THEN UPDATE SET seq = CASE WHEN t.seq < s.seq THEN s.seq ELSE t.seq END "
+				+ "WHEN NOT MATCHED THEN INSERT (deployment_id, permission_epoch, slot_id, state, seq) "
+				+ "VALUES (s.deployment_id, s.permission_epoch, s.slot_id, " + LeaseFence.STATE_FLOOR + ", s.seq);";
+		try (var ps = conn.prepareStatement(sql)) {
+			ps.setString(1, deploymentId);
+			ps.setLong(2, minActiveEpoch);
+			ps.executeUpdate();
+		}
+	}
+
+	@Override
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		var sql = "BEGIN TRY "
+				+ "INSERT INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
+				+ LeaseFence.STATE_ACTIVE + ", 0); "
+				+ "END TRY BEGIN CATCH "
+				+ "IF ERROR_NUMBER() NOT IN (2627, 2601) BEGIN ; THROW; END "
+				+ "END CATCH";
+		activateFenceSlotWithFloorGuard(deploymentId, permissionEpoch, slotId, sql);
 	}
 
 	@Override

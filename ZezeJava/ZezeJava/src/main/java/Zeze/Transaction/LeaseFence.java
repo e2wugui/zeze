@@ -19,8 +19,11 @@ import Zeze.Serialize.ByteBuffer;
  */
 public final class LeaseFence {
 	public static final String TABLE_NAME = "_ZezeLeaseFence_";
+	public static final int STATE_FLOOR = 0;
 	public static final int STATE_ACTIVE = 1;
 	public static final int STATE_REVOKED = 2;
+	public static final long FLOOR_SENTINEL_EPOCH = 0L;
+	public static final int FLOOR_SENTINEL_SLOT_ID = -1;
 	public static final int DEFAULT_SLOT_COUNT = 64;
 
 	private LeaseFence() {
@@ -122,13 +125,18 @@ public final class LeaseFence {
 		}
 	}
 
-	/** 供 KV 后端（TiKV/Memory）编码栅栏键：deploymentId + epoch + slotId。 */
+	/** 供 KV 后端（TiKV/Memory/Dbh2）编码栅栏键：deploymentId + epoch + slotId。 */
 	public static ByteBuffer encodeKvFenceKey(String deploymentId, long permissionEpoch, int slotId) {
 		var bb = ByteBuffer.Allocate(deploymentId.length() + 16);
 		bb.WriteString(deploymentId);
 		bb.WriteLong8(permissionEpoch);
 		bb.WriteInt4(slotId);
 		return bb;
+	}
+
+	/** 供 KV 后端编码每部署单调 GC 水位底线哨兵键（epoch=0, slotId=-1），防止墓碑 GC 后复活旧代次。 */
+	public static ByteBuffer encodeKvFloorKey(String deploymentId) {
+		return encodeKvFenceKey(deploymentId, FLOOR_SENTINEL_EPOCH, FLOOR_SENTINEL_SLOT_ID);
 	}
 
 	/** 供 KV 后端编码栅栏值：[state:1B][seq:8B]。 */

@@ -23,6 +23,8 @@ public abstract class AbstractDbh2Agent implements Zeze.IModule {
     public static final int eFenceRejected = 5;
     public static final int eFenceActivateIfAbsent = 1;
     public static final int eFenceAdvanceActive = 2;
+    public static final int eFenceCheckFloor = 3;
+    public static final int eFenceAdvanceFloor = 4;
 
     public void RegisterProtocols(Zeze.Net.Service service) {
         var _reflect = new Zeze.Util.Reflect(getClass());

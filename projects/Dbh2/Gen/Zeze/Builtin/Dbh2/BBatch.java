@@ -24,6 +24,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     private static final Zeze.Transaction.Collections.Map1Meta<Zeze.Net.Binary, Integer> meta2_FenceGuards
             = Zeze.Transaction.Collections.Map1Meta.get(Zeze.Net.Binary.class, Integer.class);
 
+    private boolean _Fenced;
+
     private transient @Nullable Object __zeze_map_key__;
 
     @Override
@@ -39,6 +41,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     private static final java.lang.invoke.VarHandle vh_QueryIp;
     private static final java.lang.invoke.VarHandle vh_QueryPort;
     private static final java.lang.invoke.VarHandle vh_Tid;
+    private static final java.lang.invoke.VarHandle vh_Fenced;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -46,6 +49,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
             vh_QueryIp = _l_.findVarHandle(BBatch.class, "_QueryIp", String.class);
             vh_QueryPort = _l_.findVarHandle(BBatch.class, "_QueryPort", int.class);
             vh_Tid = _l_.findVarHandle(BBatch.class, "_Tid", long.class);
+            vh_Fenced = _l_.findVarHandle(BBatch.class, "_Fenced", boolean.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -140,6 +144,26 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_FenceGuards);
     }
 
+    @Override
+    public boolean isFenced() {
+        if (!isManaged())
+            return _Fenced;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Fenced;
+        var log = (Zeze.Transaction.Logs.LogBool)_t_.getLog(objectId() + 7);
+        return log != null ? log.value : _Fenced;
+    }
+
+    public void setFenced(boolean _v_) {
+        if (!isManaged()) {
+            _Fenced = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 7, vh_Fenced, _v_));
+    }
+
     @SuppressWarnings("deprecation")
     public BBatch() {
         _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
@@ -152,7 +176,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
     }
 
     @SuppressWarnings("deprecation")
-    public BBatch(@Nullable String _QueryIp_, int _QueryPort_, long _Tid_) {
+    public BBatch(@Nullable String _QueryIp_, int _QueryPort_, long _Tid_, boolean _Fenced_) {
         _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
         _Puts.variableId(1);
         _Deletes = new Zeze.Transaction.Collections.PSet1<>(meta1_Deletes);
@@ -164,6 +188,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _Tid = _Tid_;
         _FenceGuards = new Zeze.Transaction.Collections.PMap1<>(meta2_FenceGuards);
         _FenceGuards.variableId(6);
+        _Fenced = _Fenced_;
     }
 
     @Override
@@ -174,6 +199,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         setQueryPort(0);
         setTid(0);
         _FenceGuards.clear();
+        setFenced(false);
         _unknown_ = null;
     }
 
@@ -196,6 +222,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         setQueryPort(_o_._QueryPort);
         setTid(_o_._Tid);
         _FenceGuards.assignData(_o_._FenceGuards);
+        setFenced(_o_._Fenced);
         _unknown_ = null;
     }
 
@@ -208,6 +235,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         setQueryPort(_o_.getQueryPort());
         setTid(_o_.getTid());
         _FenceGuards.assign(_o_._FenceGuards);
+        setFenced(_o_.isFenced());
         _unknown_ = _o_._unknown_;
     }
 
@@ -291,7 +319,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
             }
             _s_.append(_i1_);
         }
-        _s_.append("}\n");
+        _s_.append("},\n");
+        _s_.append(_i1_).append("Fenced=").append(isFenced()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -379,6 +408,13 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
                 });
             }
         }
+        {
+            boolean _x_ = isFenced();
+            if (_x_) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteByte(1);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -444,6 +480,11 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _FenceGuards.clear();
+        if (_i_ == 7) {
+            setFenced(_o_.ReadBool(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setFenced(false);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -467,6 +508,8 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         if (getTid() != _b_.getTid())
             return false;
         if (!_FenceGuards.equals(_b_._FenceGuards))
+            return false;
+        if (isFenced() != _b_.isFenced())
             return false;
         return true;
     }
@@ -507,6 +550,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         case 4: _QueryPort = _o_.ReadInt(_t_); return true;
         case 5: _Tid = _o_.ReadLong(_t_); return true;
         case 6: _FenceGuards.applyDelta(_t_, _o_); return true;
+        case 7: _Fenced = _o_.ReadBool(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -522,6 +566,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         setQueryPort(_r_.getInt(_pn_ + "QueryPort"));
         setTid(_r_.getLong(_pn_ + "Tid"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "FenceGuards", _FenceGuards, _r_.getString(_pn_ + "FenceGuards"));
+        setFenced(_r_.getBoolean(_pn_ + "Fenced"));
     }
 
     @Override
@@ -533,6 +578,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _s_.appendInt(_pn_ + "QueryPort", getQueryPort());
         _s_.appendLong(_pn_ + "Tid", getTid());
         _s_.appendString(_pn_ + "FenceGuards", Zeze.Serialize.Helper.encodeJson(_FenceGuards));
+        _s_.appendBoolean(_pn_ + "Fenced", isFenced());
     }
 
     @Override
@@ -544,6 +590,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _v_.add(new Zeze.Transaction.VariableMeta(4, "QueryPort", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(5, "Tid", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(6, "FenceGuards", "map", "binary", "int"));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "Fenced", "bool", "", ""));
         return _v_;
     }
 
@@ -557,6 +604,7 @@ public static final class Data extends Zeze.Transaction.Data {
     private int _QueryPort;
     private long _Tid;
     private java.util.HashMap<Zeze.Net.Binary, Integer> _FenceGuards;
+    private boolean _Fenced;
 
     public java.util.HashMap<Zeze.Net.Binary, Zeze.Net.Binary> getPuts() {
         return _Puts;
@@ -614,6 +662,14 @@ public static final class Data extends Zeze.Transaction.Data {
         _FenceGuards = _v_;
     }
 
+    public boolean isFenced() {
+        return _Fenced;
+    }
+
+    public void setFenced(boolean _v_) {
+        _Fenced = _v_;
+    }
+
     @SuppressWarnings("deprecation")
     public Data() {
         _Puts = new java.util.HashMap<>();
@@ -623,7 +679,7 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     @SuppressWarnings("deprecation")
-    public Data(java.util.@Nullable HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts_, java.util.@Nullable HashSet<Zeze.Net.Binary> _Deletes_, @Nullable String _QueryIp_, int _QueryPort_, long _Tid_, java.util.@Nullable HashMap<Zeze.Net.Binary, Integer> _FenceGuards_) {
+    public Data(java.util.@Nullable HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts_, java.util.@Nullable HashSet<Zeze.Net.Binary> _Deletes_, @Nullable String _QueryIp_, int _QueryPort_, long _Tid_, java.util.@Nullable HashMap<Zeze.Net.Binary, Integer> _FenceGuards_, boolean _Fenced_) {
         if (_Puts_ == null)
             _Puts_ = new java.util.HashMap<>();
         _Puts = _Puts_;
@@ -638,6 +694,7 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_FenceGuards_ == null)
             _FenceGuards_ = new java.util.HashMap<>();
         _FenceGuards = _FenceGuards_;
+        _Fenced = _Fenced_;
     }
 
     @Override
@@ -648,6 +705,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _QueryPort = 0;
         _Tid = 0;
         _FenceGuards.clear();
+        _Fenced = false;
     }
 
     @Override
@@ -672,6 +730,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Tid = _o_.getTid();
         _FenceGuards.clear();
         _o_._FenceGuards.forEach(_FenceGuards::put);
+        _Fenced = _o_.isFenced();
     }
 
     public void assign(BBatch.Data _o_) {
@@ -686,6 +745,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Tid = _o_._Tid;
         _FenceGuards.clear();
         _FenceGuards.putAll(_o_._FenceGuards);
+        _Fenced = _o_._Fenced;
     }
 
     @Override
@@ -769,7 +829,8 @@ public static final class Data extends Zeze.Transaction.Data {
             }
             _s_.append(_i1_);
         }
-        _s_.append("}\n");
+        _s_.append("},\n");
+        _s_.append(_i1_).append("Fenced=").append(_Fenced).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -851,6 +912,13 @@ public static final class Data extends Zeze.Transaction.Data {
                     throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
+        {
+            boolean _x_ = _Fenced;
+            if (_x_) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteByte(1);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -914,6 +982,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _FenceGuards.clear();
+        if (_i_ == 7) {
+            _Fenced = _o_.ReadBool(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _Fenced = false;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -939,6 +1012,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_Tid != _b_._Tid)
             return false;
         if (!_FenceGuards.equals(_b_._FenceGuards))
+            return false;
+        if (_Fenced != _b_._Fenced)
             return false;
         return true;
     }

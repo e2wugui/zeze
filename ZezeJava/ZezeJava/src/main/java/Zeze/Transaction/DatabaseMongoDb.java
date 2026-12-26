@@ -1,12 +1,16 @@
 package Zeze.Transaction;
 
 import java.util.ArrayList;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.KV;
 import Zeze.Util.Task;
 import com.mongodb.ErrorCategory;
+import com.mongodb.MongoBulkWriteException;
 import com.mongodb.MongoException;
 import com.mongodb.MongoCommandException;
 import com.mongodb.MongoNamespace;
@@ -89,13 +93,16 @@ public class DatabaseMongoDb extends Database {
 	public boolean isTransientWriteConflict(Throwable e) {
 		// 沿 cause 链检查 TransientTransactionError 标签或 112（WriteConflict），供上层重放事务。
 		for (Throwable t = e; t != null; t = t.getCause()) {
-			if (t instanceof MongoException me)
-				return me.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL) || me.getCode() == 112;
+			if (t instanceof MongoException me
+					&& (me.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL) || me.getCode() == 112)) {
+				return true;
+			}
 		}
 		return false;
 	}
 
 	private volatile @Nullable MongoCollection<Document> fenceCollection;
+	private final Set<String> initializedFloorDeployments = ConcurrentHashMap.newKeySet();
 
 	@Override
 	public boolean supportsLeaseFence() {
@@ -132,6 +139,29 @@ public class DatabaseMongoDb extends Database {
 		return deploymentId + ":" + permissionEpoch + ":" + slotId;
 	}
 
+	private static String mongoFloorId(String deploymentId) {
+		return mongoFenceId(deploymentId, LeaseFence.FLOOR_SENTINEL_EPOCH, LeaseFence.FLOOR_SENTINEL_SLOT_ID);
+	}
+
+	private void ensureFloorSentinelDoc(MongoCollection<Document> col, String deploymentId) {
+		if (initializedFloorDeployments.contains(deploymentId))
+			return;
+		var doc = new Document("_id", mongoFloorId(deploymentId))
+				.append("deploymentId", deploymentId)
+				.append("permissionEpoch", LeaseFence.FLOOR_SENTINEL_EPOCH)
+				.append("slotId", LeaseFence.FLOOR_SENTINEL_SLOT_ID)
+				.append("state", LeaseFence.STATE_FLOOR)
+				.append("seq", 0L)
+				.append("touch", 0L);
+		try {
+			col.insertOne(doc);
+		} catch (MongoWriteException e) {
+			if (e.getError().getCategory() != ErrorCategory.DUPLICATE_KEY)
+				throw e;
+		}
+		initializedFloorDeployments.add(deploymentId);
+	}
+
 	@Override
 	public void ensureLeaseFenceTable() {
 		getOrCreateFenceCollection();
@@ -140,17 +170,57 @@ public class DatabaseMongoDb extends Database {
 	@Override
 	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
 		var col = getOrCreateFenceCollection();
-		var doc = new Document("_id", mongoFenceId(deploymentId, permissionEpoch, slotId))
+		ensureFloorSentinelDoc(col, deploymentId);
+		var floorId = mongoFloorId(deploymentId);
+		var slotDocId = mongoFenceId(deploymentId, permissionEpoch, slotId);
+		var doc = new Document("_id", slotDocId)
 				.append("deploymentId", deploymentId)
 				.append("permissionEpoch", permissionEpoch)
 				.append("slotId", slotId)
 				.append("state", LeaseFence.STATE_ACTIVE)
 				.append("seq", 0L);
-		try {
-			col.insertOne(doc);
-		} catch (MongoWriteException e) {
-			if (e.getError().getCategory() != ErrorCategory.DUPLICATE_KEY)
-				throw e;
+		for (int attempt = 1; attempt <= 32; attempt++) {
+			try (var session = mongoClient.startSession()) {
+				session.startTransaction(TransactionOptions.builder()
+						.readConcern(ReadConcern.SNAPSHOT)
+						.writeConcern(WriteConcern.MAJORITY)
+						.build());
+				try {
+					// 触碰底线哨兵文档（递增 touch 获取 WiredTiger 写锁），消除 SNAPSHOT 隔离下的写偏斜（与 gcRevokedFences 严格串行）
+					var floorDoc = col.findOneAndUpdate(session, Filters.eq("_id", floorId), Updates.inc("touch", 1L));
+					if (floorDoc != null) {
+						long floor = floorDoc.getLong("seq");
+						if (permissionEpoch < floor) {
+							session.abortTransaction();
+							throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, 0L,
+									"mongo lease fence activate rejected below GC floor: deployment=" + deploymentId
+											+ ", epoch=" + permissionEpoch + ", floor=" + floor);
+						}
+					}
+					if (col.find(session, Filters.eq("_id", slotDocId)).first() == null) {
+						col.insertOne(session, doc);
+					}
+					session.commitTransaction();
+					return;
+				} catch (LeaseFence.FenceRejectedException fre) {
+					throw fre;
+				} catch (Throwable ex) {
+					try {
+						session.abortTransaction();
+					} catch (Throwable ignored) {
+					}
+					if (attempt < 32 && isRetryableMongoRevokeError(ex)) {
+						try {
+							Thread.sleep(Math.min(200L, 15L * attempt));
+						} catch (InterruptedException ie) {
+							Thread.currentThread().interrupt();
+							throw Task.forceThrow(ex);
+						}
+						continue;
+					}
+					throw ex;
+				}
+			}
 		}
 	}
 
@@ -172,6 +242,21 @@ public class DatabaseMongoDb extends Database {
 
 	private static boolean isRetryableMongoRevokeError(Throwable e) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof MongoBulkWriteException mbwe) {
+				if (mbwe.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL)
+						|| mbwe.hasErrorLabel(MongoException.UNKNOWN_TRANSACTION_COMMIT_RESULT_LABEL)) {
+					return true;
+				}
+				var errs = mbwe.getWriteErrors();
+				if (!errs.isEmpty() && errs.stream().allMatch(we ->
+						we.getCategory() == ErrorCategory.DUPLICATE_KEY || we.getCode() == 112)) {
+					return true;
+				}
+			}
+			if (t instanceof MongoWriteException mwe) {
+				if (mwe.getError().getCategory() == ErrorCategory.DUPLICATE_KEY || mwe.getError().getCode() == 112)
+					return true;
+			}
 			if (t instanceof MongoException me) {
 				if (me.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL)
 						|| me.hasErrorLabel(MongoException.UNKNOWN_TRANSACTION_COMMIT_RESULT_LABEL)
@@ -199,7 +284,11 @@ public class DatabaseMongoDb extends Database {
 							Updates.setOnInsert("seq", 0L)),
 					opts));
 		}
-		for (int attempt = 1; attempt <= 32; attempt++) {
+		// 对齐 MongoDB 默认 60s 事务寿命预算；批量持续冲突时降级为逐槽位独立事务确保落盘
+		long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(65);
+		int attempt = 0;
+		while (true) {
+			attempt++;
 			try (var session = mongoClient.startSession()) {
 				session.startTransaction(TransactionOptions.builder()
 						.readConcern(ReadConcern.SNAPSHOT)
@@ -214,16 +303,66 @@ public class DatabaseMongoDb extends Database {
 						session.abortTransaction();
 					} catch (Throwable ignored) {
 					}
-					if (attempt < 32 && isRetryableMongoRevokeError(ex)) {
-						try {
-							Thread.sleep(Math.min(200L, 15L * attempt));
-						} catch (InterruptedException ie) {
-							Thread.currentThread().interrupt();
-							throw Task.forceThrow(ex);
+					if (isRetryableMongoRevokeError(ex)) {
+						if (attempt >= 16) {
+							revokeFenceEpochPerSlot(col, deploymentId, permissionEpoch, maxSlots, deadlineNanos);
+							return;
 						}
-						continue;
+						if (System.nanoTime() < deadlineNanos) {
+							try {
+								Thread.sleep(Math.min(200L, 15L * attempt));
+							} catch (InterruptedException ie) {
+								Thread.currentThread().interrupt();
+								throw Task.forceThrow(ex);
+							}
+							continue;
+						}
 					}
 					throw ex;
+				}
+			}
+		}
+	}
+
+	private void revokeFenceEpochPerSlot(MongoCollection<Document> col, String deploymentId,
+										 long permissionEpoch, int maxSlots, long deadlineNanos) {
+		var opts = new UpdateOptions().upsert(true);
+		for (int slot = 0; slot < maxSlots; slot++) {
+			var filter = Filters.eq("_id", mongoFenceId(deploymentId, permissionEpoch, slot));
+			var update = Updates.combine(
+					Updates.set("state", LeaseFence.STATE_REVOKED),
+					Updates.setOnInsert("deploymentId", deploymentId),
+					Updates.setOnInsert("permissionEpoch", permissionEpoch),
+					Updates.setOnInsert("slotId", slot),
+					Updates.setOnInsert("seq", 0L));
+			int attempt = 0;
+			while (true) {
+				attempt++;
+				try (var session = mongoClient.startSession()) {
+					session.startTransaction(TransactionOptions.builder()
+							.readConcern(ReadConcern.SNAPSHOT)
+							.writeConcern(WriteConcern.MAJORITY)
+							.build());
+					try {
+						col.updateOne(session, filter, update, opts);
+						session.commitTransaction();
+						break;
+					} catch (Throwable ex) {
+						try {
+							session.abortTransaction();
+						} catch (Throwable ignored) {
+						}
+						if (isRetryableMongoRevokeError(ex) && System.nanoTime() < deadlineNanos) {
+							try {
+								Thread.sleep(Math.min(200L, 15L * attempt));
+							} catch (InterruptedException ie) {
+								Thread.currentThread().interrupt();
+								throw Task.forceThrow(ex);
+							}
+							continue;
+						}
+						throw ex;
+					}
 				}
 			}
 		}
@@ -233,8 +372,21 @@ public class DatabaseMongoDb extends Database {
 	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
 		try {
 			var col = getOrCreateFenceCollection();
+			// 先以 MAJORITY 写关注原子推进单调底线哨兵，再物理删除旧墓碑
+			col.updateOne(
+					Filters.eq("_id", mongoFloorId(deploymentId)),
+					Updates.combine(
+							Updates.max("seq", minActiveEpoch),
+							Updates.setOnInsert("deploymentId", deploymentId),
+							Updates.setOnInsert("permissionEpoch", LeaseFence.FLOOR_SENTINEL_EPOCH),
+							Updates.setOnInsert("slotId", LeaseFence.FLOOR_SENTINEL_SLOT_ID),
+							Updates.setOnInsert("state", LeaseFence.STATE_FLOOR),
+							Updates.setOnInsert("touch", 0L)),
+					new UpdateOptions().upsert(true));
+			initializedFloorDeployments.add(deploymentId);
 			col.deleteMany(Filters.and(
 					Filters.eq("deploymentId", deploymentId),
+					Filters.gt("permissionEpoch", LeaseFence.FLOOR_SENTINEL_EPOCH),
 					Filters.lt("permissionEpoch", minActiveEpoch),
 					Filters.eq("state", LeaseFence.STATE_REVOKED)));
 		} catch (Throwable e) {

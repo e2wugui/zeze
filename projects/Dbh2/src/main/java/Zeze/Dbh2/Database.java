@@ -189,6 +189,15 @@ public class Database extends Zeze.Transaction.Database {
 	}
 
 	@Override
+	public boolean isTransientWriteConflict(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof CommitRocks.PreCommitConflictException)
+				return true;
+		}
+		return false;
+	}
+
+	@Override
 	public void ensureLeaseFenceTable() {
 		getOrCreateFenceTable();
 	}
@@ -196,14 +205,22 @@ public class Database extends Zeze.Transaction.Database {
 	@Override
 	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
 		getOrCreateFenceTable();
+		var floorKey = LeaseFence.encodeKvFloorKey(deploymentId);
+		var floorCheckVal = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_FLOOR, permissionEpoch);
 		var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slotId);
 		var val = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 0L);
 		for (int attempt = 1; attempt <= 32; attempt++) {
 			try (var txn = new Dbh2Transaction()) {
+				// 同 2PC 事务校验单调底线哨兵（跨分裂桶亦持 Lockey 串行）并按缺失才激活
+				txn.replaceGuarded(LeaseFence.TABLE_NAME, floorKey, floorCheckVal, AbstractDbh2.eFenceCheckFloor);
 				txn.replaceGuarded(LeaseFence.TABLE_NAME, key, val, AbstractDbh2.eFenceActivateIfAbsent);
 				txn.commit();
 				return;
+			} catch (LeaseFence.FenceRejectedException fre) {
+				throw fre;
 			} catch (Exception e) {
+				if (Task.getRootCause(e) instanceof LeaseFence.FenceRejectedException fre)
+					throw fre;
 				if (attempt == 32)
 					throw Task.forceThrow(e);
 				reloadFenceRoutesQuietly();
@@ -224,7 +241,10 @@ public class Database extends Zeze.Transaction.Database {
 	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
 		getOrCreateFenceTable();
 		var tombstone = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_REVOKED, Long.MAX_VALUE);
-		for (int attempt = 1; attempt <= 64; attempt++) {
+		long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(150);
+		int attempt = 0;
+		while (true) {
+			attempt++;
 			try (var txn = new Dbh2Transaction()) {
 				for (int slot = 0; slot < maxSlots; slot++) {
 					var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slot);
@@ -233,10 +253,35 @@ public class Database extends Zeze.Transaction.Database {
 				txn.commit();
 				return;
 			} catch (Exception e) {
-				if (attempt == 64)
+				if (attempt >= 16) {
+					revokeFenceEpochPerSlot(deploymentId, permissionEpoch, maxSlots, tombstone, deadlineNanos);
+					return;
+				}
+				if (System.nanoTime() >= deadlineNanos)
 					throw Task.forceThrow(e);
 				reloadFenceRoutesQuietly();
 				sleepFenceRetry(attempt, e);
+			}
+		}
+	}
+
+	private void revokeFenceEpochPerSlot(String deploymentId, long permissionEpoch, int maxSlots,
+										 ByteBuffer tombstone, long deadlineNanos) {
+		for (int slot = 0; slot < maxSlots; slot++) {
+			var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slot);
+			int attempt = 0;
+			while (true) {
+				attempt++;
+				try (var txn = new Dbh2Transaction()) {
+					txn.replace(LeaseFence.TABLE_NAME, key, tombstone);
+					txn.commit();
+					break;
+				} catch (Exception e) {
+					if (System.nanoTime() >= deadlineNanos)
+						throw Task.forceThrow(e);
+					reloadFenceRoutesQuietly();
+					sleepFenceRetry(attempt, e);
+				}
 			}
 		}
 	}
@@ -245,6 +290,21 @@ public class Database extends Zeze.Transaction.Database {
 	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
 		try {
 			var table = getOrCreateFenceTable();
+			// 先原子推进单调底线哨兵（与并发 activateFenceSlot 经 Lockey 串行），再分块删除旧墓碑
+			var floorKey = LeaseFence.encodeKvFloorKey(deploymentId);
+			var floorVal = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_FLOOR, minActiveEpoch);
+			for (int attempt = 1; attempt <= 16; attempt++) {
+				try (var txn = new Dbh2Transaction()) {
+					txn.replaceGuarded(LeaseFence.TABLE_NAME, floorKey, floorVal, AbstractDbh2.eFenceAdvanceFloor);
+					txn.commit();
+					break;
+				} catch (Exception e) {
+					if (attempt == 16)
+						throw e;
+					reloadFenceRoutesQuietly();
+					sleepFenceRetry(attempt, e);
+				}
+			}
 			var toDelete = new ArrayList<ByteBuffer>();
 			table.walk((rawKey, rawVal) -> {
 				if (rawVal.length < 9)
@@ -255,7 +315,7 @@ public class Database extends Zeze.Transaction.Database {
 				var keyBb = ByteBuffer.Wrap(rawKey);
 				var dep = keyBb.ReadString();
 				var epoch = keyBb.ReadLong8();
-				if (deploymentId.equals(dep) && epoch < minActiveEpoch)
+				if (deploymentId.equals(dep) && epoch > LeaseFence.FLOOR_SENTINEL_EPOCH && epoch < minActiveEpoch)
 					toDelete.add(ByteBuffer.Wrap(rawKey));
 				return true;
 			});
@@ -461,10 +521,29 @@ public class Database extends Zeze.Transaction.Database {
 
 	public class Dbh2Transaction implements Zeze.Transaction.Database.Transaction {
 		private final BPrepareBatches.Data batches = new BPrepareBatches.Data();
+		// 每表在事务内固定一次路由快照，避免同事务内逐键查路由撞上并发 reload 把分裂前后键同时发往新旧两桶
+		private final java.util.HashMap<String, Zeze.Dbh2.Master.MasterTable.Data> tableRouteSnapshots =
+				new java.util.HashMap<>(4);
+		private boolean fenced;
 
 		@Override
 		public void commit() {
+			if (fenced) {
+				for (var pb : batches.getDatas().values())
+					pb.getBatch().setFenced(true);
+			}
 			dbh2AgentManager.commit(batches);
+		}
+
+		private String locateBucketConsistent(String tableName, Binary key) {
+			var snapshot = tableRouteSnapshots.computeIfAbsent(tableName,
+					t -> dbh2AgentManager.getTableBucketsSnapshot(masterAgent, masterName, databaseName, t));
+			if (snapshot == null)
+				return dbh2AgentManager.locateBucket(masterAgent, masterName, databaseName, tableName, key);
+			var bucket = snapshot.locate(key);
+			if (bucket == null)
+				return dbh2AgentManager.locateBucket(masterAgent, masterName, databaseName, tableName, key);
+			return bucket.getRaftConfig();
 		}
 
 		// 传入的 key/value 由内部直接引用直至提交，调用返回后不得再修改其底层数组
@@ -480,9 +559,11 @@ public class Database extends Zeze.Transaction.Database {
 		private void putInternal(String tableName, ByteBuffer key, ByteBuffer value, int guardMode) {
 			if (value.size() <= 0)
 				throw new RuntimeException("value.size <= 0.");
+			if (guardMode != 0 || LeaseFence.TABLE_NAME.equals(tableName))
+				fenced = true;
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
 			var bValue = new Binary(value.Bytes, value.ReadIndex, value.size());
-			var agent = dbh2AgentManager.locateBucket(masterAgent, masterName, databaseName, tableName, bKey);
+			var agent = locateBucketConsistent(tableName, bKey);
 			var batch = batches.getDatas().computeIfAbsent(agent,
 					_agent_ -> new BPrepareBatch.Data(masterName, databaseName, tableName, null));
 			batch.getBatch().getDeletes().remove(bKey);
@@ -494,8 +575,10 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		public void remove(String tableName, ByteBuffer key) {
+			if (LeaseFence.TABLE_NAME.equals(tableName))
+				fenced = true;
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
-			var agent = dbh2AgentManager.locateBucket(masterAgent, masterName, databaseName, tableName, bKey);
+			var agent = locateBucketConsistent(tableName, bKey);
 			var batch = batches.getDatas().computeIfAbsent(agent,
 					_agent_ -> new BPrepareBatch.Data(masterName, databaseName, tableName, null));
 			batch.getBatch().getPuts().remove(bKey);

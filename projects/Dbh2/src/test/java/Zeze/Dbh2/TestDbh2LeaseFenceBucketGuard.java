@@ -269,4 +269,72 @@ public class TestDbh2LeaseFenceBucketGuard {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
 		}
 	}
+
+	@Test
+	void testFencedFlagOnBusinessBucketBlocksAutonomousUndoAndForcesLock(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftConfig = buildRaftConfig(allocatePorts(3));
+		var database = new RocksDatabase(tempDir.resolve("biz_bucket_fenced").toString());
+		var taskOneByOne = new TaskOneByOneByKey();
+		var nodes = new ArrayList<Dbh2>();
+		for (var nodeCfg : Zeze.Raft.RaftConfig.loadFromString(raftConfig).getNodes().values()) {
+			var nodeXml = raftConfig.replaceFirst("<raft ",
+					"<raft DbHome=\"" + java.util.regex.Matcher.quoteReplacement(
+							tempDir.resolve(nodeCfg.getName().replace(':', '_')).toString()) + "\" ");
+			var node = new Dbh2(null, nodeCfg.getName(), database,
+					Zeze.Raft.RaftConfig.loadFromString(nodeXml), null, taskOneByOne);
+			node.getDbh2Config().setSerialize(false);
+			nodes.add(node);
+		}
+		var agent = new Dbh2Agent(raftConfig);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
+			var meta = new BBucketMeta.Data();
+			meta.setDatabaseName("db");
+			meta.setTableName("tRole");
+			meta.setRaftConfig("");
+			meta.setKeyFirst(Binary.Empty);
+			meta.setKeyLast(Binary.Empty);
+			agent.setBucketMeta(meta);
+
+			var bizKey = new Binary("role-1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			var bizVal1 = new Binary("v1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			var bizVal2 = new Binary("v2".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+			// 业务桶在 BBatch.Fenced=true 下，即使 fenceGuards 为空且 serialize=false，也必须强制持 Lockey 且拒绝自主 undo
+			long fencedTid = 100L;
+			var req = new BPrepareBatch.Data("", "db", "tRole", null);
+			req.getBatch().setTid(fencedTid);
+			req.getBatch().setFenced(true);
+			req.getBatch().getPuts().put(bizKey, bizVal1);
+			var pf = agent.prepareBatch(req);
+			pf.await();
+			Assertions.assertEquals(0, pf.get().getResultCode());
+
+			Dbh2StateMachine leaderSm = null;
+			for (var n : nodes) {
+				if (n.getRaft().isLeader())
+					leaderSm = n.getStateMachine();
+			}
+			Assertions.assertNotNull(leaderSm);
+			leaderSm.undoBatch(fencedTid, false);
+			Assertions.assertTrue(leaderSm.getTransactions().containsKey(fencedTid),
+					"Business bucket participating in fenced 2PC must ignore autonomous non-coordinator undo");
+
+			var racing = new BPrepareBatch.Data("", "db", "tRole", null);
+			racing.getBatch().setTid(101L);
+			racing.getBatch().setFenced(true);
+			racing.getBatch().getPuts().put(bizKey, bizVal2);
+			var rf = agent.prepareBatch(racing);
+			rf.await();
+			Assertions.assertNotEquals(0, rf.get().getResultCode(),
+					"Business bucket must keep Lockey held until coordinator commits/undoes");
+
+			var cf = agent.commitBatch(fencedTid);
+			cf.await();
+			Assertions.assertEquals(0, cf.get().getResultCode());
+		} finally {
+			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
+		}
+	}
 }

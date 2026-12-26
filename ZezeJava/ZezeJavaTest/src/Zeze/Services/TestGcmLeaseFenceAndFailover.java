@@ -215,11 +215,15 @@ public class TestGcmLeaseFenceAndFailover {
 				});
 				tx.rollback();
 			}
-			// epoch 10 已被 GC 物理清理：重新激活并推进 seq=1 可成功（证明 GC 真正删除了旧墓碑行）
-			db.activateFenceSlot("dep1", 10L, 0);
+			// epoch 10 < floor(15)：即使墓碑已被 GC 物理清理，单调 floor_epoch 哨兵也必须永久拒绝延迟 activateFenceSlot！
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class,
+					() -> db.activateFenceSlot("dep1", 10L, 0));
 			try (var tx = db.beginTransaction()) {
-				db.checkAndAdvanceFence(tx, "dep1", 10L, 0, 1L);
-				tx.commit();
+				Assertions.assertThrows(LeaseFence.FenceRejectedException.class, () -> {
+					db.checkAndAdvanceFence(tx, "dep1", 10L, 0, 1L);
+					tx.commit();
+				});
+				tx.rollback();
 			}
 		} finally {
 			db.close();
@@ -1005,6 +1009,104 @@ public class TestGcmLeaseFenceAndFailover {
 			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.table.walkDatabaseRaw((k, v) -> true));
 		} finally {
 			gcm.stop();
+		}
+	}
+
+	@Test
+	public void testDeposedOldGcmCannotRevokeLiveSessionAndStepsDown() throws Exception {
+		Task.tryInitThreadPool();
+		int baseId = nextId.getAndAdd(2);
+		String dbUrl = "lease_fence_deposed_" + baseId;
+		String depId = "dep-deposed-" + baseId;
+
+		var gcm1 = new GlobalCacheManagerAsyncServer();
+		gcm1.setShardMeta(depId, 0, 1, "127.0.0.1");
+		gcm1.setLeaseTimeouts(30_000, 35_000);
+		gcm1.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		GlobalCacheManagerAsyncServer gcm2 = null;
+		try (var a = new Node(baseId, portOf(gcm1), dbUrl)) {
+			long epochA = a.agent().getPermissionEpoch();
+			a.write(1L, 100);
+			a.app.checkpointRun();
+
+			// 热备 gcm2 接管并推进 gcmTerm = 2
+			gcm2 = new GlobalCacheManagerAsyncServer();
+			gcm2.setShardMeta(depId, 0, 1, "127.0.0.1");
+			gcm2.setLeaseTimeouts(30_000, 35_000);
+			gcm2.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+			var coord1 = Objects.requireNonNull(gcm1.getLeaseCoordinatorOrNull());
+			var coord2 = Objects.requireNonNull(gcm2.getLeaseCoordinatorOrNull());
+			Assertions.assertTrue(coord2.getGcmTerm() > coord1.getGcmTerm());
+
+			// 旧主 gcm1 尝试反向吊销活跃 epochA：必须因 TermPreemptedException 被控制面拒绝并触发退位，绝不写库吊销 epochA！
+			var cp = coord1.getControlPlane();
+			Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+					() -> cp.markLeaseRevokedAndFence(depId, 0, coord1.getGcmTerm(), epochA, 64));
+			Assertions.assertFalse(coord2.isEpochRevoked(epochA),
+					"Deposed old GCM must NOT be able to revoke active lease on new leader");
+
+			// 触发 gcm1 定期任期自检：gcm1 立即感知被抢占并置 deposed=true、isLeaderAuthorityValid=false
+			writeField(coord1, "nextLeaderCheckBootNanos", 0L);
+			coord1.tickReclaimTimeout();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (!coord1.isDeposed() && System.nanoTime() < deadline)
+				Thread.sleep(10);
+			Assertions.assertTrue(coord1.isDeposed(), "Old GCM coordinator must step down once term is preempted");
+			Assertions.assertFalse(coord1.isLeaderAuthorityValid(), "Deposed GCM must refuse KeepAlive/Acquire renewals");
+
+			// 健康 GS A 的数据库栅栏未被旧主破坏，仍可继续刷盘
+			a.write(1L, 200);
+			a.app.checkpointRun();
+			Assertions.assertEquals(200, a.stored(1L));
+		} finally {
+			if (gcm2 != null)
+				gcm2.stop();
+			gcm1.stop();
+		}
+	}
+
+	@Test
+	public void testReclaimedPendingSessionExpiryMustFenceDbAndProcedurePropagatesHalt() throws Exception {
+		Task.tryInitThreadPool();
+		int baseId = nextId.getAndAdd(1);
+		String dbUrl = "lease_fence_reclaim_exp_" + baseId;
+		String depId = "dep-reclaim-exp-" + baseId;
+
+		var gcm1 = new GlobalCacheManagerAsyncServer();
+		gcm1.setShardMeta(depId, 0, 1, "127.0.0.1");
+		gcm1.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		long epochA;
+		try (var a = new Node(baseId, portOf(gcm1), dbUrl)) {
+			epochA = a.agent().getPermissionEpoch();
+			a.write(1L, 100);
+			// 验证 Procedure.call() 不吞掉 LeaseHaltedError
+			Objects.requireNonNull(a.app.getAchillesHeelDaemon()).stopAndJoin();
+			var ga = (GlobalAgent)Objects.requireNonNull(a.app.getGlobalAgent());
+			long expired = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1);
+			writeField(a.agent(), "leaseDeadlineBootNanos", expired);
+			writeField(ga, "minLeaseDeadlineBootNanos", expired);
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.app.newProcedure(() -> {
+				a.table.get(1L);
+				return Procedure.Success;
+			}, "HaltedProc").call());
+		} finally {
+			gcm1.stop();
+		}
+		// 模拟旧会话未 NormalClose（因 halt 跳过 NormalClose），重启新主进入 RECLAIM
+		var gcm2 = new GlobalCacheManagerAsyncServer();
+		gcm2.setShardMeta(depId, 0, 1, "127.0.0.1");
+		gcm2.setLeaseTimeouts(500, 700);
+		gcm2.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try {
+			var coord2 = Objects.requireNonNull(gcm2.getLeaseCoordinatorOrNull());
+			Assertions.assertTrue(coord2.isReclaiming(), "New GCM must enter RECLAIM for halted old epoch");
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (coord2.isReclaiming() && System.nanoTime() < deadline)
+				Thread.sleep(20);
+			Assertions.assertFalse(coord2.isReclaiming(), "RECLAIM must complete after timeout");
+			Assertions.assertTrue(coord2.isEpochRevoked(epochA), "Unreclaimed old epoch must be D-Direct revoked");
+		} finally {
+			gcm2.stop();
 		}
 	}
 }

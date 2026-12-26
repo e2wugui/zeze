@@ -57,6 +57,11 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		return Math.max(0L, System.currentTimeMillis() - activeTime);
 	}
 
+	/** 返回用于外部 Daemon 汇报的活跃时刻（毫秒）：真实范式 D 代理基于 BootClock + 启动锚定基准免疫 NTP 跳变。 */
+	public long getReportedActiveTimeMillis(long bootToWallBaseMs) {
+		return Math.max(1L, System.currentTimeMillis() - getLeaseElapsedMillis());
+	}
+
 	public int getLeaseDaemonTimeoutMs() {
 		return config.serverDaemonTimeout;
 	}

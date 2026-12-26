@@ -219,7 +219,7 @@ public final class GlobalClient extends Service {
 				return 0;
 			}
 			try {
-				agent.renewLeaseOnConfirmedRpc(sendBoot);
+				agent.onReclaimSuccess(sendBoot, gcmTerm);
 				super.OnHandshakeDone(so);
 			} catch (Application.LeaseHaltedError ignored) {
 				so.close(reclaimFailedException);

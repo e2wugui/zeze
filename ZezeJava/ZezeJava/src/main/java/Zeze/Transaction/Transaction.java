@@ -405,6 +405,11 @@ public final class Transaction {
 										if (state == TransactionState.Completed && ex instanceof AssertionError assertion)
 											throw assertion;
 										logger.fatal("finalCommit exception:", ex);
+										if (procedure.getZeze().getConfig().getCheckpointMode() == CheckpointMode.Immediately) {
+											// Immediately 模式下 Checkpoint.runOnce 为空操作；绝不先释放 holdLocks 放行 Reduce 交权未落盘脏记录
+											procedure.getZeze().haltNow(543543, "finalCommit failed in Immediately mode: " + ex);
+											return 0;
+										}
 										// 先释放记录锁，避免最终保存被本事务阻塞。
 										holdLocks.forEach(Lockey::exitLock);
 										holdLocks.clear();

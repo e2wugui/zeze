@@ -157,6 +157,8 @@
 			<enum name="eFenceRejected" value="5"/>
 			<enum name="eFenceActivateIfAbsent" value="1"/>
 			<enum name="eFenceAdvanceActive" value="2"/>
+			<enum name="eFenceCheckFloor" value="3"/>
+			<enum name="eFenceAdvanceFloor" value="4"/>
 
 			<bean name="BBucketMeta">
 				<variable id="1" name="DatabaseName" type="string"/>
@@ -194,6 +196,7 @@
 				<variable id="4" name="QueryPort" type="int"/>
 				<variable id="5" name="Tid" type="long"/>
 				<variable id="6" name="FenceGuards" type="map[binary, int]"/>
+				<variable id="7" name="Fenced" type="bool"/>
 			</bean>
 			<bean name="BPrepareBatch">
 				<variable id="1" name="Master" type="string"/> 用来纠错
@@ -248,11 +251,13 @@
 				<enum name="ePreparing" value="1"/>
 				<enum name="eCommitting" value="2"/>
 				<enum name="eFenceRejected" value="5"/>
+				<enum name="ePreCommitConflict" value="6"/>
 
 				<bean name="BTransactionState">
 					<variable id="1" name="State" type="int"/>
 					<variable id="2" name="Buckets" type="list[string]"/>
 					<!-- <var id="3" name="Timestamp" type="long"/> -->
+					<variable id="4" name="FenceBuckets" type="list[string]"/>
 				</bean>
 
 				<bean name="BPrepareBatches">

@@ -62,6 +62,8 @@ public class Commit extends AbstractCommit {
 			decision = rocks.commitDecide(query.getKey(), query.getValue(), r.Argument);
 		} catch (LeaseFence.FenceRejectedException ex) {
 			return errorCode(eFenceRejected);
+		} catch (CommitRocks.PreCommitConflictException ex) {
+			return errorCode(ePreCommitConflict);
 		}
 		rocks.commitDeliver(decision);
 		r.SendResult();

@@ -25,4 +25,5 @@ public interface BBatchReadOnly {
     int getQueryPort();
     long getTid();
     Zeze.Transaction.Collections.PMap1ReadOnly<Zeze.Net.Binary, Integer> getFenceGuardsReadOnly();
+    boolean isFenced();
 }

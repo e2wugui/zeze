@@ -67,10 +67,27 @@ public class Server extends HandshakeBoth {
 
 		private long appendLogActiveTime = System.currentTimeMillis();
 		private long heartbeatTime = System.currentTimeMillis();
+		// 当前任期最近一次收到该 follower 有效应答时的单调发送时刻（供 Leader 多数派租约判定，免疫 NTP）
+		private volatile long quorumAckTerm;
+		private volatile long quorumAckBootNanos;
 
 		public ConnectorEx(String host, int port) {
 			super(host, port);
 			setMaxReconnectDelay(1000);
+		}
+
+		void recordQuorumAck(long term, long sendBootNanos) {
+			long prevTerm = quorumAckTerm;
+			if (term > prevTerm) {
+				quorumAckBootNanos = sendBootNanos;
+				quorumAckTerm = term;
+			} else if (term == prevTerm && sendBootNanos > quorumAckBootNanos) {
+				quorumAckBootNanos = sendBootNanos;
+			}
+		}
+
+		boolean isQuorumAckFresh(long term, long nowBootNanos, long maxAgeNanos) {
+			return quorumAckTerm == term && (nowBootNanos - quorumAckBootNanos) <= maxAgeNanos;
 		}
 
 		long getNextIndex() {

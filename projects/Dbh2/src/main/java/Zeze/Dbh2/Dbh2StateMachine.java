@@ -587,7 +587,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	private boolean isFenceTransaction(BBatch.Data batch) {
-		return !batch.getFenceGuards().isEmpty() || isFenceBucket();
+		return batch.isFenced() || !batch.getFenceGuards().isEmpty() || isFenceBucket();
 	}
 
 	private Dbh2Transaction getOrAddTransaction(BBatch.Data batch) {

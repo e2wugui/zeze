@@ -66,6 +66,8 @@ public final class Raft {
 	// Leader
 	private long leaderWaitReadyTerm;
 	private long leaderWaitReadyIndex;
+	private volatile long leaderReadyTerm;
+	private volatile long leaderReadyBootNanos;
 	private volatile TaskCompletionSource<Boolean> leaderReadyFuture = new TaskCompletionSource<>();
 
 	private final Lock mutex = new ReentrantLock();
@@ -151,6 +153,27 @@ public final class Raft {
 	// 不能加锁
 	public boolean isWorkingLeader() {
 		return isLeader() && !isShutdown;
+	}
+
+	/**
+	 * 无锁判定当前 Leader 在最近 {@code maxAgeNanos} 内是否仍有多数派心跳/复制确认（范式 D 防分区孤主无限续租）。
+	 */
+	public boolean isLeaderQuorumFresh(long maxAgeNanos) {
+		if (!isWorkingLeader())
+			return false;
+		int halfCount = raftConfig.getHalfCount();
+		if (halfCount <= 1)
+			return true;
+		long curTerm = logSequence.getTerm();
+		long nowBoot = Zeze.Util.BootClock.bootTimeNanos();
+		if (leaderReadyTerm == curTerm && (nowBoot - leaderReadyBootNanos) <= maxAgeNanos)
+			return true;
+		var alive = new int[]{1}; // 本节点自身计 1 票
+		server.getConfig().forEachConnector(c -> {
+			if (((Server.ConnectorEx)c).isQuorumAckFresh(curTerm, nowBoot, maxAgeNanos))
+				alive[0]++;
+		});
+		return alive[0] >= halfCount;
 	}
 
 	public static void executeImportantTask(Runnable task) {
@@ -595,6 +618,8 @@ public final class Raft {
 
 			leaderWaitReadyIndex = 0;
 			leaderWaitReadyTerm = 0;
+			leaderReadyBootNanos = Zeze.Util.BootClock.bootTimeNanos();
+			leaderReadyTerm = logSequence.getTerm();
 
 			logger.info("{} {} LastIndex={} Count={}", getName(), raftConfig.getDbHome(),
 					logSequence.getLastIndex(), logSequence.getTestStateMachineCount());

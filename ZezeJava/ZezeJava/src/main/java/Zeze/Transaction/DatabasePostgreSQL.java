@@ -1248,18 +1248,16 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 	}
 
 	@Override
-	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
-		ensureLeaseFenceTable();
+	protected void ensureFloorSentinelRowImpl(String deploymentId) {
 		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
-				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
-				+ LeaseFence.STATE_ACTIVE + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) DO NOTHING";
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, "
+				+ LeaseFence.FLOOR_SENTINEL_EPOCH + ", " + LeaseFence.FLOOR_SENTINEL_SLOT_ID + ", "
+				+ LeaseFence.STATE_FLOOR + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) DO NOTHING";
 		for (int attempt = 1; attempt <= 16; attempt++) {
 			try (var conn = dataSource.getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					ps.setString(1, deploymentId);
-					ps.setLong(2, permissionEpoch);
-					ps.setInt(3, slotId);
 					ps.executeUpdate();
 					return;
 				}
@@ -1271,6 +1269,28 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				throw Task.forceThrow(e);
 			}
 		}
+	}
+
+	@Override
+	protected void advanceFloorSentinel(Connection conn, String deploymentId, long minActiveEpoch) throws SQLException {
+		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, "
+				+ LeaseFence.FLOOR_SENTINEL_EPOCH + ", " + LeaseFence.FLOOR_SENTINEL_SLOT_ID + ", "
+				+ LeaseFence.STATE_FLOOR + ", ?) ON CONFLICT (deployment_id, permission_epoch, slot_id) "
+				+ "DO UPDATE SET seq = GREATEST(" + LeaseFence.TABLE_NAME + ".seq, EXCLUDED.seq)";
+		try (var ps = conn.prepareStatement(sql)) {
+			ps.setString(1, deploymentId);
+			ps.setLong(2, minActiveEpoch);
+			ps.executeUpdate();
+		}
+	}
+
+	@Override
+	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
+		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
+				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
+				+ LeaseFence.STATE_ACTIVE + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) DO NOTHING";
+		activateFenceSlotWithFloorGuard(deploymentId, permissionEpoch, slotId, sql);
 	}
 
 	@Override

@@ -61,6 +61,8 @@ public sealed interface TaskBody<R extends @Nullable Object> {
 		public Long call(@Nullable String name) {
 			try {
 				action.run();
+			} catch (Zeze.Application.LeaseHaltedError halted) {
+				throw halted;
 			} catch (Throwable e) {
 				Task.logger.error("{} exception:", logName(name), e);
 			}
@@ -92,6 +94,8 @@ public sealed interface TaskBody<R extends @Nullable Object> {
 		public Long call(@Nullable String name) {
 			try {
 				return Task.callFuncCore(func, null, null, name);
+			} catch (Zeze.Application.LeaseHaltedError halted) {
+				throw halted;
 			} catch (Throwable e) {
 				Task.logger.error("{} exception:", logName(name), e);
 				return Procedure.Exception;
@@ -160,6 +164,8 @@ public sealed interface TaskBody<R extends @Nullable Object> {
 		public Long call(@Nullable String name) {
 			try {
 				return Task.callProcCore(procedure, null, null);
+			} catch (Zeze.Application.LeaseHaltedError halted) {
+				throw halted;
 			} catch (Throwable e) {
 				Task.logger.error("{} exception:", procedure, e);
 				return Procedure.Exception;

@@ -64,6 +64,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		// 范式 D 租约与栅栏状态
 		private volatile LeaseState leaseState = LeaseState.UNBOUND;
 		private volatile boolean leaseEnabled;
+		private volatile boolean reclaimPending;
 		private volatile long permissionEpoch;
 		private volatile long gcmTerm;
 		private volatile String deploymentId = "default";
@@ -146,6 +147,13 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			if (!leaseEnabled || lastConfirmedSendBootNanos == 0L)
 				return super.getLeaseElapsedMillis();
 			return Math.max(0L, TimeUnit.NANOSECONDS.toMillis(BootClock.bootTimeNanos() - lastConfirmedSendBootNanos));
+		}
+
+		@Override
+		public long getReportedActiveTimeMillis(long bootToWallBaseMs) {
+			if (leaseEnabled && lastConfirmedSendBootNanos > 0L)
+				return Math.max(1L, bootToWallBaseMs + TimeUnit.NANOSECONDS.toMillis(lastConfirmedSendBootNanos));
+			return super.getReportedActiveTimeMillis(bootToWallBaseMs);
 		}
 
 		@Override
@@ -263,6 +271,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				} else {
 					if (newGcmTerm > gcmTerm)
 						gcmTerm = newGcmTerm;
+					reclaimPending = !renewLease;
 					if (renewLease)
 						renewLeaseLocked(sendBootNanos);
 					loginTimes.incrementAndGet();
@@ -279,11 +288,47 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			return true;
 		}
 
-		void renewLeaseOnConfirmedRpc(long sendBootNanos) {
+		/** Modify-Only RECLAIM 成功后清除 pending 标记并续期读租约。 */
+		void onReclaimSuccess(long sendBootNanos, long expectedGcmTerm) {
 			if (!leaseEnabled) {
 				setActiveTime(System.currentTimeMillis());
 				return;
 			}
+			boolean expiredHalt = false;
+			lock();
+			try {
+				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
+					return;
+				if (gcmTerm != expectedGcmTerm)
+					return;
+				if (isExpiredLocked(BootClock.bootTimeNanos())) {
+					markTaintedStateLocked();
+					expiredHalt = true;
+				} else {
+					reclaimPending = false;
+					renewLeaseLocked(sendBootNanos);
+				}
+			} finally {
+				unlock();
+			}
+			if (expiredHalt) {
+				zeze.haltNow(44002, "Reclaim reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
+				return;
+			}
+			owner.recomputeMinLeaseDeadline();
+		}
+
+		void renewLeaseOnConfirmedRpc(long sendBootNanos) {
+			renewLeaseOnConfirmedRpc(sendBootNanos, gcmTerm);
+		}
+
+		void renewLeaseOnConfirmedRpc(long sendBootNanos, long expectedGcmTerm) {
+			if (!leaseEnabled) {
+				setActiveTime(System.currentTimeMillis());
+				return;
+			}
+			if (reclaimPending || gcmTerm != expectedGcmTerm)
+				return;
 			// 热路径合并：距上次续期不足 250ms 且距到期尚远时跳过锁与全分片汇总
 			long nowBoot = BootClock.bootTimeNanos();
 			long curDeadline = leaseDeadlineBootNanos;
@@ -296,6 +341,9 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			lock();
 			try {
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
+					return;
+				// 严防跨越切主的旧任期迟到回包在未完成 RECLAIM 时提前续租
+				if (reclaimPending || gcmTerm != expectedGcmTerm)
 					return;
 				if (isExpiredLocked(BootClock.bootTimeNanos())) {
 					markTaintedStateLocked();
@@ -389,6 +437,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			var so = connector.TryGetReadySocket();
 			if (so == null)
 				return;
+			long capturedTerm = gcmTerm;
 			long sendBoot = BootClock.bootTimeNanos();
 			var rpc = new KeepAlive();
 			rpc.setIgnoreDebugTimeout(true);
@@ -413,9 +462,13 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					}
 					return 0;
 				}
-				if (rc == 0) {
+				if (rc == GlobalCacheManagerConst.GcmNotLeader) {
+					so.close(transientGcmErrorException);
+					return 0;
+				}
+				if (rc == 0 && connector.getSocket() == so) {
 					try {
-						renewLeaseOnConfirmedRpc(sendBoot);
+						renewLeaseOnConfirmedRpc(sendBoot, capturedTerm);
 					} catch (Application.LeaseHaltedError ignored) {
 					}
 				}
@@ -487,8 +540,9 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					if (ready != null) {
 						var nc = new NormalClose();
 						nc.setIgnoreDebugTimeout(true);
-						nc.SendForWait(ready).await();
-						if (nc.getResultCode() == 0)
+						var future = nc.SendForWait(ready);
+						future.await();
+						if (!future.isCompletedExceptionally() && !nc.isTimeout() && nc.getResultCode() == 0)
 							closedCleanly = true;
 					}
 				}
@@ -716,12 +770,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			trans.throwAbort(msg, null);
 		}
 
-		// 仅授权类成功应答（Share/Modify 且非超时、非 StateInvalid 释放）才续期读租约。
+		// 仅授权类成功应答（Share/Modify 且非超时、非 StateInvalid 释放、且未跨切主）才续期读租约。
 		if (!rpc.isTimeout() && state != GlobalCacheManagerConst.StateInvalid
 				&& (rc == 0
 				|| rc == GlobalCacheManagerConst.AcquireShareAlreadyIsModify
 				|| rc == GlobalCacheManagerConst.AcquireModifyAlreadyIsModify)) {
-			agent.renewLeaseOnConfirmedRpc(sendBoot);
+			agent.renewLeaseOnConfirmedRpc(sendBoot, capturedGcmTerm);
 		}
 
 		if (rc == GlobalCacheManagerConst.AcquireModifyFailed

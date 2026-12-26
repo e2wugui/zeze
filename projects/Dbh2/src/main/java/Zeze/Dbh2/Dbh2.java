@@ -343,6 +343,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					return errorCode(eBucketNotFound); // 找不到或者又找到了自己。
 
 				var batches = refused.getRefused().computeIfAbsent(locate.getRaftConfig(), (__) -> new BBatch.Data());
+				batches.setFenced(r.Argument.getBatch().isFenced());
 				batches.getPuts().put(key, value);
 				var guardMode = fenceGuards.get(key);
 				if (guardMode != null)
@@ -357,6 +358,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					return errorCode(eBucketNotFound); // 找不到或者又找到了自己。
 
 				var batches = refused.getRefused().computeIfAbsent(locate.getRaftConfig(), (__) -> new BBatch.Data());
+				batches.setFenced(r.Argument.getBatch().isFenced());
 				batches.getDeletes().add(del);
 			}
 		}
@@ -371,10 +373,12 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				r.Argument.getBatch().getDeletes().remove(d);
 		}
 
-		boolean forceSerialize = LeaseFence.TABLE_NAME.equals(r.Argument.getTable()) || !fenceGuards.isEmpty();
+		boolean forceSerialize = r.Argument.getBatch().isFenced()
+				|| LeaseFence.TABLE_NAME.equals(r.Argument.getTable())
+				|| !fenceGuards.isEmpty();
 		var txn = new Dbh2Transaction(this, r.Argument.getBatch(), forceSerialize);
 		try {
-			// 持 Lockey 原子校验范式 D 租约栅栏前提（激活仅在缺失时写入；推进要求 ACTIVE 且 curSeq < nextSeq）
+			// 持 Lockey 原子校验范式 D 租约栅栏前提（含底线哨兵校验/推进、懒激活与严格单调 seq 推进）
 			if (!fenceGuards.isEmpty()) {
 				var puts = r.Argument.getBatch().getPuts();
 				for (var ge : fenceGuards.entrySet()) {
@@ -395,6 +399,28 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 						long nextSeq = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
 						if (curState != LeaseFence.STATE_ACTIVE || curSeq >= nextSeq)
 							return errorCode(eFenceRejected);
+					} else if (mode == eFenceCheckFloor) {
+						var putVal = puts.get(key);
+						if (putVal == null || putVal.size() < 9)
+							return errorCode(eFenceRejected);
+						long requestedEpoch = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
+						if (exists && cur.size() >= 9) {
+							long floorEpoch = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(cur));
+							if (requestedEpoch < floorEpoch)
+								return errorCode(eFenceRejected);
+						}
+						// 仅借 Lockey(sentinelKey) 与 eFenceAdvanceFloor 串行并校验底线，不修改哨兵值
+						puts.remove(key);
+					} else if (mode == eFenceAdvanceFloor) {
+						var putVal = puts.get(key);
+						if (putVal == null || putVal.size() < 9)
+							return errorCode(eFenceRejected);
+						long targetFloor = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
+						if (exists && cur.size() >= 9) {
+							long curFloor = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(cur));
+							if (curFloor >= targetFloor)
+								puts.remove(key); // 严格单调前进，已有更高底线则不倒退
+						}
 					} else {
 						return errorCode(eFenceRejected);
 					}

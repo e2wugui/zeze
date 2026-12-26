@@ -372,25 +372,32 @@ public final class Application extends ReentrantLock {
 		fatalStopping = true;
 		if (halted.compareAndSet(false, true)) {
 			if (!customHaltHandler) {
-				// 兜底硬杀看门狗：防止日志刷盘阻塞磁盘/锁导致 Runtime.halt 被无限推迟。
-				var watchdog = Thread.ofPlatform().daemon(true).name("HaltNowWatchdog").unstarted(() -> {
+				try {
+					// 兜底硬杀看门狗：防止日志刷盘阻塞磁盘/锁导致 Runtime.halt 被无限推迟。
+					// 线程资源耗尽时 watchdog.start() 可能抛 OOM，必须保护在 try 内并由 finally 保证必然 halt。
 					try {
-						Thread.sleep(200);
-					} catch (InterruptedException ignored) {
+						var watchdog = Thread.ofPlatform().daemon(true).name("HaltNowWatchdog").unstarted(() -> {
+							try {
+								Thread.sleep(200);
+							} catch (InterruptedException ignored) {
+							}
+							Runtime.getRuntime().halt(exitCode);
+						});
+						watchdog.start();
+					} catch (Throwable ignored) {
 					}
+					try {
+						logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
+								conf.getServerId(), instanceId, exitCode, reason);
+					} catch (Throwable ignored) {
+					}
+					try {
+						LogManager.shutdown();
+					} catch (Throwable ignored) {
+					}
+				} finally {
 					Runtime.getRuntime().halt(exitCode);
-				});
-				watchdog.start();
-				try {
-					logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
-							conf.getServerId(), instanceId, exitCode, reason);
-				} catch (Throwable ignored) {
 				}
-				try {
-					LogManager.shutdown();
-				} catch (Throwable ignored) {
-				}
-				Runtime.getRuntime().halt(exitCode);
 			} else {
 				try {
 					logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
@@ -843,36 +850,35 @@ public final class Application extends ReentrantLock {
 			checkpoint = cp;
 			cp.start(conf.getCheckpointPeriod());
 
-			if (hosts.length > 0) {
-				var isRaft = hosts[0].endsWith(".xml");
-				if (!isRaft) {
-					var impl = new GlobalAgent(this, hosts, conf.getGlobalCacheManagerPort());
-					globalAgent = impl;
-					achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
-					achillesHeelDaemon.startThreadDaemonEarly();
-					impl.start();
-				} else {
-					var impl = new GlobalCacheManagerWithRaftAgent(this, hosts);
-					globalAgent = impl;
-					achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
-					achillesHeelDaemon.startThreadDaemonEarly();
-					impl.start();
-				}
-			}
-
-			// 外部监管确认（ProcessDaemon）及兜底启动。
-			if (achillesHeelDaemon != null) {
-				try {
-					achillesHeelDaemon.start();
-				} catch (Exception e) {
-					// 外部监管确认失败时撤回部分启动，包括已打开的 GCM 会话和数据库。
-					try {
-						stop();
-					} catch (Exception stopError) {
-						e.addSuppressed(stopError);
+			try {
+				if (hosts.length > 0) {
+					var isRaft = hosts[0].endsWith(".xml");
+					if (!isRaft) {
+						var impl = new GlobalAgent(this, hosts, conf.getGlobalCacheManagerPort());
+						globalAgent = impl;
+						achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
+						achillesHeelDaemon.startThreadDaemonEarly();
+						impl.start();
+					} else {
+						var impl = new GlobalCacheManagerWithRaftAgent(this, hosts);
+						globalAgent = impl;
+						achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
+						achillesHeelDaemon.startThreadDaemonEarly();
+						impl.start();
 					}
-					throw e;
 				}
+
+				// 外部监管确认（ProcessDaemon）及兜底启动。
+				if (achillesHeelDaemon != null)
+					achillesHeelDaemon.start();
+			} catch (Throwable e) {
+				// GCM 建连或外部监管确认失败时统一撤回部分启动，避免残留守护线程、setInUse 与 FileMutex。
+				try {
+					stop();
+				} catch (Throwable stopError) {
+					e.addSuppressed(stopError);
+				}
+				throw e;
 			}
 
 			// 启动返回前完成租约 claim，依赖已建立的 Checkpoint；后续组件通过 addScope 注册。
@@ -1136,7 +1142,12 @@ public final class Application extends ReentrantLock {
 			}
 			haltOnce.run();
 		});
-		watchdog.start();
+		try {
+			watchdog.start();
+		} catch (Throwable startError) {
+			haltOnce.run();
+			return;
+		}
 		try {
 			bestEffort.run();
 		} catch (Throwable ex) {

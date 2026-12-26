@@ -595,8 +595,17 @@ public final class Checkpoint {
 					for (int i = 0; i < borrowedCount; i++) {
 						var token = borrowedTokens[i];
 						if (!token.isActivated(db)) {
-							db.activateFenceSlot(fencedAgents[i].getDeploymentId(),
-									fencedAgents[i].getPermissionEpoch(), token.slotId);
+							try {
+								db.activateFenceSlot(fencedAgents[i].getDeploymentId(),
+										fencedAgents[i].getPermissionEpoch(), token.slotId);
+							} catch (Throwable activateEx) {
+								if (activateEx instanceof LeaseFence.FenceRejectedException
+										|| Task.getRootCause(activateEx) instanceof LeaseFence.FenceRejectedException) {
+									ga.markAllTaintedAndHalt("Database lease fence rejected slot activation: "
+											+ activateEx.getMessage());
+								}
+								throw activateEx;
+							}
 							token.markActivated(db);
 						}
 					}
@@ -730,12 +739,16 @@ public final class Checkpoint {
 					throw e;
 				}
 				boolean definiteTransientConflict = isTransientWriteConflict(databases, e);
-				// 多库进入提交阶段一律视为部分提交风险，直接熔断；单库仅在非明确写冲突时进入不确定提交态
+				// 多库进入提交阶段一律视为部分提交风险，直接熔断；单库仅在明确回滚冲突且回滚成功时留在 pre-commit 态
 				if (commitEntered && (!singleFencedDb || !definiteTransientConflict))
 					uncertainCommitOutstanding = true;
 
+				boolean rollbackClean = rollbackAllQuietly(dts);
+				if (commitEntered && !rollbackClean)
+					uncertainCommitOutstanding = true;
+
 				if (!uncertainCommitOutstanding) {
-					if (rollbackAllQuietly(dts)
+					if (rollbackClean
 							&& preCommitRetries < MAX_TRANSIENT_FLUSH_ATTEMPTS - 1
 							&& definiteTransientConflict) {
 						preCommitRetries++;
@@ -749,7 +762,6 @@ public final class Checkpoint {
 					throw e;
 				}
 				// uncertainCommitOutstanding == true：存在在途不确定提交，必须原位推进 seq+1 重试或 TAINTED_HALT
-				rollbackAllQuietly(dts);
 				if (singleFencedDb) {
 					if (uncertainCommitRetries < MAX_FENCE_COMMIT_RETRIES) {
 						uncertainCommitRetries++;

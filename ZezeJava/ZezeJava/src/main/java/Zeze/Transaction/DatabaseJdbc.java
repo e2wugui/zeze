@@ -229,11 +229,95 @@ public abstract class DatabaseJdbc extends Database {
 					+ LeaseFence.STATE_ACTIVE + " AND seq<?";
 	private static final String SQL_GC_REVOKED_FENCES =
 			"DELETE FROM " + LeaseFence.TABLE_NAME
-					+ " WHERE deployment_id=? AND permission_epoch<? AND state=" + LeaseFence.STATE_REVOKED;
+					+ " WHERE deployment_id=? AND permission_epoch>? AND permission_epoch<? AND state="
+					+ LeaseFence.STATE_REVOKED;
+	protected static final String SQL_SELECT_FLOOR_FOR_SHARE_STANDARD =
+			"SELECT seq FROM " + LeaseFence.TABLE_NAME
+					+ " WHERE deployment_id=? AND permission_epoch=" + LeaseFence.FLOOR_SENTINEL_EPOCH
+					+ " AND slot_id=" + LeaseFence.FLOOR_SENTINEL_SLOT_ID + " FOR SHARE";
+
+	private final java.util.Set<String> initializedFloorDeployments =
+			java.util.concurrent.ConcurrentHashMap.newKeySet();
 
 	@Override
 	public boolean supportsLeaseFence() {
 		return true;
+	}
+
+	/** 幂等预置每部署的 GC 水位哨兵行 (epoch=0, slot=-1, state=0, seq=0)，确保后续 FOR SHARE 命中行锁零间隙锁。 */
+	protected void ensureFloorSentinelRow(String deploymentId) {
+		if (initializedFloorDeployments.contains(deploymentId))
+			return;
+		ensureLeaseFenceTable();
+		ensureFloorSentinelRowImpl(deploymentId);
+		initializedFloorDeployments.add(deploymentId);
+	}
+
+	protected void ensureFloorSentinelRowImpl(String deploymentId) {
+		// 子类按各自 SQL 方言覆盖
+	}
+
+	protected void advanceFloorSentinel(Connection conn, String deploymentId, long minActiveEpoch) throws SQLException {
+		// 子类按各自 SQL 方言覆盖
+	}
+
+	protected String sqlSelectFloorForShare() {
+		return SQL_SELECT_FLOOR_FOR_SHARE_STANDARD;
+	}
+
+	protected final void activateFenceSlotWithFloorGuard(String deploymentId, long permissionEpoch, int slotId,
+														 String insertSql) {
+		ensureFloorSentinelRow(deploymentId);
+		for (int attempt = 1; attempt <= 16; attempt++) {
+			try (var conn = dataSource.getConnection()) {
+				conn.setAutoCommit(false);
+				try {
+					try (var qps = conn.prepareStatement(sqlSelectFloorForShare())) {
+						qps.setString(1, deploymentId);
+						try (var rs = qps.executeQuery()) {
+							if (rs.next()) {
+								long floor = rs.getLong(1);
+								if (permissionEpoch < floor) {
+									conn.rollback();
+									throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, 0L,
+											"jdbc lease fence activate rejected below GC floor: deployment="
+													+ deploymentId + ", epoch=" + permissionEpoch + ", floor=" + floor);
+								}
+							}
+						}
+					}
+					try (var ips = conn.prepareStatement(insertSql)) {
+						ips.setString(1, deploymentId);
+						ips.setLong(2, permissionEpoch);
+						ips.setInt(3, slotId);
+						ips.executeUpdate();
+					}
+					conn.commit();
+					return;
+				} catch (LeaseFence.FenceRejectedException fre) {
+					throw fre;
+				} catch (Throwable ex) {
+					try {
+						conn.rollback();
+					} catch (SQLException re) {
+						ex.addSuppressed(re);
+					}
+					if (attempt < 16 && isTransientWriteConflict(ex)) {
+						sleepBeforeDeadlockRetry(attempt, ex);
+						continue;
+					}
+					throw ex;
+				}
+			} catch (LeaseFence.FenceRejectedException fre) {
+				throw fre;
+			} catch (SQLException e) {
+				if (attempt < 16 && isTransientWriteConflict(e)) {
+					sleepBeforeDeadlockRetry(attempt, e);
+					continue;
+				}
+				throw Task.forceThrow(e);
+			}
+		}
 	}
 
 	@Override
@@ -264,15 +348,41 @@ public abstract class DatabaseJdbc extends Database {
 			logger.warn("gcRevokedFences ensureLeaseFenceTable failed: deployment={}", deploymentId, e);
 			return;
 		}
-		try (var conn = dataSource.getConnection()) {
-			conn.setAutoCommit(true);
-			try (var ps = conn.prepareStatement(SQL_GC_REVOKED_FENCES)) {
-				ps.setString(1, deploymentId);
-				ps.setLong(2, minActiveEpoch);
-				ps.executeUpdate();
+		for (int attempt = 1; attempt <= 16; attempt++) {
+			try (var conn = dataSource.getConnection()) {
+				conn.setAutoCommit(false);
+				try {
+					// 先原子推进单调底线哨兵（获取排他锁并与并发 activateFenceSlot 严格串行），再物理删除旧墓碑
+					advanceFloorSentinel(conn, deploymentId, minActiveEpoch);
+					try (var ps = conn.prepareStatement(SQL_GC_REVOKED_FENCES)) {
+						ps.setString(1, deploymentId);
+						ps.setLong(2, LeaseFence.FLOOR_SENTINEL_EPOCH);
+						ps.setLong(3, minActiveEpoch);
+						ps.executeUpdate();
+					}
+					conn.commit();
+					initializedFloorDeployments.add(deploymentId);
+					return;
+				} catch (Throwable ex) {
+					try {
+						conn.rollback();
+					} catch (SQLException re) {
+						ex.addSuppressed(re);
+					}
+					if (attempt < 16 && isTransientWriteConflict(ex)) {
+						sleepBeforeDeadlockRetry(attempt, ex);
+						continue;
+					}
+					throw ex;
+				}
+			} catch (Throwable e) {
+				if (attempt < 16 && isTransientWriteConflict(e)) {
+					sleepBeforeDeadlockRetry(attempt, e);
+					continue;
+				}
+				logger.warn("gcRevokedFences failed: deployment={}, minActiveEpoch={}", deploymentId, minActiveEpoch, e);
+				return;
 			}
-		} catch (SQLException e) {
-			logger.warn("gcRevokedFences failed: deployment={}, minActiveEpoch={}", deploymentId, minActiveEpoch, e);
 		}
 	}
 

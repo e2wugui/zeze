@@ -85,7 +85,7 @@ public class Daemon {
 				pb.inheritIO();
 
 				subprocess = pb.start();
-				var startTime = System.currentTimeMillis();
+				var startBootMs = BootClock.bootTimeMillis();
 				var exitCode = mainRun();
 				// Monitor 是非 daemon 线程，正常退出也须停止。
 				joinMonitors();
@@ -94,7 +94,7 @@ public class Daemon {
 				if (exitCode == 0)
 					break;
 				logger.warn("Subprocess Restart! ExitCode={}", exitCode);
-				if (System.currentTimeMillis() - startTime < minAliveTime) {
+				if (BootClock.bootTimeMillis() - startBootMs < minAliveTime) {
 					logger.fatal("subprocess alive too short: {}", minAliveTime);
 					break;
 				}
@@ -439,6 +439,8 @@ public class Daemon {
 		private final DatagramSocket socket;
 		private final long instanceId;
 		private final AtomicReferenceArray<@Nullable Slot> slots;
+		// 锚定一次墙钟与 BootClock 差值，避免运行期 NTP 前后跳变污染 estimateBootMs 计算
+		private final long bootToWallBaseMs = System.currentTimeMillis() - BootClock.bootTimeMillis();
 		private volatile boolean unregistered;
 		// 停机只唤醒巡检间隔，不中断正在执行的检查或清理。
 		private final CountDownLatch stopped = new CountDownLatch(1);
@@ -455,9 +457,10 @@ public class Daemon {
 			return index >= 0 && index < slots.length();
 		}
 
-		private static long estimateBootMs(long reportedWallMs) {
+		private long estimateBootMs(long reportedWallMs) {
 			long nowBootMs = BootClock.bootTimeMillis();
-			long elapsedMs = Math.max(0L, System.currentTimeMillis() - reportedWallMs);
+			long syntheticNowWallMs = bootToWallBaseMs + nowBootMs;
+			long elapsedMs = Math.max(0L, syntheticNowWallMs - reportedWallMs);
 			return nowBootMs - elapsedMs;
 		}
 

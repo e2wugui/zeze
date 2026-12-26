@@ -431,6 +431,13 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 
 		@Override
+		public long getReportedActiveTimeMillis(long bootToWallBaseMs) {
+			if (leaseEnabled && lastConfirmedSendBootNanos > 0L)
+				return Math.max(1L, bootToWallBaseMs + TimeUnit.NANOSECONDS.toMillis(lastConfirmedSendBootNanos));
+			return super.getReportedActiveTimeMillis(bootToWallBaseMs);
+		}
+
+		@Override
 		public int getLeaseDaemonTimeoutMs() {
 			return leaseEnabled ? Math.min(AchillesHeelConfig.DEFAULT_SOFT_PROTECT_IDLE_MS, leaseDurationMs / 2)
 					: super.getLeaseDaemonTimeoutMs();
@@ -905,6 +912,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					if (rc == GlobalCacheManagerConst.SessionRevoked
 							|| rc == GlobalCacheManagerConst.EpochMismatch
 							|| (leaseEnabled && rc == GlobalCacheManagerConst.ReLoginBindSocketFail)) {
+						future.setException(new IllegalStateException("Raft ReLogin permanently rejected: code=" + rc));
 						try {
 							markTaintedAndHalt("Raft ReLogin permanently rejected: code=" + rc);
 						} catch (Application.LeaseHaltedError ignored) {

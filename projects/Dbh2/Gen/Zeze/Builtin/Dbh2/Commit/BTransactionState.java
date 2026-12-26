@@ -14,6 +14,10 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
     private static final Zeze.Transaction.Collections.List1Meta<String> meta1_Buckets
             = Zeze.Transaction.Collections.List1Meta.get(String.class);
 
+    private final Zeze.Transaction.Collections.PList1<String> _FenceBuckets;
+    private static final Zeze.Transaction.Collections.List1Meta<String> meta1_FenceBuckets
+            = Zeze.Transaction.Collections.List1Meta.get(String.class);
+
     private static final java.lang.invoke.VarHandle vh_State;
 
     static {
@@ -54,10 +58,21 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         return new Zeze.Transaction.Collections.PList1ReadOnly<>(_Buckets);
     }
 
+    public Zeze.Transaction.Collections.PList1<String> getFenceBuckets() {
+        return _FenceBuckets;
+    }
+
+    @Override
+    public Zeze.Transaction.Collections.PList1ReadOnly<String> getFenceBucketsReadOnly() {
+        return new Zeze.Transaction.Collections.PList1ReadOnly<>(_FenceBuckets);
+    }
+
     @SuppressWarnings("deprecation")
     public BTransactionState() {
         _Buckets = new Zeze.Transaction.Collections.PList1<>(meta1_Buckets);
         _Buckets.variableId(2);
+        _FenceBuckets = new Zeze.Transaction.Collections.PList1<>(meta1_FenceBuckets);
+        _FenceBuckets.variableId(4);
     }
 
     @SuppressWarnings("deprecation")
@@ -65,12 +80,15 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         _State = _State_;
         _Buckets = new Zeze.Transaction.Collections.PList1<>(meta1_Buckets);
         _Buckets.variableId(2);
+        _FenceBuckets = new Zeze.Transaction.Collections.PList1<>(meta1_FenceBuckets);
+        _FenceBuckets.variableId(4);
     }
 
     @Override
     public void reset() {
         setState(0);
         _Buckets.clear();
+        _FenceBuckets.clear();
         _unknown_ = null;
     }
 
@@ -89,6 +107,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
     public void assign(BTransactionState.Data _o_) {
         setState(_o_._State);
         _Buckets.assignData(_o_._Buckets);
+        _FenceBuckets.assignData(_o_._FenceBuckets);
         _unknown_ = null;
     }
 
@@ -97,6 +116,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
             return;
         setState(_o_.getState());
         _Buckets.assign(_o_._Buckets);
+        _FenceBuckets.assign(_o_._FenceBuckets);
         _unknown_ = _o_._unknown_;
     }
 
@@ -142,6 +162,20 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
             for (var _v_ : _Buckets) {
                 if (++_n_ > 1000) {
                     _s_.append(_i2_).append("...[").append(_Buckets.size()).append("]\n");
+                    break;
+                }
+                _s_.append(_i2_).append("Item=").append(_v_).append(",\n");
+            }
+            _s_.append(_i1_);
+        }
+        _s_.append("],\n");
+        _s_.append(_i1_).append("FenceBuckets=[");
+        if (!_FenceBuckets.isEmpty()) {
+            _s_.append('\n');
+            int _n_ = 0;
+            for (var _v_ : _FenceBuckets) {
+                if (++_n_ > 1000) {
+                    _s_.append(_i2_).append("...[").append(_FenceBuckets.size()).append("]\n");
                     break;
                 }
                 _s_.append(_i2_).append("Item=").append(_v_).append(",\n");
@@ -196,6 +230,19 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
                 Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteString);
             }
         }
+        while (_ui_ < 4) {
+            _i_ = _o_.writeUnknownField(_i_, _ui_, _u_);
+            _ui_ = _u_.readUnknownIndex();
+        }
+        {
+            var _x_ = _FenceBuckets.getList();
+            int _n_ = _x_.size();
+            if (_n_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.LIST);
+                _o_.WriteListType(_n_, ByteBuffer.BYTES);
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteString);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -221,6 +268,21 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Buckets.clear();
+        while ((_t_ & 0xff) > 1 && _i_ < 4) {
+            _u_ = _o_.readUnknownField(_i_, _t_, _u_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        }
+        if (_i_ == 4) {
+            var _x_ = _FenceBuckets;
+            _x_.clear();
+            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
+                for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--)
+                    _x_.add(_o_.ReadString(_t_));
+            } else
+                _o_.SkipUnknownFieldOrThrow(_t_, "Collection");
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _FenceBuckets.clear();
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -237,17 +299,21 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
             return false;
         if (!_Buckets.equals(_b_._Buckets))
             return false;
+        if (!_FenceBuckets.equals(_b_._FenceBuckets))
+            return false;
         return true;
     }
 
     @Override
     protected void initChildrenRootInfo(Zeze.Transaction.Record.RootInfo _r_) {
         _Buckets.initRootInfo(_r_, this);
+        _FenceBuckets.initRootInfo(_r_, this);
     }
 
     @Override
     protected void initChildrenRootInfoWithRedo(Zeze.Transaction.Record.RootInfo _r_) {
         _Buckets.initRootInfoWithRedo(_r_, this);
+        _FenceBuckets.initRootInfoWithRedo(_r_, this);
     }
 
     @Override
@@ -262,6 +328,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         switch (_i_) {
         case 1: _State = _o_.ReadInt(_t_); return true;
         case 2: _Buckets.applyDelta(_t_, _o_); return true;
+        case 4: _FenceBuckets.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -271,6 +338,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         setState(_r_.getInt(_pn_ + "State"));
         Zeze.Serialize.Helper.decodeJsonList(_Buckets, String.class, _r_.getString(_pn_ + "Buckets"));
+        Zeze.Serialize.Helper.decodeJsonList(_FenceBuckets, String.class, _r_.getString(_pn_ + "FenceBuckets"));
     }
 
     @Override
@@ -278,6 +346,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendInt(_pn_ + "State", getState());
         _s_.appendString(_pn_ + "Buckets", Zeze.Serialize.Helper.encodeJson(_Buckets));
+        _s_.appendString(_pn_ + "FenceBuckets", Zeze.Serialize.Helper.encodeJson(_FenceBuckets));
     }
 
     @Override
@@ -285,6 +354,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         var _v_ = super.variables();
         _v_.add(new Zeze.Transaction.VariableMeta(1, "State", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "Buckets", "list", "", "string"));
+        _v_.add(new Zeze.Transaction.VariableMeta(4, "FenceBuckets", "list", "", "string"));
         return _v_;
     }
 
@@ -294,6 +364,7 @@ public static final class Data extends Zeze.Transaction.Data {
 
     private int _State;
     private java.util.ArrayList<String> _Buckets;
+    private java.util.ArrayList<String> _FenceBuckets;
 
     public int getState() {
         return _State;
@@ -313,23 +384,38 @@ public static final class Data extends Zeze.Transaction.Data {
         _Buckets = _v_;
     }
 
-    @SuppressWarnings("deprecation")
-    public Data() {
-        _Buckets = new java.util.ArrayList<>();
+    public java.util.ArrayList<String> getFenceBuckets() {
+        return _FenceBuckets;
+    }
+
+    public void setFenceBuckets(java.util.ArrayList<String> _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        _FenceBuckets = _v_;
     }
 
     @SuppressWarnings("deprecation")
-    public Data(int _State_, java.util.@Nullable ArrayList<String> _Buckets_) {
+    public Data() {
+        _Buckets = new java.util.ArrayList<>();
+        _FenceBuckets = new java.util.ArrayList<>();
+    }
+
+    @SuppressWarnings("deprecation")
+    public Data(int _State_, java.util.@Nullable ArrayList<String> _Buckets_, java.util.@Nullable ArrayList<String> _FenceBuckets_) {
         _State = _State_;
         if (_Buckets_ == null)
             _Buckets_ = new java.util.ArrayList<>();
         _Buckets = _Buckets_;
+        if (_FenceBuckets_ == null)
+            _FenceBuckets_ = new java.util.ArrayList<>();
+        _FenceBuckets = _FenceBuckets_;
     }
 
     @Override
     public void reset() {
         _State = 0;
         _Buckets.clear();
+        _FenceBuckets.clear();
     }
 
     @Override
@@ -348,6 +434,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _State = _o_.getState();
         _Buckets.clear();
         Zeze.Collections.Persistents.copyTo(_o_._Buckets.getList(), _Buckets);
+        _FenceBuckets.clear();
+        Zeze.Collections.Persistents.copyTo(_o_._FenceBuckets.getList(), _FenceBuckets);
     }
 
     public void assign(BTransactionState.Data _o_) {
@@ -356,6 +444,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _State = _o_._State;
         _Buckets.clear();
         _Buckets.addAll(_o_._Buckets);
+        _FenceBuckets.clear();
+        _FenceBuckets.addAll(_o_._FenceBuckets);
     }
 
     @Override
@@ -407,6 +497,20 @@ public static final class Data extends Zeze.Transaction.Data {
             }
             _s_.append(_i1_);
         }
+        _s_.append("],\n");
+        _s_.append(_i1_).append("FenceBuckets=[");
+        if (!_FenceBuckets.isEmpty()) {
+            _s_.append('\n');
+            int _n_ = 0;
+            for (var _v_ : _FenceBuckets) {
+                if (++_n_ > 1000) {
+                    _s_.append(_i2_).append("...[").append(_FenceBuckets.size()).append("]\n");
+                    break;
+                }
+                _s_.append(_i2_).append("Item=").append(_v_).append(",\n");
+            }
+            _s_.append(_i1_);
+        }
         _s_.append("]\n");
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -446,6 +550,21 @@ public static final class Data extends Zeze.Transaction.Data {
                     throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
+        {
+            var _x_ = _FenceBuckets;
+            int _n_ = _x_.size();
+            if (_n_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.LIST);
+                _o_.WriteListType(_n_, ByteBuffer.BYTES);
+                for (int _j_ = 0, _c_ = _x_.size(); _j_ < _c_; _j_++) {
+                    var _v_ = _x_.get(_j_);
+                    _o_.WriteString(_v_);
+                    _n_--;
+                }
+                if (_n_ != 0)
+                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -469,6 +588,21 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Buckets.clear();
+        while ((_t_ & 0xff) > 1 && _i_ < 4) {
+            _o_.SkipUnknownField(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        }
+        if (_i_ == 4) {
+            var _x_ = _FenceBuckets;
+            _x_.clear();
+            if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
+                for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--)
+                    _x_.add(_o_.ReadString(_t_));
+            } else
+                _o_.SkipUnknownFieldOrThrow(_t_, "Collection");
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _FenceBuckets.clear();
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -486,6 +620,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_State != _b_._State)
             return false;
         if (!_Buckets.equals(_b_._Buckets))
+            return false;
+        if (!_FenceBuckets.equals(_b_._FenceBuckets))
             return false;
         return true;
     }

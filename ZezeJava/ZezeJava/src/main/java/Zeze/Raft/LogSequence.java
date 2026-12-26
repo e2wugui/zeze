@@ -1153,6 +1153,7 @@ public class LogSequence {
 			heartbeat.Argument.setPrevLogIndex(last.getIndex());
 			heartbeat.Argument.setPrevLogTerm(last.getTerm());
 			heartbeat.Argument.setLeaderCommit(commitIndex);
+			long sendBoot = Zeze.Util.BootClock.bootTimeNanos();
 			heartbeat.Send(socket, (p) -> {
 				if (heartbeat.isTimeout())
 					return 0;
@@ -1172,6 +1173,8 @@ public class LogSequence {
 					// 过滤跨选举迟到的旧任期心跳应答，避免误回退 nextIndex 触发多余的 InstallSnapshot。
 					if (heartbeat.Argument.getTerm() != term)
 						return 0;
+
+					connector.recordQuorumAck(term, sendBoot);
 
 					// 仅当无在途复制时按心跳失配结果调整 nextIndex 并驱动复制。
 					if (!heartbeat.Result.getSuccess() && connector.getPending() == null) {
@@ -1598,8 +1601,13 @@ public class LogSequence {
 		}
 	}
 
-	@SuppressWarnings("SameReturnValue")
+	@SuppressWarnings({"SameReturnValue", "unused"})
 	private long processAppendEntriesResult(Server.ConnectorEx connector, Protocol<?> p) throws Exception {
+		return processAppendEntriesResult(connector, p, Zeze.Util.BootClock.bootTimeNanos());
+	}
+
+	@SuppressWarnings("SameReturnValue")
+	private long processAppendEntriesResult(Server.ConnectorEx connector, Protocol<?> p, long sendBootNanos) throws Exception {
 		var r = (AppendEntries)p;
 		raft.lock();
 		try {
@@ -1624,6 +1632,7 @@ public class LogSequence {
 				trySendAppendEntries(connector, r); // 超时重发
 				return Procedure.Success;
 			}
+			connector.recordQuorumAck(term, sendBootNanos);
 
 			if (r.Result.getSuccess()) {
 				tryCommit(r, connector);
@@ -1750,8 +1759,9 @@ public class LogSequence {
 			}
 		}
 		request.Argument.setLastEntryIndex(lastCopyIndex);
+		long sendBoot = Zeze.Util.BootClock.bootTimeNanos();
 		// 只有发送成功的请求才占用单飞槽位。
-		if (request.Send(socket, p -> processAppendEntriesResult(connector, p),
+		if (request.Send(socket, p -> processAppendEntriesResult(connector, p, sendBoot),
 				raft.getRaftConfig().getAppendEntriesTimeout()))
 			connector.setPending(request);
 	}

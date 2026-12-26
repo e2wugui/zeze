@@ -144,6 +144,20 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 				revokedWatermark = newWatermark;
 				revokedEpochs.removeIf(ep -> ep <= revokedWatermark);
 			}
+			// 若长存活 GS 钉死 minActive 导致 revokedEpochs 仍超上限，保留最近 MAX_RETAINED_REVOKED_EPOCHS 条
+			// 及全部 pendingFenceRevokeEpochs；其余已落墓碑的历史代次既不在 activeLeases 中也已被 DB 墓碑封堵。
+			if (revokedEpochs.size() > MAX_RETAINED_REVOKED_EPOCHS) {
+				var sorted = new ArrayList<Long>(revokedEpochs);
+				sorted.sort(Long::compareTo);
+				int toDrop = sorted.size() - MAX_RETAINED_REVOKED_EPOCHS;
+				for (int i = 0; i < sorted.size() && toDrop > 0; i++) {
+					long ep = sorted.get(i);
+					if (!pendingFenceRevokeEpochs.contains(ep)) {
+						revokedEpochs.remove(ep);
+						toDrop--;
+					}
+				}
+			}
 		}
 
 		boolean isRevoked(long epoch) {
@@ -245,6 +259,27 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					}
 				}
 			}
+			// 若同 (shardIndex, serverId) 存在多条活跃租约（如旧主在异步吊销落盘前崩溃），仅保留最新 epoch，
+			// 将更旧 epoch 标为 REVOKED + pendingFenceRevokeEpochs 并在本次选主排空写库，防止 RECLAIM 误接受旧代次。
+			var latestByServer = new HashMap<Integer, Long>();
+			for (var r : state.activeLeases.values()) {
+				if (r.shardIndex() == shardIndex) {
+					latestByServer.merge(r.serverId(), r.permissionEpoch(), Math::max);
+				}
+			}
+			for (var it = state.activeLeases.entrySet().iterator(); it.hasNext(); ) {
+				var e = it.next();
+				var r = e.getValue();
+				if (r.shardIndex() == shardIndex) {
+					Long latest = latestByServer.get(r.serverId());
+					if (latest != null && r.permissionEpoch() < latest) {
+						it.remove();
+						if (r.permissionEpoch() > state.revokedWatermark)
+							state.revokedEpochs.add(r.permissionEpoch());
+						state.pendingFenceRevokeEpochs.add(r.permissionEpoch());
+					}
+				}
+			}
 			state.topologyHash = topologyHash;
 			state.shardCount = shardCount;
 
@@ -279,7 +314,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		return updateControl(deploymentId, state -> {
 			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
 			if (curTerm != expectedGcmTerm) {
-				throw new IllegalStateException("GCM term preempted: shard=" + shardIndex
+				throw new TermPreemptedException("GCM term preempted: shard=" + shardIndex
 						+ ", expected=" + expectedGcmTerm + ", current=" + curTerm);
 			}
 			long epoch = ++state.nextEpoch;
@@ -302,10 +337,28 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 
 	@Override
 	public void markLeaseRevokedAndFence(String deploymentId, long permissionEpoch, int maxSlots) {
+		markLeaseRevokedAndFenceInternal(deploymentId, -1, 0L, false, permissionEpoch, maxSlots);
+	}
+
+	@Override
+	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+										 long permissionEpoch, int maxSlots) {
+		markLeaseRevokedAndFenceInternal(deploymentId, shardIndex, expectedGcmTerm, true, permissionEpoch, maxSlots);
+	}
+
+	private void markLeaseRevokedAndFenceInternal(String deploymentId, int shardIndex, long expectedGcmTerm,
+												  boolean checkTerm, long permissionEpoch, int maxSlots) {
 		if (permissionEpoch <= 0)
 			return;
-		// 1. 先在控制面持久化 REVOKED + pendingFenceRevokeEpochs，再写各业务库墓碑（严防切主 RECLAIM 误接纳或崩溃漏写墓碑）。
+		// 1. 先在控制面持久化 REVOKED + pendingFenceRevokeEpochs（非 Raft 同步校验 gcmTerm 严防旧主反向吊销新主活跃会话）。
 		updateControl(deploymentId, state -> {
+			if (checkTerm) {
+				long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+				if (curTerm != expectedGcmTerm) {
+					throw new TermPreemptedException("GCM term preempted on revoke: shard=" + shardIndex
+							+ ", expected=" + expectedGcmTerm + ", current=" + curTerm);
+				}
+			}
 			state.activeLeases.remove(permissionEpoch);
 			if (permissionEpoch > state.revokedWatermark)
 				state.revokedEpochs.add(permissionEpoch);
@@ -316,6 +369,20 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		revokeInAllFenceDatabases(deploymentId, permissionEpoch, maxSlots);
 		// 3. 全部库墓碑落盘成功后移除待补写标记。
 		clearPendingFenceRevokes(deploymentId, List.of(permissionEpoch));
+	}
+
+	@Override
+	public void drainPendingRevokes(String deploymentId, int maxSlots) {
+		var state = readControl(deploymentId);
+		if (state.pendingFenceRevokeEpochs.isEmpty())
+			return;
+		var pending = List.copyOf(state.pendingFenceRevokeEpochs);
+		var completed = new ArrayList<Long>(pending.size());
+		for (long ep : pending) {
+			revokeInAllFenceDatabases(deploymentId, ep, maxSlots);
+			completed.add(ep);
+		}
+		clearPendingFenceRevokes(deploymentId, completed);
 	}
 
 	private void clearPendingFenceRevokes(String deploymentId, Collection<Long> epochs) {
@@ -352,6 +419,22 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
+	public void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+									   long permissionEpoch) {
+		if (permissionEpoch <= 0)
+			return;
+		updateControl(deploymentId, state -> {
+			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+			if (curTerm != expectedGcmTerm) {
+				throw new TermPreemptedException("GCM term preempted on clean close: shard=" + shardIndex
+						+ ", expected=" + expectedGcmTerm + ", current=" + curTerm);
+			}
+			state.activeLeases.remove(permissionEpoch);
+			return null;
+		});
+	}
+
+	@Override
 	public boolean isEpochRevoked(String deploymentId, long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return true;
@@ -365,17 +448,34 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 
 	@Override
 	public void gcRevokedFences(String deploymentId) {
-		if (fenceDatabases.isEmpty())
-			return;
+		gcRevokedFencesInternal(deploymentId, -1, 0L, false);
+	}
+
+	@Override
+	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm) {
+		return gcRevokedFencesInternal(deploymentId, shardIndex, expectedGcmTerm, true);
+	}
+
+	private long gcRevokedFencesInternal(String deploymentId, int shardIndex, long expectedGcmTerm, boolean checkTerm) {
 		var state = readControl(deploymentId);
+		if (checkTerm) {
+			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+			if (curTerm != expectedGcmTerm) {
+				throw new TermPreemptedException("GCM term preempted on GC: shard=" + shardIndex
+						+ ", expected=" + expectedGcmTerm + ", current=" + curTerm);
+			}
+		}
+		if (fenceDatabases.isEmpty())
+			return state.revokedWatermark;
 		// 仅清理严格小于所有活跃租约且不在 pendingFenceRevokeEpochs 中的历史已吊销墓碑
 		long minActive = state.minActiveEpoch();
 		long cutoff = minActive == Long.MAX_VALUE ? state.nextEpoch + 1 : minActive;
 		for (long pending : state.pendingFenceRevokeEpochs)
 			cutoff = Math.min(cutoff, pending);
 		if (cutoff <= 1)
-			return;
+			return state.revokedWatermark;
 		for (var db : fenceDatabases)
 			db.gcRevokedFences(deploymentId, cutoff);
+		return Math.max(state.revokedWatermark, cutoff - 1);
 	}
 }

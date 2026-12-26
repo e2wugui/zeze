@@ -72,6 +72,8 @@ public final class Task {
 	private static volatile @Nullable TimeoutManager timeoutManager;
 	// 数据库 IO 并行池：将阻塞型 flush/reduce 操作与 ForkJoinPool.commonPool 隔离
 	private static volatile @Nullable ForkJoinPool threadPoolDbIo;
+	// 数据库异步卸载专用阻塞 I/O 池（FIFO，避免 CPU 核数大小的 ForkJoinPool 被 Thread.sleep/JDBC 重试饿死）
+	private static volatile @Nullable ExecutorService threadPoolDbIoAsync;
 	// volatile: 运行期可被替换（如应用层定制日志），需对读线程立即可见
 	public static volatile @Nullable ILogAction logAction = Task::DefaultLogAction;
 
@@ -198,11 +200,11 @@ public final class Task {
 		}
 	}
 
-	// 异步非阻塞投递数据库 IO 任务到 dbIoPool（不阻塞调用线程，供 NIO Selector/守护线程卸载 DB 操作使用）
+	// 异步非阻塞投递数据库 IO 任务到专用阻塞 I/O 池（不阻塞调用线程，供 NIO Selector/守护线程卸载 DB 操作使用）
 	public static void executeInDbIoPool(Action0 action) {
-		var pool = threadPoolDbIo;
+		var pool = threadPoolDbIoAsync;
 		if (pool == null)
-			throw new IllegalStateException("Task thread pools not initialized or shut down: dbIo pool is null");
+			throw new IllegalStateException("Task thread pools not initialized or shut down: dbIoAsync pool is null");
 		pool.execute(() -> {
 			try {
 				action.run();
@@ -210,6 +212,18 @@ public final class Task {
 				logger.error("executeInDbIoPool uncaught exception", e);
 			}
 		});
+	}
+
+	private static ExecutorService newDbIoAsyncPool() {
+		int maxThreads = Math.max(16, Runtime.getRuntime().availableProcessors() * 4);
+		var pool = new java.util.concurrent.ThreadPoolExecutor(
+				maxThreads,
+				maxThreads,
+				60L, TimeUnit.SECONDS,
+				new java.util.concurrent.LinkedBlockingQueue<>(),
+				new ThreadFactoryWithName("ZezeDbIoAsync", Thread.NORM_PRIORITY, false));
+		pool.allowCoreThreadTimeOut(true);
+		return pool;
 	}
 
 	/**
@@ -255,7 +269,8 @@ public final class Task {
 		ExecutorService criticalTmp;
 		TimeoutManager timeoutManagerTmp;
 		java.util.concurrent.ForkJoinPool dbIoTmp;
-		var discarded = new ArrayList<List<Runnable>>(4);
+		ExecutorService dbIoAsyncTmp;
+		var discarded = new ArrayList<List<Runnable>>(5);
 		taskLock.lock();
 		try {
 			scheduledTmp = threadPoolScheduled;
@@ -297,6 +312,14 @@ public final class Task {
 				else
 					dbIoTmp.shutdown();
 			}
+			dbIoAsyncTmp = threadPoolDbIoAsync;
+			if (dbIoAsyncTmp != null) {
+				threadPoolDbIoAsync = null;
+				if (now)
+					discarded.add(dbIoAsyncTmp.shutdownNow());
+				else
+					dbIoAsyncTmp.shutdown();
+			}
 		} finally {
 			taskLock.unlock();
 		}
@@ -328,6 +351,8 @@ public final class Task {
 			timeout += "await threadPoolCritical timeout,";
 		if (dbIoTmp != null && !dbIoTmp.awaitTermination(maxAwait, TimeUnit.MILLISECONDS))
 			timeout += "await threadPoolDbIo timeout,";
+		if (dbIoAsyncTmp != null && !dbIoAsyncTmp.awaitTermination(maxAwait, TimeUnit.MILLISECONDS))
+			timeout += "await threadPoolDbIoAsync timeout,";
 		if (!timeout.isEmpty())
 			throw new TimeoutException(timeout);
 	}
@@ -389,6 +414,7 @@ public final class Task {
 			threadPoolScheduled = scheduled;
 			threadPoolCritical = newCriticalThreadPool("ZezeCriticalPool");
 			threadPoolDbIo = newDbIoPool();
+			threadPoolDbIoAsync = newDbIoAsyncPool();
 			var tm = new TimeoutManager();
 			tm.start();
 			timeoutManager = tm;
@@ -446,6 +472,7 @@ public final class Task {
 			threadPoolScheduled = scheduled;
 			threadPoolCritical = newCriticalThreadPool("ZezeCriticalPool");
 			threadPoolDbIo = newDbIoPool();
+			threadPoolDbIoAsync = newDbIoAsyncPool();
 			var tm = new TimeoutManager();
 			tm.start();
 			timeoutManager = tm;

@@ -366,13 +366,22 @@ public class Dbh2AgentManager extends ReentrantLock {
 			+ databaseName + '.' + tableName);
 	}
 
+	public MasterTable.Data getTableBucketsSnapshot(
+			@Nullable MasterAgent masterAgent, String masterName,
+			String databaseName, String tableName) {
+		var master = buckets.computeIfAbsent(masterName, __ -> new ConcurrentHashMap<>());
+		var database = master.computeIfAbsent(databaseName, __ -> new ConcurrentHashMap<>());
+		var table = getBucketsCached(masterAgent, database, databaseName, tableName);
+		if (table.getBuckets().isEmpty())
+			throw tableNotReady(databaseName, tableName);
+		return table;
+	}
+
 	public String locateBucket(
 		@Nullable MasterAgent masterAgent, String masterName,
 		String databaseName, String tableName,
 		Binary key) {
-		var master = buckets.computeIfAbsent(masterName, __ -> new ConcurrentHashMap<>());
-		var database = master.computeIfAbsent(databaseName, __ -> new ConcurrentHashMap<>());
-		var table = getBucketsCached(masterAgent, database, databaseName, tableName);
+		var table = getTableBucketsSnapshot(masterAgent, masterName, databaseName, tableName);
 		var bucket = table.locate(key);
 		if (null == bucket)
 			throw tableNotReady(databaseName, tableName);

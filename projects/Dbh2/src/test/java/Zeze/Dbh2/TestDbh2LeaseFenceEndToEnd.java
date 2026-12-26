@@ -89,12 +89,15 @@ public class TestDbh2LeaseFenceEndToEnd {
 				tx.commit();
 			}
 			Assertions.assertEquals(bytes(444), bizTable.find(bytes(4)));
-			// 验证 epoch=100 的旧墓碑已被 GC 物理清理（可重新激活并推进 seq=1）
-			db.activateFenceSlot(dep, 100L, 0);
+			// 验证 gcRevokedFences 推进了库侧单调底线：旧 epoch=100 即使墓碑已清理也绝不可被迟到 activate 复活
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class,
+					() -> db.activateFenceSlot(dep, 100L, 0));
 			try (var tx = db.beginTransaction()) {
 				db.checkAndAdvanceFence(tx, dep, 100L, 0, 1L);
-				tx.commit();
+				bizTable.replace(tx, bytes(5), bytes(555));
+				Assertions.assertThrows(LeaseFence.FenceRejectedException.class, tx::commit);
 			}
+			Assertions.assertNull(bizTable.find(bytes(5)));
 		} finally {
 			env.stopAll();
 		}

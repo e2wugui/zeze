@@ -160,13 +160,17 @@ public class AchillesHeelDaemon {
 		private final Object controlLock = new Object();
 		private final @Nullable GlobalOn[] configurations = new GlobalOn[agents.length];
 		private final long[] confirmed = new long[agents.length];
+		// 启动时锚定一次墙钟与 BootClock 偏移，确保范式 D 上报给外部 Daemon 的 activeTime 严格单调且免疫 NTP 回拨
+		private final long bootToWallBaseMs = System.currentTimeMillis() - BootClock.bootTimeMillis();
 		private boolean registered;
+		private volatile boolean ready;
 		private volatile long configurationVersion;
 		private volatile @Nullable IOException transportFailure;
 		private volatile boolean running = true;
 
 		public ProcessDaemon(int peer, long instanceId) throws IOException {
 			super("AchillesHeelChecks-" + zeze.getConfig().getServerId());
+			setDaemon(true);
 			var loopback = InetAddress.getLoopbackAddress();
 			daemonSocketAddress = new InetSocketAddress(loopback, peer);
 			this.instanceId = instanceId;
@@ -181,12 +185,16 @@ public class AchillesHeelDaemon {
 			transport = Thread.ofPlatform().name("AchillesHeelUdp-" + serverId).daemon().unstarted(this::runTransport);
 		}
 
+		private long computeReportedActiveTime(GlobalAgentBase agent) {
+			return agent.getReportedActiveTimeMillis(bootToWallBaseMs);
+		}
+
 		public void configure(GlobalAgentBase agent) {
 			synchronized (controlLock) {
 				if (!running)
 					return;
 				var index = agent.globalCacheManagerHashIndex;
-				long reportedActiveTime = Math.max(1L, System.currentTimeMillis() - agent.getLeaseElapsedMillis());
+				long reportedActiveTime = computeReportedActiveTime(agent);
 				configurations[index] = new GlobalOn(instanceId, serverId, index, reportedActiveTime,
 						agent.getLeaseDaemonTimeoutMs(), agent.getLeaseKillTimeoutMs());
 				configurationVersion++;
@@ -200,8 +208,10 @@ public class AchillesHeelDaemon {
 				while (running) {
 					if (transportFailure != null)
 						throw transportFailure;
-					if (allConfirmed())
+					if (allConfirmed()) {
+						ready = true;
 						return;
+					}
 					var remaining = deadline - System.nanoTime();
 					if (remaining <= 0)
 						throw new SocketTimeoutException("External Daemon did not confirm Register and GlobalOn"
@@ -240,7 +250,7 @@ public class AchillesHeelDaemon {
 						config = null;
 				}
 				if (periodic || config != null) {
-					long reportedActiveTime = Math.max(1L, System.currentTimeMillis() - agents[i].getLeaseElapsedMillis());
+					long reportedActiveTime = computeReportedActiveTime(agents[i]);
 					sendOnce(new Daemon.ActiveTime(instanceId, serverId, i, reportedActiveTime));
 				}
 				if (config != null)
@@ -335,8 +345,14 @@ public class AchillesHeelDaemon {
 				while (running) {
 					BootClock.refreshBootOffset();
 					var failure = transportFailure;
-					if (failure != null)
+					if (failure != null) {
+						if (!ready) {
+							// 启动阶段尚未通过 awaitReady()：交由 awaitReady() 抛异常优雅回滚启动，绝不直接 halt(321321)
+							running = false;
+							return;
+						}
 						throw failure;
+					}
 					long nowBoot = BootClock.bootTimeNanos();
 					long nextWake = nowBoot + TimeUnit.MILLISECONDS.toNanos(200);
 					for (int i = 0; i < agents.length && running; i++) {

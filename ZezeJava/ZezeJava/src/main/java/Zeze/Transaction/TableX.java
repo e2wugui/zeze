@@ -400,7 +400,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				}
 				if (isTraceEnabled)
 					logger.trace("reduceShare SendResult 4 {}", r);
-				rpc.Result.state = finalState; // 必须最后修改结果状态，因为send in finally
+				rpc.Result.state = (wasModify || r.getState() == StateShare) ? finalState : StateInvalid; // 必须最后修改结果状态，因为send in finally
 			} finally {
 				try {
 					rpc.SendResult(); // send in finally
@@ -415,8 +415,17 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 	private void flushWhenReduce(Record r) {
 		switch (getZeze().getConfig().getCheckpointMode()) {
-		case Immediately:
+		case Immediately: {
+			if (!r.getDirty())
+				break;
+			var checkpoint = getZeze().getCheckpoint();
+			if (checkpoint == null)
+				throw new IllegalStateException("flushWhenReduce(Immediately): checkpoint stopped. table="
+						+ getName() + ", record=" + r);
+			// Immediately 模式异常窗口下若残留脏记录，严禁空操作放行降级，必须实刷落盘后再降级
+			checkpoint.flush(java.util.Collections.singletonList(r));
 			break;
+		}
 
 		case Table: {
 			var checkpoint = getZeze().getCheckpoint();

@@ -33,13 +33,41 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		}
 	}
 
+	private static final int MAX_RETAINED_REVOKED_EPOCHS = 4096;
+
 	private static final class DeploymentState {
 		long nextEpoch;
 		String topologyHash = "";
 		int shardCount;
+		long revokedWatermark;
 		final Map<Integer, Long> shardTerms = new HashMap<>();
 		final Map<Long, ActiveLeaseRecord> activeLeases = new HashMap<>();
 		final Set<Long> revokedEpochs = new HashSet<>();
+
+		long minActiveEpoch() {
+			long minActive = Long.MAX_VALUE;
+			for (var ep : activeLeases.keySet())
+				minActive = Math.min(minActive, ep);
+			return minActive;
+		}
+
+		void trimRevokedIfNeeded() {
+			if (revokedEpochs.size() <= MAX_RETAINED_REVOKED_EPOCHS)
+				return;
+			long minActive = minActiveEpoch();
+			long newWatermark = minActive == Long.MAX_VALUE ? nextEpoch : minActive - 1;
+			if (newWatermark > revokedWatermark) {
+				revokedWatermark = newWatermark;
+				revokedEpochs.removeIf(ep -> ep <= revokedWatermark);
+			}
+			if (revokedEpochs.size() > MAX_RETAINED_REVOKED_EPOCHS) {
+				var sorted = new ArrayList<Long>(revokedEpochs);
+				sorted.sort(Long::compareTo);
+				int toDrop = sorted.size() - MAX_RETAINED_REVOKED_EPOCHS;
+				for (int i = 0; i < toDrop; i++)
+					revokedEpochs.remove(sorted.get(i));
+			}
+		}
 	}
 
 	private DeploymentState getOrCreate(String deploymentId) {
@@ -75,8 +103,26 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 					}
 				}
 			}
+			var latestByServer = new HashMap<Integer, Long>();
+			for (var r : state.activeLeases.values()) {
+				if (r.shardIndex() == shardIndex)
+					latestByServer.merge(r.serverId(), r.permissionEpoch(), Math::max);
+			}
+			for (var it = state.activeLeases.entrySet().iterator(); it.hasNext(); ) {
+				var e = it.next();
+				var r = e.getValue();
+				if (r.shardIndex() == shardIndex) {
+					Long latest = latestByServer.get(r.serverId());
+					if (latest != null && r.permissionEpoch() < latest) {
+						it.remove();
+						state.revokedEpochs.add(r.permissionEpoch());
+						orphans.add(r.permissionEpoch());
+					}
+				}
+			}
 			state.topologyHash = topologyHash;
 			state.shardCount = shardCount;
+			state.trimRevokedIfNeeded();
 			var shardActive = new ArrayList<ActiveLeaseRecord>();
 			for (var r : state.activeLeases.values()) {
 				if (r.shardIndex() == shardIndex)
@@ -84,7 +130,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			}
 			orphansToRevoke = orphans;
 			snapshot = new LeaderSnapshot(newTerm, state.topologyHash, state.shardCount,
-					List.copyOf(shardActive), Set.copyOf(state.revokedEpochs), 0L);
+					List.copyOf(shardActive), Set.copyOf(state.revokedEpochs), state.revokedWatermark);
 		} finally {
 			lock.unlock();
 		}
@@ -108,7 +154,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			var state = getOrCreate(deploymentId);
 			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
 			if (curTerm != expectedGcmTerm)
-				throw new IllegalStateException("GCM term preempted: shard=" + shardIndex);
+				throw new TermPreemptedException("GCM term preempted: shard=" + shardIndex);
 			long epoch = ++state.nextEpoch;
 			state.activeLeases.put(epoch, new ActiveLeaseRecord(epoch, serverId, instanceId, shardIndex, expectedGcmTerm));
 			return epoch;
@@ -133,13 +179,31 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 
 	@Override
 	public void markLeaseRevokedAndFence(String deploymentId, long permissionEpoch, int maxSlots) {
+		markLeaseRevokedInternal(deploymentId, -1, 0L, false, permissionEpoch, maxSlots);
+	}
+
+	@Override
+	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+										 long permissionEpoch, int maxSlots) {
+		markLeaseRevokedInternal(deploymentId, shardIndex, expectedGcmTerm, true, permissionEpoch, maxSlots);
+	}
+
+	private void markLeaseRevokedInternal(String deploymentId, int shardIndex, long expectedGcmTerm,
+										  boolean checkTerm, long permissionEpoch, int maxSlots) {
 		if (permissionEpoch <= 0)
 			return;
 		lock.lock();
 		try {
 			var state = getOrCreate(deploymentId);
+			if (checkTerm) {
+				long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+				if (curTerm != expectedGcmTerm)
+					throw new TermPreemptedException("GCM term preempted on revoke: shard=" + shardIndex);
+			}
 			state.activeLeases.remove(permissionEpoch);
-			state.revokedEpochs.add(permissionEpoch);
+			if (permissionEpoch > state.revokedWatermark)
+				state.revokedEpochs.add(permissionEpoch);
+			state.trimRevokedIfNeeded();
 		} finally {
 			lock.unlock();
 		}
@@ -163,13 +227,32 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
+	public void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+									   long permissionEpoch) {
+		if (permissionEpoch <= 0)
+			return;
+		lock.lock();
+		try {
+			var state = getOrCreate(deploymentId);
+			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+			if (curTerm != expectedGcmTerm)
+				throw new TermPreemptedException("GCM term preempted on clean close: shard=" + shardIndex);
+			state.activeLeases.remove(permissionEpoch);
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	@Override
 	public boolean isEpochRevoked(String deploymentId, long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return true;
 		lock.lock();
 		try {
 			var state = getOrCreate(deploymentId);
-			return !state.activeLeases.containsKey(permissionEpoch) && state.revokedEpochs.contains(permissionEpoch);
+			if (state.activeLeases.containsKey(permissionEpoch))
+				return false;
+			return permissionEpoch <= state.revokedWatermark || state.revokedEpochs.contains(permissionEpoch);
 		} finally {
 			lock.unlock();
 		}
@@ -187,26 +270,41 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 
 	@Override
 	public void gcRevokedFences(String deploymentId) {
-		if (fenceDatabases.isEmpty())
-			return;
+		gcRevokedFencesInternal(deploymentId, -1, 0L, false);
+	}
+
+	@Override
+	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm) {
+		return gcRevokedFencesInternal(deploymentId, shardIndex, expectedGcmTerm, true);
+	}
+
+	private long gcRevokedFencesInternal(String deploymentId, int shardIndex, long expectedGcmTerm, boolean checkTerm) {
 		long cutoff;
+		long watermark;
 		lock.lock();
 		try {
 			var state = deployments.get(deploymentId);
 			if (state == null)
-				return;
-			long minActive = Long.MAX_VALUE;
-			for (var ep : state.activeLeases.keySet())
-				minActive = Math.min(minActive, ep);
+				return 0L;
+			if (checkTerm) {
+				long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+				if (curTerm != expectedGcmTerm)
+					throw new TermPreemptedException("GCM term preempted on GC: shard=" + shardIndex);
+			}
+			long minActive = state.minActiveEpoch();
 			cutoff = minActive == Long.MAX_VALUE ? state.nextEpoch + 1 : minActive;
+			watermark = Math.max(state.revokedWatermark, cutoff - 1);
+			state.revokedWatermark = watermark;
+			state.revokedEpochs.removeIf(ep -> ep <= watermark);
 		} finally {
 			lock.unlock();
 		}
-		if (cutoff <= 1)
-			return;
+		if (cutoff <= 1 || fenceDatabases.isEmpty())
+			return watermark;
 		for (var db : fenceDatabases) {
 			if (db.supportsLeaseFence())
 				db.gcRevokedFences(deploymentId, cutoff);
 		}
+		return watermark;
 	}
 }

@@ -161,6 +161,12 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 		lock.writeLock().lock();
 		try {
 			var fences = fenceTables.computeIfAbsent(getDatabaseUrl(), __ -> new HashMap<>());
+			var floor = fences.get(new FenceKey(deploymentId, LeaseFence.FLOOR_SENTINEL_EPOCH, LeaseFence.FLOOR_SENTINEL_SLOT_ID));
+			if (floor != null && permissionEpoch < floor.seq()) {
+				throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, 0L,
+						"memory lease fence activate rejected below GC floor: deployment=" + deploymentId
+								+ ", epoch=" + permissionEpoch + ", floor=" + floor.seq());
+			}
 			fences.putIfAbsent(new FenceKey(deploymentId, permissionEpoch, slotId), new FenceRow(LeaseFence.STATE_ACTIVE, 0L));
 		} finally {
 			lock.writeLock().unlock();
@@ -205,12 +211,15 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
 		lock.writeLock().lock();
 		try {
-			var fences = fenceTables.get(getDatabaseUrl());
-			if (fences != null) {
-				fences.entrySet().removeIf(e -> e.getKey().deploymentId().equals(deploymentId)
-						&& e.getKey().permissionEpoch() < minActiveEpoch
-						&& e.getValue().state() == LeaseFence.STATE_REVOKED);
-			}
+			var fences = fenceTables.computeIfAbsent(getDatabaseUrl(), __ -> new HashMap<>());
+			var floorKey = new FenceKey(deploymentId, LeaseFence.FLOOR_SENTINEL_EPOCH, LeaseFence.FLOOR_SENTINEL_SLOT_ID);
+			var curFloor = fences.get(floorKey);
+			long nextFloor = curFloor != null ? Math.max(curFloor.seq(), minActiveEpoch) : minActiveEpoch;
+			fences.put(floorKey, new FenceRow(LeaseFence.STATE_FLOOR, nextFloor));
+			fences.entrySet().removeIf(e -> e.getKey().deploymentId().equals(deploymentId)
+					&& e.getKey().permissionEpoch() > LeaseFence.FLOOR_SENTINEL_EPOCH
+					&& e.getKey().permissionEpoch() < minActiveEpoch
+					&& e.getValue().state() == LeaseFence.STATE_REVOKED);
 		} finally {
 			lock.writeLock().unlock();
 		}

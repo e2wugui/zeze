@@ -196,9 +196,9 @@ public class Procedure {
 			});
 			// 验证状态：Running状态将吃掉所有异常。
 			currentT.verifyRunning();
-			// 对于 unit test 的异常特殊处理，与unit test框架能搭配工作
-			if (e instanceof AssertionError)
-				throw (AssertionError)e;
+			// 对于 unit test 的异常及范式 D 租约停机错误原样抛出，绝不被吞成 Procedure.Exception
+			if (e instanceof AssertionError || e instanceof Application.LeaseHaltedError)
+				throw (Error)e;
 			// 回滚当前存储过程，不中断事务，外层存储过程判断结果自己决定是否继续。
 			return e instanceof TaskCanceledException ? CancelException : Exception;
 		} finally {

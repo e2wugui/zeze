@@ -92,14 +92,25 @@ public class DatabaseTikv extends Database {
 		return distTxn;
 	}
 
+	/** TiKV 2PC 进入 commitPrimaryKey 后的不确定异常，绝不可归类为确定性可重试写冲突。 */
+	private static final class UncertainCommitException extends RuntimeException {
+		UncertainCommitException(Throwable cause) {
+			super("TiKV primary key commit outcome uncertain", cause);
+		}
+	}
+
 	@Override
 	public boolean isTransientWriteConflict(Throwable e) {
 		if (!distTxn)
 			return false;
 		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof UncertainCommitException)
+				return false;
+		}
+		for (Throwable t = e; t != null; t = t.getCause()) {
 			var name = t.getClass().getSimpleName();
 			if (name.contains("KeyException") || name.contains("LockException")
-					|| name.contains("WriteConflict") || name.contains("RegionException")) {
+					|| name.contains("WriteConflict")) {
 				return true;
 			}
 			var msg = t.getMessage();
@@ -151,15 +162,30 @@ public class DatabaseTikv extends Database {
 		if (!distTxn)
 			throw new UnsupportedOperationException("TiKV Raw mode does not support transactional lease fence");
 		var table = getOrCreateFenceTable();
+		var floorKey = LeaseFence.encodeKvFloorKey(deploymentId);
+		var floorKeyBs = table.prefixedKey(floorKey);
 		var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slotId);
 		var keyBs = table.prefixedKey(key);
 		var kvClient = requireTxnClient();
 		for (int attempt = 0; attempt < 16; attempt++) {
 			long startTs = session.getTimestamp().getVersion();
+			var floorRaw = kvClient.get(floorKeyBs, startTs);
+			long curFloor = 0L;
+			if (floorRaw != null && !floorRaw.isEmpty()) {
+				var fbb = ByteBuffer.Wrap(floorRaw.toByteArray());
+				curFloor = LeaseFence.decodeKvFenceSeq(fbb);
+				if (permissionEpoch < curFloor) {
+					throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, 0L,
+							"tikv lease fence activate rejected below GC floor: deployment=" + deploymentId
+									+ ", epoch=" + permissionEpoch + ", floor=" + curFloor);
+				}
+			}
 			var existing = kvClient.get(keyBs, startTs);
 			if (existing != null && !existing.isEmpty())
 				return; // 已存在（ACTIVE 或 REVOKED 墓碑均保留，绝不覆盖）
 			try (var txn = new TikvDistTrans(startTs)) {
+				// 同事务重写底线哨兵触发 Percolator WriteConflict，消除 SI 写偏斜（与 gcRevokedFences 严格串行）
+				table.replace(txn, floorKey, LeaseFence.encodeKvFenceValue(LeaseFence.STATE_FLOOR, curFloor));
 				table.replace(txn, key, LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 0L));
 				txn.commit();
 				return;
@@ -241,6 +267,28 @@ public class DatabaseTikv extends Database {
 			return;
 		try {
 			var table = getOrCreateFenceTable();
+			// 先原子推进单调底线哨兵（与并发 activateFenceSlot 经 Percolator WriteConflict 串行），再分块删除旧墓碑
+			var floorKey = LeaseFence.encodeKvFloorKey(deploymentId);
+			var floorKeyBs = table.prefixedKey(floorKey);
+			var kvClient = requireTxnClient();
+			for (int attempt = 0; attempt < 16; attempt++) {
+				long startTs = session.getTimestamp().getVersion();
+				var floorRaw = kvClient.get(floorKeyBs, startTs);
+				long curFloor = floorRaw != null && !floorRaw.isEmpty()
+						? LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(floorRaw.toByteArray()))
+						: 0L;
+				if (curFloor >= minActiveEpoch)
+					break;
+				try (var txn = new TikvDistTrans(startTs)) {
+					table.replace(txn, floorKey, LeaseFence.encodeKvFenceValue(LeaseFence.STATE_FLOOR, minActiveEpoch));
+					txn.commit();
+					break;
+				} catch (Exception e) {
+					if (attempt == 15)
+						throw e;
+					sleepBeforeTikvRetry(attempt, e);
+				}
+			}
 			var toDelete = new ArrayList<ByteBuffer>();
 			table.walk((rawKey, rawVal) -> {
 				if (rawVal.length < 9)
@@ -251,7 +299,7 @@ public class DatabaseTikv extends Database {
 				var keyBb = ByteBuffer.Wrap(rawKey);
 				var dep = keyBb.ReadString();
 				var epoch = keyBb.ReadLong8();
-				if (deploymentId.equals(dep) && epoch < minActiveEpoch)
+				if (deploymentId.equals(dep) && epoch > LeaseFence.FLOOR_SENTINEL_EPOCH && epoch < minActiveEpoch)
 					toDelete.add(ByteBuffer.Wrap(rawKey));
 				return true;
 			});
@@ -693,22 +741,33 @@ public class DatabaseTikv extends Database {
 				}, 1000);
 
 				ver = session.getTimestamp().getVersion();
-				tpc.commitPrimaryKey(bo, pKey, ver);
-				var it2 = es.iterator();
-				if (!it2.hasNext())
-					throw new IllegalStateException(); // impossible
-				it2.next(); // skip pKey
-				tpc.commitSecondaryKeys(new Iterator<>() {
-					@Override
-					public boolean hasNext() {
-						return it2.hasNext();
-					}
+				try {
+					tpc.commitPrimaryKey(bo, pKey, ver);
+				} catch (Exception pce) {
+					throw new UncertainCommitException(pce);
+				}
+				// Percolator 主锁已提交即代表事务已耐久生效；次键提交若遇瞬时异常仅记日志，由后续读侧 resolveLock 自动补全
+				try {
+					var it2 = es.iterator();
+					if (it2.hasNext()) {
+						it2.next(); // skip pKey
+						tpc.commitSecondaryKeys(new Iterator<>() {
+							@Override
+							public boolean hasNext() {
+								return it2.hasNext();
+							}
 
-					@Override
-					public ByteWrapper next() {
-						return new ByteWrapper(it2.next().getKey().Copy());
+							@Override
+							public ByteWrapper next() {
+								return new ByteWrapper(it2.next().getKey().Copy());
+							}
+						}, ver, 1000);
 					}
-				}, ver, 1000);
+				} catch (Exception secEx) {
+					logger.warn("tikv commitSecondaryKeys failed after primary committed (will be resolved lazily)", secEx);
+				}
+			} catch (UncertainCommitException uce) {
+				throw uce;
 			} catch (Exception e) {
 				throw Task.forceThrow(e);
 			}
