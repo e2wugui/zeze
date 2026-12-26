@@ -74,7 +74,7 @@ public class ExporterNginxHttp implements IExporter {
 		for (var info : ver0.getSortedIdentities()) {
 			if (info.getPassiveIp().isBlank())
 				continue;
-			sb.append("server ").append(info.getPassiveIp()).append(':').append(info.getPassivePort()).append(';');
+			sb.append(ExporterNginxConfig.serverDirective(info));
 		}
 		var post = sb.toString();
 

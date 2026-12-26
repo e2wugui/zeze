@@ -1,14 +1,21 @@
 package Zeze.Services;
 
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Services.ServiceManager.BServiceInfosVersion;
 import Zeze.Services.ServiceManager.ExporterConfig;
 import Zeze.Services.ServiceManager.ExporterNginxConfig;
+import Zeze.Services.ServiceManager.ExporterNginxHttp;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -48,6 +55,43 @@ public class TestExporterNginxAppendMissing {
 			Files.deleteIfExists(probeArgs);
 	}
 
+
+	@Test
+	void fileAndHttpBracketOnlyBareIpv6() throws Exception {
+		var cfg = Files.writeString(dir.resolve("nginx.conf"), "");
+		var properties = new Properties();
+		properties.setProperty("-file", cfg.toString());
+		var all = new BServiceInfosVersion();
+		var infos = all.getOrAddInfos(0);
+		var hosts = List.of("2001:db8::1", "[::1]", "127.0.0.1", "example.org", "");
+		for (int i = 0; i < hosts.size(); i++)
+			infos.insert(new BServiceInfo("backend", Integer.toString(i), 0, hosts.get(i), 8000 + i));
+		var expected = List.of("server [2001:db8::1]:8000;", "server [::1]:8001;",
+				"server 127.0.0.1:8002;", "server example.org:8003;");
+		new ExporterNginxConfig(new ExporterConfig(properties, null)).exportAll("backend", all);
+		var lines = Files.readAllLines(cfg).stream().map(String::trim).filter(s -> s.startsWith("server ")).toList();
+
+		var body = new CompletableFuture<String>();
+		var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/backend", exchange -> {
+			try (exchange) {
+				body.complete(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+				exchange.sendResponseHeaders(200, -1);
+			}
+		});
+		properties.setProperty("-url", "http://127.0.0.1:" + server.getAddress().getPort());
+		var http = new ExporterNginxHttp(new ExporterConfig(properties, null));
+		try {
+			server.start();
+			http.exportAll("backend", all);
+			Assertions.assertAll(
+					() -> Assertions.assertEquals(expected, lines),
+					() -> Assertions.assertEquals(String.join("", expected), body.get(5, TimeUnit.SECONDS)));
+		} finally {
+			http.close();
+			server.stop(0);
+		}
+	}
 
 	@Test
 	public void testMissingBlockAppendedAndRewrittenNextRound() throws Exception {

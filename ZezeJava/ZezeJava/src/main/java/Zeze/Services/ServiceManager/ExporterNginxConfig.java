@@ -151,6 +151,13 @@ public class ExporterNginxConfig implements IExporter {
 		return false;
 	}
 
+	static String serverDirective(BServiceInfo info) {
+		var host = info.getPassiveIp();
+		if (host.indexOf(':') >= 0 && !host.startsWith("["))
+			host = '[' + host + ']';
+		return "server " + host + ':' + info.getPassivePort() + ';';
+	}
+
 	private void exportToLines(String prefix, ArrayList<String> out, String serviceName, BServiceInfosVersion all) {
 		out.add(prefix + "upstream " + serviceName + " {");
 		var ver0 = all.getInfos(version);
@@ -158,7 +165,7 @@ public class ExporterNginxConfig implements IExporter {
 			for (var info : ver0.getSortedIdentities()) {
 				if (info.getPassiveIp().isBlank())
 					continue;
-				out.add(prefix + "    server " + info.getPassiveIp() + ":" + info.getPassivePort() + ";");
+				out.add(prefix + "    " + serverDirective(info));
 			}
 		}
 		out.add(prefix + "}");
