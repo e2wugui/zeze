@@ -6,10 +6,14 @@ import harness.FastServerIds;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,6 +56,37 @@ public class TestCheckpointRunThreadSentinel {
 	@AfterEach
 	public void tearDown() throws Exception {
 		app.stop();
+	}
+
+	@Test
+	public void softProtectRequestReturnsWhileStopWaitsForCheckpoint() throws Exception {
+		var field = Application.class.getDeclaredField("checkpointFuture");
+		field.setAccessible(true);
+		var stopping = new CountDownLatch(1);
+		var running = new CompletableFuture<Void>() {
+			@Override
+			public @Nullable Void get() throws InterruptedException, ExecutionException {
+				stopping.countDown();
+				return super.get();
+			}
+		};
+		field.set(app, running);
+		try (var workers = Executors.newFixedThreadPool(2)) {
+			var stop = workers.submit(() -> {
+				app.stop();
+				return null;
+			});
+			try {
+				assertTrue(stopping.await(5, TimeUnit.SECONDS));
+				assertNotNull(app.getCheckpoint());
+				// 租约守护线程的软保护请求不能等待停机线程持有的 Application 锁。
+				workers.submit(app::checkpointRunThread).get(3, TimeUnit.SECONDS);
+				assertNull(field.get(app), "停机已摘取原任务，不能再投递");
+			} finally {
+				running.complete(null);
+				stop.get(5, TimeUnit.SECONDS);
+			}
+		}
 	}
 
 	@Test

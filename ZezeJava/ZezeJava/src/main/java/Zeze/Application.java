@@ -150,7 +150,8 @@ public final class Application extends ReentrantLock {
 	private @Nullable AppBase appBase;
 	private @Nullable ProviderApp providerApp;
 
-	// 只由持锁者（checkpointRunThread/stop）读写；"checkpoint在跑中"=非null且未完成。
+	// 停机持有 Application 锁等待租约守护线程，守护线程提交检点不能再请求该锁。
+	private final Object checkpointGate = new Object();
 	private @Nullable Future<?> checkpointFuture;
 
 	private static final ConcurrentHashMap<String, Application> instances = new ConcurrentHashMap<>();
@@ -768,8 +769,6 @@ public final class Application extends ReentrantLock {
 			if (startState == StartState.eUninitialized || startState == StartState.eStopped)
 				return;
 
-			startState = StartState.eStopping;
-
 			stopUnderLock();
 
 			unregisterBuiltinTables();
@@ -897,19 +896,24 @@ public final class Application extends ReentrantLock {
 	}
 
 	private void stopUnderLock() {
+		Future<?> running;
+		synchronized (checkpointGate) {
+			startState = StartState.eStopping;
+			running = checkpointFuture;
+			checkpointFuture = null;
+		}
 		// 只移除本实例的注册，避免删除同名实例。
 		instances.remove(getProjectName(), this);
 
-		if (null != checkpointFuture) {
+		if (running != null) {
 			// 检查点任务失败不能中断后续停机步骤。
 			try {
-				checkpointFuture.get();
+				running.get();
 			} catch (java.util.concurrent.ExecutionException e) {
 				logger.error("checkpoint task exception (ignored to complete stop)", e);
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 			}
-			checkpointFuture = null;
 		}
 
 		if (deadlockBreaker != null) {
@@ -1146,19 +1150,13 @@ public final class Application extends ReentrantLock {
 	}
 
 	public void checkpointRunThread() {
-		var cp = checkpoint;
-		if (cp == null)
-			return;
-		lock();
-		try {
+		synchronized (checkpointGate) {
+			var cp = checkpoint;
 			var f = checkpointFuture;
 			// 任务可能在 submit 返回前完成，不能由任务清空字段。
-			// 持 Application 锁检查 Future 是否完成，判断是否可提交下一轮。
-			if (startState == StartState.eStarted && (f == null || f.isDone()))
+			if (startState == StartState.eStarted && cp != null && (f == null || f.isDone()))
 				checkpointFuture = TaskSpec.ofAction(cp::runOnce)
 					.name("CheckpointRunThread").submitNow();
-		} finally {
-			unlock();
 		}
 	}
 
