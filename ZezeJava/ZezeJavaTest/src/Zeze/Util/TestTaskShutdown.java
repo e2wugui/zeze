@@ -1,6 +1,8 @@
 package Zeze.Util;
 
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -28,6 +30,46 @@ public class TestTaskShutdown {
 	@AfterEach
 	public void after() throws Exception {
 		Task.shutdownNow(5_000);
+	}
+
+	@Test
+	public void shutdownNowCancelsQueuedAndDelayedFutures() throws Exception {
+		Task.shutdownNow(5_000);
+		var busy = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		var runs = new AtomicInteger();
+		try (var pool = Executors.newSingleThreadExecutor(); var scheduler = new ScheduledThreadPoolExecutor(1)) {
+			try {
+				Task.initThreadPool(pool, scheduler);
+				var active = pool.submit(() -> {
+					busy.countDown();
+					try {
+						release.await(10, TimeUnit.SECONDS);
+					} catch (InterruptedException e) {
+						return "interrupted";
+					}
+					return "released";
+				});
+				Assertions.assertTrue(busy.await(5, TimeUnit.SECONDS));
+				var queued = TaskSpec.ofAction(runs::incrementAndGet).submitNow();
+				var delayed = TaskSpec.ofAction(runs::incrementAndGet).scheduleNow(60_000);
+				var periodic = TaskSpec.ofAction(runs::incrementAndGet).schedulePeriodNow(60_000, 60_000);
+				Task.shutdownNow(5_000);
+				Assertions.assertEquals("interrupted", active.get(1, TimeUnit.SECONDS));
+				Assertions.assertEquals(0, runs.get());
+				Assertions.assertAll(() -> assertCancelled(queued), () -> assertCancelled(delayed),
+						() -> assertCancelled(periodic));
+			} finally {
+				release.countDown();
+				Task.shutdownNow(5_000);
+			}
+		}
+	}
+
+	private static void assertCancelled(Future<?> task) {
+		Assertions.assertThrows(CancellationException.class, () -> task.get(1, TimeUnit.SECONDS));
+		Assertions.assertTrue(task.isDone());
+		Assertions.assertTrue(task.isCancelled());
 	}
 
 	@Test

@@ -1,7 +1,9 @@
 package Zeze.Util;
 
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -234,6 +236,18 @@ public final class Task {
 		shutdownPools(false, maxAwait);
 	}
 
+	private static void cancelDiscarded(List<Runnable> tasks) {
+		for (var task : tasks) {
+			if (!(task instanceof Future<?> future))
+				continue;
+			try {
+				future.cancel(false);
+			} catch (RuntimeException e) {
+				logger.error("cancel discarded task failed", e);
+			}
+		}
+	}
+
 	// 与 tryInitThreadPool 同锁互斥；先置 null 再等待，使期间新提交明确失败
 	private static void shutdownPools(boolean now, long maxAwait) throws InterruptedException, TimeoutException {
 		ScheduledExecutorService scheduledTmp;
@@ -241,6 +255,7 @@ public final class Task {
 		ExecutorService criticalTmp;
 		TimeoutManager timeoutManagerTmp;
 		java.util.concurrent.ForkJoinPool dbIoTmp;
+		var discarded = new ArrayList<List<Runnable>>(4);
 		taskLock.lock();
 		try {
 			scheduledTmp = threadPoolScheduled;
@@ -256,21 +271,21 @@ public final class Task {
 			if (scheduledTmp != null) {
 				threadPoolScheduled = null;
 				if (now)
-					scheduledTmp.shutdownNow();
+					discarded.add(scheduledTmp.shutdownNow());
 				else
 					scheduledTmp.shutdown();
 			}
 			if (defaultTmp != null) {
 				threadPoolDefault = null;
 				if (now)
-					defaultTmp.shutdownNow();
+					discarded.add(defaultTmp.shutdownNow());
 				else
 					defaultTmp.shutdown();
 			}
 			if (criticalTmp != null) {
 				threadPoolCritical = null;
 				if (now)
-					criticalTmp.shutdownNow();
+					discarded.add(criticalTmp.shutdownNow());
 				else
 					criticalTmp.shutdown();
 			}
@@ -278,7 +293,7 @@ public final class Task {
 			if (dbIoTmp != null) {
 				threadPoolDbIo = null;
 				if (now)
-					dbIoTmp.shutdownNow();
+					discarded.add(dbIoTmp.shutdownNow());
 				else
 					dbIoTmp.shutdown();
 			}
@@ -287,6 +302,8 @@ public final class Task {
 		}
 
 		if (now) {
+			// shutdownNow 只排出未启动任务。取消可能执行用户回调，须在 taskLock 外完成。
+			discarded.forEach(Task::cancelDiscarded);
 			// 锁外补偿被 shutdownNow 丢弃的 one-by-one 派发，允许回调重新初始化或提交
 			if (scheduledTmp != null) {
 				TaskOneByOneQueue.cancelPendingDispatches(scheduledTmp);
