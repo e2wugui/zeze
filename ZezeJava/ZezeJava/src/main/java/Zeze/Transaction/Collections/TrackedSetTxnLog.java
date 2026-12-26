@@ -34,14 +34,7 @@ final class TrackedSetTxnLog<V> extends SetTxnLog<V> {
 
 	@Override
 	public boolean addAll(Collection<? extends V> c) {
-		var old = getValue();
-		if (!super.addAll(c))
-			return false;
-		var m = modifiedForWrite(c.size());
-		for (V item : c)
-			if (!old.contains(item))
-				m.put(item, PRESENT);
-		return true;
+		return updateAll(c, true);
 	}
 
 	@Override
@@ -54,23 +47,27 @@ final class TrackedSetTxnLog<V> extends SetTxnLog<V> {
 
 	@Override
 	public boolean removeAll(Collection<? extends V> c) {
+		return updateAll(c, false);
+	}
+
+	private boolean updateAll(Collection<? extends V> c, boolean add) {
 		var next = getValue();
-		ArrayList<V> removed = null;
+		ArrayList<V> changed = null;
 		for (V item : c) {
-			var updated = next.minus(item);
+			var updated = add ? next.plus(item) : next.minus(item);
 			if (updated != next) {
-				if (removed == null)
-					removed = new ArrayList<>();
-				removed.add(item);
+				if (changed == null)
+					changed = new ArrayList<>();
+				changed.add(item);
 				next = updated;
 			}
 		}
-		if (removed == null)
+		if (changed == null)
 			return false;
 		// 输入可能是集合自身或其实时视图，发布新集合前须完成遍历。
-		var m = modifiedForWrite(removed.size());
-		for (V item : removed)
-			m.put(item, null);
+		var m = modifiedForWrite(changed.size());
+		for (V item : changed)
+			m.put(item, add ? PRESENT : null);
 		setValue(next);
 		return true;
 	}

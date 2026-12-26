@@ -1,5 +1,6 @@
 package Zeze.Transaction.Collections;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
@@ -65,6 +66,8 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 			return;
 		if (m instanceof PSortedMap1)
 			m = ((PSortedMap1<? extends K, ? extends V>)m).getMap(); // 捕获不可变快照
+		else if (isManaged())
+			m = new LinkedHashMap<>(m); // 固定实时视图，并保留比较器等价键的写入顺序。
 
 		for (var e : m.entrySet()) {
 			if (e.getKey() == null)

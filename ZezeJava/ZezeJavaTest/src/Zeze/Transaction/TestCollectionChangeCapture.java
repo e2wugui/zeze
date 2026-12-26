@@ -700,6 +700,42 @@ public class TestCollectionChangeCapture {
 	}
 
 	@Test
+	public void bulkUpdatesFromMissingEntriesReplayAllChanges() throws Exception {
+		var replica = replayEdit("missingEntries", root -> {
+			var set = root.getSet10();
+			var missing = new AbstractList<Integer>() {
+				@Override
+				public Integer get(int index) {
+					return 8;
+				}
+
+				@Override
+				public int size() {
+					return set.contains(8) ? 0 : 1;
+				}
+			};
+			assertTrue(set.addAll(missing));
+			assertFalse(set.addAll(missing));
+			addIfMissing(root.getMap15(), 2L, 8L);
+			addIfMissing(root.getSortedmap1(), 2, 8);
+		});
+		assertAll(
+				() -> assertEquals(Set.of(7, 8), replica.getSet10()),
+				() -> assertEquals(Map.of(1L, 7L, 2L, 8L), replica.getMap15()),
+				() -> assertEquals(Map.of(1, 7, 2, 8), replica.getSortedmap1()));
+	}
+
+	private static <K, V> void addIfMissing(Map<K, V> target, K key, V value) {
+		target.putAll(new AbstractMap<K, V>() {
+			@Override
+			public Set<Entry<K, V>> entrySet() {
+				return target.containsKey(key) ? Set.of() : Set.of(Map.entry(key, value));
+			}
+		});
+		assertEquals(value, target.get(key));
+	}
+
+	@Test
 	public void sortedAssignmentCapturesLiveViewsBeforeClear() throws Exception {
 		var expected = Map.of(2, 20, 3, 30);
 		var replica = replayEdit("sortedAssignment", root -> {
