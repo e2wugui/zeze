@@ -1763,6 +1763,7 @@ public class HttpExchange {
 
 	/**
 	 * 发送文件（支持 If-Modified-Since、单段 Range、缓存头与零拷贝）。
+	 * 当前没有强验证器，携带 If-Range 时忽略 Range，客户端应使用完整响应替换原文件。
 	 *
 	 * @param fileCacheSeconds 客户端缓存秒数（Expires 与 max-age）
 	 */

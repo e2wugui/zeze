@@ -195,7 +195,15 @@ public class TestNettyHttpServer {
 
 	private static void rangeGet(@Nullable String range, int expectStatus, long from, long toExcl)
 			throws Exception {
-		var b = HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10)).uri(URI.create("http://127.0.0.1:" + port + "/testSendFile")).GET();
+		rangeGet(range, expectStatus, from, toExcl, null);
+	}
+
+	private static void rangeGet(@Nullable String range, int expectStatus, long from, long toExcl,
+			@Nullable String ifRange) throws Exception {
+		var b = HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10))
+				.uri(URI.create("http://127.0.0.1:" + port + "/testSendFile")).GET();
+		if (ifRange != null)
+			b.header("If-Range", ifRange);
 		if (range != null)
 			b.header("Range", range);
 		var res = http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
@@ -210,6 +218,16 @@ public class TestNettyHttpServer {
 			Assertions.assertEquals("bytes */1000", actualRange.orElse(""), range);
 		else
 			Assertions.assertTrue(actualRange.isEmpty(), "no content-range expected: " + range);
+	}
+
+	@Test
+	public void unverifiableIfRangeReturnsWholeFile() throws Exception {
+		var modified = requireNonNull(sendFileTmp).lastModified() / 1000;
+		rangeGet("bytes=100-", 200, 0, 1000, HttpServer.getDate(modified - 60).toString());
+		rangeGet("bytes=1500-", 200, 0, 1000, HttpServer.getDate(modified - 60).toString());
+		rangeGet("bytes=100-", 200, 0, 1000, "\"version\"");
+		// 秒级时间戳无法区分同一秒内的多次改写。
+		rangeGet("bytes=100-", 200, 0, 1000, HttpServer.getDate(modified).toString());
 	}
 
 	// N-4缺陷: sendFile把Range的to按exclusive处理（RFC 7233为inclusive闭区间右端点），

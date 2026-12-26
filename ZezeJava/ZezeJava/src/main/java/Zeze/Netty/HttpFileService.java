@@ -85,7 +85,10 @@ final class HttpFileService {
 		var fc = FileChannel.open(file.toPath(), readOnlyOpenOptions);
 		try {
 			var fsize = fc.size();
-			var rangeHeader = req.headers().get(HttpHeaderNames.RANGE);
+			// 不提供强 ETag，秒级 Last-Modified 也无法排除同秒多次改写。
+			// If-Range 无法强验证时必须先忽略 Range，包括本来会返回 416 的范围。
+			var rangeHeader = req.headers().contains(HttpHeaderNames.IF_RANGE)
+					? null : req.headers().get(HttpHeaderNames.RANGE);
 			// 多段 Range 暂不支持，降级为 200 全量发送。
 			var r = rangeHeader != null && rangeHeader.indexOf(',') < 0 ? parseRange(req, HttpHeaderNames.RANGE) : null;
 
