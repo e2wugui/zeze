@@ -5,9 +5,9 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import Zeze.Config;
@@ -105,18 +105,18 @@ public class TestServiceManagerUnsubscribeOrdering {
 	void replayCannotOverwriteNewerFilter(@TempDir Path dir) throws Exception {
 		Task.tryInitThreadPool();
 		try (var server = new ServiceManagerServer(null, 28611, SmTestConfig.withDbHome(dir));
-			 var agent = new Agent(new Config());
-			 var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-			var replayThread = new AtomicReference<Thread>();
+			 var agent = new Agent(new Config())) {
+			// 预置上代订阅，由真实握手触发唯一一次重放，避免与手工 onConnected 发生竞争。
+			var service = "SM.Replay.Filter";
+			agent.getSubscribeStates().put(service, new AbstractAgent.SubscribeState(new BSubscribeInfo(service, 1)));
 			var snapshot = new CompletableFuture<Void>();
 			var resume = new CompletableFuture<Void>();
+			var waits = new AtomicInteger();
 			agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", 28611, false) {
-				private int waits;
-
 				@Override
 				public AsyncSocket WaitReady() {
 					// 重放先注册，再采集订阅快照并等待连接。
-					if (Thread.currentThread() == replayThread.get() && ++waits == 2) {
+					if (waits.incrementAndGet() == 2) {
 						snapshot.complete(null);
 						resume.orTimeout(15, TimeUnit.SECONDS).join();
 					}
@@ -124,20 +124,13 @@ public class TestServiceManagerUnsubscribeOrdering {
 				}
 			});
 			agent.start();
-			waitReadyWithRetry(agent);
-			var service = "SM.Replay.Filter";
-			agent.subscribeService(new BSubscribeInfo(service, 1));
-			var replay = threads.submit(() -> {
-				replayThread.set(Thread.currentThread());
-				agent.onConnected();
-			});
 			var update = new BSubscribeArgument();
 			update.subs.add(new BSubscribeInfo(service, 2));
 			try {
 				snapshot.get(10, TimeUnit.SECONDS);
 				var result = agent.subscribeServicesAsync(update);
+				Assertions.assertEquals(2, waits.get(), "新订阅必须排在尚未发出的重放之后");
 				resume.complete(null);
-				replay.get(10, TimeUnit.SECONDS);
 				result.get(10, TimeUnit.SECONDS);
 			} finally {
 				resume.complete(null);
