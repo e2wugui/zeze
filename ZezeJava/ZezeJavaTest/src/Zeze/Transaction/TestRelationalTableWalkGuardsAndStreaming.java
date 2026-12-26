@@ -223,6 +223,19 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 				Assertions.assertTrue(ddl.contains(mysql ? "val LONGTEXT" : "val text"), ddl);
 				Assertions.assertThrows(UnsupportedOperationException.class,
 						() -> buildRelationalMeta(mapping, "decimal_key", "decimal", "long"));
+
+				var previous = buildSchemas("amount", "long", "decimal").tables.get("amount");
+				var current = buildSchemas("amount", "long", "decimal");
+				var table = current.tables.get("amount");
+				var reopened = Schemas.newRelationalTable(mapping, table, previous);
+				Assertions.assertTrue(reopened.add.isEmpty() && reopened.remove.isEmpty() && reopened.change.isEmpty());
+
+				current.beans.get("WalkBean").getVariables().get(1).name = "renamed";
+				var renamed = Schemas.newRelationalTable(mapping, table, previous);
+				Assertions.assertEquals(1, renamed.change.size());
+				Assertions.assertEquals("renamed", renamed.change.getFirst().name);
+				var text = buildSchemas("amount", "long", "string").tables.get("amount");
+				Assertions.assertThrows(IllegalStateException.class, () -> Schemas.newRelationalTable(mapping, text, previous));
 			} finally {
 				database.close();
 			}

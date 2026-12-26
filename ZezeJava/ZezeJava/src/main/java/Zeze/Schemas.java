@@ -993,6 +993,7 @@ public class Schemas implements Serializable {
 
 			case "dynamic","list","array","set","map","sortedmap"->KVNotNull.create(4, 1); // 这几个类型不是都能互转的。他们的兼容性遵循ByteBuffer的要求，关系映射这里不做检查。
 			case "gtable"->KVNotNull.create(5, 1); // 这几个类型不是都能互转的。他们的兼容性遵循ByteBuffer的要求，关系映射这里不做检查。
+			case "decimal"->KVNotNull.create(6, 1); // 文本存储，逻辑类型只与 decimal 兼容。
 			//@formatter:on
 				default -> throw new UnsupportedOperationException("unknown type=" + type);
 			};
