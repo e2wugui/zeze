@@ -36,6 +36,31 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Isolated // 同步观察派发回滚日志。
 public final class TestTaskOneByOneByKey2BarrierCancel {
 	@Test
+	public void inlineBacklogCannotReverseBarrierOrderAcrossBuckets() {
+		var rejected = new AtomicBoolean(true);
+		var queue = new TaskOneByOneByKey2(2, command -> {
+			if (rejected.get())
+				throw new RejectedExecutionException();
+			command.run();
+		});
+		var keys = List.of(0, 1);
+		var order = new ArrayList<String>();
+		var first = new AtomicBoolean(true);
+		// 两桶均保留积压任务，无论哪桶先派发，首个旧任务都会重入提交同一组键。
+		for (var key : keys) {
+			assertThrows(RejectedExecutionException.class, () -> TaskSpec.ofAction(() -> {
+				if (first.getAndSet(false))
+					queue.executeCyclicBarrier(keys, "inner", () -> order.add("inner"), DispatchMode.Normal);
+			}).dispatchMode(DispatchMode.Normal).executeOneByOne(key, queue));
+		}
+		rejected.set(false);
+		queue.executeCyclicBarrier(keys, "outer", () -> order.add("outer"), DispatchMode.Normal);
+		for (var key : keys)
+			TaskSpec.ofAction(() -> order.add("after" + key)).executeOneByOne(key, queue);
+		assertEquals(List.of("outer", "inner", "after0", "after1"), order);
+	}
+
+	@Test
 	public void shutdownDuringDispatchPreservesOnlyAcceptedBarrier() {
 		for (boolean reject : List.of(true, false)) {
 			var calls = new AtomicInteger();

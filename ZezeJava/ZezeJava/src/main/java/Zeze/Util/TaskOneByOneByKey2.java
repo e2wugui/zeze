@@ -2,6 +2,7 @@ package Zeze.Util;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -11,6 +12,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.IntFunction;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import org.apache.logging.log4j.LogManager;
@@ -197,57 +199,58 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 
 	public <T> void executeCyclicBarrier(Collection<T> keys, Procedure procedure,
 										 @Nullable DispatchMode mode) {
-		lock();
-		try {
-			if (keys.isEmpty())
-				throw new IllegalArgumentException("CyclicBarrier keys is empty.");
-
-			var group = new HashMap<TaskOneByOne, OutInt>();
-			int count = 0;
-			for (var key : keys) {
-				group.computeIfAbsent(bucket(key), __ -> new OutInt()).value++;
-				count++;
-			}
-			var barrier = new BarrierProcedure(procedure, count);
-			try {
-				for (var e : group.entrySet()) {
-					var sum = e.getValue().value;
-					e.getKey().executeBarrier(barrier, sum, mode);
-				}
-			} catch (Throwable ex) {
-				barrier.cancel();
-				throw ex;
-			}
-		} finally {
-			unlock();
-		}
+		submitBarrier(keys, count -> new BarrierProcedure(procedure, count), mode);
 	}
 
 	public <T> void executeCyclicBarrier(Collection<T> keys, String actionName,
 										 Action0 action, @Nullable DispatchMode mode) {
+		submitBarrier(keys, count -> new BarrierAction(actionName, action, count), mode);
+	}
+
+	private void submitBarrier(Collection<?> keys, IntFunction<Barrier> factory, @Nullable DispatchMode mode) {
+		if (keys.isEmpty())
+			throw new IllegalArgumentException("CyclicBarrier keys is empty.");
+		var group = new HashMap<TaskOneByOne, OutInt>();
+		int count = 0;
+		for (var key : keys) {
+			group.computeIfAbsent(bucket(key), __ -> new OutInt()).value++;
+			count++;
+		}
+
+		var barrier = factory.apply(count);
+		var claimed = new ArrayList<TaskOneByOne>(group.size());
+		Throwable failure = null;
 		lock();
 		try {
-			if (keys.isEmpty())
-				throw new IllegalArgumentException("CyclicBarrier keys is empty.");
-
-			var group = new HashMap<TaskOneByOne, OutInt>();
-			int count = 0;
-			for (var key : keys) {
-				group.computeIfAbsent(bucket(key), __ -> new OutInt()).value++;
-				count++;
+			// 全部桶按同一顺序入队后才能派发，避免积压任务内联重入时插入另一道屏障。
+			getExecutor(mode);
+			for (var entry : group.entrySet()) {
+				var bucket = entry.getKey();
+				if (bucket.enqueueBarrier(barrier, entry.getValue().value, mode))
+					claimed.add(bucket);
 			}
-			var barrier = new BarrierAction(actionName, action, count);
-			try {
-				for (var e : group.entrySet()) {
-					var sum = e.getValue().value;
-					e.getKey().executeBarrier(barrier, sum, mode);
-				}
-			} catch (Throwable ex) {
-				barrier.cancel();
-				throw ex;
-			}
+		} catch (Throwable e) {
+			barrier.markCanceled();
+			failure = e;
 		} finally {
 			unlock();
+		}
+
+		// 即使部分派发失败，剩余认领也必须逐一驱动或回滚，避免冻结后续任务。
+		for (var bucket : claimed) {
+			try {
+				bucket.runNext(false, barrier);
+			} catch (Throwable e) {
+				barrier.markCanceled();
+				if (failure == null)
+					failure = e;
+				else if (failure != e)
+					failure.addSuppressed(e);
+			}
+		}
+		if (failure != null) {
+			barrier.cancel();
+			throw Zeze.Util.Task.forceThrow(failure);
 		}
 	}
 
@@ -628,8 +631,14 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 			submit(new TaskBodyTask(body, name, mode), notEnqueued);
 		}
 
+		private boolean enqueueBarrier(Barrier barrier, int sum, @Nullable DispatchMode mode) {
+			return enqueue(new TaskBarrier(barrier, sum, mode));
+		}
+
 		void executeBarrier(Barrier barrier, int sum, @Nullable DispatchMode mode) {
-			submit(new TaskBarrier(barrier, sum, mode));
+			getExecutor(mode);
+			if (enqueueBarrier(barrier, sum, mode))
+				runNext(false, barrier);
 		}
 
 		private void submit(Task task) {
@@ -652,9 +661,13 @@ public final class TaskOneByOneByKey2 extends ReentrantLock {
 				throw e;
 			}
 
+			if (enqueue(task))
+				runNext(false, null);
+		}
+
+		private boolean enqueue(Task task) {
 			queue.offer(task);
-			if ((boolean)vhSubmitted.compareAndSet(this, false, true))
-				runNext(false, task instanceof TaskBarrier b ? b.barrier : null);
+			return (boolean)vhSubmitted.compareAndSet(this, false, true);
 		}
 
 		private @Nullable Task pollTask() {
