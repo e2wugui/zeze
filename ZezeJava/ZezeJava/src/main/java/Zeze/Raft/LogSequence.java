@@ -1155,7 +1155,7 @@ public class LogSequence {
 			heartbeat.Argument.setLeaderCommit(commitIndex);
 			long sendBoot = Zeze.Util.BootClock.bootTimeNanos();
 			heartbeat.Send(socket, (p) -> {
-				if (heartbeat.isTimeout())
+				if (heartbeat.isTimeout() || heartbeat.getResultCode() != Procedure.Success)
 					return 0;
 
 				raft.lock();
@@ -1630,6 +1630,11 @@ public class LogSequence {
 			}
 			if (r.isTimeout()) {
 				trySendAppendEntries(connector, r); // 超时重发
+				return Procedure.Success;
+			}
+			if (r.getResultCode() != Procedure.Success) {
+				// 断链 ErrorSendFail 等非成功应答不得伪造多数派 ACK 或误回退 nextIndex
+				connector.setPending(null);
 				return Procedure.Success;
 			}
 			connector.recordQuorumAck(term, sendBootNanos);

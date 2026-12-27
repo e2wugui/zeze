@@ -44,6 +44,11 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 
 	public DatabaseLeaseControlPlane(Database primaryDatabase, Collection<Database> allDatabases) {
 		this.primaryDatabase = primaryDatabase;
+		if (primaryDatabase.getDirectOperates() instanceof Database.NullOperates) {
+			throw new IllegalStateException(
+					"Primary database for LeaseControlPlane has DisableOperates=true (NullOperates): "
+							+ primaryDatabase.getClass().getSimpleName() + " url=" + primaryDatabase.getDatabaseUrl());
+		}
 		if (!primaryDatabase.isLocalSingleProcess() && !primaryDatabase.supportsLeaseFence()) {
 			throw new IllegalStateException(
 					"Primary database does not support Paradigm-D lease fence: "
@@ -165,7 +170,9 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		boolean isRevoked(long epoch) {
 			if (activeLeases.containsKey(epoch))
 				return false;
-			return epoch <= revokedWatermark || revokedEpochs.contains(epoch) || pendingFenceRevokeEpochs.contains(epoch);
+			// 凡已分配（<= nextEpoch）且不在 activeLeases 的代次均为已结束或已吊销，严禁被任何路径复活
+			return epoch <= nextEpoch || epoch <= revokedWatermark
+					|| revokedEpochs.contains(epoch) || pendingFenceRevokeEpochs.contains(epoch);
 		}
 	}
 
@@ -244,7 +251,12 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			boolean topologyChanged = !state.topologyHash.isEmpty()
 					&& (!state.topologyHash.equals(topologyHash) || state.shardCount != shardCount);
 			if (topologyChanged) {
-				// 扩缩容/拓扑变更：将旧拓扑下残留的所有未关闭活跃租约（含缩容裁撤的孤儿分片）一律标为 REVOKED 与待写墓碑。
+				// 扩缩容/拓扑变更：同步递增所有已知分片任期，强迫旧环残留分片立即自检退位，杜绝双环脑裂；
+				// 并将旧拓扑下残留的所有未关闭活跃租约一律标为 REVOKED 与待写墓碑。
+				for (var sid : new ArrayList<>(state.shardTerms.keySet())) {
+					if (sid != shardIndex)
+						state.shardTerms.merge(sid, 1L, Long::sum);
+				}
 				for (var ep : new ArrayList<>(state.activeLeases.keySet())) {
 					state.activeLeases.remove(ep);
 					state.revokedEpochs.add(ep);
@@ -469,6 +481,17 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		}
 		if (fenceDatabases.isEmpty())
 			return state.revokedWatermark;
+		// 若存在因瞬时故障残留的 pendingFenceRevokeEpochs，在周期 GC 前主动排空补写并清理，避免永久钉死 GC 水位
+		if (!state.pendingFenceRevokeEpochs.isEmpty()) {
+			var pending = List.copyOf(state.pendingFenceRevokeEpochs);
+			var completed = new ArrayList<Long>(pending.size());
+			for (long ep : pending) {
+				revokeInAllFenceDatabases(deploymentId, ep, LeaseFence.DEFAULT_SLOT_COUNT);
+				completed.add(ep);
+			}
+			clearPendingFenceRevokes(deploymentId, completed);
+			state = readControl(deploymentId);
+		}
 		// 仅清理严格小于所有活跃租约且不在 pendingFenceRevokeEpochs 中的历史已吊销墓碑
 		ActiveLeaseRecord oldestActive = null;
 		for (var rec : state.activeLeases.values()) {

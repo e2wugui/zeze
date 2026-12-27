@@ -521,22 +521,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 				database.put(tableName, buckets);
 				return;
 			}
-			var oldRaft = new HashSet<String>();
-			for (var bucket : table.buckets())
-				oldRaft.add(bucket.getRaftConfig());
-			for (var bucket : buckets.buckets())
-				oldRaft.remove(bucket.getRaftConfig());
-			for (var raft : oldRaft) {
-				var agent = agents.remove(raft);
-				if (null != agent) {
-					agentActiveTimes.remove(raft);
-					try {
-						agent.close();
-					} catch (Exception e) {
-						logger.error("", e);
-					}
-				}
-			}
+			// 仅更新路由表；旧桶 agent 留给 reclaimIdleAgents 延迟回收，严禁立即 close 斩断在途 2PC Prepare/Commit/Undo RPC
 			database.put(tableName, buckets);
 		} finally {
 			unlock();

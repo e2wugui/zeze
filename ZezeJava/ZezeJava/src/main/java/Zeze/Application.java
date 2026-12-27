@@ -370,6 +370,10 @@ public final class Application extends ReentrantLock {
 	 */
 	public void haltNow(int exitCode, String reason) {
 		fatalStopping = true;
+		// 必须在长达 200ms 的日志刷盘窗口之前立即将 globalAgent 摘要置为 tainted，阻断一切并发读旁路与刷盘！
+		var ga = globalAgent;
+		if (ga != null)
+			ga.markSummaryTainted();
 		if (halted.compareAndSet(false, true)) {
 			if (!customHaltHandler) {
 				try {
@@ -1106,9 +1110,15 @@ public final class Application extends ReentrantLock {
 				return;
 			}
 			if (global.isAnyLeaseEnabled()) {
-				long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(
-						global.getMinLeaseDeadlineBootNanos() - BootClock.bootTimeNanos());
-				remaining = Math.min(remaining, leaseRemainMs);
+				long deadline = global.getMinLeaseDeadlineBootNanos();
+				long nowBoot = BootClock.bootTimeNanos();
+				// 严防并发 taint 将 deadline 置为 Long.MIN_VALUE 后减法有符号下溢反转成正数！
+				if (deadline == Long.MIN_VALUE || nowBoot >= deadline) {
+					remaining = 0L;
+				} else {
+					long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
+					remaining = Math.min(remaining, leaseRemainMs);
+				}
 			}
 		}
 		zeze.fatalStopping = true;

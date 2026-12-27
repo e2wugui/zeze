@@ -86,6 +86,10 @@ public interface IGlobalAgent {
 	default void beginDraining() {
 	}
 
+	/** 仅置污点标志（不调用 haltNow），供 {@link Zeze.Application#haltNow} 首行无锁阻断并发读旁路。 */
+	default void markSummaryTainted() {
+	}
+
 	/** 将全部活跃分片租约标记为 TAINTED_HALT 并立即熔断进程。 */
 	default void markAllTaintedAndHalt(String reason) {
 		if (getAgentCount() > 0)

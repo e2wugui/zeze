@@ -308,8 +308,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			if (isTraceEnabled)
 				logger.trace("reduceShare NewState={} {}", rpc.Argument.state, r);
 			if (r == null) {
-				if (ga != null)
-					ga.onModifyReleased(rpc.Argument.globalKey);
+				// 严禁在 r == null 时调 onModifyReleased：TableX.load 不持 lockey，并发重建的新记录可能已获得 Modify
 				if (isTraceEnabled)
 					logger.trace("reduceShare SendResult 1 r=null");
 				rpc.Result.state = StateInvalid;
@@ -333,8 +332,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				switch (r.getState()) {
 				case StateRemoved: // impossible! safe only.
 				case StateInvalid:
-					if (ga != null)
-						ga.onModifyReleased(rpc.Argument.globalKey);
+					// 仅当锁定的有效记录实际离开 StateModify 时才移除 modifyKeys，严防旧 StateRemoved 误删并发重建新记录的 Modify 登记
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsInvalid);
@@ -346,8 +344,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					}
 					break;
 				case StateShare:
-					if (ga != null)
-						ga.onModifyReleased(rpc.Argument.globalKey);
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsShare);
@@ -461,8 +457,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			if (isTraceEnabled)
 				logger.trace("reduceInvalid NewState={} {}", rpc.Argument.state, r);
 			if (r == null) {
-				if (ga != null)
-					ga.onModifyReleased(rpc.Argument.globalKey);
+				// 严禁在 r == null 时调 onModifyReleased：TableX.load 不持 lockey，并发重建的新记录可能已获得 Modify
 				rpc.Result.state = StateInvalid;
 				if (isTraceEnabled)
 					logger.trace("reduceInvalid SendResult 1 r=null");
@@ -486,11 +481,11 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				}
 				r.setNotFresh(); // 被降级不再新鲜。
 				boolean shouldInvalidate = false;
+				boolean wasModify = false;
 				switch (r.getState()) {
 				case StateRemoved: // impossible! safe only.
 				case StateInvalid:
-					if (ga != null)
-						ga.onModifyReleased(rpc.Argument.globalKey);
+					// 仅当锁定的有效记录实际离开 StateModify 时才移除 modifyKeys，严防旧 StateRemoved 误删并发重建新记录的 Modify 登记
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					rpc.setResultCode(GlobalCacheManagerConst.ReduceInvalidAlreadyIsInvalid);
@@ -505,8 +500,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					shouldInvalidate = true;
 					if (!r.getDirty()) {
 						r.setState(StateInvalid);
-						if (ga != null)
-							ga.onModifyReleased(rpc.Argument.globalKey);
 						rpc.Result.reducedTid = r.getTid();
 						r.setTid(null);
 						ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.REDUCE_INVALID).increment();
@@ -518,6 +511,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					break;
 				case StateModify:
 					shouldInvalidate = true;
+					wasModify = true;
 					if (!r.getDirty()) {
 						r.setState(StateInvalid);
 						if (ga != null)
@@ -540,7 +534,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					r.setTid(null);
 					ZezeCounter.instance.tableCounter(getId(), ZezeCounter.TableMetric.REDUCE_INVALID).increment();
 				}
-				if (ga != null)
+				if (wasModify && ga != null)
 					ga.onModifyReleased(rpc.Argument.globalKey);
 				if (isTraceEnabled)
 					logger.trace("reduceInvalid SendResult 4 {}", r);
@@ -850,11 +844,17 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	}
 
 	public long getDatabaseSize() {
-		return requireStorage().getDatabaseTable().getSize();
+		assertGlobalLeaseValid();
+		long size = requireStorage().getDatabaseTable().getSize();
+		assertGlobalLeaseValid();
+		return size;
 	}
 
 	public long getDatabaseSizeApproximation() {
-		return requireStorage().getDatabaseTable().getSizeApproximation();
+		assertGlobalLeaseValid();
+		long size = requireStorage().getDatabaseTable().getSizeApproximation();
+		assertGlobalLeaseValid();
+		return size;
 	}
 
 	public final @Nullable K walk(@Nullable K exclusiveStartKey, int proposeLimit,
@@ -922,40 +922,70 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 * @param callback walk callback
 	 * @return count
 	 */
+	private TableWalkHandleRaw wrapLeaseCheckedRawHandle(TableWalkHandleRaw callback) {
+		return (k, v) -> {
+			assertGlobalLeaseValid();
+			return callback.handle(k, v);
+		};
+	}
+
+	private TableWalkKeyRaw wrapLeaseCheckedRawKey(TableWalkKeyRaw callback) {
+		return k -> {
+			assertGlobalLeaseValid();
+			return callback.handle(k);
+		};
+	}
+
 	public final long walkDatabaseRaw(TableWalkHandleRaw callback) throws Exception {
-		return requireRawTable(null).walk(callback);
+		long count = requireRawTable(null).walk(wrapLeaseCheckedRawHandle(callback));
+		assertGlobalLeaseValid();
+		return count;
 	}
 
 	public final long walkDatabaseRawDesc(TableWalkHandleRaw callback) throws Exception {
-		return requireRawTable(null).walkDesc(callback);
+		long count = requireRawTable(null).walkDesc(wrapLeaseCheckedRawHandle(callback));
+		assertGlobalLeaseValid();
+		return count;
 	}
 
 	public final long walkDatabaseRawKey(TableWalkKeyRaw callback) throws Exception {
-		return requireRawTable(null).walkKey(callback);
+		long count = requireRawTable(null).walkKey(wrapLeaseCheckedRawKey(callback));
+		assertGlobalLeaseValid();
+		return count;
 	}
 
 	public final long walkDatabaseRawKeyDesc(TableWalkKeyRaw callback) throws Exception {
-		return requireRawTable(null).walkKeyDesc(callback);
+		long count = requireRawTable(null).walkKeyDesc(wrapLeaseCheckedRawKey(callback));
+		assertGlobalLeaseValid();
+		return count;
 	}
 
 	public final @Nullable ByteBuffer walkDatabaseRaw(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 													  TableWalkHandleRaw callback) throws Exception {
-		return requireRawTable(exclusiveStartKey).walk(exclusiveStartKey, proposeLimit, callback);
+		var cursor = requireRawTable(exclusiveStartKey).walk(exclusiveStartKey, proposeLimit, wrapLeaseCheckedRawHandle(callback));
+		assertGlobalLeaseValid();
+		return cursor;
 	}
 
 	public final @Nullable ByteBuffer walkDatabaseRawDesc(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 														  TableWalkHandleRaw callback) throws Exception {
-		return requireRawTable(exclusiveStartKey).walkDesc(exclusiveStartKey, proposeLimit, callback);
+		var cursor = requireRawTable(exclusiveStartKey).walkDesc(exclusiveStartKey, proposeLimit, wrapLeaseCheckedRawHandle(callback));
+		assertGlobalLeaseValid();
+		return cursor;
 	}
 
 	public final @Nullable ByteBuffer walkDatabaseRawKey(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 														 TableWalkKeyRaw callback) throws Exception {
-		return requireRawTable(exclusiveStartKey).walkKey(exclusiveStartKey, proposeLimit, callback);
+		var cursor = requireRawTable(exclusiveStartKey).walkKey(exclusiveStartKey, proposeLimit, wrapLeaseCheckedRawKey(callback));
+		assertGlobalLeaseValid();
+		return cursor;
 	}
 
 	public final @Nullable ByteBuffer walkDatabaseRawKeyDesc(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 															 TableWalkKeyRaw callback) throws Exception {
-		return requireRawTable(exclusiveStartKey).walkKeyDesc(exclusiveStartKey, proposeLimit, callback);
+		var cursor = requireRawTable(exclusiveStartKey).walkKeyDesc(exclusiveStartKey, proposeLimit, wrapLeaseCheckedRawKey(callback));
+		assertGlobalLeaseValid();
+		return cursor;
 	}
 
 	/**

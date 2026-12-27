@@ -1212,14 +1212,10 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 	@Override
 	public boolean isTransientWriteConflict(Throwable e) {
-		for (Throwable t = e; t != null; t = t.getCause()) {
-			if (t instanceof SQLException se) {
-				var state = se.getSQLState();
-				if ("40P01".equals(state) || "40001".equals(state))
-					return true;
-			}
-		}
-		return false;
+		return hasSqlConflict(e, se -> {
+			var state = se.getSQLState();
+			return "40P01".equals(state) || "40001".equals(state) || "55P03".equals(state);
+		});
 	}
 
 	@Override

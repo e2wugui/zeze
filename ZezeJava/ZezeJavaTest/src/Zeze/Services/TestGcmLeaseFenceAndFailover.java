@@ -1254,4 +1254,124 @@ public class TestGcmLeaseFenceAndFailover {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	public void testControlPlaneMultiShardTermBumpTrimContractAndAtomicReclaim() throws Exception {
+		Task.tryInitThreadPool();
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl("lease_cp_adversarial_" + nextId.getAndIncrement());
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+			String dep = "dep-cp-adv";
+
+			// 1. P0-6: 多片拓扑变更必须递增所有已知分片 term，迫使旧环残留分片退位
+			var s0 = cp.electLeaderAndBumpTerm(dep, 0, "topo-v1", 2, 16);
+			var s1 = cp.electLeaderAndBumpTerm(dep, 1, "topo-v1", 2, 16);
+			Assertions.assertEquals(1L, s0.gcmTerm());
+			Assertions.assertEquals(1L, s1.gcmTerm());
+
+			var s0New = cp.electLeaderAndBumpTerm(dep, 0, "topo-v2", 3, 16);
+			Assertions.assertEquals(2L, s0New.gcmTerm());
+			Assertions.assertEquals(2L, cp.getCurrentTerm(dep, 1),
+					"Topology change must also bump other shards' terms so old-ring shards step down");
+
+			// 2. P0-8: minActiveEpoch 被长寿会话钉死导致 revokedEpochs 淘汰后，isEpochRevoked 仍必须返回 true
+			long pinnedEp = cp.allocateEpochAndRegisterLease(dep, 0, s0New.gcmTerm(), 1, 1001L);
+			long oldRevoked = cp.allocateEpochAndRegisterLease(dep, 0, s0New.gcmTerm(), 2, 1002L);
+			cp.markLeaseRevokedAndFence(dep, 0, s0New.gcmTerm(), oldRevoked, 4);
+			for (int i = 0; i < 4105; i++) {
+				long ep = cp.allocateEpochAndRegisterLease(dep, 0, s0New.gcmTerm(), 100 + (i % 64), 2000L + i);
+				cp.markLeaseRevokedAndFence(dep, 0, s0New.gcmTerm(), ep, 1);
+			}
+			Assertions.assertFalse(cp.isEpochRevoked(dep, pinnedEp), "Active pinned epoch must stay active");
+			Assertions.assertTrue(cp.isEpochRevoked(dep, oldRevoked),
+					"Evicted historical revoked epoch must still report revoked=true");
+
+			// 3. P0-7 & P0-9: GcmLeaseCoordinator 满缓存淘汰不得踢出刚标记的 protectEpoch，且 tryCompleteReclaim 原子互斥
+			var coord = GcmLeaseCoordinator.open(
+					null, cp, List.of(db), dep, 0, 3, "topo-v2", 30_000, 35_000, 4);
+			try {
+				for (long ep = 10000L; ep < 10000L + 8192L; ep++)
+					coord.markLocalRevoked(ep);
+				coord.markLocalRevoked(10L);
+				Assertions.assertTrue(coord.isEpochRevokedLocal(10L),
+						"Newly marked protectEpoch=10 must NOT be immediately evicted by ascending trim");
+
+				// 构造 RECLAIM 条目验证 tryCompleteReclaim 原子抢占
+				Assertions.assertTrue(coord.tryCompleteReclaim(pinnedEp),
+						"First tryCompleteReclaim on PENDING/unrevoked epoch succeeds");
+				coord.markLocalRevoked(oldRevoked);
+				Assertions.assertFalse(coord.tryCompleteReclaim(oldRevoked),
+						"tryCompleteReclaim must reject locally revoked epoch");
+			} finally {
+				coord.close();
+			}
+		} finally {
+			db.close();
+		}
+	}
+
+	@Test
+	public void testHaltAfterCheckpointMinValueUnderflowModifyKeysGuardAndDatabaseWalkChecks() throws Exception {
+		Task.tryInitThreadPool();
+		int baseId = nextId.getAndAdd(1);
+		String dbUrl = "lease_fence_round2_gs_" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta("dep-r2-gs-" + baseId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl)) {
+			a.write(1L, 100);
+			a.write(2L, 200);
+			a.app.checkpointRun();
+
+			// 1. P0-12: TableX.reduceInvalid 在缓存缺失（r == null）时绝不可误删 agent.modifyKeys 中并发重建的键
+			var gkeyMissing = a.table.encodeGlobalKey(999L);
+			var ga = (GlobalAgent)Objects.requireNonNull(a.app.getGlobalAgent());
+			ga.onModifyAcquired(gkeyMissing);
+			var reduce = new Zeze.Services.GlobalCacheManager.Reduce(gkeyMissing, GlobalCacheManagerConst.StateInvalid);
+			var bb = Zeze.Serialize.ByteBuffer.Wrap(gkeyMissing);
+			bb.ReadInt4();
+			a.table.reduceInvalid(reduce, bb);
+			var modifyKeys = (java.util.Set<?>)readField(a.agent(), "modifyKeys");
+			Assertions.assertTrue(modifyKeys.contains(gkeyMissing),
+					"reduceInvalid on r==null must NOT wipe modifyKeys (prevents race with concurrent TableX.load)");
+			ga.onModifyReleased(gkeyMissing);
+
+			// 2. P0-13: walkDatabaseRaw / walkDatabase 逐行租约校验 + getDatabaseSize 租约校验
+			Objects.requireNonNull(a.app.getAchillesHeelDaemon()).stopAndJoin();
+			long expired = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1);
+			// 2a. 扫描中途租约过期 -> 下一行回调前即抛出 LeaseHaltedError
+			var rowsSeen = new AtomicInteger();
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.table.walkDatabaseRaw((k, v) -> {
+				rowsSeen.incrementAndGet();
+				try {
+					writeField(a.agent(), "leaseDeadlineBootNanos", expired);
+					writeField(ga, "minLeaseDeadlineBootNanos", expired);
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+				return true;
+			}));
+			Assertions.assertEquals(1, rowsSeen.get(), "walkDatabaseRaw must halt before 2nd row after lease expiry");
+
+			// 2b. getDatabaseSize / getDatabaseSizeApproximation 在租约过期后必须熔断
+			resetHaltAndExpire(a, ga, a.agent(), expired);
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.table.getDatabaseSize());
+			resetHaltAndExpire(a, ga, a.agent(), expired);
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.table.getDatabaseSizeApproximation());
+
+			// 3. P0-11: minLeaseDeadlineBootNanos == Long.MIN_VALUE（即使 anyTainted 尚未可见）绝不因减法下溢跳过熔断
+			resetHaltAndExpire(a, ga, a.agent(), Long.MIN_VALUE);
+			writeField(ga, "anyTainted", false);
+			a.haltExitCode.set(0);
+			Assertions.assertThrows(Application.LeaseHaltedError.class,
+					() -> Application.haltAfterCheckpoint(a.app, 777));
+			Assertions.assertEquals(777, a.haltExitCode.get(),
+					"haltAfterCheckpoint must immediately halt on Long.MIN_VALUE deadline without signed underflow");
+		} finally {
+			gcm.stop();
+		}
+	}
 }

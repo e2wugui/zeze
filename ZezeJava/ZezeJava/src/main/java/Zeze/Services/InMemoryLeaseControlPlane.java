@@ -88,6 +88,10 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			boolean topologyChanged = !state.topologyHash.isEmpty()
 					&& (!state.topologyHash.equals(topologyHash) || state.shardCount != shardCount);
 			if (topologyChanged) {
+				for (var sid : new ArrayList<>(state.shardTerms.keySet())) {
+					if (sid != shardIndex)
+						state.shardTerms.merge(sid, 1L, Long::sum);
+				}
 				for (var ep : new ArrayList<>(state.activeLeases.keySet())) {
 					state.activeLeases.remove(ep);
 					state.revokedEpochs.add(ep);
@@ -252,7 +256,8 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			var state = getOrCreate(deploymentId);
 			if (state.activeLeases.containsKey(permissionEpoch))
 				return false;
-			return permissionEpoch <= state.revokedWatermark || state.revokedEpochs.contains(permissionEpoch);
+			return permissionEpoch <= state.nextEpoch || permissionEpoch <= state.revokedWatermark
+					|| state.revokedEpochs.contains(permissionEpoch);
 		} finally {
 			lock.unlock();
 		}

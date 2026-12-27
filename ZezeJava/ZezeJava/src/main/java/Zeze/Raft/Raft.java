@@ -74,10 +74,15 @@ public final class Raft {
 	private final Condition condition = mutex.newCondition();
 
 	private @Nullable Action0 onLeaderReady; // Leader 就绪回调
+	private @Nullable Action0 onStepDown; // Leader 退位回调（严禁在回调内再阻塞或反向拿外部锁，应异步派发清理）
 	@Nullable Action0 onFollowerReceiveKeepAlive;
 
 	public void setOnLeaderReady(@Nullable Action0 action) {
 		onLeaderReady = action;
+	}
+
+	public void setOnStepDown(@Nullable Action0 action) {
+		onStepDown = action;
 	}
 
 	public void setOnFollowerReceiveKeepAlive(@Nullable Action0 action) {
@@ -161,19 +166,17 @@ public final class Raft {
 	public boolean isLeaderQuorumFresh(long maxAgeNanos) {
 		if (!isWorkingLeader())
 			return false;
-		int halfCount = raftConfig.getHalfCount();
-		if (halfCount <= 1)
+		int majorityCount = raftConfig.getMajorityCount();
+		if (majorityCount <= 1)
 			return true;
 		long curTerm = logSequence.getTerm();
 		long nowBoot = Zeze.Util.BootClock.bootTimeNanos();
-		if (leaderReadyTerm == curTerm && (nowBoot - leaderReadyBootNanos) <= maxAgeNanos)
-			return true;
 		var alive = new int[]{1}; // 本节点自身计 1 票
 		server.getConfig().forEachConnector(c -> {
 			if (((Server.ConnectorEx)c).isQuorumAckFresh(curTerm, nowBoot, maxAgeNanos))
 				alive[0]++;
 		});
-		return alive[0] >= halfCount;
+		return alive[0] >= majorityCount;
 	}
 
 	public static void executeImportantTask(Runnable task) {
@@ -970,6 +973,14 @@ public final class Raft {
 		case Follower:
 			logger.info("RaftState {}: Leader->Follower", getName());
 			state = RaftState.Follower;
+			var stepDown = onStepDown;
+			if (stepDown != null) {
+				try {
+					stepDown.run();
+				} catch (Throwable ex) {
+					logger.error("Raft onStepDown callback failed: {}", getName(), ex);
+				}
+			}
 			return;
 		case Candidate:
 			logger.error("RaftState {} Impossible! Leader->Candidate", getName());

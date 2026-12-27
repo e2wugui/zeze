@@ -581,6 +581,210 @@ public class TestDbh2LeaseFenceBucketGuard {
 		}
 	}
 
+	@Test
+	void testBusinessBucketResurrectionNotFilteredAndSharedFloorLockAllowsConcurrentActivate(@TempDir Path tempDir)
+			throws Exception {
+		Task.tryInitThreadPool();
+		// 1. P0-16 回归：业务桶复活提交（Fenced=true，值首字节恰为 0x02/0x01 且 >=9B）绝不可被 filterStaleFenceResurrection 误丢弃
+		var raftConfigBiz = buildRaftConfig(allocatePorts(3));
+		var dbBiz = new RocksDatabase(tempDir.resolve("biz_resurrect").toString());
+		var taskOneByOne = new TaskOneByOneByKey();
+		var bizNodes = new ArrayList<Dbh2>();
+		for (var nodeCfg : Zeze.Raft.RaftConfig.loadFromString(raftConfigBiz).getNodes().values()) {
+			var nodeXml = raftConfigBiz.replaceFirst("<raft ",
+					"<raft DbHome=\"" + java.util.regex.Matcher.quoteReplacement(
+							tempDir.resolve("biz_" + nodeCfg.getName().replace(':', '_')).toString()) + "\" ");
+			bizNodes.add(new Dbh2(null, nodeCfg.getName(), dbBiz,
+					Zeze.Raft.RaftConfig.loadFromString(nodeXml), null, taskOneByOne));
+		}
+		var bizAgent = new Dbh2Agent(raftConfigBiz);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(bizNodes);
+			var meta = new BBucketMeta.Data();
+			meta.setDatabaseName("db");
+			meta.setTableName("tRole");
+			meta.setRaftConfig("");
+			meta.setKeyFirst(Binary.Empty);
+			meta.setKeyLast(Binary.Empty);
+			bizAgent.setBucketMeta(meta);
+
+			var k = new Binary("biz-key".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			// 原值恰好首字节 0x02（STATE_REVOKED）、长度 12 字节
+			var oldVal = new Binary(new byte[]{2, 10, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3});
+			// 新值恰好首字节 0x01（STATE_ACTIVE）、长度 12 字节
+			var newVal = new Binary(new byte[]{1, 1, 0, 0, 0, 0, 0, 0, 0, 9, 8, 7});
+
+			var p1 = new BPrepareBatch.Data("", "db", "tRole", null);
+			p1.getBatch().setTid(1L);
+			p1.getBatch().getPuts().put(k, oldVal);
+			bizAgent.prepareBatch(p1).await();
+			bizAgent.commitBatch(1L).await();
+
+			// 直接在 leader 状态机模拟：Fenced=true 的业务批次落入 undonePending 后被迟到 commitBatch 复活
+			Dbh2StateMachine leaderSm = null;
+			for (var n : bizNodes) {
+				if (n.getRaft().isLeader())
+					leaderSm = n.getStateMachine();
+			}
+			Assertions.assertNotNull(leaderSm);
+			var resBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
+			resBatch.setTid(2L);
+			resBatch.setFenced(true);
+			resBatch.getPuts().put(k, newVal);
+			var undoneField = Dbh2StateMachine.class.getDeclaredField("undonePending");
+			undoneField.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			var undoneMap = (java.util.Map<Long, Object>)undoneField.get(leaderSm);
+			var undoneEntryClass = Class.forName("Zeze.Dbh2.Dbh2StateMachine$UndonePending");
+			var ctor = undoneEntryClass.getDeclaredConstructor(Dbh2Transaction.class);
+			ctor.setAccessible(true);
+			undoneMap.put(2L, ctor.newInstance(new Dbh2Transaction(resBatch)));
+
+			leaderSm.commitBatch(2L);
+			var got = bizAgent.get("db", "tRole", k);
+			Assertions.assertTrue(got.getKey());
+			Assertions.assertNotNull(got.getValue());
+			Assertions.assertEquals(newVal, new Binary(got.getValue()),
+					"Business bucket resurrection must NOT be dropped by filterStaleFenceResurrection");
+		} finally {
+			RaftBucketTopologySupport.stopBucket(bizNodes, bizAgent, dbBiz);
+		}
+
+		// 2. P1-15 回归：Lockey 共享读锁允许两笔并发 eFenceCheckFloor 同时 prepare，但与 eFenceAdvanceFloor 排他互斥
+		var raftConfigFence = buildRaftConfig(allocatePorts(3));
+		var dbFence = new RocksDatabase(tempDir.resolve("fence_shared_lock").toString());
+		var fenceNodes = new ArrayList<Dbh2>();
+		for (var nodeCfg : Zeze.Raft.RaftConfig.loadFromString(raftConfigFence).getNodes().values()) {
+			var nodeXml = raftConfigFence.replaceFirst("<raft ",
+					"<raft DbHome=\"" + java.util.regex.Matcher.quoteReplacement(
+							tempDir.resolve("fence_" + nodeCfg.getName().replace(':', '_')).toString()) + "\" ");
+			fenceNodes.add(new Dbh2(null, nodeCfg.getName(), dbFence,
+					Zeze.Raft.RaftConfig.loadFromString(nodeXml), null, taskOneByOne));
+		}
+		var fenceAgent = new Dbh2Agent(raftConfigFence);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(fenceNodes);
+			var meta = new BBucketMeta.Data();
+			meta.setDatabaseName("db");
+			meta.setTableName(LeaseFence.TABLE_NAME);
+			meta.setRaftConfig("");
+			meta.setKeyFirst(Binary.Empty);
+			meta.setKeyLast(Binary.Empty);
+			fenceAgent.setBucketMeta(meta);
+
+			var floorKey = new Binary(LeaseFence.encodeKvFloorKey("dep-shared"));
+			var floorCheck = new Binary(LeaseFence.encodeKvFenceValue(LeaseFence.STATE_FLOOR, 10L));
+			var slot0 = fenceKey("dep-shared", 10L, 0);
+			var slot1 = fenceKey("dep-shared", 10L, 1);
+
+			var act0 = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			act0.getBatch().setTid(10L);
+			act0.getBatch().getPuts().put(floorKey, floorCheck);
+			act0.getBatch().getFenceGuards().put(floorKey, AbstractDbh2.eFenceCheckFloor);
+			act0.getBatch().getPuts().put(slot0, fenceVal(LeaseFence.STATE_ACTIVE, 0L));
+			act0.getBatch().getFenceGuards().put(slot0, AbstractDbh2.eFenceActivateIfAbsent);
+			var f0 = fenceAgent.prepareBatch(act0);
+			f0.await();
+			Assertions.assertEquals(0, f0.get().getResultCode());
+
+			// 第二笔并发 activateFenceSlot 在第一笔未 commit 前同样检查 floorKey：共享读锁必须放行！
+			var act1 = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			act1.getBatch().setTid(11L);
+			act1.getBatch().getPuts().put(floorKey, floorCheck);
+			act1.getBatch().getFenceGuards().put(floorKey, AbstractDbh2.eFenceCheckFloor);
+			act1.getBatch().getPuts().put(slot1, fenceVal(LeaseFence.STATE_ACTIVE, 0L));
+			act1.getBatch().getFenceGuards().put(slot1, AbstractDbh2.eFenceActivateIfAbsent);
+			var f1 = fenceAgent.prepareBatch(act1);
+			f1.await();
+			Assertions.assertEquals(0, f1.get().getResultCode(),
+					"Concurrent eFenceCheckFloor activations must share floorKey read lock");
+
+			// 并发 eFenceAdvanceFloor 必须被在途共享读锁排斥（与激活严格互斥）
+			var adv = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			adv.getBatch().setTid(12L);
+			adv.getBatch().getPuts().put(floorKey, new Binary(LeaseFence.encodeKvFenceValue(LeaseFence.STATE_FLOOR, 20L)));
+			adv.getBatch().getFenceGuards().put(floorKey, AbstractDbh2.eFenceAdvanceFloor);
+			var fAdv = fenceAgent.prepareBatch(adv);
+			fAdv.await();
+			Assertions.assertNotEquals(0, fAdv.get().getResultCode(),
+					"eFenceAdvanceFloor must be mutually excluded while eFenceCheckFloor holds shared lock");
+
+			fenceAgent.commitBatch(10L).await();
+			fenceAgent.commitBatch(11L).await();
+			// 两笔共享读锁释放后，eFenceAdvanceFloor 成功推进
+			adv.getBatch().setTid(13L);
+			var fAdv2 = fenceAgent.prepareBatch(adv);
+			fAdv2.await();
+			Assertions.assertEquals(0, fAdv2.get().getResultCode());
+			fenceAgent.commitBatch(13L).await();
+		} finally {
+			RaftBucketTopologySupport.stopBucket(fenceNodes, fenceAgent, dbFence);
+		}
+	}
+
+	@Test
+	void testCommitDeliverPropagatesFailureInsteadOfReturningSuccess(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftFail = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19430"/>
+					<node Host="127.0.0.1" Port="19431"/>
+					<node Host="127.0.0.1" Port="19432"/>
+				</raft>
+				""";
+		var failAgent = new Dbh2Agent(raftFail) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.PrepareBatch(batch));
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> commitBatch(
+					long tid) {
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				var rpc = new Zeze.Builtin.Dbh2.CommitBatch();
+				rpc.setResultCode(Zeze.Transaction.Procedure.CancelException);
+				tcs.setResult(rpc);
+				return tcs;
+			}
+		};
+		var priorHome = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksDeliverFail").toString());
+		Dbh2AgentManager manager;
+		try {
+			manager = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 893);
+		} finally {
+			if (priorHome != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		try {
+			@SuppressWarnings("unchecked")
+			var agents = (java.util.concurrent.ConcurrentHashMap<String, Dbh2Agent>)readPrivateField(manager, "agents");
+			agents.put(raftFail, failAgent);
+			var commit = (Commit)readPrivateField(manager, "commit");
+			var rocks = java.util.Objects.requireNonNull(commit.getRocks());
+
+			var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+			var b = new BPrepareBatch.Data("", "db", "tRole", null);
+			b.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+			batches.getDatas().put(raftFail, b);
+
+			var decision = rocks.commitDecide("127.0.0.1", 1, batches);
+			Assertions.assertThrows(RuntimeException.class, () -> rocks.commitDeliver(decision),
+					"P0-17: commitDeliver MUST propagate delivery failure instead of silently returning 0");
+			Assertions.assertNotNull(rocks.query(decision.tid),
+					"Failed commitDeliver must retain eCommitting record for redo");
+		} finally {
+			manager.stop();
+		}
+	}
+
 	private static Object readPrivateField(Object obj, String name) throws Exception {
 		Class<?> c = obj.getClass();
 		while (c != null) {

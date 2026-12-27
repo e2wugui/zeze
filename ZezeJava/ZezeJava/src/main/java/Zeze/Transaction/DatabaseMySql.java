@@ -1319,14 +1319,10 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 	@Override
 	public boolean isTransientWriteConflict(Throwable e) {
-		for (Throwable t = e; t != null; t = t.getCause()) {
-			if (t instanceof SQLException se) {
-				int code = se.getErrorCode();
-				if (code == 1213 || code == 1205 || "40001".equals(se.getSQLState()))
-					return true;
-			}
-		}
-		return false;
+		return hasSqlConflict(e, se -> {
+			int code = se.getErrorCode();
+			return code == 1213 || code == 1205 || "40001".equals(se.getSQLState());
+		});
 	}
 
 	@Override
@@ -1380,10 +1376,11 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		var sql = "INSERT INTO " + LeaseFence.TABLE_NAME
 				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, "
 				+ LeaseFence.FLOOR_SENTINEL_EPOCH + ", " + LeaseFence.FLOOR_SENTINEL_SLOT_ID + ", "
-				+ LeaseFence.STATE_FLOOR + ", ?) ON DUPLICATE KEY UPDATE seq = GREATEST(seq, VALUES(seq))";
+				+ LeaseFence.STATE_FLOOR + ", ?) ON DUPLICATE KEY UPDATE seq = GREATEST(seq, ?)";
 		try (var ps = conn.prepareStatement(sql)) {
 			ps.setString(1, deploymentId);
 			ps.setLong(2, minActiveEpoch);
+			ps.setLong(3, minActiveEpoch);
 			ps.executeUpdate();
 		}
 	}

@@ -643,7 +643,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					logger.error("commitBatch resurrects tombstoned transaction (undo/commit fence conflict):"
 							+ " tid={} (undo applied first but coordinator commit-point exists)", tid);
 					var resurrectTxn = pending.txn;
-					if (isFenceTransaction(resurrectTxn.getBatch())) {
+					if (isFenceBucket()) {
 						resurrectTxn = filterStaleFenceResurrection(resurrectTxn);
 					}
 					enqueueSplitSync(resurrectTxn.getBatch());
@@ -666,13 +666,14 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		}
 	}
 
-	/** 纵深防御：迟到复活提交对栅栏键不得覆盖既有 STATE_REVOKED 墓碑或更大 seq。 */
+	/** 纵深防御：迟到复活提交对栅栏桶键不得覆盖既有 STATE_REVOKED 墓碑或回退 ACTIVE/FLOOR 单调 seq。 */
 	private Dbh2Transaction filterStaleFenceResurrection(Dbh2Transaction original) throws RocksDBException {
 		var origBatch = original.getBatch();
 		var filtered = new BBatch.Data();
 		filtered.setTid(origBatch.getTid());
 		filtered.setQueryIp(origBatch.getQueryIp());
 		filtered.setQueryPort(origBatch.getQueryPort());
+		filtered.setFenced(origBatch.isFenced());
 		for (var e : origBatch.getPuts().entrySet()) {
 			var key = e.getKey();
 			var newVal = e.getValue();
@@ -689,9 +690,10 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 							origBatch.getTid());
 					continue;
 				}
-				if (exState == LeaseFence.STATE_ACTIVE && newState == LeaseFence.STATE_ACTIVE && exSeq >= newSeq) {
-					logger.error("Blocked fence resurrection attempting to regress seq ({} -> {}): tid={}",
-							exSeq, newSeq, origBatch.getTid());
+				if ((exState == LeaseFence.STATE_ACTIVE && newState == LeaseFence.STATE_ACTIVE && exSeq >= newSeq)
+						|| (exState == LeaseFence.STATE_FLOOR && newState == LeaseFence.STATE_FLOOR && exSeq >= newSeq)) {
+					logger.error("Blocked fence resurrection attempting to regress state={} seq ({} -> {}): tid={}",
+							exState, exSeq, newSeq, origBatch.getTid());
 					continue;
 				}
 			}

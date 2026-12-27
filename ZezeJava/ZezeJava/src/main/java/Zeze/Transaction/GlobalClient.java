@@ -107,8 +107,17 @@ public final class GlobalClient extends Service {
 
 		int loginTimeout = zeze.getConfig().getGlobalCacheManagerLoginTimeout();
 		if (agent.isLeaseEnabled()) {
-			long remainMs = TimeUnit.NANOSECONDS.toMillis(
-					agent.getLeaseDeadlineBootNanos() - BootClock.bootTimeNanos());
+			long deadline = agent.getLeaseDeadlineBootNanos();
+			long nowBoot = BootClock.bootTimeNanos();
+			if (deadline == Long.MIN_VALUE || nowBoot >= deadline) {
+				try {
+					agent.markTaintedAndHalt("Lease expired before sending ReLogin");
+				} catch (Application.LeaseHaltedError ignored) {
+				}
+				so.close(reloginTimeoutException);
+				return;
+			}
+			long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
 			if (remainMs <= 0) {
 				try {
 					agent.markTaintedAndHalt("Lease expired before sending ReLogin");
@@ -175,8 +184,17 @@ public final class GlobalClient extends Service {
 		}
 		int reclaimTimeout = zeze.getConfig().getGlobalCacheManagerLoginTimeout();
 		if (agent.isLeaseEnabled()) {
-			long remainMs = TimeUnit.NANOSECONDS.toMillis(
-					agent.getLeaseDeadlineBootNanos() - BootClock.bootTimeNanos());
+			long deadline = agent.getLeaseDeadlineBootNanos();
+			long nowBoot = BootClock.bootTimeNanos();
+			if (deadline == Long.MIN_VALUE || nowBoot >= deadline) {
+				try {
+					agent.markTaintedAndHalt("Lease expired before sending Reclaim");
+				} catch (Application.LeaseHaltedError ignored) {
+				}
+				so.close(reclaimFailedException);
+				return;
+			}
+			long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
 			if (remainMs <= 0) {
 				try {
 					agent.markTaintedAndHalt("Lease expired before sending Reclaim");
@@ -219,7 +237,10 @@ public final class GlobalClient extends Service {
 				return 0;
 			}
 			try {
-				agent.onReclaimSuccess(sendBoot, gcmTerm);
+				if (!agent.onReclaimSuccess(so, sendBoot, gcmTerm)) {
+					so.close(reclaimFailedException);
+					return 0;
+				}
 				super.OnHandshakeDone(so);
 			} catch (Application.LeaseHaltedError ignored) {
 				so.close(reclaimFailedException);

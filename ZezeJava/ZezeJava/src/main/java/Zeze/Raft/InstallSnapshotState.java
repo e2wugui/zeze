@@ -171,7 +171,8 @@ class InstallSnapshotState {
 			int timeout = ls.getRaft().getRaftConfig().getAppendEntriesTimeout();
 			resultCode = Procedure.ErrorSendFail;
 			var sendSocket = socket != null ? socket : c.TryGetReadySocket();
-			if (!pending.Send(sendSocket, p -> processResult(ls, c, p), timeout))
+			long sendBoot = Zeze.Util.BootClock.bootTimeNanos();
+			if (!pending.Send(sendSocket, p -> processResult(ls, c, p, sendBoot), timeout))
 				ls.getSendSnapshotting().end(c, this);
 		} catch (Throwable e) {
 			// 异常时必须收口会话，避免条目残留和文件句柄泄漏导致该 follower 长期卡死。
@@ -182,8 +183,13 @@ class InstallSnapshotState {
 		}
 	}
 
-	@SuppressWarnings("SameReturnValue")
+	@SuppressWarnings({"SameReturnValue", "unused"})
 	private long processResult(LogSequence ls, Server.ConnectorEx c, Protocol<?> p) throws Exception {
+		return processResult(ls, c, p, Zeze.Util.BootClock.bootTimeNanos());
+	}
+
+	@SuppressWarnings("SameReturnValue")
+	private long processResult(LogSequence ls, Server.ConnectorEx c, Protocol<?> p, long sendBootNanos) throws Exception {
 		var r = (InstallSnapshot)p;
 
 		ls.getRaft().lock();
@@ -206,6 +212,9 @@ class InstallSnapshotState {
 				ls.getSendSnapshotting().end(c, this);
 				return Procedure.Success; // 中断安装
 			}
+
+			// 快照传输期间 sendHeartbeatTo 会跳过该 follower，须用有效快照应答同步续期多数派心跳时间戳
+			c.recordQuorumAck(term, sendBootNanos);
 
 			resultCode = r.getResultCode();
 			done = resultCode == Procedure.Success && r.Argument.getDone();

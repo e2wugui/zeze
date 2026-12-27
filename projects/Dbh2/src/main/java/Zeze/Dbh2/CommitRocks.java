@@ -39,14 +39,19 @@ public class CommitRocks {
 	private final RocksDatabase database;
 	private final RocksDatabase.Table commitPoint;
 	private final RocksDatabase.Table commitIndex;
-	// 2PC 提交点默认非 sync 写以保吞吐，需掉电强持久可通过 setWriteOptions 注入 sync 写
-	private WriteOptions writeOptions = RocksDatabase.getDefaultWriteOptions();
+	// 2PC 提交点默认随 Dbh2Config.commitSyncWrite 开启 sync 写，严防 CommitServer 掉电丢 eCommitting
+	private WriteOptions writeOptions;
 	private final DaemonTimer redoDaemon = new DaemonTimer("CommitRocks.redoTimer", 60_000, this::redoTimer);
+	private final java.util.concurrent.atomic.AtomicBoolean fastRedoScheduled = new java.util.concurrent.atomic.AtomicBoolean();
+	private volatile boolean closed;
 	// 在途 prepare 集合：登记先于 ePreparing 落盘，防止 redoTimer 抢先 undo 在途事务
 	private final Set<Long> inFlightTids = ConcurrentHashMap.newKeySet();
 
 	public CommitRocks(Dbh2AgentManager manager, int serverId) throws RocksDBException {
 		this.manager = manager;
+		this.writeOptions = manager.getDbh2Config().isCommitSyncWrite()
+				? RocksDatabase.getSyncWriteOptions()
+				: RocksDatabase.getDefaultWriteOptions();
 		database = new RocksDatabase(PropertiesHelper.getString("Dbh2CommitRocksHome", "CommitRocks") + serverId);
 		commitPoint = database.getOrAddTable("CommitPoint");
 		commitIndex = database.getOrAddTable("CommitIndex");
@@ -159,8 +164,29 @@ public class CommitRocks {
 	}
 
 	public void close() {
+		closed = true;
 		redoDaemon.stop();
 		database.close();
+	}
+
+	private void scheduleFastRedo() {
+		if (closed || !fastRedoScheduled.compareAndSet(false, true))
+			return;
+		try {
+			Zeze.Util.TaskSpec.ofAction(() -> {
+				try {
+					if (!closed)
+						redoTimer();
+				} catch (Throwable ex) {
+					logger.warn("fast redoTimer failed", ex);
+				} finally {
+					fastRedoScheduled.set(false);
+				}
+			}).name("CommitRocks.fastRedo").scheduleNow(1000);
+		} catch (Throwable ex) {
+			fastRedoScheduled.set(false);
+			logger.warn("scheduleFastRedo failed", ex);
+		}
 	}
 
 	public void setWriteOptions(WriteOptions writeOptions) {
@@ -221,12 +247,15 @@ public class CommitRocks {
 			boolean redirected) {
 	}
 
+	private record PrepareRetrySpec(String bucket, BPrepareBatch.Data arg, boolean redirected) {
+	}
+
 	private ArrayList<PrepareFutureEntry> processPrepareFutures(
 			long tid, byte[] tidBytes, BTransactionState.Data state, String queryHost, int queryPort,
 			ArrayList<PrepareFutureEntry> futures)
 			throws RocksDBException {
 		var redirects = new ArrayList<Map.Entry<String, BPrepareBatch.Data>>();
-		var retrySpecs = new ArrayList<Map.Entry<String, BPrepareBatch.Data>>();
+		var retrySpecs = new ArrayList<PrepareRetrySpec>();
 		LeaseFence.FenceRejectedException fenceRejected = null;
 		Throwable firstError = null;
 		// 必须排空本轮全部 future，再决定抛错或发起重试/重定向，避免半途抛错遗留未完成 RPC 且确保 FenceRejectedException 优先传播
@@ -260,7 +289,7 @@ public class CommitRocks {
 			if (code == agent.errorCode(AbstractDbh2.eBucketNotReady) || code == Procedure.RaftRetry) {
 				logger.info("prepare retry {} code={} tid={} master={}", e.bucket(),
 						IModule.getErrorCode(code), tid, r.Argument.getMaster());
-				retrySpecs.add(Map.entry(e.bucket(), r.Argument));
+				retrySpecs.add(new PrepareRetrySpec(e.bucket(), r.Argument, e.redirected()));
 				continue;
 			}
 			if (code != 0 && code != Procedure.RaftApplied) {
@@ -323,7 +352,7 @@ public class CommitRocks {
 				Thread.currentThread().interrupt();
 			}
 			for (var spec : retrySpecs)
-				retries.add(new PrepareFutureEntry(spec.getKey(), manager.openBucket(spec.getKey()).prepareBatch(spec.getValue()), false));
+				retries.add(new PrepareFutureEntry(spec.bucket(), manager.openBucket(spec.bucket()).prepareBatch(spec.arg()), spec.redirected()));
 		}
 		var futuresRedirect = new ArrayList<PrepareFutureEntry>();
 		if (!redirects.isEmpty()) {
@@ -374,6 +403,8 @@ public class CommitRocks {
 
 		} catch (Throwable ex) {
 			boolean undoClean = rollbackPrepare(tid, tidBytes, state, ex);
+			if (!undoClean)
+				scheduleFastRedo();
 			if (ex instanceof LeaseFence.FenceRejectedException fre)
 				throw fre;
 			if (undoClean)
@@ -384,6 +415,8 @@ public class CommitRocks {
 		if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime) {
 			var ex = new RuntimeException(Str.format("max prepare time exceed. time={}", prepareMaxTime));
 			boolean undoClean = rollbackPrepare(tid, tidBytes, state, ex);
+			if (!undoClean)
+				scheduleFastRedo();
 			if (undoClean)
 				throw new PreCommitConflictException(ex);
 			throw ex;
@@ -422,14 +455,30 @@ public class CommitRocks {
 		return new CommitDecision(tid, tidBytes, state);
 	}
 
-	// 投递阶段：按先业务桶、后栅栏桶顺序发送 commitBatch，全部成功后删除提交点；失败仅记日志交 redoTimer 重试
+	// 投递阶段：按先业务桶、后栅栏桶顺序发送 commitBatch，短退避重试；全部成功后删除提交点。
+	// 若全部重试仍失败，调度快速 redo 并抛出异常，严禁向调用方返回 0 破坏写后读线性一致性！
 	public void commitDeliver(CommitDecision decision) {
-		try {
-			deliverCommitsOrdered(decision.tid, decision.state);
-			removeTransactionRecord(decision.tidBytes);
-		} catch (Throwable ex) {
-			logger.error("", ex);
+		Throwable last = null;
+		for (int attempt = 1; attempt <= 3; attempt++) {
+			try {
+				deliverCommitsOrdered(decision.tid, decision.state);
+				removeTransactionRecord(decision.tidBytes);
+				return;
+			} catch (Throwable ex) {
+				last = ex;
+				logger.warn("commitDeliver attempt {}/3 failed tid={}", attempt, decision.tid, ex);
+				if (attempt < 3) {
+					try {
+						Thread.sleep(attempt == 1 ? 50L : 150L);
+					} catch (InterruptedException ie) {
+						Thread.currentThread().interrupt();
+						break;
+					}
+				}
+			}
 		}
+		scheduleFastRedo();
+		throw new RuntimeException("commitDeliver failed for tid=" + decision.tid + " (queued for fast redo)", last);
 	}
 
 	// 本地提交模式：decide+deliver同步串行。

@@ -31,6 +31,14 @@ public class TestLeaseFenceDatabaseContract {
 			} finally {
 				table.close();
 			}
+
+			// P2-10: 同事务内对同一 FenceKey 重复 checkAndAdvanceFence 出现 seq 倒退必须被拒绝
+			db.activateFenceSlot("dep-dup-seq", 10L, 0);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, "dep-dup-seq", 10L, 0, 2L);
+				db.checkAndAdvanceFence(tx, "dep-dup-seq", 10L, 0, 1L);
+				assertThrows(LeaseFence.FenceRejectedException.class, tx::commit);
+			}
 		} finally {
 			db.close();
 		}

@@ -115,8 +115,8 @@ public final class Storage<K extends Comparable<K>, V extends Bean> {
 
 		private boolean invokeCallback(K key, byte @Nullable [] bytes, @Nullable ResultSet rs) throws Exception {
 			V value = null;
+			table.assertGlobalLeaseValid();
 			if (mergeCache) {
-				table.assertGlobalLeaseValid();
 				var r = table.requireCache().get(key);
 				if (r != null) {
 					r.enterFairLock();

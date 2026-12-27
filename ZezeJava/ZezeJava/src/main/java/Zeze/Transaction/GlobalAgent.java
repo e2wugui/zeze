@@ -200,7 +200,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		void onModifyReleased(Binary gkey) {
-			modifyKeys.remove(gkey);
+			lock();
+			try {
+				modifyKeys.remove(gkey);
+			} finally {
+				unlock();
+			}
 		}
 
 		List<Binary> snapshotModifyKeys() {
@@ -288,34 +293,40 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			return true;
 		}
 
-		/** Modify-Only RECLAIM 成功后清除 pending 标记并续期读租约。 */
-		void onReclaimSuccess(long sendBootNanos, long expectedGcmTerm) {
+		/** Modify-Only RECLAIM 成功后在锁内校验连接归属、状态与 gcmTerm，通过才清除 pending 并续期读租约。 */
+		boolean onReclaimSuccess(AsyncSocket so, long sendBootNanos, long expectedGcmTerm) {
 			if (!leaseEnabled) {
 				setActiveTime(System.currentTimeMillis());
-				return;
+				return !so.isClosed() && connector.getSocket() == so;
 			}
 			boolean expiredHalt = false;
+			boolean accepted = false;
 			lock();
 			try {
+				if (so.isClosed() || connector.getSocket() != so)
+					return false;
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
-					return;
+					return false;
 				if (gcmTerm != expectedGcmTerm)
-					return;
+					return false;
 				if (isExpiredLocked(BootClock.bootTimeNanos())) {
 					markTaintedStateLocked();
 					expiredHalt = true;
 				} else {
 					reclaimPending = false;
 					renewLeaseLocked(sendBootNanos);
+					accepted = true;
 				}
 			} finally {
 				unlock();
 			}
 			if (expiredHalt) {
 				zeze.haltNow(44002, "Reclaim reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
-				return;
+				return false;
 			}
-			owner.recomputeMinLeaseDeadline();
+			if (accepted)
+				owner.recomputeMinLeaseDeadline();
+			return accepted;
 		}
 
 		void renewLeaseOnConfirmedRpc(long sendBootNanos) {
@@ -453,8 +464,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				long rc = r.getResultCode();
 				if (rc == GlobalCacheManagerConst.SessionRevoked
 						|| rc == GlobalCacheManagerConst.EpochMismatch) {
-					var cur = connector.getSocket();
-					if (cur == so || cur == null) {
+					if (leaseState == LeaseState.ACTIVE || leaseState == LeaseState.DRAINING) {
 						try {
 							markTaintedAndHalt("KeepAlive permanently rejected: code=" + rc);
 						} catch (Application.LeaseHaltedError ignored) {
@@ -462,7 +472,9 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					}
 					return 0;
 				}
-				if (rc == GlobalCacheManagerConst.GcmNotLeader) {
+				if (rc == GlobalCacheManagerConst.GcmNotLeader
+						|| rc == GlobalCacheManagerConst.AcquireNotLogin
+						|| rc == GlobalCacheManagerConst.BindConflict) {
 					so.close(transientGcmErrorException);
 					return 0;
 				}
@@ -607,7 +619,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 	}
 
-	void markSummaryTainted() {
+	@Override
+	public void markSummaryTainted() {
 		synchronized (leaseSummaryLock) {
 			anyTainted = true;
 			minLeaseDeadlineBootNanos = Long.MIN_VALUE;
@@ -804,6 +817,18 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	}
 
 	public int processReduceRequest(Reduce rpc) {
+		// 丢弃来自已断开/非当前活跃连接的陈旧 Reduce，防止旧主迟到包干扰当前任期的 modifyKeys 与缓存状态
+		var senderSo = rpc.getSender();
+		if (senderSo != null) {
+			var targetAgent = agents[getGlobalCacheManagerHashIndex(rpc.Argument.globalKey)];
+			var curSo = targetAgent.getConnector().getSocket();
+			if (curSo != null && curSo != senderSo) {
+				rpc.Result.globalKey = rpc.Argument.globalKey;
+				rpc.Result.state = GlobalCacheManagerConst.StateReduceException;
+				rpc.SendResultCode(GlobalCacheManagerConst.BindConflict);
+				return 0;
+			}
+		}
 		if (rpc.capturedShareGen == 0)
 			rpc.capturedShareGen = getShareGen();
 		try {

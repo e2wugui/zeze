@@ -56,7 +56,7 @@ public class Commit extends AbstractCommit {
 		}
 		//noinspection DataFlowIssue
 		var query = rocks.getManager().commitServiceAcceptor();
-		// 串行完成 decide 与 deliver 后再应答，使正常提交返回即可读；deliver 失败仍应答 0，由 redoTimer 兜底重发
+		// 串行完成 decide 与 deliver 后再应答 0，确保写后读线性一致；deliver 失败抛非 0 不确定错并调度快速 redo
 		final CommitRocks.CommitDecision decision;
 		try {
 			decision = rocks.commitDecide(query.getKey(), query.getValue(), r.Argument);

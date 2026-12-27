@@ -265,6 +265,21 @@ public abstract class DatabaseJdbc extends Database {
 		return SQL_SELECT_FLOOR_FOR_SHARE_STANDARD;
 	}
 
+	/** 遍历异常因果链及 BatchUpdateException 的 SQLException.getNextException 链，防止批量死锁漏判。 */
+	protected static boolean hasSqlConflict(Throwable e, java.util.function.Predicate<SQLException> predicate) {
+		int causeHops = 0;
+		for (Throwable t = e; t != null && causeHops++ < 32; t = t.getCause()) {
+			if (t instanceof SQLException se) {
+				int nextHops = 0;
+				for (SQLException cur = se; cur != null && nextHops++ < 64; cur = cur.getNextException()) {
+					if (predicate.test(cur))
+						return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	protected final void activateFenceSlotWithFloorGuard(String deploymentId, long permissionEpoch, int slotId,
 														 String insertSql) {
 		ensureFloorSentinelRow(deploymentId);
@@ -272,6 +287,7 @@ public abstract class DatabaseJdbc extends Database {
 			try (var conn = dataSource.getConnection()) {
 				conn.setAutoCommit(false);
 				try {
+					boolean sentinelMissing = false;
 					try (var qps = conn.prepareStatement(sqlSelectFloorForShare())) {
 						qps.setString(1, deploymentId);
 						try (var rs = qps.executeQuery()) {
@@ -283,8 +299,16 @@ public abstract class DatabaseJdbc extends Database {
 											"jdbc lease fence activate rejected below GC floor: deployment="
 													+ deploymentId + ", epoch=" + permissionEpoch + ", floor=" + floor);
 								}
+							} else {
+								sentinelMissing = true;
 							}
 						}
+					}
+					if (sentinelMissing) {
+						conn.rollback();
+						initializedFloorDeployments.remove(deploymentId);
+						ensureFloorSentinelRow(deploymentId);
+						continue;
 					}
 					try (var ips = conn.prepareStatement(insertSql)) {
 						ips.setString(1, deploymentId);

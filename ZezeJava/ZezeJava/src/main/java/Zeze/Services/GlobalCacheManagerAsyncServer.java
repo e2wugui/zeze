@@ -290,33 +290,36 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	}
 
 	/** 仅在本地冻结并踢出指定 epoch 的活跃会话（不反向触发 markClosedCleanlyAsync 或重复吊销）。 */
-	private void freezeOnlyByRevokedEpoch(long revokedEpoch) {
+	/**
+	 * RECLAIM 超时/退出吊销前半段（写库前）：持 {@code serverSlotLock(serverId)} 冻结会话并踢出连接，
+	 * 严禁在墓碑落盘前释放残留锁键；待写库成功后由 {@link #releaseFrozenReclaimEpoch(long)} 统一释放。
+	 */
+	private void freezeOnlyByRevokedEpoch(int serverId, long revokedEpoch) {
 		var activeSessions = sessions;
 		if (activeSessions == null)
 			return;
-		activeSessions.forEach(session -> {
-			if (session.permissionEpoch != revokedEpoch)
+		var slotLock = serverSlotLock(serverId);
+		slotLock.lock();
+		try {
+			getLeaseCoordinator().markLocalRevoked(revokedEpoch);
+			var session = activeSessions.get(serverId);
+			if (session == null || session.permissionEpoch != revokedEpoch)
 				return;
-			var slotLock = serverSlotLock(session.serverId);
-			slotLock.lock();
+			session.lock();
 			try {
-				session.lock();
-				try {
-					if (session.leaseState != LeaseState.ACTIVE)
-						return;
-					session.leaseState = LeaseState.FROZEN;
-					session.kickLocked();
-				} finally {
-					session.unlock();
-				}
-				getLeaseCoordinator().markLocalRevoked(revokedEpoch);
-				if (activeSessions.get(session.serverId) == session)
-					activeSessions.remove(session.serverId, session);
-				frozenReclaimSessions.put(revokedEpoch, session);
+				if (session.leaseState != LeaseState.ACTIVE)
+					return;
+				session.leaseState = LeaseState.FROZEN;
+				session.kickLocked();
 			} finally {
-				slotLock.unlock();
+				session.unlock();
 			}
-		});
+			if (activeSessions.get(serverId) == session)
+				activeSessions.remove(serverId, session);
+			frozenReclaimSessions.put(revokedEpoch, session);
+		} finally {
+			slotLock.unlock();
+		}
 	}
 
 	/** RECLAIM 吊销落盘成功后释放该会话可能已部分安装的残留锁键。 */
@@ -661,11 +664,11 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				getSessions().put(serverId, newLease);
 			} finally {
 				slotLock.unlock();
-			}
-
-			if (frozenOld != null && frozenReleaseKeys != null) {
-				dispatchFrozenLeaseRevoke(frozenOld, frozenReleaseKeys, frozenFireGen, frozenEverGranted,
-						deathProof, alreadyExpired, frozenSafeReleaseBoot);
+				// 即使新连接 bindInitialSocket 失败提前返回，也必须派发已被冻结摘除的 frozenOld 吊销与放权，严防永久锁泄漏！
+				if (frozenOld != null && frozenReleaseKeys != null) {
+					dispatchFrozenLeaseRevoke(frozenOld, frozenReleaseKeys, frozenFireGen, frozenEverGranted,
+							deathProof, alreadyExpired, frozenSafeReleaseBoot);
+				}
 			}
 
 			rpc.Result.maxNetPing = gcmConfig.maxNetPing;
@@ -704,6 +707,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		long asyncFallbackCode = ReLoginBindSocketFail;
 		slotLock.lock();
 		try {
+			if (!coord.isLeaderAuthorityValid()) {
+				rpc.SendResultCode(GcmNotLeader);
+				return 0;
+			}
 			if (!open || socket.getUserState() != null) {
 				rpc.SendResultCode(BindConflict);
 				return 0;
@@ -764,10 +771,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						}
 					} else if (active.isExpired(nowBoot)) {
 						expiredToFreeze = active;
-					} else if (reqEpoch > 0 && reqEpoch != active.permissionEpoch) {
+					} else if (active.permissionEpoch > 0 && reqEpoch != active.permissionEpoch) {
 						rpc.SendResultCode(EpochMismatch);
 						return 0;
-					} else if (instanceId != 0 && active.instanceId != 0 && instanceId != active.instanceId) {
+					} else if (active.instanceId != 0 && instanceId != active.instanceId) {
 						rpc.SendResultCode(EpochMismatch);
 						return 0;
 					} else {
@@ -850,7 +857,14 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			sender.unlock();
 		}
 		if (expiredOrRevoked) {
-			freezeAndRevokeLease(sender, false, true, false);
+			boolean alreadyExpired;
+			sender.lock();
+			try {
+				alreadyExpired = sender.isExpired(BootClock.bootTimeNanos());
+			} finally {
+				sender.unlock();
+			}
+			freezeAndRevokeLease(sender, false, alreadyExpired, false);
 			rpc.SendResultCode(SessionRevoked);
 			return 0;
 		}
@@ -909,6 +923,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				} finally {
 					sender.unlock();
 				}
+				if (cs.modify == null && cs.share.isEmpty()) {
+					cs.acquireStatePending = StateRemoved;
+					operationGlobal.remove(key, cs);
+				}
 			} finally {
 				allInstalled.finishOne();
 			}
@@ -917,24 +935,28 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	private void finishReclaimForSession(CacheHolder sender, GcmLeaseCoordinator coord, Reclaim rpc, boolean conflict) {
 		boolean revoked = conflict;
+		boolean alreadyExpired = false;
 		sender.lock();
 		try {
+			long nowBoot = BootClock.bootTimeNanos();
+			alreadyExpired = sender.isExpired(nowBoot);
 			if (conflict || sender.leaseState != LeaseState.ACTIVE
-					|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+					|| alreadyExpired
+					|| coord.isEpochRevokedLocal(sender.permissionEpoch)
+					|| !coord.tryCompleteReclaim(sender.permissionEpoch)) {
 				revoked = true;
 			} else {
 				sender.reclaimPending = false;
-				sender.refreshActiveLocked(BootClock.bootTimeNanos());
+				sender.refreshActiveLocked(nowBoot);
 			}
 		} finally {
 			sender.unlock();
 		}
 		if (revoked) {
-			freezeAndRevokeLease(sender, false, true, false);
+			freezeAndRevokeLease(sender, false, alreadyExpired, false);
 			rpc.SendResultCode(SessionRevoked);
 			return;
 		}
-		coord.completeReclaim(sender.permissionEpoch);
 		rpc.SendResultCode(0);
 	}
 
@@ -1008,12 +1030,16 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		sender.lock();
 		try {
 			long nowBoot = BootClock.bootTimeNanos();
-			if (sender.leaseState != LeaseState.ACTIVE) {
+			if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 				rpc.SendResultCode(SessionRevoked);
 				return 0;
 			}
 			if (sender.sessionId != socket.getSessionId()) {
 				rpc.SendResultCode(BindConflict);
+				return 0;
+			}
+			if (sender.reclaimPending) {
+				rpc.SendResultCode(GcmReclaiming);
 				return 0;
 			}
 			if (sender.isExpired(nowBoot)) {
@@ -1071,7 +1097,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		sender.lock();
 		try {
 			long nowBoot = BootClock.bootTimeNanos();
-			if (sender.leaseState != LeaseState.ACTIVE) {
+			if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 				rpc.Result.state = StateInvalid;
 				rpc.SendResultCode(SessionRevoked);
 				if (ENABLE_PERF)
@@ -1085,7 +1111,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					getPerf().onAcquireEnd(rpc, acquireState);
 				return 0;
 			}
-			if (sender.reclaimPending && acquireState != StateInvalid) {
+			if (sender.reclaimPending) {
 				rpc.Result.state = StateInvalid;
 				rpc.SendResultCode(GcmReclaiming);
 				if (ENABLE_PERF)
@@ -1435,6 +1461,24 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						cs.lock.leaveAndWaitNotify();
 						return;
 					}
+					if (sender.leaseState != LeaseState.ACTIVE) {
+						if (cs.modify == null && cs.share.isEmpty()) {
+							cs.acquireStatePending = StateRemoved;
+							operationGlobal.remove(cs.globalKey, cs);
+						}
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(SessionRevoked);
+						if (ENABLE_PERF)
+							getPerf().onAcquireEnd(rpc, StateShare);
+						return;
+					}
+					if (!getLeaseCoordinator().isLeaderAuthorityValid()) {
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(GcmNotLeader);
+						if (ENABLE_PERF)
+							getPerf().onAcquireEnd(rpc, StateShare);
+						return;
+					}
 
 					cs.acquireStatePending = StateShare;
 					ownsPending = true;
@@ -1550,13 +1594,16 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					int resultState = StateInvalid;
 					var locked = lockTwoLeasesSorted(holder, sender);
 					try {
-						if (holder.leaseState != LeaseState.ACTIVE) {
+						if (!getLeaseCoordinator().isLeaderAuthorityValid()) {
+							resultCode = GcmNotLeader;
+						} else if (holder.leaseState != LeaseState.ACTIVE) {
 							// 被降级方已在等待 Reduce 期间进入 FROZEN/CLOSING：严禁按迟到 Reduce 写回 cs.share 或放权！
 							resultCode = AcquireShareFailed;
 						} else if (holder.isExpired(nowBoot)) {
 							expiredHolder = holder;
 							resultCode = AcquireShareFailed;
-						} else if (sender.leaseState != LeaseState.ACTIVE) {
+						} else if (sender.leaseState != LeaseState.ACTIVE
+								|| getLeaseCoordinator().isEpochRevokedLocal(sender.permissionEpoch)) {
 							resultCode = SessionRevoked;
 						} else if (sender.isExpired(nowBoot)) {
 							expiredSender = sender;
@@ -1737,6 +1784,24 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						cs.lock.leaveAndWaitNotify();
 						return;
 					}
+					if (sender.leaseState != LeaseState.ACTIVE) {
+						if (cs.modify == null && cs.share.isEmpty()) {
+							cs.acquireStatePending = StateRemoved;
+							operationGlobal.remove(cs.globalKey, cs);
+						}
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(SessionRevoked);
+						if (ENABLE_PERF)
+							getPerf().onAcquireEnd(rpc, StateModify);
+						return;
+					}
+					if (!getLeaseCoordinator().isLeaderAuthorityValid()) {
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(GcmNotLeader);
+						if (ENABLE_PERF)
+							getPerf().onAcquireEnd(rpc, StateModify);
+						return;
+					}
 
 					cs.acquireStatePending = StateModify;
 					ownsPending = true;
@@ -1849,12 +1914,15 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					int resultState = StateInvalid;
 					var locked = lockTwoLeasesSorted(holder, sender);
 					try {
-						if (holder.leaseState != LeaseState.ACTIVE) {
+						if (!getLeaseCoordinator().isLeaderAuthorityValid()) {
+							resultCode = GcmNotLeader;
+						} else if (holder.leaseState != LeaseState.ACTIVE) {
 							resultCode = AcquireModifyFailed;
 						} else if (holder.isExpired(nowBoot)) {
 							expiredHolder = holder;
 							resultCode = AcquireModifyFailed;
-						} else if (sender.leaseState != LeaseState.ACTIVE) {
+						} else if (sender.leaseState != LeaseState.ACTIVE
+								|| getLeaseCoordinator().isEpochRevokedLocal(sender.permissionEpoch)) {
 							resultCode = SessionRevoked;
 						} else if (sender.isExpired(nowBoot)) {
 							expiredSender = sender;
@@ -1956,7 +2024,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							}
 						}
 
-						if (sender.leaseState != LeaseState.ACTIVE) {
+						if (!getLeaseCoordinator().isLeaderAuthorityValid()) {
+							resultCode = GcmNotLeader;
+						} else if (sender.leaseState != LeaseState.ACTIVE
+								|| getLeaseCoordinator().isEpochRevokedLocal(sender.permissionEpoch)) {
 							// 严禁移除已冻结 sender 在 cs.share 的占位，也不得复活已冻结/回收的申请者！
 							resultCode = SessionRevoked;
 						} else if (sender.isExpired(nowBoot)) {

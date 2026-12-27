@@ -810,13 +810,10 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 	@Override
 	public boolean isTransientWriteConflict(Throwable e) {
-		for (Throwable t = e; t != null; t = t.getCause()) {
-			if (t instanceof SQLException se) {
-				if (se.getErrorCode() == 1205 || "40001".equals(se.getSQLState()))
-					return true;
-			}
-		}
-		return false;
+		return hasSqlConflict(e, se -> {
+			int code = se.getErrorCode();
+			return code == 1205 || code == 1222 || code == 3960 || "40001".equals(se.getSQLState());
+		});
 	}
 
 	@Override
@@ -899,13 +896,12 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 	@Override
 	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
-		var sql = "BEGIN TRY "
-				+ "INSERT INTO " + LeaseFence.TABLE_NAME
-				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
-				+ LeaseFence.STATE_ACTIVE + ", 0); "
-				+ "END TRY BEGIN CATCH "
-				+ "IF ERROR_NUMBER() NOT IN (2627, 2601) BEGIN ; THROW; END "
-				+ "END CATCH";
+		// 使用 MERGE WITH (HOLDLOCK) 替代 TRY INSERT CATCH 2627，避免 SET XACT_ABORT ON 下主键冲突导致事务不可提交（Error 3930）
+		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (HOLDLOCK) AS t "
+				+ "USING (VALUES (?, ?, ?)) AS s(deployment_id, permission_epoch, slot_id) "
+				+ "ON t.deployment_id = s.deployment_id AND t.permission_epoch = s.permission_epoch AND t.slot_id = s.slot_id "
+				+ "WHEN NOT MATCHED THEN INSERT (deployment_id, permission_epoch, slot_id, state, seq) "
+				+ "VALUES (s.deployment_id, s.permission_epoch, s.slot_id, " + LeaseFence.STATE_ACTIVE + ", 0);";
 		activateFenceSlotWithFloorGuard(deploymentId, permissionEpoch, slotId, sql);
 	}
 

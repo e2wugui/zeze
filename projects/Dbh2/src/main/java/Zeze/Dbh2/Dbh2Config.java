@@ -25,6 +25,8 @@ public class Dbh2Config implements Config.ICustomize {
 	private long splittingAgeWarnMs = 600_000;
 	// 默认采用远程 CommitServer 模式（须配置 CommitServerAddress）；仅单机/测试可显式开启 LocalCommit="true"。
 	private boolean localCommit = false;
+	// 2PC 提交点（CommitRocks）默认开启 sync write，严防 CommitServer 掉电丢 eCommitting 造成跨桶部分提交。
+	private boolean commitSyncWrite = true;
 	// 远程提交模式的单实例 CommitServer 地址（CommitServerAddress="host:port"），可空
 	private @Nullable String commitServerHost;
 	private int commitServerPort;
@@ -35,6 +37,14 @@ public class Dbh2Config implements Config.ICustomize {
 
 	public void setLocalCommit(boolean value) {
 		localCommit = value;
+	}
+
+	public boolean isCommitSyncWrite() {
+		return commitSyncWrite;
+	}
+
+	public void setCommitSyncWrite(boolean value) {
+		commitSyncWrite = value;
 	}
 
 	public @Nullable String getCommitServerHost() {
@@ -174,6 +184,10 @@ public class Dbh2Config implements Config.ICustomize {
 		attr = self.getAttribute("LocalCommit");
 		if (!attr.isBlank())
 			localCommit = Boolean.parseBoolean(attr);
+
+		attr = self.getAttribute("CommitSyncWrite");
+		if (!attr.isBlank())
+			commitSyncWrite = Boolean.parseBoolean(attr);
 
 		attr = self.getAttribute("CommitServerAddress");
 		if (!attr.isBlank()) {

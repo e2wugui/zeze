@@ -179,7 +179,10 @@ public class DatabaseMongoDb extends Database {
 				.append("slotId", slotId)
 				.append("state", LeaseFence.STATE_ACTIVE)
 				.append("seq", 0L);
-		for (int attempt = 1; attempt <= 32; attempt++) {
+		long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+		int attempt = 0;
+		while (true) {
+			attempt++;
 			try (var session = mongoClient.startSession()) {
 				session.startTransaction(TransactionOptions.builder()
 						.readConcern(ReadConcern.SNAPSHOT)
@@ -191,7 +194,8 @@ public class DatabaseMongoDb extends Database {
 					if (floorDoc != null) {
 						long floor = floorDoc.getLong("seq");
 						if (permissionEpoch < floor) {
-							session.abortTransaction();
+							if (session.hasActiveTransaction())
+								session.abortTransaction();
 							throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, 0L,
 									"mongo lease fence activate rejected below GC floor: deployment=" + deploymentId
 											+ ", epoch=" + permissionEpoch + ", floor=" + floor);
@@ -206,12 +210,15 @@ public class DatabaseMongoDb extends Database {
 					throw fre;
 				} catch (Throwable ex) {
 					try {
-						session.abortTransaction();
+						if (session.hasActiveTransaction())
+							session.abortTransaction();
 					} catch (Throwable ignored) {
 					}
-					if (attempt < 32 && isRetryableMongoRevokeError(ex)) {
+					if (System.nanoTime() < deadlineNanos && isRetryableMongoRevokeError(ex)) {
 						try {
-							Thread.sleep(Math.min(200L, 15L * attempt));
+							long base = Math.min(200L, 10L * Math.min(attempt, 20));
+							long jitter = java.util.concurrent.ThreadLocalRandom.current().nextLong(Math.max(1L, base / 2));
+							Thread.sleep(base + jitter);
 						} catch (InterruptedException ie) {
 							Thread.currentThread().interrupt();
 							throw Task.forceThrow(ex);
@@ -501,7 +508,8 @@ public class DatabaseMongoDb extends Database {
 
 		@Override
 		public void rollback() {
-			session.abortTransaction();
+			if (session.hasActiveTransaction())
+				session.abortTransaction();
 		}
 
 		@Override

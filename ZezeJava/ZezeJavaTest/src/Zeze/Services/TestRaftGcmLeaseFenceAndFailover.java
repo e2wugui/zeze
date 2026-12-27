@@ -430,6 +430,13 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						"Acquire must complete promptly once write lock is released");
 				Assertions.assertNull(acquireError.get(), () -> "Acquire failed: " + acquireError.get());
 				Assertions.assertEquals(42, gsNew.read(2L));
+
+				// 3. P0-1 回归：3 节点 Raft 集群 isLeaderQuorumFresh 必须真实统计多数派（>=2），绝非 halfCount<=1 恒为 true
+				var leaderRaft = Objects.requireNonNull(leader.getRocks().getRaft());
+				Assertions.assertTrue(leaderRaft.isLeaderQuorumFresh(TimeUnit.SECONDS.toNanos(10)),
+						"Healthy 3-node Raft leader must have fresh quorum within 10s");
+				Assertions.assertFalse(leaderRaft.isLeaderQuorumFresh(0L),
+						"3-node Raft leader MUST NOT unconditionally return true when quorum ACKs are stale");
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

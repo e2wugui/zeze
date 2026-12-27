@@ -83,7 +83,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		return zz;
 	}
 
-	void markSummaryTainted() {
+	@Override
+	public void markSummaryTainted() {
 		synchronized (leaseSummaryLock) {
 			anyTainted = true;
 			minLeaseDeadlineBootNanos = Long.MIN_VALUE;
@@ -305,8 +306,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		} catch (Throwable e) {
 			agent.setFastFail();
 			Transaction trans = Transaction.getCurrent();
-			if (trans == null)
-				throw Task.forceThrow(e);
+			if (trans == null || trans.isCompleted())
+				throw new GoBackZeze("WaitLoginSuccess", e);
 			trans.throwAbort("WaitLoginSuccess", e);
 		}
 
@@ -329,8 +330,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		} catch (Throwable e) {
 			agent.setFastFail();
 			Transaction trans = Transaction.getCurrent();
-			if (trans == null)
-				throw new IllegalStateException("Acquire Timeout", e);
+			if (trans == null || trans.isCompleted())
+				throw new GoBackZeze("Acquire Timeout", e);
 			trans.throwAbort("Acquire Timeout", e);
 		}
 
@@ -351,8 +352,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				|| rc == GlobalCacheManagerConst.AcquireShareFailed) {
 			Transaction trans = Transaction.getCurrent();
 			var msg = "GlobalAgent.Acquire Failed: " + rc;
-			if (trans == null)
-				throw new IllegalStateException(msg);
+			if (trans == null || trans.isCompleted())
+				throw new GoBackZeze(msg);
 			trans.throwAbort(msg, null);
 		}
 		int resultState = rpc.Result.getState();
@@ -605,6 +606,54 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			globalCacheManagerWithRaftAgent.recomputeMinLeaseDeadline();
 		}
 
+		boolean onReLoginSuccess(TaskCompletionSource<Boolean> future, long sendBootNanos) {
+			boolean expiredHalt = false;
+			boolean accepted = false;
+			lock();
+			try {
+				if (activeClose || future != loginFuture)
+					return false;
+				if (leaseState != GlobalAgent.LeaseState.ACTIVE && leaseState != GlobalAgent.LeaseState.DRAINING)
+					return false;
+				if (leaseEnabled && isExpiredLocked(BootClock.bootTimeNanos())) {
+					markTaintedStateLocked();
+					expiredHalt = true;
+				} else {
+					if (leaseEnabled) {
+						long candidate = sendBootNanos + leaseDurationNanos;
+						if (sendBootNanos > lastConfirmedSendBootNanos)
+							lastConfirmedSendBootNanos = sendBootNanos;
+						if (candidate > leaseDeadlineBootNanos)
+							leaseDeadlineBootNanos = candidate;
+						softProtectTriggered.set(false);
+					} else {
+						setActiveTime(System.currentTimeMillis());
+					}
+					loginTimes.getAndIncrement();
+					accepted = true;
+				}
+			} finally {
+				unlock();
+			}
+			if (expiredHalt) {
+				zeze.haltNow(44002, "Raft ReLogin reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
+				return false;
+			}
+			if (accepted)
+				globalCacheManagerWithRaftAgent.recomputeMinLeaseDeadline();
+			return accepted;
+		}
+
+		void markTaintedBeforeWakeup() {
+			lock();
+			try {
+				markTaintedStateLocked();
+			} finally {
+				unlock();
+			}
+			globalCacheManagerWithRaftAgent.recomputeMinLeaseDeadline();
+		}
+
 		void verifyFastFail() {
 			if (System.currentTimeMillis() - lastErrorTime < getConfig().serverFastErrorPeriod)
 				throwException("GlobalAgent In FastErrorPeriod", null);
@@ -620,9 +669,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		@Contract("_, _ -> fail")
 		private static void throwException(String msg, @Nullable Throwable cause) {
 			var txn = Transaction.getCurrent();
-			if (txn != null)
+			if (txn != null && !txn.isCompleted())
 				txn.throwAbort(msg, cause);
-			throw new IllegalStateException(msg, cause);
+			throw new GoBackZeze(msg, cause);
 		}
 
 		public RaftAgent(GlobalCacheManagerWithRaftAgent global, Application zeze,
@@ -636,6 +685,10 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			long sendBoot = BootClock.bootTimeNanos();
 			var rpc = new KeepAlive();
 			rpc.setIgnoreDebugTimeout(true);
+			int timeoutMs = leaseEnabled
+					? Math.min(getConfig().keepAliveTimeout, Math.max(500, leaseDurationMs / 6))
+					: getConfig().keepAliveTimeout;
+			rpc.setTimeout(timeoutMs);
 			raftClient.send(rpc, p -> {
 				long rc = rpc.getResultCode();
 				if (rc == GlobalCacheManagerConst.SessionRevoked || rc == GlobalCacheManagerConst.EpochMismatch) {
@@ -643,6 +696,11 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 						markTaintedAndHalt("Raft KeepAlive permanently rejected: code=" + rc);
 					} catch (Application.LeaseHaltedError ignored) {
 					}
+					return 0;
+				}
+				if (rc == GlobalCacheManagerConst.AcquireNotLogin || rc == GlobalCacheManagerConst.BindConflict) {
+					if (leaseState == GlobalAgent.LeaseState.ACTIVE || leaseState == GlobalAgent.LeaseState.DRAINING)
+						raftOnSetLeader(raftClient);
 					return 0;
 				}
 				if (!rpc.isTimeout() && rc == 0) {
@@ -724,12 +782,6 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					raftClient.stop();
 				} catch (Exception e) {
 					logger.error("RaftClient Stop Fail Agent={}", globalCacheManagerHashIndex, e);
-					lock();
-					try {
-						activeClose = false;
-					} finally {
-						unlock();
-					}
 				}
 				if (closedCleanly)
 					markReleased();
@@ -912,9 +964,11 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					if (rc == GlobalCacheManagerConst.SessionRevoked
 							|| rc == GlobalCacheManagerConst.EpochMismatch
 							|| (leaseEnabled && rc == GlobalCacheManagerConst.ReLoginBindSocketFail)) {
+						// 先置 tainted 摘要再唤醒等待线程，阻止等待者在 halt 生效前通过 finalRollback 逃逸
+						markTaintedBeforeWakeup();
 						future.setException(new IllegalStateException("Raft ReLogin permanently rejected: code=" + rc));
 						try {
-							markTaintedAndHalt("Raft ReLogin permanently rejected: code=" + rc);
+							zeze.haltNow(44002, "Raft ReLogin permanently rejected: code=" + rc);
 						} catch (Application.LeaseHaltedError ignored) {
 						}
 						return 0;
@@ -930,9 +984,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 						}
 					} else {
 						try {
-							renewLeaseOnConfirmedRpc(sendBoot);
-							loginTimes.getAndIncrement();
-							future.setResult(true);
+							if (onReLoginSuccess(future, sendBoot))
+								future.setResult(true);
 						} catch (Application.LeaseHaltedError ignored) {
 						}
 					}

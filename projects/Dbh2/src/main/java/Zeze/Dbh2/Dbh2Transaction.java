@@ -14,7 +14,8 @@ import org.rocksdb.RocksDBException;
  * Dbh2 桶内事务：构造时按 batch 记录键加锁，执行 prepare/commit/undo 的存储操作。
  */
 public class Dbh2Transaction implements Closeable {
-	private final HashMap<Lockey, Lockey> locks = new HashMap<>();
+	// key=Lockey, value=true(排他锁)/false(共享读锁)
+	private final HashMap<Lockey, Boolean> locks = new HashMap<>();
 	private final BBatch.Data batch;
 	private final long createTime;
 	// 单调钟年龄基准，作为 onTimer 超时判据以规避墙钟跳变；createTime 仅用于日志展示
@@ -86,9 +87,14 @@ public class Dbh2Transaction implements Closeable {
 		this.createTime = System.currentTimeMillis();
 
 		try {
-			// 先以 force=true 锁定全部 fenceGuards 键，确保即使 serialize=false 时同键出现在 puts 中也必定强制互斥
-			for (var guardKey : batch.getFenceGuards().keySet())
-				acquire(dbh2, guardKey, true);
+			// 先锁定全部 fenceGuards 键：eFenceCheckFloor（不修改哨兵值）取共享读锁允许并发激活，其余取强制排他锁
+			for (var ge : batch.getFenceGuards().entrySet()) {
+				boolean shared = ge.getValue() == AbstractDbh2.eFenceCheckFloor && !batch.getDeletes().contains(ge.getKey());
+				if (shared)
+					acquireShared(dbh2, ge.getKey());
+				else
+					acquire(dbh2, ge.getKey(), true);
+			}
 			for (var put : batch.getPuts().entrySet())
 				acquire(dbh2, put.getKey(), forceSerialize);
 			for (var del : batch.getDeletes())
@@ -100,10 +106,23 @@ public class Dbh2Transaction implements Closeable {
 		}
 	}
 
+	private void acquireShared(Dbh2 dbh2, Binary key) {
+		var lock = dbh2.getLocks().get(key);
+		if (null != locks.putIfAbsent(lock, Boolean.FALSE))
+			return;
+		boolean acquired = false;
+		try {
+			acquired = lock.lockShared();
+		} finally {
+			if (!acquired)
+				locks.remove(lock);
+		}
+	}
+
 	// 同 batch 重复键去重且仅在实际持锁成功后保留在 locks 中，防止 close() 误释未持锁或他事务持有的共享 Lockey
 	private void acquire(Dbh2 dbh2, Binary key, boolean forceSerialize) throws InterruptedException {
 		var lock = dbh2.getLocks().get(key);
-		if (null != locks.putIfAbsent(lock, lock))
+		if (null != locks.putIfAbsent(lock, Boolean.TRUE))
 			return;
 		boolean acquired = false;
 		try {
@@ -187,8 +206,12 @@ public class Dbh2Transaction implements Closeable {
 	 */
 	@Override
 	public void close() {
-		for (var lock : locks.values())
-			lock.unlock();
+		for (var e : locks.entrySet()) {
+			if (Boolean.TRUE.equals(e.getValue()))
+				e.getKey().unlock();
+			else
+				e.getKey().unlockShared();
+		}
 		locks.clear();
 	}
 }

@@ -68,6 +68,9 @@ public final class BootClock {
 
 	/** Linux 休眠补偿状态机（包级可见，供跨平台单元测试确定性验证休眠零延迟补偿与 NTP 跳变免疫）。 */
 	static final class LinuxBootTracker {
+		private record SyncPoint(long monoNanos, long wallMillis) {
+		}
+
 		private final Object refreshLock = new Object();
 		private final LongSupplier monoNanos;
 		private final LongSupplier wallMillis;
@@ -75,10 +78,8 @@ public final class BootClock {
 		private final long baseMonoNanos;
 		private final long baseProcBootNanos;
 		private final AtomicLong bootOffsetNanos = new AtomicLong();
-		// 写入顺序严格保证：先更新 bootOffsetNanos，再更新 lastSyncMonoNanos，最后更新 lastSyncWallMillis；
-		// 读端按相反顺序先读 lastSyncWallMillis 再读 lastSyncMonoNanos，由 volatile happens-before 保证可见性。
-		private volatile long lastSyncMonoNanos;
-		private volatile long lastSyncWallMillis;
+		// 写入顺序严格保证：先更新 bootOffsetNanos，再通过单次 volatile 发布不可变 SyncPoint，消除两字段撕裂。
+		private volatile SyncPoint lastSync;
 
 		static @Nullable LinuxBootTracker createIfAvailable(LongSupplier monoNanos, LongSupplier wallMillis,
 															LongSupplier procBootNanos) {
@@ -95,8 +96,7 @@ public final class BootClock {
 			this.procBootNanos = procBootNanos;
 			this.baseProcBootNanos = baseProcBootNanos;
 			this.baseMonoNanos = monoNanos.getAsLong();
-			this.lastSyncMonoNanos = this.baseMonoNanos;
-			this.lastSyncWallMillis = wallMillis.getAsLong();
+			this.lastSync = new SyncPoint(this.baseMonoNanos, wallMillis.getAsLong());
 		}
 
 		long bootTimeNanos(long monoNow, long wallNowMs) {
@@ -112,10 +112,9 @@ public final class BootClock {
 		}
 
 		boolean hasWallDrift(long monoNow, long wallNowMs) {
-			long syncWall = lastSyncWallMillis;
-			long syncMono = lastSyncMonoNanos;
-			long wallElapsedMs = wallNowMs - syncWall;
-			long monoElapsedMs = (monoNow - syncMono) / 1_000_000L;
+			var sync = lastSync;
+			long wallElapsedMs = wallNowMs - sync.wallMillis();
+			long monoElapsedMs = (monoNow - sync.monoNanos()) / 1_000_000L;
 			return Math.abs(wallElapsedMs - monoElapsedMs) > WALL_DRIFT_CHECK_THRESHOLD_MS;
 		}
 
@@ -124,23 +123,22 @@ public final class BootClock {
 				if (onlyIfDrifted && !hasWallDrift(monoNanos.getAsLong(), wallMillis.getAsLong()))
 					return;
 				long procNow = procBootNanos.getAsLong();
+				if (procNow < 0)
+					return; // /proc/uptime 瞬时读取失败（如 EMFILE）不得重置基线，保留漂移检测待下次重试
 				long monoNow = monoNanos.getAsLong();
 				long wallNow = wallMillis.getAsLong();
-				if (procNow >= 0) {
-					long procElapsed = procNow - baseProcBootNanos;
-					long monoElapsed = monoNow - baseMonoNanos;
-					long expectedOffset = procElapsed - monoElapsed;
-					while (true) {
-						long cur = bootOffsetNanos.get();
-						if (expectedOffset - cur <= SUSPEND_DETECT_THRESHOLD_NS)
-							break;
-						if (bootOffsetNanos.compareAndSet(cur, expectedOffset))
-							break;
-					}
+				long procElapsed = procNow - baseProcBootNanos;
+				long monoElapsed = monoNow - baseMonoNanos;
+				long expectedOffset = procElapsed - monoElapsed;
+				while (true) {
+					long cur = bootOffsetNanos.get();
+					if (expectedOffset - cur <= SUSPEND_DETECT_THRESHOLD_NS)
+						break;
+					if (bootOffsetNanos.compareAndSet(cur, expectedOffset))
+						break;
 				}
 				// 无论是否检测到休眠（包括纯 NTP 墙钟跳变），都重置基线，避免后续热路径反复读 /proc/uptime
-				lastSyncMonoNanos = monoNow;
-				lastSyncWallMillis = wallNow;
+				lastSync = new SyncPoint(monoNow, wallNow);
 			}
 		}
 

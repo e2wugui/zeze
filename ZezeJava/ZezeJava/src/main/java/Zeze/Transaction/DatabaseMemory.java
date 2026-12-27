@@ -249,16 +249,25 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 			// 整个db同步。
 			lock.writeLock().lock();
 			try {
-				// 原子校验并推进全部栅栏（先全校验再推进，避免部分推进）
+				// 原子校验并推进全部栅栏（先全校验再推进，并校验同事务内同键严格单调防 seq 倒退）
 				if (fenceChecks != null && !fenceChecks.isEmpty()) {
 					var fences = fenceTables.get(getDatabaseUrl());
+					HashMap<FenceKey, Long> stagedSeq = fenceChecks.size() > 1 ? new HashMap<>(fenceChecks.size()) : null;
 					for (var check : fenceChecks) {
 						var row = fences != null ? fences.get(check.key()) : null;
-						if (row == null || row.state() != LeaseFence.STATE_ACTIVE || row.seq() >= check.nextSeq()) {
+						long baseSeq = row != null ? row.seq() : Long.MIN_VALUE;
+						if (stagedSeq != null) {
+							Long prev = stagedSeq.get(check.key());
+							if (prev != null && prev > baseSeq)
+								baseSeq = prev;
+						}
+						if (row == null || row.state() != LeaseFence.STATE_ACTIVE || baseSeq >= check.nextSeq()) {
 							throw new LeaseFence.FenceRejectedException(
 									check.key().permissionEpoch(), check.key().slotId(), check.nextSeq(),
 									"memory lease fence rejected: key=" + check.key() + ", row=" + row);
 						}
+						if (stagedSeq != null)
+							stagedSeq.put(check.key(), check.nextSeq());
 					}
 				}
 				var tables = databaseTables.get(getDatabaseUrl());

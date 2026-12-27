@@ -167,11 +167,14 @@ public class DatabaseTikv extends Database {
 		var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slotId);
 		var keyBs = table.prefixedKey(key);
 		var kvClient = requireTxnClient();
-		for (int attempt = 0; attempt < 16; attempt++) {
+		long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+		int attempt = 0;
+		while (true) {
+			attempt++;
 			long startTs = session.getTimestamp().getVersion();
 			var floorRaw = kvClient.get(floorKeyBs, startTs);
 			long curFloor = 0L;
-			if (floorRaw != null && !floorRaw.isEmpty()) {
+			if (floorRaw != null && floorRaw.size() >= 9) {
 				var fbb = ByteBuffer.Wrap(floorRaw.toByteArray());
 				curFloor = LeaseFence.decodeKvFenceSeq(fbb);
 				if (permissionEpoch < curFloor) {
@@ -190,8 +193,8 @@ public class DatabaseTikv extends Database {
 				txn.commit();
 				return;
 			} catch (Exception e) {
-				// 并发写冲突退避重读确认
-				if (attempt == 15)
+				// 并发写冲突在时间预算内退避重读确认
+				if (System.nanoTime() >= deadlineNanos)
 					throw Task.forceThrow(e);
 				sleepBeforeTikvRetry(attempt, e);
 			}
@@ -208,9 +211,9 @@ public class DatabaseTikv extends Database {
 		var keyBs = table.prefixedKey(key);
 		// 复用当前 TikvDistTrans 的 startTs 读取栅栏快照，并将推进后的 seq 写入同一 2PC 写集触发 Percolator WriteConflict。
 		var raw = requireTxnClient().get(keyBs, dist.startTs);
-		if (raw == null || raw.isEmpty()) {
+		if (raw == null || raw.size() < 9) {
 			throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, nextSeq,
-					"tikv lease fence missing: deployment=" + deploymentId + ", epoch=" + permissionEpoch + ", slot=" + slotId);
+					"tikv lease fence missing/corrupt: deployment=" + deploymentId + ", epoch=" + permissionEpoch + ", slot=" + slotId);
 		}
 		var valBb = ByteBuffer.Wrap(raw.toByteArray());
 		int state = LeaseFence.decodeKvFenceState(valBb);
@@ -228,7 +231,11 @@ public class DatabaseTikv extends Database {
 			throw new UnsupportedOperationException("TiKV Raw mode does not support transactional lease fence");
 		var table = getOrCreateFenceTable();
 		var tombstone = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_REVOKED, Long.MAX_VALUE);
-		for (int attempt = 0; attempt < 16; attempt++) {
+		// 对齐 Percolator 默认 Lock TTL（~20s）：使用 60s 墙钟截止预算，防止僵尸 prewrite 锁未过期前提前耗尽重试
+		long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60);
+		int attempt = 0;
+		while (true) {
+			attempt++;
 			try (var txn = new TikvDistTrans()) {
 				for (int slot = 0; slot < maxSlots; slot++) {
 					var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slot);
@@ -237,20 +244,22 @@ public class DatabaseTikv extends Database {
 				txn.commit();
 				return;
 			} catch (Exception e) {
-				if (attempt < 15) {
+				if (attempt < 16 && System.nanoTime() < deadlineNanos) {
 					sleepBeforeTikvRetry(attempt, e);
 					continue;
 				}
-				// 批量事务高并发冲突时降级为逐槽位独立 2PC，保证逐个槽位确定落墓碑
+				// 批量事务高并发冲突时降级为逐槽位独立 2PC，并在剩余 60s 预算内重试覆盖 Percolator Lock TTL
 				for (int slot = 0; slot < maxSlots; slot++) {
 					var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slot);
-					for (int sa = 0; sa < 16; sa++) {
+					int sa = 0;
+					while (true) {
+						sa++;
 						try (var stxn = new TikvDistTrans()) {
 							table.replace(stxn, key, tombstone);
 							stxn.commit();
 							break;
 						} catch (Exception se) {
-							if (sa == 15)
+							if (System.nanoTime() >= deadlineNanos)
 								throw Task.forceThrow(se);
 							sleepBeforeTikvRetry(sa, se);
 						}

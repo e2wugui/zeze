@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.LongConsumer;
 import Zeze.Config;
 import Zeze.Services.LeaseControlPlane.ActiveLeaseRecord;
@@ -58,6 +59,21 @@ public final class GcmLeaseCoordinator {
 			Runnable onSafeToRelease) {
 	}
 
+	private enum ReclaimEntryState {
+		PENDING,
+		REVOKING,
+		REVOKE_FAILED
+	}
+
+	private static final class PendingReclaimEntry {
+		final ActiveLeaseRecord record;
+		ReclaimEntryState state = ReclaimEntryState.PENDING;
+
+		PendingReclaimEntry(ActiveLeaseRecord record) {
+			this.record = record;
+		}
+	}
+
 	private final String deploymentId;
 	private final int shardIndex;
 	private final int shardCount;
@@ -80,13 +96,12 @@ public final class GcmLeaseCoordinator {
 	private volatile long nextLeaderCheckBootNanos;
 	private volatile long nextFenceGcBootNanos = BootClock.bootTimeNanos() + TimeUnit.MINUTES.toNanos(1);
 	private volatile long nextFailedRevokeRetryBootNanos;
-	private volatile @Nullable LongConsumer onReclaimRevoked;
+	private volatile @Nullable BiConsumer<Integer, Long> onReclaimRevoked;
 	private volatile @Nullable LongConsumer onReclaimFenceCommitted;
 	private volatile @Nullable Runnable onDeposed;
-	private final ConcurrentHashMap<Long, ActiveLeaseRecord> pendingReclaimByEpoch = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<Long, PendingReclaimEntry> pendingReclaimByEpoch = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<Long, PendingRevokeTask> failedRevokes = new ConcurrentHashMap<>();
 	private final Set<Long> localRevokedEpochs = ConcurrentHashMap.newKeySet();
-	private final Set<Long> inFlightExitedRevokes = ConcurrentHashMap.newKeySet();
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private final AtomicBoolean deposed = new AtomicBoolean();
 	private final AtomicBoolean finishingReclaim = new AtomicBoolean();
@@ -107,6 +122,11 @@ public final class GcmLeaseCoordinator {
 			LeaseControlPlane controlPlane,
 			List<Database> ownedDatabases,
 			List<DatabaseProvider> ownedProviders) {
+		if (!raftMode && !isUnsafeDebugLeaseDisabled() && gcmReclaimTimeoutMs <= leaseDurationMs) {
+			throw new IllegalArgumentException(
+					"GCM gcmReclaimTimeoutMs (" + gcmReclaimTimeoutMs
+							+ ") must be strictly greater than leaseDurationMs (" + leaseDurationMs + ")");
+		}
 		this.deploymentId = deploymentId;
 		this.shardIndex = shardIndex;
 		this.shardCount = shardCount;
@@ -116,8 +136,9 @@ public final class GcmLeaseCoordinator {
 		this.fenceSlotCount = fenceSlotCount;
 		this.raftMode = raftMode;
 		long marginNanos = TimeUnit.MILLISECONDS.toNanos((long)gcmReclaimTimeoutMs - leaseDurationMs);
+		// 为跨机时钟漂移、BootClock 休眠检测阈值及调度抖动预留 50% 安全余量
 		this.leaderLeaseWindowNanos = marginNanos > 0L
-				? marginNanos
+				? Math.max(TimeUnit.MILLISECONDS.toNanos(100), marginNanos / 2)
 				: Math.max(TimeUnit.MILLISECONDS.toNanos(500), TimeUnit.MILLISECONDS.toNanos(leaseDurationMs) / 6);
 		this.controlPlane = controlPlane;
 		this.ownedDatabases = ownedDatabases;
@@ -260,7 +281,7 @@ public final class GcmLeaseCoordinator {
 		Database defaultEmpty = null;
 		Database smallest = null;
 		for (var db : dbs) {
-			if (db.isLocalSingleProcess())
+			if (db.isLocalSingleProcess() || db.getConf().isDisableOperates())
 				continue;
 			var name = db.getConf().getName();
 			if (preferredName != null && !preferredName.isEmpty() && preferredName.equals(name))
@@ -340,23 +361,30 @@ public final class GcmLeaseCoordinator {
 			return;
 		}
 		for (var rec : snap.shardActiveLeases())
-			pendingReclaimByEpoch.put(rec.permissionEpoch(), rec);
+			pendingReclaimByEpoch.put(rec.permissionEpoch(), new PendingReclaimEntry(rec));
 		reclaiming = true;
 		reclaimDeadlineBootNanos = BootClock.bootTimeNanos() + TimeUnit.MILLISECONDS.toNanos(gcmReclaimTimeoutMs);
 		logger.info("GCM shard={} term={} entered Modify-Only RECLAIM for {} active lease(s), deadline={}ms",
 				shardIndex, gcmTerm, pendingReclaimByEpoch.size(), gcmReclaimTimeoutMs);
 	}
 
-	/** 注册 RECLAIM 超时吊销回调：freezeBeforeFence 在写库前冻结会话，releaseAfterFence 在墓碑落盘后释放残留键。 */
-	public void setOnReclaimRevoked(@Nullable LongConsumer freezeBeforeFence,
+	/** 注册 RECLAIM 超时/退出吊销回调：freezeBeforeFence(serverId, epoch) 在写库前持 slotLock 冻结会话，releaseAfterFence 在墓碑落盘后释放残留键。 */
+	public void setOnReclaimRevoked(@Nullable BiConsumer<Integer, Long> freezeBeforeFence,
 									@Nullable LongConsumer releaseAfterFence) {
 		this.onReclaimRevoked = freezeBeforeFence;
 		this.onReclaimFenceCommitted = releaseAfterFence;
 	}
 
+	/** 兼容旧单参数 LongConsumer 重载。 */
+	public void setOnReclaimRevoked(@Nullable LongConsumer freezeBeforeFence,
+									@Nullable LongConsumer releaseAfterFence) {
+		this.onReclaimRevoked = freezeBeforeFence != null ? (serverId, ep) -> freezeBeforeFence.accept(ep) : null;
+		this.onReclaimFenceCommitted = releaseAfterFence;
+	}
+
 	/** 兼容单回调重载：仅冻结不额外触发释放。 */
 	public void setOnReclaimRevoked(@Nullable LongConsumer callback) {
-		this.onReclaimRevoked = callback;
+		this.onReclaimRevoked = callback != null ? (serverId, ep) -> callback.accept(ep) : null;
 		this.onReclaimFenceCommitted = null;
 	}
 
@@ -391,6 +419,8 @@ public final class GcmLeaseCoordinator {
 		leaderLeaseDeadlineBootNanos = Long.MIN_VALUE;
 		if (deposed.compareAndSet(false, true)) {
 			logger.error("GCM shard={} term={} deposed (step down): {}", shardIndex, gcmTerm, reason);
+			reclaiming = false;
+			pendingReclaimByEpoch.clear();
 			failedRevokes.clear();
 			var cb = onDeposed;
 			if (cb != null) {
@@ -443,11 +473,11 @@ public final class GcmLeaseCoordinator {
 	public void markLocalRevoked(long permissionEpoch) {
 		if (permissionEpoch > 0 && permissionEpoch > localRevokedWatermark) {
 			localRevokedEpochs.add(permissionEpoch);
-			trimLocalRevokedCacheIfNeeded();
+			trimLocalRevokedCacheIfNeeded(permissionEpoch);
 		}
 	}
 
-	private void trimLocalRevokedCacheIfNeeded() {
+	private void trimLocalRevokedCacheIfNeeded(long protectEpoch) {
 		if (localRevokedEpochs.size() <= MAX_LOCAL_REVOKED_CACHE)
 			return;
 		if (!trimmingLocalRevoked.compareAndSet(false, true))
@@ -455,15 +485,20 @@ public final class GcmLeaseCoordinator {
 		try {
 			long wm = localRevokedWatermark;
 			localRevokedEpochs.removeIf(ep -> ep <= wm);
-			// 若超长寿 GS 钉死水位导致本地已吊销缓存仍超上限，淘汰最老代次封死内存增长
-			// （这些更早代次已不在 sessions/activeLeases 中，且数据库墓碑尚未被 GC 清理）
+			// 若超长寿 GS 钉死水位导致本地已吊销缓存仍超上限，淘汰最老代次封死内存增长；
+			// 严禁淘汰刚刚标记的 protectEpoch 以及仍在 RECLAIM/在途重试中的代次！
 			int excess = localRevokedEpochs.size() - MAX_LOCAL_REVOKED_CACHE;
 			if (excess > 0) {
 				var sorted = new ArrayList<Long>(localRevokedEpochs);
 				sorted.sort(Long::compareTo);
-				int dropCount = Math.min(excess, sorted.size());
-				for (int i = 0; i < dropCount; i++)
-					localRevokedEpochs.remove(sorted.get(i));
+				int dropped = 0;
+				for (int i = 0; i < sorted.size() && dropped < excess; i++) {
+					long ep = sorted.get(i);
+					if (ep == protectEpoch || pendingReclaimByEpoch.containsKey(ep) || failedRevokes.containsKey(ep))
+						continue;
+					if (localRevokedEpochs.remove(ep))
+						dropped++;
+				}
 			}
 		} finally {
 			trimmingLocalRevoked.set(false);
@@ -555,13 +590,14 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
-	/** 检查一个旧会话是否在当前 RECLAIM 门禁的待重建活跃列表中（且未被吊销）。 */
+	/** 检查一个旧会话是否在当前 RECLAIM 门禁的待重建活跃列表中（且处于 PENDING 状态未被吊销）。 */
 	public @Nullable ActiveLeaseRecord matchPendingReclaim(int serverId, long instanceId, long permissionEpoch) {
 		if (permissionEpoch <= 0 || isEpochRevokedLocal(permissionEpoch))
 			return null;
-		var rec = pendingReclaimByEpoch.get(permissionEpoch);
-		if (rec == null)
+		var entry = pendingReclaimByEpoch.get(permissionEpoch);
+		if (entry == null || entry.state != ReclaimEntryState.PENDING)
 			return null;
+		var rec = entry.record;
 		if (rec.serverId() != serverId)
 			return null;
 		if (instanceId != 0 && rec.instanceId() != 0 && rec.instanceId() != instanceId)
@@ -569,7 +605,34 @@ public final class GcmLeaseCoordinator {
 		return rec;
 	}
 
-	/** 某活跃会话完成 Modify-Only RECLAIM 上报后核销；若全部核销立即退出 RECLAIM 进入 SERVING。 */
+	/**
+	 * 供 {@code processReclaim} 在持 {@code sender.lock()} 内原子抢占完成 RECLAIM：
+	 * 仅当该 epoch 处于 {@code PENDING}（未被超时或死亡证明抢占进入 {@code REVOKING}）且未本地吊销时返回 {@code true}。
+	 */
+	public boolean tryCompleteReclaim(long permissionEpoch) {
+		if (permissionEpoch <= 0 || isEpochRevokedLocal(permissionEpoch))
+			return false;
+		var won = new boolean[]{false};
+		pendingReclaimByEpoch.compute(permissionEpoch, (ep, entry) -> {
+			if (entry == null) {
+				won[0] = !isEpochRevokedLocal(permissionEpoch);
+				return null;
+			}
+			if (entry.state == ReclaimEntryState.PENDING) {
+				won[0] = true;
+				return null; // 原子摘除，阻止并发超时/死亡证明再次发起吊销
+			}
+			won[0] = false;
+			return entry;
+		});
+		if (won[0] && reclaiming && pendingReclaimByEpoch.isEmpty()) {
+			reclaiming = false;
+			logger.info("GCM shard={} term={} completed Modify-Only RECLAIM, entering SERVING", shardIndex, gcmTerm);
+		}
+		return won[0];
+	}
+
+	/** 供 NormalClose / 非 RECLAIM 吊销落库成功后核销；若全部核销立即退出 RECLAIM 进入 SERVING。 */
 	public void completeReclaim(long permissionEpoch) {
 		pendingReclaimByEpoch.remove(permissionEpoch);
 		if (reclaiming && pendingReclaimByEpoch.isEmpty()) {
@@ -578,44 +641,68 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
+	/** 原子抢占 PENDING/REVOKE_FAILED 条目进入 REVOKING；已有其他线程在途吊销或已被 RECLAIMED 时返回 null。 */
+	private @Nullable ActiveLeaseRecord claimReclaimEntryForRevoke(long permissionEpoch) {
+		var claimed = new ActiveLeaseRecord[1];
+		pendingReclaimByEpoch.computeIfPresent(permissionEpoch, (ep, entry) -> {
+			if (entry.state == ReclaimEntryState.PENDING || entry.state == ReclaimEntryState.REVOKE_FAILED) {
+				entry.state = ReclaimEntryState.REVOKING;
+				claimed[0] = entry.record;
+			}
+			return entry;
+		});
+		return claimed[0];
+	}
+
+	private void executeClaimedReclaimRevoke(ActiveLeaseRecord rec) {
+		long ep = rec.permissionEpoch();
+		try {
+			if (closed.get() || deposed.get())
+				return;
+			markLocalRevoked(ep);
+			var cb = onReclaimRevoked;
+			if (cb != null)
+				cb.accept(rec.serverId(), ep);
+			revokeWithRetry(ep);
+			var afterCb = onReclaimFenceCommitted;
+			if (afterCb != null)
+				afterCb.accept(ep);
+			completeReclaim(ep);
+		} catch (TermPreemptedException preempted) {
+			markDeposed(preempted.getMessage());
+		} catch (Throwable ex) {
+			// 失败保留 REVOKING->REVOKE_FAILED 状态，由下一轮 tickReclaimTimeout 重试，绝不泄漏 frozenReclaimSessions
+			pendingReclaimByEpoch.computeIfPresent(ep, (k, entry) -> {
+				if (entry.state == ReclaimEntryState.REVOKING)
+					entry.state = ReclaimEntryState.REVOKE_FAILED;
+				return entry;
+			});
+			logger.error("RECLAIM revoke failed for epoch={}, marked REVOKE_FAILED for retry (fail-closed)", ep, ex);
+		}
+	}
+
 	/**
-	 * 收到外部死亡证明（exitedInstanceId）时，若该已退出实例仍在 RECLAIM 待等表中，立即异步吊销并核销。
+	 * 收到外部死亡证明（exitedInstanceId）时，若该已退出实例仍在 RECLAIM 待等表中，原子抢占后异步吊销并核销。
 	 * 吊销失败绝不核销（fail-closed），由 RECLAIM 超时重试路径兜底。
 	 */
 	public void notifyExitedInstance(long exitedInstanceId) {
 		if (exitedInstanceId == 0 || pendingReclaimByEpoch.isEmpty() || closed.get() || deposed.get())
 			return;
-		for (var rec : pendingReclaimByEpoch.values()) {
+		for (var entry : pendingReclaimByEpoch.values()) {
+			var rec = entry.record;
 			if (rec.instanceId() == exitedInstanceId) {
-				long ep = rec.permissionEpoch();
-				if (!inFlightExitedRevokes.add(ep))
+				var claimed = claimReclaimEntryForRevoke(rec.permissionEpoch());
+				if (claimed == null)
 					continue;
 				try {
-					Task.executeInDbIoPool(() -> {
-						try {
-							if (closed.get() || deposed.get())
-								return;
-							markLocalRevoked(ep);
-							var cb = onReclaimRevoked;
-							if (cb != null)
-								cb.accept(ep);
-							revokeWithRetry(ep);
-							var afterCb = onReclaimFenceCommitted;
-							if (afterCb != null)
-								afterCb.accept(ep);
-							completeReclaim(ep);
-						} catch (TermPreemptedException preempted) {
-							markDeposed(preempted.getMessage());
-						} catch (Throwable ex) {
-							logger.error("notifyExitedInstance revoke failed for epoch={}, keep RECLAIM pending (fail-closed)",
-									ep, ex);
-						} finally {
-							inFlightExitedRevokes.remove(ep);
-						}
-					});
+					Task.executeInDbIoPool(() -> executeClaimedReclaimRevoke(claimed));
 				} catch (Throwable submitEx) {
-					inFlightExitedRevokes.remove(ep);
-					logger.error("submit notifyExitedInstance revoke failed for epoch={}", ep, submitEx);
+					pendingReclaimByEpoch.computeIfPresent(claimed.permissionEpoch(), (k, e) -> {
+						if (e.state == ReclaimEntryState.REVOKING)
+							e.state = ReclaimEntryState.REVOKE_FAILED;
+						return e;
+					});
+					logger.error("submit notifyExitedInstance revoke failed for epoch={}", claimed.permissionEpoch(), submitEx);
 				}
 			}
 		}
@@ -635,11 +722,11 @@ public final class GcmLeaseCoordinator {
 			return;
 		long nowBoot = BootClock.bootTimeNanos();
 
-		// 1. 非 Raft 主节点任期权威租约自检
+		// 1. 非 Raft 主节点任期权威租约自检（隔离到关键线程池，防止副库抖动塞满 dbIoPool 饿死任期续租）
 		if (!raftMode && nowBoot >= nextLeaderCheckBootNanos && checkingLeaderTerm.compareAndSet(false, true)) {
 			nextLeaderCheckBootNanos = nowBoot + leaderCheckIntervalNanos();
 			try {
-				Task.executeInDbIoPool(() -> {
+				Task.getCriticalThreadPool().execute(() -> {
 					try {
 						if (closed.get() || deposed.get())
 							return;
@@ -741,35 +828,25 @@ public final class GcmLeaseCoordinator {
 			return;
 		if (!finishingReclaim.compareAndSet(false, true))
 			return;
-		var expired = new ArrayList<>(pendingReclaimByEpoch.values());
+		var expiredKeys = new ArrayList<>(pendingReclaimByEpoch.keySet());
 		try {
 			Task.executeInDbIoPool(() -> {
 				try {
-					for (var rec : expired) {
+					int revokedCount = 0;
+					for (long ep : expiredKeys) {
 						if (closed.get() || deposed.get())
 							return;
-						long ep = rec.permissionEpoch();
-						if (!pendingReclaimByEpoch.containsKey(ep))
+						var claimed = claimReclaimEntryForRevoke(ep);
+						if (claimed == null)
 							continue;
-						markLocalRevoked(ep);
-						var cb = onReclaimRevoked;
-						if (cb != null)
-							cb.accept(ep);
-						revokeWithRetry(ep);
-						var afterCb = onReclaimFenceCommitted;
-						if (afterCb != null)
-							afterCb.accept(ep);
-						pendingReclaimByEpoch.remove(ep);
+						executeClaimedReclaimRevoke(claimed);
+						revokedCount++;
 					}
-					if (pendingReclaimByEpoch.isEmpty()) {
+					if (reclaiming && pendingReclaimByEpoch.isEmpty()) {
 						reclaiming = false;
 						logger.info("GCM shard={} term={} RECLAIM timeout finished after revoking {} missing lease(s)",
-								shardIndex, gcmTerm, expired.size());
+								shardIndex, gcmTerm, revokedCount);
 					}
-				} catch (TermPreemptedException preempted) {
-					markDeposed(preempted.getMessage());
-				} catch (Throwable ex) {
-					logger.error("GCM RECLAIM timeout revoke failed, will retry next tick", ex);
 				} finally {
 					finishingReclaim.set(false);
 				}

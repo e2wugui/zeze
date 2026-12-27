@@ -572,6 +572,9 @@ public final class Checkpoint {
 
 			boolean hasInvolvedShards = singleShardInvolved || (involvedShardSet != null && !involvedShardSet.isEmpty());
 			if (ga != null && !fenceDatabases.isEmpty() && hasInvolvedShards) {
+				// 确定性按库名排序 fenceDatabases，与 borrowOrder 保持一致提交顺序
+				if (fenceDatabases.size() > 1)
+					fenceDatabases.sort(Comparator.comparing(db -> db.getConf().getName()));
 				ga.assertAllLeasesValidOrHalt();
 				if (singleShardFast) {
 					fencedAgents = new GlobalAgentBase[]{ga.getAgent(0)};

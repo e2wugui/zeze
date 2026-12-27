@@ -140,12 +140,13 @@ public class TestFormalCacheCoherence {
 	private static final class RawClient extends Service {
 		final BlockingQueue<Reduce> reduces = new LinkedBlockingQueue<>();
 		final AsyncSocket socket;
+		final long permissionEpoch;
 
 		RawClient(int port, int id) throws Exception {
-			this(port, id, false);
+			this(port, id, false, 0L);
 		}
 
-		RawClient(int port, int id, boolean relogin) throws Exception {
+		RawClient(int port, int id, boolean relogin, long permissionEpoch) throws Exception {
 			super("FormalCacheRaw" + id, new Config());
 			AddFactoryHandle(Login.TypeId_, new ProtocolFactoryHandle<>(Login::new, null, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(ReLogin.TypeId_, new ProtocolFactoryHandle<>(ReLogin::new, null, TransactionLevel.None, DispatchMode.Direct));
@@ -162,13 +163,16 @@ public class TestFormalCacheCoherence {
 			if (relogin) {
 				var login = new ReLogin();
 				login.Argument.serverId = id;
+				login.Argument.permissionEpoch = permissionEpoch;
 				login.SendForWait(socket, 5000).get();
 				Assertions.assertEquals(0, login.getResultCode());
+				this.permissionEpoch = login.Result.permissionEpoch;
 			} else {
 				var login = new Login();
 				login.Argument.serverId = id;
 				login.SendForWait(socket, 5000).get();
 				Assertions.assertEquals(0, login.getResultCode());
+				this.permissionEpoch = login.Result.permissionEpoch;
 			}
 		}
 
@@ -280,7 +284,7 @@ public class TestFormalCacheCoherence {
 			while ((long)field(holder, "sessionId") != 0 && System.nanoTime() < deadline)
 				Thread.sleep(5);
 			Assertions.assertEquals(0L, field(holder, "sessionId"));
-			var a2 = new RawClient(cluster.port, cluster.id, true);
+			var a2 = new RawClient(cluster.port, cluster.id, true, a.permissionEpoch);
 			cluster.clients.add(a2);
 			var completed = new java.util.concurrent.CountDownLatch(1);
 			var future = new GlobalCacheManagerAsyncServer.CountDownFuture();
