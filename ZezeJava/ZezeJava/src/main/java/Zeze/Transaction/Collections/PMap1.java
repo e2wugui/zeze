@@ -1,7 +1,6 @@
 package Zeze.Transaction.Collections;
 
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -50,14 +49,13 @@ public class PMap1<K, V> extends PMap<K, V> {
 		return exist;
 	}
 
+	/** 操作期间输入内容须保持稳定。若视图会随目标写入而变化，调用方须先复制，否则可能遗漏事务增量。 */
 	@Override
 	public void putAll(Map<? extends K, ? extends V> m) {
 		if (m.isEmpty())
 			return;
 		if (m instanceof PMap1)
 			m = ((PMap1<? extends K, ? extends V>)m).getMap(); // 捕获不可变快照
-		else if (isManaged())
-			m = new LinkedHashMap<>(m); // 实时视图可能在写入后变化，校验、写入和增量须共用同一批条目。
 		m.forEach((k, v) -> {
 			if (k == null)
 				throw new IllegalArgumentException("null key");

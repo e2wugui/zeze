@@ -1,6 +1,5 @@
 package Zeze.Transaction.Collections;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 import Zeze.Serialize.ByteBuffer;
@@ -60,14 +59,13 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 		return exist;
 	}
 
+	/** 操作期间输入内容须保持稳定。若视图会随目标写入而变化，调用方须先按原迭代顺序复制，否则可能遗漏事务增量。 */
 	@Override
 	public void putAll(Map<? extends K, ? extends V> m) {
 		if (m.isEmpty())
 			return;
 		if (m instanceof PSortedMap1)
 			m = ((PSortedMap1<? extends K, ? extends V>)m).getMap(); // 捕获不可变快照
-		else if (isManaged())
-			m = new LinkedHashMap<>(m); // 固定实时视图，并保留比较器等价键的写入顺序。
 
 		for (var e : m.entrySet()) {
 			if (e.getKey() == null)
@@ -137,10 +135,7 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	public void assign(PSortedMap1<K, V> pmap) {
 		if (this == pmap)
 			return;
-		assignSnapshot(pmap.getMap());
-	}
-
-	private void assignSnapshot(org.pcollections.PSortedMap<K, V> items) {
+		var items = pmap.getMap();
 		if (items.isEmpty()) {
 			clear();
 			return;
@@ -155,24 +150,35 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 			map = items;
 	}
 
-	/** 原子替换内容：先校验整批输入再写入，避免失败清空原值及受管态双重日志查找。 */
+	/**
+	 * 整体替换内容，写入前校验所有键值。直接传入自身时不做任何操作。
+	 * 输入不得是依赖当前集合的实时视图（如 {@code Collections.unmodifiableMap(this)}），
+	 * 否则结果未定义。受管状态下清空目标会同时清空视图。
+	 */
 	public void assignData(Map<? extends K, ? extends V> dataMap) {
+		if (dataMap == this)
+			return;
 		if (dataMap.isEmpty()) {
 			clear();
 			return;
 		}
-		var comparator = map.comparator();
-		org.pcollections.PSortedMap<K, V> items = comparator != null ? TreePMap.empty(comparator) : Empty.sortedMap();
-		for (var entry : dataMap.entrySet()) {
-			var k = entry.getKey();
-			var v = entry.getValue();
+		dataMap.forEach((k, v) -> {
 			if (k == null)
 				throw new IllegalArgumentException("null key");
 			if (v == null)
 				throw new IllegalArgumentException("null value");
-			items = items.plus(k, v);
+		});
+		if (isManaged()) {
+			//noinspection unchecked
+			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
+			if (!mapLog.getValue().isEmpty())
+				mapLog.clear();
+			mapLog.putAll(dataMap);
+		} else {
+			var comparator = map.comparator();
+			org.pcollections.PSortedMap<K, V> empty = comparator != null ? TreePMap.empty(comparator) : Empty.sortedMap();
+			map = empty.plusAll(dataMap);
 		}
-		assignSnapshot(items);
 	}
 
 	@Override

@@ -700,7 +700,7 @@ public class TestCollectionChangeCapture {
 	}
 
 	@Test
-	public void bulkUpdatesFromMissingEntriesReplayAllChanges() throws Exception {
+	public void bulkUpdatesReplaySetViewAndStableMapEntries() throws Exception {
 		var replica = replayEdit("missingEntries", root -> {
 			var set = root.getSet10();
 			var missing = new AbstractList<Integer>() {
@@ -716,34 +716,24 @@ public class TestCollectionChangeCapture {
 			};
 			assertTrue(set.addAll(missing));
 			assertFalse(set.addAll(missing));
-			addIfMissing(root.getMap15(), 2L, 8L);
-			addIfMissing(root.getSortedmap1(), 2, 8);
+			root.getMap15().putAll(Map.of(1L, 9L, 2L, 8L));
+			root.getSortedmap1().putAll(Map.of(1, 9, 2, 8));
 		});
 		assertAll(
 				() -> assertEquals(Set.of(7, 8), replica.getSet10()),
-				() -> assertEquals(Map.of(1L, 7L, 2L, 8L), replica.getMap15()),
-				() -> assertEquals(Map.of(1, 7, 2, 8), replica.getSortedmap1()));
-	}
-
-	private static <K, V> void addIfMissing(Map<K, V> target, K key, V value) {
-		target.putAll(new AbstractMap<K, V>() {
-			@Override
-			public Set<Entry<K, V>> entrySet() {
-				return target.containsKey(key) ? Set.of() : Set.of(Map.entry(key, value));
-			}
-		});
-		assertEquals(value, target.get(key));
+				() -> assertEquals(Map.of(1L, 9L, 2L, 8L), replica.getMap15()),
+				() -> assertEquals(Map.of(1, 9, 2, 8), replica.getSortedmap1()));
 	}
 
 	@Test
-	public void sortedAssignmentCapturesLiveViewsBeforeClear() throws Exception {
+	public void sortedSelfAssignmentIsNoOp() throws Exception {
 		var expected = Map.of(2, 20, 3, 30);
 		var replica = replayEdit("sortedAssignment", root -> {
 			var sorted = root.getSortedmap1();
 			sorted.assignData(expected);
+			var before = sorted.getMap();
 			sorted.assignData(sorted);
-			assertEquals(expected, sorted);
-			sorted.assignData(java.util.Collections.unmodifiableMap(sorted));
+			assertSame(before, sorted.getMap());
 			assertEquals(expected, sorted);
 			assertThrows(IllegalArgumentException.class, () ->
 					sorted.assignData(java.util.Collections.singletonMap(4, null)));
