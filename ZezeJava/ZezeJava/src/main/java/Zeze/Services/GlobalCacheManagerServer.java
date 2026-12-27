@@ -820,6 +820,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				active.lock();
 				try {
 					long nowBoot = BootClock.bootTimeNanos();
+					if (!coord.isEpochRevokedLocal(active.permissionEpoch) && !coord.isLeaderAuthorityValid()) {
+						rpc.SendResultCode(GcmNotLeader);
+						return 0;
+					}
 					if (active.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(active.permissionEpoch)) {
 						expiredToFreeze = active.leaseState == LeaseState.ACTIVE ? active : null;
 						if (expiredToFreeze == null) {
@@ -917,6 +921,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		sender.lock();
 		try {
 			long nowBoot = BootClock.bootTimeNanos();
+			if (!coord.isEpochRevokedLocal(sender.permissionEpoch) && !coord.isLeaderAuthorityValid()) {
+				rpc.SendResultCode(GcmNotLeader);
+				return 0;
+			}
 			if (sender.leaseState != LeaseState.ACTIVE) {
 				rpc.SendResultCode(inactiveSessionErrorCode(coord, sender));
 				return 0;

@@ -786,6 +786,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				active.lock();
 				try {
 					long nowBoot = BootClock.bootTimeNanos();
+					if (!coord.isEpochRevokedLocal(active.permissionEpoch) && !coord.isLeaderAuthorityValid()) {
+						rpc.SendResultCode(GcmNotLeader);
+						return 0;
+					}
 					if (active.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(active.permissionEpoch)) {
 						expiredToFreeze = active.leaseState == LeaseState.ACTIVE ? active : null;
 						if (expiredToFreeze == null) {
@@ -871,8 +875,15 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		sender.lock();
 		try {
 			long nowBoot = BootClock.bootTimeNanos();
-			if (sender.leaseState != LeaseState.ACTIVE
-					|| sender.sessionId != socket.getSessionId()
+			if (!coord.isEpochRevokedLocal(sender.permissionEpoch) && !coord.isLeaderAuthorityValid()) {
+				rpc.SendResultCode(GcmNotLeader);
+				return 0;
+			}
+			if (sender.leaseState != LeaseState.ACTIVE) {
+				rpc.SendResultCode(inactiveSessionErrorCode(coord, sender));
+				return 0;
+			}
+			if (sender.sessionId != socket.getSessionId()
 					|| sender.permissionEpoch != rpc.Argument.permissionEpoch
 					|| sender.gcmTerm != rpc.Argument.gcmTerm) {
 				rpc.SendResultCode(EpochMismatch);

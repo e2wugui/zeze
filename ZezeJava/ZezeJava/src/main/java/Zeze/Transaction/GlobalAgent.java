@@ -58,7 +58,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		private final GlobalAgent owner;
 		private final Connector connector;
 		private final AtomicLong loginTimes = new AtomicLong();
-		private boolean activeClose;
+		private volatile boolean activeClose;
 		private volatile long lastErrorTime;
 
 		// 范式 D 租约与栅栏状态
@@ -94,6 +94,10 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 		Connector getConnector() {
 			return connector;
+		}
+
+		boolean isActiveClose() {
+			return activeClose;
 		}
 
 		public LeaseState getLeaseState() {
@@ -222,7 +226,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			boolean duplicateHalt = false;
 			lock();
 			try {
-				if (so.isClosed() || connector.getSocket() != so)
+				if (activeClose || so.isClosed() || connector.getSocket() != so)
 					return false;
 				if (leaseState == LeaseState.TAINTED_HALT || leaseState == LeaseState.RELEASED)
 					return false;
@@ -266,7 +270,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			boolean expiredHalt = false;
 			lock();
 			try {
-				if (so.isClosed() || connector.getSocket() != so)
+				if (activeClose || so.isClosed() || connector.getSocket() != so)
 					return false;
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;
@@ -297,13 +301,13 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		boolean onReclaimSuccess(AsyncSocket so, long sendBootNanos, long expectedGcmTerm) {
 			if (!leaseEnabled) {
 				setActiveTime(System.currentTimeMillis());
-				return !so.isClosed() && connector.getSocket() == so;
+				return !activeClose && !so.isClosed() && connector.getSocket() == so;
 			}
 			boolean expiredHalt = false;
 			boolean accepted = false;
 			lock();
 			try {
-				if (so.isClosed() || connector.getSocket() != so)
+				if (activeClose || so.isClosed() || connector.getSocket() != so)
 					return false;
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;

@@ -43,7 +43,9 @@ public final class GlobalClient extends Service {
 			throw new IllegalStateException("GlobalClient socket missing Agent userState: " + so);
 
 		var leaseState = agent.getLeaseState();
-		if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED) {
+		if (agent.isActiveClose()
+				|| leaseState == GlobalAgent.LeaseState.TAINTED_HALT
+				|| leaseState == GlobalAgent.LeaseState.RELEASED) {
 			so.close(loginException);
 			return;
 		}

@@ -898,6 +898,10 @@ public final class Transaction {
 			return CheckResult.Success;
 		}
 
+		var ga = procedure.getZeze().getGlobalAgent();
+		boolean checkShareGen = ga != null && ga.isAnyLeaseEnabled() && !accessedRecords.isEmpty();
+		int startShareGen = checkShareGen ? ga.getShareGen() : 0;
+
 		boolean conflict = false; // 冲突后仍继续加锁，供重试复用。
 		if (holdLocks.isEmpty()) {
 			for (var e : accessedRecords.entrySet()) {
@@ -913,6 +917,8 @@ public final class Transaction {
 					return r;
 				}
 			}
+			if (checkShareGen && ga.getShareGen() != startShareGen)
+				return CheckResult.RedoAndReleaseLock;
 			return conflict ? CheckResult.Redo : CheckResult.Success;
 		}
 
@@ -978,6 +984,8 @@ public final class Transaction {
 		}
 		if (index < n)
 			_unlock_start_(index, n);
+		if (checkShareGen && ga.getShareGen() != startShareGen)
+			return CheckResult.RedoAndReleaseLock;
 		return conflict ? CheckResult.Redo : CheckResult.Success;
 	}
 

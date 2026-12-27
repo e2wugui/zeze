@@ -107,6 +107,12 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 					if (sid != shardIndex)
 						state.shardTerms.merge(sid, 1L, Long::sum);
 				}
+				var inheritedQuarantine = new HashSet<Long>();
+				for (var eps : state.shardQuarantineEpochs.values())
+					inheritedQuarantine.addAll(eps);
+				state.shardQuarantineEpochs.clear();
+				for (long ep : inheritedQuarantine)
+					state.addQuarantineEpochAllShards(shardCount, shardIndex, ep);
 				for (var ep : new ArrayList<>(state.activeLeases.keySet())) {
 					state.activeLeases.remove(ep);
 					state.revokedEpochs.add(ep);
@@ -123,6 +129,16 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 						orphans.add(e.getKey());
 					}
 				}
+				var orphanQuarantine = new HashSet<Long>();
+				for (var it = state.shardQuarantineEpochs.entrySet().iterator(); it.hasNext(); ) {
+					var e = it.next();
+					if (e.getKey() >= shardCount) {
+						orphanQuarantine.addAll(e.getValue());
+						it.remove();
+					}
+				}
+				for (long ep : orphanQuarantine)
+					state.addQuarantineEpochAllShards(shardCount, shardIndex, ep);
 			}
 			var latestByServer = new HashMap<Integer, Long>();
 			for (var r : state.activeLeases.values()) {

@@ -102,12 +102,14 @@ public final class GcmLeaseCoordinator {
 	private volatile long nextFenceGcBootNanos = BootClock.bootTimeNanos() + TimeUnit.MINUTES.toNanos(1);
 	private volatile long nextFailedRevokeRetryBootNanos;
 	private volatile long nextQuarantineClearRetryBootNanos;
+	private volatile long nextCleanCloseRetryBootNanos;
 	private volatile @Nullable BiConsumer<Integer, Long> onReclaimRevoked;
 	private volatile @Nullable LongConsumer onReclaimFenceCommitted;
 	private volatile @Nullable Runnable onDeposed;
 	private final ConcurrentHashMap<Long, PendingReclaimEntry> pendingReclaimByEpoch = new ConcurrentHashMap<>();
 	private final Set<Long> pendingQuarantineEpochs = ConcurrentHashMap.newKeySet();
 	private final Set<Long> pendingQuarantineClears = ConcurrentHashMap.newKeySet();
+	private final Set<Long> pendingCleanCloses = ConcurrentHashMap.newKeySet();
 	private final ConcurrentHashMap<Long, PendingRevokeTask> failedRevokes = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<Long, PendingRevokeTask> pendingDelayedReleases = new ConcurrentHashMap<>();
 	// 本地已吊销缓存按单调插入序号追踪，满缓存时淘汰最老插入项而非数值最小代次，避免并发误踢刚吊销的长寿旧代次
@@ -120,6 +122,7 @@ public final class GcmLeaseCoordinator {
 	private final AtomicBoolean checkingLeaderTerm = new AtomicBoolean();
 	private final AtomicBoolean retryingFailedRevokes = new AtomicBoolean();
 	private final AtomicBoolean retryingQuarantineClears = new AtomicBoolean();
+	private final AtomicBoolean retryingCleanCloses = new AtomicBoolean();
 	private final AtomicBoolean trimmingLocalRevoked = new AtomicBoolean();
 
 	private GcmLeaseCoordinator(
@@ -171,24 +174,35 @@ public final class GcmLeaseCoordinator {
 			int leaseDurationMs,
 			int gcmReclaimTimeoutMs,
 			int fenceSlotCount) {
+		int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
+		int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS;
+		validateLeaseTimeouts(effLeaseMs, effReclaimMs);
+
 		var owned = new ArrayList<Database>();
 		var ownedProviders = new ArrayList<DatabaseProvider>();
 		LeaseControlPlane cp = openControlPlane(
 				config, injectedControlPlane, injectedDatabases, deploymentId, owned, ownedProviders);
 
 		var topoHash = sha256Hex(topologySpec.isEmpty() ? ("shardCount=" + shardCount) : topologySpec);
-		var coord = new GcmLeaseCoordinator(
-				deploymentId.isEmpty() ? "default" : deploymentId,
-				shardIndex,
-				Math.max(1, shardCount),
-				topoHash,
-				leaseDurationMs > 0 ? leaseDurationMs : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS,
-				gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS,
-				fenceSlotCount > 0 ? fenceSlotCount : LeaseFence.DEFAULT_SLOT_COUNT,
-				false,
-				cp,
-				owned,
-				ownedProviders);
+		GcmLeaseCoordinator coord;
+		try {
+			coord = new GcmLeaseCoordinator(
+					deploymentId.isEmpty() ? "default" : deploymentId,
+					shardIndex,
+					Math.max(1, shardCount),
+					topoHash,
+					effLeaseMs,
+					effReclaimMs,
+					fenceSlotCount > 0 ? fenceSlotCount : LeaseFence.DEFAULT_SLOT_COUNT,
+					false,
+					cp,
+					owned,
+					ownedProviders);
+		} catch (Throwable ex) {
+			closeQuietly(owned);
+			stopProvidersQuietly(ownedProviders);
+			throw ex;
+		}
 		try {
 			coord.electAndInitializeReclaim();
 		} catch (Throwable ex) {
@@ -212,23 +226,54 @@ public final class GcmLeaseCoordinator {
 			int leaseDurationMs,
 			int gcmReclaimTimeoutMs,
 			int fenceSlotCount) {
+		int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
+		int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS;
+		validateLeaseTimeouts(effLeaseMs, effReclaimMs);
+
 		var owned = new ArrayList<Database>();
 		var ownedProviders = new ArrayList<DatabaseProvider>();
 		LeaseControlPlane cp = openControlPlane(
 				config, injectedControlPlane, injectedDatabases, deploymentId, owned, ownedProviders);
 
-		return new GcmLeaseCoordinator(
-				deploymentId.isEmpty() ? "default" : deploymentId,
-				shardIndex,
-				Math.max(1, shardCount),
-				"",
-				leaseDurationMs > 0 ? leaseDurationMs : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS,
-				gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS,
-				fenceSlotCount > 0 ? fenceSlotCount : LeaseFence.DEFAULT_SLOT_COUNT,
-				true,
-				cp,
-				owned,
-				ownedProviders);
+		try {
+			return new GcmLeaseCoordinator(
+					deploymentId.isEmpty() ? "default" : deploymentId,
+					shardIndex,
+					Math.max(1, shardCount),
+					"",
+					effLeaseMs,
+					effReclaimMs,
+					fenceSlotCount > 0 ? fenceSlotCount : LeaseFence.DEFAULT_SLOT_COUNT,
+					true,
+					cp,
+					owned,
+					ownedProviders);
+		} catch (Throwable ex) {
+			closeQuietly(owned);
+			stopProvidersQuietly(ownedProviders);
+			throw ex;
+		}
+	}
+
+	private static void validateLeaseTimeouts(int leaseDurationMs, int gcmReclaimTimeoutMs) {
+		if (!isUnsafeDebugLeaseDisabled() && gcmReclaimTimeoutMs <= leaseDurationMs) {
+			throw new IllegalArgumentException(
+					"GCM gcmReclaimTimeoutMs (" + gcmReclaimTimeoutMs
+							+ ") must be strictly greater than leaseDurationMs (" + leaseDurationMs + ")");
+		}
+	}
+
+	private static void requireNoFailOpenPersistentDisableOperates(Collection<Database> dbs) {
+		for (var db : dbs) {
+			if (!db.isLocalSingleProcess()
+					&& db.getConf().getDatabaseType() != Config.DbType.Memory
+					&& db.getConf().isDisableOperates()) {
+				throw new IllegalStateException(
+						"All persistent databases have DisableOperates=true; Paradigm-D LeaseControlPlane refuses "
+								+ "fail-open fallback to InMemoryLeaseControlPlane: "
+								+ db.getClass().getSimpleName() + " url=" + db.getDatabaseUrl());
+			}
+		}
 	}
 
 	private static LeaseControlPlane openControlPlane(
@@ -244,6 +289,8 @@ public final class GcmLeaseCoordinator {
 			return injectedControlPlane;
 		if (injectedDatabases != null && !injectedDatabases.isEmpty()) {
 			var primary = pickPrimaryDatabase(injectedDatabases, preferredDbName);
+			if (primary == null)
+				requireNoFailOpenPersistentDisableOperates(injectedDatabases);
 			return primary != null
 					? new DatabaseLeaseControlPlane(primary, injectedDatabases)
 					: new InMemoryLeaseControlPlane(injectedDatabases);
@@ -279,6 +326,8 @@ public final class GcmLeaseCoordinator {
 									&& db.getConf().getDatabaseUrl().isEmpty());
 			if (primary != null && !unnamedDefaultMemoryOnly)
 				return new DatabaseLeaseControlPlane(primary, opened);
+			if (primary == null)
+				requireNoFailOpenPersistentDisableOperates(opened);
 			return new InMemoryLeaseControlPlane(opened);
 		} catch (Throwable ex) {
 			closeQuietly(owned);
@@ -447,6 +496,7 @@ public final class GcmLeaseCoordinator {
 			pendingReclaimByEpoch.clear();
 			pendingQuarantineEpochs.clear();
 			pendingQuarantineClears.clear();
+			pendingCleanCloses.clear();
 			failedRevokes.clear();
 			pendingDelayedReleases.clear();
 			var cb = onDeposed;
@@ -602,11 +652,12 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
-	/** Raft Leader 守护周期调用：后台低频（60s）执行历史已吊销墓碑 GC 并同步推进本地水位清理缓存。 */
+	/** Raft Leader 守护周期调用：后台低频（60s）执行历史已吊销墓碑 GC 并补清挂起的干净注销。 */
 	public void tickFenceGcForRaft() {
 		if (closed.get())
 			return;
 		long nowBoot = BootClock.bootTimeNanos();
+		retryPendingCleanCloses(nowBoot);
 		if (nowBoot >= nextFenceGcBootNanos && runningFenceGc.compareAndSet(false, true)) {
 			nextFenceGcBootNanos = nowBoot + TimeUnit.MINUTES.toNanos(1);
 			try {
@@ -872,6 +923,9 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 
+		// 2d. 重试因瞬时 DB/池故障未能注销的干净关闭 epoch，防泄漏 activeLeases 导致切主误吊销或钉死 GC 水位
+		retryPendingCleanCloses(nowBoot);
+
 		// 3. 后台低频（60s）触发历史已吊销栅栏墓碑 GC 并清理本地已吊销缓存
 		if (nowBoot >= nextFenceGcBootNanos && runningFenceGc.compareAndSet(false, true)) {
 			nextFenceGcBootNanos = nowBoot + TimeUnit.MINUTES.toNanos(1);
@@ -957,9 +1011,46 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
+	private void retryPendingCleanCloses(long nowBoot) {
+		if (pendingCleanCloses.isEmpty() || nowBoot < nextCleanCloseRetryBootNanos
+				|| !retryingCleanCloses.compareAndSet(false, true)) {
+			return;
+		}
+		nextCleanCloseRetryBootNanos = nowBoot + TimeUnit.SECONDS.toNanos(5);
+		var toClose = new ArrayList<>(pendingCleanCloses);
+		try {
+			Task.executeInDbIoPool(() -> {
+				try {
+					for (long ep : toClose) {
+						if (closed.get() || deposed.get())
+							return;
+						try {
+							if (raftMode)
+								controlPlane.markLeaseClosedCleanly(deploymentId, ep);
+							else
+								controlPlane.markLeaseClosedCleanly(deploymentId, shardIndex, gcmTerm, ep);
+							pendingCleanCloses.remove(ep);
+							completeReclaim(ep);
+						} catch (TermPreemptedException preempted) {
+							markDeposed(preempted.getMessage());
+							return;
+						} catch (Throwable ex) {
+							logger.warn("retry markLeaseClosedCleanly still failing: epoch={}", ep, ex);
+						}
+					}
+				} finally {
+					retryingCleanCloses.set(false);
+				}
+			});
+		} catch (Throwable submitEx) {
+			retryingCleanCloses.set(false);
+			logger.warn("submit retryPendingCleanCloses failed", submitEx);
+		}
+	}
+
 	/**
 	 * 已处于 {@code dbIoPool} 的拒绝路径（如并发 Login 冲突/socket 关闭）在释放内存锁后同步注销多余 epoch，
-	 * 避免异步未落盘前 GCM 崩溃导致新主误按更高未绑定 epoch 覆盖健康旧会话。
+	 * 避免异步未落盘前 GCM 崩溃导致新主误按更高未绑定 epoch 覆盖健康旧会话；瞬态 DB 失败挂入周期重试队列。
 	 */
 	public void markClosedCleanlySync(long permissionEpoch) {
 		if (permissionEpoch <= 0 || closed.get() || deposed.get())
@@ -969,17 +1060,19 @@ public final class GcmLeaseCoordinator {
 				controlPlane.markLeaseClosedCleanly(deploymentId, permissionEpoch);
 			else
 				controlPlane.markLeaseClosedCleanly(deploymentId, shardIndex, gcmTerm, permissionEpoch);
+			pendingCleanCloses.remove(permissionEpoch);
 			completeReclaim(permissionEpoch);
 		} catch (TermPreemptedException preempted) {
 			markDeposed(preempted.getMessage());
 		} catch (Throwable ex) {
-			logger.error("markClosedCleanlySync failed: epoch={}", permissionEpoch, ex);
+			pendingCleanCloses.add(permissionEpoch);
+			logger.error("markClosedCleanlySync failed, queued for retry: epoch={}", permissionEpoch, ex);
 		}
 	}
 
 	/**
 	 * 正常停机 {@code NormalClose} 干净释放后从控制面注销活跃租约（不写 REVOKED 墓碑，零停机开销）。
-	 * 仅在控制面注销成功后才从 {@code pendingReclaimByEpoch} 移除。
+	 * 仅在控制面注销成功后才从 {@code pendingReclaimByEpoch} 移除；提交或落库失败时挂入重试队列。
 	 */
 	public void markClosedCleanlyAsync(long permissionEpoch) {
 		if (permissionEpoch <= 0 || closed.get() || deposed.get())
@@ -987,7 +1080,8 @@ public final class GcmLeaseCoordinator {
 		try {
 			Task.executeInDbIoPool(() -> markClosedCleanlySync(permissionEpoch));
 		} catch (Throwable submitEx) {
-			logger.error("submit markLeaseClosedCleanly failed: epoch={}", permissionEpoch, submitEx);
+			pendingCleanCloses.add(permissionEpoch);
+			logger.error("submit markLeaseClosedCleanly failed, queued for retry: epoch={}", permissionEpoch, submitEx);
 		}
 	}
 
@@ -1140,6 +1234,7 @@ public final class GcmLeaseCoordinator {
 		failedRevokes.clear();
 		pendingDelayedReleases.clear();
 		pendingQuarantineClears.clear();
+		pendingCleanCloses.clear();
 		closeQuietly(ownedDatabases);
 		stopProvidersQuietly(ownedProviders);
 	}

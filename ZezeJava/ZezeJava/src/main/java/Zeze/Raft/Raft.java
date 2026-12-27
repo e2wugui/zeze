@@ -164,19 +164,26 @@ public final class Raft {
 	 * 无锁判定当前 Leader 在最近 {@code maxAgeNanos} 内是否仍有多数派心跳/复制确认（范式 D 防分区孤主无限续租）。
 	 */
 	public boolean isLeaderQuorumFresh(long maxAgeNanos) {
-		if (!isWorkingLeader())
+		return isLeaderQuorumFresh(logSequence.getTerm(), maxAgeNanos);
+	}
+
+	/**
+	 * 无锁判定指定任期 {@code expectedTerm} 的 Leader 在最近 {@code maxAgeNanos} 内是否仍有多数派心跳/复制确认，
+	 * 绑定任期以防 A->B->A GC 停顿导致的跨任期 TOCTOU。
+	 */
+	public boolean isLeaderQuorumFresh(long expectedTerm, long maxAgeNanos) {
+		if (expectedTerm <= 0 || !isWorkingLeader() || logSequence.getTerm() != expectedTerm)
 			return false;
 		int majorityCount = raftConfig.getMajorityCount();
 		if (majorityCount <= 1)
-			return true;
-		long curTerm = logSequence.getTerm();
+			return isWorkingLeader() && logSequence.getTerm() == expectedTerm;
 		long nowBoot = Zeze.Util.BootClock.bootTimeNanos();
 		var alive = new int[]{1}; // 本节点自身计 1 票
 		server.getConfig().forEachConnector(c -> {
-			if (((Server.ConnectorEx)c).isQuorumAckFresh(curTerm, nowBoot, maxAgeNanos))
+			if (((Server.ConnectorEx)c).isQuorumAckFresh(expectedTerm, nowBoot, maxAgeNanos))
 				alive[0]++;
 		});
-		return alive[0] >= majorityCount;
+		return alive[0] >= majorityCount && isWorkingLeader() && logSequence.getTerm() == expectedTerm;
 	}
 
 	public static void executeImportantTask(Runnable task) {

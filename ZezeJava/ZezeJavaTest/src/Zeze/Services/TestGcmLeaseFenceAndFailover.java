@@ -1750,4 +1750,201 @@ public class TestGcmLeaseFenceAndFailover {
 			db.close();
 		}
 	}
+
+	@Test
+	public void testRound5QuarantinePropagationShareGenFailClosedAndCleanCloseRetry() throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. R5 P0-1: 拓扑变更缩容（2 -> 1）时，旧分片 1 已有的 shardQuarantineEpochs 必须广播保留到幸存分片 0
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl("lease_cp_r5_p01_" + nextId.getAndIncrement());
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			for (LeaseControlPlane cp : List.of(
+					new DatabaseLeaseControlPlane(db, List.of(db)),
+					new InMemoryLeaseControlPlane(List.of(db)))) {
+				String dep = "dep-r5-p01-" + cp.getClass().getSimpleName();
+				var s0 = cp.electLeaderAndBumpTerm(dep, 0, "topo-v1", 2, 4);
+				var s1 = cp.electLeaderAndBumpTerm(dep, 1, "topo-v1", 2, 4);
+				long epOnShard1 = cp.allocateEpochAndRegisterLease(dep, 1, s1.gcmTerm(), 11, 1101L);
+				// 非死亡证明早吊销：从 shardActiveLeases 移除并写入 shardQuarantineEpochs[1]
+				cp.markLeaseRevokedAndFence(dep, 1, s1.gcmTerm(), epOnShard1, 4, true);
+				Assertions.assertEquals(1L, s0.gcmTerm());
+
+				// 缩容/改拓扑为 1 分片：幸存分片 0 必须继承来自旧分片 1 的隔离 epoch（绝不可 0ms 进入 SERVING）
+				var s0Shrunk = cp.electLeaderAndBumpTerm(dep, 0, "topo-v2", 1, 4);
+				Assertions.assertTrue(s0Shrunk.shardQuarantineEpochs().contains(epOnShard1),
+						"R5 P0-1 (" + cp.getClass().getSimpleName()
+								+ "): Surviving shard 0 must inherit shard 1's quarantine epoch on topology shrink");
+			}
+		} finally {
+			db.close();
+		}
+
+		// 2. R5 P1-8 & P2-2: 持久化库全部 DisableOperates=true 必须 fail-closed 抛 IllegalStateException；
+		//    非法超时参数必须在调用 controlPlane 前即拒绝
+		var disabledConf = new Config.DatabaseConf();
+		disabledConf.setName("disabled_mysql");
+		disabledConf.setDatabaseType(Config.DbType.MySql);
+		disabledConf.setDatabaseUrl("jdbc:mysql://127.0.0.1:1/test");
+		disabledConf.setDisableOperates(true);
+		var disabledPersistentDb = new Database(null, disabledConf) {
+			@Override
+			public Database.Table openTable(String name, int id) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public Transaction beginTransaction() {
+				throw new UnsupportedOperationException();
+			}
+		};
+		Assertions.assertThrows(IllegalStateException.class,
+				() -> GcmLeaseCoordinator.open(null, null, List.of(disabledPersistentDb),
+						"dep-r5-p18", 0, 1, "topo-1", 1000, 1500, 4),
+				"R5 P1-8: All persistent DBs with DisableOperates=true must fail-closed instead of InMemory fallback");
+
+		var electCalled = new AtomicBoolean();
+		var delegateSpyCp = new InMemoryLeaseControlPlane();
+		var spyCp = (LeaseControlPlane)Proxy.newProxyInstance(
+				LeaseControlPlane.class.getClassLoader(),
+				new Class<?>[]{LeaseControlPlane.class},
+				(proxy, method, args) -> {
+					if (method.getName().equals("electLeaderAndBumpTerm"))
+						electCalled.set(true);
+					try {
+						return method.invoke(delegateSpyCp, args);
+					} catch (InvocationTargetException e) {
+						throw e.getCause();
+					}
+				});
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> GcmLeaseCoordinator.open(null, spyCp, null, "dep-r5-p22", 0, 1, "topo-1", 2000, 2000, 4),
+				"R5 P2-2: Invalid reclaimTimeoutMs <= leaseDurationMs must throw before touching controlPlane");
+		Assertions.assertFalse(electCalled.get(),
+				"R5 P2-2: ControlPlane must NOT be touched when lease timeout validation fails");
+
+		// 3. R5 P1-9: markClosedCleanlyAsync 失败后必须入队并在后续 tickReclaimTimeout 重试成功
+		var closeAttempts = new AtomicInteger();
+		var delegateFlakyCp = new InMemoryLeaseControlPlane();
+		var flakyCloseCp = (LeaseControlPlane)Proxy.newProxyInstance(
+				LeaseControlPlane.class.getClassLoader(),
+				new Class<?>[]{LeaseControlPlane.class},
+				(proxy, method, args) -> {
+					if (method.getName().equals("markLeaseClosedCleanly") && closeAttempts.incrementAndGet() == 1)
+						throw new RuntimeException("transient DB error on clean close");
+					try {
+						return method.invoke(delegateFlakyCp, args);
+					} catch (InvocationTargetException e) {
+						throw e.getCause();
+					}
+				});
+		var coordRetry = GcmLeaseCoordinator.open(null, flakyCloseCp, null, "dep-r5-p19", 0, 1, "topo-1", 1000, 1500, 4);
+		try {
+			long ep = coordRetry.allocateEpochAndRegister(1, 1001L);
+			coordRetry.markClosedCleanlySync(ep);
+			Assertions.assertEquals(1, closeAttempts.get());
+			// 重置退避时间以便立即触发重试
+			writeField(coordRetry, "nextCleanCloseRetryBootNanos", 0L);
+			coordRetry.tickReclaimTimeout();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (closeAttempts.get() < 2 && System.nanoTime() < deadline)
+				Thread.sleep(20);
+			Assertions.assertTrue(closeAttempts.get() >= 2,
+					"R5 P1-9: Failed clean-close must be retried in background by tickReclaimTimeout");
+		} finally {
+			coordRetry.close();
+		}
+
+		// 4. R5 P1-1: Transaction.lockAndCheck(Procedure) 在多键校验期间遭遇 shareGen 递增必须返回 RedoAndReleaseLock
+		int baseId = nextId.getAndAdd(1);
+		String dbUrl = "lease_fence_r5_p11_" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta("dep-r5-p11-" + baseId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl)) {
+			a.write(1L, 10);
+			a.write(2L, 20);
+			a.app.checkpointRun();
+			var ga = (GlobalAgent)Objects.requireNonNull(a.app.getGlobalAgent());
+			var invalidateMethod = GlobalAgent.class.getDeclaredMethod("invalidateAllShares");
+			invalidateMethod.setAccessible(true);
+
+			// 模拟在 Transaction.lockAndCheck 遍历第 1 键（只读 StateShare）与第 2 键（已持 StateModify 写入）之间发生热备切主（shareGen 递增）
+			var assertCalls = new AtomicInteger();
+			var bumped = new AtomicBoolean();
+			var proc = a.app.newProcedure(() -> {
+				a.table.get(1L);
+				a.table.getOrAdd(2L).setInt_1(22);
+				return Procedure.Success;
+			}, "R5ShareGenSplit");
+			var gaField = Application.class.getDeclaredField("globalAgent");
+			gaField.setAccessible(true);
+			var proxyGa = (Zeze.Transaction.IGlobalAgent)Proxy.newProxyInstance(
+					Zeze.Transaction.IGlobalAgent.class.getClassLoader(),
+					new Class<?>[]{Zeze.Transaction.IGlobalAgent.class},
+					(proxy, method, args) -> {
+						if (method.getName().equals("assertAllLeasesValidOrHalt")) {
+							if (assertCalls.incrementAndGet() == 2 && bumped.compareAndSet(false, true))
+								invalidateMethod.invoke(ga); // 第 1 键 StateShare 校验完后、第 2 键 StateModify 校验时触发热备切主
+						}
+						try {
+							return method.invoke(ga, args);
+						} catch (InvocationTargetException e) {
+							throw e.getCause();
+						}
+					});
+			gaField.set(a.app, proxyGa);
+			var tx = Zeze.Transaction.Transaction.create(a.app.getLocks());
+			try {
+				var accessedField = Zeze.Transaction.Transaction.class.getDeclaredField("accessedRecords");
+				accessedField.setAccessible(true);
+				@SuppressWarnings("unchecked")
+				var accessed = (java.util.TreeMap<Zeze.Transaction.TableKey, Zeze.Transaction.RecordAccessed>)accessedField.get(tx);
+
+				var stateField = Zeze.Transaction.Record.class.getDeclaredField("state");
+				stateField.setAccessible(true);
+				var shareGenField = Zeze.Transaction.Record.class.getDeclaredField("shareGen");
+				shareGenField.setAccessible(true);
+				var tsField = Zeze.Transaction.Record.class.getDeclaredField("timestamp");
+				tsField.setAccessible(true);
+
+				int curGen = ga.getShareGen();
+				var rec1 = new Zeze.Transaction.Record1<>(a.table, 1001L, null);
+				var rec2 = new Zeze.Transaction.Record1<>(a.table, 1002L, null);
+				stateField.setInt(rec1, GlobalCacheManagerConst.StateShare);
+				shareGenField.setInt(rec1, curGen);
+				stateField.setInt(rec2, GlobalCacheManagerConst.StateModify);
+				shareGenField.setInt(rec2, curGen);
+
+				var ra1 = new Zeze.Transaction.RecordAccessed(
+						new Zeze.Transaction.AtomicTupleRecord<>(rec1, null, tsField.getLong(rec1)));
+				var ra2 = new Zeze.Transaction.RecordAccessed(
+						new Zeze.Transaction.AtomicTupleRecord<>(rec2, null, tsField.getLong(rec2)));
+				writeField(ra2, "dirty", true);
+				accessed.put(new Zeze.Transaction.TableKey(a.table.getId(), 1001L), ra1);
+				accessed.put(new Zeze.Transaction.TableKey(a.table.getId(), 1002L), ra2);
+
+				var lockAndCheckMethod = Zeze.Transaction.Transaction.class.getDeclaredMethod("lockAndCheck", Procedure.class);
+				lockAndCheckMethod.setAccessible(true);
+				var res = lockAndCheckMethod.invoke(tx, proc);
+				Assertions.assertTrue(bumped.get(), "R5 P1-1: Second key validation must trigger shareGen bump");
+				Assertions.assertEquals("RedoAndReleaseLock", res.toString(),
+						"R5 P1-1: Multi-record lockAndCheck crossing shareGen bump must return RedoAndReleaseLock");
+			} finally {
+				gaField.set(a.app, ga);
+				var unlockAll = Zeze.Transaction.Transaction.class.getDeclaredMethod("_unlock_start_", int.class, int.class);
+				unlockAll.setAccessible(true);
+				var holdLocksField = Zeze.Transaction.Transaction.class.getDeclaredField("holdLocks");
+				holdLocksField.setAccessible(true);
+				int held = ((java.util.List<?>)holdLocksField.get(tx)).size();
+				if (held > 0)
+					unlockAll.invoke(tx, 0, held);
+				Zeze.Transaction.Transaction.destroy();
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
 }

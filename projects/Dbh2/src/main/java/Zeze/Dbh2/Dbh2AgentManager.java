@@ -1,5 +1,6 @@
 package Zeze.Dbh2;
 
+import java.util.ArrayList;
 import java.util.Objects;
 
 import java.util.HashSet;
@@ -200,77 +201,90 @@ public class Dbh2AgentManager extends ReentrantLock {
 	}
 
 	public void stop() throws Exception {
+		boolean alreadyStopped;
+		Future<?> refreshTask;
+		Future<?> reclaimTask;
+		MasterConnection connection;
+		ArrayList<Dbh2Agent> agentsSnapshot;
+		Commit commitSnapshot;
+		CommitAgent commitAgentSnapshot;
+		// 仅持锁置 stopped 并摘取句柄快照；严禁持管理器锁调用 commit.stop() -> redoDaemon.stop()，
+		// 否则在途 redo worker 调用 openBucket() 获取本锁将触发 ABBA 死锁（阻塞长达 125s）。
 		lock();
 		try {
+			alreadyStopped = stopped;
 			stopped = true;
-			var task = refreshMasterTableTask;
-			if (null != task)
-				task.cancel(false);
+			refreshTask = refreshMasterTableTask;
 			refreshMasterTableTask = null;
-			ShutdownHook.remove(this);
-			// 逐项独立清理并在全部结束后重抛首个异常，避免单步失败导致其余连接或任务泄漏
-			Exception first = null;
-			try {
-				try {
-					proxyAgent.stop();
-				} catch (Exception e) {
-					first = e;
-					logger.error("stop proxyAgent fail", e);
-				}
-				var reclaim = idleReclaimTask;
-				if (null != reclaim)
-					reclaim.cancel(false);
-				idleReclaimTask = null;
-				var connection = master;
-				if (connection != null) {
-					try {
-						connection.agent().stop();
-					} catch (Exception e) {
-						if (null == first)
-							first = e;
-						logger.error("stop masterAgent fail", e);
-					}
-				}
-				for (var da : agents.values()) {
-					try {
-						da.close();
-					} catch (Exception e) {
-						if (null == first)
-							first = e;
-						logger.error("stop agent fail", e);
-					}
-				}
-				if (null != commit) {
-					try {
-						commit.stop();
-					} catch (Exception e) {
-						if (null == first)
-							first = e;
-						logger.error("stop commit fail", e);
-					}
-				}
-				if (null != commitAgent) {
-					try {
-						commitAgent.stop();
-					} catch (Exception e) {
-						if (null == first)
-							first = e;
-						logger.error("stop commitAgent fail", e);
-					}
-				}
-			} finally {
-				master = null;
-				agents.clear();
-				agentActiveTimes.clear();
-				buckets.clear();
-				commit = null;
-				commitAgent = null;
-			}
-			if (null != first)
-				throw first;
+			reclaimTask = idleReclaimTask;
+			idleReclaimTask = null;
+			connection = master;
+			master = null;
+			agentsSnapshot = new ArrayList<>(agents.values());
+			agents.clear();
+			agentActiveTimes.clear();
+			buckets.clear();
+			commitSnapshot = commit;
+			commit = null;
+			commitAgentSnapshot = commitAgent;
+			commitAgent = null;
 		} finally {
 			unlock();
 		}
+
+		if (null != refreshTask)
+			refreshTask.cancel(false);
+		if (null != reclaimTask)
+			reclaimTask.cancel(false);
+		ShutdownHook.remove(this);
+		// 逐项独立清理并在全部结束后重抛首个异常，避免单步失败导致其余连接或任务泄漏
+		Exception first = null;
+		if (!alreadyStopped) {
+			try {
+				proxyAgent.stop();
+			} catch (Exception e) {
+				first = e;
+				logger.error("stop proxyAgent fail", e);
+			}
+		}
+		if (connection != null) {
+			try {
+				connection.agent().stop();
+			} catch (Exception e) {
+				if (null == first)
+					first = e;
+				logger.error("stop masterAgent fail", e);
+			}
+		}
+		for (var da : agentsSnapshot) {
+			try {
+				da.close();
+			} catch (Exception e) {
+				if (null == first)
+					first = e;
+				logger.error("stop agent fail", e);
+			}
+		}
+		if (null != commitSnapshot) {
+			try {
+				commitSnapshot.stop();
+			} catch (Exception e) {
+				if (null == first)
+					first = e;
+				logger.error("stop commit fail", e);
+			}
+		}
+		if (null != commitAgentSnapshot) {
+			try {
+				commitAgentSnapshot.stop();
+			} catch (Exception e) {
+				if (null == first)
+					first = e;
+				logger.error("stop commitAgent fail", e);
+			}
+		}
+		if (null != first)
+			throw first;
 	}
 
 	public MasterAgent openMasterAgent(String masterName) {

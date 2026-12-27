@@ -990,6 +990,192 @@ public class TestDbh2LeaseFenceBucketGuard {
 		}
 	}
 
+	@Test
+	void testRound5StopNoOpenBucketAbbaAndPrepareDrainsDispatchedRound(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. R5 P1-3: Round 2 PrepareBatch 派发后即使时钟立刻超过 prepareMaxTime，prepare() 仍必须排空已派发 Round 2 后再回滚
+		var raftDrain = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19460"/>
+					<node Host="127.0.0.1" Port="19461"/>
+					<node Host="127.0.0.1" Port="19462"/>
+				</raft>
+				""";
+		var round = new java.util.concurrent.atomic.AtomicInteger();
+		var round2Finished = new java.util.concurrent.atomic.AtomicBoolean(false);
+		var undoSawRound2Done = new java.util.concurrent.atomic.AtomicBoolean(false);
+		var drainAgent = new Dbh2Agent(raftDrain) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				int r = round.incrementAndGet();
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				var rpc = new Zeze.Builtin.Dbh2.PrepareBatch(batch);
+				if (r == 1) {
+					rpc.setResultCode(errorCode(AbstractDbh2.eBucketNotReady));
+					tcs.setResult(rpc);
+				} else {
+					// 模拟 Round 2 RPC 在途耗时超过 prepareMaxTime，验证必须等 Round 2 完成后才允许 undoBatch
+					new Thread(() -> {
+						try {
+							Thread.sleep(150);
+						} catch (InterruptedException ignored) {
+							Thread.currentThread().interrupt();
+						}
+						round2Finished.set(true);
+						tcs.setResult(rpc);
+					}, "r5-round2-prepare").start();
+				}
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> undoBatch(
+					long tid) {
+				undoSawRound2Done.set(round2Finished.get());
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.UndoBatch());
+				return tcs;
+			}
+		};
+
+		var priorHome = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksR5Drain").toString());
+		Dbh2AgentManager drainMgr;
+		try {
+			drainMgr = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 896);
+		} finally {
+			if (priorHome != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		try {
+			@SuppressWarnings("unchecked")
+			var agents = (java.util.concurrent.ConcurrentHashMap<String, Dbh2Agent>)readPrivateField(drainMgr, "agents");
+			agents.put(raftDrain, drainAgent);
+			var commit = (Commit)readPrivateField(drainMgr, "commit");
+			var rocks = java.util.Objects.requireNonNull(commit.getRocks());
+			var pmField = Dbh2Config.class.getDeclaredField("prepareMaxTime");
+			pmField.setAccessible(true);
+			long savedPm = pmField.getLong(drainMgr.getDbh2Config());
+			// Round 1 立即返回 eBucketNotReady -> 休眠 200ms -> 200ms < 300ms 派发 Round 2 -> Round 2 耗时 150ms 总计 350ms > 300ms
+			pmField.setLong(drainMgr.getDbh2Config(), 300L);
+			try {
+				var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+				var b = new BPrepareBatch.Data("", "db", "tRole", null);
+				b.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+				batches.getDatas().put(raftDrain, b);
+				Assertions.assertThrows(RuntimeException.class, () -> rocks.commitDecide("127.0.0.1", 1, batches));
+				Assertions.assertEquals(2, round.get(), "Round 2 should have been dispatched");
+				Assertions.assertTrue(round2Finished.get(), "R5 P1-3: Dispatched Round 2 future must be awaited");
+				Assertions.assertTrue(undoSawRound2Done.get(),
+						"R5 P1-3: UndoBatch must NOT race ahead of already-dispatched Round 2 PrepareBatch");
+			} finally {
+				pmField.setLong(drainMgr.getDbh2Config(), savedPm);
+			}
+		} finally {
+			drainMgr.stop();
+		}
+
+		// 2. R5 P1-2: redoDaemon 线程在途调用 manager.openBucket()（需获取 manager.lock()）与 manager.stop() 并发，
+		//    绝不可触发 ABBA 死锁（125s 阻塞），必须秒级完成
+		var raftAbba = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19465"/>
+					<node Host="127.0.0.1" Port="19466"/>
+					<node Host="127.0.0.1" Port="19467"/>
+				</raft>
+				""";
+		var inOpenBucket = new java.util.concurrent.CountDownLatch(1);
+		var proceedOpenBucket = new java.util.concurrent.CountDownLatch(1);
+		var firstOpen = new java.util.concurrent.atomic.AtomicBoolean(true);
+		var priorHome2 = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksR5Abba").toString());
+		Dbh2AgentManager abbaMgr;
+		try {
+			abbaMgr = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 897) {
+				@Override
+				public Dbh2Agent openBucket(String raftConfig) {
+					if (raftAbba.equals(raftConfig) && firstOpen.compareAndSet(false, true)) {
+						inOpenBucket.countDown();
+						try {
+							proceedOpenBucket.await(5, java.util.concurrent.TimeUnit.SECONDS);
+						} catch (InterruptedException ignored) {
+							Thread.currentThread().interrupt();
+						}
+						// 模拟 redoDaemon 在未命中 agents 缓存后尝试获取 manager.lock()
+						return super.openBucket(raftConfig);
+					}
+					return super.openBucket(raftConfig);
+				}
+			};
+		} finally {
+			if (priorHome2 != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome2);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		try {
+			var okAgent = new Dbh2Agent(raftAbba) {
+				@Override
+				public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+						BPrepareBatch.Data batch) {
+					var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+					tcs.setResult(new Zeze.Builtin.Dbh2.PrepareBatch(batch));
+					return tcs;
+				}
+			};
+			@SuppressWarnings("unchecked")
+			var agents = (java.util.concurrent.ConcurrentHashMap<String, Dbh2Agent>)readPrivateField(abbaMgr, "agents");
+			agents.put(raftAbba, okAgent);
+			var commit = (Commit)readPrivateField(abbaMgr, "commit");
+			var rocks = java.util.Objects.requireNonNull(commit.getRocks());
+
+			var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+			var b = new BPrepareBatch.Data("", "db", "tRole", null);
+			b.getBatch().getPuts().put(new Binary(new byte[]{9}), new Binary(new byte[]{9}));
+			batches.getDatas().put(raftAbba, b);
+			rocks.commitDecide("127.0.0.1", 1, batches);
+			// 移除缓存并开启拦截，迫使 redoDaemon 走 openBucket -> manager.lock()
+			agents.remove(raftAbba);
+			firstOpen.set(false);
+
+			// 通过真正的 redoDaemon 调度一次 redo，确保 redoDaemon 进入 busy 状态后再并发调用 manager.stop()
+			var fastRedo = CommitRocks.class.getDeclaredMethod("scheduleFastRedo");
+			fastRedo.setAccessible(true);
+			fastRedo.invoke(rocks);
+			Assertions.assertTrue(inOpenBucket.await(5, java.util.concurrent.TimeUnit.SECONDS),
+					"redoDaemon must enter openBucket");
+
+			var stopDone = new java.util.concurrent.CountDownLatch(1);
+			var stopThread = new Thread(() -> {
+				try {
+					abbaMgr.stop();
+				} catch (Throwable ignored) {
+				} finally {
+					stopDone.countDown();
+				}
+			}, "r5-abba-stop");
+			stopThread.start();
+			// 给 stopThread 一点时间进入 commit.stop() -> redoDaemon.stop()
+			Thread.sleep(100);
+			proceedOpenBucket.countDown();
+			Assertions.assertTrue(stopDone.await(3, java.util.concurrent.TimeUnit.SECONDS),
+					"R5 P1-2: Dbh2AgentManager.stop() must NOT hold manager lock across commit.stop() -> redoDaemon.stop()");
+			stopThread.join(5000);
+		} finally {
+			proceedOpenBucket.countDown();
+			try {
+				abbaMgr.stop();
+			} catch (Throwable ignored) {
+			}
+		}
+	}
+
 	private static Object readPrivateField(Object obj, String name) throws Exception {
 		Class<?> c = obj.getClass();
 		while (c != null) {

@@ -287,11 +287,17 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					&& (!state.topologyHash.equals(topologyHash) || state.shardCount != shardCount);
 			if (topologyChanged) {
 				// 扩缩容/拓扑变更：同步递增所有已知分片任期，强迫旧环残留分片立即自检退位，杜绝双环脑裂；
-				// 并将旧拓扑下残留的所有未关闭活跃租约一律标为 REVOKED、待写墓碑及新拓扑全分片读租约隔离。
+				// 并将旧拓扑下残留的所有未关闭活跃租约及已处于隔离期的旧代次一律广播至新拓扑全分片读租约隔离。
 				for (var sid : new ArrayList<>(state.shardTerms.keySet())) {
 					if (sid != shardIndex)
 						state.shardTerms.merge(sid, 1L, Long::sum);
 				}
+				var inheritedQuarantine = new HashSet<Long>();
+				for (var eps : state.shardQuarantineEpochs.values())
+					inheritedQuarantine.addAll(eps);
+				state.shardQuarantineEpochs.clear();
+				for (long ep : inheritedQuarantine)
+					state.addQuarantineEpochAllShards(shardCount, shardIndex, ep);
 				for (var ep : new ArrayList<>(state.activeLeases.keySet())) {
 					state.activeLeases.remove(ep);
 					state.revokedEpochs.add(ep);
@@ -299,7 +305,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					state.addQuarantineEpochAllShards(shardCount, shardIndex, ep);
 				}
 			} else if (shardCount > 0) {
-				// 防御性清理任何 shardIndex >= shardCount 的残留活跃租约，并为存活分片保留读租约隔离期
+				// 防御性清理任何 shardIndex >= shardCount 的残留活跃租约与已隔离代次，并全部传播给存活分片保留读租约隔离期
 				for (var it = state.activeLeases.entrySet().iterator(); it.hasNext(); ) {
 					var e = it.next();
 					if (e.getValue().shardIndex() >= shardCount) {
@@ -309,6 +315,16 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 						state.addQuarantineEpochAllShards(shardCount, shardIndex, e.getKey());
 					}
 				}
+				var orphanQuarantine = new HashSet<Long>();
+				for (var it = state.shardQuarantineEpochs.entrySet().iterator(); it.hasNext(); ) {
+					var e = it.next();
+					if (e.getKey() >= shardCount) {
+						orphanQuarantine.addAll(e.getValue());
+						it.remove();
+					}
+				}
+				for (long ep : orphanQuarantine)
+					state.addQuarantineEpochAllShards(shardCount, shardIndex, ep);
 			}
 			// 若同 (shardIndex, serverId) 存在多条活跃租约（如旧主在异步吊销落盘前崩溃），仅保留最新 epoch，
 			// 将更旧 epoch 标为 REVOKED + pendingFenceRevokeEpochs + 读租约隔离，防止 RECLAIM 误接受旧代次或 0ms 放行写锁。

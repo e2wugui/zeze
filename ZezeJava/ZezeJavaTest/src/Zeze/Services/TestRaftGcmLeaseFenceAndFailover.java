@@ -519,11 +519,116 @@ public class TestRaftGcmLeaseFenceAndFailover {
 					revokeMethod.invoke(leader, liveHolder, savedTerm, true);
 					Assertions.assertFalse(coord.isEpochRevoked(liveEpoch),
 							"R4 P0-1: Partitioned old Raft leader MUST NOT write DB revoke tombstone for healthy GS");
+
+					// 8. R5 P1-5 回归：分区旧 Raft 主面对看似超期的健康会话，checkAliveAndMarkGranted 必须返回 RaftRetry 而非 SessionRevoked
+					long expiredPartitionRc = (long)checkAliveMethod.invoke(liveHolder, Zeze.Util.BootClock.bootTimeNanos());
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, expiredPartitionRc,
+							"R5 P1-5: Partitioned old Raft leader must return RaftRetry (not SessionRevoked) for expired holder");
 				} finally {
 					activeBootField.set(liveHolder, savedActiveBoot);
 					for (var e : savedAckTerms.entrySet())
 						ackTermField.set(e.getKey(), e.getValue());
 				}
+
+				// 9. R5 P1-4 回归：Raft.isLeaderQuorumFresh(expectedTerm, maxAgeNanos) 必须严格绑定任期
+				Assertions.assertTrue(leaderRaft.isLeaderQuorumFresh(savedTerm, TimeUnit.SECONDS.toNanos(10)),
+						"R5 P1-4: isLeaderQuorumFresh(savedTerm) must be true on healthy leader");
+				Assertions.assertFalse(leaderRaft.isLeaderQuorumFresh(savedTerm - 1L, TimeUnit.SECONDS.toNanos(10)),
+						"R5 P1-4: isLeaderQuorumFresh(staleTerm) must be false");
+				Assertions.assertFalse(leaderRaft.isLeaderQuorumFresh(savedTerm + 1L, TimeUnit.SECONDS.toNanos(10)),
+						"R5 P1-4: isLeaderQuorumFresh(futureTerm) must be false");
+
+				// 10. R5 P0-3 回归：旧任期 CacheHolder.reduce / reduceWaitLater 必须拒绝下发，严防跨任期偷锁
+				var holderCtor5 = liveHolder.getClass().getDeclaredConstructor(
+						GlobalCacheManagerWithRaft.class, int.class, long.class, long.class, long.class);
+				holderCtor5.setAccessible(true);
+				var staleHolder = holderCtor5.newInstance(leader, baseId, 9999L, liveEpoch, savedTerm - 1L);
+				var reduceMethod = liveHolder.getClass().getDeclaredMethod(
+						"reduce", Zeze.Net.Binary.class, long.class, Zeze.Net.ProtocolHandle.class);
+				reduceMethod.setAccessible(true);
+				var reduceLaterMethod = liveHolder.getClass().getDeclaredMethod(
+						"reduceWaitLater", Zeze.Net.Binary.class, long.class);
+				reduceLaterMethod.setAccessible(true);
+				Assertions.assertFalse((boolean)reduceMethod.invoke(staleHolder, Zeze.Net.Binary.Empty, 0L, null),
+						"R5 P0-3: Stale-term CacheHolder.reduce must return false immediately");
+				Assertions.assertNull(reduceLaterMethod.invoke(staleHolder, Zeze.Net.Binary.Empty, 0L),
+						"R5 P0-3: Stale-term CacheHolder.reduceWaitLater must return null immediately");
+
+				// 11. R5 P0-2 & P0-4 回归：
+				//     (a) 旧任期 socket 发起 NormalClose 必须返回 RaftRetry，严禁摘除当前任期 liveHolder 或释放新代锁
+				//     (b) SessionLease 仍为 ACTIVE 但本地已标记吊销的 epoch，ProcessReLoginRequest 必须返回 SessionRevoked 绝不可复活
+				var fakeSocket = new Zeze.Net.AsyncSocket(leaderRaft.getServer()) {
+					@Override
+					public Type getType() {
+						return Type.eServerSocket;
+					}
+
+					@Override
+					protected void doClose(Throwable ex, boolean gracefully) {
+					}
+
+					@Override
+					public boolean Send(byte[] bytes, int offset, int length) {
+						return true;
+					}
+
+					@Override
+					public Zeze.Util.TimeThrottle getTimeThrottle() {
+						return null;
+					}
+
+					@Override
+					public java.net.SocketAddress getRemoteAddress() {
+						return new java.net.InetSocketAddress("127.0.0.1", 0);
+					}
+
+					@Override
+					public boolean Send(Zeze.Net.Protocol<?> protocol) {
+						return true;
+					}
+				};
+				fakeSocket.setUserState(staleHolder);
+				var normalCloseRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.NormalClose() {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+						// no-op for unit test; resultCode is recorded on this RPC
+					}
+				};
+				normalCloseRpc.setSender(fakeSocket);
+				var procNormalClose = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+						"ProcessNormalCloseRequest", Zeze.Builtin.GlobalCacheManagerWithRaft.NormalClose.class);
+				procNormalClose.setAccessible(true);
+				procNormalClose.invoke(leader, normalCloseRpc);
+				Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, normalCloseRpc.getResultCode(),
+						"R5 P0-2: Stale-term NormalClose must be rejected with RaftRetry");
+				Assertions.assertSame(liveHolder, sessions.get(baseId),
+						"R5 P0-2: Stale-term NormalClose must NOT remove current-term liveHolder");
+
+				int revokedSid = baseId + 777;
+				long revokedEp = coord.allocateEpochForRaft(revokedSid, 77701L);
+				var persistMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+						"persistSessionLeaseState", int.class, long.class, long.class, int.class, long.class, long.class);
+				persistMethod.setAccessible(true);
+				Assertions.assertEquals(0L, persistMethod.invoke(leader, revokedSid, revokedEp, 77701L, 0, savedTerm, 0L));
+				coord.markLocalRevoked(revokedEp);
+				var reloginRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.ReLogin() {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+						// no-op for unit test; resultCode is recorded on this RPC
+					}
+				};
+				reloginRpc.Argument.setServerId(revokedSid);
+				reloginRpc.Argument.setInstanceId(77701L);
+				reloginRpc.Argument.setPermissionEpoch(revokedEp);
+				reloginRpc.setSender(fakeSocket);
+				var procReLogin = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+						"ProcessReLoginRequest", Zeze.Builtin.GlobalCacheManagerWithRaft.ReLogin.class);
+				procReLogin.setAccessible(true);
+				procReLogin.invoke(leader, reloginRpc);
+				Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, reloginRpc.getResultCode(),
+						"R5 P0-4: ReLogin on locally revoked storedEpoch must return SessionRevoked instead of resurrecting");
+				Assertions.assertNull(sessions.get(revokedSid),
+						"R5 P0-4: Locally revoked storedEpoch must NOT be inserted into sessions");
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

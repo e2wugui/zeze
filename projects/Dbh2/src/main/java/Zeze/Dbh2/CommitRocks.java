@@ -413,22 +413,21 @@ public class CommitRocks {
 			}
 			if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
 				return retries;
-			for (var spec : retrySpecs)
-				retries.add(new PrepareFutureEntry(spec.bucket(), manager.openBucket(spec.bucket()).prepareBatch(spec.arg()), spec.redirected()));
 		}
-		var futuresRedirect = new ArrayList<PrepareFutureEntry>();
 		if (!redirects.isEmpty()) {
 			for (var redirect : redirects) {
 				state.getBuckets().add(redirect.bucket());
 				if (redirect.fenceBucket() && !state.getFenceBuckets().contains(redirect.bucket()))
 					state.getFenceBuckets().add(redirect.bucket());
 			}
-			// 先收集整轮目标并保存，再投递；任意投递失败时持久记录都能覆盖已发目标。
+			// 必须在派发本轮任何 retrySpecs / redirects RPC 之前落盘保存 ePreparing，
+			// 否则 saveCommitPoint 失败时已发出的 retrySpecs 将绕过 await 与后续 rollbackPrepare 并发竞争。
 			saveCommitPoint(tidBytes, state, Commit.ePreparing);
-			for (var redirect : redirects)
-				futuresRedirect.add(new PrepareFutureEntry(redirect.bucket(), manager.openBucket(redirect.bucket()).prepareBatch(redirect.batch()), true));
 		}
-		retries.addAll(futuresRedirect);
+		for (var spec : retrySpecs)
+			retries.add(new PrepareFutureEntry(spec.bucket(), manager.openBucket(spec.bucket()).prepareBatch(spec.arg()), spec.redirected()));
+		for (var redirect : redirects)
+			retries.add(new PrepareFutureEntry(redirect.bucket(), manager.openBucket(redirect.bucket()).prepareBatch(redirect.batch()), true));
 		return retries;
 	}
 
@@ -460,11 +459,11 @@ public class CommitRocks {
 				futures.add(new PrepareFutureEntry(e.getKey(), manager.openBucket(e.getKey()).prepareBatch(batch), false));
 			}
 
-			// 处理 prepare 结果，含拒绝模式重定向循环
+			// 处理 prepare 结果，含拒绝模式重定向循环：
+			// 已派发到 futures 中的 RPC 必须经 processPrepareFutures 完整排空后再退出，
+			// 严禁在循环顶直接按 prepareMaxTime break 丢弃在途 RPC 并并发发起 rollbackPrepare(UndoBatch)；
+			// processPrepareFutures 在派发下一轮前已严格按 prepareMaxTime 熔断并返回空列表。
 			while (!futures.isEmpty()) {
-				// 重定向轮数无上限，每轮顶及派发下轮前均按 prepareMaxTime 熔断交超时分支统一 undo
-				if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
-					break;
 				futures = processPrepareFutures(
 						tid, tidBytes, state, queryHost, queryPort, futures, prepareStartNanos, prepareMaxTime);
 			}
