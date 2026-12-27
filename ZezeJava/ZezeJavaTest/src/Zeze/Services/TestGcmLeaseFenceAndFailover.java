@@ -55,16 +55,24 @@ public class TestGcmLeaseFenceAndFailover {
 	private static final AtomicInteger nextId = new AtomicInteger(FastServerIds.TEST_GCM_LEASE_FENCE_AND_FAILOVER);
 	private static final AtomicInteger nextUrlSeq = new AtomicInteger(1);
 
+	private static Field findField(Class<?> cls, String name) throws NoSuchFieldException {
+		for (Class<?> cur = cls; cur != null; cur = cur.getSuperclass()) {
+			try {
+				Field f = cur.getDeclaredField(name);
+				f.setAccessible(true);
+				return f;
+			} catch (NoSuchFieldException ignored) {
+			}
+		}
+		throw new NoSuchFieldException(cls.getName() + "." + name);
+	}
+
 	private static Object readField(Object obj, String name) throws Exception {
-		Field f = obj.getClass().getDeclaredField(name);
-		f.setAccessible(true);
-		return Objects.requireNonNull(f.get(obj));
+		return Objects.requireNonNull(findField(obj.getClass(), name).get(obj));
 	}
 
 	private static void writeField(Object obj, String name, Object value) throws Exception {
-		Field f = obj.getClass().getDeclaredField(name);
-		f.setAccessible(true);
-		f.set(obj, value);
+		findField(obj.getClass(), name).set(obj, value);
 	}
 
 	private static int portOf(Object gcm) throws Exception {
@@ -2314,5 +2322,114 @@ public class TestGcmLeaseFenceAndFailover {
 			syncGcm.stop();
 			syncGcm.resetLeaseConfig();
 		}
+	}
+
+	@Test
+	public void testFenceSlotCountShrinkOnFailoverStillFencesHighSlots() throws Exception {
+		int seq = nextUrlSeq.getAndIncrement();
+
+		// 1. DatabaseLeaseControlPlane（非 Raft）：旧主 64 槽位，新主缩容到 16 槽位，吊销必须覆盖高槽位 31
+		String dbUrl = "lease_fence_shrink_db_" + seq;
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl(dbUrl);
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+			String dep = "dep-shrink-db-" + seq;
+			var e1 = cp.electLeaderAndBumpTerm(dep, 0, "127.0.0.1:5002", 1, 64);
+			long ep1 = cp.allocateEpochAndRegisterLease(dep, 0, e1.gcmTerm(), 101, 1001L, 64);
+
+			db.activateFenceSlot(dep, ep1, 31);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, dep, ep1, 31, 1L);
+				tx.commit();
+			}
+
+			// 新主以缩容后的 fenceSlotCount=16 接管并吊销 ep1
+			var e2 = cp.electLeaderAndBumpTerm(dep, 0, "127.0.0.1:5002", 1, 16);
+			cp.markLeaseRevokedAndFence(dep, 0, e2.gcmTerm(), ep1, 16);
+
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class, () -> {
+				try (var tx = db.beginTransaction()) {
+					db.checkAndAdvanceFence(tx, dep, ep1, 31, 2L);
+					tx.commit();
+				}
+			}, "P0 #1: Shrinking FenceSlotCount 64->16 on failover must still fence high slot 31");
+
+			// 2. DatabaseLeaseControlPlane（Raft 无任期校验路径）：64 -> 16 同样必须覆盖高槽位 31
+			long epRaft = cp.allocateEpochWithoutTermCheck(dep, 0, 102, 1002L, 64);
+			db.activateFenceSlot(dep, epRaft, 31);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, dep, epRaft, 31, 1L);
+				tx.commit();
+			}
+			cp.markLeaseRevokedAndFence(dep, epRaft, 16);
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class, () -> {
+				try (var tx = db.beginTransaction()) {
+					db.checkAndAdvanceFence(tx, dep, epRaft, 31, 2L);
+					tx.commit();
+				}
+			}, "P0 #1: Raft path shrinking FenceSlotCount 64->16 must still fence high slot 31");
+		} finally {
+			db.close();
+		}
+
+		// 3. InMemoryLeaseControlPlane：与 DatabaseLeaseControlPlane 共享 LeaseControlState 行为完全一致
+		String memUrl = "lease_fence_shrink_mem_" + seq;
+		var memConf = new Config.DatabaseConf();
+		memConf.setDatabaseType(Config.DbType.Memory);
+		memConf.setDatabaseUrl(memUrl);
+		var memDb = new DatabaseMemory(null, memConf);
+		try {
+			var memCp = new InMemoryLeaseControlPlane(List.of(memDb));
+			String dep = "dep-shrink-mem-" + seq;
+			var e1 = memCp.electLeaderAndBumpTerm(dep, 0, "127.0.0.1:5002", 1, 64);
+			long ep1 = memCp.allocateEpochAndRegisterLease(dep, 0, e1.gcmTerm(), 201, 2001L, 64);
+			memDb.activateFenceSlot(dep, ep1, 31);
+			try (var tx = memDb.beginTransaction()) {
+				memDb.checkAndAdvanceFence(tx, dep, ep1, 31, 1L);
+				tx.commit();
+			}
+			var e2 = memCp.electLeaderAndBumpTerm(dep, 0, "127.0.0.1:5002", 1, 16);
+			memCp.markLeaseRevokedAndFence(dep, 0, e2.gcmTerm(), ep1, 16);
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class, () -> {
+				try (var tx = memDb.beginTransaction()) {
+					memDb.checkAndAdvanceFence(tx, dep, ep1, 31, 2L);
+					tx.commit();
+				}
+			}, "P0 #1: InMemoryLeaseControlPlane shrinking FenceSlotCount 64->16 must still fence high slot 31");
+		} finally {
+			memDb.close();
+		}
+	}
+
+	@Test
+	public void testLeaseControlStateDecodeShardTermAndMaxSlots() {
+		var state = new LeaseControlState();
+		state.electLeader(0, "h0,h1,h2", 3, 64);
+		state.electLeader(1, "h0,h1,h2", 3, 16);
+		state.electLeader(1, "h0,h1,h2", 3, 16);
+		state.electLeader(2, "h0,h1,h2", 3, 32);
+		long ep = state.allocateEpoch(1, 2L, true, 10, 100L, 48);
+		state.markRevoked(1, 2L, true, ep, 16, false);
+
+		var bb = Zeze.Serialize.ByteBuffer.Allocate();
+		state.encode(bb);
+		byte[] encoded = bb.Copy();
+
+		var decoded = new LeaseControlState();
+		decoded.decode(Zeze.Serialize.ByteBuffer.Wrap(encoded));
+		Assertions.assertEquals(64, decoded.effectiveSlots(16),
+				"maxFenceSlotCount must be monotonically persisted across encode/decode");
+		Assertions.assertEquals(decoded.currentTerm(0),
+				LeaseControlState.decodeShardTerm(Zeze.Serialize.ByteBuffer.Wrap(encoded), 0));
+		Assertions.assertEquals(decoded.currentTerm(1),
+				LeaseControlState.decodeShardTerm(Zeze.Serialize.ByteBuffer.Wrap(encoded), 1));
+		Assertions.assertEquals(decoded.currentTerm(2),
+				LeaseControlState.decodeShardTerm(Zeze.Serialize.ByteBuffer.Wrap(encoded), 2));
+		Assertions.assertEquals(0L,
+				LeaseControlState.decodeShardTerm(Zeze.Serialize.ByteBuffer.Wrap(encoded), 99));
+		Assertions.assertTrue(decoded.isRevoked(ep));
 	}
 }

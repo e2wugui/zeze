@@ -164,7 +164,7 @@ public class TestGlobalFatalSaveWindow {
 		var ga = (GlobalAgent)Objects.requireNonNull(n.app.getGlobalAgent());
 		long bootDeadline = Zeze.Util.BootClock.bootTimeNanos() + TimeUnit.MILLISECONDS.toNanos(window);
 		long wallDeadline = System.currentTimeMillis() + window;
-		var deadlineField = GlobalAgent.Agent.class.getDeclaredField("leaseDeadlineBootNanos");
+		var deadlineField = GlobalAgentBase.class.getDeclaredField("leaseDeadlineBootNanos");
 		deadlineField.setAccessible(true);
 		deadlineField.setLong(agent, bootDeadline);
 		var minDeadlineField = GlobalAgent.class.getDeclaredField("minLeaseDeadlineBootNanos");

@@ -39,16 +39,24 @@ import org.junit.jupiter.api.io.TempDir;
 public class TestRaftGcmLeaseFenceAndFailover {
 	private static final AtomicInteger nextId = new AtomicInteger(FastServerIds.TEST_RAFT_GCM_LEASE_FENCE_AND_FAILOVER);
 
+	private static Field findField(Class<?> cls, String name) throws NoSuchFieldException {
+		for (Class<?> cur = cls; cur != null; cur = cur.getSuperclass()) {
+			try {
+				Field f = cur.getDeclaredField(name);
+				f.setAccessible(true);
+				return f;
+			} catch (NoSuchFieldException ignored) {
+			}
+		}
+		throw new NoSuchFieldException(cls.getName() + "." + name);
+	}
+
 	private static Object readField(Object obj, String name) throws Exception {
-		Field f = obj.getClass().getDeclaredField(name);
-		f.setAccessible(true);
-		return Objects.requireNonNull(f.get(obj));
+		return Objects.requireNonNull(findField(obj.getClass(), name).get(obj));
 	}
 
 	private static void writeField(Object obj, String name, Object value) throws Exception {
-		Field f = obj.getClass().getDeclaredField(name);
-		f.setAccessible(true);
-		f.set(obj, value);
+		findField(obj.getClass(), name).set(obj, value);
 	}
 
 	private static String buildRaftXml(String raftName, int[] ports) {
@@ -91,9 +99,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 	}
 
 	private static Object readFieldOrNull(Object obj, String name) throws Exception {
-		Field f = obj.getClass().getDeclaredField(name);
-		f.setAccessible(true);
-		return f.get(obj);
+		return findField(obj.getClass(), name).get(obj);
 	}
 
 	private static final class RaftGsNode implements AutoCloseable {
@@ -240,6 +246,9 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				// 3. 模拟 A 挂起超时 -> 新 Leader D-Direct 吊销 A -> B 接管写 300 -> A 僵尸 Checkpoint 必被拦死
 				a.write(1L, 200); // A 内存脏未刷盘
 				Objects.requireNonNull(a.app.getAchillesHeelDaemon()).stopAndJoin();
+				// 断开 A 与 Raft GCM 的网络连接（模拟网络分区/STW），避免 A 在后台重连收到 SessionRevoked 抢先 halt，
+				// 确保后续 checkpointRun 100% 由数据库 _ZezeLeaseFence_ 墓碑阻断。
+				a.agent().getRaftClient().stop();
 
 				var sessions2 = (LongConcurrentHashMap<?>)readField(leader2, "sessions");
 				var holderA = Objects.requireNonNull(sessions2.get(baseId));
@@ -666,14 +675,12 @@ public class TestRaftGcmLeaseFenceAndFailover {
 
 				// R6 P1-6: RaftAgent activeClose=true 时 keepAlive 提前返回
 				var raftAgent = Objects.requireNonNull(gsNew.app.getGlobalAgent()).getAgent(0);
-				var activeCloseField = raftAgent.getClass().getDeclaredField("activeClose");
-				activeCloseField.setAccessible(true);
-				activeCloseField.setBoolean(raftAgent, true);
+				writeField(raftAgent, "activeClose", true);
 				try {
 					raftAgent.keepAlive();
 					Assertions.assertFalse(gsNew.app.isHalted());
 				} finally {
-					activeCloseField.setBoolean(raftAgent, false);
+					writeField(raftAgent, "activeClose", false);
 				}
 
 				// 13. R7 F1 & F3 回归：

@@ -296,7 +296,7 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 			Assertions.assertTrue(waiter.get(10, TimeUnit.SECONDS),
 					"waitLoginSuccess must re-read replaced future and succeed instead of throwing CancellationException");
 
-			var lastErrorTimeField = GlobalCacheManagerWithRaftAgent.RaftAgent.class.getDeclaredField("lastErrorTime");
+			var lastErrorTimeField = Zeze.Transaction.GlobalAgentBase.class.getDeclaredField("lastErrorTime");
 			lastErrorTimeField.setAccessible(true);
 			Assertions.assertEquals(0L, lastErrorTimeField.getLong(raftAgent),
 					"leader switch future replacement must not trigger FastFail");

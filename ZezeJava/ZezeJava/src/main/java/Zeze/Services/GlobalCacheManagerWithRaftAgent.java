@@ -45,7 +45,6 @@ import org.jspecify.annotations.Nullable;
  */
 public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerWithRaftAgent implements IGlobalAgent {
 	private static final Logger logger = LogManager.getLogger(GlobalCacheManagerWithRaftAgent.class);
-	private static final long LEASE_RENEW_COALESCE_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
 
 	private final Application zz;
 	private final RaftAgent[] agents;
@@ -152,14 +151,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 	@Override
 	public void markAllTaintedAndHalt(String reason) {
 		markSummaryTainted();
-		for (var a : agents) {
-			a.lock();
-			try {
-				a.markTaintedStateLocked();
-			} finally {
-				a.unlock();
-			}
-		}
+		for (var a : agents)
+			a.markTaintedNoHalt();
 		zz.haltNow(44002, reason);
 	}
 
@@ -367,161 +360,21 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 		private final GlobalCacheManagerWithRaftAgent globalCacheManagerWithRaftAgent;
 		private final Agent raftClient;
-		private final AtomicLong loginTimes = new AtomicLong();
 		private volatile TaskCompletionSource<Boolean> loginFuture = new TaskCompletionSource<>();
 		private @Nullable ScheduledFuture<?> loginRetryTask;
-		private volatile boolean activeClose;
-		private volatile long lastErrorTime;
 
-		// 范式 D 读租约与槽位栅栏状态
-		private volatile GlobalAgent.LeaseState leaseState = GlobalAgent.LeaseState.UNBOUND;
-		private volatile boolean leaseEnabled;
-		private volatile long permissionEpoch;
-		private volatile String deploymentId = "default";
-		private volatile int leaseDurationMs = AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
-		private volatile long leaseDurationNanos = TimeUnit.MILLISECONDS.toNanos(AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS);
-		private volatile long lastConfirmedSendBootNanos;
-		private volatile long leaseDeadlineBootNanos = Long.MAX_VALUE;
-		private volatile LeaseFence.@Nullable SlotTokenPool slotTokenPool;
-		private final AtomicBoolean softProtectTriggered = new AtomicBoolean();
-
-		public GlobalAgent.LeaseState getLeaseState() {
-			return leaseState;
+		@Override
+		protected String leaseLogPrefix() {
+			return "Raft GCM";
 		}
 
 		@Override
-		public boolean isLeaseEnabled() {
-			return leaseEnabled;
-		}
-
-		@Override
-		public boolean isLeaseActiveOrDraining() {
-			var s = leaseState;
-			return leaseEnabled && (s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING);
-		}
-
-		@Override
-		public long getPermissionEpoch() {
-			return permissionEpoch;
-		}
-
-		@Override
-		public String getDeploymentId() {
-			return deploymentId;
-		}
-
-		@Override
-		public long getLeaseDurationNanos() {
-			return leaseDurationNanos;
-		}
-
-		@Override
-		public long getLastConfirmedSendBootNanos() {
-			return lastConfirmedSendBootNanos;
-		}
-
-		@Override
-		public long getLeaseDeadlineBootNanos() {
-			return leaseDeadlineBootNanos;
-		}
-
-		@Override
-		public long getLeaseElapsedMillis() {
-			if (!leaseEnabled || lastConfirmedSendBootNanos == 0L)
-				return super.getLeaseElapsedMillis();
-			return Math.max(0L, TimeUnit.NANOSECONDS.toMillis(BootClock.bootTimeNanos() - lastConfirmedSendBootNanos));
-		}
-
-		@Override
-		public long getReportedActiveTimeMillis(long bootToWallBaseMs) {
-			if (leaseEnabled && lastConfirmedSendBootNanos > 0L)
-				return Math.max(1L, bootToWallBaseMs + TimeUnit.NANOSECONDS.toMillis(lastConfirmedSendBootNanos));
-			return super.getReportedActiveTimeMillis(bootToWallBaseMs);
-		}
-
-		@Override
-		public int getLeaseDaemonTimeoutMs() {
-			return leaseEnabled ? Math.min(AchillesHeelConfig.DEFAULT_SOFT_PROTECT_IDLE_MS, leaseDurationMs / 2)
-					: super.getLeaseDaemonTimeoutMs();
-		}
-
-		@Override
-		public int getLeaseKillTimeoutMs() {
-			return leaseEnabled ? leaseDurationMs + Math.min(3_000, Math.max(500, leaseDurationMs / 10))
-					: super.getLeaseKillTimeoutMs();
-		}
-
-		@Override
-		public boolean tryMarkSoftProtectTriggered() {
-			return softProtectTriggered.compareAndSet(false, true);
-		}
-
-		@Override
-		public LeaseFence.SlotTokenPool requireSlotTokenPool() {
-			var pool = slotTokenPool;
-			if (pool == null)
-				throw new IllegalStateException("Raft Lease SlotTokenPool not initialized for shard=" + globalCacheManagerHashIndex);
-			return pool;
-		}
-
-		private boolean isExpiredLocked(long nowBootNanos) {
-			if (GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled())
-				return false;
-			return nowBootNanos >= leaseDeadlineBootNanos;
-		}
-
-		void assertLeaseValidOrHalt() {
-			if (!leaseEnabled)
-				return;
-			var s = leaseState;
-			if (s == GlobalAgent.LeaseState.TAINTED_HALT) {
-				zeze.haltNow(44001, "Raft GCM lease tainted on shard=" + globalCacheManagerHashIndex);
-				return;
-			}
-			if ((s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING)
-					&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
-					&& BootClock.bootTimeNanos() >= leaseDeadlineBootNanos) {
-				markTaintedAndHalt("Raft GCM read lease expired on shard=" + globalCacheManagerHashIndex);
-			}
-		}
-
-		@Override
-		public void markTaintedAndHalt(String reason) {
-			lock();
-			try {
-				markTaintedStateLocked();
-			} finally {
-				unlock();
-			}
-			zeze.haltNow(44002, reason);
-		}
-
-		private void markTaintedStateLocked() {
-			leaseState = GlobalAgent.LeaseState.TAINTED_HALT;
-			leaseDeadlineBootNanos = Long.MIN_VALUE;
+		protected void onSummaryTainted() {
 			globalCacheManagerWithRaftAgent.markSummaryTainted();
 		}
 
-		void beginDraining() {
-			lock();
-			try {
-				if (leaseState == GlobalAgent.LeaseState.ACTIVE)
-					leaseState = GlobalAgent.LeaseState.DRAINING;
-			} finally {
-				unlock();
-			}
-		}
-
-		void markReleased() {
-			lock();
-			try {
-				if (leaseState != GlobalAgent.LeaseState.TAINTED_HALT) {
-					leaseState = GlobalAgent.LeaseState.RELEASED;
-					leaseDeadlineBootNanos = Long.MAX_VALUE;
-				}
-			} finally {
-				unlock();
-			}
+		@Override
+		protected void onSummaryRecompute() {
 			globalCacheManagerWithRaftAgent.recomputeMinLeaseDeadline();
 		}
 
@@ -543,19 +396,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 							globalCacheManagerHashIndex);
 					return false;
 				} else {
-					int durMs = res.getLeaseDurationMs() > 0 ? res.getLeaseDurationMs() : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
-					int slots = res.getFenceSlotCount() > 0 ? res.getFenceSlotCount() : LeaseFence.DEFAULT_SLOT_COUNT;
-					leaseEnabled = true;
-					permissionEpoch = res.getPermissionEpoch();
-					deploymentId = res.getDeploymentId().isEmpty() ? "default" : res.getDeploymentId();
-					leaseDurationMs = durMs;
-					leaseDurationNanos = TimeUnit.MILLISECONDS.toNanos(durMs);
-					slotTokenPool = new LeaseFence.SlotTokenPool(slots);
-					lastConfirmedSendBootNanos = sendBootNanos;
-					leaseDeadlineBootNanos = sendBootNanos + leaseDurationNanos;
-					softProtectTriggered.set(false);
-					leaseState = GlobalAgent.LeaseState.ACTIVE;
-					loginTimes.incrementAndGet();
+					initBoundLeaseLocked(res.getPermissionEpoch(), res.getDeploymentId(),
+							res.getLeaseDurationMs(), res.getFenceSlotCount(), sendBootNanos);
 				}
 			} finally {
 				unlock();
@@ -574,13 +416,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				setActiveTime(System.currentTimeMillis());
 				return;
 			}
-			long nowBoot = BootClock.bootTimeNanos();
-			long curDeadline = leaseDeadlineBootNanos;
-			if (curDeadline != Long.MAX_VALUE && nowBoot < curDeadline
-					&& (leaseState == GlobalAgent.LeaseState.ACTIVE || leaseState == GlobalAgent.LeaseState.DRAINING)
-					&& sendBootNanos - lastConfirmedSendBootNanos < LEASE_RENEW_COALESCE_NANOS) {
+			if (canCoalesceLeaseRenew(sendBootNanos))
 				return;
-			}
 			boolean expiredHalt = false;
 			lock();
 			try {
@@ -590,12 +427,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					markTaintedStateLocked();
 					expiredHalt = true;
 				} else {
-					if (sendBootNanos > lastConfirmedSendBootNanos)
-						lastConfirmedSendBootNanos = sendBootNanos;
-					long candidate = sendBootNanos + leaseDurationNanos;
-					if (candidate > leaseDeadlineBootNanos || leaseDeadlineBootNanos == Long.MAX_VALUE)
-						leaseDeadlineBootNanos = candidate;
-					softProtectTriggered.set(false);
+					renewLeaseLocked(sendBootNanos);
 				}
 			} finally {
 				unlock();
@@ -621,12 +453,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					expiredHalt = true;
 				} else {
 					if (leaseEnabled) {
-						long candidate = sendBootNanos + leaseDurationNanos;
-						if (sendBootNanos > lastConfirmedSendBootNanos)
-							lastConfirmedSendBootNanos = sendBootNanos;
-						if (candidate > leaseDeadlineBootNanos)
-							leaseDeadlineBootNanos = candidate;
-						softProtectTriggered.set(false);
+						renewLeaseLocked(sendBootNanos);
 					} else {
 						setActiveTime(System.currentTimeMillis());
 					}
@@ -646,24 +473,13 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 
 		void markTaintedBeforeWakeup() {
-			lock();
-			try {
-				markTaintedStateLocked();
-			} finally {
-				unlock();
-			}
+			markTaintedNoHalt();
 			globalCacheManagerWithRaftAgent.recomputeMinLeaseDeadline();
 		}
 
 		void verifyFastFail() {
 			if (System.currentTimeMillis() - lastErrorTime < getConfig().serverFastErrorPeriod)
 				throwException("GlobalAgent In FastErrorPeriod", null);
-		}
-
-		void setFastFail() {
-			var now = System.currentTimeMillis();
-			if (now - lastErrorTime > getConfig().serverFastErrorPeriod)
-				lastErrorTime = now;
 		}
 
 		@SuppressWarnings("SameParameterValue")
@@ -698,9 +514,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			var soBefore = leaderBefore != null ? leaderBefore.getConnector().TryGetReadySocket() : null;
 			var rpc = new KeepAlive();
 			rpc.setIgnoreDebugTimeout(true);
-			int timeoutMs = leaseEnabled
-					? Math.min(getConfig().keepAliveTimeout, Math.max(500, leaseDurationMs / 6))
-					: getConfig().keepAliveTimeout;
+			int timeoutMs = computeKeepAliveTimeoutMs();
 			rpc.setTimeout(timeoutMs);
 			raftClient.send(rpc, p -> {
 				if (rpc.isTimeout()) {
@@ -783,16 +597,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			return globalCacheManagerWithRaftAgent;
 		}
 
-		public final int getGlobalCacheManagerHashIndex() {
-			return globalCacheManagerHashIndex;
-		}
-
 		public final Agent getRaftClient() {
 			return raftClient;
-		}
-
-		public final AtomicLong getLoginTimes() {
-			return loginTimes;
 		}
 
 		public final boolean getActiveClose() {
@@ -814,11 +620,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				unlock();
 			}
 			try {
-				if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED
-						|| globalCacheManagerWithRaftAgent.isAnyLeaseTainted()
-						|| zeze.isHalted() || zeze.isFatalStopping()
-						|| (leaseEnabled && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
-						&& BootClock.bootTimeNanos() >= leaseDeadlineBootNanos)) {
+				if (isCloseBlockedByLeaseState(globalCacheManagerWithRaftAgent.isAnyLeaseTainted())) {
 					// 已污点/熔断/本地读租约过期时严禁再发 NormalClose 跳过 DB 栅栏吊销
 					closedCleanly = false;
 				} else if (loginTimes.get() > 0) {
