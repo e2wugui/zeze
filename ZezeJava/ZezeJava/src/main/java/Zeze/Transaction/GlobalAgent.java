@@ -817,12 +817,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	}
 
 	public int processReduceRequest(Reduce rpc) {
-		// 丢弃来自已断开/非当前活跃连接的陈旧 Reduce，防止旧主迟到包干扰当前任期的 modifyKeys 与缓存状态
+		// 丢弃来自已断开/非当前活跃连接的陈旧 Reduce（含重连空窗 curSo == null），防止旧主迟到包干扰当前任期状态
 		var senderSo = rpc.getSender();
 		if (senderSo != null) {
 			var targetAgent = agents[getGlobalCacheManagerHashIndex(rpc.Argument.globalKey)];
 			var curSo = targetAgent.getConnector().getSocket();
-			if (curSo != null && curSo != senderSo) {
+			if (senderSo.isClosed() || curSo != senderSo) {
 				rpc.Result.globalKey = rpc.Argument.globalKey;
 				rpc.Result.state = GlobalCacheManagerConst.StateReduceException;
 				rpc.SendResultCode(GlobalCacheManagerConst.BindConflict);

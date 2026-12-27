@@ -135,6 +135,7 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 	}
 
 	public void dropTable() {
+		assertGlobalLeaseValid();
 		var storage = getStorage();
 		if (storage == null)
 			throw new UnsupportedOperationException();

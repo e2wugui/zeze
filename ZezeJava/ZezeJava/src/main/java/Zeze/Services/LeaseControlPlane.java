@@ -1,5 +1,6 @@
 package Zeze.Services;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import Zeze.Serialize.ByteBuffer;
@@ -60,7 +61,13 @@ public interface LeaseControlPlane {
 			int shardCount,
 			List<ActiveLeaseRecord> shardActiveLeases,
 			Set<Long> revokedEpochs,
-			long revokedWatermark) {
+			long revokedWatermark,
+			Set<Long> shardQuarantineEpochs) {
+		public LeaderSnapshot(long gcmTerm, String topologyHash, int shardCount,
+							  List<ActiveLeaseRecord> shardActiveLeases,
+							  Set<Long> revokedEpochs, long revokedWatermark) {
+			this(gcmTerm, topologyHash, shardCount, shardActiveLeases, revokedEpochs, revokedWatermark, Set.of());
+		}
 	}
 
 	/**
@@ -98,6 +105,21 @@ public interface LeaseControlPlane {
 		markLeaseRevokedAndFence(deploymentId, permissionEpoch, maxSlots);
 	}
 
+	/**
+	 * 带分片任期围栏与读租约隔离标记的 D-Direct 吊销：
+	 * 当 {@code keepQuarantine == true}（无死亡证明且旧读租约尚未到期）时，同步在控制面持久化该分片隔离标记，
+	 * 防止当前 GCM 在延迟放权到期前崩溃后新主 0ms 退出 RECLAIM 放行写锁。
+	 */
+	default void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+										  long permissionEpoch, int maxSlots, boolean keepQuarantine) {
+		markLeaseRevokedAndFence(deploymentId, shardIndex, expectedGcmTerm, permissionEpoch, maxSlots);
+	}
+
+	/** 读租约隔离窗口走完后清理控制面持久化的分片隔离标记（任期不匹配时抛 {@link TermPreemptedException}）。 */
+	default void clearQuarantineEpochs(String deploymentId, int shardIndex, long expectedGcmTerm,
+									   Collection<Long> epochs) {
+	}
+
 	/** 正常停机 {@code NormalClose} 干净释放后从控制面活跃表移除该租约。 */
 	void markLeaseClosedCleanly(String deploymentId, long permissionEpoch);
 
@@ -124,6 +146,12 @@ public interface LeaseControlPlane {
 	/** 按活跃水位清理历史已吊销栅栏墓碑，并按 {@code maxSlots} 排空残留未完成待补写墓碑。 */
 	default void gcRevokedFences(String deploymentId, int maxSlots) {
 		gcRevokedFences(deploymentId);
+	}
+
+	/** 按活跃水位清理历史已吊销栅栏墓碑，并按 {@code maxSlots} 排空残留未完成待补写墓碑，返回当前水位。 */
+	default long gcRevokedFencesAndGetWatermark(String deploymentId, int maxSlots) {
+		gcRevokedFences(deploymentId, maxSlots);
+		return 0L;
 	}
 
 	/** 带分片任期围栏的墓碑 GC，返回当前控制面 {@code revokedWatermark}（供 GCM 同步清理本地已吊销缓存）。 */

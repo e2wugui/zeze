@@ -627,6 +627,11 @@ public final class Raft {
 			logger.info("{} {} LastIndex={} Count={}", getName(), raftConfig.getDbHome(),
 					logSequence.getLastIndex(), logSequence.getTestStateMachineCount());
 
+			// 先执行非阻塞的 onLeaderReady（设置 activeLeaderTerm/leadership 等）再唤醒等待者并广播 LeaderIs，
+			// 避免刚被唤醒的 Login/Acquire 在 activeLeaderTerm 尚未发布前误判旧任期。
+			if (onLeaderReady != null)
+				onLeaderReady.run();
+
 			leaderReadyFuture.setResult(true);
 			signalAll(); // 调用方已持有 Raft 锁
 
@@ -643,8 +648,6 @@ public final class Raft {
 					r.Send(allSocket);
 				}
 			});
-			if (onLeaderReady != null)
-				onLeaderReady.run();
 		}
 	}
 

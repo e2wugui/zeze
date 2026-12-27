@@ -785,6 +785,71 @@ public class TestDbh2LeaseFenceBucketGuard {
 		}
 	}
 
+	@Test
+	void testRound3DuplicateTidNonRedirectedFailsPrepare(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftDup = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19440"/>
+					<node Host="127.0.0.1" Port="19441"/>
+					<node Host="127.0.0.1" Port="19442"/>
+				</raft>
+				""";
+		var undoCalled = new java.util.concurrent.atomic.AtomicInteger();
+		var dupAgent = new Dbh2Agent(raftDup) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				var rpc = new Zeze.Builtin.Dbh2.PrepareBatch(batch);
+				rpc.setResultCode(errorCode(AbstractDbh2.eDuplicateTid));
+				tcs.setResult(rpc);
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> undoBatch(
+					long tid) {
+				undoCalled.incrementAndGet();
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.UndoBatch());
+				return tcs;
+			}
+		};
+		var priorHome = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksDupTid").toString());
+		Dbh2AgentManager manager;
+		try {
+			manager = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 894);
+		} finally {
+			if (priorHome != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		try {
+			@SuppressWarnings("unchecked")
+			var agents = (java.util.concurrent.ConcurrentHashMap<String, Dbh2Agent>)readPrivateField(manager, "agents");
+			agents.put(raftDup, dupAgent);
+			var commit = (Commit)readPrivateField(manager, "commit");
+			var rocks = java.util.Objects.requireNonNull(commit.getRocks());
+
+			var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+			var b = new BPrepareBatch.Data("", "db", "tRole", null);
+			b.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+			batches.getDatas().put(raftDup, b);
+
+			// R3 P0-9: 非重定向的 eDuplicateTid 绝不可静默当作 Prepare 成功，必须回滚并抛错
+			Assertions.assertThrows(RuntimeException.class, () -> rocks.commitDecide("127.0.0.1", 1, batches),
+					"R3 P0-9: Non-redirected eDuplicateTid must fail prepare and trigger rollback");
+			Assertions.assertTrue(undoCalled.get() >= 1,
+					"R3 P0-9: Prepare failure on eDuplicateTid must invoke undoBatch");
+		} finally {
+			manager.stop();
+		}
+	}
+
 	private static Object readPrivateField(Object obj, String name) throws Exception {
 		Class<?> c = obj.getClass();
 		while (c != null) {

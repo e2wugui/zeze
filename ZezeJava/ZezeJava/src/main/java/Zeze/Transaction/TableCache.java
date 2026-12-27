@@ -312,6 +312,13 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 		int prevState = record.getState();
 		if (prevState != StateInvalid) {
 			record.setState(StateInvalid); // 先改本地状态，避免 VerifyGlobalRecordState 误报
+			// 记录已确认干净并置为 StateInvalid 且即将摘除，必须在发 Acquire(StateInvalid) 网络 RPC 之前就移出 modifyKeys，
+			// 防止服务端释放后立即切主时，本端 RECLAIM 上报陈旧 Modify 键与新持有者冲突误触发 SessionRevoked。
+			if (prevState == Zeze.Services.GlobalCacheManagerConst.StateModify) {
+				var ga = table.getZeze().getGlobalAgent();
+				if (ga != null)
+					ga.onModifyReleased(table.encodeGlobalKey(p.getKey()));
+			}
 			try {
 				// sync/raft 版 GlobalServer 需同步等待以保证 lockey 顺序，此处记录同步 acquire 耗时。
 				var evictBegin = Zeze.Util.ZezeCounter.ENABLE ? System.nanoTime() : 0;
@@ -323,13 +330,6 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 			} catch (Throwable e) { // logger.error
 				logger.debug("Acquire({}:{}) exception:", record.getTable().getName(), record.getObjectKey(), e);
 				// 服务端可能已置 StateInvalid，本地保持 Invalid 保证安全。
-			} finally {
-				// 无论释放 RPC 是否异常，本地已放弃 StateModify 且记录即将摘除，必须清理 modifyKeys 防止 RECLAIM 复活
-				if (prevState == Zeze.Services.GlobalCacheManagerConst.StateModify) {
-					var ga = table.getZeze().getGlobalAgent();
-					if (ga != null)
-						ga.onModifyReleased(table.encodeGlobalKey(p.getKey()));
-				}
 			}
 		}
 

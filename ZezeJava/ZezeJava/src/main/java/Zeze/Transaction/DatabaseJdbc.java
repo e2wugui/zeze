@@ -284,10 +284,10 @@ public abstract class DatabaseJdbc extends Database {
 														 String insertSql) {
 		ensureFloorSentinelRow(deploymentId);
 		for (int attempt = 1; attempt <= 16; attempt++) {
+			boolean sentinelMissing = false;
 			try (var conn = dataSource.getConnection()) {
 				conn.setAutoCommit(false);
 				try {
-					boolean sentinelMissing = false;
 					try (var qps = conn.prepareStatement(sqlSelectFloorForShare())) {
 						qps.setString(1, deploymentId);
 						try (var rs = qps.executeQuery()) {
@@ -306,18 +306,16 @@ public abstract class DatabaseJdbc extends Database {
 					}
 					if (sentinelMissing) {
 						conn.rollback();
-						initializedFloorDeployments.remove(deploymentId);
-						ensureFloorSentinelRow(deploymentId);
-						continue;
+					} else {
+						try (var ips = conn.prepareStatement(insertSql)) {
+							ips.setString(1, deploymentId);
+							ips.setLong(2, permissionEpoch);
+							ips.setInt(3, slotId);
+							ips.executeUpdate();
+						}
+						conn.commit();
+						return;
 					}
-					try (var ips = conn.prepareStatement(insertSql)) {
-						ips.setString(1, deploymentId);
-						ips.setLong(2, permissionEpoch);
-						ips.setInt(3, slotId);
-						ips.executeUpdate();
-					}
-					conn.commit();
-					return;
 				} catch (LeaseFence.FenceRejectedException fre) {
 					throw fre;
 				} catch (Throwable ex) {
@@ -341,7 +339,14 @@ public abstract class DatabaseJdbc extends Database {
 				}
 				throw Task.forceThrow(e);
 			}
+			// 必须在关闭 conn 归还连接池之后再重建哨兵行，严防连接池 maxActive==1 / 满载自死锁
+			if (sentinelMissing) {
+				initializedFloorDeployments.remove(deploymentId);
+				ensureFloorSentinelRow(deploymentId);
+			}
 		}
+		throw new IllegalStateException("jdbc lease fence activate failed after 16 attempts (floor sentinel missing): "
+				+ "deployment=" + deploymentId + ", epoch=" + permissionEpoch + ", slot=" + slotId);
 	}
 
 	@Override

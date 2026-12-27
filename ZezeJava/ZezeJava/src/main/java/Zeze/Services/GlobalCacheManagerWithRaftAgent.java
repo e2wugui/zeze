@@ -682,6 +682,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		@Override
 		public void keepAlive() {
 			assertLeaseValidOrHalt();
+			// 若已有在途 Login/ReLogin（如刚切主或重连退避中），跳过心跳探测，避免回复 AcquireNotLogin 反复打断在途 ReLogin
+			if (!loginFuture.isDone())
+				return;
 			long sendBoot = BootClock.bootTimeNanos();
 			var rpc = new KeepAlive();
 			rpc.setIgnoreDebugTimeout(true);
@@ -700,7 +703,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				}
 				if (rc == GlobalCacheManagerConst.AcquireNotLogin || rc == GlobalCacheManagerConst.BindConflict) {
 					if (leaseState == GlobalAgent.LeaseState.ACTIVE || leaseState == GlobalAgent.LeaseState.DRAINING)
-						raftOnSetLeader(raftClient);
+						triggerReLoginIfIdle(raftClient);
 					return 0;
 				}
 				if (!rpc.isTimeout() && rc == 0) {
@@ -711,6 +714,31 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				}
 				return 0;
 			});
+		}
+
+		private void triggerReLoginIfIdle(Agent agent) {
+			if (activeClose)
+				return;
+			var client = agent.getClient();
+			if (client == null)
+				return;
+			var zeze = client.getZeze();
+			if (zeze == null)
+				return;
+			TaskCompletionSource<Boolean> future;
+			lock();
+			try {
+				if (activeClose || !loginFuture.isDone())
+					return;
+				cancelLoginRetryTask();
+				var old = loginFuture;
+				future = new TaskCompletionSource<Boolean>();
+				loginFuture = future;
+				old.cancel(true);
+			} finally {
+				unlock();
+			}
+			sendLogin(agent, zeze.getConfig(), future, 1);
 		}
 
 		public RaftAgent(GlobalCacheManagerWithRaftAgent global, Application zeze,
@@ -935,8 +963,17 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				}
 				int reloginTimeout = config.getGlobalCacheManagerLoginTimeout();
 				if (leaseEnabled) {
-					long remainMs = TimeUnit.NANOSECONDS.toMillis(
-							leaseDeadlineBootNanos - BootClock.bootTimeNanos());
+					long deadline = leaseDeadlineBootNanos;
+					long nowBoot = BootClock.bootTimeNanos();
+					// 防并发 taint 置 Long.MIN_VALUE 导致减法有符号下溢
+					if (deadline == Long.MIN_VALUE || nowBoot >= deadline) {
+						try {
+							markTaintedAndHalt("Lease expired before sending Raft ReLogin");
+						} catch (Application.LeaseHaltedError ignored) {
+						}
+						return;
+					}
+					long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
 					if (remainMs <= 0) {
 						try {
 							markTaintedAndHalt("Lease expired before sending Raft ReLogin");

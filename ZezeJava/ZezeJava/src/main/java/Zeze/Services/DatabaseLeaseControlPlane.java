@@ -88,6 +88,22 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		final Set<Long> revokedEpochs = new HashSet<>();
 		// 尚未确认全部业务库写完 _ZezeLeaseFence_=REVOKED 墓碑的待落盘吊销集（崩溃恢复时自动补写）
 		final Set<Long> pendingFenceRevokeEpochs = new HashSet<>();
+		// 各分片仍处于读租约隔离窗口的已吊销代次集合（跨 GCM 崩溃/拓扑变更持久化，防止新主 0ms 跳过隔离放行写锁）
+		final Map<Integer, Set<Long>> shardQuarantineEpochs = new HashMap<>();
+
+		void addQuarantineEpoch(int targetShard, long epoch) {
+			if (epoch > 0)
+				shardQuarantineEpochs.computeIfAbsent(targetShard, __ -> new HashSet<>()).add(epoch);
+		}
+
+		void addQuarantineEpochAllShards(int count, int fallbackShard, long epoch) {
+			if (epoch <= 0)
+				return;
+			int n = Math.max(count, 1);
+			for (int s = 0; s < n; s++)
+				addQuarantineEpoch(s, epoch);
+			addQuarantineEpoch(fallbackShard, epoch);
+		}
 
 		@Override
 		public void encode(ByteBuffer bb) {
@@ -109,6 +125,13 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			bb.WriteUInt(pendingFenceRevokeEpochs.size());
 			for (var ep : pendingFenceRevokeEpochs)
 				bb.WriteLong(ep);
+			bb.WriteUInt(shardQuarantineEpochs.size());
+			for (var e : shardQuarantineEpochs.entrySet()) {
+				bb.WriteInt(e.getKey());
+				bb.WriteUInt(e.getValue().size());
+				for (var ep : e.getValue())
+					bb.WriteLong(ep);
+			}
 		}
 
 		@Override
@@ -132,6 +155,18 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 				int pendingCount = bb.ReadUInt();
 				for (int i = 0; i < pendingCount; i++)
 					pendingFenceRevokeEpochs.add(bb.ReadLong());
+			}
+			if (!bb.isEmpty()) {
+				int qShardCount = bb.ReadUInt();
+				for (int i = 0; i < qShardCount; i++) {
+					int sid = bb.ReadInt();
+					int epCount = bb.ReadUInt();
+					var set = new HashSet<Long>(Math.max(4, epCount * 2));
+					for (int j = 0; j < epCount; j++)
+						set.add(bb.ReadLong());
+					if (!set.isEmpty())
+						shardQuarantineEpochs.put(sid, set);
+				}
 			}
 		}
 
@@ -252,7 +287,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					&& (!state.topologyHash.equals(topologyHash) || state.shardCount != shardCount);
 			if (topologyChanged) {
 				// 扩缩容/拓扑变更：同步递增所有已知分片任期，强迫旧环残留分片立即自检退位，杜绝双环脑裂；
-				// 并将旧拓扑下残留的所有未关闭活跃租约一律标为 REVOKED 与待写墓碑。
+				// 并将旧拓扑下残留的所有未关闭活跃租约一律标为 REVOKED、待写墓碑及新拓扑全分片读租约隔离。
 				for (var sid : new ArrayList<>(state.shardTerms.keySet())) {
 					if (sid != shardIndex)
 						state.shardTerms.merge(sid, 1L, Long::sum);
@@ -261,20 +296,22 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					state.activeLeases.remove(ep);
 					state.revokedEpochs.add(ep);
 					state.pendingFenceRevokeEpochs.add(ep);
+					state.addQuarantineEpochAllShards(shardCount, shardIndex, ep);
 				}
 			} else if (shardCount > 0) {
-				// 防御性清理任何 shardIndex >= shardCount 的残留活跃租约
+				// 防御性清理任何 shardIndex >= shardCount 的残留活跃租约，并为存活分片保留读租约隔离期
 				for (var it = state.activeLeases.entrySet().iterator(); it.hasNext(); ) {
 					var e = it.next();
 					if (e.getValue().shardIndex() >= shardCount) {
 						it.remove();
 						state.revokedEpochs.add(e.getKey());
 						state.pendingFenceRevokeEpochs.add(e.getKey());
+						state.addQuarantineEpochAllShards(shardCount, shardIndex, e.getKey());
 					}
 				}
 			}
 			// 若同 (shardIndex, serverId) 存在多条活跃租约（如旧主在异步吊销落盘前崩溃），仅保留最新 epoch，
-			// 将更旧 epoch 标为 REVOKED + pendingFenceRevokeEpochs 并在本次选主排空写库，防止 RECLAIM 误接受旧代次。
+			// 将更旧 epoch 标为 REVOKED + pendingFenceRevokeEpochs + 读租约隔离，防止 RECLAIM 误接受旧代次或 0ms 放行写锁。
 			var latestByServer = new HashMap<Integer, Long>();
 			for (var r : state.activeLeases.values()) {
 				if (r.shardIndex() == shardIndex) {
@@ -291,6 +328,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 						if (r.permissionEpoch() > state.revokedWatermark)
 							state.revokedEpochs.add(r.permissionEpoch());
 						state.pendingFenceRevokeEpochs.add(r.permissionEpoch());
+						state.addQuarantineEpoch(shardIndex, r.permissionEpoch());
 					}
 				}
 			}
@@ -304,9 +342,10 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			}
 			var revokedCopy = Set.copyOf(state.revokedEpochs);
 			var pendingCopy = List.copyOf(state.pendingFenceRevokeEpochs);
+			var quarantineCopy = Set.copyOf(state.shardQuarantineEpochs.getOrDefault(shardIndex, Set.of()));
 			return new ElectResult(
 					new LeaderSnapshot(newTerm, state.topologyHash, state.shardCount,
-							List.copyOf(shardActive), revokedCopy, state.revokedWatermark),
+							List.copyOf(shardActive), revokedCopy, state.revokedWatermark, quarantineCopy),
 					pendingCopy);
 		});
 
@@ -351,17 +390,24 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 
 	@Override
 	public void markLeaseRevokedAndFence(String deploymentId, long permissionEpoch, int maxSlots) {
-		markLeaseRevokedAndFenceInternal(deploymentId, -1, 0L, false, permissionEpoch, maxSlots);
+		markLeaseRevokedAndFenceInternal(deploymentId, -1, 0L, false, permissionEpoch, maxSlots, false);
 	}
 
 	@Override
 	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
 										 long permissionEpoch, int maxSlots) {
-		markLeaseRevokedAndFenceInternal(deploymentId, shardIndex, expectedGcmTerm, true, permissionEpoch, maxSlots);
+		markLeaseRevokedAndFenceInternal(deploymentId, shardIndex, expectedGcmTerm, true, permissionEpoch, maxSlots, false);
+	}
+
+	@Override
+	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+										 long permissionEpoch, int maxSlots, boolean keepQuarantine) {
+		markLeaseRevokedAndFenceInternal(deploymentId, shardIndex, expectedGcmTerm, true, permissionEpoch, maxSlots, keepQuarantine);
 	}
 
 	private void markLeaseRevokedAndFenceInternal(String deploymentId, int shardIndex, long expectedGcmTerm,
-												  boolean checkTerm, long permissionEpoch, int maxSlots) {
+												  boolean checkTerm, long permissionEpoch, int maxSlots,
+												  boolean keepQuarantine) {
 		if (permissionEpoch <= 0)
 			return;
 		// 1. 先在控制面持久化 REVOKED + pendingFenceRevokeEpochs（非 Raft 同步校验 gcmTerm 严防旧主反向吊销新主活跃会话）。
@@ -377,12 +423,35 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			if (permissionEpoch > state.revokedWatermark)
 				state.revokedEpochs.add(permissionEpoch);
 			state.pendingFenceRevokeEpochs.add(permissionEpoch);
+			if (keepQuarantine && shardIndex >= 0)
+				state.addQuarantineEpoch(shardIndex, permissionEpoch);
 			return null;
 		});
 		// 2. D-Direct：向全部持久化业务库写入全槽位 REVOKED 墓碑。
 		revokeInAllFenceDatabases(deploymentId, permissionEpoch, maxSlots);
 		// 3. 全部库墓碑落盘成功后移除待补写标记。
 		clearPendingFenceRevokes(deploymentId, List.of(permissionEpoch));
+	}
+
+	@Override
+	public void clearQuarantineEpochs(String deploymentId, int shardIndex, long expectedGcmTerm,
+									  Collection<Long> epochs) {
+		if (epochs.isEmpty())
+			return;
+		updateControl(deploymentId, state -> {
+			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+			if (curTerm != expectedGcmTerm) {
+				throw new TermPreemptedException("GCM term preempted on clearQuarantine: shard=" + shardIndex
+						+ ", expected=" + expectedGcmTerm + ", current=" + curTerm);
+			}
+			var set = state.shardQuarantineEpochs.get(shardIndex);
+			if (set != null) {
+				set.removeAll(epochs);
+				if (set.isEmpty())
+					state.shardQuarantineEpochs.remove(shardIndex);
+			}
+			return null;
+		});
 	}
 
 	@Override
@@ -468,6 +537,11 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	@Override
 	public void gcRevokedFences(String deploymentId, int maxSlots) {
 		gcRevokedFencesInternal(deploymentId, -1, 0L, false, maxSlots);
+	}
+
+	@Override
+	public long gcRevokedFencesAndGetWatermark(String deploymentId, int maxSlots) {
+		return gcRevokedFencesInternal(deploymentId, -1, 0L, false, maxSlots);
 	}
 
 	@Override

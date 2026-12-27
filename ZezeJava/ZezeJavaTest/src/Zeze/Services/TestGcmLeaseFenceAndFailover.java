@@ -1290,6 +1290,15 @@ public class TestGcmLeaseFenceAndFailover {
 					"Evicted historical revoked epoch must still report revoked=true");
 
 			// 3. P0-7 & P0-9: GcmLeaseCoordinator 满缓存淘汰不得踢出刚标记的 protectEpoch，且 tryCompleteReclaim 原子互斥
+			// 先以与 GcmLeaseCoordinator.open 相同的拓扑规格初始化（避免 raw 与 sha256 拓扑串不一致触发拓扑变更吊销）
+			var coord0 = GcmLeaseCoordinator.open(
+					null, cp, List.of(db), dep, 0, 3, "topo-v2", 30_000, 35_000, 4);
+			long reclaimEp;
+			try {
+				reclaimEp = coord0.allocateEpochAndRegister(11, 1101L);
+			} finally {
+				coord0.close();
+			}
 			var coord = GcmLeaseCoordinator.open(
 					null, cp, List.of(db), dep, 0, 3, "topo-v2", 30_000, 35_000, 4);
 			try {
@@ -1299,9 +1308,11 @@ public class TestGcmLeaseFenceAndFailover {
 				Assertions.assertTrue(coord.isEpochRevokedLocal(10L),
 						"Newly marked protectEpoch=10 must NOT be immediately evicted by ascending trim");
 
-				// 构造 RECLAIM 条目验证 tryCompleteReclaim 原子抢占
-				Assertions.assertTrue(coord.tryCompleteReclaim(pinnedEp),
+				// 校验真实 PENDING RECLAIM 条目的原子抢占（首次成功，二次与已吊销均返回 false）
+				Assertions.assertTrue(coord.tryCompleteReclaim(reclaimEp),
 						"First tryCompleteReclaim on PENDING/unrevoked epoch succeeds");
+				Assertions.assertFalse(coord.tryCompleteReclaim(reclaimEp),
+						"Second tryCompleteReclaim on already-completed epoch must return false");
 				coord.markLocalRevoked(oldRevoked);
 				Assertions.assertFalse(coord.tryCompleteReclaim(oldRevoked),
 						"tryCompleteReclaim must reject locally revoked epoch");
@@ -1370,6 +1381,226 @@ public class TestGcmLeaseFenceAndFailover {
 					() -> Application.haltAfterCheckpoint(a.app, 777));
 			Assertions.assertEquals(777, a.haltExitCode.get(),
 					"haltAfterCheckpoint must immediately halt on Long.MIN_VALUE deadline without signed underflow");
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	public void testRound3QuarantinePersistenceDeposedReclaimAndSmallMargin() throws Exception {
+		Task.tryInitThreadPool();
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl("lease_cp_round3_" + nextId.getAndIncrement());
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+			String dep = "dep-cp-r3";
+
+			// 1. P0-1a: 拓扑变更强制吊销活跃租约后，即使 shardActiveLeases 为空也必须持久化读租约隔离期，新主不得 0ms 进入 SERVING
+			var coordV1 = GcmLeaseCoordinator.open(
+					null, cp, List.of(db), dep, 0, 1, "topo-r3-v1", 100, 250, 8);
+			long activeEp;
+			try {
+				activeEp = coordV1.allocateEpochAndRegister(1, 1001L);
+			} finally {
+				coordV1.close();
+			}
+			Assertions.assertTrue(activeEp > 0);
+			var coordTopo = GcmLeaseCoordinator.open(
+					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 100, 250, 8);
+			try {
+				Assertions.assertTrue(coordTopo.isReclaiming(),
+						"P0-1: Topology change revoking active leases must keep successor in RECLAIM quarantine");
+				Assertions.assertFalse(coordTopo.tryCompleteReclaim(activeEp),
+						"P0-3: tryCompleteReclaim must reject revoked/missing entry instead of returning true on null");
+				// 等待隔离窗口到期并 tick 排空后才退出 RECLAIM
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (coordTopo.isReclaiming() && System.nanoTime() < deadline) {
+					coordTopo.tickReclaimTimeout();
+					Thread.sleep(20);
+				}
+				Assertions.assertFalse(coordTopo.isReclaiming(),
+						"Quarantine must exit cleanly after reclaimDeadlineBootNanos elapses");
+			} finally {
+				coordTopo.close();
+			}
+
+			// 2. P0-1b: 非死亡证明早吊销（keepQuarantine=true）在旧 GCM 崩溃切主后，新主必须继承隔离期
+			var coordEarly = GcmLeaseCoordinator.open(
+					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 100, 250, 8);
+			try {
+				long earlyEp = coordEarly.allocateEpochAndRegister(2, 2002L);
+				cp.markLeaseRevokedAndFence(dep, 0, coordEarly.getGcmTerm(), earlyEp, 8, true);
+			} finally {
+				coordEarly.close();
+			}
+			var coordCrash = GcmLeaseCoordinator.open(
+					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 100, 250, 8);
+			try {
+				Assertions.assertTrue(coordCrash.isReclaiming(),
+						"P0-1: Non-death-proof early revoke must persist quarantine across GCM crash/failover");
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (coordCrash.isReclaiming() && System.nanoTime() < deadline) {
+					coordCrash.tickReclaimTimeout();
+					Thread.sleep(20);
+				}
+				Assertions.assertFalse(coordCrash.isReclaiming());
+			} finally {
+				coordCrash.close();
+			}
+
+			// 3. P0-2 & P0-3 & P2-7: revokeAndScheduleRelease 在 safeReleaseBootNanos 到期前不得提前退出 RECLAIM；
+			//    退位/空 entry 时 tryCompleteReclaim 必返回 false；小裕度 (<200ms) 下 leaderLeaseWindowNanos < marginNanos
+			var coordPre = GcmLeaseCoordinator.open(
+					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 1000, 1080, 8);
+			long ep3;
+			try {
+				ep3 = coordPre.allocateEpochAndRegister(3, 3003L);
+			} finally {
+				coordPre.close();
+			}
+			var coordDelay = GcmLeaseCoordinator.open(
+					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 1000, 1080, 8);
+			try {
+				long leaderWindowNanos = (long)readField(coordDelay, "leaderLeaseWindowNanos");
+				Assertions.assertTrue(leaderWindowNanos < TimeUnit.MILLISECONDS.toNanos(80),
+						"P2-7: leaderLeaseWindowNanos must stay strictly below marginNanos even when margin < 200ms");
+				Assertions.assertTrue(coordDelay.isReclaiming());
+				Assertions.assertFalse(coordDelay.tryCompleteReclaim(999_999L),
+						"P0-3: tryCompleteReclaim must return false when entry == null");
+
+				var released = new java.util.concurrent.CountDownLatch(1);
+				long safeRelease = BootClock.bootTimeNanos() + TimeUnit.MILLISECONDS.toNanos(400);
+				coordDelay.revokeAndScheduleRelease(ep3, false, safeRelease, released::countDown);
+				// DB 墓碑很快落盘，但 400ms 安全释放窗尚未到期，必须保持 RECLAIM
+				Thread.sleep(100);
+				Assertions.assertTrue(coordDelay.isReclaiming(),
+						"P0-2: revokeAndScheduleRelease must NOT exit RECLAIM before safeReleaseBootNanos");
+				Assertions.assertEquals(1, released.getCount());
+
+				Assertions.assertTrue(released.await(5, TimeUnit.SECONDS),
+						"Delayed release callback must fire once safeReleaseBootNanos elapses");
+				long waitEnd = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+				while (coordDelay.isReclaiming() && System.nanoTime() < waitEnd)
+					Thread.sleep(10);
+				Assertions.assertFalse(coordDelay.isReclaiming(),
+						"RECLAIM must complete after delayed release finishes");
+
+				// 退位后 tryCompleteReclaim 必返回 false
+				var markDeposed = GcmLeaseCoordinator.class.getDeclaredMethod("markDeposed", String.class);
+				markDeposed.setAccessible(true);
+				markDeposed.invoke(coordDelay, "unit-test-deposed");
+				Assertions.assertFalse(coordDelay.isLeaderAuthorityValid());
+				Assertions.assertFalse(coordDelay.tryCompleteReclaim(ep3));
+			} finally {
+				coordDelay.close();
+			}
+		} finally {
+			db.close();
+		}
+	}
+
+	@Test
+	public void testRound3UndrainedStopRefusesNormalCloseAndDeposedAsyncReturnsGcmNotLeader() throws Exception {
+		Task.tryInitThreadPool();
+		int baseId = nextId.getAndAdd(1);
+		String dbUrl = "lease_fence_r3_stop_" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta("dep-r3-stop-" + baseId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl)) {
+			a.write(1L, 123);
+			a.app.checkpointRun();
+			var coord = (GcmLeaseCoordinator)readField(gcm, "leaseCoordinator");
+			long epoch = a.agent().getPermissionEpoch();
+			Assertions.assertTrue(epoch > 0);
+
+			// P0-8: 校验 inactiveSessionErrorCode 在常规退位（非本地吊销）时返回 GcmNotLeader 而非 SessionRevoked
+			@SuppressWarnings("unchecked")
+			var sessions = (Zeze.Util.LongConcurrentHashMap<Object>)readField(gcm, "sessions");
+			var holder = sessions.get(baseId);
+			Assertions.assertNotNull(holder);
+			var inactiveMethod = GlobalCacheManagerAsyncServer.class.getDeclaredMethod(
+					"inactiveSessionErrorCode", GcmLeaseCoordinator.class, holder.getClass());
+			inactiveMethod.setAccessible(true);
+			var deposedField = GcmLeaseCoordinator.class.getDeclaredField("deposed");
+			deposedField.setAccessible(true);
+			var deposedFlag = (java.util.concurrent.atomic.AtomicBoolean)deposedField.get(coord);
+			deposedFlag.set(true);
+			try {
+				long code = (long)inactiveMethod.invoke(null, coord, holder);
+				Assertions.assertEquals(GlobalCacheManagerConst.GcmNotLeader, code,
+						"P0-8: Deposed non-revoked session must get GcmNotLeader instead of SessionRevoked");
+			} finally {
+				deposedFlag.set(false);
+			}
+
+			// P0-4: 若停机终检点残留未排空脏集（如 DB 持续不可写导致终检点 3 轮均失败），
+			// Application.stop() 严禁发送 NormalClose 跳过 DB 栅栏吊销，必须先污点熔断
+			var failFlush = new AtomicBoolean();
+			var origDbTable = Objects.requireNonNull(
+					a.table.internalGetStorageForTestOnly("IKnownWhatIAmDoing")).getDatabaseTable();
+			var origDb = origDbTable.getDatabase();
+			class FailingStopDb extends Database {
+				FailingStopDb() {
+					super(a.app, origDb.getConf());
+				}
+
+				@Override
+				public boolean supportsLeaseFence() {
+					return origDb.supportsLeaseFence();
+				}
+
+				@Override
+				public void activateFenceSlot(String dep, long ep, int slot) {
+					origDb.activateFenceSlot(dep, ep, slot);
+				}
+
+				@Override
+				public Transaction beginTransaction() {
+					if (failFlush.get())
+						throw new IllegalStateException("simulated DB outage during final checkpoint");
+					return origDb.beginTransaction();
+				}
+
+				@Override
+				public void checkAndAdvanceFence(Transaction tx, String dep, long ep, int slot, long nextSeq) {
+					origDb.checkAndAdvanceFence(tx, dep, ep, slot, nextSeq);
+				}
+
+				@Override
+				public Database.Table openTable(String name, int id) {
+					return (Database.Table)Proxy.newProxyInstance(Database.Table.class.getClassLoader(),
+							new Class<?>[]{Database.Table.class}, (proxy, method, args) -> {
+								if (method.getName().equals("getDatabase"))
+									return this;
+								try {
+									return method.invoke(origDbTable, args);
+								} catch (InvocationTargetException e) {
+									throw e.getCause();
+								}
+							});
+				}
+			}
+			var flakyDb = new FailingStopDb();
+			var dbField = Zeze.Transaction.Table.class.getDeclaredField("database");
+			dbField.setAccessible(true);
+			dbField.set(a.table, flakyDb);
+			var storageField = TableX.class.getDeclaredField("storage");
+			storageField.setAccessible(true);
+			storageField.set(a.table, new Storage<>(a.table, flakyDb, a.table.getName()));
+
+			var agentA = a.agent();
+			a.write(2L, 456);
+			failFlush.set(true);
+			a.app.stop();
+			Assertions.assertEquals(44002, a.haltExitCode.get(),
+					"P0-4: Undrained checkpoint stop must trigger TAINTED_HALT(44002) and refuse NormalClose");
+			Assertions.assertEquals(GlobalAgent.LeaseState.TAINTED_HALT, agentA.getLeaseState(),
+					"P0-4: Undrained stop must mark lease TAINTED_HALT and NOT RELEASED via NormalClose");
+			Assertions.assertNotNull(sessions.get(baseId),
+					"P0-4: Undrained stop must NOT send NormalClose to remove active session from GCM");
 		} finally {
 			gcm.stop();
 		}

@@ -481,6 +481,11 @@ public final class Checkpoint {
 		logger.info("final checkpoint end.");
 	}
 
+	/** 停机终检点排空后是否仍有未落盘的残留脏集。 */
+	public boolean hasUnresolvedDirtySets() {
+		return !relativeRecordSetMap.isEmpty();
+	}
+
 	public void flush(Transaction trans) {
 		var records = new ArrayList<Record>(trans.getAccessedRecords().size());
 		for (var ar : trans.getAccessedRecords().values()) {

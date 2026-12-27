@@ -4,6 +4,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.Closeable;
 import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import Zeze.Builtin.Dbh2.BBatch;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
@@ -16,6 +17,7 @@ import org.rocksdb.RocksDBException;
 public class Dbh2Transaction implements Closeable {
 	// key=Lockey, value=true(排他锁)/false(共享读锁)
 	private final HashMap<Lockey, Boolean> locks = new HashMap<>();
+	private final AtomicBoolean closed = new AtomicBoolean();
 	private final BBatch.Data batch;
 	private final long createTime;
 	// 单调钟年龄基准，作为 onTimer 超时判据以规避墙钟跳变；createTime 仅用于日志展示
@@ -206,6 +208,8 @@ public class Dbh2Transaction implements Closeable {
 	 */
 	@Override
 	public void close() {
+		if (!closed.compareAndSet(false, true))
+			return;
 		for (var e : locks.entrySet()) {
 			if (Boolean.TRUE.equals(e.getValue()))
 				e.getKey().unlock();

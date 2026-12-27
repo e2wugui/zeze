@@ -4,7 +4,10 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Builtin.Dbh2.BBatchTid;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
 import Zeze.Builtin.Dbh2.BRefused;
@@ -42,7 +45,10 @@ public class CommitRocks {
 	// 2PC 提交点默认随 Dbh2Config.commitSyncWrite 开启 sync 写，严防 CommitServer 掉电丢 eCommitting
 	private WriteOptions writeOptions;
 	private final DaemonTimer redoDaemon = new DaemonTimer("CommitRocks.redoTimer", 60_000, this::redoTimer);
-	private final java.util.concurrent.atomic.AtomicBoolean fastRedoScheduled = new java.util.concurrent.atomic.AtomicBoolean();
+	private final AtomicBoolean fastRedoScheduled = new AtomicBoolean();
+	private final AtomicBoolean fastRedoPending = new AtomicBoolean();
+	private final ReentrantReadWriteLock dbCloseLock = new ReentrantReadWriteLock();
+	private volatile @Nullable Future<?> fastRedoFuture;
 	private volatile boolean closed;
 	// 在途 prepare 集合：登记先于 ePreparing 落盘，防止 redoTimer 抢先 undo 在途事务
 	private final Set<Long> inFlightTids = ConcurrentHashMap.newKeySet();
@@ -76,9 +82,16 @@ public class CommitRocks {
 	}
 
 	private void redoTimer() throws RocksDBException {
-		try (var it = commitIndex.iterator()) {
-			for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next())
-				redo(it.key());
+		dbCloseLock.readLock().lock();
+		try {
+			if (closed)
+				return;
+			try (var it = commitIndex.iterator()) {
+				for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next())
+					redo(it.key());
+			}
+		} finally {
+			dbCloseLock.readLock().unlock();
 		}
 	}
 
@@ -165,22 +178,37 @@ public class CommitRocks {
 
 	public void close() {
 		closed = true;
+		var f = fastRedoFuture;
+		if (f != null)
+			f.cancel(false);
 		redoDaemon.stop();
-		database.close();
+		// 等待在途 fastRedo / redoTimer 退出 RocksDB 访问后再关闭底层句柄，杜绝 native use-after-close
+		dbCloseLock.writeLock().lock();
+		try {
+			database.close();
+		} finally {
+			dbCloseLock.writeLock().unlock();
+		}
 	}
 
 	private void scheduleFastRedo() {
-		if (closed || !fastRedoScheduled.compareAndSet(false, true))
+		if (closed)
+			return;
+		fastRedoPending.set(true);
+		if (!fastRedoScheduled.compareAndSet(false, true))
 			return;
 		try {
-			Zeze.Util.TaskSpec.ofAction(() -> {
+			fastRedoFuture = Zeze.Util.TaskSpec.ofAction(() -> {
 				try {
+					fastRedoPending.set(false);
 					if (!closed)
 						redoTimer();
 				} catch (Throwable ex) {
 					logger.warn("fast redoTimer failed", ex);
 				} finally {
 					fastRedoScheduled.set(false);
+					if (!closed && fastRedoPending.get())
+						scheduleFastRedo();
 				}
 			}).name("CommitRocks.fastRedo").scheduleNow(1000);
 		} catch (Throwable ex) {
@@ -271,11 +299,13 @@ public class CommitRocks {
 			var agent = manager.openBucket(e.bucket());
 			var code = r.getResultCode();
 			if (code == agent.errorCode(AbstractDbh2.eDuplicateTid)) {
-				if (e.redirected()) {
-					// 分桶分裂重定向到已受理同 tid 的目标桶：严禁忽略，否则重定向键/栅栏槽位会被静默丢弃！
+				// 无论是否重定向，eDuplicateTid 均意味着服务端无法返回本轮真实 prepare 结果/BRefused（或上次 Prepare 未落盘）：
+				// 严禁静默视作成功，必须报错触发回滚并由上层换新 tid 重试！
+				if (e.redirected())
 					manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
-					if (firstError == null)
-						firstError = new RuntimeException("prepare redirect duplicate tid=" + tid + " bucket=" + e.bucket());
+				if (firstError == null) {
+					firstError = new RuntimeException("prepare duplicate tid=" + tid
+							+ " bucket=" + e.bucket() + " redirected=" + e.redirected());
 				}
 				continue;
 			}
@@ -459,6 +489,8 @@ public class CommitRocks {
 	// 若全部重试仍失败，调度快速 redo 并抛出异常，严禁向调用方返回 0 破坏写后读线性一致性！
 	public void commitDeliver(CommitDecision decision) {
 		Throwable last = null;
+		long deliverStartNanos = System.nanoTime();
+		long retryBudgetMs = manager.getDbh2Config().getRpcTimeout();
 		for (int attempt = 1; attempt <= 3; attempt++) {
 			try {
 				deliverCommitsOrdered(decision.tid, decision.state);
@@ -467,13 +499,15 @@ public class CommitRocks {
 			} catch (Throwable ex) {
 				last = ex;
 				logger.warn("commitDeliver attempt {}/3 failed tid={}", attempt, decision.tid, ex);
-				if (attempt < 3) {
+				if (attempt < 3 && TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - deliverStartNanos) < retryBudgetMs) {
 					try {
 						Thread.sleep(attempt == 1 ? 50L : 150L);
 					} catch (InterruptedException ie) {
 						Thread.currentThread().interrupt();
 						break;
 					}
+				} else {
+					break;
 				}
 			}
 		}

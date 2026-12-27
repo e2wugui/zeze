@@ -183,6 +183,7 @@ public class DatabaseMongoDb extends Database {
 		int attempt = 0;
 		while (true) {
 			attempt++;
+			boolean sentinelMissing = false;
 			try (var session = mongoClient.startSession()) {
 				session.startTransaction(TransactionOptions.builder()
 						.readConcern(ReadConcern.SNAPSHOT)
@@ -191,7 +192,11 @@ public class DatabaseMongoDb extends Database {
 				try {
 					// 触碰底线哨兵文档（递增 touch 获取 WiredTiger 写锁），消除 SNAPSHOT 隔离下的写偏斜（与 gcRevokedFences 严格串行）
 					var floorDoc = col.findOneAndUpdate(session, Filters.eq("_id", floorId), Updates.inc("touch", 1L));
-					if (floorDoc != null) {
+					if (floorDoc == null) {
+						if (session.hasActiveTransaction())
+							session.abortTransaction();
+						sentinelMissing = true;
+					} else {
 						long floor = floorDoc.getLong("seq");
 						if (permissionEpoch < floor) {
 							if (session.hasActiveTransaction())
@@ -200,12 +205,12 @@ public class DatabaseMongoDb extends Database {
 									"mongo lease fence activate rejected below GC floor: deployment=" + deploymentId
 											+ ", epoch=" + permissionEpoch + ", floor=" + floor);
 						}
+						if (col.find(session, Filters.eq("_id", slotDocId)).first() == null) {
+							col.insertOne(session, doc);
+						}
+						session.commitTransaction();
+						return;
 					}
-					if (col.find(session, Filters.eq("_id", slotDocId)).first() == null) {
-						col.insertOne(session, doc);
-					}
-					session.commitTransaction();
-					return;
 				} catch (LeaseFence.FenceRejectedException fre) {
 					throw fre;
 				} catch (Throwable ex) {
@@ -227,6 +232,14 @@ public class DatabaseMongoDb extends Database {
 					}
 					throw ex;
 				}
+			}
+			if (sentinelMissing) {
+				if (System.nanoTime() >= deadlineNanos) {
+					throw new IllegalStateException("mongo lease fence floor sentinel missing after retries: deployment="
+							+ deploymentId + ", epoch=" + permissionEpoch + ", slot=" + slotId);
+				}
+				initializedFloorDeployments.remove(deploymentId);
+				ensureFloorSentinelDoc(col, deploymentId);
 			}
 		}
 	}

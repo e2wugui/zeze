@@ -961,22 +961,33 @@ public final class Application extends ReentrantLock {
 			stopStep("checkpointRun before close commit gate", this::checkpointRun);
 
 		var cp = checkpoint;
+		boolean flushDrainedCleanly = true;
 		if (cp != null) {
 			// 先撤销入口，再由 stopAndJoin 关闸排空提交，避免终检点遗漏迟到的脏集。
 			checkpoint = null;
+			var cpDrained = new boolean[]{true};
 			stopStep("checkpoint.stopAndJoin", () -> {
 				try {
 					cp.stopAndJoin();
 				} catch (Throwable ex) {
+					cpDrained[0] = false;
 					// 中断后线程可能仍在 flush，关库前有界重等。
 					logger.error("checkpoint stopAndJoin interrupted/failed, bounded re-join before close", ex);
 					cp.joinIgnoreInterrupt(CHECKPOINT_DRAIN_TIMEOUT_MILLIS);
 				}
 			});
+			if (!cpDrained[0])
+				flushDrainedCleanly = false;
 			// 同时等待业务线程和 Reduce 发起的 flush，避免关库与 RocksDB 事务并发。
-			if (!cp.waitNoActiveFlush(CHECKPOINT_DRAIN_TIMEOUT_MILLIS))
-				logger.error("checkpoint active flush not drained in {}ms, continue to close databases "
-					+ "(risk of close racing in-flight flush)", CHECKPOINT_DRAIN_TIMEOUT_MILLIS);
+			if (!cp.waitNoActiveFlush(CHECKPOINT_DRAIN_TIMEOUT_MILLIS)) {
+				flushDrainedCleanly = false;
+				logger.error("checkpoint active flush not drained in {}ms, refuse NormalClose to keep DB lease fence",
+						CHECKPOINT_DRAIN_TIMEOUT_MILLIS);
+			}
+			if (cp.hasUnresolvedDirtySets()) {
+				flushDrainedCleanly = false;
+				logger.error("checkpoint left unresolved dirty record sets on stop, refuse NormalClose to keep DB lease fence");
+			}
 		}
 
 		if (flushWhenReduceTimerTask != null) {
@@ -987,6 +998,11 @@ public final class Application extends ReentrantLock {
 
 		if (globalAgent != null) {
 			var ga = globalAgent;
+			if (!flushDrainedCleanly && ga.isAnyLeaseEnabled()) {
+				// 存在在途/未排空落盘时严禁发 NormalClose 跳过 DB 栅栏吊销，必须先污点熔断再关闭连接
+				stopStep("globalAgent.markAllTaintedAndHalt", () -> ga.markAllTaintedAndHalt(
+						"Application.stop checkpoint flush not cleanly drained"));
+			}
 			stopStep("globalAgent.stop", ga::stop);
 			globalAgent = null;
 		}
@@ -1132,6 +1148,8 @@ public final class Application extends ReentrantLock {
 			if (cp != null)
 				cp.saveBeforeFatalExit();
 		}, () -> zeze.haltNow(exitCode, "haltAfterCheckpoint completed/timeout"));
+		// 即使 HaltDeadlineWatchdog 抢先赢得本地 CAS 正处于 200ms 日志刷盘窗口，调用线程也绝不可正常返回
+		zeze.haltNow(exitCode, "haltAfterCheckpoint ensure non-return");
 	}
 
 	/** 最终保存上限，包含在现有权限释放预算内。 */

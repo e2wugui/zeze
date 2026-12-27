@@ -437,6 +437,38 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						"Healthy 3-node Raft leader must have fresh quorum within 10s");
 				Assertions.assertFalse(leaderRaft.isLeaderQuorumFresh(0L),
 						"3-node Raft leader MUST NOT unconditionally return true when quorum ACKs are stale");
+
+				// 4. R3 P0-5 回归：退位窗口（activeLeaderTerm = -1L）对健康非吊销会话必须返回 RaftRetry，绝不可返回 SessionRevoked 误杀 GS
+				var activeTermField = GlobalCacheManagerWithRaft.class.getDeclaredField("activeLeaderTerm");
+				activeTermField.setAccessible(true);
+				long savedTerm = (long)activeTermField.get(leader);
+				var checkAliveMethod = liveHolder.getClass().getDeclaredMethod("checkAliveAndMarkGranted", long.class);
+				checkAliveMethod.setAccessible(true);
+				var resolveInactiveMethod = liveHolder.getClass().getDeclaredMethod("resolveInactiveErrorCode");
+				resolveInactiveMethod.setAccessible(true);
+				activeTermField.set(leader, -1L);
+				try {
+					long checkRc = (long)checkAliveMethod.invoke(liveHolder, Zeze.Util.BootClock.bootTimeNanos());
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, checkRc,
+							"R3 P0-5: Step-down window must return RaftRetry instead of SessionRevoked");
+					long inactiveRc = (long)resolveInactiveMethod.invoke(liveHolder);
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, inactiveRc,
+							"R3 P0-5: resolveInactiveErrorCode must return RaftRetry on term mismatch");
+				} finally {
+					activeTermField.set(leader, savedTerm);
+				}
+
+				// 5. R3 P0-6 回归：过期任期延迟执行的 reconcile/rebuild 不得误杀当前任期健康会话
+				var reconcileWithTerm = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+						"reconcileSessionsOnNewLeaderTerm", long.class);
+				reconcileWithTerm.setAccessible(true);
+				var rebuildWithTerm = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+						"rebuildSessionsFromStorage", long.class);
+				rebuildWithTerm.setAccessible(true);
+				reconcileWithTerm.invoke(leader, savedTerm - 1L);
+				rebuildWithTerm.invoke(leader, savedTerm - 1L);
+				Assertions.assertSame(liveHolder, sessions.get(baseId),
+						"R3 P0-6: Stale-term reconcile/rebuild must NOT evict healthy current-term session");
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

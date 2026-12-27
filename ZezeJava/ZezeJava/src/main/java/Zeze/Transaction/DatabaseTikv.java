@@ -283,7 +283,7 @@ public class DatabaseTikv extends Database {
 			for (int attempt = 0; attempt < 16; attempt++) {
 				long startTs = session.getTimestamp().getVersion();
 				var floorRaw = kvClient.get(floorKeyBs, startTs);
-				long curFloor = floorRaw != null && !floorRaw.isEmpty()
+				long curFloor = floorRaw != null && floorRaw.size() >= 9
 						? LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(floorRaw.toByteArray()))
 						: 0L;
 				if (curFloor >= minActiveEpoch)

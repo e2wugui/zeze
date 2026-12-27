@@ -43,6 +43,21 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		final Map<Integer, Long> shardTerms = new HashMap<>();
 		final Map<Long, ActiveLeaseRecord> activeLeases = new HashMap<>();
 		final Set<Long> revokedEpochs = new HashSet<>();
+		final Map<Integer, Set<Long>> shardQuarantineEpochs = new HashMap<>();
+
+		void addQuarantineEpoch(int targetShard, long epoch) {
+			if (epoch > 0)
+				shardQuarantineEpochs.computeIfAbsent(targetShard, __ -> new HashSet<>()).add(epoch);
+		}
+
+		void addQuarantineEpochAllShards(int count, int fallbackShard, long epoch) {
+			if (epoch <= 0)
+				return;
+			int n = Math.max(count, 1);
+			for (int s = 0; s < n; s++)
+				addQuarantineEpoch(s, epoch);
+			addQuarantineEpoch(fallbackShard, epoch);
+		}
 
 		long minActiveEpoch() {
 			long minActive = Long.MAX_VALUE;
@@ -95,6 +110,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 				for (var ep : new ArrayList<>(state.activeLeases.keySet())) {
 					state.activeLeases.remove(ep);
 					state.revokedEpochs.add(ep);
+					state.addQuarantineEpochAllShards(shardCount, shardIndex, ep);
 					orphans.add(ep);
 				}
 			} else if (shardCount > 0) {
@@ -103,6 +119,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 					if (e.getValue().shardIndex() >= shardCount) {
 						it.remove();
 						state.revokedEpochs.add(e.getKey());
+						state.addQuarantineEpochAllShards(shardCount, shardIndex, e.getKey());
 						orphans.add(e.getKey());
 					}
 				}
@@ -120,6 +137,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 					if (latest != null && r.permissionEpoch() < latest) {
 						it.remove();
 						state.revokedEpochs.add(r.permissionEpoch());
+						state.addQuarantineEpoch(shardIndex, r.permissionEpoch());
 						orphans.add(r.permissionEpoch());
 					}
 				}
@@ -132,9 +150,10 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 				if (r.shardIndex() == shardIndex)
 					shardActive.add(r);
 			}
+			var quarantineCopy = Set.copyOf(state.shardQuarantineEpochs.getOrDefault(shardIndex, Set.of()));
 			orphansToRevoke = orphans;
 			snapshot = new LeaderSnapshot(newTerm, state.topologyHash, state.shardCount,
-					List.copyOf(shardActive), Set.copyOf(state.revokedEpochs), state.revokedWatermark);
+					List.copyOf(shardActive), Set.copyOf(state.revokedEpochs), state.revokedWatermark, quarantineCopy);
 		} finally {
 			lock.unlock();
 		}
@@ -183,17 +202,23 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 
 	@Override
 	public void markLeaseRevokedAndFence(String deploymentId, long permissionEpoch, int maxSlots) {
-		markLeaseRevokedInternal(deploymentId, -1, 0L, false, permissionEpoch, maxSlots);
+		markLeaseRevokedInternal(deploymentId, -1, 0L, false, permissionEpoch, maxSlots, false);
 	}
 
 	@Override
 	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
 										 long permissionEpoch, int maxSlots) {
-		markLeaseRevokedInternal(deploymentId, shardIndex, expectedGcmTerm, true, permissionEpoch, maxSlots);
+		markLeaseRevokedInternal(deploymentId, shardIndex, expectedGcmTerm, true, permissionEpoch, maxSlots, false);
+	}
+
+	@Override
+	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+										 long permissionEpoch, int maxSlots, boolean keepQuarantine) {
+		markLeaseRevokedInternal(deploymentId, shardIndex, expectedGcmTerm, true, permissionEpoch, maxSlots, keepQuarantine);
 	}
 
 	private void markLeaseRevokedInternal(String deploymentId, int shardIndex, long expectedGcmTerm,
-										  boolean checkTerm, long permissionEpoch, int maxSlots) {
+										  boolean checkTerm, long permissionEpoch, int maxSlots, boolean keepQuarantine) {
 		if (permissionEpoch <= 0)
 			return;
 		lock.lock();
@@ -207,6 +232,8 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			state.activeLeases.remove(permissionEpoch);
 			if (permissionEpoch > state.revokedWatermark)
 				state.revokedEpochs.add(permissionEpoch);
+			if (keepQuarantine && shardIndex >= 0)
+				state.addQuarantineEpoch(shardIndex, permissionEpoch);
 			state.trimRevokedIfNeeded();
 		} finally {
 			lock.unlock();
@@ -215,6 +242,28 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		for (var db : fenceDatabases) {
 			if (db.supportsLeaseFence())
 				db.revokeFenceEpoch(deploymentId, permissionEpoch, slots);
+		}
+	}
+
+	@Override
+	public void clearQuarantineEpochs(String deploymentId, int shardIndex, long expectedGcmTerm,
+									  Collection<Long> epochs) {
+		if (epochs.isEmpty())
+			return;
+		lock.lock();
+		try {
+			var state = getOrCreate(deploymentId);
+			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+			if (curTerm != expectedGcmTerm)
+				throw new TermPreemptedException("GCM term preempted on clearQuarantine: shard=" + shardIndex);
+			var set = state.shardQuarantineEpochs.get(shardIndex);
+			if (set != null) {
+				set.removeAll(epochs);
+				if (set.isEmpty())
+					state.shardQuarantineEpochs.remove(shardIndex);
+			}
+		} finally {
+			lock.unlock();
 		}
 	}
 
@@ -276,6 +325,11 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	@Override
 	public void gcRevokedFences(String deploymentId) {
 		gcRevokedFencesInternal(deploymentId, -1, 0L, false);
+	}
+
+	@Override
+	public long gcRevokedFencesAndGetWatermark(String deploymentId, int maxSlots) {
+		return gcRevokedFencesInternal(deploymentId, -1, 0L, false);
 	}
 
 	@Override
