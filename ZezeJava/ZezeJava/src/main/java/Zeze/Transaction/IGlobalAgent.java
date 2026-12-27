@@ -50,8 +50,13 @@ public interface IGlobalAgent {
 	/** 停机拆除：尽力关闭各 agent（单个失败只记日志继续），可重入。 */
 	void stop() throws Exception;
 
-	/** 范式 D 热路径读租约门禁（~2ns，无锁）；过期或已污染时立即 halt。 */
+	/** 范式 D 热路径读租约门禁（~2ns，无锁）；过期、已污染时立即 halt，停服释放后 fail-closed 抛异常。 */
 	default void assertAllLeasesValidOrHalt() {
+	}
+
+	/** 仅校验污点与读租约过期（不拦截干净停服 RELEASED），供停服窗口内在途 Reduce 与回滚收尾使用。 */
+	default void assertAllLeasesNotTaintedOrExpiredOrHalt() {
+		assertAllLeasesValidOrHalt();
 	}
 
 	/** 是否已启用范式 D 租约栅栏。 */

@@ -129,15 +129,24 @@ public class GlobalCacheManagerWithRaft
 	}
 
 	public GlobalCacheManagerWithRaft(String raftName) throws Exception {
-		this(raftName, null, null, null, null, "", 0, 1, 0, 0, 0);
+		this(raftName, null, null, null, null, null, null, null, 0, 0, 0);
 	}
 
 	public GlobalCacheManagerWithRaft(String raftName, @Nullable RaftConfig raftConf) throws Exception {
-		this(raftName, raftConf, null, null, null, "", 0, 1, 0, 0, 0);
+		this(raftName, raftConf, null, null, null, null, null, null, 0, 0, 0);
 	}
 
 	public GlobalCacheManagerWithRaft(String raftName, @Nullable RaftConfig raftConf, @Nullable Config config) throws Exception {
-		this(raftName, raftConf, config, null, null, "", 0, 1, 0, 0, 0);
+		this(raftName, raftConf, config, null, null, null, null, null, 0, 0, 0);
+	}
+
+	static GlobalCacheManagerWithRaft createWithOverrides(
+			String raftName, @Nullable RaftConfig raftConf, @Nullable Config config,
+			@Nullable String deploymentIdOverride, @Nullable Integer shardIndexOverride,
+			@Nullable Integer shardCountOverride) throws Exception {
+		return new GlobalCacheManagerWithRaft(
+				raftName, raftConf, config, null, null,
+				deploymentIdOverride, shardIndexOverride, shardCountOverride, 0, 0, 0);
 	}
 
 	public GlobalCacheManagerWithRaft(
@@ -152,6 +161,23 @@ public class GlobalCacheManagerWithRaft
 			int leaseDurationMs,
 			int gcmReclaimTimeoutMs,
 			int fenceSlotCount) throws Exception {
+		this(raftName, raftConf, config, injectedControlPlane, injectedFenceDatabases,
+				deploymentId, Integer.valueOf(shardIndex), Integer.valueOf(shardCount),
+				leaseDurationMs, gcmReclaimTimeoutMs, fenceSlotCount);
+	}
+
+	private GlobalCacheManagerWithRaft(
+			String raftName,
+			@Nullable RaftConfig raftConf,
+			@Nullable Config config,
+			@Nullable LeaseControlPlane injectedControlPlane,
+			@Nullable Collection<Database> injectedFenceDatabases,
+			@Nullable String deploymentId,
+			@Nullable Integer shardIndexOverride,
+			@Nullable Integer shardCountOverride,
+			int leaseDurationMs,
+			int gcmReclaimTimeoutMs,
+			int fenceSlotCount) throws Exception {
 		for (int i = 0; i < serverSlotLocks.length; i++) {
 			serverSlotLocks[i] = new ReentrantLock();
 			serverSessionRwLocks[i] = new java.util.concurrent.locks.ReentrantReadWriteLock();
@@ -163,14 +189,16 @@ public class GlobalCacheManagerWithRaft
 		achillesHeelConfig = new AchillesHeelConfig(gcmConfig.maxNetPing,
 				gcmConfig.serverProcessTime, gcmConfig.serverReleaseTimeout);
 
-		var effDeployId = !deploymentId.isEmpty() ? deploymentId
+		var effDeployId = (deploymentId != null && !deploymentId.isEmpty()) ? deploymentId
 				: (!gcmConfig.deploymentId.isEmpty() ? gcmConfig.deploymentId : config.getName());
+		int effShardIndex = shardIndexOverride != null ? shardIndexOverride : gcmConfig.shardIndex;
+		int effShardCount = shardCountOverride != null ? shardCountOverride : gcmConfig.shardCount;
 		int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : gcmConfig.leaseDurationMs;
 		int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : gcmConfig.gcmReclaimTimeoutMs;
 		int effSlots = fenceSlotCount > 0 ? fenceSlotCount : gcmConfig.fenceSlotCount;
 		leaseCoordinator = GcmLeaseCoordinator.openForRaft(
 				config, injectedControlPlane, injectedFenceDatabases,
-				effDeployId, shardIndex, shardCount, effLeaseMs, effReclaimMs, effSlots);
+				effDeployId, effShardIndex, effShardCount, effLeaseMs, effReclaimMs, effSlots);
 
 		try {
 			rocks = new Rocks(raftName, RocksMode.Pessimism, raftConf, config);
@@ -220,6 +248,21 @@ public class GlobalCacheManagerWithRaft
 							return;
 						reconcileSessionsOnNewLeaderTerm(readyTerm);
 						rebuildSessionsFromStorage(readyTerm);
+						// 预热切主后恢复会话的控制面吊销状态，使 collectExpiredSessionsLocked 的 alreadyFenced 快排立即生效
+						var restoredEpochs = new ArrayList<Long>();
+						sessions.forEach(h -> {
+							if (h.leaderTerm == readyTerm && h.permissionEpoch > 0)
+								restoredEpochs.add(h.permissionEpoch);
+						});
+						for (long ep : restoredEpochs) {
+							if (closed || activeLeaderTerm != readyTerm)
+								break;
+							try {
+								leaseCoordinator.isEpochRevoked(ep);
+							} catch (Throwable probeEx) {
+								logger.warn("onLeaderReady probe isEpochRevoked failed for epoch={}", ep, probeEx);
+							}
+						}
 					} catch (Throwable e) {
 						logger.error("RebuildSessionsFromStorage(onLeaderReady) exception", e);
 					}
@@ -261,11 +304,11 @@ public class GlobalCacheManagerWithRaft
 	private long raftQuorumLeaseMaxAgeNanos(Zeze.Raft.Raft raft) {
 		long marginNanos = TimeUnit.MILLISECONDS.toNanos(
 				Math.max(0L, (long)leaseCoordinator.getGcmReclaimTimeoutMs() - leaseCoordinator.getLeaseDurationMs()));
-		if (marginNanos <= 0L)
-			return TimeUnit.MILLISECONDS.toNanos(100);
-		// 严格不超过 gcmReclaimTimeoutMs - leaseDurationMs 安全裕度，并预留 10%（上限 500ms）时钟与调度缓冲
-		long headroom = Math.min(TimeUnit.MILLISECONDS.toNanos(500), marginNanos / 10);
-		return Math.max(1L, marginNanos - headroom);
+		long gcmBoundNanos = marginNanos <= 0L
+				? TimeUnit.MILLISECONDS.toNanos(100)
+				: Math.max(1L, marginNanos - Math.min(TimeUnit.MILLISECONDS.toNanos(500), marginNanos / 10));
+		// 严格取 GCM 裕度与 Raft 最小选举静默窗口的较小值，杜绝分区旧主在多数派选出新主后继续续签或误杀健康 GS
+		return Math.min(gcmBoundNanos, raft.defaultQuorumLeaseMaxAgeNanos());
 	}
 
 	private boolean isActiveFreshLeader(Zeze.Raft.@Nullable Raft raft, long expectedTerm) {
@@ -1480,7 +1523,10 @@ public class GlobalCacheManagerWithRaft
 			long oldFireGen = 0L;
 			boolean oldHadGrants = false;
 			if (old != null) {
-				// 先只读预检，未过回收期、无死亡证明且尚未落墓碑直接拒绝，不提前冻结/踢出 old（在持有 rwWrite 并完成吊销后再变更状态）
+				// 先只读预检，未过回收期、无死亡证明且本地尚未标吊销时先查 DB 控制面（兼容切主后 localRevokedEpochs 为空），
+				// 仍未吊销才拒绝，不提前冻结/踢出 old（在持有 rwWrite 并完成吊销后再变更状态）
+				boolean needDbRevokeProbe = false;
+				long probeEpoch = 0L;
 				old.lock();
 				try {
 					boolean alreadyExpired = old.isExpired(BootClock.bootTimeNanos());
@@ -1490,11 +1536,30 @@ public class GlobalCacheManagerWithRaft
 					boolean deathProof = sameEmptyRetry || (exitedInstanceId != 0 && exitedInstanceId == old.instanceId);
 					// Raft 同步按 serverId 复用 Session 表：若旧实例无死亡证明且未过 35s 回收期，绝不可 0ms 立即放权！
 					if (!alreadyExpired && !deathProof && !alreadyRevoked) {
-						rpc.SendResultCode(LoginBindSocketFail);
-						return 0;
+						if (old.permissionEpoch > 0) {
+							needDbRevokeProbe = true;
+							probeEpoch = old.permissionEpoch;
+						} else {
+							rpc.SendResultCode(LoginBindSocketFail);
+							return 0;
+						}
 					}
 				} finally {
 					old.unlock();
+				}
+				if (needDbRevokeProbe) {
+					boolean revokedInDb;
+					try {
+						revokedInDb = leaseCoordinator.isEpochRevoked(probeEpoch);
+					} catch (Throwable ex) {
+						logger.warn("Raft Login isEpochRevoked transient error for old epoch={}", probeEpoch, ex);
+						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+						return 0;
+					}
+					if (!revokedInDb) {
+						rpc.SendResultCode(LoginBindSocketFail);
+						return 0;
+					}
 				}
 			} else {
 				// 兜底检查 Raft 存储中是否有历史活跃租约（如刚切主尚未执行 rebuildSessionsFromStorage）
@@ -2077,7 +2142,7 @@ public class GlobalCacheManagerWithRaft
 		final long instanceId;
 		final long permissionEpoch;
 		final long leaderTerm;
-		private long sessionId;
+		private volatile long sessionId;
 		private volatile long generation;
 		private int globalCacheManagerHashIndex;
 		private volatile long activeBootNanos = BootClock.bootTimeNanos();

@@ -1143,7 +1143,6 @@ public class LogSequence {
 				logger.warn("sendHeartbeatTo lastRaftLogTermIndex", e); // 下轮心跳重试
 				return;
 			}
-			connector.setHeartbeatTime(Zeze.Util.BootClock.bootTimeMillis());
 			var heartbeat = new AppendEntries();
 			heartbeat.Argument.setTerm(term);
 			heartbeat.Argument.setLeaderId(raft.getName());
@@ -1152,7 +1151,7 @@ public class LogSequence {
 			heartbeat.Argument.setPrevLogTerm(last.getTerm());
 			heartbeat.Argument.setLeaderCommit(commitIndex);
 			long sendBoot = Zeze.Util.BootClock.bootTimeNanos();
-			heartbeat.Send(socket, (p) -> {
+			if (heartbeat.Send(socket, (p) -> {
 				if (heartbeat.isTimeout() || heartbeat.getResultCode() != Procedure.Success)
 					return 0;
 
@@ -1193,7 +1192,9 @@ public class LogSequence {
 					raft.unlock();
 				}
 				return 0;
-			}, raft.getRaftConfig().getAppendEntriesTimeout());
+			}, raft.getRaftConfig().getAppendEntriesTimeout())) {
+				connector.setHeartbeatTime(Zeze.Util.BootClock.bootTimeMillis());
+			}
 		} finally {
 			raft.unlock();
 		}

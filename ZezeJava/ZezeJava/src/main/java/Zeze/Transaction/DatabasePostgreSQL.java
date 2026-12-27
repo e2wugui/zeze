@@ -477,6 +477,8 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 					};
 				}
 			} catch (SQLException e) {
+				if (isTransientWriteConflict(e))
+					return KV.create(0L, false);
 				throw Task.forceThrow(e);
 			}
 		}
@@ -489,27 +491,33 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 						"data BYTEA NOT NULL, version BIGINT NOT NULL)";
 				try (var ps = conn.prepareStatement(tableDataWithVersionSql)) {
 					ps.executeUpdate();
+				} catch (SQLException ex) {
+					if (!isConcurrentCreateTableExists(ex))
+						throw ex;
 				}
 				try (var ps = conn.prepareStatement(PROC_SAVE_DATA_WITH_SAME_VERSION_SQL)) {
 					ps.executeUpdate();
 				} catch (SQLException ex) {
-					if (!sqlMessageContains(ex, "tuple concurrently updated"))
+					if (!sqlMessageContains(ex, "tuple concurrently updated") && !"23505".equals(ex.getSQLState()))
 						throw ex;
 				}
 				var tableInstancesSql = "CREATE TABLE IF NOT EXISTS _ZezeInstances_(localid int NOT NULL PRIMARY KEY);";
 				try (var ps = conn.prepareStatement(tableInstancesSql)) {
 					ps.executeUpdate();
+				} catch (SQLException ex) {
+					if (!isConcurrentCreateTableExists(ex))
+						throw ex;
 				}
 				try (var ps = conn.prepareStatement(PROC_SET_IN_USE_SQL)) {
 					ps.executeUpdate();
 				} catch (SQLException ex) {
-					if (!sqlMessageContains(ex, "tuple concurrently updated"))
+					if (!sqlMessageContains(ex, "tuple concurrently updated") && !"23505".equals(ex.getSQLState()))
 						throw ex;
 				}
 				try (var ps = conn.prepareStatement(PROC_CLEAR_IN_USE_SQL)) {
 					ps.executeUpdate();
 				} catch (SQLException ex) {
-					if (!sqlMessageContains(ex, "tuple concurrently updated"))
+					if (!sqlMessageContains(ex, "tuple concurrently updated") && !"23505".equals(ex.getSQLState()))
 						throw ex;
 				}
 			} catch (SQLException e) {

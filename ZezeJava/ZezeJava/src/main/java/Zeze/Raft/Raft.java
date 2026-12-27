@@ -161,6 +161,16 @@ public final class Raft {
 	}
 
 	/**
+	 * 计算与当前 Raft 最小选举静默窗口（{@code leaderHeartbeatTimer + ElectionTimeoutBase}）严格对齐的
+	 * Leader 多数派读/权威租约上限（纳秒），并预留时钟与调度缓冲。
+	 */
+	public long defaultQuorumLeaseMaxAgeNanos() {
+		long minElectionMs = (long)raftConfig.getLeaderHeartbeatTimer() + RaftConfig.ElectionTimeoutBase;
+		long headroomMs = Math.min(500L, Math.max(100L, RaftConfig.ElectionTimeoutBase / 2L));
+		return java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(100L, minElectionMs - headroomMs));
+	}
+
+	/**
 	 * 无锁判定当前 Leader 在最近 {@code maxAgeNanos} 内是否仍有多数派心跳/复制确认（范式 D 防分区孤主无限续租）。
 	 */
 	public boolean isLeaderQuorumFresh(long maxAgeNanos) {

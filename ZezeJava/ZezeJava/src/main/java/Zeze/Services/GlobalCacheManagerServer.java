@@ -103,9 +103,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	private @Nullable LeaseControlPlane configuredControlPlane;
 	private @Nullable Collection<Database> configuredFenceDatabases;
 	private String deploymentId = "";
-	private boolean shardMetaConfigured;
-	private int shardIndex;
-	private int shardCount = 1;
+	private @Nullable Integer shardIndexOverride;
+	private @Nullable Integer shardCountOverride;
 	private String topologySpec = "";
 	private int leaseDurationMs;
 	private int gcmReclaimTimeoutMs;
@@ -232,10 +231,22 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			throw new IllegalArgumentException(
 					"GCM shardIndex (" + shardIndex + ") must be in [0, " + effShardCount + ")");
 		this.deploymentId = deploymentId;
-		this.shardIndex = shardIndex;
-		this.shardCount = effShardCount;
+		this.shardIndexOverride = shardIndex;
+		this.shardCountOverride = effShardCount;
 		this.topologySpec = topologySpec;
-		this.shardMetaConfigured = true;
+	}
+
+	/** 供 CLI 按字段独立覆盖（未指定的字段留 null/空串，启动时与 XML GCMConfig 合并后再做联合边界校验）。 */
+	void setCliShardOverrides(@Nullable String deploymentId, @Nullable Integer shardIndex,
+							  @Nullable Integer shardCount, @Nullable String topologySpec) {
+		if (deploymentId != null)
+			this.deploymentId = deploymentId;
+		if (shardIndex != null)
+			this.shardIndexOverride = shardIndex;
+		if (shardCount != null)
+			this.shardCountOverride = shardCount;
+		if (topologySpec != null)
+			this.topologySpec = topologySpec;
 	}
 
 	public void setLeaseTimeouts(int leaseDurationMs, int gcmReclaimTimeoutMs) {
@@ -252,9 +263,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		configuredControlPlane = null;
 		configuredFenceDatabases = null;
 		deploymentId = "";
-		shardMetaConfigured = false;
-		shardIndex = 0;
-		shardCount = 1;
+		shardIndexOverride = null;
+		shardCountOverride = null;
 		topologySpec = "";
 		leaseDurationMs = 0;
 		gcmReclaimTimeoutMs = 0;
@@ -290,8 +300,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 			var effDeployId = !deploymentId.isEmpty() ? deploymentId
 					: (!gcmConfig.deploymentId.isEmpty() ? gcmConfig.deploymentId : config.getName());
-			int effShardIndex = shardMetaConfigured ? shardIndex : gcmConfig.shardIndex;
-			int effShardCount = shardMetaConfigured ? shardCount : gcmConfig.shardCount;
+			int effShardIndex = shardIndexOverride != null ? shardIndexOverride : gcmConfig.shardIndex;
+			int effShardCount = shardCountOverride != null ? shardCountOverride : gcmConfig.shardCount;
 			var effTopology = !topologySpec.isEmpty() ? topologySpec
 					: (!gcmConfig.topologySpec.isEmpty() ? gcmConfig.topologySpec
 					: config.getGlobalCacheManagerHostNameOrAddress());
@@ -751,7 +761,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					sender.unlock();
 				}
 
-				if (didRemove)
+				if (didRemove || cs.acquireStatePending == StateInvalid)
 					cleanupIfEmptyLocked(operationGlobal, cs);
 				return resState;
 			} finally {
@@ -1480,7 +1490,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		final long permissionEpoch;
 		final long gcmTerm;
 		final ConcurrentHashMap<Binary, Integer> acquired = new ConcurrentHashMap<>();
-		long sessionId;
+		volatile long sessionId;
 		int globalCacheManagerHashIndex;
 		private volatile long activeBootNanos = BootClock.bootTimeNanos();
 		private volatile long lastErrorTime;
@@ -1794,11 +1804,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		int port = 5002;
 		String raftName = null;
 		String raftConf = "global.raft.xml";
-		String deployId = "";
-		int cliShardIndex = 0;
-		int cliShardCount = 1;
-		String cliTopology = "";
-		boolean hasCliShardMeta = false;
+		String cliDeployId = null;
+		Integer cliShardIndex = null;
+		Integer cliShardCount = null;
+		String cliTopology = null;
 
 		Task.tryInitThreadPool();
 
@@ -1817,20 +1826,16 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				raftConf = requireValue(args, ++i, "-raftConf");
 				break;
 			case "-deploymentId":
-				deployId = requireValue(args, ++i, "-deploymentId");
-				hasCliShardMeta = true;
+				cliDeployId = requireValue(args, ++i, "-deploymentId");
 				break;
 			case "-shardIndex":
 				cliShardIndex = requireInt(args, ++i, "-shardIndex");
-				hasCliShardMeta = true;
 				break;
 			case "-shardCount":
 				cliShardCount = requireInt(args, ++i, "-shardCount");
-				hasCliShardMeta = true;
 				break;
 			case "-topology":
 				cliTopology = requireValue(args, ++i, "-topology");
-				hasCliShardMeta = true;
 				break;
 			case "-threads":
 				i++;
@@ -1843,8 +1848,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		if (raftName == null || raftName.isEmpty()) {
 			logger.info("Start {}:{}", ip != null ? ip : "any", port);
 			InetAddress address = (ip != null && !ip.isBlank()) ? InetAddress.getByName(ip) : null;
-			if (hasCliShardMeta)
-				instance.setShardMeta(deployId, cliShardIndex, cliShardCount, cliTopology);
+			instance.setCliShardOverrides(cliDeployId, cliShardIndex, cliShardCount, cliTopology);
 			instance.start(address, port);
 			synchronized (Thread.currentThread()) {
 				Thread.currentThread().wait();
@@ -1852,9 +1856,12 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		} else if (raftName.equals("RunAllNodes")) {
 			logger.info("Start Raft=RunAllNodes");
 			//noinspection unused
-			try (var GlobalRaft1 = new GlobalCacheManagerWithRaft("127.0.0.1_5556", RaftConfig.load(raftConf));
-				 var GlobalRaft2 = new GlobalCacheManagerWithRaft("127.0.0.1_5557", RaftConfig.load(raftConf));
-				 var GlobalRaft3 = new GlobalCacheManagerWithRaft("127.0.0.1_5558", RaftConfig.load(raftConf))) {
+			try (var GlobalRaft1 = GlobalCacheManagerWithRaft.createWithOverrides(
+						"127.0.0.1_5556", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
+				 var GlobalRaft2 = GlobalCacheManagerWithRaft.createWithOverrides(
+						"127.0.0.1_5557", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
+				 var GlobalRaft3 = GlobalCacheManagerWithRaft.createWithOverrides(
+						"127.0.0.1_5558", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount)) {
 				synchronized (Thread.currentThread()) {
 					Thread.currentThread().wait();
 				}
@@ -1862,7 +1869,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		} else {
 			logger.info("Start Raft={},{}", raftName, raftConf);
 			//noinspection unused
-			try (var GlobalRaft = new GlobalCacheManagerWithRaft(raftName, RaftConfig.load(raftConf))) {
+			try (var GlobalRaft = GlobalCacheManagerWithRaft.createWithOverrides(
+						raftName, RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount)) {
 				synchronized (Thread.currentThread()) {
 					Thread.currentThread().wait();
 				}

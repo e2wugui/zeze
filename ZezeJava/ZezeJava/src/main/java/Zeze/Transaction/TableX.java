@@ -335,8 +335,8 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					// 仅当锁定的有效记录实际离开 StateModify 时才移除 modifyKeys，严防旧 StateRemoved 误删并发重建新记录的 Modify 登记
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
-					rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsInvalid);
 					if (!r.getDirty()) {
+						rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsInvalid);
 						if (isTraceEnabled)
 							logger.trace("reduceShare SendResult 2 {}", r);
 						rpc.Result.state = StateInvalid; // 必须最后修改结果状态，因为send in finally
@@ -346,8 +346,8 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				case StateShare:
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
-					rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsShare);
 					if (!r.getDirty()) {
+						rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsShare);
 						if (shareGenStale) {
 							r.setState(StateInvalid);
 							rpc.Result.state = StateInvalid;
@@ -488,8 +488,8 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					// 仅当锁定的有效记录实际离开 StateModify 时才移除 modifyKeys，严防旧 StateRemoved 误删并发重建新记录的 Modify 登记
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
-					rpc.setResultCode(GlobalCacheManagerConst.ReduceInvalidAlreadyIsInvalid);
 					if (!r.getDirty()) {
+						rpc.setResultCode(GlobalCacheManagerConst.ReduceInvalidAlreadyIsInvalid);
 						if (isTraceEnabled)
 							logger.trace("reduceInvalid SendResult 2 {}", r);
 						rpc.Result.state = StateInvalid; // 必须最后修改结果状态，因为send in finally

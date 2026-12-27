@@ -814,6 +814,7 @@ public class DatabaseTikv extends Database {
 				} catch (Exception secEx) {
 					logger.warn("tikv commitSecondaryKeys failed after primary committed (will be resolved lazily)", secEx);
 				}
+				datas.clear();
 			} catch (UncertainCommitException uce) {
 				throw uce;
 			} catch (Exception e) {

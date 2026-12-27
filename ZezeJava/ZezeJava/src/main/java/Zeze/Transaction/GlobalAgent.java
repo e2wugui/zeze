@@ -186,6 +186,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					return false;
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;
+				if (newGcmTerm < gcmTerm)
+					return false;
 				if (leaseEnabled && isExpiredLocked(BootClock.bootTimeNanos())) {
 					markTaintedStateLocked();
 					expiredHalt = true;
@@ -319,6 +321,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					return 0;
 				}
 				if (rc == GlobalCacheManagerConst.GcmNotLeader
+						|| rc == GlobalCacheManagerConst.GcmReclaiming
 						|| rc == GlobalCacheManagerConst.AcquireNotLogin
 						|| rc == GlobalCacheManagerConst.BindConflict) {
 					so.close(transientGcmErrorException);
@@ -361,7 +364,11 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			} catch (Throwable e) {
 				// 唤醒异常（如 onLoginSuccess 过期 halt 或 ReLogin 永久拒绝关连接）前先查全局污点，防 GlobalAgent.start 吞异常启动污点进程
 				owner.assertAllLeasesValidOrHalt();
-				setFastFail();
+				if (isInterruptedThrowable(e)) {
+					Thread.currentThread().interrupt();
+				} else {
+					setFastFail();
+				}
 				throwException("GlobalAgent Login Failed", e);
 				throw e;
 			}
@@ -530,20 +537,23 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 	@Override
 	public void assertAllLeasesValidOrHalt() {
+		assertAllLeasesNotTaintedOrExpiredOrHalt();
+		if (anyReleased)
+			throw new IllegalStateException("GCM lease released during shutdown");
+	}
+
+	@Override
+	public void assertAllLeasesNotTaintedOrExpiredOrHalt() {
 		long minDeadline = minLeaseDeadlineBootNanos;
 		if (minDeadline == Long.MAX_VALUE) {
 			if (anyTainted)
 				zeze.haltNow(44001, "GCM lease tainted");
-			if (anyReleased)
-				throw new IllegalStateException("GCM lease released during shutdown");
 			return;
 		}
 		if (minDeadline == Long.MIN_VALUE) {
 			zeze.haltNow(44001, "GCM lease tainted");
 			return;
 		}
-		if (anyReleased)
-			throw new IllegalStateException("GCM lease released during shutdown");
 		if (BootClock.bootTimeNanos() >= minDeadline
 				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 			markAllTaintedAndHalt("GCM read lease expired");
@@ -616,7 +626,11 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		} catch (Application.LeaseHaltedError halted) {
 			throw halted;
 		} catch (Throwable e) {
-			agent.setFastFail();
+			if (GlobalAgentBase.isInterruptedThrowable(e)) {
+				Thread.currentThread().interrupt();
+			} else {
+				agent.setFastFail();
+			}
 			var trans = Transaction.getCurrent();
 			if (trans == null || trans.isCompleted())
 				throw new GoBackZeze("Acquire Failed", e);
@@ -694,7 +708,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		if (rpc.capturedShareGen == 0)
 			rpc.capturedShareGen = getShareGen();
 		try {
-			assertAllLeasesValidOrHalt();
+			// 干净停服发 NormalClose 期间可能仍有在途 Reduce：允许无污点且未过期时正常降级回包，防止与 NormalClose 环路死锁
+			assertAllLeasesNotTaintedOrExpiredOrHalt();
 		} catch (Application.LeaseHaltedError halted) {
 			rpc.Result.globalKey = rpc.Argument.globalKey;
 			rpc.Result.state = GlobalCacheManagerConst.StateReduceException;
@@ -769,6 +784,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				try {
 					agent.close();
 				} catch (Exception e) {
+					if (GlobalAgentBase.isInterruptedThrowable(e))
+						Thread.currentThread().interrupt();
 					logger.error("GlobalAgent.Stop Agent={}",
 							agent.getGlobalCacheManagerHashIndex(), e);
 				}

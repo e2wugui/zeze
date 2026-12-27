@@ -81,9 +81,9 @@ final class LeaseControlState implements Serializable {
 		addQuarantineEpoch(fallbackShard, epoch);
 	}
 
-	private void requireTerm(int shardIndex, long expectedGcmTerm, String op) {
+	void requireTerm(int shardIndex, long expectedGcmTerm, String op) {
 		long curTerm = shardTerms.getOrDefault(shardIndex, 0L);
-		if (curTerm != expectedGcmTerm) {
+		if (expectedGcmTerm <= 0L || curTerm != expectedGcmTerm) {
 			throw new TermPreemptedException("GCM term preempted on " + op + ": shard=" + shardIndex
 					+ ", expected=" + expectedGcmTerm + ", current=" + curTerm);
 		}
@@ -114,8 +114,11 @@ final class LeaseControlState implements Serializable {
 		long newTerm = shardTerms.getOrDefault(shardIndex, 0L) + 1L;
 		shardTerms.put(shardIndex, newTerm);
 
-		boolean topologyChanged = !topologyHash.isEmpty()
-				&& (!topologyHash.equals(newTopologyHash) || shardCount != newShardCount);
+		// Raft GCM 从未调用 electLeader（topologyHash 为空但存在 activeLeases/quarantine）：
+		// 切换到 Non-Raft（尤其多分片）时也必须视为拓扑变更，将全部遗留 Raft 租约写栅栏并广播隔离，防分片 1..N-1 0ms 进 SERVING 脑裂！
+		boolean topologyChanged = (!topologyHash.isEmpty()
+				&& (!topologyHash.equals(newTopologyHash) || shardCount != newShardCount))
+				|| (topologyHash.isEmpty() && (!activeLeases.isEmpty() || !shardQuarantineEpochs.isEmpty()));
 		if (topologyChanged) {
 			// 扩缩容/拓扑变更：同步递增所有已知分片任期，强迫旧环残留分片立即自检退位，杜绝双环脑裂；
 			// 并将旧拓扑下残留的所有未关闭活跃租约及已处于隔离期的旧代次一律广播至新拓扑全分片读租约隔离。
@@ -204,11 +207,17 @@ final class LeaseControlState implements Serializable {
 
 	long allocateEpoch(int shardIndex, long expectedGcmTerm, boolean checkTerm,
 					   int serverId, long instanceId, int maxSlots) {
-		if (shardIndex < 0 || (shardCount > 0 && shardIndex >= shardCount))
+		if (shardIndex < 0)
 			throw new IllegalArgumentException(
-					"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
-		if (checkTerm)
+					"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") must be >= 0");
+		// 缩容后旧分片必须先经 requireTerm 收到 TermPreemptedException 触发 markDeposed，不可先抛 IAE 逃逸退位；
+		// 且 Raft 模式（checkTerm=false）不维护 Non-Raft shardCount，不得被历史 Non-Raft shardCount 拦截。
+		if (checkTerm) {
 			requireTerm(shardIndex, expectedGcmTerm, "allocate");
+			if (shardCount > 0 && shardIndex >= shardCount)
+				throw new IllegalArgumentException(
+						"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
+		}
 		recordSlotCount(maxSlots);
 		long term = checkTerm ? expectedGcmTerm : shardTerms.getOrDefault(shardIndex, 0L);
 		long epoch = ++nextEpoch;
@@ -218,11 +227,15 @@ final class LeaseControlState implements Serializable {
 
 	int markRevoked(int shardIndex, long expectedGcmTerm, boolean checkTerm,
 					long permissionEpoch, int maxSlots, boolean keepQuarantine) {
-		if (keepQuarantine && (shardIndex < 0 || (shardCount > 0 && shardIndex >= shardCount)))
+		if (keepQuarantine && shardIndex < 0)
 			throw new IllegalArgumentException(
-					"LeaseControlState markRevoked quarantine shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
-		if (checkTerm)
+					"LeaseControlState markRevoked quarantine shardIndex (" + shardIndex + ") must be >= 0");
+		if (checkTerm) {
 			requireTerm(shardIndex, expectedGcmTerm, "revoke");
+			if (keepQuarantine && shardCount > 0 && shardIndex >= shardCount)
+				throw new IllegalArgumentException(
+						"LeaseControlState markRevoked quarantine shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
+		}
 		recordSlotCount(maxSlots);
 		activeLeases.remove(permissionEpoch);
 		if (permissionEpoch > revokedWatermark)
@@ -308,7 +321,11 @@ final class LeaseControlState implements Serializable {
 		if (revokedEpochs.size() <= MAX_RETAINED_REVOKED_EPOCHS)
 			return;
 		long minActive = minActiveEpoch();
-		long newWatermark = minActive == Long.MAX_VALUE ? nextEpoch : minActive - 1;
+		// 与 planGc 保持同一核心不变量：revokedWatermark 必须严格小于 min(activeLeases ∪ pendingFenceRevokeEpochs)
+		long cutoff = minActive == Long.MAX_VALUE ? nextEpoch + 1 : minActive;
+		for (long pending : pendingFenceRevokeEpochs)
+			cutoff = Math.min(cutoff, pending);
+		long newWatermark = cutoff <= 1 ? 0L : cutoff - 1;
 		advanceWatermark(newWatermark);
 		// 若长存活 GS 钉死 minActive 导致 revokedEpochs 仍超上限，保留最近 MAX_RETAINED_REVOKED_EPOCHS 条
 		// 及全部 pendingFenceRevokeEpochs；其余已落墓碑的历史代次既不在 activeLeases 中也已被 DB 墓碑封堵。

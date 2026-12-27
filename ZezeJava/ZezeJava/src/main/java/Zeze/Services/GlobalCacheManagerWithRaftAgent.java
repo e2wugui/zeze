@@ -143,20 +143,23 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 	@Override
 	public void assertAllLeasesValidOrHalt() {
+		assertAllLeasesNotTaintedOrExpiredOrHalt();
+		if (anyReleased)
+			throw new IllegalStateException("Raft GCM lease released during shutdown");
+	}
+
+	@Override
+	public void assertAllLeasesNotTaintedOrExpiredOrHalt() {
 		long minDeadline = minLeaseDeadlineBootNanos;
 		if (minDeadline == Long.MAX_VALUE) {
 			if (anyTainted)
 				zz.haltNow(44001, "Raft GCM lease tainted");
-			if (anyReleased)
-				throw new IllegalStateException("Raft GCM lease released during shutdown");
 			return;
 		}
 		if (minDeadline == Long.MIN_VALUE) {
 			zz.haltNow(44001, "Raft GCM lease tainted");
 			return;
 		}
-		if (anyReleased)
-			throw new IllegalStateException("Raft GCM lease released during shutdown");
 		if (BootClock.bootTimeNanos() >= minDeadline
 				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 			markAllTaintedAndHalt("Raft GCM read lease expired");
@@ -253,7 +256,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 	@Override
 	protected long ProcessReduceRequest(Reduce rpc) {
 		try {
-			assertAllLeasesValidOrHalt();
+			// 干净停服发 NormalClose 期间可能仍有在途 Reduce：允许无污点且未过期时正常降级回包，防止与 NormalClose 环路死锁
+			assertAllLeasesNotTaintedOrExpiredOrHalt();
 		} catch (Application.LeaseHaltedError halted) {
 			rpc.Result.setGlobalKey(rpc.Argument.getGlobalKey());
 			rpc.Result.setState(GlobalCacheManagerConst.StateReduceException);
@@ -313,7 +317,11 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		} catch (Application.LeaseHaltedError halted) {
 			throw halted;
 		} catch (Throwable e) {
-			agent.setFastFail();
+			if (GlobalAgentBase.isInterruptedThrowable(e)) {
+				Thread.currentThread().interrupt();
+			} else {
+				agent.setFastFail();
+			}
 			Transaction trans = Transaction.getCurrent();
 			if (trans == null || trans.isCompleted())
 				throw new GoBackZeze("WaitLoginSuccess", e);
@@ -337,7 +345,11 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		} catch (Application.LeaseHaltedError halted) {
 			throw halted;
 		} catch (Throwable e) {
-			agent.setFastFail();
+			if (GlobalAgentBase.isInterruptedThrowable(e)) {
+				Thread.currentThread().interrupt();
+			} else {
+				agent.setFastFail();
+			}
 			Transaction trans = Transaction.getCurrent();
 			if (trans == null || trans.isCompleted())
 				throw new GoBackZeze("Acquire Timeout", e);
@@ -350,7 +362,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 		if (rc == GlobalCacheManagerConst.AcquireNotLogin || rc == GlobalCacheManagerConst.BindConflict) {
 			if (agent.isLeaseActiveOrDraining())
-				agent.triggerReLoginIfIdle(agent.raftClient);
+				agent.triggerReLoginIfIdle(agent.raftClient, rpc.getSender());
 		}
 
 		// 仅授权类成功应答（Share/Modify 且非超时、非 StateInvalid 释放）才续期读租约。
@@ -567,7 +579,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				}
 				if (rc == GlobalCacheManagerConst.AcquireNotLogin || rc == GlobalCacheManagerConst.BindConflict) {
 					if (leaseState == GlobalAgent.LeaseState.ACTIVE || leaseState == GlobalAgent.LeaseState.DRAINING)
-						triggerReLoginIfIdle(raftClient);
+						triggerReLoginIfIdle(raftClient, rpc.getSender());
 					return 0;
 				}
 				if (rc == 0) {
@@ -580,8 +592,11 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			});
 		}
 
-		private void triggerReLoginIfIdle(Agent agent) {
-			if (activeClose)
+		private void triggerReLoginIfIdle(Agent agent, Zeze.Net.@Nullable AsyncSocket sender) {
+			if (activeClose || sender == null || sender.isClosed())
+				return;
+			var leader = agent.getLeader();
+			if (leader == null || leader.getConnector().TryGetReadySocket() != sender)
 				return;
 			var client = agent.getClient();
 			if (client == null)
@@ -663,6 +678,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					closedCleanly = true;
 				}
 			} catch (Exception e) {
+				if (GlobalAgentBase.isInterruptedThrowable(e))
+					Thread.currentThread().interrupt();
 				logger.error("NormalClose await fail", e);
 			} finally {
 				try {

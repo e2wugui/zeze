@@ -444,6 +444,9 @@ public class DatabaseMongoDb extends Database {
 		}
 	}
 
+	// 多数派失联或分区旧 Primary 下 LINEARIZABLE 读会阻塞，设置服务端上限避免驱动默认 socketTimeoutMS=0 无限挂死
+	private static final long LINEARIZABLE_READ_MAX_TIME_MS = 5_000L;
+
 	private boolean supportsLinearizableRead() {
 		var desc = mongoClient.getClusterDescription();
 		return desc != null && (desc.getType() == ClusterType.REPLICA_SET
@@ -480,7 +483,13 @@ public class DatabaseMongoDb extends Database {
 		}
 
 		private @Nullable ByteBuffer findControlData(ByteBuffer key) {
-			var doc = readControlCollection().find(Filters.eq("_id", key.CopyIf())).first();
+			var iterable = readControlCollection().find(Filters.eq("_id", key.CopyIf()));
+			if (supportsLinearizableRead()) {
+				var timed = iterable.maxTime(LINEARIZABLE_READ_MAX_TIME_MS, TimeUnit.MILLISECONDS);
+				if (timed != null)
+					iterable = timed;
+			}
+			var doc = iterable.first();
 			if (doc == null)
 				return null;
 			var valueBinary = doc.get("value", Binary.class);
@@ -636,7 +645,13 @@ public class DatabaseMongoDb extends Database {
 				return null;
 
 			var filter = Filters.eq("_id", key.CopyIf());
-			var doc = linearizableReadCollection().find(filter).first();
+			var iterable = linearizableReadCollection().find(filter);
+			if (supportsLinearizableRead()) {
+				var timed = iterable.maxTime(LINEARIZABLE_READ_MAX_TIME_MS, TimeUnit.MILLISECONDS);
+				if (timed != null)
+					iterable = timed;
+			}
+			var doc = iterable.first();
 			if (doc == null)
 				return null;
 			var valueBinary = doc.get("value", Binary.class);

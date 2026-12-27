@@ -621,6 +621,12 @@ public final class Transaction {
 			ga.assertAllLeasesValidOrHalt();
 	}
 
+	private static void assertLeaseNotTaintedOrExpiredOrHalt(Procedure procedure) {
+		var ga = procedure.getZeze().getGlobalAgent();
+		if (ga != null)
+			ga.assertAllLeasesNotTaintedOrExpiredOrHalt();
+	}
+
 	private void finalCommit(Procedure proc, @Nullable Changes changes) {
 		// 最终提交的数据应用阶段不可回滚，失败须终止进程。
 		proc.getZeze().getProcedureLockWatcher().doWatch(proc, accessedRecords);
@@ -691,8 +697,8 @@ public final class Transaction {
 			sp.mergeRollbackActions(actions);
 		savepoints.clear(); // 回滚回调读取时应看到原值。
 		state = TransactionState.Completed;
-		// 事务回滚或异常退出返回调用方前校验读租约，防止挂起恢复后外泄过期缓存读值。
-		assertLeaseValidOrHalt(procedure);
+		// 事务回滚或异常退出返回调用方前校验污点/读租约过期（不拦截干净停服 RELEASED，避免 perform 误重做并跳过 whileRollback）。
+		assertLeaseNotTaintedOrExpiredOrHalt(procedure);
 		try {
 			runLogActions(procedure, "finalRollback");
 			triggerRollbackActions(procedure);

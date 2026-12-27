@@ -291,12 +291,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		var r = raft;
 		if (r == null)
 			return true;
-		var cfg = r.getRaftConfig();
-		// 最小选举超时 = leaderHeartbeatTimer + ElectionTimeoutBase；预留 500ms（或 ElectionTimeoutBase/2）时钟与调度缓冲
-		long minElectionMs = (long)cfg.getLeaderHeartbeatTimer() + Zeze.Raft.RaftConfig.ElectionTimeoutBase;
-		long headroomMs = Math.min(500L, Math.max(100L, Zeze.Raft.RaftConfig.ElectionTimeoutBase / 2L));
-		long maxAgeNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(100L, minElectionMs - headroomMs));
-		return r.isLeaderQuorumFresh(expectedTerm, maxAgeNanos);
+		return r.isLeaderQuorumFresh(expectedTerm, r.defaultQuorumLeaseMaxAgeNanos());
 	}
 
 	@Override

@@ -567,19 +567,64 @@ public final class GcmLeaseCoordinator {
 		tickFenceGc(nowBoot);
 	}
 
+	public enum PendingReclaimStatus {
+		MATCHED,
+		IN_FLIGHT_RETRY,
+		NOT_FOUND
+	}
+
+	public record PendingReclaimLookup(PendingReclaimStatus status, @Nullable ActiveLeaseRecord record) {
+		static final PendingReclaimLookup RETRY = new PendingReclaimLookup(PendingReclaimStatus.IN_FLIGHT_RETRY, null);
+		static final PendingReclaimLookup NOT_FOUND = new PendingReclaimLookup(PendingReclaimStatus.NOT_FOUND, null);
+	}
+
+	/**
+	 * 供 {@code processReLogin} 在单次原子读内判定待重建条目状态，消除 {@code matchPendingReclaim} 与
+	 * {@code isReclaimRevoking} 两步分离读之间的 TOCTOU（防 REVOKING->PENDING 回退瞬间误判 EpochMismatch）。
+	 */
+	public PendingReclaimLookup lookupPendingReclaim(int serverId, long instanceId, long permissionEpoch) {
+		if (permissionEpoch <= 0 || isEpochRevokedLocal(permissionEpoch))
+			return PendingReclaimLookup.NOT_FOUND;
+		var result = new PendingReclaimLookup[]{PendingReclaimLookup.NOT_FOUND};
+		pendingReclaimByEpoch.computeIfPresent(permissionEpoch, (ep, entry) -> {
+			var rec = entry.record;
+			if (rec.serverId() != serverId)
+				return entry;
+			if (instanceId != 0 && rec.instanceId() != 0 && rec.instanceId() != instanceId)
+				return entry;
+			if (entry.state == ReclaimEntryState.PENDING)
+				result[0] = new PendingReclaimLookup(PendingReclaimStatus.MATCHED, rec);
+			else if (entry.state == ReclaimEntryState.REVOKING && !isEpochRevokedLocal(ep))
+				result[0] = PendingReclaimLookup.RETRY;
+			return entry;
+		});
+		return result[0];
+	}
+
 	/** 检查一个旧会话是否在当前 RECLAIM 门禁的待重建活跃列表中（且处于 PENDING 状态未被吊销）。 */
 	public @Nullable ActiveLeaseRecord matchPendingReclaim(int serverId, long instanceId, long permissionEpoch) {
-		if (permissionEpoch <= 0 || isEpochRevokedLocal(permissionEpoch))
-			return null;
-		var entry = pendingReclaimByEpoch.get(permissionEpoch);
-		if (entry == null || entry.state != ReclaimEntryState.PENDING)
-			return null;
-		var rec = entry.record;
-		if (rec.serverId() != serverId)
-			return null;
-		if (instanceId != 0 && rec.instanceId() != 0 && rec.instanceId() != instanceId)
-			return null;
-		return rec;
+		var lookup = lookupPendingReclaim(serverId, instanceId, permissionEpoch);
+		return lookup.status() == PendingReclaimStatus.MATCHED ? lookup.record() : null;
+	}
+
+	/**
+	 * 供 {@code GcmSessionManager.freezeAndRevoke} 在持 {@code serverSlotLock} 内与在途 {@code REVOKING} 协调：
+	 * 若条目已处于 {@code REVOKING} 则返回 {@code false}（调用方应把冻结会话交接给 {@code frozenReclaimSessions}
+	 * 由 {@code executeClaimedReclaimRevoke} 统一落库与释锁）；否则原子将 {@code PENDING/REVOKE_FAILED}
+	 * 推进至 {@code AWAITING_RELEASE} 并返回 {@code true}，防止后台超时任务并发重复吊销并提前退出 RECLAIM。
+	 */
+	public boolean tryMarkReclaimAwaitingRelease(long permissionEpoch) {
+		if (permissionEpoch <= 0)
+			return true;
+		var owned = new boolean[]{true};
+		pendingReclaimByEpoch.computeIfPresent(permissionEpoch, (ep, entry) -> {
+			if (entry.state == ReclaimEntryState.REVOKING)
+				owned[0] = false;
+			else if (entry.state == ReclaimEntryState.PENDING || entry.state == ReclaimEntryState.REVOKE_FAILED)
+				entry.state = ReclaimEntryState.AWAITING_RELEASE;
+			return entry;
+		});
+		return owned[0];
 	}
 
 	public enum ReclaimCompleteOutcome {

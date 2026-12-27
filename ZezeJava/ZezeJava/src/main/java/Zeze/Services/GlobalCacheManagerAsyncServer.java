@@ -114,9 +114,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	private @Nullable LeaseControlPlane configuredControlPlane;
 	private @Nullable Collection<Database> configuredFenceDatabases;
 	private String deploymentId = "";
-	private boolean shardMetaConfigured;
-	private int shardIndex;
-	private int shardCount = 1;
+	private @Nullable Integer shardIndexOverride;
+	private @Nullable Integer shardCountOverride;
 	private String topologySpec = "";
 	private int leaseDurationMs;
 	private int gcmReclaimTimeoutMs;
@@ -202,10 +201,22 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			throw new IllegalArgumentException(
 					"GCM shardIndex (" + shardIndex + ") must be in [0, " + effShardCount + ")");
 		this.deploymentId = deploymentId;
-		this.shardIndex = shardIndex;
-		this.shardCount = effShardCount;
+		this.shardIndexOverride = shardIndex;
+		this.shardCountOverride = effShardCount;
 		this.topologySpec = topologySpec;
-		this.shardMetaConfigured = true;
+	}
+
+	/** 供 CLI 按字段独立覆盖（未指定字段留 null，在 start 解析 XML 后逐字段合并再做边界校验）。 */
+	void setCliShardOverrides(@Nullable String deploymentId, @Nullable Integer shardIndex,
+							  @Nullable Integer shardCount, @Nullable String topologySpec) {
+		if (deploymentId != null)
+			this.deploymentId = deploymentId;
+		if (shardIndex != null)
+			this.shardIndexOverride = shardIndex;
+		if (shardCount != null)
+			this.shardCountOverride = shardCount;
+		if (topologySpec != null)
+			this.topologySpec = topologySpec;
 	}
 
 	/** 自定义范式 D 读租约与 GCM 回收超时（毫秒，测试可缩短加速验证）。 */
@@ -244,8 +255,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 			var effDeployId = !deploymentId.isEmpty() ? deploymentId
 					: (!gcmConfig.deploymentId.isEmpty() ? gcmConfig.deploymentId : config.getName());
-			int effShardIndex = shardMetaConfigured ? shardIndex : gcmConfig.shardIndex;
-			int effShardCount = shardMetaConfigured ? shardCount : gcmConfig.shardCount;
+			int effShardIndex = shardIndexOverride != null ? shardIndexOverride : gcmConfig.shardIndex;
+			int effShardCount = shardCountOverride != null ? shardCountOverride : gcmConfig.shardCount;
 			var effTopology = !topologySpec.isEmpty() ? topologySpec
 					: (!gcmConfig.topologySpec.isEmpty() ? gcmConfig.topologySpec
 					: config.getGlobalCacheManagerHostNameOrAddress());
@@ -779,21 +790,31 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					releaseAsync(sender, gKey, future, fireGeneration, operationGlobal);
 					return;
 				}
+				boolean earlyExit = false;
 				sender.lock();
 				try {
 					if (sender.leaseState == LeaseState.ACTIVE && sender.generation != fireGeneration) {
-						future.finishOne();
-						return;
-					}
-					cs.acquireStatePending = StateRemoving;
-					ownsRemoving = true;
+						earlyExit = true;
+					} else {
+						cs.acquireStatePending = StateRemoving;
+						ownsRemoving = true;
 
-					if (cs.modify == sender)
-						cs.modify = null;
-					cs.share.remove(sender);
-					sender.acquired.remove(gKey);
+						if (cs.modify == sender)
+							cs.modify = null;
+						cs.share.remove(sender);
+						sender.acquired.remove(gKey);
+					}
 				} finally {
 					sender.unlock();
+				}
+				if (earlyExit) {
+					if (cs.acquireStatePending == StateInvalid && cs.modify == null && cs.share.isEmpty()) {
+						cs.acquireStatePending = StateRemoved;
+						operationGlobal.remove(gKey, cs);
+						cs.lock.notifyAllWait();
+					}
+					future.finishOne();
+					return;
 				}
 
 				if (cs.modify == null && cs.share.isEmpty()) {
@@ -886,6 +907,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					} else {
 						cs.acquireStatePending = StateInvalid;
 					}
+					cs.lock.notifyAllWait();
+				} else if (cs.acquireStatePending == StateInvalid && cs.modify == null && cs.share.isEmpty()) {
+					cs.acquireStatePending = StateRemoved;
+					operationGlobal.remove(gKey, cs);
 					cs.lock.notifyAllWait();
 				}
 				rpc.Result.state = resState;
@@ -1746,7 +1771,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		final int globalCacheManagerHashIndex;
 		final ConcurrentHashMap<Binary, Integer> acquired = new ConcurrentHashMap<>();
 
-		long sessionId;
+		volatile long sessionId;
 		volatile LeaseState leaseState = LeaseState.ACTIVE;
 		volatile boolean everGranted;
 		volatile boolean reclaimPending;
@@ -2043,11 +2068,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		int threadCount = 0;
 		String raftName = null;
 		String raftConf = "global.raft.xml";
-		String deployId = "";
-		int cliShardIndex = 0;
-		int cliShardCount = 1;
-		String cliTopology = "";
-		boolean hasCliShardMeta = false;
+		String cliDeployId = null;
+		Integer cliShardIndex = null;
+		Integer cliShardCount = null;
+		String cliTopology = null;
 
 		for (int i = 0; i < args.length; ++i) {
 			switch (args[i]) {
@@ -2067,20 +2091,16 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				raftConf = requireValue(args, ++i, "-raftConf");
 				break;
 			case "-deploymentId":
-				deployId = requireValue(args, ++i, "-deploymentId");
-				hasCliShardMeta = true;
+				cliDeployId = requireValue(args, ++i, "-deploymentId");
 				break;
 			case "-shardIndex":
 				cliShardIndex = requireInt(args, ++i, "-shardIndex");
-				hasCliShardMeta = true;
 				break;
 			case "-shardCount":
 				cliShardCount = requireInt(args, ++i, "-shardCount");
-				hasCliShardMeta = true;
 				break;
 			case "-topology":
 				cliTopology = requireValue(args, ++i, "-topology");
-				hasCliShardMeta = true;
 				break;
 			case "-tryNextSync":
 				useSyncLock = true;
@@ -2104,8 +2124,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			logger.info("Start {}:{}", ip != null ? ip : "any", port);
 			InetAddress address = (ip != null && !ip.isBlank()) ? InetAddress.getByName(ip) : null;
 			var server = new GlobalCacheManagerAsyncServer(taskPool);
-			if (hasCliShardMeta)
-				server.setShardMeta(deployId, cliShardIndex, cliShardCount, cliTopology);
+			server.setCliShardOverrides(cliDeployId, cliShardIndex, cliShardCount, cliTopology);
 			server.start(address, port);
 			synchronized (Thread.currentThread()) {
 				Thread.currentThread().wait();
@@ -2113,9 +2132,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		} else if (raftName.equals("RunAllNodes")) {
 			logger.info("Start Raft=RunAllNodes");
 			//noinspection unused
-			try (var GlobalRaft1 = new GlobalCacheManagerWithRaft("127.0.0.1:5556", RaftConfig.load(raftConf));
-				 var GlobalRaft2 = new GlobalCacheManagerWithRaft("127.0.0.1:5557", RaftConfig.load(raftConf));
-				 var GlobalRaft3 = new GlobalCacheManagerWithRaft("127.0.0.1:5558", RaftConfig.load(raftConf))) {
+			try (var GlobalRaft1 = GlobalCacheManagerWithRaft.createWithOverrides(
+						"127.0.0.1:5556", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
+				 var GlobalRaft2 = GlobalCacheManagerWithRaft.createWithOverrides(
+						"127.0.0.1:5557", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
+				 var GlobalRaft3 = GlobalCacheManagerWithRaft.createWithOverrides(
+						"127.0.0.1:5558", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount)) {
 				synchronized (Thread.currentThread()) {
 					Thread.currentThread().wait();
 				}
@@ -2123,7 +2145,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		} else {
 			logger.info("Start Raft={},{}", raftName, raftConf);
 			//noinspection unused
-			try (var GlobalRaft = new GlobalCacheManagerWithRaft(raftName, RaftConfig.load(raftConf))) {
+			try (var GlobalRaft = GlobalCacheManagerWithRaft.createWithOverrides(
+						raftName, RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount)) {
 				synchronized (Thread.currentThread()) {
 					Thread.currentThread().wait();
 				}

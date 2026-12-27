@@ -623,6 +623,8 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 					};
 				}
 			} catch (SQLException e) {
+				if (isTransientWriteConflict(e))
+					return KV.create(0L, false);
 				throw Task.forceThrow(e);
 			}
 		}
@@ -644,28 +646,46 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				var stamp = calcOperatesProceduresStamp();
 				if (stamp.equals(getOperatesProceduresStamp(conn)))
 					return;
-				// 复用当前连接完成重建与写戳，避免 maxActive=1 时嵌套借连接死锁。
-				dropOperatesProcedures(conn);
-				// 并发首启撞 "already exist" 视为对方已建同版本，忽略继续。
-				try (var ps = conn.prepareStatement(PROC_SAVE_DATA_WITH_SAME_VERSION_SQL)) {
-					ps.executeUpdate();
-				} catch (SQLException ex) {
-					if (!sqlMessageContains(ex, "already exist"))
-						throw ex;
+				// 多节点并发冷启动/升级存储过程时用 MySQL 会话咨询锁串行化 DROP+CREATE，避免节点2 DROP 掉节点1 刚建好的过程。
+				boolean locked = false;
+				try (var lockPs = conn.prepareStatement("SELECT GET_LOCK('zeze_operates_init', 30)")) {
+					try (var rs = lockPs.executeQuery()) {
+						locked = rs.next() && rs.getInt(1) == 1;
+					}
 				}
-				try (var ps = conn.prepareStatement(PROC_SET_IN_USE_SQL)) {
-					ps.executeUpdate();
-				} catch (SQLException ex) {
-					if (!sqlMessageContains(ex, "already exist"))
-						throw ex;
+				try {
+					if (stamp.equals(getOperatesProceduresStamp(conn)))
+						return;
+					// 复用当前连接完成重建与写戳，避免 maxActive=1 时嵌套借连接死锁。
+					dropOperatesProcedures(conn);
+					// 并发首启撞 "already exist" 视为对方已建同版本，忽略继续。
+					try (var ps = conn.prepareStatement(PROC_SAVE_DATA_WITH_SAME_VERSION_SQL)) {
+						ps.executeUpdate();
+					} catch (SQLException ex) {
+						if (!sqlMessageContains(ex, "already exist"))
+							throw ex;
+					}
+					try (var ps = conn.prepareStatement(PROC_SET_IN_USE_SQL)) {
+						ps.executeUpdate();
+					} catch (SQLException ex) {
+						if (!sqlMessageContains(ex, "already exist"))
+							throw ex;
+					}
+					try (var ps = conn.prepareStatement(PROC_CLEAR_IN_USE_SQL)) {
+						ps.executeUpdate();
+					} catch (SQLException ex) {
+						if (!sqlMessageContains(ex, "already exist"))
+							throw ex;
+					}
+					writeOperatesProceduresStamp(conn, stamp);
+				} finally {
+					if (locked) {
+						try (var unlockPs = conn.prepareStatement("SELECT RELEASE_LOCK('zeze_operates_init')")) {
+							unlockPs.executeQuery().close();
+						} catch (SQLException ignored) {
+						}
+					}
 				}
-				try (var ps = conn.prepareStatement(PROC_CLEAR_IN_USE_SQL)) {
-					ps.executeUpdate();
-				} catch (SQLException ex) {
-					if (!sqlMessageContains(ex, "already exist"))
-						throw ex;
-				}
-				writeOperatesProceduresStamp(conn, stamp);
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
 			}

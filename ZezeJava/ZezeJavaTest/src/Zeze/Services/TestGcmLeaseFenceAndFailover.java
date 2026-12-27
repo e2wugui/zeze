@@ -3012,6 +3012,9 @@ public class TestGcmLeaseFenceAndFailover {
 			org.mockito.Mockito.when(mockCol.find(org.mockito.ArgumentMatchers.any(org.bson.conversions.Bson.class)))
 					.thenReturn(mockFind);
 			org.mockito.Mockito.when(mockFind.first()).thenReturn(null);
+			org.mockito.Mockito.when(mockFind.maxTime(
+					org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockFind);
 			org.mockito.Mockito.when(mockFind.iterator()).thenReturn(mockCursor);
 			org.mockito.Mockito.when(mockCursor.hasNext()).thenReturn(false);
 			org.mockito.Mockito.when(mockCol.countDocuments()).thenReturn(0L);
@@ -3024,10 +3027,13 @@ public class TestGcmLeaseFenceAndFailover {
 			mongoCtor.setAccessible(true);
 			var mongoDb = mongoCtor.newInstance(null, mongoConf, mockClient);
 			try {
+				mongoDb.requireDirectOperates().getDataWithVersion(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{9}));
 				var tbl = (Zeze.Transaction.DatabaseMongoDb.TableMongoDb)mongoDb.openTable("t_r11_test", 1);
 				tbl.find(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{1}));
 				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeastOnce())
 						.withReadConcern(com.mongodb.ReadConcern.LINEARIZABLE);
+				org.mockito.Mockito.verify(mockFind, org.mockito.Mockito.atLeast(2))
+						.maxTime(5_000L, TimeUnit.MILLISECONDS);
 				tbl.walk((k, v) -> true);
 				tbl.getSize();
 				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeast(2))
@@ -3045,6 +3051,184 @@ public class TestGcmLeaseFenceAndFailover {
 						"revokeFenceEpochPerSlot must enforce ReadPreference.primary()");
 			} finally {
 				mongoDb.close();
+			}
+		} finally {
+			db.close();
+		}
+	}
+
+	@Test
+	void testScaleDownDepositionRaftTransitionShutdownReduceAndPartialCliMerge() throws Exception {
+		Task.tryInitThreadPool();
+		int seq = nextUrlSeq.getAndIncrement();
+		var memDbConf = new Config.DatabaseConf();
+		memDbConf.setDatabaseType(Config.DbType.Memory);
+		memDbConf.setDatabaseUrl("lease_fence_r12_guards_" + seq);
+		var db = new DatabaseMemory(null, memDbConf);
+		try {
+			// 1. P1-1: 缩容后旧分片必须先收到 TermPreemptedException 触发退位（不得先抛 IAE），
+			//    且历史 Non-Raft shardCount=1 不得阻塞后续多片 Raft(checkTerm=false) allocateEpoch
+			var st = new LeaseControlState();
+			st.electLeader(0, "h3", 3, 16);
+			st.electLeader(1, "h3", 3, 16);
+			st.electLeader(2, "h3", 3, 16);
+			long epShard2 = st.allocateEpoch(2, 1L, true, 20, 200L, 16);
+			st.electLeader(0, "h1", 1, 16); // 缩容至 1 片，推高 shard 2 term -> 2
+			Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+					() -> st.allocateEpoch(2, 1L, true, 21, 201L, 16),
+					"Scale-down stale shard allocateEpoch must throw TermPreemptedException");
+			Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+					() -> st.markRevoked(2, 1L, true, epShard2, 16, true),
+					"Scale-down stale shard markRevoked must throw TermPreemptedException");
+			Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+					() -> st.allocateEpoch(0, 0L, true, 22, 202L, 16),
+					"expectedGcmTerm <= 0 must throw TermPreemptedException");
+			long raftEp = st.allocateEpoch(2, 0L, false, 23, 203L, 16);
+			Assertions.assertTrue(raftEp > epShard2,
+					"Raft mode (checkTerm=false) must not be blocked by historical Non-Raft shardCount=1");
+
+			// 2. P1-7: Raft 模式遗留 activeLeases（topologyHash=""）切向多片 Non-Raft 时必须触发 topologyChanged 广播隔离
+			var stRaftToNonRaft = new LeaseControlState();
+			long legacyRaftEp = stRaftToNonRaft.allocateEpoch(0, 0L, false, 30, 300L, 16);
+			var out0 = stRaftToNonRaft.electLeader(0, "topo-2", 2, 16);
+			var out1 = stRaftToNonRaft.electLeader(1, "topo-2", 2, 16);
+			Assertions.assertTrue(out0.snapshot().shardQuarantineEpochs().contains(legacyRaftEp),
+					"Shard 0 must quarantine inherited Raft lease");
+			Assertions.assertTrue(out1.snapshot().shardQuarantineEpochs().contains(legacyRaftEp),
+					"Shard 1 must NOT enter SERVING at 0ms: must quarantine inherited Raft lease");
+			Assertions.assertTrue(out0.pendingToRevoke().contains(legacyRaftEp),
+					"Inherited Raft lease must enter pendingFenceRevokeEpochs");
+
+			// 3. R11 P2-2: trimRevokedIfNeeded 不得将 revokedWatermark 推过未落盘的 pendingFenceRevokeEpochs
+			var stTrim = new LeaseControlState();
+			stTrim.electLeader(0, "h-trim", 1, 16);
+			for (int i = 0; i < 4100; i++)
+				stTrim.allocateEpoch(0, 1L, true, 100 + i, 1000L + i, 16);
+			for (long ep = 1L; ep <= 4100L; ep++)
+				stTrim.markRevoked(0, 1L, true, ep, 16, false);
+			long wm = (Long)readField(stTrim, "revokedWatermark");
+			Assertions.assertEquals(0L, wm,
+					"trimRevokedIfNeeded must NOT advance revokedWatermark past pendingFenceRevokeEpochs(ep=1)");
+
+			// 4. P1-2 & P2-1: 干净停服 RELEASED 后，assertAllLeasesValidOrHalt 抛 IllegalStateException，
+			//    而 assertAllLeasesNotTaintedOrExpiredOrHalt 放行（供在途 Reduce/finalRollback 收尾），但污点仍立即 halt
+			var appConf = new Config();
+			appConf.setServerId(nextId.getAndIncrement());
+			var dbConf = new Config.DatabaseConf();
+			dbConf.setName("");
+			dbConf.setDatabaseType(Config.DbType.Memory);
+			dbConf.setDatabaseUrl("mem://r12-reduce-gate-" + seq);
+			appConf.getDatabaseConfMap().put("", dbConf);
+			var app = new Application("r12-reduce-app-" + seq, appConf);
+			var halted = new AtomicBoolean();
+			app.setHaltHandlerForTest(code -> halted.set(true));
+			var ga = new GlobalAgent(app, new String[]{"127.0.0.1"}, 1);
+			var agent0 = ga.getAgents()[0];
+			writeField(agent0, "leaseEnabled", true);
+			writeField(agent0, "leaseState", GlobalAgent.LeaseState.ACTIVE);
+			writeField(agent0, "leaseDeadlineBootNanos", BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(30));
+			agent0.markReleased();
+			Assertions.assertThrows(IllegalStateException.class, ga::assertAllLeasesValidOrHalt);
+			Assertions.assertDoesNotThrow(ga::assertAllLeasesNotTaintedOrExpiredOrHalt,
+					"Clean shutdown RELEASED must allow in-flight Reduce/finalRollback");
+			Assertions.assertFalse(halted.get());
+			ga.markSummaryTainted();
+			Assertions.assertThrows(Application.LeaseHaltedError.class, ga::assertAllLeasesNotTaintedOrExpiredOrHalt,
+					"Tainted state must still halt via assertAllLeasesNotTaintedOrExpiredOrHalt");
+			Assertions.assertTrue(halted.get(), "Tainted state must invoke haltNow");
+
+			// 5. P1-4 & R11 P2-1: lookupPendingReclaim 单次原子判态 + tryMarkReclaimAwaitingRelease 互斥协调
+			var cpMem = new InMemoryLeaseControlPlane(List.of(db));
+			String depLookup = "dep-r12-lookup-" + seq;
+			var seed = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depLookup, 0, 1, "topo-l", 30_000, 35_000, 16);
+			long epLookup = seed.allocateEpochAndRegister(911, 9110L);
+			seed.close();
+			var coord = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depLookup, 0, 1, "topo-l", 30_000, 35_000, 16);
+			try {
+				var entered = new java.util.concurrent.CountDownLatch(1);
+				var release = new java.util.concurrent.CountDownLatch(1);
+				coord.setOnReclaimRevoked((sid, ep) -> {
+					entered.countDown();
+					try {
+						release.await(10, TimeUnit.SECONDS);
+					} catch (InterruptedException ignored) {
+					}
+					return false;
+				}, null);
+				writeField(coord, "reclaimDeadlineBootNanos", BootClock.bootTimeNanos() - 1L);
+				coord.tickReclaimTimeout();
+				Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS));
+				Assertions.assertEquals(
+						GcmLeaseCoordinator.PendingReclaimStatus.IN_FLIGHT_RETRY,
+						coord.lookupPendingReclaim(911, 9110L, epLookup).status(),
+						"lookupPendingReclaim must atomically return IN_FLIGHT_RETRY while REVOKING pre-freeze");
+				Assertions.assertFalse(coord.tryMarkReclaimAwaitingRelease(epLookup),
+						"tryMarkReclaimAwaitingRelease must return false when already REVOKING");
+				release.countDown();
+				long wait = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (coord.isReclaimRevoking(epLookup) && System.nanoTime() < wait)
+					Thread.sleep(10);
+				Assertions.assertEquals(
+						GcmLeaseCoordinator.PendingReclaimStatus.MATCHED,
+						coord.lookupPendingReclaim(911, 9110L, epLookup).status(),
+						"After REVOKING reverts, lookupPendingReclaim must atomically return MATCHED");
+				Assertions.assertTrue(coord.tryMarkReclaimAwaitingRelease(epLookup),
+						"tryMarkReclaimAwaitingRelease must claim PENDING -> AWAITING_RELEASE");
+			} finally {
+				coord.close();
+			}
+
+			// 6. P1-3: 部分 CLI 参数（仅覆盖 deploymentId 或 shardIndex）与 XML GCMConfig 逐字段合并，不得误覆写为 0/1
+			var xmlCfg = gcmConfigWithMemoryDb("lease_fence_r12_cli_" + seq);
+			var docBuilder = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
+			var xmlDoc = docBuilder.parse(new java.io.ByteArrayInputStream(
+					"<GlobalCacheManager DeploymentId=\"dep-xml\" ShardIndex=\"2\" ShardCount=\"4\" TopologySpec=\"h0,h1,h2,h3\"/>"
+							.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+			var asyncServer = new GlobalCacheManagerAsyncServer();
+			asyncServer.getGcmConfig().parse(xmlDoc.getDocumentElement());
+			asyncServer.setLeaseControlPlane(cpMem);
+			asyncServer.setFenceDatabases(List.of(db));
+			asyncServer.setCliShardOverrides("dep-cli-only-" + seq, null, null, null);
+			asyncServer.start(java.net.InetAddress.getByName("127.0.0.1"), 0, xmlCfg);
+			try {
+				var startedCoord = Objects.requireNonNull(asyncServer.getLeaseCoordinatorOrNull());
+				Assertions.assertEquals("dep-cli-only-" + seq, startedCoord.getDeploymentId());
+				Assertions.assertEquals(2, readField(startedCoord, "shardIndex"),
+						"Partial CLI -deploymentId must preserve XML ShardIndex=2");
+				Assertions.assertEquals(4, readField(startedCoord, "shardCount"),
+						"Partial CLI -deploymentId must preserve XML ShardCount=4");
+			} finally {
+				asyncServer.stop();
+			}
+
+			// 7. P0-1: GlobalCacheManagerWithRaft.raftQuorumLeaseMaxAgeNanos 必须受 Raft 最小选举静默窗口约束（<= 2700ms < 3200ms）
+			var tmpRaftDir = java.nio.file.Files.createTempDirectory("r12-raft-lease-bound-");
+			try {
+				var raftXml = """
+						<raft Name="127.0.0.1:19680" DbHome="%s">
+						  <node Host="127.0.0.1" Port="19680"/>
+						  <node Host="127.0.0.1" Port="19681"/>
+						  <node Host="127.0.0.1" Port="19682"/>
+						</raft>
+						""".formatted(tmpRaftDir);
+				var raftCfg = Zeze.Raft.RaftConfig.loadFromString(raftXml);
+				try (var gcmRaft = new GlobalCacheManagerWithRaft(
+						"127.0.0.1:19680", raftCfg, xmlCfg, cpMem, List.of(db),
+						"dep-r12-raft-bound-" + seq, 0, 1, 30_000, 35_000, 16)) {
+					var boundMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+							"raftQuorumLeaseMaxAgeNanos", Zeze.Raft.Raft.class);
+					boundMethod.setAccessible(true);
+					var raftObj = Objects.requireNonNull(gcmRaft.getRocks().getRaft());
+					long maxAgeNanos = (Long)boundMethod.invoke(gcmRaft, raftObj);
+					long minElectionNanos = TimeUnit.MILLISECONDS.toNanos(
+							(long)raftCfg.getLeaderHeartbeatTimer() + Zeze.Raft.RaftConfig.ElectionTimeoutBase);
+					Assertions.assertTrue(maxAgeNanos > 0 && maxAgeNanos <= raftObj.defaultQuorumLeaseMaxAgeNanos()
+									&& maxAgeNanos < minElectionNanos,
+							"P0-1: raftQuorumLeaseMaxAgeNanos (" + maxAgeNanos
+									+ ") must be strictly below Raft minElectionNanos (" + minElectionNanos + ")");
+				}
+			} finally {
+				Zeze.Raft.LogSequence.deleteDirectory(tmpRaftDir.toFile());
 			}
 		} finally {
 			db.close();

@@ -182,7 +182,12 @@ public class TestGrantedVoteElectionWindow {
 
 				readyTermField.setLong(raft, 5L);
 				assertFalse(raft.isLeaderQuorumFresh(5L, 0L), "maxAgeNanos <= 0 必须返回 false");
-				assertTrue(raft.isLeaderQuorumFresh(5L, java.util.concurrent.TimeUnit.SECONDS.toNanos(10)),
+				long minElectionNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(
+						(long)config.getLeaderHeartbeatTimer() + RaftConfig.ElectionTimeoutBase);
+				long defaultLeaseNanos = raft.defaultQuorumLeaseMaxAgeNanos();
+				assertTrue(defaultLeaseNanos > 0 && defaultLeaseNanos < minElectionNanos,
+						"defaultQuorumLeaseMaxAgeNanos 必须严格小于最小选举静默窗口");
+				assertTrue(raft.isLeaderQuorumFresh(5L, defaultLeaseNanos),
 						"本任期 leaderReadyTerm 匹配且多数派 ACK 新鲜时应返回 true");
 			} finally {
 				raft.unlock();

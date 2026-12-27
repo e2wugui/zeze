@@ -179,8 +179,9 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 						}
 					}
 				} catch (SQLException e) {
-					// mssql-jdbc死锁消息形如"Transaction (Process Id ...) was deadlocked"
-					if (e.getMessage() == null || !e.getMessage().toLowerCase().contains("deadlock"))
+					// 优先匹配 SQL Server 死锁错误码 1205（兼容非英文区域化消息）
+					if (e.getErrorCode() != 1205
+							&& (e.getMessage() == null || !e.getMessage().toLowerCase().contains("deadlock")))
 						throw Task.forceThrow(e);
 				}
 			}
@@ -255,6 +256,8 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 					};
 				}
 			} catch (SQLException e) {
+				if (isTransientWriteConflict(e))
+					return KV.create(0L, false);
 				throw Task.forceThrow(e);
 			}
 		}
@@ -273,10 +276,11 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 						cmd.executeUpdate();
 					}
 
-					// 全过程 XACT_ABORT ON + TRY/CATCH 防未提交事务泄漏；并发首插用 MERGE WITH (HOLDLOCK) 兼容 XACT_ABORT ON。
-					String ProcSaveDataWithSameVersion = """
-							Create or Alter procedure _ZezeSaveDataWithSameVersion_
-							                        @id VARBINARY(Max),
+					// 全过程 XACT_ABORT ON + TRY/CATCH 防未提交事务泄漏；@id 与 PK 定长对齐防隐式转换范围扫描，
+					// 并发首插用 MERGE WITH (UPDLOCK, HOLDLOCK) 消除 RangeS-S -> RangeI-N 1205 死锁并兼容 XACT_ABORT ON。
+					String ProcSaveDataWithSameVersion = "Create or Alter procedure _ZezeSaveDataWithSameVersion_\n"
+							+ "                        @id VARBINARY(" + eMaxKeyLength + "),\n"
+							+ """
 							                        @data VARBINARY(MAX),
 							                        @version bigint output,
 							                        @ReturnValue int output
@@ -313,7 +317,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 							                                return 3
 							                            end
 
-							                            MERGE _ZezeDataWithVersion_ WITH (HOLDLOCK) AS target
+							                            MERGE _ZezeDataWithVersion_ WITH (UPDLOCK, HOLDLOCK) AS target
 							                            USING (SELECT @id AS id, @data AS data, @version AS version) AS src
 							                            ON target.id = src.id
 							                            WHEN NOT MATCHED THEN
@@ -366,7 +370,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 							                                ROLLBACK TRANSACTION
 							                                return 2
 							                            end
-							                            MERGE _ZezeInstances_ WITH (HOLDLOCK) AS target
+							                            MERGE _ZezeInstances_ WITH (UPDLOCK, HOLDLOCK) AS target
 							                            USING (SELECT @localid AS localid) AS src
 							                            ON target.localid = src.localid
 							                            WHEN NOT MATCHED THEN
@@ -378,8 +382,9 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 							                                return 3
 							                            end
 							                            DECLARE @currentglobal VARBINARY(MAX)
-							                            declare @emptybinary varbinary(max)
-							                            set @emptybinary = convert(varbinary(max), '')
+							                            declare @emptybinary varbinary(""" + eMaxKeyLength + ")\n"
+							+ "                            set @emptybinary = convert(varbinary(" + eMaxKeyLength + "), '')\n"
+							+ """
 							                            select @currentglobal=data from _ZezeDataWithVersion_ where id=@emptybinary
 							                            if @@rowcount > 0
 							                            begin
@@ -392,7 +397,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 							                            end
 							                            else
 							                            begin
-							                                MERGE _ZezeDataWithVersion_ WITH (HOLDLOCK) AS target
+							                                MERGE _ZezeDataWithVersion_ WITH (UPDLOCK, HOLDLOCK) AS target
 							                                USING (SELECT @emptybinary AS id, @global AS data, CAST(0 AS bigint) AS version) AS src
 							                                ON target.id = src.id
 							                                WHEN NOT MATCHED THEN
@@ -455,8 +460,9 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 									select @InstanceCount=count(*) from _ZezeInstances_
 									if @InstanceCount = 0
 									begin
-										declare @emptybinary varbinary(max)
-										set @emptybinary = convert(varbinary(max), '')
+										declare @emptybinary varbinary(""" + eMaxKeyLength + ")\n"
+							+ "										set @emptybinary = convert(varbinary(" + eMaxKeyLength + "), '')\n"
+							+ """
 										delete from _ZezeDataWithVersion_ where id=@emptybinary
 									end
 									set @ReturnValue=0
@@ -929,7 +935,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 	@Override
 	protected void advanceFloorSentinel(Connection conn, String deploymentId, long minActiveEpoch) throws SQLException {
-		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (HOLDLOCK) AS t "
+		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (UPDLOCK, HOLDLOCK) AS t "
 				+ "USING (VALUES (?, " + LeaseFence.FLOOR_SENTINEL_EPOCH + ", " + LeaseFence.FLOOR_SENTINEL_SLOT_ID
 				+ ", ?)) AS s(deployment_id, permission_epoch, slot_id, seq) "
 				+ "ON t.deployment_id = s.deployment_id AND t.permission_epoch = s.permission_epoch AND t.slot_id = s.slot_id "
@@ -945,8 +951,8 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 	@Override
 	public void activateFenceSlot(String deploymentId, long permissionEpoch, int slotId) {
-		// 使用 MERGE WITH (HOLDLOCK) 替代 TRY INSERT CATCH 2627，避免 SET XACT_ABORT ON 下主键冲突导致事务不可提交（Error 3930）
-		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (HOLDLOCK) AS t "
+		// 使用 MERGE WITH (UPDLOCK, HOLDLOCK) 替代 TRY INSERT CATCH 2627，避免 SET XACT_ABORT ON 下主键冲突与 1205 升级死锁
+		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (UPDLOCK, HOLDLOCK) AS t "
 				+ "USING (VALUES (?, ?, ?)) AS s(deployment_id, permission_epoch, slot_id) "
 				+ "ON t.deployment_id = s.deployment_id AND t.permission_epoch = s.permission_epoch AND t.slot_id = s.slot_id "
 				+ "WHEN NOT MATCHED THEN INSERT (deployment_id, permission_epoch, slot_id, state, seq) "
@@ -957,7 +963,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 	@Override
 	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
 		ensureLeaseFenceTable();
-		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (HOLDLOCK) AS t "
+		var sql = "MERGE INTO " + LeaseFence.TABLE_NAME + " WITH (UPDLOCK, HOLDLOCK) AS t "
 				+ "USING (VALUES (?, ?, ?)) AS s(deployment_id, permission_epoch, slot_id) "
 				+ "ON t.deployment_id = s.deployment_id AND t.permission_epoch = s.permission_epoch AND t.slot_id = s.slot_id "
 				+ "WHEN MATCHED THEN UPDATE SET state = " + LeaseFence.STATE_REVOKED + " "

@@ -335,9 +335,13 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			long newWatermark = plan.watermark();
 			try {
 				updateControl(deploymentId, state -> {
+					if (checkTerm)
+						state.requireTerm(shardIndex, expectedGcmTerm, "GC");
 					state.advanceWatermark(newWatermark);
 					return null;
 				});
+			} catch (TermPreemptedException preempted) {
+				throw preempted;
 			} catch (Throwable ex) {
 				logger.warn("persist revokedWatermark={} failed for deployment={}", newWatermark, deploymentId, ex);
 			}
