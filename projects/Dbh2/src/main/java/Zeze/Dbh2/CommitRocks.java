@@ -170,17 +170,25 @@ public class CommitRocks {
 		}
 		var fenceSet = new java.util.HashSet<>(fenceBuckets);
 		var bizFutures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
-		var fenceFutures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
 		for (var e : state.getBuckets()) {
 			if (!fenceSet.contains(e))
 				bizFutures.add(manager.openBucket(e).commitBatch(tid));
 		}
 		awaitCommitFutures(bizFutures);
-		for (var e : state.getBuckets()) {
-			if (fenceSet.contains(e))
-				fenceFutures.add(manager.openBucket(e).commitBatch(tid));
+		if (fenceBuckets.size() == 1) {
+			var fenceFutures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>(1);
+			fenceFutures.add(manager.openBucket(fenceBuckets.getFirst()).commitBatch(tid));
+			awaitCommitFutures(fenceFutures);
+		} else {
+			// 多栅栏桶（如 _ZezeLeaseFence_ 分裂后 activateFenceSlot 跨 floor 桶与 slot 桶）：
+			// 按序提交并等待前置 slot 桶全部 apply 后，最后提交末尾 eFenceCheckFloor 桶释放 floor 共享锁，
+			// 杜绝 floor 锁提前释放导致并发 gcRevokedFences 推进底线并漏删在途 slot 写入进而复活已 GC 旧代次。
+			for (var bucket : fenceBuckets) {
+				var single = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>(1);
+				single.add(manager.openBucket(bucket).commitBatch(tid));
+				awaitCommitFutures(single);
+			}
 		}
-		awaitCommitFutures(fenceFutures);
 	}
 
 	private void awaitCommitFutures(ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>> futures) {
@@ -302,7 +310,16 @@ public class CommitRocks {
 	private record PrepareRetrySpec(String bucket, BPrepareBatch.Data arg, boolean redirected) {
 	}
 
-	private record PrepareRedirectSpec(String bucket, BPrepareBatch.Data batch, boolean fenceBucket) {
+	private record PrepareRedirectSpec(String bucket, BPrepareBatch.Data batch,
+									   boolean fenceBucket, boolean floorCheckBucket) {
+	}
+
+	private static boolean isFloorCheckBatch(BPrepareBatch.Data pb) {
+		for (var op : pb.getBatch().getFenceGuards().values()) {
+			if (op == AbstractDbh2.eFenceCheckFloor)
+				return true;
+		}
+		return false;
 	}
 
 	private static final long CODE_DUPLICATE_TID = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eDuplicateTid);
@@ -406,7 +423,8 @@ public class CommitRocks {
 					batch.getBatch().setFenceGuards(eRefuse.getValue().getFenceGuards());
 					batch.getBatch().setFenced(r.Argument.getBatch().isFenced());
 					boolean isFenceBucket = isFenceTable || !eRefuse.getValue().getFenceGuards().isEmpty();
-					redirects.add(new PrepareRedirectSpec(eRefuse.getKey(), batch, isFenceBucket));
+					boolean isFloorCheck = isFenceBucket && isFloorCheckBatch(batch);
+					redirects.add(new PrepareRedirectSpec(eRefuse.getKey(), batch, isFenceBucket, isFloorCheck));
 				}
 			}
 		}
@@ -438,8 +456,12 @@ public class CommitRocks {
 		if (!redirects.isEmpty()) {
 			for (var redirect : redirects) {
 				state.getBuckets().add(redirect.bucket());
-				if (redirect.fenceBucket() && !state.getFenceBuckets().contains(redirect.bucket()))
-					state.getFenceBuckets().add(redirect.bucket());
+				if (redirect.fenceBucket() && !state.getFenceBuckets().contains(redirect.bucket())) {
+					if (redirect.floorCheckBucket())
+						state.getFenceBuckets().add(redirect.bucket());
+					else
+						state.getFenceBuckets().add(0, redirect.bucket());
+				}
 			}
 			// 必须在派发本轮任何 retrySpecs / redirects RPC 之前落盘保存 ePreparing，
 			// 否则 saveCommitPoint 失败时已发出的 retrySpecs 将绕过 await 与后续 rollbackPrepare 并发竞争。
@@ -599,12 +621,19 @@ public class CommitRocks {
 
 	public static BTransactionState.Data buildTransactionState(BPrepareBatches.Data batches) {
 		var bState = new BTransactionState.Data();
+		var floorCheckBuckets = new ArrayList<String>();
 		for (var e : batches.getDatas().entrySet()) {
 			bState.getBuckets().add(e.getKey());
 			var pb = e.getValue();
-			if (LeaseFence.TABLE_NAME.equals(pb.getTable()) || !pb.getBatch().getFenceGuards().isEmpty())
-				bState.getFenceBuckets().add(e.getKey());
+			if (LeaseFence.TABLE_NAME.equals(pb.getTable()) || !pb.getBatch().getFenceGuards().isEmpty()) {
+				if (isFloorCheckBatch(pb))
+					floorCheckBuckets.add(e.getKey());
+				else
+					bState.getFenceBuckets().add(e.getKey());
+			}
 		}
+		// eFenceCheckFloor 桶始终置于 fenceBuckets 末尾，确保分裂栅栏桶提交时 slot 桶先 apply 再释放 floor 共享锁
+		bState.getFenceBuckets().addAll(floorCheckBuckets);
 		return bState;
 	}
 

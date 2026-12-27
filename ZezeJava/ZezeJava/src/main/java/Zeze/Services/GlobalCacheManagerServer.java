@@ -413,8 +413,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		}
 	}
 
-	private void freezeOnlyByRevokedEpoch(int serverId, long revokedEpoch) {
-		sessionManager.freezeOnlyByRevokedEpoch(serverId, revokedEpoch);
+	private boolean freezeOnlyByRevokedEpoch(int serverId, long revokedEpoch) {
+		return sessionManager.freezeOnlyByRevokedEpoch(serverId, revokedEpoch);
 	}
 
 	private void releaseFrozenReclaimEpoch(long revokedEpoch) {

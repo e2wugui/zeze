@@ -287,10 +287,25 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		return 0;
 	}
 
+	private boolean isReadLeaseFresh(long expectedTerm) {
+		var r = raft;
+		if (r == null)
+			return true;
+		var cfg = r.getRaftConfig();
+		// 最小选举超时 = leaderHeartbeatTimer + ElectionTimeoutBase；预留 500ms（或 ElectionTimeoutBase/2）时钟与调度缓冲
+		long minElectionMs = (long)cfg.getLeaderHeartbeatTimer() + Zeze.Raft.RaftConfig.ElectionTimeoutBase;
+		long headroomMs = Math.min(500L, Math.max(100L, Zeze.Raft.RaftConfig.ElectionTimeoutBase / 2L));
+		long maxAgeNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(100L, minElectionMs - headroomMs));
+		return r.isLeaderQuorumFresh(expectedTerm, maxAgeNanos);
+	}
+
 	@Override
 	protected long ProcessGetRequest(Zeze.Builtin.Dbh2.Get r) throws RocksDBException {
 		if (isBucketNotReady())
 			return errorCode(eBucketNotReady);
+		long readTerm = raft != null ? raft.getLogSequence().getTerm() : 0L;
+		if (!isReadLeaseFresh(readTerm))
+			return Procedure.RaftRetry;
 		stateMachine.counterGet.incrementAndGet();
 		// 直接读取数据库。是否可以读取由raft控制。raft启动时有准备阶段。
 		var bucket = Objects.requireNonNull(stateMachine.getBucket());
@@ -299,6 +314,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if (!bucket.inBucket(metaOnCheck, r.Argument.getDatabase(), r.Argument.getTable(), r.Argument.getKey()))
 			return errorCode(eBucketMismatch);
 		var value = bucket.get(r.Argument.getKey());
+		if (!isReadLeaseFresh(readTerm))
+			return Procedure.RaftRetry;
 		if (null == value || value.size() == 0) { // 空值为分桶墓碑标记，视为不存在
 			var metaOnMiss = bucket.getBucketMeta();
 			if (metaOnMiss != metaOnCheck
@@ -575,6 +592,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	protected long ProcessWalkRequest(Walk r) throws Exception {
 		if (isBucketNotReady())
 			return errorCode(eBucketNotReady);
+		long readTerm = raft != null ? raft.getLogSequence().getTerm() : 0L;
+		if (!isReadLeaseFresh(readTerm))
+			return Procedure.RaftRetry;
 		var bucket = Objects.requireNonNull(stateMachine.getBucket());
 		var metaOnCheck = Objects.requireNonNull(bucket.getBucketMeta());
 		if (isWalkBucketRefuse(r.Argument, metaOnCheck)) {
@@ -589,6 +609,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				r.Argument.isDesc(),
 				r.Argument.getPrefix(),
 				(key, it) -> r.Result.getKeyValues().add(new BWalkKeyValue.Data(key, new Binary(it.value()))));
+		if (!isReadLeaseFresh(readTerm)) {
+			r.Result.getKeyValues().clear();
+			return Procedure.RaftRetry;
+		}
 		// 迭代期间若发生收尾换代，丢弃结果并返回 bucketRefuse 触发客户端重定位
 		if (bucket.getBucketMeta() != metaOnCheck) {
 			r.Result.getKeyValues().clear();
@@ -605,6 +629,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	protected long ProcessWalkKeyRequest(WalkKey r) throws Exception {
 		if (isBucketNotReady())
 			return errorCode(eBucketNotReady);
+		long readTerm = raft != null ? raft.getLogSequence().getTerm() : 0L;
+		if (!isReadLeaseFresh(readTerm))
+			return Procedure.RaftRetry;
 		var bucket = Objects.requireNonNull(stateMachine.getBucket());
 		var metaOnCheck = Objects.requireNonNull(bucket.getBucketMeta());
 		if (isWalkBucketRefuse(r.Argument, metaOnCheck)) {
@@ -619,6 +646,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				r.Argument.isDesc(),
 				r.Argument.getPrefix(),
 				(key, it) -> r.Result.getKeys().add(key));
+		if (!isReadLeaseFresh(readTerm)) {
+			r.Result.getKeys().clear();
+			return Procedure.RaftRetry;
+		}
 		// 同ProcessWalkRequest的正向交错复核。
 		if (bucket.getBucketMeta() != metaOnCheck) {
 			r.Result.getKeys().clear();

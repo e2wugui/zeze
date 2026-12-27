@@ -671,8 +671,12 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					ready = volatileTmp.isDone() || volatileTmp.await(Math.max(1, deadline - System.currentTimeMillis()));
 				} catch (Application.LeaseHaltedError halted) {
 					throw halted;
-				} catch (Throwable ignored) {
+				} catch (Throwable e) {
 					globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
+					if (e instanceof InterruptedException) {
+						Thread.currentThread().interrupt();
+						throw new IllegalStateException("login interrupted.", e);
+					}
 					ready = volatileTmp.isDone();
 				}
 				globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();

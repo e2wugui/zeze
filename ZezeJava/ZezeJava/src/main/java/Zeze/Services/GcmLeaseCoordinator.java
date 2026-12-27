@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.LongConsumer;
 import Zeze.Config;
 import Zeze.Services.LeaseControlPlane.ActiveLeaseRecord;
@@ -102,7 +102,7 @@ public final class GcmLeaseCoordinator {
 	private volatile long nextQuarantineClearRetryBootNanos;
 	private volatile long nextCleanCloseRetryBootNanos;
 	private volatile long nextReclaimExpireRetryBootNanos;
-	private volatile @Nullable BiConsumer<Integer, Long> onReclaimRevoked;
+	private volatile @Nullable BiPredicate<Integer, Long> onReclaimRevoked;
 	private volatile @Nullable LongConsumer onReclaimFenceCommitted;
 	private volatile @Nullable Runnable onDeposed;
 	private final ConcurrentHashMap<Long, PendingReclaimEntry> pendingReclaimByEpoch = new ConcurrentHashMap<>();
@@ -310,8 +310,8 @@ public final class GcmLeaseCoordinator {
 				shardIndex, gcmTerm, pendingReclaimByEpoch.size(), pendingQuarantineEpochs.size(), gcmReclaimTimeoutMs);
 	}
 
-	/** 注册 RECLAIM 超时/退出吊销回调：freezeBeforeFence(serverId, epoch) 在写库前持 slotLock 冻结会话，releaseAfterFence 在墓碑落盘后释放残留键。 */
-	public void setOnReclaimRevoked(@Nullable BiConsumer<Integer, Long> freezeBeforeFence,
+	/** 注册 RECLAIM 超时/退出吊销回调：freezeBeforeFence(serverId, epoch) 在写库前持 slotLock 冻结会话（失权返回 false），releaseAfterFence 在墓碑落盘后释放残留键。 */
+	public void setOnReclaimRevoked(@Nullable BiPredicate<Integer, Long> freezeBeforeFence,
 									@Nullable LongConsumer releaseAfterFence) {
 		this.onReclaimRevoked = freezeBeforeFence;
 		this.onReclaimFenceCommitted = releaseAfterFence;
@@ -320,13 +320,19 @@ public final class GcmLeaseCoordinator {
 	/** 兼容旧单参数 LongConsumer 重载。 */
 	public void setOnReclaimRevoked(@Nullable LongConsumer freezeBeforeFence,
 									@Nullable LongConsumer releaseAfterFence) {
-		this.onReclaimRevoked = freezeBeforeFence != null ? (serverId, ep) -> freezeBeforeFence.accept(ep) : null;
+		this.onReclaimRevoked = freezeBeforeFence != null ? (serverId, ep) -> {
+			freezeBeforeFence.accept(ep);
+			return true;
+		} : null;
 		this.onReclaimFenceCommitted = releaseAfterFence;
 	}
 
 	/** 兼容单回调重载：仅冻结不额外触发释放。 */
 	public void setOnReclaimRevoked(@Nullable LongConsumer callback) {
-		this.onReclaimRevoked = callback != null ? (serverId, ep) -> callback.accept(ep) : null;
+		this.onReclaimRevoked = callback != null ? (serverId, ep) -> {
+			callback.accept(ep);
+			return true;
+		} : null;
 		this.onReclaimFenceCommitted = null;
 	}
 
@@ -470,7 +476,12 @@ public final class GcmLeaseCoordinator {
 	public boolean isEpochRevokedLocal(long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return true;
-		return permissionEpoch <= localRevokedWatermark || localRevokedEpochs.containsKey(permissionEpoch);
+		if (permissionEpoch <= localRevokedWatermark)
+			return true;
+		if (localRevokedEpochs.containsKey(permissionEpoch))
+			return true;
+		// 写方按“先升水位、再删旧缓存”顺序发布；containsKey 未命中后复读水位消除并发水位推进的假阴性
+		return permissionEpoch <= localRevokedWatermark;
 	}
 
 	public boolean isEpochRevoked(long permissionEpoch) {
@@ -628,11 +639,21 @@ public final class GcmLeaseCoordinator {
 			}
 			// 先回调 onReclaimRevoked（在 slotLock 下冻结、移入 frozenReclaimSessions 并同步 markLocalRevoked），
 			// 杜绝提前暴露 localRevoked 触发并发 processReclaim 抢先摘除 sessions 并走多余 +35s 延迟释放。
+			boolean froze = true;
 			var cb = onReclaimRevoked;
 			if (cb != null)
-				cb.accept(rec.serverId(), ep);
-			if (!isLeaderAuthorityValid())
+				froze = cb.test(rec.serverId(), ep);
+			if (!froze || !isLeaderAuthorityValid()) {
+				// 必须将状态从 REVOKING 回退（若已局部吊销冻结则转 REVOKE_FAILED，否则恢复原态），杜绝短暂失权恢复后永久卡死 RECLAIM！
+				var fallbackState = isEpochRevokedLocal(ep)
+						? ReclaimEntryState.REVOKE_FAILED : claimed.previousState();
+				pendingReclaimByEpoch.computeIfPresent(ep, (k, entry) -> {
+					if (entry.state == ReclaimEntryState.REVOKING)
+						entry.state = fallbackState;
+					return entry;
+				});
 				return false;
+			}
 			markLocalRevoked(ep);
 			revokeWithRetry(ep);
 			var afterCb = onReclaimFenceCommitted;

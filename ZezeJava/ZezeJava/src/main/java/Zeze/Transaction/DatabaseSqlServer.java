@@ -304,7 +304,8 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 						                                ROLLBACK TRANSACTION
 						                                return 4
 						                            end
-						                            ; THROW
+						                            if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+						                            THROW
 						                        END CATCH
 						                        set @ReturnValue=0
 						                        COMMIT TRANSACTION
@@ -348,7 +349,8 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 						                                ROLLBACK TRANSACTION
 						                                return 3
 						                            end
-						                            ; THROW
+						                            if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+						                            THROW
 						                        END CATCH
 						                        DECLARE @currentglobal VARBINARY(MAX)
 						                        declare @emptybinary varbinary(max)
@@ -371,7 +373,8 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 						                            BEGIN CATCH
 						                                if ERROR_NUMBER() not in (2627, 2601)
 						                                begin
-						                                    ; THROW
+						                                    if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+						                                    THROW
 						                                end
 						                                select @currentglobal=data from _ZezeDataWithVersion_ where id=@emptybinary
 						                                if @@rowcount > 0 and @currentglobal <> @global

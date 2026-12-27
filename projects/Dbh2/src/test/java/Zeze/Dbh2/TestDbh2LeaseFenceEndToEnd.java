@@ -197,4 +197,30 @@ public class TestDbh2LeaseFenceEndToEnd {
 			env.stopAll();
 		}
 	}
+
+	@Test
+	void testSplitFenceBucketsOrderFloorCheckAtTail() {
+		// R10 F2: _ZezeLeaseFence_ 分裂后，activateFenceSlot 跨 floor 桶与 slot 桶时，
+		// CommitRocks.buildTransactionState 必须把 eFenceCheckFloor 桶排在 fenceBuckets 末尾，
+		// 确保 slot 桶先 apply 再释放 floor 共享锁，防止并发 gcRevokedFences 推进底线漏删并复活旧代次。
+		var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+
+		var floorPb = new Zeze.Builtin.Dbh2.BPrepareBatch.Data();
+		floorPb.setTable(LeaseFence.TABLE_NAME);
+		floorPb.getBatch().getFenceGuards().put(
+				new Zeze.Net.Binary(LeaseFence.encodeKvFloorKey("dep")),
+				AbstractDbh2.eFenceCheckFloor);
+		batches.getDatas().put("bucket-floor-A", floorPb);
+
+		var slotPb = new Zeze.Builtin.Dbh2.BPrepareBatch.Data();
+		slotPb.setTable(LeaseFence.TABLE_NAME);
+		slotPb.getBatch().getFenceGuards().put(
+				new Zeze.Net.Binary(LeaseFence.encodeKvFenceKey("dep", 5L, 0)),
+				AbstractDbh2.eFenceActivateIfAbsent);
+		batches.getDatas().put("bucket-slot-B", slotPb);
+
+		var state = CommitRocks.buildTransactionState(batches);
+		Assertions.assertEquals(java.util.List.of("bucket-slot-B", "bucket-floor-A"), state.getFenceBuckets(),
+				"R10 F2: eFenceCheckFloor bucket must be placed strictly after slot fence buckets");
+	}
 }

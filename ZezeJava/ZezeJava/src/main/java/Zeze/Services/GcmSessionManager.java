@@ -162,24 +162,24 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 	 * RECLAIM 超时/退出吊销前半段（写库前）：持 {@code serverSlotLock(serverId)} 冻结会话并踢出连接，
 	 * 严禁在墓碑落盘前释放残留锁键；待写库成功后由 {@link #releaseFrozenReclaimEpoch(long)} 统一释放。
 	 */
-	void freezeOnlyByRevokedEpoch(int serverId, long revokedEpoch) {
+	boolean freezeOnlyByRevokedEpoch(int serverId, long revokedEpoch) {
 		var activeSessions = host.getSessionsOrNull();
 		if (activeSessions == null)
-			return;
+			return true;
 		var slotLock = host.serverSlotLock(serverId);
 		slotLock.lock();
 		try {
 			var coord = host.getLeaseCoordinator();
 			if (!coord.isLeaderAuthorityValid())
-				return;
+				return false;
 			coord.markLocalRevoked(revokedEpoch);
 			var target = activeSessions.get(serverId);
 			if (target == null || target.permissionEpoch() != revokedEpoch)
-				return;
+				return true;
 			target.lock();
 			try {
 				if (!target.isActive())
-					return;
+					return true;
 				target.markFrozenLocked();
 				target.kickLocked();
 			} finally {
@@ -188,6 +188,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			if (activeSessions.get(serverId) == target)
 				activeSessions.remove(serverId, target);
 			host.getFrozenReclaimSessions().put(revokedEpoch, target);
+			return true;
 		} finally {
 			slotLock.unlock();
 		}

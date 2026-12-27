@@ -125,9 +125,14 @@ public class DatabaseMongoDb extends Database {
 					if (e.getErrorCode() != 48)
 						throw e;
 				}
-				// ReadConcern.SNAPSHOT 由 TransactionOptions 控制，不强加到非事务点查/GC 上。
-				col = mongoDatabase.getCollection(LeaseFence.TABLE_NAME)
-						.withWriteConcern(WriteConcern.MAJORITY);
+				// ReadConcern.SNAPSHOT 由 TransactionOptions 控制，不强加到非事务点查/GC 上；强制主节点读与多数派写。
+				col = mongoDatabase.getCollection(LeaseFence.TABLE_NAME);
+				var maj = col.withWriteConcern(WriteConcern.MAJORITY);
+				if (maj != null)
+					col = maj;
+				var prim = col.withReadPreference(ReadPreference.primary());
+				if (prim != null)
+					col = prim;
 				col.createIndex(Indexes.ascending("deploymentId", "permissionEpoch"));
 				fenceCollection = col;
 			}
@@ -190,6 +195,7 @@ public class DatabaseMongoDb extends Database {
 				session.startTransaction(TransactionOptions.builder()
 						.readConcern(ReadConcern.SNAPSHOT)
 						.writeConcern(WriteConcern.MAJORITY)
+						.readPreference(ReadPreference.primary())
 						.build());
 				try {
 					// 触碰底线哨兵文档（递增 touch 获取 WiredTiger 写锁），消除 SNAPSHOT 隔离下的写偏斜（与 gcRevokedFences 严格串行）
@@ -315,6 +321,7 @@ public class DatabaseMongoDb extends Database {
 				session.startTransaction(TransactionOptions.builder()
 						.readConcern(ReadConcern.SNAPSHOT)
 						.writeConcern(WriteConcern.MAJORITY)
+						.readPreference(ReadPreference.primary())
 						.build());
 				try {
 					col.bulkWrite(session, writes);
@@ -455,9 +462,11 @@ public class DatabaseMongoDb extends Database {
 		}
 
 		private MongoCollection<Document> readControlCollection() {
-			// 副本集/分片集群强制 LINEARIZABLE 读：防分区旧 Primary 在退位前返回陈旧 gcmTerm 触发读租约脑裂
+			// 副本集/分片/负载均衡集群强制 LINEARIZABLE 读：防分区旧 Primary 在退位前返回陈旧 gcmTerm 触发读租约脑裂
 			var desc = mongoClient.getClusterDescription();
-			if (desc != null && (desc.getType() == ClusterType.REPLICA_SET || desc.getType() == ClusterType.SHARDED)) {
+			if (desc != null && (desc.getType() == ClusterType.REPLICA_SET
+					|| desc.getType() == ClusterType.SHARDED
+					|| desc.getType() == ClusterType.LOAD_BALANCED)) {
 				var lin = controlCollection.withReadConcern(ReadConcern.LINEARIZABLE);
 				if (lin != null)
 					return lin;
@@ -537,6 +546,7 @@ public class DatabaseMongoDb extends Database {
 			session.startTransaction(TransactionOptions.builder()
 					.readConcern(ReadConcern.SNAPSHOT)
 					.writeConcern(WriteConcern.MAJORITY)
+					.readPreference(ReadPreference.primary())
 					.build());
 		}
 
@@ -590,7 +600,9 @@ public class DatabaseMongoDb extends Database {
 					throw e;
 			}
 			this.isNew = isNew;
-			this.collection = mongoDatabase.getCollection(name);
+			var col = mongoDatabase.getCollection(name);
+			var prim = col.withReadPreference(ReadPreference.primary());
+			this.collection = prim != null ? prim : col;
 		}
 
 		@Override

@@ -2724,4 +2724,146 @@ public class TestGcmLeaseFenceAndFailover {
 			db.close();
 		}
 	}
+
+	@Test
+	public void testR10AuditRegressions() throws Exception {
+		Task.tryInitThreadPool();
+		int seq = nextUrlSeq.getAndIncrement();
+		String dbUrl = "lease_fence_r10_" + seq;
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl(dbUrl);
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			var cpMem = new InMemoryLeaseControlPlane(List.of(db));
+
+			// 1. R10 F1 (Mode 1A): executeClaimedReclaimRevoke 在 onReclaimRevoked 回调期间短暂失权，
+			//    绝不能把 entry 永久卡死在 REVOKING；恢复领导权后下一次 tick 必须完成吊销并退出 RECLAIM！
+			String dep1A = "dep-r10-f1a-" + seq;
+			var seed1A = GcmLeaseCoordinator.open(null, cpMem, List.of(db), dep1A, 0, 1, "topo-1a", 30_000, 35_000, 16);
+			long ep1A = seed1A.allocateEpochAndRegister(801, 8001L);
+			seed1A.close();
+			var coord1A = GcmLeaseCoordinator.open(null, cpMem, List.of(db), dep1A, 0, 1, "topo-1a", 30_000, 35_000, 16);
+			try {
+				var deadlineField = GcmLeaseCoordinator.class.getDeclaredField("leaderLeaseDeadlineBootNanos");
+				deadlineField.setAccessible(true);
+				var deadlineAtomic = (java.util.concurrent.atomic.AtomicLong)deadlineField.get(coord1A);
+				var lapseOnce = new AtomicBoolean(true);
+				var afterCommitted = new AtomicBoolean(false);
+				coord1A.setOnReclaimRevoked((sid, ep) -> {
+					if (lapseOnce.compareAndSet(true, false)) {
+						// 模拟 freezeOnlyByRevokedEpoch 已局部标记后短暂失权（非 deposed）
+						coord1A.markLocalRevoked(ep);
+						deadlineAtomic.set(BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1));
+					}
+					return true;
+				}, ep -> afterCommitted.set(true));
+
+				writeField(coord1A, "reclaimDeadlineBootNanos", BootClock.bootTimeNanos() - 1L);
+				coord1A.tickReclaimTimeout();
+				var finishing1A = (AtomicBoolean)readField(coord1A, "finishingReclaim");
+				long wait1 = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while ((finishing1A.get() || lapseOnce.get()) && System.nanoTime() < wait1)
+					Thread.sleep(10);
+				Assertions.assertFalse(coord1A.isReclaimRevoking(ep1A),
+						"R10 F1a: Transient authority lapse must NOT leave pending reclaim entry stuck in REVOKING");
+				Assertions.assertTrue(coord1A.isReclaiming());
+
+				// 恢复领导权并跳过 2s 退避窗 -> 下一次 tick 必须完成 DB 吊销、触发释放回调并退出 RECLAIM
+				deadlineAtomic.set(BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(10));
+				writeField(coord1A, "nextReclaimExpireRetryBootNanos", 0L);
+				coord1A.tickReclaimTimeout();
+				long wait2 = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (coord1A.isReclaiming() && System.nanoTime() < wait2)
+					Thread.sleep(10);
+				Assertions.assertFalse(coord1A.isReclaiming(),
+						"R10 F1a: Shard must recover from transient lapse and exit RECLAIM cleanly");
+				Assertions.assertTrue(afterCommitted.get(),
+						"R10 F1a: onReclaimFenceCommitted must fire after recovery");
+				Assertions.assertTrue(coord1A.isEpochRevoked(ep1A));
+			} finally {
+				coord1A.close();
+			}
+
+			// 2. R10 F1 (Mode 1B): onReclaimRevoked 返回 false（内部因瞬态失权跳过冻结），即使外层随后恢复权威也不得跳过冻结完成吊销
+			String dep1B = "dep-r10-f1b-" + seq;
+			var seed1B = GcmLeaseCoordinator.open(null, cpMem, List.of(db), dep1B, 0, 1, "topo-1b", 30_000, 35_000, 16);
+			long ep1B = seed1B.allocateEpochAndRegister(802, 8002L);
+			seed1B.close();
+			var coord1B = GcmLeaseCoordinator.open(null, cpMem, List.of(db), dep1B, 0, 1, "topo-1b", 30_000, 35_000, 16);
+			try {
+				var cbCalls = new AtomicInteger();
+				coord1B.setOnReclaimRevoked((sid, ep) -> {
+					cbCalls.incrementAndGet();
+					return false; // 模拟 freezeOnlyByRevokedEpoch 失权早退
+				}, null);
+				writeField(coord1B, "reclaimDeadlineBootNanos", BootClock.bootTimeNanos() - 1L);
+				coord1B.tickReclaimTimeout();
+				var finishing1B = (AtomicBoolean)readField(coord1B, "finishingReclaim");
+				long wait = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while ((finishing1B.get() || cbCalls.get() == 0) && System.nanoTime() < wait)
+					Thread.sleep(10);
+				Assertions.assertTrue(coord1B.isReclaiming(),
+						"R10 F1b: Aborted freeze (false) must NOT exit RECLAIM");
+				Assertions.assertFalse(coord1B.isReclaimRevoking(ep1B),
+						"R10 F1b: Aborted freeze must revert REVOKING back to PENDING");
+				Assertions.assertNotNull(coord1B.matchPendingReclaim(802, 8002L, ep1B),
+						"R10 F1b: Reverted entry must return to PENDING");
+				Assertions.assertFalse(coord1B.isEpochRevokedLocal(ep1B),
+						"R10 F1b: Aborted freeze must NOT pollute localRevokedEpochs");
+			} finally {
+				coord1B.close();
+			}
+
+			// 3. R10 F5 & F9: DatabaseMongoDb 在 LOAD_BALANCED 拓扑下强制 LINEARIZABLE 读，
+			//    且 fenceCollection 与 TableMongoDb 均强制 ReadPreference.primary()
+			var mockClient = org.mockito.Mockito.mock(com.mongodb.client.MongoClient.class);
+			var mockMongoDb = org.mockito.Mockito.mock(com.mongodb.client.MongoDatabase.class);
+			@SuppressWarnings("unchecked")
+			var mockCol = (com.mongodb.client.MongoCollection<org.bson.Document>)
+					org.mockito.Mockito.mock(com.mongodb.client.MongoCollection.class);
+			@SuppressWarnings("unchecked")
+			var mockFind = (com.mongodb.client.FindIterable<org.bson.Document>)
+					org.mockito.Mockito.mock(com.mongodb.client.FindIterable.class);
+			org.mockito.Mockito.when(mockClient.getDatabase(org.mockito.ArgumentMatchers.anyString()))
+					.thenReturn(mockMongoDb);
+			org.mockito.Mockito.when(mockClient.getClusterDescription()).thenReturn(
+					new com.mongodb.connection.ClusterDescription(
+							com.mongodb.connection.ClusterConnectionMode.LOAD_BALANCED,
+							com.mongodb.connection.ClusterType.LOAD_BALANCED,
+							List.of()));
+			org.mockito.Mockito.when(mockMongoDb.getCollection(org.mockito.ArgumentMatchers.anyString()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withWriteConcern(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withReadPreference(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withReadConcern(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.find(org.mockito.ArgumentMatchers.any(org.bson.conversions.Bson.class)))
+					.thenReturn(mockFind);
+			org.mockito.Mockito.when(mockFind.first()).thenReturn(null);
+
+			var mongoConf = new Config.DatabaseConf();
+			mongoConf.setDatabaseType(Config.DbType.MongoDb);
+			mongoConf.setDatabaseUrl("mongodb://127.0.0.1:27017/zeze_lb");
+			var mongoCtor = Zeze.Transaction.DatabaseMongoDb.class.getDeclaredConstructor(
+					Application.class, Config.DatabaseConf.class, com.mongodb.client.MongoClient.class);
+			mongoCtor.setAccessible(true);
+			var mongoDb = mongoCtor.newInstance(null, mongoConf, mockClient);
+			try {
+				mongoDb.requireDirectOperates().getDataWithVersion(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{7}));
+				mongoDb.ensureLeaseFenceTable();
+				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeastOnce())
+						.withReadConcern(com.mongodb.ReadConcern.LINEARIZABLE);
+				// TableMongoDb(schemas) + OperatesMongoDb(controlCollection) + fenceCollection 均须设 ReadPreference.primary()
+				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeast(3))
+						.withReadPreference(com.mongodb.ReadPreference.primary());
+			} finally {
+				mongoDb.close();
+			}
+		} finally {
+			db.close();
+		}
+	}
 }

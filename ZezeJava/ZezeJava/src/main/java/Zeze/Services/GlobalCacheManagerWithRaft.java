@@ -1587,8 +1587,6 @@ public class GlobalCacheManagerWithRaft
 						return 0;
 					}
 					oldRevoked = true;
-				} else if (oldEpochToRevoke > 0) {
-					leaseCoordinator.markClosedCleanlyAsync(oldEpochToRevoke);
 				}
 
 				// 仅在吊销确认成功（或无需吊销）后才冻结踢出并从 sessions 摘除 old，杜绝瞬态失败导致 sessions 变空被 ReLogin/rebuild 复活或重置过期计时
@@ -1641,6 +1639,9 @@ public class GlobalCacheManagerWithRaft
 						return 0;
 					}
 					newEpochPersisted = true;
+					// 仅在新租约已写入 Raft 后才注销无需吊销的旧空代次，避免切主前延迟异步任务误删已在新主复活的旧空会话
+					if (!oldRevoked && oldEpochToRevoke > 0)
+						leaseCoordinator.markClosedCleanlyAsync(oldEpochToRevoke);
 
 					var newLease = new CacheHolder(this, serverId, instanceId, newEpoch, term);
 					newLease.setDebugMode(rpc.Argument.isDebugMode());
@@ -1672,8 +1673,10 @@ public class GlobalCacheManagerWithRaft
 					// 若旧租约已完成吊销与释锁但新租约尚未落盘即中止，必须落盘推进旧 SessionLease 状态，杜绝 ReLogin 复活已释锁旧代
 					if (!newEpochPersisted && oldEpochToRevoke > 0) {
 						try {
-							persistSessionLeaseState(serverId, oldEpochToRevoke, oldInstanceId,
+							long persistOldRc = persistSessionLeaseState(serverId, oldEpochToRevoke, oldInstanceId,
 									oldRevoked ? LEASE_STATE_REVOKED : LEASE_STATE_CLOSED, term, oldEpochToRevoke);
+							if (persistOldRc == 0 && !oldRevoked)
+								leaseCoordinator.markClosedCleanlyAsync(oldEpochToRevoke);
 						} catch (Throwable ex) {
 							logger.warn("Login abort cleanup persistSessionLeaseState failed serverId={} oldEpoch={}",
 									serverId, oldEpochToRevoke, ex);

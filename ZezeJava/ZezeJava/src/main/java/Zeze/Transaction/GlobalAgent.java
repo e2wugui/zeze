@@ -612,9 +612,13 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 		if (rc == GlobalCacheManagerConst.GcmReclaiming
 				|| rc == GlobalCacheManagerConst.GcmNotLeader
-				|| rc == GlobalCacheManagerConst.AcquireNotLogin) {
-			if (rc == GlobalCacheManagerConst.GcmNotLeader || rc == GlobalCacheManagerConst.AcquireNotLogin)
+				|| rc == GlobalCacheManagerConst.AcquireNotLogin
+				|| rc == GlobalCacheManagerConst.BindConflict) {
+			if (rc == GlobalCacheManagerConst.GcmNotLeader
+					|| rc == GlobalCacheManagerConst.AcquireNotLogin
+					|| rc == GlobalCacheManagerConst.BindConflict) {
 				socket.close(transientGcmErrorException);
+			}
 			var msg = "Acquire transient GCM state: code=" + rc + " key=" + gkey;
 			var trans = Transaction.getCurrent();
 			if (trans == null || trans.isCompleted())

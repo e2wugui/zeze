@@ -368,4 +368,37 @@ public class TestGlobalCacheManagerWithRaftAgentLogin {
 			gcmAgent.stop();
 		}
 	}
+
+	@Test
+	@Timeout(20)
+	public void testWaitLoginSuccessHonorsInterruptAndRestoresFlag(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftXml = tempDir.resolve("raft-gcm-interrupt.xml");
+		Files.writeString(raftXml, """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="test_raft_gcm_interrupt">
+					<node Host="127.0.0.1" Port="19633"/>
+				</raft>
+				""");
+		var app = newTestApp(7004, 15_000);
+		var gcmAgent = new GlobalCacheManagerWithRaftAgent(app, new String[]{raftXml.toString()});
+		try {
+			var raftAgent = gcmAgent.getAgents()[0];
+			long startMs = System.currentTimeMillis();
+			Thread.currentThread().interrupt();
+			try {
+				var ex = Assertions.assertThrows(IllegalStateException.class, raftAgent::waitLoginSuccess,
+						"R10 F7: waitLoginSuccess must fail fast on interrupt instead of swallowing InterruptedException");
+				Assertions.assertTrue(requireNonNull(ex.getMessage()).contains("interrupted"));
+				Assertions.assertTrue(Thread.currentThread().isInterrupted(),
+						"R10 F7: waitLoginSuccess must preserve thread interrupt flag");
+				Assertions.assertTrue(System.currentTimeMillis() - startMs < 2_000,
+						"R10 F7: interrupted waitLoginSuccess must not block for loginTimeout");
+			} finally {
+				Thread.interrupted(); // 清理当前测试线程中断标记，避免污染同线程后续用例
+			}
+		} finally {
+			gcmAgent.stop();
+		}
+	}
 }
