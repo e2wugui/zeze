@@ -229,8 +229,7 @@ public abstract class DatabaseJdbc extends Database {
 					+ LeaseFence.STATE_ACTIVE + " AND seq<?";
 	private static final String SQL_GC_REVOKED_FENCES =
 			"DELETE FROM " + LeaseFence.TABLE_NAME
-					+ " WHERE deployment_id=? AND permission_epoch>? AND permission_epoch<? AND state="
-					+ LeaseFence.STATE_REVOKED;
+					+ " WHERE deployment_id=? AND permission_epoch>? AND permission_epoch<?";
 	protected static final String SQL_SELECT_FLOOR_FOR_SHARE_STANDARD =
 			"SELECT seq FROM " + LeaseFence.TABLE_NAME
 					+ " WHERE deployment_id=? AND permission_epoch=" + LeaseFence.FLOOR_SENTINEL_EPOCH

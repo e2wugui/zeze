@@ -34,7 +34,8 @@ final class LeaseFenceDatabaseContractSupport {
 
 		var dep = "zeze_fence_" + UUID.randomUUID().toString().replace("-", "");
 		long ep1 = 1001L;
-		long ep2 = 1002L;
+		long epClean = 1002L;
+		long ep2 = 1003L;
 		int maxSlots = 8;
 
 		try {
@@ -73,7 +74,15 @@ final class LeaseFenceDatabaseContractSupport {
 			assertFenceRejected(db, bizTable, dep, ep1, 5, 1L, 4, 44);
 			assertNull(bizTable.find(integer(4)), "revoked-before-activate tombstone must block writes");
 
-			// 7. 新 epoch 多槽位独立并发可用 + gcRevokedFences 清理旧已吊销行且保留活跃新 epoch
+			// 7. 新 epoch 多槽位独立并发可用 + 干净关闭未吊销的 epClean + gcRevokedFences 清理全部低于 ep2 的旧行（含 ACTIVE）且保留活跃 ep2
+			db.activateFenceSlot(dep, epClean, 0);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, dep, epClean, 0, 1L);
+				bizTable.replace(tx, integer(8), integer(88));
+				tx.commit();
+			}
+			assertValue(bizTable, 8, 88);
+
 			db.activateFenceSlot(dep, ep2, 0);
 			db.activateFenceSlot(dep, ep2, 1);
 			try (var tx = db.beginTransaction()) {
@@ -102,6 +111,9 @@ final class LeaseFenceDatabaseContractSupport {
 					"delayed activateFenceSlot below GC floor must be rejected");
 			assertFenceRejected(db, bizTable, dep, ep1, 0, 1L, 7, 77);
 			assertNull(bizTable.find(integer(7)), "below-floor epoch write must not persist");
+			// R8 F5: 干净关闭未吊销的 epClean（原 STATE_ACTIVE）在 GC 后也必须物理删除，不得泄漏且后续提交必被拒绝
+			assertFenceRejected(db, bizTable, dep, epClean, 0, 2L, 9, 99);
+			assertNull(bizTable.find(integer(9)), "cleanly-closed epoch below GC floor must be removed and rejected");
 		} finally {
 			// 清理本用例写入的 _ZezeLeaseFence_ 行
 			try {

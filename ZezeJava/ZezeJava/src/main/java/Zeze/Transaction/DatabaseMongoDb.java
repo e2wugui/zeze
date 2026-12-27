@@ -126,7 +126,7 @@ public class DatabaseMongoDb extends Database {
 				// ReadConcern.SNAPSHOT 由 TransactionOptions 控制，不强加到非事务点查/GC 上。
 				col = mongoDatabase.getCollection(LeaseFence.TABLE_NAME)
 						.withWriteConcern(WriteConcern.MAJORITY);
-				col.createIndex(Indexes.ascending("deploymentId", "state", "permissionEpoch"));
+				col.createIndex(Indexes.ascending("deploymentId", "permissionEpoch"));
 				fenceCollection = col;
 			}
 			return col;
@@ -407,8 +407,7 @@ public class DatabaseMongoDb extends Database {
 			col.deleteMany(Filters.and(
 					Filters.eq("deploymentId", deploymentId),
 					Filters.gt("permissionEpoch", LeaseFence.FLOOR_SENTINEL_EPOCH),
-					Filters.lt("permissionEpoch", minActiveEpoch),
-					Filters.eq("state", LeaseFence.STATE_REVOKED)));
+					Filters.lt("permissionEpoch", minActiveEpoch)));
 		} catch (Throwable e) {
 			logger.warn("mongo gcRevokedFences failed: deployment={}, minActiveEpoch={}", deploymentId, minActiveEpoch, e);
 		}

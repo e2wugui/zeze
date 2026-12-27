@@ -232,6 +232,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 			sessions = new LongConcurrentHashMap<>(4096);
 			global = new ConcurrentHashMap<>(gcmConfig.initialCapacity);
+			frozenReclaimSessions.clear();
 
 			var effDeployId = !deploymentId.isEmpty() ? deploymentId
 					: (!gcmConfig.deploymentId.isEmpty() ? gcmConfig.deploymentId : config.getName());
@@ -445,6 +446,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				getPerf().close();
 			if (leaseCoordinator != null)
 				leaseCoordinator.close();
+			frozenReclaimSessions.clear();
 		} finally {
 			stopping = false;
 			unlock();
@@ -1530,70 +1532,90 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				var errorFreshAcquire = new OutObject<>(Boolean.FALSE);
 
 				Action0 lastStage = () -> {
-					var involved = new ArrayList<CacheHolder>(reduceSucceed.size() + 1);
-					involved.add(sender);
-					for (var it = reduceSucceed.iterator(); it.moveToNext(); )
-						involved.add(it.value());
-
-					long nowBoot = BootClock.bootTimeNanos();
-					CacheHolder expiredSender = null;
-					long resultCode;
-					int resultState = StateInvalid;
-					var coord = getLeaseCoordinator();
-					var locked = lockLeasesSorted(involved);
+					boolean pendingOwned = true;
 					try {
-						// 仅移除仍处于 ACTIVE 的其他已降级者；已冻结持有者（含 sender 自身）绝不提前摘除！
-						for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
-							var succeed = it.value();
-							if (succeed != sender && succeed.leaseState == LeaseState.ACTIVE) {
-								succeed.acquired.remove(gKey);
-								cs.share.remove(succeed);
+						var involved = new ArrayList<CacheHolder>(reduceSucceed.size() + 1);
+						involved.add(sender);
+						for (var it = reduceSucceed.iterator(); it.moveToNext(); )
+							involved.add(it.value());
+
+						long nowBoot = BootClock.bootTimeNanos();
+						CacheHolder expiredSender = null;
+						long resultCode;
+						int resultState = StateInvalid;
+						var coord = getLeaseCoordinator();
+						var locked = lockLeasesSorted(involved);
+						try {
+							// 仅移除仍处于 ACTIVE 的其他已降级者；已冻结持有者（含 sender 自身）绝不提前摘除！
+							for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
+								var succeed = it.value();
+								if (succeed != sender && succeed.leaseState == LeaseState.ACTIVE) {
+									succeed.acquired.remove(gKey);
+									cs.share.remove(succeed);
+								}
 							}
+
+							if (!coord.isLeaderAuthorityValid()) {
+								resultCode = GcmNotLeader;
+							} else if (sender.leaseState != LeaseState.ACTIVE
+									|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+								// 严禁移除已冻结 sender 在 cs.share 的占位，也不得复活已冻结/回收的申请者！
+								resultCode = inactiveSessionErrorCode(coord, sender);
+							} else if (sender.isExpired(nowBoot)) {
+								expiredSender = sender;
+								resultCode = SessionRevoked;
+							} else if (cs.share.isEmpty() || (senderIsShare && cs.share.size() == 1 && cs.share.contains(sender))) {
+								if (senderIsShare)
+									cs.share.remove(sender);
+								sender.acquired.put(gKey, StateModify);
+								sender.everGranted = true;
+								sender.refreshActiveLocked(nowBoot);
+								cs.modify = sender;
+								resultState = StateModify;
+								resultCode = 0;
+							} else {
+								//noinspection DataFlowIssue
+								resultCode = errorFreshAcquire.value ? StateReduceErrorFreshAcquire : AcquireModifyFailed;
+							}
+						} finally {
+							unlockLeases(locked);
 						}
 
-						if (!coord.isLeaderAuthorityValid()) {
-							resultCode = GcmNotLeader;
-						} else if (sender.leaseState != LeaseState.ACTIVE
-								|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
-							// 严禁移除已冻结 sender 在 cs.share 的占位，也不得复活已冻结/回收的申请者！
-							resultCode = inactiveSessionErrorCode(coord, sender);
-						} else if (sender.isExpired(nowBoot)) {
-							expiredSender = sender;
-							resultCode = SessionRevoked;
-						} else if (cs.share.isEmpty() || (senderIsShare && cs.share.size() == 1 && cs.share.contains(sender))) {
-							if (senderIsShare)
-								cs.share.remove(sender);
-							sender.acquired.put(gKey, StateModify);
-							sender.everGranted = true;
-							sender.refreshActiveLocked(nowBoot);
-							cs.modify = sender;
-							resultState = StateModify;
-							resultCode = 0;
+						if (cs.modify == null && cs.share.isEmpty()) {
+							cs.acquireStatePending = StateRemoved;
+							operationGlobal.remove(gKey, cs);
 						} else {
-							//noinspection DataFlowIssue
-							resultCode = errorFreshAcquire.value ? StateReduceErrorFreshAcquire : AcquireModifyFailed;
+							cs.acquireStatePending = StateInvalid;
 						}
+						pendingOwned = false;
+						cs.lock.notifyAllWait();
+						if (expiredSender != null) {
+							boolean frozen = freezeAndRevokeLease(expiredSender, false, true, true);
+							resultCode = revokeResultErrorCode(coord, expiredSender, frozen);
+						}
+						rpc.Result.state = resultState;
+						if (resultCode == 0)
+							rpc.Result.reducedTid = state.reduceTid;
+						rpc.SendResultCode(resultCode);
+						if (ENABLE_PERF)
+							getPerf().onAcquireEnd(rpc, StateModify);
+					} catch (Throwable ex) {
+						logger.error("AcquireModifyAsync.lastStage", ex);
+						rpc.Result.state = StateInvalid;
+						rpc.SendResultCode(AcquireException);
+						if (ENABLE_PERF)
+							getPerf().onAcquireEnd(rpc, StateModify);
 					} finally {
-						unlockLeases(locked);
+						if (pendingOwned && cs.acquireStatePending == StateModify) {
+							if (cs.modify == null && cs.share.isEmpty()) {
+								cs.acquireStatePending = StateRemoved;
+								operationGlobal.remove(gKey, cs);
+							} else {
+								cs.acquireStatePending = StateInvalid;
+							}
+							cs.lock.notifyAllWait();
+						}
 					}
-
-					if (cs.modify == null && cs.share.isEmpty()) {
-						cs.acquireStatePending = StateRemoved;
-						operationGlobal.remove(gKey, cs);
-					} else {
-						cs.acquireStatePending = StateInvalid;
-					}
-					cs.lock.notifyAllWait();
-					if (expiredSender != null) {
-						boolean frozen = freezeAndRevokeLease(expiredSender, false, true, true);
-						resultCode = revokeResultErrorCode(coord, expiredSender, frozen);
-					}
-					rpc.Result.state = resultState;
-					if (resultCode == 0)
-						rpc.Result.reducedTid = state.reduceTid;
-					rpc.SendResultCode(resultCode);
-					if (ENABLE_PERF)
-						getPerf().onAcquireEnd(rpc, StateModify);
 				};
 
 				if (!cs.share.isEmpty() && (!senderIsShare || !reducePending.isEmpty())) {

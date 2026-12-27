@@ -206,13 +206,13 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	}
 
 	public final void assertLeaseValidOrHalt() {
-		if (!leaseEnabled)
-			return;
 		var s = leaseState;
 		if (s == GlobalAgent.LeaseState.TAINTED_HALT) {
 			zeze.haltNow(44001, leaseLogPrefix() + " lease tainted on shard=" + globalCacheManagerHashIndex);
 			return;
 		}
+		if (!leaseEnabled)
+			return;
 		if ((s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING)
 				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
 				&& BootClock.bootTimeNanos() >= leaseDeadlineBootNanos) {

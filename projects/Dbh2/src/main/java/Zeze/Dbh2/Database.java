@@ -160,7 +160,9 @@ public class Database extends Zeze.Transaction.Database {
 
 	@Override
 	public boolean supportsLeaseFence() {
-		return true;
+		// 多服范式 D 要求独立 CommitServer（LocalCommit=false），否则 GS 崩溃带走进程内 CommitRocks 将致 2PC 栅栏键永久死锁
+		var cfg = dbh2AgentManager.getDbh2Config();
+		return cfg != null && !cfg.isLocalCommit();
 	}
 
 	private Dbh2Table getOrCreateFenceTable() {
@@ -200,7 +202,8 @@ public class Database extends Zeze.Transaction.Database {
 
 	@Override
 	public void ensureLeaseFenceTable() {
-		if (dbh2AgentManager.getDbh2Config().isLocalCommit() && localCommitFenceWarned.compareAndSet(false, true)) {
+		var cfg = dbh2AgentManager.getDbh2Config();
+		if (cfg != null && cfg.isLocalCommit() && localCommitFenceWarned.compareAndSet(false, true)) {
 			logger.warn("Dbh2 LeaseFence enabled with LocalCommit=true (in-process coordinator). "
 					+ "Multi-GS production deployments should use a dedicated CommitServer (LocalCommit=false) "
 					+ "so 2PC commitPoint/redo survives GS crash.");
@@ -316,7 +319,7 @@ public class Database extends Zeze.Transaction.Database {
 				if (rawVal.length < 9)
 					return true;
 				var valBb = ByteBuffer.Wrap(rawVal);
-				if (LeaseFence.decodeKvFenceState(valBb) != LeaseFence.STATE_REVOKED)
+				if (LeaseFence.decodeKvFenceState(valBb) == LeaseFence.STATE_FLOOR)
 					return true;
 				var keyBb = ByteBuffer.Wrap(rawKey);
 				var dep = keyBb.ReadString();

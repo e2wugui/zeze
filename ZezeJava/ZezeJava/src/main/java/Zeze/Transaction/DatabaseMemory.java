@@ -218,8 +218,7 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 			fences.put(floorKey, new FenceRow(LeaseFence.STATE_FLOOR, nextFloor));
 			fences.entrySet().removeIf(e -> e.getKey().deploymentId().equals(deploymentId)
 					&& e.getKey().permissionEpoch() > LeaseFence.FLOOR_SENTINEL_EPOCH
-					&& e.getKey().permissionEpoch() < minActiveEpoch
-					&& e.getValue().state() == LeaseFence.STATE_REVOKED);
+					&& e.getKey().permissionEpoch() < minActiveEpoch);
 		} finally {
 			lock.writeLock().unlock();
 		}

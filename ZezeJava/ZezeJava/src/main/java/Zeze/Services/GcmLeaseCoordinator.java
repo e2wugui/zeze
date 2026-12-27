@@ -101,6 +101,7 @@ public final class GcmLeaseCoordinator {
 	private volatile long nextFailedRevokeRetryBootNanos;
 	private volatile long nextQuarantineClearRetryBootNanos;
 	private volatile long nextCleanCloseRetryBootNanos;
+	private volatile long nextReclaimExpireRetryBootNanos;
 	private volatile @Nullable BiConsumer<Integer, Long> onReclaimRevoked;
 	private volatile @Nullable LongConsumer onReclaimFenceCommitted;
 	private volatile @Nullable Runnable onDeposed;
@@ -181,13 +182,14 @@ public final class GcmLeaseCoordinator {
 		LeaseControlPlane cp = LeaseControlPlaneFactory.openControlPlane(
 				config, injectedControlPlane, injectedDatabases, deploymentId, owned, ownedProviders);
 
-		var topoHash = sha256Hex(topologySpec.isEmpty() ? ("shardCount=" + shardCount) : topologySpec);
+		int effShardCount = Math.max(1, shardCount);
+		var topoHash = sha256Hex(topologySpec.isEmpty() ? ("shardCount=" + effShardCount) : topologySpec);
 		GcmLeaseCoordinator coord;
 		try {
 			coord = new GcmLeaseCoordinator(
 					deploymentId.isEmpty() ? "default" : deploymentId,
 					shardIndex,
-					Math.max(1, shardCount),
+					effShardCount,
 					topoHash,
 					effLeaseMs,
 					effReclaimMs,
@@ -605,11 +607,11 @@ public final class GcmLeaseCoordinator {
 		return entry != null && entry.state == ReclaimEntryState.REVOKING;
 	}
 
-	private void executeClaimedReclaimRevoke(ActiveLeaseRecord rec) {
+	private boolean executeClaimedReclaimRevoke(ActiveLeaseRecord rec) {
 		long ep = rec.permissionEpoch();
 		try {
 			if (closed.get() || deposed.get())
-				return;
+				return false;
 			// 先回调 onReclaimRevoked（在 slotLock 下冻结、移入 frozenReclaimSessions 并同步 markLocalRevoked），
 			// 杜绝提前暴露 localRevoked 触发并发 processReclaim 抢先摘除 sessions 并走多余 +35s 延迟释放。
 			var cb = onReclaimRevoked;
@@ -621,11 +623,14 @@ public final class GcmLeaseCoordinator {
 			if (afterCb != null)
 				afterCb.accept(ep);
 			completeReclaim(ep);
+			return true;
 		} catch (CoordinatorClosedException ignored) {
 			// 正常关闭中止，绝不误触发 markDeposed
+			return false;
 		} catch (TermPreemptedException preempted) {
 			if (!closed.get())
 				markDeposed(preempted.getMessage());
+			return false;
 		} catch (Throwable ex) {
 			// 失败保留 REVOKING->REVOKE_FAILED 状态，由下一轮 tickReclaimTimeout 重试，绝不泄漏 frozenReclaimSessions
 			pendingReclaimByEpoch.computeIfPresent(ep, (k, entry) -> {
@@ -634,6 +639,7 @@ public final class GcmLeaseCoordinator {
 				return entry;
 			});
 			logger.error("RECLAIM revoke failed for epoch={}, marked REVOKE_FAILED for retry (fail-closed)", ep, ex);
+			return false;
 		}
 	}
 
@@ -851,8 +857,10 @@ public final class GcmLeaseCoordinator {
 			reclaiming = false;
 			return;
 		}
-		if (nowBoot < reclaimDeadlineBootNanos || !finishingReclaim.compareAndSet(false, true))
+		if (nowBoot < reclaimDeadlineBootNanos || nowBoot < nextReclaimExpireRetryBootNanos
+				|| !finishingReclaim.compareAndSet(false, true)) {
 			return;
+		}
 		var expiredKeys = new ArrayList<>(pendingReclaimByEpoch.keySet());
 		var expiredQuarantine = new ArrayList<>(pendingQuarantineEpochs);
 		try {
@@ -865,8 +873,13 @@ public final class GcmLeaseCoordinator {
 						var claimed = claimReclaimEntryForRevoke(ep);
 						if (claimed == null)
 							continue;
-						executeClaimedReclaimRevoke(claimed);
-						revokedCount++;
+						if (executeClaimedReclaimRevoke(claimed)) {
+							revokedCount++;
+						} else {
+							// DB 故障熔断：终止本轮 O(N*16) 重试风暴并退避 2s，由后续 tick 继续排空
+							nextReclaimExpireRetryBootNanos = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(2);
+							break;
+						}
 					}
 					if (!expiredQuarantine.isEmpty() && !closed.get() && !deposed.get()) {
 						if (!raftMode) {

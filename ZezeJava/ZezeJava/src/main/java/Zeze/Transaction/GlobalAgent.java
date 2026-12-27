@@ -138,6 +138,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		/** Login 握手成功后在锁内一次性建立单调 epoch 与 30s 读租约（fail-closed：拒绝 leaseEnabled=false）。 */
 		boolean onLoginSuccess(AsyncSocket so, long sendBootNanos, BAchillesHeelConfig res) {
 			boolean duplicateHalt = false;
+			boolean expiredHalt = false;
 			lock();
 			try {
 				if (activeClose || so.isClosed() || connector.getSocket() != so)
@@ -155,12 +156,20 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					gcmTerm = res.gcmTerm;
 					initBoundLeaseLocked(res.permissionEpoch, res.deploymentId, res.leaseDurationMs,
 							res.fenceSlotCount, sendBootNanos);
+					if (isExpiredLocked(BootClock.bootTimeNanos())) {
+						markTaintedStateLocked();
+						expiredHalt = true;
+					}
 				}
 			} finally {
 				unlock();
 			}
 			if (duplicateHalt) {
 				zeze.haltNow(44002, "Duplicate Login on already-bound shard=" + globalCacheManagerHashIndex);
+				return false;
+			}
+			if (expiredHalt) {
+				zeze.haltNow(44002, "Login reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
 				return false;
 			}
 			owner.recomputeMinLeaseDeadline();

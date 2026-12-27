@@ -333,6 +333,10 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		if (rc == GlobalCacheManagerConst.SessionRevoked || rc == GlobalCacheManagerConst.EpochMismatch) {
 			agent.markTaintedAndHalt("Raft Acquire permanently rejected: code=" + rc);
 		}
+		if (rc == GlobalCacheManagerConst.AcquireNotLogin || rc == GlobalCacheManagerConst.BindConflict) {
+			if (agent.isLeaseActiveOrDraining())
+				agent.triggerReLoginIfIdle(agent.raftClient);
+		}
 
 		// 仅授权类成功应答（Share/Modify 且非超时、非 StateInvalid 释放）才续期读租约。
 		if (!rpc.isTimeout() && state != GlobalCacheManagerConst.StateInvalid
@@ -381,6 +385,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		private boolean onLoginSuccess(TaskCompletionSource<Boolean> future, long sendBootNanos,
 		                               BAchillesHeelConfig res) {
 			boolean duplicateHalt = false;
+			boolean expiredHalt = false;
 			lock();
 			try {
 				// 代际切换、关闭与首次绑定必须在同一把锁下判定。
@@ -398,12 +403,20 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				} else {
 					initBoundLeaseLocked(res.getPermissionEpoch(), res.getDeploymentId(),
 							res.getLeaseDurationMs(), res.getFenceSlotCount(), sendBootNanos);
+					if (isExpiredLocked(BootClock.bootTimeNanos())) {
+						markTaintedStateLocked();
+						expiredHalt = true;
+					}
 				}
 			} finally {
 				unlock();
 			}
 			if (duplicateHalt) {
 				zeze.haltNow(44002, "Duplicate Raft Login on already-bound shard=" + globalCacheManagerHashIndex);
+				return false;
+			}
+			if (expiredHalt) {
+				zeze.haltNow(44002, "Raft Login reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
 				return false;
 			}
 			globalCacheManagerWithRaftAgent.recomputeMinLeaseDeadline();
@@ -802,22 +815,24 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					long deadline = leaseDeadlineBootNanos;
 					long nowBoot = BootClock.bootTimeNanos();
 					// 防并发 taint 置 Long.MIN_VALUE 导致减法有符号下溢
-					if (deadline == Long.MIN_VALUE || nowBoot >= deadline) {
+					if (deadline == Long.MIN_VALUE || (!debugFlag && nowBoot >= deadline)) {
 						try {
 							markTaintedAndHalt("Lease expired before sending Raft ReLogin");
 						} catch (Application.LeaseHaltedError ignored) {
 						}
 						return;
 					}
-					long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
-					if (remainMs <= 0) {
-						try {
-							markTaintedAndHalt("Lease expired before sending Raft ReLogin");
-						} catch (Application.LeaseHaltedError ignored) {
+					if (!debugFlag) {
+						long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
+						if (remainMs <= 0) {
+							try {
+								markTaintedAndHalt("Lease expired before sending Raft ReLogin");
+							} catch (Application.LeaseHaltedError ignored) {
+							}
+							return;
 						}
-						return;
+						reloginTimeout = (int)Math.min(reloginTimeout, Math.max(500L, remainMs));
 					}
-					reloginTimeout = (int)Math.min(reloginTimeout, Math.max(500L, remainMs));
 				}
 				var relogin = new ReLogin();
 				relogin.Argument.setServerId(config.getServerId());

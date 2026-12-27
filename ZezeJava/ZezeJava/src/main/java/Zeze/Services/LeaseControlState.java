@@ -61,8 +61,9 @@ final class LeaseControlState implements Serializable {
 	}
 
 	void recordSlotCount(int requestedMaxSlots) {
-		if (requestedMaxSlots > maxFenceSlotCount)
-			maxFenceSlotCount = requestedMaxSlots;
+		int normalized = requestedMaxSlots > 0 ? requestedMaxSlots : LeaseFence.DEFAULT_SLOT_COUNT;
+		if (normalized > maxFenceSlotCount)
+			maxFenceSlotCount = normalized;
 	}
 
 	private void addQuarantineEpoch(int targetShard, long epoch) {
@@ -372,8 +373,12 @@ final class LeaseControlState implements Serializable {
 					shardQuarantineEpochs.put(sid, set);
 			}
 		}
-		if (!bb.isEmpty())
+		if (!bb.isEmpty()) {
 			maxFenceSlotCount = Math.max(0, bb.ReadInt());
+		} else if (nextEpoch > 0 || !activeLeases.isEmpty() || !pendingFenceRevokeEpochs.isEmpty()) {
+			// 兼容旧版持久化控制面（无 maxFenceSlotCount 尾部字段）：非空历史部署至少按默认槽位上限吊销，防升级同时缩槽漏封
+			maxFenceSlotCount = LeaseFence.DEFAULT_SLOT_COUNT;
+		}
 	}
 
 	/** 局部解码：仅读取头部与 shardTerms 跳过后续全部集合，降低周期性任期检查的分配与 CPU 开销。 */

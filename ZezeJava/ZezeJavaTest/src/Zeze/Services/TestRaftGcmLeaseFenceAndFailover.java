@@ -765,6 +765,38 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				} finally {
 					cpField.set(coord, savedCp);
 				}
+
+				// 14. R8 F2: Raft ProcessLoginRequest 抗 GC 停顿（t2 >= t1）：当旧会话看似超期但主节点已失权时，
+				//     必须返回 RaftRetry 且绝不调用 revokeSync 误杀健康旧代次！
+				var procLogin = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+						"ProcessLoginRequest", Zeze.Builtin.GlobalCacheManagerWithRaft.Login.class);
+				procLogin.setAccessible(true);
+				int loginSid = baseId + 887;
+				long loginOldEp = coord.allocateEpochForRaft(loginSid, 88701L);
+				var loginOldHolder = holderCtor5.newInstance(leader, loginSid, 88701L, loginOldEp, savedTerm);
+				writeField(loginOldHolder, "everGranted", true);
+				writeField(loginOldHolder, "activeBootNanos", BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5));
+				sessions.put(loginSid, loginOldHolder);
+				activeTermField.set(leader, -1L);
+				try {
+					var loginRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.Login() {
+						@Override
+						public void SendResult(Zeze.Net.Binary result) {
+						}
+					};
+					loginRpc.Argument.setServerId(loginSid);
+					loginRpc.Argument.setInstanceId(88702L);
+					loginRpc.setSender(fakeSocket);
+					procLogin.invoke(leader, loginRpc);
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, loginRpc.getResultCode(),
+							"R8 F2: Deposed Raft leader must return RaftRetry on Login instead of revoking old epoch");
+					Assertions.assertFalse(coord.isEpochRevoked(loginOldEp),
+							"R8 F2: Deposed Raft leader must NOT D-Direct revoke old epoch");
+				} finally {
+					activeTermField.set(leader, savedTerm);
+					sessions.remove(loginSid, loginOldHolder);
+					coord.markClosedCleanlySync(loginOldEp);
+				}
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

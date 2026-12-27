@@ -1533,6 +1533,12 @@ public class GlobalCacheManagerWithRaft
 							rpc.SendResultCode(LoginBindSocketFail);
 							return 0;
 						}
+						// 抗 GC 停顿（t2 >= t1）：在判定过期之后、冻结旧会话并直写墓碑之前复核仍为新鲜主节点，
+						// 严禁失权旧 Leader 跨任期吊销健康 GS！
+						if (!isActiveFreshLeader(raft, term)) {
+							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+							return 0;
+						}
 						oldEpochToRevoke = old.permissionEpoch;
 						oldInstanceId = old.instanceId;
 						oldHadGrants = old.everGranted;
@@ -1553,7 +1559,17 @@ public class GlobalCacheManagerWithRaft
 				});
 				boolean oldRevoked = false;
 				if (oldEpochToRevoke > 0 && (!releaseKeys.isEmpty() || oldHadGrants)) {
-					leaseCoordinator.revokeSync(oldEpochToRevoke);
+					if (!isActiveFreshLeader(raft, term)) {
+						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+						return 0;
+					}
+					try {
+						leaseCoordinator.revokeSync(oldEpochToRevoke);
+					} catch (Throwable ex) {
+						logger.fatal("Raft Login revokeSync failed for old epoch={}", oldEpochToRevoke, ex);
+						rpc.SendResultCode(LoginBindSocketFail);
+						return 0;
+					}
 					oldRevoked = true;
 				} else if (oldEpochToRevoke > 0) {
 					leaseCoordinator.markClosedCleanlyAsync(oldEpochToRevoke);

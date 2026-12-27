@@ -39,7 +39,9 @@ public class TestDbh2LeaseFenceEndToEnd {
 		try {
 			var db = requireNonNull(env.database);
 			var bizTable = env.tables.getFirst();
-			Assertions.assertTrue(db.supportsLeaseFence());
+			// R8 F4: LocalCommit=true（测试环境进程内协调器）必须在多服门禁返回 supportsLeaseFence()==false
+			Assertions.assertFalse(db.supportsLeaseFence(),
+					"Dbh2 LocalCommit=true must fail-closed on supportsLeaseFence()");
 			db.ensureLeaseFenceTable();
 
 			var dep = "dbh2-dep-e2e";
@@ -80,7 +82,12 @@ public class TestDbh2LeaseFenceEndToEnd {
 			}
 			Assertions.assertNull(bizTable.find(bytes(3)));
 
-			// 5. gcRevokedFences 清理小于 minActiveEpoch 的已吊销槽位（不误删活跃 epoch=200）
+			// 5. gcRevokedFences 清理小于 minActiveEpoch 的全部旧槽位（含已吊销 epoch=100 与正常关闭未吊销的 ACTIVE epoch=150，不误删活跃 epoch=200）
+			db.activateFenceSlot(dep, 150L, 0);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, dep, 150L, 0, 1L);
+				tx.commit();
+			}
 			db.activateFenceSlot(dep, 200L, 0);
 			db.gcRevokedFences(dep, 200L);
 			try (var tx = db.beginTransaction()) {
@@ -89,6 +96,13 @@ public class TestDbh2LeaseFenceEndToEnd {
 				tx.commit();
 			}
 			Assertions.assertEquals(bytes(444), bizTable.find(bytes(4)));
+			// R8 F5: 干净关闭未吊销的 epoch=150 在 GC 后也必须被物理删除且后续提交被拒
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, dep, 150L, 0, 2L);
+				bizTable.replace(tx, bytes(6), bytes(666));
+				Assertions.assertThrows(LeaseFence.FenceRejectedException.class, tx::commit);
+			}
+			Assertions.assertNull(bizTable.find(bytes(6)));
 			// 验证 gcRevokedFences 推进了库侧单调底线：旧 epoch=100 即使墓碑已清理也绝不可被迟到 activate 复活
 			Assertions.assertThrows(LeaseFence.FenceRejectedException.class,
 					() -> db.activateFenceSlot(dep, 100L, 0));
@@ -160,11 +174,13 @@ public class TestDbh2LeaseFenceEndToEnd {
 			}
 			Assertions.assertEquals(bytes(100), bizTable.find(bytes(10)));
 
-			// 通过 LocalCommit=false 客户端验证远程 CommitServer 同样透传 FenceRejectedException
+			// 通过 LocalCommit=false 客户端验证 supportsLeaseFence()==true 且远程 CommitServer 透传 FenceRejectedException
 			var remoteProvider = new Dbh2Provider();
 			var remoteDb = remoteProvider.createDatabase(null, gcmCfg, gcmCfg.getDatabaseConfMap().get(""));
 			remoteProvider.start();
 			try {
+				Assertions.assertTrue(remoteDb.supportsLeaseFence(),
+						"Dbh2 LocalCommit=false with remote CommitServer must support lease fence");
 				try (var tx = remoteDb.beginTransaction()) {
 					remoteDb.checkAndAdvanceFence(tx, "dbh2-gcm-dep", ep1, 0, 3L);
 					Assertions.assertThrows(LeaseFence.FenceRejectedException.class, tx::commit);

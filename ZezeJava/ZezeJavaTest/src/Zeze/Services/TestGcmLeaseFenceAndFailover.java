@@ -2432,4 +2432,136 @@ public class TestGcmLeaseFenceAndFailover {
 				LeaseControlState.decodeShardTerm(Zeze.Serialize.ByteBuffer.Wrap(encoded), 99));
 		Assertions.assertTrue(decoded.isRevoked(ep));
 	}
+
+	@Test
+	public void testR8AuditRegressions() throws Exception {
+		Task.tryInitThreadPool();
+		int seq = nextUrlSeq.getAndIncrement();
+
+		// 1. R8 F1a: 旧版无 maxFenceSlotCount 尾部的控制面字节流在非空状态下解码必须兜底 DEFAULT_SLOT_COUNT(64)
+		var legacyBb = Zeze.Serialize.ByteBuffer.Allocate();
+		legacyBb.WriteLong(1L); // nextEpoch = 1
+		legacyBb.WriteString("topo-v0"); // topologyHash
+		legacyBb.WriteInt(1); // shardCount
+		legacyBb.WriteLong(0L); // revokedWatermark
+		legacyBb.WriteUInt(1); // shardTerms
+		legacyBb.WriteInt(0);
+		legacyBb.WriteLong(1L);
+		legacyBb.WriteUInt(1); // activeLeases
+		new LeaseControlPlane.ActiveLeaseRecord(1L, 10, 100L, 0, 1L).encode(legacyBb);
+		legacyBb.WriteUInt(0); // revokedEpochs
+		legacyBb.WriteUInt(0); // pendingFenceRevokeEpochs
+		legacyBb.WriteUInt(0); // shardQuarantineEpochs
+		// 故意省略尾部 maxFenceSlotCount（模拟 a0cc0ee04 之前持久化的数据）
+		var legacyState = new LeaseControlState();
+		legacyState.decode(Zeze.Serialize.ByteBuffer.Wrap(legacyBb.Copy()));
+		Assertions.assertEquals(LeaseFence.DEFAULT_SLOT_COUNT, legacyState.effectiveSlots(16),
+				"R8 F1a: Legacy persisted control state without maxFenceSlotCount must floor at DEFAULT_SLOT_COUNT");
+
+		// 2. R8 F1b: 4-arg allocateEpochWithoutTermCheck（传 maxSlots=0）后缩容到 16 仍必须吊销槽位 31
+		String dbUrl = "lease_fence_r8_f1_" + seq;
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl(dbUrl);
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+			String dep = "dep-r8-f1-" + seq;
+			long epDefault = cp.allocateEpochWithoutTermCheck(dep, 0, 301, 3001L);
+			db.activateFenceSlot(dep, epDefault, 31);
+			try (var tx = db.beginTransaction()) {
+				db.checkAndAdvanceFence(tx, dep, epDefault, 31, 1L);
+				tx.commit();
+			}
+			cp.markLeaseRevokedAndFence(dep, epDefault, 16);
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class, () -> {
+				try (var tx = db.beginTransaction()) {
+					db.checkAndAdvanceFence(tx, dep, epDefault, 31, 2L);
+					tx.commit();
+				}
+			}, "R8 F1b: Default 4-arg allocateEpochWithoutTermCheck(maxSlots=0) must record DEFAULT_SLOT_COUNT");
+
+			// 3. R8 F7: topologySpec="" 且 shardCount=0 与 shardCount=1 必须生成一致 topoHash，不误触发拓扑变更吊销
+			String depTopo = "dep-r8-topo-" + seq;
+			var coord0 = GcmLeaseCoordinator.open(null, cp, List.of(db), depTopo, 0, 0, "", 30_000, 35_000, 16);
+			long epKeep = coord0.allocateEpochAndRegister(401, 4001L);
+			coord0.close();
+			var coord1 = GcmLeaseCoordinator.open(null, cp, List.of(db), depTopo, 0, 1, "", 30_000, 35_000, 16);
+			try {
+				Assertions.assertFalse(coord1.isEpochRevokedLocal(epKeep),
+						"R8 F7: Clamped shardCount 0->1 with empty topologySpec must NOT trigger topologyChanged revocation");
+				Assertions.assertNotNull(coord1.matchPendingReclaim(401, 4001L, epKeep),
+						"R8 F7: Active lease must remain reclaimable across shardCount 0->1 restart");
+			} finally {
+				coord1.close();
+			}
+
+			// 4. R8 F6: expireReclaims 遇 DB 故障必须单次熔断并退避，不得无休止遍历 N 个待回收条目
+			var revokeAttempts = new AtomicInteger();
+			var depBackoff = "dep-r8-backoff-" + seq;
+			var cpInner = new InMemoryLeaseControlPlane(List.of(db));
+			var coordSeed = GcmLeaseCoordinator.open(null, cpInner, List.of(db),
+					depBackoff, 0, 1, "topo-b", 30_000, 35_000, 16);
+			coordSeed.allocateEpochAndRegister(501, 5001L);
+			coordSeed.allocateEpochAndRegister(502, 5002L);
+			coordSeed.close();
+			var failingCp = (LeaseControlPlane)Proxy.newProxyInstance(
+					LeaseControlPlane.class.getClassLoader(),
+					new Class<?>[]{LeaseControlPlane.class},
+					(proxy, method, args) -> {
+						if (method.getName().equals("markLeaseRevokedAndFence")) {
+							revokeAttempts.incrementAndGet();
+							throw new RuntimeException("simulated DB outage");
+						}
+						return method.invoke(cpInner, args);
+					});
+			var coordBackoff = GcmLeaseCoordinator.open(null, failingCp, List.of(db),
+					depBackoff, 0, 1, "topo-b", 30_000, 35_000, 16);
+			try {
+				long beforeTick = BootClock.bootTimeNanos();
+				writeField(coordBackoff, "reclaimDeadlineBootNanos", beforeTick - 1L);
+				coordBackoff.tickReclaimTimeout();
+				var finishing = (AtomicBoolean)readField(coordBackoff, "finishingReclaim");
+				long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+				while ((finishing.get() || revokeAttempts.get() == 0) && System.nanoTime() < waitUntil)
+					Thread.sleep(20);
+				long nextRetry = (long)readField(coordBackoff, "nextReclaimExpireRetryBootNanos");
+				Assertions.assertTrue(nextRetry > beforeTick,
+						"R8 F6: expireReclaims failure must arm backoff timestamp");
+				// revokeWithRetry 单条最多尝试 16 次；因熔断 break，2 条待回收会话绝不会触达第 2 条（未熔断为 32 次）
+				Assertions.assertEquals(16, revokeAttempts.get(),
+						"R8 F6: expireReclaims must circuit-break after first failed epoch");
+				// 2s 退避窗内再次 tick 必须被拦截，不得零退避重入
+				coordBackoff.tickReclaimTimeout();
+				Assertions.assertFalse(finishing.get(),
+						"R8 F6: tickReclaimTimeout during backoff window must not re-enter expireReclaims");
+				Assertions.assertEquals(16, revokeAttempts.get());
+			} finally {
+				coordBackoff.close();
+			}
+		} finally {
+			db.close();
+		}
+
+		// 5. R8 F14: GlobalAgentBase.assertLeaseValidOrHalt 必须在 !leaseEnabled 短路前拦截 TAINTED_HALT
+		var haltCode = new AtomicInteger();
+		var cfg = gcmConfigWithMemoryDb("lease_fence_r8_f14_" + seq);
+		cfg.setServerId(nextId.getAndIncrement());
+		cfg.setServiceManager("disable");
+		var app = new Application("r8-f14-app", cfg);
+		app.setHaltHandlerForTest(code -> {
+			haltCode.set(code);
+			throw new Application.LeaseHaltedError(code, "halted-" + code);
+		});
+		var unboundAgent = new Zeze.Transaction.GlobalAgentBase(app) {
+			@Override
+			public void keepAlive() {
+			}
+		};
+		Assertions.assertFalse(unboundAgent.isLeaseEnabled());
+		unboundAgent.markTaintedNoHalt();
+		Assertions.assertThrows(Application.LeaseHaltedError.class, unboundAgent::assertLeaseValidOrHalt,
+				"R8 F14: assertLeaseValidOrHalt must halt on TAINTED_HALT even when leaseEnabled==false");
+		Assertions.assertEquals(44001, haltCode.get());
+	}
 }

@@ -473,6 +473,12 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 							rpc.SendResultCode(LoginBindSocketFail);
 							return;
 						}
+						// 抗 GC 停顿（t2 >= t1）：在判过期之后、冻结并 markLocalRevoked 前复核领导权仍有效，
+						// 严禁已失权旧主污染本地吊销缓存并向健康 GS 返回 SessionRevoked 触发误杀！
+						if (!coord.isLeaderAuthorityValid()) {
+							rpc.SendResultCode(GcmNotLeader);
+							return;
+						}
 						// 在 slotLock + old.lock 内原子冻结 old，杜绝解锁后被并发 KeepAlive/Acquire 续期！
 						if (old.isActive())
 							frozenOld = freezeLocked(old, coord, deathProof, alreadyExpired);
@@ -482,6 +488,10 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					if (frozenOld != null && (frozenOld.everGranted() || !frozenOld.releaseKeys().isEmpty()))
 						coord.markLocalRevoked(frozenOld.holder().permissionEpoch());
 					host.getSessions().remove(serverId, old);
+				}
+				if (!coord.isLeaderAuthorityValid()) {
+					rpc.SendResultCode(GcmNotLeader);
+					return;
 				}
 				H newLease = host.newHolder(serverId, instanceId, newEpoch, coord.getGcmTerm(), hashIndex);
 				newLease.setDebugMode(rpc.Argument.debugMode);
@@ -575,6 +585,10 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 						// 切主回归会话切主前已持有权限，严禁在超时吊销时走 !everGranted 的免吊销捷径
 						reclaimed.setEverGranted(true);
 						reclaimed.setDebugMode(rpc.Argument.debugMode);
+						if (!coord.isLeaderAuthorityValid()) {
+							rpc.SendResultCode(GcmNotLeader);
+							return 0;
+						}
 						if (!reclaimed.bindInitialSocket(socket)) {
 							rpc.SendResultCode(BindConflict);
 							return 0;

@@ -310,7 +310,7 @@ public class DatabaseTikv extends Database {
 				if (rawVal.length < 9)
 					return true;
 				var valBb = ByteBuffer.Wrap(rawVal);
-				if (LeaseFence.decodeKvFenceState(valBb) != LeaseFence.STATE_REVOKED)
+				if (LeaseFence.decodeKvFenceState(valBb) == LeaseFence.STATE_FLOOR)
 					return true;
 				var keyBb = ByteBuffer.Wrap(rawKey);
 				var dep = keyBb.ReadString();
