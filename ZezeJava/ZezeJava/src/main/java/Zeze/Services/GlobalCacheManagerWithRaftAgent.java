@@ -151,12 +151,13 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 	@Override
 	public void markAllTaintedAndHalt(String reason) {
-		synchronized (leaseSummaryLock) {
-			anyTainted = true;
-			minLeaseDeadlineBootNanos = Long.MIN_VALUE;
-			for (var a : agents) {
-				a.leaseState = GlobalAgent.LeaseState.TAINTED_HALT;
-				a.leaseDeadlineBootNanos = Long.MIN_VALUE;
+		markSummaryTainted();
+		for (var a : agents) {
+			a.lock();
+			try {
+				a.markTaintedStateLocked();
+			} finally {
+				a.unlock();
 			}
 		}
 		zz.haltNow(44002, reason);
@@ -679,6 +680,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			this(global, zeze, _GlobalCacheManagerHashIndex, null);
 		}
 
+		private static final java.io.IOException keepAliveTimeoutException =
+				new java.io.IOException("Raft GCM KeepAlive timeout");
+
 		@Override
 		public void keepAlive() {
 			assertLeaseValidOrHalt();
@@ -686,6 +690,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			if (!loginFuture.isDone())
 				return;
 			long sendBoot = BootClock.bootTimeNanos();
+			var leaderBefore = raftClient.getLeader();
+			var soBefore = leaderBefore != null ? leaderBefore.getConnector().TryGetReadySocket() : null;
 			var rpc = new KeepAlive();
 			rpc.setIgnoreDebugTimeout(true);
 			int timeoutMs = leaseEnabled
@@ -693,6 +699,15 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					: getConfig().keepAliveTimeout;
 			rpc.setTimeout(timeoutMs);
 			raftClient.send(rpc, p -> {
+				if (rpc.isTimeout()) {
+					// 心跳超时时主动关闭未切换的半开 Leader 连接，促使尽快重连而不干等到读租约耗尽
+					if (soBefore != null && !soBefore.isClosed()
+							&& raftClient.getLeader() == leaderBefore
+							&& leaderBefore.getConnector().TryGetReadySocket() == soBefore) {
+						soBefore.close(keepAliveTimeoutException);
+					}
+					return 0;
+				}
 				long rc = rpc.getResultCode();
 				if (rc == GlobalCacheManagerConst.SessionRevoked || rc == GlobalCacheManagerConst.EpochMismatch) {
 					try {
@@ -706,7 +721,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 						triggerReLoginIfIdle(raftClient);
 					return 0;
 				}
-				if (!rpc.isTimeout() && rc == 0) {
+				if (rc == 0) {
 					try {
 						renewLeaseOnConfirmedRpc(sendBoot);
 					} catch (Application.LeaseHaltedError ignored) {
@@ -792,7 +807,12 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				unlock();
 			}
 			try {
-				if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED) {
+				if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED
+						|| globalCacheManagerWithRaftAgent.isAnyLeaseTainted()
+						|| zeze.isHalted() || zeze.isFatalStopping()
+						|| (leaseEnabled && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
+						&& BootClock.bootTimeNanos() >= leaseDeadlineBootNanos)) {
+					// 已污点/熔断/本地读租约过期时严禁再发 NormalClose 跳过 DB 栅栏吊销
 					closedCleanly = false;
 				} else if (loginTimes.get() > 0) {
 					var nc = new NormalClose();

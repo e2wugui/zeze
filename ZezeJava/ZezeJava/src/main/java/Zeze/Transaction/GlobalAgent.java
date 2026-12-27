@@ -544,8 +544,11 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				}
 				if (leaseState == LeaseState.UNBOUND) {
 					closedCleanly = true;
-				} else if (leaseState == LeaseState.TAINTED_HALT || leaseState == LeaseState.RELEASED) {
-					// 已污点停机或已释放时严禁再发 NormalClose 误导 GCM 提前释放旧锁
+				} else if (leaseState == LeaseState.TAINTED_HALT || leaseState == LeaseState.RELEASED
+						|| owner.isAnyLeaseTainted() || zeze.isHalted() || zeze.isFatalStopping()
+						|| (leaseEnabled && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
+						&& BootClock.bootTimeNanos() >= leaseDeadlineBootNanos)) {
+					// 已污点停机、任意分片/进程已熔断、本地读租约已过期或已释放时严禁再发 NormalClose 跳过 DB 栅栏吊销
 					closedCleanly = false;
 				} else {
 					var ready = connector.TryGetReadySocket();
@@ -696,12 +699,13 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	}
 
 	public void markAllTaintedAndHalt(String reason) {
-		synchronized (leaseSummaryLock) {
-			anyTainted = true;
-			minLeaseDeadlineBootNanos = Long.MIN_VALUE;
-			for (var a : agents) {
-				a.leaseState = LeaseState.TAINTED_HALT;
-				a.leaseDeadlineBootNanos = Long.MIN_VALUE;
+		markSummaryTainted();
+		for (var a : agents) {
+			a.lock();
+			try {
+				a.markTaintedStateLocked();
+			} finally {
+				a.unlock();
 			}
 		}
 		zeze.haltNow(44002, reason);
@@ -803,7 +807,9 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 		int resultState = rpc.Result.state;
 		var result = new AcquireResult(rc, resultState, rpc.Result.reducedTid, capturedShareGen);
-		if (result.isSuccess() && resultState == GlobalCacheManagerConst.StateModify) {
+		// 仅真实申请 Share/Modify 时登记 modifyKeys；StateInvalid 释放遇到并发 Reduce(noWait) 可能返回当前 StateModify，绝不可重新写回 modifyKeys！
+		if (state != GlobalCacheManagerConst.StateInvalid
+				&& result.isSuccess() && resultState == GlobalCacheManagerConst.StateModify) {
 			// 校验 gcmTerm 未在 RPC 飞行期间切主（防止跨越 RECLAIM 的滞后 Modify 漏报给新主），通过才登记 Modify 键
 			if (!agent.onModifyAcquiredIfSameTerm(gkey, capturedGcmTerm)) {
 				var msg = "Acquire Modify crossed GCM term change: key=" + gkey + " capturedTerm=" + capturedGcmTerm;

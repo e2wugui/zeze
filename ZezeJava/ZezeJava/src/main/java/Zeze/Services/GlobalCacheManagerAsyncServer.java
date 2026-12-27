@@ -740,6 +740,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				if (coord.isReclaiming()) {
 					var pending = coord.matchPendingReclaim(serverId, instanceId, reqEpoch);
 					if (pending == null) {
+						if (!coord.isLeaderAuthorityValid()) {
+							rpc.SendResultCode(GcmNotLeader);
+							return 0;
+						}
 						needAsyncRevokeCheck = reqEpoch > 0;
 						asyncFallbackCode = EpochMismatch;
 						if (!needAsyncRevokeCheck) {
@@ -767,6 +771,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						return 0;
 					}
 				} else {
+					if (!coord.isLeaderAuthorityValid()) {
+						rpc.SendResultCode(GcmNotLeader);
+						return 0;
+					}
 					needAsyncRevokeCheck = reqEpoch > 0;
 					asyncFallbackCode = ReLoginBindSocketFail;
 					if (!needAsyncRevokeCheck) {
@@ -823,10 +831,16 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			long fallback = asyncFallbackCode;
 			Task.executeInDbIoPool(() -> {
 				try {
-					rpc.SendResultCode(coord.isEpochRevoked(reqEpoch) ? SessionRevoked : fallback);
+					if (coord.isEpochRevoked(reqEpoch)) {
+						rpc.SendResultCode(SessionRevoked);
+					} else if (!coord.isLeaderAuthorityValid()) {
+						rpc.SendResultCode(GcmNotLeader);
+					} else {
+						rpc.SendResultCode(fallback);
+					}
 				} catch (Throwable ex) {
 					logger.warn("ProcessReLogin async revoke check failed for epoch={}", reqEpoch, ex);
-					rpc.SendResultCode(fallback);
+					rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : fallback);
 				}
 			});
 			return 0;

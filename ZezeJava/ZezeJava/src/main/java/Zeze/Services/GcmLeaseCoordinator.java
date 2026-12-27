@@ -6,13 +6,16 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.LongConsumer;
 import Zeze.Config;
@@ -94,23 +97,29 @@ public final class GcmLeaseCoordinator {
 	private volatile long localRevokedWatermark;
 	private volatile boolean reclaiming;
 	private volatile long reclaimDeadlineBootNanos;
-	private volatile long leaderLeaseDeadlineBootNanos = Long.MAX_VALUE;
+	private final AtomicLong leaderLeaseDeadlineBootNanos = new AtomicLong(Long.MAX_VALUE);
 	private volatile long nextLeaderCheckBootNanos;
 	private volatile long nextFenceGcBootNanos = BootClock.bootTimeNanos() + TimeUnit.MINUTES.toNanos(1);
 	private volatile long nextFailedRevokeRetryBootNanos;
+	private volatile long nextQuarantineClearRetryBootNanos;
 	private volatile @Nullable BiConsumer<Integer, Long> onReclaimRevoked;
 	private volatile @Nullable LongConsumer onReclaimFenceCommitted;
 	private volatile @Nullable Runnable onDeposed;
 	private final ConcurrentHashMap<Long, PendingReclaimEntry> pendingReclaimByEpoch = new ConcurrentHashMap<>();
 	private final Set<Long> pendingQuarantineEpochs = ConcurrentHashMap.newKeySet();
+	private final Set<Long> pendingQuarantineClears = ConcurrentHashMap.newKeySet();
 	private final ConcurrentHashMap<Long, PendingRevokeTask> failedRevokes = new ConcurrentHashMap<>();
-	private final Set<Long> localRevokedEpochs = ConcurrentHashMap.newKeySet();
+	private final ConcurrentHashMap<Long, PendingRevokeTask> pendingDelayedReleases = new ConcurrentHashMap<>();
+	// 本地已吊销缓存按单调插入序号追踪，满缓存时淘汰最老插入项而非数值最小代次，避免并发误踢刚吊销的长寿旧代次
+	private final ConcurrentHashMap<Long, Long> localRevokedEpochs = new ConcurrentHashMap<>();
+	private final AtomicLong localRevokedSeq = new AtomicLong();
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private final AtomicBoolean deposed = new AtomicBoolean();
 	private final AtomicBoolean finishingReclaim = new AtomicBoolean();
 	private final AtomicBoolean runningFenceGc = new AtomicBoolean();
 	private final AtomicBoolean checkingLeaderTerm = new AtomicBoolean();
 	private final AtomicBoolean retryingFailedRevokes = new AtomicBoolean();
+	private final AtomicBoolean retryingQuarantineClears = new AtomicBoolean();
 	private final AtomicBoolean trimmingLocalRevoked = new AtomicBoolean();
 
 	private GcmLeaseCoordinator(
@@ -354,11 +363,14 @@ public final class GcmLeaseCoordinator {
 		LeaderSnapshot snap = controlPlane.electLeaderAndBumpTerm(
 				deploymentId, shardIndex, topologyHash, shardCount, fenceSlotCount);
 		gcmTerm = snap.gcmTerm();
-		leaderLeaseDeadlineBootNanos = electStartBoot + leaderLeaseWindowNanos;
+		leaderLeaseDeadlineBootNanos.set(electStartBoot + leaderLeaseWindowNanos);
 		nextLeaderCheckBootNanos = electStartBoot + leaderCheckIntervalNanos();
 		localRevokedWatermark = snap.revokedWatermark();
-		localRevokedEpochs.addAll(snap.revokedEpochs());
-		localRevokedEpochs.removeIf(ep -> ep <= localRevokedWatermark);
+		for (long ep : snap.revokedEpochs()) {
+			if (ep > localRevokedWatermark)
+				localRevokedEpochs.put(ep, localRevokedSeq.incrementAndGet());
+		}
+		localRevokedEpochs.keySet().removeIf(ep -> ep <= localRevokedWatermark);
 		if (snap.shardActiveLeases().isEmpty() && snap.shardQuarantineEpochs().isEmpty()) {
 			reclaiming = false;
 			return;
@@ -416,17 +428,27 @@ public final class GcmLeaseCoordinator {
 			return false;
 		if (isUnsafeDebugLeaseDisabled())
 			return true;
-		return BootClock.bootTimeNanos() < leaderLeaseDeadlineBootNanos;
+		return BootClock.bootTimeNanos() < leaderLeaseDeadlineBootNanos.get();
+	}
+
+	private void advanceLeaderLeaseDeadline(long candidate) {
+		if (raftMode || deposed.get())
+			return;
+		leaderLeaseDeadlineBootNanos.updateAndGet(
+				cur -> cur == Long.MIN_VALUE ? Long.MIN_VALUE : Math.max(cur, candidate));
 	}
 
 	private void markDeposed(String reason) {
-		leaderLeaseDeadlineBootNanos = Long.MIN_VALUE;
+		leaderLeaseDeadlineBootNanos.set(Long.MIN_VALUE);
 		if (deposed.compareAndSet(false, true)) {
+			leaderLeaseDeadlineBootNanos.set(Long.MIN_VALUE);
 			logger.error("GCM shard={} term={} deposed (step down): {}", shardIndex, gcmTerm, reason);
 			reclaiming = false;
 			pendingReclaimByEpoch.clear();
 			pendingQuarantineEpochs.clear();
+			pendingQuarantineClears.clear();
 			failedRevokes.clear();
+			pendingDelayedReleases.clear();
 			var cb = onDeposed;
 			if (cb != null) {
 				try {
@@ -477,7 +499,7 @@ public final class GcmLeaseCoordinator {
 	/** 在 slotLock 内同步登记本地已吊销标记，阻断解锁后与并发 ReLogin 的复活窗口。 */
 	public void markLocalRevoked(long permissionEpoch) {
 		if (permissionEpoch > 0 && permissionEpoch > localRevokedWatermark) {
-			localRevokedEpochs.add(permissionEpoch);
+			localRevokedEpochs.put(permissionEpoch, localRevokedSeq.incrementAndGet());
 			trimLocalRevokedCacheIfNeeded(permissionEpoch);
 		}
 	}
@@ -489,20 +511,26 @@ public final class GcmLeaseCoordinator {
 			return;
 		try {
 			long wm = localRevokedWatermark;
-			localRevokedEpochs.removeIf(ep -> ep <= wm);
-			// 若超长寿 GS 钉死水位导致本地已吊销缓存仍超上限，批量淘汰 25% 最老代次（滞回避免每次插入均 O(N log N) 排序）；
-			// 严禁淘汰刚刚标记的 protectEpoch 以及仍在 RECLAIM/在途重试中的代次！
+			localRevokedEpochs.keySet().removeIf(ep -> ep <= wm);
+			if (localRevokedEpochs.size() <= MAX_LOCAL_REVOKED_CACHE)
+				return;
+			// 若超长寿 GS 钉死水位导致本地已吊销缓存仍超上限，按插入序批量淘汰 25% 最早插入项（避免误踢刚吊销的长寿旧代次）；
+			// 严禁淘汰刚刚标记的 protectEpoch 以及仍在 RECLAIM/在途重试/延迟释放/隔离中的代次！
 			int targetSize = MAX_LOCAL_REVOKED_CACHE - (MAX_LOCAL_REVOKED_CACHE >>> 2);
 			int excess = localRevokedEpochs.size() - targetSize;
 			if (excess > 0) {
-				var sorted = new ArrayList<Long>(localRevokedEpochs);
-				sorted.sort(Long::compareTo);
+				var entries = new ArrayList<>(localRevokedEpochs.entrySet());
+				entries.sort(Comparator.comparingLong(Map.Entry::getValue));
 				int dropped = 0;
-				for (int i = 0; i < sorted.size() && dropped < excess; i++) {
-					long ep = sorted.get(i);
-					if (ep == protectEpoch || pendingReclaimByEpoch.containsKey(ep) || failedRevokes.containsKey(ep))
+				for (int i = 0; i < entries.size() && dropped < excess; i++) {
+					var entry = entries.get(i);
+					long ep = entry.getKey();
+					if (ep == protectEpoch || pendingReclaimByEpoch.containsKey(ep)
+							|| failedRevokes.containsKey(ep) || pendingDelayedReleases.containsKey(ep)
+							|| pendingQuarantineEpochs.contains(ep)) {
 						continue;
-					if (localRevokedEpochs.remove(ep))
+					}
+					if (localRevokedEpochs.remove(ep, entry.getValue()))
 						dropped++;
 				}
 			}
@@ -515,7 +543,7 @@ public final class GcmLeaseCoordinator {
 	public boolean isEpochRevokedLocal(long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return true;
-		return permissionEpoch <= localRevokedWatermark || localRevokedEpochs.contains(permissionEpoch);
+		return permissionEpoch <= localRevokedWatermark || localRevokedEpochs.containsKey(permissionEpoch);
 	}
 
 	public boolean isEpochRevoked(long permissionEpoch) {
@@ -533,11 +561,7 @@ public final class GcmLeaseCoordinator {
 		long sendBoot = BootClock.bootTimeNanos();
 		try {
 			long epoch = controlPlane.allocateEpochAndRegisterLease(deploymentId, shardIndex, gcmTerm, serverId, instanceId);
-			if (!raftMode && !deposed.get()) {
-				long candidate = sendBoot + leaderLeaseWindowNanos;
-				if (candidate > leaderLeaseDeadlineBootNanos)
-					leaderLeaseDeadlineBootNanos = candidate;
-			}
+			advanceLeaderLeaseDeadline(sendBoot + leaderLeaseWindowNanos);
 			return epoch;
 		} catch (TermPreemptedException preempted) {
 			markDeposed(preempted.getMessage());
@@ -593,7 +617,7 @@ public final class GcmLeaseCoordinator {
 						long wm = controlPlane.gcRevokedFencesAndGetWatermark(deploymentId, fenceSlotCount);
 						if (wm > localRevokedWatermark) {
 							localRevokedWatermark = wm;
-							localRevokedEpochs.removeIf(ep -> ep <= wm);
+							localRevokedEpochs.keySet().removeIf(ep -> ep <= wm);
 						}
 					} catch (Throwable ex) {
 						logger.warn("raft periodic gcRevokedFences failed for deployment={}", deploymentId, ex);
@@ -751,9 +775,7 @@ public final class GcmLeaseCoordinator {
 							markDeposed("controlPlane term=" + curTerm + " != local gcmTerm=" + gcmTerm);
 							return;
 						}
-						long candidate = sendBoot + leaderLeaseWindowNanos;
-						if (candidate > leaderLeaseDeadlineBootNanos)
-							leaderLeaseDeadlineBootNanos = candidate;
+						advanceLeaderLeaseDeadline(sendBoot + leaderLeaseWindowNanos);
 					} catch (Throwable ex) {
 						logger.warn("GCM leader term check failed: shard={} term={}", shardIndex, gcmTerm, ex);
 					} finally {
@@ -800,6 +822,56 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 
+		// 2b. 兜底排空调度失败而挂起的延迟放权任务，防止锁永久冻结或分片永久卡死在 RECLAIM
+		if (!pendingDelayedReleases.isEmpty()) {
+			for (var entry : pendingDelayedReleases.entrySet()) {
+				if (closed.get() || deposed.get())
+					break;
+				var task = entry.getValue();
+				if (task.hasDeathProof() || nowBoot >= task.safeReleaseBootNanos()) {
+					if (pendingDelayedReleases.remove(entry.getKey(), task)) {
+						try {
+							Task.executeInDbIoPool(() -> runReleaseFinish(
+									task.permissionEpoch(), task.keepQuarantine(), task.onSafeToRelease()));
+						} catch (Throwable submitEx) {
+							pendingDelayedReleases.putIfAbsent(task.permissionEpoch(), task);
+							logger.warn("retry pendingDelayedReleases submit failed for epoch={}",
+									task.permissionEpoch(), submitEx);
+						}
+					}
+				} else if (pendingDelayedReleases.remove(entry.getKey(), task)) {
+					scheduleReleaseCallback(task.permissionEpoch(), task.hasDeathProof(),
+							task.safeReleaseBootNanos(), task.keepQuarantine(), task.onSafeToRelease());
+				}
+			}
+		}
+
+		// 2c. 重试因瞬时 DB/池故障未能清理的控制面读租约隔离标记，防止陈旧条目无限累积
+		if (!raftMode && !pendingQuarantineClears.isEmpty() && nowBoot >= nextQuarantineClearRetryBootNanos
+				&& retryingQuarantineClears.compareAndSet(false, true)) {
+			nextQuarantineClearRetryBootNanos = nowBoot + TimeUnit.SECONDS.toNanos(5);
+			var toClear = new ArrayList<>(pendingQuarantineClears);
+			try {
+				Task.executeInDbIoPool(() -> {
+					try {
+						if (closed.get() || deposed.get() || toClear.isEmpty())
+							return;
+						controlPlane.clearQuarantineEpochs(deploymentId, shardIndex, gcmTerm, toClear);
+						pendingQuarantineClears.removeAll(toClear);
+					} catch (TermPreemptedException preempted) {
+						markDeposed(preempted.getMessage());
+					} catch (Throwable ex) {
+						logger.warn("retry clearQuarantineEpochs failed: shard={} epochs={}", shardIndex, toClear, ex);
+					} finally {
+						retryingQuarantineClears.set(false);
+					}
+				});
+			} catch (Throwable submitEx) {
+				retryingQuarantineClears.set(false);
+				logger.warn("submit retry clearQuarantineEpochs failed", submitEx);
+			}
+		}
+
 		// 3. 后台低频（60s）触发历史已吊销栅栏墓碑 GC 并清理本地已吊销缓存
 		if (nowBoot >= nextFenceGcBootNanos && runningFenceGc.compareAndSet(false, true)) {
 			nextFenceGcBootNanos = nowBoot + TimeUnit.MINUTES.toNanos(1);
@@ -809,13 +881,11 @@ public final class GcmLeaseCoordinator {
 						if (closed.get() || deposed.get())
 							return;
 						long wm = raftMode
-								? 0L
+								? controlPlane.gcRevokedFencesAndGetWatermark(deploymentId, fenceSlotCount)
 								: controlPlane.gcRevokedFences(deploymentId, shardIndex, gcmTerm, fenceSlotCount);
-						if (raftMode)
-							controlPlane.gcRevokedFences(deploymentId, fenceSlotCount);
 						if (wm > localRevokedWatermark) {
 							localRevokedWatermark = wm;
-							localRevokedEpochs.removeIf(ep -> ep <= wm);
+							localRevokedEpochs.keySet().removeIf(ep -> ep <= wm);
 						}
 					} catch (TermPreemptedException preempted) {
 						markDeposed(preempted.getMessage());
@@ -865,7 +935,8 @@ public final class GcmLeaseCoordinator {
 								markDeposed(preempted.getMessage());
 								return;
 							} catch (Throwable ex) {
-								logger.warn("clearQuarantineEpochs after RECLAIM deadline failed: shard={} epochs={}",
+								pendingQuarantineClears.addAll(expiredQuarantine);
+								logger.warn("clearQuarantineEpochs after RECLAIM deadline failed, queued for retry: shard={} epochs={}",
 										shardIndex, expiredQuarantine, ex);
 							}
 						}
@@ -973,26 +1044,36 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
+	private void runReleaseFinish(long permissionEpoch, boolean keepQuarantine, Runnable onSafeToRelease) {
+		if (closed.get() || deposed.get())
+			return;
+		try {
+			onSafeToRelease.run();
+		} finally {
+			completeReclaim(permissionEpoch);
+			if (keepQuarantine)
+				clearQuarantineEpochAsync(permissionEpoch);
+		}
+	}
+
 	private void scheduleReleaseCallback(long permissionEpoch, boolean hasDeathProof,
 										 long safeReleaseBootNanos, boolean keepQuarantine,
 										 Runnable onSafeToRelease) {
-		Runnable finishAction = () -> {
-			if (closed.get() || deposed.get())
-				return;
-			try {
-				onSafeToRelease.run();
-			} finally {
-				completeReclaim(permissionEpoch);
-				if (keepQuarantine)
-					clearQuarantineEpochAsync(permissionEpoch);
-			}
-		};
-		long remainingMs = hasDeathProof ? 0L
-				: Math.max(0L, TimeUnit.NANOSECONDS.toMillis(safeReleaseBootNanos - BootClock.bootTimeNanos()));
+		Runnable finishAction = () -> runReleaseFinish(permissionEpoch, keepQuarantine, onSafeToRelease);
+		long diffNanos = safeReleaseBootNanos - BootClock.bootTimeNanos();
+		long remainingMs = hasDeathProof || diffNanos <= 0L ? 0L : (diffNanos + 999_999L) / 1_000_000L;
 		if (remainingMs <= 0L) {
 			finishAction.run();
 		} else {
-			TaskSpec.ofAction(finishAction::run).name("GcmLeaseReleaseDelay-" + permissionEpoch).scheduleNow(remainingMs);
+			try {
+				TaskSpec.ofAction(finishAction::run).name("GcmLeaseReleaseDelay-" + permissionEpoch).scheduleNow(remainingMs);
+			} catch (Throwable ex) {
+				// 调度失败挂入 pendingDelayedReleases 由 tickReclaimTimeout 兜底执行，严禁永久卡死 RECLAIM 或丢锁释放
+				pendingDelayedReleases.put(permissionEpoch, new PendingRevokeTask(
+						permissionEpoch, hasDeathProof, safeReleaseBootNanos, keepQuarantine, onSafeToRelease));
+				logger.error("scheduleReleaseCallback failed for epoch={}, queued for daemon fallback",
+						permissionEpoch, ex);
+			}
 		}
 	}
 
@@ -1008,11 +1089,15 @@ public final class GcmLeaseCoordinator {
 				} catch (TermPreemptedException preempted) {
 					markDeposed(preempted.getMessage());
 				} catch (Throwable ex) {
-					logger.warn("clearQuarantineEpochAsync failed for shard={} epoch={}", shardIndex, permissionEpoch, ex);
+					pendingQuarantineClears.add(permissionEpoch);
+					logger.warn("clearQuarantineEpochAsync failed, queued for retry: shard={} epoch={}",
+							shardIndex, permissionEpoch, ex);
 				}
 			});
 		} catch (Throwable ex) {
-			logger.warn("submit clearQuarantineEpochAsync failed for shard={} epoch={}", shardIndex, permissionEpoch, ex);
+			pendingQuarantineClears.add(permissionEpoch);
+			logger.warn("submit clearQuarantineEpochAsync failed, queued for retry: shard={} epoch={}",
+					shardIndex, permissionEpoch, ex);
 		}
 	}
 
@@ -1053,6 +1138,8 @@ public final class GcmLeaseCoordinator {
 		if (!closed.compareAndSet(false, true))
 			return;
 		failedRevokes.clear();
+		pendingDelayedReleases.clear();
+		pendingQuarantineClears.clear();
 		closeQuietly(ownedDatabases);
 		stopProvidersQuietly(ownedProviders);
 	}

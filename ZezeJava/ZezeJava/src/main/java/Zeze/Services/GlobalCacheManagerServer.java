@@ -774,6 +774,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				if (coord.isReclaiming()) {
 					var pending = coord.matchPendingReclaim(serverId, instanceId, reqEpoch);
 					if (pending == null) {
+						if (!coord.isLeaderAuthorityValid()) {
+							rpc.SendResultCode(GcmNotLeader);
+							return 0;
+						}
 						if (reqEpoch > 0) {
 							needAsyncRevokeCheck = true;
 							asyncFallbackCode = EpochMismatch;
@@ -799,12 +803,18 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						rpc.SendResultCode(0);
 						return 0;
 					}
-				} else if (reqEpoch > 0) {
-					needAsyncRevokeCheck = true;
-					asyncFallbackCode = ReLoginBindSocketFail;
 				} else {
-					rpc.SendResultCode(ReLoginBindSocketFail);
-					return 0;
+					if (!coord.isLeaderAuthorityValid()) {
+						rpc.SendResultCode(GcmNotLeader);
+						return 0;
+					}
+					if (reqEpoch > 0) {
+						needAsyncRevokeCheck = true;
+						asyncFallbackCode = ReLoginBindSocketFail;
+					} else {
+						rpc.SendResultCode(ReLoginBindSocketFail);
+						return 0;
+					}
 				}
 			} else {
 				active.lock();
@@ -855,10 +865,16 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			long fallback = asyncFallbackCode;
 			Task.executeInDbIoPool(() -> {
 				try {
-					rpc.SendResultCode(coord.isEpochRevoked(reqEpoch) ? SessionRevoked : fallback);
+					if (coord.isEpochRevoked(reqEpoch)) {
+						rpc.SendResultCode(SessionRevoked);
+					} else if (!coord.isLeaderAuthorityValid()) {
+						rpc.SendResultCode(GcmNotLeader);
+					} else {
+						rpc.SendResultCode(fallback);
+					}
 				} catch (Throwable ex) {
 					logger.warn("ProcessReLogin async revoke check failed for epoch={}", reqEpoch, ex);
-					rpc.SendResultCode(fallback);
+					rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : fallback);
 				}
 			});
 			return 0;
@@ -901,8 +917,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		sender.lock();
 		try {
 			long nowBoot = BootClock.bootTimeNanos();
-			if (sender.leaseState != LeaseState.ACTIVE
-					|| sender.sessionId != socket.getSessionId()
+			if (sender.leaseState != LeaseState.ACTIVE) {
+				rpc.SendResultCode(inactiveSessionErrorCode(coord, sender));
+				return 0;
+			}
+			if (sender.sessionId != socket.getSessionId()
 					|| sender.permissionEpoch != rpc.Argument.permissionEpoch
 					|| sender.gcmTerm != rpc.Argument.gcmTerm) {
 				rpc.SendResultCode(EpochMismatch);
@@ -947,8 +966,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 								cs.acquireStatePending = StateRemoved;
 								operationGlobal.remove(k, cs);
 							}
-							rpc.SendResultCode(sender.leaseState != LeaseState.ACTIVE
-									|| coord.isEpochRevokedLocal(sender.permissionEpoch) ? SessionRevoked : 0);
+							long rc = (sender.leaseState != LeaseState.ACTIVE
+									|| coord.isEpochRevokedLocal(sender.permissionEpoch))
+									? inactiveSessionErrorCode(coord, sender) : 0;
+							rpc.SendResultCode(rc);
 							return 0;
 						}
 						if ((cs.modify != null && cs.modify != sender) || !cs.share.isEmpty()) {
@@ -976,7 +997,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				} finally {
 					cs.unlock();
 				}
-				// 冲突时在 cs.lock 外冻结并吊销 sender（按真实过期状态决定是否等待剩余读租约），绝不 0ms 误放权
+				// 冲突时在 cs.lock 外先检查是否已常规退位（非本地吊销），否则冻结并吊销 sender（绝不 0ms 误放权）
+				if (!coord.isEpochRevokedLocal(sender.permissionEpoch) && !coord.isLeaderAuthorityValid()) {
+					rpc.SendResultCode(GcmNotLeader);
+					return 0;
+				}
 				boolean conflictExpired;
 				sender.lock();
 				try {

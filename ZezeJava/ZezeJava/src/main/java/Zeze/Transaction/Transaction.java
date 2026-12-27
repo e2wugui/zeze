@@ -799,6 +799,14 @@ public final class Transaction {
 					rec.setState(GlobalCacheManagerConst.StateInvalid);
 					return CheckResult.RedoAndReleaseLock;
 				}
+				if (ga != null && ga.isAnyLeaseEnabled() && rec.getShareGen() != ga.getShareGen()) {
+					// Acquire(StateModify) 飞行期间经历切主 RECLAIM，旧 StateShare 内存值已作废，
+					// 必须退回 Invalid 重走 TableX.load 从库重载最新值，防止基于旧快照静默覆盖他服已提交写入！
+					rec.setState(GlobalCacheManagerConst.StateInvalid);
+					if (!rec.getDirty() && table instanceof TableX<?, ?> tableX)
+						ga.onModifyReleased(tableX.encodeGlobalKeyFromObject(rec.getObjectKey()));
+					return CheckResult.RedoAndReleaseLock;
+				}
 				rec.setState(GlobalCacheManagerConst.StateModify);
 				return e.atomicTupleRecord.timestamp() != rec.getTimestamp()
 					? CheckResult.Redo : CheckResult.Success;

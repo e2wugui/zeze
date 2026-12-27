@@ -850,6 +850,146 @@ public class TestDbh2LeaseFenceBucketGuard {
 		}
 	}
 
+	@Test
+	void testRound4CommitRocksRedoTimerNoShutdownAbbaAndPrepareDeadlineStopsRetry(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftBlock = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19450"/>
+					<node Host="127.0.0.1" Port="19451"/>
+					<node Host="127.0.0.1" Port="19452"/>
+				</raft>
+				""";
+		var inCommitBatch = new java.util.concurrent.CountDownLatch(1);
+		var releaseCommitBatch = new java.util.concurrent.CountDownLatch(1);
+		var blockFirstCommit = new java.util.concurrent.atomic.AtomicBoolean(false);
+		var prepareCount = new java.util.concurrent.atomic.AtomicInteger();
+		var slowRetryMode = new java.util.concurrent.atomic.AtomicBoolean(false);
+		var stubAgent = new Dbh2Agent(raftBlock) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				prepareCount.incrementAndGet();
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				var rpc = new Zeze.Builtin.Dbh2.PrepareBatch(batch);
+				if (slowRetryMode.get()) {
+					// 模拟首轮返回 eBucketNotReady 且耗时超过 prepareMaxTime，验证不会再发出第 2 轮 PrepareBatch
+					try {
+						Thread.sleep(80);
+					} catch (InterruptedException ignored) {
+						Thread.currentThread().interrupt();
+					}
+					rpc.setResultCode(errorCode(AbstractDbh2.eBucketNotReady));
+				}
+				tcs.setResult(rpc);
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> commitBatch(
+					long tid) {
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				if (blockFirstCommit.get()) {
+					inCommitBatch.countDown();
+					try {
+						releaseCommitBatch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+					} catch (InterruptedException ignored) {
+						Thread.currentThread().interrupt();
+					}
+				}
+				var rpc = new Zeze.Builtin.Dbh2.CommitBatch();
+				rpc.setResultCode(Zeze.Transaction.Procedure.CancelException);
+				tcs.setResult(rpc);
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> undoBatch(
+					long tid) {
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.UndoBatch());
+				return tcs;
+			}
+		};
+		var priorHome = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksR4").toString());
+		Dbh2AgentManager manager;
+		try {
+			manager = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 895);
+		} finally {
+			if (priorHome != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		try {
+			@SuppressWarnings("unchecked")
+			var agents = (java.util.concurrent.ConcurrentHashMap<String, Dbh2Agent>)readPrivateField(manager, "agents");
+			agents.put(raftBlock, stubAgent);
+			var commit = (Commit)readPrivateField(manager, "commit");
+			var rocks = java.util.Objects.requireNonNull(commit.getRocks());
+
+			var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+			var b = new BPrepareBatch.Data("", "db", "tRole", null);
+			b.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+			batches.getDatas().put(raftBlock, b);
+
+			// 1. R4 P1-10: 首轮排空后已超 prepareMaxTime，不得发出第 2 轮重试 PrepareBatch
+			var pmField = Dbh2Config.class.getDeclaredField("prepareMaxTime");
+			pmField.setAccessible(true);
+			long savedPm = pmField.getLong(manager.getDbh2Config());
+			pmField.setLong(manager.getDbh2Config(), 30L);
+			slowRetryMode.set(true);
+			try {
+				Assertions.assertThrows(RuntimeException.class, () -> rocks.commitDecide("127.0.0.1", 1, batches));
+				Assertions.assertEquals(1, prepareCount.get(),
+						"R4 P1-10: Expired prepare must NOT dispatch Round 2 PrepareBatch before undo");
+			} finally {
+				slowRetryMode.set(false);
+				pmField.setLong(manager.getDbh2Config(), savedPm);
+			}
+
+			// 2. R4 P0-3: redoTimer 在途 RPC 阻塞期间，manager.stop() -> rocks.close() 必须无 ABBA 死锁且秒级返回
+			rocks.commitDecide("127.0.0.1", 1, batches);
+			blockFirstCommit.set(true);
+			var redoMethod = CommitRocks.class.getDeclaredMethod("redoTimer");
+			redoMethod.setAccessible(true);
+			var redoThread = new Thread(() -> {
+				try {
+					redoMethod.invoke(rocks);
+				} catch (Throwable ignored) {
+				}
+			}, "r4-redo-vs-stop");
+			redoThread.start();
+			Assertions.assertTrue(inCommitBatch.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+			var stopDone = new java.util.concurrent.CountDownLatch(1);
+			var stopThread = new Thread(() -> {
+				try {
+					manager.stop();
+				} catch (Throwable ignored) {
+				} finally {
+					stopDone.countDown();
+				}
+			}, "r4-manager-stop");
+			stopThread.start();
+			try {
+				Assertions.assertTrue(stopDone.await(3, java.util.concurrent.TimeUnit.SECONDS),
+						"R4 P0-3: Dbh2AgentManager.stop() -> CommitRocks.close() must NOT deadlock or block on in-flight redo RPC");
+			} finally {
+				releaseCommitBatch.countDown();
+				redoThread.join(5000);
+				stopThread.join(5000);
+			}
+		} finally {
+			try {
+				manager.stop();
+			} catch (Throwable ignored) {
+			}
+		}
+	}
+
 	private static Object readPrivateField(Object obj, String name) throws Exception {
 		Class<?> c = obj.getClass();
 		while (c != null) {

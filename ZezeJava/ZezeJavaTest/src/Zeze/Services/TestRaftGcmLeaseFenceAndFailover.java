@@ -469,6 +469,61 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				rebuildWithTerm.invoke(leader, savedTerm - 1L);
 				Assertions.assertSame(liveHolder, sessions.get(baseId),
 						"R3 P0-6: Stale-term reconcile/rebuild must NOT evict healthy current-term session");
+
+				// 6. R4 P1-4 回归：从存储重建的 CacheHolder 必须置 everGranted=true，杜绝重复 Login 走免吊销捷径
+				sessions.remove(baseId, liveHolder);
+				rebuildWithTerm.invoke(leader, savedTerm);
+				var r4RebuiltHolder = sessions.get(baseId);
+				Assertions.assertNotNull(r4RebuiltHolder);
+				var everGrantedField = r4RebuiltHolder.getClass().getDeclaredField("everGranted");
+				everGrantedField.setAccessible(true);
+				Assertions.assertTrue((boolean)everGrantedField.get(r4RebuiltHolder),
+						"R4 P1-4: Rebuilt CacheHolder must have everGranted=true");
+				sessions.put(baseId, liveHolder);
+
+				// 7. R4 P0-1 回归：被分区隔离（多数派过期）的旧 Raft Leader 严禁对看似超期的健康会话写库吊销
+				var coordField = GlobalCacheManagerWithRaft.class.getDeclaredField("leaseCoordinator");
+				coordField.setAccessible(true);
+				var coord = (GcmLeaseCoordinator)coordField.get(leader);
+				var r4EpochField = liveHolder.getClass().getDeclaredField("permissionEpoch");
+				r4EpochField.setAccessible(true);
+				long liveEpoch = (long)r4EpochField.get(liveHolder);
+				var activeBootField = liveHolder.getClass().getDeclaredField("activeBootNanos");
+				activeBootField.setAccessible(true);
+				long savedActiveBoot = (long)activeBootField.get(liveHolder);
+				// 临时把所有 follower 连接器的 quorumAckTerm 归零模拟旧主被分区，同时把 liveHolder 拨至超期
+				var savedAckTerms = new java.util.IdentityHashMap<Zeze.Raft.Server.ConnectorEx, Long>();
+				var ackTermField = Zeze.Raft.Server.ConnectorEx.class.getDeclaredField("quorumAckTerm");
+				ackTermField.setAccessible(true);
+				leaderRaft.getServer().getConfig().forEachConnector(c -> {
+					if (c instanceof Zeze.Raft.Server.ConnectorEx cex) {
+						try {
+							savedAckTerms.put(cex, (long)ackTermField.get(cex));
+							ackTermField.set(cex, 0L);
+						} catch (IllegalAccessException e) {
+							throw new RuntimeException(e);
+						}
+					}
+				});
+				activeBootField.set(liveHolder, savedActiveBoot - TimeUnit.MINUTES.toNanos(5));
+				try {
+					var collectMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+							"collectExpiredSessionsLocked", Zeze.Raft.Raft.class, long.class);
+					collectMethod.setAccessible(true);
+					Assertions.assertNull(collectMethod.invoke(leader, leaderRaft, savedTerm),
+							"R4 P0-1: Partitioned Raft leader must return null from collectExpiredSessionsLocked");
+
+					var revokeMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+							"revokeAndReleaseExpiredSession", liveHolder.getClass(), long.class, boolean.class);
+					revokeMethod.setAccessible(true);
+					revokeMethod.invoke(leader, liveHolder, savedTerm, true);
+					Assertions.assertFalse(coord.isEpochRevoked(liveEpoch),
+							"R4 P0-1: Partitioned old Raft leader MUST NOT write DB revoke tombstone for healthy GS");
+				} finally {
+					activeBootField.set(liveHolder, savedActiveBoot);
+					for (var e : savedAckTerms.entrySet())
+						ackTermField.set(e.getKey(), e.getValue());
+				}
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

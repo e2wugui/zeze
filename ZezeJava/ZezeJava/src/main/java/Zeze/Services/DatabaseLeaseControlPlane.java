@@ -334,6 +334,8 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			}
 			state.topologyHash = topologyHash;
 			state.shardCount = shardCount;
+			if (shardCount > 0)
+				state.shardQuarantineEpochs.keySet().removeIf(sid -> sid >= shardCount);
 
 			var shardActive = new ArrayList<ActiveLeaseRecord>();
 			for (var r : state.activeLeases.values()) {

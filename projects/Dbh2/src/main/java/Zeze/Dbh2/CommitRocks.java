@@ -82,16 +82,24 @@ public class CommitRocks {
 	}
 
 	private void redoTimer() throws RocksDBException {
+		// dbCloseLock 严格作为叶子锁：仅在扫描本地 RocksDB 索引期间持有读锁，解锁后再发起 openBucket 与 RPC，
+		// 彻底杜绝与 Dbh2AgentManager.stop() 构成 ABBA 死锁，且停机不被长时 RPC 阻塞。
+		var keys = new ArrayList<byte[]>();
 		dbCloseLock.readLock().lock();
 		try {
 			if (closed)
 				return;
 			try (var it = commitIndex.iterator()) {
 				for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next())
-					redo(it.key());
+					keys.add(it.key());
 			}
 		} finally {
 			dbCloseLock.readLock().unlock();
+		}
+		for (var key : keys) {
+			if (closed)
+				return;
+			redo(key);
 		}
 	}
 
@@ -106,7 +114,15 @@ public class CommitRocks {
 		var tid = ByteBuffer.ToLongBE(key, 0);
 		// 先读在途标志再读提交点，避免并发提交删记录后误判为待撤销
 		var inFlight = inFlightTids.contains(tid);
-		var value = commitPoint.get(key);
+		byte @Nullable [] value;
+		dbCloseLock.readLock().lock();
+		try {
+			if (closed)
+				return;
+			value = commitPoint.get(key);
+		} finally {
+			dbCloseLock.readLock().unlock();
+		}
 		if (null == value) {
 			logger.warn("redo but commit point not found. tid={}", tid);
 			return;
@@ -232,7 +248,15 @@ public class CommitRocks {
 	public @Nullable Data query(long tid) throws RocksDBException {
 		var tidBytes = new byte[8];
 		ByteBuffer.longBeHandler.set(tidBytes, 0, tid);
-		var value = commitPoint.get(tidBytes);
+		byte @Nullable [] value;
+		dbCloseLock.readLock().lock();
+		try {
+			if (closed)
+				throw new IllegalStateException("CommitRocks closed");
+			value = commitPoint.get(tidBytes);
+		} finally {
+			dbCloseLock.readLock().unlock();
+		}
 		if (null == value) {
 			logger.warn("query but not found {}", tid);
 			return null;
@@ -278,11 +302,15 @@ public class CommitRocks {
 	private record PrepareRetrySpec(String bucket, BPrepareBatch.Data arg, boolean redirected) {
 	}
 
+	private record PrepareRedirectSpec(String bucket, BPrepareBatch.Data batch, boolean fenceBucket) {
+	}
+
 	private ArrayList<PrepareFutureEntry> processPrepareFutures(
 			long tid, byte[] tidBytes, BTransactionState.Data state, String queryHost, int queryPort,
-			ArrayList<PrepareFutureEntry> futures)
+			ArrayList<PrepareFutureEntry> futures, long prepareStartNanos, long prepareMaxTime)
 			throws RocksDBException {
-		var redirects = new ArrayList<Map.Entry<String, BPrepareBatch.Data>>();
+		var redirects = new ArrayList<PrepareRedirectSpec>();
+		var redirectBuckets = new java.util.HashSet<String>();
 		var retrySpecs = new ArrayList<PrepareRetrySpec>();
 		LeaseFence.FenceRejectedException fenceRejected = null;
 		Throwable firstError = null;
@@ -337,7 +365,7 @@ public class CommitRocks {
 				manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
 				boolean isFenceTable = LeaseFence.TABLE_NAME.equals(r.Argument.getTable());
 				for (var eRefuse : refused.entrySet()) {
-					if (state.getBuckets().contains(eRefuse.getKey())) {
+					if (state.getBuckets().contains(eRefuse.getKey()) || !redirectBuckets.add(eRefuse.getKey())) {
 						// 目标桶本事务已准备过同一 tid，不能追加重定向批，立即回滚换新 tid 重试
 						if (firstError == null)
 							firstError = new RuntimeException("prepare redirect target already participating tid="
@@ -356,12 +384,8 @@ public class CommitRocks {
 					batch.getBatch().setDeletes(eRefuse.getValue().getDeletes());
 					batch.getBatch().setFenceGuards(eRefuse.getValue().getFenceGuards());
 					batch.getBatch().setFenced(r.Argument.getBatch().isFenced());
-					redirects.add(Map.entry(eRefuse.getKey(), batch));
-					state.getBuckets().add(eRefuse.getKey());
-					if ((isFenceTable || !eRefuse.getValue().getFenceGuards().isEmpty())
-							&& !state.getFenceBuckets().contains(eRefuse.getKey())) {
-						state.getFenceBuckets().add(eRefuse.getKey());
-					}
+					boolean isFenceBucket = isFenceTable || !eRefuse.getValue().getFenceGuards().isEmpty();
+					redirects.add(new PrepareRedirectSpec(eRefuse.getKey(), batch, isFenceBucket));
 				}
 			}
 		}
@@ -375,21 +399,34 @@ public class CommitRocks {
 			throw new RuntimeException(firstError);
 		}
 		var retries = new ArrayList<PrepareFutureEntry>();
+		if (retrySpecs.isEmpty() && redirects.isEmpty())
+			return retries;
+		// 在派发新一轮重试/重定向 PrepareBatch 之前先检查 prepareMaxTime：
+		// 严禁已超时还发出新一轮 RPC 后立即 break 丢弃并并发 UndoBatch，导致迟到 Prepare 锁死键长达 bucketMaxTime(140s)！
+		if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
+			return retries;
 		if (!retrySpecs.isEmpty()) {
 			try {
 				Thread.sleep(200); // NotReady拒绝很快，节流重发轮次，避免空转打服务端。
 			} catch (InterruptedException ex) {
 				Thread.currentThread().interrupt();
 			}
+			if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
+				return retries;
 			for (var spec : retrySpecs)
 				retries.add(new PrepareFutureEntry(spec.bucket(), manager.openBucket(spec.bucket()).prepareBatch(spec.arg()), spec.redirected()));
 		}
 		var futuresRedirect = new ArrayList<PrepareFutureEntry>();
 		if (!redirects.isEmpty()) {
+			for (var redirect : redirects) {
+				state.getBuckets().add(redirect.bucket());
+				if (redirect.fenceBucket() && !state.getFenceBuckets().contains(redirect.bucket()))
+					state.getFenceBuckets().add(redirect.bucket());
+			}
 			// 先收集整轮目标并保存，再投递；任意投递失败时持久记录都能覆盖已发目标。
 			saveCommitPoint(tidBytes, state, Commit.ePreparing);
 			for (var redirect : redirects)
-				futuresRedirect.add(new PrepareFutureEntry(redirect.getKey(), manager.openBucket(redirect.getKey()).prepareBatch(redirect.getValue()), true));
+				futuresRedirect.add(new PrepareFutureEntry(redirect.bucket(), manager.openBucket(redirect.bucket()).prepareBatch(redirect.batch()), true));
 		}
 		retries.addAll(futuresRedirect);
 		return retries;
@@ -425,10 +462,11 @@ public class CommitRocks {
 
 			// 处理 prepare 结果，含拒绝模式重定向循环
 			while (!futures.isEmpty()) {
-				// 重定向轮数无上限，每轮顶按 prepareMaxTime 熔断交超时分支统一 undo
+				// 重定向轮数无上限，每轮顶及派发下轮前均按 prepareMaxTime 熔断交超时分支统一 undo
 				if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
 					break;
-				futures = processPrepareFutures(tid, tidBytes, state, queryHost, queryPort, futures);
+				futures = processPrepareFutures(
+						tid, tidBytes, state, queryHost, queryPort, futures, prepareStartNanos, prepareMaxTime);
 			}
 
 		} catch (Throwable ex) {
@@ -459,16 +497,19 @@ public class CommitRocks {
 		public final long tid;
 		public final byte[] tidBytes;
 		public final BTransactionState.Data state;
+		final long decideStartNanos;
 
-		CommitDecision(long tid, byte[] tidBytes, BTransactionState.Data state) {
+		CommitDecision(long tid, byte[] tidBytes, BTransactionState.Data state, long decideStartNanos) {
 			this.tid = tid;
 			this.tidBytes = tidBytes;
 			this.state = state;
+			this.decideStartNanos = decideStartNanos;
 		}
 	}
 
 	// 决定阶段：prepare 并落盘 eCommitting，成功后事务终局为提交，后续投递由 redoTimer 兜底
 	public CommitDecision commitDecide(String queryHost, int queryPort, BPrepareBatches.Data batches) {
+		long decideStartNanos = System.nanoTime();
 		var state = buildTransactionState(batches);
 		var tidBytes = new byte[8];
 		var tid = prepare(queryHost, queryPort, state, batches, tidBytes);
@@ -482,7 +523,7 @@ public class CommitRocks {
 				throw fre;
 			throw new RuntimeException(ex);
 		}
-		return new CommitDecision(tid, tidBytes, state);
+		return new CommitDecision(tid, tidBytes, state, decideStartNanos);
 	}
 
 	// 投递阶段：按先业务桶、后栅栏桶顺序发送 commitBatch，短退避重试；全部成功后删除提交点。
@@ -490,7 +531,9 @@ public class CommitRocks {
 	public void commitDeliver(CommitDecision decision) {
 		Throwable last = null;
 		long deliverStartNanos = System.nanoTime();
-		long retryBudgetMs = manager.getDbh2Config().getRpcTimeout();
+		var cfg = manager.getDbh2Config();
+		long deliverBudgetMs = Math.max(500L, cfg.getRpcTimeout() / 2L);
+		long totalBudgetMs = Math.max(deliverBudgetMs, cfg.getCommitRpcTimeout() - rpcAwaitTimeoutMs());
 		for (int attempt = 1; attempt <= 3; attempt++) {
 			try {
 				deliverCommitsOrdered(decision.tid, decision.state);
@@ -499,7 +542,10 @@ public class CommitRocks {
 			} catch (Throwable ex) {
 				last = ex;
 				logger.warn("commitDeliver attempt {}/3 failed tid={}", attempt, decision.tid, ex);
-				if (attempt < 3 && TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - deliverStartNanos) < retryBudgetMs) {
+				long nowNanos = System.nanoTime();
+				long deliverElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - deliverStartNanos);
+				long totalElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - decision.decideStartNanos);
+				if (attempt < 3 && deliverElapsedMs < deliverBudgetMs && totalElapsedMs < totalBudgetMs) {
 					try {
 						Thread.sleep(attempt == 1 ? 50L : 150L);
 					} catch (InterruptedException ie) {
@@ -537,20 +583,34 @@ public class CommitRocks {
 		bState.encode(bb);
 		var bbIndex = ByteBuffer.Allocate(5);
 		bbIndex.WriteUInt(state);
-		try (var batch = database.borrowBatch()) {
-			commitPoint.put(batch, tidBytes, tidBytes.length, bb.Bytes, bb.WriteIndex);
-			commitIndex.put(batch, tidBytes, tidBytes.length, bbIndex.Bytes, bbIndex.WriteIndex);
-			batch.commit(writeOptions);
+		dbCloseLock.readLock().lock();
+		try {
+			if (closed)
+				throw new IllegalStateException("CommitRocks closed");
+			try (var batch = database.borrowBatch()) {
+				commitPoint.put(batch, tidBytes, tidBytes.length, bb.Bytes, bb.WriteIndex);
+				commitIndex.put(batch, tidBytes, tidBytes.length, bbIndex.Bytes, bbIndex.WriteIndex);
+				batch.commit(writeOptions);
+			}
+		} finally {
+			dbCloseLock.readLock().unlock();
 		}
 	}
 
 	// 事务终结时同批删除 commitIndex 与 commitPoint，防止 commitPoint 无界增长
 	private void removeTransactionRecord(byte[] tidBytes) {
 		try {
-			try (var batch = database.borrowBatch()) {
-				commitIndex.delete(batch, tidBytes);
-				commitPoint.delete(batch, tidBytes);
-				batch.commit(writeOptions);
+			dbCloseLock.readLock().lock();
+			try {
+				if (closed)
+					return;
+				try (var batch = database.borrowBatch()) {
+					commitIndex.delete(batch, tidBytes);
+					commitPoint.delete(batch, tidBytes);
+					batch.commit(writeOptions);
+				}
+			} finally {
+				dbCloseLock.readLock().unlock();
 			}
 		} catch (RocksDBException e) {
 			// 仅记日志，未删除的索引由重启与 redoTimer 重试

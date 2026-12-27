@@ -1605,4 +1605,149 @@ public class TestGcmLeaseFenceAndFailover {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	public void testRound4StateInvalidModifyKeysGuardSummaryTaintedNoNormalCloseAndInsertionOrderTrim() throws Exception {
+		Task.tryInitThreadPool();
+		int baseId = nextId.getAndAdd(1);
+		String dbUrl = "lease_fence_r4_" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta("dep-r4-" + baseId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl)) {
+			a.write(1L, 100);
+			a.app.checkpointRun();
+			var ga = (GlobalAgent)Objects.requireNonNull(a.app.getGlobalAgent());
+			var gkey = a.table.encodeGlobalKey(1L);
+			@SuppressWarnings("unchecked")
+			var modifyKeys = (java.util.Set<Zeze.Net.Binary>)readField(a.agent(), "modifyKeys");
+			Assertions.assertTrue(modifyKeys.contains(gkey));
+
+			// 1. R4 P1-1: 当 GCM 侧 cs.acquireStatePending=StateModify（并发 Reduce 在途）时，
+			//    Acquire(StateInvalid) 返回 rc=0, resultState=StateModify，客户端绝不可重新写回 modifyKeys！
+			@SuppressWarnings("unchecked")
+			var globalMap = (java.util.concurrent.ConcurrentHashMap<Zeze.Net.Binary, Object>)readField(gcm, "global");
+			var cs = Objects.requireNonNull(globalMap.get(gkey));
+			var pendingField = cs.getClass().getDeclaredField("acquireStatePending");
+			pendingField.setAccessible(true);
+			pendingField.setInt(cs, GlobalCacheManagerConst.StateModify);
+			try {
+				ga.onModifyReleased(gkey);
+				Assertions.assertFalse(modifyKeys.contains(gkey));
+				var res = ga.acquire(gkey, GlobalCacheManagerConst.StateInvalid, false, false);
+				Assertions.assertEquals(GlobalCacheManagerConst.StateModify, res.resultState());
+				Assertions.assertFalse(modifyKeys.contains(gkey),
+						"R4 P1-1: Acquire(StateInvalid) returning StateModify under noWait must NOT re-insert into modifyKeys");
+			} finally {
+				pendingField.setInt(cs, GlobalCacheManagerConst.StateInvalid);
+			}
+
+			// 1b. R4 P0-2: StateShare -> StateModify 升级在 acquire() 飞行期间发生切主（shareGen 递增）时，
+			//     _check_under_fair_lock_ 必须复核 shareGen 失配并退回 Invalid + RedoAndReleaseLock，严禁基于旧快照静默覆盖！
+			var invalidateMethod = GlobalAgent.class.getDeclaredMethod("invalidateAllShares");
+			invalidateMethod.setAccessible(true);
+			var recMock = new Zeze.Transaction.Record(null) {
+				@Override
+				public Zeze.Transaction.Table getTable() {
+					return a.table;
+				}
+
+				@Override
+				public Object getObjectKey() {
+					return 777L;
+				}
+
+				@Override
+				public void setDirty() {
+				}
+
+				@Override
+				public Zeze.Transaction.IGlobalAgent.AcquireResult acquire(int state, boolean fresh, boolean noWait) {
+					try {
+						invalidateMethod.invoke(ga); // 模拟 Acquire(StateModify) 飞行期间经历切主 RECLAIM
+					} catch (Exception e) {
+						throw new RuntimeException(e);
+					}
+					return new Zeze.Transaction.IGlobalAgent.AcquireResult(0L, GlobalCacheManagerConst.StateModify,
+							Zeze.Util.Id128.Zero, ga.getShareGen());
+				}
+
+				@Override
+				public void commit(Zeze.Transaction.RecordAccessed accessed) {
+				}
+			};
+			var stateField = Zeze.Transaction.Record.class.getDeclaredField("state");
+			stateField.setAccessible(true);
+			var shareGenField = Zeze.Transaction.Record.class.getDeclaredField("shareGen");
+			shareGenField.setAccessible(true);
+			var tsField = Zeze.Transaction.Record.class.getDeclaredField("timestamp");
+			tsField.setAccessible(true);
+			stateField.setInt(recMock, GlobalCacheManagerConst.StateShare);
+			shareGenField.setInt(recMock, ga.getShareGen());
+			long ts = tsField.getLong(recMock);
+			var ra = new Zeze.Transaction.RecordAccessed(
+					new Zeze.Transaction.AtomicTupleRecord<>(new Zeze.Transaction.Record1<>(a.table, 777L, null), null, ts));
+			var checkMethod = Zeze.Transaction.Transaction.class.getDeclaredMethod(
+					"_check_under_fair_lock_", boolean.class,
+					Zeze.Transaction.RecordAccessed.class, Zeze.Transaction.Record.class);
+			checkMethod.setAccessible(true);
+			var checkRes = checkMethod.invoke(null, true, ra, recMock);
+			Assertions.assertEquals("RedoAndReleaseLock", checkRes.toString(),
+					"R4 P0-2: Share->Modify upgrade crossing shareGen bump must return RedoAndReleaseLock");
+			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, stateField.getInt(recMock),
+					"R4 P0-2: Stale Share->Modify record must be invalidated to force storage reload");
+
+			// 2. R4 P1-2: 即使单分片 agent.leaseState 仍为 ACTIVE，只要 owner.anyTainted=true，Agent.close() 严禁发 NormalClose
+			@SuppressWarnings("unchecked")
+			var sessions = (Zeze.Util.LongConcurrentHashMap<Object>)readField(gcm, "sessions");
+			var agentA = a.agent();
+			ga.markSummaryTainted();
+			a.app.stop();
+			Assertions.assertNotEquals(GlobalAgent.LeaseState.RELEASED, agentA.getLeaseState(),
+					"R4 P1-2: Summary-tainted Agent.close() must NOT mark RELEASED via NormalClose");
+			Assertions.assertNotNull(sessions.get(baseId),
+					"R4 P1-2: Summary-tainted Agent.close() must NOT send NormalClose to GCM");
+		} finally {
+			gcm.stop();
+		}
+
+		// 3. R4 P1-7 & P1-8: 缩容裁剪 shardQuarantineEpochs；本地已吊销缓存按插入序淘汰，保护刚吊销的长寿旧代次
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl("lease_cp_r4_trim_" + nextId.getAndIncrement());
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+			String dep = "dep-r4-trim";
+			var c3 = GcmLeaseCoordinator.open(null, cp, List.of(db), dep, 0, 3, "topo-3", 1000, 1500, 4);
+			long oldEp;
+			try {
+				oldEp = c3.allocateEpochAndRegister(1, 1001L);
+			} finally {
+				c3.close();
+			}
+			// 缩容到 1 分片：分片 1/2 的隔离标记应被裁剪
+			var c1 = GcmLeaseCoordinator.open(null, cp, List.of(db), dep, 0, 1, "topo-1", 1000, 1500, 4);
+			try {
+				Assertions.assertTrue(c1.isReclaiming());
+				// 写入 8192 条较新代次（200..8391），再插入一条数值更小的刚吊销长寿代次 100，再触发淘汰
+				for (long ep = 200L; ep < 200L + 8192L; ep++)
+					c1.markLocalRevoked(ep);
+				c1.markLocalRevoked(100L);
+				c1.markLocalRevoked(9000L);
+				Assertions.assertTrue(c1.isEpochRevokedLocal(100L),
+						"R4 P1-8: Insertion-order trim must NOT immediately evict freshly revoked older epoch=100");
+				Assertions.assertTrue(c1.isEpochRevokedLocal(9000L));
+				Assertions.assertTrue(oldEp > 0);
+			} finally {
+				c1.close();
+			}
+			// 确认已缩容分片 2 重新选主时不会继承旧拓扑的隔离条目（验证 sid >= shardCount 已被裁剪）
+			var snap2 = cp.electLeaderAndBumpTerm(dep, 2, "topo-1", 1, 4);
+			Assertions.assertTrue(snap2.shardQuarantineEpochs().isEmpty(),
+					"R4 P1-7: Removed shard >= shardCount must have its quarantine epochs pruned");
+		} finally {
+			db.close();
+		}
+	}
 }

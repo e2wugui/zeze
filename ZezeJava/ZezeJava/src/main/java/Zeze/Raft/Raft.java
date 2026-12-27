@@ -628,9 +628,14 @@ public final class Raft {
 					logSequence.getLastIndex(), logSequence.getTestStateMachineCount());
 
 			// 先执行非阻塞的 onLeaderReady（设置 activeLeaderTerm/leadership 等）再唤醒等待者并广播 LeaderIs，
-			// 避免刚被唤醒的 Login/Acquire 在 activeLeaderTerm 尚未发布前误判旧任期。
-			if (onLeaderReady != null)
-				onLeaderReady.run();
+			// 避免刚被唤醒的 Login/Acquire 在 activeLeaderTerm 尚未发布前误判旧任期；异常隔离防止卡死 leaderReadyFuture。
+			if (onLeaderReady != null) {
+				try {
+					onLeaderReady.run();
+				} catch (Throwable ex) {
+					logger.error("Raft onLeaderReady callback failed: {}", getName(), ex);
+				}
+			}
 
 			leaderReadyFuture.setResult(true);
 			signalAll(); // 调用方已持有 Raft 锁
