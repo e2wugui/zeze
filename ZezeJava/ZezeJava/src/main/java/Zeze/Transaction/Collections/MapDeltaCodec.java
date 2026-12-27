@@ -10,7 +10,6 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper.CodecFuncs;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanChange;
-import Zeze.Transaction.Record.RootInfo;
 import org.jspecify.annotations.Nullable;
 import org.pcollections.PMap;
 
@@ -95,12 +94,11 @@ final class MapDeltaCodec {
 	}
 
 	static <K, V extends Bean> PMap<K, V> applyBeans(IByteBuffer bb, PMap<K, V> map, BeanValueMapMeta<K, V> meta,
-													Bean owner, @Nullable RootInfo root) {
+													Collection owner) {
 		return apply(bb, map, meta, meta.valueEncodeType, (in, key) -> {
 			V value = meta.createValue();
 			value.decode(in);
-			value.initRootInfo(root, owner);
-			value.mapKey(key);
+			owner.attachMapValue(key, value);
 			return value;
 		}, Bean::applyDelta);
 	}

@@ -47,7 +47,7 @@ public class PList2<V extends Bean> extends PList<V> {
 			// 先校验写权限，避免失败时把输入留在受管状态。
 			//noinspection unchecked
 			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			item.initRootInfoWithRedo(rootInfo, this);
+			attachChildWithRedo(item);
 			return listLog.add(item);
 		}
 		list = list.plus(item);
@@ -94,7 +94,7 @@ public class PList2<V extends Bean> extends PList<V> {
 				throw new IndexOutOfBoundsException("index: " + index + ", size: " + cur.size());
 			//noinspection unchecked
 			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			item.initRootInfoWithRedo(rootInfo, this);
+			attachChildWithRedo(item);
 			return listLog.set(index, item);
 		}
 		V old = list.get(index);
@@ -115,7 +115,7 @@ public class PList2<V extends Bean> extends PList<V> {
 				throw new IndexOutOfBoundsException("index: " + index + ", size: " + cur.size());
 			//noinspection unchecked
 			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			item.initRootInfoWithRedo(rootInfo, this);
+			attachChildWithRedo(item);
 			listLog.add(index, item);
 		} else
 			list = list.plus(index, item);
@@ -147,13 +147,13 @@ public class PList2<V extends Bean> extends PList<V> {
 			//noinspection unchecked
 			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
 			if (items instanceof PVector<? extends V> vec) {
-				Persistents.forEach(vec, this, (self, v) -> v.initRootInfoWithRedo(self.rootInfo, self));
+				Persistents.forEach(vec, this, PList2::attachChildWithRedo);
 			} else if (items instanceof List<? extends V> src && src instanceof RandomAccess) {
 				for (int i = 0, n = src.size(); i < n; i++)
-					src.get(i).initRootInfoWithRedo(rootInfo, this);
+					attachChildWithRedo(src.get(i));
 			} else {
 				for (V v : items)
-					v.initRootInfoWithRedo(rootInfo, this);
+					attachChildWithRedo(v);
 			}
 			return listLog.addAll(items);
 		}
@@ -205,7 +205,7 @@ public class PList2<V extends Bean> extends PList<V> {
 			for (V v : origin) {
 				V newV = tmpList.get(i++);
 				if (newV != v)
-					newV.initRootInfoWithRedo(rootInfo, this);
+					attachChildWithRedo(newV);
 			}
 			listLog.clear();
 			listLog.addAll(tmpList);
@@ -245,7 +245,7 @@ public class PList2<V extends Bean> extends PList<V> {
 	protected V readDeltaValue(IByteBuffer bb) {
 		V value = createValue();
 		value.decode(bb);
-		value.initRootInfo(rootInfo, this);
+		attachChild(value);
 		return value;
 	}
 
@@ -259,9 +259,9 @@ public class PList2<V extends Bean> extends PList<V> {
 		if (list.isEmpty())
 			return;
 		if (rootInfo == root)
-			Persistents.forEach(list, this, (self, v) -> v.initRootInfo(self.rootInfo, self));
+			Persistents.forEach(list, this, PList2::attachChild);
 		else
-			list.forEach(v -> v.initRootInfo(root, this));
+			list.forEach(v -> attachChild(root, v, false));
 	}
 
 	@Override
@@ -269,9 +269,9 @@ public class PList2<V extends Bean> extends PList<V> {
 		if (list.isEmpty())
 			return;
 		if (rootInfo == root)
-			Persistents.forEach(list, this, (self, v) -> v.initRootInfoWithRedo(self.rootInfo, self));
+			Persistents.forEach(list, this, PList2::attachChildWithRedo);
 		else
-			list.forEach(v -> v.initRootInfoWithRedo(root, this));
+			list.forEach(v -> attachChild(root, v, true));
 	}
 
 	@SuppressWarnings("unchecked")
@@ -287,7 +287,7 @@ public class PList2<V extends Bean> extends PList<V> {
 		if (isManaged()) {
 			//noinspection unchecked
 			var listLog = (ListTxnLog<V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			Persistents.forEach(copied, this, (self, v) -> v.initRootInfoWithRedo(self.rootInfo, self));
+			Persistents.forEach(copied, this, PList2::attachChildWithRedo);
 			if (!listLog.getValue().isEmpty())
 				listLog.clear();
 			listLog.addAll(copied);

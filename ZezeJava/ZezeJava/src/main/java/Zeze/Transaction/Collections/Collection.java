@@ -1,8 +1,12 @@
 package Zeze.Transaction.Collections;
 
+import java.util.Map;
+
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.Record.RootInfo;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
+import org.jspecify.annotations.Nullable;
 
 /** 事务集合容器（PList/PMap/PSet 等）的公共基类。 */
 public abstract class Collection extends Bean {
@@ -14,6 +18,48 @@ public abstract class Collection extends Bean {
 
 	/** 仅在事务日志缓存未命中时调用；嵌套保存点沿用该采集模式。 */
 	public abstract TransactionLog createLog(ChangeCaptureMode mode);
+
+	final void attachChild(@Nullable RootInfo root, Bean child, boolean withRedo) {
+		if (withRedo)
+			child.initRootInfoWithRedo(root, this);
+		else
+			child.initRootInfo(root, this);
+	}
+
+	/** 写入前由调用方完成参数和事务写权限检查。 */
+	final void attachChildWithRedo(Bean child) {
+		attachChild(rootInfo, child, true);
+	}
+
+	/** 装载或回放时不登记 redo。回放到非受管集合时仍保留父对象。 */
+	final void attachChild(Bean child) {
+		attachChild(rootInfo, child, false);
+	}
+
+	private void attachMapValue(@Nullable RootInfo root, Object key, Bean value, boolean withRedo) {
+		attachChild(root, value, withRedo);
+		// 挂接成功后才绑定最终键，避免重复挂接失败时改写原容器的定位信息。
+		value.mapKey(key);
+	}
+
+	final void attachMapValueWithRedo(Object key, Bean value) {
+		attachMapValue(rootInfo, key, value, true);
+	}
+
+	final void attachMapValue(Object key, Bean value) {
+		attachMapValue(rootInfo, key, value, false);
+	}
+
+	final void attachMapValues(RootInfo root, Map<?, ? extends Bean> values, boolean withRedo) {
+		if (!values.isEmpty())
+			values.forEach((key, value) -> attachMapValue(root, key, value, withRedo));
+	}
+
+	/** 临时映射可以借用受管值，只有未受管值允许暂存定位键。 */
+	static void stageMapValue(Object key, Bean value) {
+		if (!value.isManaged())
+			value.mapKey(key);
+	}
 
 	final Bean requireParent() {
 		var owner = parent();

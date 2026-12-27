@@ -69,13 +69,10 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 			// 先取写权限再挂接，避免拒绝路径污染输入 Bean 归属。
 			//noinspection unchecked
 			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			value.initRootInfoWithRedo(rootInfo, this);
-			value.mapKey(key);
+			attachMapValueWithRedo(key, value);
 			return mapLog.put(key, value);
 		}
-		// 未受管容器可以暂存引用，但不能改写其他受管容器拥有的定位信息。
-		if (!value.isManaged())
-			value.mapKey(key);
+		stageMapValue(key, value);
 		V oldV = map.get(key);
 		map = map.plus(key, value);
 		return oldV;
@@ -101,16 +98,10 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		if (isManaged()) {
 			//noinspection unchecked
 			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			m.forEach((k, v) -> {
-				v.initRootInfoWithRedo(rootInfo, this);
-				v.mapKey(k);
-			});
+			m.forEach(this::attachMapValueWithRedo);
 			mapLog.putAll(m);
 		} else {
-			m.forEach((k, v) -> {
-				if (!v.isManaged())
-					v.mapKey(k);
-			});
+			m.forEach(Collection::stageMapValue);
 			map = map.plusAll(m);
 		}
 	}
@@ -160,35 +151,24 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		map = MapDeltaCodec.applyBeans(bb, map, meta, this, rootInfo);
+		map = MapDeltaCodec.applyBeans(bb, map, meta, this);
 	}
 
 	@Override
 	protected void initChildrenRootInfo(Record.RootInfo root) {
-		if (map.isEmpty())
-			return;
-		map.forEach((k, value) -> {
-			value.initRootInfo(root, this);
-			// 挂接前可能经过多个未受管容器，定位键以最终取得所有权的容器为准。
-			value.mapKey(k);
-		});
+		attachMapValues(root, map, false);
 	}
 
 	@Override
 	protected void initChildrenRootInfoWithRedo(Record.RootInfo root) {
-		if (map.isEmpty())
-			return;
-		map.forEach((k, value) -> {
-			value.initRootInfoWithRedo(root, this);
-			value.mapKey(k);
-		});
+		attachMapValues(root, map, true);
 	}
 
 	@SuppressWarnings("unchecked")
 	private static <K, V extends Bean> V copyEntryNoValidate(K k, V v) {
 		var value = (V)v.copy();
 		// mapKey 属瞬态容器定位信息，不由 Bean.copy 复制，须重新绑定。
-		value.mapKey(k);
+		stageMapValue(k, value);
 		return value;
 	}
 
@@ -200,7 +180,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		return Persistents.mapMapValues(source, (k, v) -> {
 			var value = (V)v.copy();
 			targetMeta.checkValue(value);
-			value.mapKey(k);
+			stageMapValue(k, value);
 			return value;
 		});
 	}
@@ -213,7 +193,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		if (isManaged()) {
 			//noinspection unchecked
 			var mapLog = (MapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			copied.forEach((k, v) -> v.initRootInfoWithRedo(rootInfo, this));
+			copied.forEach(this::attachMapValueWithRedo);
 			if (!mapLog.getValue().isEmpty())
 				mapLog.clear();
 			mapLog.putAll(copied);
@@ -258,7 +238,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 		var value = createValue();
 		value.assign(data);
 		meta.checkValue(value);
-		value.mapKey(key);
+		stageMapValue(key, value);
 		return value;
 	}
 

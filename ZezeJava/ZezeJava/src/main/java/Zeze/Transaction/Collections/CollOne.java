@@ -51,7 +51,7 @@ public final class CollOne<V extends Bean> extends Collection {
 			//noinspection unchecked
 			var log = (LogOne<V>)Transaction.getCurrentVerifyWrite(this)
 				.logGetOrAdd(requireParent().objectId() + variableId(), () -> createLog(ChangeCaptureMode.DELTA));
-			value.initRootInfoWithRedo(rootInfo, this);
+			attachChildWithRedo(value);
 			log.setValue(value);
 		} else
 			this.value = value;
@@ -99,12 +99,12 @@ public final class CollOne<V extends Bean> extends Collection {
 
 	@Override
 	protected void initChildrenRootInfo(Record.RootInfo root) {
-		getValue().initRootInfo(root, this);
+		attachChild(root, getValue(), false);
 	}
 
 	@Override
 	protected void initChildrenRootInfoWithRedo(Record.RootInfo root) {
-		getValue().initRootInfoWithRedo(root, this);
+		attachChild(root, getValue(), true);
 	}
 
 	@Override
@@ -118,7 +118,7 @@ public final class CollOne<V extends Bean> extends Collection {
 			if (next == null)
 				throw new IllegalStateException("CollOne valueFactory returned null");
 			next.decode(bb);
-			next.initRootInfo(rootInfo, this);
+			attachChild(next);
 			value = next;
 			break;
 		}

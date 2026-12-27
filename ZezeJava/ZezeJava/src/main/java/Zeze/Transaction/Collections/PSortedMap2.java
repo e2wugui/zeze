@@ -79,14 +79,11 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 			// 先取写权限再挂接，避免拒绝路径污染输入 Bean 归属。
 			//noinspection unchecked
 			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			value.initRootInfoWithRedo(rootInfo, this);
-			value.mapKey(key);
+			attachMapValueWithRedo(key, value);
 			assert parent() != null;
 			return mapLog.put(key, value);
 		}
-		// 未受管容器可以暂存引用，但不能改写其他受管容器拥有的定位信息。
-		if (!value.isManaged())
-			value.mapKey(key);
+		stageMapValue(key, value);
 		V oldV = map.get(key);
 		map = map.plus(key, value);
 		return oldV;
@@ -114,19 +111,11 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 			assert parent() != null;
 			//noinspection unchecked
 			var mapLog = (SortedMapTxnLog<K, V>)Transaction.getCurrentVerifyWrite(this).logGetOrAdd(this);
-			for (var e : m.entrySet()) {
-				K k = e.getKey();
-				V v = e.getValue();
-				// 已受管项由 initRootInfoWithRedo 拒绝并中止事务。
-				v.initRootInfoWithRedo(rootInfo, this);
-				v.mapKey(k);
-			}
+			m.forEach(this::attachMapValueWithRedo);
 			mapLog.putAll(m);
 		} else {
 			var newMap = map.plusAll(m);
-			for (var e : m.entrySet())
-				if (!e.getValue().isManaged())
-					e.getValue().mapKey(e.getKey());
+			m.forEach(Collection::stageMapValue);
 			map = newMap;
 		}
 	}
@@ -181,26 +170,17 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 
 	@Override
 	protected void applyDeltaImpl(IByteBuffer bb) {
-		map = (org.pcollections.PSortedMap<K, V>)MapDeltaCodec.applyBeans(bb, map, meta, this, rootInfo);
+		map = (org.pcollections.PSortedMap<K, V>)MapDeltaCodec.applyBeans(bb, map, meta, this);
 	}
 
 	@Override
-	protected void initChildrenRootInfo(Zeze.Transaction.Record.RootInfo root) {
-		for (var e : map.entrySet()) {
-			var value = e.getValue();
-			value.initRootInfo(root, this);
-			// 挂接前可能经过多个未受管容器，定位键以最终取得所有权的容器为准。
-			value.mapKey(e.getKey());
-		}
+	protected void initChildrenRootInfo(Record.RootInfo root) {
+		attachMapValues(root, map, false);
 	}
 
 	@Override
 	protected void initChildrenRootInfoWithRedo(Record.RootInfo root) {
-		for (var e : map.entrySet()) {
-			var value = e.getValue();
-			value.initRootInfoWithRedo(root, this);
-			value.mapKey(e.getKey());
-		}
+		attachMapValues(root, map, true);
 	}
 
 	@Override
@@ -214,7 +194,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSorte
 		for (var e : source.entrySet()) {
 			//noinspection unchecked
 			var value = (V)e.getValue().copy();
-			value.mapKey(e.getKey());
+			stageMapValue(e.getKey(), value);
 			newMap = newMap.plus(e.getKey(), value);
 		}
 		copy.map = newMap;

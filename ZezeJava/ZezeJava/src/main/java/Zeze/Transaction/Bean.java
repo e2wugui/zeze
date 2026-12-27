@@ -84,22 +84,26 @@ public abstract non-sealed class Bean implements TypedSerializable {
 
 	// 加入受管容器即登记 rootInfo；仅 redo 路径重置所有权，终局回滚不解除（复用须重建或 copy）。
 	public final void initRootInfoWithRedo(@Nullable RootInfo rootInfo, @Nullable Bean parent) {
-		if (isManaged())
-			Transaction.requireCurrent().throwAbort("hasManaged", new HasManagedException());
-		this.rootInfo = rootInfo;
-		this.parent = parent;
-		Transaction.whileRedo(this);
-		if (rootInfo != null) // applyDelta 等非受管场景 rootInfo 为 null，子 bean 保持非受管即可
-			initChildrenRootInfoWithRedo(rootInfo);
+		attach(rootInfo, parent, true);
 	}
 
 	public final void initRootInfo(@Nullable RootInfo rootInfo, @Nullable Bean parent) {
+		attach(rootInfo, parent, false);
+	}
+
+	private void attach(@Nullable RootInfo root, @Nullable Bean owner, boolean withRedo) {
 		if (isManaged())
 			Transaction.requireCurrent().throwAbort("hasManaged", new HasManagedException());
-		this.rootInfo = rootInfo;
-		this.parent = parent;
-		if (rootInfo != null) // 同上
-			initChildrenRootInfo(rootInfo);
+		rootInfo = root;
+		parent = owner;
+		if (withRedo)
+			Transaction.whileRedo(this);
+		if (root == null) // applyDelta 等非受管场景只记录父对象，不递归挂接。
+			return;
+		if (withRedo)
+			initChildrenRootInfoWithRedo(root);
+		else
+			initChildrenRootInfo(root);
 	}
 
 	public final void resetRootInfo() {

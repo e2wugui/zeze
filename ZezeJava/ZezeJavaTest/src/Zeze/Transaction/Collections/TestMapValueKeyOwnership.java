@@ -14,7 +14,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestMapValueKeyOwnership {
@@ -85,6 +87,34 @@ public class TestMapValueKeyOwnership {
         assertEquals(1, value.mapKey());
         assertSame(map, value.parent());
         verifyChangeKey(map, value);
+    }
+
+    @Test
+    public void replayedValuesBindToTheFinalOwnerAcrossMapTypes() {
+        for (boolean redo : new boolean[]{false, true}) {
+            var map = new PMap2<>(Integer.class, Value.class);
+            var sorted = new PSortedMap2<>(Integer.class, Value.class);
+            checkReplay(map, map.getMeta(), new PSortedMap2<>(Integer.class, Value.class), redo);
+            checkReplay(sorted, sorted.getMeta(), new PMap2<>(Integer.class, Value.class), redo);
+        }
+    }
+
+    private static <M extends Bean & Map<Integer, Value>> void checkReplay(
+            M target, BeanValueMapMeta<Integer, Value> meta, Map<Integer, Value> alias, boolean redo) {
+        var bytes = ByteBuffer.Allocate();
+        MapDeltaCodec.encodeBeans(bytes, meta, Map.of(1, new Value()), Map.of());
+        target.applyDelta(bytes);
+        var value = java.util.Objects.requireNonNull(target.get(1));
+        assertFalse(value.isManaged());
+        assertSame(target, value.parent());
+        assertEquals(1, value.mapKey());
+        alias.put(2, value);
+        assertEquals(2, value.mapKey());
+        attach(target, redo);
+        assertTrue(value.isManaged());
+        assertSame(target, value.parent());
+        assertEquals(1, value.mapKey());
+        verifyChangeKey(target, value);
     }
 
     @Test
