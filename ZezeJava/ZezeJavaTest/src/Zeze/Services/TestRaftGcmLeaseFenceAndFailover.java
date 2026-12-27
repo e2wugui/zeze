@@ -675,6 +675,89 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				} finally {
 					activeCloseField.setBoolean(raftAgent, false);
 				}
+
+				// 13. R7 F1 & F3 回归：
+				//     (a) Raft ProcessNormalCloseRequest 面对已超期会话严禁 0ms 干净关闭，必须转交吊销并返回 SessionRevoked
+				//     (b) Raft ProcessReLoginRequest 遇到 controlPlane.isEpochRevoked 瞬态 DB 异常时必须返回 RaftRetry 而非抛未捕获异常
+				int expSid = baseId + 888;
+				long expEp = coord.allocateEpochForRaft(expSid, 88801L);
+				var expHolder = holderCtor5.newInstance(leader, expSid, 88801L, expEp, savedTerm);
+				var expSocket = new Zeze.Net.AsyncSocket(leaderRaft.getServer()) {
+					@Override
+					public Type getType() {
+						return Type.eServerSocket;
+					}
+
+					@Override
+					protected void doClose(Throwable ex, boolean gracefully) {
+					}
+
+					@Override
+					public boolean Send(byte[] bytes, int offset, int length) {
+						return true;
+					}
+
+					@Override
+					public Zeze.Util.TimeThrottle getTimeThrottle() {
+						return null;
+					}
+
+					@Override
+					public java.net.SocketAddress getRemoteAddress() {
+						return new java.net.InetSocketAddress("127.0.0.1", 0);
+					}
+
+					@Override
+					public boolean Send(Zeze.Net.Protocol<?> protocol) {
+						return true;
+					}
+				};
+				expSocket.setUserState(expHolder);
+				activeBootField.set(expHolder, Zeze.Util.BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5));
+				sessions.put(expSid, expHolder);
+				try {
+					var expCloseRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.NormalClose() {
+						@Override
+						public void SendResult(Zeze.Net.Binary result) {
+						}
+					};
+					expCloseRpc.setSender(expSocket);
+					procNormalClose.invoke(leader, expCloseRpc);
+					Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, expCloseRpc.getResultCode(),
+							"R7 F1: Raft NormalClose on expired session must return SessionRevoked instead of clean close");
+				} finally {
+					sessions.remove(expSid, expHolder);
+				}
+
+				// R7 F3: ProcessReLoginRequest 捕获 isEpochRevoked 瞬态 DB 异常并返回 RaftRetry
+				var cpField = GcmLeaseCoordinator.class.getDeclaredField("controlPlane");
+				cpField.setAccessible(true);
+				var savedCp = (LeaseControlPlane)cpField.get(coord);
+				var throwingCp = (LeaseControlPlane)java.lang.reflect.Proxy.newProxyInstance(
+						LeaseControlPlane.class.getClassLoader(),
+						new Class<?>[]{LeaseControlPlane.class},
+						(proxy, method, args) -> {
+							if (method.getName().equals("isEpochRevoked"))
+								throw new RuntimeException("simulated transient DB error");
+							return method.invoke(savedCp, args);
+						});
+				cpField.set(coord, throwingCp);
+				try {
+					var reloginErrRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.ReLogin() {
+						@Override
+						public void SendResult(Zeze.Net.Binary result) {
+						}
+					};
+					reloginErrRpc.Argument.setServerId(baseId + 999);
+					reloginErrRpc.Argument.setInstanceId(99901L);
+					reloginErrRpc.Argument.setPermissionEpoch(liveEpoch + 9999L);
+					reloginErrRpc.setSender(fakeSocket);
+					procReLogin.invoke(leader, reloginErrRpc);
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, reloginErrRpc.getResultCode(),
+							"R7 F3: ProcessReLoginRequest must catch transient DB exception and return RaftRetry");
+				} finally {
+					cpField.set(coord, savedCp);
+				}
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

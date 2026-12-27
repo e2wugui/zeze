@@ -1362,6 +1362,25 @@ public class TestDbh2LeaseFenceBucketGuard {
 		} finally {
 			fakeMgr.stop();
 		}
+
+		// 5. R7 P2-5: Commit.stop() 清空 volatile rocks 后，并发 ProcessQueryRequest 必须抛 IllegalStateException 而非 NPE
+		var priorHome3 = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksR7Query").toString());
+		Dbh2AgentManager qMgr;
+		try {
+			qMgr = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 900);
+		} finally {
+			if (priorHome3 != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome3);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		var qCommit = (Commit)readPrivateField(qMgr, "commit");
+		qMgr.stop();
+		var queryRpc = new Zeze.Builtin.Dbh2.Commit.Query();
+		queryRpc.Argument.setTid(12345L);
+		Assertions.assertThrows(IllegalStateException.class, () -> qCommit.ProcessQueryRequest(queryRpc),
+				"R7 P2-5: Commit.ProcessQueryRequest after stop() must throw IllegalStateException, not NPE");
 	}
 
 	private static Object readPrivateField(Object obj, String name) throws Exception {

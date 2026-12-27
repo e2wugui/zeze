@@ -72,7 +72,7 @@ public final class GcmLeaseCoordinator {
 
 	private static final class PendingReclaimEntry {
 		final ActiveLeaseRecord record;
-		ReclaimEntryState state = ReclaimEntryState.PENDING;
+		volatile ReclaimEntryState state = ReclaimEntryState.PENDING;
 
 		PendingReclaimEntry(ActiveLeaseRecord record) {
 			this.record = record;
@@ -911,14 +911,18 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 
-		// 2b. 兜底排空调度失败而挂起的延迟放权任务（先快照再遍历，防止重插到同一哈希桶形成死循环）
+		// 2b. 兜底排空调度失败而挂起的延迟放权任务（先快照再遍历，且分别追踪 dbIo/scheduler 失败防止饿死已到期任务）
 		if (!pendingDelayedReleases.isEmpty()) {
 			var snapshot = new ArrayList<>(pendingDelayedReleases.entrySet());
+			boolean dbIoFailed = false;
+			boolean schedulerFailed = false;
 			for (var entry : snapshot) {
-				if (closed.get() || deposed.get())
+				if (closed.get() || deposed.get() || (dbIoFailed && schedulerFailed))
 					break;
 				var task = entry.getValue();
 				if (task.hasDeathProof() || nowBoot >= task.safeReleaseBootNanos()) {
+					if (dbIoFailed)
+						continue;
 					if (pendingDelayedReleases.remove(entry.getKey(), task)) {
 						try {
 							Task.executeInDbIoPool(() -> runReleaseFinish(
@@ -928,13 +932,13 @@ public final class GcmLeaseCoordinator {
 								pendingDelayedReleases.putIfAbsent(task.permissionEpoch(), task);
 							logger.warn("retry pendingDelayedReleases submit failed for epoch={}",
 									task.permissionEpoch(), submitEx);
-							break;
+							dbIoFailed = true;
 						}
 					}
-				} else if (pendingDelayedReleases.remove(entry.getKey(), task)) {
+				} else if (!schedulerFailed && pendingDelayedReleases.remove(entry.getKey(), task)) {
 					if (!scheduleReleaseCallback(task.permissionEpoch(), task.hasDeathProof(),
 							task.safeReleaseBootNanos(), task.keepQuarantine(), task.onSafeToRelease())) {
-						break;
+						schedulerFailed = true;
 					}
 				}
 			}

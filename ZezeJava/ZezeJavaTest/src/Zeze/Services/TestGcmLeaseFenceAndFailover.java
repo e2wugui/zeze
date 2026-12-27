@@ -53,6 +53,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 @Timeout(90)
 public class TestGcmLeaseFenceAndFailover {
 	private static final AtomicInteger nextId = new AtomicInteger(FastServerIds.TEST_GCM_LEASE_FENCE_AND_FAILOVER);
+	private static final AtomicInteger nextUrlSeq = new AtomicInteger(1);
 
 	private static Object readField(Object obj, String name) throws Exception {
 		Field f = obj.getClass().getDeclaredField(name);
@@ -151,7 +152,7 @@ public class TestGcmLeaseFenceAndFailover {
 	public void testDatabaseFenceContractAndRevokeBeforeActivate() throws Exception {
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
-		dbConf.setDatabaseUrl("lease_fence_contract_" + nextId.getAndIncrement());
+		dbConf.setDatabaseUrl("lease_fence_contract_" + nextUrlSeq.getAndIncrement());
 		var db = new DatabaseMemory(null, dbConf);
 		try {
 			Assertions.assertTrue(db.supportsLeaseFence());
@@ -731,7 +732,7 @@ public class TestGcmLeaseFenceAndFailover {
 	public void testTopologyChangeRevokesOrphanShardLeasesAndMonotonicEpoch() throws Exception {
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
-		dbConf.setDatabaseUrl("lease_fence_topology_" + nextId.getAndIncrement());
+		dbConf.setDatabaseUrl("lease_fence_topology_" + nextUrlSeq.getAndIncrement());
 		var db = new DatabaseMemory(null, dbConf);
 		try {
 			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
@@ -834,7 +835,7 @@ public class TestGcmLeaseFenceAndFailover {
 	public void testConcurrentFirstInsertControlPlaneNoDualLeader() throws Exception {
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
-		dbConf.setDatabaseUrl("lease_fence_cas_first_" + nextId.getAndIncrement());
+		dbConf.setDatabaseUrl("lease_fence_cas_first_" + nextUrlSeq.getAndIncrement());
 		var db = new DatabaseMemory(null, dbConf);
 		try {
 			int threads = 8;
@@ -1260,7 +1261,7 @@ public class TestGcmLeaseFenceAndFailover {
 		Task.tryInitThreadPool();
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
-		dbConf.setDatabaseUrl("lease_cp_adversarial_" + nextId.getAndIncrement());
+		dbConf.setDatabaseUrl("lease_cp_adversarial_" + nextUrlSeq.getAndIncrement());
 		var db = new DatabaseMemory(null, dbConf);
 		try {
 			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
@@ -1391,7 +1392,7 @@ public class TestGcmLeaseFenceAndFailover {
 		Task.tryInitThreadPool();
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
-		dbConf.setDatabaseUrl("lease_cp_round3_" + nextId.getAndIncrement());
+		dbConf.setDatabaseUrl("lease_cp_round3_" + nextUrlSeq.getAndIncrement());
 		var db = new DatabaseMemory(null, dbConf);
 		try {
 			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
@@ -1714,7 +1715,7 @@ public class TestGcmLeaseFenceAndFailover {
 		// 3. R4 P1-7 & P1-8: 缩容裁剪 shardQuarantineEpochs；本地已吊销缓存按插入序淘汰，保护刚吊销的长寿旧代次
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
-		dbConf.setDatabaseUrl("lease_cp_r4_trim_" + nextId.getAndIncrement());
+		dbConf.setDatabaseUrl("lease_cp_r4_trim_" + nextUrlSeq.getAndIncrement());
 		var db = new DatabaseMemory(null, dbConf);
 		try {
 			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
@@ -1758,7 +1759,7 @@ public class TestGcmLeaseFenceAndFailover {
 		// 1. R5 P0-1: 拓扑变更缩容（2 -> 1）时，旧分片 1 已有的 shardQuarantineEpochs 必须广播保留到幸存分片 0
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
-		dbConf.setDatabaseUrl("lease_cp_r5_p01_" + nextId.getAndIncrement());
+		dbConf.setDatabaseUrl("lease_cp_r5_p01_" + nextUrlSeq.getAndIncrement());
 		var db = new DatabaseMemory(null, dbConf);
 		try {
 			for (LeaseControlPlane cp : List.of(
@@ -1956,7 +1957,7 @@ public class TestGcmLeaseFenceAndFailover {
 		var memConf = new Config.DatabaseConf();
 		memConf.setName("");
 		memConf.setDatabaseType(Config.DbType.Memory);
-		memConf.setDatabaseUrl("r6_mixed_mem_" + nextId.getAndIncrement());
+		memConf.setDatabaseUrl("r6_mixed_mem_" + nextUrlSeq.getAndIncrement());
 		var memDb = new DatabaseMemory(null, memConf);
 
 		var disPersistConf = new Config.DatabaseConf();
@@ -2131,6 +2132,187 @@ public class TestGcmLeaseFenceAndFailover {
 					"R6 P1-8: markTaintedBeforeClose must publish tainted state & Long.MIN_VALUE before socket close");
 		} finally {
 			gcm.stop();
+		}
+	}
+
+	@Test
+	public void testRound7NormalCloseGuardsAcquireExpiredAuthorityAndControlPlanePrimary() throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. R7 P2-3: DatabaseLeaseControlPlane 构造必须拒绝 localSingleProcess 主库，且始终将 primary 加入 fenceDatabases
+		var localConf = new Config.DatabaseConf();
+		localConf.setName("local_single");
+		localConf.setDatabaseType(Config.DbType.RocksDb);
+		localConf.setDatabaseUrl("local_single_dir");
+		var localPrimaryDb = new Database(null, localConf) {
+			@Override
+			public boolean isLocalSingleProcess() {
+				return true;
+			}
+
+			@Override
+			public Database.Table openTable(String name, int id) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public Transaction beginTransaction() {
+				throw new UnsupportedOperationException();
+			}
+		};
+		var memA = new Config.DatabaseConf();
+		memA.setName("mem_a");
+		memA.setDatabaseType(Config.DbType.Memory);
+		memA.setDatabaseUrl("r7_mem_a_" + nextUrlSeq.getAndIncrement());
+		var memB = new Config.DatabaseConf();
+		memB.setName("mem_b");
+		memB.setDatabaseType(Config.DbType.Memory);
+		memB.setDatabaseUrl("r7_mem_b_" + nextUrlSeq.getAndIncrement());
+		var dbA = new DatabaseMemory(null, memA);
+		var dbB = new DatabaseMemory(null, memB);
+		try {
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> new DatabaseLeaseControlPlane(localPrimaryDb, List.of(localPrimaryDb, dbA)),
+					"R7 P2-3: DatabaseLeaseControlPlane must reject localSingleProcess primary");
+			var cpMissingPrimary = new DatabaseLeaseControlPlane(dbA, List.of(dbB));
+			@SuppressWarnings("unchecked")
+			var fenceDbs = (List<Database>)readField(cpMissingPrimary, "fenceDatabases");
+			Assertions.assertTrue(fenceDbs.contains(dbA) && fenceDbs.contains(dbB),
+					"R7 P2-3: primaryDatabase must always be included in fenceDatabases");
+		} finally {
+			dbA.close();
+			dbB.close();
+		}
+
+		// 2. R7 Finding 1: Async GCM processNormalClose 必须拦截 reclaimPending、失权旧主与已过期会话
+		int baseId = nextId.getAndAdd(2);
+		String dbUrl = "lease_fence_r7_nc_" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta("dep-r7-nc-" + baseId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl)) {
+			a.write(1L, 11);
+			a.app.checkpointRun();
+			var coord = (GcmLeaseCoordinator)readField(gcm, "leaseCoordinator");
+			@SuppressWarnings("unchecked")
+			var sessions = (Zeze.Util.LongConcurrentHashMap<Object>)readField(gcm, "sessions");
+			var holder = Objects.requireNonNull(sessions.get(baseId));
+			long liveEpoch = (long)readField(holder, "permissionEpoch");
+			var server = (Zeze.Net.Service)readField(gcm, "server");
+			var liveSocket = Objects.requireNonNull(server.GetSocket((long)readField(holder, "sessionId")));
+
+			var procNormalClose = GlobalCacheManagerAsyncServer.class.getDeclaredMethod(
+					"processNormalClose", Zeze.Services.GlobalCacheManager.NormalClose.class);
+			procNormalClose.setAccessible(true);
+
+			// 2a. reclaimPending=true 时必须拒绝并返回 GcmReclaiming（严禁跳过 RECLAIM 提前退出）
+			writeField(holder, "reclaimPending", true);
+			try {
+				var nc1 = new Zeze.Services.GlobalCacheManager.NormalClose() {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+					}
+				};
+				nc1.setSender(liveSocket);
+				procNormalClose.invoke(gcm, nc1);
+				Assertions.assertEquals(GlobalCacheManagerConst.GcmReclaiming, nc1.getResultCode(),
+						"R7 F1: processNormalClose must return GcmReclaiming when reclaimPending=true");
+				Assertions.assertSame(holder, sessions.get(baseId));
+			} finally {
+				writeField(holder, "reclaimPending", false);
+			}
+
+			// 2b. 领导权失效时必须返回 GcmNotLeader
+			var deadlineField = GcmLeaseCoordinator.class.getDeclaredField("leaderLeaseDeadlineBootNanos");
+			deadlineField.setAccessible(true);
+			var deadlineAtomic = (java.util.concurrent.atomic.AtomicLong)deadlineField.get(coord);
+			long savedDeadline = deadlineAtomic.get();
+			deadlineAtomic.set(BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1));
+			try {
+				var nc2 = new Zeze.Services.GlobalCacheManager.NormalClose() {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+					}
+				};
+				nc2.setSender(liveSocket);
+				procNormalClose.invoke(gcm, nc2);
+				Assertions.assertEquals(GlobalCacheManagerConst.GcmNotLeader, nc2.getResultCode(),
+						"R7 F1: processNormalClose on authority-lapsed GCM must return GcmNotLeader");
+				Assertions.assertSame(holder, sessions.get(baseId));
+			} finally {
+				deadlineAtomic.set(savedDeadline);
+			}
+
+			// 2c. 会话已过回收线时严禁走干净关闭跳过 DB 墓碑，必须转吊销并返回 SessionRevoked
+			long savedActiveBoot = (long)readField(holder, "activeBootNanos");
+			writeField(holder, "activeBootNanos", savedActiveBoot - TimeUnit.MINUTES.toNanos(5));
+			try {
+				var nc3 = new Zeze.Services.GlobalCacheManager.NormalClose() {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+					}
+				};
+				nc3.setSender(liveSocket);
+				procNormalClose.invoke(gcm, nc3);
+				Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, nc3.getResultCode(),
+						"R7 F1: Expired session NormalClose must revoke & return SessionRevoked instead of clean close");
+				Assertions.assertTrue(coord.isEpochRevokedLocal(liveEpoch),
+						"R7 F1: Expired session NormalClose must mark epoch locally revoked");
+			} finally {
+				writeField(holder, "activeBootNanos", savedActiveBoot);
+			}
+		} finally {
+			gcm.stop();
+		}
+
+		// 3. R7 Finding 2: Sync GCM acquireShare 在会话看似超期但领导权恰好失效时，必须在 finally 复核后返回 GcmNotLeader 而非 SessionRevoked
+		String syncDbUrl = "lease_fence_r7_sync_" + baseId;
+		var syncGcm = GlobalCacheManagerServer.getInstance();
+		syncGcm.resetLeaseConfig();
+		syncGcm.setShardMeta("dep-r7-sync-" + baseId, 0, 1, "127.0.0.1");
+		syncGcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(syncDbUrl));
+		try (var s = new Node(baseId + 1, portOf(syncGcm), syncDbUrl)) {
+			s.write(1L, 99);
+			s.app.checkpointRun();
+			var syncCoord = (GcmLeaseCoordinator)readField(syncGcm, "leaseCoordinator");
+			@SuppressWarnings("unchecked")
+			var syncSessions = (Zeze.Util.LongConcurrentHashMap<Object>)readField(syncGcm, "sessions");
+			var syncHolder = Objects.requireNonNull(syncSessions.get(baseId + 1));
+			long syncEpoch = (long)readField(syncHolder, "permissionEpoch");
+			var syncServer = (Zeze.Net.Service)readField(syncGcm, "server");
+			var syncSocket = Objects.requireNonNull(syncServer.GetSocket((long)readField(syncHolder, "sessionId")));
+
+			// 模拟 acquireShare 进入时领导权已失效（测试 GcmNotLeader 且不污染 localRevokedEpochs）
+			var deadlineField = GcmLeaseCoordinator.class.getDeclaredField("leaderLeaseDeadlineBootNanos");
+			deadlineField.setAccessible(true);
+			var deadlineAtomic = (java.util.concurrent.atomic.AtomicLong)deadlineField.get(syncCoord);
+			long savedDeadline = deadlineAtomic.get();
+			long savedActiveBoot = (long)readField(syncHolder, "activeBootNanos");
+			deadlineAtomic.set(BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1));
+			writeField(syncHolder, "activeBootNanos", savedActiveBoot - TimeUnit.MINUTES.toNanos(5));
+			try {
+				var acq = new Zeze.Services.GlobalCacheManager.Acquire(
+						s.table.encodeGlobalKey(1L), GlobalCacheManagerConst.StateShare) {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+					}
+				};
+				acq.setSender(syncSocket);
+				var acqShareMethod = GlobalCacheManagerServer.class.getDeclaredMethod(
+						"acquireShare", Zeze.Services.GlobalCacheManager.Acquire.class, syncHolder.getClass());
+				acqShareMethod.setAccessible(true);
+				acqShareMethod.invoke(syncGcm, acq, syncHolder);
+				Assertions.assertEquals(GlobalCacheManagerConst.GcmNotLeader, acq.getResultCode(),
+						"R7 F2: Sync GCM acquireShare on authority-lapsed leader must return GcmNotLeader, not SessionRevoked");
+				Assertions.assertFalse(syncCoord.isEpochRevokedLocal(syncEpoch),
+						"R7 F2: Authority-lapsed acquireShare must NOT poison localRevokedEpochs");
+			} finally {
+				writeField(syncHolder, "activeBootNanos", savedActiveBoot);
+				deadlineAtomic.set(savedDeadline);
+			}
+		} finally {
+			syncGcm.stop();
+			syncGcm.resetLeaseConfig();
 		}
 	}
 }

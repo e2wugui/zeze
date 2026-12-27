@@ -1651,9 +1651,17 @@ public class GlobalCacheManagerWithRaft
 		int serverId = rpc.Argument.getServerId();
 		long instanceId = rpc.Argument.getInstanceId();
 		long reqEpoch = rpc.Argument.getPermissionEpoch();
-		if (reqEpoch > 0 && leaseCoordinator.isEpochRevoked(reqEpoch)) {
-			rpc.SendResultCode(SessionRevoked);
-			return 0;
+		if (reqEpoch > 0) {
+			try {
+				if (leaseCoordinator.isEpochRevoked(reqEpoch)) {
+					rpc.SendResultCode(SessionRevoked);
+					return 0;
+				}
+			} catch (Throwable ex) {
+				logger.warn("ProcessReLogin isEpochRevoked DB check failed for epoch={}, returning RaftRetry", reqEpoch, ex);
+				rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+				return 0;
+			}
 		}
 
 		var slotLock = serverSlotLock(serverId);
@@ -1697,8 +1705,15 @@ public class GlobalCacheManagerWithRaft
 						return 0;
 					}
 					if (storedEpoch != reqEpoch) {
-						if (leaseCoordinator.isEpochRevoked(storedEpoch)) {
-							rpc.SendResultCode(SessionRevoked);
+						try {
+							if (leaseCoordinator.isEpochRevoked(storedEpoch)) {
+								rpc.SendResultCode(SessionRevoked);
+								return 0;
+							}
+						} catch (Throwable ex) {
+							logger.warn("ProcessReLogin isEpochRevoked DB check failed for storedEpoch={}, returning RaftRetry",
+									storedEpoch, ex);
+							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 							return 0;
 						}
 						// 内层同步 DB I/O 期间可能退位或失联多数派，必须再次复核领导权与多数派新鲜度
@@ -1787,8 +1802,9 @@ public class GlobalCacheManagerWithRaft
 			return 0;
 		}
 		var releaseKeys = new ArrayList<Binary>();
-		long generation;
-		long rc;
+		long generation = 0L;
+		long rc = 0L;
+		boolean expiredToRevoke = false;
 		var slotLock = serverSlotLock(session.serverId);
 		slotLock.lock();
 		try {
@@ -1823,42 +1839,61 @@ public class GlobalCacheManagerWithRaft
 				}
 				session.lock();
 				try {
-					if (session.leaseState != LeaseState.ACTIVE || !session.tryUnBindSocketLocked(socket)) {
+					if (session.leaseState != LeaseState.ACTIVE) {
 						rpc.SendResultCode(NormalCloseUnbindFail);
 						return 0;
 					}
-					session.leaseState = LeaseState.CLOSING;
-					generation = session.generation;
-				} finally {
-					session.unlock();
-				}
-				sessions.remove(session.serverId, session);
-
-				serverAcquiredTemplate.openTable(session.serverId).walkKey(key -> {
-					releaseKeys.add(key);
-					return true;
-				});
-				rc = releaseKeys(session, releaseKeys, generation, term);
-				if (rc == 0) {
-					long persistRc = persistSessionLeaseState(session.serverId, session.permissionEpoch, session.instanceId,
-							LEASE_STATE_CLOSED, term, session.permissionEpoch);
-					if (persistRc != 0) {
-						rc = persistRc;
+					if (session.isExpired(BootClock.bootTimeNanos())) {
+						// 已过回收线的会话严禁走 NormalClose 0ms 跳过 DB 墓碑放权，必须转交 D-Direct 吊销
+						expiredToRevoke = true;
+					} else if (!session.tryUnBindSocketLocked(socket)) {
+						rpc.SendResultCode(NormalCloseUnbindFail);
+						return 0;
 					} else {
-						leaseCoordinator.markClosedCleanlyAsync(session.permissionEpoch);
+						session.leaseState = LeaseState.CLOSING;
+						generation = session.generation;
 					}
-				}
-				session.lock();
-				try {
-					session.leaseState = rc == 0 ? LeaseState.RELEASED : LeaseState.FROZEN;
 				} finally {
 					session.unlock();
+				}
+				if (!expiredToRevoke) {
+					sessions.remove(session.serverId, session);
+
+					serverAcquiredTemplate.openTable(session.serverId).walkKey(key -> {
+						releaseKeys.add(key);
+						return true;
+					});
+					rc = releaseKeys(session, releaseKeys, generation, term);
+					if (rc == 0) {
+						long persistRc = persistSessionLeaseState(session.serverId, session.permissionEpoch, session.instanceId,
+								LEASE_STATE_CLOSED, term, session.permissionEpoch);
+						if (persistRc != 0) {
+							rc = persistRc;
+						} else {
+							leaseCoordinator.markClosedCleanlyAsync(session.permissionEpoch);
+						}
+					}
+					session.lock();
+					try {
+						session.leaseState = rc == 0 ? LeaseState.RELEASED : LeaseState.FROZEN;
+					} finally {
+						session.unlock();
+					}
 				}
 			} finally {
 				rwWrite.unlock();
 			}
 		} finally {
 			slotLock.unlock();
+		}
+		if (expiredToRevoke) {
+			if (!isActiveFreshLeader(raft, term)) {
+				rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+				return 0;
+			}
+			Task.executeInDbIoPool(() -> revokeAndReleaseExpiredSession(session, term, true));
+			rpc.SendResultCode(SessionRevoked);
+			return 0;
 		}
 		rpc.SendResultCode(rc);
 		logger.info("NormalClose {} {}", raft.getName(), rpc.getSender());

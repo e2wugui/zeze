@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  * Dbh2 事务提交服务，组合本地 CommitRocks 存储与网络协议处理。
  */
 public class Commit extends AbstractCommit {
-	private @Nullable CommitRocks rocks;
+	private volatile @Nullable CommitRocks rocks;
 	private final CommitService service;
 
 	public Commit(Dbh2AgentManager manager, Config config) throws RocksDBException {
@@ -98,8 +98,10 @@ public class Commit extends AbstractCommit {
 	@DispatchModeAnnotation(mode = DispatchMode.Critical)
 	@Override
 	protected long ProcessQueryRequest(Zeze.Builtin.Dbh2.Commit.Query r) throws Exception {
-		//noinspection DataFlowIssue
-		var state = rocks.query(r.Argument.getTid());
+		var localRocks = rocks;
+		if (localRocks == null)
+			throw new IllegalStateException("Dbh2 CommitRocks stopped.");
+		var state = localRocks.query(r.Argument.getTid());
 		if (null == state)
 			r.Result.setState(Commit.eCommitNotExist);
 		else

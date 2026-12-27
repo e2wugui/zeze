@@ -1054,7 +1054,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 								&& leaderBefore.getConnector().TryGetReadySocket() == soBefore) {
 							soBefore.close(loginTimeoutException);
 						}
-						if (rpc.isTimeout() || rc == GlobalCacheManagerConst.BindConflict
+						// 永久拒绝错误已于上方熔断；剩余非 0 瞬态错误（含服务端 DB 抖动返回 Procedure.Exception）在剩余租约内退避重试，
+						// 绝不毒化 loginFuture 导致分片永久卡死且 KeepAlive 持续续租。
+						if (leaseEnabled || rpc.isTimeout() || rc == GlobalCacheManagerConst.BindConflict
 								|| rc == Procedure.RaftRetry) {
 							scheduleLoginRetry(agent, config, future, attempt);
 						} else {

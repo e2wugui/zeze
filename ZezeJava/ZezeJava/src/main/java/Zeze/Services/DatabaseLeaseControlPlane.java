@@ -49,9 +49,9 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					"Primary database for LeaseControlPlane has DisableOperates=true (NullOperates): "
 							+ primaryDatabase.getClass().getSimpleName() + " url=" + primaryDatabase.getDatabaseUrl());
 		}
-		if (!primaryDatabase.isLocalSingleProcess() && !primaryDatabase.supportsLeaseFence()) {
+		if (primaryDatabase.isLocalSingleProcess() || !primaryDatabase.supportsLeaseFence()) {
 			throw new IllegalStateException(
-					"Primary database does not support Paradigm-D lease fence: "
+					"Primary database must be a shared database supporting Paradigm-D lease fence: "
 							+ primaryDatabase.getClass().getSimpleName() + " url=" + primaryDatabase.getDatabaseUrl());
 		}
 		var list = new ArrayList<Database>();
@@ -66,7 +66,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			db.ensureLeaseFenceTable();
 			list.add(db);
 		}
-		if (list.isEmpty() && !primaryDatabase.isLocalSingleProcess()) {
+		if (!list.contains(primaryDatabase)) {
 			primaryDatabase.ensureLeaseFenceTable();
 			list.add(primaryDatabase);
 		}

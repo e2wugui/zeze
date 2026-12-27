@@ -1112,29 +1112,62 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			rpc.SendResultCode(AcquireNotLogin);
 			return 0;
 		}
-		ArrayList<Binary> releaseKeys;
-		long fireGeneration;
+		var coord = getLeaseCoordinator();
+		if (!coord.isLeaderAuthorityValid()) {
+			rpc.SendResultCode(GcmNotLeader);
+			return 0;
+		}
+		ArrayList<Binary> releaseKeys = null;
+		long fireGeneration = 0L;
+		boolean revokedOrExpired = false;
+		boolean alreadyExpired = false;
+		boolean requireExpired = false;
 		var slotLock = serverSlotLock(session.serverId);
 		slotLock.lock();
 		try {
 			session.lock();
 			try {
-				if (session.leaseState != LeaseState.ACTIVE || !session.tryUnBindSocketLocked(socket)) {
+				long nowBoot = BootClock.bootTimeNanos();
+				alreadyExpired = session.isExpired(nowBoot);
+				if (coord.isEpochRevokedLocal(session.permissionEpoch)) {
+					revokedOrExpired = true;
+				} else if (!coord.isLeaderAuthorityValid()) {
+					rpc.SendResultCode(GcmNotLeader);
+					return 0;
+				} else if (session.leaseState != LeaseState.ACTIVE) {
+					rpc.SendResultCode(inactiveSessionErrorCode(coord, session));
+					return 0;
+				} else if (getSessions().get(session.serverId) != session) {
+					rpc.SendResultCode(NormalCloseUnbindFail);
+					return 0;
+				} else if (session.reclaimPending) {
+					rpc.SendResultCode(GcmReclaiming);
+					return 0;
+				} else if (alreadyExpired) {
+					revokedOrExpired = true;
+					requireExpired = true;
+				} else if (!session.tryUnBindSocketLocked(socket)) {
 					logger.warn("ProcessNormalClose: {} RequestId={} result={}",
 							rpc.getSender(), rpc.getSessionId(), NormalCloseUnbindFail);
 					rpc.SendResultCode(NormalCloseUnbindFail);
 					return 0;
+				} else {
+					session.leaseState = LeaseState.CLOSING;
+					releaseKeys = new ArrayList<>(session.acquired.keySet());
+					fireGeneration = session.generation;
 				}
-				session.leaseState = LeaseState.CLOSING;
-				releaseKeys = new ArrayList<>(session.acquired.keySet());
-				fireGeneration = session.generation;
 			} finally {
 				session.unlock();
 			}
-			if (getSessions().get(session.serverId) == session)
+			if (!revokedOrExpired && getSessions().get(session.serverId) == session)
 				getSessions().remove(session.serverId, session);
 		} finally {
 			slotLock.unlock();
+		}
+		if (revokedOrExpired) {
+			boolean frozen = freezeAndRevokeLease(session, false, alreadyExpired, requireExpired);
+			rpc.SendResultCode(revokeResultErrorCode(coord, session, frozen));
+			return 0;
 		}
 
 		var operationGlobal = getGlobal();
@@ -1491,9 +1524,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 							long nowBoot = BootClock.bootTimeNanos();
 							if (!coord.isLeaderAuthorityValid()) {
 								resCode = GcmNotLeader;
-							} else if (sender.leaseState != LeaseState.ACTIVE || sender.reclaimPending
+							} else if (sender.leaseState != LeaseState.ACTIVE
 									|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 								resCode = inactiveSessionErrorCode(coord, sender);
+							} else if (sender.reclaimPending) {
+								resCode = GcmReclaiming;
 							} else if (sender.isExpired(nowBoot)) {
 								expiredSender = sender;
 								resCode = SessionRevoked;
@@ -1507,6 +1542,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 							sender.unlock();
 						}
 						cleanupIfEmptyLocked(operationGlobal, cs);
+						if (expiredSender != null)
+							return; // 推迟至 finally 释放 cs 并完成 freezeAndRevokeLease 后按 revokeResultErrorCode 应答
 						if (resCode != AcquireShareAlreadyIsModify) {
 							rpc.Result.state = StateInvalid;
 							rpc.SendResultCode(resCode);
@@ -1562,18 +1599,21 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					long resultCode;
 					int resultState = StateInvalid;
 					var locked = lockHoldersOrdered(List.of(oldModify, sender));
+					var coord = getLeaseCoordinator();
 					try {
 						long nowBoot = BootClock.bootTimeNanos();
-						if (!getLeaseCoordinator().isLeaderAuthorityValid()) {
+						if (!coord.isLeaderAuthorityValid()) {
 							resultCode = GcmNotLeader;
 						} else if (oldModify.leaseState != LeaseState.ACTIVE) {
 							resultCode = AcquireShareFailed;
 						} else if (oldModify.isExpired(nowBoot)) {
 							expiredHolder = oldModify;
 							resultCode = AcquireShareFailed;
-						} else if (sender.leaseState != LeaseState.ACTIVE || sender.reclaimPending
-								|| getLeaseCoordinator().isEpochRevokedLocal(sender.permissionEpoch)) {
-							resultCode = SessionRevoked;
+						} else if (sender.leaseState != LeaseState.ACTIVE
+								|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+							resultCode = inactiveSessionErrorCode(coord, sender);
+						} else if (sender.reclaimPending) {
+							resultCode = GcmReclaiming;
 						} else if (sender.isExpired(nowBoot)) {
 							expiredSender = sender;
 							resultCode = SessionRevoked;
@@ -1616,6 +1656,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						unlockHoldersReverse(locked);
 					}
 					cleanupIfEmptyLocked(operationGlobal, cs);
+					if (expiredSender != null)
+						return; // 推迟至 finally 释放 cs 并完成 freezeAndRevokeLease 后按 revokeResultErrorCode 应答
 					rpc.Result.state = resultState;
 					if (resultCode == 0)
 						rpc.Result.reducedTid = reduceTid.value;
@@ -1630,9 +1672,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					long nowBoot = BootClock.bootTimeNanos();
 					if (!coord.isLeaderAuthorityValid()) {
 						resCode = GcmNotLeader;
-					} else if (sender.leaseState != LeaseState.ACTIVE || sender.reclaimPending
+					} else if (sender.leaseState != LeaseState.ACTIVE
 							|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 						resCode = inactiveSessionErrorCode(coord, sender);
+					} else if (sender.reclaimPending) {
+						resCode = GcmReclaiming;
 					} else if (sender.isExpired(nowBoot)) {
 						expiredSender = sender;
 						resCode = SessionRevoked;
@@ -1647,6 +1691,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					sender.unlock();
 				}
 				cleanupIfEmptyLocked(operationGlobal, cs);
+				if (expiredSender != null)
+					return; // 推迟至 finally 释放 cs 并完成 freezeAndRevokeLease 后按 revokeResultErrorCode 应答
 				if (resCode != 0) {
 					rpc.Result.state = StateInvalid;
 					rpc.SendResultCode(resCode);
@@ -1662,8 +1708,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				cs.unlock();
 				if (expiredHolder != null)
 					freezeAndRevokeLease(expiredHolder, false, true, true);
-				if (expiredSender != null)
-					freezeAndRevokeLease(expiredSender, false, true, true);
+				if (expiredSender != null) {
+					boolean frozen = freezeAndRevokeLease(expiredSender, false, true, true);
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(revokeResultErrorCode(getLeaseCoordinator(), expiredSender, frozen));
+				}
 			}
 		}
 	}
@@ -1751,9 +1800,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 							long nowBoot = BootClock.bootTimeNanos();
 							if (!coord.isLeaderAuthorityValid()) {
 								resCode = GcmNotLeader;
-							} else if (sender.leaseState != LeaseState.ACTIVE || sender.reclaimPending
+							} else if (sender.leaseState != LeaseState.ACTIVE
 									|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 								resCode = inactiveSessionErrorCode(coord, sender);
+							} else if (sender.reclaimPending) {
+								resCode = GcmReclaiming;
 							} else if (sender.isExpired(nowBoot)) {
 								expiredSender = sender;
 								resCode = SessionRevoked;
@@ -1767,6 +1818,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 							sender.unlock();
 						}
 						cleanupIfEmptyLocked(operationGlobal, cs);
+						if (expiredSender != null)
+							return; // 推迟至 finally 释放 cs 并完成 freezeAndRevokeLease 后按 revokeResultErrorCode 应答
 						if (resCode != AcquireModifyAlreadyIsModify) {
 							rpc.Result.state = StateInvalid;
 							rpc.SendResultCode(resCode);
@@ -1820,18 +1873,21 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					long resultCode;
 					int resultState = StateInvalid;
 					var locked = lockHoldersOrdered(List.of(oldModify, sender));
+					var coord = getLeaseCoordinator();
 					try {
 						long nowBoot = BootClock.bootTimeNanos();
-						if (!getLeaseCoordinator().isLeaderAuthorityValid()) {
+						if (!coord.isLeaderAuthorityValid()) {
 							resultCode = GcmNotLeader;
 						} else if (oldModify.leaseState != LeaseState.ACTIVE) {
 							resultCode = AcquireModifyFailed;
 						} else if (oldModify.isExpired(nowBoot)) {
 							expiredHolder = oldModify;
 							resultCode = AcquireModifyFailed;
-						} else if (sender.leaseState != LeaseState.ACTIVE || sender.reclaimPending
-								|| getLeaseCoordinator().isEpochRevokedLocal(sender.permissionEpoch)) {
-							resultCode = SessionRevoked;
+						} else if (sender.leaseState != LeaseState.ACTIVE
+								|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+							resultCode = inactiveSessionErrorCode(coord, sender);
+						} else if (sender.reclaimPending) {
+							resultCode = GcmReclaiming;
 						} else if (sender.isExpired(nowBoot)) {
 							expiredSender = sender;
 							resultCode = SessionRevoked;
@@ -1863,6 +1919,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						unlockHoldersReverse(locked);
 					}
 					cleanupIfEmptyLocked(operationGlobal, cs);
+					if (expiredSender != null)
+						return; // 推迟至 finally 释放 cs 并完成 freezeAndRevokeLease 后按 revokeResultErrorCode 应答
 					rpc.Result.state = resultState;
 					if (resultCode == 0)
 						rpc.Result.reducedTid = reduceTid.value;
@@ -1958,6 +2016,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				long resultCode;
 				int resultState = StateInvalid;
 				var locked = lockHoldersOrdered(toLock);
+				var coord = getLeaseCoordinator();
 				try {
 					long nowBoot = BootClock.bootTimeNanos();
 					// 仅移除仍处于 ACTIVE 的其他已降级者；已冻结持有者（含 sender 自身）绝不提前摘除！
@@ -1968,11 +2027,13 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 							cs.share.remove(succeed);
 						}
 					}
-					if (!getLeaseCoordinator().isLeaderAuthorityValid()) {
+					if (!coord.isLeaderAuthorityValid()) {
 						resultCode = GcmNotLeader;
-					} else if (sender.leaseState != LeaseState.ACTIVE || sender.reclaimPending
-							|| getLeaseCoordinator().isEpochRevokedLocal(sender.permissionEpoch)) {
-						resultCode = SessionRevoked;
+					} else if (sender.leaseState != LeaseState.ACTIVE
+							|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+						resultCode = inactiveSessionErrorCode(coord, sender);
+					} else if (sender.reclaimPending) {
+						resultCode = GcmReclaiming;
 					} else if (sender.isExpired(nowBoot)) {
 						expiredSender = sender;
 						resultCode = SessionRevoked;
@@ -1995,6 +2056,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				}
 
 				cleanupIfEmptyLocked(operationGlobal, cs);
+				if (expiredSender != null)
+					return; // 推迟至 finally 释放 cs 并完成 freezeAndRevokeLease 后按 revokeResultErrorCode 应答
 				rpc.Result.state = resultState;
 				if (resultCode == 0)
 					rpc.Result.reducedTid = reduceTid.value;
@@ -2007,8 +2070,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				cs.unlock();
 				if (expiredHolder != null)
 					freezeAndRevokeLease(expiredHolder, false, true, true);
-				if (expiredSender != null)
-					freezeAndRevokeLease(expiredSender, false, true, true);
+				if (expiredSender != null) {
+					boolean frozen = freezeAndRevokeLease(expiredSender, false, true, true);
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(revokeResultErrorCode(getLeaseCoordinator(), expiredSender, frozen));
+				}
 			}
 		}
 	}

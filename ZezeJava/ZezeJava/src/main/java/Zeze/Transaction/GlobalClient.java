@@ -134,6 +134,10 @@ public final class GlobalClient extends Service {
 		long sendBoot = BootClock.bootTimeNanos();
 		logger.debug("GlobalClient Send ReLogin: {}", reLogin.Argument);
 		reLogin.Send(so, (ThisRpc) -> {
+			if (agent.isActiveClose()) {
+				so.close(reloginTimeoutException);
+				return 0;
+			}
 			if (reLogin.isTimeout()) {
 				so.close(reloginTimeoutException);
 				return 0;
@@ -223,6 +227,10 @@ public final class GlobalClient extends Service {
 				agent.getGlobalCacheManagerHashIndex(), agent.getPermissionEpoch(), gcmTerm,
 				reclaim.Argument.modifyKeys.size());
 		reclaim.Send(so, (ThisRpc) -> {
+			if (agent.isActiveClose()) {
+				so.close(reclaimFailedException);
+				return 0;
+			}
 			if (reclaim.isTimeout()) {
 				so.close(reclaimFailedException);
 				return 0;
