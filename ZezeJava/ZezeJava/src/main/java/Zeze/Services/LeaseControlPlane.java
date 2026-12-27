@@ -121,9 +121,19 @@ public interface LeaseControlPlane {
 	default void gcRevokedFences(String deploymentId) {
 	}
 
+	/** 按活跃水位清理历史已吊销栅栏墓碑，并按 {@code maxSlots} 排空残留未完成待补写墓碑。 */
+	default void gcRevokedFences(String deploymentId, int maxSlots) {
+		gcRevokedFences(deploymentId);
+	}
+
 	/** 带分片任期围栏的墓碑 GC，返回当前控制面 {@code revokedWatermark}（供 GCM 同步清理本地已吊销缓存）。 */
 	default long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm) {
 		gcRevokedFences(deploymentId);
 		return 0L;
+	}
+
+	/** 带分片任期围栏与自定义槽位数的墓碑 GC。 */
+	default long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm, int maxSlots) {
+		return gcRevokedFences(deploymentId, shardIndex, expectedGcmTerm);
 	}
 }

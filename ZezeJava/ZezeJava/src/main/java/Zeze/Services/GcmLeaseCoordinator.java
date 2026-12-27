@@ -122,7 +122,7 @@ public final class GcmLeaseCoordinator {
 			LeaseControlPlane controlPlane,
 			List<Database> ownedDatabases,
 			List<DatabaseProvider> ownedProviders) {
-		if (!raftMode && !isUnsafeDebugLeaseDisabled() && gcmReclaimTimeoutMs <= leaseDurationMs) {
+		if (!isUnsafeDebugLeaseDisabled() && gcmReclaimTimeoutMs <= leaseDurationMs) {
 			throw new IllegalArgumentException(
 					"GCM gcmReclaimTimeoutMs (" + gcmReclaimTimeoutMs
 							+ ") must be strictly greater than leaseDurationMs (" + leaseDurationMs + ")");
@@ -576,7 +576,7 @@ public final class GcmLeaseCoordinator {
 				Task.executeInDbIoPool(() -> {
 					try {
 						if (!closed.get())
-							controlPlane.gcRevokedFences(deploymentId);
+							controlPlane.gcRevokedFences(deploymentId, fenceSlotCount);
 					} catch (Throwable ex) {
 						logger.warn("raft periodic gcRevokedFences failed for deployment={}", deploymentId, ex);
 					} finally {
@@ -796,9 +796,9 @@ public final class GcmLeaseCoordinator {
 							return;
 						long wm = raftMode
 								? 0L
-								: controlPlane.gcRevokedFences(deploymentId, shardIndex, gcmTerm);
+								: controlPlane.gcRevokedFences(deploymentId, shardIndex, gcmTerm, fenceSlotCount);
 						if (raftMode)
-							controlPlane.gcRevokedFences(deploymentId);
+							controlPlane.gcRevokedFences(deploymentId, fenceSlotCount);
 						if (wm > localRevokedWatermark) {
 							localRevokedWatermark = wm;
 							localRevokedEpochs.removeIf(ep -> ep <= wm);
@@ -858,6 +858,26 @@ public final class GcmLeaseCoordinator {
 	}
 
 	/**
+	 * 已处于 {@code dbIoPool} 的拒绝路径（如并发 Login 冲突/socket 关闭）在释放内存锁后同步注销多余 epoch，
+	 * 避免异步未落盘前 GCM 崩溃导致新主误按更高未绑定 epoch 覆盖健康旧会话。
+	 */
+	public void markClosedCleanlySync(long permissionEpoch) {
+		if (permissionEpoch <= 0 || closed.get() || deposed.get())
+			return;
+		try {
+			if (raftMode)
+				controlPlane.markLeaseClosedCleanly(deploymentId, permissionEpoch);
+			else
+				controlPlane.markLeaseClosedCleanly(deploymentId, shardIndex, gcmTerm, permissionEpoch);
+			completeReclaim(permissionEpoch);
+		} catch (TermPreemptedException preempted) {
+			markDeposed(preempted.getMessage());
+		} catch (Throwable ex) {
+			logger.error("markClosedCleanlySync failed: epoch={}", permissionEpoch, ex);
+		}
+	}
+
+	/**
 	 * 正常停机 {@code NormalClose} 干净释放后从控制面注销活跃租约（不写 REVOKED 墓碑，零停机开销）。
 	 * 仅在控制面注销成功后才从 {@code pendingReclaimByEpoch} 移除。
 	 */
@@ -865,21 +885,7 @@ public final class GcmLeaseCoordinator {
 		if (permissionEpoch <= 0 || closed.get() || deposed.get())
 			return;
 		try {
-			Task.executeInDbIoPool(() -> {
-				try {
-					if (closed.get() || deposed.get())
-						return;
-					if (raftMode)
-						controlPlane.markLeaseClosedCleanly(deploymentId, permissionEpoch);
-					else
-						controlPlane.markLeaseClosedCleanly(deploymentId, shardIndex, gcmTerm, permissionEpoch);
-					completeReclaim(permissionEpoch);
-				} catch (TermPreemptedException preempted) {
-					markDeposed(preempted.getMessage());
-				} catch (Throwable ex) {
-					logger.error("markLeaseClosedCleanly failed: epoch={}", permissionEpoch, ex);
-				}
-			});
+			Task.executeInDbIoPool(() -> markClosedCleanlySync(permissionEpoch));
 		} catch (Throwable submitEx) {
 			logger.error("submit markLeaseClosedCleanly failed: epoch={}", permissionEpoch, submitEx);
 		}

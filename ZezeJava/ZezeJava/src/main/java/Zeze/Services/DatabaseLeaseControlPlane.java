@@ -462,15 +462,26 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 
 	@Override
 	public void gcRevokedFences(String deploymentId) {
-		gcRevokedFencesInternal(deploymentId, -1, 0L, false);
+		gcRevokedFencesInternal(deploymentId, -1, 0L, false, LeaseFence.DEFAULT_SLOT_COUNT);
+	}
+
+	@Override
+	public void gcRevokedFences(String deploymentId, int maxSlots) {
+		gcRevokedFencesInternal(deploymentId, -1, 0L, false, maxSlots);
 	}
 
 	@Override
 	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm) {
-		return gcRevokedFencesInternal(deploymentId, shardIndex, expectedGcmTerm, true);
+		return gcRevokedFencesInternal(deploymentId, shardIndex, expectedGcmTerm, true, LeaseFence.DEFAULT_SLOT_COUNT);
 	}
 
-	private long gcRevokedFencesInternal(String deploymentId, int shardIndex, long expectedGcmTerm, boolean checkTerm) {
+	@Override
+	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm, int maxSlots) {
+		return gcRevokedFencesInternal(deploymentId, shardIndex, expectedGcmTerm, true, maxSlots);
+	}
+
+	private long gcRevokedFencesInternal(String deploymentId, int shardIndex, long expectedGcmTerm,
+										 boolean checkTerm, int maxSlots) {
 		var state = readControl(deploymentId);
 		if (checkTerm) {
 			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
@@ -481,12 +492,12 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		}
 		if (fenceDatabases.isEmpty())
 			return state.revokedWatermark;
-		// 若存在因瞬时故障残留的 pendingFenceRevokeEpochs，在周期 GC 前主动排空补写并清理，避免永久钉死 GC 水位
+		// 若存在因瞬时故障残留的 pendingFenceRevokeEpochs，在周期 GC 前按真实 maxSlots 主动排空补写并清理，避免永久钉死 GC 水位
 		if (!state.pendingFenceRevokeEpochs.isEmpty()) {
 			var pending = List.copyOf(state.pendingFenceRevokeEpochs);
 			var completed = new ArrayList<Long>(pending.size());
 			for (long ep : pending) {
-				revokeInAllFenceDatabases(deploymentId, ep, LeaseFence.DEFAULT_SLOT_COUNT);
+				revokeInAllFenceDatabases(deploymentId, ep, maxSlots);
 				completed.add(ep);
 			}
 			clearPendingFenceRevokes(deploymentId, completed);

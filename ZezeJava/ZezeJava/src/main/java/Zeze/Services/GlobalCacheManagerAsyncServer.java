@@ -604,12 +604,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			long frozenSafeReleaseBoot = 0;
 			boolean deathProof = false;
 			boolean alreadyExpired = false;
+			long rejectedNewEpoch = 0;
 			CacheHolder newLease;
 			var slotLock = serverSlotLock(serverId);
 			slotLock.lock();
 			try {
 				if (!open || !coord.isLeaderAuthorityValid() || socket.isClosed() || socket.getUserState() != null) {
-					coord.markClosedCleanlyAsync(newEpoch);
+					rejectedNewEpoch = newEpoch;
 					rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : LoginBindSocketFail);
 					return;
 				}
@@ -621,7 +622,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						if (newEpoch <= old.permissionEpoch) {
 							logger.warn("ProcessLogin rejected stale concurrent epoch={} <= current epoch={} serverId={}",
 									newEpoch, old.permissionEpoch, serverId);
-							coord.markClosedCleanlyAsync(newEpoch);
+							rejectedNewEpoch = newEpoch;
 							rpc.SendResultCode(LoginBindSocketFail);
 							return;
 						}
@@ -633,7 +634,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						if (old.leaseState == LeaseState.ACTIVE && oldSocketAlive && !alreadyExpired && !deathProof) {
 							logger.warn("ProcessLogin rejected: serverId={} already has live socket sessionId={}",
 									serverId, old.sessionId);
-							coord.markClosedCleanlyAsync(newEpoch);
+							rejectedNewEpoch = newEpoch;
 							rpc.SendResultCode(LoginBindSocketFail);
 							return;
 						}
@@ -657,13 +658,16 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				newLease = new CacheHolder(this, serverId, instanceId, newEpoch, coord.getGcmTerm(), hashIndex);
 				newLease.setDebugMode(rpc.Argument.debugMode);
 				if (!newLease.bindInitialSocket(socket)) {
-					coord.markClosedCleanlyAsync(newEpoch);
+					rejectedNewEpoch = newEpoch;
 					rpc.SendResultCode(LoginBindSocketFail);
 					return;
 				}
 				getSessions().put(serverId, newLease);
 			} finally {
 				slotLock.unlock();
+				// 当前已在 dbIoPool 线程且已释放内存锁：同步注销被拒多余 epoch，避免崩溃后误导新主选主
+				if (rejectedNewEpoch > 0)
+					coord.markClosedCleanlySync(rejectedNewEpoch);
 				// 即使新连接 bindInitialSocket 失败提前返回，也必须派发已被冻结摘除的 frozenOld 吊销与放权，严防永久锁泄漏！
 				if (frozenOld != null && frozenReleaseKeys != null) {
 					dispatchFrozenLeaseRevoke(frozenOld, frozenReleaseKeys, frozenFireGen, frozenEverGranted,
