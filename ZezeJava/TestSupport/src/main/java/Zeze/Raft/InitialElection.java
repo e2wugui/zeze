@@ -34,7 +34,7 @@ public final class InitialElection {
 			}
 		}
 		// 只推进空库初始静默期。所有节点允许 PreVote，保留随机错峰和正常的定时器驱动。
-		long now = System.currentTimeMillis();
+		long now = Zeze.Util.BootClock.bootTimeMillis();
 		for (var raft : group) {
 			raft.lock();
 			try {

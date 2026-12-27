@@ -69,12 +69,21 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		};
 		try (var conn = dataSource.getConnection()) {
 			conn.setAutoCommit(false);
-			for (var sql : drops) {
-				try (var ps = conn.prepareStatement(sql)) {
-					ps.executeUpdate();
+			try {
+				for (var sql : drops) {
+					try (var ps = conn.prepareStatement(sql)) {
+						ps.executeUpdate();
+					}
 				}
+				conn.commit();
+			} catch (SQLException e) {
+				try {
+					conn.rollback();
+				} catch (SQLException suppressed) {
+					e.addSuppressed(suppressed);
+				}
+				throw e;
 			}
-			conn.commit();
 		} catch (SQLException e) {
 			throw Task.forceThrow(e);
 		}
@@ -180,19 +189,24 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 		@Override
 		public int clearInUse(int localId, String global) {
-			try (var connection = dataSource.getConnection()) {
-				connection.setAutoCommit(true);
-				try (var cmd = connection.prepareCall("{CALL _ZezeClearInUse_(?, ?, ?)}")) {
-					cmd.setInt(1, localId);
-					cmd.setBytes(2, global.getBytes(StandardCharsets.UTF_8));
-					cmd.registerOutParameter(3, Types.INTEGER);
-					cmd.executeUpdate();
-					// Clear 不报告错误，直接返回。
-					return cmd.getInt(3);
+			for (int i = 0; i < 64; ++i) {
+				try (var connection = dataSource.getConnection()) {
+					connection.setAutoCommit(true);
+					try (var cmd = connection.prepareCall("{CALL _ZezeClearInUse_(?, ?, ?)}")) {
+						cmd.setInt(1, localId);
+						cmd.setBytes(2, global.getBytes(StandardCharsets.UTF_8));
+						cmd.registerOutParameter(3, Types.INTEGER);
+						cmd.executeUpdate();
+						// Clear 不报告错误，直接返回。
+						return cmd.getInt(3);
+					}
+				} catch (SQLException e) {
+					if (e.getErrorCode() != 1205
+							&& (e.getMessage() == null || !e.getMessage().toLowerCase().contains("deadlock")))
+						throw Task.forceThrow(e);
 				}
-			} catch (SQLException e) {
-				throw Task.forceThrow(e);
 			}
+			throw new IllegalStateException("clearInUse Deadlock");
 		}
 
 		@Override
@@ -248,194 +262,224 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		public OperatesSqlServer() {
 			try (var connection = dataSource.getConnection()) {
 				connection.setAutoCommit(false);
+				try {
+					String TableDataWithVersion = "BEGIN TRY "
+							+ "if not exists (select * from sysobjects where name='_ZezeDataWithVersion_' and xtype='U') "
+							+ "CREATE TABLE _ZezeDataWithVersion_ (id VARBINARY("
+							+ eMaxKeyLength
+							+ ") NOT NULL PRIMARY KEY, data VARBINARY(MAX) NOT NULL, version bigint NOT NULL); "
+							+ "END TRY BEGIN CATCH IF ERROR_NUMBER() <> 2714 BEGIN ; THROW; END END CATCH";
+					try (var cmd = connection.prepareStatement(TableDataWithVersion)) {
+						cmd.executeUpdate();
+					}
 
-				String TableDataWithVersion = "if not exists (select * from sysobjects where name='_ZezeDataWithVersion_' and xtype='U')"
-						+ " CREATE TABLE _ZezeDataWithVersion_ (id VARBINARY("
-						+ eMaxKeyLength
-						+ ") NOT NULL PRIMARY KEY, data VARBINARY(MAX) NOT NULL, version bigint NOT NULL)";
-				try (var cmd = connection.prepareStatement(TableDataWithVersion)) {
-					cmd.executeUpdate();
-				}
+					// 全过程 XACT_ABORT ON + TRY/CATCH 防未提交事务泄漏；并发首插用 MERGE WITH (HOLDLOCK) 兼容 XACT_ABORT ON。
+					String ProcSaveDataWithSameVersion = """
+							Create or Alter procedure _ZezeSaveDataWithSameVersion_
+							                        @id VARBINARY(Max),
+							                        @data VARBINARY(MAX),
+							                        @version bigint output,
+							                        @ReturnValue int output
+							                    as
+							                    begin
+							                        SET NOCOUNT ON;
+							                        SET XACT_ABORT ON;
+							                        set @ReturnValue=1
+							                        BEGIN TRY
+							                            BEGIN TRANSACTION
+							                            DECLARE @currentversion bigint
+							                            select @currentversion=version from _ZezeDataWithVersion_ where id = @id
+							                            if @@ROWCOUNT > 0
+							                            begin
+							                                if @currentversion <> @version
+							                                begin
+							                                    set @ReturnValue=2
+							                                    ROLLBACK TRANSACTION
+							                                    return 2
+							                                end
+							                                set @currentversion = @currentversion + 1
+							                                -- 更新带版本条件：并发写者双双通过前置校验时，无条件UPDATE丢失更新
+							                                update _ZezeDataWithVersion_ set data = @data, version = @currentversion
+							                                    where id = @id and version = @version
+							                                if @@rowcount = 1
+							                                begin
+							                                    set @version = @currentversion
+							                                    set @ReturnValue=0
+							                                    COMMIT TRANSACTION
+							                                    return 0
+							                                end
+							                                set @ReturnValue=3
+							                                ROLLBACK TRANSACTION
+							                                return 3
+							                            end
 
-				// 并发首插撞重复键（2627/2601）返回 4，其他错误重抛。
-				String ProcSaveDataWithSameVersion = """
-						Create or Alter procedure _ZezeSaveDataWithSameVersion_
-						                        @id VARBINARY(Max),
-						                        @data VARBINARY(MAX),
-						                        @version bigint output,
-						                        @ReturnValue int output
-						                    as
-						                    begin
-						                        BEGIN TRANSACTION
-						                        set @ReturnValue=1
-						                        DECLARE @currentversion bigint
-						                        select @currentversion=version from _ZezeDataWithVersion_ where id = @id
-						                        if @@ROWCOUNT > 0
-						                        begin
-						                            if @currentversion <> @version
-						                            begin
-						                                set @ReturnValue=2
-						                                ROLLBACK TRANSACTION
-						                                return 2
-						                            end
-						                            set @currentversion = @currentversion + 1
-						                            -- 更新带版本条件：并发写者双双通过前置校验时，无条件UPDATE丢失更新
-						                            update _ZezeDataWithVersion_ set data = @data, version = @currentversion
-						                                where id = @id and version = @version
-						                            if @@rowcount = 1
-						                            begin
-						                                set @version = @currentversion
-						                                set @ReturnValue=0
-						                                COMMIT TRANSACTION
-						                                return 0
-						                            end
-						                            set @ReturnValue=3
-						                            ROLLBACK TRANSACTION
-						                            return 3
-						                        end
-						
-						                        BEGIN TRY
-						                            insert into _ZezeDataWithVersion_ values(@id,@data,@version)
-						                        END TRY
-						                        BEGIN CATCH
-						                            if ERROR_NUMBER() in (2627, 2601)
-						                            begin
-						                                set @ReturnValue=4
-						                                ROLLBACK TRANSACTION
-						                                return 4
-						                            end
-						                            if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-						                            THROW
-						                        END CATCH
-						                        set @ReturnValue=0
-						                        COMMIT TRANSACTION
-						                        return 0
-						                    end""";
-				try (var cmd = connection.prepareStatement(ProcSaveDataWithSameVersion)) {
-					cmd.executeUpdate();
-				}
+							                            MERGE _ZezeDataWithVersion_ WITH (HOLDLOCK) AS target
+							                            USING (SELECT @id AS id, @data AS data, @version AS version) AS src
+							                            ON target.id = src.id
+							                            WHEN NOT MATCHED THEN
+							                                INSERT (id, data, version) VALUES (src.id, src.data, src.version);
+							                            if @@ROWCOUNT = 0
+							                            begin
+							                                set @ReturnValue=4
+							                                ROLLBACK TRANSACTION
+							                                return 4
+							                            end
+							                            set @ReturnValue=0
+							                            COMMIT TRANSACTION
+							                            return 0
+							                        END TRY
+							                        BEGIN CATCH
+							                            if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+							                            THROW
+							                        END CATCH
+							                    end""";
+					try (var cmd = connection.prepareStatement(ProcSaveDataWithSameVersion)) {
+						cmd.executeUpdate();
+					}
 
-				String TableInstances = "if not exists (select * from sysobjects where name='_ZezeInstances_' and xtype='U')"
-						+ " CREATE TABLE _ZezeInstances_ (localid int NOT NULL PRIMARY KEY)";
-				try (var cmd = connection.prepareStatement(TableInstances)) {
-					cmd.executeUpdate();
-				}
-				// zeze_global 使用 _ZezeDataWithVersion_ 存储。
+					String TableInstances = "BEGIN TRY "
+							+ "if not exists (select * from sysobjects where name='_ZezeInstances_' and xtype='U') "
+							+ "CREATE TABLE _ZezeInstances_ (localid int NOT NULL PRIMARY KEY); "
+							+ "END TRY BEGIN CATCH IF ERROR_NUMBER() <> 2714 BEGIN ; THROW; END END CATCH";
+					try (var cmd = connection.prepareStatement(TableInstances)) {
+						cmd.executeUpdate();
+					}
+					// zeze_global 使用 _ZezeDataWithVersion_ 存储。
 
-				// 并发插入 localid 撞重复键返回 3；并发插入 global 行撞重复键则重读比对（不一致返回 4）。
-				String ProcSetInUse = """
-						Create or Alter procedure _ZezeSetInUse_
-						                        @localid int,
-						                        @global VARBINARY(MAX),
-						                        @ReturnValue int output
-						                    as
-						                    begin
-						                        BEGIN TRANSACTION
-						                        set @ReturnValue=1
-						                        -- 登记和退出共用实例表独占锁，持有到 global 更新提交。
-						                        if exists (select localid from _ZezeInstances_ with (tablockx) where localid = @localid)
-						                        begin
-						                            set @ReturnValue=2
-						                            ROLLBACK TRANSACTION
-						                            return 2
-						                        end
-						                        BEGIN TRY
-						                            insert into _ZezeInstances_ values(@localid)
-						                        END TRY
-						                        BEGIN CATCH
-						                            if ERROR_NUMBER() in (2627, 2601)
-						                            begin
-						                                set @ReturnValue=3
-						                                ROLLBACK TRANSACTION
-						                                return 3
-						                            end
-						                            if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-						                            THROW
-						                        END CATCH
-						                        DECLARE @currentglobal VARBINARY(MAX)
-						                        declare @emptybinary varbinary(max)
-						                        set @emptybinary = convert(varbinary(max), '')
-						                        select @currentglobal=data from _ZezeDataWithVersion_ where id=@emptybinary
-						                        if @@rowcount > 0
-						                        begin
-						                            if @currentglobal <> @global
-						                            begin
-						                                set @ReturnValue=4
-						                                ROLLBACK TRANSACTION
-						                                return 4
-						                            end
-						                        end
-						                        else
-						                        begin
-						                            BEGIN TRY
-						                                insert into _ZezeDataWithVersion_ values(@emptybinary, @global, 0)
-						                            END TRY
-						                            BEGIN CATCH
-						                                if ERROR_NUMBER() not in (2627, 2601)
-						                                begin
-						                                    if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-						                                    THROW
-						                                end
-						                                select @currentglobal=data from _ZezeDataWithVersion_ where id=@emptybinary
-						                                if @@rowcount > 0 and @currentglobal <> @global
-						                                begin
-						                                    set @ReturnValue=4
-						                                    ROLLBACK TRANSACTION
-						                                    return 4
-						                                end
-						                            END CATCH
-						                        end
-						                        DECLARE @InstanceCount int
-						                        set @InstanceCount=0
-						                        select @InstanceCount=count(*) from _ZezeInstances_
-						                        if @InstanceCount = 1
-						                        begin
-						                            set @ReturnValue=0
-						                            COMMIT TRANSACTION
-						                            return 0
-						                        end
-						                        if DATALENGTH(@global)=0
-						                        begin
-						                            set @ReturnValue=6
-						                            ROLLBACK TRANSACTION
-						                            return 6
-						                        end
-						                        set @ReturnValue=0
-						                        COMMIT TRANSACTION
-						                        return 0
-						                    end""";
-				try (var cmd = connection.prepareStatement(ProcSetInUse)) {
-					cmd.executeUpdate();
-				}
+					// 并发插入用 MERGE WITH (HOLDLOCK) 兼容 XACT_ABORT ON；全过程 TRY/CATCH 防止错误时泄漏 TABLOCKX 事务。
+					String ProcSetInUse = """
+							Create or Alter procedure _ZezeSetInUse_
+							                        @localid int,
+							                        @global VARBINARY(MAX),
+							                        @ReturnValue int output
+							                    as
+							                    begin
+							                        SET NOCOUNT ON;
+							                        SET XACT_ABORT ON;
+							                        set @ReturnValue=1
+							                        BEGIN TRY
+							                            BEGIN TRANSACTION
+							                            -- 登记和退出共用实例表独占锁，持有到 global 更新提交。
+							                            if exists (select localid from _ZezeInstances_ with (tablockx) where localid = @localid)
+							                            begin
+							                                set @ReturnValue=2
+							                                ROLLBACK TRANSACTION
+							                                return 2
+							                            end
+							                            MERGE _ZezeInstances_ WITH (HOLDLOCK) AS target
+							                            USING (SELECT @localid AS localid) AS src
+							                            ON target.localid = src.localid
+							                            WHEN NOT MATCHED THEN
+							                                INSERT (localid) VALUES (src.localid);
+							                            if @@ROWCOUNT = 0
+							                            begin
+							                                set @ReturnValue=3
+							                                ROLLBACK TRANSACTION
+							                                return 3
+							                            end
+							                            DECLARE @currentglobal VARBINARY(MAX)
+							                            declare @emptybinary varbinary(max)
+							                            set @emptybinary = convert(varbinary(max), '')
+							                            select @currentglobal=data from _ZezeDataWithVersion_ where id=@emptybinary
+							                            if @@rowcount > 0
+							                            begin
+							                                if @currentglobal <> @global
+							                                begin
+							                                    set @ReturnValue=4
+							                                    ROLLBACK TRANSACTION
+							                                    return 4
+							                                end
+							                            end
+							                            else
+							                            begin
+							                                MERGE _ZezeDataWithVersion_ WITH (HOLDLOCK) AS target
+							                                USING (SELECT @emptybinary AS id, @global AS data, CAST(0 AS bigint) AS version) AS src
+							                                ON target.id = src.id
+							                                WHEN NOT MATCHED THEN
+							                                    INSERT (id, data, version) VALUES (src.id, src.data, src.version);
+							                                if @@ROWCOUNT = 0
+							                                begin
+							                                    select @currentglobal=data from _ZezeDataWithVersion_ where id=@emptybinary
+							                                    if @@rowcount > 0 and @currentglobal <> @global
+							                                    begin
+							                                        set @ReturnValue=4
+							                                        ROLLBACK TRANSACTION
+							                                        return 4
+							                                    end
+							                                end
+							                            end
+							                            DECLARE @InstanceCount int
+							                            set @InstanceCount=0
+							                            select @InstanceCount=count(*) from _ZezeInstances_
+							                            if @InstanceCount = 1
+							                            begin
+							                                set @ReturnValue=0
+							                                COMMIT TRANSACTION
+							                                return 0
+							                            end
+							                            if DATALENGTH(@global)=0
+							                            begin
+							                                set @ReturnValue=6
+							                                ROLLBACK TRANSACTION
+							                                return 6
+							                            end
+							                            set @ReturnValue=0
+							                            COMMIT TRANSACTION
+							                            return 0
+							                        END TRY
+							                        BEGIN CATCH
+							                            if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+							                            THROW
+							                        END CATCH
+							                    end""";
+					try (var cmd = connection.prepareStatement(ProcSetInUse)) {
+						cmd.executeUpdate();
+					}
 
-				// localid不存在时不报错，总是继续后面的清除判断（实例可能已先退出）。
-				String ProcClearInUse = """
-						Create or Alter procedure _ZezeClearInUse_
-							@localid int,
-							@global VARBINARY(MAX),
-							@ReturnValue int output
-						as
-						begin
-							BEGIN TRANSACTION
-							set @ReturnValue=1
-							delete from _ZezeInstances_ with (tablockx) where localid=@localid
-							DECLARE @InstanceCount int
-							set @InstanceCount=0
-							select @InstanceCount=count(*) from _ZezeInstances_
-							if @InstanceCount = 0
+					// localid不存在时不报错，总是继续后面的清除判断（实例可能已先退出）；全过程 TRY/CATCH + XACT_ABORT ON 防泄漏 TABLOCKX 事务。
+					String ProcClearInUse = """
+							Create or Alter procedure _ZezeClearInUse_
+								@localid int,
+								@global VARBINARY(MAX),
+								@ReturnValue int output
+							as
 							begin
-								declare @emptybinary varbinary(max)
-								set @emptybinary = convert(varbinary(max), '')
-								delete from _ZezeDataWithVersion_ where id=@emptybinary
-							end
-							set @ReturnValue=0
-							COMMIT TRANSACTION
-							return 0
-						end""";
-				try (var cmd = connection.prepareStatement(ProcClearInUse)) {
-					cmd.executeUpdate();
+								SET NOCOUNT ON;
+								SET XACT_ABORT ON;
+								set @ReturnValue=1
+								BEGIN TRY
+									BEGIN TRANSACTION
+									delete from _ZezeInstances_ with (tablockx) where localid=@localid
+									DECLARE @InstanceCount int
+									set @InstanceCount=0
+									select @InstanceCount=count(*) from _ZezeInstances_
+									if @InstanceCount = 0
+									begin
+										declare @emptybinary varbinary(max)
+										set @emptybinary = convert(varbinary(max), '')
+										delete from _ZezeDataWithVersion_ where id=@emptybinary
+									end
+									set @ReturnValue=0
+									COMMIT TRANSACTION
+									return 0
+								END TRY
+								BEGIN CATCH
+									if @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+									THROW
+								END CATCH
+							end""";
+					try (var cmd = connection.prepareStatement(ProcClearInUse)) {
+						cmd.executeUpdate();
+					}
+					connection.commit();
+				} catch (SQLException e) {
+					try {
+						connection.rollback();
+					} catch (SQLException suppressed) {
+						e.addSuppressed(suppressed);
+					}
+					throw e;
 				}
-				connection.commit();
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
 			}
@@ -477,11 +521,13 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			try (var connection = dataSource.getConnection()) {
 				connection.setAutoCommit(true);
 
-				String sql = "if not exists (select * from sysobjects where name='"
+				String sql = "BEGIN TRY "
+						+ "if not exists (select * from sysobjects where name='"
 						+ getName() + "' and xtype='U') CREATE TABLE "
 						+ getName() + "(id VARBINARY("
 						+ eMaxKeyLength
-						+ ") NOT NULL PRIMARY KEY, value VARBINARY(MAX) NOT NULL)";
+						+ ") NOT NULL PRIMARY KEY, value VARBINARY(MAX) NOT NULL); "
+						+ "END TRY BEGIN CATCH IF ERROR_NUMBER() <> 2714 BEGIN ; THROW; END END CATCH";
 				try (var cmd = connection.prepareStatement(sql)) {
 					cmd.executeUpdate();
 				}

@@ -114,6 +114,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	private @Nullable LeaseControlPlane configuredControlPlane;
 	private @Nullable Collection<Database> configuredFenceDatabases;
 	private String deploymentId = "";
+	private boolean shardMetaConfigured;
 	private int shardIndex;
 	private int shardCount = 1;
 	private String topologySpec = "";
@@ -194,10 +195,17 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	/** 配置分片元数据（部署标识、分片号、分片总数及规范化拓扑串）。 */
 	public void setShardMeta(String deploymentId, int shardIndex, int shardCount, String topologySpec) {
+		if (shardCount < 0)
+			throw new IllegalArgumentException("GCM shardCount (" + shardCount + ") must be >= 0");
+		int effShardCount = shardCount == 0 ? 1 : shardCount;
+		if (shardIndex < 0 || shardIndex >= effShardCount)
+			throw new IllegalArgumentException(
+					"GCM shardIndex (" + shardIndex + ") must be in [0, " + effShardCount + ")");
 		this.deploymentId = deploymentId;
 		this.shardIndex = shardIndex;
-		this.shardCount = Math.max(1, shardCount);
+		this.shardCount = effShardCount;
 		this.topologySpec = topologySpec;
+		this.shardMetaConfigured = true;
 	}
 
 	/** 自定义范式 D 读租约与 GCM 回收超时（毫秒，测试可缩短加速验证）。 */
@@ -236,13 +244,17 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 			var effDeployId = !deploymentId.isEmpty() ? deploymentId
 					: (!gcmConfig.deploymentId.isEmpty() ? gcmConfig.deploymentId : config.getName());
-			var effTopology = !topologySpec.isEmpty() ? topologySpec : config.getGlobalCacheManagerHostNameOrAddress();
+			int effShardIndex = shardMetaConfigured ? shardIndex : gcmConfig.shardIndex;
+			int effShardCount = shardMetaConfigured ? shardCount : gcmConfig.shardCount;
+			var effTopology = !topologySpec.isEmpty() ? topologySpec
+					: (!gcmConfig.topologySpec.isEmpty() ? gcmConfig.topologySpec
+					: config.getGlobalCacheManagerHostNameOrAddress());
 			int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : gcmConfig.leaseDurationMs;
 			int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : gcmConfig.gcmReclaimTimeoutMs;
 			int effSlots = fenceSlotCount > 0 ? fenceSlotCount : gcmConfig.fenceSlotCount;
 			var coord = GcmLeaseCoordinator.open(
 					config, configuredControlPlane, configuredFenceDatabases,
-					effDeployId, shardIndex, shardCount, effTopology,
+					effDeployId, effShardIndex, effShardCount, effTopology,
 					effLeaseMs, effReclaimMs, effSlots);
 			coord.setOnReclaimRevoked(this::freezeOnlyByRevokedEpoch, this::releaseFrozenReclaimEpoch);
 			coord.setOnDeposed(this::onCoordinatorDeposed);
@@ -2031,6 +2043,11 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		int threadCount = 0;
 		String raftName = null;
 		String raftConf = "global.raft.xml";
+		String deployId = "";
+		int cliShardIndex = 0;
+		int cliShardCount = 1;
+		String cliTopology = "";
+		boolean hasCliShardMeta = false;
 
 		for (int i = 0; i < args.length; ++i) {
 			switch (args[i]) {
@@ -2048,6 +2065,22 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				break;
 			case "-raftConf":
 				raftConf = requireValue(args, ++i, "-raftConf");
+				break;
+			case "-deploymentId":
+				deployId = requireValue(args, ++i, "-deploymentId");
+				hasCliShardMeta = true;
+				break;
+			case "-shardIndex":
+				cliShardIndex = requireInt(args, ++i, "-shardIndex");
+				hasCliShardMeta = true;
+				break;
+			case "-shardCount":
+				cliShardCount = requireInt(args, ++i, "-shardCount");
+				hasCliShardMeta = true;
+				break;
+			case "-topology":
+				cliTopology = requireValue(args, ++i, "-topology");
+				hasCliShardMeta = true;
 				break;
 			case "-tryNextSync":
 				useSyncLock = true;
@@ -2070,7 +2103,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		if (raftName == null || raftName.isEmpty()) {
 			logger.info("Start {}:{}", ip != null ? ip : "any", port);
 			InetAddress address = (ip != null && !ip.isBlank()) ? InetAddress.getByName(ip) : null;
-			new GlobalCacheManagerAsyncServer(taskPool).start(address, port);
+			var server = new GlobalCacheManagerAsyncServer(taskPool);
+			if (hasCliShardMeta)
+				server.setShardMeta(deployId, cliShardIndex, cliShardCount, cliTopology);
+			server.start(address, port);
 			synchronized (Thread.currentThread()) {
 				Thread.currentThread().wait();
 			}

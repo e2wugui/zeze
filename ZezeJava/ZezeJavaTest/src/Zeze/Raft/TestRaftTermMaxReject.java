@@ -105,7 +105,7 @@ public class TestRaftTermMaxReject {
 			var sendPreVote = raft.getClass().getDeclaredMethod("sendPreVote");
 			sendPreVote.setAccessible(true);
 			nextVoteTimeField.setLong(raft, 0);
-			var before = System.currentTimeMillis();
+			var before = Zeze.Util.BootClock.bootTimeMillis();
 			sendPreVote.invoke(raft); // term达上界，拒绝发起
 
 			var after = nextVoteTimeField.getLong(raft);

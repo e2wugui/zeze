@@ -1004,7 +1004,6 @@ public final class Application extends ReentrantLock {
 						"Application.stop checkpoint flush not cleanly drained"));
 			}
 			stopStep("globalAgent.stop", ga::stop);
-			globalAgent = null;
 		}
 
 		// 确认 NormalClose 交权完成（RELEASED）后再停止守护线程。
@@ -1031,6 +1030,8 @@ public final class Application extends ReentrantLock {
 				});
 			}
 		} finally {
+			// 推迟置空 globalAgent 至全部数据库/TableX.cache 关闭后，确保停服窗口内并发读仍经由 RELEASED 门禁 fail-closed
+			globalAgent = null;
 			if (localDatabaseMutex != null) {
 				localDatabaseMutex.close();
 				localDatabaseMutex = null;

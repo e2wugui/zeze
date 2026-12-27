@@ -124,6 +124,14 @@ public final class GcmLeaseCoordinator {
 	private final AtomicBoolean retryingCleanCloses = new AtomicBoolean();
 	private final AtomicBoolean trimmingLocalRevoked = new AtomicBoolean();
 
+	private static void validateShardMeta(int shardIndex, int shardCount) {
+		if (shardCount < 1)
+			throw new IllegalArgumentException("GCM shardCount (" + shardCount + ") must be >= 1");
+		if (shardIndex < 0 || shardIndex >= shardCount)
+			throw new IllegalArgumentException(
+					"GCM shardIndex (" + shardIndex + ") must be in [0, " + shardCount + ")");
+	}
+
 	private GcmLeaseCoordinator(
 			String deploymentId,
 			int shardIndex,
@@ -136,6 +144,7 @@ public final class GcmLeaseCoordinator {
 			LeaseControlPlane controlPlane,
 			List<Database> ownedDatabases,
 			List<DatabaseProvider> ownedProviders) {
+		validateShardMeta(shardIndex, shardCount);
 		if (!isUnsafeDebugLeaseDisabled() && gcmReclaimTimeoutMs <= leaseDurationMs) {
 			throw new IllegalArgumentException(
 					"GCM gcmReclaimTimeoutMs (" + gcmReclaimTimeoutMs
@@ -176,13 +185,16 @@ public final class GcmLeaseCoordinator {
 		int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
 		int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS;
 		validateLeaseTimeouts(effLeaseMs, effReclaimMs);
+		if (shardCount < 0)
+			throw new IllegalArgumentException("GCM shardCount (" + shardCount + ") must be >= 0");
+		int effShardCount = shardCount == 0 ? 1 : shardCount;
+		validateShardMeta(shardIndex, effShardCount);
 
 		var owned = new ArrayList<Database>();
 		var ownedProviders = new ArrayList<DatabaseProvider>();
 		LeaseControlPlane cp = LeaseControlPlaneFactory.openControlPlane(
 				config, injectedControlPlane, injectedDatabases, deploymentId, owned, ownedProviders);
 
-		int effShardCount = Math.max(1, shardCount);
 		var topoHash = sha256Hex(topologySpec.isEmpty() ? ("shardCount=" + effShardCount) : topologySpec);
 		GcmLeaseCoordinator coord;
 		try {
@@ -229,6 +241,10 @@ public final class GcmLeaseCoordinator {
 		int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
 		int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS;
 		validateLeaseTimeouts(effLeaseMs, effReclaimMs);
+		if (shardCount < 0)
+			throw new IllegalArgumentException("GCM shardCount (" + shardCount + ") must be >= 0");
+		int effShardCount = shardCount == 0 ? 1 : shardCount;
+		validateShardMeta(shardIndex, effShardCount);
 
 		var owned = new ArrayList<Database>();
 		var ownedProviders = new ArrayList<DatabaseProvider>();
@@ -239,7 +255,7 @@ public final class GcmLeaseCoordinator {
 			return new GcmLeaseCoordinator(
 					deploymentId.isEmpty() ? "default" : deploymentId,
 					shardIndex,
-					Math.max(1, shardCount),
+					effShardCount,
 					"",
 					effLeaseMs,
 					effReclaimMs,
@@ -566,24 +582,44 @@ public final class GcmLeaseCoordinator {
 		return rec;
 	}
 
+	public enum ReclaimCompleteOutcome {
+		COMPLETED,
+		IN_FLIGHT_RETRY,
+		REJECTED
+	}
+
 	/**
 	 * 供 {@code processReclaim} 在持 {@code sender.lock()} 内原子抢占完成 RECLAIM：
-	 * 仅当当前主权威有效且该 epoch 明确处于 {@code PENDING}（未被超时/死亡证明抢占且未退位清空）时返回 {@code true}。
+	 * <ul>
+	 *     <li>{@link ReclaimCompleteOutcome#COMPLETED}：当前主权威有效且条目处于 {@code PENDING}，已原子摘除完成；</li>
+	 *     <li>{@link ReclaimCompleteOutcome#IN_FLIGHT_RETRY}：主权威短暂失效或条目处于尚未标本地吊销的 {@code REVOKING} 回退窗口，
+	 *     调用方必须返可重试码而绝不可误杀或主动冻结健康 GS；</li>
+	 *     <li>{@link ReclaimCompleteOutcome#REJECTED}：已关闭、已吊销或条目已核销/失败。</li>
+	 * </ul>
 	 */
-	public boolean tryCompleteReclaim(long permissionEpoch) {
-		if (permissionEpoch <= 0 || closed.get() || !isLeaderAuthorityValid() || isEpochRevokedLocal(permissionEpoch))
-			return false;
-		var won = new boolean[]{false};
+	public ReclaimCompleteOutcome tryCompleteReclaimOutcome(long permissionEpoch) {
+		if (permissionEpoch <= 0 || closed.get() || isEpochRevokedLocal(permissionEpoch))
+			return ReclaimCompleteOutcome.REJECTED;
+		if (!isLeaderAuthorityValid())
+			return ReclaimCompleteOutcome.IN_FLIGHT_RETRY;
+		var outcome = new ReclaimCompleteOutcome[]{ReclaimCompleteOutcome.REJECTED};
 		pendingReclaimByEpoch.computeIfPresent(permissionEpoch, (ep, entry) -> {
 			if (entry.state == ReclaimEntryState.PENDING) {
-				won[0] = true;
+				outcome[0] = ReclaimCompleteOutcome.COMPLETED;
 				return null; // 原子摘除，阻止并发超时/死亡证明再次发起吊销
 			}
+			if (entry.state == ReclaimEntryState.REVOKING && !isEpochRevokedLocal(ep))
+				outcome[0] = ReclaimCompleteOutcome.IN_FLIGHT_RETRY;
 			return entry;
 		});
-		if (won[0])
+		if (outcome[0] == ReclaimCompleteOutcome.COMPLETED)
 			tryExitReclaimIfDrained();
-		return won[0];
+		return outcome[0];
+	}
+
+	/** 兼容简化判断：仅当 {@link #tryCompleteReclaimOutcome(long)} 返回 {@link ReclaimCompleteOutcome#COMPLETED} 时为真。 */
+	public boolean tryCompleteReclaim(long permissionEpoch) {
+		return tryCompleteReclaimOutcome(permissionEpoch) == ReclaimCompleteOutcome.COMPLETED;
 	}
 
 	/** 供 NormalClose / RECLAIM 超时或安全释放到期后核销；仅当待等表与读租约隔离集均为空时退出 RECLAIM 进入 SERVING。 */

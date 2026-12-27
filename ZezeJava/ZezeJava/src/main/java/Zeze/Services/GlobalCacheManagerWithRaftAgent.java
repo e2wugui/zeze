@@ -52,6 +52,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 	private final Object leaseSummaryLock = new Object();
 	private volatile boolean anyLeaseEnabled;
 	private volatile boolean anyTainted;
+	private volatile boolean anyReleased;
 	private volatile long minLeaseDeadlineBootNanos = Long.MAX_VALUE;
 
 	public RaftAgent[] getAgents() {
@@ -90,10 +91,17 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 	}
 
+	void markSummaryReleased() {
+		synchronized (leaseSummaryLock) {
+			anyReleased = true;
+		}
+	}
+
 	void recomputeMinLeaseDeadline() {
 		synchronized (leaseSummaryLock) {
 			boolean enabled = false;
 			boolean tainted = anyTainted;
+			boolean released = anyReleased;
 			long minDeadline = Long.MAX_VALUE;
 			for (var a : agents) {
 				if (a.isLeaseEnabled()) {
@@ -101,11 +109,14 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					var st = a.getLeaseState();
 					if (st == GlobalAgent.LeaseState.TAINTED_HALT)
 						tainted = true;
+					else if (st == GlobalAgent.LeaseState.RELEASED)
+						released = true;
 					else if (st == GlobalAgent.LeaseState.ACTIVE || st == GlobalAgent.LeaseState.DRAINING)
 						minDeadline = Math.min(minDeadline, a.getLeaseDeadlineBootNanos());
 				}
 			}
 			anyLeaseEnabled = enabled;
+			anyReleased = released;
 			if (tainted) {
 				anyTainted = true;
 				minLeaseDeadlineBootNanos = Long.MIN_VALUE;
@@ -136,12 +147,16 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		if (minDeadline == Long.MAX_VALUE) {
 			if (anyTainted)
 				zz.haltNow(44001, "Raft GCM lease tainted");
+			if (anyReleased)
+				throw new IllegalStateException("Raft GCM lease released during shutdown");
 			return;
 		}
 		if (minDeadline == Long.MIN_VALUE) {
 			zz.haltNow(44001, "Raft GCM lease tainted");
 			return;
 		}
+		if (anyReleased)
+			throw new IllegalStateException("Raft GCM lease released during shutdown");
 		if (BootClock.bootTimeNanos() >= minDeadline
 				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 			markAllTaintedAndHalt("Raft GCM read lease expired");
@@ -637,6 +652,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					// 已污点/熔断/本地读租约过期时严禁再发 NormalClose 跳过 DB 栅栏吊销
 					closedCleanly = false;
 				} else if (loginTimes.get() > 0) {
+					if (leaseEnabled)
+						globalCacheManagerWithRaftAgent.markSummaryReleased();
 					var nc = new NormalClose();
 					nc.setIgnoreDebugTimeout(true);
 					boolean completed = raftClient.sendForWait(nc).await(10 * 1000);

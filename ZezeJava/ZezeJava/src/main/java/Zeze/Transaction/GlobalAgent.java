@@ -386,6 +386,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					// 已污点停机、任意分片/进程已熔断、本地读租约已过期或已释放时严禁再发 NormalClose 跳过 DB 栅栏吊销
 					closedCleanly = false;
 				} else {
+					if (leaseEnabled)
+						owner.markSummaryReleased();
 					var ready = connector.TryGetReadySocket();
 					if (ready != null) {
 						var nc = new NormalClose();
@@ -412,6 +414,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	private final Object leaseSummaryLock = new Object();
 	private volatile boolean anyLeaseEnabled;
 	private volatile boolean anyTainted;
+	private volatile boolean anyReleased;
 	private volatile long minLeaseDeadlineBootNanos = Long.MAX_VALUE;
 	// 全局 StateShare 世代号：任意分片热备切主 RECLAIM 时递增，O(1) 失效所有旧 Share 缓存
 	private final AtomicInteger shareGen = new AtomicInteger(1);
@@ -465,10 +468,17 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 	}
 
+	void markSummaryReleased() {
+		synchronized (leaseSummaryLock) {
+			anyReleased = true;
+		}
+	}
+
 	void recomputeMinLeaseDeadline() {
 		synchronized (leaseSummaryLock) {
 			boolean enabled = false;
 			boolean tainted = anyTainted;
+			boolean released = anyReleased;
 			long minDeadline = Long.MAX_VALUE;
 			for (var a : agents) {
 				if (a.isLeaseEnabled()) {
@@ -476,11 +486,14 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					var st = a.getLeaseState();
 					if (st == LeaseState.TAINTED_HALT)
 						tainted = true;
+					else if (st == LeaseState.RELEASED)
+						released = true;
 					else if (st == LeaseState.ACTIVE || st == LeaseState.DRAINING)
 						minDeadline = Math.min(minDeadline, a.getLeaseDeadlineBootNanos());
 				}
 			}
 			anyLeaseEnabled = enabled;
+			anyReleased = released;
 			if (tainted) {
 				anyTainted = true;
 				minLeaseDeadlineBootNanos = Long.MIN_VALUE;
@@ -521,12 +534,16 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		if (minDeadline == Long.MAX_VALUE) {
 			if (anyTainted)
 				zeze.haltNow(44001, "GCM lease tainted");
+			if (anyReleased)
+				throw new IllegalStateException("GCM lease released during shutdown");
 			return;
 		}
 		if (minDeadline == Long.MIN_VALUE) {
 			zeze.haltNow(44001, "GCM lease tainted");
 			return;
 		}
+		if (anyReleased)
+			throw new IllegalStateException("GCM lease released during shutdown");
 		if (BootClock.bootTimeNanos() >= minDeadline
 				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 			markAllTaintedAndHalt("GCM read lease expired");

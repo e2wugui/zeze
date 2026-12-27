@@ -66,7 +66,7 @@ public class Server extends HandshakeBoth {
 		private @Nullable AppendEntries pending;
 
 		private long appendLogActiveTime = System.currentTimeMillis();
-		private long heartbeatTime = System.currentTimeMillis();
+		private long heartbeatTime = Zeze.Util.BootClock.bootTimeMillis();
 		// 当前任期最近一次收到该 follower 有效应答时的单调发送时刻（供 Leader 多数派租约判定，免疫 NTP）
 		private volatile long quorumAckTerm;
 		private volatile long quorumAckBootNanos;

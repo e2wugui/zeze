@@ -100,7 +100,16 @@ final class LeaseControlState implements Serializable {
 		return minActive;
 	}
 
+	private static void validateShardIndexRange(int shardIndex, int shardCount) {
+		if (shardCount < 1)
+			throw new IllegalArgumentException("LeaseControlState shardCount (" + shardCount + ") must be >= 1");
+		if (shardIndex < 0 || shardIndex >= shardCount)
+			throw new IllegalArgumentException(
+					"LeaseControlState shardIndex (" + shardIndex + ") must be in [0, " + shardCount + ")");
+	}
+
 	ElectOutcome electLeader(int shardIndex, String newTopologyHash, int newShardCount, int maxSlots) {
+		validateShardIndexRange(shardIndex, newShardCount);
 		recordSlotCount(maxSlots);
 		long newTerm = shardTerms.getOrDefault(shardIndex, 0L) + 1L;
 		shardTerms.put(shardIndex, newTerm);
@@ -195,6 +204,9 @@ final class LeaseControlState implements Serializable {
 
 	long allocateEpoch(int shardIndex, long expectedGcmTerm, boolean checkTerm,
 					   int serverId, long instanceId, int maxSlots) {
+		if (shardIndex < 0 || (shardCount > 0 && shardIndex >= shardCount))
+			throw new IllegalArgumentException(
+					"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
 		if (checkTerm)
 			requireTerm(shardIndex, expectedGcmTerm, "allocate");
 		recordSlotCount(maxSlots);
@@ -206,6 +218,9 @@ final class LeaseControlState implements Serializable {
 
 	int markRevoked(int shardIndex, long expectedGcmTerm, boolean checkTerm,
 					long permissionEpoch, int maxSlots, boolean keepQuarantine) {
+		if (keepQuarantine && (shardIndex < 0 || (shardCount > 0 && shardIndex >= shardCount)))
+			throw new IllegalArgumentException(
+					"LeaseControlState markRevoked quarantine shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
 		if (checkTerm)
 			requireTerm(shardIndex, expectedGcmTerm, "revoke");
 		recordSlotCount(maxSlots);

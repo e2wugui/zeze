@@ -1751,9 +1751,21 @@ public class TestGcmLeaseFenceAndFailover {
 			} finally {
 				c1.close();
 			}
-			// 确认已缩容分片 2 重新选主时不会继承旧拓扑的隔离条目（验证 sid >= shardCount 已被裁剪）
-			var snap2 = cp.electLeaderAndBumpTerm(dep, 2, "topo-1", 1, 4);
-			Assertions.assertTrue(snap2.shardQuarantineEpochs().isEmpty(),
+			// 确认越界分片 (shardIndex=2 >= shardCount=1) 选主会被 fail-closed 拒绝，
+			// 且持久化控制面中的 shardQuarantineEpochs 已裁剪全部 sid >= shardCount 条目（R4 P1-7 + R11 P1-3）
+			Assertions.assertThrows(IllegalArgumentException.class,
+					() -> cp.electLeaderAndBumpTerm(dep, 2, "topo-1", 1, 4),
+					"Out-of-range shardIndex >= shardCount must be rejected fail-closed");
+			var controlKeyMethod = DatabaseLeaseControlPlane.class.getDeclaredMethod("controlKey", String.class);
+			controlKeyMethod.setAccessible(true);
+			var dv = db.requireDirectOperates().getDataWithVersion(
+					(Zeze.Serialize.ByteBuffer)controlKeyMethod.invoke(null, dep));
+			Assertions.assertNotNull(dv);
+			var persisted = new LeaseControlState();
+			persisted.decode(dv.data);
+			@SuppressWarnings("unchecked")
+			var persistedQ = (java.util.Map<Integer, java.util.Set<Long>>)readField(persisted, "shardQuarantineEpochs");
+			Assertions.assertTrue(persistedQ.keySet().stream().noneMatch(sid -> sid >= 1),
 					"R4 P1-7: Removed shard >= shardCount must have its quarantine epochs pruned");
 		} finally {
 			db.close();
@@ -2859,6 +2871,178 @@ public class TestGcmLeaseFenceAndFailover {
 				// TableMongoDb(schemas) + OperatesMongoDb(controlCollection) + fenceCollection 均须设 ReadPreference.primary()
 				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeast(3))
 						.withReadPreference(com.mongodb.ReadPreference.primary());
+			} finally {
+				mongoDb.close();
+			}
+		} finally {
+			db.close();
+		}
+	}
+
+	@Test
+	void testLeaseFenceReadLeaseAndControlPlaneGuardContracts() throws Exception {
+		Task.tryInitThreadPool();
+		int seq = nextUrlSeq.getAndIncrement();
+		var memDbConf = new Config.DatabaseConf();
+		memDbConf.setDatabaseType(Config.DbType.Memory);
+		memDbConf.setDatabaseUrl("lease_fence_r11_guards_" + seq);
+		var db = new DatabaseMemory(null, memDbConf);
+		try {
+			var cpMem = new InMemoryLeaseControlPlane(List.of(db));
+
+			// 1. P1-1: REVOKING 未标本地吊销的回退窗口内，tryCompleteReclaimOutcome 必须返回 IN_FLIGHT_RETRY 而非 REJECTED
+			String depRev = "dep-reclaim-retry-" + seq;
+			var seed = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depRev, 0, 1, "topo-rev", 30_000, 35_000, 16);
+			long epRev = seed.allocateEpochAndRegister(901, 9001L);
+			seed.close();
+			var coordRev = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depRev, 0, 1, "topo-rev", 30_000, 35_000, 16);
+			try {
+				var entered = new java.util.concurrent.CountDownLatch(1);
+				var release = new java.util.concurrent.CountDownLatch(1);
+				coordRev.setOnReclaimRevoked((sid, ep) -> {
+					entered.countDown();
+					try {
+						release.await(10, TimeUnit.SECONDS);
+					} catch (InterruptedException ignored) {
+					}
+					return false; // 模拟瞬态失权回退
+				}, null);
+				writeField(coordRev, "reclaimDeadlineBootNanos", BootClock.bootTimeNanos() - 1L);
+				coordRev.tickReclaimTimeout();
+				Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS));
+				// 此时条目处于 REVOKING 且未标本地吊销，主权威有效：tryCompleteReclaimOutcome 必须返回 IN_FLIGHT_RETRY
+				Assertions.assertEquals(
+						GcmLeaseCoordinator.ReclaimCompleteOutcome.IN_FLIGHT_RETRY,
+						coordRev.tryCompleteReclaimOutcome(epRev),
+						"REVOKING rollback window without local revoke must return IN_FLIGHT_RETRY");
+				Assertions.assertTrue(coordRev.isReclaimRevoking(epRev));
+				Assertions.assertFalse(coordRev.isEpochRevokedLocal(epRev));
+				release.countDown();
+				long wait = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (coordRev.isReclaimRevoking(epRev) && System.nanoTime() < wait)
+					Thread.sleep(10);
+				// 回退回 PENDING 后，健康 GS 再次提交 RECLAIM 可原子成功完成
+				Assertions.assertEquals(
+						GcmLeaseCoordinator.ReclaimCompleteOutcome.COMPLETED,
+						coordRev.tryCompleteReclaimOutcome(epRev),
+						"After REVOKING reverts to PENDING, tryCompleteReclaimOutcome must succeed");
+			} finally {
+				coordRev.close();
+			}
+
+			// 2. P1-2: 租约进入 RELEASED（停服交权）后，assertAllLeasesValidOrHalt / assertLeaseValidOrHalt 必须 fail-closed 抛异常且不触发 haltNow
+			var appConf = new Config();
+			appConf.setServerId(nextId.getAndIncrement());
+			var dbConf = new Config.DatabaseConf();
+			dbConf.setName("");
+			dbConf.setDatabaseType(Config.DbType.Memory);
+			dbConf.setDatabaseUrl("mem://r11-release-gate-" + seq);
+			appConf.getDatabaseConfMap().put("", dbConf);
+			var app = new Application("r11-release-app-" + seq, appConf);
+			var halted = new AtomicBoolean();
+			app.setHaltHandlerForTest(code -> halted.set(true));
+			var ga = new GlobalAgent(app, new String[]{"127.0.0.1"}, 1);
+			var agent0 = ga.getAgents()[0];
+			writeField(agent0, "leaseEnabled", true);
+			writeField(agent0, "leaseState", GlobalAgent.LeaseState.ACTIVE);
+			writeField(agent0, "leaseDeadlineBootNanos", BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(30));
+			var recompute = GlobalAgent.class.getDeclaredMethod("recomputeMinLeaseDeadline");
+			recompute.setAccessible(true);
+			recompute.invoke(ga);
+			Assertions.assertDoesNotThrow(ga::assertAllLeasesValidOrHalt);
+			agent0.markReleased();
+			Assertions.assertThrows(IllegalStateException.class, ga::assertAllLeasesValidOrHalt,
+					"After markReleased, assertAllLeasesValidOrHalt must fail-closed");
+			Assertions.assertThrows(IllegalStateException.class, agent0::assertLeaseValidOrHalt,
+					"After markReleased, assertLeaseValidOrHalt must fail-closed");
+			Assertions.assertFalse(halted.get(), "Graceful RELEASED guard must throw IllegalStateException without haltNow");
+
+			// 3. P1-3: shardIndex / shardCount 越界必须拒绝，且 GCMConfig 正确解析 ShardIndex/ShardCount/TopologySpec
+			Assertions.assertThrows(IllegalArgumentException.class,
+					() -> GcmLeaseCoordinator.open(null, cpMem, List.of(db), "dep-bad-shard-1-" + seq, 1, 1, "t", 30_000, 35_000, 16));
+			Assertions.assertThrows(IllegalArgumentException.class,
+					() -> GcmLeaseCoordinator.open(null, cpMem, List.of(db), "dep-bad-shard-2-" + seq, -1, 1, "t", 30_000, 35_000, 16));
+			Assertions.assertThrows(IllegalArgumentException.class,
+					() -> GcmLeaseCoordinator.open(null, cpMem, List.of(db), "dep-bad-shard-3-" + seq, 0, -1, "t", 30_000, 35_000, 16));
+			var badState = new LeaseControlState();
+			Assertions.assertThrows(IllegalArgumentException.class,
+					() -> badState.electLeader(1, "h", 1, 16));
+			var docBuilder = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
+			var xmlDoc = docBuilder.parse(new java.io.ByteArrayInputStream(
+					"<GlobalCacheManager DeploymentId=\"dep-xml\" ShardIndex=\"2\" ShardCount=\"4\" TopologySpec=\"h0,h1,h2,h3\"/>"
+							.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+			var gcmConf = new GlobalCacheManagerServer.GCMConfig();
+			gcmConf.parse(xmlDoc.getDocumentElement());
+			Assertions.assertEquals("dep-xml", readField(gcmConf, "deploymentId"));
+			Assertions.assertEquals(2, readField(gcmConf, "shardIndex"));
+			Assertions.assertEquals(4, readField(gcmConf, "shardCount"));
+			Assertions.assertEquals("h0,h1,h2,h3", readField(gcmConf, "topologySpec"));
+
+			// 4. P1-4 & P1-5: MongoDB TableMongoDb.find 使用 LINEARIZABLE，walk/getSize 使用 MAJORITY，
+			//    且 revokeFenceEpochPerSlot 事务强制 ReadPreference.primary()
+			var mockClient = org.mockito.Mockito.mock(com.mongodb.client.MongoClient.class);
+			var mockMongoDb = org.mockito.Mockito.mock(com.mongodb.client.MongoDatabase.class);
+			@SuppressWarnings("unchecked")
+			var mockCol = (com.mongodb.client.MongoCollection<org.bson.Document>)
+					org.mockito.Mockito.mock(com.mongodb.client.MongoCollection.class);
+			@SuppressWarnings("unchecked")
+			var mockFind = (com.mongodb.client.FindIterable<org.bson.Document>)
+					org.mockito.Mockito.mock(com.mongodb.client.FindIterable.class);
+			@SuppressWarnings("unchecked")
+			var mockCursor = (com.mongodb.client.MongoCursor<org.bson.Document>)
+					org.mockito.Mockito.mock(com.mongodb.client.MongoCursor.class);
+			var mockSession = org.mockito.Mockito.mock(com.mongodb.client.ClientSession.class);
+			org.mockito.Mockito.when(mockClient.getDatabase(org.mockito.ArgumentMatchers.anyString()))
+					.thenReturn(mockMongoDb);
+			org.mockito.Mockito.when(mockClient.getClusterDescription()).thenReturn(
+					new com.mongodb.connection.ClusterDescription(
+							com.mongodb.connection.ClusterConnectionMode.MULTIPLE,
+							com.mongodb.connection.ClusterType.REPLICA_SET,
+							List.of()));
+			org.mockito.Mockito.when(mockClient.startSession()).thenReturn(mockSession);
+			org.mockito.Mockito.when(mockMongoDb.getCollection(org.mockito.ArgumentMatchers.anyString()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withWriteConcern(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withReadPreference(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withReadConcern(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.find()).thenReturn(mockFind);
+			org.mockito.Mockito.when(mockCol.find(org.mockito.ArgumentMatchers.any(org.bson.conversions.Bson.class)))
+					.thenReturn(mockFind);
+			org.mockito.Mockito.when(mockFind.first()).thenReturn(null);
+			org.mockito.Mockito.when(mockFind.iterator()).thenReturn(mockCursor);
+			org.mockito.Mockito.when(mockCursor.hasNext()).thenReturn(false);
+			org.mockito.Mockito.when(mockCol.countDocuments()).thenReturn(0L);
+
+			var mongoConf = new Config.DatabaseConf();
+			mongoConf.setDatabaseType(Config.DbType.MongoDb);
+			mongoConf.setDatabaseUrl("mongodb://127.0.0.1:27017/zeze_rs");
+			var mongoCtor = Zeze.Transaction.DatabaseMongoDb.class.getDeclaredConstructor(
+					Application.class, Config.DatabaseConf.class, com.mongodb.client.MongoClient.class);
+			mongoCtor.setAccessible(true);
+			var mongoDb = mongoCtor.newInstance(null, mongoConf, mockClient);
+			try {
+				var tbl = (Zeze.Transaction.DatabaseMongoDb.TableMongoDb)mongoDb.openTable("t_r11_test", 1);
+				tbl.find(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{1}));
+				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeastOnce())
+						.withReadConcern(com.mongodb.ReadConcern.LINEARIZABLE);
+				tbl.walk((k, v) -> true);
+				tbl.getSize();
+				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeast(2))
+						.withReadConcern(com.mongodb.ReadConcern.MAJORITY);
+
+				var perSlot = Zeze.Transaction.DatabaseMongoDb.class.getDeclaredMethod(
+						"revokeFenceEpochPerSlot", com.mongodb.client.MongoCollection.class,
+						String.class, long.class, int.class, long.class);
+				perSlot.setAccessible(true);
+				perSlot.invoke(mongoDb, mockCol, "dep-rs", 7L, 1, System.nanoTime() + TimeUnit.SECONDS.toNanos(10));
+				var txOptsCaptor = org.mockito.ArgumentCaptor.forClass(com.mongodb.TransactionOptions.class);
+				org.mockito.Mockito.verify(mockSession).startTransaction(txOptsCaptor.capture());
+				Assertions.assertEquals(com.mongodb.ReadPreference.primary(),
+						txOptsCaptor.getValue().getReadPreference(),
+						"revokeFenceEpochPerSlot must enforce ReadPreference.primary()");
 			} finally {
 				mongoDb.close();
 			}

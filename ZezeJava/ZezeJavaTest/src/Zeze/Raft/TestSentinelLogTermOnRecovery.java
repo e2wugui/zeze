@@ -99,6 +99,8 @@ public class TestSentinelLogTermOnRecovery {
 				req.Argument.setLastLogTerm(recLast.getTerm());
 				req.Argument.setNodeReady(recSeq.getNodeReady());
 
+				voterSeq.setLeaderActiveTime(Zeze.Util.BootClock.bootTimeMillis()
+						- voter.getRaftConfig().getLeaderHeartbeatTimer() - RaftConfig.ElectionTimeoutBase - 1);
 				var processVote = Raft.class.getDeclaredMethod("processRequestVote", RequestVote.class);
 				processVote.setAccessible(true);
 				processVote.invoke(voter, req);

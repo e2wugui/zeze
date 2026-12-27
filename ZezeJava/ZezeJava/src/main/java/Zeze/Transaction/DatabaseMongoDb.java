@@ -371,6 +371,7 @@ public class DatabaseMongoDb extends Database {
 					session.startTransaction(TransactionOptions.builder()
 							.readConcern(ReadConcern.SNAPSHOT)
 							.writeConcern(WriteConcern.MAJORITY)
+							.readPreference(ReadPreference.primary())
 							.build());
 					try {
 						col.updateOne(session, filter, update, opts);
@@ -443,6 +444,13 @@ public class DatabaseMongoDb extends Database {
 		}
 	}
 
+	private boolean supportsLinearizableRead() {
+		var desc = mongoClient.getClusterDescription();
+		return desc != null && (desc.getType() == ClusterType.REPLICA_SET
+				|| desc.getType() == ClusterType.SHARDED
+				|| desc.getType() == ClusterType.LOAD_BALANCED);
+	}
+
 	private class OperatesMongoDb implements Operates {
 		private final TableMongoDb dataWithVersion;
 		private final MongoCollection<Document> controlCollection;
@@ -463,10 +471,7 @@ public class DatabaseMongoDb extends Database {
 
 		private MongoCollection<Document> readControlCollection() {
 			// 副本集/分片/负载均衡集群强制 LINEARIZABLE 读：防分区旧 Primary 在退位前返回陈旧 gcmTerm 触发读租约脑裂
-			var desc = mongoClient.getClusterDescription();
-			if (desc != null && (desc.getType() == ClusterType.REPLICA_SET
-					|| desc.getType() == ClusterType.SHARDED
-					|| desc.getType() == ClusterType.LOAD_BALANCED)) {
+			if (supportsLinearizableRead()) {
 				var lin = controlCollection.withReadConcern(ReadConcern.LINEARIZABLE);
 				if (lin != null)
 					return lin;
@@ -605,13 +610,33 @@ public class DatabaseMongoDb extends Database {
 			this.collection = prim != null ? prim : col;
 		}
 
+		private MongoCollection<Document> linearizableReadCollection() {
+			// 副本集/分片/负载均衡集群对单文档读强制 LINEARIZABLE，防分区旧 Primary 退位前返回陈旧数据
+			if (supportsLinearizableRead()) {
+				var lin = collection.withReadConcern(ReadConcern.LINEARIZABLE);
+				if (lin != null)
+					return lin;
+			}
+			return collection;
+		}
+
+		private MongoCollection<Document> majorityReadCollection() {
+			// 副本集/分片/负载均衡集群对多文档遍历/计数强制 MAJORITY，避免读到未多数派提交的回滚脏数据
+			if (supportsLinearizableRead()) {
+				var maj = collection.withReadConcern(ReadConcern.MAJORITY);
+				if (maj != null)
+					return maj;
+			}
+			return collection;
+		}
+
 		@Override
 		public @Nullable ByteBuffer find(ByteBuffer key) {
 			if (dropped)
 				return null;
 
 			var filter = Filters.eq("_id", key.CopyIf());
-			var doc = collection.find(filter).first();
+			var doc = linearizableReadCollection().find(filter).first();
 			if (doc == null)
 				return null;
 			var valueBinary = doc.get("value", Binary.class);
@@ -652,7 +677,7 @@ public class DatabaseMongoDb extends Database {
 		public long walk(TableWalkHandleRaw callback) throws Exception {
 			if (dropped)
 				return 0;
-			var iterable = collection.find();
+			var iterable = majorityReadCollection().find();
 			// 注意：BSON BinData 按长度→子类型→字节排序，变长 key 下与纯字节字典序不同。
 			iterable.sort(Sorts.ascending("_id"));
 			long countWalked = 0;
@@ -673,7 +698,7 @@ public class DatabaseMongoDb extends Database {
 		public long walkKey(TableWalkKeyRaw callback) throws Exception {
 			if (dropped)
 				return 0;
-			var iterable = collection.find();
+			var iterable = majorityReadCollection().find();
 			iterable.projection(Projections.include("_id"));
 			iterable.sort(Sorts.ascending("_id"));
 			long countWalked = 0;
@@ -693,7 +718,7 @@ public class DatabaseMongoDb extends Database {
 		public long walkDesc(TableWalkHandleRaw callback) throws Exception {
 			if (dropped)
 				return 0;
-			var iterable = collection.find();
+			var iterable = majorityReadCollection().find();
 			iterable.sort(Sorts.descending("_id"));
 			long countWalked = 0;
 			try (var cursor = iterable.iterator()) {
@@ -713,7 +738,7 @@ public class DatabaseMongoDb extends Database {
 		public long walkKeyDesc(TableWalkKeyRaw callback) throws Exception {
 			if (dropped)
 				return 0;
-			var iterable = collection.find();
+			var iterable = majorityReadCollection().find();
 			iterable.projection(Projections.include("_id"));
 			iterable.sort(Sorts.descending("_id"));
 			long countWalked = 0;
@@ -738,7 +763,8 @@ public class DatabaseMongoDb extends Database {
 				return null;
 
 			var start = exclusiveStartKey != null ? exclusiveStartKey.CopyIf() : null;
-			var iterable = start == null ? collection.find() : collection.find(Filters.gt("_id", start));
+			var readCol = majorityReadCollection();
+			var iterable = start == null ? readCol.find() : readCol.find(Filters.gt("_id", start));
 			iterable.limit(proposeLimit);
 			iterable.sort(Sorts.ascending("_id"));
 			byte[] lastKey = null;
@@ -764,7 +790,8 @@ public class DatabaseMongoDb extends Database {
 				return null;
 
 			var start = exclusiveStartKey != null ? exclusiveStartKey.CopyIf() : null;
-			var iterable = start == null ? collection.find() : collection.find(Filters.gt("_id", start));
+			var readCol = majorityReadCollection();
+			var iterable = start == null ? readCol.find() : readCol.find(Filters.gt("_id", start));
 			iterable.projection(Projections.include("_id"));
 			iterable.sort(Sorts.ascending("_id"));
 			iterable.limit(proposeLimit);
@@ -790,7 +817,8 @@ public class DatabaseMongoDb extends Database {
 				return null;
 
 			var start = exclusiveStartKey != null ? exclusiveStartKey.CopyIf() : null;
-			var iterable = start == null ? collection.find() : collection.find(Filters.lt("_id", start));
+			var readCol = majorityReadCollection();
+			var iterable = start == null ? readCol.find() : readCol.find(Filters.lt("_id", start));
 			iterable.limit(proposeLimit);
 			iterable.sort(Sorts.descending("_id"));
 			byte[] lastKey = null;
@@ -816,7 +844,8 @@ public class DatabaseMongoDb extends Database {
 				return null;
 
 			var start = exclusiveStartKey != null ? exclusiveStartKey.CopyIf() : null;
-			var iterable = start == null ? collection.find() : collection.find(Filters.lt("_id", start));
+			var readCol = majorityReadCollection();
+			var iterable = start == null ? readCol.find() : readCol.find(Filters.lt("_id", start));
 			iterable.projection(Projections.include("_id"));
 			iterable.sort(Sorts.descending("_id"));
 			iterable.limit(proposeLimit);
@@ -871,7 +900,7 @@ public class DatabaseMongoDb extends Database {
 
 		@Override
 		public long getSize() {
-			return collection.countDocuments();
+			return majorityReadCollection().countDocuments();
 		}
 
 		@Override

@@ -213,6 +213,9 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		}
 		if (!leaseEnabled)
 			return;
+		if (s == GlobalAgent.LeaseState.RELEASED)
+			throw new IllegalStateException(
+					leaseLogPrefix() + " lease released during shutdown on shard=" + globalCacheManagerHashIndex);
 		if ((s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING)
 				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
 				&& BootClock.bootTimeNanos() >= leaseDeadlineBootNanos) {

@@ -576,6 +576,11 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 							rpc.SendResultCode(GcmNotLeader);
 							return 0;
 						}
+						if (reqEpoch > 0 && coord.isReclaimRevoking(reqEpoch) && !coord.isEpochRevokedLocal(reqEpoch)) {
+							// 处于 R10 F1 REVOKING 未吊销回退窗口：严禁误走 EpochMismatch 熔断健康 GS，返可重试码待回退/落盘收敛
+							rpc.SendResultCode(BindConflict);
+							return 0;
+						}
 						needAsyncRevokeCheck = reqEpoch > 0;
 						asyncFallbackCode = EpochMismatch;
 						if (!needAsyncRevokeCheck) {
@@ -768,6 +773,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		var coord = host.getLeaseCoordinator();
 		boolean revoked = conflict;
 		boolean notLeader = false;
+		boolean retryLater = false;
 		boolean alreadyExpired = false;
 		sender.lock();
 		try {
@@ -784,20 +790,31 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			} else if (!sender.reclaimPending()) {
 				// 并发重复 Reclaim 已由同会话另一请求完成，幂等返回成功
 				sender.refreshActiveLocked(nowBoot);
-			} else if (!coord.tryCompleteReclaim(sender.permissionEpoch())) {
-				if (!coord.isEpochRevokedLocal(sender.permissionEpoch()) && !coord.isLeaderAuthorityValid())
-					notLeader = true;
-				else
-					revoked = true;
 			} else {
-				sender.setReclaimPending(false);
-				sender.refreshActiveLocked(nowBoot);
+				var outcome = coord.tryCompleteReclaimOutcome(sender.permissionEpoch());
+				if (outcome == GcmLeaseCoordinator.ReclaimCompleteOutcome.COMPLETED) {
+					sender.setReclaimPending(false);
+					sender.refreshActiveLocked(nowBoot);
+				} else if (outcome == GcmLeaseCoordinator.ReclaimCompleteOutcome.IN_FLIGHT_RETRY) {
+					if (!coord.isLeaderAuthorityValid())
+						notLeader = true;
+					else
+						retryLater = true;
+				} else if (!coord.isEpochRevokedLocal(sender.permissionEpoch()) && !coord.isLeaderAuthorityValid()) {
+					notLeader = true;
+				} else {
+					revoked = true;
+				}
 			}
 		} finally {
 			sender.unlock();
 		}
 		if (notLeader) {
 			rpc.SendResultCode(GcmNotLeader);
+			return;
+		}
+		if (retryLater) {
+			rpc.SendResultCode(BindConflict);
 			return;
 		}
 		if (revoked) {

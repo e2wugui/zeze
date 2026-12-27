@@ -31,7 +31,7 @@ public final class PausedFollowers implements AutoCloseable {
 	public void close() {
 		for (var raft : followers.reversed()) {
 			try {
-				raft.getLogSequence().setLeaderActiveTime(System.currentTimeMillis());
+				raft.getLogSequence().setLeaderActiveTime(Zeze.Util.BootClock.bootTimeMillis());
 			} finally {
 				raft.unlock();
 			}

@@ -172,18 +172,21 @@ public final class Raft {
 	 * 绑定任期以防 A->B->A GC 停顿导致的跨任期 TOCTOU。
 	 */
 	public boolean isLeaderQuorumFresh(long expectedTerm, long maxAgeNanos) {
-		if (expectedTerm <= 0 || !isWorkingLeader() || logSequence.getTerm() != expectedTerm)
+		// 必须同时校验 leaderReadyTerm == expectedTerm：确保本任期 SetLeaderReadyEvent 已 apply 到状态机（前任已提交日志全部落盘）
+		if (expectedTerm <= 0 || maxAgeNanos <= 0 || !isWorkingLeader()
+				|| logSequence.getTerm() != expectedTerm || leaderReadyTerm != expectedTerm)
 			return false;
 		int majorityCount = raftConfig.getMajorityCount();
 		if (majorityCount <= 1)
-			return isWorkingLeader() && logSequence.getTerm() == expectedTerm;
+			return isWorkingLeader() && logSequence.getTerm() == expectedTerm && leaderReadyTerm == expectedTerm;
 		long nowBoot = Zeze.Util.BootClock.bootTimeNanos();
 		var alive = new int[]{1}; // 本节点自身计 1 票
 		server.getConfig().forEachConnector(c -> {
 			if (((Server.ConnectorEx)c).isQuorumAckFresh(expectedTerm, nowBoot, maxAgeNanos))
 				alive[0]++;
 		});
-		return alive[0] >= majorityCount && isWorkingLeader() && logSequence.getTerm() == expectedTerm;
+		return alive[0] >= majorityCount && isWorkingLeader()
+				&& logSequence.getTerm() == expectedTerm && leaderReadyTerm == expectedTerm;
 	}
 
 	public static void executeImportantTask(Runnable task) {
@@ -473,7 +476,7 @@ public final class Raft {
 				}
 			}
 			leaderId = r.Argument.getLeaderId();
-			logSequence.setLeaderActiveTime(System.currentTimeMillis());
+			logSequence.setLeaderActiveTime(Zeze.Util.BootClock.bootTimeMillis());
 
 			// 已提交或已应用前缀内的旧快照直接确认（等于上界仍允许重装）。
 			if (logSequence.isSnapshotStale(r.Argument.getLastIncludedIndex())) {
@@ -526,9 +529,10 @@ public final class Raft {
 
 	// 重置 OnTimer 需要的所有时间。
 	private void resetTimerTime() {
-		var now = System.currentTimeMillis();
-		logSequence.setLeaderActiveTime(now);
-		server.getConfig().forEachConnector(c -> ((Server.ConnectorEx)c).setAppendLogActiveTime(now));
+		var nowBoot = Zeze.Util.BootClock.bootTimeMillis();
+		var nowWall = System.currentTimeMillis();
+		logSequence.setLeaderActiveTime(nowBoot);
+		server.getConfig().forEachConnector(c -> ((Server.ConnectorEx)c).setAppendLogActiveTime(nowWall));
 	}
 
 	/**
@@ -540,7 +544,7 @@ public final class Raft {
 		try {
 			if (isShutdown)
 				return;
-			long now = System.currentTimeMillis();
+			long now = Zeze.Util.BootClock.bootTimeMillis();
 			switch (getState()) {
 			case Follower:
 				var electionTimeout = logSequence.getElectionTimeout();
@@ -615,6 +619,7 @@ public final class Raft {
 	}
 
 	void resetLeaderReadyAfterChangeState() {
+		leaderReadyTerm = 0;
 		leaderReadyFuture.setResult(false);
 		leaderReadyFuture = new TaskCompletionSource<>(); // 为下一任 Leader 重置
 		signalAll(); // 调用方已持有 Raft 锁
@@ -696,6 +701,15 @@ public final class Raft {
 		try {
 			if (isShutdown)
 				return 0;
+			// Raft §6.2 租约/粘主保护：仍在最小选举超时窗口内存在活跃 Leader 时拒绝授票且不推进 term，
+			// 避免 preVote=false 或孤立节点在旧主 BootClock 读租约有效期内提前抢主。
+			if (!isLeaderSilent()) {
+				r.Result.setTerm(logSequence.getTerm());
+				r.Result.setVoteGranted(false);
+				logger.info("{}: Reject RequestVote (leader not silent) Rpc={}", getName(), r);
+				r.SendResultCode(0);
+				return Procedure.Success;
+			}
 			if (logSequence.trySetTerm(r.Argument.getTerm()) == LogSequence.SetTermResult.Newer)
 				convertStateTo(RaftState.Follower);
 
@@ -707,7 +721,7 @@ public final class Raft {
 			if (r.Result.getVoteGranted()) {
 				logSequence.setVoteFor(r.Argument.getCandidateId());
 				// 授票后给候选者完整的选举窗口；拒绝的请求不能压制本地选举。
-				long now = System.currentTimeMillis();
+				long now = Zeze.Util.BootClock.bootTimeMillis();
 				logSequence.setLeaderActiveTime(now);
 				nextVoteTime = now + logSequence.getElectionTimeout();
 			}
@@ -791,8 +805,8 @@ public final class Raft {
 		return switch (getState()) {
 			case Leader -> false;
 			case Candidate -> true;
-			default -> // 最小沉默窗口与选举超时下界一致（heartbeat + ElectionTimeoutBase）。
-					System.currentTimeMillis() - logSequence.getLeaderActiveTime()
+			default -> // 最小沉默窗口与选举超时下界一致（heartbeat + ElectionTimeoutBase），统一使用单调 BootClock 防 NTP 跳变。
+					Zeze.Util.BootClock.bootTimeMillis() - logSequence.getLeaderActiveTime()
 							>= raftConfig.getLeaderHeartbeatTimer() + RaftConfig.ElectionTimeoutBase;
 		};
 	}
@@ -856,7 +870,7 @@ public final class Raft {
 
 	private void sendPreVote() throws RocksDBException {
 		// 拒绝选举时同样推进 nextVoteTime，避免 onTimer 每 tick 重复触发 fatal 日志。
-		nextVoteTime = System.currentTimeMillis() + raftConfig.getElectionTimeout();
+		nextVoteTime = Zeze.Util.BootClock.bootTimeMillis() + raftConfig.getElectionTimeout();
 		if (!checkTermCanElect())
 			return;
 		preVotes.clear();
@@ -882,7 +896,7 @@ public final class Raft {
 
 	private void sendRequestVote() throws RocksDBException {
 		// 拒绝选举时同样推进 nextVoteTime，避免 onTimer 每 tick 重复触发 fatal 日志。
-		nextVoteTime = System.currentTimeMillis() + raftConfig.getElectionTimeout();
+		nextVoteTime = Zeze.Util.BootClock.bootTimeMillis() + raftConfig.getElectionTimeout();
 		if (!checkTermCanElect())
 			return;
 		requestVotes.clear();

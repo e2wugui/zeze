@@ -103,6 +103,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	private @Nullable LeaseControlPlane configuredControlPlane;
 	private @Nullable Collection<Database> configuredFenceDatabases;
 	private String deploymentId = "";
+	private boolean shardMetaConfigured;
 	private int shardIndex;
 	private int shardCount = 1;
 	private String topologySpec = "";
@@ -163,6 +164,9 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		int gcmReclaimTimeoutMs = AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS;
 		int fenceSlotCount = LeaseFence.DEFAULT_SLOT_COUNT;
 		String deploymentId = "";
+		int shardIndex = 0;
+		int shardCount = 1;
+		String topologySpec = "";
 
 		@Override
 		public String getName() {
@@ -196,6 +200,15 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			attr = self.getAttribute("DeploymentId");
 			if (!attr.isEmpty())
 				deploymentId = attr;
+			attr = self.getAttribute("ShardIndex");
+			if (!attr.isEmpty())
+				shardIndex = Integer.parseInt(attr);
+			attr = self.getAttribute("ShardCount");
+			if (!attr.isEmpty())
+				shardCount = Integer.parseInt(attr);
+			attr = self.getAttribute("TopologySpec");
+			if (!attr.isEmpty())
+				topologySpec = attr;
 		}
 	}
 
@@ -212,10 +225,17 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 	}
 
 	public void setShardMeta(String deploymentId, int shardIndex, int shardCount, String topologySpec) {
+		if (shardCount < 0)
+			throw new IllegalArgumentException("GCM shardCount (" + shardCount + ") must be >= 0");
+		int effShardCount = shardCount == 0 ? 1 : shardCount;
+		if (shardIndex < 0 || shardIndex >= effShardCount)
+			throw new IllegalArgumentException(
+					"GCM shardIndex (" + shardIndex + ") must be in [0, " + effShardCount + ")");
 		this.deploymentId = deploymentId;
 		this.shardIndex = shardIndex;
-		this.shardCount = Math.max(1, shardCount);
+		this.shardCount = effShardCount;
 		this.topologySpec = topologySpec;
+		this.shardMetaConfigured = true;
 	}
 
 	public void setLeaseTimeouts(int leaseDurationMs, int gcmReclaimTimeoutMs) {
@@ -232,6 +252,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		configuredControlPlane = null;
 		configuredFenceDatabases = null;
 		deploymentId = "";
+		shardMetaConfigured = false;
 		shardIndex = 0;
 		shardCount = 1;
 		topologySpec = "";
@@ -269,13 +290,17 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 			var effDeployId = !deploymentId.isEmpty() ? deploymentId
 					: (!gcmConfig.deploymentId.isEmpty() ? gcmConfig.deploymentId : config.getName());
-			var effTopology = !topologySpec.isEmpty() ? topologySpec : config.getGlobalCacheManagerHostNameOrAddress();
+			int effShardIndex = shardMetaConfigured ? shardIndex : gcmConfig.shardIndex;
+			int effShardCount = shardMetaConfigured ? shardCount : gcmConfig.shardCount;
+			var effTopology = !topologySpec.isEmpty() ? topologySpec
+					: (!gcmConfig.topologySpec.isEmpty() ? gcmConfig.topologySpec
+					: config.getGlobalCacheManagerHostNameOrAddress());
 			int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : gcmConfig.leaseDurationMs;
 			int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : gcmConfig.gcmReclaimTimeoutMs;
 			int effSlots = fenceSlotCount > 0 ? fenceSlotCount : gcmConfig.fenceSlotCount;
 			var coord = GcmLeaseCoordinator.open(
 					config, configuredControlPlane, configuredFenceDatabases,
-					effDeployId, shardIndex, shardCount, effTopology,
+					effDeployId, effShardIndex, effShardCount, effTopology,
 					effLeaseMs, effReclaimMs, effSlots);
 			coord.setOnReclaimRevoked(this::freezeOnlyByRevokedEpoch, this::releaseFrozenReclaimEpoch);
 			coord.setOnDeposed(this::onCoordinatorDeposed);
@@ -1769,6 +1794,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		int port = 5002;
 		String raftName = null;
 		String raftConf = "global.raft.xml";
+		String deployId = "";
+		int cliShardIndex = 0;
+		int cliShardCount = 1;
+		String cliTopology = "";
+		boolean hasCliShardMeta = false;
 
 		Task.tryInitThreadPool();
 
@@ -1786,6 +1816,22 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			case "-raftConf":
 				raftConf = requireValue(args, ++i, "-raftConf");
 				break;
+			case "-deploymentId":
+				deployId = requireValue(args, ++i, "-deploymentId");
+				hasCliShardMeta = true;
+				break;
+			case "-shardIndex":
+				cliShardIndex = requireInt(args, ++i, "-shardIndex");
+				hasCliShardMeta = true;
+				break;
+			case "-shardCount":
+				cliShardCount = requireInt(args, ++i, "-shardCount");
+				hasCliShardMeta = true;
+				break;
+			case "-topology":
+				cliTopology = requireValue(args, ++i, "-topology");
+				hasCliShardMeta = true;
+				break;
 			case "-threads":
 				i++;
 				break;
@@ -1797,6 +1843,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		if (raftName == null || raftName.isEmpty()) {
 			logger.info("Start {}:{}", ip != null ? ip : "any", port);
 			InetAddress address = (ip != null && !ip.isBlank()) ? InetAddress.getByName(ip) : null;
+			if (hasCliShardMeta)
+				instance.setShardMeta(deployId, cliShardIndex, cliShardCount, cliTopology);
 			instance.start(address, port);
 			synchronized (Thread.currentThread()) {
 				Thread.currentThread().wait();

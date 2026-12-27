@@ -83,7 +83,7 @@ public class LogSequence {
 	public volatile @Nullable TaskCompletionSource<Boolean> removeLogBeforeFuture;
 	public volatile boolean logsAvailable;
 
-	private long leaderActiveTime = System.currentTimeMillis(); // Leader 与 Follower 共用的活跃时间戳
+	private long leaderActiveTime = Zeze.Util.BootClock.bootTimeMillis(); // Leader 与 Follower 共用的单调活跃时间戳（BootClock 毫秒）
 
 	private final WriteOptions writeOptions;
 	private @Nullable Table logs;
@@ -1143,7 +1143,7 @@ public class LogSequence {
 				logger.warn("sendHeartbeatTo lastRaftLogTermIndex", e); // 下轮心跳重试
 				return;
 			}
-			connector.setHeartbeatTime(System.currentTimeMillis());
+			connector.setHeartbeatTime(Zeze.Util.BootClock.bootTimeMillis());
 			var heartbeat = new AppendEntries();
 			heartbeat.Argument.setTerm(term);
 			heartbeat.Argument.setLeaderId(raft.getName());
@@ -1810,8 +1810,8 @@ public class LogSequence {
 			return Procedure.Success;
 		}
 
-		// 仅对有效 Leader 的消息重置选举计时。
-		setLeaderActiveTime(System.currentTimeMillis());
+		// 仅对有效 Leader 的消息重置选举计时（单调 BootClock，免疫 NTP 墙钟跳变）。
+		setLeaderActiveTime(Zeze.Util.BootClock.bootTimeMillis());
 
 		switch (trySetTerm(r.Argument.getTerm())) {
 		case Newer:
