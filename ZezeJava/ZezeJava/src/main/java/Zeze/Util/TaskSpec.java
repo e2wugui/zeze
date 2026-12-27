@@ -12,14 +12,41 @@ import Zeze.Transaction.Transaction;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 任务提交参数的统一描述：工厂收载荷（{@link TaskBody}），链式 setter 设属性，终结方法定执行方式。
+ * 通过工厂方法创建任务，按需设置参数，最后选择执行方式。
+ * 每个 TaskSpec 实例只能使用一次，不支持多线程共享。重复使用会抛出 {@link IllegalStateException}。
+ *
+ * <p>常用执行方式：
  * <ul>
- * <li>动词约定：无后缀 = 事务感知（运行中事务内延迟到提交后执行，rollback 不执行）；
- *     {@code Now} = 立即入池/注册；{@code Period} = 固定延迟周期调度（{@code periodMs > 0}）；
- *     {@code executeOneByOne} 天然立即语义。</li>
- * <li>生命周期：一次性使用、非线程安全，终结方法消费后再次调用抛 {@link IllegalStateException}。</li>
- * <li>参数校验：终结方法执行前对不支持的属性组合 fail-fast 抛 {@link IllegalArgumentException}。</li>
+ * <li>需要在当前线程同步取得结果时，使用 {@link #call()}。</li>
+ * <li>普通业务异步任务优先使用 {@link #run()} 或不带 Now 的定时方法。
+ *     事务内提交成功后才调度或注册，事务外立即调度或注册。</li>
+ * <li>需要按 key 串行执行时，使用 executeOneByOne 系列，调用时立即入队。</li>
  * </ul>
+ *
+ * <p>
+ * Now 系列立即调度或注册，不等待事务提交。
+ *
+ * <p>适用场景：
+ * <ul>
+ * <li>事务外提交任务，需要取得执行结果或取消句柄。</li>
+ * <li>事务内需要提交成功后调度并保存任务句柄，
+ *     在 Transaction.whileCommit 回调中调用。</li>
+ * <li>特殊情况下，任务必须独立于外层事务立即调度，
+ *     例如独立事务分配号段、非事务资源的超时清理。</li>
+ * </ul>
+ *
+ * <p>一般业务代码避免在运行中的事务内直接调用 Now 系列。
+ * 外层事务 rollback 不会撤销调度，redo 可能导致重复执行或注册。
+ *
+ * <p>提交成功后注册任务并保存句柄的示例：
+ * <pre>{@code
+ * Transaction.whileCommit(() -> {
+ *     timer = TaskSpec.ofAction(this::refresh).scheduleNow(1000);
+ * });
+ * }</pre>
+ *
+ * <p>Now 只决定调度或注册时机，任务自身仍遵循其事务语义。
+ * Period 表示按固定延迟重复调度。终结方法遇到不支持的参数组合时抛出 {@link IllegalArgumentException}。
  */
 public final class TaskSpec<R extends @Nullable Object> {
 	private final TaskBody<R> body; // 任务载荷；终结方法不做类型分派，统一委托 Task 的 core
@@ -194,9 +221,12 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 当前线程同步执行完（≡ dispatchMode=Direct 的退化形态：不进池、不包 timeout）。
-	 * ofAction 返回 0；ofFunc/ofProcedure 返回结果码；ofFunc0 返回值，异常直接抛给调用者。
-	 * 显式设置过 dispatchMode/timeout/onCancel 时抛 IllegalArgumentException。
+	 * 在当前线程同步执行，不进线程池，不设置超时。
+	 *
+	 * <p>适用于调用方需要立即取得结果才能继续执行的场景。
+	 * ofAction 返回 0，ofFunc 和 ofProcedure 返回结果码，ofFunc0 返回计算结果或直接抛出异常。
+	 *
+	 * <p>显式设置 dispatchMode、timeout 或 onCancel 时抛出 IllegalArgumentException。
 	 */
 	public R call() {
 		// 先校验后消费，参数非法时不使实例失效
@@ -207,27 +237,36 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 异步·事务感知：当前在运行中的事务内时延迟到事务提交后执行
-	 * （rollback 不执行、redo 由新一轮重新注册），否则立即执行。
-	 * dispatchMode 只决定执行位置：Normal/Critical 延迟时在提交后入池执行（之后可正常开新事务）；
-	 * Direct 延迟时在 commit 回调中于提交线程同步执行（此时事务已 Completed，不能再访问表或开新事务），
-	 * 因此 Procedure 系载荷（ofProcedure/ofProcedureOut）+ dispatchMode(Direct) 在事务内 run() 抛
-	 * IllegalArgumentException，请改用 runNow()/call()。
-	 * 显式设置过 onCancel 时抛 IllegalArgumentException（run 族无队列丢弃语义，不消费它）。
-	 * 上述校验都在消费实例之前完成，抛错后本实例仍可用于 runNow()/call() 等补救调用。
+	 * 事务内提交成功后调度，事务外立即调度。
+	 *
+	 * <p>适用于依赖业务事务提交的异步任务，例如数据更新成功后发送通知。
+	 * 外层事务 rollback 时不执行，redo 时由新一轮重新注册。
+	 *
+	 * <p>Normal 和 Critical 将任务提交到线程池，可在任务中开启新事务。
+	 * Direct 在当前线程执行。若延迟到提交回调中执行，此时事务已结束，不能访问表或开启新事务。
+	 *
+	 * <p>在运行中的事务内，ofProcedure 和 ofProcedureOut 不能配合 Direct 使用。
+	 * 违反此限制或显式设置 onCancel 时，在消费实例前抛出 IllegalArgumentException。
 	 */
 	public void run() {
 		checkRunOptions();
 		var t = Transaction.getCurrent();
 		if (body.isProcedurePayload() && dispatchMode == DispatchMode.Direct && t != null && t.isRunning())
-			throw new IllegalArgumentException("run() in a running transaction does not accept ofProcedure + dispatchMode(Direct): procedure cannot run in commit callback; use runNow()/call() or another dispatchMode");
+			throw new IllegalArgumentException(
+				"run() in a running transaction does not accept ofProcedure + dispatchMode(Direct)" +
+				": procedure cannot run in commit callback; use runNow()/call() or another dispatchMode");
 		consume();
 		Task.runTxnAware(this::runNowInternal);
 	}
 
 	/**
-	 * 异步·立即入池，不等事务提交（即使在事务中，之后该事务 redo 或 rollback 也无法撤销）。
-	 * 显式设置过 onCancel 时抛 IllegalArgumentException。
+	 * 立即调度，不等待事务提交。默认异步入池，Direct 在当前线程执行。
+	 *
+	 * <p>适用于网络事件派发等不依赖事务提交的任务。
+	 * 普通业务异步任务优先使用 {@link #run()}。
+	 *
+	 * <p>外层事务 rollback 不会撤销调度，redo 可能导致重复执行。
+	 * 显式设置 onCancel 时抛出 IllegalArgumentException。
 	 */
 	public void runNow() {
 		checkRunOptions();
@@ -240,9 +279,16 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 同 {@link #runNow}，但返回 Future：ofAction 的 Future 结果为 0，
-	 * ofFunc/ofProcedure 为结果码，ofFunc0 的返回值与异常经 Future 传播。
-	 * 显式设置过 onCancel 时抛 IllegalArgumentException。
+	 * 立即调度并返回 Future，调度方式同 {@link #runNow()}。
+	 *
+	 * <p>适用于需要通过 Future 取得结果或取消任务的场景。
+	 * 例如，调用方需要等待独立事务分配号段才能继续执行。
+	 *
+	 * <p>外层事务 rollback 不会撤销调度，redo 可能导致重复执行。
+	 * 显式设置 onCancel 时抛出 IllegalArgumentException。
+	 *
+	 * <p>ofAction 的 Future 结果为 0，ofFunc 和 ofProcedure 为结果码。
+	 * ofFunc0 的返回值与异常通过 Future 传递。
 	 */
 	public Future<R> submitNow() {
 		checkRunOptions();
@@ -256,9 +302,15 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 事务感知注册延迟调度(毫秒)。忽略 dispatchMode/onCancel（显式设置抛错）。
-	 * 事务内注册延迟到提交时才真正入池，无法返回句柄、注册后不可取消
-	 * （需要取消请用 {@link #scheduleNow}）。
+	 * 注册单次任务，从注册时起延迟 delayMs 毫秒触发。
+	 *
+	 * <p>适用于业务提交后延迟执行一次的任务。
+	 * 事务内提交成功后才注册，rollback 时不注册。
+	 *
+	 * <p>此方法不返回句柄。需要在提交后注册并保存取消句柄时，
+	 * 在 {@link Transaction#whileCommit(Runnable)} 回调中调用 {@link #scheduleNow}。
+	 *
+	 * <p>显式设置 dispatchMode 或 onCancel 时抛出 IllegalArgumentException。
 	 */
 	public void schedule(long delayMs) {
 		consumeSchedule();
@@ -267,8 +319,15 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 事务感知注册固定延迟周期调度(毫秒)。{@code periodMs <= 0} 或设置过 dispatchMode/onCancel 时抛异常。
-	 * 周期任务不返回结果；事务内延迟到提交后注册且不返回句柄（需取消请用 {@link #schedulePeriodNow}）。
+	 * 注册周期任务，延迟 delayMs 毫秒首次触发，此后每次执行结束后等待 periodMs 毫秒再触发。
+	 *
+	 * <p>适用于业务提交后开始的周期任务，例如定期检查处理进度。
+	 * 事务内提交成功后才注册，rollback 时不注册。
+	 *
+	 * <p>此方法不返回句柄。需要在提交后注册并保存取消句柄时，
+	 * 在 {@link Transaction#whileCommit(Runnable)} 回调中调用 {@link #schedulePeriodNow}。
+	 *
+	 * <p>{@code periodMs <= 0} 或显式设置 dispatchMode 或 onCancel 时抛出 IllegalArgumentException。
 	 */
 	public void schedulePeriod(long delayMs, long periodMs) {
 		consumeSchedulePeriod(periodMs);
@@ -277,8 +336,17 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 立即注册延迟调度(毫秒)，不等事务提交（"now" 指注册不等提交，delayMs 后触发照旧），返回句柄。
-	 * 忽略 dispatchMode/onCancel（显式设置抛错）；ofFunc/ofProcedure 的结果码经 Future 传播。
+	 * 立即注册单次任务，从注册时起延迟 delayMs 毫秒触发。
+	 *
+	 * <p>适用于为已创建的非事务资源注册超时清理。
+	 * 需要等事务提交后再注册且无需句柄时，使用 {@link #schedule}。
+	 *
+	 * <p>外层事务 rollback 不会取消注册，redo 可能导致重复注册。
+	 * ofFunc 和 ofProcedure 的结果码通过返回的 Future 传递。
+	 *
+	 * <p>显式设置 dispatchMode 或 onCancel 时抛出 IllegalArgumentException。
+	 *
+	 * @return 用于取得结果或取消任务的句柄
 	 */
 	public ScheduledFuture<R> scheduleNow(long delayMs) {
 		consumeSchedule();
@@ -286,9 +354,17 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 立即注册固定延迟周期调度(毫秒)，不等事务提交，返回句柄。periodMs &lt;= 0 时抛 IllegalArgumentException。
-	 * 忽略 dispatchMode/onCancel（显式设置抛错）。
-	 * 周期任务无法携带返回值，ofFunc/ofProcedure/ofFunc0 的结果丢弃，日志与统计照常。
+	 * 立即注册周期任务，延迟 delayMs 毫秒首次触发，此后每次执行结束后等待 periodMs 毫秒再触发。
+	 *
+	 * <p>适用于组件启动时注册心跳或监控任务，停止时通过句柄取消。
+	 * 需要等事务提交后再注册且无需句柄时，使用 {@link #schedulePeriod}。
+	 *
+	 * <p>外层事务 rollback 不会取消注册，redo 可能导致重复注册。
+	 * 每个周期任务都需要单独取消。任务的返回值会被丢弃，日志和统计照常记录。
+	 *
+	 * <p>{@code periodMs <= 0} 或显式设置 dispatchMode 或 onCancel 时抛出 IllegalArgumentException。
+	 *
+	 * @return 用于取消周期任务的句柄
 	 */
 	public TimerFuture<R> schedulePeriodNow(long delayMs, long periodMs) {
 		consumeSchedulePeriod(periodMs);
@@ -296,10 +372,15 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 事务感知注册每天 hour:minute 单次调度（周期版见 {@link #scheduleAtPeriod}）。
-	 * 忽略 dispatchMode/onCancel（显式设置抛错）。
-	 * 事务内注册延迟到提交时才真正入池，无法返回句柄、注册后不可取消
-	 * （需要取消请用 {@link #scheduleAtNow}）。
+	 * 注册单次任务，在注册后的下一个 hour:minute 触发。
+	 *
+	 * <p>适用于业务提交后在指定时刻执行一次的任务。
+	 * 事务内提交成功后才注册，rollback 时不注册。
+	 *
+	 * <p>此方法不返回句柄。需要在提交后注册并保存取消句柄时，
+	 * 在 {@link Transaction#whileCommit(Runnable)} 回调中调用 {@link #scheduleAtNow}。
+	 *
+	 * <p>显式设置 dispatchMode 或 onCancel 时抛出 IllegalArgumentException。
 	 */
 	public void scheduleAt(int hour, int minute) {
 		consumeSchedule();
@@ -308,11 +389,15 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 事务感知注册每天 hour:minute 首发后按 periodMs 固定延迟周期重复触发（结果丢弃，见
-	 * {@link #schedulePeriod}）。periodMs &lt;= 0 时抛 IllegalArgumentException。
-	 * 忽略 dispatchMode/onCancel（显式设置抛错）。
-	 * 事务内注册延迟到提交时才真正入池，无法返回句柄、注册后不可取消——常驻周期
-	 * 任务会随注册者存活整个进程期（需要取消请用 {@link #scheduleAtPeriodNow}）。
+	 * 注册周期任务，在注册后的下一个 hour:minute 首次触发，此后每次执行结束后等待 periodMs 毫秒再触发。
+	 *
+	 * <p>适用于业务提交后从指定时刻开始的周期任务。
+	 * 事务内提交成功后才注册，rollback 时不注册。
+	 *
+	 * <p>此方法不返回句柄。需要在提交后注册并保存取消句柄时，
+	 * 在 {@link Transaction#whileCommit(Runnable)} 回调中调用 {@link #scheduleAtPeriodNow}。
+	 *
+	 * <p>{@code periodMs <= 0} 或显式设置 dispatchMode 或 onCancel 时抛出 IllegalArgumentException。
 	 */
 	public void scheduleAtPeriod(int hour, int minute, long periodMs) {
 		consumeSchedulePeriod(periodMs);
@@ -321,18 +406,35 @@ public final class TaskSpec<R extends @Nullable Object> {
 	}
 
 	/**
-	 * 立即注册每天 hour:minute 单次调度，不等事务提交，返回句柄（周期版见 {@link #scheduleAtPeriodNow}）。
-	 * 忽略 dispatchMode/onCancel（显式设置抛错）；ofFunc/ofProcedure 的结果码经 Future 传播。
+	 * 立即注册单次任务，在注册后的下一个 hour:minute 触发。
+	 *
+	 * <p>适用于在指定时刻执行一次且可能需要取消的任务。
+	 * 需要等事务提交后再注册且无需句柄时，使用 {@link #scheduleAt}。
+	 *
+	 * <p>外层事务 rollback 不会取消注册，redo 可能导致重复注册。
+	 * ofFunc 和 ofProcedure 的结果码通过返回的 Future 传递。
+	 *
+	 * <p>显式设置 dispatchMode 或 onCancel 时抛出 IllegalArgumentException。
+	 *
+	 * @return 用于取得结果或取消任务的句柄
 	 */
 	public ScheduledFuture<R> scheduleAtNow(int hour, int minute) {
 		consumeSchedule();
-		return Task.scheduleCore(Task.delayUntilNextDaily(hour, minute),body, name, timeoutMsOrDefault());
+		return Task.scheduleCore(Task.delayUntilNextDaily(hour, minute), body, name, timeoutMsOrDefault());
 	}
 
 	/**
-	 * 立即注册每天 hour:minute 首发后按 periodMs 固定延迟周期重复触发（结果丢弃，见
-	 * {@link #schedulePeriodNow}），不等事务提交，返回句柄。
-	 * periodMs &lt;= 0 时抛 IllegalArgumentException。忽略 dispatchMode/onCancel（显式设置抛错）。
+	 * 立即注册周期任务，在注册后的下一个 hour:minute 首次触发，此后每次执行结束后等待 periodMs 毫秒再触发。
+	 *
+	 * <p>适用于组件启动时安排定期清理，停止时通过句柄取消。
+	 * 需要等事务提交后再注册且无需句柄时，使用 {@link #scheduleAtPeriod}。
+	 *
+	 * <p>外层事务 rollback 不会取消注册，redo 可能导致重复注册。
+	 * 每个周期任务都需要单独取消。任务的返回值会被丢弃，日志和统计照常记录。
+	 *
+	 * <p>{@code periodMs <= 0} 或显式设置 dispatchMode 或 onCancel 时抛出 IllegalArgumentException。
+	 *
+	 * @return 用于取消周期任务的句柄
 	 */
 	public TimerFuture<R> scheduleAtPeriodNow(int hour, int minute, long periodMs) {
 		consumeSchedulePeriod(periodMs);

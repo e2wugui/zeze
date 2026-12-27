@@ -53,7 +53,15 @@ public final class TransmitOnlineSpec {
 		Task.runTxnAware(() -> ol.transmit(sa, sc, an, tg, pm));
 	}
 
-	/** 立即执行，不等事务提交。 */
+	/**
+	 * 立即异步调度转发任务，不等待外层事务提交。
+	 * 转发任务在独立事务中处理本地目标，提交后向远端发送。
+	 *
+	 * <p>适用于外层事务回滚后仍需转发，且目标能处理重复请求的场景。
+	 * 如果只有业务提交成功后才需要转发，使用 {@link #transmit()}。
+	 *
+	 * <p>外层事务 rollback 不会撤销调度，redo 可能导致本地和远程目标重复处理。
+	 */
 	public void transmitNow() {
 		verify();
 		online.transmitTask(senderAccount, senderClientId, actionName, targets, parameter).runNow();

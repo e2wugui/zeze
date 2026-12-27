@@ -125,7 +125,12 @@ public class AutoKey extends ReentrantLock {
 	}
 
 	/**
-	 * 设置最小的ID值, 使下次nextId()的结果不小于此值
+	 * 设置最小 ID，成功后下次 {@link #nextId()} 的结果不小于此值。
+	 *
+	 * <p>适用于已知最小 ID，需要通过 {@link #setSeed(long)} 抬高发号水位的场景。
+	 *
+	 * <p>水位在独立事务中修改，外层事务 rollback 不会撤销已提交的修改。
+	 * 若先前已成功抬高水位，redo 时用相同的 minId 再次调用会返回 {@code false}。
 	 */
 	public boolean setMinId(long minId) {
 		int serverId = module.zeze.getConfig().getServerId();
@@ -156,7 +161,12 @@ public class AutoKey extends ReentrantLock {
 
 	/**
 	 * 设置当前 serverId 的种子，新种子必须比当前值大。
-	 * 成功返回后，此后发起的 nextId() 保证不小于新水位；与本次调用并发的 nextId() 可能仍取到旧段号。
+	 *
+	 * <p>适用于已知目标水位，需要将种子抬高到指定值的场景。
+	 * 成功返回后发起的 {@link #nextId()} 不会小于新水位，并发调用仍可能取到旧号段中的 ID。
+	 *
+	 * <p>水位在独立事务中修改，外层事务 rollback 不会撤销已提交的修改。
+	 * 若先前已成功抬高水位，redo 时用相同的 seed 再次调用会返回 {@code false}。
 	 *
 	 * @param seed 新种子
 	 * @return 是否设置成功
@@ -170,7 +180,13 @@ public class AutoKey extends ReentrantLock {
 	}
 
 	/**
-	 * 增加当前 serverId 的种子；若溢出或越过编码上限则返回 false。
+	 * 将当前 serverId 的种子增加 delta。溢出或越过编码上限时返回 {@code false}。
+	 *
+	 * <p>适用于从当前水位向前跳过一段编号的场景。
+	 * 如果只需增加一次，请在可重做的事务外调用。
+	 *
+	 * <p>水位在独立事务中修改，外层事务 rollback 不会撤销已提交的修改。
+	 * 外层事务 redo 时再次调用，每次成功都会累加 delta。
 	 *
 	 * @param delta 增量
 	 * @return 是否增加成功
