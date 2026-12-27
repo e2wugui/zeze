@@ -129,6 +129,19 @@ public interface LeaseControlPlane {
 		markLeaseClosedCleanly(deploymentId, permissionEpoch);
 	}
 
+	/** 批量干净注销多个租约（单次 CAS 排空故障期积压队列）。 */
+	default void markLeasesClosedCleanly(String deploymentId, Collection<Long> permissionEpochs) {
+		for (long ep : permissionEpochs)
+			markLeaseClosedCleanly(deploymentId, ep);
+	}
+
+	/** 带分片任期围栏的批量干净注销（单次 CAS 排空故障期积压队列）。 */
+	default void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+										 Collection<Long> permissionEpochs) {
+		for (long ep : permissionEpochs)
+			markLeaseClosedCleanly(deploymentId, shardIndex, expectedGcmTerm, ep);
+	}
+
 	/** 是否已在控制面登记为已吊销。 */
 	boolean isEpochRevoked(String deploymentId, long permissionEpoch);
 

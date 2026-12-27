@@ -70,6 +70,15 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			primaryDatabase.ensureLeaseFenceTable();
 			list.add(primaryDatabase);
 		}
+		if (primaryDatabase.getConf().getDatabaseType() == Zeze.Config.DbType.Memory) {
+			for (var db : list) {
+				if (db.getConf().getDatabaseType() != Zeze.Config.DbType.Memory) {
+					throw new IllegalStateException(
+							"LeaseControlPlane refuses Memory primaryDatabase alongside persistent fence database: "
+									+ db.getClass().getSimpleName() + " url=" + db.getDatabaseUrl());
+				}
+			}
+		}
 		this.fenceDatabases = List.copyOf(list);
 	}
 
@@ -515,6 +524,38 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			return;
 		updateControl(deploymentId, state -> {
 			state.activeLeases.remove(permissionEpoch);
+			return null;
+		});
+	}
+
+	@Override
+	public void markLeasesClosedCleanly(String deploymentId, Collection<Long> permissionEpochs) {
+		if (permissionEpochs.isEmpty())
+			return;
+		updateControl(deploymentId, state -> {
+			for (long ep : permissionEpochs) {
+				if (ep > 0)
+					state.activeLeases.remove(ep);
+			}
+			return null;
+		});
+	}
+
+	@Override
+	public void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+										Collection<Long> permissionEpochs) {
+		if (permissionEpochs.isEmpty())
+			return;
+		updateControl(deploymentId, state -> {
+			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+			if (curTerm != expectedGcmTerm) {
+				throw new TermPreemptedException("GCM term preempted on batch clean close: shard=" + shardIndex
+						+ ", expected=" + expectedGcmTerm + ", current=" + curTerm);
+			}
+			for (long ep : permissionEpochs) {
+				if (ep > 0)
+					state.activeLeases.remove(ep);
+			}
 			return null;
 		});
 	}

@@ -305,6 +305,29 @@ public class CommitRocks {
 	private record PrepareRedirectSpec(String bucket, BPrepareBatch.Data batch, boolean fenceBucket) {
 	}
 
+	private static final long CODE_DUPLICATE_TID = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eDuplicateTid);
+	private static final long CODE_FENCE_REJECTED = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eFenceRejected);
+	private static final long CODE_BUCKET_NOT_READY = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketNotReady);
+	private static final long CODE_BUCKET_NOT_FOUND = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketNotFound);
+	private static final long CODE_BUCKET_MISMATCH = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketMismatch);
+
+	/** 派发循环中途异常时尽力排空已发出的 PrepareBatch RPC，避免 rollbackPrepare(UndoBatch) 抢先与在途 Prepare 竞态锁桶 140s。 */
+	private void drainDispatchedFuturesBestEffort(long tid, ArrayList<PrepareFutureEntry> dispatched) {
+		LeaseFence.FenceRejectedException fenceRejected = null;
+		for (var e : dispatched) {
+			try {
+				var r = e.future().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+				if (r.getResultCode() == CODE_FENCE_REJECTED && fenceRejected == null) {
+					fenceRejected = new LeaseFence.FenceRejectedException(0L, -1, 0L,
+							"dbh2 lease fence rejected during prepare drain: tid=" + tid);
+				}
+			} catch (Throwable ignored) {
+			}
+		}
+		if (fenceRejected != null)
+			throw fenceRejected;
+	}
+
 	private ArrayList<PrepareFutureEntry> processPrepareFutures(
 			long tid, byte[] tidBytes, BTransactionState.Data state, String queryHost, int queryPort,
 			ArrayList<PrepareFutureEntry> futures, long prepareStartNanos, long prepareMaxTime)
@@ -324,9 +347,8 @@ public class CommitRocks {
 					firstError = ex;
 				continue;
 			}
-			var agent = manager.openBucket(e.bucket());
 			var code = r.getResultCode();
-			if (code == agent.errorCode(AbstractDbh2.eDuplicateTid)) {
+			if (code == CODE_DUPLICATE_TID) {
 				// 无论是否重定向，eDuplicateTid 均意味着服务端无法返回本轮真实 prepare 结果/BRefused（或上次 Prepare 未落盘）：
 				// 严禁静默视作成功，必须报错触发回滚并由上层换新 tid 重试！
 				if (e.redirected())
@@ -337,22 +359,21 @@ public class CommitRocks {
 				}
 				continue;
 			}
-			if (code == agent.errorCode(AbstractDbh2.eFenceRejected)) {
+			if (code == CODE_FENCE_REJECTED) {
 				if (fenceRejected == null) {
 					fenceRejected = new LeaseFence.FenceRejectedException(0L, -1, 0L,
 							"dbh2 lease fence rejected during prepare: tid=" + tid);
 				}
 				continue;
 			}
-			if (code == agent.errorCode(AbstractDbh2.eBucketNotReady) || code == Procedure.RaftRetry) {
+			if (code == CODE_BUCKET_NOT_READY || code == Procedure.RaftRetry) {
 				logger.info("prepare retry {} code={} tid={} master={}", e.bucket(),
 						IModule.getErrorCode(code), tid, r.Argument.getMaster());
 				retrySpecs.add(new PrepareRetrySpec(e.bucket(), r.Argument, e.redirected()));
 				continue;
 			}
 			if (code != 0 && code != Procedure.RaftApplied) {
-				if (code == agent.errorCode(AbstractDbh2.eBucketNotFound)
-						|| code == agent.errorCode(AbstractDbh2.eBucketMismatch)) {
+				if (code == CODE_BUCKET_NOT_FOUND || code == CODE_BUCKET_MISMATCH) {
 					manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
 				}
 				if (firstError == null)
@@ -424,10 +445,15 @@ public class CommitRocks {
 			// 否则 saveCommitPoint 失败时已发出的 retrySpecs 将绕过 await 与后续 rollbackPrepare 并发竞争。
 			saveCommitPoint(tidBytes, state, Commit.ePreparing);
 		}
-		for (var spec : retrySpecs)
-			retries.add(new PrepareFutureEntry(spec.bucket(), manager.openBucket(spec.bucket()).prepareBatch(spec.arg()), spec.redirected()));
-		for (var redirect : redirects)
-			retries.add(new PrepareFutureEntry(redirect.bucket(), manager.openBucket(redirect.bucket()).prepareBatch(redirect.batch()), true));
+		try {
+			for (var spec : retrySpecs)
+				retries.add(new PrepareFutureEntry(spec.bucket(), manager.openBucket(spec.bucket()).prepareBatch(spec.arg()), spec.redirected()));
+			for (var redirect : redirects)
+				retries.add(new PrepareFutureEntry(redirect.bucket(), manager.openBucket(redirect.bucket()).prepareBatch(redirect.batch()), true));
+		} catch (Throwable dispatchEx) {
+			drainDispatchedFuturesBestEffort(tid, retries);
+			throw dispatchEx;
+		}
 		return retries;
 	}
 
@@ -451,12 +477,17 @@ public class CommitRocks {
 		try {
 			saveCommitPoint(tidBytes, state, Commit.ePreparing);
 			var futures = new ArrayList<PrepareFutureEntry>();
-			for (var e : batches.getDatas().entrySet()) {
-				var batch = e.getValue();
-				batch.getBatch().setQueryIp(queryHost);
-				batch.getBatch().setQueryPort(queryPort);
-				batch.getBatch().setTid(tid);
-				futures.add(new PrepareFutureEntry(e.getKey(), manager.openBucket(e.getKey()).prepareBatch(batch), false));
+			try {
+				for (var e : batches.getDatas().entrySet()) {
+					var batch = e.getValue();
+					batch.getBatch().setQueryIp(queryHost);
+					batch.getBatch().setQueryPort(queryPort);
+					batch.getBatch().setTid(tid);
+					futures.add(new PrepareFutureEntry(e.getKey(), manager.openBucket(e.getKey()).prepareBatch(batch), false));
+				}
+			} catch (Throwable dispatchEx) {
+				drainDispatchedFuturesBestEffort(tid, futures);
+				throw dispatchEx;
 			}
 
 			// 处理 prepare 结果，含拒绝模式重定向循环：
@@ -517,7 +548,8 @@ public class CommitRocks {
 			// 保存 commit-point，如果失败，则 undo。
 			saveCommitPoint(tidBytes, state, Commit.eCommitting);
 		} catch (Throwable ex) {
-			rollbackPrepare(tid, tidBytes, state, ex);
+			if (!rollbackPrepare(tid, tidBytes, state, ex))
+				scheduleFastRedo();
 			if (ex instanceof LeaseFence.FenceRejectedException fre)
 				throw fre;
 			throw new RuntimeException(ex);

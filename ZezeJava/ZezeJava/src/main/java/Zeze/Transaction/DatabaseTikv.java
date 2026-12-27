@@ -208,14 +208,21 @@ public class DatabaseTikv extends Database {
 		var dist = (TikvDistTrans)tx;
 		var table = getOrCreateFenceTable();
 		var key = LeaseFence.encodeKvFenceKey(deploymentId, permissionEpoch, slotId);
-		var keyBs = table.prefixedKey(key);
-		// 复用当前 TikvDistTrans 的 startTs 读取栅栏快照，并将推进后的 seq 写入同一 2PC 写集触发 Percolator WriteConflict。
-		var raw = requireTxnClient().get(keyBs, dist.startTs);
-		if (raw == null || raw.size() < 9) {
+		var staged = dist.getStaged(table.prefixedKeyBB(key));
+		final byte[] curBytes;
+		if (staged != null) {
+			curBytes = staged;
+		} else {
+			var keyBs = table.prefixedKey(key);
+			// 复用当前 TikvDistTrans 的 startTs 读取栅栏快照，并将推进后的 seq 写入同一 2PC 写集触发 Percolator WriteConflict。
+			var raw = requireTxnClient().get(keyBs, dist.startTs);
+			curBytes = raw != null ? raw.toByteArray() : null;
+		}
+		if (curBytes == null || curBytes.length < 9) {
 			throw new LeaseFence.FenceRejectedException(permissionEpoch, slotId, nextSeq,
 					"tikv lease fence missing/corrupt: deployment=" + deploymentId + ", epoch=" + permissionEpoch + ", slot=" + slotId);
 		}
-		var valBb = ByteBuffer.Wrap(raw.toByteArray());
+		var valBb = ByteBuffer.Wrap(curBytes);
 		int state = LeaseFence.decodeKvFenceState(valBb);
 		long curSeq = LeaseFence.decodeKvFenceSeq(valBb);
 		if (state != LeaseFence.STATE_ACTIVE || curSeq >= nextSeq) {
@@ -614,6 +621,11 @@ public class DatabaseTikv extends Database {
 			return addKeyPrefixBS(key);
 		}
 
+		ByteBuffer prefixedKeyBB(ByteBuffer key) {
+			checkKvKeyLength(name, key);
+			return addKeyPrefixBB(key);
+		}
+
 		private ByteString addKeyPrefixBS(ByteBuffer key) {
 			int keyPrefixSize = keyPrefix.length;
 			int keySize = key.size();
@@ -715,6 +727,10 @@ public class DatabaseTikv extends Database {
 
 		public void delete(ByteBuffer key) {
 			getDatas().put(key, ByteBuffer.Empty);
+		}
+
+		byte @Nullable [] getStaged(ByteBuffer prefixedKey) {
+			return datas != null ? datas.get(prefixedKey) : null;
 		}
 
 		@Override

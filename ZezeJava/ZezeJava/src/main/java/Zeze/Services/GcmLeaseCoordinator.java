@@ -255,11 +255,22 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
+	private static final int MIN_LEASE_MARGIN_MS = 50;
+
+	private static final class CoordinatorClosedException extends RuntimeException {
+		CoordinatorClosedException(String message) {
+			super(message);
+		}
+	}
+
 	private static void validateLeaseTimeouts(int leaseDurationMs, int gcmReclaimTimeoutMs) {
-		if (!isUnsafeDebugLeaseDisabled() && gcmReclaimTimeoutMs <= leaseDurationMs) {
+		if (!isUnsafeDebugLeaseDisabled()
+				&& (gcmReclaimTimeoutMs <= leaseDurationMs
+				|| gcmReclaimTimeoutMs - leaseDurationMs < MIN_LEASE_MARGIN_MS)) {
 			throw new IllegalArgumentException(
 					"GCM gcmReclaimTimeoutMs (" + gcmReclaimTimeoutMs
-							+ ") must be strictly greater than leaseDurationMs (" + leaseDurationMs + ")");
+							+ ") must exceed leaseDurationMs (" + leaseDurationMs
+							+ ") by at least " + MIN_LEASE_MARGIN_MS + "ms");
 		}
 	}
 
@@ -336,13 +347,25 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
-	/** 确定性选择控制面主库：优先 defaultTableConf 指定库，其次默认 "" 库，再按库名字典序取最小。 */
+	/**
+	 * 确定性选择控制面主库：若配置中存在持久化共享库，仅允许从持久化库中选择（绝不静默降级到 Memory 导致跨进程脑裂）；
+	 * 否则在剩余库中优先 defaultTableConf 指定库，其次默认 "" 库，再按库名字典序取最小。
+	 */
 	private static @Nullable Database pickPrimaryDatabase(Collection<Database> dbs, @Nullable String preferredName) {
+		boolean hasPersistent = false;
+		for (var db : dbs) {
+			if (!db.isLocalSingleProcess() && db.getConf().getDatabaseType() != Config.DbType.Memory) {
+				hasPersistent = true;
+				break;
+			}
+		}
 		Database preferred = null;
 		Database defaultEmpty = null;
 		Database smallest = null;
 		for (var db : dbs) {
 			if (db.isLocalSingleProcess() || db.getConf().isDisableOperates())
+				continue;
+			if (hasPersistent && db.getConf().getDatabaseType() == Config.DbType.Memory)
 				continue;
 			var name = db.getConf().getName();
 			if (preferredName != null && !preferredName.isEmpty() && preferredName.equals(name))
@@ -744,22 +767,33 @@ public final class GcmLeaseCoordinator {
 		return claimed[0];
 	}
 
+	/** 判断该 epoch 是否已被 RECLAIM 超时/死亡证明流程原子抢占并接管（避免 processReclaim 重复走 +35s 延迟路径）。 */
+	public boolean isReclaimRevoking(long permissionEpoch) {
+		var entry = pendingReclaimByEpoch.get(permissionEpoch);
+		return entry != null && entry.state == ReclaimEntryState.REVOKING;
+	}
+
 	private void executeClaimedReclaimRevoke(ActiveLeaseRecord rec) {
 		long ep = rec.permissionEpoch();
 		try {
 			if (closed.get() || deposed.get())
 				return;
-			markLocalRevoked(ep);
+			// 先回调 onReclaimRevoked（在 slotLock 下冻结、移入 frozenReclaimSessions 并同步 markLocalRevoked），
+			// 杜绝提前暴露 localRevoked 触发并发 processReclaim 抢先摘除 sessions 并走多余 +35s 延迟释放。
 			var cb = onReclaimRevoked;
 			if (cb != null)
 				cb.accept(rec.serverId(), ep);
+			markLocalRevoked(ep);
 			revokeWithRetry(ep);
 			var afterCb = onReclaimFenceCommitted;
 			if (afterCb != null)
 				afterCb.accept(ep);
 			completeReclaim(ep);
+		} catch (CoordinatorClosedException ignored) {
+			// 正常关闭中止，绝不误触发 markDeposed
 		} catch (TermPreemptedException preempted) {
-			markDeposed(preempted.getMessage());
+			if (!closed.get())
+				markDeposed(preempted.getMessage());
 		} catch (Throwable ex) {
 			// 失败保留 REVOKING->REVOKE_FAILED 状态，由下一轮 tickReclaimTimeout 重试，绝不泄漏 frozenReclaimSessions
 			pendingReclaimByEpoch.computeIfPresent(ep, (k, entry) -> {
@@ -839,7 +873,7 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 
-		// 2. 重试因短暂 DB 故障挂起的 D-Direct 吊销（DB 恢复后自动自愈放权，不再永久冻结锁）
+		// 2. 重试因短暂 DB 故障挂起的 D-Direct 吊销（每轮每条单次探测、遇非抢占 DB 异常立即熔断交 2s 退避，避免 O(N) 超时风暴）
 		if (!failedRevokes.isEmpty() && nowBoot >= nextFailedRevokeRetryBootNanos
 				&& retryingFailedRevokes.compareAndSet(false, true)) {
 			nextFailedRevokeRetryBootNanos = nowBoot + TimeUnit.SECONDS.toNanos(2);
@@ -851,13 +885,17 @@ public final class GcmLeaseCoordinator {
 							if (closed.get() || deposed.get())
 								return;
 							try {
-								revokeWithRetry(task.permissionEpoch(), task.keepQuarantine());
+								revokeOnce(task.permissionEpoch(), task.keepQuarantine());
+							} catch (CoordinatorClosedException ignored) {
+								return;
 							} catch (TermPreemptedException preempted) {
-								markDeposed(preempted.getMessage());
+								if (!closed.get())
+									markDeposed(preempted.getMessage());
 								return;
 							} catch (Throwable ex) {
-								logger.warn("Retry D-Direct revoke still failing for epoch={}", task.permissionEpoch(), ex);
-								continue;
+								logger.warn("Retry D-Direct revoke still failing for epoch={}, aborting pass until next tick",
+										task.permissionEpoch(), ex);
+								break;
 							}
 							failedRevokes.remove(task.permissionEpoch(), task);
 							scheduleReleaseCallback(task.permissionEpoch(), task.hasDeathProof(),
@@ -873,9 +911,10 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 
-		// 2b. 兜底排空调度失败而挂起的延迟放权任务，防止锁永久冻结或分片永久卡死在 RECLAIM
+		// 2b. 兜底排空调度失败而挂起的延迟放权任务（先快照再遍历，防止重插到同一哈希桶形成死循环）
 		if (!pendingDelayedReleases.isEmpty()) {
-			for (var entry : pendingDelayedReleases.entrySet()) {
+			var snapshot = new ArrayList<>(pendingDelayedReleases.entrySet());
+			for (var entry : snapshot) {
 				if (closed.get() || deposed.get())
 					break;
 				var task = entry.getValue();
@@ -885,14 +924,18 @@ public final class GcmLeaseCoordinator {
 							Task.executeInDbIoPool(() -> runReleaseFinish(
 									task.permissionEpoch(), task.keepQuarantine(), task.onSafeToRelease()));
 						} catch (Throwable submitEx) {
-							pendingDelayedReleases.putIfAbsent(task.permissionEpoch(), task);
+							if (!closed.get() && !deposed.get())
+								pendingDelayedReleases.putIfAbsent(task.permissionEpoch(), task);
 							logger.warn("retry pendingDelayedReleases submit failed for epoch={}",
 									task.permissionEpoch(), submitEx);
+							break;
 						}
 					}
 				} else if (pendingDelayedReleases.remove(entry.getKey(), task)) {
-					scheduleReleaseCallback(task.permissionEpoch(), task.hasDeathProof(),
-							task.safeReleaseBootNanos(), task.keepQuarantine(), task.onSafeToRelease());
+					if (!scheduleReleaseCallback(task.permissionEpoch(), task.hasDeathProof(),
+							task.safeReleaseBootNanos(), task.keepQuarantine(), task.onSafeToRelease())) {
+						break;
+					}
 				}
 			}
 		}
@@ -986,10 +1029,12 @@ public final class GcmLeaseCoordinator {
 							try {
 								controlPlane.clearQuarantineEpochs(deploymentId, shardIndex, gcmTerm, expiredQuarantine);
 							} catch (TermPreemptedException preempted) {
-								markDeposed(preempted.getMessage());
+								if (!closed.get())
+									markDeposed(preempted.getMessage());
 								return;
 							} catch (Throwable ex) {
-								pendingQuarantineClears.addAll(expiredQuarantine);
+								if (!closed.get() && !deposed.get())
+									pendingQuarantineClears.addAll(expiredQuarantine);
 								logger.warn("clearQuarantineEpochs after RECLAIM deadline failed, queued for retry: shard={} epochs={}",
 										shardIndex, expiredQuarantine, ex);
 							}
@@ -1021,22 +1066,29 @@ public final class GcmLeaseCoordinator {
 		try {
 			Task.executeInDbIoPool(() -> {
 				try {
-					for (long ep : toClose) {
-						if (closed.get() || deposed.get())
-							return;
-						try {
+					if (closed.get() || deposed.get() || toClose.isEmpty())
+						return;
+					try {
+						if (toClose.size() == 1) {
+							long ep = toClose.get(0);
 							if (raftMode)
 								controlPlane.markLeaseClosedCleanly(deploymentId, ep);
 							else
 								controlPlane.markLeaseClosedCleanly(deploymentId, shardIndex, gcmTerm, ep);
+						} else if (raftMode) {
+							controlPlane.markLeasesClosedCleanly(deploymentId, toClose);
+						} else {
+							controlPlane.markLeasesClosedCleanly(deploymentId, shardIndex, gcmTerm, toClose);
+						}
+						for (long ep : toClose) {
 							pendingCleanCloses.remove(ep);
 							completeReclaim(ep);
-						} catch (TermPreemptedException preempted) {
-							markDeposed(preempted.getMessage());
-							return;
-						} catch (Throwable ex) {
-							logger.warn("retry markLeaseClosedCleanly still failing: epoch={}", ep, ex);
 						}
+					} catch (TermPreemptedException preempted) {
+						if (!closed.get())
+							markDeposed(preempted.getMessage());
+					} catch (Throwable ex) {
+						logger.warn("retry markLeasesClosedCleanly still failing: count={}", toClose.size(), ex);
 					}
 				} finally {
 					retryingCleanCloses.set(false);
@@ -1063,9 +1115,11 @@ public final class GcmLeaseCoordinator {
 			pendingCleanCloses.remove(permissionEpoch);
 			completeReclaim(permissionEpoch);
 		} catch (TermPreemptedException preempted) {
-			markDeposed(preempted.getMessage());
+			if (!closed.get())
+				markDeposed(preempted.getMessage());
 		} catch (Throwable ex) {
-			pendingCleanCloses.add(permissionEpoch);
+			if (!closed.get() && !deposed.get())
+				pendingCleanCloses.add(permissionEpoch);
 			logger.error("markClosedCleanlySync failed, queued for retry: epoch={}", permissionEpoch, ex);
 		}
 	}
@@ -1080,7 +1134,8 @@ public final class GcmLeaseCoordinator {
 		try {
 			Task.executeInDbIoPool(() -> markClosedCleanlySync(permissionEpoch));
 		} catch (Throwable submitEx) {
-			pendingCleanCloses.add(permissionEpoch);
+			if (!closed.get() && !deposed.get())
+				pendingCleanCloses.add(permissionEpoch);
 			logger.error("submit markLeaseClosedCleanly failed, queued for retry: epoch={}", permissionEpoch, submitEx);
 		}
 	}
@@ -1116,12 +1171,16 @@ public final class GcmLeaseCoordinator {
 					return;
 				try {
 					revokeWithRetry(permissionEpoch, keepQuarantine);
+				} catch (CoordinatorClosedException ignored) {
+					return;
 				} catch (TermPreemptedException preempted) {
-					markDeposed(preempted.getMessage());
+					if (!closed.get())
+						markDeposed(preempted.getMessage());
 					return;
 				} catch (Throwable ex) {
 					// 吊销未落库成功绝不放权（fail-closed）！挂入后台队列等待 DB 恢复后自动续重试。
-					failedRevokes.put(permissionEpoch, pendingTask);
+					if (!closed.get() && !deposed.get())
+						failedRevokes.put(permissionEpoch, pendingTask);
 					logger.fatal("D-Direct revokeFenceEpoch FAILED for epoch={}, keep keys frozen and queued for retry",
 							permissionEpoch, ex);
 					return;
@@ -1132,7 +1191,8 @@ public final class GcmLeaseCoordinator {
 						keepQuarantine, onSafeToRelease);
 			});
 		} catch (Throwable submitEx) {
-			failedRevokes.put(permissionEpoch, pendingTask);
+			if (!closed.get() && !deposed.get())
+				failedRevokes.put(permissionEpoch, pendingTask);
 			logger.fatal("submit revokeAndScheduleRelease FAILED for epoch={}, queued for retry",
 					permissionEpoch, submitEx);
 		}
@@ -1150,24 +1210,30 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
-	private void scheduleReleaseCallback(long permissionEpoch, boolean hasDeathProof,
-										 long safeReleaseBootNanos, boolean keepQuarantine,
-										 Runnable onSafeToRelease) {
+	private boolean scheduleReleaseCallback(long permissionEpoch, boolean hasDeathProof,
+											long safeReleaseBootNanos, boolean keepQuarantine,
+											Runnable onSafeToRelease) {
+		if (closed.get() || deposed.get())
+			return true;
 		Runnable finishAction = () -> runReleaseFinish(permissionEpoch, keepQuarantine, onSafeToRelease);
 		long diffNanos = safeReleaseBootNanos - BootClock.bootTimeNanos();
 		long remainingMs = hasDeathProof || diffNanos <= 0L ? 0L : (diffNanos + 999_999L) / 1_000_000L;
 		if (remainingMs <= 0L) {
 			finishAction.run();
-		} else {
-			try {
-				TaskSpec.ofAction(finishAction::run).name("GcmLeaseReleaseDelay-" + permissionEpoch).scheduleNow(remainingMs);
-			} catch (Throwable ex) {
-				// 调度失败挂入 pendingDelayedReleases 由 tickReclaimTimeout 兜底执行，严禁永久卡死 RECLAIM 或丢锁释放
+			return true;
+		}
+		try {
+			TaskSpec.ofAction(finishAction::run).name("GcmLeaseReleaseDelay-" + permissionEpoch).scheduleNow(remainingMs);
+			return true;
+		} catch (Throwable ex) {
+			// 调度失败挂入 pendingDelayedReleases 由 tickReclaimTimeout 兜底执行，严禁永久卡死 RECLAIM 或丢锁释放
+			if (!closed.get() && !deposed.get()) {
 				pendingDelayedReleases.put(permissionEpoch, new PendingRevokeTask(
 						permissionEpoch, hasDeathProof, safeReleaseBootNanos, keepQuarantine, onSafeToRelease));
-				logger.error("scheduleReleaseCallback failed for epoch={}, queued for daemon fallback",
-						permissionEpoch, ex);
 			}
+			logger.error("scheduleReleaseCallback failed for epoch={}, queued for daemon fallback",
+					permissionEpoch, ex);
+			return false;
 		}
 	}
 
@@ -1181,18 +1247,33 @@ public final class GcmLeaseCoordinator {
 				try {
 					controlPlane.clearQuarantineEpochs(deploymentId, shardIndex, gcmTerm, List.of(permissionEpoch));
 				} catch (TermPreemptedException preempted) {
-					markDeposed(preempted.getMessage());
+					if (!closed.get())
+						markDeposed(preempted.getMessage());
 				} catch (Throwable ex) {
-					pendingQuarantineClears.add(permissionEpoch);
+					if (!closed.get() && !deposed.get())
+						pendingQuarantineClears.add(permissionEpoch);
 					logger.warn("clearQuarantineEpochAsync failed, queued for retry: shard={} epoch={}",
 							shardIndex, permissionEpoch, ex);
 				}
 			});
 		} catch (Throwable ex) {
-			pendingQuarantineClears.add(permissionEpoch);
+			if (!closed.get() && !deposed.get())
+				pendingQuarantineClears.add(permissionEpoch);
 			logger.warn("submit clearQuarantineEpochAsync failed, queued for retry: shard={} epoch={}",
 					shardIndex, permissionEpoch, ex);
 		}
+	}
+
+	private void revokeOnce(long permissionEpoch, boolean keepQuarantine) {
+		if (closed.get())
+			throw new CoordinatorClosedException("GCM closed during revoke: epoch=" + permissionEpoch);
+		if (deposed.get())
+			throw new TermPreemptedException("GCM deposed during revoke: epoch=" + permissionEpoch);
+		if (raftMode)
+			controlPlane.markLeaseRevokedAndFence(deploymentId, permissionEpoch, fenceSlotCount);
+		else
+			controlPlane.markLeaseRevokedAndFence(deploymentId, shardIndex, gcmTerm,
+					permissionEpoch, fenceSlotCount, keepQuarantine);
 	}
 
 	private void revokeWithRetry(long permissionEpoch) {
@@ -1202,17 +1283,11 @@ public final class GcmLeaseCoordinator {
 	private void revokeWithRetry(long permissionEpoch, boolean keepQuarantine) {
 		Throwable last = null;
 		for (int attempt = 1; attempt <= MAX_REVOKE_RETRIES; attempt++) {
-			if (closed.get() || deposed.get())
-				throw new TermPreemptedException("GCM closed or deposed during revoke: epoch=" + permissionEpoch);
 			try {
-				if (raftMode)
-					controlPlane.markLeaseRevokedAndFence(deploymentId, permissionEpoch, fenceSlotCount);
-				else
-					controlPlane.markLeaseRevokedAndFence(deploymentId, shardIndex, gcmTerm,
-							permissionEpoch, fenceSlotCount, keepQuarantine);
+				revokeOnce(permissionEpoch, keepQuarantine);
 				return;
-			} catch (TermPreemptedException preempted) {
-				throw preempted;
+			} catch (CoordinatorClosedException | TermPreemptedException stop) {
+				throw stop;
 			} catch (Throwable ex) {
 				last = ex;
 				logger.warn("D-Direct revoke attempt {}/{} failed for epoch={}",

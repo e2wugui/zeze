@@ -1123,9 +1123,6 @@ public class LogSequence {
 	public void sendHeartbeatTo(Server.ConnectorEx connector) {
 		raft.lock();
 		try {
-			var now = System.currentTimeMillis();
-			connector.setHeartbeatTime(now);
-
 			if (!raft.isLeader())
 				return;
 
@@ -1137,7 +1134,7 @@ public class LogSequence {
 
 			var socket = connector.TryGetReadySocket();
 			if (socket == null)
-				return; // 等待下轮心跳重试
+				return; // 连接未就绪时不推进 heartbeatTime，便于重连后尽快发出心跳恢复 quorum 新鲜度
 
 			RaftLog last;
 			try {
@@ -1146,6 +1143,7 @@ public class LogSequence {
 				logger.warn("sendHeartbeatTo lastRaftLogTermIndex", e); // 下轮心跳重试
 				return;
 			}
+			connector.setHeartbeatTime(System.currentTimeMillis());
 			var heartbeat = new AppendEntries();
 			heartbeat.Argument.setTerm(term);
 			heartbeat.Argument.setLeaderId(raft.getName());

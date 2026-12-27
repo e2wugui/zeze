@@ -65,10 +65,10 @@ public class Dbh2AgentManager extends ReentrantLock {
 
 	private final ProxyAgent proxyAgent;
 	private final Dbh2Config dbh2Config = new Dbh2Config();
-	private @Nullable Commit commit;
-	private @Nullable CommitAgent commitAgent;
+	private volatile @Nullable Commit commit;
+	private volatile @Nullable CommitAgent commitAgent;
 	private @Nullable Future<?> refreshMasterTableTask;
-	// stop 后置位且不可复位；后台刷新任务体持管理器锁与 stop 互斥
+	// stop 后置位且不可复位；后台刷新任务体持管理器锁仅用于启停与清理句柄，Master RPC 在锁外执行
 	private volatile boolean stopped;
 
 	public void startRefreshMasterTable(String masterName, String databaseName, String tableName) {
@@ -80,20 +80,21 @@ public class Dbh2AgentManager extends ReentrantLock {
 				return;
 
 			refreshMasterTableTask = TaskSpec.ofAction(() -> {
-				lock();
 				try {
 					if (stopped)
 						return;
-					try {
-						reload(openMasterAgent(masterName), masterName, databaseName, tableName);
-					} catch (Exception e) {
-						logger.warn("refresh master table fail. master={} database={} table={}",
-							masterName, databaseName, tableName, e);
-					}
+					reload(openMasterAgent(masterName), masterName, databaseName, tableName);
+				} catch (Exception e) {
+					logger.warn("refresh master table fail. master={} database={} table={}",
+						masterName, databaseName, tableName, e);
 				} finally {
 					// 无论成败均须在锁内复位，避免异常后永久阻塞后续刷新调度
-					refreshMasterTableTask = null;
-					unlock();
+					lock();
+					try {
+						refreshMasterTableTask = null;
+					} finally {
+						unlock();
+					}
 				}
 			}).scheduleNow(200);
 		} finally {
@@ -151,19 +152,10 @@ public class Dbh2AgentManager extends ReentrantLock {
 	}
 
 	public KVNotNull<String, Integer> commitServiceAcceptor() {
-		var ip = new String[1];
-		var port = new int[1];
-		//noinspection DataFlowIssue
-		commit.getService().getConfig().forEachAcceptor2((a) -> {
-			ip[0] = a.getIp();
-			// Port=0 自动分配时回读活 socket 的实际绑定端口
-			var local = a.getSocket() instanceof TcpSocket tcp ? tcp.getLocalInet() : null;
-			port[0] = local != null ? local.getPort() : a.getPort();
-			return false;
-		});
-		if (ip[0] == null || port[0] == 0)
-			throw new RuntimeException("Commit Query Acceptor Not Set.");
-		return KVNotNull.create(ip[0], port[0]);
+		var c = commit;
+		if (c == null || stopped)
+			throw new IllegalStateException("Dbh2AgentManager stopped.");
+		return c.commitServiceAcceptor();
 	}
 
 	private KVNotNull<String, Integer> choiceCommitServer() {
@@ -173,16 +165,25 @@ public class Dbh2AgentManager extends ReentrantLock {
 	public void commit(BPrepareBatches.Data batches) {
 		if (batches.getDatas().isEmpty())
 			return;
+		if (stopped)
+			throw new IllegalStateException("Dbh2AgentManager stopped.");
 		if (dbh2Config.isLocalCommit()) {
-			var query = commitServiceAcceptor();
-			//noinspection DataFlowIssue
-			commit.getRocks().commit(query.getKey(), query.getValue(), batches);
+			var c = commit;
+			if (c == null)
+				throw new IllegalStateException("Dbh2AgentManager stopped.");
+			var rocks = c.getRocks();
+			if (rocks == null)
+				throw new IllegalStateException("Dbh2 CommitRocks stopped.");
+			var query = c.commitServiceAcceptor();
+			rocks.commit(query.getKey(), query.getValue(), batches);
 			return;
 		}
+		var ca = commitAgent;
+		if (ca == null)
+			throw new IllegalStateException("Dbh2AgentManager stopped.");
 		var query = choiceCommitServer();
 		// 超时须覆盖服务端同步 decide 与 deliver 全流程，避免误判已提交事务失败
-		//noinspection DataFlowIssue
-		commitAgent.commit(query.getKey(), query.getValue(), batches, (int)dbh2Config.getCommitRpcTimeout());
+		ca.commit(query.getKey(), query.getValue(), batches, (int)dbh2Config.getCommitRpcTimeout());
 	}
 
 	// Dbh2Agent 嵌入服务器需要初始化；
@@ -508,15 +509,13 @@ public class Dbh2AgentManager extends ReentrantLock {
 	public void reload(
 		@Nullable MasterAgent masterAgent, String masterName,
 		String databaseName, String tableName) {
-		lock();
-		try {
-			//noinspection DataFlowIssue
-			var masterTable = masterAgent.getBuckets(databaseName, tableName);
-			logger.info("reload ... {}", masterTable, new RuntimeException());
-			putBuckets(Objects.requireNonNull(masterTable), masterName, databaseName, tableName);
-		} finally {
-			unlock();
-		}
+		if (stopped)
+			throw new IllegalStateException("Dbh2AgentManager stopped.");
+		// 锁外执行 Master RPC，防止网络阻塞时卡死 stop() 无法关闭 masterAgent
+		//noinspection DataFlowIssue
+		var masterTable = masterAgent.getBuckets(databaseName, tableName);
+		logger.info("reload ... {}", masterTable, new RuntimeException());
+		putBuckets(Objects.requireNonNull(masterTable), masterName, databaseName, tableName);
 	}
 
 	public void putBuckets(

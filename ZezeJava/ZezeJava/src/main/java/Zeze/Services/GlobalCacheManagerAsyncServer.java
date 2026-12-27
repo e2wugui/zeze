@@ -406,8 +406,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	 * @param alreadyExpired  是否已超过服务端 35s 回收阈值（超时回收本身已越过 30s 读租约，吊销落库即 0s 释放）
 	 * @param requireExpired  是否为超时触发的吊销（若锁内复验已被健康 KeepAlive 续期则取消冻结）
 	 */
-	private void freezeAndRevokeLease(CacheHolder lease, boolean hasDeathProof, boolean alreadyExpired,
-									  boolean requireExpired) {
+	private boolean freezeAndRevokeLease(CacheHolder lease, boolean hasDeathProof, boolean alreadyExpired,
+										 boolean requireExpired) {
 		ArrayList<Binary> releaseKeys;
 		long fireGeneration;
 		boolean everGranted;
@@ -420,9 +420,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			lease.lock();
 			try {
 				if (lease.leaseState != LeaseState.ACTIVE)
-					return;
+					return false;
 				if (requireExpired && !lease.isExpired(BootClock.bootTimeNanos()))
-					return;
+					return false;
+				// 抗 GC 停顿顺序（t2 >= t1）：确认过期后、冻结并写入 localRevokedEpochs 前复核领导权仍有效，
+				// 严禁已失权旧主污染本地吊销缓存并向健康 GS 返回 SessionRevoked 触发误杀！
+				if (!coord.isEpochRevokedLocal(lease.permissionEpoch) && !coord.isLeaderAuthorityValid())
+					return false;
 				lease.leaseState = LeaseState.FROZEN;
 				lease.kickLocked();
 				releaseKeys = new ArrayList<>(lease.acquired.keySet());
@@ -443,6 +447,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 		dispatchFrozenLeaseRevoke(lease, releaseKeys, fireGeneration, everGranted || wasReclaimPending,
 				hasDeathProof, alreadyExpired, safeReleaseBootNanos);
+		return true;
+	}
+
+	private static long revokeResultErrorCode(GcmLeaseCoordinator coord, CacheHolder lease, boolean frozen) {
+		if (frozen || coord.isEpochRevokedLocal(lease.permissionEpoch))
+			return SessionRevoked;
+		return !coord.isLeaderAuthorityValid() ? GcmNotLeader : BindConflict;
 	}
 
 	private void dispatchFrozenLeaseRevoke(CacheHolder lease, ArrayList<Binary> releaseKeys, long fireGeneration,
@@ -850,8 +861,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			return 0;
 		}
 		if (expiredToFreeze != null) {
-			freezeAndRevokeLease(expiredToFreeze, false, expiredToFreezeAlreadyExpired, expiredToFreezeRequireExpired);
-			rpc.SendResultCode(SessionRevoked);
+			boolean frozen = freezeAndRevokeLease(
+					expiredToFreeze, false, expiredToFreezeAlreadyExpired, expiredToFreezeRequireExpired);
+			rpc.SendResultCode(revokeResultErrorCode(coord, expiredToFreeze, frozen));
 		}
 		return 0;
 	}
@@ -901,6 +913,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			sender.unlock();
 		}
 		if (expiredOrRevoked) {
+			if (coord.isReclaimRevoking(sender.permissionEpoch)) {
+				rpc.SendResultCode(SessionRevoked);
+				return 0;
+			}
 			boolean alreadyExpired;
 			sender.lock();
 			try {
@@ -908,8 +924,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			} finally {
 				sender.unlock();
 			}
-			freezeAndRevokeLease(sender, false, alreadyExpired, false);
-			rpc.SendResultCode(SessionRevoked);
+			boolean frozen = freezeAndRevokeLease(sender, false, alreadyExpired, false);
+			rpc.SendResultCode(revokeResultErrorCode(coord, sender, frozen));
 			return 0;
 		}
 		if (alreadyReclaimed) {
@@ -1019,8 +1035,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			return;
 		}
 		if (revoked) {
-			freezeAndRevokeLease(sender, false, alreadyExpired, false);
-			rpc.SendResultCode(SessionRevoked);
+			if (coord.isReclaimRevoking(sender.permissionEpoch)) {
+				rpc.SendResultCode(SessionRevoked);
+				return;
+			}
+			boolean frozen = freezeAndRevokeLease(sender, false, alreadyExpired, false);
+			rpc.SendResultCode(revokeResultErrorCode(coord, sender, frozen));
 			return;
 		}
 		rpc.SendResultCode(0);
@@ -1125,8 +1145,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			sender.unlock();
 		}
 		if (expired) {
-			freezeAndRevokeLease(sender, false, true, true);
-			rpc.SendResultCode(SessionRevoked);
+			boolean frozen = freezeAndRevokeLease(sender, false, true, true);
+			rpc.SendResultCode(revokeResultErrorCode(coord, sender, frozen));
 			return 0;
 		}
 		rpc.SendResult();
@@ -1218,9 +1238,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 
 		if (expired) {
-			freezeAndRevokeLease(sender, false, true, true);
+			boolean frozen = freezeAndRevokeLease(sender, false, true, true);
 			rpc.Result.state = StateInvalid;
-			rpc.SendResultCode(SessionRevoked);
+			rpc.SendResultCode(revokeResultErrorCode(coord, sender, frozen));
 			if (ENABLE_PERF)
 				getPerf().onAcquireEnd(rpc, acquireState);
 			return 0;

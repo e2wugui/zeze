@@ -1947,4 +1947,190 @@ public class TestGcmLeaseFenceAndFailover {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	public void testRound6MixedDbPrimaryFailClosedBatchCleanClosePausedRevokeAndKeepAliveClose() throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. R6 P0-1: 混合持久化库 + Memory 库配置下绝不可把 Memory 选为控制面主库，也不能绕过 DisableOperates=true 的 fail-closed
+		var memConf = new Config.DatabaseConf();
+		memConf.setName("");
+		memConf.setDatabaseType(Config.DbType.Memory);
+		memConf.setDatabaseUrl("r6_mixed_mem_" + nextId.getAndIncrement());
+		var memDb = new DatabaseMemory(null, memConf);
+
+		var disPersistConf = new Config.DatabaseConf();
+		disPersistConf.setName("z_mysql");
+		disPersistConf.setDatabaseType(Config.DbType.MySql);
+		disPersistConf.setDatabaseUrl("jdbc:mysql://127.0.0.1:1/test");
+		disPersistConf.setDisableOperates(true);
+		var disPersistDb = new Database(null, disPersistConf) {
+			@Override
+			public Database.Table openTable(String name, int id) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public Transaction beginTransaction() {
+				throw new UnsupportedOperationException();
+			}
+		};
+
+		var enPersistConf = new Config.DatabaseConf();
+		enPersistConf.setName("z_mysql_ok");
+		enPersistConf.setDatabaseType(Config.DbType.MySql);
+		enPersistConf.setDatabaseUrl("jdbc:mysql://127.0.0.1:1/ok");
+		enPersistConf.setDisableOperates(false);
+		var enPersistDb = new Database(null, enPersistConf) {
+			@Override
+			public boolean supportsLeaseFence() {
+				return true;
+			}
+
+			@Override
+			public void ensureLeaseFenceTable() {
+			}
+
+			@Override
+			public Database.Table openTable(String name, int id) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public Transaction beginTransaction() {
+				throw new UnsupportedOperationException();
+			}
+		};
+
+		try {
+			// Trigger B: 持久化库全部 DisableOperates=true 且存在 Memory("") 时，必须 fail-closed 抛 IllegalStateException
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> GcmLeaseCoordinator.open(null, null, List.of(memDb, disPersistDb),
+							"dep-r6-p01-b", 0, 1, "topo-1", 1000, 1500, 4),
+					"R6 P0-1: Mixed Memory + disabled persistent DB must fail-closed instead of picking Memory");
+
+			// Trigger A: pickPrimaryDatabase 在混合 Memory("") + 持久化库("z_mysql_ok") 时必须选中持久化库
+			var pickMethod = GcmLeaseCoordinator.class.getDeclaredMethod(
+					"pickPrimaryDatabase", java.util.Collection.class, String.class);
+			pickMethod.setAccessible(true);
+			Assertions.assertSame(enPersistDb, pickMethod.invoke(null, List.of(memDb, enPersistDb), ""),
+					"R6 P0-1: pickPrimaryDatabase must prioritize persistent DB over Memory('')");
+
+			// DatabaseLeaseControlPlane 构造硬断言：禁止 Memory 主库混合持久化栅栏库
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> new DatabaseLeaseControlPlane(memDb, List.of(memDb, enPersistDb)),
+					"R6 P0-1: DatabaseLeaseControlPlane must reject Memory primary alongside persistent fence DB");
+		} finally {
+			memDb.close();
+		}
+
+		// 2. R6 P2-2: 过小安全裕度 (<50ms) 必须拒绝
+		Assertions.assertThrows(IllegalArgumentException.class,
+				() -> GcmLeaseCoordinator.open(null, new InMemoryLeaseControlPlane(), null,
+						"dep-r6-p22", 0, 1, "topo-1", 1000, 1020, 4),
+				"R6 P2-2: Tiny margin (<50ms) must be rejected by validateLeaseTimeouts");
+
+		// 3. R6 P1-2: retryPendingCleanCloses 对多条积压 epoch 走单次批量 markLeasesClosedCleanly
+		var batchCalls = new AtomicInteger();
+		var singleCalls = new AtomicInteger();
+		var failSingle = new AtomicBoolean(true);
+		var delegateBatchCp = new InMemoryLeaseControlPlane();
+		var batchSpyCp = (LeaseControlPlane)Proxy.newProxyInstance(
+				LeaseControlPlane.class.getClassLoader(),
+				new Class<?>[]{LeaseControlPlane.class},
+				(proxy, method, args) -> {
+					if (method.getName().equals("markLeaseClosedCleanly")) {
+						singleCalls.incrementAndGet();
+						if (failSingle.get())
+							throw new RuntimeException("transient DB outage");
+					} else if (method.getName().equals("markLeasesClosedCleanly")) {
+						batchCalls.incrementAndGet();
+					}
+					try {
+						return method.invoke(delegateBatchCp, args);
+					} catch (InvocationTargetException e) {
+						throw e.getCause();
+					}
+				});
+		var coordBatch = GcmLeaseCoordinator.open(null, batchSpyCp, null, "dep-r6-p12", 0, 1, "topo-1", 1000, 1500, 4);
+		try {
+			long ep1 = coordBatch.allocateEpochAndRegister(1, 101L);
+			long ep2 = coordBatch.allocateEpochAndRegister(2, 102L);
+			coordBatch.markClosedCleanlySync(ep1);
+			coordBatch.markClosedCleanlySync(ep2);
+			Assertions.assertEquals(2, singleCalls.get());
+			failSingle.set(false);
+			writeField(coordBatch, "nextCleanCloseRetryBootNanos", 0L);
+			coordBatch.tickReclaimTimeout();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (batchCalls.get() < 1 && System.nanoTime() < deadline)
+				Thread.sleep(20);
+			Assertions.assertEquals(1, batchCalls.get(),
+					"R6 P1-2: Multiple pending clean closes must drain in one batched markLeasesClosedCleanly call");
+		} finally {
+			coordBatch.close();
+		}
+
+		// 4. R6 P1-3, P1-6, P1-8:
+		//    (a) 领导权过期（GC 停顿旧主）调用 freezeAndRevokeLease 必须返回 false 且不污染 localRevokedEpochs
+		//    (b) activeClose=true 时 keepAlive 直接返回不触发误杀
+		//    (c) markTaintedBeforeClose 在断链前同步发布 TAINTED_HALT 与 Long.MIN_VALUE 截止线
+		int baseId = nextId.getAndAdd(1);
+		String dbUrl = "lease_fence_r6_srv_" + baseId;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta("dep-r6-srv-" + baseId, 0, 1, "127.0.0.1");
+		gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
+		try (var a = new Node(baseId, portOf(gcm), dbUrl)) {
+			a.write(1L, 77);
+			a.app.checkpointRun();
+			var coord = (GcmLeaseCoordinator)readField(gcm, "leaseCoordinator");
+			@SuppressWarnings("unchecked")
+			var sessions = (Zeze.Util.LongConcurrentHashMap<Object>)readField(gcm, "sessions");
+			var holder = Objects.requireNonNull(sessions.get(baseId));
+			long liveEpoch = (long)readField(holder, "permissionEpoch");
+
+			// 模拟旧主领导权过期且 holder 看似超期
+			var deadlineField = GcmLeaseCoordinator.class.getDeclaredField("leaderLeaseDeadlineBootNanos");
+			deadlineField.setAccessible(true);
+			var deadlineAtomic = (java.util.concurrent.atomic.AtomicLong)deadlineField.get(coord);
+			long savedDeadline = deadlineAtomic.get();
+			long savedActiveBoot = (long)readField(holder, "activeBootNanos");
+			deadlineAtomic.set(BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1));
+			writeField(holder, "activeBootNanos", savedActiveBoot - TimeUnit.MINUTES.toNanos(5));
+			try {
+				var freezeMethod = GlobalCacheManagerAsyncServer.class.getDeclaredMethod(
+						"freezeAndRevokeLease", holder.getClass(), boolean.class, boolean.class, boolean.class);
+				freezeMethod.setAccessible(true);
+				boolean frozen = (boolean)freezeMethod.invoke(gcm, holder, false, true, true);
+				Assertions.assertFalse(frozen,
+						"R6 P1-3: GC-paused leader with expired authority MUST NOT freeze healthy holder");
+				Assertions.assertFalse(coord.isEpochRevokedLocal(liveEpoch),
+						"R6 P1-3: GC-paused leader MUST NOT poison localRevokedEpochs");
+				Assertions.assertSame(holder, sessions.get(baseId));
+			} finally {
+				writeField(holder, "activeBootNanos", savedActiveBoot);
+				deadlineAtomic.set(savedDeadline);
+			}
+
+			// 验证 R6 P1-6 & P1-8
+			var ga = (GlobalAgent)Objects.requireNonNull(a.app.getGlobalAgent());
+			var agentA = a.agent();
+			writeField(agentA, "activeClose", true);
+			try {
+				agentA.keepAlive(); // 不应抛错或发送/触发停机误杀
+				Assertions.assertEquals(0, a.haltExitCode.get());
+			} finally {
+				writeField(agentA, "activeClose", false);
+			}
+			var markBeforeClose = agentA.getClass().getDeclaredMethod("markTaintedBeforeClose");
+			markBeforeClose.setAccessible(true);
+			markBeforeClose.invoke(agentA);
+			Assertions.assertEquals(GlobalAgent.LeaseState.TAINTED_HALT, agentA.getLeaseState());
+			Assertions.assertTrue(ga.isAnyLeaseTainted());
+			Assertions.assertEquals(Long.MIN_VALUE, ga.getMinLeaseDeadlineBootNanos(),
+					"R6 P1-8: markTaintedBeforeClose must publish tainted state & Long.MIN_VALUE before socket close");
+		} finally {
+			gcm.stop();
+		}
+	}
 }

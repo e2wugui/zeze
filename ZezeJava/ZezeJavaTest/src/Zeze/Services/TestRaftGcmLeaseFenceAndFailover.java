@@ -629,6 +629,52 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						"R5 P0-4: ReLogin on locally revoked storedEpoch must return SessionRevoked instead of resurrecting");
 				Assertions.assertNull(sessions.get(revokedSid),
 						"R5 P0-4: Locally revoked storedEpoch must NOT be inserted into sessions");
+
+				// 12. R6 P1-4, P2-3 & P1-6 回归：
+				//     (a) 退位窗口（activeLeaderTerm = -1L）下 liveHolder 已被置 FROZEN，ProcessAcquireRequest 必须返回 RaftRetry 而非 SessionRevoked
+				//     (b) 分区旧主上幂等重发 Login 面对超期 holder 必须返回 RaftRetry 而非 SessionRevoked
+				//     (c) RaftAgent 在 activeClose=true 时 keepAlive 直接返回
+				var r6LeaseStateField = liveHolder.getClass().getDeclaredField("leaseState");
+				r6LeaseStateField.setAccessible(true);
+				Object savedLeaseState = r6LeaseStateField.get(liveHolder);
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				Object frozenEnum = java.lang.Enum.valueOf(
+						(Class)r6LeaseStateField.getType(), "FROZEN");
+				var liveSocket = Objects.requireNonNull(leaderRaft.getServer().GetSocket(
+						(long)readField(liveHolder, "sessionId")));
+				var acqRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire() {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+					}
+				};
+				acqRpc.Argument.setGlobalKey(new Zeze.Net.Binary(new byte[]{1, 2, 3}));
+				acqRpc.Argument.setState(GlobalCacheManagerConst.StateShare);
+				acqRpc.setSender(liveSocket);
+				var procAcq = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+						"ProcessAcquireRequest", Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire.class);
+				procAcq.setAccessible(true);
+				activeTermField.set(leader, -1L);
+				r6LeaseStateField.set(liveHolder, frozenEnum);
+				try {
+					procAcq.invoke(leader, acqRpc);
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, acqRpc.getResultCode(),
+							"R6 P1-4: Step-down FROZEN holder in ProcessAcquireRequest must return RaftRetry, not SessionRevoked");
+				} finally {
+					r6LeaseStateField.set(liveHolder, savedLeaseState);
+					activeTermField.set(leader, savedTerm);
+				}
+
+				// R6 P1-6: RaftAgent activeClose=true 时 keepAlive 提前返回
+				var raftAgent = Objects.requireNonNull(gsNew.app.getGlobalAgent()).getAgent(0);
+				var activeCloseField = raftAgent.getClass().getDeclaredField("activeClose");
+				activeCloseField.setAccessible(true);
+				activeCloseField.setBoolean(raftAgent, true);
+				try {
+					raftAgent.keepAlive();
+					Assertions.assertFalse(gsNew.app.isHalted());
+				} finally {
+					activeCloseField.setBoolean(raftAgent, false);
+				}
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

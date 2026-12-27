@@ -682,9 +682,13 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 		private static final java.io.IOException keepAliveTimeoutException =
 				new java.io.IOException("Raft GCM KeepAlive timeout");
+		private static final java.io.IOException loginTimeoutException =
+				new java.io.IOException("Raft GCM Login/ReLogin timeout");
 
 		@Override
 		public void keepAlive() {
+			if (activeClose)
+				return;
 			assertLeaseValidOrHalt();
 			// 若已有在途 Login/ReLogin（如刚切主或重连退避中），跳过心跳探测，避免回复 AcquireNotLogin 反复打断在途 ReLogin
 			if (!loginFuture.isDone())
@@ -710,9 +714,12 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				}
 				long rc = rpc.getResultCode();
 				if (rc == GlobalCacheManagerConst.SessionRevoked || rc == GlobalCacheManagerConst.EpochMismatch) {
-					try {
-						markTaintedAndHalt("Raft KeepAlive permanently rejected: code=" + rc);
-					} catch (Application.LeaseHaltedError ignored) {
+					if (!activeClose && (leaseState == GlobalAgent.LeaseState.ACTIVE
+							|| leaseState == GlobalAgent.LeaseState.DRAINING)) {
+						try {
+							markTaintedAndHalt("Raft KeepAlive permanently rejected: code=" + rc);
+						} catch (Application.LeaseHaltedError ignored) {
+						}
 					}
 					return 0;
 				}
@@ -948,6 +955,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				login.setIgnoreDebugTimeout(true);
 				login.setTimeout(config.getGlobalCacheManagerLoginTimeout());
 				long sendBoot = BootClock.bootTimeNanos();
+				var leaderBefore = agent.getLeader();
+				var soBefore = leaderBefore != null ? leaderBefore.getConnector().TryGetReadySocket() : null;
 
 				agent.send(login, p -> {
 					if (activeClose || future != loginFuture)
@@ -957,6 +966,11 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					if (rpc.isTimeout() || rc != 0) {
 						logger.error("Login Timeout Or ResultCode != 0. isTimeout={}, Code={}",
 								rpc.isTimeout(), rc);
+						if (rpc.isTimeout() && soBefore != null && !soBefore.isClosed()
+								&& agent.getLeader() == leaderBefore
+								&& leaderBefore.getConnector().TryGetReadySocket() == soBefore) {
+							soBefore.close(loginTimeoutException);
+						}
 						if (rpc.isTimeout() || rc == GlobalCacheManagerConst.LoginBindSocketFail
 								|| rc == GlobalCacheManagerConst.BindConflict
 								|| rc == Procedure.RaftRetry) {
@@ -1012,6 +1026,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				relogin.setIgnoreDebugTimeout(true);
 				relogin.setTimeout(reloginTimeout);
 				long sendBoot = BootClock.bootTimeNanos();
+				var leaderBefore = agent.getLeader();
+				var soBefore = leaderBefore != null ? leaderBefore.getConnector().TryGetReadySocket() : null;
 
 				agent.send(relogin, p -> {
 					if (activeClose || future != loginFuture)
@@ -1033,6 +1049,11 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					if (rpc.isTimeout() || rc != 0) {
 						logger.error("ReLogin Timeout Or ResultCode != 0. isTimeout={}, Code={}",
 								rpc.isTimeout(), rc);
+						if (rpc.isTimeout() && soBefore != null && !soBefore.isClosed()
+								&& agent.getLeader() == leaderBefore
+								&& leaderBefore.getConnector().TryGetReadySocket() == soBefore) {
+							soBefore.close(loginTimeoutException);
+						}
 						if (rpc.isTimeout() || rc == GlobalCacheManagerConst.BindConflict
 								|| rc == Procedure.RaftRetry) {
 							scheduleLoginRetry(agent, config, future, attempt);

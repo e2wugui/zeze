@@ -161,7 +161,11 @@ public class Server extends HandshakeBoth {
 			Raft.executeImportantTask(() -> TaskSpec.ofAction(() -> {
 				raft.lock();
 				try {
-					raft.getLogSequence().trySendAppendEntries(this, null);
+					var ls = raft.getLogSequence();
+					ls.trySendAppendEntries(this, null);
+					// 空闲 Leader 无日志可复制时，Follower 重连后立即补发心跳，避免 quorum 新鲜度空等完整心跳周期
+					if (raft.isLeader() && getPending() == null)
+						ls.sendHeartbeatTo(this);
 				} finally {
 					raft.unlock();
 				}

@@ -574,6 +574,21 @@ public class Database extends Zeze.Transaction.Database {
 			var agent = locateBucketConsistent(tableName, bKey);
 			var batch = batches.getDatas().computeIfAbsent(agent,
 					_agent_ -> new BPrepareBatch.Data(masterName, databaseName, tableName, null));
+			if (guardMode == AbstractDbh2.eFenceAdvanceActive) {
+				var existing = batch.getBatch().getPuts().get(bKey);
+				if (existing != null) {
+					var prevBb = ByteBuffer.Wrap(existing);
+					var nextBb = ByteBuffer.Wrap(bValue);
+					int prevState = LeaseFence.decodeKvFenceState(prevBb);
+					long prevSeq = LeaseFence.decodeKvFenceSeq(prevBb);
+					long nextSeq = LeaseFence.decodeKvFenceSeq(nextBb);
+					if (prevState != LeaseFence.STATE_ACTIVE || prevSeq >= nextSeq) {
+						throw new LeaseFence.FenceRejectedException(0L, -1, nextSeq,
+								"dbh2 same-tx lease fence rejected: prevState=" + prevState
+										+ ", prevSeq=" + prevSeq + ", nextSeq=" + nextSeq);
+					}
+				}
+			}
 			batch.getBatch().getDeletes().remove(bKey);
 			batch.getBatch().getPuts().put(bKey, bValue);
 			if (guardMode != 0)

@@ -1176,6 +1176,194 @@ public class TestDbh2LeaseFenceBucketGuard {
 		}
 	}
 
+	@Test
+	void testRound6MidDispatchDrainCommitAcceptorNoNpeReloadUnlockAndSameTxFenceSeq(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. R6 P1-10: 多桶派发中途第 2 桶 openBucket 抛错时，必须先排空已发出的第 1 桶 PrepareBatch 再执行 undoBatch
+		var raft1 = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19470"/>
+					<node Host="127.0.0.1" Port="19471"/>
+					<node Host="127.0.0.1" Port="19472"/>
+				</raft>
+				""";
+		var raft2 = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19473"/>
+					<node Host="127.0.0.1" Port="19474"/>
+					<node Host="127.0.0.1" Port="19475"/>
+				</raft>
+				""";
+		var b1Prepared = new java.util.concurrent.atomic.AtomicBoolean(false);
+		var undoSawB1Prepared = new java.util.concurrent.atomic.AtomicBoolean(false);
+		var b1Agent = new Dbh2Agent(raft1) {
+			@Override
+			public Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>> prepareBatch(
+					BPrepareBatch.Data batch) {
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<BPrepareBatch.Data, Zeze.Builtin.Dbh2.BRefused.Data>>();
+				var rpc = new Zeze.Builtin.Dbh2.PrepareBatch(batch);
+				new Thread(() -> {
+					try {
+						Thread.sleep(120);
+					} catch (InterruptedException ignored) {
+						Thread.currentThread().interrupt();
+					}
+					b1Prepared.set(true);
+					tcs.setResult(rpc);
+				}, "r6-b1-prepare").start();
+				return tcs;
+			}
+
+			@Override
+			public Zeze.Util.TaskCompletionSource<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>> undoBatch(
+					long tid) {
+				undoSawB1Prepared.set(b1Prepared.get());
+				var tcs = new Zeze.Util.TaskCompletionSourceX<Zeze.Raft.RaftRpc<Zeze.Builtin.Dbh2.BBatchTid.Data, Zeze.Transaction.EmptyBean.Data>>();
+				tcs.setResult(new Zeze.Builtin.Dbh2.UndoBatch());
+				return tcs;
+			}
+		};
+
+		var priorHome = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksR6Drain").toString());
+		Dbh2AgentManager mgr;
+		try {
+			mgr = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 898) {
+				@Override
+				public Dbh2Agent openBucket(String raftConfig) {
+					if (raft2.equals(raftConfig))
+						throw new IllegalStateException("simulated mid-dispatch openBucket failure");
+					return super.openBucket(raftConfig);
+				}
+			};
+		} finally {
+			if (priorHome != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		try {
+			@SuppressWarnings("unchecked")
+			var agents = (java.util.concurrent.ConcurrentHashMap<String, Dbh2Agent>)readPrivateField(mgr, "agents");
+			agents.put(raft1, b1Agent);
+			var commit = (Commit)readPrivateField(mgr, "commit");
+			var rocks = java.util.Objects.requireNonNull(commit.getRocks());
+
+			var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+			var d1 = new BPrepareBatch.Data("", "db", "tRole", null);
+			d1.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{1}));
+			var d2 = new BPrepareBatch.Data("", "db", "tRole", null);
+			d2.getBatch().getPuts().put(new Binary(new byte[]{2}), new Binary(new byte[]{2}));
+			batches.getDatas().put(raft1, d1);
+			batches.getDatas().put(raft2, d2);
+
+			Assertions.assertThrows(RuntimeException.class,
+					() -> rocks.prepare("127.0.0.1", 1, CommitRocks.buildTransactionState(batches), batches, null));
+			Assertions.assertTrue(b1Prepared.get(),
+					"R6 P1-10: Already-dispatched bucket 1 PrepareBatch must be awaited before rollback");
+			Assertions.assertTrue(undoSawB1Prepared.get(),
+					"R6 P1-10: UndoBatch must NOT race ahead of already-dispatched bucket 1 PrepareBatch");
+
+			// 2. R6 P1-11: reload() 锁外执行 Master RPC，停机期间 stop() 绝不可被阻塞在管理器锁上
+			var inGetBuckets = new java.util.concurrent.CountDownLatch(1);
+			var releaseGetBuckets = new java.util.concurrent.CountDownLatch(1);
+			var blockingMaster = new Zeze.Dbh2.Master.MasterAgent(new Zeze.Config()) {
+				@Override
+				public Zeze.Dbh2.Master.MasterTable.Data getBuckets(String databaseName, String tableName) {
+					inGetBuckets.countDown();
+					try {
+						releaseGetBuckets.await(5, java.util.concurrent.TimeUnit.SECONDS);
+					} catch (InterruptedException ignored) {
+						Thread.currentThread().interrupt();
+					}
+					return new Zeze.Dbh2.Master.MasterTable.Data();
+				}
+			};
+			var reloadThread = new Thread(() -> {
+				try {
+					mgr.reload(blockingMaster, "127.0.0.1_1", "db", "tRole");
+				} catch (Throwable ignored) {
+				}
+			}, "r6-reload-unlock");
+			reloadThread.start();
+			Assertions.assertTrue(inGetBuckets.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+			// 3. R6 P1-9: stop() 后清空 manager.commit 字段，但 Commit.commitServiceAcceptor() 自身不因 manager.commit==null 抛 NPE，
+			//    且 mgr.commit(...) 抛明确的 IllegalStateException 而非 NullPointerException
+			var stopDone = new java.util.concurrent.CountDownLatch(1);
+			var stopThread = new Thread(() -> {
+				try {
+					mgr.stop();
+				} catch (Throwable ignored) {
+				} finally {
+					stopDone.countDown();
+				}
+			}, "r6-stop-vs-reload");
+			stopThread.start();
+			try {
+				Assertions.assertTrue(stopDone.await(3, java.util.concurrent.TimeUnit.SECONDS),
+						"R6 P1-11: Dbh2AgentManager.stop() must NOT stall on reload() Master RPC");
+				Assertions.assertThrows(IllegalStateException.class, () -> mgr.commit(batches),
+						"R6 P1-9: Stopped manager.commit() must throw IllegalStateException, not NPE");
+			} finally {
+				releaseGetBuckets.countDown();
+				reloadThread.join(5000);
+				stopThread.join(5000);
+			}
+		} finally {
+			try {
+				mgr.stop();
+			} catch (Throwable ignored) {
+			}
+		}
+
+		// 4. R6 P2-5: Dbh2Transaction 同事务重复 checkAndAdvanceFence 不得接受回退或重复 nextSeq
+		var dbConf = new Zeze.Config.DatabaseConf();
+		dbConf.setDatabaseType(Zeze.Config.DbType.Dbh2);
+		dbConf.setDatabaseUrl("dbh2://127.0.0.1:1/test");
+		var priorHome2 = System.getProperty("Dbh2CommitRocksHome");
+		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocksR6Seq").toString());
+		Dbh2AgentManager fakeMgr;
+		try {
+			fakeMgr = new Dbh2AgentStubSupport.SequencedManager(new Zeze.Config(), 899) {
+				@Override
+				public Zeze.Dbh2.Master.MasterAgent openDatabase(String masterName, String databaseName) {
+					return null;
+				}
+
+				@Override
+				public String locateBucket(Zeze.Dbh2.Master.MasterAgent masterAgent, String masterName,
+										   String databaseName, String tableName, Binary key) {
+					return "bucket-1";
+				}
+			};
+		} finally {
+			if (priorHome2 != null)
+				System.setProperty("Dbh2CommitRocksHome", priorHome2);
+			else
+				System.clearProperty("Dbh2CommitRocksHome");
+		}
+		var dbh2Db = new Zeze.Dbh2.Database(null, fakeMgr, dbConf);
+		try (var tx = (Zeze.Dbh2.Database.Dbh2Transaction)dbh2Db.beginTransaction()) {
+			var k = LeaseFence.encodeKvFenceKey("dep-r6-seq", 10L, 0);
+			tx.replaceGuarded(LeaseFence.TABLE_NAME, k,
+					LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 2L), AbstractDbh2.eFenceAdvanceActive);
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class,
+					() -> tx.replaceGuarded(LeaseFence.TABLE_NAME, k,
+							LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 2L), AbstractDbh2.eFenceAdvanceActive),
+					"R6 P2-5: Same-tx duplicate nextSeq must throw FenceRejectedException");
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class,
+					() -> tx.replaceGuarded(LeaseFence.TABLE_NAME, k,
+							LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 1L), AbstractDbh2.eFenceAdvanceActive),
+					"R6 P2-5: Same-tx regressive nextSeq must throw FenceRejectedException");
+		} finally {
+			fakeMgr.stop();
+		}
+	}
+
 	private static Object readPrivateField(Object obj, String name) throws Exception {
 		Class<?> c = obj.getClass();
 		while (c != null) {

@@ -140,16 +140,19 @@ public final class GlobalClient extends Service {
 			}
 			long rc = reLogin.getResultCode();
 			if (rc != 0) {
-				so.close(new IOException("GlobalAgent.ReLogin Fail code=" + rc));
 				if (rc == GlobalCacheManagerConst.SessionRevoked
 						|| rc == GlobalCacheManagerConst.EpochMismatch
 						|| (agent.isLeaseEnabled() && rc == GlobalCacheManagerConst.ReLoginBindSocketFail)) {
+					// 先发布污点态再关闭连接唤醒等待线程，防止 connect() 阻塞者在 halt 生效前通过 finalRollback 逃逸
+					agent.markTaintedBeforeClose();
+					so.close(new IOException("GlobalAgent.ReLogin Fail code=" + rc));
 					try {
 						agent.markTaintedAndHalt("ReLogin permanently rejected: code=" + rc);
 					} catch (Application.LeaseHaltedError ignored) {
 					}
 					return 0;
 				}
+				so.close(new IOException("GlobalAgent.ReLogin Fail code=" + rc));
 				// 临时错误（BindConflict / GcmReclaiming / GcmNotLeader）：关闭 socket 后由 Connector 在剩余租约内退避重试。
 				logger.warn("GlobalClient ReLogin transient fail code={}, will retry within lease", rc);
 				return 0;
@@ -226,6 +229,8 @@ public final class GlobalClient extends Service {
 			}
 			long rc = reclaim.getResultCode();
 			if (rc == GlobalCacheManagerConst.SessionRevoked || rc == GlobalCacheManagerConst.EpochMismatch) {
+				// 先发布污点态再关闭连接唤醒等待线程，防止 connect() 阻塞者在 halt 生效前通过 finalRollback 逃逸
+				agent.markTaintedBeforeClose();
 				so.close(reclaimFailedException);
 				try {
 					agent.markTaintedAndHalt("Reclaim permanently rejected: code=" + rc);

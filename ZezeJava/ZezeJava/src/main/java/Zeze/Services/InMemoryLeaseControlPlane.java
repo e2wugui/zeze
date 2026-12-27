@@ -315,6 +315,42 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
+	public void markLeasesClosedCleanly(String deploymentId, Collection<Long> permissionEpochs) {
+		if (permissionEpochs.isEmpty())
+			return;
+		lock.lock();
+		try {
+			var state = getOrCreate(deploymentId);
+			for (long ep : permissionEpochs) {
+				if (ep > 0)
+					state.activeLeases.remove(ep);
+			}
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	@Override
+	public void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+										Collection<Long> permissionEpochs) {
+		if (permissionEpochs.isEmpty())
+			return;
+		lock.lock();
+		try {
+			var state = getOrCreate(deploymentId);
+			long curTerm = state.shardTerms.getOrDefault(shardIndex, 0L);
+			if (curTerm != expectedGcmTerm)
+				throw new TermPreemptedException("GCM term preempted on batch clean close: shard=" + shardIndex);
+			for (long ep : permissionEpochs) {
+				if (ep > 0)
+					state.activeLeases.remove(ep);
+			}
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	@Override
 	public boolean isEpochRevoked(String deploymentId, long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return true;

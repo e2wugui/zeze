@@ -446,8 +446,20 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			owner.recomputeMinLeaseDeadline();
 		}
 
+		/** 在关闭连接唤醒阻塞等待线程前先原子发布污点状态，阻止等待者在 halt 生效前经 finalRollback 逃逸。 */
+		void markTaintedBeforeClose() {
+			lock();
+			try {
+				markTaintedStateLocked();
+			} finally {
+				unlock();
+			}
+		}
+
 		@Override
 		public void keepAlive() {
+			if (activeClose)
+				return;
 			assertLeaseValidOrHalt();
 			var so = connector.TryGetReadySocket();
 			if (so == null)
@@ -468,7 +480,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				long rc = r.getResultCode();
 				if (rc == GlobalCacheManagerConst.SessionRevoked
 						|| rc == GlobalCacheManagerConst.EpochMismatch) {
-					if (leaseState == LeaseState.ACTIVE || leaseState == LeaseState.DRAINING) {
+					if (!activeClose && (leaseState == LeaseState.ACTIVE || leaseState == LeaseState.DRAINING)) {
 						try {
 							markTaintedAndHalt("KeepAlive permanently rejected: code=" + rc);
 						} catch (Application.LeaseHaltedError ignored) {

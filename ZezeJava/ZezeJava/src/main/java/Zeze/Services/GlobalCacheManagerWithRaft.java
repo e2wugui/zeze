@@ -764,7 +764,7 @@ public class GlobalCacheManagerWithRaft
 					}
 					if (sender.leaseState != LeaseState.ACTIVE) {
 						rpc.Result.setState(StateInvalid);
-						rpc.SendResultCode(SessionRevoked);
+						rpc.SendResultCode(sender.resolveInactiveErrorCode());
 						return 0;
 					}
 					var proc = new Procedure(rocks, () -> {
@@ -1400,7 +1400,6 @@ public class GlobalCacheManagerWithRaft
 		long instanceId = rpc.Argument.getInstanceId();
 		long exitedInstanceId = rpc.Argument.getExitedInstanceId();
 		int hashIndex = rpc.Argument.getGlobalCacheManagerHashIndex();
-		long nowBoot = BootClock.bootTimeNanos();
 
 		var slotLock = serverSlotLock(serverId);
 		slotLock.lock();
@@ -1429,6 +1428,7 @@ public class GlobalCacheManagerWithRaft
 					boolean resendValid = false;
 					existingHolder.lock();
 					try {
+						long nowBoot = BootClock.bootTimeNanos();
 						if (existingHolder.leaseState == LeaseState.ACTIVE
 								&& !existingHolder.isExpired(nowBoot)
 								&& (existingHolder.permissionEpoch <= 0
@@ -1445,7 +1445,11 @@ public class GlobalCacheManagerWithRaft
 						rpc.SendResultCode(0);
 						return 0;
 					}
-					rpc.SendResultCode(SessionRevoked);
+					boolean locallyRevoked = existingHolder.permissionEpoch > 0
+							&& leaseCoordinator.isEpochRevokedLocal(existingHolder.permissionEpoch);
+					rpc.SendResultCode(locallyRevoked || isActiveFreshLeader(raft, term)
+							? SessionRevoked
+							: Zeze.Transaction.Procedure.RaftRetry);
 					return 0;
 				}
 			}
