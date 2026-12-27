@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadOnly {
+public final class BOnline extends Zeze.Transaction.Collections.MapValueBean implements BOnlineReadOnly {
     public static final long TYPEID = -7786403987996508020L;
 
     private Zeze.Builtin.Online.BLink _Link;
@@ -19,18 +19,6 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
     private long _ReliableNotifyConfirmIndex;
     private int _ServerId;
     private long _LogoutVersion;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_Link;
     private static final java.lang.invoke.VarHandle vh_LoginVersion;

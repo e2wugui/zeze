@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
+public final class BAny extends Zeze.Transaction.Collections.MapValueBean implements BAnyReadOnly {
     public static final long TYPEID = 5085416693215220301L;
 
     private final Zeze.Builtin.Game.Online.BAny.DynamicBean_Any _Any;
@@ -34,18 +34,6 @@ public final class BAny extends Zeze.Transaction.Bean implements BAnyReadOnly {
         protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
         }
-    }
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
     }
 
     public Zeze.Builtin.Game.Online.BAny.DynamicBean_Any getAny() {

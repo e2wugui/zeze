@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment", "override"})
-public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnly, Zeze.ILong2 {
+public final class BValue extends Zeze.Transaction.Collections.MapValueBean implements BValueReadOnly, Zeze.ILong2 {
     public static final long TYPEID = -9185494755353500202L;
 
     public static final int Enum1 = 4; // enum的注释
@@ -339,18 +339,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private final Zeze.Transaction.Collections.PList1<Long> _LongList;
     private static final Zeze.Transaction.Collections.List1Meta<Long> meta1_LongList
             = Zeze.Transaction.Collections.List1Meta.get(Long.class);
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_int_1;
     private static final java.lang.invoke.VarHandle vh_long2;

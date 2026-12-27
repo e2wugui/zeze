@@ -50,9 +50,9 @@ public class TestRejectedWriteKeepsInputBeanUnmanaged {
 	@Test
 	public void rejectedMapPutKeepsValueUnmanaged() {
 		var env = new Env();
-		var map = new PMap2<Long, EmptyBean>(Long.class, EmptyBean.class);
+		var map = new PMap2<>(Long.class, demo.Bean1.class);
 		map.initRootInfo(env.root, env.owner);
-		var candidate = new EmptyBean();
+		var candidate = new demo.Bean1();
 
 		assertThrows(IllegalStateException.class, () -> map.put(1L, candidate), "事务外写入必须被拒绝");
 		assertFalse(candidate.isManaged(), "拒绝路径不得污染输入bean归属");

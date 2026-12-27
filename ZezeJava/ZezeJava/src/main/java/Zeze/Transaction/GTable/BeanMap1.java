@@ -7,25 +7,15 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Collections.Map1Meta;
+import Zeze.Transaction.Collections.MapValueBean;
 import org.jspecify.annotations.Nullable;
 
 /** {@link GTable1} 的行容器 Bean，封装列键到值类型单元格的事务 {@code PMap1}。 */
 @SuppressWarnings({"EqualsAndHashcode", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public class BeanMap1<C, V> extends Bean implements Map<C, V>, BeanMap1ReadOnly<C, V> {
+public class BeanMap1<C, V> extends MapValueBean implements Map<C, V>, BeanMap1ReadOnly<C, V> {
 	public static final long TYPEID = -105464877273786005L;
 
 	private final Zeze.Transaction.Collections.PMap1<C, V> pMap1;
-	private @Nullable Object mapKey;
-
-	@Override
-	public void mapKey(Object mapKey) {
-		this.mapKey = mapKey;
-	}
-
-	@Override
-	public @Nullable Object mapKey() {
-		return mapKey;
-	}
 
 	public Zeze.Transaction.Collections.PMap1<C, V> getPMap1() {
 		return pMap1;

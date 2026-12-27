@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment"})
-public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnly {
+public final class BBatch extends Zeze.Transaction.Collections.MapValueBean implements BBatchReadOnly {
     public static final long TYPEID = -2614323448581124612L;
 
     private final Zeze.Transaction.Collections.PMap1<Zeze.Net.Binary, Zeze.Net.Binary> _Puts;
@@ -25,18 +25,6 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
             = Zeze.Transaction.Collections.Map1Meta.get(Zeze.Net.Binary.class, Integer.class);
 
     private boolean _Fenced;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_QueryIp;
     private static final java.lang.invoke.VarHandle vh_QueryPort;

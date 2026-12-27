@@ -4,14 +4,14 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Collections.Collection;
+import Zeze.Transaction.Collections.MapValueBean;
 import org.jspecify.annotations.Nullable;
 
 /** 动态类型 Bean 基类：运行时按 typeId 持有可替换的内部 bean，替换以 LogDynamic 日志参与事务与序列化。 */
-public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
+public abstract class DynamicBean extends MapValueBean implements DynamicBeanReadOnly {
 	private static final int VALUE_VARIABLE_ID = 1;
 
 	Bean bean;
-	private transient @Nullable Object mapKey;
 
 	/** 生成的字段包装类以自身作为 T，共享 copy 的协变返回实现。 */
 	public abstract static class Typed<T extends DynamicBean> extends DynamicBean {
@@ -224,16 +224,6 @@ public abstract class DynamicBean extends Bean implements DynamicBeanReadOnly {
 	@Override
 	protected void initChildrenRootInfoWithRedo(Record.RootInfo root) {
 		bean.initRootInfoWithRedo(root, this);
-	}
-
-	@Override
-	public @Nullable Object mapKey() {
-		return mapKey;
-	}
-
-	@Override
-	public void mapKey(Object mapKey) {
-		this.mapKey = mapKey;
 	}
 
 	@Override

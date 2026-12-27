@@ -38,7 +38,7 @@ public class TestPMapBeanKeyRejected {
 				() -> new PMap2<>(MyBean.class, BValue.class), "PMap2必须拒绝Bean key（哈希漏命中）");
 		Assertions.assertThrows(IllegalArgumentException.class,
 				() -> new PMap2<>(MyBean.class, BValue.class, BValue::new),
-				"PMap2(Supplier)构造器同样必须拒绝（Supplier形态要求V extends Bean）");
+				"PMap2(Supplier)构造器同样必须拒绝 Bean 键");
 		Assertions.assertThrows(IllegalArgumentException.class,
 				() -> new PMap2<>(Map2Meta.get(MyBean.class, BValue.DynamicBean_map26.class)),
 				"动态 PMap2 的 Meta 工厂同样必须拒绝 Bean key");

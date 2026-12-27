@@ -6,25 +6,13 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment"})
-public final class BPrepareBatch extends Zeze.Transaction.Bean implements BPrepareBatchReadOnly {
+public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBean implements BPrepareBatchReadOnly {
     public static final long TYPEID = 216908947802855063L;
 
     private String _Master; // 用来纠错
     private String _Database; // 用来纠错
     private String _Table; // 用来纠错
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Dbh2.BBatch> _Batch;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_Master;
     private static final java.lang.invoke.VarHandle vh_Database;

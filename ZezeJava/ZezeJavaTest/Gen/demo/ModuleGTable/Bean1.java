@@ -6,22 +6,10 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class Bean1 extends Zeze.Transaction.Bean implements Bean1ReadOnly {
+public final class Bean1 extends Zeze.Transaction.Collections.MapValueBean implements Bean1ReadOnly {
     public static final long TYPEID = -7194090735740848088L;
 
     private int _IntVar;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_IntVar;
 

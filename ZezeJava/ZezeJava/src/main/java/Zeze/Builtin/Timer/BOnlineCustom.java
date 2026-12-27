@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 // 保存真正的用户自定义数据
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlineCustomReadOnly {
+public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBean implements BOnlineCustomReadOnly {
     public static final long TYPEID = 4804037996721232525L;
 
     private final Zeze.Builtin.Timer.BOnlineCustom.DynamicBean_CustomData _CustomData;
@@ -35,18 +35,6 @@ public final class BOnlineCustom extends Zeze.Transaction.Bean implements BOnlin
         protected Zeze.Transaction.Bean toBean(long _t_) {
             return Zeze.Component.Timer.createOnlineBeanFromSpecialTypeId(_t_);
         }
-    }
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
     }
 
     public Zeze.Builtin.Timer.BOnlineCustom.DynamicBean_CustomData getCustomData() {

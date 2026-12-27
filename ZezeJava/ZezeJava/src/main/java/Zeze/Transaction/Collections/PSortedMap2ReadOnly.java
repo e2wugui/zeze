@@ -12,12 +12,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.SortedMap;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 import java.util.Map.Entry;
 
 /** PSortedMap2 的只读视图：值以只读类型暴露，修改入口抛 UnsupportedOperationException。 */
-public class PSortedMap2ReadOnly<K extends Comparable<K>, V extends Bean, VReadOnly>
+public class PSortedMap2ReadOnly<K extends Comparable<K>, V extends MapValueBean, VReadOnly>
 		implements Iterable<Map.Entry<K, VReadOnly>> {
 	private final PSortedMap2<K, V> map;
 

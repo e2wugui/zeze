@@ -14,7 +14,7 @@ import Zeze.Util.Task;
 import org.jspecify.annotations.Nullable;
 
 /** Map2 消费日志的共用载荷；具体家族只决定容器、键顺序和最终源值的定位。 */
-abstract class Map2ChangeBase<K, V extends Bean, M extends BeanValueMapMeta<K, V>> extends BeanChange {
+abstract class Map2ChangeBase<K, V extends MapValueBean, M extends BeanValueMapMeta<K, V>> extends BeanChange {
 	final M meta;
 	/**
 	 * 结构增量单容器：value 非 null 为替换项，null 为删除标记。
@@ -74,9 +74,8 @@ abstract class Map2ChangeBase<K, V extends Bean, M extends BeanValueMapMeta<K, V
 	@Override
 	protected boolean addChild(Bean source, Change vlog) {
 		var child = (BeanChange)vlog;
-		var item = child.getSource();
-		if (item == null)
-			throw new IllegalStateException("map change requires a source Bean");
+		if (!(child.getSource() instanceof MapValueBean item))
+			throw new IllegalStateException("map change requires a source MapValueBean");
 		var mapKey = item.mapKey();
 		if (mapKey == null)
 			throw new IllegalStateException("map change requires a source key");

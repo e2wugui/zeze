@@ -23,7 +23,7 @@ import Zeze.Collections.Persistents;
  * 事务 Map（2系）：Bean 值受管，原位修改同样记账。
  * 未受管 Map 可暂存受管值的引用；值仍归原容器所有，不能随临时 Map 再次挂接受管。
  */
-public class PMap2<K, V extends Bean> extends PMap<K, V> {
+public class PMap2<K, V extends MapValueBean> extends PMap<K, V> {
 	protected final Map2Meta<K, V> meta;
 
 	public PMap2(Class<K> keyClass, Class<V> valueClass) {
@@ -165,7 +165,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static <K, V extends Bean> V copyEntryNoValidate(K k, V v) {
+	private static <K, V extends MapValueBean> V copyEntryNoValidate(K k, V v) {
 		var value = (V)v.copy();
 		// mapKey 属瞬态容器定位信息，不由 Bean.copy 复制，须重新绑定。
 		stageMapValue(k, value);
@@ -173,7 +173,7 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static <K, V extends Bean> org.pcollections.PMap<K, V> copyEntries(
+	private static <K, V extends MapValueBean> org.pcollections.PMap<K, V> copyEntries(
 			org.pcollections.PMap<K, V> source, Map2Meta<K, V> targetMeta) {
 		if (!targetMeta.hasValueValidator())
 			return Persistents.mapMapValues(source, PMap2::copyEntryNoValidate);

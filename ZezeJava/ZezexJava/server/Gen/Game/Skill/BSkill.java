@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnly {
+public final class BSkill extends Zeze.Transaction.Collections.MapValueBean implements BSkillReadOnly {
     public static final long TYPEID = -567310546869368175L;
 
     private int _Id;
@@ -42,18 +42,6 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
                 return new Game.Skill.BSkillAttackExtra();
             return null;
         }
-    }
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
     }
 
     private static final java.lang.invoke.VarHandle vh_Id;

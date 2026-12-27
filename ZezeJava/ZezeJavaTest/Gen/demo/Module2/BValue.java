@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment"})
-public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnly {
+public final class BValue extends Zeze.Transaction.Collections.MapValueBean implements BValueReadOnly {
     public static final long TYPEID = 3672513970861237847L;
 
     private int _s; // com aa
@@ -17,18 +17,6 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
     private final Zeze.Transaction.Collections.PSortedMap1<Integer, Integer> _psortedmap; // com aa
     private static final Zeze.Transaction.Collections.SortedMap1Meta<Integer, Integer> meta2_psortedmap
             = Zeze.Transaction.Collections.SortedMap1Meta.get(Integer.class, Integer.class);
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_s;
 

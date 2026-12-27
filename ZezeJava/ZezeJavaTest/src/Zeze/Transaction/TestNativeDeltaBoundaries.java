@@ -203,21 +203,10 @@ public class TestNativeDeltaBoundaries {
 	// 手写派生 Bean。完整值有父类分隔符，增量按唯一字段号分派。
 	public static final class Bucket extends BeanBase {
 		final PList2<BValue> items = new PList2<>(BValue.class);
-		private @Nullable Object key;
 
 		@SuppressWarnings("deprecation")
 		public Bucket() {
 			items.variableId(2);
-		}
-
-		@Override
-		public void mapKey(Object key) {
-			this.key = key;
-		}
-
-		@Override
-		public @Nullable Object mapKey() {
-			return key;
 		}
 
 		@Override

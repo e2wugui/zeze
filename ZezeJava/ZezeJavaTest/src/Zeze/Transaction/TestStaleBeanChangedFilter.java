@@ -65,9 +65,9 @@ public class TestStaleBeanChangedFilter {
 	public void testMap2StaleChangeFiltered() {
 		// master侧：put覆盖后 map.get("k")==current，stale是被顶替的旧bean。
 		var stale = new BValue();
-		stale.mapKey("k");
 		var current = new BValue();
 		var map = new PMap2<String, BValue>(String.class, BValue.class);
+		map.put("k", stale);
 		map.put("k", current);
 		@SuppressWarnings("unchecked")
 		var log = (Map2Change<String, BValue>)Map2TestSupport.collect(map, newBeanChange(stale, 9));
@@ -82,9 +82,9 @@ public class TestStaleBeanChangedFilter {
 	@Test
 	public void testSortedMap2StaleChangeFiltered() {
 		var stale = new BValue();
-		stale.mapKey("k");
 		var current = new BValue();
 		var map = new PSortedMap2<String, BValue>(String.class, BValue.class);
+		map.put("k", stale);
 		map.put("k", current);
 		@SuppressWarnings("unchecked")
 		var log = (SortedMap2Change<String, BValue>)Map2TestSupport.collect(map, newBeanChange(stale, 9));

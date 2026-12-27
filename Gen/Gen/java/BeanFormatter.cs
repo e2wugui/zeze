@@ -94,7 +94,8 @@ namespace Zeze.Gen.java
                 sw.WriteLine($"@SuppressWarnings({{{extraSuppress1}\"ConstantConditions\", \"ConstantValue\", \"RedundantIfStatement\", \"RedundantSuppression\", \"SuspiciousNameCombination\", \"SwitchStatementWithTooFewBranches\"{extraSuppress2}, \"UnusedAssignment\"{extraSuppress3}}})");
                 var final = bean.Extendable ? "" : "final ";
                 var extraInterface = bean.Interface == "" ? "" : ", " + bean.Interface;
-                sw.WriteLine($"public {final}class {bean.Name} extends Zeze.Transaction.Bean implements {bean.Name}ReadOnly{extraInterface} {{");
+                var baseClass = bean.MapKeyTypes.Count > 0 ? "Zeze.Transaction.Collections.MapValueBean" : "Zeze.Transaction.Bean";
+                sw.WriteLine($"public {final}class {bean.Name} extends {baseClass} implements {bean.Name}ReadOnly{extraInterface} {{");
                 WriteDefine(sw, project);
                 if (Program.isData(bean))
                 {

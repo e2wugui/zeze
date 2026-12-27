@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 // gs to link
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment"})
-public final class BModule extends Zeze.Transaction.Bean implements BModuleReadOnly {
+public final class BModule extends Zeze.Transaction.Collections.MapValueBean implements BModuleReadOnly {
     public static final long TYPEID = 5883923521926593765L;
 
     public static final int ChoiceTypeDefault = 0; // 默认是ChoiceTypeRequest
@@ -20,18 +20,6 @@ public final class BModule extends Zeze.Transaction.Bean implements BModuleReadO
 
     private int _ChoiceType;
     private boolean _Dynamic;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_ChoiceType;
     private static final java.lang.invoke.VarHandle vh_Dynamic;

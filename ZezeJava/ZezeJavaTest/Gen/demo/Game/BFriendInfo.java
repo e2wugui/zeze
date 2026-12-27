@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BFriendInfo extends Zeze.Transaction.Bean implements BFriendInfoReadOnly {
+public final class BFriendInfo extends Zeze.Transaction.Collections.MapValueBean implements BFriendInfoReadOnly {
     public static final long TYPEID = 9041822842771478332L;
 
     private long _FriendId;
@@ -14,18 +14,6 @@ public final class BFriendInfo extends Zeze.Transaction.Bean implements BFriendI
     private int _GroupId;
     private String _Remark;
     private long _AddTimeMs;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_FriendId;
     private static final java.lang.invoke.VarHandle vh_Intimacy;

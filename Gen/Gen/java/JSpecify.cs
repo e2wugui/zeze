@@ -58,8 +58,7 @@ namespace Zeze.Gen.java
         /// <summary>
         /// bean 文件是否需要 import org.jspecify.annotations.Nullable：
         /// ① 顶层普通 bean（Base 为空）——unknown 字段支持生成 byte @Nullable [] _unknown_ 与 unknown()；
-        /// ② MapKeyTypes 非空——生成 @Nullable 的 __zeze_map_key__ 与 mapKey()；
-        /// ③ 存在 switch 变体的 dynamic 变量——工厂兜底 return null 标 @Nullable。
+        /// ② 存在 switch 变体的 dynamic 变量——工厂兜底 return null 标 @Nullable。
         /// 转发变体（DynamicParams 指定目标方法）不标 @Nullable，不算数。
         /// OnlyData bean 走 javadata 路径：没有 unknown 字段和 mapKey，只有 toData 兜底用 @Nullable。
         /// </summary>
@@ -84,7 +83,7 @@ namespace Zeze.Gen.java
                 return false;
             }
 
-            if (bean.Base == "" || bean.MapKeyTypes.Count > 0)
+            if (bean.Base == "")
                 return true;
 
             foreach (var v in bean.Variables)

@@ -36,29 +36,29 @@ public abstract class Collection extends Bean {
 		attachChild(rootInfo, child, false);
 	}
 
-	private void attachMapValue(@Nullable RootInfo root, Object key, Bean value, boolean withRedo) {
+	private void attachMapValue(@Nullable RootInfo root, Object key, MapValueBean value, boolean withRedo) {
 		attachChild(root, value, withRedo);
 		// 挂接成功后才绑定最终键，避免重复挂接失败时改写原容器的定位信息。
-		value.mapKey(key);
+		value.bindMapKey(key);
 	}
 
-	final void attachMapValueWithRedo(Object key, Bean value) {
+	final void attachMapValueWithRedo(Object key, MapValueBean value) {
 		attachMapValue(rootInfo, key, value, true);
 	}
 
-	final void attachMapValue(Object key, Bean value) {
+	final void attachMapValue(Object key, MapValueBean value) {
 		attachMapValue(rootInfo, key, value, false);
 	}
 
-	final void attachMapValues(RootInfo root, Map<?, ? extends Bean> values, boolean withRedo) {
+	final void attachMapValues(RootInfo root, Map<?, ? extends MapValueBean> values, boolean withRedo) {
 		if (!values.isEmpty())
 			values.forEach((key, value) -> attachMapValue(root, key, value, withRedo));
 	}
 
 	/** 临时映射可以借用受管值，只有未受管值允许暂存定位键。 */
-	static void stageMapValue(Object key, Bean value) {
+	static void stageMapValue(Object key, MapValueBean value) {
 		if (!value.isManaged())
-			value.mapKey(key);
+			value.bindMapKey(key);
 	}
 
 	final Bean requireParent() {

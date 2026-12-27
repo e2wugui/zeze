@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 // buf 应该尽量通过配置控制：冲突，覆盖，增加属性，生命期等
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
+public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implements BBufReadOnly {
     public static final long TYPEID = -4634900835369009583L;
 
     private int _Id;
@@ -45,18 +45,6 @@ public final class BBuf extends Zeze.Transaction.Bean implements BBufReadOnly {
                 return new Game.Buf.BBufExtra();
             return null;
         }
-    }
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
     }
 
     private static final java.lang.invoke.VarHandle vh_Id;

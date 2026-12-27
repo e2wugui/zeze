@@ -6,36 +6,24 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanChange;
+import Zeze.Transaction.DynamicBean;
 import Zeze.Transaction.EmptyBean;
+import Zeze.Transaction.GTable.BeanMap1;
+import Zeze.Transaction.GTable.BeanMap2;
 import Zeze.Transaction.Record;
 import Zeze.Transaction.TableKey;
 import harness.Fast;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestMapValueKeyOwnership {
-    public static class Value extends Bean {
-        private @Nullable Object key;
-
-        public Value() {
-        }
-
-        @Override
-        public @Nullable Object mapKey() {
-            return key;
-        }
-
-        @Override
-        public void mapKey(Object value) {
-            key = value;
-        }
-
+    public static class Value extends MapValueBean {
         @Override
         public void encode(ByteBuffer bb) {
             bb.WriteByte(0);
@@ -44,6 +32,27 @@ public class TestMapValueKeyOwnership {
         @Override
         public void decode(IByteBuffer bb) {
             bb.ReadByte();
+        }
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public void rawMetadataRejectsOrdinaryBeans() {
+        Class plain = EmptyBean.class;
+        assertThrows(IllegalArgumentException.class, () -> Map2Meta.get(Integer.class, plain));
+        assertThrows(IllegalArgumentException.class, () -> SortedMap2Meta.get(Integer.class, plain));
+        assertThrows(IllegalArgumentException.class, () -> Map2Meta.create(Integer.class, plain, Value::new));
+    }
+
+    @Test
+    public void mapKeyIsReadOnlyOutsideCollections() throws NoSuchMethodException {
+        assertThrows(NoSuchMethodException.class, () -> Bean.class.getMethod("mapKey"));
+        assertThrows(NoSuchMethodException.class, () -> Bean.class.getMethod("mapKey", Object.class));
+        for (var type : new Class<?>[]{MapValueBean.class, demo.Module1.BValue.class,
+                DynamicBean.class, BeanMap1.class, BeanMap2.class}) {
+            assertEquals(Object.class, type.getMethod("mapKey").getReturnType());
+            assertThrows(NoSuchMethodException.class, () -> type.getMethod("mapKey", Object.class));
+            assertThrows(NoSuchMethodException.class, () -> type.getMethod("bindMapKey", Object.class));
         }
     }
 

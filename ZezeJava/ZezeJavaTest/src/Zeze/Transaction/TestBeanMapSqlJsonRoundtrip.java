@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Helper;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Bean;
+import Zeze.Transaction.Collections.MapValueBean;
 import Zeze.Transaction.GTable.BeanMap1;
 import Zeze.Transaction.GTable.BeanMap2;
 import harness.Fast;
@@ -29,19 +29,8 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestBeanMapSqlJsonRoundtrip {
 
-	public static class MB extends Bean {
+	public static class MB extends MapValueBean {
 		public long v;
-		private transient @Nullable Object mapKey;
-
-		@Override
-		public @Nullable Object mapKey() {
-			return mapKey;
-		}
-
-		@Override
-		public void mapKey(Object mapKey) {
-			this.mapKey = mapKey;
-		}
 
 		@Override
 		public void encode(ByteBuffer bb) {

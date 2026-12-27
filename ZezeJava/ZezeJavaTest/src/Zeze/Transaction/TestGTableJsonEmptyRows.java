@@ -2,6 +2,7 @@ package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
+import Zeze.Transaction.Collections.MapValueBean;
 import Zeze.Transaction.GTable.GTable1;
 import Zeze.Transaction.GTable.GTable2;
 import Zeze.Util.Json;
@@ -11,9 +12,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 public class TestGTableJsonEmptyRows {
-	public static class Value extends Bean {
+	public static class Value extends MapValueBean {
 		public int value;
-		private transient Object key;
 
 		@Override
 		public void encode(ByteBuffer bb) {
@@ -31,16 +31,6 @@ public class TestGTableJsonEmptyRows {
 			} else
 				value = 0;
 			bb.skipAllUnknownFields(tag);
-		}
-
-		@Override
-		public Object mapKey() {
-			return key;
-		}
-
-		@Override
-		public void mapKey(Object key) {
-			this.key = key;
 		}
 	}
 

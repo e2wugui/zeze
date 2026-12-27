@@ -7,6 +7,7 @@ import Zeze.Transaction.Collections.List1Meta;
 import Zeze.Transaction.Collections.List2Meta;
 import Zeze.Transaction.Collections.Map1Meta;
 import Zeze.Transaction.Collections.Map2Meta;
+import Zeze.Transaction.Collections.MapValueBean;
 import Zeze.Transaction.Collections.Set1Meta;
 import Zeze.Transaction.Collections.SortedMap1Meta;
 import Zeze.Transaction.Collections.SortedMap2Meta;
@@ -40,7 +41,7 @@ public class TestMetaFactoryBeanRejected {
 		}
 	}
 
-	public abstract static class AbstractBean extends Bean {
+	public abstract static class AbstractBean extends MapValueBean {
 		protected AbstractBean() {
 		}
 

@@ -240,15 +240,6 @@ public abstract non-sealed class Bean implements TypedSerializable {
 		return (int)(hash64 ^ (hash64 >> 32));
 	}
 
-	// 生成子类在放入集合前返回 null，基类不支持。
-	public @Nullable Object mapKey() {
-		throw new UnsupportedOperationException(getClass().getName());
-	}
-
-	public void mapKey(Object mapKey) {
-		throw new UnsupportedOperationException(getClass().getName());
-	}
-
 	/**
 	 * 仅对非受管 Bean 从增量字节流原地复现字段变更；遇到未知字段按 wire tag 跳过。
 	 * 失败时目标对象可能处于部分修改状态，调用方不应继续复用该对象。

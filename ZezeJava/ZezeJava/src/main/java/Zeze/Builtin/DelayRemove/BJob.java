@@ -6,23 +6,11 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BJob extends Zeze.Transaction.Bean implements BJobReadOnly {
+public final class BJob extends Zeze.Transaction.Collections.MapValueBean implements BJobReadOnly {
     public static final long TYPEID = -489344497836886892L;
 
     private String _JobHandleName;
     private Zeze.Net.Binary _JobState;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_JobHandleName;
     private static final java.lang.invoke.VarHandle vh_JobState;

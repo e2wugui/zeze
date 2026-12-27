@@ -1,9 +1,9 @@
 package Zeze.Transaction.GTable;
 
-import Zeze.Transaction.Bean;
+import Zeze.Transaction.Collections.MapValueBean;
 
 /** {@link BeanMap2} 的只读视图接口。 */
-public interface BeanMap2ReadOnly<K, V extends Bean, VReadOnly> {
+public interface BeanMap2ReadOnly<K, V extends MapValueBean, VReadOnly> {
     long typeId();
     void encode(Zeze.Serialize.ByteBuffer _o_);
     boolean negativeCheck();

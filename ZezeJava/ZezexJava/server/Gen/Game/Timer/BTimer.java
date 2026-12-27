@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnly {
+public final class BTimer extends Zeze.Transaction.Collections.MapValueBean implements BTimerReadOnly {
     public static final long TYPEID = 3400360918189463633L;
 
     private long _TimerId;
@@ -14,18 +14,6 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
     private long _Delay; // 首次延迟时间(毫秒)
     private long _Period; // 周期时间(毫秒), -1表示只有首次延迟
     private long _RemainTimes; // -1 表示不限次数。
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_TimerId;
     private static final java.lang.invoke.VarHandle vh_Name;

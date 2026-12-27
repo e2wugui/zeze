@@ -7,25 +7,15 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Collections.Map2Meta;
+import Zeze.Transaction.Collections.MapValueBean;
 import org.jspecify.annotations.Nullable;
 
 /** {@link GTable2} 的行容器 Bean，封装列键到受管 Bean 单元格的事务 {@code PMap2}。 */
 @SuppressWarnings({"EqualsAndHashcode", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BeanMap2<C, V extends Bean, VReadOnly> extends Bean implements Map<C, V>, BeanMap2ReadOnly<C, V, VReadOnly> {
+public final class BeanMap2<C, V extends MapValueBean, VReadOnly> extends MapValueBean implements Map<C, V>, BeanMap2ReadOnly<C, V, VReadOnly> {
 	public static final long TYPEID = 2968992468344472794L;
 
 	private final Zeze.Transaction.Collections.PMap2<C, V> pMap2;
-	private @Nullable Object mapKey;
-
-	@Override
-	public void mapKey(Object mapKey) {
-		this.mapKey = mapKey;
-	}
-
-	@Override
-	public @Nullable Object mapKey() {
-		return mapKey;
-	}
 
 	public Zeze.Transaction.Collections.PMap2<C, V> getPMap2() {
 		return pMap2;
@@ -72,7 +62,7 @@ public final class BeanMap2<C, V extends Bean, VReadOnly> extends Bean implement
 		return _c_;
 	}
 
-	public static <C extends Comparable<C>, V extends Bean, VReadOnly>
+	public static <C extends Comparable<C>, V extends MapValueBean, VReadOnly>
 	void swap(BeanMap2<C, V, VReadOnly> _a_, BeanMap2<C, V, VReadOnly> _b_) {
 		var _s_ = _a_.copy();
 		_a_.assign(_b_);

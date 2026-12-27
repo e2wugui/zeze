@@ -21,15 +21,15 @@ public final class ChangeFixture {
 	private ChangeFixture() {
 	}
 
-	public static <K, V extends Bean> Map2Change<K, V> wireChange(PMap2<K, V> map) {
+	public static <K, V extends MapValueBean> Map2Change<K, V> wireChange(PMap2<K, V> map) {
 		return new Map2Change<>(map.variableId(), null, map.getMeta(), null);
 	}
 
-	public static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> wireChange(PSortedMap2<K, V> map) {
+	public static <K extends Comparable<K>, V extends MapValueBean> SortedMap2Change<K, V> wireChange(PSortedMap2<K, V> map) {
 		return new SortedMap2Change<>(map.variableId(), null, map.comparator(), map.getMeta(), null);
 	}
 
-	public static <K, V extends Bean> Map2Change<K, V> replacement(PMap2<K, V> map, K key, V value) {
+	public static <K, V extends MapValueBean> Map2Change<K, V> replacement(PMap2<K, V> map, K key, V value) {
 		var values = new HashMap<K, @Nullable V>();
 		values.put(key, value);
 		return new Map2Change<>(map.variableId(), null, map.getMeta(), values);
@@ -44,22 +44,22 @@ public final class ChangeFixture {
 		return bb;
 	}
 
-	public static <K, V extends Bean> Map<K, @Nullable V> modifiedSnapshot(Map2Change<K, V> change) {
+	public static <K, V extends MapValueBean> Map<K, @Nullable V> modifiedSnapshot(Map2Change<K, V> change) {
 		return new LinkedHashMap<>(change.modifiedForRead());
 	}
 
-	public static <K extends Comparable<K>, V extends Bean> Map<K, @Nullable V> modifiedSnapshot(SortedMap2Change<K, V> change) {
+	public static <K extends Comparable<K>, V extends MapValueBean> Map<K, @Nullable V> modifiedSnapshot(SortedMap2Change<K, V> change) {
 		var result = new TreeMap<K, @Nullable V>(change.comparator());
 		result.putAll(change.modifiedForRead());
 		return result;
 	}
 
 	/** 仅用于验证容器身份，禁止修改借用的内容。 */
-	public static <K, V extends Bean> Map<K, @Nullable V> borrowedModified(Map2Change<K, V> change) {
+	public static <K, V extends MapValueBean> Map<K, @Nullable V> borrowedModified(Map2Change<K, V> change) {
 		return change.modifiedForRead();
 	}
 
-	public static <K extends Comparable<K>, V extends Bean> Map<K, @Nullable V> borrowedModified(SortedMap2Change<K, V> change) {
+	public static <K extends Comparable<K>, V extends MapValueBean> Map<K, @Nullable V> borrowedModified(SortedMap2Change<K, V> change) {
 		return change.modifiedForRead();
 	}
 
@@ -90,7 +90,7 @@ public final class ChangeFixture {
 		return result;
 	}
 
-	static <K, V extends Bean> Map2Change<K, V> mapDelta(
+	static <K, V extends MapValueBean> Map2Change<K, V> mapDelta(
 			PMap2<K, V> map, Consumer<MapTxnLog<K, V>> edit) {
 		Map2TestSupport.attach(map);
 		var transaction = Transaction.create(new Locks());
@@ -106,7 +106,7 @@ public final class ChangeFixture {
 		}
 	}
 
-	static <K extends Comparable<K>, V extends Bean> SortedMap2Change<K, V> sortedDelta(
+	static <K extends Comparable<K>, V extends MapValueBean> SortedMap2Change<K, V> sortedDelta(
 			PSortedMap2<K, V> map, Consumer<SortedMapTxnLog<K, V>> edit) {
 		Map2TestSupport.attach(map);
 		var transaction = Transaction.create(new Locks());

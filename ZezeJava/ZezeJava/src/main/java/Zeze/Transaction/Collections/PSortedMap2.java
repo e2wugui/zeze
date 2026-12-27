@@ -22,7 +22,7 @@ import org.pcollections.TreePMap;
  * 事务 SortedMap（2系）：Comparable 键，Bean 值受管。
  * 未受管 Map 可暂存受管值的引用；值仍归原容器所有，不能随临时 Map 再次挂接受管。
  */
-public class PSortedMap2<K extends Comparable<K>, V extends Bean> extends PSortedMap<K, V> {
+public class PSortedMap2<K extends Comparable<K>, V extends MapValueBean> extends PSortedMap<K, V> {
 	protected final SortedMap2Meta<K, V> meta;
 
 	public PSortedMap2(Class<K> keyClass, Class<V> valueClass) {

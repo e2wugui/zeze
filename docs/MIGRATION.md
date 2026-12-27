@@ -235,6 +235,14 @@ Remove 返回 null，Put 完整解码后替换，Edit 原位修改已有对象�
 
 二进制仍写字段编号和载荷，SQL JSON 仍写 `typeId` 和 `bean`。编号现在由事务可见的值推导。自定义 `toTypeId` 须稳定、无副作用，不能依赖可变业务字段或当前事务。检查每个合法编号在工厂创建、解包后能否映回原编号。若多个旧编号指向同一类型，重新编码会写入正向映射的规范编号。升级前应核实旧读端接受该编号，以及业务是否要求保留别名。需要透明转发未知载荷的开放映射可使用 `RawBean` 保存原编号和字节。
 
+### 3.5 Java 事务映射值的定位键
+
+升级 Java 运行库时，用配套的 Gen 重新生成映射值并重新编译调用方。映射值的泛型上界改为 `MapValueBean`，部分方法的 JVM 签名随之改变。持久化和增量的二进制编码保持不变。
+
+- 手写的 `PMap2`、`PSortedMap2` 和 `GTable2` 值类型应继承 `Zeze.Transaction.Collections.MapValueBean`，删除原有定位键字段和两个 `mapKey` 方法。已有继承链时，在原来直接继承 `Bean` 的那一层调整基类。`DynamicBean` 已完成适配。
+- `Bean` 不再声明 `mapKey()`。处理映射值的泛型方法改用 `V extends MapValueBean`。通用代码先用 `if (bean instanceof MapValueBean value)` 判断类型，再读 `value.mapKey()`。
+- 移除 `value.mapKey(key)` 调用。通过 `map.put(key, value)` 或批量写入建立映射关系，仍可用 `value.mapKey()` 读取定位键。向另一个受管映射写入已有受管值时，先用 `copy()` 创建独立副本。
+
 ## 4. 配置迁移（zeze.xml）
 
 升级前必查：

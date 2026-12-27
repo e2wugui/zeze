@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BQuestState extends Zeze.Transaction.Bean implements BQuestStateReadOnly {
+public final class BQuestState extends Zeze.Transaction.Collections.MapValueBean implements BQuestStateReadOnly {
     public static final long TYPEID = -6050575425198898871L;
 
     private int _QuestId;
@@ -14,18 +14,6 @@ public final class BQuestState extends Zeze.Transaction.Bean implements BQuestSt
     private int _Target;
     private int _State;
     private long _UpdateTimeMs;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_QuestId;
     private static final java.lang.invoke.VarHandle vh_Progress;

@@ -6,25 +6,13 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment"})
-public final class BSimple extends Zeze.Transaction.Bean implements BSimpleReadOnly {
+public final class BSimple extends Zeze.Transaction.Collections.MapValueBean implements BSimpleReadOnly {
     public static final long TYPEID = 4513771153805810055L;
 
     private int _int_1; // com aa
     private long _long2; // com aa
     private String _string3; // com aa
     private final Zeze.Transaction.Collections.CollOne<demo.Module1.BRemoved2> _removed; // com aa
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_int_1;
     private static final java.lang.invoke.VarHandle vh_long2;

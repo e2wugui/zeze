@@ -6,25 +6,13 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnly {
+public final class BLocal extends Zeze.Transaction.Collections.MapValueBean implements BLocalReadOnly {
     public static final long TYPEID = -6330089022826554666L;
 
     private long _LoginVersion;
     private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Online.BAny> _Datas;
     private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Online.BAny> meta2_Datas
             = Zeze.Transaction.Collections.Map2Meta.get(String.class, Zeze.Builtin.Online.BAny.class);
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_LoginVersion;
 

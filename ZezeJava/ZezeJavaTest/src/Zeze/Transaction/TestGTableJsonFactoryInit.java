@@ -2,8 +2,6 @@ package Zeze.Transaction;
 
 import static java.util.Objects.requireNonNull;
 
-import org.jspecify.annotations.Nullable;
-
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Bean;
+import Zeze.Transaction.Collections.MapValueBean;
 import Zeze.Transaction.GTable.GTable1;
 import Zeze.Transaction.GTable.GTable2;
 import Zeze.Util.Json;
@@ -42,20 +40,8 @@ public class TestGTableJsonFactoryInit {
 	public static class M3 extends Marker {
 	}
 
-	public static abstract class Marker extends Bean {
+	public static abstract class Marker extends MapValueBean {
 		public long v;
-		@SuppressWarnings("FieldNameHidesFieldInSuperclass")
-		private transient @Nullable Object mapKey;
-
-		@Override
-		public @Nullable Object mapKey() {
-			return mapKey;
-		}
-
-		@Override
-		public void mapKey(Object mapKey) {
-			this.mapKey = mapKey;
-		}
 
 		@Override
 		public void encode(ByteBuffer bb) {

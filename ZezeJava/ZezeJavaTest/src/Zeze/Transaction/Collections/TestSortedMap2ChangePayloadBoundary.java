@@ -16,7 +16,6 @@ public class TestSortedMap2ChangePayloadBoundary {
 		var values = new java.util.HashMap<Long, BValue>();
 		var leader = new SortedMap2Change<Long, BValue>(0, null, null, meta, values);
 		var v1 = new BValue();
-		v1.mapKey(1L);
 		v1.setInt_1(73);
 		values.put(1L, v1);
 		var bb = ByteBuffer.Allocate();

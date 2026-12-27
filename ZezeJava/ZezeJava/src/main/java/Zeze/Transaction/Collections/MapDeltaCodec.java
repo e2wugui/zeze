@@ -40,7 +40,7 @@ final class MapDeltaCodec {
 		bb.WriteByte(0);
 	}
 
-	static <K, V extends Bean> void encodeBeans(ByteBuffer bb, BeanValueMapMeta<K, V> meta,
+	static <K, V extends MapValueBean> void encodeBeans(ByteBuffer bb, BeanValueMapMeta<K, V> meta,
 			Map<K, @Nullable V> modified, Map<K, BeanChange> edits) {
 		int last = encodeModified(bb, meta, meta.valueEncodeType, (out, value) -> value.encode(out), modified);
 		if (!edits.isEmpty()) {
@@ -93,7 +93,7 @@ final class MapDeltaCodec {
 		return apply(bb, map, meta, codec.encodeType, (in, key) -> codec.decoder.apply(in), null);
 	}
 
-	static <K, V extends Bean> PMap<K, V> applyBeans(IByteBuffer bb, PMap<K, V> map, BeanValueMapMeta<K, V> meta,
+	static <K, V extends MapValueBean> PMap<K, V> applyBeans(IByteBuffer bb, PMap<K, V> map, BeanValueMapMeta<K, V> meta,
 													Collection owner) {
 		return apply(bb, map, meta, meta.valueEncodeType, (in, key) -> {
 			V value = meta.createValue();

@@ -4,12 +4,11 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import Zeze.Transaction.Bean;
 import Zeze.Util.Reflect;
 import org.jspecify.annotations.Nullable;
 
 /** PMap2 及 GTable 中以受管 Bean 为值的 Map 元数据。 */
-public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
+public final class Map2Meta<K, V extends MapValueBean> extends BeanValueMapMeta<K, V> {
 	private static final String FAMILY = "PMap2/GTable2 (Map2Change)";
 	private static final MapMetaCache<Map2Meta<?, ?>> metas
 			= new MapMetaCache<>(FAMILY, false, Map2Meta::newChecked);
@@ -26,7 +25,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 		this.valueValidator = valueValidator;
 	}
 
-	private static <K, V extends Bean> Map2Meta<K, V> newChecked(Class<?> keyType, Class<?> valueType) {
+	private static <K, V extends MapValueBean> Map2Meta<K, V> newChecked(Class<?> keyType, Class<?> valueType) {
 		MetaRules.checkConcreteBeanValue(FAMILY, valueType);
 		//noinspection unchecked
 		return new Map2Meta<>((Class<K>)keyType, (Class<V>)valueType);
@@ -42,14 +41,14 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	}
 
 	/** 按键和值的类型获取共享元数据，值用默认构造器创建。 */
-	public static <K, V extends Bean> Map2Meta<K, V> get(Class<K> keyClass,
+	public static <K, V extends MapValueBean> Map2Meta<K, V> get(Class<K> keyClass,
 														 Class<V> valueClass) {
 		//noinspection unchecked
 		return (Map2Meta<K, V>)metas.get(keyClass, valueClass);
 	}
 
 	/** 用自定义工厂创建独立元数据。 */
-	public static <K, V extends Bean> Map2Meta<K, V> create(Class<K> keyClass,
+	public static <K, V extends MapValueBean> Map2Meta<K, V> create(Class<K> keyClass,
 															Class<V> valueClass,
 															Supplier<V> valueCtor) {
 		Objects.requireNonNull(valueCtor, "valueCtor");
@@ -60,7 +59,7 @@ public final class Map2Meta<K, V extends Bean> extends BeanValueMapMeta<K, V> {
 	}
 
 	/** GTable 外层行 Map 元数据，挂接前通过校验器核对行的内层 Meta。 */
-	public static <K, V extends Bean> Map2Meta<K, V> createRowMeta(
+	public static <K, V extends MapValueBean> Map2Meta<K, V> createRowMeta(
 			Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor,
 			@Nullable Consumer<? super V> valueValidator) {
 		Objects.requireNonNull(valueCtor, "valueCtor");

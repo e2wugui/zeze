@@ -64,7 +64,7 @@ public class TestCollectionDecodeCapacity {
 	@ParameterizedTest(name = "nio={0}")
 	@ValueSource(booleans = {false, true})
 	void mapBeanRejectsTruncatedHugeCount(boolean nio) {
-		assertTruncated(() -> new PMap2<>(Integer.class, EmptyBean.class).decode(countOnly(nio, 1_700_000_000)));
+		assertTruncated(() -> new PMap2<>(Integer.class, demo.Bean1.class).decode(countOnly(nio, 1_700_000_000)));
 	}
 
 	@Test

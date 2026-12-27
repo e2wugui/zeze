@@ -4,6 +4,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Collections.LogOne;
+import Zeze.Transaction.Collections.MapValueBean;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -12,7 +13,7 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestLogOneDeclaredTypeMeta {
 
-	public static class BeanBase extends Bean {
+	public static class BeanBase extends MapValueBean {
 		public int x;
 
 		@Override

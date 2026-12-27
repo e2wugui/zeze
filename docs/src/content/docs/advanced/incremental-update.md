@@ -57,6 +57,11 @@ String、Binary、Decimal 仍使用 BYTES。集合、CollOne、DynamicBean 的�
 
 ### 手写 Bean
 
+用作 Java 事务集合 `PMap2`、`PSortedMap2` 或 `GTable2` 的值时，继承
+`Zeze.Transaction.Collections.MapValueBean`。集合在挂接时绑定定位键，用于把字段增量归到对应条目。
+业务代码可通过 `value.mapKey()` 读取它。临时映射借用受管值时，该键仍属于原映射。
+删除或替换条目后旧值仍保留定位键，判断成员身份时应检查 `map.get(key) == value`。
+
 生成和手写的 Bean、BeanKey 承担相同的完整值编码责任。用 BEAN 表示的值必须按字段号递增写
 Tag 和对应载荷，派生类以字节 1 分隔父类内容，最终写 0。自定义字节应放进 Binary 字段。
 测试时在值后写一个已知哨兵字段，分别用 decode（键用 readFrom）和 SkipUnknownField(BEAN)

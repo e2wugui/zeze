@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly {
+public final class BItem extends Zeze.Transaction.Collections.MapValueBean implements BItemReadOnly {
     public static final long TYPEID = -8453741022330215908L;
 
     private int _Id;
@@ -55,18 +55,6 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
                 return new ClientGame.Equip.BEquipExtra();
             return null;
         }
-    }
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
     }
 
     private static final java.lang.invoke.VarHandle vh_Id;

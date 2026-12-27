@@ -12,6 +12,7 @@ import Zeze.Serialize.Vector2;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.BeanKey;
 import Zeze.Transaction.Collections.Map1Meta;
+import Zeze.Transaction.Collections.MapValueBean;
 import Zeze.Transaction.GTable.BeanMap1;
 import Zeze.Transaction.GTable.GTable1;
 import Zeze.Transaction.GTable.GTable2;
@@ -96,24 +97,12 @@ public class TestGTableNonBuiltinKeyJson {
 	}
 
 	/** GTable2的Bean值。 */
-	public static final class MBean extends Bean {
+	public static final class MBean extends MapValueBean {
 		public long v;
-		@SuppressWarnings("FieldNameHidesFieldInSuperclass")
-		private transient @Nullable Object mapKey;
 
 		public MBean set(long x) {
 			v = x;
 			return this;
-		}
-
-		@Override
-		public @Nullable Object mapKey() {
-			return mapKey;
-		}
-
-		@Override
-		public void mapKey(Object mapKey) {
-			this.mapKey = mapKey;
 		}
 
 		@Override

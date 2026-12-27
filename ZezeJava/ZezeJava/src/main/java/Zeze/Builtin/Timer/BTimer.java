@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnly {
+public final class BTimer extends Zeze.Transaction.Collections.MapValueBean implements BTimerReadOnly {
     public static final long TYPEID = -3755541261968580150L;
 
     private String _TimerName; // 用户指定的timerId(用户指定的,或"@"+Base64编码的自动分配ID)
@@ -79,18 +79,6 @@ public final class BTimer extends Zeze.Transaction.Bean implements BTimerReadOnl
     }
 
     private long _ConcurrentFireSerialNo; // 触发定时器后自增的序列号, 用来避免并发timer触发
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_TimerName;
     private static final java.lang.invoke.VarHandle vh_HandleName;

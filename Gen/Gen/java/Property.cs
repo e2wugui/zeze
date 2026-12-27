@@ -12,22 +12,6 @@ namespace Zeze.Gen.java
 
         public static void Make(Bean bean, StreamWriter sw, string prefix)
         {
-            if (bean.MapKeyTypes.Count > 0)
-            {
-                sw.WriteLine($"{prefix}private transient @Nullable Object __zeze_map_key__;");
-                sw.WriteLine();
-                sw.WriteLine($"{prefix}@Override");
-                sw.WriteLine($"{prefix}public @Nullable Object mapKey() {{");
-                sw.WriteLine($"{prefix}    return __zeze_map_key__;");
-                sw.WriteLine($"{prefix}}}");
-                sw.WriteLine();
-                sw.WriteLine($"{prefix}@Override");
-                sw.WriteLine($"{prefix}public void mapKey(Object _v_) {{");
-                sw.WriteLine($"{prefix}    __zeze_map_key__ = _v_;");
-                sw.WriteLine($"{prefix}}}");
-                sw.WriteLine();
-            }
-
             bool hasVH = false;
             foreach (Variable var in bean.Variables)
             {

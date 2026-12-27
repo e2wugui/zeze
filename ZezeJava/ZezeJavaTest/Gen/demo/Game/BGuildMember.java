@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BGuildMember extends Zeze.Transaction.Bean implements BGuildMemberReadOnly {
+public final class BGuildMember extends Zeze.Transaction.Collections.MapValueBean implements BGuildMemberReadOnly {
     public static final long TYPEID = 5104601207701088699L;
 
     private long _RoleId;
@@ -14,18 +14,6 @@ public final class BGuildMember extends Zeze.Transaction.Bean implements BGuildM
     private long _Contribution;
     private int _LastSignDay;
     private long _JoinTimeMs;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_RoleId;
     private static final java.lang.invoke.VarHandle vh_Position;

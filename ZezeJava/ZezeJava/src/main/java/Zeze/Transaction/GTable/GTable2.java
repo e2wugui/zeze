@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.Collections.MapValueBean;
 import Zeze.Transaction.Collections.Map2Meta;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.Record;
@@ -15,8 +16,8 @@ import org.jspecify.annotations.Nullable;
 
 /** 保存受管 Bean 值的事务二维表，外层 PMap2 保存 BeanMap2 行。行键和列键按引用保存，须不可变。 */
 @SuppressWarnings("unchecked")
-public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C, V> {
-	public static final class Factory<R, C, V extends Bean, VReadOnly> implements Supplier<Map<C, V>> {
+public class GTable2<R, C, V extends MapValueBean, VReadOnly> extends StandardTable<R, C, V> {
+	public static final class Factory<R, C, V extends MapValueBean, VReadOnly> implements Supplier<Map<C, V>> {
 		private final Map2Meta<R, BeanMap2<C, V, VReadOnly>> pmapMeta;
 		private final Map2Meta<C, V> bmapMeta;
 		private final Json.KeyReader rowKeyParser;
@@ -155,7 +156,7 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 		super.factory = factory;
 	}
 
-	public static <R, C, V extends Bean, VReadOnly> Factory<R, C, V, VReadOnly> getFactory(
+	public static <R, C, V extends MapValueBean, VReadOnly> Factory<R, C, V, VReadOnly> getFactory(
 		Class<R> rowClass, Class<C> colClass, Class<V> valClass) {
 		checkNonBeanDimension("row", rowClass);
 		checkNonBeanDimension("column", colClass);
@@ -170,7 +171,7 @@ public class GTable2<R, C, V extends Bean, VReadOnly> extends StandardTable<R, C
 		return (Factory<R, C, V, VReadOnly>)factory;
 	}
 
-	private static <R, C, V extends Bean, VReadOnly> Factory<R, C, V, VReadOnly> createFactory(
+	private static <R, C, V extends MapValueBean, VReadOnly> Factory<R, C, V, VReadOnly> createFactory(
 		Class<R> rowClass, Map2Meta<C, V> bmapMeta) {
 		var pmapMeta = Map2Meta.createRowMeta(rowClass,
 			(Class<BeanMap2<C, V, VReadOnly>>)(Class<?>)BeanMap2.class,

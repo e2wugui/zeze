@@ -6,11 +6,10 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 
 /** PMap2 的只读视图：值以只读类型暴露，修改入口抛 UnsupportedOperationException。 */
-public class PMap2ReadOnly<K, V extends Bean, VReadOnly> implements Iterable<Map.Entry<K, VReadOnly>> {
+public class PMap2ReadOnly<K, V extends MapValueBean, VReadOnly> implements Iterable<Map.Entry<K, VReadOnly>> {
 	private final PMap2<K, V> map;
 
 	public PMap2ReadOnly(PMap2<K, V> map) {

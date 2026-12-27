@@ -30,10 +30,10 @@ public class TestChangePayloadCounts {
 		var list1Meta = List1Meta.get(Integer.class);
 		var list2Meta = List2Meta.get(EmptyBean.class);
 		var map1Meta = Map1Meta.get(Integer.class, Integer.class);
-		var map2Meta = Map2Meta.get(Integer.class, EmptyBean.class);
+		var map2Meta = Map2Meta.get(Integer.class, demo.Bean1.class);
 		var set1Meta = Set1Meta.get(Integer.class);
 		var sorted1Meta = SortedMap1Meta.get(Integer.class, Integer.class);
-		var sorted2Meta = SortedMap2Meta.get(Integer.class, EmptyBean.class);
+		var sorted2Meta = SortedMap2Meta.get(Integer.class, demo.Bean1.class);
 		return List.of(
 				new Family("list values", new int[]{0x24f6}, input -> new PList1<>(list1Meta).applyDelta(input),
 						() -> new PList1<>(list1Meta).createChange(null)),
