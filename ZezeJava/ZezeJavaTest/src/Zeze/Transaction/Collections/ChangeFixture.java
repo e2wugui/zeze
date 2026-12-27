@@ -96,7 +96,7 @@ public final class ChangeFixture {
 		var transaction = Transaction.create(new Locks());
 		transaction.begin();
 		try {
-			var delta = new TrackedBeanMapTxnLog<K, V>(map, map.getMap());
+			var delta = (TrackedMapTxnLog<K, V>)map.createLog(ChangeCaptureMode.DELTA);
 			transaction.putLog(delta);
 			edit.accept(delta);
 			delta.commit();
@@ -112,7 +112,7 @@ public final class ChangeFixture {
 		var transaction = Transaction.create(new Locks());
 		transaction.begin();
 		try {
-			var delta = new TrackedBeanSortedMapTxnLog<K, V>(map, map.getMap());
+			var delta = (TrackedSortedMapTxnLog<K, V>)map.createLog(ChangeCaptureMode.DELTA);
 			transaction.putLog(delta);
 			edit.accept(delta);
 			delta.commit();

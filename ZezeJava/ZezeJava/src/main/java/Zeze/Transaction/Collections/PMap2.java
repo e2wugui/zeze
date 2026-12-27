@@ -305,7 +305,7 @@ public class PMap2<K, V extends MapValueBean> extends PMap<K, V> {
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
 		return mode == ChangeCaptureMode.NONE ? new MapTxnLog<>(this, map)
-			: new TrackedBeanMapTxnLog<>(this, map);
+			: new TrackedMapTxnLog<>(this, map);
 	}
 
 	@Override
@@ -313,7 +313,7 @@ public class PMap2<K, V extends MapValueBean> extends PMap<K, V> {
 		if (finalLog == null)
 			return new Map2Change<>(variableId(), this, meta, null);
 		//noinspection unchecked
-		var delta = (TrackedBeanMapTxnLog<K, V>)finalLog;
+		var delta = (TrackedMapTxnLog<K, V>)finalLog;
 		return new Map2Change<>(variableId(), this, meta, delta.getModified());
 	}
 }

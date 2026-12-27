@@ -272,7 +272,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends MapValueBean> extend
 	@Override
 	public TransactionLog createLog(ChangeCaptureMode mode) {
 		return mode == ChangeCaptureMode.NONE ? new SortedMapTxnLog<>(this, map)
-			: new TrackedBeanSortedMapTxnLog<>(this, map);
+			: new TrackedSortedMapTxnLog<>(this, map);
 	}
 
 	@Override
@@ -280,7 +280,7 @@ public class PSortedMap2<K extends Comparable<K>, V extends MapValueBean> extend
 		if (finalLog == null)
 			return new SortedMap2Change<>(variableId(), this, map.comparator(), meta, null);
 		//noinspection unchecked
-		var delta = (TrackedBeanSortedMapTxnLog<K, V>)finalLog;
+		var delta = (TrackedSortedMapTxnLog<K, V>)finalLog;
 		return new SortedMap2Change<>(variableId(), this, map.comparator(), meta, delta.getModified());
 	}
 }
