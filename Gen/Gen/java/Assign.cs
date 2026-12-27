@@ -272,13 +272,7 @@ namespace Zeze.Gen.java
                     if (valueType.IsNormalBean)
                     {
                         if (!isSorted && !string.IsNullOrEmpty(variable.JavaType))
-                        {
-                            sw.WriteLine(prefix + var.NamePrivate + ".assignData(_o_." + var.NamePrivate + ".size(), _dst_ -> _o_." + var.NamePrivate + ".foreach((_k_, _d_) -> {");
-                            valueType.Accept(new Define("_v_", sw, prefix + "    "));
-                            sw.WriteLine(prefix + "    _v_.assign(_d_);");
-                            sw.WriteLine(prefix + "    _dst_.put(_k_, _v_);");
-                            sw.WriteLine(prefix + "}));");
-                        }
+                            sw.WriteLine($"{prefix}{var.NamePrivate}.assignData(_o_.{var.NamePrivate}.size(), _put_ -> _o_.{var.NamePrivate}.foreach(_put_::accept));");
                         else
                             sw.WriteLine($"{prefix}{var.NamePrivate}.assignData(_o_.{var.NamePrivate});");
                     }

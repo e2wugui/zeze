@@ -753,22 +753,31 @@ public class TestCollectionChangeCapture {
 	}
 
 	@Test
-	public void temporaryMapAssignmentPreservesManagedChildReplay() throws Exception {
-		var replica = replayEdit("temporaryMap", root -> {
-			var child = root.getMap41().get(1L);
-			assertNotNull(child);
-			var temp = new BValue().getMap41();
-			var fresh = new BSimple();
-			temp.assignData(2, m -> {
-				m.put(2L, child);
-				m.put(3L, fresh);
+	public void mapDataAssignmentCreatesIndependentChildrenAndReplays() throws Exception {
+		var replica = replayEdit("mapData", root -> {
+			var map = root.getMap41();
+			var original = map.get(1L);
+			assertNotNull(original);
+			var data = original.toData();
+			assertThrows(IllegalArgumentException.class, () -> map.assignData(2, put -> {
+				put.accept(2L, data);
+				put.accept(3L, null);
+			}));
+			assertSame(original, map.get(1L));
+			assertFalse(map.containsKey(2L));
+			map.assignData(2, put -> {
+				put.accept(2L, data);
+				put.accept(3L, data);
 			});
-			assertEquals(3L, fresh.mapKey());
-			assertEquals(1L, child.mapKey());
-			child.setInt_1(9);
+			assertEquals(1L, original.mapKey());
+			assertEquals(2L, map.get(2L).mapKey());
+			assertEquals(3L, map.get(3L).mapKey());
+			assertNotSame(map.get(2L), map.get(3L));
+			map.get(2L).setInt_1(9);
 		});
-		assertEquals(Set.of(1L), replica.getMap41().keySet());
-		assertEquals(9, replica.getMap41().get(1L).getInt_1());
+		assertEquals(Set.of(2L, 3L), replica.getMap41().keySet());
+		assertEquals(9, replica.getMap41().get(2L).getInt_1());
+		assertEquals(7, replica.getMap41().get(3L).getInt_1());
 	}
 
 	@Test

@@ -3,7 +3,7 @@ package Zeze.Transaction.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 import Zeze.Serialize.ByteBuffer;
@@ -247,37 +247,35 @@ public class PMap2<K, V extends Bean> extends PMap<K, V> {
 			clear();
 			return;
 		}
-		var copied = Persistents.mapMap(dataMap, (k, d) -> {
-			if (k == null)
-				throw new IllegalArgumentException("null key");
-			if (d == null)
-				throw new IllegalArgumentException("null value");
-			var v = createValue();
-			v.assign(d);
-			meta.checkValue(v);
-			v.mapKey(k);
-			return v;
-		});
-		assignCopied(copied);
+		assignCopied(Persistents.mapMap(dataMap, this::fromData));
 	}
 
-	/** 通过单趟 builder 构造元素映射并整体替换，供 IntHashMap/LongHashMap 等特化容器复用。 */
-	public void assignData(int sizeHint, Consumer<Map<K, V>> filler) {
+	private V fromData(K key, Data data) {
+		if (key == null)
+			throw new IllegalArgumentException("null key");
+		if (data == null)
+			throw new IllegalArgumentException("null value");
+		var value = createValue();
+		value.assign(data);
+		meta.checkValue(value);
+		value.mapKey(key);
+		return value;
+	}
+
+	/** 同步遍历源容器，仅在遍历期间调用 action。 */
+	@FunctionalInterface
+	public interface DataEntries<K> {
+		void forEach(BiConsumer<K, Data> action);
+	}
+
+	/** 从特化容器批量构造新 Bean，例如 {@code assignData(src.size(), put -> src.foreach(put::accept))}。 */
+	public void assignData(int sizeHint, DataEntries<K> entries) {
 		if (sizeHint == 0) {
 			clear();
 			return;
 		}
-		var copied = Persistents.buildMap(sizeHint, filler);
-		copied.forEach((k, v) -> {
-			if (k == null)
-				throw new IllegalArgumentException("null key");
-			if (v == null)
-				throw new IllegalArgumentException("null value");
-			meta.checkValue(v);
-			if (!v.isManaged())
-				v.mapKey(k);
-		});
-		assignCopied(copied);
+		assignCopied(Persistents.buildMap(sizeHint, dst ->
+				entries.forEach((k, d) -> dst.put(k, fromData(k, d)))));
 	}
 
 	@Override

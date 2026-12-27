@@ -1475,11 +1475,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _set38.assignData(_o_._set38.size(), _o_._set38::addAllTo);
         _set39.assignData(_o_._set39.size(), _o_._set39::addAllTo);
         _map40.assignData(_o_._map40.size(), _o_._map40::putAllTo);
-        _map41.assignData(_o_._map41.size(), _dst_ -> _o_._map41.foreach((_k_, _d_) -> {
-            var _v_ = new demo.Module1.BSimple();
-            _v_.assign(_d_);
-            _dst_.put(_k_, _v_);
-        }));
+        _map41.assignData(_o_._map41.size(), _put_ -> _o_._map41.foreach(_put_::accept));
         _map42Recursive.assignData(_o_._map42Recursive);
         _list43.assignData(_o_._list43);
         setJsonObject(_o_._jsonObject);
