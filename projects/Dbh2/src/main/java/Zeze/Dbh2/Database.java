@@ -250,7 +250,9 @@ public class Database extends Zeze.Transaction.Database {
 	public void revokeFenceEpoch(String deploymentId, long permissionEpoch, int maxSlots) {
 		getOrCreateFenceTable();
 		var tombstone = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_REVOKED, Long.MAX_VALUE);
-		long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(150);
+		var cfg = dbh2AgentManager.getDbh2Config();
+		long budgetMs = cfg != null ? Math.max(150_000L, cfg.getBucketMaxTime() + 15_000L) : 150_000L;
+		long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(budgetMs);
 		int attempt = 0;
 		while (true) {
 			attempt++;

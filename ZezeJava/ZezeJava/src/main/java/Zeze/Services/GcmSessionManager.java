@@ -169,7 +169,10 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		var slotLock = host.serverSlotLock(serverId);
 		slotLock.lock();
 		try {
-			host.getLeaseCoordinator().markLocalRevoked(revokedEpoch);
+			var coord = host.getLeaseCoordinator();
+			if (!coord.isLeaderAuthorityValid())
+				return;
+			coord.markLocalRevoked(revokedEpoch);
 			var target = activeSessions.get(serverId);
 			if (target == null || target.permissionEpoch() != revokedEpoch)
 				return;

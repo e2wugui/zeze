@@ -38,7 +38,7 @@ public class TestMasterGlobalDataSuccessAfterCommit {
 		var original = field.get(master);
 		var db = mock(RocksDatabase.class);
 		var txn = mock(org.rocksdb.Transaction.class);
-		when(db.beginOptimisticTransaction()).thenReturn(txn);
+		when(db.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())).thenReturn(txn);
 		var replies = new java.util.ArrayList<Long>();
 		doAnswer(call -> {
 			replies.add(request.getResultCode());

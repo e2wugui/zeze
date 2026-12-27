@@ -348,13 +348,19 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		public AsyncSocket connect() {
-			assertLeaseValidOrHalt();
+			owner.assertAllLeasesValidOrHalt();
 			try {
 				var so = connector.TryGetReadySocket();
-				return so != null ? so : connector.WaitReady();
+				if (so == null) {
+					so = connector.WaitReady();
+					owner.assertAllLeasesValidOrHalt();
+				}
+				return so;
 			} catch (Application.LeaseHaltedError halted) {
 				throw halted;
 			} catch (Throwable e) {
+				// 唤醒异常（如 onLoginSuccess 过期 halt 或 ReLogin 永久拒绝关连接）前先查全局污点，防 GlobalAgent.start 吞异常启动污点进程
+				owner.assertAllLeasesValidOrHalt();
 				setFastFail();
 				throwException("GlobalAgent Login Failed", e);
 				throw e;

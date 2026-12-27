@@ -991,12 +991,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					if (state.stage != 2) {
 						var holder = cs.modify;
 						if (holder == sender) {
-							long nowBoot = BootClock.bootTimeNanos();
 							boolean expired = false;
 							long resCode;
 							var coord = getLeaseCoordinator();
 							sender.lock();
 							try {
+								long nowBoot = BootClock.bootTimeNanos();
 								if (!coord.isLeaderAuthorityValid()) {
 									resCode = GcmNotLeader;
 								} else if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
@@ -1094,7 +1094,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						return;
 					}
 
-					long nowBoot = BootClock.bootTimeNanos();
 					CacheHolder expiredHolder = null;
 					CacheHolder expiredSender = null;
 					long resultCode;
@@ -1102,6 +1101,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					var coord = getLeaseCoordinator();
 					var locked = lockTwoLeasesSorted(holder, sender);
 					try {
+						long nowBoot = BootClock.bootTimeNanos();
 						if (!coord.isLeaderAuthorityValid()) {
 							resultCode = GcmNotLeader;
 						} else if (holder.leaseState != LeaseState.ACTIVE) {
@@ -1174,13 +1174,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				}
 
 				// cs.modify == null：直接授予 Share，但仍需在 sender 锁内复查 ACTIVE 且未超期
-				long nowBoot = BootClock.bootTimeNanos();
 				boolean expired = false;
 				long resultCode;
 				int resultState = StateInvalid;
 				var coord = getLeaseCoordinator();
 				sender.lock();
 				try {
+					long nowBoot = BootClock.bootTimeNanos();
 					if (!coord.isLeaderAuthorityValid()) {
 						resultCode = GcmNotLeader;
 					} else if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
@@ -1332,12 +1332,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					if (state.stage != 2) {
 						var holder = cs.modify;
 						if (holder == sender) {
-							long nowBoot = BootClock.bootTimeNanos();
 							boolean expired = false;
 							long resCode;
 							var coord = getLeaseCoordinator();
 							sender.lock();
 							try {
+								long nowBoot = BootClock.bootTimeNanos();
 								if (!coord.isLeaderAuthorityValid()) {
 									resCode = GcmNotLeader;
 								} else if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
@@ -1432,7 +1432,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						return;
 					}
 
-					long nowBoot = BootClock.bootTimeNanos();
 					CacheHolder expiredHolder = null;
 					CacheHolder expiredSender = null;
 					long resultCode;
@@ -1440,6 +1439,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					var coord = getLeaseCoordinator();
 					var locked = lockTwoLeasesSorted(holder, sender);
 					try {
+						long nowBoot = BootClock.bootTimeNanos();
 						if (!coord.isLeaderAuthorityValid()) {
 							resultCode = GcmNotLeader;
 						} else if (holder.leaseState != LeaseState.ACTIVE) {
@@ -1539,13 +1539,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						for (var it = reduceSucceed.iterator(); it.moveToNext(); )
 							involved.add(it.value());
 
-						long nowBoot = BootClock.bootTimeNanos();
 						CacheHolder expiredSender = null;
 						long resultCode;
 						int resultState = StateInvalid;
 						var coord = getLeaseCoordinator();
 						var locked = lockLeasesSorted(involved);
 						try {
+							long nowBoot = BootClock.bootTimeNanos();
 							// 仅移除仍处于 ACTIVE 的其他已降级者；已冻结持有者（含 sender 自身）绝不提前摘除！
 							for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
 								var succeed = it.value();
@@ -1840,7 +1840,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 		@Override
 		public void refreshActiveLocked(long nowBootNanos) {
-			activeBootNanos = nowBootNanos;
+			if (nowBootNanos > activeBootNanos)
+				activeBootNanos = nowBootNanos;
 		}
 
 		@Override

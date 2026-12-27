@@ -1574,7 +1574,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 		@Override
 		public void refreshActiveLocked(long nowBootNanos) {
-			activeBootNanos = nowBootNanos;
+			if (nowBootNanos > activeBootNanos)
+				activeBootNanos = nowBootNanos;
 		}
 
 		@Override

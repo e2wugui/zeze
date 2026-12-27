@@ -36,6 +36,7 @@ final class LeaseControlState implements Serializable {
 			int effectiveSlots,
 			long cutoff,
 			long watermark,
+			long persistedWatermark,
 			@Nullable ActiveLeaseRecord oldestActive,
 			long nextEpoch,
 			int activeCount) {
@@ -275,6 +276,7 @@ final class LeaseControlState implements Serializable {
 				effectiveSlots(maxSlots),
 				cutoff,
 				watermark,
+				revokedWatermark,
 				oldestActive,
 				nextEpoch,
 				activeLeases.size());

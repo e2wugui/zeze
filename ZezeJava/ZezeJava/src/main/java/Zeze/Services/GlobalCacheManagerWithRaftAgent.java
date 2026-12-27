@@ -659,31 +659,48 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 
 		public final void waitLoginSuccess() {
-			assertLeaseValidOrHalt();
+			globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 			var deadline = System.currentTimeMillis() + getConfig().loginTimeout;
 			for (; ; ) {
-				assertLeaseValidOrHalt();
+				globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 				if (activeClose)
 					throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
 				var volatileTmp = loginFuture;
-				if (volatileTmp.isDone() || volatileTmp.await(Math.max(1, deadline - System.currentTimeMillis()))) {
+				boolean ready;
+				try {
+					ready = volatileTmp.isDone() || volatileTmp.await(Math.max(1, deadline - System.currentTimeMillis()));
+				} catch (Application.LeaseHaltedError halted) {
+					throw halted;
+				} catch (Throwable ignored) {
+					globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
+					ready = volatileTmp.isDone();
+				}
+				globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
+				if (ready) {
 					if (activeClose)
 						throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
 					try {
 						if (Boolean.TRUE.equals(volatileTmp.get()))
 							return;
+						globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 						throw new IllegalStateException("login fail.");
+					} catch (Application.LeaseHaltedError halted) {
+						throw halted;
 					} catch (IllegalStateException e) {
+						globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 						throw e;
 					} catch (Throwable ignored) {
+						globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 						if (volatileTmp == loginFuture)
 							throw new IllegalStateException("login canceled.");
 					}
 				}
 				if (activeClose)
 					throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
-				if (System.currentTimeMillis() >= deadline)
+				if (System.currentTimeMillis() >= deadline) {
+					globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 					throw new IllegalStateException("login timeout.");
+				}
 			}
 		}
 
@@ -757,8 +774,10 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		private void sendLogin(Agent agent, Config config, TaskCompletionSource<Boolean> future, int attempt) {
 			if (activeClose || future != loginFuture)
 				return;
-			if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED)
+			if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED) {
+				future.setException(new IllegalStateException("Raft Agent lease inactive: " + leaseState));
 				return;
+			}
 			boolean debugFlag = GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled();
 			if (loginTimes.get() == 0) {
 				var login = new Login();
@@ -799,7 +818,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 								future.setResult(true);
 							else
 								future.setException(new IllegalStateException("Raft Login rejected locally"));
-						} catch (Application.LeaseHaltedError ignored) {
+						} catch (Application.LeaseHaltedError halted) {
+							future.setException(halted);
 						}
 					}
 					return 0;
@@ -807,7 +827,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			} else {
 				try {
 					assertLeaseValidOrHalt();
-				} catch (Application.LeaseHaltedError ignored) {
+				} catch (Application.LeaseHaltedError halted) {
+					future.setException(halted);
 					return;
 				}
 				int reloginTimeout = config.getGlobalCacheManagerLoginTimeout();
@@ -818,8 +839,10 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					if (deadline == Long.MIN_VALUE || (!debugFlag && nowBoot >= deadline)) {
 						try {
 							markTaintedAndHalt("Lease expired before sending Raft ReLogin");
-						} catch (Application.LeaseHaltedError ignored) {
+						} catch (Application.LeaseHaltedError halted) {
+							future.setException(halted);
 						}
+						future.setException(new IllegalStateException("Lease expired before sending Raft ReLogin"));
 						return;
 					}
 					if (!debugFlag) {
@@ -827,8 +850,10 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 						if (remainMs <= 0) {
 							try {
 								markTaintedAndHalt("Lease expired before sending Raft ReLogin");
-							} catch (Application.LeaseHaltedError ignored) {
+							} catch (Application.LeaseHaltedError halted) {
+								future.setException(halted);
 							}
+							future.setException(new IllegalStateException("Lease expired before sending Raft ReLogin"));
 							return;
 						}
 						reloginTimeout = (int)Math.min(reloginTimeout, Math.max(500L, remainMs));
@@ -883,7 +908,10 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 						try {
 							if (onReLoginSuccess(future, sendBoot))
 								future.setResult(true);
-						} catch (Application.LeaseHaltedError ignored) {
+							else
+								future.setException(new IllegalStateException("Raft ReLogin rejected locally"));
+						} catch (Application.LeaseHaltedError halted) {
+							future.setException(halted);
 						}
 					}
 					return 0;

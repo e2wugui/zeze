@@ -797,6 +797,70 @@ public class TestRaftGcmLeaseFenceAndFailover {
 					sessions.remove(loginSid, loginOldHolder);
 					coord.markClosedCleanlySync(loginOldEp);
 				}
+
+				// 15. R9 F3 & F4:
+				//     (a) F3: Raft ProcessLoginRequest 遇 revokeSync DB 瞬态失败时，必须保持 old 在 sessions 中完好无损（绝不提前冻结摘除）
+				//     (b) F4: collectExpiredSessionsLocked 在重连窗口内仍必须立刻回收 alreadyFenced 会话
+				int f3Sid = baseId + 886;
+				long f3OldEp = coord.allocateEpochForRaft(f3Sid, 88601L);
+				var f3OldHolder = holderCtor5.newInstance(leader, f3Sid, 88601L, f3OldEp, savedTerm);
+				writeField(f3OldHolder, "everGranted", true);
+				writeField(f3OldHolder, "activeBootNanos", BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5));
+				sessions.put(f3Sid, f3OldHolder);
+				var failingRevokeCp = (LeaseControlPlane)java.lang.reflect.Proxy.newProxyInstance(
+						LeaseControlPlane.class.getClassLoader(),
+						new Class<?>[]{LeaseControlPlane.class},
+						(proxy, method, args) -> {
+							if (method.getName().equals("markLeaseRevokedAndFence"))
+								throw new RuntimeException("simulated transient DB error on revoke");
+							return method.invoke(savedCp, args);
+						});
+				cpField.set(coord, failingRevokeCp);
+				try {
+					var loginFailRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.Login() {
+						@Override
+						public void SendResult(Zeze.Net.Binary result) {
+						}
+					};
+					loginFailRpc.Argument.setServerId(f3Sid);
+					loginFailRpc.Argument.setInstanceId(88602L);
+					loginFailRpc.setSender(fakeSocket);
+					procLogin.invoke(leader, loginFailRpc);
+					Assertions.assertEquals(GlobalCacheManagerConst.LoginBindSocketFail, loginFailRpc.getResultCode(),
+							"R9 F3: ProcessLoginRequest must fail-closed with LoginBindSocketFail on revokeSync failure");
+					Assertions.assertSame(f3OldHolder, sessions.get(f3Sid),
+							"R9 F3: Failed revokeSync must keep old session in sessions (prevent ReLogin resurrection / clock reset)");
+					Assertions.assertEquals("ACTIVE", r6LeaseStateField.get(f3OldHolder).toString(),
+							"R9 F3: Failed revokeSync must not freeze old session prematurely");
+				} finally {
+					cpField.set(coord, savedCp);
+					sessions.remove(f3Sid, f3OldHolder);
+					coord.markClosedCleanlySync(f3OldEp);
+				}
+
+				// R9 F4: 重连窗口尚未结束时，alreadyFenced 会话仍必须由 collectExpiredSessionsLocked 立刻检出
+				int f4Sid = baseId + 885;
+				long f4Ep = coord.allocateEpochForRaft(f4Sid, 88501L);
+				var f4Holder = holderCtor5.newInstance(leader, f4Sid, 88501L, f4Ep, savedTerm);
+				sessions.put(f4Sid, f4Holder);
+				coord.markLocalRevoked(f4Ep);
+				var savedLeadership = readField(leader, "leadership");
+				writeField(leader, "leadership",
+						new GlobalCacheManagerWithRaft.Leadership(savedTerm, BootClock.bootTimeNanos()));
+				try {
+					var collectMethodF4 = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+							"collectExpiredSessionsLocked", Zeze.Raft.Raft.class, long.class);
+					collectMethodF4.setAccessible(true);
+					@SuppressWarnings("unchecked")
+					var collected = (java.util.List<Object>)collectMethodF4.invoke(leader, leaderRaft, savedTerm);
+					Assertions.assertNotNull(collected);
+					Assertions.assertTrue(collected.contains(f4Holder),
+							"R9 F4: alreadyFenced session must be collected even before reconnectWindowElapsed");
+				} finally {
+					writeField(leader, "leadership", savedLeadership);
+					sessions.remove(f4Sid, f4Holder);
+					coord.markClosedCleanlySync(f4Ep);
+				}
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

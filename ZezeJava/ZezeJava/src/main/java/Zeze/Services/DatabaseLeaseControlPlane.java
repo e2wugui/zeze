@@ -209,11 +209,16 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		if (pending.isEmpty())
 			return;
 		var completed = new ArrayList<Long>(pending.size());
-		for (long ep : pending) {
-			revokeInAllFenceDatabases(deploymentId, ep, effectiveSlots);
-			completed.add(ep);
+		try {
+			for (long ep : pending) {
+				revokeInAllFenceDatabases(deploymentId, ep, effectiveSlots);
+				completed.add(ep);
+			}
+		} finally {
+			// 中途某个 epoch 失败时仍核销已完成项，避免下次重试重复全库重写已完成墓碑
+			if (!completed.isEmpty())
+				clearPendingFenceRevokes(deploymentId, completed);
 		}
-		clearPendingFenceRevokes(deploymentId, completed);
 	}
 
 	private void clearPendingFenceRevokes(String deploymentId, Collection<Long> epochs) {
@@ -326,6 +331,17 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			return plan.watermark();
 		for (var db : fenceDatabases)
 			db.gcRevokedFences(deploymentId, plan.cutoff());
+		if (plan.watermark() > plan.persistedWatermark()) {
+			long newWatermark = plan.watermark();
+			try {
+				updateControl(deploymentId, state -> {
+					state.advanceWatermark(newWatermark);
+					return null;
+				});
+			} catch (Throwable ex) {
+				logger.warn("persist revokedWatermark={} failed for deployment={}", newWatermark, deploymentId, ex);
+			}
+		}
 		return plan.watermark();
 	}
 }

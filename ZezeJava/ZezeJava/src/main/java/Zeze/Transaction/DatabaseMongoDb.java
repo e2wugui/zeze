@@ -16,8 +16,10 @@ import com.mongodb.MongoCommandException;
 import com.mongodb.MongoNamespace;
 import com.mongodb.MongoWriteException;
 import com.mongodb.ReadConcern;
+import com.mongodb.ReadPreference;
 import com.mongodb.TransactionOptions;
 import com.mongodb.WriteConcern;
+import com.mongodb.connection.ClusterType;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
@@ -436,10 +438,39 @@ public class DatabaseMongoDb extends Database {
 
 	private class OperatesMongoDb implements Operates {
 		private final TableMongoDb dataWithVersion;
+		private final MongoCollection<Document> controlCollection;
 
 		public OperatesMongoDb() {
 			var schemaTableName = "Zeze_OperatesMongoDb_Schemas";
 			dataWithVersion = (TableMongoDb)openTable(schemaTableName, Bean.hash32(schemaTableName));
+			// 控制面 CAS 强制多数派写与主节点读，杜绝 w=1 故障回滚或 secondaryPreferred 读到滞后从库
+			var col = dataWithVersion.collection;
+			var maj = col.withWriteConcern(WriteConcern.MAJORITY);
+			if (maj != null)
+				col = maj;
+			var prim = col.withReadPreference(ReadPreference.primary());
+			if (prim != null)
+				col = prim;
+			controlCollection = col;
+		}
+
+		private MongoCollection<Document> readControlCollection() {
+			// 副本集/分片集群强制 LINEARIZABLE 读：防分区旧 Primary 在退位前返回陈旧 gcmTerm 触发读租约脑裂
+			var desc = mongoClient.getClusterDescription();
+			if (desc != null && (desc.getType() == ClusterType.REPLICA_SET || desc.getType() == ClusterType.SHARDED)) {
+				var lin = controlCollection.withReadConcern(ReadConcern.LINEARIZABLE);
+				if (lin != null)
+					return lin;
+			}
+			return controlCollection;
+		}
+
+		private @Nullable ByteBuffer findControlData(ByteBuffer key) {
+			var doc = readControlCollection().find(Filters.eq("_id", key.CopyIf())).first();
+			if (doc == null)
+				return null;
+			var valueBinary = doc.get("value", Binary.class);
+			return valueBinary != null ? ByteBuffer.Wrap(valueBinary.getData()) : null;
 		}
 
 		@Override
@@ -457,7 +488,7 @@ public class DatabaseMongoDb extends Database {
 																	long version) {
 			// 单文档原子条件写（按完整旧值匹配或 insertOne），不依赖副本集事务，冲突返回 false 供上层重试。
 			var keyBytes = key.CopyIf();
-			var oldValue = dataWithVersion.find(key);
+			var oldValue = findControlData(key);
 			var oldBytes = oldValue != null ? oldValue.CopyIf() : null;
 			if (oldBytes != null && DataWithVersion.decode(oldBytes).version != version)
 				return KV.create(version, false);
@@ -471,14 +502,14 @@ public class DatabaseMongoDb extends Database {
 			var newDoc = new Document("_id", new Binary(keyBytes)).append("value", new Binary(value.CopyIf()));
 			if (oldBytes != null) {
 				// 仅当文档仍等于读取时的旧值才替换；并发被修改/删除时 matched 为 0。
-				var result = dataWithVersion.collection.replaceOne(
+				var result = controlCollection.replaceOne(
 						Filters.and(Filters.eq("_id", keyBytes), Filters.eq("value", new Binary(oldBytes))), newDoc);
 				return result.getMatchedCount() > 0
 						? KV.create(newVersion, true)
 						: KV.create(version, false); // 并发被修改：调用方(schemasCompatible)重读重试。
 			}
 			try {
-				dataWithVersion.collection.insertOne(newDoc);
+				controlCollection.insertOne(newDoc);
 				return KV.create(newVersion, true);
 			} catch (MongoWriteException e) {
 				if (e.getError().getCategory() == ErrorCategory.DUPLICATE_KEY)
@@ -490,7 +521,7 @@ public class DatabaseMongoDb extends Database {
 		@Override
 		public DataWithVersion getDataWithVersion(ByteBuffer key) {
 			var result = new DataWithVersion();
-			var bb = dataWithVersion.find(key);
+			var bb = findControlData(key);
 			if (bb != null)
 				result.decode(bb);
 			return result;

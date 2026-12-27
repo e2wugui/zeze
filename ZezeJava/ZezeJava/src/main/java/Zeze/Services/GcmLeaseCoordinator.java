@@ -588,13 +588,17 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
+	private record ClaimedReclaim(ActiveLeaseRecord record, ReclaimEntryState previousState) {
+	}
+
 	/** 原子抢占 PENDING/REVOKE_FAILED 条目进入 REVOKING；已有其他线程在途吊销或已被 RECLAIMED 时返回 null。 */
-	private @Nullable ActiveLeaseRecord claimReclaimEntryForRevoke(long permissionEpoch) {
-		var claimed = new ActiveLeaseRecord[1];
+	private @Nullable ClaimedReclaim claimReclaimEntryForRevoke(long permissionEpoch) {
+		var claimed = new ClaimedReclaim[1];
 		pendingReclaimByEpoch.computeIfPresent(permissionEpoch, (ep, entry) -> {
 			if (entry.state == ReclaimEntryState.PENDING || entry.state == ReclaimEntryState.REVOKE_FAILED) {
+				var prev = entry.state;
 				entry.state = ReclaimEntryState.REVOKING;
-				claimed[0] = entry.record;
+				claimed[0] = new ClaimedReclaim(entry.record, prev);
 			}
 			return entry;
 		});
@@ -607,16 +611,28 @@ public final class GcmLeaseCoordinator {
 		return entry != null && entry.state == ReclaimEntryState.REVOKING;
 	}
 
-	private boolean executeClaimedReclaimRevoke(ActiveLeaseRecord rec) {
+	private boolean executeClaimedReclaimRevoke(ClaimedReclaim claimed) {
+		var rec = claimed.record();
 		long ep = rec.permissionEpoch();
 		try {
 			if (closed.get() || deposed.get())
 				return false;
+			// 抗 GC 停顿/DB 分区：在冻结会话与污染 localRevokedEpochs 前确认领导权仍有效，防失权旧主误杀健康 GS
+			if (!isLeaderAuthorityValid()) {
+				pendingReclaimByEpoch.computeIfPresent(ep, (k, entry) -> {
+					if (entry.state == ReclaimEntryState.REVOKING)
+						entry.state = claimed.previousState();
+					return entry;
+				});
+				return false;
+			}
 			// 先回调 onReclaimRevoked（在 slotLock 下冻结、移入 frozenReclaimSessions 并同步 markLocalRevoked），
 			// 杜绝提前暴露 localRevoked 触发并发 processReclaim 抢先摘除 sessions 并走多余 +35s 延迟释放。
 			var cb = onReclaimRevoked;
 			if (cb != null)
 				cb.accept(rec.serverId(), ep);
+			if (!isLeaderAuthorityValid())
+				return false;
 			markLocalRevoked(ep);
 			revokeWithRetry(ep);
 			var afterCb = onReclaimFenceCommitted;
@@ -648,8 +664,10 @@ public final class GcmLeaseCoordinator {
 	 * 吊销失败绝不核销（fail-closed），由 RECLAIM 超时重试路径兜底。
 	 */
 	public void notifyExitedInstance(long exitedInstanceId) {
-		if (exitedInstanceId == 0 || pendingReclaimByEpoch.isEmpty() || closed.get() || deposed.get())
+		if (exitedInstanceId == 0 || pendingReclaimByEpoch.isEmpty()
+				|| closed.get() || deposed.get() || !isLeaderAuthorityValid()) {
 			return;
+		}
 		for (var entry : pendingReclaimByEpoch.values()) {
 			var rec = entry.record;
 			if (rec.instanceId() == exitedInstanceId) {
@@ -659,12 +677,13 @@ public final class GcmLeaseCoordinator {
 				try {
 					Task.executeInDbIoPool(() -> executeClaimedReclaimRevoke(claimed));
 				} catch (Throwable submitEx) {
-					pendingReclaimByEpoch.computeIfPresent(claimed.permissionEpoch(), (k, e) -> {
+					pendingReclaimByEpoch.computeIfPresent(claimed.record().permissionEpoch(), (k, e) -> {
 						if (e.state == ReclaimEntryState.REVOKING)
-							e.state = ReclaimEntryState.REVOKE_FAILED;
+							e.state = claimed.previousState();
 						return e;
 					});
-					logger.error("submit notifyExitedInstance revoke failed for epoch={}", claimed.permissionEpoch(), submitEx);
+					logger.error("submit notifyExitedInstance revoke failed for epoch={}",
+							claimed.record().permissionEpoch(), submitEx);
 				}
 			}
 		}
@@ -851,7 +870,7 @@ public final class GcmLeaseCoordinator {
 	}
 
 	private void expireReclaims(long nowBoot) {
-		if (!reclaiming)
+		if (!reclaiming || !isLeaderAuthorityValid())
 			return;
 		if (pendingReclaimByEpoch.isEmpty() && pendingQuarantineEpochs.isEmpty()) {
 			reclaiming = false;
@@ -868,7 +887,7 @@ public final class GcmLeaseCoordinator {
 				try {
 					int revokedCount = 0;
 					for (long ep : expiredKeys) {
-						if (closed.get() || deposed.get())
+						if (closed.get() || deposed.get() || !isLeaderAuthorityValid())
 							return;
 						var claimed = claimReclaimEntryForRevoke(ep);
 						if (claimed == null)
@@ -876,12 +895,12 @@ public final class GcmLeaseCoordinator {
 						if (executeClaimedReclaimRevoke(claimed)) {
 							revokedCount++;
 						} else {
-							// DB 故障熔断：终止本轮 O(N*16) 重试风暴并退避 2s，由后续 tick 继续排空
+							// DB 故障熔断：直接结束本轮（不再跌落去撞 clearQuarantineEpochs）并退避 2s，由后续 tick 继续排空
 							nextReclaimExpireRetryBootNanos = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(2);
-							break;
+							return;
 						}
 					}
-					if (!expiredQuarantine.isEmpty() && !closed.get() && !deposed.get()) {
+					if (!expiredQuarantine.isEmpty() && !closed.get() && !deposed.get() && isLeaderAuthorityValid()) {
 						if (!raftMode) {
 							try {
 								controlPlane.clearQuarantineEpochs(deploymentId, shardIndex, gcmTerm, expiredQuarantine);

@@ -99,14 +99,18 @@ public class DatabaseTikv extends Database {
 		}
 	}
 
-	@Override
-	public boolean isTransientWriteConflict(Throwable e) {
-		if (!distTxn)
-			return false;
+	private static boolean isUncertainCommit(Throwable e) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof UncertainCommitException)
-				return false;
+				return true;
 		}
+		return false;
+	}
+
+	@Override
+	public boolean isTransientWriteConflict(Throwable e) {
+		if (!distTxn || isUncertainCommit(e))
+			return false;
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			var name = t.getClass().getSimpleName();
 			if (name.contains("KeyException") || name.contains("LockException")
@@ -436,7 +440,26 @@ public class DatabaseTikv extends Database {
 				table.replace(txn, key, bb);
 				txn.commit(startTs);
 			} catch (Exception e) {
-				// 失败后现取 TSO 重读：版本已变说明并发 CAS 输家（返回 false 重试），未变则重抛原始异常。
+				// 若 commitPrimaryKey 回包不确定（UncertainCommitException）：严禁误判为 CAS 失败返回 false
+				// 触发上层重分配孤儿 epoch！仅当最新值精确匹配本次写入时返回 true，否则重抛异常。
+				if (isUncertainCommit(e)) {
+					try {
+						var current = kvClient.get(keyBs, session.getTimestamp().getVersion());
+						if (current != null && !current.isEmpty()) {
+							var curDv = new DataWithVersion();
+							curDv.decode(ByteBuffer.Wrap(current.toByteArray()));
+							if (curDv.version == dv.version && curDv.data != null && curDv.data.equals(data))
+								return KV.create(dv.version, true);
+						}
+					} catch (Exception diag) {
+						e.addSuppressed(diag);
+					}
+					throw Task.forceThrow(e);
+				}
+				// 确认预提交冲突（KeyLocked/LockException/WriteConflict）：直接返回 false 供上层退避重试 CAS
+				if (isTransientWriteConflict(e))
+					return KV.create(version, false);
+				// 其他异常现取 TSO 重读：版本已变说明并发 CAS 输家（返回 false 重试），未变则重抛原始异常。
 				try {
 					var current = kvClient.get(keyBs, session.getTimestamp().getVersion());
 					var curDv = new DataWithVersion();

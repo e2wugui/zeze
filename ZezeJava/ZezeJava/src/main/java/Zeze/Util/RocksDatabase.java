@@ -189,12 +189,16 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 	}
 
 	public Transaction beginOptimisticTransaction() {
+		return beginOptimisticTransaction(getDefaultWriteOptions());
+	}
+
+	public Transaction beginOptimisticTransaction(WriteOptions writeOptions) {
 		enterOp();
 		try {
 			var db = optimisticTransactionDb;
 			if (db == null)
 				throw new IllegalStateException("optimisticTransactionDb is not open");
-			return db.beginTransaction(getDefaultWriteOptions());
+			return db.beginTransaction(writeOptions);
 		} finally {
 			exitOp();
 		}

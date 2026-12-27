@@ -2564,4 +2564,164 @@ public class TestGcmLeaseFenceAndFailover {
 				"R8 F14: assertLeaseValidOrHalt must halt on TAINTED_HALT even when leaseEnabled==false");
 		Assertions.assertEquals(44001, haltCode.get());
 	}
+
+	@Test
+	public void testR9AuditRegressions() throws Exception {
+		Task.tryInitThreadPool();
+		int seq = nextUrlSeq.getAndIncrement();
+		String dbUrl = "lease_fence_r9_" + seq;
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl(dbUrl);
+		var db = new DatabaseMemory(null, dbConf);
+		try {
+			// 1. R9 F2: 失权旧主（isLeaderAuthorityValid==false）的 expireReclaims / notifyExitedInstance
+			//    严禁冻结并污染 localRevokedEpochs，防止误杀健康 GS
+			String depF2 = "dep-r9-f2-" + seq;
+			var cpMem = new InMemoryLeaseControlPlane(List.of(db));
+			var cSeed = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depF2, 0, 1, "topo-f2", 30_000, 35_000, 16);
+			long epHealthy = cSeed.allocateEpochAndRegister(601, 6001L);
+			cSeed.close();
+			var cStale = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depF2, 0, 1, "topo-f2", 30_000, 35_000, 16);
+			try {
+				var deadlineField = GcmLeaseCoordinator.class.getDeclaredField("leaderLeaseDeadlineBootNanos");
+				deadlineField.setAccessible(true);
+				((java.util.concurrent.atomic.AtomicLong)deadlineField.get(cStale))
+						.set(BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1));
+				writeField(cStale, "reclaimDeadlineBootNanos", BootClock.bootTimeNanos() - 1L);
+				cStale.tickReclaimTimeout();
+				cStale.notifyExitedInstance(6001L);
+				Assertions.assertFalse(cStale.isEpochRevokedLocal(epHealthy),
+						"R9 F2: Authority-lapsed GCM must NOT pollute localRevokedEpochs on expireReclaims/notifyExitedInstance");
+				Assertions.assertFalse(cStale.isReclaimRevoking(epHealthy),
+						"R9 F2: Authority-lapsed GCM must NOT stick pending reclaim entry in REVOKING");
+			} finally {
+				cStale.close();
+			}
+
+			// 2. R9 F10: expireReclaims 遇 DB 吊销失败熔断必须直接 return，不得跌落调用 clearQuarantineEpochs
+			String depF10 = "dep-r9-f10-" + seq;
+			var clearQuarantineCalls = new AtomicInteger();
+			var cpQ = new InMemoryLeaseControlPlane(List.of(db));
+			var cqSeed = GcmLeaseCoordinator.open(null, cpQ, List.of(db), depF10, 0, 1, "topo-f10", 30_000, 35_000, 16);
+			long epFail = cqSeed.allocateEpochAndRegister(611, 6101L);
+			cqSeed.close();
+			var failingCpQ = (LeaseControlPlane)Proxy.newProxyInstance(
+					LeaseControlPlane.class.getClassLoader(),
+					new Class<?>[]{LeaseControlPlane.class},
+					(proxy, method, args) -> {
+						if (method.getName().equals("markLeaseRevokedAndFence"))
+							throw new RuntimeException("simulated DB outage");
+						if (method.getName().equals("clearQuarantineEpochs"))
+							clearQuarantineCalls.incrementAndGet();
+						return method.invoke(cpQ, args);
+					});
+			var cqCoord = GcmLeaseCoordinator.open(null, failingCpQ, List.of(db),
+					depF10, 0, 1, "topo-f10", 30_000, 35_000, 16);
+			try {
+				@SuppressWarnings("unchecked")
+				var qSet = (java.util.Set<Long>)readField(cqCoord, "pendingQuarantineEpochs");
+				qSet.add(999L);
+				writeField(cqCoord, "reclaimDeadlineBootNanos", BootClock.bootTimeNanos() - 1L);
+				cqCoord.tickReclaimTimeout();
+				var finishing = (AtomicBoolean)readField(cqCoord, "finishingReclaim");
+				long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+				while ((finishing.get() || (long)readField(cqCoord, "nextReclaimExpireRetryBootNanos") == 0L)
+						&& System.nanoTime() < waitUntil) {
+					Thread.sleep(20);
+				}
+				Assertions.assertEquals(0, clearQuarantineCalls.get(),
+						"R9 F10: Aborted expireReclaims must return immediately and NOT call clearQuarantineEpochs");
+				Assertions.assertTrue(qSet.contains(999L),
+						"R9 F10: pendingQuarantineEpochs must remain intact after circuit-breaker return");
+				@SuppressWarnings("unchecked")
+				var pendingMap = (java.util.Map<Long, ?>)readField(cqCoord, "pendingReclaimByEpoch");
+				Assertions.assertTrue(pendingMap.containsKey(epFail),
+						"R9 F10: failed epoch must remain in pendingReclaimByEpoch for retry");
+			} finally {
+				cqCoord.close();
+			}
+
+			// 3. R9 F11: DatabaseLeaseControlPlane.gcRevokedFencesInternal 必须持久化推进 revokedWatermark 并收敛 revokedEpochs
+			String depF11 = "dep-r9-f11-" + seq;
+			var dbCp = new DatabaseLeaseControlPlane(db, List.of(db));
+			var snap = dbCp.electLeaderAndBumpTerm(depF11, 0, "topo-f11", 1, 16);
+			long e1 = dbCp.allocateEpochAndRegisterLease(depF11, 0, snap.gcmTerm(), 701, 7001L, 16);
+			long e2 = dbCp.allocateEpochAndRegisterLease(depF11, 0, snap.gcmTerm(), 702, 7002L, 16);
+			long e3 = dbCp.allocateEpochAndRegisterLease(depF11, 0, snap.gcmTerm(), 703, 7003L, 16);
+			dbCp.markLeaseRevokedAndFence(depF11, 0, snap.gcmTerm(), e1, 16);
+			dbCp.markLeaseRevokedAndFence(depF11, 0, snap.gcmTerm(), e2, 16);
+			long wm = dbCp.gcRevokedFences(depF11, 0, snap.gcmTerm(), 16);
+			Assertions.assertEquals(e2, wm);
+			var snapAfterGc = dbCp.electLeaderAndBumpTerm(depF11, 0, "topo-f11", 1, 16);
+			Assertions.assertEquals(e2, snapAfterGc.revokedWatermark(),
+					"R9 F11: DatabaseLeaseControlPlane GC must persist revokedWatermark");
+			Assertions.assertTrue(snapAfterGc.revokedEpochs().isEmpty(),
+					"R9 F11: Persisted revokedEpochs <= revokedWatermark must be pruned after GC");
+			Assertions.assertEquals(1, snapAfterGc.shardActiveLeases().size());
+			Assertions.assertEquals(e3, snapAfterGc.shardActiveLeases().getFirst().permissionEpoch());
+
+			// 4. R9 F1: DatabaseMongoDb.OperatesMongoDb 在副本集拓扑下必须强制 MAJORITY 写、PRIMARY 读与 LINEARIZABLE 读
+			var mockClient = org.mockito.Mockito.mock(com.mongodb.client.MongoClient.class);
+			var mockMongoDb = org.mockito.Mockito.mock(com.mongodb.client.MongoDatabase.class);
+			@SuppressWarnings("unchecked")
+			var mockCol = (com.mongodb.client.MongoCollection<org.bson.Document>)
+					org.mockito.Mockito.mock(com.mongodb.client.MongoCollection.class);
+			@SuppressWarnings("unchecked")
+			var mockFind = (com.mongodb.client.FindIterable<org.bson.Document>)
+					org.mockito.Mockito.mock(com.mongodb.client.FindIterable.class);
+			org.mockito.Mockito.when(mockClient.getDatabase(org.mockito.ArgumentMatchers.anyString()))
+					.thenReturn(mockMongoDb);
+			org.mockito.Mockito.when(mockClient.getClusterDescription()).thenReturn(
+					new com.mongodb.connection.ClusterDescription(
+							com.mongodb.connection.ClusterConnectionMode.MULTIPLE,
+							com.mongodb.connection.ClusterType.REPLICA_SET,
+							List.of()));
+			org.mockito.Mockito.when(mockMongoDb.getCollection(org.mockito.ArgumentMatchers.anyString()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withWriteConcern(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withReadPreference(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.withReadConcern(org.mockito.ArgumentMatchers.any()))
+					.thenReturn(mockCol);
+			org.mockito.Mockito.when(mockCol.find(org.mockito.ArgumentMatchers.any(org.bson.conversions.Bson.class)))
+					.thenReturn(mockFind);
+			org.mockito.Mockito.when(mockFind.first()).thenReturn(null);
+
+			var mongoConf = new Config.DatabaseConf();
+			mongoConf.setDatabaseType(Config.DbType.MongoDb);
+			mongoConf.setDatabaseUrl("mongodb://127.0.0.1:27017/zeze_test");
+			var mongoCtor = Zeze.Transaction.DatabaseMongoDb.class.getDeclaredConstructor(
+					Application.class, Config.DatabaseConf.class, com.mongodb.client.MongoClient.class);
+			mongoCtor.setAccessible(true);
+			var mongoDb = mongoCtor.newInstance(null, mongoConf, mockClient);
+			try {
+				mongoDb.requireDirectOperates().getDataWithVersion(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{1, 2, 3}));
+				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeastOnce())
+						.withWriteConcern(com.mongodb.WriteConcern.MAJORITY);
+				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeastOnce())
+						.withReadPreference(com.mongodb.ReadPreference.primary());
+				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeastOnce())
+						.withReadConcern(com.mongodb.ReadConcern.LINEARIZABLE);
+			} finally {
+				mongoDb.close();
+			}
+
+			// 5. R9 F6: GlobalAgent.Agent.connect() 在 TAINTED_HALT 时必须抛 LeaseHaltedError 而非 IllegalStateException
+			var cfgF6 = gcmConfigWithMemoryDb("lease_fence_r9_f6_" + seq);
+			cfgF6.setServerId(nextId.getAndIncrement());
+			cfgF6.setServiceManager("disable");
+			var appF6 = new Application("r9-f6-app", cfgF6);
+			appF6.setHaltHandlerForTest(code -> {
+				throw new Application.LeaseHaltedError(code, "halted-" + code);
+			});
+			var gaF6 = new GlobalAgent(appF6, new String[]{"127.0.0.1"}, 1);
+			gaF6.getAgents()[0].markTaintedNoHalt();
+			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> gaF6.getAgents()[0].connect(),
+					"R9 F6: GlobalAgent.Agent.connect() must throw LeaseHaltedError when tainted");
+		} finally {
+			db.close();
+		}
+	}
 }

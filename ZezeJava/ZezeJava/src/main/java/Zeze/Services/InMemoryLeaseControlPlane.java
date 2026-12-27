@@ -1,5 +1,6 @@
 package Zeze.Services;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -236,6 +237,21 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 				lock.unlock();
 			}
 		}
+		if (plan.cutoff() <= 1 || fenceDatabases.isEmpty()) {
+			lock.lock();
+			try {
+				var state = deployments.get(deploymentId);
+				if (state != null)
+					state.advanceWatermark(plan.watermark());
+			} finally {
+				lock.unlock();
+			}
+			return plan.watermark();
+		}
+		for (var db : fenceDatabases) {
+			if (db.supportsLeaseFence())
+				db.gcRevokedFences(deploymentId, plan.cutoff());
+		}
 		lock.lock();
 		try {
 			var state = deployments.get(deploymentId);
@@ -244,21 +260,22 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		} finally {
 			lock.unlock();
 		}
-		if (plan.cutoff() <= 1 || fenceDatabases.isEmpty())
-			return plan.watermark();
-		for (var db : fenceDatabases) {
-			if (db.supportsLeaseFence())
-				db.gcRevokedFences(deploymentId, plan.cutoff());
-		}
 		return plan.watermark();
 	}
 
 	private void drainEpochsInFenceDatabases(String deploymentId, List<Long> pending, int effectiveSlots) {
 		if (pending.isEmpty())
 			return;
-		for (long ep : pending)
-			revokeInAllFenceDatabases(deploymentId, ep, effectiveSlots);
-		clearPendingFenceRevokes(deploymentId, pending);
+		var completed = new ArrayList<Long>(pending.size());
+		try {
+			for (long ep : pending) {
+				revokeInAllFenceDatabases(deploymentId, ep, effectiveSlots);
+				completed.add(ep);
+			}
+		} finally {
+			if (!completed.isEmpty())
+				clearPendingFenceRevokes(deploymentId, completed);
+		}
 	}
 
 	private void revokeInAllFenceDatabases(String deploymentId, long permissionEpoch, int effectiveSlots) {
