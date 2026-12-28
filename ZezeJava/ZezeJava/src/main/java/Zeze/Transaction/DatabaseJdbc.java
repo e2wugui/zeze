@@ -227,6 +227,7 @@ public abstract class DatabaseJdbc extends Database {
 			"UPDATE " + LeaseFence.TABLE_NAME
 					+ " SET seq=? WHERE deployment_id=? AND permission_epoch=? AND slot_id=? AND state="
 					+ LeaseFence.STATE_ACTIVE + " AND seq<?";
+	protected static final int GC_REVOKED_FENCES_BATCH_SIZE = 1000;
 	private static final String SQL_GC_REVOKED_FENCES =
 			"DELETE FROM " + LeaseFence.TABLE_NAME
 					+ " WHERE deployment_id=? AND permission_epoch>? AND permission_epoch<?";
@@ -258,6 +259,11 @@ public abstract class DatabaseJdbc extends Database {
 
 	protected void advanceFloorSentinel(Connection conn, String deploymentId, long minActiveEpoch) throws SQLException {
 		// 子类按各自 SQL 方言覆盖
+	}
+
+	/** 子类按 SQL 方言覆盖为有界单批删除（<= GC_REVOKED_FENCES_BATCH_SIZE），避免 SQL Server 表锁升级与长事务阻塞。 */
+	protected String sqlGcRevokedFencesChunk() {
+		return SQL_GC_REVOKED_FENCES;
 	}
 
 	protected String sqlSelectFloorForShare() {
@@ -376,21 +382,17 @@ public abstract class DatabaseJdbc extends Database {
 			logger.warn("gcRevokedFences ensureLeaseFenceTable failed: deployment={}", deploymentId, e);
 			return;
 		}
+		// 阶段一（短事务）：原子推进单调底线哨兵并立即提交释放行 X 锁，与并发 activateFenceSlot 严格串行且不跨 DELETE 持锁。
+		boolean floorAdvanced = false;
 		for (int attempt = 1; attempt <= 16; attempt++) {
 			try (var conn = dataSource.getConnection()) {
 				conn.setAutoCommit(false);
 				try {
-					// 先原子推进单调底线哨兵（获取排他锁并与并发 activateFenceSlot 严格串行），再物理删除旧墓碑
 					advanceFloorSentinel(conn, deploymentId, minActiveEpoch);
-					try (var ps = conn.prepareStatement(SQL_GC_REVOKED_FENCES)) {
-						ps.setString(1, deploymentId);
-						ps.setLong(2, LeaseFence.FLOOR_SENTINEL_EPOCH);
-						ps.setLong(3, minActiveEpoch);
-						ps.executeUpdate();
-					}
 					conn.commit();
 					initializedFloorDeployments.add(deploymentId);
-					return;
+					floorAdvanced = true;
+					break;
 				} catch (Throwable ex) {
 					try {
 						conn.rollback();
@@ -408,9 +410,42 @@ public abstract class DatabaseJdbc extends Database {
 					sleepBeforeDeadlockRetry(attempt, e);
 					continue;
 				}
-				logger.warn("gcRevokedFences failed: deployment={}, minActiveEpoch={}", deploymentId, minActiveEpoch, e);
+				logger.warn("gcRevokedFences advanceFloorSentinel failed: deployment={}, minActiveEpoch={}",
+						deploymentId, minActiveEpoch, e);
 				return;
 			}
+		}
+		if (!floorAdvanced)
+			return;
+
+		// 阶段二（分批短事务）：每批至多删 GC_REVOKED_FENCES_BATCH_SIZE 行（远低于 SQL Server 5000 锁升级阈值），
+		// 既不持有 floor 哨兵锁，也不阻塞活跃 GS 的 checkAndAdvanceFence。
+		String chunkSql = sqlGcRevokedFencesChunk();
+		boolean bounded = !SQL_GC_REVOKED_FENCES.equals(chunkSql);
+		for (int batch = 0; batch < 10_000; batch++) {
+			int deleted = -1;
+			for (int attempt = 1; attempt <= 16; attempt++) {
+				try (var conn = dataSource.getConnection()) {
+					conn.setAutoCommit(true);
+					try (var ps = conn.prepareStatement(chunkSql)) {
+						ps.setString(1, deploymentId);
+						ps.setLong(2, LeaseFence.FLOOR_SENTINEL_EPOCH);
+						ps.setLong(3, minActiveEpoch);
+						deleted = ps.executeUpdate();
+						break;
+					}
+				} catch (Throwable e) {
+					if (attempt < 16 && isTransientWriteConflict(e)) {
+						sleepBeforeDeadlockRetry(attempt, e);
+						continue;
+					}
+					logger.warn("gcRevokedFences chunk delete failed: deployment={}, minActiveEpoch={}, batch={}",
+							deploymentId, minActiveEpoch, batch, e);
+					return;
+				}
+			}
+			if (!bounded || deleted < GC_REVOKED_FENCES_BATCH_SIZE)
+				return;
 		}
 	}
 

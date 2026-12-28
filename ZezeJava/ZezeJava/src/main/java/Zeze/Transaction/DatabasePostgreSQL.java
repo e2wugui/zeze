@@ -135,6 +135,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 	@Override
 	public void dropTable(String name) {
+		assertGlobalLeaseValid();
 		var table = getTable(name);
 		if (table != null) {
 			var storage = table.getStorage();
@@ -145,6 +146,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 	@Override
 	public void renameTable(String tableOldName, String tableNewName) throws Exception {
+		assertGlobalLeaseValid();
 		// 支持幂等重跑：源不存在而目标已存在视为已完成，均不存在则报错。
 		try (var conn = dataSource.getConnection()) {
 			conn.setAutoCommit(true);
@@ -172,6 +174,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 	@Override
 	public void relationalSql(String sql, Action1<ResultSet> handle) throws Exception {
+		assertGlobalLeaseValid();
 		try (var conn = dataSource.getConnection()) {
 			conn.setAutoCommit(true);
 			try (var ps = conn.prepareStatement(sql)) {
@@ -182,6 +185,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				}
 			}
 		}
+		assertGlobalLeaseValid();
 	}
 
 	public void dropOperatesProcedures() {
@@ -1287,6 +1291,14 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			ps.setLong(2, minActiveEpoch);
 			ps.executeUpdate();
 		}
+	}
+
+	@Override
+	protected String sqlGcRevokedFencesChunk() {
+		return "DELETE FROM " + LeaseFence.TABLE_NAME
+				+ " WHERE ctid IN (SELECT ctid FROM " + LeaseFence.TABLE_NAME
+				+ " WHERE deployment_id=? AND permission_epoch>? AND permission_epoch<? LIMIT "
+				+ GC_REVOKED_FENCES_BATCH_SIZE + ")";
 	}
 
 	@Override

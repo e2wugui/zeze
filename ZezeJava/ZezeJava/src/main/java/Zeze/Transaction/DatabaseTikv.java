@@ -242,7 +242,7 @@ public class DatabaseTikv extends Database {
 			throw new UnsupportedOperationException("TiKV Raw mode does not support transactional lease fence");
 		var table = getOrCreateFenceTable();
 		var tombstone = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_REVOKED, Long.MAX_VALUE);
-		// 对齐 Percolator 默认 Lock TTL（~20s）：使用 60s 墙钟截止预算，防止僵尸 prewrite 锁未过期前提前耗尽重试
+		// 对齐显式 OLTP Percolator Lock TTL（10s）：使用 60s 墙钟截止预算，防止僵尸 prewrite 锁未过期前提前耗尽重试
 		long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60);
 		int attempt = 0;
 		while (true) {
@@ -459,12 +459,15 @@ public class DatabaseTikv extends Database {
 				// 确认预提交冲突（KeyLocked/LockException/WriteConflict）：直接返回 false 供上层退避重试 CAS
 				if (isTransientWriteConflict(e))
 					return KV.create(version, false);
-				// 其他异常现取 TSO 重读：版本已变说明并发 CAS 输家（返回 false 重试），未变则重抛原始异常。
+				// 其他异常现取 TSO 重读：若本次写入实际已提交（版本与数据精确匹配）直接报成功防重分配孤儿 epoch；
+				// 若版本被他方推进说明并发 CAS 输家（返回 false 重试）；未变则重抛原始异常。
 				try {
 					var current = kvClient.get(keyBs, session.getTimestamp().getVersion());
 					var curDv = new DataWithVersion();
 					if (current != null && !current.isEmpty()) {
 						curDv.decode(ByteBuffer.Wrap(current.toByteArray()));
+						if (curDv.version == dv.version && curDv.data != null && curDv.data.equals(data))
+							return KV.create(dv.version, true);
 						if (curDv.version != version)
 							return KV.create(version, false);
 					}
@@ -762,6 +765,10 @@ public class DatabaseTikv extends Database {
 		}
 
 		// startTs 必须为当前事务独占的刚取 TSO（供 OperatesTikv 复用读快照 start_ts）。
+		// 显式指定 OLTP Percolator Lock TTL（10s），严禁使用两参构造默认的 1 小时（3,600,000ms）批处理 TTL，
+		// 避免 GS/GCM 崩溃或次键 prewrite 瞬态失败将故障交接/Floor 哨兵/控制面冻结 1 小时。
+		private static final long TIKV_LOCK_TTL_MS = 10_000L;
+
 		void commit(long startTs) {
 			if (datas == null || datas.isEmpty())
 				return;
@@ -770,11 +777,11 @@ public class DatabaseTikv extends Database {
 			if (!it.hasNext())
 				return;
 			long ver = startTs;
-			try (var tpc = new TwoPhaseCommitter(session, ver)) {
-				var bo = ConcreteBackOffer.newCustomBackOff(1000);
+			try (var tpc = new TwoPhaseCommitter(session, ver, TIKV_LOCK_TTL_MS)) {
+				var prewriteBo = ConcreteBackOffer.newCustomBackOff(1000);
 				var e = it.next();
 				var pKey = e.getKey().Copy();
-				tpc.prewritePrimaryKey(bo, pKey, e.getValue());
+				tpc.prewritePrimaryKey(prewriteBo, pKey, e.getValue());
 				tpc.prewriteSecondaryKeys(pKey, new Iterator<>() {
 					@Override
 					public boolean hasNext() {
@@ -789,8 +796,10 @@ public class DatabaseTikv extends Database {
 				}, 1000);
 
 				ver = session.getTimestamp().getVersion();
+				// commitPrimaryKey 使用独立 BackOffer，避免 prewrite 退避耗尽预算导致主锁提交饥饿与孤儿锁
+				var commitBo = ConcreteBackOffer.newCustomBackOff(1000);
 				try {
-					tpc.commitPrimaryKey(bo, pKey, ver);
+					tpc.commitPrimaryKey(commitBo, pKey, ver);
 				} catch (Exception pce) {
 					throw new UncertainCommitException(pce);
 				}

@@ -99,6 +99,18 @@ public abstract class Database extends ReentrantLock {
 		return zeze;
 	}
 
+	/** 范式 D 读/DDL 门禁：非单机本地库且挂载了 GlobalAgent 时，在直连 SQL/DDL 前后强制校验全局读租约。 */
+	protected final void assertGlobalLeaseValid() {
+		if (isLocalSingleProcess())
+			return;
+		var app = zeze;
+		if (app == null)
+			return;
+		var ga = app.getGlobalAgent();
+		if (ga != null)
+			ga.assertAllLeasesValidOrHalt();
+	}
+
 	public final Collection<Zeze.Transaction.Table> getTables() {
 		return tables.values();
 	}

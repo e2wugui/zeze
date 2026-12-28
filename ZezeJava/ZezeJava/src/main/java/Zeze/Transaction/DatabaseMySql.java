@@ -171,6 +171,10 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			    DECLARE empty_bin LONGBLOB;
 			    DECLARE instance_count INT;
 			    DECLARE row_count INT;
+			    DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN
+			        ROLLBACK;
+			        RESIGNAL;
+			    END;
 
 			    START TRANSACTION;
 			    SET ret_value=1;
@@ -272,6 +276,10 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			return_label:BEGIN
 			    DECLARE old_ver BIGINT;
 			    DECLARE row_count INT;
+			    DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN
+			        ROLLBACK;
+			        RESIGNAL;
+			    END;
 
 			    START TRANSACTION;
 			    SET ret_value=1;
@@ -324,6 +332,10 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			    DECLARE instance_count INT;
 			    DECLARE empty_bin LONGBLOB;
 			    DECLARE row_count INT;
+			    DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN
+			        ROLLBACK;
+			        RESIGNAL;
+			    END;
 
 			    START TRANSACTION;
 			    SET ret_value=1;
@@ -436,6 +448,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 	@Override
 	public void dropTable(String name) {
+		assertGlobalLeaseValid();
 		var table = getTable(name);
 		if (table != null) {
 			var storage = table.getStorage();
@@ -446,6 +459,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 	@Override
 	public void renameTable(String tableOldName, String tableNewName) throws Exception {
+		assertGlobalLeaseValid();
 		// 支持幂等重跑：源不存在而目标已存在视为已完成，均不存在则报错。
 		try (var conn = dataSource.getConnection()) {
 			conn.setAutoCommit(true);
@@ -474,6 +488,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 	@Override
 	public void relationalSql(String sql, Action1<ResultSet> handle) throws Exception {
+		assertGlobalLeaseValid();
 		try (var conn = dataSource.getConnection()) {
 			conn.setAutoCommit(true);
 			try (var ps = conn.prepareStatement(sql)) {
@@ -484,6 +499,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				}
 			}
 		}
+		assertGlobalLeaseValid();
 	}
 
 	public void dropOperatesProcedures() {
@@ -520,6 +536,20 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		// 全局启动锁租期（秒），到期自动可接管。
 		private static final int LOCK_LEASE_SECONDS = 600;
 
+		/** 纵深兜底：存储过程抛异常（如 1205 锁超时且 innodb_rollback_on_timeout=OFF）时显式回滚，防止泄漏未关闭事务进 Druid 池。 */
+		private static void rollbackSessionOnProcedureError(Connection conn, SQLException cause) {
+			try (var st = conn.createStatement()) {
+				st.execute("ROLLBACK");
+			} catch (SQLException rollbackEx) {
+				cause.addSuppressed(rollbackEx);
+				try {
+					conn.abort(Runnable::run);
+				} catch (Throwable abortEx) {
+					cause.addSuppressed(abortEx);
+				}
+			}
+		}
+
 		@Override
 		public void setInUse(int localId, String global) {
 			for (int i = 0; i < 64; ++i) {
@@ -548,6 +578,9 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 						default:
 							throw new IllegalStateException("Unknown Return Value");
 						}
+					} catch (SQLException e) {
+						rollbackSessionOnProcedureError(conn, e);
+						throw e;
 					}
 				} catch (SQLException e) {
 					if (!sqlMessageContains(e, "Deadlock"))
@@ -568,6 +601,9 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 						ps.registerOutParameter(3, Types.INTEGER); // ret_value
 						ps.executeUpdate();
 						return ps.getInt(3); // Clear 不报告错误，直接返回。
+					} catch (SQLException e) {
+						rollbackSessionOnProcedureError(conn, e);
+						throw e;
 					}
 				} catch (SQLException e) {
 					if (!sqlMessageContains(e, "Deadlock"))
@@ -621,6 +657,9 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 						case 4 -> KV.create(0L, false);
 						default -> throw new IllegalStateException("Procedure SaveDataWithSameVersion Exec Error");
 					};
+				} catch (SQLException e) {
+					rollbackSessionOnProcedureError(conn, e);
+					throw e;
 				}
 			} catch (SQLException e) {
 				if (isTransientWriteConflict(e))
@@ -1403,6 +1442,13 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			ps.setLong(3, minActiveEpoch);
 			ps.executeUpdate();
 		}
+	}
+
+	@Override
+	protected String sqlGcRevokedFencesChunk() {
+		return "DELETE FROM " + LeaseFence.TABLE_NAME
+				+ " WHERE deployment_id=? AND permission_epoch>? AND permission_epoch<? LIMIT "
+				+ GC_REVOKED_FENCES_BATCH_SIZE;
 	}
 
 	@Override

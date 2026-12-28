@@ -77,6 +77,7 @@ public class DatabaseMongoDb extends Database {
 
 	@Override
 	public void renameTable(String tableOldName, String tableNewName) {
+		assertGlobalLeaseValid();
 		// 支持幂等重跑：源不存在而目标已存在视为上次重命名已完成，两者均不存在则报错。
 		var exists = new java.util.HashSet<String>();
 		for (var n : mongoDatabase.listCollectionNames())

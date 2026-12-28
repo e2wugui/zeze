@@ -37,6 +37,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 	@Override
 	public void renameTable(String oldName, String newName) throws Exception {
+		assertGlobalLeaseValid();
 		// 支持幂等重跑：源不存在而目标已存在视为已完成，均不存在则报错。
 		try (var conn = dataSource.getConnection()) {
 			if (!tableExists(conn, oldName)) {
@@ -947,6 +948,12 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			ps.setLong(2, minActiveEpoch);
 			ps.executeUpdate();
 		}
+	}
+
+	@Override
+	protected String sqlGcRevokedFencesChunk() {
+		return "DELETE TOP (" + GC_REVOKED_FENCES_BATCH_SIZE + ") FROM " + LeaseFence.TABLE_NAME
+				+ " WHERE deployment_id=? AND permission_epoch>? AND permission_epoch<?";
 	}
 
 	@Override

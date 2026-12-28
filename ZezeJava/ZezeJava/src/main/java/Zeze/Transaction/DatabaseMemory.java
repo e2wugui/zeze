@@ -67,6 +67,7 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 
 	@Override
 	public void renameTable(String tableOldName, String tableNewName) throws Exception {
+		assertGlobalLeaseValid();
 		if (tableOldName.equals(tableNewName))
 			return;
 		lock.writeLock().lock();
