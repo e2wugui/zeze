@@ -817,19 +817,24 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 		if (earliestQuarantineNanos != Long.MAX_VALUE) {
-			long prevWake = scheduledQuarantineWakeBootNanos.get();
-			if (earliestQuarantineNanos < prevWake || prevWake <= nowBoot) {
-				final long targetWake = earliestQuarantineNanos;
-				scheduledQuarantineWakeBootNanos.set(targetWake);
-				long delayMs = Math.max(1L, (targetWake - nowBoot + 999_999L) / 1_000_000L);
-				try {
-					TaskSpec.ofAction(() -> {
+			nowBoot = BootClock.bootTimeNanos();
+			if (earliestQuarantineNanos <= nowBoot) {
+				reconcilerAgain.set(true);
+			} else {
+				long prevWake = scheduledQuarantineWakeBootNanos.get();
+				if (earliestQuarantineNanos < prevWake || prevWake <= nowBoot) {
+					final long targetWake = earliestQuarantineNanos;
+					scheduledQuarantineWakeBootNanos.set(targetWake);
+					long delayMs = Math.max(1L, (targetWake - nowBoot + 999_999L) / 1_000_000L);
+					try {
+						TaskSpec.ofAction(() -> {
+							scheduledQuarantineWakeBootNanos.compareAndSet(targetWake, Long.MAX_VALUE);
+							kickReconciler();
+						}).name("GcmLeaseQuarantineWake").scheduleNow(delayMs);
+					} catch (Throwable ignored) {
 						scheduledQuarantineWakeBootNanos.compareAndSet(targetWake, Long.MAX_VALUE);
-						kickReconciler();
-					}).name("GcmLeaseQuarantineWake").scheduleNow(delayMs);
-				} catch (Throwable ignored) {
-					scheduledQuarantineWakeBootNanos.compareAndSet(targetWake, Long.MAX_VALUE);
-					// 守护线程 tickReclaimTimeout 兜底唤醒
+						// 守护线程 tickReclaimTimeout 兜底唤醒
+					}
 				}
 			}
 		}
