@@ -130,6 +130,7 @@ public final class GcmLeaseCoordinator {
 	private volatile long nextLeaderCheckBootNanos;
 	private volatile long nextFenceGcBootNanos = BootClock.bootTimeNanos() + TimeUnit.MINUTES.toNanos(1);
 	private volatile long nextReconcileRetryBootNanos;
+	private final AtomicLong scheduledQuarantineWakeBootNanos = new AtomicLong(Long.MAX_VALUE);
 
 	// 回调：RECLAIM 吊销冻结时由 host 在 slotLock 内冻结会话并返回释锁回调（无驻留会话时返回 no-op，领导权失效返回 null 拒绝）
 	private volatile @Nullable BiFunction<Integer, Long, @Nullable Runnable> onReclaimFreeze;
@@ -814,13 +815,20 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 		if (earliestQuarantineNanos != Long.MAX_VALUE) {
-			long delayMs = Math.max(1L, (earliestQuarantineNanos - nowBoot + 999_999L) / 1_000_000L);
-			try {
-				TaskSpec.ofAction(this::kickReconciler)
-						.name("GcmLeaseQuarantineWake")
-						.scheduleNow(delayMs);
-			} catch (Throwable ignored) {
-				// 守护线程 tickReclaimTimeout 兜底唤醒
+			long prevWake = scheduledQuarantineWakeBootNanos.get();
+			if (earliestQuarantineNanos < prevWake || prevWake <= nowBoot) {
+				final long targetWake = earliestQuarantineNanos;
+				scheduledQuarantineWakeBootNanos.set(targetWake);
+				long delayMs = Math.max(1L, (targetWake - nowBoot + 999_999L) / 1_000_000L);
+				try {
+					TaskSpec.ofAction(() -> {
+						scheduledQuarantineWakeBootNanos.compareAndSet(targetWake, Long.MAX_VALUE);
+						kickReconciler();
+					}).name("GcmLeaseQuarantineWake").scheduleNow(delayMs);
+				} catch (Throwable ignored) {
+					scheduledQuarantineWakeBootNanos.compareAndSet(targetWake, Long.MAX_VALUE);
+					// 守护线程 tickReclaimTimeout 兜底唤醒
+				}
 			}
 		}
 
