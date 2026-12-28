@@ -550,6 +550,60 @@ public class TestMultiCommitServerAndResolve {
 		assertFalse(server.drain(1_000L), "已关闭的 CommitServer 调用 drain() 必须返回 false");
 	}
 
+	@Test
+	void testCommitAgentInlineDispatchNoDeadlockAndStoppedNotTransient(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. 构造立即回包的桩 Commit 服务端，验证 CommitAgent.Service.dispatchRpcResponse 内联执行（不依赖 Normal 线程池）
+		var okService = new Zeze.Net.Service("test-inline-commit", new Config());
+		okService.getConfig().addAcceptor(new Acceptor(0, "127.0.0.1"));
+		okService.AddFactoryHandle(Zeze.Builtin.Dbh2.Commit.Commit.TypeId_,
+				new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Commit::new, p -> {
+					p.SendResult();
+					return 0;
+				}, Zeze.Transaction.TransactionLevel.None, Zeze.Transaction.DispatchMode.Direct));
+		okService.start();
+		var agent = new CommitAgent(false, 1_000);
+		agent.start();
+		try {
+			var port = new int[1];
+			okService.getConfig().forEachAcceptor2(a -> {
+				var tcp = a.getSocket() instanceof Zeze.Net.TcpSocket ts ? ts.getLocalInet() : null;
+				port[0] = tcp != null ? tcp.getPort() : a.getPort();
+				return false;
+			});
+
+			// 验证 dispatchRpcResponse 直接同步在调用线程执行回调（无需 Normal 池调度）
+			var callerThread = Thread.currentThread();
+			var callbackThread = new AtomicReference<Thread>();
+			var svcField = CommitAgent.class.getDeclaredField("service");
+			svcField.setAccessible(true);
+			var commitAgentService = (CommitAgent.Service)svcField.get(agent);
+			var dummyCommit = new Zeze.Builtin.Dbh2.Commit.Commit();
+			commitAgentService.dispatchRpcResponse(dummyCommit, p -> {
+				callbackThread.set(Thread.currentThread());
+				return 0;
+			}, null);
+			assertSame(callerThread, callbackThread.get(),
+					"CommitAgent.Service.dispatchRpcResponse 必须内联执行，避免 Normal 线程池饱和自死锁");
+
+			var batches = new BPrepareBatches.Data();
+			batches.getDatas().put(RAFT_STUB, new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null));
+			assertDoesNotThrow(() -> agent.commit("127.0.0.1", port[0], batches, 5_000));
+
+			// 2. stopped 后调用 commit() 必须直接抛 IllegalStateException，绝不包装为 PreSendConnectException
+			agent.stop();
+			RuntimeException stoppedEx = assertThrows(RuntimeException.class,
+					() -> agent.commit("127.0.0.1", port[0], batches, 5_000));
+			assertInstanceOf(IllegalStateException.class, stoppedEx);
+			assertFalse(stoppedEx instanceof CommitRocks.PreCommitConflictException,
+					"CommitAgent stopped 后绝不得误判为可重试 PreSendConnectException");
+		} finally {
+			agent.stop();
+			okService.stop();
+		}
+	}
+
 	private static Zeze.Net.AsyncSocket newStubSocket(Zeze.Net.Service service, boolean closed) {
 		var so = new Zeze.Net.AsyncSocket(service) {
 			@Override
