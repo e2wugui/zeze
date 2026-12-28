@@ -178,4 +178,104 @@ public class TestDbh2EpochRouting {
 			manager.stop();
 		}
 	}
+
+	@Test
+	void testFindSurvivesSustainedFrozenBackoffAndWalkZeroLimitNoRpc(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raft = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19610"/>
+					<node Host="127.0.0.1" Port="19611"/>
+					<node Host="127.0.0.1" Port="19612"/>
+				</raft>
+				""";
+		var meta = new BBucketMeta.Data();
+		meta.setBucketId(1L);
+		meta.setEpoch(1L);
+		meta.setDatabaseName("db");
+		meta.setTableName("t1");
+		meta.setRaftConfig(raft);
+		meta.setKeyFirst(Binary.Empty);
+		meta.setKeyLast(Binary.Empty);
+		var tableData = new MasterTable.Data();
+		tableData.getBuckets().put(Binary.Empty, meta);
+
+		var getCalls = new AtomicInteger();
+		var walkCalls = new AtomicInteger();
+		var reloadCalls = new AtomicInteger();
+		var stubMaster = new MasterAgent(new Config()) {
+			@Override
+			public void createTableAsync(String database, String tableName,
+										 Zeze.Util.Action3<Integer, Boolean, MasterTable.@org.jspecify.annotations.Nullable Data> callback) {
+				try {
+					callback.run(0, true, tableData);
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			}
+
+			@Override
+			public MasterTable.Data getBuckets(String databaseName, String tableName) {
+				reloadCalls.incrementAndGet();
+				return tableData;
+			}
+		};
+		var stubAgent = new Dbh2Agent(raft) {
+			@Override
+			public GetResult get(String databaseName, String tableName, Binary key,
+								 long expectedBucketId, long expectedEpoch) {
+				// 连续返回 8 次 MIGRATING（含指数退避 >1s，超过旧版 775ms 空转窗口），第 9 次恢复 OK
+				if (getCalls.incrementAndGet() <= 8)
+					return new GetResult(GetStatus.MIGRATING, null);
+				return new GetResult(GetStatus.OK, Zeze.Serialize.ByteBuffer.Wrap(new byte[]{77}));
+			}
+
+			@Override
+			public Zeze.Builtin.Dbh2.Walk walk(Binary exclusiveStartKey, int proposeLimit, boolean desc,
+											   byte @org.jspecify.annotations.Nullable [] prefix,
+											   long expectedBucketId, long expectedEpoch) {
+				walkCalls.incrementAndGet();
+				return new Zeze.Builtin.Dbh2.Walk();
+			}
+		};
+
+		var cfgXml = Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir);
+		var manager = new Dbh2AgentManager(Config.load(cfgXml.toString())) {
+			@Override
+			public MasterAgent openDatabase(String masterName, String databaseName) {
+				return stubMaster;
+			}
+
+			@Override
+			public Dbh2Agent openBucket(String raftConfig) {
+				return stubAgent;
+			}
+		};
+		try {
+			manager.putBuckets(tableData, "127.0.0.1_11000", "db", "t1");
+			var dbConf = new Config.DatabaseConf();
+			dbConf.setDatabaseType(Config.DbType.Dbh2);
+			dbConf.setDatabaseUrl("dbh2://127.0.0.1:11000/db");
+			dbConf.setName("dbh2");
+			var database = new Database(null, manager, dbConf);
+			var table = (Database.Dbh2Table)database.openTable("t1", 1);
+			table.waitReady();
+
+			// 1. find() 按时间预算 + 指数退避渡过 >1s 的 FROZEN 冻结窗并成功返回
+			var found = table.find(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{1}));
+			assertNotNull(found);
+			assertEquals(77, found.Bytes[found.ReadIndex]);
+			assertEquals(9, getCalls.get());
+			assertEquals(8, reloadCalls.get());
+
+			// 2. proposeLimit <= 0 立即返回 null，不发任何桶 RPC
+			assertNull(table.walk(null, 0, (k, v) -> true));
+			assertNull(table.walkKey(null, -5, k -> true));
+			assertEquals(0, walkCalls.get(), "proposeLimit<=0 不得发起任何桶 RPC");
+		} finally {
+			manager.stop();
+			stubAgent.close();
+		}
+	}
 }

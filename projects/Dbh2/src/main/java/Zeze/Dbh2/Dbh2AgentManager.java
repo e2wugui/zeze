@@ -701,6 +701,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private @Nullable ByteBuffer walkPage(@Nullable MasterAgent masterAgent, String masterName, String databaseName, String tableName,
 										  Binary exclusiveKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
 										  PageFetcher fetch) throws Exception {
+		if (proposeLimit <= 0)
+			return null;
 		var prefixBin = prefix != null && prefix.length > 0 ? new Binary(prefix) : null;
 		var prefixUpper = prefixBin != null ? prefixUpperBound(prefix) : null;
 		var locateKey = locateStartKeyForWalk(exclusiveKey, desc, prefixBin, prefixUpper);

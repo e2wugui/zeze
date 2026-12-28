@@ -177,7 +177,7 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 				return new GetResult(GetStatus.MIGRATING, null);
 
 			if ((rc == errorCode(eBucketNotReady) || rc == Procedure.RaftRetry)
-					&& System.nanoTime() < deadlineNanos) {
+					&& (deadlineNanos - System.nanoTime()) > 0) {
 				logger.info("get retry {}.{}, code={}", databaseName, tableName, IModule.getErrorCode(rc));
 				sleepRetry(200);
 				continue;
@@ -205,7 +205,7 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 			raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
 			long rc = r.getResultCode();
 			if ((rc == errorCode(eBucketNotReady) || rc == Procedure.RaftRetry)
-					&& System.nanoTime() < deadlineNanos) {
+					&& (deadlineNanos - System.nanoTime()) > 0) {
 				logger.info("walk retry code={}", IModule.getErrorCode(rc));
 				sleepRetry(200);
 				continue;
@@ -230,7 +230,7 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 			raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
 			long rc = r.getResultCode();
 			if ((rc == errorCode(eBucketNotReady) || rc == Procedure.RaftRetry)
-					&& System.nanoTime() < deadlineNanos) {
+					&& (deadlineNanos - System.nanoTime()) > 0) {
 				logger.info("walkKey retry code={}", IModule.getErrorCode(rc));
 				sleepRetry(200);
 				continue;

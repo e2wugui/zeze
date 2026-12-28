@@ -221,6 +221,29 @@ public class TestPrefixWalkPositioning {
 				} while (cursor != null && ++rounds < 100);
 				Assertions.assertEquals(List.of(pkey(2, 0xC), pkey(2, 0xB), pkey(2, 0xA)), keys);
 			}
+			// 回归验证：用户键为空字节（原始键恰好等于 4 字节 prefix）时，asc 分页 walk(null)/walkKey(null) 不得跳过该键
+			var emptyUserKey = new Binary(prefixOf(2));
+			put(agent, db, table, List.of(emptyUserKey));
+			{
+				var keys = new ArrayList<Binary>();
+				ByteBuffer cursor = null;
+				int rounds = 0;
+				do {
+					cursor = prefixTable.walk(cursor, 2, (k, v) -> keys.add(new Binary(k)));
+				} while (cursor != null && ++rounds < 100);
+				Assertions.assertEquals(List.of(emptyUserKey, pkey(2, 0xA), pkey(2, 0xB), pkey(2, 0xC)), keys,
+						"asc分页空起点不得跳过空用户键");
+			}
+			{
+				var keys = new ArrayList<Binary>();
+				ByteBuffer cursor = null;
+				int rounds = 0;
+				do {
+					cursor = prefixTable.walkKey(cursor, 2, k -> keys.add(new Binary(k)));
+				} while (cursor != null && ++rounds < 100);
+				Assertions.assertEquals(List.of(emptyUserKey, pkey(2, 0xA), pkey(2, 0xB), pkey(2, 0xC)), keys,
+						"walkKey asc分页空起点不得跳过空用户键");
+			}
 		} finally {
 			if (null != manager)
 				manager.stop();

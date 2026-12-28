@@ -254,7 +254,7 @@ public class Database extends Zeze.Transaction.Database {
 					revokeFenceEpochPerSlot(deploymentId, permissionEpoch, maxSlots, tombstone, deadlineNanos);
 					return;
 				}
-				if (System.nanoTime() >= deadlineNanos)
+				if ((deadlineNanos - System.nanoTime()) <= 0)
 					throw Task.forceThrow(e);
 				reloadFenceRoutesQuietly();
 				sleepFenceRetry(attempt, e);
@@ -274,7 +274,7 @@ public class Database extends Zeze.Transaction.Database {
 					txn.commit();
 					break;
 				} catch (Exception e) {
-					if (System.nanoTime() >= deadlineNanos)
+					if ((deadlineNanos - System.nanoTime()) <= 0)
 						throw Task.forceThrow(e);
 					reloadFenceRoutesQuietly();
 					sleepFenceRetry(attempt, e);
@@ -489,14 +489,14 @@ public class Database extends Zeze.Transaction.Database {
 		public @Nullable ByteBuffer walk(@Nullable ByteBuffer exclusiveStartKey,
 										 int proposeLimit, TableWalkHandleRaw callback) throws Exception {
 			return removePrefix(dbh2AgentManager.walk(masterAgent, masterName, databaseName, table.getName(),
-					addPrefix(exclusiveStartKey), proposeLimit, callback, false, prefix));
+					exclusiveStartKey != null ? addPrefix(exclusiveStartKey) : null, proposeLimit, callback, false, prefix));
 		}
 
 		@Override
 		public @Nullable ByteBuffer walkKey(@Nullable ByteBuffer exclusiveStartKey,
 											int proposeLimit, TableWalkKeyRaw callback) throws Exception {
 			return removePrefix(dbh2AgentManager.walkKey(masterAgent, masterName, databaseName, table.getName(),
-					addPrefix(exclusiveStartKey), proposeLimit, callback, false, prefix));
+					exclusiveStartKey != null ? addPrefix(exclusiveStartKey) : null, proposeLimit, callback, false, prefix));
 		}
 
 		@Override
@@ -701,7 +701,8 @@ public class Database extends Zeze.Transaction.Database {
 		public @Nullable ByteBuffer find(ByteBuffer key) {
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
 			long deadline = System.nanoTime() + Dbh2Agent.NotReadyRetryMaxMs * 1_000_000L;
-			for (int attempt = 0; attempt < 32; ++attempt) {
+			int attempt = 0;
+			while (true) {
 				var bucketMeta = dbh2AgentManager.locateBucketMeta(
 						Database.this.masterAgent, Database.this.masterName,
 						Database.this.databaseName, name, bKey);
@@ -711,11 +712,13 @@ public class Database extends Zeze.Transaction.Database {
 				if (res.status() == Dbh2Agent.GetStatus.OK)
 					return res.value();
 
-				if (attempt > 0 && System.nanoTime() >= deadline)
+				if (attempt > 0 && (deadline - System.nanoTime()) <= 0)
 					break;
 				if (res.status() == Dbh2Agent.GetStatus.MIGRATING || attempt > 0) {
+					// 指数退避（25 -> 50 -> 100 -> 200ms），覆盖秒级 FROZEN 冻结窗口而不高频空转打爆 Master
+					long sleepMs = Math.min(200L, 25L << Math.min(attempt, 3));
 					try {
-						Thread.sleep(Math.min(200L, res.status() == Dbh2Agent.GetStatus.MIGRATING ? 25L : 20L * attempt));
+						Thread.sleep(sleepMs);
 					} catch (InterruptedException ex) {
 						Thread.currentThread().interrupt();
 						throw new RuntimeException("find interrupted during retry", ex);
@@ -724,6 +727,7 @@ public class Database extends Zeze.Transaction.Database {
 				dbh2AgentManager.reload(
 						Database.this.masterAgent, Database.this.masterName,
 						Database.this.databaseName, name);
+				attempt++;
 			}
 			throw new RuntimeException("find failed after retries: " + databaseName + '.' + name);
 		}
