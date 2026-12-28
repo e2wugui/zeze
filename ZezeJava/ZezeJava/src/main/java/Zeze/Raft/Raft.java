@@ -596,7 +596,7 @@ public final class Raft {
 				final long effHbInterval = hbInterval;
 				server.getConfig().forEachConnector(c -> {
 					var cex = (Server.ConnectorEx)c;
-					if (now - cex.getHeartbeatTime() > effHbInterval)
+					if (now - cex.getHeartbeatTime() >= effHbInterval)
 						logSequence.sendHeartbeatTo(cex);
 				});
 				break;
