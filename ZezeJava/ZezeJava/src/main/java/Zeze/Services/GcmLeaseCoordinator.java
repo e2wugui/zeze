@@ -705,8 +705,10 @@ public final class GcmLeaseCoordinator {
 		if (isLeaderAuthorityValid()) {
 			boolean reclaimTimedOut = reclaiming && nowBoot >= reclaimDeadlineBootNanos;
 			for (var entry : trackedEpochs.values()) {
-				if (closed.get() || deposed.get() || !isLeaderAuthorityValid())
+				if (closed.get() || deposed.get())
 					return;
+				if (!isLeaderAuthorityValid())
+					break;
 				if (entry.stage != EpochStage.RECLAIM_PENDING)
 					continue;
 				if (!reclaimTimedOut && !entry.reclaimRevokeRequested)
@@ -931,8 +933,8 @@ public final class GcmLeaseCoordinator {
 				return;
 		}
 		if (startupQuarantined) {
-			startupQuarantined = false;
 			needClearQuarantine = true;
+			startupQuarantined = false;
 		}
 		reclaiming = false;
 		logger.info("GCM shard={} term={} completed Modify-Only RECLAIM, entering SERVING", shardIndex, gcmTerm);
