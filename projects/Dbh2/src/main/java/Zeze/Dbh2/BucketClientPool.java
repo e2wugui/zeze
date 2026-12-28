@@ -244,14 +244,8 @@ public final class BucketClientPool extends ReentrantLock {
 				unlock();
 			}
 			Exception first = null;
-			if (!alreadyStopped) {
-				try {
-					proxyAgent.stop();
-				} catch (Exception e) {
-					first = e;
-					logger.error("stop proxyAgent fail", e);
-				}
-			}
+			// 先逐个关闭 Dbh2Agent（停止 resendTask 并从 proxyAgent 摘除），最后再停 proxyAgent，
+			// 杜绝窗口内 Agent.resendTask 重启已停 proxyAgent 的 autoReconnect 连接器引发无限僵尸重连
 			for (var agent : snapshot) {
 				try {
 					agent.close();
@@ -259,6 +253,15 @@ public final class BucketClientPool extends ReentrantLock {
 					if (first == null)
 						first = e;
 					logger.error("stop Dbh2Agent fail", e);
+				}
+			}
+			if (!alreadyStopped) {
+				try {
+					proxyAgent.stop();
+				} catch (Exception e) {
+					if (first == null)
+						first = e;
+					logger.error("stop proxyAgent fail", e);
 				}
 			}
 			if (first != null)

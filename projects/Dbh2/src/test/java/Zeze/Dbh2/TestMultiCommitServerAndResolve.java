@@ -287,6 +287,129 @@ public class TestMultiCommitServerAndResolve {
 	}
 
 	@Test
+	void testMultiBizBucketPartialConfirmPrunesImmediatelyAndUnblocksRedo(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var biz1Raft = RAFT_STUB.replace("19510", "19540").replace("19511", "19541").replace("19512", "19542");
+		var biz2Raft = RAFT_STUB.replace("19510", "19550").replace("19511", "19551").replace("19512", "19552");
+		var fenceRaft = RAFT_STUB;
+		var biz1Calls = new AtomicInteger();
+		var failBiz2 = new java.util.concurrent.atomic.AtomicBoolean(true);
+		var failFence = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+		var biz1Agent = new Dbh2Agent(biz1Raft) {
+			@Override
+			public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+				tcs.setResult(new PrepareBatch(batch));
+				return tcs;
+			}
+
+			@Override
+			public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+				if (biz1Calls.incrementAndGet() > 1)
+					tcs.setException(new RuntimeException("reclaimed biz1 must never be contacted again"));
+				else
+					tcs.setResult(new CommitBatch());
+				return tcs;
+			}
+		};
+		var biz2Agent = new Dbh2Agent(biz2Raft) {
+			@Override
+			public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+				tcs.setResult(new PrepareBatch(batch));
+				return tcs;
+			}
+
+			@Override
+			public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+				if (failBiz2.get())
+					tcs.setException(new RuntimeException("biz2 temporarily unavailable"));
+				else
+					tcs.setResult(new CommitBatch());
+				return tcs;
+			}
+		};
+		var fenceAgent = new Dbh2Agent(fenceRaft) {
+			@Override
+			public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+				tcs.setResult(new PrepareBatch(batch));
+				return tcs;
+			}
+
+			@Override
+			public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+				if (failFence.get())
+					tcs.setException(new RuntimeException("fence temporarily unavailable"));
+				else
+					tcs.setResult(new CommitBatch());
+				return tcs;
+			}
+		};
+
+		try (var host = new Dbh2AgentStubSupport.SequencedCoordinatorHost() {
+			@Override
+			public Dbh2Agent openBucket(String raftConfig) {
+				if (raftConfig.equals(biz1Raft))
+					return biz1Agent;
+				if (raftConfig.equals(biz2Raft))
+					return biz2Agent;
+				return fenceAgent;
+			}
+		}) {
+			var rocks = newRocks(tempDir.resolve("rocksPartialPrune"), host, 930);
+			try {
+				var batches = new BPrepareBatches.Data();
+				var pb1 = new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null);
+				pb1.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{1}));
+				var pb2 = new BPrepareBatch.Data("", "db", "t2", 2L, 1L, null);
+				pb2.getBatch().getPuts().put(new Binary(new byte[]{2}), new Binary(new byte[]{2}));
+				var pf = new BPrepareBatch.Data("", "db", Zeze.Transaction.LeaseFence.TABLE_NAME, 3L, 1L, null);
+				pf.getBatch().getPuts().put(new Binary(new byte[]{3}), new Binary(new byte[]{3}));
+				batches.getDatas().put(biz1Raft, pb1);
+				batches.getDatas().put(biz2Raft, pb2);
+				batches.getDatas().put(fenceRaft, pf);
+
+				var decision = rocks.commitDecide("127.0.0.1", 1, batches);
+				// biz1 成功、biz2 暂失败：biz1 必须立即被持久化裁剪，绝不再被重试访问
+				assertThrows(RuntimeException.class, () -> rocks.commitDeliver(decision));
+				assertEquals(1, biz1Calls.get(), "biz1 部分成功后必须立即裁剪，后续尝试不得重复访问");
+				var persisted1 = requireNonNull(rocks.queryForTest(decision.tid));
+				assertFalse(persisted1.getBuckets().contains(biz1Raft));
+				assertTrue(persisted1.getBuckets().contains(biz2Raft));
+				assertTrue(persisted1.getBuckets().contains(fenceRaft));
+				assertEquals(Commit.eResolvePending, rocks.resolve(decision.tid),
+						"biz2 尚未确认前仍必须返回 eResolvePending");
+
+				// biz2 恢复、fence 暂失败：redo 推进 biz2 并裁剪之（不碰已死 biz1），此后仅剩单跳 fence -> resolve 返回 eResolveCommit
+				failBiz2.set(false);
+				var redo = CommitRocks.class.getDeclaredMethod("redo", byte[].class, long.class);
+				redo.setAccessible(true);
+				assertFalse((Boolean)redo.invoke(rocks, decision.tidBytes, decision.tid));
+				assertEquals(1, biz1Calls.get());
+				var persisted2 = requireNonNull(rocks.queryForTest(decision.tid));
+				assertFalse(persisted2.getBuckets().contains(biz2Raft));
+				assertEquals(Commit.eResolveCommit, rocks.resolve(decision.tid));
+
+				// fence 恢复：redo 最终收尾清除提交点
+				failFence.set(false);
+				assertTrue((Boolean)redo.invoke(rocks, decision.tidBytes, decision.tid));
+				assertEquals(1, biz1Calls.get());
+				assertNull(rocks.queryForTest(decision.tid));
+			} finally {
+				rocks.close();
+				biz1Agent.close();
+				biz2Agent.close();
+				fenceAgent.close();
+			}
+		}
+	}
+
+	@Test
 	void testMultiInstanceCommitServerLoadBalancingAndFailover(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
 		try (var server1 = newCommitServer(tempDir.resolve("cs1"), 921);

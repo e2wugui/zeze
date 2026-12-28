@@ -233,15 +233,23 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 				newAgent.stop();
 				throw new IllegalStateException("CommitServer stopped.");
 			}
-			// 首次建连后同步确认一次注册；若期间并发进入 draining 则补发一次 draining=true 防旧值覆盖
+			// 首次建连后同步确认一次注册；若期间并发进入 draining 则补发一次 draining=true，
+			// 任一步失败且连接仍存活时转交异步退避重试，避免 Master 长期滞留旧状态
+			var ep = commit.commitServiceAcceptor();
 			try {
-				var ep = commit.commitServiceAcceptor();
 				boolean sentDraining = isDraining();
 				winning.agent().registerCommitServer(ep.getKey(), ep.getValue(), sentDraining);
 				if (!sentDraining && isDraining() && !stopped)
 					winning.agent().registerCommitServer(ep.getKey(), ep.getValue(), true);
 			} catch (Throwable ex) {
-				logger.warn("CommitServer initial registerCommitServer fail (will retry on reconnect): {}", ex.getMessage());
+				logger.warn("CommitServer initial registerCommitServer fail (falling back to async retry): {}", ex.getMessage());
+				if (!stopped && master == winning) {
+					var so = winning.agent().getService().GetSocket();
+					if (so != null && !so.isClosed()) {
+						winning.agent().registerCommitServerAsync(so, ep.getKey(), ep.getValue(),
+								this::isDraining, () -> !stopped && master == winning);
+					}
+				}
 			}
 			return winning;
 		} finally {
