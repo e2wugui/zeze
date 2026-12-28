@@ -9,12 +9,32 @@ import Zeze.Util.OutInt;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.pcollections.TreePVector;
+import rocksdynamic.Fixture.Quantity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Fast
 public class TestRocksCollectionLogLifecycle {
+	@Test
+	public void generatedMapValueExposesOnlyTheBoundKey() throws Exception {
+		assertThrows(NoSuchMethodException.class, () -> Bean.class.getMethod("mapKey"));
+		assertThrows(NoSuchMethodException.class, () -> Quantity.class.getMethod("mapKey", Object.class));
+		assertThrows(NoSuchMethodException.class, () -> Quantity.class.getMethod("bindMapKey", Object.class));
+		assertSame(MapValueBean.class, Quantity.class.getMethod("mapKey").getDeclaringClass());
+
+		var source = new CollMap2<Integer, Quantity>(Integer.class, Quantity.class);
+		var value = new Quantity(42);
+		source.put(7, value);
+		assertEquals(7, value.mapKey());
+		assertNull(value.copy().mapKey());
+		var assigned = new CollMap2<Integer, Quantity>(Integer.class, Quantity.class);
+		assigned.assign(source);
+		assertEquals(7, requireNonNull(assigned.get(7)).mapKey());
+	}
+
 	@Test
 	public void attachedMapReplaysEditsAfterTemporaryRekey() {
 		var leader = new CollMap2<Integer, BValue>(Integer.class, BValue.class);
@@ -24,7 +44,10 @@ public class TestRocksCollectionLogLifecycle {
 		leader.put(1, bean);
 		temporary.put(2, bean);
 		temporary.remove(2);
+		assertEquals(2, bean.mapKey());
 		attachAndReplicate(leader, follower);
+		assertEquals(1, bean.mapKey());
+		assertEquals(1, requireNonNull(follower.get(1)).mapKey());
 		assertEquals(10, requireNonNull(follower.get(1)).value);
 
 		var edit = new LogMap2<Integer, BValue>(Integer.class, BValue.class);
@@ -47,7 +70,10 @@ public class TestRocksCollectionLogLifecycle {
 		leader.put(1, bean);
 		temporary.put(2, bean);
 		temporary.remove(2);
+		assertEquals(2, bean.mapKey());
 		attachAndReplicate(leader, follower);
+		assertEquals(1, bean.mapKey());
+		assertEquals(1, requireNonNull(follower.get(1)).mapKey());
 		assertEquals(10, requireNonNull(follower.get(1)).value);
 
 		var edit = new LogSortedMap2<Integer, BValue>(Integer.class, BValue.class);

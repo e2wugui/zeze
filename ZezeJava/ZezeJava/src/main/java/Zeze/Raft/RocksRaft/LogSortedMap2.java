@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * 与 LogMap2 完全对应，只是继承自 LogSortedMap，value 使用 PSortedMap。
  */
-public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogSortedMap<K, V> {
+public class LogSortedMap2<K extends Comparable<K>, V extends MapValueBean> extends LogSortedMap<K, V> {
 	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.LogSortedMap2<");
 
 	private final Set<LogBean> changed = new HashSet<>(); // 收集阶段记录值 bean 的字段修改日志
@@ -63,7 +63,7 @@ public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogS
 			var curMap = getValue();
 			changedWithKey.clear(); // 活日志重建最终视图，避免重复编码残留陈旧条目。
 			for (var c : changed) {
-				var target = c.requireThis();
+				var target = (MapValueBean)c.requireThis();
 				Object pkey = target.mapKey();
 				// 过滤已被 modified 覆盖、已移出 map 或非当前引用的陈旧 bean，避免 follower 侧空指针或误应用到新值。
 				//noinspection SuspiciousMethodCalls

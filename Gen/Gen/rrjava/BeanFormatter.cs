@@ -34,7 +34,8 @@ namespace Zeze.Gen.rrjava
             var extraInterface = bean.Interface == "" ? "" : " implements " + bean.Interface;
             var extraSuppress = bean.Interface == "" ? "" : ", \"override\"";
             sw.WriteLine($"@SuppressWarnings({{\"ConstantConditions\", \"ConstantValue\", \"UnusedAssignment\", \"RedundantIfStatement\", \"SwitchStatementWithTooFewBranches\", \"RedundantSuppression\", \"SuspiciousNameCombination\"{extraSuppress}}})");
-            sw.WriteLine($"public final class {bean.Name} extends Zeze.Raft.RocksRaft.Bean{extraInterface} {{"); // extends Zeze.Transaction.Bean implements {bean.Name}ReadOnly
+            var baseClass = bean.MapKeyTypes.Count > 0 ? "Zeze.Raft.RocksRaft.MapValueBean" : "Zeze.Raft.RocksRaft.Bean";
+            sw.WriteLine($"public final class {bean.Name} extends {baseClass}{extraInterface} {{");
             WriteDefine(sw);
             sw.WriteLine("}");
         }

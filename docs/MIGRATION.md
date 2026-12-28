@@ -243,6 +243,12 @@ Remove 返回 null，Put 完整解码后替换，Edit 原位修改已有对象�
 - `Bean` 不再声明 `mapKey()`。处理映射值的泛型方法改用 `V extends MapValueBean`。通用代码先用 `if (bean instanceof MapValueBean value)` 判断类型，再读 `value.mapKey()`。
 - 移除 `value.mapKey(key)` 调用。通过 `map.put(key, value)` 或批量写入建立映射关系，仍可用 `value.mapKey()` 读取定位键。向另一个受管映射写入已有受管值时，先用 `copy()` 创建独立副本。
 
+### 3.6 Java RocksRaft 映射值的定位键
+
+手写的 `CollMap2` 和 `CollSortedMap2` 值类型改为继承 `Zeze.Raft.RocksRaft.MapValueBean`，删除自定义定位键字段和两个 `mapKey` 方法。对应的日志类型也收紧了泛型上界。用配套 Gen 重新生成 RocksRaft 代码并重新编译调用方，持久化和 Raft 日志格式保持不变。
+
+通过 `put` 绑定定位键，用 `value.mapKey()` 读取。普通 `Bean` 不再提供定位键接口。RocksRaft 仍禁止将已受管的值放入另一个映射，即使目标映射未受管。需要复用时先调用 `copy()`。
+
 ## 4. 配置迁移（zeze.xml）
 
 升级前必查：

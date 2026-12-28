@@ -7,22 +7,10 @@ import org.jspecify.annotations.Nullable;
 
 // service(server state)
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "UnusedAssignment", "RedundantIfStatement", "SwitchStatementWithTooFewBranches", "RedundantSuppression", "SuspiciousNameCombination"})
-public final class BServiceInfosVersionRocks extends Zeze.Raft.RocksRaft.Bean {
+public final class BServiceInfosVersionRocks extends Zeze.Raft.RocksRaft.MapValueBean {
     public static final long TYPEID = 3182835937485063425L;
 
     private final Zeze.Raft.RocksRaft.CollMap2<String, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoRocks> _ServiceInfos;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object value) {
-        __zeze_map_key__ = value;
-    }
 
     public Zeze.Raft.RocksRaft.CollMap2<String, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoRocks> getServiceInfos() {
         return _ServiceInfos;

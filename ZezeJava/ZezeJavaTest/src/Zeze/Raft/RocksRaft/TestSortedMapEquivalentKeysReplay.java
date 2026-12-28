@@ -21,25 +21,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 public class TestSortedMapEquivalentKeysReplay {
-	public static final class BValue extends Bean {
+	public static final class BValue extends MapValueBean {
 		int value;
-		private transient @Nullable Object key;
 
 		public BValue() {
 		}
 
 		BValue(int value) {
 			this.value = value;
-		}
-
-		@Override
-		public @Nullable Object mapKey() {
-			return key;
-		}
-
-		@Override
-		public void mapKey(Object key) {
-			this.key = key;
 		}
 
 		@Override
@@ -179,7 +168,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		assertEquals(42, requireNonNull(follower.get(decimal("1"))).value, "正常changed日志须继续回放");
 		log.remove(decimal("1.00"));
 		var replacement = new BValue(20);
-		replacement.mapKey(decimal("1.000"));
+		replacement.bindMapKey(decimal("1.000"));
 		log.put(decimal("1.000"), replacement);
 		var decoded = new LogSortedMap2<BigDecimal, BValue>(BigDecimal.class, BValue.class);
 		decoded.decode(encode(log));
@@ -244,7 +233,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		reencodedEdit.decode(encode(decodedEdit));
 		assertEquals(1, reencodedEdit.getChangedWithKey().size(), "decode-only再次编码须保留changed");
 		var replacement = new BValue(20);
-		replacement.mapKey(1);
+		replacement.bindMapKey(1);
 		log.put(1, replacement);
 		var decoded = new LogMap2<Integer, BValue>(Integer.class, BValue.class);
 		decoded.decode(encode(log));

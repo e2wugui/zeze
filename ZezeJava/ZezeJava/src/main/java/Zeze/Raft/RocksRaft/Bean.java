@@ -59,14 +59,6 @@ public abstract class Bean implements Serializable {
 		return r.tableKey();
 	}
 
-	public @Nullable Object mapKey() {
-		throw new UnsupportedOperationException();
-	}
-
-	public void mapKey(Object mapKey) {
-		throw new UnsupportedOperationException();
-	}
-
 	public final void initRootInfo(Record.@Nullable RootInfo rootInfo, @Nullable Bean parent) {
 		if (isManaged())
 			throw new HasManagedException();

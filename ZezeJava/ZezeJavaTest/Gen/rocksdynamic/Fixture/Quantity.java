@@ -6,22 +6,10 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "UnusedAssignment", "RedundantIfStatement", "SwitchStatementWithTooFewBranches", "RedundantSuppression", "SuspiciousNameCombination"})
-public final class Quantity extends Zeze.Raft.RocksRaft.Bean {
+public final class Quantity extends Zeze.Raft.RocksRaft.MapValueBean {
     public static final long TYPEID = -8039584605842835988L;
 
     private long _Number;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object value) {
-        __zeze_map_key__ = value;
-    }
 
     public long getNumber() {
         if (!isManaged())

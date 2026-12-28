@@ -18,24 +18,12 @@ import org.jspecify.annotations.Nullable;
  * RocksRaft 状态机测试：三节点集群上验证变更收集（Changes）、嵌套过程与换主后的数据读取。
  */
 public final class Test {
-	public static final class Bean1 extends Bean {
+	public static final class Bean1 extends MapValueBean {
 		private int _i;
 		private long _l;
 		private final CollMap1<Integer, Integer> _map1;
 		private final Bean2 _bean2;
 		private final CollMap2<Integer, Bean1> _map2;
-
-		private transient @Nullable Object _Int32MapKey_;
-
-		@Override
-		public @Nullable Object mapKey() {
-			return _Int32MapKey_;
-		}
-
-		@Override
-		public void mapKey(@Nullable Object mapKey) {
-			_Int32MapKey_ = mapKey;
-		}
 
 		public int getI() {
 			if (isManaged()) {
@@ -150,7 +138,7 @@ public final class Test {
 
 		@Override
 		public void decode(IByteBuffer bb) {
-			_Int32MapKey_ = bb.ReadInt();
+			bb.ReadInt(); // 保留旧编码的整数槽位，定位键由外层映射绑定。
 
 			setI(bb.ReadInt());
 			setL(bb.ReadLong());
@@ -161,7 +149,7 @@ public final class Test {
 
 		@Override
 		public void encode(ByteBuffer bb) {
-			bb.WriteInt(_Int32MapKey_ != null ? (Integer)_Int32MapKey_ : 0);
+			bb.WriteInt(mapKey() != null ? (Integer)mapKey() : 0);
 
 			bb.WriteInt(getI());
 			bb.WriteLong(getL());
@@ -180,7 +168,7 @@ public final class Test {
 		@Override
 		public String toString() {
 			return String.format("Bean1(%s I=%s L=%s Map1=%s Bean2=%s Map2=%s)",
-					_Int32MapKey_ != null ? _Int32MapKey_ : 0, getI(), getL(), getMap1(), getBean2(), getMap2());
+					mapKey() != null ? mapKey() : 0, getI(), getL(), getMap1(), getBean2(), getMap2());
 		}
 	}
 

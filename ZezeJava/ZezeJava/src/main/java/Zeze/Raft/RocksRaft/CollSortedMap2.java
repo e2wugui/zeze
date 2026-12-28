@@ -19,7 +19,7 @@ import Zeze.Serialize.SerializeHelper;
  * 因此 key 必须实现 {@link Comparable}，value 必须是 {@link Bean}。
  * 事务模型与 CollMap2 一致，包括对 Bean 内部修改的 change 跟踪。
  */
-public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends CollSortedMap<K, V> {
+public class CollSortedMap2<K extends Comparable<K>, V extends MapValueBean> extends CollSortedMap<K, V> {
 	protected final SerializeHelper.CodecFuncs<K> keyCodecFuncs;
 	private final BeanValueFactory<V> valueFactory;
 	private final int logTypeId;
@@ -58,7 +58,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 		if (isManaged()) {
 			// 先挂接再设 mapKey，避免 initRootInfo 失败时污染 bean 的 mapKey。
 			value.initRootInfo(rootInfo(), this);
-			value.mapKey(key);
+			value.bindMapKey(key);
 			//noinspection unchecked
 			var mapLog = (LogSortedMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
@@ -66,7 +66,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 		} else {
 			if (value.isManaged())
 				throw new HasManagedException();
-			value.mapKey(key);
+			value.bindMapKey(key);
 			map = map.plus(key, value);
 		}
 	}
@@ -106,7 +106,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 		for (var e : modified.entrySet()) {
 			var v = e.getValue();
 			if (v != null) {
-				v.mapKey(e.getKey());
+				v.bindMapKey(e.getKey());
 				v.initRootInfo(rootInfo(), this);
 				if (puts == null)
 					puts = new HashMap<>(modified.size() * 2);
@@ -152,7 +152,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 		map.forEach((k, v) -> {
 			v.initRootInfo(root, this);
 			// 未受管时临时容器可能改写定位键，挂接成功后以当前映射为准。
-			v.mapKey(k);
+			v.bindMapKey(k);
 		});
 	}
 
@@ -173,7 +173,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 			valueFactory.checkValue(c);
 			if (c.isManaged())
 				throw new HasManagedException();
-			c.mapKey(k);
+			c.bindMapKey(k);
 			copied.put(k, c);
 		}
 		if (isManaged()) {

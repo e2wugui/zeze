@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * 管理 Bean 的 Map 容器增量日志：结构操作记 modified（非null=put、null=remove），值 bean 的字段修改记 changedWithKey，
  * encode 侧按最终 map 现值过滤陈旧条目。
  */
-public class LogMap2<K, V extends Bean> extends LogMap<K, V> {
+public class LogMap2<K, V extends MapValueBean> extends LogMap<K, V> {
 	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.LogMap2<");
 
 	private final HashSet<LogBean> changed = new HashSet<>(); // 收集阶段记录值 bean 的字段修改日志
@@ -62,7 +62,7 @@ public class LogMap2<K, V extends Bean> extends LogMap<K, V> {
 			var curMap = getValue();
 			changedWithKey.clear(); // 活日志重建最终视图；解码或未绑定活值的日志保留已有 changedWithKey。
 			for (var c : changed) {
-				var target = c.requireThis();
+				var target = (MapValueBean)c.requireThis();
 				Object pkey = target.mapKey();
 				// 过滤已被 modified 覆盖、已移出 map 或非当前引用的陈旧 bean，避免 follower 侧空指针或误应用到新值。
 				//noinspection SuspiciousMethodCalls

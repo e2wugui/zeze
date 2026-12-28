@@ -6,12 +6,11 @@ import Zeze.Transaction.HasManagedException;
 import org.jspecify.annotations.Nullable;
 
 /** 绑定声明字段的可替换动态 Bean 包装器。 */
-public final class DynamicBean extends Bean {
+public final class DynamicBean extends MapValueBean {
 	private final DynamicField field;
 	private transient final int variableId;
 	private @Nullable Bean bean;
 	private long specialTypeId;
-	private @Nullable Object mapKey;
 
 	DynamicBean(DynamicField field) {
 		variableId = field.fieldId();
@@ -100,16 +99,6 @@ public final class DynamicBean extends Bean {
 		var copy = field.newValue();
 		copy.assign(this);
 		return copy;
-	}
-
-	@Override
-	public @Nullable Object mapKey() {
-		return mapKey;
-	}
-
-	@Override
-	public void mapKey(Object key) {
-		mapKey = key;
 	}
 
 	@Override

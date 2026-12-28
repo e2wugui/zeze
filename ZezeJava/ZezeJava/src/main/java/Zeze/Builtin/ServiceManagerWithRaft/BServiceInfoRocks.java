@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "UnusedAssignment", "RedundantIfStatement", "SwitchStatementWithTooFewBranches", "RedundantSuppression", "SuspiciousNameCombination"})
-public final class BServiceInfoRocks extends Zeze.Raft.RocksRaft.Bean {
+public final class BServiceInfoRocks extends Zeze.Raft.RocksRaft.MapValueBean {
     public static final long TYPEID = 4382889566588005308L;
 
     private String _ServiceName;
@@ -16,18 +16,6 @@ public final class BServiceInfoRocks extends Zeze.Raft.RocksRaft.Bean {
     private Zeze.Net.Binary _ExtraInfo;
     private String _SessionName;
     private long _Version;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object value) {
-        __zeze_map_key__ = value;
-    }
 
     public String getServiceName() {
         if (!isManaged())

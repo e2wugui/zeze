@@ -54,19 +54,7 @@ public class TestStaleBeanRocks {
 	}
 
 	/** map2 动态 value bean：mapKey 由容器维护（参照 TestMap2FollowerApplyMapKey 的 BItem）。 */
-	public static final class BItem extends Bean {
-		private transient @Nullable Object _mapKey;
-
-		@Override
-		public @Nullable Object mapKey() {
-			return _mapKey;
-		}
-
-		@Override
-		public void mapKey(Object mapKey) {
-			_mapKey = mapKey;
-		}
-
+	public static final class BItem extends MapValueBean {
 		private int _i;
 
 		public int getI() {

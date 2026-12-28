@@ -22,6 +22,7 @@ import Zeze.Raft.RocksRaft.CollList2;
 import Zeze.Raft.RocksRaft.CollMap2;
 import Zeze.Raft.RocksRaft.CollSortedMap2;
 import Zeze.Raft.RocksRaft.Log;
+import Zeze.Raft.RocksRaft.MapValueBean;
 import Zeze.Raft.RocksRaft.Record;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Raft.RocksRaft.RocksMode;
@@ -50,19 +51,8 @@ public class TestRocksRaftCollPutPoisonGuard {
 	private Rocks rocks;
 
 	/** RR1-F1的value bean：mapKey可观测。 */
-	public static final class BLeaf extends Bean {
+	public static final class BLeaf extends MapValueBean {
 		public int i;
-		private transient @Nullable Object mapKey_;
-
-		@Override
-		public @Nullable Object mapKey() {
-			return mapKey_;
-		}
-
-		@Override
-		public void mapKey(Object mapKey) {
-			mapKey_ = mapKey;
-		}
 
 		@Override
 		protected void initChildrenRootInfo(@Nullable RootInfo root) {

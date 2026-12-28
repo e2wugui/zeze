@@ -14,7 +14,7 @@ import Zeze.Serialize.SerializeHelper;
 /**
  * 管理 Bean 的 Map 容器（值类型可变 bean）：结构操作记 LogMap2 增量日志，值 bean 的字段修改记 changed。
  */
-public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
+public class CollMap2<K, V extends MapValueBean> extends CollMap<K, V> {
 	protected final SerializeHelper.CodecFuncs<K> keyCodecFuncs;
 	private final BeanValueFactory<V> valueFactory;
 	private final int logTypeId;
@@ -53,7 +53,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 		if (isManaged()) {
 			// 先挂接再设 mapKey，避免 initRootInfo 失败时污染 bean 的 mapKey。
 			value.initRootInfo(rootInfo(), this);
-			value.mapKey(key);
+			value.bindMapKey(key);
 			//noinspection unchecked
 			var mapLog = (LogMap2<K, V>)Transaction.requireCurrent().logGetOrAdd(
 					parent().objectId() + variableId(), this::createLogBean);
@@ -61,7 +61,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 		} else {
 			if (value.isManaged())
 				throw new HasManagedException();
-			value.mapKey(key);
+			value.bindMapKey(key);
 			map = map.plus(key, value);
 		}
 	}
@@ -101,7 +101,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 		for (var e : modified.entrySet()) {
 			var v = e.getValue();
 			if (v != null) {
-				v.mapKey(e.getKey());
+				v.bindMapKey(e.getKey());
 				v.initRootInfo(rootInfo(), this);
 				if (puts == null)
 					puts = new HashMap<>(modified.size() * 2);
@@ -147,7 +147,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 		map.forEach((k, v) -> {
 			v.initRootInfo(root, this);
 			// 未受管时临时容器可能改写定位键，挂接成功后以当前映射为准。
-			v.mapKey(k);
+			v.bindMapKey(k);
 		});
 	}
 
@@ -160,7 +160,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 			valueFactory.checkValue(c);
 			if (c.isManaged())
 				throw new HasManagedException();
-			c.mapKey(k);
+			c.bindMapKey(k);
 			return c;
 		});
 		if (copied.isEmpty()) {
