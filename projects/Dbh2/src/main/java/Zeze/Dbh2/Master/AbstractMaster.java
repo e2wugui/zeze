@@ -141,6 +141,22 @@ public abstract class AbstractMaster implements Zeze.IModule {
             service.AddFactoryHandle(47364210591783L, factoryHandle); // 11027, -688748505
         }
         {
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.RegisterCommitServer.class, Zeze.Builtin.Dbh2.Master.RegisterCommitServer.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.RegisterCommitServer::new;
+            factoryHandle.Handle = this::ProcessRegisterCommitServerRequest;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessRegisterCommitServerRequest", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessRegisterCommitServerRequest", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47364392273610L, factoryHandle); // 11027, -507066678
+        }
+        {
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.SubscribeCommitServers.class, Zeze.Builtin.Dbh2.Master.SubscribeCommitServers.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.SubscribeCommitServers::new;
+            factoryHandle.Handle = this::ProcessSubscribeCommitServersRequest;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessSubscribeCommitServersRequest", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessSubscribeCommitServersRequest", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47364463003366L, factoryHandle); // 11027, -436336922
+        }
+        {
             var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.SetInUse.class, Zeze.Builtin.Dbh2.Master.SetInUse.TypeId_);
             factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.SetInUse::new;
             factoryHandle.Handle = this::ProcessSetInUseRequest;
@@ -205,6 +221,8 @@ public abstract class AbstractMaster implements Zeze.IModule {
         service.getFactorys().remove(47363711595808L);
         service.getFactorys().remove(47360684865688L);
         service.getFactorys().remove(47364210591783L);
+        service.getFactorys().remove(47364392273610L);
+        service.getFactorys().remove(47364463003366L);
         service.getFactorys().remove(47360856379529L);
         service.getFactorys().remove(47363354868451L);
         service.getFactorys().remove(47363401603908L);
@@ -234,6 +252,8 @@ public abstract class AbstractMaster implements Zeze.IModule {
     protected abstract long ProcessReportLoadRequest(Zeze.Builtin.Dbh2.Master.ReportLoad r) throws Exception;
     protected abstract long ProcessReportBucketCountRequest(Zeze.Builtin.Dbh2.Master.ReportBucketCount r) throws Exception;
     protected abstract long ProcessCheckFreeManagerRequest(Zeze.Builtin.Dbh2.Master.CheckFreeManager r) throws Exception;
+    protected abstract long ProcessRegisterCommitServerRequest(Zeze.Builtin.Dbh2.Master.RegisterCommitServer r) throws Exception;
+    protected abstract long ProcessSubscribeCommitServersRequest(Zeze.Builtin.Dbh2.Master.SubscribeCommitServers r) throws Exception;
     protected abstract long ProcessSetInUseRequest(Zeze.Builtin.Dbh2.Master.SetInUse r) throws Exception;
     protected abstract long ProcessClearInUseRequest(Zeze.Builtin.Dbh2.Master.ClearInUse r) throws Exception;
     protected abstract long ProcessSaveDataWithSameVersionRequest(Zeze.Builtin.Dbh2.Master.SaveDataWithSameVersion r) throws Exception;

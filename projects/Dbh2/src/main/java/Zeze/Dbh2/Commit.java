@@ -20,6 +20,7 @@ import org.rocksdb.RocksDBException;
 public class Commit extends AbstractCommit {
 	private static final Logger logger = LogManager.getLogger(Commit.class);
 	private volatile @Nullable CommitRocks rocks;
+	private volatile boolean draining;
 	private final CommitService service;
 
 	public Commit(CommitRocks.CoordinatorHost host, Config config) throws RocksDBException {
@@ -46,6 +47,14 @@ public class Commit extends AbstractCommit {
 		} finally {
 			unlock();
 		}
+	}
+
+	public boolean isDraining() {
+		return draining;
+	}
+
+	public void beginDrain() {
+		draining = true;
 	}
 
 	public @Nullable CommitRocks getRocks() {
@@ -87,6 +96,8 @@ public class Commit extends AbstractCommit {
 
 	@Override
 	protected long ProcessCommitRequest(Zeze.Builtin.Dbh2.Commit.Commit r) throws Exception {
+		if (draining)
+			return errorCode(eServerDraining);
 		if (r.Argument.getDatas().isEmpty()) {
 			r.SendResult();
 			return 0;

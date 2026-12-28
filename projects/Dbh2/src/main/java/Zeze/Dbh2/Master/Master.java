@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.Dbh2.Master.*;
@@ -55,6 +57,9 @@ public class Master extends AbstractMaster {
 	}
 
 	private final ArrayList<Manager> managers = new ArrayList<>();
+	// Master 维护的活跃 CommitServer 注册表与客户端订阅者集合（方案 B 自动发现）
+	private final LinkedHashMap<AsyncSocket, BCommitServerInfo.Data> commitServers = new LinkedHashMap<>();
+	private final HashSet<AsyncSocket> commitServerSubscribers = new HashSet<>();
 	private final RocksDatabase masterDb;
 	private final AutoKeyServer autoKeyServer;
 	private final RocksDatabase.Table seedTable;
@@ -223,6 +228,112 @@ public class Master extends AbstractMaster {
 		} finally {
 			unlock();
 		}
+	}
+
+	/** 连接断开时统一清理 Manager、CommitServer 注册表与客户端订阅者，并在活跃协调器变化时推送通知。 */
+	public void onSocketClose(AsyncSocket so) {
+		tryRemoveManager(so);
+		ArrayList<BCommitServerInfo.Data> activeAfter = null;
+		ArrayList<AsyncSocket> subscribers = null;
+		lock();
+		try {
+			commitServerSubscribers.remove(so);
+			var removed = commitServers.remove(so);
+			if (removed != null && !removed.isDraining()) {
+				logger.info("CommitServer disconnected: {}:{}", removed.getHost(), removed.getPort());
+				activeAfter = activeCommitServersLocked();
+				subscribers = new ArrayList<>(commitServerSubscribers);
+			}
+		} finally {
+			unlock();
+		}
+		if (activeAfter != null && subscribers != null)
+			broadcastCommitServers(activeAfter, subscribers);
+	}
+
+	private ArrayList<BCommitServerInfo.Data> activeCommitServersLocked() {
+		var seen = new HashSet<String>();
+		var active = new ArrayList<BCommitServerInfo.Data>(commitServers.size());
+		for (var info : commitServers.values()) {
+			if (info.isDraining())
+				continue;
+			var key = info.getHost() + ':' + info.getPort();
+			if (seen.add(key))
+				active.add(info.copy());
+		}
+		return active;
+	}
+
+	private static boolean sameCommitServerList(List<BCommitServerInfo.Data> a, List<BCommitServerInfo.Data> b) {
+		if (a.size() != b.size())
+			return false;
+		for (int i = 0; i < a.size(); ++i) {
+			if (!a.get(i).getHost().equals(b.get(i).getHost()) || a.get(i).getPort() != b.get(i).getPort())
+				return false;
+		}
+		return true;
+	}
+
+	private void broadcastCommitServers(List<BCommitServerInfo.Data> active, List<AsyncSocket> subscribers) {
+		if (subscribers.isEmpty())
+			return;
+		var notify = new NotifyCommitServers();
+		for (var info : active)
+			notify.Argument.getServers().add(info.copy());
+		for (var sub : subscribers) {
+			if (sub.isClosed())
+				continue;
+			try {
+				notify.Send(sub);
+			} catch (Throwable ex) {
+				logger.warn("NotifyCommitServers send fail to {}: {}", sub, ex.getMessage());
+			}
+		}
+	}
+
+	@Override
+	protected long ProcessRegisterCommitServerRequest(RegisterCommitServer r) {
+		var arg = r.Argument;
+		if (arg.getHost().isBlank() || arg.getPort() <= 0)
+			return Zeze.Transaction.Procedure.LogicError;
+		var sender = r.getSender();
+		ArrayList<BCommitServerInfo.Data> activeAfter = null;
+		ArrayList<AsyncSocket> subscribers = null;
+		lock();
+		try {
+			var before = activeCommitServersLocked();
+			// 若同 (host, port) 由旧连接重连注册，先清理旧连接条目避免幽灵重复
+			commitServers.entrySet().removeIf(e -> e.getKey() != sender
+					&& e.getValue().getHost().equals(arg.getHost())
+					&& e.getValue().getPort() == arg.getPort());
+			commitServers.put(sender, arg.copy());
+			var after = activeCommitServersLocked();
+			if (!sameCommitServerList(before, after)) {
+				activeAfter = after;
+				subscribers = new ArrayList<>(commitServerSubscribers);
+			}
+		} finally {
+			unlock();
+		}
+		logger.info("RegisterCommitServer: {}:{} draining={}", arg.getHost(), arg.getPort(), arg.isDraining());
+		r.SendResult();
+		if (activeAfter != null && subscribers != null)
+			broadcastCommitServers(activeAfter, subscribers);
+		return 0;
+	}
+
+	@Override
+	protected long ProcessSubscribeCommitServersRequest(SubscribeCommitServers r) {
+		var sender = r.getSender();
+		lock();
+		try {
+			commitServerSubscribers.add(sender);
+			r.Result.getServers().addAll(activeCommitServersLocked());
+		} finally {
+			unlock();
+		}
+		r.SendResult();
+		return 0;
 	}
 
 	static class ManagerLoadComparator implements Comparator<Manager> {

@@ -19,6 +19,6 @@ public class MasterService extends Zeze.Net.Service {
 	@Override
 	public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
 		super.OnSocketClose(so, e);
-		main.getMaster().tryRemoveManager(so);
+		main.getMaster().onSocketClose(so);
 	}
 }

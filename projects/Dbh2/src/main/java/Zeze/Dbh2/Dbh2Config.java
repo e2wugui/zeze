@@ -25,6 +25,10 @@ public class Dbh2Config implements Config.ICustomize {
 	private long migrationTimeoutMs = 600_000;
 	// 2PC 提交点（CommitRocks）默认开启 sync write，严防 CommitServer 掉电丢 eCommitting
 	private boolean commitSyncWrite = true;
+	// CommitServer 显式持久化目录（非空时优先于系统属性 Dbh2CommitRocksHome + instanceId，彻底解耦业务 ServerId）
+	private String commitRocksHome = "";
+	// 客户端连接单个 CommitServer 的建连超时上限（独立于 210s 级 Commit RPC 超时，便于快速发包前 failover）
+	private int commitConnectTimeoutMs = 3_000;
 	// 多实例 CommitServer 端点列表（CommitServerAddress="host1:port1,host2:port2,..."）
 	private final ArrayList<KVNotNull<String, Integer>> commitServers = new ArrayList<>();
 
@@ -34,6 +38,22 @@ public class Dbh2Config implements Config.ICustomize {
 
 	public void setCommitSyncWrite(boolean value) {
 		commitSyncWrite = value;
+	}
+
+	public String getCommitRocksHome() {
+		return commitRocksHome;
+	}
+
+	public void setCommitRocksHome(String value) {
+		commitRocksHome = value != null ? value.trim() : "";
+	}
+
+	public int getCommitConnectTimeoutMs() {
+		return commitConnectTimeoutMs;
+	}
+
+	public void setCommitConnectTimeoutMs(int value) {
+		commitConnectTimeoutMs = Math.max(500, value);
 	}
 
 	public List<KVNotNull<String, Integer>> getCommitServers() {
@@ -158,6 +178,14 @@ public class Dbh2Config implements Config.ICustomize {
 		attr = self.getAttribute("CommitSyncWrite");
 		if (!attr.isBlank())
 			commitSyncWrite = Boolean.parseBoolean(attr);
+
+		attr = self.getAttribute("CommitRocksHome");
+		if (!attr.isBlank())
+			commitRocksHome = attr.trim();
+
+		attr = self.getAttribute("CommitConnectTimeoutMs");
+		if (!attr.isBlank())
+			commitConnectTimeoutMs = Math.max(500, Integer.parseInt(attr));
 
 		attr = self.getAttribute("CommitServerAddress");
 		if (!attr.isBlank()) {

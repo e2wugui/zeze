@@ -100,16 +100,46 @@ public class CommitRocks {
 
 	private final ConcurrentHashMap<Long, RedoBackoff> redoBackoffs = new ConcurrentHashMap<>();
 
-	public CommitRocks(CoordinatorHost host, int serverId) throws RocksDBException {
+	public CommitRocks(CoordinatorHost host, int instanceId) throws RocksDBException {
 		this.host = host;
 		for (int i = 0; i < TID_LOCK_STRIPES; ++i)
 			tidLocks[i] = new ReentrantLock();
 		this.writeOptions = host.getDbh2Config().isCommitSyncWrite()
 				? RocksDatabase.getSyncWriteOptions()
 				: RocksDatabase.getDefaultWriteOptions();
-		database = new RocksDatabase(PropertiesHelper.getString("Dbh2CommitRocksHome", "CommitRocks") + serverId);
+		var explicitHome = host.getDbh2Config().getCommitRocksHome();
+		var dbPath = !explicitHome.isBlank()
+				? explicitHome
+				: PropertiesHelper.getString("Dbh2CommitRocksHome", "CommitRocks") + instanceId;
+		database = new RocksDatabase(dbPath);
 		commitPoint = database.getOrAddTable("CommitPoint");
 		commitIndex = database.getOrAddTable("CommitIndex");
+	}
+
+	public int getInFlightCount() {
+		return inFlightTids.size();
+	}
+
+	public int countPendingCommits() throws RocksDBException {
+		dbCloseLock.readLock().lock();
+		try {
+			if (closed)
+				return 0;
+			int count = 0;
+			try (var it = commitIndex.iterator()) {
+				for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next())
+					count++;
+			}
+			return count;
+		} finally {
+			dbCloseLock.readLock().unlock();
+		}
+	}
+
+	/** 清空重做退避并立即触发一轮 redo（供优雅排空下线加速收敛）。 */
+	public void triggerFastRedoNow() {
+		redoBackoffs.clear();
+		scheduleFastRedo(0L);
 	}
 
 	private ReentrantLock tidLock(long tid) {

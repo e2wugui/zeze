@@ -131,6 +131,28 @@ public abstract class AbstractMasterAgent implements Zeze.IModule {
             service.AddFactoryHandle(47364210591783L, factoryHandle); // 11027, -688748505
         }
         {
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.RegisterCommitServer.class, Zeze.Builtin.Dbh2.Master.RegisterCommitServer.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.RegisterCommitServer::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessRegisterCommitServerResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessRegisterCommitServerResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47364392273610L, factoryHandle); // 11027, -507066678
+        }
+        {
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.SubscribeCommitServers.class, Zeze.Builtin.Dbh2.Master.SubscribeCommitServers.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.SubscribeCommitServers::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessSubscribeCommitServersResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessSubscribeCommitServersResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47364463003366L, factoryHandle); // 11027, -436336922
+        }
+        {
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.NotifyCommitServers.class, Zeze.Builtin.Dbh2.Master.NotifyCommitServers.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.NotifyCommitServers::new;
+            factoryHandle.Handle = this::ProcessNotifyCommitServers;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessNotifyCommitServers", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessNotifyCommitServers", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47361203919092L, factoryHandle); // 11027, 599546100
+        }
+        {
             var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.SetInUse.class, Zeze.Builtin.Dbh2.Master.SetInUse.TypeId_);
             factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.SetInUse::new;
             factoryHandle.Level = _reflect.getTransactionLevel("ProcessSetInUseResponse", Zeze.Transaction.TransactionLevel.None);
@@ -189,6 +211,9 @@ public abstract class AbstractMasterAgent implements Zeze.IModule {
         service.getFactorys().remove(47363711595808L);
         service.getFactorys().remove(47360684865688L);
         service.getFactorys().remove(47364210591783L);
+        service.getFactorys().remove(47364392273610L);
+        service.getFactorys().remove(47364463003366L);
+        service.getFactorys().remove(47361203919092L);
         service.getFactorys().remove(47360856379529L);
         service.getFactorys().remove(47363354868451L);
         service.getFactorys().remove(47363401603908L);
@@ -208,4 +233,5 @@ public abstract class AbstractMasterAgent implements Zeze.IModule {
 
     protected abstract long ProcessCreateBucketRequest(Zeze.Builtin.Dbh2.Master.CreateBucket r) throws Exception;
     protected abstract long ProcessDestroyBucketRequest(Zeze.Builtin.Dbh2.Master.DestroyBucket r) throws Exception;
+    protected abstract long ProcessNotifyCommitServers(Zeze.Builtin.Dbh2.Master.NotifyCommitServers p) throws Exception;
 }

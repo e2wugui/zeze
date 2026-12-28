@@ -69,15 +69,16 @@ public final class Dbh2TestEnv {
 				manager.start();
 
 			commitServer = new CommitServer(commitConfig, 100);
-			var endpoint = commitServer.getAcceptorAddress();
+			// 方案 B：CommitServer 主动注册到 Master，客户端免配 CommitServerAddress 自动发现
+			commitServer.connectMaster("127.0.0.1_11000");
 
 			var clientXml = tempHome.resolve("client.xml");
 			Files.writeString(clientXml, """
 					<?xml version="1.0" encoding="utf-8"?>
 					<zeze ServiceManager="disable">
-						<CustomizeConf Name="Dbh2Config" CommitServerAddress="%s:%d"/>
+						<CustomizeConf Name="Dbh2Config"/>
 					</zeze>
-					""".formatted(endpoint.getKey(), endpoint.getValue()));
+					""");
 			dbh2AgentManager = new Dbh2AgentManager(Config.load(clientXml.toString()));
 			dbh2AgentManager.start();
 

@@ -25,6 +25,7 @@ public abstract class AbstractCommit implements Zeze.IModule {
     public static final int ePreCommitConflict = 6;
     public static final int eEpochMismatch = 7;
     public static final int eBucketMigrating = 8;
+    public static final int eServerDraining = 9;
 
     public void RegisterProtocols(Zeze.Net.Service service) {
         var _reflect = new Zeze.Util.Reflect(getClass());

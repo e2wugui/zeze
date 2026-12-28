@@ -29,17 +29,27 @@ public class TestCommitServerFailFast {
 	}
 
 	@Test
-	public void testUnconfiguredFailsFastAtConstruction(@TempDir Path tempDir) throws Exception {
+	public void testUnconfiguredAllowsMasterDiscoveryAndFailsCleanlyWhenNoneAvailable(@TempDir Path tempDir) throws Exception {
 		for (var body : java.util.List.of(
 				"",
 				"<CustomizeConf Name=\"Dbh2Config\"/>",
 				"<CustomizeConf Name=\"Dbh2Config\" CommitServerAddress=\"\"/>")) {
 			var xml = Files.writeString(tempDir.resolve("missingAddress.xml"), "<zeze>" + body + "</zeze>");
 			var config = Config.load(xml.toString());
-			var ex = Assertions.assertThrows(IllegalArgumentException.class,
-					() -> new Dbh2AgentManager(config));
-			Assertions.assertTrue(ex.getMessage().contains("CommitServerAddress"),
-					"报错必须指明缺少 CommitServerAddress 配置: " + ex.getMessage());
+			var manager = new Dbh2AgentManager(config);
+			try {
+				Assertions.assertTrue(manager.getCommitServers().isEmpty(),
+						"未配 CommitServerAddress 时初始列表为空，待连 Master 自动发现");
+				var batches = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
+				batches.getDatas().put("stub-raft",
+						new Zeze.Builtin.Dbh2.BPrepareBatch.Data("", "db", "t1", 1L, 1L, null));
+				var ex = Assertions.assertThrows(CommitRocks.PreCommitConflictException.class,
+						() -> manager.commit(batches));
+				Assertions.assertTrue(ex.getMessage().contains("No active CommitServer available"),
+						"无任何可用 CommitServer 时提交应明确报无活跃协调器: " + ex.getMessage());
+			} finally {
+				manager.stop();
+			}
 		}
 	}
 
@@ -64,10 +74,8 @@ public class TestCommitServerFailFast {
 			var p2 = manager2.chooseCommitServer().getValue();
 			var p3 = manager2.chooseCommitServer().getValue();
 			var p4 = manager2.chooseCommitServer().getValue();
-			Assertions.assertEquals(12345, p1);
-			Assertions.assertEquals(12346, p2);
-			Assertions.assertEquals(12347, p3);
-			Assertions.assertEquals(12345, p4);
+			Assertions.assertEquals(java.util.Set.of(12345, 12346, 12347), java.util.Set.of(p1, p2, p3));
+			Assertions.assertEquals(p1, p4);
 		} finally {
 			manager2.stop();
 		}

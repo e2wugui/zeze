@@ -3,6 +3,7 @@ package Zeze.Dbh2;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Config;
 import Zeze.Dbh2.Master.MasterAgent;
+import Zeze.Net.AsyncSocket;
 import Zeze.Net.ServiceConf;
 import Zeze.Util.AutoKey;
 import Zeze.Util.KVNotNull;
@@ -57,9 +58,13 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			// 先启 ProxyAgent，再启 CommitService 监听与异步 redo
 			bucketPool.start();
 			commit.start();
+			// 若配置中声明了 Zeze.Dbh2.Master.Agent，启动即自动连 Master 注册（支持方案 B 自动发现）
+			var configuredMaster = extractConfiguredMasterName(config);
+			if (configuredMaster != null)
+				connectMaster(configuredMaster);
 			ShutdownHook.add(this, this::close);
-			logger.info("CommitServer started: serverId={} endpoint={}",
-					config.getServerId(), commit.commitServiceAcceptor());
+			logger.info("CommitServer started: serverId={} endpoint={} master={}",
+					config.getServerId(), commit.commitServiceAcceptor(), configuredMaster);
 		} catch (Throwable failure) {
 			try {
 				close();
@@ -80,14 +85,33 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 		return bucketPool.openBucket(raftConfig);
 	}
 
-	@Override
-	public long nextTransactionId(String masterName) {
+	private static @Nullable String extractConfiguredMasterName(Config config) {
+		var sc = config.getServiceConfMap().get(MasterAgent.eServiceName);
+		if (sc == null)
+			return null;
+		var name = new String[1];
+		sc.forEachConnector2(c -> {
+			if (!c.getHostNameOrAddress().isBlank() && c.getPort() > 0)
+				name[0] = c.getHostNameOrAddress() + "_" + c.getPort();
+			return false;
+		});
+		return name[0];
+	}
+
+	/**
+	 * 主动连接 Master 并注册自身端点（支持断线重连后自动重注册），供自动发现与 AutoKey 发号复用。
+	 */
+	public void connectMaster(String masterName) {
+		ensureMasterConnection(masterName);
+	}
+
+	private MasterConnection ensureMasterConnection(String masterName) {
 		if (stopped)
 			throw new IllegalStateException("CommitServer stopped.");
 		var conn = master;
 		if (conn != null) {
 			conn.requireAgent(masterName);
-			return conn.tids().next();
+			return conn;
 		}
 		int separator = masterName.lastIndexOf('_');
 		if (separator <= 0)
@@ -97,26 +121,64 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 		cfg.getServiceConfMap().put(MasterAgent.eServiceName, sc);
 		sc.tryGetOrAddConnector(masterName.substring(0, separator),
 				Integer.parseInt(masterName.substring(separator + 1)), true, null);
-		var newAgent = new MasterAgent(cfg);
+		var agentRef = new MasterAgent[1];
+		var masterService = new MasterAgent.Service(cfg) {
+			@Override
+			protected void OnMasterConnected(AsyncSocket so) {
+				var a = agentRef[0];
+				if (a == null || stopped)
+					return;
+				try {
+					var ep = commit.commitServiceAcceptor();
+					a.registerCommitServerAsync(so, ep.getKey(), ep.getValue(), isDraining());
+				} catch (Throwable ex) {
+					logger.warn("CommitServer OnMasterConnected register fail", ex);
+				}
+			}
+		};
+		var newAgent = new MasterAgent(cfg, null, null, masterService);
+		agentRef[0] = newAgent;
 		newAgent.startAndWaitConnectionReady();
+		MasterConnection winning;
+		boolean needStopNew = false;
 		masterLock.lock();
 		try {
 			if (stopped) {
-				newAgent.stop();
-				throw new IllegalStateException("CommitServer stopped.");
+				needStopNew = true;
+				winning = null;
+			} else {
+				conn = master;
+				if (conn != null) {
+					needStopNew = true;
+					conn.requireAgent(masterName);
+					winning = conn;
+				} else {
+					winning = new MasterConnection(masterName, newAgent, newAgent.getAutoKey("Dbh2.TransactionId"));
+					master = winning;
+				}
 			}
-			conn = master;
-			if (conn != null) {
-				newAgent.stop();
-				conn.requireAgent(masterName);
-				return conn.tids().next();
-			}
-			conn = new MasterConnection(masterName, newAgent, newAgent.getAutoKey("Dbh2.TransactionId"));
-			master = conn;
 		} finally {
 			masterLock.unlock();
 		}
-		return conn.tids().next();
+		if (needStopNew) {
+			newAgent.stop();
+			if (winning == null)
+				throw new IllegalStateException("CommitServer stopped.");
+			return winning;
+		}
+		// 首次建连后同步确认一次注册，确保调用方拿到返回时 Master 已登记该协调器
+		try {
+			var ep = commit.commitServiceAcceptor();
+			winning.agent().registerCommitServer(ep.getKey(), ep.getValue(), isDraining());
+		} catch (Throwable ex) {
+			logger.warn("CommitServer initial registerCommitServer fail (will retry on reconnect): {}", ex.getMessage());
+		}
+		return winning;
+	}
+
+	@Override
+	public long nextTransactionId(String masterName) {
+		return ensureMasterConnection(masterName).tids().next();
 	}
 
 	public KVNotNull<String, Integer> getAcceptorAddress() {
@@ -129,6 +191,60 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 
 	public @Nullable CommitRocks getRocks() {
 		return commit.getRocks();
+	}
+
+	public boolean isDraining() {
+		return commit.isDraining();
+	}
+
+	public int getInFlightCount() {
+		var r = commit.getRocks();
+		return r != null ? r.getInFlightCount() : 0;
+	}
+
+	public int countPendingCommits() throws org.rocksdb.RocksDBException {
+		var r = commit.getRocks();
+		return r != null ? r.countPendingCommits() : 0;
+	}
+
+	/**
+	 * 优雅排空下线：立即拒绝新 Commit（返回 eServerDraining 触发客户端无感切换至其他实例），
+	 * 保持 Resolve(tid) 正常响应并加速重做，直到在途与待重做提交点清零或超时。
+	 *
+	 * @return true 表示已彻底排空（可安全停机/下线）；false 表示超时仍有残留未决事务。
+	 */
+	public boolean drain(long timeoutMs) throws Exception {
+		commit.beginDrain();
+		// 立即上报 Master 将自身标为 draining，Master 实时推送全集群客户端摘除流量
+		var conn = master;
+		if (conn != null) {
+			try {
+				var ep = commit.commitServiceAcceptor();
+				conn.agent().registerCommitServer(ep.getKey(), ep.getValue(), true);
+			} catch (Throwable ex) {
+				logger.warn("CommitServer drain notify Master fail: {}", ex.getMessage());
+			}
+		}
+		var r = commit.getRocks();
+		if (r == null)
+			return true;
+		r.triggerFastRedoNow();
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
+		while (true) {
+			int inFlight = r.getInFlightCount();
+			int pending = r.countPendingCommits();
+			if (inFlight == 0 && pending == 0) {
+				logger.info("CommitServer drained cleanly.");
+				return true;
+			}
+			if (System.nanoTime() >= deadline) {
+				logger.warn("CommitServer drain timeout ({}ms): remaining inFlight={} pending={}",
+						timeoutMs, inFlight, pending);
+				return false;
+			}
+			//noinspection BusyWait
+			Thread.sleep(50);
+		}
 	}
 
 	@Override
@@ -175,6 +291,21 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 	public static void main(String[] args) throws Exception {
 		var config = args.length > 0 ? Config.load(args[0]) : null;
 		try (var server = new CommitServer(config)) {
+			var serviceConf = server.getCommit().getService().getConfig();
+			serviceConf.forEachAcceptor2(a -> {
+				if (a.getPort() == 0) {
+					logger.warn("CommitServer started with dynamic Port=0 (bound={}); configure a fixed port in production so bucket Resolve(tid) can reconnect after restart.",
+							server.getAcceptorAddress());
+				}
+				return false;
+			});
+			ShutdownHook.add(server, () -> {
+				try {
+					server.drain(30_000L);
+				} finally {
+					server.close();
+				}
+			});
 			synchronized (Thread.currentThread()) {
 				Thread.currentThread().wait();
 			}

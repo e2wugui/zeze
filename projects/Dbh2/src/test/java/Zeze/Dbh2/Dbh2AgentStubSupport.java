@@ -56,11 +56,18 @@ final class Dbh2AgentStubSupport {
 
 	static final class LocalMaster implements AutoCloseable {
 		private final Master master;
-		private final Service service = new Service("Dbh2Test.Master");
+		private final Service service;
 		final String name;
 
 		LocalMaster(Path home) throws Exception {
 			master = new Master(home.toString(), new Config());
+			service = new Service("Dbh2Test.Master") {
+				@Override
+				public void OnSocketClose(Zeze.Net.AsyncSocket so, @org.jspecify.annotations.Nullable Throwable e) throws Exception {
+					super.OnSocketClose(so, e);
+					master.onSocketClose(so);
+				}
+			};
 			try {
 				master.RegisterProtocols(service);
 				service.start();

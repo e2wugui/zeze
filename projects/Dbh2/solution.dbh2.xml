@@ -101,6 +101,19 @@
 
 				<rpc name="CheckFreeManager" result="BBucketCount" UseData="true" handle="server"/>
 
+				<!-- CommitServer 注册与客户端自动发现协议（方案 B：Master 维护活跃协调器视图并实时推送） -->
+				<bean name="BCommitServerInfo">
+					<variable id="1" name="Host" type="string"/>
+					<variable id="2" name="Port" type="int"/>
+					<variable id="3" name="Draining" type="bool"/>
+				</bean>
+				<bean name="BCommitServerList">
+					<variable id="1" name="Servers" type="list[BCommitServerInfo]"/>
+				</bean>
+				<rpc name="RegisterCommitServer" argument="BCommitServerInfo" UseData="true" handle="server"/>
+				<rpc name="SubscribeCommitServers" result="BCommitServerList" UseData="true" handle="server"/>
+				<protocol name="NotifyCommitServers" argument="BCommitServerList" UseData="true" handle="client"/>
+
 				<!-- Zeze.Transaction.Database.Operates 实现协议 -->
 				<bean name="BSetInUse">
 					<enum name="eSuccess" value="0"/>
@@ -280,6 +293,7 @@
 				<enum name="ePreCommitConflict" value="6"/>
 				<enum name="eEpochMismatch" value="7"/>
 				<enum name="eBucketMigrating" value="8"/>
+				<enum name="eServerDraining" value="9"/>
 
 				<bean name="BTransactionState">
 					<variable id="1" name="State" type="int"/>

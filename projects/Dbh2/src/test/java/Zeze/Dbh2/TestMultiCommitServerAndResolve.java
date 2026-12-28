@@ -223,4 +223,160 @@ public class TestMultiCommitServerAndResolve {
 			}
 		}
 	}
+
+	@Test
+	void testPreSendFailoverDrainAndExplicitCommitRocksHome(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. 显式 CommitRocksHome 配置不拼 serverId 后缀，独立解耦业务 ServerId
+		var explicitHome = tempDir.resolve("explicit-commit-rocks");
+		var explicitXml = tempDir.resolve("explicit-cs.xml");
+		java.nio.file.Files.writeString(explicitXml, """
+				<?xml version="1.0" encoding="utf-8"?>
+				<zeze ServiceManager="disable">
+					<CustomizeConf Name="Dbh2Config" CommitRocksHome="%s" CommitConnectTimeoutMs="700"/>
+					<ServiceConf Name="Zeze.Dbh2.Commit">
+						<Acceptor Ip="127.0.0.1" Port="0"/>
+					</ServiceConf>
+				</zeze>
+				""".formatted(explicitHome.toString().replace("\\", "/")));
+		try (var explicitServer = new CommitServer(Config.load(explicitXml.toString()), 999)) {
+			assertTrue(java.nio.file.Files.isDirectory(explicitHome),
+					"显式 CommitRocksHome 必须直接使用配置目录，不得拼接 serverId 后缀");
+			assertFalse(java.nio.file.Files.exists(tempDir.resolve("explicit-commit-rocks999")));
+			assertEquals(0, explicitServer.getInFlightCount());
+			assertEquals(0, explicitServer.countPendingCommits());
+
+			// 2. 优雅排空（drain）：排空态拒绝新 Commit（返回 eServerDraining），同时保持 Resolve(tid) 正常服务
+			assertTrue(explicitServer.drain(5_000L));
+			assertTrue(explicitServer.isDraining());
+			var ep = explicitServer.getAcceptorAddress();
+			var agent = new CommitAgent(false, 1_000);
+			agent.start();
+			try {
+				var dummyBatches = new BPrepareBatches.Data();
+				dummyBatches.getDatas().put(RAFT_STUB, new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null));
+				assertThrows(CommitAgent.ServerDrainingException.class,
+						() -> agent.commit(ep.getKey(), ep.getValue(), dummyBatches, 5_000));
+				assertEquals(Commit.eResolveAbort, agent.resolve(ep.getKey(), ep.getValue(), 12345L, 5_000),
+						"draining 期间 Resolve(tid) 必须保持可用");
+			} finally {
+				agent.stop();
+			}
+		}
+
+		// 3. 客户端发包前 failover（PreSendConnectException / ServerDrainingException 切换下一台，已发包超时绝不切换）
+		var clientXml = Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir, "127.0.0.1:21001,127.0.0.1:21002,127.0.0.1:21003");
+		var manager = new Dbh2AgentManager(Config.load(clientXml.toString()));
+		try {
+			var visited = new java.util.ArrayList<Integer>();
+			var failMode = new AtomicInteger(0); // 0=前两台发包前失败+draining，第3台成功；1=首台已发包后超时（严禁切换）
+			var caField = Dbh2AgentManager.class.getDeclaredField("commitAgent");
+			caField.setAccessible(true);
+			((CommitAgent)caField.get(manager)).stop();
+			caField.set(manager, new CommitAgent(true, 500) {
+				@Override
+				public void commit(String host, int port, BPrepareBatches.Data batches, int rpcTimeout) {
+					visited.add(port);
+					if (failMode.get() == 0) {
+						if (visited.size() == 1)
+							throw new PreSendConnectException("down", null);
+						if (visited.size() == 2)
+							throw new ServerDrainingException(host + ":" + port);
+						return;
+					}
+					throw new RuntimeException("post-send timeout (unknown outcome)");
+				}
+			});
+
+			var batches = new BPrepareBatches.Data();
+			batches.getDatas().put(RAFT_STUB, new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null));
+
+			manager.commit(batches);
+			assertEquals(3, visited.size(), "发包前失败与 draining 必须依次 failover 到第 3 台健康实例");
+			assertEquals(java.util.Set.of(21001, 21002, 21003), new java.util.HashSet<>(visited));
+
+			visited.clear();
+			failMode.set(1);
+			assertThrows(RuntimeException.class, () -> manager.commit(batches));
+			assertEquals(1, visited.size(), "已发包后的未知超时绝不得切换至其他 CommitServer 重发");
+		} finally {
+			manager.stop();
+		}
+	}
+
+	@Test
+	void testMasterAutoDiscoveryScaleOutDrainAndDisconnectPush(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		try (var master = new Dbh2AgentStubSupport.LocalMaster(tempDir.resolve("master-discovery"))) {
+			int sep = master.name.lastIndexOf('_');
+			var masterHost = master.name.substring(0, sep);
+			int masterPort = Integer.parseInt(master.name.substring(sep + 1));
+
+			// CommitServer-1 通过 XML 配置 Zeze.Dbh2.Master.Agent 启动即自动连 Master 注册
+			var cs1Xml = tempDir.resolve("cs1-auto.xml");
+			java.nio.file.Files.writeString(cs1Xml, """
+					<?xml version="1.0" encoding="utf-8"?>
+					<zeze ServiceManager="disable">
+						<CustomizeConf Name="Dbh2Config" CommitRocksHome="%s"/>
+						<ServiceConf Name="Zeze.Dbh2.Commit">
+							<Acceptor Ip="127.0.0.1" Port="0"/>
+						</ServiceConf>
+						<ServiceConf Name="Zeze.Dbh2.Master.Agent">
+							<Connector HostNameOrAddress="%s" Port="%d"/>
+						</ServiceConf>
+					</zeze>
+					""".formatted(tempDir.resolve("cs1-rocks").toString().replace("\\", "/"), masterHost, masterPort));
+
+			// 客户端免配 CommitServerAddress，完全依赖 Master 自动发现
+			var clientXml = tempDir.resolve("client-auto.xml");
+			java.nio.file.Files.writeString(clientXml, """
+					<?xml version="1.0" encoding="utf-8"?>
+					<zeze ServiceManager="disable">
+						<CustomizeConf Name="Dbh2Config"/>
+					</zeze>
+					""");
+
+			var manager = new Dbh2AgentManager(Config.load(clientXml.toString()));
+			try (var server1 = new CommitServer(Config.load(cs1Xml.toString()), 931);
+				 var server2 = newCommitServer(tempDir.resolve("cs2-rocks"), 932)) {
+				var ep1 = server1.getAcceptorAddress();
+				var ep2 = server2.getAcceptorAddress();
+
+				manager.start();
+				assertTrue(manager.getCommitServers().isEmpty());
+
+				// 1. 客户端连接 Master 自动订阅并立即发现 CommitServer-1
+				manager.openMasterAgent(master.name);
+				assertEquals(java.util.List.of(ep1), manager.getCommitServers(),
+						"连接 Master 后必须同步发现已注册的 CommitServer-1");
+
+				// 2. 动态扩容：CommitServer-2 注册到 Master -> 实时推送给客户端，无需重启业务服
+				server2.connectMaster(master.name);
+				awaitCommitServers(manager, java.util.Set.of(ep1, ep2));
+
+				// 3. 优雅排空缩容：CommitServer-1 进入 drain -> 上报 Draining=true -> Master 实时通知客户端摘除
+				assertTrue(server1.drain(5_000L));
+				awaitCommitServers(manager, java.util.Set.of(ep2));
+
+				// 4. 最后一个实例断开连接 -> Master OnSocketClose 清理并推送空列表
+				server2.close();
+				awaitCommitServers(manager, java.util.Set.of());
+			} finally {
+				manager.stop();
+			}
+		}
+	}
+
+	private static void awaitCommitServers(Dbh2AgentManager manager,
+										   java.util.Set<Zeze.Util.KVNotNull<String, Integer>> expected)
+			throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+		while (System.nanoTime() < deadline) {
+			if (new java.util.HashSet<>(manager.getCommitServers()).equals(expected))
+				return;
+			Thread.sleep(20);
+		}
+		assertEquals(expected, new java.util.HashSet<>(manager.getCommitServers()));
+	}
 }

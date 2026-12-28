@@ -1,6 +1,8 @@
 package Zeze.Dbh2.Master;
 
+import java.util.function.Consumer;
 import Zeze.Builtin.Dbh2.Master.AbortMigration;
+import Zeze.Builtin.Dbh2.Master.BCommitServerList;
 import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
 import Zeze.Builtin.Dbh2.Master.BMigrationStatus;
 import Zeze.Builtin.Dbh2.Master.BeginMigration;
@@ -11,11 +13,14 @@ import Zeze.Builtin.Dbh2.Master.CreateDatabase;
 import Zeze.Builtin.Dbh2.Master.CreateTable;
 import Zeze.Builtin.Dbh2.Master.DestroyBucket;
 import Zeze.Builtin.Dbh2.Master.GetBuckets;
+import Zeze.Builtin.Dbh2.Master.NotifyCommitServers;
 import Zeze.Builtin.Dbh2.Master.QueryMigration;
 import Zeze.Builtin.Dbh2.Master.Register;
+import Zeze.Builtin.Dbh2.Master.RegisterCommitServer;
 import Zeze.Builtin.Dbh2.Master.ReportBucketCount;
 import Zeze.Builtin.Dbh2.Master.ReportLoad;
 import Zeze.Builtin.Dbh2.Master.SetDbh2Ready;
+import Zeze.Builtin.Dbh2.Master.SubscribeCommitServers;
 import Zeze.Builtin.Dbh2.Master.BRegisterResult;
 import Zeze.Config;
 import Zeze.IModule;
@@ -42,6 +47,11 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	private final Service service;
 	private final @Nullable ProtocolHandle<CreateBucket> createBucketHandle;
 	private final @Nullable ProtocolHandle<DestroyBucket> destroyBucketHandle;
+	private volatile @Nullable Consumer<BCommitServerList.Data> commitServersListener;
+
+	public void setCommitServersListener(@Nullable Consumer<BCommitServerList.Data> listener) {
+		commitServersListener = listener;
+	}
 
 	public MasterAgent(Config config) {
 		this(config, null, null, new Service(config));
@@ -176,6 +186,60 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 		if (null == destroyBucketHandle)
 			return Procedure.NotImplement;
 		return destroyBucketHandle.handle(r);
+	}
+
+	@Override
+	protected long ProcessNotifyCommitServers(NotifyCommitServers p) {
+		var listener = commitServersListener;
+		if (listener != null)
+			listener.accept(p.Argument);
+		return 0;
+	}
+
+	public void registerCommitServer(String host, int port, boolean draining) {
+		var r = new RegisterCommitServer();
+		r.Argument.setHost(host);
+		r.Argument.setPort(port);
+		r.Argument.setDraining(draining);
+		r.SendForWait(service.GetSocket(), 15_000).await();
+		if (r.getResultCode() != 0)
+			throw new RuntimeException("registerCommitServer error=" + IModule.getErrorCode(r.getResultCode()));
+	}
+
+	public void registerCommitServerAsync(AsyncSocket socket, String host, int port, boolean draining) {
+		var r = new RegisterCommitServer();
+		r.Argument.setHost(host);
+		r.Argument.setPort(port);
+		r.Argument.setDraining(draining);
+		if (!r.Send(socket, __ -> {
+			if (r.getResultCode() != 0)
+				logger.warn("registerCommitServerAsync fail {}:{} draining={} rc={}",
+						host, port, draining, IModule.getErrorCode(r.getResultCode()));
+			return 0;
+		}, 15_000)) {
+			logger.warn("registerCommitServerAsync send fail {}:{} draining={}", host, port, draining);
+		}
+	}
+
+	public BCommitServerList.Data subscribeCommitServers() {
+		var r = new SubscribeCommitServers();
+		r.SendForWait(service.GetSocket(), 15_000).await();
+		if (r.getResultCode() != 0)
+			throw new RuntimeException("subscribeCommitServers error=" + IModule.getErrorCode(r.getResultCode()));
+		return r.Result;
+	}
+
+	public void subscribeCommitServersAsync(AsyncSocket socket, Consumer<BCommitServerList.Data> callback) {
+		var r = new SubscribeCommitServers();
+		if (!r.Send(socket, __ -> {
+			if (r.getResultCode() == 0)
+				callback.accept(r.Result);
+			else
+				logger.warn("subscribeCommitServersAsync fail rc={}", IModule.getErrorCode(r.getResultCode()));
+			return 0;
+		}, 15_000)) {
+			logger.warn("subscribeCommitServersAsync send fail");
+		}
 	}
 
 	public static class Service extends Zeze.Net.Service {

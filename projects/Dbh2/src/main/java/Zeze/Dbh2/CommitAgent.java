@@ -14,6 +14,7 @@ import Zeze.IModule;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Transaction.LeaseFence;
+import Zeze.Transaction.Procedure;
 import Zeze.Util.OutObject;
 import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
@@ -28,11 +29,31 @@ public class CommitAgent extends AbstractCommitAgent {
 	public static final String eServiceName = "Zeze.Dbh2.CommitAgent";
 	private static final long IDLE_CONNECTOR_TIMEOUT_NANOS = TimeUnit.MINUTES.toNanos(10);
 	private static final long IDLE_RECLAIM_PERIOD_MS = 60_000L;
+	public static final int DEFAULT_CONNECT_TIMEOUT_MS = 3_000;
+
+	/**
+	 * 发包前建连/发送失败异常：字节尚未送达对端 CommitServer，客户端可安全切换至下一个健康实例。
+	 */
+	public static final class PreSendConnectException extends RuntimeException {
+		public PreSendConnectException(String message, @Nullable Throwable cause) {
+			super(message, cause);
+		}
+	}
+
+	/**
+	 * 对端 CommitServer 正在优雅排空（draining）拒绝新事务：未建立提交点，客户端可安全切换至其他实例。
+	 */
+	public static final class ServerDrainingException extends CommitRocks.PreCommitConflictException {
+		public ServerDrainingException(String endpoint) {
+			super(new RuntimeException("dbh2 commit server draining: " + endpoint));
+		}
+	}
 
 	private final ConcurrentHashMap<String, Connector> agents = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Long> lastUsedNanos = new ConcurrentHashMap<>();
 	private final ReentrantLock connectLock = new ReentrantLock();
 	private final boolean autoReconnect;
+	private final int connectTimeoutMs;
 	private volatile boolean stopped;
 	private volatile @Nullable Future<?> idleReclaimTask;
 
@@ -45,11 +66,16 @@ public class CommitAgent extends AbstractCommitAgent {
 	private final Service service;
 
 	public CommitAgent() {
-		this(true);
+		this(true, DEFAULT_CONNECT_TIMEOUT_MS);
 	}
 
 	public CommitAgent(boolean autoReconnect) {
+		this(autoReconnect, DEFAULT_CONNECT_TIMEOUT_MS);
+	}
+
+	public CommitAgent(boolean autoReconnect, int connectTimeoutMs) {
 		this.autoReconnect = autoReconnect;
+		this.connectTimeoutMs = Math.max(500, connectTimeoutMs);
 		service = new Service(new Config());
 		var socketOptions = service.getConfig().getSocketOptions();
 		if (socketOptions.getInputBufferMaxProtocolSize() < CommitService.MIN_COMMIT_BUFFER_SIZE)
@@ -91,6 +117,28 @@ public class CommitAgent extends AbstractCommitAgent {
 			lastUsedNanos.put(name, System.nanoTime());
 		} finally {
 			connectLock.unlock();
+		}
+	}
+
+	/** 移除并停止已下线的 CommitServer 连接器（由 Master 自动发现推送摘除时调用）。 */
+	public void removeConnector(String host, int port) {
+		var name = host + "_" + port;
+		Connector removed;
+		connectLock.lock();
+		try {
+			removed = agents.remove(name);
+			lastUsedNanos.remove(name);
+			if (removed != null)
+				service.getConfig().removeConnector(removed);
+		} finally {
+			connectLock.unlock();
+		}
+		if (removed != null) {
+			try {
+				removed.stop();
+			} catch (Exception ex) {
+				logger.warn("remove CommitAgent connector fail: {}", name, ex);
+			}
 		}
 	}
 
@@ -195,12 +243,26 @@ public class CommitAgent extends AbstractCommitAgent {
 	}
 
 	public void commit(String host, int port, BPrepareBatches.Data batches, int rpcTimeout) {
+		int waitConnectMs = Math.min(connectTimeoutMs, Math.max(500, rpcTimeout));
+		AsyncSocket so;
+		try {
+			so = connect(host, port, waitConnectMs);
+		} catch (Throwable ex) {
+			throw new PreSendConnectException("connect to CommitServer failed: " + host + ":" + port, ex);
+		}
+		if (so == null || so.isClosed())
+			throw new PreSendConnectException("CommitServer socket not ready: " + host + ":" + port, null);
 		var r = new Commit();
 		r.Argument = batches;
-		r.SendForWait(connect(host, port, rpcTimeout), rpcTimeout).await();
+		r.SendForWait(so, rpcTimeout).await();
 		long rc = r.getResultCode();
 		if (rc == 0)
 			return;
+		if (rc == errorCode(eServerDraining))
+			throw new ServerDrainingException(host + ":" + port);
+		if (rc == Procedure.FailSend || rc == Procedure.ErrorSendFail)
+			throw new PreSendConnectException("send to CommitServer failed before transmit: "
+					+ host + ":" + port + " rc=" + rc, null);
 		if (rc == errorCode(eFenceRejected))
 			throw new LeaseFence.FenceRejectedException(0L, -1, 0L, "dbh2 commit server rejected lease fence");
 		if (rc == errorCode(eEpochMismatch))
