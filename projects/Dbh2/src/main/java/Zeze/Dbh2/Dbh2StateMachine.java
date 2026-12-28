@@ -252,17 +252,21 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 
 	/** 若当前无在途事务与未决墓碑则立即执行 handle 并返回 false；否则登记一次性回调并返回 true。 */
 	public boolean setupOneShotIfNoTransaction(Runnable handle) {
+		boolean runNow = false;
 		noTransactionLock.lock();
 		try {
 			if (transactions.isEmpty() && undonePending.isEmpty()) {
-				handle.run(); // 异步网络调用，持锁执行无阻塞风险
-				return false;
+				noTransactionHandle = null;
+				runNow = true;
+			} else {
+				noTransactionHandle = handle;
 			}
-			noTransactionHandle = handle;
-			return true;
 		} finally {
 			noTransactionLock.unlock();
 		}
+		if (runNow)
+			handle.run();
+		return !runNow;
 	}
 
 	public boolean hasNoTransactionHandle() {
