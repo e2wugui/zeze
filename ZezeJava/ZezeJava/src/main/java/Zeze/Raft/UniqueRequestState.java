@@ -15,6 +15,7 @@ public class UniqueRequestState implements Serializable {
 	private long logIndex;
 	private boolean isApplied;
 	private Binary rpcResult = Binary.Empty;
+	private long resultCode;
 
 	public UniqueRequestState() {
 	}
@@ -22,7 +23,9 @@ public class UniqueRequestState implements Serializable {
 	public UniqueRequestState(RaftLog raftLog, boolean isApplied) {
 		logIndex = raftLog.getIndex();
 		this.isApplied = isApplied;
-		rpcResult = raftLog.requireLog().getRpcResult();
+		var inner = raftLog.requireLog();
+		rpcResult = inner.getRpcResult();
+		resultCode = inner.getApplyResultCode();
 	}
 
 	public boolean isApplied() {
@@ -33,11 +36,16 @@ public class UniqueRequestState implements Serializable {
 		return rpcResult;
 	}
 
+	public long getResultCode() {
+		return resultCode;
+	}
+
 	@Override
 	public final void encode(ByteBuffer bb) {
 		bb.WriteLong(logIndex);
 		bb.WriteBool(isApplied);
 		bb.WriteBinary(rpcResult);
+		bb.WriteLong(resultCode);
 	}
 
 	@Override
@@ -45,5 +53,6 @@ public class UniqueRequestState implements Serializable {
 		logIndex = bb.ReadLong();
 		isApplied = bb.ReadBool();
 		rpcResult = bb.ReadBinary();
+		resultCode = bb.size() > 0 ? bb.ReadLong() : 0L;
 	}
 }

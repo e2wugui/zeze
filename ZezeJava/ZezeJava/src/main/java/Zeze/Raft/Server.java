@@ -239,7 +239,8 @@ public class Server extends HandshakeBoth {
 					if (state != UniqueRequestState.NOT_FOUND) {
 						if (state.isApplied()) {
 							var rpcResult = state.getRpcResult();
-							p.SendResultCode(Procedure.RaftApplied, rpcResult.size() > 0 ? rpcResult : null);
+							long replayCode = state.getResultCode() != 0L ? state.getResultCode() : Procedure.RaftApplied;
+							p.SendResultCode(replayCode, rpcResult.size() > 0 ? rpcResult : null);
 							return 0L;
 						}
 						p.SendResultCode(Procedure.DuplicateRequest);

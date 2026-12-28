@@ -20,12 +20,22 @@ public abstract class Log implements Serializable {
 	private UniqueRequestId unique = new UniqueRequestId();
 	private long createTime;
 	private Binary rpcResult = Binary.Empty;
+	// 状态机 apply 阶段产出的确定性业务错误码（0 表示成功；非 0 随 UniqueRequestState 持久化并在重复请求时精确回放）
+	private transient long applyResultCode;
 
 	public Log(@Nullable IRaftRpc req) {
 		if (req != null) {
 			unique = req.getUnique();
 			setCreateTime(req.getCreateTime());
 		}
+	}
+
+	public long getApplyResultCode() {
+		return applyResultCode;
+	}
+
+	public void setApplyResultCode(long code) {
+		applyResultCode = code;
 	}
 
 	public UniqueRequestId getUnique() {
