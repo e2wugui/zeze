@@ -70,12 +70,28 @@ public interface LeaseControlPlane {
 		}
 	}
 
+	/** Raft GCM 选主就绪后向控制面抢占任期得到的快照（阻断失权旧 Raft Leader 外部写库与 Non-Raft 混部脑裂）。 */
+	record RaftLeaderSnapshot(
+			long gcmTerm,
+			List<ActiveLeaseRecord> shardActiveLeases,
+			long revokedWatermark) {
+	}
+
 	/**
 	 * 分片 GCM 启动/切主时推进 {@code gcmTerm} 并单调记录 {@code maxSlots}；
 	 * 若检测到分片拓扑变更（扩缩容），自动把旧拓扑中尚未关闭的全部旧租约与已有隔离期传播至新拓扑全分片并写库吊销。
 	 */
 	LeaderSnapshot electLeaderAndBumpTerm(String deploymentId, int shardIndex,
 										  String topologyHash, int shardCount, int maxSlots);
+
+	/**
+	 * Raft GCM 选主就绪时推进本分片控制面任期（切换自 Non-Raft 时同时递增全部 Non-Raft 分片任期并清空 topologyHash，
+	 * 彻底阻断分区旧 Raft Leader 写库误杀健康 GS 及 Non-Raft↔Raft 混部/迁移脑裂）。
+	 */
+	RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int maxSlots);
+
+	/** 查询控制面中本分片当前登记的活跃租约列表（供周期性孤儿代次对账清理）。 */
+	List<ActiveLeaseRecord> listShardActiveLeases(String deploymentId, int shardIndex);
 
 	/**
 	 * 在 {@code expectedGcmTerm} 仍为本分片权威任期的前提下，原子递增部署级 {@code nextEpoch}、

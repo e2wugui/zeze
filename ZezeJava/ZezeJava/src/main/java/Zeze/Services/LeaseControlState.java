@@ -12,6 +12,7 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Services.LeaseControlPlane.ActiveLeaseRecord;
 import Zeze.Services.LeaseControlPlane.LeaderSnapshot;
+import Zeze.Services.LeaseControlPlane.RaftLeaderSnapshot;
 import Zeze.Services.LeaseControlPlane.TermPreemptedException;
 import Zeze.Transaction.LeaseFence;
 import org.jspecify.annotations.Nullable;
@@ -29,6 +30,9 @@ final class LeaseControlState implements Serializable {
 	static final int MAX_RETAINED_REVOKED_EPOCHS = 4096;
 
 	record ElectOutcome(LeaderSnapshot snapshot, List<Long> pendingToRevoke, int effectiveSlots) {
+	}
+
+	record RaftElectOutcome(RaftLeaderSnapshot snapshot, List<Long> pendingToRevoke, int effectiveSlots) {
 	}
 
 	record GcPlan(
@@ -55,6 +59,8 @@ final class LeaseControlState implements Serializable {
 	final Map<Integer, Set<Long>> shardQuarantineEpochs = new HashMap<>();
 	// 部署级单调槽位上限：任一历史/当前 GCM 实例曾配置过的最大栅栏槽位数，吊销与补写永不缩小该上界
 	int maxFenceSlotCount;
+	// 当前是否处于 Raft GCM 模式（用于检测 Raft↔Non-Raft 混部与往返迁移，确保双向任期驱逐与全分片隔离）
+	boolean raftModeActive;
 
 	int effectiveSlots(int requestedMaxSlots) {
 		int req = requestedMaxSlots > 0 ? requestedMaxSlots : LeaseFence.DEFAULT_SLOT_COUNT;
@@ -114,9 +120,12 @@ final class LeaseControlState implements Serializable {
 		long newTerm = shardTerms.getOrDefault(shardIndex, 0L) + 1L;
 		shardTerms.put(shardIndex, newTerm);
 
-		// Raft GCM 从未调用 electLeader（topologyHash 为空但存在 activeLeases/quarantine）：
-		// 切换到 Non-Raft（尤其多分片）时也必须视为拓扑变更，将全部遗留 Raft 租约写栅栏并广播隔离，防分片 1..N-1 0ms 进 SERVING 脑裂！
-		boolean topologyChanged = (!topologyHash.isEmpty()
+		// Raft GCM 切换到 Non-Raft（无论历史是否曾有过同 topologyHash 的 Non-Raft 运行）一律视为拓扑变更，
+		// 同步递增全部已知分片任期驱逐残留 Raft 主，并将全部遗留活跃租约广播隔离至新拓扑全分片！
+		boolean fromRaft = raftModeActive;
+		raftModeActive = false;
+		boolean topologyChanged = fromRaft
+				|| (!topologyHash.isEmpty()
 				&& (!topologyHash.equals(newTopologyHash) || shardCount != newShardCount))
 				|| (topologyHash.isEmpty() && (!activeLeases.isEmpty() || !shardQuarantineEpochs.isEmpty()));
 		if (topologyChanged) {
@@ -205,16 +214,50 @@ final class LeaseControlState implements Serializable {
 				effectiveSlots(maxSlots));
 	}
 
+	RaftElectOutcome electRaftLeader(int shardIndex, int maxSlots) {
+		if (shardIndex < 0)
+			throw new IllegalArgumentException("LeaseControlState electRaftLeader shardIndex (" + shardIndex + ") must be >= 0");
+		recordSlotCount(maxSlots);
+		if (!raftModeActive) {
+			// 从 Non-Raft 切入 Raft：递增全部已知 Non-Raft 分片任期强制其退位，并清空 topologyHash/shardCount
+			// 确保后续若迁回同拓扑 Non-Raft 必定触发 topologyChanged=true 与全分片隔离！
+			for (var sid : new ArrayList<>(shardTerms.keySet())) {
+				if (sid != shardIndex)
+					shardTerms.merge(sid, 1L, Long::sum);
+			}
+			topologyHash = "";
+			shardCount = 0;
+			raftModeActive = true;
+		}
+		long newTerm = shardTerms.getOrDefault(shardIndex, 0L) + 1L;
+		shardTerms.put(shardIndex, newTerm);
+		var shardActive = listShardActiveLeases(shardIndex);
+		var pendingCopy = List.copyOf(pendingFenceRevokeEpochs);
+		return new RaftElectOutcome(
+				new RaftLeaderSnapshot(newTerm, shardActive, revokedWatermark),
+				pendingCopy,
+				effectiveSlots(maxSlots));
+	}
+
+	List<ActiveLeaseRecord> listShardActiveLeases(int shardIndex) {
+		var shardActive = new ArrayList<ActiveLeaseRecord>();
+		for (var r : activeLeases.values()) {
+			if (r.shardIndex() == shardIndex)
+				shardActive.add(r);
+		}
+		return List.copyOf(shardActive);
+	}
+
 	long allocateEpoch(int shardIndex, long expectedGcmTerm, boolean checkTerm,
 					   int serverId, long instanceId, int maxSlots) {
 		if (shardIndex < 0)
 			throw new IllegalArgumentException(
 					"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") must be >= 0");
 		// 缩容后旧分片必须先经 requireTerm 收到 TermPreemptedException 触发 markDeposed，不可先抛 IAE 逃逸退位；
-		// 且 Raft 模式（checkTerm=false）不维护 Non-Raft shardCount，不得被历史 Non-Raft shardCount 拦截。
+		// 且 Raft 模式不维护 Non-Raft shardCount，不得被历史 Non-Raft shardCount 拦截。
 		if (checkTerm) {
 			requireTerm(shardIndex, expectedGcmTerm, "allocate");
-			if (shardCount > 0 && shardIndex >= shardCount)
+			if (!raftModeActive && shardCount > 0 && shardIndex >= shardCount)
 				throw new IllegalArgumentException(
 						"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
 		}
@@ -232,7 +275,7 @@ final class LeaseControlState implements Serializable {
 					"LeaseControlState markRevoked quarantine shardIndex (" + shardIndex + ") must be >= 0");
 		if (checkTerm) {
 			requireTerm(shardIndex, expectedGcmTerm, "revoke");
-			if (keepQuarantine && shardCount > 0 && shardIndex >= shardCount)
+			if (keepQuarantine && !raftModeActive && shardCount > 0 && shardIndex >= shardCount)
 				throw new IllegalArgumentException(
 						"LeaseControlState markRevoked quarantine shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
 		}
@@ -371,6 +414,7 @@ final class LeaseControlState implements Serializable {
 				bb.WriteLong(ep);
 		}
 		bb.WriteInt(maxFenceSlotCount);
+		bb.WriteBool(raftModeActive);
 	}
 
 	@Override
@@ -413,6 +457,8 @@ final class LeaseControlState implements Serializable {
 			// 兼容旧版持久化控制面（无 maxFenceSlotCount 尾部字段）：非空历史部署至少按默认槽位上限吊销，防升级同时缩槽漏封
 			maxFenceSlotCount = LeaseFence.DEFAULT_SLOT_COUNT;
 		}
+		if (!bb.isEmpty())
+			raftModeActive = bb.ReadBool();
 	}
 
 	/** 局部解码：仅读取头部与 shardTerms 跳过后续全部集合，降低周期性任期检查的分配与 CPU 开销。 */

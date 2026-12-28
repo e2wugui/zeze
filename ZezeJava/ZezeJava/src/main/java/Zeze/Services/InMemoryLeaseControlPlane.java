@@ -50,6 +50,30 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
+	public RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int maxSlots) {
+		LeaseControlState.RaftElectOutcome outcome;
+		lock.lock();
+		try {
+			outcome = getOrCreate(deploymentId).electRaftLeader(shardIndex, maxSlots);
+		} finally {
+			lock.unlock();
+		}
+		drainEpochsInFenceDatabases(deploymentId, outcome.pendingToRevoke(), outcome.effectiveSlots());
+		return outcome.snapshot();
+	}
+
+	@Override
+	public List<ActiveLeaseRecord> listShardActiveLeases(String deploymentId, int shardIndex) {
+		lock.lock();
+		try {
+			var state = deployments.get(deploymentId);
+			return state != null ? state.listShardActiveLeases(shardIndex) : List.of();
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	@Override
 	public long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGcmTerm,
 											  int serverId, long instanceId, int maxSlots) {
 		lock.lock();
@@ -241,8 +265,11 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			lock.lock();
 			try {
 				var state = deployments.get(deploymentId);
-				if (state != null)
+				if (state != null) {
+					if (checkTerm)
+						state.requireTerm(shardIndex, expectedGcmTerm, "GC");
 					state.advanceWatermark(plan.watermark());
+				}
 			} finally {
 				lock.unlock();
 			}
@@ -255,8 +282,11 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		lock.lock();
 		try {
 			var state = deployments.get(deploymentId);
-			if (state != null)
+			if (state != null) {
+				if (checkTerm)
+					state.requireTerm(shardIndex, expectedGcmTerm, "GC");
 				state.advanceWatermark(plan.watermark());
+			}
 		} finally {
 			lock.unlock();
 		}

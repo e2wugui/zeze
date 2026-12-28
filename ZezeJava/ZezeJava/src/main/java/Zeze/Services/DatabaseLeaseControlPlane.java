@@ -127,6 +127,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			Thread.sleep(jitterMs);
 		} catch (InterruptedException ie) {
 			Thread.currentThread().interrupt();
+			throw new IllegalStateException("LeaseControlPlane CAS interrupted", ie);
 		}
 	}
 
@@ -149,17 +150,65 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
+	public RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int maxSlots) {
+		var outcome = updateControl(deploymentId,
+				state -> state.electRaftLeader(shardIndex, maxSlots));
+		drainEpochsInFenceDatabases(deploymentId, outcome.pendingToRevoke(), outcome.effectiveSlots());
+		return outcome.snapshot();
+	}
+
+	@Override
+	public List<ActiveLeaseRecord> listShardActiveLeases(String deploymentId, int shardIndex) {
+		return readControl(deploymentId).listShardActiveLeases(shardIndex);
+	}
+
+	@Override
 	public long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGcmTerm,
 											  int serverId, long instanceId, int maxSlots) {
-		return updateControl(deploymentId,
-				state -> state.allocateEpoch(shardIndex, expectedGcmTerm, true, serverId, instanceId, maxSlots));
+		return allocateEpochWithAmbiguousRecovery(deploymentId, shardIndex, expectedGcmTerm, true,
+				serverId, instanceId, maxSlots);
 	}
 
 	@Override
 	public long allocateEpochWithoutTermCheck(String deploymentId, int shardIndex,
 											  int serverId, long instanceId, int maxSlots) {
-		return updateControl(deploymentId,
-				state -> state.allocateEpoch(shardIndex, 0L, false, serverId, instanceId, maxSlots));
+		return allocateEpochWithAmbiguousRecovery(deploymentId, shardIndex, 0L, false,
+				serverId, instanceId, maxSlots);
+	}
+
+	private long allocateEpochWithAmbiguousRecovery(String deploymentId, int shardIndex, long expectedGcmTerm,
+													boolean checkTerm, int serverId, long instanceId, int maxSlots) {
+		long[] candidateEpoch = new long[1];
+		try {
+			return updateControl(deploymentId, state -> {
+				long allocated = state.allocateEpoch(shardIndex, expectedGcmTerm, checkTerm,
+						serverId, instanceId, maxSlots);
+				candidateEpoch[0] = allocated;
+				return allocated;
+			});
+		} catch (TermPreemptedException | IllegalArgumentException ex) {
+			throw ex;
+		} catch (Throwable ex) {
+			// DB 写提交成功但回包超时/断链的模糊提交恢复：若控制面已精确落盘本次 (epoch, shard, term, serverId, instanceId)，
+			// 直接返回该已提交 epoch 交由调用方继续绑定或干净注销，杜绝泄漏永久孤儿代次！
+			long expectedEpoch = candidateEpoch[0];
+			if (expectedEpoch > 0) {
+				try {
+					var latest = readControl(deploymentId);
+					var rec = latest.activeLeases.get(expectedEpoch);
+					if (rec != null && rec.shardIndex() == shardIndex && rec.serverId() == serverId
+							&& rec.instanceId() == instanceId
+							&& (!checkTerm || rec.gcmTerm() == expectedGcmTerm)) {
+						logger.warn("Recovered ambiguously committed lease epoch={} for deployment={} shard={} serverId={}",
+								expectedEpoch, deploymentId, shardIndex, serverId, ex);
+						return expectedEpoch;
+					}
+				} catch (Throwable diagEx) {
+					ex.addSuppressed(diagEx);
+				}
+			}
+			throw ex;
+		}
 	}
 
 	@Override
