@@ -357,9 +357,10 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				long remainMs = deadlineMs - BootClock.bootTimeMillis();
 				if (!GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 					long leaseDeadline = Math.min(leaseDeadlineBootNanos, owner.getMinLeaseDeadlineBootNanos());
-					if (leaseDeadline == Long.MIN_VALUE)
+					if (leaseDeadline == Long.MIN_VALUE) {
 						owner.assertAllLeasesValidOrHalt();
-					if (leaseDeadline != Long.MAX_VALUE) {
+						remainMs = Math.min(remainMs, 1L);
+					} else if (leaseDeadline != Long.MAX_VALUE) {
 						long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(
 								leaseDeadline - BootClock.bootTimeNanos());
 						if (leaseRemainMs <= 0L)
