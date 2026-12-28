@@ -548,6 +548,47 @@ public class TestDbh2EpochRouting {
 			assertEquals(1, manager.getCommitServers().size(),
 					"首次绑定活跃 Master socket 必须重置版本基线并接受重启后的低版本 v=1 列表");
 			assertEquals(29001, manager.getCommitServers().get(0).getValue());
+
+			// 4. 多桶表非首桶持续抛异常且拓扑未变时必须立即抛错，绝不退回前驱桶陷入死循环；且用户 callback 异常直接透传不触发 reload
+			var splitKey = new Binary(new byte[]{50});
+			var b1Meta = oldMeta.copy();
+			b1Meta.setBucketId(11L);
+			b1Meta.setKeyFirst(Binary.Empty);
+			b1Meta.setKeyLast(splitKey);
+			b1Meta.setRaftConfig(newRaft); // B1 正常返回 1 条 key={5} 后 bucketEnd=true
+			var b2Meta = oldMeta.copy();
+			b2Meta.setBucketId(12L);
+			b2Meta.setKeyFirst(splitKey);
+			b2Meta.setKeyLast(Binary.Empty);
+			b2Meta.setRaftConfig(oldRaft); // B2 始终抛异常，且 Master 拓扑仍为 [B1, B2]
+			var twoBucketTable = new MasterTable.Data();
+			twoBucketTable.getBuckets().put(Binary.Empty, b1Meta);
+			twoBucketTable.getBuckets().put(splitKey, b2Meta);
+
+			var reloadCountTwo = new AtomicInteger();
+			var twoMaster = new MasterAgent(new Config()) {
+				@Override
+				public MasterTable.Data getBuckets(String databaseName, String tableName) {
+					reloadCountTwo.incrementAndGet();
+					return twoBucketTable;
+				}
+			};
+			manager.putBuckets(twoBucketTable, "127.0.0.1_11000", "db", "t2");
+			assertThrows(RuntimeException.class,
+					() -> manager.walk(twoMaster, "127.0.0.1_11000", "db", "t2", (k, v) -> true, false, null),
+					"多桶表非首桶异常且拓扑未变必须立即抛出异常，严禁退回前驱桶死循环");
+			assertEquals(1, reloadCountTwo.get(), "非首桶异常确认拓扑未变后应仅重载 1 次即退出");
+
+			// 5. 用户 callback 抛出业务异常不得触发 reload，也不得被吞掉或重复回调
+			var cbCalls = new AtomicInteger();
+			var bizEx = assertThrows(IllegalArgumentException.class,
+					() -> manager.walk(twoMaster, "127.0.0.1_11000", "db", "t2", (k, v) -> {
+						cbCalls.incrementAndGet();
+						throw new IllegalArgumentException("user-biz-error");
+					}, false, null));
+			assertEquals("user-biz-error", bizEx.getMessage());
+			assertEquals(1, cbCalls.get(), "用户 callback 抛异常不得重扫重复回调");
+			assertEquals(1, reloadCountTwo.get(), "用户 callback 抛异常不得触发 Master reload");
 		} finally {
 			manager.stop();
 			deadOldAgent.close();

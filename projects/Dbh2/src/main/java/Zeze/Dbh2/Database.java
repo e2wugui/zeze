@@ -708,6 +708,8 @@ public class Database extends Zeze.Transaction.Database {
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
 			long deadline = System.nanoTime() + Dbh2Agent.NotReadyRetryMaxMs * 1_000_000L;
 			int attempt = 0;
+			int exceptionReloads = 0;
+			final int maxExceptionReloads = 4;
 			while (true) {
 				var bucketMeta = dbh2AgentManager.locateBucketMeta(
 						Database.this.masterAgent, Database.this.masterName,
@@ -717,11 +719,18 @@ public class Database extends Zeze.Transaction.Database {
 				try {
 					res = agent.get(Database.this.databaseName, name, bKey,
 							bucketMeta.getBucketId(), bucketMeta.getEpoch());
-				} catch (RuntimeException ex) {
-					// 冷桶 Move 后经 30 分钟宽限被回收摘除时，ProxyServer 回 ProviderNotExist 致 RpcTimeoutException；
-					// 重载路由并仅当新桶路由确已变更时无缝重试新桶，拓扑未变则立即原样重抛避免空等
-					if (Thread.currentThread().isInterrupted() || (attempt > 0 && (deadline - System.nanoTime()) <= 0))
-						throw ex;
+				} catch (Exception ex) {
+					// 中断异常立即透传，绝不徒劳 reload
+					if (ex instanceof InterruptedException || Thread.currentThread().isInterrupted()
+							|| Task.getRootCause(ex) instanceof InterruptedException) {
+						if (ex instanceof InterruptedException)
+							Thread.currentThread().interrupt();
+						throw Task.forceThrow(ex);
+					}
+					// 冷桶 Move 后经 30 分钟宽限被回收摘除时，ProxyServer 回 ProviderNotExist 致 RpcTimeoutException/TimeoutException；
+					// 重载路由并仅当新桶路由确已变更时无缝切至新桶并刷新 10s 瞬态预算，拓扑未变则立即原样重抛避免空等
+					if (exceptionReloads >= maxExceptionReloads)
+						throw Task.forceThrow(ex);
 					try {
 						dbh2AgentManager.reload(
 								Database.this.masterAgent, Database.this.masterName,
@@ -730,13 +739,15 @@ public class Database extends Zeze.Transaction.Database {
 								Database.this.masterAgent, Database.this.masterName,
 								Database.this.databaseName, name, bKey);
 						if (!sameBucketRoute(bucketMeta, nextMeta)) {
-							attempt++;
+							exceptionReloads++;
+							attempt = 0;
+							deadline = System.nanoTime() + Dbh2Agent.NotReadyRetryMaxMs * 1_000_000L;
 							continue;
 						}
 					} catch (Throwable reloadEx) {
 						ex.addSuppressed(reloadEx);
 					}
-					throw ex;
+					throw Task.forceThrow(ex);
 				}
 				if (res.status() == Dbh2Agent.GetStatus.OK)
 					return res.value();

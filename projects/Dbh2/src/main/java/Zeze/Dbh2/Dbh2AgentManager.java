@@ -35,6 +35,7 @@ import Zeze.Util.Action2;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.OutObject;
 import Zeze.Util.ShutdownHook;
+import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -316,10 +317,11 @@ public class Dbh2AgentManager extends ReentrantLock {
 					Thread.sleep(20);
 				} catch (InterruptedException ie) {
 					Thread.currentThread().interrupt();
+					throw ex;
 				}
 				reloadTablesForBatches(batches);
 				throw ex;
-			} catch (Zeze.Transaction.LeaseFence.FenceRejectedException ex) {
+			} catch (CommitRocks.PreCommitConflictException | Zeze.Transaction.LeaseFence.FenceRejectedException ex) {
 				throw ex;
 			} catch (RuntimeException ex) {
 				// 若冷桶已 Move 并被宽限回收导致提交超时/失败，及时刷新表路由确保后续重试命中新桶而不误触 TAINTED_HALT
@@ -347,8 +349,19 @@ public class Dbh2AgentManager extends ReentrantLock {
 		}
 	}
 
+	private static boolean isInterruptedThrowable(Throwable ex) {
+		if (Thread.currentThread().isInterrupted())
+			return true;
+		var cur = ex;
+		for (int depth = 0; cur != null && depth <= 32; depth++, cur = cur.getCause()) {
+			if (cur instanceof InterruptedException)
+				return true;
+		}
+		return false;
+	}
+
 	private void reloadTablesForBatches(BPrepareBatches.Data batches) {
-		if (stopped)
+		if (stopped || Thread.currentThread().isInterrupted())
 			return;
 		var targets = new LinkedHashSet<String>();
 		for (var pb : batches.getDatas().values()) {
@@ -356,6 +369,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 				targets.add(tableKey(pb.getMaster(), pb.getDatabase(), pb.getTable()));
 		}
 		for (var encoded : targets) {
+			if (stopped || Thread.currentThread().isInterrupted())
+				break;
 			var parts = encoded.split("\0", 3);
 			if (parts.length != 3)
 				continue;
@@ -366,6 +381,10 @@ public class Dbh2AgentManager extends ReentrantLock {
 				else
 					startRefreshMasterTable(parts[0], parts[1], parts[2]);
 			} catch (Throwable ex) {
+				if (isInterruptedThrowable(ex)) {
+					Thread.currentThread().interrupt();
+					break;
+				}
 				logger.warn("reloadTablesForBatches fail for {}.{}: {}", parts[1], parts[2], ex.getMessage());
 			}
 		}
@@ -802,14 +821,38 @@ public class Dbh2AgentManager extends ReentrantLock {
 	}
 
 	@FunctionalInterface
-	private interface PageFetcher {
-		FetchResult fetch(Dbh2Agent agent, BBucketMeta.Data bucket, Binary exclusiveKey,
-						  boolean hasExclusive, int limit) throws Exception;
+	private interface PageRpcFetcher<R> {
+		R sendRpc(Dbh2Agent agent, BBucketMeta.Data bucket, Binary exclusiveKey,
+				  boolean hasExclusive, int limit);
 	}
 
-	private @Nullable ByteBuffer walkPage(@Nullable MasterAgent masterAgent, String masterName, String databaseName, String tableName,
-										  @Nullable Binary exclusiveKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
-										  PageFetcher fetch) throws Exception {
+	@FunctionalInterface
+	private interface PageDeliverer<R> {
+		FetchResult deliver(R response) throws Exception;
+	}
+
+	private boolean isBucketRouteChanged(String masterName, String databaseName, String tableName, BBucketMeta.Data failedBucket) {
+		var m = buckets.get(masterName);
+		if (m == null)
+			return false;
+		var db = m.get(databaseName);
+		if (db == null)
+			return false;
+		var table = db.get(tableName);
+		if (table == null)
+			return false;
+		for (var b : table.buckets()) {
+			if (b.getBucketId() == failedBucket.getBucketId()) {
+				return b.getEpoch() != failedBucket.getEpoch()
+						|| !b.getRaftConfig().equals(failedBucket.getRaftConfig());
+			}
+		}
+		return true; // 失败桶已从最新拓扑中移除（如 Move 后被替换）
+	}
+
+	private <R> @Nullable ByteBuffer walkPage(@Nullable MasterAgent masterAgent, String masterName, String databaseName, String tableName,
+											  @Nullable Binary exclusiveKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
+											  PageRpcFetcher<R> rpcFetcher, PageDeliverer<R> deliverer) throws Exception {
 		if (proposeLimit <= 0)
 			return null;
 		if (desc && exclusiveKey != null && exclusiveKey.size() == 0)
@@ -845,31 +888,35 @@ public class Dbh2AgentManager extends ReentrantLock {
 				exclusiveForBucket = ex;
 				hasExclusiveForBucket = ex.size() > 0;
 			}
-			FetchResult result;
+			// 仅将桶 RPC 拉取纳入异常重载捕获，与用户 callback.handle 严格分离，杜绝吞业务异常或重复投递
+			R rpcResponse;
 			try {
-				result = fetch.fetch(openBucket(bucket.getRaftConfig()), bucket, exclusiveForBucket, hasExclusiveForBucket, limit);
-			} catch (RuntimeException ex) {
-				// 冷桶 Move 后经宽限被回收摘除时重载路由；仅当桶路由确已演进且未超上限时切换新桶续扫，否则原样重抛
-				if (Thread.currentThread().isInterrupted() || ++retryCount > 255)
-					throw ex;
+				rpcResponse = rpcFetcher.sendRpc(openBucket(bucket.getRaftConfig()), bucket, exclusiveForBucket, hasExclusiveForBucket, limit);
+			} catch (Exception ex) {
+				if (stopped || masterAgent == null || isInterruptedThrowable(ex) || ++retryCount > 255) {
+					if (isInterruptedThrowable(ex))
+						Thread.currentThread().interrupt();
+					throw Task.forceThrow(ex);
+				}
 				try {
 					reload(masterAgent, masterName, databaseName, tableName);
-					locateKey = locateStartKeyForWalk(exclusiveKey != null ? exclusiveKey : Binary.Empty, desc, prefixBin, prefixUpper);
-					bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, locateKey, desc);
-					if (!bucketIt.hasNext())
-						return null;
-					var nextBucket = bucketIt.next();
-					if (nextBucket.getBucketId() != bucket.getBucketId()
-							|| nextBucket.getEpoch() != bucket.getEpoch()
-							|| !nextBucket.getRaftConfig().equals(bucket.getRaftConfig())) {
-						bucket = nextBucket;
+					// 直接校验失败桶本身是否已演进/摘除，严防多桶表非首桶报错时误把前驱桶当成路由变化陷入死循环
+					if (isBucketRouteChanged(masterName, databaseName, tableName, bucket)) {
+						locateKey = locateStartKeyForWalk(exclusiveKey != null ? exclusiveKey : Binary.Empty, desc, prefixBin, prefixUpper);
+						bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, locateKey, desc);
+						if (!bucketIt.hasNext())
+							return null;
+						bucket = bucketIt.next();
 						continue;
 					}
 				} catch (Throwable reloadEx) {
+					if (isInterruptedThrowable(reloadEx))
+						Thread.currentThread().interrupt();
 					ex.addSuppressed(reloadEx);
 				}
-				throw ex;
+				throw Task.forceThrow(ex);
 			}
+			var result = deliverer.deliver(rpcResponse);
 			if (result.needReload) {
 				if (++retryCount > 255)
 					throw new RuntimeException("walkPage epoch/migrating retry limit exceeded: master="
@@ -891,7 +938,9 @@ public class Dbh2AgentManager extends ReentrantLock {
 				}
 				return null;
 			}
-			retryCount = 0;
+			// 仅在真正推进了键时才清零 retryCount，防止多桶表前驱桶空扫绕过 255 次重试上限
+			if (result.count > 0)
+				retryCount = 0;
 			if (result.stopped)
 				return ByteBuffer.Wrap(Objects.requireNonNull(result.lastKey));
 			if (result.lastKey != null) {
@@ -930,8 +979,9 @@ public class Dbh2AgentManager extends ReentrantLock {
 		Binary exclusiveKey = null;
 		while (true) {
 			var cursor = walkPage(masterAgent, masterName, databaseName, tableName, exclusiveKey, 5000, desc, prefix,
-					(agent, bucket, exclusive, hasExclusive, limit) -> {
-						var r = callAgentWalk(agent, exclusive, hasExclusive, limit, desc, prefix, bucket);
+					(agent, bucket, exclusive, hasExclusive, limit) ->
+							callAgentWalk(agent, exclusive, hasExclusive, limit, desc, prefix, bucket),
+					r -> {
 						var result = deliverWalkPage(r, callback, Binary::bytesUnsafe);
 						total[0] += result.count;
 						stopped[0] = result.stopped;
@@ -949,10 +999,9 @@ public class Dbh2AgentManager extends ReentrantLock {
 									 TableWalkHandleRaw callback, boolean desc, byte @Nullable [] prefix) throws Exception {
 		return walkPage(masterAgent, masterName, databaseName, tableName,
 				exclusiveStartKey != null ? new Binary(exclusiveStartKey) : null, proposeLimit, desc, prefix,
-				(agent, bucket, exclusive, hasExclusive, limit) -> {
-					var r = callAgentWalk(agent, exclusive, hasExclusive, limit, desc, prefix, bucket);
-					return deliverWalkPage(r, callback, Binary::copyIf);
-				});
+				(agent, bucket, exclusive, hasExclusive, limit) ->
+						callAgentWalk(agent, exclusive, hasExclusive, limit, desc, prefix, bucket),
+				r -> deliverWalkPage(r, callback, Binary::copyIf));
 	}
 
 	public long walkKey(@Nullable MasterAgent masterAgent,
@@ -963,8 +1012,9 @@ public class Dbh2AgentManager extends ReentrantLock {
 		Binary exclusiveKey = null;
 		while (true) {
 			var cursor = walkPage(masterAgent, masterName, databaseName, tableName, exclusiveKey, 5000, desc, prefix,
-					(agent, bucket, exclusive, hasExclusive, limit) -> {
-						var r = callAgentWalkKey(agent, exclusive, hasExclusive, limit, desc, prefix, bucket);
+					(agent, bucket, exclusive, hasExclusive, limit) ->
+							callAgentWalkKey(agent, exclusive, hasExclusive, limit, desc, prefix, bucket),
+					r -> {
 						var result = deliverWalkPage(r, callback, Binary::bytesUnsafe);
 						total[0] += result.count;
 						stopped[0] = result.stopped;
@@ -982,9 +1032,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 										TableWalkKeyRaw callback, boolean desc, byte @Nullable [] prefix) throws Exception {
 		return walkPage(masterAgent, masterName, databaseName, tableName,
 				exclusiveStartKey != null ? new Binary(exclusiveStartKey) : null, proposeLimit, desc, prefix,
-				(agent, bucket, exclusive, hasExclusive, limit) -> {
-					var r = callAgentWalkKey(agent, exclusive, hasExclusive, limit, desc, prefix, bucket);
-					return deliverWalkPage(r, callback, Binary::copyIf);
-				});
+				(agent, bucket, exclusive, hasExclusive, limit) ->
+						callAgentWalkKey(agent, exclusive, hasExclusive, limit, desc, prefix, bucket),
+				r -> deliverWalkPage(r, callback, Binary::copyIf));
 	}
 }
