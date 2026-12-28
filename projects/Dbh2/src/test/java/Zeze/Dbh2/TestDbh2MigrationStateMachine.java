@@ -729,6 +729,29 @@ public class TestDbh2MigrationStateMachine {
 			walkKeyReq.Argument.setProposeLimit(10);
 			assertEquals(Zeze.Transaction.Procedure.RaftRetry, srcLeader.ProcessWalkKeyRequest(walkKeyReq),
 					"关库窗口下 ProcessWalkKeyRequest 必须返回 RaftRetry");
+
+			// 验证迁移后置描述符硬断言不依赖 transient Log.applyResultCode
+			var planCheck = new BMigrationPlan.Data();
+			planCheck.setMigrationId(901L);
+			planCheck.setSourceBucketId(21L);
+			planCheck.setSourceEpoch(1L);
+			planCheck.setNewSourceEpoch(2L);
+			planCheck.setIsMove(false);
+			var metaV1 = new BBucketMeta.Data();
+			metaV1.setBucketId(21L);
+			metaV1.setEpoch(1L);
+			var metaV2 = metaV1.copy();
+			metaV2.setEpoch(2L);
+			assertTrue(Dbh2.isMigratingPlan(new Bucket.Descriptor(Bucket.State.MIGRATING, metaV1, 0L, 0L, planCheck), 901L));
+			assertFalse(Dbh2.isMigratingPlan(new Bucket.Descriptor(Bucket.State.SERVING, metaV1, 0L, 0L, null), 901L));
+			assertFalse(Dbh2.isMigratingPlan(new Bucket.Descriptor(Bucket.State.MIGRATING, metaV1, 0L, 0L, planCheck), 999L));
+			assertTrue(Dbh2.isFrozenPlan(new Bucket.Descriptor(Bucket.State.FROZEN, metaV1, 0L, 0L, planCheck), 901L));
+			assertFalse(Dbh2.isFrozenPlan(new Bucket.Descriptor(Bucket.State.MIGRATING, metaV1, 0L, 0L, planCheck), 901L));
+			assertTrue(Dbh2.isFinalizedPlan(new Bucket.Descriptor(Bucket.State.SERVING, metaV2, 0L, 0L, null), planCheck));
+			assertFalse(Dbh2.isFinalizedPlan(new Bucket.Descriptor(Bucket.State.SERVING, metaV1, 0L, 0L, null), planCheck));
+			planCheck.setIsMove(true);
+			assertTrue(Dbh2.isFinalizedPlan(new Bucket.Descriptor(Bucket.State.DEAD, metaV1, 0L, 0L, null), planCheck));
+			assertFalse(Dbh2.isFinalizedPlan(new Bucket.Descriptor(Bucket.State.FROZEN, metaV1, 0L, 0L, planCheck), planCheck));
 		} finally {
 			RaftBucketTopologySupport.stopBucket(srcNodes, srcAgent, rocksSrc);
 		}

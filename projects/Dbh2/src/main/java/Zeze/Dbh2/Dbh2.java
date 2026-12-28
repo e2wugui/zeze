@@ -579,7 +579,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return false;
 		if (!migrationRunning.compareAndSet(false, true))
 			return false;
-		TaskSpec.ofAction(() -> runMigrationWorker(false, false)).name("Dbh2.ResumeMigration").submitNow();
+		try {
+			TaskSpec.ofAction(() -> runMigrationWorker(false, false)).name("Dbh2.ResumeMigration").submitNow();
+		} catch (Throwable ex) {
+			migrationRunning.set(false);
+			logger.warn("resumeMigrationIfNeeded submit fail. raft={}", raft.getName(), ex);
+			return false;
+		}
 		return true;
 	}
 
@@ -592,7 +598,30 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return;
 		if (!migrationRunning.compareAndSet(false, true))
 			return;
-		TaskSpec.ofAction(() -> runMigrationWorker(true, isMove)).name("Dbh2.StartMigration").submitNow();
+		try {
+			TaskSpec.ofAction(() -> runMigrationWorker(true, isMove)).name("Dbh2.StartMigration").submitNow();
+		} catch (Throwable ex) {
+			migrationRunning.set(false);
+			logger.warn("tryStartMigration submit fail. raft={} isMove={}", raft.getName(), isMove, ex);
+		}
+	}
+
+	static boolean isMigratingPlan(Bucket.Descriptor d, long migrationId) {
+		return d.state == Bucket.State.MIGRATING && d.activePlan != null
+				&& d.activePlan.getMigrationId() == migrationId;
+	}
+
+	static boolean isFrozenPlan(Bucket.Descriptor d, long migrationId) {
+		return d.state == Bucket.State.FROZEN && d.activePlan != null
+				&& d.activePlan.getMigrationId() == migrationId;
+	}
+
+	static boolean isFinalizedPlan(Bucket.Descriptor d, BMigrationPlan.Data plan) {
+		if (plan.isIsMove())
+			return d.state == Bucket.State.DEAD;
+		return d.state == Bucket.State.SERVING && d.meta != null
+				&& d.meta.getBucketId() == plan.getSourceBucketId()
+				&& d.meta.getEpoch() == plan.getNewSourceEpoch();
 	}
 
 	/** 为每次迁移尝试生成严格单调递增的导入围栏令牌：单任期内从 1 递增且严格 < 2^20，绝不向高位 term 进位碰撞。 */
@@ -652,19 +681,19 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					return;
 				var beginLog = new LogBeginMigration(plan);
 				raft.appendLog(beginLog, null, startTerm);
-				if (beginLog.getApplyResultCode() != 0L) {
+				// 以权威落盘描述符做后置硬断言：防止 appendLog 超时回落 waitLogFateDetermined 后反序列化新实例丢失 applyResultCode
+				var afterBegin = bucket.getDescriptor();
+				if (beginLog.getApplyResultCode() != 0L || !isMigratingPlan(afterBegin, plan.getMigrationId())) {
 					// 仅确认本地并非已在执行同 migrationId 的在途/冻结迁移时才中止 Master，防误杀已推进迁移
-					var cur = bucket.getDescriptor();
-					boolean alreadyActiveSamePlan = cur.activePlan != null
-							&& cur.activePlan.getMigrationId() == plan.getMigrationId()
-							&& (cur.state == Bucket.State.MIGRATING || cur.state == Bucket.State.FROZEN);
+					boolean alreadyActiveSamePlan = isMigratingPlan(afterBegin, plan.getMigrationId())
+							|| isFrozenPlan(afterBegin, plan.getMigrationId());
 					if (!alreadyActiveSamePlan)
 						abortAtMasterQuietly(plan);
 					else
 						needRetry = true;
 					return;
 				}
-				d = bucket.getDescriptor();
+				d = afterBegin;
 			} else if ((d.state == Bucket.State.MIGRATING || d.state == Bucket.State.FROZEN) && d.activePlan != null) {
 				plan = d.activePlan;
 				// 恢复路径（MIGRATING 与 FROZEN 均需）：先向 Master 查询终态，避免已中止/已提交的迁移重复向已销毁目标桶导数
@@ -705,10 +734,17 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 						return;
 					var freezeLog = new LogFreezeMigration(plan.getMigrationId());
 					raft.appendLog(freezeLog, null, startTerm);
-					if (freezeLog.getApplyResultCode() != 0L) {
+					if (freezeLog.getApplyResultCode() != 0L || !isFrozenPlan(bucket.getDescriptor(), plan.getMigrationId())) {
 						needRetry = true;
 						return;
 					}
+				}
+
+				// 阶段 2B 前硬屏障：严禁任何非 FROZEN(plan) 状态穿透到导数/激活/Master 提交，彻底杜绝未冻结活桶丢数
+				if (!isFrozenPlan(bucket.getDescriptor(), plan.getMigrationId())) {
+					needRetry = !closed && raft.isLeaderReady()
+							&& (bucket.getState() == Bucket.State.MIGRATING || bucket.getState() == Bucket.State.FROZEN);
+					return;
 				}
 
 				// 阶段 2B：FROZEN 等待在途事务归零
@@ -989,13 +1025,21 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	private void appendFinalizeMigration(BMigrationPlan.Data plan, long startTerm) {
 		var log = new LogFinalizeMigration(plan);
 		raft.appendLog(log, null, startTerm);
-		if (log.getApplyResultCode() != 0L)
-			throw new RuntimeException("LogFinalizeMigration rejected rc=" + log.getApplyResultCode());
+		var bucket = stateMachine.getBucket();
+		if (log.getApplyResultCode() != 0L || bucket == null || !isFinalizedPlan(bucket.getDescriptor(), plan)) {
+			throw new RuntimeException("LogFinalizeMigration rejected or post-state mismatch rc="
+					+ log.getApplyResultCode() + " state=" + (bucket != null ? bucket.getState() : null));
+		}
 	}
 
 	private void appendAbortMigration(long migrationId, long startTerm) {
 		var log = new LogAbortMigration(migrationId);
 		raft.appendLog(log, null, startTerm);
+		var bucket = stateMachine.getBucket();
+		if (log.getApplyResultCode() != 0L || bucket == null || bucket.getState() != Bucket.State.SERVING) {
+			throw new RuntimeException("LogAbortMigration rejected or post-state mismatch rc="
+					+ log.getApplyResultCode() + " state=" + (bucket != null ? bucket.getState() : null));
+		}
 	}
 
 	private void abortAtMasterQuietly(BMigrationPlan.Data plan) {
