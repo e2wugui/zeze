@@ -12,10 +12,14 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
-import java.util.Date;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -547,10 +551,10 @@ public class LogSequence {
 		// 只能清理本raft的（其他raft由自己的清理任务负责）。
 		var db = requireDatabase();
 		for (var tableName : db.getTableMap().keySet()) {
-			var date = parseUniqueRequestDate(raft.getName(), tableName);
-			if (date == null || date.getTime() >= expired)
+			var day = parseUniqueRequestDay(raft.getName(), tableName);
+			if (day == null || day.startMillis() >= expired)
 				continue;
-			var opened = uniqueRequestSets.remove(toUniqueRequestKey(date));
+			var opened = uniqueRequestSets.remove(day.key());
 			if (null != opened)
 				opened.table.drop(); // 包含opened.close。
 			else
@@ -816,7 +820,7 @@ public class LogSequence {
 	}
 
 	private UniqueRequestSet openUniqueRequests(long time) {
-		return uniqueRequestSets.computeIfAbsent(toUniqueRequestKey(new Date(time)),
+		return uniqueRequestSets.computeIfAbsent(toUniqueRequestKey(time),
 				k -> new UniqueRequestSet(makeUniqueRequestTableName(raft.getName(), k)));
 	}
 
@@ -825,26 +829,47 @@ public class LogSequence {
 		return raftName + ".unique." + (key >> 16) + '.' + ((key >> 8) & 0xff) + '.' + (key & 0xff);
 	}
 
-	// 解析唯一请求存根表名中的日期（当天 0 点）；前缀不匹配或日期非法返回 null。
-	public static @Nullable Date parseUniqueRequestDate(String raftName, String tableName) {
+	private static final DateTimeFormatter uniqueRequestDateFormat =
+			DateTimeFormatter.ofPattern("uuuu.M.d", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
+
+	/** 同一张请求存根表的日期键和本地日开始时间，用于定位表和判断过期。 */
+	public record UniqueRequestDay(long key, long startMillis) {
+	}
+
+	// 表名按系统时区分日，保持已有表的命名和过期判断规则。
+	public static @Nullable UniqueRequestDay parseUniqueRequestDay(String raftName, String tableName) {
+		return parseUniqueRequestDay(raftName, tableName, ZoneId.systemDefault());
+	}
+
+	static @Nullable UniqueRequestDay parseUniqueRequestDay(String raftName, String tableName, ZoneId zone) {
 		var prefix = raftName + ".unique.";
 		if (!tableName.startsWith(prefix))
 			return null;
-		var dateText = tableName.substring(prefix.length());
-		var format = new SimpleDateFormat("yyyy.M.d");
-		format.setLenient(false);
+		var text = tableName.substring(prefix.length());
 		try {
-			var date = format.parse(dateText);
-			// 严格全量匹配格式，避免尾随字符或非法日期被宽松解析。
-			return format.format(date).equals(dateText) ? date : null;
-		} catch (ParseException e) {
+			var day = LocalDate.parse(text, uniqueRequestDateFormat);
+			if (day.getYear() <= 0 || day.getYear() > 9999 || !day.format(uniqueRequestDateFormat).equals(text))
+				return null;
+			// 零点跳过时取当天首个有效时刻，重复时取较晚的零点，整天跳过则拒绝。
+			var start = day.atStartOfDay(zone).withLaterOffsetAtOverlap();
+			if (!start.toLocalDate().equals(day))
+				return null;
+			return new UniqueRequestDay(toUniqueRequestKey(day), start.toInstant().toEpochMilli());
+		} catch (DateTimeParseException e) {
 			return null;
 		}
 	}
 
-	@SuppressWarnings("deprecation")
-	public static long toUniqueRequestKey(Date date) {
-		return ((date.getYear() + 1900L) << 16) + ((date.getMonth() + 1) << 8) + date.getDate();
+	public static long toUniqueRequestKey(long epochMillis) {
+		return toUniqueRequestKey(epochMillis, ZoneId.systemDefault());
+	}
+
+	static long toUniqueRequestKey(long epochMillis, ZoneId zone) {
+		return toUniqueRequestKey(LocalDate.ofInstant(Instant.ofEpochMilli(epochMillis), zone));
+	}
+
+	private static long toUniqueRequestKey(LocalDate day) {
+		return ((long)day.getYear() << 16) | (day.getMonthValue() << 8) | day.getDayOfMonth();
 	}
 
 	public WriteOptions getWriteOptions() {

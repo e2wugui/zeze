@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -160,7 +159,7 @@ public final class Rocks extends StateMachine implements Closeable {
 
 	private static String uniqueAppliedTableName(long createTime) {
 		return LogSequence.makeUniqueRequestTableName(uniqueAppliedTablePrefix,
-				LogSequence.toUniqueRequestKey(new Date(createTime)));
+				LogSequence.toUniqueRequestKey(createTime));
 	}
 
 	// 开库及快照恢复时，将旧节点前缀的终态存根表迁移到公共命名空间。
@@ -172,11 +171,12 @@ public final class Rocks extends StateMachine implements Closeable {
 			var dateIndex = tableName.lastIndexOf(".unique.");
 			if (dateIndex <= 0)
 				continue;
-			var date = LogSequence.parseUniqueRequestDate(tableName.substring(0, dateIndex), tableName);
-			if (date == null)
+			var day = LogSequence.parseUniqueRequestDay(tableName.substring(0, dateIndex), tableName);
+			if (day == null)
 				continue;
 			var source = storage.getTableMap().get(tableName);
-			var target = storage.getOrAddTable(uniqueAppliedTableName(date.getTime()));
+			var targetName = LogSequence.makeUniqueRequestTableName(uniqueAppliedTablePrefix, day.key());
+			var target = storage.getOrAddTable(targetName);
 			try (var it = source.iterator(); var batch = storage.borrowBatch()) {
 				batch.clear();
 				for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
@@ -237,8 +237,8 @@ public final class Rocks extends StateMachine implements Closeable {
 	public void removeExpiredUniqueStubTables(long expired) throws Exception {
 		var storage = requireStorage();
 		for (var tableName : storage.getTableMap().keySet()) {
-			var date = LogSequence.parseUniqueRequestDate(uniqueAppliedTablePrefix, tableName);
-			if (date == null || date.getTime() >= expired)
+			var day = LogSequence.parseUniqueRequestDay(uniqueAppliedTablePrefix, tableName);
+			if (day == null || day.startMillis() >= expired)
 				continue;
 			var table = storage.getTableMap().get(tableName);
 			if (table != null)

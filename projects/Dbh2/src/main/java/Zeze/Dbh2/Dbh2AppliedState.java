@@ -1,6 +1,5 @@
 package Zeze.Dbh2;
 
-import java.util.Date;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Raft.IRaftRpc;
 import Zeze.Raft.LogSequence;
@@ -37,7 +36,7 @@ final class Dbh2AppliedState {
 
 	private static String uniqueAppliedTableName(long createTime) {
 		return LogSequence.makeUniqueRequestTableName(UniqueAppliedPrefix,
-				LogSequence.toUniqueRequestKey(new Date(createTime)));
+				LogSequence.toUniqueRequestKey(createTime));
 	}
 
 	@Nullable UniqueRequestState getUniqueAppliedStub(IRaftRpc rpc) throws RocksDBException {
@@ -73,8 +72,8 @@ final class Dbh2AppliedState {
 
 	void removeExpiredUniqueStubTables(long expired) throws Exception {
 		for (var table : database.getTableMap().values()) {
-			var date = LogSequence.parseUniqueRequestDate(UniqueAppliedPrefix, table.getName());
-			if (date != null && date.getTime() < expired)
+			var day = LogSequence.parseUniqueRequestDay(UniqueAppliedPrefix, table.getName());
+			if (day != null && day.startMillis() < expired)
 				database.destroyColumnFamily(table.getName(), inFlightReads::get);
 		}
 	}

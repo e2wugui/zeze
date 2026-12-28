@@ -3,7 +3,6 @@ package Zeze.Raft;
 import static java.util.Objects.requireNonNull;
 
 import java.nio.file.Path;
-import java.util.Date;
 import java.util.List;
 
 import Zeze.Builtin.ServiceManagerWithRaft.Login;
@@ -113,7 +112,7 @@ public class TestRaftSnapshotRequestDedup {
 
 	private static String legacyTableName(String name, Changes changes) {
 		return LogSequence.makeUniqueRequestTableName(name,
-				LogSequence.toUniqueRequestKey(new Date(changes.getCreateTime())));
+				LogSequence.toUniqueRequestKey(changes.getCreateTime()));
 	}
 
 	@Test
