@@ -983,6 +983,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	private void acquireShareAsync(Acquire rpc, CacheHolder sender,
 			ConcurrentHashMap<Binary, CacheState> operationGlobal) {
+		var reqSocket = rpc.getSender();
 		//noinspection DataFlowIssue
 		var cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, this::newCacheState);
 		var state = new Object() {
@@ -1088,6 +1089,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 									resCode = GcmNotLeader;
 								} else if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 									resCode = inactiveSessionErrorCode(coord, sender);
+								} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+									resCode = BindConflict;
 								} else if (sender.isExpired(nowBoot)) {
 									expired = true;
 									resCode = SessionRevoked;
@@ -1204,6 +1207,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						} else if (sender.leaseState != LeaseState.ACTIVE
 								|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 							resultCode = inactiveSessionErrorCode(coord, sender);
+						} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+							resultCode = BindConflict;
 						} else if (sender.isExpired(nowBoot)) {
 							expiredSender = sender;
 							resultCode = SessionRevoked;
@@ -1279,6 +1284,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						resultCode = GcmNotLeader;
 					} else if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 						resultCode = inactiveSessionErrorCode(coord, sender);
+					} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+						resultCode = BindConflict;
 					} else if (sender.isExpired(nowBoot)) {
 						expired = true;
 						resultCode = SessionRevoked;
@@ -1334,6 +1341,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	private void acquireModifyAsync(Acquire rpc, CacheHolder sender,
 			ConcurrentHashMap<Binary, CacheState> operationGlobal) {
+		var reqSocket = rpc.getSender();
 		//noinspection DataFlowIssue
 		var cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, this::newCacheState);
 		var state = new Object() {
@@ -1439,6 +1447,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 									resCode = GcmNotLeader;
 								} else if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 									resCode = inactiveSessionErrorCode(coord, sender);
+								} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+									resCode = BindConflict;
 								} else if (sender.isExpired(nowBoot)) {
 									expired = true;
 									resCode = SessionRevoked;
@@ -1551,6 +1561,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						} else if (sender.leaseState != LeaseState.ACTIVE
 								|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 							resultCode = inactiveSessionErrorCode(coord, sender);
+						} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+							resultCode = BindConflict;
 						} else if (sender.isExpired(nowBoot)) {
 							expiredSender = sender;
 							resultCode = SessionRevoked;
@@ -1665,6 +1677,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 									|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 								// 严禁移除已冻结 sender 在 cs.share 的占位，也不得复活已冻结/回收的申请者！
 								resultCode = inactiveSessionErrorCode(coord, sender);
+							} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+								resultCode = BindConflict;
 							} else if (sender.isExpired(nowBoot)) {
 								expiredSender = sender;
 								resultCode = SessionRevoked;
