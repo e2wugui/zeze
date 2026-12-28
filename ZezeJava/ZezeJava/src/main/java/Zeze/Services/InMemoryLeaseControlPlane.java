@@ -50,11 +50,11 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int maxSlots) {
+	public RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, long raftTerm, int maxSlots) {
 		LeaseControlState.RaftElectOutcome outcome;
 		lock.lock();
 		try {
-			outcome = getOrCreate(deploymentId).electRaftLeader(shardIndex, maxSlots);
+			outcome = getOrCreate(deploymentId).electRaftLeader(shardIndex, raftTerm, maxSlots);
 		} finally {
 			lock.unlock();
 		}

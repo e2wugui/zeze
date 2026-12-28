@@ -61,6 +61,10 @@ final class LeaseControlState implements Serializable {
 	int maxFenceSlotCount;
 	// 当前是否处于 Raft GCM 模式（用于检测 Raft↔Non-Raft 混部与往返迁移，确保双向任期驱逐与全分片隔离）
 	boolean raftModeActive;
+	// 各 Raft 分片在控制面已登记的最高单调 Raft 任期，阻断停顿旧 Raft 主晚到覆盖新主 shardTerms
+	final Map<Integer, Long> shardRaftTerms = new HashMap<>();
+	// 活跃代次的调用方唯一分配 nonce（epoch -> nonce），仅用于同进程锁内模糊提交精确归属识别，移除活跃代次时同步清理
+	final Map<Long, Long> activeLeaseNonces = new HashMap<>();
 
 	int effectiveSlots(int requestedMaxSlots) {
 		int req = requestedMaxSlots > 0 ? requestedMaxSlots : LeaseFence.DEFAULT_SLOT_COUNT;
@@ -124,6 +128,8 @@ final class LeaseControlState implements Serializable {
 		// 同步递增全部已知分片任期驱逐残留 Raft 主，并将全部遗留活跃租约广播隔离至新拓扑全分片！
 		boolean fromRaft = raftModeActive;
 		raftModeActive = false;
+		if (fromRaft)
+			shardRaftTerms.clear();
 		boolean topologyChanged = fromRaft
 				|| (!topologyHash.isEmpty()
 				&& (!topologyHash.equals(newTopologyHash) || shardCount != newShardCount))
@@ -143,6 +149,7 @@ final class LeaseControlState implements Serializable {
 				addQuarantineEpochAllShards(newShardCount, shardIndex, ep);
 			for (var ep : new ArrayList<>(activeLeases.keySet())) {
 				activeLeases.remove(ep);
+				activeLeaseNonces.remove(ep);
 				revokedEpochs.add(ep);
 				pendingFenceRevokeEpochs.add(ep);
 				addQuarantineEpochAllShards(newShardCount, shardIndex, ep);
@@ -153,6 +160,7 @@ final class LeaseControlState implements Serializable {
 				var e = it.next();
 				if (e.getValue().shardIndex() >= newShardCount) {
 					it.remove();
+					activeLeaseNonces.remove(e.getKey());
 					revokedEpochs.add(e.getKey());
 					pendingFenceRevokeEpochs.add(e.getKey());
 					addQuarantineEpochAllShards(newShardCount, shardIndex, e.getKey());
@@ -184,6 +192,7 @@ final class LeaseControlState implements Serializable {
 				Long latest = latestByServer.get(r.serverId());
 				if (latest != null && r.permissionEpoch() < latest) {
 					it.remove();
+					activeLeaseNonces.remove(r.permissionEpoch());
 					if (r.permissionEpoch() > revokedWatermark)
 						revokedEpochs.add(r.permissionEpoch());
 					pendingFenceRevokeEpochs.add(r.permissionEpoch());
@@ -214,27 +223,63 @@ final class LeaseControlState implements Serializable {
 				effectiveSlots(maxSlots));
 	}
 
-	RaftElectOutcome electRaftLeader(int shardIndex, int maxSlots) {
+	RaftElectOutcome electRaftLeader(int shardIndex, long raftTerm, int maxSlots) {
 		if (shardIndex < 0)
 			throw new IllegalArgumentException("LeaseControlState electRaftLeader shardIndex (" + shardIndex + ") must be >= 0");
 		recordSlotCount(maxSlots);
+		boolean revokedLegacyNonRaft = false;
 		if (!raftModeActive) {
-			// 从 Non-Raft 切入 Raft：递增全部已知 Non-Raft 分片任期强制其退位，并清空 topologyHash/shardCount
-			// 确保后续若迁回同拓扑 Non-Raft 必定触发 topologyChanged=true 与全分片隔离！
+			boolean fromNonRaft = !topologyHash.isEmpty() || shardCount > 0;
+			// 从 Non-Raft 切入 Raft：递增全部已知 Non-Raft 分片任期强制其退位，清空 topologyHash/shardCount，
+			// 并将全部遗留 Non-Raft 活跃租约移入 revokedEpochs + pendingFenceRevokeEpochs 立即落盘封禁，防空锁表 Raft 0ms 放权写写脑裂！
 			for (var sid : new ArrayList<>(shardTerms.keySet())) {
 				if (sid != shardIndex)
 					shardTerms.merge(sid, 1L, Long::sum);
 			}
+			if (fromNonRaft) {
+				if (!activeLeases.isEmpty()) {
+					revokedLegacyNonRaft = true;
+					for (var ep : new ArrayList<>(activeLeases.keySet())) {
+						activeLeases.remove(ep);
+						activeLeaseNonces.remove(ep);
+						if (ep > revokedWatermark)
+							revokedEpochs.add(ep);
+						pendingFenceRevokeEpochs.add(ep);
+					}
+				}
+				shardQuarantineEpochs.clear();
+			}
 			topologyHash = "";
 			shardCount = 0;
 			raftModeActive = true;
+			shardRaftTerms.clear();
 		}
-		long newTerm = shardTerms.getOrDefault(shardIndex, 0L) + 1L;
-		shardTerms.put(shardIndex, newTerm);
+
+		long newTerm;
+		if (raftTerm > 0L) {
+			long curRaftTerm = shardRaftTerms.getOrDefault(shardIndex, 0L);
+			if (raftTerm < curRaftTerm) {
+				throw new TermPreemptedException("Raft leader term stale on electRaftLeader: shard=" + shardIndex
+						+ ", requested=" + raftTerm + ", current=" + curRaftTerm);
+			}
+			long existingControlTerm = shardTerms.getOrDefault(shardIndex, 0L);
+			if (raftTerm == curRaftTerm && existingControlTerm > 0L) {
+				// 同一 Raft 任期幂等重入：不递增 shardTerms，防止同任期重试自我抢占
+				newTerm = existingControlTerm;
+			} else {
+				shardRaftTerms.put(shardIndex, raftTerm);
+				newTerm = existingControlTerm + 1L;
+				shardTerms.put(shardIndex, newTerm);
+			}
+		} else {
+			newTerm = shardTerms.getOrDefault(shardIndex, 0L) + 1L;
+			shardTerms.put(shardIndex, newTerm);
+		}
+		trimRevokedIfNeeded();
 		var shardActive = listShardActiveLeases(shardIndex);
 		var pendingCopy = List.copyOf(pendingFenceRevokeEpochs);
 		return new RaftElectOutcome(
-				new RaftLeaderSnapshot(newTerm, shardActive, revokedWatermark),
+				new RaftLeaderSnapshot(newTerm, shardActive, revokedWatermark, revokedLegacyNonRaft),
 				pendingCopy,
 				effectiveSlots(maxSlots));
 	}
@@ -250,6 +295,11 @@ final class LeaseControlState implements Serializable {
 
 	long allocateEpoch(int shardIndex, long expectedGcmTerm, boolean checkTerm,
 					   int serverId, long instanceId, int maxSlots) {
+		return allocateEpoch(shardIndex, expectedGcmTerm, checkTerm, serverId, instanceId, maxSlots, 0L);
+	}
+
+	long allocateEpoch(int shardIndex, long expectedGcmTerm, boolean checkTerm,
+					   int serverId, long instanceId, int maxSlots, long allocNonce) {
 		if (shardIndex < 0)
 			throw new IllegalArgumentException(
 					"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") must be >= 0");
@@ -265,6 +315,8 @@ final class LeaseControlState implements Serializable {
 		long term = checkTerm ? expectedGcmTerm : shardTerms.getOrDefault(shardIndex, 0L);
 		long epoch = ++nextEpoch;
 		activeLeases.put(epoch, new ActiveLeaseRecord(epoch, serverId, instanceId, shardIndex, term));
+		if (allocNonce != 0L)
+			activeLeaseNonces.put(epoch, allocNonce);
 		return epoch;
 	}
 
@@ -281,6 +333,7 @@ final class LeaseControlState implements Serializable {
 		}
 		recordSlotCount(maxSlots);
 		activeLeases.remove(permissionEpoch);
+		activeLeaseNonces.remove(permissionEpoch);
 		if (permissionEpoch > revokedWatermark)
 			revokedEpochs.add(permissionEpoch);
 		pendingFenceRevokeEpochs.add(permissionEpoch);
@@ -309,16 +362,20 @@ final class LeaseControlState implements Serializable {
 		if (checkTerm)
 			requireTerm(shardIndex, expectedGcmTerm, "cleanClose");
 		for (long ep : permissionEpochs) {
-			if (ep > 0)
+			if (ep > 0) {
 				activeLeases.remove(ep);
+				activeLeaseNonces.remove(ep);
+			}
 		}
 	}
 
 	void markClosedCleanly(int shardIndex, long expectedGcmTerm, boolean checkTerm, long permissionEpoch) {
 		if (checkTerm)
 			requireTerm(shardIndex, expectedGcmTerm, "cleanClose");
-		if (permissionEpoch > 0)
+		if (permissionEpoch > 0) {
 			activeLeases.remove(permissionEpoch);
+			activeLeaseNonces.remove(permissionEpoch);
+		}
 	}
 
 	boolean isRevoked(long epoch) {
@@ -415,6 +472,16 @@ final class LeaseControlState implements Serializable {
 		}
 		bb.WriteInt(maxFenceSlotCount);
 		bb.WriteBool(raftModeActive);
+		bb.WriteUInt(shardRaftTerms.size());
+		for (var e : shardRaftTerms.entrySet()) {
+			bb.WriteInt(e.getKey());
+			bb.WriteLong(e.getValue());
+		}
+		bb.WriteUInt(activeLeaseNonces.size());
+		for (var e : activeLeaseNonces.entrySet()) {
+			bb.WriteLong(e.getKey());
+			bb.WriteLong8(e.getValue());
+		}
 	}
 
 	@Override
@@ -459,6 +526,16 @@ final class LeaseControlState implements Serializable {
 		}
 		if (!bb.isEmpty())
 			raftModeActive = bb.ReadBool();
+		if (!bb.isEmpty()) {
+			int rtCount = bb.ReadUInt();
+			for (int i = 0; i < rtCount; i++)
+				shardRaftTerms.put(bb.ReadInt(), bb.ReadLong());
+		}
+		if (!bb.isEmpty()) {
+			int nonceCount = bb.ReadUInt();
+			for (int i = 0; i < nonceCount; i++)
+				activeLeaseNonces.put(bb.ReadLong(), bb.ReadLong8());
+		}
 	}
 
 	/** 局部解码：仅读取头部与 shardTerms 跳过后续全部集合，降低周期性任期检查的分配与 CPU 开销。 */

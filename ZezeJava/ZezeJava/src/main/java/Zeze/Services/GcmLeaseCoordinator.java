@@ -123,12 +123,16 @@ public final class GcmLeaseCoordinator {
 	private final AtomicBoolean runningFenceGc = new AtomicBoolean();
 	// 读写锁排空在途控制面 DB 操作：业务/后台 DB 操作持读锁，close() 置 closed=true 后持写锁再关闭 ownedDatabases/ownedProviders
 	private final ReentrantReadWriteLock dbOpLock = new ReentrantReadWriteLock();
-	// Raft 模式每任期控制面围栏：将 Raft leader term 映射为控制面单调 gcmTerm，阻断停顿旧 Raft Leader 外部写库误杀健康 GS
+	// Raft 模式单点不可变任期绑定（单 volatile 发布，杜绝 raftBoundTerm 与 raftControlTerm 撕裂读）
+	private record RaftTermBinding(long raftTerm, long controlTerm) {
+	}
+
 	private final ReentrantLock raftTermLock = new ReentrantLock();
 	private volatile long raftLatestTerm;
 	private volatile long raftSteppedDownTerm;
-	private volatile long raftBoundTerm;
-	private volatile long raftControlTerm;
+	private volatile @Nullable RaftTermBinding raftBinding;
+	// 在途异步吊销引用计数登记（移出 sessions 前登记、落库成功或转入 failedRevokes 后释放），防止 60s 孤儿对账误走 cleanClose 绕过写库墓碑
+	private final ConcurrentHashMap<Long, Integer> inFlightRevokeEpochs = new ConcurrentHashMap<>();
 	private volatile @Nullable Supplier<@Nullable Set<Long>> liveActiveEpochsSupplier;
 	private final AtomicBoolean checkingLeaderTerm = new AtomicBoolean();
 	private final AtomicBoolean retryingFailedRevokes = new AtomicBoolean();
@@ -421,7 +425,8 @@ public final class GcmLeaseCoordinator {
 			pendingQuarantineEpochs.clear();
 			pendingQuarantineClears.clear();
 			pendingCleanCloses.clear();
-			failedRevokes.clear();
+			inFlightRevokeEpochs.clear();
+		failedRevokes.clear();
 			pendingDelayedReleases.clear();
 			var cb = onDeposed;
 			if (cb != null) {
@@ -500,6 +505,7 @@ public final class GcmLeaseCoordinator {
 					var entry = entries.get(i);
 					long ep = entry.getKey();
 					if (ep == protectEpoch || pendingReclaimByEpoch.containsKey(ep)
+							|| inFlightRevokeEpochs.containsKey(ep)
 							|| failedRevokes.containsKey(ep) || pendingDelayedReleases.containsKey(ep)
 							|| pendingQuarantineEpochs.contains(ep)) {
 						continue;
@@ -525,14 +531,33 @@ public final class GcmLeaseCoordinator {
 		return permissionEpoch <= localRevokedWatermark;
 	}
 
+	/** 登记正在移出 sessions 准备执行 D-Direct 吊销的代次（支持重入引用计数），防止周期孤儿对账在写库落盘前将其干净擦除。 */
+	public void markRevokeInFlight(long permissionEpoch) {
+		if (permissionEpoch > 0)
+			inFlightRevokeEpochs.merge(permissionEpoch, 1, Integer::sum);
+	}
+
+	public void clearRevokeInFlight(long permissionEpoch) {
+		if (permissionEpoch > 0)
+			inFlightRevokeEpochs.computeIfPresent(permissionEpoch, (k, v) -> v <= 1 ? null : v - 1);
+	}
+
 	public boolean isEpochRevoked(long permissionEpoch) {
 		if (isEpochRevokedLocal(permissionEpoch))
 			return true;
-		if (controlPlane.isEpochRevoked(deploymentId, permissionEpoch)) {
-			markLocalRevoked(permissionEpoch);
-			return true;
+		var rl = dbOpLock.readLock();
+		rl.lock();
+		try {
+			if (closed.get())
+				throw new CoordinatorClosedException("GCM lease coordinator closed during isEpochRevoked");
+			if (controlPlane.isEpochRevoked(deploymentId, permissionEpoch)) {
+				markLocalRevoked(permissionEpoch);
+				return true;
+			}
+			return false;
+		} finally {
+			rl.unlock();
 		}
-		return false;
 	}
 
 	/** 分配全局单调新 epoch 并向控制面登记活跃租约（同步证明当前 gcmTerm 仍权威，顺带推进任期租约并持久化槽位上限）。 */
@@ -566,15 +591,19 @@ public final class GcmLeaseCoordinator {
 			raftLatestTerm = raftTerm;
 		try {
 			Task.executeInDbIoPool(() -> {
-				if (closed.get() || raftTerm < raftLatestTerm || raftTerm <= raftSteppedDownTerm)
-					return;
+				var rl = dbOpLock.readLock();
+				rl.lock();
 				try {
+					if (closed.get() || raftTerm < raftLatestTerm || raftTerm <= raftSteppedDownTerm)
+						return;
 					ensureRaftControlTerm(raftTerm);
 				} catch (CoordinatorClosedException | TermPreemptedException ignored) {
 					// 正常关闭或已切主
 				} catch (Throwable ex) {
 					logger.warn("onRaftLeaderReady electRaftLeader failed for deployment={} shard={} raftTerm={}",
 							deploymentId, shardIndex, raftTerm, ex);
+				} finally {
+					rl.unlock();
 				}
 			});
 		} catch (Throwable ex) {
@@ -582,12 +611,33 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
-	/** Raft Leader 退位通知：立即失效该任期及更早任期的外部控制面写权限，阻断滞留旧任务写库。 */
+	/** Raft Leader 退位通知：立即失效该任期及更早任期的外部控制面写权限与缓存绑定，阻断滞留旧任务写库。 */
 	public void onRaftStepDown(long prevRaftTerm) {
 		if (!raftMode)
 			return;
 		if (prevRaftTerm > raftSteppedDownTerm)
 			raftSteppedDownTerm = prevRaftTerm;
+		var binding = raftBinding;
+		if (binding != null && binding.raftTerm() <= prevRaftTerm)
+			raftBinding = null;
+	}
+
+	private long resolveActiveRaftControlTermForCompat(String op) {
+		boolean lifecycleBound = raftLatestTerm > 0L || raftSteppedDownTerm > 0L;
+		var binding = raftBinding;
+		if (binding != null && binding.controlTerm() > 0L) {
+			if (binding.raftTerm() <= raftSteppedDownTerm || binding.raftTerm() < raftLatestTerm) {
+				throw new TermPreemptedException("Raft leader term stale on " + op
+						+ ": bound=" + binding.raftTerm() + ", latest=" + raftLatestTerm
+						+ ", steppedDown=" + raftSteppedDownTerm);
+			}
+			return binding.controlTerm();
+		}
+		if (lifecycleBound) {
+			throw new TermPreemptedException("Raft control-plane term not bound or stepped down on " + op
+					+ ": latest=" + raftLatestTerm + ", steppedDown=" + raftSteppedDownTerm);
+		}
+		return 0L; // 仅未绑定 Raft 生命周期的独立单元测试回退无任期模式
 	}
 
 	private long ensureRaftControlTerm(long expectedRaftTerm) {
@@ -597,8 +647,9 @@ public final class GcmLeaseCoordinator {
 			throw new TermPreemptedException("Raft leader term stale before control-plane op: expected="
 					+ expectedRaftTerm + ", latest=" + raftLatestTerm + ", steppedDown=" + raftSteppedDownTerm);
 		}
-		if (raftBoundTerm == expectedRaftTerm && raftControlTerm > 0)
-			return raftControlTerm;
+		var binding = raftBinding;
+		if (binding != null && binding.raftTerm() == expectedRaftTerm && binding.controlTerm() > 0L)
+			return binding.controlTerm();
 		raftTermLock.lock();
 		try {
 			if (closed.get())
@@ -607,17 +658,22 @@ public final class GcmLeaseCoordinator {
 				throw new TermPreemptedException("Raft leader term stale before control-plane op: expected="
 						+ expectedRaftTerm + ", latest=" + raftLatestTerm + ", steppedDown=" + raftSteppedDownTerm);
 			}
-			if (raftBoundTerm == expectedRaftTerm && raftControlTerm > 0)
-				return raftControlTerm;
-			var snap = controlPlane.electRaftLeader(deploymentId, shardIndex, fenceSlotCount);
-			raftBoundTerm = expectedRaftTerm;
-			raftControlTerm = snap.gcmTerm();
+			binding = raftBinding;
+			if (binding != null && binding.raftTerm() == expectedRaftTerm && binding.controlTerm() > 0L)
+				return binding.controlTerm();
+			var snap = controlPlane.electRaftLeader(deploymentId, shardIndex, expectedRaftTerm, fenceSlotCount);
+			// electRaftLeader DB I/O 期间可能已退位或进入更高任期：严禁发布陈旧绑定！
+			if (expectedRaftTerm <= raftSteppedDownTerm || expectedRaftTerm < raftLatestTerm) {
+				throw new TermPreemptedException("Raft leader term stepped down during electRaftLeader: expected="
+						+ expectedRaftTerm + ", latest=" + raftLatestTerm + ", steppedDown=" + raftSteppedDownTerm);
+			}
+			raftBinding = new RaftTermBinding(expectedRaftTerm, snap.gcmTerm());
 			if (snap.revokedWatermark() > localRevokedWatermark) {
 				long wm = snap.revokedWatermark();
 				localRevokedWatermark = wm;
 				localRevokedEpochs.keySet().removeIf(ep -> ep <= wm);
 			}
-			return raftControlTerm;
+			return snap.gcmTerm();
 		} finally {
 			raftTermLock.unlock();
 		}
@@ -636,14 +692,14 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
-	/** Raft GCM 兼容入口（未绑定 Raft 生命周期的独立单测走无任期校验，否则自动使用当前控制面任期）。 */
+	/** Raft GCM 兼容入口（已绑定 Raft 生命周期时强制校验活跃绑定，严禁静默回退无任期写；仅独立单测允许无任期模式）。 */
 	public long allocateEpochForRaft(int serverId, long instanceId) {
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
 			if (closed.get())
 				throw new CoordinatorClosedException("GCM lease coordinator closed");
-			long ct = raftControlTerm;
+			long ct = resolveActiveRaftControlTermForCompat("allocateEpochForRaft");
 			if (ct > 0) {
 				return controlPlane.allocateEpochAndRegisterLease(
 						deploymentId, shardIndex, ct, serverId, instanceId, fenceSlotCount);
@@ -659,6 +715,7 @@ public final class GcmLeaseCoordinator {
 	public void revokeSyncForRaft(long raftTerm, long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return;
+		markRevokeInFlight(permissionEpoch);
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
@@ -668,6 +725,7 @@ public final class GcmLeaseCoordinator {
 			pendingReclaimByEpoch.remove(permissionEpoch);
 		} finally {
 			rl.unlock();
+			clearRevokeInFlight(permissionEpoch);
 		}
 	}
 
@@ -675,6 +733,7 @@ public final class GcmLeaseCoordinator {
 	public void revokeSync(long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return;
+		markRevokeInFlight(permissionEpoch);
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
@@ -683,6 +742,7 @@ public final class GcmLeaseCoordinator {
 			pendingReclaimByEpoch.remove(permissionEpoch);
 		} finally {
 			rl.unlock();
+			clearRevokeInFlight(permissionEpoch);
 		}
 	}
 
@@ -744,7 +804,8 @@ public final class GcmLeaseCoordinator {
 
 	/** Raft Leader 守护周期兼容入口（未传 raftTerm 时沿用当前绑定任期或无任期模式）。 */
 	public void tickFenceGcForRaft() {
-		tickFenceGcForRaft(raftBoundTerm);
+		var binding = raftBinding;
+		tickFenceGcForRaft(binding != null ? binding.raftTerm() : 0L);
 	}
 
 	public enum PendingReclaimStatus {
@@ -886,6 +947,7 @@ public final class GcmLeaseCoordinator {
 	private boolean executeClaimedReclaimRevoke(ClaimedReclaim claimed) {
 		var rec = claimed.record();
 		long ep = rec.permissionEpoch();
+		markRevokeInFlight(ep);
 		try {
 			if (closed.get() || deposed.get())
 				return false;
@@ -940,6 +1002,8 @@ public final class GcmLeaseCoordinator {
 			});
 			logger.error("RECLAIM revoke failed for epoch={}, marked REVOKE_FAILED for retry (fail-closed)", ep, ex);
 			return false;
+		} finally {
+			clearRevokeInFlight(ep);
 		}
 	}
 
@@ -1001,6 +1065,8 @@ public final class GcmLeaseCoordinator {
 		nextLeaderCheckBootNanos = nowBoot + leaderCheckIntervalNanos();
 		try {
 			Task.getCriticalThreadPool().execute(() -> {
+				var rl = dbOpLock.readLock();
+				rl.lock();
 				try {
 					if (closed.get() || deposed.get())
 						return;
@@ -1014,6 +1080,7 @@ public final class GcmLeaseCoordinator {
 				} catch (Throwable ex) {
 					logger.warn("GCM leader term check failed: shard={} term={}", shardIndex, gcmTerm, ex);
 				} finally {
+					rl.unlock();
 					checkingLeaderTerm.set(false);
 				}
 			});
@@ -1032,6 +1099,8 @@ public final class GcmLeaseCoordinator {
 		var pendingTasks = new ArrayList<>(failedRevokes.values());
 		try {
 			Task.executeInDbIoPool(() -> {
+				var rl = dbOpLock.readLock();
+				rl.lock();
 				try {
 					for (var task : pendingTasks) {
 						if (closed.get() || deposed.get())
@@ -1053,6 +1122,7 @@ public final class GcmLeaseCoordinator {
 						scheduleReleaseCallback(task);
 					}
 				} finally {
+					rl.unlock();
 					retryingFailedRevokes.set(false);
 				}
 			});
@@ -1102,6 +1172,8 @@ public final class GcmLeaseCoordinator {
 		var toClear = new ArrayList<>(pendingQuarantineClears);
 		try {
 			Task.executeInDbIoPool(() -> {
+				var rl = dbOpLock.readLock();
+				rl.lock();
 				try {
 					if (closed.get() || deposed.get() || toClear.isEmpty())
 						return;
@@ -1113,6 +1185,7 @@ public final class GcmLeaseCoordinator {
 				} catch (Throwable ex) {
 					logger.warn("retry clearQuarantineEpochs failed: shard={} epochs={}", shardIndex, toClear, ex);
 				} finally {
+					rl.unlock();
 					retryingQuarantineClears.set(false);
 				}
 			});
@@ -1170,31 +1243,41 @@ public final class GcmLeaseCoordinator {
 	}
 
 	/**
-	 * 周期对账控制面本分片 {@code activeLeases}：在确认无在途登录分配且不命中本地活跃会话或待 RECLAIM 表的前提下，
-	 * 清理因崩溃/模糊提交/切主丢失异步注销而残留的孤儿代次，避免永久钉死全库 {@code _ZezeLeaseFence_} 墓碑 GC 水位。
+	 * 周期对账控制面本分片 {@code activeLeases}：
+	 * <ul>
+	 *     <li>RECLAIM 期间严禁对账（消除代次从 {@code pendingReclaimByEpoch} 迁入 {@code sessions} 瞬间的快照倒置误杀）；</li>
+	 *     <li>严禁干净擦除任何在途吊销（{@code inFlightRevokeEpochs}）、失败待重试吊销（{@code failedRevokes}）、
+	 *     延迟释锁、隔离或已本地标记吊销的代次，杜绝绕过 D-Direct 写库墓碑；</li>
+	 *     <li>仅清理确认无在途登录且不在权威活跃集合的真正孤儿代次。</li>
+	 * </ul>
 	 */
 	private void reconcileOrphanActiveLeasesLocked(long controlTerm, boolean useTermCheck) {
 		var supplier = liveActiveEpochsSupplier;
-		if (supplier == null)
+		if (supplier == null || reclaiming)
 			return;
-		// 先读取控制面候选，再抓权威活跃集合（提供方在有在途 Login 或期间发生新分配时返回 null 跳过本轮），严格无竞态
 		var candidates = controlPlane.listShardActiveLeases(deploymentId, shardIndex);
-		if (candidates.isEmpty())
+		if (candidates.isEmpty() || reclaiming)
 			return;
 		var liveEpochs = supplier.get();
-		if (liveEpochs == null)
+		if (liveEpochs == null || reclaiming)
 			return;
 		var orphans = new ArrayList<Long>();
 		for (var rec : candidates) {
 			long ep = rec.permissionEpoch();
-			if (ep <= 0 || liveEpochs.contains(ep) || pendingReclaimByEpoch.containsKey(ep))
+			if (ep <= 0 || liveEpochs.contains(ep)
+					|| pendingReclaimByEpoch.containsKey(ep)
+					|| inFlightRevokeEpochs.containsKey(ep)
+					|| failedRevokes.containsKey(ep)
+					|| pendingDelayedReleases.containsKey(ep)
+					|| pendingQuarantineEpochs.contains(ep)
+					|| isEpochRevokedLocal(ep)) {
 				continue;
-			// 非 Raft 模式仅清理本任期或更早任期残留；Raft 模式权威真源为 Raft SessionLease，可直接清理全部不在 liveEpochs 的本分片孤儿
+			}
 			if (!raftMode && rec.gcmTerm() > controlTerm)
 				continue;
 			orphans.add(ep);
 		}
-		if (orphans.isEmpty())
+		if (orphans.isEmpty() || reclaiming)
 			return;
 		if (useTermCheck)
 			controlPlane.markLeasesClosedCleanly(deploymentId, shardIndex, controlTerm, orphans);
@@ -1237,7 +1320,11 @@ public final class GcmLeaseCoordinator {
 					}
 					if (!expiredQuarantine.isEmpty() && !closed.get() && !deposed.get() && isLeaderAuthorityValid()) {
 						if (!raftMode) {
+							var rl = dbOpLock.readLock();
+							rl.lock();
 							try {
+								if (closed.get() || deposed.get())
+									return;
 								controlPlane.clearQuarantineEpochs(deploymentId, shardIndex, gcmTerm, expiredQuarantine);
 							} catch (TermPreemptedException preempted) {
 								if (!closed.get())
@@ -1248,6 +1335,8 @@ public final class GcmLeaseCoordinator {
 									pendingQuarantineClears.addAll(expiredQuarantine);
 								logger.warn("clearQuarantineEpochs after RECLAIM deadline failed, queued for retry: shard={} epochs={}",
 										shardIndex, expiredQuarantine, ex);
+							} finally {
+								rl.unlock();
 							}
 						}
 						pendingQuarantineEpochs.removeAll(expiredQuarantine);
@@ -1339,7 +1428,7 @@ public final class GcmLeaseCoordinator {
 			if (closed.get() || deposed.get())
 				return;
 			if (raftMode) {
-				long ct = raftControlTerm;
+				long ct = resolveActiveRaftControlTermForCompat("markClosedCleanlySync");
 				if (ct > 0)
 					controlPlane.markLeaseClosedCleanly(deploymentId, shardIndex, ct, permissionEpoch);
 				else
@@ -1402,33 +1491,39 @@ public final class GcmLeaseCoordinator {
 		boolean keepQuarantine = !raftMode && !hasDeathProof && safeReleaseBootNanos > BootClock.bootTimeNanos();
 		var pendingTask = new PendingRevokeTask(
 				permissionEpoch, hasDeathProof, safeReleaseBootNanos, keepQuarantine, onSafeToRelease);
+		markRevokeInFlight(permissionEpoch);
 		try {
 			Task.executeInDbIoPool(() -> {
-				if (closed.get() || deposed.get())
-					return;
 				try {
-					revokeWithRetry(permissionEpoch, keepQuarantine);
-				} catch (CoordinatorClosedException ignored) {
-					return;
-				} catch (TermPreemptedException preempted) {
-					if (!closed.get())
-						markDeposed(preempted.getMessage());
-					return;
-				} catch (Throwable ex) {
-					// 吊销未落库成功绝不放权（fail-closed）！挂入后台队列等待 DB 恢复后自动续重试。
-					if (!closed.get() && !deposed.get())
-						failedRevokes.put(permissionEpoch, pendingTask);
-					logger.fatal("D-Direct revokeFenceEpoch FAILED for epoch={}, keep keys frozen and queued for retry",
-							permissionEpoch, ex);
-					return;
+					if (closed.get() || deposed.get())
+						return;
+					try {
+						revokeWithRetry(permissionEpoch, keepQuarantine);
+					} catch (CoordinatorClosedException ignored) {
+						return;
+					} catch (TermPreemptedException preempted) {
+						if (!closed.get())
+							markDeposed(preempted.getMessage());
+						return;
+					} catch (Throwable ex) {
+						// 吊销未落库成功绝不放权（fail-closed）！挂入后台队列等待 DB 恢复后自动续重试。
+						if (!closed.get() && !deposed.get())
+							failedRevokes.put(permissionEpoch, pendingTask);
+						logger.fatal("D-Direct revokeFenceEpoch FAILED for epoch={}, keep keys frozen and queued for retry",
+								permissionEpoch, ex);
+						return;
+					}
+					if (closed.get() || deposed.get())
+						return;
+					scheduleReleaseCallback(pendingTask);
+				} finally {
+					clearRevokeInFlight(permissionEpoch);
 				}
-				if (closed.get() || deposed.get())
-					return;
-				scheduleReleaseCallback(pendingTask);
 			});
 		} catch (Throwable submitEx) {
 			if (!closed.get() && !deposed.get())
 				failedRevokes.put(permissionEpoch, pendingTask);
+			clearRevokeInFlight(permissionEpoch);
 			logger.fatal("submit revokeAndScheduleRelease FAILED for epoch={}, queued for retry",
 					permissionEpoch, submitEx);
 		}
@@ -1480,9 +1575,11 @@ public final class GcmLeaseCoordinator {
 			return;
 		try {
 			Task.executeInDbIoPool(() -> {
-				if (closed.get() || deposed.get())
-					return;
+				var rl = dbOpLock.readLock();
+				rl.lock();
 				try {
+					if (closed.get() || deposed.get())
+						return;
 					controlPlane.clearQuarantineEpochs(deploymentId, shardIndex, gcmTerm, List.of(permissionEpoch));
 				} catch (TermPreemptedException preempted) {
 					if (!closed.get())
@@ -1492,6 +1589,8 @@ public final class GcmLeaseCoordinator {
 						pendingQuarantineClears.add(permissionEpoch);
 					logger.warn("clearQuarantineEpochAsync failed, queued for retry: shard={} epoch={}",
 							shardIndex, permissionEpoch, ex);
+				} finally {
+					rl.unlock();
 				}
 			});
 		} catch (Throwable ex) {
@@ -1508,7 +1607,7 @@ public final class GcmLeaseCoordinator {
 		if (deposed.get())
 			throw new TermPreemptedException("GCM deposed during revoke: epoch=" + permissionEpoch);
 		if (raftMode) {
-			long ct = raftControlTerm;
+			long ct = resolveActiveRaftControlTermForCompat("revokeOnce");
 			if (ct > 0)
 				controlPlane.markLeaseRevokedAndFence(deploymentId, shardIndex, ct, permissionEpoch, fenceSlotCount, false);
 			else
@@ -1585,6 +1684,7 @@ public final class GcmLeaseCoordinator {
 	public void close() {
 		if (!closed.compareAndSet(false, true))
 			return;
+		inFlightRevokeEpochs.clear();
 		failedRevokes.clear();
 		pendingDelayedReleases.clear();
 		pendingQuarantineClears.clear();

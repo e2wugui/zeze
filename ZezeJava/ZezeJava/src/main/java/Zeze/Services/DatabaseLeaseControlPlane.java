@@ -25,6 +25,15 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	private static final int MAX_CAS_ATTEMPTS = 128;
 	// 单台超长寿 GS 钉死 minActiveEpoch 超过该代次跨度时打印运维告警
 	private static final long FENCE_GC_LAG_WARN_EPOCHS = 2000L;
+	// 进程级唯一 nonce 种子 + 单调序号，用于模糊提交精确归属识别（杜绝并发 Login 误认他方活代次）
+	private static final long PROCESS_NONCE_SEED = ThreadLocalRandom.current().nextLong() ^ System.nanoTime();
+	private static final java.util.concurrent.atomic.AtomicLong ALLOC_NONCE_SEQ =
+			new java.util.concurrent.atomic.AtomicLong(1L);
+
+	private static long nextAllocNonce() {
+		long n = ALLOC_NONCE_SEQ.getAndIncrement() ^ PROCESS_NONCE_SEED;
+		return n != 0L ? n : 1L;
+	}
 
 	private final Database primaryDatabase;
 	private final List<Database> fenceDatabases;
@@ -150,9 +159,9 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int maxSlots) {
+	public RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, long raftTerm, int maxSlots) {
 		var outcome = updateControl(deploymentId,
-				state -> state.electRaftLeader(shardIndex, maxSlots));
+				state -> state.electRaftLeader(shardIndex, raftTerm, maxSlots));
 		drainEpochsInFenceDatabases(deploymentId, outcome.pendingToRevoke(), outcome.effectiveSlots());
 		return outcome.snapshot();
 	}
@@ -178,36 +187,54 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 
 	private long allocateEpochWithAmbiguousRecovery(String deploymentId, int shardIndex, long expectedGcmTerm,
 													boolean checkTerm, int serverId, long instanceId, int maxSlots) {
-		long[] candidateEpoch = new long[1];
+		var ops = primaryDatabase.requireDirectOperates();
+		var key = controlKey(deploymentId);
+		long allocNonce = nextAllocNonce();
+		var localLock = localDeploymentLocks.computeIfAbsent(deploymentId, __ -> new ReentrantLock());
+		localLock.lock();
 		try {
-			return updateControl(deploymentId, state -> {
-				long allocated = state.allocateEpoch(shardIndex, expectedGcmTerm, checkTerm,
-						serverId, instanceId, maxSlots);
-				candidateEpoch[0] = allocated;
-				return allocated;
-			});
-		} catch (TermPreemptedException | IllegalArgumentException ex) {
-			throw ex;
-		} catch (Throwable ex) {
-			// DB 写提交成功但回包超时/断链的模糊提交恢复：若控制面已精确落盘本次 (epoch, shard, term, serverId, instanceId)，
-			// 直接返回该已提交 epoch 交由调用方继续绑定或干净注销，杜绝泄漏永久孤儿代次！
-			long expectedEpoch = candidateEpoch[0];
-			if (expectedEpoch > 0) {
-				try {
-					var latest = readControl(deploymentId);
-					var rec = latest.activeLeases.get(expectedEpoch);
-					if (rec != null && rec.shardIndex() == shardIndex && rec.serverId() == serverId
-							&& rec.instanceId() == instanceId
-							&& (!checkTerm || rec.gcmTerm() == expectedGcmTerm)) {
-						logger.warn("Recovered ambiguously committed lease epoch={} for deployment={} shard={} serverId={}",
-								expectedEpoch, deploymentId, shardIndex, serverId, ex);
-						return expectedEpoch;
-					}
-				} catch (Throwable diagEx) {
-					ex.addSuppressed(diagEx);
+			for (int attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
+				var existing = ops.getDataWithVersion(key);
+				if (existing == null || existing.data == null || existing.data.isEmpty()) {
+					var sentinel = ByteBuffer.Allocate(64);
+					new LeaseControlState().encode(sentinel);
+					ops.saveDataWithSameVersion(key, sentinel, 0L);
+					backoffCas(attempt);
+					continue;
 				}
+				var state = new LeaseControlState();
+				state.decode(ByteBuffer.Wrap(existing.data.CopyIf()));
+				long expectedVersion = existing.version;
+				long allocated = state.allocateEpoch(shardIndex, expectedGcmTerm, checkTerm,
+						serverId, instanceId, maxSlots, allocNonce);
+				state.trimRevokedIfNeeded();
+				var encoded = ByteBuffer.Allocate(256);
+				state.encode(encoded);
+				Zeze.Util.KV<Long, Boolean> saved;
+				try {
+					saved = ops.saveDataWithSameVersion(key, encoded, expectedVersion);
+				} catch (Throwable saveEx) {
+					// 仅当 saveDataWithSameVersion 自身抛异常且仍在 localLock 保护下，按本次唯一 allocNonce 精确核验是否实际已落盘，
+					// 彻底杜绝解锁后并发 Login 复用同 epoch 被误认并遭 markClosedCleanlySync 删掉活代次！
+					try {
+						var latest = readControl(deploymentId);
+						if (Long.valueOf(allocNonce).equals(latest.activeLeaseNonces.get(allocated))) {
+							logger.warn("Recovered ambiguously committed lease epoch={} nonce={} for deployment={} shard={} serverId={}",
+									allocated, allocNonce, deploymentId, shardIndex, serverId, saveEx);
+							return allocated;
+						}
+					} catch (Throwable diagEx) {
+						saveEx.addSuppressed(diagEx);
+					}
+					throw saveEx;
+				}
+				if (saved != null && Boolean.TRUE.equals(saved.getValue()))
+					return allocated;
+				backoffCas(attempt);
 			}
-			throw ex;
+			throw new IllegalStateException("LeaseControlPlane CAS exhausted for deployment=" + deploymentId);
+		} finally {
+			localLock.unlock();
 		}
 	}
 

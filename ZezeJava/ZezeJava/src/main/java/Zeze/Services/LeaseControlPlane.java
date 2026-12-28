@@ -74,7 +74,11 @@ public interface LeaseControlPlane {
 	record RaftLeaderSnapshot(
 			long gcmTerm,
 			List<ActiveLeaseRecord> shardActiveLeases,
-			long revokedWatermark) {
+			long revokedWatermark,
+			boolean revokedLegacyNonRaftLeases) {
+		public RaftLeaderSnapshot(long gcmTerm, List<ActiveLeaseRecord> shardActiveLeases, long revokedWatermark) {
+			this(gcmTerm, shardActiveLeases, revokedWatermark, false);
+		}
 	}
 
 	/**
@@ -85,10 +89,18 @@ public interface LeaseControlPlane {
 										  String topologyHash, int shardCount, int maxSlots);
 
 	/**
-	 * Raft GCM 选主就绪时推进本分片控制面任期（切换自 Non-Raft 时同时递增全部 Non-Raft 分片任期并清空 topologyHash，
-	 * 彻底阻断分区旧 Raft Leader 写库误杀健康 GS 及 Non-Raft↔Raft 混部/迁移脑裂）。
+	 * Raft GCM 选主就绪时按单调 {@code raftTerm} 推进本分片控制面任期：
+	 * <ul>
+	 *     <li>若 {@code raftTerm < currentShardRaftTerm}，立即抛 {@link TermPreemptedException}，杜绝停顿旧 Raft 主晚到覆盖新主；</li>
+	 *     <li>若 {@code raftTerm == currentShardRaftTerm}，幂等返回当前 {@code gcmTerm}；</li>
+	 *     <li>若从 Non-Raft 切入 Raft，同步递增全部 Non-Raft 分片任期、清空 {@code topologyHash} 并将全部遗留 Non-Raft 活跃租约写库吊销封禁。</li>
+	 * </ul>
 	 */
-	RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int maxSlots);
+	RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, long raftTerm, int maxSlots);
+
+	default RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int maxSlots) {
+		return electRaftLeader(deploymentId, shardIndex, 0L, maxSlots);
+	}
 
 	/** 查询控制面中本分片当前登记的活跃租约列表（供周期性孤儿代次对账清理）。 */
 	List<ActiveLeaseRecord> listShardActiveLeases(String deploymentId, int shardIndex);
