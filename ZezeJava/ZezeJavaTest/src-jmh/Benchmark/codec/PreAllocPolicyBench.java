@@ -34,7 +34,7 @@ public class PreAllocPolicyBench {
 
 	private byte[][] payloads;
 	private static int stateA = 16;
-	private static final ByteBuffer.PreAllocSize stateC = new ByteBuffer.PreAllocSize();
+	private static ByteBuffer.PreAllocSize stateC;
 
 	@State(Scope.Thread)
 	public static class ThreadCursor {
@@ -68,7 +68,7 @@ public class PreAllocPolicyBench {
 			payloads[i] = b;
 		}
 		stateA = 16;
-		stateC.reset(16);
+		stateC = new ByteBuffer.PreAllocSize(16);
 	}
 
 	private static void writeBody(ByteBuffer bb, byte[] body) {

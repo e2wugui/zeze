@@ -31,7 +31,7 @@ import org.openjdk.jmh.annotations.Threads;
 
 /**
  * Full single-threaded transactions over existing generated beans and tables.
- * MAP2 edits BRole.Bag[1001].Count; SORTED_MAP2 edits BValue.sortedmap2[1001].int_1.
+ * MAP2 edits BRoleBag.Bag[1001].Count; SORTED_MAP2 edits BValue.sortedmap2[1001].int_1.
  * Compare each parameter row with the same row in the other revision, not the two schemas with each other.
  *
  * ENCODE serializes listener change records, LISTENER consumes map upserts, and ENCODE_AND_LISTENER runs both callbacks.
@@ -60,7 +60,7 @@ public class MapBeanCommitBench {
 	public int changeCount;
 
 	private Application app;
-	private demo.Game.tRole roles;
+	private demo.Game.tRoleBag roleBags;
 	private demo.Module1.Table1 sorted;
 	private boolean mapFamily;
 	private boolean replace;
@@ -103,7 +103,7 @@ public class MapBeanCommitBench {
 		withListener = consumers.equals("LISTENER") || consumers.equals("ENCODE_AND_LISTENER");
 		if (!withEncoding && !withListener && !consumers.equals("NONE"))
 			throw new IllegalArgumentException(consumers);
-		listenerVariableId = mapFamily ? demo.Game.tRole.VAR_Bag : demo.Module1.Table1.VAR_sortedmap2;
+		listenerVariableId = mapFamily ? demo.Game.tRoleBag.VAR_Bag : demo.Module1.Table1.VAR_sortedmap2;
 
 		var conf = new Config();
 		conf.setServerId(Integer.getInteger("mapBeanBench.serverId", 10992));
@@ -117,9 +117,9 @@ public class MapBeanCommitBench {
 		conf.getDatabaseConfMap().put("", db);
 		app = new Application("JmhMapBeanCommit", conf);
 		app.setSchemas(new demo.Schemas()); // Table1 requires its generated relational-mapping metadata.
-		roles = new demo.Game.tRole();
+		roleBags = new demo.Game.tRoleBag();
 		sorted = new demo.Module1.Table1();
-		Table table = mapFamily ? roles : sorted;
+		Table table = mapFamily ? roleBags : sorted;
 		app.addTable("", table);
 		if (withEncoding)
 			table.getChangeListenerMap().addListener(this::encodeRecord);
@@ -129,7 +129,7 @@ public class MapBeanCommitBench {
 			app.start();
 			checkResult(app.newProcedure(() -> {
 				if (mapFamily) {
-					var bag = roles.getOrAdd(1L).getBag();
+					var bag = roleBags.getOrAdd(1L).getBag();
 					for (int i = 0; i < entries; ++i)
 						bag.put(1001 + i, newItem(1));
 				} else {
@@ -177,7 +177,7 @@ public class MapBeanCommitBench {
 		expectedValue = 7 + (int)(++sequence & 1);
 		checkResult(app.newProcedure(() -> {
 			if (mapFamily) {
-				var bag = roles.getOrAdd(1L).getBag();
+				var bag = roleBags.getOrAdd(1L).getBag();
 				for (int i = 0; i < changeCount; ++i) {
 					if (replace)
 						bag.put(1001 + i, newItem(expectedValue));
@@ -259,7 +259,7 @@ public class MapBeanCommitBench {
 				for (int i = 0; i < changeCount; ++i) {
 					//noinspection DataFlowIssue
 					int value = mapFamily
-						? roles.getOrAdd(1L).getBag().get(1001 + i).getCount()
+						? roleBags.getOrAdd(1L).getBag().get(1001 + i).getCount()
 						: sorted.getOrAdd(1L).getSortedmap2().get(1001 + i).getInt_1();
 					if (value != expectedValue)
 						throw new IllegalStateException("final value=" + value);
