@@ -867,6 +867,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		TaskSpec.ofAction(() -> getRaft().executeUserTask(() -> {
 			if (closed || !raft.isLeader() || serialNo != splitSerialNo)
 				return;
+			var bucket = stateMachine.getBucket();
+			if (bucket == null || bucket.getSplittingMeta() == null)
+				return;
 			try {
 				startSplit(isMove);
 			} catch (Exception e) {
