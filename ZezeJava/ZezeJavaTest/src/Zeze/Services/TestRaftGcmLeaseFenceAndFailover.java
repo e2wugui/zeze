@@ -961,6 +961,53 @@ public class TestRaftGcmLeaseFenceAndFailover {
 					srvSockets.remove(oldSock.getSessionId(), oldSock);
 					coord.markClosedCleanlySyncForRaft(savedTerm, rebindEp);
 				}
+
+				// 验证：NormalClose 中途遇 RaftRetry 滞留 CLOSING 的会话，在过期后仍必须被后台守护检出并吊销释放，
+				// 且非 cleanClosing 路径进入 RELEASED 时 resolveInactiveErrorCode 必须返回 SessionRevoked 而非 NormalCloseUnbindFail
+				int closingSid = baseId + 883;
+				long closingEp = coord.allocateEpochForRaft(savedTerm, closingSid, 88301L);
+				var closingHolder = holderCtor5.newInstance(leader, closingSid, 88301L, closingEp, savedTerm);
+				var leaseStateEnum = Class.forName("Zeze.Services.GlobalCacheManagerWithRaft$LeaseState");
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				Object stateClosing = Enum.valueOf((Class<Enum>)leaseStateEnum, "CLOSING");
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				Object stateReleased = Enum.valueOf((Class<Enum>)leaseStateEnum, "RELEASED");
+				r6LeaseStateField.set(closingHolder, stateClosing);
+				writeField(closingHolder, "activeBootNanos", BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5));
+				sessions.put(closingSid, closingHolder);
+				var savedLeadershipClosing = readField(leader, "leadership");
+				writeField(leader, "leadership",
+						new GlobalCacheManagerWithRaft.Leadership(savedTerm,
+								BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5)));
+				try {
+					var collectClosing = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+							"collectExpiredSessionsLocked", Zeze.Raft.Raft.class, long.class);
+					collectClosing.setAccessible(true);
+					@SuppressWarnings("unchecked")
+					var expiredClosing = (java.util.List<Object>)collectClosing.invoke(leader, leaderRaft, savedTerm);
+					Assertions.assertNotNull(expiredClosing);
+					Assertions.assertTrue(expiredClosing.contains(closingHolder),
+							"Expired session stuck in CLOSING after RaftRetry must be collected for revocation");
+					var revokeClosing = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+							"revokeAndReleaseExpiredSession", closingHolder.getClass(), long.class, boolean.class);
+					revokeClosing.setAccessible(true);
+					revokeClosing.invoke(leader, closingHolder, savedTerm, true);
+					Assertions.assertNull(sessions.get(closingSid),
+							"Revoked CLOSING session must be removed from sessions");
+					Assertions.assertTrue(coord.isEpochRevokedLocal(closingEp),
+							"Revoked CLOSING session must be marked revoked in coordinator");
+
+					// 非 NormalClose 路径（cleanClosing=false）置为 RELEASED 时，严禁误报 NormalCloseUnbindFail
+					var revokedOnlyHolder = holderCtor5.newInstance(leader, closingSid + 1, 88302L, closingEp + 99999L, savedTerm);
+					r6LeaseStateField.set(revokedOnlyHolder, stateReleased);
+					var resolveErr = revokedOnlyHolder.getClass().getDeclaredMethod("resolveInactiveErrorCode");
+					resolveErr.setAccessible(true);
+					Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, (Long)resolveErr.invoke(revokedOnlyHolder),
+							"Non-cleanClosing RELEASED holder must return SessionRevoked rather than NormalCloseUnbindFail");
+				} finally {
+					writeField(leader, "leadership", savedLeadershipClosing);
+					sessions.remove(closingSid, closingHolder);
+				}
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {

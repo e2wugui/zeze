@@ -77,7 +77,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 		boolean isActive();
 
-		boolean isClosingOrReleased();
+		boolean isCleanClosingOrClosed();
 
 		void markFrozenLocked();
 
@@ -192,8 +192,8 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			return SessionRevoked;
 		if (!coord.isLeaderAuthorityValid())
 			return GcmNotLeader;
-		// 正常停服 CLOSING/RELEASED 与在途 Acquire/Release 竞态严禁返回 SessionRevoked，避免强杀正在优雅停服的 GS
-		if (sender.isClosingOrReleased())
+		// 仅真实进入 NormalClose 停服的 CLOSING/RELEASED 返回 NormalCloseUnbindFail，严禁将已吊销 RELEASED 会话误判为正常停服
+		if (sender.isCleanClosingOrClosed())
 			return NormalCloseUnbindFail;
 		return SessionRevoked;
 	}
@@ -320,6 +320,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		var coord = host.getLeaseCoordinator();
 		FrozenLease<H> frozen;
 		boolean handoffToRevoking = false;
+		boolean markedInFlight = false;
 		var slotLock = host.serverSlotLock(lease.serverId());
 		slotLock.lock();
 		try {
@@ -346,6 +347,10 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					// 在持 slotLock 内移交 frozenReclaimSessions，避免重复写库吊销或提前退出 RECLAIM 导致键锁卡 35s。
 					host.getFrozenReclaimSessions().put(lease.permissionEpoch(), lease);
 					handoffToRevoking = true;
+				} else {
+					// 在摘除 sessions 前先登记在途吊销，防止 60s 周期孤儿对账在写库落盘前走 cleanClose 绕过墓碑
+					coord.markRevokeInFlight(lease.permissionEpoch());
+					markedInFlight = true;
 				}
 			}
 			if (host.getSessions().get(lease.serverId()) == lease)
@@ -353,8 +358,14 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		} finally {
 			slotLock.unlock();
 		}
-		if (!handoffToRevoking)
-			dispatchFrozenLeaseRevoke(frozen);
+		if (!handoffToRevoking) {
+			try {
+				dispatchFrozenLeaseRevoke(frozen);
+			} finally {
+				if (markedInFlight)
+					coord.clearRevokeInFlight(lease.permissionEpoch());
+			}
+		}
 		return true;
 	}
 
@@ -506,6 +517,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				}
 
 				FrozenLease<H> frozenOld = null;
+				boolean markedOldInFlight = false;
 				boolean boundNewLease = false;
 				slotLock.lock();
 				try {
@@ -547,8 +559,11 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 						} finally {
 							old.unlock();
 						}
-						if (frozenOld != null && (frozenOld.everGranted() || !frozenOld.releaseKeys().isEmpty()))
+						if (frozenOld != null && (frozenOld.everGranted() || !frozenOld.releaseKeys().isEmpty())) {
 							coord.markLocalRevoked(frozenOld.holder().permissionEpoch());
+							coord.markRevokeInFlight(frozenOld.holder().permissionEpoch());
+							markedOldInFlight = true;
+						}
 						host.getSessions().remove(serverId, old);
 					}
 					if (!coord.isLeaderAuthorityValid()) {
@@ -582,8 +597,14 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					if (!boundNewLease)
 						coord.markClosedCleanlySync(newEpoch);
 					// 即使新连接 bindInitialSocket 失败提前返回，也必须派发已被冻结摘除的 frozenOld 吊销与放权，严防永久锁泄漏！
-					if (frozenOld != null)
-						dispatchFrozenLeaseRevoke(frozenOld);
+					if (frozenOld != null) {
+						try {
+							dispatchFrozenLeaseRevoke(frozenOld);
+						} finally {
+							if (markedOldInFlight)
+								coord.clearRevokeInFlight(frozenOld.holder().permissionEpoch());
+						}
+					}
 				}
 
 				var gcmConfig = host.getGcmConfig();

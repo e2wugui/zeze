@@ -330,6 +330,12 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 
 	private static void checkErrorReply(Peer owner, AsyncSocket ownerSocket, AsyncSocket requester,
 			int ownerState, int requestedState) throws Exception {
+		// 每个子用例独立测试一次完整 Reduce 往返：清除上一用例因 setError() 置位的防抖熔断时间
+		var ownerOnServer = serverSocketOf(9203);
+		var ownerHolder = requireNonNull(ownerOnServer.getUserState());
+		var lastErrField = ownerHolder.getClass().getDeclaredField("lastErrorTime");
+		lastErrField.setAccessible(true);
+		lastErrField.setLong(ownerHolder, 0L);
 		var key = new Binary("ReduceReply." + ownerState + '.' + requestedState);
 		Assertions.assertEquals(0, sendAcquire(ownerSocket, key, ownerState).getResultCode());
 		var request = new Acquire();

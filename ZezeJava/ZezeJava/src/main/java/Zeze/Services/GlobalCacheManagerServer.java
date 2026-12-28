@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -43,6 +44,7 @@ import Zeze.Util.OutInt;
 import Zeze.Util.OutObject;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
+import Zeze.Util.ThreadFactoryWithName;
 import Zeze.Util.ZezeCounter;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -732,11 +734,27 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 										  ConcurrentHashMap<Binary, CacheState> operationGlobal) throws InterruptedException {
 		while (true) {
 			CacheState cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, CacheState::new);
+			CacheHolder expiredSender = null;
 			cs.lock();
 			try {
 				if (cs.acquireStatePending == StateRemoved)
 					continue;
 				var gKey = cs.globalKey;
+				// 先校验主权威与发送方活跃态，防止失权主或已吊销会话在 StateShare/StateModify 期间走快捷路径漏放 0
+				if (!coord.isLeaderAuthorityValid()) {
+					if (cs.acquireStatePending == StateInvalid)
+						cleanupIfEmptyLocked(operationGlobal, cs);
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(GcmNotLeader);
+					return;
+				}
+				if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+					if (cs.acquireStatePending == StateInvalid)
+						cleanupIfEmptyLocked(operationGlobal, cs);
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(inactiveSessionErrorCode(coord, sender));
+					return;
+				}
 				if (cs.acquireStatePending != StateInvalid && cs.acquireStatePending != StateRemoved) {
 					switch (cs.acquireStatePending) {
 					case StateShare:
@@ -760,9 +778,18 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				boolean didRemove = false;
 				sender.lock();
 				try {
-					if (sender.leaseState != LeaseState.ACTIVE) {
+					long nowBoot = BootClock.bootTimeNanos();
+					if (!coord.isLeaderAuthorityValid()) {
+						resState = StateInvalid;
+						resultCode = GcmNotLeader;
+					} else if (sender.leaseState != LeaseState.ACTIVE
+							|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 						resState = StateInvalid;
 						resultCode = inactiveSessionErrorCode(coord, sender);
+					} else if (sender.isExpired(nowBoot)) {
+						expiredSender = sender;
+						resState = StateInvalid;
+						resultCode = SessionRevoked;
 					} else if (sender.generation != fireGeneration) {
 						resState = cs.getSenderCacheState(sender);
 					} else {
@@ -778,11 +805,18 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				}
 				if (didRemove || cs.acquireStatePending == StateInvalid)
 					cleanupIfEmptyLocked(operationGlobal, cs);
+				if (expiredSender != null)
+					return; // 推迟至 finally 释放 cs 并完成 freezeAndRevokeLease 后按 revokeResultErrorCode 应答
 				rpc.Result.state = resState;
 				rpc.SendResultCode(resultCode);
 				return;
 			} finally {
 				cs.unlock();
+				if (expiredSender != null) {
+					boolean frozen = freezeAndRevokeLease(expiredSender, false, true, true);
+					rpc.Result.state = StateInvalid;
+					rpc.SendResultCode(revokeResultErrorCode(coord, expiredSender, frozen));
+				}
 			}
 		}
 	}
@@ -1016,8 +1050,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						if (ENABLE_PERF)
 							getPerf().onReduceEnd(r);
 						if (r.isTimeout()) {
+							oldModify.setError();
 							reduceResultState.value = StateReduceRpcTimeout;
 						} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
+							oldModify.setError();
 							reduceResultState.value = StateReduceNetError;
 						} else {
 							reduceResultState.value = r.Result.state;
@@ -1094,6 +1130,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 								resultCode = StateReduceErrorFreshAcquire;
 								break;
 							default:
+								oldModify.setError();
 								if (ENABLE_PERF)
 									getPerf().onOthers("XXX 8 " + StateShare + " " + reduceResultState.value);
 								resultCode = AcquireShareFailed;
@@ -1291,8 +1328,10 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 						if (ENABLE_PERF)
 							getPerf().onReduceEnd(r);
 						if (r.isTimeout()) {
+							oldModify.setError();
 							reduceResultState.value = StateReduceRpcTimeout;
 						} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
+							oldModify.setError();
 							reduceResultState.value = StateReduceNetError;
 						} else {
 							reduceResultState.value = r.Result.state;
@@ -1357,6 +1396,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 								resultCode = StateReduceErrorFreshAcquire;
 								break;
 							default:
+								oldModify.setError();
 								if (ENABLE_PERF)
 									getPerf().onOthers("XXX 9 " + StateModify + " " + reduceResultState.value);
 								resultCode = AcquireModifyFailed;
@@ -1574,6 +1614,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		private volatile long lastErrorTime;
 		private volatile boolean debugMode;
 		private volatile LeaseState leaseState = LeaseState.ACTIVE;
+		private volatile boolean cleanClosing;
 		private volatile boolean everGranted;
 		private volatile boolean reclaimPending;
 		private volatile long generation;
@@ -1627,9 +1668,9 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		}
 
 		@Override
-		public boolean isClosingOrReleased() {
+		public boolean isCleanClosingOrClosed() {
 			var s = leaseState;
-			return s == LeaseState.CLOSING || s == LeaseState.RELEASED;
+			return cleanClosing && (s == LeaseState.CLOSING || s == LeaseState.RELEASED);
 		}
 
 		@Override
@@ -1639,6 +1680,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 		@Override
 		public void markClosingLocked() {
+			cleanClosing = true;
 			leaseState = LeaseState.CLOSING;
 		}
 
@@ -1732,8 +1774,13 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				return false;
 			var oldSocket = instance.getServer().GetSocket(sessionId);
 			if (oldSocket != null && oldSocket != newSocket) {
-				logger.warn("TryRebindSocket: existing live socket SessionId={}", sessionId);
-				return false;
+				// 范式 D ReLogin 已校验 permissionEpoch 与 instanceId 双重匹配，允许替换同主半开旧连接避免 BindConflict 死循环
+				if (permissionEpoch <= 0 || instanceId == 0) {
+					logger.warn("TryRebindSocket: existing live socket SessionId={}", sessionId);
+					return false;
+				}
+				oldSocket.setUserState(null);
+				oldSocket.close(null);
 			}
 			sessionId = newSocket.getSessionId();
 			newSocket.setUserState(this);
@@ -1786,6 +1833,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		}
 
 		boolean reduce(Binary gkey, long fresh, ProtocolHandle<Rpc<BGlobalKeyState, BGlobalKeyState>> response) {
+			Reduce reduce = null;
 			try {
 				if (leaseState != LeaseState.ACTIVE)
 					return false;
@@ -1794,7 +1842,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					return false;
 				AsyncSocket peer = instance.getServer().GetSocket(sessionId);
 				if (peer != null) {
-					var reduce = new Reduce(gkey, StateInvalid);
+					reduce = new Reduce(gkey, StateInvalid);
 					reduce.setResultCode(fresh);
 					if (ENABLE_PERF)
 						instance.getPerf().onReduceBegin(reduce);
@@ -1805,6 +1853,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				}
 				logger.warn("Send Reduce failed. SessionId={}, peer={}, gkey={}", sessionId, peer, gkey);
 			} catch (Exception ex) {
+				if (ENABLE_PERF && reduce != null)
+					instance.getPerf().onReduceCancel(reduce);
 				logger.error("Reduce Exception {}", gkey, ex);
 			}
 			setError();
@@ -1886,14 +1936,13 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 		String ip = null;
 		int port = 5002;
+		int threadCount = 0;
 		String raftName = null;
 		String raftConf = "global.raft.xml";
 		String cliDeployId = null;
 		Integer cliShardIndex = null;
 		Integer cliShardCount = null;
 		String cliTopology = null;
-
-		Task.tryInitThreadPool();
 
 		for (int i = 0; i < args.length; ++i) {
 			switch (args[i]) {
@@ -1922,11 +1971,19 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				cliTopology = requireValue(args, ++i, "-topology");
 				break;
 			case "-threads":
-				requireInt(args, ++i, "-threads");
+				threadCount = requireInt(args, ++i, "-threads");
 				break;
 			default:
 				throw new IllegalArgumentException("unknown argument: " + args[i]);
 			}
+		}
+
+		if (threadCount > 0) {
+			Task.initThreadPool(Task.newFixedThreadPool(threadCount, "ZezeTaskPool"),
+					Executors.newScheduledThreadPool(1,
+							new ThreadFactoryWithName("ZezeScheduledPool", Thread.NORM_PRIORITY + 2)));
+		} else {
+			Task.tryInitThreadPool();
 		}
 
 		if (raftName == null || raftName.isEmpty()) {

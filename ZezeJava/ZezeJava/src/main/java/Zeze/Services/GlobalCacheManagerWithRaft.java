@@ -484,7 +484,7 @@ public class GlobalCacheManagerWithRaft
 			try {
 				boolean alreadyFenced = session.permissionEpoch > 0
 						&& leaseCoordinator.isEpochRevokedLocal(session.permissionEpoch);
-				if (session.leaseState == LeaseState.ACTIVE
+				if ((session.leaseState == LeaseState.ACTIVE || session.leaseState == LeaseState.CLOSING)
 						&& session.leaderTerm == fireTerm
 						&& (alreadyFenced || (windowElapsed && session.isExpired(BootClock.bootTimeNanos())))
 						&& isActiveFreshLeader(raft, fireTerm)) {
@@ -515,11 +515,14 @@ public class GlobalCacheManagerWithRaft
 		long epoch = session.permissionEpoch;
 		if (epoch > 0 && !inFlightRevokes.add(epoch))
 			return;
+		if (epoch > 0)
+			leaseCoordinator.markRevokeInFlight(epoch);
 		try {
-			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE、任期匹配且满足过期条件（t1）
+			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE/CLOSING（含因瞬态 RaftRetry 滞留的 CLOSING）、任期匹配且满足过期条件（t1）
 			session.lock();
 			try {
-				if (session.leaseState != LeaseState.ACTIVE || session.leaderTerm != fireTerm)
+				if ((session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING)
+						|| session.leaderTerm != fireTerm)
 					return;
 				if (requireExpired && !session.isExpired(BootClock.bootTimeNanos()))
 					return;
@@ -554,7 +557,7 @@ public class GlobalCacheManagerWithRaft
 				long fireGeneration;
 				session.lock();
 				try {
-					if (session.leaseState != LeaseState.ACTIVE)
+					if (session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING)
 						return;
 					session.leaseState = LeaseState.FROZEN;
 					session.kickLocked();
@@ -611,8 +614,10 @@ public class GlobalCacheManagerWithRaft
 				slotLock.unlock();
 			}
 		} finally {
-			if (epoch > 0)
+			if (epoch > 0) {
+				leaseCoordinator.clearRevokeInFlight(epoch);
 				inFlightRevokes.remove(epoch);
+			}
 		}
 	}
 
@@ -1004,8 +1009,10 @@ public class GlobalCacheManagerWithRaft
 					if (ENABLE_PERF)
 						perf.onReduceEnd(r);
 					if (r.isTimeout()) {
+						targetHolder.setError();
 						reduceResultState.value = StateReduceRpcTimeout;
 					} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
+						targetHolder.setError();
 						reduceResultState.value = StateReduceNetError;
 					} else {
 						reduceResultState.value = r.Result.getState();
@@ -1044,6 +1051,7 @@ public class GlobalCacheManagerWithRaft
 					return StateReduceErrorFreshAcquire;
 				}
 				if (reduceResultState.value != StateShare && reduceResultState.value != StateInvalid) {
+					targetHolder.setError();
 					cs.setAcquireStatePending(StateInvalid);
 					if (ENABLE_PERF)
 						perf.onOthers("XXX 8 " + StateShare + " " + reduceResultState.value);
@@ -1183,8 +1191,10 @@ public class GlobalCacheManagerWithRaft
 					if (ENABLE_PERF)
 						perf.onReduceEnd(r);
 					if (r.isTimeout()) {
+						targetHolder.setError();
 						reduceResultState.value = StateReduceRpcTimeout;
 					} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
+						targetHolder.setError();
 						reduceResultState.value = StateReduceNetError;
 					} else {
 						reduceResultState.value = r.Result.getState();
@@ -1223,6 +1233,7 @@ public class GlobalCacheManagerWithRaft
 					return StateReduceErrorFreshAcquire;
 				}
 				if (reduceResultState.value != StateInvalid) {
+					targetHolder.setError();
 					cs.setAcquireStatePending(StateInvalid);
 					if (ENABLE_PERF)
 						perf.onOthers("XXX 9 " + StateModify + " " + reduceResultState.value);
@@ -1688,130 +1699,138 @@ public class GlobalCacheManagerWithRaft
 					return true;
 				});
 				boolean oldRevoked = false;
-				if (oldEpochToRevoke > 0 && (!releaseKeys.isEmpty() || oldHadGrants)) {
-					if (!isActiveFreshLeader(raft, term)) {
-						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
-						return 0;
-					}
-					try {
-						leaseCoordinator.revokeSyncForRaft(term, oldEpochToRevoke);
-					} catch (LeaseControlPlane.TermPreemptedException preempted) {
-						logger.warn("Raft Login revokeSyncForRaft preempted for old epoch={} term={}: {}",
-								oldEpochToRevoke, term, preempted.getMessage());
-						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
-						return 0;
-					} catch (Throwable ex) {
-						logger.fatal("Raft Login revokeSync failed for old epoch={}", oldEpochToRevoke, ex);
-						rpc.SendResultCode(LoginBindSocketFail);
-						return 0;
-					}
-					oldRevoked = true;
-				}
-
-				// 仅在吊销确认成功（或无需吊销）后才冻结踢出并从 sessions 摘除 old，杜绝瞬态失败导致 sessions 变空被 ReLogin/rebuild 复活或重置过期计时
-				if (old != null) {
-					old.lock();
-					try {
-						old.leaseState = LeaseState.FROZEN;
-						old.kickLocked();
-						oldFireGen = old.generation;
-						oldNeedKeyRelease = true;
-					} finally {
-						old.unlock();
-					}
-					sessions.remove(serverId, old);
-				}
-
-				if (!releaseKeys.isEmpty()) {
-					var cleaner = old != null ? old : new CacheHolder(this, serverId, 0L, oldEpochToRevoke);
-					long cleanGen = oldNeedKeyRelease ? oldFireGen : cleaner.generation;
-					var releaseResult = releaseKeys(cleaner, releaseKeys, cleanGen, term);
-					if (releaseResult != 0) {
-						rpc.SendResultCode(releaseResult);
-						return 0;
-					}
-				}
-				if (old != null) {
-					old.lock();
-					try {
-						old.leaseState = LeaseState.RELEASED;
-					} finally {
-						old.unlock();
-					}
-				}
-
-				long allocatedNewEpoch = 0L;
-				boolean newEpochPersisted = false;
-				boolean boundNewLease = false;
-				inFlightLoginAllocations.incrementAndGet();
-				loginAllocationSeq.incrementAndGet();
+				long guardedOldEpoch = oldEpochToRevoke;
+				if (guardedOldEpoch > 0)
+					leaseCoordinator.markRevokeInFlight(guardedOldEpoch);
 				try {
-					if (socket.isClosed() || socket.getUserState() != null) {
-						rpc.SendResultCode(LoginBindSocketFail);
-						return 0;
+					if (oldEpochToRevoke > 0 && (!releaseKeys.isEmpty() || oldHadGrants)) {
+						if (!isActiveFreshLeader(raft, term)) {
+							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+							return 0;
+						}
+						try {
+							leaseCoordinator.revokeSyncForRaft(term, oldEpochToRevoke);
+						} catch (LeaseControlPlane.TermPreemptedException preempted) {
+							logger.warn("Raft Login revokeSyncForRaft preempted for old epoch={} term={}: {}",
+									oldEpochToRevoke, term, preempted.getMessage());
+							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+							return 0;
+						} catch (Throwable ex) {
+							logger.fatal("Raft Login revokeSync failed for old epoch={}", oldEpochToRevoke, ex);
+							rpc.SendResultCode(LoginBindSocketFail);
+							return 0;
+						}
+						oldRevoked = true;
 					}
 
-					// 2. 分配全局单调新 permissionEpoch（带控制面任期围栏）并经 Raft 持久化到 SessionLease 表
-					long newEpoch;
+					// 仅在吊销确认成功（或无需吊销）后才冻结踢出并从 sessions 摘除 old，杜绝瞬态失败导致 sessions 变空被 ReLogin/rebuild 复活或重置过期计时
+					if (old != null) {
+						old.lock();
+						try {
+							old.leaseState = LeaseState.FROZEN;
+							old.kickLocked();
+							oldFireGen = old.generation;
+							oldNeedKeyRelease = true;
+						} finally {
+							old.unlock();
+						}
+						sessions.remove(serverId, old);
+					}
+
+					if (!releaseKeys.isEmpty()) {
+						var cleaner = old != null ? old : new CacheHolder(this, serverId, 0L, oldEpochToRevoke);
+						long cleanGen = oldNeedKeyRelease ? oldFireGen : cleaner.generation;
+						var releaseResult = releaseKeys(cleaner, releaseKeys, cleanGen, term);
+						if (releaseResult != 0) {
+							rpc.SendResultCode(releaseResult);
+							return 0;
+						}
+					}
+					if (old != null) {
+						old.lock();
+						try {
+							old.leaseState = LeaseState.RELEASED;
+						} finally {
+							old.unlock();
+						}
+					}
+
+					long allocatedNewEpoch = 0L;
+					boolean newEpochPersisted = false;
+					boolean boundNewLease = false;
+					inFlightLoginAllocations.incrementAndGet();
+					loginAllocationSeq.incrementAndGet();
 					try {
-						newEpoch = leaseCoordinator.allocateEpochForRaft(term, serverId, instanceId);
-					} catch (LeaseControlPlane.TermPreemptedException preempted) {
-						logger.warn("Raft Login allocateEpochForRaft preempted serverId={} term={}: {}",
-								serverId, term, preempted.getMessage());
-						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
-						return 0;
-					}
-					allocatedNewEpoch = newEpoch;
-					long leaseRc = persistSessionLeaseState(serverId, newEpoch, instanceId, LEASE_STATE_ACTIVE, term, 0L);
-					if (leaseRc != 0) {
-						rpc.SendResultCode(leaseRc);
-						return 0;
-					}
-					newEpochPersisted = true;
-					// 仅在新租约已写入 Raft 后才同步注销无需吊销的旧空代次，避免切主前延迟异步任务误删或丢失清理
-					if (!oldRevoked && oldEpochToRevoke > 0)
-						leaseCoordinator.markClosedCleanlySyncForRaft(term, oldEpochToRevoke);
+						if (socket.isClosed() || socket.getUserState() != null) {
+							rpc.SendResultCode(LoginBindSocketFail);
+							return 0;
+						}
 
-					var newLease = new CacheHolder(this, serverId, instanceId, newEpoch, term);
-					newLease.setDebugMode(rpc.Argument.isDebugMode());
-					if (!newLease.bindInitialSocket(socket, hashIndex)) {
-						rpc.SendResultCode(LoginBindSocketFail);
-						return 0;
-					}
-					sessions.put(serverId, newLease);
-					boundNewLease = true;
+						// 2. 分配全局单调新 permissionEpoch（带控制面任期围栏）并经 Raft 持久化到 SessionLease 表
+						long newEpoch;
+						try {
+							newEpoch = leaseCoordinator.allocateEpochForRaft(term, serverId, instanceId);
+						} catch (LeaseControlPlane.TermPreemptedException preempted) {
+							logger.warn("Raft Login allocateEpochForRaft preempted serverId={} term={}: {}",
+									serverId, term, preempted.getMessage());
+							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+							return 0;
+						}
+						allocatedNewEpoch = newEpoch;
+						long leaseRc = persistSessionLeaseState(serverId, newEpoch, instanceId, LEASE_STATE_ACTIVE, term, 0L);
+						if (leaseRc != 0) {
+							rpc.SendResultCode(leaseRc);
+							return 0;
+						}
+						newEpochPersisted = true;
+						// 仅在新租约已写入 Raft 后才同步注销无需吊销的旧空代次，避免切主前延迟异步任务误删或丢失清理
+						if (!oldRevoked && oldEpochToRevoke > 0)
+							leaseCoordinator.markClosedCleanlySyncForRaft(term, oldEpochToRevoke);
 
-					fillLoginResult(rpc, newEpoch);
-					rpc.SendResultCode(0);
-					logger.info("Login {} {} epoch={}.", raft.getName(), rpc.getSender(), newEpoch);
-					return 0;
-				} finally {
-					// 凡已分配但未成功绑定上线的新 epoch（含 persistSessionLeaseState 抛异常），均必须同步清理，杜绝孤儿活跃租约永久钉死 GC 水位
-					if (allocatedNewEpoch > 0 && !boundNewLease) {
-						if (newEpochPersisted) {
+						var newLease = new CacheHolder(this, serverId, instanceId, newEpoch, term);
+						newLease.setDebugMode(rpc.Argument.isDebugMode());
+						if (!newLease.bindInitialSocket(socket, hashIndex)) {
+							rpc.SendResultCode(LoginBindSocketFail);
+							return 0;
+						}
+						sessions.put(serverId, newLease);
+						boundNewLease = true;
+
+						fillLoginResult(rpc, newEpoch);
+						rpc.SendResultCode(0);
+						logger.info("Login {} {} epoch={}.", raft.getName(), rpc.getSender(), newEpoch);
+						return 0;
+					} finally {
+						// 凡已分配但未成功绑定上线的新 epoch（含 persistSessionLeaseState 抛异常），均必须同步清理，杜绝孤儿活跃租约永久钉死 GC 水位
+						if (allocatedNewEpoch > 0 && !boundNewLease) {
+							if (newEpochPersisted) {
+								try {
+									persistSessionLeaseState(serverId, allocatedNewEpoch, instanceId,
+											LEASE_STATE_CLOSED, term, allocatedNewEpoch);
+								} catch (Throwable ex) {
+									logger.warn("Login abort cleanup persistSessionLeaseState(new) failed serverId={} newEpoch={}",
+											serverId, allocatedNewEpoch, ex);
+								}
+							}
+							leaseCoordinator.markClosedCleanlySyncForRaft(term, allocatedNewEpoch);
+						}
+						// 若旧租约已完成吊销与释锁但新租约尚未落盘即中止，必须落盘推进旧 SessionLease 状态，杜绝 ReLogin 复活已释锁旧代
+						if (!newEpochPersisted && oldEpochToRevoke > 0) {
 							try {
-								persistSessionLeaseState(serverId, allocatedNewEpoch, instanceId,
-										LEASE_STATE_CLOSED, term, allocatedNewEpoch);
+								long persistOldRc = persistSessionLeaseState(serverId, oldEpochToRevoke, oldInstanceId,
+										oldRevoked ? LEASE_STATE_REVOKED : LEASE_STATE_CLOSED, term, oldEpochToRevoke);
+								if (persistOldRc == 0 && !oldRevoked)
+									leaseCoordinator.markClosedCleanlySyncForRaft(term, oldEpochToRevoke);
 							} catch (Throwable ex) {
-								logger.warn("Login abort cleanup persistSessionLeaseState(new) failed serverId={} newEpoch={}",
-										serverId, allocatedNewEpoch, ex);
+								logger.warn("Login abort cleanup persistSessionLeaseState failed serverId={} oldEpoch={}",
+										serverId, oldEpochToRevoke, ex);
 							}
 						}
-						leaseCoordinator.markClosedCleanlySyncForRaft(term, allocatedNewEpoch);
+						inFlightLoginAllocations.decrementAndGet();
 					}
-					// 若旧租约已完成吊销与释锁但新租约尚未落盘即中止，必须落盘推进旧 SessionLease 状态，杜绝 ReLogin 复活已释锁旧代
-					if (!newEpochPersisted && oldEpochToRevoke > 0) {
-						try {
-							long persistOldRc = persistSessionLeaseState(serverId, oldEpochToRevoke, oldInstanceId,
-									oldRevoked ? LEASE_STATE_REVOKED : LEASE_STATE_CLOSED, term, oldEpochToRevoke);
-							if (persistOldRc == 0 && !oldRevoked)
-								leaseCoordinator.markClosedCleanlySyncForRaft(term, oldEpochToRevoke);
-						} catch (Throwable ex) {
-							logger.warn("Login abort cleanup persistSessionLeaseState failed serverId={} oldEpoch={}",
-									serverId, oldEpochToRevoke, ex);
-						}
-					}
-					inFlightLoginAllocations.decrementAndGet();
+				} finally {
+					if (guardedOldEpoch > 0)
+						leaseCoordinator.clearRevokeInFlight(guardedOldEpoch);
 				}
 			} finally {
 				rwWrite.unlock();
@@ -2048,6 +2067,7 @@ public class GlobalCacheManagerWithRaft
 						rpc.SendResultCode(NormalCloseUnbindFail);
 						return 0;
 					} else {
+						session.cleanClosing = true;
 						session.leaseState = LeaseState.CLOSING;
 						generation = session.generation;
 					}
@@ -2215,6 +2235,7 @@ public class GlobalCacheManagerWithRaft
 		private volatile long lastErrorTime;
 		private volatile boolean debugMode;
 		private volatile LeaseState leaseState = LeaseState.ACTIVE;
+		private volatile boolean cleanClosing;
 		private volatile boolean everGranted;
 
 		CacheHolder(GlobalCacheManagerWithRaft globalRaft, int serverId, long instanceId, long permissionEpoch) {
@@ -2244,8 +2265,8 @@ public class GlobalCacheManagerWithRaft
 					|| raft == null || !raft.isLeader()
 					|| raft.getLogSequence().getTerm() != leaderTerm)
 				return Zeze.Transaction.Procedure.RaftRetry;
-			// 正常停服 CLOSING/RELEASED 严禁误返 SessionRevoked 强杀正在优雅关闭的 GS
-			if (leaseState == LeaseState.CLOSING || leaseState == LeaseState.RELEASED)
+			// 仅真实进入 NormalClose 停服的 CLOSING/RELEASED 返回 NormalCloseUnbindFail，避免异常吊销后误报
+			if (cleanClosing && (leaseState == LeaseState.CLOSING || leaseState == LeaseState.RELEASED))
 				return NormalCloseUnbindFail;
 			return SessionRevoked;
 		}
