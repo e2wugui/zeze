@@ -1,6 +1,7 @@
 package Zeze.Dbh2;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -61,6 +62,7 @@ public class CommitAgent extends AbstractCommitAgent {
 	private static final class ManagedConnector {
 		final Connector connector;
 		volatile boolean removed;
+		int inFlight; // guarded by connectLock
 
 		ManagedConnector(Connector connector) {
 			this.connector = connector;
@@ -69,6 +71,7 @@ public class CommitAgent extends AbstractCommitAgent {
 
 	private final ConcurrentHashMap<String, ManagedConnector> agents = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Long> lastUsedNanos = new ConcurrentHashMap<>();
+	private final HashSet<ManagedConnector> drainingConnectors = new HashSet<>(); // guarded by connectLock
 	private final ReentrantLock connectLock = new ReentrantLock();
 	private final boolean autoReconnect;
 	private final int connectTimeoutMs;
@@ -156,35 +159,70 @@ public class CommitAgent extends AbstractCommitAgent {
 		});
 	}
 
-	/** 以 CommitAgent.agents 为唯一权威集合对齐目标连接器：移除多余旧连接，必要时预建新连接。 */
+	private void detachLocked(ManagedConnector removed, List<Connector> toStop) {
+		removed.removed = true;
+		service.getConfig().removeConnector(removed.connector);
+		if (removed.inFlight == 0)
+			toStop.add(removed.connector);
+		else
+			drainingConnectors.add(removed);
+	}
+
+	/** 以 CommitAgent.agents 为唯一权威集合对齐目标连接器：移除多余旧连接（有在途 RPC 时延后关闭），必要时预建新连接。 */
 	public void reconcileConnectors(Set<String> desiredKeys, List<KVNotNull<String, Integer>> desiredEndpoints, boolean ensureNew) {
 		var toStop = new ArrayList<Connector>();
+		try {
+			connectLock.lock();
+			try {
+				if (stopped)
+					return;
+				var staleNames = new ArrayList<String>();
+				for (var name : agents.keySet()) {
+					if (!desiredKeys.contains(name))
+						staleNames.add(name);
+				}
+				for (var stale : staleNames) {
+					var removed = agents.remove(stale);
+					lastUsedNanos.remove(stale);
+					if (removed != null)
+						detachLocked(removed, toStop);
+				}
+				if (ensureNew) {
+					long now = System.nanoTime();
+					for (var ep : desiredEndpoints) {
+						var name = ep.getKey() + "_" + ep.getValue();
+						try {
+							getOrCreateLocked(name, ep.getKey(), ep.getValue());
+							lastUsedNanos.put(name, now);
+						} catch (Throwable ex) {
+							logger.warn("reconcile create CommitAgent connector fail: {}", name, ex);
+						}
+					}
+				}
+			} finally {
+				connectLock.unlock();
+			}
+		} finally {
+			for (var c : toStop) {
+				try {
+					c.stop();
+				} catch (Exception ex) {
+					logger.warn("reconcile stop CommitAgent connector fail: {}", c.getName(), ex);
+				}
+			}
+		}
+	}
+
+	/** 移除并停止已下线的 CommitServer 连接器（由 Master 自动发现推送摘除时调用；若有在途 RPC 则等最后一笔完成再关）。 */
+	public void removeConnector(String host, int port) {
+		var name = host + "_" + port;
+		var toStop = new ArrayList<Connector>(1);
 		connectLock.lock();
 		try {
-			if (stopped)
-				return;
-			var staleNames = new ArrayList<String>();
-			for (var name : agents.keySet()) {
-				if (!desiredKeys.contains(name))
-					staleNames.add(name);
-			}
-			for (var stale : staleNames) {
-				var removed = agents.remove(stale);
-				lastUsedNanos.remove(stale);
-				if (removed != null) {
-					removed.removed = true;
-					service.getConfig().removeConnector(removed.connector);
-					toStop.add(removed.connector);
-				}
-			}
-			if (ensureNew) {
-				long now = System.nanoTime();
-				for (var ep : desiredEndpoints) {
-					var name = ep.getKey() + "_" + ep.getValue();
-					getOrCreateLocked(name, ep.getKey(), ep.getValue());
-					lastUsedNanos.put(name, now);
-				}
-			}
+			var removed = agents.remove(name);
+			lastUsedNanos.remove(name);
+			if (removed != null)
+				detachLocked(removed, toStop);
 		} finally {
 			connectLock.unlock();
 		}
@@ -192,61 +230,56 @@ public class CommitAgent extends AbstractCommitAgent {
 			try {
 				c.stop();
 			} catch (Exception ex) {
-				logger.warn("reconcile stop CommitAgent connector fail: {}", c.getName(), ex);
-			}
-		}
-	}
-
-	/** 移除并停止已下线的 CommitServer 连接器（由 Master 自动发现推送摘除时调用）。 */
-	public void removeConnector(String host, int port) {
-		var name = host + "_" + port;
-		ManagedConnector removed;
-		connectLock.lock();
-		try {
-			removed = agents.remove(name);
-			lastUsedNanos.remove(name);
-			if (removed != null) {
-				removed.removed = true;
-				service.getConfig().removeConnector(removed.connector);
-			}
-		} finally {
-			connectLock.unlock();
-		}
-		if (removed != null) {
-			try {
-				removed.connector.stop();
-			} catch (Exception ex) {
 				logger.warn("remove CommitAgent connector fail: {}", name, ex);
 			}
 		}
 	}
 
-	private AsyncSocket connect(String host, int port, int timeoutMs) {
+	private ManagedConnector acquireForUse(String host, int port) {
 		if (stopped)
 			throw new IllegalStateException("CommitAgent stopped.");
 		var name = host + "_" + port;
-		ManagedConnector entry = agents.get(name);
-		if (entry == null || entry.removed
-				|| (!autoReconnect && !entry.connector.isConnected())
-				|| lastUsedNanos.computeIfPresent(name, (__, ___) -> System.nanoTime()) == null
-				|| agents.get(name) != entry) {
-			connectLock.lock();
+		connectLock.lock();
+		try {
+			if (stopped)
+				throw new IllegalStateException("CommitAgent stopped.");
+			var entry = getOrCreateLocked(name, host, port);
+			if (!autoReconnect && !entry.connector.isConnected())
+				entry.connector.start();
+			entry.inFlight++;
+			lastUsedNanos.put(name, System.nanoTime());
+			if (!autoReconnect && idleReclaimTask == null && !stopped) {
+				idleReclaimTask = TaskSpec.ofAction(this::reclaimIdleConnectors)
+						.name("CommitAgent.IdleReclaim")
+						.schedulePeriodNow(IDLE_RECLAIM_PERIOD_MS, IDLE_RECLAIM_PERIOD_MS);
+			}
+			return entry;
+		} finally {
+			connectLock.unlock();
+		}
+	}
+
+	private void releaseForUse(ManagedConnector entry) {
+		Connector toStop = null;
+		connectLock.lock();
+		try {
+			if (entry.inFlight > 0)
+				entry.inFlight--;
+			if (entry.inFlight == 0 && entry.removed && drainingConnectors.remove(entry))
+				toStop = entry.connector;
+		} finally {
+			connectLock.unlock();
+		}
+		if (toStop != null) {
 			try {
-				if (stopped)
-					throw new IllegalStateException("CommitAgent stopped.");
-				entry = getOrCreateLocked(name, host, port);
-				if (!autoReconnect && !entry.connector.isConnected())
-					entry.connector.start();
-				lastUsedNanos.put(name, System.nanoTime());
-				if (!autoReconnect && idleReclaimTask == null && !stopped) {
-					idleReclaimTask = TaskSpec.ofAction(this::reclaimIdleConnectors)
-							.name("CommitAgent.IdleReclaim")
-							.schedulePeriodNow(IDLE_RECLAIM_PERIOD_MS, IDLE_RECLAIM_PERIOD_MS);
-				}
-			} finally {
-				connectLock.unlock();
+				toStop.stop();
+			} catch (Exception ex) {
+				logger.warn("stop drained CommitAgent connector fail: {}", toStop.getName(), ex);
 			}
 		}
+	}
+
+	private AsyncSocket awaitReadySocket(ManagedConnector entry, String name, int timeoutMs) {
 		var ready = entry.connector.TryGetReadySocket();
 		if (ready != null && !ready.isClosed())
 			return ready;
@@ -286,6 +319,8 @@ public class CommitAgent extends AbstractCommitAgent {
 			long now = System.nanoTime();
 			for (var e : agents.entrySet()) {
 				var name = e.getKey();
+				if (e.getValue().inFlight > 0)
+					continue;
 				var expired = new boolean[1];
 				lastUsedNanos.compute(name, (k, last) -> {
 					if (last == null || now - last < IDLE_CONNECTOR_TIMEOUT_NANOS)
@@ -296,11 +331,8 @@ public class CommitAgent extends AbstractCommitAgent {
 				if (!expired[0])
 					continue;
 				var removed = agents.remove(name);
-				if (removed != null) {
-					removed.removed = true;
-					service.getConfig().removeConnector(removed.connector);
-					toStop.add(removed.connector);
-				}
+				if (removed != null)
+					detachLocked(removed, toStop);
 			}
 		} finally {
 			connectLock.unlock();
@@ -320,6 +352,7 @@ public class CommitAgent extends AbstractCommitAgent {
 
 	public void stop() throws Exception {
 		Future<?> reclaim;
+		var toStop = new ArrayList<Connector>();
 		connectLock.lock();
 		try {
 			stopped = true;
@@ -329,81 +362,108 @@ public class CommitAgent extends AbstractCommitAgent {
 				entry.removed = true;
 			agents.clear();
 			lastUsedNanos.clear();
+			for (var entry : drainingConnectors)
+				toStop.add(entry.connector);
+			drainingConnectors.clear();
 		} finally {
 			connectLock.unlock();
 		}
 		if (reclaim != null)
 			reclaim.cancel(false);
+		for (var c : toStop) {
+			try {
+				c.stop();
+			} catch (Exception ex) {
+				logger.warn("stop draining CommitAgent connector fail: {}", c.getName(), ex);
+			}
+		}
 		service.stop();
 	}
 
 	public int resolve(String host, int port, long tid, int rpcTimeout) {
-		var r = new Resolve();
-		r.Argument.setTid(tid);
-		r.SendForWait(connect(host, port, rpcTimeout), rpcTimeout).await();
-		if (r.getResultCode() != 0)
-			throw new RuntimeException("resolve error=" + IModule.getErrorCode(r.getResultCode()));
-		return r.Result.getDecision();
+		var entry = acquireForUse(host, port);
+		try {
+			var r = new Resolve();
+			r.Argument.setTid(tid);
+			r.SendForWait(awaitReadySocket(entry, host + "_" + port, rpcTimeout), rpcTimeout).await();
+			if (r.getResultCode() != 0)
+				throw new RuntimeException("resolve error=" + IModule.getErrorCode(r.getResultCode()));
+			return r.Result.getDecision();
+		} finally {
+			releaseForUse(entry);
+		}
 	}
 
 	public void commit(String host, int port, BPrepareBatches.Data batches, int rpcTimeout) {
 		if (stopped)
 			throw new IllegalStateException("CommitAgent stopped.");
 		int waitConnectMs = Math.min(connectTimeoutMs, Math.max(500, rpcTimeout));
-		AsyncSocket so;
+		ManagedConnector entry;
 		try {
-			so = connect(host, port, waitConnectMs);
+			entry = acquireForUse(host, port);
 		} catch (Throwable ex) {
 			if (stopped)
 				throw new IllegalStateException("CommitAgent stopped.", ex);
-			if (ex instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-				throw new RuntimeException("commit interrupted while connecting to " + host + ":" + port, ex);
-			}
-			throw new PreSendConnectException("connect to CommitServer failed: " + host + ":" + port, ex);
+			throw new PreSendConnectException("acquire connector to CommitServer failed: " + host + ":" + port, ex);
 		}
-		if (so == null || so.isClosed())
-			throw new PreSendConnectException("CommitServer socket not ready: " + host + ":" + port, null);
-		var r = new Commit();
-		r.Argument = batches;
-		var future = new TaskCompletionSource<Long>();
-		boolean sent;
 		try {
-			sent = r.Send(so, resp -> {
-				future.setResult(resp.getResultCode());
-				return 0;
-			}, rpcTimeout);
-		} catch (Throwable ex) {
-			throw new PreSendConnectException("send to CommitServer threw before transmit: " + host + ":" + port, ex);
-		}
-		if (!sent) {
-			// Rpc.Send 返回 false 精确保证字节未送出，可安全切换其他 CommitServer
-			throw new PreSendConnectException("send to CommitServer returned false before transmit: " + host + ":" + port, null);
-		}
-		// 一旦 Rpc.Send 返回 true，后续断连（Procedure.ErrorSendFail）或超时（Procedure.Timeout）均为已发包后未知结果，
-		// 绝不得抛出 PreSendConnectException 或触发 failover，彻底杜绝双写！
-		final long rc;
-		try {
-			rc = future.getNonNull(rpcTimeout + Dbh2Agent.SendForWaitGraceMs, TimeUnit.MILLISECONDS);
-		} catch (Throwable ex) {
-			if (ex instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-				throw new RuntimeException("commit interrupted after transmit: " + host + ":" + port, ex);
+			AsyncSocket so;
+			try {
+				so = awaitReadySocket(entry, host + "_" + port, waitConnectMs);
+			} catch (Throwable ex) {
+				if (stopped)
+					throw new IllegalStateException("CommitAgent stopped.", ex);
+				if (ex instanceof InterruptedException) {
+					Thread.currentThread().interrupt();
+					throw new RuntimeException("commit interrupted while connecting to " + host + ":" + port, ex);
+				}
+				throw new PreSendConnectException("connect to CommitServer failed: " + host + ":" + port, ex);
 			}
-			throw new RuntimeException("commit await failed after transmit: " + host + ":" + port, ex);
+			if (entry.removed || so == null || so.isClosed())
+				throw new PreSendConnectException("CommitServer socket not ready: " + host + ":" + port, null);
+			var r = new Commit();
+			r.Argument = batches;
+			var future = new TaskCompletionSource<Long>();
+			boolean sent;
+			try {
+				sent = r.Send(so, resp -> {
+					future.setResult(resp.getResultCode());
+					return 0;
+				}, rpcTimeout);
+			} catch (Throwable ex) {
+				throw new PreSendConnectException("send to CommitServer threw before transmit: " + host + ":" + port, ex);
+			}
+			if (!sent) {
+				// Rpc.Send 返回 false 精确保证字节未送出，可安全切换其他 CommitServer
+				throw new PreSendConnectException("send to CommitServer returned false before transmit: " + host + ":" + port, null);
+			}
+			// 一旦 Rpc.Send 返回 true，后续断连（Procedure.ErrorSendFail）或超时（Procedure.Timeout）均为已发包后未知结果，
+			// 绝不得抛出 PreSendConnectException 或触发 failover，彻底杜绝双写！
+			final long rc;
+			try {
+				rc = future.getNonNull(rpcTimeout + Dbh2Agent.SendForWaitGraceMs, TimeUnit.MILLISECONDS);
+			} catch (Throwable ex) {
+				if (ex instanceof InterruptedException) {
+					Thread.currentThread().interrupt();
+					throw new RuntimeException("commit interrupted after transmit: " + host + ":" + port, ex);
+				}
+				throw new RuntimeException("commit await failed after transmit: " + host + ":" + port, ex);
+			}
+			if (rc == 0)
+				return;
+			if (rc == errorCode(eServerDraining))
+				throw new ServerDrainingException(host + ":" + port);
+			if (rc == errorCode(eFenceRejected))
+				throw new LeaseFence.FenceRejectedException(0L, -1, 0L, "dbh2 commit server rejected lease fence");
+			if (rc == errorCode(eEpochMismatch))
+				throw new CommitRocks.EpochMismatchException(new RuntimeException("dbh2 commit server epoch mismatch"));
+			if (rc == errorCode(eBucketMigrating))
+				throw new CommitRocks.BucketMigratingException(new RuntimeException("dbh2 commit server bucket migrating"));
+			if (rc == errorCode(ePreCommitConflict))
+				throw new CommitRocks.PreCommitConflictException(new RuntimeException("dbh2 commit server pre-commit conflict"));
+			throw new RuntimeException("commit error=" + IModule.getErrorCode(rc) + " raw=" + rc);
+		} finally {
+			releaseForUse(entry);
 		}
-		if (rc == 0)
-			return;
-		if (rc == errorCode(eServerDraining))
-			throw new ServerDrainingException(host + ":" + port);
-		if (rc == errorCode(eFenceRejected))
-			throw new LeaseFence.FenceRejectedException(0L, -1, 0L, "dbh2 commit server rejected lease fence");
-		if (rc == errorCode(eEpochMismatch))
-			throw new CommitRocks.EpochMismatchException(new RuntimeException("dbh2 commit server epoch mismatch"));
-		if (rc == errorCode(eBucketMigrating))
-			throw new CommitRocks.BucketMigratingException(new RuntimeException("dbh2 commit server bucket migrating"));
-		if (rc == errorCode(ePreCommitConflict))
-			throw new CommitRocks.PreCommitConflictException(new RuntimeException("dbh2 commit server pre-commit conflict"));
-		throw new RuntimeException("commit error=" + IModule.getErrorCode(rc) + " raw=" + rc);
 	}
 }

@@ -293,17 +293,25 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 			return;
 		}
 		var r = new SubscribeCommitServers();
-		if (!r.Send(socket, __ -> {
-			if (r.getResultCode() == 0) {
-				subscribingSocket.compareAndSet(socket, null);
-				callback.accept(socket, r.Result);
-			} else {
-				logger.warn("subscribeCommitServersAsync fail rc={}, retry in {}ms",
-						IModule.getErrorCode(r.getResultCode()), retryDelayMs);
-				scheduleSubscribeRetry(socket, callback, isStillActive, retryDelayMs);
-			}
-			return 0;
-		}, 15_000)) {
+		boolean sent;
+		try {
+			sent = r.Send(socket, __ -> {
+				if (r.getResultCode() == 0) {
+					subscribingSocket.compareAndSet(socket, null);
+					callback.accept(socket, r.Result);
+				} else {
+					logger.warn("subscribeCommitServersAsync fail rc={}, retry in {}ms",
+							IModule.getErrorCode(r.getResultCode()), retryDelayMs);
+					scheduleSubscribeRetry(socket, callback, isStillActive, retryDelayMs);
+				}
+				return 0;
+			}, 15_000);
+		} catch (Throwable ex) {
+			logger.warn("subscribeCommitServersAsync send threw, retry in {}ms", retryDelayMs, ex);
+			scheduleSubscribeRetry(socket, callback, isStillActive, retryDelayMs);
+			return;
+		}
+		if (!sent) {
 			logger.warn("subscribeCommitServersAsync send fail, retry in {}ms", retryDelayMs);
 			scheduleSubscribeRetry(socket, callback, isStillActive, retryDelayMs);
 		}

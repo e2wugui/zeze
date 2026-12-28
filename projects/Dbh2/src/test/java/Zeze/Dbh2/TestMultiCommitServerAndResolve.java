@@ -704,6 +704,72 @@ public class TestMultiCommitServerAndResolve {
 		}
 	}
 
+	@Test
+	void testReconcileConnectorsDefersStopUntilInFlightCommitCompletes() throws Exception {
+		Task.tryInitThreadPool();
+		var inFlightEntered = new CountDownLatch(1);
+		var releaseReply = new CountDownLatch(1);
+		var slowService = new Zeze.Net.Service("test-drain-inflight-commit", new Config());
+		slowService.getConfig().addAcceptor(new Acceptor(0, "127.0.0.1"));
+		slowService.AddFactoryHandle(Zeze.Builtin.Dbh2.Commit.Commit.TypeId_,
+				new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Commit::new, p -> {
+					inFlightEntered.countDown();
+					try {
+						releaseReply.await(10, TimeUnit.SECONDS);
+					} catch (InterruptedException ignored) {
+						Thread.currentThread().interrupt();
+					}
+					p.SendResult();
+					return 0;
+				}, Zeze.Transaction.TransactionLevel.None, Zeze.Transaction.DispatchMode.Normal));
+		slowService.start();
+		var agent = new CommitAgent(true, 2_000);
+		agent.start();
+		try {
+			var port = new int[1];
+			slowService.getConfig().forEachAcceptor2(a -> {
+				var tcp = a.getSocket() instanceof Zeze.Net.TcpSocket ts ? ts.getLocalInet() : null;
+				port[0] = tcp != null ? tcp.getPort() : a.getPort();
+				return false;
+			});
+
+			var batches = new BPrepareBatches.Data();
+			batches.getDatas().put(RAFT_STUB, new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null));
+			var commitError = new AtomicReference<Throwable>();
+			var commitDone = new CountDownLatch(1);
+			new Thread(() -> {
+				try {
+					agent.commit("127.0.0.1", port[0], batches, 5_000);
+				} catch (Throwable ex) {
+					commitError.set(ex);
+				} finally {
+					commitDone.countDown();
+				}
+			}, "inflight-commit").start();
+
+			assertTrue(inFlightEntered.await(5, TimeUnit.SECONDS), "Commit RPC 应已送达服务端并处于在途态");
+
+			// 模拟 CommitServer.drain() 导致 Master 摘除该节点，同时传入非法端口验证 ensureNew 异常也不跳过清理
+			agent.reconcileConnectors(java.util.Set.of(), java.util.List.of(), true);
+			assertFalse(agent.isConnected("127.0.0.1", port[0]), "摘除后不得再被视为活跃可路由连接");
+
+			var drainingField = CommitAgent.class.getDeclaredField("drainingConnectors");
+			drainingField.setAccessible(true);
+			var draining = (java.util.Set<?>)drainingField.get(agent);
+			assertEquals(1, draining.size(), "存在在途 Commit RPC 时必须延迟关闭连接器而非强杀");
+
+			// 放行服务端回包：在途 Commit 必须完整成功返回，随后连接器自动关闭清空 drainingConnectors
+			releaseReply.countDown();
+			assertTrue(commitDone.await(5, TimeUnit.SECONDS));
+			assertNull(commitError.get(), "优雅摘除 draining 节点绝不得强杀在途 Commit RPC");
+			assertTrue(draining.isEmpty(), "最后一笔在途 Commit 完成后必须立刻停止并释放已摘除连接器");
+		} finally {
+			releaseReply.countDown();
+			agent.stop();
+			slowService.stop();
+		}
+	}
+
 	private static Zeze.Net.AsyncSocket newStubSocket(Zeze.Net.Service service, boolean closed) {
 		var so = new Zeze.Net.AsyncSocket(service) {
 			@Override

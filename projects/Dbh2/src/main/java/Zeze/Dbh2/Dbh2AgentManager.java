@@ -82,6 +82,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private long lastCommitServersVersion = -1L;
 	private final ReentrantLock commitConnectorLock = new ReentrantLock();
 	private final AtomicLong lastFallbackSubscribeNanos = new AtomicLong();
+	private final ReentrantLock emptyFallbackLock = new ReentrantLock();
+	private final AtomicLong lastEmptyFallbackNanos = new AtomicLong();
 	// 随机起始索引：避免 N 台业务服冷启动齐刷刷把首波请求压向第 1 台 CommitServer
 	private final AtomicInteger nextCommitServerIndex = new AtomicInteger(
 			ThreadLocalRandom.current().nextInt(0, Integer.MAX_VALUE));
@@ -133,7 +135,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 	void onMasterCommitServers(@Nullable AsyncSocket source, BCommitServerList.Data list) {
 		var discovered = new ArrayList<KVNotNull<String, Integer>>(list.getServers().size());
 		for (var info : list.getServers()) {
-			if (!info.isDraining() && !info.getHost().isBlank() && info.getPort() > 0)
+			if (!info.isDraining() && !info.getHost().isBlank() && info.getPort() > 0 && info.getPort() <= 65535)
 				discovered.add(KVNotNull.create(info.getHost(), info.getPort()));
 		}
 		List<KVNotNull<String, Integer>> previous;
@@ -219,14 +221,29 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private List<KVNotNull<String, Integer>> orderedCommitCandidates() {
 		var endpoints = this.commitServers;
 		if (endpoints.isEmpty()) {
-			// 启动竞态兜底：若刚连 Master 时 CommitServer 尚未注册，提交前同步补拉一次
+			// 启动竞态兜底：单飞 + 1s 节流同步补拉一次，避免全节点不可用时多线程同步轰炸 Master
 			var conn = master;
 			if (conn != null) {
-				try {
-					var res = conn.agent().subscribeCommitServersWithSocket();
-					onMasterCommitServers(res.getKey(), res.getValue());
-				} catch (Throwable ex) {
-					logger.warn("commit fallback subscribeCommitServers fail: {}", ex.getMessage());
+				long now = System.nanoTime();
+				long prev = lastEmptyFallbackNanos.get();
+				if ((prev == 0L || (now - prev) >= 1_000_000_000L) && emptyFallbackLock.tryLock()) {
+					try {
+						if (this.commitServers.isEmpty()) {
+							long t = System.nanoTime();
+							long curPrev = lastEmptyFallbackNanos.get();
+							if (curPrev == 0L || (t - curPrev) >= 1_000_000_000L) {
+								lastEmptyFallbackNanos.set(t);
+								try {
+									var res = conn.agent().subscribeCommitServersWithSocket();
+									onMasterCommitServers(res.getKey(), res.getValue());
+								} catch (Throwable ex) {
+									logger.warn("commit fallback subscribeCommitServers fail: {}", ex.getMessage());
+								}
+							}
+						}
+					} finally {
+						emptyFallbackLock.unlock();
+					}
 				}
 				endpoints = this.commitServers;
 			}
@@ -449,10 +466,13 @@ public class Dbh2AgentManager extends ReentrantLock {
 						return;
 					lock();
 					try {
-						if (stopped)
+						if (stopped || so.isClosed())
 							return;
 						var cur = master;
 						if (cur != null && cur.agent() != a)
+							return;
+						var prevSo = activeMasterSocket;
+						if (prevSo != null && prevSo.getSessionId() >= so.getSessionId())
 							return;
 						// 绑定当前 Master 会话 socket 并重置版本基线，隔离旧连接滞留高版本推送
 						activeMasterSocket = so;

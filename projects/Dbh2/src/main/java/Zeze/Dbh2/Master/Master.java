@@ -312,7 +312,7 @@ public class Master extends AbstractMaster {
 	@Override
 	protected long ProcessRegisterCommitServerRequest(RegisterCommitServer r) {
 		var arg = r.Argument;
-		if (arg.getHost().isBlank() || arg.getPort() <= 0)
+		if (arg.getHost().isBlank() || arg.getPort() <= 0 || arg.getPort() > 65535)
 			return Zeze.Transaction.Procedure.LogicError;
 		var sender = r.getSender();
 		if (sender == null)
@@ -570,7 +570,7 @@ public class Master extends AbstractMaster {
 			if (sender.getSessionId() < maxSid) {
 				logger.warn("Register ignored stale half-open Manager socket (sid={} < {}): {}",
 						sender.getSessionId(), maxSid, managerHostPort);
-				return 0;
+				return errorCode(eManagerNotFound);
 			}
 			managerMaxSessionId.put(managerHostPort, sender.getSessionId());
 			managers.removeIf(e -> e.socket == sender

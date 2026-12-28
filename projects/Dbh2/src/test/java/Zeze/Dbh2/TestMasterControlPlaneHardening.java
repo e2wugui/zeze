@@ -176,7 +176,8 @@ public class TestMasterControlPlaneHardening {
 			regOld.setSender(mOld);
 			regOld.Argument.setDbh2RaftAcceptorName("127.0.0.1");
 			regOld.Argument.setPort(25001);
-			assertEquals(0L, procMgrReg.invoke(master, regOld));
+			assertEquals(master.errorCode(Master.eManagerNotFound), procMgrReg.invoke(master, regOld),
+					"半开旧 Manager 连接必须返回明确错误码 eManagerNotFound，不得静默返回 0 致对端超时挂起");
 			var mgrsField = Master.class.getDeclaredField("managers");
 			mgrsField.setAccessible(true);
 			@SuppressWarnings("unchecked")
