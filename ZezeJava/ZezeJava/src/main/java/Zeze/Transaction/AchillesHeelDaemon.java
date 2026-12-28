@@ -419,7 +419,10 @@ public class AchillesHeelDaemon {
 				if (!udpSocket.isClosed()) {
 					try {
 						transport.join();
-						if (!unregister())
+						var ga = zeze.getGlobalAgent();
+						boolean leaseTainted = zeze.isHalted() || zeze.isFatalStopping()
+								|| (ga != null && ga.isAnyLeaseTainted());
+						if (!leaseTainted && !unregister())
 							logger.warn("External Daemon did not confirm unregister, serverId={}", serverId);
 					} finally {
 						udpSocket.close();
