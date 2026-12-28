@@ -195,10 +195,13 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					try {
 						var latest = readControl(deploymentId);
 						if (Long.valueOf(allocNonce).equals(latest.activeLeaseNonces.get(allocated))) {
+							latest.requireTerm(shardIndex, expectedGcmTerm, "allocate");
 							logger.warn("Recovered ambiguously committed lease epoch={} nonce={} for deployment={} shard={} serverId={}",
 									allocated, allocNonce, deploymentId, shardIndex, serverId, saveEx);
 							return allocated;
 						}
+					} catch (TermPreemptedException preempted) {
+						throw preempted;
 					} catch (Throwable diagEx) {
 						saveEx.addSuppressed(diagEx);
 					}
