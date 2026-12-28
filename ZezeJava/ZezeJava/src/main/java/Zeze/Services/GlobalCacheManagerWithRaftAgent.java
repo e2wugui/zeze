@@ -654,12 +654,15 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					long clusterDeadline = Math.min(leaseDeadlineBootNanos,
 							globalCacheManagerWithRaftAgent.getMinLeaseDeadlineBootNanos());
 					if (clusterDeadline == Long.MIN_VALUE) {
+						assertLeaseValidOrHalt();
 						globalCacheManagerWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
 						waitMs = Math.min(waitMs, 1L);
 					} else if (clusterDeadline != Long.MAX_VALUE) {
 						long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(clusterDeadline - BootClock.bootTimeNanos());
-						if (leaseRemainMs <= 0L)
+						if (leaseRemainMs <= 0L) {
+							assertLeaseValidOrHalt();
 							globalCacheManagerWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
+						}
 						waitMs = Math.min(waitMs, Math.max(1L, leaseRemainMs));
 					}
 				}
