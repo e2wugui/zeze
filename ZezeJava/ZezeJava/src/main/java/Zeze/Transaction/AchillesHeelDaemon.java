@@ -333,8 +333,9 @@ public class AchillesHeelDaemon {
 				}
 			} catch (Exception e) {
 				if (running) {
-					transportFailure = e instanceof IOException io ? io : new IOException("External Daemon UDP failed", e);
+					var failure = e instanceof IOException io ? io : new IOException("External Daemon UDP failed", e);
 					synchronized (controlLock) {
+						transportFailure = failure;
 						controlLock.notifyAll();
 					}
 					LockSupport.unpark(this);
@@ -347,9 +348,14 @@ public class AchillesHeelDaemon {
 			try {
 				while (running) {
 					BootClock.refreshBootOffset();
-					var failure = transportFailure;
+					IOException failure;
+					boolean isReady;
+					synchronized (controlLock) {
+						failure = transportFailure;
+						isReady = ready;
+					}
 					if (failure != null) {
-						if (!ready) {
+						if (!isReady) {
 							// 启动阶段尚未通过 awaitReady()：交由 awaitReady() 抛异常优雅回滚启动，绝不直接 halt(321321)
 							running = false;
 							return;
