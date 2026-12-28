@@ -48,7 +48,7 @@ public class TestMap2EncodeStaleChangedKey {
 
 	static {
 		// follower 路径 Changes.decode -> LogBean.decode -> Log.create(typeId) 需要 factory，
-		// typeId 与 CollMap2 构造时计算的一致（参照 RocksRaft/Test.java 的配对注册）。
+		// typeId 与 CollMap2 构造时计算的一致。
 		Rocks.registerLog(() -> new LogMap2<>(Long.class, BStaleItem.class));
 	}
 

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import Zeze.Builtin.TestRocks.BValue;
 import Zeze.Config;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RaftLog;
@@ -28,8 +29,8 @@ public class TestDistinctTableKeys {
                 + "<node Host=\"127.0.0.1\" Port=\"24995\"/>"
                 + "<node Host=\"127.0.0.1\" Port=\"24996\"/></raft>");
         try (var rocks = new Rocks("127.0.0.1:24994", RocksMode.Pessimism, cfg, new Config())) {
-            rocks.registerTableTemplate("DecimalKeys", BigDecimal.class, Zeze.Raft.RocksRaft.Test.Bean2.class);
-            var table = requireNonNull(rocks.<BigDecimal, Zeze.Raft.RocksRaft.Test.Bean2>getTableTemplate("DecimalKeys")).openTable();
+            rocks.registerTableTemplate("DecimalKeys", BigDecimal.class, BValue.class);
+            var table = requireNonNull(rocks.<BigDecimal, BValue>getTableTemplate("DecimalKeys")).openTable();
             var first = new BigDecimal("1.0");
             var second = new BigDecimal("1.00");
             assertEquals(0, first.compareTo(second));
@@ -41,11 +42,11 @@ public class TestDistinctTableKeys {
                 tx[0] = requireNonNull(Transaction.getCurrent());
                 var a = requireNonNull(table.get(first));
                 var b = requireNonNull(table.get(second));
-                assertEquals(7, a.getI());
-                assertEquals(8, b.getI(), "compareTo等价不能合并编码与equals不同的表键");
+                assertEquals(7, a.getInt());
+                assertEquals(8, b.getInt(), "compareTo等价不能合并编码与equals不同的表键");
                 assertNotSame(a, b);
-                b.setI(9);
-                assertEquals(7, a.getI(), "修改第二个键不能污染第一个键");
+                b.setInt(9);
+                assertEquals(7, a.getInt(), "修改第二个键不能污染第一个键");
                 return 0;
             }).call());
             var changes = requireNonNull(tx[0].getChanges());
@@ -56,17 +57,17 @@ public class TestDistinctTableKeys {
             var replay = new Changes(rocks);
             replay.decode(ByteBuffer.Wrap(wire.Copy()));
             rocks.followerApply(replay, new RaftLog(1, 1, replay));
-            assertEquals(7, requireNonNull(table.selectDirty(first)).getI());
-            assertEquals(9, requireNonNull(table.selectDirty(second)).getI());
+            assertEquals(7, requireNonNull(table.selectDirty(first)).getInt());
+            assertEquals(9, requireNonNull(table.selectDirty(second)).getInt());
         }
     }
 
-    private static void seed(Table<BigDecimal, Zeze.Raft.RocksRaft.Test.Bean2> table,
+    private static void seed(Table<BigDecimal, BValue> table,
                              BigDecimal key, int number) throws Exception {
         var keyBytes = ByteBuffer.Allocate();
         table.encodeKey(keyBytes, key);
-        var bean = new Zeze.Raft.RocksRaft.Test.Bean2();
-        bean.setI(number);
+        var bean = new BValue();
+        bean.setInt(number);
         var value = ByteBuffer.Allocate();
         bean.encode(value);
         table.getRocksTable().put(keyBytes.Copy(), value.Copy());

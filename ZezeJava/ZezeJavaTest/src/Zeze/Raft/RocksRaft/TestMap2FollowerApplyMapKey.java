@@ -52,11 +52,11 @@ public class TestMap2FollowerApplyMapKey {
 
 	static {
 		// follower 路径 Changes.decode -> LogBean.decode -> Log.create(typeId) 需要 factory，
-		// typeId 与 CollMap2 构造时计算的一致（参照 RocksRaft/Test.java 的配对注册）。
+		// typeId 与 CollMap2 构造时计算的一致。
 		Rocks.registerLog(() -> new LogMap2<>(Long.class, BItem.class));
 	}
 
-	/** map2 动态 value bean：mapKey 由容器维护（参照 RocksRaft/Test.java 的 Bean1）。 */
+	/** map2 动态 value bean：mapKey 由容器维护。 */
 	public static final class BItem extends MapValueBean {
 		private int _i;
 
