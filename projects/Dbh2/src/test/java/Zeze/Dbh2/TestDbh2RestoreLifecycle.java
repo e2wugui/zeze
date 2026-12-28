@@ -211,6 +211,130 @@ public class TestDbh2RestoreLifecycle {
 	}
 
 	@Test
+	public void abortedTidsPersistAcrossRestartAndSnapshotAndDeferVisibility(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		var key = new Binary(new byte[]{7});
+		// 1. 持久化 abortedTids 跨重启阻断迟到 PrepareBatch（杜绝重启节点与存活节点状态分歧）
+		try (var dbh2 = start(home)) {
+			apply(dbh2, 1, initServing());
+			apply(dbh2, 2, new LogUndoBatch(555L));
+			assertTrue(dbh2.getStateMachine().isAbortedTid(555L));
+		}
+		try (var dbh2 = start(home)) {
+			var sm = dbh2.getStateMachine();
+			assertTrue(sm.isAbortedTid(555L), "重启后必须从 meta CF 恢复 abortedTids");
+			var latePrepare = prepare(batch(555L, key));
+			apply(dbh2, 3, latePrepare);
+			assertEquals(Zeze.IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eDuplicateTid),
+					latePrepare.getApplyResultCode(), "重启后迟到的 PrepareBatch(555) 必须继续返回 eDuplicateTid");
+
+			// 2. 快照同样携带持久化 abortedTids
+			dbh2.getRaft().getRaftConfig().setSnapshotCommitDelayed(false);
+			assertTrue(sm.snapshot(home.resolve("aborted-snap.zip").toString()).success);
+			sm.loadSnapshot(dbh2.getRaft().getLogSequence().getCommittedSnapshotFile());
+			assertTrue(sm.isAbortedTid(555L), "loadSnapshot 必须完整恢复 abortedTids");
+
+			// 3. apply 期间 pendingDescriptor 与 transactions.remove 必须延迟至 batch.commit() 后对其他线程可见
+			var bucket = requireNonNull(sm.getBucket());
+			var livePrep = prepare(batch(777L, key));
+			apply(dbh2, 4, livePrep);
+			assertTrue(sm.getTransactions().containsKey(777L));
+
+			bucket.beginApply();
+			try {
+				sm.commitBatch(777L);
+				assertTrue(sm.getTransactions().containsKey(777L),
+						"WriteBatch 提交前 transactions 不得提前移除 777（防 waitNoActiveTransactions 误判归零）");
+				var nextDesc = new Bucket.Descriptor(Bucket.State.FROZEN, bucket.getBucketMeta(), 0L, 0L, null);
+				bucket.saveDescriptor(nextDesc);
+				try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+					var observedByReader = workers.submit(bucket::getState).get(5, TimeUnit.SECONDS);
+					assertEquals(Bucket.State.SERVING, observedByReader,
+							"WriteBatch 提交前并发读线程不得提前看到 pendingDescriptor");
+				}
+				bucket.getBatch().commit(bucket.getWriteOptions());
+				bucket.publishPendingDescriptor();
+				assertEquals(Bucket.State.FROZEN, bucket.getState());
+			} finally {
+				bucket.endApply();
+			}
+		}
+	}
+
+	@Test
+	public void stateMachineRejectsInvalidInitActivateAndFinalizeTransitions(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		try (var dbh2 = start(home)) {
+			var sm = dbh2.getStateMachine();
+			var fenced = Zeze.IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eImportFenced);
+			var meta = new BBucketMeta.Data();
+			meta.setBucketId(10L);
+			meta.setEpoch(1L);
+			meta.setDatabaseName("db");
+			meta.setTableName("t");
+
+			// 1. 负 migrationId 必须被 initBucket 拒绝
+			var negInit = new Zeze.Builtin.Dbh2.BInitBucket.Data();
+			negInit.setMeta(meta);
+			negInit.setMigrationId(-1L);
+			assertEquals(fenced, sm.initBucket(negInit));
+
+			// 2. IMPORTING 在未导入任何批（maxSourceTerm=0）时 activateBucket 必须被拒绝
+			var okInit = new Zeze.Builtin.Dbh2.BInitBucket.Data();
+			okInit.setMeta(meta);
+			okInit.setMigrationId(100L);
+			assertEquals(0L, sm.initBucket(okInit));
+
+			var zeroImportActivate = new Zeze.Builtin.Dbh2.BActivateBucket.Data();
+			zeroImportActivate.setMigrationId(100L);
+			zeroImportActivate.setSourceTerm(1L);
+			zeroImportActivate.setMeta(meta);
+			assertEquals(fenced, sm.activateBucket(zeroImportActivate),
+					"maxSourceTerm==0 未导入任何批次时不得激活上线");
+
+			// 导入 sourceTerm=2 后，sourceTerm=3 或错 bucketId 均必须拒绝，精确匹配 sourceTerm=2 且同 bucketId 才放行
+			var imp = new Zeze.Builtin.Dbh2.BImportBatch.Data();
+			imp.setMigrationId(100L);
+			imp.setSourceTerm(2L);
+			assertEquals(0L, sm.importBatch(imp));
+
+			var higherTermActivate = new Zeze.Builtin.Dbh2.BActivateBucket.Data();
+			higherTermActivate.setMigrationId(100L);
+			higherTermActivate.setSourceTerm(3L);
+			higherTermActivate.setMeta(meta);
+			assertEquals(fenced, sm.activateBucket(higherTermActivate),
+					"未匹配当前 maxSourceTerm 的 activateBucket 必须拒绝");
+
+			var wrongIdMeta = meta.copy();
+			wrongIdMeta.setBucketId(99L);
+			var wrongIdActivate = new Zeze.Builtin.Dbh2.BActivateBucket.Data();
+			wrongIdActivate.setMigrationId(100L);
+			wrongIdActivate.setSourceTerm(2L);
+			wrongIdActivate.setMeta(wrongIdMeta);
+			assertEquals(fenced, sm.activateBucket(wrongIdActivate),
+					"bucketId 不匹配的 activateBucket 必须拒绝");
+
+			var exactActivate = new Zeze.Builtin.Dbh2.BActivateBucket.Data();
+			exactActivate.setMigrationId(100L);
+			exactActivate.setSourceTerm(2L);
+			exactActivate.setMeta(meta);
+			assertEquals(0L, sm.activateBucket(exactActivate));
+
+			// 3. finalizeMigration 严格要求 FROZEN 态，不得从 MIGRATING 跳过冻结直接收尾
+			var plan = new BMigrationPlan.Data();
+			plan.setMigrationId(200L);
+			plan.setSourceBucketId(10L);
+			plan.setSourceEpoch(1L);
+			plan.setIsMove(true);
+			plan.setNewSourceEpoch(2L);
+			assertTrue(sm.beginMigration(plan));
+			assertFalse(sm.finalizeMigration(plan), "MIGRATING 未经 FROZEN 不得直接 finalizeMigration");
+			assertTrue(sm.freezeMigration(200L));
+			assertTrue(sm.finalizeMigration(plan));
+		}
+	}
+
+	@Test
 	public void dbh2EnablesDelayedSnapshotsOnRuntimeConfig(@TempDir Path home) throws Exception {
 		Task.tryInitThreadPool();
 		var conf = config(home);

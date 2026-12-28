@@ -50,14 +50,17 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	private WriteOptions writeOptions = RocksDatabase.getDefaultWriteOptions();
 	private volatile @Nullable Dbh2AppliedState appliedState;
 	private final ReentrantLock applyLock = new ReentrantLock();
-	// 延迟释放事务锁：确保 RocksDB WriteBatch 落盘可见后才释放 Lockey
+	// 延迟释放事务锁与内存槽位：确保 RocksDB WriteBatch 落盘可见后才移除 transactions 并释放 Lockey
+	private @Nullable Long removeTidAfterApply;
 	private @Nullable Dbh2Transaction closeAfterApply;
 	private final ConcurrentHashMap<Long, Dbh2Transaction> transactions = new ConcurrentHashMap<>();
 
-	// 终局回滚 tid 的确定性有界屏障（仅在 Raft apply 单线程与 close 修改）：拦截晚于 UndoBatch 到达的迟到 PrepareBatch
+	// 终局回滚 tid 的确定性持久化有界屏障（仅在 Raft apply 单线程与持 applyLock 的 close/open 修改）：
+	// 随 WriteBatch 同批落盘到 meta CF，跨重启/快照完全一致，拦截晚于 UndoBatch 到达的迟到 PrepareBatch
 	private static final int MAX_ABORTED_TIDS = 65_536;
 	private final ConcurrentHashMap.KeySetView<Long, Boolean> abortedTids = ConcurrentHashMap.newKeySet();
-	private final ArrayDeque<Long> abortedTidOrder = new ArrayDeque<>();
+	private final ArrayDeque<long[]> abortedTidOrder = new ArrayDeque<>();
+	private long abortedSeq = 0L;
 
 	// onTimer 端点失败退避与单 tid 重复提交/回滚限流
 	private static final long DEAD_COORDINATOR_BACKOFF_NANOS = TimeUnit.SECONDS.toNanos(10);
@@ -114,13 +117,41 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		return abortedTids.contains(tid);
 	}
 
-	private void recordAbortedTid(long tid) {
+	private void recordAbortedTid(long tid) throws RocksDBException {
 		if (abortedTids.add(tid)) {
-			abortedTidOrder.addLast(tid);
+			long seq = ++abortedSeq;
+			abortedTidOrder.addLast(new long[]{tid, seq});
+			var b = requireBucket();
+			b.putAbortedTidOrder(seq, tid);
 			while (abortedTidOrder.size() > MAX_ABORTED_TIDS) {
 				var oldest = abortedTidOrder.pollFirst();
-				if (oldest != null)
-					abortedTids.remove(oldest);
+				if (oldest != null) {
+					abortedTids.remove(oldest[0]);
+					b.deleteAbortedTidOrder(oldest[1]);
+				}
+			}
+		}
+	}
+
+	private void loadAbortedTids() throws RocksDBException {
+		abortedTids.clear();
+		abortedTidOrder.clear();
+		abortedSeq = 0L;
+		try (var it = requireBucket().getMeta().iterator()) {
+			it.seek(new byte[]{Bucket.ABORTED_ORDER_PREFIX});
+			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
+				var k = it.key();
+				if (k.length != 9 || k[0] != Bucket.ABORTED_ORDER_PREFIX)
+					break;
+				var v = it.value();
+				if (v.length != 8)
+					continue;
+				long seq = ByteBuffer.ToLongBE(k, 1);
+				long tid = ByteBuffer.ToLongBE(v, 0);
+				abortedTids.add(tid);
+				abortedTidOrder.addLast(new long[]{tid, seq});
+				if (seq > abortedSeq)
+					abortedSeq = seq;
 			}
 		}
 	}
@@ -209,6 +240,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		requireBucket().setWriteOptions(writeOptions);
 		try {
 			appliedState = new Dbh2AppliedState(requireBucket().getDb());
+			loadAbortedTids();
 		} catch (RocksDBException e) {
 			throw Task.forceThrow(e);
 		}
@@ -259,6 +291,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		applyLock.lock();
 		try {
 			requireBucket().beginApply();
+			removeTidAfterApply = null;
 			closeAfterApply = null;
 			try {
 				if (!heartbeat)
@@ -266,6 +299,11 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				var batch = requireBucket().getBatch();
 				Objects.requireNonNull(appliedState).addToBatch(holder, batch);
 				batch.commit(requireBucket().getWriteOptions());
+				requireBucket().publishPendingDescriptor();
+				if (removeTidAfterApply != null) {
+					transactions.remove(removeTidAfterApply);
+					removeTidAfterApply = null;
+				}
 				if (closeAfterApply != null) {
 					closeAfterApply.close();
 					closeAfterApply = null;
@@ -275,6 +313,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				Objects.requireNonNull(getRaft()).fatalKill();
 				throw Task.forceThrow(e);
 			} finally {
+				removeTidAfterApply = null;
 				closeAfterApply = null;
 				requireBucket().endApply();
 			}
@@ -316,14 +355,22 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				continue;
 			var endpointKey = t.getQueryIp() + ":" + t.getQueryPort();
 			var backoffUntil = deadCoordinatorBackoffUntilNanos.get(endpointKey);
-			if (backoffUntil != null && nowNanos < backoffUntil)
+			if (backoffUntil != null && (backoffUntil - nowNanos) > 0)
 				continue;
+			int decision;
 			try {
-				int decision = agent.resolve(t.getQueryIp(), t.getQueryPort(), tid, timeoutMs);
+				decision = agent.resolve(t.getQueryIp(), t.getQueryPort(), tid, timeoutMs);
 				deadCoordinatorBackoffUntilNanos.remove(endpointKey);
-				long currentTerm = raft.getLogSequence().getTerm();
-				if (!raft.isLeaderQuorumFresh(currentTerm, leaseMaxAgeNanos))
-					return;
+			} catch (Exception ex) {
+				deadCoordinatorBackoffUntilNanos.put(endpointKey, System.nanoTime() + DEAD_COORDINATOR_BACKOFF_NANOS);
+				logger.warn("onTimer resolve hanging txn fail (backoff {}s). tid={} endpoint={}",
+						TimeUnit.NANOSECONDS.toSeconds(DEAD_COORDINATOR_BACKOFF_NANOS), tid, endpointKey, ex);
+				continue;
+			}
+			long currentTerm = raft.getLogSequence().getTerm();
+			if (!raft.isLeaderQuorumFresh(currentTerm, leaseMaxAgeNanos))
+				return;
+			try {
 				if (decision == Commit.eResolveCommit) {
 					logger.warn("onTimer resolve COMMIT, self-healing tid={} age={}ms", tid, t.elapsedMillis());
 					if (tryAppendTimerLog(new LogCommitBatch(tid), currentTerm))
@@ -332,11 +379,11 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					logger.warn("onTimer resolve ABORT, finalizing undo tid={} age={}ms", tid, t.elapsedMillis());
 					if (tryAppendTimerLog(new LogUndoBatch(tid), currentTerm))
 						timerActionLastSentNanos.put(tid, System.nanoTime());
+				} else {
+					logger.warn("onTimer resolve unknown decision={} tid={} endpoint={}", decision, tid, endpointKey);
 				}
 			} catch (Exception ex) {
-				deadCoordinatorBackoffUntilNanos.put(endpointKey, System.nanoTime() + DEAD_COORDINATOR_BACKOFF_NANOS);
-				logger.warn("onTimer resolve hanging txn fail (backoff {}s). tid={} endpoint={}",
-						TimeUnit.NANOSECONDS.toSeconds(DEAD_COORDINATOR_BACKOFF_NANOS), tid, endpointKey, ex);
+				logger.warn("onTimer append resolved log fail. tid={} decision={}", tid, decision, ex);
 			}
 		}
 	}
@@ -346,7 +393,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		if (!raft.tryLock())
 			return false;
 		try {
-			if (!raft.isLeader() || raft.getLogSequence().getTerm() != expectedTerm)
+			if (!raft.isWorkingLeader() || raft.getLogSequence().getTerm() != expectedTerm)
 				return false;
 			raft.getLogSequence().appendLog(log, null, expectedTerm);
 			return true;
@@ -363,6 +410,10 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			var d = b.getDescriptor();
 			var meta = arg.getMeta();
 			long migrationId = arg.getMigrationId();
+			if (migrationId < 0L) {
+				logger.warn("initBucket rejected negative migrationId={}", migrationId);
+				return err(AbstractDbh2.eImportFenced);
+			}
 			if (d.state == Bucket.State.UNINITIALIZED) {
 				var next = migrationId == 0L
 						? new Bucket.Descriptor(Bucket.State.SERVING, meta.copy(), 0L, 0L, null)
@@ -428,11 +479,14 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				return 0L; // 幂等重放
 			}
 			if (d.state != Bucket.State.IMPORTING
+					|| d.meta == null
+					|| d.meta.getBucketId() != meta.getBucketId()
 					|| d.importMigrationId != arg.getMigrationId()
-					|| arg.getSourceTerm() <= 0
-					|| arg.getSourceTerm() < d.maxSourceTerm) {
-				logger.warn("activateBucket fenced: state={} migId={} maxTerm={} reqMigId={} reqTerm={}",
-						d.state, d.importMigrationId, d.maxSourceTerm, arg.getMigrationId(), arg.getSourceTerm());
+					|| d.maxSourceTerm <= 0
+					|| arg.getSourceTerm() != d.maxSourceTerm) {
+				logger.warn("activateBucket fenced: state={} curBucketId={} reqBucketId={} migId={} maxTerm={} reqMigId={} reqTerm={}",
+						d.state, d.meta != null ? d.meta.getBucketId() : -1L, meta.getBucketId(),
+						d.importMigrationId, d.maxSourceTerm, arg.getMigrationId(), arg.getSourceTerm());
 				return err(AbstractDbh2.eImportFenced);
 			}
 			b.saveDescriptor(new Bucket.Descriptor(Bucket.State.SERVING, meta.copy(), 0L, 0L, null));
@@ -498,7 +552,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					&& d.meta.getEpoch() == plan.getNewSourceEpoch()) {
 				return true;
 			}
-			if ((d.state != Bucket.State.FROZEN && d.state != Bucket.State.MIGRATING)
+			if (d.state != Bucket.State.FROZEN
 					|| d.meta == null || d.activePlan == null
 					|| d.activePlan.getMigrationId() != plan.getMigrationId()
 					|| !transactions.isEmpty()) {
@@ -659,17 +713,20 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public void commitBatch(long tid) {
-		var txn = transactions.remove(tid);
-		boolean deferClose = txn != null && requireBucket().isApplying();
+		var b = requireBucket();
+		boolean applying = b.isApplying();
+		var txn = applying ? transactions.get(tid) : transactions.remove(tid);
+		boolean deferClose = txn != null && applying;
 		try {
 			counterCommitBatch.incrementAndGet();
 			timerActionLastSentNanos.remove(tid);
 			if (null != txn) {
-				var b = requireBucket();
 				recordMigrationDirtyKeysIfNeeded(b, txn);
 				txn.commitBatch(b);
-				if (deferClose)
+				if (deferClose) {
+					removeTidAfterApply = tid;
 					closeAfterApply = txn;
+				}
 			} else {
 				logger.warn("commitBatch tid={} not found (idempotent duplicate delivery)", tid);
 			}
@@ -699,16 +756,20 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public void undoBatch(long tid) {
-		var txn = transactions.remove(tid);
-		boolean deferClose = txn != null && requireBucket().isApplying();
+		var b = requireBucket();
+		boolean applying = b.isApplying();
+		var txn = applying ? transactions.get(tid) : transactions.remove(tid);
+		boolean deferClose = txn != null && applying;
 		try {
 			counterUndoBatch.incrementAndGet();
 			timerActionLastSentNanos.remove(tid);
 			recordAbortedTid(tid);
 			if (null != txn) {
-				txn.undoBatch(requireBucket());
-				if (deferClose)
+				txn.undoBatch(b);
+				if (deferClose) {
+					removeTidAfterApply = tid;
 					closeAfterApply = txn;
+				}
 			} else {
 				logger.warn("undoBatch tid={} not found (idempotent or pre-prepare abort barrier recorded)", tid);
 			}
@@ -789,21 +850,21 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			}
 		}
 
-		for (var tran : transactions.values()) {
-			try {
-				tran.close();
-			} catch (Exception e) {
-				logger.error("", e);
-			}
-		}
-		transactions.clear();
-		abortedTids.clear();
-		abortedTidOrder.clear();
-		deadCoordinatorBackoffUntilNanos.clear();
-		timerActionLastSentNanos.clear();
-
 		applyLock.lock();
 		try {
+			for (var tran : transactions.values()) {
+				try {
+					tran.close();
+				} catch (Exception e) {
+					logger.error("", e);
+				}
+			}
+			transactions.clear();
+			abortedTids.clear();
+			abortedTidOrder.clear();
+			abortedSeq = 0L;
+			deadCoordinatorBackoffUntilNanos.clear();
+			timerActionLastSentNanos.clear();
 			appliedState = null;
 			if (bucket != null) {
 				writeOptions = requireBucket().getWriteOptions();
@@ -841,9 +902,16 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			loadTransactions();
 			if (Objects.requireNonNull(getRaft()).getLogSequence().tryRecoverFromWatermark())
 				return;
-		} catch (RocksDBException | IllegalStateException e) {
+		} catch (RocksDBException | RuntimeException e) {
 			logger.warn("{} local state invalid, recover from snapshot or reset",
 					Objects.requireNonNull(getRaft()).getName(), e);
+			for (var tran : transactions.values()) {
+				try {
+					tran.close();
+				} catch (Exception ignored) {
+				}
+			}
+			transactions.clear();
 		}
 		super.recover(snapshotFile);
 	}

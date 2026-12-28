@@ -58,6 +58,7 @@ public class Bucket {
 
 	private static final byte[] DESCRIPTOR_KEY = new byte[]{1};
 	static final byte DIRTY_KEY_PREFIX = 2;
+	static final byte ABORTED_ORDER_PREFIX = 3;
 
 	private final RocksDatabase db;
 	private final RocksDatabase.Table data;
@@ -67,6 +68,8 @@ public class Bucket {
 	private @Nullable Thread applyingThread;
 	private WriteOptions writeOptions = RocksDatabase.getDefaultWriteOptions();
 	private volatile Descriptor descriptor = Descriptor.UNINITIALIZED;
+	// apply 期间暂存待发布描述符：仅在 RocksDB WriteBatch 提交成功后对外可见，消除并发读提前看到未落盘新态
+	private @Nullable Descriptor pendingDescriptor;
 
 	public Bucket(RaftConfig raftConfig) {
 		RocksDatabase opening = null;
@@ -133,21 +136,31 @@ public class Bucket {
 	}
 
 	public Descriptor getDescriptor() {
-		return descriptor;
+		return isApplying() && pendingDescriptor != null ? pendingDescriptor : descriptor;
 	}
 
 	public State getState() {
-		return descriptor.state;
+		return getDescriptor().state;
 	}
 
 	public BBucketMeta.@Nullable Data getBucketMeta() {
-		return descriptor.meta;
+		return getDescriptor().meta;
 	}
 
 	public void saveDescriptor(Descriptor next) throws RocksDBException {
 		var bb = encodeDescriptor(next);
 		put(meta, DESCRIPTOR_KEY, 0, DESCRIPTOR_KEY.length, bb.Bytes, 0, bb.WriteIndex);
-		this.descriptor = next;
+		if (isApplying())
+			pendingDescriptor = next;
+		else
+			this.descriptor = next;
+	}
+
+	void publishPendingDescriptor() {
+		if (pendingDescriptor != null) {
+			this.descriptor = pendingDescriptor;
+			pendingDescriptor = null;
+		}
 	}
 
 	public WriteOptions getWriteOptions() {
@@ -181,6 +194,7 @@ public class Bucket {
 	void beginApply() {
 		if (applyingThread != null)
 			throw new IllegalStateException("nested bucket apply");
+		pendingDescriptor = null;
 		batch.clear();
 		applyingThread = Thread.currentThread();
 	}
@@ -190,6 +204,7 @@ public class Bucket {
 	}
 
 	void endApply() {
+		pendingDescriptor = null;
 		applyingThread = null;
 		batch.clear();
 	}
@@ -207,6 +222,26 @@ public class Bucket {
 			table.delete(batch, key);
 		else
 			table.delete(writeOptions, key);
+	}
+
+	// --- 终局回滚 tid 持久化屏障（按单调 seq 保序存储在 meta CF，跨重启与快照确定性一致） ---
+
+	static byte[] abortedOrderKey(long seq) {
+		var out = new byte[9];
+		out[0] = ABORTED_ORDER_PREFIX;
+		ByteBuffer.longBeHandler.set(out, 1, seq);
+		return out;
+	}
+
+	void putAbortedTidOrder(long seq, long tid) throws RocksDBException {
+		var k = abortedOrderKey(seq);
+		var v = new byte[8];
+		ByteBuffer.longBeHandler.set(v, 0, tid);
+		put(meta, k, 0, k.length, v, 0, v.length);
+	}
+
+	void deleteAbortedTidOrder(long seq) throws RocksDBException {
+		delete(meta, abortedOrderKey(seq));
 	}
 
 	// --- 迁移期间脏键追踪（仅存 key，无 value、无 seq/watermark/generation） ---
