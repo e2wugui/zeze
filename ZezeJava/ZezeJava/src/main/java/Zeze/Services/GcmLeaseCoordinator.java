@@ -454,6 +454,7 @@ public final class GcmLeaseCoordinator {
 	// ============================== 非 Raft 发号与 RECLAIM ==============================
 
 	public long allocateEpochAndRegister(int serverId, long instanceId) {
+		TermPreemptedException preemptedToDepose = null;
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
@@ -466,13 +467,14 @@ public final class GcmLeaseCoordinator {
 				advanceLeaderLeaseDeadline(sendBoot + leaderLeaseWindowNanos);
 				return epoch;
 			} catch (TermPreemptedException preempted) {
-				if (!closed.get())
-					markDeposed(preempted.getMessage());
-				throw preempted;
+				preemptedToDepose = preempted;
 			}
 		} finally {
 			rl.unlock();
 		}
+		if (!closed.get())
+			markDeposed(preemptedToDepose.getMessage());
+		throw preemptedToDepose;
 	}
 
 	public boolean isReclaimPending(long permissionEpoch) {
@@ -532,6 +534,7 @@ public final class GcmLeaseCoordinator {
 	public void markClosedCleanlySync(long permissionEpoch) {
 		if (permissionEpoch <= 0 || closed.get() || deposed.get())
 			return;
+		String deposeReason = null;
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
@@ -542,8 +545,7 @@ public final class GcmLeaseCoordinator {
 					(e.stage == EpochStage.RECLAIM_PENDING || e.stage == EpochStage.CLEAN_CLOSING) ? null : e);
 			tryExitReclaimIfDrained(BootClock.bootTimeNanos());
 		} catch (TermPreemptedException preempted) {
-			if (!closed.get())
-				markDeposed(preempted.getMessage());
+			deposeReason = preempted.getMessage();
 		} catch (Throwable ex) {
 			if (!closed.get() && !deposed.get()) {
 				trackedEpochs.compute(permissionEpoch, (ep, existing) -> {
@@ -557,6 +559,8 @@ public final class GcmLeaseCoordinator {
 		} finally {
 			rl.unlock();
 		}
+		if (deposeReason != null && !closed.get())
+			markDeposed(deposeReason);
 	}
 
 	public void markClosedCleanlyAsync(long permissionEpoch) {
@@ -642,6 +646,7 @@ public final class GcmLeaseCoordinator {
 		nextLeaderCheckBootNanos = nowBoot + leaderCheckIntervalNanos();
 		try {
 			Task.getCriticalThreadPool().execute(() -> {
+				String deposeReason = null;
 				var rl = dbOpLock.readLock();
 				rl.lock();
 				try {
@@ -650,7 +655,7 @@ public final class GcmLeaseCoordinator {
 					long sendBoot = BootClock.bootTimeNanos();
 					long curTerm = controlPlane.getCurrentTerm(deploymentId, shardIndex);
 					if (curTerm != gcmTerm) {
-						markDeposed("controlPlane term=" + curTerm + " != local gcmTerm=" + gcmTerm);
+						deposeReason = "controlPlane term=" + curTerm + " != local gcmTerm=" + gcmTerm;
 						return;
 					}
 					advanceLeaderLeaseDeadline(sendBoot + leaderLeaseWindowNanos);
@@ -660,6 +665,8 @@ public final class GcmLeaseCoordinator {
 					rl.unlock();
 					checkingLeaderTerm.set(false);
 				}
+				if (deposeReason != null && !closed.get())
+					markDeposed(deposeReason);
 			});
 		} catch (Throwable submitEx) {
 			checkingLeaderTerm.set(false);
@@ -845,6 +852,7 @@ public final class GcmLeaseCoordinator {
 		if (needClearQuarantine && !reclaiming && !hasActiveQuarantinedEntry() && !startupQuarantined
 				&& nowBoot >= nextReconcileRetryBootNanos
 				&& !closed.get() && !deposed.get() && isLeaderAuthorityValid()) {
+			String deposeReason = null;
 			var rl = dbOpLock.readLock();
 			rl.lock();
 			try {
@@ -853,14 +861,17 @@ public final class GcmLeaseCoordinator {
 					needClearQuarantine = false;
 				}
 			} catch (TermPreemptedException preempted) {
-				if (!closed.get())
-					markDeposed(preempted.getMessage());
-				return;
+				deposeReason = preempted.getMessage();
 			} catch (Throwable ex) {
 				nextReconcileRetryBootNanos = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(2);
 				logger.warn("clearShardQuarantine failed, will retry: shard={}", shardIndex, ex);
 			} finally {
 				rl.unlock();
+			}
+			if (deposeReason != null) {
+				if (!closed.get())
+					markDeposed(deposeReason);
+				return;
 			}
 		}
 
@@ -872,6 +883,7 @@ public final class GcmLeaseCoordinator {
 					cleanList.add(entry.permissionEpoch);
 			}
 			if (!cleanList.isEmpty() && !closed.get() && !deposed.get()) {
+				String deposeReason = null;
 				var rl = dbOpLock.readLock();
 				rl.lock();
 				try {
@@ -881,14 +893,17 @@ public final class GcmLeaseCoordinator {
 							trackedEpochs.computeIfPresent(ep, (k, e) -> e.stage == EpochStage.CLEAN_CLOSING ? null : e);
 					}
 				} catch (TermPreemptedException preempted) {
-					if (!closed.get())
-						markDeposed(preempted.getMessage());
-					return;
+					deposeReason = preempted.getMessage();
 				} catch (Throwable ex) {
 					nextReconcileRetryBootNanos = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(2);
 					logger.warn("retry markLeasesClosedCleanly failed: count={}", cleanList.size(), ex);
 				} finally {
 					rl.unlock();
+				}
+				if (deposeReason != null) {
+					if (!closed.get())
+						markDeposed(deposeReason);
+					return;
 				}
 			}
 		}
@@ -897,6 +912,7 @@ public final class GcmLeaseCoordinator {
 		nowBoot = BootClock.bootTimeNanos();
 		if (nowBoot >= nextFenceGcBootNanos && !closed.get() && !deposed.get()) {
 			nextFenceGcBootNanos = nowBoot + TimeUnit.MINUTES.toNanos(1);
+			String deposeReason = null;
 			var rl = dbOpLock.readLock();
 			rl.lock();
 			try {
@@ -908,13 +924,14 @@ public final class GcmLeaseCoordinator {
 			} catch (CoordinatorClosedException ignored) {
 				// 正常关停
 			} catch (TermPreemptedException preempted) {
-				if (!closed.get())
-					markDeposed(preempted.getMessage());
+				deposeReason = preempted.getMessage();
 			} catch (Throwable ex) {
 				logger.warn("periodic gcRevokedFences failed for deployment={}", deploymentId, ex);
 			} finally {
 				rl.unlock();
 			}
+			if (deposeReason != null && !closed.get())
+				markDeposed(deposeReason);
 		}
 	}
 
