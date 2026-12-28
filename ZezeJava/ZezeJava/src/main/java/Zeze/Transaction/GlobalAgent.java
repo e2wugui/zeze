@@ -355,32 +355,37 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				if (so != null)
 					return so;
 				long remainMs = deadlineMs - BootClock.bootTimeMillis();
-				if (!GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
-					long leaseDeadline = Math.min(leaseDeadlineBootNanos, owner.getMinLeaseDeadlineBootNanos());
-					if (leaseDeadline == Long.MIN_VALUE) {
-						owner.assertAllLeasesValidOrHalt();
-						remainMs = Math.min(remainMs, 1L);
-					} else if (leaseDeadline != Long.MAX_VALUE) {
-						long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(
-								leaseDeadline - BootClock.bootTimeNanos());
-						if (leaseRemainMs <= 0L)
-							owner.assertAllLeasesValidOrHalt();
-						remainMs = Math.min(remainMs, leaseRemainMs);
-					}
-				}
 				if (remainMs <= 0L) {
 					if (lastErr != null)
 						setFastFail();
 					throwException("GlobalAgent Login Failed", lastErr);
 				}
+				if (!GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+					long leaseDeadline = Math.min(leaseDeadlineBootNanos, owner.getMinLeaseDeadlineBootNanos());
+					if (leaseDeadline == Long.MIN_VALUE) {
+						assertLeaseValidOrHalt();
+						owner.assertAllLeasesValidOrHalt();
+						remainMs = Math.min(remainMs, 1L);
+					} else if (leaseDeadline != Long.MAX_VALUE) {
+						long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(
+								leaseDeadline - BootClock.bootTimeNanos());
+						if (leaseRemainMs <= 0L) {
+							assertLeaseValidOrHalt();
+							owner.assertAllLeasesValidOrHalt();
+						}
+						remainMs = Math.min(remainMs, Math.max(1L, leaseRemainMs));
+					}
+				}
 				try {
 					so = connector.GetReadySocket(remainMs);
+					assertLeaseValidOrHalt();
 					owner.assertAllLeasesValidOrHalt();
 					return so;
 				} catch (Application.LeaseHaltedError halted) {
 					throw halted;
 				} catch (Throwable e) {
-					// 唤醒异常（如 onLoginSuccess 过期 halt 或 ReLogin 永久拒绝关连接）前先查全局污点，防 GlobalAgent.start 吞异常启动污点进程
+					// 唤醒异常（如 onLoginSuccess 过期 halt 或 ReLogin 永久拒绝关连接）前先查本分片与全局污点，防 GlobalAgent.start 吞异常启动污点进程
+					assertLeaseValidOrHalt();
 					owner.assertAllLeasesValidOrHalt();
 					if (isInterruptedThrowable(e)) {
 						Thread.currentThread().interrupt();
@@ -389,6 +394,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					lastErr = e;
 					if (e instanceof java.util.concurrent.TimeoutException
 							|| e.getCause() instanceof java.util.concurrent.TimeoutException) {
+						if (BootClock.bootTimeMillis() < deadlineMs)
+							continue; // 仅因租约预算钳制提前醒来且全局仍健康：继续循环重算剩余租约，不误触发 fastFail
 						setFastFail();
 						throwException("GlobalAgent Login Failed", e);
 					}
