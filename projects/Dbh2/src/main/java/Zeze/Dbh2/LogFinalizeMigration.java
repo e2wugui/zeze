@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Master 已提交迁移后，源桶完成本地收缩/置死与清理的 Raft 日志（FROZEN -> SERVING(newEpoch) | DEAD）。 */
 public class LogFinalizeMigration extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogFinalizeMigration.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogFinalizeMigration.class.getName());
 
 	private BMigrationPlan.@Nullable Data plan;
 

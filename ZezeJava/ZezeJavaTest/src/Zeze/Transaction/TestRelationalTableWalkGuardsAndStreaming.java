@@ -26,6 +26,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Util.StableHash;
 import Zeze.Util.Task;
 import Zeze.Util.ZezeCounter;
 import harness.Fast;
@@ -243,7 +244,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 	}
 
 	static Database.Table openRawJdbcTable(DatabaseJdbc db, String name) throws Exception {
-		var table = openJdbcTable(db, Bean.hash32(name), name);
+		var table = openJdbcTable(db, StableHash.hash32(name), name);
 		return java.util.Objects.requireNonNull(table.getStorage()).getDatabaseTable();
 	}
 

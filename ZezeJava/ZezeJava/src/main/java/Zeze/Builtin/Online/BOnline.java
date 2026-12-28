@@ -502,7 +502,7 @@ public final class BOnline extends Zeze.Transaction.Collections.MapValueBean imp
         } finally {
             _p_.removeLast();
         }
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setLoginVersion(_r_.getLong(_pn_ + "LoginVersion"));
         Zeze.Serialize.Helper.decodeJsonSet(_ReliableNotifyMark, String.class, _r_.getString(_pn_ + "ReliableNotifyMark"));
         setReliableNotifyIndex(_r_.getLong(_pn_ + "ReliableNotifyIndex"));
@@ -516,7 +516,7 @@ public final class BOnline extends Zeze.Transaction.Collections.MapValueBean imp
         _p_.add("Link");
         getLink().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "LoginVersion", getLoginVersion());
         _s_.appendString(_pn_ + "ReliableNotifyMark", Zeze.Serialize.Helper.encodeJson(_ReliableNotifyMark));
         _s_.appendLong(_pn_ + "ReliableNotifyIndex", getReliableNotifyIndex());

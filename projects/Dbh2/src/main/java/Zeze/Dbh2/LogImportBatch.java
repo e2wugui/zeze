@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 迁移目标桶导入快照或冻结后脏键终值的 Raft 日志。 */
 public class LogImportBatch extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogImportBatch.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogImportBatch.class.getName());
 
 	private BImportBatch.@Nullable Data argument;
 

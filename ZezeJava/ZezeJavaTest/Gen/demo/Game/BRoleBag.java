@@ -509,7 +509,7 @@ public final class BRoleBag extends Zeze.Transaction.Bean implements BRoleBagRea
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setCapacity(_r_.getInt(_pn_ + "Capacity"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "Bag", _Bag, _r_.getString(_pn_ + "Bag"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "Equip", _Equip, _r_.getString(_pn_ + "Equip"));
@@ -520,7 +520,7 @@ public final class BRoleBag extends Zeze.Transaction.Bean implements BRoleBagRea
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "Capacity", getCapacity());
         _s_.appendString(_pn_ + "Bag", Zeze.Serialize.Helper.encodeJson(_Bag));
         _s_.appendString(_pn_ + "Equip", Zeze.Serialize.Helper.encodeJson(_Equip));

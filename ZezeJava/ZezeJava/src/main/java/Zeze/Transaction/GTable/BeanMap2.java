@@ -280,14 +280,14 @@ public final class BeanMap2<C, V extends MapValueBean, VReadOnly> extends MapVal
 
 	@Override
 	public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-		var _pn_ = Bean.parentsToName(_p_);
+		var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
 		// SQL 列名 "Map2" 与字段名 pMap2 不一致，直接按 meta 定型解码 JSON。
 		Zeze.Serialize.Helper.decodeJsonTypedMap(pMap2, pMap2.getMeta(), _r_.getString(_pn_ + "Map2"));
 	}
 
 	@Override
 	public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-		var _pn_ = Bean.parentsToName(_p_);
+		var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
 		_s_.appendString(_pn_ + "Map2", Zeze.Serialize.Helper.encodeJson(pMap2));
 	}
 

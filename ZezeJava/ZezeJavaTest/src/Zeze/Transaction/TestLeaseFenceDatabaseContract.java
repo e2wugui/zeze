@@ -2,6 +2,7 @@ package Zeze.Transaction;
 
 import java.util.UUID;
 import Zeze.Config;
+import Zeze.Util.StableHash;
 import harness.Fast;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -24,7 +25,7 @@ public class TestLeaseFenceDatabaseContract {
 		var db = new DatabaseMemory(null, conf);
 		try {
 			var tableName = "t_fence_biz_" + UUID.randomUUID().toString().replace("-", "");
-			var table = assertInstanceOf(Database.AbstractKVTable.class, db.openTable(tableName, Bean.hash32(tableName)));
+			var table = assertInstanceOf(Database.AbstractKVTable.class, db.openTable(tableName, StableHash.hash32(tableName)));
 			try {
 				LeaseFenceDatabaseContractSupport.verifyAll(
 						db, table, LeaseFenceDatabaseContractSupport.ConcurrencyModel.OPTIMISTIC_CONFLICT);

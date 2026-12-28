@@ -336,7 +336,7 @@ public final class BToken extends Zeze.Transaction.Bean implements BTokenReadOnl
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setSerialId(_r_.getLong(_pn_ + "SerialId"));
         setServerId(_r_.getInt(_pn_ + "ServerId"));
         setExpireTime(_r_.getLong(_pn_ + "ExpireTime"));
@@ -345,7 +345,7 @@ public final class BToken extends Zeze.Transaction.Bean implements BTokenReadOnl
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "SerialId", getSerialId());
         _s_.appendInt(_pn_ + "ServerId", getServerId());
         _s_.appendLong(_pn_ + "ExpireTime", getExpireTime());

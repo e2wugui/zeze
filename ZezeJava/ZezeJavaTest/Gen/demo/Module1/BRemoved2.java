@@ -213,13 +213,13 @@ public final class BRemoved2 extends Zeze.Transaction.Bean implements BRemoved2R
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setInt_1(_r_.getInt(_pn_ + "int_1"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "int_1", getInt_1());
     }
 

@@ -351,7 +351,7 @@ public final class BKick extends Zeze.Transaction.Bean implements BKickReadOnly 
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setLinksid(_r_.getLong(_pn_ + "linksid"));
         setCode(_r_.getInt(_pn_ + "code"));
         setDesc(_r_.getString(_pn_ + "desc"));
@@ -362,7 +362,7 @@ public final class BKick extends Zeze.Transaction.Bean implements BKickReadOnly 
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "linksid", getLinksid());
         _s_.appendInt(_pn_ + "code", getCode());
         _s_.appendString(_pn_ + "desc", getDesc());

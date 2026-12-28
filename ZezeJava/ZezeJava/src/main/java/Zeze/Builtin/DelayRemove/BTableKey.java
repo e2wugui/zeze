@@ -278,7 +278,7 @@ public final class BTableKey extends Zeze.Transaction.Bean implements BTableKeyR
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setTableName(_r_.getString(_pn_ + "TableName"));
         if (getTableName() == null)
             setTableName("");
@@ -291,7 +291,7 @@ public final class BTableKey extends Zeze.Transaction.Bean implements BTableKeyR
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "TableName", getTableName());
         _s_.appendBinary(_pn_ + "EncodedKey", getEncodedKey());
         _s_.appendLong(_pn_ + "EnqueueTime", getEnqueueTime());

@@ -110,7 +110,7 @@ public abstract class Bean implements Serializable {
 	public abstract void leaderApplyNoRecursive(Log log);
 
 	public long typeId() {
-		return Zeze.Transaction.Bean.hash64(getClass().getName());
+		return Zeze.Util.StableHash.hash64(getClass().getName());
 	}
 
 	public void buildString(StringBuilder sb, int level) {

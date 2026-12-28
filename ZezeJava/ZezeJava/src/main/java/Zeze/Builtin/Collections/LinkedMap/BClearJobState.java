@@ -239,7 +239,7 @@ public final class BClearJobState extends Zeze.Transaction.Bean implements BClea
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setHeadNodeId(_r_.getLong(_pn_ + "HeadNodeId"));
         setLinkedMapName(_r_.getString(_pn_ + "LinkedMapName"));
         if (getLinkedMapName() == null)
@@ -248,7 +248,7 @@ public final class BClearJobState extends Zeze.Transaction.Bean implements BClea
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "HeadNodeId", getHeadNodeId());
         _s_.appendString(_pn_ + "LinkedMapName", getLinkedMapName());
     }

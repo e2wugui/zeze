@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.StableHash;
 import harness.JdbcTestBackend;
 import harness.TestDatabaseConfig;
 import org.jspecify.annotations.NullMarked;
@@ -37,7 +38,7 @@ abstract class JdbcDatabaseContract {
 		var database = JdbcTestBackend.of(backend()).create(conf);
 		try {
 			var name = "zeze_jdbc_" + UUID.randomUUID().toString().replace("-", "");
-			var raw = database.openTable(name, Bean.hash32(name));
+			var raw = database.openTable(name, StableHash.hash32(name));
 			try {
 				raw.waitReady();
 				var table = assertInstanceOf(Database.AbstractKVTable.class, raw);

@@ -262,14 +262,14 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonList(_Keys, Zeze.Net.Binary.class, _r_.getString(_pn_ + "Keys"));
         setBucketEnd(_r_.getBoolean(_pn_ + "BucketEnd"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Keys", Zeze.Serialize.Helper.encodeJson(_Keys));
         _s_.appendBoolean(_pn_ + "BucketEnd", isBucketEnd());
     }

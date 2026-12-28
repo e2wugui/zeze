@@ -7,6 +7,7 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.KV;
+import Zeze.Util.StableHash;
 import com.amazonaws.services.dynamodbv2.AmazonDynamoDB;
 import com.amazonaws.services.dynamodbv2.AmazonDynamoDBClientBuilder;
 import com.amazonaws.services.dynamodbv2.model.AttributeDefinition;
@@ -98,7 +99,7 @@ public class DatabaseDynamoDb extends Database {
 
 		public OperatesDynamoDb() {
 			var schemaTableName = "Zeze_OperatesDynamoDb_Schemas";
-			dataWithVersion = (TableDynamoDb)openTable(schemaTableName, Bean.hash32(schemaTableName));
+			dataWithVersion = (TableDynamoDb)openTable(schemaTableName, StableHash.hash32(schemaTableName));
 			// schemas 兼容检查早于用户表 waitReady 读取该表，须在此就绪等待。
 			dataWithVersion.waitReady();
 		}

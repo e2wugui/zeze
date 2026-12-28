@@ -360,7 +360,7 @@ public final class BGuildMember extends Zeze.Transaction.Collections.MapValueBea
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setRoleId(_r_.getLong(_pn_ + "RoleId"));
         setPosition(_r_.getInt(_pn_ + "Position"));
         setContribution(_r_.getLong(_pn_ + "Contribution"));
@@ -370,7 +370,7 @@ public final class BGuildMember extends Zeze.Transaction.Collections.MapValueBea
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "RoleId", getRoleId());
         _s_.appendInt(_pn_ + "Position", getPosition());
         _s_.appendLong(_pn_ + "Contribution", getContribution());

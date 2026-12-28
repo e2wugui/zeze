@@ -545,7 +545,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonMap(this, "Puts", _Puts, _r_.getString(_pn_ + "Puts"));
         Zeze.Serialize.Helper.decodeJsonSet(_Deletes, Zeze.Net.Binary.class, _r_.getString(_pn_ + "Deletes"));
         setQueryIp(_r_.getString(_pn_ + "QueryIp"));
@@ -559,7 +559,7 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Puts", Zeze.Serialize.Helper.encodeJson(_Puts));
         _s_.appendString(_pn_ + "Deletes", Zeze.Serialize.Helper.encodeJson(_Deletes));
         _s_.appendString(_pn_ + "QueryIp", getQueryIp());

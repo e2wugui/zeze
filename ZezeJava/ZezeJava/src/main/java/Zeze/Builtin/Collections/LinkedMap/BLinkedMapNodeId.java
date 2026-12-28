@@ -228,14 +228,14 @@ public final class BLinkedMapNodeId extends Zeze.Transaction.Bean implements BLi
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setNodeId(_r_.getLong(_pn_ + "NodeId"));
         setSerialNo(_r_.getLong(_pn_ + "SerialNo"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "NodeId", getNodeId());
         _s_.appendLong(_pn_ + "SerialNo", getSerialNo());
     }

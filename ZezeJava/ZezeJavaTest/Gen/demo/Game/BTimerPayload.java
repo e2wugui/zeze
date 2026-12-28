@@ -316,7 +316,7 @@ public final class BTimerPayload extends Zeze.Transaction.Bean implements BTimer
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setKind(_r_.getInt(_pn_ + "Kind"));
         setTargetId(_r_.getLong(_pn_ + "TargetId"));
         setSubId(_r_.getInt(_pn_ + "SubId"));
@@ -325,7 +325,7 @@ public final class BTimerPayload extends Zeze.Transaction.Bean implements BTimer
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "Kind", getKind());
         _s_.appendLong(_pn_ + "TargetId", getTargetId());
         _s_.appendInt(_pn_ + "SubId", getSubId());

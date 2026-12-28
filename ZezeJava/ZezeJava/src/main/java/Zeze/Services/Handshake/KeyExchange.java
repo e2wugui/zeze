@@ -22,7 +22,7 @@ import Zeze.Net.TcpSocket;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.BitConverter;
@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class KeyExchange extends Rpc<KeyExchange.Arg, KeyExchange.Res> {
 	public static final int ModuleId = 0;
-	public static final int ProtocolId = Bean.hash32(KeyExchange.class.getName()); // 571437512 0x220F71C8
+	public static final int ProtocolId = StableHash.hash32(KeyExchange.class.getName()); // 571437512 0x220F71C8
 	public static final long TypeId = Protocol.makeTypeId(ModuleId, ProtocolId); // 571437512 [00 00 00 00 C8 71 0F 22]
 	public static final BigInteger pubKeyE = BigInteger.valueOf(65537); // RSA公钥中的参数E,固定值
 

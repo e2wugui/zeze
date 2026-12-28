@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 事务终局回滚的 Raft 日志（所有 undo 均已由协调者确认终局，直接物理删除并记 abortedTids 屏障）。 */
 public class LogUndoBatch extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogUndoBatch.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogUndoBatch.class.getName());
 
 	private long tid;
 

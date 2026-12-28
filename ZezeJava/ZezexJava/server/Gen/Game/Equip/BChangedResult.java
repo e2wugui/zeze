@@ -333,7 +333,7 @@ public final class BChangedResult extends Zeze.Transaction.Bean implements BChan
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonMap(this, "ItemsReplace", _ItemsReplace, _r_.getString(_pn_ + "ItemsReplace"));
         Zeze.Serialize.Helper.decodeJsonSet(_ItemsRemove, Integer.class, _r_.getString(_pn_ + "ItemsRemove"));
         setChangeTag(_r_.getInt(_pn_ + "ChangeTag"));
@@ -341,7 +341,7 @@ public final class BChangedResult extends Zeze.Transaction.Bean implements BChan
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "ItemsReplace", Zeze.Serialize.Helper.encodeJson(_ItemsReplace));
         _s_.appendString(_pn_ + "ItemsRemove", Zeze.Serialize.Helper.encodeJson(_ItemsRemove));
         _s_.appendInt(_pn_ + "ChangeTag", getChangeTag());

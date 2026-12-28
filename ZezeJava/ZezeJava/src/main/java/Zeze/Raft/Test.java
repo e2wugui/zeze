@@ -28,6 +28,7 @@ import Zeze.Util.AtomicOutputFile;
 import Zeze.Util.LongHashMap;
 import Zeze.Util.Random;
 import Zeze.Util.RocksDatabase;
+import Zeze.Util.StableHash;
 import Zeze.Util.Task;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskSpec;
@@ -610,7 +611,7 @@ public class Test {
 	}
 
 	public static final class AddCount extends RaftRpc<EmptyBean, BCountResult> {
-		public static final int ProtocolId_ = Bean.hash32(AddCount.class.getName());
+		public static final int ProtocolId_ = StableHash.hash32(AddCount.class.getName());
 		public static final long TypeId_ = ProtocolId_ & 0xffff_ffffL;
 
 		static {
@@ -661,7 +662,7 @@ public class Test {
 	}
 
 	public static final class GetCount extends RaftRpc<EmptyBean, BCountResult> {
-		public static final int ProtocolId_ = Bean.hash32(GetCount.class.getName());
+		public static final int ProtocolId_ = StableHash.hash32(GetCount.class.getName());
 		public static final long TypeId_ = ProtocolId_ & 0xffff_ffffL;
 
 		static {
@@ -710,7 +711,7 @@ public class Test {
 		}
 
 		public static final class AddCount extends Log {
-			public static final int TypeId_ = Bean.hash32(AddCount.class.getName());
+			public static final int TypeId_ = StableHash.hash32(AddCount.class.getName());
 
 			@Override
 			public long typeId() {

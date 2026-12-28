@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import Zeze.Config.DatabaseConf;
 import Zeze.Config.DbType;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseMongoDb;
 import org.junit.jupiter.api.Assertions;
@@ -54,7 +54,7 @@ public class TestDatabaseMongoDb {
 		var db = new DatabaseMongoDb(null, databaseConf);
 		try {
 			var name = "test_walk_" + java.util.UUID.randomUUID().toString().replace("-", "");
-			var table = Assertions.assertInstanceOf(Database.AbstractKVTable.class, db.openTable(name, Bean.hash32(name)));
+			var table = Assertions.assertInstanceOf(Database.AbstractKVTable.class, db.openTable(name, StableHash.hash32(name)));
 			try {
 				try (var trans = db.beginTransaction()) {
 					table.remove(trans, integer(1));
@@ -98,7 +98,7 @@ public class TestDatabaseMongoDb {
 		var db = new DatabaseMongoDb(null, databaseConf);
 		try {
 			var name = "test_fence_" + java.util.UUID.randomUUID().toString().replace("-", "");
-			var table = Assertions.assertInstanceOf(Database.AbstractKVTable.class, db.openTable(name, Bean.hash32(name)));
+			var table = Assertions.assertInstanceOf(Database.AbstractKVTable.class, db.openTable(name, StableHash.hash32(name)));
 			try {
 				LeaseFenceDatabaseContractSupport.verifyAll(
 						db, table, LeaseFenceDatabaseContractSupport.ConcurrencyModel.PESSIMISTIC_ROW_LOCK);

@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 动态 Bean 的修改日志：记录整值替换或对当前载荷的字段编辑。 */
 final class LogDynamic extends LogBean {
-	static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.LogDynamic");
+	static final int TYPE_ID = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.LogDynamic");
 
 	private final DynamicField field;
 	boolean replaced;

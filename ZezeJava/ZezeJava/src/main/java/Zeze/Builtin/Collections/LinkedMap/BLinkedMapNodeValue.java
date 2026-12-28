@@ -254,7 +254,7 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setId(_r_.getString(_pn_ + "Id"));
         if (getId() == null)
             setId("");
@@ -263,7 +263,7 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Id", getId());
         _s_.appendString(_pn_ + "Value", Zeze.Serialize.Helper.encodeJson(_Value));
     }

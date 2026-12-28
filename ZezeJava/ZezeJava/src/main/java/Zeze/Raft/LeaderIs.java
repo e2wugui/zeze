@@ -1,6 +1,6 @@
 package Zeze.Raft;
 
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.EmptyBean;
 
 /**
@@ -8,7 +8,7 @@ import Zeze.Transaction.EmptyBean;
  * 连接建立且自身为 Leader、非 Leader 收到请求需重定向、或选举结束广播时发送。
  */
 public final class LeaderIs extends ProxyableRpc<BLeaderIsArgument, EmptyBean> {
-	public static final int ProtocolId_ = Bean.hash32(LeaderIs.class.getName());
+	public static final int ProtocolId_ = StableHash.hash32(LeaderIs.class.getName());
 	public static final long TypeId_ = ProtocolId_ & 0xffff_ffffL;
 
 	static {

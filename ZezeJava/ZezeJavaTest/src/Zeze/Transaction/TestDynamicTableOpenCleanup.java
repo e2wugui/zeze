@@ -3,6 +3,7 @@ package Zeze.Transaction;
 import java.nio.file.Path;
 import Zeze.Application;
 import Zeze.Config;
+import Zeze.Util.StableHash;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,7 +22,7 @@ public class TestDynamicTableOpenCleanup {
 		int closes;
 
 		OpeningTable(String name, boolean failOpen) {
-			super(Bean.hash32(name), name);
+			super(StableHash.hash32(name), name);
 			this.failOpen = failOpen;
 		}
 

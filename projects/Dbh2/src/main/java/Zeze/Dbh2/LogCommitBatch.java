@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 事务批量提交的 Raft 日志。 */
 public class LogCommitBatch extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogCommitBatch.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogCommitBatch.class.getName());
 
 	private long tid;
 

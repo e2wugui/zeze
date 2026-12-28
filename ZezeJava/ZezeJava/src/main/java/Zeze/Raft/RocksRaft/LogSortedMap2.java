@@ -13,14 +13,14 @@ import org.jspecify.annotations.Nullable;
  * 与 LogMap2 完全对应，只是继承自 LogSortedMap，value 使用 PSortedMap。
  */
 public class LogSortedMap2<K extends Comparable<K>, V extends Bean> extends LogSortedMap<K, V> {
-	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogSortedMap2<");
+	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.LogSortedMap2<");
 
 	private final Set<LogBean> changed = new HashSet<>(); // 收集阶段记录值 bean 的字段修改日志
 	private final Map<K, LogBean> changedWithKey = new TreeMap<>(); // 按 key 索引的字段修改日志，用于编解码与 followerApply
 	private final BeanValueFactory<V> valueFactory;
 
 	static int typeId(Class<?> keyClass, Class<?> valueClass) {
-		return Zeze.Transaction.Bean.hashLog(logTypeIdHead, keyClass, valueClass);
+		return LogTypeId.hashLog(logTypeIdHead, keyClass, valueClass);
 	}
 
 	public LogSortedMap2(Class<K> keyClass, Class<V> valueClass) {

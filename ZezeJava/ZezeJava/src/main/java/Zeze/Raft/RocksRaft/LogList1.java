@@ -8,12 +8,12 @@ import Zeze.Serialize.SerializeHelper;
  * 基础类型 List 容器的增量日志：按结构操作（add/set/remove/clear）记录 OpLog 序列。
  */
 public class LogList1<V> extends LogList<V> {
-	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogList1<");
+	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.LogList1<");
 
 	protected final SerializeHelper.CodecFuncs<V> valueCodecFuncs;
 
 	public LogList1(Class<V> valueClass) {
-		super(Zeze.Transaction.Bean.hashLog(logTypeIdHead, valueClass));
+		super(LogTypeId.hashLog(logTypeIdHead, valueClass));
 		valueCodecFuncs = SerializeHelper.createCodec(valueClass);
 	}
 

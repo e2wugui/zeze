@@ -302,7 +302,7 @@ public final class BSessionValue extends Zeze.Transaction.Bean implements BSessi
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setCreateTime(_r_.getLong(_pn_ + "CreateTime"));
         setExpireTime(_r_.getLong(_pn_ + "ExpireTime"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "Properties", _Properties, _r_.getString(_pn_ + "Properties"));
@@ -310,7 +310,7 @@ public final class BSessionValue extends Zeze.Transaction.Bean implements BSessi
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "CreateTime", getCreateTime());
         _s_.appendLong(_pn_ + "ExpireTime", getExpireTime());
         _s_.appendString(_pn_ + "Properties", Zeze.Serialize.Helper.encodeJson(_Properties));

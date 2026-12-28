@@ -1,7 +1,6 @@
 package Zeze.Util;
 
 import harness.Fast;
-import Zeze.Transaction.Bean;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +25,7 @@ public class TestConsistentHash {
 		}
 		Assertions.assertEquals(0b11110, seen);
 		for (var key : new String[]{"1", "2", "3", "4"}) {
-			var node = ring.get(Bean.hash32(key));
+			var node = ring.get(StableHash.hash32(key));
 			Assertions.assertNotNull(node);
 			Assertions.assertTrue(node >= 1 && node <= 4);
 		}

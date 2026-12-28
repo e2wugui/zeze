@@ -149,6 +149,8 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
     }
 
     public void assign(BSearch _o_) {
+        if (_o_ == this)
+            return;
         setId(_o_.getId());
         setLimit(_o_.getLimit());
         setReset(_o_.isReset());
@@ -206,16 +208,16 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -351,7 +353,7 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setId(_r_.getLong(_pn_ + "Id"));
         setLimit(_r_.getInt(_pn_ + "Limit"));
         setReset(_r_.getBoolean(_pn_ + "Reset"));
@@ -362,7 +364,7 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "Id", getId());
         _s_.appendInt(_pn_ + "Limit", getLimit());
         _s_.appendBoolean(_pn_ + "Reset", isReset());
@@ -467,6 +469,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSearch.Data _o_) {
+        if (_o_ == this)
+            return;
         _Id = _o_._Id;
         _Limit = _o_._Limit;
         _Reset = _o_._Reset;
@@ -518,12 +522,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

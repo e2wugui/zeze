@@ -421,7 +421,7 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
         } finally {
             _p_.removeLast();
         }
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonMap(this, "positions", _positions, _r_.getString(_pn_ + "positions"));
         Zeze.Serialize.Helper.decodeJsonList(_history, demo.PagePosition.class, _r_.getString(_pn_ + "history"));
         Zeze.Serialize.Helper.decodeJsonGTable1(this, "cells", _cells, _r_.getString(_pn_ + "cells"));
@@ -432,7 +432,7 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
         _p_.add("cursor");
         getCursor().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "positions", Zeze.Serialize.Helper.encodeJson(_positions));
         _s_.appendString(_pn_ + "history", Zeze.Serialize.Helper.encodeJson(_history));
         _s_.appendString(_pn_ + "cells", Zeze.Serialize.Helper.encodeJson(_cells));

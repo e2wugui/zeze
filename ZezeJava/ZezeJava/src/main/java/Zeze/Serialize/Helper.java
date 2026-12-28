@@ -3,6 +3,7 @@ package Zeze.Serialize;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,9 +21,20 @@ import org.jspecify.annotations.Nullable;
 
 /** 生成代码的编解码辅助：向量/四元数的 SQL 列装卸载，以及各容器类型的 JSON 解码。 */
 public class Helper {
+	/** 嵌套 SQL 列名前缀，每层字段名后追加下划线，根层返回空串。 */
+	public static String parentsToName(Collection<String> parents) {
+		if (parents.isEmpty())
+			return "";
+
+		var sb = new StringBuilder();
+		for (var name : parents)
+			sb.append(name).append('_');
+		return sb.toString();
+	}
+
 	public static Vector2 decodeVector2(ArrayList<String> parents,
 												 ResultSet rs) throws SQLException {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		var x = rs.getFloat(_parents_name_ + "x");
 		var y = rs.getFloat(_parents_name_ + "y");
 		return new Vector2(x, y);
@@ -30,7 +42,7 @@ public class Helper {
 
 	public static Vector3 decodeVector3(ArrayList<String> parents,
 												 ResultSet rs) throws SQLException {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		var x = rs.getFloat(_parents_name_ + "x");
 		var y = rs.getFloat(_parents_name_ + "y");
 		var z = rs.getFloat(_parents_name_ + "z");
@@ -39,7 +51,7 @@ public class Helper {
 
 	public static Vector4 decodeVector4(ArrayList<String> parents,
 												 ResultSet rs) throws SQLException {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		var x = rs.getFloat(_parents_name_ + "x");
 		var y = rs.getFloat(_parents_name_ + "y");
 		var z = rs.getFloat(_parents_name_ + "z");
@@ -49,7 +61,7 @@ public class Helper {
 
 	public static Quaternion decodeQuaternion(ArrayList<String> parents,
 													   ResultSet rs) throws SQLException {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		var x = rs.getFloat(_parents_name_ + "x");
 		var y = rs.getFloat(_parents_name_ + "y");
 		var z = rs.getFloat(_parents_name_ + "z");
@@ -59,7 +71,7 @@ public class Helper {
 
 	public static Vector2Int decodeVector2Int(ArrayList<String> parents,
 													   ResultSet rs) throws SQLException {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		var x = rs.getInt(_parents_name_ + "x");
 		var y = rs.getInt(_parents_name_ + "y");
 		return new Vector2Int(x, y);
@@ -67,7 +79,7 @@ public class Helper {
 
 	public static Vector3Int decodeVector3Int(ArrayList<String> parents,
 													   ResultSet rs) throws SQLException {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		var x = rs.getInt(_parents_name_ + "x");
 		var y = rs.getInt(_parents_name_ + "y");
 		var z = rs.getInt(_parents_name_ + "z");
@@ -76,14 +88,14 @@ public class Helper {
 
 	public static void encodeVector2(Vector2 value, ArrayList<String> parents,
 									 SQLStatement st) {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		st.appendFloat(_parents_name_ + "x", value.x);
 		st.appendFloat(_parents_name_ + "y", value.y);
 	}
 
 	public static void encodeVector3(Vector3 value, ArrayList<String> parents,
 									 SQLStatement st) {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		st.appendFloat(_parents_name_ + "x", value.x);
 		st.appendFloat(_parents_name_ + "y", value.y);
 		st.appendFloat(_parents_name_ + "z", value.z);
@@ -91,7 +103,7 @@ public class Helper {
 
 	public static void encodeVector4(Vector4 value, ArrayList<String> parents,
 									 SQLStatement st) {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		st.appendFloat(_parents_name_ + "x", value.x);
 		st.appendFloat(_parents_name_ + "y", value.y);
 		st.appendFloat(_parents_name_ + "z", value.z);
@@ -100,7 +112,7 @@ public class Helper {
 
 	public static void encodeQuaternion(Quaternion value, ArrayList<String> parents,
 										SQLStatement st) {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		st.appendFloat(_parents_name_ + "x", value.x);
 		st.appendFloat(_parents_name_ + "y", value.y);
 		st.appendFloat(_parents_name_ + "z", value.z);
@@ -109,14 +121,14 @@ public class Helper {
 
 	public static void encodeVector2Int(Vector2Int value, ArrayList<String> parents,
 										SQLStatement st) {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		st.appendInt(_parents_name_ + "x", value.x);
 		st.appendInt(_parents_name_ + "y", value.y);
 	}
 
 	public static void encodeVector3Int(Vector3Int value, ArrayList<String> parents,
 										SQLStatement st) {
-		var _parents_name_ = Zeze.Transaction.Bean.parentsToName(parents);
+		var _parents_name_ = parentsToName(parents);
 		st.appendInt(_parents_name_ + "x", value.x);
 		st.appendInt(_parents_name_ + "y", value.y);
 		st.appendInt(_parents_name_ + "z", value.z);

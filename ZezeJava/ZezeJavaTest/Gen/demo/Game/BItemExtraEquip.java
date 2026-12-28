@@ -461,7 +461,7 @@ public final class BItemExtraEquip extends Zeze.Transaction.Bean implements BIte
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setEnhanceLevel(_r_.getInt(_pn_ + "EnhanceLevel"));
         setDurability(_r_.getInt(_pn_ + "Durability"));
         setSocketCount(_r_.getInt(_pn_ + "SocketCount"));
@@ -474,7 +474,7 @@ public final class BItemExtraEquip extends Zeze.Transaction.Bean implements BIte
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "EnhanceLevel", getEnhanceLevel());
         _s_.appendInt(_pn_ + "Durability", getDurability());
         _s_.appendInt(_pn_ + "SocketCount", getSocketCount());

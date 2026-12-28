@@ -12,14 +12,14 @@ import org.jspecify.annotations.Nullable;
  * encode 侧按最终 map 现值过滤陈旧条目。
  */
 public class LogMap2<K, V extends Bean> extends LogMap<K, V> {
-	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogMap2<");
+	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.LogMap2<");
 
 	private final HashSet<LogBean> changed = new HashSet<>(); // 收集阶段记录值 bean 的字段修改日志
 	private final HashMap<K, LogBean> changedWithKey = new HashMap<>(); // 按 key 索引的字段修改日志，用于编解码与 followerApply
 	private final BeanValueFactory<V> valueFactory;
 
 	static int typeId(Class<?> keyClass, Class<?> valueClass) {
-		return Zeze.Transaction.Bean.hashLog(logTypeIdHead, keyClass, valueClass);
+		return LogTypeId.hashLog(logTypeIdHead, keyClass, valueClass);
 	}
 
 	public LogMap2(Class<K> keyClass, Class<V> valueClass) {

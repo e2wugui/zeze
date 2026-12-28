@@ -239,7 +239,7 @@ public final class BConcurrentKey implements Zeze.Transaction.BeanKey, Comparabl
     }
 
     private BConcurrentKey(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _RankType = _r_.getInt(_pn_ + "RankType");
         _ConcurrentId = _r_.getInt(_pn_ + "ConcurrentId");
         _TimeType = _r_.getInt(_pn_ + "TimeType");
@@ -249,7 +249,7 @@ public final class BConcurrentKey implements Zeze.Transaction.BeanKey, Comparabl
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "RankType", _RankType);
         _s_.appendInt(_pn_ + "ConcurrentId", _ConcurrentId);
         _s_.appendInt(_pn_ + "TimeType", _TimeType);

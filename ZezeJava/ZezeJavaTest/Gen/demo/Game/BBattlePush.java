@@ -492,7 +492,7 @@ public final class BBattlePush extends Zeze.Transaction.Bean implements BBattleP
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setRoomId(_r_.getInt(_pn_ + "RoomId"));
         setTickSeq(_r_.getLong(_pn_ + "TickSeq"));
         setAliveMonsters(_r_.getInt(_pn_ + "AliveMonsters"));
@@ -505,7 +505,7 @@ public final class BBattlePush extends Zeze.Transaction.Bean implements BBattleP
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "RoomId", getRoomId());
         _s_.appendLong(_pn_ + "TickSeq", getTickSeq());
         _s_.appendInt(_pn_ + "AliveMonsters", getAliveMonsters());

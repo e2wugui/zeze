@@ -612,7 +612,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setItemId(_r_.getInt(_pn_ + "ItemId"));
         setCount(_r_.getInt(_pn_ + "Count"));
         setAtk(_r_.getInt(_pn_ + "Atk"));
@@ -626,7 +626,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "ItemId", getItemId());
         _s_.appendInt(_pn_ + "Count", getCount());
         _s_.appendInt(_pn_ + "Atk", getAtk());

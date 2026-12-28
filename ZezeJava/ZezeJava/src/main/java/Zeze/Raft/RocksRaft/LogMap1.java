@@ -8,12 +8,12 @@ import Zeze.Serialize.SerializeHelper;
  * 基础类型 Map 容器的增量日志：单容器 modified 记键差量，value 非 null 为 put、null 为 remove。
  */
 public class LogMap1<K, V> extends LogMap<K, V> {
-	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogMap1<");
+	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.LogMap1<");
 
 	protected final SerializeHelper.CodecFuncs<V> valueCodecFuncs;
 
 	public LogMap1(Class<K> keyClass, Class<V> valueClass) {
-		this(Zeze.Transaction.Bean.hashLog(logTypeIdHead, keyClass, valueClass),
+		this(LogTypeId.hashLog(logTypeIdHead, keyClass, valueClass),
 				SerializeHelper.createCodec(keyClass), SerializeHelper.createCodec(valueClass));
 	}
 

@@ -21,7 +21,7 @@ public class CollMap1<K, V> extends CollMap<K, V> {
 	public CollMap1(Class<K> keyClass, Class<V> valueClass) {
 		keyCodecFuncs = SerializeHelper.createCodec(keyClass);
 		valueCodecFuncs = SerializeHelper.createCodec(valueClass);
-		logTypeId = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.LogMap1<"
+		logTypeId = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.LogMap1<"
 				+ Reflect.getStableName(keyClass) + ", " + Reflect.getStableName(valueClass) + '>');
 	}
 

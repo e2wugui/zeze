@@ -18,7 +18,7 @@ import Zeze.Services.Handshake.CHandshake;
 import Zeze.Services.Handshake.Constant;
 import Zeze.Services.Handshake.SHandshake;
 import Zeze.Services.Handshake.SHandshake0;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.TransactionLevel;
@@ -40,7 +40,7 @@ public class TestHandshakeGate {
 	/** 非握手应用协议（moduleId 远离握手模块 0），模拟明文直连携带的业务协议。 */
 	private static final class PlaintextEcho extends Protocol<EmptyBean> {
 		public static final int ModuleId_ = 0x7f23;
-		public static final int ProtocolId_ = Bean.hash32(PlaintextEcho.class.getName());
+		public static final int ProtocolId_ = StableHash.hash32(PlaintextEcho.class.getName());
 		public static final long TypeId_ = ((long)ModuleId_ << 32) | (ProtocolId_ & 0xffff_ffffL);
 
 		static {

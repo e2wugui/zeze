@@ -44,7 +44,7 @@ public class TestRaftUniqueRequestApply {
 	}
 
 	private static final class CountingLog extends Log {
-		static final int TypeId_ = Zeze.Transaction.Bean.hash32(CountingLog.class.getName());
+		static final int TypeId_ = Zeze.Util.StableHash.hash32(CountingLog.class.getName());
 
 		CountingLog() {
 			super(null);

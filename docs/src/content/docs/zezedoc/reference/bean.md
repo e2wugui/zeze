@@ -278,6 +278,20 @@ PlayerData data = player.toData();
 Player copy = player.copy();   // 非托管副本
 ```
 
+## Java 静态工具方法迁移
+
+升级前如果直接调用了 `Zeze.Transaction.Bean` 的静态工具方法，请按下表迁移并重新编译。使用与框架配套的生成器重新生成 Java 代码，更新 SQL 列名拼接调用。旧版生成代码直接运行在新版框架上可能抛出 `NoSuchMethodError`。
+
+| 原 Bean 方法 | 新入口 |
+|---|---|
+| `hash32`、`hash64` | `Zeze.Util.StableHash` 的同名方法 |
+| `hashLog` | `Zeze.Raft.RocksRaft.LogTypeId.hashLog` |
+| `parentsToName` | `Zeze.Serialize.Helper.parentsToName` |
+| `toBeanList`、`toDataList` | `PList2.addAllData`、`PList2.toDataList` |
+| `toBeanMap`、`toDataMap` | `PMap2` 和 `PSortedMap2` 的 `putAllData`、`toDataMap` |
+
+普通 Java 集合可逐项调用 `Data.toBean()` 或 `Bean.toData()`。追加到已有列表时保留原有元素，写入映射时覆盖同键的旧值。
+
 ## 相关文档
 
 - [solution.xml 参考](./solution-xml.md) — XML 声明语法、所有元素属性

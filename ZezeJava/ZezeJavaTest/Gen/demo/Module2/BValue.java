@@ -344,7 +344,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setS(_r_.getInt(_pn_ + "s"));
         Zeze.Serialize.Helper.decodeJsonList(_plist, Integer.class, _r_.getString(_pn_ + "plist"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "psortedmap", _psortedmap, _r_.getString(_pn_ + "psortedmap"));
@@ -352,7 +352,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "s", getS());
         _s_.appendString(_pn_ + "plist", Zeze.Serialize.Helper.encodeJson(_plist));
         _s_.appendString(_pn_ + "psortedmap", Zeze.Serialize.Helper.encodeJson(_psortedmap));

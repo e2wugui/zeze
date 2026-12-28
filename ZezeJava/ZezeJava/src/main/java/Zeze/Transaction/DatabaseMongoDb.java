@@ -8,6 +8,7 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.KV;
+import Zeze.Util.StableHash;
 import Zeze.Util.Task;
 import com.mongodb.ErrorCategory;
 import com.mongodb.MongoBulkWriteException;
@@ -461,7 +462,7 @@ public class DatabaseMongoDb extends Database {
 
 		public OperatesMongoDb() {
 			var schemaTableName = "Zeze_OperatesMongoDb_Schemas";
-			dataWithVersion = (TableMongoDb)openTable(schemaTableName, Bean.hash32(schemaTableName));
+			dataWithVersion = (TableMongoDb)openTable(schemaTableName, StableHash.hash32(schemaTableName));
 			// 控制面 CAS 强制多数派写与主节点读，杜绝 w=1 故障回滚或 secondaryPreferred 读到滞后从库
 			var col = dataWithVersion.collection;
 			var maj = col.withWriteConcern(WriteConcern.MAJORITY);

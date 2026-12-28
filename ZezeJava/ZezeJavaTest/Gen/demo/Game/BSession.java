@@ -360,7 +360,7 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setLastActive(_r_.getLong(_pn_ + "LastActive"));
         setRoomId(_r_.getInt(_pn_ + "RoomId"));
         setConnId(_r_.getInt(_pn_ + "ConnId"));
@@ -370,7 +370,7 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "LastActive", getLastActive());
         _s_.appendInt(_pn_ + "RoomId", getRoomId());
         _s_.appendInt(_pn_ + "ConnId", getConnId());

@@ -10,7 +10,7 @@ import Zeze.Net.Acceptor;
 import Zeze.Net.ServiceConf;
 import Zeze.Raft.LogSequence;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.Database.AbstractKVTable;
 import Zeze.Util.Task;
 import org.jspecify.annotations.Nullable;
@@ -85,7 +85,7 @@ public final class Dbh2TestEnv {
 			database = newDatabase(dbh2AgentManager, "dbh2TestDb");
 			for (int i = 0; i < 4; ++i) {
 				var tableName = "table" + i;
-				tables.add((Database.AbstractKVTable)database.openTable(tableName, Bean.hash32(tableName)));
+				tables.add((Database.AbstractKVTable)database.openTable(tableName, StableHash.hash32(tableName)));
 			}
 			for (var table : tables)
 				table.waitReady();

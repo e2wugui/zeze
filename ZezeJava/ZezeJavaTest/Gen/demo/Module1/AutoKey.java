@@ -155,7 +155,7 @@ public final class AutoKey implements Zeze.Transaction.BeanKey, Comparable<AutoK
     }
 
     private AutoKey(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _Name = _r_.getString(_pn_ + "Name");
         if (_Name == null)
             _Name = "";
@@ -164,7 +164,7 @@ public final class AutoKey implements Zeze.Transaction.BeanKey, Comparable<AutoK
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Name", _Name);
         _s_.appendLong(_pn_ + "LocalId", _LocalId);
     }

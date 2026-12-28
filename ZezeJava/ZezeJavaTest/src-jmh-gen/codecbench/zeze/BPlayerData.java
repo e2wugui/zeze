@@ -452,7 +452,7 @@ public final class BPlayerData extends Zeze.Transaction.Bean implements BPlayerD
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setRoleId(_r_.getLong(_pn_ + "roleId"));
         setName(_r_.getString(_pn_ + "name"));
         if (getName() == null)
@@ -464,7 +464,7 @@ public final class BPlayerData extends Zeze.Transaction.Bean implements BPlayerD
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "roleId", getRoleId());
         _s_.appendString(_pn_ + "name", getName());
         _s_.appendString(_pn_ + "items", Zeze.Serialize.Helper.encodeJson(_items));

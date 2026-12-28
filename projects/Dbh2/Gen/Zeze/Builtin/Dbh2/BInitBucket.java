@@ -267,7 +267,7 @@ public final class BInitBucket extends Zeze.Transaction.Bean implements BInitBuc
         _p_.add("Meta");
         _Meta.decodeResultSet(_p_, _r_);
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setMigrationId(_r_.getLong(_pn_ + "MigrationId"));
     }
 
@@ -276,7 +276,7 @@ public final class BInitBucket extends Zeze.Transaction.Bean implements BInitBuc
         _p_.add("Meta");
         _Meta.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "MigrationId", getMigrationId());
     }
 

@@ -382,7 +382,7 @@ public final class BImportBatch extends Zeze.Transaction.Bean implements BImport
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setMigrationId(_r_.getLong(_pn_ + "MigrationId"));
         setSourceTerm(_r_.getLong(_pn_ + "SourceTerm"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "Puts", _Puts, _r_.getString(_pn_ + "Puts"));
@@ -391,7 +391,7 @@ public final class BImportBatch extends Zeze.Transaction.Bean implements BImport
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "MigrationId", getMigrationId());
         _s_.appendLong(_pn_ + "SourceTerm", getSourceTerm());
         _s_.appendString(_pn_ + "Puts", Zeze.Serialize.Helper.encodeJson(_Puts));

@@ -232,7 +232,7 @@ public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnl
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setRoleId(_r_.getLong(_pn_ + "RoleId"));
         setOnlineSetName(_r_.getString(_pn_ + "OnlineSetName"));
         if (getOnlineSetName() == null)
@@ -241,7 +241,7 @@ public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnl
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "RoleId", getRoleId());
         _s_.appendString(_pn_ + "OnlineSetName", getOnlineSetName());
     }

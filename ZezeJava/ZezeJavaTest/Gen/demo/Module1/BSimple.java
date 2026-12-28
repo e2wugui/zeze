@@ -369,7 +369,7 @@ public final class BSimple extends Zeze.Transaction.Collections.MapValueBean imp
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setInt_1(_r_.getInt(_pn_ + "int_1"));
         setLong2(_r_.getLong(_pn_ + "long2"));
         setString3(_r_.getString(_pn_ + "string3"));
@@ -382,7 +382,7 @@ public final class BSimple extends Zeze.Transaction.Collections.MapValueBean imp
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "int_1", getInt_1());
         _s_.appendLong(_pn_ + "long2", getLong2());
         _s_.appendString(_pn_ + "string3", getString3());

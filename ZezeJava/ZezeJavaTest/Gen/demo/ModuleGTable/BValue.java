@@ -428,7 +428,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonGTable1(this, "gTable", _gTable, _r_.getString(_pn_ + "gTable"));
         Zeze.Serialize.Helper.decodeJsonGTable1(this, "gTable2", _gTable2, _r_.getString(_pn_ + "gTable2"));
         Zeze.Serialize.Helper.decodeJsonGTable2(this, "gTable3", _gTable3, _r_.getString(_pn_ + "gTable3"));
@@ -437,7 +437,7 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "gTable", Zeze.Serialize.Helper.encodeJson(_gTable));
         _s_.appendString(_pn_ + "gTable2", Zeze.Serialize.Helper.encodeJson(_gTable2));
         _s_.appendString(_pn_ + "gTable3", Zeze.Serialize.Helper.encodeJson(_gTable3));

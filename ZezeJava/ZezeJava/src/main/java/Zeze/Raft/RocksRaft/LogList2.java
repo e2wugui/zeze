@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  * encode 侧按 addSet 身份过滤冗余条目。
  */
 public class LogList2<V extends Bean> extends LogList<V> {
-	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogList2<");
+	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.LogList2<");
 
 	private final HashMap<LogBean, OutInt> changed = new HashMap<>(); // 收集阶段记录值 bean 的字段修改日志
 	// 本日志结构操作携带的 bean 身份集合：这些 bean 已由 opLogs 编码最终状态，encode 时据此剔除冗余 changed。
@@ -22,7 +22,7 @@ public class LogList2<V extends Bean> extends LogList<V> {
 	private final BeanValueFactory<V> valueFactory;
 
 	static int typeId(Class<?> valueClass) {
-		return Zeze.Transaction.Bean.hashLog(logTypeIdHead, valueClass);
+		return LogTypeId.hashLog(logTypeIdHead, valueClass);
 	}
 
 	public LogList2(Class<V> valueClass) {

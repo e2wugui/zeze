@@ -17,6 +17,7 @@ import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.FastLock;
 import Zeze.Util.LongHashMap;
 import Zeze.Util.Reflect;
+import Zeze.Util.StableHash;
 import Zeze.Util.Task;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -143,10 +144,10 @@ public final class BeanFactory {
 		long typeId;
 		LongHashMap<Object> classNameMap;
 		if (className.endsWith("$Data")) {
-			typeId = Bean.hash64(className.substring(0, className.length() - 5));
+			typeId = StableHash.hash64(className.substring(0, className.length() - 5));
 			classNameMap = allDataClassNameMap;
 		} else {
-			typeId = Bean.hash64(className);
+			typeId = StableHash.hash64(className);
 			classNameMap = allClassNameMap;
 		}
 		var oldObj = classNameMap.put(typeId, className);

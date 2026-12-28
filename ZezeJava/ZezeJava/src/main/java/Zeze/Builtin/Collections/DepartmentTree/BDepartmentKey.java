@@ -154,7 +154,7 @@ public final class BDepartmentKey implements Zeze.Transaction.BeanKey, Comparabl
     }
 
     private BDepartmentKey(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _Owner = _r_.getString(_pn_ + "Owner");
         if (_Owner == null)
             _Owner = "";
@@ -163,7 +163,7 @@ public final class BDepartmentKey implements Zeze.Transaction.BeanKey, Comparabl
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Owner", _Owner);
         _s_.appendLong(_pn_ + "DepartmentId", _DepartmentId);
     }

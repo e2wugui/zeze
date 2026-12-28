@@ -295,7 +295,7 @@ public final class BUserState extends Zeze.Transaction.Bean implements BUserStat
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setContext(_r_.getString(_pn_ + "context"));
         if (getContext() == null)
             setContext("");
@@ -310,7 +310,7 @@ public final class BUserState extends Zeze.Transaction.Bean implements BUserStat
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "context", getContext());
         _s_.appendBinary(_pn_ + "contextx", getContextx());
         _s_.appendString(_pn_ + "onlineSetName", getOnlineSetName());

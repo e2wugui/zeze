@@ -11,7 +11,7 @@ import Zeze.Serialize.IByteBuffer;
  * short 落盘日志：序列化 short 字段的新值。
  */
 public class LogShort extends Log {
-	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<short>");
+	private static final int TYPE_ID = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.Log<short>");
 
 	public short value;
 

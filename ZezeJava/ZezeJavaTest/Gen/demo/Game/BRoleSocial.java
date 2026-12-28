@@ -438,7 +438,7 @@ public final class BRoleSocial extends Zeze.Transaction.Bean implements BRoleSoc
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonMap(this, "Friends", _Friends, _r_.getString(_pn_ + "Friends"));
         Zeze.Serialize.Helper.decodeJsonSet(_Blocked, Long.class, _r_.getString(_pn_ + "Blocked"));
         Zeze.Serialize.Helper.decodeJsonList(_RecentPartners, Long.class, _r_.getString(_pn_ + "RecentPartners"));
@@ -450,7 +450,7 @@ public final class BRoleSocial extends Zeze.Transaction.Bean implements BRoleSoc
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Friends", Zeze.Serialize.Helper.encodeJson(_Friends));
         _s_.appendString(_pn_ + "Blocked", Zeze.Serialize.Helper.encodeJson(_Blocked));
         _s_.appendString(_pn_ + "RecentPartners", Zeze.Serialize.Helper.encodeJson(_RecentPartners));

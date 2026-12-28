@@ -456,7 +456,7 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setMaster(_r_.getString(_pn_ + "Master"));
         if (getMaster() == null)
             setMaster("");
@@ -475,7 +475,7 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Master", getMaster());
         _s_.appendString(_pn_ + "Database", getDatabase());
         _s_.appendString(_pn_ + "Table", getTable());

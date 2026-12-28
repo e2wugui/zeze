@@ -12,7 +12,7 @@ import Zeze.Net.AsyncSocket;
 import Zeze.Net.DatagramSession;
 import Zeze.Net.Protocol;
 import Zeze.Net.Service;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.ReplayAttackGrowRange;
@@ -171,7 +171,7 @@ class TestDatagramOnCloseService extends Service {
 }
 
 class ProtoValue extends Protocol<BValue> {
-	public static final int ProtocolId_ = Bean.hash32(ProtoValue.class.getName()); // 1138220698
+	public static final int ProtocolId_ = StableHash.hash32(ProtoValue.class.getName()); // 1138220698
 	public static final long TypeId_ = ProtocolId_ & 0xffff_ffffL; // 1138220698
 
 	@Override

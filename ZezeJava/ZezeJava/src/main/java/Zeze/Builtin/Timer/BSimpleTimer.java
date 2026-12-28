@@ -628,7 +628,7 @@ public final class BSimpleTimer extends Zeze.Transaction.Bean implements BSimple
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setDelay(_r_.getLong(_pn_ + "Delay"));
         setPeriod(_r_.getLong(_pn_ + "Period"));
         setRemainTimes(_r_.getLong(_pn_ + "RemainTimes"));
@@ -646,7 +646,7 @@ public final class BSimpleTimer extends Zeze.Transaction.Bean implements BSimple
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "Delay", getDelay());
         _s_.appendLong(_pn_ + "Period", getPeriod());
         _s_.appendLong(_pn_ + "RemainTimes", getRemainTimes());

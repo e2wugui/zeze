@@ -255,17 +255,17 @@ public class PSortedMap2<K extends Comparable<K>, V extends MapValueBean> extend
 	}
 
 	public <D extends Data> void putAllData(Map<K, D> dataMap) {
-		Bean.toBeanMap(dataMap, this);
+		CollectionData.toBeanMap(dataMap, this);
 	}
 
 	public <D extends Data> void toDataMap(Map<K, D> dataMap) {
-		Bean.toDataMap(getMap(), dataMap);
+		CollectionData.toDataMap(getMap(), dataMap);
 	}
 
 	public <D extends Data> HashMap<K, D> toDataMap() {
 		var beanMap = getMap();
 		var dataMap = new HashMap<K, D>(((beanMap.size() + 2) / 3) * 4);
-		Bean.toDataMap(beanMap, dataMap);
+		CollectionData.toDataMap(beanMap, dataMap);
 		return dataMap;
 	}
 

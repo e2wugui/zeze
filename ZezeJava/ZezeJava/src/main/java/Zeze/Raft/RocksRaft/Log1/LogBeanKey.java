@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import Zeze.Raft.RocksRaft.Bean;
 import Zeze.Raft.RocksRaft.Log;
+import Zeze.Raft.RocksRaft.LogTypeId;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Encodable;
@@ -14,7 +15,7 @@ import Zeze.Util.Reflect;
 
 /** RocksRaft 存储的 BeanKey 字段修改日志；亦兼作记录 put/remove（value=null 即 remove）。 */
 public class LogBeanKey<T extends Encodable> extends Log {
-	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.Log<");
+	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.Log<");
 
 	// 按类型缓存解码器，同时保持既有的日志 typeId 计算规则。
 	private record TypeInfo(int logTypeId, Function<IByteBuffer, ?> valueDecoder) {
@@ -22,7 +23,7 @@ public class LogBeanKey<T extends Encodable> extends Log {
 
 		private static TypeInfo of(Class<?> cls) {
 			return typeInfos.computeIfAbsent(cls,
-					c -> new TypeInfo(Zeze.Transaction.Bean.hashLog(logTypeIdHead, c),
+					c -> new TypeInfo(LogTypeId.hashLog(logTypeIdHead, c),
 							BeanKey.class.isAssignableFrom(c) ? SerializeHelper.createDecodeFunc(c)
 									: SerializeHelper.createCodec(c, Reflect.getDefaultConstructor(c)).decoder));
 		}

@@ -2,7 +2,6 @@ package Zeze.Util;
 
 import java.util.HashMap;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Bean;
 import org.jspecify.annotations.Nullable;
 import Zeze.Util.SortedMap.HashFunc;
 
@@ -105,7 +104,7 @@ public class ConsistentHash<E extends Comparable<E>> extends FastRWLock {
 
 	private static Integer [] genVirtualIds(String nodeKey) {
 		var virtual = new Integer[160];
-		var r = new StableRandom(Bean.hash64(nodeKey));
+		var r = new StableRandom(StableHash.hash64(nodeKey));
 		for (int i = 0, n = virtual.length; i < n; i++)
 			virtual[i] = r.next();
 		return virtual;

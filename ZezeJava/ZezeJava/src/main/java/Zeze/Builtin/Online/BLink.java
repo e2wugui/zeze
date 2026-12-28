@@ -182,7 +182,7 @@ public final class BLink implements Zeze.Transaction.BeanKey, Comparable<BLink> 
     }
 
     private BLink(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _LinkName = _r_.getString(_pn_ + "LinkName");
         if (_LinkName == null)
             _LinkName = "";
@@ -192,7 +192,7 @@ public final class BLink implements Zeze.Transaction.BeanKey, Comparable<BLink> 
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "LinkName", _LinkName);
         _s_.appendLong(_pn_ + "LinkSid", _LinkSid);
         _s_.appendInt(_pn_ + "State", _State);

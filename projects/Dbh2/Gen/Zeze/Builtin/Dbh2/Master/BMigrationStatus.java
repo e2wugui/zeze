@@ -263,7 +263,7 @@ public final class BMigrationStatus extends Zeze.Transaction.Bean implements BMi
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setStatus(_r_.getInt(_pn_ + "Status"));
         _p_.add("Plan");
         _Plan.decodeResultSet(_p_, _r_);
@@ -272,7 +272,7 @@ public final class BMigrationStatus extends Zeze.Transaction.Bean implements BMi
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "Status", getStatus());
         _p_.add("Plan");
         _Plan.encodeSQLStatement(_p_, _s_);

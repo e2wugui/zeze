@@ -220,14 +220,14 @@ public final class BFighter extends Zeze.Transaction.Bean implements BFighterRea
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setAttack(_r_.getFloat(_pn_ + "Attack"));
         setDefence(_r_.getFloat(_pn_ + "Defence"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendFloat(_pn_ + "Attack", getAttack());
         _s_.appendFloat(_pn_ + "Defence", getDefence());
     }

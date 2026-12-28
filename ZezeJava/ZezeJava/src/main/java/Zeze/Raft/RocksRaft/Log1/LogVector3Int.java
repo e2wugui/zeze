@@ -12,7 +12,7 @@ import Zeze.Serialize.Vector3Int;
  * Vector3Int 落盘日志：序列化 vector3int 字段的新值。
  */
 public class LogVector3Int extends Log {
-	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<vector3int>");
+	private static final int TYPE_ID = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.Log<vector3int>");
 
 	public Vector3Int value = Vector3Int.ZERO;
 

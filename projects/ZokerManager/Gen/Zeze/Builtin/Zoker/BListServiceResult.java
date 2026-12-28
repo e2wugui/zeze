@@ -47,19 +47,14 @@ public final class BListServiceResult extends Zeze.Transaction.Bean implements B
     }
 
     public void assign(BListServiceResult.Data _o_) {
-        _Services.clear();
-        for (var _e_ : _o_._Services) {
-            var _v_ = new Zeze.Builtin.Zoker.BService();
-            _v_.assign(_e_);
-            _Services.add(_v_);
-        }
+        _Services.assignData(_o_._Services);
         _unknown_ = null;
     }
 
     public void assign(BListServiceResult _o_) {
-        _Services.clear();
-        for (var _e_ : _o_._Services)
-            _Services.add(_e_.copy());
+        if (_o_ == this)
+            return;
+        _Services.assign(_o_._Services);
         _unknown_ = _o_._unknown_;
     }
 
@@ -116,16 +111,16 @@ public final class BListServiceResult extends Zeze.Transaction.Bean implements B
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -145,17 +140,12 @@ public final class BListServiceResult extends Zeze.Transaction.Bean implements B
         var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;
         int _i_ = 0;
         {
-            var _x_ = _Services;
+            var _x_ = _Services.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                Zeze.Collections.Persistents.encodeList(_x_, _o_);
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -215,13 +205,13 @@ public final class BListServiceResult extends Zeze.Transaction.Bean implements B
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonList(_Services, Zeze.Builtin.Zoker.BService.class, _r_.getString(_pn_ + "Services"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Services", Zeze.Serialize.Helper.encodeJson(_Services));
     }
 
@@ -279,17 +269,16 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BListServiceResult _o_) {
         _Services.clear();
-        for (var _e_ : _o_._Services) {
-            var _v_ = new Zeze.Builtin.Zoker.BService.Data();
-            _v_.assign(_e_);
-            _Services.add(_v_);
-        }
+        _o_._Services.toDataList(_Services);
     }
 
     public void assign(BListServiceResult.Data _o_) {
+        if (_o_ == this)
+            return;
         _Services.clear();
-        for (var _e_ : _o_._Services)
-            _Services.add(_e_.copy());
+        _Services.ensureCapacity(_o_._Services.size());
+        for (int _i_ = 0, _n_ = _o_._Services.size(); _i_ < _n_; _i_++)
+            _Services.add(_o_._Services.get(_i_).copy());
     }
 
     @Override
@@ -348,12 +337,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

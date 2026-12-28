@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 源桶开启迁移（SERVING -> MIGRATING）并启动脏键追踪的 Raft 日志。 */
 public class LogBeginMigration extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogBeginMigration.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogBeginMigration.class.getName());
 
 	private BMigrationPlan.@Nullable Data plan;
 

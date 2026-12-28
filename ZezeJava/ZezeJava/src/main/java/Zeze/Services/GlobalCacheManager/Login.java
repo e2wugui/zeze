@@ -8,7 +8,7 @@ import Zeze.Net.Rpc;
  * 框架随附 GlobalClient 已保证此顺序，自定义客户端必须遵守。
  */
 public class Login extends Rpc<BLoginParam, BAchillesHeelConfig> {
-	public static final int ProtocolId_ = Zeze.Transaction.Bean.hash32(Login.class.getName()); // -1420506365
+	public static final int ProtocolId_ = Zeze.Util.StableHash.hash32(Login.class.getName()); // -1420506365
 	public static final long TypeId_ = ProtocolId_ & 0xffff_ffffL; // 2874460931
 
 	static {

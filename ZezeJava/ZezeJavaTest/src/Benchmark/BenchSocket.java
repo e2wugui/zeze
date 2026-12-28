@@ -24,7 +24,7 @@ import Zeze.Net.Protocol;
 import Zeze.Net.Rpc;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Handshake.Constant;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Util.OutInt;
 import Zeze.Util.StableRandom;
@@ -305,7 +305,7 @@ public class BenchSocket {
 	}
 
 	static class BenchProtocol extends Protocol<BValue> {
-		public static final int ProtocolId_ = Bean.hash32(BenchProtocol.class.getName());
+		public static final int ProtocolId_ = StableHash.hash32(BenchProtocol.class.getName());
 
 		@Override
 		public int getModuleId() {
@@ -327,7 +327,7 @@ public class BenchSocket {
 	}
 
 	static class BenchEnd extends Rpc<EmptyBean, EmptyBean> {
-		public static final int ProtocolId_ = Bean.hash32(BenchEnd.class.getName());
+		public static final int ProtocolId_ = StableHash.hash32(BenchEnd.class.getName());
 
 		@Override
 		public int getModuleId() {

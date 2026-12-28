@@ -599,7 +599,7 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setModuleId(_r_.getInt(_pn_ + "ModuleId"));
         setHashCodeConcurrentLevel(_r_.getInt(_pn_ + "HashCodeConcurrentLevel"));
         Zeze.Serialize.Helper.decodeJsonSet(_HashCodes, Integer.class, _r_.getString(_pn_ + "HashCodes"));
@@ -620,7 +620,7 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "ModuleId", getModuleId());
         _s_.appendInt(_pn_ + "HashCodeConcurrentLevel", getHashCodeConcurrentLevel());
         _s_.appendString(_pn_ + "HashCodes", Zeze.Serialize.Helper.encodeJson(_HashCodes));

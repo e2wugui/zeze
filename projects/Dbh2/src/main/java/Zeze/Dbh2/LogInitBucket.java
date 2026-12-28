@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 初始化桶元数据的 Raft 日志：migrationId==0 直接进入 SERVING，>0 进入 IMPORTING。 */
 public class LogInitBucket extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogInitBucket.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogInitBucket.class.getName());
 
 	private BInitBucket.@Nullable Data argument;
 

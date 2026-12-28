@@ -3,7 +3,14 @@ package Zeze.Transaction;
 import Zeze.Util.Str;
 import Zeze.Util.Task;
 
-/** Bean 的纯数据形态：与 Bean 可互转（toBean/assign），用于脱离事务的快照拷贝与传输。 */
+/**
+ * Data 是 Bean 的独立数据副本，不参与事务管理。
+ *
+ * <p>适用于保存快照、跨事务传递和独立修改数据。
+ * 可通过 {@link #toBean()} 转换为未受管 Bean。
+ *
+ * @see Bean
+ */
 public abstract non-sealed class Data implements TypedSerializable, Cloneable {
 	// 必须兼容旧的Bean，
 	@Override

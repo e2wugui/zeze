@@ -1,6 +1,6 @@
 package Zeze.Raft;
 
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.EmptyBean;
 
 /**
@@ -8,7 +8,7 @@ import Zeze.Transaction.EmptyBean;
  * 目前仅用于 Agent.getLeaderAsync（waitForLeader 经它主动触发流程）。
  */
 public class GetLeader extends RaftRpc<EmptyBean, BLeaderIsArgument> {
-	public static final int ProtocolId_ = Bean.hash32(GetLeader.class.getName());
+	public static final int ProtocolId_ = StableHash.hash32(GetLeader.class.getName());
 	public static final long TypeId_ = ProtocolId_ & 0xffff_ffffL;
 
 	static {

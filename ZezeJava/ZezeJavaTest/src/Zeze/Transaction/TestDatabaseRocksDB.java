@@ -10,7 +10,7 @@ import Zeze.Config;
 import Zeze.Config.DatabaseConf;
 import Zeze.Config.DbType;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseRocksDb;
 import org.junit.jupiter.api.Assertions;
@@ -26,7 +26,7 @@ public class TestDatabaseRocksDB {
 				InetAddress.getLocalHost().getHostName().equals("DESKTOP-48A4UQ1"), "BMI2 unavailable");
 		var db = getDatabaseRocksDb(tempDir);
 		try {
-			var table = (Database.AbstractKVTable)db.openTable("test_1", Bean.hash32("test_1"));
+			var table = (Database.AbstractKVTable)db.openTable("test_1", StableHash.hash32("test_1"));
 			try (var trans = db.beginTransaction()) {
 				table.remove(trans, integer(1));
 				table.remove(trans, integer(2));
@@ -45,7 +45,7 @@ public class TestDatabaseRocksDB {
 
 		var reopened = getDatabaseRocksDb(tempDir);
 		try {
-			assertRows((Database.AbstractKVTable)reopened.openTable("test_1", Bean.hash32("test_1")));
+			assertRows((Database.AbstractKVTable)reopened.openTable("test_1", StableHash.hash32("test_1")));
 		} finally {
 			reopened.close();
 		}
@@ -58,7 +58,7 @@ public class TestDatabaseRocksDB {
 				InetAddress.getLocalHost().getHostName().equals("DESKTOP-48A4UQ1"), "BMI2 unavailable");
 		var db = getDatabaseRocksDb(tempDir);
 		try {
-			var table = (Database.AbstractKVTable)db.openTable("test_bounds", Bean.hash32("test_bounds"));
+			var table = (Database.AbstractKVTable)db.openTable("test_bounds", StableHash.hash32("test_bounds"));
 
 			// 1. ReadIndex == 0 且 WriteIndex < Bytes.length（带尾部余量）
 			var keyWithTail = ByteBuffer.Allocate(64);

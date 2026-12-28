@@ -8,6 +8,7 @@ import Zeze.Services.GlobalCacheManager.Reduce;
 import org.jspecify.annotations.Nullable;
 import Zeze.Config.TableConf;
 import Zeze.Schemas.RelationalTable;
+import Zeze.Util.StableHash;
 
 /** 表基类：持有 id/名字/配置/数据库绑定与变更监听器，定义存储打开与 GCM 降级等表级抽象。 */
 public abstract class Table {
@@ -30,7 +31,7 @@ public abstract class Table {
 		this.originalName = name;
 		if (suffix != null && !suffix.isEmpty()) {
 			name += suffix;
-			id = Bean.hash32(name);
+			id = StableHash.hash32(name);
 		}
 		this.id = id;
 		this.name = name;

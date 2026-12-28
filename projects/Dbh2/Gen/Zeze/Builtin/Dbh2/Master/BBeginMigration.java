@@ -433,7 +433,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setDatabaseName(_r_.getString(_pn_ + "DatabaseName"));
         if (getDatabaseName() == null)
             setDatabaseName("");
@@ -451,7 +451,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "DatabaseName", getDatabaseName());
         _s_.appendString(_pn_ + "TableName", getTableName());
         _s_.appendLong(_pn_ + "SourceBucketId", getSourceBucketId());

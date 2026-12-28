@@ -205,13 +205,13 @@ public final class BRegisterResult extends Zeze.Transaction.Bean implements BReg
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonList(_Dbh2Configs, Zeze.Builtin.Dbh2.Master.BDbh2Config.class, _r_.getString(_pn_ + "Dbh2Configs"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Dbh2Configs", Zeze.Serialize.Helper.encodeJson(_Dbh2Configs));
     }
 

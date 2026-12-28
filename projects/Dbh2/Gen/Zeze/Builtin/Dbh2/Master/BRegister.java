@@ -294,7 +294,7 @@ public final class BRegister extends Zeze.Transaction.Bean implements BRegisterR
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setDbh2RaftAcceptorName(_r_.getString(_pn_ + "Dbh2RaftAcceptorName"));
         if (getDbh2RaftAcceptorName() == null)
             setDbh2RaftAcceptorName("");
@@ -304,7 +304,7 @@ public final class BRegister extends Zeze.Transaction.Bean implements BRegisterR
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Dbh2RaftAcceptorName", getDbh2RaftAcceptorName());
         _s_.appendInt(_pn_ + "Port", getPort());
         _s_.appendInt(_pn_ + "BucketCount", getBucketCount());

@@ -168,7 +168,7 @@ public final class BLockName implements Zeze.Transaction.BeanKey, Comparable<BLo
         } finally {
             _p_.removeLast();
         }
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _Name = _r_.getString(_pn_ + "Name");
         if (_Name == null)
             _Name = "";
@@ -179,7 +179,7 @@ public final class BLockName implements Zeze.Transaction.BeanKey, Comparable<BLo
         _p_.add("GlobalThreadId");
         _GlobalThreadId.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Name", _Name);
     }
 

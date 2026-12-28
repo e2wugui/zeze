@@ -336,7 +336,7 @@ public final class BEquipment extends Zeze.Transaction.Bean implements BEquipmen
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setSlot(_r_.getInt(_pn_ + "slot"));
         setItemId(_r_.getLong(_pn_ + "itemId"));
         setTemplateId(_r_.getInt(_pn_ + "templateId"));
@@ -345,7 +345,7 @@ public final class BEquipment extends Zeze.Transaction.Bean implements BEquipmen
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "slot", getSlot());
         _s_.appendLong(_pn_ + "itemId", getItemId());
         _s_.appendInt(_pn_ + "templateId", getTemplateId());

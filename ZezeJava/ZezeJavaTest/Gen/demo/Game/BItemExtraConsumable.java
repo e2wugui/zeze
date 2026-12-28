@@ -275,7 +275,7 @@ public final class BItemExtraConsumable extends Zeze.Transaction.Bean implements
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setExpireMs(_r_.getLong(_pn_ + "ExpireMs"));
         setStackLimit(_r_.getInt(_pn_ + "StackLimit"));
         setBatchTag(_r_.getString(_pn_ + "BatchTag"));
@@ -285,7 +285,7 @@ public final class BItemExtraConsumable extends Zeze.Transaction.Bean implements
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "ExpireMs", getExpireMs());
         _s_.appendInt(_pn_ + "StackLimit", getStackLimit());
         _s_.appendString(_pn_ + "BatchTag", getBatchTag());

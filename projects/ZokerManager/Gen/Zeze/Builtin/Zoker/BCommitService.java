@@ -111,6 +111,8 @@ public final class BCommitService extends Zeze.Transaction.Bean implements BComm
     }
 
     public void assign(BCommitService _o_) {
+        if (_o_ == this)
+            return;
         setServiceName(_o_.getServiceName());
         setVersionNo(_o_.getVersionNo());
         _unknown_ = _o_._unknown_;
@@ -154,16 +156,16 @@ public final class BCommitService extends Zeze.Transaction.Bean implements BComm
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -245,7 +247,7 @@ public final class BCommitService extends Zeze.Transaction.Bean implements BComm
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setServiceName(_r_.getString(_pn_ + "ServiceName"));
         if (getServiceName() == null)
             setServiceName("");
@@ -256,7 +258,7 @@ public final class BCommitService extends Zeze.Transaction.Bean implements BComm
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "ServiceName", getServiceName());
         _s_.appendString(_pn_ + "VersionNo", getVersionNo());
     }
@@ -336,6 +338,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BCommitService.Data _o_) {
+        if (_o_ == this)
+            return;
         _ServiceName = _o_._ServiceName;
         _VersionNo = _o_._VersionNo;
     }
@@ -381,12 +385,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

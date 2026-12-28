@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Util.OutLong;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
@@ -86,7 +86,7 @@ public class BenchClient {
 			var tables = new ArrayList<Zeze.Transaction.Database.AbstractKVTable>();
 			for (int i = 0; i < tableNumber; ++i) {
 				var tableName = "table" + i;
-				tables.add((Database.AbstractKVTable)database.openTable(tableName, Bean.hash32(tableName)));
+				tables.add((Database.AbstractKVTable)database.openTable(tableName, StableHash.hash32(tableName)));
 			}
 			for (var table : tables)
 				table.waitReady();

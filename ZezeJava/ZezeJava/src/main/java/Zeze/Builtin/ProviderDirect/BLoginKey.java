@@ -157,7 +157,7 @@ public final class BLoginKey implements Zeze.Transaction.BeanKey, Comparable<BLo
     }
 
     private BLoginKey(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _Account = _r_.getString(_pn_ + "Account");
         if (_Account == null)
             _Account = "";
@@ -168,7 +168,7 @@ public final class BLoginKey implements Zeze.Transaction.BeanKey, Comparable<BLo
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Account", _Account);
         _s_.appendString(_pn_ + "ClientId", _ClientId);
     }

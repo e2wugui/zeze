@@ -351,7 +351,7 @@ public final class BAuctionShard extends Zeze.Transaction.Bean implements BAucti
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setShardId(_r_.getInt(_pn_ + "ShardId"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "ActiveOrders", _ActiveOrders, _r_.getString(_pn_ + "ActiveOrders"));
         setTotalListed(_r_.getLong(_pn_ + "TotalListed"));
@@ -360,7 +360,7 @@ public final class BAuctionShard extends Zeze.Transaction.Bean implements BAucti
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "ShardId", getShardId());
         _s_.appendString(_pn_ + "ActiveOrders", Zeze.Serialize.Helper.encodeJson(_ActiveOrders));
         _s_.appendLong(_pn_ + "TotalListed", getTotalListed());

@@ -295,7 +295,7 @@ public final class BDbh2Config extends Zeze.Transaction.Bean implements BDbh2Con
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setDatabase(_r_.getString(_pn_ + "Database"));
         if (getDatabase() == null)
             setDatabase("");
@@ -309,7 +309,7 @@ public final class BDbh2Config extends Zeze.Transaction.Bean implements BDbh2Con
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Database", getDatabase());
         _s_.appendString(_pn_ + "Table", getTable());
         _s_.appendString(_pn_ + "RaftConfig", getRaftConfig());

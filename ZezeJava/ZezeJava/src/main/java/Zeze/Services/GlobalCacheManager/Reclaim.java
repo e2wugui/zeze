@@ -5,7 +5,7 @@ import Zeze.Transaction.EmptyBean;
 
 /** Modify-Only RECLAIM 协议：热备 GCM 切主后由健康 GS 回报在途 Modify 键完成锁表无损重建。 */
 public class Reclaim extends Rpc<BReclaimParam, EmptyBean> {
-	public static final int ProtocolId_ = Zeze.Transaction.Bean.hash32(Reclaim.class.getName());
+	public static final int ProtocolId_ = Zeze.Util.StableHash.hash32(Reclaim.class.getName());
 	public static final long TypeId_ = ProtocolId_ & 0xffff_ffffL;
 
 	static {

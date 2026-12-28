@@ -220,14 +220,14 @@ public final class BTConditionExploreWorld extends Zeze.Transaction.Bean impleme
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setExploreRate(_r_.getDouble(_pn_ + "exploreRate"));
         setFinished(_r_.getBoolean(_pn_ + "finished"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendDouble(_pn_ + "exploreRate", getExploreRate());
         _s_.appendBoolean(_pn_ + "finished", isFinished());
     }

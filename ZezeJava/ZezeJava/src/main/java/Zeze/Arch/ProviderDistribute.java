@@ -10,7 +10,7 @@ import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.ServiceManager.Agent;
 import Zeze.Services.ServiceManager.BServiceInfo;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Util.ConsistentHash;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.OutLong;
@@ -46,7 +46,7 @@ public class ProviderDistribute extends ReentrantLock {
 	}
 
 	private static final SortedMap.HashFunc<Integer, BServiceInfo> hashFunc = (key, value, index) ->
-			Bean.hash64(Bean.hash64(((long)key << 32) + index, value.getServiceName()), value.getServiceIdentity());
+			StableHash.hash64(StableHash.hash64(((long)key << 32) + index, value.getServiceName()), value.getServiceIdentity());
 
 	public void addServer(BServiceInfo s) {
 		consistentHashes.computeIfAbsent(s.getServiceName(), __ -> new ConsistentHash<>(hashFunc))

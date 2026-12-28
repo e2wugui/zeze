@@ -5,7 +5,7 @@ import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.concurrent.Future;
 import Zeze.Component.AutoKey;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Util.StableRandom;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
@@ -57,7 +57,7 @@ public class DemoMain {
 	}
 
 	public static void main(String[] args) throws Exception {
-		System.out.println(Bean.hash64("Zeze.Component.TestBean"));
+		System.out.println(StableHash.hash64("Zeze.Component.TestBean"));
 		if (args.length == 0)
 			return;
 		System.out.println(AutoKey.getServerIdFromId(2167583089L));

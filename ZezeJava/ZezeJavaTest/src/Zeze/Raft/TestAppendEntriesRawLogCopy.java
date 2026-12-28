@@ -10,7 +10,7 @@ import Zeze.Net.Binary;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
 import Zeze.Util.TimeThrottle;
@@ -71,7 +71,7 @@ public class TestAppendEntriesRawLogCopy {
 	}
 
 	private static final class CountingLog extends Log {
-		static final int TYPE_ID = Bean.hash32(CountingLog.class.getName());
+		static final int TYPE_ID = StableHash.hash32(CountingLog.class.getName());
 
 		private final AtomicInteger encodeCount;
 		private final AtomicInteger decodeCount;

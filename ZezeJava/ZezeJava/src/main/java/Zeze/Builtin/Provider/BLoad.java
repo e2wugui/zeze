@@ -385,7 +385,7 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setOnline(_r_.getInt(_pn_ + "Online"));
         setProposeMaxOnline(_r_.getInt(_pn_ + "ProposeMaxOnline"));
         setOnlineNew(_r_.getInt(_pn_ + "OnlineNew"));
@@ -395,7 +395,7 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "Online", getOnline());
         _s_.appendInt(_pn_ + "ProposeMaxOnline", getProposeMaxOnline());
         _s_.appendInt(_pn_ + "OnlineNew", getOnlineNew());

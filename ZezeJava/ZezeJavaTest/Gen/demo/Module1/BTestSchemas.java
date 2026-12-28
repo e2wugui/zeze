@@ -228,14 +228,14 @@ public final class BTestSchemas extends Zeze.Transaction.Bean implements BTestSc
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setVar1(_r_.getLong(_pn_ + "Var1"));
         setVar2(_r_.getLong(_pn_ + "Var2"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "Var1", getVar1());
         _s_.appendLong(_pn_ + "Var2", getVar2());
     }

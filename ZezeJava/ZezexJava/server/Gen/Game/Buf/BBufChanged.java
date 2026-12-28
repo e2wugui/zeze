@@ -333,7 +333,7 @@ public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChan
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonMap(this, "Replace", _Replace, _r_.getString(_pn_ + "Replace"));
         Zeze.Serialize.Helper.decodeJsonSet(_Remove, Integer.class, _r_.getString(_pn_ + "Remove"));
         setChangeTag(_r_.getInt(_pn_ + "ChangeTag"));
@@ -341,7 +341,7 @@ public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChan
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Replace", Zeze.Serialize.Helper.encodeJson(_Replace));
         _s_.appendString(_pn_ + "Remove", Zeze.Serialize.Helper.encodeJson(_Remove));
         _s_.appendInt(_pn_ + "ChangeTag", getChangeTag());

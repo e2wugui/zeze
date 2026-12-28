@@ -327,7 +327,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setState(_r_.getInt(_pn_ + "State"));
         Zeze.Serialize.Helper.decodeJsonList(_Buckets, String.class, _r_.getString(_pn_ + "Buckets"));
         Zeze.Serialize.Helper.decodeJsonList(_FenceBuckets, String.class, _r_.getString(_pn_ + "FenceBuckets"));
@@ -335,7 +335,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "State", getState());
         _s_.appendString(_pn_ + "Buckets", Zeze.Serialize.Helper.encodeJson(_Buckets));
         _s_.appendString(_pn_ + "FenceBuckets", Zeze.Serialize.Helper.encodeJson(_FenceBuckets));

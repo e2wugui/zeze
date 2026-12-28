@@ -451,7 +451,7 @@ public final class BClientRes extends Zeze.Transaction.Bean implements BClientRe
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setCode(_r_.getLong(_pn_ + "Code"));
         setValue0(_r_.getLong(_pn_ + "Value0"));
         setValue1(_r_.getInt(_pn_ + "Value1"));
@@ -466,7 +466,7 @@ public final class BClientRes extends Zeze.Transaction.Bean implements BClientRe
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "Code", getCode());
         _s_.appendLong(_pn_ + "Value0", getValue0());
         _s_.appendInt(_pn_ + "Value1", getValue1());

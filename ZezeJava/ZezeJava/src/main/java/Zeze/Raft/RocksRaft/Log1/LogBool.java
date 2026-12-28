@@ -11,7 +11,7 @@ import Zeze.Serialize.IByteBuffer;
  * boolean 落盘日志：序列化 bool 字段的新值。
  */
 public class LogBool extends Log {
-	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<bool>");
+	private static final int TYPE_ID = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.Log<bool>");
 
 	public boolean value;
 

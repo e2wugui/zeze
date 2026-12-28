@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 迁移目标桶激活上线（IMPORTING -> SERVING）的 Raft 日志。 */
 public class LogActivateBucket extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogActivateBucket.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogActivateBucket.class.getName());
 
 	private BActivateBucket.@Nullable Data argument;
 

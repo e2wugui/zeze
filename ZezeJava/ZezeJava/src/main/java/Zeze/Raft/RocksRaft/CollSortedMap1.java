@@ -23,7 +23,7 @@ public class CollSortedMap1<K extends Comparable<K>, V> extends CollSortedMap<K,
 	public CollSortedMap1(Class<K> keyClass, Class<V> valueClass) {
 		keyCodecFuncs = SerializeHelper.createCodec(keyClass);
 		valueCodecFuncs = SerializeHelper.createCodec(valueClass);
-		logTypeId = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.LogSortedMap1<"
+		logTypeId = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.LogSortedMap1<"
 				+ Reflect.getStableName(keyClass) + ", " + Reflect.getStableName(valueClass) + '>');
 	}
 

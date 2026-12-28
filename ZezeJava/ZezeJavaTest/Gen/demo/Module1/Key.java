@@ -160,7 +160,7 @@ public final class Key implements Zeze.Transaction.BeanKey, Comparable<Key> {
 
     private Key(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         this();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s = _r_.getShort(_pn_ + "s");
         _str = _r_.getString(_pn_ + "str");
         if (_str == null)
@@ -169,7 +169,7 @@ public final class Key implements Zeze.Transaction.BeanKey, Comparable<Key> {
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendShort(_pn_ + "s", _s);
         _s_.appendString(_pn_ + "str", _str);
     }

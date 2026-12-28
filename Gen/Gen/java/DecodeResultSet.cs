@@ -117,7 +117,7 @@ namespace Zeze.Gen.java
             if (!hasParentsName[0] && null == columnName)
             {
                 hasParentsName[0] = true;
-                sw.WriteLine($"{prefix}var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);");
+                sw.WriteLine($"{prefix}var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);");
             }
         }
 

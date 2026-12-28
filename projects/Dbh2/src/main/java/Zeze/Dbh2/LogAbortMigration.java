@@ -9,7 +9,7 @@ import Zeze.Transaction.Procedure;
 
 /** 迁移中止后源桶解冻恢复服务（MIGRATING/FROZEN -> SERVING）并清理脏键的 Raft 日志。 */
 public class LogAbortMigration extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogAbortMigration.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogAbortMigration.class.getName());
 
 	private long migrationId;
 

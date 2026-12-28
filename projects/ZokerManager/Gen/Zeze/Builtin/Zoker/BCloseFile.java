@@ -142,6 +142,8 @@ public final class BCloseFile extends Zeze.Transaction.Bean implements BCloseFil
     }
 
     public void assign(BCloseFile _o_) {
+        if (_o_ == this)
+            return;
         setServiceName(_o_.getServiceName());
         setFileName(_o_.getFileName());
         setMd5(_o_.getMd5());
@@ -187,16 +189,16 @@ public final class BCloseFile extends Zeze.Transaction.Bean implements BCloseFil
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get(getMd5().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_, getMd5().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -293,7 +295,7 @@ public final class BCloseFile extends Zeze.Transaction.Bean implements BCloseFil
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setServiceName(_r_.getString(_pn_ + "ServiceName"));
         if (getServiceName() == null)
             setServiceName("");
@@ -308,7 +310,7 @@ public final class BCloseFile extends Zeze.Transaction.Bean implements BCloseFil
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "ServiceName", getServiceName());
         _s_.appendString(_pn_ + "FileName", getFileName());
         _s_.appendBinary(_pn_ + "Md5", getMd5());
@@ -407,6 +409,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BCloseFile.Data _o_) {
+        if (_o_ == this)
+            return;
         _ServiceName = _o_._ServiceName;
         _FileName = _o_._FileName;
         _Md5 = _o_._Md5;
@@ -454,12 +458,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get(_Md5.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_, _Md5.size());
     }
 
     @Override

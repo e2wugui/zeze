@@ -260,14 +260,14 @@ public class BeanMap1<C, V> extends MapValueBean implements Map<C, V>, BeanMap1R
 
 	@Override
 	public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-		var _pn_ = Bean.parentsToName(_p_);
+		var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
 		// SQL 列名 "Map1" 与字段名 pMap1 不一致，直接按 meta 定型解码 JSON。
 		Zeze.Serialize.Helper.decodeJsonTypedMap(pMap1, pMap1.getMeta(), _r_.getString(_pn_ + "Map1"));
 	}
 
 	@Override
 	public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-		var _pn_ = Bean.parentsToName(_p_);
+		var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
 		_s_.appendString(_pn_ + "Map1", Zeze.Serialize.Helper.encodeJson(pMap1));
 	}
 

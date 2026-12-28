@@ -690,7 +690,7 @@ public final class BGuild extends Zeze.Transaction.Bean implements BGuildReadOnl
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setGuildId(_r_.getLong(_pn_ + "GuildId"));
         setName(_r_.getString(_pn_ + "Name"));
         if (getName() == null)
@@ -709,7 +709,7 @@ public final class BGuild extends Zeze.Transaction.Bean implements BGuildReadOnl
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "GuildId", getGuildId());
         _s_.appendString(_pn_ + "Name", getName());
         _s_.appendInt(_pn_ + "Level", getLevel());

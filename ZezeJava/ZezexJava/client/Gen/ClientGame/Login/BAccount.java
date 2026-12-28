@@ -257,14 +257,14 @@ public final class BAccount extends Zeze.Transaction.Bean implements BAccountRea
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonSet(_Roles, Long.class, _r_.getString(_pn_ + "Roles"));
         setLastLoginRoleId(_r_.getLong(_pn_ + "LastLoginRoleId"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Roles", Zeze.Serialize.Helper.encodeJson(_Roles));
         _s_.appendLong(_pn_ + "LastLoginRoleId", getLastLoginRoleId());
     }

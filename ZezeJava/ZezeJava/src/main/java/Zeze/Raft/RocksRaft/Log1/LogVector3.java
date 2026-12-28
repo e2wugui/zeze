@@ -12,7 +12,7 @@ import Zeze.Serialize.Vector3;
  * Vector3 落盘日志：序列化 vector3 字段的新值。
  */
 public class LogVector3 extends Log {
-	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<vector3>");
+	private static final int TYPE_ID = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.Log<vector3>");
 
 	public Vector3 value = Vector3.ZERO;
 

@@ -174,14 +174,15 @@ public final class BCondition extends Zeze.Transaction.Bean implements BConditio
     public void assign(BCondition.Data _o_) {
         setBeginTime(_o_._BeginTime);
         setEndTime(_o_._EndTime);
-        _Words.clear();
-        _Words.addAll(_o_._Words);
+        _Words.assignData(_o_._Words);
         setContainsType(_o_._ContainsType);
         setPattern(_o_._Pattern);
         _unknown_ = null;
     }
 
     public void assign(BCondition _o_) {
+        if (_o_ == this)
+            return;
         setBeginTime(_o_.getBeginTime());
         setEndTime(_o_.getEndTime());
         _Words.assign(_o_._Words);
@@ -245,16 +246,16 @@ public final class BCondition extends Zeze.Transaction.Bean implements BConditio
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -288,17 +289,12 @@ public final class BCondition extends Zeze.Transaction.Bean implements BConditio
             }
         }
         {
-            var _x_ = _Words;
+            var _x_ = _Words.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BYTES);
-                for (var _v_ : _x_) {
-                    _o_.WriteString(_v_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteString);
             }
         }
         {
@@ -415,7 +411,7 @@ public final class BCondition extends Zeze.Transaction.Bean implements BConditio
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setBeginTime(_r_.getLong(_pn_ + "BeginTime"));
         setEndTime(_r_.getLong(_pn_ + "EndTime"));
         Zeze.Serialize.Helper.decodeJsonList(_Words, String.class, _r_.getString(_pn_ + "Words"));
@@ -427,7 +423,7 @@ public final class BCondition extends Zeze.Transaction.Bean implements BConditio
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "BeginTime", getBeginTime());
         _s_.appendLong(_pn_ + "EndTime", getEndTime());
         _s_.appendString(_pn_ + "Words", Zeze.Serialize.Helper.encodeJson(_Words));
@@ -548,12 +544,14 @@ public static final class Data extends Zeze.Transaction.Data {
         _BeginTime = _o_.getBeginTime();
         _EndTime = _o_.getEndTime();
         _Words.clear();
-        _Words.addAll(_o_._Words);
+        Zeze.Collections.Persistents.copyTo(_o_._Words.getList(), _Words);
         _ContainsType = _o_.getContainsType();
         _Pattern = _o_.getPattern();
     }
 
     public void assign(BCondition.Data _o_) {
+        if (_o_ == this)
+            return;
         _BeginTime = _o_._BeginTime;
         _EndTime = _o_._EndTime;
         _Words.clear();
@@ -620,12 +618,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

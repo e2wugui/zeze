@@ -407,7 +407,7 @@ public final class BLogEntry extends Zeze.Transaction.Bean implements BLogEntryR
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setSeq(_r_.getLong(_pn_ + "Seq"));
         setKind(_r_.getInt(_pn_ + "Kind"));
         setActorId(_r_.getLong(_pn_ + "ActorId"));
@@ -420,7 +420,7 @@ public final class BLogEntry extends Zeze.Transaction.Bean implements BLogEntryR
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "Seq", getSeq());
         _s_.appendInt(_pn_ + "Kind", getKind());
         _s_.appendLong(_pn_ + "ActorId", getActorId());

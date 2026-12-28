@@ -25,7 +25,7 @@ public final class Changes extends Zeze.Raft.Log {
 	private final HashMap<TableKey, Record> records = new HashMap<>(); // 收集待序列化传输的记录修改
 	private final IntHashMap<Long> atomicLongs = new IntHashMap<>();
 	private @Nullable Transaction transaction;
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(Changes.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(Changes.class.getName());
 
 	@Override
 	public long typeId() {

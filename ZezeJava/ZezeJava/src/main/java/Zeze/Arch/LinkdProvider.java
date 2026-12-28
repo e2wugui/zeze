@@ -26,7 +26,7 @@ import Zeze.Net.Protocol;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.LoginQueueServer;
 import Zeze.Services.ServiceManager.BSubscribeInfo;
-import Zeze.Transaction.Bean;
+import Zeze.Util.StableHash;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.OutLong;
 import Zeze.Util.Str;
@@ -203,7 +203,7 @@ public class LinkdProvider extends AbstractLinkdProvider {
 		switch (providerModuleState.choiceType) {
 		case BModule.ChoiceTypeHashAccount:
 			var account = linkSession.getAccount();
-			if (account == null || !distribute.choiceHash(providers, Bean.hash32(account), provider))
+			if (account == null || !distribute.choiceHash(providers, StableHash.hash32(account), provider))
 				return 11;
 			break; // bind static later
 

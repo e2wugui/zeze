@@ -21,7 +21,7 @@ import org.rocksdb.Options;
 import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksDB;
 import org.rocksdb.SstFileMetaData;
-import static Zeze.Transaction.Bean.hash32;
+import static Zeze.Util.StableHash.hash32;
 import static Zeze.Util.BitConverter.num2Hex;
 import static java.nio.charset.StandardCharsets.UTF_8;
 

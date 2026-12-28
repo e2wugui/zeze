@@ -9,7 +9,7 @@ import Zeze.Transaction.Procedure;
 
 /** 源桶冻结读写进入终态切换（MIGRATING -> FROZEN）的 Raft 日志。 */
 public class LogFreezeMigration extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogFreezeMigration.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogFreezeMigration.class.getName());
 
 	private long migrationId;
 

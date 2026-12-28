@@ -8,6 +8,7 @@ import Zeze.Application;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Util.Factory;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.StableHash;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -61,7 +62,7 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 						 Function<ByteBuffer, K> keyDecoder,
 						 Factory<V> valueFactory, boolean isAutoKey, boolean memory, @Nullable String tplTableName,
 						 Class<? extends Comparable<?>> keyClass, Class<? extends Bean> valueClass) {
-		super(Bean.hash32(tableName), tableName, null, keyCheckMode);
+		super(StableHash.hash32(tableName), tableName, null, keyCheckMode);
 
 		this.keyEncoder = keyEncoder;
 		this.keyLengthChecker = keyLengthChecker;

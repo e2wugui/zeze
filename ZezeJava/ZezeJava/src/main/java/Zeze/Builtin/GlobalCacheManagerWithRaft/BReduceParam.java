@@ -290,7 +290,7 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         {
             var _bytes_ = _r_.getBytes(_pn_ + "GlobalKey");
             setGlobalKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
@@ -306,7 +306,7 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendBinary(_pn_ + "GlobalKey", getGlobalKey());
         _s_.appendInt(_pn_ + "State", getState());
         _p_.add("ReduceTid");

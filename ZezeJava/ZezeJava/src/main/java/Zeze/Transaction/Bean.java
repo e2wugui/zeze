@@ -1,44 +1,46 @@
 package Zeze.Transaction;
 
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
-import java.util.RandomAccess;
 import java.util.concurrent.atomic.AtomicLong;
 
-import Zeze.Collections.Persistents;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Util.Reflect;
+import Zeze.Util.StableHash;
 import Zeze.Util.Str;
 import org.jspecify.annotations.Nullable;
-import org.pcollections.PVector;
 import Zeze.Transaction.Record.RootInfo;
 
 /**
- * 受管数据 Bean 基类：承载 objectId、rootInfo/parent 受管关系与字段变更（Change），
- * 是表格记录与事务化集合元素的数据基元。
- * <p>按 BEAN 写出的完整值（含手写实现）须按字段号递增写标准 Tag，继承层以 1 分隔，末尾写 0。
- * decode 与 {@link IByteBuffer#SkipUnknownField(int) SkipUnknownField(BEAN)} 须消费相同范围。
- * 嵌套值按声明类型编码，例如 {@link DynamicBean} 的完整值使用 DYNAMIC。
- * 集合自身的裸 encode/decode 不能用作 BEAN 字段载荷。
+ * Bean 是支持事务的可变数据对象。
+ *
+ * <p>新建的 Bean 未受管，可以像普通 Java 对象一样直接读写。
+ * 加入表格或受管对象后，字段修改由事务自动追踪，
+ * 随事务提交或回滚。
+ *
+ * <p>一条表格记录由一棵 Bean 树构成，事务集合也是 Bean。
+ * 每个受管 Bean 只能挂接一次。修改已有 Bean 时，
+ * 直接修改其字段即可，无须重新写回父对象或集合。
+ *
+ * <p>需要独立副本时使用 {@link #copy()}，
+ * 需要脱离事务的数据快照时使用 {@link #toData()}。
+ *
+ * @see #isManaged()
+ * @see Data
  */
 public abstract non-sealed class Bean implements TypedSerializable {
 	public static final int OBJECT_ID_STEP = 4096; // 自增长步长。低位保留给Variable.Id。也就是，Variable.Id 最大只能是4095.
 	public static final int MAX_VARIABLE_ID = OBJECT_ID_STEP - 1;
 	private static final AtomicLong objectIdGen = new AtomicLong();
 
+	/** 当前进程内的对象标识，用于定位此 Bean 各字段的事务日志。 */
 	private transient final long objectId = objectIdGen.addAndGet(OBJECT_ID_STEP);
 
+	/** 所属记录的信息。同一条记录中的受管 Bean 共享此信息，未受管时为 null。 */
 	protected transient @Nullable RootInfo rootInfo;
 
-	// Parent VariableId 是 ChangeListener 需要的属性。
-	// Parent 和 TableKey 一起初始化，仅在被Table管理以后才设置。
+	/** 直接包含此 Bean 的父对象。记录根 Bean 没有父对象。 */
 	private transient @Nullable Bean parent;
 
-	// VariableId 初始化分两部分：
-	// 1. Bean 包含的 Bean 在构造的时候初始化，同时初始化容器的LogKey（包含 VariableId）
-	// 2. Bean 加入容器时，由容器初始化。使用容器所在Bean的LogKey中的VariableId初始化。
+	/** 此 Bean 在父对象中的字段编号，用于定位字段及其变更。 */
 	private transient int variableId;
 
 	public Bean() {
@@ -69,15 +71,37 @@ public abstract non-sealed class Bean implements TypedSerializable {
 		variableId = value;
 	}
 
+	/**
+	 * 返回此 Bean 是否已纳入事务管理。
+	 *
+	 * <p>Bean 在加入表格或受管对象时成为受管对象。
+	 * 从集合中删除、被其他 Bean 替换或事务最终回滚，
+	 * 都不会使其自动恢复为未受管对象。
+	 *
+	 * <p>受管状态不代表此 Bean 仍在原来的位置，
+	 * 也不代表当前线程正在执行事务。
+	 */
 	public final boolean isManaged() {
 		return rootInfo != null;
 	}
 
-	// 加入受管容器即登记 rootInfo；仅 redo 路径重置所有权，终局回滚不解除（复用须重建或 copy）。
+	/**
+	 * 将此 Bean 及其子 Bean 挂接到指定记录，并登记事务重试时的清理操作。
+	 *
+	 * <p>挂接后立即受管。事务重试时，框架会重置本次挂接，
+	 * 使同一段业务代码可以重新执行。
+	 * 事务最终回滚时保留受管关系，不允许将该对象再次挂接。
+	 */
 	public final void initRootInfoWithRedo(@Nullable RootInfo rootInfo, @Nullable Bean parent) {
 		attach(rootInfo, parent, true);
 	}
 
+	/**
+	 * 初始化此 Bean 的记录归属和父对象，不登记事务重试清理。
+	 *
+	 * <p>用于装载已有记录。传入空的 rootInfo 时仅设置父对象，
+	 * 不进入受管状态，也不递归挂接子 Bean。
+	 */
 	public final void initRootInfo(@Nullable RootInfo rootInfo, @Nullable Bean parent) {
 		attach(rootInfo, parent, false);
 	}
@@ -129,43 +153,6 @@ public abstract non-sealed class Bean implements TypedSerializable {
 		throw new UnsupportedOperationException(getClass().getName());
 	}
 
-	@SuppressWarnings("unchecked")
-	public static <B extends Bean, D extends Data> void toBeanList(Collection<D> fromDataList,
-																   Collection<B> toBeanList) {
-		if (fromDataList instanceof List<D> list && list instanceof RandomAccess) {
-			for (int i = 0, n = list.size(); i < n; i++)
-				toBeanList.add((B)list.get(i).toBean());
-		} else {
-			for (var data : fromDataList)
-				toBeanList.add((B)data.toBean());
-		}
-	}
-
-	@SuppressWarnings("unchecked")
-	public static <B extends Bean, D extends Data> void toDataList(Collection<B> fromBeanList,
-																   Collection<D> toDataList) {
-		if (toDataList instanceof ArrayList<D> arr)
-			arr.ensureCapacity(arr.size() + fromBeanList.size());
-		if (fromBeanList instanceof PVector<B> vec) {
-			Persistents.forEach(vec, toDataList, (dst, bean) -> dst.add((D)bean.toData()));
-		} else {
-			for (var bean : fromBeanList)
-				toDataList.add((D)bean.toData());
-		}
-	}
-
-	@SuppressWarnings("unchecked")
-	public static <K, B extends Bean, D extends Data> void toBeanMap(Map<K, D> fromDataMap,
-																	 Map<K, B> toBeanMap) {
-		fromDataMap.forEach((k, v) -> toBeanMap.put(k, (B)v.toBean()));
-	}
-
-	@SuppressWarnings("unchecked")
-	public static <K, B extends Bean, D extends Data> void toDataMap(Map<K, B> fromBeanMap,
-																	 Map<K, D> toDataMap) {
-		fromBeanMap.forEach((k, v) -> toDataMap.put(k, (D)v.toData()));
-	}
-
 	public void buildString(StringBuilder sb, int level) {
 		sb.append(Str.indent(level)).append('{').append(this).append('}');
 	}
@@ -173,62 +160,7 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	// Bean 类型 Id（用于 dynamic 等场景）；生成类总是覆写，默认按类名哈希。
 	@Override
 	public long typeId() {
-		return hash64(getClass().getName());
-	}
-
-	// 持久化 TypeId 依赖此 Knuth 哈希算法，不得变更。
-	public static long hash64(long initial, String name, int n) {
-		long hashedValue = initial;
-		for (int i = 0; i < n; i++)
-			hashedValue = (hashedValue + name.charAt(i)) * 3074457345618258799L;
-		return hashedValue;
-	}
-
-	public static long hash64(String name, int n) {
-		return hash64(3074457345618258791L, name, n);
-	}
-
-	public static long hash64(String name) {
-		return hash64(name, name.length());
-	}
-
-	public static long hash64(long initial, String name) {
-		return hash64(initial, name, name.length());
-	}
-
-	public static long hash64(long initial, char c) {
-		return (initial + c) * 3074457345618258799L;
-	}
-
-	public static int hash32(String name) {
-		long hash64 = hash64(name);
-		return (int)(hash64 ^ (hash64 >> 32));
-	}
-
-	// PMap<K, V>
-	public static int hashLog(long initial, Class<?> key, Class<?> value) {
-		return hashLog(initial, Reflect.getStableName(key), Reflect.getStableName(value));
-	}
-
-	// PMap<K, V>
-	public static int hashLog(long initial, String key, String value) {
-		var hash64 = hash64(initial, key);
-		hash64 = hash64(hash64(hash64, ','), ' ');
-		hash64 = hash64(hash64, value);
-		hash64 = hash64(hash64, '>');
-		return (int)(hash64 ^ (hash64 >> 32));
-	}
-
-	// PList<V>
-	public static int hashLog(long initial, Class<?> value) {
-		return hashLog(initial, Reflect.getStableName(value));
-	}
-
-	// PList<V>
-	public static int hashLog(long initial, String value) {
-		var hash64 = hash64(initial, value);
-		hash64 = hash64(hash64, '>');
-		return (int)(hash64 ^ (hash64 >> 32));
+		return StableHash.hash64(getClass().getName());
 	}
 
 	/**
@@ -280,16 +212,6 @@ public abstract non-sealed class Bean implements TypedSerializable {
 
 	// 由框架在记录提交时更新版本号。
 	protected void version(long newVersion) {
-	}
-
-	public static String parentsToName(Collection<String> parents) {
-		if (parents.isEmpty())
-			return "";
-
-		var sb = new StringBuilder();
-		for (var name : parents)
-			sb.append(name).append('_');
-		return sb.toString();
 	}
 
 	public ArrayList<VariableMeta> variables() {

@@ -229,14 +229,14 @@ public final class BMyTask01 extends Zeze.Transaction.Bean implements BMyTask01R
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setPlaceholder(_r_.getLong(_pn_ + "placeholder"));
         setTaskNum(_r_.getInt(_pn_ + "taskNum"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "placeholder", getPlaceholder());
         _s_.appendInt(_pn_ + "taskNum", getTaskNum());
     }

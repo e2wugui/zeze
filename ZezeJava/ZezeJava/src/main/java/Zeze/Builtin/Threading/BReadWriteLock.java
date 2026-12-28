@@ -314,7 +314,7 @@ public final class BReadWriteLock extends Zeze.Transaction.Bean implements BRead
         } finally {
             _p_.removeLast();
         }
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setOperateType(_r_.getInt(_pn_ + "OperateType"));
         setTimeoutMs(_r_.getInt(_pn_ + "TimeoutMs"));
     }
@@ -324,7 +324,7 @@ public final class BReadWriteLock extends Zeze.Transaction.Bean implements BRead
         _p_.add("LockName");
         getLockName().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "OperateType", getOperateType());
         _s_.appendInt(_pn_ + "TimeoutMs", getTimeoutMs());
     }

@@ -314,7 +314,7 @@ public final class BSemaphore extends Zeze.Transaction.Bean implements BSemaphor
         } finally {
             _p_.removeLast();
         }
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setPermits(_r_.getInt(_pn_ + "Permits"));
         setTimeoutMs(_r_.getInt(_pn_ + "TimeoutMs"));
     }
@@ -324,7 +324,7 @@ public final class BSemaphore extends Zeze.Transaction.Bean implements BSemaphor
         _p_.add("LockName");
         getLockName().encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "Permits", getPermits());
         _s_.appendInt(_pn_ + "TimeoutMs", getTimeoutMs());
     }

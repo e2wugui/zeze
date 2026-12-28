@@ -14,7 +14,7 @@ import Zeze.Collections.Persistents;
  * value 为 PRESENT 表示加入、null 表示删除（同 HashSet 底层 HashMap 惯例）。
  */
 public class LogSet1<V> extends LogSet<V> {
-	private static final long logTypeIdHead = Zeze.Transaction.Bean.hash64("Zeze.Raft.RocksRaft.LogSet1<");
+	private static final long logTypeIdHead = Zeze.Util.StableHash.hash64("Zeze.Raft.RocksRaft.LogSet1<");
 
 	/** 加入项的哑值（同 HashSet 底层 HashMap 的 PRESENT 惯例）：set 无值语义，value 槽只作判别位。 */
 	private static final Object PRESENT = new Object();
@@ -24,7 +24,7 @@ public class LogSet1<V> extends LogSet<V> {
 	private final HashMap<V, @Nullable Object> modified = new HashMap<>();
 
 	public LogSet1(Class<V> valueClass) {
-		super(Zeze.Transaction.Bean.hashLog(logTypeIdHead, valueClass));
+		super(LogTypeId.hashLog(logTypeIdHead, valueClass));
 		valueCodecFuncs = SerializeHelper.createCodec(valueClass);
 	}
 

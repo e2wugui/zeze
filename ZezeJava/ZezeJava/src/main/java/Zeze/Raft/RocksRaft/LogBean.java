@@ -9,8 +9,8 @@ import Zeze.Util.IntHashMap;
  * Bean 修改的聚合日志：按 variableId 汇集各字段的子日志，提交时逐级向上收集成日志树。
  */
 public class LogBean extends Log {
-	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.LogBean");
-	static final int DYNAMIC_FIELD_LOG = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.DynamicFieldLog");
+	private static final int TYPE_ID = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.LogBean");
+	static final int DYNAMIC_FIELD_LOG = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.DynamicFieldLog");
 
 	@Nullable DynamicField dynamicField() {
 		return null;

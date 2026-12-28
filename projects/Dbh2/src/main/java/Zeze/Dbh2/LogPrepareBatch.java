@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 事务批量预写入（Prepare）的 Raft 日志：在 apply 内按全局日志序完成 epoch/状态校验、加锁与栅栏检查。 */
 public class LogPrepareBatch extends Log {
-	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogPrepareBatch.class.getName());
+	public static final int TypeId_ = Zeze.Util.StableHash.hash32(LogPrepareBatch.class.getName());
 
 	private BPrepareBatch.@Nullable Data argument;
 

@@ -352,17 +352,17 @@ public class PList2<V extends Bean> extends PList<V> {
 	}
 
 	public <D extends Data> void addAllData(Collection<D> dataList) {
-		Bean.toBeanList(dataList, this);
+		CollectionData.toBeanList(dataList, this);
 	}
 
 	public <D extends Data> void toDataList(Collection<D> dataList) {
-		Bean.toDataList(getList(), dataList);
+		CollectionData.toDataList(getList(), dataList);
 	}
 
 	public <D extends Data> ArrayList<D> toDataList() {
 		var beanList = getList();
 		var dataList = new ArrayList<D>(beanList.size());
-		Bean.toDataList(beanList, dataList);
+		CollectionData.toDataList(beanList, dataList);
 		return dataList;
 	}
 

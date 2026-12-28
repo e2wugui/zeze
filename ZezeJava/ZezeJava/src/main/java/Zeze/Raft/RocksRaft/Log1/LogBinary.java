@@ -11,7 +11,7 @@ import Zeze.Serialize.IByteBuffer;
  * Binary 落盘日志：序列化 Binary 字段的新值。
  */
 public class LogBinary extends Log {
-	private static final int TYPE_ID = Zeze.Transaction.Bean.hash32("Zeze.Raft.RocksRaft.Log<binary>");
+	private static final int TYPE_ID = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.Log<binary>");
 
 	public Binary value = Binary.Empty;
 

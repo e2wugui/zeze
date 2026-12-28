@@ -40,6 +40,8 @@ dependencies {
     // （随 HEAD 同步编译，不走 maven 产物）。ZezeJava 侧 netty/log4j 多为 compileOnly，
     // 本模块源码直接引用的类型在此显式声明（自带版本对齐）。
     implementation 'com.zezeno:zeze-java:2.0.3-SNAPSHOT'
+    // 生成的集合编码代码直接读取 PVector，运行时由 ZezeJava 提供。
+    compileOnly 'org.pcollections:pcollections:4.0.2'
 
     // for netty
     implementation 'io.netty:netty-codec-http:4.1.137.Final'
