@@ -65,7 +65,7 @@ public class Bucket {
 	private final RocksDatabase.Table trans;
 	private final RocksDatabase.Table meta;
 	private final RocksDatabase.Batch batch;
-	private @Nullable Thread applyingThread;
+	private volatile @Nullable Thread applyingThread;
 	private WriteOptions writeOptions = RocksDatabase.getDefaultWriteOptions();
 	private volatile Descriptor descriptor = Descriptor.UNINITIALIZED;
 	// apply 期间暂存待发布描述符：仅在 RocksDB WriteBatch 提交成功后对外可见，消除并发读提前看到未落盘新态

@@ -338,6 +338,43 @@ public class TestDbh2RestoreLifecycle {
 	}
 
 	@Test
+	public void prepareBatchDoesNotMutateFenceArgumentAndPublicRestoreLoadsTransactions(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		try (var dbh2 = start(home)) {
+			var sm = dbh2.getStateMachine();
+			apply(dbh2, 1, initServing());
+
+			// 1. 含 eFenceCheckFloor 的 prepareBatch 不得原地篡改调用方 BPrepareBatch.Data.puts
+			var floorKey = new Binary(Zeze.Transaction.LeaseFence.encodeKvFloorKey("dep-immut"));
+			var floorVal = new Binary(Zeze.Transaction.LeaseFence.encodeKvFenceValue(
+					Zeze.Transaction.LeaseFence.STATE_FLOOR, 5L));
+			var req = new Zeze.Builtin.Dbh2.BPrepareBatch.Data("", "db", "t", 1L, 1L, null);
+			req.getBatch().setTid(801L);
+			req.getBatch().getPuts().put(floorKey, floorVal);
+			req.getBatch().getFenceGuards().put(floorKey, AbstractDbh2.eFenceCheckFloor);
+			assertEquals(0L, sm.prepareBatch(req));
+			assertTrue(req.getBatch().getPuts().containsKey(floorKey),
+					"prepareBatch 不得原地移除调用方 argument 中的 floorKey");
+			sm.commitBatch(801L);
+
+			// 2. public restore(backupDir) 必须自动配对加载在途事务与 Lockey 锁
+			var liveKey = new Binary(new byte[]{9});
+			apply(dbh2, 2, prepare(batch(802L, liveKey)));
+			dbh2.getRaft().getRaftConfig().setSnapshotCommitDelayed(false);
+			var snapZip = home.resolve("restore-txn.zip").toString();
+			assertTrue(sm.snapshot(snapZip).success);
+			var backupDir = home.resolve("extracted-backup").toString();
+			Zeze.Raft.RocksRaft.Rocks.extractZipToDirectory(
+					dbh2.getRaft().getLogSequence().getCommittedSnapshotFile(), backupDir);
+			sm.restore(backupDir);
+			assertTrue(sm.getTransactions().containsKey(802L),
+					"public restore() 必须同步加载在途事务与锁，不能依赖外部补调 loadTransactions()");
+			assertThrows(RuntimeException.class, () -> new Dbh2Transaction(dbh2, batch(803L, liveKey)),
+					"restore() 恢复的在途事务必须持有排他锁");
+		}
+	}
+
+	@Test
 	public void dbh2EnablesDelayedSnapshotsOnRuntimeConfig(@TempDir Path home) throws Exception {
 		Task.tryInitThreadPool();
 		var conf = config(home);
