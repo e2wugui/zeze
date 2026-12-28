@@ -520,6 +520,36 @@ public class TestMultiCommitServerAndResolve {
 		}
 	}
 
+	@Test
+	void testDrainWaitsForPreInFlightCommitStopsCleanlyAndCachesAcceptor(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var server = newCommitServer(tempDir.resolve("cs-drain-toctou"), 939);
+		try {
+			// 1. commitServiceAcceptor 启动后缓存同一实例（避免每笔请求重复解析主机地址）
+			var epFirst = server.getAcceptorAddress();
+			var epSecond = server.getAcceptorAddress();
+			assertSame(epFirst, epSecond, "启动后 commitServiceAcceptor 应返回缓存实例");
+
+			// 2. 模拟请求已进入 ProcessCommitRequest（activeCommits=1）但尚未进入 inFlightTids（如阻塞在 nextTransactionId）
+			var activeField = Commit.class.getDeclaredField("activeCommits");
+			activeField.setAccessible(true);
+			var activeCommits = (AtomicInteger)activeField.get(server.getCommit());
+			activeCommits.incrementAndGet();
+			try {
+				assertEquals(0, server.getInFlightCount());
+				assertFalse(server.drain(150L),
+						"activeCommits > 0 时即使 inFlightTids==0，drain() 也必须等待而不得误判排空完成");
+			} finally {
+				activeCommits.decrementAndGet();
+			}
+			assertTrue(server.drain(2_000L), "activeCommits 归零后 drain() 应立即成功");
+		} finally {
+			server.close();
+		}
+		// 3. close() 后调用 drain() 必须返回 false
+		assertFalse(server.drain(1_000L), "已关闭的 CommitServer 调用 drain() 必须返回 false");
+	}
+
 	private static Zeze.Net.AsyncSocket newStubSocket(Zeze.Net.Service service, boolean closed) {
 		var so = new Zeze.Net.AsyncSocket(service) {
 			@Override

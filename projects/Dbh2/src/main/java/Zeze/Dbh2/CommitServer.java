@@ -214,6 +214,8 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 	 * @return true 表示已彻底排空（可安全停机/下线）；false 表示超时仍有残留未决事务。
 	 */
 	public boolean drain(long timeoutMs) throws Exception {
+		if (stopped)
+			return false;
 		commit.beginDrain();
 		// 立即上报 Master 将自身标为 draining，Master 实时推送全集群客户端摘除流量
 		var conn = master;
@@ -227,19 +229,22 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 		}
 		var r = commit.getRocks();
 		if (r == null)
-			return true;
+			return false;
 		r.triggerFastRedoNow();
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
 		while (true) {
+			if (stopped)
+				return false;
+			int active = commit.getActiveCommitCount();
 			int inFlight = r.getInFlightCount();
 			int pending = r.countPendingCommits();
-			if (inFlight == 0 && pending == 0) {
+			if (active == 0 && inFlight == 0 && pending == 0) {
 				logger.info("CommitServer drained cleanly.");
 				return true;
 			}
-			if (System.nanoTime() >= deadline) {
-				logger.warn("CommitServer drain timeout ({}ms): remaining inFlight={} pending={}",
-						timeoutMs, inFlight, pending);
+			if ((deadline - System.nanoTime()) <= 0) {
+				logger.warn("CommitServer drain timeout ({}ms): remaining active={} inFlight={} pending={}",
+						timeoutMs, active, inFlight, pending);
 				return false;
 			}
 			//noinspection BusyWait

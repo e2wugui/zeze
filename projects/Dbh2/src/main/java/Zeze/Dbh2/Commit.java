@@ -1,6 +1,7 @@
 package Zeze.Dbh2;
 
 import java.net.InetAddress;
+import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Builtin.Dbh2.Commit.DummyImportBean;
 import Zeze.Builtin.Dbh2.Commit.Resolve;
 import Zeze.Config;
@@ -21,6 +22,8 @@ public class Commit extends AbstractCommit {
 	private static final Logger logger = LogManager.getLogger(Commit.class);
 	private volatile @Nullable CommitRocks rocks;
 	private volatile boolean draining;
+	private final AtomicInteger activeCommits = new AtomicInteger();
+	private volatile @Nullable KVNotNull<String, Integer> cachedAcceptor;
 	private final CommitService service;
 
 	public Commit(CommitRocks.CoordinatorHost host, Config config) throws RocksDBException {
@@ -30,8 +33,9 @@ public class Commit extends AbstractCommit {
 	}
 
 	public void start() throws Exception {
-		// 先启动监听响应桶侧 Resolve，再异步启动历史提交点重做
+		// 先启动监听响应桶侧 Resolve，缓存已解析端点，再异步启动历史提交点重做
 		service.start();
+		cachedAcceptor = resolveAcceptor();
 		//noinspection DataFlowIssue
 		rocks.start();
 	}
@@ -39,6 +43,7 @@ public class Commit extends AbstractCommit {
 	public void stop() throws Exception {
 		lock();
 		try {
+			cachedAcceptor = null;
 			service.stop();
 			if (null != rocks) {
 				rocks.close();
@@ -57,6 +62,10 @@ public class Commit extends AbstractCommit {
 		draining = true;
 	}
 
+	public int getActiveCommitCount() {
+		return activeCommits.get();
+	}
+
 	public @Nullable CommitRocks getRocks() {
 		return rocks;
 	}
@@ -66,6 +75,11 @@ public class Commit extends AbstractCommit {
 	}
 
 	public KVNotNull<String, Integer> commitServiceAcceptor() {
+		var cached = cachedAcceptor;
+		return cached != null ? cached : resolveAcceptor();
+	}
+
+	private KVNotNull<String, Integer> resolveAcceptor() {
 		var ip = new String[1];
 		var port = new int[1];
 		service.getConfig().forEachAcceptor2((a) -> {
@@ -96,31 +110,38 @@ public class Commit extends AbstractCommit {
 
 	@Override
 	protected long ProcessCommitRequest(Zeze.Builtin.Dbh2.Commit.Commit r) throws Exception {
-		if (draining)
-			return errorCode(eServerDraining);
-		if (r.Argument.getDatas().isEmpty()) {
+		// 先递增在途计数再检查 draining（与 beginDrain 的 draining=true -> 读 activeCommits 形成严格内存栅栏），
+		// 杜绝请求卡在 nextTransactionId 尚未进入 inFlightTids 时 drain() 误判排空完成
+		activeCommits.incrementAndGet();
+		try {
+			if (draining)
+				return errorCode(eServerDraining);
+			if (r.Argument.getDatas().isEmpty()) {
+				r.SendResult();
+				return 0;
+			}
+			var localRocks = rocks;
+			if (localRocks == null)
+				throw new IllegalStateException("Dbh2 CommitRocks stopped.");
+			var query = commitServiceAcceptor();
+			final CommitRocks.CommitDecision decision;
+			try {
+				decision = localRocks.commitDecide(query.getKey(), query.getValue(), r.Argument);
+			} catch (LeaseFence.FenceRejectedException ex) {
+				return errorCode(eFenceRejected);
+			} catch (CommitRocks.EpochMismatchException ex) {
+				return errorCode(eEpochMismatch);
+			} catch (CommitRocks.BucketMigratingException ex) {
+				return errorCode(eBucketMigrating);
+			} catch (CommitRocks.PreCommitConflictException ex) {
+				return errorCode(ePreCommitConflict);
+			}
+			localRocks.commitDeliver(decision);
 			r.SendResult();
 			return 0;
+		} finally {
+			activeCommits.decrementAndGet();
 		}
-		var localRocks = rocks;
-		if (localRocks == null)
-			throw new IllegalStateException("Dbh2 CommitRocks stopped.");
-		var query = commitServiceAcceptor();
-		final CommitRocks.CommitDecision decision;
-		try {
-			decision = localRocks.commitDecide(query.getKey(), query.getValue(), r.Argument);
-		} catch (LeaseFence.FenceRejectedException ex) {
-			return errorCode(eFenceRejected);
-		} catch (CommitRocks.EpochMismatchException ex) {
-			return errorCode(eEpochMismatch);
-		} catch (CommitRocks.BucketMigratingException ex) {
-			return errorCode(eBucketMigrating);
-		} catch (CommitRocks.PreCommitConflictException ex) {
-			return errorCode(ePreCommitConflict);
-		}
-		localRocks.commitDeliver(decision);
-		r.SendResult();
-		return 0;
 	}
 
 	@Override
