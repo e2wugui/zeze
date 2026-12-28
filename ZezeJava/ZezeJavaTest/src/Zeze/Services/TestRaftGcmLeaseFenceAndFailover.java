@@ -1005,6 +1005,83 @@ public class TestRaftGcmLeaseFenceAndFailover {
 					resolveErr.setAccessible(true);
 					Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, (Long)resolveErr.invoke(revokedOnlyHolder),
 							"REVOKED holder must return SessionRevoked rather than NormalCloseUnbindFail");
+
+					// 验证：同任期 CLOSING 会话在 reconcileSessionsOnNewLeaderTerm 中必须被保留（不被误踢）
+					int keepClosingSid = baseId + 882;
+					long keepClosingEp = coord.allocateEpochForRaft(savedTerm, keepClosingSid, 88201L);
+					Assertions.assertEquals(0L, persistMethod.invoke(leader, keepClosingSid, keepClosingEp, 88201L, 1, savedTerm, 0L));
+					var keepClosingHolder = holderCtor5.newInstance(leader, keepClosingSid, 88201L, keepClosingEp, savedTerm);
+					r6LeaseStateField.set(keepClosingHolder, stateClosing);
+					sessions.put(keepClosingSid, keepClosingHolder);
+					try {
+						var reconcileTerm = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+								"reconcileSessionsOnNewLeaderTerm", long.class);
+						reconcileTerm.setAccessible(true);
+						reconcileTerm.invoke(leader, savedTerm);
+						Assertions.assertSame(keepClosingHolder, sessions.get(keepClosingSid),
+								"Same-term CLOSING session must be preserved by reconcileSessionsOnNewLeaderTerm");
+					} finally {
+						sessions.remove(keepClosingSid, keepClosingHolder);
+						coord.markClosedCleanlySyncForRaft(savedTerm, keepClosingEp);
+					}
+
+					// 验证：ProcessLoginRequest 遇 allocateEpochForRaft 瞬态 DB 异常必须返回 RaftRetry（而非抛异常导致 Procedure.Exception）
+					var failingAllocCp = (LeaseControlPlane)java.lang.reflect.Proxy.newProxyInstance(
+							LeaseControlPlane.class.getClassLoader(),
+							new Class<?>[]{LeaseControlPlane.class},
+							(proxy, method, args) -> {
+								if (method.getName().equals("allocateEpochAndRegisterLease"))
+									throw new RuntimeException("simulated transient DB outage on allocateEpoch");
+								return method.invoke(savedCp, args);
+							});
+					cpField.set(coord, failingAllocCp);
+					var savedFakeUserState = fakeSocket.getUserState();
+					fakeSocket.setUserState(null);
+					try {
+						var loginAllocFail = new Zeze.Builtin.GlobalCacheManagerWithRaft.Login() {
+							@Override
+							public void SendResult(Zeze.Net.Binary result) {
+							}
+						};
+						loginAllocFail.Argument.setServerId(baseId + 881);
+						loginAllocFail.Argument.setInstanceId(88101L);
+						loginAllocFail.setSender(fakeSocket);
+						procLogin.invoke(leader, loginAllocFail);
+						Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, loginAllocFail.getResultCode(),
+								"Transient DB error in allocateEpochForRaft must return RaftRetry");
+					} finally {
+						fakeSocket.setUserState(savedFakeUserState);
+						cpField.set(coord, savedCp);
+					}
+
+					// 验证：oldEpoch 已在 inFlightRevokes 时，ProcessLoginRequest 必须返回 BindConflict 避免与后台吊销重叠竞态
+					int overlapSid = baseId + 880;
+					long overlapEp = coord.allocateEpochForRaft(savedTerm, overlapSid, 88001L);
+					var overlapHolder = holderCtor5.newInstance(leader, overlapSid, 88001L, overlapEp, savedTerm);
+					writeField(overlapHolder, "activeBootNanos", BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5));
+					sessions.put(overlapSid, overlapHolder);
+					@SuppressWarnings("unchecked")
+					var inFlight = (java.util.Set<Long>)readField(leader, "inFlightRevokes");
+					inFlight.add(overlapEp);
+					fakeSocket.setUserState(null);
+					try {
+						var loginOverlap = new Zeze.Builtin.GlobalCacheManagerWithRaft.Login() {
+							@Override
+							public void SendResult(Zeze.Net.Binary result) {
+							}
+						};
+						loginOverlap.Argument.setServerId(overlapSid);
+						loginOverlap.Argument.setInstanceId(88002L);
+						loginOverlap.setSender(fakeSocket);
+						procLogin.invoke(leader, loginOverlap);
+						Assertions.assertEquals(GlobalCacheManagerConst.BindConflict, loginOverlap.getResultCode(),
+								"Login replacing an epoch already in inFlightRevokes must return BindConflict");
+					} finally {
+						fakeSocket.setUserState(savedFakeUserState);
+						inFlight.remove(overlapEp);
+						sessions.remove(overlapSid, overlapHolder);
+						coord.markClosedCleanlySyncForRaft(savedTerm, overlapEp);
+					}
 				} finally {
 					writeField(leader, "leadership", savedLeadershipClosing);
 					sessions.remove(closingSid, closingHolder);

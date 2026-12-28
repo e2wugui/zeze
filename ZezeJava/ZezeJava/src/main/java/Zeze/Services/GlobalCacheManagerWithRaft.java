@@ -379,7 +379,7 @@ public class GlobalCacheManagerWithRaft
 						&& stored != null
 						&& stored.getState() == LEASE_STATE_ACTIVE
 						&& stored.getPermissionEpoch() == holder.permissionEpoch
-						&& holder.leaseState == LeaseState.ACTIVE;
+						&& (holder.leaseState == LeaseState.ACTIVE || holder.leaseState == LeaseState.CLOSING);
 				if (!stillMatchesActive) {
 					holder.lock();
 					try {
@@ -1698,7 +1698,11 @@ public class GlobalCacheManagerWithRaft
 				});
 				boolean oldRevoked = false;
 				long guardedOldEpoch = oldEpochToRevoke;
-				boolean addedInFlight = guardedOldEpoch > 0 && inFlightRevokes.add(guardedOldEpoch);
+				if (guardedOldEpoch > 0 && !inFlightRevokes.add(guardedOldEpoch)) {
+					// 后台守护正在吊销同一旧代次：避免重叠操作与状态分叉，返回 BindConflict 由客户端重试
+					rpc.SendResultCode(BindConflict);
+					return 0;
+				}
 				try {
 					if (oldEpochToRevoke > 0 && (!releaseKeys.isEmpty() || oldHadGrants)) {
 						if (!isActiveFreshLeader(raft, term)) {
@@ -1772,6 +1776,11 @@ public class GlobalCacheManagerWithRaft
 									serverId, term, preempted.getMessage());
 							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 							return 0;
+						} catch (Throwable ex) {
+							logger.warn("Raft Login allocateEpochForRaft transient failure serverId={} term={}",
+									serverId, term, ex);
+							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+							return 0;
 						}
 						allocatedNewEpoch = newEpoch;
 						long leaseRc = persistSessionLeaseState(serverId, newEpoch, instanceId, LEASE_STATE_ACTIVE, term, 0L);
@@ -1826,7 +1835,7 @@ public class GlobalCacheManagerWithRaft
 						inFlightLoginAllocations.decrementAndGet();
 					}
 				} finally {
-					if (addedInFlight)
+					if (guardedOldEpoch > 0)
 						inFlightRevokes.remove(guardedOldEpoch);
 				}
 			} finally {
@@ -2077,21 +2086,42 @@ public class GlobalCacheManagerWithRaft
 					});
 					rc = releaseKeys(session, releaseKeys, generation, term);
 					if (rc == 0) {
-						long persistRc = persistSessionLeaseState(session.serverId, session.permissionEpoch, session.instanceId,
-								LEASE_STATE_CLOSED, term, session.permissionEpoch);
-						if (persistRc != 0)
-							rc = persistRc;
-					}
-					if (rc == 0) {
-						session.lock();
-						try {
-							session.tryUnBindSocketLocked(socket);
-							session.leaseState = LeaseState.CLOSED;
-						} finally {
-							session.unlock();
+						long ep = session.permissionEpoch;
+						boolean revokedDuringClose = ep > 0
+								&& (leaseCoordinator.isEpochRevokedLocal(ep) || inFlightRevokes.contains(ep));
+						if (revokedDuringClose) {
+							// releaseKeys 期间后台已启动或完成 DB 吊销：严禁写 LEASE_STATE_CLOSED 或向 GS 掩盖为 0
+							persistSessionLeaseState(session.serverId, ep, session.instanceId,
+									LEASE_STATE_REVOKED, term, ep);
+							session.lock();
+							try {
+								session.tryUnBindSocketLocked(socket);
+								session.leaseState = LeaseState.REVOKED;
+							} finally {
+								session.unlock();
+							}
+							sessions.remove(session.serverId, session);
+							rc = SessionRevoked;
+						} else if (session.isExpired(BootClock.bootTimeNanos())) {
+							// releaseKeys 期间刚跨过回收超时：转交 D-Direct 吊销并返回 SessionRevoked
+							expiredToRevoke = true;
+						} else {
+							long persistRc = persistSessionLeaseState(session.serverId, ep, session.instanceId,
+									LEASE_STATE_CLOSED, term, ep);
+							if (persistRc != 0)
+								rc = persistRc;
+							if (rc == 0) {
+								session.lock();
+								try {
+									session.tryUnBindSocketLocked(socket);
+									session.leaseState = LeaseState.CLOSED;
+								} finally {
+									session.unlock();
+								}
+								sessions.remove(session.serverId, session);
+								leaseCoordinator.markClosedCleanlySyncForRaft(term, ep);
+							}
 						}
-						sessions.remove(session.serverId, session);
-						leaseCoordinator.markClosedCleanlySyncForRaft(term, session.permissionEpoch);
 					}
 				}
 			} finally {
