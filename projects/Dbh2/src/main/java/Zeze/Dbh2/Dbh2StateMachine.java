@@ -4,6 +4,7 @@ import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
@@ -47,7 +48,7 @@ import org.rocksdb.WriteOptions;
 public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	private static final Logger logger = LogManager.getLogger(Dbh2StateMachine.class);
 	private volatile @Nullable Bucket bucket;
-	private WriteOptions writeOptions = RocksDatabase.getDefaultWriteOptions();
+	private volatile WriteOptions writeOptions = RocksDatabase.getDefaultWriteOptions();
 	private volatile @Nullable Dbh2AppliedState appliedState;
 	private final ReentrantLock applyLock = new ReentrantLock();
 	// 延迟释放事务锁与内存槽位：确保 RocksDB WriteBatch 落盘可见后才移除 transactions 并释放 Lockey
@@ -69,7 +70,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	private final ConcurrentHashMap<String, Long> deadCoordinatorBackoffUntilNanos = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<Long, Long> timerActionLastSentNanos = new ConcurrentHashMap<>();
 
-	private @Nullable Future<?> timer;
+	private volatile @Nullable Future<?> timer;
 	private volatile @Nullable CommitAgent commitAgent;
 	private final @Nullable Dbh2 dbh2;
 
@@ -233,42 +234,69 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public void openBucket() {
-		if (bucket != null)
-			return;
-		// 局部完整构建并装载元数据后再一次性发布，避免部分初始化失败遗留半成品或提前暴露未就绪 bucket
-		//noinspection DataFlowIssue
-		var openingBucket = new Bucket(getRaft().getRaftConfig());
-		Dbh2AppliedState openingAppliedState;
+		applyLock.lock();
 		try {
-			openingBucket.setWriteOptions(writeOptions);
-			openingAppliedState = new Dbh2AppliedState(openingBucket.getDb());
-			loadAbortedTids(openingBucket);
-		} catch (Throwable ex) {
-			abortedTids.clear();
-			abortedTidOrder.clear();
-			abortedSeq = 0L;
+			if (bucket != null)
+				return;
+			// 局部完整构建并装载元数据、在途事务与协调客户端后再一次性发布，
+			// 避免部分初始化失败遗留半成品、泄漏 Lockey/句柄或提前暴露未就绪 bucket
+			//noinspection DataFlowIssue
+			var openingBucket = new Bucket(getRaft().getRaftConfig());
+			Dbh2AppliedState openingAppliedState;
+			var openingTransactions = new HashMap<Long, Dbh2Transaction>();
+			CommitAgent openingCommitAgent = null;
 			try {
-				openingBucket.close();
-			} catch (Throwable cleanup) {
-				ex.addSuppressed(cleanup);
+				openingBucket.setWriteOptions(writeOptions);
+				openingAppliedState = new Dbh2AppliedState(openingBucket.getDb());
+				loadAbortedTids(openingBucket);
+				loadTransactions(openingBucket, openingTransactions);
+				if (commitAgent == null)
+					openingCommitAgent = new CommitAgent(false);
+			} catch (Throwable ex) {
+				for (var tran : openingTransactions.values()) {
+					try {
+						tran.close();
+					} catch (Throwable cleanup) {
+						ex.addSuppressed(cleanup);
+					}
+				}
+				abortedTids.clear();
+				abortedTidOrder.clear();
+				abortedSeq = 0L;
+				if (openingCommitAgent != null) {
+					try {
+						openingCommitAgent.stop();
+					} catch (Throwable cleanup) {
+						ex.addSuppressed(cleanup);
+					}
+				}
+				try {
+					openingBucket.close();
+				} catch (Throwable cleanup) {
+					ex.addSuppressed(cleanup);
+				}
+				throw Task.forceThrow(ex);
 			}
-			throw Task.forceThrow(ex);
-		}
-		if (null == commitAgent)
-			commitAgent = new CommitAgent(false);
-		appliedState = openingAppliedState;
-		bucket = openingBucket;
-		if (null == timer) {
-			var period = getRaft().getRaftConfig().getAppendEntriesTimeout() + 200;
-			var delay = Random.getInstance().nextLong(period);
-			timer = TaskSpec.ofAction(this::onTimer).schedulePeriodNow(delay, period);
+			transactions.putAll(openingTransactions);
+			if (openingCommitAgent != null)
+				commitAgent = openingCommitAgent;
+			appliedState = openingAppliedState;
+			bucket = openingBucket;
+			if (null == timer) {
+				var period = getRaft().getRaftConfig().getAppendEntriesTimeout() + 200;
+				var delay = Random.getInstance().nextLong(period);
+				timer = TaskSpec.ofAction(this::onTimer).schedulePeriodNow(delay, period);
+			}
+		} finally {
+			applyLock.unlock();
 		}
 	}
 
 	public void setWriteOptions(WriteOptions options) {
 		writeOptions = options;
-		if (bucket != null)
-			requireBucket().setWriteOptions(options);
+		var b = bucket;
+		if (b != null)
+			b.setWriteOptions(options);
 	}
 
 	@Override
@@ -868,28 +896,22 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public void close() throws Exception {
-		var t = timer;
-		timer = null;
-		if (null != t) {
-			try {
-				t.cancel(true);
-			} catch (Exception e) {
-				logger.error("", e);
-			}
-		}
-
-		var ca = commitAgent;
-		commitAgent = null;
-		if (null != ca) {
-			try {
-				ca.stop();
-			} catch (Exception e) {
-				logger.error("", e);
-			}
-		}
-
+		CommitAgent ca;
 		applyLock.lock();
 		try {
+			var t = timer;
+			timer = null;
+			if (null != t) {
+				try {
+					t.cancel(true);
+				} catch (Exception e) {
+					logger.error("", e);
+				}
+			}
+
+			ca = commitAgent;
+			commitAgent = null;
+
 			for (var tran : transactions.values()) {
 				try {
 					tran.close();
@@ -904,17 +926,26 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			deadCoordinatorBackoffUntilNanos.clear();
 			timerActionLastSentNanos.clear();
 			appliedState = null;
-			if (bucket != null) {
-				writeOptions = requireBucket().getWriteOptions();
+			var closingBucket = bucket;
+			bucket = null;
+			if (closingBucket != null) {
+				writeOptions = closingBucket.getWriteOptions();
 				try {
-					requireBucket().close();
+					closingBucket.close();
 				} catch (Exception e) {
 					logger.error("", e);
 				}
-				bucket = null;
 			}
 		} finally {
 			applyLock.unlock();
+		}
+
+		if (null != ca) {
+			try {
+				ca.stop();
+			} catch (Exception e) {
+				logger.error("", e);
+			}
 		}
 	}
 
@@ -937,20 +968,14 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	public void recover(@Nullable String snapshotFile) throws Exception {
 		try {
 			openBucket();
-			loadTransactions();
 			if (Objects.requireNonNull(getRaft()).getLogSequence().tryRecoverFromWatermark())
 				return;
 		} catch (RocksDBException | RuntimeException e) {
 			logger.warn("{} local state invalid, recover from snapshot or reset",
 					Objects.requireNonNull(getRaft()).getName(), e);
-			for (var tran : transactions.values()) {
-				try {
-					tran.close();
-				} catch (Exception ignored) {
-				}
-			}
-			transactions.clear();
 		}
+		// 水位校验未通过或局部恢复失败时先彻底关闭已打开状态，再回退到快照装载或 reset
+		close();
 		super.recover(snapshotFile);
 	}
 
@@ -963,14 +988,14 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		restore(backupDir);
 	}
 
-	private void loadTransactions() throws RocksDBException {
-		try (var it = requireBucket().getTrans().iterator()) {
+	private void loadTransactions(Bucket targetBucket, HashMap<Long, Dbh2Transaction> target) throws RocksDBException {
+		try (var it = targetBucket.getTrans().iterator()) {
 			for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
 				var batch = new Zeze.Builtin.Dbh2.BBatch.Data();
 				batch.decode(ByteBuffer.Wrap(it.value()));
 				var tid = batch.getTid();
 				var loaded = new Dbh2Transaction(dbh2, batch);
-				if (transactions.putIfAbsent(tid, loaded) != null)
+				if (target.putIfAbsent(tid, loaded) != null)
 					loaded.close();
 			}
 			it.status();
@@ -989,7 +1014,6 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			var dbName = Paths.get(Objects.requireNonNull(getDbHome()), "statemachine").toString();
 			RocksDatabase.restore(backupDir, dbName);
 			openBucket();
-			loadTransactions();
 		} finally {
 			getRaft().unlock();
 		}

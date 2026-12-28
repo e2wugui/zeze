@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Raft.IRaftRpc;
 import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftLog;
+import Zeze.Raft.RaftRetryException;
 import Zeze.Raft.StateMachine.AppliedWatermark;
 import Zeze.Raft.UniqueRequestState;
 import Zeze.Serialize.ByteBuffer;
@@ -42,12 +43,24 @@ final class Dbh2AppliedState {
 	@Nullable UniqueRequestState getUniqueAppliedStub(IRaftRpc rpc) throws RocksDBException {
 		inFlightReads.incrementAndGet();
 		try {
+			if (database.isClosing())
+				throw new RaftRetryException("Dbh2StateMachine closed/restoring");
 			var table = database.getTableMap().get(uniqueAppliedTableName(rpc.getCreateTime()));
-			if (table == null || table.isDestroyPending())
+			if (table == null || table.isDestroyPending()) {
+				if (database.isClosing())
+					throw new RaftRetryException("Dbh2StateMachine closed/restoring");
 				return null; // 只读查询不创建列族，并避开待销毁列族防止悬空 CF 句柄读
+			}
 			var key = ByteBuffer.Allocate();
 			rpc.getUnique().encode(key);
-			var bytes = table.get(key.Bytes, 0, key.WriteIndex);
+			byte[] bytes;
+			try {
+				bytes = table.get(key.Bytes, 0, key.WriteIndex);
+			} catch (IllegalStateException ex) {
+				if (database.isClosing())
+					throw new RaftRetryException("Dbh2StateMachine closed/restoring");
+				throw ex;
+			}
 			if (bytes == null)
 				return null;
 			var state = new UniqueRequestState();

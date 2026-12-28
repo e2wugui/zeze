@@ -22,6 +22,7 @@ import Zeze.Raft.LogSequence;
 import Zeze.Raft.Raft;
 import Zeze.Raft.RaftConfig;
 import Zeze.Raft.RaftLog;
+import Zeze.Raft.RaftRetryException;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
 import Zeze.Util.TaskOneByOneByKey;
@@ -384,6 +385,42 @@ public class TestDbh2RestoreLifecycle {
 			assertTrue(dbh2.getRaft().getRaftConfig().isSnapshotCommitDelayed(),
 					"Dbh2 must set the derived runtime configuration");
 			assertFalse(conf.isSnapshotCommitDelayed(), "caller configuration stays unchanged");
+		}
+	}
+
+	@Test
+	public void appliedStateThrowsRetryWhenDatabaseClosingAndOpenBucketLoadsAtomically(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		// 1. Dbh2AppliedState 在 RocksDatabase 关闭态下必须抛出 RaftRetryException，而非返回 null 伪装“未应用”
+		var dbDir = home.resolve("applied-state-db").toAbsolutePath().toString();
+		var db = new RocksDatabase(dbDir, RocksDatabase.DbType.eRocksDb);
+		var appliedState = new Dbh2AppliedState(db);
+		var rpc = new CommitBatch();
+		rpc.setCreateTime(System.currentTimeMillis());
+		rpc.getUnique().setClientId("c1");
+		rpc.getUnique().setRequestId(42L);
+		assertNull(appliedState.getUniqueAppliedStub(rpc), "未关闭库且无记录时返回 null");
+		db.close();
+		assertThrows(RaftRetryException.class, () -> appliedState.getUniqueAppliedStub(rpc),
+				"数据库处于关闭态时不得返回 null，必须抛出 RaftRetryException 触发重试");
+
+		// 2. openBucket() 原子化装载事务与锁；close() 先清空 bucket 引用且 setWriteOptions 在空 bucket 下无 NPE
+		var key = new Binary(new byte[]{11});
+		try (var dbh2 = start(home.resolve("sm-atomic"))) {
+			var sm = dbh2.getStateMachine();
+			apply(dbh2, 1, initServing());
+			apply(dbh2, 2, prepare(batch(901L, key)));
+			sm.close();
+			assertNull(sm.getBucket());
+			assertTrue(sm.getTransactions().isEmpty());
+			assertDoesNotThrow(() -> sm.setWriteOptions(RocksDatabase.getSyncWriteOptions()));
+			sm.openBucket();
+			assertNotNull(sm.getBucket());
+			assertTrue(sm.getBucket().getWriteOptions().sync());
+			assertTrue(sm.getTransactions().containsKey(901L),
+					"openBucket() 必须原子装载在途事务与排他锁");
+			assertThrows(RuntimeException.class, () -> new Dbh2Transaction(dbh2, batch(902L, key)),
+					"openBucket() 装载的在途事务必须持有排他锁");
 		}
 	}
 }
