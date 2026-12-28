@@ -1151,6 +1151,7 @@ public class LogSequence {
 			heartbeat.Argument.setPrevLogTerm(last.getTerm());
 			heartbeat.Argument.setLeaderCommit(commitIndex);
 			long sendBoot = Zeze.Util.BootClock.bootTimeNanos();
+			long sendMs = Zeze.Util.BootClock.bootTimeMillis();
 			final long[] sentAtMs = new long[1];
 			if (heartbeat.Send(socket, (p) -> {
 				if (heartbeat.isTimeout() || heartbeat.getResultCode() != Procedure.Success) {
@@ -1210,9 +1211,8 @@ public class LogSequence {
 				}
 				return 0;
 			}, raft.getRaftConfig().getAppendEntriesTimeout())) {
-				long ts = Zeze.Util.BootClock.bootTimeMillis();
-				sentAtMs[0] = ts;
-				connector.setHeartbeatTime(ts);
+				sentAtMs[0] = sendMs;
+				connector.setHeartbeatTime(sendMs);
 			}
 		} finally {
 			raft.unlock();
