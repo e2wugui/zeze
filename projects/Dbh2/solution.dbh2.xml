@@ -171,6 +171,8 @@
 				<variable id="6" name="Host2Raft" type="map[string, string]"/>
 				<!-- 源桶发起分裂/迁移时的 Raft 任期号（>0 触发目标桶单调任期与封桶围栏；0 表示初始建桶或测试直设） -->
 				<variable id="7" name="SourceTerm" type="long"/>
+				<!-- 发起 CreateSplitBucket 的源桶 Raft 身份（sortedNames），供 Master 精确绑定世代防止多级分裂误判死信 -->
+				<variable id="8" name="SourceRaft" type="string"/>
 			</bean>
 
 			<bean name="BSplitPut">

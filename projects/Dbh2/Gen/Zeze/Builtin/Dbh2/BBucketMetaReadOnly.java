@@ -26,4 +26,5 @@ public interface BBucketMetaReadOnly {
     String getRaftConfig();
     Zeze.Transaction.Collections.PMap1ReadOnly<String, String> getHost2RaftReadOnly();
     long getSourceTerm();
+    String getSourceRaft();
 }

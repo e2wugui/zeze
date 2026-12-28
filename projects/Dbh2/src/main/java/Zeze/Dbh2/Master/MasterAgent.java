@@ -1,5 +1,8 @@
 package Zeze.Dbh2.Master;
 
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
+import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 
 import Zeze.Builtin.Dbh2.BBucketMeta;
@@ -42,6 +45,9 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	private final Service service;
 	private @Nullable ProtocolHandle<CreateBucket> createBucketHandle;
 	private @Nullable ProtocolHandle<DestroyBucket> destroyBucketHandle;
+	private volatile boolean stopped;
+	// 按目标桶去重跟踪异步结算重试任务，stop() 时统一取消防止僵尸重试链泄漏
+	private final ConcurrentHashMap<String, Future<?>> pendingEndRetries = new ConcurrentHashMap<>();
 
 	public MasterAgent(Config config) {
 		this(config, null, null, new Service(config));
@@ -87,6 +93,12 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	}
 
 	public void stop() {
+		stopped = true;
+		for (var it = pendingEndRetries.values().iterator(); it.hasNext(); ) {
+			var f = it.next();
+			it.remove();
+			f.cancel(false);
+		}
 		try {
 			service.stop();
 		} catch (Exception e) {
@@ -106,12 +118,12 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 		var r = new CreateTable();
 		r.Argument.setDatabase(database);
 		r.Argument.setTable(table);
-		r.SendForWait(service.GetSocket(), 30_000).await();
+		r.SendForWait(service.GetSocket(), 60_000).await();
 		out.value = r.Result;
 		var rc = r.getResultCode();
 		if (rc != 0 && rc != errorCode(eTableIsNew))
 			throw new RuntimeException("fail module=" + IModule.getModuleId(rc) + " code=" + IModule.getErrorCode(rc));
-		return IModule.getErrorCode(rc) == eTableIsNew;
+		return rc == errorCode(eTableIsNew);
 	}
 
 	public void createTableAsync(String database, String table, Action3<Integer, Boolean, MasterTable.@Nullable Data> callback) {
@@ -123,12 +135,10 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 			var rc = r.getResultCode();
 			if (rc == 0) {
 				callback.run(0, false, r.Result);
+			} else if (rc == errorCode(eTableIsNew)) {
+				callback.run(0, true, r.Result);
 			} else {
-				var error = IModule.getErrorCode(rc);
-				if (error == eTableIsNew)
-					callback.run(0, true, r.Result);
-				else
-					callback.run(error, false, null);
+				callback.run(IModule.getErrorCode(rc), false, null);
 			}
 			return 0;
 		}, 60_000)) {
@@ -215,7 +225,7 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	public BBucketMeta.Data createSplitBucket(BBucketMeta.Data bucket) {
 		var r = new CreateSplitBucket();
 		r.Argument = bucket;
-		r.SendForWait(service.GetSocket()).await();
+		r.SendForWait(service.GetSocket(), 60_000).await();
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("error=" + IModule.getErrorCode(r.getResultCode()));
 		return r.Result;
@@ -231,23 +241,62 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 
 	static volatile long endRetryDelayMs = 30_000L;
 
+	private static String endRetryKey(String prefix, BBucketMeta.Data to) {
+		return prefix + ':' + to.getDatabaseName() + '\0' + to.getTableName()
+				+ '\0' + to.getKeyFirst() + '\0' + to.getRaftConfig();
+	}
+
+	private boolean isEndCancelled(@Nullable BooleanSupplier cancelled) {
+		return stopped || (cancelled != null && cancelled.getAsBoolean());
+	}
+
+	private void scheduleEndRetry(String retryKey, @Nullable BooleanSupplier cancelled, Action0 retryAction) {
+		if (isEndCancelled(cancelled)) {
+			var prev = pendingEndRetries.remove(retryKey);
+			if (prev != null)
+				prev.cancel(false);
+			return;
+		}
+		var future = TaskSpec.ofAction(() -> {
+			pendingEndRetries.remove(retryKey);
+			if (isEndCancelled(cancelled))
+				return;
+			retryAction.run();
+		}).name("MasterAgent.EndRetry").scheduleNow(endRetryDelayMs);
+		var prev = pendingEndRetries.put(retryKey, future);
+		if (prev != null && prev != future)
+			prev.cancel(false);
+		if (isEndCancelled(cancelled) && pendingEndRetries.remove(retryKey, future))
+			future.cancel(false);
+	}
+
 	public void endMoveWithRetryAsync(BBucketMeta.Data to) {
-		endMoveWithRetryAsync(to, null);
+		endMoveWithRetryAsync(to, null, null);
 	}
 
 	/**
 	 * 异步通知 Master 结束迁移并按间隔重试，结算终局（rc==0 或 eSplittingBucketNotFound）时至多执行一次 onSettled。
 	 */
 	public void endMoveWithRetryAsync(BBucketMeta.Data to, @Nullable Action0 onSettled) {
+		endMoveWithRetryAsync(to, onSettled, null);
+	}
+
+	public void endMoveWithRetryAsync(BBucketMeta.Data to, @Nullable Action0 onSettled,
+									  @Nullable BooleanSupplier cancelled) {
+		if (isEndCancelled(cancelled))
+			return;
+		var retryKey = endRetryKey("M", to);
 		var r = new EndMove();
 		r.Argument.setTo(to);
 		if (!r.Send(service.GetSocket(), (p) -> {
+			if (isEndCancelled(cancelled))
+				return 0;
 			if (p.getResultCode() != 0) {
-				// eSplittingBucketNotFound 表示此前已结算成功，停止重试
-				if (IModule.getErrorCode(p.getResultCode()) != eSplittingBucketNotFound) {
+				// 校验带模块 ID 的完整终局码 eSplittingBucketNotFound，避免其他模块同编号错误码误停重试链
+				if (p.getResultCode() != errorCode(eSplittingBucketNotFound)) {
 					logger.warn("endMove fail, retry later. error={} to={}",
 							IModule.getErrorCode(p.getResultCode()), to);
-					TaskSpec.ofAction(() -> endMoveWithRetryAsync(to, onSettled)).schedule(endRetryDelayMs);
+					scheduleEndRetry(retryKey, cancelled, () -> endMoveWithRetryAsync(to, onSettled, cancelled));
 				} else {
 					logger.info("endMove already settled. to={}", to);
 					runSettled(onSettled);
@@ -256,26 +305,36 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 				runSettled(onSettled);
 			return 0;
 		})) {
-			TaskSpec.ofAction(() -> endMoveWithRetryAsync(to, onSettled)).schedule(endRetryDelayMs);
+			scheduleEndRetry(retryKey, cancelled, () -> endMoveWithRetryAsync(to, onSettled, cancelled));
 		}
 	}
 
 	public void endSplitWithRetryAsync(BBucketMeta.Data from, BBucketMeta.Data to) {
-		endSplitWithRetryAsync(from, to, null);
+		endSplitWithRetryAsync(from, to, null, null);
 	}
 
 	/** 异步通知 Master 结束分裂并重试，onSettled 语义同 {@link #endMoveWithRetryAsync(BBucketMeta.Data, Action0)}。 */
 	public void endSplitWithRetryAsync(BBucketMeta.Data from, BBucketMeta.Data to, @Nullable Action0 onSettled) {
+		endSplitWithRetryAsync(from, to, onSettled, null);
+	}
+
+	public void endSplitWithRetryAsync(BBucketMeta.Data from, BBucketMeta.Data to,
+									   @Nullable Action0 onSettled, @Nullable BooleanSupplier cancelled) {
+		if (isEndCancelled(cancelled))
+			return;
+		var retryKey = endRetryKey("S", to);
 		var r = new EndSplit();
 		r.Argument.setFrom(from);
 		r.Argument.setTo(to);
 		if (!r.Send(service.GetSocket(), (p) -> {
+			if (isEndCancelled(cancelled))
+				return 0;
 			if (p.getResultCode() != 0) {
-				// eSplittingBucketNotFound 表示此前已结算成功，停止重试
-				if (IModule.getErrorCode(p.getResultCode()) != eSplittingBucketNotFound) {
+				// 校验带模块 ID 的完整终局码 eSplittingBucketNotFound，避免其他模块同编号错误码误停重试链
+				if (p.getResultCode() != errorCode(eSplittingBucketNotFound)) {
 					logger.warn("endSplit fail, retry later. error={} from={} to={}",
 							IModule.getErrorCode(p.getResultCode()), from, to);
-					TaskSpec.ofAction(() -> endSplitWithRetryAsync(from, to, onSettled)).schedule(endRetryDelayMs);
+					scheduleEndRetry(retryKey, cancelled, () -> endSplitWithRetryAsync(from, to, onSettled, cancelled));
 				} else {
 					logger.info("endSplit already settled. from={} to={}", from, to);
 					runSettled(onSettled);
@@ -284,7 +343,7 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 				runSettled(onSettled);
 			return 0;
 		})) {
-			TaskSpec.ofAction(() -> endSplitWithRetryAsync(from, to, onSettled)).schedule(endRetryDelayMs);
+			scheduleEndRetry(retryKey, cancelled, () -> endSplitWithRetryAsync(from, to, onSettled, cancelled));
 		}
 	}
 

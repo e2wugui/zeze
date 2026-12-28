@@ -786,11 +786,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			if (from != null)
 				//noinspection DataFlowIssue
 				manager.getMasterAgent().endSplitWithRetryAsync(from, pending.getTo(),
-						() -> appendClearPendingSettle(pending.getTo()));
+						() -> appendClearPendingSettle(pending.getTo()), () -> closed);
 			else
 				//noinspection DataFlowIssue
 				manager.getMasterAgent().endMoveWithRetryAsync(pending.getTo(),
-						() -> appendClearPendingSettle(pending.getTo()));
+						() -> appendClearPendingSettle(pending.getTo()), () -> closed);
 		}
 	}
 
@@ -1016,6 +1016,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				var newMeta = stateMachine.getBucket().getBucketMeta().copy();
 				newMeta.setRaftConfig("");
 				newMeta.getHost2Raft().clear();
+				newMeta.setSourceRaft(raft.getRaftConfig().getSortedNames());
 				if (!effectiveIsMove)
 					newMeta.setKeyFirst(new Binary(locateIt.key()));
 				locateIt.close();
@@ -1412,13 +1413,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			var endMove = (LogEndMove)raftLog.getLog();
 			//noinspection DataFlowIssue
 			manager.getMasterAgent().endMoveWithRetryAsync(Objects.requireNonNull(endMove.getTo()),
-					() -> appendClearPendingSettle(Objects.requireNonNull(endMove.getTo())));
+					() -> appendClearPendingSettle(Objects.requireNonNull(endMove.getTo())), () -> closed);
 		} else {
 			// 可以安全的发布新旧桶的信息到Master了。
 			var endSplit = (LogEndSplit)raftLog.getLog();
 			//noinspection DataFlowIssue
 			manager.getMasterAgent().endSplitWithRetryAsync(Objects.requireNonNull(endSplit.getFrom()), Objects.requireNonNull(endSplit.getTo()),
-					() -> appendClearPendingSettle(Objects.requireNonNull(endSplit.getTo())));
+					() -> appendClearPendingSettle(Objects.requireNonNull(endSplit.getTo())), () -> closed);
 		}
 		logger.info("splitting end done. isMove={} {}", isMove, formatMeta(meta));
 	}

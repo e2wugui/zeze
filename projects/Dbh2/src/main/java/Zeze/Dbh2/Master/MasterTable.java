@@ -53,12 +53,13 @@ public class MasterTable {
 			}
 		}
 
-		// 返回子视图（仅用于只读快照拷贝）；无前驱桶时从 key 起向后覆盖全表
+		// 持锁返回独立快照拷贝（单次加锁消除 TOCTOU，且调用方遍历不受并发分桶写影响）；无前驱桶时从 key 起向后覆盖全表
 		public SortedMap<Binary, BBucketMeta.Data> tailMap(Binary key) {
-			var bucket = locate(key);
 			lock();
 			try {
-				return buckets.tailMap(null != bucket ? bucket.getKeyFirst() : key);
+				var lower = buckets.floorEntry(key);
+				var fromKey = null != lower ? lower.getKey() : key;
+				return new TreeMap<>(buckets.tailMap(fromKey));
 			} finally {
 				unlock();
 			}

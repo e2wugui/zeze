@@ -1,13 +1,13 @@
 package Zeze.Dbh2.Master;
 
-import java.util.Objects;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.Dbh2.Master.*;
 import Zeze.Config;
@@ -79,24 +79,45 @@ public class Master extends AbstractMaster {
 		this.home = home;
 		this.zezeConfig = zezeConfig;
 		zezeConfig.parseCustomize(dbh2Config);
-		masterDb = new RocksDatabase(Path.of(home, MasterDbName).toString(),
-				RocksDatabase.DbType.eOptimisticTransactionDb);
-		// 事务号段交付后即可能被桶持久化，Master 掉电后也不能重复分配。
-		autoKeyServer = new AutoKeyServer(masterDb.getOrAddTable("autokey"), RocksDatabase.getSyncWriteOptions());
-		seedTable = masterDb.getOrAddTable("seed");
-		zezeInstanceTable = masterDb.getOrAddTable("instance");
-		zezeDataTable = masterDb.getOrAddTable("data");
+		RocksDatabase openingMasterDb = null;
+		try {
+			openingMasterDb = new RocksDatabase(Path.of(home, MasterDbName).toString(),
+					RocksDatabase.DbType.eOptimisticTransactionDb);
+			masterDb = openingMasterDb;
+			// 事务号段交付后即可能被桶持久化，Master 掉电后也不能重复分配。
+			autoKeyServer = new AutoKeyServer(masterDb.getOrAddTable("autokey"), RocksDatabase.getSyncWriteOptions());
+			seedTable = masterDb.getOrAddTable("seed");
+			zezeInstanceTable = masterDb.getOrAddTable("instance");
+			zezeDataTable = masterDb.getOrAddTable("data");
 
-		var dbs = new File(home).listFiles();
-		if (null != dbs) {
-			for (var db : dbs) {
-				if (!db.isDirectory())
-					continue;
-				if (db.getName().equals(MasterDbName)) {
-					continue;
+			var dbs = new File(home).listFiles();
+			if (null != dbs) {
+				for (var db : dbs) {
+					if (!db.isDirectory())
+						continue;
+					if (db.getName().equals(MasterDbName)) {
+						continue;
+					}
+					databases.computeIfAbsent(db.getName(), dbName -> new MasterDatabase(this, dbName));
 				}
-				databases.computeIfAbsent(db.getName(), dbName -> new MasterDatabase(this, dbName));
 			}
+		} catch (Throwable ex) {
+			for (var db : databases.values()) {
+				try {
+					db.close();
+				} catch (Throwable cleanup) {
+					ex.addSuppressed(cleanup);
+				}
+			}
+			databases.clear();
+			if (openingMasterDb != null) {
+				try {
+					openingMasterDb.close();
+				} catch (Throwable cleanup) {
+					ex.addSuppressed(cleanup);
+				}
+			}
+			throw Zeze.Util.Task.forceThrow(ex);
 		}
 	}
 
@@ -124,10 +145,30 @@ public class Master extends AbstractMaster {
 
 	public void close() {
 		splittingAgeMonitor.stop(); // 先停扫描再关库，避免扫描触达已关闭的rocks句柄
-		for (var db : databases.values())
-			db.close();
+		Throwable first = null;
+		for (var db : databases.values()) {
+			try {
+				db.close();
+			} catch (Throwable e) {
+				logger.error("close MasterDatabase fail: {}", db.getDatabaseName(), e);
+				if (first == null)
+					first = e;
+				else
+					first.addSuppressed(e);
+			}
+		}
 		databases.clear();
-		masterDb.close();
+		try {
+			masterDb.close();
+		} catch (Throwable e) {
+			logger.error("close masterDb fail", e);
+			if (first == null)
+				first = e;
+			else
+				first.addSuppressed(e);
+		}
+		if (first != null)
+			throw Zeze.Util.Task.forceThrow(first);
 	}
 
 	public int nextBucketPortId(String acceptorName) throws RocksDBException {
@@ -234,9 +275,25 @@ public class Master extends AbstractMaster {
 		return result;
 	}
 
+	static boolean isValidDatabaseName(@Nullable String name) {
+		if (name == null || name.isEmpty() || MasterDbName.equals(name) || ".".equals(name) || "..".equals(name))
+			return false;
+		for (int i = 0; i < name.length(); ++i) {
+			char c = name.charAt(i);
+			if (c == '/' || c == '\\' || c == ':' || c == '\0')
+				return false;
+		}
+		return true;
+	}
+
 	@Override
 	protected long ProcessCreateDatabaseRequest(CreateDatabase r) throws Exception {
-		databases.computeIfAbsent(r.Argument.getDatabase(), dbName -> new MasterDatabase(this, dbName));
+		var dbNameArg = r.Argument.getDatabase();
+		if (!isValidDatabaseName(dbNameArg)) {
+			logger.warn("CreateDatabase rejected invalid database name: '{}'", dbNameArg);
+			return errorCode(eDatabaseNotFound);
+		}
+		databases.computeIfAbsent(dbNameArg, dbName -> new MasterDatabase(this, dbName));
 		r.SendResult();
 		return 0;
 	}
@@ -267,7 +324,10 @@ public class Master extends AbstractMaster {
 		var table = database.getTable(r.Argument.getTable());
 		if (null == table)
 			return errorCode(eTableNotFound);
-		r.Result = table.snapshot();
+		var snapshot = table.snapshot();
+		if (snapshot.getBuckets().isEmpty())
+			return errorCode(eTableNotFound);
+		r.Result = snapshot;
 		r.SendResult();
 		return 0;
 	}
@@ -288,40 +348,66 @@ public class Master extends AbstractMaster {
 		} finally {
 			table.unlock();
 		}
-		r.Result = Objects.requireNonNull(bucket);
+		if (null == bucket)
+			return errorCode(eTableNotFound);
+		r.Result = bucket;
 		r.SendResult();
 		return 0;
 	}
 
 	@Override
 	protected long ProcessRegisterRequest(Register r) throws Exception {
+		var sender = Objects.requireNonNull(r.getSender());
 		var managerHostPort = r.Argument.getDbh2RaftAcceptorName() + "_" + r.Argument.getPort();
 		lock();
 		try {
+			// 连接已关闭的过期注册不得再塞入 managers 形成僵尸连接条目
+			if (sender.isClosed())
+				return 0;
 			// 按 socket 或 acceptor:port 幂等去重，替换旧条目防止断线重连后残留重复或死 socket
 			for (int i = 0; i < managers.size(); ++i) {
 				var e = managers.get(i);
-				if (e.socket == r.getSender()
+				if (e.socket == sender
 						|| (e.data.getDbh2RaftAcceptorName() + "_" + e.data.getPort()).equals(managerHostPort)) {
 					managers.remove(i);
 					break;
 				}
 			}
-			managers.add(new Manager(Objects.requireNonNull(r.getSender()), r.Argument));
+			managers.add(new Manager(sender, r.Argument));
 		} finally {
 			unlock();
 		}
-		// 必须在 master 锁外逐表 snapshot()，避免与 createTable 的 table.lock → master.lock 构成 ABBA 死锁
+		// 必须在 master 锁外逐表 snapshot()，避免与 createTable 的 table.lock → master.lock 构成 ABBA 死锁；
+		// 同时覆盖主表与未结算 splitting 目标表（去重），确保重建节点不丢失在途分裂/迁移目标桶。
+		var seenConfigs = new HashSet<String>();
 		for (var db : databases.values()) {
 			for (var table : db.getTables().entrySet()) {
 				for (var bucket : table.getValue().snapshot().getBuckets().values()) {
 					var raftName = bucket.getHost2Raft().get(managerHostPort);
 					if (raftName != null) {
-						var dbh2Config = new BDbh2Config.Data();
-						dbh2Config.setDatabase(db.getDatabaseName());
-						dbh2Config.setTable(table.getKey());
-						dbh2Config.setRaftConfig(bucket.getRaftConfig().replace("RaftName", raftName));
-						r.Result.getDbh2Configs().add(dbh2Config);
+						var concreteConfig = bucket.getRaftConfig().replace("RaftName", raftName);
+						if (seenConfigs.add(concreteConfig)) {
+							var dbh2Config = new BDbh2Config.Data();
+							dbh2Config.setDatabase(db.getDatabaseName());
+							dbh2Config.setTable(table.getKey());
+							dbh2Config.setRaftConfig(concreteConfig);
+							r.Result.getDbh2Configs().add(dbh2Config);
+						}
+					}
+				}
+			}
+			for (var table : db.getSplitting().entrySet()) {
+				for (var bucket : table.getValue().snapshot().getBuckets().values()) {
+					var raftName = bucket.getHost2Raft().get(managerHostPort);
+					if (raftName != null) {
+						var concreteConfig = bucket.getRaftConfig().replace("RaftName", raftName);
+						if (seenConfigs.add(concreteConfig)) {
+							var dbh2Config = new BDbh2Config.Data();
+							dbh2Config.setDatabase(db.getDatabaseName());
+							dbh2Config.setTable(table.getKey());
+							dbh2Config.setRaftConfig(concreteConfig);
+							r.Result.getDbh2Configs().add(dbh2Config);
+						}
 					}
 				}
 			}
@@ -597,8 +683,8 @@ public class Master extends AbstractMaster {
 				dvInsert.version = 1;
 				dvInsert.encode(bbData);
 			}
-			zezeDataTable.put(DatabaseMySql.keyOfLock, 0, DatabaseMySql.keyOfLock.length,
-					bbData.Bytes, bbData.ReadIndex, bbData.size());
+			zezeDataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
+					DatabaseMySql.keyOfLock.length, bbData.Bytes, bbData.ReadIndex, bbData.size());
 			r.SendResult();
 			return 0;
 		} finally {
@@ -619,8 +705,8 @@ public class Master extends AbstractMaster {
 			dv.version = 0;
 			var bbData = ByteBuffer.Allocate();
 			dv.encode(bbData);
-			zezeDataTable.put(DatabaseMySql.keyOfLock, 0, DatabaseMySql.keyOfLock.length,
-					bbData.Bytes, bbData.ReadIndex, bbData.size());
+			zezeDataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
+					DatabaseMySql.keyOfLock.length, bbData.Bytes, bbData.ReadIndex, bbData.size());
 			r.SendResult();
 			return 0;
 		} finally {
