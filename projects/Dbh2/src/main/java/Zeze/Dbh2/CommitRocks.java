@@ -1,6 +1,10 @@
 package Zeze.Dbh2;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,6 +56,14 @@ public class CommitRocks {
 	private volatile boolean closed;
 	// 在途 prepare 集合：登记先于 ePreparing 落盘，防止 redoTimer 抢先 undo 在途事务
 	private final Set<Long> inFlightTids = ConcurrentHashMap.newKeySet();
+	// 每 tid 指数退避状态（1s -> 2s -> ... -> 60s），隔离失联桶防止队头阻塞饿死其他待重做事务
+	private static final long REDO_BACKOFF_MIN_MS = 1_000L;
+	private static final long REDO_BACKOFF_MAX_MS = 60_000L;
+
+	private record RedoBackoff(int attempts, long nextRetryNanos) {
+	}
+
+	private final ConcurrentHashMap<Long, RedoBackoff> redoBackoffs = new ConcurrentHashMap<>();
 
 	public CommitRocks(Dbh2AgentManager manager, int serverId) throws RocksDBException {
 		this.manager = manager;
@@ -73,12 +85,9 @@ public class CommitRocks {
 	}
 
 	public void start() {
-		try {
-			redoTimer();
-		} catch (Exception ex) {
-			logger.error("first try.", ex);
-		}
+		// 异步触发启动期首轮 redo，不阻塞 Commit/Dbh2AgentManager.start() 建连与监听就绪
 		redoDaemon.start();
+		scheduleFastRedo(0L);
 	}
 
 	private void redoTimer() throws RocksDBException {
@@ -96,21 +105,61 @@ public class CommitRocks {
 		} finally {
 			dbCloseLock.readLock().unlock();
 		}
+		var activeTids = new HashSet<Long>(keys.size() * 2);
+		long earliestNextNanos = Long.MAX_VALUE;
+		boolean anyDeferred = false;
 		for (var key : keys) {
 			if (closed)
 				return;
-			redo(key);
+			long tid = ByteBuffer.ToLongBE(key, 0);
+			activeTids.add(tid);
+			long now = System.nanoTime();
+			var backoff = redoBackoffs.get(tid);
+			if (backoff != null && now < backoff.nextRetryNanos()) {
+				earliestNextNanos = Math.min(earliestNextNanos, backoff.nextRetryNanos());
+				anyDeferred = true;
+				continue;
+			}
+			if (redo(key)) {
+				redoBackoffs.remove(tid);
+			} else {
+				int nextAttempts = backoff != null ? backoff.attempts() + 1 : 1;
+				long delayMs = Math.min(REDO_BACKOFF_MAX_MS, REDO_BACKOFF_MIN_MS << Math.min(nextAttempts - 1, 6));
+				long nextNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMs);
+				redoBackoffs.put(tid, new RedoBackoff(nextAttempts, nextNanos));
+				earliestNextNanos = Math.min(earliestNextNanos, nextNanos);
+				anyDeferred = true;
+			}
+		}
+		if (!redoBackoffs.isEmpty())
+			redoBackoffs.keySet().retainAll(activeTids);
+		if (!closed && anyDeferred && earliestNextNanos < Long.MAX_VALUE) {
+			long delayMs = Math.max(200L, TimeUnit.NANOSECONDS.toMillis(earliestNextNanos - System.nanoTime()));
+			scheduleFastRedo(delayMs);
 		}
 	}
 
 	/** prepare 阶段在落盘 eCommitting 之前失败且已干净回滚的确定性瞬态冲突（上层可安全重试，不触发 TAINTED_HALT）。 */
 	public static final class PreCommitConflictException extends RuntimeException {
+		private final Set<String> staleTables;
+
 		public PreCommitConflictException(Throwable cause) {
+			this(cause, Collections.emptySet());
+		}
+
+		public PreCommitConflictException(Throwable cause, Collection<String> staleTables) {
 			super("Dbh2 prepare rolled back cleanly before commit-point: " + cause.getMessage(), cause);
+			this.staleTables = staleTables.isEmpty()
+					? Collections.emptySet()
+					: Collections.unmodifiableSet(new LinkedHashSet<>(staleTables));
+		}
+
+		public Set<String> getStaleTables() {
+			return staleTables;
 		}
 	}
 
-	private void redo(byte[] key) throws RocksDBException {
+	private boolean redo(byte[] key) throws RocksDBException {
 		var tid = ByteBuffer.ToLongBE(key, 0);
 		// 先读在途标志再读提交点，避免并发提交删记录后误判为待撤销
 		var inFlight = inFlightTids.contains(tid);
@@ -118,20 +167,20 @@ public class CommitRocks {
 		dbCloseLock.readLock().lock();
 		try {
 			if (closed)
-				return;
+				return true;
 			value = commitPoint.get(key);
 		} finally {
 			dbCloseLock.readLock().unlock();
 		}
 		if (null == value) {
 			logger.warn("redo but commit point not found. tid={}", tid);
-			return;
+			return true;
 		}
 		var state = new BTransactionState.Data();
 		state.decode(ByteBuffer.Wrap(value));
 		var committing = state.getState() == Commit.eCommitting;
 		if (!committing && (state.getState() != Commit.ePreparing || inFlight))
-			return;
+			return true;
 
 		try {
 			if (committing) {
@@ -149,8 +198,10 @@ public class CommitRocks {
 				}
 			}
 			removeTransactionRecord(key);
+			return true;
 		} catch (Throwable ex) {
-			logger.error("", ex);
+			logger.error("redo failed, will retry with backoff. tid={}", tid, ex);
+			return false;
 		}
 	}
 
@@ -216,6 +267,10 @@ public class CommitRocks {
 	}
 
 	private void scheduleFastRedo() {
+		scheduleFastRedo(1_000L);
+	}
+
+	private void scheduleFastRedo(long delayMs) {
 		if (closed)
 			return;
 		fastRedoPending.set(true);
@@ -232,9 +287,9 @@ public class CommitRocks {
 				} finally {
 					fastRedoScheduled.set(false);
 					if (!closed && fastRedoPending.get())
-						scheduleFastRedo();
+						scheduleFastRedo(1_000L);
 				}
-			}).name("CommitRocks.fastRedo").scheduleNow(1000);
+			}).name("CommitRocks.fastRedo").scheduleNow(delayMs);
 		} catch (Throwable ex) {
 			fastRedoScheduled.set(false);
 			logger.warn("scheduleFastRedo failed", ex);
@@ -345,9 +400,14 @@ public class CommitRocks {
 			throw fenceRejected;
 	}
 
+	static String encodeStaleTableKey(String masterName, String databaseName, String tableName) {
+		return masterName + '\0' + databaseName + '\0' + tableName;
+	}
+
 	private ArrayList<PrepareFutureEntry> processPrepareFutures(
 			long tid, byte[] tidBytes, BTransactionState.Data state, String queryHost, int queryPort,
-			ArrayList<PrepareFutureEntry> futures, long prepareStartNanos, long prepareMaxTime)
+			ArrayList<PrepareFutureEntry> futures, long prepareStartNanos, long prepareMaxTime,
+			Set<String> staleTables)
 			throws RocksDBException {
 		var redirects = new ArrayList<PrepareRedirectSpec>();
 		var redirectBuckets = new java.util.HashSet<String>();
@@ -368,8 +428,10 @@ public class CommitRocks {
 			if (code == CODE_DUPLICATE_TID) {
 				// 无论是否重定向，eDuplicateTid 均意味着服务端无法返回本轮真实 prepare 结果/BRefused（或上次 Prepare 未落盘）：
 				// 严禁静默视作成功，必须报错触发回滚并由上层换新 tid 重试！
-				if (e.redirected())
+				if (e.redirected()) {
+					staleTables.add(encodeStaleTableKey(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable()));
 					manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
+				}
 				if (firstError == null) {
 					firstError = new RuntimeException("prepare duplicate tid=" + tid
 							+ " bucket=" + e.bucket() + " redirected=" + e.redirected());
@@ -391,6 +453,7 @@ public class CommitRocks {
 			}
 			if (code != 0 && code != Procedure.RaftApplied) {
 				if (code == CODE_BUCKET_NOT_FOUND || code == CODE_BUCKET_MISMATCH) {
+					staleTables.add(encodeStaleTableKey(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable()));
 					manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
 				}
 				if (firstError == null)
@@ -400,6 +463,7 @@ public class CommitRocks {
 			// 【dbh2 拒绝模式结果处理】
 			var refused = r.Result.getRefused();
 			if (!refused.isEmpty()) {
+				staleTables.add(encodeStaleTableKey(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable()));
 				manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
 				boolean isFenceTable = LeaseFence.TABLE_NAME.equals(r.Argument.getTable());
 				for (var eRefuse : refused.entrySet()) {
@@ -481,6 +545,11 @@ public class CommitRocks {
 
 	public long prepare(String queryHost, int queryPort, BTransactionState.Data state, BPrepareBatches.Data batches,
 						byte @Nullable [] tidEncoded) {
+		return prepare(queryHost, queryPort, state, batches, tidEncoded, new LinkedHashSet<>());
+	}
+
+	private long prepare(String queryHost, int queryPort, BTransactionState.Data state, BPrepareBatches.Data batches,
+						 byte @Nullable [] tidEncoded, Set<String> staleTables) {
 		var participants = batches.getDatas().values().iterator();
 		if (!participants.hasNext())
 			throw new IllegalArgumentException("Dbh2 prepare requires at least one bucket");
@@ -518,7 +587,7 @@ public class CommitRocks {
 			// processPrepareFutures 在派发下一轮前已严格按 prepareMaxTime 熔断并返回空列表。
 			while (!futures.isEmpty()) {
 				futures = processPrepareFutures(
-						tid, tidBytes, state, queryHost, queryPort, futures, prepareStartNanos, prepareMaxTime);
+						tid, tidBytes, state, queryHost, queryPort, futures, prepareStartNanos, prepareMaxTime, staleTables);
 			}
 
 		} catch (Throwable ex) {
@@ -528,7 +597,7 @@ public class CommitRocks {
 			if (ex instanceof LeaseFence.FenceRejectedException fre)
 				throw fre;
 			if (undoClean)
-				throw new PreCommitConflictException(ex);
+				throw new PreCommitConflictException(ex, staleTables);
 			throw new RuntimeException(ex);
 		}
 
@@ -538,7 +607,7 @@ public class CommitRocks {
 			if (!undoClean)
 				scheduleFastRedo();
 			if (undoClean)
-				throw new PreCommitConflictException(ex);
+				throw new PreCommitConflictException(ex, staleTables);
 			throw ex;
 		}
 		return tid;
@@ -549,12 +618,17 @@ public class CommitRocks {
 		public final long tid;
 		public final byte[] tidBytes;
 		public final BTransactionState.Data state;
+		public final Set<String> staleTables;
 		final long decideStartNanos;
 
-		CommitDecision(long tid, byte[] tidBytes, BTransactionState.Data state, long decideStartNanos) {
+		CommitDecision(long tid, byte[] tidBytes, BTransactionState.Data state,
+					   Set<String> staleTables, long decideStartNanos) {
 			this.tid = tid;
 			this.tidBytes = tidBytes;
 			this.state = state;
+			this.staleTables = staleTables.isEmpty()
+					? Collections.emptySet()
+					: Collections.unmodifiableSet(staleTables);
 			this.decideStartNanos = decideStartNanos;
 		}
 	}
@@ -564,7 +638,8 @@ public class CommitRocks {
 		long decideStartNanos = System.nanoTime();
 		var state = buildTransactionState(batches);
 		var tidBytes = new byte[8];
-		var tid = prepare(queryHost, queryPort, state, batches, tidBytes);
+		var staleTables = new LinkedHashSet<String>();
+		var tid = prepare(queryHost, queryPort, state, batches, tidBytes, staleTables);
 
 		try {
 			// 保存 commit-point，如果失败，则 undo。
@@ -576,7 +651,7 @@ public class CommitRocks {
 				throw fre;
 			throw new RuntimeException(ex);
 		}
-		return new CommitDecision(tid, tidBytes, state, decideStartNanos);
+		return new CommitDecision(tid, tidBytes, state, staleTables, decideStartNanos);
 	}
 
 	// 投递阶段：按先业务桶、后栅栏桶顺序发送 commitBatch，短退避重试；全部成功后删除提交点。

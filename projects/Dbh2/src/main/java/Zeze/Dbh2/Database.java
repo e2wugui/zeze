@@ -3,6 +3,7 @@ package Zeze.Dbh2;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
@@ -333,10 +334,18 @@ public class Database extends Zeze.Transaction.Database {
 			final int chunkSize = 256;
 			for (int i = 0; i < toDelete.size(); i += chunkSize) {
 				int end = Math.min(i + chunkSize, toDelete.size());
-				try (var txn = new Dbh2Transaction()) {
-					for (int j = i; j < end; j++)
-						txn.remove(LeaseFence.TABLE_NAME, toDelete.get(j));
-					txn.commit();
+				for (int attempt = 1; attempt <= 8; attempt++) {
+					try (var txn = new Dbh2Transaction()) {
+						for (int j = i; j < end; j++)
+							txn.remove(LeaseFence.TABLE_NAME, toDelete.get(j));
+						txn.commit();
+						break;
+					} catch (CommitRocks.PreCommitConflictException ex) {
+						if (attempt == 8)
+							throw ex;
+						reloadFenceRoutesQuietly();
+						sleepFenceRetry(attempt, ex);
+					}
 				}
 			}
 		} catch (Exception e) {
@@ -379,10 +388,12 @@ public class Database extends Zeze.Transaction.Database {
 		if (idx >= 0) {
 			var tableName = name.substring(idx + special.length());
 			var table = tables.compute(tableName, (key, current) -> {
-				var shared = current != null ? current : new Dbh2Table(key, true);
+				var shared = current != null ? current : new Dbh2Table(key, true, false);
 				shared.addRef();
 				return shared;
 			});
+			// 在 ConcurrentHashMap.compute 桶锁外发起异步建表 RPC，避免阻塞其他前缀表 open/close
+			table.startCreateIfNeeded();
 			return new Dbh2PrefixTable(table, id, false);
 		}
 		// 这里不使用tables。
@@ -570,6 +581,8 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		private void putInternal(String tableName, ByteBuffer key, ByteBuffer value, int guardMode) {
+			if (key.size() <= 0)
+				throw new IllegalArgumentException("key.size <= 0.");
 			if (value.size() <= 0)
 				throw new RuntimeException("value.size <= 0.");
 			if (guardMode != 0 || LeaseFence.TABLE_NAME.equals(tableName))
@@ -598,6 +611,8 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		public void remove(String tableName, ByteBuffer key) {
+			if (key.size() <= 0)
+				throw new IllegalArgumentException("key.size <= 0.");
 			if (LeaseFence.TABLE_NAME.equals(tableName))
 				fenced = true;
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
@@ -625,15 +640,27 @@ public class Database extends Zeze.Transaction.Database {
 		private boolean isNew;
 		private final TaskCompletionSource<Integer> ready = new TaskCompletionSource<>();
 		private final AtomicInteger ref = new AtomicInteger();
+		private final AtomicBoolean createStarted = new AtomicBoolean();
+		private volatile boolean closed;
+		private volatile @Nullable Future<?> retryFuture;
 
 		public void addRef() {
 			ref.incrementAndGet();
 		}
 
 		public void decRef() {
-			if (registered)
-				tables.compute(name, (__, current) -> ref.decrementAndGet() == 0 && current == this ? null : current);
-			else if (ref.decrementAndGet() == 0)
+			if (registered) {
+				var removed = new boolean[1];
+				tables.compute(name, (__, current) -> {
+					if (ref.decrementAndGet() == 0 && current == this) {
+						removed[0] = true;
+						return null;
+					}
+					return current;
+				});
+				if (removed[0])
+					close();
+			} else if (ref.decrementAndGet() == 0)
 				close();
 		}
 
@@ -641,18 +668,33 @@ public class Database extends Zeze.Transaction.Database {
 		static volatile long createTableRetryBudgetMs = 5 * 60_000L;
 
 		public Dbh2Table(String tableName, boolean registered) {
-			this.name = tableName;
-			this.registered = registered;
-			// 第一次立即发起，重试才有延迟。
-			createTableWithRetry(1_000, System.currentTimeMillis() + createTableRetryBudgetMs);
+			this(tableName, registered, true);
 		}
 
-		// 建表异步指数退避重试（上限 30s，总预算内）：仅对幂等可重试的暂时性失败码重试，其余错误立即失败
+		private Dbh2Table(String tableName, boolean registered, boolean startImmediately) {
+			this.name = tableName;
+			this.registered = registered;
+			if (startImmediately)
+				startCreateIfNeeded();
+		}
+
+		void startCreateIfNeeded() {
+			if (createStarted.compareAndSet(false, true)) {
+				// 第一次立即发起，重试才有延迟。
+				createTableWithRetry(1_000, System.currentTimeMillis() + createTableRetryBudgetMs);
+			}
+		}
+
+		// 建表异步指数退避重试（上限 30s，总预算内）：仅对幂等可重试的暂时性失败码重试，其余错误立即失败；close() 立即终止重试
 		private void createTableWithRetry(long retryDelayMs, long deadlineMs) {
+			if (closed)
+				return;
 			dbh2AgentManager.createTableAsync(
 					Database.this.masterAgent, Database.this.masterName,
 					Database.this.databaseName, name,
 					(rc, _isNew) -> {
+						if (closed)
+							return;
 						if (rc == 0) {
 							isNew = _isNew;
 							ready.setResult(0);
@@ -660,7 +702,9 @@ public class Database extends Zeze.Transaction.Database {
 						}
 						if (rc != MasterAgent.eTableNotFound && rc != MasterAgent.eTooFewManager
 								&& rc != (int)Procedure.Exception
-								&& rc != (int)Procedure.Timeout) {
+								&& rc != (int)Procedure.Timeout
+								&& rc != (int)Procedure.ErrorSendFail
+								&& rc != (int)Procedure.FailSend) {
 							ready.setException(new RuntimeException("rc=" + rc));
 							return;
 						}
@@ -668,8 +712,13 @@ public class Database extends Zeze.Transaction.Database {
 							ready.setException(new RuntimeException("createTable retry budget exhausted: rc=" + rc));
 							return;
 						}
-						TaskSpec.ofAction(() -> createTableWithRetry(
-								Math.min(retryDelayMs * 2, 30_000L), deadlineMs)).schedule(retryDelayMs);
+						var f = TaskSpec.ofAction(() -> createTableWithRetry(
+								Math.min(retryDelayMs * 2, 30_000L), deadlineMs))
+								.name("Dbh2Table.CreateRetry")
+								.scheduleNow(retryDelayMs);
+						retryFuture = f;
+						if (closed)
+							f.cancel(false);
 					});
 		}
 
@@ -799,6 +848,13 @@ public class Database extends Zeze.Transaction.Database {
 
 		@Override
 		public void close() {
+			closed = true;
+			var f = retryFuture;
+			retryFuture = null;
+			if (f != null)
+				f.cancel(false);
+			if (!ready.isDone())
+				ready.setException(new IllegalStateException("Dbh2Table closed: " + name));
 			if (registered)
 				tables.remove(name, this);
 		}

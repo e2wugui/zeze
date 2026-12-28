@@ -384,8 +384,9 @@ public class TestCommitServerTimeoutContract {
 		volatile long capturedTimeout = -1;
 
 		@Override
-		public void commit(String host, int port, BPrepareBatches.Data batches, int rpcTimeout) {
+		public java.util.List<String> commit(String host, int port, BPrepareBatches.Data batches, int rpcTimeout) {
 			capturedTimeout = rpcTimeout;
+			return java.util.List.of();
 		}
 	}
 }

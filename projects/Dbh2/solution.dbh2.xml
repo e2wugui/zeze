@@ -273,8 +273,12 @@
 				<bean name="BPrepareBatches">
 					<variable id="1" name="Datas" type="map[string, Zeze.Builtin.Dbh2.BPrepareBatch]"/>
 				</bean>
+				<bean name="BCommitResult">
+					<!-- 服务端 prepare 发生重定向或路由失配的表（格式：master\0database\0table），供远端客户端刷新本地路由缓存 -->
+					<variable id="1" name="StaleTables" type="list[string]"/>
+				</bean>
 				<rpc name="Query" argument="Zeze.Builtin.Dbh2.BBatchTid" result="BTransactionState" UseData="true" handle="server"/>
-				<rpc name="Commit" argument="BPrepareBatches" UseData="true" handle="server"/>
+				<rpc name="Commit" argument="BPrepareBatches" result="BCommitResult" UseData="true" handle="server"/>
 				<protocol name="DummyImportBean" argument="BTransactionState" UseData="true" handle="server"/>
 			</module>
 		</module>

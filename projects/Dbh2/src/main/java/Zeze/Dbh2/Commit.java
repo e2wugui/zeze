@@ -1,5 +1,6 @@
 package Zeze.Dbh2;
 
+import java.net.InetAddress;
 import Zeze.Builtin.Dbh2.Commit.DummyImportBean;
 import Zeze.Config;
 import Zeze.Net.TcpSocket;
@@ -7,6 +8,8 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.LeaseFence;
 import Zeze.Util.DispatchModeAnnotation;
 import Zeze.Util.KVNotNull;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.rocksdb.RocksDBException;
 import org.jspecify.annotations.Nullable;
 
@@ -14,6 +17,7 @@ import org.jspecify.annotations.Nullable;
  * Dbh2 事务提交服务，组合本地 CommitRocks 存储与网络协议处理。
  */
 public class Commit extends AbstractCommit {
+	private static final Logger logger = LogManager.getLogger(Commit.class);
 	private volatile @Nullable CommitRocks rocks;
 	private final CommitService service;
 
@@ -24,9 +28,10 @@ public class Commit extends AbstractCommit {
 	}
 
 	public void start() throws Exception {
+		// 先启动 CommitService 网络监听（立即可响应桶的 Query 查询），再异步调度 CommitRocks 历史提交点重做
+		service.start();
 		//noinspection DataFlowIssue
 		rocks.start();
-		service.start(); // 网络后启动。
 	}
 
 	public void stop() throws Exception {
@@ -63,7 +68,23 @@ public class Commit extends AbstractCommit {
 		});
 		if (ip[0] == null || port[0] == 0)
 			throw new RuntimeException("Commit Query Acceptor Not Set.");
-		return KVNotNull.create(ip[0], port[0]);
+		var advertisedIp = resolveAdvertisedIp(ip[0]);
+		return KVNotNull.create(advertisedIp, port[0]);
+	}
+
+	private static String resolveAdvertisedIp(String ip) {
+		if (ip.isEmpty() || "0.0.0.0".equals(ip) || "::".equals(ip) || "::0".equals(ip) || "0:0:0:0:0:0:0:0".equals(ip)) {
+			try {
+				var resolved = InetAddress.getLocalHost().getHostAddress();
+				logger.warn("Commit query acceptor bound to wildcard '{}'; advertising '{}' instead. "
+						+ "Configure an explicit reachable Acceptor IP in production.", ip, resolved);
+				return resolved;
+			} catch (Exception ex) {
+				logger.warn("Commit query acceptor wildcard '{}' resolve failed, fallback to 127.0.0.1", ip, ex);
+				return "127.0.0.1";
+			}
+		}
+		return ip;
 	}
 
 	@Override
@@ -83,9 +104,15 @@ public class Commit extends AbstractCommit {
 		} catch (LeaseFence.FenceRejectedException ex) {
 			return errorCode(eFenceRejected);
 		} catch (CommitRocks.PreCommitConflictException ex) {
-			return errorCode(ePreCommitConflict);
+			if (!ex.getStaleTables().isEmpty())
+				r.Result.getStaleTables().addAll(ex.getStaleTables());
+			r.setResultCode(errorCode(ePreCommitConflict));
+			r.SendResult();
+			return 0;
 		}
 		localRocks.commitDeliver(decision);
+		if (!decision.staleTables.isEmpty())
+			r.Result.getStaleTables().addAll(decision.staleTables);
 		r.SendResult();
 		return 0;
 	}

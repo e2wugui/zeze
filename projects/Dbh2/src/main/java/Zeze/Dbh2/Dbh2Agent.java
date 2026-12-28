@@ -46,7 +46,7 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 	private final Agent raftClient;
 	private final TaskCompletionSource<Boolean> loginFuture = new TaskCompletionSource<>();
 	private volatile long lastErrorTime;
-	private final Dbh2Config config = new Dbh2Config();
+	private final Dbh2Config config;
 	private final String raftConfigString;
 
 	private volatile long activeTime = System.currentTimeMillis();
@@ -85,8 +85,8 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 
 	public KV<Boolean, @Nullable ByteBuffer> get(String databaseName, String tableName, Binary key) {
 		lastRedirectRaftConfig.remove();
-		// 桶未就绪或切主中属于瞬时态，在 NotReadyRetryMaxMs 内退避重试
-		var deadline = System.currentTimeMillis() + NotReadyRetryMaxMs;
+		// 桶未就绪或切主中属于瞬时态，在单调时钟 NotReadyRetryMaxMs 内退避重试
+		var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NotReadyRetryMaxMs);
 		while (true) {
 			var r = new Get();
 			r.Argument.setDatabase(databaseName);
@@ -103,7 +103,7 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 			}
 
 			if ((r.getResultCode() == errorCode(eBucketNotReady) || r.getResultCode() == Procedure.RaftRetry)
-					&& System.currentTimeMillis() < deadline) {
+					&& System.nanoTime() < deadlineNanos) {
 				logger.info("get retry {}.{}, code={}", databaseName, tableName, IModule.getErrorCode(r.getResultCode()));
 				try {
 					Thread.sleep(200);
@@ -169,10 +169,15 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 	}
 
 	public Dbh2Agent(String raftConfigString) throws Exception {
-		this(raftConfigString, (ProxyAgent)null);
+		this(raftConfigString, (ProxyAgent)null, null);
 	}
 
 	public Dbh2Agent(String raftConfigString, @Nullable ProxyAgent proxyAgent) throws Exception {
+		this(raftConfigString, proxyAgent, null);
+	}
+
+	public Dbh2Agent(String raftConfigString, @Nullable ProxyAgent proxyAgent, @Nullable Dbh2Config dbh2Config) throws Exception {
+		this.config = dbh2Config != null ? dbh2Config : new Dbh2Config();
 		this.raftConfigString = raftConfigString;
 		var raftConf = RaftConfig.loadFromString(raftConfigString);
 		raftClient = new Agent("dbh2.raft", raftConf, null, proxyAgent);
@@ -180,12 +185,20 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 	}
 
 	public Dbh2Agent(String raftConfigString, Func3<Agent, String, Config, Agent.NetClient> netClientFactory) throws Exception {
-		this(raftConfigString, netClientFactory, null);
+		this(raftConfigString, netClientFactory, null, null);
 	}
 
 	public Dbh2Agent(String raftConfigString,
 					 Func3<Agent, String, Config, Agent.NetClient> netClientFactory,
 					 @Nullable ProxyAgent proxyAgent) throws Exception {
+		this(raftConfigString, netClientFactory, proxyAgent, null);
+	}
+
+	public Dbh2Agent(String raftConfigString,
+					 Func3<Agent, String, Config, Agent.NetClient> netClientFactory,
+					 @Nullable ProxyAgent proxyAgent,
+					 @Nullable Dbh2Config dbh2Config) throws Exception {
+		this.config = dbh2Config != null ? dbh2Config : new Dbh2Config();
 		this.raftConfigString = raftConfigString;
 		var raftConf = RaftConfig.loadFromString(raftConfigString);
 		raftClient = new Agent("dbh2.raft", raftConf, null, netClientFactory, proxyAgent);
@@ -217,24 +230,38 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 		return walk(exclusiveStartKey, proposeLimit, desc, prefix, null, null);
 	}
 
-	// 预期边界非 null 时校验服务端桶元数据，不匹配则触发 bucketRefuse 供调用方刷新重定位
+	// 预期边界非 null 时校验服务端桶元数据，不匹配则触发 bucketRefuse 供调用方刷新重定位；对瞬时未就绪/切主码限时退避重试
 	public Walk walk(Binary exclusiveStartKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
 					  @Nullable Binary expectedKeyFirst, @Nullable Binary expectedKeyLast) {
-		var r = new Walk();
-		r.Argument.setExclusiveStartKey(exclusiveStartKey);
-		r.Argument.setProposeLimit(proposeLimit);
-		r.Argument.setDesc(desc);
-		if (prefix != null)
-			r.Argument.setPrefix(new Binary(prefix));
-		if (expectedKeyFirst != null && expectedKeyLast != null) {
-			r.Argument.setVerifyBucketMeta(true);
-			r.Argument.setExpectedKeyFirst(expectedKeyFirst);
-			r.Argument.setExpectedKeyLast(expectedKeyLast);
+		var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NotReadyRetryMaxMs);
+		while (true) {
+			var r = new Walk();
+			r.Argument.setExclusiveStartKey(exclusiveStartKey);
+			r.Argument.setProposeLimit(proposeLimit);
+			r.Argument.setDesc(desc);
+			if (prefix != null)
+				r.Argument.setPrefix(new Binary(prefix));
+			if (expectedKeyFirst != null && expectedKeyLast != null) {
+				r.Argument.setVerifyBucketMeta(true);
+				r.Argument.setExpectedKeyFirst(expectedKeyFirst);
+				r.Argument.setExpectedKeyLast(expectedKeyLast);
+			}
+			r.setTimeout(config.getRpcTimeout());
+			raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
+			if ((r.getResultCode() == errorCode(eBucketNotReady) || r.getResultCode() == Procedure.RaftRetry)
+					&& System.nanoTime() < deadlineNanos) {
+				logger.info("walk retry, code={}", IModule.getErrorCode(r.getResultCode()));
+				try {
+					Thread.sleep(200);
+				} catch (InterruptedException ex) {
+					Thread.currentThread().interrupt();
+					return r;
+				}
+				continue;
+			}
+			// 错误在外面处理。
+			return r;
 		}
-		r.setTimeout(config.getRpcTimeout());
-		raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
-		// 错误在外面处理。
-		return r;
 	}
 
 	public WalkKey walkKey(Binary exclusiveStartKey, int proposeLimit, boolean desc, byte @Nullable [] prefix) {
@@ -243,20 +270,34 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 
 	public WalkKey walkKey(Binary exclusiveStartKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
 						   @Nullable Binary expectedKeyFirst, @Nullable Binary expectedKeyLast) {
-		var r = new WalkKey();
-		r.Argument.setExclusiveStartKey(exclusiveStartKey);
-		r.Argument.setProposeLimit(proposeLimit);
-		r.Argument.setDesc(desc);
-		if (prefix != null)
-			r.Argument.setPrefix(new Binary(prefix));
-		if (expectedKeyFirst != null && expectedKeyLast != null) {
-			r.Argument.setVerifyBucketMeta(true);
-			r.Argument.setExpectedKeyFirst(expectedKeyFirst);
-			r.Argument.setExpectedKeyLast(expectedKeyLast);
+		var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NotReadyRetryMaxMs);
+		while (true) {
+			var r = new WalkKey();
+			r.Argument.setExclusiveStartKey(exclusiveStartKey);
+			r.Argument.setProposeLimit(proposeLimit);
+			r.Argument.setDesc(desc);
+			if (prefix != null)
+				r.Argument.setPrefix(new Binary(prefix));
+			if (expectedKeyFirst != null && expectedKeyLast != null) {
+				r.Argument.setVerifyBucketMeta(true);
+				r.Argument.setExpectedKeyFirst(expectedKeyFirst);
+				r.Argument.setExpectedKeyLast(expectedKeyLast);
+			}
+			r.setTimeout(config.getRpcTimeout());
+			raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
+			if ((r.getResultCode() == errorCode(eBucketNotReady) || r.getResultCode() == Procedure.RaftRetry)
+					&& System.nanoTime() < deadlineNanos) {
+				logger.info("walkKey retry, code={}", IModule.getErrorCode(r.getResultCode()));
+				try {
+					Thread.sleep(200);
+				} catch (InterruptedException ex) {
+					Thread.currentThread().interrupt();
+					return r;
+				}
+				continue;
+			}
+			// 错误在外面处理。
+			return r;
 		}
-		r.setTimeout(config.getRpcTimeout());
-		raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
-		// 错误在外面处理。
-		return r;
 	}
 }

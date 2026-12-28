@@ -1,13 +1,15 @@
 package Zeze.Dbh2;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
-import java.util.Objects;
-
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
@@ -61,8 +63,12 @@ public class Dbh2AgentManager extends ReentrantLock {
 	// 记录各桶 agent 最近活跃时间，供周期任务回收不在主表缓存中且超期闲置的死桶重定向 agent
 	private final ConcurrentHashMap<String, Long> agentActiveTimes = new ConcurrentHashMap<>();
 	private static final long IdleAgentReclaimTimeoutMs = 10 * 60_000L; // 远大于 rpcTimeout
+	private static final long CommitServerIdleAgentReclaimTimeoutMs = 30 * 60_000L; // 独立 CommitServer 无主表路由缓存，使用更长宽限避免热连接抖动
 	private static final long IdleAgentReclaimPeriodMs = 60_000L;
 	private volatile @Nullable Future<?> idleReclaimTask;
+	// 每表 reload 单调序号（防并发 reload 乱序回包将新路由覆写回旧快照）
+	private final ConcurrentHashMap<String, AtomicLong> tableReloadSeqs = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, Long> tableAppliedReloadSeqs = new ConcurrentHashMap<>();
 
 	private final ProxyAgent proxyAgent;
 	private final Dbh2Config dbh2Config = new Dbh2Config();
@@ -170,28 +176,74 @@ public class Dbh2AgentManager extends ReentrantLock {
 			return;
 		if (stopped)
 			throw new IllegalStateException("Dbh2AgentManager stopped.");
-		if (dbh2Config.isLocalCommit()) {
-			var c = commit;
-			if (c == null)
+		try {
+			if (dbh2Config.isLocalCommit()) {
+				var c = commit;
+				if (c == null)
+					throw new IllegalStateException("Dbh2AgentManager stopped.");
+				var rocks = c.getRocks();
+				if (rocks == null)
+					throw new IllegalStateException("Dbh2 CommitRocks stopped.");
+				var query = c.commitServiceAcceptor();
+				rocks.commit(query.getKey(), query.getValue(), batches);
+				return;
+			}
+			var ca = commitAgent;
+			if (ca == null)
 				throw new IllegalStateException("Dbh2AgentManager stopped.");
-			var rocks = c.getRocks();
-			if (rocks == null)
-				throw new IllegalStateException("Dbh2 CommitRocks stopped.");
-			var query = c.commitServiceAcceptor();
-			rocks.commit(query.getKey(), query.getValue(), batches);
-			return;
+			var query = choiceCommitServer();
+			// 超时须覆盖服务端同步 decide 与 deliver 全流程，避免误判已提交事务失败
+			var staleTables = ca.commit(query.getKey(), query.getValue(), batches, (int)dbh2Config.getCommitRpcTimeout());
+			if (!staleTables.isEmpty())
+				scheduleRefreshEncodedTables(staleTables);
+		} catch (CommitRocks.PreCommitConflictException ex) {
+			// 写路径遇分桶重定向/失配导致 PreCommitConflict 时同步刷新客户端路由，确保上层重试不再重复打向旧桶
+			reloadTablesBestEffort(batches, ex.getStaleTables());
+			throw ex;
 		}
-		var ca = commitAgent;
-		if (ca == null)
-			throw new IllegalStateException("Dbh2AgentManager stopped.");
-		var query = choiceCommitServer();
-		// 超时须覆盖服务端同步 decide 与 deliver 全流程，避免误判已提交事务失败
-		ca.commit(query.getKey(), query.getValue(), batches, (int)dbh2Config.getCommitRpcTimeout());
+	}
+
+	private void scheduleRefreshEncodedTables(Collection<String> encodedTables) {
+		for (var encoded : encodedTables) {
+			var parts = encoded.split("\0", 3);
+			if (parts.length == 3 && !parts[0].isEmpty() && !parts[1].isEmpty() && !parts[2].isEmpty())
+				startRefreshMasterTable(parts[0], parts[1], parts[2]);
+		}
+	}
+
+	private void reloadTablesBestEffort(BPrepareBatches.Data batches, Collection<String> encodedStaleTables) {
+		if (stopped)
+			return;
+		var targets = new LinkedHashSet<String>();
+		if (!encodedStaleTables.isEmpty()) {
+			targets.addAll(encodedStaleTables);
+		} else {
+			for (var pb : batches.getDatas().values()) {
+				if (!pb.getMaster().isEmpty() && !pb.getDatabase().isEmpty() && !pb.getTable().isEmpty())
+					targets.add(CommitRocks.encodeStaleTableKey(pb.getMaster(), pb.getDatabase(), pb.getTable()));
+			}
+		}
+		for (var encoded : targets) {
+			var parts = encoded.split("\0", 3);
+			if (parts.length != 3 || parts[0].isEmpty() || parts[1].isEmpty() || parts[2].isEmpty())
+				continue;
+			try {
+				var conn = master;
+				if (conn != null && conn.name().equals(parts[0]))
+					reload(conn.agent(), parts[0], parts[1], parts[2]);
+				else
+					startRefreshMasterTable(parts[0], parts[1], parts[2]);
+			} catch (Throwable ex) {
+				logger.warn("reloadTablesBestEffort fail for {}.{}: {}", parts[1], parts[2], ex.getMessage());
+			}
+		}
 	}
 
 	// Dbh2Agent 嵌入服务器需要初始化；
 	// CommitServer 独立服务器需要初始化；
 	public void start() throws Exception {
+		// 先启动 proxyAgent，确保 CommitRocks 首轮异步 redo 打开桶连接时代理层已就绪
+		proxyAgent.start();
 		if (dbh2Config.isLocalCommit()) {
 			//noinspection DataFlowIssue
 			commit.start();
@@ -200,7 +252,6 @@ public class Dbh2AgentManager extends ReentrantLock {
 			//noinspection DataFlowIssue
 			commitAgent.startAndWaitConnectionReady();
 		}
-		proxyAgent.start();
 		ShutdownHook.add(this, this::stop);
 	}
 
@@ -435,26 +486,53 @@ public class Dbh2AgentManager extends ReentrantLock {
 	}
 
 	public Dbh2Agent openBucket(String raftString) {
-		Dbh2Agent agent;
-		// 整体持管理器锁，与 stop 及回收路径互斥，防止返回已关闭的 agent 或 stop 后泄漏新实例
+		if (stopped)
+			throw new IllegalStateException("Dbh2AgentManager stopped.");
+		// 热路径无锁查找：避免高频 2PC 读写在全局管理器锁上串行化
+		var agent = agents.get(raftString);
+		if (agent != null) {
+			agentActiveTimes.put(raftString, System.currentTimeMillis());
+			startIdleReclaim();
+			return agent;
+		}
+		// 锁外构造 Dbh2Agent（含配置解析与网络启动），发布阶段再加锁检查 stopped 与 CAS 去重，输者锁外关闭
+		logger.info("openBucket: new Dbh2Agent: {}", raftString);
+		Dbh2Agent created;
+		try {
+			created = new Dbh2Agent(raftString, proxyAgent, dbh2Config);
+		} catch (Exception e) {
+			throw new RuntimeException(e);
+		}
+		Dbh2Agent winner = null;
+		boolean needCloseCreated = false;
 		lock();
 		try {
-			if (stopped)
-				throw new IllegalStateException("Dbh2AgentManager stopped.");
-			agent = agents.computeIfAbsent(raftString, _raft -> {
-				logger.info("openBucket: new Dbh2Agent: {}", raftString);
-				try {
-					return new Dbh2Agent(raftString, proxyAgent);
-				} catch (Exception e) {
-					throw new RuntimeException(e);
+			if (stopped) {
+				needCloseCreated = true;
+			} else {
+				var existing = agents.putIfAbsent(raftString, created);
+				if (existing != null) {
+					winner = existing;
+					needCloseCreated = true;
+				} else {
+					winner = created;
 				}
-			});
-			agentActiveTimes.put(raftString, System.currentTimeMillis());
+				agentActiveTimes.put(raftString, System.currentTimeMillis());
+			}
 		} finally {
 			unlock();
 		}
+		if (needCloseCreated) {
+			try {
+				created.close();
+			} catch (Exception ex) {
+				logger.warn("openBucket close loser/stopped agent fail: {}", raftString, ex);
+			}
+			if (winner == null)
+				throw new IllegalStateException("Dbh2AgentManager stopped.");
+		}
 		startIdleReclaim();
-		return agent;
+		return winner;
 	}
 
 	// 周期回收惰性启动，stop 时取消
@@ -471,11 +549,12 @@ public class Dbh2AgentManager extends ReentrantLock {
 		}
 	}
 
-	// 回收不在主表缓存中且闲置超过阈值的死桶重定向 agent（仅跳过在役主表成员与近期活跃实例）
+	// 回收不在主表缓存中且闲置超过阈值的死桶重定向 agent（仅跳过在役主表成员与近期活跃实例，锁外关闭避免长阻塞）
 	private void reclaimIdleAgents() {
 		// stop 持本锁取消并等待回收任务，任务体使用 tryLock 避免死锁
 		if (!tryLock())
 			return;
+		var toClose = new ArrayList<Dbh2Agent>();
 		try {
 			if (stopped)
 				return;
@@ -486,27 +565,35 @@ public class Dbh2AgentManager extends ReentrantLock {
 					for (var table : database.values())
 						for (var bucket : table.buckets())
 							mainRafts.add(bucket.getRaftConfig());
+			long idleTimeoutMs = mainRafts.isEmpty() ? CommitServerIdleAgentReclaimTimeoutMs : IdleAgentReclaimTimeoutMs;
 			for (var e : agents.entrySet()) {
 				var raft = e.getKey();
 				if (mainRafts.contains(raft))
 					continue;
 				var active = agentActiveTimes.get(raft);
-				if (null == active || now - active < IdleAgentReclaimTimeoutMs)
+				if (null == active || now - active < idleTimeoutMs)
 					continue;
 				var agent = agents.remove(raft);
 				if (null != agent) {
 					agentActiveTimes.remove(raft);
 					logger.info("reclaim idle dead-bucket agent: {} idleMs={}", raft, now - active);
-					try {
-						agent.close();
-					} catch (Exception ex) {
-						logger.error("reclaim idle agent close fail: {}", raft, ex);
-					}
+					toClose.add(agent);
 				}
 			}
 		} finally {
 			unlock();
 		}
+		for (var agent : toClose) {
+			try {
+				agent.close();
+			} catch (Exception ex) {
+				logger.error("reclaim idle agent close fail: {}", agent.getRaftConfigString(), ex);
+			}
+		}
+	}
+
+	private static String tableKey(String masterName, String databaseName, String tableName) {
+		return masterName + '\0' + databaseName + '\0' + tableName;
 	}
 
 	public void reload(
@@ -514,11 +601,14 @@ public class Dbh2AgentManager extends ReentrantLock {
 		String databaseName, String tableName) {
 		if (stopped)
 			throw new IllegalStateException("Dbh2AgentManager stopped.");
+		var tKey = tableKey(masterName, databaseName, tableName);
+		long seq = tableReloadSeqs.computeIfAbsent(tKey, __ -> new AtomicLong()).incrementAndGet();
 		// 锁外执行 Master RPC，防止网络阻塞时卡死 stop() 无法关闭 masterAgent
 		//noinspection DataFlowIssue
 		var masterTable = masterAgent.getBuckets(databaseName, tableName);
-		logger.info("reload ... {}", masterTable, new RuntimeException());
-		putBuckets(Objects.requireNonNull(masterTable), masterName, databaseName, tableName);
+		logger.info("reload ... master={} db={} table={} buckets={}",
+				masterName, databaseName, tableName, masterTable);
+		putBucketsInternal(Objects.requireNonNull(masterTable), masterName, databaseName, tableName, seq);
 	}
 
 	public void putBuckets(
@@ -526,17 +616,33 @@ public class Dbh2AgentManager extends ReentrantLock {
 		String masterName,
 		String databaseName,
 		String tableName) {
+		var tKey = tableKey(masterName, databaseName, tableName);
+		long seq = tableReloadSeqs.computeIfAbsent(tKey, __ -> new AtomicLong()).incrementAndGet();
+		putBucketsInternal(buckets, masterName, databaseName, tableName, seq);
+	}
+
+	private void putBucketsInternal(
+		MasterTable.Data buckets,
+		String masterName,
+		String databaseName,
+		String tableName,
+		long seq) {
+		if (buckets.getBuckets().isEmpty()) {
+			logger.warn("putBuckets ignored empty snapshot: master={} db={} table={}",
+					masterName, databaseName, tableName);
+			return;
+		}
+		var tKey = tableKey(masterName, databaseName, tableName);
 		lock();
 		try {
 			if (stopped)
 				throw new IllegalStateException("Dbh2AgentManager stopped.");
+			var prevApplied = tableAppliedReloadSeqs.get(tKey);
+			if (prevApplied != null && seq < prevApplied)
+				return; // 丢弃乱序迟到的旧 reload 快照
+			tableAppliedReloadSeqs.put(tKey, seq);
 			var master = this.buckets.computeIfAbsent(masterName, __ -> new ConcurrentHashMap<>());
 			var database = master.computeIfAbsent(databaseName, __ -> new ConcurrentHashMap<>());
-			var table = database.get(tableName);
-			if (table == null) {
-				database.put(tableName, buckets);
-				return;
-			}
 			// 仅更新路由表；旧桶 agent 留给 reclaimIdleAgents 延迟回收，严禁立即 close 斩断在途 2PC Prepare/Commit/Undo RPC
 			database.put(tableName, buckets);
 		} finally {
@@ -612,12 +718,44 @@ public class Dbh2AgentManager extends ReentrantLock {
 		FetchResult fetch(Dbh2Agent agent, BBucketMeta.Data bucket, Binary exclusiveKey, int limit) throws Exception;
 	}
 
+	private static @Nullable Binary prefixUpperBound(byte[] prefix) {
+		var bytes = prefix.clone();
+		for (int i = bytes.length - 1; i >= 0; --i) {
+			if (bytes[i] != -1) {
+				++bytes[i];
+				return new Binary(bytes, 0, i + 1);
+			}
+		}
+		return null;
+	}
+
+	private static Binary locateStartKeyForWalk(Binary exclusiveKey, boolean desc,
+												@Nullable Binary prefixBin, @Nullable Binary prefixUpper) {
+		if (exclusiveKey.size() > 0)
+			return exclusiveKey;
+		if (prefixBin == null)
+			return Binary.Empty;
+		return desc ? (prefixUpper != null ? prefixUpper : Binary.Empty) : prefixBin;
+	}
+
+	private static boolean isBucketPastPrefixRange(BBucketMeta.Data bucket, boolean desc,
+												   @Nullable Binary prefixBin, @Nullable Binary prefixUpper) {
+		if (prefixBin == null)
+			return false;
+		if (desc)
+			return bucket.getKeyLast().size() > 0 && bucket.getKeyLast().compareTo(prefixBin) <= 0;
+		return prefixUpper != null && bucket.getKeyFirst().compareTo(prefixUpper) >= 0;
+	}
+
 	// 抓取一页（可跨桶）：从exclusiveKey起按方向交付最多proposeLimit条（交付由fetcher执行），
 	// 返回下一页游标；null表示全表走完。
 	private @Nullable ByteBuffer walkPage(@Nullable MasterAgent masterAgent, String masterName, String databaseName, String tableName,
 										  Binary exclusiveKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
 										  PageFetcher fetch) throws Exception {
-		var bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, exclusiveKey, desc);
+		var prefixBin = prefix != null && prefix.length > 0 ? new Binary(prefix) : null;
+		var prefixUpper = prefixBin != null ? prefixUpperBound(prefix) : null;
+		var locateKey = locateStartKeyForWalk(exclusiveKey, desc, prefixBin, prefixUpper);
+		var bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, locateKey, desc);
 		if (!bucketIt.hasNext())
 			return null;
 		var bucket = bucketIt.next();
@@ -625,6 +763,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 		// 连续 refused 重定向上限 256 次，fetch 成功即清零，防止表路由长期陈旧导致死循环
 		var refusedCount = 0;
 		while (true) {
+			if (isBucketPastPrefixRange(bucket, desc, prefixBin, prefixUpper))
+				return null;
 			var exclusiveForBucket = bucketExclusive(exclusiveKey, bucket, desc);
 			if (exclusiveForBucket == null) {
 				// 桶整体已在游标走过的范围：跳过。
@@ -649,7 +789,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 				}
 				// 分桶后本地路由过期，重新装载并重定位
 				reload(masterAgent, masterName, databaseName, tableName);
-				bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, exclusiveKey, desc);
+				locateKey = locateStartKeyForWalk(exclusiveKey, desc, prefixBin, prefixUpper);
+				bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, locateKey, desc);
 				if (bucketIt.hasNext()) {
 					bucket = bucketIt.next();
 					continue;

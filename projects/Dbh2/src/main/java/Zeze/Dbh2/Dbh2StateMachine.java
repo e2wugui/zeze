@@ -407,7 +407,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		}
 
 		if (null == commitAgent)
-			commitAgent = new CommitAgent();
+			commitAgent = new CommitAgent(false);
 	}
 
 	public void setWriteOptions(WriteOptions options) {

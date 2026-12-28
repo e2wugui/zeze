@@ -1,7 +1,7 @@
 // auto-generated @formatter:off
 package Zeze.Builtin.Dbh2.Commit;
 
-public class Commit extends Zeze.Net.Rpc<Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data, Zeze.Transaction.EmptyBean.Data> {
+public class Commit extends Zeze.Net.Rpc<Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data, Zeze.Builtin.Dbh2.Commit.BCommitResult.Data> {
     public static final int ModuleId_ = 11028;
     public static final int ProtocolId_ = 671558423;
     public static final long TypeId_ = Zeze.Net.Protocol.makeTypeId(ModuleId_, ProtocolId_); // 47365570898711
@@ -24,11 +24,11 @@ public class Commit extends Zeze.Net.Rpc<Zeze.Builtin.Dbh2.Commit.BPrepareBatche
 
     public Commit() {
         Argument = new Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data();
-        Result = Zeze.Transaction.EmptyBean.Data.instance;
+        Result = new Zeze.Builtin.Dbh2.Commit.BCommitResult.Data();
     }
 
     public Commit(Zeze.Builtin.Dbh2.Commit.BPrepareBatches.Data arg) {
         Argument = arg;
-        Result = Zeze.Transaction.EmptyBean.Data.instance;
+        Result = new Zeze.Builtin.Dbh2.Commit.BCommitResult.Data();
     }
 }
