@@ -50,6 +50,8 @@ import org.jspecify.annotations.Nullable;
 public class Dbh2AgentManager extends ReentrantLock {
 	private static final Logger logger = LogManager.getLogger(Dbh2AgentManager.class);
 	private static final long IDLE_AGENT_RECLAIM_TIMEOUT_MS = 10 * 60_000L;
+	// Master 重启后收到 (v=0, []) 时的宽限保护：宽限内保活既有健康 CommitServer，超宽限且全部断连则允许清空防永久空转
+	private static final long MASTER_RESTART_EMPTY_GRACE_NANOS = 30_000_000_000L;
 
 	private static final long CODE_EPOCH_MISMATCH = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eEpochMismatch);
 	private static final long CODE_KEY_OUT_OF_RANGE = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eKeyOutOfRange);
@@ -66,6 +68,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private volatile @Nullable MasterConnection master;
 	private final ReentrantLock masterInitLock = new ReentrantLock();
 	private volatile @Nullable AsyncSocket activeMasterSocket;
+	private volatile long masterConnectedNanos;
 	// master -> database -> table -> MasterTable.Data
 	private final ConcurrentHashMap<String, ConcurrentHashMap<String, ConcurrentHashMap<String, MasterTable.Data>>>
 			buckets = new ConcurrentHashMap<>();
@@ -149,7 +152,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 			if (!discovered.isEmpty()) {
 				discoveredFromMaster = true;
 				next = List.copyOf(new LinkedHashSet<>(discovered));
-			} else if (discoveredFromMaster && version > 0L) {
+			} else if (discoveredFromMaster && (version > 0L || shouldClearOnRestartEmptyV0())) {
 				next = List.of();
 			} else {
 				return;
@@ -163,6 +166,21 @@ public class Dbh2AgentManager extends ReentrantLock {
 		}
 		reconcileCommitConnectors();
 		logger.info("commitServers updated (v={}): {} -> {}", list.getVersion(), previous, next);
+	}
+
+	/** Master 重启后超过宽限期且原列表中全部 CommitServer 均已失联时，允许清空旧列表避免永久空转重连。 */
+	private boolean shouldClearOnRestartEmptyV0() {
+		long connectedAt = masterConnectedNanos;
+		if (connectedAt == 0L || (System.nanoTime() - connectedAt) < MASTER_RESTART_EMPTY_GRACE_NANOS)
+			return false;
+		var current = this.commitServers;
+		if (current.isEmpty())
+			return false;
+		for (var ep : current) {
+			if (commitAgent.isConnected(ep.getKey(), ep.getValue()))
+				return false;
+		}
+		return true;
 	}
 
 	private void reconcileCommitConnectors() {
@@ -244,13 +262,17 @@ public class Dbh2AgentManager extends ReentrantLock {
 		for (int i = 0; i < candidates.size(); ++i) {
 			var endpoint = candidates.get(i);
 			try {
-				commitAgent.commit(endpoint.getKey(), endpoint.getValue(), batches, rpcTimeout);
-				return;
+				try {
+					commitAgent.commit(endpoint.getKey(), endpoint.getValue(), batches, rpcTimeout);
+					return;
+				} finally {
+					// 若 endpoint 在提交期间被 Master 摘除，统一在 commitConnectorLock 内原子对齐，既防误删刚恢复的连接器也防泄漏孤儿连接器
+					if (!this.commitServers.contains(endpoint))
+						reconcileCommitConnectors();
+				}
 			} catch (CommitAgent.PreSendConnectException | CommitAgent.ServerDrainingException ex) {
 				// 仅在字节尚未发出或对端明确处于 draining 拒收时安全切换下一个 CommitServer；
 				// 已发包后的未知超时/断连绝不换节点重发，避免双写。
-				if (!this.commitServers.contains(endpoint))
-					commitAgent.removeConnector(endpoint.getKey(), endpoint.getValue());
 				if (lastFailoverEx != null)
 					ex.addSuppressed(lastFailoverEx);
 				lastFailoverEx = ex;
@@ -434,6 +456,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 							return;
 						// 绑定当前 Master 会话 socket 并重置版本基线，隔离旧连接滞留高版本推送
 						activeMasterSocket = so;
+						masterConnectedNanos = System.nanoTime();
 						lastCommitServersVersion = -1L;
 					} finally {
 						unlock();

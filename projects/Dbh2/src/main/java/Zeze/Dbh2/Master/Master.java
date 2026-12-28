@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,8 +62,10 @@ public class Master extends AbstractMaster {
 	}
 
 	private final ArrayList<Manager> managers = new ArrayList<>();
-	// Master 维护的活跃 CommitServer 注册表与客户端订阅者集合（方案 B 自动发现）
+	// Master 维护的活跃 CommitServer 注册表、客户端订阅者集合与单调连接高水位（防半开旧连接在较新连接关闭后复活死节点）
 	private final LinkedHashMap<AsyncSocket, BCommitServerInfo.Data> commitServers = new LinkedHashMap<>();
+	private final HashMap<String, Long> commitServerMaxSessionId = new HashMap<>();
+	private final HashMap<String, Long> managerMaxSessionId = new HashMap<>();
 	private final HashSet<AsyncSocket> commitServerSubscribers = new HashSet<>();
 	private long commitServersVersion = 0L;
 	// TryLock 运行期单调租期截止点（免疫 NTP 墙钟跳变），首次访问时由持久化的 Unix 秒租期钳制初始化
@@ -318,38 +321,36 @@ public class Master extends AbstractMaster {
 		ArrayList<AsyncSocket> subscribers = null;
 		long broadcastVersion = 0L;
 		boolean ignoredClosed = false;
+		boolean ignoredStaleSocket = false;
 		boolean ignoredRegression = false;
+		var endpointKey = arg.getHost() + ':' + arg.getPort();
 		lock();
 		try {
 			if (sender.isClosed()) {
 				ignoredClosed = true;
 			} else {
-				// 拦截半开旧连接滞留包：若同 (host, port) 已由更新连接（sessionId 更大）登记，忽略旧连接包防复活已排空节点
-				boolean staleSocket = false;
-				for (var e : commitServers.entrySet()) {
-					if (e.getKey() != sender
-							&& e.getValue().getHost().equals(arg.getHost())
-							&& e.getValue().getPort() == arg.getPort()
-							&& e.getKey().getSessionId() > sender.getSessionId()) {
-						staleSocket = true;
-						break;
-					}
-				}
-				var existingSame = commitServers.get(sender);
-				if (staleSocket || (existingSame != null && existingSame.isDraining() && !arg.isDraining())) {
-					ignoredRegression = true;
+				// 单调 sessionId 高水位：即使较新连接已正常关闭被 onSocketClose 移除，滞留的半开旧连接也永久无法绕过复活已排空节点
+				long maxSid = commitServerMaxSessionId.getOrDefault(endpointKey, -1L);
+				if (sender.getSessionId() < maxSid) {
+					ignoredStaleSocket = true;
 				} else {
-					var before = activeCommitServersLocked();
-					// 若同 (host, port) 由旧连接重连注册，先清理旧连接条目避免幽灵重复
-					commitServers.entrySet().removeIf(e -> e.getKey() != sender
-							&& e.getValue().getHost().equals(arg.getHost())
-							&& e.getValue().getPort() == arg.getPort());
-					commitServers.put(sender, arg.copy());
-					var after = activeCommitServersLocked();
-					if (!sameCommitServerList(before, after)) {
-						broadcastVersion = ++commitServersVersion;
-						activeAfter = after;
-						subscribers = new ArrayList<>(commitServerSubscribers);
+					var existingSame = commitServers.get(sender);
+					if (existingSame != null && existingSame.isDraining() && !arg.isDraining()) {
+						ignoredRegression = true;
+					} else {
+						commitServerMaxSessionId.put(endpointKey, sender.getSessionId());
+						var before = activeCommitServersLocked();
+						// 若同 (host, port) 由旧连接重连注册，先清理旧连接条目避免幽灵重复
+						commitServers.entrySet().removeIf(e -> e.getKey() != sender
+								&& e.getValue().getHost().equals(arg.getHost())
+								&& e.getValue().getPort() == arg.getPort());
+						commitServers.put(sender, arg.copy());
+						var after = activeCommitServersLocked();
+						if (!sameCommitServerList(before, after)) {
+							broadcastVersion = ++commitServersVersion;
+							activeAfter = after;
+							subscribers = new ArrayList<>(commitServerSubscribers);
+						}
 					}
 				}
 			}
@@ -358,6 +359,12 @@ public class Master extends AbstractMaster {
 		}
 		if (ignoredClosed)
 			return 0;
+		if (ignoredStaleSocket) {
+			logger.warn("RegisterCommitServer ignored stale half-open socket (sid={}): {}:{}",
+					sender.getSessionId(), arg.getHost(), arg.getPort());
+			r.SendResult();
+			return 0;
+		}
 		if (ignoredRegression) {
 			logger.warn("RegisterCommitServer ignored draining=true->false regression on same socket: {}:{}",
 					arg.getHost(), arg.getPort());
@@ -559,6 +566,13 @@ public class Master extends AbstractMaster {
 		try {
 			if (sender.isClosed())
 				return 0;
+			long maxSid = managerMaxSessionId.getOrDefault(managerHostPort, -1L);
+			if (sender.getSessionId() < maxSid) {
+				logger.warn("Register ignored stale half-open Manager socket (sid={} < {}): {}",
+						sender.getSessionId(), maxSid, managerHostPort);
+				return 0;
+			}
+			managerMaxSessionId.put(managerHostPort, sender.getSessionId());
 			managers.removeIf(e -> e.socket == sender
 					|| (e.data.getDbh2RaftAcceptorName() + "_" + e.data.getPort()).equals(managerHostPort));
 			managers.add(new Manager(sender, r.Argument));

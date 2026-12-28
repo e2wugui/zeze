@@ -435,14 +435,17 @@ public class TestMultiCommitServerAndResolve {
 			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22004)),
 					manager.getCommitServers());
 
-			// 模拟 Master 重启重连新 socket：重置版本基线，先收到 (v=0, []) 不得清空现有健康列表
+			// 模拟 Master 重启重连新 socket：宽限内收到 (v=0, []) 不得清空现有健康列表
 			activeSockField.set(manager, newMasterSock);
+			var connNanosField = Dbh2AgentManager.class.getDeclaredField("masterConnectedNanos");
+			connNanosField.setAccessible(true);
+			connNanosField.setLong(manager, System.nanoTime());
 			verField.setLong(manager, -1L);
 			var restartEmptyV0 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
 			restartEmptyV0.setVersion(0L);
 			manager.onMasterCommitServers(newMasterSock, restartEmptyV0);
 			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22004)),
-					manager.getCommitServers(), "Master 重启后收到 (v=0, []) 不得清空现有健康 CommitServer");
+					manager.getCommitServers(), "Master 重启后宽限内收到 (v=0, []) 不得清空现有健康 CommitServer");
 
 			// 旧 Master socket 滞留的高版本 v10 推送必须被会话代次隔离拦截，不得覆盖或卡死新 Master 版本
 			var staleOldMasterV10 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
@@ -452,6 +455,12 @@ public class TestMultiCommitServerAndResolve {
 			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22004)),
 					manager.getCommitServers(), "旧 Master 连接滞留的高版本推送必须被丢弃");
 			assertEquals(0L, verField.getLong(manager), "旧 Master 连接不得抬高新会话的 lastCommitServersVersion");
+
+			// 超过 Master 重启宽限期且旧连接全断时，(v=0, []) 允许清空避免永久空转重连
+			connNanosField.setLong(manager, System.nanoTime() - TimeUnit.SECONDS.toNanos(60));
+			manager.onMasterCommitServers(newMasterSock, restartEmptyV0);
+			assertTrue(manager.getCommitServers().isEmpty(),
+					"超 Master 重启宽限且旧协调器全部失联时，(v=0, []) 应允许清空");
 
 			// 新 Master 真实更新 v1 正常生效
 			var newMasterV1 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();

@@ -150,6 +150,39 @@ public class TestMasterControlPlaneHardening {
 			assertEquals(1, map.size());
 			assertTrue(map.containsKey(newerSock), "半开旧连接不得驱逐更新的 socket 条目");
 			assertTrue(map.get(newerSock).isDraining(), "已排空节点不得被半开旧连接复活");
+
+			// 即使较新连接已正常关闭被 onSocketClose 移除，滞留的半开旧连接依然必须被单调 sessionId 高水位拦截
+			master.onSocketClose(newerSock);
+			assertTrue(map.isEmpty());
+			var rOldAfterClose = new Zeze.Builtin.Dbh2.Master.RegisterCommitServer();
+			rOldAfterClose.setSender(olderSock);
+			rOldAfterClose.Argument.setHost("127.0.0.1");
+			rOldAfterClose.Argument.setPort(24001);
+			rOldAfterClose.Argument.setDraining(false);
+			assertEquals(0L, procReg.invoke(master, rOldAfterClose));
+			assertTrue(map.isEmpty(), "新连接关闭后，半开旧连接仍不得复活已下线 CommitServer");
+
+			// Manager Register 同样按单调 sessionId 高水位拦截半开旧连接
+			var procMgrReg = Master.class.getDeclaredMethod("ProcessRegisterRequest", Register.class);
+			procMgrReg.setAccessible(true);
+			var mOld = stubSocket(service);
+			var mNew = stubSocket(service);
+			var regNew = new Register();
+			regNew.setSender(mNew);
+			regNew.Argument.setDbh2RaftAcceptorName("127.0.0.1");
+			regNew.Argument.setPort(25001);
+			assertEquals(0L, procMgrReg.invoke(master, regNew));
+			var regOld = new Register();
+			regOld.setSender(mOld);
+			regOld.Argument.setDbh2RaftAcceptorName("127.0.0.1");
+			regOld.Argument.setPort(25001);
+			assertEquals(0L, procMgrReg.invoke(master, regOld));
+			var mgrsField = Master.class.getDeclaredField("managers");
+			mgrsField.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			var mgrs = (List<Master.Manager>)mgrsField.get(master);
+			assertEquals(1, mgrs.size());
+			assertSame(mNew, mgrs.get(0).socket, "半开旧 Manager 连接不得覆盖更新连接");
 		} finally {
 			master.close();
 		}

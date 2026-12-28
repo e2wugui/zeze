@@ -1,5 +1,6 @@
 package Zeze.Dbh2.Master;
 
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import Zeze.Util.KVNotNull;
@@ -51,6 +52,8 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	private final @Nullable ProtocolHandle<CreateBucket> createBucketHandle;
 	private final @Nullable ProtocolHandle<DestroyBucket> destroyBucketHandle;
 	private volatile @Nullable BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> commitServersListener;
+	// per-socket 单飞去重：确保每条 Master 连接上同一时刻至多 1 条在途订阅/重试链，杜绝 Master 卡顿时重试风暴
+	private final AtomicReference<@Nullable AsyncSocket> subscribingSocket = new AtomicReference<>();
 
 	public void setCommitServersListener(@Nullable BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> listener) {
 		commitServersListener = listener;
@@ -265,17 +268,31 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	public void subscribeCommitServersAsync(AsyncSocket socket,
 											BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> callback,
 											BooleanSupplier isStillActive) {
+		if (socket.isClosed() || !isStillActive.getAsBoolean())
+			return;
+		while (true) {
+			var current = subscribingSocket.get();
+			if (current == socket)
+				return; // 同连接已有在途订阅/重试链，直接单飞去重
+			if (current != null && !current.isClosed() && current.getSessionId() > socket.getSessionId())
+				return; // 已有更新连接在订阅
+			if (subscribingSocket.compareAndSet(current, socket))
+				break;
+		}
 		subscribeCommitServersAsyncWithRetry(socket, callback, isStillActive, 1_000L);
 	}
 
 	private void subscribeCommitServersAsyncWithRetry(AsyncSocket socket,
 													  BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> callback,
 													  BooleanSupplier isStillActive, long retryDelayMs) {
-		if (socket.isClosed() || !isStillActive.getAsBoolean())
+		if (socket.isClosed() || !isStillActive.getAsBoolean()) {
+			subscribingSocket.compareAndSet(socket, null);
 			return;
+		}
 		var r = new SubscribeCommitServers();
 		if (!r.Send(socket, __ -> {
 			if (r.getResultCode() == 0) {
+				subscribingSocket.compareAndSet(socket, null);
 				callback.accept(socket, r.Result);
 			} else {
 				logger.warn("subscribeCommitServersAsync fail rc={}, retry in {}ms",
@@ -292,12 +309,19 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	private void scheduleSubscribeRetry(AsyncSocket socket,
 										BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> callback,
 										BooleanSupplier isStillActive, long retryDelayMs) {
-		if (socket.isClosed() || !isStillActive.getAsBoolean())
+		if (socket.isClosed() || !isStillActive.getAsBoolean()) {
+			subscribingSocket.compareAndSet(socket, null);
 			return;
+		}
 		long nextDelay = Math.min(5_000L, retryDelayMs * 2L);
-		TaskSpec.ofAction(() -> subscribeCommitServersAsyncWithRetry(
-				socket, callback, isStillActive, nextDelay))
-				.name("MasterAgent.RetrySubscribeCommitServers").scheduleNow(retryDelayMs);
+		try {
+			TaskSpec.ofAction(() -> subscribeCommitServersAsyncWithRetry(
+					socket, callback, isStillActive, nextDelay))
+					.name("MasterAgent.RetrySubscribeCommitServers").scheduleNow(retryDelayMs);
+		} catch (Throwable ex) {
+			subscribingSocket.compareAndSet(socket, null);
+			logger.warn("scheduleSubscribeRetry fail", ex);
+		}
 	}
 
 	public static class Service extends Zeze.Net.Service {
