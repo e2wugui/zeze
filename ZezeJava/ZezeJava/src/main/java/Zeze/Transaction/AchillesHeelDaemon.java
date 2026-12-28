@@ -218,6 +218,8 @@ public class AchillesHeelDaemon {
 								+ ", serverId=" + serverId);
 					TimeUnit.NANOSECONDS.timedWait(controlLock, remaining);
 				}
+				if (transportFailure != null)
+					throw transportFailure;
 			}
 			throw new IOException("External Daemon transport stopped, serverId=" + serverId);
 		}
@@ -354,14 +356,8 @@ public class AchillesHeelDaemon {
 						failure = transportFailure;
 						isReady = ready;
 					}
-					if (failure != null) {
-						if (!isReady) {
-							// 启动阶段尚未通过 awaitReady()：交由 awaitReady() 抛异常优雅回滚启动，绝不直接 halt(321321)
-							running = false;
-							return;
-						}
+					if (failure != null && isReady)
 						throw failure;
-					}
 					long nowBoot = BootClock.bootTimeNanos();
 					long nextWake = nowBoot + TimeUnit.MILLISECONDS.toNanos(200);
 					for (int i = 0; i < agents.length && running; i++) {
