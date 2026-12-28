@@ -531,19 +531,23 @@ public final class GcmLeaseCoordinator {
 			kickReconciler();
 	}
 
-	public void markClosedCleanlySync(long permissionEpoch) {
-		if (permissionEpoch <= 0 || closed.get() || deposed.get())
-			return;
+	public boolean markClosedCleanlySync(long permissionEpoch) {
+		if (permissionEpoch <= 0)
+			return true;
+		if (closed.get() || deposed.get())
+			return false;
 		String deposeReason = null;
+		boolean committed = false;
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
 			if (closed.get() || deposed.get())
-				return;
+				return false;
 			controlPlane.markLeaseClosedCleanly(deploymentId, shardIndex, gcmTerm, permissionEpoch);
 			trackedEpochs.computeIfPresent(permissionEpoch, (ep, e) ->
 					(e.stage == EpochStage.RECLAIM_PENDING || e.stage == EpochStage.CLEAN_CLOSING) ? null : e);
 			tryExitReclaimIfDrained(BootClock.bootTimeNanos());
+			committed = true;
 		} catch (TermPreemptedException preempted) {
 			deposeReason = preempted.getMessage();
 		} catch (Throwable ex) {
@@ -561,6 +565,7 @@ public final class GcmLeaseCoordinator {
 		}
 		if (deposeReason != null && !closed.get())
 			markDeposed(deposeReason);
+		return committed;
 	}
 
 	public void markClosedCleanlyAsync(long permissionEpoch) {
