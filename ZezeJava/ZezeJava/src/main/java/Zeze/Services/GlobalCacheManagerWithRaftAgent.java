@@ -702,8 +702,13 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				} catch (Exception e) {
 					logger.error("RaftClient Stop Fail Agent={}", globalCacheManagerHashIndex, e);
 				}
-				if (closedCleanly)
+				if (closedCleanly) {
 					markReleased();
+				} else if (leaseEnabled && leaseState != GlobalAgent.LeaseState.RELEASED) {
+					// NormalClose 失败（超时/断连/SessionRevoked/异常）：立即标记污点并广播全局，
+					// 阻止后续兄弟分片继续 NormalClose 及 Application.stopUnderLock() 误执行 clearInUse()
+					markTaintedNoHalt();
+				}
 			}
 		}
 

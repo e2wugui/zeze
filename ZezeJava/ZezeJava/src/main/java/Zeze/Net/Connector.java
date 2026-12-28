@@ -331,8 +331,16 @@ public class Connector extends ReentrantLock {
 				reconnectTask = null;
 			}
 			var current = socket;
-			if (current == null)
+			if (current == null) {
+				// 即使尚未建连（socket==null，如重连退避期被 stop），也必须唤醒并重置未完成的 futureSocket 防止调用方永久挂起
+				if (!futureSocket.isDone()) {
+					if (e == null)
+						e = new IOException("Connector Stopped: " + getName());
+					futureSocket.setException(e);
+					futureSocket = new TaskCompletionSource<>();
+				}
 				return; // not start or has stopped.
+			}
 			if (e == null)
 				e = new IOException("Connector Stopped: " + getName());
 			futureSocket.setException(e); // try set

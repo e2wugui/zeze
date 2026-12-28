@@ -875,8 +875,26 @@ public final class Application extends ReentrantLock {
 				// 外部监管确认（ProcessDaemon）及兜底启动。
 				if (achillesHeelDaemon != null)
 					achillesHeelDaemon.start();
+
+				// 启动返回前完成租约 claim，依赖已建立的 Checkpoint；后续组件通过 addScope 注册。
+				var tk = takeover;
+				if (tk != null) {
+					tk.start();
+					// 会话断开时 SM 广播 Suspect，触发故障接管。
+					var sm = serviceManager;
+					if (sm != null)
+						sm.setOnSuspect(deadServerId -> tk.tryTransfer(deadServerId));
+				}
+
+				var dr = delayRemove;
+				if (dr != null)
+					dr.start();
+				if (timer != null)
+					timer.loadCustomClassAnd();
+				if (deadlockBreaker != null)
+					deadlockBreaker.start();
 			} catch (Throwable e) {
-				// GCM 建连或外部监管确认失败时统一撤回部分启动，避免残留守护线程、setInUse 与 FileMutex。
+				// GCM 建连或后续组件启动失败时统一撤回部分启动，避免残留存活租约、守护线程、setInUse 与 FileMutex。
 				try {
 					stop();
 				} catch (Throwable stopError) {
@@ -884,24 +902,6 @@ public final class Application extends ReentrantLock {
 				}
 				throw e;
 			}
-
-			// 启动返回前完成租约 claim，依赖已建立的 Checkpoint；后续组件通过 addScope 注册。
-			var tk = takeover;
-			if (tk != null) {
-				tk.start();
-				// 会话断开时 SM 广播 Suspect，触发故障接管。
-				var sm = serviceManager;
-				if (sm != null)
-					sm.setOnSuspect(deadServerId -> tk.tryTransfer(deadServerId));
-			}
-
-			var dr = delayRemove;
-			if (dr != null)
-				dr.start();
-			if (timer != null)
-				timer.loadCustomClassAnd();
-			if (deadlockBreaker != null)
-				deadlockBreaker.start();
 		}
 	}
 

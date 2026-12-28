@@ -3360,4 +3360,131 @@ public class TestGcmLeaseFenceAndFailover {
 			db.close();
 		}
 	}
+
+	@Test
+	void testMonotonicRaftTermMigrationFenceInFlightRevokeAndShutdownTaint() throws Exception {
+		int seq = nextUrlSeq.getAndIncrement();
+		var memDbConf = new Config.DatabaseConf();
+		memDbConf.setDatabaseType(Config.DbType.Memory);
+		memDbConf.setDatabaseUrl("lease_fence_monotonic_mig_" + seq);
+		var db = new DatabaseMemory(null, memDbConf);
+		try {
+			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+
+			// 1. electRaftLeader 强制单调 Raft 任期：同任期幂等返回，低任期旧主必遭 TermPreemptedException
+			String depTerm = "dep-raft-mono-" + seq;
+			var snap3 = cp.electRaftLeader(depTerm, 0, 3L, 16);
+			var snap3Again = cp.electRaftLeader(depTerm, 0, 3L, 16);
+			Assertions.assertEquals(snap3.gcmTerm(), snap3Again.gcmTerm(),
+					"Same raftTerm electRaftLeader must be idempotent and return identical control-plane gcmTerm");
+			Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+					() -> cp.electRaftLeader(depTerm, 0, 2L, 16),
+					"Stale raftTerm < curRaftTerm must be rejected with TermPreemptedException");
+			var snap4 = cp.electRaftLeader(depTerm, 0, 4L, 16);
+			Assertions.assertTrue(snap4.gcmTerm() > snap3.gcmTerm(),
+					"Higher raftTerm must advance control-plane gcmTerm");
+
+			// 2. Non-Raft -> Raft 切换必须立即在 DB 落墓碑吊销所有遗留 Non-Raft 活跃租约
+			String depMig = "dep-nonraft-to-raft-" + seq;
+			var nrSnap = cp.electLeaderAndBumpTerm(depMig, 0, "topo-nr", 1, 16);
+			long legacyEp = cp.allocateEpochAndRegisterLease(depMig, 0, nrSnap.gcmTerm(), 501, 5010L, 16);
+			db.activateFenceSlot(depMig, legacyEp, 0);
+			var rSnap = cp.electRaftLeader(depMig, 0, 1L, 16);
+			Assertions.assertTrue(rSnap.revokedLegacyNonRaftLeases(),
+					"Non-Raft -> Raft migration must report revoked legacy Non-Raft leases");
+			Assertions.assertTrue(cp.isEpochRevoked(depMig, legacyEp),
+					"Legacy Non-Raft lease must be marked REVOKED in control plane on Raft takeover");
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class, () -> {
+				try (var tx = db.beginTransaction()) {
+					db.checkAndAdvanceFence(tx, depMig, legacyEp, 0, 1L);
+					tx.commit();
+				}
+			}, "Legacy Non-Raft lease must be fenced in DB before electRaftLeader returns");
+
+			// 3. inFlightRevokeEpochs 保护移出 sessions 的在途吊销不被周期孤儿对账误走 cleanClose 绕过写库墓碑
+			String depInFlight = "dep-inflight-revoke-" + seq;
+			var coord = GcmLeaseCoordinator.open(null, cp, List.of(db), depInFlight, 0, 1, "topo-if", 30_000, 35_000, 16);
+			try {
+				long epInFlight = coord.allocateEpochAndRegister(601, 6010L);
+				long epOrphan = coord.allocateEpochAndRegister(602, 6020L);
+				coord.setLiveActiveEpochsSupplier(java.util.Set::of);
+				coord.markRevokeInFlight(epInFlight);
+				var reconcileMethod = GcmLeaseCoordinator.class.getDeclaredMethod(
+						"reconcileOrphanActiveLeasesLocked", long.class, boolean.class);
+				reconcileMethod.setAccessible(true);
+				reconcileMethod.invoke(coord, coord.getGcmTerm(), true);
+				var remaining = cp.listShardActiveLeases(depInFlight, 0);
+				Assertions.assertTrue(remaining.stream().anyMatch(r -> r.permissionEpoch() == epInFlight),
+						"Epoch marked in-flight for revoke must NOT be clean-closed by orphan reconciliation");
+				Assertions.assertFalse(remaining.stream().anyMatch(r -> r.permissionEpoch() == epOrphan),
+						"True orphan epoch must still be cleaned up by orphan reconciliation");
+				coord.clearRevokeInFlight(epInFlight);
+			} finally {
+				coord.close();
+			}
+
+			// 4. Raft 生命周期绑定退位后，无 raftTerm 兼容入口严禁静默回退到无任期校验路径
+			String depCompat = "dep-raft-compat-" + seq;
+			var raftCoord = GcmLeaseCoordinator.openForRaft(null, cp, List.of(db), depCompat, 0, 1, 30_000, 35_000, 16);
+			try {
+				long ep1 = raftCoord.allocateEpochForRaft(1L, 701, 7010L);
+				Assertions.assertTrue(ep1 > 0);
+				raftCoord.onRaftStepDown(1L);
+				Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+						() -> raftCoord.allocateEpochForRaft(702, 7020L),
+						"Compat allocateEpochForRaft must throw TermPreemptedException after step-down instead of falling back");
+			} finally {
+				raftCoord.close();
+			}
+
+			// 5. GlobalAgent.Agent.close() 在 NormalClose 失败时必须标污点并广播全局，阻断兄弟分片与 clearInUse
+			var appConf = new Config();
+			appConf.setServerId(nextId.getAndIncrement());
+			var dbConf = new Config.DatabaseConf();
+			dbConf.setName("");
+			dbConf.setDatabaseType(Config.DbType.Memory);
+			dbConf.setDatabaseUrl("mem://nc-fail-taint-" + seq);
+			appConf.getDatabaseConfMap().put("", dbConf);
+			var app = new Application("nc-fail-taint-app-" + seq, appConf);
+			app.setHaltHandlerForTest(code -> {});
+			var ga = new GlobalAgent(app, new String[]{"127.0.0.1_1", "127.0.0.1_2"}, 1);
+			var a0 = ga.getAgents()[0];
+			writeField(a0, "leaseEnabled", true);
+			writeField(a0, "leaseState", GlobalAgent.LeaseState.ACTIVE);
+			writeField(a0, "leaseDeadlineBootNanos", BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(30));
+			a0.close(); // 无 readySocket -> NormalClose 失败
+			Assertions.assertEquals(GlobalAgent.LeaseState.TAINTED_HALT, a0.getLeaseState(),
+					"Failed NormalClose during shutdown must mark agent tainted");
+			Assertions.assertTrue(ga.isAnyLeaseTainted(),
+					"Failed NormalClose must propagate taint to GlobalAgent summary to block sibling shards & clearInUse");
+
+			// 6. 短租约（400ms）下 canCoalesceLeaseRenew 必须按租期比例收紧窗口且过半后停止合并
+			var a1 = ga.getAgents()[1];
+			writeField(a1, "leaseEnabled", true);
+			writeField(a1, "leaseState", GlobalAgent.LeaseState.ACTIVE);
+			writeField(a1, "leaseDurationNanos", TimeUnit.MILLISECONDS.toNanos(400));
+			long nowBoot = BootClock.bootTimeNanos();
+			writeField(a1, "lastConfirmedSendBootNanos", nowBoot - TimeUnit.MILLISECONDS.toNanos(120));
+			writeField(a1, "leaseDeadlineBootNanos", nowBoot + TimeUnit.MILLISECONDS.toNanos(300));
+			var coalesceMethod = Zeze.Transaction.GlobalAgentBase.class.getDeclaredMethod("canCoalesceLeaseRenew", long.class);
+			coalesceMethod.setAccessible(true);
+			Assertions.assertFalse((Boolean)coalesceMethod.invoke(a1, nowBoot),
+					"400ms lease must cap coalesce window to 100ms (leaseDuration/4) rather than 250ms");
+			writeField(a1, "lastConfirmedSendBootNanos", nowBoot - TimeUnit.MILLISECONDS.toNanos(10));
+			writeField(a1, "leaseDeadlineBootNanos", nowBoot + TimeUnit.MILLISECONDS.toNanos(150));
+			Assertions.assertFalse((Boolean)coalesceMethod.invoke(a1, nowBoot),
+					"Past halfway to lease expiry, canCoalesceLeaseRenew must not skip renewal");
+
+			// 7. MySQL PROC_SAVE_DATA_WITH_SAME_VERSION_SQL 消除冗余 SELECT COUNT(*)，改用单句 IF old_ver IS NOT NULL
+			var saveProcField = Zeze.Transaction.DatabaseMySql.class.getDeclaredField("PROC_SAVE_DATA_WITH_SAME_VERSION_SQL");
+			saveProcField.setAccessible(true);
+			String saveProcSql = (String)saveProcField.get(null);
+			Assertions.assertFalse(saveProcSql.contains("SELECT COUNT(*)"),
+					"MySQL saveDataWithSameVersion stored procedure must not issue redundant SELECT COUNT(*)");
+			Assertions.assertTrue(saveProcSql.contains("IF old_ver IS NOT NULL THEN"),
+					"MySQL saveDataWithSameVersion stored procedure must check old_ver IS NOT NULL directly");
+		} finally {
+			db.close();
+		}
+	}
 }

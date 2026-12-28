@@ -162,6 +162,7 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		lastConfirmedSendBootNanos = sendBootNanos;
 		leaseDeadlineBootNanos = sendBootNanos + leaseDurationNanos;
 		softProtectTriggered.set(false);
+		clearFastFail();
 		leaseState = GlobalAgent.LeaseState.ACTIVE;
 		loginTimes.incrementAndGet();
 	}
@@ -173,6 +174,7 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		if (candidateDeadline > leaseDeadlineBootNanos || leaseDeadlineBootNanos == Long.MAX_VALUE)
 			leaseDeadlineBootNanos = candidateDeadline;
 		softProtectTriggered.set(false);
+		clearFastFail();
 	}
 
 	protected final boolean isExpiredLocked(long nowBootNanos) {
@@ -184,10 +186,13 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	protected final boolean canCoalesceLeaseRenew(long sendBootNanos) {
 		long nowBoot = BootClock.bootTimeNanos();
 		long curDeadline = leaseDeadlineBootNanos;
+		long dur = leaseDurationNanos;
 		var s = leaseState;
-		return curDeadline != Long.MAX_VALUE && nowBoot < curDeadline
+		long coalesceWindow = dur > 0L ? Math.min(LEASE_RENEW_COALESCE_NANOS, dur >>> 2) : LEASE_RENEW_COALESCE_NANOS;
+		return curDeadline != Long.MAX_VALUE
+				&& curDeadline - nowBoot > (dur >>> 1)
 				&& (s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING)
-				&& sendBootNanos - lastConfirmedSendBootNanos < LEASE_RENEW_COALESCE_NANOS;
+				&& sendBootNanos - lastConfirmedSendBootNanos < coalesceWindow;
 	}
 
 	protected final void markTaintedStateLocked() {
@@ -288,6 +293,10 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		long last = lastErrorTime;
 		if (last == 0L || now - last > config.serverFastErrorPeriod)
 			lastErrorTime = now;
+	}
+
+	protected final void clearFastFail() {
+		lastErrorTime = 0L;
 	}
 
 	protected final boolean isInFastFailPeriod() {
