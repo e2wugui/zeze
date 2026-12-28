@@ -180,6 +180,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			try (var ps = conn.prepareStatement(sql)) {
 				try (var rs = ps.executeQuery()) {
 					while (rs.next()) {
+						assertGlobalLeaseValid();
 						handle.run(rs);
 					}
 				}
@@ -672,6 +673,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		@Override
 		public void drop() {
+			assertGlobalLeaseValid();
 			if (dropped)
 				return;
 
@@ -997,6 +999,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		@Override
 		public void drop() {
+			assertGlobalLeaseValid();
 			if (dropped)
 				return;
 

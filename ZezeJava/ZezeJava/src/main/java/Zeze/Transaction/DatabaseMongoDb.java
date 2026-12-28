@@ -903,6 +903,7 @@ public class DatabaseMongoDb extends Database {
 
 		@Override
 		public void drop() {
+			assertGlobalLeaseValid();
 			if (dropped)
 				return;
 			try {

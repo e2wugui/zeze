@@ -833,6 +833,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 		@Override
 		public void drop() {
+			assertGlobalLeaseValid();
 			if (dropped)
 				return;
 

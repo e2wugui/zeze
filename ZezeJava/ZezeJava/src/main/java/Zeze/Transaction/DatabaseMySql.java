@@ -26,6 +26,7 @@ import Zeze.Util.Str;
 import Zeze.Util.Task;
 import Zeze.Util.ZezeCounter;
 import com.alibaba.druid.pool.DruidDataSource;
+import com.alibaba.druid.pool.DruidPooledConnection;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -65,24 +66,16 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 					throw t;
 				} finally {
 					if (abandoned && !killQuery(connectionId))
-						// 控制通路失败时直接废弃物理连接，避免 rs.close() 同步排空剩余结果集。
-						try {
-							conn.abort(Runnable::run);
-						} catch (Throwable e) { // logger.warn
-							logger.warn("walkStreamed abort after kill fail {} exception:", connectionId, e);
-						}
+						// 控制通路失败时废弃物理连接并通知 Druid 回收槽位，避免 rs.close() 同步排空剩余结果集或池死锁。
+						abortAndDiscardConnection(dataSource, conn, null);
 					try {
 						rs.close();
 					} catch (SQLException e) {
 						if (!abandoned)
 							//noinspection ThrowFromFinallyBlock
 							throw e;
-						// 中断路径下 rs.close() 抛错时直接废弃物理连接，防止残留流式状态污染连接池。
-						try {
-							conn.abort(Runnable::run);
-						} catch (Throwable e2) {
-							logger.warn("walkStreamed abort after close fail {} exception:", connectionId, e2);
-						}
+						// 中断路径下 rs.close() 抛错时废弃物理连接并通知 Druid 回收槽位，防止残留流式状态污染连接池。
+						abortAndDiscardConnection(dataSource, conn, e);
 					}
 				}
 				return count;
@@ -108,6 +101,39 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	private static void execSql(Connection conn, String sql) throws SQLException {
 		try (var st = conn.createStatement()) {
 			st.execute(sql);
+		}
+	}
+
+	/**
+	 * 中断物理连接并显式通知 Druid {@code discardConnection(holder)}：
+	 * 规避 Druid 1.2.28 {@code recycle()} 见到 {@code physicalConnection.isClosed() && !holder.discard}
+	 * 时直接递减 {@code activeCount} 却漏发 {@code emptySignal()} 导致 {@code maxWait=-1} 等待线程永久死锁。
+	 */
+	private static void abortAndDiscardConnection(DruidDataSource ds, Connection conn, @Nullable Throwable cause) {
+		try {
+			conn.abort(Runnable::run);
+		} catch (Throwable abortEx) {
+			if (cause != null)
+				cause.addSuppressed(abortEx);
+			else
+				logger.warn("abortAndDiscardConnection abort failed", abortEx);
+		}
+		if (conn instanceof DruidPooledConnection dpc) {
+			var holder = dpc.getConnectionHolder();
+			if (holder != null) {
+				try {
+					holder.clearStatementCache();
+				} catch (Throwable ignored) {
+				}
+				try {
+					ds.discardConnection(holder);
+				} catch (Throwable discardEx) {
+					if (cause != null)
+						cause.addSuppressed(discardEx);
+					else
+						logger.warn("abortAndDiscardConnection discardConnection failed", discardEx);
+				}
+			}
 		}
 	}
 
@@ -283,9 +309,9 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 			    START TRANSACTION;
 			    SET ret_value=1;
+			    SET old_ver=NULL;
 			    SELECT version INTO old_ver FROM _ZezeDataWithVersion_ WHERE id=in_id;
-			    SELECT COUNT(*) INTO row_count FROM _ZezeDataWithVersion_ WHERE id=in_id;
-			    IF row_count > 0 THEN
+			    IF old_ver IS NOT NULL THEN
 			        IF old_ver <> inout_version THEN
 			            SET ret_value=2;
 			            ROLLBACK;
@@ -494,6 +520,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			try (var ps = conn.prepareStatement(sql)) {
 				try (var rs = ps.executeQuery()) {
 					while (rs.next()) {
+						assertGlobalLeaseValid();
 						handle.run(rs);
 					}
 				}
@@ -537,16 +564,12 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		private static final int LOCK_LEASE_SECONDS = 600;
 
 		/** 纵深兜底：存储过程抛异常（如 1205 锁超时且 innodb_rollback_on_timeout=OFF）时显式回滚，防止泄漏未关闭事务进 Druid 池。 */
-		private static void rollbackSessionOnProcedureError(Connection conn, SQLException cause) {
+		private void rollbackSessionOnProcedureError(Connection conn, SQLException cause) {
 			try (var st = conn.createStatement()) {
 				st.execute("ROLLBACK");
 			} catch (SQLException rollbackEx) {
 				cause.addSuppressed(rollbackEx);
-				try {
-					conn.abort(Runnable::run);
-				} catch (Throwable abortEx) {
-					cause.addSuppressed(abortEx);
-				}
+				abortAndDiscardConnection(dataSource, conn, cause);
 			}
 		}
 
@@ -886,6 +909,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 		@Override
 		public void drop() {
+			assertGlobalLeaseValid();
 			if (dropped)
 				return;
 
@@ -1151,6 +1175,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 		@Override
 		public void drop() {
+			assertGlobalLeaseValid();
 			if (dropped)
 				return;
 

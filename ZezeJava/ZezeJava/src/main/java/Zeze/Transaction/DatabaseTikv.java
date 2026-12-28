@@ -19,11 +19,13 @@ import org.tikv.common.BytePairWrapper;
 import org.tikv.common.ByteWrapper;
 import org.tikv.common.TiConfiguration;
 import org.tikv.common.TiSession;
+import org.tikv.common.exception.KeyException;
 import org.tikv.common.exception.RawCASConflictException;
 import org.tikv.common.key.Key;
 import org.tikv.common.operation.iterator.ConcreteScanIterator;
 import org.tikv.common.util.ConcreteBackOffer;
 import org.tikv.kvproto.Kvrpcpb;
+import org.tikv.kvproto.TikvGrpc;
 import org.tikv.raw.RawKVClient;
 import org.tikv.shade.com.google.protobuf.ByteString;
 import org.tikv.txn.KVClient;
@@ -105,6 +107,60 @@ public class DatabaseTikv extends Database {
 				return true;
 		}
 		return false;
+	}
+
+	/**
+	 * 识别 commitPrimaryKey 返回的确定性未提交失败（如主锁已被回滚导致 TxnLockNotFound / TxnNotFound、
+	 * CommitTsExpired、WriteConflict 等）：TiKV 已明确拒绝提交，不属于结果不明的 UncertainCommitException。
+	 */
+	private static boolean isDeterministicPrimaryCommitAborted(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof KeyException ke) {
+				var err = ke.getKeyErr();
+				if (err != null) {
+					if (err.hasTxnNotFound() || err.hasConflict() || err.hasAlreadyExist()
+							|| err.hasDeadlock() || err.hasCommitTsExpired()
+							|| err.hasCommitTsTooLarge() || err.hasAssertionFailed()
+							|| !err.getAbort().isEmpty()) {
+						return true;
+					}
+					var retryable = err.getRetryable();
+					if (retryable != null && (retryable.contains("TxnLockNotFound")
+							|| retryable.contains("TxnNotFound")
+							|| retryable.contains("txn lock not found"))) {
+						return true;
+					}
+				}
+			}
+			var msg = t.getMessage();
+			if (msg != null && (msg.contains("TxnLockNotFound") || msg.contains("TxnNotFound")
+					|| msg.contains("txn lock not found"))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** prewriteSecondaryKeys 失败后尽力立即发送 KvBatchRollback 清理主锁，避免主锁残留 10s 阻塞后续重试。 */
+	private void rollbackPrimaryKeyBestEffort(byte[] pKey, long startTs) {
+		try {
+			var keyBs = ByteString.copyFrom(pKey);
+			var pair = session.getRegionManager().getRegionStorePairByKey(keyBs);
+			if (pair == null || pair.first == null || pair.second == null)
+				return;
+			var channel = session.getChannelFactory().getChannel(
+					pair.second.getAddress(), session.getPDClient().getHostMapping());
+			var req = Kvrpcpb.BatchRollbackRequest.newBuilder()
+					.setContext(pair.first.getLeaderContext())
+					.setStartVersion(startTs)
+					.addKeys(keyBs)
+					.build();
+			TikvGrpc.newBlockingStub(channel)
+					.withDeadlineAfter(2, java.util.concurrent.TimeUnit.SECONDS)
+					.kvBatchRollback(req);
+		} catch (Throwable ex) {
+			logger.debug("tikv best-effort rollbackPrimaryKey failed (will expire via lock TTL): startTs={}", startTs, ex);
+		}
 	}
 
 	@Override
@@ -440,34 +496,21 @@ public class DatabaseTikv extends Database {
 				table.replace(txn, key, bb);
 				txn.commit(startTs);
 			} catch (Exception e) {
-				// 若 commitPrimaryKey 回包不确定（UncertainCommitException）：严禁误判为 CAS 失败返回 false
-				// 触发上层重分配孤儿 epoch！仅当最新值精确匹配本次写入时返回 true，否则重抛异常。
-				if (isUncertainCommit(e)) {
-					try {
-						var current = kvClient.get(keyBs, session.getTimestamp().getVersion());
-						if (current != null && !current.isEmpty()) {
-							var curDv = new DataWithVersion();
-							curDv.decode(ByteBuffer.Wrap(current.toByteArray()));
-							if (curDv.version == dv.version && curDv.data != null && curDv.data.equals(data))
-								return KV.create(dv.version, true);
-						}
-					} catch (Exception diag) {
-						e.addSuppressed(diag);
-					}
+				// 若 commitPrimaryKey 回包不确定（UncertainCommitException）：严禁按字节内容相等反推成功！
+				// 控制面 electLeader 等载荷无调用方唯一 nonce，两个竞态节点可能写入完全相同字节导致双主脑裂；
+				// 必须将不确定异常直接抛出，由上层控制面基于 allocNonce 或重读任期做语义恢复。
+				if (isUncertainCommit(e))
 					throw Task.forceThrow(e);
-				}
-				// 确认预提交冲突（KeyLocked/LockException/WriteConflict）：直接返回 false 供上层退避重试 CAS
+				// 确认预提交或主锁已回滚冲突（KeyLocked/LockException/WriteConflict/TxnLockNotFound）：返回 false 供上层 CAS 重试
 				if (isTransientWriteConflict(e))
 					return KV.create(version, false);
-				// 其他异常现取 TSO 重读：若本次写入实际已提交（版本与数据精确匹配）直接报成功防重分配孤儿 epoch；
-				// 若版本被他方推进说明并发 CAS 输家（返回 false 重试）；未变则重抛原始异常。
+				// 其余未进入 commitPrimaryKey 的异常：仅当重读确认版本已被他方推进时按 CAS 输家返回 false，
+				// 绝不凭载荷相等臆断“是自己提交成功”；版本未变则重抛原始异常。
 				try {
 					var current = kvClient.get(keyBs, session.getTimestamp().getVersion());
-					var curDv = new DataWithVersion();
 					if (current != null && !current.isEmpty()) {
+						var curDv = new DataWithVersion();
 						curDv.decode(ByteBuffer.Wrap(current.toByteArray()));
-						if (curDv.version == dv.version && curDv.data != null && curDv.data.equals(data))
-							return KV.create(dv.version, true);
 						if (curDv.version != version)
 							return KV.create(version, false);
 					}
@@ -782,25 +825,33 @@ public class DatabaseTikv extends Database {
 				var e = it.next();
 				var pKey = e.getKey().Copy();
 				tpc.prewritePrimaryKey(prewriteBo, pKey, e.getValue());
-				tpc.prewriteSecondaryKeys(pKey, new Iterator<>() {
-					@Override
-					public boolean hasNext() {
-						return it.hasNext();
-					}
+				try {
+					tpc.prewriteSecondaryKeys(pKey, new Iterator<>() {
+						@Override
+						public boolean hasNext() {
+							return it.hasNext();
+						}
 
-					@Override
-					public BytePairWrapper next() {
-						var e = it.next();
-						return new BytePairWrapper(e.getKey().Copy(), e.getValue());
-					}
-				}, 1000);
+						@Override
+						public BytePairWrapper next() {
+							var e = it.next();
+							return new BytePairWrapper(e.getKey().Copy(), e.getValue());
+						}
+					}, 1000);
+					ver = session.getTimestamp().getVersion();
+				} catch (Exception preEx) {
+					// 次键 prewrite 或取 commitTs 失败时尽力立即回滚主锁，避免泄漏 10s 锁阻塞后续同键/哨兵重试
+					rollbackPrimaryKeyBestEffort(pKey, startTs);
+					throw preEx;
+				}
 
-				ver = session.getTimestamp().getVersion();
-				// commitPrimaryKey 使用独立 BackOffer，避免 prewrite 退避耗尽预算导致主锁提交饥饿与孤儿锁
-				var commitBo = ConcreteBackOffer.newCustomBackOff(1000);
+				// commitPrimaryKey 使用独立 5s BackOffer，覆盖常规 TiKV Region 切主窗口，降低假性 UncertainCommit 概率
+				var commitBo = ConcreteBackOffer.newCustomBackOff(5000);
 				try {
 					tpc.commitPrimaryKey(commitBo, pKey, ver);
 				} catch (Exception pce) {
+					if (isDeterministicPrimaryCommitAborted(pce))
+						throw pce;
 					throw new UncertainCommitException(pce);
 				}
 				// Percolator 主锁已提交即代表事务已耐久生效；次键提交若遇瞬时异常仅记日志，由后续读侧 resolveLock 自动补全
