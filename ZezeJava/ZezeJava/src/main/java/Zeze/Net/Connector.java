@@ -188,7 +188,11 @@ public class Connector extends ReentrantLock {
 	}
 
 	public final AsyncSocket GetReadySocket() {
-		return futureSocket.getNonNull(READY_TIMEOUT, TimeUnit.MILLISECONDS);
+		return GetReadySocket(READY_TIMEOUT);
+	}
+
+	public final AsyncSocket GetReadySocket(long timeoutMs) {
+		return futureSocket.getNonNull(timeoutMs, TimeUnit.MILLISECONDS);
 	}
 
 	public final @Nullable AsyncSocket TryGetReadySocket() {

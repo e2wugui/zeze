@@ -520,7 +520,7 @@ public final class Checkpoint {
 	}
 
 	private static final int MAX_TRANSIENT_FLUSH_ATTEMPTS = 4;
-	private static final int MAX_FENCE_COMMIT_RETRIES = 3;
+	private static final int MAX_FENCE_COMMIT_RETRIES = 6;
 
 	private void flushInternal(Iterable<Record> rs) {
 		FlushBatch batch = null;
@@ -779,7 +779,8 @@ public final class Checkpoint {
 							seqs[i] = tokens[i].nextSeq();
 						logger.warn("single-DB uncertain commit on fence slot, retrying in-place with seq+1 ({}/{})",
 								uncertainCommitRetries, MAX_FENCE_COMMIT_RETRIES, e);
-						sleepBeforeRetry(uncertainCommitRetries);
+						sleepBeforeUncertainCommitRetry(uncertainCommitRetries, ga);
+						ga.assertAllLeasesValidOrHalt();
 						continue;
 					}
 					ga.markAllTaintedAndHalt("single-DB uncertain commit exhausted fence retries: " + e);
@@ -826,6 +827,23 @@ public final class Checkpoint {
 			TimeUnit.MILLISECONDS.sleep(1L << attempt);
 		} catch (InterruptedException ie) {
 			Thread.currentThread().interrupt(); // 重放照常进行，中断状态交由外层处置
+		}
+	}
+
+	/** 单库模糊提交原地重试退避（50→100→200→400→800→1600ms，受剩余租约预算约束），能覆盖瞬态断链与主库切换。 */
+	private static void sleepBeforeUncertainCommitRetry(int attempt, IGlobalAgent ga) {
+		long delayMs = Math.min(1600L, 25L << Math.min(attempt, 6));
+		long minDeadline = ga.getMinLeaseDeadlineBootNanos();
+		if (minDeadline != Long.MAX_VALUE && minDeadline != Long.MIN_VALUE) {
+			long remainMs = TimeUnit.NANOSECONDS.toMillis(minDeadline - Zeze.Util.BootClock.bootTimeNanos());
+			if (remainMs <= 0L)
+				return;
+			delayMs = Math.min(delayMs, Math.max(1L, remainMs / 4L));
+		}
+		try {
+			TimeUnit.MILLISECONDS.sleep(delayMs);
+		} catch (InterruptedException ie) {
+			Thread.currentThread().interrupt();
 		}
 	}
 

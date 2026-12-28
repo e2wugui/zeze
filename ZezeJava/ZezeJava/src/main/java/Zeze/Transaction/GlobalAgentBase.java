@@ -256,14 +256,25 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	}
 
 	protected final boolean isCloseBlockedByLeaseState(boolean anySummaryTainted) {
+		return isCloseBlockedByLeaseState(anySummaryTainted, Long.MAX_VALUE);
+	}
+
+	protected final boolean isCloseBlockedByLeaseState(boolean anySummaryTainted, long minLeaseDeadlineBootNanos) {
 		var s = leaseState;
-		return s == GlobalAgent.LeaseState.TAINTED_HALT
+		if (s == GlobalAgent.LeaseState.TAINTED_HALT
 				|| s == GlobalAgent.LeaseState.RELEASED
 				|| anySummaryTainted
+				|| minLeaseDeadlineBootNanos == Long.MIN_VALUE
 				|| zeze.isHalted()
-				|| zeze.isFatalStopping()
-				|| (leaseEnabled && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
-				&& BootClock.bootTimeNanos() >= leaseDeadlineBootNanos);
+				|| zeze.isFatalStopping()) {
+			return true;
+		}
+		if (GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled())
+			return false;
+		long nowBoot = BootClock.bootTimeNanos();
+		if (minLeaseDeadlineBootNanos != Long.MAX_VALUE && nowBoot >= minLeaseDeadlineBootNanos)
+			return true;
+		return leaseEnabled && nowBoot >= leaseDeadlineBootNanos;
 	}
 
 	protected final int computeKeepAliveTimeoutMs() {
@@ -273,9 +284,15 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	}
 
 	public final void setFastFail() {
-		var now = System.currentTimeMillis();
-		if (now - lastErrorTime > config.serverFastErrorPeriod)
+		var now = BootClock.bootTimeMillis();
+		long last = lastErrorTime;
+		if (last == 0L || now - last > config.serverFastErrorPeriod)
 			lastErrorTime = now;
+	}
+
+	protected final boolean isInFastFailPeriod() {
+		long last = lastErrorTime;
+		return last != 0L && BootClock.bootTimeMillis() - last < config.serverFastErrorPeriod;
 	}
 
 	public final void initialize(int maxNetPing, int serverProcessTime, int serverReleaseTimeout) {

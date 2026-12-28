@@ -346,7 +346,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		void verifyFastFail() {
-			if (System.currentTimeMillis() - lastErrorTime < getConfig().serverFastErrorPeriod)
+			if (isInFastFailPeriod())
 				throwException("GlobalAgent In FastErrorPeriod", null);
 		}
 
@@ -355,7 +355,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			try {
 				var so = connector.TryGetReadySocket();
 				if (so == null) {
-					so = connector.WaitReady();
+					long timeoutMs = Math.max(1000L, zeze.getConfig().getGlobalCacheManagerLoginTimeout());
+					so = connector.GetReadySocket(timeoutMs);
 					owner.assertAllLeasesValidOrHalt();
 				}
 				return so;
@@ -389,8 +390,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				}
 				if (leaseState == LeaseState.UNBOUND) {
 					closedCleanly = true;
-				} else if (isCloseBlockedByLeaseState(owner.isAnyLeaseTainted())) {
-					// 已污点停机、任意分片/进程已熔断、本地读租约已过期或已释放时严禁再发 NormalClose 跳过 DB 栅栏吊销
+				} else if (isCloseBlockedByLeaseState(owner.isAnyLeaseTainted(), owner.getMinLeaseDeadlineBootNanos())) {
+					// 已污点停机、任意分片/进程已熔断或任一分片读租约已过期时严禁发 NormalClose，并立即把污点传播到全局阻止兄弟分片与 clearInUse
+					if (leaseState != LeaseState.RELEASED) {
+						markTaintedNoHalt();
+						owner.markSummaryTainted();
+					}
 					closedCleanly = false;
 				} else {
 					if (leaseEnabled)
@@ -422,6 +427,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	private volatile boolean anyLeaseEnabled;
 	private volatile boolean anyTainted;
 	private volatile boolean anyReleased;
+	private volatile boolean started;
 	private volatile long minLeaseDeadlineBootNanos = Long.MAX_VALUE;
 	// 全局 StateShare 世代号：任意分片热备切主 RECLAIM 时递增，O(1) 失效所有旧 Share 缓存
 	private final AtomicInteger shareGen = new AtomicInteger(1);
@@ -548,6 +554,10 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		if (minDeadline == Long.MAX_VALUE) {
 			if (anyTainted)
 				zeze.haltNow(44001, "GCM lease tainted");
+			if (started && !anyLeaseEnabled && agents.length > 0
+					&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+				zeze.haltNow(44001, "GCM started without active Paradigm-D lease");
+			}
 			return;
 		}
 		if (minDeadline == Long.MIN_VALUE) {
@@ -762,15 +772,9 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		try {
 			client.start();
 
-			for (var agent : agents) {
-				try {
-					agent.connect();
-				} catch (Application.LeaseHaltedError halted) {
-					throw halted;
-				} catch (Throwable ex) {
-					logger.error("GlobalAgent.Connect", ex);
-				}
-			}
+			for (var agent : agents)
+				agent.connect();
+			started = true;
 		} finally {
 			unlock();
 		}
@@ -780,6 +784,16 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	public void stop() throws Exception {
 		lock();
 		try {
+			// 停服前先做全分片租约过期预检：任一分片已过期则立即全片标记污点，禁止任意兄弟分片发 NormalClose 或执行 clearInUse()
+			long minDeadline = minLeaseDeadlineBootNanos;
+			boolean clusterExpiredOrTainted = anyTainted || minDeadline == Long.MIN_VALUE
+					|| (minDeadline != Long.MAX_VALUE && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
+					&& BootClock.bootTimeNanos() >= minDeadline);
+			if (clusterExpiredOrTainted) {
+				markSummaryTainted();
+				for (var agent : agents)
+					agent.markTaintedNoHalt();
+			}
 			for (var agent : agents) {
 				try {
 					agent.close();

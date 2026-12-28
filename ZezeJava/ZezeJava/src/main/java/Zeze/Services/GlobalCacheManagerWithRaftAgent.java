@@ -201,6 +201,16 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 	public final void stop() throws Exception {
 		lock();
 		try {
+			// 停服前先做全分片租约过期预检：任一分片已过期则立即全片标记污点，禁止任意兄弟分片发 NormalClose 或执行 clearInUse()
+			long minDeadline = minLeaseDeadlineBootNanos;
+			boolean clusterExpiredOrTainted = anyTainted || minDeadline == Long.MIN_VALUE
+					|| (minDeadline != Long.MAX_VALUE && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
+					&& BootClock.bootTimeNanos() >= minDeadline);
+			if (clusterExpiredOrTainted) {
+				markSummaryTainted();
+				for (var agent : agents)
+					agent.markTaintedNoHalt();
+			}
 			for (var agent : agents) {
 				try {
 					agent.close();
@@ -518,7 +528,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 
 		void verifyFastFail() {
-			if (System.currentTimeMillis() - lastErrorTime < getConfig().serverFastErrorPeriod)
+			if (isInFastFailPeriod())
 				throwException("GlobalAgent In FastErrorPeriod", null);
 		}
 
@@ -663,8 +673,13 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				unlock();
 			}
 			try {
-				if (isCloseBlockedByLeaseState(globalCacheManagerWithRaftAgent.isAnyLeaseTainted())) {
-					// 已污点/熔断/本地读租约过期时严禁再发 NormalClose 跳过 DB 栅栏吊销
+				if (isCloseBlockedByLeaseState(globalCacheManagerWithRaftAgent.isAnyLeaseTainted(),
+						globalCacheManagerWithRaftAgent.getMinLeaseDeadlineBootNanos())) {
+					// 已污点/熔断或任一分片读租约过期时严禁发 NormalClose，并立即把污点传播到全局阻止兄弟分片与 clearInUse
+					if (leaseState != GlobalAgent.LeaseState.RELEASED) {
+						markTaintedNoHalt();
+						globalCacheManagerWithRaftAgent.markSummaryTainted();
+					}
 					closedCleanly = false;
 				} else if (loginTimes.get() > 0) {
 					if (leaseEnabled)
@@ -694,7 +709,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 		public final void waitLoginSuccess() {
 			globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
-			var deadline = System.currentTimeMillis() + getConfig().loginTimeout;
+			var deadline = BootClock.bootTimeMillis() + getConfig().loginTimeout;
 			for (; ; ) {
 				globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 				if (activeClose)
@@ -702,7 +717,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				var volatileTmp = loginFuture;
 				boolean ready;
 				try {
-					ready = volatileTmp.isDone() || volatileTmp.await(Math.max(1, deadline - System.currentTimeMillis()));
+					ready = volatileTmp.isDone() || volatileTmp.await(Math.max(1, deadline - BootClock.bootTimeMillis()));
 				} catch (Application.LeaseHaltedError halted) {
 					throw halted;
 				} catch (Throwable e) {
@@ -735,7 +750,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				}
 				if (activeClose)
 					throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
-				if (System.currentTimeMillis() >= deadline) {
+				if (BootClock.bootTimeMillis() >= deadline) {
 					globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 					throw new IllegalStateException("login timeout.");
 				}

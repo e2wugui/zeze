@@ -1015,7 +1015,8 @@ public final class Application extends ReentrantLock {
 		if (serviceManager != null)
 			stopStep("serviceManager.close", serviceManager::close);
 
-		if (!isHalted())
+		boolean leaseTaintedOnStop = globalAgent != null && globalAgent.isAnyLeaseTainted();
+		if (!isHalted() && !leaseTaintedOnStop)
 			clearOwnedDatabaseRegistrations();
 		else
 			databasesInUse.clear();

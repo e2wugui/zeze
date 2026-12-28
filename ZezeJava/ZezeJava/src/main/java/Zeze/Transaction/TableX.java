@@ -1364,7 +1364,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				var storage = this.storage;
 				if (storage != null) {
 					if (r.getState() == StateInvalid) {
-						var now = System.currentTimeMillis();
+						var now = Zeze.Util.BootClock.bootTimeMillis();
 						var ts = r.getTimestamp();
 						// Invalid+dirty 记录不得用后台旧值覆盖内存未落库修改。
 						if (!r.getDirty() && (ts >= 0 || now + ts >= cacheTTL)) { // 距上次selectDirty超过cacheTTL则从数据库里加载最新值
