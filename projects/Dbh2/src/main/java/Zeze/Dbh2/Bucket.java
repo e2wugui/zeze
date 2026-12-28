@@ -301,20 +301,25 @@ public class Bucket {
 	}
 
 	public boolean isSplitSourceAllowed(long sourceTerm) {
+		if (sourceTerm < 0 || splitSealed)
+			return false;
 		if (sourceTerm > 0)
-			return !splitSealed && sourceTerm >= maxSplitSourceTerm;
+			return sourceTerm >= maxSplitSourceTerm;
 		return maxSplitSourceTerm == 0;
 	}
 
 	public boolean isSetBucketMetaAllowed(BBucketMeta.Data argument) {
 		long sourceTerm = argument.getSourceTerm();
+		if (sourceTerm < 0 || splitSealed)
+			return false;
 		if (sourceTerm > 0) {
-			if (splitSealed || sourceTerm < maxSplitSourceTerm)
+			if (sourceTerm < maxSplitSourceTerm)
 				return false;
-			var current = bucketMeta;
-			return current == null || sameMeta(current, argument);
+		} else if (maxSplitSourceTerm > 0) {
+			return false;
 		}
-		return maxSplitSourceTerm == 0;
+		var current = bucketMeta;
+		return current == null || sameMeta(current, argument);
 	}
 
 	static boolean sameMeta(BBucketMeta.Data a, BBucketMeta.Data b) {

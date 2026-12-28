@@ -222,13 +222,14 @@ public class TestDbh2IncrementalRecover {
 		var request = uniquePut("source", "committed", System.currentTimeMillis());
 		try (var source = new HeadlessNode(dbHome + "/source", SERVER_ID);
 			 var target = new HeadlessNode(dbHome + "/target", SERVER_ID + 1)) {
-			source.apply(1, prepare(101));
-			source.apply(2, prepare(202));
-			source.apply(3, new LogUndoBatch(202, false));
+			// 先在未封桶阶段写入 SplitPut，再接收客户端事务 PrepareBatch 封桶（符合真实分桶→上线生命周期）
 			var uniqueLog = new LogSplitPut(request);
 			uniqueLog.setRpcResult(RPC_RESULT);
-			var holder = source.save(4, uniqueLog);
+			var holder = source.save(1, uniqueLog);
 			source.sequence().tryApply(source.sequence().readLog(holder.getIndex()), 1); // follower 解码路径
+			source.apply(2, prepare(101));
+			source.apply(3, prepare(202));
+			source.apply(4, new LogUndoBatch(202, false));
 			assertAppliedRequest(source, request);
 			assertEquals(4, requireNonNull(source.machine.readAppliedWatermark()).index());
 			assertTrue(source.machine.snapshot(Path.of(dbHome, "snapshot.cross-node.zip").toString()).success);
@@ -495,11 +496,12 @@ public class TestDbh2IncrementalRecover {
 		}
 
 		@Override
-		public void applySplitPut(BSplitPut.Data puts) {
+		public boolean applySplitPut(BSplitPut.Data puts) {
 			splitApplies++;
-			super.applySplitPut(puts);
+			boolean applied = super.applySplitPut(puts);
 			if ("before-commit".equals(crashPhase) && "split".equals(crashOperation))
 				Runtime.getRuntime().halt(137);
+			return applied;
 		}
 
 		@Override

@@ -64,8 +64,28 @@ public class TestWalkRecoversWhenBucketSplitsOrMovesMidTraversal {
 			</raft>
 			""";
 
-	// endMove置死桶的meta哨兵（Dbh2StateMachine.endMove同款）：keyFirst=keyLast={1}。
-	private static final Binary deadMetaBound = new Binary(new byte[]{1});
+	private static void appendEndSplit(List<Zeze.Dbh2.Dbh2> nodes, BBucketMeta.Data from, BBucketMeta.Data to)
+			throws Exception {
+		var leader = requireLeader(nodes);
+		leader.getRaft().appendLog(new LogEndSplit(from, to));
+	}
+
+	private static void appendEndMove(List<Zeze.Dbh2.Dbh2> nodes, BBucketMeta.Data to) throws Exception {
+		var leader = requireLeader(nodes);
+		leader.getRaft().appendLog(new LogEndMove(to));
+	}
+
+	private static Zeze.Dbh2.Dbh2 requireLeader(List<Zeze.Dbh2.Dbh2> nodes) throws InterruptedException {
+		for (int i = 0; i < 200; i++) {
+			for (var n : nodes) {
+				if (n.getRaft().isWorkingLeader())
+					return n;
+			}
+			//noinspection BusyWait
+			Thread.sleep(50);
+		}
+		throw new AssertionError("No working Raft leader elected");
+	}
 
 	private static Binary key(int i) {
 		return new Binary(new byte[]{(byte)i});
@@ -185,8 +205,10 @@ public class TestWalkRecoversWhenBucketSplitsOrMovesMidTraversal {
 			ByteBuffer cursor = manager.walk(master, "testMaster", db, table, null, 3,
 					(k, v) -> keys.add(new Binary(k)), false, null);
 			Assertions.assertEquals(expectedKeys(1, 3), keys, "页1应停在桶A中部（游标形态：桶内非空游标）");
-			// 分裂完结（等价endSplit的apply效果：源桶meta收窄；数据已复制进新桶）。
-			setBucketMeta(agentA, db, table, Binary.Empty, key(5));
+			// 分裂完结（走真实 LogEndSplit 收窄源桶 meta；新桶接收数据与 meta）。
+			appendEndSplit(nodesA,
+					bucketMeta(db, table, "", Binary.Empty, key(5)),
+					bucketMeta(db, table, RAFT_T, key(5), Binary.Empty));
 			setBucketMeta(agentT, db, table, key(5), Binary.Empty);
 			put(agentT, db, table, ++tid[0], expectedKeys(5, 9));
 			master.stage(masterTable(
@@ -204,8 +226,8 @@ public class TestWalkRecoversWhenBucketSplitsOrMovesMidTraversal {
 			ByteBuffer cursor2 = manager.walkKey(master, "testMaster", db, table, null, 3,
 					k -> keys2.add(new Binary(k)), false, null);
 			Assertions.assertEquals(expectedKeys(1, 3), keys2, "walkKey页1应停在桶A中部");
-			// 迁移完结（等价endMove的apply效果：源桶meta置死{1},{1}；数据已复制进目标桶）。
-			setBucketMeta(agentT, db, table, deadMetaBound, deadMetaBound);
+			// 迁移完结（走真实 LogEndMove 置死源桶 meta；目标桶接收数据与 meta）。
+			appendEndMove(nodesT, bucketMeta(db, table, RAFT_C, key(5), Binary.Empty));
 			setBucketMeta(agentC, db, table, key(5), Binary.Empty);
 			put(agentC, db, table, ++tid[0], expectedKeys(5, 9));
 			master.stage(masterTable(

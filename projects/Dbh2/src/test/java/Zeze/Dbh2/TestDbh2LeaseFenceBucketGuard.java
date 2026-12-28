@@ -1485,6 +1485,69 @@ public class TestDbh2LeaseFenceBucketGuard {
 			sm.setupOneShotIfNoTransaction(() -> fired.set(true));
 			Assertions.assertTrue(fired.get(),
 					"Split finalization gate must fire once both transactions and undonePending are empty");
+
+			// 4. sourceTerm<=0 不得绕过 splitSealed：已封桶状态下的 sourceTerm=0/-1 SplitPut 与非幂等 SetBucketMeta 均必须拒绝
+			var spZero = new Zeze.Builtin.Dbh2.SplitPut();
+			spZero.Argument.setFromTransaction(true);
+			spZero.Argument.setSourceTerm(0L);
+			spZero.Argument.getPuts().put(slotKey, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			agent.getRaftAgent().sendForWait(spZero).await();
+			Assertions.assertEquals(splitFencedCode, spZero.getResultCode(),
+					"Sealed bucket must reject SplitPut with sourceTerm=0");
+
+			var spNeg = new Zeze.Builtin.Dbh2.SplitPut();
+			spNeg.Argument.setFromTransaction(true);
+			spNeg.Argument.setSourceTerm(-1L);
+			spNeg.Argument.getPuts().put(slotKey, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			agent.getRaftAgent().sendForWait(spNeg).await();
+			Assertions.assertEquals(splitFencedCode, spNeg.getResultCode(),
+					"Bucket must reject SplitPut with negative sourceTerm");
+
+			var badMetaZero = metaTerm2.copy();
+			badMetaZero.setKeyLast(new Binary(new byte[]{2}));
+			badMetaZero.setSourceTerm(0L);
+			var badMetaZeroRpc = new Zeze.Builtin.Dbh2.SetBucketMeta();
+			badMetaZeroRpc.Argument = badMetaZero;
+			agent.getRaftAgent().sendForWait(badMetaZeroRpc).await();
+			Assertions.assertEquals(splitFencedCode, badMetaZeroRpc.getResultCode(),
+					"Sealed/initialized bucket must reject non-idempotent SetBucketMeta with sourceTerm=0");
+
+			// 5. 推测性 Leader 事务持 Lockey 与 Follower apply 冲突时必须自动中止释放锁而非触发 fatalKill
+			var conflictKey = fenceKey("dep-speculative-conflict", 8L, 0);
+			var specBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
+			specBatch.setTid(9101L);
+			specBatch.setFenced(true);
+			specBatch.getPuts().put(conflictKey, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			var specTxn = sm.createSpeculativeTransaction(specBatch, true);
+			Assertions.assertEquals(Dbh2StateMachine.RegisterSpeculativeResult.REGISTERED,
+					sm.registerSpeculativeInTransactions(9101L, specTxn));
+			var committedBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
+			committedBatch.setTid(9102L);
+			committedBatch.setFenced(true);
+			committedBatch.getPuts().put(conflictKey, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE));
+			sm.prepareBatch(committedBatch);
+			Assertions.assertTrue(specTxn.isAborted(),
+					"Conflicting speculative Leader transaction must be aborted when committed prepareBatch applies");
+			Assertions.assertNull(sm.getTransactions().get(9101L),
+					"Aborted speculative transaction must be removed from transactions map");
+			Assertions.assertNotNull(sm.getTransactions().get(9102L),
+					"Committed prepareBatch must succeed and register without triggering fatalKill");
+			sm.commitBatch(9102L);
+
+			// 6. takeNoTransactionHandle 原子摘除防并发双发 endSplit0
+			var dummyUndone = new Zeze.Builtin.Dbh2.BBatch.Data();
+			dummyUndone.setTid(9103L);
+			undoneMap.put(9103L, undoneCtor.newInstance(new Dbh2Transaction(dummyUndone)));
+			try {
+				sm.setupOneShotIfNoTransaction(() -> {});
+				Assertions.assertNotNull(sm.takeNoTransactionHandle(),
+						"First takeNoTransactionHandle must atomically claim pending callback");
+				Assertions.assertNull(sm.takeNoTransactionHandle(),
+						"Second takeNoTransactionHandle must return null to prevent duplicate endSplit0");
+			} finally {
+				undoneMap.remove(9103L);
+				sm.clearNoTransactionHandle();
+			}
 		} finally {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, db);
 		}

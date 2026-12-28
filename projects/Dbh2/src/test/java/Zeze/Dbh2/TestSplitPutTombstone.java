@@ -109,15 +109,9 @@ public class TestSplitPutTombstone {
 			var value = new Binary(new byte[]{9});
 			var valueNew = new Binary(new byte[]{8});
 
-			// 正常事务写入两条记录。
-			{
-				var batch = new BPrepareBatch.Data("", "database", "table1", null);
-				batch.getBatch().getPuts().put(key1, value);
-				batch.getBatch().getPuts().put(key2, value);
-				batch.getBatch().setTid(1);
-				agent.prepareBatch(batch).await();
-				agent.commitBatch(batch.getBatch().getTid()).await();
-			}
+			// 分桶复制初始写入两条记录（目标桶尚未接收客户端 PrepareBatch 封桶，允许 SplitPut 灌入）。
+			splitPut(agent, false, key1, value);
+			splitPut(agent, false, key2, value);
 			Assertions.assertEquals(value, get(agent, key1));
 			Assertions.assertEquals(value, get(agent, key2));
 

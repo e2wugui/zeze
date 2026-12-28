@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.Master.CreateBucket;
 import Zeze.Builtin.Dbh2.Master.CreateSplitBucket;
@@ -40,7 +41,14 @@ public class MasterDatabase {
 
 	// tables 包含分桶目标。
 	private final ConcurrentHashMap<String, MasterTable.Data> splitting = new ConcurrentHashMap<>();
+	// 回收销毁与 endMove/endSplit 结算互斥锁（严格锁序：tableRecycleLock -> mainTable -> splittingTable）：
+	// 既阻断销毁窗口内并发发布正在销毁的目标桶，又在 DestroyBucket 长网络 RPC 期间释放 mainTable.lock() 不阻塞 getBuckets 路由查询。
+	private final ConcurrentHashMap<String, ReentrantLock> tableRecycleLocks = new ConcurrentHashMap<>();
 	private final RocksDatabase.Table rocksSplitting;
+
+	private ReentrantLock tableRecycleLock(String tableName) {
+		return tableRecycleLocks.computeIfAbsent(tableName, __ -> new ReentrantLock());
+	}
 	// splitting 条目年龄与世代副表（key=tableName+keyFirst → [时间戳, 可选源桶 raft 身份]），不改动 MasterTable 编码格式
 	private final RocksDatabase.Table rocksSplittingAge;
 	private final Master master;
@@ -281,12 +289,18 @@ public class MasterDatabase {
 		if (null == table)
 			return master.errorCode(Master.eTableNotFound);
 
-		table.lock();
+		var recycleLock = tableRecycleLock(tableName);
+		recycleLock.lock();
 		try {
-			var splitting = this.splitting.computeIfAbsent(tableName, __ -> new MasterTable.Data());
-			return settleSplitting(table, splitting, tableName, to, null, r);
+			table.lock();
+			try {
+				var splitting = this.splitting.computeIfAbsent(tableName, __ -> new MasterTable.Data());
+				return settleSplitting(table, splitting, tableName, to, null, r);
+			} finally {
+				table.unlock();
+			}
 		} finally {
-			table.unlock();
+			recycleLock.unlock();
 		}
 	}
 
@@ -297,12 +311,18 @@ public class MasterDatabase {
 		if (null == table)
 			return master.errorCode(Master.eTableNotFound);
 
-		table.lock();
+		var recycleLock = tableRecycleLock(tableName);
+		recycleLock.lock();
 		try {
-			var splitting = this.splitting.computeIfAbsent(tableName, __ -> new MasterTable.Data());
-			return settleSplitting(table, splitting, tableName, r.Argument.getTo(), from, r);
+			table.lock();
+			try {
+				var splitting = this.splitting.computeIfAbsent(tableName, __ -> new MasterTable.Data());
+				return settleSplitting(table, splitting, tableName, r.Argument.getTo(), from, r);
+			} finally {
+				table.unlock();
+			}
 		} finally {
-			table.unlock();
+			recycleLock.unlock();
 		}
 	}
 
@@ -339,10 +359,41 @@ public class MasterDatabase {
 				}
 			}
 
-			// endSplit to 侧守卫：主表现存条目更窄说明该区间已被后续世代接管，拒绝并消费死信
+			// endSplit to 侧守卫：主表现存条目更窄说明子桶已先于父桶分裂并结算；
+			// 拒绝覆盖更窄的 to，但在同一 WriteBatch 内仍须收窄主表仍宽的父桶 from，避免主表残留重叠旧边界破坏 walk/endMove。
 			if (from != null && null != exist && compareKeyLast(exist.getKeyLast(), to.getKeyLast()) < 0) {
 				logger.error("settleSplitting late endSplit refused, dead entry consumed (INV1). exist={} to={}",
 						exist, to);
+				if (from.getKeyFirst().compareTo(to.getKeyFirst()) < 0) {
+					var existFrom = table.buckets.get(from.getKeyFirst());
+					if (null != existFrom && existFrom.getRaftConfig().equals(from.getRaftConfig())
+							&& compareKeyLast(existFrom.getKeyLast(), from.getKeyLast()) > 0) {
+						var dead = splitting.buckets.remove(to.getKeyFirst());
+						var oldFrom = table.buckets.put(from.getKeyFirst(), from);
+						try (var batch = rocksDb.newBatch()) {
+							var bbTable = table.encode();
+							var bbSplitting = splitting.encode();
+							var key = tableName.getBytes(StandardCharsets.UTF_8);
+							rocksTables.put(batch, key, 0, key.length,
+									bbTable.Bytes, bbTable.ReadIndex, bbTable.size());
+							rocksSplitting.put(batch, key, 0, key.length,
+									bbSplitting.Bytes, bbSplitting.ReadIndex, bbSplitting.size());
+							batch.commit(RocksDatabase.getSyncWriteOptions());
+						} catch (RocksDBException ex) {
+							if (null != dead)
+								splitting.buckets.put(to.getKeyFirst(), dead);
+							if (null != oldFrom)
+								table.buckets.put(from.getKeyFirst(), oldFrom);
+							else
+								table.buckets.remove(from.getKeyFirst());
+							throw ex;
+						}
+						splittingAgeRemoveQuietly(tableName, to.getKeyFirst());
+						logger.warn("settleSplitting narrowed parent from while consuming dead child split. oldFrom={} from={}",
+								oldFrom, from);
+						return master.errorCode(Master.eSplittingBucketNotFound);
+					}
+				}
 				return consumeDeadSplitting(splitting, tableName, to.getKeyFirst());
 			}
 
@@ -676,7 +727,7 @@ public class MasterDatabase {
 		return null != floor && compareKeyLast(floor.getValue().getKeyLast(), entry.getKeyLast()) < 0;
 	}
 
-	// 向孤儿 splitting 条目的各 manager 发送幂等 DestroyBucket（调用方须持主表→splitting 锁）；任一未确认则返回 false 留待下轮重试
+	// 向孤儿 splitting 条目的各 manager 发送幂等 DestroyBucket（须在主表/splitting 锁外调用，避免长网络 RPC 阻塞全表路由）；任一未确认则返回 false 留待下轮重试
 	private boolean destroyOrphanRafts(String tableName, BBucketMeta.Data dead) {
 		var allAcked = true;
 		for (var e : dead.getHost2Raft().entrySet()) {
@@ -715,7 +766,9 @@ public class MasterDatabase {
 	private record MissingBaseline(String tableName, BBucketMeta.Data entry) {
 	}
 
-	// 按主表→splitting 锁序二次确认条目仍存在且结构判死后，销毁孤儿 raft 并摘除 splitting 记录
+	// 三阶段回收死信（锁序 tableRecycleLock -> mainTable -> splittingTable）：
+	// 持有 tableRecycleLock 阻止并发 endMove/endSplit 在销毁窗口发布目标桶，同时释放 mainTable.lock()/splittingTable.lock()
+	// 使 30s*N DestroyBucket 长网络 RPC 绝不阻塞全表 getBuckets 路由查询。
 	private boolean recycleDeadSplitting(String tableName, AgedEntry a) {
 		var mainTable = tables.get(tableName);
 		if (null == mainTable)
@@ -723,36 +776,60 @@ public class MasterDatabase {
 		var splittingTable = splitting.get(tableName);
 		if (splittingTable == null)
 			return true;
-		mainTable.lock();
+		var recycleLock = tableRecycleLock(tableName);
+		recycleLock.lock();
 		try {
-			splittingTable.lock();
+			BBucketMeta.Data target;
+			mainTable.lock();
 			try {
-				var exist = splittingTable.buckets.get(a.entry().getKeyFirst());
-				if (null == exist || !sameBucketMeta(exist, a.entry())
-						|| !exist.getRaftConfig().equals(a.entry().getRaftConfig()))
-					return true;
-				if (!isDeadSplittingEntry(mainTable, exist, a.sourceRaft()))
-					return false;
-				logger.error("splitting entry aged ({}ms >= {}ms) and structurally dead, recycle. database={} table={} entry={}",
-						a.ageMs(), master.getDbh2Config().getSplittingAgeWarnMs(), databaseName, tableName, exist);
-				if (!destroyOrphanRafts(tableName, exist))
-					return false;
+				splittingTable.lock();
 				try {
-					splittingTable.buckets.remove(a.entry().getKeyFirst());
-					saveRocks(rocksSplitting, tableName, splittingTable);
-				} catch (RocksDBException ex) {
-					splittingTable.buckets.put(a.entry().getKeyFirst(), exist);
-					logger.error("recycleDeadSplitting saveRocks fail, keep entry for retry."
-							+ " database={} table={}", databaseName, tableName, ex);
-					return false;
+					var exist = splittingTable.buckets.get(a.entry().getKeyFirst());
+					if (null == exist || !sameBucketMeta(exist, a.entry())
+							|| !exist.getRaftConfig().equals(a.entry().getRaftConfig()))
+						return true;
+					if (!isDeadSplittingEntry(mainTable, exist, a.sourceRaft()))
+						return false;
+					logger.error("splitting entry aged ({}ms >= {}ms) and structurally dead, recycle. database={} table={} entry={}",
+							a.ageMs(), master.getDbh2Config().getSplittingAgeWarnMs(), databaseName, tableName, exist);
+					target = exist.copy();
+				} finally {
+					splittingTable.unlock();
 				}
-				splittingAgeRemoveQuietly(tableName, exist.getKeyFirst());
-				return true;
 			} finally {
-				splittingTable.unlock();
+				mainTable.unlock();
+			}
+			if (!destroyOrphanRafts(tableName, target))
+				return false;
+			mainTable.lock();
+			try {
+				splittingTable.lock();
+				try {
+					var exist = splittingTable.buckets.get(target.getKeyFirst());
+					if (null == exist || !sameBucketMeta(exist, target)
+							|| !exist.getRaftConfig().equals(target.getRaftConfig()))
+						return true;
+					if (!isDeadSplittingEntry(mainTable, exist, a.sourceRaft()))
+						return false;
+					try {
+						splittingTable.buckets.remove(target.getKeyFirst());
+						saveRocks(rocksSplitting, tableName, splittingTable);
+					} catch (RocksDBException ex) {
+						splittingTable.buckets.put(target.getKeyFirst(), exist);
+						logger.error("recycleDeadSplitting saveRocks fail, keep entry for retry."
+								+ " database={} table={}", databaseName, tableName, ex);
+						return false;
+					}
+					splittingAgeRemoveQuietly(tableName, exist.getKeyFirst());
+					return true;
+				} finally {
+					splittingTable.unlock();
+				}
+			} finally {
+				mainTable.unlock();
 			}
 		} finally {
-			mainTable.unlock();
+			recycleLock.unlock();
 		}
 	}
 

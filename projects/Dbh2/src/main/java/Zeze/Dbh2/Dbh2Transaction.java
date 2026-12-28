@@ -18,6 +18,8 @@ public class Dbh2Transaction implements Closeable {
 	// key=Lockey, value=true(排他锁)/false(共享读锁)
 	private final HashMap<Lockey, Boolean> locks = new HashMap<>();
 	private final AtomicBoolean closed = new AtomicBoolean();
+	private volatile boolean applied;
+	private volatile boolean aborted;
 	private final BBatch.Data batch;
 	private final long createTime;
 	// 单调钟年龄基准，作为 onTimer 超时判据以规避墙钟跳变；createTime 仅用于日志展示
@@ -25,6 +27,24 @@ public class Dbh2Transaction implements Closeable {
 
 	public BBatch.Data getBatch() {
 		return batch;
+	}
+
+	boolean isApplied() {
+		return applied;
+	}
+
+	void markApplied() {
+		applied = true;
+	}
+
+	boolean isAborted() {
+		return aborted;
+	}
+
+	/** 仅用于切主/Follower 应用已提交日志冲突时中止尚未 apply 的推测性 Leader 事务并立即释放其 Lockey。 */
+	void abortSpeculative() {
+		aborted = true;
+		close();
 	}
 
 	@Override
@@ -139,6 +159,7 @@ public class Dbh2Transaction implements Closeable {
 	Dbh2Transaction(BBatch.Data batch) {
 		this.batch = batch;
 		this.createTime = System.currentTimeMillis();
+		this.applied = true;
 	}
 
 	/**
