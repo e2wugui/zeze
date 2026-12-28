@@ -163,7 +163,9 @@ public class TestDbh2LeaseFenceEndToEnd {
 			Assertions.assertEquals(bytes(100), bizTable.find(bytes(10)));
 
 			// GCM 控制面通过 Dbh2Provider + 远程 CommitServer 执行 D-Direct 同步吊销
-			coord.revokeSync(ep1);
+			coord.getControlPlane().markLeaseRevokedAndFence(
+					coord.getDeploymentId(), coord.getShardIndex(), coord.getGcmTerm(),
+					ep1, coord.getFenceSlotCount(), false);
 			Assertions.assertTrue(coord.isEpochRevoked(ep1));
 
 			// 被吊销的 ep1 再次提交必须失败并回滚业务数据

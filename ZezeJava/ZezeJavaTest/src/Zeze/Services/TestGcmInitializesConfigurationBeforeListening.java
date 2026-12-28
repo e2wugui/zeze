@@ -10,20 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Fast
 public class TestGcmInitializesConfigurationBeforeListening {
 	@Test
-	void synchronousConfigurationFailurePrecedesListening() throws Exception {
-		Task.tryInitThreadPool();
-		var constructor = GlobalCacheManagerServer.class.getDeclaredConstructor();
-		constructor.setAccessible(true);
-		var server = constructor.newInstance();
-		server.getGcmConfig().initialCapacity = 31;
-		server.getGcmConfig().serverReleaseTimeout = Integer.MAX_VALUE;
-		// 无法表示的安全期限必须在任何监听尝试之前拒绝；非法端口用于检测是否先进入了 bind。
-		assertThrows(ArithmeticException.class, () -> server.start(null, 70000, new Config()));
-		assertClosed(server);
-		server.stop();
-	}
-
-	@Test
 	void raftConfigurationFailurePrecedesOpeningStorage() throws Exception {
 		var config = new Config();
 		var element = javax.xml.parsers.DocumentBuilderFactory.newInstance()

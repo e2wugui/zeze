@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import Zeze.Services.GlobalCacheManagerAsyncServer;
-import Zeze.Services.GlobalCacheManagerServer;
 import Zeze.Util.Task;
 
 /**
@@ -23,18 +22,6 @@ import Zeze.Util.Task;
  */
 @Fast
 public class TestGcmPreOpenPerfLeak {
-
-	@Test
-	public final void testSyncPreOpenFailureNoPerfLeak() throws Exception {
-		Task.tryInitThreadPool();
-		var ctor = GlobalCacheManagerServer.class.getDeclaredConstructor(); // 单例类，私有构造
-		ctor.setAccessible(true);
-		var gcm = ctor.newInstance();
-		var invalid = badConfig();
-		Assertions.assertThrows(NumberFormatException.class, () -> gcm.start(null, 0, invalid));
-		Assertions.assertNull(perfOf(gcm), "pre-open失败后不得保留perf实例");
-		Assertions.assertFalse(openOf(gcm), "pre-open失败后open仍为false");
-	}
 
 	@Test
 	public final void testAsyncPreOpenFailureNoPerfLeak() throws Exception {

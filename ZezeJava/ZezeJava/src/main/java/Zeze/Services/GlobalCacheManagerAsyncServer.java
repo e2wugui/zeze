@@ -92,15 +92,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	private final AtomicLong serialIdGenerator = new AtomicLong();
 	// 活跃会话表：仅索引每个 serverId 当前处于 ACTIVE 的不可复用 SessionLease。
 	private @Nullable LongConcurrentHashMap<CacheHolder> sessions;
-	// RECLAIM 超时被前置冻结、等待 DB 墓碑落盘后清理残留键的会话（按 permissionEpoch 索引）
-	private final ConcurrentHashMap<Long, CacheHolder> frozenReclaimSessions = new ConcurrentHashMap<>();
 	private static final int SLOT_LOCK_MASK = 255;
 	private final ReentrantLock[] serverSlotLocks = new ReentrantLock[SLOT_LOCK_MASK + 1];
 	{
 		for (int i = 0; i < serverSlotLocks.length; i++)
 			serverSlotLocks[i] = new ReentrantLock();
 	}
-	private final GlobalCacheManagerServer.GCMConfig gcmConfig = new GlobalCacheManagerServer.GCMConfig();
+	private final GCMConfig gcmConfig = new GCMConfig();
 	private final GcmSessionManager<CacheHolder> sessionManager = new GcmSessionManager<>(new SessionHost());
 	private @Nullable AchillesHeelConfig achillesHeelConfig;
 	private final DaemonTimer achillesHeelDaemonTimer =
@@ -178,7 +176,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		this.configuredLockExecutor = lockExecutor;
 	}
 
-	public GlobalCacheManagerServer.GCMConfig getGcmConfig() {
+	public GCMConfig getGcmConfig() {
 		return gcmConfig;
 	}
 
@@ -251,7 +249,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 			sessions = new LongConcurrentHashMap<>(4096);
 			global = new ConcurrentHashMap<>(gcmConfig.initialCapacity);
-			frozenReclaimSessions.clear();
 
 			var effDeployId = !deploymentId.isEmpty() ? deploymentId
 					: (!gcmConfig.deploymentId.isEmpty() ? gcmConfig.deploymentId : config.getName());
@@ -267,7 +264,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					config, configuredControlPlane, configuredFenceDatabases,
 					effDeployId, effShardIndex, effShardCount, effTopology,
 					effLeaseMs, effReclaimMs, effSlots);
-			coord.setOnReclaimRevoked(this::freezeOnlyByRevokedEpoch, this::releaseFrozenReclaimEpoch);
+			coord.setOnReclaimFreeze(sessionManager::freezeReclaimEpoch);
 			coord.setOnDeposed(this::onCoordinatorDeposed);
 			coord.setLiveActiveEpochsSupplier(sessionManager::snapshotLiveActiveEpochs);
 			leaseCoordinator = coord;
@@ -349,11 +346,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 
 		@Override
-		public ConcurrentHashMap<Long, CacheHolder> getFrozenReclaimSessions() {
-			return frozenReclaimSessions;
-		}
-
-		@Override
 		public @Nullable GcmLeaseCoordinator getLeaseCoordinatorOrNull() {
 			return leaseCoordinator;
 		}
@@ -369,7 +361,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 
 		@Override
-		public GlobalCacheManagerServer.GCMConfig getGcmConfig() {
+		public GCMConfig getGcmConfig() {
 			return gcmConfig;
 		}
 
@@ -384,8 +376,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 
 		@Override
-		public void finishLeaseRelease(CacheHolder holder, List<Binary> releaseKeys, long fireGeneration) {
-			GlobalCacheManagerAsyncServer.this.finishLeaseRelease(holder, releaseKeys, fireGeneration, getGlobal());
+		public void finishRevokedLeaseRelease(CacheHolder holder, List<Binary> releaseKeys, long fireGeneration) {
+			GlobalCacheManagerAsyncServer.this.finishRevokedLeaseRelease(holder, releaseKeys, fireGeneration, getGlobal());
 		}
 
 		@Override
@@ -397,7 +389,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			allReleaseFuture.then(__ -> {
 				holder.lock();
 				try {
-					holder.leaseState = LeaseState.RELEASED;
+					holder.leaseState = LeaseState.CLOSED;
 				} finally {
 					holder.unlock();
 				}
@@ -420,14 +412,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 	}
 
-	private boolean freezeOnlyByRevokedEpoch(int serverId, long revokedEpoch) {
-		return sessionManager.freezeOnlyByRevokedEpoch(serverId, revokedEpoch);
-	}
-
-	private void releaseFrozenReclaimEpoch(long revokedEpoch) {
-		sessionManager.releaseFrozenReclaimEpoch(revokedEpoch);
-	}
-
 	private void onCoordinatorDeposed() {
 		sessionManager.onCoordinatorDeposed();
 	}
@@ -445,15 +429,15 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		return GcmSessionManager.revokeResultErrorCode(coord, lease, frozen);
 	}
 
-	private void finishLeaseRelease(CacheHolder lease, List<Binary> releaseKeys, long fireGeneration,
-									ConcurrentHashMap<Binary, CacheState> operationGlobal) {
+	private void finishRevokedLeaseRelease(CacheHolder lease, List<Binary> releaseKeys, long fireGeneration,
+										   ConcurrentHashMap<Binary, CacheState> operationGlobal) {
 		var allReleaseFuture = new CountDownFuture();
 		for (var k : releaseKeys)
 			releaseAsync(lease, k, allReleaseFuture.createOne(), fireGeneration, operationGlobal);
 		allReleaseFuture.then(__ -> {
 			lease.lock();
 			try {
-				lease.leaseState = LeaseState.RELEASED;
+				lease.leaseState = LeaseState.REVOKED;
 			} finally {
 				lease.unlock();
 			}
@@ -488,7 +472,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				getPerf().close();
 			if (leaseCoordinator != null)
 				leaseCoordinator.close();
-			frozenReclaimSessions.clear();
 		} finally {
 			stopping = false;
 			unlock();
@@ -1798,8 +1781,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	enum LeaseState {
 		ACTIVE,
 		CLOSING,
-		FROZEN,
-		RELEASED
+		CLOSED,
+		REVOKING,
+		REVOKED
 	}
 
 	private static final class CacheState {
@@ -1844,7 +1828,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 		volatile long sessionId;
 		volatile LeaseState leaseState = LeaseState.ACTIVE;
-		private volatile boolean cleanClosing;
 		volatile boolean everGranted;
 		volatile boolean reclaimPending;
 		private volatile long activeBootNanos = BootClock.bootTimeNanos();
@@ -1905,23 +1888,22 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		@Override
 		public boolean isCleanClosingOrClosed() {
 			var s = leaseState;
-			return cleanClosing && (s == LeaseState.CLOSING || s == LeaseState.RELEASED);
+			return s == LeaseState.CLOSING || s == LeaseState.CLOSED;
 		}
 
 		@Override
-		public void markFrozenLocked() {
-			leaseState = LeaseState.FROZEN;
+		public void markRevokingLocked() {
+			leaseState = LeaseState.REVOKING;
 		}
 
 		@Override
 		public void markClosingLocked() {
-			cleanClosing = true;
 			leaseState = LeaseState.CLOSING;
 		}
 
 		@Override
-		public void markReleasedLocked() {
-			leaseState = LeaseState.RELEASED;
+		public void markClosedLocked() {
+			leaseState = LeaseState.CLOSED;
 		}
 
 		@Override

@@ -2,9 +2,9 @@ package Zeze.Services;
 
 import java.net.InetAddress;
 import java.util.Map;
-import java.util.concurrent.Future;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import Zeze.Config;
@@ -23,16 +23,10 @@ import Zeze.Util.IdentityHashSet;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import harness.Fast;
-import org.junit.jupiter.api.parallel.ResourceAccessMode;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
-// READ必须升READ_WRITE：同步版是进程内单例，与TestGcmSyncReleaseGeneration/TestGcmStopWaitsDaemon/
-// TestGcmDaemonOffScheduler各自start/stop同一实例，默认READ不互斥——姊妹类stop可拆掉在途交换的
-// 服务端（soak批4/20红，await超时形态）。TestGcmRestartKeepsCurrentOwnership是@Isolated无需锁。
-@ResourceLock(value = "GlobalCacheManagerServer.instance", mode = ResourceAccessMode.READ_WRITE)
 public class TestReduceReplyAdmission {
 	private static final class Peer extends Service {
 		final BlockingQueue<Reduce> reduces = new LinkedBlockingQueue<>();
@@ -69,21 +63,15 @@ public class TestReduceReplyAdmission {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static void exchange(boolean async, int ownerState, int requestedState, long replyCode) throws Exception {
+	private static void exchange(int ownerState, int requestedState, long replyCode) throws Exception {
 		Task.tryInitThreadPool();
-		var sync = GlobalCacheManagerServer.getInstance();
-		var asynchronous = new GlobalCacheManagerAsyncServer();
-		Object gcm = async ? asynchronous : sync;
-		var config = async ? asynchronous.getGcmConfig() : sync.getGcmConfig();
-		int initialCapacity = config.initialCapacity;
+		var gcm = new GlobalCacheManagerAsyncServer();
+		var config = gcm.getGcmConfig();
 		config.initialCapacity = 31;
 		var owner = new Peer("reduce-owner");
 		var requester = new Peer("reduce-requester");
 		try {
-			if (async)
-				asynchronous.start(InetAddress.getLoopbackAddress(), 0, new Config());
-			else
-				sync.start(InetAddress.getLoopbackAddress(), 0, new Config());
+			gcm.start(InetAddress.getLoopbackAddress(), 0, new Config());
 			var perf = field(gcm, "perf");
 			((Future<?>)field(perf, "reportTimer")).cancel(false);
 			var listener = (TcpSocket)field(gcm, "serverSocket");
@@ -138,23 +126,16 @@ public class TestReduceReplyAdmission {
 				owner.stop();
 				requester.stop();
 			} finally {
-				if (async)
-					asynchronous.stop();
-				else
-					sync.stop();
-				config.initialCapacity = initialCapacity;
+				gcm.stop();
 			}
 		}
 	}
 
 	private static void checkTransfers(long replyCode) {
-		assertAll("sync/async Modify-to-Share, Modify-to-Modify and Share-to-Modify",
-				() -> exchange(false, 2, 1, replyCode),
-				() -> exchange(false, 2, 2, replyCode),
-				() -> exchange(false, 1, 2, replyCode),
-				() -> exchange(true, 2, 1, replyCode),
-				() -> exchange(true, 2, 2, replyCode),
-				() -> exchange(true, 1, 2, replyCode));
+		assertAll("Modify-to-Share, Modify-to-Modify and Share-to-Modify",
+				() -> exchange(2, 1, replyCode),
+				() -> exchange(2, 2, replyCode),
+				() -> exchange(1, 2, replyCode));
 	}
 
 	@Test

@@ -14,26 +14,12 @@ import Zeze.Util.Task;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
 @Timeout(15)
-@ResourceLock("GlobalCacheManagerServer.instance")
 public class TestGcmReLoginRequiresBinding {
-	@Test
-	public void synchronousServerRequiresPreviousBinding() throws Exception {
-		Task.tryInitThreadPool();
-		var server = GlobalCacheManagerServer.getInstance();
-		try {
-			server.start(InetAddress.getLoopbackAddress(), 0, new Config());
-			checkBinding(server);
-		} finally {
-			server.stop();
-		}
-	}
-
 	@Test
 	public void asynchronousServerRequiresPreviousBinding() throws Exception {
 		Task.tryInitThreadPool();

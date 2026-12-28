@@ -10,9 +10,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Transaction.Database;
 
 /**
- * 内存版 {@link LeaseControlPlane}：供未配置持久化业务库或使用匿名默认内存库的隔离测试使用。
- * 与 {@link DatabaseLeaseControlPlane} 共用同一 {@link LeaseControlState} 状态机，
- * 可选持有 {@code fenceDatabases} 以继续执行真实的 D-Direct {@code _ZezeLeaseFence_} 吊销。
+ * 内存版 {@link LeaseControlPlane}：供未配置持久化业务库的隔离测试使用，
+ * 与 {@link DatabaseLeaseControlPlane} 共用同一 {@link LeaseControlState} 状态机。
  */
 public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	private final List<Database> fenceDatabases;
@@ -79,45 +78,22 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		lock.lock();
 		try {
 			return getOrCreate(deploymentId).allocateEpoch(
-					shardIndex, expectedGcmTerm, true, serverId, instanceId, maxSlots);
+					shardIndex, expectedGcmTerm, serverId, instanceId, maxSlots, 0L);
 		} finally {
 			lock.unlock();
 		}
-	}
-
-	@Override
-	public long allocateEpochWithoutTermCheck(String deploymentId, int shardIndex,
-											  int serverId, long instanceId, int maxSlots) {
-		lock.lock();
-		try {
-			return getOrCreate(deploymentId).allocateEpoch(shardIndex, 0L, false, serverId, instanceId, maxSlots);
-		} finally {
-			lock.unlock();
-		}
-	}
-
-	@Override
-	public void markLeaseRevokedAndFence(String deploymentId, long permissionEpoch, int maxSlots) {
-		markLeaseRevokedInternal(deploymentId, -1, 0L, false, permissionEpoch, maxSlots, false);
 	}
 
 	@Override
 	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
 										 long permissionEpoch, int maxSlots, boolean keepQuarantine) {
-		markLeaseRevokedInternal(deploymentId, shardIndex, expectedGcmTerm, true,
-				permissionEpoch, maxSlots, keepQuarantine);
-	}
-
-	private void markLeaseRevokedInternal(String deploymentId, int shardIndex, long expectedGcmTerm,
-										  boolean checkTerm, long permissionEpoch, int maxSlots,
-										  boolean keepQuarantine) {
 		if (permissionEpoch <= 0)
 			return;
 		int effectiveSlots;
 		lock.lock();
 		try {
 			effectiveSlots = getOrCreate(deploymentId).markRevoked(
-					shardIndex, expectedGcmTerm, checkTerm, permissionEpoch, maxSlots, keepQuarantine);
+					shardIndex, expectedGcmTerm, permissionEpoch, maxSlots, keepQuarantine);
 		} finally {
 			lock.unlock();
 		}
@@ -126,25 +102,10 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public void clearQuarantineEpochs(String deploymentId, int shardIndex, long expectedGcmTerm,
-									  Collection<Long> epochs) {
-		if (epochs.isEmpty())
-			return;
+	public void clearShardQuarantine(String deploymentId, int shardIndex, long expectedGcmTerm) {
 		lock.lock();
 		try {
-			getOrCreate(deploymentId).clearQuarantine(shardIndex, expectedGcmTerm, epochs);
-		} finally {
-			lock.unlock();
-		}
-	}
-
-	@Override
-	public void markLeaseClosedCleanly(String deploymentId, long permissionEpoch) {
-		if (permissionEpoch <= 0)
-			return;
-		lock.lock();
-		try {
-			getOrCreate(deploymentId).markClosedCleanly(-1, 0L, false, permissionEpoch);
+			getOrCreate(deploymentId).clearShardQuarantine(shardIndex, expectedGcmTerm);
 		} finally {
 			lock.unlock();
 		}
@@ -157,19 +118,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			return;
 		lock.lock();
 		try {
-			getOrCreate(deploymentId).markClosedCleanly(shardIndex, expectedGcmTerm, true, permissionEpoch);
-		} finally {
-			lock.unlock();
-		}
-	}
-
-	@Override
-	public void markLeasesClosedCleanly(String deploymentId, Collection<Long> permissionEpochs) {
-		if (permissionEpochs.isEmpty())
-			return;
-		lock.lock();
-		try {
-			getOrCreate(deploymentId).markClosedCleanly(-1, 0L, false, permissionEpochs);
+			getOrCreate(deploymentId).markClosedCleanly(shardIndex, expectedGcmTerm, permissionEpoch);
 		} finally {
 			lock.unlock();
 		}
@@ -182,7 +131,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			return;
 		lock.lock();
 		try {
-			getOrCreate(deploymentId).markClosedCleanly(shardIndex, expectedGcmTerm, true, permissionEpochs);
+			getOrCreate(deploymentId).markClosedCleanly(shardIndex, expectedGcmTerm, permissionEpochs);
 		} finally {
 			lock.unlock();
 		}
@@ -228,24 +177,14 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public long gcRevokedFencesAndGetWatermark(String deploymentId, int maxSlots) {
-		return gcRevokedFencesInternal(deploymentId, -1, 0L, false, maxSlots);
-	}
-
-	@Override
 	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm, int maxSlots) {
-		return gcRevokedFencesInternal(deploymentId, shardIndex, expectedGcmTerm, true, maxSlots);
-	}
-
-	private long gcRevokedFencesInternal(String deploymentId, int shardIndex, long expectedGcmTerm,
-										 boolean checkTerm, int maxSlots) {
 		LeaseControlState.GcPlan plan;
 		lock.lock();
 		try {
 			var state = deployments.get(deploymentId);
 			if (state == null)
 				return 0L;
-			plan = state.planGc(shardIndex, expectedGcmTerm, checkTerm, maxSlots);
+			plan = state.planGc(shardIndex, expectedGcmTerm, maxSlots);
 		} finally {
 			lock.unlock();
 		}
@@ -256,39 +195,26 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 				var state = deployments.get(deploymentId);
 				if (state == null)
 					return 0L;
-				plan = state.planGc(shardIndex, expectedGcmTerm, checkTerm, maxSlots);
+				plan = state.planGc(shardIndex, expectedGcmTerm, maxSlots);
 			} finally {
 				lock.unlock();
 			}
 		}
-		if (plan.cutoff() <= 1 || fenceDatabases.isEmpty()) {
+		if (plan.cutoff() <= 1)
+			return plan.watermark();
+		for (var db : fenceDatabases)
+			db.gcRevokedFences(deploymentId, plan.cutoff());
+		if (plan.watermark() > plan.persistedWatermark()) {
 			lock.lock();
 			try {
 				var state = deployments.get(deploymentId);
 				if (state != null) {
-					if (checkTerm)
-						state.requireTerm(shardIndex, expectedGcmTerm, "GC");
+					state.requireTerm(shardIndex, expectedGcmTerm, "GC");
 					state.advanceWatermark(plan.watermark());
 				}
 			} finally {
 				lock.unlock();
 			}
-			return plan.watermark();
-		}
-		for (var db : fenceDatabases) {
-			if (db.supportsLeaseFence())
-				db.gcRevokedFences(deploymentId, plan.cutoff());
-		}
-		lock.lock();
-		try {
-			var state = deployments.get(deploymentId);
-			if (state != null) {
-				if (checkTerm)
-					state.requireTerm(shardIndex, expectedGcmTerm, "GC");
-				state.advanceWatermark(plan.watermark());
-			}
-		} finally {
-			lock.unlock();
 		}
 		return plan.watermark();
 	}
@@ -308,13 +234,6 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		}
 	}
 
-	private void revokeInAllFenceDatabases(String deploymentId, long permissionEpoch, int effectiveSlots) {
-		for (var db : fenceDatabases) {
-			if (db.supportsLeaseFence())
-				db.revokeFenceEpoch(deploymentId, permissionEpoch, effectiveSlots);
-		}
-	}
-
 	private void clearPendingFenceRevokes(String deploymentId, Collection<Long> epochs) {
 		if (epochs.isEmpty())
 			return;
@@ -326,5 +245,10 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		} finally {
 			lock.unlock();
 		}
+	}
+
+	private void revokeInAllFenceDatabases(String deploymentId, long permissionEpoch, int effectiveSlots) {
+		for (var db : fenceDatabases)
+			db.revokeFenceEpoch(deploymentId, permissionEpoch, effectiveSlots);
 	}
 }

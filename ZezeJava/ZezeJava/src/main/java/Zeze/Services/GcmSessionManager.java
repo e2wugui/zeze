@@ -2,7 +2,6 @@ package Zeze.Services;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Binary;
@@ -23,11 +22,8 @@ import org.jspecify.annotations.Nullable;
 import static Zeze.Services.GlobalCacheManagerConst.*;
 
 /**
- * 同步版（{@link GlobalCacheManagerServer}）与异步版（{@link GlobalCacheManagerAsyncServer}）GCM 共用的
- * 会话生命周期协作器（通过组合复用，不干扰两者的阻塞/非阻塞键锁执行模型）。
- * <p>
- * 统一收口 Login、ReLogin、Reclaim 前后校验、KeepAlive、NormalClose、Cleanup、
- * 冻结/吊销/延迟释放（{@link FreezeReason}/{@link FrozenLease}）及守护巡检，消除双写漂移。
+ * 非 Raft 异步 GCM（{@link GlobalCacheManagerAsyncServer}）的会话生命周期协作器：
+ * 统一收口 Login、ReLogin、Reclaim、KeepAlive、NormalClose、Cleanup、冻结吊销及守护巡检。
  */
 final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 	private static final Logger logger = LogManager.getLogger(GcmSessionManager.class);
@@ -79,11 +75,11 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 		boolean isCleanClosingOrClosed();
 
-		void markFrozenLocked();
+		void markRevokingLocked();
 
 		void markClosingLocked();
 
-		void markReleasedLocked();
+		void markClosedLocked();
 
 		boolean everGranted();
 
@@ -121,24 +117,22 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 		LongConcurrentHashMap<H> getSessions();
 
-		ConcurrentHashMap<Long, H> getFrozenReclaimSessions();
-
 		@Nullable GcmLeaseCoordinator getLeaseCoordinatorOrNull();
 
 		GcmLeaseCoordinator getLeaseCoordinator();
 
 		@Nullable AchillesHeelConfig getAchillesHeelConfig();
 
-		GlobalCacheManagerServer.GCMConfig getGcmConfig();
+		GCMConfig getGcmConfig();
 
 		ReentrantLock serverSlotLock(int serverId);
 
 		H newHolder(int serverId, long instanceId, long permissionEpoch, long gcmTerm, int hashIndex);
 
-		/** 在当前锁表快照上释放冻结会话持有的所有键并最终置 RELEASED。 */
-		void finishLeaseRelease(H holder, List<Binary> releaseKeys, long fireGeneration);
+		/** 在当前锁表快照上释放已吊销会话持有的所有键并最终置 REVOKED。 */
+		void finishRevokedLeaseRelease(H holder, List<Binary> releaseKeys, long fireGeneration);
 
-		/** NormalClose 释放当前锁表上持有的所有键，全部释放后置 RELEASED、调 markClosedCleanlyAsync 并应答 rpc(0)。 */
+		/** NormalClose 释放当前锁表上持有的所有键，全部释放后置 CLOSED、同步注销控制面并应答 rpc(0)。 */
 		void releaseNormalClose(H holder, List<Binary> releaseKeys, long fireGeneration, NormalClose rpc) throws Exception;
 	}
 
@@ -192,7 +186,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			return SessionRevoked;
 		if (!coord.isLeaderAuthorityValid())
 			return GcmNotLeader;
-		// 仅真实进入 NormalClose 停服的 CLOSING/RELEASED 返回 NormalCloseUnbindFail，严禁将已吊销 RELEASED 会话误判为正常停服
 		if (sender.isCleanClosingOrClosed())
 			return NormalCloseUnbindFail;
 		return SessionRevoked;
@@ -205,56 +198,42 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 	}
 
 	/**
-	 * RECLAIM 超时/退出吊销前半段（写库前）：持 {@code serverSlotLock(serverId)} 冻结会话并踢出连接，
-	 * 严禁在墓碑落盘前释放残留锁键；待写库成功后由 {@link #releaseFrozenReclaimEpoch(long)} 统一释放。
+	 * RECLAIM 超时/退出吊销冻结回调（由 Reconciler 在写库前调用）：
+	 * 持 {@code serverSlotLock(serverId)} 冻结会话、踢出连接并摘除 {@code sessions}，
+	 * 直接返回落墓碑后的释锁回调（无驻留会话时返回 no-op，主权威失效返回 {@code null} 拒绝本次冻结）。
 	 */
-	boolean freezeOnlyByRevokedEpoch(int serverId, long revokedEpoch) {
+	@Nullable Runnable freezeReclaimEpoch(int serverId, long revokedEpoch) {
 		var activeSessions = host.getSessionsOrNull();
 		if (activeSessions == null)
-			return true;
+			return () -> {};
 		var slotLock = host.serverSlotLock(serverId);
 		slotLock.lock();
 		try {
 			var coord = host.getLeaseCoordinator();
 			if (!coord.isLeaderAuthorityValid())
-				return false;
+				return null;
 			coord.markLocalRevoked(revokedEpoch);
 			var target = activeSessions.get(serverId);
 			if (target == null || target.permissionEpoch() != revokedEpoch)
-				return true;
+				return () -> {};
+			ArrayList<Binary> releaseKeys;
+			long fireGeneration;
 			target.lock();
 			try {
 				if (!target.isActive())
-					return true;
-				target.markFrozenLocked();
+					return () -> {};
+				target.markRevokingLocked();
 				target.kickLocked();
+				releaseKeys = target.snapshotAcquiredKeysLocked();
+				fireGeneration = target.generation();
 			} finally {
 				target.unlock();
 			}
-			if (activeSessions.get(serverId) == target)
-				activeSessions.remove(serverId, target);
-			host.getFrozenReclaimSessions().put(revokedEpoch, target);
-			return true;
+			activeSessions.remove(serverId, target);
+			return () -> host.finishRevokedLeaseRelease(target, releaseKeys, fireGeneration);
 		} finally {
 			slotLock.unlock();
 		}
-	}
-
-	/** RECLAIM 吊销落盘成功后释放该会话可能已部分安装的残留锁键。 */
-	void releaseFrozenReclaimEpoch(long revokedEpoch) {
-		var target = host.getFrozenReclaimSessions().remove(revokedEpoch);
-		if (target == null)
-			return;
-		ArrayList<Binary> releaseKeys;
-		long fireGeneration;
-		target.lock();
-		try {
-			releaseKeys = target.snapshotAcquiredKeysLocked();
-			fireGeneration = target.generation();
-		} finally {
-			target.unlock();
-		}
-		host.finishLeaseRelease(target, releaseKeys, fireGeneration);
 	}
 
 	/** 本机 gcmTerm 已被新主抢占：立即踢出全部本地连接，禁止继续续租或授权。 */
@@ -271,14 +250,13 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				session.lock();
 				try {
 					if (session.isActive()) {
-						session.markFrozenLocked();
+						session.markRevokingLocked();
 						session.kickLocked();
 					}
 				} finally {
 					session.unlock();
 				}
-				if (activeSessions.get(session.serverId()) == session)
-					activeSessions.remove(session.serverId(), session);
+				activeSessions.remove(session.serverId(), session);
 			} finally {
 				slotLock.unlock();
 			}
@@ -314,16 +292,15 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 	}
 
 	/**
-	 * 冻结并经由控制面 D-Direct 吊销该不可复用会话；绝不在 IO 线程执行数据库写入。
+	 * 冻结并在持有 slotLock 内原子向协调器登记吊销/清理（非阻塞，绝不在 IO 线程写库），
+	 * 保证 epoch 先落入 {@code trackedEpochs} 再从 {@code sessions} 摘除，消除一切在途竞态窗。
 	 */
 	boolean freezeAndRevoke(H lease, boolean hasDeathProof, boolean alreadyExpired, boolean requireExpired) {
 		var coord = host.getLeaseCoordinator();
-		FrozenLease<H> frozen;
-		boolean handoffToRevoking = false;
-		boolean markedInFlight = false;
 		var slotLock = host.serverSlotLock(lease.serverId());
 		slotLock.lock();
 		try {
+			FrozenLease<H> frozen;
 			lease.lock();
 			try {
 				if (!lease.isActive())
@@ -332,73 +309,47 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				boolean expiredNow = lease.isExpired(nowBoot);
 				if (requireExpired && !expiredNow)
 					return false;
-				// 抗 GC 停顿顺序（t2 >= t1）：确认过期后、冻结并写入 localRevokedEpochs 前复核领导权仍有效，
-				// 严禁已失权旧主污染本地吊销缓存并向健康 GS 返回 SessionRevoked 触发误杀！
+				// 抗 GC 停顿顺序（t2 >= t1）：确认过期后、冻结并写入 localRevokedEpochs 前复核领导权仍有效
 				if (!coord.isEpochRevokedLocal(lease.permissionEpoch()) && !coord.isLeaderAuthorityValid())
 					return false;
 				frozen = freezeLocked(lease, coord, hasDeathProof, alreadyExpired || expiredNow);
 			} finally {
 				lease.unlock();
 			}
-			if (frozen.everGranted() || !frozen.releaseKeys().isEmpty()) {
-				coord.markLocalRevoked(lease.permissionEpoch());
-				if (!coord.tryMarkReclaimAwaitingRelease(lease.permissionEpoch())) {
-					// 该 epoch 已被 executeClaimedReclaimRevoke 原子抢占进入 REVOKING：
-					// 在持 slotLock 内移交 frozenReclaimSessions，避免重复写库吊销或提前退出 RECLAIM 导致键锁卡 35s。
-					host.getFrozenReclaimSessions().put(lease.permissionEpoch(), lease);
-					handoffToRevoking = true;
-				} else {
-					// 在摘除 sessions 前先登记在途吊销，防止 60s 周期孤儿对账在写库落盘前走 cleanClose 绕过墓碑
-					coord.markRevokeInFlight(lease.permissionEpoch());
-					markedInFlight = true;
-				}
-			}
-			if (host.getSessions().get(lease.serverId()) == lease)
-				host.getSessions().remove(lease.serverId(), lease);
+			enqueueFrozenLeaseLocked(frozen, coord);
+			host.getSessions().remove(lease.serverId(), lease);
+			return true;
 		} finally {
 			slotLock.unlock();
 		}
-		if (!handoffToRevoking) {
-			try {
-				dispatchFrozenLeaseRevoke(frozen);
-			} finally {
-				if (markedInFlight)
-					coord.clearRevokeInFlight(lease.permissionEpoch());
-			}
-		}
-		return true;
 	}
 
 	/** 必须在同时持有 {@code serverSlotLock(lease.serverId)} 与 {@code lease.lock()} 时调用。 */
 	private FrozenLease<H> freezeLocked(H lease, GcmLeaseCoordinator coord,
 										boolean hasDeathProof, boolean alreadyExpired) {
-		lease.markFrozenLocked();
-		lease.kickLocked();
-		var releaseKeys = lease.snapshotAcquiredKeysLocked();
-		long fireGeneration = lease.generation();
 		boolean everGranted = lease.everGranted() || lease.reclaimPending();
+		var releaseKeys = lease.snapshotAcquiredKeysLocked();
+		if (!everGranted && releaseKeys.isEmpty())
+			lease.markClosedLocked();
+		else
+			lease.markRevokingLocked();
+		lease.kickLocked();
+		long fireGeneration = lease.generation();
 		long safeReleaseBootNanos = lease.activeBootNanos() + coord.getGcmReclaimTimeoutNanos();
 		return new FrozenLease<>(lease, releaseKeys, fireGeneration, everGranted,
 				hasDeathProof || alreadyExpired, safeReleaseBootNanos);
 	}
 
-	void dispatchFrozenLeaseRevoke(FrozenLease<H> frozen) {
-		var coord = host.getLeaseCoordinator();
+	/** 必须在持有 {@code serverSlotLock} 时调用：纯内存登记到协调器单真源表，绝不阻塞 DB I/O。 */
+	private void enqueueFrozenLeaseLocked(FrozenLease<H> frozen, GcmLeaseCoordinator coord) {
 		var lease = frozen.holder();
 		if (!frozen.everGranted() && frozen.releaseKeys().isEmpty()) {
-			// 从未授予过任何权限的空会话（如 Login 丢包重试）：0 秒释放。
 			coord.markClosedCleanlyAsync(lease.permissionEpoch());
-			lease.lock();
-			try {
-				lease.markReleasedLocked();
-			} finally {
-				lease.unlock();
-			}
 			return;
 		}
 		coord.revokeAndScheduleRelease(lease.permissionEpoch(), frozen.immediateReleaseAfterFence(),
 				frozen.safeReleaseBootNanos(), () -> {
-					host.finishLeaseRelease(lease, frozen.releaseKeys(), frozen.fireGeneration());
+					host.finishRevokedLeaseRelease(lease, frozen.releaseKeys(), frozen.fireGeneration());
 					logger.info("Lease revoked & released: serverId={}, epoch={}, keys={}",
 							lease.serverId(), lease.permissionEpoch(), frozen.releaseKeys().size());
 				});
@@ -516,8 +467,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					return;
 				}
 
-				FrozenLease<H> frozenOld = null;
-				boolean markedOldInFlight = false;
 				boolean boundNewLease = false;
 				slotLock.lock();
 				try {
@@ -527,6 +476,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					}
 					var old = host.getSessions().get(serverId);
 					if (old != null) {
+						FrozenLease<H> frozenOld = null;
 						old.lock();
 						try {
 							if (newEpoch <= old.permissionEpoch()) {
@@ -547,23 +497,17 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 								rpc.SendResultCode(LoginBindSocketFail);
 								return;
 							}
-							// 抗 GC 停顿（t2 >= t1）：在判过期之后、冻结并 markLocalRevoked 前复核领导权仍有效，
-							// 严禁已失权旧主污染本地吊销缓存并向健康 GS 返回 SessionRevoked 触发误杀！
 							if (!coord.isLeaderAuthorityValid()) {
 								rpc.SendResultCode(GcmNotLeader);
 								return;
 							}
-							// 在 slotLock + old.lock 内原子冻结 old，杜绝解锁后被并发 KeepAlive/Acquire 续期！
 							if (old.isActive())
 								frozenOld = freezeLocked(old, coord, deathProof, alreadyExpired);
 						} finally {
 							old.unlock();
 						}
-						if (frozenOld != null && (frozenOld.everGranted() || !frozenOld.releaseKeys().isEmpty())) {
-							coord.markLocalRevoked(frozenOld.holder().permissionEpoch());
-							coord.markRevokeInFlight(frozenOld.holder().permissionEpoch());
-							markedOldInFlight = true;
-						}
+						if (frozenOld != null)
+							enqueueFrozenLeaseLocked(frozenOld, coord);
 						host.getSessions().remove(serverId, old);
 					}
 					if (!coord.isLeaderAuthorityValid()) {
@@ -577,11 +521,11 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 						return;
 					}
 					host.getSessions().put(serverId, newLease);
-					// Dekker 屏障：put 之后立即复核主权威，防止与一次性 onCoordinatorDeposed 交错泄漏未踢 ACTIVE 会话并回 0
+					// Dekker 屏障：put 之后立即复核主权威，防止与一次性 onCoordinatorDeposed 交错泄漏未踢 ACTIVE 会话
 					if (!coord.isLeaderAuthorityValid()) {
 						newLease.lock();
 						try {
-							newLease.markFrozenLocked();
+							newLease.markRevokingLocked();
 							newLease.kickLocked();
 						} finally {
 							newLease.unlock();
@@ -593,18 +537,8 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					boundNewLease = true;
 				} finally {
 					slotLock.unlock();
-					// 当前已在 dbIoPool 线程且已释放内存锁：凡未绑定成功（含异常路径）均同步注销多余 epoch，避免崩溃后误导新主选主
 					if (!boundNewLease)
 						coord.markClosedCleanlySync(newEpoch);
-					// 即使新连接 bindInitialSocket 失败提前返回，也必须派发已被冻结摘除的 frozenOld 吊销与放权，严防永久锁泄漏！
-					if (frozenOld != null) {
-						try {
-							dispatchFrozenLeaseRevoke(frozenOld);
-						} finally {
-							if (markedOldInFlight)
-								coord.clearRevokeInFlight(frozenOld.holder().permissionEpoch());
-						}
-					}
 				}
 
 				var gcmConfig = host.getGcmConfig();
@@ -667,7 +601,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					rpc.SendResultCode(SessionRevoked);
 					return 0;
 				}
-				// 检查是否为热备切主 RECLAIM 阶段的健康旧会话回归（单次原子判定，消除 matchPendingReclaim/isReclaimRevoking TOCTOU）
 				if (coord.isReclaiming()) {
 					var lookup = coord.lookupPendingReclaim(serverId, instanceId, reqEpoch);
 					if (lookup.status() == GcmLeaseCoordinator.PendingReclaimStatus.IN_FLIGHT_RETRY) {
@@ -690,7 +623,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 						H reclaimed = host.newHolder(serverId, pending.instanceId(),
 								pending.permissionEpoch(), coord.getGcmTerm(), rpc.Argument.globalCacheManagerHashIndex);
 						reclaimed.setReclaimPending(true);
-						// 切主回归会话切主前已持有权限，严禁在超时吊销时走 !everGranted 的免吊销捷径
 						reclaimed.setEverGranted(true);
 						reclaimed.setDebugMode(rpc.Argument.debugMode);
 						if (!coord.isLeaderAuthorityValid()) {
@@ -702,11 +634,10 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 							return 0;
 						}
 						host.getSessions().put(serverId, reclaimed);
-						// Dekker 屏障：put 后复核主权威，杜绝与 onCoordinatorDeposed 交错泄漏未踢 ACTIVE 会话
 						if (!coord.isLeaderAuthorityValid()) {
 							reclaimed.lock();
 							try {
-								reclaimed.markFrozenLocked();
+								reclaimed.markRevokingLocked();
 								reclaimed.kickLocked();
 							} finally {
 								reclaimed.unlock();
@@ -810,10 +741,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		return 0;
 	}
 
-	/**
-	 * Reclaim 前置校验（Async/Sync 共用）：通过时返回待安装键的 {@code sender}，
-	 * 否则已向 {@code rpc} 发送对应结果码（含幂等 0 / SessionRevoked / GcmNotLeader / EpochMismatch）并返回 {@code null}。
-	 */
 	@Nullable H precheckReclaim(Reclaim rpc, Class<H> holderClass) {
 		var socket = rpc.getSender();
 		if (socket == null)
@@ -859,7 +786,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				expiredOrRevoked = true;
 				requireExpired = !revokedLocal;
 			} else if (!sender.reclaimPending()) {
-				// 重复/滞后的 Reclaim 包：幂等返回成功，绝不覆写 SERVING 阶段已变更的锁表！
 				alreadyReclaimed = true;
 			} else {
 				sender.refreshActiveLocked(nowBoot);
@@ -868,7 +794,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			sender.unlock();
 		}
 		if (expiredOrRevoked) {
-			// 仅当 REVOKING 已越过冻结与 markLocalRevoked 提交点才可直返 SessionRevoked，避免未冻结回退窗口绕过领导权复核
 			if (coord.isReclaimRevoking(sender.permissionEpoch())
 					&& coord.isEpochRevokedLocal(sender.permissionEpoch())) {
 				rpc.SendResultCode(SessionRevoked);
@@ -885,7 +810,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		return sender;
 	}
 
-	/** Reclaim 键安装完成后的统一提交/冲突收尾（Async/Sync 共用）。 */
 	void finishReclaim(H sender, Reclaim rpc, boolean conflict) {
 		var coord = host.getLeaseCoordinator();
 		boolean revoked = conflict;
@@ -905,7 +829,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				else
 					revoked = true;
 			} else if (!sender.reclaimPending()) {
-				// 并发重复 Reclaim 已由同会话另一请求完成，幂等返回成功
 				sender.refreshActiveLocked(nowBoot);
 			} else {
 				var outcome = coord.tryCompleteReclaimOutcome(sender.permissionEpoch());
@@ -1006,7 +929,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			} finally {
 				session.unlock();
 			}
-			if (!revokedOrExpired && host.getSessions().get(session.serverId()) == session)
+			if (!revokedOrExpired)
 				host.getSessions().remove(session.serverId(), session);
 		} finally {
 			slotLock.unlock();

@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import Zeze.Services.GlobalCacheManagerAsyncServer;
-import Zeze.Services.GlobalCacheManagerServer;
 import Zeze.Util.Task;
 
 /**
@@ -22,22 +21,6 @@ import Zeze.Util.Task;
  */
 @Fast
 public class TestGcmStartFailureResetsOpen {
-
-	@Test
-	public final void testSyncStartFailureThenRetryListens() throws Exception {
-		Task.tryInitThreadPool();
-		var ctor = GlobalCacheManagerServer.class.getDeclaredConstructor(); // 单例类，私有构造
-		ctor.setAccessible(true);
-		var gcm = ctor.newInstance();
-		Assertions.assertThrows(RuntimeException.class, () -> gcm.start(null, 70000, null));
-		Assertions.assertFalse(openOf(gcm), "启动失败后open必须复位false（残留true使重试start幂等早退假成功）");
-		try {
-			gcm.start(null, 0, null);
-			assertListening(gcm);
-		} finally {
-			gcm.stop();
-		}
-	}
 
 	@Test
 	public final void testAsyncStartFailureThenRetryListens() throws Exception {
