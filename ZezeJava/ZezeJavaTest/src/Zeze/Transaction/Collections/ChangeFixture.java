@@ -40,7 +40,7 @@ public final class ChangeFixture {
 		var bb = ByteBuffer.Allocate();
 		List<ListOp<V>> ops = clear ? List2TestSupport.clearOperation() : List.of();
 		ListDeltaCodec.encodeBeans(bb, ops, list.meta.valueEncodeType,
-				new BeanChange[]{new BeanChange(0, null)}, new int[]{index});
+				new BeanChange[]{new BeanChange(null)}, new int[]{index});
 		return bb;
 	}
 

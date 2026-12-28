@@ -131,8 +131,7 @@ public class TestMap2EncodeStaleChangedKey {
 		private final CollMap2<Long, BStaleItem> _map;
 
 		public BStaleMapBean() {
-			_map = new CollMap2<>(Long.class, BStaleItem.class);
-			_map.variableId(1);
+			_map = new CollMap2<>(1, Long.class, BStaleItem.class);
 		}
 
 		public CollMap2<Long, BStaleItem> getMap() {

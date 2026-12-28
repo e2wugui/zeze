@@ -69,7 +69,7 @@ public class TestDynamicListIncrementalApply {
 		source.setBean(order);
 		var inner = new LogDynamic(order, 7, order.getDirectQuantity());
 		inner.setValue(new Quantity(52));
-		var edit = new BeanChange(0, order);
+		var edit = new BeanChange(order);
 		edit.addChild(order, inner);
 		var outer = new LogDynamic(new HandwrittenHost(), 1, source);
 		outer.addChild(source, edit);

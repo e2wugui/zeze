@@ -206,14 +206,10 @@ public final class BValue extends Zeze.Raft.RocksRaft.Bean {
     public BValue() {
         _String = "";
         _Binary = Zeze.Net.Binary.Empty;
-        _SetInt = new Zeze.Raft.RocksRaft.CollSet1<>(Integer.class);
-        _SetInt.variableId(7);
-        _SetBeankey = new Zeze.Raft.RocksRaft.CollSet1<>(Zeze.Builtin.TestRocks.BeanKey.class);
-        _SetBeankey.variableId(8);
-        _MapInt = new Zeze.Raft.RocksRaft.CollMap1<>(Integer.class, Integer.class);
-        _MapInt.variableId(9);
-        _MapBean = new Zeze.Raft.RocksRaft.CollMap2<>(Integer.class, Zeze.Builtin.TestRocks.BValue.class);
-        _MapBean.variableId(10);
+        _SetInt = new Zeze.Raft.RocksRaft.CollSet1<>(7, Integer.class);
+        _SetBeankey = new Zeze.Raft.RocksRaft.CollSet1<>(8, Zeze.Builtin.TestRocks.BeanKey.class);
+        _MapInt = new Zeze.Raft.RocksRaft.CollMap1<>(9, Integer.class, Integer.class);
+        _MapBean = new Zeze.Raft.RocksRaft.CollMap2<>(10, Integer.class, Zeze.Builtin.TestRocks.BValue.class);
         _Beankey = new Zeze.Builtin.TestRocks.BeanKey();
     }
 
@@ -228,14 +224,10 @@ public final class BValue extends Zeze.Raft.RocksRaft.Bean {
         if (_Binary_ == null)
             throw new IllegalArgumentException();
         _Binary = _Binary_;
-        _SetInt = new Zeze.Raft.RocksRaft.CollSet1<>(Integer.class);
-        _SetInt.variableId(7);
-        _SetBeankey = new Zeze.Raft.RocksRaft.CollSet1<>(Zeze.Builtin.TestRocks.BeanKey.class);
-        _SetBeankey.variableId(8);
-        _MapInt = new Zeze.Raft.RocksRaft.CollMap1<>(Integer.class, Integer.class);
-        _MapInt.variableId(9);
-        _MapBean = new Zeze.Raft.RocksRaft.CollMap2<>(Integer.class, Zeze.Builtin.TestRocks.BValue.class);
-        _MapBean.variableId(10);
+        _SetInt = new Zeze.Raft.RocksRaft.CollSet1<>(7, Integer.class);
+        _SetBeankey = new Zeze.Raft.RocksRaft.CollSet1<>(8, Zeze.Builtin.TestRocks.BeanKey.class);
+        _MapInt = new Zeze.Raft.RocksRaft.CollMap1<>(9, Integer.class, Integer.class);
+        _MapBean = new Zeze.Raft.RocksRaft.CollMap2<>(10, Integer.class, Zeze.Builtin.TestRocks.BValue.class);
         if (_Beankey_ == null)
             throw new IllegalArgumentException();
         _Beankey = _Beankey_;

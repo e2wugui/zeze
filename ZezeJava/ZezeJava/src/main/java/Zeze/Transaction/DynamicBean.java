@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 动态类型 Bean 基类：运行时按 typeId 持有可替换的内部 bean，替换以 LogDynamic 日志参与事务与序列化。 */
 public abstract class DynamicBean extends MapValueBean implements DynamicBeanReadOnly {
-	// 声明字段编号属于动态包装对象。内部值保留构造时的编号，LogDynamic 按对象身份关联子变更。
+	private transient final int variableId;
 	Bean bean;
 
 	/** 生成的字段包装类以自身作为 T，共享 copy 的协变返回实现。 */
@@ -35,8 +35,14 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 
 	/** 仅供 createCopy 使用，value 已由 copy 深拷贝。 */
 	protected DynamicBean(int variableId, Bean value) {
-		super(variableId);
+		if (variableId < 0 || variableId > MAX_VARIABLE_ID)
+			throw new IllegalArgumentException("invalid variableId=" + variableId);
+		this.variableId = variableId;
 		bean = value;
+	}
+
+	public final int variableId() {
+		return variableId;
 	}
 
 	/** 仅映射非空业务值，返回非零编号。映射必须稳定且无副作用。 */

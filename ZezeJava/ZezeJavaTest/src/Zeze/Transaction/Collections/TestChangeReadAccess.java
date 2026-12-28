@@ -46,7 +46,7 @@ public class TestChangeReadAccess {
 
 	@Test
 	public void emptyReadsLeaveEncodingUnchanged() {
-		var root = new BeanChange(0, null);
+		var root = new BeanChange(null);
 		var list = new List2Change<>(1, null, List2Meta.get(EmptyBean.class), null, null);
 		var map = new Map2Change<>(2, null, Map2Meta.get(Integer.class, demo.Bean1.class), null);
 		var set = new Set1Change<>(3, null, Set1Meta.get(Integer.class), null);

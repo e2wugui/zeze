@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class TestStaleBeanChangedFilter {
 	// varId=2 是 BValue.long2；伪造"更早事务装入的bean的字段日志"。
 	private static BeanChange newBeanChange(BValue bean, long long2) {
-		var beanChange = new BeanChange(0, bean);
+		var beanChange = new BeanChange(bean);
 		var varLog = Map2TestSupport.longLog(2, long2);
 		beanChange.addChild(EmptyBean.instance, varLog);
 		return beanChange;

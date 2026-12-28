@@ -38,7 +38,7 @@ public class List2IndexBench {
 			case "stale" -> new EmptyBean();
 			default -> list.get((i + 1) * size / count - 1);
 			};
-			children[i] = new BeanChange(0, item);
+			children[i] = new BeanChange(item);
 		}
 		if (collect().getChangedCount() != (edits.equals("stale") ? 0 : count))
 			throw new AssertionError(edits);

@@ -94,36 +94,40 @@ public final class Map2TestSupport {
 
 	public static void attach(Bean map) {
 		if (!map.isManaged()) {
-			var table = new tflush();
 			var root = new EmptyBean();
-			var record = new Record(root) {
-				@Override
-				public Table getTable() {
-					return table;
-				}
-
-				@Override
-				public Object getObjectKey() {
-					return 1L;
-				}
-
-				@Override
-				public void setDirty() {
-				}
-
-				@Override
-				public IGlobalAgent.AcquireResult acquire(int state, boolean fresh, boolean noWait) {
-					throw new UnsupportedOperationException();
-				}
-
-				@Override
-				public void commit(RecordAccessed accessed) {
-				}
-			};
-			var info = new Record.RootInfo(record, new TableKey(table.getId(), 1L));
-			root.initRootInfo(info, null);
-			map.initRootInfo(info, root);
+			attachRoot(root);
+			map.initRootInfo(root.rootInfo, root);
 		}
+	}
+
+	static void attachRoot(Bean root) {
+		var table = new tflush();
+		var record = new Record(root) {
+			@Override
+			public Table getTable() {
+				return table;
+			}
+
+			@Override
+			public Object getObjectKey() {
+				return 1L;
+			}
+
+			@Override
+			public void setDirty() {
+			}
+
+			@Override
+			public IGlobalAgent.AcquireResult acquire(int state, boolean fresh, boolean noWait) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public void commit(RecordAccessed accessed) {
+			}
+		};
+		var info = new Record.RootInfo(record, new TableKey(table.getId(), 1L));
+		root.initRootInfo(info, null);
 	}
 
 	public static void addField(BeanChange parent, Change field) {

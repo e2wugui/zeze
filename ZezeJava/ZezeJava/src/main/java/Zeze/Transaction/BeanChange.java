@@ -15,8 +15,19 @@ public class BeanChange implements Change {
 	private final @Nullable Bean source;
 	private @Nullable IntHashMap<Change> variables;
 
-	public BeanChange(int varId, @Nullable Bean source) {
-		variableId = varId;
+	public BeanChange(@Nullable Bean source) {
+		this(resolveVariableId(source), source);
+	}
+
+	private static int resolveVariableId(@Nullable Bean source) {
+		if (source == null)
+			return 0;
+		var parent = source.parent();
+		return parent != null ? parent.childVariableId(source) : 0;
+	}
+
+	protected BeanChange(int variableId, @Nullable Bean source) {
+		this.variableId = variableId;
 		this.source = source;
 	}
 
@@ -86,10 +97,16 @@ public class BeanChange implements Change {
 
 	/** 返回是否需将当前节点挂接到父节点，不向上遍历。 */
 	protected boolean addChild(Bean source, Change child) {
+		int id = child.getVariableId();
+		if (id <= 0 || id > Bean.MAX_VARIABLE_ID)
+			throw new IllegalStateException("invalid field id " + id + " in " + source.getClass().getName());
 		var vars = variables;
 		if (vars == null)
 			variables = vars = new IntHashMap<>();
-		return vars.putIfAbsent(child.getVariableId(), child) == null;
+		var previous = vars.putIfAbsent(id, child);
+		if (previous != null && previous != child)
+			throw new IllegalStateException("duplicate field id " + id + " in " + source.getClass().getName());
+		return previous == null;
 	}
 
 	/** 整棵日志树收集完成后释放临时构建索引。 */

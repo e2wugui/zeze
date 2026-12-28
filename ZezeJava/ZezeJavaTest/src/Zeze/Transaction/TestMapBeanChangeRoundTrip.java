@@ -41,7 +41,7 @@ public class TestMapBeanChangeRoundTrip {
 	}
 
 	private static BeanChange beanLog(BValue bean, long value) {
-		var beanLog = new BeanChange(0, bean);
+		var beanLog = new BeanChange(bean);
 		var fieldLog = Map2TestSupport.longLog(2, value);
 		beanLog.addChild(EmptyBean.instance, fieldLog);
 		return beanLog;

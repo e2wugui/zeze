@@ -3,6 +3,7 @@ package Zeze.Transaction.Collections;
 import java.util.Map;
 
 import Zeze.Transaction.Bean;
+import Zeze.Transaction.BeanChange;
 import Zeze.Transaction.Record.RootInfo;
 import Zeze.Transaction.TransactionLog;
 import Zeze.Transaction.ChangeCaptureMode;
@@ -10,13 +11,21 @@ import org.jspecify.annotations.Nullable;
 
 /** 事务集合容器（PList/PMap/PSet 等）的公共基类。 */
 public abstract class Collection extends Bean {
+	private transient final int variableId;
+
 	protected Collection() {
+		this(0);
 	}
 
 	protected Collection(int variableId) {
-		super(variableId);
+		if (variableId < 0 || variableId > MAX_VARIABLE_ID)
+			throw new IllegalArgumentException("invalid variableId=" + variableId);
+		this.variableId = variableId;
 	}
 
+	public final int variableId() {
+		return variableId;
+	}
 
 	// 限制未验证输入引起的初始预分配，同时避免 HashMap 负载因子容量计算溢出。
 	static int initialDecodeCapacity(int count) {
@@ -25,6 +34,9 @@ public abstract class Collection extends Bean {
 
 	/** 仅在事务日志缓存未命中时调用；嵌套保存点沿用该采集模式。 */
 	public abstract TransactionLog createLog(ChangeCaptureMode mode);
+
+	@Override
+	public abstract BeanChange createChange(@Nullable TransactionLog finalLog);
 
 	final void attachChild(@Nullable RootInfo root, Bean child, boolean withRedo) {
 		if (withRedo)

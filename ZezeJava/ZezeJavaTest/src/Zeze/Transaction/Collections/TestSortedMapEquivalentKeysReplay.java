@@ -152,7 +152,7 @@ public class TestSortedMapEquivalentKeysReplay {
 		PSortedMap2<K, BValue> leader, PSortedMap2<K, BValue> follower, K equivalentKey) {
 		var value = leader.get(equivalentKey);
 		requireNonNull(value).setLong2(7);
-		var change = new BeanChange(0, value);
+		var change = new BeanChange(value);
 		var field = Map2TestSupport.longLog(2, 7);
 		Map2TestSupport.addField(change, field);
 		@SuppressWarnings("unchecked")

@@ -29,8 +29,7 @@ public final class BServiceInfosVersionRocks extends Zeze.Raft.RocksRaft.Bean {
     }
 
     public BServiceInfosVersionRocks() {
-        _ServiceInfos = new Zeze.Raft.RocksRaft.CollMap2<>(String.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoRocks.class);
-        _ServiceInfos.variableId(1);
+        _ServiceInfos = new Zeze.Raft.RocksRaft.CollMap2<>(1, String.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoRocks.class);
     }
 
     public void assign(BServiceInfosVersionRocks other) {

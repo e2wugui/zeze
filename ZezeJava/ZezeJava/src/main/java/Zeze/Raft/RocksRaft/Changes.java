@@ -204,10 +204,10 @@ public final class Changes extends Zeze.Raft.Log {
 
 		var logBean = beans.get(belong.objectId());
 		if (logBean == null) {
-			if (belong instanceof Collection) {
+			if (belong instanceof Collection collection) {
 				// 容器使用共享的日志。需要先去查询，没有的话才创建。
 				logBean = (LogBean)Transaction.requireCurrent().getLog(
-					belong.requireParent().objectId() + belong.variableId());
+					collection.requireParent().objectId() + collection.variableId());
 			}
 			if (logBean == null)
 				logBean = belong.createLogBean();

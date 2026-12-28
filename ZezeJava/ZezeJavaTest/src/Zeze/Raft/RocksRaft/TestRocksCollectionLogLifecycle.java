@@ -71,12 +71,10 @@ public class TestRocksCollectionLogLifecycle {
 
 	@Test
 	public void beanCollectionCopiesFollowCurrentSavepointStructure() {
-		var map = new CollMap2<Integer, BValue>(Integer.class, BValue.class);
-		var list = new CollList2<BValue>(BValue.class);
+		var map = new CollMap2<Integer, BValue>(1, Integer.class, BValue.class);
+		var list = new CollList2<BValue>(2, BValue.class);
 		var parent = new BValue();
 		var root = new Record.RootInfo(null, new TableKey("CopyViews", 1));
-		map.variableId(1);
-		list.variableId(2);
 		map.initRootInfo(root, parent);
 		list.initRootInfo(root, parent);
 		var transaction = Transaction.create();

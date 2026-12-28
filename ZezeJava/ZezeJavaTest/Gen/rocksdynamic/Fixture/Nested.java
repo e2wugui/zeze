@@ -57,14 +57,12 @@ public final class Nested extends Zeze.Raft.RocksRaft.Bean {
 
     public Nested() {
         _Payload = dynamicField_1.newValue();
-        _SortedNumbers = new Zeze.Raft.RocksRaft.CollSortedMap1<>(Integer.class, Long.class);
-        _SortedNumbers.variableId(2);
+        _SortedNumbers = new Zeze.Raft.RocksRaft.CollSortedMap1<>(2, Integer.class, Long.class);
     }
 
     public Nested(int _ScratchNumber_) {
         _Payload = dynamicField_1.newValue();
-        _SortedNumbers = new Zeze.Raft.RocksRaft.CollSortedMap1<>(Integer.class, Long.class);
-        _SortedNumbers.variableId(2);
+        _SortedNumbers = new Zeze.Raft.RocksRaft.CollSortedMap1<>(2, Integer.class, Long.class);
         _ScratchNumber = _ScratchNumber_;
     }
 

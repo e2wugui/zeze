@@ -8,13 +8,18 @@ import org.jspecify.annotations.Nullable;
 /** 绑定声明字段的可替换动态 Bean 包装器。 */
 public final class DynamicBean extends Bean {
 	private final DynamicField field;
+	private transient final int variableId;
 	private @Nullable Bean bean;
 	private long specialTypeId;
 	private @Nullable Object mapKey;
 
-	DynamicBean(DynamicField field, int variableId) {
-		super(variableId);
+	DynamicBean(DynamicField field) {
+		variableId = field.fieldId();
 		this.field = field;
+	}
+
+	public final int variableId() {
+		return variableId;
 	}
 
 	DynamicField field() {

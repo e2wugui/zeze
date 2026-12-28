@@ -16,6 +16,13 @@ import org.pcollections.PSortedMap;
  */
 public abstract class CollSortedMap<K extends Comparable<K>, V> extends Collection
 		implements Iterable<Map.Entry<K, V>> {
+	protected CollSortedMap() {
+	}
+
+	protected CollSortedMap(int variableId) {
+		super(variableId);
+	}
+
 	PSortedMap<K, V> map = Empty.sortedMap();
 
 	public final @Nullable V get(K key) {

@@ -19,14 +19,6 @@ public abstract class Bean implements Serializable {
 	private transient final long objectId = objectIdGen.addAndGet(OBJECT_ID_STEP);
 	private transient Record.@Nullable RootInfo rootInfo;
 	private transient @Nullable Bean parent;
-	private transient int variableId;
-
-	public Bean() {
-	}
-
-	public Bean(int varId) {
-		variableId = varId;
-	}
 
 	public final long objectId() {
 		return objectId;
@@ -43,12 +35,9 @@ public abstract class Bean implements Serializable {
 		return p;
 	}
 
-	public final int variableId() {
-		return variableId;
-	}
-
-	public final void variableId(int value) {
-		variableId = value;
+	/** 按对象身份返回直接持有的固定子 Bean 的声明字段号，未识别时返回 0。 */
+	protected int childVariableId(Bean child) {
+		return 0;
 	}
 
 	public final Record.@Nullable RootInfo rootInfo() {
@@ -101,7 +90,7 @@ public abstract class Bean implements Serializable {
 		LogBean tempVar = new LogBean();
 		tempVar.setBelong(parent);
 		tempVar.setThis(this);
-		tempVar.setVariableId(variableId);
+		tempVar.setVariableId(parent != null ? parent.childVariableId(this) : 0);
 		return tempVar;
 	}
 

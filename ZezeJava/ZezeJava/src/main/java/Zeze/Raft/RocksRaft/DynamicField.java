@@ -33,8 +33,12 @@ public final class DynamicField {
 		this.create = create;
 	}
 
+	int fieldId() {
+		return id.fieldId();
+	}
+
 	public DynamicBean newValue() {
-		return new DynamicBean(this, id.fieldId());
+		return new DynamicBean(this);
 	}
 
 	public void registerValueLog() {

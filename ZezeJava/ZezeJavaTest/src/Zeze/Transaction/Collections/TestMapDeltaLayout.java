@@ -90,7 +90,7 @@ public class TestMapDeltaLayout {
 		var item = new BValue();
 		item.setInt_1(8);
 		source.put(3, item);
-		var edit = new BeanChange(0, item);
+		var edit = new BeanChange(item);
 		Map2TestSupport.addField(edit, Map2TestSupport.intLog(1, 8));
 		assertTrue(log.addChild(source, edit));
 		checkEncoding(expected, log);

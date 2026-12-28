@@ -100,8 +100,7 @@ public class TestRocksRaftCollPutPoisonGuard {
 		public final CollMap2<Integer, BLeaf> map2;
 
 		public BMapHolder() {
-			map2 = new CollMap2<>(Integer.class, BLeaf.class);
-			map2.variableId(1);
+			map2 = new CollMap2<>(1, Integer.class, BLeaf.class);
 		}
 
 		@Override
@@ -139,8 +138,7 @@ public class TestRocksRaftCollPutPoisonGuard {
 		public final CollList2<BLeaf> list2;
 
 		public BListHolder() {
-			list2 = new CollList2<>(BLeaf.class);
-			list2.variableId(1);
+			list2 = new CollList2<>(1, BLeaf.class);
 		}
 
 		@Override

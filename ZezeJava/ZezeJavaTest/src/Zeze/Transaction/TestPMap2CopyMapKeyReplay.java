@@ -31,7 +31,7 @@ public class TestPMap2CopyMapKeyReplay {
 		value.setLong2(7);
 		assertEquals(3, original.getLong2(), "复制值的原位修改不得改变源记录");
 
-		var change = new BeanChange(0, value);
+		var change = new BeanChange(value);
 		var field = Map2TestSupport.longLog(2, 7);
 		change.addChild(EmptyBean.instance, field);
 		@SuppressWarnings("unchecked")

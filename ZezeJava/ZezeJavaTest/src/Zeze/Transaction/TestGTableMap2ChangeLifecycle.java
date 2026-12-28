@@ -32,7 +32,7 @@ public class TestGTableMap2ChangeLifecycle {
 	@SuppressWarnings("unchecked")
 	public void beanCellEditBuildsBothCanonicalMapLayersAndReplaysInPlace() {
 		var factory = GTable2.<Long, String, BItem, BItemReadOnly>getFactory(Long.class, String.class, BItem.class);
-		var source = new GTable2<Long, String, BItem, BItemReadOnly>(factory);
+		var source = new GTable2<Long, String, BItem, BItemReadOnly>(3, factory);
 		var sourceValue = new BItem();
 		sourceValue.setCount(7); // committed scalar value; collect receives its corresponding field intent below
 		source.put(1L, "column", sourceValue);
@@ -68,7 +68,7 @@ public class TestGTableMap2ChangeLifecycle {
 	@SuppressWarnings("unchecked")
 	public void scalarRowMapStillExportsThroughTheCanonicalOuterMap() {
 		var factory = GTable1.getFactory(Long.class, String.class, Integer.class);
-		var source = new GTable1<Long, String, Integer>(factory);
+		var source = new GTable1<Long, String, Integer>(3, factory);
 		source.put(1L, "column", 5);
 		var outer = source.getPMap2();
 		Map2TestSupport.attach(outer);

@@ -68,20 +68,16 @@ public final class BServerState extends Zeze.Raft.RocksRaft.Bean {
 
     public BServerState() {
         _ServiceName = "";
-        _ServiceInfosVersion = new Zeze.Raft.RocksRaft.CollMap2<>(Long.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfosVersionRocks.class);
-        _ServiceInfosVersion.variableId(2);
-        _Simple = new Zeze.Raft.RocksRaft.CollMap2<>(String.class, Zeze.Builtin.ServiceManagerWithRaft.BSubscribeInfoRocks.class);
-        _Simple.variableId(3);
+        _ServiceInfosVersion = new Zeze.Raft.RocksRaft.CollMap2<>(2, Long.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfosVersionRocks.class);
+        _Simple = new Zeze.Raft.RocksRaft.CollMap2<>(3, String.class, Zeze.Builtin.ServiceManagerWithRaft.BSubscribeInfoRocks.class);
     }
 
     public BServerState(String _ServiceName_, long _SerialId_) {
         if (_ServiceName_ == null)
             throw new IllegalArgumentException();
         _ServiceName = _ServiceName_;
-        _ServiceInfosVersion = new Zeze.Raft.RocksRaft.CollMap2<>(Long.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfosVersionRocks.class);
-        _ServiceInfosVersion.variableId(2);
-        _Simple = new Zeze.Raft.RocksRaft.CollMap2<>(String.class, Zeze.Builtin.ServiceManagerWithRaft.BSubscribeInfoRocks.class);
-        _Simple.variableId(3);
+        _ServiceInfosVersion = new Zeze.Raft.RocksRaft.CollMap2<>(2, Long.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfosVersionRocks.class);
+        _Simple = new Zeze.Raft.RocksRaft.CollMap2<>(3, String.class, Zeze.Builtin.ServiceManagerWithRaft.BSubscribeInfoRocks.class);
         _SerialId = _SerialId_;
     }
 

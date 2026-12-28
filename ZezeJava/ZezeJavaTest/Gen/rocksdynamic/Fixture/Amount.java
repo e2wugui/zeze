@@ -38,14 +38,12 @@ public final class Amount extends Zeze.Raft.RocksRaft.Bean {
     }
 
     public Amount() {
-        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(Integer.class);
-        _Entries.variableId(2);
+        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(2, Integer.class);
     }
 
     public Amount(int _Number_) {
         _Number = _Number_;
-        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(Integer.class);
-        _Entries.variableId(2);
+        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(2, Integer.class);
     }
 
     public void assign(Amount other) {

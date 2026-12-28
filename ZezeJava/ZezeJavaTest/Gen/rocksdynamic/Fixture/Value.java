@@ -224,17 +224,19 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
         _Amount = dynamicField_1.newValue();
         _Quantity = dynamicField_2.newValue();
         _Amounts = Zeze.Raft.RocksRaft.CollList2.dynamic(dynamicField_3);
-        _Amounts.variableId(3);
         _Quantities = Zeze.Raft.RocksRaft.CollMap2.dynamic(Integer.class, dynamicField_4);
-        _Quantities.variableId(4);
         _SortedAmounts = Zeze.Raft.RocksRaft.CollSortedMap2.dynamic(Integer.class, dynamicField_5);
-        _SortedAmounts.variableId(5);
         _Nested = new rocksdynamic.Fixture.Nested();
-        _Nested.variableId(6);
         _Scratch = dynamicField_7.newValue();
         _Custom = dynamicField_8.newValue();
         _Defaults = new rocksdynamic.Fixture.Defaults();
-        _Defaults.variableId(9);
+    }
+
+    @Override
+    protected int childVariableId(Zeze.Raft.RocksRaft.Bean _child_) {
+        if (_child_ == _Nested) return 6;
+        if (_child_ == _Defaults) return 9;
+        return super.childVariableId(_child_);
     }
 
     public void assign(Value other) {

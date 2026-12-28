@@ -75,7 +75,6 @@ namespace Zeze.Gen.rrjava
         public void Visit(Bean type)
         {
             sw.WriteLine(prefix + variable.NamePrivate + $" = new {TypeName.GetName(type)}({variable.Initial});");
-            sw.WriteLine(prefix + variable.NamePrivate + $".variableId({variable.Id});");
         }
 
         public void Visit(BeanKey type)
@@ -123,9 +122,8 @@ namespace Zeze.Gen.rrjava
             var keyArg = keyType != null ? $"{BoxingName.GetBoxingName(keyType)}.class, " : "";
             var expression = valueType is TypeDynamic
                 ? $"{TypeName.GetNameOmitted(type)}.dynamic({keyArg}{BeanFormatter.DynamicFieldName(variable)})"
-                : $"new {TypeName.GetSimpleName(type)}({keyArg}{BoxingName.GetBoxingName(valueType)}.class)";
+                : $"new {TypeName.GetSimpleName(type)}({variable.Id}, {keyArg}{BoxingName.GetBoxingName(valueType)}.class)";
             sw.WriteLine(prefix + variable.NamePrivate + $" = {expression};");
-            sw.WriteLine(prefix + variable.NamePrivate + $".variableId({variable.Id});");
         }
 
         public void Visit(TypeList type)
@@ -135,8 +133,7 @@ namespace Zeze.Gen.rrjava
 
         public void Visit(TypeSet type)
         {
-            sw.WriteLine(prefix + variable.NamePrivate + $" = new {TypeName.GetSimpleName(type)}({BoxingName.GetBoxingName(type.ValueType)}.class);");
-            sw.WriteLine(prefix + variable.NamePrivate + $".variableId({variable.Id});");
+            ConstructCollection(type, type.ValueType);
         }
 
         public void Visit(TypeMap type)

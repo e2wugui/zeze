@@ -311,7 +311,7 @@ public class TestCommitPathSalvage {
 		public Zeze.Transaction.BeanChange createChange(@Nullable TransactionLog log) {
 			if (failOnFinish) {
 				// 此时两条记录都已收集，验证不会把半成品交给监听器。
-				return new BeanChange(variableId(), this) {
+				return new BeanChange(this) {
 					@Override
 					protected void finishCollect() {
 						collectFailures.incrementAndGet();

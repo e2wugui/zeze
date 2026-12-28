@@ -80,7 +80,7 @@ public class TestListDeltaStructure {
 				bytes.WriteMapType(1, IByteBuffer.INTEGER, IByteBuffer.BEAN);
 				bytes.WriteLong(index);
 				int boundary = bytes.getWriteIndex();
-				new BeanChange(0, null).encode(bytes);
+				new BeanChange(null).encode(bytes);
 				var input = input(bytes, nio);
 				Assertions.assertThrows(IllegalStateException.class, () -> apply(true, input));
 				Assertions.assertEquals(boundary, input.getReadIndex());
@@ -215,7 +215,7 @@ public class TestListDeltaStructure {
 		var original = java.util.List.copyOf(logOps);
 		var existingValue = new BValue();
 		source.addAll(java.util.List.of(first, second, existingValue));
-		var edit = new BeanChange(0, existingValue);
+		var edit = new BeanChange(existingValue);
 		Map2TestSupport.addField(edit, Map2TestSupport.intLog(1, 7));
 		log.addChild(source, edit);
 		log.finishCollect();

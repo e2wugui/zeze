@@ -104,7 +104,6 @@ public class TestDynamicBeanCollect {
 			var follower = new BValue.DynamicBean_dynamic14();
 			follower.applyDelta(ByteBuffer.Wrap(requireNonNull(collector.dynamicDelta)));
 			var inner = Assertions.assertInstanceOf(BSimple.class, follower.getBean());
-			Assertions.assertEquals(0, inner.variableId());
 			Assertions.assertSame(follower, inner.parent());
 			Assertions.assertEquals(999, inner.getInt_1());
 			collector.reset();
@@ -112,7 +111,6 @@ public class TestDynamicBeanCollect {
 				var dynamic = requireNonNull(table1).getOrAdd(8_000_000L).getDynamic14();
 				Assertions.assertEquals(Table1.VAR_dynamic14, dynamic.variableId());
 				var current = Assertions.assertInstanceOf(BSimple.class, dynamic.getBean());
-				Assertions.assertEquals(0, current.variableId());
 				current.setInt_1(1000);
 				return Procedure.Success;
 			}, "TestDynamicBeanCollect.EditReplacement").call());
@@ -189,7 +187,6 @@ public class TestDynamicBeanCollect {
 			bs.setInt_1(999);
 			v.setDynamic14(bs); // 后setBean日志(key=v.objectId+VAR_dynamic14)
 			Assertions.assertSame(bs, v.getDynamic14().getBean());
-			Assertions.assertEquals(0, bs.variableId());
 			var txn = requireNonNull(Transaction.getCurrent());
 			field = txn.getLog(a.objectId() + 1);
 			replacement = txn.getLog(v.getDynamic14().changeLogKey());

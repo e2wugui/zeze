@@ -15,6 +15,7 @@ import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Collections.List2Meta;
 import Zeze.Transaction.Collections.LogOne;
 import Zeze.Transaction.Collections.PList2;
+import Zeze.Transaction.Collections.Map2Meta;
 import Zeze.Transaction.Collections.PMap2;
 import Zeze.Transaction.TestGTable2Dynamic.MDynBean;
 import Zeze.Transaction.TestGTableNonBuiltinKeyJson.BDeptKey;
@@ -139,7 +140,7 @@ public class TestNativeDeltaBoundaries {
 		});
 		var edit = new LogOne<BeanBase>(owner, 1, one, null);
 		checkDelta(edit, in -> new CollOne<>(new BeanBase(), BeanBase::new).applyDelta(in));
-		var child = new BeanChange(0, bean);
+		var child = new BeanChange(bean);
 		child.addChild(bean, Map2TestSupport.intLog(1, 12));
 		((BeanChange)edit).addChild(one, child);
 		checkDelta(edit, in -> {
@@ -162,7 +163,7 @@ public class TestNativeDeltaBoundaries {
 
 		dynamic.setBean(new demo.Bean1(7));
 		var change = new LogDynamic(owner, 14, dynamic);
-		var editChild = new BeanChange(0, dynamic.getBean());
+		var editChild = new BeanChange(dynamic.getBean());
 		editChild.addChild(dynamic.getBean(), Map2TestSupport.intLog(1, 12));
 		change.addChild(dynamic, editChild);
 		checkDelta(change, in -> {
@@ -253,7 +254,7 @@ public class TestNativeDeltaBoundaries {
 
 	@Test
 	public void mapListMapEditsKeepLeafIdentity() {
-		var source = new PMap2<>(Integer.class, Bucket.class);
+		var source = new PMap2<>(3, Map2Meta.get(Integer.class, Bucket.class));
 		var bucket = source.getOrAdd(1);
 		bucket.x = Integer.MAX_VALUE;
 		var item = new BValue();

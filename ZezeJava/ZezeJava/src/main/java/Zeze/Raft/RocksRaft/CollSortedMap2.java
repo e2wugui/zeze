@@ -25,17 +25,23 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 	private final int logTypeId;
 
 	public CollSortedMap2(Class<K> keyClass, Class<V> valueClass) {
+		this(0, keyClass, valueClass);
+	}
+
+	public CollSortedMap2(int variableId, Class<K> keyClass, Class<V> valueClass) {
+		super(variableId);
 		keyCodecFuncs = SerializeHelper.createCodec(keyClass);
 		valueFactory = BeanValueFactory.of(valueClass);
 		logTypeId = LogSortedMap2.typeId(keyClass, valueClass);
 	}
 
 	public static <K extends Comparable<K>> CollSortedMap2<K, DynamicBean> dynamic(Class<K> keyClass, DynamicField field) {
-		return new CollSortedMap2<>(LogSortedMap2.typeId(keyClass, DynamicBean.class),
+		return new CollSortedMap2<>(field.fieldId(), LogSortedMap2.typeId(keyClass, DynamicBean.class),
 				SerializeHelper.createCodec(keyClass), field.values());
 	}
 
-	private CollSortedMap2(int logTypeId, SerializeHelper.CodecFuncs<K> keyCodecFuncs, BeanValueFactory<V> valueFactory) {
+	private CollSortedMap2(int variableId, int logTypeId, SerializeHelper.CodecFuncs<K> keyCodecFuncs, BeanValueFactory<V> valueFactory) {
+		super(variableId);
 		this.keyCodecFuncs = keyCodecFuncs;
 		this.valueFactory = valueFactory;
 		this.logTypeId = logTypeId;
@@ -186,7 +192,7 @@ public class CollSortedMap2<K extends Comparable<K>, V extends Bean> extends Col
 
 	@Override
 	public CollSortedMap2<K, V> copy() {
-		var copy = new CollSortedMap2<>(logTypeId, keyCodecFuncs, valueFactory);
+		var copy = new CollSortedMap2<>(0, logTypeId, keyCodecFuncs, valueFactory);
 		copy.map = getMap();
 		return copy;
 	}

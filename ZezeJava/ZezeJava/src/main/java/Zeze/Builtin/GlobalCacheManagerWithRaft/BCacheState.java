@@ -49,15 +49,13 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
 
     public BCacheState() {
         _Modify = -1;
-        _Share = new Zeze.Raft.RocksRaft.CollSet1<>(Integer.class);
-        _Share.variableId(3);
+        _Share = new Zeze.Raft.RocksRaft.CollSet1<>(3, Integer.class);
     }
 
     public BCacheState(int _AcquireStatePending_, int _Modify_) {
         _AcquireStatePending = _AcquireStatePending_;
         _Modify = _Modify_;
-        _Share = new Zeze.Raft.RocksRaft.CollSet1<>(Integer.class);
-        _Share.variableId(3);
+        _Share = new Zeze.Raft.RocksRaft.CollSet1<>(3, Integer.class);
     }
 
     public void assign(BCacheState other) {

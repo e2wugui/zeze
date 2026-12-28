@@ -17,6 +17,7 @@ import Zeze.Builtin.GlobalCacheManagerWithRaft.BCacheState;
 import Zeze.Builtin.TestRocks.BValue;
 import Zeze.Builtin.TestRocks.BeanKey;
 import Zeze.Raft.RocksRaft.Log1.LogInt;
+import Zeze.Raft.RocksRaft.Log1.LogLong;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Serialize.Vector2;
@@ -33,6 +34,51 @@ import rocksdynamic.Fixture.Value;
 
 @Fast
 public class TestRocksDynamicLogReplay {
+	@Test
+	public void ordinaryBeansResolveFieldIdsAfterAttachment() {
+		var root = new Amount(42);
+		assertEquals(42, root.getNumber());
+		assertEquals(0, root.createLogBean().getVariableId());
+		assertEquals(2, root.getEntries().variableId());
+
+		var value = new Value();
+		value.initRootInfo(null, null);
+		assertEquals(1, value.getAmount().variableId());
+		assertEquals(3, value.getAmounts().variableId());
+		assertEquals(4, value.getQuantities().variableId());
+		assertEquals(5, value.getSortedAmounts().variableId());
+		assertEquals(6, value.getNested().createLogBean().getVariableId());
+		assertEquals(9, value.getDefaults().createLogBean().getVariableId());
+		assertEquals(5, value.getDefaults().getOverride().createLogBean().getVariableId());
+	}
+
+	@Test
+	public void collectionIdsStayWithinTheObjectLogKeyRange() {
+		assertThrows(IllegalArgumentException.class, () -> new CollList1<>(-1, Integer.class));
+		assertThrows(IllegalArgumentException.class, () -> new CollList1<>(Bean.MAX_VARIABLE_ID + 1, Integer.class));
+		assertEquals(Bean.MAX_VARIABLE_ID, new CollList1<>(Bean.MAX_VARIABLE_ID, Integer.class).variableId());
+	}
+
+	@Test
+	public void nestedFieldsRetainTheirLogPathAcrossReplay() {
+		Log.register(LogBean::new);
+		Log.register(LogLong::new);
+		var value = new Value();
+		value.initRootInfo(null, null);
+		var defaults = value.getDefaults().createLogBean();
+		var quantity = value.getDefaults().getOverride();
+		var nested = quantity.createLogBean();
+		nested.getVariablesOrNew().put(1, new LogLong(quantity, 1, 73L));
+		defaults.getVariablesOrNew().put(nested.getVariableId(), nested);
+		var root = value.createLogBean();
+		root.getVariablesOrNew().put(defaults.getVariableId(), defaults);
+		var decoded = new LogBean();
+		decoded.decode(encode(root));
+		var target = new Value();
+		target.followerApply(decoded);
+		assertEquals(73L, target.getDefaults().getOverride().getNumber());
+	}
+
 	@Test
 	public void sameSpecialIdUsesEachDeclaredFieldAfterReencode() {
 		Value.registerDynamicFields();

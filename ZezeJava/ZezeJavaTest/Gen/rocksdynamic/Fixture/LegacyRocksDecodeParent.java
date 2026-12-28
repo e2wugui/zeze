@@ -42,16 +42,20 @@ public final class LegacyRocksDecodeParent extends Zeze.Raft.RocksRaft.Bean {
 
     public LegacyRocksDecodeParent() {
         _Child = new rocksdynamic.Fixture.LegacyRocksDecodeChild();
-        _Child.variableId(1);
         _KeyValue = new rocksdynamic.Fixture.LegacyDecodeKey();
     }
 
     public LegacyRocksDecodeParent(rocksdynamic.Fixture.LegacyDecodeKey _KeyValue_) {
         _Child = new rocksdynamic.Fixture.LegacyRocksDecodeChild();
-        _Child.variableId(1);
         if (_KeyValue_ == null)
             throw new IllegalArgumentException();
         _KeyValue = _KeyValue_;
+    }
+
+    @Override
+    protected int childVariableId(Zeze.Raft.RocksRaft.Bean _child_) {
+        if (_child_ == _Child) return 1;
+        return super.childVariableId(_child_);
     }
 
     public void assign(LegacyRocksDecodeParent other) {

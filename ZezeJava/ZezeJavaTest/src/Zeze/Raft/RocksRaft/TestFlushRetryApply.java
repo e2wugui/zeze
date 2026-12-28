@@ -58,8 +58,7 @@ public class TestFlushRetryApply {
 		private final CollList1<Integer> _list;
 
 		public BListBean() {
-			_list = new CollList1<>(Integer.class);
-			_list.variableId(1);
+			_list = new CollList1<>(1, Integer.class);
 		}
 
 		public CollList1<Integer> getList() {

@@ -41,7 +41,7 @@ public class TestFieldChange {
 		parent.commit();
 		assertEquals(7, bean.number);
 
-		var root = new BeanChange(0, bean);
+		var root = new BeanChange(bean);
 		root.addChild(bean, update);
 		var bb = ByteBuffer.Allocate();
 		root.encode(bb);

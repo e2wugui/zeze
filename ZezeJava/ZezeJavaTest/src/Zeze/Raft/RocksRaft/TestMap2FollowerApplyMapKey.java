@@ -135,8 +135,7 @@ public class TestMap2FollowerApplyMapKey {
 		private final CollMap2<Long, BItem> _map;
 
 		public BMapBean() {
-			_map = new CollMap2<>(Long.class, BItem.class);
-			_map.variableId(1);
+			_map = new CollMap2<>(1, Long.class, BItem.class);
 		}
 
 		public CollMap2<Long, BItem> getMap() {

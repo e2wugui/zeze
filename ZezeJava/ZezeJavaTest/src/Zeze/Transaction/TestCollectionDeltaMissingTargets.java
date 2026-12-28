@@ -58,7 +58,7 @@ public class TestCollectionDeltaMissingTargets {
 		var value = new BValue();
 		source.put(12345L, value);
 		var missChange = source.createChange(null);
-		missChange.addChild(source, new BeanChange(0, value));
+		missChange.addChild(source, new BeanChange(value));
 		var missing = Map2TestSupport.encode(missChange);
 		assertThrows(IllegalStateException.class, () -> pmap.applyDelta(missing));
 		assertEquals(0, pmap.size());

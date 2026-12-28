@@ -139,11 +139,35 @@ item.setCount(10);                        // 这次修改被追踪
 |------|------|
 | 不重复引用 | 同一个节点不会被引用两次 |
 | 不成环 | 不会形成引用环 |
-| 父子关联 | `parent()` 取父节点，`variableId()` 读取构造时确定的声明字段编号 |
+| 父子关联 | `parent()` 取直接父节点 |
 
-生成代码在构造集合、`CollOne` 或 `DynamicBean` 时传入声明字段编号。包装对象持有编号，内部值保留自己的构造编号，通常为 0。监听动态字段变更时，请用所属字段的编号查找 `LogDynamic`。内部值的编号不能用来判断它是否被替换。Map 的键和 List 的下标也由各自的容器管理。
+普通业务 Bean 和对应的 ReadOnly 接口不提供 `variableId()`。集合（包括 `CollOne`）和 `DynamicBean` 在构造时接收声明字段编号，可通过它们的 `variableId()` 读取。监听动态字段变更时，用所属字段的编号查找 `LogDynamic`。Map 的键和 List 的下标由各自的容器管理。
 
-升级时请用配套生成器重新生成 Java 代码并重新编译。手写字段原先若在构造后调用 `variableId(int)`，请改为在构造时传入编号，例如 `new PMap2<>(id, meta)`、`new CollOne<>(id, value, factory)` 或 `new GTable1<>(id, factory)`。手写 Bean 子类可以调用 `super(id)`。无参构造默认编号为 0。
+升级时请用配套生成器重新生成 Java 代码并重新编译。手写字段原先若在构造后调用 `variableId(int)`，请改为在构造时传入编号，例如 `new PMap2<>(id, meta)`、`new CollOne<>(id, value, factory)` 或 `new GTable1<>(id, factory)`。手写的 `Transaction.Bean` 或 `MapValueBean` 子类需移除 `super(id)`。需要整体替换时，用 `CollOne` 声明嵌套字段，将编号传给包装对象。
+
+手写变更收集代码请将 `new BeanChange(0, source)` 改为 `new BeanChange(source)`。带字段编号的双参数构造函数已改为 `protected`，字段变更子类可继续调用 `super(variableId, source)`。
+
+RocksRaft 的普通 Bean 也不存储字段编号。请用配套生成器重新生成并编译。普通集合把编号放在首个参数，例如 `new CollList1<>(2, Integer.class)`。动态集合从 `DynamicField` 读取编号。生成器在父 Bean 中为直接嵌套的子 Bean 生成定位方法，子 Bean 的构造参数只用来初始化业务值。
+
+### 手写固定引用字段
+
+Transaction 的生成代码继续使用 `CollOne`。手写的 Transaction 和 RocksRaft 父 Bean 可以直接持有引用固定的普通子 Bean。父对象在收集变更时按实例身份返回声明字段编号，即使子对象的内容相同也能区分。
+
+```java
+private final Position current = new Position();
+private final Position target = new Position();
+
+@Override
+protected int childVariableId(Bean child) {
+    if (child == current)
+        return 2;
+    if (child == target)
+        return 3;
+    return super.childVariableId(child);
+}
+```
+
+父 Bean 仍需在挂接时把自己传给子对象，Transaction 还需覆盖重试挂接路径。直接子字段编号必须在 1 到 4095 之间，并与其他字段区分。根和普通容器元素可以使用 0。手写 Transaction 父 Bean 在 `applyDeltaField` 中按相同编号调用子对象的 `applyDelta(tag, bb)`。直接嵌套与 `CollOne` 的增量格式不同，已有字段切换时需同步迁移增量读写双方。
 
 ---
 

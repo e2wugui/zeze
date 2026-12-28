@@ -31,14 +31,10 @@ public final class CustomPayload extends Zeze.Raft.RocksRaft.Bean {
     }
 
     public CustomPayload() {
-        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(Long.class);
-        _Entries.variableId(1);
-        _List = new Zeze.Raft.RocksRaft.CollList2<>(rocksdynamic.Fixture.Quantity.class);
-        _List.variableId(2);
-        _Map = new Zeze.Raft.RocksRaft.CollMap2<>(Integer.class, rocksdynamic.Fixture.Quantity.class);
-        _Map.variableId(3);
-        _SortedMap = new Zeze.Raft.RocksRaft.CollSortedMap2<>(Integer.class, rocksdynamic.Fixture.Quantity.class);
-        _SortedMap.variableId(4);
+        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(1, Long.class);
+        _List = new Zeze.Raft.RocksRaft.CollList2<>(2, rocksdynamic.Fixture.Quantity.class);
+        _Map = new Zeze.Raft.RocksRaft.CollMap2<>(3, Integer.class, rocksdynamic.Fixture.Quantity.class);
+        _SortedMap = new Zeze.Raft.RocksRaft.CollSortedMap2<>(4, Integer.class, rocksdynamic.Fixture.Quantity.class);
     }
 
     public void assign(CustomPayload other) {

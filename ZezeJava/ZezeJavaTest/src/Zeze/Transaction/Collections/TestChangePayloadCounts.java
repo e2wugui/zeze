@@ -77,7 +77,7 @@ public class TestChangePayloadCounts {
 	@Test
 	public void emptyPayloadsOnlyWriteBeanEnd() {
 		var emptyBeanOut = ByteBuffer.Allocate();
-		new BeanChange(0, null).encode(emptyBeanOut);
+		new BeanChange(null).encode(emptyBeanOut);
 		assertArrayEquals(new byte[]{0}, emptyBeanOut.Copy(), "bean");
 		var beanIn = ByteBuffer.Wrap(emptyBeanOut.Copy());
 		new EmptyBean().applyDelta(beanIn);

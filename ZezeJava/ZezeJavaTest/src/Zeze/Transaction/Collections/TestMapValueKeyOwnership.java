@@ -68,7 +68,7 @@ public class TestMapValueKeyOwnership {
 
     private static void verifyChangeKey(Bean map, Value value) {
         var log = (Map2ChangeBase<?, ?, ?>)map.createChange(null);
-        var child = new BeanChange(0, value);
+        var child = new BeanChange(value);
         log.addChild(map, child);
         var changed = ChangeFixture.copyChanged(log);
         assertEquals(Set.of(1), changed.keySet());

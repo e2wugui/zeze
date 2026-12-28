@@ -20,17 +20,23 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 	private final int logTypeId;
 
 	public CollMap2(Class<K> keyClass, Class<V> valueClass) {
+		this(0, keyClass, valueClass);
+	}
+
+	public CollMap2(int variableId, Class<K> keyClass, Class<V> valueClass) {
+		super(variableId);
 		keyCodecFuncs = SerializeHelper.createCodec(keyClass);
 		valueFactory = BeanValueFactory.of(valueClass);
 		logTypeId = LogMap2.typeId(keyClass, valueClass);
 	}
 
 	public static <K> CollMap2<K, DynamicBean> dynamic(Class<K> keyClass, DynamicField field) {
-		return new CollMap2<>(LogMap2.typeId(keyClass, DynamicBean.class),
+		return new CollMap2<>(field.fieldId(), LogMap2.typeId(keyClass, DynamicBean.class),
 				SerializeHelper.createCodec(keyClass), field.values());
 	}
 
-	private CollMap2(int logTypeId, SerializeHelper.CodecFuncs<K> keyCodecFuncs, BeanValueFactory<V> valueFactory) {
+	private CollMap2(int variableId, int logTypeId, SerializeHelper.CodecFuncs<K> keyCodecFuncs, BeanValueFactory<V> valueFactory) {
+		super(variableId);
 		this.keyCodecFuncs = keyCodecFuncs;
 		this.valueFactory = valueFactory;
 		this.logTypeId = logTypeId;
@@ -175,7 +181,7 @@ public class CollMap2<K, V extends Bean> extends CollMap<K, V> {
 
 	@Override
 	public CollMap2<K, V> copy() {
-		var copy = new CollMap2<>(logTypeId, keyCodecFuncs, valueFactory);
+		var copy = new CollMap2<>(0, logTypeId, keyCodecFuncs, valueFactory);
 		copy.map = getMap();
 		return copy;
 	}

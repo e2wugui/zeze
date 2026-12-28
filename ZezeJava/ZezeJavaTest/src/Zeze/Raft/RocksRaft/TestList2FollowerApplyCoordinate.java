@@ -42,11 +42,7 @@ public class TestList2FollowerApplyCoordinate {
 
 	/** list元素bean：内含list<int>（非幂等容器，双重应用可观测）。 */
 	public static final class BItem extends Bean {
-		private final CollList1<Integer> _l = new CollList1<>(Integer.class);
-
-		public BItem() {
-			_l.variableId(1);
-		}
+		private final CollList1<Integer> _l = new CollList1<>(1, Integer.class);
 
 		public CollList1<Integer> getL() {
 			return _l;
@@ -96,8 +92,7 @@ public class TestList2FollowerApplyCoordinate {
 		private final CollList2<BItem> _list;
 
 		public BListBean() {
-			_list = new CollList2<>(BItem.class);
-			_list.variableId(1);
+			_list = new CollList2<>(1, BItem.class);
 		}
 
 		public CollList2<BItem> getList() {

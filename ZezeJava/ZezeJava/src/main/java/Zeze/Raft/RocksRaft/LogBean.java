@@ -108,7 +108,14 @@ public class LogBean extends Log {
 	// 仅发生在事务执行期间。decode-Apply不会执行到这里。
 	@Override
 	public void collect(Changes changes, Bean recent, Log vlog) {
-		if (getVariablesOrNew().put(vlog.getVariableId(), vlog) == null)
+		int id = vlog.getVariableId();
+		// RecordAccessed 的 put/remove 日志保留编号 0。
+		if (id < 0 || id > Bean.MAX_VARIABLE_ID || (id == 0 && !(recent instanceof Transaction.RecordAccessed)))
+			throw new IllegalStateException("invalid field id " + id + " in " + recent.getClass().getName());
+		var previous = getVariablesOrNew().putIfAbsent(id, vlog);
+		if (previous != null && previous != vlog)
+			throw new IllegalStateException("duplicate field id " + id + " in " + recent.getClass().getName());
+		if (previous == null)
 			changes.collect(recent, this); // 向上传递
 	}
 

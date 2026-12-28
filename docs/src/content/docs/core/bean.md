@@ -62,12 +62,7 @@ assert role.isManaged();
 
 ## 树形结构
 
-从 Table 为根出发，Bean 的 variable 和容器构成一棵 **树**。每个 Bean 实例不会被重复引用，也不会出现环。框架内部通过 `parent()` 和 `variableId()` 维护这棵树的父子关系，用于日志记录和变更通知（→ listener）。
-
-```java
-Bean parent = role.parent();      // 获取父 Bean
-int varId  = role.variableId();   // 获取在父 Bean 中的 variable id
-```
+从 Table 为根出发，Bean 的 variable 和容器构成一棵 **树**。每个 Bean 实例不会被重复引用，也不会出现环。受管 Bean 的 `parent()` 返回直接父节点。普通业务 Bean 没有 `variableId()`。集合、`CollOne` 和 `DynamicBean` 在构造时确定字段编号，直接嵌套的普通子 Bean 由父节点按对象身份定位。
 
 ## DynamicBean：运行时多态
 

@@ -44,18 +44,14 @@ public final class BSession extends Zeze.Raft.RocksRaft.Bean {
     }
 
     public BSession() {
-        _Registers = new Zeze.Raft.RocksRaft.CollMap2<>(Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoKeyRocks.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoRocks.class);
-        _Registers.variableId(4);
-        _Subscribes = new Zeze.Raft.RocksRaft.CollMap2<>(String.class, Zeze.Builtin.ServiceManagerWithRaft.BSubscribeInfoRocks.class);
-        _Subscribes.variableId(5);
+        _Registers = new Zeze.Raft.RocksRaft.CollMap2<>(4, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoKeyRocks.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoRocks.class);
+        _Subscribes = new Zeze.Raft.RocksRaft.CollMap2<>(5, String.class, Zeze.Builtin.ServiceManagerWithRaft.BSubscribeInfoRocks.class);
     }
 
     public BSession(long _SessionId_) {
         _SessionId = _SessionId_;
-        _Registers = new Zeze.Raft.RocksRaft.CollMap2<>(Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoKeyRocks.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoRocks.class);
-        _Registers.variableId(4);
-        _Subscribes = new Zeze.Raft.RocksRaft.CollMap2<>(String.class, Zeze.Builtin.ServiceManagerWithRaft.BSubscribeInfoRocks.class);
-        _Subscribes.variableId(5);
+        _Registers = new Zeze.Raft.RocksRaft.CollMap2<>(4, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoKeyRocks.class, Zeze.Builtin.ServiceManagerWithRaft.BServiceInfoRocks.class);
+        _Subscribes = new Zeze.Raft.RocksRaft.CollMap2<>(5, String.class, Zeze.Builtin.ServiceManagerWithRaft.BSubscribeInfoRocks.class);
     }
 
     public void assign(BSession other) {

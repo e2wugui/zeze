@@ -83,6 +83,17 @@ namespace Zeze.Gen.rrjava
 
             Property.Make(bean, sw, "    ");
             Construct.Make(bean, sw, "    ");
+            var children = bean.Variables.Where(v => v.VariableType is Bean).ToList();
+            if (children.Count > 0)
+            {
+                sw.WriteLine("    @Override");
+                sw.WriteLine("    protected int childVariableId(Zeze.Raft.RocksRaft.Bean _child_) {");
+                foreach (var child in children)
+                    sw.WriteLine($"        if (_child_ == {child.NamePrivate}) return {child.Id};");
+                sw.WriteLine("        return super.childVariableId(_child_);");
+                sw.WriteLine("    }");
+                sw.WriteLine();
+            }
             java.Assign.MakeRocks(bean, sw, "    ");
 
             // Copy

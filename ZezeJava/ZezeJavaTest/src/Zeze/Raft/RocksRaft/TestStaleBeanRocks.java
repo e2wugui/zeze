@@ -133,8 +133,7 @@ public class TestStaleBeanRocks {
 		private final CollMap2<Long, BItem> _map;
 
 		public BMapBean() {
-			_map = new CollMap2<>(Long.class, BItem.class);
-			_map.variableId(1);
+			_map = new CollMap2<>(1, Long.class, BItem.class);
 		}
 
 		public CollMap2<Long, BItem> getMap() {
@@ -185,8 +184,7 @@ public class TestStaleBeanRocks {
 		private final CollSortedMap2<Long, BItem> _map;
 
 		public BSortedMapBean() {
-			_map = new CollSortedMap2<>(Long.class, BItem.class);
-			_map.variableId(1);
+			_map = new CollSortedMap2<>(1, Long.class, BItem.class);
 		}
 
 		public CollSortedMap2<Long, BItem> getMap() {

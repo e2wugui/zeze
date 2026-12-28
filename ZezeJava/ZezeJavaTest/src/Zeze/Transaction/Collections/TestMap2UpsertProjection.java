@@ -35,7 +35,7 @@ public class TestMap2UpsertProjection {
 	}
 
 	private static BeanChange fieldChange(BValue bean) {
-		var log = new BeanChange(0, bean);
+		var log = new BeanChange(bean);
 		var field = Map2TestSupport.longLog(2, bean.getLong2());
 		Map2TestSupport.addField(log, field);
 		return log;
@@ -187,7 +187,7 @@ public class TestMap2UpsertProjection {
 		var source = new PMap2<Integer, BValue>(Integer.class, BValue.class);
 		var payload = ChangeFixture.mapDelta(source, delta -> {});
 
-		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(null)));
 		assertThrows(IllegalStateException.class, () -> payload.addChild(source, fieldChange(bean(7))));
 		assertTrue(ChangeFixture.changedSnapshot(payload).isEmpty());
 	}
@@ -200,7 +200,7 @@ public class TestMap2UpsertProjection {
 		var payload = ChangeFixture.mapDelta(source, delta -> delta.put(1, bean(10)));
 		payload.addChild(source, fieldChange(changedValue));
 		var before = encode(payload);
-		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(null)));
 		assertThrows(IllegalStateException.class, () -> payload.addChild(source, fieldChange(bean(9))));
 		assertArrayEquals(before, encode(payload));
 		var values = new HashMap<Integer, Long>();
@@ -220,7 +220,7 @@ public class TestMap2UpsertProjection {
 		var payload = ChangeFixture.sortedDelta(source, delta -> delta.put(1, bean(10)));
 		payload.addChild(source, fieldChange(changedValue));
 		var before = encode(payload);
-		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(0, null)));
+		assertThrows(IllegalStateException.class, () -> payload.addChild(source, new BeanChange(null)));
 		assertThrows(IllegalStateException.class, () -> payload.addChild(source, fieldChange(bean(9))));
 		assertArrayEquals(before, encode(payload));
 		var values = new HashMap<Integer, Long>();

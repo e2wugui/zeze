@@ -13,7 +13,6 @@ public interface B67ReadOnly {
     B67 copy();
     void buildString(StringBuilder _s_, int _l_);
     long objectId();
-    int variableId();
     @Nullable TableKey tableKey();
     boolean isManaged();
     java.util.ArrayList<Zeze.Transaction.VariableMeta> variables();

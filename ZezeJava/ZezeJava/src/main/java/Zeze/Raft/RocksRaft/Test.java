@@ -137,13 +137,15 @@ public final class Test {
 			}
 		}
 
+		@Override
+		protected int childVariableId(Bean child) {
+			return child == _bean2 ? 4 : super.childVariableId(child);
+		}
+
 		public Bean1() {
-			_map1 = new CollMap1<>(Integer.class, Integer.class);
-			_map1.variableId(3);
+			_map1 = new CollMap1<>(3, Integer.class, Integer.class);
 			_bean2 = new Bean2();
-			_bean2.variableId(4);
-			_map2 = new CollMap2<>(Integer.class, Bean1.class);
-			_map2.variableId(5);
+			_map2 = new CollMap2<>(5, Integer.class, Bean1.class);
 		}
 
 		@Override

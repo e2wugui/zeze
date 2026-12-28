@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Fast
 public class TestListIteratorRemoval {
 	private static CollList1<String> values() {
-		var list = new CollList1<>(String.class);
+		var list = new CollList1<>(1, String.class);
 		for (var value : List.of("same", "middle", "same", "tail"))
 			list.add(value);
 		return list;
@@ -70,7 +70,6 @@ public class TestListIteratorRemoval {
 	@Test
 	public void recordsRemovalAtTheReturnedPositionInTheTransactionLog() {
 		var list = values();
-		list.variableId(1);
 		var parent = new CollList1<>(String.class);
 		list.initRootInfo(new Record.RootInfo(null, new TableKey("IteratorRemoval", 1)), parent);
 		var transaction = Transaction.create();

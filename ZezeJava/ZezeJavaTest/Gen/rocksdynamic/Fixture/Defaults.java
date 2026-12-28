@@ -113,7 +113,6 @@ public final class Defaults extends Zeze.Raft.RocksRaft.Bean {
         _Label = "schema";
         _Position = new Zeze.Serialize.Vector2(1, 2);
         _Override = new rocksdynamic.Fixture.Quantity(9);
-        _Override.variableId(5);
     }
 
     public Defaults(int _Count_, boolean _Enabled_, String _Label_, Zeze.Serialize.Vector2 _Position_) {
@@ -126,7 +125,12 @@ public final class Defaults extends Zeze.Raft.RocksRaft.Bean {
             throw new IllegalArgumentException();
         _Position = _Position_;
         _Override = new rocksdynamic.Fixture.Quantity(9);
-        _Override.variableId(5);
+    }
+
+    @Override
+    protected int childVariableId(Zeze.Raft.RocksRaft.Bean _child_) {
+        if (_child_ == _Override) return 5;
+        return super.childVariableId(_child_);
     }
 
     public void assign(Defaults other) {

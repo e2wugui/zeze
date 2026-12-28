@@ -114,7 +114,7 @@ public class TestStreamingDeltaApply {
 		var deltaPayload = ByteBuffer.Allocate(64);
 		deltaPayload.WriteTag(0, 2, IByteBuffer.DYNAMIC);
 		deltaPayload.WriteLong(BValue.DynamicTypeId_Dynamic14_demo_Bean1);
-		var editLog = new BeanChange(0, sourceBean);
+		var editLog = new BeanChange(sourceBean);
 		editLog.addChild(EmptyBean.instance, new LogInt(sourceBean, 1, null, 888));
 		editLog.encode(deltaPayload);
 		deltaPayload.WriteByte(0);
@@ -195,7 +195,7 @@ public class TestStreamingDeltaApply {
 	@Test
 	public void beanInheritanceForwardsApplyDeltaFieldToSuperclass() {
 		var child = new ChildBean();
-		var beanChange = new BeanChange(0, child);
+		var beanChange = new BeanChange(child);
 		beanChange.addChild(EmptyBean.instance, new LogInt(child, 1, null, 11));
 		beanChange.addChild(EmptyBean.instance, new LogString(child, 3, null, "child"));
 		beanChange.addChild(EmptyBean.instance, new LogLong(child, 2, null, 22L)); // 乱序插入验证编码排序
@@ -231,7 +231,7 @@ public class TestStreamingDeltaApply {
 		assertEquals("hello", applied.getString3());
 
 		// Edit (in-place mutation)
-		var editLog = new BeanChange(0, applied);
+		var editLog = new BeanChange(applied);
 		editLog.addChild(EmptyBean.instance, new LogInt(applied, 1, null, 20));
 		var editBytes = ByteBuffer.Allocate(128);
 		editBytes.WriteByte(Changes.Record.Edit);

@@ -15,16 +15,22 @@ public class CollList2<V extends Bean> extends CollList<V> {
 	private final int logTypeId;
 
 	public CollList2(Class<V> valueClass) {
+		this(0, valueClass);
+	}
+
+	public CollList2(int variableId, Class<V> valueClass) {
+		super(variableId);
 		valueFactory = BeanValueFactory.of(valueClass);
 		logTypeId = LogList2.typeId(valueClass);
 	}
 
 	public static CollList2<DynamicBean> dynamic(DynamicField field) {
-		return new CollList2<>(LogList2.typeId(DynamicBean.class),
+		return new CollList2<>(field.fieldId(), LogList2.typeId(DynamicBean.class),
 				field.values());
 	}
 
-	private CollList2(int logTypeId, BeanValueFactory<V> valueFactory) {
+	private CollList2(int variableId, int logTypeId, BeanValueFactory<V> valueFactory) {
+		super(variableId);
 		this.valueFactory = valueFactory;
 		this.logTypeId = logTypeId;
 	}
@@ -211,7 +217,7 @@ public class CollList2<V extends Bean> extends CollList<V> {
 
 	@Override
 	public CollList2<V> copy() {
-		var copy = new CollList2<>(logTypeId, valueFactory);
+		var copy = new CollList2<>(0, logTypeId, valueFactory);
 		copy.list = getList();
 		return copy;
 	}

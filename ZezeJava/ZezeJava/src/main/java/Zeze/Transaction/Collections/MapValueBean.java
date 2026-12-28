@@ -11,13 +11,6 @@ import org.jspecify.annotations.Nullable;
 public abstract class MapValueBean extends Bean {
 	private transient @Nullable Object mapKey;
 
-	protected MapValueBean() {
-	}
-
-	protected MapValueBean(int variableId) {
-		super(variableId);
-	}
-
 	public final @Nullable Object mapKey() {
 		return mapKey;
 	}

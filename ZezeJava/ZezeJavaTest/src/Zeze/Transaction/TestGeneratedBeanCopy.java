@@ -8,6 +8,7 @@ import Zeze.Builtin.Collections.Queue.BQueue;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Helper;
+import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Collections.PMap2;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
@@ -21,11 +22,11 @@ import org.junit.jupiter.api.Test;
 public class TestGeneratedBeanCopy {
 	@Test
 	public void fieldIdsAreFixedBeforeAttachmentAndSurviveCopy() throws ReflectiveOperationException {
-		assertTrue(java.lang.reflect.Modifier.isFinal(Bean.class.getDeclaredField("variableId").getModifiers()));
+		assertThrows(NoSuchFieldException.class, () -> Bean.class.getDeclaredField("variableId"));
+		assertThrows(NoSuchMethodException.class, () -> Bean.class.getMethod("variableId"));
 		assertThrows(NoSuchMethodException.class, () -> Bean.class.getMethod("variableId", int.class));
 		var original = new BValue();
 		for (var value : new BValue[]{original, original.copy()}) {
-			assertEquals(0, value.variableId());
 			assertEquals(Table1.VAR_list9, value.getList9().variableId());
 			assertEquals(Table1.VAR_set10, value.getSet10().variableId());
 			assertEquals(Table1.VAR_map11, value.getMap11().variableId());
@@ -35,8 +36,18 @@ public class TestGeneratedBeanCopy {
 			assertEquals(Table1.VAR_sortedmap1, value.getSortedmap1().variableId());
 			assertEquals(Table1.VAR_sortedmap2, value.getSortedmap2().variableId());
 			Map2TestSupport.attach(value);
-			assertEquals(Table1.VAR_bean12, requireNonNull(value.getBean12().parent()).variableId());
+			var field = assertInstanceOf(CollOne.class, value.getBean12().parent());
+			assertEquals(Table1.VAR_bean12, field.variableId());
 		}
+	}
+
+	@Test
+	public void collectionIdsStayWithinTheObjectLogKeyRange() {
+		assertThrows(IllegalArgumentException.class, () -> new CollOne<>(-1, new BSimple(), BSimple::new));
+		assertThrows(IllegalArgumentException.class,
+				() -> new CollOne<>(Bean.MAX_VARIABLE_ID + 1, new BSimple(), BSimple::new));
+		assertEquals(Bean.MAX_VARIABLE_ID,
+				new CollOne<>(Bean.MAX_VARIABLE_ID, new BSimple(), BSimple::new).variableId());
 	}
 
 	@Test

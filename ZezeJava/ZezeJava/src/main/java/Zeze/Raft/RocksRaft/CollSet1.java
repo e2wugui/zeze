@@ -17,6 +17,11 @@ public class CollSet1<V> extends CollSet<V> {
 	private final int logTypeId;
 
 	public CollSet1(Class<V> valueClass) {
+		this(0, valueClass);
+	}
+
+	public CollSet1(int variableId, Class<V> valueClass) {
+		super(variableId);
 		valueCodecFuncs = SerializeHelper.createCodec(valueClass);
 		logTypeId = Zeze.Util.StableHash.hash32("Zeze.Raft.RocksRaft.LogSet1<" + Reflect.getStableName(valueClass) + '>');
 	}

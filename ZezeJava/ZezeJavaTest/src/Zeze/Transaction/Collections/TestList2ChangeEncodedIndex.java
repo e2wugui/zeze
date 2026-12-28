@@ -47,7 +47,7 @@ public class TestList2ChangeEncodedIndex {
 		var b = new BValue();
 		var c = new BValue();
 		var log = newLog(List.of(a, b, c));
-		var vlogB = new BeanChange(0, b);
+		var vlogB = new BeanChange(b);
 		Map2TestSupport.addField(vlogB, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogB);
 		log.finishCollect();
@@ -63,7 +63,7 @@ public class TestList2ChangeEncodedIndex {
 		var log = newLog(List.of(value));
 		var source = log.getSource();
 		Assertions.assertNotNull(source);
-		var child = new BeanChange(0, value);
+		var child = new BeanChange(value);
 		Map2TestSupport.addField(child, Map2TestSupport.intLog(1, 7));
 		Assertions.assertTrue(log.addChild(source, child));
 		Map2TestSupport.addField(child, Map2TestSupport.longLog(2, 11));
@@ -84,7 +84,7 @@ public class TestList2ChangeEncodedIndex {
 		var a = new BValue();
 		var other = new BValue();
 		var log = newLog(List.of(a, other, a)); // 同一引用出现两次
-		var vlogA = new BeanChange(0, a);
+		var vlogA = new BeanChange(a);
 		Map2TestSupport.addField(vlogA, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogA);
 		log.finishCollect();
@@ -134,7 +134,7 @@ public class TestList2ChangeEncodedIndex {
 		var a = new BValue();
 		var dead = new BValue(); // 不在最终列表
 		var log = newLog(List.of(a));
-		var vlogDead = new BeanChange(0, dead);
+		var vlogDead = new BeanChange(dead);
 		Map2TestSupport.addField(vlogDead, Map2TestSupport.intLog(1, 17));
 		log.addChild(log.getSource(), vlogDead);
 		log.finishCollect();
@@ -146,8 +146,8 @@ public class TestList2ChangeEncodedIndex {
 	@Test
 	public void testNullAndDifferentBeanTypeAreRemoved() {
 		var log = newLog(List.of(new BValue()));
-		log.addChild(log.getSource(), new BeanChange(0, null));
-		log.addChild(log.getSource(), new BeanChange(0, new EmptyBean()));
+		log.addChild(log.getSource(), new BeanChange(null));
+		log.addChild(log.getSource(), new BeanChange(new EmptyBean()));
 		log.finishCollect();
 
 		assertReplay(log, 0);
@@ -163,7 +163,7 @@ public class TestList2ChangeEncodedIndex {
 		delta.add(added);
 		delta.commit();
 		var log = (List2Change<BValue>)list.createChange(delta);
-		log.addChild(log.getSource(), new BeanChange(0, added));
+		log.addChild(log.getSource(), new BeanChange(added));
 		log.finishCollect();
 
 		var bb = ByteBuffer.Allocate();

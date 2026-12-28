@@ -48,15 +48,13 @@ public final class LegacyRocksDecodeChild extends Zeze.Raft.RocksRaft.Bean {
 
     public LegacyRocksDecodeChild() {
         _Number = 7;
-        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(Integer.class);
-        _Entries.variableId(3);
+        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(3, Integer.class);
     }
 
     public LegacyRocksDecodeChild(int _Number_, int _Scratch_) {
         _Number = _Number_;
         _Scratch = _Scratch_;
-        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(Integer.class);
-        _Entries.variableId(3);
+        _Entries = new Zeze.Raft.RocksRaft.CollList1<>(3, Integer.class);
     }
 
     public void assign(LegacyRocksDecodeChild other) {

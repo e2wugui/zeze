@@ -41,7 +41,7 @@ public class TestLogDynamicRoundTrip {
 		dynamic.setBean(inner);
 		dynamic.initRootInfo(newRootInfo(), parent);
 		var log = new LogDynamic(parent, 14, dynamic);
-		var innerLog = new BeanChange(0, inner);
+		var innerLog = new BeanChange(inner);
 		innerLog.addChild(EmptyBean.instance, Map2TestSupport.intLog(1, 77));
 		log.addChild(dynamic, innerLog);
 		// 即使宿主在延迟编码前已换成其他类型，编辑仍应标记原对象的编号。

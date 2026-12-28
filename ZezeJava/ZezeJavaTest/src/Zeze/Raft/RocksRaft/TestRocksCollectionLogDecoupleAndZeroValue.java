@@ -175,14 +175,11 @@ public class TestRocksCollectionLogDecoupleAndZeroValue {
 
 	@Test
 	public void collectionGetViewsWorkAcrossSavepointsForLog2AndSet1() {
-		var map = new CollMap2<Integer, BValue>(Integer.class, BValue.class);
-		var sortedMap = new CollSortedMap2<Integer, BValue>(Integer.class, BValue.class);
-		var set = new CollSet1<Integer>(Integer.class);
+		var map = new CollMap2<Integer, BValue>(1, Integer.class, BValue.class);
+		var sortedMap = new CollSortedMap2<Integer, BValue>(2, Integer.class, BValue.class);
+		var set = new CollSet1<Integer>(3, Integer.class);
 		var parent = new BValue();
 		var root = new Record.RootInfo(null, new TableKey("Views", 1));
-		map.variableId(1);
-		sortedMap.variableId(2);
-		set.variableId(3);
 		map.initRootInfo(root, parent);
 		sortedMap.initRootInfo(root, parent);
 		set.initRootInfo(root, parent);

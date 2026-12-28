@@ -17,8 +17,7 @@ public final class BLoadObservers extends Zeze.Raft.RocksRaft.Bean {
     }
 
     public BLoadObservers() {
-        _Observers = new Zeze.Raft.RocksRaft.CollSet1<>(String.class);
-        _Observers.variableId(1);
+        _Observers = new Zeze.Raft.RocksRaft.CollSet1<>(1, String.class);
     }
 
     public void assign(BLoadObservers other) {
