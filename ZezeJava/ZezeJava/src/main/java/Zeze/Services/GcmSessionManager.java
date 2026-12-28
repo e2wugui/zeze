@@ -811,25 +811,24 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 	void finishReclaim(H sender, Reclaim rpc, boolean conflict) {
 		var coord = host.getLeaseCoordinator();
-		boolean revoked = conflict;
+		boolean revoked = false;
 		boolean notLeader = false;
-		boolean alreadyExpired = false;
-		// 统一持 serverSlotLock 与 freezeReclaimEpoch / freezeAndRevoke 严格互斥，消除无锁抢占窗口与 IN_FLIGHT_RETRY 中间态
+		boolean frozen = false;
+		// 统一持 serverSlotLock 与 freezeReclaimEpoch / freezeAndRevoke 严格互斥，消除无锁抢占窗口与 IN_FLIGHT_RETRY 中间态；
+		// 判定吊销时在同一次 slotLock + sender.lock() 内直接完成冻结登记与摘除，杜绝释放锁后被并发 Reclaim 重试抢先完成
 		var slotLock = host.serverSlotLock(sender.serverId());
 		slotLock.lock();
 		try {
+			FrozenLease<H> frozenLease = null;
 			sender.lock();
 			try {
 				long nowBoot = BootClock.bootTimeNanos();
-				alreadyExpired = sender.isExpired(nowBoot);
+				boolean alreadyExpired = sender.isExpired(nowBoot);
 				boolean revokedLocal = coord.isEpochRevokedLocal(sender.permissionEpoch());
 				if (!revokedLocal && !coord.isLeaderAuthorityValid()) {
 					notLeader = true;
 				} else if (conflict || !sender.isActive() || alreadyExpired || revokedLocal) {
-					if (!revokedLocal && !coord.isLeaderAuthorityValid())
-						notLeader = true;
-					else
-						revoked = true;
+					revoked = true;
 				} else if (!sender.reclaimPending()) {
 					sender.refreshActiveLocked(nowBoot);
 				} else if (coord.tryCompleteReclaim(sender.permissionEpoch())) {
@@ -840,8 +839,22 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				} else {
 					revoked = true;
 				}
+				if (revoked && sender.isActive()) {
+					// 抗 GC 停顿顺序（t2 >= t1）：写本地吊销前复核领导权仍有效
+					if (!coord.isEpochRevokedLocal(sender.permissionEpoch()) && !coord.isLeaderAuthorityValid()) {
+						notLeader = true;
+						revoked = false;
+					} else {
+						frozenLease = freezeLocked(sender, coord, false, alreadyExpired);
+					}
+				}
 			} finally {
 				sender.unlock();
+			}
+			if (frozenLease != null) {
+				enqueueFrozenLeaseLocked(frozenLease, coord);
+				host.getSessions().remove(sender.serverId(), sender);
+				frozen = true;
 			}
 		} finally {
 			slotLock.unlock();
@@ -851,7 +864,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			return;
 		}
 		if (revoked) {
-			boolean frozen = freezeAndRevoke(sender, false, alreadyExpired, false);
 			rpc.SendResultCode(revokeResultErrorCode(coord, sender, frozen));
 			return;
 		}

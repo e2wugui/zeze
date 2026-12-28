@@ -3461,6 +3461,40 @@ public class TestGcmLeaseFenceAndFailover {
 				Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked,
 						GcmSessionManager.revokeResultErrorCode(coord, holderA, false),
 						"Concurrent expiry loser on empty session must return SessionRevoked, not BindConflict");
+
+				// P1-4：finishReclaim 遇 Modify 冲突必须在同一次 slotLock 内原子冻结并摘除 sessions，
+				// 后续同会话 Reclaim 重试绝不能在无锁空窗抢先完成 RECLAIM
+				int sidConflict = nextId.getAndIncrement();
+				long epConflict = coord.allocateEpochAndRegister(sidConflict, sidConflict * 100L);
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				var holderConflict = ((GcmSessionManager.Host)readField(sm, "host"))
+						.newHolder(sidConflict, sidConflict * 100L, epConflict, coord.getGcmTerm(), 0);
+				holderConflict.setReclaimPending(true);
+				sessions.put(sidConflict, holderConflict);
+				var reclaimRpc1 = new Zeze.Services.GlobalCacheManager.Reclaim() {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+					}
+				};
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				var smRaw = (GcmSessionManager)sm;
+				smRaw.finishReclaim(holderConflict, reclaimRpc1, true);
+				Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, reclaimRpc1.getResultCode(),
+						"finishReclaim(conflict=true) must immediately revoke session");
+				Assertions.assertFalse(holderConflict.isActive(),
+						"finishReclaim(conflict=true) must freeze holder atomically inside slotLock");
+				Assertions.assertNull(sessions.get(sidConflict),
+						"finishReclaim(conflict=true) must remove holder from sessions atomically inside slotLock");
+				Assertions.assertTrue(coord.isEpochRevokedLocal(epConflict),
+						"finishReclaim(conflict=true) must mark epoch locally revoked inside slotLock");
+				var reclaimRpc2 = new Zeze.Services.GlobalCacheManager.Reclaim() {
+					@Override
+					public void SendResult(Zeze.Net.Binary result) {
+					}
+				};
+				smRaw.finishReclaim(holderConflict, reclaimRpc2, false);
+				Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, reclaimRpc2.getResultCode(),
+						"Retry finishReclaim(conflict=false) must see SessionRevoked and never succeed");
 			} finally {
 				gcm.stop();
 			}
