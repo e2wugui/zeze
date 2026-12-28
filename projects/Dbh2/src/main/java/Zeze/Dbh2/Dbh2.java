@@ -1,5 +1,6 @@
 package Zeze.Dbh2;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Objects;
@@ -62,6 +63,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	private final AtomicBoolean migrationRunning = new AtomicBoolean();
 	private long lastAttemptTerm = -1L;
 	private long attemptInTerm = 0L;
+	private volatile @Nullable Dbh2Agent activeMigrationTargetAgent;
 	private volatile boolean closed;
 
 	public Locks getLocks() {
@@ -178,6 +180,15 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return;
 		closed = true;
 		logger.info("closeRaft: {}", raft.getName());
+		var migTarget = activeMigrationTargetAgent;
+		activeMigrationTargetAgent = null;
+		if (migTarget != null) {
+			try {
+				migTarget.close();
+			} catch (Exception e) {
+				logger.warn("closeRaft: close active migration targetAgent fail. {}", raft.getName(), e);
+			}
+		}
 		Exception first = null;
 		try {
 			raft.shutdown();
@@ -276,7 +287,14 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return errorCode(eKeyOutOfRange);
 
 		stateMachine.counterGet.incrementAndGet();
-		var value = bucket.get(r.Argument.getKey());
+		Binary value;
+		try {
+			value = bucket.get(r.Argument.getKey());
+		} catch (IllegalStateException ex) {
+			if (closed || bucket.getDb().isClosing())
+				return Procedure.RaftRetry;
+			throw ex;
+		}
 		if (!isReadLeaseFresh(readTerm))
 			return Procedure.RaftRetry;
 		long postCheck = checkPostReadDescriptor(d, bucket.getDescriptor(),
@@ -395,9 +413,18 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if ((r.Argument.isHasExclusiveStartKey() || startKey.size() > 0) && !bucket.inBucket(meta, startKey))
 			return errorCode(eKeyOutOfRange);
 
-		var bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
-				r.Argument.isDesc(), r.Argument.getPrefix(),
-				(key, it) -> r.Result.getKeyValues().add(new BWalkKeyValue.Data(key, new Binary(it.value()))));
+		boolean bucketEnd;
+		try {
+			bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
+					r.Argument.isDesc(), r.Argument.getPrefix(),
+					(key, it) -> r.Result.getKeyValues().add(new BWalkKeyValue.Data(key, new Binary(it.value()))));
+		} catch (IllegalStateException ex) {
+			if (closed || bucket.getDb().isClosing()) {
+				r.Result.getKeyValues().clear();
+				return Procedure.RaftRetry;
+			}
+			throw ex;
+		}
 		if (!isReadLeaseFresh(readTerm)) {
 			r.Result.getKeyValues().clear();
 			return Procedure.RaftRetry;
@@ -430,9 +457,18 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if ((r.Argument.isHasExclusiveStartKey() || startKey.size() > 0) && !bucket.inBucket(meta, startKey))
 			return errorCode(eKeyOutOfRange);
 
-		var bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
-				r.Argument.isDesc(), r.Argument.getPrefix(),
-				(key, it) -> r.Result.getKeys().add(key));
+		boolean bucketEnd;
+		try {
+			bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
+					r.Argument.isDesc(), r.Argument.getPrefix(),
+					(key, it) -> r.Result.getKeys().add(key));
+		} catch (IllegalStateException ex) {
+			if (closed || bucket.getDb().isClosing()) {
+				r.Result.getKeys().clear();
+				return Procedure.RaftRetry;
+			}
+			throw ex;
+		}
 		if (!isReadLeaseFresh(readTerm)) {
 			r.Result.getKeys().clear();
 			return Procedure.RaftRetry;
@@ -617,7 +653,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 			// 阶段 2A/2B/3：按当前状态推进导入与激活
 			var targetAgent = new Dbh2Agent(plan.getTargetBucket().getRaftConfig(), null, dbh2Config);
+			activeMigrationTargetAgent = targetAgent;
 			try {
+				if (closed)
+					return;
 				if (bucket.getState() == Bucket.State.MIGRATING) {
 					streamSnapshotToTarget(bucket, plan, targetAgent, startTerm, importFenceToken);
 					snapshotStreamedThisRun = true;
@@ -653,6 +692,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					targetAgent.activateBucket(plan.getMigrationId(), importFenceToken, plan.getTargetBucket());
 				}
 			} finally {
+				if (activeMigrationTargetAgent == targetAgent)
+					activeMigrationTargetAgent = null;
 				try {
 					targetAgent.close();
 				} catch (Exception ex) {
@@ -770,43 +811,59 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 	void streamSnapshotToTarget(Bucket bucket, BMigrationPlan.Data plan,
 								Dbh2Agent targetAgent, long expectedTerm, long importFenceToken) throws Exception {
-		// 使用受管 RocksIterator，避免直接持有裸 JNI Snapshot 与异步 close/restore 并发触发 UAF；
+		// 严禁跨网络 RPC 持有 RocksIterator（避免击穿 RocksDatabase 30s 关库排空预算触发 JNI UAF/SIGSEGV）：
+		// 每批扫描满 chunk 并记录游标后立刻关闭迭代器，再在迭代器外校验任期并执行网络导入；
 		// MIGRATING 期间的并发变更全部由 meta CF 脏键追踪并在 FROZEN 后回放终值。
 		verifyMigrationAuthority(expectedTerm, "snapshot stream");
 		var targetMeta = plan.getTargetBucket();
 		var keyFirst = plan.isIsMove() ? targetMeta.getKeyFirst() : plan.getSplitKey();
 		var keyLast = targetMeta.getKeyLast();
-		try (var it = bucket.getData().iterator()) {
-			if (keyFirst.size() == 0)
-				it.seekToFirst();
-			else
-				it.seek(keyFirst.copyIf());
-
-			int batchSize = Math.max(1, dbh2Config.getSplitPutCount());
-			var puts = new HashMap<Binary, Binary>(Math.min(batchSize, 1024) * 2);
+		int batchSize = Math.max(1, dbh2Config.getSplitPutCount());
+		var puts = new HashMap<Binary, Binary>(Math.min(batchSize, 1024) * 2);
+		var sentAny = false;
+		Binary lastKey = null;
+		while (true) {
+			verifyMigrationAuthority(expectedTerm, "snapshot stream");
+			puts.clear();
 			long batchBytes = 0L;
-			var sentAny = false;
-			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
-				verifyMigrationAuthority(expectedTerm, "snapshot stream");
-				var k = new Binary(it.key());
-				if (keyLast.size() > 0 && k.compareTo(keyLast) >= 0)
-					break;
-				var v = new Binary(it.value());
-				long entryBytes = (long)k.size() + v.size();
-				if (!puts.isEmpty() && (puts.size() >= batchSize || batchBytes + entryBytes > MAX_IMPORT_BATCH_BYTES)) {
-					sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, null);
-					puts.clear();
-					batchBytes = 0L;
-					sentAny = true;
+			boolean reachedEnd = false;
+			try (var it = bucket.getData().iterator()) {
+				if (lastKey == null) {
+					if (keyFirst.size() == 0)
+						it.seekToFirst();
+					else
+						it.seek(keyFirst.copyIf());
+				} else {
+					it.seek(lastKey.copyIf());
+					if (RocksDatabase.isValidOrThrow(it) && new Binary(it.key()).equals(lastKey))
+						it.next();
 				}
-				puts.put(k, v);
-				batchBytes += entryBytes;
+				while (RocksDatabase.isValidOrThrow(it)) {
+					var k = new Binary(it.key());
+					if (keyLast.size() > 0 && k.compareTo(keyLast) >= 0) {
+						reachedEnd = true;
+						break;
+					}
+					var v = new Binary(it.value());
+					long entryBytes = (long)k.size() + v.size();
+					if (!puts.isEmpty() && (puts.size() >= batchSize || batchBytes + entryBytes > MAX_IMPORT_BATCH_BYTES))
+						break;
+					puts.put(k, v);
+					lastKey = k;
+					batchBytes += entryBytes;
+					it.next();
+				}
+				if (!reachedEnd && !RocksDatabase.isValidOrThrow(it))
+					reachedEnd = true;
 			}
 			if (!puts.isEmpty() || !sentAny) {
 				// 至少发送 1 批（哪怕空批）以在目标桶推进 maxSourceTerm 并清空旧任期/旧尝试残留数据；发送前复核租约
-				verifyMigrationAuthority(expectedTerm, "snapshot stream final chunk");
+				verifyMigrationAuthority(expectedTerm, reachedEnd ? "snapshot stream final chunk" : "snapshot stream");
 				sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, null);
+				sentAny = true;
 			}
+			if (reachedEnd)
+				break;
 		}
 	}
 
@@ -816,33 +873,51 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		int batchSize = Math.max(1, dbh2Config.getSplitPutCount());
 		var puts = new HashMap<Binary, Binary>();
 		var deletes = new HashSet<Binary>();
-		long batchBytes = 0L;
-		try (var it = bucket.getMeta().iterator()) {
-			it.seek(new byte[]{Bucket.DIRTY_KEY_PREFIX});
-			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
-				var key = Bucket.decodeDirtyKey(it.key());
-				if (key == null)
-					break;
-				verifyMigrationAuthority(expectedTerm, "dirty delta stream");
-				var val = bucket.get(key);
-				long entryBytes = (long)key.size() + (val != null ? val.size() : 0);
-				if ((!puts.isEmpty() || !deletes.isEmpty())
-						&& (puts.size() + deletes.size() >= batchSize || batchBytes + entryBytes > MAX_IMPORT_BATCH_BYTES)) {
-					sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, deletes);
-					puts.clear();
-					deletes.clear();
-					batchBytes = 0L;
+		byte @Nullable [] lastRawMetaKey = null;
+		while (true) {
+			verifyMigrationAuthority(expectedTerm, "dirty delta stream");
+			puts.clear();
+			deletes.clear();
+			long batchBytes = 0L;
+			boolean reachedEnd = false;
+			try (var it = bucket.getMeta().iterator()) {
+				if (lastRawMetaKey == null) {
+					it.seek(new byte[]{Bucket.DIRTY_KEY_PREFIX});
+				} else {
+					it.seek(lastRawMetaKey);
+					if (RocksDatabase.isValidOrThrow(it) && Arrays.equals(it.key(), lastRawMetaKey))
+						it.next();
 				}
-				if (val != null)
-					puts.put(key, val);
-				else
-					deletes.add(key);
-				batchBytes += entryBytes;
+				while (RocksDatabase.isValidOrThrow(it)) {
+					var rawKey = it.key();
+					var key = Bucket.decodeDirtyKey(rawKey);
+					if (key == null) {
+						reachedEnd = true;
+						break;
+					}
+					var val = bucket.get(key);
+					long entryBytes = (long)key.size() + (val != null ? val.size() : 0);
+					if ((!puts.isEmpty() || !deletes.isEmpty())
+							&& (puts.size() + deletes.size() >= batchSize || batchBytes + entryBytes > MAX_IMPORT_BATCH_BYTES)) {
+						break;
+					}
+					if (val != null)
+						puts.put(key, val);
+					else
+						deletes.add(key);
+					lastRawMetaKey = rawKey;
+					batchBytes += entryBytes;
+					it.next();
+				}
+				if (!reachedEnd && !RocksDatabase.isValidOrThrow(it))
+					reachedEnd = true;
 			}
-		}
-		if (!puts.isEmpty() || !deletes.isEmpty()) {
-			verifyMigrationAuthority(expectedTerm, "dirty delta stream final chunk");
-			sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, deletes);
+			if (!puts.isEmpty() || !deletes.isEmpty()) {
+				verifyMigrationAuthority(expectedTerm, reachedEnd ? "dirty delta stream final chunk" : "dirty delta stream");
+				sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, deletes);
+			}
+			if (reachedEnd)
+				break;
 		}
 	}
 

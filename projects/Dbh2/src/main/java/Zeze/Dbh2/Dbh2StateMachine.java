@@ -293,10 +293,15 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public void setWriteOptions(WriteOptions options) {
-		writeOptions = options;
-		var b = bucket;
-		if (b != null)
-			b.setWriteOptions(options);
+		applyLock.lock();
+		try {
+			writeOptions = options;
+			var b = bucket;
+			if (b != null)
+				b.setWriteOptions(options);
+		} finally {
+			applyLock.unlock();
+		}
 	}
 
 	@Override

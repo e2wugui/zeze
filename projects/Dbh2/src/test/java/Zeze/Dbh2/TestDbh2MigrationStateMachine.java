@@ -619,4 +619,118 @@ public class TestDbh2MigrationStateMachine {
 			RaftBucketTopologySupport.stopBucket(dstNodes, dstAgent, rocksDst);
 		}
 	}
+
+	@Test
+	void testMigrationStreamsCloseIteratorsBeforeRpcAndReadHandlersRetryWhenClosing(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftSrc = buildRaftConfig(allocatePorts(3));
+		var rocksSrc = new RocksDatabase(tempDir.resolve("src-iter").toString());
+		var taskOneByOne = new TaskOneByOneByKey();
+		var srcNodes = RaftBucketTopologySupport.startBucket(rocksSrc, raftSrc, tempDir.resolve("si"), taskOneByOne);
+		var srcAgent = new Dbh2Agent(raftSrc);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(srcNodes);
+			RaftBucketTopologySupport.initServingBucket(srcAgent, "db", "t1", 21L, 1L);
+
+			// 写入空键与 5 个普通键，调小 splitPutCount=2 强制触发多批游标分页
+			long tid = 1;
+			put(srcAgent, 21L, 1L, tid++, Binary.Empty, val(0));
+			for (int i = 1; i <= 5; ++i)
+				put(srcAgent, 21L, 1L, tid++, key(i), val(i));
+
+			var srcLeader = RaftBucketTopologySupport.waitLeader(srcNodes);
+			var splitPutCountField = Dbh2Config.class.getDeclaredField("splitPutCount");
+			splitPutCountField.setAccessible(true);
+			splitPutCountField.setInt(srcLeader.getDbh2Config(), 2);
+			var srcBucket = requireNonNull(srcLeader.getStateMachine().getBucket());
+
+			var openIteratorsField = RocksDatabase.class.getDeclaredField("openIterators");
+			openIteratorsField.setAccessible(true);
+			var openIterators = (java.util.Set<?>)openIteratorsField.get(srcBucket.getDb());
+
+			var receivedPuts = new HashMap<Binary, Binary>();
+			var receivedDeletes = new HashSet<Binary>();
+			var chunkCount = new int[1];
+			var recordingAgent = new Dbh2Agent(raftSrc) {
+				@Override
+				public void importBatch(BImportBatch.Data arg) {
+					assertTrue(openIterators.isEmpty(),
+							"调用 importBatch 网络 RPC 期间绝不得持有任何未关闭的 RocksIterator");
+					chunkCount[0]++;
+					receivedPuts.putAll(arg.getPuts());
+					receivedDeletes.addAll(arg.getDeletes());
+				}
+			};
+			try {
+				var targetMeta = new BBucketMeta.Data();
+				targetMeta.setBucketId(22L);
+				targetMeta.setEpoch(1L);
+				targetMeta.setDatabaseName("db");
+				targetMeta.setTableName("t1");
+				targetMeta.setKeyFirst(Binary.Empty);
+				targetMeta.setKeyLast(Binary.Empty);
+				var plan = new BMigrationPlan.Data();
+				plan.setMigrationId(800L);
+				plan.setSourceBucketId(21L);
+				plan.setSourceEpoch(1L);
+				plan.setIsMove(true);
+				plan.setTargetBucket(targetMeta);
+				plan.setNewSourceEpoch(2L);
+
+				long term = srcLeader.getRaft().getLogSequence().getTerm();
+				srcLeader.streamSnapshotToTarget(srcBucket, plan, recordingAgent, term, Dbh2.encodeImportFenceToken(term, 1L));
+				assertEquals(3, chunkCount[0], "6 条记录按 batchSize=2 应恰好分页为 3 批");
+				assertEquals(6, receivedPuts.size());
+				assertEquals(val(0), receivedPuts.get(Binary.Empty));
+				for (int i = 1; i <= 5; ++i)
+					assertEquals(val(i), receivedPuts.get(key(i)));
+
+				// 进入 MIGRATING，制造多批脏键变更（含空键更新与普通键删除）再验证 streamDirtyDeltaToTarget 分页与 0 活跃迭代器
+				srcLeader.getRaft().appendLog(new LogBeginMigration(plan));
+				put(srcAgent, 21L, 1L, tid++, Binary.Empty, val(99));
+				delete(srcAgent, 21L, 1L, tid++, key(2));
+				put(srcAgent, 21L, 1L, tid++, key(4), val(44));
+				delete(srcAgent, 21L, 1L, tid++, key(5));
+
+				receivedPuts.clear();
+				receivedDeletes.clear();
+				chunkCount[0] = 0;
+				srcLeader.streamDirtyDeltaToTarget(srcBucket, plan, recordingAgent, term, Dbh2.encodeImportFenceToken(term, 1L));
+				assertEquals(2, chunkCount[0], "4 个脏键按 batchSize=2 应恰好分页为 2 批");
+				assertEquals(val(99), receivedPuts.get(Binary.Empty));
+				assertEquals(val(44), receivedPuts.get(key(4)));
+				assertTrue(receivedDeletes.contains(key(2)));
+				assertTrue(receivedDeletes.contains(key(5)));
+			} finally {
+				recordingAgent.close();
+			}
+
+			// 模拟并发关库（仅关闭底层 RocksDatabase 置 closing=true，而 stateMachine.bucket 引用尚未清空的竞态窗口）
+			srcBucket.getDb().close();
+			var getReq = new Zeze.Builtin.Dbh2.Get();
+			getReq.Argument.setDatabase("db");
+			getReq.Argument.setTable("t1");
+			getReq.Argument.setKey(key(1));
+			getReq.Argument.setExpectedBucketId(21L);
+			getReq.Argument.setExpectedEpoch(1L);
+			assertEquals(Zeze.Transaction.Procedure.RaftRetry, srcLeader.ProcessGetRequest(getReq),
+					"关库窗口下 ProcessGetRequest 必须返回 RaftRetry 而非抛出 IllegalStateException");
+
+			var walkReq = new Zeze.Builtin.Dbh2.Walk();
+			walkReq.Argument.setExpectedBucketId(21L);
+			walkReq.Argument.setExpectedEpoch(1L);
+			walkReq.Argument.setProposeLimit(10);
+			assertEquals(Zeze.Transaction.Procedure.RaftRetry, srcLeader.ProcessWalkRequest(walkReq),
+					"关库窗口下 ProcessWalkRequest 必须返回 RaftRetry");
+
+			var walkKeyReq = new Zeze.Builtin.Dbh2.WalkKey();
+			walkKeyReq.Argument.setExpectedBucketId(21L);
+			walkKeyReq.Argument.setExpectedEpoch(1L);
+			walkKeyReq.Argument.setProposeLimit(10);
+			assertEquals(Zeze.Transaction.Procedure.RaftRetry, srcLeader.ProcessWalkKeyRequest(walkKeyReq),
+					"关库窗口下 ProcessWalkKeyRequest 必须返回 RaftRetry");
+		} finally {
+			RaftBucketTopologySupport.stopBucket(srcNodes, srcAgent, rocksSrc);
+		}
+	}
 }
