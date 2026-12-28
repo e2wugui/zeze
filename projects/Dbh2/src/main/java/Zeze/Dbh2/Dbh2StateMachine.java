@@ -547,7 +547,12 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		}
 	}
 
-	public void endMove(BBucketMeta.Data to) {
+	public boolean endMove(BBucketMeta.Data to) {
+		if (!transactions.isEmpty() || !undonePending.isEmpty() || hasPendingSplitSync()) {
+			logger.warn("endMove deferred in apply: transactions={} undonePending={} pendingSplitSync={}",
+					transactions.size(), undonePending.size(), hasPendingSplitSync());
+			return false;
+		}
 		try (var it = requireBucket().getData().iterator()) {
 			// 先置死 meta 再 deleteToEnd，防止并发 Get 读到已删数据而误报“不存在”
 			//noinspection DataFlowIssue
@@ -562,14 +567,21 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 
 			it.seekToFirst();
 			requireBucket().deleteToEnd(it);
+			return true;
 		} catch (RocksDBException e) {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
+			return false;
 		}
 	}
 
-	public void endSplit(BBucketMeta.Data from, BBucketMeta.Data to) {
+	public boolean endSplit(BBucketMeta.Data from, BBucketMeta.Data to) {
+		if (!transactions.isEmpty() || !undonePending.isEmpty() || hasPendingSplitSync()) {
+			logger.warn("endSplit deferred in apply: transactions={} undonePending={} pendingSplitSync={}",
+					transactions.size(), undonePending.size(), hasPendingSplitSync());
+			return false;
+		}
 		try (var it = requireBucket().getData().iterator()) {
 			// 先收窄 meta 再 deleteToEnd，防止并发 Get 读到已删数据而误报“不存在”
 			requireBucket().setBucketMeta(from);
@@ -580,10 +592,12 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 
 			it.seek(from.getKeyLast().copyIf());
 			requireBucket().deleteToEnd(it);
+			return true;
 		} catch (RocksDBException e) {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
+			return false;
 		}
 	}
 

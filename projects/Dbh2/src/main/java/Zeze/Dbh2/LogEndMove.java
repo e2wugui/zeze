@@ -40,7 +40,8 @@ public class LogEndMove extends Log {
 	@Override
 	public void apply(RaftLog holder, StateMachine stateMachine) throws Exception {
 		var sm = (Dbh2StateMachine)stateMachine;
-		sm.endMove(Objects.requireNonNull(to));
+		if (!sm.endMove(Objects.requireNonNull(to)))
+			setApplyResultCode(Zeze.Transaction.Procedure.RaftRetry);
 	}
 
 	@Override

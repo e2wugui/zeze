@@ -363,7 +363,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		for (var e : r.Argument.getBatch().getPuts().entrySet()) {
 			var key = e.getKey();
 			var value = e.getValue();
-			if (!bucket.inBucket(key)) {
+			if (!bucket.inBucket(currentMeta, key)) {
 				var locate = splitHistory.locate(key);
 
 				if (null == locate || isLocateSelf(currentMeta, locate)
@@ -379,7 +379,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			}
 		}
 		for (var del : r.Argument.getBatch().getDeletes()) {
-			if (!bucket.inBucket(del)) {
+			if (!bucket.inBucket(currentMeta, del)) {
 				var locate = splitHistory.locate(del);
 
 				if (null == locate || isLocateSelf(currentMeta, locate)
@@ -1077,10 +1077,35 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		// 设置一个超时，每秒放行一次。
 		TaskSpec.ofAction(() -> getRaft().executeUserTask(() -> consumePrepareAndBlockAgain(isMove, serialNo))).scheduleNow(1000);
 
-		// 在队列中增加endSplit启动任务，先要处理完队列中的请求。
-		// 此时PrepareBatch已经被拦截，但是还有CommitBatch,UndoBatch等其他请求在处理。
-		// setupHandleIfNoTransaction 将在没有进行中的事务时触发。
-		getRaft().executeUserTask(() -> stateMachine.setupOneShotIfNoTransaction(() -> endSplit0(isMove, serialNo)));
+		// 在队列中追加 Raft HeartbeatLog 屏障：
+		// PrepareBatch 已下沉至 Raft apply 注册 transactions，挂闸后必须等此前已 appendLog 的 LogPrepareBatch
+		// 全部按日志序完成 apply，才检查无进行中事务并启动 endSplit0（零新状态）。
+		getRaft().executeUserTask(() -> {
+			if (!raft.isLeader()) {
+				releasePrepareGate();
+				return;
+			}
+			if (serialNo != splitSerialNo)
+				return;
+			try {
+				getRaft().appendBarrier((log, applied) -> getRaft().executeUserTask(() -> {
+					if (!raft.isLeader()) {
+						releasePrepareGate();
+						return;
+					}
+					if (serialNo != splitSerialNo)
+						return;
+					if (!Boolean.TRUE.equals(applied)) {
+						deferEndSplit(isMove, serialNo);
+						return;
+					}
+					stateMachine.setupOneShotIfNoTransaction(() -> endSplit0(isMove, serialNo));
+				}));
+			} catch (Throwable ex) {
+				logger.warn("blockPrepareUntilNoTransaction barrier appendLog failed. isMove={}", isMove, ex);
+				deferEndSplit(isMove, serialNo);
+			}
+		});
 	}
 
 	private void consumePrepareAndBlockAgain(boolean isMove, long serialNo) {
@@ -1192,7 +1217,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	}
 
 	private void endSplit2(RaftLog raftLog, Boolean result, boolean isMove, long serialNo) {
-		if (!result) {
+		if (!result || raftLog.getLog().getApplyResultCode() != 0L) {
 			if (!raft.isLeader() || serialNo == splitSerialNo)
 				releasePrepareGate();
 			try {

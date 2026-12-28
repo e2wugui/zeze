@@ -1359,6 +1359,10 @@ public class TestDbh2LeaseFenceBucketGuard {
 					() -> tx.replaceGuarded(LeaseFence.TABLE_NAME, k,
 							LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 1L), AbstractDbh2.eFenceAdvanceActive),
 					"R6 P2-5: Same-tx regressive nextSeq must throw FenceRejectedException");
+			Assertions.assertThrows(LeaseFence.FenceRejectedException.class,
+					() -> tx.replaceGuarded(LeaseFence.TABLE_NAME, k,
+							LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 3L), AbstractDbh2.eFenceAdvanceActive),
+					"Same-tx second checkAndAdvanceFence on identical slot must throw FenceRejectedException to prevent skipping first nextSeq");
 		} finally {
 			fakeMgr.stop();
 		}
@@ -1544,6 +1548,28 @@ public class TestDbh2LeaseFenceBucketGuard {
 			} finally {
 				undoneMap.remove(9103L);
 				sm.clearNoTransactionHandle();
+			}
+			// 7. endSplit / endMove 在 apply 阶段遇活跃 transactions 时必须确定性拒绝（返回 false / RaftRetry）且保留数据与 splitSyncQueue
+			var guardBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
+			guardBatch.setTid(9104L);
+			guardBatch.getPuts().put(conflictKey, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			Assertions.assertEquals(0L, sm.prepareBatch(guardBatch));
+			try {
+				var curMeta = java.util.Objects.requireNonNull(sm.getBucket().getBucketMeta());
+				var splitFrom = curMeta.copy();
+				var splitTo = curMeta.copy();
+				var endSplitLog = new LogEndSplit(splitFrom, splitTo);
+				endSplitLog.apply(null, sm);
+				Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, endSplitLog.getApplyResultCode(),
+						"LogEndSplit must deterministically reject with RaftRetry while active transactions exist");
+				var endMoveLog = new LogEndMove(splitTo);
+				endMoveLog.apply(null, sm);
+				Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, endMoveLog.getApplyResultCode(),
+						"LogEndMove must deterministically reject with RaftRetry while active transactions exist");
+				Assertions.assertNotEquals(Bucket.DeadBucketMetaBound, sm.getBucket().getBucketMeta().getKeyFirst(),
+						"Rejected LogEndMove must NOT mark bucket dead");
+			} finally {
+				sm.undoBatch(9104L, false);
 			}
 		} finally {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, db);

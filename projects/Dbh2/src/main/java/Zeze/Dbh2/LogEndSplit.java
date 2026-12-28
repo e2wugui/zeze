@@ -46,7 +46,8 @@ public class LogEndSplit extends Log {
 	@Override
 	public void apply(RaftLog holder, StateMachine stateMachine) throws Exception {
 		var sm = (Dbh2StateMachine)stateMachine;
-		sm.endSplit(Objects.requireNonNull(from), Objects.requireNonNull(to));
+		if (!sm.endSplit(Objects.requireNonNull(from), Objects.requireNonNull(to)))
+			setApplyResultCode(Zeze.Transaction.Procedure.RaftRetry);
 	}
 
 	@Override
