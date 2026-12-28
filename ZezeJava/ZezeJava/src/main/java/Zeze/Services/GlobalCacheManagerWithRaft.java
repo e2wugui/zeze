@@ -1058,13 +1058,7 @@ public class GlobalCacheManagerWithRaft
 					return AcquireShareFailed;
 				}
 
-				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
-				if (aliveRc != 0L) {
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-					rpc.Result.setState(StateInvalid);
-					return aliveRc;
-				}
+				// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销回滚丢弃 holder 的真实释放
 				var ModifyAcquired = serverAcquiredTemplate.openTable(modifyServerId);
 				if (reduceResultState.value == StateShare) {
 					ModifyAcquired.put(globalTableKey, newAcquiredState(StateShare));
@@ -1072,8 +1066,33 @@ public class GlobalCacheManagerWithRaft
 				} else {
 					ModifyAcquired.remove(globalTableKey);
 				}
-				SenderAcquired.put(globalTableKey, newAcquiredState(StateShare));
 				cs.setModify(-1);
+				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
+				if (aliveRc != 0L) {
+					if (aliveRc == Zeze.Transaction.Procedure.RaftRetry) {
+						cs.setAcquireStatePending(StateInvalid);
+						lockey.pulseAll();
+						rpc.Result.setState(StateInvalid);
+						return aliveRc;
+					}
+					if (cs.getModify() == -1 && cs.getShare().size() == 0) {
+						cs.setAcquireStatePending(StateRemoved);
+						globalStates.remove(globalTableKey);
+						Transaction.requireCurrent().runWhileRollback(() -> {
+							if (cs.getAcquireStatePending() == StateRemoved) {
+								cs.setAcquireStatePending(StateInvalid);
+								lockey.pulseAll();
+							}
+						});
+					} else {
+						cs.setAcquireStatePending(StateInvalid);
+					}
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					rpc.setResultCode(aliveRc);
+					return 0;
+				}
+				SenderAcquired.put(globalTableKey, newAcquiredState(StateShare));
 				cs.getShare().add(sender.serverId);
 				cs.setAcquireStatePending(StateInvalid);
 				lockey.pulseAll();
@@ -1240,15 +1259,35 @@ public class GlobalCacheManagerWithRaft
 					return AcquireModifyFailed;
 				}
 
-				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
-				if (aliveRc != 0L) {
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-					rpc.Result.setState(StateInvalid);
-					return aliveRc;
-				}
+				// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销回滚丢弃 holder 的真实释放
 				var ModifyAcquired = serverAcquiredTemplate.openTable(modifyServerId);
 				ModifyAcquired.remove(globalTableKey);
+				cs.setModify(-1);
+				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
+				if (aliveRc != 0L) {
+					if (aliveRc == Zeze.Transaction.Procedure.RaftRetry) {
+						cs.setAcquireStatePending(StateInvalid);
+						lockey.pulseAll();
+						rpc.Result.setState(StateInvalid);
+						return aliveRc;
+					}
+					if (cs.getModify() == -1 && cs.getShare().size() == 0) {
+						cs.setAcquireStatePending(StateRemoved);
+						globalStates.remove(globalTableKey);
+						Transaction.requireCurrent().runWhileRollback(() -> {
+							if (cs.getAcquireStatePending() == StateRemoved) {
+								cs.setAcquireStatePending(StateInvalid);
+								lockey.pulseAll();
+							}
+						});
+					} else {
+						cs.setAcquireStatePending(StateInvalid);
+					}
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					rpc.setResultCode(aliveRc);
+					return 0;
+				}
 				cs.setModify(sender.serverId);
 				cs.getShare().remove(sender.serverId);
 				SenderAcquired.put(globalTableKey, newAcquiredState(StateModify));
@@ -1341,16 +1380,23 @@ public class GlobalCacheManagerWithRaft
 					lockey.await();
 			}
 
-			// 仅移除仍处于 ACTIVE、任期匹配且未切代的其他已降级者；严禁剥离已冻结/已替换的旧持有者或自身
+			// 仅移除仍处于 ACTIVE、未超期未吊销、任期匹配且未切代的其他已降级者；严禁剥离已冻结/已替换的旧持有者或自身
+			long nowShareBoot = BootClock.bootTimeNanos();
+			boolean reducedAnyOther = false;
 			for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
 				CacheHolder succeed = it.value();
+				long succeedEp = succeed.permissionEpoch;
 				if (succeed.serverId != sender.serverId
 						&& succeed.leaseState == LeaseState.ACTIVE
 						&& succeed.leaderTerm == sender.leaderTerm
-						&& sessions.get(succeed.serverId) == succeed) {
+						&& sessions.get(succeed.serverId) == succeed
+						&& !succeed.isExpired(nowShareBoot)
+						&& (succeedEp <= 0 || (!leaseCoordinator.isEpochRevokedLocal(succeedEp)
+								&& !inFlightRevokes.contains(succeedEp)))) {
 					var KeyAcquired = serverAcquiredTemplate.openTable(succeed.serverId);
 					KeyAcquired.remove(globalTableKey);
 					cs.getShare().remove(succeed.serverId);
+					reducedAnyOther = true;
 				}
 			}
 
@@ -1372,6 +1418,24 @@ public class GlobalCacheManagerWithRaft
 
 			long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
 			if (aliveRc != 0L) {
+				if (reducedAnyOther && aliveRc != Zeze.Transaction.Procedure.RaftRetry) {
+					if (cs.getModify() == -1 && cs.getShare().size() == 0) {
+						cs.setAcquireStatePending(StateRemoved);
+						globalStates.remove(globalTableKey);
+						Transaction.requireCurrent().runWhileRollback(() -> {
+							if (cs.getAcquireStatePending() == StateRemoved) {
+								cs.setAcquireStatePending(StateInvalid);
+								lockey.pulseAll();
+							}
+						});
+					} else {
+						cs.setAcquireStatePending(StateInvalid);
+					}
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					rpc.setResultCode(aliveRc);
+					return 0;
+				}
 				cs.setAcquireStatePending(StateInvalid);
 				lockey.pulseAll();
 				rpc.Result.setState(StateInvalid);
