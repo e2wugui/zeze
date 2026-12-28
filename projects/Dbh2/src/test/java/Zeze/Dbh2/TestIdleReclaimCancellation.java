@@ -72,4 +72,60 @@ public class TestIdleReclaimCancellation {
 	public void cancellationCompletesWhenManagerMutexIsAvailable(@TempDir Path home) throws Exception {
 		checkCancellation(home, false);
 	}
+
+	@Test
+	public void concurrentColdOpenAndIdleReclaimNeverTriggerDuplicateAgentNode() throws Exception {
+		Task.tryInitThreadPool();
+		var raftString = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19681" ProxyHost="127.0.0.1" ProxyPort="19691"/>
+					<node Host="127.0.0.1" Port="19682" ProxyHost="127.0.0.1" ProxyPort="19692"/>
+					<node Host="127.0.0.1" Port="19683" ProxyHost="127.0.0.1" ProxyPort="19693"/>
+				</raft>
+				""";
+		var pool = new BucketClientPool(new Dbh2Config(), 1L);
+		pool.start();
+		try {
+			// 1. 8 线程并发冷启同一 raftString：按桶单飞，严禁撞上 ProxyAgent.addAgent duplicate agent node
+			int threads = 8;
+			var ready = new CountDownLatch(threads);
+			var go = new CountDownLatch(1);
+			var done = new CountDownLatch(threads);
+			var results = new Dbh2Agent[threads];
+			var error = new AtomicReference<@Nullable Throwable>();
+			for (int i = 0; i < threads; ++i) {
+				final int idx = i;
+				new Thread(() -> {
+					ready.countDown();
+					try {
+						go.await(5, TimeUnit.SECONDS);
+						results[idx] = pool.openBucket(raftString);
+					} catch (Throwable ex) {
+						error.compareAndSet(null, ex);
+					} finally {
+						done.countDown();
+					}
+				}, "cold-open-" + idx).start();
+			}
+			assertTrue(ready.await(5, TimeUnit.SECONDS));
+			go.countDown();
+			assertTrue(done.await(15, TimeUnit.SECONDS));
+			assertNull(error.get(), "并发冷启同桶绝不得抛出 duplicate agent node");
+			assertNotNull(results[0]);
+			for (int i = 1; i < threads; ++i)
+				assertSame(results[0], results[i], "同桶并发冷启必须共享同一 Dbh2Agent 实例");
+
+			// 2. 闲置回收与重建交错：reclaimIdleAgents 持 keyLock 完成 close() 后，重建成功且不报 duplicate agent node
+			Thread.sleep(20);
+			var reclaim = BucketClientPool.class.getDeclaredMethod("reclaimIdleAgents");
+			reclaim.setAccessible(true);
+			reclaim.invoke(pool);
+			var reopened = pool.openBucket(raftString);
+			assertNotNull(reopened);
+			assertNotSame(results[0], reopened, "闲置回收后再次打开应重建新实例且无节点冲突");
+		} finally {
+			pool.stop();
+		}
+	}
 }

@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
 import Zeze.Raft.ProxyAgent;
 import Zeze.Util.TaskSpec;
@@ -15,11 +16,16 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 共享桶 Raft 客户端连接池：被客户端 {@link Dbh2AgentManager} 与协调器 {@link CommitServer} 复用。
- * 热路径无锁查找、慢路径锁外建连与关连、周期回收超期闲置的旧桶代理。
+ * 热路径无锁查找、慢路径按桶单飞建连/回收（严守 ProxyAgent 节点唯一约束）、停机读写锁排空防停后泄漏。
  */
 public final class BucketClientPool extends ReentrantLock {
 	private static final Logger logger = LogManager.getLogger(BucketClientPool.class);
 	private static final long IDLE_RECLAIM_PERIOD_MS = 60_000L;
+
+	private static final class RefLock {
+		final ReentrantLock lock = new ReentrantLock();
+		int refs;
+	}
 
 	private final ProxyAgent proxyAgent;
 	private final Dbh2Config dbh2Config;
@@ -27,6 +33,9 @@ public final class BucketClientPool extends ReentrantLock {
 	private final Supplier<Set<String>> activeMainRaftsSupplier;
 	private final ConcurrentHashMap<String, Dbh2Agent> agents = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Long> agentActiveTimes = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, RefLock> keyLocks = new ConcurrentHashMap<>();
+	// 锁序：stopRwLock -> keyLock -> this (pool mutex)，严格无环
+	private final ReentrantReadWriteLock stopRwLock = new ReentrantReadWriteLock();
 	private volatile @Nullable Future<?> idleReclaimTask;
 	private volatile boolean stopped;
 
@@ -50,6 +59,22 @@ public final class BucketClientPool extends ReentrantLock {
 		proxyAgent.start();
 	}
 
+	private RefLock acquireKeyLock(String key) {
+		return keyLocks.compute(key, (__, prev) -> {
+			var rl = prev != null ? prev : new RefLock();
+			rl.refs++;
+			return rl;
+		});
+	}
+
+	private void releaseKeyLock(String key, RefLock target) {
+		keyLocks.computeIfPresent(key, (__, cur) -> {
+			if (cur != target)
+				return cur;
+			return --cur.refs <= 0 ? null : cur;
+		});
+	}
+
 	public Dbh2Agent openBucket(String raftString) {
 		if (stopped)
 			throw new IllegalStateException("BucketClientPool stopped.");
@@ -61,43 +86,55 @@ public final class BucketClientPool extends ReentrantLock {
 				return agent;
 			}
 		}
-		logger.info("openBucket: new Dbh2Agent");
-		Dbh2Agent created;
+		stopRwLock.readLock().lock();
 		try {
-			created = new Dbh2Agent(raftString, proxyAgent, dbh2Config);
-		} catch (Exception e) {
-			throw new RuntimeException(e);
-		}
-		Dbh2Agent winner = null;
-		boolean needCloseCreated = false;
-		lock();
-		try {
-			if (stopped) {
-				needCloseCreated = true;
-			} else {
-				var existing = agents.putIfAbsent(raftString, created);
-				if (existing != null) {
-					winner = existing;
-					needCloseCreated = true;
-				} else {
-					winner = created;
+			if (stopped)
+				throw new IllegalStateException("BucketClientPool stopped.");
+			var keyLock = acquireKeyLock(raftString);
+			try {
+				keyLock.lock.lock();
+				try {
+					if (stopped)
+						throw new IllegalStateException("BucketClientPool stopped.");
+					var existing = agents.get(raftString);
+					if (existing != null) {
+						agentActiveTimes.put(raftString, System.currentTimeMillis());
+						startIdleReclaim();
+						return existing;
+					}
+					logger.info("openBucket: new Dbh2Agent");
+					Dbh2Agent created;
+					try {
+						created = new Dbh2Agent(raftString, proxyAgent, dbh2Config);
+					} catch (Exception e) {
+						throw new RuntimeException(e);
+					}
+					lock();
+					try {
+						if (stopped) {
+							try {
+								created.close();
+							} catch (Exception ex) {
+								logger.warn("openBucket close stopped agent fail", ex);
+							}
+							throw new IllegalStateException("BucketClientPool stopped.");
+						}
+						agents.put(raftString, created);
+						agentActiveTimes.put(raftString, System.currentTimeMillis());
+					} finally {
+						unlock();
+					}
+					startIdleReclaim();
+					return created;
+				} finally {
+					keyLock.lock.unlock();
 				}
-				agentActiveTimes.put(raftString, System.currentTimeMillis());
+			} finally {
+				releaseKeyLock(raftString, keyLock);
 			}
 		} finally {
-			unlock();
+			stopRwLock.readLock().unlock();
 		}
-		if (needCloseCreated) {
-			try {
-				created.close();
-			} catch (Exception ex) {
-				logger.warn("openBucket close loser/stopped agent fail", ex);
-			}
-			if (winner == null)
-				throw new IllegalStateException("BucketClientPool stopped.");
-		}
-		startIdleReclaim();
-		return winner;
 	}
 
 	private void startIdleReclaim() {
@@ -116,77 +153,118 @@ public final class BucketClientPool extends ReentrantLock {
 	}
 
 	private void reclaimIdleAgents() {
-		if (!tryLock())
+		if (stopped || !stopRwLock.readLock().tryLock())
 			return;
-		var toClose = new ArrayList<Dbh2Agent>();
 		try {
-			if (stopped)
+			if (!tryLock())
 				return;
-			var now = System.currentTimeMillis();
-			var mainRafts = activeMainRaftsSupplier.get();
-			for (var e : agents.entrySet()) {
-				var raft = e.getKey();
-				if (mainRafts.contains(raft))
-					continue;
-				var removed = new Dbh2Agent[1];
-				agentActiveTimes.compute(raft, (k, active) -> {
-					if (active == null || now - active < idleTimeoutMs)
-						return active;
-					removed[0] = agents.remove(k);
-					return null;
-				});
-				if (null != removed[0])
-					toClose.add(removed[0]);
+			ArrayList<String> candidates = null;
+			try {
+				if (stopped)
+					return;
+				var now = System.currentTimeMillis();
+				var mainRafts = activeMainRaftsSupplier.get();
+				for (var e : agents.entrySet()) {
+					var raft = e.getKey();
+					if (mainRafts.contains(raft))
+						continue;
+					var active = agentActiveTimes.get(raft);
+					if (active != null && now - active >= idleTimeoutMs) {
+						if (candidates == null)
+							candidates = new ArrayList<>();
+						candidates.add(raft);
+					}
+				}
+			} finally {
+				unlock();
+			}
+			if (candidates == null)
+				return;
+			for (var raft : candidates) {
+				if (stopped)
+					return;
+				var keyLock = acquireKeyLock(raft);
+				try {
+					if (!keyLock.lock.tryLock())
+						continue;
+					try {
+						if (stopped || activeMainRaftsSupplier.get().contains(raft))
+							continue;
+						var removed = new Dbh2Agent[1];
+						agentActiveTimes.compute(raft, (k, active) -> {
+							if (active == null || System.currentTimeMillis() - active < idleTimeoutMs)
+								return active;
+							removed[0] = agents.remove(k);
+							return null;
+						});
+						if (null != removed[0]) {
+							// 在持 keyLock 内同步完成 close()（含 proxyAgent.removeAgent），
+							// 严防同桶并发 openBucket 在 removeAgent 前抢先 addAgent 触发 duplicate agent node
+							try {
+								removed[0].close();
+							} catch (Exception ex) {
+								logger.error("reclaim idle agent close fail", ex);
+							}
+						}
+					} finally {
+						keyLock.lock.unlock();
+					}
+				} finally {
+					releaseKeyLock(raft, keyLock);
+				}
 			}
 		} finally {
-			unlock();
-		}
-		for (var agent : toClose) {
-			try {
-				agent.close();
-			} catch (Exception ex) {
-				logger.error("reclaim idle agent close fail", ex);
-			}
+			stopRwLock.readLock().unlock();
 		}
 	}
 
 	public void stop() throws Exception {
 		boolean alreadyStopped;
 		Future<?> reclaimTask;
-		ArrayList<Dbh2Agent> snapshot;
 		lock();
 		try {
 			alreadyStopped = stopped;
 			stopped = true;
 			reclaimTask = idleReclaimTask;
 			idleReclaimTask = null;
-			snapshot = new ArrayList<>(agents.values());
-			agents.clear();
-			agentActiveTimes.clear();
 		} finally {
 			unlock();
 		}
 		if (reclaimTask != null)
 			reclaimTask.cancel(false);
-		Exception first = null;
-		if (!alreadyStopped) {
+		stopRwLock.writeLock().lock();
+		try {
+			ArrayList<Dbh2Agent> snapshot;
+			lock();
 			try {
-				proxyAgent.stop();
-			} catch (Exception e) {
-				first = e;
-				logger.error("stop proxyAgent fail", e);
+				snapshot = new ArrayList<>(agents.values());
+				agents.clear();
+				agentActiveTimes.clear();
+			} finally {
+				unlock();
 			}
-		}
-		for (var agent : snapshot) {
-			try {
-				agent.close();
-			} catch (Exception e) {
-				if (first == null)
+			Exception first = null;
+			if (!alreadyStopped) {
+				try {
+					proxyAgent.stop();
+				} catch (Exception e) {
 					first = e;
-				logger.error("stop Dbh2Agent fail", e);
+					logger.error("stop proxyAgent fail", e);
+				}
 			}
+			for (var agent : snapshot) {
+				try {
+					agent.close();
+				} catch (Exception e) {
+					if (first == null)
+						first = e;
+					logger.error("stop Dbh2Agent fail", e);
+				}
+			}
+			if (first != null)
+				throw first;
+		} finally {
+			stopRwLock.writeLock().unlock();
 		}
-		if (first != null)
-			throw first;
 	}
 }

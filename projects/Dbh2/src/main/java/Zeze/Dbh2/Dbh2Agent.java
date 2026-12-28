@@ -77,7 +77,20 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 		this.raftConfigString = raftConfigString;
 		var raftConf = RaftConfig.loadFromString(raftConfigString);
 		raftClient = new Agent("dbh2.raft", raftConf, null, proxyAgent);
-		initRaftClient();
+		try {
+			initRaftClient();
+		} catch (Throwable ex) {
+			try {
+				raftClient.stop();
+			} catch (Throwable cleanup) {
+				ex.addSuppressed(cleanup);
+			}
+			if (ex instanceof Exception e)
+				throw e;
+			if (ex instanceof Error err)
+				throw err;
+			throw new RuntimeException(ex);
+		}
 	}
 
 	public Dbh2Agent(String raftConfigString,
@@ -88,7 +101,20 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 		this.raftConfigString = raftConfigString;
 		var raftConf = RaftConfig.loadFromString(raftConfigString);
 		raftClient = new Agent("dbh2.raft", raftConf, null, netClientFactory, proxyAgent);
-		initRaftClient();
+		try {
+			initRaftClient();
+		} catch (Throwable ex) {
+			try {
+				raftClient.stop();
+			} catch (Throwable cleanup) {
+				ex.addSuppressed(cleanup);
+			}
+			if (ex instanceof Exception e)
+				throw e;
+			if (ex instanceof Error err)
+				throw err;
+			throw new RuntimeException(ex);
+		}
 	}
 
 	private void initRaftClient() throws Exception {
