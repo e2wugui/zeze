@@ -38,12 +38,9 @@ public final class BBind extends Zeze.Transaction.Bean implements BBindReadOnly 
         return new Zeze.Transaction.Collections.PSet1ReadOnly<>(_linkSids);
     }
 
-    @SuppressWarnings("deprecation")
     public BBind() {
-        _modules = new Zeze.Transaction.Collections.PMap2<>(meta2_modules);
-        _modules.variableId(1);
-        _linkSids = new Zeze.Transaction.Collections.PSet1<>(meta1_linkSids);
-        _linkSids.variableId(2);
+        _modules = new Zeze.Transaction.Collections.PMap2<>(1, meta2_modules);
+        _linkSids = new Zeze.Transaction.Collections.PSet1<>(2, meta1_linkSids);
     }
 
     @Override

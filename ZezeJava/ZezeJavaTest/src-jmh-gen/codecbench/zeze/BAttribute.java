@@ -65,11 +65,9 @@ public final class BAttribute extends Zeze.Transaction.Bean implements BAttribut
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_value, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAttribute() {
     }
 
-    @SuppressWarnings("deprecation")
     public BAttribute(int _type_, long _value_) {
         _type = _type_;
         _value = _value_;

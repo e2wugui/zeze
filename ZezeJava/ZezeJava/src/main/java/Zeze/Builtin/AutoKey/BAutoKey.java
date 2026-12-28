@@ -42,11 +42,9 @@ public final class BAutoKey extends Zeze.Transaction.Bean implements BAutoKeyRea
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_NextId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAutoKey() {
     }
 
-    @SuppressWarnings("deprecation")
     public BAutoKey(long _NextId_) {
         _NextId = _NextId_;
     }

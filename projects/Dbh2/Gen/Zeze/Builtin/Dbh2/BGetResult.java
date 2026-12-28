@@ -67,12 +67,10 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 2, vh_Value, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BGetResult() {
         _Value = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BGetResult(boolean _Null_, Zeze.Net.@Nullable Binary _Value_) {
         _Null = _Null_;
         if (_Value_ == null)

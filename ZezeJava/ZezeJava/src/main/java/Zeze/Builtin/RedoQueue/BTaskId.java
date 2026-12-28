@@ -42,11 +42,9 @@ public final class BTaskId extends Zeze.Transaction.Bean implements BTaskIdReadO
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_TaskId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTaskId() {
     }
 
-    @SuppressWarnings("deprecation")
     public BTaskId(long _TaskId_) {
         _TaskId = _TaskId_;
     }

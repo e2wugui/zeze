@@ -115,13 +115,11 @@ public final class BGetTokenRes extends Zeze.Transaction.Bean implements BGetTok
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 4, vh_addr, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BGetTokenRes() {
         _context = Zeze.Net.Binary.Empty;
         _addr = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BGetTokenRes(Zeze.Net.@Nullable Binary _context_, long _count_, long _time_, @Nullable String _addr_) {
         if (_context_ == null)
             _context_ = Zeze.Net.Binary.Empty;

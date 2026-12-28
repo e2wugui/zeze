@@ -78,18 +78,14 @@ public final class BLinkedMapNode extends Zeze.Transaction.Bean implements BLink
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Values);
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkedMapNode() {
-        _Values = new Zeze.Transaction.Collections.PList2<>(meta1_Values);
-        _Values.variableId(3);
+        _Values = new Zeze.Transaction.Collections.PList2<>(3, meta1_Values);
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkedMapNode(long _PrevNodeId_, long _NextNodeId_) {
         _PrevNodeId = _PrevNodeId_;
         _NextNodeId = _NextNodeId_;
-        _Values = new Zeze.Transaction.Collections.PList2<>(meta1_Values);
-        _Values.variableId(3);
+        _Values = new Zeze.Transaction.Collections.PList2<>(3, meta1_Values);
     }
 
     @Override

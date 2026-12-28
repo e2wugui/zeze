@@ -23,10 +23,8 @@ public final class BOfflineTimers extends Zeze.Transaction.Bean implements BOffl
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_OfflineTimers);
     }
 
-    @SuppressWarnings("deprecation")
     public BOfflineTimers() {
-        _OfflineTimers = new Zeze.Transaction.Collections.PMap1<>(meta2_OfflineTimers);
-        _OfflineTimers.variableId(1);
+        _OfflineTimers = new Zeze.Transaction.Collections.PMap1<>(1, meta2_OfflineTimers);
     }
 
     @Override

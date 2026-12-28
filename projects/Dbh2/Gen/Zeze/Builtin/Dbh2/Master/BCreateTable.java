@@ -69,13 +69,11 @@ public final class BCreateTable extends Zeze.Transaction.Bean implements BCreate
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_Table, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCreateTable() {
         _Database = "";
         _Table = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BCreateTable(@Nullable String _Database_, @Nullable String _Table_) {
         if (_Database_ == null)
             _Database_ = "";

@@ -45,12 +45,10 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
         _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 1, vh_KeyValue, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public ExternalKeyDefaults() {
         _KeyValue = new Zeze.Util.Id128(1L, 2L);
     }
 
-    @SuppressWarnings("deprecation")
     public ExternalKeyDefaults(Zeze.Util.@Nullable Id128 _KeyValue_) {
         if (_KeyValue_ == null)
             _KeyValue_ = new Zeze.Util.Id128(1L, 2L);
@@ -87,7 +85,6 @@ public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements 
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private ExternalKeyDefaults(ExternalKeyDefaults _o_) {
         setKeyValue(_o_.getKeyValue());
         _unknown_ = _o_._unknown_;

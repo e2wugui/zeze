@@ -91,12 +91,10 @@ public final class BReadWriteLock extends Zeze.Transaction.Bean implements BRead
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_TimeoutMs, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BReadWriteLock() {
         _LockName = new Zeze.Builtin.Threading.BLockName();
     }
 
-    @SuppressWarnings("deprecation")
     public BReadWriteLock(Zeze.Builtin.Threading.@Nullable BLockName _LockName_, int _OperateType_, int _TimeoutMs_) {
         if (_LockName_ == null)
             _LockName_ = new Zeze.Builtin.Threading.BLockName();
@@ -141,7 +139,6 @@ public final class BReadWriteLock extends Zeze.Transaction.Bean implements BRead
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BReadWriteLock(BReadWriteLock _o_) {
         setLockName(_o_.getLockName());
         setOperateType(_o_.getOperateType());

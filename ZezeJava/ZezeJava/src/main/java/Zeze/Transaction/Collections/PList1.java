@@ -22,11 +22,16 @@ public class PList1<V> extends PList<V> {
 	protected final List1Meta<V> meta;
 
 	public PList1(Class<V> valueClass) {
-		meta = List1Meta.get(valueClass);
+		this(0, List1Meta.get(valueClass));
 	}
 
 	// meta 须来自 List1Meta 工厂（已拦截 Bean 类型），供生成代码静态持有。
 	public PList1(List1Meta<V> meta) {
+		this(0, meta);
+	}
+
+	public PList1(int variableId, List1Meta<V> meta) {
+		super(variableId);
 		this.meta = meta;
 	}
 

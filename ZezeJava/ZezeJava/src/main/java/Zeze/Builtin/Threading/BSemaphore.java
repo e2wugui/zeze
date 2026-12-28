@@ -91,12 +91,10 @@ public final class BSemaphore extends Zeze.Transaction.Bean implements BSemaphor
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_TimeoutMs, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSemaphore() {
         _LockName = new Zeze.Builtin.Threading.BLockName();
     }
 
-    @SuppressWarnings("deprecation")
     public BSemaphore(Zeze.Builtin.Threading.@Nullable BLockName _LockName_, int _Permits_, int _TimeoutMs_) {
         if (_LockName_ == null)
             _LockName_ = new Zeze.Builtin.Threading.BLockName();
@@ -141,7 +139,6 @@ public final class BSemaphore extends Zeze.Transaction.Bean implements BSemaphor
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BSemaphore(BSemaphore _o_) {
         setLockName(_o_.getLockName());
         setPermits(_o_.getPermits());

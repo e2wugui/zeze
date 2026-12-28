@@ -106,25 +106,17 @@ public final class BRoleSocial extends Zeze.Transaction.Bean implements BRoleSoc
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 5, vh_Signature, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleSocial() {
-        _Friends = new Zeze.Transaction.Collections.PMap2<>(meta2_Friends);
-        _Friends.variableId(1);
-        _Blocked = new Zeze.Transaction.Collections.PSet1<>(meta1_Blocked);
-        _Blocked.variableId(2);
-        _RecentPartners = new Zeze.Transaction.Collections.PList1<>(meta1_RecentPartners);
-        _RecentPartners.variableId(3);
+        _Friends = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Friends);
+        _Blocked = new Zeze.Transaction.Collections.PSet1<>(2, meta1_Blocked);
+        _RecentPartners = new Zeze.Transaction.Collections.PList1<>(3, meta1_RecentPartners);
         _Signature = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleSocial(int _MailCount_, @Nullable String _Signature_) {
-        _Friends = new Zeze.Transaction.Collections.PMap2<>(meta2_Friends);
-        _Friends.variableId(1);
-        _Blocked = new Zeze.Transaction.Collections.PSet1<>(meta1_Blocked);
-        _Blocked.variableId(2);
-        _RecentPartners = new Zeze.Transaction.Collections.PList1<>(meta1_RecentPartners);
-        _RecentPartners.variableId(3);
+        _Friends = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Friends);
+        _Blocked = new Zeze.Transaction.Collections.PSet1<>(2, meta1_Blocked);
+        _RecentPartners = new Zeze.Transaction.Collections.PList1<>(3, meta1_RecentPartners);
         _MailCount = _MailCount_;
         if (_Signature_ == null)
             _Signature_ = "";

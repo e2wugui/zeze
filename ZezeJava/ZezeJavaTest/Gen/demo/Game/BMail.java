@@ -172,19 +172,15 @@ public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 7, vh_CreateTimeMs, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BMail() {
-        _Items = new Zeze.Transaction.Collections.PMap2<>(meta2_Items);
-        _Items.variableId(3);
+        _Items = new Zeze.Transaction.Collections.PMap2<>(3, meta2_Items);
         _Title = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BMail(long _From_, long _Money_, boolean _Claimed_, long _MailId_, @Nullable String _Title_, long _CreateTimeMs_) {
         _From = _From_;
         _Money = _Money_;
-        _Items = new Zeze.Transaction.Collections.PMap2<>(meta2_Items);
-        _Items.variableId(3);
+        _Items = new Zeze.Transaction.Collections.PMap2<>(3, meta2_Items);
         _Claimed = _Claimed_;
         _MailId = _MailId_;
         if (_Title_ == null)

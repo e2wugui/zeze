@@ -42,11 +42,9 @@ public final class Amount extends Zeze.Transaction.Bean implements AmountReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_amount, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public Amount() {
     }
 
-    @SuppressWarnings("deprecation")
     public Amount(int _amount_) {
         _amount = _amount_;
     }

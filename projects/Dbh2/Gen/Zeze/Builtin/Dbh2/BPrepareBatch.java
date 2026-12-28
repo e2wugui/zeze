@@ -154,16 +154,13 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         return _Batch.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BPrepareBatch() {
         _Master = "";
         _Database = "";
         _Table = "";
-        _Batch = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBatch(), Zeze.Builtin.Dbh2.BBatch::new);
-        _Batch.variableId(6);
+        _Batch = new Zeze.Transaction.Collections.CollOne<>(6, new Zeze.Builtin.Dbh2.BBatch(), Zeze.Builtin.Dbh2.BBatch::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BPrepareBatch(@Nullable String _Master_, @Nullable String _Database_, @Nullable String _Table_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
         if (_Master_ == null)
             _Master_ = "";
@@ -176,8 +173,7 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         _Table = _Table_;
         _ExpectedBucketId = _ExpectedBucketId_;
         _ExpectedEpoch = _ExpectedEpoch_;
-        _Batch = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBatch(), Zeze.Builtin.Dbh2.BBatch::new);
-        _Batch.variableId(6);
+        _Batch = new Zeze.Transaction.Collections.CollOne<>(6, new Zeze.Builtin.Dbh2.BBatch(), Zeze.Builtin.Dbh2.BBatch::new);
     }
 
     @Override
@@ -227,15 +223,13 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BPrepareBatch(BPrepareBatch _o_) {
         setMaster(_o_.getMaster());
         setDatabase(_o_.getDatabase());
         setTable(_o_.getTable());
         setExpectedBucketId(_o_.getExpectedBucketId());
         setExpectedEpoch(_o_.getExpectedEpoch());
-        _Batch = new Zeze.Transaction.Collections.CollOne<>(_o_._Batch.getValue().copy(), Zeze.Builtin.Dbh2.BBatch::new);
-        _Batch.variableId(6);
+        _Batch = new Zeze.Transaction.Collections.CollOne<>(6, _o_._Batch.getValue().copy(), Zeze.Builtin.Dbh2.BBatch::new);
         _unknown_ = _o_._unknown_;
     }
 

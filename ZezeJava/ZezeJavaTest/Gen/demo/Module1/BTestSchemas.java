@@ -65,11 +65,9 @@ public final class BTestSchemas extends Zeze.Transaction.Bean implements BTestSc
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_Var2, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTestSchemas() {
     }
 
-    @SuppressWarnings("deprecation")
     public BTestSchemas(long _Var1_, long _Var2_) {
         _Var1 = _Var1_;
         _Var2 = _Var2_;

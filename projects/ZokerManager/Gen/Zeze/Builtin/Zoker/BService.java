@@ -95,14 +95,12 @@ public final class BService extends Zeze.Transaction.Bean implements BServiceRea
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_Ps, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BService() {
         _ServiceName = "";
         _State = "";
         _Ps = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BService(@Nullable String _ServiceName_, @Nullable String _State_, @Nullable String _Ps_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

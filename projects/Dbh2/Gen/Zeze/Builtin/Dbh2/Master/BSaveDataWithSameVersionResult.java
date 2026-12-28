@@ -42,11 +42,9 @@ public final class BSaveDataWithSameVersionResult extends Zeze.Transaction.Bean 
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Version, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSaveDataWithSameVersionResult() {
     }
 
-    @SuppressWarnings("deprecation")
     public BSaveDataWithSameVersionResult(long _Version_) {
         _Version = _Version_;
     }

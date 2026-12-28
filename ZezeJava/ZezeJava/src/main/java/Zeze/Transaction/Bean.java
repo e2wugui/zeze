@@ -33,6 +33,12 @@ public abstract non-sealed class Bean implements TypedSerializable {
 
 	/** 当前进程内的对象标识，用于定位此 Bean 各字段的事务日志。 */
 	private transient final long objectId = objectIdGen.addAndGet(OBJECT_ID_STEP);
+	/**
+	 * 此对象对应的声明字段编号，构造时确定。
+	 * 根 Bean、独立对象及没有独立声明字段的容器元素通常为 0。
+	 * Map 元素的键和 List 元素的下标由容器管理。
+	 */
+	private transient final int variableId;
 
 	/** 所属记录的信息。同一条记录中的受管 Bean 共享此信息，未受管时为 null。 */
 	protected transient @Nullable RootInfo rootInfo;
@@ -40,10 +46,8 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	/** 直接包含此 Bean 的父对象。记录根 Bean 没有父对象。 */
 	private transient @Nullable Bean parent;
 
-	/** 此 Bean 在父对象中的字段编号，用于定位字段及其变更。 */
-	private transient int variableId;
-
 	public Bean() {
+		this(0);
 	}
 
 	public Bean(int variableId) {
@@ -64,11 +68,6 @@ public abstract non-sealed class Bean implements TypedSerializable {
 
 	public final int variableId() {
 		return variableId;
-	}
-
-	@Deprecated // 这个方法应该仅用于内部。
-	public final void variableId(int value) {
-		variableId = value;
 	}
 
 	/**

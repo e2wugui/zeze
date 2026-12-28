@@ -92,13 +92,11 @@ public final class BLinkInfo extends Zeze.Transaction.Bean implements BLinkInfoR
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 3, vh_Extra, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkInfo() {
         _Ip = "";
         _Extra = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkInfo(@Nullable String _Ip_, int _Port_, Zeze.Net.@Nullable Binary _Extra_) {
         if (_Ip_ == null)
             _Ip_ = "";

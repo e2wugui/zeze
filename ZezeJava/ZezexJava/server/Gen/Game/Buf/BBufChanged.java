@@ -72,20 +72,14 @@ public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChan
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_ChangeTag, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBufChanged() {
-        _Replace = new Zeze.Transaction.Collections.PMap2<>(meta2_Replace);
-        _Replace.variableId(1);
-        _Remove = new Zeze.Transaction.Collections.PSet1<>(meta1_Remove);
-        _Remove.variableId(2);
+        _Replace = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Replace);
+        _Remove = new Zeze.Transaction.Collections.PSet1<>(2, meta1_Remove);
     }
 
-    @SuppressWarnings("deprecation")
     public BBufChanged(int _ChangeTag_) {
-        _Replace = new Zeze.Transaction.Collections.PMap2<>(meta2_Replace);
-        _Replace.variableId(1);
-        _Remove = new Zeze.Transaction.Collections.PSet1<>(meta1_Remove);
-        _Remove.variableId(2);
+        _Replace = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Replace);
+        _Remove = new Zeze.Transaction.Collections.PSet1<>(2, meta1_Remove);
         _ChangeTag = _ChangeTag_;
     }
 

@@ -79,13 +79,11 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
         return _Value;
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkedMapNodeValue() {
         _Id = "";
         _Value = new DynamicBean_Value();
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkedMapNodeValue(@Nullable String _Id_) {
         if (_Id_ == null)
             _Id_ = "";
@@ -108,7 +106,6 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BLinkedMapNodeValue(BLinkedMapNodeValue _o_) {
         setId(_o_.getId());
         _Value = _o_._Value.copy();

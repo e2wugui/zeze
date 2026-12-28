@@ -57,18 +57,14 @@ public final class Bean1 extends Zeze.Transaction.Collections.MapValueBean imple
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_V2);
     }
 
-    @SuppressWarnings("deprecation")
     public Bean1() {
         _V1 = 1;
-        _V2 = new Zeze.Transaction.Collections.PMap1<>(meta2_V2);
-        _V2.variableId(2);
+        _V2 = new Zeze.Transaction.Collections.PMap1<>(2, meta2_V2);
     }
 
-    @SuppressWarnings("deprecation")
     public Bean1(int _V1_) {
         _V1 = _V1_;
-        _V2 = new Zeze.Transaction.Collections.PMap1<>(meta2_V2);
-        _V2.variableId(2);
+        _V2 = new Zeze.Transaction.Collections.PMap1<>(2, meta2_V2);
     }
 
     @Override

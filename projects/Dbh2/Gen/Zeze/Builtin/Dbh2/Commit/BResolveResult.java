@@ -42,11 +42,9 @@ public final class BResolveResult extends Zeze.Transaction.Bean implements BReso
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_Decision, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BResolveResult() {
     }
 
-    @SuppressWarnings("deprecation")
     public BResolveResult(int _Decision_) {
         _Decision = _Decision_;
     }

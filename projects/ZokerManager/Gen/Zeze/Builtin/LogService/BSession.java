@@ -42,11 +42,9 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Id, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSession() {
     }
 
-    @SuppressWarnings("deprecation")
     public BSession(long _Id_) {
         _Id = _Id_;
     }

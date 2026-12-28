@@ -44,12 +44,10 @@ public final class BCreateRole extends Zeze.Transaction.Bean implements BCreateR
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_Name, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCreateRole() {
         _Name = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BCreateRole(@Nullable String _Name_) {
         if (_Name_ == null)
             _Name_ = "";

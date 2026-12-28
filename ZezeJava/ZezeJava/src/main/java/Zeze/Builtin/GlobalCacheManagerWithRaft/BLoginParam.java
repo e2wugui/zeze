@@ -157,11 +157,9 @@ public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginPa
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 6, vh_PermissionEpoch, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLoginParam() {
     }
 
-    @SuppressWarnings("deprecation")
     public BLoginParam(int _ServerId_, int _GlobalCacheManagerHashIndex_, boolean _DebugMode_, long _InstanceId_, long _ExitedInstanceId_, long _PermissionEpoch_) {
         _ServerId = _ServerId_;
         _GlobalCacheManagerHashIndex = _GlobalCacheManagerHashIndex_;

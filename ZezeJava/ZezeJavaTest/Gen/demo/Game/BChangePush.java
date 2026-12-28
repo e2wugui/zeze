@@ -113,12 +113,10 @@ public final class BChangePush extends Zeze.Transaction.Bean implements BChangeP
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 4, vh_Delta, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BChangePush() {
         _Delta = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BChangePush(long _RoleId_, int _TableId_, int _ChangeState_, Zeze.Net.@Nullable Binary _Delta_) {
         _RoleId = _RoleId_;
         _TableId = _TableId_;

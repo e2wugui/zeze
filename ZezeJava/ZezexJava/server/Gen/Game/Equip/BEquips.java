@@ -22,10 +22,8 @@ public final class BEquips extends Zeze.Transaction.Bean implements BEquipsReadO
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Items);
     }
 
-    @SuppressWarnings("deprecation")
     public BEquips() {
-        _Items = new Zeze.Transaction.Collections.PMap2<>(meta2_Items);
-        _Items.variableId(1);
+        _Items = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Items);
     }
 
     @Override

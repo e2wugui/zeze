@@ -102,19 +102,15 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
         return _Condition.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BSearch() {
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
-        _Condition.variableId(4);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(4, new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BSearch(long _Id_, int _Limit_, boolean _Reset_) {
         _Id = _Id_;
         _Limit = _Limit_;
         _Reset = _Reset_;
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
-        _Condition.variableId(4);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(4, new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
     }
 
     @Override
@@ -158,13 +154,11 @@ public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadO
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BSearch(BSearch _o_) {
         setId(_o_.getId());
         setLimit(_o_.getLimit());
         setReset(_o_.isReset());
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(_o_._Condition.getValue().copy(), Zeze.Builtin.LogService.BCondition::new);
-        _Condition.variableId(4);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(4, _o_._Condition.getValue().copy(), Zeze.Builtin.LogService.BCondition::new);
         _unknown_ = _o_._unknown_;
     }
 

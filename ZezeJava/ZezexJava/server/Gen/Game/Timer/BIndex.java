@@ -65,11 +65,9 @@ public final class BIndex extends Zeze.Transaction.Bean implements BIndexReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_NodeId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BIndex() {
     }
 
-    @SuppressWarnings("deprecation")
     public BIndex(int _ServerId_, long _NodeId_) {
         _ServerId = _ServerId_;
         _NodeId = _NodeId_;

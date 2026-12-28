@@ -65,11 +65,9 @@ public final class BNodeRoot extends Zeze.Transaction.Bean implements BNodeRootR
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_TailNodeId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BNodeRoot() {
     }
 
-    @SuppressWarnings("deprecation")
     public BNodeRoot(long _HeadNodeId_, long _TailNodeId_) {
         _HeadNodeId = _HeadNodeId_;
         _TailNodeId = _TailNodeId_;

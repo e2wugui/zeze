@@ -84,28 +84,20 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_cells.getPMap2());
     }
 
-    @SuppressWarnings("deprecation")
     public PageChange() {
         _cursor = new demo.PageKey();
-        _positions = new Zeze.Transaction.Collections.PMap1<>(meta2_positions);
-        _positions.variableId(2);
-        _history = new Zeze.Transaction.Collections.PList1<>(meta1_history);
-        _history.variableId(3);
-        _cells = new Zeze.Transaction.GTable.GTable1<>(factory_cells);
-        _cells.variableId(4);
+        _positions = new Zeze.Transaction.Collections.PMap1<>(2, meta2_positions);
+        _history = new Zeze.Transaction.Collections.PList1<>(3, meta1_history);
+        _cells = new Zeze.Transaction.GTable.GTable1<>(4, factory_cells);
     }
 
-    @SuppressWarnings("deprecation")
     public PageChange(demo.@Nullable PageKey _cursor_) {
         if (_cursor_ == null)
             _cursor_ = new demo.PageKey();
         _cursor = _cursor_;
-        _positions = new Zeze.Transaction.Collections.PMap1<>(meta2_positions);
-        _positions.variableId(2);
-        _history = new Zeze.Transaction.Collections.PList1<>(meta1_history);
-        _history.variableId(3);
-        _cells = new Zeze.Transaction.GTable.GTable1<>(factory_cells);
-        _cells.variableId(4);
+        _positions = new Zeze.Transaction.Collections.PMap1<>(2, meta2_positions);
+        _history = new Zeze.Transaction.Collections.PList1<>(3, meta1_history);
+        _cells = new Zeze.Transaction.GTable.GTable1<>(4, factory_cells);
     }
 
     @Override
@@ -127,17 +119,13 @@ public final class PageChange extends Zeze.Transaction.Bean implements PageChang
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private PageChange(PageChange _o_) {
         setCursor(_o_.getCursor());
-        _positions = new Zeze.Transaction.Collections.PMap1<>(meta2_positions);
-        _positions.variableId(2);
+        _positions = new Zeze.Transaction.Collections.PMap1<>(2, meta2_positions);
         _positions.assign(_o_._positions);
-        _history = new Zeze.Transaction.Collections.PList1<>(meta1_history);
-        _history.variableId(3);
+        _history = new Zeze.Transaction.Collections.PList1<>(3, meta1_history);
         _history.assign(_o_._history);
-        _cells = new Zeze.Transaction.GTable.GTable1<>(factory_cells);
-        _cells.variableId(4);
+        _cells = new Zeze.Transaction.GTable.GTable1<>(4, factory_cells);
         _cells.assign(_o_._cells);
         _unknown_ = _o_._unknown_;
     }

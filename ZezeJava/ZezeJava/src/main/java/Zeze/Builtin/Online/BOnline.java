@@ -173,21 +173,17 @@ public final class BOnline extends Zeze.Transaction.Collections.MapValueBean imp
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 7, vh_LogoutVersion, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BOnline() {
         _Link = new Zeze.Builtin.Online.BLink();
-        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(meta1_ReliableNotifyMark);
-        _ReliableNotifyMark.variableId(3);
+        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(3, meta1_ReliableNotifyMark);
     }
 
-    @SuppressWarnings("deprecation")
     public BOnline(Zeze.Builtin.Online.@Nullable BLink _Link_, long _LoginVersion_, long _ReliableNotifyIndex_, long _ReliableNotifyConfirmIndex_, int _ServerId_, long _LogoutVersion_) {
         if (_Link_ == null)
             _Link_ = new Zeze.Builtin.Online.BLink();
         _Link = _Link_;
         _LoginVersion = _LoginVersion_;
-        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(meta1_ReliableNotifyMark);
-        _ReliableNotifyMark.variableId(3);
+        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(3, meta1_ReliableNotifyMark);
         _ReliableNotifyIndex = _ReliableNotifyIndex_;
         _ReliableNotifyConfirmIndex = _ReliableNotifyConfirmIndex_;
         _ServerId = _ServerId_;
@@ -219,12 +215,10 @@ public final class BOnline extends Zeze.Transaction.Collections.MapValueBean imp
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BOnline(BOnline _o_) {
         setLink(_o_.getLink());
         setLoginVersion(_o_.getLoginVersion());
-        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(meta1_ReliableNotifyMark);
-        _ReliableNotifyMark.variableId(3);
+        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(3, meta1_ReliableNotifyMark);
         _ReliableNotifyMark.assign(_o_._ReliableNotifyMark);
         setReliableNotifyIndex(_o_.getReliableNotifyIndex());
         setReliableNotifyConfirmIndex(_o_.getReliableNotifyConfirmIndex());

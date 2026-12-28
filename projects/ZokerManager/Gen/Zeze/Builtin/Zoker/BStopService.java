@@ -67,12 +67,10 @@ public final class BStopService extends Zeze.Transaction.Bean implements BStopSe
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 2, vh_Force, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BStopService() {
         _ServiceName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BStopService(@Nullable String _ServiceName_, boolean _Force_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

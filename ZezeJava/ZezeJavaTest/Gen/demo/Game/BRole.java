@@ -409,20 +409,15 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 18, vh_OnlineSeconds, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRole() {
         _Name = "";
         _Title = "";
         _Appearance = "";
-        _Buffs = new Zeze.Transaction.Collections.PMap1<>(meta2_Buffs);
-        _Buffs.variableId(14);
-        _Tags = new Zeze.Transaction.Collections.PSet1<>(meta1_Tags);
-        _Tags.variableId(15);
-        _Stats = new Zeze.Transaction.Collections.PMap1<>(meta2_Stats);
-        _Stats.variableId(16);
+        _Buffs = new Zeze.Transaction.Collections.PMap1<>(14, meta2_Buffs);
+        _Tags = new Zeze.Transaction.Collections.PSet1<>(15, meta1_Tags);
+        _Stats = new Zeze.Transaction.Collections.PMap1<>(16, meta2_Stats);
     }
 
-    @SuppressWarnings("deprecation")
     public BRole(int _Level_, long _Exp_, long _Money_, int _Hp_, long _DamageTotal_, @Nullable String _Name_, @Nullable String _Title_, @Nullable String _Appearance_, long _GuildId_, long _CombatPower_, int _MapId_, int _PosX_, int _PosY_, long _LastLoginMs_, long _OnlineSeconds_) {
         _Level = _Level_;
         _Exp = _Exp_;
@@ -443,12 +438,9 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _MapId = _MapId_;
         _PosX = _PosX_;
         _PosY = _PosY_;
-        _Buffs = new Zeze.Transaction.Collections.PMap1<>(meta2_Buffs);
-        _Buffs.variableId(14);
-        _Tags = new Zeze.Transaction.Collections.PSet1<>(meta1_Tags);
-        _Tags.variableId(15);
-        _Stats = new Zeze.Transaction.Collections.PMap1<>(meta2_Stats);
-        _Stats.variableId(16);
+        _Buffs = new Zeze.Transaction.Collections.PMap1<>(14, meta2_Buffs);
+        _Tags = new Zeze.Transaction.Collections.PSet1<>(15, meta1_Tags);
+        _Stats = new Zeze.Transaction.Collections.PMap1<>(16, meta2_Stats);
         _LastLoginMs = _LastLoginMs_;
         _OnlineSeconds = _OnlineSeconds_;
     }

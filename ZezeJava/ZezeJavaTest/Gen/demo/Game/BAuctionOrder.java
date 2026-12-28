@@ -219,19 +219,15 @@ public final class BAuctionOrder extends Zeze.Transaction.Bean implements BAucti
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 9, vh_TimerId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAuctionOrder() {
-        _Item = new Zeze.Transaction.Collections.CollOne<>(new demo.Game.BItem(), demo.Game.BItem::new);
-        _Item.variableId(3);
+        _Item = new Zeze.Transaction.Collections.CollOne<>(3, new demo.Game.BItem(), demo.Game.BItem::new);
         _TimerId = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BAuctionOrder(long _OrderId_, long _SellerId_, long _Price_, int _ShardId_, long _CreateTimeMs_, long _ExpireTimeMs_, int _Status_, @Nullable String _TimerId_) {
         _OrderId = _OrderId_;
         _SellerId = _SellerId_;
-        _Item = new Zeze.Transaction.Collections.CollOne<>(new demo.Game.BItem(), demo.Game.BItem::new);
-        _Item.variableId(3);
+        _Item = new Zeze.Transaction.Collections.CollOne<>(3, new demo.Game.BItem(), demo.Game.BItem::new);
         _Price = _Price_;
         _ShardId = _ShardId_;
         _CreateTimeMs = _CreateTimeMs_;
@@ -271,12 +267,10 @@ public final class BAuctionOrder extends Zeze.Transaction.Bean implements BAucti
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BAuctionOrder(BAuctionOrder _o_) {
         setOrderId(_o_.getOrderId());
         setSellerId(_o_.getSellerId());
-        _Item = new Zeze.Transaction.Collections.CollOne<>(_o_._Item.getValue().copy(), demo.Game.BItem::new);
-        _Item.variableId(3);
+        _Item = new Zeze.Transaction.Collections.CollOne<>(3, _o_._Item.getValue().copy(), demo.Game.BItem::new);
         setPrice(_o_.getPrice());
         setShardId(_o_.getShardId());
         setCreateTimeMs(_o_.getCreateTimeMs());

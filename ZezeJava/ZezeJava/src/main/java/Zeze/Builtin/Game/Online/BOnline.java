@@ -136,18 +136,14 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         return _UserData;
     }
 
-    @SuppressWarnings("deprecation")
     public BOnline() {
-        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(meta1_ReliableNotifyMark);
-        _ReliableNotifyMark.variableId(2);
+        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(2, meta1_ReliableNotifyMark);
         _UserData = new DynamicBean_UserData();
     }
 
-    @SuppressWarnings("deprecation")
     public BOnline(int _ServerId_, long _ReliableNotifyConfirmIndex_, long _ReliableNotifyIndex_) {
         _ServerId = _ServerId_;
-        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(meta1_ReliableNotifyMark);
-        _ReliableNotifyMark.variableId(2);
+        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(2, meta1_ReliableNotifyMark);
         _ReliableNotifyConfirmIndex = _ReliableNotifyConfirmIndex_;
         _ReliableNotifyIndex = _ReliableNotifyIndex_;
         _UserData = new DynamicBean_UserData();
@@ -174,11 +170,9 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BOnline(BOnline _o_) {
         setServerId(_o_.getServerId());
-        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(meta1_ReliableNotifyMark);
-        _ReliableNotifyMark.variableId(2);
+        _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(2, meta1_ReliableNotifyMark);
         _ReliableNotifyMark.assign(_o_._ReliableNotifyMark);
         setReliableNotifyConfirmIndex(_o_.getReliableNotifyConfirmIndex());
         setReliableNotifyIndex(_o_.getReliableNotifyIndex());

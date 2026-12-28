@@ -93,13 +93,11 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
         _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_ReduceTid, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BReduceParam() {
         _GlobalKey = Zeze.Net.Binary.Empty;
         _ReduceTid = new Zeze.Util.Id128();
     }
 
-    @SuppressWarnings("deprecation")
     public BReduceParam(Zeze.Net.@Nullable Binary _GlobalKey_, int _State_, Zeze.Util.@Nullable Id128 _ReduceTid_) {
         if (_GlobalKey_ == null)
             _GlobalKey_ = Zeze.Net.Binary.Empty;
@@ -127,7 +125,6 @@ public final class BReduceParam extends Zeze.Transaction.Bean implements BReduce
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BReduceParam(BReduceParam _o_) {
         setGlobalKey(_o_.getGlobalKey());
         setState(_o_.getState());

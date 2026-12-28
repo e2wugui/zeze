@@ -141,14 +141,12 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_ExpectedEpoch, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BGetArgument() {
         _Database = "";
         _Table = "";
         _Key = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BGetArgument(@Nullable String _Database_, @Nullable String _Table_, Zeze.Net.@Nullable Binary _Key_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
         if (_Database_ == null)
             _Database_ = "";

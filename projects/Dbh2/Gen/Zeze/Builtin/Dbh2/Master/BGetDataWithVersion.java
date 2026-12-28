@@ -46,12 +46,10 @@ public final class BGetDataWithVersion extends Zeze.Transaction.Bean implements 
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 1, vh_Key, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BGetDataWithVersion() {
         _Key = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BGetDataWithVersion(Zeze.Net.@Nullable Binary _Key_) {
         if (_Key_ == null)
             _Key_ = Zeze.Net.Binary.Empty;

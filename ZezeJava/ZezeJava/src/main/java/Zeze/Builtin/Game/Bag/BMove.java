@@ -113,12 +113,10 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 4, vh_number, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BMove() {
         _BagName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BMove(@Nullable String _BagName_, int _PositionFrom_, int _PositionTo_, int _number_) {
         if (_BagName_ == null)
             _BagName_ = "";

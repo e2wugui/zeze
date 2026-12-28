@@ -55,16 +55,12 @@ public final class BRoles extends Zeze.Transaction.Bean implements BRolesReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_LastLoginRoleId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRoles() {
-        _RoleList = new Zeze.Transaction.Collections.PList2<>(meta1_RoleList);
-        _RoleList.variableId(1);
+        _RoleList = new Zeze.Transaction.Collections.PList2<>(1, meta1_RoleList);
     }
 
-    @SuppressWarnings("deprecation")
     public BRoles(long _LastLoginRoleId_) {
-        _RoleList = new Zeze.Transaction.Collections.PList2<>(meta1_RoleList);
-        _RoleList.variableId(1);
+        _RoleList = new Zeze.Transaction.Collections.PList2<>(1, meta1_RoleList);
         _LastLoginRoleId = _LastLoginRoleId_;
     }
 

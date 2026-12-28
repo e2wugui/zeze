@@ -42,11 +42,9 @@ public final class Quantity extends Zeze.Transaction.Bean implements QuantityRea
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_quantity, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public Quantity() {
     }
 
-    @SuppressWarnings("deprecation")
     public Quantity(int _quantity_) {
         _quantity = _quantity_;
     }

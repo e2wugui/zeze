@@ -19,6 +19,13 @@ import org.pcollections.PVector;
 
 /** 事务 List 基类：基于 pcollections 持久化向量的 List 视图，托管下的修改经 ListTxnLog 记账。 */
 public abstract class PList<V> extends Collection implements List<V> {
+	protected PList() {
+	}
+
+	protected PList(int variableId) {
+		super(variableId);
+	}
+
 	PVector<V> list = Persistents.vector();
 
 	protected abstract V readDeltaValue(IByteBuffer bb);

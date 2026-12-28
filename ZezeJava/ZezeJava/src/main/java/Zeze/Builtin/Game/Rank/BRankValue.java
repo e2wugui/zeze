@@ -77,12 +77,10 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         return _Dynamic;
     }
 
-    @SuppressWarnings("deprecation")
     public BRankValue() {
         _Dynamic = new DynamicBean_Dynamic();
     }
 
-    @SuppressWarnings("deprecation")
     public BRankValue(long _RoleId_) {
         _RoleId = _RoleId_;
         _Dynamic = new DynamicBean_Dynamic();
@@ -103,7 +101,6 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BRankValue(BRankValue _o_) {
         setRoleId(_o_.getRoleId());
         _Dynamic = _o_._Dynamic.copy();

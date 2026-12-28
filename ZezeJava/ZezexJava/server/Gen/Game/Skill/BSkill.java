@@ -97,12 +97,10 @@ public final class BSkill extends Zeze.Transaction.Collections.MapValueBean impl
         return (Game.Skill.BSkillAttackExtra)_Extra.getBean();
     }
 
-    @SuppressWarnings("deprecation")
     public BSkill() {
         _Extra = new DynamicBean_Extra();
     }
 
-    @SuppressWarnings("deprecation")
     public BSkill(int _Id_) {
         _Id = _Id_;
         _Extra = new DynamicBean_Extra();
@@ -123,7 +121,6 @@ public final class BSkill extends Zeze.Transaction.Collections.MapValueBean impl
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BSkill(BSkill _o_) {
         setId(_o_.getId());
         _Extra = _o_._Extra.copy();

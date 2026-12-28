@@ -134,11 +134,9 @@ public final class BEnterWorldNow extends Zeze.Transaction.Bean implements BEnte
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 5, vh_ResouceId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BEnterWorldNow() {
     }
 
-    @SuppressWarnings("deprecation")
     public BEnterWorldNow(int _MapInstanceId_, float _x_, float _y_, float _z_, int _ResouceId_) {
         _MapInstanceId = _MapInstanceId_;
         _x = _x_;

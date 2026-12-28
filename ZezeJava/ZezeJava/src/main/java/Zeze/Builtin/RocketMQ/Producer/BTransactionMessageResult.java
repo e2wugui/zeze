@@ -65,11 +65,9 @@ public final class BTransactionMessageResult extends Zeze.Transaction.Bean imple
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_Timestamp, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTransactionMessageResult() {
     }
 
-    @SuppressWarnings("deprecation")
     public BTransactionMessageResult(boolean _Result_, long _Timestamp_) {
         _Result = _Result_;
         _Timestamp = _Timestamp_;

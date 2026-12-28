@@ -42,11 +42,9 @@ public final class BReportLogin extends Zeze.Transaction.Bean implements BReport
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_RoleId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BReportLogin() {
     }
 
-    @SuppressWarnings("deprecation")
     public BReportLogin(long _RoleId_) {
         _RoleId = _RoleId_;
     }

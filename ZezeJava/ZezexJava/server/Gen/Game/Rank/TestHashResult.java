@@ -290,15 +290,12 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         return _b_ean.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public TestHashResult() {
         _s_tring = "";
         _b_inary = Zeze.Net.Binary.Empty;
-        _b_ean = new Zeze.Transaction.Collections.CollOne<>(new Game.Rank.TestToServerResult(), Game.Rank.TestToServerResult::new);
-        _b_ean.variableId(12);
+        _b_ean = new Zeze.Transaction.Collections.CollOne<>(12, new Game.Rank.TestToServerResult(), Game.Rank.TestToServerResult::new);
     }
 
-    @SuppressWarnings("deprecation")
     public TestHashResult(int _hash_, int _out_, int _serverId_, boolean _b_oolean_, byte _b_yte_, short _s_hort_, float _f_loat_, long _l_ong_, double _d_ouble_, @Nullable String _s_tring_, Zeze.Net.@Nullable Binary _b_inary_) {
         _hash = _hash_;
         _out = _out_;
@@ -315,8 +312,7 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         if (_b_inary_ == null)
             _b_inary_ = Zeze.Net.Binary.Empty;
         _b_inary = _b_inary_;
-        _b_ean = new Zeze.Transaction.Collections.CollOne<>(new Game.Rank.TestToServerResult(), Game.Rank.TestToServerResult::new);
-        _b_ean.variableId(12);
+        _b_ean = new Zeze.Transaction.Collections.CollOne<>(12, new Game.Rank.TestToServerResult(), Game.Rank.TestToServerResult::new);
     }
 
     @Override
@@ -354,7 +350,6 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private TestHashResult(TestHashResult _o_) {
         setHash(_o_.getHash());
         setOut(_o_.getOut());
@@ -367,8 +362,7 @@ public final class TestHashResult extends Zeze.Transaction.Bean implements TestH
         setD_ouble(_o_.getD_ouble());
         setS_tring(_o_.getS_tring());
         setB_inary(_o_.getB_inary());
-        _b_ean = new Zeze.Transaction.Collections.CollOne<>(_o_._b_ean.getValue().copy(), Game.Rank.TestToServerResult::new);
-        _b_ean.variableId(12);
+        _b_ean = new Zeze.Transaction.Collections.CollOne<>(12, _o_._b_ean.getValue().copy(), Game.Rank.TestToServerResult::new);
         _unknown_ = _o_._unknown_;
     }
 

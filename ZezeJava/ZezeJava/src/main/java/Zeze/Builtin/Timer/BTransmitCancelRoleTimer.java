@@ -90,12 +90,10 @@ public final class BTransmitCancelRoleTimer extends Zeze.Transaction.Bean implem
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 3, vh_LoginVersion, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitCancelRoleTimer() {
         _TimerId = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitCancelRoleTimer(@Nullable String _TimerId_, long _RoleId_, long _LoginVersion_) {
         if (_TimerId_ == null)
             _TimerId_ = "";

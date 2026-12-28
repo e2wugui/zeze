@@ -22,10 +22,8 @@ public final class BValue2 extends Zeze.Transaction.Bean implements BValue2ReadO
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_gTable.getPMap2());
     }
 
-    @SuppressWarnings("deprecation")
     public BValue2() {
-        _gTable = new Zeze.Transaction.GTable.GTable2<>(factory_gTable);
-        _gTable.variableId(1);
+        _gTable = new Zeze.Transaction.GTable.GTable2<>(1, factory_gTable);
     }
 
     @Override

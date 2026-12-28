@@ -132,17 +132,14 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 5, vh_SenderClientId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitAccount() {
         _ActionName = "";
         _Parameter = Zeze.Net.Binary.Empty;
-        _Targets = new Zeze.Transaction.Collections.PSet1<>(meta1_Targets);
-        _Targets.variableId(3);
+        _Targets = new Zeze.Transaction.Collections.PSet1<>(3, meta1_Targets);
         _SenderAccount = "";
         _SenderClientId = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitAccount(@Nullable String _ActionName_, Zeze.Net.@Nullable Binary _Parameter_, @Nullable String _SenderAccount_, @Nullable String _SenderClientId_) {
         if (_ActionName_ == null)
             _ActionName_ = "";
@@ -150,8 +147,7 @@ public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTr
         if (_Parameter_ == null)
             _Parameter_ = Zeze.Net.Binary.Empty;
         _Parameter = _Parameter_;
-        _Targets = new Zeze.Transaction.Collections.PSet1<>(meta1_Targets);
-        _Targets.variableId(3);
+        _Targets = new Zeze.Transaction.Collections.PSet1<>(3, meta1_Targets);
         if (_SenderAccount_ == null)
             _SenderAccount_ = "";
         _SenderAccount = _SenderAccount_;

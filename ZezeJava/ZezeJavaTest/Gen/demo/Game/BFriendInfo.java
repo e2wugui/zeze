@@ -136,12 +136,10 @@ public final class BFriendInfo extends Zeze.Transaction.Collections.MapValueBean
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_AddTimeMs, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BFriendInfo() {
         _Remark = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BFriendInfo(long _FriendId_, int _Intimacy_, int _GroupId_, @Nullable String _Remark_, long _AddTimeMs_) {
         _FriendId = _FriendId_;
         _Intimacy = _Intimacy_;

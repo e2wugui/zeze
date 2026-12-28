@@ -72,20 +72,14 @@ public final class BChangedResult extends Zeze.Transaction.Bean implements BChan
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_ChangeTag, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BChangedResult() {
-        _ItemsReplace = new Zeze.Transaction.Collections.PMap2<>(meta2_ItemsReplace);
-        _ItemsReplace.variableId(1);
-        _ItemsRemove = new Zeze.Transaction.Collections.PSet1<>(meta1_ItemsRemove);
-        _ItemsRemove.variableId(2);
+        _ItemsReplace = new Zeze.Transaction.Collections.PMap2<>(1, meta2_ItemsReplace);
+        _ItemsRemove = new Zeze.Transaction.Collections.PSet1<>(2, meta1_ItemsRemove);
     }
 
-    @SuppressWarnings("deprecation")
     public BChangedResult(int _ChangeTag_) {
-        _ItemsReplace = new Zeze.Transaction.Collections.PMap2<>(meta2_ItemsReplace);
-        _ItemsReplace.variableId(1);
-        _ItemsRemove = new Zeze.Transaction.Collections.PSet1<>(meta1_ItemsRemove);
-        _ItemsRemove.variableId(2);
+        _ItemsReplace = new Zeze.Transaction.Collections.PMap2<>(1, meta2_ItemsReplace);
+        _ItemsRemove = new Zeze.Transaction.Collections.PSet1<>(2, meta1_ItemsRemove);
         _ChangeTag = _ChangeTag_;
     }
 

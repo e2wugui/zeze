@@ -67,12 +67,10 @@ public final class BNewTokenArg extends Zeze.Transaction.Bean implements BNewTok
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_ttl, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BNewTokenArg() {
         _context = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BNewTokenArg(Zeze.Net.@Nullable Binary _context_, long _ttl_) {
         if (_context_ == null)
             _context_ = Zeze.Net.Binary.Empty;

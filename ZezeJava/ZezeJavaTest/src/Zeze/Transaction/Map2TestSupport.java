@@ -122,7 +122,6 @@ public final class Map2TestSupport {
 			};
 			var info = new Record.RootInfo(record, new TableKey(table.getId(), 1L));
 			root.initRootInfo(info, null);
-			map.variableId(1);
 			map.initRootInfo(info, root);
 		}
 	}

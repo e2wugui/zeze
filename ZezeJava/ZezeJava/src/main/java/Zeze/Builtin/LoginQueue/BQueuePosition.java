@@ -42,11 +42,9 @@ public final class BQueuePosition extends Zeze.Transaction.Bean implements BQueu
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_QueuePosition, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BQueuePosition() {
     }
 
-    @SuppressWarnings("deprecation")
     public BQueuePosition(int _QueuePosition_) {
         _QueuePosition = _QueuePosition_;
     }

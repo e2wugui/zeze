@@ -104,22 +104,18 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         return _Load.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BServerLoad() {
         _ServiceIp = "";
-        _Load = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BLoad(), Zeze.Builtin.Provider.BLoad::new);
-        _Load.variableId(4);
+        _Load = new Zeze.Transaction.Collections.CollOne<>(4, new Zeze.Builtin.Provider.BLoad(), Zeze.Builtin.Provider.BLoad::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BServerLoad(int _ServerId_, @Nullable String _ServiceIp_, int _ServicePort_) {
         _ServerId = _ServerId_;
         if (_ServiceIp_ == null)
             _ServiceIp_ = "";
         _ServiceIp = _ServiceIp_;
         _ServicePort = _ServicePort_;
-        _Load = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BLoad(), Zeze.Builtin.Provider.BLoad::new);
-        _Load.variableId(4);
+        _Load = new Zeze.Transaction.Collections.CollOne<>(4, new Zeze.Builtin.Provider.BLoad(), Zeze.Builtin.Provider.BLoad::new);
     }
 
     @Override
@@ -163,13 +159,11 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BServerLoad(BServerLoad _o_) {
         setServerId(_o_.getServerId());
         setServiceIp(_o_.getServiceIp());
         setServicePort(_o_.getServicePort());
-        _Load = new Zeze.Transaction.Collections.CollOne<>(_o_._Load.getValue().copy(), Zeze.Builtin.Provider.BLoad::new);
-        _Load.variableId(4);
+        _Load = new Zeze.Transaction.Collections.CollOne<>(4, _o_._Load.getValue().copy(), Zeze.Builtin.Provider.BLoad::new);
         _unknown_ = _o_._unknown_;
     }
 

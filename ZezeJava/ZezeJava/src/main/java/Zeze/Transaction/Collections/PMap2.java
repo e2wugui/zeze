@@ -27,14 +27,19 @@ public class PMap2<K, V extends MapValueBean> extends PMap<K, V> {
 	protected final Map2Meta<K, V> meta;
 
 	public PMap2(Class<K> keyClass, Class<V> valueClass) {
-		meta = Map2Meta.get(keyClass, valueClass);
+		this(0, Map2Meta.get(keyClass, valueClass));
 	}
 
 	public PMap2(Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor) {
-		meta = Map2Meta.create(keyClass, valueClass, valueCtor);
+		this(0, Map2Meta.create(keyClass, valueClass, valueCtor));
 	}
 
 	public PMap2(Map2Meta<K, V> meta) {
+		this(0, meta);
+	}
+
+	public PMap2(int variableId, Map2Meta<K, V> meta) {
+		super(variableId);
 		this.meta = meta;
 	}
 

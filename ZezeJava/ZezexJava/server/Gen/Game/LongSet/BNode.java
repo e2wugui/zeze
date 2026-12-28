@@ -77,18 +77,14 @@ public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly 
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Set);
     }
 
-    @SuppressWarnings("deprecation")
     public BNode() {
-        _Set = new Zeze.Transaction.Collections.PMap1<>(meta2_Set);
-        _Set.variableId(3);
+        _Set = new Zeze.Transaction.Collections.PMap1<>(3, meta2_Set);
     }
 
-    @SuppressWarnings("deprecation")
     public BNode(long _PrevNodeId_, long _NextNodeId_) {
         _PrevNodeId = _PrevNodeId_;
         _NextNodeId = _NextNodeId_;
-        _Set = new Zeze.Transaction.Collections.PMap1<>(meta2_Set);
-        _Set.variableId(3);
+        _Set = new Zeze.Transaction.Collections.PMap1<>(3, meta2_Set);
     }
 
     @Override

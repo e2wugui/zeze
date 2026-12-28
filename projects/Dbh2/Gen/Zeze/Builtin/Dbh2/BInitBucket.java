@@ -57,16 +57,12 @@ public final class BInitBucket extends Zeze.Transaction.Bean implements BInitBuc
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_MigrationId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BInitBucket() {
-        _Meta = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _Meta.variableId(1);
+        _Meta = new Zeze.Transaction.Collections.CollOne<>(1, new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BInitBucket(long _MigrationId_) {
-        _Meta = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _Meta.variableId(1);
+        _Meta = new Zeze.Transaction.Collections.CollOne<>(1, new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
         _MigrationId = _MigrationId_;
     }
 
@@ -105,10 +101,8 @@ public final class BInitBucket extends Zeze.Transaction.Bean implements BInitBuc
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BInitBucket(BInitBucket _o_) {
-        _Meta = new Zeze.Transaction.Collections.CollOne<>(_o_._Meta.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _Meta.variableId(1);
+        _Meta = new Zeze.Transaction.Collections.CollOne<>(1, _o_._Meta.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
         setMigrationId(_o_.getMigrationId());
         _unknown_ = _o_._unknown_;
     }

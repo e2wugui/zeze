@@ -56,17 +56,13 @@ public final class BMigrationStatus extends Zeze.Transaction.Bean implements BMi
         return _Plan.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BMigrationStatus() {
-        _Plan = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.Master.BMigrationPlan(), Zeze.Builtin.Dbh2.Master.BMigrationPlan::new);
-        _Plan.variableId(2);
+        _Plan = new Zeze.Transaction.Collections.CollOne<>(2, new Zeze.Builtin.Dbh2.Master.BMigrationPlan(), Zeze.Builtin.Dbh2.Master.BMigrationPlan::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BMigrationStatus(int _Status_) {
         _Status = _Status_;
-        _Plan = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.Master.BMigrationPlan(), Zeze.Builtin.Dbh2.Master.BMigrationPlan::new);
-        _Plan.variableId(2);
+        _Plan = new Zeze.Transaction.Collections.CollOne<>(2, new Zeze.Builtin.Dbh2.Master.BMigrationPlan(), Zeze.Builtin.Dbh2.Master.BMigrationPlan::new);
     }
 
     @Override
@@ -104,11 +100,9 @@ public final class BMigrationStatus extends Zeze.Transaction.Bean implements BMi
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BMigrationStatus(BMigrationStatus _o_) {
         setStatus(_o_.getStatus());
-        _Plan = new Zeze.Transaction.Collections.CollOne<>(_o_._Plan.getValue().copy(), Zeze.Builtin.Dbh2.Master.BMigrationPlan::new);
-        _Plan.variableId(2);
+        _Plan = new Zeze.Transaction.Collections.CollOne<>(2, _o_._Plan.getValue().copy(), Zeze.Builtin.Dbh2.Master.BMigrationPlan::new);
         _unknown_ = _o_._unknown_;
     }
 

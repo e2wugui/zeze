@@ -251,12 +251,10 @@ public final class BClientReq extends Zeze.Transaction.Bean implements BClientRe
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 10, vh_Note, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BClientReq() {
         _Note = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BClientReq(long _RoleId_, int _OpCode_, int _WindowId_, long _Arg0_, long _Arg1_, long _Arg2_, int _Arg3_, int _Arg4_, long _ClientSendNanos_, @Nullable String _Note_) {
         _RoleId = _RoleId_;
         _OpCode = _OpCode_;

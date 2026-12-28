@@ -87,11 +87,6 @@ public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 
 	private final PMap2<R, BeanMap1<C, V>> pMap2;
 
-	@SuppressWarnings("deprecation")
-	public void variableId(int id) {
-		pMap2.variableId(id);
-	}
-
 	public final void initRootInfoWithRedo(Record.RootInfo rootInfo, @Nullable Bean parent) {
 		pMap2.initRootInfoWithRedo(rootInfo, parent);
 	}
@@ -145,7 +140,11 @@ public class GTable1<R, C, V> extends StandardTable<R, C, V> {
 
 	/** 复用工厂，省去实例化时的缓存查找。 */
 	public GTable1(Factory<R, C, V> factory) {
-		this.pMap2 = new PMap2<>(factory.pmapMeta);
+		this(0, factory);
+	}
+
+	public GTable1(int variableId, Factory<R, C, V> factory) {
+		this.pMap2 = new PMap2<>(variableId, factory.pmapMeta);
 		super.backingMap = (Map<R, Map<C, V>>)(Map<?, ?>)pMap2;
 		super.factory = factory;
 	}

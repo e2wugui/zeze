@@ -42,11 +42,9 @@ public final class BEnterWorldDone extends Zeze.Transaction.Bean implements BEnt
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_MapInstanceId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BEnterWorldDone() {
     }
 
-    @SuppressWarnings("deprecation")
     public BEnterWorldDone(int _MapInstanceId_) {
         _MapInstanceId = _MapInstanceId_;
     }

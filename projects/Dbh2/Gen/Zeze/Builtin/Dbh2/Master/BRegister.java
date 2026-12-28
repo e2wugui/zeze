@@ -90,12 +90,10 @@ public final class BRegister extends Zeze.Transaction.Bean implements BRegisterR
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_BucketCount, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRegister() {
         _Dbh2RaftAcceptorName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BRegister(@Nullable String _Dbh2RaftAcceptorName_, int _Port_, int _BucketCount_) {
         if (_Dbh2RaftAcceptorName_ == null)
             _Dbh2RaftAcceptorName_ = "";

@@ -55,16 +55,12 @@ public final class BWalkResult extends Zeze.Transaction.Bean implements BWalkRes
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 2, vh_BucketEnd, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BWalkResult() {
-        _KeyValues = new Zeze.Transaction.Collections.PList2<>(meta1_KeyValues);
-        _KeyValues.variableId(1);
+        _KeyValues = new Zeze.Transaction.Collections.PList2<>(1, meta1_KeyValues);
     }
 
-    @SuppressWarnings("deprecation")
     public BWalkResult(boolean _BucketEnd_) {
-        _KeyValues = new Zeze.Transaction.Collections.PList2<>(meta1_KeyValues);
-        _KeyValues.variableId(1);
+        _KeyValues = new Zeze.Transaction.Collections.PList2<>(1, meta1_KeyValues);
         _BucketEnd = _BucketEnd_;
     }
 

@@ -44,12 +44,10 @@ public final class BNewTokenRes extends Zeze.Transaction.Bean implements BNewTok
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_token, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BNewTokenRes() {
         _token = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BNewTokenRes(@Nullable String _token_) {
         if (_token_ == null)
             _token_ = "";

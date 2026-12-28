@@ -134,11 +134,9 @@ public final class BGuildMember extends Zeze.Transaction.Collections.MapValueBea
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_JoinTimeMs, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BGuildMember() {
     }
 
-    @SuppressWarnings("deprecation")
     public BGuildMember(long _RoleId_, int _Position_, long _Contribution_, int _LastSignDay_, long _JoinTimeMs_) {
         _RoleId = _RoleId_;
         _Position = _Position_;

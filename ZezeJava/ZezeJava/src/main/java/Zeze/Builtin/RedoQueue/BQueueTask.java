@@ -138,13 +138,11 @@ public final class BQueueTask extends Zeze.Transaction.Bean implements BQueueTas
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_PrevTaskId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BQueueTask() {
         _QueueName = "";
         _TaskParam = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BQueueTask(@Nullable String _QueueName_, int _TaskType_, long _TaskId_, Zeze.Net.@Nullable Binary _TaskParam_, long _PrevTaskId_) {
         if (_QueueName_ == null)
             _QueueName_ = "";

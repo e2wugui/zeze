@@ -81,18 +81,14 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_Link, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLocal() {
-        _Datas = new Zeze.Transaction.Collections.PMap2<>(meta2_Datas);
-        _Datas.variableId(2);
+        _Datas = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Datas);
         _Link = new Zeze.Builtin.Game.Online.BLink();
     }
 
-    @SuppressWarnings("deprecation")
     public BLocal(long _LoginVersion_, Zeze.Builtin.Game.Online.@Nullable BLink _Link_) {
         _LoginVersion = _LoginVersion_;
-        _Datas = new Zeze.Transaction.Collections.PMap2<>(meta2_Datas);
-        _Datas.variableId(2);
+        _Datas = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Datas);
         if (_Link_ == null)
             _Link_ = new Zeze.Builtin.Game.Online.BLink();
         _Link = _Link_;
@@ -115,11 +111,9 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BLocal(BLocal _o_) {
         setLoginVersion(_o_.getLoginVersion());
-        _Datas = new Zeze.Transaction.Collections.PMap2<>(meta2_Datas);
-        _Datas.variableId(2);
+        _Datas = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Datas);
         _Datas.assign(_o_._Datas);
         setLink(_o_.getLink());
         _unknown_ = _o_._unknown_;

@@ -473,26 +473,17 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_QuantityGridSource.getPMap2());
     }
 
-    @SuppressWarnings("deprecation")
     public Order() {
-        _Amounts = new Zeze.Transaction.Collections.PList2<>(meta1_Amounts);
-        _Amounts.variableId(1);
-        _Quantities = new Zeze.Transaction.Collections.PList2<>(meta1_Quantities);
-        _Quantities.variableId(2);
-        _Lines = new Zeze.Transaction.Collections.PList2<>(meta1_Lines);
-        _Lines.variableId(3);
-        _AmountGrid = new Zeze.Transaction.GTable.GTable2<>(factory_AmountGrid);
-        _AmountGrid.variableId(4);
-        _QuantityGrid = new Zeze.Transaction.GTable.GTable2<>(factory_QuantityGrid);
-        _QuantityGrid.variableId(5);
+        _Amounts = new Zeze.Transaction.Collections.PList2<>(1, meta1_Amounts);
+        _Quantities = new Zeze.Transaction.Collections.PList2<>(2, meta1_Quantities);
+        _Lines = new Zeze.Transaction.Collections.PList2<>(3, meta1_Lines);
+        _AmountGrid = new Zeze.Transaction.GTable.GTable2<>(4, factory_AmountGrid);
+        _QuantityGrid = new Zeze.Transaction.GTable.GTable2<>(5, factory_QuantityGrid);
         _DirectAmount = new DynamicBean_DirectAmount();
         _DirectQuantity = new DynamicBean_DirectQuantity();
-        _QuantityMap = new Zeze.Transaction.Collections.PMap2<>(meta2_QuantityMap);
-        _QuantityMap.variableId(8);
-        _AmountSorted = new Zeze.Transaction.Collections.PSortedMap2<>(meta2_AmountSorted);
-        _AmountSorted.variableId(9);
-        _QuantityGridSource = new Zeze.Transaction.GTable.GTable2<>(factory_QuantityGridSource);
-        _QuantityGridSource.variableId(10);
+        _QuantityMap = new Zeze.Transaction.Collections.PMap2<>(8, meta2_QuantityMap);
+        _AmountSorted = new Zeze.Transaction.Collections.PSortedMap2<>(9, meta2_AmountSorted);
+        _QuantityGridSource = new Zeze.Transaction.GTable.GTable2<>(10, factory_QuantityGridSource);
     }
 
     @Override
@@ -526,33 +517,24 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private Order(Order _o_) {
-        _Amounts = new Zeze.Transaction.Collections.PList2<>(meta1_Amounts);
-        _Amounts.variableId(1);
+        _Amounts = new Zeze.Transaction.Collections.PList2<>(1, meta1_Amounts);
         _Amounts.assign(_o_._Amounts);
-        _Quantities = new Zeze.Transaction.Collections.PList2<>(meta1_Quantities);
-        _Quantities.variableId(2);
+        _Quantities = new Zeze.Transaction.Collections.PList2<>(2, meta1_Quantities);
         _Quantities.assign(_o_._Quantities);
-        _Lines = new Zeze.Transaction.Collections.PList2<>(meta1_Lines);
-        _Lines.variableId(3);
+        _Lines = new Zeze.Transaction.Collections.PList2<>(3, meta1_Lines);
         _Lines.assign(_o_._Lines);
-        _AmountGrid = new Zeze.Transaction.GTable.GTable2<>(factory_AmountGrid);
-        _AmountGrid.variableId(4);
+        _AmountGrid = new Zeze.Transaction.GTable.GTable2<>(4, factory_AmountGrid);
         _AmountGrid.assign(_o_._AmountGrid);
-        _QuantityGrid = new Zeze.Transaction.GTable.GTable2<>(factory_QuantityGrid);
-        _QuantityGrid.variableId(5);
+        _QuantityGrid = new Zeze.Transaction.GTable.GTable2<>(5, factory_QuantityGrid);
         _QuantityGrid.assign(_o_._QuantityGrid);
         _DirectAmount = _o_._DirectAmount.copy();
         _DirectQuantity = _o_._DirectQuantity.copy();
-        _QuantityMap = new Zeze.Transaction.Collections.PMap2<>(meta2_QuantityMap);
-        _QuantityMap.variableId(8);
+        _QuantityMap = new Zeze.Transaction.Collections.PMap2<>(8, meta2_QuantityMap);
         _QuantityMap.assign(_o_._QuantityMap);
-        _AmountSorted = new Zeze.Transaction.Collections.PSortedMap2<>(meta2_AmountSorted);
-        _AmountSorted.variableId(9);
+        _AmountSorted = new Zeze.Transaction.Collections.PSortedMap2<>(9, meta2_AmountSorted);
         _AmountSorted.assign(_o_._AmountSorted);
-        _QuantityGridSource = new Zeze.Transaction.GTable.GTable2<>(factory_QuantityGridSource);
-        _QuantityGridSource.variableId(10);
+        _QuantityGridSource = new Zeze.Transaction.GTable.GTable2<>(10, factory_QuantityGridSource);
         _QuantityGridSource.assign(_o_._QuantityGridSource);
         _unknown_ = _o_._unknown_;
     }

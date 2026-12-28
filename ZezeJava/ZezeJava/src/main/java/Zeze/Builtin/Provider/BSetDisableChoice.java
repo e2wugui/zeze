@@ -42,11 +42,9 @@ public final class BSetDisableChoice extends Zeze.Transaction.Bean implements BS
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 1, vh_DisableChoice, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSetDisableChoice() {
     }
 
-    @SuppressWarnings("deprecation")
     public BSetDisableChoice(boolean _DisableChoice_) {
         _DisableChoice = _DisableChoice_;
     }

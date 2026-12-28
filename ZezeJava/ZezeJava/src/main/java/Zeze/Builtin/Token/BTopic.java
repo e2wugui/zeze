@@ -44,12 +44,10 @@ public final class BTopic extends Zeze.Transaction.Bean implements BTopicReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_topic, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTopic() {
         _topic = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BTopic(@Nullable String _topic_) {
         if (_topic_ == null)
             _topic_ = "";

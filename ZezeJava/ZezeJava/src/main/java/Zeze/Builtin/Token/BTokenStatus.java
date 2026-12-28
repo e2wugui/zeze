@@ -113,12 +113,10 @@ public final class BTokenStatus extends Zeze.Transaction.Bean implements BTokenS
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 4, vh_perfLog, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTokenStatus() {
         _perfLog = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BTokenStatus(long _newCount_, long _curCount_, int _connectCount_, @Nullable String _perfLog_) {
         _newCount = _newCount_;
         _curCount = _curCount_;

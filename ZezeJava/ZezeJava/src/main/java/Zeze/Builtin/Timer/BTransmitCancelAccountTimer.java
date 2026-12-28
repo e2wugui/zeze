@@ -117,14 +117,12 @@ public final class BTransmitCancelAccountTimer extends Zeze.Transaction.Bean imp
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_LoginVersion, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitCancelAccountTimer() {
         _TimerId = "";
         _Account = "";
         _ClientId = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitCancelAccountTimer(@Nullable String _TimerId_, @Nullable String _Account_, @Nullable String _ClientId_, long _LoginVersion_) {
         if (_TimerId_ == null)
             _TimerId_ = "";

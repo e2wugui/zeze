@@ -164,12 +164,10 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_SerialId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BGameOnlineTimer() {
         _TimerObj = new DynamicBean_TimerObj();
     }
 
-    @SuppressWarnings("deprecation")
     public BGameOnlineTimer(long _RoleId_, long _LoginVersion_, long _SerialId_) {
         _RoleId = _RoleId_;
         _TimerObj = new DynamicBean_TimerObj();
@@ -196,7 +194,6 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BGameOnlineTimer(BGameOnlineTimer _o_) {
         setRoleId(_o_.getRoleId());
         _TimerObj = _o_._TimerObj.copy();

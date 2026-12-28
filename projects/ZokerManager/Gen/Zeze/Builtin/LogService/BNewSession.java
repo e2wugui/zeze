@@ -44,12 +44,10 @@ public final class BNewSession extends Zeze.Transaction.Bean implements BNewSess
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_LogName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BNewSession() {
         _LogName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BNewSession(@Nullable String _LogName_) {
         if (_LogName_ == null)
             _LogName_ = "";

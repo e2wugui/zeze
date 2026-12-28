@@ -22,10 +22,8 @@ public final class BMap2Bean1 extends Zeze.Transaction.Bean implements BMap2Bean
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_map2);
     }
 
-    @SuppressWarnings("deprecation")
     public BMap2Bean1() {
-        _map2 = new Zeze.Transaction.Collections.PMap2<>(meta2_map2);
-        _map2.variableId(1);
+        _map2 = new Zeze.Transaction.Collections.PMap2<>(1, meta2_map2);
     }
 
     @Override

@@ -182,12 +182,10 @@ public final class BClientRes extends Zeze.Transaction.Bean implements BClientRe
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 7, vh_ExtraBytes, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BClientRes() {
         _ExtraBytes = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BClientRes(long _Code_, long _Value0_, int _Value1_, long _DispatchWaitUs_, long _ProcUs_, int _RedoCount_, Zeze.Net.@Nullable Binary _ExtraBytes_) {
         _Code = _Code_;
         _Value0 = _Value0_;

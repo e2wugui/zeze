@@ -80,17 +80,13 @@ public final class BOnlines extends Zeze.Transaction.Bean implements BOnlinesRea
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_Account, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BOnlines() {
-        _Logins = new Zeze.Transaction.Collections.PMap2<>(meta2_Logins);
-        _Logins.variableId(1);
+        _Logins = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Logins);
         _Account = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BOnlines(long _LastLoginVersion_, @Nullable String _Account_) {
-        _Logins = new Zeze.Transaction.Collections.PMap2<>(meta2_Logins);
-        _Logins.variableId(1);
+        _Logins = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Logins);
         _LastLoginVersion = _LastLoginVersion_;
         if (_Account_ == null)
             _Account_ = "";

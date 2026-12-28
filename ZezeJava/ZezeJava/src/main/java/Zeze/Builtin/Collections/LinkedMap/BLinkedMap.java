@@ -134,11 +134,9 @@ public final class BLinkedMap extends Zeze.Transaction.Bean implements BLinkedMa
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_SerialNo, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkedMap() {
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkedMap(long _HeadNodeId_, long _TailNodeId_, long _Count_, long _LastNodeId_, long _SerialNo_) {
         _HeadNodeId = _HeadNodeId_;
         _TailNodeId = _TailNodeId_;

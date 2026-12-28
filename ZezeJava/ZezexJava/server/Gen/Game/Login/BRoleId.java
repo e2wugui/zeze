@@ -42,11 +42,9 @@ public final class BRoleId extends Zeze.Transaction.Bean implements BRoleIdReadO
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Id, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleId() {
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleId(long _Id_) {
         _Id = _Id_;
     }

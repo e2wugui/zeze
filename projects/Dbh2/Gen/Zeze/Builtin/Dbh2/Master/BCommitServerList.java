@@ -55,16 +55,12 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_Version, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCommitServerList() {
-        _Servers = new Zeze.Transaction.Collections.PList2<>(meta1_Servers);
-        _Servers.variableId(1);
+        _Servers = new Zeze.Transaction.Collections.PList2<>(1, meta1_Servers);
     }
 
-    @SuppressWarnings("deprecation")
     public BCommitServerList(long _Version_) {
-        _Servers = new Zeze.Transaction.Collections.PList2<>(meta1_Servers);
-        _Servers.variableId(1);
+        _Servers = new Zeze.Transaction.Collections.PList2<>(1, meta1_Servers);
         _Version = _Version_;
     }
 

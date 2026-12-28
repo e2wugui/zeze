@@ -65,11 +65,9 @@ public final class BKeepAlive extends Zeze.Transaction.Bean implements BKeepAliv
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_AppSerialId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BKeepAlive() {
     }
 
-    @SuppressWarnings("deprecation")
     public BKeepAlive(int _ServerId_, long _AppSerialId_) {
         _ServerId = _ServerId_;
         _AppSerialId = _AppSerialId_;

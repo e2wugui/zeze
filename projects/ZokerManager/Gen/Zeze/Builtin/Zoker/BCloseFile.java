@@ -94,14 +94,12 @@ public final class BCloseFile extends Zeze.Transaction.Bean implements BCloseFil
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 3, vh_Md5, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCloseFile() {
         _ServiceName = "";
         _FileName = "";
         _Md5 = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BCloseFile(@Nullable String _ServiceName_, @Nullable String _FileName_, Zeze.Net.@Nullable Binary _Md5_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

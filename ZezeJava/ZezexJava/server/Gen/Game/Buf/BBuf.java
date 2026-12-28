@@ -144,12 +144,10 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         return (Game.Buf.BBufExtra)_Extra.getBean();
     }
 
-    @SuppressWarnings("deprecation")
     public BBuf() {
         _Extra = new DynamicBean_Extra();
     }
 
-    @SuppressWarnings("deprecation")
     public BBuf(int _Id_, long _AttachTime_, long _ContinueTime_) {
         _Id = _Id_;
         _AttachTime = _AttachTime_;
@@ -176,7 +174,6 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BBuf(BBuf _o_) {
         setId(_o_.getId());
         setAttachTime(_o_.getAttachTime());

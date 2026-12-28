@@ -123,16 +123,11 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_gTable4.getPMap2());
     }
 
-    @SuppressWarnings("deprecation")
     public BValue() {
-        _gTable = new Zeze.Transaction.GTable.GTable1<>(factory_gTable);
-        _gTable.variableId(1);
-        _gTable2 = new Zeze.Transaction.GTable.GTable1<>(factory_gTable2);
-        _gTable2.variableId(2);
-        _gTable3 = new Zeze.Transaction.GTable.GTable2<>(factory_gTable3);
-        _gTable3.variableId(3);
-        _gTable4 = new Zeze.Transaction.GTable.GTable2<>(factory_gTable4);
-        _gTable4.variableId(4);
+        _gTable = new Zeze.Transaction.GTable.GTable1<>(1, factory_gTable);
+        _gTable2 = new Zeze.Transaction.GTable.GTable1<>(2, factory_gTable2);
+        _gTable3 = new Zeze.Transaction.GTable.GTable2<>(3, factory_gTable3);
+        _gTable4 = new Zeze.Transaction.GTable.GTable2<>(4, factory_gTable4);
     }
 
     @Override

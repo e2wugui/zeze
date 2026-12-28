@@ -159,12 +159,10 @@ public final class BLogEntry extends Zeze.Transaction.Bean implements BLogEntryR
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 6, vh_Note, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLogEntry() {
         _Note = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BLogEntry(long _Seq_, int _Kind_, long _ActorId_, long _Delta_, long _TimeMs_, @Nullable String _Note_) {
         _Seq = _Seq_;
         _Kind = _Kind_;

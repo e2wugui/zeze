@@ -203,7 +203,6 @@ public final class BTimer extends Zeze.Transaction.Collections.MapValueBean impl
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_ConcurrentFireSerialNo, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTimer() {
         _TimerName = "";
         _HandleName = "";
@@ -211,7 +210,6 @@ public final class BTimer extends Zeze.Transaction.Collections.MapValueBean impl
         _CustomData = new DynamicBean_CustomData();
     }
 
-    @SuppressWarnings("deprecation")
     public BTimer(@Nullable String _TimerName_, @Nullable String _HandleName_, long _ConcurrentFireSerialNo_) {
         if (_TimerName_ == null)
             _TimerName_ = "";
@@ -245,7 +243,6 @@ public final class BTimer extends Zeze.Transaction.Collections.MapValueBean impl
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BTimer(BTimer _o_) {
         setTimerName(_o_.getTimerName());
         setHandleName(_o_.getHandleName());

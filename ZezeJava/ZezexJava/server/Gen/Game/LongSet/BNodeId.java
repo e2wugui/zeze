@@ -42,11 +42,9 @@ public final class BNodeId extends Zeze.Transaction.Bean implements BNodeIdReadO
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_NodeId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BNodeId() {
     }
 
-    @SuppressWarnings("deprecation")
     public BNodeId(long _NodeId_) {
         _NodeId = _NodeId_;
     }

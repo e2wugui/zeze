@@ -22,10 +22,8 @@ public final class BSubscribe extends Zeze.Transaction.Bean implements BSubscrib
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_modules);
     }
 
-    @SuppressWarnings("deprecation")
     public BSubscribe() {
-        _modules = new Zeze.Transaction.Collections.PMap2<>(meta2_modules);
-        _modules.variableId(1);
+        _modules = new Zeze.Transaction.Collections.PMap2<>(1, meta2_modules);
     }
 
     @Override

@@ -156,23 +156,19 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 6, vh_LoginVersion, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitCronTimer() {
         _TimerId = "";
-        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Timer.BCronTimer(), Zeze.Builtin.Timer.BCronTimer::new);
-        _CronTimer.variableId(2);
+        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(2, new Zeze.Builtin.Timer.BCronTimer(), Zeze.Builtin.Timer.BCronTimer::new);
         _HandleClass = "";
         _CustomClass = "";
         _CustomBean = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitCronTimer(@Nullable String _TimerId_, @Nullable String _HandleClass_, @Nullable String _CustomClass_, Zeze.Net.@Nullable Binary _CustomBean_, long _LoginVersion_) {
         if (_TimerId_ == null)
             _TimerId_ = "";
         _TimerId = _TimerId_;
-        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Timer.BCronTimer(), Zeze.Builtin.Timer.BCronTimer::new);
-        _CronTimer.variableId(2);
+        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(2, new Zeze.Builtin.Timer.BCronTimer(), Zeze.Builtin.Timer.BCronTimer::new);
         if (_HandleClass_ == null)
             _HandleClass_ = "";
         _HandleClass = _HandleClass_;
@@ -208,11 +204,9 @@ public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements B
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BTransmitCronTimer(BTransmitCronTimer _o_) {
         setTimerId(_o_.getTimerId());
-        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(_o_._CronTimer.getValue().copy(), Zeze.Builtin.Timer.BCronTimer::new);
-        _CronTimer.variableId(2);
+        _CronTimer = new Zeze.Transaction.Collections.CollOne<>(2, _o_._CronTimer.getValue().copy(), Zeze.Builtin.Timer.BCronTimer::new);
         setHandleClass(_o_.getHandleClass());
         setCustomClass(_o_.getCustomClass());
         setCustomBean(_o_.getCustomBean());

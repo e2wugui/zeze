@@ -104,20 +104,16 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
         _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 4, vh_KeyValue, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public LegacyDecodeChild() {
         _Number = 7;
-        _Entries = new Zeze.Transaction.Collections.PList1<>(meta1_Entries);
-        _Entries.variableId(3);
+        _Entries = new Zeze.Transaction.Collections.PList1<>(3, meta1_Entries);
         _KeyValue = new rocksdynamic.Fixture.LegacyDecodeKey(3);
     }
 
-    @SuppressWarnings("deprecation")
     public LegacyDecodeChild(int _Number_, int _Scratch_, rocksdynamic.Fixture.@Nullable LegacyDecodeKey _KeyValue_) {
         _Number = _Number_;
         _Scratch = _Scratch_;
-        _Entries = new Zeze.Transaction.Collections.PList1<>(meta1_Entries);
-        _Entries.variableId(3);
+        _Entries = new Zeze.Transaction.Collections.PList1<>(3, meta1_Entries);
         if (_KeyValue_ == null)
             _KeyValue_ = new rocksdynamic.Fixture.LegacyDecodeKey(3);
         _KeyValue = _KeyValue_;
@@ -162,12 +158,10 @@ public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements Le
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private LegacyDecodeChild(LegacyDecodeChild _o_) {
         setNumber(_o_.getNumber());
         setScratch(_o_.getScratch());
-        _Entries = new Zeze.Transaction.Collections.PList1<>(meta1_Entries);
-        _Entries.variableId(3);
+        _Entries = new Zeze.Transaction.Collections.PList1<>(3, meta1_Entries);
         _Entries.assign(_o_._Entries);
         setKeyValue(_o_.getKeyValue());
         _unknown_ = _o_._unknown_;

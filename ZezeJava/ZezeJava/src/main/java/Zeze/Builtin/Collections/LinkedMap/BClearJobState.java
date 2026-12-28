@@ -67,12 +67,10 @@ public final class BClearJobState extends Zeze.Transaction.Bean implements BClea
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_LinkedMapName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BClearJobState() {
         _LinkedMapName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BClearJobState(long _HeadNodeId_, @Nullable String _LinkedMapName_) {
         _HeadNodeId = _HeadNodeId_;
         if (_LinkedMapName_ == null)

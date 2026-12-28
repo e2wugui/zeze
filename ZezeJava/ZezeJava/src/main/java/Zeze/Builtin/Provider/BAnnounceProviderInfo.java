@@ -164,14 +164,12 @@ public final class BAnnounceProviderInfo extends Zeze.Transaction.Bean implement
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 6, vh_DisableChoice, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAnnounceProviderInfo() {
         _ServiceNamePrefix = "";
         _ServiceIdentity = "";
         _ProviderDirectIp = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BAnnounceProviderInfo(@Nullable String _ServiceNamePrefix_, @Nullable String _ServiceIdentity_, @Nullable String _ProviderDirectIp_, int _ProviderDirectPort_, long _AppVersion_, boolean _DisableChoice_) {
         if (_ServiceNamePrefix_ == null)
             _ServiceNamePrefix_ = "";

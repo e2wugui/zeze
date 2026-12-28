@@ -43,11 +43,9 @@ public final class BEquipement extends Zeze.Transaction.Bean implements BEquipem
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_BagPos, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BEquipement() {
     }
 
-    @SuppressWarnings("deprecation")
     public BEquipement(int _BagPos_) {
         _BagPos = _BagPos_;
     }

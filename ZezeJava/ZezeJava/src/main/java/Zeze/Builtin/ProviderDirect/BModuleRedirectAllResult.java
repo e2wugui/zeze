@@ -148,14 +148,11 @@ public final class BModuleRedirectAllResult extends Zeze.Transaction.Bean implem
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Hashes);
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectAllResult() {
         _MethodFullName = "";
-        _Hashes = new Zeze.Transaction.Collections.PMap2<>(meta2_Hashes);
-        _Hashes.variableId(6);
+        _Hashes = new Zeze.Transaction.Collections.PMap2<>(6, meta2_Hashes);
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectAllResult(int _ModuleId_, int _ServerId_, long _SourceProvider_, @Nullable String _MethodFullName_, long _SessionId_) {
         _ModuleId = _ModuleId_;
         _ServerId = _ServerId_;
@@ -164,8 +161,7 @@ public final class BModuleRedirectAllResult extends Zeze.Transaction.Bean implem
             _MethodFullName_ = "";
         _MethodFullName = _MethodFullName_;
         _SessionId = _SessionId_;
-        _Hashes = new Zeze.Transaction.Collections.PMap2<>(meta2_Hashes);
-        _Hashes.variableId(6);
+        _Hashes = new Zeze.Transaction.Collections.PMap2<>(6, meta2_Hashes);
     }
 
     @Override

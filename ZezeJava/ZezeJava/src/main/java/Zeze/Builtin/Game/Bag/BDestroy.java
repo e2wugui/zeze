@@ -67,12 +67,10 @@ public final class BDestroy extends Zeze.Transaction.Bean implements BDestroyRea
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_Position, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BDestroy() {
         _BagName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BDestroy(@Nullable String _BagName_, int _Position_) {
         if (_BagName_ == null)
             _BagName_ = "";

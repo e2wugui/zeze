@@ -42,11 +42,9 @@ public final class BCount extends Zeze.Transaction.Bean implements BCountReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Count, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCount() {
     }
 
-    @SuppressWarnings("deprecation")
     public BCount(long _Count_) {
         _Count = _Count_;
     }

@@ -65,11 +65,9 @@ public final class BEquipExtra extends Zeze.Transaction.Bean implements BEquipEx
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_Defence, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BEquipExtra() {
     }
 
-    @SuppressWarnings("deprecation")
     public BEquipExtra(int _Attack_, int _Defence_) {
         _Attack = _Attack_;
         _Defence = _Defence_;

@@ -65,11 +65,9 @@ public final class BLinkedMapNodeId extends Zeze.Transaction.Bean implements BLi
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_SerialNo, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkedMapNodeId() {
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkedMapNodeId(long _NodeId_, long _SerialNo_) {
         _NodeId = _NodeId_;
         _SerialNo = _SerialNo_;

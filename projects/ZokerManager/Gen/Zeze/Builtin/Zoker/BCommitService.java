@@ -69,13 +69,11 @@ public final class BCommitService extends Zeze.Transaction.Bean implements BComm
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_VersionNo, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCommitService() {
         _ServiceName = "";
         _VersionNo = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BCommitService(@Nullable String _ServiceName_, @Nullable String _VersionNo_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

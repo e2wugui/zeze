@@ -42,11 +42,9 @@ public final class BFoodExtra extends Zeze.Transaction.Bean implements BFoodExtr
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_Ammount, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BFoodExtra() {
     }
 
-    @SuppressWarnings("deprecation")
     public BFoodExtra(int _Ammount_) {
         _Ammount = _Ammount_;
     }

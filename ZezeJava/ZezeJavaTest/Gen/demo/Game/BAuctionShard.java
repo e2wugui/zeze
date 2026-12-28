@@ -101,17 +101,13 @@ public final class BAuctionShard extends Zeze.Transaction.Bean implements BAucti
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_TotalSold, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAuctionShard() {
-        _ActiveOrders = new Zeze.Transaction.Collections.PMap1<>(meta2_ActiveOrders);
-        _ActiveOrders.variableId(2);
+        _ActiveOrders = new Zeze.Transaction.Collections.PMap1<>(2, meta2_ActiveOrders);
     }
 
-    @SuppressWarnings("deprecation")
     public BAuctionShard(int _ShardId_, long _TotalListed_, long _TotalSold_) {
         _ShardId = _ShardId_;
-        _ActiveOrders = new Zeze.Transaction.Collections.PMap1<>(meta2_ActiveOrders);
-        _ActiveOrders.variableId(2);
+        _ActiveOrders = new Zeze.Transaction.Collections.PMap1<>(2, meta2_ActiveOrders);
         _TotalListed = _TotalListed_;
         _TotalSold = _TotalSold_;
     }

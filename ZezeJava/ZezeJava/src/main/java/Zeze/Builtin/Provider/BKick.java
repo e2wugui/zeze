@@ -125,12 +125,10 @@ public final class BKick extends Zeze.Transaction.Bean implements BKickReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 4, vh_control, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BKick() {
         _desc = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BKick(long _linksid_, int _code_, @Nullable String _desc_, int _control_) {
         _linksid = _linksid_;
         _code = _code_;

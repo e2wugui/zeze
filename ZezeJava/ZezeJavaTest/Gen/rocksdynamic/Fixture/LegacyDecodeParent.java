@@ -24,10 +24,8 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
         return _Child.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public LegacyDecodeParent() {
-        _Child = new Zeze.Transaction.Collections.CollOne<>(new rocksdynamic.Fixture.LegacyDecodeChild(), rocksdynamic.Fixture.LegacyDecodeChild::new);
-        _Child.variableId(1);
+        _Child = new Zeze.Transaction.Collections.CollOne<>(1, new rocksdynamic.Fixture.LegacyDecodeChild(), rocksdynamic.Fixture.LegacyDecodeChild::new);
     }
 
     @Override
@@ -62,10 +60,8 @@ public final class LegacyDecodeParent extends Zeze.Transaction.Bean implements L
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private LegacyDecodeParent(LegacyDecodeParent _o_) {
-        _Child = new Zeze.Transaction.Collections.CollOne<>(_o_._Child.getValue().copy(), rocksdynamic.Fixture.LegacyDecodeChild::new);
-        _Child.variableId(1);
+        _Child = new Zeze.Transaction.Collections.CollOne<>(1, _o_._Child.getValue().copy(), rocksdynamic.Fixture.LegacyDecodeChild::new);
         _unknown_ = _o_._unknown_;
     }
 

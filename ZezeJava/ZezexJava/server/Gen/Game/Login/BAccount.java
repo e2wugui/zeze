@@ -55,16 +55,12 @@ public final class BAccount extends Zeze.Transaction.Bean implements BAccountRea
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_LastLoginRoleId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAccount() {
-        _Roles = new Zeze.Transaction.Collections.PSet1<>(meta1_Roles);
-        _Roles.variableId(1);
+        _Roles = new Zeze.Transaction.Collections.PSet1<>(1, meta1_Roles);
     }
 
-    @SuppressWarnings("deprecation")
     public BAccount(long _LastLoginRoleId_) {
-        _Roles = new Zeze.Transaction.Collections.PSet1<>(meta1_Roles);
-        _Roles.variableId(1);
+        _Roles = new Zeze.Transaction.Collections.PSet1<>(1, meta1_Roles);
         _LastLoginRoleId = _LastLoginRoleId_;
     }
 

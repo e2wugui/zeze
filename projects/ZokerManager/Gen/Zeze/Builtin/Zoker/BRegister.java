@@ -44,12 +44,10 @@ public final class BRegister extends Zeze.Transaction.Bean implements BRegisterR
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_ZokerName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRegister() {
         _ZokerName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BRegister(@Nullable String _ZokerName_) {
         if (_ZokerName_ == null)
             _ZokerName_ = "";

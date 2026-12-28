@@ -125,20 +125,16 @@ public final class BBrowse extends Zeze.Transaction.Bean implements BBrowseReadO
         return _Condition.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BBrowse() {
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
-        _Condition.variableId(5);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(5, new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BBrowse(long _Id_, int _Limit_, float _OffsetFactor_, boolean _Reset_) {
         _Id = _Id_;
         _Limit = _Limit_;
         _OffsetFactor = _OffsetFactor_;
         _Reset = _Reset_;
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
-        _Condition.variableId(5);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(5, new Zeze.Builtin.LogService.BCondition(), Zeze.Builtin.LogService.BCondition::new);
     }
 
     @Override
@@ -185,14 +181,12 @@ public final class BBrowse extends Zeze.Transaction.Bean implements BBrowseReadO
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BBrowse(BBrowse _o_) {
         setId(_o_.getId());
         setLimit(_o_.getLimit());
         setOffsetFactor(_o_.getOffsetFactor());
         setReset(_o_.isReset());
-        _Condition = new Zeze.Transaction.Collections.CollOne<>(_o_._Condition.getValue().copy(), Zeze.Builtin.LogService.BCondition::new);
-        _Condition.variableId(5);
+        _Condition = new Zeze.Transaction.Collections.CollOne<>(5, _o_._Condition.getValue().copy(), Zeze.Builtin.LogService.BCondition::new);
         _unknown_ = _o_._unknown_;
     }
 

@@ -202,18 +202,15 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Host2Raft);
     }
 
-    @SuppressWarnings("deprecation")
     public BBucketMeta() {
         _DatabaseName = "";
         _TableName = "";
         _KeyFirst = Zeze.Net.Binary.Empty;
         _KeyLast = Zeze.Net.Binary.Empty;
         _RaftConfig = "";
-        _Host2Raft = new Zeze.Transaction.Collections.PMap1<>(meta2_Host2Raft);
-        _Host2Raft.variableId(8);
+        _Host2Raft = new Zeze.Transaction.Collections.PMap1<>(8, meta2_Host2Raft);
     }
 
-    @SuppressWarnings("deprecation")
     public BBucketMeta(long _BucketId_, long _Epoch_, @Nullable String _DatabaseName_, @Nullable String _TableName_, Zeze.Net.@Nullable Binary _KeyFirst_, Zeze.Net.@Nullable Binary _KeyLast_, @Nullable String _RaftConfig_) {
         _BucketId = _BucketId_;
         _Epoch = _Epoch_;
@@ -232,8 +229,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         if (_RaftConfig_ == null)
             _RaftConfig_ = "";
         _RaftConfig = _RaftConfig_;
-        _Host2Raft = new Zeze.Transaction.Collections.PMap1<>(meta2_Host2Raft);
-        _Host2Raft.variableId(8);
+        _Host2Raft = new Zeze.Transaction.Collections.PMap1<>(8, meta2_Host2Raft);
     }
 
     @Override

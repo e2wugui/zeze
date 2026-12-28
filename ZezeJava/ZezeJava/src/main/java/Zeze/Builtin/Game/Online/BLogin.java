@@ -68,12 +68,10 @@ public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_OnlineSetName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLogin() {
         _OnlineSetName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BLogin(long _RoleId_, @Nullable String _OnlineSetName_) {
         _RoleId = _RoleId_;
         if (_OnlineSetName_ == null)

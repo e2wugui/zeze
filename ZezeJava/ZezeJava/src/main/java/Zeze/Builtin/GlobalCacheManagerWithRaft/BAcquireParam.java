@@ -68,12 +68,10 @@ public final class BAcquireParam extends Zeze.Transaction.Bean implements BAcqui
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_State, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAcquireParam() {
         _GlobalKey = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BAcquireParam(Zeze.Net.@Nullable Binary _GlobalKey_, int _State_) {
         if (_GlobalKey_ == null)
             _GlobalKey_ = Zeze.Net.Binary.Empty;

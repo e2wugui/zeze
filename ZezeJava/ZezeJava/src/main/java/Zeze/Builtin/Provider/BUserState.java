@@ -94,14 +94,12 @@ public final class BUserState extends Zeze.Transaction.Bean implements BUserStat
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_onlineSetName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BUserState() {
         _context = "";
         _contextx = Zeze.Net.Binary.Empty;
         _onlineSetName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BUserState(@Nullable String _context_, Zeze.Net.@Nullable Binary _contextx_, @Nullable String _onlineSetName_) {
         if (_context_ == null)
             _context_ = "";

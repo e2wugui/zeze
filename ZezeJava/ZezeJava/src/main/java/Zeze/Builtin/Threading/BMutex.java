@@ -68,12 +68,10 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_TimeoutMs, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BMutex() {
         _LockName = new Zeze.Builtin.Threading.BLockName();
     }
 
-    @SuppressWarnings("deprecation")
     public BMutex(Zeze.Builtin.Threading.@Nullable BLockName _LockName_, int _TimeoutMs_) {
         if (_LockName_ == null)
             _LockName_ = new Zeze.Builtin.Threading.BLockName();
@@ -114,7 +112,6 @@ public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnl
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BMutex(BMutex _o_) {
         setLockName(_o_.getLockName());
         setTimeoutMs(_o_.getTimeoutMs());

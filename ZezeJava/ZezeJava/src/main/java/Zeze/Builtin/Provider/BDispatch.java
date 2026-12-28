@@ -191,7 +191,6 @@ public final class BDispatch extends Zeze.Transaction.Bean implements BDispatchR
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 7, vh_onlineSetName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BDispatch() {
         _account = "";
         _protocolData = Zeze.Net.Binary.Empty;
@@ -200,7 +199,6 @@ public final class BDispatch extends Zeze.Transaction.Bean implements BDispatchR
         _onlineSetName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BDispatch(long _linkSid_, @Nullable String _account_, long _protocolType_, Zeze.Net.@Nullable Binary _protocolData_, @Nullable String _context_, Zeze.Net.@Nullable Binary _contextx_, @Nullable String _onlineSetName_) {
         _linkSid = _linkSid_;
         if (_account_ == null)

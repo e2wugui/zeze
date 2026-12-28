@@ -156,23 +156,19 @@ public final class BTransmitSimpleTimer extends Zeze.Transaction.Bean implements
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 6, vh_LoginVersion, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitSimpleTimer() {
         _TimerId = "";
-        _SimpleTimer = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Timer.BSimpleTimer(), Zeze.Builtin.Timer.BSimpleTimer::new);
-        _SimpleTimer.variableId(2);
+        _SimpleTimer = new Zeze.Transaction.Collections.CollOne<>(2, new Zeze.Builtin.Timer.BSimpleTimer(), Zeze.Builtin.Timer.BSimpleTimer::new);
         _HandleClass = "";
         _CustomClass = "";
         _CustomBean = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmitSimpleTimer(@Nullable String _TimerId_, @Nullable String _HandleClass_, @Nullable String _CustomClass_, Zeze.Net.@Nullable Binary _CustomBean_, long _LoginVersion_) {
         if (_TimerId_ == null)
             _TimerId_ = "";
         _TimerId = _TimerId_;
-        _SimpleTimer = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Timer.BSimpleTimer(), Zeze.Builtin.Timer.BSimpleTimer::new);
-        _SimpleTimer.variableId(2);
+        _SimpleTimer = new Zeze.Transaction.Collections.CollOne<>(2, new Zeze.Builtin.Timer.BSimpleTimer(), Zeze.Builtin.Timer.BSimpleTimer::new);
         if (_HandleClass_ == null)
             _HandleClass_ = "";
         _HandleClass = _HandleClass_;
@@ -208,11 +204,9 @@ public final class BTransmitSimpleTimer extends Zeze.Transaction.Bean implements
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BTransmitSimpleTimer(BTransmitSimpleTimer _o_) {
         setTimerId(_o_.getTimerId());
-        _SimpleTimer = new Zeze.Transaction.Collections.CollOne<>(_o_._SimpleTimer.getValue().copy(), Zeze.Builtin.Timer.BSimpleTimer::new);
-        _SimpleTimer.variableId(2);
+        _SimpleTimer = new Zeze.Transaction.Collections.CollOne<>(2, _o_._SimpleTimer.getValue().copy(), Zeze.Builtin.Timer.BSimpleTimer::new);
         setHandleClass(_o_.getHandleClass());
         setCustomClass(_o_.getCustomClass());
         setCustomBean(_o_.getCustomBean());

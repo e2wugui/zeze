@@ -113,12 +113,10 @@ public final class BBroadcast extends Zeze.Transaction.Bean implements BBroadcas
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 4, vh_onlySameVersion, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBroadcast() {
         _protocolWholeData = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BBroadcast(long _protocolType_, Zeze.Net.@Nullable Binary _protocolWholeData_, int _time_, boolean _onlySameVersion_) {
         _protocolType = _protocolType_;
         if (_protocolWholeData_ == null)

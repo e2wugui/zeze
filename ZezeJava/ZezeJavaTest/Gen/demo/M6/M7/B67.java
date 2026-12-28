@@ -44,12 +44,10 @@ public final class B67 extends Zeze.Transaction.Bean implements B67ReadOnly {
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_Name, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public B67() {
         _Name = "";
     }
 
-    @SuppressWarnings("deprecation")
     public B67(@Nullable String _Name_) {
         if (_Name_ == null)
             _Name_ = "";

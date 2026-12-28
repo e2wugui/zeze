@@ -42,10 +42,12 @@ public class TestDynamicBeanCollect {
 	/** 捕获listener视图里dynamic14与bean12(CollOne)的变量日志。 */
 	private static final class Collector implements ChangeListener {
 		private @Nullable Change dynamicLog;
+		private @Nullable byte[] dynamicDelta;
 		private @Nullable Change bean12Log;
 
 		void reset() {
 			dynamicLog = null;
+			dynamicDelta = null;
 			bean12Log = null;
 		}
 
@@ -55,8 +57,12 @@ public class TestDynamicBeanCollect {
 				var beanChange = r.getBeanChange();
 				if (beanChange != null) {
 					var d = beanChange.getVariableChange(Table1.VAR_dynamic14);
-					if (d != null)
+					if (d != null) {
 						dynamicLog = d;
+						var bb = ByteBuffer.Allocate();
+						d.encode(bb);
+						dynamicDelta = bb.Copy();
+					}
 					var b = beanChange.getVariableChange(Table1.VAR_bean12);
 					if (b != null)
 						bean12Log = b;
@@ -93,6 +99,28 @@ public class TestDynamicBeanCollect {
 			assertFollowerHasSetBean(requireNonNull(collector.dynamicLog));
 			checkOrder(true);
 			checkOrder(false);
+
+			// 先回放整值替换，再用下一次提交的子字段增量编辑同一实例。
+			var follower = new BValue.DynamicBean_dynamic14();
+			follower.applyDelta(ByteBuffer.Wrap(requireNonNull(collector.dynamicDelta)));
+			var inner = Assertions.assertInstanceOf(BSimple.class, follower.getBean());
+			Assertions.assertEquals(0, inner.variableId());
+			Assertions.assertSame(follower, inner.parent());
+			Assertions.assertEquals(999, inner.getInt_1());
+			collector.reset();
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				var dynamic = requireNonNull(table1).getOrAdd(8_000_000L).getDynamic14();
+				Assertions.assertEquals(Table1.VAR_dynamic14, dynamic.variableId());
+				var current = Assertions.assertInstanceOf(BSimple.class, dynamic.getBean());
+				Assertions.assertEquals(0, current.variableId());
+				current.setInt_1(1000);
+				return Procedure.Success;
+			}, "TestDynamicBeanCollect.EditReplacement").call());
+			var delta = ByteBuffer.Wrap(requireNonNull(collector.dynamicDelta));
+			follower.applyDelta(delta);
+			Assertions.assertTrue(delta.isEmpty());
+			Assertions.assertSame(inner, follower.getBean());
+			Assertions.assertEquals(1000, inner.getInt_1());
 		} finally {
 			app.stop();
 		}
@@ -160,6 +188,8 @@ public class TestDynamicBeanCollect {
 			var bs = new BSimple();
 			bs.setInt_1(999);
 			v.setDynamic14(bs); // 后setBean日志(key=v.objectId+VAR_dynamic14)
+			Assertions.assertSame(bs, v.getDynamic14().getBean());
+			Assertions.assertEquals(0, bs.variableId());
 			var txn = requireNonNull(Transaction.getCurrent());
 			field = txn.getLog(a.objectId() + 1);
 			replacement = txn.getLog(v.getDynamic14().changeLogKey());

@@ -100,12 +100,10 @@ public final class BReportError extends Zeze.Transaction.Bean implements BReport
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_desc, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BReportError() {
         _desc = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BReportError(int _from_, int _code_, @Nullable String _desc_) {
         _from = _from_;
         _code = _code_;

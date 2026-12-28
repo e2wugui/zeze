@@ -154,26 +154,20 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         return _Data;
     }
 
-    @SuppressWarnings("deprecation")
     public BDepartmentTreeNode() {
-        _Children = new Zeze.Transaction.Collections.PMap1<>(meta2_Children);
-        _Children.variableId(2);
+        _Children = new Zeze.Transaction.Collections.PMap1<>(2, meta2_Children);
         _Name = "";
-        _Managers = new Zeze.Transaction.Collections.PMap2<>(meta2_Managers);
-        _Managers.variableId(4);
+        _Managers = new Zeze.Transaction.Collections.PMap2<>(4, meta2_Managers);
         _Data = new DynamicBean_Data();
     }
 
-    @SuppressWarnings("deprecation")
     public BDepartmentTreeNode(long _ParentDepartment_, @Nullable String _Name_) {
         _ParentDepartment = _ParentDepartment_;
-        _Children = new Zeze.Transaction.Collections.PMap1<>(meta2_Children);
-        _Children.variableId(2);
+        _Children = new Zeze.Transaction.Collections.PMap1<>(2, meta2_Children);
         if (_Name_ == null)
             _Name_ = "";
         _Name = _Name_;
-        _Managers = new Zeze.Transaction.Collections.PMap2<>(meta2_Managers);
-        _Managers.variableId(4);
+        _Managers = new Zeze.Transaction.Collections.PMap2<>(4, meta2_Managers);
         _Data = new DynamicBean_Data();
     }
 
@@ -198,15 +192,12 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BDepartmentTreeNode(BDepartmentTreeNode _o_) {
         setParentDepartment(_o_.getParentDepartment());
-        _Children = new Zeze.Transaction.Collections.PMap1<>(meta2_Children);
-        _Children.variableId(2);
+        _Children = new Zeze.Transaction.Collections.PMap1<>(2, meta2_Children);
         _Children.assign(_o_._Children);
         setName(_o_.getName());
-        _Managers = new Zeze.Transaction.Collections.PMap2<>(meta2_Managers);
-        _Managers.variableId(4);
+        _Managers = new Zeze.Transaction.Collections.PMap2<>(4, meta2_Managers);
         _Managers.assign(_o_._Managers);
         _Data = _o_._Data.copy();
         _unknown_ = _o_._unknown_;

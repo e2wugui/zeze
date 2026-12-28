@@ -106,22 +106,18 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
         return _userState.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkBroken() {
         _account = "";
-        _userState = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
-        _userState.variableId(4);
+        _userState = new Zeze.Transaction.Collections.CollOne<>(4, new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BLinkBroken(@Nullable String _account_, long _linkSid_, int _reason_) {
         if (_account_ == null)
             _account_ = "";
         _account = _account_;
         _linkSid = _linkSid_;
         _reason = _reason_;
-        _userState = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
-        _userState.variableId(4);
+        _userState = new Zeze.Transaction.Collections.CollOne<>(4, new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
     }
 
     @Override
@@ -165,13 +161,11 @@ public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBro
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BLinkBroken(BLinkBroken _o_) {
         setAccount(_o_.getAccount());
         setLinkSid(_o_.getLinkSid());
         setReason(_o_.getReason());
-        _userState = new Zeze.Transaction.Collections.CollOne<>(_o_._userState.getValue().copy(), Zeze.Builtin.Provider.BUserState::new);
-        _userState.variableId(4);
+        _userState = new Zeze.Transaction.Collections.CollOne<>(4, _o_._userState.getValue().copy(), Zeze.Builtin.Provider.BUserState::new);
         _unknown_ = _o_._unknown_;
     }
 

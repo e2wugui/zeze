@@ -55,16 +55,12 @@ public final class BReliableNotify extends Zeze.Transaction.Bean implements BRel
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_ReliableNotifyIndex, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BReliableNotify() {
-        _Notifies = new Zeze.Transaction.Collections.PList1<>(meta1_Notifies);
-        _Notifies.variableId(1);
+        _Notifies = new Zeze.Transaction.Collections.PList1<>(1, meta1_Notifies);
     }
 
-    @SuppressWarnings("deprecation")
     public BReliableNotify(long _ReliableNotifyIndex_) {
-        _Notifies = new Zeze.Transaction.Collections.PList1<>(meta1_Notifies);
-        _Notifies.variableId(1);
+        _Notifies = new Zeze.Transaction.Collections.PList1<>(1, meta1_Notifies);
         _ReliableNotifyIndex = _ReliableNotifyIndex_;
     }
 

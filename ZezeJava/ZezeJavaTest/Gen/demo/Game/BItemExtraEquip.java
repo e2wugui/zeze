@@ -138,16 +138,12 @@ public final class BItemExtraEquip extends Zeze.Transaction.Bean implements BIte
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Gems);
     }
 
-    @SuppressWarnings("deprecation")
     public BItemExtraEquip() {
         _BindTag = "";
-        _Affixes = new Zeze.Transaction.Collections.PList2<>(meta1_Affixes);
-        _Affixes.variableId(5);
-        _Gems = new Zeze.Transaction.Collections.PMap1<>(meta2_Gems);
-        _Gems.variableId(6);
+        _Affixes = new Zeze.Transaction.Collections.PList2<>(5, meta1_Affixes);
+        _Gems = new Zeze.Transaction.Collections.PMap1<>(6, meta2_Gems);
     }
 
-    @SuppressWarnings("deprecation")
     public BItemExtraEquip(int _EnhanceLevel_, int _Durability_, int _SocketCount_, @Nullable String _BindTag_) {
         _EnhanceLevel = _EnhanceLevel_;
         _Durability = _Durability_;
@@ -155,10 +151,8 @@ public final class BItemExtraEquip extends Zeze.Transaction.Bean implements BIte
         if (_BindTag_ == null)
             _BindTag_ = "";
         _BindTag = _BindTag_;
-        _Affixes = new Zeze.Transaction.Collections.PList2<>(meta1_Affixes);
-        _Affixes.variableId(5);
-        _Gems = new Zeze.Transaction.Collections.PMap1<>(meta2_Gems);
-        _Gems.variableId(6);
+        _Affixes = new Zeze.Transaction.Collections.PList2<>(5, meta1_Affixes);
+        _Gems = new Zeze.Transaction.Collections.PMap1<>(6, meta2_Gems);
     }
 
     @Override

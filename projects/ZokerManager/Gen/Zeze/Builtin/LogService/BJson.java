@@ -44,12 +44,10 @@ public final class BJson extends Zeze.Transaction.Bean implements BJsonReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_Json, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BJson() {
         _Json = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BJson(@Nullable String _Json_) {
         if (_Json_ == null)
             _Json_ = "";

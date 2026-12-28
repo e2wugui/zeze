@@ -77,12 +77,10 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
         return _Value;
     }
 
-    @SuppressWarnings("deprecation")
     public BQueueNodeValue() {
         _Value = new DynamicBean_Value();
     }
 
-    @SuppressWarnings("deprecation")
     public BQueueNodeValue(long _Timestamp_) {
         _Timestamp = _Timestamp_;
         _Value = new DynamicBean_Value();
@@ -103,7 +101,6 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BQueueNodeValue(BQueueNodeValue _o_) {
         setTimestamp(_o_.getTimestamp());
         _Value = _o_._Value.copy();

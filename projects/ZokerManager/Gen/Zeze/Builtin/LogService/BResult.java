@@ -55,16 +55,12 @@ public final class BResult extends Zeze.Transaction.Bean implements BResultReadO
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 2, vh_Remain, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BResult() {
-        _Logs = new Zeze.Transaction.Collections.PList2<>(meta1_Logs);
-        _Logs.variableId(1);
+        _Logs = new Zeze.Transaction.Collections.PList2<>(1, meta1_Logs);
     }
 
-    @SuppressWarnings("deprecation")
     public BResult(boolean _Remain_) {
-        _Logs = new Zeze.Transaction.Collections.PList2<>(meta1_Logs);
-        _Logs.variableId(1);
+        _Logs = new Zeze.Transaction.Collections.PList2<>(1, meta1_Logs);
         _Remain = _Remain_;
     }
 

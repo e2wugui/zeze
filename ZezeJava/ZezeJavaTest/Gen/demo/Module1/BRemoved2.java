@@ -46,11 +46,9 @@ public final class BRemoved2 extends Zeze.Transaction.Bean implements BRemoved2R
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_int_1, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRemoved2() {
     }
 
-    @SuppressWarnings("deprecation")
     public BRemoved2(int _int_1_) {
         _int_1 = _int_1_;
     }

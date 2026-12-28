@@ -26,14 +26,19 @@ public class PSortedMap2<K extends Comparable<K>, V extends MapValueBean> extend
 	protected final SortedMap2Meta<K, V> meta;
 
 	public PSortedMap2(Class<K> keyClass, Class<V> valueClass) {
-		meta = SortedMap2Meta.get(keyClass, valueClass);
+		this(0, SortedMap2Meta.get(keyClass, valueClass));
 	}
 
 	public PSortedMap2(Class<K> keyClass, Class<V> valueClass, Supplier<V> valueCtor) {
-		meta = SortedMap2Meta.create(keyClass, valueClass, valueCtor);
+		this(0, SortedMap2Meta.create(keyClass, valueClass, valueCtor));
 	}
 
 	public PSortedMap2(SortedMap2Meta<K, V> meta) {
+		this(0, meta);
+	}
+
+	public PSortedMap2(int variableId, SortedMap2Meta<K, V> meta) {
+		super(variableId);
 		this.meta = meta;
 	}
 

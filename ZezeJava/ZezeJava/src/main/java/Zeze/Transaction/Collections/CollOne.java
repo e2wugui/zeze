@@ -23,6 +23,11 @@ public final class CollOne<V extends Bean> extends Collection {
 	final Supplier<V> valueFactory;
 
 	public CollOne(V value, Supplier<V> valueFactory) {
+		this(0, value, valueFactory);
+	}
+
+	public CollOne(int variableId, V value, Supplier<V> valueFactory) {
+		super(variableId);
 		this.value = Objects.requireNonNull(value, "value");
 		this.valueFactory = Objects.requireNonNull(valueFactory, "valueFactory");
 	}

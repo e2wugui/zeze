@@ -42,11 +42,9 @@ public final class BRelational extends Zeze.Transaction.Bean implements BRelatio
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Id, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRelational() {
     }
 
-    @SuppressWarnings("deprecation")
     public BRelational(long _Id_) {
         _Id = _Id_;
     }

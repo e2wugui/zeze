@@ -22,10 +22,8 @@ public final class BBufs extends Zeze.Transaction.Bean implements BBufsReadOnly 
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Bufs);
     }
 
-    @SuppressWarnings("deprecation")
     public BBufs() {
-        _Bufs = new Zeze.Transaction.Collections.PMap2<>(meta2_Bufs);
-        _Bufs.variableId(1);
+        _Bufs = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Bufs);
     }
 
     @Override

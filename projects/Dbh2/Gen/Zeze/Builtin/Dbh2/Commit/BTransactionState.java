@@ -67,21 +67,15 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         return new Zeze.Transaction.Collections.PList1ReadOnly<>(_FenceBuckets);
     }
 
-    @SuppressWarnings("deprecation")
     public BTransactionState() {
-        _Buckets = new Zeze.Transaction.Collections.PList1<>(meta1_Buckets);
-        _Buckets.variableId(2);
-        _FenceBuckets = new Zeze.Transaction.Collections.PList1<>(meta1_FenceBuckets);
-        _FenceBuckets.variableId(3);
+        _Buckets = new Zeze.Transaction.Collections.PList1<>(2, meta1_Buckets);
+        _FenceBuckets = new Zeze.Transaction.Collections.PList1<>(3, meta1_FenceBuckets);
     }
 
-    @SuppressWarnings("deprecation")
     public BTransactionState(int _State_) {
         _State = _State_;
-        _Buckets = new Zeze.Transaction.Collections.PList1<>(meta1_Buckets);
-        _Buckets.variableId(2);
-        _FenceBuckets = new Zeze.Transaction.Collections.PList1<>(meta1_FenceBuckets);
-        _FenceBuckets.variableId(3);
+        _Buckets = new Zeze.Transaction.Collections.PList1<>(2, meta1_Buckets);
+        _FenceBuckets = new Zeze.Transaction.Collections.PList1<>(3, meta1_FenceBuckets);
     }
 
     @Override

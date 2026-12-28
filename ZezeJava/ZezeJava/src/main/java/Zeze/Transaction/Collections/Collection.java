@@ -10,6 +10,13 @@ import org.jspecify.annotations.Nullable;
 
 /** 事务集合容器（PList/PMap/PSet 等）的公共基类。 */
 public abstract class Collection extends Bean {
+	protected Collection() {
+	}
+
+	protected Collection(int variableId) {
+		super(variableId);
+	}
+
 
 	// 限制未验证输入引起的初始预分配，同时避免 HashMap 负载因子容量计算溢出。
 	static int initialDecodeCapacity(int count) {

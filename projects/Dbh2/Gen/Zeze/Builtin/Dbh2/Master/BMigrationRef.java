@@ -138,13 +138,11 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_SourceEpoch, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BMigrationRef() {
         _DatabaseName = "";
         _TableName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BMigrationRef(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_, long _SourceEpoch_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";

@@ -88,11 +88,9 @@ public final class BAffix extends Zeze.Transaction.Bean implements BAffixReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_Tier, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAffix() {
     }
 
-    @SuppressWarnings("deprecation")
     public BAffix(int _AttrId_, int _Value_, int _Tier_) {
         _AttrId = _AttrId_;
         _Value = _Value_;

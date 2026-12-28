@@ -9,7 +9,6 @@ import org.jspecify.annotations.Nullable;
 public final class BAnnounceLinkInfo extends Zeze.Transaction.Bean implements BAnnounceLinkInfoReadOnly {
     public static final long TYPEID = 6291432069805514560L;
 
-    @SuppressWarnings("deprecation")
     public BAnnounceLinkInfo() {
     }
 

@@ -19,10 +19,15 @@ public class PMap1<K, V> extends PMap<K, V> {
 	protected final Map1Meta<K, V> meta;
 
 	public PMap1(Class<K> keyClass, Class<V> valueClass) {
-		meta = Map1Meta.get(keyClass, valueClass);
+		this(0, Map1Meta.get(keyClass, valueClass));
 	}
 
 	public PMap1(Map1Meta<K, V> meta) {
+		this(0, meta);
+	}
+
+	public PMap1(int variableId, Map1Meta<K, V> meta) {
+		super(variableId);
 		this.meta = meta;
 	}
 

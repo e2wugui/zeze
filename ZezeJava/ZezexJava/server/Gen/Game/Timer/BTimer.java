@@ -136,12 +136,10 @@ public final class BTimer extends Zeze.Transaction.Collections.MapValueBean impl
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_RemainTimes, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTimer() {
         _Name = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BTimer(long _TimerId_, @Nullable String _Name_, long _Delay_, long _Period_, long _RemainTimes_) {
         _TimerId = _TimerId_;
         if (_Name_ == null)

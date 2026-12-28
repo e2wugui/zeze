@@ -79,18 +79,14 @@ public final class BActivateBucket extends Zeze.Transaction.Bean implements BAct
         return _Meta.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BActivateBucket() {
-        _Meta = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _Meta.variableId(3);
+        _Meta = new Zeze.Transaction.Collections.CollOne<>(3, new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BActivateBucket(long _MigrationId_, long _SourceTerm_) {
         _MigrationId = _MigrationId_;
         _SourceTerm = _SourceTerm_;
-        _Meta = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _Meta.variableId(3);
+        _Meta = new Zeze.Transaction.Collections.CollOne<>(3, new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
     }
 
     @Override
@@ -131,12 +127,10 @@ public final class BActivateBucket extends Zeze.Transaction.Bean implements BAct
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BActivateBucket(BActivateBucket _o_) {
         setMigrationId(_o_.getMigrationId());
         setSourceTerm(_o_.getSourceTerm());
-        _Meta = new Zeze.Transaction.Collections.CollOne<>(_o_._Meta.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _Meta.variableId(3);
+        _Meta = new Zeze.Transaction.Collections.CollOne<>(3, _o_._Meta.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
         _unknown_ = _o_._unknown_;
     }
 

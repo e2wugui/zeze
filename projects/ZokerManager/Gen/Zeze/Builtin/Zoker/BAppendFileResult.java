@@ -9,7 +9,6 @@ import org.jspecify.annotations.Nullable;
 public final class BAppendFileResult extends Zeze.Transaction.Bean implements BAppendFileResultReadOnly {
     public static final long TYPEID = -4546215274445074320L;
 
-    @SuppressWarnings("deprecation")
     public BAppendFileResult() {
     }
 

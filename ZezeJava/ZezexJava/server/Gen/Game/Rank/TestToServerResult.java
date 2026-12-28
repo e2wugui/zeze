@@ -88,11 +88,9 @@ public final class TestToServerResult extends Zeze.Transaction.Bean implements T
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_serverId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public TestToServerResult() {
     }
 
-    @SuppressWarnings("deprecation")
     public TestToServerResult(long _resultCode_, int _out_, int _serverId_) {
         _resultCode = _resultCode_;
         _out = _out_;

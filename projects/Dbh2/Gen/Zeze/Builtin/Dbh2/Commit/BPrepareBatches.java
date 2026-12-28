@@ -22,10 +22,8 @@ public final class BPrepareBatches extends Zeze.Transaction.Bean implements BPre
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Datas);
     }
 
-    @SuppressWarnings("deprecation")
     public BPrepareBatches() {
-        _Datas = new Zeze.Transaction.Collections.PMap2<>(meta2_Datas);
-        _Datas.variableId(1);
+        _Datas = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Datas);
     }
 
     @Override

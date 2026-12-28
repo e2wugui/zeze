@@ -22,10 +22,8 @@ public final class BSkills extends Zeze.Transaction.Bean implements BSkillsReadO
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Skills);
     }
 
-    @SuppressWarnings("deprecation")
     public BSkills() {
-        _Skills = new Zeze.Transaction.Collections.PMap2<>(meta2_Skills);
-        _Skills.variableId(1);
+        _Skills = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Skills);
     }
 
     @Override

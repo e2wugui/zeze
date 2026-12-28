@@ -54,17 +54,13 @@ public final class BLocal extends Zeze.Transaction.Collections.MapValueBean impl
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Datas);
     }
 
-    @SuppressWarnings("deprecation")
     public BLocal() {
-        _Datas = new Zeze.Transaction.Collections.PMap2<>(meta2_Datas);
-        _Datas.variableId(2);
+        _Datas = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Datas);
     }
 
-    @SuppressWarnings("deprecation")
     public BLocal(long _LoginVersion_) {
         _LoginVersion = _LoginVersion_;
-        _Datas = new Zeze.Transaction.Collections.PMap2<>(meta2_Datas);
-        _Datas.variableId(2);
+        _Datas = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Datas);
     }
 
     @Override

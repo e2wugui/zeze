@@ -13,6 +13,22 @@ import org.junit.jupiter.api.Test;
 /** Public canonical-node and mutable-map behavior, independent of cache storage layout. */
 @Fast
 public class TestChangesBeanCache {
+	private static final class Child extends Bean {
+		Child() {
+			super(1);
+		}
+
+		@Override
+		public void encode(Zeze.Serialize.ByteBuffer bb) {
+			bb.WriteByte(0);
+		}
+
+		@Override
+		public void decode(Zeze.Serialize.IByteBuffer bb) {
+			bb.SkipUnknownField(Zeze.Serialize.ByteBuffer.BEAN);
+		}
+	}
+
 	private static final class CacheBean extends EmptyBean {
 		private int creations;
 
@@ -25,13 +41,12 @@ public class TestChangesBeanCache {
 
 	@Test
 	public void collectReachesRootThroughDeepParentChain() {
-		var top = new EmptyBean();
+		var top = new Child();
 		Map2TestSupport.attach(top);
 		var changes = Map2TestSupport.changes(top, new Savepoint());
 		var leaf = top;
 		for (int i = 0; i < 10_000; ++i) {
-			var child = new EmptyBean();
-			child.variableId(1);
+			var child = new Child();
 			child.initRootInfo(top.rootInfo, leaf);
 			leaf = child;
 		}

@@ -22,10 +22,8 @@ public final class BJobs extends Zeze.Transaction.Bean implements BJobsReadOnly 
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Jobs);
     }
 
-    @SuppressWarnings("deprecation")
     public BJobs() {
-        _Jobs = new Zeze.Transaction.Collections.PMap2<>(meta2_Jobs);
-        _Jobs.variableId(1);
+        _Jobs = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Jobs);
     }
 
     @Override

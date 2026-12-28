@@ -44,12 +44,10 @@ public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_SessionName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLogin() {
         _SessionName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BLogin(@Nullable String _SessionName_) {
         if (_SessionName_ == null)
             _SessionName_ = "";

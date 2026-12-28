@@ -90,12 +90,10 @@ public final class BItemExtraConsumable extends Zeze.Transaction.Bean implements
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_BatchTag, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BItemExtraConsumable() {
         _BatchTag = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BItemExtraConsumable(long _ExpireMs_, int _StackLimit_, @Nullable String _BatchTag_) {
         _ExpireMs = _ExpireMs_;
         _StackLimit = _StackLimit_;

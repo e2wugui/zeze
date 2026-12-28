@@ -67,12 +67,10 @@ public final class BLog extends Zeze.Transaction.Bean implements BLogReadOnly {
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_Log, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLog() {
         _Log = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BLog(long _Time_, @Nullable String _Log_) {
         _Time = _Time_;
         if (_Log_ == null)

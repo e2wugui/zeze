@@ -42,11 +42,9 @@ public final class Bean1 extends Zeze.Transaction.Collections.MapValueBean imple
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_IntVar, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public Bean1() {
     }
 
-    @SuppressWarnings("deprecation")
     public Bean1(int _IntVar_) {
         _IntVar = _IntVar_;
     }

@@ -92,13 +92,11 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_LinkPort, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLoginToken() {
         _Token = Zeze.Net.Binary.Empty;
         _LinkIp = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BLoginToken(Zeze.Net.@Nullable Binary _Token_, @Nullable String _LinkIp_, int _LinkPort_) {
         if (_Token_ == null)
             _Token_ = Zeze.Net.Binary.Empty;

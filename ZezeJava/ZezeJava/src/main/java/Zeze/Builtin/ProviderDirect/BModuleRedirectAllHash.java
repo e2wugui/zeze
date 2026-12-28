@@ -67,12 +67,10 @@ public final class BModuleRedirectAllHash extends Zeze.Transaction.Collections.M
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 2, vh_Params, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectAllHash() {
         _Params = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectAllHash(long _ReturnCode_, Zeze.Net.@Nullable Binary _Params_) {
         _ReturnCode = _ReturnCode_;
         if (_Params_ == null)

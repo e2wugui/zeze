@@ -88,11 +88,9 @@ public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 3, vh_cooldownEnd, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSkill() {
     }
 
-    @SuppressWarnings("deprecation")
     public BSkill(int _id_, int _level_, long _cooldownEnd_) {
         _id = _id_;
         _level = _level_;

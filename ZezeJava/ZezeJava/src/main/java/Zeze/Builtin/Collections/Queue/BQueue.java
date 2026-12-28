@@ -205,13 +205,11 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 7, vh_TailNodeKey, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BQueue() {
         _HeadNodeKey = new Zeze.Builtin.Collections.Queue.BQueueNodeKey();
         _TailNodeKey = new Zeze.Builtin.Collections.Queue.BQueueNodeKey();
     }
 
-    @SuppressWarnings("deprecation")
     public BQueue(long _HeadNodeId_, long _TailNodeId_, long _Count_, long _LastNodeId_, long _LoadSerialNo_, Zeze.Builtin.Collections.Queue.@Nullable BQueueNodeKey _HeadNodeKey_, Zeze.Builtin.Collections.Queue.@Nullable BQueueNodeKey _TailNodeKey_) {
         _HeadNodeId = _HeadNodeId_;
         _TailNodeId = _TailNodeId_;
@@ -251,7 +249,6 @@ public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnl
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BQueue(BQueue _o_) {
         setHeadNodeId(_o_.getHeadNodeId());
         setTailNodeId(_o_.getTailNodeId());

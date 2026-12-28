@@ -117,29 +117,19 @@ public final class BRoleBag extends Zeze.Transaction.Bean implements BRoleBagRea
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 6, vh_SortVersion, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleBag() {
-        _Bag = new Zeze.Transaction.Collections.PMap2<>(meta2_Bag);
-        _Bag.variableId(2);
-        _Equip = new Zeze.Transaction.Collections.PMap2<>(meta2_Equip);
-        _Equip.variableId(3);
-        _Warehouse = new Zeze.Transaction.Collections.PList2<>(meta1_Warehouse);
-        _Warehouse.variableId(4);
-        _LockedSlots = new Zeze.Transaction.Collections.PSet1<>(meta1_LockedSlots);
-        _LockedSlots.variableId(5);
+        _Bag = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Bag);
+        _Equip = new Zeze.Transaction.Collections.PMap2<>(3, meta2_Equip);
+        _Warehouse = new Zeze.Transaction.Collections.PList2<>(4, meta1_Warehouse);
+        _LockedSlots = new Zeze.Transaction.Collections.PSet1<>(5, meta1_LockedSlots);
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleBag(int _Capacity_, int _SortVersion_) {
         _Capacity = _Capacity_;
-        _Bag = new Zeze.Transaction.Collections.PMap2<>(meta2_Bag);
-        _Bag.variableId(2);
-        _Equip = new Zeze.Transaction.Collections.PMap2<>(meta2_Equip);
-        _Equip.variableId(3);
-        _Warehouse = new Zeze.Transaction.Collections.PList2<>(meta1_Warehouse);
-        _Warehouse.variableId(4);
-        _LockedSlots = new Zeze.Transaction.Collections.PSet1<>(meta1_LockedSlots);
-        _LockedSlots.variableId(5);
+        _Bag = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Bag);
+        _Equip = new Zeze.Transaction.Collections.PMap2<>(3, meta2_Equip);
+        _Warehouse = new Zeze.Transaction.Collections.PList2<>(4, meta1_Warehouse);
+        _LockedSlots = new Zeze.Transaction.Collections.PSet1<>(5, meta1_LockedSlots);
         _SortVersion = _SortVersion_;
     }
 

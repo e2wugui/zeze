@@ -203,11 +203,9 @@ public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 8, vh_Item7, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BValue() {
     }
 
-    @SuppressWarnings("deprecation")
     public BValue(long _Item0_, long _Item1_, long _Item2_, long _Item3_, long _Item4_, long _Item5_, long _Item6_, long _Item7_) {
         _Item0 = _Item0_;
         _Item1 = _Item1_;

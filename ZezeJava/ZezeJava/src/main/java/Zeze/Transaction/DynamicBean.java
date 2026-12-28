@@ -9,8 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 动态类型 Bean 基类：运行时按 typeId 持有可替换的内部 bean，替换以 LogDynamic 日志参与事务与序列化。 */
 public abstract class DynamicBean extends MapValueBean implements DynamicBeanReadOnly {
-	private static final int VALUE_VARIABLE_ID = 1;
-
+	// 声明字段编号属于动态包装对象。内部值保留构造时的编号，LogDynamic 按对象身份关联子变更。
 	Bean bean;
 
 	/** 生成的字段包装类以自身作为 T，共享 copy 的协变返回实现。 */
@@ -87,8 +86,6 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 		var parent = requireLogParent();
 		var txn = Transaction.getCurrentVerifyWrite(this);
 		bean.initRootInfoWithRedo(rootInfo, this);
-		//noinspection deprecation
-		bean.variableId(VALUE_VARIABLE_ID);
 		var log = (LogDynamic)txn.logGetOrAdd(dynamicLogKey(parent), () -> new LogDynamic(parent, variableId(), this));
 		log.setValue(bean);
 	}
@@ -239,10 +236,7 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 				throw new IllegalStateException("unknown dynamic value typeId=" + newTypeId);
 			newBean = unwrap(newBean);
 			newBean.decode(bb);
-			// 回放与写入使用相同的父 Bean 和内部字段号。
 			newBean.initRootInfo(rootInfo, this);
-			//noinspection deprecation
-			newBean.variableId(VALUE_VARIABLE_ID);
 			bean = newBean;
 			break;
 		}

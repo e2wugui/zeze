@@ -119,7 +119,6 @@ public final class BAuth extends Zeze.Transaction.Bean implements BAuthReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 4, vh_LoginQueueToken, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAuth() {
         _Account = "";
         _Token = "";
@@ -127,7 +126,6 @@ public final class BAuth extends Zeze.Transaction.Bean implements BAuthReadOnly 
         _LoginQueueToken = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BAuth(@Nullable String _Account_, @Nullable String _Token_, @Nullable String _AppVersion_, Zeze.Net.@Nullable Binary _LoginQueueToken_) {
         if (_Account_ == null)
             _Account_ = "";

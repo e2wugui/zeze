@@ -22,10 +22,8 @@ public final class BSendResult extends Zeze.Transaction.Bean implements BSendRes
         return new Zeze.Transaction.Collections.PList1ReadOnly<>(_ErrorLinkSids);
     }
 
-    @SuppressWarnings("deprecation")
     public BSendResult() {
-        _ErrorLinkSids = new Zeze.Transaction.Collections.PList1<>(meta1_ErrorLinkSids);
-        _ErrorLinkSids.variableId(1);
+        _ErrorLinkSids = new Zeze.Transaction.Collections.PList1<>(1, meta1_ErrorLinkSids);
     }
 
     @Override

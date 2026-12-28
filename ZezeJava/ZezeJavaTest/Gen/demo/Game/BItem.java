@@ -277,12 +277,10 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
         return (demo.Game.BItemExtraConsumable)_Extra.getBean();
     }
 
-    @SuppressWarnings("deprecation")
     public BItem() {
         _Extra = new DynamicBean_Extra();
     }
 
-    @SuppressWarnings("deprecation")
     public BItem(int _ItemId_, int _Count_, int _Atk_, int _Def_, int _AddHp_, int _Price_, long _Uid_, int _Quality_) {
         _ItemId = _ItemId_;
         _Count = _Count_;
@@ -324,7 +322,6 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BItem(BItem _o_) {
         setItemId(_o_.getItemId());
         setCount(_o_.getCount());

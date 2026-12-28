@@ -45,7 +45,6 @@ public final class BAny extends Zeze.Transaction.Collections.MapValueBean implem
         return _Any;
     }
 
-    @SuppressWarnings("deprecation")
     public BAny() {
         _Any = new DynamicBean_Any();
     }
@@ -63,7 +62,6 @@ public final class BAny extends Zeze.Transaction.Collections.MapValueBean implem
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BAny(BAny _o_) {
         _Any = _o_._Any.copy();
         _unknown_ = _o_._unknown_;

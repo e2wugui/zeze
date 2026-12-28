@@ -54,17 +54,13 @@ public final class BBag extends Zeze.Transaction.Bean implements BBagReadOnly {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Items);
     }
 
-    @SuppressWarnings("deprecation")
     public BBag() {
-        _Items = new Zeze.Transaction.Collections.PMap2<>(meta2_Items);
-        _Items.variableId(2);
+        _Items = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Items);
     }
 
-    @SuppressWarnings("deprecation")
     public BBag(int _Capacity_) {
         _Capacity = _Capacity_;
-        _Items = new Zeze.Transaction.Collections.PMap2<>(meta2_Items);
-        _Items.variableId(2);
+        _Items = new Zeze.Transaction.Collections.PMap2<>(2, meta2_Items);
     }
 
     @Override

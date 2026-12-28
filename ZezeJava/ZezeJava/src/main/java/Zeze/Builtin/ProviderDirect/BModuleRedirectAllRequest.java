@@ -222,21 +222,17 @@ public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean imple
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 9, vh_Version, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectAllRequest() {
-        _HashCodes = new Zeze.Transaction.Collections.PSet1<>(meta1_HashCodes);
-        _HashCodes.variableId(3);
+        _HashCodes = new Zeze.Transaction.Collections.PSet1<>(3, meta1_HashCodes);
         _MethodFullName = "";
         _Params = Zeze.Net.Binary.Empty;
         _ServiceNamePrefix = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectAllRequest(int _ModuleId_, int _HashCodeConcurrentLevel_, long _SourceProvider_, long _SessionId_, @Nullable String _MethodFullName_, Zeze.Net.@Nullable Binary _Params_, @Nullable String _ServiceNamePrefix_, int _Version_) {
         _ModuleId = _ModuleId_;
         _HashCodeConcurrentLevel = _HashCodeConcurrentLevel_;
-        _HashCodes = new Zeze.Transaction.Collections.PSet1<>(meta1_HashCodes);
-        _HashCodes.variableId(3);
+        _HashCodes = new Zeze.Transaction.Collections.PSet1<>(3, meta1_HashCodes);
         _SourceProvider = _SourceProvider_;
         _SessionId = _SessionId_;
         if (_MethodFullName_ == null)

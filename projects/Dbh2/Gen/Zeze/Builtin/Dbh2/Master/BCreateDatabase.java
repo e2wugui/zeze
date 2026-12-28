@@ -44,12 +44,10 @@ public final class BCreateDatabase extends Zeze.Transaction.Bean implements BCre
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_Database, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCreateDatabase() {
         _Database = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BCreateDatabase(@Nullable String _Database_) {
         if (_Database_ == null)
             _Database_ = "";

@@ -76,12 +76,10 @@ public final class BSetInUse extends Zeze.Transaction.Bean implements BSetInUseR
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_Global, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSetInUse() {
         _Global = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BSetInUse(int _LocalId_, @Nullable String _Global_) {
         _LocalId = _LocalId_;
         if (_Global_ == null)

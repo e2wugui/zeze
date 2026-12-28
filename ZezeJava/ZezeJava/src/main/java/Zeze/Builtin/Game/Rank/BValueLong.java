@@ -42,11 +42,9 @@ public final class BValueLong extends Zeze.Transaction.Bean implements BValueLon
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Value, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BValueLong() {
     }
 
-    @SuppressWarnings("deprecation")
     public BValueLong(long _Value_) {
         _Value = _Value_;
     }

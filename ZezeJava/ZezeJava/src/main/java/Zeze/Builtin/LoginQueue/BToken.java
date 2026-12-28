@@ -111,11 +111,9 @@ public final class BToken extends Zeze.Transaction.Bean implements BTokenReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 4, vh_LinkServerId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BToken() {
     }
 
-    @SuppressWarnings("deprecation")
     public BToken(long _SerialId_, int _ServerId_, long _ExpireTime_, int _LinkServerId_) {
         _SerialId = _SerialId_;
         _ServerId = _ServerId_;

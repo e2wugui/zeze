@@ -203,11 +203,9 @@ public final class BBattlePush extends Zeze.Transaction.Bean implements BBattleP
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 8, vh_RoleId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBattlePush() {
     }
 
-    @SuppressWarnings("deprecation")
     public BBattlePush(int _RoomId_, long _TickSeq_, int _AliveMonsters_, int _Hp0_, int _Hp1_, int _Hp2_, int _Hp3_, long _RoleId_) {
         _RoomId = _RoomId_;
         _TickSeq = _TickSeq_;

@@ -42,11 +42,9 @@ public final class BBatchTid extends Zeze.Transaction.Bean implements BBatchTidR
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Tid, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBatchTid() {
     }
 
-    @SuppressWarnings("deprecation")
     public BBatchTid(long _Tid_) {
         _Tid = _Tid_;
     }

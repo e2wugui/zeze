@@ -174,14 +174,11 @@ public final class BMigrationPlan extends Zeze.Transaction.Bean implements BMigr
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 7, vh_NewSourceEpoch, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BMigrationPlan() {
         _SplitKey = Zeze.Net.Binary.Empty;
-        _TargetBucket = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _TargetBucket.variableId(6);
+        _TargetBucket = new Zeze.Transaction.Collections.CollOne<>(6, new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BMigrationPlan(long _MigrationId_, long _SourceBucketId_, long _SourceEpoch_, boolean _IsMove_, Zeze.Net.@Nullable Binary _SplitKey_, long _NewSourceEpoch_) {
         _MigrationId = _MigrationId_;
         _SourceBucketId = _SourceBucketId_;
@@ -190,8 +187,7 @@ public final class BMigrationPlan extends Zeze.Transaction.Bean implements BMigr
         if (_SplitKey_ == null)
             _SplitKey_ = Zeze.Net.Binary.Empty;
         _SplitKey = _SplitKey_;
-        _TargetBucket = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _TargetBucket.variableId(6);
+        _TargetBucket = new Zeze.Transaction.Collections.CollOne<>(6, new Zeze.Builtin.Dbh2.BBucketMeta(), Zeze.Builtin.Dbh2.BBucketMeta::new);
         _NewSourceEpoch = _NewSourceEpoch_;
     }
 
@@ -245,15 +241,13 @@ public final class BMigrationPlan extends Zeze.Transaction.Bean implements BMigr
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BMigrationPlan(BMigrationPlan _o_) {
         setMigrationId(_o_.getMigrationId());
         setSourceBucketId(_o_.getSourceBucketId());
         setSourceEpoch(_o_.getSourceEpoch());
         setIsMove(_o_.isIsMove());
         setSplitKey(_o_.getSplitKey());
-        _TargetBucket = new Zeze.Transaction.Collections.CollOne<>(_o_._TargetBucket.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
-        _TargetBucket.variableId(6);
+        _TargetBucket = new Zeze.Transaction.Collections.CollOne<>(6, _o_._TargetBucket.getValue().copy(), Zeze.Builtin.Dbh2.BBucketMeta::new);
         setNewSourceEpoch(_o_.getNewSourceEpoch());
         _unknown_ = _o_._unknown_;
     }

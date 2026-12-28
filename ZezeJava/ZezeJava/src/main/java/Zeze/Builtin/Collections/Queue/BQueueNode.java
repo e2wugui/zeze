@@ -82,18 +82,14 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
         _t_.putLog(new Zeze.Transaction.Logs.LogBeanKey<>(this, 3, vh_NextNodeKey, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BQueueNode() {
-        _Values = new Zeze.Transaction.Collections.PList2<>(meta1_Values);
-        _Values.variableId(2);
+        _Values = new Zeze.Transaction.Collections.PList2<>(2, meta1_Values);
         _NextNodeKey = new Zeze.Builtin.Collections.Queue.BQueueNodeKey();
     }
 
-    @SuppressWarnings("deprecation")
     public BQueueNode(long _NextNodeId_, Zeze.Builtin.Collections.Queue.@Nullable BQueueNodeKey _NextNodeKey_) {
         _NextNodeId = _NextNodeId_;
-        _Values = new Zeze.Transaction.Collections.PList2<>(meta1_Values);
-        _Values.variableId(2);
+        _Values = new Zeze.Transaction.Collections.PList2<>(2, meta1_Values);
         if (_NextNodeKey_ == null)
             _NextNodeKey_ = new Zeze.Builtin.Collections.Queue.BQueueNodeKey();
         _NextNodeKey = _NextNodeKey_;
@@ -116,11 +112,9 @@ public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNod
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BQueueNode(BQueueNode _o_) {
         setNextNodeId(_o_.getNextNodeId());
-        _Values = new Zeze.Transaction.Collections.PList2<>(meta1_Values);
-        _Values.variableId(2);
+        _Values = new Zeze.Transaction.Collections.PList2<>(2, meta1_Values);
         _Values.assign(_o_._Values);
         setNextNodeKey(_o_.getNextNodeKey());
         _unknown_ = _o_._unknown_;

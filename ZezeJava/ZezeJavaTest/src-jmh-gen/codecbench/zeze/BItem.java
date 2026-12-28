@@ -100,19 +100,15 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_attributes);
     }
 
-    @SuppressWarnings("deprecation")
     public BItem() {
-        _attributes = new Zeze.Transaction.Collections.PList2<>(meta1_attributes);
-        _attributes.variableId(4);
+        _attributes = new Zeze.Transaction.Collections.PList2<>(4, meta1_attributes);
     }
 
-    @SuppressWarnings("deprecation")
     public BItem(long _id_, int _templateId_, int _count_) {
         _id = _id_;
         _templateId = _templateId_;
         _count = _count_;
-        _attributes = new Zeze.Transaction.Collections.PList2<>(meta1_attributes);
-        _attributes.variableId(4);
+        _attributes = new Zeze.Transaction.Collections.PList2<>(4, meta1_attributes);
     }
 
     @Override

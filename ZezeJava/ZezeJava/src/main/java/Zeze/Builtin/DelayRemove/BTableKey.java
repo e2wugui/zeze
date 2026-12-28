@@ -92,13 +92,11 @@ public final class BTableKey extends Zeze.Transaction.Bean implements BTableKeyR
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 3, vh_EnqueueTime, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTableKey() {
         _TableName = "";
         _EncodedKey = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BTableKey(@Nullable String _TableName_, Zeze.Net.@Nullable Binary _EncodedKey_, long _EnqueueTime_) {
         if (_TableName_ == null)
             _TableName_ = "";

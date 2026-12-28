@@ -22,10 +22,8 @@ public final class BRankList extends Zeze.Transaction.Bean implements BRankListR
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_RankList);
     }
 
-    @SuppressWarnings("deprecation")
     public BRankList() {
-        _RankList = new Zeze.Transaction.Collections.PList2<>(meta1_RankList);
-        _RankList.variableId(1);
+        _RankList = new Zeze.Transaction.Collections.PList2<>(1, meta1_RankList);
     }
 
     @Override

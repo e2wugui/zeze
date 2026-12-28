@@ -117,14 +117,12 @@ public final class BDelayLogoutCustom extends Zeze.Transaction.Bean implements B
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 4, vh_ProjectName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BDelayLogoutCustom() {
         _Account = "";
         _ClientId = "";
         _ProjectName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BDelayLogoutCustom(@Nullable String _Account_, @Nullable String _ClientId_, long _LoginVersion_, @Nullable String _ProjectName_) {
         if (_Account_ == null)
             _Account_ = "";

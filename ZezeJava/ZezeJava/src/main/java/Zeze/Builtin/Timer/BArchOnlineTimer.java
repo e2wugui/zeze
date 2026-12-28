@@ -191,14 +191,12 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_SerialId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BArchOnlineTimer() {
         _Account = "";
         _ClientId = "";
         _TimerObj = new DynamicBean_TimerObj();
     }
 
-    @SuppressWarnings("deprecation")
     public BArchOnlineTimer(@Nullable String _Account_, @Nullable String _ClientId_, long _LoginVersion_, long _SerialId_) {
         if (_Account_ == null)
             _Account_ = "";
@@ -232,7 +230,6 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BArchOnlineTimer(BArchOnlineTimer _o_) {
         setAccount(_o_.getAccount());
         setClientId(_o_.getClientId());

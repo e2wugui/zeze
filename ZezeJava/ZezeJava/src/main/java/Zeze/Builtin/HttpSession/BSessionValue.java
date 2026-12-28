@@ -77,18 +77,14 @@ public final class BSessionValue extends Zeze.Transaction.Bean implements BSessi
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Properties);
     }
 
-    @SuppressWarnings("deprecation")
     public BSessionValue() {
-        _Properties = new Zeze.Transaction.Collections.PMap1<>(meta2_Properties);
-        _Properties.variableId(3);
+        _Properties = new Zeze.Transaction.Collections.PMap1<>(3, meta2_Properties);
     }
 
-    @SuppressWarnings("deprecation")
     public BSessionValue(long _CreateTime_, long _ExpireTime_) {
         _CreateTime = _CreateTime_;
         _ExpireTime = _ExpireTime_;
-        _Properties = new Zeze.Transaction.Collections.PMap1<>(meta2_Properties);
-        _Properties.variableId(3);
+        _Properties = new Zeze.Transaction.Collections.PMap1<>(3, meta2_Properties);
     }
 
     @Override

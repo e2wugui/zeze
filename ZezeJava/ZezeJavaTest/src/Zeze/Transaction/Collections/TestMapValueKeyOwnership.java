@@ -60,7 +60,6 @@ public class TestMapValueKeyOwnership {
         var owner = new EmptyBean();
         var root = new Record.RootInfo(null, new TableKey(123, 1L));
         owner.initRootInfo(root, null);
-        map.variableId(1);
         if (redo)
             map.initRootInfoWithRedo(root, owner);
         else

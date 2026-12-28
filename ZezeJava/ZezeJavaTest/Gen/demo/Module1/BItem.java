@@ -110,7 +110,6 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         return (demo.Module1.BFood)_Subclass.getBean();
     }
 
-    @SuppressWarnings("deprecation")
     public BItem() {
         _Subclass = new DynamicBean_Subclass();
     }
@@ -145,7 +144,6 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BItem(BItem _o_) {
         _Subclass = _o_._Subclass.copy();
         _unknown_ = _o_._unknown_;

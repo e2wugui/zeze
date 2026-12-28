@@ -134,11 +134,9 @@ public final class BSession extends Zeze.Transaction.Bean implements BSessionRea
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 5, vh_NodeId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSession() {
     }
 
-    @SuppressWarnings("deprecation")
     public BSession(long _LastActive_, int _RoomId_, int _ConnId_, long _LoginTimeMs_, int _NodeId_) {
         _LastActive = _LastActive_;
         _RoomId = _RoomId_;

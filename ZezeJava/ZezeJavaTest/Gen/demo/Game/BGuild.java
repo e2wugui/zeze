@@ -212,21 +212,15 @@ public final class BGuild extends Zeze.Transaction.Bean implements BGuildReadOnl
         return new Zeze.Transaction.Collections.PSet1ReadOnly<>(_MemberSet);
     }
 
-    @SuppressWarnings("deprecation")
     public BGuild() {
         _Name = "";
         _Notice = "";
-        _Members = new Zeze.Transaction.Collections.PMap2<>(meta2_Members);
-        _Members.variableId(6);
-        _Warehouse = new Zeze.Transaction.Collections.PMap2<>(meta2_Warehouse);
-        _Warehouse.variableId(7);
-        _RecentLogs = new Zeze.Transaction.Collections.PList2<>(meta1_RecentLogs);
-        _RecentLogs.variableId(8);
-        _MemberSet = new Zeze.Transaction.Collections.PSet1<>(meta1_MemberSet);
-        _MemberSet.variableId(10);
+        _Members = new Zeze.Transaction.Collections.PMap2<>(6, meta2_Members);
+        _Warehouse = new Zeze.Transaction.Collections.PMap2<>(7, meta2_Warehouse);
+        _RecentLogs = new Zeze.Transaction.Collections.PList2<>(8, meta1_RecentLogs);
+        _MemberSet = new Zeze.Transaction.Collections.PSet1<>(10, meta1_MemberSet);
     }
 
-    @SuppressWarnings("deprecation")
     public BGuild(long _GuildId_, @Nullable String _Name_, int _Level_, long _Fund_, @Nullable String _Notice_, long _SignInCount_) {
         _GuildId = _GuildId_;
         if (_Name_ == null)
@@ -237,15 +231,11 @@ public final class BGuild extends Zeze.Transaction.Bean implements BGuildReadOnl
         if (_Notice_ == null)
             _Notice_ = "";
         _Notice = _Notice_;
-        _Members = new Zeze.Transaction.Collections.PMap2<>(meta2_Members);
-        _Members.variableId(6);
-        _Warehouse = new Zeze.Transaction.Collections.PMap2<>(meta2_Warehouse);
-        _Warehouse.variableId(7);
-        _RecentLogs = new Zeze.Transaction.Collections.PList2<>(meta1_RecentLogs);
-        _RecentLogs.variableId(8);
+        _Members = new Zeze.Transaction.Collections.PMap2<>(6, meta2_Members);
+        _Warehouse = new Zeze.Transaction.Collections.PMap2<>(7, meta2_Warehouse);
+        _RecentLogs = new Zeze.Transaction.Collections.PList2<>(8, meta1_RecentLogs);
         _SignInCount = _SignInCount_;
-        _MemberSet = new Zeze.Transaction.Collections.PSet1<>(meta1_MemberSet);
-        _MemberSet.variableId(10);
+        _MemberSet = new Zeze.Transaction.Collections.PSet1<>(10, meta1_MemberSet);
     }
 
     @Override

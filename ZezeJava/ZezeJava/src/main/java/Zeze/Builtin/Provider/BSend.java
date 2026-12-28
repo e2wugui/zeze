@@ -80,17 +80,13 @@ public class BSend extends Zeze.Transaction.Bean implements BSendReadOnly {
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 3, vh_protocolWholeData, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSend() {
-        _linkSids = new Zeze.Transaction.Collections.PList1<>(meta1_linkSids);
-        _linkSids.variableId(1);
+        _linkSids = new Zeze.Transaction.Collections.PList1<>(1, meta1_linkSids);
         _protocolWholeData = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BSend(long _protocolType_, Zeze.Net.@Nullable Binary _protocolWholeData_) {
-        _linkSids = new Zeze.Transaction.Collections.PList1<>(meta1_linkSids);
-        _linkSids.variableId(1);
+        _linkSids = new Zeze.Transaction.Collections.PList1<>(1, meta1_linkSids);
         _protocolType = _protocolType_;
         if (_protocolWholeData_ == null)
             _protocolWholeData_ = Zeze.Net.Binary.Empty;

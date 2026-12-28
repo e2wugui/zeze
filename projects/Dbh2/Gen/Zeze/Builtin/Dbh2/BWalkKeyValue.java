@@ -69,13 +69,11 @@ public final class BWalkKeyValue extends Zeze.Transaction.Bean implements BWalkK
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 2, vh_Value, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BWalkKeyValue() {
         _Key = Zeze.Net.Binary.Empty;
         _Value = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BWalkKeyValue(Zeze.Net.@Nullable Binary _Key_, Zeze.Net.@Nullable Binary _Value_) {
         if (_Key_ == null)
             _Key_ = Zeze.Net.Binary.Empty;

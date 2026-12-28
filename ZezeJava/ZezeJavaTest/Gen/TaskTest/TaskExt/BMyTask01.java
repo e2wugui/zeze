@@ -66,11 +66,9 @@ public final class BMyTask01 extends Zeze.Transaction.Bean implements BMyTask01R
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_taskNum, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BMyTask01() {
     }
 
-    @SuppressWarnings("deprecation")
     public BMyTask01(long _placeholder_, int _taskNum_) {
         _placeholder = _placeholder_;
         _taskNum = _taskNum_;

@@ -42,11 +42,9 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogDouble(this, 1, vh_Load, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLoad() {
     }
 
-    @SuppressWarnings("deprecation")
     public BLoad(double _Load_) {
         _Load = _Load_;
     }

@@ -117,28 +117,18 @@ public final class BRoleQuest extends Zeze.Transaction.Bean implements BRoleQues
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 6, vh_WorldBossContrib, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleQuest() {
-        _ActiveQuests = new Zeze.Transaction.Collections.PMap2<>(meta2_ActiveQuests);
-        _ActiveQuests.variableId(1);
-        _CompletedQuests = new Zeze.Transaction.Collections.PSet1<>(meta1_CompletedQuests);
-        _CompletedQuests.variableId(2);
-        _Tracks = new Zeze.Transaction.Collections.PList1<>(meta1_Tracks);
-        _Tracks.variableId(3);
-        _AuditLog = new Zeze.Transaction.Collections.PList2<>(meta1_AuditLog);
-        _AuditLog.variableId(4);
+        _ActiveQuests = new Zeze.Transaction.Collections.PMap2<>(1, meta2_ActiveQuests);
+        _CompletedQuests = new Zeze.Transaction.Collections.PSet1<>(2, meta1_CompletedQuests);
+        _Tracks = new Zeze.Transaction.Collections.PList1<>(3, meta1_Tracks);
+        _AuditLog = new Zeze.Transaction.Collections.PList2<>(4, meta1_AuditLog);
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleQuest(int _DailyScore_, long _WorldBossContrib_) {
-        _ActiveQuests = new Zeze.Transaction.Collections.PMap2<>(meta2_ActiveQuests);
-        _ActiveQuests.variableId(1);
-        _CompletedQuests = new Zeze.Transaction.Collections.PSet1<>(meta1_CompletedQuests);
-        _CompletedQuests.variableId(2);
-        _Tracks = new Zeze.Transaction.Collections.PList1<>(meta1_Tracks);
-        _Tracks.variableId(3);
-        _AuditLog = new Zeze.Transaction.Collections.PList2<>(meta1_AuditLog);
-        _AuditLog.variableId(4);
+        _ActiveQuests = new Zeze.Transaction.Collections.PMap2<>(1, meta2_ActiveQuests);
+        _CompletedQuests = new Zeze.Transaction.Collections.PSet1<>(2, meta1_CompletedQuests);
+        _Tracks = new Zeze.Transaction.Collections.PList1<>(3, meta1_Tracks);
+        _AuditLog = new Zeze.Transaction.Collections.PList2<>(4, meta1_AuditLog);
         _DailyScore = _DailyScore_;
         _WorldBossContrib = _WorldBossContrib_;
     }

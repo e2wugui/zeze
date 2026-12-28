@@ -152,30 +152,22 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 7, vh_Fenced, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBatch() {
-        _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
-        _Puts.variableId(1);
-        _Deletes = new Zeze.Transaction.Collections.PSet1<>(meta1_Deletes);
-        _Deletes.variableId(2);
+        _Puts = new Zeze.Transaction.Collections.PMap1<>(1, meta2_Puts);
+        _Deletes = new Zeze.Transaction.Collections.PSet1<>(2, meta1_Deletes);
         _QueryIp = "";
-        _FenceGuards = new Zeze.Transaction.Collections.PMap1<>(meta2_FenceGuards);
-        _FenceGuards.variableId(6);
+        _FenceGuards = new Zeze.Transaction.Collections.PMap1<>(6, meta2_FenceGuards);
     }
 
-    @SuppressWarnings("deprecation")
     public BBatch(@Nullable String _QueryIp_, int _QueryPort_, long _Tid_, boolean _Fenced_) {
-        _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
-        _Puts.variableId(1);
-        _Deletes = new Zeze.Transaction.Collections.PSet1<>(meta1_Deletes);
-        _Deletes.variableId(2);
+        _Puts = new Zeze.Transaction.Collections.PMap1<>(1, meta2_Puts);
+        _Deletes = new Zeze.Transaction.Collections.PSet1<>(2, meta1_Deletes);
         if (_QueryIp_ == null)
             _QueryIp_ = "";
         _QueryIp = _QueryIp_;
         _QueryPort = _QueryPort_;
         _Tid = _Tid_;
-        _FenceGuards = new Zeze.Transaction.Collections.PMap1<>(meta2_FenceGuards);
-        _FenceGuards.variableId(6);
+        _FenceGuards = new Zeze.Transaction.Collections.PMap1<>(6, meta2_FenceGuards);
         _Fenced = _Fenced_;
     }
 

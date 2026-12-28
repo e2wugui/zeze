@@ -66,11 +66,9 @@ public final class BTConditionExploreWorld extends Zeze.Transaction.Bean impleme
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 2, vh_finished, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTConditionExploreWorld() {
     }
 
-    @SuppressWarnings("deprecation")
     public BTConditionExploreWorld(double _exploreRate_, boolean _finished_) {
         _exploreRate = _exploreRate_;
         _finished = _finished_;

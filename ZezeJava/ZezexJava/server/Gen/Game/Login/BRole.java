@@ -67,12 +67,10 @@ public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_Name, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BRole() {
         _Name = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BRole(long _Id_, @Nullable String _Name_) {
         _Id = _Id_;
         if (_Name_ == null)

@@ -104,22 +104,18 @@ public final class BSimple extends Zeze.Transaction.Collections.MapValueBean imp
         return _removed.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BSimple() {
         _string3 = "";
-        _removed = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BRemoved2(), demo.Module1.BRemoved2::new);
-        _removed.variableId(4);
+        _removed = new Zeze.Transaction.Collections.CollOne<>(4, new demo.Module1.BRemoved2(), demo.Module1.BRemoved2::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BSimple(int _int_1_, long _long2_, @Nullable String _string3_) {
         _int_1 = _int_1_;
         _long2 = _long2_;
         if (_string3_ == null)
             _string3_ = "";
         _string3 = _string3_;
-        _removed = new Zeze.Transaction.Collections.CollOne<>(new demo.Module1.BRemoved2(), demo.Module1.BRemoved2::new);
-        _removed.variableId(4);
+        _removed = new Zeze.Transaction.Collections.CollOne<>(4, new demo.Module1.BRemoved2(), demo.Module1.BRemoved2::new);
     }
 
     @Override
@@ -163,13 +159,11 @@ public final class BSimple extends Zeze.Transaction.Collections.MapValueBean imp
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BSimple(BSimple _o_) {
         setInt_1(_o_.getInt_1());
         setLong2(_o_.getLong2());
         setString3(_o_.getString3());
-        _removed = new Zeze.Transaction.Collections.CollOne<>(_o_._removed.getValue().copy(), demo.Module1.BRemoved2::new);
-        _removed.variableId(4);
+        _removed = new Zeze.Transaction.Collections.CollOne<>(4, _o_._removed.getValue().copy(), demo.Module1.BRemoved2::new);
         _unknown_ = _o_._unknown_;
     }
 

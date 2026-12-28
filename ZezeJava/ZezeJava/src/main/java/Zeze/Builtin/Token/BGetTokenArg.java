@@ -67,12 +67,10 @@ public final class BGetTokenArg extends Zeze.Transaction.Bean implements BGetTok
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_maxCount, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BGetTokenArg() {
         _token = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BGetTokenArg(@Nullable String _token_, long _maxCount_) {
         if (_token_ == null)
             _token_ = "";

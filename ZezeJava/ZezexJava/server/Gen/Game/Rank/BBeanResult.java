@@ -43,11 +43,9 @@ public final class BBeanResult extends Zeze.Transaction.Bean implements BBeanRes
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_inti, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBeanResult() {
     }
 
-    @SuppressWarnings("deprecation")
     public BBeanResult(int _inti_) {
         _inti = _inti_;
     }

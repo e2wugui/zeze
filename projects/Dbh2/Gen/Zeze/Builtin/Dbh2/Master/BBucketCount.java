@@ -42,11 +42,9 @@ public final class BBucketCount extends Zeze.Transaction.Bean implements BBucket
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_Count, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBucketCount() {
     }
 
-    @SuppressWarnings("deprecation")
     public BBucketCount(int _Count_) {
         _Count = _Count_;
     }

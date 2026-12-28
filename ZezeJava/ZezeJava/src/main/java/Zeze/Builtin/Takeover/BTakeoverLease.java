@@ -65,11 +65,9 @@ public final class BTakeoverLease extends Zeze.Transaction.Bean implements BTake
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_ExpireAt, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTakeoverLease() {
     }
 
-    @SuppressWarnings("deprecation")
     public BTakeoverLease(long _Epoch_, long _ExpireAt_) {
         _Epoch = _Epoch_;
         _ExpireAt = _ExpireAt_;

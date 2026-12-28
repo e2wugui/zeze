@@ -138,11 +138,9 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 5, vh_MaxOnlineNew, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLoad() {
     }
 
-    @SuppressWarnings("deprecation")
     public BLoad(int _Online_, int _ProposeMaxOnline_, int _OnlineNew_, int _Overload_, int _MaxOnlineNew_) {
         _Online = _Online_;
         _ProposeMaxOnline = _ProposeMaxOnline_;

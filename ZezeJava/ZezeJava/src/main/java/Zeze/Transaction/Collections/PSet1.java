@@ -19,11 +19,16 @@ public class PSet1<V> extends PSet<V> {
 	protected final Set1Meta<V> meta;
 
 	public PSet1(Class<V> valueClass) {
-		meta = Set1Meta.get(valueClass);
+		this(0, Set1Meta.get(valueClass));
 	}
 
 	// meta 须来自 Set1Meta 工厂（已拦截 Bean 类型），供生成代码静态持有。
 	public PSet1(Set1Meta<V> meta) {
+		this(0, meta);
+	}
+
+	public PSet1(int variableId, Set1Meta<V> meta) {
+		super(variableId);
 		this.meta = meta;
 	}
 

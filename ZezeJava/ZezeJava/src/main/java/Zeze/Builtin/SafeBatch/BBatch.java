@@ -190,7 +190,6 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 7, vh_Worker, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBatch() {
         _AppInstanceId = "";
         _TableName = "";
@@ -199,7 +198,6 @@ public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnl
         _JobClass = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BBatch(@Nullable String _AppInstanceId_, @Nullable String _TableName_, Zeze.Net.@Nullable Binary _RecordKey_, Zeze.Net.@Nullable Binary _LastKey_, int _ProposeLimit_, @Nullable String _JobClass_, int _Worker_) {
         if (_AppInstanceId_ == null)
             _AppInstanceId_ = "";

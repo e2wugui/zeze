@@ -65,11 +65,9 @@ public final class BReliableNotifyConfirm extends Zeze.Transaction.Bean implemen
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 2, vh_Sync, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BReliableNotifyConfirm() {
     }
 
-    @SuppressWarnings("deprecation")
     public BReliableNotifyConfirm(long _ReliableNotifyConfirmIndex_, boolean _Sync_) {
         _ReliableNotifyConfirmIndex = _ReliableNotifyConfirmIndex_;
         _Sync = _Sync_;

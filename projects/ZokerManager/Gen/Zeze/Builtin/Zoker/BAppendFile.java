@@ -117,14 +117,12 @@ public final class BAppendFile extends Zeze.Transaction.Bean implements BAppendF
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 4, vh_Chunk, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAppendFile() {
         _ServiceName = "";
         _FileName = "";
         _Chunk = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BAppendFile(@Nullable String _ServiceName_, @Nullable String _FileName_, long _Offset_, Zeze.Net.@Nullable Binary _Chunk_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

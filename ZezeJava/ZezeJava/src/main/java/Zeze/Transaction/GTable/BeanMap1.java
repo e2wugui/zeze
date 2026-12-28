@@ -27,15 +27,11 @@ public class BeanMap1<C, V> extends MapValueBean implements Map<C, V>, BeanMap1R
 	}
 
 	public BeanMap1(Class<C> colClass, Class<V> valueClass) {
-		pMap1 = new Zeze.Transaction.Collections.PMap1<>(colClass, valueClass);
-		//noinspection deprecation
-		pMap1.variableId(1);
+		this(Map1Meta.get(colClass, valueClass));
 	}
 
 	public BeanMap1(Map1Meta<C, V> meta) {
-		pMap1 = new Zeze.Transaction.Collections.PMap1<>(meta);
-		//noinspection deprecation
-		pMap1.variableId(1);
+		pMap1 = new Zeze.Transaction.Collections.PMap1<>(1, meta);
 	}
 
 	@Override

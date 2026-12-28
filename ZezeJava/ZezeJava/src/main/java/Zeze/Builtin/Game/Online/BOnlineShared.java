@@ -152,14 +152,12 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         return _UserData;
     }
 
-    @SuppressWarnings("deprecation")
     public BOnlineShared() {
         _Account = "";
         _Link = new Zeze.Builtin.Game.Online.BLink();
         _UserData = new DynamicBean_UserData();
     }
 
-    @SuppressWarnings("deprecation")
     public BOnlineShared(@Nullable String _Account_, Zeze.Builtin.Game.Online.@Nullable BLink _Link_, long _LoginVersion_, long _LogoutVersion_) {
         if (_Account_ == null)
             _Account_ = "";
@@ -193,7 +191,6 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BOnlineShared(BOnlineShared _o_) {
         setAccount(_o_.getAccount());
         setLink(_o_.getLink());

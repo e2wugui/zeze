@@ -111,11 +111,9 @@ public final class BEquipment extends Zeze.Transaction.Bean implements BEquipmen
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 4, vh_enhanceLevel, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BEquipment() {
     }
 
-    @SuppressWarnings("deprecation")
     public BEquipment(int _slot_, long _itemId_, int _templateId_, int _enhanceLevel_) {
         _slot = _slot_;
         _itemId = _itemId_;

@@ -67,22 +67,16 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         return new Zeze.Transaction.Collections.PSortedMap1ReadOnly<>(_psortedmap);
     }
 
-    @SuppressWarnings("deprecation")
     public BValue() {
         _s = 1;
-        _plist = new Zeze.Transaction.Collections.PList1<>(meta1_plist);
-        _plist.variableId(2);
-        _psortedmap = new Zeze.Transaction.Collections.PSortedMap1<>(meta2_psortedmap);
-        _psortedmap.variableId(3);
+        _plist = new Zeze.Transaction.Collections.PList1<>(2, meta1_plist);
+        _psortedmap = new Zeze.Transaction.Collections.PSortedMap1<>(3, meta2_psortedmap);
     }
 
-    @SuppressWarnings("deprecation")
     public BValue(int _s_) {
         _s = _s_;
-        _plist = new Zeze.Transaction.Collections.PList1<>(meta1_plist);
-        _plist.variableId(2);
-        _psortedmap = new Zeze.Transaction.Collections.PSortedMap1<>(meta2_psortedmap);
-        _psortedmap.variableId(3);
+        _plist = new Zeze.Transaction.Collections.PList1<>(2, meta1_plist);
+        _psortedmap = new Zeze.Transaction.Collections.PSortedMap1<>(3, meta2_psortedmap);
     }
 
     @Override

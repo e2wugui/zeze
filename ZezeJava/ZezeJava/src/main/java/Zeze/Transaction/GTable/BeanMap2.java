@@ -27,15 +27,11 @@ public final class BeanMap2<C, V extends MapValueBean, VReadOnly> extends MapVal
 	}
 
 	public BeanMap2(Class<C> colClass, Class<V> valueClass) {
-		pMap2 = new Zeze.Transaction.Collections.PMap2<>(colClass, valueClass);
-		//noinspection deprecation
-		pMap2.variableId(1);
+		this(Map2Meta.get(colClass, valueClass));
 	}
 
 	public BeanMap2(Map2Meta<C, V> meta) {
-		pMap2 = new Zeze.Transaction.Collections.PMap2<>(meta);
-		//noinspection deprecation
-		pMap2.variableId(1);
+		pMap2 = new Zeze.Transaction.Collections.PMap2<>(1, meta);
 	}
 
 	@Override

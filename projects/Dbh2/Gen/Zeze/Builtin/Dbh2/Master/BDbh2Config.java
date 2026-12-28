@@ -94,14 +94,12 @@ public final class BDbh2Config extends Zeze.Transaction.Bean implements BDbh2Con
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_RaftConfig, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BDbh2Config() {
         _Database = "";
         _Table = "";
         _RaftConfig = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BDbh2Config(@Nullable String _Database_, @Nullable String _Table_, @Nullable String _RaftConfig_) {
         if (_Database_ == null)
             _Database_ = "";

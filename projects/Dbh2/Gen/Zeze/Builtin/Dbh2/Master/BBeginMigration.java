@@ -163,14 +163,12 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 6, vh_SplitKey, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BBeginMigration() {
         _DatabaseName = "";
         _TableName = "";
         _SplitKey = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BBeginMigration(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _SourceEpoch_, boolean _IsMove_, Zeze.Net.@Nullable Binary _SplitKey_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";

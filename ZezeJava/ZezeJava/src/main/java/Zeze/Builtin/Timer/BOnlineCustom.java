@@ -46,7 +46,6 @@ public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBe
         return _CustomData;
     }
 
-    @SuppressWarnings("deprecation")
     public BOnlineCustom() {
         _CustomData = new DynamicBean_CustomData();
     }
@@ -64,7 +63,6 @@ public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBe
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BOnlineCustom(BOnlineCustom _o_) {
         _CustomData = _o_._CustomData.copy();
         _unknown_ = _o_._unknown_;

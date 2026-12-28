@@ -92,13 +92,11 @@ public final class BPubTopic extends Zeze.Transaction.Bean implements BPubTopicR
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 3, vh_broadcast, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BPubTopic() {
         _topic = "";
         _content = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BPubTopic(@Nullable String _topic_, Zeze.Net.@Nullable Binary _content_, boolean _broadcast_) {
         if (_topic_ == null)
             _topic_ = "";

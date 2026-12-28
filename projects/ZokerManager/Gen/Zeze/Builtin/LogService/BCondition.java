@@ -130,19 +130,15 @@ public final class BCondition extends Zeze.Transaction.Bean implements BConditio
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 5, vh_Pattern, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCondition() {
-        _Words = new Zeze.Transaction.Collections.PList1<>(meta1_Words);
-        _Words.variableId(3);
+        _Words = new Zeze.Transaction.Collections.PList1<>(3, meta1_Words);
         _Pattern = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BCondition(long _BeginTime_, long _EndTime_, int _ContainsType_, @Nullable String _Pattern_) {
         _BeginTime = _BeginTime_;
         _EndTime = _EndTime_;
-        _Words = new Zeze.Transaction.Collections.PList1<>(meta1_Words);
-        _Words.variableId(3);
+        _Words = new Zeze.Transaction.Collections.PList1<>(3, meta1_Words);
         _ContainsType = _ContainsType_;
         if (_Pattern_ == null)
             _Pattern_ = "";

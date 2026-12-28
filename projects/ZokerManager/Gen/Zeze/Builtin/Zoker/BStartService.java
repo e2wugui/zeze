@@ -44,12 +44,10 @@ public final class BStartService extends Zeze.Transaction.Bean implements BStart
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_ServiceName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BStartService() {
         _ServiceName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BStartService(@Nullable String _ServiceName_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

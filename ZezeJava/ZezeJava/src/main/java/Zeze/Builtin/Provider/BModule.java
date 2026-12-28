@@ -74,11 +74,9 @@ public final class BModule extends Zeze.Transaction.Collections.MapValueBean imp
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 2, vh_Dynamic, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BModule() {
     }
 
-    @SuppressWarnings("deprecation")
     public BModule(int _ChoiceType_, boolean _Dynamic_) {
         _ChoiceType = _ChoiceType_;
         _Dynamic = _Dynamic_;

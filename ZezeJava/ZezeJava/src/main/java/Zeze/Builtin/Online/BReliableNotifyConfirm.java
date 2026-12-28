@@ -90,12 +90,10 @@ public final class BReliableNotifyConfirm extends Zeze.Transaction.Bean implemen
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 3, vh_Sync, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BReliableNotifyConfirm() {
         _ClientId = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BReliableNotifyConfirm(@Nullable String _ClientId_, long _ReliableNotifyConfirmIndex_, boolean _Sync_) {
         if (_ClientId_ == null)
             _ClientId_ = "";

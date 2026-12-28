@@ -205,12 +205,10 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 8, vh_DeploymentId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAchillesHeelConfig() {
         _DeploymentId = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BAchillesHeelConfig(int _MaxNetPing_, int _ServerProcessTime_, int _ServerReleaseTimeout_, boolean _LeaseEnabled_, long _PermissionEpoch_, int _LeaseDurationMs_, int _FenceSlotCount_, @Nullable String _DeploymentId_) {
         _MaxNetPing = _MaxNetPing_;
         _ServerProcessTime = _ServerProcessTime_;

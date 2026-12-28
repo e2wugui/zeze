@@ -20,6 +20,13 @@ import Zeze.Collections.Persistents;
  * 迭代采用创建时刻快照语义，不因容器后续修改抛 CME；仅迭代器 {@code remove()} 做身份 fail-fast 校验。
  */
 public abstract class PMap<K, V> extends Collection implements Map<K, V>, Iterable<Map.Entry<K, V>> {
+	protected PMap() {
+	}
+
+	protected PMap(int variableId) {
+		super(variableId);
+	}
+
 	org.pcollections.PMap<K, V> map = Persistents.map();
 
 	@Override

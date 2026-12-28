@@ -69,13 +69,11 @@ public final class BOpenFile extends Zeze.Transaction.Bean implements BOpenFileR
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_FileName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BOpenFile() {
         _ServiceName = "";
         _FileName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BOpenFile(@Nullable String _ServiceName_, @Nullable String _FileName_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

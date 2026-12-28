@@ -91,7 +91,6 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
         return (demo.Module1.BSimple)_Subclass.getBean();
     }
 
-    @SuppressWarnings("deprecation")
     public BFood() {
         _Subclass = new DynamicBean_Subclass();
     }
@@ -126,7 +125,6 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BFood(BFood _o_) {
         _Subclass = _o_._Subclass.copy();
         _unknown_ = _o_._unknown_;

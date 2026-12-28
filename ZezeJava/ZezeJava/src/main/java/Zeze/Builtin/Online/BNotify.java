@@ -44,12 +44,10 @@ public final class BNotify extends Zeze.Transaction.Bean implements BNotifyReadO
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 1, vh_FullEncodedProtocol, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BNotify() {
         _FullEncodedProtocol = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BNotify(Zeze.Net.@Nullable Binary _FullEncodedProtocol_) {
         if (_FullEncodedProtocol_ == null)
             _FullEncodedProtocol_ = Zeze.Net.Binary.Empty;

@@ -66,11 +66,9 @@ public final class BFighter extends Zeze.Transaction.Bean implements BFighterRea
         _t_.putLog(new Zeze.Transaction.Logs.LogFloat(this, 2, vh_Defence, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BFighter() {
     }
 
-    @SuppressWarnings("deprecation")
     public BFighter(float _Attack_, float _Defence_) {
         _Attack = _Attack_;
         _Defence = _Defence_;

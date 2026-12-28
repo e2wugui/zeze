@@ -9,7 +9,6 @@ import org.jspecify.annotations.Nullable;
 public final class BCommitServiceResult extends Zeze.Transaction.Bean implements BCommitServiceResultReadOnly {
     public static final long TYPEID = 7236706023884749986L;
 
-    @SuppressWarnings("deprecation")
     public BCommitServiceResult() {
     }
 

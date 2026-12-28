@@ -180,11 +180,9 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 7, vh_timestamp, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BMove() {
     }
 
-    @SuppressWarnings("deprecation")
     public BMove(long _roleId_, int _x_, int _y_, int _z_, int _direction_, int _speed_, long _timestamp_) {
         _roleId = _roleId_;
         _x = _x_;

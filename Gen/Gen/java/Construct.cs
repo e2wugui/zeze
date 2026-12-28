@@ -14,7 +14,6 @@ namespace Zeze.Gen.java
 
         public static void Make(Bean bean, StreamWriter sw, string prefix)
 		{
-			sw.WriteLine(prefix + "@SuppressWarnings(\"deprecation\")");
 			sw.WriteLine(prefix + "public " + bean.Name + "() {");
             var hasImmutable = false;
             foreach (var var in bean.Variables)
@@ -27,7 +26,6 @@ namespace Zeze.Gen.java
 			sw.WriteLine();
             if (hasImmutable)
             {
-                sw.WriteLine(prefix + "@SuppressWarnings(\"deprecation\")");
                 sw.Write(prefix + "public " + bean.Name + '(');
                 var first = true;
                 foreach (var var in bean.Variables)
@@ -80,7 +78,6 @@ namespace Zeze.Gen.java
             if (!bean.Variables.Any(AllocatesDefault))
                 return false;
 
-            sw.WriteLine(prefix + "@SuppressWarnings(\"deprecation\")");
             sw.WriteLine($"{prefix}private {bean.Name}({bean.Name} _o_) {{");
             var inner = prefix + "    ";
             foreach (var v in bean.Variables)
@@ -89,8 +86,7 @@ namespace Zeze.Gen.java
                 var type = v.VariableType;
                 if (type is Bean)
                 {
-                    sw.WriteLine($"{inner}{name} = new Zeze.Transaction.Collections.CollOne<>(_o_.{name}.getValue().copy(), {TypeName.GetName(type)}::new);");
-                    sw.WriteLine($"{inner}{name}.variableId({v.Id});");
+                    sw.WriteLine($"{inner}{name} = new Zeze.Transaction.Collections.CollOne<>({v.Id}, _o_.{name}.getValue().copy(), {TypeName.GetName(type)}::new);");
                 }
                 else if (type is TypeDynamic)
                     sw.WriteLine($"{inner}{name} = _o_.{name}.copy();");
@@ -185,22 +181,19 @@ namespace Zeze.Gen.java
             string typeName = TypeName.GetNameOmitted(type) + "<>";
             // 集合meta常量化：dynamic/非dynamic统一走静态meta（声明见BeanFormatter的
             // GenDynamicSpecialMethod/GenCollectionMetaDefine），消除每bean实例化的工厂缓存探测。
-            sw.WriteLine(prefix + varName + $" = new {typeName}(meta1{varName});");
-            sw.WriteLine(prefix + varName + $".variableId({variable.Id});");
+            sw.WriteLine(prefix + varName + $" = new {typeName}({variable.Id}, meta1{varName});");
         }
 
         public void Visit(TypeSet type)
         {
             string typeName = TypeName.GetNameOmitted(type) + "<>";
-            sw.WriteLine(prefix + varName + $" = new {typeName}(meta1{varName});");
-            sw.WriteLine(prefix + varName + $".variableId({variable.Id});");
+            sw.WriteLine(prefix + varName + $" = new {typeName}({variable.Id}, meta1{varName});");
         }
 
         public void Visit(TypeMap type)
         {
             string typeName = TypeName.GetNameOmitted(type) + "<>";
-            sw.WriteLine(prefix + varName + $" = new {typeName}(meta2{varName});");
-            sw.WriteLine(prefix + varName + $".variableId({variable.Id});");
+            sw.WriteLine(prefix + varName + $" = new {typeName}({variable.Id}, meta2{varName});");
             /*
             var key = TypeName.GetName(type.KeyType);
             var value = type.ValueType.IsNormalBean
@@ -214,8 +207,7 @@ namespace Zeze.Gen.java
         public void Visit(TypeSortedMap type)
         {
             string typeName = TypeName.GetNameOmitted(type) + "<>";
-            sw.WriteLine(prefix + varName + $" = new {typeName}(meta2{varName});");
-            sw.WriteLine(prefix + varName + $".variableId({variable.Id});");
+            sw.WriteLine(prefix + varName + $" = new {typeName}({variable.Id}, meta2{varName});");
             /*
             var key = TypeName.GetName(type.KeyType);
             var value = type.ValueType.IsNormalBean
@@ -229,8 +221,7 @@ namespace Zeze.Gen.java
         public void Visit(Bean type)
         {
             string typeName = TypeName.GetName(type);
-            sw.WriteLine(prefix + varName + $" = new Zeze.Transaction.Collections.CollOne<>(new {typeName}({variable.Initial}), {typeName}::new);");
-            sw.WriteLine(prefix + varName + $".variableId({variable.Id});");
+            sw.WriteLine(prefix + varName + $" = new Zeze.Transaction.Collections.CollOne<>({variable.Id}, new {typeName}({variable.Initial}), {typeName}::new);");
         }
 
         public void Visit(BeanKey type)
@@ -299,8 +290,7 @@ namespace Zeze.Gen.java
             string typeName = TypeName.GetNameOmitted(type);
             // dynamic值同样经factory{varName}（GenDynamicSpecialMethod发的四参getFactory，
             // FND8-33 A1）——旧meta2{varName}引用的字段从未发射且GTable2无该构造器。
-            sw.WriteLine(prefix + varName + $" = new {typeName}<>(factory{varName});");
-            sw.WriteLine(prefix + varName + $".variableId({variable.Id});");
+            sw.WriteLine(prefix + varName + $" = new {typeName}<>({variable.Id}, factory{varName});");
         }
     }
 }

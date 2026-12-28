@@ -43,11 +43,9 @@ public final class BUnequipement extends Zeze.Transaction.Bean implements BUnequ
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_EquipPos, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BUnequipement() {
     }
 
-    @SuppressWarnings("deprecation")
     public BUnequipement(int _EquipPos_) {
         _EquipPos = _EquipPos_;
     }

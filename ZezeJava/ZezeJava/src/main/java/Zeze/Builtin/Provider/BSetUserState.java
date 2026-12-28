@@ -56,17 +56,13 @@ public final class BSetUserState extends Zeze.Transaction.Bean implements BSetUs
         return _userState.getValue();
     }
 
-    @SuppressWarnings("deprecation")
     public BSetUserState() {
-        _userState = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
-        _userState.variableId(2);
+        _userState = new Zeze.Transaction.Collections.CollOne<>(2, new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
     }
 
-    @SuppressWarnings("deprecation")
     public BSetUserState(long _linkSid_) {
         _linkSid = _linkSid_;
-        _userState = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
-        _userState.variableId(2);
+        _userState = new Zeze.Transaction.Collections.CollOne<>(2, new Zeze.Builtin.Provider.BUserState(), Zeze.Builtin.Provider.BUserState::new);
     }
 
     @Override
@@ -104,11 +100,9 @@ public final class BSetUserState extends Zeze.Transaction.Bean implements BSetUs
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BSetUserState(BSetUserState _o_) {
         setLinkSid(_o_.getLinkSid());
-        _userState = new Zeze.Transaction.Collections.CollOne<>(_o_._userState.getValue().copy(), Zeze.Builtin.Provider.BUserState::new);
-        _userState.variableId(2);
+        _userState = new Zeze.Transaction.Collections.CollOne<>(2, _o_._userState.getValue().copy(), Zeze.Builtin.Provider.BUserState::new);
         _unknown_ = _o_._unknown_;
     }
 

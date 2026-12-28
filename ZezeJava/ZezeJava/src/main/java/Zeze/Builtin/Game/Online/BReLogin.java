@@ -90,12 +90,10 @@ public final class BReLogin extends Zeze.Transaction.Bean implements BReLoginRea
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_OnlineSetName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BReLogin() {
         _OnlineSetName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BReLogin(long _RoleId_, long _ReliableNotifyConfirmIndex_, @Nullable String _OnlineSetName_) {
         _RoleId = _RoleId_;
         _ReliableNotifyConfirmIndex = _ReliableNotifyConfirmIndex_;

@@ -23,10 +23,8 @@ public final class BOnlineTimers extends Zeze.Transaction.Bean implements BOnlin
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_TimerIds);
     }
 
-    @SuppressWarnings("deprecation")
     public BOnlineTimers() {
-        _TimerIds = new Zeze.Transaction.Collections.PMap2<>(meta2_TimerIds);
-        _TimerIds.variableId(1);
+        _TimerIds = new Zeze.Transaction.Collections.PMap2<>(1, meta2_TimerIds);
     }
 
     @Override

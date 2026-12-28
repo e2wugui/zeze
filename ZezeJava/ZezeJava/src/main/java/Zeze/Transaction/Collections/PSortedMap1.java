@@ -17,10 +17,15 @@ public class PSortedMap1<K extends Comparable<K>, V> extends PSortedMap<K, V> {
 	protected final SortedMap1Meta<K, V> meta;
 
 	public PSortedMap1(Class<K> keyClass, Class<V> valueClass) {
-		meta = SortedMap1Meta.get(keyClass, valueClass);
+		this(0, SortedMap1Meta.get(keyClass, valueClass));
 	}
 
 	public PSortedMap1(SortedMap1Meta<K, V> meta) {
+		this(0, meta);
+	}
+
+	public PSortedMap1(int variableId, SortedMap1Meta<K, V> meta) {
+		super(variableId);
 		this.meta = meta;
 	}
 

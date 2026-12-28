@@ -231,13 +231,11 @@ public final class BCronTimer extends Zeze.Transaction.Bean implements BCronTime
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 9, vh_HappenTimes, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCronTimer() {
         _CronExpression = "";
         _OneByOneKey = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BCronTimer(@Nullable String _CronExpression_, long _NextExpectedTime_, long _ExpectedTime_, long _HappenTime_, long _RemainTimes_, long _EndTime_, int _MissfirePolicy_, @Nullable String _OneByOneKey_, long _HappenTimes_) {
         if (_CronExpression_ == null)
             _CronExpression_ = "";

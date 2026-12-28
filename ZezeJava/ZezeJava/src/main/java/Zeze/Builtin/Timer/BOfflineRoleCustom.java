@@ -177,7 +177,6 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 6, vh_OnlineSetName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BOfflineRoleCustom() {
         _TimerName = "";
         _LoginVersion = -1;
@@ -186,7 +185,6 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         _OnlineSetName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BOfflineRoleCustom(@Nullable String _TimerName_, long _RoleId_, long _LoginVersion_, @Nullable String _HandleName_, @Nullable String _OnlineSetName_) {
         if (_TimerName_ == null)
             _TimerName_ = "";
@@ -225,7 +223,6 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BOfflineRoleCustom(BOfflineRoleCustom _o_) {
         setTimerName(_o_.getTimerName());
         setRoleId(_o_.getRoleId());

@@ -90,22 +90,16 @@ public final class BImportBatch extends Zeze.Transaction.Bean implements BImport
         return new Zeze.Transaction.Collections.PSet1ReadOnly<>(_Deletes);
     }
 
-    @SuppressWarnings("deprecation")
     public BImportBatch() {
-        _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
-        _Puts.variableId(3);
-        _Deletes = new Zeze.Transaction.Collections.PSet1<>(meta1_Deletes);
-        _Deletes.variableId(4);
+        _Puts = new Zeze.Transaction.Collections.PMap1<>(3, meta2_Puts);
+        _Deletes = new Zeze.Transaction.Collections.PSet1<>(4, meta1_Deletes);
     }
 
-    @SuppressWarnings("deprecation")
     public BImportBatch(long _MigrationId_, long _SourceTerm_) {
         _MigrationId = _MigrationId_;
         _SourceTerm = _SourceTerm_;
-        _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
-        _Puts.variableId(3);
-        _Deletes = new Zeze.Transaction.Collections.PSet1<>(meta1_Deletes);
-        _Deletes.variableId(4);
+        _Puts = new Zeze.Transaction.Collections.PMap1<>(3, meta2_Puts);
+        _Deletes = new Zeze.Transaction.Collections.PSet1<>(4, meta1_Deletes);
     }
 
     @Override

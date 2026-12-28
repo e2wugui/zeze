@@ -12,6 +12,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.NioByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
+import Zeze.Transaction.Collections.List2Meta;
 import Zeze.Transaction.Collections.LogOne;
 import Zeze.Transaction.Collections.PList2;
 import Zeze.Transaction.Collections.PMap2;
@@ -202,12 +203,7 @@ public class TestNativeDeltaBoundaries {
 
 	// 手写派生 Bean。完整值有父类分隔符，增量按唯一字段号分派。
 	public static final class Bucket extends BeanBase {
-		final PList2<BValue> items = new PList2<>(BValue.class);
-
-		@SuppressWarnings("deprecation")
-		public Bucket() {
-			items.variableId(2);
-		}
+		final PList2<BValue> items = new PList2<>(2, List2Meta.get(BValue.class));
 
 		@Override
 		protected void initChildrenRootInfo(Record.RootInfo root) {

@@ -71,12 +71,10 @@ public final class BClearInUse extends Zeze.Transaction.Bean implements BClearIn
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_Global, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BClearInUse() {
         _Global = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BClearInUse(int _LocalId_, @Nullable String _Global_) {
         _LocalId = _LocalId_;
         if (_Global_ == null)

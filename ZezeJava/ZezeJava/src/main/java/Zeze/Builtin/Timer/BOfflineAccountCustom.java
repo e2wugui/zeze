@@ -178,7 +178,6 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         return _CustomData;
     }
 
-    @SuppressWarnings("deprecation")
     public BOfflineAccountCustom() {
         _TimerName = "";
         _Account = "";
@@ -188,7 +187,6 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         _CustomData = new DynamicBean_CustomData();
     }
 
-    @SuppressWarnings("deprecation")
     public BOfflineAccountCustom(@Nullable String _TimerName_, @Nullable String _Account_, @Nullable String _ClientId_, long _LoginVersion_, @Nullable String _HandleName_) {
         if (_TimerName_ == null)
             _TimerName_ = "";
@@ -229,7 +227,6 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         _unknown_ = _o_._unknown_;
     }
 
-    @SuppressWarnings("deprecation")
     private BOfflineAccountCustom(BOfflineAccountCustom _o_) {
         setTimerName(_o_.getTimerName());
         setAccount(_o_.getAccount());

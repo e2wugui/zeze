@@ -20,6 +20,37 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestGeneratedBeanCopy {
 	@Test
+	public void fieldIdsAreFixedBeforeAttachmentAndSurviveCopy() throws ReflectiveOperationException {
+		assertTrue(java.lang.reflect.Modifier.isFinal(Bean.class.getDeclaredField("variableId").getModifiers()));
+		assertThrows(NoSuchMethodException.class, () -> Bean.class.getMethod("variableId", int.class));
+		var original = new BValue();
+		for (var value : new BValue[]{original, original.copy()}) {
+			assertEquals(0, value.variableId());
+			assertEquals(Table1.VAR_list9, value.getList9().variableId());
+			assertEquals(Table1.VAR_set10, value.getSet10().variableId());
+			assertEquals(Table1.VAR_map11, value.getMap11().variableId());
+			assertEquals(Table1.VAR_dynamic14, value.getDynamic14().variableId());
+			assertEquals(Table1.VAR_map15, value.getMap15().variableId());
+			assertEquals(Table1.VAR_list30, value.getList30().variableId());
+			assertEquals(Table1.VAR_sortedmap1, value.getSortedmap1().variableId());
+			assertEquals(Table1.VAR_sortedmap2, value.getSortedmap2().variableId());
+			Map2TestSupport.attach(value);
+			assertEquals(Table1.VAR_bean12, requireNonNull(value.getBean12().parent()).variableId());
+		}
+	}
+
+	@Test
+	public void tableFieldAndRowMapHaveIndependentIds() {
+		var value = new demo.ModuleGTable.BValue();
+		var outer1 = value.getGTable2().getPMap2();
+		var outer2 = value.getGTable3().getPMap2();
+		assertEquals(2, outer1.variableId());
+		assertEquals(3, outer2.variableId());
+		assertEquals(1, outer1.getOrAdd(1).getPMap1().variableId());
+		assertEquals(1, outer2.getOrAdd(1).getPMap2().variableId());
+	}
+
+	@Test
 	public void preservesUnknownFields() {
 		var input = ByteBuffer.Allocate();
 		input.WriteTag(0, 99, ByteBuffer.INTEGER);

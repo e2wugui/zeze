@@ -22,10 +22,8 @@ public final class BListServiceResult extends Zeze.Transaction.Bean implements B
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Services);
     }
 
-    @SuppressWarnings("deprecation")
     public BListServiceResult() {
-        _Services = new Zeze.Transaction.Collections.PList2<>(meta1_Services);
-        _Services.variableId(1);
+        _Services = new Zeze.Transaction.Collections.PList2<>(1, meta1_Services);
     }
 
     @Override

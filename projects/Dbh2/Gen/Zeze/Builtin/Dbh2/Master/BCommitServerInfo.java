@@ -91,12 +91,10 @@ public final class BCommitServerInfo extends Zeze.Transaction.Bean implements BC
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 3, vh_Draining, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCommitServerInfo() {
         _Host = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BCommitServerInfo(@Nullable String _Host_, int _Port_, boolean _Draining_) {
         if (_Host_ == null)
             _Host_ = "";

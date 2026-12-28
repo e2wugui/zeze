@@ -22,10 +22,8 @@ public final class BRegisterResult extends Zeze.Transaction.Bean implements BReg
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Dbh2Configs);
     }
 
-    @SuppressWarnings("deprecation")
     public BRegisterResult() {
-        _Dbh2Configs = new Zeze.Transaction.Collections.PList2<>(meta1_Dbh2Configs);
-        _Dbh2Configs.variableId(1);
+        _Dbh2Configs = new Zeze.Transaction.Collections.PList2<>(1, meta1_Dbh2Configs);
     }
 
     @Override

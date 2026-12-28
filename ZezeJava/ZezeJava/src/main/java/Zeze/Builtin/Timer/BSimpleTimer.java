@@ -275,12 +275,10 @@ public final class BSimpleTimer extends Zeze.Transaction.Bean implements BSimple
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 11, vh_OneByOneKey, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSimpleTimer() {
         _OneByOneKey = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BSimpleTimer(long _Delay_, long _Period_, long _RemainTimes_, long _HappenTimes_, long _StartTime_, long _EndTime_, long _NextExpectedTime_, long _ExpectedTime_, long _HappenTime_, int _MissfirePolicy_, @Nullable String _OneByOneKey_) {
         _Delay = _Delay_;
         _Period = _Period_;

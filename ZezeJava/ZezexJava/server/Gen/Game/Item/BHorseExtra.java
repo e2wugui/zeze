@@ -42,11 +42,9 @@ public final class BHorseExtra extends Zeze.Transaction.Bean implements BHorseEx
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_Speed, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BHorseExtra() {
     }
 
-    @SuppressWarnings("deprecation")
     public BHorseExtra(int _Speed_) {
         _Speed = _Speed_;
     }

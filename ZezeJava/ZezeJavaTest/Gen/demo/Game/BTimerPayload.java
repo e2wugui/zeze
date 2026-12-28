@@ -111,11 +111,9 @@ public final class BTimerPayload extends Zeze.Transaction.Bean implements BTimer
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_Version, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTimerPayload() {
     }
 
-    @SuppressWarnings("deprecation")
     public BTimerPayload(int _Kind_, long _TargetId_, int _SubId_, long _Version_) {
         _Kind = _Kind_;
         _TargetId = _TargetId_;

@@ -35,12 +35,9 @@ public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadO
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_LogoutDeadlines);
     }
 
-    @SuppressWarnings("deprecation")
     public BLocals() {
-        _Logins = new Zeze.Transaction.Collections.PMap2<>(meta2_Logins);
-        _Logins.variableId(1);
-        _LogoutDeadlines = new Zeze.Transaction.Collections.PMap1<>(meta2_LogoutDeadlines);
-        _LogoutDeadlines.variableId(2);
+        _Logins = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Logins);
+        _LogoutDeadlines = new Zeze.Transaction.Collections.PMap1<>(2, meta2_LogoutDeadlines);
     }
 
     @Override

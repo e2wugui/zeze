@@ -91,12 +91,10 @@ public final class BAutoValue extends Zeze.Transaction.Bean implements BAutoValu
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 3, vh_LocalId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAutoValue() {
         _Name = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BAutoValue(long _Current_, @Nullable String _Name_, long _LocalId_) {
         _Current = _Current_;
         if (_Name_ == null)

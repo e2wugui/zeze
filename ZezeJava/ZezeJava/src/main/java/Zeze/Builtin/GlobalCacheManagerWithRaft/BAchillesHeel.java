@@ -90,12 +90,10 @@ public final class BAchillesHeel extends Zeze.Transaction.Bean implements BAchil
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_GlobalCacheManagerHashIndex, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BAchillesHeel() {
         _SecureKey = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BAchillesHeel(int _ServerId_, @Nullable String _SecureKey_, int _GlobalCacheManagerHashIndex_) {
         _ServerId = _ServerId_;
         if (_SecureKey_ == null)

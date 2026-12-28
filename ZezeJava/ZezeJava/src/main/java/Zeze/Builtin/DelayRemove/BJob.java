@@ -69,13 +69,11 @@ public final class BJob extends Zeze.Transaction.Collections.MapValueBean implem
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 2, vh_JobState, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BJob() {
         _JobHandleName = "";
         _JobState = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BJob(@Nullable String _JobHandleName_, Zeze.Net.@Nullable Binary _JobState_) {
         if (_JobHandleName_ == null)
             _JobHandleName_ = "";

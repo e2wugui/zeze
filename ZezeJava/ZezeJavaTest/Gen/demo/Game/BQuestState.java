@@ -134,11 +134,9 @@ public final class BQuestState extends Zeze.Transaction.Collections.MapValueBean
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_UpdateTimeMs, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BQuestState() {
     }
 
-    @SuppressWarnings("deprecation")
     public BQuestState(int _QuestId_, int _Progress_, int _Target_, int _State_, long _UpdateTimeMs_) {
         _QuestId = _QuestId_;
         _Progress = _Progress_;

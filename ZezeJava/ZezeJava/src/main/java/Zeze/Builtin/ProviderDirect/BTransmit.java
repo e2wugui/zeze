@@ -130,22 +130,18 @@ public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitR
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 5, vh_OnlineSetName, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmit() {
         _ActionName = "";
-        _Roles = new Zeze.Transaction.Collections.PSet1<>(meta1_Roles);
-        _Roles.variableId(2);
+        _Roles = new Zeze.Transaction.Collections.PSet1<>(2, meta1_Roles);
         _Parameter = Zeze.Net.Binary.Empty;
         _OnlineSetName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BTransmit(@Nullable String _ActionName_, long _Sender_, Zeze.Net.@Nullable Binary _Parameter_, @Nullable String _OnlineSetName_) {
         if (_ActionName_ == null)
             _ActionName_ = "";
         _ActionName = _ActionName_;
-        _Roles = new Zeze.Transaction.Collections.PSet1<>(meta1_Roles);
-        _Roles.variableId(2);
+        _Roles = new Zeze.Transaction.Collections.PSet1<>(2, meta1_Roles);
         _Sender = _Sender_;
         if (_Parameter_ == null)
             _Parameter_ = Zeze.Net.Binary.Empty;

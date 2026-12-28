@@ -42,11 +42,9 @@ public final class BTConditionExploreWorldEvent extends Zeze.Transaction.Bean im
         _t_.putLog(new Zeze.Transaction.Logs.LogDouble(this, 1, vh_exploreRate, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTConditionExploreWorldEvent() {
     }
 
-    @SuppressWarnings("deprecation")
     public BTConditionExploreWorldEvent(double _exploreRate_) {
         _exploreRate = _exploreRate_;
     }

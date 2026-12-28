@@ -53,10 +53,8 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Amounts);
     }
 
-    @SuppressWarnings("deprecation")
     public Line() {
-        _Amounts = new Zeze.Transaction.Collections.PList2<>(meta1_Amounts);
-        _Amounts.variableId(2);
+        _Amounts = new Zeze.Transaction.Collections.PList2<>(2, meta1_Amounts);
     }
 
     @Override

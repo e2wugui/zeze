@@ -97,13 +97,11 @@ public final class BSaveDataWithSameVersion extends Zeze.Transaction.Bean implem
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 3, vh_Version, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSaveDataWithSameVersion() {
         _Key = Zeze.Net.Binary.Empty;
         _Data = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BSaveDataWithSameVersion(Zeze.Net.@Nullable Binary _Key_, Zeze.Net.@Nullable Binary _Data_, long _Version_) {
         if (_Key_ == null)
             _Key_ = Zeze.Net.Binary.Empty;

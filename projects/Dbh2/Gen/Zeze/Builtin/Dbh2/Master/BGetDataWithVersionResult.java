@@ -67,12 +67,10 @@ public final class BGetDataWithVersionResult extends Zeze.Transaction.Bean imple
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_Version, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BGetDataWithVersionResult() {
         _Data = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BGetDataWithVersionResult(Zeze.Net.@Nullable Binary _Data_, long _Version_) {
         if (_Data_ == null)
             _Data_ = Zeze.Net.Binary.Empty;

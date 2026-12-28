@@ -9,7 +9,6 @@ import org.jspecify.annotations.Nullable;
 public final class BCloseFileResult extends Zeze.Transaction.Bean implements BCloseFileResultReadOnly {
     public static final long TYPEID = -7182461917252786180L;
 
-    @SuppressWarnings("deprecation")
     public BCloseFileResult() {
     }
 

@@ -105,29 +105,21 @@ public final class BPlayerData extends Zeze.Transaction.Bean implements BPlayerD
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_equips);
     }
 
-    @SuppressWarnings("deprecation")
     public BPlayerData() {
         _name = "";
-        _items = new Zeze.Transaction.Collections.PList2<>(meta1_items);
-        _items.variableId(3);
-        _skills = new Zeze.Transaction.Collections.PList2<>(meta1_skills);
-        _skills.variableId(4);
-        _equips = new Zeze.Transaction.Collections.PList2<>(meta1_equips);
-        _equips.variableId(5);
+        _items = new Zeze.Transaction.Collections.PList2<>(3, meta1_items);
+        _skills = new Zeze.Transaction.Collections.PList2<>(4, meta1_skills);
+        _equips = new Zeze.Transaction.Collections.PList2<>(5, meta1_equips);
     }
 
-    @SuppressWarnings("deprecation")
     public BPlayerData(long _roleId_, @Nullable String _name_) {
         _roleId = _roleId_;
         if (_name_ == null)
             _name_ = "";
         _name = _name_;
-        _items = new Zeze.Transaction.Collections.PList2<>(meta1_items);
-        _items.variableId(3);
-        _skills = new Zeze.Transaction.Collections.PList2<>(meta1_skills);
-        _skills.variableId(4);
-        _equips = new Zeze.Transaction.Collections.PList2<>(meta1_equips);
-        _equips.variableId(5);
+        _items = new Zeze.Transaction.Collections.PList2<>(3, meta1_items);
+        _skills = new Zeze.Transaction.Collections.PList2<>(4, meta1_skills);
+        _equips = new Zeze.Transaction.Collections.PList2<>(5, meta1_equips);
     }
 
     @Override

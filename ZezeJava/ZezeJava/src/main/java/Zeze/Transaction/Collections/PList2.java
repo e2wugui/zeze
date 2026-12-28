@@ -26,10 +26,15 @@ public class PList2<V extends Bean> extends PList<V> {
 	protected final List2Meta<V> meta;
 
 	public PList2(Class<V> valueClass) {
-		meta = List2Meta.get(valueClass);
+		this(0, List2Meta.get(valueClass));
 	}
 
 	public PList2(List2Meta<V> meta) {
+		this(0, meta);
+	}
+
+	public PList2(int variableId, List2Meta<V> meta) {
+		super(variableId);
 		this.meta = meta;
 	}
 
