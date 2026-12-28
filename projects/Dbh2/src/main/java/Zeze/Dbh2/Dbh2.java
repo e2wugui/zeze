@@ -980,6 +980,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			// 须等 LogSetSplittingMeta apply 生效（开启事务同步入队）后再创建复制迭代器，确保视图与队列并集无遗漏
 			var waitApplyCount = 0;
 			while (null == bucket.getSplittingMeta()) {
+				if (closed || !raft.isLeader() || serialNo != splitSerialNo)
+					return;
 				if (++waitApplyCount > 1500) {
 					logger.warn("splitting wait splittingMeta apply before copy. isMove={}", effectiveIsMove);
 					return;
@@ -991,16 +993,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 			it = effectiveIsMove ? locateFirst() : locateMiddle(splitting.getKeyFirst());
 			if (null == it) {
-				// 无可复制数据时直接进入收尾流程（先等 splittingMeta apply 生效）
-				var waitCount = 0;
-				while (null == stateMachine.getBucket().getSplittingMeta()) {
-					if (++waitCount > 1500) {
-						logger.warn("splitting wait splittingMeta apply timeout. isMove={}", effectiveIsMove);
-						return;
-					}
-					//noinspection BusyWait
-					Thread.sleep(20);
-				}
+				if (closed || !raft.isLeader() || serialNo != splitSerialNo || bucket.getSplittingMeta() == null)
+					return;
 				logger.info("splitting nothing to copy, go end. isMove={}", effectiveIsMove);
 				blockPrepareUntilNoTransaction(effectiveIsMove, serialNo);
 				return;
