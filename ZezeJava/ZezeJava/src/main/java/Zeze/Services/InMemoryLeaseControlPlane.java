@@ -23,11 +23,14 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	public InMemoryLeaseControlPlane(Collection<Database> fenceDatabases) {
-		this.fenceDatabases = List.copyOf(fenceDatabases);
-		for (var db : this.fenceDatabases) {
-			if (db.supportsLeaseFence())
+		var supported = new ArrayList<Database>(fenceDatabases.size());
+		for (var db : fenceDatabases) {
+			if (db.supportsLeaseFence()) {
 				db.ensureLeaseFenceTable();
+				supported.add(db);
+			}
 		}
+		this.fenceDatabases = List.copyOf(supported);
 	}
 
 	private LeaseControlState getOrCreate(String deploymentId) {

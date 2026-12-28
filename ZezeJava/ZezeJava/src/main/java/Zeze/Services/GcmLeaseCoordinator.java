@@ -101,23 +101,6 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
-	public enum PendingReclaimStatus {
-		MATCHED,
-		IN_FLIGHT_RETRY,
-		NOT_FOUND
-	}
-
-	public record PendingReclaimLookup(PendingReclaimStatus status, @Nullable ActiveLeaseRecord record) {
-		static final PendingReclaimLookup RETRY = new PendingReclaimLookup(PendingReclaimStatus.IN_FLIGHT_RETRY, null);
-		static final PendingReclaimLookup NOT_FOUND = new PendingReclaimLookup(PendingReclaimStatus.NOT_FOUND, null);
-	}
-
-	public enum ReclaimCompleteOutcome {
-		COMPLETED,
-		IN_FLIGHT_RETRY,
-		REJECTED
-	}
-
 	private final String deploymentId;
 	private final int shardIndex;
 	private final int shardCount;
@@ -143,7 +126,7 @@ public final class GcmLeaseCoordinator {
 	private volatile boolean startupQuarantined;
 	private volatile boolean needClearQuarantine;
 	private volatile long reclaimDeadlineBootNanos;
-	private final AtomicLong leaderLeaseDeadlineBootNanos = new AtomicLong(Long.MAX_VALUE);
+	private final AtomicLong leaderLeaseDeadlineBootNanos = new AtomicLong(Long.MIN_VALUE);
 	private volatile long nextLeaderCheckBootNanos;
 	private volatile long nextFenceGcBootNanos = BootClock.bootTimeNanos() + TimeUnit.MINUTES.toNanos(1);
 	private volatile long nextReconcileRetryBootNanos;
@@ -491,48 +474,43 @@ public final class GcmLeaseCoordinator {
 		}
 	}
 
-	public PendingReclaimLookup lookupPendingReclaim(int serverId, long instanceId, long permissionEpoch) {
+	public boolean isReclaimPending(long permissionEpoch) {
+		if (permissionEpoch <= 0 || closed.get())
+			return false;
+		var entry = trackedEpochs.get(permissionEpoch);
+		return entry != null && entry.stage == EpochStage.RECLAIM_PENDING;
+	}
+
+	public @Nullable ActiveLeaseRecord lookupPendingReclaim(int serverId, long instanceId, long permissionEpoch) {
 		if (permissionEpoch <= 0 || isEpochRevokedLocal(permissionEpoch))
-			return PendingReclaimLookup.NOT_FOUND;
-		var result = new PendingReclaimLookup[]{PendingReclaimLookup.NOT_FOUND};
+			return null;
+		var result = new ActiveLeaseRecord[1];
 		trackedEpochs.computeIfPresent(permissionEpoch, (ep, entry) -> {
 			var rec = entry.reclaimRecord;
-			if (rec == null || rec.serverId() != serverId)
-				return entry;
-			if (rec.instanceId() != 0 && rec.instanceId() != instanceId)
-				return entry;
-			if (entry.stage == EpochStage.RECLAIM_PENDING)
-				result[0] = new PendingReclaimLookup(PendingReclaimStatus.MATCHED, rec);
-			else if (entry.stage == EpochStage.REVOKING && !isEpochRevokedLocal(ep))
-				result[0] = PendingReclaimLookup.RETRY;
+			if (rec != null && entry.stage == EpochStage.RECLAIM_PENDING
+					&& rec.serverId() == serverId
+					&& (rec.instanceId() == 0 || rec.instanceId() == instanceId)) {
+				result[0] = rec;
+			}
 			return entry;
 		});
 		return result[0];
 	}
 
-	public ReclaimCompleteOutcome tryCompleteReclaimOutcome(long permissionEpoch) {
-		if (permissionEpoch <= 0 || closed.get() || isEpochRevokedLocal(permissionEpoch))
-			return ReclaimCompleteOutcome.REJECTED;
-		if (!isLeaderAuthorityValid())
-			return ReclaimCompleteOutcome.IN_FLIGHT_RETRY;
-		var outcome = new ReclaimCompleteOutcome[]{ReclaimCompleteOutcome.REJECTED};
+	public boolean tryCompleteReclaim(long permissionEpoch) {
+		if (permissionEpoch <= 0 || closed.get() || isEpochRevokedLocal(permissionEpoch) || !isLeaderAuthorityValid())
+			return false;
+		var completed = new boolean[1];
 		trackedEpochs.computeIfPresent(permissionEpoch, (ep, entry) -> {
 			if (entry.stage == EpochStage.RECLAIM_PENDING) {
-				outcome[0] = ReclaimCompleteOutcome.COMPLETED;
+				completed[0] = true;
 				return null; // 原子摘除，完成 RECLAIM
 			}
-			if (entry.stage == EpochStage.REVOKING && !isEpochRevokedLocal(ep))
-				outcome[0] = ReclaimCompleteOutcome.IN_FLIGHT_RETRY;
 			return entry;
 		});
-		if (outcome[0] == ReclaimCompleteOutcome.COMPLETED)
+		if (completed[0])
 			tryExitReclaimIfDrained(BootClock.bootTimeNanos());
-		return outcome[0];
-	}
-
-	public boolean isReclaimRevoking(long permissionEpoch) {
-		var entry = trackedEpochs.get(permissionEpoch);
-		return entry != null && entry.reclaimRecord != null && entry.stage == EpochStage.REVOKING;
+		return completed[0];
 	}
 
 	public void notifyExitedInstance(long exitedInstanceId) {
@@ -612,7 +590,9 @@ public final class GcmLeaseCoordinator {
 				existing.appendOnReleased(onSafeToRelease);
 				return existing;
 			}
-			// 已处于 REVOKING 或 QUARANTINED：合并放权回调（无需跨类中间态集合）
+			// 已处于 REVOKING 或 QUARANTINED：合并隔离期与放权回调；若 QUARANTINED 刚升级 keepQuarantine=true，回退 REVOKING 补落控制面隔离标记
+			if (existing.stage == EpochStage.QUARANTINED && keepQuarantine && !existing.keepQuarantine)
+				existing.stage = EpochStage.REVOKING;
 			existing.keepQuarantine = existing.keepQuarantine || keepQuarantine;
 			existing.safeReleaseBootNanos = Math.max(existing.safeReleaseBootNanos, targetReleaseNanos);
 			existing.appendOnReleased(onSafeToRelease);
@@ -635,14 +615,18 @@ public final class GcmLeaseCoordinator {
 	private boolean hasReconcilerWork(long nowBoot) {
 		if (nowBoot >= nextFenceGcBootNanos)
 			return true;
-		if (needClearQuarantine)
+		if (needClearQuarantine && !reclaiming && !hasActiveQuarantinedEntry() && !startupQuarantined
+				&& nowBoot >= nextReconcileRetryBootNanos)
 			return true;
 		if (reclaiming && nowBoot >= reclaimDeadlineBootNanos)
 			return true;
 		for (var entry : trackedEpochs.values()) {
 			var st = entry.stage;
-			if (st == EpochStage.REVOKING || st == EpochStage.CLEAN_CLOSING)
-				return nowBoot >= nextReconcileRetryBootNanos;
+			if (st == EpochStage.REVOKING || st == EpochStage.CLEAN_CLOSING) {
+				if (nowBoot >= nextReconcileRetryBootNanos)
+					return true;
+				continue;
+			}
 			if (st == EpochStage.QUARANTINED && nowBoot >= entry.safeReleaseBootNanos)
 				return true;
 			if (st == EpochStage.RECLAIM_PENDING && entry.reclaimRevokeRequested)
@@ -749,7 +733,7 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 
-		// 2. 排空 REVOKING：落库写墓碑，成功后立即放权或转 QUARANTINED；失败退避留待下轮
+		// 2. 排空 REVOKING：落库写墓碑，成功后在 computeIfPresent 内原子转 QUARANTINED；失败退避并继续 Step 3 释放已落墓碑项
 		long earliestQuarantineNanos = Long.MAX_VALUE;
 		if (nowBoot >= nextReconcileRetryBootNanos) {
 			for (var entry : trackedEpochs.values()) {
@@ -757,8 +741,9 @@ public final class GcmLeaseCoordinator {
 					return;
 				if (entry.stage != EpochStage.REVOKING)
 					continue;
+				boolean fencedWithQuarantine = entry.keepQuarantine;
 				try {
-					revokeWithRetry(entry.permissionEpoch, entry.keepQuarantine);
+					revokeWithRetry(entry.permissionEpoch, fencedWithQuarantine);
 				} catch (CoordinatorClosedException ignored) {
 					return;
 				} catch (TermPreemptedException preempted) {
@@ -769,34 +754,57 @@ public final class GcmLeaseCoordinator {
 					nextReconcileRetryBootNanos = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(2);
 					logger.fatal("D-Direct revokeFenceEpoch FAILED for epoch={}, keep keys frozen and retry next tick",
 							entry.permissionEpoch, ex);
-					return;
+					break;
 				}
-				entry.stage = EpochStage.QUARANTINED;
+				var needReFence = new boolean[1];
+				trackedEpochs.computeIfPresent(entry.permissionEpoch, (ep, cur) -> {
+					if (cur.stage == EpochStage.REVOKING) {
+						if (cur.keepQuarantine && !fencedWithQuarantine) {
+							needReFence[0] = true; // 写库期间刚升级 keepQuarantine=true，下轮补写控制面隔离标记
+						} else {
+							cur.stage = EpochStage.QUARANTINED;
+						}
+					}
+					return cur;
+				});
+				if (needReFence[0])
+					reconcilerAgain.set(true);
 			}
 		}
 
-		// 3. 排空已到期 QUARANTINED：执行释锁回调并移出 trackedEpochs
+		// 3. 排空已到期 QUARANTINED：在 computeIfPresent 内原子校验到期并摘除，杜绝与并发 revokeAndScheduleRelease 合并竞态
 		nowBoot = BootClock.bootTimeNanos();
 		for (var entry : trackedEpochs.values()) {
 			if (closed.get() || deposed.get())
 				return;
 			if (entry.stage != EpochStage.QUARANTINED)
 				continue;
-			if (nowBoot >= entry.safeReleaseBootNanos) {
-				if (trackedEpochs.remove(entry.permissionEpoch, entry)) {
-					if (entry.keepQuarantine)
-						needClearQuarantine = true;
-					var cb = entry.onReleased;
-					if (cb != null) {
-						try {
-							cb.run();
-						} catch (Throwable ex) {
-							logger.error("onReleased callback failed for epoch={}", entry.permissionEpoch, ex);
-						}
-					}
+			final long checkBoot = nowBoot;
+			var callbackHolder = new Runnable[1];
+			var hadQuarantine = new boolean[1];
+			var pendingDeadline = new long[]{Long.MAX_VALUE};
+			trackedEpochs.computeIfPresent(entry.permissionEpoch, (ep, cur) -> {
+				if (cur.stage != EpochStage.QUARANTINED)
+					return cur;
+				if (checkBoot >= cur.safeReleaseBootNanos) {
+					callbackHolder[0] = cur.onReleased;
+					hadQuarantine[0] = cur.keepQuarantine;
+					return null;
 				}
-			} else if (entry.safeReleaseBootNanos < earliestQuarantineNanos) {
-				earliestQuarantineNanos = entry.safeReleaseBootNanos;
+				pendingDeadline[0] = cur.safeReleaseBootNanos;
+				return cur;
+			});
+			if (hadQuarantine[0])
+				needClearQuarantine = true;
+			var cb = callbackHolder[0];
+			if (cb != null) {
+				try {
+					cb.run();
+				} catch (Throwable ex) {
+					logger.error("onReleased callback failed for epoch={}", entry.permissionEpoch, ex);
+				}
+			} else if (pendingDeadline[0] < earliestQuarantineNanos) {
+				earliestQuarantineNanos = pendingDeadline[0];
 			}
 		}
 		if (earliestQuarantineNanos != Long.MAX_VALUE) {
@@ -810,9 +818,11 @@ public final class GcmLeaseCoordinator {
 			}
 		}
 
-		// 4. 判定退出 RECLAIM 并清理控制面分片隔离标记（仅退出 RECLAIM 且无在途隔离项后才清隔离）
-		tryExitReclaimIfDrained(BootClock.bootTimeNanos());
+		// 4. 判定退出 RECLAIM 并清理控制面分片隔离标记（仅退出 RECLAIM、无在途隔离项且未处 DB 退避窗时清理）
+		nowBoot = BootClock.bootTimeNanos();
+		tryExitReclaimIfDrained(nowBoot);
 		if (needClearQuarantine && !reclaiming && !hasActiveQuarantinedEntry() && !startupQuarantined
+				&& nowBoot >= nextReconcileRetryBootNanos
 				&& !closed.get() && !deposed.get() && isLeaderAuthorityValid()) {
 			var rl = dbOpLock.readLock();
 			rl.lock();
@@ -826,6 +836,7 @@ public final class GcmLeaseCoordinator {
 					markDeposed(preempted.getMessage());
 				return;
 			} catch (Throwable ex) {
+				nextReconcileRetryBootNanos = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(2);
 				logger.warn("clearShardQuarantine failed, will retry: shard={}", shardIndex, ex);
 			} finally {
 				rl.unlock();

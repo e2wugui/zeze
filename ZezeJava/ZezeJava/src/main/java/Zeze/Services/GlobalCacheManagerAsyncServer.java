@@ -1897,13 +1897,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 
 		@Override
-		public void markClosingLocked() {
-			leaseState = LeaseState.CLOSING;
+		public void markRevokedLocked() {
+			leaseState = LeaseState.REVOKED;
 		}
 
 		@Override
-		public void markClosedLocked() {
-			leaseState = LeaseState.CLOSED;
+		public void markClosingLocked() {
+			leaseState = LeaseState.CLOSING;
 		}
 
 		@Override

@@ -77,9 +77,9 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 		void markRevokingLocked();
 
-		void markClosingLocked();
+		void markRevokedLocked();
 
-		void markClosedLocked();
+		void markClosingLocked();
 
 		boolean everGranted();
 
@@ -199,8 +199,9 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 	/**
 	 * RECLAIM 超时/退出吊销冻结回调（由 Reconciler 在写库前调用）：
-	 * 持 {@code serverSlotLock(serverId)} 冻结会话、踢出连接并摘除 {@code sessions}，
-	 * 直接返回落墓碑后的释锁回调（无驻留会话时返回 no-op，主权威失效返回 {@code null} 拒绝本次冻结）。
+	 * 持 {@code serverSlotLock(serverId)} 校验主权威与 {@code isReclaimPending}（与 {@link #finishReclaim} 互斥），
+	 * 冻结会话、踢出连接并摘除 {@code sessions}，直接返回落墓碑后的释锁回调；
+	 * 若主权威失效或 RECLAIM 已被 {@link #finishReclaim} 完成/移交则返回 {@code null}。
 	 */
 	@Nullable Runnable freezeReclaimEpoch(int serverId, long revokedEpoch) {
 		var activeSessions = host.getSessionsOrNull();
@@ -210,18 +211,20 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		slotLock.lock();
 		try {
 			var coord = host.getLeaseCoordinator();
-			if (!coord.isLeaderAuthorityValid())
+			if (!coord.isLeaderAuthorityValid() || !coord.isReclaimPending(revokedEpoch))
 				return null;
-			coord.markLocalRevoked(revokedEpoch);
 			var target = activeSessions.get(serverId);
-			if (target == null || target.permissionEpoch() != revokedEpoch)
+			if (target == null || target.permissionEpoch() != revokedEpoch) {
+				coord.markLocalRevoked(revokedEpoch);
 				return () -> {};
+			}
 			ArrayList<Binary> releaseKeys;
 			long fireGeneration;
 			target.lock();
 			try {
-				if (!target.isActive())
-					return () -> {};
+				if (!target.isActive() || !target.reclaimPending())
+					return null;
+				coord.markLocalRevoked(revokedEpoch);
 				target.markRevokingLocked();
 				target.kickLocked();
 				releaseKeys = target.snapshotAcquiredKeysLocked();
@@ -330,7 +333,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		boolean everGranted = lease.everGranted() || lease.reclaimPending();
 		var releaseKeys = lease.snapshotAcquiredKeysLocked();
 		if (!everGranted && releaseKeys.isEmpty())
-			lease.markClosedLocked();
+			lease.markRevokedLocked();
 		else
 			lease.markRevokingLocked();
 		lease.kickLocked();
@@ -344,6 +347,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 	private void enqueueFrozenLeaseLocked(FrozenLease<H> frozen, GcmLeaseCoordinator coord) {
 		var lease = frozen.holder();
 		if (!frozen.everGranted() && frozen.releaseKeys().isEmpty()) {
+			coord.markLocalRevoked(lease.permissionEpoch());
 			coord.markClosedCleanlyAsync(lease.permissionEpoch());
 			return;
 		}
@@ -459,6 +463,11 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			inFlightLogins.incrementAndGet();
 			loginAllocSeq.incrementAndGet();
 			try {
+				// Dekker 屏障：先递增 inFlightLogins 再复核 host.isOpen()，防止停服 awaitInFlightLogins 漏排空而泄漏孤儿代次
+				if (!host.isOpen() || socket.isClosed()) {
+					rpc.SendResultCode(LoginBindSocketFail);
+					return;
+				}
 				try {
 					newEpoch = coord.allocateEpochAndRegister(serverId, instanceId);
 				} catch (IllegalStateException preempted) {
@@ -602,12 +611,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					return 0;
 				}
 				if (coord.isReclaiming()) {
-					var lookup = coord.lookupPendingReclaim(serverId, instanceId, reqEpoch);
-					if (lookup.status() == GcmLeaseCoordinator.PendingReclaimStatus.IN_FLIGHT_RETRY) {
-						rpc.SendResultCode(coord.isLeaderAuthorityValid() ? BindConflict : GcmNotLeader);
-						return 0;
-					}
-					var pending = lookup.record();
+					var pending = coord.lookupPendingReclaim(serverId, instanceId, reqEpoch);
 					if (pending == null) {
 						if (!coord.isLeaderAuthorityValid()) {
 							rpc.SendResultCode(GcmNotLeader);
@@ -794,11 +798,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			sender.unlock();
 		}
 		if (expiredOrRevoked) {
-			if (coord.isReclaimRevoking(sender.permissionEpoch())
-					&& coord.isEpochRevokedLocal(sender.permissionEpoch())) {
-				rpc.SendResultCode(SessionRevoked);
-				return null;
-			}
 			boolean frozen = freezeAndRevoke(sender, false, alreadyExpired, requireExpired);
 			rpc.SendResultCode(revokeResultErrorCode(coord, sender, frozen));
 			return null;
@@ -814,55 +813,44 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		var coord = host.getLeaseCoordinator();
 		boolean revoked = conflict;
 		boolean notLeader = false;
-		boolean retryLater = false;
 		boolean alreadyExpired = false;
-		sender.lock();
+		// 统一持 serverSlotLock 与 freezeReclaimEpoch / freezeAndRevoke 严格互斥，消除无锁抢占窗口与 IN_FLIGHT_RETRY 中间态
+		var slotLock = host.serverSlotLock(sender.serverId());
+		slotLock.lock();
 		try {
-			long nowBoot = BootClock.bootTimeNanos();
-			alreadyExpired = sender.isExpired(nowBoot);
-			boolean revokedLocal = coord.isEpochRevokedLocal(sender.permissionEpoch());
-			if (!revokedLocal && !coord.isLeaderAuthorityValid()) {
-				notLeader = true;
-			} else if (conflict || !sender.isActive() || alreadyExpired || revokedLocal) {
-				if (!revokedLocal && !coord.isLeaderAuthorityValid())
+			sender.lock();
+			try {
+				long nowBoot = BootClock.bootTimeNanos();
+				alreadyExpired = sender.isExpired(nowBoot);
+				boolean revokedLocal = coord.isEpochRevokedLocal(sender.permissionEpoch());
+				if (!revokedLocal && !coord.isLeaderAuthorityValid()) {
 					notLeader = true;
-				else
-					revoked = true;
-			} else if (!sender.reclaimPending()) {
-				sender.refreshActiveLocked(nowBoot);
-			} else {
-				var outcome = coord.tryCompleteReclaimOutcome(sender.permissionEpoch());
-				if (outcome == GcmLeaseCoordinator.ReclaimCompleteOutcome.COMPLETED) {
-					sender.setReclaimPending(false);
-					sender.refreshActiveLocked(nowBoot);
-				} else if (outcome == GcmLeaseCoordinator.ReclaimCompleteOutcome.IN_FLIGHT_RETRY) {
-					if (!coord.isLeaderAuthorityValid())
+				} else if (conflict || !sender.isActive() || alreadyExpired || revokedLocal) {
+					if (!revokedLocal && !coord.isLeaderAuthorityValid())
 						notLeader = true;
 					else
-						retryLater = true;
+						revoked = true;
+				} else if (!sender.reclaimPending()) {
+					sender.refreshActiveLocked(nowBoot);
+				} else if (coord.tryCompleteReclaim(sender.permissionEpoch())) {
+					sender.setReclaimPending(false);
+					sender.refreshActiveLocked(nowBoot);
 				} else if (!coord.isEpochRevokedLocal(sender.permissionEpoch()) && !coord.isLeaderAuthorityValid()) {
 					notLeader = true;
 				} else {
 					revoked = true;
 				}
+			} finally {
+				sender.unlock();
 			}
 		} finally {
-			sender.unlock();
+			slotLock.unlock();
 		}
 		if (notLeader) {
 			rpc.SendResultCode(GcmNotLeader);
 			return;
 		}
-		if (retryLater) {
-			rpc.SendResultCode(BindConflict);
-			return;
-		}
 		if (revoked) {
-			if (coord.isReclaimRevoking(sender.permissionEpoch())
-					&& coord.isEpochRevokedLocal(sender.permissionEpoch())) {
-				rpc.SendResultCode(SessionRevoked);
-				return;
-			}
 			boolean frozen = freezeAndRevoke(sender, false, alreadyExpired, false);
 			rpc.SendResultCode(revokeResultErrorCode(coord, sender, frozen));
 			return;
