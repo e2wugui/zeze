@@ -393,19 +393,20 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				} finally {
 					holder.unlock();
 				}
-				// 卸载到 dbIoPool 完成控制面同步注销后再回 0，既不阻塞 Selector/lockExecutor 又消除重启无谓 RECLAIM
+				// 卸载到 dbIoPool 完成控制面同步注销后再回包，既不阻塞 Selector/lockExecutor 又在失权时拒绝伪装清理成功
+				var coord = getLeaseCoordinator();
 				try {
 					Task.executeInDbIoPool(() -> {
 						try {
-							getLeaseCoordinator().markClosedCleanlySync(holder.permissionEpoch);
+							coord.markClosedCleanlySync(holder.permissionEpoch);
 						} finally {
-							rpc.SendResultCode(0);
+							rpc.SendResultCode(coord.isDeposed() ? GcmNotLeader : 0);
 							logger.info("After NormalClose global.Count={}", getGlobal().size());
 						}
 					});
 				} catch (Throwable submitEx) {
-					getLeaseCoordinator().markClosedCleanlyAsync(holder.permissionEpoch);
-					rpc.SendResultCode(0);
+					coord.markClosedCleanlyAsync(holder.permissionEpoch);
+					rpc.SendResultCode(coord.isDeposed() ? GcmNotLeader : 0);
 					logger.info("After NormalClose global.Count={}", getGlobal().size());
 				}
 			});
