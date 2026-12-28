@@ -19,12 +19,10 @@ public final class BOnlyData extends Zeze.Transaction.Data {
         _s = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public BOnlyData() {
         _s = 1;
     }
 
-    @SuppressWarnings("deprecation")
     public BOnlyData(int _s_) {
         _s = _s_;
     }

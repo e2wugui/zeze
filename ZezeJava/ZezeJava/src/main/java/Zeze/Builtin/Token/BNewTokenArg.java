@@ -295,12 +295,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _ttl = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _context = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Net.@Nullable Binary _context_, long _ttl_) {
         if (_context_ == null)
             _context_ = Zeze.Net.Binary.Empty;

@@ -380,13 +380,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _FenceBuckets = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Buckets = new java.util.ArrayList<>();
         _FenceBuckets = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _State_, java.util.@Nullable ArrayList<String> _Buckets_, java.util.@Nullable ArrayList<String> _FenceBuckets_) {
         _State = _State_;
         if (_Buckets_ == null)

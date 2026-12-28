@@ -440,13 +440,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _removed = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _string3 = "";
         _removed = new demo.Module1.BRemoved2.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _int_1_, long _long2_, @Nullable String _string3_, demo.Module1.BRemoved2.@Nullable Data _removed_) {
         _int_1 = _int_1_;
         _long2 = _long2_;

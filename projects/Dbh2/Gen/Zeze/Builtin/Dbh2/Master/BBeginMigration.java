@@ -535,14 +535,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _SplitKey = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _DatabaseName = "";
         _TableName = "";
         _SplitKey = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _SourceEpoch_, boolean _IsMove_, Zeze.Net.@Nullable Binary _SplitKey_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";

@@ -533,7 +533,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _equips = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _name = "";
         _items = new java.util.ArrayList<>();
@@ -541,7 +540,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _equips = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _roleId_, @Nullable String _name_, java.util.@Nullable ArrayList<codecbench.zeze.BItem.Data> _items_, java.util.@Nullable ArrayList<codecbench.zeze.BSkill.Data> _skills_, java.util.@Nullable ArrayList<codecbench.zeze.BEquipment.Data> _equips_) {
         _roleId = _roleId_;
         if (_name_ == null)

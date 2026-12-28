@@ -344,11 +344,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _cooldownEnd = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _id_, int _level_, long _cooldownEnd_) {
         _id = _id_;
         _level = _level_;

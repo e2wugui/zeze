@@ -466,11 +466,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _MaxOnlineNew = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _Online_, int _ProposeMaxOnline_, int _OnlineNew_, int _Overload_, int _MaxOnlineNew_) {
         _Online = _Online_;
         _ProposeMaxOnline = _ProposeMaxOnline_;

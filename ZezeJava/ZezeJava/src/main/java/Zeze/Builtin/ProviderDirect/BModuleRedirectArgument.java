@@ -97,14 +97,12 @@ public final class BModuleRedirectArgument extends Zeze.Transaction.Data {
         _NoOneByOne = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectArgument() {
         _MethodFullName = "";
         _Params = Zeze.Net.Binary.Empty;
         _ServiceNamePrefix = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectArgument(int _ModuleId_, int _HashCode_, int _RedirectType_, @Nullable String _MethodFullName_, Zeze.Net.@Nullable Binary _Params_, @Nullable String _ServiceNamePrefix_, int _Version_, int _Key_, boolean _NoOneByOne_) {
         _ModuleId = _ModuleId_;
         _HashCode = _HashCode_;

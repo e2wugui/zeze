@@ -509,7 +509,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _SenderClientId = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ActionName = "";
         _Parameter = Zeze.Net.Binary.Empty;
@@ -518,7 +517,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _SenderClientId = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _ActionName_, Zeze.Net.@Nullable Binary _Parameter_, java.util.@Nullable HashSet<Zeze.Builtin.ProviderDirect.BLoginKey> _Targets_, @Nullable String _SenderAccount_, @Nullable String _SenderClientId_) {
         if (_ActionName_ == null)
             _ActionName_ = "";

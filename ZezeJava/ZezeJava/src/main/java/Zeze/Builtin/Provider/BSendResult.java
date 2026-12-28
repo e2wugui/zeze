@@ -243,12 +243,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _ErrorLinkSids = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ErrorLinkSids = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable ArrayList<Long> _ErrorLinkSids_) {
         if (_ErrorLinkSids_ == null)
             _ErrorLinkSids_ = new java.util.ArrayList<>();

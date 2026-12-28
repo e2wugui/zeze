@@ -232,12 +232,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _token = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _token = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _token_) {
         if (_token_ == null)
             _token_ = "";

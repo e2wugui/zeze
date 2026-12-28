@@ -287,12 +287,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Force = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ServiceName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _ServiceName_, boolean _Force_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

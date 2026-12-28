@@ -447,13 +447,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _Deletes = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Puts = new java.util.HashMap<>();
         _Deletes = new java.util.HashSet<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _MigrationId_, long _SourceTerm_, java.util.@Nullable HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts_, java.util.@Nullable HashSet<Zeze.Net.Binary> _Deletes_) {
         _MigrationId = _MigrationId_;
         _SourceTerm = _SourceTerm_;

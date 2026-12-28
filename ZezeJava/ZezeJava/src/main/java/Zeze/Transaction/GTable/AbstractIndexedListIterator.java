@@ -5,7 +5,6 @@ import java.util.ListIterator;
 import java.util.NoSuchElementException;
 
 /** 按下标访问定长序列的不可修改 {@link ListIterator} 骨架实现，不支持 {@link #remove}、{@link #set} 和 {@link #add}。 */
-@SuppressWarnings("deprecation")
 abstract class AbstractIndexedListIterator<E> extends UnmodifiableListIterator<E> {
 	private final int size;
 	private int position;

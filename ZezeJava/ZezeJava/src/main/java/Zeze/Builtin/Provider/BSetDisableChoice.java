@@ -223,11 +223,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _DisableChoice = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(boolean _DisableChoice_) {
         _DisableChoice = _DisableChoice_;
     }

@@ -609,7 +609,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Worker = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _AppInstanceId = "";
         _TableName = "";
@@ -618,7 +617,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _JobClass = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _AppInstanceId_, @Nullable String _TableName_, Zeze.Net.@Nullable Binary _RecordKey_, Zeze.Net.@Nullable Binary _LastKey_, int _ProposeLimit_, @Nullable String _JobClass_, int _Worker_) {
         if (_AppInstanceId_ == null)
             _AppInstanceId_ = "";

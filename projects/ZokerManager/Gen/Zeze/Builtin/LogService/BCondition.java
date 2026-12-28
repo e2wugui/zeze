@@ -496,13 +496,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _Pattern = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Words = new java.util.ArrayList<>();
         _Pattern = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _BeginTime_, long _EndTime_, java.util.@Nullable ArrayList<String> _Words_, int _ContainsType_, @Nullable String _Pattern_) {
         _BeginTime = _BeginTime_;
         _EndTime = _EndTime_;

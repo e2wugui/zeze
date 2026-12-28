@@ -48,12 +48,10 @@ public final class BModuleRedirectResult extends Zeze.Transaction.Data {
         _NullParam = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectResult() {
         _Params = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BModuleRedirectResult(int _ModuleId_, int _ServerId_, Zeze.Net.@Nullable Binary _Params_, boolean _NullParam_) {
         _ModuleId = _ModuleId_;
         _ServerId = _ServerId_;

@@ -359,13 +359,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _Extra = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Ip = "";
         _Extra = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Ip_, int _Port_, Zeze.Net.@Nullable Binary _Extra_) {
         if (_Ip_ == null)
             _Ip_ = "";

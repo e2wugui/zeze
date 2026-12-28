@@ -431,13 +431,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _userState = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _account = "";
         _userState = new Zeze.Builtin.Provider.BUserState.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _account_, long _linkSid_, int _reason_, Zeze.Builtin.Provider.BUserState.@Nullable Data _userState_) {
         if (_account_ == null)
             _account_ = "";

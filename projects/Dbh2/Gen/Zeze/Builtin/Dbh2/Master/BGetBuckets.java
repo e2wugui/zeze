@@ -296,13 +296,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _Table = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Database = "";
         _Table = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Database_, @Nullable String _Table_) {
         if (_Database_ == null)
             _Database_ = "";

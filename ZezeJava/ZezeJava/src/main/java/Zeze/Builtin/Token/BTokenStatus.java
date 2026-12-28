@@ -408,12 +408,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _perfLog = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _perfLog = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _newCount_, long _curCount_, int _connectCount_, @Nullable String _perfLog_) {
         _newCount = _newCount_;
         _curCount = _curCount_;

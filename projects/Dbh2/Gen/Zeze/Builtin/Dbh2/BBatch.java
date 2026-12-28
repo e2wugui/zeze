@@ -650,7 +650,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Fenced = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Puts = new java.util.HashMap<>();
         _Deletes = new java.util.HashSet<>();
@@ -658,7 +657,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _FenceGuards = new java.util.HashMap<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts_, java.util.@Nullable HashSet<Zeze.Net.Binary> _Deletes_, @Nullable String _QueryIp_, int _QueryPort_, long _Tid_, java.util.@Nullable HashMap<Zeze.Net.Binary, Integer> _FenceGuards_, boolean _Fenced_) {
         if (_Puts_ == null)
             _Puts_ = new java.util.HashMap<>();

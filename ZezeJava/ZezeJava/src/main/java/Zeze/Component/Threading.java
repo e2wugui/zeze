@@ -70,9 +70,8 @@ public class Threading extends AbstractThreading {
 		p.Send(service.GetSocket());
 	}
 
-	@SuppressWarnings("deprecation")
 	private static long curThreadId() {
-		return Thread.currentThread().getId();
+		return Thread.currentThread().threadId();
 	}
 
 	// 信号量本地持有计数：仅在计数为 0 时对超时 tryAcquire 补发补偿 release，避免误释放先前已持有的许可

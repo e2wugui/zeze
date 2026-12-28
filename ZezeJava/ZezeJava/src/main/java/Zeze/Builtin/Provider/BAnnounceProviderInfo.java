@@ -536,14 +536,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _DisableChoice = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ServiceNamePrefix = "";
         _ServiceIdentity = "";
         _ProviderDirectIp = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _ServiceNamePrefix_, @Nullable String _ServiceIdentity_, @Nullable String _ProviderDirectIp_, int _ProviderDirectPort_, long _AppVersion_, boolean _DisableChoice_) {
         if (_ServiceNamePrefix_ == null)
             _ServiceNamePrefix_ = "";

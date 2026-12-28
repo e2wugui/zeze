@@ -304,12 +304,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _userState = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _userState = new Zeze.Builtin.Provider.BUserState.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _linkSid_, Zeze.Builtin.Provider.BUserState.@Nullable Data _userState_) {
         _linkSid = _linkSid_;
         if (_userState_ == null)

@@ -547,7 +547,6 @@ public final class PerfCounter extends FastLock implements ZezeCounter {
 				rList.add(ri);
 			}
 			var runtime = Runtime.getRuntime();
-			@SuppressWarnings("deprecation")
 			var sb = new StringBuilder(100 + 50 * 3 * PERF_COUNT).append("count last ").append(time).append("ms:\n")
 				.append(" [load: ").append(cpuTime / 1_000_000).append("ms ")
 				.append(String.format("%.2f%%", PlatformMetrics.osBean.getProcessCpuLoad() * 100))
@@ -557,9 +556,9 @@ public final class PerfCounter extends FastLock implements ZezeCounter {
 				.append(PlatformMetrics.getMaxDirectMemory() >> 20).append("M,")
 				.append(PlatformMetrics.getTotalDirectCapacity() >> 20).append("M/").append(PlatformMetrics.getDirectCount())
 				.append(" commit/free/all:").append(PlatformMetrics.osBean.getCommittedVirtualMemorySize() >> 20).append('/')
-				.append(PlatformMetrics.osBean.getFreePhysicalMemorySize() >> 20).append('+')
+				.append(PlatformMetrics.osBean.getFreeMemorySize() >> 20).append('+')
 				.append(PlatformMetrics.osBean.getFreeSwapSpaceSize() >> 20).append('/')
-				.append(PlatformMetrics.osBean.getTotalPhysicalMemorySize() >> 20).append('+')
+				.append(PlatformMetrics.osBean.getTotalMemorySize() >> 20).append('+')
 				.append(PlatformMetrics.osBean.getTotalSwapSpaceSize() >> 20)
 				.append("M]\n [run: ").append(procCountAll).append(", ")
 				.append(procTimeAll / 1_000_000).append("ms]\n");

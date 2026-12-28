@@ -230,11 +230,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _QueuePosition = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _QueuePosition_) {
         _QueuePosition = _QueuePosition_;
     }

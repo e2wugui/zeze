@@ -45,8 +45,7 @@ public class DeadlockBreaker extends ThreadHelper {
 				for (int i = 0; i < size; ++i) {
 					var thread = threads[i];
 					if (thread != null) {
-						@SuppressWarnings("deprecation")
-						var threadId = thread.getId();
+						var threadId = thread.threadId();
 						m.put(threadId, thread);
 					}
 				}

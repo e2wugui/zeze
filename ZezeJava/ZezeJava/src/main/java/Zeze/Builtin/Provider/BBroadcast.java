@@ -407,12 +407,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _onlySameVersion = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _protocolWholeData = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _protocolType_, Zeze.Net.@Nullable Binary _protocolWholeData_, int _time_, boolean _onlySameVersion_) {
         _protocolType = _protocolType_;
         if (_protocolWholeData_ == null)

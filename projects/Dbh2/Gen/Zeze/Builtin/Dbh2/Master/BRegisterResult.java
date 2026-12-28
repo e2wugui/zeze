@@ -236,12 +236,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Dbh2Configs = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Dbh2Configs = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable ArrayList<Zeze.Builtin.Dbh2.Master.BDbh2Config.Data> _Dbh2Configs_) {
         if (_Dbh2Configs_ == null)
             _Dbh2Configs_ = new java.util.ArrayList<>();

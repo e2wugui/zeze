@@ -371,12 +371,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _desc = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _desc = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _from_, int _code_, @Nullable String _desc_) {
         _from = _from_;
         _code = _code_;

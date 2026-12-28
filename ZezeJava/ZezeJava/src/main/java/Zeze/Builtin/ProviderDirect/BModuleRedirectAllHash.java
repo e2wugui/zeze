@@ -295,12 +295,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Params = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Params = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _ReturnCode_, Zeze.Net.@Nullable Binary _Params_) {
         _ReturnCode = _ReturnCode_;
         if (_Params_ == null)

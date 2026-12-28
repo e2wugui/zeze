@@ -311,12 +311,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _TimeoutMs = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _LockName = new Zeze.Builtin.Threading.BLockName();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Builtin.Threading.@Nullable BLockName _LockName_, int _TimeoutMs_) {
         if (_LockName_ == null)
             _LockName_ = new Zeze.Builtin.Threading.BLockName();

@@ -472,13 +472,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceEpoch = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _DatabaseName = "";
         _TableName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_, long _SourceEpoch_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";

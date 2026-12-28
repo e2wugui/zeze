@@ -401,11 +401,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _enhanceLevel = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _slot_, long _itemId_, int _templateId_, int _enhanceLevel_) {
         _slot = _slot_;
         _itemId = _itemId_;

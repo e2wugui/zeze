@@ -449,14 +449,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _KeyValue = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Number = 7;
         _Entries = new java.util.ArrayList<>();
         _KeyValue = new rocksdynamic.Fixture.LegacyDecodeKey(3);
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _Number_, int _Scratch_, java.util.@Nullable ArrayList<Integer> _Entries_, rocksdynamic.Fixture.@Nullable LegacyDecodeKey _KeyValue_) {
         _Number = _Number_;
         _Scratch = _Scratch_;

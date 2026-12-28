@@ -397,14 +397,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _psortedmap = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _s = 1;
         _plist = new java.util.ArrayList<>();
         _psortedmap = new java.util.TreeMap<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _s_, java.util.@Nullable ArrayList<Integer> _plist_, java.util.@Nullable TreeMap<Integer, Integer> _psortedmap_) {
         _s = _s_;
         if (_plist_ == null)

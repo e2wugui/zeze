@@ -509,7 +509,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _OnlineSetName = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ActionName = "";
         _Roles = new java.util.HashSet<>();
@@ -517,7 +516,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _OnlineSetName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _ActionName_, java.util.@Nullable HashSet<Long> _Roles_, long _Sender_, Zeze.Net.@Nullable Binary _Parameter_, @Nullable String _OnlineSetName_) {
         if (_ActionName_ == null)
             _ActionName_ = "";

@@ -296,13 +296,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _FileName = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ServiceName = "";
         _FileName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _ServiceName_, @Nullable String _FileName_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

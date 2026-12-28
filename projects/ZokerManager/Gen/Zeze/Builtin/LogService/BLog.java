@@ -294,12 +294,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Log = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Log = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _Time_, @Nullable String _Log_) {
         _Time = _Time_;
         if (_Log_ == null)

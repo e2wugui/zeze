@@ -294,12 +294,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _maxCount = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _token = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _token_, long _maxCount_) {
         if (_token_ == null)
             _token_ = "";

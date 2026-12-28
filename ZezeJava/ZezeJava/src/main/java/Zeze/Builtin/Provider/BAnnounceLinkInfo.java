@@ -125,7 +125,6 @@ public final class BAnnounceLinkInfo extends Zeze.Transaction.Bean implements BA
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = 6291432069805514560L;
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 

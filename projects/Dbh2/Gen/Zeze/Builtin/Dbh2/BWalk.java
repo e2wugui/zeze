@@ -184,7 +184,6 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 7, vh_HasExclusiveStartKey, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BWalk() {
         _ExclusiveStartKey = Zeze.Net.Binary.Empty;
         _Prefix = Zeze.Net.Binary.Empty;
@@ -585,13 +584,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _HasExclusiveStartKey = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ExclusiveStartKey = Zeze.Net.Binary.Empty;
         _Prefix = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, long _ExpectedBucketId_, long _ExpectedEpoch_, boolean _HasExclusiveStartKey_) {
         if (_ExclusiveStartKey_ == null)
             _ExclusiveStartKey_ = Zeze.Net.Binary.Empty;

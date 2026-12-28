@@ -360,14 +360,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _RaftConfig = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Database = "";
         _Table = "";
         _RaftConfig = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Database_, @Nullable String _Table_, @Nullable String _RaftConfig_) {
         if (_Database_ == null)
             _Database_ = "";

@@ -416,13 +416,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _addr = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _context = Zeze.Net.Binary.Empty;
         _addr = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Net.@Nullable Binary _context_, long _count_, long _time_, @Nullable String _addr_) {
         if (_context_ == null)
             _context_ = Zeze.Net.Binary.Empty;

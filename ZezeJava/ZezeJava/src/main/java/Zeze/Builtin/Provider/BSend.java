@@ -379,13 +379,11 @@ public static class Data extends Zeze.Transaction.Data {
         _protocolWholeData = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _linkSids = new java.util.ArrayList<>();
         _protocolWholeData = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable ArrayList<Long> _linkSids_, long _protocolType_, Zeze.Net.@Nullable Binary _protocolWholeData_) {
         if (_linkSids_ == null)
             _linkSids_ = new java.util.ArrayList<>();

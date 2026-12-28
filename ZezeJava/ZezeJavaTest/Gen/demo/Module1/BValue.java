@@ -4248,7 +4248,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _LongList = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _string3 = "";
         _bytes8 = Zeze.Net.Binary.Empty;
@@ -4293,7 +4292,6 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _LongList = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _int_1_, long _long2_, @Nullable String _string3_, boolean _bool4_, short _short5_, float _float6_, double _double7_, Zeze.Net.@Nullable Binary _bytes8_, java.util.@Nullable ArrayList<demo.Bean1.Data> _list9_, java.util.@Nullable HashSet<Integer> _set10_, java.util.@Nullable HashMap<Long, demo.Module2.BValue.Data> _map11_, demo.Module1.BSimple.@Nullable Data _bean12_, byte _byte13_, @Nullable DynamicData_dynamic14 _dynamic14_, java.util.@Nullable HashMap<Long, Long> _map15_, java.util.@Nullable HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map16_, Zeze.Serialize.@Nullable Vector2 _vector2_, Zeze.Serialize.@Nullable Vector2Int _vector2Int_, Zeze.Serialize.@Nullable Vector3 _vector3_, Zeze.Serialize.@Nullable Vector3Int _vector3Int_, Zeze.Serialize.@Nullable Vector4 _vector4_, Zeze.Serialize.@Nullable Quaternion _quaternion_, @Nullable DynamicData_dynamic23 _dynamic23_, java.util.@Nullable ArrayList<Zeze.Serialize.Vector2Int> _listVector2Int_, java.util.@Nullable HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map25_, java.util.@Nullable HashMap<demo.Module1.Key, DynamicData_map26> _map26_, @Nullable DynamicData_dynamic27 _dynamic27_, demo.Module1.@Nullable Key _key28_, java.util.@Nullable ArrayList<Float> _array29_, Zeze.Util.@Nullable IntList _list30_, Zeze.Util.@Nullable LongList _list31_, Zeze.Util.@Nullable FloatList _list32_, Zeze.Util.@Nullable Vector2List _list33_, Zeze.Util.@Nullable Vector3List _list34_, Zeze.Util.@Nullable Vector4List _list35_, Zeze.Util.@Nullable Vector2IntList _list36_, Zeze.Util.@Nullable Vector3IntList _list37_, Zeze.Util.@Nullable IntHashSet _set38_, Zeze.Util.@Nullable LongHashSet _set39_, Zeze.Util.@Nullable IntHashMap<Integer> _map40_, Zeze.Util.@Nullable LongHashMap<demo.Module1.BSimple.Data> _map41_, java.util.@Nullable HashMap<Long, demo.Module1.BValue.Data> _map42Recursive_, java.util.@Nullable ArrayList<DynamicData_list43> _list43_, @Nullable String _jsonObject_, @Nullable String _jsonArray_, long _relationalMappingAlter_, java.util.@Nullable TreeMap<Integer, Integer> _sortedmap1_, java.util.@Nullable TreeMap<Integer, demo.Module1.BSimple.Data> _sortedmap2_, java.util.@Nullable ArrayList<Long> _LongList_) {
         _int_1 = _int_1_;
         _long2 = _long2_;

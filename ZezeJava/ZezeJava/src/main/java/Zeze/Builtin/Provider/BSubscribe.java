@@ -253,12 +253,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _modules = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _modules = new java.util.HashMap<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable HashMap<Integer, Zeze.Builtin.Provider.BModule.Data> _modules_) {
         if (_modules_ == null)
             _modules_ = new java.util.HashMap<>();

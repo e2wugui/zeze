@@ -432,12 +432,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _control = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _desc = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _linksid_, int _code_, @Nullable String _desc_, int _control_) {
         _linksid = _linksid_;
         _code = _code_;

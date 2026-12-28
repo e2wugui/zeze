@@ -696,7 +696,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Host2Raft = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _DatabaseName = "";
         _TableName = "";
@@ -706,7 +705,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Host2Raft = new java.util.HashMap<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _BucketId_, long _Epoch_, @Nullable String _DatabaseName_, @Nullable String _TableName_, Zeze.Net.@Nullable Binary _KeyFirst_, Zeze.Net.@Nullable Binary _KeyLast_, @Nullable String _RaftConfig_, java.util.@Nullable HashMap<String, String> _Host2Raft_) {
         _BucketId = _BucketId_;
         _Epoch = _Epoch_;

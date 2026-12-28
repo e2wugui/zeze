@@ -482,14 +482,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _ExpectedEpoch = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Database = "";
         _Table = "";
         _Key = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Database_, @Nullable String _Table_, Zeze.Net.@Nullable Binary _Key_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
         if (_Database_ == null)
             _Database_ = "";

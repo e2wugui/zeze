@@ -351,12 +351,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Draining = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Host = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Host_, int _Port_, boolean _Draining_) {
         if (_Host_ == null)
             _Host_ = "";

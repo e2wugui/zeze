@@ -352,13 +352,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _broadcast = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _topic = "";
         _content = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _topic_, Zeze.Net.@Nullable Binary _content_, boolean _broadcast_) {
         if (_topic_ == null)
             _topic_ = "";

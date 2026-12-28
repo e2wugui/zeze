@@ -125,7 +125,6 @@ public final class BCommitServiceResult extends Zeze.Transaction.Bean implements
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = 7236706023884749986L;
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 

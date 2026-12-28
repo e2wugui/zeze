@@ -303,11 +303,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _Dynamic = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _ChoiceType_, boolean _Dynamic_) {
         _ChoiceType = _ChoiceType_;
         _Dynamic = _Dynamic_;

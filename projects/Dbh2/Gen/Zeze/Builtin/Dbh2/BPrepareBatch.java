@@ -559,7 +559,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Batch = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Master = "";
         _Database = "";
@@ -567,7 +566,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Batch = new Zeze.Builtin.Dbh2.BBatch.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Master_, @Nullable String _Database_, @Nullable String _Table_, long _ExpectedBucketId_, long _ExpectedEpoch_, Zeze.Builtin.Dbh2.BBatch.@Nullable Data _Batch_) {
         if (_Master_ == null)
             _Master_ = "";

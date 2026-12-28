@@ -361,14 +361,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _Md5 = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ServiceName = "";
         _FileName = "";
         _Md5 = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _ServiceName_, @Nullable String _FileName_, Zeze.Net.@Nullable Binary _Md5_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

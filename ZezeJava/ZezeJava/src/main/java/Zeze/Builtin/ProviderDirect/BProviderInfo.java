@@ -351,12 +351,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _ServerId = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Ip = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Ip_, int _Port_, int _ServerId_) {
         if (_Ip_ == null)
             _Ip_ = "";

@@ -335,13 +335,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _linkSids = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _modules = new java.util.HashMap<>();
         _linkSids = new java.util.HashSet<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable HashMap<Integer, Zeze.Builtin.Provider.BModule.Data> _modules_, java.util.@Nullable HashSet<Long> _linkSids_) {
         if (_modules_ == null)
             _modules_ = new java.util.HashMap<>();

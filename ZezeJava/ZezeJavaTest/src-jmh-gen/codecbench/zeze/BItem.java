@@ -429,12 +429,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _attributes = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _attributes = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _id_, int _templateId_, int _count_, java.util.@Nullable ArrayList<codecbench.zeze.BAttribute.Data> _attributes_) {
         _id = _id_;
         _templateId = _templateId_;

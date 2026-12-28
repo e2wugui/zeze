@@ -316,12 +316,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Version = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Servers = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable ArrayList<Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data> _Servers_, long _Version_) {
         if (_Servers_ == null)
             _Servers_ = new java.util.ArrayList<>();

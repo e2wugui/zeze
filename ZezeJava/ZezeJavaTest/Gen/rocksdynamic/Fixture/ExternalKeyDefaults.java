@@ -244,12 +244,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _KeyValue = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _KeyValue = new Zeze.Util.Id128(1L, 2L);
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Util.@Nullable Id128 _KeyValue_) {
         if (_KeyValue_ == null)
             _KeyValue_ = new Zeze.Util.Id128(1L, 2L);

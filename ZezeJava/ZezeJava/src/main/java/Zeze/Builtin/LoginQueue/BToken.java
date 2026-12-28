@@ -401,11 +401,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _LinkServerId = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _SerialId_, int _ServerId_, long _ExpireTime_, int _LinkServerId_) {
         _SerialId = _SerialId_;
         _ServerId = _ServerId_;

@@ -303,12 +303,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _BucketEnd = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Keys = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable ArrayList<Zeze.Net.Binary> _Keys_, boolean _BucketEnd_) {
         if (_Keys_ == null)
             _Keys_ = new java.util.ArrayList<>();

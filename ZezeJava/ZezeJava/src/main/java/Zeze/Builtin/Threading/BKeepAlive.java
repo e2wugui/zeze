@@ -287,11 +287,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _AppSerialId = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _ServerId_, long _AppSerialId_) {
         _ServerId = _ServerId_;
         _AppSerialId = _AppSerialId_;

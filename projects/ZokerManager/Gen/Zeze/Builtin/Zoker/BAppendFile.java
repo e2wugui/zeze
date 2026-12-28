@@ -423,14 +423,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _Chunk = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ServiceName = "";
         _FileName = "";
         _Chunk = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _ServiceName_, @Nullable String _FileName_, long _Offset_, Zeze.Net.@Nullable Binary _Chunk_) {
         if (_ServiceName_ == null)
             _ServiceName_ = "";

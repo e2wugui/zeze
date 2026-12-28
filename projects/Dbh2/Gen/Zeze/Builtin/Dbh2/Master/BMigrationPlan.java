@@ -604,13 +604,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _NewSourceEpoch = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _SplitKey = Zeze.Net.Binary.Empty;
         _TargetBucket = new Zeze.Builtin.Dbh2.BBucketMeta.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _MigrationId_, long _SourceBucketId_, long _SourceEpoch_, boolean _IsMove_, Zeze.Net.@Nullable Binary _SplitKey_, Zeze.Builtin.Dbh2.BBucketMeta.@Nullable Data _TargetBucket_, long _NewSourceEpoch_) {
         _MigrationId = _MigrationId_;
         _SourceBucketId = _SourceBucketId_;

@@ -125,7 +125,6 @@ public final class BAppendFileResult extends Zeze.Transaction.Bean implements BA
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = -4546215274445074320L;
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 

@@ -374,12 +374,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Subclass.setData(_v_);
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Subclass = new DynamicData_Subclass();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable DynamicData_Subclass _Subclass_) {
         if (_Subclass_ == null)
             _Subclass_ = new DynamicData_Subclass();

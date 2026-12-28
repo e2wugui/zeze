@@ -298,13 +298,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _SecretIv = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _SecretKey = Zeze.Net.Binary.Empty;
         _SecretIv = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Net.@Nullable Binary _SecretKey_, Zeze.Net.@Nullable Binary _SecretIv_) {
         if (_SecretKey_ == null)
             _SecretKey_ = Zeze.Net.Binary.Empty;

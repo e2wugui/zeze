@@ -308,12 +308,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _MigrationId = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Meta = new Zeze.Builtin.Dbh2.BBucketMeta.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Builtin.Dbh2.BBucketMeta.@Nullable Data _Meta_, long _MigrationId_) {
         if (_Meta_ == null)
             _Meta_ = new Zeze.Builtin.Dbh2.BBucketMeta.Data();

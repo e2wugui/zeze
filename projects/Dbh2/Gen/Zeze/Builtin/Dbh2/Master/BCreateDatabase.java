@@ -232,12 +232,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Database = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Database = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Database_) {
         if (_Database_ == null)
             _Database_ = "";

@@ -233,12 +233,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Child = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Child = new rocksdynamic.Fixture.LegacyDecodeChild.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(rocksdynamic.Fixture.LegacyDecodeChild.@Nullable Data _Child_) {
         if (_Child_ == null)
             _Child_ = new rocksdynamic.Fixture.LegacyDecodeChild.Data();

@@ -314,12 +314,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Remain = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Logs = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable ArrayList<Zeze.Builtin.LogService.BLog.Data> _Logs_, boolean _Remain_) {
         if (_Logs_ == null)
             _Logs_ = new java.util.ArrayList<>();

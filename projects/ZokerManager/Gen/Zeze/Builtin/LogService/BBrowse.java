@@ -476,12 +476,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Condition = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Condition = new Zeze.Builtin.LogService.BCondition.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _Id_, int _Limit_, float _OffsetFactor_, boolean _Reset_, Zeze.Builtin.LogService.BCondition.@Nullable Data _Condition_) {
         _Id = _Id_;
         _Limit = _Limit_;

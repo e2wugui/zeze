@@ -246,11 +246,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _int_1 = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _int_1_) {
         _int_1 = _int_1_;
     }

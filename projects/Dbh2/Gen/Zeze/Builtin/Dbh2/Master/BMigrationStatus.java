@@ -306,12 +306,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Plan = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Plan = new Zeze.Builtin.Dbh2.Master.BMigrationPlan.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _Status_, Zeze.Builtin.Dbh2.Master.BMigrationPlan.@Nullable Data _Plan_) {
         _Status = _Status_;
         if (_Plan_ == null)

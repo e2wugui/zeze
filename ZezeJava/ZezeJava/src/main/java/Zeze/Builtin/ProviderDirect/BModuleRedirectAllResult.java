@@ -558,13 +558,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _Hashes = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _MethodFullName = "";
         _Hashes = new java.util.HashMap<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _ModuleId_, int _ServerId_, long _SourceProvider_, @Nullable String _MethodFullName_, long _SessionId_, java.util.@Nullable HashMap<Integer, Zeze.Builtin.ProviderDirect.BModuleRedirectAllHash.Data> _Hashes_) {
         _ModuleId = _ModuleId_;
         _ServerId = _ServerId_;

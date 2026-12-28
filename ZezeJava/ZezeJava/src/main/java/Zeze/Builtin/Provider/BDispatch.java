@@ -611,7 +611,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _onlineSetName = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _account = "";
         _protocolData = Zeze.Net.Binary.Empty;
@@ -620,7 +619,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _onlineSetName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _linkSid_, @Nullable String _account_, long _protocolType_, Zeze.Net.@Nullable Binary _protocolData_, @Nullable String _context_, Zeze.Net.@Nullable Binary _contextx_, @Nullable String _onlineSetName_) {
         _linkSid = _linkSid_;
         if (_account_ == null)

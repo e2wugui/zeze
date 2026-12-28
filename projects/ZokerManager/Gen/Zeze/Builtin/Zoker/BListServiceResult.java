@@ -236,12 +236,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Services = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Services = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable ArrayList<Zeze.Builtin.Zoker.BService.Data> _Services_) {
         if (_Services_ == null)
             _Services_ = new java.util.ArrayList<>();

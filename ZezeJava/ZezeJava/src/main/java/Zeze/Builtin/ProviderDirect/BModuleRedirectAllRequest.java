@@ -737,7 +737,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Version = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _HashCodes = new java.util.HashSet<>();
         _MethodFullName = "";
@@ -745,7 +744,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _ServiceNamePrefix = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _ModuleId_, int _HashCodeConcurrentLevel_, java.util.@Nullable HashSet<Integer> _HashCodes_, long _SourceProvider_, long _SessionId_, @Nullable String _MethodFullName_, Zeze.Net.@Nullable Binary _Params_, @Nullable String _ServiceNamePrefix_, int _Version_) {
         _ModuleId = _ModuleId_;
         _HashCodeConcurrentLevel = _HashCodeConcurrentLevel_;

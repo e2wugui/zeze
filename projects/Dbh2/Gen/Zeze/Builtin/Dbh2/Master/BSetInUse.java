@@ -312,12 +312,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Global = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Global = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _LocalId_, @Nullable String _Global_) {
         _LocalId = _LocalId_;
         if (_Global_ == null)

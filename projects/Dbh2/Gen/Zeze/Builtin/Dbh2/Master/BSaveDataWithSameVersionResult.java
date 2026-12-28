@@ -230,11 +230,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _Version = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _Version_) {
         _Version = _Version_;
     }

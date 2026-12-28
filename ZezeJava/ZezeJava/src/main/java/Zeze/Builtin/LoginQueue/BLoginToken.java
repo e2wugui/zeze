@@ -359,13 +359,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _LinkPort = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Token = Zeze.Net.Binary.Empty;
         _LinkIp = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Net.@Nullable Binary _Token_, @Nullable String _LinkIp_, int _LinkPort_) {
         if (_Token_ == null)
             _Token_ = Zeze.Net.Binary.Empty;

@@ -429,13 +429,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _Load = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _ServiceIp = "";
         _Load = new Zeze.Builtin.Provider.BLoad.Data();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _ServerId_, @Nullable String _ServiceIp_, int _ServicePort_, Zeze.Builtin.Provider.BLoad.@Nullable Data _Load_) {
         _ServerId = _ServerId_;
         if (_ServiceIp_ == null)

@@ -566,11 +566,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _timestamp = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _roleId_, int _x_, int _y_, int _z_, int _direction_, int _speed_, long _timestamp_) {
         _roleId = _roleId_;
         _x = _x_;

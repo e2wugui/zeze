@@ -351,12 +351,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _BucketCount = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Dbh2RaftAcceptorName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public Data(@Nullable String _Dbh2RaftAcceptorName_, int _Port_, int _BucketCount_) {
         if (_Dbh2RaftAcceptorName_ == null)
             _Dbh2RaftAcceptorName_ = "";

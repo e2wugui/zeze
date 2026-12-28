@@ -328,13 +328,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _V2 = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _V1 = 1;
         _V2 = new java.util.HashMap<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _V1_, java.util.@Nullable HashMap<Integer, Integer> _V2_) {
         _V1 = _V1_;
         if (_V2_ == null)

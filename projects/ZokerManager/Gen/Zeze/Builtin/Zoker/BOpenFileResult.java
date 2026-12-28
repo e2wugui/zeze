@@ -230,11 +230,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _Offset = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _Offset_) {
         _Offset = _Offset_;
     }
