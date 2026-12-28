@@ -302,7 +302,7 @@ public class Dbh2Manager {
 			super.OnSocketClose(so, e);
 			var m = manager;
 			if (null != m)
-				m.masterRegisterReady = false;
+				m.onMasterSocketClosed(so);
 		}
 
 		public KVNotNull<String, Integer> getAcceptorAddress() {
@@ -377,6 +377,8 @@ public class Dbh2Manager {
 				throw new IllegalStateException("Dbh2Manager stopped.");
 			// 先启 ProxyServer 监听 Raft 端口，再连接 Master 注册，避免对外暴露未就绪端口
 			proxyServer.start();
+			if (stopped)
+				throw new IllegalStateException("Dbh2Manager stopped.");
 			masterAgent.startAndWaitConnectionReady();
 			if (stopped)
 				throw new IllegalStateException("Dbh2Manager stopped.");
@@ -390,6 +392,9 @@ public class Dbh2Manager {
 			if (stopped)
 				throw new IllegalStateException("Dbh2Manager stopped.");
 			loadMonitorTimer.start();
+			// Dekker 后置复核：stop() 先写 stopped=true 再停 timer，此处先启 timer 再检 stopped，杜绝尾部窗口泄漏定时任务
+			if (stopped)
+				throw new IllegalStateException("Dbh2Manager stopped.");
 		} catch (Throwable ex) {
 			try {
 				stop();
@@ -400,15 +405,32 @@ public class Dbh2Manager {
 		}
 	}
 
+	private final ReentrantLock registerStateLock = new ReentrantLock();
+	private volatile @Nullable AsyncSocket registeredMasterSocket;
 	private volatile boolean masterRegisterReady = false;
+
+	void onMasterSocketClosed(@Nullable AsyncSocket so) {
+		registerStateLock.lock();
+		try {
+			// 仅复位对应已注册连接（或强制复位 so==null），避免旧连接延迟关闭事件误清健康新连接的就绪态
+			if (so == null || registeredMasterSocket == null || registeredMasterSocket == so) {
+				registeredMasterSocket = null;
+				masterRegisterReady = false;
+			}
+		} finally {
+			registerStateLock.unlock();
+		}
+	}
 
 	private synchronized void registerToMaster() throws Exception {
 		if (stopped)
 			return;
-		masterRegisterReady = false;
+		onMasterSocketClosed(null);
 		var regSocket = masterAgent.getService().GetSocket();
 		var acceptorAddress = masterService.getAcceptorAddress();
-		var dbh2sAtMaster = masterAgent.register(acceptorAddress.getKey(), acceptorAddress.getValue(), dbh2s.size());
+		var dbh2sAtMaster = regSocket != null
+				? masterAgent.register(regSocket, acceptorAddress.getKey(), acceptorAddress.getValue(), dbh2s.size())
+				: masterAgent.register(acceptorAddress.getKey(), acceptorAddress.getValue(), dbh2s.size());
 		var dbh2sAtMasterMiss = new HashMap<String, BDbh2Config.Data>();
 		for (var dbh2 : dbh2sAtMaster.getDbh2Configs()) {
 			var sortedNames = RaftConfig.loadFromString(dbh2.getRaftConfig()).getSortedNames();
@@ -417,10 +439,21 @@ public class Dbh2Manager {
 		}
 		for (var dbh2 : dbh2sAtMasterMiss.values())
 			createBucket(dbh2.getDatabase(), dbh2.getTable(), dbh2.getRaftConfig());
-		masterAgent.setDbh2Ready();
-		// 仅在完成注册的同一条 Master 连接仍存活（或测试桩未建真实 socket）时置就绪，避免闪断重连期间覆盖 OnSocketClose 复位
-		if (!stopped && (regSocket == null || (!regSocket.isClosed() && regSocket == masterAgent.getService().GetSocket())))
-			masterRegisterReady = true;
+		if (regSocket != null)
+			masterAgent.setDbh2Ready(regSocket);
+		else
+			masterAgent.setDbh2Ready();
+		// 仅在完成注册的同一条 Master 连接仍存活（或测试桩未建真实 socket）时置就绪，
+		// 与 OnSocketClose 在短锁 registerStateLock 下严格序列化，杜绝 TOCTOU 覆盖复位
+		registerStateLock.lock();
+		try {
+			if (!stopped && (regSocket == null || (!regSocket.isClosed() && regSocket == masterAgent.getService().GetSocket()))) {
+				registeredMasterSocket = regSocket;
+				masterRegisterReady = true;
+			}
+		} finally {
+			registerStateLock.unlock();
+		}
 	}
 
 	void reRegister() {
@@ -500,7 +533,7 @@ public class Dbh2Manager {
 			masterAgent.reportLoad(loadManager);
 		} catch (Exception ex) {
 			// Master 重启或连接闪断导致 eManagerNotFound 等错误时复位就绪标记，促使下次巡检自愈重注册
-			masterRegisterReady = false;
+			onMasterSocketClosed(null);
 			logger.warn("loadMonitor reportLoad fail, marking for reRegister: {}", ex.getMessage());
 			return;
 		}

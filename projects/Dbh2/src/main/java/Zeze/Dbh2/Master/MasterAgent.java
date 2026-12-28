@@ -163,19 +163,27 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	}
 
 	public BRegisterResult.Data register(String dbh2RaftAcceptorName, int port, int bucketCount) {
+		return register(service.GetSocket(), dbh2RaftAcceptorName, port, bucketCount);
+	}
+
+	public BRegisterResult.Data register(@Nullable AsyncSocket so, String dbh2RaftAcceptorName, int port, int bucketCount) {
 		var r = new Register();
 		r.Argument.setDbh2RaftAcceptorName(dbh2RaftAcceptorName);
 		r.Argument.setPort(port);
 		r.Argument.setBucketCount(bucketCount);
-		r.SendForWait(service.GetSocket()).await();
+		r.SendForWait(so != null ? so : service.GetSocket()).await();
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("register error=" + IModule.getErrorCode(r.getResultCode()));
 		return r.Result;
 	}
 
 	public void setDbh2Ready() {
+		setDbh2Ready(service.GetSocket());
+	}
+
+	public void setDbh2Ready(@Nullable AsyncSocket so) {
 		var r = new SetDbh2Ready();
-		r.SendForWait(service.GetSocket()).await();
+		r.SendForWait(so != null ? so : service.GetSocket()).await();
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("setDbh2Ready error=" + IModule.getErrorCode(r.getResultCode()));
 	}

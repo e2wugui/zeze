@@ -164,5 +164,69 @@ public class TestManagerReregisterRetriesReadyFailure {
 				"dbHome 等于 home 自身时不得删除");
 		assertEquals(null, Dbh2Manager.resolveSafeDeadBucketDeleteDir(homePath.toString(), tempDir.resolve("outside").toString(), raftName, meta),
 				"越出 home 目录时不得删除");
+
+		// 5. 旧连接迟到 OnSocketClose 不得误清已绑定新连接的 masterRegisterReady
+		var testService = new Zeze.Net.Service("test-mgr-sock");
+		var oldSock = new Zeze.Net.AsyncSocket(testService) {
+			@Override
+			public Type getType() {
+				return Type.eServerSocket;
+			}
+
+			@Override
+			protected void doClose(@org.jspecify.annotations.Nullable Throwable ex, boolean gracefully) {
+			}
+
+			@Override
+			public boolean Send(byte[] bytes, int offset, int length) {
+				return !isClosed();
+			}
+
+			@Override
+			public Zeze.Util.@org.jspecify.annotations.Nullable TimeThrottle getTimeThrottle() {
+				return null;
+			}
+
+			@Override
+			public java.net.@org.jspecify.annotations.Nullable SocketAddress getRemoteAddress() {
+				return null;
+			}
+		};
+		var newSock = new Zeze.Net.AsyncSocket(testService) {
+			@Override
+			public Type getType() {
+				return Type.eServerSocket;
+			}
+
+			@Override
+			protected void doClose(@org.jspecify.annotations.Nullable Throwable ex, boolean gracefully) {
+			}
+
+			@Override
+			public boolean Send(byte[] bytes, int offset, int length) {
+				return !isClosed();
+			}
+
+			@Override
+			public Zeze.Util.@org.jspecify.annotations.Nullable TimeThrottle getTimeThrottle() {
+				return null;
+			}
+
+			@Override
+			public java.net.@org.jspecify.annotations.Nullable SocketAddress getRemoteAddress() {
+				return null;
+			}
+		};
+		var regSockField = Dbh2Manager.class.getDeclaredField("registeredMasterSocket");
+		regSockField.setAccessible(true);
+		var readyField = Dbh2Manager.class.getDeclaredField("masterRegisterReady");
+		readyField.setAccessible(true);
+		regSockField.set(manager, newSock);
+		readyField.setBoolean(manager, true);
+
+		masterService.OnSocketClose(oldSock, null);
+		assertTrue(readyField.getBoolean(manager), "旧连接迟到 OnSocketClose 不得误清健康新连接的 masterRegisterReady");
+		masterService.OnSocketClose(newSock, null);
+		assertFalse(readyField.getBoolean(manager), "当前已注册连接关闭必须准确复位 masterRegisterReady");
 	}
 }
