@@ -45,13 +45,9 @@ public class TestAchillesHeelDaemonReleaseRange {
 		config.setNoDatabase(true); // 仅需要守护线程骨架，不需要数据库
 		config.setServerId(7311);
 		app = new Application("TestAchillesHeelDaemonReleaseRange", config);
+		var lastSendBoot = new java.util.concurrent.atomic.AtomicLong(BootClock.bootTimeNanos());
 		long leaseDurNs = TimeUnit.SECONDS.toNanos(30);
 		var agent = new GlobalAgentBase(app) {
-			@Override
-			public boolean isLeaseEnabled() {
-				return true;
-			}
-
 			@Override
 			public boolean isLeaseActiveOrDraining() {
 				checks.incrementAndGet();
@@ -65,7 +61,7 @@ public class TestAchillesHeelDaemonReleaseRange {
 
 			@Override
 			public long getLastConfirmedSendBootNanos() {
-				return BootClock.bootTimeNanos();
+				return lastSendBoot.get();
 			}
 
 			@Override
@@ -82,6 +78,7 @@ public class TestAchillesHeelDaemonReleaseRange {
 			public void keepAlive() {
 			}
 		};
+		agent.lastConfirmedSendBootNanos = lastSendBoot.get();
 		startProcessDaemon(agent);
 		return agent;
 	}
@@ -162,19 +159,18 @@ public class TestAchillesHeelDaemonReleaseRange {
 	// 周期巡检也会唤醒。只验证发包后传输、巡检均继续且健康分片不被误 halt。
 	private static void assertProgress(DatagramSocket socket, GlobalAgentBase agent,
 									   AtomicInteger checks, AtomicInteger halts) throws Exception {
-		long activity = Math.max(System.currentTimeMillis(), agent.getActiveTime() + 1);
-		agent.setActiveTime(activity);
+		long before = agent.lastConfirmedSendBootNanos;
+		agent.renewLeaseLocked(Math.max(BootClock.bootTimeNanos(), before + TimeUnit.MILLISECONDS.toNanos(50)));
 		int target = checks.get() + 2;
 		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
 		while (System.nanoTime() - deadline < 0) {
-			if (Daemon.receiveCommand(socket) instanceof Daemon.ActiveTime report
-					&& Math.abs(report.activeTime - activity) <= 50 && checks.get() >= target) {
+			if (Daemon.receiveCommand(socket) instanceof Daemon.ActiveTime report && checks.get() >= target) {
 				Assertions.assertEquals(0, report.globalIndex);
 				Assertions.assertEquals(0, halts.get(), "健康分片不应触发 halt");
 				return;
 			}
 		}
-		Assertions.fail("未收到活动时间 " + activity + " 或巡检未继续，checks=" + checks.get());
+		Assertions.fail("未收到活动时间上报或巡检未继续，checks=" + checks.get());
 	}
 
 	private static Application newNoDbApp(String name) throws Exception {
@@ -200,11 +196,6 @@ public class TestAchillesHeelDaemonReleaseRange {
 		long leaseDurNs = TimeUnit.SECONDS.toNanos(30);
 		long staleSend = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(12);
 		return new GlobalAgentBase(app) {
-			@Override
-			public boolean isLeaseEnabled() {
-				return true;
-			}
-
 			@Override
 			public boolean isLeaseActiveOrDraining() {
 				if (failTickCheck)

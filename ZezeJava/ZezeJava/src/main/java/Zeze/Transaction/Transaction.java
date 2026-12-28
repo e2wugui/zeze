@@ -775,7 +775,7 @@ public final class Transaction {
 				ga.assertAllLeasesValidOrHalt();
 		}
 		if (rec.getState() == GlobalCacheManagerConst.StateShare
-				&& ga != null && ga.isAnyLeaseEnabled() && rec.getShareGen() != ga.getShareGen()) {
+				&& ga != null && rec.getShareGen() != ga.getShareGen()) {
 			// 切主 RECLAIM 使旧 StateShare 失效，释放锁并重走 Acquire。
 			rec.setState(GlobalCacheManagerConst.StateInvalid);
 			return CheckResult.RedoAndReleaseLock;
@@ -805,7 +805,7 @@ public final class Transaction {
 					rec.setState(GlobalCacheManagerConst.StateInvalid);
 					return CheckResult.RedoAndReleaseLock;
 				}
-				if (ga != null && ga.isAnyLeaseEnabled() && rec.getShareGen() != ga.getShareGen()) {
+				if (ga != null && rec.getShareGen() != ga.getShareGen()) {
 					// Acquire(StateModify) 飞行期间经历切主 RECLAIM，旧 StateShare 内存值已作废，
 					// 必须退回 Invalid 重走 TableX.load 从库重载最新值，防止基于旧快照静默覆盖他服已提交写入！
 					rec.setState(GlobalCacheManagerConst.StateInvalid);
@@ -905,7 +905,7 @@ public final class Transaction {
 		}
 
 		var ga = procedure.getZeze().getGlobalAgent();
-		boolean checkShareGen = ga != null && ga.isAnyLeaseEnabled() && !accessedRecords.isEmpty();
+		boolean checkShareGen = ga != null && !accessedRecords.isEmpty();
 		int startShareGen = checkShareGen ? ga.getShareGen() : 0;
 
 		boolean conflict = false; // 冲突后仍继续加锁，供重试复用。

@@ -108,10 +108,19 @@ public final class GlobalClient extends Service {
 		reLogin.setIgnoreDebugTimeout(true);
 
 		int loginTimeout = zeze.getConfig().getGlobalCacheManagerLoginTimeout();
-		if (agent.isLeaseEnabled()) {
-			long deadline = agent.getLeaseDeadlineBootNanos();
-			long nowBoot = BootClock.bootTimeNanos();
-			if (deadline == Long.MIN_VALUE || (!debugBypass && nowBoot >= deadline)) {
+		long deadline = agent.getLeaseDeadlineBootNanos();
+		long nowBoot = BootClock.bootTimeNanos();
+		if (deadline == Long.MIN_VALUE || (!debugBypass && nowBoot >= deadline)) {
+			try {
+				agent.markTaintedAndHalt("Lease expired before sending ReLogin");
+			} catch (Application.LeaseHaltedError ignored) {
+			}
+			so.close(reloginTimeoutException);
+			return;
+		}
+		if (!debugBypass) {
+			long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
+			if (remainMs <= 0) {
 				try {
 					agent.markTaintedAndHalt("Lease expired before sending ReLogin");
 				} catch (Application.LeaseHaltedError ignored) {
@@ -119,18 +128,7 @@ public final class GlobalClient extends Service {
 				so.close(reloginTimeoutException);
 				return;
 			}
-			if (!debugBypass) {
-				long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
-				if (remainMs <= 0) {
-					try {
-						agent.markTaintedAndHalt("Lease expired before sending ReLogin");
-					} catch (Application.LeaseHaltedError ignored) {
-					}
-					so.close(reloginTimeoutException);
-					return;
-				}
-				loginTimeout = (int)Math.min(loginTimeout, Math.max(500L, remainMs));
-			}
+			loginTimeout = (int)Math.min(loginTimeout, Math.max(500L, remainMs));
 		}
 		reLogin.setTimeout(loginTimeout);
 		long sendBoot = BootClock.bootTimeNanos();
@@ -148,7 +146,7 @@ public final class GlobalClient extends Service {
 			if (rc != 0) {
 				if (rc == GlobalCacheManagerConst.SessionRevoked
 						|| rc == GlobalCacheManagerConst.EpochMismatch
-						|| (agent.isLeaseEnabled() && rc == GlobalCacheManagerConst.ReLoginBindSocketFail)) {
+						|| rc == GlobalCacheManagerConst.ReLoginBindSocketFail) {
 					// 先发布污点态再关闭连接唤醒等待线程，防止 connect() 阻塞者在 halt 生效前通过 finalRollback 逃逸
 					agent.markTaintedBeforeClose();
 					so.close(new IOException("GlobalAgent.ReLogin Fail code=" + rc));
@@ -195,10 +193,19 @@ public final class GlobalClient extends Service {
 		}
 		boolean debugBypass = GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled();
 		int reclaimTimeout = zeze.getConfig().getGlobalCacheManagerLoginTimeout();
-		if (agent.isLeaseEnabled()) {
-			long deadline = agent.getLeaseDeadlineBootNanos();
-			long nowBoot = BootClock.bootTimeNanos();
-			if (deadline == Long.MIN_VALUE || (!debugBypass && nowBoot >= deadline)) {
+		long deadline = agent.getLeaseDeadlineBootNanos();
+		long nowBoot = BootClock.bootTimeNanos();
+		if (deadline == Long.MIN_VALUE || (!debugBypass && nowBoot >= deadline)) {
+			try {
+				agent.markTaintedAndHalt("Lease expired before sending Reclaim");
+			} catch (Application.LeaseHaltedError ignored) {
+			}
+			so.close(reclaimFailedException);
+			return;
+		}
+		if (!debugBypass) {
+			long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
+			if (remainMs <= 0) {
 				try {
 					agent.markTaintedAndHalt("Lease expired before sending Reclaim");
 				} catch (Application.LeaseHaltedError ignored) {
@@ -206,18 +213,7 @@ public final class GlobalClient extends Service {
 				so.close(reclaimFailedException);
 				return;
 			}
-			if (!debugBypass) {
-				long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
-				if (remainMs <= 0) {
-					try {
-						agent.markTaintedAndHalt("Lease expired before sending Reclaim");
-					} catch (Application.LeaseHaltedError ignored) {
-					}
-					so.close(reclaimFailedException);
-					return;
-				}
-				reclaimTimeout = (int)Math.min(reclaimTimeout, Math.max(500L, remainMs));
-			}
+			reclaimTimeout = (int)Math.min(reclaimTimeout, Math.max(500L, remainMs));
 		}
 		var reclaim = new Reclaim();
 		reclaim.Argument.serverId = zeze.getConfig().getServerId();

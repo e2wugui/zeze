@@ -17,6 +17,7 @@ import Zeze.Net.Binary;
 import Zeze.Raft.Agent;
 import Zeze.Raft.RaftConfig;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.ClusterLeaseGuard;
 import Zeze.Transaction.GlobalAgent;
 import Zeze.Transaction.GlobalAgentBase;
 import Zeze.Transaction.GoBackZeze;
@@ -48,12 +49,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 	private final Application zz;
 	private final RaftAgent[] agents;
-
-	private final Object leaseSummaryLock = new Object();
-	private volatile boolean anyLeaseEnabled;
-	private volatile boolean anyTainted;
-	private volatile boolean anyReleased;
-	private volatile long minLeaseDeadlineBootNanos = Long.MAX_VALUE;
+	private final ClusterLeaseGuard leaseGuard = new ClusterLeaseGuard("Raft GCM");
 
 	public RaftAgent[] getAgents() {
 		return agents;
@@ -85,93 +81,40 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 	@Override
 	public void markSummaryTainted() {
-		synchronized (leaseSummaryLock) {
-			anyTainted = true;
-			minLeaseDeadlineBootNanos = Long.MIN_VALUE;
-		}
+		leaseGuard.markTainted();
 	}
 
 	void markSummaryReleased() {
-		synchronized (leaseSummaryLock) {
-			anyReleased = true;
-		}
+		leaseGuard.markReleased();
 	}
 
 	void recomputeMinLeaseDeadline() {
-		synchronized (leaseSummaryLock) {
-			boolean enabled = false;
-			boolean tainted = anyTainted;
-			boolean released = anyReleased;
-			long minDeadline = Long.MAX_VALUE;
-			for (var a : agents) {
-				if (a.isLeaseEnabled()) {
-					enabled = true;
-					var st = a.getLeaseState();
-					if (st == GlobalAgent.LeaseState.TAINTED_HALT)
-						tainted = true;
-					else if (st == GlobalAgent.LeaseState.RELEASED)
-						released = true;
-					else if (st == GlobalAgent.LeaseState.ACTIVE || st == GlobalAgent.LeaseState.DRAINING)
-						minDeadline = Math.min(minDeadline, a.getLeaseDeadlineBootNanos());
-				}
-			}
-			anyLeaseEnabled = enabled;
-			anyReleased = released;
-			if (tainted) {
-				anyTainted = true;
-				minLeaseDeadlineBootNanos = Long.MIN_VALUE;
-			} else {
-				minLeaseDeadlineBootNanos = minDeadline;
-			}
-		}
-	}
-
-	@Override
-	public boolean isAnyLeaseEnabled() {
-		return anyLeaseEnabled;
+		leaseGuard.recompute(agents);
 	}
 
 	@Override
 	public boolean isAnyLeaseTainted() {
-		return anyTainted;
+		return leaseGuard.isAnyTainted();
 	}
 
 	@Override
 	public long getMinLeaseDeadlineBootNanos() {
-		return minLeaseDeadlineBootNanos;
+		return leaseGuard.getMinLeaseDeadlineBootNanos();
 	}
 
 	@Override
 	public void assertAllLeasesValidOrHalt() {
-		assertAllLeasesNotTaintedOrExpiredOrHalt();
-		if (anyReleased)
-			throw new IllegalStateException("Raft GCM lease released during shutdown");
+		leaseGuard.assertAllLeasesValidOrHalt(zz, agents);
 	}
 
 	@Override
 	public void assertAllLeasesNotTaintedOrExpiredOrHalt() {
-		long minDeadline = minLeaseDeadlineBootNanos;
-		if (minDeadline == Long.MAX_VALUE) {
-			if (anyTainted)
-				zz.haltNow(44001, "Raft GCM lease tainted");
-			return;
-		}
-		if (minDeadline == Long.MIN_VALUE) {
-			zz.haltNow(44001, "Raft GCM lease tainted");
-			return;
-		}
-		if (BootClock.bootTimeNanos() >= minDeadline
-				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
-			markAllTaintedAndHalt("Raft GCM read lease expired");
-		}
+		leaseGuard.assertAllLeasesNotTaintedOrExpiredOrHalt(zz, agents);
 	}
 
 	@Override
 	public void markAllTaintedAndHalt(String reason) {
-		markSummaryTainted();
-		for (var a : agents)
-			a.markTaintedNoHalt();
-		zz.haltNow(44002, reason);
+		leaseGuard.markAllTaintedAndHalt(zz, agents, reason);
 	}
 
 	@Override
@@ -192,6 +135,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 			for (var agent : agents)
 				agent.waitLoginSuccess();
+			leaseGuard.markStarted();
 		} finally {
 			unlock();
 		}
@@ -201,16 +145,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 	public final void stop() throws Exception {
 		lock();
 		try {
-			// 停服前先做全分片租约过期预检：任一分片已过期则立即全片标记污点，禁止任意兄弟分片发 NormalClose 或执行 clearInUse()
-			long minDeadline = minLeaseDeadlineBootNanos;
-			boolean clusterExpiredOrTainted = anyTainted || minDeadline == Long.MIN_VALUE
-					|| (minDeadline != Long.MAX_VALUE && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
-					&& BootClock.bootTimeNanos() >= minDeadline);
-			if (clusterExpiredOrTainted) {
-				markSummaryTainted();
-				for (var agent : agents)
-					agent.markTaintedNoHalt();
-			}
+			leaseGuard.taintAllIfExpiredBeforeStop(agents);
 			for (var agent : agents) {
 				try {
 					agent.close();
@@ -433,9 +368,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				if (leaseState != GlobalAgent.LeaseState.UNBOUND) {
 					markTaintedStateLocked();
 					duplicateHalt = true;
-				} else if (!res.isLeaseEnabled()) {
-					logger.error("Raft Login rejected (fail-closed): GCM returned leaseEnabled=false on shard={}",
-							globalCacheManagerHashIndex);
+				} else if (!res.isLeaseEnabled() || res.getPermissionEpoch() <= 0) {
+					logger.error("Raft Login rejected (fail-closed): invalid Paradigm-D lease response on shard={} epoch={}",
+							globalCacheManagerHashIndex, res.getPermissionEpoch());
 					return false;
 				} else {
 					initBoundLeaseLocked(res.getPermissionEpoch(), res.getDeploymentId(),
@@ -462,10 +397,6 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 
 		void renewLeaseOnConfirmedRpc(long sendBootNanos) {
-			if (!leaseEnabled) {
-				setActiveTime(System.currentTimeMillis());
-				return;
-			}
 			if (canCoalesceLeaseRenew(sendBootNanos))
 				return;
 			boolean expiredHalt = false;
@@ -498,15 +429,11 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					return false;
 				if (leaseState != GlobalAgent.LeaseState.ACTIVE && leaseState != GlobalAgent.LeaseState.DRAINING)
 					return false;
-				if (leaseEnabled && isExpiredLocked(BootClock.bootTimeNanos())) {
+				if (isExpiredLocked(BootClock.bootTimeNanos())) {
 					markTaintedStateLocked();
 					expiredHalt = true;
 				} else {
-					if (leaseEnabled) {
-						renewLeaseLocked(sendBootNanos);
-					} else {
-						setActiveTime(System.currentTimeMillis());
-					}
+					renewLeaseLocked(sendBootNanos);
 					loginTimes.getAndIncrement();
 					accepted = true;
 				}
@@ -682,8 +609,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					}
 					closedCleanly = false;
 				} else if (loginTimes.get() > 0) {
-					if (leaseEnabled)
-						globalCacheManagerWithRaftAgent.markSummaryReleased();
+					globalCacheManagerWithRaftAgent.markSummaryReleased();
 					var nc = new NormalClose();
 					nc.setIgnoreDebugTimeout(true);
 					boolean completed = raftClient.sendForWait(nc).await(10 * 1000);
@@ -704,7 +630,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				}
 				if (closedCleanly) {
 					markReleased();
-				} else if (leaseEnabled && leaseState != GlobalAgent.LeaseState.RELEASED) {
+				} else if (leaseState != GlobalAgent.LeaseState.RELEASED) {
 					// NormalClose 失败（超时/断连/SessionRevoked/异常）：立即标记污点并广播全局，
 					// 阻止后续兄弟分片继续 NormalClose 及 Application.stopUnderLock() 误执行 clearInUse()
 					markTaintedNoHalt();
@@ -713,12 +639,16 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		}
 
 		public final void waitLoginSuccess() {
+			globalCacheManagerWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
+			if (activeClose)
+				throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
 			globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 			var deadline = BootClock.bootTimeMillis() + getConfig().loginTimeout;
 			for (; ; ) {
-				globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
+				globalCacheManagerWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
 				if (activeClose)
 					throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
+				globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 				var volatileTmp = loginFuture;
 				boolean ready;
 				try {
@@ -726,6 +656,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				} catch (Application.LeaseHaltedError halted) {
 					throw halted;
 				} catch (Throwable e) {
+					globalCacheManagerWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
+					if (activeClose)
+						throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
 					globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 					if (e instanceof InterruptedException) {
 						Thread.currentThread().interrupt();
@@ -733,6 +666,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					}
 					ready = volatileTmp.isDone();
 				}
+				globalCacheManagerWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
+				if (activeClose)
+					throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
 				globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
 				if (ready) {
 					if (activeClose)
@@ -890,11 +826,21 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					return;
 				}
 				int reloginTimeout = config.getGlobalCacheManagerLoginTimeout();
-				if (leaseEnabled) {
-					long deadline = leaseDeadlineBootNanos;
-					long nowBoot = BootClock.bootTimeNanos();
-					// 防并发 taint 置 Long.MIN_VALUE 导致减法有符号下溢
-					if (deadline == Long.MIN_VALUE || (!debugFlag && nowBoot >= deadline)) {
+				long deadline = leaseDeadlineBootNanos;
+				long nowBoot = BootClock.bootTimeNanos();
+				// 防并发 taint 置 Long.MIN_VALUE 导致减法有符号下溢
+				if (deadline == Long.MIN_VALUE || (!debugFlag && nowBoot >= deadline)) {
+					try {
+						markTaintedAndHalt("Lease expired before sending Raft ReLogin");
+					} catch (Application.LeaseHaltedError halted) {
+						future.setException(halted);
+					}
+					future.setException(new IllegalStateException("Lease expired before sending Raft ReLogin"));
+					return;
+				}
+				if (!debugFlag) {
+					long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
+					if (remainMs <= 0) {
 						try {
 							markTaintedAndHalt("Lease expired before sending Raft ReLogin");
 						} catch (Application.LeaseHaltedError halted) {
@@ -903,19 +849,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 						future.setException(new IllegalStateException("Lease expired before sending Raft ReLogin"));
 						return;
 					}
-					if (!debugFlag) {
-						long remainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
-						if (remainMs <= 0) {
-							try {
-								markTaintedAndHalt("Lease expired before sending Raft ReLogin");
-							} catch (Application.LeaseHaltedError halted) {
-								future.setException(halted);
-							}
-							future.setException(new IllegalStateException("Lease expired before sending Raft ReLogin"));
-							return;
-						}
-						reloginTimeout = (int)Math.min(reloginTimeout, Math.max(500L, remainMs));
-					}
+					reloginTimeout = (int)Math.min(reloginTimeout, Math.max(500L, remainMs));
 				}
 				var relogin = new ReLogin();
 				relogin.Argument.setServerId(config.getServerId());
@@ -936,7 +870,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 					var rc = rpc.getResultCode();
 					if (rc == GlobalCacheManagerConst.SessionRevoked
 							|| rc == GlobalCacheManagerConst.EpochMismatch
-							|| (leaseEnabled && rc == GlobalCacheManagerConst.ReLoginBindSocketFail)) {
+							|| rc == GlobalCacheManagerConst.ReLoginBindSocketFail) {
 						// 先置 tainted 摘要再唤醒等待线程，阻止等待者在 halt 生效前通过 finalRollback 逃逸
 						markTaintedBeforeWakeup();
 						future.setException(new IllegalStateException("Raft ReLogin permanently rejected: code=" + rc));
@@ -954,14 +888,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 								&& leaderBefore.getConnector().TryGetReadySocket() == soBefore) {
 							soBefore.close(loginTimeoutException);
 						}
-						// 永久拒绝错误已于上方熔断；剩余非 0 瞬态错误（含服务端 DB 抖动返回 Procedure.Exception）在剩余租约内退避重试，
+						// 永久拒绝错误已于上方熔断；剩余非 0 瞬态错误在剩余租约内退避重试，
 						// 绝不毒化 loginFuture 导致分片永久卡死且 KeepAlive 持续续租。
-						if (leaseEnabled || rpc.isTimeout() || rc == GlobalCacheManagerConst.BindConflict
-								|| rc == Procedure.RaftRetry) {
-							scheduleLoginRetry(agent, config, future, attempt);
-						} else {
-							future.setException(new IllegalStateException("Raft ReLogin failed: code=" + rc));
-						}
+						scheduleLoginRetry(agent, config, future, attempt);
 					} else {
 						try {
 							if (onReLoginSuccess(future, sendBoot))

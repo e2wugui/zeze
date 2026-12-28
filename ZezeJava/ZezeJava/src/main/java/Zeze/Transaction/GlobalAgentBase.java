@@ -11,8 +11,8 @@ import Zeze.Util.BootClock;
 import org.jspecify.annotations.Nullable;
 
 /**
- * GlobalCacheManager 代理基类（范式 D · gcm-direct）：
- * 统一维护单分片的 activeTime、AchillesHeel 配置以及单调读租约与槽位栅栏状态机，
+ * GlobalCacheManager 代理基类（纯范式 D · gcm-direct）：
+ * 统一维护单分片的 AchillesHeel 配置、单调读租约与槽位栅栏状态机，
  * 供普通 {@link GlobalAgent.Agent} 与 Raft {@link Zeze.Services.GlobalCacheManagerWithRaftAgent.RaftAgent} 共享。
  */
 public abstract class GlobalAgentBase extends ReentrantLock {
@@ -21,7 +21,6 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	public final Application zeze;
 	// IO 线程 initialize() 写入、daemon/业务线程无锁读取，须 volatile 保证可见性。
 	private volatile AchillesHeelConfig config = new AchillesHeelConfig(1500, 10000, 60 * 1000);
-	private volatile long activeTime = System.currentTimeMillis();
 	protected int globalCacheManagerHashIndex;
 
 	protected final AtomicLong loginTimes = new AtomicLong();
@@ -30,7 +29,6 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 
 	// 范式 D 读租约与槽位栅栏状态
 	protected volatile GlobalAgent.LeaseState leaseState = GlobalAgent.LeaseState.UNBOUND;
-	protected volatile boolean leaseEnabled;
 	protected volatile long permissionEpoch;
 	protected volatile String deploymentId = "default";
 	protected volatile int leaseDurationMs = AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
@@ -48,14 +46,6 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		return config;
 	}
 
-	public final long getActiveTime() {
-		return activeTime;
-	}
-
-	public final void setActiveTime(long value) {
-		activeTime = value;
-	}
-
 	public final AtomicLong getLoginTimes() {
 		return loginTimes;
 	}
@@ -68,15 +58,15 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		return leaseState;
 	}
 
-	/** 当前分片是否已完成 Login 并绑定范式 D 租约。 */
-	public boolean isLeaseEnabled() {
-		return leaseEnabled;
+	/** 当前分片是否已完成首次 Login 绑定。 */
+	public boolean isLeaseBound() {
+		return leaseState != GlobalAgent.LeaseState.UNBOUND;
 	}
 
 	/** 当前分片租约是否处于需要守护巡检的活跃/排空态（ACTIVE / DRAINING）。 */
 	public boolean isLeaseActiveOrDraining() {
 		var s = leaseState;
-		return leaseEnabled && (s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING);
+		return s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING;
 	}
 
 	public long getLeaseDeadlineBootNanos() {
@@ -96,30 +86,30 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	}
 
 	public long getLeaseElapsedMillis() {
-		if (!leaseEnabled || lastConfirmedSendBootNanos == 0L)
-			return Math.max(0L, System.currentTimeMillis() - activeTime);
-		return Math.max(0L, TimeUnit.NANOSECONDS.toMillis(BootClock.bootTimeNanos() - lastConfirmedSendBootNanos));
+		long last = lastConfirmedSendBootNanos;
+		if (last == 0L)
+			return 0L;
+		return Math.max(0L, TimeUnit.NANOSECONDS.toMillis(BootClock.bootTimeNanos() - last));
 	}
 
-	/** 返回用于外部 Daemon 汇报的活跃时刻（毫秒）：真实范式 D 代理基于 BootClock + 启动锚定基准免疫 NTP 跳变。 */
+	/** 返回用于外部 Daemon 汇报的活跃时刻（毫秒）：基于 BootClock + 启动锚定基准免疫 NTP 跳变。 */
 	public long getReportedActiveTimeMillis(long bootToWallBaseMs) {
-		if (leaseEnabled && lastConfirmedSendBootNanos > 0L)
-			return Math.max(1L, bootToWallBaseMs + TimeUnit.NANOSECONDS.toMillis(lastConfirmedSendBootNanos));
-		return Math.max(1L, System.currentTimeMillis() - getLeaseElapsedMillis());
+		long last = lastConfirmedSendBootNanos;
+		if (last > 0L)
+			return Math.max(1L, bootToWallBaseMs + TimeUnit.NANOSECONDS.toMillis(last));
+		return Math.max(1L, bootToWallBaseMs + BootClock.bootTimeMillis());
 	}
 
 	public int getLeaseDaemonTimeoutMs() {
-		return leaseEnabled ? Math.min(AchillesHeelConfig.DEFAULT_SOFT_PROTECT_IDLE_MS, leaseDurationMs / 2)
-				: config.serverDaemonTimeout;
+		return Math.min(AchillesHeelConfig.DEFAULT_SOFT_PROTECT_IDLE_MS, leaseDurationMs / 2);
 	}
 
 	public int getLeaseKillTimeoutMs() {
-		return leaseEnabled ? leaseDurationMs + Math.min(3_000, Math.max(500, leaseDurationMs / 10))
-				: config.serverKillTimeout;
+		return leaseDurationMs + Math.min(3_000, Math.max(500, leaseDurationMs / 10));
 	}
 
 	public boolean tryMarkSoftProtectTriggered() {
-		return leaseEnabled && softProtectTriggered.compareAndSet(false, true);
+		return isLeaseActiveOrDraining() && softProtectTriggered.compareAndSet(false, true);
 	}
 
 	public String getDeploymentId() {
@@ -153,7 +143,6 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 											  long sendBootNanos) {
 		int durMs = durationMs > 0 ? durationMs : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
 		int slots = fenceSlots > 0 ? fenceSlots : LeaseFence.DEFAULT_SLOT_COUNT;
-		leaseEnabled = true;
 		permissionEpoch = epoch;
 		deploymentId = deployId.isEmpty() ? "default" : deployId;
 		leaseDurationMs = durMs;
@@ -220,8 +209,6 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 			zeze.haltNow(44001, leaseLogPrefix() + " lease tainted on shard=" + globalCacheManagerHashIndex);
 			return;
 		}
-		if (!leaseEnabled)
-			return;
 		if (s == GlobalAgent.LeaseState.RELEASED)
 			throw new IllegalStateException(
 					leaseLogPrefix() + " lease released during shutdown on shard=" + globalCacheManagerHashIndex);
@@ -260,10 +247,6 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		onSummaryRecompute();
 	}
 
-	protected final boolean isCloseBlockedByLeaseState(boolean anySummaryTainted) {
-		return isCloseBlockedByLeaseState(anySummaryTainted, Long.MAX_VALUE);
-	}
-
 	protected final boolean isCloseBlockedByLeaseState(boolean anySummaryTainted, long minLeaseDeadlineBootNanos) {
 		var s = leaseState;
 		if (s == GlobalAgent.LeaseState.TAINTED_HALT
@@ -279,13 +262,11 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		long nowBoot = BootClock.bootTimeNanos();
 		if (minLeaseDeadlineBootNanos != Long.MAX_VALUE && nowBoot >= minLeaseDeadlineBootNanos)
 			return true;
-		return leaseEnabled && nowBoot >= leaseDeadlineBootNanos;
+		return leaseDeadlineBootNanos != Long.MAX_VALUE && nowBoot >= leaseDeadlineBootNanos;
 	}
 
 	protected final int computeKeepAliveTimeoutMs() {
-		return leaseEnabled
-				? Math.min(config.keepAliveTimeout, Math.max(500, leaseDurationMs / 6))
-				: config.keepAliveTimeout;
+		return Math.min(config.keepAliveTimeout, Math.max(500, leaseDurationMs / 6));
 	}
 
 	public final void setFastFail() {

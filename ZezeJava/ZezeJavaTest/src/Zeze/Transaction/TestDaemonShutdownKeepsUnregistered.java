@@ -97,6 +97,8 @@ public class TestDaemonShutdownKeepsUnregistered {
 		var agent = new GlobalAgentBase(app) {
 			@Override public void keepAlive() { }
 		};
+		long initialBoot = BootClock.bootTimeNanos();
+		agent.initBoundLeaseLocked(1L, "default", 30_000, 64, initialBoot);
 		try (var peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 			 var executor = Executors.newSingleThreadExecutor()) {
 			var daemon = createWithPeer(app, peer, agent);
@@ -107,9 +109,8 @@ public class TestDaemonShutdownKeepsUnregistered {
 				agent.initialize(100, 100, 60_000);
 				daemon.onInitialize(agent);
 				var on = receive(peer, Daemon.GlobalOn.class);
-				assertEquals(agent.getActiveTime(), on.activeTime);
-				assertEquals(8000, on.globalConfig.serverDaemonTimeout);
-				assertEquals(67000, on.globalConfig.serverReleaseTimeout);
+				assertEquals(agent.getLeaseDaemonTimeoutMs(), on.globalConfig.serverDaemonTimeout);
+				assertEquals(agent.getLeaseKillTimeoutMs(), on.globalConfig.serverReleaseTimeout);
 				acknowledge(peer, on);
 
 				daemon.start();
@@ -117,13 +118,13 @@ public class TestDaemonShutdownKeepsUnregistered {
 				assertEquals(on.activeTime, first.activeTime);
 				assertEquals(first.activeTime, receive(peer, Daemon.ActiveTime.class).activeTime,
 						"周期发送本身不能刷新 GCM 活跃时间");
-				var newActivity = System.currentTimeMillis();
-				agent.setActiveTime(newActivity);
+				agent.renewLeaseLocked(initialBoot + TimeUnit.SECONDS.toNanos(2));
 				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
 				var report = receive(peer, Daemon.ActiveTime.class);
-				while (report.activeTime != newActivity && System.nanoTime() - deadline < 0)
+				while (report.activeTime <= first.activeTime && System.nanoTime() - deadline < 0)
 					report = receive(peer, Daemon.ActiveTime.class);
-				assertEquals(newActivity, report.activeTime);
+				assertTrue(report.activeTime >= first.activeTime + 1900,
+						"续租后上报活跃时间必须前移: before=" + first.activeTime + " after=" + report.activeTime);
 
 				stop(peer, daemon, executor);
 			} finally {
@@ -142,7 +143,6 @@ public class TestDaemonShutdownKeepsUnregistered {
 		long leaseDurNs = TimeUnit.SECONDS.toNanos(30);
 		long staleSend = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(5);
 		var agent = new GlobalAgentBase(app) {
-			@Override public boolean isLeaseEnabled() { return true; }
 			@Override public boolean isLeaseActiveOrDraining() { return true; }
 			@Override public long getLeaseDeadlineBootNanos() { return BootClock.bootTimeNanos() + leaseDurNs; }
 			@Override public long getLastConfirmedSendBootNanos() { return staleSend; }
@@ -159,7 +159,6 @@ public class TestDaemonShutdownKeepsUnregistered {
 				}
 			}
 		};
-		agent.setActiveTime(System.currentTimeMillis() - agent.getConfig().serverKeepAliveIdleTimeout - 1);
 		try (var peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 			 var executor = Executors.newSingleThreadExecutor()) {
 			var daemon = createWithPeer(app, peer, agent);
@@ -169,7 +168,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 				assertTrue(inKeepAlive.await(4, TimeUnit.SECONDS));
 				var stopped = executor.submit(daemon::stopAndJoin);
 				var first = receive(peer, Daemon.Unregister.class);
-				agent.setActiveTime(System.currentTimeMillis()); // 晚到的成功回调只更新本地状态。
+				agent.renewLeaseLocked(BootClock.bootTimeNanos()); // 晚到的成功回调只更新本地状态。
 				// 丢弃第一次 ACK，重发须使用相同请求号。
 				var retry = assertInstanceOf(Daemon.Unregister.class, Daemon.receiveCommand(peer));
 				assertEquals(first.reliableSerialNo, retry.reliableSerialNo);
@@ -193,7 +192,6 @@ public class TestDaemonShutdownKeepsUnregistered {
 		long leaseDurNs = TimeUnit.SECONDS.toNanos(30);
 		long staleSend = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(5);
 		var first = new Agent(app) {
-			@Override public boolean isLeaseEnabled() { return true; }
 			@Override public boolean isLeaseActiveOrDraining() { return true; }
 			@Override public long getLeaseDeadlineBootNanos() { return BootClock.bootTimeNanos() + leaseDurNs; }
 			@Override public long getLastConfirmedSendBootNanos() { return staleSend; }
@@ -207,24 +205,28 @@ public class TestDaemonShutdownKeepsUnregistered {
 			}
 		};
 		var second = new Agent(app);
+		first.initBoundLeaseLocked(1L, "default", 30_000, 64, staleSend);
+		second.initBoundLeaseLocked(2L, "default", 30_000, 64, staleSend);
 		try (var peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 			 var executor = Executors.newSingleThreadExecutor()) {
 			var daemon = createWithPeer(app, peer, first, second);
 			try {
 				configure(peer, daemon, first, second);
+				var base0 = receive(peer, Daemon.ActiveTime.class);
+				long baseTime = base0.activeTime;
 				first.lock();
 				try {
 					daemon.start();
 					assertTrue(entersCheck.await(2, TimeUnit.SECONDS));
-					var fresh = System.currentTimeMillis();
-					first.setActiveTime(fresh);
-					second.setActiveTime(fresh);
+					long freshBoot = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(10);
+					first.lastConfirmedSendBootNanos = freshBoot;
+					second.lastConfirmedSendBootNanos = freshBoot;
 					int shards = 0;
 					long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
 					while (shards != 3 && System.nanoTime() - deadline < 0) {
 						var report = receive(peer, Daemon.ActiveTime.class);
 						assertTrue(report.globalIndex == 0 || report.globalIndex == 1, "shard=" + report.globalIndex);
-						if (report.activeTime == fresh)
+						if (report.activeTime >= baseTime + 5_000)
 							shards |= 1 << report.globalIndex;
 					}
 					assertEquals(3, shards, "本地检查卡在分片 0 时，两分片都应继续上报新活动");
@@ -310,8 +312,8 @@ public class TestDaemonShutdownKeepsUnregistered {
 				while (latest.reliableSerialNo == old.reliableSerialNo && System.nanoTime() - deadline < 0)
 					latest = receive(peer, Daemon.GlobalOn.class);
 				assertNotEquals(old.reliableSerialNo, latest.reliableSerialNo);
-				// 外部守护进程按总空闲时间判定终止，GlobalOn 的 release 字段携带 kill 阈值。
-				assertEquals(agent.getConfig().serverKillTimeout, latest.globalConfig.serverReleaseTimeout);
+				// 外部守护进程按总空闲时间判定终止，GlobalOn 的 release 字段携带范式 D kill 阈值。
+				assertEquals(agent.getLeaseKillTimeoutMs(), latest.globalConfig.serverReleaseTimeout);
 				acknowledge(peer, old);
 				Daemon.sendCommand(peer, java.util.Objects.requireNonNull(latest.peer),
 						new Daemon.CommonResult(latest.reliableSerialNo, INSTANCE_ID - 1, 0));
@@ -335,8 +337,6 @@ public class TestDaemonShutdownKeepsUnregistered {
 		long leaseDurNs = TimeUnit.SECONDS.toNanos(30);
 		var deadlineRef = new java.util.concurrent.atomic.AtomicLong(BootClock.bootTimeNanos() + leaseDurNs);
 		var agent = new Agent(app) {
-			@Override public boolean isLeaseEnabled() { return true; }
-
 			@Override
 			public boolean isLeaseActiveOrDraining() {
 				checks.incrementAndGet();
@@ -370,7 +370,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 				configure(peer, daemon, agent);
 				daemon.start();
 				var report = receive(peer, Daemon.ActiveTime.class);
-				agent.setActiveTime(System.currentTimeMillis());
+				agent.renewLeaseLocked(BootClock.bootTimeNanos());
 				Daemon.sendCommand(peer, java.util.Objects.requireNonNull(report.peer), new Daemon.Release(INSTANCE_ID, 0));
 				// 下一轮进入证明发包后至少有一次完整的本地巡检。
 				int target = checks.get() + 2;

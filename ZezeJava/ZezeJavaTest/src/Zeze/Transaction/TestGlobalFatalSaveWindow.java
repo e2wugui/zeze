@@ -167,9 +167,12 @@ public class TestGlobalFatalSaveWindow {
 		var deadlineField = GlobalAgentBase.class.getDeclaredField("leaseDeadlineBootNanos");
 		deadlineField.setAccessible(true);
 		deadlineField.setLong(agent, bootDeadline);
-		var minDeadlineField = GlobalAgent.class.getDeclaredField("minLeaseDeadlineBootNanos");
+		var guardField = GlobalAgent.class.getDeclaredField("leaseGuard");
+		guardField.setAccessible(true);
+		var leaseGuard = guardField.get(ga);
+		var minDeadlineField = leaseGuard.getClass().getDeclaredField("minLeaseDeadlineBootNanos");
 		minDeadlineField.setAccessible(true);
-		minDeadlineField.setLong(ga, bootDeadline);
+		minDeadlineField.setLong(leaseGuard, bootDeadline);
 		Files.writeString(Path.of("ready"), Long.toString(wallDeadline));
 		System.out.println("saveStarted=" + System.currentTimeMillis());
 		Application.haltAfterCheckpoint(n.app, 73);

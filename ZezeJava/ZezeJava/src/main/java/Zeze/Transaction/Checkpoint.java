@@ -532,7 +532,7 @@ public final class Checkpoint {
 			var databases = new LinkedHashSet<Database>();
 			var fenceDatabases = new ArrayList<Database>();
 			var ga = zeze.getGlobalAgent();
-			if (ga != null && !ga.isAnyLeaseEnabled())
+			if (ga != null && ga.getAgentCount() == 0)
 				ga = null;
 			boolean singleShardFast = ga != null && ga.getAgentCount() == 1;
 			boolean singleShardInvolved = false;

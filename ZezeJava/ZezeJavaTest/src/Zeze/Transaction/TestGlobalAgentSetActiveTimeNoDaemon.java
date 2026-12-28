@@ -2,26 +2,24 @@ package Zeze.Transaction;
 
 import Zeze.Application;
 import Zeze.Config;
+import Zeze.Util.BootClock;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * kimi-audit01 T-04回归：停机窗口内GlobalAgentBase.setActiveTime解引用已置空的
- * AchillesHeelDaemon。Application.stop先stopAndJoin并置null daemon、之后才globalAgent.stop，
- * 窗口内组件事务acquire成功路径与IO线程Login/KeepAlive回调仍会调setActiveTime——
- * 修复前对null解引用，NPE打进事务/IO线程（本可提交的事务假性失败）。
- * 测试：daemon缺席（未启动的Application）时setActiveTime不得抛NPE（刷新无意义即跳过）。
+ * 停机或未启动窗口内 {@link AchillesHeelDaemon} 缺席时，{@link GlobalAgentBase#initialize} 与
+ * {@link GlobalAgentBase#renewLeaseLocked} 不得对空 daemon 解引用抛 NPE。
  */
 @Fast
 public class TestGlobalAgentSetActiveTimeNoDaemon {
 
 	@Test
-	public void testSetActiveTimeWithoutDaemonDoesNotThrow() throws Exception {
+	public void testInitializeAndRenewWithoutDaemonDoesNotThrow() throws Exception {
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setNoDatabase(true);
-		var app = new Application("TestT04NoDaemon", conf);
+		var app = new Application("TestNoDaemon", conf);
 		Assertions.assertNull(app.getAchillesHeelDaemon(), "未启动的Application不得有daemon");
 
 		var agentBase = new GlobalAgentBase(app) {
@@ -30,9 +28,10 @@ public class TestGlobalAgentSetActiveTimeNoDaemon {
 			}
 		};
 
-		// 核心（红）：daemon为null时不得NPE（修复前直接解引用抛NPE）
-		Assertions.assertNotEquals(123456L, agentBase.getActiveTime());
-		agentBase.setActiveTime(123456L);
-		Assertions.assertEquals(123456L, agentBase.getActiveTime());
+		long nowBoot = BootClock.bootTimeNanos();
+		agentBase.initBoundLeaseLocked(1L, "default", 30_000, 64, nowBoot);
+		agentBase.initialize(100, 100, 60_000);
+		agentBase.renewLeaseLocked(nowBoot + 1_000_000L);
+		Assertions.assertEquals(nowBoot + 1_000_000L, agentBase.getLastConfirmedSendBootNanos());
 	}
 }

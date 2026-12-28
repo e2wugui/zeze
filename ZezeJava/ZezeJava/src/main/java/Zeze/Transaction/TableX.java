@@ -187,7 +187,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 			return true;
 		var app = getZezeOrNull();
 		var ga = app != null ? app.getGlobalAgent() : null;
-		return ga == null || !ga.isAnyLeaseEnabled() || r.getShareGen() == ga.getShareGen();
+		return ga == null || r.getShareGen() == ga.getShareGen();
 	}
 
 	@SuppressWarnings("unchecked")
@@ -325,7 +325,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					return;
 				}
 				r.setNotFresh(); // 被降级不再新鲜。
-				boolean shareGenStale = ga != null && ga.isAnyLeaseEnabled()
+				boolean shareGenStale = ga != null
 						&& rpc.capturedShareGen != 0 && rpc.capturedShareGen != ga.getShareGen();
 				int targetShareGen = rpc.capturedShareGen != 0 ? rpc.capturedShareGen : (ga != null ? ga.getShareGen() : 0);
 				boolean wasModify = false;
@@ -380,7 +380,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				}
 				flushWhenReduce(r);
 				// flush 期间也可能发生热备切主 RECLAIM，重新校验 shareGen 严防复活旧 Share
-				boolean staleAfterFlush = shareGenStale || (ga != null && ga.isAnyLeaseEnabled()
+				boolean staleAfterFlush = shareGenStale || (ga != null
 						&& rpc.capturedShareGen != 0 && rpc.capturedShareGen != ga.getShareGen());
 				int finalState = staleAfterFlush ? StateInvalid : StateShare;
 				if (wasModify) {
@@ -1226,7 +1226,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				return true;
 			var app = table.getZezeOrNull();
 			var ga = app != null ? app.getGlobalAgent() : null;
-			return ga == null || !ga.isAnyLeaseEnabled() || record.getShareGen() == ga.getShareGen();
+			return ga == null || record.getShareGen() == ga.getShareGen();
 		}
 		return false;
 	}

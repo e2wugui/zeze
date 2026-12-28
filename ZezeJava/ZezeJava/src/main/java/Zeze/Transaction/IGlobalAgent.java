@@ -59,11 +59,6 @@ public interface IGlobalAgent {
 		assertAllLeasesValidOrHalt();
 	}
 
-	/** 是否已启用范式 D 租约栅栏。 */
-	default boolean isAnyLeaseEnabled() {
-		return false;
-	}
-
 	/** 是否有任一分片租约进入 TAINTED_HALT。 */
 	default boolean isAnyLeaseTainted() {
 		return false;

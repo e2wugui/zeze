@@ -200,8 +200,8 @@ public class TestRaftGcmLeaseFenceAndFailover {
 			try (var a = new RaftGsNode(baseId, raftXmlFile, dbUrl);
 				 var b = new RaftGsNode(baseId + 1, raftXmlFile, dbUrl)) {
 				// 1. 验证范式 D 租约已生效且分配了全局单调 epoch
-				Assertions.assertTrue(a.agent().isLeaseEnabled());
-				Assertions.assertTrue(b.agent().isLeaseEnabled());
+				Assertions.assertTrue(a.agent().isLeaseBound());
+				Assertions.assertTrue(b.agent().isLeaseBound());
 				long epochA = a.agent().getPermissionEpoch();
 				long epochB = b.agent().getPermissionEpoch();
 				Assertions.assertTrue(epochA > 0 && epochB > 0 && epochA != epochB);
@@ -289,7 +289,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				var agentB = b.agent();
 				long expired = BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1);
 				writeField(agentB, "leaseDeadlineBootNanos", expired);
-				writeField(gaB, "minLeaseDeadlineBootNanos", expired);
+				writeField(readField(gaB, "leaseGuard"), "minLeaseDeadlineBootNanos", expired);
 
 				Assertions.assertThrows(Application.LeaseHaltedError.class, () -> b.read(1L));
 				Assertions.assertTrue(b.app.isHalted());
@@ -319,10 +319,11 @@ public class TestRaftGcmLeaseFenceAndFailover {
 										   GlobalCacheManagerWithRaftAgent.RaftAgent agent, long deadline) throws Exception {
 		node.app.setHaltHandlerForTest(node.haltCode::set);
 		writeField(node.app, "fatalStopping", false);
-		writeField(ga, "anyTainted", false);
+		var guard = readField(ga, "leaseGuard");
+		writeField(guard, "anyTainted", false);
 		writeField(agent, "leaseState", Zeze.Transaction.GlobalAgent.LeaseState.ACTIVE);
 		writeField(agent, "leaseDeadlineBootNanos", deadline);
-		writeField(ga, "minLeaseDeadlineBootNanos", deadline);
+		writeField(guard, "minLeaseDeadlineBootNanos", deadline);
 	}
 
 	@Test
@@ -390,7 +391,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 
 				var leaseStateField = cacheHolderClass.getDeclaredField("leaseState");
 				leaseStateField.setAccessible(true);
-				Assertions.assertEquals("FROZEN", leaseStateField.get(staleHolderEp1).toString(),
+				Assertions.assertEquals("REVOKING", leaseStateField.get(staleHolderEp1).toString(),
 						"Stale CacheHolder(epoch1) from prior leader term must be frozen on new term");
 				Assertions.assertNull(sessions.get(baseId),
 						"Stale CacheHolder(epoch1) must be purged from sessions before rebuild");
@@ -614,7 +615,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						"R5 P0-2: Stale-term NormalClose must NOT remove current-term liveHolder");
 
 				int revokedSid = baseId + 777;
-				long revokedEp = coord.allocateEpochForRaft(revokedSid, 77701L);
+				long revokedEp = coord.allocateEpochForRaft(savedTerm, revokedSid, 77701L);
 				var persistMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
 						"persistSessionLeaseState", int.class, long.class, long.class, int.class, long.class, long.class);
 				persistMethod.setAccessible(true);
@@ -647,8 +648,8 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				r6LeaseStateField.setAccessible(true);
 				Object savedLeaseState = r6LeaseStateField.get(liveHolder);
 				@SuppressWarnings({"unchecked", "rawtypes"})
-				Object frozenEnum = java.lang.Enum.valueOf(
-						(Class)r6LeaseStateField.getType(), "FROZEN");
+				Object revokingEnum = java.lang.Enum.valueOf(
+						(Class)r6LeaseStateField.getType(), "REVOKING");
 				var liveSocket = Objects.requireNonNull(leaderRaft.getServer().GetSocket(
 						(long)readField(liveHolder, "sessionId")));
 				var acqRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire() {
@@ -663,7 +664,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						"ProcessAcquireRequest", Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire.class);
 				procAcq.setAccessible(true);
 				activeTermField.set(leader, -1L);
-				r6LeaseStateField.set(liveHolder, frozenEnum);
+				r6LeaseStateField.set(liveHolder, revokingEnum);
 				try {
 					procAcq.invoke(leader, acqRpc);
 					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, acqRpc.getResultCode(),
@@ -687,7 +688,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				//     (a) Raft ProcessNormalCloseRequest 面对已超期会话严禁 0ms 干净关闭，必须转交吊销并返回 SessionRevoked
 				//     (b) Raft ProcessReLoginRequest 遇到 controlPlane.isEpochRevoked 瞬态 DB 异常时必须返回 RaftRetry 而非抛未捕获异常
 				int expSid = baseId + 888;
-				long expEp = coord.allocateEpochForRaft(expSid, 88801L);
+				long expEp = coord.allocateEpochForRaft(savedTerm, expSid, 88801L);
 				var expHolder = holderCtor5.newInstance(leader, expSid, 88801L, expEp, savedTerm);
 				var expSocket = new Zeze.Net.AsyncSocket(leaderRaft.getServer()) {
 					@Override
@@ -772,7 +773,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						"ProcessLoginRequest", Zeze.Builtin.GlobalCacheManagerWithRaft.Login.class);
 				procLogin.setAccessible(true);
 				int loginSid = baseId + 887;
-				long loginOldEp = coord.allocateEpochForRaft(loginSid, 88701L);
+				long loginOldEp = coord.allocateEpochForRaft(savedTerm, loginSid, 88701L);
 				var loginOldHolder = holderCtor5.newInstance(leader, loginSid, 88701L, loginOldEp, savedTerm);
 				writeField(loginOldHolder, "everGranted", true);
 				writeField(loginOldHolder, "activeBootNanos", BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5));
@@ -795,14 +796,14 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				} finally {
 					activeTermField.set(leader, savedTerm);
 					sessions.remove(loginSid, loginOldHolder);
-					coord.markClosedCleanlySync(loginOldEp);
+					coord.markClosedCleanlySyncForRaft(savedTerm, loginOldEp);
 				}
 
 				// 15. R9 F3 & F4:
 				//     (a) F3: Raft ProcessLoginRequest 遇 revokeSync DB 瞬态失败时，必须保持 old 在 sessions 中完好无损（绝不提前冻结摘除）
 				//     (b) F4: collectExpiredSessionsLocked 在重连窗口内仍必须立刻回收 alreadyFenced 会话
 				int f3Sid = baseId + 886;
-				long f3OldEp = coord.allocateEpochForRaft(f3Sid, 88601L);
+				long f3OldEp = coord.allocateEpochForRaft(savedTerm, f3Sid, 88601L);
 				var f3OldHolder = holderCtor5.newInstance(leader, f3Sid, 88601L, f3OldEp, savedTerm);
 				writeField(f3OldHolder, "everGranted", true);
 				writeField(f3OldHolder, "activeBootNanos", BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5));
@@ -835,12 +836,12 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				} finally {
 					cpField.set(coord, savedCp);
 					sessions.remove(f3Sid, f3OldHolder);
-					coord.markClosedCleanlySync(f3OldEp);
+					coord.markClosedCleanlySyncForRaft(savedTerm, f3OldEp);
 				}
 
 				// R9 F4: 重连窗口尚未结束时，alreadyFenced 会话仍必须由 collectExpiredSessionsLocked 立刻检出
 				int f4Sid = baseId + 885;
-				long f4Ep = coord.allocateEpochForRaft(f4Sid, 88501L);
+				long f4Ep = coord.allocateEpochForRaft(savedTerm, f4Sid, 88501L);
 				var f4Holder = holderCtor5.newInstance(leader, f4Sid, 88501L, f4Ep, savedTerm);
 				sessions.put(f4Sid, f4Holder);
 				coord.markLocalRevoked(f4Ep);
@@ -859,7 +860,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				} finally {
 					writeField(leader, "leadership", savedLeadership);
 					sessions.remove(f4Sid, f4Holder);
-					coord.markClosedCleanlySync(f4Ep);
+					coord.markClosedCleanlySyncForRaft(savedTerm, f4Ep);
 				}
 
 				// 验证：已认证范式 D ReLogin 允许替换同主半开旧连接并清零 lastErrorTime（消除 BindConflict 死循环与 4s Reduce 黑洞）
@@ -971,7 +972,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 				@SuppressWarnings({"unchecked", "rawtypes"})
 				Object stateClosing = Enum.valueOf((Class<Enum>)leaseStateEnum, "CLOSING");
 				@SuppressWarnings({"unchecked", "rawtypes"})
-				Object stateReleased = Enum.valueOf((Class<Enum>)leaseStateEnum, "RELEASED");
+				Object stateRevoked = Enum.valueOf((Class<Enum>)leaseStateEnum, "REVOKED");
 				r6LeaseStateField.set(closingHolder, stateClosing);
 				writeField(closingHolder, "activeBootNanos", BootClock.bootTimeNanos() - TimeUnit.MINUTES.toNanos(5));
 				sessions.put(closingSid, closingHolder);
@@ -997,13 +998,13 @@ public class TestRaftGcmLeaseFenceAndFailover {
 					Assertions.assertTrue(coord.isEpochRevokedLocal(closingEp),
 							"Revoked CLOSING session must be marked revoked in coordinator");
 
-					// 非 NormalClose 路径（cleanClosing=false）置为 RELEASED 时，严禁误报 NormalCloseUnbindFail
+					// REVOKED 终态必须返回 SessionRevoked，绝不误报 NormalCloseUnbindFail
 					var revokedOnlyHolder = holderCtor5.newInstance(leader, closingSid + 1, 88302L, closingEp + 99999L, savedTerm);
-					r6LeaseStateField.set(revokedOnlyHolder, stateReleased);
+					r6LeaseStateField.set(revokedOnlyHolder, stateRevoked);
 					var resolveErr = revokedOnlyHolder.getClass().getDeclaredMethod("resolveInactiveErrorCode");
 					resolveErr.setAccessible(true);
 					Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, (Long)resolveErr.invoke(revokedOnlyHolder),
-							"Non-cleanClosing RELEASED holder must return SessionRevoked rather than NormalCloseUnbindFail");
+							"REVOKED holder must return SessionRevoked rather than NormalCloseUnbindFail");
 				} finally {
 					writeField(leader, "leadership", savedLeadershipClosing);
 					sessions.remove(closingSid, closingHolder);

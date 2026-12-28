@@ -108,7 +108,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			try {
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;
-				if (leaseEnabled && gcmTerm != expectedGcmTerm)
+				if (gcmTerm != expectedGcmTerm)
 					return false;
 				modifyKeys.add(gkey);
 				return true;
@@ -148,9 +148,9 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				if (leaseState != LeaseState.UNBOUND) {
 					markTaintedStateLocked();
 					duplicateHalt = true;
-				} else if (!res.leaseEnabled) {
-					logger.error("Login rejected (fail-closed): GCM returned leaseEnabled=false on shard={}",
-							globalCacheManagerHashIndex);
+				} else if (!res.leaseEnabled || res.permissionEpoch <= 0) {
+					logger.error("Login rejected (fail-closed): invalid Paradigm-D lease response on shard={} epoch={}",
+							globalCacheManagerHashIndex, res.permissionEpoch);
 					return false;
 				} else {
 					gcmTerm = res.gcmTerm;
@@ -188,7 +188,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					return false;
 				if (newGcmTerm < gcmTerm)
 					return false;
-				if (leaseEnabled && isExpiredLocked(BootClock.bootTimeNanos())) {
+				if (isExpiredLocked(BootClock.bootTimeNanos())) {
 					markTaintedStateLocked();
 					expiredHalt = true;
 				} else {
@@ -213,10 +213,6 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 		/** Modify-Only RECLAIM 成功后在锁内校验连接归属、状态与 gcmTerm，通过才清除 pending 并续期读租约。 */
 		boolean onReclaimSuccess(AsyncSocket so, long sendBootNanos, long expectedGcmTerm) {
-			if (!leaseEnabled) {
-				setActiveTime(System.currentTimeMillis());
-				return !activeClose && !so.isClosed() && connector.getSocket() == so;
-			}
 			boolean expiredHalt = false;
 			boolean accepted = false;
 			lock();
@@ -252,10 +248,6 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		void renewLeaseOnConfirmedRpc(long sendBootNanos, long expectedGcmTerm) {
-			if (!leaseEnabled) {
-				setActiveTime(System.currentTimeMillis());
-				return;
-			}
 			if (reclaimPending || gcmTerm != expectedGcmTerm)
 				return;
 			// 热路径合并：距上次续期不足 250ms 且距到期尚远时跳过锁与全分片汇总
@@ -363,12 +355,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				if (so != null)
 					return so;
 				long remainMs = deadlineMs - BootClock.bootTimeMillis();
-				if (leaseEnabled && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+				if (!GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 					long leaseDeadline = leaseDeadlineBootNanos;
 					if (leaseDeadline == Long.MIN_VALUE)
 						owner.assertAllLeasesValidOrHalt();
 					if (leaseDeadline != Long.MAX_VALUE) {
-						long leaseRemainMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+						long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(
 								leaseDeadline - BootClock.bootTimeNanos());
 						if (leaseRemainMs <= 0L)
 							owner.assertAllLeasesValidOrHalt();
@@ -443,8 +435,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					}
 					closedCleanly = false;
 				} else {
-					if (leaseEnabled)
-						owner.markSummaryReleased();
+					owner.markSummaryReleased();
 					var ready = connector.TryGetReadySocket();
 					if (ready != null) {
 						var nc = new NormalClose();
@@ -459,7 +450,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				connector.stop();
 				if (closedCleanly) {
 					markReleased();
-				} else if (leaseEnabled && leaseState != LeaseState.RELEASED) {
+				} else if (leaseState != LeaseState.RELEASED) {
 					// NormalClose 失败（超时/断连/SessionRevoked/异常）：立即标记污点并广播全局，
 					// 阻止后续兄弟分片继续 NormalClose 及 Application.stopUnderLock() 误执行 clearInUse()
 					markTaintedNoHalt();
@@ -471,14 +462,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	private final Application zeze;
 	private final GlobalClient client;
 	private final Agent[] agents;
-
-	// 热路径无锁门禁状态（单 volatile 检查）
-	private final Object leaseSummaryLock = new Object();
-	private volatile boolean anyLeaseEnabled;
-	private volatile boolean anyTainted;
-	private volatile boolean anyReleased;
-	private volatile boolean started;
-	private volatile long minLeaseDeadlineBootNanos = Long.MAX_VALUE;
+	private final ClusterLeaseGuard leaseGuard = new ClusterLeaseGuard("GCM");
 	// 全局 StateShare 世代号：任意分片热备切主 RECLAIM 时递增，O(1) 失效所有旧 Share 缓存
 	private final AtomicInteger shareGen = new AtomicInteger(1);
 
@@ -525,45 +509,15 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 	@Override
 	public void markSummaryTainted() {
-		synchronized (leaseSummaryLock) {
-			anyTainted = true;
-			minLeaseDeadlineBootNanos = Long.MIN_VALUE;
-		}
+		leaseGuard.markTainted();
 	}
 
 	void markSummaryReleased() {
-		synchronized (leaseSummaryLock) {
-			anyReleased = true;
-		}
+		leaseGuard.markReleased();
 	}
 
 	void recomputeMinLeaseDeadline() {
-		synchronized (leaseSummaryLock) {
-			boolean enabled = false;
-			boolean tainted = anyTainted;
-			boolean released = anyReleased;
-			long minDeadline = Long.MAX_VALUE;
-			for (var a : agents) {
-				if (a.isLeaseEnabled()) {
-					enabled = true;
-					var st = a.getLeaseState();
-					if (st == LeaseState.TAINTED_HALT)
-						tainted = true;
-					else if (st == LeaseState.RELEASED)
-						released = true;
-					else if (st == LeaseState.ACTIVE || st == LeaseState.DRAINING)
-						minDeadline = Math.min(minDeadline, a.getLeaseDeadlineBootNanos());
-				}
-			}
-			anyLeaseEnabled = enabled;
-			anyReleased = released;
-			if (tainted) {
-				anyTainted = true;
-				minLeaseDeadlineBootNanos = Long.MIN_VALUE;
-			} else {
-				minLeaseDeadlineBootNanos = minDeadline;
-			}
-		}
+		leaseGuard.recompute(agents);
 	}
 
 	/** 热备切主 RECLAIM 前原子递增 shareGen，使本地全部 StateShare 缓存 O(1) 立即失效。 */
@@ -577,60 +531,28 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	}
 
 	@Override
-	public boolean isAnyLeaseEnabled() {
-		return anyLeaseEnabled;
-	}
-
-	@Override
 	public boolean isAnyLeaseTainted() {
-		return anyTainted;
+		return leaseGuard.isAnyTainted();
 	}
 
 	@Override
 	public long getMinLeaseDeadlineBootNanos() {
-		return minLeaseDeadlineBootNanos;
+		return leaseGuard.getMinLeaseDeadlineBootNanos();
 	}
 
 	@Override
 	public void assertAllLeasesValidOrHalt() {
-		assertAllLeasesNotTaintedOrExpiredOrHalt();
-		if (anyReleased)
-			throw new IllegalStateException("GCM lease released during shutdown");
+		leaseGuard.assertAllLeasesValidOrHalt(zeze, agents);
 	}
 
 	@Override
 	public void assertAllLeasesNotTaintedOrExpiredOrHalt() {
-		long minDeadline = minLeaseDeadlineBootNanos;
-		if (minDeadline == Long.MAX_VALUE) {
-			if (anyTainted)
-				zeze.haltNow(44001, "GCM lease tainted");
-			if (started && !anyLeaseEnabled && agents.length > 0
-					&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
-				zeze.haltNow(44001, "GCM started without active Paradigm-D lease");
-			}
-			return;
-		}
-		if (minDeadline == Long.MIN_VALUE) {
-			zeze.haltNow(44001, "GCM lease tainted");
-			return;
-		}
-		if (BootClock.bootTimeNanos() >= minDeadline
-				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
-			markAllTaintedAndHalt("GCM read lease expired");
-		}
+		leaseGuard.assertAllLeasesNotTaintedOrExpiredOrHalt(zeze, agents);
 	}
 
+	@Override
 	public void markAllTaintedAndHalt(String reason) {
-		markSummaryTainted();
-		for (var a : agents) {
-			a.lock();
-			try {
-				a.markTaintedStateLocked();
-			} finally {
-				a.unlock();
-			}
-		}
-		zeze.haltNow(44002, reason);
+		leaseGuard.markAllTaintedAndHalt(zeze, agents, reason);
 	}
 
 	@Override
@@ -824,7 +746,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 			for (var agent : agents)
 				agent.connect();
-			started = true;
+			leaseGuard.markStarted();
 		} finally {
 			unlock();
 		}
@@ -834,16 +756,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	public void stop() throws Exception {
 		lock();
 		try {
-			// 停服前先做全分片租约过期预检：任一分片已过期则立即全片标记污点，禁止任意兄弟分片发 NormalClose 或执行 clearInUse()
-			long minDeadline = minLeaseDeadlineBootNanos;
-			boolean clusterExpiredOrTainted = anyTainted || minDeadline == Long.MIN_VALUE
-					|| (minDeadline != Long.MAX_VALUE && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
-					&& BootClock.bootTimeNanos() >= minDeadline);
-			if (clusterExpiredOrTainted) {
-				markSummaryTainted();
-				for (var agent : agents)
-					agent.markTaintedNoHalt();
-			}
+			leaseGuard.taintAllIfExpiredBeforeStop(agents);
 			for (var agent : agents) {
 				try {
 					agent.close();

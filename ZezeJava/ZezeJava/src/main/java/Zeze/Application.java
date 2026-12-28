@@ -998,7 +998,7 @@ public final class Application extends ReentrantLock {
 
 		if (globalAgent != null) {
 			var ga = globalAgent;
-			if (!flushDrainedCleanly && ga.isAnyLeaseEnabled()) {
+			if (!flushDrainedCleanly) {
 				// 存在在途/未排空落盘时严禁发 NormalClose 跳过 DB 栅栏吊销，必须先污点熔断再关闭连接
 				stopStep("globalAgent.markAllTaintedAndHalt", () -> ga.markAllTaintedAndHalt(
 						"Application.stop checkpoint flush not cleanly drained"));
@@ -1127,8 +1127,8 @@ public final class Application extends ReentrantLock {
 				zeze.haltNow(exitCode, "haltAfterCheckpoint lease already tainted");
 				return;
 			}
-			if (global.isAnyLeaseEnabled()) {
-				long deadline = global.getMinLeaseDeadlineBootNanos();
+			long deadline = global.getMinLeaseDeadlineBootNanos();
+			if (deadline != Long.MAX_VALUE) {
 				long nowBoot = BootClock.bootTimeNanos();
 				// 严防并发 taint 将 deadline 置为 Long.MIN_VALUE 后减法有符号下溢反转成正数！
 				if (deadline == Long.MIN_VALUE || nowBoot >= deadline) {
