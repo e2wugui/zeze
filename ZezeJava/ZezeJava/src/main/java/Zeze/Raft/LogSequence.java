@@ -1151,15 +1151,18 @@ public class LogSequence {
 			heartbeat.Argument.setPrevLogTerm(last.getTerm());
 			heartbeat.Argument.setLeaderCommit(commitIndex);
 			long sendBoot = Zeze.Util.BootClock.bootTimeNanos();
+			final long[] sentAtMs = new long[1];
 			if (heartbeat.Send(socket, (p) -> {
 				if (heartbeat.isTimeout() || heartbeat.getResultCode() != Procedure.Success) {
 					if (heartbeat.isTimeout()) {
-						// 心跳超时后复位 heartbeatTime，促使下一个 20ms 定时器周期立即补发，避免空闲集群在单次抖动后干等整轮心跳间隔失鲜
+						// 心跳超时后仅当尚未发出更新心跳时才复位 heartbeatTime，促使下个 20ms 周期补发且不误清较新心跳时间戳
 						raft.lock();
 						try {
 							if (!raft.isShutdown && raft.isLeader()
 									&& heartbeat.Argument.getTerm() == term
-									&& connector.getPending() == null) {
+									&& connector.getPending() == null
+									&& sentAtMs[0] != 0L
+									&& connector.getHeartbeatTime() == sentAtMs[0]) {
 								connector.setHeartbeatTime(0L);
 							}
 						} finally {
@@ -1207,7 +1210,9 @@ public class LogSequence {
 				}
 				return 0;
 			}, raft.getRaftConfig().getAppendEntriesTimeout())) {
-				connector.setHeartbeatTime(Zeze.Util.BootClock.bootTimeMillis());
+				long ts = Zeze.Util.BootClock.bootTimeMillis();
+				sentAtMs[0] = ts;
+				connector.setHeartbeatTime(ts);
 			}
 		} finally {
 			raft.unlock();

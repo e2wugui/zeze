@@ -248,10 +248,15 @@ public final class Raft {
 	}
 
 	public void appendLog(Log log, @Nullable Serializable result, Action2<RaftLog, Boolean> callback) {
+		appendLog(log, result, callback, -1);
+	}
+
+	/** expectedTerm 为负时不限定任期；非负时在实际追加日志的 Raft 锁内校验任期未发生切换。 */
+	public void appendLog(Log log, @Nullable Serializable result, Action2<RaftLog, Boolean> callback, long expectedTerm) {
 		if (result != null)
 			log.setRpcResult(new Binary(ByteBuffer.encode(result)));
 		try {
-			logSequence.appendLog(log, callback);
+			logSequence.appendLog(log, callback, expectedTerm);
 		} catch (RaftRetryException | TaskCanceledException er) {
 			throw er;
 		} catch (InterruptedException ie) { // 先恢复中断标志，再按重试语义包装
