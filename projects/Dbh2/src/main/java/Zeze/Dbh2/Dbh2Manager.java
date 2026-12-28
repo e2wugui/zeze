@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Builtin.Dbh2.Master.BDbh2Config;
@@ -59,16 +61,42 @@ public class Dbh2Manager {
 	private final @Nullable String configXml;
 	private final RocksDatabase database;
 
+	private static final class RefLock extends ReentrantLock {
+		int refs;
+	}
+
 	private final ConcurrentHashMap<String, Dbh2> dbh2s = new ConcurrentHashMap<>();
 	private final ReentrantReadWriteLock lifecycleLock = new ReentrantReadWriteLock();
-	private final ConcurrentHashMap<String, ReentrantLock> bucketOpLocks = new ConcurrentHashMap<>();
+	// 统一按 raftName 加引用计数锁（与 proxyServer、bucketDir、共享库列族归属一致，归零自动移除零泄漏）
+	private final ConcurrentHashMap<String, RefLock> bucketOpLocks = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, Long> deadBucketFirstSeenNanos = new ConcurrentHashMap<>();
+	private final AtomicBoolean dbClosed = new AtomicBoolean();
 	private volatile boolean started;
 	private volatile boolean stopped;
 
 	private final TaskOneByOneByKey taskOneByOne = new TaskOneByOneByKey();
 
-	private ReentrantLock bucketOpLock(String sortedNames) {
-		return bucketOpLocks.computeIfAbsent(sortedNames, __ -> new ReentrantLock());
+	private RefLock acquireBucketOpLock(String raftName) {
+		var lock = bucketOpLocks.compute(raftName, (k, existing) -> {
+			var rl = existing != null ? existing : new RefLock();
+			rl.refs++;
+			return rl;
+		});
+		lock.lock();
+		return lock;
+	}
+
+	private void releaseBucketOpLock(String raftName, RefLock lock) {
+		lock.unlock();
+		bucketOpLocks.computeIfPresent(raftName, (k, rl) -> --rl.refs == 0 ? null : rl);
+	}
+
+	private boolean hasLiveBucketWithRaftName(String raftName) {
+		for (var existing : dbh2s.values()) {
+			if (raftName.equals(existing.getRaft().getName()))
+				return true;
+		}
+		return false;
 	}
 
 	static int parsePortId(String raftName) {
@@ -123,13 +151,14 @@ public class Dbh2Manager {
 		try {
 			if (stopped)
 				throw new IllegalStateException("Dbh2Manager stopped.");
-			var opLock = bucketOpLock(sortedNames);
-			opLock.lock();
+			var opLock = acquireBucketOpLock(raftName);
 			try {
 				if (stopped)
 					throw new IllegalStateException("Dbh2Manager stopped.");
 				if (dbh2s.containsKey(sortedNames))
 					return;
+				if (hasLiveBucketWithRaftName(raftName))
+					throw new IllegalStateException("duplicate raftName already active: " + raftName);
 				//noinspection ResultOfMethodCallIgnored
 				dbHome.mkdirs();
 				raftConfig.setDbHome(dbHome.toString());
@@ -140,6 +169,11 @@ public class Dbh2Manager {
 					dbh2 = openAndRegisterBucket(raftConfig);
 				} catch (Throwable ex) {
 					try {
+						dropOrphanRaftTables(raftName);
+					} catch (Throwable cleanup) {
+						ex.addSuppressed(cleanup);
+					}
+					try {
 						LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
 					} catch (Throwable cleanup) {
 						ex.addSuppressed(cleanup);
@@ -149,17 +183,31 @@ public class Dbh2Manager {
 				dbh2s.put(sortedNames, dbh2);
 				logger.info("CreateBucket: add raftName = '{}'", dbh2.getRaft().getName());
 			} finally {
-				opLock.unlock();
+				releaseBucketOpLock(raftName, opLock);
 			}
 		} finally {
 			lifecycleLock.readLock().unlock();
 		}
 	}
 
+	private void reportBucketCountQuietly() {
+		if (stopped)
+			return;
+		TaskSpec.ofAction(() -> {
+			if (stopped)
+				return;
+			try {
+				masterAgent.reportBucketCount(dbh2s.size());
+			} catch (Exception ex) {
+				logger.warn("reportBucketCount fail: {}", ex.getMessage());
+			}
+		}).name("Dbh2Manager.ReportBucketCount").submitNow();
+	}
+
 	protected long ProcessCreateBucketRequest(CreateBucket r) throws Exception {
 		createBucket(r.Argument.getDatabaseName(), r.Argument.getTableName(), r.Argument.getRaftConfig());
 		r.SendResult();
-		masterAgent.reportBucketCount(dbh2s.size());
+		reportBucketCountQuietly();
 		return 0;
 	}
 
@@ -174,20 +222,22 @@ public class Dbh2Manager {
 		try {
 			if (stopped)
 				throw new IllegalStateException("Dbh2Manager stopped.");
-			var opLock = bucketOpLock(sortedNames);
-			opLock.lock();
+			var opLock = acquireBucketOpLock(raftName);
 			try {
 				if (stopped)
 					throw new IllegalStateException("Dbh2Manager stopped.");
+				deadBucketFirstSeenNanos.remove(sortedNames);
 				var dbh2 = dbh2s.remove(sortedNames);
 				if (null != dbh2) {
 					proxyServer.removeRaft(dbh2.getRaft());
 					dbh2.close();
 				}
-				dropOrphanRaftTables(raftName);
-				LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
+				if (!hasLiveBucketWithRaftName(raftName)) {
+					dropOrphanRaftTables(raftName);
+					LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
+				}
 			} finally {
-				opLock.unlock();
+				releaseBucketOpLock(raftName, opLock);
 			}
 		} finally {
 			lifecycleLock.readLock().unlock();
@@ -195,6 +245,8 @@ public class Dbh2Manager {
 	}
 
 	private void dropOrphanRaftTables(String raftName) {
+		if (hasLiveBucketWithRaftName(raftName))
+			return;
 		var raftsTable = raftName + ".rafts";
 		var logsTable = raftName + ".logs";
 		var uniquePrefix = raftName + ".unique.";
@@ -215,7 +267,7 @@ public class Dbh2Manager {
 	protected long ProcessDestroyBucketRequest(DestroyBucket r) throws Exception {
 		destroyBucket(r.Argument.getDatabaseName(), r.Argument.getTableName(), r.Argument.getRaftConfig());
 		r.SendResult();
-		masterAgent.reportBucketCount(dbh2s.size());
+		reportBucketCountQuietly();
 		return 0;
 	}
 
@@ -243,6 +295,14 @@ public class Dbh2Manager {
 			if (null == m || !m.started || m.stopped)
 				return;
 			TaskSpec.ofAction(m::reRegister).name("Dbh2Manager.reRegister").submitNow();
+		}
+
+		@Override
+		public void OnSocketClose(AsyncSocket so, @Nullable Throwable e) throws Exception {
+			super.OnSocketClose(so, e);
+			var m = manager;
+			if (null != m)
+				m.masterRegisterReady = false;
 		}
 
 		public KVNotNull<String, Integer> getAcceptorAddress() {
@@ -288,9 +348,9 @@ public class Dbh2Manager {
 					var raftStr = new String(bytes, StandardCharsets.UTF_8);
 					var raftConfig = RaftConfig.loadFromString(raftStr);
 					raftConfig.setDbHome(raftXml.getParent());
+					var raftName = Objects.requireNonNull(raftConfig.getName());
 					var sortedNames = raftConfig.getSortedNames();
-					var opLock = bucketOpLock(sortedNames);
-					opLock.lock();
+					var opLock = acquireBucketOpLock(raftName);
 					try {
 						if (!dbh2s.containsKey(sortedNames)) {
 							var dbh2 = openAndRegisterBucket(raftConfig);
@@ -298,7 +358,7 @@ public class Dbh2Manager {
 							logger.info("start: add raftName = '{}'", dbh2.getRaft().getName());
 						}
 					} finally {
-						opLock.unlock();
+						releaseBucketOpLock(raftName, opLock);
 					}
 				} catch (IOException ex) {
 					throw new RuntimeException(ex);
@@ -309,6 +369,9 @@ public class Dbh2Manager {
 			masterAgent.startAndWaitConnectionReady();
 			registerToMaster();
 			started = true;
+			// 若首次 registerToMaster 与 started=true 之间发生闪断（OnSocketClose 置 false），立即补偿重注册
+			if (!masterRegisterReady && !stopped)
+				reRegister();
 			loadMonitorTimer.start();
 		} catch (Throwable ex) {
 			try {
@@ -360,19 +423,31 @@ public class Dbh2Manager {
 		}
 		var loadManager = 0.0;
 		var willSplit = new ArrayList<Dbh2>();
+		var deadToReclaim = new ArrayList<KVNotNull<String, Dbh2>>();
 		Dbh2 maxLoadDbh2 = null;
 		double maxLoad = 0.0;
 		var hasMigrating = false;
-		for (var dbh2 : dbh2s.values()) {
+		long nowNanos = System.nanoTime();
+		long deadGraceNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(dbh2Config.getBucketMaxTime(), 120_000L));
+		for (var entry : dbh2s.entrySet()) {
+			var sortedNames = entry.getKey();
+			var dbh2 = entry.getValue();
 			try {
 				var bucket = dbh2.getStateMachine().getBucket();
 				if (null == bucket)
 					continue;
+				var state = bucket.getState();
+				if (state == Bucket.State.DEAD && dbh2.getStateMachine().getTransactions().isEmpty()) {
+					long firstSeen = deadBucketFirstSeenNanos.computeIfAbsent(sortedNames, __ -> nowNanos);
+					if ((nowNanos - firstSeen) >= deadGraceNanos)
+						deadToReclaim.add(KVNotNull.create(sortedNames, dbh2));
+					continue;
+				}
+				deadBucketFirstSeenNanos.remove(sortedNames);
 				var load = dbh2.getStateMachine().load();
 				loadManager += load;
 				if (!dbh2.getRaft().isLeaderReady())
 					continue;
-				var state = bucket.getState();
 				if (state == Bucket.State.MIGRATING || state == Bucket.State.FROZEN) {
 					hasMigrating = true;
 					dbh2.resumeMigrationIfNeeded();
@@ -390,8 +465,24 @@ public class Dbh2Manager {
 				logger.warn("loadMonitor inspect bucket fail. raft={}", dbh2.getRaft().getName(), ex);
 			}
 		}
+		if (!deadToReclaim.isEmpty()) {
+			boolean reclaimedAny = false;
+			for (var item : deadToReclaim) {
+				if (reclaimDeadBucket(item.getKey(), item.getValue()))
+					reclaimedAny = true;
+			}
+			if (reclaimedAny)
+				reportBucketCountQuietly();
+		}
 		logger.info("loadMonitor manager={} load={}", home, loadManager);
-		masterAgent.reportLoad(loadManager);
+		try {
+			masterAgent.reportLoad(loadManager);
+		} catch (Exception ex) {
+			// Master 重启或连接闪断导致 eManagerNotFound 等错误时复位就绪标记，促使下次巡检自愈重注册
+			masterRegisterReady = false;
+			logger.warn("loadMonitor reportLoad fail, marking for reRegister: {}", ex.getMessage());
+			return;
+		}
 		if (!willSplit.isEmpty()) {
 			for (var split : willSplit)
 				split.tryStartMigration(false);
@@ -401,26 +492,107 @@ public class Dbh2Manager {
 		}
 	}
 
+	private boolean reclaimDeadBucket(String sortedNames, Dbh2 target) {
+		var raftName = target.getRaft().getName();
+		var dbHome = target.getRaft().getRaftConfig().getDbHome();
+		lifecycleLock.readLock().lock();
+		try {
+			if (stopped)
+				return false;
+			var opLock = acquireBucketOpLock(raftName);
+			try {
+				if (stopped || dbh2s.get(sortedNames) != target)
+					return false;
+				var bucket = target.getStateMachine().getBucket();
+				if (bucket == null || bucket.getState() != Bucket.State.DEAD
+						|| !target.getStateMachine().getTransactions().isEmpty()) {
+					return false;
+				}
+				dbh2s.remove(sortedNames, target);
+				deadBucketFirstSeenNanos.remove(sortedNames);
+				proxyServer.removeRaft(target.getRaft());
+				target.close();
+				if (!hasLiveBucketWithRaftName(raftName)) {
+					dropOrphanRaftTables(raftName);
+					if (dbHome != null) {
+						var bucketDir = new File(dbHome).getParentFile();
+						if (bucketDir != null)
+							LogSequence.deletedDirectoryAndCheck(bucketDir);
+					}
+				}
+				logger.info("reclaimDeadBucket reclaimed DEAD bucket raftName='{}'", raftName);
+				return true;
+			} catch (Throwable ex) {
+				logger.warn("reclaimDeadBucket fail raftName='{}'", raftName, ex);
+				return false;
+			} finally {
+				releaseBucketOpLock(raftName, opLock);
+			}
+		} finally {
+			lifecycleLock.readLock().unlock();
+		}
+	}
+
 	public void stop() throws Exception {
 		stopped = true;
-		loadMonitorTimer.stop();
+		Throwable first = null;
+		try {
+			loadMonitorTimer.stop();
+		} catch (Throwable e) {
+			first = e;
+			logger.error("stop loadMonitorTimer fail", e);
+		}
 		ShutdownHook.remove(this);
-		proxyServer.stop();
-		masterAgent.stop();
+		try {
+			proxyServer.stop();
+		} catch (Throwable e) {
+			if (first == null)
+				first = e;
+			else
+				first.addSuppressed(e);
+			logger.error("stop proxyServer fail", e);
+		}
+		try {
+			masterAgent.stop();
+		} catch (Throwable e) {
+			if (first == null)
+				first = e;
+			else
+				first.addSuppressed(e);
+			logger.error("stop masterAgent fail", e);
+		}
 		lifecycleLock.writeLock().lock();
 		try {
 			for (var dbh2 : dbh2s.values()) {
 				try {
 					dbh2.close();
-				} catch (Exception e) {
+				} catch (Throwable e) {
+					if (first == null)
+						first = e;
+					else
+						first.addSuppressed(e);
 					logger.error("stop close dbh2 fail. raft={}", dbh2.getRaft().getName(), e);
 				}
 			}
 			dbh2s.clear();
-			database.close();
+			deadBucketFirstSeenNanos.clear();
+			bucketOpLocks.clear();
+			if (dbClosed.compareAndSet(false, true)) {
+				try {
+					database.close();
+				} catch (Throwable e) {
+					if (first == null)
+						first = e;
+					else
+						first.addSuppressed(e);
+					logger.error("stop close database fail", e);
+				}
+			}
 		} finally {
 			lifecycleLock.writeLock().unlock();
 		}
+		if (first != null)
+			throw Task.forceThrow(first);
 	}
 
 	public static void main(String[] args) {

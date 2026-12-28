@@ -20,6 +20,7 @@ public class TestManagerReregisterRetriesReadyFailure {
 	private static final class RegistrationAgent extends MasterAgent {
 		int registrations;
 		boolean failReady;
+		boolean failReportLoad;
 		boolean readyAtMaster;
 
 		RegistrationAgent() {
@@ -42,7 +43,8 @@ public class TestManagerReregisterRetriesReadyFailure {
 
 		@Override
 		public void reportLoad(double load) {
-			// The real master accepts load reports even when ready=false.
+			if (failReportLoad)
+				throw new RuntimeException("reportLoad error=eManagerNotFound");
 		}
 	}
 
@@ -119,12 +121,28 @@ public class TestManagerReregisterRetriesReadyFailure {
 		assertFalse(db.getTableMap().containsKey(raftName + ".unique.2026.1.1"));
 		assertTrue(db.getTableMap().containsKey("127.0.0.1_25502.logs"), "不得误删其他桶的 Raft 列族");
 
-		// 3. stop() 后 reRegister 与 loadMonitor 必须立即跳过
-		manager.stop();
+		// 2b. 引用计数 bucketOpLocks 在操作释放后归零移除（零内存泄漏）
+		var locksField = Dbh2Manager.class.getDeclaredField("bucketOpLocks");
+		locksField.setAccessible(true);
+		assertTrue(((java.util.Map<?, ?>)locksField.get(manager)).isEmpty(),
+				"bucketOpLocks 归零后必须自动回收，防止无界泄漏");
+
+		// 2c. reportLoad 报错（如 eManagerNotFound）后复位 masterRegisterReady，下轮巡检自愈重注册
 		manager.reRegister();
+		assertEquals(1, agent.registrations);
+		agent.failReportLoad = true;
 		var monitor = Dbh2Manager.class.getDeclaredMethod("loadMonitor");
 		monitor.setAccessible(true);
 		monitor.invoke(manager);
-		assertEquals(0, agent.registrations, "stop() 后不得继续向 Master 注册");
+		agent.failReportLoad = false;
+		monitor.invoke(manager);
+		assertEquals(2, agent.registrations, "reportLoad 失败后下轮 loadMonitor 必须触发自愈重注册");
+
+		// 3. stop() 幂等且 stop() 后 reRegister 与 loadMonitor 必须立即跳过
+		manager.stop();
+		manager.stop(); // 幂等不二次关库抛错
+		manager.reRegister();
+		monitor.invoke(manager);
+		assertEquals(2, agent.registrations, "stop() 后不得继续向 Master 注册");
 	}
 }
