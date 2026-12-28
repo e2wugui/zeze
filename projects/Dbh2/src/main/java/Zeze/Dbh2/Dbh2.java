@@ -920,8 +920,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					: isMove;
 
 			//noinspection DataFlowIssue
+			long startTerm = raft.getLogSequence().getTerm();
 			var serialNo = manager.atomicSerialNo.incrementAndGet();
 			splitSerialNo = serialNo;
+			if (!getRaft().isLeader() || raft.getLogSequence().getTerm() != startTerm) {
+				splitSerialNo = 0;
+				return;
+			}
 			releasePrepareGate();
 			RocksIterator it = null;
 			try {
@@ -1005,6 +1010,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 						effectiveIsMove, formatMeta(bucket.getBucketMeta()), formatMeta(splitting));
 
 			long sourceTerm = raft.getLogSequence().getTerm();
+			if (!getRaft().isLeader() || serialNo != splitSerialNo
+					|| bucket.getSplittingMeta() == null || sourceTerm != startTerm)
+				return;
 			if (!isReadLeaseFresh(sourceTerm)) {
 				logger.warn("splitting copy deferred: leader read lease not fresh, scheduling retry. term={} isMove={}",
 						sourceTerm, effectiveIsMove);
