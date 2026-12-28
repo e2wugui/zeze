@@ -650,9 +650,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			var bucket = stateMachine.getBucket();
 			if (bucket == null)
 				return;
-			startTerm = raft.getLogSequence().getTerm();
-			if (!raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
+			long term = raft.getLogSequence().getTerm();
+			if (!raft.isLeaderReady() || raft.getLogSequence().getTerm() != term)
 				return;
+			// 仅在确认当前任期已就绪后才记录 startTerm，确保早退时 startTerm 保持 0L 以便 finally 补偿重入新任期
+			startTerm = term;
 			var d = bucket.getDescriptor();
 
 			BMigrationPlan.Data plan;

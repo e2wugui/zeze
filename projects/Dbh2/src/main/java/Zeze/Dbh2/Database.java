@@ -745,6 +745,10 @@ public class Database extends Zeze.Transaction.Database {
 							continue;
 						}
 					} catch (Throwable reloadEx) {
+						if (reloadEx instanceof InterruptedException
+								|| Task.getRootCause(reloadEx) instanceof InterruptedException) {
+							Thread.currentThread().interrupt();
+						}
 						ex.addSuppressed(reloadEx);
 					}
 					throw Task.forceThrow(ex);
