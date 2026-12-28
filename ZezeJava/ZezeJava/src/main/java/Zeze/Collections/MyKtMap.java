@@ -17,6 +17,7 @@ import Zeze.Transaction.Collections.PersistentHashMap;
  * 基于自移植 {@link PersistentHashMap}（CHAMP）的 {@link PMap} 实现，经 {@link Persistents#map()} 构建。
  * 契约与 {@link KtMap} 一致：无变化操作返回同一实例，迭代无序，entrySet 只读。
  */
+@SuppressWarnings("deprecation") // PCollections 已弃用原地写入方法，适配类仍需实现或继承这些方法。
 public final class MyKtMap<K, V extends @Nullable Object> extends AbstractMap<K, V> implements PMap<K, V> {
 	private final PersistentHashMap<K, V> kt;
 

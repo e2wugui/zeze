@@ -15,6 +15,7 @@ import org.pcollections.PMap;
  * 基于 kotlinx PersistentHashMap（CHAMP）的 {@link PMap} 实现，经 {@link Persistents#map()} 构建。
  * 写路径保证无变化操作返回同一实例（支持写日志 {@code !=} 变更检测），迭代无序，entrySet 只读。
  */
+@SuppressWarnings("deprecation") // PCollections 已弃用原地写入方法，适配类仍需实现或继承这些方法。
 public final class KtMap<K, V extends @Nullable Object> extends AbstractMap<K, V> implements PMap<K, V> {
 	private final PersistentMap<K, V> kt;
 

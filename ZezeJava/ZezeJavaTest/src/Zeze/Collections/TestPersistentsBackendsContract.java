@@ -51,6 +51,17 @@ public class TestPersistentsBackendsContract {
 				new Families("myktt", MyKtVector::empty, MyKtMap::empty, MyKtSet::empty));
 	}
 
+	@ParameterizedTest
+	@MethodSource("families")
+	public void testSetAndVectorRejectInPlaceAdd(Families f) {
+		for (Collection<Integer> c : List.of(f.set().get(), f.vector().get())) {
+			Assertions.assertFalse(c.addAll(List.of()));
+			Assertions.assertThrows(UnsupportedOperationException.class, () -> c.add(1));
+			Assertions.assertThrows(UnsupportedOperationException.class, () -> c.addAll(List.of(1)));
+			Assertions.assertTrue(c.isEmpty());
+		}
+	}
+
 	// ===== Vector =====
 
 	@ParameterizedTest
@@ -240,6 +251,7 @@ public class TestPersistentsBackendsContract {
 
 	@ParameterizedTest
 	@MethodSource("families")
+	@SuppressWarnings("deprecation") // 刻意调用 PMap 已弃用的写入接口，验证各后端均拒绝原地修改。
 	public void testMapMutatorsReject(Families f) {
 		PMap<Integer, String> m = f.map().get().plus(1, "a");
 		Assertions.assertThrows(UnsupportedOperationException.class, () -> m.put(2, "b"));

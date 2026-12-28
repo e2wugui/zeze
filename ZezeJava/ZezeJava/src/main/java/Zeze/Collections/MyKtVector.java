@@ -19,6 +19,7 @@ import Zeze.Transaction.Collections.PersistentList;
  * 基于自移植 {@link PersistentList}（32 扇出 trie）的 {@link PVector} 实现，经 {@link Persistents#vector()} 构建。
  * 契约与 {@link KtVector} 一致：无变化删除返回同一实例；不支持 {@link #subList(int, int)}。
  */
+@SuppressWarnings("deprecation") // PCollections 已弃用原地写入方法，适配类仍需实现或继承这些方法。
 public final class MyKtVector<E> extends AbstractList<E> implements PVector<E>, RandomAccess {
 	private final PersistentList<E> kt;
 

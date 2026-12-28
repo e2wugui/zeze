@@ -13,6 +13,7 @@ import org.pcollections.PSet;
  * 基于 kotlinx PersistentHashSet（CHAMP）的 {@link PSet} 实现，经 {@link Persistents#set()} 构建。
  * 写路径保证无变化操作返回同一实例（支持写日志 {@code !=} 变更检测），迭代无序。
  */
+@SuppressWarnings("deprecation") // PCollections 已弃用原地写入方法，适配类仍需实现或继承这些方法。
 public final class KtSet<E> extends AbstractSet<E> implements PSet<E> {
 	private final PersistentSet<E> kt;
 

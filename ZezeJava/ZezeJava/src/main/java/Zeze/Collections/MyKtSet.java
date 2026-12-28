@@ -13,6 +13,7 @@ import Zeze.Transaction.Collections.PersistentHashSet;
  * 基于自移植 {@link PersistentHashSet}（CHAMP）的 {@link PSet} 实现，经 {@link Persistents#set()} 构建。
  * 契约与 {@link KtSet} 一致：无变化操作返回同一实例，迭代无序。
  */
+@SuppressWarnings("deprecation") // PCollections 已弃用原地写入方法，适配类仍需实现或继承这些方法。
 public final class MyKtSet<E> extends AbstractSet<E> implements PSet<E> {
 	private final PersistentHashSet<E> kt;
 

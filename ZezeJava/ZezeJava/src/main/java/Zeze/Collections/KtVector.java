@@ -14,6 +14,7 @@ import org.pcollections.PVector;
  * 基于 kotlinx PersistentList（32 扇出 trie）的 {@link PVector} 实现，经 {@link Persistents#vector()} 构建。
  * 写路径保证无变化删除返回同一实例（支持写日志 {@code !=} 变更检测）；不支持 {@link #subList(int, int)}。
  */
+@SuppressWarnings("deprecation") // PCollections 已弃用原地写入方法，适配类仍需实现或继承这些方法。
 public final class KtVector<E> extends AbstractList<E> implements PVector<E>, RandomAccess {
 	private final PersistentList<E> kt;
 
