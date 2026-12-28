@@ -1193,7 +1193,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		var metaToSend = splittingMeta.copy();
 		metaToSend.setSourceTerm(sourceTerm);
 		try {
-			splittingAgent.setBucketMetaAsync(metaToSend, (p) -> endSplit1(p, isMove, serialNo, expectedSplitSyncSeq));
+			splittingAgent.setBucketMetaAsync(metaToSend, (p) -> {
+				getRaft().executeUserTask(() -> endSplit1(p, isMove, serialNo, expectedSplitSyncSeq));
+				return 0;
+			});
 		} catch (Throwable ex) {
 			logger.warn("endSplit0 setBucketMetaAsync fail. isMove={}", isMove, ex);
 			releasePrepareGate();
@@ -1203,12 +1206,12 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	}
 
 	private long endSplit1(Protocol<?> p, boolean isMove, long serialNo, long expectedSplitSyncSeq) {
+		if (serialNo != splitSerialNo)
+			return 0;
 		if (!raft.isLeader()) {
 			releasePrepareGate();
 			return 0;
 		}
-		if (serialNo != splitSerialNo)
-			return 0;
 
 		var r = (SetBucketMeta)p;
 		if (r.getResultCode() == errorCode(eSplitFenced)) {
