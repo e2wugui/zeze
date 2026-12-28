@@ -352,12 +352,10 @@ public final class Transaction {
 		lastRoundException = null;
 		try {
 			var checkpoint = procedure.getZeze().getCheckpoint();
-			if (procedure.getZeze().isFatalStopping()) {
+			if (procedure.getZeze().isFatalStopping() || checkpoint == null) {
 				assertLeaseNotTaintedOrExpiredOrHalt(procedure);
 				return Procedure.Closed;
 			}
-			if (checkpoint == null)
-				return Procedure.Closed;
 			for (int tryCount = 0; tryCount < 256; ++tryCount) {
 				// Redo 保留锁重试；需要释放锁的冲突必须返回 RedoAndReleaseLock。
 				for (; tryCount < 256; ++tryCount) {

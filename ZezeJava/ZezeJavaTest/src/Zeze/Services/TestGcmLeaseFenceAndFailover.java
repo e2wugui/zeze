@@ -3595,7 +3595,7 @@ public class TestGcmLeaseFenceAndFailover {
 			Assertions.assertTrue(ga.isAnyLeaseTainted(),
 					"taintAllIfExpiredBeforeStop must recompute and catch newly expired shard");
 
-			// Transaction.perform() 在 fatalStopping 窗口遇到污点必须直接 halt，不得静默返回 Procedure.Closed
+			// Transaction.perform() 在 fatalStopping 或 checkpoint==null 窗口遇到污点必须直接 halt，不得静默返回 Procedure.Closed
 			app.start();
 			try {
 				writeField(app, "globalAgent", ga);
@@ -3604,6 +3604,20 @@ public class TestGcmLeaseFenceAndFailover {
 						() -> app.newProcedure(() -> Procedure.Success, "FatalWindowProc").call(),
 						"Transaction.perform must halt on tainted lease during fatalStopping window");
 				Assertions.assertTrue(halted.get());
+
+				// R17 P2-10: fatalStopping=false 但 checkpoint==null 且租约已污点时，同样必须 halt
+				halted.set(false);
+				writeField(app, "fatalStopping", false);
+				var savedCpApp = readField(app, "checkpoint");
+				writeField(app, "checkpoint", null);
+				try {
+					Assertions.assertThrows(Application.LeaseHaltedError.class,
+							() -> app.newProcedure(() -> Procedure.Success, "NullCheckpointTaintedProc").call(),
+							"Transaction.perform must halt on tainted lease when checkpoint == null");
+					Assertions.assertTrue(halted.get());
+				} finally {
+					writeField(app, "checkpoint", savedCpApp);
+				}
 			} finally {
 				writeField(app, "globalAgent", null);
 				writeField(app, "fatalStopping", false);
