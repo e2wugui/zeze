@@ -186,7 +186,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		try {
 			var state = deployments.get(deploymentId);
 			if (state == null)
-				return 0L;
+				return new LeaseControlState().planGc(shardIndex, expectedGcmTerm, maxSlots).watermark();
 			plan = state.planGc(shardIndex, expectedGcmTerm, maxSlots);
 		} finally {
 			lock.unlock();
@@ -197,7 +197,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			try {
 				var state = deployments.get(deploymentId);
 				if (state == null)
-					return 0L;
+					return new LeaseControlState().planGc(shardIndex, expectedGcmTerm, maxSlots).watermark();
 				plan = state.planGc(shardIndex, expectedGcmTerm, maxSlots);
 			} finally {
 				lock.unlock();

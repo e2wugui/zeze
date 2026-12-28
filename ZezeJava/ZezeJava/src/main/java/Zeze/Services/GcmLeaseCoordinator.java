@@ -148,8 +148,8 @@ public final class GcmLeaseCoordinator {
 
 	// Raft 模式单点不可变任期绑定
 	private final ReentrantLock raftTermLock = new ReentrantLock();
-	private volatile long raftLatestTerm;
-	private volatile long raftSteppedDownTerm;
+	private final AtomicLong raftLatestTerm = new AtomicLong();
+	private final AtomicLong raftSteppedDownTerm = new AtomicLong();
 	private volatile @Nullable RaftTermBinding raftBinding;
 
 	private static void validateShardMeta(int shardIndex, int shardCount) {
@@ -1012,14 +1012,13 @@ public final class GcmLeaseCoordinator {
 	public void onRaftLeaderReady(long raftTerm) {
 		if (!raftMode || raftTerm <= 0 || closed.get())
 			return;
-		if (raftTerm > raftLatestTerm)
-			raftLatestTerm = raftTerm;
+		raftLatestTerm.accumulateAndGet(raftTerm, Math::max);
 		try {
 			Task.executeInDbIoPool(() -> {
 				var rl = dbOpLock.readLock();
 				rl.lock();
 				try {
-					if (closed.get() || raftTerm < raftLatestTerm || raftTerm <= raftSteppedDownTerm)
+					if (closed.get() || raftTerm < raftLatestTerm.get() || raftTerm <= raftSteppedDownTerm.get())
 						return;
 					ensureRaftControlTerm(raftTerm);
 				} catch (CoordinatorClosedException | TermPreemptedException ignored) {
@@ -1038,8 +1037,7 @@ public final class GcmLeaseCoordinator {
 	public void onRaftStepDown(long prevRaftTerm) {
 		if (!raftMode)
 			return;
-		if (prevRaftTerm > raftSteppedDownTerm)
-			raftSteppedDownTerm = prevRaftTerm;
+		raftSteppedDownTerm.accumulateAndGet(prevRaftTerm, Math::max);
 		var binding = raftBinding;
 		if (binding != null && binding.raftTerm() <= prevRaftTerm)
 			raftBinding = null;
@@ -1048,9 +1046,11 @@ public final class GcmLeaseCoordinator {
 	private long ensureRaftControlTerm(long expectedRaftTerm) {
 		if (closed.get())
 			throw new CoordinatorClosedException("GCM lease coordinator closed");
-		if (expectedRaftTerm <= 0 || expectedRaftTerm <= raftSteppedDownTerm || expectedRaftTerm < raftLatestTerm) {
+		if (expectedRaftTerm <= 0 || expectedRaftTerm <= raftSteppedDownTerm.get()
+				|| expectedRaftTerm < raftLatestTerm.get()) {
 			throw new TermPreemptedException("Raft leader term stale before control-plane op: expected="
-					+ expectedRaftTerm + ", latest=" + raftLatestTerm + ", steppedDown=" + raftSteppedDownTerm);
+					+ expectedRaftTerm + ", latest=" + raftLatestTerm.get()
+					+ ", steppedDown=" + raftSteppedDownTerm.get());
 		}
 		var binding = raftBinding;
 		if (binding != null && binding.raftTerm() == expectedRaftTerm && binding.controlTerm() > 0L)
@@ -1059,17 +1059,19 @@ public final class GcmLeaseCoordinator {
 		try {
 			if (closed.get())
 				throw new CoordinatorClosedException("GCM lease coordinator closed");
-			if (expectedRaftTerm <= raftSteppedDownTerm || expectedRaftTerm < raftLatestTerm) {
+			if (expectedRaftTerm <= raftSteppedDownTerm.get() || expectedRaftTerm < raftLatestTerm.get()) {
 				throw new TermPreemptedException("Raft leader term stale before control-plane op: expected="
-						+ expectedRaftTerm + ", latest=" + raftLatestTerm + ", steppedDown=" + raftSteppedDownTerm);
+						+ expectedRaftTerm + ", latest=" + raftLatestTerm.get()
+						+ ", steppedDown=" + raftSteppedDownTerm.get());
 			}
 			binding = raftBinding;
 			if (binding != null && binding.raftTerm() == expectedRaftTerm && binding.controlTerm() > 0L)
 				return binding.controlTerm();
 			var snap = controlPlane.electRaftLeader(deploymentId, shardIndex, expectedRaftTerm, fenceSlotCount);
-			if (expectedRaftTerm <= raftSteppedDownTerm || expectedRaftTerm < raftLatestTerm) {
+			if (expectedRaftTerm <= raftSteppedDownTerm.get() || expectedRaftTerm < raftLatestTerm.get()) {
 				throw new TermPreemptedException("Raft leader term stepped down during electRaftLeader: expected="
-						+ expectedRaftTerm + ", latest=" + raftLatestTerm + ", steppedDown=" + raftSteppedDownTerm);
+						+ expectedRaftTerm + ", latest=" + raftLatestTerm.get()
+						+ ", steppedDown=" + raftSteppedDownTerm.get());
 			}
 			raftBinding = new RaftTermBinding(expectedRaftTerm, snap.gcmTerm());
 			advanceLocalWatermark(snap.revokedWatermark());
@@ -1103,9 +1105,10 @@ public final class GcmLeaseCoordinator {
 				try {
 					if (closed.get())
 						throw new CoordinatorClosedException("GCM closed during revoke: epoch=" + permissionEpoch);
-					if (raftTerm <= raftSteppedDownTerm || raftTerm < raftLatestTerm) {
+					if (raftTerm <= raftSteppedDownTerm.get() || raftTerm < raftLatestTerm.get()) {
 						throw new TermPreemptedException("Raft leader term stale during revoke: expected="
-								+ raftTerm + ", latest=" + raftLatestTerm + ", steppedDown=" + raftSteppedDownTerm);
+								+ raftTerm + ", latest=" + raftLatestTerm.get()
+								+ ", steppedDown=" + raftSteppedDownTerm.get());
 					}
 					controlPlane.markLeaseRevokedAndFence(deploymentId, shardIndex, ct,
 							permissionEpoch, fenceSlotCount, false);

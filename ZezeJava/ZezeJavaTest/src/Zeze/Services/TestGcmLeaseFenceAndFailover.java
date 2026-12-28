@@ -3477,6 +3477,9 @@ public class TestGcmLeaseFenceAndFailover {
 			long mixedEp = mixedMemCp.allocateEpochAndRegisterLease("dep-mixed-mem-" + seq, 0, mixedSnap.gcmTerm(), 1, 100L, 8);
 			Assertions.assertDoesNotThrow(() -> mixedMemCp.markLeaseRevokedAndFence(
 					"dep-mixed-mem-" + seq, 0, mixedSnap.gcmTerm(), mixedEp, 8, false));
+			Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+					() -> mixedMemCp.gcRevokedFences("dep-nonexistent-" + seq, 0, 1L, 8),
+					"gcRevokedFences on missing deployment with non-zero expectedTerm must throw TermPreemptedException");
 
 			// 4. 异步 GCM：空会话故障吊销必须置 LeaseState.REVOKED 且返回 SessionRevoked（非 NormalCloseUnbindFail），
 			//    且 RECLAIM 已完成后 freezeReclaimEpoch 返回 null 不误杀活跃会话
