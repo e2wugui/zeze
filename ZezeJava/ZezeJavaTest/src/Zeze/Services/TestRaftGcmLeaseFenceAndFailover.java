@@ -1187,6 +1187,20 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						sessions.remove(vrSid, vrHolder);
 						coord.markClosedCleanlySyncForRaft(savedTerm, vrEp);
 					}
+
+					// 验证（R17 P1-1）：persistSessionLeaseState 遇失配 expectedTerm 必须返回 RaftRetry，
+					// 遇 expectedExistingEpoch 已被新代次替换且写 LEASE_STATE_CLOSED 必须返回 SessionRevoked（不得以空 Changes 误回 0）
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry,
+							persistMethod.invoke(leader, vrSid, vrEp, 87801L, GlobalCacheManagerWithRaft.LEASE_STATE_CLOSED,
+									savedTerm + 999L, vrEp),
+							"persistSessionLeaseState with stale expectedTerm must return RaftRetry even on empty Changes");
+					Assertions.assertEquals(0L,
+							persistMethod.invoke(leader, vrSid, vrEp + 1L, 87802L, GlobalCacheManagerWithRaft.LEASE_STATE_ACTIVE,
+									savedTerm, 0L));
+					Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked,
+							persistMethod.invoke(leader, vrSid, vrEp, 87801L, GlobalCacheManagerWithRaft.LEASE_STATE_CLOSED,
+									savedTerm, vrEp),
+							"persistSessionLeaseState(CLOSED) when epoch already replaced must return SessionRevoked");
 				} finally {
 					writeField(leader, "leadership", savedLeadershipClosing);
 					sessions.remove(closingSid, closingHolder);

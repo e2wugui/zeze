@@ -622,10 +622,16 @@ public class GlobalCacheManagerWithRaft
 	private long persistSessionLeaseState(int serverId, long permissionEpoch, long instanceId,
 										  int state, long expectedTerm, long expectedExistingEpoch) throws Exception {
 		var proc = rocks.newProcedure(() -> {
+			if (expectedTerm >= 0) {
+				var curRaft = rocks.getRaft();
+				if (curRaft == null || !curRaft.isLeader()
+						|| curRaft.getLogSequence().getTerm() != expectedTerm)
+					return Zeze.Transaction.Procedure.RaftRetry;
+			}
 			if (expectedExistingEpoch > 0) {
 				var cur = sessionLeases.get(serverId);
 				if (cur != null && cur.getPermissionEpoch() != expectedExistingEpoch)
-					return 0L;
+					return state == LEASE_STATE_CLOSED ? SessionRevoked : 0L;
 			}
 			sessionLeases.put(serverId, new BSessionLease(permissionEpoch, instanceId, state));
 			return 0L;
