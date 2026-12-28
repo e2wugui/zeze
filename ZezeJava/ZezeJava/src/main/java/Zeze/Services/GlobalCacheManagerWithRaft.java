@@ -2027,6 +2027,7 @@ public class GlobalCacheManagerWithRaft
 		long generation = 0L;
 		long rc = 0L;
 		boolean expiredToRevoke = false;
+		long claimedEpoch = 0L;
 		var slotLock = serverSlotLock(session.serverId);
 		slotLock.lock();
 		try {
@@ -2059,21 +2060,34 @@ public class GlobalCacheManagerWithRaft
 					rpc.SendResultCode(NormalCloseUnbindFail);
 					return 0;
 				}
+				long ep = session.permissionEpoch;
 				session.lock();
 				try {
+					long nowBoot = BootClock.bootTimeNanos();
 					// 允许同一 socket 重试因瞬态 RaftRetry 中断的 CLOSING 释放，避免提前解绑导致重试报 AcquireNotLogin 并复活 35s 会话
 					if (session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING) {
 						rpc.SendResultCode(NormalCloseUnbindFail);
 						return 0;
 					}
-					if (session.isExpired(BootClock.bootTimeNanos())) {
+					if (session.isExpired(nowBoot)) {
 						// 已过回收线的会话严禁走 NormalClose 0ms 跳过 DB 墓碑放权，必须转交 D-Direct 吊销
 						expiredToRevoke = true;
 					} else if (session.sessionId != socket.getSessionId()) {
 						rpc.SendResultCode(NormalCloseUnbindFail);
 						return 0;
+					} else if (ep > 0 && !inFlightRevokes.add(ep)) {
+						// 后台已先启动 D-Direct 吊销：严禁在 DB 墓碑未落盘前释放锁或篡改 SessionLease，交由后台吊销收口
+						rpc.SendResultCode(SessionRevoked);
+						return 0;
 					} else {
+						claimedEpoch = ep;
+						// 抢占互斥权后二次校验本地吊销标记，防止并发吊销恰好已写完墓碑并退出 inFlightRevokes
+						if (ep > 0 && leaseCoordinator.isEpochRevokedLocal(ep)) {
+							rpc.SendResultCode(SessionRevoked);
+							return 0;
+						}
 						session.leaseState = LeaseState.CLOSING;
+						session.refreshActiveLocked(nowBoot);
 						generation = session.generation;
 					}
 				} finally {
@@ -2086,41 +2100,20 @@ public class GlobalCacheManagerWithRaft
 					});
 					rc = releaseKeys(session, releaseKeys, generation, term);
 					if (rc == 0) {
-						long ep = session.permissionEpoch;
-						boolean revokedDuringClose = ep > 0
-								&& (leaseCoordinator.isEpochRevokedLocal(ep) || inFlightRevokes.contains(ep));
-						if (revokedDuringClose) {
-							// releaseKeys 期间后台已启动或完成 DB 吊销：严禁写 LEASE_STATE_CLOSED 或向 GS 掩盖为 0
-							persistSessionLeaseState(session.serverId, ep, session.instanceId,
-									LEASE_STATE_REVOKED, term, ep);
+						long persistRc = persistSessionLeaseState(session.serverId, ep, session.instanceId,
+								LEASE_STATE_CLOSED, term, ep);
+						if (persistRc != 0)
+							rc = persistRc;
+						if (rc == 0) {
 							session.lock();
 							try {
 								session.tryUnBindSocketLocked(socket);
-								session.leaseState = LeaseState.REVOKED;
+								session.leaseState = LeaseState.CLOSED;
 							} finally {
 								session.unlock();
 							}
 							sessions.remove(session.serverId, session);
-							rc = SessionRevoked;
-						} else if (session.isExpired(BootClock.bootTimeNanos())) {
-							// releaseKeys 期间刚跨过回收超时：转交 D-Direct 吊销并返回 SessionRevoked
-							expiredToRevoke = true;
-						} else {
-							long persistRc = persistSessionLeaseState(session.serverId, ep, session.instanceId,
-									LEASE_STATE_CLOSED, term, ep);
-							if (persistRc != 0)
-								rc = persistRc;
-							if (rc == 0) {
-								session.lock();
-								try {
-									session.tryUnBindSocketLocked(socket);
-									session.leaseState = LeaseState.CLOSED;
-								} finally {
-									session.unlock();
-								}
-								sessions.remove(session.serverId, session);
-								leaseCoordinator.markClosedCleanlySyncForRaft(term, ep);
-							}
+							leaseCoordinator.markClosedCleanlySyncForRaft(term, ep);
 						}
 					}
 				}
@@ -2128,6 +2121,8 @@ public class GlobalCacheManagerWithRaft
 				rwWrite.unlock();
 			}
 		} finally {
+			if (claimedEpoch > 0)
+				inFlightRevokes.remove(claimedEpoch);
 			slotLock.unlock();
 		}
 		if (expiredToRevoke) {

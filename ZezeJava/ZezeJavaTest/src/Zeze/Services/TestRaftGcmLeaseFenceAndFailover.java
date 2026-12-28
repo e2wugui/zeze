@@ -1082,6 +1082,61 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						sessions.remove(overlapSid, overlapHolder);
 						coord.markClosedCleanlySyncForRaft(savedTerm, overlapEp);
 					}
+
+					// 验证（P0-2/P0-3/P1-3）：ep 已在 inFlightRevokes 时，ProcessNormalCloseRequest 必须在 releaseKeys 前直接拒收，
+					// 不得提前放锁、不得将 SessionLease 改写为 REVOKED、不得移除 sessions（完全交由后台 D-Direct 吊销收口）
+					int ncOverlapSid = baseId + 879;
+					long ncOverlapEp = coord.allocateEpochForRaft(savedTerm, ncOverlapSid, 87901L);
+					Assertions.assertEquals(0L, persistMethod.invoke(leader, ncOverlapSid, ncOverlapEp, 87901L, 1, savedTerm, 0L));
+					var ncOverlapHolder = holderCtor5.newInstance(leader, ncOverlapSid, 87901L, ncOverlapEp, savedTerm);
+					var bindInitNc = ncOverlapHolder.getClass().getDeclaredMethod("bindInitialSocket", Zeze.Net.AsyncSocket.class, int.class);
+					bindInitNc.setAccessible(true);
+					fakeSocket.setUserState(null);
+					Assertions.assertTrue((Boolean)bindInitNc.invoke(ncOverlapHolder, fakeSocket, 0));
+					sessions.put(ncOverlapSid, ncOverlapHolder);
+					@SuppressWarnings("unchecked")
+					var sessionLeasesTbl = (Zeze.Raft.RocksRaft.Table<Integer, Zeze.Builtin.GlobalCacheManagerWithRaft.BSessionLease>)
+							readField(leader, "sessionLeases");
+					inFlight.add(ncOverlapEp);
+					try {
+						var ncRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.NormalClose() {
+							@Override
+							public void SendResult(Zeze.Net.Binary result) {
+							}
+						};
+						ncRpc.setSender(fakeSocket);
+						procNormalClose.invoke(leader, ncRpc);
+						Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, ncRpc.getResultCode(),
+								"NormalClose encountering inFlightRevokes must immediately return SessionRevoked before releaseKeys");
+						Assertions.assertSame(ncOverlapHolder, sessions.get(ncOverlapSid),
+								"Rejected NormalClose must NOT remove session while background revoke is in flight");
+						Assertions.assertEquals(GlobalCacheManagerWithRaft.LEASE_STATE_ACTIVE,
+								sessionLeasesTbl.selectDirty(ncOverlapSid).getState(),
+								"Rejected NormalClose must NOT prematurely persist LEASE_STATE_REVOKED before DB fence succeeds");
+
+						// 后台吊销退出后，合法未过期 NormalClose 应抢占互斥权、正常收口为 CLOSED 并归还 inFlightRevokes
+						inFlight.remove(ncOverlapEp);
+						var ncOkRpc = new Zeze.Builtin.GlobalCacheManagerWithRaft.NormalClose() {
+							@Override
+							public void SendResult(Zeze.Net.Binary result) {
+							}
+						};
+						ncOkRpc.setSender(fakeSocket);
+						procNormalClose.invoke(leader, ncOkRpc);
+						Assertions.assertEquals(0L, ncOkRpc.getResultCode(),
+								"Unexpired NormalClose without concurrent revoke must succeed");
+						Assertions.assertNull(sessions.get(ncOverlapSid),
+								"Succeeded NormalClose must remove session");
+						Assertions.assertEquals(GlobalCacheManagerWithRaft.LEASE_STATE_CLOSED,
+								sessionLeasesTbl.selectDirty(ncOverlapSid).getState(),
+								"Succeeded NormalClose must persist LEASE_STATE_CLOSED");
+						Assertions.assertFalse(inFlight.contains(ncOverlapEp),
+								"Succeeded NormalClose must release inFlightRevokes claim in finally");
+					} finally {
+						fakeSocket.setUserState(savedFakeUserState);
+						inFlight.remove(ncOverlapEp);
+						sessions.remove(ncOverlapSid, ncOverlapHolder);
+					}
 				} finally {
 					writeField(leader, "leadership", savedLeadershipClosing);
 					sessions.remove(closingSid, closingHolder);
