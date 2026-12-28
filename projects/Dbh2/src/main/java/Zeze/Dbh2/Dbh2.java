@@ -715,10 +715,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if (null != splitting) {
 			// 仅按元数据边界判别 move/split：move 与源桶同边界，split 的 keyFirst 为严格更大的中位键
 			var bucketMeta = Objects.requireNonNull(bucket.getBucketMeta());
-			boolean isMove = splitting.getKeyFirst().compareTo(bucketMeta.getKeyFirst()) == 0
-					&& splitting.getKeyLast().compareTo(bucketMeta.getKeyLast()) == 0;
+			boolean isMove = isMoveSplittingMeta(bucketMeta, splitting);
+			splitSerialNo = 0;
 			// onLeaderReady 在持 raft.mutex 线程执行，须异步转投用户任务池避免 ABBA 死锁
-			startSplitAsync(isMove);
+			startSplitAsync(isMove, 0L);
 			return;
 		}
 		splitSerialNo = 0;
@@ -853,8 +853,18 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	}
 
 	// Raft 回调在持 raft.mutex 线程执行，禁止同步获取 Dbh2 锁（避免与 waitLeaderReady 构成 ABBA 死锁），统一转投用户任务池
-	private void startSplitAsync(boolean isMove) {
+	private void startSplitAsync(boolean isMove, long expectedSerialNo) {
 		getRaft().executeUserTask(() -> {
+			if (closed || !raft.isLeader())
+				return;
+			if (expectedSerialNo > 0) {
+				if (expectedSerialNo != splitSerialNo)
+					return;
+			} else {
+				var bucket = stateMachine.getBucket();
+				if (splitSerialNo != 0 || bucket == null || bucket.getSplittingMeta() == null)
+					return;
+			}
 			try {
 				startSplit(isMove);
 			} catch (Exception e) {
@@ -1038,13 +1048,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				it.close();
 				// 仅在本机仍为 leader 且回调属于当前轮次时异步重试，避免在关键线程池阻塞或由陈旧回调触发新一轮分桶
 				if (hasError && raft.isLeader() && serialNo == splitSerialNo)
-					startSplitAsync(isMove);
+					startSplitAsync(isMove, serialNo);
 				return 0;
 			}
 
 			if (hasError) {
 				it.close();
-				startSplitAsync(isMove);
+				startSplitAsync(isMove, serialNo);
 				return 0;
 			}
 
@@ -1071,7 +1081,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			logger.error("isMove={}", isMove, ex);
 			// 本轮仍有效时异步重入 startSplit 续走 resume，防止同任期内分桶悬挂
 			if (raft.isLeader() && serialNo == splitSerialNo)
-				startSplitAsync(isMove);
+				startSplitAsync(isMove, serialNo);
 		}
 		return 0;
 	}
@@ -1221,7 +1231,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		}
 		if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied) {
 			releasePrepareGate();
-			startSplitAsync(isMove);
+			startSplitAsync(isMove, serialNo);
 			return 0;
 		}
 
@@ -1259,7 +1269,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			try {
 				// leaderCallback 在持 raft.mutex 线程执行，禁止同步进入 startSplit
 				if (raft.isLeader() && serialNo == splitSerialNo)
-					startSplitAsync(isMove);
+					startSplitAsync(isMove, serialNo);
 			} catch (Exception e) {
 				logger.error("isMove={}", isMove, e);
 			}
