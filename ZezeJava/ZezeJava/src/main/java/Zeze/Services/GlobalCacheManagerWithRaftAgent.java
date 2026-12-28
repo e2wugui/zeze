@@ -649,10 +649,23 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 				if (activeClose)
 					throw new IllegalStateException("GlobalCacheManagerWithRaftAgent closed.");
 				globalCacheManagerWithRaftAgent.assertAllLeasesValidOrHalt();
+				long waitMs = Math.max(1L, deadline - BootClock.bootTimeMillis());
+				if (!GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+					long clusterDeadline = Math.min(leaseDeadlineBootNanos,
+							globalCacheManagerWithRaftAgent.getMinLeaseDeadlineBootNanos());
+					if (clusterDeadline == Long.MIN_VALUE)
+						globalCacheManagerWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
+					if (clusterDeadline != Long.MAX_VALUE) {
+						long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(clusterDeadline - BootClock.bootTimeNanos());
+						if (leaseRemainMs <= 0L)
+							globalCacheManagerWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
+						waitMs = Math.min(waitMs, Math.max(1L, leaseRemainMs));
+					}
+				}
 				var volatileTmp = loginFuture;
 				boolean ready;
 				try {
-					ready = volatileTmp.isDone() || volatileTmp.await(Math.max(1, deadline - BootClock.bootTimeMillis()));
+					ready = volatileTmp.isDone() || volatileTmp.await(waitMs);
 				} catch (Application.LeaseHaltedError halted) {
 					throw halted;
 				} catch (Throwable e) {

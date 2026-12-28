@@ -244,12 +244,15 @@ public class AchillesHeelDaemon {
 		private void publish(boolean periodic) {
 			for (int i = 0; i < agents.length && running; i++) {
 				GlobalOn config;
+				boolean hasConfig;
 				synchronized (controlLock) {
+					hasConfig = configurations[i] != null;
 					config = configurations[i];
 					if (config != null && confirmed[i] == config.reliableSerialNo)
 						config = null;
 				}
-				if (periodic || config != null) {
+				// 严禁为尚未绑定 Login 的 UNBOUND 分片伪造当前时刻 ActiveTime，防止拉长外部 Daemon 硬杀预算
+				if ((periodic || config != null) && (hasConfig || agents[i].getLastConfirmedSendBootNanos() > 0L)) {
 					long reportedActiveTime = computeReportedActiveTime(agents[i]);
 					sendOnce(new Daemon.ActiveTime(instanceId, serverId, i, reportedActiveTime));
 				}

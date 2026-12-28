@@ -356,7 +356,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					return so;
 				long remainMs = deadlineMs - BootClock.bootTimeMillis();
 				if (!GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
-					long leaseDeadline = leaseDeadlineBootNanos;
+					long leaseDeadline = Math.min(leaseDeadlineBootNanos, owner.getMinLeaseDeadlineBootNanos());
 					if (leaseDeadline == Long.MIN_VALUE)
 						owner.assertAllLeasesValidOrHalt();
 					if (leaseDeadline != Long.MAX_VALUE) {
@@ -413,18 +413,18 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		public void close() {
+			lock();
+			try {
+				if (activeClose)
+					return;
+				activeClose = true;
+				if (leaseState == LeaseState.ACTIVE)
+					leaseState = LeaseState.DRAINING;
+			} finally {
+				unlock();
+			}
 			boolean closedCleanly = false;
 			try {
-				lock();
-				try {
-					if (activeClose)
-						return;
-					activeClose = true;
-					if (leaseState == LeaseState.ACTIVE)
-						leaseState = LeaseState.DRAINING;
-				} finally {
-					unlock();
-				}
 				if (leaseState == LeaseState.UNBOUND) {
 					closedCleanly = true;
 				} else if (isCloseBlockedByLeaseState(owner.isAnyLeaseTainted(), owner.getMinLeaseDeadlineBootNanos())) {

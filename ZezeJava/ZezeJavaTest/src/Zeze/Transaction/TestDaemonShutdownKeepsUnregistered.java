@@ -387,4 +387,43 @@ public class TestDaemonShutdownKeepsUnregistered {
 			}
 		}
 	}
+
+	@Test
+	@Timeout(10)
+	public void unboundShardDoesNotPublishFabricatedActiveTime() throws Exception {
+		var app = app("ProcessDaemonUnboundSkip");
+		var bound = new Agent(app);
+		bound.initBoundLeaseLocked(1L, "default", 30_000, 64, BootClock.bootTimeNanos());
+		var unbound = new Agent(app); // 模拟慢 Login 尚未绑定（lastConfirmedSendBootNanos == 0，未 onInitialize）
+		try (var peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
+			 var executor = Executors.newSingleThreadExecutor()) {
+			var daemon = createWithPeer(app, peer, bound, unbound);
+			try {
+				acknowledge(peer, receive(peer, Daemon.Register.class));
+				bound.globalCacheManagerHashIndex = 0;
+				unbound.globalCacheManagerHashIndex = 1;
+				daemon.onInitialize(bound);
+				acknowledge(peer, receive(peer, Daemon.GlobalOn.class));
+
+				long observeUntil = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1600);
+				boolean sawBound = false;
+				while (System.nanoTime() < observeUntil) {
+					try {
+						var cmd = Daemon.receiveCommand(peer);
+						if (cmd instanceof Daemon.ActiveTime at) {
+							assertNotEquals(1, at.globalIndex,
+									"UNBOUND 分片在完成首次 Login 绑定前不得上报伪造的当前时刻 ActiveTime");
+							if (at.globalIndex == 0)
+								sawBound = true;
+						}
+					} catch (SocketTimeoutException ignored) {
+					}
+				}
+				assertTrue(sawBound, "已绑定分片 0 必须持续上报 ActiveTime");
+				stop(peer, daemon, executor);
+			} finally {
+				daemon.stopAndJoin();
+			}
+		}
+	}
 }

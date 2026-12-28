@@ -104,8 +104,9 @@ public final class ClusterLeaseGuard {
 		zeze.haltNow(44002, reason);
 	}
 
-	/** 停服前全分片过期预检：任一分片已过期或污点则全片置污点，阻止兄弟分片 NormalClose 与 clearInUse。 */
+	/** 停服前全分片过期预检：先汇总全部活跃分片最新截止线，任一分片已过期或污点则全片置污点，阻止兄弟分片 NormalClose 与 clearInUse。 */
 	public void taintAllIfExpiredBeforeStop(GlobalAgentBase[] agents) {
+		recompute(agents);
 		long minDeadline = minLeaseDeadlineBootNanos;
 		boolean clusterExpiredOrTainted = anyTainted || minDeadline == Long.MIN_VALUE
 				|| (minDeadline != Long.MAX_VALUE && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
