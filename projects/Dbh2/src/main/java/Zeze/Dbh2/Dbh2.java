@@ -1177,7 +1177,14 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		// 第一步，设置新桶的meta（携带当前源桶 Raft 任期，由目标桶单调任期+封桶围栏拦截分区旧主）
 		var metaToSend = splittingMeta.copy();
 		metaToSend.setSourceTerm(sourceTerm);
-		splittingAgent.setBucketMetaAsync(metaToSend, (p) -> endSplit1(p, isMove, serialNo, expectedSplitSyncSeq));
+		try {
+			splittingAgent.setBucketMetaAsync(metaToSend, (p) -> endSplit1(p, isMove, serialNo, expectedSplitSyncSeq));
+		} catch (Throwable ex) {
+			logger.warn("endSplit0 setBucketMetaAsync fail. isMove={}", isMove, ex);
+			releasePrepareGate();
+			if (raft.isLeader() && serialNo == splitSerialNo)
+				scheduleSplitRetry(isMove, serialNo);
+		}
 	}
 
 	private long endSplit1(Protocol<?> p, boolean isMove, long serialNo, long expectedSplitSyncSeq) {
