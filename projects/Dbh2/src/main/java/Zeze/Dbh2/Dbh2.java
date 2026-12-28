@@ -338,8 +338,12 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 	private boolean walk(Bucket bucket, BBucketMeta.Data meta, Binary exclusiveStartKey, boolean hasExclusiveStartKey,
 						 int proposeLimit, boolean desc, Binary prefix, Action2<Binary, RocksIterator> fill) throws Exception {
-		if (desc)
+		if (desc) {
+			// 不存在严格小于空键 "" 的键：显式以空键为降序起点时直接返回空结果并标记桶尾
+			if (hasExclusiveStartKey && exclusiveStartKey.size() == 0)
+				return true;
 			return walkDesc(bucket, meta, exclusiveStartKey, proposeLimit, prefix, fill);
+		}
 		try (var it = bucket.getData().iterator()) {
 			var lower = meta.getKeyFirst();
 			if (exclusiveStartKey.compareTo(lower) > 0)
@@ -388,7 +392,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return check;
 		var meta = Objects.requireNonNull(d.meta);
 		var startKey = r.Argument.getExclusiveStartKey();
-		if (startKey.size() > 0 && !bucket.inBucket(meta, startKey))
+		if ((r.Argument.isHasExclusiveStartKey() || startKey.size() > 0) && !bucket.inBucket(meta, startKey))
 			return errorCode(eKeyOutOfRange);
 
 		var bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
@@ -423,7 +427,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return check;
 		var meta = Objects.requireNonNull(d.meta);
 		var startKey = r.Argument.getExclusiveStartKey();
-		if (startKey.size() > 0 && !bucket.inBucket(meta, startKey))
+		if ((r.Argument.isHasExclusiveStartKey() || startKey.size() > 0) && !bucket.inBucket(meta, startKey))
 			return errorCode(eKeyOutOfRange);
 
 		var bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),

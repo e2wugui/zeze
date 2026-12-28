@@ -144,5 +144,25 @@ public class TestManagerReregisterRetriesReadyFailure {
 		manager.reRegister();
 		monitor.invoke(manager);
 		assertEquals(2, agent.registrations, "stop() 后不得继续向 Master 注册");
+
+		// 4. resolveSafeDeadBucketDeleteDir 严格限制删除范围，绝不误删 home 或越界父目录
+		var homePath = tempDir.resolve("home-safe");
+		var meta = new Zeze.Builtin.Dbh2.BBucketMeta.Data();
+		meta.setDatabaseName("db1");
+		meta.setTableName("t1");
+		var stdDbHome = homePath.resolve("db1").resolve("t1").resolve("25501").resolve(raftName);
+		assertEquals(homePath.resolve("db1").resolve("t1").resolve("25501").toAbsolutePath().normalize().toFile(),
+				Dbh2Manager.resolveSafeDeadBucketDeleteDir(homePath.toString(), stdDbHome.toString(), raftName, meta),
+				"标准布局应精确删除 {portId} 目录");
+
+		var flatDbHome = homePath.resolve(raftName);
+		assertEquals(flatDbHome.toAbsolutePath().normalize().toFile(),
+				Dbh2Manager.resolveSafeDeadBucketDeleteDir(homePath.toString(), flatDbHome.toString(), raftName, meta),
+				"非标准扁平布局只允许删除 dbHome 自身，绝不得删除父目录 home");
+
+		assertEquals(null, Dbh2Manager.resolveSafeDeadBucketDeleteDir(homePath.toString(), homePath.toString(), raftName, meta),
+				"dbHome 等于 home 自身时不得删除");
+		assertEquals(null, Dbh2Manager.resolveSafeDeadBucketDeleteDir(homePath.toString(), tempDir.resolve("outside").toString(), raftName, meta),
+				"越出 home 目录时不得删除");
 	}
 }

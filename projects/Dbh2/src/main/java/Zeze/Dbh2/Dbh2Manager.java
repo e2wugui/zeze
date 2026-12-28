@@ -350,28 +350,45 @@ public class Dbh2Manager {
 					raftConfig.setDbHome(raftXml.getParent());
 					var raftName = Objects.requireNonNull(raftConfig.getName());
 					var sortedNames = raftConfig.getSortedNames();
-					var opLock = acquireBucketOpLock(raftName);
+					lifecycleLock.readLock().lock();
 					try {
-						if (!dbh2s.containsKey(sortedNames)) {
-							var dbh2 = openAndRegisterBucket(raftConfig);
-							dbh2s.put(sortedNames, dbh2);
-							logger.info("start: add raftName = '{}'", dbh2.getRaft().getName());
+						if (stopped)
+							throw new IllegalStateException("Dbh2Manager stopped.");
+						var opLock = acquireBucketOpLock(raftName);
+						try {
+							if (stopped)
+								throw new IllegalStateException("Dbh2Manager stopped.");
+							if (!dbh2s.containsKey(sortedNames)) {
+								var dbh2 = openAndRegisterBucket(raftConfig);
+								dbh2s.put(sortedNames, dbh2);
+								logger.info("start: add raftName = '{}'", dbh2.getRaft().getName());
+							}
+						} finally {
+							releaseBucketOpLock(raftName, opLock);
 						}
 					} finally {
-						releaseBucketOpLock(raftName, opLock);
+						lifecycleLock.readLock().unlock();
 					}
 				} catch (IOException ex) {
 					throw new RuntimeException(ex);
 				}
 			});
+			if (stopped)
+				throw new IllegalStateException("Dbh2Manager stopped.");
 			// 先启 ProxyServer 监听 Raft 端口，再连接 Master 注册，避免对外暴露未就绪端口
 			proxyServer.start();
 			masterAgent.startAndWaitConnectionReady();
+			if (stopped)
+				throw new IllegalStateException("Dbh2Manager stopped.");
 			registerToMaster();
+			if (stopped)
+				throw new IllegalStateException("Dbh2Manager stopped.");
 			started = true;
 			// 若首次 registerToMaster 与 started=true 之间发生闪断（OnSocketClose 置 false），立即补偿重注册
 			if (!masterRegisterReady && !stopped)
 				reRegister();
+			if (stopped)
+				throw new IllegalStateException("Dbh2Manager stopped.");
 			loadMonitorTimer.start();
 		} catch (Throwable ex) {
 			try {
@@ -389,6 +406,7 @@ public class Dbh2Manager {
 		if (stopped)
 			return;
 		masterRegisterReady = false;
+		var regSocket = masterAgent.getService().GetSocket();
 		var acceptorAddress = masterService.getAcceptorAddress();
 		var dbh2sAtMaster = masterAgent.register(acceptorAddress.getKey(), acceptorAddress.getValue(), dbh2s.size());
 		var dbh2sAtMasterMiss = new HashMap<String, BDbh2Config.Data>();
@@ -400,7 +418,9 @@ public class Dbh2Manager {
 		for (var dbh2 : dbh2sAtMasterMiss.values())
 			createBucket(dbh2.getDatabase(), dbh2.getTable(), dbh2.getRaftConfig());
 		masterAgent.setDbh2Ready();
-		masterRegisterReady = true;
+		// 仅在完成注册的同一条 Master 连接仍存活（或测试桩未建真实 socket）时置就绪，避免闪断重连期间覆盖 OnSocketClose 复位
+		if (!stopped && (regSocket == null || (!regSocket.isClosed() && regSocket == masterAgent.getService().GetSocket())))
+			masterRegisterReady = true;
 	}
 
 	void reRegister() {
@@ -428,7 +448,8 @@ public class Dbh2Manager {
 		double maxLoad = 0.0;
 		var hasMigrating = false;
 		long nowNanos = System.nanoTime();
-		long deadGraceNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(dbh2Config.getBucketMaxTime(), 120_000L));
+		// 30 分钟宽限期：既可安全回收 Move 后的 DEAD 源桶，又避免常规重启的慢 Follower 尚未同步 LogFinalizeMigration 就沦为僵尸
+		long deadGraceNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(dbh2Config.getBucketMaxTime(), 30 * 60_000L));
 		for (var entry : dbh2s.entrySet()) {
 			var sortedNames = entry.getKey();
 			var dbh2 = entry.getValue();
@@ -492,6 +513,41 @@ public class Dbh2Manager {
 		}
 	}
 
+	/**
+	 * 规范化校验待清理 DEAD 桶目录：
+	 * <ul>
+	 *   <li>严格位于 {@code home} 内部且非 {@code home} 自身；</li>
+	 *   <li>仅当精确匹配 {@code {home}/{db}/{table}/{portId}/{raftName}} 标准布局时删除 {@code {portId}} 父目录；</li>
+	 *   <li>非标准层级仅删除 {@code dbHome} 自身，绝不盲删父目录波及共享库或其它桶。</li>
+	 * </ul>
+	 */
+	static @Nullable File resolveSafeDeadBucketDeleteDir(String home, String dbHome, String raftName,
+														 Zeze.Builtin.Dbh2.BBucketMeta.@Nullable Data meta) {
+		var homePath = Path.of(home).toAbsolutePath().normalize();
+		var dbHomePath = Path.of(dbHome).toAbsolutePath().normalize();
+		if (!dbHomePath.startsWith(homePath) || dbHomePath.equals(homePath))
+			return null;
+		if (meta != null && !meta.getDatabaseName().isBlank() && !meta.getTableName().isBlank()) {
+			try {
+				int portId = parsePortId(raftName);
+				var expectedDbHome = homePath
+						.resolve(meta.getDatabaseName())
+						.resolve(meta.getTableName())
+						.resolve(String.valueOf(portId))
+						.resolve(raftName.replace(':', '_'))
+						.normalize();
+				if (dbHomePath.equals(expectedDbHome)) {
+					var parent = dbHomePath.getParent();
+					if (parent != null && parent.startsWith(homePath) && !parent.equals(homePath))
+						return parent.toFile();
+				}
+			} catch (IllegalArgumentException ignored) {
+				// 非标准 raftName 时回退仅删 dbHome 自身
+			}
+		}
+		return dbHomePath.toFile();
+	}
+
 	private boolean reclaimDeadBucket(String sortedNames, Dbh2 target) {
 		var raftName = target.getRaft().getName();
 		var dbHome = target.getRaft().getRaftConfig().getDbHome();
@@ -508,6 +564,7 @@ public class Dbh2Manager {
 						|| !target.getStateMachine().getTransactions().isEmpty()) {
 					return false;
 				}
+				var deadMeta = bucket.getBucketMeta();
 				dbh2s.remove(sortedNames, target);
 				deadBucketFirstSeenNanos.remove(sortedNames);
 				proxyServer.removeRaft(target.getRaft());
@@ -515,9 +572,9 @@ public class Dbh2Manager {
 				if (!hasLiveBucketWithRaftName(raftName)) {
 					dropOrphanRaftTables(raftName);
 					if (dbHome != null) {
-						var bucketDir = new File(dbHome).getParentFile();
-						if (bucketDir != null)
-							LogSequence.deletedDirectoryAndCheck(bucketDir);
+						var safeDir = resolveSafeDeadBucketDeleteDir(home, dbHome, raftName, deadMeta);
+						if (safeDir != null)
+							LogSequence.deletedDirectoryAndCheck(safeDir);
 					}
 				}
 				logger.info("reclaimDeadBucket reclaimed DEAD bucket raftName='{}'", raftName);

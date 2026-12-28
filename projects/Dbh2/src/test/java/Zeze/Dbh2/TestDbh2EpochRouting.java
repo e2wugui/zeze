@@ -83,6 +83,16 @@ public class TestDbh2EpochRouting {
 			assertEquals(0L, agent.walk(Binary.Empty, 10, false, null, 7L, 3L).getResultCode());
 			assertEquals(0L, agent.walkKey(Binary.Empty, 10, false, null, 7L, 3L).getResultCode());
 
+			// 显式空键为降序起点（hasExclusiveStartKey=true, desc=true）必须返回空结果且 bucketEnd=true（绝不误扫整桶）
+			var descEmptyWalk = agent.walk(Binary.Empty, true, 10, true, null, 7L, 3L);
+			assertEquals(0L, descEmptyWalk.getResultCode());
+			assertTrue(descEmptyWalk.Result.getKeyValues().isEmpty());
+			assertTrue(descEmptyWalk.Result.isBucketEnd());
+			var descEmptyWalkKey = agent.walkKey(Binary.Empty, true, 10, true, null, 7L, 3L);
+			assertEquals(0L, descEmptyWalkKey.getResultCode());
+			assertTrue(descEmptyWalkKey.Result.getKeys().isEmpty());
+			assertTrue(descEmptyWalkKey.Result.isBucketEnd());
+
 			// 错误 epoch=2 -> 全部返回 EPOCH_MISMATCH
 			assertEquals(Dbh2Agent.GetStatus.EPOCH_MISMATCH, agent.get("db", "t1", k, 7L, 2L).status());
 			assertEquals(AbstractDbh2.eEpochMismatch,
