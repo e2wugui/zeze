@@ -113,67 +113,73 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			conn.requireAgent(masterName);
 			return conn;
 		}
-		int separator = masterName.lastIndexOf('_');
-		if (separator <= 0)
-			throw new IllegalArgumentException("Invalid Dbh2 Master: " + masterName);
-		var cfg = new Config();
-		var sc = new ServiceConf();
-		cfg.getServiceConfMap().put(MasterAgent.eServiceName, sc);
-		sc.tryGetOrAddConnector(masterName.substring(0, separator),
-				Integer.parseInt(masterName.substring(separator + 1)), true, null);
-		var agentRef = new MasterAgent[1];
-		var masterService = new MasterAgent.Service(cfg) {
-			@Override
-			protected void OnMasterConnected(AsyncSocket so) {
-				var a = agentRef[0];
-				if (a == null || stopped)
-					return;
-				try {
-					var ep = commit.commitServiceAcceptor();
-					a.registerCommitServerAsync(so, ep.getKey(), ep.getValue(), isDraining());
-				} catch (Throwable ex) {
-					logger.warn("CommitServer OnMasterConnected register fail", ex);
-				}
-			}
-		};
-		var newAgent = new MasterAgent(cfg, null, null, masterService);
-		agentRef[0] = newAgent;
-		newAgent.startAndWaitConnectionReady();
-		MasterConnection winning;
-		boolean needStopNew = false;
+		// 串行化首次 Master 建连，杜绝并发败北的临时连接在 OnMasterConnected 抢先注册后关闭导致胜出方被 Master 摘除
 		masterLock.lock();
 		try {
-			if (stopped) {
-				needStopNew = true;
-				winning = null;
-			} else {
-				conn = master;
-				if (conn != null) {
-					needStopNew = true;
-					conn.requireAgent(masterName);
-					winning = conn;
-				} else {
-					winning = new MasterConnection(masterName, newAgent, newAgent.getAutoKey("Dbh2.TransactionId"));
-					master = winning;
-				}
+			if (stopped)
+				throw new IllegalStateException("CommitServer stopped.");
+			conn = master;
+			if (conn != null) {
+				conn.requireAgent(masterName);
+				return conn;
 			}
+			int separator = masterName.lastIndexOf('_');
+			if (separator <= 0)
+				throw new IllegalArgumentException("Invalid Dbh2 Master: " + masterName);
+			var cfg = new Config();
+			var sc = new ServiceConf();
+			cfg.getServiceConfMap().put(MasterAgent.eServiceName, sc);
+			sc.tryGetOrAddConnector(masterName.substring(0, separator),
+					Integer.parseInt(masterName.substring(separator + 1)), true, null);
+			var agentRef = new MasterAgent[1];
+			var masterService = new MasterAgent.Service(cfg) {
+				@Override
+				protected void OnMasterConnected(AsyncSocket so) {
+					var a = agentRef[0];
+					if (a == null || stopped)
+						return;
+					var current = master;
+					if (current != null && current.agent() != a)
+						return;
+					try {
+						var ep = commit.commitServiceAcceptor();
+						a.registerCommitServerAsync(so, ep.getKey(), ep.getValue(),
+								CommitServer.this::isDraining,
+								() -> !stopped && (master == null || master.agent() == a));
+					} catch (Throwable ex) {
+						logger.warn("CommitServer OnMasterConnected register fail", ex);
+					}
+				}
+			};
+			var newAgent = new MasterAgent(cfg, null, null, masterService);
+			agentRef[0] = newAgent;
+			try {
+				newAgent.startAndWaitConnectionReady();
+			} catch (Throwable ex) {
+				try {
+					newAgent.stop();
+				} catch (Throwable cleanup) {
+					ex.addSuppressed(cleanup);
+				}
+				throw ex;
+			}
+			if (stopped) {
+				newAgent.stop();
+				throw new IllegalStateException("CommitServer stopped.");
+			}
+			var winning = new MasterConnection(masterName, newAgent, newAgent.getAutoKey("Dbh2.TransactionId"));
+			master = winning;
+			// 首次建连后同步确认一次注册，确保调用方拿到返回时 Master 已登记该协调器
+			try {
+				var ep = commit.commitServiceAcceptor();
+				winning.agent().registerCommitServer(ep.getKey(), ep.getValue(), isDraining());
+			} catch (Throwable ex) {
+				logger.warn("CommitServer initial registerCommitServer fail (will retry on reconnect): {}", ex.getMessage());
+			}
+			return winning;
 		} finally {
 			masterLock.unlock();
 		}
-		if (needStopNew) {
-			newAgent.stop();
-			if (winning == null)
-				throw new IllegalStateException("CommitServer stopped.");
-			return winning;
-		}
-		// 首次建连后同步确认一次注册，确保调用方拿到返回时 Master 已登记该协调器
-		try {
-			var ep = commit.commitServiceAcceptor();
-			winning.agent().registerCommitServer(ep.getKey(), ep.getValue(), isDraining());
-		} catch (Throwable ex) {
-			logger.warn("CommitServer initial registerCommitServer fail (will retry on reconnect): {}", ex.getMessage());
-		}
-		return winning;
 	}
 
 	@Override

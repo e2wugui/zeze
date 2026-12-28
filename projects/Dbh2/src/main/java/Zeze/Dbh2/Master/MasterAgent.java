@@ -1,6 +1,9 @@
 package Zeze.Dbh2.Master;
 
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
+import Zeze.Util.KVNotNull;
+import Zeze.Util.TaskSpec;
 import Zeze.Builtin.Dbh2.Master.AbortMigration;
 import Zeze.Builtin.Dbh2.Master.BCommitServerList;
 import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
@@ -47,9 +50,9 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	private final Service service;
 	private final @Nullable ProtocolHandle<CreateBucket> createBucketHandle;
 	private final @Nullable ProtocolHandle<DestroyBucket> destroyBucketHandle;
-	private volatile @Nullable Consumer<BCommitServerList.Data> commitServersListener;
+	private volatile @Nullable BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> commitServersListener;
 
-	public void setCommitServersListener(@Nullable Consumer<BCommitServerList.Data> listener) {
+	public void setCommitServersListener(@Nullable BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> listener) {
 		commitServersListener = listener;
 	}
 
@@ -192,7 +195,7 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	protected long ProcessNotifyCommitServers(NotifyCommitServers p) {
 		var listener = commitServersListener;
 		if (listener != null)
-			listener.accept(p.Argument);
+			listener.accept(p.getSender(), p.Argument);
 		return 0;
 	}
 
@@ -206,40 +209,95 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 			throw new RuntimeException("registerCommitServer error=" + IModule.getErrorCode(r.getResultCode()));
 	}
 
-	public void registerCommitServerAsync(AsyncSocket socket, String host, int port, boolean draining) {
+	public void registerCommitServerAsync(AsyncSocket socket, String host, int port,
+										  BooleanSupplier drainingSupplier, BooleanSupplier isStillActive) {
+		registerCommitServerAsyncWithRetry(socket, host, port, drainingSupplier, isStillActive, 1_000L);
+	}
+
+	private void registerCommitServerAsyncWithRetry(AsyncSocket socket, String host, int port,
+													BooleanSupplier drainingSupplier, BooleanSupplier isStillActive,
+													long retryDelayMs) {
+		if (socket.isClosed() || !isStillActive.getAsBoolean())
+			return;
+		boolean draining = drainingSupplier.getAsBoolean();
 		var r = new RegisterCommitServer();
 		r.Argument.setHost(host);
 		r.Argument.setPort(port);
 		r.Argument.setDraining(draining);
 		if (!r.Send(socket, __ -> {
-			if (r.getResultCode() != 0)
-				logger.warn("registerCommitServerAsync fail {}:{} draining={} rc={}",
-						host, port, draining, IModule.getErrorCode(r.getResultCode()));
+			if (r.getResultCode() != 0) {
+				logger.warn("registerCommitServerAsync fail {}:{} draining={} rc={}, retry in {}ms",
+						host, port, draining, IModule.getErrorCode(r.getResultCode()), retryDelayMs);
+				scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
+			}
 			return 0;
 		}, 15_000)) {
-			logger.warn("registerCommitServerAsync send fail {}:{} draining={}", host, port, draining);
+			logger.warn("registerCommitServerAsync send fail {}:{} draining={}, retry in {}ms",
+					host, port, draining, retryDelayMs);
+			scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
 		}
+	}
+
+	private void scheduleRegisterRetry(AsyncSocket socket, String host, int port,
+									   BooleanSupplier drainingSupplier, BooleanSupplier isStillActive,
+									   long retryDelayMs) {
+		if (socket.isClosed() || !isStillActive.getAsBoolean())
+			return;
+		long nextDelay = Math.min(5_000L, retryDelayMs * 2L);
+		TaskSpec.ofAction(() -> registerCommitServerAsyncWithRetry(
+				socket, host, port, drainingSupplier, isStillActive, nextDelay))
+				.name("MasterAgent.RetryRegisterCommitServer").scheduleNow(retryDelayMs);
+	}
+
+	public KVNotNull<AsyncSocket, BCommitServerList.Data> subscribeCommitServersWithSocket() {
+		var so = service.GetSocket();
+		var r = new SubscribeCommitServers();
+		r.SendForWait(so, 15_000).await();
+		if (r.getResultCode() != 0)
+			throw new RuntimeException("subscribeCommitServers error=" + IModule.getErrorCode(r.getResultCode()));
+		return KVNotNull.create(so, r.Result);
 	}
 
 	public BCommitServerList.Data subscribeCommitServers() {
-		var r = new SubscribeCommitServers();
-		r.SendForWait(service.GetSocket(), 15_000).await();
-		if (r.getResultCode() != 0)
-			throw new RuntimeException("subscribeCommitServers error=" + IModule.getErrorCode(r.getResultCode()));
-		return r.Result;
+		return subscribeCommitServersWithSocket().getValue();
 	}
 
-	public void subscribeCommitServersAsync(AsyncSocket socket, Consumer<BCommitServerList.Data> callback) {
+	public void subscribeCommitServersAsync(AsyncSocket socket,
+											BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> callback,
+											BooleanSupplier isStillActive) {
+		subscribeCommitServersAsyncWithRetry(socket, callback, isStillActive, 1_000L);
+	}
+
+	private void subscribeCommitServersAsyncWithRetry(AsyncSocket socket,
+													  BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> callback,
+													  BooleanSupplier isStillActive, long retryDelayMs) {
+		if (socket.isClosed() || !isStillActive.getAsBoolean())
+			return;
 		var r = new SubscribeCommitServers();
 		if (!r.Send(socket, __ -> {
-			if (r.getResultCode() == 0)
-				callback.accept(r.Result);
-			else
-				logger.warn("subscribeCommitServersAsync fail rc={}", IModule.getErrorCode(r.getResultCode()));
+			if (r.getResultCode() == 0) {
+				callback.accept(socket, r.Result);
+			} else {
+				logger.warn("subscribeCommitServersAsync fail rc={}, retry in {}ms",
+						IModule.getErrorCode(r.getResultCode()), retryDelayMs);
+				scheduleSubscribeRetry(socket, callback, isStillActive, retryDelayMs);
+			}
 			return 0;
 		}, 15_000)) {
-			logger.warn("subscribeCommitServersAsync send fail");
+			logger.warn("subscribeCommitServersAsync send fail, retry in {}ms", retryDelayMs);
+			scheduleSubscribeRetry(socket, callback, isStillActive, retryDelayMs);
 		}
+	}
+
+	private void scheduleSubscribeRetry(AsyncSocket socket,
+										BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> callback,
+										BooleanSupplier isStillActive, long retryDelayMs) {
+		if (socket.isClosed() || !isStillActive.getAsBoolean())
+			return;
+		long nextDelay = Math.min(5_000L, retryDelayMs * 2L);
+		TaskSpec.ofAction(() -> subscribeCommitServersAsyncWithRetry(
+				socket, callback, isStillActive, nextDelay))
+				.name("MasterAgent.RetrySubscribeCommitServers").scheduleNow(retryDelayMs);
 	}
 
 	public static class Service extends Zeze.Net.Service {

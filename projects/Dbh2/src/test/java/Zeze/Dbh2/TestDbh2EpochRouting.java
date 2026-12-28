@@ -273,6 +273,22 @@ public class TestDbh2EpochRouting {
 			assertNull(table.walk(null, 0, (k, v) -> true));
 			assertNull(table.walkKey(null, -5, k -> true));
 			assertEquals(0, walkCalls.get(), "proposeLimit<=0 不得发起任何桶 RPC");
+
+			// 3. putBuckets 按拓扑 epochSum 单调不减合并，迟到的旧快照绝不覆盖已生效的高 epoch 拓扑
+			var newerMeta = meta.copy();
+			newerMeta.setEpoch(3L);
+			var newerTable = new MasterTable.Data();
+			newerTable.getBuckets().put(Binary.Empty, newerMeta);
+			manager.putBuckets(newerTable, "127.0.0.1_11000", "db", "t1");
+			assertEquals(3L, manager.locateBucketMeta(stubMaster, "127.0.0.1_11000", "db", "t1", Binary.Empty).getEpoch());
+
+			var staleOldTable = new MasterTable.Data();
+			var staleMeta = meta.copy();
+			staleMeta.setEpoch(1L);
+			staleOldTable.getBuckets().put(Binary.Empty, staleMeta);
+			manager.putBuckets(staleOldTable, "127.0.0.1_11000", "db", "t1");
+			assertEquals(3L, manager.locateBucketMeta(stubMaster, "127.0.0.1_11000", "db", "t1", Binary.Empty).getEpoch(),
+					"迟到的低 epoch 快照不得回退覆盖已缓存的高 epoch 拓扑");
 		} finally {
 			manager.stop();
 			stubAgent.close();

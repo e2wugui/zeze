@@ -64,11 +64,11 @@ public class Dbh2AgentManager extends ReentrantLock {
 	}
 
 	private volatile @Nullable MasterConnection master;
+	private final ReentrantLock masterInitLock = new ReentrantLock();
+	private volatile @Nullable AsyncSocket activeMasterSocket;
 	// master -> database -> table -> MasterTable.Data
 	private final ConcurrentHashMap<String, ConcurrentHashMap<String, ConcurrentHashMap<String, MasterTable.Data>>>
 			buckets = new ConcurrentHashMap<>();
-	private final ConcurrentHashMap<String, AtomicLong> tableReloadSeqs = new ConcurrentHashMap<>();
-	private final ConcurrentHashMap<String, Long> tableAppliedReloadSeqs = new ConcurrentHashMap<>();
 
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private final BucketClientPool bucketPool;
@@ -78,7 +78,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private volatile boolean discoveredFromMaster;
 	private long lastCommitServersVersion = -1L;
 	private final ReentrantLock commitConnectorLock = new ReentrantLock();
-	private final HashSet<KVNotNull<String, Integer>> managedCommitConnectors = new HashSet<>();
+	private final AtomicLong lastFallbackSubscribeNanos = new AtomicLong();
 	// 随机起始索引：避免 N 台业务服冷启动齐刷刷把首波请求压向第 1 台 CommitServer
 	private final AtomicInteger nextCommitServerIndex = new AtomicInteger(
 			ThreadLocalRandom.current().nextInt(0, Integer.MAX_VALUE));
@@ -113,16 +113,21 @@ public class Dbh2AgentManager extends ReentrantLock {
 		return commitServers;
 	}
 
+	void onMasterCommitServers(BCommitServerList.Data list) {
+		onMasterCommitServers(null, list);
+	}
+
 	/**
 	 * 收到 Master 下发的活跃 CommitServer 列表（订阅响应或实时推送）：
 	 * <ul>
+	 *   <li>绑定当前活跃 Master socket，丢弃 Master 重启前旧连接滞留的乱序高版本推送；</li>
 	 *   <li>按 Master 递增版本号单调演进，丢弃乱序到达的旧版本视图；</li>
 	 *   <li>非空时切换为 Master 权威动态列表，串行对齐连接器；</li>
-	 *   <li>为空时：若此前未走 Master 自动发现（纯静态配置场景）则保留静态 CommitServerAddress，
-	 *       若已走 Master 自动发现则同步清空，避免复活已排空下线的静态地址。</li>
+	 *   <li>为空且 {@code version == 0} 时（Master 刚重启、CommitServer 尚未重连注册）保留现有健康连接不断流；
+	 *       仅 {@code version > 0} 的真实摘除/排空空列表才清空。</li>
 	 * </ul>
 	 */
-	void onMasterCommitServers(BCommitServerList.Data list) {
+	void onMasterCommitServers(@Nullable AsyncSocket source, BCommitServerList.Data list) {
 		var discovered = new ArrayList<KVNotNull<String, Integer>>(list.getServers().size());
 		for (var info : list.getServers()) {
 			if (!info.isDraining() && !info.getHost().isBlank() && info.getPort() > 0)
@@ -134,6 +139,9 @@ public class Dbh2AgentManager extends ReentrantLock {
 		try {
 			if (stopped)
 				return;
+			var activeSo = activeMasterSocket;
+			if (source != null && activeSo != null && source != activeSo)
+				return;
 			long version = list.getVersion();
 			if (version < lastCommitServersVersion)
 				return;
@@ -141,7 +149,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 			if (!discovered.isEmpty()) {
 				discoveredFromMaster = true;
 				next = List.copyOf(new LinkedHashSet<>(discovered));
-			} else if (discoveredFromMaster) {
+			} else if (discoveredFromMaster && version > 0L) {
 				next = List.of();
 			} else {
 				return;
@@ -162,21 +170,11 @@ public class Dbh2AgentManager extends ReentrantLock {
 		try {
 			if (stopped)
 				return;
-			var desired = new LinkedHashSet<>(this.commitServers);
-			var it = managedCommitConnectors.iterator();
-			while (it.hasNext()) {
-				var existing = it.next();
-				if (!desired.contains(existing)) {
-					commitAgent.removeConnector(existing.getKey(), existing.getValue());
-					it.remove();
-				}
-			}
-			if (started) {
-				for (var ep : desired) {
-					commitAgent.ensureConnector(ep.getKey(), ep.getValue());
-					managedCommitConnectors.add(ep);
-				}
-			}
+			var desired = this.commitServers;
+			var desiredKeys = new HashSet<String>(desired.size() * 2);
+			for (var ep : desired)
+				desiredKeys.add(ep.getKey() + "_" + ep.getValue());
+			commitAgent.reconcileConnectors(desiredKeys, desired, started);
 		} finally {
 			commitConnectorLock.unlock();
 		}
@@ -207,7 +205,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 			var conn = master;
 			if (conn != null) {
 				try {
-					onMasterCommitServers(conn.agent().subscribeCommitServers());
+					var res = conn.agent().subscribeCommitServersWithSocket();
+					onMasterCommitServers(res.getKey(), res.getValue());
 				} catch (Throwable ex) {
 					logger.warn("commit fallback subscribeCommitServers fail: {}", ex.getMessage());
 				}
@@ -250,6 +249,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 			} catch (CommitAgent.PreSendConnectException | CommitAgent.ServerDrainingException ex) {
 				// 仅在字节尚未发出或对端明确处于 draining 拒收时安全切换下一个 CommitServer；
 				// 已发包后的未知超时/断连绝不换节点重发，避免双写。
+				if (!this.commitServers.contains(endpoint))
+					commitAgent.removeConnector(endpoint.getKey(), endpoint.getValue());
 				if (lastFailoverEx != null)
 					ex.addSuppressed(lastFailoverEx);
 				lastFailoverEx = ex;
@@ -270,7 +271,24 @@ public class Dbh2AgentManager extends ReentrantLock {
 				throw ex;
 			}
 		}
+		// 全部候选均发包前/排空失败时，节流异步补拉 Master 活跃协调器列表兜底自愈
+		triggerThrottledCommitServerResubscribe();
 		throw Objects.requireNonNull(lastFailoverEx);
+	}
+
+	private void triggerThrottledCommitServerResubscribe() {
+		var conn = master;
+		var so = activeMasterSocket;
+		if (stopped || conn == null || so == null || so.isClosed())
+			return;
+		long now = System.nanoTime();
+		long prev = lastFallbackSubscribeNanos.get();
+		if (prev != 0L && (now - prev) < 1_000_000_000L)
+			return;
+		if (lastFallbackSubscribeNanos.compareAndSet(prev, now)) {
+			conn.agent().subscribeCommitServersAsync(so, this::onMasterCommitServers,
+					() -> !stopped && activeMasterSocket == so);
+		}
 	}
 
 	private void reloadTablesForBatches(BPrepareBatches.Data batches) {
@@ -385,68 +403,84 @@ public class Dbh2AgentManager extends ReentrantLock {
 		var connection = master;
 		if (connection != null)
 			return connection.requireAgent(masterName);
-		var config1 = new Config();
-		var serviceConf = new ServiceConf();
-		int separator = masterName.lastIndexOf('_');
-		if (separator <= 0)
-			throw new IllegalArgumentException("Invalid Dbh2 Master: " + masterName);
-		config1.getServiceConfMap().put(MasterAgent.eServiceName, serviceConf);
-		serviceConf.tryGetOrAddConnector(masterName.substring(0, separator),
-				Integer.parseInt(masterName.substring(separator + 1)), true, null);
-		var agentRef = new MasterAgent[1];
-		var masterService = new MasterAgent.Service(config1) {
-			@Override
-			protected void OnMasterConnected(AsyncSocket so) {
-				var a = agentRef[0];
-				if (a == null || stopped)
-					return;
-				lock();
-				try {
-					// 新建或重连 Master 会话后重置版本基线，确保 Master 重启后从 0 开始的版本可被接收
-					lastCommitServersVersion = -1L;
-				} finally {
-					unlock();
-				}
-				a.subscribeCommitServersAsync(so, Dbh2AgentManager.this::onMasterCommitServers);
-			}
-		};
-		var newAgent = new MasterAgent(config1, null, null, masterService);
-		agentRef[0] = newAgent;
-		newAgent.setCommitServersListener(this::onMasterCommitServers);
-		newAgent.startAndWaitConnectionReady();
-		MasterAgent winning;
-		boolean needStopNew = false;
-		lock();
+		masterInitLock.lock();
 		try {
-			if (stopped) {
-				needStopNew = true;
-				winning = null;
-			} else {
-				connection = master;
-				if (connection != null) {
-					needStopNew = true;
-					winning = connection.requireAgent(masterName);
+			if (stopped)
+				throw new IllegalStateException("Dbh2AgentManager stopped.");
+			connection = master;
+			if (connection != null)
+				return connection.requireAgent(masterName);
+			var config1 = new Config();
+			var serviceConf = new ServiceConf();
+			int separator = masterName.lastIndexOf('_');
+			if (separator <= 0)
+				throw new IllegalArgumentException("Invalid Dbh2 Master: " + masterName);
+			config1.getServiceConfMap().put(MasterAgent.eServiceName, serviceConf);
+			serviceConf.tryGetOrAddConnector(masterName.substring(0, separator),
+					Integer.parseInt(masterName.substring(separator + 1)), true, null);
+			var agentRef = new MasterAgent[1];
+			var masterService = new MasterAgent.Service(config1) {
+				@Override
+				protected void OnMasterConnected(AsyncSocket so) {
+					var a = agentRef[0];
+					if (a == null || stopped)
+						return;
+					lock();
+					try {
+						if (stopped)
+							return;
+						var cur = master;
+						if (cur != null && cur.agent() != a)
+							return;
+						// 绑定当前 Master 会话 socket 并重置版本基线，隔离旧连接滞留高版本推送
+						activeMasterSocket = so;
+						lastCommitServersVersion = -1L;
+					} finally {
+						unlock();
+					}
+					a.subscribeCommitServersAsync(so, Dbh2AgentManager.this::onMasterCommitServers,
+							() -> !stopped && activeMasterSocket == so);
+				}
+			};
+			var newAgent = new MasterAgent(config1, null, null, masterService);
+			agentRef[0] = newAgent;
+			newAgent.setCommitServersListener(this::onMasterCommitServers);
+			try {
+				newAgent.startAndWaitConnectionReady();
+			} catch (Throwable ex) {
+				try {
+					newAgent.stop();
+				} catch (Throwable cleanup) {
+					ex.addSuppressed(cleanup);
+				}
+				throw ex;
+			}
+			boolean stopNew = false;
+			lock();
+			try {
+				if (stopped) {
+					stopNew = true;
 				} else {
 					master = new MasterConnection(masterName, newAgent);
-					winning = newAgent;
 				}
+			} finally {
+				unlock();
 			}
-		} finally {
-			unlock();
-		}
-		if (needStopNew) {
-			newAgent.stop();
-			if (winning == null)
+			if (stopNew) {
+				newAgent.stop();
 				throw new IllegalStateException("Dbh2AgentManager stopped.");
-			return winning;
+			}
+			// 首次建连同步拉取一次活跃 CommitServer 列表，避免首笔提交前还没收到异步推送
+			try {
+				var res = newAgent.subscribeCommitServersWithSocket();
+				onMasterCommitServers(res.getKey(), res.getValue());
+			} catch (Throwable ex) {
+				logger.warn("initial subscribeCommitServers fail (will retry on reconnect/commit): {}", ex.getMessage());
+			}
+			return newAgent;
+		} finally {
+			masterInitLock.unlock();
 		}
-		// 首次建连同步拉取一次活跃 CommitServer 列表，避免首笔提交前还没收到异步推送
-		try {
-			onMasterCommitServers(winning.subscribeCommitServers());
-		} catch (Throwable ex) {
-			logger.warn("initial subscribeCommitServers fail (will retry on reconnect/commit): {}", ex.getMessage());
-		}
-		return winning;
 	}
 
 	public MasterAgent openDatabase(String masterName, String databaseName) {
@@ -553,38 +587,52 @@ public class Dbh2AgentManager extends ReentrantLock {
 					   String databaseName, String tableName) {
 		if (stopped)
 			throw new IllegalStateException("Dbh2AgentManager stopped.");
-		var tKey = tableKey(masterName, databaseName, tableName);
-		long seq = tableReloadSeqs.computeIfAbsent(tKey, __ -> new AtomicLong()).incrementAndGet();
 		var masterTable = Objects.requireNonNull(masterAgent).getBuckets(databaseName, tableName);
 		logger.info("reload: master={} db={} table={} buckets={}",
 				masterName, databaseName, tableName, masterTable.getBuckets().size());
-		putBucketsInternal(Objects.requireNonNull(masterTable), masterName, databaseName, tableName, seq);
+		putBuckets(Objects.requireNonNull(masterTable), masterName, databaseName, tableName);
 	}
 
+	private static long tableEpochSum(MasterTable.Data table) {
+		long sum = 0L;
+		for (var b : table.buckets())
+			sum += b.getEpoch();
+		return sum;
+	}
+
+	private static long tableBucketIdSum(MasterTable.Data table) {
+		long sum = 0L;
+		for (var b : table.buckets())
+			sum += b.getBucketId();
+		return sum;
+	}
+
+	/**
+	 * 基于拓扑演进的单调不变量（Split 使 epochSum >= +3，Move 使 epochSum +1 且 bucketIdSum 递增，永不回退）
+	 * 合并路由快照，彻底消除并发 reload / 迟到 createTableAsync 的旧拓扑覆盖新拓扑问题。
+	 */
 	public void putBuckets(MasterTable.Data buckets, String masterName, String databaseName, String tableName) {
-		var tKey = tableKey(masterName, databaseName, tableName);
-		long seq = tableReloadSeqs.computeIfAbsent(tKey, __ -> new AtomicLong()).incrementAndGet();
-		putBucketsInternal(buckets, masterName, databaseName, tableName, seq);
-	}
-
-	private void putBucketsInternal(MasterTable.Data buckets, String masterName,
-									String databaseName, String tableName, long seq) {
 		if (buckets.getBuckets().isEmpty()) {
 			logger.warn("putBuckets ignored empty snapshot: master={} db={} table={}",
 					masterName, databaseName, tableName);
 			return;
 		}
-		var tKey = tableKey(masterName, databaseName, tableName);
+		long incomingEpochSum = tableEpochSum(buckets);
+		long incomingIdSum = tableBucketIdSum(buckets);
 		lock();
 		try {
 			if (stopped)
 				throw new IllegalStateException("Dbh2AgentManager stopped.");
-			var prevApplied = tableAppliedReloadSeqs.get(tKey);
-			if (prevApplied != null && seq < prevApplied)
-				return;
-			tableAppliedReloadSeqs.put(tKey, seq);
 			var m = this.buckets.computeIfAbsent(masterName, __ -> new ConcurrentHashMap<>());
 			var db = m.computeIfAbsent(databaseName, __ -> new ConcurrentHashMap<>());
+			var existing = db.get(tableName);
+			if (existing != null) {
+				long existingEpochSum = tableEpochSum(existing);
+				if (incomingEpochSum < existingEpochSum)
+					return;
+				if (incomingEpochSum == existingEpochSum && incomingIdSum < tableBucketIdSum(existing))
+					return;
+			}
 			db.put(tableName, buckets);
 		} finally {
 			unlock();

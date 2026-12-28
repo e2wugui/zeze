@@ -417,6 +417,49 @@ public class TestMultiCommitServerAndResolve {
 			manager.onMasterCommitServers(emptyV3);
 			assertTrue(manager.getCommitServers().isEmpty(),
 					"动态发现后收到空列表必须清空，不得复活可能已排空的静态 CommitServerAddress");
+
+			// 1b. Master 重启会话隔离 & version=0 初始空列表不拆健康连接
+			var v4 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			v4.setVersion(4L);
+			v4.getServers().add(new Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data("127.0.0.1", 22004, false));
+			var svc = new Zeze.Net.Service("test-session-isolation");
+			var oldMasterSock = newStubSocket(svc, false);
+			var newMasterSock = newStubSocket(svc, false);
+			var activeSockField = Dbh2AgentManager.class.getDeclaredField("activeMasterSocket");
+			activeSockField.setAccessible(true);
+			var verField = Dbh2AgentManager.class.getDeclaredField("lastCommitServersVersion");
+			verField.setAccessible(true);
+
+			activeSockField.set(manager, oldMasterSock);
+			manager.onMasterCommitServers(oldMasterSock, v4);
+			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22004)),
+					manager.getCommitServers());
+
+			// 模拟 Master 重启重连新 socket：重置版本基线，先收到 (v=0, []) 不得清空现有健康列表
+			activeSockField.set(manager, newMasterSock);
+			verField.setLong(manager, -1L);
+			var restartEmptyV0 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			restartEmptyV0.setVersion(0L);
+			manager.onMasterCommitServers(newMasterSock, restartEmptyV0);
+			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22004)),
+					manager.getCommitServers(), "Master 重启后收到 (v=0, []) 不得清空现有健康 CommitServer");
+
+			// 旧 Master socket 滞留的高版本 v10 推送必须被会话代次隔离拦截，不得覆盖或卡死新 Master 版本
+			var staleOldMasterV10 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			staleOldMasterV10.setVersion(10L);
+			staleOldMasterV10.getServers().add(new Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data("127.0.0.1", 22099, false));
+			manager.onMasterCommitServers(oldMasterSock, staleOldMasterV10);
+			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22004)),
+					manager.getCommitServers(), "旧 Master 连接滞留的高版本推送必须被丢弃");
+			assertEquals(0L, verField.getLong(manager), "旧 Master 连接不得抬高新会话的 lastCommitServersVersion");
+
+			// 新 Master 真实更新 v1 正常生效
+			var newMasterV1 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			newMasterV1.setVersion(1L);
+			newMasterV1.getServers().add(new Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data("127.0.0.1", 22005, false));
+			manager.onMasterCommitServers(newMasterSock, newMasterV1);
+			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22005)),
+					manager.getCommitServers());
 		} finally {
 			manager.stop();
 		}
