@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.Master.AbortMigration;
 import Zeze.Builtin.Dbh2.Master.BeginMigration;
@@ -38,6 +39,8 @@ public class MasterDatabase {
 	private final String databaseName;
 	private final RocksDatabase rocksDb;
 	private final ConcurrentHashMap<String, MasterTable.Data> tables = new ConcurrentHashMap<>();
+	// 按表名串行化首次建表流程（与 tables 隔离，建表 RPC 期间既不向 tables 暴露半成品也不阻塞其它操作）
+	private final ConcurrentHashMap<String, ReentrantLock> creatingTableLocks = new ConcurrentHashMap<>();
 	private final RocksDatabase.Table rocksTables;
 	// 正在锁外建目标桶的 sourceBucketId 预占位集合，避免持 table.lock() 跨 30s CreateBucket/InitBucket RPC
 	private final ConcurrentHashMap<String, Set<Long>> inFlightMigrations = new ConcurrentHashMap<>();
@@ -105,54 +108,63 @@ public class MasterDatabase {
 	}
 
 	public @Nullable Data createTable(String tableName, OutObject<Boolean> outIsNew) throws Exception {
+		if (!Master.isValidTableName(tableName))
+			throw new IllegalArgumentException("invalid table name: " + tableName);
 		outIsNew.value = false;
-		while (true) {
-			var table = tables.computeIfAbsent(tableName, __ -> new MasterTable.Data());
-			table.lock();
-			try {
-				if (table.created) {
-					logger.info("create table exist: {}.{}", databaseName, tableName);
-					return table;
-				}
-				if (tables.get(tableName) != table)
-					continue;
+		var existing = tables.get(tableName);
+		if (existing != null && existing.created) {
+			logger.info("create table exist: {}.{}", databaseName, tableName);
+			return existing;
+		}
 
-				outIsNew.value = true;
-				var managers = master.choiceManagers();
-				if (managers.size() < master.getDbh2Config().getRaftClusterCount()) {
-					logger.warn("managers.size({}) < raftClusterCount({})",
-							managers.size(), master.getDbh2Config().getRaftClusterCount());
-					tables.remove(tableName, table);
-					return null;
-				}
-
-				var bucket = new BBucketMeta.Data();
-				bucket.setBucketId(master.nextBucketId());
-				bucket.setEpoch(1L);
-				bucket.setDatabaseName(databaseName);
-				bucket.setTableName(tableName);
-				bucket.setKeyFirst(Binary.Empty);
-				bucket.setKeyLast(Binary.Empty);
-
-				var raftNames = buildRaftConfig(bucket, managers);
-				table.buckets.put(bucket.getKeyFirst(), bucket);
-				try {
-					createBucketRafts(managers, bucket, raftNames);
-					initBucket(bucket, 0L);
-					table.created = true;
-					saveTableRocks(tableName, table);
-				} catch (Exception e) {
-					table.buckets.remove(bucket.getKeyFirst());
-					table.created = false;
-					tables.remove(tableName, table);
-					destroyBucketRafts(managers, bucket, raftNames);
-					throw e;
-				}
-			} finally {
-				table.unlock();
+		var createLock = creatingTableLocks.computeIfAbsent(tableName, __ -> new ReentrantLock());
+		createLock.lock();
+		try {
+			existing = tables.get(tableName);
+			if (existing != null && existing.created) {
+				logger.info("create table exist: {}.{}", databaseName, tableName);
+				return existing;
 			}
+
+			var managers = master.choiceManagers();
+			if (managers.size() < master.getDbh2Config().getRaftClusterCount()) {
+				logger.warn("managers.size({}) < raftClusterCount({})",
+						managers.size(), master.getDbh2Config().getRaftClusterCount());
+				return null;
+			}
+
+			var table = new MasterTable.Data();
+			var bucket = new BBucketMeta.Data();
+			bucket.setBucketId(master.nextBucketId());
+			bucket.setEpoch(1L);
+			bucket.setDatabaseName(databaseName);
+			bucket.setTableName(tableName);
+			bucket.setKeyFirst(Binary.Empty);
+			bucket.setKeyLast(Binary.Empty);
+
+			var raftNames = buildRaftConfig(bucket, managers);
+			table.buckets.put(bucket.getKeyFirst(), bucket);
+			try {
+				createBucketRafts(managers, bucket, raftNames);
+				initBucket(bucket, 0L);
+				table.created = true;
+				saveTableRocks(tableName, table);
+				tables.put(tableName, table);
+			} catch (Throwable t) {
+				try {
+					destroyBucketRafts(managers, bucket, raftNames);
+				} catch (Throwable cleanup) {
+					t.addSuppressed(cleanup);
+				}
+				throw Task.forceThrow(t);
+			}
+			outIsNew.value = true;
 			logger.info("create table new: {}.{}", databaseName, tableName);
 			return table;
+		} finally {
+			if (tables.containsKey(tableName))
+				creatingTableLocks.remove(tableName, createLock);
+			createLock.unlock();
 		}
 	}
 

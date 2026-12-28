@@ -38,7 +38,7 @@ public class TestMasterPersistsIdentityBeforePublication {
 			var allocated = master.nextBucketPortId("manager");
 			assertTrue(walSyncs(database) > before, "身份返回前必须完成一次真实 WAL sync");
 			var seed = (RocksDatabase.Table)field(master, "seedTable");
-			assertEquals(allocated, ByteBuffer.Wrap(seed.get("manager".getBytes(StandardCharsets.UTF_8))).ReadInt());
+			assertEquals(allocated, ByteBuffer.Wrap(seed.get("port:manager".getBytes(StandardCharsets.UTF_8))).ReadInt());
 		} finally {
 			master.close();
 		}

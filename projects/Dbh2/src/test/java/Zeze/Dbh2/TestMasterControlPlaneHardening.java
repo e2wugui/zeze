@@ -1,0 +1,175 @@
+package Zeze.Dbh2;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import harness.Fast;
+import java.net.SocketAddress;
+import java.nio.file.Path;
+import java.util.List;
+import Zeze.Builtin.Dbh2.Master.CreateDatabase;
+import Zeze.Builtin.Dbh2.Master.CreateTable;
+import Zeze.Builtin.Dbh2.Master.GetBuckets;
+import Zeze.Builtin.Dbh2.Master.Register;
+import Zeze.Builtin.Dbh2.Master.TryLock;
+import Zeze.Builtin.Dbh2.Master.UnLock;
+import Zeze.Config;
+import Zeze.Dbh2.Master.Master;
+import Zeze.Net.AsyncSocket;
+import Zeze.Net.Service;
+import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.Database;
+import Zeze.Transaction.DatabaseMySql;
+import Zeze.Transaction.Procedure;
+import Zeze.Util.RocksDatabase;
+import Zeze.Util.TimeThrottle;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Master 控制面加固回归测试：
+ * 1) TryLock 租期到期可接管（避免持锁进程崩溃永久死锁）与 UnLock 正常释放；
+ * 2) CreateTable 表名路径穿越拦截与 Manager 不足返回 eTooFewManager；
+ * 3) Register 校验合法性并清理全部同身份重复连接；
+ * 4) nextBucketPortId 使用独立命名空间前缀，不与 __bucket_id__ / __migration_id__ 冲突。
+ */
+@Fast
+public class TestMasterControlPlaneHardening {
+
+	private static AsyncSocket stubSocket(Service service) {
+		return new AsyncSocket(service) {
+			@Override
+			public Type getType() {
+				return Type.eServerSocket;
+			}
+
+			@Override
+			protected void doClose(@Nullable Throwable ex, boolean gracefully) {
+			}
+
+			@Override
+			public boolean Send(byte[] bytes, int offset, int length) {
+				return !isClosed();
+			}
+
+			@Override
+			public @Nullable TimeThrottle getTimeThrottle() {
+				return null;
+			}
+
+			@Override
+			public @Nullable SocketAddress getRemoteAddress() {
+				return null;
+			}
+		};
+	}
+
+	@Test
+	void testTryLockLeaseExpiryAndUnlock(@TempDir Path tempDir) throws Exception {
+		var master = new Master(tempDir.resolve("master-lock").toString(), new Config());
+		try {
+			var procTryLock = Master.class.getDeclaredMethod("ProcessTryLockRequest", TryLock.class);
+			procTryLock.setAccessible(true);
+			var procUnLock = Master.class.getDeclaredMethod("ProcessUnLockRequest", UnLock.class);
+			procUnLock.setAccessible(true);
+
+			// 1. 首次 TryLock 成功，二次立即 TryLock 被拒
+			assertEquals(0L, procTryLock.invoke(master, new TryLock()));
+			assertEquals(master.errorCode(TryLock.eLockNotExists), procTryLock.invoke(master, new TryLock()));
+
+			// 2. 写入已过期租期（模拟前任持锁节点崩溃超时）：新节点必须可成功接管
+			var dataTableField = Master.class.getDeclaredField("zezeDataTable");
+			dataTableField.setAccessible(true);
+			var dataTable = (RocksDatabase.Table)dataTableField.get(master);
+			var expired = new Database.DataWithVersion();
+			expired.data = ByteBuffer.Allocate();
+			expired.version = (System.currentTimeMillis() / 1000L) - 5L;
+			var bb = ByteBuffer.Allocate();
+			expired.encode(bb);
+			dataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
+					DatabaseMySql.keyOfLock.length, bb.Bytes, 0, bb.size());
+
+			assertEquals(0L, procTryLock.invoke(master, new TryLock()),
+					"TryLock 租期过期后必须允许接管，避免永久死锁");
+
+			// 3. UnLock 释放后可立即再次 TryLock
+			assertEquals(0L, procUnLock.invoke(master, new UnLock()));
+			assertEquals(0L, procTryLock.invoke(master, new TryLock()));
+		} finally {
+			master.close();
+		}
+	}
+
+	@Test
+	void testCreateTablePathValidationTooFewManagerAndSeedNamespace(@TempDir Path tempDir) throws Exception {
+		var master = new Master(tempDir.resolve("master-table").toString(), new Config());
+		try {
+			var procCreateDb = Master.class.getDeclaredMethod("ProcessCreateDatabaseRequest", CreateDatabase.class);
+			procCreateDb.setAccessible(true);
+			var procCreateTable = Master.class.getDeclaredMethod("ProcessCreateTableRequest", CreateTable.class);
+			procCreateTable.setAccessible(true);
+			var procGetBuckets = Master.class.getDeclaredMethod("ProcessGetBucketsRequest", GetBuckets.class);
+			procGetBuckets.setAccessible(true);
+			var procRegister = Master.class.getDeclaredMethod("ProcessRegisterRequest", Register.class);
+			procRegister.setAccessible(true);
+
+			var createDb = new CreateDatabase();
+			createDb.Argument.setDatabase("appdb");
+			assertEquals(0L, procCreateDb.invoke(master, createDb));
+
+			// 1. 路径穿越与非法表名必须被拦截
+			for (var badName : List.of("", ".", "..", "../evil", "a/b", "a\\b", "a:b", "a\0b")) {
+				var ct = new CreateTable();
+				ct.Argument.setDatabase("appdb");
+				ct.Argument.setTable(badName);
+				assertEquals(master.errorCode(Master.eTableNotFound), procCreateTable.invoke(master, ct),
+						"非法表名必须被拒绝: " + badName);
+			}
+
+			// 2. 合法表名但无可用 Manager -> 返回 eTooFewManager，且不泄漏半成品到 GetBuckets
+			var ctValid = new CreateTable();
+			ctValid.Argument.setDatabase("appdb");
+			ctValid.Argument.setTable("users");
+			assertEquals(master.errorCode(Master.eTooFewManager), procCreateTable.invoke(master, ctValid),
+					"可用 Manager 不足时必须返回 eTooFewManager 而非 eTableNotFound");
+
+			var gb = new GetBuckets();
+			gb.Argument.setDatabase("appdb");
+			gb.Argument.setTable("users");
+			assertEquals(master.errorCode(Master.eTableNotFound), procGetBuckets.invoke(master, gb));
+
+			// 3. Register 参数校验与同身份重复条目全量去重
+			var service = new Service("test-reg");
+			var badReg = new Register();
+			badReg.setSender(stubSocket(service));
+			badReg.Argument.setDbh2RaftAcceptorName("");
+			badReg.Argument.setPort(0);
+			assertEquals(Procedure.LogicError, procRegister.invoke(master, badReg));
+
+			var s1 = stubSocket(service);
+			var s2 = stubSocket(service);
+			var r1 = new Register();
+			r1.setSender(s1);
+			r1.Argument.setDbh2RaftAcceptorName("127.0.0.1");
+			r1.Argument.setPort(15001);
+			assertEquals(0L, procRegister.invoke(master, r1));
+			var r2 = new Register();
+			r2.setSender(s2);
+			r2.Argument.setDbh2RaftAcceptorName("127.0.0.1");
+			r2.Argument.setPort(15001);
+			assertEquals(0L, procRegister.invoke(master, r2));
+
+			var mgrsField = Master.class.getDeclaredField("managers");
+			mgrsField.setAccessible(true);
+			assertEquals(1, ((List<?>)mgrsField.get(master)).size());
+
+			// 4. nextBucketPortId 与 nextBucketId 命名空间严格隔离
+			long b1 = master.nextBucketId();
+			master.nextBucketPortId("__bucket_id__");
+			long b2 = master.nextBucketId();
+			assertEquals(b1 + 1, b2, "port seed 命名空间不得污染 __bucket_id__ 序列");
+		} finally {
+			master.close();
+		}
+	}
+}

@@ -41,8 +41,11 @@ public class Main {
 
 	public void stop() throws Exception {
 		ShutdownHook.remove(this);
-		service.stop();
-		master.close();
+		try {
+			service.stop();
+		} finally {
+			master.close();
+		}
 	}
 
 	public static void main(String[] args) {

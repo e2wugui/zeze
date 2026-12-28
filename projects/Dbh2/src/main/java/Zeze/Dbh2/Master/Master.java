@@ -39,6 +39,9 @@ public class Master extends AbstractMaster {
 	public static final String MasterDbName = "__master__";
 	private static final byte[] BUCKET_ID_SEED_KEY = "__bucket_id__".getBytes(StandardCharsets.UTF_8);
 	private static final byte[] MIGRATION_ID_SEED_KEY = "__migration_id__".getBytes(StandardCharsets.UTF_8);
+	private static final String PORT_SEED_KEY_PREFIX = "port:";
+	// 租期到期秒数（与 DatabaseMySql.OperatesMySql 保持一致），避免持锁进程崩溃导致永久死锁
+	static final long LOCK_LEASE_SECONDS = 600L;
 
 	private final ConcurrentHashMap<String, MasterDatabase> databases = new ConcurrentHashMap<>();
 	private final String home;
@@ -176,7 +179,7 @@ public class Master extends AbstractMaster {
 		lock();
 		try {
 			var seed = PropertiesHelper.getInt("Dbh2MasterDefaultBucketPortId", 10000);
-			var seedKey = acceptorName.getBytes(StandardCharsets.UTF_8);
+			var seedKey = (PORT_SEED_KEY_PREFIX + acceptorName).getBytes(StandardCharsets.UTF_8);
 			var seedValue = seedTable.get(RocksDatabase.getDefaultReadOptions(), seedKey);
 			if (null != seedValue)
 				seed = ByteBuffer.Wrap(seedValue).ReadInt();
@@ -434,8 +437,8 @@ public class Master extends AbstractMaster {
 		return result;
 	}
 
-	static boolean isValidDatabaseName(@Nullable String name) {
-		if (name == null || name.isEmpty() || MasterDbName.equals(name) || ".".equals(name) || "..".equals(name))
+	static boolean isValidTableName(@Nullable String name) {
+		if (name == null || name.isEmpty() || ".".equals(name) || "..".equals(name))
 			return false;
 		for (int i = 0; i < name.length(); ++i) {
 			char c = name.charAt(i);
@@ -443,6 +446,10 @@ public class Master extends AbstractMaster {
 				return false;
 		}
 		return true;
+	}
+
+	static boolean isValidDatabaseName(@Nullable String name) {
+		return isValidTableName(name) && !MasterDbName.equals(name);
 	}
 
 	@Override
@@ -459,14 +466,19 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessCreateTableRequest(CreateTable r) throws Exception {
-		logger.info("CreateTable: db={}, table={}", r.Argument.getDatabase(), r.Argument.getTable());
+		var tableName = r.Argument.getTable();
+		logger.info("CreateTable: db={}, table={}", r.Argument.getDatabase(), tableName);
+		if (!isValidTableName(tableName)) {
+			logger.warn("CreateTable rejected invalid table name: '{}'", tableName);
+			return errorCode(eTableNotFound);
+		}
 		var database = databases.get(r.Argument.getDatabase());
 		if (null == database)
 			return errorCode(eDatabaseNotFound);
 		var outIsNew = new OutObject<Boolean>();
-		var table = database.createTable(r.Argument.getTable(), outIsNew);
+		var table = database.createTable(tableName, outIsNew);
 		if (null == table)
-			return errorCode(eTableNotFound);
+			return errorCode(eTooFewManager);
 		r.Result = table.snapshot();
 		if (Boolean.TRUE.equals(outIsNew.value))
 			r.setResultCode(errorCode(eTableIsNew));
@@ -483,7 +495,7 @@ public class Master extends AbstractMaster {
 		if (null == table)
 			return errorCode(eTableNotFound);
 		var snapshot = table.snapshot();
-		if (snapshot.getBuckets().isEmpty())
+		if (!snapshot.created || snapshot.getBuckets().isEmpty())
 			return errorCode(eTableNotFound);
 		r.Result = snapshot;
 		r.SendResult();
@@ -524,20 +536,16 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessRegisterRequest(Register r) throws Exception {
+		if (r.Argument.getDbh2RaftAcceptorName().isBlank() || r.Argument.getPort() <= 0)
+			return Zeze.Transaction.Procedure.LogicError;
 		var sender = Objects.requireNonNull(r.getSender());
 		var managerHostPort = r.Argument.getDbh2RaftAcceptorName() + "_" + r.Argument.getPort();
 		lock();
 		try {
 			if (sender.isClosed())
 				return 0;
-			for (int i = 0; i < managers.size(); ++i) {
-				var e = managers.get(i);
-				if (e.socket == sender
-						|| (e.data.getDbh2RaftAcceptorName() + "_" + e.data.getPort()).equals(managerHostPort)) {
-					managers.remove(i);
-					break;
-				}
-			}
+			managers.removeIf(e -> e.socket == sender
+					|| (e.data.getDbh2RaftAcceptorName() + "_" + e.data.getPort()).equals(managerHostPort));
 			managers.add(new Manager(sender, r.Argument));
 		} finally {
 			unlock();
@@ -779,18 +787,21 @@ public class Master extends AbstractMaster {
 	protected long ProcessTryLockRequest(TryLock r) throws Exception {
 		lock();
 		try {
+			// 锁记录 version 存租期到期 Unix 秒数（0=空闲，>0=持锁至该时刻），到期即可接管
+			long nowSec = System.currentTimeMillis() / 1000L;
+			long expireSec = nowSec + LOCK_LEASE_SECONDS;
 			var exist = zezeDataTable.get(DatabaseMySql.keyOfLock);
 			var bbData = ByteBuffer.Allocate();
 			if (exist != null) {
 				var dvExist = Database.DataWithVersion.decode(exist);
-				if (dvExist.version != 0)
+				if (dvExist.version > nowSec)
 					return errorCode(TryLock.eLockNotExists);
-				dvExist.version = 1;
+				dvExist.version = expireSec;
 				dvExist.encode(bbData);
 			} else {
 				var dvInsert = new Database.DataWithVersion();
 				dvInsert.data = ByteBuffer.Allocate();
-				dvInsert.version = 1;
+				dvInsert.version = expireSec;
 				dvInsert.encode(bbData);
 			}
 			zezeDataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
