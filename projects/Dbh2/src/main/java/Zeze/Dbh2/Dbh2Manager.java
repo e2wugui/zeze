@@ -62,6 +62,7 @@ public class Dbh2Manager {
 	private final ConcurrentHashMap<String, Dbh2> dbh2s = new ConcurrentHashMap<>();
 	private final ReentrantReadWriteLock lifecycleLock = new ReentrantReadWriteLock();
 	private final ConcurrentHashMap<String, ReentrantLock> bucketOpLocks = new ConcurrentHashMap<>();
+	private volatile boolean started;
 	private volatile boolean stopped;
 
 	private final TaskOneByOneByKey taskOneByOne = new TaskOneByOneByKey();
@@ -134,7 +135,17 @@ public class Dbh2Manager {
 				raftConfig.setDbHome(dbHome.toString());
 				var file = new File(raftConfig.getDbHome(), "raft.xml");
 				AtomicOutputFile.writeAtomically(file.toPath(), raftConfigStr.getBytes(StandardCharsets.UTF_8));
-				var dbh2 = openAndRegisterBucket(raftConfig);
+				Dbh2 dbh2;
+				try {
+					dbh2 = openAndRegisterBucket(raftConfig);
+				} catch (Throwable ex) {
+					try {
+						LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
+					} catch (Throwable cleanup) {
+						ex.addSuppressed(cleanup);
+					}
+					throw ex;
+				}
 				dbh2s.put(sortedNames, dbh2);
 				logger.info("CreateBucket: add raftName = '{}'", dbh2.getRaft().getName());
 			} finally {
@@ -173,12 +184,31 @@ public class Dbh2Manager {
 					proxyServer.removeRaft(dbh2.getRaft());
 					dbh2.close();
 				}
+				dropOrphanRaftTables(raftName);
 				LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
 			} finally {
 				opLock.unlock();
 			}
 		} finally {
 			lifecycleLock.readLock().unlock();
+		}
+	}
+
+	private void dropOrphanRaftTables(String raftName) {
+		var raftsTable = raftName + ".rafts";
+		var logsTable = raftName + ".logs";
+		var uniquePrefix = raftName + ".unique.";
+		var toDrop = new ArrayList<String>();
+		for (var name : database.getTableMap().keySet()) {
+			if (name.equals(raftsTable) || name.equals(logsTable) || name.startsWith(uniquePrefix))
+				toDrop.add(name);
+		}
+		for (var name : toDrop) {
+			try {
+				database.dropTable(name);
+			} catch (Exception ex) {
+				logger.warn("dropOrphanRaftTables fail: table={}", name, ex);
+			}
 		}
 	}
 
@@ -210,7 +240,7 @@ public class Dbh2Manager {
 		@Override
 		protected void OnMasterConnected(AsyncSocket so) {
 			var m = manager;
-			if (null == m)
+			if (null == m || !m.started || m.stopped)
 				return;
 			TaskSpec.ofAction(m::reRegister).name("Dbh2Manager.reRegister").submitNow();
 		}
@@ -248,40 +278,53 @@ public class Dbh2Manager {
 
 	public void start() throws Exception {
 		ShutdownHook.add(this, this::stop);
-		var raftXmlFiles = new ArrayList<File>();
-		listRaftXmlFiles(new File(home), raftXmlFiles);
-		logger.info("loading {} raftXmlFiles from '{}'", raftXmlFiles.size(), home);
-		raftXmlFiles.parallelStream().forEach((raftXml) -> {
-			try {
-				var bytes = java.nio.file.Files.readAllBytes(raftXml.toPath());
-				var raftStr = new String(bytes, StandardCharsets.UTF_8);
-				var raftConfig = RaftConfig.loadFromString(raftStr);
-				raftConfig.setDbHome(raftXml.getParent());
-				var sortedNames = raftConfig.getSortedNames();
-				var opLock = bucketOpLock(sortedNames);
-				opLock.lock();
+		try {
+			var raftXmlFiles = new ArrayList<File>();
+			listRaftXmlFiles(new File(home), raftXmlFiles);
+			logger.info("loading {} raftXmlFiles from '{}'", raftXmlFiles.size(), home);
+			raftXmlFiles.parallelStream().forEach((raftXml) -> {
 				try {
-					if (!dbh2s.containsKey(sortedNames)) {
-						var dbh2 = openAndRegisterBucket(raftConfig);
-						dbh2s.put(sortedNames, dbh2);
-						logger.info("start: add raftName = '{}'", dbh2.getRaft().getName());
+					var bytes = java.nio.file.Files.readAllBytes(raftXml.toPath());
+					var raftStr = new String(bytes, StandardCharsets.UTF_8);
+					var raftConfig = RaftConfig.loadFromString(raftStr);
+					raftConfig.setDbHome(raftXml.getParent());
+					var sortedNames = raftConfig.getSortedNames();
+					var opLock = bucketOpLock(sortedNames);
+					opLock.lock();
+					try {
+						if (!dbh2s.containsKey(sortedNames)) {
+							var dbh2 = openAndRegisterBucket(raftConfig);
+							dbh2s.put(sortedNames, dbh2);
+							logger.info("start: add raftName = '{}'", dbh2.getRaft().getName());
+						}
+					} finally {
+						opLock.unlock();
 					}
-				} finally {
-					opLock.unlock();
+				} catch (IOException ex) {
+					throw new RuntimeException(ex);
 				}
-			} catch (IOException ex) {
-				throw new RuntimeException(ex);
+			});
+			// 先启 ProxyServer 监听 Raft 端口，再连接 Master 注册，避免对外暴露未就绪端口
+			proxyServer.start();
+			masterAgent.startAndWaitConnectionReady();
+			registerToMaster();
+			started = true;
+			loadMonitorTimer.start();
+		} catch (Throwable ex) {
+			try {
+				stop();
+			} catch (Throwable cleanup) {
+				ex.addSuppressed(cleanup);
 			}
-		});
-		masterAgent.startAndWaitConnectionReady();
-		registerToMaster();
-		proxyServer.start();
-		loadMonitorTimer.start();
+			throw Task.forceThrow(ex);
+		}
 	}
 
 	private volatile boolean masterRegisterReady = false;
 
 	private synchronized void registerToMaster() throws Exception {
+		if (stopped)
+			return;
 		masterRegisterReady = false;
 		var acceptorAddress = masterService.getAcceptorAddress();
 		var dbh2sAtMaster = masterAgent.register(acceptorAddress.getKey(), acceptorAddress.getValue(), dbh2s.size());
@@ -298,6 +341,8 @@ public class Dbh2Manager {
 	}
 
 	void reRegister() {
+		if (stopped)
+			return;
 		try {
 			registerToMaster();
 		} catch (Exception e) {
@@ -306,9 +351,11 @@ public class Dbh2Manager {
 	}
 
 	private void loadMonitor() throws Exception {
+		if (stopped)
+			return;
 		if (!masterRegisterReady) {
 			reRegister();
-			if (!masterRegisterReady)
+			if (!masterRegisterReady || stopped)
 				return;
 		}
 		var loadManager = 0.0;
