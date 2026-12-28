@@ -86,10 +86,11 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	}
 
 	/**
-	 * 将此 Bean 及其子 Bean 挂接到指定记录，并登记事务重试时的清理操作。
+	 * 框架事务写入时的挂接入口，仅供框架和生成代码调用。
+	 * 业务代码通过表、字段或集合写入未受管的 Bean，由框架完成挂接。
 	 *
-	 * <p>挂接后立即受管。事务重试时，框架会重置本次挂接，
-	 * 使同一段业务代码可以重新执行。
+	 * <p>传入记录信息后，此 Bean 及其子 Bean 立即受管。
+	 * 当前事务会登记本次挂接，以便重试时清除归属并重新执行业务代码。
 	 * 事务最终回滚时保留受管关系，不允许将该对象再次挂接。
 	 */
 	public final void initRootInfoWithRedo(@Nullable RootInfo rootInfo, @Nullable Bean parent) {
@@ -97,10 +98,11 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	}
 
 	/**
-	 * 初始化此 Bean 的记录归属和父对象，不登记事务重试清理。
+	 * 框架装载记录或回放数据时的挂接入口，仅供框架和生成代码调用。
 	 *
-	 * <p>用于装载已有记录。传入空的 rootInfo 时仅设置父对象，
-	 * 不进入受管状态，也不递归挂接子 Bean。
+	 * <p>传入记录信息时递归挂接子 Bean。传入 {@code null} 时仅设置父对象，
+	 * 不进入受管状态，也不递归挂接子 Bean。此方法不登记事务重试清理，
+	 * 事务写入时由框架调用 {@link #initRootInfoWithRedo}。
 	 */
 	public final void initRootInfo(@Nullable RootInfo rootInfo, @Nullable Bean parent) {
 		attach(rootInfo, parent, false);
@@ -121,7 +123,8 @@ public abstract non-sealed class Bean implements TypedSerializable {
 			initChildrenRootInfo(root);
 	}
 
-	public final void resetRootInfo() {
+	/** 仅清除此节点的归属，供事务重试和共享空 Bean 拒绝挂接时使用。 */
+	final void resetRootInfo() {
 		rootInfo = null;
 		parent = null;
 	}

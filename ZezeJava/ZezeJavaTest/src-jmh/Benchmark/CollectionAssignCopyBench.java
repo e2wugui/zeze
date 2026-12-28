@@ -4,8 +4,7 @@ import java.util.concurrent.TimeUnit;
 
 import Benchmark.codec.CodecFixtures;
 import Zeze.Transaction.Collections.PMap2;
-import Zeze.Transaction.Record;
-import Zeze.Transaction.TableKey;
+import Zeze.Transaction.MapRootFixture;
 import codecbench.zeze.BPlayerData;
 import demo.Bean1;
 import demo.Game.BItem;
@@ -21,7 +20,7 @@ import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 
-/** 对比集合 copy / assign / toData / toBean / initRootInfo 的耗时与分配（仅使用改造前后共有公开 API）。 */
+/** 对比集合 copy / assign / toData / toBean / initRootInfo 的耗时与分配。 */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -35,9 +34,7 @@ public class CollectionAssignCopyBench {
 
 	private PMap2<Long, BSimple> map2Src;
 	private PMap2<Long, BSimple> map2Dst;
-	private PMap2<Long, BItem> map2RootTarget;
-	private BItem[] map2RootValues;
-	private Record.RootInfo rootInfo;
+	private MapRootFixture map2Root;
 
 	private BValue mixedBean;
 	private BValue.Data mixedData;
@@ -55,18 +52,12 @@ public class CollectionAssignCopyBench {
 
 		map2Src = new PMap2<>(Long.class, BSimple.class);
 		map2Dst = new PMap2<>(Long.class, BSimple.class);
-		map2RootTarget = new PMap2<>(Long.class, BItem.class);
-		map2RootValues = new BItem[100];
+		map2Root = new MapRootFixture(100);
 		for (int i = 0; i < 100; i++) {
 			var b1 = new BSimple();
 			b1.setInt_1(i);
 			map2Src.put((long)i, b1);
-
-			var a = new BItem();
-			map2RootTarget.put((long)i, a);
-			map2RootValues[i] = a;
 		}
-		rootInfo = new Record.RootInfo(null, new TableKey(1, 1L));
 
 		mixedBean = new BValue();
 		for (int i = 0; i < 100; i++) {
@@ -145,11 +136,7 @@ public class CollectionAssignCopyBench {
 
 	@Benchmark
 	public PMap2<Long, BItem> map2InitRootInfo100() {
-		map2RootTarget.resetRootInfo();
-		for (var v : map2RootValues)
-			v.resetRootInfo();
-		map2RootTarget.initRootInfo(rootInfo, null);
-		return map2RootTarget;
+		return map2Root.reattach();
 	}
 
 	@Benchmark

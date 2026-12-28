@@ -47,28 +47,5 @@ namespace Zeze.Gen.java
                 sw.WriteLine();
             }
         }
-
-        public static void MakeReset(Bean bean, StreamWriter sw, string prefix)
-        {
-            var genBegin = false;
-            foreach (Variable v in bean.Variables)
-            {
-                if (v.VariableType.IsNormalBean || v.VariableType.IsCollection || v.VariableType is TypeDynamic)
-                {
-                    if (!genBegin)
-                    {
-                        genBegin = true;
-                        sw.WriteLine(prefix + "@Override");
-                        sw.WriteLine(prefix + "protected void resetChildrenRootInfo() {");
-                    }
-                    sw.WriteLine(prefix + "    " + v.NamePrivate + ".resetRootInfo();");
-                }
-            }
-            if (genBegin)
-            {
-                sw.WriteLine(prefix + "}");
-                sw.WriteLine();
-            }
-        }
     }
 }

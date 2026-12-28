@@ -294,7 +294,6 @@ namespace Zeze.Gen.java
                 HashCode.Make(bean, sw, "    ", false);
             sw.WriteLine();
             InitChildrenTableKey.Make(bean, sw, "    ");
-            // InitChildrenTableKey.MakeReset(bean, sw, "    ");
             NegativeCheck.Make(bean, sw, "    ");
             ApplyDelta.Make(bean, sw, "    ");
             DecodeResultSet.Make(bean, sw, "    ");
