@@ -2087,6 +2087,13 @@ public class GlobalCacheManagerWithRaft
 							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 							return 0;
 						}
+						// 不匹配的陈旧 ReLogin 严禁提前构造并插入新 CacheHolder 刷新 35s 过期时钟
+						rpc.SendResultCode(EpochMismatch);
+						return 0;
+					}
+					if (stored.getInstanceId() != 0 && instanceId != stored.getInstanceId()) {
+						rpc.SendResultCode(EpochMismatch);
+						return 0;
 					}
 					active = new CacheHolder(this, serverId, stored.getInstanceId(), storedEpoch, curTerm);
 					active.everGranted = true;
