@@ -44,6 +44,13 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 	// 同进程的桶代理共享发号器。不同进程可能使用相同 ServerId 和各自的序号文件，必须隔离 Raft 去重身份。
 	private static final String processClientId = "dbh2.raft." + UUID.randomUUID();
 
+	/** 目标桶因源桶换主/重试或已激活而拒绝当前导入批次（eImportFenced）。 */
+	public static final class ImportFencedException extends RuntimeException {
+		public ImportFencedException(String message) {
+			super(message);
+		}
+	}
+
 	private final Agent raftClient;
 	private final Dbh2Config config;
 	private final String raftConfigString;
@@ -127,8 +134,11 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 		r.Argument = arg;
 		r.setTimeout(config.getRpcTimeout());
 		raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
-		if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied)
-			throw new RuntimeException("importBatch fail code=" + IModule.getErrorCode(r.getResultCode()));
+		long rc = r.getResultCode();
+		if (rc == errorCode(eImportFenced))
+			throw new ImportFencedException("importBatch fenced migrationId=" + arg.getMigrationId() + " term=" + arg.getSourceTerm());
+		if (rc != 0 && rc != Procedure.RaftApplied)
+			throw new RuntimeException("importBatch fail code=" + IModule.getErrorCode(rc));
 	}
 
 	public void activateBucket(long migrationId, long sourceTerm, BBucketMeta.Data meta) {
@@ -138,8 +148,11 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 		r.Argument.setMeta(meta);
 		r.setTimeout(config.getRpcTimeout());
 		raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
-		if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied)
-			throw new RuntimeException("activateBucket fail code=" + IModule.getErrorCode(r.getResultCode()));
+		long rc = r.getResultCode();
+		if (rc == errorCode(eImportFenced))
+			throw new ImportFencedException("activateBucket fenced migrationId=" + migrationId + " term=" + sourceTerm);
+		if (rc != 0 && rc != Procedure.RaftApplied)
+			throw new RuntimeException("activateBucket fail code=" + IModule.getErrorCode(rc));
 	}
 
 	// --- 读操作（单调钟重试瞬态未就绪/切主） ---

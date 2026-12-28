@@ -1,11 +1,11 @@
 package Zeze.Dbh2;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Builtin.Dbh2.ActivateBucket;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BImportBatch;
@@ -38,7 +38,6 @@ import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
-import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksDBException;
 import org.rocksdb.RocksIterator;
 
@@ -52,12 +51,14 @@ import org.rocksdb.RocksIterator;
  */
 public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	private static final Logger logger = LogManager.getLogger(Dbh2.class);
+	private static final long MAX_IMPORT_BATCH_BYTES = 4L * 1024 * 1024;
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private Raft raft;
 	private Dbh2StateMachine stateMachine;
 	private final @Nullable Dbh2Manager manager;
 	private final Locks locks = new Locks();
 	private final AtomicBoolean migrationRunning = new AtomicBoolean();
+	private final AtomicLong migrationAttemptSeq = new AtomicLong();
 	private volatile boolean closed;
 
 	public Locks getLocks() {
@@ -238,6 +239,21 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		return 0;
 	}
 
+	/** 读完成后二次校验描述符：允许同 bucketId+epoch 的 SERVING<->MIGRATING 切换，仅在冻结/置死或拓扑变更时拦截。 */
+	private long checkPostReadDescriptor(Bucket.Descriptor before, Bucket.Descriptor after,
+										 long expectedBucketId, long expectedEpoch) {
+		if (after == before)
+			return 0L;
+		if (after.state == Bucket.State.FROZEN)
+			return errorCode(eBucketMigrating);
+		if (after.state == Bucket.State.DEAD || after.meta == null
+				|| after.meta.getBucketId() != expectedBucketId
+				|| after.meta.getEpoch() != expectedEpoch) {
+			return errorCode(eEpochMismatch);
+		}
+		return 0L;
+	}
+
 	// --- 读协议处理（强线性租约 + Epoch 校验 + 零空值墓碑） ---
 
 	@Override
@@ -260,12 +276,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		var value = bucket.get(r.Argument.getKey());
 		if (!isReadLeaseFresh(readTerm))
 			return Procedure.RaftRetry;
-		var dAfter = bucket.getDescriptor();
-		if (dAfter != d) {
-			return dAfter.state == Bucket.State.FROZEN
-					? errorCode(eBucketMigrating)
-					: errorCode(eEpochMismatch);
-		}
+		long postCheck = checkPostReadDescriptor(d, bucket.getDescriptor(),
+				r.Argument.getExpectedBucketId(), r.Argument.getExpectedEpoch());
+		if (postCheck != 0L)
+			return postCheck;
 		if (null == value) {
 			r.Result.setNull(true);
 		} else {
@@ -379,12 +393,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			r.Result.getKeyValues().clear();
 			return Procedure.RaftRetry;
 		}
-		var dAfter = bucket.getDescriptor();
-		if (dAfter != d) {
+		long postCheck = checkPostReadDescriptor(d, bucket.getDescriptor(),
+				r.Argument.getExpectedBucketId(), r.Argument.getExpectedEpoch());
+		if (postCheck != 0L) {
 			r.Result.getKeyValues().clear();
-			return dAfter.state == Bucket.State.FROZEN
-					? errorCode(eBucketMigrating)
-					: errorCode(eEpochMismatch);
+			return postCheck;
 		}
 		r.Result.setBucketEnd(bucketEnd);
 		r.SendResult();
@@ -415,12 +428,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			r.Result.getKeys().clear();
 			return Procedure.RaftRetry;
 		}
-		var dAfter = bucket.getDescriptor();
-		if (dAfter != d) {
+		long postCheck = checkPostReadDescriptor(d, bucket.getDescriptor(),
+				r.Argument.getExpectedBucketId(), r.Argument.getExpectedEpoch());
+		if (postCheck != 0L) {
 			r.Result.getKeys().clear();
-			return dAfter.state == Bucket.State.FROZEN
-					? errorCode(eBucketMigrating)
-					: errorCode(eEpochMismatch);
+			return postCheck;
 		}
 		r.Result.setBucketEnd(bucketEnd);
 		r.SendResult();
@@ -497,15 +509,27 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		TaskSpec.ofAction(() -> runMigrationWorker(true, isMove)).name("Dbh2.StartMigration").submitNow();
 	}
 
+	/** 为每次迁移尝试生成严格单调递增的导入围栏令牌：既随 Raft term 递增，也随同任期重试递增，彻底隔离同任期迟到包。 */
+	static long encodeImportFenceToken(long raftTerm, long attemptSeq) {
+		if (attemptSeq < (1L << 20))
+			return (raftTerm << 20) | attemptSeq;
+		return (raftTerm << 20) + attemptSeq;
+	}
+
+	private long nextImportFenceToken(long raftTerm) {
+		return encodeImportFenceToken(raftTerm, migrationAttemptSeq.incrementAndGet());
+	}
+
 	private void runMigrationWorker(boolean startNew, boolean isMove) {
 		boolean needRetry = false;
+		long startTerm = 0L;
 		try {
 			if (closed || !raft.isLeader() || manager == null)
 				return;
 			var bucket = stateMachine.getBucket();
 			if (bucket == null)
 				return;
-			long startTerm = raft.getLogSequence().getTerm();
+			startTerm = raft.getLogSequence().getTerm();
 			var d = bucket.getDescriptor();
 
 			BMigrationPlan.Data plan;
@@ -519,7 +543,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				bucket.getData().compact();
 				Binary splitKey = Binary.Empty;
 				if (!isMove) {
-					splitKey = findMiddleKey(bucket);
+					splitKey = findMiddleKey(bucket, d.meta);
 					if (splitKey == null) {
 						logger.info("split skipped: bucket has insufficient keys. {}", formatMeta(d.meta));
 						return;
@@ -541,30 +565,32 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				d = bucket.getDescriptor();
 			} else if ((d.state == Bucket.State.MIGRATING || d.state == Bucket.State.FROZEN) && d.activePlan != null) {
 				plan = d.activePlan;
-			} else {
-				return;
-			}
-
-			// 恢复路径：先向 Master 查询终态，避免重复导入已提交或已中止的迁移
-			if (d.state == Bucket.State.FROZEN) {
+				// 恢复路径（MIGRATING 与 FROZEN 均需）：先向 Master 查询终态，避免已中止/已提交的迁移重复向已销毁目标桶导数
 				var status = manager.getMasterAgent().queryMigration(
-						d.meta.getDatabaseName(), d.meta.getTableName(),
+						Objects.requireNonNull(d.meta).getDatabaseName(), d.meta.getTableName(),
 						plan.getSourceBucketId(), plan.getSourceEpoch(), plan.getMigrationId());
 				if (status.getStatus() == Master.eMigrationCommitted) {
-					appendFinalizeMigration(plan, startTerm);
+					if (d.state == Bucket.State.FROZEN)
+						appendFinalizeMigration(plan, startTerm);
 					return;
 				}
 				if (status.getStatus() == Master.eMigrationAborted) {
 					appendAbortMigration(plan.getMigrationId(), startTerm);
 					return;
 				}
+			} else {
+				return;
 			}
 
-			// 阶段 2A：快照拷贝（仅在 MIGRATING 态执行，期间线上正常服务，脏键持续记录在 meta CF）
+			long importFenceToken = nextImportFenceToken(startTerm);
+			boolean snapshotStreamedThisRun = false;
+
+			// 阶段 2A/2B/3：按当前状态推进导入与激活
 			var targetAgent = new Dbh2Agent(plan.getTargetBucket().getRaftConfig(), null, dbh2Config);
 			try {
 				if (bucket.getState() == Bucket.State.MIGRATING) {
-					streamSnapshotToTarget(bucket, plan, targetAgent, startTerm);
+					streamSnapshotToTarget(bucket, plan, targetAgent, startTerm, importFenceToken);
+					snapshotStreamedThisRun = true;
 					if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != startTerm)
 						return;
 					var freezeLog = new LogFreezeMigration(plan.getMigrationId());
@@ -575,15 +601,27 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					}
 				}
 
-				// 阶段 2B：FROZEN 等待在途事务归零 -> 推脏键终值（put + 真 delete）
+				// 阶段 2B：FROZEN 等待在途事务归零
 				if (!waitNoActiveTransactions(startTerm)) {
 					needRetry = !closed && raft.isLeader() && bucket.getState() == Bucket.State.FROZEN;
 					return;
 				}
-				streamDirtyDeltaToTarget(bucket, plan, targetAgent, startTerm);
-
-				// 阶段 3：目标桶激活上线 + Master 唯一原子拓扑提交
-				targetAgent.activateBucket(plan.getMigrationId(), startTerm, plan.getTargetBucket());
+				try {
+					if (snapshotStreamedThisRun) {
+						// 同一轮刚以相同 importFenceToken 完整导入基线快照，只需增量补齐脏键终值
+						streamDirtyDeltaToTarget(bucket, plan, targetAgent, startTerm, importFenceToken);
+					} else {
+						// FROZEN 换主/重试恢复：数据已完全静止，使用更高 importFenceToken 全量重导权威区间（清空半截旧数据）
+						streamSnapshotToTarget(bucket, plan, targetAgent, startTerm, importFenceToken);
+					}
+					// 阶段 3：目标桶激活上线
+					targetAgent.activateBucket(plan.getMigrationId(), importFenceToken, plan.getTargetBucket());
+				} catch (Dbh2Agent.ImportFencedException fencedEx) {
+					// 若前任在激活目标桶后、提交 Master 前崩溃，目标桶已为 SERVING，此处幂等校验激活状态即可直通 Master 提交
+					if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != startTerm)
+						return;
+					targetAgent.activateBucket(plan.getMigrationId(), importFenceToken, plan.getTargetBucket());
+				}
 			} finally {
 				try {
 					targetAgent.close();
@@ -615,6 +653,14 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			if (needRetry) {
 				TaskSpec.ofAction(this::resumeMigrationIfNeeded)
 						.name("Dbh2.MigrationRetry").scheduleNow(1_000);
+			} else if (!closed && raft.isLeader()) {
+				// 若退出期间本节点已在更新任期重新当选且仍处于 MIGRATING/FROZEN，立即重入恢复，避免等待 120s 巡检
+				var b = stateMachine.getBucket();
+				if (b != null
+						&& (b.getState() == Bucket.State.MIGRATING || b.getState() == Bucket.State.FROZEN)
+						&& raft.getLogSequence().getTerm() != startTerm) {
+					resumeMigrationIfNeeded();
+				}
 			}
 		}
 	}
@@ -626,90 +672,135 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		}
 	}
 
-	private static @Nullable Binary findMiddleKey(Bucket bucket) throws RocksDBException {
-		var keyNumbers = bucket.getData().getKeyNumbers();
-		long half = keyNumbers / 2;
-		if (half <= 0)
+	static @Nullable Binary findMiddleKey(Bucket bucket, BBucketMeta.Data meta) throws RocksDBException {
+		var keyFirst = meta.getKeyFirst();
+		var keyLast = meta.getKeyLast();
+		long half = bucket.getData().getKeyNumbers() / 2;
+		if (half > 0) {
+			try (var it = bucket.getData().iterator()) {
+				if (keyFirst.size() == 0)
+					it.seekToFirst();
+				else
+					it.seek(keyFirst.copyIf());
+				for (long i = 0; RocksDatabase.isValidOrThrow(it) && i < half; it.next(), ++i) {
+					// advance to estimated midpoint
+				}
+				if (RocksDatabase.isValidOrThrow(it)) {
+					var candidate = new Binary(it.key());
+					if (candidate.compareTo(keyFirst) > 0
+							&& (keyLast.size() == 0 || candidate.compareTo(keyLast) < 0)) {
+						return candidate;
+					}
+				}
+			}
+		}
+		// 估算键数失效或命中边界时退化为精确中位扫描
+		long total = 0L;
+		try (var it = bucket.getData().iterator()) {
+			if (keyFirst.size() == 0)
+				it.seekToFirst();
+			else
+				it.seek(keyFirst.copyIf());
+			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
+				var k = new Binary(it.key());
+				if (keyLast.size() > 0 && k.compareTo(keyLast) >= 0)
+					break;
+				total++;
+			}
+		}
+		long exactHalf = total / 2;
+		if (exactHalf <= 0)
 			return null;
 		try (var it = bucket.getData().iterator()) {
-			it.seekToFirst();
-			for (long i = 0; RocksDatabase.isValidOrThrow(it) && i < half; it.next(), ++i) {
-				// advance to midpoint
+			if (keyFirst.size() == 0)
+				it.seekToFirst();
+			else
+				it.seek(keyFirst.copyIf());
+			for (long i = 0; RocksDatabase.isValidOrThrow(it) && i < exactHalf; it.next(), ++i) {
+				// advance to exact midpoint
 			}
-			if (!RocksDatabase.isValidOrThrow(it))
-				return null;
-			return new Binary(it.key());
+			while (RocksDatabase.isValidOrThrow(it)) {
+				var candidate = new Binary(it.key());
+				if (keyLast.size() > 0 && candidate.compareTo(keyLast) >= 0)
+					return null;
+				if (candidate.compareTo(keyFirst) > 0)
+					return candidate;
+				it.next();
+			}
+			return null;
 		}
 	}
 
-	private void streamSnapshotToTarget(Bucket bucket, BMigrationPlan.Data plan,
-										Dbh2Agent targetAgent, long sourceTerm) throws Exception {
-		var rocksDb = bucket.getDb().getRocksDb();
-		var snapshot = rocksDb.getSnapshot();
-		try (var readOpts = new ReadOptions().setSnapshot(snapshot);
-			 var it = rocksDb.newIterator(bucket.getData().getCfHandle(), readOpts)) {
+	void streamSnapshotToTarget(Bucket bucket, BMigrationPlan.Data plan,
+								Dbh2Agent targetAgent, long expectedTerm, long importFenceToken) throws Exception {
+		// 使用受管 RocksIterator，避免直接持有裸 JNI Snapshot 与异步 close/restore 并发触发 UAF；
+		// MIGRATING 期间的并发变更全部由 meta CF 脏键追踪并在 FROZEN 后回放终值。
+		try (var it = bucket.getData().iterator()) {
 			if (plan.isIsMove())
 				it.seekToFirst();
 			else
 				it.seek(plan.getSplitKey().copyIf());
 
 			int batchSize = Math.max(1, dbh2Config.getSplitPutCount());
-			var puts = new HashMap<Binary, Binary>(batchSize * 2);
+			var puts = new HashMap<Binary, Binary>(Math.min(batchSize, 1024) * 2);
+			long batchBytes = 0L;
 			var sentAny = false;
 			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
-				if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != sourceTerm)
+				if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != expectedTerm)
 					throw new IllegalStateException("leadership lost during snapshot stream");
-				if (!isReadLeaseFresh(sourceTerm))
+				if (!isReadLeaseFresh(expectedTerm))
 					throw new IllegalStateException("read lease expired during snapshot stream");
-				puts.put(new Binary(it.key()), new Binary(it.value()));
-				if (puts.size() >= batchSize) {
-					sendImportChunk(targetAgent, plan.getMigrationId(), sourceTerm, puts, null);
+				var k = new Binary(it.key());
+				var v = new Binary(it.value());
+				long entryBytes = (long)k.size() + v.size();
+				if (!puts.isEmpty() && (puts.size() >= batchSize || batchBytes + entryBytes > MAX_IMPORT_BATCH_BYTES)) {
+					sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, null);
 					puts.clear();
+					batchBytes = 0L;
 					sentAny = true;
 				}
+				puts.put(k, v);
+				batchBytes += entryBytes;
 			}
 			if (!puts.isEmpty() || !sentAny) {
-				// 至少发送 1 批（哪怕空批）以在目标桶推进 maxSourceTerm 并清空旧任期残留数据
-				sendImportChunk(targetAgent, plan.getMigrationId(), sourceTerm, puts, null);
+				// 至少发送 1 批（哪怕空批）以在目标桶推进 maxSourceTerm 并清空旧任期/旧尝试残留数据
+				sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, null);
 			}
-		} finally {
-			rocksDb.releaseSnapshot(snapshot);
 		}
 	}
 
-	private void streamDirtyDeltaToTarget(Bucket bucket, BMigrationPlan.Data plan,
-										  Dbh2Agent targetAgent, long sourceTerm) throws Exception {
-		var dirtyKeys = new ArrayList<Binary>();
-		try (var it = bucket.getMeta().iterator()) {
-			it.seek(new byte[]{2});
-			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
-				var k = Bucket.decodeDirtyKey(it.key());
-				if (k == null)
-					break;
-				dirtyKeys.add(k);
-			}
-		}
-		if (dirtyKeys.isEmpty())
-			return;
+	void streamDirtyDeltaToTarget(Bucket bucket, BMigrationPlan.Data plan,
+								  Dbh2Agent targetAgent, long expectedTerm, long importFenceToken) throws Exception {
 		int batchSize = Math.max(1, dbh2Config.getSplitPutCount());
 		var puts = new HashMap<Binary, Binary>();
 		var deletes = new HashSet<Binary>();
-		for (var key : dirtyKeys) {
-			if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != sourceTerm)
-				throw new IllegalStateException("leadership lost during dirty delta stream");
-			var val = bucket.get(key);
-			if (val != null)
-				puts.put(key, val);
-			else
-				deletes.add(key);
-			if (puts.size() + deletes.size() >= batchSize) {
-				sendImportChunk(targetAgent, plan.getMigrationId(), sourceTerm, puts, deletes);
-				puts.clear();
-				deletes.clear();
+		long batchBytes = 0L;
+		try (var it = bucket.getMeta().iterator()) {
+			it.seek(new byte[]{Bucket.DIRTY_KEY_PREFIX});
+			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
+				var key = Bucket.decodeDirtyKey(it.key());
+				if (key == null)
+					break;
+				if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != expectedTerm)
+					throw new IllegalStateException("leadership lost during dirty delta stream");
+				var val = bucket.get(key);
+				long entryBytes = (long)key.size() + (val != null ? val.size() : 0);
+				if ((!puts.isEmpty() || !deletes.isEmpty())
+						&& (puts.size() + deletes.size() >= batchSize || batchBytes + entryBytes > MAX_IMPORT_BATCH_BYTES)) {
+					sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, deletes);
+					puts.clear();
+					deletes.clear();
+					batchBytes = 0L;
+				}
+				if (val != null)
+					puts.put(key, val);
+				else
+					deletes.add(key);
+				batchBytes += entryBytes;
 			}
 		}
 		if (!puts.isEmpty() || !deletes.isEmpty())
-			sendImportChunk(targetAgent, plan.getMigrationId(), sourceTerm, puts, deletes);
+			sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, deletes);
 	}
 
 	private static void sendImportChunk(Dbh2Agent targetAgent, long migrationId, long sourceTerm,
@@ -728,7 +819,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		while (!stateMachine.getTransactions().isEmpty()) {
 			if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != startTerm)
 				return false;
-			if (System.nanoTime() >= deadlineNanos)
+			if ((deadlineNanos - System.nanoTime()) <= 0)
 				return false;
 			//noinspection BusyWait
 			Thread.sleep(5);

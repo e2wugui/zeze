@@ -472,4 +472,103 @@ public class TestDbh2MigrationStateMachine {
 			restarted.close();
 		}
 	}
+
+	@Test
+	void testFrozenResumeFullSnapshotAttemptFencingChunkingAndMiddleKey(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftSrc = buildRaftConfig(allocatePorts(3));
+		var raftDst = buildRaftConfig(allocatePorts(3));
+		var rocksSrc = new RocksDatabase(tempDir.resolve("src2").toString());
+		var rocksDst = new RocksDatabase(tempDir.resolve("dst2").toString());
+		var taskOneByOne = new TaskOneByOneByKey();
+		var srcNodes = RaftBucketTopologySupport.startBucket(rocksSrc, raftSrc, tempDir.resolve("s2"), taskOneByOne);
+		var dstNodes = RaftBucketTopologySupport.startBucket(rocksDst, raftDst, tempDir.resolve("d2"), taskOneByOne);
+		var srcAgent = new Dbh2Agent(raftSrc);
+		var dstAgent = new Dbh2Agent(raftDst);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(srcNodes);
+			RaftBucketTopologySupport.awaitFreshLeader(dstNodes);
+
+			// 1. 源桶写入 6 条含大 value（单条 1.6MB，总计 > 4MB 触发按字节自动分片）
+			RaftBucketTopologySupport.initServingBucket(srcAgent, "db", "t1", 11L, 1L);
+			var bigPayload = new byte[1_600_000];
+			java.util.Arrays.fill(bigPayload, (byte)0x33);
+			var bigVal = new Binary(bigPayload);
+			long tid = 1;
+			for (int i = 1; i <= 6; ++i)
+				put(srcAgent, 11L, 1L, tid++, key(i), bigVal);
+
+			var srcLeader = RaftBucketTopologySupport.waitLeader(srcNodes);
+			var srcBucket = requireNonNull(srcLeader.getStateMachine().getBucket());
+			var srcMeta = requireNonNull(srcBucket.getBucketMeta());
+
+			// 2. findMiddleKey 即使在 estimate-num-keys 尚未精确更新的小桶上也能返回严格 > keyFirst 的合法中位键
+			var mid = Dbh2.findMiddleKey(srcBucket, srcMeta);
+			assertNotNull(mid, "findMiddleKey 必须退化精确扫描找到合法分裂键");
+			assertTrue(mid.compareTo(srcMeta.getKeyFirst()) > 0);
+
+			// 3. 编码围栏令牌：同任期重试严格递增，更高任期严格压制旧任期
+			long term = srcLeader.getRaft().getLogSequence().getTerm();
+			long tokenAttempt1 = Dbh2.encodeImportFenceToken(term, 1L);
+			long tokenAttempt2 = Dbh2.encodeImportFenceToken(term, 2L);
+			long tokenNextTerm = Dbh2.encodeImportFenceToken(term + 1, 1L);
+			assertTrue(tokenAttempt2 > tokenAttempt1);
+			assertTrue(tokenNextTerm > tokenAttempt2);
+
+			var targetMeta = new BBucketMeta.Data();
+			targetMeta.setBucketId(12L);
+			targetMeta.setEpoch(1L);
+			targetMeta.setDatabaseName("db");
+			targetMeta.setTableName("t1");
+			targetMeta.setRaftConfig(raftDst);
+			targetMeta.setKeyFirst(mid);
+			targetMeta.setKeyLast(Binary.Empty);
+
+			var plan = new BMigrationPlan.Data();
+			plan.setMigrationId(700L);
+			plan.setSourceBucketId(11L);
+			plan.setSourceEpoch(1L);
+			plan.setIsMove(false);
+			plan.setSplitKey(mid);
+			plan.setTargetBucket(targetMeta);
+			plan.setNewSourceEpoch(2L);
+
+			dstAgent.initBucket(targetMeta, 700L);
+			srcLeader.getRaft().appendLog(new LogBeginMigration(plan));
+
+			// 4. 先用 attempt1 往目标桶写入半截错误残留键 key(99)，模拟中断
+			var partial = new BImportBatch.Data();
+			partial.setMigrationId(700L);
+			partial.setSourceTerm(tokenAttempt1);
+			partial.getPuts().put(key(99), val(99));
+			dstAgent.importBatch(partial);
+
+			// 5. 源桶进入 FROZEN 后使用更高 attempt2 令牌执行全量快照重导（模拟 FROZEN 换主/重试恢复）：
+			//    目标桶清空半截残留 key(99)，并按 4MB 字节上限分片完整导入源桶 [mid, +inf)
+			srcLeader.getRaft().appendLog(new LogFreezeMigration(700L));
+			srcLeader.streamSnapshotToTarget(srcBucket, plan, dstAgent, term, tokenAttempt2);
+
+			// 同任期迟到的 attempt1 批次必须被 ImportFencedException 拦截
+			var delayedAttempt1 = new BImportBatch.Data();
+			delayedAttempt1.setMigrationId(700L);
+			delayedAttempt1.setSourceTerm(tokenAttempt1);
+			delayedAttempt1.getPuts().put(key(99), val(99));
+			assertThrows(Dbh2Agent.ImportFencedException.class, () -> dstAgent.importBatch(delayedAttempt1));
+
+			// 激活上线并校验：残留 key(99) 已清除，大 value 键全部完整可读
+			dstAgent.activateBucket(700L, tokenAttempt2, targetMeta);
+			assertNull(dstAgent.get("db", "t1", key(99), 12L, 1L).value(), "高令牌重导必须清空半截残留");
+			var gotMid = dstAgent.get("db", "t1", mid, 12L, 1L);
+			assertEquals(Dbh2Agent.GetStatus.OK, gotMid.status());
+			assertEquals(bigVal, new Binary(requireNonNull(gotMid.value())));
+
+			// 目标桶已 SERVING 后再次 importBatch 抛出 ImportFencedException，而幂等 activateBucket 返回成功（供崩溃直通 Master 提交）
+			assertThrows(Dbh2Agent.ImportFencedException.class,
+					() -> srcLeader.streamSnapshotToTarget(srcBucket, plan, dstAgent, term, tokenNextTerm));
+			assertDoesNotThrow(() -> dstAgent.activateBucket(700L, tokenNextTerm, targetMeta));
+		} finally {
+			RaftBucketTopologySupport.stopBucket(srcNodes, srcAgent, rocksSrc);
+			RaftBucketTopologySupport.stopBucket(dstNodes, dstAgent, rocksDst);
+		}
+	}
 }
