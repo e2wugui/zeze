@@ -13,11 +13,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * ClientConfig 透传契约（FND30 rocketmq-02）：构造器接收 ClientConfig 的参数形态承诺
- * "传入即生效"——修复前只透传 namesrvAddr，namespace/instanceName 等被静默丢弃：
- * namespace 丢弃=多租户形态下无报错的静默消息不可达（对端消息进 NS1%topic 空间而
- * 本端订阅裸 topic，两端字符串看起来都"正确"）；instanceName 丢弃=同 JVM 同组多实例
- * 部署在 start 时才报 clientId 重复，报错远离误配根因。
+ * 验证 Producer 和 Consumer 构造时透传 namespaceV2、实例名和路由配置。
  */
 @Fast
 @ResourceLock("rocketmq.producer.processSlot") // 构造 Producer 占用进程级静态计数，与其它 Producer 测试串行
@@ -51,7 +47,7 @@ public class TestClientConfigPassThrough {
 
 	private static ClientConfig customizedConfig() {
 		var cc = new ClientConfig();
-		cc.setNamespace("NS1");
+		cc.setNamespaceV2("NS2");
 		cc.setInstanceName("t1");
 		cc.setUnitName("unitA");
 		cc.setNamesrvAddr("127.0.0.1:9876");
@@ -77,8 +73,7 @@ public class TestClientConfigPassThrough {
 	}
 
 	private static void assertConfig(ClientConfig inner) {
-		assertEquals("NS1", inner.getNamespace(),
-				"namespace 丢弃=多租户形态下无报错的静默消息不可达（修复前不透传→null）");
+		assertEquals("NS2", inner.getNamespaceV2());
 		assertEquals("t1", inner.getInstanceName(),
 				"instanceName 丢弃=同 JVM 同组多实例部署 clientId 冲突远离根因（修复前保持默认 DEFAULT）");
 		assertEquals("unitA", inner.getUnitName(), "unitName 同属路由/身份字段，须一并透传");

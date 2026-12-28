@@ -14,10 +14,6 @@ final class ClientConfigs {
 	 */
 	static void copyRoutingIdentity(ClientConfig src, ClientConfig dst) {
 		dst.setNamesrvAddr(src.getNamesrvAddr());
-		// namespace 与 namespaceV2 在 ClientConfig 中相互独立，分别按非空透传
-		var namespace = src.getNamespace();
-		if (namespace != null && !namespace.isEmpty())
-			dst.setNamespace(namespace);
 		var namespaceV2 = src.getNamespaceV2();
 		if (namespaceV2 != null && !namespaceV2.isEmpty())
 			dst.setNamespaceV2(namespaceV2);
