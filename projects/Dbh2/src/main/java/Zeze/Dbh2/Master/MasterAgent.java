@@ -374,9 +374,13 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	}
 
 	public void reportLoad(double load) {
+		reportLoad(service.GetSocket(), load);
+	}
+
+	public void reportLoad(@Nullable AsyncSocket so, double load) {
 		var r = new ReportLoad();
 		r.Argument.setLoad(load);
-		r.SendForWait(service.GetSocket()).await();
+		r.SendForWait(so != null ? so : service.GetSocket()).await();
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("reportLoad error=" + IModule.getErrorCode(r.getResultCode()));
 	}

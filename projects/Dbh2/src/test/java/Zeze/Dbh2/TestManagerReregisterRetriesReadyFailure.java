@@ -228,5 +228,27 @@ public class TestManagerReregisterRetriesReadyFailure {
 		assertTrue(readyField.getBoolean(manager), "旧连接迟到 OnSocketClose 不得误清健康新连接的 masterRegisterReady");
 		masterService.OnSocketClose(newSock, null);
 		assertFalse(readyField.getBoolean(manager), "当前已注册连接关闭必须准确复位 masterRegisterReady");
+
+		// 6. 配置了真实 Connector 但当前 GetSocket()==null 时，registerToMaster 必须拒绝置就绪（严防生产态 regSocket==null 绕过校验）
+		var config2 = tempDir.resolve("manager-with-connector.xml");
+		Files.writeString(config2, "<zeze/>");
+		var manager2 = new Dbh2Manager(tempDir.resolve("home3").toString(), config2.toString());
+		var agentWithConn = new RegistrationAgent();
+		agentWithConn.getService().getConfig().tryGetOrAddConnector("127.0.0.1", 19999, false, null);
+		agentField.set(manager2, agentWithConn);
+		try {
+			manager2.reRegister();
+			assertEquals(0, agentWithConn.registrations, "配置了 Connector 但 socket 未就绪时不得走无连接回退分支");
+			assertFalse(readyField.getBoolean(manager2), "socket 为 null 时不得置 masterRegisterReady=true");
+
+			// 7. loadMonitor 在 reportSocket==null 报错时，不得误清并发已就绪的新连接 registeredMasterSocket
+			regSockField.set(manager2, newSock);
+			readyField.setBoolean(manager2, true);
+			agentWithConn.failReportLoad = true;
+			monitor.invoke(manager2);
+			assertTrue(readyField.getBoolean(manager2), "reportLoad 失败（reportSocket==null）不得抹除并发已就绪的新连接");
+		} finally {
+			manager2.stop();
+		}
 	}
 }

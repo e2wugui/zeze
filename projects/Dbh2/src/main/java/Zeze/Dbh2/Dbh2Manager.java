@@ -294,7 +294,17 @@ public class Dbh2Manager {
 			var m = manager;
 			if (null == m || !m.started || m.stopped)
 				return;
-			TaskSpec.ofAction(m::reRegister).name("Dbh2Manager.reRegister").submitNow();
+			if (m.reregisterQueued.compareAndSet(false, true)) {
+				try {
+					TaskSpec.ofAction(() -> {
+						m.reregisterQueued.set(false);
+						m.reRegister();
+					}).name("Dbh2Manager.reRegister").submitNow();
+				} catch (Throwable ex) {
+					m.reregisterQueued.set(false);
+					logger.warn("Dbh2Manager schedule reRegister fail", ex);
+				}
+			}
 		}
 
 		@Override
@@ -406,6 +416,7 @@ public class Dbh2Manager {
 	}
 
 	private final ReentrantLock registerStateLock = new ReentrantLock();
+	private final AtomicBoolean reregisterQueued = new AtomicBoolean();
 	private volatile @Nullable AsyncSocket registeredMasterSocket;
 	private volatile boolean masterRegisterReady = false;
 
@@ -425,8 +436,20 @@ public class Dbh2Manager {
 	private synchronized void registerToMaster() throws Exception {
 		if (stopped)
 			return;
-		onMasterSocketClosed(null);
+		boolean hasConnector = masterAgent.getService().getConfig().connectorCount() > 0;
 		var regSocket = masterAgent.getService().GetSocket();
+		if (hasConnector && (regSocket == null || regSocket.isClosed()))
+			throw new IllegalStateException("master socket not connected");
+		registerStateLock.lock();
+		try {
+			// 已在当前活跃连接上完成就绪则直接短路，避免抖动重连或与 loadMonitor 并发重复重置 Master ready=false
+			if (masterRegisterReady && regSocket != null && regSocket == registeredMasterSocket && !regSocket.isClosed())
+				return;
+			registeredMasterSocket = null;
+			masterRegisterReady = false;
+		} finally {
+			registerStateLock.unlock();
+		}
 		var acceptorAddress = masterService.getAcceptorAddress();
 		var dbh2sAtMaster = regSocket != null
 				? masterAgent.register(regSocket, acceptorAddress.getKey(), acceptorAddress.getValue(), dbh2s.size())
@@ -443,11 +466,12 @@ public class Dbh2Manager {
 			masterAgent.setDbh2Ready(regSocket);
 		else
 			masterAgent.setDbh2Ready();
-		// 仅在完成注册的同一条 Master 连接仍存活（或测试桩未建真实 socket）时置就绪，
-		// 与 OnSocketClose 在短锁 registerStateLock 下严格序列化，杜绝 TOCTOU 覆盖复位
+		// 仅在完成注册的同一条 Master 连接仍存活（或纯测试桩无 Connector）时置就绪，
+		// 杜绝生产环境 regSocket==null 短路绕过存活校验导致假就绪
 		registerStateLock.lock();
 		try {
-			if (!stopped && (regSocket == null || (!regSocket.isClosed() && regSocket == masterAgent.getService().GetSocket()))) {
+			if (!stopped && (!hasConnector || (regSocket != null && !regSocket.isClosed()
+					&& regSocket == masterAgent.getService().GetSocket()))) {
 				registeredMasterSocket = regSocket;
 				masterRegisterReady = true;
 			}
@@ -529,11 +553,25 @@ public class Dbh2Manager {
 				reportBucketCountQuietly();
 		}
 		logger.info("loadMonitor manager={} load={}", home, loadManager);
+		var reportSocket = masterAgent.getService().GetSocket();
 		try {
-			masterAgent.reportLoad(loadManager);
+			if (reportSocket != null)
+				masterAgent.reportLoad(reportSocket, loadManager);
+			else
+				masterAgent.reportLoad(loadManager);
 		} catch (Exception ex) {
-			// Master 重启或连接闪断导致 eManagerNotFound 等错误时复位就绪标记，促使下次巡检自愈重注册
-			onMasterSocketClosed(null);
+			// 仅复位出错的对应 Master 连接，避免误清并发刚就绪的新连接
+			if (reportSocket != null) {
+				onMasterSocketClosed(reportSocket);
+			} else {
+				registerStateLock.lock();
+				try {
+					if (registeredMasterSocket == null)
+						masterRegisterReady = false;
+				} finally {
+					registerStateLock.unlock();
+				}
+			}
 			logger.warn("loadMonitor reportLoad fail, marking for reRegister: {}", ex.getMessage());
 			return;
 		}
@@ -625,21 +663,14 @@ public class Dbh2Manager {
 
 	public void stop() throws Exception {
 		stopped = true;
-		Throwable first = null;
-		try {
-			loadMonitorTimer.stop();
-		} catch (Throwable e) {
-			first = e;
-			logger.error("stop loadMonitorTimer fail", e);
-		}
 		ShutdownHook.remove(this);
+		Throwable first = null;
+		// 先停 proxyServer 与 masterAgent（立即可经 OnSocketDisposed 唤醒 loadMonitor/registerToMaster 在飞 Master RPC），
+		// 再停 loadMonitorTimer 避免停机等待 125s 超时，仍与 start() 末尾 Dekker 复核严格配对
 		try {
 			proxyServer.stop();
 		} catch (Throwable e) {
-			if (first == null)
-				first = e;
-			else
-				first.addSuppressed(e);
+			first = e;
 			logger.error("stop proxyServer fail", e);
 		}
 		try {
@@ -650,6 +681,15 @@ public class Dbh2Manager {
 			else
 				first.addSuppressed(e);
 			logger.error("stop masterAgent fail", e);
+		}
+		try {
+			loadMonitorTimer.stop();
+		} catch (Throwable e) {
+			if (first == null)
+				first = e;
+			else
+				first.addSuppressed(e);
+			logger.error("stop loadMonitorTimer fail", e);
 		}
 		lifecycleLock.writeLock().lock();
 		try {
