@@ -257,6 +257,11 @@ public class TestSplitSyncQueueGenerationGuard {
 			Assertions.assertEquals(0, smLong(follower, "splitSyncWatermark"), "Follower EndSplit清空水位");
 			Assertions.assertEquals(1, smLong(follower, "splitSyncGeneration"), "Follower EndSplit换代");
 
+			// 先清除上一代 pendingSettle，满足 LogSetSplittingMeta 禁止覆写未决结算标志的不变式
+			leader.getRaft().appendLog(new LogClearPendingSettle(splittingMeta(key(5), key(8), TARGET_RAFT)));
+			waitUntil(10_000, () -> requireNonNull(leader.getStateMachine().getBucket()).getPendingSettle() == null,
+					"LogClearPendingSettle apply");
+
 			// 【世代戳】新世代入队后，旧世代（generation=0）迟到ACK不得推进水位——
 			// seq从1重新分配，假推进会跳过新世代未投递记录（endSplit0门槛假通）。
 			leader.getRaft().appendLog(new LogSetSplittingMeta(splittingMeta(key(4), key(5), TARGET_RAFT)));
@@ -320,8 +325,8 @@ public class TestSplitSyncQueueGenerationGuard {
 			splittingAgent = new Dbh2Agent(TARGET_RAFT);
 			splittingAgent.getRaftAgent().setPendingLimit(Integer.MAX_VALUE);
 			setDbh2Field(leader, "dbh2Splitting", splittingAgent);
-			var fenceStart = System.currentTimeMillis();
-			setDbh2Long(leader, "splitLeaderReadyTime", fenceStart);
+			var fenceStart = System.nanoTime();
+			setDbh2Long(leader, "splitLeaderReadyNanos", fenceStart);
 
 			leader.driveSplitSync();
 

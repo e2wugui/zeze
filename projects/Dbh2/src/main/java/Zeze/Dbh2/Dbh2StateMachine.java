@@ -200,6 +200,9 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	public double load() {
 		loadLock.lock();
 		try {
+			var b = bucket;
+			if (b == null)
+				return 0.0;
 			var now = System.currentTimeMillis();
 			// 下限 1ms 防同毫秒并发调用除零或时钟回拨产生异常速率
 			var elapse = Math.max((now - lastReportTime) / 1000.0f, 0.001f);
@@ -241,7 +244,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				//noinspection StringBufferReplaceableByString
 				var sb = new StringBuilder();
 				sb.append("load: ");
-				sb.append(Dbh2.formatMeta(requireBucket().getBucketMeta()));
+				sb.append(Dbh2.formatMeta(b.getBucketMeta()));
 				sb.append(" get=").append(avgGet);
 				sb.append(" put=").append(avgPut);
 				sb.append(" getSize=").append(diffSizeGet / elapse);
@@ -619,17 +622,51 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		}
 	}
 
-	public void setSplittingMeta(BBucketMeta.Data argument) {
+	private static boolean isDeadMeta(BBucketMeta.Data meta) {
+		return Bucket.DeadBucketMetaBound.equals(meta.getKeyFirst())
+				&& Bucket.DeadBucketMetaBound.equals(meta.getKeyLast());
+	}
+
+	private static boolean sameSplittingTarget(BBucketMeta.Data a, BBucketMeta.Data b) {
+		return a.getDatabaseName().equals(b.getDatabaseName())
+				&& a.getTableName().equals(b.getTableName())
+				&& a.getKeyFirst().equals(b.getKeyFirst())
+				&& a.getKeyLast().equals(b.getKeyLast())
+				&& a.getRaftConfig().equals(b.getRaftConfig());
+	}
+
+	public boolean setSplittingMeta(BBucketMeta.Data argument) {
 		try {
-			requireBucket().setSplittingMeta(argument);
+			var b = requireBucket();
+			var curMeta = b.getBucketMeta();
+			if (curMeta == null || isDeadMeta(curMeta)) {
+				logger.warn("setSplittingMeta rejected: bucket meta missing or dead. cur={} arg={}", curMeta, argument);
+				return false;
+			}
+			if (b.getSplittingMeta() != null || b.getPendingSettle() != null) {
+				logger.warn("setSplittingMeta rejected: splittingMeta or pendingSettle already active. cur={} arg={}",
+						b.getSplittingMeta(), argument);
+				return false;
+			}
+			if (!argument.getDatabaseName().equals(curMeta.getDatabaseName())
+					|| !argument.getTableName().equals(curMeta.getTableName())
+					|| !argument.getKeyLast().equals(curMeta.getKeyLast())
+					|| argument.getKeyFirst().compareTo(curMeta.getKeyFirst()) < 0
+					|| (curMeta.getKeyLast().size() > 0 && argument.getKeyFirst().compareTo(curMeta.getKeyLast()) >= 0)) {
+				logger.warn("setSplittingMeta rejected: bounds mismatch curMeta={} arg={}", curMeta, argument);
+				return false;
+			}
+			b.setSplittingMeta(argument);
 			// 新分桶世代起点防御清零，日志序上早于后续入队
 			clearSplitSyncQueue();
+			return true;
 		} catch (RocksDBException e) {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
 			if (requireBucket().isApplying())
 				throw Task.forceThrow(e);
+			return false;
 		}
 	}
 
@@ -647,60 +684,95 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public boolean endMove(BBucketMeta.Data to, long expectedSplitSyncSeq) {
+		var b = requireBucket();
+		var curMeta = b.getBucketMeta();
+		if (curMeta == null || isDeadMeta(curMeta)
+				|| !to.getDatabaseName().equals(curMeta.getDatabaseName())
+				|| !to.getTableName().equals(curMeta.getTableName())
+				|| !to.getKeyFirst().equals(curMeta.getKeyFirst())
+				|| !to.getKeyLast().equals(curMeta.getKeyLast())) {
+			logger.warn("endMove rejected in apply: curMeta mismatch or dead. curMeta={} to={}", curMeta, to);
+			return false;
+		}
+		var curSplitting = b.getSplittingMeta();
+		if (curSplitting != null && !sameSplittingTarget(curSplitting, to)) {
+			logger.warn("endMove rejected in apply: splittingMeta mismatch. curSplitting={} to={}", curSplitting, to);
+			return false;
+		}
 		// Raft apply 仅允许读取全副本确定性复制状态（splitSyncSeq），严禁读取节点本地 splitSyncWatermark 导致主从状态机分叉
 		if (!transactions.isEmpty() || !undonePending.isEmpty() || splitSyncSeq != expectedSplitSyncSeq) {
 			logger.warn("endMove deferred in apply: transactions={} undonePending={} splitSyncSeq={} expected={}",
 					transactions.size(), undonePending.size(), splitSyncSeq, expectedSplitSyncSeq);
 			return false;
 		}
-		try (var it = requireBucket().getData().iterator()) {
+		try (var it = b.getData().iterator()) {
 			// 先置死 meta 再 deleteToEnd，防止并发 Get 读到已删数据而误报“不存在”
-			//noinspection DataFlowIssue
-			var emptyMeta = requireBucket().getBucketMeta().copy();
+			var emptyMeta = curMeta.copy();
 			emptyMeta.setKeyFirst(Bucket.DeadBucketMetaBound);
 			emptyMeta.setKeyLast(Bucket.DeadBucketMetaBound);
-			requireBucket().setBucketMeta(emptyMeta);
-			requireBucket().addMoveMetaHistory(to);
-			requireBucket().setPendingSettle(null, to);
-			requireBucket().deleteSplittingMeta();
+			b.setBucketMeta(emptyMeta);
+			b.addMoveMetaHistory(to);
+			b.setPendingSettle(null, to);
+			b.deleteSplittingMeta();
 			clearSplitSyncQueue();
 
 			it.seekToFirst();
-			requireBucket().deleteToEnd(it);
+			b.deleteToEnd(it);
 			return true;
 		} catch (RocksDBException e) {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
-			if (requireBucket().isApplying())
+			if (b.isApplying())
 				throw Task.forceThrow(e);
 			return false;
 		}
 	}
 
 	public boolean endSplit(BBucketMeta.Data from, BBucketMeta.Data to, long expectedSplitSyncSeq) {
+		var b = requireBucket();
+		var curMeta = b.getBucketMeta();
+		if (curMeta == null || isDeadMeta(curMeta)
+				|| !from.getDatabaseName().equals(curMeta.getDatabaseName())
+				|| !from.getTableName().equals(curMeta.getTableName())
+				|| !to.getDatabaseName().equals(curMeta.getDatabaseName())
+				|| !to.getTableName().equals(curMeta.getTableName())
+				|| !from.getKeyFirst().equals(curMeta.getKeyFirst())
+				|| !to.getKeyLast().equals(curMeta.getKeyLast())
+				|| !from.getKeyLast().equals(to.getKeyFirst())
+				|| from.getKeyLast().compareTo(curMeta.getKeyFirst()) <= 0
+				|| (curMeta.getKeyLast().size() > 0 && from.getKeyLast().compareTo(curMeta.getKeyLast()) >= 0)) {
+			logger.warn("endSplit rejected in apply: invalid partition for curMeta. curMeta={} from={} to={}",
+					curMeta, from, to);
+			return false;
+		}
+		var curSplitting = b.getSplittingMeta();
+		if (curSplitting != null && !sameSplittingTarget(curSplitting, to)) {
+			logger.warn("endSplit rejected in apply: splittingMeta mismatch. curSplitting={} to={}", curSplitting, to);
+			return false;
+		}
 		// Raft apply 仅允许读取全副本确定性复制状态（splitSyncSeq），严禁读取节点本地 splitSyncWatermark 导致主从状态机分叉
 		if (!transactions.isEmpty() || !undonePending.isEmpty() || splitSyncSeq != expectedSplitSyncSeq) {
 			logger.warn("endSplit deferred in apply: transactions={} undonePending={} splitSyncSeq={} expected={}",
 					transactions.size(), undonePending.size(), splitSyncSeq, expectedSplitSyncSeq);
 			return false;
 		}
-		try (var it = requireBucket().getData().iterator()) {
+		try (var it = b.getData().iterator()) {
 			// 先收窄 meta 再 deleteToEnd，防止并发 Get 读到已删数据而误报“不存在”
-			requireBucket().setBucketMeta(from);
-			requireBucket().addSplitMetaHistory(from, to);
-			requireBucket().setPendingSettle(from, to);
-			requireBucket().deleteSplittingMeta();
+			b.setBucketMeta(from);
+			b.addSplitMetaHistory(from, to);
+			b.setPendingSettle(from, to);
+			b.deleteSplittingMeta();
 			clearSplitSyncQueue();
 
 			it.seek(from.getKeyLast().copyIf());
-			requireBucket().deleteToEnd(it);
+			b.deleteToEnd(it);
 			return true;
 		} catch (RocksDBException e) {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
-			if (requireBucket().isApplying())
+			if (b.isApplying())
 				throw Task.forceThrow(e);
 			return false;
 		}

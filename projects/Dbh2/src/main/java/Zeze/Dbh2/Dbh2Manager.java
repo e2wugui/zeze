@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Builtin.Dbh2.Master.BDbh2Config;
 import Zeze.Builtin.Dbh2.Master.CreateBucket;
 import Zeze.Builtin.Dbh2.Master.DestroyBucket;
@@ -58,11 +60,48 @@ public class Dbh2Manager {
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 
 	private final String home;
+	private final @Nullable String configXml;
 	private final RocksDatabase database;
 
 	private final ConcurrentHashMap<String, Dbh2> dbh2s = new ConcurrentHashMap<>();
+	// 读锁允许不同桶并发建/删，写锁供 stop() 排空全部建/删操作防停机后泄漏
+	private final ReentrantReadWriteLock lifecycleLock = new ReentrantReadWriteLock();
+	private final ConcurrentHashMap<String, ReentrantLock> bucketOpLocks = new ConcurrentHashMap<>();
+	private volatile boolean stopped;
 
 	private final TaskOneByOneByKey taskOneByOne = new TaskOneByOneByKey();
+
+	private ReentrantLock bucketOpLock(String sortedNames) {
+		return bucketOpLocks.computeIfAbsent(sortedNames, __ -> new ReentrantLock());
+	}
+
+	/** 兼容 IPv6 地址（含冒号/多个下划线），以最后一个 '_' 切分桶端口 ID。 */
+	static int parsePortId(String raftName) {
+		int idx = raftName.lastIndexOf('_');
+		if (idx < 0 || idx + 1 >= raftName.length())
+			throw new IllegalArgumentException("Invalid raftName (missing _port): " + raftName);
+		return Integer.parseInt(raftName.substring(idx + 1));
+	}
+
+	private @Nullable Config loadDbh2Config() {
+		return configXml != null ? Config.load(configXml) : null;
+	}
+
+	private Dbh2 openAndRegisterBucket(RaftConfig raftConfig) {
+		var dbh2 = new Dbh2(this, Objects.requireNonNull(raftConfig.getName()),
+				database, raftConfig, loadDbh2Config(), taskOneByOne);
+		try {
+			proxyServer.addRaft(dbh2.getRaft());
+		} catch (Throwable ex) {
+			try {
+				dbh2.close();
+			} catch (Throwable cleanup) {
+				ex.addSuppressed(cleanup);
+			}
+			throw ex;
+		}
+		return dbh2;
+	}
 
 	public MasterAgent getMasterAgent() {
 		return masterAgent;
@@ -80,29 +119,43 @@ public class Dbh2Manager {
 		logger.info("CreateBucket: db={}, table={}, config={}",
 				databaseName, tableName, raftConfigStr);
 		var raftConfig = RaftConfig.loadFromString(raftConfigStr);
-		//noinspection DataFlowIssue
-		var portId = Integer.parseInt(raftConfig.getName().split("_")[1]);
+		var raftName = Objects.requireNonNull(raftConfig.getName());
+		var portId = parsePortId(raftName);
+		var sortedNames = raftConfig.getSortedNames();
 		var bucketDir = Path.of(
 				home,
 				databaseName,
 				tableName,
 				String.valueOf(portId));
 
-		var nodeDirPart = raftConfig.getName().replace(':', '_');
+		var nodeDirPart = raftName.replace(':', '_');
 		var dbHome = new File(bucketDir.toFile(), nodeDirPart);
-		//noinspection ResultOfMethodCallIgnored
-		dbHome.mkdirs();
-		raftConfig.setDbHome(dbHome.toString());
-		var file = new File(raftConfig.getDbHome(), "raft.xml");
-		AtomicOutputFile.writeAtomically(file.toPath(), raftConfigStr.getBytes(StandardCharsets.UTF_8));
-		dbh2s.computeIfAbsent(raftConfig.getSortedNames(), __ -> {
-			var dbh2 = new Dbh2(this, Objects.requireNonNull(raftConfig.getName()),
-					database, raftConfig,
-					null, taskOneByOne);
-			proxyServer.addRaft(dbh2.getRaft());
-			logger.info("CreateBucket: add raftName = '{}'", dbh2.getRaft().getName());
-			return dbh2;
-		});
+
+		lifecycleLock.readLock().lock();
+		try {
+			if (stopped)
+				throw new IllegalStateException("Dbh2Manager stopped.");
+			var opLock = bucketOpLock(sortedNames);
+			opLock.lock();
+			try {
+				if (stopped)
+					throw new IllegalStateException("Dbh2Manager stopped.");
+				if (dbh2s.containsKey(sortedNames))
+					return;
+				//noinspection ResultOfMethodCallIgnored
+				dbHome.mkdirs();
+				raftConfig.setDbHome(dbHome.toString());
+				var file = new File(raftConfig.getDbHome(), "raft.xml");
+				AtomicOutputFile.writeAtomically(file.toPath(), raftConfigStr.getBytes(StandardCharsets.UTF_8));
+				var dbh2 = openAndRegisterBucket(raftConfig);
+				dbh2s.put(sortedNames, dbh2);
+				logger.info("CreateBucket: add raftName = '{}'", dbh2.getRaft().getName());
+			} finally {
+				opLock.unlock();
+			}
+		} finally {
+			lifecycleLock.readLock().unlock();
+		}
 	}
 
 	protected long ProcessCreateBucketRequest(CreateBucket r) throws Exception {
@@ -115,19 +168,35 @@ public class Dbh2Manager {
 	// 幂等销毁桶对应的 Raft 实例并清理桶目录
 	void destroyBucket(String databaseName, String tableName, String raftConfigStr) throws IOException {
 		var raftConfig = RaftConfig.loadFromString(raftConfigStr);
-		//noinspection DataFlowIssue
-		var portId = Integer.parseInt(raftConfig.getName().split("_")[1]);
+		var raftName = Objects.requireNonNull(raftConfig.getName());
+		var portId = parsePortId(raftName);
+		var sortedNames = raftConfig.getSortedNames();
 		var bucketDir = Path.of(home, databaseName, tableName, String.valueOf(portId));
-		logger.info("DestroyBucket: db={}, table={}, raftName='{}'", databaseName, tableName, raftConfig.getName());
-		var dbh2 = dbh2s.remove(raftConfig.getSortedNames());
-		if (null != dbh2) {
-			proxyServer.removeRaft(dbh2.getRaft());
-			// close 失败时不删目录，避免破坏仍打开的 RocksDB
-			dbh2.close();
-		} else
-			logger.info("DestroyBucket: raft not found (idempotent). raftName='{}'", raftConfig.getName());
-		// 确认目录已删，避免残留 raft.xml 在重启时被重新加载
-		LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
+		logger.info("DestroyBucket: db={}, table={}, raftName='{}'", databaseName, tableName, raftName);
+		lifecycleLock.readLock().lock();
+		try {
+			if (stopped)
+				throw new IllegalStateException("Dbh2Manager stopped.");
+			var opLock = bucketOpLock(sortedNames);
+			opLock.lock();
+			try {
+				if (stopped)
+					throw new IllegalStateException("Dbh2Manager stopped.");
+				var dbh2 = dbh2s.remove(sortedNames);
+				if (null != dbh2) {
+					proxyServer.removeRaft(dbh2.getRaft());
+					// close 失败时不删目录，避免破坏仍打开的 RocksDB
+					dbh2.close();
+				} else
+					logger.info("DestroyBucket: raft not found (idempotent). raftName='{}'", raftName);
+				// 确认目录已删，避免残留 raft.xml 在重启时被重新加载
+				LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
+			} finally {
+				opLock.unlock();
+			}
+		} finally {
+			lifecycleLock.readLock().unlock();
+		}
 	}
 
 	protected long ProcessDestroyBucketRequest(DestroyBucket r) throws Exception {
@@ -174,6 +243,7 @@ public class Dbh2Manager {
 
 	public Dbh2Manager(String home, String configXml) throws RocksDBException {
 		this.home = home;
+		this.configXml = configXml;
 		var config = Config.load(configXml);
 		config.parseCustomize(this.dbh2Config);
 		proxyServer = new ProxyServer(config, dbh2Config.getRpcTimeout());
@@ -207,14 +277,18 @@ public class Dbh2Manager {
 				var raftStr = new String(bytes, StandardCharsets.UTF_8);
 				var raftConfig = RaftConfig.loadFromString(raftStr);
 				raftConfig.setDbHome(raftXml.getParent());
-				dbh2s.computeIfAbsent(raftConfig.getSortedNames(), __ -> {
-					var dbh2 = new Dbh2(this, Objects.requireNonNull(raftConfig.getName()),
-							database, raftConfig,
-							null, taskOneByOne);
-					proxyServer.addRaft(dbh2.getRaft());
-					logger.info("start: add raftName = '{}'", dbh2.getRaft().getName());
-					return dbh2;
-				});
+				var sortedNames = raftConfig.getSortedNames();
+				var opLock = bucketOpLock(sortedNames);
+				opLock.lock();
+				try {
+					if (!dbh2s.containsKey(sortedNames)) {
+						var dbh2 = openAndRegisterBucket(raftConfig);
+						dbh2s.put(sortedNames, dbh2);
+						logger.info("start: add raftName = '{}'", dbh2.getRaft().getName());
+					}
+				} finally {
+					opLock.unlock();
+				}
 			} catch (IOException ex) {
 				throw new RuntimeException(ex);
 			}
@@ -268,23 +342,39 @@ public class Dbh2Manager {
 		var loadManager = 0.0;
 		var willSplit = new ArrayList<Dbh2>();
 		Dbh2 maxLoadDbh2 = null;
-		double maxLoad = 0.0f;
+		double maxLoad = 0.0;
 		var hasSplitting = false;
 		for (var dbh2 : dbh2s.values()) {
-			// 快照恢复期间 bucket 暂为 null，跳过本轮统计
-			var bucket = dbh2.getStateMachine().getBucket();
-			if (null == bucket)
-				continue;
-			var load = dbh2.getStateMachine().load();
-			loadManager += load;
-			hasSplitting |= bucket.getSplittingMeta() != null;
+			try {
+				// 快照恢复期间 bucket 暂为 null，跳过本轮统计
+				var bucket = dbh2.getStateMachine().getBucket();
+				if (null == bucket)
+					continue;
+				var load = dbh2.getStateMachine().load();
+				loadManager += load;
+				if (!dbh2.getRaft().isLeader())
+					continue;
+				if (bucket.getSplittingMeta() != null) {
+					hasSplitting = true;
+					dbh2.kickStalledSplittingIfNeeded();
+					continue;
+				}
+				var meta = bucket.getBucketMeta();
+				if (meta == null || (Bucket.DeadBucketMetaBound.equals(meta.getKeyFirst())
+						&& Bucket.DeadBucketMetaBound.equals(meta.getKeyLast()))
+						|| bucket.getPendingSettle() != null)
+					continue;
 
-			// 达到分桶条件之一：负载高于最大值的80%。
-			if (load > dbh2.getDbh2Config().getSplitLoad())
-				willSplit.add(dbh2);
-			if (load > maxLoad) {
-				maxLoad = load;
-				maxLoadDbh2 = dbh2;
+				// 仅筛选本机为 Leader 且非死桶、无未决迁移/结算的候选桶，避免 Follower 占住 maxLoadDbh2 导致热机永不迁桶
+				if (load > dbh2.getDbh2Config().getSplitLoad())
+					willSplit.add(dbh2);
+				if (load > maxLoad) {
+					maxLoad = load;
+					maxLoadDbh2 = dbh2;
+				}
+			} catch (Exception ex) {
+				logger.warn("loadMonitor inspect bucket fail, continue others. raft={}",
+						dbh2.getRaft().getName(), ex);
 			}
 		}
 		logger.info("splitting try ... manager={} load={}", home, loadManager);
@@ -292,30 +382,41 @@ public class Dbh2Manager {
 		if (!willSplit.isEmpty()) {
 			// 分桶优先处理
 			for (var split : willSplit) {
-				split.tryStartSplit(false); // 允许重复调用，里面需要去重。
+				try {
+					split.tryStartSplit(false); // 允许重复调用，里面需要去重。
+				} catch (Exception ex) {
+					logger.warn("loadMonitor tryStartSplit(split) fail. raft={}", split.getRaft().getName(), ex);
+				}
 			}
 		} else if (!hasSplitting && null != maxLoadDbh2 && loadManager > maxLoadDbh2.getDbh2Config().getSplitMaxManagerLoad() * 0.6) {
-			// 没有分桶，但是总负载达到，则把当前负载最大的桶迁移走。
+			// 没有分桶，但是总负载达到，则把当前负载最大的 Leader 桶迁移走。
 			// （!hasSplitting）迁移桶仅在没有分桶并且没有迁移桶的时候才执行。
 			maxLoadDbh2.tryStartSplit(true);
 		}
 	}
 
 	public void stop() throws Exception {
+		stopped = true;
 		loadMonitorTimer.stop();
 		ShutdownHook.remove(this);
 		proxyServer.stop();
 		masterAgent.stop();
-		// 逐桶捕获异常，避免单个桶关闭失败导致后续桶与底层库泄漏
-		for (var dbh2 : dbh2s.values()) {
-			try {
-				dbh2.close();
-			} catch (Exception e) {
-				logger.error("stop close dbh2 fail. raft={}", dbh2.getRaft().getName(), e);
+		// 排空在途 createBucket / destroyBucket，防止停机期间新创建并泄漏 Raft/RocksDB 实例
+		lifecycleLock.writeLock().lock();
+		try {
+			// 逐桶捕获异常，避免单个桶关闭失败导致后续桶与底层库泄漏
+			for (var dbh2 : dbh2s.values()) {
+				try {
+					dbh2.close();
+				} catch (Exception e) {
+					logger.error("stop close dbh2 fail. raft={}", dbh2.getRaft().getName(), e);
+				}
 			}
+			dbh2s.clear();
+			database.close();
+		} finally {
+			lifecycleLock.writeLock().unlock();
 		}
-		dbh2s.clear();
-		database.close();
 	}
 
 	public static void main(String[] args) {

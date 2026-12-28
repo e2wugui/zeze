@@ -285,8 +285,8 @@ public class TestPendingSettleConditionalOverwrite {
 					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG), 0L));
 			waitFlag(leader, false, "LogEndSplit.apply必须落下pending-settle标志（注入失败）");
 
-			// 同桶随后完成move（loadMonitor闸门只查splittingMeta，此处直接注入第二条日志）。
-			leader.getRaft().appendLog(new LogEndMove(metaOf(key(2), key(8), MOVE_TARGET_RAFT_CONFIG), 0L));
+			// 同桶随后完成move（此时源桶已收窄为 [2,5)，直接注入第二条日志）。
+			leader.getRaft().appendLog(new LogEndMove(metaOf(key(2), key(5), MOVE_TARGET_RAFT_CONFIG), 0L));
 			waitDeadBucket(leader, "LogEndMove.apply必须完成（源桶死桶{1},{1}）");
 
 			// 核心断言（红点）：标志必须仍是旧split的（from非null且to=[5,8)@T1），

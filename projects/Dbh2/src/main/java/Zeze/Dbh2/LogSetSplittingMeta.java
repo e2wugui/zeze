@@ -36,7 +36,8 @@ public class LogSetSplittingMeta extends Log {
 	@Override
 	public void apply(RaftLog holder, StateMachine stateMachine) throws Exception {
 		var sm = (Dbh2StateMachine)stateMachine;
-		sm.setSplittingMeta(Objects.requireNonNull(argument));
+		if (!sm.setSplittingMeta(Objects.requireNonNull(argument)))
+			setApplyResultCode(Zeze.Transaction.Procedure.RaftRetry);
 	}
 
 	@Override
