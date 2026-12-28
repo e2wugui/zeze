@@ -368,6 +368,128 @@ public class TestMultiCommitServerAndResolve {
 		}
 	}
 
+	@Test
+	void testDiscoveryVersionOrderingNoStaticResurrectionAndClosedSocketGuard(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. 客户端乱序版本号拦截 & 动态发现后收空列表绝不复活静态兜底地址
+		var cfgXml = Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir, "127.0.0.1:22001");
+		var manager = new Dbh2AgentManager(Config.load(cfgXml.toString()));
+		try {
+			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22001)),
+					manager.getCommitServers());
+
+			var v2 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			v2.setVersion(2L);
+			v2.getServers().add(new Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data("127.0.0.1", 22002, false));
+			manager.onMasterCommitServers(v2);
+			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22002)),
+					manager.getCommitServers());
+
+			// 乱序到达的旧版本 v1 必须被丢弃
+			var staleV1 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			staleV1.setVersion(1L);
+			staleV1.getServers().add(new Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data("127.0.0.1", 22009, false));
+			manager.onMasterCommitServers(staleV1);
+			assertEquals(java.util.List.of(Zeze.Util.KVNotNull.create("127.0.0.1", 22002)),
+					manager.getCommitServers(), "乱序旧版本视图不得覆盖更高版本");
+
+			// 更高版本 v3 下发空列表：必须同步清空，绝不得复活静态配置 22001
+			var emptyV3 = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			emptyV3.setVersion(3L);
+			manager.onMasterCommitServers(emptyV3);
+			assertTrue(manager.getCommitServers().isEmpty(),
+					"动态发现后收到空列表必须清空，不得复活可能已排空的静态 CommitServerAddress");
+		} finally {
+			manager.stop();
+		}
+
+		// 2. Master 侧拒绝已关闭连接的幽灵注册/订阅，以及同连接 draining=true -> false 倒退
+		var master = new Zeze.Dbh2.Master.Master(tempDir.resolve("master-guard").toString(), new Config());
+		try {
+			var service = new Zeze.Net.Service("test-master-guard");
+			var closedSocket = newStubSocket(service, true);
+
+			var regClosed = new Zeze.Builtin.Dbh2.Master.RegisterCommitServer();
+			regClosed.setSender(closedSocket);
+			regClosed.Argument.setHost("127.0.0.1");
+			regClosed.Argument.setPort(23001);
+			regClosed.Argument.setDraining(false);
+			var procReg = Zeze.Dbh2.Master.Master.class.getDeclaredMethod(
+					"ProcessRegisterCommitServerRequest", Zeze.Builtin.Dbh2.Master.RegisterCommitServer.class);
+			procReg.setAccessible(true);
+			assertEquals(0L, procReg.invoke(master, regClosed));
+
+			var subClosed = new Zeze.Builtin.Dbh2.Master.SubscribeCommitServers();
+			subClosed.setSender(closedSocket);
+			var procSub = Zeze.Dbh2.Master.Master.class.getDeclaredMethod(
+					"ProcessSubscribeCommitServersRequest", Zeze.Builtin.Dbh2.Master.SubscribeCommitServers.class);
+			procSub.setAccessible(true);
+			assertEquals(0L, procSub.invoke(master, subClosed));
+
+			var csField = Zeze.Dbh2.Master.Master.class.getDeclaredField("commitServers");
+			csField.setAccessible(true);
+			var subsField = Zeze.Dbh2.Master.Master.class.getDeclaredField("commitServerSubscribers");
+			subsField.setAccessible(true);
+			assertTrue(((java.util.Map<?, ?>)csField.get(master)).isEmpty(), "已关闭连接不得写入 commitServers");
+			assertTrue(((java.util.Set<?>)subsField.get(master)).isEmpty(), "已关闭连接不得写入 commitServerSubscribers");
+
+			// 未关闭连接先注册 draining=true，再尝试发送 draining=false 必须被忽略
+			var openSocket = newStubSocket(service, false);
+			var regDraining = new Zeze.Builtin.Dbh2.Master.RegisterCommitServer();
+			regDraining.setSender(openSocket);
+			regDraining.Argument.setHost("127.0.0.1");
+			regDraining.Argument.setPort(23002);
+			regDraining.Argument.setDraining(true);
+			assertEquals(0L, procReg.invoke(master, regDraining));
+
+			var regRevert = new Zeze.Builtin.Dbh2.Master.RegisterCommitServer();
+			regRevert.setSender(openSocket);
+			regRevert.Argument.setHost("127.0.0.1");
+			regRevert.Argument.setPort(23002);
+			regRevert.Argument.setDraining(false);
+			assertEquals(0L, procReg.invoke(master, regRevert));
+
+			@SuppressWarnings("unchecked")
+			var map = (java.util.Map<Zeze.Net.AsyncSocket, Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data>)csField.get(master);
+			assertTrue(requireNonNull(map.get(openSocket)).isDraining(),
+					"同连接已上报 draining=true 后不得被晚到的 draining=false 倒退覆盖");
+		} finally {
+			master.close();
+		}
+	}
+
+	private static Zeze.Net.AsyncSocket newStubSocket(Zeze.Net.Service service, boolean closed) {
+		var so = new Zeze.Net.AsyncSocket(service) {
+			@Override
+			public Type getType() {
+				return Type.eServerSocket;
+			}
+
+			@Override
+			protected void doClose(@org.jspecify.annotations.Nullable Throwable ex, boolean gracefully) {
+			}
+
+			@Override
+			public boolean Send(byte[] bytes, int offset, int length) {
+				return !isClosed();
+			}
+
+			@Override
+			public Zeze.Util.@org.jspecify.annotations.Nullable TimeThrottle getTimeThrottle() {
+				return null;
+			}
+
+			@Override
+			public java.net.@org.jspecify.annotations.Nullable SocketAddress getRemoteAddress() {
+				return null;
+			}
+		};
+		if (closed)
+			so.close(null);
+		return so;
+	}
+
 	private static void awaitCommitServers(Dbh2AgentManager manager,
 										   java.util.Set<Zeze.Util.KVNotNull<String, Integer>> expected)
 			throws InterruptedException {

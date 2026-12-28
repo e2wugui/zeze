@@ -73,10 +73,12 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private final BucketClientPool bucketPool;
 	private final CommitAgent commitAgent;
-	// 静态配置兜底列表（可选）；优先使用从 Master 订阅自动发现的活跃 CommitServer 列表
-	private final List<KVNotNull<String, Integer>> staticCommitServers;
+	// 优先使用从 Master 订阅自动发现的活跃 CommitServer 列表；未开启自动发现前使用静态配置初始值
 	private volatile List<KVNotNull<String, Integer>> commitServers;
 	private volatile boolean discoveredFromMaster;
+	private long lastCommitServersVersion = -1L;
+	private final ReentrantLock commitConnectorLock = new ReentrantLock();
+	private final HashSet<KVNotNull<String, Integer>> managedCommitConnectors = new HashSet<>();
 	// 随机起始索引：避免 N 台业务服冷启动齐刷刷把首波请求压向第 1 台 CommitServer
 	private final AtomicInteger nextCommitServerIndex = new AtomicInteger(
 			ThreadLocalRandom.current().nextInt(0, Integer.MAX_VALUE));
@@ -88,8 +90,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 		if (null == config)
 			config = Config.load();
 		config.parseCustomize(dbh2Config);
-		this.staticCommitServers = List.copyOf(dbh2Config.getCommitServers());
-		this.commitServers = this.staticCommitServers;
+		this.commitServers = List.copyOf(dbh2Config.getCommitServers());
 		this.commitAgent = new CommitAgent(true, dbh2Config.getCommitConnectTimeoutMs());
 		this.bucketPool = new BucketClientPool(dbh2Config, IDLE_AGENT_RECLAIM_TIMEOUT_MS, this::collectMainTableRafts);
 	}
@@ -115,34 +116,36 @@ public class Dbh2AgentManager extends ReentrantLock {
 	/**
 	 * 收到 Master 下发的活跃 CommitServer 列表（订阅响应或实时推送）：
 	 * <ul>
-	 *   <li>非空时切换为 Master 权威动态列表，自动预建新连接并回收下线连接器；</li>
+	 *   <li>按 Master 递增版本号单调演进，丢弃乱序到达的旧版本视图；</li>
+	 *   <li>非空时切换为 Master 权威动态列表，串行对齐连接器；</li>
 	 *   <li>为空时：若此前未走 Master 自动发现（纯静态配置场景）则保留静态 CommitServerAddress，
-	 *       否则同步清空（或回退到静态兜底列表）。</li>
+	 *       若已走 Master 自动发现则同步清空，避免复活已排空下线的静态地址。</li>
 	 * </ul>
 	 */
 	void onMasterCommitServers(BCommitServerList.Data list) {
-		if (stopped)
-			return;
 		var discovered = new ArrayList<KVNotNull<String, Integer>>(list.getServers().size());
 		for (var info : list.getServers()) {
 			if (!info.isDraining() && !info.getHost().isBlank() && info.getPort() > 0)
 				discovered.add(KVNotNull.create(info.getHost(), info.getPort()));
 		}
-		if (!discovered.isEmpty()) {
-			discoveredFromMaster = true;
-			applyCommitServers(discovered);
-		} else if (discoveredFromMaster) {
-			applyCommitServers(staticCommitServers);
-		}
-	}
-
-	private void applyCommitServers(List<KVNotNull<String, Integer>> servers) {
-		var next = List.copyOf(new LinkedHashSet<>(servers));
 		List<KVNotNull<String, Integer>> previous;
+		List<KVNotNull<String, Integer>> next;
 		lock();
 		try {
 			if (stopped)
 				return;
+			long version = list.getVersion();
+			if (version < lastCommitServersVersion)
+				return;
+			lastCommitServersVersion = version;
+			if (!discovered.isEmpty()) {
+				discoveredFromMaster = true;
+				next = List.copyOf(new LinkedHashSet<>(discovered));
+			} else if (discoveredFromMaster) {
+				next = List.of();
+			} else {
+				return;
+			}
 			previous = this.commitServers;
 			if (previous.equals(next))
 				return;
@@ -150,16 +153,33 @@ public class Dbh2AgentManager extends ReentrantLock {
 		} finally {
 			unlock();
 		}
-		var nextSet = new HashSet<>(next);
-		for (var old : previous) {
-			if (!nextSet.contains(old))
-				commitAgent.removeConnector(old.getKey(), old.getValue());
+		reconcileCommitConnectors();
+		logger.info("commitServers updated (v={}): {} -> {}", list.getVersion(), previous, next);
+	}
+
+	private void reconcileCommitConnectors() {
+		commitConnectorLock.lock();
+		try {
+			if (stopped)
+				return;
+			var desired = new LinkedHashSet<>(this.commitServers);
+			var it = managedCommitConnectors.iterator();
+			while (it.hasNext()) {
+				var existing = it.next();
+				if (!desired.contains(existing)) {
+					commitAgent.removeConnector(existing.getKey(), existing.getValue());
+					it.remove();
+				}
+			}
+			if (started) {
+				for (var ep : desired) {
+					commitAgent.ensureConnector(ep.getKey(), ep.getValue());
+					managedCommitConnectors.add(ep);
+				}
+			}
+		} finally {
+			commitConnectorLock.unlock();
 		}
-		if (started) {
-			for (var ep : next)
-				commitAgent.ensureConnector(ep.getKey(), ep.getValue());
-		}
-		logger.info("commitServers updated: {} -> {}", previous, next);
 	}
 
 	/** 面向多实例 CommitServer 的健康优先轮询选择。 */
@@ -281,8 +301,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 		bucketPool.start();
 		commitAgent.start();
 		started = true;
-		for (var endpoint : commitServers)
-			commitAgent.ensureConnector(endpoint.getKey(), endpoint.getValue());
+		reconcileCommitConnectors();
 		ShutdownHook.add(this, this::stop);
 	}
 
@@ -381,6 +400,13 @@ public class Dbh2AgentManager extends ReentrantLock {
 				var a = agentRef[0];
 				if (a == null || stopped)
 					return;
+				lock();
+				try {
+					// 新建或重连 Master 会话后重置版本基线，确保 Master 重启后从 0 开始的版本可被接收
+					lastCommitServersVersion = -1L;
+				} finally {
+					unlock();
+				}
 				a.subscribeCommitServersAsync(so, Dbh2AgentManager.this::onMasterCommitServers);
 			}
 		};

@@ -13,6 +13,19 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Builtin.Dbh2.Master.BCommitServerInfo> meta1_Servers
             = Zeze.Transaction.Collections.List2Meta.get(Zeze.Builtin.Dbh2.Master.BCommitServerInfo.class);
 
+    private long _Version;
+
+    private static final java.lang.invoke.VarHandle vh_Version;
+
+    static {
+        var _l_ = java.lang.invoke.MethodHandles.lookup();
+        try {
+            vh_Version = _l_.findVarHandle(BCommitServerList.class, "_Version", long.class);
+        } catch (ReflectiveOperationException _e_) {
+            throw Zeze.Util.Task.forceThrow(_e_);
+        }
+    }
+
     public Zeze.Transaction.Collections.PList2<Zeze.Builtin.Dbh2.Master.BCommitServerInfo> getServers() {
         return _Servers;
     }
@@ -22,15 +35,43 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Servers);
     }
 
+    @Override
+    public long getVersion() {
+        if (!isManaged())
+            return _Version;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Version;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 2);
+        return log != null ? log.value : _Version;
+    }
+
+    public void setVersion(long _v_) {
+        if (!isManaged()) {
+            _Version = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_Version, _v_));
+    }
+
     @SuppressWarnings("deprecation")
     public BCommitServerList() {
         _Servers = new Zeze.Transaction.Collections.PList2<>(meta1_Servers);
         _Servers.variableId(1);
     }
 
+    @SuppressWarnings("deprecation")
+    public BCommitServerList(long _Version_) {
+        _Servers = new Zeze.Transaction.Collections.PList2<>(meta1_Servers);
+        _Servers.variableId(1);
+        _Version = _Version_;
+    }
+
     @Override
     public void reset() {
         _Servers.clear();
+        setVersion(0);
         _unknown_ = null;
     }
 
@@ -48,6 +89,7 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
 
     public void assign(BCommitServerList.Data _o_) {
         _Servers.assignData(_o_._Servers);
+        setVersion(_o_._Version);
         _unknown_ = null;
     }
 
@@ -55,6 +97,7 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
         if (_o_ == this)
             return;
         _Servers.assign(_o_._Servers);
+        setVersion(_o_.getVersion());
         _unknown_ = _o_._unknown_;
     }
 
@@ -107,7 +150,8 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
             }
             _s_.append(_i1_);
         }
-        _s_.append("]\n");
+        _s_.append("],\n");
+        _s_.append(_i1_).append("Version=").append(getVersion()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -148,6 +192,13 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
                 Zeze.Collections.Persistents.encodeList(_x_, _o_);
             }
         }
+        {
+            long _x_ = getVersion();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -168,6 +219,11 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Servers.clear();
+        if (_i_ == 2) {
+            setVersion(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setVersion(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -181,6 +237,8 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
         //noinspection PatternVariableCanBeUsed
         var _b_ = (BCommitServerList)_o_;
         if (!_Servers.equals(_b_._Servers))
+            return false;
+        if (getVersion() != _b_.getVersion())
             return false;
         return true;
     }
@@ -201,6 +259,8 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
             if (_v_.negativeCheck())
                 return true;
         }
+        if (getVersion() < 0)
+            return true;
         return false;
     }
 
@@ -208,6 +268,7 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _Servers.applyDelta(_t_, _o_); return true;
+        case 2: _Version = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -216,18 +277,21 @@ public final class BCommitServerList extends Zeze.Transaction.Bean implements BC
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonList(_Servers, Zeze.Builtin.Dbh2.Master.BCommitServerInfo.class, _r_.getString(_pn_ + "Servers"));
+        setVersion(_r_.getLong(_pn_ + "Version"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "Servers", Zeze.Serialize.Helper.encodeJson(_Servers));
+        _s_.appendLong(_pn_ + "Version", getVersion());
     }
 
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();
         _v_.add(new Zeze.Transaction.VariableMeta(1, "Servers", "list", "", "Zeze.Builtin.Dbh2.Master.BCommitServerInfo"));
+        _v_.add(new Zeze.Transaction.VariableMeta(2, "Version", "long", "", ""));
         return _v_;
     }
 
@@ -236,6 +300,7 @@ public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = -1280648054520820426L;
 
     private java.util.ArrayList<Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data> _Servers;
+    private long _Version;
 
     public java.util.ArrayList<Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data> getServers() {
         return _Servers;
@@ -247,21 +312,31 @@ public static final class Data extends Zeze.Transaction.Data {
         _Servers = _v_;
     }
 
+    public long getVersion() {
+        return _Version;
+    }
+
+    public void setVersion(long _v_) {
+        _Version = _v_;
+    }
+
     @SuppressWarnings("deprecation")
     public Data() {
         _Servers = new java.util.ArrayList<>();
     }
 
     @SuppressWarnings("deprecation")
-    public Data(java.util.@Nullable ArrayList<Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data> _Servers_) {
+    public Data(java.util.@Nullable ArrayList<Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data> _Servers_, long _Version_) {
         if (_Servers_ == null)
             _Servers_ = new java.util.ArrayList<>();
         _Servers = _Servers_;
+        _Version = _Version_;
     }
 
     @Override
     public void reset() {
         _Servers.clear();
+        _Version = 0;
     }
 
     @Override
@@ -279,6 +354,7 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BCommitServerList _o_) {
         _Servers.clear();
         _o_._Servers.toDataList(_Servers);
+        _Version = _o_.getVersion();
     }
 
     public void assign(BCommitServerList.Data _o_) {
@@ -288,6 +364,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Servers.ensureCapacity(_o_._Servers.size());
         for (int _i_ = 0, _n_ = _o_._Servers.size(); _i_ < _n_; _i_++)
             _Servers.add(_o_._Servers.get(_i_).copy());
+        _Version = _o_._Version;
     }
 
     @Override
@@ -340,7 +417,8 @@ public static final class Data extends Zeze.Transaction.Data {
             }
             _s_.append(_i1_);
         }
-        _s_.append("]\n");
+        _s_.append("],\n");
+        _s_.append(_i1_).append("Version=").append(_Version).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -372,6 +450,13 @@ public static final class Data extends Zeze.Transaction.Data {
                     throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
+        {
+            long _x_ = _Version;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -390,6 +475,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Servers.clear();
+        if (_i_ == 2) {
+            _Version = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _Version = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -405,6 +495,8 @@ public static final class Data extends Zeze.Transaction.Data {
         //noinspection PatternVariableCanBeUsed
         var _b_ = (BCommitServerList.Data)_o_;
         if (!_Servers.equals(_b_._Servers))
+            return false;
+        if (_Version != _b_._Version)
             return false;
         return true;
     }

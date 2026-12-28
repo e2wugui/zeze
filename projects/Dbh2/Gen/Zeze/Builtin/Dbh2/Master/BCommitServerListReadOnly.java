@@ -20,4 +20,5 @@ public interface BCommitServerListReadOnly {
     java.util.ArrayList<Zeze.Transaction.VariableMeta> variables();
 
     Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Builtin.Dbh2.Master.BCommitServerInfo, Zeze.Builtin.Dbh2.Master.BCommitServerInfoReadOnly> getServersReadOnly();
+    long getVersion();
 }

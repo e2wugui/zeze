@@ -60,6 +60,7 @@ public class Master extends AbstractMaster {
 	// Master 维护的活跃 CommitServer 注册表与客户端订阅者集合（方案 B 自动发现）
 	private final LinkedHashMap<AsyncSocket, BCommitServerInfo.Data> commitServers = new LinkedHashMap<>();
 	private final HashSet<AsyncSocket> commitServerSubscribers = new HashSet<>();
+	private long commitServersVersion = 0L;
 	private final RocksDatabase masterDb;
 	private final AutoKeyServer autoKeyServer;
 	private final RocksDatabase.Table seedTable;
@@ -235,20 +236,26 @@ public class Master extends AbstractMaster {
 		tryRemoveManager(so);
 		ArrayList<BCommitServerInfo.Data> activeAfter = null;
 		ArrayList<AsyncSocket> subscribers = null;
+		long broadcastVersion = 0L;
 		lock();
 		try {
 			commitServerSubscribers.remove(so);
+			var before = activeCommitServersLocked();
 			var removed = commitServers.remove(so);
 			if (removed != null && !removed.isDraining()) {
 				logger.info("CommitServer disconnected: {}:{}", removed.getHost(), removed.getPort());
-				activeAfter = activeCommitServersLocked();
-				subscribers = new ArrayList<>(commitServerSubscribers);
+				var after = activeCommitServersLocked();
+				if (!sameCommitServerList(before, after)) {
+					broadcastVersion = ++commitServersVersion;
+					activeAfter = after;
+					subscribers = new ArrayList<>(commitServerSubscribers);
+				}
 			}
 		} finally {
 			unlock();
 		}
 		if (activeAfter != null && subscribers != null)
-			broadcastCommitServers(activeAfter, subscribers);
+			broadcastCommitServers(broadcastVersion, activeAfter, subscribers);
 	}
 
 	private ArrayList<BCommitServerInfo.Data> activeCommitServersLocked() {
@@ -274,10 +281,11 @@ public class Master extends AbstractMaster {
 		return true;
 	}
 
-	private void broadcastCommitServers(List<BCommitServerInfo.Data> active, List<AsyncSocket> subscribers) {
+	private void broadcastCommitServers(long version, List<BCommitServerInfo.Data> active, List<AsyncSocket> subscribers) {
 		if (subscribers.isEmpty())
 			return;
 		var notify = new NotifyCommitServers();
+		notify.Argument.setVersion(version);
 		for (var info : active)
 			notify.Argument.getServers().add(info.copy());
 		for (var sub : subscribers) {
@@ -297,37 +305,65 @@ public class Master extends AbstractMaster {
 		if (arg.getHost().isBlank() || arg.getPort() <= 0)
 			return Zeze.Transaction.Procedure.LogicError;
 		var sender = r.getSender();
+		if (sender == null)
+			return 0;
 		ArrayList<BCommitServerInfo.Data> activeAfter = null;
 		ArrayList<AsyncSocket> subscribers = null;
+		long broadcastVersion = 0L;
+		boolean ignoredClosed = false;
+		boolean ignoredRegression = false;
 		lock();
 		try {
-			var before = activeCommitServersLocked();
-			// 若同 (host, port) 由旧连接重连注册，先清理旧连接条目避免幽灵重复
-			commitServers.entrySet().removeIf(e -> e.getKey() != sender
-					&& e.getValue().getHost().equals(arg.getHost())
-					&& e.getValue().getPort() == arg.getPort());
-			commitServers.put(sender, arg.copy());
-			var after = activeCommitServersLocked();
-			if (!sameCommitServerList(before, after)) {
-				activeAfter = after;
-				subscribers = new ArrayList<>(commitServerSubscribers);
+			if (sender.isClosed()) {
+				ignoredClosed = true;
+			} else {
+				var existingSame = commitServers.get(sender);
+				if (existingSame != null && existingSame.isDraining() && !arg.isDraining()) {
+					ignoredRegression = true;
+				} else {
+					var before = activeCommitServersLocked();
+					// 若同 (host, port) 由旧连接重连注册，先清理旧连接条目避免幽灵重复
+					commitServers.entrySet().removeIf(e -> e.getKey() != sender
+							&& e.getValue().getHost().equals(arg.getHost())
+							&& e.getValue().getPort() == arg.getPort());
+					commitServers.put(sender, arg.copy());
+					var after = activeCommitServersLocked();
+					if (!sameCommitServerList(before, after)) {
+						broadcastVersion = ++commitServersVersion;
+						activeAfter = after;
+						subscribers = new ArrayList<>(commitServerSubscribers);
+					}
+				}
 			}
 		} finally {
 			unlock();
 		}
+		if (ignoredClosed)
+			return 0;
+		if (ignoredRegression) {
+			logger.warn("RegisterCommitServer ignored draining=true->false regression on same socket: {}:{}",
+					arg.getHost(), arg.getPort());
+			r.SendResult();
+			return 0;
+		}
 		logger.info("RegisterCommitServer: {}:{} draining={}", arg.getHost(), arg.getPort(), arg.isDraining());
 		r.SendResult();
 		if (activeAfter != null && subscribers != null)
-			broadcastCommitServers(activeAfter, subscribers);
+			broadcastCommitServers(broadcastVersion, activeAfter, subscribers);
 		return 0;
 	}
 
 	@Override
 	protected long ProcessSubscribeCommitServersRequest(SubscribeCommitServers r) {
 		var sender = r.getSender();
+		if (sender == null)
+			return 0;
 		lock();
 		try {
+			if (sender.isClosed())
+				return 0;
 			commitServerSubscribers.add(sender);
+			r.Result.setVersion(commitServersVersion);
 			r.Result.getServers().addAll(activeCommitServersLocked());
 		} finally {
 			unlock();

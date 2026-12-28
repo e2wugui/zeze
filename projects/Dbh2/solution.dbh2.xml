@@ -110,6 +110,7 @@
 				</bean>
 				<bean name="BCommitServerList">
 					<variable id="1" name="Servers" type="list[BCommitServerInfo]"/>
+					<variable id="2" name="Version" type="long"/>
 				</bean>
 				<rpc name="RegisterCommitServer" argument="BCommitServerInfo" UseData="true" handle="server"/>
 				<rpc name="SubscribeCommitServers" result="BCommitServerList" UseData="true" handle="server"/>
