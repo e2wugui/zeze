@@ -126,7 +126,7 @@ public class Dbh2Config implements Config.ICustomize {
 				throw new RuntimeException("Dbh2Config CommitServerAddress entry must be host:port, got: " + trimmed);
 			var host = trimmed.substring(0, sep).trim();
 			int port = Integer.parseInt(trimmed.substring(sep + 1).trim());
-			if (host.isEmpty() || port <= 0)
+			if (host.isEmpty() || port <= 0 || port > 65535)
 				throw new RuntimeException("Dbh2Config CommitServerAddress invalid host:port, got: " + trimmed);
 			result.add(KVNotNull.create(host, port));
 		}

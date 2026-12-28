@@ -558,7 +558,7 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessRegisterRequest(Register r) throws Exception {
-		if (r.Argument.getDbh2RaftAcceptorName().isBlank() || r.Argument.getPort() <= 0)
+		if (r.Argument.getDbh2RaftAcceptorName().isBlank() || r.Argument.getPort() <= 0 || r.Argument.getPort() > 65535)
 			return Zeze.Transaction.Procedure.LogicError;
 		var sender = Objects.requireNonNull(r.getSender());
 		var managerHostPort = r.Argument.getDbh2RaftAcceptorName() + "_" + r.Argument.getPort();

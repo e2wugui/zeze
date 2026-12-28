@@ -162,10 +162,13 @@ public class CommitAgent extends AbstractCommitAgent {
 	private void detachLocked(ManagedConnector removed, List<Connector> toStop) {
 		removed.removed = true;
 		service.getConfig().removeConnector(removed.connector);
-		if (removed.inFlight == 0)
+		if (removed.inFlight == 0) {
 			toStop.add(removed.connector);
-		else
+		} else {
+			// 仅关闭自动重连并取消待执行重连任务，不关闭存活 socket 以护送在途 RPC 完成
+			removed.connector.setAutoReconnect(false);
 			drainingConnectors.add(removed);
+		}
 	}
 
 	/** 以 CommitAgent.agents 为唯一权威集合对齐目标连接器：移除多余旧连接（有在途 RPC 时延后关闭），必要时预建新连接。 */

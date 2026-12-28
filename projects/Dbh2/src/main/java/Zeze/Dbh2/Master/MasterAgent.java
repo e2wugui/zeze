@@ -235,17 +235,26 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 		r.Argument.setHost(host);
 		r.Argument.setPort(port);
 		r.Argument.setDraining(draining);
-		if (!r.Send(socket, __ -> {
-			if (r.getResultCode() != 0) {
-				logger.warn("registerCommitServerAsync fail {}:{} draining={} rc={}, retry in {}ms",
-						host, port, draining, IModule.getErrorCode(r.getResultCode()), retryDelayMs);
-				scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
-			} else if (!draining && drainingSupplier.getAsBoolean() && !socket.isClosed() && isStillActive.getAsBoolean()) {
-				// 发送 draining=false 期间若并发进入 draining，立即补发 draining=true 防覆盖
-				registerCommitServerAsyncWithRetry(socket, host, port, drainingSupplier, isStillActive, 1_000L);
-			}
-			return 0;
-		}, 15_000)) {
+		boolean sent;
+		try {
+			sent = r.Send(socket, __ -> {
+				if (r.getResultCode() != 0) {
+					logger.warn("registerCommitServerAsync fail {}:{} draining={} rc={}, retry in {}ms",
+							host, port, draining, IModule.getErrorCode(r.getResultCode()), retryDelayMs);
+					scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
+				} else if (!draining && drainingSupplier.getAsBoolean() && !socket.isClosed() && isStillActive.getAsBoolean()) {
+					// 发送 draining=false 期间若并发进入 draining，立即补发 draining=true 防覆盖
+					registerCommitServerAsyncWithRetry(socket, host, port, drainingSupplier, isStillActive, 1_000L);
+				}
+				return 0;
+			}, 15_000);
+		} catch (Throwable ex) {
+			logger.warn("registerCommitServerAsync send threw {}:{} draining={}, retry in {}ms",
+					host, port, draining, retryDelayMs, ex);
+			scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
+			return;
+		}
+		if (!sent) {
 			logger.warn("registerCommitServerAsync send fail {}:{} draining={}, retry in {}ms",
 					host, port, draining, retryDelayMs);
 			scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
@@ -258,9 +267,13 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 		if (socket.isClosed() || !isStillActive.getAsBoolean())
 			return;
 		long nextDelay = Math.min(5_000L, retryDelayMs * 2L);
-		TaskSpec.ofAction(() -> registerCommitServerAsyncWithRetry(
-				socket, host, port, drainingSupplier, isStillActive, nextDelay))
-				.name("MasterAgent.RetryRegisterCommitServer").scheduleNow(retryDelayMs);
+		try {
+			TaskSpec.ofAction(() -> registerCommitServerAsyncWithRetry(
+					socket, host, port, drainingSupplier, isStillActive, nextDelay))
+					.name("MasterAgent.RetryRegisterCommitServer").scheduleNow(retryDelayMs);
+		} catch (Throwable ex) {
+			logger.warn("scheduleRegisterRetry fail {}:{}", host, port, ex);
+		}
 	}
 
 	public KVNotNull<AsyncSocket, BCommitServerList.Data> subscribeCommitServersWithSocket() {

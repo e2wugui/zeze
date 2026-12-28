@@ -235,6 +235,15 @@ public class TestMasterControlPlaneHardening {
 			badReg.Argument.setPort(0);
 			assertEquals(Procedure.LogicError, procRegister.invoke(master, badReg));
 
+			var overflowReg = new Register();
+			overflowReg.setSender(stubSocket(service));
+			overflowReg.Argument.setDbh2RaftAcceptorName("127.0.0.1");
+			overflowReg.Argument.setPort(70000);
+			assertEquals(Procedure.LogicError, procRegister.invoke(master, overflowReg),
+					"端口超过 65535 的 Manager Register 必须拒绝");
+			assertThrows(RuntimeException.class, () -> Dbh2Config.parseCommitServerAddresses("127.0.0.1:70000"),
+					"Dbh2Config 必须拒绝超过 65535 的 CommitServer 端口");
+
 			var s1 = stubSocket(service);
 			var s2 = stubSocket(service);
 			var r1 = new Register();

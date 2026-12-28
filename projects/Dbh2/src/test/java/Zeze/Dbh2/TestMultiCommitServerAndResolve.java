@@ -980,6 +980,11 @@ public class TestMultiCommitServerAndResolve {
 			drainingField.setAccessible(true);
 			var draining = (java.util.Set<?>)drainingField.get(agent);
 			assertEquals(1, draining.size(), "存在在途 Commit RPC 时必须延迟关闭连接器而非强杀");
+			var managed = draining.iterator().next();
+			var connField = managed.getClass().getDeclaredField("connector");
+			connField.setAccessible(true);
+			var drainingConnector = (Zeze.Net.Connector)connField.get(managed);
+			assertFalse(drainingConnector.isAutoReconnect(), "移入 drainingConnectors 时必须关闭 autoReconnect 防无效重连");
 
 			// 放行服务端回包：在途 Commit 必须完整成功返回，随后连接器自动关闭清空 drainingConnectors
 			releaseReply.countDown();

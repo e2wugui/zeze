@@ -145,6 +145,13 @@ public class Dbh2AgentManager extends ReentrantLock {
 			if (stopped)
 				return;
 			var activeSo = activeMasterSocket;
+			if (activeSo == null && source != null && !source.isClosed()) {
+				// 首次建连同步拉取/推送先于 OnMasterConnected 到达时提前绑定 activeMasterSocket，
+				// 防止滞后到达的 OnMasterConnected(source) 误将同连接已推进的 lastCommitServersVersion 归零
+				activeMasterSocket = source;
+				masterConnectedNanos = System.nanoTime();
+				activeSo = source;
+			}
 			if (source != null && activeSo != null && source != activeSo)
 				return;
 			long version = list.getVersion();
