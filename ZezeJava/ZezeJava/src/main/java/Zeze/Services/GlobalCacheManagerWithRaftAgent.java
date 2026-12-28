@@ -361,7 +361,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			lock();
 			try {
 				// 代际切换、关闭与首次绑定必须在同一把锁下判定。
-				if (activeClose || future != loginFuture)
+				if (activeClose || future != loginFuture
+						|| zeze.isHalted() || zeze.isFatalStopping() || globalCacheManagerWithRaftAgent.isAnyLeaseTainted())
 					return false;
 				if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED)
 					return false;
@@ -425,7 +426,8 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			boolean accepted = false;
 			lock();
 			try {
-				if (activeClose || future != loginFuture)
+				if (activeClose || future != loginFuture
+						|| zeze.isHalted() || zeze.isFatalStopping() || globalCacheManagerWithRaftAgent.isAnyLeaseTainted())
 					return false;
 				if (leaseState != GlobalAgent.LeaseState.ACTIVE && leaseState != GlobalAgent.LeaseState.DRAINING)
 					return false;
@@ -785,7 +787,9 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 		private void sendLogin(Agent agent, Config config, TaskCompletionSource<Boolean> future, int attempt) {
 			if (activeClose || future != loginFuture)
 				return;
-			if (leaseState == GlobalAgent.LeaseState.TAINTED_HALT || leaseState == GlobalAgent.LeaseState.RELEASED) {
+			if (zeze.isHalted() || zeze.isFatalStopping() || globalCacheManagerWithRaftAgent.isAnyLeaseTainted()
+					|| leaseState == GlobalAgent.LeaseState.TAINTED_HALT
+					|| leaseState == GlobalAgent.LeaseState.RELEASED) {
 				future.setException(new IllegalStateException("Raft Agent lease inactive: " + leaseState));
 				return;
 			}

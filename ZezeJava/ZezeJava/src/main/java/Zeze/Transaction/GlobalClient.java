@@ -44,6 +44,7 @@ public final class GlobalClient extends Service {
 
 		var leaseState = agent.getLeaseState();
 		if (agent.isActiveClose()
+				|| zeze.isHalted() || zeze.isFatalStopping() || globalAgent.isAnyLeaseTainted()
 				|| leaseState == GlobalAgent.LeaseState.TAINTED_HALT
 				|| leaseState == GlobalAgent.LeaseState.RELEASED) {
 			so.close(loginException);

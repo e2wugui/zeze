@@ -141,7 +141,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			boolean expiredHalt = false;
 			lock();
 			try {
-				if (activeClose || so.isClosed() || connector.getSocket() != so)
+				if (activeClose || so.isClosed() || connector.getSocket() != so
+						|| zeze.isHalted() || zeze.isFatalStopping() || owner.isAnyLeaseTainted())
 					return false;
 				if (leaseState == LeaseState.TAINTED_HALT || leaseState == LeaseState.RELEASED)
 					return false;
@@ -182,7 +183,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			boolean expiredHalt = false;
 			lock();
 			try {
-				if (activeClose || so.isClosed() || connector.getSocket() != so)
+				if (activeClose || so.isClosed() || connector.getSocket() != so
+						|| zeze.isHalted() || zeze.isFatalStopping() || owner.isAnyLeaseTainted())
 					return false;
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;
@@ -217,7 +219,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			boolean accepted = false;
 			lock();
 			try {
-				if (activeClose || so.isClosed() || connector.getSocket() != so)
+				if (activeClose || so.isClosed() || connector.getSocket() != so
+						|| zeze.isHalted() || zeze.isFatalStopping() || owner.isAnyLeaseTainted())
 					return false;
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;
