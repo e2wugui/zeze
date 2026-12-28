@@ -98,8 +98,16 @@ public class CommitRocks {
 
 	private static final long REDO_BACKOFF_MIN_MS = 1_000L;
 	private static final long REDO_BACKOFF_MAX_MS = 60_000L;
+	// eAborted 死桶有界清理最小重做次数（须同时满足连续失败 >=6 次且耗时 >= bucketMaxTime）
+	private static final int ABORTED_REDO_MIN_ATTEMPTS = 6;
 
-	private record RedoBackoff(int attempts, long lastAttemptNanos, long nextRetryNanos) {
+	private record RedoBackoff(int attempts, long firstAttemptNanos, long lastAttemptNanos, long nextRetryNanos) {
+	}
+
+	private enum RedoOutcome {
+		DONE,
+		FAILED_COMMITTING,
+		FAILED_ABORTED
 	}
 
 	private final ConcurrentHashMap<Long, RedoBackoff> redoBackoffs = new ConcurrentHashMap<>();
@@ -140,9 +148,10 @@ public class CommitRocks {
 		}
 	}
 
-	/** 清空重做退避并立即触发一轮 redo（供优雅排空下线加速收敛）。 */
+	/** 立即唤醒所有待重做 tid（保留 attempts 与 firstAttemptNanos，避免 drain() 重置 eAborted 有界收敛计时）。 */
 	public void triggerFastRedoNow() {
-		redoBackoffs.clear();
+		long now = System.nanoTime();
+		redoBackoffs.replaceAll((tid, b) -> new RedoBackoff(b.attempts(), b.firstAttemptNanos(), b.lastAttemptNanos(), now));
 		scheduleFastRedo(0L);
 	}
 
@@ -257,7 +266,7 @@ public class CommitRocks {
 				var advanced = new boolean[]{true};
 				redoBackoffs.computeIfPresent(tid, (k, b) -> {
 					if ((now - b.lastAttemptNanos()) >= TimeUnit.MILLISECONDS.toNanos(REDO_BACKOFF_MIN_MS))
-						return new RedoBackoff(b.attempts(), now, now);
+						return new RedoBackoff(b.attempts(), b.firstAttemptNanos(), now, now);
 					advanced[0] = false;
 					return b;
 				});
@@ -323,16 +332,31 @@ public class CommitRocks {
 					anyDeferred = true;
 					continue;
 				}
-				if (redo(key, tid)) {
+				var outcome = redoWithOutcome(key, tid);
+				if (outcome == RedoOutcome.DONE) {
 					redoBackoffs.remove(tid);
 				} else {
-					int nextAttempts = backoff != null ? backoff.attempts() + 1 : 1;
-					long delayMs = Math.min(REDO_BACKOFF_MAX_MS, REDO_BACKOFF_MIN_MS << Math.min(nextAttempts - 1, 6));
-					long delayNanos = TimeUnit.MILLISECONDS.toNanos(delayMs);
 					long failNow = System.nanoTime();
-					redoBackoffs.put(tid, new RedoBackoff(nextAttempts, failNow, failNow + delayNanos));
-					earliestDelayNanos = Math.min(earliestDelayNanos, delayNanos);
-					anyDeferred = true;
+					long firstAttempt = backoff != null ? backoff.firstAttemptNanos() : failNow;
+					int nextAttempts = backoff != null ? backoff.attempts() + 1 : 1;
+					long expireMs = Math.max(0L, host.getDbh2Config().getBucketMaxTime());
+					// eCommitting 绝对不可放弃（防破坏 2PC 原子性）；
+					// eAborted 与记录不存在对 resolve(tid) 语义完全等价（均返回 eResolveAbort），
+					// 满重做次数且超 bucketMaxTime 后安全清理，杜绝已回收冷桶产生永久僵尸记录卡死 drain() 与 redoLock
+					if (outcome == RedoOutcome.FAILED_ABORTED
+							&& nextAttempts >= ABORTED_REDO_MIN_ATTEMPTS
+							&& TimeUnit.NANOSECONDS.toMillis(failNow - firstAttempt) >= expireMs
+							&& tryExpireAbortedRecord(key, tid)) {
+						redoBackoffs.remove(tid);
+						logger.warn("expired unreachable eAborted commit record after {} attempts ({}ms): tid={}",
+								nextAttempts, TimeUnit.NANOSECONDS.toMillis(failNow - firstAttempt), tid);
+					} else {
+						long delayMs = Math.min(REDO_BACKOFF_MAX_MS, REDO_BACKOFF_MIN_MS << Math.min(nextAttempts - 1, 6));
+						long delayNanos = TimeUnit.MILLISECONDS.toNanos(delayMs);
+						redoBackoffs.put(tid, new RedoBackoff(nextAttempts, firstAttempt, failNow, failNow + delayNanos));
+						earliestDelayNanos = Math.min(earliestDelayNanos, delayNanos);
+						anyDeferred = true;
+					}
 				}
 			}
 			if (!redoBackoffs.isEmpty())
@@ -346,16 +370,38 @@ public class CommitRocks {
 		}
 	}
 
+	private boolean tryExpireAbortedRecord(byte[] key, long tid) throws RocksDBException {
+		var lock = tidLock(tid);
+		lock.lock();
+		try {
+			if (closed || inFlightTids.contains(tid))
+				return false;
+			var cur = readCommitPoint(key);
+			if (cur == null)
+				return true;
+			if (cur.getState() != Commit.eAborted)
+				return false; // 严禁清理 eCommitting
+			removeTransactionRecord(key);
+			return true;
+		} finally {
+			lock.unlock();
+		}
+	}
+
 	private boolean redo(byte[] key, long tid) throws RocksDBException {
+		return redoWithOutcome(key, tid) == RedoOutcome.DONE;
+	}
+
+	private RedoOutcome redoWithOutcome(byte[] key, long tid) throws RocksDBException {
 		BTransactionState.Data state;
 		var lock = tidLock(tid);
 		lock.lock();
 		try {
 			if (closed || inFlightTids.contains(tid))
-				return true;
+				return RedoOutcome.DONE;
 			state = readCommitPoint(key);
 			if (state == null)
-				return true;
+				return RedoOutcome.DONE;
 			if (state.getState() == Commit.ePreparing) {
 				// 崩溃恢复遗留的 ePreparing 原子转为 eAborted 再广播 undo
 				saveCommitPoint(key, state, Commit.eAborted);
@@ -371,10 +417,12 @@ public class CommitRocks {
 				undoAll(tid, key, state);
 			}
 			removeTransactionRecord(key);
-			return true;
+			return RedoOutcome.DONE;
 		} catch (Throwable ex) {
 			logger.error("redo failed, will retry with backoff. tid={} state={}", tid, state.getState(), ex);
-			return false;
+			return state.getState() == Commit.eCommitting
+					? RedoOutcome.FAILED_COMMITTING
+					: RedoOutcome.FAILED_ABORTED;
 		}
 	}
 

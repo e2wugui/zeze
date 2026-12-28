@@ -520,6 +520,95 @@ public class TestMultiCommitServerAndResolve {
 	}
 
 	@Test
+	void testUnreachableAbortedRecordExpiresWhileCommittingNeverExpires(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var deadRaft = RAFT_STUB.replace("19510", "19560").replace("19511", "19561").replace("19512", "19562");
+		var allowPrepare = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+		var deadAgent = new Dbh2Agent(deadRaft) {
+			@Override
+			public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+				if (allowPrepare.get())
+					tcs.setResult(new PrepareBatch(batch));
+				else
+					tcs.setException(new RuntimeException("dead reclaimed bucket prepare timeout"));
+				return tcs;
+			}
+
+			@Override
+			public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+				tcs.setException(new RuntimeException("unreachable bucket commit timeout"));
+				return tcs;
+			}
+
+			@Override
+			public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> undoBatch(long tid) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+				tcs.setException(new RuntimeException("dead reclaimed bucket undo timeout"));
+				return tcs;
+			}
+		};
+
+		try (var host = new Dbh2AgentStubSupport.SequencedCoordinatorHost() {
+			@Override
+			public Dbh2Agent openBucket(String raftConfig) {
+				return deadAgent;
+			}
+		}) {
+			var bucketMaxTimeField = Dbh2Config.class.getDeclaredField("bucketMaxTime");
+			bucketMaxTimeField.setAccessible(true);
+			bucketMaxTimeField.setLong(host.getDbh2Config(), 15L);
+
+			var rocks = newRocks(tempDir.resolve("rocksAbortedExpire"), host, 932);
+			try {
+				var redoTimer = CommitRocks.class.getDeclaredMethod("redoTimer");
+				redoTimer.setAccessible(true);
+
+				var batches = new BPrepareBatches.Data();
+				var pb = new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null);
+				pb.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{1}));
+				batches.getDatas().put(deadRaft, pb);
+
+				// 1. 死桶导致 eAborted 滞留：前 5 次重试仍保留，满 6 次且超 bucketMaxTime 后安全清理，resolve 仍返 eResolveAbort
+				assertThrows(RuntimeException.class, () -> rocks.commitDecide("127.0.0.1", 1, batches));
+				assertEquals(Commit.eAborted, requireNonNull(rocks.queryForTest(1L)).getState());
+				assertEquals(1, rocks.countPendingCommits());
+				for (int i = 0; i < 5; ++i) {
+					rocks.triggerFastRedoNow();
+					redoTimer.invoke(rocks);
+				}
+				assertEquals(1, rocks.countPendingCommits(), "未满最小重做次数时不得提前清理 eAborted");
+				Thread.sleep(25L);
+				rocks.triggerFastRedoNow();
+				redoTimer.invoke(rocks);
+				assertEquals(0, rocks.countPendingCommits(),
+						"不可达死桶的 eAborted 满重做次数且超 bucketMaxTime 后必须安全清理，避免永久卡死 drain()");
+				assertNull(rocks.queryForTest(1L));
+				assertEquals(Commit.eResolveAbort, rocks.resolve(1L),
+						"清理后 resolve(tid) 依然确定性返回 eResolveAbort，保持 2PC 语义等价");
+
+				// 2. eCommitting 绝对不可放弃：即使连续重试 10 次且远超 bucketMaxTime 也必须持久保留
+				allowPrepare.set(true);
+				var d2 = rocks.commitDecide("127.0.0.1", 1, batches);
+				assertThrows(RuntimeException.class, () -> rocks.commitDeliver(d2));
+				assertEquals(Commit.eCommitting, requireNonNull(rocks.queryForTest(d2.tid)).getState());
+				for (int i = 0; i < 10; ++i) {
+					Thread.sleep(5L);
+					rocks.triggerFastRedoNow();
+					redoTimer.invoke(rocks);
+				}
+				assertEquals(1, rocks.countPendingCommits(), "eCommitting 绝不得被超时清理，严守 2PC 原子性");
+				assertEquals(Commit.eCommitting, requireNonNull(rocks.queryForTest(d2.tid)).getState());
+			} finally {
+				rocks.close();
+				deadAgent.close();
+			}
+		}
+	}
+
+	@Test
 	void testMultiInstanceCommitServerLoadBalancingAndFailover(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
 		try (var server1 = newCommitServer(tempDir.resolve("cs1"), 921);
