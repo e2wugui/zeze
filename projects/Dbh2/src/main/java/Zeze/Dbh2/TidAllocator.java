@@ -1,15 +1,16 @@
 package Zeze.Dbh2;
 
-import org.jspecify.annotations.Nullable;
-
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import Zeze.Raft.RaftRetryException;
+import org.jspecify.annotations.Nullable;
 
 /**
- * 事务 Tid 分配器：在 Raft 日志分配的区间内本地发号。
+ * 事务 Tid 分配器：在 Raft 日志分配的区间内本地发号，号段严格绑定任期防止换主复用冲突。
  */
 public class TidAllocator extends ReentrantLock {
-	private volatile @Nullable Range range; // 只有 raft 修改，单线程。
+	private volatile @Nullable Range range; // 仅由当前 Leader 在 raft apply 发布，stepDown/close 清空
 	private static final int ALLOCATE_COUNT_MIN = 64;
 	private static final int ALLOCATE_COUNT_MAX = 1024 * 1024;
 	private int allocateCount = ALLOCATE_COUNT_MIN;
@@ -30,35 +31,52 @@ public class TidAllocator extends ReentrantLock {
 	}
 
 	public long next(Dbh2StateMachine stateMachine) {
+		var raft = Objects.requireNonNull(stateMachine.getRaft(), "raft is null");
 		while (true) {
+			if (!raft.isWorkingLeader())
+				throw new RaftRetryException("TidAllocator: not working leader");
+			var term = raft.getLogSequence().getTerm();
 			var localRange = range;
-			if (localRange != null) {
+			if (localRange != null && localRange.term == term) {
 				var next = localRange.tryNextId();
 				if (next != 0)
 					return next;
 			}
 			lock();
 			try {
+				if (!raft.isWorkingLeader())
+					throw new RaftRetryException("TidAllocator: not working leader");
+				term = raft.getLogSequence().getTerm();
+				var curRange = range;
 				//noinspection NumberEquality
-				if (range != localRange)
-					continue; // 可能有并发的分配已经完成。
+				if (curRange != localRange && curRange != null && curRange.term == term)
+					continue; // 可能有并发的同任期分配已经完成。
 
 				calcAllocateCount();
 				var log = new LogAllocateTid(allocateCount);
-				//noinspection DataFlowIssue
-				stateMachine.getRaft().appendLog(log);
-				// log.apply 里面会生成新的Range。
+				raft.appendLog(log, null, term);
+				// log.apply 里面会按本任期生成新的 Range。
 			} finally {
 				unlock();
 			}
 		}
 	}
 
-	void setRange(long start, long end) {
-		this.range = new Range(start, end);
+	void setRange(long term, long start, long end) {
+		this.range = new Range(term, start, end);
+	}
+
+	void clearRange() {
+		this.range = null;
+	}
+
+	public boolean hasRangeForTerm(long term) {
+		var r = range;
+		return r != null && r.term == term;
 	}
 
 	private static final class Range extends AtomicLong {
+		private final long term;
 		private final long max;
 
 		public long tryNextId() {
@@ -67,8 +85,9 @@ public class TidAllocator extends ReentrantLock {
 		}
 
 		// 分配范围: [start+1,end]
-		public Range(long start, long end) {
+		public Range(long term, long start, long end) {
 			super(start);
+			this.term = term;
 			max = end;
 		}
 	}

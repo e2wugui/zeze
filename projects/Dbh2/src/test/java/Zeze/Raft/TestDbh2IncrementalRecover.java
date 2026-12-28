@@ -114,16 +114,37 @@ public class TestDbh2IncrementalRecover {
 	@Test
 	public void testTidRangeBecomesAvailableOnlyAfterAppliedBatchCommit() throws Exception {
 		try (var node = new HeadlessNode(dbHome)) {
+			// Follower 应用 LogAllocateTid 推进持久化上界，但严禁发布内存发号区间（防止换主重号）
 			node.machine.probeTidBeforeCommit = true;
 			node.apply(1, new LogAllocateTid(64));
-
-			// 探针只收集结果；断言在 apply 外，失败不触发状态机 fatalKill。
 			assertEquals(0, node.machine.tidBeforeCommit, "Tid 区间不得在上界和水位落盘前发布给发号线程");
 			assertInstanceOf(RaftRetryException.class, node.machine.tidBeforeCommitError,
 					"提交前没有区间，headless follower 重新申请号段应被拒绝");
 			assertEquals(64, requireNonNull(node.machine.getBucket()).getTid());
 			assertEquals(1, requireNonNull(node.machine.readAppliedWatermark()).index());
-			assertEquals(1, requireNonNull(node.machine.getTidAllocator()).next(node.machine), "提交成功后才可发出区间首号");
+			assertFalse(requireNonNull(node.machine.getTidAllocator()).hasRangeForTerm(1),
+					"Follower 应用 LogAllocateTid 不得发布本地发号区间");
+			assertInstanceOf(RaftRetryException.class,
+					org.junit.jupiter.api.Assertions.assertThrows(RaftRetryException.class,
+							() -> requireNonNull(node.machine.getTidAllocator()).next(node.machine)));
+
+			// 本任期 Leader 发起的 LogAllocateTid：提交前不可见，提交落盘后立即可用且从 65 起发号
+			var stateField = Raft.class.getDeclaredField("state");
+			stateField.setAccessible(true);
+			stateField.set(node.raft, Raft.RaftState.Leader);
+			node.sequence().trySetTerm(1);
+			node.machine.probeTidBeforeCommit = false;
+			node.machine.probeHasRangeBeforeCommit = true;
+			node.machine.hasRangeBeforeCommit = true;
+			var leaderHolder = node.save(2, new LogAllocateTid(64));
+			leaderHolder.setLeaderCallback((l, ok) -> {});
+			node.machine.apply(leaderHolder);
+
+			assertFalse(node.machine.hasRangeBeforeCommit, "Leader 提交落盘前不得发布新号段");
+			assertEquals(128, requireNonNull(node.machine.getBucket()).getTid());
+			assertTrue(requireNonNull(node.machine.getTidAllocator()).hasRangeForTerm(1));
+			assertEquals(65, requireNonNull(node.machine.getTidAllocator()).next(node.machine),
+					"Leader 提交成功后才可发出区间首号");
 		}
 	}
 
@@ -482,6 +503,8 @@ public class TestDbh2IncrementalRecover {
 		private boolean probeTidBeforeCommit;
 		private long tidBeforeCommit;
 		private @Nullable Throwable tidBeforeCommitError;
+		private boolean probeHasRangeBeforeCommit;
+		private boolean hasRangeBeforeCommit;
 		private @Nullable String crashPhase;
 		private @Nullable String crashOperation;
 
@@ -515,6 +538,9 @@ public class TestDbh2IncrementalRecover {
 		@Override
 		public void allocateTid(long range) {
 			super.allocateTid(range);
+			if (probeHasRangeBeforeCommit) {
+				hasRangeBeforeCommit = requireNonNull(getTidAllocator()).hasRangeForTerm(1);
+			}
 			if (probeTidBeforeCommit) {
 				try {
 					tidBeforeCommit = requireNonNull(getTidAllocator()).next(this);

@@ -35,8 +35,10 @@ public class Lockey implements Zeze.Util.Lockey<Lockey> {
 	/** force=true 时无视 serialize 配置强制排他互斥（供 _ZezeLeaseFence_ 原子栅栏使用）；返回是否实际持锁。 */
 	public boolean lock(Dbh2 dbh2, boolean force) throws InterruptedException {
 		if (force || dbh2.getDbh2Config().isSerialize()) {
-			//noinspection DataFlowIssue
-			if (!state.compareAndSet(0, -1))
+			var s = state;
+			if (s == null)
+				throw new IllegalStateException("Lockey not allocated");
+			if (!s.compareAndSet(0, -1))
 				throw new RuntimeException("lock timeout");
 			return true;
 		}
@@ -50,7 +52,7 @@ public class Lockey implements Zeze.Util.Lockey<Lockey> {
 			throw new IllegalStateException("Lockey not allocated");
 		while (true) {
 			int cur = s.get();
-			if (cur < 0)
+			if (cur < 0 || cur == Integer.MAX_VALUE)
 				throw new RuntimeException("lock timeout");
 			if (s.compareAndSet(cur, cur + 1))
 				return true;

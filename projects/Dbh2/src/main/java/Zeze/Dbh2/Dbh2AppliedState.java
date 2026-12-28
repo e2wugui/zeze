@@ -1,6 +1,7 @@
 package Zeze.Dbh2;
 
 import java.util.Date;
+import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Raft.IRaftRpc;
 import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftLog;
@@ -17,6 +18,8 @@ final class Dbh2AppliedState {
 	private static final String UniqueAppliedPrefix = "Zeze.Dbh2.UniqueApplied";
 	private final RocksDatabase database;
 	private final RocksDatabase.Table watermarkTable;
+	// Dekker 配对：读路径先增计数再查 destroyPending，销毁路径先置 destroyPending 再等计数归零
+	private final AtomicInteger inFlightReads = new AtomicInteger();
 
 	Dbh2AppliedState(RocksDatabase database) throws RocksDBException {
 		this.database = database;
@@ -37,24 +40,29 @@ final class Dbh2AppliedState {
 	}
 
 	@Nullable UniqueRequestState getUniqueAppliedStub(IRaftRpc rpc) throws RocksDBException {
-		var table = database.getTableMap().get(uniqueAppliedTableName(rpc.getCreateTime()));
-		if (table == null)
-			return null; // 只读查询不创建列族
-		var key = ByteBuffer.Allocate();
-		rpc.getUnique().encode(key);
-		var bytes = table.get(key.Bytes, 0, key.WriteIndex);
-		if (bytes == null)
-			return null;
-		var state = new UniqueRequestState();
-		state.decode(ByteBuffer.Wrap(bytes));
-		return state;
+		inFlightReads.incrementAndGet();
+		try {
+			var table = database.getTableMap().get(uniqueAppliedTableName(rpc.getCreateTime()));
+			if (table == null || table.isDestroyPending())
+				return null; // 只读查询不创建列族，并避开待销毁列族防止悬空 CF 句柄读
+			var key = ByteBuffer.Allocate();
+			rpc.getUnique().encode(key);
+			var bytes = table.get(key.Bytes, 0, key.WriteIndex);
+			if (bytes == null)
+				return null;
+			var state = new UniqueRequestState();
+			state.decode(ByteBuffer.Wrap(bytes));
+			return state;
+		} finally {
+			inFlightReads.decrementAndGet();
+		}
 	}
 
 	void removeExpiredUniqueStubTables(long expired) throws Exception {
 		for (var table : database.getTableMap().values()) {
 			var date = LogSequence.parseUniqueRequestDate(UniqueAppliedPrefix, table.getName());
 			if (date != null && date.getTime() < expired)
-				table.drop();
+				database.destroyColumnFamily(table.getName(), inFlightReads::get);
 		}
 	}
 

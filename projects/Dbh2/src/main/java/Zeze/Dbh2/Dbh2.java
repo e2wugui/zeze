@@ -350,7 +350,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if (isBucketNotReady())
 			return errorCode(eBucketNotReady);
 		var tid = r.Argument.getBatch().getTid();
-		if (stateMachine.getTransactions().containsKey(tid))
+		if (stateMachine.getTransactions().containsKey(tid)
+				|| stateMachine.isTombstonedPending(tid)
+				|| stateMachine.isAbortedTid(tid))
 			return errorCode(eDuplicateTid);
 		var bucket = Objects.requireNonNull(stateMachine.getBucket());
 		if (!bucket.inBucket(r.Argument.getDatabase(), r.Argument.getTable()))
@@ -389,6 +391,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				var batches = refused.getRefused().computeIfAbsent(locate.getRaftConfig(), (__) -> new BBatch.Data());
 				batches.setFenced(r.Argument.getBatch().isFenced());
 				batches.getDeletes().add(del);
+				var guardMode = fenceGuards.get(del);
+				if (guardMode != null)
+					batches.getFenceGuards().put(del, guardMode);
 			}
 		}
 
@@ -398,8 +403,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				r.Argument.getBatch().getPuts().remove(p.getKey());
 				fenceGuards.remove(p.getKey());
 			}
-			for (var d : e.getDeletes())
+			for (var d : e.getDeletes()) {
 				r.Argument.getBatch().getDeletes().remove(d);
+				fenceGuards.remove(d);
+			}
 		}
 
 		// Lockey 获取与 fenceGuards 校验全部下沉到 Dbh2StateMachine.prepareBatch(apply) 按全局 Raft 日志序确定性执行，
@@ -669,8 +676,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	}
 
 	private void onStepDown() {
-		// 同步失效旧轮次 serialNo 并摘除待触发回调，防止快速掉主重选后旧 deferEndSplit / triggerNoTransactionIf 误触发死循环
+		// 同步失效旧轮次 serialNo、发号区间并摘除待触发回调，防止快速掉主重选后旧回调或旧号段误用
 		splitSerialNo = 0;
+		var ta = stateMachine.getTidAllocator();
+		if (ta != null)
+			ta.clearRange();
 		stateMachine.clearNoTransactionHandle();
 		// onStepDown 在持 raft.mutex 线程执行，禁止同步拿 Dbh2.lock() 或关闭网络代理，转投用户任务池清理
 		getRaft().executeUserTask(() -> {
