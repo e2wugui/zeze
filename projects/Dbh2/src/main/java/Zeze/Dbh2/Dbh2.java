@@ -1191,6 +1191,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			} catch (Exception e) {
 				logger.error("isMove={}", isMove, e);
 				releasePrepareGate();
+				if (raft.isLeader())
+					scheduleSplitRetry(isMove, splitSerialNo);
 			}
 			return 0;
 		}
@@ -1216,6 +1218,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		} catch (Exception e) {
 			logger.warn("endSplit1 appendLog fail. isMove={}", isMove, e);
 			releasePrepareGate();
+			if (raft.isLeader() && serialNo == splitSerialNo)
+				scheduleSplitRetry(isMove, serialNo);
 		}
 		return 0;
 	}

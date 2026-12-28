@@ -83,9 +83,9 @@ public class TestSplitEndgameStepDownReleasesPrepareQueue {
 	}
 
 	private static void invokeConsumePrepareAndBlockAgain(Dbh2 dbh2, boolean isMove, long serialNo) throws Exception {
-		Method m = Dbh2.class.getDeclaredMethod("consumePrepareAndBlockAgain", boolean.class, long.class);
+		Method m = Dbh2.class.getDeclaredMethod("consumePrepareAndBlockAgain", boolean.class, long.class, Runnable.class);
 		m.setAccessible(true);
-		m.invoke(dbh2, isMove, serialNo);
+		m.invoke(dbh2, isMove, serialNo, (Runnable)() -> {});
 	}
 
 	private static void invokeEndSplit0(Dbh2 dbh2, boolean isMove, long serialNo) throws Exception {
@@ -95,9 +95,9 @@ public class TestSplitEndgameStepDownReleasesPrepareQueue {
 	}
 
 	private static void invokeEndSplit1(Dbh2 dbh2, Protocol<?> p, boolean isMove, long serialNo) throws Exception {
-		Method m = Dbh2.class.getDeclaredMethod("endSplit1", Protocol.class, boolean.class, long.class);
+		Method m = Dbh2.class.getDeclaredMethod("endSplit1", Protocol.class, boolean.class, long.class, long.class);
 		m.setAccessible(true);
-		m.invoke(dbh2, p, isMove, serialNo);
+		m.invoke(dbh2, p, isMove, serialNo, 0L);
 	}
 
 	private static void invokeRecoverSplitting(Dbh2 dbh2) throws Exception {
