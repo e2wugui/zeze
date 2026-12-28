@@ -865,13 +865,7 @@ public class GlobalCacheManagerWithRaft
 					var proc = new Procedure(rocks, () -> {
 						switch (acquireState) {
 						case StateInvalid:
-							if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
-								rpc.Result.setState(StateInvalid);
-								return sender.resolveInactiveErrorCode();
-							}
-							rpc.Result.setState(release(sender, rpc.Argument.getGlobalKey(), true, finalFireGeneration, fireTerm));
-							rpc.setResultCode(0);
-							return 0;
+							return voluntaryRelease(rpc, sender, finalFireGeneration, fireTerm, socket.getSessionId());
 						case StateShare:
 							return acquireShare(rpc, sender);
 						case StateModify:
@@ -1413,6 +1407,90 @@ public class GlobalCacheManagerWithRaft
 				return rc;
 		}
 		return 0;
+	}
+
+	/** 客户端自愿 Acquire(StateInvalid) 释放：持 lockey 后按 lockey -> sender.lock() 全量校验围栏与租约，严禁过期/吊销中会话提前放锁。 */
+	private long voluntaryRelease(Acquire rpc, CacheHolder sender, long generation, long term,
+								  long expectedSessionId) throws InterruptedException {
+		var gkey = rpc.Argument.getGlobalKey();
+		while (true) {
+			var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(gkey));
+
+			BCacheState cs = globalStates.getOrAdd(gkey);
+			if (cs.getAcquireStatePending() == StateRemoved)
+				continue;
+
+			while (cs.getAcquireStatePending() == StateRemoving)
+				lockey.await();
+			if (cs.getAcquireStatePending() == StateRemoved)
+				continue;
+
+			long rejectRc = 0L;
+			sender.lock();
+			try {
+				long ep = sender.permissionEpoch;
+				if (ep > 0 && (leaseCoordinator.isEpochRevokedLocal(ep) || inFlightRevokes.contains(ep))) {
+					rejectRc = SessionRevoked;
+				} else {
+					var curRaft = rocks.getRaft();
+					if (sender.leaderTerm != activeLeaderTerm
+							|| curRaft == null || !curRaft.isLeader()
+							|| curRaft.getLogSequence().getTerm() != term) {
+						rejectRc = Zeze.Transaction.Procedure.RaftRetry;
+					} else if (sender.leaseState != LeaseState.ACTIVE) {
+						rejectRc = sender.resolveInactiveErrorCode();
+					} else if (sender.generation != generation || sender.sessionId != expectedSessionId) {
+						rejectRc = BindConflict;
+					} else if (sender.isExpired(BootClock.bootTimeNanos())) {
+						rejectRc = isActiveFreshLeader(curRaft, term)
+								? SessionRevoked : Zeze.Transaction.Procedure.RaftRetry;
+					}
+				}
+			} finally {
+				sender.unlock();
+			}
+			if (rejectRc != 0L) {
+				rpc.Result.setState(StateInvalid);
+				return rejectRc;
+			}
+			if (cs.getAcquireStatePending() == StateShare || cs.getAcquireStatePending() == StateModify) {
+				if (isDebugEnabled)
+					logger.debug("Release 0 {} {} {}", sender, gkey, cs);
+				rpc.Result.setState(getSenderCacheState(cs, sender));
+				rpc.setResultCode(0);
+				return 0;
+			}
+
+			cs.setAcquireStatePending(StateRemoving);
+			Transaction.requireCurrent().runWhileRollback(() -> {
+				if (cs.getAcquireStatePending() == StateRemoving) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+				}
+			});
+
+			if (cs.getModify() == sender.serverId)
+				cs.setModify(-1);
+			cs.getShare().remove(sender.serverId);
+			serverAcquiredTemplate.openTable(sender.serverId).remove(gkey);
+
+			if (cs.getModify() == -1 && cs.getShare().size() == 0) {
+				cs.setAcquireStatePending(StateRemoved);
+				globalStates.remove(gkey);
+				Transaction.requireCurrent().runWhileRollback(() -> {
+					if (cs.getAcquireStatePending() == StateRemoved) {
+						cs.setAcquireStatePending(StateInvalid);
+						lockey.pulseAll();
+					}
+				});
+			} else {
+				cs.setAcquireStatePending(StateInvalid);
+			}
+			lockey.pulseAll();
+			rpc.Result.setState(StateInvalid);
+			rpc.setResultCode(0);
+			return 0;
+		}
 	}
 
 	private int release(CacheHolder sender, Binary gkey, boolean noWait) throws InterruptedException {

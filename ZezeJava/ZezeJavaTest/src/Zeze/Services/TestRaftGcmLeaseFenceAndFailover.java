@@ -1137,6 +1137,56 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						inFlight.remove(ncOverlapEp);
 						sessions.remove(ncOverlapSid, ncOverlapHolder);
 					}
+
+					// 验证（R17 P0-1）：ep 已在 inFlightRevokes 时，自愿 Acquire(StateInvalid) 释放必须拒收 SessionRevoked，
+					// 严禁在 DB 墓碑落盘前释放 Raft 锁表中的 Modify 锁
+					int vrSid = baseId + 878;
+					long vrEp = coord.allocateEpochForRaft(savedTerm, vrSid, 87801L);
+					var vrHolder = holderCtor5.newInstance(leader, vrSid, 87801L, vrEp, savedTerm);
+					fakeSocket.setUserState(null);
+					Assertions.assertTrue((Boolean)bindInitNc.invoke(vrHolder, fakeSocket, 0));
+					sessions.put(vrSid, vrHolder);
+					var vrKey = new Zeze.Net.Binary(("vr-fence-key-" + vrSid).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+					var procAcquire = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+							"ProcessAcquireRequest", Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire.class);
+					procAcquire.setAccessible(true);
+					try {
+						var acqMod = new Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire() {
+							@Override
+							public void SendResult(Zeze.Net.Binary result) {
+							}
+						};
+						acqMod.Argument.setGlobalKey(vrKey);
+						acqMod.Argument.setState(GlobalCacheManagerConst.StateModify);
+						acqMod.setSender(fakeSocket);
+						procAcquire.invoke(leader, acqMod);
+						Assertions.assertEquals(0L, acqMod.getResultCode(), "Initial Acquire(Modify) must succeed");
+
+						inFlight.add(vrEp);
+						var acqRel = new Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire() {
+							@Override
+							public void SendResult(Zeze.Net.Binary result) {
+							}
+						};
+						acqRel.Argument.setGlobalKey(vrKey);
+						acqRel.Argument.setState(GlobalCacheManagerConst.StateInvalid);
+						acqRel.setSender(fakeSocket);
+						procAcquire.invoke(leader, acqRel);
+						Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, acqRel.getResultCode(),
+								"Voluntary Acquire(StateInvalid) during inFlightRevokes must return SessionRevoked");
+						@SuppressWarnings("unchecked")
+						var gStates = (Zeze.Raft.RocksRaft.Table<Zeze.Net.Binary, Zeze.Builtin.GlobalCacheManagerWithRaft.BCacheState>)
+								readField(leader, "globalStates");
+						var csAfter = gStates.selectDirty(vrKey);
+						Assertions.assertNotNull(csAfter);
+						Assertions.assertEquals(vrSid, csAfter.getModify(),
+								"Rejected voluntary release must NOT clear cs.modify before DB fence completes");
+					} finally {
+						inFlight.remove(vrEp);
+						fakeSocket.setUserState(savedFakeUserState);
+						sessions.remove(vrSid, vrHolder);
+						coord.markClosedCleanlySyncForRaft(savedTerm, vrEp);
+					}
 				} finally {
 					writeField(leader, "leadership", savedLeadershipClosing);
 					sessions.remove(closingSid, closingHolder);
