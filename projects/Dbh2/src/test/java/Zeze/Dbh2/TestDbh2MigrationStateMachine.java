@@ -566,6 +566,33 @@ public class TestDbh2MigrationStateMachine {
 			assertThrows(Dbh2Agent.ImportFencedException.class,
 					() -> srcLeader.streamSnapshotToTarget(srcBucket, plan, dstAgent, term, tokenNextTerm));
 			assertDoesNotThrow(() -> dstAgent.activateBucket(700L, tokenNextTerm, targetMeta));
+
+			// 6. 验证 encodeImportFenceToken 严格防进位碰撞与溢出，及 nextImportFenceToken 按 term 归零递增
+			assertThrows(IllegalStateException.class,
+					() -> Dbh2.encodeImportFenceToken(1L, Dbh2.MAX_IMPORT_ATTEMPT_IN_TERM + 1));
+			assertThrows(IllegalStateException.class,
+					() -> Dbh2.encodeImportFenceToken(Dbh2.MAX_IMPORT_FENCE_TERM + 1, 1L));
+			assertThrows(IllegalStateException.class, () -> Dbh2.encodeImportFenceToken(0L, 1L));
+			long t1a1 = srcLeader.nextImportFenceToken(10L);
+			long t1a2 = srcLeader.nextImportFenceToken(10L);
+			long t2a1 = srcLeader.nextImportFenceToken(11L);
+			assertEquals(Dbh2.encodeImportFenceToken(10L, 1L), t1a1);
+			assertEquals(Dbh2.encodeImportFenceToken(10L, 2L), t1a2);
+			assertEquals(Dbh2.encodeImportFenceToken(11L, 1L), t2a1);
+
+			// 7. 验证 isLeaderReady() 在就绪 Leader 上为 true，在非 Leader 节点上为 false
+			assertTrue(srcLeader.getRaft().isLeaderReady());
+			for (var node : srcNodes) {
+				if (node != srcLeader)
+					assertFalse(node.getRaft().isLeaderReady());
+			}
+			// 8. 验证空区间在错误 term 上调用 streamSnapshotToTarget 必须前置拦截，不得发送空批
+			var emptyPlan = plan.copy();
+			emptyPlan.setSplitKey(key(120));
+			emptyPlan.getTargetBucket().setKeyFirst(key(120));
+			assertThrows(IllegalStateException.class,
+					() -> srcLeader.streamSnapshotToTarget(srcBucket, emptyPlan, dstAgent, term + 99, tokenNextTerm),
+					"空迁移区间在非当前任期必须前置拒绝，不得跳过校验发空批");
 		} finally {
 			RaftBucketTopologySupport.stopBucket(srcNodes, srcAgent, rocksSrc);
 			RaftBucketTopologySupport.stopBucket(dstNodes, dstAgent, rocksDst);

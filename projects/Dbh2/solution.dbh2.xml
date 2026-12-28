@@ -266,6 +266,7 @@
 				<variable id="4" name="Prefix" type="binary"/>
 				<variable id="5" name="ExpectedBucketId" type="long"/>
 				<variable id="6" name="ExpectedEpoch" type="long"/>
+				<variable id="7" name="HasExclusiveStartKey" type="bool"/>
 			</bean>
 			<bean name="BWalkKeyValue">
 				<variable id="1" name="Key" type="binary"/>

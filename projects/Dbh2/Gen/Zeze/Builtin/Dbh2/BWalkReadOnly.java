@@ -24,4 +24,5 @@ public interface BWalkReadOnly {
     Zeze.Net.Binary getPrefix();
     long getExpectedBucketId();
     long getExpectedEpoch();
+    boolean isHasExclusiveStartKey();
 }

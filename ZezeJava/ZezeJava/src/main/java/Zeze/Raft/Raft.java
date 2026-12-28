@@ -161,6 +161,15 @@ public final class Raft {
 	}
 
 	/**
+	 * 无锁判定当前节点是否为已完成本任期 {@code SetLeaderReadyEvent} 应用的就绪 Leader
+	 * （区别于 {@link #isReadyLeader()}：不加锁且不依赖 {@code leaderReadyFuture} 完成，可在 {@code onLeaderReady} 回调内安全调用）。
+	 */
+	public boolean isLeaderReady() {
+		long term = logSequence.getTerm();
+		return term > 0 && isWorkingLeader() && leaderReadyTerm == term;
+	}
+
+	/**
 	 * 计算与当前 Raft 最小选举静默窗口（{@code leaderHeartbeatTimer + ElectionTimeoutBase}）严格对齐的
 	 * Leader 多数派读/权威租约上限（纳秒），并预留时钟与调度缓冲。
 	 */

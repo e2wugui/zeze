@@ -5,7 +5,6 @@ import java.util.HashSet;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Builtin.Dbh2.ActivateBucket;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BImportBatch;
@@ -52,13 +51,17 @@ import org.rocksdb.RocksIterator;
 public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	private static final Logger logger = LogManager.getLogger(Dbh2.class);
 	private static final long MAX_IMPORT_BATCH_BYTES = 4L * 1024 * 1024;
+	private static final int IMPORT_ATTEMPT_BITS = 20;
+	static final long MAX_IMPORT_ATTEMPT_IN_TERM = (1L << IMPORT_ATTEMPT_BITS) - 1L;
+	static final long MAX_IMPORT_FENCE_TERM = (1L << (63 - IMPORT_ATTEMPT_BITS)) - 1L;
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private Raft raft;
 	private Dbh2StateMachine stateMachine;
 	private final @Nullable Dbh2Manager manager;
 	private final Locks locks = new Locks();
 	private final AtomicBoolean migrationRunning = new AtomicBoolean();
-	private final AtomicLong migrationAttemptSeq = new AtomicLong();
+	private long lastAttemptTerm = -1L;
+	private long attemptInTerm = 0L;
 	private volatile boolean closed;
 
 	public Locks getLocks() {
@@ -333,8 +336,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		}
 	}
 
-	private boolean walk(Bucket bucket, BBucketMeta.Data meta, Binary exclusiveStartKey, int proposeLimit,
-						 boolean desc, Binary prefix, Action2<Binary, RocksIterator> fill) throws Exception {
+	private boolean walk(Bucket bucket, BBucketMeta.Data meta, Binary exclusiveStartKey, boolean hasExclusiveStartKey,
+						 int proposeLimit, boolean desc, Binary prefix, Action2<Binary, RocksIterator> fill) throws Exception {
 		if (desc)
 			return walkDesc(bucket, meta, exclusiveStartKey, proposeLimit, prefix, fill);
 		try (var it = bucket.getData().iterator()) {
@@ -347,7 +350,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				it.seekToFirst();
 			else
 				it.seek(lower.copyIf());
-			if (RocksDatabase.isValidOrThrow(it) && exclusiveStartKey.size() > 0 && exclusiveStartKey.contentEquals(it.key()))
+			if (RocksDatabase.isValidOrThrow(it)
+					&& (hasExclusiveStartKey || exclusiveStartKey.size() > 0)
+					&& exclusiveStartKey.contentEquals(it.key()))
 				it.next();
 			var count = proposeLimit;
 			var bucketEnd = false;
@@ -386,7 +391,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if (startKey.size() > 0 && !bucket.inBucket(meta, startKey))
 			return errorCode(eKeyOutOfRange);
 
-		var bucketEnd = walk(bucket, meta, startKey, r.Argument.getProposeLimit(),
+		var bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
 				r.Argument.isDesc(), r.Argument.getPrefix(),
 				(key, it) -> r.Result.getKeyValues().add(new BWalkKeyValue.Data(key, new Binary(it.value()))));
 		if (!isReadLeaseFresh(readTerm)) {
@@ -421,7 +426,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if (startKey.size() > 0 && !bucket.inBucket(meta, startKey))
 			return errorCode(eKeyOutOfRange);
 
-		var bucketEnd = walk(bucket, meta, startKey, r.Argument.getProposeLimit(),
+		var bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
 				r.Argument.isDesc(), r.Argument.getPrefix(),
 				(key, it) -> r.Result.getKeys().add(key));
 		if (!isReadLeaseFresh(readTerm)) {
@@ -483,7 +488,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 	/** Leader 就绪或 loadMonitor 巡检调用：若处于 MIGRATING/FROZEN 且无在飞工作线程，异步恢复。 */
 	boolean resumeMigrationIfNeeded() {
-		if (closed || !raft.isLeader() || manager == null)
+		if (closed || !raft.isLeaderReady() || manager == null)
 			return false;
 		var bucket = stateMachine.getBucket();
 		if (bucket == null)
@@ -499,7 +504,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 	/** 供 loadMonitor 发起新一轮 Split 或 Move。 */
 	public void tryStartMigration(boolean isMove) {
-		if (closed || !raft.isLeader() || manager == null)
+		if (closed || !raft.isLeaderReady() || manager == null)
 			return;
 		var bucket = stateMachine.getBucket();
 		if (bucket == null || bucket.getState() != Bucket.State.SERVING)
@@ -509,27 +514,35 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		TaskSpec.ofAction(() -> runMigrationWorker(true, isMove)).name("Dbh2.StartMigration").submitNow();
 	}
 
-	/** 为每次迁移尝试生成严格单调递增的导入围栏令牌：既随 Raft term 递增，也随同任期重试递增，彻底隔离同任期迟到包。 */
+	/** 为每次迁移尝试生成严格单调递增的导入围栏令牌：单任期内从 1 递增且严格 < 2^20，绝不向高位 term 进位碰撞。 */
 	static long encodeImportFenceToken(long raftTerm, long attemptSeq) {
-		if (attemptSeq < (1L << 20))
-			return (raftTerm << 20) | attemptSeq;
-		return (raftTerm << 20) + attemptSeq;
+		if (raftTerm <= 0 || raftTerm > MAX_IMPORT_FENCE_TERM)
+			throw new IllegalStateException("raftTerm out of fence token range: " + raftTerm);
+		if (attemptSeq <= 0 || attemptSeq > MAX_IMPORT_ATTEMPT_IN_TERM)
+			throw new IllegalStateException("migration attemptSeq exhausted in term " + raftTerm + ": " + attemptSeq);
+		return (raftTerm << IMPORT_ATTEMPT_BITS) | attemptSeq;
 	}
 
-	private long nextImportFenceToken(long raftTerm) {
-		return encodeImportFenceToken(raftTerm, migrationAttemptSeq.incrementAndGet());
+	synchronized long nextImportFenceToken(long raftTerm) {
+		if (raftTerm != lastAttemptTerm) {
+			lastAttemptTerm = raftTerm;
+			attemptInTerm = 0L;
+		}
+		return encodeImportFenceToken(raftTerm, ++attemptInTerm);
 	}
 
 	private void runMigrationWorker(boolean startNew, boolean isMove) {
 		boolean needRetry = false;
 		long startTerm = 0L;
 		try {
-			if (closed || !raft.isLeader() || manager == null)
+			if (closed || !raft.isLeaderReady() || manager == null)
 				return;
 			var bucket = stateMachine.getBucket();
 			if (bucket == null)
 				return;
 			startTerm = raft.getLogSequence().getTerm();
+			if (!raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
+				return;
 			var d = bucket.getDescriptor();
 
 			BMigrationPlan.Data plan;
@@ -554,12 +567,20 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				plan = manager.getMasterAgent().beginMigration(
 						d.meta.getDatabaseName(), d.meta.getTableName(),
 						d.meta.getBucketId(), d.meta.getEpoch(), isMove, splitKey);
-				if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != startTerm)
+				if (closed || !raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
 					return;
 				var beginLog = new LogBeginMigration(plan);
 				raft.appendLog(beginLog, null, startTerm);
 				if (beginLog.getApplyResultCode() != 0L) {
-					abortAtMasterQuietly(plan);
+					// 仅确认本地并非已在执行同 migrationId 的在途/冻结迁移时才中止 Master，防误杀已推进迁移
+					var cur = bucket.getDescriptor();
+					boolean alreadyActiveSamePlan = cur.activePlan != null
+							&& cur.activePlan.getMigrationId() == plan.getMigrationId()
+							&& (cur.state == Bucket.State.MIGRATING || cur.state == Bucket.State.FROZEN);
+					if (!alreadyActiveSamePlan)
+						abortAtMasterQuietly(plan);
+					else
+						needRetry = true;
 					return;
 				}
 				d = bucket.getDescriptor();
@@ -570,8 +591,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 						Objects.requireNonNull(d.meta).getDatabaseName(), d.meta.getTableName(),
 						plan.getSourceBucketId(), plan.getSourceEpoch(), plan.getMigrationId());
 				if (status.getStatus() == Master.eMigrationCommitted) {
-					if (d.state == Bucket.State.FROZEN)
+					if (bucket.getState() == Bucket.State.FROZEN) {
 						appendFinalizeMigration(plan, startTerm);
+					} else {
+						logger.warn("queryMigration returned COMMITTED while local state is {}, retry. raft={} migId={}",
+								bucket.getState(), raft.getName(), plan.getMigrationId());
+						needRetry = true;
+					}
 					return;
 				}
 				if (status.getStatus() == Master.eMigrationAborted) {
@@ -591,7 +617,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				if (bucket.getState() == Bucket.State.MIGRATING) {
 					streamSnapshotToTarget(bucket, plan, targetAgent, startTerm, importFenceToken);
 					snapshotStreamedThisRun = true;
-					if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != startTerm)
+					if (closed || !raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
 						return;
 					var freezeLog = new LogFreezeMigration(plan.getMigrationId());
 					raft.appendLog(freezeLog, null, startTerm);
@@ -603,7 +629,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 				// 阶段 2B：FROZEN 等待在途事务归零
 				if (!waitNoActiveTransactions(startTerm)) {
-					needRetry = !closed && raft.isLeader() && bucket.getState() == Bucket.State.FROZEN;
+					needRetry = !closed && raft.isLeaderReady() && bucket.getState() == Bucket.State.FROZEN;
 					return;
 				}
 				try {
@@ -618,7 +644,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					targetAgent.activateBucket(plan.getMigrationId(), importFenceToken, plan.getTargetBucket());
 				} catch (Dbh2Agent.ImportFencedException fencedEx) {
 					// 若前任在激活目标桶后、提交 Master 前崩溃，目标桶已为 SERVING，此处幂等校验激活状态即可直通 Master 提交
-					if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != startTerm)
+					if (closed || !raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
 						return;
 					targetAgent.activateBucket(plan.getMigrationId(), importFenceToken, plan.getTargetBucket());
 				}
@@ -630,7 +656,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				}
 			}
 
-			if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != startTerm)
+			if (closed || !raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
 				return;
 			var commitStatus = manager.getMasterAgent().commitMigration(
 					plan.getTargetBucket().getDatabaseName(),
@@ -646,15 +672,15 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		} catch (Exception ex) {
 			logger.warn("runMigrationWorker fail, will retry if still migrating. raft={}", raft.getName(), ex);
 			var b = stateMachine.getBucket();
-			needRetry = !closed && raft.isLeader() && b != null
+			needRetry = !closed && raft.isLeaderReady() && b != null
 					&& (b.getState() == Bucket.State.MIGRATING || b.getState() == Bucket.State.FROZEN);
 		} finally {
 			migrationRunning.set(false);
 			if (needRetry) {
 				TaskSpec.ofAction(this::resumeMigrationIfNeeded)
 						.name("Dbh2.MigrationRetry").scheduleNow(1_000);
-			} else if (!closed && raft.isLeader()) {
-				// 若退出期间本节点已在更新任期重新当选且仍处于 MIGRATING/FROZEN，立即重入恢复，避免等待 120s 巡检
+			} else if (!closed && raft.isLeaderReady()) {
+				// 若退出期间本节点已在更新任期重新就绪且仍处于 MIGRATING/FROZEN，立即重入恢复，避免等待 120s 巡检
 				var b = stateMachine.getBucket();
 				if (b != null
 						&& (b.getState() == Bucket.State.MIGRATING || b.getState() == Bucket.State.FROZEN)
@@ -731,26 +757,36 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		}
 	}
 
+	private void verifyMigrationAuthority(long expectedTerm, String stage) {
+		if (closed || !raft.isLeaderReady() || raft.getLogSequence().getTerm() != expectedTerm)
+			throw new IllegalStateException("leadership lost during " + stage);
+		if (!isReadLeaseFresh(expectedTerm))
+			throw new IllegalStateException("read lease expired during " + stage);
+	}
+
 	void streamSnapshotToTarget(Bucket bucket, BMigrationPlan.Data plan,
 								Dbh2Agent targetAgent, long expectedTerm, long importFenceToken) throws Exception {
 		// 使用受管 RocksIterator，避免直接持有裸 JNI Snapshot 与异步 close/restore 并发触发 UAF；
 		// MIGRATING 期间的并发变更全部由 meta CF 脏键追踪并在 FROZEN 后回放终值。
+		verifyMigrationAuthority(expectedTerm, "snapshot stream");
+		var targetMeta = plan.getTargetBucket();
+		var keyFirst = plan.isIsMove() ? targetMeta.getKeyFirst() : plan.getSplitKey();
+		var keyLast = targetMeta.getKeyLast();
 		try (var it = bucket.getData().iterator()) {
-			if (plan.isIsMove())
+			if (keyFirst.size() == 0)
 				it.seekToFirst();
 			else
-				it.seek(plan.getSplitKey().copyIf());
+				it.seek(keyFirst.copyIf());
 
 			int batchSize = Math.max(1, dbh2Config.getSplitPutCount());
 			var puts = new HashMap<Binary, Binary>(Math.min(batchSize, 1024) * 2);
 			long batchBytes = 0L;
 			var sentAny = false;
 			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
-				if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != expectedTerm)
-					throw new IllegalStateException("leadership lost during snapshot stream");
-				if (!isReadLeaseFresh(expectedTerm))
-					throw new IllegalStateException("read lease expired during snapshot stream");
+				verifyMigrationAuthority(expectedTerm, "snapshot stream");
 				var k = new Binary(it.key());
+				if (keyLast.size() > 0 && k.compareTo(keyLast) >= 0)
+					break;
 				var v = new Binary(it.value());
 				long entryBytes = (long)k.size() + v.size();
 				if (!puts.isEmpty() && (puts.size() >= batchSize || batchBytes + entryBytes > MAX_IMPORT_BATCH_BYTES)) {
@@ -763,7 +799,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				batchBytes += entryBytes;
 			}
 			if (!puts.isEmpty() || !sentAny) {
-				// 至少发送 1 批（哪怕空批）以在目标桶推进 maxSourceTerm 并清空旧任期/旧尝试残留数据
+				// 至少发送 1 批（哪怕空批）以在目标桶推进 maxSourceTerm 并清空旧任期/旧尝试残留数据；发送前复核租约
+				verifyMigrationAuthority(expectedTerm, "snapshot stream final chunk");
 				sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, null);
 			}
 		}
@@ -771,6 +808,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 	void streamDirtyDeltaToTarget(Bucket bucket, BMigrationPlan.Data plan,
 								  Dbh2Agent targetAgent, long expectedTerm, long importFenceToken) throws Exception {
+		verifyMigrationAuthority(expectedTerm, "dirty delta stream");
 		int batchSize = Math.max(1, dbh2Config.getSplitPutCount());
 		var puts = new HashMap<Binary, Binary>();
 		var deletes = new HashSet<Binary>();
@@ -781,8 +819,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				var key = Bucket.decodeDirtyKey(it.key());
 				if (key == null)
 					break;
-				if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != expectedTerm)
-					throw new IllegalStateException("leadership lost during dirty delta stream");
+				verifyMigrationAuthority(expectedTerm, "dirty delta stream");
 				var val = bucket.get(key);
 				long entryBytes = (long)key.size() + (val != null ? val.size() : 0);
 				if ((!puts.isEmpty() || !deletes.isEmpty())
@@ -799,8 +836,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				batchBytes += entryBytes;
 			}
 		}
-		if (!puts.isEmpty() || !deletes.isEmpty())
+		if (!puts.isEmpty() || !deletes.isEmpty()) {
+			verifyMigrationAuthority(expectedTerm, "dirty delta stream final chunk");
 			sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, deletes);
+		}
 	}
 
 	private static void sendImportChunk(Dbh2Agent targetAgent, long migrationId, long sourceTerm,
@@ -817,7 +856,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	private boolean waitNoActiveTransactions(long startTerm) throws InterruptedException {
 		long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(dbh2Config.getBucketMaxTime());
 		while (!stateMachine.getTransactions().isEmpty()) {
-			if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != startTerm)
+			if (closed || !raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
 				return false;
 			if ((deadlineNanos - System.nanoTime()) <= 0)
 				return false;

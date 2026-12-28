@@ -370,7 +370,7 @@ public class Dbh2Manager {
 					continue;
 				var load = dbh2.getStateMachine().load();
 				loadManager += load;
-				if (!dbh2.getRaft().isLeader())
+				if (!dbh2.getRaft().isLeaderReady())
 					continue;
 				var state = bucket.getState();
 				if (state == Bucket.State.MIGRATING || state == Bucket.State.FROZEN) {

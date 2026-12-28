@@ -695,17 +695,20 @@ public class Dbh2AgentManager extends ReentrantLock {
 
 	@FunctionalInterface
 	private interface PageFetcher {
-		FetchResult fetch(Dbh2Agent agent, BBucketMeta.Data bucket, Binary exclusiveKey, int limit) throws Exception;
+		FetchResult fetch(Dbh2Agent agent, BBucketMeta.Data bucket, Binary exclusiveKey,
+						  boolean hasExclusive, int limit) throws Exception;
 	}
 
 	private @Nullable ByteBuffer walkPage(@Nullable MasterAgent masterAgent, String masterName, String databaseName, String tableName,
-										  Binary exclusiveKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
+										  @Nullable Binary exclusiveKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
 										  PageFetcher fetch) throws Exception {
 		if (proposeLimit <= 0)
 			return null;
+		if (desc && exclusiveKey != null && exclusiveKey.size() == 0)
+			return null;
 		var prefixBin = prefix != null && prefix.length > 0 ? new Binary(prefix) : null;
 		var prefixUpper = prefixBin != null ? prefixUpperBound(prefix) : null;
-		var locateKey = locateStartKeyForWalk(exclusiveKey, desc, prefixBin, prefixUpper);
+		var locateKey = locateStartKeyForWalk(exclusiveKey != null ? exclusiveKey : Binary.Empty, desc, prefixBin, prefixUpper);
 		var bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, locateKey, desc);
 		if (!bucketIt.hasNext())
 			return null;
@@ -715,14 +718,26 @@ public class Dbh2AgentManager extends ReentrantLock {
 		while (true) {
 			if (isBucketPastPrefixRange(bucket, desc, prefixBin, prefixUpper))
 				return null;
-			var exclusiveForBucket = bucketExclusive(exclusiveKey, bucket, desc);
-			if (exclusiveForBucket == null) {
-				if (!bucketIt.hasNext())
-					return null;
-				bucket = bucketIt.next();
-				continue;
+			final Binary exclusiveForBucket;
+			final boolean hasExclusiveForBucket;
+			if (exclusiveKey == null) {
+				exclusiveForBucket = Binary.Empty;
+				hasExclusiveForBucket = false;
+			} else if (exclusiveKey.size() == 0) {
+				exclusiveForBucket = Binary.Empty;
+				hasExclusiveForBucket = !desc && bucket.getKeyFirst().size() == 0;
+			} else {
+				var ex = bucketExclusive(exclusiveKey, bucket, desc);
+				if (ex == null) {
+					if (!bucketIt.hasNext())
+						return null;
+					bucket = bucketIt.next();
+					continue;
+				}
+				exclusiveForBucket = ex;
+				hasExclusiveForBucket = ex.size() > 0;
 			}
-			var result = fetch.fetch(openBucket(bucket.getRaftConfig()), bucket, exclusiveForBucket, limit);
+			var result = fetch.fetch(openBucket(bucket.getRaftConfig()), bucket, exclusiveForBucket, hasExclusiveForBucket, limit);
 			if (result.needReload) {
 				if (++retryCount > 255)
 					throw new RuntimeException("walkPage epoch/migrating retry limit exceeded: master="
@@ -736,7 +751,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 					}
 				}
 				reload(masterAgent, masterName, databaseName, tableName);
-				locateKey = locateStartKeyForWalk(exclusiveKey, desc, prefixBin, prefixUpper);
+				locateKey = locateStartKeyForWalk(exclusiveKey != null ? exclusiveKey : Binary.Empty, desc, prefixBin, prefixUpper);
 				bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, locateKey, desc);
 				if (bucketIt.hasNext()) {
 					bucket = bucketIt.next();
@@ -754,11 +769,25 @@ public class Dbh2AgentManager extends ReentrantLock {
 					return ByteBuffer.Wrap(exclusiveKey);
 			}
 			if (!result.bucketEnd && result.count > 0)
-				return ByteBuffer.Wrap(exclusiveKey);
+				return ByteBuffer.Wrap(Objects.requireNonNull(exclusiveKey));
 			if (!bucketIt.hasNext())
 				return null;
 			bucket = bucketIt.next();
 		}
+	}
+
+	private static Walk callAgentWalk(Dbh2Agent agent, Binary exclusive, boolean hasExclusive,
+									  int limit, boolean desc, byte @Nullable [] prefix, BBucketMeta.Data bucket) {
+		if (hasExclusive && exclusive.size() == 0)
+			return agent.walk(exclusive, true, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
+		return agent.walk(exclusive, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
+	}
+
+	private static WalkKey callAgentWalkKey(Dbh2Agent agent, Binary exclusive, boolean hasExclusive,
+											int limit, boolean desc, byte @Nullable [] prefix, BBucketMeta.Data bucket) {
+		if (hasExclusive && exclusive.size() == 0)
+			return agent.walkKey(exclusive, true, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
+		return agent.walkKey(exclusive, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
 	}
 
 	public long walk(@Nullable MasterAgent masterAgent,
@@ -766,11 +795,11 @@ public class Dbh2AgentManager extends ReentrantLock {
 					 TableWalkHandleRaw callback, boolean desc, byte @Nullable [] prefix) throws Exception {
 		var total = new long[1];
 		var stopped = new boolean[1];
-		var exclusiveKey = Binary.Empty;
+		Binary exclusiveKey = null;
 		while (true) {
 			var cursor = walkPage(masterAgent, masterName, databaseName, tableName, exclusiveKey, 5000, desc, prefix,
-					(agent, bucket, exclusive, limit) -> {
-						var r = agent.walk(exclusive, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
+					(agent, bucket, exclusive, hasExclusive, limit) -> {
+						var r = callAgentWalk(agent, exclusive, hasExclusive, limit, desc, prefix, bucket);
 						var result = deliverWalkPage(r, callback, Binary::bytesUnsafe);
 						total[0] += result.count;
 						stopped[0] = result.stopped;
@@ -787,9 +816,9 @@ public class Dbh2AgentManager extends ReentrantLock {
 									 @Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 									 TableWalkHandleRaw callback, boolean desc, byte @Nullable [] prefix) throws Exception {
 		return walkPage(masterAgent, masterName, databaseName, tableName,
-				exclusiveStartKey != null ? new Binary(exclusiveStartKey) : Binary.Empty, proposeLimit, desc, prefix,
-				(agent, bucket, exclusive, limit) -> {
-					var r = agent.walk(exclusive, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
+				exclusiveStartKey != null ? new Binary(exclusiveStartKey) : null, proposeLimit, desc, prefix,
+				(agent, bucket, exclusive, hasExclusive, limit) -> {
+					var r = callAgentWalk(agent, exclusive, hasExclusive, limit, desc, prefix, bucket);
 					return deliverWalkPage(r, callback, Binary::copyIf);
 				});
 	}
@@ -799,11 +828,11 @@ public class Dbh2AgentManager extends ReentrantLock {
 						TableWalkKeyRaw callback, boolean desc, byte @Nullable [] prefix) throws Exception {
 		var total = new long[1];
 		var stopped = new boolean[1];
-		var exclusiveKey = Binary.Empty;
+		Binary exclusiveKey = null;
 		while (true) {
 			var cursor = walkPage(masterAgent, masterName, databaseName, tableName, exclusiveKey, 5000, desc, prefix,
-					(agent, bucket, exclusive, limit) -> {
-						var r = agent.walkKey(exclusive, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
+					(agent, bucket, exclusive, hasExclusive, limit) -> {
+						var r = callAgentWalkKey(agent, exclusive, hasExclusive, limit, desc, prefix, bucket);
 						var result = deliverWalkPage(r, callback, Binary::bytesUnsafe);
 						total[0] += result.count;
 						stopped[0] = result.stopped;
@@ -820,9 +849,9 @@ public class Dbh2AgentManager extends ReentrantLock {
 										@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
 										TableWalkKeyRaw callback, boolean desc, byte @Nullable [] prefix) throws Exception {
 		return walkPage(masterAgent, masterName, databaseName, tableName,
-				exclusiveStartKey != null ? new Binary(exclusiveStartKey) : Binary.Empty, proposeLimit, desc, prefix,
-				(agent, bucket, exclusive, limit) -> {
-					var r = agent.walkKey(exclusive, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
+				exclusiveStartKey != null ? new Binary(exclusiveStartKey) : null, proposeLimit, desc, prefix,
+				(agent, bucket, exclusive, hasExclusive, limit) -> {
+					var r = callAgentWalkKey(agent, exclusive, hasExclusive, limit, desc, prefix, bucket);
 					return deliverWalkPage(r, callback, Binary::copyIf);
 				});
 	}

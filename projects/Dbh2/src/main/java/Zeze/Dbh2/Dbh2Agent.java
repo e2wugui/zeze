@@ -191,10 +191,16 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 
 	public Walk walk(Binary exclusiveStartKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
 					 long expectedBucketId, long expectedEpoch) {
+		return walk(exclusiveStartKey, exclusiveStartKey.size() > 0, proposeLimit, desc, prefix, expectedBucketId, expectedEpoch);
+	}
+
+	public Walk walk(Binary exclusiveStartKey, boolean hasExclusiveStartKey, int proposeLimit, boolean desc,
+					 byte @Nullable [] prefix, long expectedBucketId, long expectedEpoch) {
 		var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NotReadyRetryMaxMs);
 		while (true) {
 			var r = new Walk();
 			r.Argument.setExclusiveStartKey(exclusiveStartKey);
+			r.Argument.setHasExclusiveStartKey(hasExclusiveStartKey);
 			r.Argument.setProposeLimit(proposeLimit);
 			r.Argument.setDesc(desc);
 			if (prefix != null)
@@ -216,10 +222,16 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 
 	public WalkKey walkKey(Binary exclusiveStartKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
 						   long expectedBucketId, long expectedEpoch) {
+		return walkKey(exclusiveStartKey, exclusiveStartKey.size() > 0, proposeLimit, desc, prefix, expectedBucketId, expectedEpoch);
+	}
+
+	public WalkKey walkKey(Binary exclusiveStartKey, boolean hasExclusiveStartKey, int proposeLimit, boolean desc,
+						   byte @Nullable [] prefix, long expectedBucketId, long expectedEpoch) {
 		var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NotReadyRetryMaxMs);
 		while (true) {
 			var r = new WalkKey();
 			r.Argument.setExclusiveStartKey(exclusiveStartKey);
+			r.Argument.setHasExclusiveStartKey(hasExclusiveStartKey);
 			r.Argument.setProposeLimit(proposeLimit);
 			r.Argument.setDesc(desc);
 			if (prefix != null)

@@ -15,6 +15,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
     private Zeze.Net.Binary _Prefix;
     private long _ExpectedBucketId;
     private long _ExpectedEpoch;
+    private boolean _HasExclusiveStartKey;
 
     private static final java.lang.invoke.VarHandle vh_ExclusiveStartKey;
     private static final java.lang.invoke.VarHandle vh_ProposeLimit;
@@ -22,6 +23,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
     private static final java.lang.invoke.VarHandle vh_Prefix;
     private static final java.lang.invoke.VarHandle vh_ExpectedBucketId;
     private static final java.lang.invoke.VarHandle vh_ExpectedEpoch;
+    private static final java.lang.invoke.VarHandle vh_HasExclusiveStartKey;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -32,6 +34,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
             vh_Prefix = _l_.findVarHandle(BWalk.class, "_Prefix", Zeze.Net.Binary.class);
             vh_ExpectedBucketId = _l_.findVarHandle(BWalk.class, "_ExpectedBucketId", long.class);
             vh_ExpectedEpoch = _l_.findVarHandle(BWalk.class, "_ExpectedEpoch", long.class);
+            vh_HasExclusiveStartKey = _l_.findVarHandle(BWalk.class, "_HasExclusiveStartKey", boolean.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -161,12 +164,33 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 6, vh_ExpectedEpoch, _v_));
     }
 
+    @Override
+    public boolean isHasExclusiveStartKey() {
+        if (!isManaged())
+            return _HasExclusiveStartKey;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _HasExclusiveStartKey;
+        var log = (Zeze.Transaction.Logs.LogBool)_t_.getLog(objectId() + 7);
+        return log != null ? log.value : _HasExclusiveStartKey;
+    }
+
+    public void setHasExclusiveStartKey(boolean _v_) {
+        if (!isManaged()) {
+            _HasExclusiveStartKey = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 7, vh_HasExclusiveStartKey, _v_));
+    }
+
+    @SuppressWarnings("deprecation")
     public BWalk() {
         _ExclusiveStartKey = Zeze.Net.Binary.Empty;
         _Prefix = Zeze.Net.Binary.Empty;
     }
 
-    public BWalk(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
+    public BWalk(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, long _ExpectedBucketId_, long _ExpectedEpoch_, boolean _HasExclusiveStartKey_) {
         if (_ExclusiveStartKey_ == null)
             _ExclusiveStartKey_ = Zeze.Net.Binary.Empty;
         _ExclusiveStartKey = _ExclusiveStartKey_;
@@ -177,6 +201,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _Prefix = _Prefix_;
         _ExpectedBucketId = _ExpectedBucketId_;
         _ExpectedEpoch = _ExpectedEpoch_;
+        _HasExclusiveStartKey = _HasExclusiveStartKey_;
     }
 
     @Override
@@ -187,6 +212,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         setPrefix(Zeze.Net.Binary.Empty);
         setExpectedBucketId(0);
         setExpectedEpoch(0);
+        setHasExclusiveStartKey(false);
         _unknown_ = null;
     }
 
@@ -209,6 +235,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         setPrefix(_o_._Prefix);
         setExpectedBucketId(_o_._ExpectedBucketId);
         setExpectedEpoch(_o_._ExpectedEpoch);
+        setHasExclusiveStartKey(_o_._HasExclusiveStartKey);
         _unknown_ = null;
     }
 
@@ -221,6 +248,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         setPrefix(_o_.getPrefix());
         setExpectedBucketId(_o_.getExpectedBucketId());
         setExpectedEpoch(_o_.getExpectedEpoch());
+        setHasExclusiveStartKey(_o_.isHasExclusiveStartKey());
         _unknown_ = _o_._unknown_;
     }
 
@@ -262,7 +290,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _s_.append(_i1_).append("Desc=").append(isDesc()).append(",\n");
         _s_.append(_i1_).append("Prefix=").append(getPrefix()).append(",\n");
         _s_.append(_i1_).append("ExpectedBucketId=").append(getExpectedBucketId()).append(",\n");
-        _s_.append(_i1_).append("ExpectedEpoch=").append(getExpectedEpoch()).append('\n');
+        _s_.append(_i1_).append("ExpectedEpoch=").append(getExpectedEpoch()).append(",\n");
+        _s_.append(_i1_).append("HasExclusiveStartKey=").append(isHasExclusiveStartKey()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -336,6 +365,13 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
                 _o_.WriteLong(_x_);
             }
         }
+        {
+            boolean _x_ = isHasExclusiveStartKey();
+            if (_x_) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteByte(1);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -375,6 +411,11 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setExpectedEpoch(0);
+        if (_i_ == 7) {
+            setHasExclusiveStartKey(_o_.ReadBool(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setHasExclusiveStartKey(false);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -399,6 +440,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
             return false;
         if (getExpectedEpoch() != _b_.getExpectedEpoch())
             return false;
+        if (isHasExclusiveStartKey() != _b_.isHasExclusiveStartKey())
+            return false;
         return true;
     }
 
@@ -422,6 +465,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         case 4: _Prefix = _o_.ReadBinary(_t_); return true;
         case 5: _ExpectedBucketId = _o_.ReadLong(_t_); return true;
         case 6: _ExpectedEpoch = _o_.ReadLong(_t_); return true;
+        case 7: _HasExclusiveStartKey = _o_.ReadBool(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -441,6 +485,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         }
         setExpectedBucketId(_r_.getLong(_pn_ + "ExpectedBucketId"));
         setExpectedEpoch(_r_.getLong(_pn_ + "ExpectedEpoch"));
+        setHasExclusiveStartKey(_r_.getBoolean(_pn_ + "HasExclusiveStartKey"));
     }
 
     @Override
@@ -452,6 +497,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _s_.appendBinary(_pn_ + "Prefix", getPrefix());
         _s_.appendLong(_pn_ + "ExpectedBucketId", getExpectedBucketId());
         _s_.appendLong(_pn_ + "ExpectedEpoch", getExpectedEpoch());
+        _s_.appendBoolean(_pn_ + "HasExclusiveStartKey", isHasExclusiveStartKey());
     }
 
     @Override
@@ -463,6 +509,7 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _v_.add(new Zeze.Transaction.VariableMeta(4, "Prefix", "binary", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(5, "ExpectedBucketId", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(6, "ExpectedEpoch", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "HasExclusiveStartKey", "bool", "", ""));
         return _v_;
     }
 
@@ -476,6 +523,7 @@ public static final class Data extends Zeze.Transaction.Data {
     private Zeze.Net.Binary _Prefix;
     private long _ExpectedBucketId;
     private long _ExpectedEpoch;
+    private boolean _HasExclusiveStartKey;
 
     public Zeze.Net.Binary getExclusiveStartKey() {
         return _ExclusiveStartKey;
@@ -529,6 +577,14 @@ public static final class Data extends Zeze.Transaction.Data {
         _ExpectedEpoch = _v_;
     }
 
+    public boolean isHasExclusiveStartKey() {
+        return _HasExclusiveStartKey;
+    }
+
+    public void setHasExclusiveStartKey(boolean _v_) {
+        _HasExclusiveStartKey = _v_;
+    }
+
     @SuppressWarnings("deprecation")
     public Data() {
         _ExclusiveStartKey = Zeze.Net.Binary.Empty;
@@ -536,7 +592,7 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     @SuppressWarnings("deprecation")
-    public Data(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
+    public Data(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, long _ExpectedBucketId_, long _ExpectedEpoch_, boolean _HasExclusiveStartKey_) {
         if (_ExclusiveStartKey_ == null)
             _ExclusiveStartKey_ = Zeze.Net.Binary.Empty;
         _ExclusiveStartKey = _ExclusiveStartKey_;
@@ -547,6 +603,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Prefix = _Prefix_;
         _ExpectedBucketId = _ExpectedBucketId_;
         _ExpectedEpoch = _ExpectedEpoch_;
+        _HasExclusiveStartKey = _HasExclusiveStartKey_;
     }
 
     @Override
@@ -557,6 +614,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Prefix = Zeze.Net.Binary.Empty;
         _ExpectedBucketId = 0;
         _ExpectedEpoch = 0;
+        _HasExclusiveStartKey = false;
     }
 
     @Override
@@ -578,6 +636,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Prefix = _o_.getPrefix();
         _ExpectedBucketId = _o_.getExpectedBucketId();
         _ExpectedEpoch = _o_.getExpectedEpoch();
+        _HasExclusiveStartKey = _o_.isHasExclusiveStartKey();
     }
 
     public void assign(BWalk.Data _o_) {
@@ -589,6 +648,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Prefix = _o_._Prefix;
         _ExpectedBucketId = _o_._ExpectedBucketId;
         _ExpectedEpoch = _o_._ExpectedEpoch;
+        _HasExclusiveStartKey = _o_._HasExclusiveStartKey;
     }
 
     @Override
@@ -630,7 +690,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append(_i1_).append("Desc=").append(_Desc).append(",\n");
         _s_.append(_i1_).append("Prefix=").append(_Prefix).append(",\n");
         _s_.append(_i1_).append("ExpectedBucketId=").append(_ExpectedBucketId).append(",\n");
-        _s_.append(_i1_).append("ExpectedEpoch=").append(_ExpectedEpoch).append('\n');
+        _s_.append(_i1_).append("ExpectedEpoch=").append(_ExpectedEpoch).append(",\n");
+        _s_.append(_i1_).append("HasExclusiveStartKey=").append(_HasExclusiveStartKey).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -689,6 +750,13 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteLong(_x_);
             }
         }
+        {
+            boolean _x_ = _HasExclusiveStartKey;
+            if (_x_) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteByte(1);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -726,6 +794,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _ExpectedEpoch = 0;
+        if (_i_ == 7) {
+            _HasExclusiveStartKey = _o_.ReadBool(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _HasExclusiveStartKey = false;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -751,6 +824,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_ExpectedBucketId != _b_._ExpectedBucketId)
             return false;
         if (_ExpectedEpoch != _b_._ExpectedEpoch)
+            return false;
+        if (_HasExclusiveStartKey != _b_._HasExclusiveStartKey)
             return false;
         return true;
     }
