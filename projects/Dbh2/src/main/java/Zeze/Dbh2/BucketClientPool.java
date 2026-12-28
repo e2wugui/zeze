@@ -54,8 +54,9 @@ public final class BucketClientPool extends ReentrantLock {
 		if (stopped)
 			throw new IllegalStateException("BucketClientPool stopped.");
 		var agent = agents.get(raftString);
-		if (agent != null) {
-			agentActiveTimes.put(raftString, System.currentTimeMillis());
+		if (agent != null
+				&& agentActiveTimes.computeIfPresent(raftString, (__, ___) -> System.currentTimeMillis()) != null
+				&& agents.get(raftString) == agent) {
 			startIdleReclaim();
 			return agent;
 		}
@@ -126,14 +127,18 @@ public final class BucketClientPool extends ReentrantLock {
 				var raft = e.getKey();
 				if (mainRafts.contains(raft))
 					continue;
-				var active = agentActiveTimes.get(raft);
-				if (null == active || now - active < idleTimeoutMs)
+				var expired = new boolean[1];
+				agentActiveTimes.compute(raft, (k, active) -> {
+					if (active == null || now - active < idleTimeoutMs)
+						return active;
+					expired[0] = true;
+					return null;
+				});
+				if (!expired[0])
 					continue;
 				var agent = agents.remove(raft);
-				if (null != agent) {
-					agentActiveTimes.remove(raft);
+				if (null != agent)
 					toClose.add(agent);
-				}
 			}
 		} finally {
 			unlock();

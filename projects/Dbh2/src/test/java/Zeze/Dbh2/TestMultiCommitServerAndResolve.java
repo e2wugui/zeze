@@ -476,6 +476,50 @@ public class TestMultiCommitServerAndResolve {
 		}
 	}
 
+	@Test
+	void testCommitAgentPreSendIsTransientAndPostSendDisconnectNeverFailsOver(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+
+		// 1. PreSendConnectException 必须继承 PreCommitConflictException（避免上层误判 TAINTED_HALT）
+		var preSend = new CommitAgent.PreSendConnectException("connect down", null);
+		assertInstanceOf(CommitRocks.PreCommitConflictException.class, preSend);
+
+		// 2. 启动一个收到 Commit 请求后立即强断连接的桩服务端（触发客户端已发包后 Procedure.ErrorSendFail）：
+		//    CommitAgent.commit() 必须抛普通 RuntimeException 而绝非 PreSendConnectException（杜绝发包后双写 failover）
+		var dropService = new Zeze.Net.Service("test-drop-after-recv", new Config());
+		dropService.getConfig().addAcceptor(new Acceptor(0, "127.0.0.1"));
+		dropService.AddFactoryHandle(Zeze.Builtin.Dbh2.Commit.Commit.TypeId_,
+				new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Commit::new, p -> {
+					var sender = p.getSender();
+					if (sender != null)
+						sender.close(null);
+					return 0;
+				}, Zeze.Transaction.TransactionLevel.None, Zeze.Transaction.DispatchMode.Normal));
+		dropService.start();
+		var agent = new CommitAgent(false, 1_000);
+		agent.start();
+		try {
+			var port = new int[1];
+			dropService.getConfig().forEachAcceptor2(a -> {
+				var tcp = a.getSocket() instanceof Zeze.Net.TcpSocket ts ? ts.getLocalInet() : null;
+				port[0] = tcp != null ? tcp.getPort() : a.getPort();
+				return false;
+			});
+			var batches = new BPrepareBatches.Data();
+			batches.getDatas().put(RAFT_STUB, new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null));
+
+			var ex = assertThrows(RuntimeException.class,
+					() -> agent.commit("127.0.0.1", port[0], batches, 5_000));
+			assertFalse(ex instanceof CommitAgent.PreSendConnectException,
+					"已发包后的连接中断（ErrorSendFail）绝不得映射为 PreSendConnectException 触发 failover: " + ex);
+			assertFalse(ex instanceof CommitRocks.PreCommitConflictException,
+					"已发包后的未知断连结果不得归类为 PreCommitConflictException: " + ex);
+		} finally {
+			agent.stop();
+			dropService.stop();
+		}
+	}
+
 	private static Zeze.Net.AsyncSocket newStubSocket(Zeze.Net.Service service, boolean closed) {
 		var so = new Zeze.Net.AsyncSocket(service) {
 			@Override

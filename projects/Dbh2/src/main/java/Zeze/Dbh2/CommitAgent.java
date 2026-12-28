@@ -16,6 +16,7 @@ import Zeze.Net.Connector;
 import Zeze.Transaction.LeaseFence;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.OutObject;
+import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -32,11 +33,12 @@ public class CommitAgent extends AbstractCommitAgent {
 	public static final int DEFAULT_CONNECT_TIMEOUT_MS = 3_000;
 
 	/**
-	 * 发包前建连/发送失败异常：字节尚未送达对端 CommitServer，客户端可安全切换至下一个健康实例。
+	 * 发包前建连/发送失败异常：字节尚未送达对端 CommitServer，客户端可安全切换至下一个健康实例；
+	 * 继承 {@link CommitRocks.PreCommitConflictException} 确保全部实例发包前均不可达时被识别为确定性未落盘冲突，不误触发 TAINTED_HALT。
 	 */
-	public static final class PreSendConnectException extends RuntimeException {
+	public static final class PreSendConnectException extends CommitRocks.PreCommitConflictException {
 		public PreSendConnectException(String message, @Nullable Throwable cause) {
-			super(message, cause);
+			super(new RuntimeException(message, cause));
 		}
 	}
 
@@ -146,37 +148,40 @@ public class CommitAgent extends AbstractCommitAgent {
 		if (stopped)
 			throw new IllegalStateException("CommitAgent stopped.");
 		var name = host + "_" + port;
-		var connector = agents.get(name);
-		if (connector == null) {
-			connectLock.lock();
-			try {
-				if (stopped)
-					throw new IllegalStateException("CommitAgent stopped.");
-				connector = agents.computeIfAbsent(name, __ -> {
-					var out = new OutObject<Connector>();
-					if (service.getConfig().tryGetOrAddConnector(host, port, autoReconnect, out)) {
-						try {
-							//noinspection DataFlowIssue
-							out.value.start();
-						} catch (Exception e) {
-							service.getConfig().removeConnector(out.value);
-							throw new RuntimeException(e);
-						}
-					}
-					return Objects.requireNonNull(out.value);
-				});
-				if (!autoReconnect && idleReclaimTask == null && !stopped) {
-					idleReclaimTask = TaskSpec.ofAction(this::reclaimIdleConnectors)
-							.name("CommitAgent.IdleReclaim")
-							.schedulePeriodNow(IDLE_RECLAIM_PERIOD_MS, IDLE_RECLAIM_PERIOD_MS);
-				}
-			} finally {
-				connectLock.unlock();
-			}
-		} else if (!autoReconnect && !connector.isConnected()) {
-			connector.start();
+		Connector connector = agents.get(name);
+		if (connector != null && (autoReconnect || connector.isConnected())
+				&& lastUsedNanos.computeIfPresent(name, (__, ___) -> System.nanoTime()) != null
+				&& agents.get(name) == connector) {
+			return connector.GetReadySocket(Math.max(1_000L, timeoutMs));
 		}
-		lastUsedNanos.put(name, System.nanoTime());
+		connectLock.lock();
+		try {
+			if (stopped)
+				throw new IllegalStateException("CommitAgent stopped.");
+			connector = agents.computeIfAbsent(name, __ -> {
+				var out = new OutObject<Connector>();
+				if (service.getConfig().tryGetOrAddConnector(host, port, autoReconnect, out)) {
+					try {
+						//noinspection DataFlowIssue
+						out.value.start();
+					} catch (Exception e) {
+						service.getConfig().removeConnector(out.value);
+						throw new RuntimeException(e);
+					}
+				}
+				return Objects.requireNonNull(out.value);
+			});
+			if (!autoReconnect && !connector.isConnected())
+				connector.start();
+			lastUsedNanos.put(name, System.nanoTime());
+			if (!autoReconnect && idleReclaimTask == null && !stopped) {
+				idleReclaimTask = TaskSpec.ofAction(this::reclaimIdleConnectors)
+						.name("CommitAgent.IdleReclaim")
+						.schedulePeriodNow(IDLE_RECLAIM_PERIOD_MS, IDLE_RECLAIM_PERIOD_MS);
+			}
+		} finally {
+			connectLock.unlock();
+		}
 		return connector.GetReadySocket(Math.max(1_000L, timeoutMs));
 	}
 
@@ -190,12 +195,17 @@ public class CommitAgent extends AbstractCommitAgent {
 			long now = System.nanoTime();
 			for (var e : agents.entrySet()) {
 				var name = e.getKey();
-				var last = lastUsedNanos.get(name);
-				if (last == null || now - last < IDLE_CONNECTOR_TIMEOUT_NANOS)
+				var expired = new boolean[1];
+				lastUsedNanos.compute(name, (k, last) -> {
+					if (last == null || now - last < IDLE_CONNECTOR_TIMEOUT_NANOS)
+						return last;
+					expired[0] = true;
+					return null;
+				});
+				if (!expired[0])
 					continue;
 				var removed = agents.remove(name);
 				if (removed != null) {
-					lastUsedNanos.remove(name);
 					service.getConfig().removeConnector(removed);
 					toStop.add(removed);
 				}
@@ -254,15 +264,27 @@ public class CommitAgent extends AbstractCommitAgent {
 			throw new PreSendConnectException("CommitServer socket not ready: " + host + ":" + port, null);
 		var r = new Commit();
 		r.Argument = batches;
-		r.SendForWait(so, rpcTimeout).await();
-		long rc = r.getResultCode();
+		var future = new TaskCompletionSource<Long>();
+		boolean sent;
+		try {
+			sent = r.Send(so, resp -> {
+				future.setResult(resp.getResultCode());
+				return 0;
+			}, rpcTimeout);
+		} catch (Throwable ex) {
+			throw new PreSendConnectException("send to CommitServer threw before transmit: " + host + ":" + port, ex);
+		}
+		if (!sent) {
+			// Rpc.Send 返回 false 精确保证字节未送出，可安全切换其他 CommitServer
+			throw new PreSendConnectException("send to CommitServer returned false before transmit: " + host + ":" + port, null);
+		}
+		// 一旦 Rpc.Send 返回 true，后续断连（Procedure.ErrorSendFail）或超时（Procedure.Timeout）均为已发包后未知结果，
+		// 绝不得抛出 PreSendConnectException 或触发 failover，彻底杜绝双写！
+		long rc = future.getNonNull(rpcTimeout + Dbh2Agent.SendForWaitGraceMs, TimeUnit.MILLISECONDS);
 		if (rc == 0)
 			return;
 		if (rc == errorCode(eServerDraining))
 			throw new ServerDrainingException(host + ":" + port);
-		if (rc == Procedure.FailSend || rc == Procedure.ErrorSendFail)
-			throw new PreSendConnectException("send to CommitServer failed before transmit: "
-					+ host + ":" + port + " rc=" + rc, null);
 		if (rc == errorCode(eFenceRejected))
 			throw new LeaseFence.FenceRejectedException(0L, -1, 0L, "dbh2 commit server rejected lease fence");
 		if (rc == errorCode(eEpochMismatch))
@@ -271,6 +293,6 @@ public class CommitAgent extends AbstractCommitAgent {
 			throw new CommitRocks.BucketMigratingException(new RuntimeException("dbh2 commit server bucket migrating"));
 		if (rc == errorCode(ePreCommitConflict))
 			throw new CommitRocks.PreCommitConflictException(new RuntimeException("dbh2 commit server pre-commit conflict"));
-		throw new RuntimeException("commit error=" + IModule.getErrorCode(rc));
+		throw new RuntimeException("commit error=" + IModule.getErrorCode(rc) + " raw=" + rc);
 	}
 }
