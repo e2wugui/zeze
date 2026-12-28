@@ -1074,9 +1074,6 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		var server = (Dbh2RaftServer)getRaft().getServer();
 		server.setupPrepareQueue();
 
-		// 设置一个超时，每秒放行一次。
-		TaskSpec.ofAction(() -> getRaft().executeUserTask(() -> consumePrepareAndBlockAgain(isMove, serialNo))).scheduleNow(1000);
-
 		// 在队列中追加 Raft HeartbeatLog 屏障：
 		// PrepareBatch 已下沉至 Raft apply 注册 transactions，挂闸后必须等此前已 appendLog 的 LogPrepareBatch
 		// 全部按日志序完成 apply，才检查无进行中事务并启动 endSplit0（零新状态）。
@@ -1099,7 +1096,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 						deferEndSplit(isMove, serialNo);
 						return;
 					}
-					stateMachine.setupOneShotIfNoTransaction(() -> endSplit0(isMove, serialNo));
+					Runnable endSplitTask = () -> endSplit0(isMove, serialNo);
+					if (stateMachine.setupOneShotIfNoTransaction(endSplitTask)) {
+						// 仅在屏障完成后且确实挂起等待在途事务时才启动 1s 防饿死放行定时器，并绑定本波次精确回调引用，
+						// 杜绝 appendBarrier 耗时 > 1s 导致定时器提前空转失活，以及与 deferEndSplit 互抢 handle / 叠加调度
+						TaskSpec.ofAction(() -> getRaft().executeUserTask(
+								() -> consumePrepareAndBlockAgain(isMove, serialNo, endSplitTask))).scheduleNow(1000);
+					}
 				}));
 			} catch (Throwable ex) {
 				logger.warn("blockPrepareUntilNoTransaction barrier appendLog failed. isMove={}", isMove, ex);
@@ -1108,15 +1111,15 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		});
 	}
 
-	private void consumePrepareAndBlockAgain(boolean isMove, long serialNo) {
+	private void consumePrepareAndBlockAgain(boolean isMove, long serialNo, Runnable expectedHandle) {
 		if (!raft.isLeader()) {
 			releasePrepareGate();
 			return;
 		}
 		if (serialNo != splitSerialNo)
 			return;
-		if (stateMachine.takeNoTransactionHandle() != null) {
-			// 原子摘除待触发的 endSplit0 回调后再放行积压 Prepare 并重新挂闸，杜绝与 triggerNoTransactionIf 竞态并发双发 endSplit0/LogEndSplit
+		if (stateMachine.takeNoTransactionHandle(expectedHandle)) {
+			// 原子摘除本波次待触发的 endSplit0 回调后再放行积压 Prepare 并重新挂闸，杜绝与 triggerNoTransactionIf 竞态并发双发 endSplit0/LogEndSplit
 			var server = (Dbh2RaftServer)getRaft().getServer();
 			performPrepareQueue(server.takePrepareQueue());
 			blockPrepareUntilNoTransaction(isMove, serialNo);

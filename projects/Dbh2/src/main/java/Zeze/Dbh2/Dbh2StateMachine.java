@@ -250,13 +250,16 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		super.addFactory(LogClearPendingSettle.TypeId_, LogClearPendingSettle::new);
 	}
 
-	public void setupOneShotIfNoTransaction(Runnable handle) {
+	/** 若当前无在途事务与未决墓碑则立即执行 handle 并返回 false；否则登记一次性回调并返回 true。 */
+	public boolean setupOneShotIfNoTransaction(Runnable handle) {
 		noTransactionLock.lock();
 		try {
-			if (transactions.isEmpty() && undonePending.isEmpty())
+			if (transactions.isEmpty() && undonePending.isEmpty()) {
 				handle.run(); // 异步网络调用，持锁执行无阻塞风险
-			else
-				noTransactionHandle = handle;
+				return false;
+			}
+			noTransactionHandle = handle;
+			return true;
 		} finally {
 			noTransactionLock.unlock();
 		}
@@ -277,6 +280,19 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			var handle = noTransactionHandle;
 			noTransactionHandle = null;
 			return handle;
+		} finally {
+			noTransactionLock.unlock();
+		}
+	}
+
+	/** 仅当当前登记的回调与 expected 为同一实例时原子摘除，杜绝旧波次定时器误抢新波次回调。 */
+	public boolean takeNoTransactionHandle(Runnable expected) {
+		noTransactionLock.lock();
+		try {
+			if (noTransactionHandle != expected)
+				return false;
+			noTransactionHandle = null;
+			return true;
 		} finally {
 			noTransactionLock.unlock();
 		}

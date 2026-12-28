@@ -1535,20 +1535,29 @@ public class TestDbh2LeaseFenceBucketGuard {
 					"After first txn commits and releases Lockey, second txn must succeed");
 			sm.commitBatch(9102L);
 
-			// 6. takeNoTransactionHandle 原子摘除防并发双发 endSplit0
+			// 6. takeNoTransactionHandle 按波次精确引用原子摘除，防并发双发与旧定时器误抢新波次回调
 			var dummyUndone = new Zeze.Builtin.Dbh2.BBatch.Data();
 			dummyUndone.setTid(9103L);
 			undoneMap.put(9103L, undoneCtor.newInstance(new Dbh2Transaction(dummyUndone)));
 			try {
-				sm.setupOneShotIfNoTransaction(() -> {});
-				Assertions.assertNotNull(sm.takeNoTransactionHandle(),
-						"First takeNoTransactionHandle must atomically claim pending callback");
-				Assertions.assertNull(sm.takeNoTransactionHandle(),
-						"Second takeNoTransactionHandle must return null to prevent duplicate endSplit0");
+				Runnable wave1 = () -> {};
+				Runnable staleWave = () -> {};
+				Assertions.assertTrue(sm.setupOneShotIfNoTransaction(wave1),
+						"setupOneShotIfNoTransaction must return true when queued behind active/undone txn");
+				Assertions.assertFalse(sm.takeNoTransactionHandle(staleWave),
+						"Stale timer referencing another wave handle must NOT steal active handle");
+				Assertions.assertTrue(sm.takeNoTransactionHandle(wave1),
+						"Matching wave handle must atomically claim pending callback");
+				Assertions.assertFalse(sm.takeNoTransactionHandle(wave1),
+						"Second takeNoTransactionHandle must return false to prevent duplicate endSplit0");
 			} finally {
 				undoneMap.remove(9103L);
 				sm.clearNoTransactionHandle();
 			}
+			var immediateRan = new java.util.concurrent.atomic.AtomicBoolean(false);
+			Assertions.assertFalse(sm.setupOneShotIfNoTransaction(() -> immediateRan.set(true)),
+					"setupOneShotIfNoTransaction must return false when executed immediately");
+			Assertions.assertTrue(immediateRan.get(), "Immediate callback must run when no txn pending");
 			// 7. endSplit / endMove 在 apply 阶段遇活跃 transactions 时必须确定性拒绝（返回 false / RaftRetry）且保留数据与 splitSyncQueue
 			var guardBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
 			guardBatch.setTid(9104L);
