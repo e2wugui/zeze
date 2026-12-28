@@ -400,6 +400,116 @@ public class TestMultiCommitServerAndResolve {
 				assertTrue((Boolean)redo.invoke(rocks, decision.tidBytes, decision.tid));
 				assertEquals(1, biz1Calls.get());
 				assertNull(rocks.queryForTest(decision.tid));
+
+				// 2. 派发循环单桶同步异常隔离：biz2 同步抛异常不得跳过已发出 biz1 的 await 与持久化裁剪
+				var syncThrowBiz2 = new java.util.concurrent.atomic.AtomicBoolean(true);
+				var biz1Calls2 = new AtomicInteger();
+				var biz1Agent2 = new Dbh2Agent(biz1Raft) {
+					@Override
+					public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+						var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+						tcs.setResult(new PrepareBatch(batch));
+						return tcs;
+					}
+
+					@Override
+					public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
+						var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+						if (biz1Calls2.incrementAndGet() > 1)
+							tcs.setException(new RuntimeException("biz1 already reclaimed"));
+						else
+							tcs.setResult(new CommitBatch());
+						return tcs;
+					}
+
+					@Override
+					public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> undoBatch(long tid) {
+						var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+						if (biz1Calls2.incrementAndGet() > 2)
+							tcs.setException(new RuntimeException("biz1 already reclaimed on undo"));
+						else
+							tcs.setResult(new UndoBatch());
+						return tcs;
+					}
+				};
+				var biz2FailUndo = new java.util.concurrent.atomic.AtomicBoolean(true);
+				var biz2Agent2 = new Dbh2Agent(biz2Raft) {
+					@Override
+					public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+						var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+						if (syncThrowBiz2.get())
+							tcs.setResult(new PrepareBatch(batch));
+						else
+							tcs.setException(new RuntimeException("prepare fail to trigger rollback"));
+						return tcs;
+					}
+
+					@Override
+					public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
+						if (syncThrowBiz2.get())
+							throw new RuntimeException("sync dispatch failure on biz2");
+						var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+						tcs.setResult(new CommitBatch());
+						return tcs;
+					}
+
+					@Override
+					public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> undoBatch(long tid) {
+						var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+						if (biz2FailUndo.get())
+							tcs.setException(new RuntimeException("biz2 undo temporarily unavailable"));
+						else
+							tcs.setResult(new UndoBatch());
+						return tcs;
+					}
+				};
+				try (var host2 = new Dbh2AgentStubSupport.SequencedCoordinatorHost() {
+					@Override
+					public Dbh2Agent openBucket(String raftConfig) {
+						if (raftConfig.equals(biz1Raft))
+							return biz1Agent2;
+						if (raftConfig.equals(biz2Raft))
+							return biz2Agent2;
+						return fenceAgent;
+					}
+				}) {
+					var rocks2 = newRocks(tempDir.resolve("rocksSyncAndUndoPrune"), host2, 931);
+					try {
+						var d2 = rocks2.commitDecide("127.0.0.1", 1, batches);
+						assertThrows(RuntimeException.class, () -> rocks2.commitDeliver(d2));
+						assertEquals(1, biz1Calls2.get(), "biz2 同步派发抛异常时已派发的 biz1 仍须被 await 并持久化裁剪");
+						assertFalse(requireNonNull(rocks2.queryForTest(d2.tid)).getBuckets().contains(biz1Raft));
+
+						// 恢复 biz2 同步派发，redo 顺利完成且不碰 biz1
+						syncThrowBiz2.set(false);
+						assertTrue((Boolean)redo.invoke(rocks2, d2.tidBytes, d2.tid));
+						assertEquals(1, biz1Calls2.get());
+						assertNull(rocks2.queryForTest(d2.tid));
+
+						// 3. undoAll 部分确认持久化裁剪：prepare 失败进入 eAborted，biz1 undo 成功而 biz2 暂失败 -> biz1 立即裁剪
+						var undoBatches = new BPrepareBatches.Data();
+						undoBatches.getDatas().put(biz1Raft, pb1);
+						undoBatches.getDatas().put(biz2Raft, pb2);
+						assertThrows(RuntimeException.class, () -> rocks2.commitDecide("127.0.0.1", 1, undoBatches));
+						var abortedState = requireNonNull(rocks2.queryForTest(2L));
+						assertEquals(Commit.eAborted, abortedState.getState());
+						assertFalse(abortedState.getBuckets().contains(biz1Raft),
+								"undoAll 部分确认后必须立即从 eAborted CommitPoint 裁剪已确认桶");
+						assertTrue(abortedState.getBuckets().contains(biz2Raft));
+
+						// biz2 恢复后 redo 仅回滚 biz2 并彻底清理，不再触碰已销毁 biz1
+						biz2FailUndo.set(false);
+						var encodeTid = CommitRocks.class.getDeclaredMethod("encodeTid", long.class);
+						encodeTid.setAccessible(true);
+						assertTrue((Boolean)redo.invoke(rocks2, encodeTid.invoke(null, 2L), 2L));
+						assertNull(rocks2.queryForTest(2L));
+					} finally {
+						rocks2.close();
+					}
+				} finally {
+					biz1Agent2.close();
+					biz2Agent2.close();
+				}
 			} finally {
 				rocks.close();
 				biz1Agent.close();

@@ -368,7 +368,7 @@ public class CommitRocks {
 			if (state.getState() == Commit.eCommitting) {
 				deliverCommitsOrdered(tid, key, state);
 			} else {
-				undoAll(tid, state);
+				undoAll(tid, key, state);
 			}
 			removeTransactionRecord(key);
 			return true;
@@ -690,18 +690,32 @@ public class CommitRocks {
 									  TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> future) {
 	}
 
+	private static @Nullable Throwable mergeError(@Nullable Throwable first, @Nullable Throwable next) {
+		if (first == null)
+			return next;
+		if (next != null && next != first)
+			first.addSuppressed(next);
+		return first;
+	}
+
 	private void deliverCommitsOrdered(long tid, byte[] tidBytes, BTransactionState.Data state) throws RocksDBException {
 		var fenceBuckets = state.getFenceBuckets();
 		if (fenceBuckets.isEmpty()) {
 			var futures = new ArrayList<BucketCommitFuture>();
-			for (var e : state.getBuckets())
-				futures.add(new BucketCommitFuture(e, host.openBucket(e).commitBatch(tid)));
+			Throwable firstError = null;
+			for (var e : state.getBuckets()) {
+				try {
+					futures.add(new BucketCommitFuture(e, host.openBucket(e).commitBatch(tid)));
+				} catch (Throwable ex) {
+					firstError = mergeError(firstError, ex);
+				}
+			}
 			var confirmed = new ArrayList<String>(futures.size());
-			var firstError = awaitCommitFuturesPartial(futures, confirmed);
+			firstError = mergeError(firstError, awaitCommitFuturesPartial(futures, confirmed, "commit"));
 			if (firstError != null) {
 				if (!confirmed.isEmpty()) {
 					try {
-						pruneConfirmedBucketsLocked(tid, tidBytes, state, confirmed, false);
+						pruneConfirmedBucketsLocked(tid, tidBytes, state, confirmed, false, Commit.eCommitting);
 					} catch (Throwable pruneEx) {
 						firstError.addSuppressed(pruneEx);
 					}
@@ -712,27 +726,30 @@ public class CommitRocks {
 		}
 		var fenceSet = new HashSet<>(fenceBuckets);
 		var bizFutures = new ArrayList<BucketCommitFuture>();
+		Throwable bizError = null;
 		for (var e : state.getBuckets()) {
-			if (!fenceSet.contains(e))
-				bizFutures.add(new BucketCommitFuture(e, host.openBucket(e).commitBatch(tid)));
-		}
-		if (!bizFutures.isEmpty()) {
-			var confirmed = new ArrayList<String>(bizFutures.size());
-			var firstError = awaitCommitFuturesPartial(bizFutures, confirmed);
-			// 无论业务桶全部还是部分确认落盘，均立即从持久化提交点逐桶裁剪已确认业务桶，
-			// 防止后续部分故障桶重试或已确认桶 Move 回收后 redo/resolve 永远卡死在已销毁业务桶上
-			if (!confirmed.isEmpty()) {
+			if (!fenceSet.contains(e)) {
 				try {
-					pruneConfirmedBucketsLocked(tid, tidBytes, state, confirmed, false);
-				} catch (Throwable pruneEx) {
-					if (firstError != null)
-						firstError.addSuppressed(pruneEx);
-					else
-						rethrowCommitError(pruneEx);
+					bizFutures.add(new BucketCommitFuture(e, host.openBucket(e).commitBatch(tid)));
+				} catch (Throwable ex) {
+					bizError = mergeError(bizError, ex);
 				}
 			}
-			if (firstError != null)
-				rethrowCommitError(firstError);
+		}
+		if (!bizFutures.isEmpty() || bizError != null) {
+			var confirmed = new ArrayList<String>(bizFutures.size());
+			bizError = mergeError(bizError, awaitCommitFuturesPartial(bizFutures, confirmed, "commit"));
+			// 无论业务桶全部还是部分确认落盘（含某桶同步派发异常），均立即从持久化提交点逐桶裁剪已确认业务桶，
+			// 防止后续故障桶重试或已确认桶 Move 回收后 redo/resolve 永远卡死在已销毁业务桶上
+			if (!confirmed.isEmpty()) {
+				try {
+					pruneConfirmedBucketsLocked(tid, tidBytes, state, confirmed, false, Commit.eCommitting);
+				} catch (Throwable pruneEx) {
+					bizError = mergeError(bizError, pruneEx);
+				}
+			}
+			if (bizError != null)
+				rethrowCommitError(bizError);
 		}
 		// 按序提交栅栏桶，确保末尾 eFenceCheckFloor 桶最后释放 floor 共享锁；多跳栅栏每确认一跳即裁剪落盘
 		var remainingFence = new ArrayList<>(state.getFenceBuckets());
@@ -740,28 +757,32 @@ public class CommitRocks {
 			var bucket = remainingFence.get(i);
 			var single = List.of(new BucketCommitFuture(bucket, host.openBucket(bucket).commitBatch(tid)));
 			var confirmed = new ArrayList<String>(1);
-			var firstError = awaitCommitFuturesPartial(single, confirmed);
+			var firstError = awaitCommitFuturesPartial(single, confirmed, "commit");
 			if (firstError != null)
 				rethrowCommitError(firstError);
 			if (i + 1 < remainingFence.size())
-				pruneConfirmedBucketsLocked(tid, tidBytes, state, List.of(bucket), true);
+				pruneConfirmedBucketsLocked(tid, tidBytes, state, List.of(bucket), true, Commit.eCommitting);
 		}
 	}
 
 	private void pruneConfirmedBucketsLocked(long tid, byte[] tidBytes, BTransactionState.Data state,
-											 List<String> confirmed, boolean alsoRemoveFence) throws RocksDBException {
+											 List<String> confirmed, boolean alsoRemoveFence,
+											 int expectedState) throws RocksDBException {
 		var lock = tidLock(tid);
 		lock.lock();
 		try {
+			var cur = readCommitPoint(tidBytes);
+			if (cur == null || cur.getState() != expectedState)
+				return;
 			var confirmedSet = new HashSet<>(confirmed);
-			var next = state.copy();
+			var next = cur.copy();
 			boolean changed = next.getBuckets().removeIf(confirmedSet::contains);
 			if (alsoRemoveFence)
 				changed |= next.getFenceBuckets().removeIf(confirmedSet::contains);
 			if (!changed)
 				return;
 			// 先持久化拷贝副本，落盘成功后再同步修改内存 state，避免落盘异常导致内存提前裁剪而磁盘滞留旧桶
-			saveCommitPoint(tidBytes, next, Commit.eCommitting);
+			saveCommitPoint(tidBytes, next, expectedState);
 			state.getBuckets().removeIf(confirmedSet::contains);
 			if (alsoRemoveFence)
 				state.getFenceBuckets().removeIf(confirmedSet::contains);
@@ -770,20 +791,18 @@ public class CommitRocks {
 		}
 	}
 
-	private @Nullable Throwable awaitCommitFuturesPartial(List<BucketCommitFuture> futures, List<String> confirmedOut) {
+	private @Nullable Throwable awaitCommitFuturesPartial(List<BucketCommitFuture> futures,
+														  List<String> confirmedOut, String op) {
 		Throwable firstError = null;
 		for (var entry : futures) {
 			try {
 				var r = entry.future().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
 				if (r.getResultCode() == 0 || r.getResultCode() == Procedure.RaftApplied)
 					confirmedOut.add(entry.bucket());
-				else if (firstError == null)
-					firstError = new RuntimeException("commit error=" + IModule.getErrorCode(r.getResultCode()));
-			} catch (Throwable ex) {
-				if (firstError == null)
-					firstError = ex;
 				else
-					firstError.addSuppressed(ex);
+					firstError = mergeError(firstError, new RuntimeException(op + " error=" + IModule.getErrorCode(r.getResultCode())));
+			} catch (Throwable ex) {
+				firstError = mergeError(firstError, ex);
 			}
 		}
 		return firstError;
@@ -799,14 +818,27 @@ public class CommitRocks {
 		throw new RuntimeException(ex);
 	}
 
-	private void undoAll(long tid, BTransactionState.Data state) {
-		var futures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
-		for (var e : state.getBuckets())
-			futures.add(host.openBucket(e).undoBatch(tid));
-		for (var e : futures) {
-			var response = e.getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
-			if (response.getResultCode() != 0 && response.getResultCode() != Procedure.RaftApplied)
-				throw new RuntimeException("undo error=" + IModule.getErrorCode(response.getResultCode()));
+	private void undoAll(long tid, byte[] tidBytes, BTransactionState.Data state) throws RocksDBException {
+		var futures = new ArrayList<BucketCommitFuture>();
+		Throwable firstError = null;
+		for (var e : state.getBuckets()) {
+			try {
+				futures.add(new BucketCommitFuture(e, host.openBucket(e).undoBatch(tid)));
+			} catch (Throwable ex) {
+				firstError = mergeError(firstError, ex);
+			}
+		}
+		var confirmed = new ArrayList<String>(futures.size());
+		firstError = mergeError(firstError, awaitCommitFuturesPartial(futures, confirmed, "undo"));
+		if (firstError != null) {
+			if (!confirmed.isEmpty()) {
+				try {
+					pruneConfirmedBucketsLocked(tid, tidBytes, state, confirmed, true, Commit.eAborted);
+				} catch (Throwable pruneEx) {
+					firstError.addSuppressed(pruneEx);
+				}
+			}
+			rethrowCommitError(firstError);
 		}
 	}
 
@@ -816,14 +848,16 @@ public class CommitRocks {
 			lock.lock();
 			try {
 				var cur = readCommitPoint(tidBytes);
-				if (cur != null && cur.getState() == Commit.eCommitting)
+				if (cur == null)
+					return true; // 尚未落盘 ePreparing（或已清理），无需持久化回滚
+				if (cur.getState() == Commit.eCommitting)
 					return false; // 已落盘 eCommitting 严禁回滚
-				if (cur != null && cur.getState() == Commit.ePreparing)
+				if (cur.getState() == Commit.ePreparing)
 					saveCommitPoint(tidBytes, state, Commit.eAborted);
 			} finally {
 				lock.unlock();
 			}
-			undoAll(tid, state);
+			undoAll(tid, tidBytes, state);
 			removeTransactionRecord(tidBytes);
 			return true;
 		} catch (Throwable undoError) {
