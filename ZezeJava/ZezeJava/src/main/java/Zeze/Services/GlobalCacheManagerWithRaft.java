@@ -2356,6 +2356,10 @@ public class GlobalCacheManagerWithRaft
 				rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 				return 0;
 			}
+			if (sender.permissionEpoch > 0 && inFlightRevokes.contains(sender.permissionEpoch)) {
+				rpc.SendResultCode(SessionRevoked);
+				return 0;
+			}
 			if (sender.leaseState != LeaseState.ACTIVE) {
 				rpc.SendResultCode(sender.resolveInactiveErrorCode());
 				return 0;
@@ -2465,6 +2469,10 @@ public class GlobalCacheManagerWithRaft
 						|| raft == null || !raft.isLeader()
 						|| raft.getLogSequence().getTerm() != leaderTerm)
 					return Zeze.Transaction.Procedure.RaftRetry;
+				if (permissionEpoch > 0 && globalRaft.inFlightRevokes.contains(permissionEpoch))
+					return globalRaft.isActiveFreshLeader(raft, leaderTerm)
+							? SessionRevoked
+							: Zeze.Transaction.Procedure.RaftRetry;
 				if (leaseState != LeaseState.ACTIVE)
 					return resolveInactiveErrorCode();
 				if (expectedSessionId >= 0L && sessionId != expectedSessionId)
@@ -2476,11 +2484,12 @@ public class GlobalCacheManagerWithRaft
 				everGranted = true;
 				var curTxn = Zeze.Raft.RocksRaft.Transaction.getCurrent();
 				if (curTxn != null) {
-					// 严禁在 raft.appendLog 提交成功前提前续租：仅提交回调生效后才推进 activeBootNanos
+					// 严禁在 raft.appendLog 提交成功前提前续租：仅提交回调生效且未进入在途吊销后才推进 activeBootNanos
 					curTxn.runWhileCommit(() -> {
 						lock();
 						try {
-							if (leaseState == LeaseState.ACTIVE)
+							if (leaseState == LeaseState.ACTIVE
+									&& (permissionEpoch <= 0 || !globalRaft.inFlightRevokes.contains(permissionEpoch)))
 								refreshActiveLocked(nowBootNanos);
 						} finally {
 							unlock();
