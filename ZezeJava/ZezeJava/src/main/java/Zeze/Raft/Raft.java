@@ -247,6 +247,11 @@ public final class Raft {
 		appendLog(log, null, callback);
 	}
 
+	/** 追加空心跳日志作为线性化 apply 屏障：回调触发时保证此前所有已追加日志均已按序完成 apply。 */
+	public void appendBarrier(Action2<RaftLog, Boolean> callback) {
+		appendLog(new HeartbeatLog(), callback);
+	}
+
 	public void appendLog(Log log, @Nullable Serializable result, Action2<RaftLog, Boolean> callback) {
 		appendLog(log, result, callback, -1);
 	}
@@ -587,7 +592,7 @@ public final class Raft {
 				long hbInterval = raftConfig.getLeaderHeartbeatTimer();
 				long leaseHint = quorumLeaseMaxAgeHintMs;
 				if (leaseHint > 0)
-					hbInterval = Math.min(hbInterval, Math.max(50L, leaseHint / 3L));
+					hbInterval = Math.min(hbInterval, Math.max(10L, leaseHint / 3L));
 				final long effHbInterval = hbInterval;
 				server.getConfig().forEachConnector(c -> {
 					var cex = (Server.ConnectorEx)c;
