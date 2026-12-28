@@ -589,8 +589,29 @@ public class TestMultiCommitServerAndResolve {
 		} finally {
 			server.close();
 		}
-		// 3. close() 后调用 drain() 必须返回 false
+		// 3. close() 后调用 drain() 必须返回 false，且 Commit.stop() 已置 draining=true
+		assertTrue(server.isDraining(), "Commit.stop() 必须先置 draining=true 便于停机窗口优雅拒绝");
 		assertFalse(server.drain(1_000L), "已关闭的 CommitServer 调用 drain() 必须返回 false");
+
+		// 4. CommitRocks.nextTransactionId 瞬态故障归类为 PreCommitConflictException；close() 后 countPendingCommits 返回 -1
+		try (var failingHost = new Dbh2AgentStubSupport.SequencedCoordinatorHost() {
+			@Override
+			public long nextTransactionId(String masterName) {
+				throw new IllegalStateException("Send Fail.");
+			}
+		}) {
+			var rocks = newRocks(tempDir.resolve("rocks-tid-fail"), failingHost, 940);
+			try {
+				var batches = new BPrepareBatches.Data();
+				batches.getDatas().put(RAFT_STUB, new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null));
+				assertThrows(CommitRocks.PreCommitConflictException.class,
+						() -> rocks.commitDecide("127.0.0.1", 1, batches),
+						"nextTransactionId 瞬态失败必须归类为 PreCommitConflictException，避免误触发 TAINTED_HALT");
+			} finally {
+				rocks.close();
+			}
+			assertEquals(-1, rocks.countPendingCommits(), "CommitRocks 关闭后 countPendingCommits 必须返回 -1 而非 0");
+		}
 	}
 
 	@Test

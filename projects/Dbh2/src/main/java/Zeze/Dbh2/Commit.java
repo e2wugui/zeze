@@ -41,10 +41,13 @@ public class Commit extends AbstractCommit {
 	}
 
 	public void stop() throws Exception {
+		// 先置 draining=true 令在途刚入站的新请求直接返回 eServerDraining 以便客户端无感 failover，
+		// 且待 service.stop() 后再清空 cachedAcceptor 避免停机窗口抛非预期异常
+		draining = true;
 		lock();
 		try {
-			cachedAcceptor = null;
 			service.stop();
+			cachedAcceptor = null;
 			if (null != rocks) {
 				rocks.close();
 				rocks = null;

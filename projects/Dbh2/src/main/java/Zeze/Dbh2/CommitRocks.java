@@ -87,6 +87,7 @@ public class CommitRocks {
 	private final ReentrantLock redoLock = new ReentrantLock();
 	private final ReentrantLock fastRedoLock = new ReentrantLock();
 	private @Nullable Future<?> fastRedoFuture;
+	private long fastRedoGen;
 	private long fastRedoTargetNanos;
 	private boolean fastRedoRunning;
 	private long pendingRedoDelayMs = -1L;
@@ -97,7 +98,7 @@ public class CommitRocks {
 	private static final long REDO_BACKOFF_MIN_MS = 1_000L;
 	private static final long REDO_BACKOFF_MAX_MS = 60_000L;
 
-	private record RedoBackoff(int attempts, long nextRetryNanos) {
+	private record RedoBackoff(int attempts, long lastAttemptNanos, long nextRetryNanos) {
 	}
 
 	private final ConcurrentHashMap<Long, RedoBackoff> redoBackoffs = new ConcurrentHashMap<>();
@@ -126,13 +127,13 @@ public class CommitRocks {
 		dbCloseLock.readLock().lock();
 		try {
 			if (closed)
-				return 0;
+				return -1;
 			int count = 0;
 			try (var it = commitIndex.iterator()) {
 				for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next())
 					count++;
 			}
-			return count;
+			return closed ? -1 : count;
 		} finally {
 			dbCloseLock.readLock().unlock();
 		}
@@ -233,8 +234,22 @@ public class CommitRocks {
 		} finally {
 			lock.unlock();
 		}
-		if (needRedo)
-			scheduleFastRedo(0L);
+		if (needRedo) {
+			boolean shouldKick = true;
+			if (decision == Commit.eResolvePending) {
+				long now = System.nanoTime();
+				var advanced = new boolean[]{true};
+				redoBackoffs.computeIfPresent(tid, (k, b) -> {
+					if ((now - b.lastAttemptNanos()) >= TimeUnit.MILLISECONDS.toNanos(REDO_BACKOFF_MIN_MS))
+						return new RedoBackoff(b.attempts(), now, now);
+					advanced[0] = false;
+					return b;
+				});
+				shouldKick = advanced[0];
+			}
+			if (shouldKick)
+				scheduleFastRedo(0L);
+		}
 		return decision;
 	}
 
@@ -298,7 +313,8 @@ public class CommitRocks {
 					int nextAttempts = backoff != null ? backoff.attempts() + 1 : 1;
 					long delayMs = Math.min(REDO_BACKOFF_MAX_MS, REDO_BACKOFF_MIN_MS << Math.min(nextAttempts - 1, 6));
 					long delayNanos = TimeUnit.MILLISECONDS.toNanos(delayMs);
-					redoBackoffs.put(tid, new RedoBackoff(nextAttempts, System.nanoTime() + delayNanos));
+					long failNow = System.nanoTime();
+					redoBackoffs.put(tid, new RedoBackoff(nextAttempts, failNow, failNow + delayNanos));
 					earliestDelayNanos = Math.min(earliestDelayNanos, delayNanos);
 					anyDeferred = true;
 				}
@@ -365,7 +381,8 @@ public class CommitRocks {
 				fastRedoFuture = null;
 			}
 			fastRedoTargetNanos = targetNanos;
-			fastRedoFuture = Zeze.Util.TaskSpec.ofAction(this::runFastRedo)
+			long gen = ++fastRedoGen;
+			fastRedoFuture = Zeze.Util.TaskSpec.ofAction(() -> runFastRedo(gen))
 					.name("CommitRocks.fastRedo")
 					.scheduleNow(safeDelayMs);
 		} catch (Throwable ex) {
@@ -375,12 +392,17 @@ public class CommitRocks {
 		}
 	}
 
-	private void runFastRedo() {
+	private void runFastRedo(long gen) {
 		fastRedoLock.lock();
 		try {
-			fastRedoFuture = null;
+			if (gen == fastRedoGen)
+				fastRedoFuture = null;
 			if (closed)
 				return;
+			if (fastRedoRunning) {
+				pendingRedoDelayMs = 0L;
+				return;
+			}
 			fastRedoRunning = true;
 		} finally {
 			fastRedoLock.unlock();
@@ -438,7 +460,15 @@ public class CommitRocks {
 		}
 
 		var state = buildTransactionState(batches);
-		long tid = host.nextTransactionId(masterName);
+		final long tid;
+		try {
+			tid = host.nextTransactionId(masterName);
+		} catch (IllegalArgumentException iae) {
+			throw iae;
+		} catch (Throwable ex) {
+			// 发号尚未分配任何 tid、未触碰任何桶，属于确定性 pre-commit 瞬态故障，避免上层误判 TAINTED_HALT
+			throw new PreCommitConflictException(ex);
+		}
 		var tidBytes = encodeTid(tid);
 		long prepareStartNanos = System.nanoTime();
 		long prepareMaxTime = host.getDbh2Config().getPrepareMaxTime();

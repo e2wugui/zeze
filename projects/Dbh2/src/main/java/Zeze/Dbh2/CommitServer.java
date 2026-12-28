@@ -244,6 +244,8 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			int active = commit.getActiveCommitCount();
 			int inFlight = r.getInFlightCount();
 			int pending = r.countPendingCommits();
+			if (pending < 0 || stopped)
+				return false;
 			if (active == 0 && inFlight == 0 && pending == 0) {
 				logger.info("CommitServer drained cleanly.");
 				return true;
