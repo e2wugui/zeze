@@ -19,15 +19,17 @@ public class LogEndSplit extends Log {
 
 	private BBucketMeta.@Nullable Data from;
 	private BBucketMeta.@Nullable Data to;
+	private long expectedSplitSyncSeq;
 
 	public LogEndSplit() {
 		super(null);
 	}
 
-	public LogEndSplit(BBucketMeta.Data from, BBucketMeta.Data to) {
+	public LogEndSplit(BBucketMeta.Data from, BBucketMeta.Data to, long expectedSplitSyncSeq) {
 		super(null);
 		this.from = from;
 		this.to = to;
+		this.expectedSplitSyncSeq = expectedSplitSyncSeq;
 	}
 
 	public BBucketMeta.@Nullable Data getFrom() {
@@ -38,6 +40,10 @@ public class LogEndSplit extends Log {
 		return to;
 	}
 
+	public long getExpectedSplitSyncSeq() {
+		return expectedSplitSyncSeq;
+	}
+
 	@Override
 	public long typeId() {
 		return TypeId_;
@@ -46,7 +52,7 @@ public class LogEndSplit extends Log {
 	@Override
 	public void apply(RaftLog holder, StateMachine stateMachine) throws Exception {
 		var sm = (Dbh2StateMachine)stateMachine;
-		if (!sm.endSplit(Objects.requireNonNull(from), Objects.requireNonNull(to)))
+		if (!sm.endSplit(Objects.requireNonNull(from), Objects.requireNonNull(to), expectedSplitSyncSeq))
 			setApplyResultCode(Zeze.Transaction.Procedure.RaftRetry);
 	}
 
@@ -57,6 +63,7 @@ public class LogEndSplit extends Log {
 		from.encode(bb);
 		//noinspection DataFlowIssue
 		to.encode(bb);
+		bb.WriteLong(expectedSplitSyncSeq);
 	}
 
 	@Override
@@ -66,5 +73,6 @@ public class LogEndSplit extends Log {
 		from.decode(bb);
 		to = new BBucketMeta.Data();
 		to.decode(bb);
+		expectedSplitSyncSeq = bb.ReadLong();
 	}
 }

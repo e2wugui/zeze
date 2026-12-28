@@ -282,11 +282,11 @@ public class TestPendingSettleConditionalOverwrite {
 
 			// split1完成apply（settle因master不可达滞留=标志未清）。
 			leader.getRaft().appendLog(new LogEndSplit(
-					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG)));
+					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG), 0L));
 			waitFlag(leader, false, "LogEndSplit.apply必须落下pending-settle标志（注入失败）");
 
 			// 同桶随后完成move（loadMonitor闸门只查splittingMeta，此处直接注入第二条日志）。
-			leader.getRaft().appendLog(new LogEndMove(metaOf(key(2), key(8), MOVE_TARGET_RAFT_CONFIG)));
+			leader.getRaft().appendLog(new LogEndMove(metaOf(key(2), key(8), MOVE_TARGET_RAFT_CONFIG), 0L));
 			waitDeadBucket(leader, "LogEndMove.apply必须完成（源桶死桶{1},{1}）");
 
 			// 核心断言（红点）：标志必须仍是旧split的（from非null且to=[5,8)@T1），
@@ -351,7 +351,7 @@ public class TestPendingSettleConditionalOverwrite {
 
 			// split1落标志→补发终局→清除。
 			leader.getRaft().appendLog(new LogEndSplit(
-					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG)));
+					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG), 0L));
 			waitFlag(leader, false, "split1标志必须落盘");
 			invokeRecoverSplitting(leader);
 			waitAnyRequest(server.endSplitRequests, server.endMoveRequests, 1, "split1补发必须到达");
@@ -359,7 +359,7 @@ public class TestPendingSettleConditionalOverwrite {
 
 			// 槽位已空：split2（[2,5)再分裂于3）的标志必须照常落下并可补发。
 			leader.getRaft().appendLog(new LogEndSplit(
-					metaOf(key(2), key(3), ""), metaOf(key(3), key(5), TARGET_RAFT_CONFIG)));
+					metaOf(key(2), key(3), ""), metaOf(key(3), key(5), TARGET_RAFT_CONFIG), 0L));
 			waitFlag(leader, false, "槽位清空后新迁移的标志必须照常落下（条件覆写不得永久闭锁）");
 			var flag = requireNonNull(leader.getStateMachine().getBucket()).getPendingSettle();
 			Assertions.assertNotNull(requireNonNull(flag).getFrom(), "新split标志的from必须非null");

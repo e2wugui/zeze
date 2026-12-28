@@ -164,7 +164,7 @@ public class TestPrepareValidationBeforeLocking {
 			toMeta.setKeyLast(Binary.Empty);
 
 			var leader = RaftBucketTopologySupport.waitLeader(nodes);
-			leader.getRaft().appendLog(new LogEndSplit(fromMeta, toMeta));
+			leader.getRaft().appendLog(new LogEndSplit(fromMeta, toMeta, leader.getStateMachine().getSplitSyncSeq()));
 
 			var localKey = key(1);
 			var movedKey = key(7);

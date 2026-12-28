@@ -1143,8 +1143,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			deferEndSplit(isMove, serialNo);
 			return;
 		}
-		// 必须等事务同步队列全部送达后再收尾，否则后续源桶 deleteToEnd 会丢失未送达写入
-		if (stateMachine.hasPendingSplitSync()) {
+		// 必须等事务同步队列全部送达后再收尾，并原子快照此时已送达的复制 seq，供 LogEndSplit/LogEndMove 在全副本确定性校验
+		long expectedSplitSyncSeq = stateMachine.getSyncedSplitSyncSeqOrNegative();
+		if (expectedSplitSyncSeq < 0L) {
 			driveSplitSync();
 			deferEndSplit(isMove, serialNo);
 			return;
@@ -1164,10 +1165,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		// 第一步，设置新桶的meta（携带当前源桶 Raft 任期，由目标桶单调任期+封桶围栏拦截分区旧主）
 		var metaToSend = splittingMeta.copy();
 		metaToSend.setSourceTerm(sourceTerm);
-		splittingAgent.setBucketMetaAsync(metaToSend, (p) -> endSplit1(p, isMove, serialNo));
+		splittingAgent.setBucketMetaAsync(metaToSend, (p) -> endSplit1(p, isMove, serialNo, expectedSplitSyncSeq));
 	}
 
-	private long endSplit1(Protocol<?> p, boolean isMove, long serialNo) {
+	private long endSplit1(Protocol<?> p, boolean isMove, long serialNo, long expectedSplitSyncSeq) {
 		if (!raft.isLeader()) {
 			releasePrepareGate();
 			return 0;
@@ -1199,14 +1200,14 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		}
 		try {
 			if (isMove) {
-				getRaft().appendLog(new LogEndMove(splittingMeta),
+				getRaft().appendLog(new LogEndMove(splittingMeta, expectedSplitSyncSeq),
 						(raftLog, result) -> endSplit2(raftLog, result, true, serialNo));
 			} else {
 				// 原子化设置源桶状态（修改源桶Meta；保存新桶Meta到历史中；删除分桶Meta）。
 				//noinspection DataFlowIssue
 				var from = bucket.getBucketMeta().copy();
 				from.setKeyLast(splittingMeta.getKeyFirst());
-				getRaft().appendLog(new LogEndSplit(from, splittingMeta),
+				getRaft().appendLog(new LogEndSplit(from, splittingMeta, expectedSplitSyncSeq),
 						(raftLog, result) -> endSplit2(raftLog, result, false, serialNo));
 			}
 		} catch (Exception e) {

@@ -547,10 +547,11 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		}
 	}
 
-	public boolean endMove(BBucketMeta.Data to) {
-		if (!transactions.isEmpty() || !undonePending.isEmpty() || hasPendingSplitSync()) {
-			logger.warn("endMove deferred in apply: transactions={} undonePending={} pendingSplitSync={}",
-					transactions.size(), undonePending.size(), hasPendingSplitSync());
+	public boolean endMove(BBucketMeta.Data to, long expectedSplitSyncSeq) {
+		// Raft apply 仅允许读取全副本确定性复制状态（splitSyncSeq），严禁读取节点本地 splitSyncWatermark 导致主从状态机分叉
+		if (!transactions.isEmpty() || !undonePending.isEmpty() || splitSyncSeq != expectedSplitSyncSeq) {
+			logger.warn("endMove deferred in apply: transactions={} undonePending={} splitSyncSeq={} expected={}",
+					transactions.size(), undonePending.size(), splitSyncSeq, expectedSplitSyncSeq);
 			return false;
 		}
 		try (var it = requireBucket().getData().iterator()) {
@@ -576,10 +577,11 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		}
 	}
 
-	public boolean endSplit(BBucketMeta.Data from, BBucketMeta.Data to) {
-		if (!transactions.isEmpty() || !undonePending.isEmpty() || hasPendingSplitSync()) {
-			logger.warn("endSplit deferred in apply: transactions={} undonePending={} pendingSplitSync={}",
-					transactions.size(), undonePending.size(), hasPendingSplitSync());
+	public boolean endSplit(BBucketMeta.Data from, BBucketMeta.Data to, long expectedSplitSyncSeq) {
+		// Raft apply 仅允许读取全副本确定性复制状态（splitSyncSeq），严禁读取节点本地 splitSyncWatermark 导致主从状态机分叉
+		if (!transactions.isEmpty() || !undonePending.isEmpty() || splitSyncSeq != expectedSplitSyncSeq) {
+			logger.warn("endSplit deferred in apply: transactions={} undonePending={} splitSyncSeq={} expected={}",
+					transactions.size(), undonePending.size(), splitSyncSeq, expectedSplitSyncSeq);
 			return false;
 		}
 		try (var it = requireBucket().getData().iterator()) {
@@ -973,6 +975,20 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	// endSplit 前置门槛：false 表示全部事务同步已送达目标桶
 	public boolean hasPendingSplitSync() {
 		return splitSyncWatermark < splitSyncSeq;
+	}
+
+	public long getSplitSyncSeq() {
+		return splitSyncSeq;
+	}
+
+	/** 原子检查全部事务同步已送达目标桶并返回对应复制 seq；若仍有未送达记录则返回 -1。 */
+	public long getSyncedSplitSyncSeqOrNegative() {
+		splitSyncLock.lock();
+		try {
+			return splitSyncWatermark < splitSyncSeq ? -1L : splitSyncSeq;
+		} finally {
+			splitSyncLock.unlock();
+		}
 	}
 
 	// 清空事务同步队列并递增世代号（EndSplit/EndMove 完结或 SetSplittingMeta 新世代起点调用）

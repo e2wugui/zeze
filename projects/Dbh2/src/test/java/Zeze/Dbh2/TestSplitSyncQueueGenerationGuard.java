@@ -228,16 +228,34 @@ public class TestSplitSyncQueueGenerationGuard {
 			Assertions.assertFalse(leader.getStateMachine().hasPendingSplitSync(), "ACK后全送达");
 			Assertions.assertNull(leader.getStateMachine().pollSplitSync(10), "排空后无可投递");
 
-			// 【清空换代】EndSplit apply=迁移完结：计数器归零、世代+1。
+			// 【清空换代】先验证过时 expectedSplitSyncSeq 在全副本确定性拒收（RaftRetry），不破坏状态；
+			// 再以当前已送达 seq 提交 EndSplit：即使 follower 本地 splitSyncWatermark=0，主从也必须确定性一致收窄并清空换代。
 			var from = requireNonNull(requireNonNull(leader.getStateMachine().getBucket()).getBucketMeta()).copy();
 			from.setKeyLast(key(5));
-			leader.getRaft().appendLog(new LogEndSplit(from, splittingMeta(key(5), key(8), TARGET_RAFT)));
+			long syncedSeq = leader.getStateMachine().getSyncedSplitSyncSeqOrNegative();
+			Assertions.assertEquals(2L, syncedSeq, "ACK后同步水位应等于复制seq");
+			var staleEndSplit = new LogEndSplit(from, splittingMeta(key(5), key(8), TARGET_RAFT), syncedSeq - 1);
+			var staleDone = new java.util.concurrent.CompletableFuture<Long>();
+			leader.getRaft().appendLog(staleEndSplit, (raftLog, ok) -> staleDone.complete(raftLog.getLog().getApplyResultCode()));
+			Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, staleDone.get(10, java.util.concurrent.TimeUnit.SECONDS),
+					"过时 expectedSplitSyncSeq 的 LogEndSplit 必须确定性返回 RaftRetry");
+			Assertions.assertEquals(2, smLong(leader, "splitSyncSeq"), "拒收的 LogEndSplit 不得清空队列");
+
+			Assertions.assertEquals(0, smLong(follower, "splitSyncWatermark"),
+					"验证前置条件：follower 本地水位为0（未推流）");
+			leader.getRaft().appendLog(new LogEndSplit(from, splittingMeta(key(5), key(8), TARGET_RAFT), syncedSeq));
 			waitUntil(10_000,
 					() -> requireNonNull(requireNonNull(leader.getStateMachine().getBucket()).getBucketMeta()).getKeyLast().compareTo(key(5)) == 0,
-					"LogEndSplit apply");
+					"Leader LogEndSplit apply");
+			waitUntil(10_000,
+					() -> requireNonNull(requireNonNull(follower.getStateMachine().getBucket()).getBucketMeta()).getKeyLast().compareTo(key(5)) == 0,
+					"Follower LogEndSplit apply 必须与 Leader 确定性一致（不受本地 watermark=0 影响）");
 			Assertions.assertEquals(0, smLong(leader, "splitSyncSeq"), "EndSplit清空seq");
 			Assertions.assertEquals(0, smLong(leader, "splitSyncWatermark"), "EndSplit清空水位");
 			Assertions.assertEquals(1, smLong(leader, "splitSyncGeneration"), "EndSplit换代");
+			Assertions.assertEquals(0, smLong(follower, "splitSyncSeq"), "Follower EndSplit清空seq");
+			Assertions.assertEquals(0, smLong(follower, "splitSyncWatermark"), "Follower EndSplit清空水位");
+			Assertions.assertEquals(1, smLong(follower, "splitSyncGeneration"), "Follower EndSplit换代");
 
 			// 【世代戳】新世代入队后，旧世代（generation=0）迟到ACK不得推进水位——
 			// seq从1重新分配，假推进会跳过新世代未投递记录（endSplit0门槛假通）。

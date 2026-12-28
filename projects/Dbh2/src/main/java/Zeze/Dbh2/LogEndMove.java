@@ -18,18 +18,24 @@ public class LogEndMove extends Log {
 	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogEndMove.class.getName());
 
 	private BBucketMeta.@Nullable Data to;
+	private long expectedSplitSyncSeq;
 
 	public LogEndMove() {
 		super(null);
 	}
 
-	public LogEndMove(BBucketMeta.Data to) {
+	public LogEndMove(BBucketMeta.Data to, long expectedSplitSyncSeq) {
 		super(null);
 		this.to = to;
+		this.expectedSplitSyncSeq = expectedSplitSyncSeq;
 	}
 
 	public BBucketMeta.@Nullable Data getTo() {
 		return to;
+	}
+
+	public long getExpectedSplitSyncSeq() {
+		return expectedSplitSyncSeq;
 	}
 
 	@Override
@@ -40,7 +46,7 @@ public class LogEndMove extends Log {
 	@Override
 	public void apply(RaftLog holder, StateMachine stateMachine) throws Exception {
 		var sm = (Dbh2StateMachine)stateMachine;
-		if (!sm.endMove(Objects.requireNonNull(to)))
+		if (!sm.endMove(Objects.requireNonNull(to), expectedSplitSyncSeq))
 			setApplyResultCode(Zeze.Transaction.Procedure.RaftRetry);
 	}
 
@@ -49,6 +55,7 @@ public class LogEndMove extends Log {
 		super.encode(bb);
 		//noinspection DataFlowIssue
 		to.encode(bb);
+		bb.WriteLong(expectedSplitSyncSeq);
 	}
 
 	@Override
@@ -56,5 +63,6 @@ public class LogEndMove extends Log {
 		super.decode(bb);
 		to = new BBucketMeta.Data();
 		to.decode(bb);
+		expectedSplitSyncSeq = bb.ReadLong();
 	}
 }

@@ -286,7 +286,7 @@ public class TestPendingSettleReissue {
 			// 源桶[F,L)=[2,8)；LogEndSplit(from=[2,5), to=[5,8)@target)——与endSplit1构造一致。
 			setBucketMeta(sourceAgent, key(2), key(8));
 			leader.getRaft().appendLog(new LogEndSplit(
-					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG)));
+					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG), 0L));
 			waitPendingSettle(leader, false, "LogEndSplit.apply必须落下pending-settle标志（注入失败）");
 
 			// 死亡模拟完成（无endSplit2回调链），leader-ready恢复。
@@ -335,7 +335,7 @@ public class TestPendingSettleReissue {
 		try {
 			var leader = RaftBucketTopologySupport.waitLeader(source);
 			setBucketMeta(sourceAgent, key(2), key(8));
-			leader.getRaft().appendLog(new LogEndMove(metaOf(key(2), key(8), TARGET_RAFT_CONFIG)));
+			leader.getRaft().appendLog(new LogEndMove(metaOf(key(2), key(8), TARGET_RAFT_CONFIG), 0L));
 			waitPendingSettle(leader, false, "LogEndMove.apply必须落下pending-settle标志");
 
 			invokeRecoverSplitting(leader);
@@ -382,7 +382,7 @@ public class TestPendingSettleReissue {
 			var leader = RaftBucketTopologySupport.waitLeader(source);
 			setBucketMeta(sourceAgent, key(2), key(8));
 			leader.getRaft().appendLog(new LogEndSplit(
-					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG)));
+					metaOf(key(2), key(5), ""), metaOf(key(5), key(8), TARGET_RAFT_CONFIG), 0L));
 			waitPendingSettle(leader, false, "标志必须落盘");
 
 			invokeRecoverSplitting(leader);

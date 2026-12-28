@@ -179,7 +179,7 @@ public class TestGetDuringFinalizeNoFalseMiss {
 				var to = leader.getBucket().getBucketMeta().copy();
 				to.setKeyFirst(boundary);
 				to.setRaftConfig(RAFT);
-				storm.across(() -> leader.endSplit(from, to));
+				storm.across(() -> leader.endSplit(from, to, leader.getSplitSyncSeq()));
 				// 功能等价：meta已收窄、迁出键已物理删除、未迁出键保留。
 				Assertions.assertEquals(0, boundary.compareTo(leader.getBucket().getBucketMeta().getKeyLast()),
 						"endSplit后meta必须收窄到分界");
@@ -224,7 +224,7 @@ public class TestGetDuringFinalizeNoFalseMiss {
 			var storm = new GetStorm(agent, db, table, key);
 			var to = requireNonNull(requireNonNull(leader.getBucket()).getBucketMeta()).copy();
 			to.setRaftConfig(RAFT);
-			storm.across(() -> leader.endMove(to));
+			storm.across(() -> leader.endMove(to, leader.getSplitSyncSeq()));
 			// 功能等价：meta已置死、数据已物理删除、后续get恒重路由。
 			var deadMeta = leader.getBucket().getBucketMeta();
 			Assertions.assertNotEquals(0, deadMeta.getKeyFirst().compareTo(Binary.Empty), "endMove后meta必须置死");

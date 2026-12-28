@@ -1558,11 +1558,11 @@ public class TestDbh2LeaseFenceBucketGuard {
 				var curMeta = java.util.Objects.requireNonNull(sm.getBucket().getBucketMeta());
 				var splitFrom = curMeta.copy();
 				var splitTo = curMeta.copy();
-				var endSplitLog = new LogEndSplit(splitFrom, splitTo);
+				var endSplitLog = new LogEndSplit(splitFrom, splitTo, sm.getSplitSyncSeq());
 				endSplitLog.apply(null, sm);
 				Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, endSplitLog.getApplyResultCode(),
 						"LogEndSplit must deterministically reject with RaftRetry while active transactions exist");
-				var endMoveLog = new LogEndMove(splitTo);
+				var endMoveLog = new LogEndMove(splitTo, sm.getSplitSyncSeq());
 				endMoveLog.apply(null, sm);
 				Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, endMoveLog.getApplyResultCode(),
 						"LogEndMove must deterministically reject with RaftRetry while active transactions exist");

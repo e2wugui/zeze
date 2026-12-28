@@ -210,7 +210,7 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 			var to = requireNonNull(leader.getBucket()).getBucketMeta().copy();
 			to.setKeyFirst(new Binary(new byte[]{0x28}));
 			to.setRaftConfig(RAFT);
-			interleave.runFinalizeAndRelease(() -> leader.endSplit(from, to));
+			interleave.runFinalizeAndRelease(() -> leader.endSplit(from, to, leader.getSplitSyncSeq()));
 			getThread.join(30_000);
 			Assertions.assertFalse(getThread.isAlive(), "get handler must finish");
 
@@ -263,7 +263,7 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 			getThread.start();
 			var to = requireNonNull(requireNonNull(leader.getBucket()).getBucketMeta()).copy();
 			to.setRaftConfig(RAFT);
-			interleave.runFinalizeAndRelease(() -> leader.endMove(to));
+			interleave.runFinalizeAndRelease(() -> leader.endMove(to, leader.getSplitSyncSeq()));
 			getThread.join(30_000);
 			Assertions.assertFalse(getThread.isAlive(), "get handler must finish");
 
@@ -325,7 +325,7 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 			var to = requireNonNull(leader.getBucket()).getBucketMeta().copy();
 			to.setKeyFirst(new Binary(new byte[]{5}));
 			to.setRaftConfig(RAFT);
-			interleave.runFinalizeAndRelease(() -> leader.endSplit(from, to));
+			interleave.runFinalizeAndRelease(() -> leader.endSplit(from, to, leader.getSplitSyncSeq()));
 			walkThread.join(30_000);
 			Assertions.assertFalse(walkThread.isAlive(), "walk rpc must finish");
 

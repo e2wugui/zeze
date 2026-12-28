@@ -67,12 +67,12 @@ public class TestWalkRecoversWhenBucketSplitsOrMovesMidTraversal {
 	private static void appendEndSplit(List<Zeze.Dbh2.Dbh2> nodes, BBucketMeta.Data from, BBucketMeta.Data to)
 			throws Exception {
 		var leader = requireLeader(nodes);
-		leader.getRaft().appendLog(new LogEndSplit(from, to));
+		leader.getRaft().appendLog(new LogEndSplit(from, to, leader.getStateMachine().getSplitSyncSeq()));
 	}
 
 	private static void appendEndMove(List<Zeze.Dbh2.Dbh2> nodes, BBucketMeta.Data to) throws Exception {
 		var leader = requireLeader(nodes);
-		leader.getRaft().appendLog(new LogEndMove(to));
+		leader.getRaft().appendLog(new LogEndMove(to, leader.getStateMachine().getSplitSyncSeq()));
 	}
 
 	private static Zeze.Dbh2.Dbh2 requireLeader(List<Zeze.Dbh2.Dbh2> nodes) throws InterruptedException {

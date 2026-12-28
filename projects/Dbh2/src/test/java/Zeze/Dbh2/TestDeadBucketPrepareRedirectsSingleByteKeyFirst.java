@@ -123,7 +123,8 @@ public class TestDeadBucketPrepareRedirectsSingleByteKeyFirst {
 			// meta={1},{1}哨兵+历史首键条目被迁移目标同键覆写）。
 			sourceAgent.setBucketMeta(metaOf(key(1), Binary.Empty, ""));
 			targetAgent.setBucketMeta(metaOf(key(1), Binary.Empty, TARGET_RAFT));
-			leader.getStateMachine().endMove(metaOf(key(1), Binary.Empty, TARGET_RAFT));
+			leader.getStateMachine().endMove(metaOf(key(1), Binary.Empty, TARGET_RAFT),
+					leader.getStateMachine().getSplitSyncSeq());
 
 			// 陈旧路由的纯写负载：向死桶发PrepareBatch（客户端路由缓存未刷新的形态）。
 			var batch = prepareOf(key(3), value(3));
