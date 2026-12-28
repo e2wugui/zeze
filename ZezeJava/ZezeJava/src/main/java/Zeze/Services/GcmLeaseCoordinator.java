@@ -953,9 +953,10 @@ public final class GcmLeaseCoordinator {
 		if (startupQuarantined && nowBoot < reclaimDeadlineBootNanos)
 			return;
 		for (var e : trackedEpochs.values()) {
-			if (e.stage == EpochStage.RECLAIM_PENDING)
+			var st = e.stage;
+			if (st == EpochStage.RECLAIM_PENDING)
 				return;
-			if (e.reclaimRecord != null && (e.stage == EpochStage.REVOKING || e.stage == EpochStage.QUARANTINED))
+			if (e.reclaimRecord != null && (st == EpochStage.REVOKING || st == EpochStage.QUARANTINED))
 				return;
 		}
 		if (startupQuarantined) {
