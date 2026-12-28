@@ -2,6 +2,7 @@ package Zeze.Dbh2;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
@@ -198,11 +199,26 @@ public class CommitRocks {
 		return commitPoint;
 	}
 
+	private static boolean hasPendingOrderingConstraint(BTransactionState.Data state) {
+		var fenceBuckets = state.getFenceBuckets();
+		if (fenceBuckets.isEmpty())
+			return false;
+		if (fenceBuckets.size() > 1)
+			return true;
+		var fenceSet = new HashSet<>(fenceBuckets);
+		for (var b : state.getBuckets()) {
+			if (!fenceSet.contains(b))
+				return true;
+		}
+		return false;
+	}
+
 	/**
 	 * 桶侧超时悬挂事务的原子裁决入口：
 	 * <ul>
-	 *   <li>若已落盘 {@code eCommitting} 且无租约栅栏顺序约束，返回 {@link Commit#eResolveCommit}（桶可立即提交自愈）；</li>
-	 *   <li>若已落盘 {@code eCommitting} 但含租约栅栏桶（{@code fenceBuckets} 非空），为严守“业务桶先提交、栅栏/floor 桶后提交”的有序协议，
+	 *   <li>若已落盘 {@code eCommitting} 且已无前置顺序约束（无未确认业务桶且剩余栅栏桶至多 1 个），
+	 *       返回 {@link Commit#eResolveCommit}（允许桶自主提交自愈）；</li>
+	 *   <li>若已落盘 {@code eCommitting} 且仍有未确认业务桶或多跳栅栏桶顺序约束，为严守“业务桶先提交、栅栏/floor 桶后提交”的有序协议，
 	 *       立即触发协调器快速重做并返回 {@link Commit#eResolvePending}，禁止栅栏桶越序提前提交放锁；</li>
 	 *   <li>若仍处于 {@code ePreparing}，在每 tid 锁内原子切换为 {@code eAborted}（阻断并发 {@link #commitDecide} 提交）并返回 {@link Commit#eResolveAbort}；</li>
 	 *   <li>若已 {@code eAborted} 或不存在，直接返回 {@link Commit#eResolveAbort}。</li>
@@ -219,7 +235,7 @@ public class CommitRocks {
 			if (state == null || state.getState() == Commit.eAborted) {
 				decision = Commit.eResolveAbort;
 			} else if (state.getState() == Commit.eCommitting) {
-				if (!state.getFenceBuckets().isEmpty()) {
+				if (hasPendingOrderingConstraint(state)) {
 					needRedo = !inFlightTids.contains(tid);
 					decision = Commit.eResolvePending;
 				} else {
@@ -350,7 +366,7 @@ public class CommitRocks {
 
 		try {
 			if (state.getState() == Commit.eCommitting) {
-				deliverCommitsOrdered(tid, state);
+				deliverCommitsOrdered(tid, key, state);
 			} else {
 				undoAll(tid, state);
 			}
@@ -639,7 +655,7 @@ public class CommitRocks {
 		try {
 			for (int attempt = 1; attempt <= 3; attempt++) {
 				try {
-					deliverCommitsOrdered(decision.tid, decision.state);
+					deliverCommitsOrdered(decision.tid, decision.tidBytes, decision.state);
 					removeTransactionRecord(decision.tidBytes);
 					delivered = true;
 					return;
@@ -670,7 +686,7 @@ public class CommitRocks {
 		}
 	}
 
-	private void deliverCommitsOrdered(long tid, BTransactionState.Data state) {
+	private void deliverCommitsOrdered(long tid, byte[] tidBytes, BTransactionState.Data state) throws RocksDBException {
 		var fenceBuckets = state.getFenceBuckets();
 		if (fenceBuckets.isEmpty()) {
 			var futures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
@@ -680,17 +696,45 @@ public class CommitRocks {
 			return;
 		}
 		var fenceSet = new HashSet<>(fenceBuckets);
+		var bizBuckets = new ArrayList<String>();
 		var bizFutures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
 		for (var e : state.getBuckets()) {
-			if (!fenceSet.contains(e))
+			if (!fenceSet.contains(e)) {
+				bizBuckets.add(e);
 				bizFutures.add(host.openBucket(e).commitBatch(tid));
+			}
 		}
-		awaitCommitFutures(bizFutures);
-		// 按序提交栅栏桶，确保末尾 eFenceCheckFloor 桶最后释放 floor 共享锁
-		for (var bucket : fenceBuckets) {
+		if (!bizFutures.isEmpty()) {
+			awaitCommitFutures(bizFutures);
+			// 业务桶全部确认落盘后立即从持久化提交点裁剪，
+			// 防止后续栅栏桶延迟恢复或业务桶 Move 回收后 redo/resolve 永远卡死在已销毁业务桶上
+			pruneConfirmedBucketsLocked(tid, tidBytes, state, bizBuckets, false);
+		}
+		// 按序提交栅栏桶，确保末尾 eFenceCheckFloor 桶最后释放 floor 共享锁；多跳栅栏每确认一跳即裁剪落盘
+		var remainingFence = new ArrayList<>(state.getFenceBuckets());
+		for (int i = 0; i < remainingFence.size(); ++i) {
+			var bucket = remainingFence.get(i);
 			var single = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>(1);
 			single.add(host.openBucket(bucket).commitBatch(tid));
 			awaitCommitFutures(single);
+			if (i + 1 < remainingFence.size())
+				pruneConfirmedBucketsLocked(tid, tidBytes, state, List.of(bucket), true);
+		}
+	}
+
+	private void pruneConfirmedBucketsLocked(long tid, byte[] tidBytes, BTransactionState.Data state,
+											 List<String> confirmed, boolean alsoRemoveFence) throws RocksDBException {
+		var lock = tidLock(tid);
+		lock.lock();
+		try {
+			var confirmedSet = new HashSet<>(confirmed);
+			boolean changed = state.getBuckets().removeIf(confirmedSet::contains);
+			if (alsoRemoveFence)
+				changed |= state.getFenceBuckets().removeIf(confirmedSet::contains);
+			if (changed)
+				saveCommitPoint(tidBytes, state, Commit.eCommitting);
+		} finally {
+			lock.unlock();
 		}
 	}
 

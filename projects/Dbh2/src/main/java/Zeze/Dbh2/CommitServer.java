@@ -1,12 +1,17 @@
 package Zeze.Dbh2;
 
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Config;
 import Zeze.Dbh2.Master.MasterAgent;
 import Zeze.Net.AsyncSocket;
+import Zeze.Net.Connector;
 import Zeze.Net.ServiceConf;
 import Zeze.Util.AutoKey;
 import Zeze.Util.KVNotNull;
+import Zeze.Util.OutObject;
 import Zeze.Util.ShutdownHook;
 import Zeze.Util.Task;
 import org.apache.logging.log4j.LogManager;
@@ -132,8 +137,9 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			var cfg = new Config();
 			var sc = new ServiceConf();
 			cfg.getServiceConfMap().put(MasterAgent.eServiceName, sc);
+			var outConnector = new OutObject<Connector>();
 			sc.tryGetOrAddConnector(masterName.substring(0, separator),
-					Integer.parseInt(masterName.substring(separator + 1)), true, null);
+					Integer.parseInt(masterName.substring(separator + 1)), true, outConnector);
 			var agentRef = new MasterAgent[1];
 			var masterService = new MasterAgent.Service(cfg) {
 				@Override
@@ -156,16 +162,42 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			};
 			var newAgent = new MasterAgent(cfg, null, null, masterService);
 			agentRef[0] = newAgent;
-			masterLock.lock();
 			try {
-				if (stopped)
-					throw new IllegalStateException("CommitServer stopped.");
-				connectingAgent = newAgent;
-			} finally {
-				masterLock.unlock();
-			}
-			try {
-				newAgent.startAndWaitConnectionReady();
+				masterLock.lock();
+				try {
+					if (stopped)
+						throw new IllegalStateException("CommitServer stopped.");
+					connectingAgent = newAgent;
+					// 在短锁内异步启动连接（非阻塞），彻底消除 close() 先 stop 后 start 反向建连的窗口
+					newAgent.getService().start();
+				} finally {
+					masterLock.unlock();
+				}
+				var connector = Objects.requireNonNull(outConnector.value);
+				long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(5_000L);
+				while (true) {
+					if (stopped)
+						throw new IllegalStateException("CommitServer stopped.");
+					var ready = connector.TryGetReadySocket();
+					if (ready != null && !ready.isClosed())
+						break;
+					long remainMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+					if (remainMs <= 0)
+						throw new RuntimeException("CommitServer Master connect timeout: " + masterName);
+					try {
+						connector.GetReadySocket(Math.min(200L, remainMs));
+						break;
+					} catch (Throwable ex) {
+						if (ex instanceof InterruptedException) {
+							Thread.currentThread().interrupt();
+							throw Task.forceThrow(ex);
+						}
+						if (stopped)
+							throw new IllegalStateException("CommitServer stopped.", ex);
+						if (!(ex instanceof TimeoutException))
+							throw Task.forceThrow(ex);
+					}
+				}
 			} catch (Throwable ex) {
 				masterLock.lock();
 				try {
@@ -179,7 +211,7 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 				} catch (Throwable cleanup) {
 					ex.addSuppressed(cleanup);
 				}
-				throw ex;
+				throw Task.forceThrow(ex);
 			}
 			MasterConnection winning;
 			boolean stopNew = false;
@@ -258,21 +290,25 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 		if (stopped)
 			return false;
 		commit.beginDrain();
-		// 立即上报 Master 将自身标为 draining，Master 实时推送全集群客户端摘除流量
-		var conn = master;
-		if (conn != null) {
-			try {
-				var ep = commit.commitServiceAcceptor();
-				conn.agent().registerCommitServer(ep.getKey(), ep.getValue(), true);
-			} catch (Throwable ex) {
-				logger.warn("CommitServer drain notify Master fail: {}", ex.getMessage());
-			}
-		}
 		var r = commit.getRocks();
 		if (r == null)
 			return false;
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
 		r.triggerFastRedoNow();
-		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
+		// 异步带重试上报 Master 将自身标为 draining：既不同步阻塞 15s 击穿 drain 超时预算，也能在瞬态失败时自动补发
+		var conn = master;
+		if (conn != null) {
+			var so = conn.agent().getService().GetSocket();
+			if (so != null && !so.isClosed()) {
+				try {
+					var ep = commit.commitServiceAcceptor();
+					conn.agent().registerCommitServerAsync(so, ep.getKey(), ep.getValue(),
+							this::isDraining, () -> !stopped && master == conn);
+				} catch (Throwable ex) {
+					logger.warn("CommitServer drain notify Master fail: {}", ex.getMessage());
+				}
+			}
+		}
 		while (true) {
 			if (stopped)
 				return false;

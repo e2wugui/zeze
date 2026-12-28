@@ -163,15 +163,20 @@ public class TestMultiCommitServerAndResolve {
 				rocks.commitDeliver(decision);
 				assertNull(rocks.queryForTest(2L));
 
-				// 4. 含租约栅栏桶的 eCommitting 事务 tid=3 -> resolve(3) 必须返回 eResolvePending（严禁栅栏桶越序提前提交）
+				// 4. 含业务桶 + 租约栅栏桶的 eCommitting 事务 tid=3：
+				//    4a. 业务桶尚未确认前，resolve(3) 必须返回 eResolvePending（严禁栅栏桶越序提前提交）
+				var bizRaftStub = RAFT_STUB.replace("19510", "19520").replace("19511", "19521").replace("19512", "19522");
 				var fencedBatches = new BPrepareBatches.Data();
-				var fencePb = new BPrepareBatch.Data("", "db", Zeze.Transaction.LeaseFence.TABLE_NAME, 1L, 1L, null);
+				var bizPb = new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null);
+				bizPb.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+				var fencePb = new BPrepareBatch.Data("", "db", Zeze.Transaction.LeaseFence.TABLE_NAME, 2L, 1L, null);
 				fencePb.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+				fencedBatches.getDatas().put(bizRaftStub, bizPb);
 				fencedBatches.getDatas().put(RAFT_STUB, fencePb);
 				var fencedDecision = rocks.commitDecide("127.0.0.1", 1, fencedBatches);
 				assertEquals(3L, fencedDecision.tid);
 				assertEquals(Commit.eResolvePending, rocks.resolve(3L),
-						"含 fenceBuckets 的已提交事务必须返回 eResolvePending，由协调器有序交付");
+						"存在未确认业务桶的含栅栏已提交事务必须返回 eResolvePending，由协调器有序交付");
 				// inFlight 期间调用 redoTimer 不得并发重复交付该 tid
 				var redoTimer = CommitRocks.class.getDeclaredMethod("redoTimer");
 				redoTimer.setAccessible(true);
@@ -182,6 +187,101 @@ public class TestMultiCommitServerAndResolve {
 			} finally {
 				rocks.close();
 				stubAgent.close();
+			}
+		}
+	}
+
+	@Test
+	void testOrderedDeliverPrunesConfirmedBizBucketSoFenceBucketNeverDeadlocks(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var bizRaft = RAFT_STUB.replace("19510", "19530").replace("19511", "19531").replace("19512", "19532");
+		var fenceRaft = RAFT_STUB;
+		var bizCommitCalls = new AtomicInteger();
+		var fenceFailCommit = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+		var bizAgent = new Dbh2Agent(bizRaft) {
+			@Override
+			public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+				tcs.setResult(new PrepareBatch(batch));
+				return tcs;
+			}
+
+			@Override
+			public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
+				int n = bizCommitCalls.incrementAndGet();
+				var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+				if (n > 1) {
+					// 模拟业务桶已完成 Move 并在宽限后永久销毁，若重做再次访问必须立刻失败暴露死锁
+					tcs.setException(new RuntimeException("dead reclaimed biz bucket must not be contacted again"));
+				} else {
+					tcs.setResult(new CommitBatch());
+				}
+				return tcs;
+			}
+		};
+		var fenceAgent = new Dbh2Agent(fenceRaft) {
+			@Override
+			public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+				tcs.setResult(new PrepareBatch(batch));
+				return tcs;
+			}
+
+			@Override
+			public TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> commitBatch(long tid) {
+				var tcs = new TaskCompletionSourceX<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+				if (fenceFailCommit.get())
+					tcs.setException(new RuntimeException("fence bucket temporarily unavailable"));
+				else
+					tcs.setResult(new CommitBatch());
+				return tcs;
+			}
+		};
+
+		try (var host = new Dbh2AgentStubSupport.SequencedCoordinatorHost() {
+			@Override
+			public Dbh2Agent openBucket(String raftConfig) {
+				return raftConfig.equals(bizRaft) ? bizAgent : fenceAgent;
+			}
+		}) {
+			var rocks = newRocks(tempDir.resolve("rocksPrune"), host, 929);
+			try {
+				var batches = new BPrepareBatches.Data();
+				var bizPb = new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null);
+				bizPb.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+				var fencePb = new BPrepareBatch.Data("", "db", Zeze.Transaction.LeaseFence.TABLE_NAME, 2L, 1L, null);
+				fencePb.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+				batches.getDatas().put(bizRaft, bizPb);
+				batches.getDatas().put(fenceRaft, fencePb);
+
+				var decision = rocks.commitDecide("127.0.0.1", 1, batches);
+				assertEquals(Commit.eResolvePending, rocks.resolve(decision.tid),
+						"业务桶未确认前 resolve 必须返回 eResolvePending");
+
+				// 首次 commitDeliver：业务桶成功确认并被裁剪落盘，栅栏桶暂不可达导致异常进入 redo
+				assertThrows(RuntimeException.class, () -> rocks.commitDeliver(decision));
+				assertEquals(1, bizCommitCalls.get(), "业务桶应仅被提交一次，裁剪后不再重复访问");
+				var persisted = requireNonNull(rocks.queryForTest(decision.tid));
+				assertFalse(persisted.getBuckets().contains(bizRaft),
+						"已确认的业务桶必须从持久化 CommitPoint 裁剪");
+				assertTrue(persisted.getBuckets().contains(fenceRaft));
+
+				// 此时仅剩单个栅栏桶，无前置顺序约束：resolve 必须放行 eResolveCommit 允许栅栏桶自主自愈！
+				assertEquals(Commit.eResolveCommit, rocks.resolve(decision.tid),
+						"业务桶已确认裁剪后仅剩单跳栅栏桶，resolve 必须返回 eResolveCommit 防永久死锁");
+
+				// 栅栏桶恢复后通过 redo 收尾：不得再访问已销毁的业务桶，且最终彻底清除提交点
+				fenceFailCommit.set(false);
+				var redo = CommitRocks.class.getDeclaredMethod("redo", byte[].class, long.class);
+				redo.setAccessible(true);
+				assertTrue((Boolean)redo.invoke(rocks, decision.tidBytes, decision.tid));
+				assertEquals(1, bizCommitCalls.get(), "redo 绝不得再次向已裁剪/销毁的业务桶发送 commitBatch");
+				assertNull(rocks.queryForTest(decision.tid), "栅栏桶确认后提交点应彻底清除");
+			} finally {
+				rocks.close();
+				bizAgent.close();
+				fenceAgent.close();
 			}
 		}
 	}
