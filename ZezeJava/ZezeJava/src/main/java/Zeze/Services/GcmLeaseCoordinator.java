@@ -654,11 +654,10 @@ public final class GcmLeaseCoordinator {
 						return;
 					long sendBoot = BootClock.bootTimeNanos();
 					long curTerm = controlPlane.getCurrentTerm(deploymentId, shardIndex);
-					if (curTerm != gcmTerm) {
+					if (curTerm != gcmTerm)
 						deposeReason = "controlPlane term=" + curTerm + " != local gcmTerm=" + gcmTerm;
-						return;
-					}
-					advanceLeaderLeaseDeadline(sendBoot + leaderLeaseWindowNanos);
+					else
+						advanceLeaderLeaseDeadline(sendBoot + leaderLeaseWindowNanos);
 				} catch (Throwable ex) {
 					logger.warn("GCM leader term check failed: shard={} term={}", shardIndex, gcmTerm, ex);
 				} finally {
