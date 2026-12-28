@@ -1190,7 +1190,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 					CacheHolder expiredHolder = null;
 					CacheHolder expiredSender = null;
-					long resultCode;
+					long resultCode = 0;
 					int resultState = StateInvalid;
 					var coord = getLeaseCoordinator();
 					var locked = lockTwoLeasesSorted(holder, sender);
@@ -1204,36 +1204,20 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						} else if (holder.isExpired(nowBoot)) {
 							expiredHolder = holder;
 							resultCode = AcquireShareFailed;
-						} else if (sender.leaseState != LeaseState.ACTIVE
-								|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
-							resultCode = inactiveSessionErrorCode(coord, sender);
-						} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
-							resultCode = BindConflict;
-						} else if (sender.isExpired(nowBoot)) {
-							expiredSender = sender;
-							resultCode = SessionRevoked;
 						} else {
+							// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销丢弃 holder 的真实释放导致锁表失步
+							boolean holderReduced = false;
 							switch (state.reduceResultState) {
 							case StateShare:
 								holder.acquired.put(gKey, StateShare);
 								cs.share.add(holder);
 								cs.modify = null;
-								sender.acquired.put(gKey, StateShare);
-								sender.everGranted = true;
-								sender.refreshActiveLocked(nowBoot);
-								cs.share.add(sender);
-								resultState = StateShare;
-								resultCode = 0;
+								holderReduced = true;
 								break;
 							case StateInvalid:
 								holder.acquired.remove(gKey);
 								cs.modify = null;
-								sender.acquired.put(gKey, StateShare);
-								sender.everGranted = true;
-								sender.refreshActiveLocked(nowBoot);
-								cs.share.add(sender);
-								resultState = StateShare;
-								resultCode = 0;
+								holderReduced = true;
 								break;
 							case StateReduceErrorFreshAcquire:
 								resultCode = StateReduceErrorFreshAcquire;
@@ -1242,6 +1226,24 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								holder.setError();
 								resultCode = AcquireShareFailed;
 								break;
+							}
+							if (holderReduced) {
+								if (sender.leaseState != LeaseState.ACTIVE
+										|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+									resultCode = inactiveSessionErrorCode(coord, sender);
+								} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+									resultCode = BindConflict;
+								} else if (sender.isExpired(nowBoot)) {
+									expiredSender = sender;
+									resultCode = SessionRevoked;
+								} else {
+									sender.acquired.put(gKey, StateShare);
+									sender.everGranted = true;
+									sender.refreshActiveLocked(nowBoot);
+									cs.share.add(sender);
+									resultState = StateShare;
+									resultCode = 0;
+								}
 							}
 						}
 					} finally {
@@ -1545,7 +1547,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 					CacheHolder expiredHolder = null;
 					CacheHolder expiredSender = null;
-					long resultCode;
+					long resultCode = 0;
 					int resultState = StateInvalid;
 					var coord = getLeaseCoordinator();
 					var locked = lockTwoLeasesSorted(holder, sender);
@@ -1558,25 +1560,14 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						} else if (holder.isExpired(nowBoot)) {
 							expiredHolder = holder;
 							resultCode = AcquireModifyFailed;
-						} else if (sender.leaseState != LeaseState.ACTIVE
-								|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
-							resultCode = inactiveSessionErrorCode(coord, sender);
-						} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
-							resultCode = BindConflict;
-						} else if (sender.isExpired(nowBoot)) {
-							expiredSender = sender;
-							resultCode = SessionRevoked;
 						} else {
+							// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销丢弃 holder 的真实释放导致锁表失步
+							boolean holderReduced = false;
 							switch (state.reduceResultState) {
 							case StateInvalid:
 								holder.acquired.remove(gKey);
-								cs.modify = sender;
-								cs.share.remove(sender);
-								sender.acquired.put(gKey, StateModify);
-								sender.everGranted = true;
-								sender.refreshActiveLocked(nowBoot);
-								resultState = StateModify;
-								resultCode = 0;
+								cs.modify = null;
+								holderReduced = true;
 								break;
 							case StateReduceErrorFreshAcquire:
 								resultCode = StateReduceErrorFreshAcquire;
@@ -1585,6 +1576,25 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								holder.setError();
 								resultCode = AcquireModifyFailed;
 								break;
+							}
+							if (holderReduced) {
+								if (sender.leaseState != LeaseState.ACTIVE
+										|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+									resultCode = inactiveSessionErrorCode(coord, sender);
+								} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+									resultCode = BindConflict;
+								} else if (sender.isExpired(nowBoot)) {
+									expiredSender = sender;
+									resultCode = SessionRevoked;
+								} else {
+									cs.modify = sender;
+									cs.share.remove(sender);
+									sender.acquired.put(gKey, StateModify);
+									sender.everGranted = true;
+									sender.refreshActiveLocked(nowBoot);
+									resultState = StateModify;
+									resultCode = 0;
+								}
 							}
 						}
 					} finally {
