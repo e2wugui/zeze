@@ -423,4 +423,28 @@ public class TestDbh2RestoreLifecycle {
 					"openBucket() 装载的在途事务必须持有排他锁");
 		}
 	}
+
+	@Test
+	public void taskCallFuncMatchesWrappedRaftRetryExceptionInCauseChain() {
+		// Raft.appendLog 携带 cause 包装的 RaftRetryException 必须翻为 Procedure.RaftRetry，不得被 getRootCause 穿透成 Procedure.Exception
+		long wrappedCode = Zeze.Util.TaskSpec.ofFunc(() -> {
+			throw new RaftRetryException("Inner Exception", new IllegalStateException("transient"));
+		}).name("test-wrapped-raft-retry").call();
+		assertEquals(Zeze.Transaction.Procedure.RaftRetry, wrappedCode);
+
+		long nestedCode = Zeze.Util.TaskSpec.ofFunc(() -> {
+			throw new RuntimeException("outer", new RaftRetryException("Interrupted", new InterruptedException()));
+		}).name("test-nested-raft-retry").call();
+		assertEquals(Zeze.Transaction.Procedure.RaftRetry, nestedCode);
+
+		long canceledCode = Zeze.Util.TaskSpec.ofFunc(() -> {
+			throw new RaftRetryException("canceled", new Zeze.Util.TaskCanceledException());
+		}).name("test-canceled-precedence").call();
+		assertEquals(Zeze.Transaction.Procedure.CancelException, canceledCode);
+
+		long plainCode = Zeze.Util.TaskSpec.ofFunc(() -> {
+			throw new IllegalStateException("plain");
+		}).name("test-plain-exception").call();
+		assertEquals(Zeze.Transaction.Procedure.Exception, plainCode);
+	}
 }

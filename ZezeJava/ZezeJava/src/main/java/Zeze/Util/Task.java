@@ -907,6 +907,18 @@ public final class Task {
 		return TaskSpec.ofFunc(func, p, actionWhenError).name(aName).call();
 	}
 
+	private static long mapExceptionToErrorCode(Throwable ex) {
+		boolean sawRaftRetry = false;
+		var cur = ex;
+		for (int depth = 0; cur != null && depth <= 64; depth++, cur = cur.getCause()) {
+			if (cur instanceof TaskCanceledException)
+				return Procedure.CancelException;
+			if (cur instanceof RaftRetryException)
+				sawRaftRetry = true;
+		}
+		return sawRaftRetry ? Procedure.RaftRetry : Procedure.Exception;
+	}
+
 	/** 协议版 Func 载荷的叶子核心（TaskBody.OfProtocolFunc 调用）：异常翻错误码、错误回发、协议日志与统计。 */
 	static long callFuncCore(FuncLong func, @Nullable Protocol<?> p,
 							 @Nullable ProtocolErrorHandle actionWhenError, @Nullable String aName) {
@@ -917,14 +929,7 @@ public final class Task {
 			try {
 				result = func.call();
 			} catch (Exception ex) {
-				long errorCode;
-				var rootEx = getRootCause(ex);
-				if (rootEx instanceof TaskCanceledException)
-					errorCode = Procedure.CancelException;
-				else if (rootEx instanceof RaftRetryException)
-					errorCode = Procedure.RaftRetry;
-				else
-					errorCode = Procedure.Exception;
+				long errorCode = mapExceptionToErrorCode(ex);
 
 				logAndStatistics(ex, errorCode, p, isRequestSaved, aName);
 				if (isRequestSaved)
