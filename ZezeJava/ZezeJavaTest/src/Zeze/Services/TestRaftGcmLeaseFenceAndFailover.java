@@ -861,6 +861,106 @@ public class TestRaftGcmLeaseFenceAndFailover {
 					sessions.remove(f4Sid, f4Holder);
 					coord.markClosedCleanlySync(f4Ep);
 				}
+
+				// 验证：已认证范式 D ReLogin 允许替换同主半开旧连接并清零 lastErrorTime（消除 BindConflict 死循环与 4s Reduce 黑洞）
+				int rebindSid = baseId + 884;
+				long rebindEp = coord.allocateEpochForRaft(savedTerm, rebindSid, 88401L);
+				var rebindHolder = holderCtor5.newInstance(leader, rebindSid, 88401L, rebindEp, savedTerm);
+				var closedOld = new java.util.concurrent.atomic.AtomicBoolean();
+				var oldSock = new Zeze.Net.AsyncSocket(leaderRaft.getServer()) {
+					@Override
+					public Type getType() {
+						return Type.eServerSocket;
+					}
+
+					@Override
+					protected void doClose(Throwable ex, boolean gracefully) {
+						closedOld.set(true);
+					}
+
+					@Override
+					public boolean Send(byte[] bytes, int offset, int length) {
+						return true;
+					}
+
+					@Override
+					public Zeze.Util.TimeThrottle getTimeThrottle() {
+						return null;
+					}
+
+					@Override
+					public java.net.SocketAddress getRemoteAddress() {
+						return new java.net.InetSocketAddress("127.0.0.1", 0);
+					}
+
+					@Override
+					public boolean Send(Zeze.Net.Protocol<?> protocol) {
+						return true;
+					}
+				};
+				var newSock = new Zeze.Net.AsyncSocket(leaderRaft.getServer()) {
+					@Override
+					public Type getType() {
+						return Type.eServerSocket;
+					}
+
+					@Override
+					protected void doClose(Throwable ex, boolean gracefully) {
+					}
+
+					@Override
+					public boolean Send(byte[] bytes, int offset, int length) {
+						return true;
+					}
+
+					@Override
+					public Zeze.Util.TimeThrottle getTimeThrottle() {
+						return null;
+					}
+
+					@Override
+					public java.net.SocketAddress getRemoteAddress() {
+						return new java.net.InetSocketAddress("127.0.0.1", 0);
+					}
+
+					@Override
+					public boolean Send(Zeze.Net.Protocol<?> protocol) {
+						return true;
+					}
+				};
+				var rebindHolderClass = rebindHolder.getClass();
+				var bindInit = rebindHolderClass.getDeclaredMethod("bindInitialSocket", Zeze.Net.AsyncSocket.class, int.class);
+				bindInit.setAccessible(true);
+				var tryRebind = rebindHolderClass.getDeclaredMethod("tryRebindSocketLocked", Zeze.Net.AsyncSocket.class, int.class);
+				tryRebind.setAccessible(true);
+				var setErrMethod = rebindHolderClass.getDeclaredMethod("setError");
+				setErrMethod.setAccessible(true);
+				var lastErrField = rebindHolderClass.getDeclaredField("lastErrorTime");
+				lastErrField.setAccessible(true);
+				var socketMapField = Zeze.Net.Service.class.getDeclaredField("socketMap");
+				socketMapField.setAccessible(true);
+				@SuppressWarnings("unchecked")
+				var srvSockets = (Zeze.Util.LongConcurrentHashMap<Zeze.Net.AsyncSocket>)socketMapField.get(leaderRaft.getServer());
+				srvSockets.put(oldSock.getSessionId(), oldSock);
+				try {
+					Assertions.assertTrue((Boolean)bindInit.invoke(rebindHolder, oldSock, 0));
+					setErrMethod.invoke(rebindHolder);
+					Assertions.assertTrue(lastErrField.getLong(rebindHolder) > 0L);
+					((java.util.concurrent.locks.ReentrantLock)rebindHolder).lock();
+					try {
+						Assertions.assertTrue((Boolean)tryRebind.invoke(rebindHolder, newSock, 0),
+								"Authenticated Paradigm-D ReLogin must replace half-open old socket on same Raft leader");
+					} finally {
+						((java.util.concurrent.locks.ReentrantLock)rebindHolder).unlock();
+					}
+					Assertions.assertTrue(closedOld.get(), "Half-open old socket must be closed upon rebind");
+					Assertions.assertSame(rebindHolder, newSock.getUserState());
+					Assertions.assertEquals(0L, lastErrField.getLong(rebindHolder),
+							"Successful socket rebind must reset lastErrorTime to avoid 4s Reduce blackout");
+				} finally {
+					srvSockets.remove(oldSock.getSessionId(), oldSock);
+					coord.markClosedCleanlySyncForRaft(savedTerm, rebindEp);
+				}
 			}
 		} finally {
 			for (int i = 0; i < nodes.size(); i++) {
