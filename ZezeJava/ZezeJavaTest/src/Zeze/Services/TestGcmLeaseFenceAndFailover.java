@@ -3391,6 +3391,61 @@ public class TestGcmLeaseFenceAndFailover {
 				coordWork.close();
 			}
 
+			// 2b. P1-5: reconcileOnce Step 1 在 onReclaimFreeze 期间若 tryCompleteReclaim 已完成，严禁误标 localRevokedEpochs；
+			//     若并发路径已推入 REVOKING，必须挂载本次 freezeFn 返回的 releaseCb 不得丢弃
+			String depStep1 = "dep-reconciler-step1-" + seq;
+			long epRaceComplete;
+			long epRaceRevoking;
+			var coordPrev = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depStep1, 0, 1, "topo-s1", 30_000, 35_000, 8);
+			try {
+				epRaceComplete = coordPrev.allocateEpochAndRegister(201, 2010L);
+				epRaceRevoking = coordPrev.allocateEpochAndRegister(202, 2020L);
+			} finally {
+				coordPrev.close();
+			}
+			var coordStep1 = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depStep1, 0, 1, "topo-s1", 30_000, 35_000, 8);
+			try {
+				Assertions.assertTrue(coordStep1.isReclaimPending(epRaceComplete));
+				Assertions.assertTrue(coordStep1.isReclaimPending(epRaceRevoking));
+				var cbAttachedRan = new AtomicBoolean(false);
+				var freezeCalledComplete = new AtomicBoolean(false);
+				var freezeCalledRevoking = new AtomicBoolean(false);
+				coordStep1.setOnReclaimFreeze((sid, ep) -> {
+					if (ep == epRaceComplete) {
+						freezeCalledComplete.set(true);
+						// 模拟并发 finishReclaim 抢先完成 RECLAIM
+						Assertions.assertTrue(coordStep1.tryCompleteReclaim(epRaceComplete));
+						return () -> {};
+					}
+					if (ep == epRaceRevoking) {
+						freezeCalledRevoking.set(true);
+						// 模拟并发 revokeAndScheduleRelease 先推入 REVOKING
+						coordStep1.revokeAndScheduleRelease(epRaceRevoking, false, 0L, () -> {});
+						return () -> cbAttachedRan.set(true);
+					}
+					return () -> {};
+				});
+				writeField(coordStep1, "reclaimDeadlineBootNanos", BootClock.bootTimeNanos() - 1L);
+				// 占住 reconcilerRunning 避免 revokeAndScheduleRelease 内的 kickReconciler 并发重入 reconcileOnce
+				var runningFlag = (AtomicBoolean)readField(coordStep1, "reconcilerRunning");
+				Assertions.assertTrue(runningFlag.compareAndSet(false, true));
+				try {
+					var reconcileOnce = GcmLeaseCoordinator.class.getDeclaredMethod("reconcileOnce");
+					reconcileOnce.setAccessible(true);
+					reconcileOnce.invoke(coordStep1);
+				} finally {
+					runningFlag.set(false);
+				}
+				Assertions.assertTrue(freezeCalledComplete.get(), "onReclaimFreeze must have run for epRaceComplete");
+				Assertions.assertTrue(freezeCalledRevoking.get(), "onReclaimFreeze must have run for epRaceRevoking");
+				Assertions.assertFalse(coordStep1.isEpochRevokedLocal(epRaceComplete),
+						"Step 1 must NOT mark localRevokedEpochs when tryCompleteReclaim already completed the epoch");
+				Assertions.assertTrue(cbAttachedRan.get(),
+						"Step 1 must attach and run releaseCb when entry concurrently transitioned to REVOKING");
+			} finally {
+				coordStep1.close();
+			}
+
 			// 3. InMemoryLeaseControlPlane 自动过滤不支持 LeaseFence 的本地单机库（如 RocksDB 桩）
 			var localConf = new Config.DatabaseConf();
 			localConf.setName("local_nofence");

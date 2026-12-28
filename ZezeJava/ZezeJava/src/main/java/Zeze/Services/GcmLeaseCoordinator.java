@@ -721,15 +721,21 @@ public final class GcmLeaseCoordinator {
 						continue; // 主权威瞬态失效，下轮重试
 				}
 				final var finalCb = releaseCb;
+				var transitioned = new boolean[1];
 				trackedEpochs.computeIfPresent(entry.permissionEpoch, (ep, cur) -> {
 					if (cur.stage == EpochStage.RECLAIM_PENDING) {
 						cur.stage = EpochStage.REVOKING;
 						cur.safeReleaseBootNanos = 0L; // RECLAIM 超时或已有死亡证明，落墓碑后即可立即放权
 						cur.appendOnReleased(finalCb);
+						transitioned[0] = true;
+					} else if (cur.stage == EpochStage.REVOKING || cur.stage == EpochStage.QUARANTINED) {
+						// 并发路径已将该代次推入吊销/隔离阶段：仍须挂载本次冻结返回的释锁回调，严禁静默丢弃
+						cur.appendOnReleased(finalCb);
 					}
 					return cur;
 				});
-				markLocalRevoked(entry.permissionEpoch);
+				if (transitioned[0])
+					markLocalRevoked(entry.permissionEpoch);
 			}
 		}
 
