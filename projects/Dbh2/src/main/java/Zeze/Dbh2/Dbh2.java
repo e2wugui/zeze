@@ -884,41 +884,56 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			}
 		})).name("Dbh2.SplitRetry").scheduleNow(1000);
 	}
+	private static boolean isMoveSplittingMeta(BBucketMeta.Data bucketMeta, BBucketMeta.Data splittingMeta) {
+		return splittingMeta.getKeyFirst().compareTo(bucketMeta.getKeyFirst()) == 0
+				&& splittingMeta.getKeyLast().compareTo(bucketMeta.getKeyLast()) == 0;
+	}
+
 	private void startSplit(boolean isMove) throws Exception {
 		lock();
 		try {
 			if (!getRaft().isLeader())
 				return;
 
+			var bucket = Objects.requireNonNull(stateMachine.getBucket());
+			var splitting = bucket.getSplittingMeta(); // 对于timer，这个会调用两次。
+			if (null == splitting && bucket.getPendingSettle() != null) {
+				logger.info("startSplit skipped: pending settle not cleared. to={}",
+						formatMeta(bucket.getPendingSettle().getTo()));
+				return;
+			}
+			// 已有 splittingMeta 时必须按元数据边界推导 move/split，严禁信任调用方入参 isMove（防 TOCTOU 将 SPLIT 按 MOVE 全量删空源桶）
+			final boolean effectiveIsMove = null != splitting
+					? isMoveSplittingMeta(Objects.requireNonNull(bucket.getBucketMeta()), splitting)
+					: isMove;
+
 			//noinspection DataFlowIssue
 			var serialNo = manager.atomicSerialNo.incrementAndGet();
 			splitSerialNo = serialNo;
 			releasePrepareGate();
-			var bucket = Objects.requireNonNull(stateMachine.getBucket());
 			RocksIterator it = null;
 			try {
-			var splitting = bucket.getSplittingMeta(); // 对于timer，这个会调用两次。
 			if (null == splitting) {
 				// 第一次开始分桶，准备阶段。
 				// 先去manager查一下可用的manager是否够，简单判断，不原子化。
 				if (manager.getMasterAgent().checkFreeManager() < dbh2Config.getRaftClusterCount()) {
-					logger.warn("splitting not enough free manager. isMove={}", isMove);
+					logger.warn("splitting not enough free manager. isMove={}", effectiveIsMove);
 					return;
 				}
 				// 上一次分桶结束的deleteRange可能还没compact，此时keyNumbers不准确，这里总是执行一次。
 				bucket.getData().compact();
 
 				// 仅临时定位分界 key，用后立即关闭，避免跨 RPC 钉定陈旧快照视图
-				var locateIt = isMove ? locateFirst() : locateMiddle();
+				var locateIt = effectiveIsMove ? locateFirst() : locateMiddle();
 				if (null == locateIt) {
-					logger.info("splitting break start: it is null. isMove={}", isMove);
+					logger.info("splitting break start: it is null. isMove={}", effectiveIsMove);
 					return;
 				}
 				//noinspection DataFlowIssue
 				var newMeta = stateMachine.getBucket().getBucketMeta().copy();
 				newMeta.setRaftConfig("");
 				newMeta.getHost2Raft().clear();
-				if (!isMove)
+				if (!effectiveIsMove)
 					newMeta.setKeyFirst(new Binary(locateIt.key()));
 				locateIt.close();
 
@@ -935,7 +950,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				getRaft().appendLog(new LogSetSplittingMeta(splitting));
 				// 创建到分桶目标的客户端。
 				logger.info("splitting start... isMove={} {}->{}",
-						isMove, formatMeta(bucket.getBucketMeta()), formatMeta(splitting));
+						effectiveIsMove, formatMeta(bucket.getBucketMeta()), formatMeta(splitting));
 			}
 
 			closeStaleSplittingAgentLocked(splitting.getRaftConfig());
@@ -949,7 +964,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			var waitApplyCount = 0;
 			while (null == bucket.getSplittingMeta()) {
 				if (++waitApplyCount > 1500) {
-					logger.warn("splitting wait splittingMeta apply before copy. isMove={}", isMove);
+					logger.warn("splitting wait splittingMeta apply before copy. isMove={}", effectiveIsMove);
 					return;
 				}
 				//noinspection BusyWait
@@ -957,38 +972,38 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			}
 			driveSplitSync();
 
-			it = isMove ? locateFirst() : locateMiddle(splitting.getKeyFirst());
+			it = effectiveIsMove ? locateFirst() : locateMiddle(splitting.getKeyFirst());
 			if (null == it) {
 				// 无可复制数据时直接进入收尾流程（先等 splittingMeta apply 生效）
 				var waitCount = 0;
 				while (null == stateMachine.getBucket().getSplittingMeta()) {
 					if (++waitCount > 1500) {
-						logger.warn("splitting wait splittingMeta apply timeout. isMove={}", isMove);
+						logger.warn("splitting wait splittingMeta apply timeout. isMove={}", effectiveIsMove);
 						return;
 					}
 					//noinspection BusyWait
 					Thread.sleep(20);
 				}
-				logger.info("splitting nothing to copy, go end. isMove={}", isMove);
-				blockPrepareUntilNoTransaction(isMove, serialNo);
+				logger.info("splitting nothing to copy, go end. isMove={}", effectiveIsMove);
+				blockPrepareUntilNoTransaction(effectiveIsMove, serialNo);
 				return;
 			}
 			if (bucket.getSplittingMeta() != null)
 				logger.info("splitting restart... isMove={} {}->{}",
-						isMove, formatMeta(bucket.getBucketMeta()), formatMeta(splitting));
+						effectiveIsMove, formatMeta(bucket.getBucketMeta()), formatMeta(splitting));
 
 			long sourceTerm = raft.getLogSequence().getTerm();
 			if (!isReadLeaseFresh(sourceTerm)) {
 				logger.warn("splitting copy deferred: leader read lease not fresh, scheduling retry. term={} isMove={}",
-						sourceTerm, isMove);
-				scheduleSplitRetry(isMove, serialNo);
+						sourceTerm, effectiveIsMove);
+				scheduleSplitRetry(effectiveIsMove, serialNo);
 				return;
 			}
 			// 开始同步数据，这个阶段对于rocks时同步访问的，对于网络是异步的。
 			var puts = buildSplitPut(it, sourceTerm);
 			var fit = it;
 			//noinspection DataFlowIssue
-			Objects.requireNonNull(dbh2Splitting.getRaftAgent()).send(puts, (p) -> splitPutNext(isMove, (SplitPut)p, fit, serialNo));
+			Objects.requireNonNull(dbh2Splitting.getRaftAgent()).send(puts, (p) -> splitPutNext(effectiveIsMove, (SplitPut)p, fit, serialNo));
 			it = null;
 			} finally {
 				if (null != it)
