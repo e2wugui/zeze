@@ -54,11 +54,12 @@ public final class BucketClientPool extends ReentrantLock {
 		if (stopped)
 			throw new IllegalStateException("BucketClientPool stopped.");
 		var agent = agents.get(raftString);
-		if (agent != null
-				&& agentActiveTimes.computeIfPresent(raftString, (__, ___) -> System.currentTimeMillis()) != null
-				&& agents.get(raftString) == agent) {
-			startIdleReclaim();
-			return agent;
+		if (agent != null) {
+			agentActiveTimes.compute(raftString, (k, prev) -> agents.get(k) == agent ? System.currentTimeMillis() : prev);
+			if (agents.get(raftString) == agent) {
+				startIdleReclaim();
+				return agent;
+			}
 		}
 		logger.info("openBucket: new Dbh2Agent");
 		Dbh2Agent created;
@@ -127,18 +128,15 @@ public final class BucketClientPool extends ReentrantLock {
 				var raft = e.getKey();
 				if (mainRafts.contains(raft))
 					continue;
-				var expired = new boolean[1];
+				var removed = new Dbh2Agent[1];
 				agentActiveTimes.compute(raft, (k, active) -> {
 					if (active == null || now - active < idleTimeoutMs)
 						return active;
-					expired[0] = true;
+					removed[0] = agents.remove(k);
 					return null;
 				});
-				if (!expired[0])
-					continue;
-				var agent = agents.remove(raft);
-				if (null != agent)
-					toClose.add(agent);
+				if (null != removed[0])
+					toClose.add(removed[0]);
 			}
 		} finally {
 			unlock();

@@ -225,8 +225,11 @@ public class TestDbh2RestoreLifecycle {
 			assertTrue(sm.isAbortedTid(555L), "重启后必须从 meta CF 恢复 abortedTids");
 			var latePrepare = prepare(batch(555L, key));
 			apply(dbh2, 3, latePrepare);
+			assertFalse(sm.getTransactions().containsKey(555L),
+					"重启后迟到的 PrepareBatch(555) 必须被拒绝，不得进入活跃事务表");
+			var lateReq = new Zeze.Builtin.Dbh2.BPrepareBatch.Data("", "db", "t", 1L, 1L, batch(555L, key));
 			assertEquals(Zeze.IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eDuplicateTid),
-					latePrepare.getApplyResultCode(), "重启后迟到的 PrepareBatch(555) 必须继续返回 eDuplicateTid");
+					sm.prepareBatch(lateReq), "重启后迟到的 PrepareBatch(555) 必须继续返回 eDuplicateTid");
 
 			// 2. 快照同样携带持久化 abortedTids
 			dbh2.getRaft().getRaftConfig().setSnapshotCommitDelayed(false);

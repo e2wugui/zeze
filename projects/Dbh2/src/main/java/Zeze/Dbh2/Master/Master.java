@@ -495,7 +495,7 @@ public class Master extends AbstractMaster {
 		if (null == table)
 			return errorCode(eTableNotFound);
 		var snapshot = table.snapshot();
-		if (!snapshot.created || snapshot.getBuckets().isEmpty())
+		if (snapshot.getBuckets().isEmpty())
 			return errorCode(eTableNotFound);
 		r.Result = snapshot;
 		r.SendResult();
