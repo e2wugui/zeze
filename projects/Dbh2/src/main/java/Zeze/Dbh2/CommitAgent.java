@@ -144,6 +144,11 @@ public class CommitAgent extends AbstractCommitAgent {
 					out.value.start();
 				} catch (Exception e) {
 					service.getConfig().removeConnector(out.value);
+					try {
+						out.value.stop();
+					} catch (Throwable cleanup) {
+						e.addSuppressed(cleanup);
+					}
 					throw new RuntimeException(e);
 				}
 			}

@@ -232,6 +232,9 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 				logger.warn("registerCommitServerAsync fail {}:{} draining={} rc={}, retry in {}ms",
 						host, port, draining, IModule.getErrorCode(r.getResultCode()), retryDelayMs);
 				scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
+			} else if (!draining && drainingSupplier.getAsBoolean() && !socket.isClosed() && isStillActive.getAsBoolean()) {
+				// 发送 draining=false 期间若并发进入 draining，立即补发 draining=true 防覆盖
+				registerCommitServerAsyncWithRetry(socket, host, port, drainingSupplier, isStillActive, 1_000L);
 			}
 			return 0;
 		}, 15_000)) {

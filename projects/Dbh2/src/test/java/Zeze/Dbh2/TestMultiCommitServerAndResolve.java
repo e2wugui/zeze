@@ -598,9 +598,36 @@ public class TestMultiCommitServerAndResolve {
 		} finally {
 			server.close();
 		}
-		// 3. close() 后调用 drain() 必须返回 false，且 Commit.stop() 已置 draining=true
+		// 3. close() 后调用 drain() 必须返回 false，Commit.stop() 已置 draining=true，且 countPendingCommits() 返回 -1
 		assertTrue(server.isDraining(), "Commit.stop() 必须先置 draining=true 便于停机窗口优雅拒绝");
 		assertFalse(server.drain(1_000L), "已关闭的 CommitServer 调用 drain() 必须返回 false");
+		assertEquals(-1, server.countPendingCommits(), "已关闭的 CommitServer countPendingCommits() 必须返回 -1");
+
+		// 3b. 并发 connectMaster 卡在不可达端口时，CommitServer.close() 必须毫秒级返回而不被 masterInitLock 阻塞 5s~20s
+		var csBlocking = newCommitServer(tempDir.resolve("cs-close-unblock"), 941);
+		int deadPort;
+		try (var ss = new java.net.ServerSocket(0)) {
+			deadPort = ss.getLocalPort();
+		}
+		var connectStarted = new CountDownLatch(1);
+		var connectFinished = new CountDownLatch(1);
+		new Thread(() -> {
+			connectStarted.countDown();
+			try {
+				csBlocking.connectMaster("127.0.0.1_" + deadPort);
+			} catch (Throwable ignored) {
+			} finally {
+				connectFinished.countDown();
+			}
+		}, "cs-connect-unreachable").start();
+		assertTrue(connectStarted.await(2, TimeUnit.SECONDS));
+		Thread.sleep(100);
+		long closeStart = System.nanoTime();
+		csBlocking.close();
+		long closeElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeStart);
+		assertTrue(closeElapsedMs < 2_500L,
+				"CommitServer.close() 不得被阻塞中的 ensureMasterConnection 拖死，实际耗时=" + closeElapsedMs + "ms");
+		assertTrue(connectFinished.await(3, TimeUnit.SECONDS), "close() 必须唤醒阻塞中的 connectMaster 线程");
 
 		// 4. CommitRocks.nextTransactionId 瞬态故障归类为 PreCommitConflictException；close() 后 countPendingCommits 返回 -1
 		try (var failingHost = new Dbh2AgentStubSupport.SequencedCoordinatorHost() {

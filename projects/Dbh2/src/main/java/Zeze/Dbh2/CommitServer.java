@@ -33,8 +33,11 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private final BucketClientPool bucketPool;
 	private final Commit commit;
+	// 慢锁 masterInitLock 仅串行首次 Master 初始化；短锁 masterLock 仅保护 stopped/master/connectingAgent（绝不持锁做 I/O）
+	private final ReentrantLock masterInitLock = new ReentrantLock();
 	private final ReentrantLock masterLock = new ReentrantLock();
 	private volatile @Nullable MasterConnection master;
+	private @Nullable MasterAgent connectingAgent;
 	private volatile boolean stopped;
 
 	public CommitServer() throws Exception {
@@ -113,8 +116,8 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			conn.requireAgent(masterName);
 			return conn;
 		}
-		// 串行化首次 Master 建连，杜绝并发败北的临时连接在 OnMasterConnected 抢先注册后关闭导致胜出方被 Master 摘除
-		masterLock.lock();
+		// 串行化首次 Master 建连但不持短锁 masterLock 做网络 I/O，确保并发 close() 毫秒级中断建连不挂死
+		masterInitLock.lock();
 		try {
 			if (stopped)
 				throw new IllegalStateException("CommitServer stopped.");
@@ -153,9 +156,24 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			};
 			var newAgent = new MasterAgent(cfg, null, null, masterService);
 			agentRef[0] = newAgent;
+			masterLock.lock();
+			try {
+				if (stopped)
+					throw new IllegalStateException("CommitServer stopped.");
+				connectingAgent = newAgent;
+			} finally {
+				masterLock.unlock();
+			}
 			try {
 				newAgent.startAndWaitConnectionReady();
 			} catch (Throwable ex) {
+				masterLock.lock();
+				try {
+					if (connectingAgent == newAgent)
+						connectingAgent = null;
+				} finally {
+					masterLock.unlock();
+				}
 				try {
 					newAgent.stop();
 				} catch (Throwable cleanup) {
@@ -163,22 +181,39 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 				}
 				throw ex;
 			}
-			if (stopped) {
+			MasterConnection winning;
+			boolean stopNew = false;
+			masterLock.lock();
+			try {
+				if (connectingAgent == newAgent)
+					connectingAgent = null;
+				if (stopped) {
+					stopNew = true;
+					winning = null;
+				} else {
+					winning = new MasterConnection(masterName, newAgent, newAgent.getAutoKey("Dbh2.TransactionId"));
+					master = winning;
+				}
+			} finally {
+				masterLock.unlock();
+			}
+			if (stopNew) {
 				newAgent.stop();
 				throw new IllegalStateException("CommitServer stopped.");
 			}
-			var winning = new MasterConnection(masterName, newAgent, newAgent.getAutoKey("Dbh2.TransactionId"));
-			master = winning;
-			// 首次建连后同步确认一次注册，确保调用方拿到返回时 Master 已登记该协调器
+			// 首次建连后同步确认一次注册；若期间并发进入 draining 则补发一次 draining=true 防旧值覆盖
 			try {
 				var ep = commit.commitServiceAcceptor();
-				winning.agent().registerCommitServer(ep.getKey(), ep.getValue(), isDraining());
+				boolean sentDraining = isDraining();
+				winning.agent().registerCommitServer(ep.getKey(), ep.getValue(), sentDraining);
+				if (!sentDraining && isDraining() && !stopped)
+					winning.agent().registerCommitServer(ep.getKey(), ep.getValue(), true);
 			} catch (Throwable ex) {
 				logger.warn("CommitServer initial registerCommitServer fail (will retry on reconnect): {}", ex.getMessage());
 			}
 			return winning;
 		} finally {
-			masterLock.unlock();
+			masterInitLock.unlock();
 		}
 	}
 
@@ -210,7 +245,7 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 
 	public int countPendingCommits() throws org.rocksdb.RocksDBException {
 		var r = commit.getRocks();
-		return r != null ? r.countPendingCommits() : 0;
+		return r != null ? r.countPendingCommits() : -1;
 	}
 
 	/**
@@ -262,7 +297,10 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 
 	@Override
 	public void close() throws Exception {
+		// 立即进入 draining 拒收新提交，避免短锁前后窗口接入新事务
+		commit.beginDrain();
 		MasterConnection conn;
+		MasterAgent connecting;
 		masterLock.lock();
 		try {
 			if (stopped)
@@ -270,15 +308,27 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			stopped = true;
 			conn = master;
 			master = null;
+			connecting = connectingAgent;
+			connectingAgent = null;
 		} finally {
 			masterLock.unlock();
 		}
 		ShutdownHook.remove(this);
 		Exception first = null;
+		if (connecting != null) {
+			try {
+				// 立即中止在途 startAndWaitConnectionReady，毫秒级唤醒并发建连线程
+				connecting.stop();
+			} catch (Exception e) {
+				first = e;
+				logger.error("CommitServer stop connecting masterAgent fail", e);
+			}
+		}
 		try {
 			commit.stop();
 		} catch (Exception e) {
-			first = e;
+			if (first == null)
+				first = e;
 			logger.error("CommitServer stop commit fail", e);
 		}
 		if (conn != null) {
