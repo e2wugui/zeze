@@ -977,7 +977,7 @@ public class GlobalCacheManagerWithRaft
 			var reduceTid = new Id128[]{Id128.Zero};
 			if (cs.getModify() != -1) {
 				if (cs.getModify() == sender.serverId) {
-					long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos());
+					long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
 					if (aliveRc != 0L) {
 						cs.setAcquireStatePending(StateInvalid);
 						lockey.pulseAll();
@@ -1058,7 +1058,7 @@ public class GlobalCacheManagerWithRaft
 					return AcquireShareFailed;
 				}
 
-				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos());
+				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
 				if (aliveRc != 0L) {
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
@@ -1081,7 +1081,7 @@ public class GlobalCacheManagerWithRaft
 				return 0;
 			}
 
-			long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos());
+			long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
 			if (aliveRc != 0L) {
 				cs.setAcquireStatePending(StateInvalid);
 				lockey.pulseAll();
@@ -1160,7 +1160,7 @@ public class GlobalCacheManagerWithRaft
 			var reduceTid = new Id128[]{Id128.Zero};
 			if (cs.getModify() != -1) {
 				if (cs.getModify() == sender.serverId) {
-					long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos());
+					long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
 					if (aliveRc != 0L) {
 						cs.setAcquireStatePending(StateInvalid);
 						lockey.pulseAll();
@@ -1240,7 +1240,7 @@ public class GlobalCacheManagerWithRaft
 					return AcquireModifyFailed;
 				}
 
-				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos());
+				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
 				if (aliveRc != 0L) {
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
@@ -1370,7 +1370,7 @@ public class GlobalCacheManagerWithRaft
 				return 0;
 			}
 
-			long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos());
+			long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
 			if (aliveRc != 0L) {
 				cs.setAcquireStatePending(StateInvalid);
 				lockey.pulseAll();
@@ -2375,6 +2375,10 @@ public class GlobalCacheManagerWithRaft
 		}
 
 		long checkAliveAndMarkGranted(long nowBootNanos) {
+			return checkAliveAndMarkGranted(nowBootNanos, -1L);
+		}
+
+		long checkAliveAndMarkGranted(long nowBootNanos, long expectedSessionId) {
 			lock();
 			try {
 				if (permissionEpoch > 0 && globalRaft.leaseCoordinator.isEpochRevokedLocal(permissionEpoch))
@@ -2386,6 +2390,8 @@ public class GlobalCacheManagerWithRaft
 					return Zeze.Transaction.Procedure.RaftRetry;
 				if (leaseState != LeaseState.ACTIVE)
 					return resolveInactiveErrorCode();
+				if (expectedSessionId >= 0L && sessionId != expectedSessionId)
+					return BindConflict;
 				if (isExpired(nowBootNanos))
 					return globalRaft.isActiveFreshLeader(raft, leaderTerm)
 							? SessionRevoked

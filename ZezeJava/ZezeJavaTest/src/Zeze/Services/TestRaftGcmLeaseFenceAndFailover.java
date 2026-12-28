@@ -1201,6 +1201,13 @@ public class TestRaftGcmLeaseFenceAndFailover {
 							persistMethod.invoke(leader, vrSid, vrEp, 87801L, GlobalCacheManagerWithRaft.LEASE_STATE_CLOSED,
 									savedTerm, vrEp),
 							"persistSessionLeaseState(CLOSED) when epoch already replaced must return SessionRevoked");
+
+					// 验证（R17 P1-2）：checkAliveAndMarkGranted 必须校验绑定 socket 的 sessionId，防旧连接僵尸 Acquire 获锁
+					var checkAlive2 = vrHolder.getClass().getDeclaredMethod("checkAliveAndMarkGranted", long.class, long.class);
+					checkAlive2.setAccessible(true);
+					Assertions.assertEquals(GlobalCacheManagerConst.BindConflict,
+							checkAlive2.invoke(vrHolder, BootClock.bootTimeNanos(), fakeSocket.getSessionId() + 12345L),
+							"checkAliveAndMarkGranted with mismatched sessionId must return BindConflict");
 				} finally {
 					writeField(leader, "leadership", savedLeadershipClosing);
 					sessions.remove(closingSid, closingHolder);
