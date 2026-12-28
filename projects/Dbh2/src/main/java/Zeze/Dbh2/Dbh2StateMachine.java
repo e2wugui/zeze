@@ -311,7 +311,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		}
 	}
 
-	// 摘除 handle 后转投 raft 串行执行器重新过闸，确保门槛判定与 PrepareBatch 注册处于同一 FIFO 序
+	// 摘除 handle 后转投 raft 串行执行器重新过闸：仅当投递后仍无在途事务与未决墓碑时执行，绝不重装已弹出旧回调
 	private void triggerNoTransactionIf() {
 		if (requireBucket().isApplying()) {
 			triggerNoTransactionAfterApply = true;
@@ -328,7 +328,10 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			noTransactionLock.unlock();
 		}
 		//noinspection DataFlowIssue
-		Objects.requireNonNull(dbh2.getRaft()).executeUserTask(() -> setupOneShotIfNoTransaction(handle));
+		Objects.requireNonNull(dbh2.getRaft()).executeUserTask(() -> {
+			if (transactions.isEmpty() && undonePending.isEmpty())
+				handle.run();
+		});
 	}
 
 	private Bucket requireBucket() {

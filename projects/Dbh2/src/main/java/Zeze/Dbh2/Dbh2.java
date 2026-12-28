@@ -669,6 +669,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	}
 
 	private void onStepDown() {
+		// 同步失效旧轮次 serialNo 并摘除待触发回调，防止快速掉主重选后旧 deferEndSplit / triggerNoTransactionIf 误触发死循环
+		splitSerialNo = 0;
+		stateMachine.clearNoTransactionHandle();
 		// onStepDown 在持 raft.mutex 线程执行，禁止同步拿 Dbh2.lock() 或关闭网络代理，转投用户任务池清理
 		getRaft().executeUserTask(() -> {
 			releasePrepareGate();
@@ -718,6 +721,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			startSplitAsync(isMove);
 			return;
 		}
+		splitSerialNo = 0;
 		if (dbh2Splitting != null) {
 			// 前一任期残留的分桶目标代理已无对应 splittingMeta，异步关闭防止跨代复用篡改已上线旧目标桶
 			getRaft().executeUserTask(() -> {
@@ -1142,8 +1146,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		//noinspection DataFlowIssue
 		var splittingMeta = stateMachine.getBucket().getSplittingMeta();
 		if (null == splittingMeta) {
-			logger.warn("endSplit0 wait splittingMeta apply. isMove={}", isMove);
-			deferEndSplit(isMove, serialNo);
+			logger.info("endSplit0 skipped: splittingMeta already cleared. isMove={}", isMove);
+			releasePrepareGate();
 			return;
 		}
 		// 必须等事务同步队列全部送达后再收尾，并原子快照此时已送达的复制 seq，供 LogEndSplit/LogEndMove 在全副本确定性校验
