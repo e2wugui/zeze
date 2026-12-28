@@ -1,6 +1,7 @@
 package Zeze.Dbh2;
 
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Dbh2.ActivateBucket;
 import Zeze.Builtin.Dbh2.BBatchTid;
@@ -40,6 +41,8 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 	static final long SendForWaitGraceMs = 5_000;
 	static final long NotReadyRetryMaxMs = 10_000;
 	private static final Logger logger = LogManager.getLogger(Dbh2Agent.class);
+	// 同进程的桶代理共享发号器。不同进程可能使用相同 ServerId 和各自的序号文件，必须隔离 Raft 去重身份。
+	private static final String processClientId = "dbh2.raft." + UUID.randomUUID();
 
 	private final Agent raftClient;
 	private final Dbh2Config config;
@@ -82,6 +85,7 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 	}
 
 	private void initRaftClient() throws Exception {
+		raftClient.setUniqueClientId(processClientId);
 		var client = Objects.requireNonNull(raftClient.getClient());
 		var socketOptions = client.getConfig().getSocketOptions();
 		socketOptions.setInputBufferMaxProtocolSize(100 * 1024 * 1024);
