@@ -379,6 +379,8 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					logger.warn("onTimer resolve ABORT, finalizing undo tid={} age={}ms", tid, t.elapsedMillis());
 					if (tryAppendTimerLog(new LogUndoBatch(tid), currentTerm))
 						timerActionLastSentNanos.put(tid, System.nanoTime());
+				} else if (decision == Commit.eResolvePending) {
+					logger.debug("onTimer resolve PENDING (ordered fence delivery in progress) tid={}", tid);
 				} else {
 					logger.warn("onTimer resolve unknown decision={} tid={} endpoint={}", decision, tid, endpointKey);
 				}

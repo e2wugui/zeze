@@ -529,7 +529,9 @@ public class TestDbh2LeaseFenceBucketGuard {
 				// 2. redoTimer 在途 RPC 阻塞期间，rocks.close() 必须无 ABBA 死锁
 				var single = new BPrepareBatches.Data();
 				single.getDatas().put(raft1, d1);
-				rocks.commitDecide("127.0.0.1", 1, single);
+				var pendingDecision = rocks.commitDecide("127.0.0.1", 1, single);
+				// 前台 commitDeliver 失败退出并释放 inFlightTids 后，由 redoTimer 接管重做
+				Assertions.assertThrows(RuntimeException.class, () -> rocks.commitDeliver(pendingDecision));
 				blockCommit.set(true);
 				var redoMethod = CommitRocks.class.getDeclaredMethod("redoTimer");
 				redoMethod.setAccessible(true);

@@ -290,6 +290,7 @@
 
 				<enum name="eResolveCommit" value="1"/>
 				<enum name="eResolveAbort" value="2"/>
+				<enum name="eResolvePending" value="3"/>
 
 				<enum name="eFenceRejected" value="5"/>
 				<enum name="ePreCommitConflict" value="6"/>

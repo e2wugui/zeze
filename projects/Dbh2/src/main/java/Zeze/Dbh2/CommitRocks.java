@@ -6,7 +6,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Builtin.Dbh2.BBatchTid;
@@ -84,11 +83,14 @@ public class CommitRocks {
 	private final RocksDatabase.Table commitPoint;
 	private final RocksDatabase.Table commitIndex;
 	private WriteOptions writeOptions;
-	private final DaemonTimer redoDaemon = new DaemonTimer("CommitRocks.redoTimer", 60_000, this::redoTimer);
-	private final AtomicBoolean fastRedoScheduled = new AtomicBoolean();
-	private final AtomicBoolean fastRedoPending = new AtomicBoolean();
+	private final DaemonTimer redoDaemon = new DaemonTimer("CommitRocks.redoTimer", 60_000, () -> scheduleFastRedo(0L));
+	private final ReentrantLock redoLock = new ReentrantLock();
+	private final ReentrantLock fastRedoLock = new ReentrantLock();
+	private @Nullable Future<?> fastRedoFuture;
+	private long fastRedoTargetNanos;
+	private boolean fastRedoRunning;
+	private long pendingRedoDelayMs = -1L;
 	private final ReentrantReadWriteLock dbCloseLock = new ReentrantReadWriteLock();
-	private volatile @Nullable Future<?> fastRedoFuture;
 	private volatile boolean closed;
 	private final Set<Long> inFlightTids = ConcurrentHashMap.newKeySet();
 
@@ -163,7 +165,15 @@ public class CommitRocks {
 
 	public void close() {
 		closed = true;
-		var f = fastRedoFuture;
+		Future<?> f;
+		fastRedoLock.lock();
+		try {
+			f = fastRedoFuture;
+			fastRedoFuture = null;
+			pendingRedoDelayMs = -1L;
+		} finally {
+			fastRedoLock.unlock();
+		}
 		if (f != null)
 			f.cancel(false);
 		redoDaemon.stop();
@@ -190,7 +200,9 @@ public class CommitRocks {
 	/**
 	 * 桶侧超时悬挂事务的原子裁决入口：
 	 * <ul>
-	 *   <li>若已落盘 {@code eCommitting}，返回 {@link Commit#eResolveCommit}（桶可立即提交自愈）；</li>
+	 *   <li>若已落盘 {@code eCommitting} 且无租约栅栏顺序约束，返回 {@link Commit#eResolveCommit}（桶可立即提交自愈）；</li>
+	 *   <li>若已落盘 {@code eCommitting} 但含租约栅栏桶（{@code fenceBuckets} 非空），为严守“业务桶先提交、栅栏/floor 桶后提交”的有序协议，
+	 *       立即触发协调器快速重做并返回 {@link Commit#eResolvePending}，禁止栅栏桶越序提前提交放锁；</li>
 	 *   <li>若仍处于 {@code ePreparing}，在每 tid 锁内原子切换为 {@code eAborted}（阻断并发 {@link #commitDecide} 提交）并返回 {@link Commit#eResolveAbort}；</li>
 	 *   <li>若已 {@code eAborted} 或不存在，直接返回 {@link Commit#eResolveAbort}。</li>
 	 * </ul>
@@ -198,23 +210,32 @@ public class CommitRocks {
 	public int resolve(long tid) throws RocksDBException {
 		var tidBytes = encodeTid(tid);
 		var lock = tidLock(tid);
-		boolean needRedoAbort = false;
+		boolean needRedo = false;
+		int decision;
 		lock.lock();
 		try {
 			var state = readCommitPoint(tidBytes);
-			if (state == null || state.getState() == Commit.eAborted)
-				return Commit.eResolveAbort;
-			if (state.getState() == Commit.eCommitting)
-				return Commit.eResolveCommit;
-			// ePreparing -> eAborted 原子翻转，彻底杜绝后续转为 eCommitting
-			saveCommitPoint(tidBytes, state, Commit.eAborted);
-			needRedoAbort = !inFlightTids.contains(tid);
+			if (state == null || state.getState() == Commit.eAborted) {
+				decision = Commit.eResolveAbort;
+			} else if (state.getState() == Commit.eCommitting) {
+				if (!state.getFenceBuckets().isEmpty()) {
+					needRedo = !inFlightTids.contains(tid);
+					decision = Commit.eResolvePending;
+				} else {
+					decision = Commit.eResolveCommit;
+				}
+			} else {
+				// ePreparing -> eAborted 原子翻转，彻底杜绝后续转为 eCommitting
+				saveCommitPoint(tidBytes, state, Commit.eAborted);
+				needRedo = !inFlightTids.contains(tid);
+				decision = Commit.eResolveAbort;
+			}
 		} finally {
 			lock.unlock();
 		}
-		if (needRedoAbort)
+		if (needRedo)
 			scheduleFastRedo(0L);
-		return Commit.eResolveAbort;
+		return decision;
 	}
 
 	public BTransactionState.@Nullable Data queryForTest(long tid) throws RocksDBException {
@@ -239,49 +260,57 @@ public class CommitRocks {
 	}
 
 	private void redoTimer() throws RocksDBException {
-		var keys = new ArrayList<byte[]>();
-		dbCloseLock.readLock().lock();
+		redoLock.lock();
 		try {
-			if (closed)
-				return;
-			try (var it = commitIndex.iterator()) {
-				for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next())
-					keys.add(it.key());
+			var keys = new ArrayList<byte[]>();
+			dbCloseLock.readLock().lock();
+			try {
+				if (closed)
+					return;
+				try (var it = commitIndex.iterator()) {
+					for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next())
+						keys.add(it.key());
+				}
+			} finally {
+				dbCloseLock.readLock().unlock();
+			}
+			var activeTids = new HashSet<Long>(keys.size() * 2);
+			long earliestDelayNanos = Long.MAX_VALUE;
+			boolean anyDeferred = false;
+			for (var key : keys) {
+				if (closed)
+					return;
+				long tid = ByteBuffer.ToLongBE(key, 0);
+				activeTids.add(tid);
+				// 前台线程仍在途（commitDecide / commitDeliver / rollbackPrepare）的 tid 不得由 redo 并发介入
+				if (inFlightTids.contains(tid))
+					continue;
+				long now = System.nanoTime();
+				var backoff = redoBackoffs.get(tid);
+				if (backoff != null && (backoff.nextRetryNanos() - now) > 0) {
+					earliestDelayNanos = Math.min(earliestDelayNanos, backoff.nextRetryNanos() - now);
+					anyDeferred = true;
+					continue;
+				}
+				if (redo(key, tid)) {
+					redoBackoffs.remove(tid);
+				} else {
+					int nextAttempts = backoff != null ? backoff.attempts() + 1 : 1;
+					long delayMs = Math.min(REDO_BACKOFF_MAX_MS, REDO_BACKOFF_MIN_MS << Math.min(nextAttempts - 1, 6));
+					long delayNanos = TimeUnit.MILLISECONDS.toNanos(delayMs);
+					redoBackoffs.put(tid, new RedoBackoff(nextAttempts, System.nanoTime() + delayNanos));
+					earliestDelayNanos = Math.min(earliestDelayNanos, delayNanos);
+					anyDeferred = true;
+				}
+			}
+			if (!redoBackoffs.isEmpty())
+				redoBackoffs.keySet().retainAll(activeTids);
+			if (!closed && anyDeferred && earliestDelayNanos < Long.MAX_VALUE) {
+				long delayMs = Math.max(200L, TimeUnit.NANOSECONDS.toMillis(earliestDelayNanos));
+				scheduleFastRedo(delayMs);
 			}
 		} finally {
-			dbCloseLock.readLock().unlock();
-		}
-		var activeTids = new HashSet<Long>(keys.size() * 2);
-		long earliestNextNanos = Long.MAX_VALUE;
-		boolean anyDeferred = false;
-		for (var key : keys) {
-			if (closed)
-				return;
-			long tid = ByteBuffer.ToLongBE(key, 0);
-			activeTids.add(tid);
-			long now = System.nanoTime();
-			var backoff = redoBackoffs.get(tid);
-			if (backoff != null && now < backoff.nextRetryNanos()) {
-				earliestNextNanos = Math.min(earliestNextNanos, backoff.nextRetryNanos());
-				anyDeferred = true;
-				continue;
-			}
-			if (redo(key, tid)) {
-				redoBackoffs.remove(tid);
-			} else {
-				int nextAttempts = backoff != null ? backoff.attempts() + 1 : 1;
-				long delayMs = Math.min(REDO_BACKOFF_MAX_MS, REDO_BACKOFF_MIN_MS << Math.min(nextAttempts - 1, 6));
-				long nextNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMs);
-				redoBackoffs.put(tid, new RedoBackoff(nextAttempts, nextNanos));
-				earliestNextNanos = Math.min(earliestNextNanos, nextNanos);
-				anyDeferred = true;
-			}
-		}
-		if (!redoBackoffs.isEmpty())
-			redoBackoffs.keySet().retainAll(activeTids);
-		if (!closed && anyDeferred && earliestNextNanos < Long.MAX_VALUE) {
-			long delayMs = Math.max(200L, TimeUnit.NANOSECONDS.toMillis(earliestNextNanos - System.nanoTime()));
-			scheduleFastRedo(delayMs);
+			redoLock.unlock();
 		}
 	}
 
@@ -290,14 +319,12 @@ public class CommitRocks {
 		var lock = tidLock(tid);
 		lock.lock();
 		try {
-			if (closed)
+			if (closed || inFlightTids.contains(tid))
 				return true;
 			state = readCommitPoint(key);
 			if (state == null)
 				return true;
 			if (state.getState() == Commit.ePreparing) {
-				if (inFlightTids.contains(tid))
-					return true;
 				// 崩溃恢复遗留的 ePreparing 原子转为 eAborted 再广播 undo
 				saveCommitPoint(key, state, Commit.eAborted);
 			}
@@ -320,28 +347,62 @@ public class CommitRocks {
 	}
 
 	private void scheduleFastRedo(long delayMs) {
-		if (closed)
-			return;
-		fastRedoPending.set(true);
-		if (!fastRedoScheduled.compareAndSet(false, true))
-			return;
+		long safeDelayMs = Math.max(0L, delayMs);
+		fastRedoLock.lock();
 		try {
-			fastRedoFuture = Zeze.Util.TaskSpec.ofAction(() -> {
-				try {
-					fastRedoPending.set(false);
-					if (!closed)
-						redoTimer();
-				} catch (Throwable ex) {
-					logger.warn("fast redoTimer failed", ex);
-				} finally {
-					fastRedoScheduled.set(false);
-					if (!closed && fastRedoPending.get())
-						scheduleFastRedo(1_000L);
-				}
-			}).name("CommitRocks.fastRedo").scheduleNow(delayMs);
+			if (closed)
+				return;
+			if (fastRedoRunning) {
+				pendingRedoDelayMs = pendingRedoDelayMs < 0L ? safeDelayMs : Math.min(pendingRedoDelayMs, safeDelayMs);
+				return;
+			}
+			long targetNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(safeDelayMs);
+			if (fastRedoFuture != null) {
+				// 已有更早或同期的待执行调度则复用；新请求更早（如 triggerFastRedoNow(0)）则抢占取消旧调度
+				if ((targetNanos - fastRedoTargetNanos) >= 0)
+					return;
+				fastRedoFuture.cancel(false);
+				fastRedoFuture = null;
+			}
+			fastRedoTargetNanos = targetNanos;
+			fastRedoFuture = Zeze.Util.TaskSpec.ofAction(this::runFastRedo)
+					.name("CommitRocks.fastRedo")
+					.scheduleNow(safeDelayMs);
 		} catch (Throwable ex) {
-			fastRedoScheduled.set(false);
 			logger.warn("scheduleFastRedo failed", ex);
+		} finally {
+			fastRedoLock.unlock();
+		}
+	}
+
+	private void runFastRedo() {
+		fastRedoLock.lock();
+		try {
+			fastRedoFuture = null;
+			if (closed)
+				return;
+			fastRedoRunning = true;
+		} finally {
+			fastRedoLock.unlock();
+		}
+		try {
+			redoTimer();
+		} catch (Throwable ex) {
+			logger.warn("fast redoTimer failed", ex);
+		} finally {
+			long nextPending = -1L;
+			fastRedoLock.lock();
+			try {
+				fastRedoRunning = false;
+				if (!closed && pendingRedoDelayMs >= 0L) {
+					nextPending = pendingRedoDelayMs;
+					pendingRedoDelayMs = -1L;
+				}
+			} finally {
+				fastRedoLock.unlock();
+			}
+			if (nextPending >= 0L)
+				scheduleFastRedo(nextPending);
 		}
 	}
 
@@ -431,6 +492,9 @@ public class CommitRocks {
 					throw bme;
 				throw new PreCommitConflictException(ex);
 			}
+			// undo 未完全确认时绝不能暴露 PreCommitConflictException（避免上层误判已干净回滚）
+			if (ex instanceof PreCommitConflictException)
+				throw new RuntimeException("prepare rollback incomplete (queued for redo): " + ex.getMessage(), ex);
 			if (ex instanceof RuntimeException re)
 				throw re;
 			throw new RuntimeException(ex);
@@ -541,31 +605,39 @@ public class CommitRocks {
 		var cfg = host.getDbh2Config();
 		long deliverBudgetMs = Math.max(500L, cfg.getRpcTimeout() / 2L);
 		long totalBudgetMs = Math.max(deliverBudgetMs, cfg.getCommitRpcTimeout() - rpcAwaitTimeoutMs());
-		for (int attempt = 1; attempt <= 3; attempt++) {
-			try {
-				deliverCommitsOrdered(decision.tid, decision.state);
-				removeTransactionRecord(decision.tidBytes);
-				return;
-			} catch (Throwable ex) {
-				last = ex;
-				logger.warn("commitDeliver attempt {}/3 failed tid={}", attempt, decision.tid, ex);
-				long nowNanos = System.nanoTime();
-				long deliverElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - deliverStartNanos);
-				long totalElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - decision.decideStartNanos);
-				if (attempt < 3 && deliverElapsedMs < deliverBudgetMs && totalElapsedMs < totalBudgetMs) {
-					try {
-						Thread.sleep(attempt == 1 ? 50L : 150L);
-					} catch (InterruptedException ie) {
-						Thread.currentThread().interrupt();
+		boolean delivered = false;
+		try {
+			for (int attempt = 1; attempt <= 3; attempt++) {
+				try {
+					deliverCommitsOrdered(decision.tid, decision.state);
+					removeTransactionRecord(decision.tidBytes);
+					delivered = true;
+					return;
+				} catch (Throwable ex) {
+					last = ex;
+					logger.warn("commitDeliver attempt {}/3 failed tid={}", attempt, decision.tid, ex);
+					long nowNanos = System.nanoTime();
+					long deliverElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - deliverStartNanos);
+					long totalElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - decision.decideStartNanos);
+					if (attempt < 3 && deliverElapsedMs < deliverBudgetMs && totalElapsedMs < totalBudgetMs) {
+						try {
+							Thread.sleep(attempt == 1 ? 50L : 150L);
+						} catch (InterruptedException ie) {
+							Thread.currentThread().interrupt();
+							break;
+						}
+					} else {
 						break;
 					}
-				} else {
-					break;
 				}
 			}
+		} finally {
+			inFlightTids.remove(decision.tid);
 		}
-		scheduleFastRedo(1_000L);
-		throw new RuntimeException("commitDeliver failed for tid=" + decision.tid + " (queued for fast redo)", last);
+		if (!delivered) {
+			scheduleFastRedo(1_000L);
+			throw new RuntimeException("commitDeliver failed for tid=" + decision.tid + " (queued for fast redo)", last);
+		}
 	}
 
 	private void deliverCommitsOrdered(long tid, BTransactionState.Data state) {
@@ -617,6 +689,8 @@ public class CommitRocks {
 			lock.lock();
 			try {
 				var cur = readCommitPoint(tidBytes);
+				if (cur != null && cur.getState() == Commit.eCommitting)
+					return false; // 已落盘 eCommitting 严禁回滚
 				if (cur != null && cur.getState() == Commit.ePreparing)
 					saveCommitPoint(tidBytes, state, Commit.eAborted);
 			} finally {
@@ -694,8 +768,6 @@ public class CommitRocks {
 			}
 		} catch (RocksDBException e) {
 			logger.error("", e);
-		} finally {
-			inFlightTids.remove(ByteBuffer.ToLongBE(tidBytes, 0));
 		}
 	}
 }

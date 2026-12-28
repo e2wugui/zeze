@@ -154,14 +154,31 @@ public class TestMultiCommitServerAndResolve {
 				assertNotNull(decideError.get(), "commitDecide MUST fail once Resolve flipped state to eAborted");
 				assertTrue(undoCount.get() >= 1, "Aborted commitDecide must send undoBatch");
 
-				// 3. 已进入 eCommitting 的 tid=2 -> resolve(2) 必须返回 eResolveCommit（供桶自愈提交）
+				// 3. 已进入 eCommitting 的普通事务 tid=2 -> resolve(2) 必须返回 eResolveCommit（供桶自愈提交）
 				var decision = rocks.commitDecide("127.0.0.1", 1, batches);
 				assertEquals(2L, decision.tid);
 				assertEquals(Commit.eCommitting, requireNonNull(rocks.queryForTest(2L)).getState());
 				assertEquals(Commit.eResolveCommit, rocks.resolve(2L),
-						"resolve(tid) after eCommitting must return eResolveCommit");
+						"resolve(tid) after eCommitting on unfenced txn must return eResolveCommit");
 				rocks.commitDeliver(decision);
 				assertNull(rocks.queryForTest(2L));
+
+				// 4. 含租约栅栏桶的 eCommitting 事务 tid=3 -> resolve(3) 必须返回 eResolvePending（严禁栅栏桶越序提前提交）
+				var fencedBatches = new BPrepareBatches.Data();
+				var fencePb = new BPrepareBatch.Data("", "db", Zeze.Transaction.LeaseFence.TABLE_NAME, 1L, 1L, null);
+				fencePb.getBatch().getPuts().put(new Binary(new byte[]{1}), new Binary(new byte[]{2}));
+				fencedBatches.getDatas().put(RAFT_STUB, fencePb);
+				var fencedDecision = rocks.commitDecide("127.0.0.1", 1, fencedBatches);
+				assertEquals(3L, fencedDecision.tid);
+				assertEquals(Commit.eResolvePending, rocks.resolve(3L),
+						"含 fenceBuckets 的已提交事务必须返回 eResolvePending，由协调器有序交付");
+				// inFlight 期间调用 redoTimer 不得并发重复交付该 tid
+				var redoTimer = CommitRocks.class.getDeclaredMethod("redoTimer");
+				redoTimer.setAccessible(true);
+				redoTimer.invoke(rocks);
+				assertNotNull(rocks.queryForTest(3L), "inFlightTids 中的 eCommitting 事务不得被 redoTimer 抢先移除");
+				rocks.commitDeliver(fencedDecision);
+				assertNull(rocks.queryForTest(3L));
 			} finally {
 				rocks.close();
 				stubAgent.close();

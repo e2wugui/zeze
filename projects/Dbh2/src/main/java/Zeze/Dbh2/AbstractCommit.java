@@ -21,6 +21,7 @@ public abstract class AbstractCommit implements Zeze.IModule {
     public static final int eAborted = 3;
     public static final int eResolveCommit = 1;
     public static final int eResolveAbort = 2;
+    public static final int eResolvePending = 3;
     public static final int eFenceRejected = 5;
     public static final int ePreCommitConflict = 6;
     public static final int eEpochMismatch = 7;
